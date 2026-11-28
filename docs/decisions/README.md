@@ -127,3 +127,4 @@ record's id, filename and status.
 
 - [ADR-0066 Proposed TypeScript runtime](adr/ADR-0066-proposed-typescript-runtime.md)
 - [ADR-0069 Proposed interface language and model](adr/ADR-0069-proposed-interface-language.md)
+- [ADR-0077 Proposed agent lines](adr/ADR-0077-proposed-agent-lines.md)

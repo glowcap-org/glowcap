@@ -199,6 +199,14 @@ None of them needs a plan until the decision is made.
   Nothing moves before the record is accepted. The pinned Deno release stays
   the environment of record until then
   ([plan to plan](planning/plan-to-plan.md)).
+- **Agent lines in Rooms.** A Rooms bot shows a typing notice and then
+  finished lines, and nothing reaches its harness while it works.
+  [ADR-0077](decisions/adr/ADR-0077-proposed-agent-lines.md) is the proposed
+  record: a line can link a live object that Rooms follows as a typed copy
+  of its host's state. A transcript is the general kind, an agent's turn is
+  a transcript, and every control is a reference a share includes. Nothing
+  moves before the record is accepted
+  ([plan to plan](planning/plan-to-plan.md)).
 - **A2A facade.** Deferred by
   [ADR-0032](decisions/adr/ADR-0032-cli-and-product-boundaries.md). A
   [design sketch](planning/glowcap-a2a-on-captp-design.md) records the
