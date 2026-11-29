@@ -22,9 +22,7 @@ by the boundary that changed:
   that code is red. Redirect output to a file instead of piping to
   `tail`/`grep`: a pipe reports the last command's status, a green log can
   echo `failed command:` stderr, and color codes hide errors from a plain
-  `grep error`. A background gate that records its status in a file removes
-  that file first, because one an earlier run left reads as this run's
-  result, and nothing a running gate reads is edited until it exits.
+  `grep error`.
 - During implementation, run the narrowest check for the changed boundary.
 - `-Dtest-filter=<name>` takes one literal substring and skips analysis: code
   reached only by unmatched tests is never compiled, so a filtered green says

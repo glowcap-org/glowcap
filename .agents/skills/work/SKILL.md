@@ -162,7 +162,9 @@ Invoke builds through the worktree's environment front:
 ```
 
 `glowcap-dev` and `glowcap-build-lease` link to `.devcontainer/bin/`. During a
-long check, continue independent work that leaves its inputs unchanged.
+long check, continue independent work that leaves its inputs unchanged. A
+background check that records its status in a file removes that file first,
+because one an earlier run left reads as this run's result.
 Browser proofs need stable generated assets for the whole run. A host-side
 live service needs a PTY so Ctrl-C reaches its children.
 
