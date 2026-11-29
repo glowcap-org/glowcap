@@ -124,7 +124,9 @@ touched is not this read, and a green gate does not stand in for it. Answer:
 - **Authority:** Who can reach each new entry, and by holding what? A size,
   count, name, or wait that a peer or an attached process chooses is bounded
   where it enters, and its refusal commits nothing. A check that reads a name
-  or a list where a held reference would do is a finding.
+  or a list where a held reference would do is a finding. So is a permission
+  inferred from what is absent, because it allows by default: the owner of a
+  value says what it is.
 - **Optimum:** How far is the result from the obvious design the
   [release bar](../../rules/project-values.md#release-bar) describes?
 
