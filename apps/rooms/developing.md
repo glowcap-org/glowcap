@@ -47,6 +47,9 @@ different production compiler.
 including which ride `zig build check`, `runtime-check`, or `check-external`.
 The devcontainer image carries the Chromium the browser proofs use.
 
+Browser proofs cover the journeys the page ships. Deno tests under
+`apps/rooms/test` cover logic, store, and session behavior without a browser.
+
 Component edits use React Fast Refresh. Changes that reach page startup reload
 the document, because its Host, session and React root each live as long as
 one document.
@@ -428,6 +431,9 @@ To use the preview with a local server, start that server with
 prints. A host that serves one file per address answers a path below the page
 with the site's 404 page, which hands the path back to the page as `?path=`.
 Zine's preview answers such a path with its own page.
+
+The export is the page as of its last build, so a fix is checked by rerunning
+`zig build site-rooms-page` and replaying the reported steps against it.
 
 Browser peers also register a rendezvous identity with the relay, so another
 tab or process can open a fresh connection to the held WebSocket without the

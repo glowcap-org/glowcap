@@ -40,6 +40,10 @@ start with its rendered opening, including text supplied by the layout.
    given, a denial of something nobody assumed, and history. After fixing
    stale claims, reread the whole section: replacement wording often adds
    status labels or caveats the reader does not need.
+   Repair an overclaiming sentence by asking whether it is needed at all, then
+   by narrowing one word, because a list of qualifiers reads as generated.
+   Before cutting a clause, check whether it forbids, bounds, or quantifies
+   something, and keep or move it if so.
 3. **Structure carries order.** A paragraph that walks steps becomes a
    numbered list. Rules a caller must follow become a bulleted list. Rows of
    similar facts become a table, and a paragraph with two ideas becomes two.
@@ -119,6 +123,19 @@ Then rewrite:
 - Add a word to `insider_words` only if no reader page could ever need it.
 - Apply this pass to PR titles, descriptions, and commit subjects before
   publishing. Repository prose checks do not inspect those surfaces.
+- Cutting a string of Rooms text is safe only when another element on the same
+  surface still states the fact. Compare the removed lines of `git diff` with
+  the rendered screen, not with the new text alone.
+- When several reviewers report on a page, weigh each by how many readers it
+  stands for. An expert note that adds density to a general page belongs in a
+  reference table or a source link, not the body.
+- After a prose sweep by several writers, run one read-only reviewer over the
+  combined diff. It compares each removed sentence with its replacement against
+  the code and resolves links, with no style notes, because a reworded subject
+  or quantifier reads fluently and passes a style read.
+- When a plan batch lands, delete its section and any lines saying it is done.
+  When nothing executable remains, move each other section to its owner, grep
+  the tree for links to the plan and retarget each, then delete the file.
 - Plant a defect in a scratch copy to prove a new check catches it, then
   restore and `cmp` the file.
 - Gates: `source-check`, plus `site site-render-check` for site pages,

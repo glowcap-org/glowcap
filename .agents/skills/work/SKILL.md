@@ -168,6 +168,30 @@ Commit or integrate only when the user has authorized it. The
 [Git posture](../../rules/cli.md#git-posture) owns the worktree procedure and
 `glowcap-integrate`. A direction to continue work authorizes neither.
 
+Once commits are authorized:
+
+- Commit each coherent change when its focused check passes, and open the pull
+  request at the first commit. A later red gate is a follow-up commit. Related
+  items share the worktree's branch and one pull request, and an item splits
+  off only when it must merge on a different schedule.
+- A commit message is its subject and at most three lines. Evidence and review
+  history go in the pull request body.
+- Fetch and rebase onto `origin/dev` at the start of a lane and after every
+  merge to `dev`, before a gate runs. Capture a remote head once as an oid and
+  rebase or reset to that oid, because the remote-tracking name can move
+  between two commands and a reset across unseen commits stages their revert.
+  Compare the staged file count with the change's own before committing.
+- Read a pull request, branch, release, or alert live in the same turn before
+  acting on it or advising on it. A commit pushed since the last read is
+  unreviewed work.
+- A short prompt about a pull request asks for the whole job: review everything
+  on each open branch, fix red checks, update what the change made stale, and
+  stop only at a decision the maintainer owns.
+- After a merge to `dev`, follow every run it causes (the `dev` push `check`
+  run, `promote`, and `pages` on `main`) before reporting it landed.
+- When a claim's truth lives on a remote service, such as branch protection or
+  registry trust, read the live state and compare it with the committed claim.
+
 ## 4. Hand off
 
 Update `docs/shipped.md` and `docs/boundaries.md` when product behavior or

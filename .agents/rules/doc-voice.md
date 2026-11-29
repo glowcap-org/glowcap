@@ -41,6 +41,9 @@ A touched human surface meets this rule. Unfinished voice is unfinished work.
 - One document owns each status claim; others link to it. Maintainer mechanics
   stay out of consumer landings, and `.agents/` links stay off product
   first-read pages.
+- Link text names the thing it opens, never the site's own domain. Keep a
+  literal address only in a code span that shows the exact form a reader types
+  or shares.
 - A landing discloses AI assistance and who answers for the work, per
   `PROVENANCE.md`. No AI-project framing, line-audit claim, or destination
   slogan. Live humans stay out of docs except copyright lines; use generic nicks.
