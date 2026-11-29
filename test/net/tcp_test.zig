@@ -260,6 +260,9 @@ test "a full descriptor table refuses the accept and leaves the listener open" {
         // The blocking accept, then the event-driven one: each names the
         // quota, and neither reports the listener as shut down.
         try std.testing.expectError(error.AcceptRefused, listener.acceptStream());
+        // The blocking accept waited for its arrival. A dial returns before
+        // the listener's kernel has queued it, so wait for the second too.
+        try std.testing.expect(try listener.waitAcceptable(5_000));
         switch (raw.acceptOutcome(&read_buf, &write_buf, .{}, .ready)) {
             .listener_failed => |err| try std.testing.expectEqual(error.ProcessFdQuotaExceeded, err),
             else => return error.TestUnexpectedResult,
