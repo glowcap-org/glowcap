@@ -47,6 +47,9 @@ A touched human surface meets this rule. Unfinished voice is unfinished work.
 - A landing discloses AI assistance and who answers for the work, per
   `PROVENANCE.md`. No AI-project framing, line-audit claim, or destination
   slogan. Live humans stay out of docs except copyright lines; use generic nicks.
+- Committed files never name the maintainer's deployed Rooms host or details
+  of that deployment. Examples and tests use `rooms.example`, and host-specific
+  values stay in ignored local files.
 - Speak of Goblins, OCapN, E, iroh, Zig, Syrup, and Cap'n Proto with respect.
   Let a chart carry any ordering, and link an external project at its first
   apt mention.

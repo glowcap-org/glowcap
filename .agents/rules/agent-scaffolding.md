@@ -52,6 +52,8 @@ demonstrates, with a short subject and no session machinery.
 
 Before handing off, ask what the session learned that guidance did not teach.
 A human correction always triggers this. Existing coverage is a valid outcome.
+A note kept in one harness's private memory has not landed, because the other
+harnesses never read it.
 Otherwise land the lesson at the strongest layer that holds it, and shrink the
 prose it replaces to a pointer:
 
@@ -65,6 +67,10 @@ prose it replaces to a pointer:
 
 A new check is validated against the defect it claims to catch: introduce the
 violation, watch the check fail for that reason, restore, and require a pass.
+Before deleting a check, list its forbid needles and ask what now refuses each
+one. A forbid with no replacement becomes a row under
+`tools/check/source_check/bans/` in the same change, proved by a plant inside
+the file the row scopes.
 A new rule or skill needs frontmatter, the `.cursor/rules/<name>.mdc` symlink
 for a rule, and `zig build gen-agent-index`. `source-check` names what is
 missing.

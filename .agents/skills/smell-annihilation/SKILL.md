@@ -34,6 +34,12 @@ release impact handled together, per the [prerelease policy](../../rules/prerele
   unread fields, capture spans nobody reads, unused `len`/`at` spines,
   forwarding wrappers over a type that already moved. Grep and the compiler are
   the authority on callers.
+- **Judge uncalled code by intent per component.** In an app or tool, an export
+  nothing imports is dead, and so is a helper only its own test calls. In the
+  Zig library, the C ABI, and a binding's package surface, keep what a consumer
+  is meant to hold or what completes a lifecycle pair. Before removing an
+  export or an import-map row, grep the whole repository, because `interop/`,
+  `tools/`, `site/`, and `conformance/` import across trees.
 - **Remove a superseded representation** once all consumers use its owner.
 - Improve the path you touch: clarify ownership, remove unnecessary clones,
   and correct stale documentation.
@@ -106,6 +112,11 @@ on `at`/`toOwned` without a forbid, name, or measure line is incomplete.
 Most rows below are the "one authority per fact" and "small modules, sharp
 boundaries" values in [project-values](../../rules/project-values.md) failing
 in one concrete shape. Name the principle a finding breaks.
+For a broad quality request, list the generators first: concept vocabulary,
+naming, templates that repeat a sentence, checks that pin text, and structure
+forced by a limit. Rank them and cut at that level, because instances grow
+back. An existing rule or check was placed on purpose, so say what it protects
+before touching it.
 
 - Sans-io or pure logic trapped inside an I/O or adapter type. Extract it where
   the build bans I/O.
@@ -130,6 +141,11 @@ in one concrete shape. Name the principle a finding breaks.
 - A "helper" that clones to paper over lifetime confusion at a boundary.
 - Dead fields or capture spans retained "for callers" that no caller reads.
   Delete them.
+- A `catch return error.X` or `catch |_|` that replaces an exact cause with a
+  coarser one. Return the raw cause at the owning boundary so each consumer can
+  tell a local failure from a peer verdict, and keep a translation whose
+  callers can do nothing different with it. Fix one boundary per change, with a
+  failing test that names it.
 
 ## The apex move
 

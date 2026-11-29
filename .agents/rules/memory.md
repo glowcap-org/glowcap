@@ -81,6 +81,10 @@ to session state is a withdrawal from it. The `*_budget_bytes` comptime
 size pins and the footprint tests hold `Peer`, the warmed session, `Conn`,
 `HostSession`, every completion-adapter row, and the Vat. When one trips,
 weigh the bytes and raise the constant, and never route around the check.
+Weighing means listing each field the change adds and naming the fact it
+solely owns, because a copy of a value another field already holds is never a
+justified cost. Place a new flag beside the row's existing flags first, since
+padding there is already paid.
 
 Retained capacity is bounded per owner so a burst cannot pin its peak:
 `steady_retain_bytes` for each peer queue, `steady_recv_scratch_bytes` for the

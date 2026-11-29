@@ -22,6 +22,11 @@ complete.
 - Codec parse limits belong in codecs.
 - Session validity belongs in session.
 - Decode and session failures project through engine events and abort behavior.
+- An action retried at a queue head or callback names its retryable set once
+  at its owner, the few errors that clear with time such as `OutOfMemory` and
+  `OutboundBackpressure` (`retriesLater` in `capability_promise.zig`). Every
+  other error is final and settles the promise, operation, or row it concerns,
+  because the fatal set is open and grows with the code.
 - A wire-fatal refusal retires that session into one explicit terminal state
   and never terminates the embedding process. All owned waiters settle from the
   same first cause before the failure returns across a public close barrier.
