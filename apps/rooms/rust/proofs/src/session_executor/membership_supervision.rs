@@ -282,6 +282,12 @@ pub(super) async fn run() {
 							Ok(())
 						}
 					};
+					// The wait a refused join sits out runs on a clock this scenario
+					// moves, so its retry waits on no timer.
+					let cooldown = tokio::sync::watch::channel(0u64).0;
+					if options == 8 {
+						*platform.clock_ms.borrow_mut() = Some(cooldown.clone());
+					}
 					let mut live = if options == 7 {
 						owner
 							.supervise_directory(
@@ -396,6 +402,7 @@ pub(super) async fn run() {
 						assert!(failure.to_string().contains("rate-limited:"), "{failure}");
 						assert_eq!(attempts.get(), 1);
 						assert_eq!(joins.get(), 0, "refused dispatch cannot acquire a seat");
+						cooldown.send_modify(|now| *now += rooms_application::admission::MAX_RETRY_DELAY_MS);
 						environment::within(2500, async {
 							while attempts.get() < 2 {
 								environment::yield_turn().await;
