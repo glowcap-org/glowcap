@@ -13,7 +13,9 @@ description: >-
 Substantial work leaves glowcap closer to [`docs/vision.md`](../../../docs/vision.md)
 and easier to continue. Assess, then act or prove inaction. When a defect found
 while executing an item blocks it, fix the defect and resume the original item.
-The fix does not redefine completion.
+The fix does not redefine completion. A red outside the change is still work:
+fix it on its own branch off `dev` with a test that fails and then passes.
+Being unrelated decides where the fix lands, never whether it happens.
 
 ## When not to use
 
@@ -58,13 +60,25 @@ Name the changed contract, its owner, affected consumers, and the evidence that
 will establish correctness. Check the shape against the vision: protocol
 semantics, explicit ownership and costs, a sync no-I/O core, and usable APIs.
 An awkward boundary or missing symmetric path is implementation work, not a
-reason to preserve the first design.
+reason to preserve the first design. Search for a noun before a design leans
+on it: a word the code or a decision record already uses for something else
+is a naming defect, and so are two words for one thing.
 
 Fix the cause at its owning seam. Prefer types, shared boundaries, generated
 mirrors, and behavior checks to instructions that callers must remember. Keep
 code, tests, generated state, and living documentation aligned in the same
 change. Apply the [prerelease posture](../../rules/prerelease.md) to alpha
 contracts. A load-bearing decision belongs in an ADR.
+
+Three shortcuts leave the defect in place:
+
+- Before adding a check at a consumer, search the roadmap and plans for the
+  owning fix. If it fits the session, do that instead.
+- Before removing a field, key, or shape another surface consumes, list its
+  consumers and state the design that keeps each one whole. A test that
+  asserted the old contract is a product question, never a rewrite.
+- A scanner alert is a finding about the construct it names. Remove the
+  construct, and never offer a dismissal or a path exclusion.
 
 Proceed within scope, preserving unrelated work. Scope blockers to their
 effects: another busy worktree blocks shared-history changes, while isolated
@@ -74,32 +88,62 @@ An unrelated passing gate proves nothing.
 ### Review the diff cold
 
 After a coherent stretch of work, inspect the result, including code added
-earlier in this session, as if someone else wrote it. Answer:
+earlier in this session, as if someone else wrote it. For a branch of several
+commits, read `git diff <base>..HEAD` file by file. Rereading the files just
+touched is not this read, and a green gate does not stand in for it. Answer:
 
 - **Cause:** Does the change remove the defect's class at its owner, or only
   suppress the observed instance?
 - **Symmetry:** Which other targets, features, transports, directions, and
   callers share the contract? Exercise the affected sibling paths. For a new
   input assertion, cover empty, zero, and largest values at every entry that
-  reaches it.
+  reaches it. A new refusal goes where the whole value enters, with a test
+  for the arm the finding did not name.
+- **Failures:** Follow each error the change can return through every layer
+  to whoever sees it. What does that caller get, and what is their next
+  action? What happens when each new step fails, times out, or never starts?
+  Read every catch-all `else` on the way.
 - **Consumers:** What assumed the replaced ownership, lifetime, format, or refusal
   behavior? Compilation alone cannot prove those assumptions still hold.
 - **Truth:** Which docs, examples, generated files, and rules became untrue?
   `zig build doc-impact` lists the docs that name the changed code in their
   `sources`. Reread each one it lists.
-- **Coupling:** What fact did the diff repeat, and what unrelated concern did
-  it require changing? Collapse duplication at the shared owner;
+- **Coupling:** What fact did the diff repeat, such as a writer in one file
+  and its reader in another with no round-trip test, and what unrelated
+  concern did it require changing? Collapse duplication at the shared owner;
   `source-check` names two bodies that are one shape written twice
   (`zig_duplicate_bodies`), and a pair below its bar is yours to judge. Which
   helper lost its last production caller? Follow its feeds and cleanup too.
   Distinguish tests of surviving behavior from tests that merely keep a retired
   helper in use. For Zig, use Serena's references across callers outside the
   file: compilation leaves unused public declarations unchecked.
+- **Cost:** What does the changed path do for each message, each follower,
+  and each session, and what bounds every collection it grows? State the path
+  and its cost in the handoff without being asked. A claim that it got faster
+  needs the [profiling skill](../profiling/SKILL.md).
+- **Authority:** Who can reach each new entry, and by holding what? A size,
+  count, name, or wait that a peer or an attached process chooses is bounded
+  where it enters, and its refusal commits nothing. A check that reads a name
+  or a list where a held reference would do is a finding.
 - **Optimum:** How far is the result from the obvious design the
   [release bar](../../rules/project-values.md#release-bar) describes?
 
 Fix findings within scope. Name any untested path or remaining boundary, and
-never present an unresolved design question as a green check.
+never present an unresolved design question as a green check. A reviewer's
+fix direction is a hypothesis: derive it again from the owning rule before
+applying it. A comment of your own that names an exception ("except",
+"repaired", "never past") is a finding, so align both sides of that boundary
+to the stricter one.
+
+### Review until a sweep is empty
+
+The author's pass does not finish substantial work. Give independent
+reviewers the diff and the acceptance bar, never the author's conclusion,
+on mixed models and personas (designer, newcomer, expert, operator, skeptic).
+Fix what a round finds and run another, for at most four rounds. Commit a set
+of changes only after a sweep over that set returns nothing, so keep each set
+small enough to sweep quickly. Drop a change that cannot reach an empty
+sweep, and report it.
 
 ## 3. Verify
 

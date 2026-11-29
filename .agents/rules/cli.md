@@ -18,10 +18,11 @@ The aggregate gates and what each covers are listed under [Everyday steps and
 checks](../../docs/build-steps.md#everyday-steps-and-checks). Choose evidence
 by the boundary that changed:
 
-- Read a gate's result from its own exit code. Redirect output to a file
-  instead of piping to `tail`/`grep`: a pipe reports the last command's status,
-  a green log can echo `failed command:` stderr, and color codes hide errors
-  from a plain `grep error`.
+- Read a gate's result from its own exit code, and open its log only when
+  that code is red. Redirect output to a file instead of piping to
+  `tail`/`grep`: a pipe reports the last command's status, a green log can
+  echo `failed command:` stderr, and color codes hide errors from a plain
+  `grep error`.
 - During implementation, run the narrowest check for the changed boundary.
 - `-Dtest-filter=<name>` takes one literal substring and skips analysis: code
   reached only by unmatched tests is never compiled, so a filtered green says
@@ -75,10 +76,9 @@ Committed FFI tiers and headers are generated, and their first lines name the
 fingerprints.
 
 After a signature or generator input changes, run `zig build gen`: it rewrites
-every mirror `check` verifies, in dependency order. Use idle
-test waits to check active development commands (`rooms-dev`, `site-rooms-page`)
-and fix straightforward breakage. Keep the requested work primary; these
-checks are opportunistic.
+every mirror `check` verifies, in dependency order. In an idle test wait,
+check active development commands (`rooms-dev`, `site-rooms-page`) and fix
+straightforward breakage.
 
 ## Git Posture
 
