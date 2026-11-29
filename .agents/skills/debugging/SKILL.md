@@ -16,6 +16,11 @@ the assertion each destroy it.
   step, `-Dtest-filter=<name>`, and a deadline around anything that dials. A
   failure that disappears alone still needs investigation. Preserve the failing
   run and compare its environment, timing, and shared state with the passing run.
+- Before any bisect, record the failure rate: alone, with its suite siblings,
+  under CPU load on every core, and ten or more repeats on a freshly linked
+  binary. A red that passes alone may be a race only load exposes. Only a
+  deterministic failure earns a bisect, and each step needs the same repeated
+  sample.
 - For protocol behavior, read `conformance/` (pinned Goblins source, upstream
   suite, draft spec) before designing around the failure.
 
@@ -64,6 +69,12 @@ symptom to root in one paragraph. Where it stalls is the missing knowledge.
 
 A probe that reports nothing may be aimed wrong. Before filing "the feature does
 nothing," make the same harness show a positive case working.
+Before reading a green probe as sound, count or print inside the suspect
+function, or assert a side effect only that path produces. A new fuzz target is
+claimed only after removing the bound it guards turns it red.
+
+Before calling a stored artifact corrupt, decode it with its format document or
+the product's own unpacker, because an ad hoc parser is not evidence.
 
 ## Closing
 

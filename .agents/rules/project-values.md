@@ -39,9 +39,11 @@ below conflict.
   return codes, explicit release.
 - **Examples compile.** A command or pattern a README shows has a build step.
 - **One authority per fact.** Duplicated bodies, tables, constants, and claims
-  drift. Prefer a shared seam, generated mirror, or check over a parallel copy.
-  Of two equal shapes, pick the easier to change. Do not merge code whose facts,
-  owners, lifetimes, or failure recipients differ.
+  drift. Prefer a shared seam, generated mirror, or check over a parallel copy,
+  and move what a second sibling shares to its seam before writing it. A value
+  computable from held state is a method. Of two equal shapes, pick the easier
+  to change. Do not merge code whose facts, owners, lifetimes, or failure
+  recipients differ.
 - **Small modules, sharp boundaries.** A reader knows what a file owns before
   reading it. Names and structure are architecture, so a misleading name is a
   boundary bug. Name the owner, mechanism, or execution environment: Zig,

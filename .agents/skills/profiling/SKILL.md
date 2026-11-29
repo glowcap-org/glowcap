@@ -31,6 +31,11 @@ attributes one workload.
 - Callgrind multiplies the bench's own time by tens, so profile the smallest
   workload that reaches the path, and prefer a bench filter to a longer
   deadline.
+- Before a wall-clock measurement, run `ps` for rustc, zig, cargo, and other
+  agent sessions on the whole host and read `uptime`. A build on the same cores
+  moves every figure, and the build lease covers only this worktree. Wait or
+  ask while one runs. Gates and fuzzing are not measurements and may share the
+  host.
 
 ## Marking a phase
 
@@ -53,3 +58,29 @@ through its table row in `tools/build/bench.zig` or its own registration, as
 - Cost in the driver loop at the top is a pump that spins without work.
 - A function that stays at the top after a change was not the cause. Diff
   the Ir totals before concluding anything.
+
+## Crediting a change
+
+- When a variant wins, name what else it changed, such as step size, parameter
+  count, passes, or CPU, and run that alone on the same inputs before crediting
+  the mechanism.
+- A change that replaces a working mechanism puts the new common-path cost
+  beside the old path's measured cost, in the environment that runs it, before
+  it lands. When that cannot be measured first, guard the old path instead.
+- Write cost as units times per-unit overhead plus work. A per-unit cost that
+  stays flat as the work grows is a count problem, so cut the number of units
+  before tuning scheduling or affinity.
+- A new or lowered default bound, such as a session cap, a pool, or a buffer
+  floor, has consumers beyond `zig build check`. Grep `bench/` for the option's
+  owner type and run the bench that builds it with defaults, such as
+  `zig build bench-peer-scaling -- --live`.
+- Judge font, image, and late-class layout from the two end states, laid out
+  with the resource blocked and then loaded, by diffing document height and
+  element boxes. A layout-shift score depends on when the swap lands and varies
+  with host load.
+- Measure clone size and history weight on a fresh `git clone --no-local` of
+  the refs that will be published, never in a working checkout. Stale
+  remote-tracking refs and unpublished branches inflate the count.
+- Keep instruction counts, percentages, and bench rows in the bench report or
+  the handoff, never in a decision record. A run of profile-driven steps that
+  converges on one design gets one record for that design.

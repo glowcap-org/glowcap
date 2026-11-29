@@ -41,9 +41,15 @@ A touched human surface meets this rule. Unfinished voice is unfinished work.
 - One document owns each status claim; others link to it. Maintainer mechanics
   stay out of consumer landings, and `.agents/` links stay off product
   first-read pages.
+- Link text names the thing it opens, never the site's own domain. Keep a
+  literal address only in a code span that shows the exact form a reader types
+  or shares.
 - A landing discloses AI assistance and who answers for the work, per
   `PROVENANCE.md`. No AI-project framing, line-audit claim, or destination
   slogan. Live humans stay out of docs except copyright lines; use generic nicks.
+- Committed files never name the maintainer's deployed Rooms host or details
+  of that deployment. Examples and tests use `rooms.example`, and host-specific
+  values stay in ignored local files.
 - Speak of Goblins, OCapN, E, iroh, Zig, Syrup, and Cap'n Proto with respect.
   Let a chart carry any ordering, and link an external project at its first
   apt mention.

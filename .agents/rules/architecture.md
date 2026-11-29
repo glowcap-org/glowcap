@@ -39,6 +39,12 @@ Treat a design pattern a request names as a candidate. Derive the improvement
 from the code and constraints, then choose the smallest structure that earns
 its complexity.
 
+A guard against reordering, duplication, or a surviving old holder needs a
+named case that breaks the order the boundary already gives. Find who owns
+order there (the driver queue, the session host gate, the CapTP session) and
+read the caller that performs the effect. With no such case, add no message,
+flag, or retry.
+
 ## The core stays sync and no-I/O
 
 - Protocol modules take no sockets, scheduler, background tasks, `std.Io`, or

@@ -88,6 +88,10 @@ State lives in three places:
 Every card and page builds its forms from one set of parts, styled in `forms.css` beside the components `Field`,
 `Confirm`, `ModalHead`, and `Button`. Help's parts catalog shows them together.
 
+A new surface starts from the closest existing pattern on this page, and a change is judged from a screenshot of each
+state it touches. Page copy, help, and refusals describe the product as it is decided now, so an option still under
+discussion stays out of them until it is chosen.
+
 ### Fields
 
 A question is a `Field`. It wires together a label, the refusal its answer received, the control, and a sentence under
@@ -255,6 +259,10 @@ preference:
 5. **A modal**, only when nothing can continue until the reader answers. That means the join card and taking a capability.
 
 Logging to the console a failure the reader should see hides it.
+
+Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A screen that
+awaits a verb shows that string, as `actionRefusal` in `error_text.ts` does, because the controller renders the failure
+and the screen never sees the error. `zig build rooms-web-page` proves a change to the attach path.
 
 A success is also shown where the action happened:
 
