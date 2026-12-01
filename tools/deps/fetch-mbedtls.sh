@@ -31,8 +31,10 @@ readonly scratch
 trap 'rm -rf -- "$scratch"' EXIT
 readonly tarball_path="$scratch/$ARCHIVE"
 
+# The release host has answered with nonstandard status codes curl does not
+# count as transient, so every failure gets the bounded retries.
 curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 20 \
-	--retry 2 --retry-max-time 120 --max-time 180 --max-filesize "$MAX_BYTES" \
+	--retry 2 --retry-all-errors --retry-max-time 120 --max-time 180 --max-filesize "$MAX_BYTES" \
 	-A 'glowcap-build/mbedtls-fetch' -o "$tarball_path" "$URL"
 actual_bytes=$(wc -c <"$tarball_path")
 if ((actual_bytes > MAX_BYTES)); then
