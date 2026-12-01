@@ -557,3 +557,19 @@ fn a_stored_document_with_a_control_name_does_not_load() {
 		);
 	}
 }
+
+#[test]
+fn forgetting_a_described_managed_room_validates_only_the_whole_successor() {
+	let authority = kept();
+	assert!(authority.subject(MANAGED).is_some());
+	// Taking down only the link would leave the managed room's subject with
+	// no linked name, which no document allows.
+	assert!(authority.with_room_link_revoked(MANAGED).is_err());
+	let forgotten = authority.with_room_forgotten(MANAGED).unwrap().unwrap();
+	let cold = Authority::read(&forgotten.document()).unwrap();
+	assert!(!cold.room_link_active(MANAGED));
+	assert_eq!(cold.subject(MANAGED), None);
+	// The public room named Garden answers its name again.
+	assert_ne!(cold.named_publication("Garden"), authority.named_publication("Garden"));
+	assert_eq!(cold.subject("Garden"), authority.subject("Garden"));
+}
