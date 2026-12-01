@@ -165,24 +165,41 @@ impl Authority {
 	/// Tombstone the current room publication generation. The name stays in
 	/// the bounded registry until a later issue advances its generation.
 	pub fn with_room_link_revoked(&self, name: &str) -> Result<Self, Refusal> {
+		let mut next = self.clone();
+		next.revoke_room_link(name)?;
+		Self::admitted(next)
+	}
+	/// Invalidate the issued steward generation. Answers the next generation.
+	pub fn with_steward_revoked(&self, name: &str) -> Result<(Self, u64), Refusal> {
+		let mut next = self.clone();
+		let generation = next.revoke_steward(name)?;
+		Ok((Self::admitted(next)?, generation))
+	}
+	pub fn with_manager_revoked(&self, name: &str) -> Result<(Self, u64), Refusal> {
+		let mut next = self.clone();
+		let generation = next.revoke_manager(name)?;
+		Ok((Self::admitted(next)?, generation))
+	}
+	/// The revocations below change rows without validating, so a caller that
+	/// composes several admits the whole successor once. A step between them
+	/// can hold a state no document allows: a managed room whose link is down
+	/// still keeps its subject until the room is forgotten.
+	fn revoke_room_link(&mut self, name: &str) -> Result<(), Refusal> {
 		let key = fold(name);
-		let Some(held) = self.linked.get(&key).cloned() else {
+		let Some(held) = self.linked.remove(&key) else {
 			return Err(Refusal::coded(
 				FailureCode::NoSuchRoom,
 				format!("this server has no room link for \"{name}\""),
 			));
 		};
-		let mut next = self.clone();
-		next.linked.remove(&key);
-		next.stewards.remove(&key);
-		if RecoveryKey::accepts(&held) && !next.managed.contains_key(&key) {
-			next.subjects.remove(&key);
+		self.stewards.remove(&key);
+		if RecoveryKey::accepts(&held) && !self.managed.contains_key(&key) {
+			self.subjects.remove(&key);
 		}
-		next.revoked.insert(key, held);
-		Self::admitted(next)
+		self.revoked.insert(key, held);
+		Ok(())
 	}
-	/// Invalidate the issued steward generation. Answers the next generation.
-	pub fn with_steward_revoked(&self, name: &str) -> Result<(Self, u64), Refusal> {
+	fn revoke_steward(&mut self, name: &str) -> Result<u64, Refusal> {
 		let key = fold(name);
 		let Some(existing) = self.stewards.get(&key).filter(|row| row.issued) else {
 			return Err(Refusal::coded(
@@ -196,18 +213,18 @@ impl Authority {
 			)));
 		}
 		let generation = existing.generation + 1;
-		let mut next = self.clone();
-		next.stewards.insert(
+		let held = existing.name.clone();
+		self.stewards.insert(
 			key,
 			Issue {
-				name: existing.name.clone(),
+				name: held,
 				generation,
 				issued: false,
 			},
 		);
-		Ok((Self::admitted(next)?, generation))
+		Ok(generation)
 	}
-	pub fn with_manager_revoked(&self, name: &str) -> Result<(Self, u64), Refusal> {
+	fn revoke_manager(&mut self, name: &str) -> Result<u64, Refusal> {
 		let key = fold(name);
 		let Some(existing) = self.managers.get(&key).filter(|row| row.issued) else {
 			return Err(Refusal::plain(format!(
@@ -218,36 +235,37 @@ impl Authority {
 			return Err(Refusal::plain(format!("room \"{name}\" exhausted manager generations")));
 		}
 		let generation = existing.generation + 1;
-		let mut next = self.clone();
-		next.managers.insert(
+		let held = existing.name.clone();
+		self.managers.insert(
 			key,
 			Issue {
-				name: existing.name.clone(),
+				name: held,
 				generation,
 				issued: false,
 			},
 		);
-		Ok((Self::admitted(next)?, generation))
+		Ok(generation)
 	}
 	/// Forget the room `name`: take down its room link, revoke its issued
 	/// moderator and manager links, drop its managed record and subject, and
 	/// free its name. The room link's generation counter stays and feeds the
 	/// derivation of every later link, so nothing minted after this repeats a
 	/// revoked link. `None` when this server holds nothing under the name.
+	/// Only the whole successor is validated.
 	pub fn with_room_forgotten(&self, name: &str) -> Result<Option<Self>, Refusal> {
 		let key = fold(name);
 		let mut next = self.clone();
 		let mut changed = false;
 		if next.linked.contains_key(&key) {
-			next = next.with_room_link_revoked(name)?;
+			next.revoke_room_link(name)?;
 			changed = true;
 		}
 		if next.has_steward(name) {
-			next = next.with_steward_revoked(name)?.0;
+			next.revoke_steward(name)?;
 			changed = true;
 		}
 		if next.has_manager(name) {
-			next = next.with_manager_revoked(name)?.0;
+			next.revoke_manager(name)?;
 			changed = true;
 		}
 		if next.managed.remove(&key).is_some() {

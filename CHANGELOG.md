@@ -35,6 +35,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- **Forget** on the Rooms operations page removes a managed room that has a description. Before, it refused with "linked, revoked, and stewarded room authority is inconsistent" and kept the room.
 - Reopening a direct conversation keeps the new connection when the previous one finishes closing.
 - A Rooms bot at its hourly limit tells the requester when to ask again. Restarting preserves the limit and the notice. Operators can inspect skips and delivery in `bot status`.
 - The Rooms loading indicator stays centered through Attach and returns keyboard focus to the button if the link is refused. Settings asks before a reload would discard a picked file or a pending draft.
