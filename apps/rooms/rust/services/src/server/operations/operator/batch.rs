@@ -31,8 +31,7 @@ pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]
 				sources(&shared.borrow(), caller, ask.category, ask.kind)?.into_iter(),
 				&ask.query,
 				ask.limit,
-			)
-			.0;
+			);
 			let pending: Vec<_> = selected
 				.into_iter()
 				.map(|act| acts::prepare(&shared, &store, caller, act))
@@ -46,12 +45,13 @@ pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]
 					Err(_) => {}
 				}
 			}
-			let remaining = page::query_batch(
+			let remaining = page::query_page(
 				sources(&shared.borrow(), caller, ask.category, ask.kind)?.into_iter(),
 				&ask.query,
 				0,
+				0,
 			)
-			.1;
+			.retirable;
 			Ok(Argument::List(vec![
 				Argument::Integer(retired),
 				Argument::Integer(remaining as i64),

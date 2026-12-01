@@ -32,6 +32,8 @@ pub(super) fn mutate<T>(
 	mutate_reserved(state, reserved, change)
 }
 
+const ENDED: &str = "the history writer has ended";
+
 /// Take a slot in the history writer's queue. A full queue answers busy and
 /// an ended writer refuses, both before anything changed.
 pub(super) fn reserve(state: &super::state::State) -> Result<Reserved, String> {
@@ -41,10 +43,25 @@ pub(super) fn reserve(state: &super::state::State) -> Result<Reserved, String> {
 		.map(|history| {
 			history.clone().try_reserve_owned().map_err(|error| match error {
 				mpsc::error::TrySendError::Full(_) => super::answer::busy("history writer").reason(),
-				mpsc::error::TrySendError::Closed(_) => "the history writer has ended".into(),
+				mpsc::error::TrySendError::Closed(_) => ENDED.into(),
 			})
 		})
 		.transpose()
+}
+
+/// `reserve` for a command the operations worker already admitted: it waits
+/// for a slot when the queue is full instead of answering busy. The wait
+/// holds no borrow of the state.
+pub(super) fn reserve_waiting(
+	state: &super::state::State,
+) -> impl std::future::Future<Output = Result<Reserved, String>> + 'static {
+	let history = state.history.clone();
+	async move {
+		match history {
+			None => Ok(None),
+			Some(history) => history.reserve_owned().await.map(Some).map_err(|_| ENDED.into()),
+		}
+	}
 }
 
 /// Apply `change` with a slot already taken, so the persistence effect

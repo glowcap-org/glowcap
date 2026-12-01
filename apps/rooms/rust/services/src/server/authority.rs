@@ -16,8 +16,7 @@ use super::{
 use glowcap::Argument;
 pub(super) use link_ask::{Asker, link, listed_link_name, no_link};
 pub(crate) use links::{AuthorityRefusal, Links, Swiss};
-use queue::{Commit, Prepare};
-pub(super) use queue::{Seat, request, submit};
+pub(super) use queue::{Commit, Prepare, Seat, request, submit};
 use rooms_application::{
 	failure::FailureCode,
 	protocol_data,

@@ -10,7 +10,6 @@ pub struct Member<C> {
 }
 pub struct Face<C> {
 	pub stewardship: StewardshipRow,
-	pub steward_token: Option<String>,
 	pub origin: String,
 	pub members: Vec<Member<C>>,
 }
@@ -24,10 +23,9 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				Category::Stewardships => out.push(Source {
 					text: search_text(&[id, name, "listed"]),
 					row: Row::Stewardship(bridge.stewardship.clone()),
-					retire: bridge.steward_token.as_ref().map(|token| Act::RevokeIrcSteward {
-						publication: id.clone(),
-						token: token.clone(),
-					}),
+					// Only the bridge removes the room, so the room list's
+					// Forget passes over it.
+					retire: None,
 				}),
 				Category::Rooms => {
 					let mut parts = alloc::vec![id.as_str(), name.as_str(), "irc", bridge.origin.as_str()];

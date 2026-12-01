@@ -64,11 +64,13 @@ const REFERENCE_KINDS: readonly { kind: OperatorReferenceRow["kind"]; label: str
 export const referencesFilterKey = "references:filter";
 
 export function OperatorReferences(
-	{ rows, total, search, referenceKind, onFilter, acts, more }: {
+	{ rows, total, retirable, search, referenceKind, onFilter, acts, more }: {
 		rows: readonly OperatorReferenceRow[];
 		/** How many references the directory holds that match the search. The
 		 * rows above are one page of them. */
 		total: number;
+		/** How many of them the sweep would release. */
+		retirable: number;
 		search: string;
 		referenceKind: OperatorReferenceRow["kind"] | null;
 		/** Ask the directory for one kind alone. */
@@ -155,7 +157,7 @@ export function OperatorReferences(
 					subject={referencesSweepSubject}
 					effect={referencesSweepEffect}
 					search={search}
-					total={total}
+					retirable={retirable}
 					referenceKind={referenceKind}
 				/>
 			</div>

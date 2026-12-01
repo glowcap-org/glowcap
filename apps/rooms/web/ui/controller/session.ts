@@ -185,7 +185,7 @@ export interface RoomsOperationsController {
 	/** Read every inventory again through one search, empty for all of them. */
 	searchOperator(query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;
 	/** Retire one bounded batch of the rows matching a search, answering how
-	 * many went and how many still match, or a refusal. */
+	 * many went and how many it could still retire, or a refusal. */
 	retireMatchingOperator(
 		category: OperatorCategory,
 		query: string,

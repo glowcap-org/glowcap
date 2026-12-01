@@ -108,6 +108,8 @@ pub struct Snapshot {
 	pub trouble: Rows<Trouble>,
 	pub next: Object<Categories<Nullable<SafeInteger>>>,
 	pub totals: Object<Categories<SafeInteger>>,
+	/// How many of each total a bulk retire would take.
+	pub retirable: Object<Categories<SafeInteger>>,
 }
 impl Snapshot {
 	pub fn decode(raw: &str) -> Result<Self, Refusal> {
@@ -148,6 +150,7 @@ pub struct Page {
 	pub revision: Revision,
 	pub next: Nullable<SafeInteger>,
 	pub total: SafeInteger,
+	pub retirable: SafeInteger,
 	pub rows: PageRows,
 }
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

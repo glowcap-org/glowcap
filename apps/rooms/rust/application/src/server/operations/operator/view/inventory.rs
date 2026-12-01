@@ -37,6 +37,7 @@ pub struct Inventory {
 	trouble: Chunks<Trouble>,
 	pub next: Object<Categories<Nullable<SafeInteger>>>,
 	pub totals: Object<Categories<SafeInteger>>,
+	pub retirable: Object<Categories<SafeInteger>>,
 	#[serde(skip)]
 	bytes: usize,
 	#[serde(skip)]
@@ -53,7 +54,10 @@ impl Inventory {
 			($($name:ident),*) => { $(
 				let count = snapshot.$name.as_slice().len() as u64;
 				let total = snapshot.totals.$name.get();
-				if count > total || snapshot.next.$name.as_ref().map(|value| value.get()) != (count < total).then_some(count) {
+				if count > total
+					|| snapshot.retirable.$name.get() > total
+					|| snapshot.next.$name.as_ref().map(|value| value.get()) != (count < total).then_some(count)
+				{
 					return Err("Operator snapshot has inconsistent inventory cursors");
 				}
 			)* };
@@ -81,6 +85,7 @@ impl Inventory {
 			trouble,
 			next,
 			totals,
+			retirable,
 		} = snapshot;
 		Ok(Self {
 			revision,
@@ -93,6 +98,7 @@ impl Inventory {
 			trouble: Chunks(vec![trouble]),
 			next,
 			totals,
+			retirable,
 			bytes,
 			chunks: 7,
 		})
@@ -122,6 +128,7 @@ impl Inventory {
 		let total = page.total.get();
 		if actual != category
 			|| total != self.totals.get(category).get()
+			|| page.retirable.get() != self.retirable.get(category).get()
 			|| end > total
 			|| page.next.as_ref().map(|value| value.get()) != (end < total).then_some(end)
 			|| (count == 0 && end < total)

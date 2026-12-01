@@ -25,7 +25,7 @@ function refused(work: () => unknown): boolean {
 Deno.test("operator and diagnostic tuple adapters enforce their bounded row schemas", () => {
 	const oversized = "x".repeat(64 * 1024 + 1);
 	assertEquals(
-		refusal(() => parseOperatorPageAnswer("registrations", [1n, null, [[oversized, "session", false]], 1n])),
+		refusal(() => parseOperatorPageAnswer("registrations", [1n, null, [[oversized, "session", false]], 1n, 1n])),
 		"the Rooms operator answered an out-of-bounds inventory row",
 	);
 	assertEquals(
@@ -34,6 +34,7 @@ Deno.test("operator and diagnostic tuple adapters enforce their bounded row sche
 				1n,
 				null,
 				[["room-id", "local", "general", "", "local", 0n, [[oversized, "session", ""]], false]],
+				1n,
 				1n,
 			])
 		),
@@ -45,7 +46,7 @@ Deno.test("operator and diagnostic tuple adapters enforce their bounded row sche
 
 Deno.test("a malformed operator page names the page it refuses", () => {
 	const page = (category: Parameters<typeof parseOperatorPageAnswer>[0], rows: unknown) =>
-		refusal(() => parseOperatorPageAnswer(category, [1n, null, rows, 1n]));
+		refusal(() => parseOperatorPageAnswer(category, [1n, null, rows, 1n, 1n]));
 	assertEquals(
 		page("references", [["id", "line", "owner", "room", "member", 7]]),
 		"the Rooms operator answered an invalid reference page",
@@ -65,6 +66,11 @@ Deno.test("a malformed operator page names the page it refuses", () => {
 		refusal(() => parseOperatorPageAnswer("links", [1n, null, []])),
 		"the Rooms operator answered an invalid snapshot page",
 	);
+	assertEquals(
+		refusal(() => parseOperatorPageAnswer("links", [1n, null, [], 1n, 2n])),
+		"the Rooms operator answered an invalid snapshot page",
+		"a page offers no more rows to retire than it matches",
+	);
 });
 
 Deno.test("an operator page survives the answer-and-parse round trip", () => {
@@ -78,6 +84,7 @@ Deno.test("an operator page survives the answer-and-parse round trip", () => {
 			revision: 7n,
 			next: 32,
 			total: 40,
+			retirable: 39,
 			rows: [
 				{ nick: "alice", sessionId: "one", you: false },
 				{ nick: "jim", sessionId: "two", you: true },
@@ -88,6 +95,7 @@ Deno.test("an operator page survives the answer-and-parse round trip", () => {
 			revision: 7n,
 			next: null,
 			total: 2,
+			retirable: 1,
 			rows: [
 				{ id: "one", transport: "iroh", nick: "alice", you: false },
 				{ id: "two", transport: "iroh", nick: "jim", you: true },
@@ -101,6 +109,7 @@ Deno.test("an operator page survives the answer-and-parse round trip", () => {
 		assertEquals(back.revision === page.revision, true);
 		assertEquals(back.next, page.next);
 		assertEquals(back.total, page.total);
+		assertEquals(back.retirable, page.retirable);
 		assertEquals(back.rows, page.rows);
 	}
 });

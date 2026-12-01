@@ -30,6 +30,8 @@ import {
 	operatorManagerPart,
 	operatorModerationEmpty,
 	operatorModerationLead,
+	operatorModerationSweepEffect,
+	operatorModerationSweepSubject,
 	operatorModerationTitle,
 	operatorModeratorPart,
 	operatorNamesEmpty,
@@ -74,6 +76,8 @@ import {
 	operatorSessionsTitle,
 	operatorSweepDisconnect,
 	operatorSweepDisconnected,
+	operatorSweepForget,
+	operatorSweepForgot,
 	operatorSweepRemove,
 	operatorSweepRemoved,
 	operatorSweepRevoke,
@@ -199,7 +203,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						subject={operatorLinksSweepSubject}
 						effect={operatorLinksSweepEffect}
 						search={state.search}
-						total={state.totals.links}
+						retirable={state.retirable.links}
 					/>
 				</div>
 			</section>
@@ -255,7 +259,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						subject={operatorNamesSweepSubject}
 						effect={operatorNamesSweepEffect}
 						search={state.search}
-						total={state.totals.registrations}
+						retirable={state.retirable.registrations}
 					/>
 				</div>
 			</section>
@@ -312,7 +316,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						subject={operatorSessionsSweepSubject}
 						effect={operatorSessionsSweepEffect}
 						search={state.search}
-						total={state.totals.sessions}
+						retirable={state.retirable.sessions}
 					/>
 				</div>
 			</section>
@@ -368,13 +372,14 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						subject={operatorRoomsSweepSubject}
 						effect={operatorRoomsSweepEffect}
 						search={state.search}
-						total={state.totals.rooms}
+						retirable={state.retirable.rooms}
 					/>
 				</div>
 			</section>
 			<OperatorReferences
 				rows={state.references}
 				total={state.totals.references}
+				retirable={state.retirable.references}
 				search={state.search}
 				referenceKind={state.referenceKind}
 				// Use the pane's own acts, as every other press here does: this marks
@@ -432,6 +437,15 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 							</ul>
 						)}
 					{more("stewardships")}
+					<OperatorSweep
+						category="stewardships"
+						act={operatorSweepForget}
+						past={operatorSweepForgot}
+						subject={operatorModerationSweepSubject}
+						effect={operatorModerationSweepEffect}
+						search={state.search}
+						retirable={state.retirable.stewardships}
+					/>
 				</div>
 				{card !== null && (
 					<OperatorRoomLinksCard

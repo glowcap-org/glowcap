@@ -177,8 +177,14 @@ impl RoomsManagedOperationsReader {
 			}
 			.map_err(RuntimeError::invalid_by)?;
 			json(
-				&serde_json::json!({"revision":page.revision,"next":page.next,"total":page.total,"rows":rows})
-					.to_string(),
+				&serde_json::json!({
+					"revision": page.revision,
+					"next": page.next,
+					"total": page.total,
+					"retirable": page.retirable,
+					"rows": rows,
+				})
+				.to_string(),
 			)
 		})
 	}

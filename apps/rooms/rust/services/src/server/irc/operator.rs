@@ -33,7 +33,6 @@ pub(in crate::server) fn faces(state: &State) -> Result<Vec<Face<u64>>, String> 
 				.collect();
 			Ok(Face {
 				stewardship,
-				steward_token: authority::token(publication),
 				origin: bridge.room.origin().into(),
 				members,
 			})
@@ -71,10 +70,6 @@ pub(in crate::server) async fn remove(shared: &Shared, store: &Store, id: &str) 
 	}
 	current(&shared.borrow(), &network)?;
 	commands::part(shared, store, &network, channel).await.map(|_| ())
-}
-pub(in crate::server) async fn revoke(shared: &Shared, store: &Store, id: &str, token: &str) -> Result<(), String> {
-	let publication = publication(&shared.borrow(), id)?;
-	authority::update(shared, store, &publication, Some(token)).await
 }
 pub(in crate::server) fn release(state: &mut State, id: &str, membership: u64) -> Result<(), String> {
 	let publication = publication(state, id)?;

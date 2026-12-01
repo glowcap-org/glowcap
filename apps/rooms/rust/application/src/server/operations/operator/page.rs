@@ -45,6 +45,8 @@ pub struct Page<T> {
 	pub next: Option<u64>,
 	/// Every match, not only what was sent.
 	pub total: u64,
+	/// The matches a bulk retire would take: those with a retire act.
+	pub retirable: u64,
 }
 
 /// The rows from `offset` up to `limit` among those matching `query`.
@@ -52,10 +54,12 @@ pub fn query_page<T, A>(sources: impl Iterator<Item = Source<T, A>>, query: &str
 	let words = words(query);
 	let mut rows = Vec::new();
 	let mut total = 0u64;
+	let mut retirable = 0u64;
 	for source in sources {
 		if !matches(&source.text, &words) {
 			continue;
 		}
+		retirable += u64::from(source.retire.is_some());
 		if total >= offset && (rows.len() as u64) < limit {
 			rows.push(source.row);
 		}
@@ -66,26 +70,19 @@ pub fn query_page<T, A>(sources: impl Iterator<Item = Source<T, A>>, query: &str
 		rows,
 		next: (sent < total).then_some(sent),
 		total,
+		retirable,
 	}
 }
 
-/// The first `limit` matches' acts, and the count of every match.
-pub fn query_batch<T, A>(sources: impl Iterator<Item = Source<T, A>>, query: &str, limit: u64) -> (Vec<A>, u64) {
+/// The acts of the first `limit` matches that have one. A page's
+/// `retirable` counts the same matches.
+pub fn query_batch<T, A>(sources: impl Iterator<Item = Source<T, A>>, query: &str, limit: u64) -> Vec<A> {
 	let words = words(query);
-	let mut acts = Vec::new();
-	let mut total = 0u64;
-	for source in sources {
-		if !matches(&source.text, &words) {
-			continue;
-		}
-		total += 1;
-		if (acts.len() as u64) < limit
-			&& let Some(act) = source.retire
-		{
-			acts.push(act);
-		}
-	}
-	(acts, total)
+	sources
+		.filter(|source| matches(&source.text, &words))
+		.filter_map(|source| source.retire)
+		.take(usize::try_from(limit).unwrap_or(usize::MAX))
+		.collect()
 }
 
 #[cfg(test)]
@@ -114,8 +111,23 @@ mod tests {
 		assert_eq!(last.next, None);
 		let two_words = query_page(sources().into_iter(), "Sweep room-1", 0, 32);
 		assert_eq!(two_words.total, 5, "the even rooms among room-1x");
-		let (acts, total) = query_batch(sources().into_iter(), "keep", 3);
-		assert_eq!(acts, vec![1, 3, 5]);
-		assert_eq!(total, 20);
+		assert_eq!(query_batch(sources().into_iter(), "keep", 3), vec![1, 3, 5]);
+		let kept = || {
+			sources().into_iter().map(|source| Source {
+				retire: source.retire.filter(|n| n % 4 != 1),
+				..source
+			})
+		};
+		assert_eq!(
+			query_batch(kept(), "keep", 3),
+			vec![3, 7, 11],
+			"a match with no act is passed over"
+		);
+		let page = query_page(kept(), "keep", 0, 3);
+		assert_eq!(
+			(page.total, page.retirable),
+			(20, 10),
+			"the page lists both and offers the one"
+		);
 	}
 }

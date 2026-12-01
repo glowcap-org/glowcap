@@ -110,6 +110,8 @@ export interface RoomsOperatorState {
 	 * row arrays above are one page of that. A directory holding a hundred
 	 * thousand references sends thirty-two of them. */
 	readonly totals: Readonly<Record<OperatorCategory, number>>;
+	/** How many of each total the inventory's bulk retire would take. */
+	readonly retirable: Readonly<Record<OperatorCategory, number>>;
 	/** The search these rows and totals answer, empty when the pane is showing
 	 * the whole directory. */
 	readonly search: string;

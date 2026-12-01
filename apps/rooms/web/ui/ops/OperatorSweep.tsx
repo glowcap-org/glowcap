@@ -5,15 +5,15 @@
 // exactly the rows that should go, pressing once should not mean pressing
 // three thousand times.
 //
-// It is not one call. The directory retires a bounded batch and
-// answers how many still match, so the turn stays short, the number the reader
+// It is not one call. The directory retires a bounded batch and answers how
+// many it could still retire, so the turn stays short, the number the reader
 // watches is the directory's own, and Stop is real rather than a cancel button
 // over an act that already left. A sweep that meets a refusal on one row keeps
 // going and reports the first reason at the end, because one row that changed
 // under the sweep is not a reason to leave the rest.
 
 import { useEffect, useRef, useState } from "react";
-import { opsSweepKeep, sweepDone, sweepRefused, sweepStopped } from "../../../lib/text/ops.ts";
+import { opsSweepKeep, sweepDone, sweepRefused, sweepStopped, type SweepSubject } from "../../../lib/text/ops.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -29,20 +29,22 @@ import { refusalText } from "../../../lib/text/failure.ts";
 const batch = 256;
 
 export function OperatorSweep(
-	{ category, act, past, subject, effect, search, total, referenceKind = null }: {
+	{ category, act, past, subject, effect, search, retirable, referenceKind = null }: {
 		category: OperatorCategory;
 		/** The act, in the words of this inventory: "Release", "Disconnect". */
 		act: string;
 		/** The same act, done: "Released", "Disconnected". Written out rather
 		 * than suffixed, because "Disconnectd" is what suffixing gives. */
 		past: string;
-		/** What the rows are, plural: "references", "peer sessions". */
-		subject: string;
+		/** What the rows are, counted: "1 reference", "3 peer sessions". */
+		subject: SweepSubject;
 		/** What retiring one of these costs, said once in the question. */
 		effect: string;
 		search: string;
-		/** How many rows match the search now. */
-		total: number;
+		/** How many rows matching the search the sweep would take now. A
+		 * matching row with no retire act, such as the operator's own session,
+		 * is listed and not counted. */
+		retirable: number;
 		referenceKind?: OperatorReferenceKind | null;
 	},
 ) {
@@ -64,7 +66,7 @@ export function OperatorSweep(
 	// What a sweep said outlives the rows it took: finishing one empties the
 	// inventory it swept, and a control that disappears at the moment it
 	// succeeds is an act with no answer.
-	if ((search === "" && referenceKind === null) || (total === 0 && said === "" && why === "" && !running)) {
+	if ((search === "" && referenceKind === null) || (retirable === 0 && said === "" && why === "" && !running)) {
 		return null;
 	}
 
@@ -76,8 +78,9 @@ export function OperatorSweep(
 		setWhy("");
 		setSaid("");
 		setDone(0);
-		setLeft(total);
+		setLeft(retirable);
 		let retired = 0;
+		let remaining = retirable;
 		let firstRefusal = "";
 		try {
 			while (!stopped.current) {
@@ -88,7 +91,8 @@ export function OperatorSweep(
 				}
 				retired += answer.retired;
 				setDone(retired);
-				setLeft(answer.remaining);
+				remaining = answer.remaining;
+				setLeft(remaining);
 				if (answer.refused !== "" && firstRefusal === "") firstRefusal = answer.refused;
 				// Nothing went and nothing is left to try: stop rather than spin.
 				if (answer.remaining === 0 || answer.retired === 0) break;
@@ -97,7 +101,14 @@ export function OperatorSweep(
 			if (refreshFailure !== "" && firstRefusal === "") firstRefusal = refreshFailure;
 			setRunning(false);
 			if (firstRefusal === "") {
-				setSaid(stopped.current ? sweepStopped(retired, total, subject) : sweepDone(past, retired, subject));
+				// What the sweep took plus what it could still take, which is
+				// the count it would have reached without Stop. A Stop that
+				// came during the last batch stopped nothing.
+				setSaid(
+					stopped.current && remaining > 0
+						? sweepStopped(retired, retired + remaining, subject)
+						: sweepDone(past, retired, subject),
+				);
 			} else {
 				setWhy(sweepRefused(firstRefusal, past, retired, subject));
 			}
@@ -116,17 +127,17 @@ export function OperatorSweep(
 					<Confirm
 						id={`operatorSweep-${category}`}
 						label={`${act} every matching row`}
-						say={`${total} ${subject} match ${
+						say={`${act} ${subject(retirable)} matching ${
 							referenceKind === null ? `“${search}”` : `the ${referenceKind} kind`
-						}. ${effect} Rows that come to match while this runs go too.`}
+						}? ${effect} Anything that comes to match while this runs is included.`}
 						keep={opsSweepKeep}
-						commit={`${act} ${total}`}
+						commit={act}
 						commitId={`operatorSweepGo-${category}`}
 						onKeep={() => setAsking(false)}
 						onCommit={() => void sweep()}
 					/>
 				)
-				: total === 0 && !running
+				: retirable === 0 && !running
 				? null
 				: (
 					<div className="actions">
@@ -154,7 +165,7 @@ export function OperatorSweep(
 									variant="quiet"
 									onClick={() => setAsking(true)}
 								>
-									{act} all {total} matching…
+									{act} {subject(retirable)} matching…
 								</Button>
 							)}
 					</div>

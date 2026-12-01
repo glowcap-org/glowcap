@@ -27,6 +27,7 @@ export function operatorStateOf(
 	return {
 		revision: snapshot.revision,
 		totals: snapshot.totals,
+		retirable: snapshot.retirable,
 		search,
 		referenceKind,
 		stewardships: snapshot.stewardships.map(viewOf),
@@ -45,6 +46,7 @@ export function appendOperatorPage(current: RoomsOperatorState, page: OperatorPa
 		...current,
 		next: { ...current.next, [page.category]: page.next },
 		totals: { ...current.totals, [page.category]: page.total },
+		retirable: { ...current.retirable, [page.category]: page.retirable },
 	};
 	if (page.category === "stewardships") {
 		next.stewardships = [...current.stewardships, ...page.rows.map(viewOf)];

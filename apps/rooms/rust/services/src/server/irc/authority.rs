@@ -167,8 +167,9 @@ pub(in crate::server) fn change(
 	)
 }
 
-/// Shared persisted mutation for the direct verb and observed operator batches.
-pub(super) async fn update(
+/// The persisted moderator-link change behind giving and revoking an IRC
+/// room's moderator link.
+async fn update(
 	shared: &Shared,
 	store: &super::super::operations::document::Store,
 	publication: &Rc<Publication>,

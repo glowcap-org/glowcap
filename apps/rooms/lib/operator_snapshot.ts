@@ -35,6 +35,8 @@ export interface OperatorSnapshot {
 	 * or not it was sent. The page's counts and its bulk acts speak from this,
 	 * and the row arrays are one page. */
 	totals: Record<OperatorCategory, number>;
+	/** How many of each total a bulk retire would take. */
+	retirable: Record<OperatorCategory, number>;
 }
 
 export const OperatorSnapshotJsonSchema = z.strictObject({
@@ -56,6 +58,15 @@ export const OperatorSnapshotJsonSchema = z.strictObject({
 		trouble: z.nullable(nonnegativeSafeInteger),
 	}),
 	totals: z.strictObject({
+		stewardships: nonnegativeSafeInteger,
+		links: nonnegativeSafeInteger,
+		registrations: nonnegativeSafeInteger,
+		sessions: nonnegativeSafeInteger,
+		rooms: nonnegativeSafeInteger,
+		references: nonnegativeSafeInteger,
+		trouble: nonnegativeSafeInteger,
+	}),
+	retirable: z.strictObject({
 		stewardships: nonnegativeSafeInteger,
 		links: nonnegativeSafeInteger,
 		registrations: nonnegativeSafeInteger,

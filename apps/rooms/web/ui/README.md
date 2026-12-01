@@ -158,11 +158,12 @@ The operator page is built for a directory with more rows than fit on one page.
 
 - Each inventory offers its rows as sources with two parts: the lowercased text a search matches, which every row
   provides, and the work of building the row, which only rows on the requested page pay for.
-- A count is the directory's own number of matches, not the number of rows sent.
+- A count is the directory's own number of matches, not the number of rows sent. Each page also counts the matches
+  its bulk retire would take, because a row with no retire action is listed but never retired.
 - Every category is the wire row plus the action that retires it where one exists, so search, paging, and bulk retire
   are written once.
-- Bulk retire handles a bounded number of rows per call and reports how many still match, so a sweep over a large
-  inventory can stop partway without losing progress.
+- Bulk retire handles a bounded number of rows per call and reports how many it could still retire, so a sweep over a
+  large inventory can stop partway without losing progress.
 
 ## How a form decides its answers
 

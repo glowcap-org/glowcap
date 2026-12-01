@@ -117,6 +117,9 @@ interface OperatorPageBase {
 	/** Every row of this category matching the search, whether or not it was
 	 * sent. A page is a page, and this is what the directory holds. */
 	total: number;
+	/** The rows among `total` that a bulk retire would take. A row with no
+	 * retire act, such as the caller's own session, is listed but not offered. */
+	retirable: number;
 }
 
 /** One category's page. */
@@ -252,21 +255,35 @@ const ROW_PARSERS: { readonly [C in OperatorCategory]: (raw: unknown) => Operato
 	trouble: (raw) => pageRows(raw, parseOperatorTrouble, "trouble"),
 };
 
-/** Admit one category's page answer, `[revision, next, rows, total]`. */
+/** Admit one category's page answer, `[revision, next, rows, total, retirable]`. */
 export function parseOperatorPageAnswer<C extends OperatorCategory>(category: C, raw: unknown): OperatorPageOf<C> {
 	if (
-		!Array.isArray(raw) || raw.length !== 4 || typeof raw[0] !== "bigint" || raw[0] < 0n ||
+		!Array.isArray(raw) || raw.length !== 5 || typeof raw[0] !== "bigint" || raw[0] < 0n ||
 		(raw[1] !== null && (typeof raw[1] !== "bigint" || raw[1] < 0n || raw[1] > BigInt(Number.MAX_SAFE_INTEGER))) ||
-		typeof raw[3] !== "bigint" || raw[3] < 0n || raw[3] > BigInt(Number.MAX_SAFE_INTEGER)
+		typeof raw[3] !== "bigint" || raw[3] < 0n || raw[3] > BigInt(Number.MAX_SAFE_INTEGER) ||
+		typeof raw[4] !== "bigint" || raw[4] < 0n || raw[4] > raw[3]
 	) throw new Error("the Rooms operator answered an invalid snapshot page");
 	const next = raw[1] == null ? null : Number(raw[1]);
-	return { category, revision: raw[0], next, total: Number(raw[3]), rows: ROW_PARSERS[category](raw[2]) };
+	return {
+		category,
+		revision: raw[0],
+		next,
+		total: Number(raw[3]),
+		retirable: Number(raw[4]),
+		rows: ROW_PARSERS[category](raw[2]),
+	};
 }
 
 /** Encode a validated operator page back into its passable tuple. Durable
  * session facets use this instead of defining a second inventory schema. */
 export function operatorPageAnswer(page: OperatorPage): Argument {
-	return [page.revision, page.next == null ? null : BigInt(page.next), rowsAnswer(page), BigInt(page.total)];
+	return [
+		page.revision,
+		page.next == null ? null : BigInt(page.next),
+		rowsAnswer(page),
+		BigInt(page.total),
+		BigInt(page.retirable),
+	];
 }
 
 function rowsAnswer(page: OperatorPage): Argument[] {

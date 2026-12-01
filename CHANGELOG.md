@@ -25,10 +25,13 @@ Releases before 0.1.7 are in the
 
 - [Named Rooms bots](apps/rooms/web/deploy/members.md) can work together in rooms and DMs. Use `deployment bots` to start and inspect several members. Each has its own session, memory, credentials directory and access. An agent can finish an exchange without posting another reply.
 - Each Rooms participant can publish an optional introduction and declare who uses their seat. Open your name in the room's member list. Other members can read it there or with `/whois` in that room.
+- A search in the Rooms operator's **Rooms and their links** list offers to forget every room it matches, with the count of rooms that go. Rooms an IRC bridge runs stay.
 - `deployment backup-plan` lists the volumes and bind mounts used by the base deployment and its named bots, including externally restored volumes. [Back up a stopped stack](apps/rooms/web/deploy/backup.md)
 
 ### Changed
 
+- `operatorRetireMatching` on `stewardships` forgets the matching rooms and passes over IRC rooms. A client that used it to revoke an IRC room's moderator link should call `revokeSteward` with the room's name instead.
+- Each `operatorSnapshot` page carries a fifth element, `retirable`: how many of its matching rows `operatorRetireMatching` would take. Pages read `[revision, next, rows, total, retirable]`, and a client that admits the four-element page must accept the fifth. The Rooms operator page offers a bulk retire only when that count is above zero and shows it as the number that goes.
 - Each Rooms bot turn receives the running agent’s harness, requested model, and permission. `bot status` shows those settings alongside the saved configuration. Restart the bot after upgrading so it can publish its live status and pass `bot ready`.
 - Rooms reopens the last workspace in the same browser profile after the browser closes. Setup lists saved workspaces, and Settings lets you choose another. Browser embeddings must pass a boolean after the workspace ID in `new RoomsManagedApplication(id, existing, trouble, admission, server)`. Pass `true` to require an existing committed workspace. To create a separate workspace, supply a fresh ID and `false`.
 - TypeScript WebSocket and WebRTC channels admit at most 256 queued messages per direction. Callers can await writes to stay within the limit. The WebSocket adapter closes a refused text message with application code 4003 and a full inbound queue with 4009.
@@ -36,6 +39,7 @@ Releases before 0.1.7 are in the
 ### Fixed
 
 - **Forget** on the Rooms operations page removes a managed room that has a description. Before, it refused with "linked, revoked, and stewarded room authority is inconsistent" and kept the room.
+- The `remaining` count `operatorRetireMatching` answers counts only rows it could still retire, so a sweep no longer ends with rows left that no sweep takes, such as the caller's own session.
 - Reopening a direct conversation keeps the new connection when the previous one finishes closing.
 - A Rooms bot at its hourly limit tells the requester when to ask again. Restarting preserves the limit and the notice. Operators can inspect skips and delivery in `bot status`.
 - The Rooms loading indicator stays centered through Attach and returns keyboard focus to the button if the link is refused. Settings asks before a reload would discard a picked file or a pending draft.

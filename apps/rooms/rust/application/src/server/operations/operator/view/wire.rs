@@ -208,13 +208,24 @@ pub(crate) fn budget(value: &impl ListArgument, units: &mut usize, depth: u8) ->
 pub fn read_page<A: ListArgument>(category: Category, value: &A) -> Result<Page, Refusal> {
 	let mut remaining = MAX_JSON_UNITS;
 	budget(value, &mut remaining, 6)?;
-	let [rev, next, raw, total] = tuple(value)?;
+	let [rev, next, raw, total, retirable] = tuple(value)?;
+	let (total, retirable) = counts(&total, &retirable)?;
 	Ok(Page {
 		revision: revision(&rev)?,
 		next: nullable(&next)?,
-		total: number(&total)?,
+		total,
+		retirable,
 		rows: rows(category, &raw)?,
 	})
+}
+/// A page's match count and the part of it a bulk retire would take, which
+/// cannot be more than the matches.
+fn counts<A: ListArgument>(total: &A, retirable: &A) -> Result<(SafeInteger, SafeInteger), Refusal> {
+	let (total, retirable) = (number(total)?, number(retirable)?);
+	if retirable.get() > total.get() {
+		return Err(Refusal::Relation);
+	}
+	Ok((total, retirable))
 }
 pub fn read_retire<A: ListArgument>(value: &A) -> Result<RetireBatch, Refusal> {
 	let [retired, remaining, refused] = tuple(value)?;
@@ -259,16 +270,27 @@ pub fn read_snapshot<A: ListArgument>(value: &A) -> Result<Snapshot, Refusal> {
 			references: SafeInteger::ZERO,
 			trouble: SafeInteger::ZERO,
 		}),
+		retirable: Object(Categories {
+			stewardships: SafeInteger::ZERO,
+			links: SafeInteger::ZERO,
+			registrations: SafeInteger::ZERO,
+			sessions: SafeInteger::ZERO,
+			rooms: SafeInteger::ZERO,
+			references: SafeInteger::ZERO,
+			trouble: SafeInteger::ZERO,
+		}),
 	};
 	let mut seen = [false; 7];
 	for i in 0..7 {
-		let [category, next, raw, total] = tuple(&pages.at(i).ok_or(Refusal::Shape)?)?;
+		let [category, next, raw, total, retirable] = tuple(&pages.at(i).ok_or(Refusal::Shape)?)?;
 		let category = category.text().and_then(Category::parse).ok_or(Refusal::Kind)?;
 		if core::mem::replace(&mut seen[category as usize], true) {
 			return Err(Refusal::Relation);
 		}
 		*snapshot.next.0.get_mut(category) = nullable(&next)?;
-		*snapshot.totals.0.get_mut(category) = number(&total)?;
+		let (total, retirable) = counts(&total, &retirable)?;
+		*snapshot.totals.0.get_mut(category) = total;
+		*snapshot.retirable.0.get_mut(category) = retirable;
 		match rows(category, &raw)? {
 			PageRows::Stewardships(r) => snapshot.stewardships = r,
 			PageRows::Links(r) => snapshot.links = r,

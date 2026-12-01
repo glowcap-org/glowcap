@@ -66,13 +66,13 @@ async fn scenario() {
 	// Page totals prove the fixture is present without materializing every row.
 	let args = ["links".into(), Argument::Integer(0), Argument::Integer(1)];
 	let before = top(session.send(&operator, "operatorSnapshot", &args).await.unwrap());
-	assert_eq!(before.last().unwrap().as_i64(), Some(LINKS as i64));
+	assert_eq!(before[3].as_i64(), Some(LINKS as i64));
 	session
 		.send(&operator, "resetOperatorScope", &["links".into()])
 		.await
 		.unwrap();
 	let after = top(session.send(&operator, "operatorSnapshot", &args).await.unwrap());
-	assert_eq!(after.last().unwrap().as_i64(), Some(0));
+	assert_eq!(after[3].as_i64(), Some(0));
 	let kept = Document::decode(&std::fs::read_to_string(temp.join(FILE)).unwrap()).unwrap();
 	assert!(kept.linked_rooms.as_slice().is_empty());
 	assert_eq!(kept.revoked_rooms.as_slice().len(), LINKS);
@@ -96,7 +96,7 @@ async fn scenario() {
 		.await
 		.unwrap());
 	assert_eq!(retired[0].as_i64(), Some(8));
-	assert_eq!(retired[1].as_i64(), Some(1)); // the calling operator stays
+	assert_eq!(retired[1].as_i64(), Some(0)); // the calling operator stays and is not left to retire
 	for (member, _) in members {
 		member.close(PendingWork::Cancel).await.unwrap();
 	}
@@ -107,7 +107,7 @@ async fn scenario() {
 	let session = client.connect(&locator, ConnectOptions::default()).await.unwrap();
 	let operator = session.fetch(&token).await.unwrap();
 	let after = top(session.send(&operator, "operatorSnapshot", &args).await.unwrap());
-	assert_eq!(after.last().unwrap().as_i64(), Some(0));
+	assert_eq!(after[3].as_i64(), Some(0));
 	session.close(PendingWork::Cancel).await.unwrap();
 	client.close(PendingWork::Cancel).await.unwrap();
 	process.signal("-TERM");

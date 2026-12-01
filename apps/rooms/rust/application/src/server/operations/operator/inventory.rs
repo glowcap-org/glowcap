@@ -61,10 +61,8 @@ pub struct View<'a, C, R> {
 /// The exact act a row's retire performs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
-	RevokeIrcSteward {
-		publication: String,
-		token: String,
-	},
+	/// By the room's durable name, as the operator's Forget does.
+	ForgetRoom(String),
 	RemoveIrc(String),
 	EndIrcMembership {
 		publication: String,
@@ -109,7 +107,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				.into_iter()
 				.map(|row| Source {
 					text: search_text(&[&row.name, &row.label, row.visibility.name()]),
-					retire: None,
+					retire: Some(Act::ForgetRoom(row.name.clone())),
 					row: Row::Stewardship(row),
 				})
 				.collect(),

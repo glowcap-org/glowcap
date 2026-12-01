@@ -156,7 +156,9 @@ export function referencesSearchFor(label: string): string {
 }
 export const referenceReleaseEffect = "Frees this server's copy only.";
 export const referenceRelease = "Release this server's copy";
-export const referencesSweepSubject = "references";
+export function referencesSweepSubject(count: number): string {
+	return count === 1 ? "1 reference" : `${count} references`;
+}
 export const referencesSweepEffect = "Only this server's copies are released. Whoever else holds one can still use it.";
 
 /** The operator search box, and what the lists below it count. */
@@ -169,15 +171,19 @@ export function operatorCountsMatching(search: string): string {
 	return `Every list below counts what matches “${search}”.`;
 }
 
-/** A sweep over a list, and how far it got. */
-export function sweepStopped(retired: number, total: number, subject: string): string {
-	return `Stopped after ${retired} of ${total} ${subject}.`;
+/** What a sweep's rows are, counted: "1 room", "3 rooms". */
+export type SweepSubject = (count: number) => string;
+
+/** A sweep over a list, and how far it got. A refusal does not end a sweep,
+ * so the report gives the count and then the first refusal. */
+export function sweepStopped(retired: number, total: number, subject: SweepSubject): string {
+	return `Stopped after ${retired} of ${subject(total)}.`;
 }
-export function sweepDone(past: string, retired: number, subject: string): string {
-	return `${past} ${retired} ${subject}.`;
+export function sweepDone(past: string, retired: number, subject: SweepSubject): string {
+	return `${past} ${subject(retired)}.`;
 }
-export function sweepRefused(firstRefusal: string, past: string, retired: number, subject: string): string {
-	return `${firstRefusal} ${past} ${retired} ${subject} before the refusal.`;
+export function sweepRefused(firstRefusal: string, past: string, retired: number, subject: SweepSubject): string {
+	return `${past} ${subject(retired)}. ${firstRefusal}`;
 }
 export function sectionCountMore(count: number): string {
 	return `${count} read so far, and more remain`;

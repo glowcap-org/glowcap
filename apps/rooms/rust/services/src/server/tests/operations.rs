@@ -94,8 +94,8 @@ pub(super) fn cells(answer: &Argument) -> Vec<Argument> {
 		other => panic!("a list, not {other:?}"),
 	}
 }
-/// One category's page: `(next, rows, total)`.
-pub(super) type Page = (Argument, Vec<Vec<Argument>>, i64);
+/// One category's page: `(next, rows, total, retirable)`.
+pub(super) type Page = (Argument, Vec<Vec<Argument>>, i64, i64);
 /// The pages of a whole snapshot by category name.
 pub(super) fn whole(answer: &Argument) -> (i64, std::collections::BTreeMap<String, Page>) {
 	// Actual host inventories must be consumable by the shared attached
@@ -108,7 +108,7 @@ pub(super) fn whole(answer: &Argument) -> (i64, std::collections::BTreeMap<Strin
 		.map(|page| {
 			(
 				text(&page, 0).to_string(),
-				(page[1].clone(), rows(&page[2]), int(&page, 3)),
+				(page[1].clone(), rows(&page[2]), int(&page, 3), int(&page, 4)),
 			)
 		})
 		.collect();

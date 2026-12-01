@@ -130,11 +130,7 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 			verbs::FORGET_ROOM => {
 				let name = operator::one_text(&values, "forgetting a room takes one durable room name")?;
 				let state = shared.borrow();
-				if irc::authority::named(&state, &name).is_some() {
-					return Err(FailureCode::NotSteward
-						.line("An IRC room is run by its bridge. Remove the bridge to forget it."));
-				}
-				let name = owned_room(&state, &name)?;
+				let name = forgettable_room(&state, &name)?;
 				forget(&state, name)
 			}
 			verbs::GIVE_MANAGER => {
@@ -258,16 +254,29 @@ fn revoke(state: &State, kind: Kind, name: &str) -> Result<Argument, String> {
 /// name is free. The row answers nothing because there is no row left.
 fn forget(state: &State, name: String) -> Result<Argument, String> {
 	let reserved = history::reserve(state)?;
-	let (prepared, committed) = (name.clone(), name);
+	let (prepare, commit) = forgetting(name, reserved);
 	authority::submit(
 		state.authority_writer.reserve()?,
 		verbs::FORGET_ROOM,
-		move |state| Ok(state.authority.with_room_forgotten(&prepared)?),
-		move |state, _| {
-			let name = committed;
-			// The history slot was reserved before the authority was saved, so
-			// the live room and the lines kept under its key go with no
-			// fallible step left between them and the saved authority.
+		prepare,
+		move |state, _| commit(state),
+	)
+}
+
+/// The two halves of forgetting `name`: the successor authority without it,
+/// and taking down its live room, kept lines, and published links once that
+/// stands. The prepare runs in the authority writer after every earlier
+/// change, so it checks the room is still one to forget there. The commit
+/// spends `reserved`, so nothing fallible stands between the saved authority
+/// and the history it drops.
+fn forgetting(name: String, reserved: history::Reserved) -> (authority::Prepare, authority::Commit) {
+	let prepared = name.clone();
+	(
+		Box::new(move |state: &State| {
+			forgettable_room(state, &prepared)?;
+			Ok(state.authority.with_room_forgotten(&prepared)?)
+		}),
+		Box::new(move |state: &mut State| {
 			let key = match faces::live_room(&state.rooms, &name) {
 				Some(live) => live.key.clone(),
 				None => rooms::durable_key(&name),
@@ -283,8 +292,17 @@ fn forget(state: &State, name: String) -> Result<Argument, String> {
 				}
 			}
 			Ok(Argument::Void)
-		},
+		}),
 	)
+}
+
+/// The room `asked` names, when the operator may forget it: this server owns
+/// it and no IRC bridge runs it.
+fn forgettable_room(state: &State, asked: &str) -> Result<String, String> {
+	if irc::authority::named(state, asked).is_some() {
+		return Err(FailureCode::NotSteward.line("An IRC room is run by its bridge. Remove the bridge to forget it."));
+	}
+	owned_room(state, asked)
 }
 
 /// The durable name an operator verb acts on: a live room's, or one this

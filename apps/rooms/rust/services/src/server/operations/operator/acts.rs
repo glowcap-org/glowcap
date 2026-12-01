@@ -2,7 +2,7 @@
 //! registrations, letting go of held inboxes and exchanges, closing
 //! sessions, removing rooms, and the resets that do those across a scope.
 use super::super::super::{
-	authority, irc,
+	authority, history, irc,
 	state::{Shared, State},
 };
 use super::super::document::Store;
@@ -18,8 +18,9 @@ const MEMBERSHIP_ENDED: &str = "An operator ended this room membership.";
 pub(super) const ROOM_REMOVED: &str = "room-retired: An operator removed this room.";
 
 /// Prepare the complete batch without yielding. Immediate acts run now.
-/// Durable acts capture the exact token and wait for writer capacity only
-/// when polled. Session closes retain their exact session in the same way.
+/// Durable acts capture what they name (a token, a room name) and wait for
+/// writer capacity only when polled. Session closes retain their exact
+/// session in the same way.
 pub(super) fn prepare(shared: &Shared, store: &Store, connection: u64, act: Act) -> Pending {
 	match act {
 		Act::RevokeRoomLink(name) => revoke(&shared.borrow(), Kind::Room, &name),
@@ -28,9 +29,15 @@ pub(super) fn prepare(shared: &Shared, store: &Store, connection: u64, act: Act)
 			let (shared, store) = (shared.clone(), store.clone());
 			Box::pin(async move { irc::operator::remove(&shared, &store, &id).await })
 		}
-		Act::RevokeIrcSteward { publication, token } => {
-			let (shared, store) = (shared.clone(), store.clone());
-			Box::pin(async move { irc::operator::revoke(&shared, &store, &publication, &token).await })
+		Act::ForgetRoom(name) => {
+			let shared = shared.clone();
+			Box::pin(async move {
+				let waiting = history::reserve_waiting(&shared.borrow());
+				let reserved = waiting.await?;
+				let (prepare, commit) = super::forgetting(name, reserved);
+				let reply = authority::request(&shared.borrow(), verbs::FORGET_ROOM, prepare, commit);
+				reply.await.map(|_| ())
+			})
 		}
 		act => {
 			let outcome = immediate(&mut shared.borrow_mut(), act);
@@ -51,7 +58,7 @@ fn observe(reply: impl Future<Output = Result<glowcap::Argument, String>> + 'sta
 }
 fn immediate(state: &mut State, act: Act) -> Result<(), String> {
 	match act {
-		Act::RevokeRoomLink(_) | Act::RevokeIrcSteward { .. } | Act::RemoveIrc(_) | Act::Disconnect(_) => {
+		Act::RevokeRoomLink(_) | Act::ForgetRoom(_) | Act::RemoveIrc(_) | Act::Disconnect(_) => {
 			unreachable!("asynchronous acts are prepared above")
 		}
 		Act::EndIrcMembership {

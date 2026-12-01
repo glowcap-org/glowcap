@@ -85,8 +85,15 @@ pub(super) async fn scenario(session: &Session, operator: &Ref, network: &Ref, s
 	};
 	let token = super::token(row[4].as_str().unwrap());
 	let steward = session.fetch(&token).await.unwrap();
+	// Forgetting every matching room passes over one its bridge runs, and the
+	// room's moderator link goes by its own revoke.
 	let batch = retire(session, operator, "stewardships", "net/#c").await;
-	assert_eq!(batch, [Argument::Integer(1), Argument::Integer(1), "".into()]);
+	assert_eq!(batch, [Argument::Integer(0), Argument::Integer(0), "".into()]);
+	assert!(session.send(&steward, "governs", &[]).await.is_ok());
+	session
+		.send(operator, "revokeSteward", &["net/#c".into()])
+		.await
+		.unwrap();
 	assert!(session.send(&steward, "governs", &[]).await.is_err());
 	let c = rows(session, operator, "stewardships", "net/#c").await;
 	assert_eq!(

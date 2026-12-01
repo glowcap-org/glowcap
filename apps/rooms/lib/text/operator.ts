@@ -82,9 +82,11 @@ export const operatorRemoveAsk = "Remove…";
 export const operatorLinkRemoveEffect =
 	"Copied links and references already in use stop opening this room. A later link for the same room will be new.";
 export const operatorLinkRemove = "Remove room entry link";
-export const operatorLinksSweepSubject = "room entry links";
+export function operatorLinksSweepSubject(count: number): string {
+	return count === 1 ? "1 room entry link" : `${count} room entry links`;
+}
 export const operatorLinksSweepEffect =
-	"Copied links and references already in use stop opening those rooms. Later links for the same rooms will be new.";
+	"Each copied link or reference already in use stops opening its room. A later link for the room will be new.";
 export const operatorSweepRevoke = "Revoke";
 export const operatorSweepRevoked = "Revoked";
 export const operatorSweepRemove = "Remove";
@@ -93,6 +95,8 @@ export const operatorSweepDisconnect = "Disconnect";
 export const operatorSweepDisconnected = "Disconnected";
 export const operatorSweepRelease = "Release";
 export const operatorSweepReleased = "Released";
+export const operatorSweepForget = "Forget";
+export const operatorSweepForgot = "Forgot";
 
 /** Nickname registrations. */
 export const operatorNamesTitle = "Nicknames";
@@ -103,7 +107,9 @@ export const operatorYours = "yours";
 export const operatorNickRemoveEffect =
 	"The holder loses this name, its vouchers, inbox offers, and directory-routed reachability.";
 export const operatorNickRemove = "Remove nickname claim";
-export const operatorNamesSweepSubject = "nickname claims";
+export function operatorNamesSweepSubject(count: number): string {
+	return count === 1 ? "1 nickname claim" : `${count} nickname claims`;
+}
 export const operatorNamesSweepEffect =
 	"Each holder loses that name, its vouchers, inbox offers, and directory-routed reachability.";
 
@@ -116,9 +122,11 @@ export const operatorDisconnectAsk = "Disconnect…";
 export const operatorSessionDisconnectEffect =
 	"The connection closes with every membership, publication, import, and export it owns.";
 export const operatorSessionDisconnect = "Disconnect session";
-export const operatorSessionsSweepSubject = "peer sessions";
+export function operatorSessionsSweepSubject(count: number): string {
+	return count === 1 ? "1 peer session" : `${count} peer sessions`;
+}
 export const operatorSessionsSweepEffect =
-	"Those connections close with every membership, publication, import, and export they own.";
+	"Each connection closes with every membership, publication, import, and export it owns.";
 
 /** Rooms and object capabilities: the application owners. */
 export const operatorRoomsTitle = "Rooms and their connections";
@@ -166,7 +174,9 @@ export function operatorRoomWith(members: readonly { nick: string; state: string
 		members.map((member) => member.state === "" ? member.nick : `${member.nick} (${member.state})`).join(", ")
 	}`;
 }
-export const operatorRoomsSweepSubject = "room owners";
+export function operatorRoomsSweepSubject(count: number): string {
+	return count === 1 ? "1 room owner" : `${count} room owners`;
+}
 export const operatorRoomsSweepEffect = "Each room closes, releasing its memberships and the live references it holds.";
 
 /** Room authority: every room the server owns with its manager and moderator links. */
@@ -174,6 +184,11 @@ export const operatorModerationTitle = "Rooms and their links";
 export const operatorModerationLead =
 	"Every room this server owns, including empty ones, with the links that stand for it. A room an IRC bridge runs has no manager link. Peered rooms stay with their remote source.";
 export const operatorModerationEmpty = "This server owns no rooms.";
+export function operatorModerationSweepSubject(count: number): string {
+	return count === 1 ? "1 room" : `${count} rooms`;
+}
+export const operatorModerationSweepEffect =
+	"Anyone in a room that goes is removed, and every copy of its links stops working at once. Its subject and kept messages are gone, and its name is free. Rooms an IRC bridge runs stay.";
 /** The row's tags: which links stand for the room. */
 export const operatorManagerPart = "Manager";
 export const operatorModeratorPart = "Moderator";

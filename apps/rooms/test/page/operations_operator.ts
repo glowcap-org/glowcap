@@ -15,6 +15,8 @@ import {
 	operatorLinkRemove,
 	operatorManagerPart,
 	operatorManagerRevoke,
+	operatorModerationSweepEffect,
+	operatorModerationSweepSubject,
 	operatorModeratorPart,
 	operatorModeratorRevoke,
 	operatorModeratorRevokeEffect,
@@ -23,8 +25,11 @@ import {
 	operatorResetSessions,
 	operatorRevokeAsk,
 	operatorRoomLinksOpen,
+	operatorRoomsSweepSubject,
+	operatorSweepForget,
 } from "../../lib/text/operator.ts";
 import { modalClose } from "../../lib/text/controls.ts";
+import { opsSweepKeep } from "../../lib/text/ops.ts";
 
 export async function runOperatorScene(tab: Page, operatorSwiss: string): Promise<void> {
 	// Make one room whose moderator capability is definitely unissued, then take the
@@ -241,7 +246,7 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await tab.fill("#operatorSearch", "operator-proof");
 	await tab.waitForSelector("#operatorSweepAsk-rooms", { timeout: 10_000 })
 		.catch(() => fail("a search with matches did not offer to retire them"));
-	if ((await tab.textContent("#operatorSweepAsk-rooms"))?.includes("all 1 matching") !== true) {
+	if ((await tab.textContent("#operatorSweepAsk-rooms"))?.includes(operatorRoomsSweepSubject(1)) !== true) {
 		fail("the bulk retire did not name how many rows it would take");
 	}
 	await tab.click("#operatorSweepAsk-rooms");
@@ -253,6 +258,22 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 		undefined,
 		{ timeout: 20_000 },
 	).catch(() => fail("the bulk retire left its matching room owner standing"));
+	// The room list offers to forget every room the search matches, and says
+	// what that takes before it takes anything.
+	await tab.waitForSelector("#operatorSweepAsk-stewardships", { timeout: 10_000 })
+		.catch(() => fail("a search matching a room did not offer to forget every match"));
+	const offer = await tab.textContent("#operatorSweepAsk-stewardships");
+	if (offer?.includes(`${operatorSweepForget} ${operatorModerationSweepSubject(1)}`) !== true) {
+		fail("forgetting every match did not name how many rooms it would take");
+	}
+	await tab.click("#operatorSweepAsk-stewardships");
+	const forgetAll = tab.locator("#operatorSweep-stewardships");
+	if ((await forgetAll.textContent())?.includes(operatorModerationSweepEffect) !== true) {
+		fail("forgetting every match did not say what it takes");
+	}
+	await forgetAll.getByRole("button", { name: opsSweepKeep }).click();
+	await tab.waitForSelector("#operatorSweepAsk-stewardships", { timeout: 10_000 })
+		.catch(() => fail("keeping the rooms did not return to the offer"));
 	await tab.click("#operatorSearchClear");
 	// The room's maker still holds its manager link, so the room keeps its
 	// row with nobody in it. Forgetting the room from its card is the one act

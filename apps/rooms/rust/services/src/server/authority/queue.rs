@@ -11,8 +11,8 @@ use rooms_application::server::links::Authority;
 use tokio::sync::{mpsc, oneshot, watch};
 mod names;
 
-pub(super) type Prepare = Box<dyn FnOnce(&State) -> Result<Option<Authority>, String>>;
-pub(super) type Commit = Box<dyn FnOnce(&mut State) -> Result<Argument, String>>;
+pub(in crate::server) type Prepare = Box<dyn FnOnce(&State) -> Result<Option<Authority>, String>>;
+pub(in crate::server) type Commit = Box<dyn FnOnce(&mut State) -> Result<Argument, String>>;
 type Outcome = Result<Argument, String>;
 /// A job's prepare half. It answers the successor authority to save and the
 /// commit that finishes the job, which owns whatever prepare resolved.

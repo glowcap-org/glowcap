@@ -148,7 +148,7 @@ pub fn wire_stewardship<W: BuildArguments>(row: &StewardshipRow) -> W::Value {
 	])
 }
 
-/// One page as the wire carries it: `[revision, next|null, rows, total]`.
+/// One page as the wire carries it: `[revision, next|null, rows, total, retirable]`.
 pub fn wire_page<W: BuildArguments>(revision: u64, page: &super::page::Page<Row>) -> W::Value {
 	W::list(vec![
 		W::integer(revision),
@@ -158,10 +158,11 @@ pub fn wire_page<W: BuildArguments>(revision: u64, page: &super::page::Page<Row>
 		},
 		W::list(page.rows.iter().map(wire::<W>).collect()),
 		W::integer(page.total),
+		W::integer(page.retirable),
 	])
 }
 
-/// The whole inventory: `[revision, [[category, next|null, rows, total]…]]`.
+/// The whole inventory: `[revision, [[category, next|null, rows, total, retirable]…]]`.
 pub fn wire_whole<W: BuildArguments>(revision: u64, pages: &[(super::Category, super::page::Page<Row>)]) -> W::Value {
 	W::list(vec![
 		W::integer(revision),
@@ -177,6 +178,7 @@ pub fn wire_whole<W: BuildArguments>(revision: u64, pages: &[(super::Category, s
 						},
 						W::list(page.rows.iter().map(wire::<W>).collect()),
 						W::integer(page.total),
+						W::integer(page.retirable),
 					])
 				})
 				.collect(),

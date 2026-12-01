@@ -84,9 +84,10 @@ export async function operatorPage<C extends OperatorCategory>(
 	return parseOperatorPageAnswer(category, raw);
 }
 
-/** What one bounded sweep of a bulk retire did. `remaining` is what still
- * matches the search after it, so a caller runs again until it is zero, and a
- * reader watches a real number fall. */
+/** What one bounded sweep of a bulk retire did. `remaining` is how many rows
+ * matching the search it could still retire, so a caller runs again until it
+ * is zero, and a reader watches a real number fall. A matching row with no
+ * retire act, such as the caller's own session, is not counted. */
 export interface OperatorRetireBatch {
 	retired: number;
 	remaining: number;
@@ -152,12 +153,12 @@ export async function snapshotOperator(
 	const revision = raw[0];
 	const answers = new Map<OperatorCategory, unknown[]>();
 	for (const rawPage of raw[1]) {
-		if (!Array.isArray(rawPage) || rawPage.length !== 4 || !isOperatorCategory(rawPage[0])) {
+		if (!Array.isArray(rawPage) || rawPage.length !== 5 || !isOperatorCategory(rawPage[0])) {
 			throw new Error("the Rooms operator answered an invalid snapshot category");
 		}
 		const category = rawPage[0];
 		if (answers.has(category)) throw new Error("the Rooms operator repeated a snapshot category");
-		answers.set(category, [revision, rawPage[1], rawPage[2], rawPage[3]]);
+		answers.set(category, [revision, rawPage[1], rawPage[2], rawPage[3], rawPage[4]]);
 	}
 	if (answers.size !== OPERATOR_CATEGORIES.length) {
 		throw new Error("the Rooms operator omitted a snapshot category");
@@ -196,6 +197,7 @@ export async function snapshotOperator(
 		trouble: pages.trouble.rows,
 		next: each((page) => page.next),
 		totals: each((page) => page.total),
+		retirable: each((page) => page.retirable),
 	};
 }
 

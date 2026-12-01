@@ -98,7 +98,7 @@ async fn operator() {
 			"trouble"
 		]
 	);
-	let (_, rooms_rows, rooms_total) = &pages["rooms"];
+	let (_, rooms_rows, rooms_total, _) = &pages["rooms"];
 	assert_eq!(*rooms_total, 1);
 	let garden_row = &rooms_rows[0];
 	assert_eq!(text(garden_row, 1), "local");
@@ -106,15 +106,19 @@ async fn operator() {
 	let members = rows(&garden_row[6]);
 	assert_eq!(text(&members[0], 0), "alice");
 	let garden_id = text(garden_row, 0).to_string();
-	let (_, session_rows, session_total) = &pages["sessions"];
+	let (_, session_rows, session_total, session_retirable) = &pages["sessions"];
 	assert_eq!(*session_total, 2);
+	assert_eq!(
+		*session_retirable, 1,
+		"the operator's own session is listed and not offered"
+	);
 	assert_eq!(session_rows.iter().filter(|row| boolean(row, 3)).count(), 1);
 	let member_id = session_rows
 		.iter()
 		.find(|row| !boolean(row, 3))
 		.map(|row| text(row, 0).to_string())
 		.unwrap();
-	let (_, reference_rows, _) = &pages["references"];
+	let (_, reference_rows, _, _) = &pages["references"];
 	assert!(
 		reference_rows
 			.iter()
@@ -423,7 +427,7 @@ async fn operator() {
 		.contains("this operator's own")
 	);
 	// The inventory offers no remove act for the operator's own name, so a
-	// search that matches it retires nothing and still counts it.
+	// search that matches it retires nothing and leaves nothing to retire.
 	let batch = cells(
 		&session
 			.send(
@@ -438,7 +442,7 @@ async fn operator() {
 			.await
 			.unwrap(),
 	);
-	assert_eq!((int(&batch, 0), int(&batch, 1), text(&batch, 2)), (0, 1, ""));
+	assert_eq!((int(&batch, 0), int(&batch, 1), text(&batch, 2)), (0, 0, ""));
 
 	// The journal clears on the operator's word, and a reset of everything
 	// answers; unknown scopes refuse.
@@ -465,7 +469,7 @@ async fn operator() {
 	.await
 	.expect("factory reset delivered terminal room retirement before session close");
 	let (_, pages) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
-	let (_, registration_rows, registration_total) = &pages["registrations"];
+	let (_, registration_rows, registration_total, _) = &pages["registrations"];
 	assert_eq!(
 		*registration_total, 1,
 		"the operator's own name is the one registration left"
@@ -569,6 +573,34 @@ async fn managed_issue() {
 		.open_managed("Vault", RoomPolicy::Open, &RecoveryKey::from_entropy([44; 16]))
 		.await
 		.expect("the forgotten room's name is free");
+	// Forgetting every matching room takes each one the search finds.
+	directory
+		.open_managed("Vault annex", RoomPolicy::Open, &RecoveryKey::from_entropy([45; 16]))
+		.await
+		.unwrap();
+	let batch = cells(
+		&session
+			.send(
+				&op,
+				"operatorRetireMatching",
+				&["stewardships".into(), "vault".into(), Argument::Integer(4)],
+			)
+			.await
+			.unwrap(),
+	);
+	assert_eq!((int(&batch, 0), int(&batch, 1), text(&batch, 2)), (2, 0, ""));
+	let (_, pages) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
+	assert!(
+		pages["stewardships"]
+			.1
+			.iter()
+			.all(|row| !text(row, 1).starts_with("Vault")),
+		"every forgotten room left the list"
+	);
+	directory
+		.open_managed("Vault", RoomPolicy::Open, &RecoveryKey::from_entropy([46; 16]))
+		.await
+		.expect("a name forgotten in a batch is free");
 }
 
 /// The manager link cell of a stewardship row: a sturdyref or null.
