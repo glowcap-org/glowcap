@@ -52,6 +52,7 @@ const SCENARIOS: &[Scenario] = &[
 	scenario!(3, observation::run),
 	scenario!(3, opening::run),
 	scenario!(3, direct_restart::run),
+	scenario!(3, upload_restart::run),
 	scenario!(3, retained_controls::run),
 ];
 
