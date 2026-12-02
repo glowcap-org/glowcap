@@ -74,6 +74,7 @@ mod submission;
 mod upload_bound;
 mod upload_fill;
 mod upload_interruption;
+mod upload_restart;
 mod uploads;
 mod workspace_supervision;
 use cases::Case;

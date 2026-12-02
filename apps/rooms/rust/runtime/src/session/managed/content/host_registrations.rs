@@ -1,9 +1,16 @@
 //! A fresh Host cannot use its predecessor's registrations or membership routes.
 //! Retire their selections before exposing the workspace. Nickname intent,
 //! history, drafts, initiating sources and original receipts remain durable.
+//! A room upload batch the previous Host left open settles as unknown.
 use super::{records, refuse};
 use glowcap::{Argument, Ref, Result, loam};
-use rooms_application::content::session::{custody, workspace};
+use rooms_application::{
+	content::session::{custody, workspace},
+	fields::Text,
+};
+
+/// Why a room upload batch open at a restart settles as unknown.
+const RESTARTED_UPLOAD: &str = "the session restarted before this upload settled";
 
 pub(super) fn invoke(call: &mut loam::Call<'_>, input: loam::Invocation<'_>, root: &Ref) -> Result<Argument> {
 	if call.source()? != *root || !input.args.is_empty() {
@@ -93,6 +100,19 @@ pub(super) fn invoke(call: &mut loam::Call<'_>, input: loam::Invocation<'_>, roo
 			if !record.intent.coordinates().any(|held| held == field) {
 				record.custody.remove(field);
 			}
+		}
+	}
+	// Jobs live only as long as their Host, so nothing can still observe a
+	// batch the previous one left open. Its outcome is unknown for good. It
+	// stops excluding the room's next batch, whose facet the previous Host's
+	// saved one can no longer be restored to compare with.
+	for receipt in record.effects.as_mut_slice() {
+		if super::super::uploads::open_room_batch(receipt).is_some() {
+			receipt.outcome = custody::Outcome::Unknown {
+				reason: Text::new(RESTARTED_UPLOAD.into())
+					.ok_or_else(|| refuse("invalid restart settlement reason"))?,
+			};
+			changed = true;
 		}
 	}
 	if changed {

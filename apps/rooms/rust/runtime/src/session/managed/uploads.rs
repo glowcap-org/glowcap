@@ -4,7 +4,7 @@ mod direct;
 mod transfer;
 use super::content::refuse;
 use super::executor::Ending;
-pub(super) use admission::{admit, references};
+pub(super) use admission::{admit, open_room_batch, references};
 use glowcap::{Argument, Ref, Result, loam};
 pub(super) use rooms_application::content::session::uploads::{Intent, Kind};
 use rooms_application::content::session::{
