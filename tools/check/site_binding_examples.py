@@ -111,6 +111,9 @@ publish = false
 glowcap = {{ package = "glowcap", path = "{binding.as_posix()}", features = ["async", "iroh", "onion", "relay", "webrtc"] }}
 """
         (work / "Cargo.toml").write_text(manifest)
+        # The binding's committed graph, so Cargo adds only this crate instead
+        # of resolving every dependency again under the publish-age hold.
+        shutil.copyfile(binding / "Cargo.lock", work / "Cargo.lock")
         source = [
             "#![deny(unused_must_use)]",
             "#![allow(dead_code, unreachable_code, unused_imports, unused_variables)]",

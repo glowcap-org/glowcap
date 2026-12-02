@@ -189,9 +189,7 @@ const generated_state = [_][]const u8{
     ".serena/memories/",
     ".local/",
     "bindings/rust/target/",
-    "bindings/rust/Cargo.lock",
     "bindings/rust/relay/target/",
-    "bindings/rust/relay/Cargo.lock",
     "apps/rooms/node_modules/",
     "bench/interface/target/",
     "site/assets/rooms/",
@@ -212,10 +210,9 @@ pub fn generatedStateHolding(path: []const u8) ?[]const u8 {
 test "a path under a generated directory, and the directory itself, belong to its entry" {
     try std.testing.expectEqualStrings("apps/rooms/node_modules/", generatedStateHolding("apps/rooms/node_modules").?);
     try std.testing.expectEqualStrings("apps/rooms/node_modules/", generatedStateHolding("apps/rooms/node_modules/vite/package.json").?);
-    try std.testing.expectEqualStrings("bindings/rust/Cargo.lock", generatedStateHolding("bindings/rust/Cargo.lock").?);
     try std.testing.expect(generatedStateHolding("apps/rooms/node_modules_kept") == null);
     try std.testing.expect(generatedStateHolding("apps/rooms/deno.json") == null);
-    try std.testing.expect(generatedStateHolding("bindings/rust/Cargo.lock.orig") == null);
+    try std.testing.expect(generatedStateHolding("bindings/rust/Cargo.lock") == null);
 }
 
 /// Git answers both questions about the table. `git check-ignore` says which
@@ -334,11 +331,11 @@ test "an entry no committed rule ignores is a violation" {
         for (violations.items) |v| gpa.free(v);
         violations.deinit(gpa);
     }
-    const entries = [_][]const u8{ "zig-out/", ".serena/cache/", "bindings/rust/Cargo.lock" };
+    const entries = [_][]const u8{ "zig-out/", ".serena/cache/", "bindings/rust/target/" };
     const all =
         ".gitignore:2:zig-out/\tzig-out/\n" ++
         ".serena/.gitignore:2:/cache\t.serena/cache/\n" ++
-        ".gitignore:26:bindings/rust/Cargo.lock\tbindings/rust/Cargo.lock\n";
+        ".gitignore:26:bindings/rust/target/\tbindings/rust/target/\n";
     const tracked = "README.md\x00.gitignore\x00.serena/.gitignore\x00";
     try reportUnignored(gpa, &violations, &entries, all, tracked);
     try std.testing.expectEqual(@as(usize, 0), violations.items.len);
@@ -346,7 +343,7 @@ test "an entry no committed rule ignores is a violation" {
     try reportUnignored(gpa, &violations, &entries, ".gitignore:2:zig-out/\tzig-out/\n", tracked);
     try std.testing.expectEqual(@as(usize, 2), violations.items.len);
     try std.testing.expect(std.mem.find(u8, violations.items[0], "`.serena/cache/`") != null);
-    try std.testing.expect(std.mem.find(u8, violations.items[1], "`bindings/rust/Cargo.lock`") != null);
+    try std.testing.expect(std.mem.find(u8, violations.items[1], "`bindings/rust/target/`") != null);
 }
 
 test "only a committed rule that ignores counts" {

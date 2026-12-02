@@ -6,8 +6,8 @@
 # watched here. Every update waits a week after its release, so a version pulled
 # or compromised in its first days never reaches a pull request. A manual Cargo
 # or Deno update waits as long (.cargo/config.toml, minimumDependencyAge in each
-# locked deno.json). Each committed lockfile's directory is listed under its
-# ecosystem (ci/dependabot_test.py).
+# locked deno.json). Each ecosystem lists exactly the directories of its
+# committed lockfiles (ci/dependabot_test.py).
 version: 2
 updates:
   # Dependabot reads the workflows from the root and each composite action
@@ -36,6 +36,7 @@ updates:
       - /bindings/proofs/loam_browser/rust
       - /bindings/rust
       - /bindings/rust/relay
+      - /test/interface/rust
       - /tools/interface/authoring/capnp
       - /tools/interface/authoring/capnp/e2e
       - /transports

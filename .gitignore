@@ -30,21 +30,15 @@ site/assets/rooms/
 # The visualizer the site serves at /ocapnviz/, built by
 # `zig build site-ocapnviz-page`. Generated, never committed.
 site/assets/ocapnviz/
-bindings/rust/Cargo.lock
+# Every Rust crate commits its Cargo.lock and keeps build outputs local.
 bindings/rust/target/
-bindings/rust/relay/Cargo.lock
 bindings/rust/relay/target/
-apps/*/rust/Cargo.lock
-!apps/rooms/rust/Cargo.lock
-apps/rooms/clients/rust/Cargo.lock
 apps/*/rust/target/
 apps/rooms/clients/rust/target/
 apps/rooms/rust/proofs/browser/node_modules/
-bench/langs/clients/rust_bench/Cargo.lock
 bench/langs/clients/rust_bench/target/
 bench/interface/target/
 bench/capnp/rust/target/
-# The transport workspace commits Cargo.lock and keeps build outputs local.
 transports/**/target/
 
 # binding consumer caches
@@ -130,11 +124,9 @@ massif.out.*
 apps/ocapnviz/node_modules/
 apps/ocapnviz/.vite/
 apps/ocapnviz/vite.config.ts.timestamp-*.mjs
-bindings/proofs/loam_browser/rust/Cargo.lock
 
 # Resolved CI-only configuration for the prepared image.
 .devcontainer/.ci/
 
 # Interface qualification consumer build state
 test/interface/rust/target/
-test/interface/rust/Cargo.lock
