@@ -69,27 +69,31 @@ pub(in crate::session::managed) fn references(
 			.map_err(|error| refuse(&error.to_string()))?[1];
 		requests.extend(super::super::outgoing::references(record, target)?);
 	}
-	for receipt in record.effects.as_slice() {
-		if matches!(receipt.outcome, Outcome::Unresolved)
-			&& receipt
-				.canonical_intent
-				.text()
-				.as_str()
-				.is_some_and(|text| text.starts_with('{'))
-		{
-			let target = receipt
-				.targets
-				.as_slice()
-				.first()
-				.ok_or_else(|| refuse("upload receipt has no files facet"))?;
-			if target.borrowed().coordinate().role != custody::Role::RoomFiles {
-				continue;
-			}
-			requests.push(restore(records::location(&target.borrowed()))?);
-		}
+	for files in record.effects.as_slice().iter().filter_map(open_room_batch) {
+		requests.push(restore(records::location(&files))?);
 	}
 	requests.extend(request.sources.into_iter().map(ReferenceRequest::SaveLive));
 	Ok(requests)
+}
+/// The files facet of a room upload batch nobody has seen finish: an
+/// unresolved upload receipt whose first target is a room's files facet. Each
+/// one excludes a new batch on the same facet. A Host restart settles every one
+/// (`host_registrations`), so no open batch holds a facet saved under an
+/// earlier Host lifetime.
+pub(in crate::session::managed) fn open_room_batch<R: custody::References>(
+	receipt: &custody::EffectReceipt<R>,
+) -> Option<custody::Retained<'_, R>> {
+	if !matches!(receipt.outcome, Outcome::Unresolved)
+		|| !receipt
+			.canonical_intent
+			.text()
+			.as_str()
+			.is_some_and(|text| text.starts_with('{'))
+	{
+		return None;
+	}
+	let files = receipt.targets.as_slice().first()?.borrowed();
+	(files.coordinate().role == custody::Role::RoomFiles).then_some(files)
 }
 pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	owner: &Rc<State<P>>,
@@ -149,24 +153,13 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		})
 		.collect::<Result<Vec<_>>>()?;
 	let direct = coordinates[0].role == custody::Role::DirectAccess;
-	for receipt in metadata.effects.as_slice().iter().filter(|_| !direct) {
-		if receipt
-			.targets
-			.as_slice()
-			.first()
-			.is_none_or(|field| field.borrowed().coordinate().role != custody::Role::RoomFiles)
-		{
-			continue;
-		}
-		if !matches!(receipt.outcome, Outcome::Unresolved)
-			|| !receipt
-				.canonical_intent
-				.text()
-				.as_str()
-				.is_some_and(|text| text.starts_with('{'))
-		{
-			continue;
-		}
+	for (receipt, files) in metadata
+		.effects
+		.as_slice()
+		.iter()
+		.filter(|_| !direct)
+		.filter_map(|receipt| Some((receipt, open_room_batch(receipt)?)))
+	{
 		let id = receipt
 			.operation
 			.text()
@@ -181,14 +174,7 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		{
 			continue;
 		}
-		let held = records::location(
-			&receipt
-				.targets
-				.as_slice()
-				.first()
-				.ok_or_else(|| refuse("invalid upload receipt"))?
-				.borrowed(),
-		);
+		let held = records::location(&files);
 		let page = input
 			.graph
 			.and_then(|pages| pages.get(held.page.checked_sub(1)?))
