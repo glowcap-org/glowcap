@@ -8,6 +8,7 @@ export interface FakePeerConnection {
 	readonly calls: string[];
 	readonly configuration: RTCConfiguration;
 	finishRemoteDescription(): void;
+	failRemoteDescription(error: Error): void;
 	emitDataChannel(channel: RTCDataChannel): void;
 	failConnection(): void;
 	emitLocalCandidate(candidate: string): void;
@@ -28,10 +29,7 @@ export function installFakePeerConnection(
 		connectionState: RTCPeerConnectionState = "new";
 		readonly calls: string[] = [];
 		readonly configuration: RTCConfiguration;
-		#resolveRemote!: () => void;
-		readonly #remoteInstalled = new Promise<void>((resolve) => {
-			this.#resolveRemote = resolve;
-		});
+		readonly #remoteInstalled = Promise.withResolvers<void>();
 
 		constructor(configuration: RTCConfiguration = {}) {
 			this.configuration = configuration;
@@ -41,7 +39,7 @@ export function installFakePeerConnection(
 
 		async setRemoteDescription(): Promise<void> {
 			this.calls.push("set remote");
-			await this.#remoteInstalled;
+			await this.#remoteInstalled.promise;
 		}
 
 		createOffer(): Promise<RTCSessionDescriptionInit> {
@@ -74,7 +72,11 @@ export function installFakePeerConnection(
 		}
 
 		finishRemoteDescription(): void {
-			this.#resolveRemote();
+			this.#remoteInstalled.resolve();
+		}
+
+		failRemoteDescription(error: Error): void {
+			this.#remoteInstalled.reject(error);
 		}
 
 		emitDataChannel(channel: RTCDataChannel): void {
