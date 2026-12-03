@@ -408,7 +408,7 @@ pub fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const 
     // The session being minted owes a flush and a close of its own.
     try self.reserveActions(2);
     if (spec == .dialed) {
-        try self.dialed_by_target.ensureUnusedCapacity(self.allocator, 1);
+        try self.dial_targets.reserve(self.allocator, target(transport, spec.dialed));
         try self.hellos.reserveOutbound(self.allocator);
     }
     const peer_handle = switch (source) {
@@ -524,7 +524,7 @@ pub fn enroll(self: *Host, session: *HostSession) void {
     self.beginSessionOperation(session);
     if (session.role == .dialed) {
         const dial_target = target(session.transport, session.role.dialed);
-        self.dialed_by_target.putAssumeCapacity(dial_target, session.peer_handle);
+        directory.indexDialedSession(self, session);
         // The crossed-hellos entry, before any bytes move (ADR-0012): the
         // hello is queued but leaves in the pump that follows enrollment.
         // It lives while the open is pending, so `finishSessionOpen` removes
@@ -538,7 +538,7 @@ pub fn enroll(self: *Host, session: *HostSession) void {
         // survives*. The two are the same value only when a host signs
         // every session with its durable key, and ordering by that would
         // order the tiebreak by a quantity both attempts to a peer share.
-        self.hellos.registerOutbound(dial_target, crypto.derivePublicIdentifier(session.sessionPublicKey()));
+        self.hellos.registerOutbound(dial_target, crypto.derivePublicIdentifier(session.sessionPublicKey()), session.peer_handle);
     }
 }
 
@@ -548,10 +548,7 @@ pub fn enroll(self: *Host, session: *HostSession) void {
 pub fn finishSessionOpen(self: *Host, session: *HostSession) void {
     if (!session.control.open_pending) return;
     session.control.open_pending = false;
-    if (session.role == .dialed) self.hellos.unregister(
-        target(session.transport, session.role.dialed),
-        crypto.derivePublicIdentifier(session.sessionPublicKey()),
-    );
+    if (session.role == .dialed) self.hellos.unregister(session.peer_handle);
     self.finishSessionOperation(session);
 }
 

@@ -13,6 +13,20 @@ const glowcap = @import("glowcap");
 
 const foundation = glowcap.foundation;
 const CrossedHellos = glowcap.driver.core.CrossedHellos;
+
+test "a crossed hello identifies the outbound attempt it compared" {
+    const allocator = std.testing.allocator;
+    var registry = CrossedHellos{};
+    defer registry.deinit(allocator);
+    const dst = target("tcp", "shared");
+    try registry.reserveOutbound(allocator);
+    registry.registerOutbound(dst, pid(2), .from(99));
+    try registry.reserveOutbound(allocator);
+    registry.registerOutbound(dst, pid(8), .from(8));
+    const verdict = registry.checkInbound(dst, pid(5)) orelse return error.MissingVerdict;
+    try std.testing.expect(!verdict.abort_inbound);
+    try std.testing.expectEqual(@TypeOf(verdict.outbound).from(99), verdict.outbound);
+}
 const DialTarget = glowcap.driver.core.DialTarget;
 
 fn target(transport: []const u8, designator: []const u8) DialTarget {
@@ -34,7 +48,7 @@ test "crossed hellos: the higher-keyed seat aborts its inbound, keeps its outbou
 
     // Our pid (9) is higher than the inbound partner's (1).
     try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(9));
+    registry.registerOutbound(target("tcp", designator), pid(9), .from(9));
 
     const verdict = registry.checkInbound(target("tcp", designator), pid(1)) orelse
         return error.ExpectedCollision;
@@ -51,7 +65,7 @@ test "crossed hellos: the lower-keyed seat keeps its inbound, aborts its outboun
     // Our pid (1) is lower than the inbound partner's (9): the verdict keeps
     // the inbound, and the host condemns its own outbound dial instead.
     try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(1));
+    registry.registerOutbound(target("tcp", designator), pid(1), .from(1));
 
     const verdict = registry.checkInbound(target("tcp", designator), pid(9)) orelse
         return error.ExpectedCollision;
@@ -66,7 +80,7 @@ test "crossed hellos: equal identifiers abort inbound (no live session opens to 
     defer registry.deinit(allocator);
 
     try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(5));
+    registry.registerOutbound(target("tcp", designator), pid(5), .from(5));
 
     const verdict = registry.checkInbound(target("tcp", designator), pid(5)) orelse
         return error.ExpectedCollision;
@@ -80,7 +94,7 @@ test "crossed hellos: an inbound from an un-dialed partner is no collision" {
     defer registry.deinit(allocator);
 
     try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", "ocapn://peer-a.example"), pid(5));
+    registry.registerOutbound(target("tcp", "ocapn://peer-a.example"), pid(5), .from(5));
 
     // No outbound to peer-b is in flight, so the inbound crosses nothing.
     try std.testing.expectEqual(
@@ -97,8 +111,8 @@ test "crossed hellos: unregister drops the tracked outbound" {
     defer registry.deinit(allocator);
 
     try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(2));
-    registry.unregister(target("tcp", designator), pid(2));
+    registry.registerOutbound(target("tcp", designator), pid(2), .from(2));
+    registry.unregister(.from(2));
 
     // Once the outbound is unregistered the inbound finds nothing to cross with.
     try std.testing.expectEqual(
@@ -118,10 +132,10 @@ test "crossed hellos: unregister removes exactly one row, not every dial to the 
     // the sibling dial's row, and the sibling's row in particular, since each
     // row borrows its own session's bytes.
     try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(2));
+    registry.registerOutbound(target("tcp", designator), pid(2), .from(2));
     try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(8));
-    registry.unregister(target("tcp", designator), pid(2));
+    registry.registerOutbound(target("tcp", designator), pid(8), .from(8));
+    registry.unregister(.from(2));
 
     // Only the dial keyed 8 remains, so an inbound keyed 5 loses to it.
     const verdict = registry.checkInbound(target("tcp", designator), pid(5)) orelse
@@ -137,7 +151,7 @@ test "crossed hellos: equal designators on different transports do not collide" 
     defer registry.deinit(allocator);
 
     try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("iroh", designator), pid(9));
+    registry.registerOutbound(target("iroh", designator), pid(9), .from(9));
     try std.testing.expectEqual(
         @as(?CrossedHellos.Verdict, null),
         registry.checkInbound(target("webrtc", designator), pid(1)),

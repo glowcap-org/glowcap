@@ -35,6 +35,7 @@ const crypto = foundation.crypto;
 const host_mod = @import("host.zig");
 const host_pump = @import("host/pump.zig");
 const sessions_mod = @import("sessions.zig");
+const PeerHandle = @import("engine").PeerHandle;
 
 pub const DialTarget = struct {
     transport: []const u8,
@@ -57,12 +58,16 @@ pub const CrossedHellos = struct {
         /// The ordering axis: the OCapN session identifier derived from *this
         /// outbound session attempt's* own key.
         our_session_id: foundation.PeerId,
+        peer: PeerHandle,
     };
 
     /// The tiebreak verdict for a crossed inbound: the side whose identifier
     /// is *not* lower aborts its inbound session, so both peers keep the
     /// session the higher-keyed peer opened.
-    pub const Verdict = struct { abort_inbound: bool };
+    pub const Verdict = struct {
+        abort_inbound: bool,
+        outbound: PeerHandle,
+    };
 
     /// Make room for one more outbound, before the dial is minted, so
     /// `registerOutbound` cannot fail once the session's open is pending.
@@ -71,8 +76,8 @@ pub const CrossedHellos = struct {
     }
 
     /// Track one outbound dial under the room `reserveOutbound` made.
-    pub fn registerOutbound(self: *CrossedHellos, target: DialTarget, our_session_id: foundation.PeerId) void {
-        self.entries.appendAssumeCapacity(.{ .target = target, .our_session_id = our_session_id });
+    pub fn registerOutbound(self: *CrossedHellos, target: DialTarget, our_session_id: foundation.PeerId, peer: PeerHandle) void {
+        self.entries.appendAssumeCapacity(.{ .target = target, .our_session_id = our_session_id, .peer = peer });
     }
 
     /// Match an inbound start-session against the registered outbound dials by
@@ -87,18 +92,16 @@ pub const CrossedHellos = struct {
         for (self.entries.items) |entry| {
             if (entry.target.eql(target)) {
                 const order = std.mem.order(u8, &entry.our_session_id.bytes, &inbound_session_id.bytes);
-                return .{ .abort_inbound = order != .lt };
+                return .{ .abort_inbound = order != .lt, .outbound = entry.peer };
             }
         }
         return null;
     }
 
-    /// Remove the one entry `registerOutbound` added for this dial, named by
-    /// its target and its own session identifier: a sibling dial to the same
-    /// target keeps its row, which borrows its own shell's bytes.
-    pub fn unregister(self: *CrossedHellos, target: DialTarget, our_session_id: foundation.PeerId) void {
+    /// Remove only this registration. Sibling dials can share its target.
+    pub fn unregister(self: *CrossedHellos, peer: PeerHandle) void {
         for (self.entries.items, 0..) |entry, i| {
-            if (entry.our_session_id.eql(our_session_id) and entry.target.eql(target)) {
+            if (entry.peer == peer) {
                 _ = self.entries.orderedRemove(i);
                 return;
             }
@@ -153,16 +156,14 @@ pub fn tiebreakInbound(self: *host_mod.Host, session: *host_mod.HostSession, ss:
         .designator = designator,
     };
     const verdict = self.hellos.checkInbound(dial_target, partner_pid) orelse return;
+    const outbound = sessions_mod.liveIndexedSession(self, verdict.outbound) orelse return;
     if (verdict.abort_inbound) {
         // Not lower: this accepted session is the loser; the pair keeps
         // the session our own dial opened.
         try host_pump.condemn(self, session, .crossed_hellos, "crossed hellos: higher-keyed side aborting its inbound session");
         return;
     }
-    // Strictly lower: our own dial to this partner is the loser; the pair
-    // keeps this accepted session. `dialed_by_target` is the O(1)
-    // index (populated at enroll); do not rescan every live session.
-    if (sessions_mod.liveIndexedSession(self, self.dialed_by_target.get(dial_target))) |candidate| {
-        try host_pump.condemn(self, candidate, .crossed_hellos, "crossed hellos: lower-keyed side aborting its outbound session");
-    }
+    // Condemn the attempt used for the comparison. A stricter dial may have
+    // hidden it in the target directory while both handshakes were opening.
+    try host_pump.condemn(self, outbound, .crossed_hellos, "crossed hellos: lower-keyed side aborting its outbound session");
 }

@@ -35,14 +35,35 @@ const DialTargetContext = struct {
     }
 };
 
-/// The Host-owned dial-target directory type. `pub` is cross-file visibility
-/// for the aggregate field, not a consumer-root export.
-pub const DialTargetMap = std.HashMapUnmanaged(
+const DialTargetMap = std.HashMapUnmanaged(
     DialTarget,
     engine.PeerHandle,
     DialTargetContext,
     std.hash_map.default_max_load_percentage,
 );
+
+/// Each target includes its transport. Keys borrow the newest enrolled shell's
+/// bytes and are rebound before that shell is freed. Only overlapping dials
+/// allocate a predecessor link.
+pub const DialTargets = struct {
+    heads: DialTargetMap = .empty,
+    predecessors: std.AutoHashMapUnmanaged(engine.PeerHandle, engine.PeerHandle) = .empty,
+
+    pub fn reserve(self: *DialTargets, allocator: std.mem.Allocator, dial_target: DialTarget) !void {
+        if (self.heads.contains(dial_target)) {
+            try self.predecessors.ensureUnusedCapacity(allocator, 1);
+        } else {
+            try self.heads.ensureUnusedCapacity(allocator, 1);
+        }
+    }
+
+    pub fn deinit(self: *DialTargets, allocator: std.mem.Allocator) void {
+        std.debug.assert(self.heads.count() == 0);
+        std.debug.assert(self.predecessors.count() == 0);
+        self.heads.deinit(allocator);
+        self.predecessors.deinit(allocator);
+    }
+};
 
 /// The live, non-condemned session that already reaches `partner_designator`
 /// (ADR-0007), or null. One authority two callers read: this host refuses a
@@ -61,7 +82,15 @@ pub const DialTargetMap = std.HashMapUnmanaged(
 /// (verified key). An accepted session racing an in-flight dial stays legal
 /// for crossed hellos until start-session (ADR-0026).
 pub fn liveSessionForDial(self: *const Host, transport: []const u8, partner_designator: []const u8) HostError!?*HostSession {
-    if (liveIndexedSession(self, self.dialed_by_target.get(target(transport, partner_designator)))) |session| return session;
+    if (self.dial_targets.heads.get(target(transport, partner_designator))) |head| {
+        if (liveIndexedSession(self, head)) |session| return session;
+        // A deferred cancellation can condemn the newest session before
+        // the pump removes it. Its live predecessors still own the target.
+        var dials: DialChain = .{ .host = self, .head = self.dial_targets.predecessors.get(head) };
+        while (dials.next()) |session| {
+            if (!session.lifecyclePhase().condemned()) return session;
+        }
+    }
     // The durable-peer directory, never the side index (ADR-0028): this
     // asks "which live session reaches peer P", and P is a durable
     // identity. Deriving a side name from P instead would be asking the
@@ -246,6 +275,17 @@ pub fn durablePeerKeyFor(session: *const HostSession, designator: []const u8) ?[
     return key.bytes;
 }
 
+/// Point the target row at the newest dial and retain its predecessor. The
+/// map borrows its key bytes from the same shell it points to. Unique dials
+/// allocate no links, and unindexing splices the chain before freeing a shell.
+pub fn indexDialedSession(self: *Host, session: *HostSession) void {
+    const dial_target = target(session.transport, session.role.dialed);
+    const entry = self.dial_targets.heads.getOrPutAssumeCapacity(dial_target);
+    if (entry.found_existing) self.dial_targets.predecessors.putAssumeCapacityNoClobber(session.peer_handle, entry.value_ptr.*);
+    entry.key_ptr.* = dial_target;
+    entry.value_ptr.* = session.peer_handle;
+}
+
 /// Drop this session from the partner-identity and dialed-designator indexes.
 /// Idempotent: safe when the session was never indexed.
 pub fn unindexSession(self: *Host, session: *HostSession) void {
@@ -271,19 +311,36 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
         }
     }
     if (session.role == .dialed) {
-        // Identity-checked like the partner-key arm above: this map is
-        // keyed by designator content, and unindexSession runs twice for a
-        // condemned session. A blind remove lets a released session evict
-        // the row a *newer* dial to the same designator just inserted,
-        // which would silently disable both refuseDuplicateDial and the
-        // crossed-hellos tiebreak.
         const dial_target = target(session.transport, session.role.dialed);
-        if (self.dialed_by_target.get(dial_target)) |pid| {
-            if (pid == session.peer_handle) {
-                // tolerant: a prior unindex may already have removed it.
-                _ = self.dialed_by_target.remove(dial_target);
+        const entry = self.dial_targets.heads.getEntry(dial_target) orelse return;
+        const peer = session.peer_handle;
+        const head = entry.value_ptr.*;
+        if (head == peer) {
+            if (self.dial_targets.predecessors.fetchRemove(peer)) |link| {
+                const previous = self.sessions.get(link.value).?;
+                entry.key_ptr.* = target(previous.transport, previous.role.dialed);
+                entry.value_ptr.* = link.value;
+            } else {
+                const removed = self.dial_targets.heads.remove(dial_target);
+                std.debug.assert(removed);
+            }
+        } else {
+            var newer = head;
+            while (self.dial_targets.predecessors.getPtr(newer)) |link| {
+                if (link.* != peer) {
+                    newer = link.*;
+                    continue;
+                }
+                if (self.dial_targets.predecessors.fetchRemove(peer)) |previous| {
+                    link.* = previous.value;
+                } else {
+                    const removed = self.dial_targets.predecessors.remove(newer);
+                    std.debug.assert(removed);
+                }
+                break;
             }
         }
+        if (self.dial_targets.predecessors.count() == 0) self.dial_targets.predecessors.clearAndFree(self.allocator);
     }
 }
 
@@ -301,11 +358,24 @@ pub fn liveIndexedSession(self: *const Host, peer_handle: ?engine.PeerHandle) ?*
 /// through the complete sturdyref peer check.
 pub fn dialedSessionFor(self: *Host, transport: []const u8, designator: []const u8) ?*HostSession {
     self.assertOwner();
-    const peer_handle = self.dialed_by_target.get(target(transport, designator)) orelse return null;
-    const session = self.sessions.get(peer_handle) orelse return null;
-    if (session.lifecyclePhase() != .active) return null;
-    return session;
+    var dial = self.dial_targets.heads.get(target(transport, designator));
+    while (dial) |peer| : (dial = self.dial_targets.predecessors.get(peer)) {
+        const session = self.sessions.get(peer).?;
+        if (session.lifecyclePhase() == .active) return session;
+    }
+    return null;
 }
+
+const DialChain = struct {
+    host: *const Host,
+    head: ?engine.PeerHandle,
+
+    fn next(self: *DialChain) ?*HostSession {
+        const peer = self.head orelse return null;
+        self.head = self.host.dial_targets.predecessors.get(peer);
+        return self.host.sessions.get(peer).?;
+    }
+};
 
 pub fn target(transport: []const u8, designator: []const u8) DialTarget {
     return .{ .transport = transport, .designator = designator };

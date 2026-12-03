@@ -164,11 +164,7 @@ pub const Host = struct {
     /// is when duplicate collapse needs it, without retaining bytes the frame
     /// owns.
     peer_by_durable: std.AutoHashMapUnmanaged([crypto.peer_key_bytes]u8, engine.PeerHandle) = .empty,
-    /// Our own dialed `(transport, designator)` → peer handle. Key slices borrow
-    /// the session shell and leave the index before those bytes free. The
-    /// complete locator identity prevents one netlayer from satisfying or
-    /// shadowing another netlayer's dial.
-    dialed_by_target: session_directory.DialTargetMap = .empty,
+    dial_targets: session_directory.DialTargets = .{},
     /// Runtime provider occupancy and complete session semantics. Built-in keys
     /// borrow `model.transport.Known`'s static symbol. Extension keys are
     /// Host-owned copies. One row per symbol makes routing authority unique.

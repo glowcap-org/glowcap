@@ -5,6 +5,12 @@ custody costs.
 
 ## The ledger
 
+- **Simultaneous dials to one target**: `sessions.mint` reserves one sparse link
+  between the newer dial and its predecessor. `Host.dial_targets` adds one map
+  header per Host and no link to a unique session. It frees the links' backing
+  after the last overlap ends. `CrossedHellos.registerOutbound` retains the
+  compared session's handle until its handshake leaves the tiebreak.
+
 - **Selected TypeScript reply tracking**: [withGc](../../../../bindings/ts/runtime/promise.ts)
   selects the existing Host vow row before observation: one lookup, no payload
   copy or C retain. A manual outcome uses the existing
@@ -215,7 +221,7 @@ custody costs.
     them in O(1) and drain skips stale rows without touching freed memory.
   - Sink and close-observer appends remain best-effort under allocation failure,
     named at their declarations.
-- **Host session indexes**: `Host.partner_by_side`, `Host.dialed_by_target`
+- **Host session indexes**: `Host.partner_by_side`, `Host.dial_targets.heads`
   (ADR-0007). O(1) dial and partner-key refusal at the 500k tier, on the gpa with
   precise frees, because rows leave individually.
 - **Session close timing**: `Host.session_close_timing` (ADR-0030). One gpa map

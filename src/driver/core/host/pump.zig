@@ -378,7 +378,7 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
     {
         const hold = self.callback_latch.hold();
         defer {
-            if (session.sessionOpen()) self.finishSessionOpen(session);
+            if (session.sessionOpen() or session.sessionClosed()) self.finishSessionOpen(session);
             hold.release();
         }
         body.call() catch |err| if (!condemnedByDispatch(session, err)) {

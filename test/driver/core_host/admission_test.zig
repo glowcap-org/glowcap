@@ -133,7 +133,9 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // lives in the operation that queued it. The Vat's failed-turn slot
     // holds a break, its text and cause, one per Host. The runtime's memory
     // retry deadline is one optional word pair (16 bytes) on the Host.
-    try std.testing.expectEqual(@as(usize, 2888), @sizeOf(Host));
+    // The dial target directory adds one sparse map (24 bytes per Host).
+    // Its backing exists only when dials overlap at a concrete target.
+    try std.testing.expectEqual(@as(usize, 2912), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

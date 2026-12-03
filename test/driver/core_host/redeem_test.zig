@@ -125,6 +125,44 @@ test "core host: id pending dial does not preselect an unverified concrete sessi
     try client.releaseSession(routed);
 }
 
+test "core host: retiring either overlapping dial preserves the other target owner" {
+    const allocator = std.testing.allocator;
+    const server_key = keyedDesignator(@splat(0x88));
+    const locator = model.PeerLocator.hintless(model.transport.iroh, &server_key);
+    const id_locator = try allocator.print(
+        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh",
+        .{ server_key[0..], server_key[0..] },
+    );
+    defer allocator.free(id_locator);
+
+    for ([_]bool{ false, true }) |retire_newest| {
+        var client = test_host.init(allocator, @splat(0x87), nextRouteOptions());
+        defer client.deinit();
+        try client.ensureAdvertisedLocator(model.transport.iroh);
+        const first = try client.openDialedLocator(locator);
+        const staged = try client.node.stageDial(id_locator);
+        while (try client.nextAction()) |action| {
+            if (action != .dial) continue;
+            try std.testing.expectEqual(staged.pending, action.dial.ticket);
+            break;
+        } else return error.MissingPendingDial;
+        const second = (try client.openPendingDial(staged.pending, 0)) orelse return error.MissingPendingDial;
+        try std.testing.expect(client.dialedSessionFor(locator.transport, locator.designator) == second);
+
+        try client.ensureAdvertisedLocator(model.transport.tcp);
+        const unrelated = try client.openDialedLocator(tcpLocator("127.0.0.1:7822"));
+        try client.releaseSession(unrelated);
+        try std.testing.expectEqual(@as(usize, 1), client.dial_targets.predecessors.count());
+
+        try client.releaseSession(if (retire_newest) second else first);
+        const survivor = if (retire_newest) first else second;
+        try std.testing.expect(client.dialedSessionFor(locator.transport, locator.designator) == survivor);
+        try std.testing.expectEqual(@as(usize, 0), client.dial_targets.predecessors.count());
+        try client.releaseSession(survivor);
+        try std.testing.expect(client.dialedSessionFor(locator.transport, locator.designator) == null);
+    }
+}
+
 test "core host: session-scoped id sturdyrefs validate route bundle before fetch" {
     const allocator = std.testing.allocator;
     const client_seed = @as([32]u8, @splat(0x64));
