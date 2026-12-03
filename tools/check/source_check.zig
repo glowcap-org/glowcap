@@ -82,6 +82,7 @@ const checks = .{
     @import("source_check/rooms_rust_tasks.zig"),
     @import("source_check/rooms_rust_ownership.zig"),
     @import("source_check/rooms_proofs.zig"),
+    @import("source_check/rooms_live_seam.zig"),
     @import("source_check/rooms_protocol.zig"),
     scaffolding,
     @import("source_check/agents_catalog.zig"),

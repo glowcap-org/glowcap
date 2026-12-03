@@ -2,12 +2,15 @@
 //! These are application actors above CapTP, not another transport or codec.
 pub mod attachment;
 pub mod audience;
+pub mod author;
 pub mod authority;
 pub mod carries;
 pub mod history;
 pub mod inbox;
 pub mod invitation;
 pub mod line;
+pub mod line_ref;
+pub mod links;
 pub mod membership;
 pub mod mentions;
 pub mod message;

@@ -5,6 +5,7 @@
 extern crate alloc;
 
 pub mod admission;
+pub mod base64;
 pub mod bridge;
 pub mod content;
 pub mod directory;
@@ -15,6 +16,7 @@ pub mod files;
 pub mod grants;
 pub mod host;
 pub mod ice;
+pub mod live;
 pub mod markdown;
 pub mod open_graph;
 pub mod protocol_data;
@@ -25,6 +27,7 @@ pub mod text;
 pub mod web_build;
 pub mod web_channel;
 pub mod web_relay;
+pub mod word;
 
 pub mod signaling;
 pub mod slash;
