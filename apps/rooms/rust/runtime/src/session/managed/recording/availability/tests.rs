@@ -1,7 +1,7 @@
 //! A replaced archive's late end cannot settle the current selection.
 use super::*;
 use glowcap::{Host, PendingWork, Runtime, RuntimeConfig, tcp};
-use std::{rc::Rc, time::Duration};
+use std::{future::poll_fn, task::Poll, time::Duration};
 
 #[tokio::test]
 async fn replacement_fences_late_exporter_end_and_local_selection_has_no_transport_wait() {
@@ -29,29 +29,18 @@ async fn replacement_fences_late_exporter_end_and_local_selection_has_no_transpo
 		.await
 		.unwrap();
 		let session = runtime.connect(&locator, Default::default()).await.unwrap();
-		let availability = Rc::new(Availability::default());
+		let availability = Availability::default();
 		let old = FieldKey::new(1.try_into().unwrap(), 1.try_into().unwrap());
 		let replacement = FieldKey::new(1.try_into().unwrap(), 2.try_into().unwrap());
+		let mut ending = std::pin::pin!(availability.ended());
+		assert!(poll_fn(|cx| Poll::Ready(ending.as_mut().poll(cx))).await.is_pending());
 		availability.observe(Some(old), Some(session.borrowed()));
-		let ending = tokio::task::spawn_local({
-			let availability = availability.clone();
-			async move { availability.ended().await }
-		});
-		tokio::task::yield_now().await;
+		assert!(poll_fn(|cx| Poll::Ready(ending.as_mut().poll(cx))).await.is_pending());
 		availability.observe(Some(replacement), Some(session.borrowed()));
 		session.close(PendingWork::Cancel).await.unwrap();
-		let ended = tokio::time::timeout(Duration::from_secs(2), ending)
-			.await
-			.unwrap()
-			.unwrap();
-		assert_eq!(ended, old);
-		availability.reported(ended);
-		assert_eq!(
-			availability.ended().await,
-			replacement,
-			"late reporting cannot mark replacement settled"
-		);
-		availability.reported(replacement);
+		availability.observe(Some(replacement), None);
+		let ended = tokio::time::timeout(Duration::from_secs(2), ending).await.unwrap();
+		assert_eq!(ended, replacement, "only the current selection's end is reported");
 		availability.observe(Some(replacement), Some(session.borrowed()));
 		assert!(
 			tokio::time::timeout(Duration::from_millis(10), availability.ended())
@@ -67,7 +56,7 @@ async fn replacement_fences_late_exporter_end_and_local_selection_has_no_transpo
 			"a local archive has no transport lifetime"
 		);
 		availability.observe(None, None);
-		assert!(availability.0.borrow().is_none());
+		assert!(availability.selected.borrow().is_none());
 		peer.await.unwrap();
 	})
 	.await;
