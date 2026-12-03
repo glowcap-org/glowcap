@@ -280,7 +280,10 @@ export class RtcPeer {
 	}
 
 	#enqueueRemoteCandidate(candidate: IceCandidateSnapshot): Promise<void> {
-		const applied = this.#remoteCandidateTail.then(() => this.#pc.addIceCandidate(candidate.candidate));
+		const applied = this.#remoteCandidateTail.then(() => {
+			if (this.#remoteDescriptionState === "closed") throw this.#remoteDescriptionFailure;
+			return this.#pc.addIceCandidate(candidate.candidate);
+		});
 		const completed = applied.finally(() => this.#releaseRemoteCandidate(candidate));
 		// A rejected candidate is reported to its own caller but does not strand
 		// later candidates that are independently valid.
@@ -319,8 +322,8 @@ export class RtcPeer {
 	}
 
 	/** Close the peer connection and its channel. Idempotent. */
-	close(): void {
-		this.#closeWithError(new Error("webrtc: peer closed"));
+	close(reason: unknown = new Error("webrtc: peer closed")): void {
+		this.#closeWithError(reason);
 	}
 
 	#closeWithError(closed: unknown): void {

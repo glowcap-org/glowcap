@@ -16,6 +16,23 @@ interface SecondaryFailures {
 }
 const secondaryByFailure = new WeakMap<object, SecondaryFailures>();
 
+/** Project user-supplied failures into diagnostics even when their getters
+ * or string conversions throw. */
+export function describeThrown(error: unknown): { primaryName: string; primaryMessage: string } {
+	try {
+		if (error instanceof Error) {
+			const name = error.name;
+			return {
+				primaryName: typeof name === "string" && name.length > 0 ? name : "Error",
+				primaryMessage: String(error.message),
+			};
+		}
+		return { primaryName: "ThrownValue", primaryMessage: String(error) };
+	} catch {
+		return { primaryName: "ThrownValue", primaryMessage: "Thrown value cannot be formatted" };
+	}
+}
+
 /** Cleanup and consequence failures retained without replacing the exact
  * object originally thrown. Works for frozen Error subclasses as well as
  * ordinary extensible errors; primitives have no identity-bearing attachment

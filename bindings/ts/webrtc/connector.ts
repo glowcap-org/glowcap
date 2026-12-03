@@ -17,9 +17,9 @@ export function connector(
 		return await bringUp(host, signaling, exchange, target, options, request.signal, "webrtc dial", {
 			offerer: true,
 			async negotiate(peer, step) {
-				const offer = await step(peer.createOffer(), "offer");
-				const answer = await step(signaling.offer(exchange, target, offer), "signaling");
-				await step(peer.setRemoteAnswer(answer), "remote-answer");
+				const offer = await step(() => peer.createOffer(), "offer");
+				const answer = await step(() => signaling.offer(exchange, target, offer), "signaling");
+				await step(() => peer.setRemoteAnswer(answer), "remote-answer");
 			},
 			establish: (channel) =>
 				Session.establishDialedLocator(

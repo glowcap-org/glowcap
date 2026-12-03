@@ -22,6 +22,7 @@ import {
 	OK,
 } from "@glowcap/abi";
 import { encodeArgs } from "../abi_value.ts";
+import { describeThrown } from "../cleanup.ts";
 import { Context, type FailureEvent, recordCallerlessFailure, releaseContext, retainContext } from "../context.ts";
 import { checkHost, GlowcapError, hostLastError, retainSecondaryFailure } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
@@ -373,9 +374,8 @@ export abstract class HostState {
 			scope: "host",
 			scopeId: this._diagnosticId,
 			operation,
-			primaryName: error instanceof Error ? error.name : "ThrownValue",
 			primaryResult: INTERNAL,
-			primaryMessage: error instanceof Error ? error.message : String(error),
+			...describeThrown(error),
 		});
 	}
 
@@ -387,9 +387,8 @@ export abstract class HostState {
 			scope: "host",
 			scopeId: this._diagnosticId,
 			operation,
-			primaryName: error instanceof Error ? error.name : "ThrownValue",
 			primaryResult: INTERNAL,
-			primaryMessage: error instanceof Error ? error.message : String(error),
+			...describeThrown(error),
 		});
 	}
 
