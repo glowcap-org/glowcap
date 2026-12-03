@@ -11,6 +11,7 @@ import {
 	type Host,
 	isKeyDesignator,
 	type Locator,
+	secondaryFailures,
 	Session,
 	TRANSPORT_WEBRTC,
 } from "@glowcap/runtime";
@@ -30,8 +31,6 @@ type Accept = {
 	readonly abort: AbortController;
 	/** Set when the DataChannel opens, after which the accept cannot be given up. */
 	opened: boolean;
-	/** Why the listener ended this accept itself, so its failure is not a fault. */
-	ended: "given up" | "closed" | null;
 };
 
 /** A browser Host answering WebRTC offers. Iterate it for each accepted
@@ -115,7 +114,7 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			);
 		}
 		const exchange = mintExchange();
-		const accept: Accept = { abort: new AbortController(), opened: false, ended: null };
+		const accept: Accept = { abort: new AbortController(), opened: false };
 		this.#accepts.set(exchange, accept);
 		const signaling = this.#signaling;
 		const host = this.#host;
@@ -131,9 +130,9 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			{
 				offerer: false,
 				async negotiate(peer, step) {
-					await step(peer.setRemoteOffer(sdp), "remote-offer");
-					const answer = await step(peer.createAnswer(), "answer");
-					await step(Promise.resolve().then(() => signaling.answer(exchange, target, answer)), "signaling");
+					await step(() => peer.setRemoteOffer(sdp), "remote-offer");
+					const answer = await step(() => peer.createAnswer(), "answer");
+					await step(() => signaling.answer(exchange, target, answer), "signaling");
 				},
 				opened() {
 					accept.opened = true;
@@ -153,7 +152,14 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			(session) => this.#deliver(exchange, session),
 			(error) => {
 				this.#accepts.delete(exchange);
-				if (accept.ended == null) host.recordCallerlessBindingFailure("webrtc.accept", error);
+				const signal = accept.abort.signal;
+				if (!signal.aborted || !Object.is(error, signal.reason)) {
+					host.recordCallerlessBindingFailure("webrtc.accept", error);
+				} else {
+					for (const cleanup of secondaryFailures(error)) {
+						host.recordCallerlessBindingFailure("webrtc.accept.close", cleanup);
+					}
+				}
 			},
 		);
 		this.#settled.add(settled);
@@ -173,15 +179,14 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 				"webrtc fail_exchange: no such accept is in progress or its channel has already opened",
 			);
 		}
-		accept.ended = "given up";
-		accept.abort.abort();
+		accept.abort.abort(new GlowcapError(CLOSED, "WebRTC accept cancelled by failExchange"));
 	}
 
 	// The next accepted session, or `null` once the listener is closed.
 	#accept(): Promise<Session | null> {
+		if (this.#closing != null) return Promise.resolve(null);
 		const ready = this.#ready.shift();
 		if (ready != null) return Promise.resolve(ready);
-		if (this.#closing != null) return Promise.resolve(null);
 		return new Promise((resolve) => this.#waiters.push(resolve));
 	}
 
@@ -201,16 +206,21 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 	 * sessions nobody has taken yet. Waits for each to finish. */
 	close(): Promise<void> {
 		if (this.#closing != null) return this.#closing;
-		this.#closing = (async () => {
+		// Candidate disposers can re-enter close while abort is dispatching.
+		const closing = Promise.withResolvers<void>();
+		this.#closing = closing.promise;
+		void (async () => {
 			for (const resolve of this.#waiters.splice(0)) resolve(null);
 			for (const accept of this.#accepts.values()) {
-				accept.ended = "closed";
-				accept.abort.abort();
+				accept.abort.abort(new GlowcapError(CLOSED, "WebRTC listener closed during accept"));
 			}
+			// Close can start inside an offer's first signaling callback. Let
+			// provideOffer finish registering that accept before joining it.
+			await Promise.resolve();
 			while (this.#settled.size !== 0) await Promise.allSettled([...this.#settled]);
 			for (const session of this.#ready.splice(0)) await this.#discard(session);
-		})();
-		return this.#closing;
+		})().then(closing.resolve, closing.reject);
+		return closing.promise;
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {

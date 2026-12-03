@@ -1,6 +1,7 @@
-/** Own asynchronous signaling sends started by a callback. Every admitted send
- * remains joined until it settles; bounded admission turns a stalled signaling
- * carrier into one explicit bring-up failure instead of retained promises. */
+import { describeThrown } from "./cleanup.ts";
+
+/** Retain each admitted signaling send and observe its result through
+ * settlement. Bounded admission gives a stalled carrier one failure path. */
 export class SignalingSendOwner {
 	static readonly maxPending = 256;
 	#admitting = true;
@@ -58,7 +59,9 @@ export class SignalingSendOwner {
 
 	#recordFailure(error: unknown): void {
 		if (this.#failed != null) return;
-		this.#failed = error instanceof Error ? error : new Error(String(error));
+		this.#failed = error instanceof Error
+			? error
+			: new Error(describeThrown(error).primaryMessage, { cause: error });
 		this.#admitting = false;
 		this.onFailure(this.#failed);
 	}

@@ -46,6 +46,16 @@ Deno.test("candidate ownership joins admitted sends and closes admission", async
 	assert(joined, "join did not complete after the admitted send settled");
 });
 
+Deno.test("candidate ownership preserves a thrown value that cannot be formatted", async () => {
+	const refusal = Object.create(null);
+	const bringup = new AbortController();
+	const owner = new SignalingSendOwner("webrtc dial", (error) => bringup.abort(error));
+	owner.admit(() => Promise.reject(refusal));
+	await owner.join();
+	assertEquals(owner.failure?.cause, refusal);
+	assertEquals(bringup.signal.reason, owner.failure);
+});
+
 Deno.test("candidate ownership converts rejected sends into dial failure", async () => {
 	const failure = new Error("candidate promise rejected");
 	let observed: Error | null = null;
