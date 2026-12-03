@@ -308,15 +308,17 @@ fn cancel_dial_action_joins_its_ticketed_task() {
 		let host = Host::new_host();
 		let dropped = Rc::new(Cell::new(false));
 		let task_dropped = Rc::clone(&dropped);
+		let (started, ready) = tokio::sync::oneshot::channel();
 		assert!(
 			host.shared
 				.spawn_dial_task(1, 0, move |_host| async move {
 					let _probe = DropProbe(task_dropped);
+					started.send(()).unwrap();
 					std::future::pending::<()>().await;
 				})
 				.unwrap()
 		);
-		tokio::task::yield_now().await;
+		ready.await.unwrap();
 
 		host.shared.cancel_dial_task(1, 0).await.unwrap();
 		assert!(dropped.get(), "CANCEL_DIAL joins the ticketed DIAL future");

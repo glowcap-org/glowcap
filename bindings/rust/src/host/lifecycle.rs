@@ -24,6 +24,13 @@ impl Drop for OwnedTaskRegistration {
 	}
 }
 
+/// The worker owns the connector. The observer joins it and projects any
+/// panic from polling or destroying the future through the Host.
+pub(super) struct DialTask {
+	worker: tokio::task::AbortHandle,
+	observer: JoinHandle<()>,
+}
+
 struct DialTaskRegistration {
 	host: Weak<HostShared>,
 	attempt: (u64, usize),
@@ -167,14 +174,22 @@ impl HostShared {
 			attempt: (ticket, route_index),
 			_owned: self.start_owned_task()?,
 		};
-		let Some(task) = try_spawn_local_handle(async move {
+		let observer = Rc::clone(&host);
+		let Some(worker) = try_spawn_local_handle(async move { run(host).await }) else {
+			return Ok(false);
+		};
+		let abort = worker.abort_handle();
+		let worker = std::mem::DropGuard::new(worker, |task| task.abort());
+		// The successful worker spawn established that this is a LocalSet.
+		let observer_task = tokio::task::spawn_local(async move {
 			let _registration = registration;
-			let observer = Rc::clone(&host);
-			let mut inner = std::mem::DropGuard::new(tokio::task::spawn_local(run(host)), |task| task.abort());
-			let outcome = (&mut *inner).await;
-			// The task has finished, so dropping its handle must not abort it.
-			drop(std::mem::DropGuard::dismiss(inner));
+			let mut worker = worker;
+			let outcome = (&mut *worker).await;
+			drop(std::mem::DropGuard::dismiss(worker));
 			if let Err(join) = outcome {
+				if join.is_cancelled() {
+					return;
+				}
 				let primary = if join.is_panic() {
 					Error::with_detail(
 						sys::ERR_INTERNAL,
@@ -186,25 +201,36 @@ impl HostShared {
 				} else {
 					Error::with_detail(sys::ERR_INTERNAL, format!("dial task failed: {join}"))
 				};
-				let cancellation =
-					// SAFETY: `observer.raw()` is the `HostShared` handle held by the `Rc` this task cloned, which the
-					// callee refuses as a null host once teardown has cleared it; `ticket` and `route_index` are plain
-					// integers and no pointer is passed.
-					check_host(unsafe { ffi::glowcap_host_dial_cancelled(observer.raw(), ticket, route_index) });
-				observer.record_background_failure(crate::retain_cleanup_failure(primary, cancellation));
+				let reported = crate::dial::report_dial_failure(
+					&observer,
+					ticket,
+					route_index,
+					crate::RouteFailure::PeerUnreachable,
+					primary.message().unwrap_or("connector task ended"),
+				)
+				.await;
+				let progress = match reported {
+					Ok(()) => observer.kick_actions().await,
+					Err(error) => Err(error),
+				};
+				observer.record_background_failure(crate::retain_cleanup_failure(primary, progress));
 			}
-		}) else {
-			return Ok(false);
-		};
-		self.dial_tasks.borrow_mut().insert((ticket, route_index), task);
+		});
+		self.dial_tasks.borrow_mut().insert(
+			(ticket, route_index),
+			DialTask {
+				worker: abort,
+				observer: observer_task,
+			},
+		);
 		Ok(true)
 	}
 
 	pub(crate) async fn cancel_dial_task(&self, ticket: u64, route_index: usize) -> Result<()> {
 		let task = self.dial_tasks.borrow_mut().remove(&(ticket, route_index));
 		let task_failure = if let Some(task) = task {
-			task.abort();
-			match task.await {
+			task.worker.abort();
+			match task.observer.await {
 				Ok(()) => None,
 				Err(join) if join.is_cancelled() => None,
 				Err(join) if join.is_panic() => Some(Error::with_detail(

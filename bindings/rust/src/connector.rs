@@ -44,24 +44,53 @@ pub type ConnectFuture<'a> = Pin<Box<dyn Future<Output = Result<Session>> + 'a>>
 type ConnectFn = dyn for<'a> Fn(Host, &'a Locator, DialOrigin, Option<&'a [u8]>, Option<Duration>) -> ConnectFuture<'a>;
 
 struct ContainedConnectFuture<'a> {
-	inner: ConnectFuture<'a>,
+	inner: Option<ConnectFuture<'a>>,
+	host: Rc<crate::host::HostShared>,
+}
+
+impl Drop for ContainedConnectFuture<'_> {
+	fn drop(&mut self) {
+		if let Some(future) = self.inner.take()
+			&& let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(future)))
+		{
+			self.host.record_background_failure(connect_panic(payload.as_ref()));
+		}
+	}
 }
 
 impl Future for ContainedConnectFuture<'_> {
 	type Output = Result<Session>;
 
 	fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-		match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.inner.as_mut().poll(cx))) {
-			Ok(outcome) => outcome,
-			Err(payload) => Poll::Ready(Err(Error::with_detail(
-				sys::ERR_INTERNAL,
-				format!(
-					"connector callback panicked: {}",
-					crate::panic_message(payload.as_ref())
-				),
-			))),
-		}
+		let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+			self.inner
+				.as_mut()
+				.expect("connector future was polled after completion")
+				.as_mut()
+				.poll(cx)
+		}));
+		let outcome = match polled {
+			Ok(Poll::Pending) => return Poll::Pending,
+			Ok(Poll::Ready(outcome)) => outcome,
+			Err(payload) => Err(connect_panic(payload.as_ref())),
+		};
+		// The connector owns the future's destructor too. Drop the finished
+		// future before reporting the outcome, under the same panic boundary.
+		let finished = self.inner.take();
+		let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(finished)))
+			.map_err(|payload| connect_panic(payload.as_ref()));
+		Poll::Ready(match outcome {
+			Ok(session) => cleanup.map(|()| session),
+			Err(primary) => Err(crate::retain_cleanup_failure(primary, cleanup)),
+		})
 	}
+}
+
+fn connect_panic(payload: &(dyn std::any::Any + Send)) -> Error {
+	Error::with_detail(
+		sys::ERR_INTERNAL,
+		format!("connector callback panicked: {}", crate::panic_message(payload)),
+	)
 }
 
 /// A configured byte-channel connector supplied explicitly by an embedder.
@@ -115,19 +144,16 @@ impl Connector {
 		transport_options: Option<&'a [u8]>,
 		handshake_timeout: Option<Duration>,
 	) -> Result<Session> {
+		let owner = host.shared();
 		let future = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
 			(self.connect)(host, locator, origin, transport_options, handshake_timeout)
 		}))
-		.map_err(|payload| {
-			Error::with_detail(
-				sys::ERR_INTERNAL,
-				format!(
-					"connector callback panicked: {}",
-					crate::panic_message(payload.as_ref())
-				),
-			)
-		})?;
-		ContainedConnectFuture { inner: future }.await
+		.map_err(|payload| connect_panic(payload.as_ref()))?;
+		ContainedConnectFuture {
+			inner: Some(future),
+			host: owner,
+		}
+		.await
 	}
 }
 
@@ -160,5 +186,79 @@ mod tests {
 			.expect("panic is contained");
 		assert_eq!(error.code(), sys::ERR_INTERNAL);
 		assert!(error.to_string().contains("connector exploded"));
+	}
+
+	#[cfg(feature = "async")]
+	#[tokio::test(flavor = "current_thread")]
+	async fn panicking_connector_destructor_keeps_the_primary_refusal() {
+		struct PanicsOnDrop;
+		impl Future for PanicsOnDrop {
+			type Output = Result<Session>;
+
+			fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+				Poll::Ready(Err(Error::with_detail(sys::ERR_IO, "connector refused".to_string())))
+			}
+		}
+		impl Drop for PanicsOnDrop {
+			fn drop(&mut self) {
+				panic!("connector destructor panicked");
+			}
+		}
+		let connector = Connector::new(&["test"], |_, _, _, _, _| Box::pin(PanicsOnDrop)).unwrap();
+		let host = Host::with_codec(crate::Codec::Syrup).unwrap();
+		let locator = crate::uri::parse_locator("ocapn://peer.test").unwrap();
+		let error = connector
+			.connect(host, &locator, DialOrigin::Explicit, None, None)
+			.await
+			.err()
+			.unwrap();
+		assert_eq!(error.code(), sys::ERR_IO);
+		assert_eq!(error.message(), Some("connector refused"));
+		assert!(
+			error.secondary_errors()[0]
+				.message()
+				.unwrap()
+				.contains("connector destructor panicked")
+		);
+	}
+
+	#[cfg(feature = "async")]
+	#[tokio::test(flavor = "current_thread")]
+	async fn cancelling_a_pending_connector_contains_its_panicking_destructor() {
+		struct PanicsOnDrop;
+		impl Future for PanicsOnDrop {
+			type Output = Result<Session>;
+
+			fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+				Poll::Pending
+			}
+		}
+		impl Drop for PanicsOnDrop {
+			fn drop(&mut self) {
+				panic!("pending connector destructor panicked");
+			}
+		}
+		let connector = Connector::new(&["test"], |_, _, _, _, _| Box::pin(PanicsOnDrop)).unwrap();
+		let host = Host::with_codec(crate::Codec::Syrup).unwrap();
+		let owner = host.shared();
+		let locator = crate::uri::parse_locator("ocapn://peer.test").unwrap();
+		let mut pending = Box::pin(connector.connect(host, &locator, DialOrigin::Explicit, None, None));
+		assert!(
+			pending
+				.as_mut()
+				.poll(&mut Context::from_waker(core::task::Waker::noop()))
+				.is_pending()
+		);
+		drop(pending);
+		let error = owner
+			.take_background_failure()
+			.expect("Host retained the destructor failure");
+		assert_eq!(error.code(), sys::ERR_INTERNAL);
+		assert!(
+			error
+				.message()
+				.unwrap()
+				.contains("pending connector destructor panicked")
+		);
 	}
 }
