@@ -73,7 +73,7 @@
 (define (inproc-connector)
   (make-byte-connector
    (list TRANSPORT-INPROC)
-   (lambda (m loc handshake-timeout-ms _introducer)
+   (lambda (m loc handshake-timeout-ms _introducer pending-dial)
      (define nl (make-inproc-netlayer))
      (define cn #f)
      (define (close!)
@@ -90,6 +90,7 @@
        (establish-dialed-locator-session
         m loc transport
         #:verified-channel-key #f
+        #:pending-dial pending-dial
         #:handshake-timeout-ms handshake-timeout-ms)))))
 
 (define (inproc-netlayer-release! nl)

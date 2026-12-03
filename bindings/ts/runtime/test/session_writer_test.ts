@@ -1,9 +1,13 @@
 // Session writes over bounded channels, retirement callbacks, and task failures.
 import { CLOSED, CODEC, DESIGNATOR_SCHEME_ADDRESS, DESIGNATOR_SCHEME_KEY, FRAME_TOO_LARGE } from "@glowcap/abi";
-import { GlowcapError, secondaryFailures } from "../errors.ts";
+import { checkHost, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
+import { hostS } from "../internal/ffi/host.ts";
+import { ab } from "../internal/seam.ts";
+import { encodeCloseOptions, lifecycleClosed, monotonicNowMs } from "../lifecycle.ts";
 import { bareLocator } from "../locator.ts";
 import { type Channel, Session } from "../session.ts";
+import { Connector } from "../transport.ts";
 import { assert } from "../../test/assert.ts";
 
 /** One direction of an in-memory stream that holds at most `capacity` bytes,
@@ -92,6 +96,46 @@ async function within<T>(promise: Promise<T>, milliseconds: number, label: strin
 		clearTimeout(timer);
 	}
 }
+
+Deno.test("a pending dial can drain its own cancellation before acknowledging retirement", async () => {
+	const host = new Host();
+	const started = Promise.withResolvers<void>();
+	const beginCancel = Promise.withResolvers<void>();
+	const drained = Promise.withResolvers<void>();
+	const retire = Promise.withResolvers<void>();
+	let aborted = false;
+	host.installConnectors([
+		new Connector(["tcp"], async (owner, _locator, { signal }) => {
+			started.resolve();
+			await beginCancel.promise;
+			// Queue core cancellation without starting a competing Host close drain.
+			checkHost(hostS.glowcap_host_close(owner.raw, ab(encodeCloseOptions()), monotonicNowMs()));
+			await owner.settleActions();
+			aborted = signal?.aborted === true;
+			drained.resolve();
+			await retire.promise;
+			throw new Error("scripted dial retired");
+		}),
+	]);
+	const fetched = Promise.allSettled([host.fetchAt(bareLocator("tcp", "127.0.0.1:9012"), "service")]);
+	try {
+		await within(started.promise, 2_000, "pending dial");
+		await host.settleActions();
+		beginCancel.resolve();
+		await within(drained.promise, 2_000, "pending dial cancellation drain");
+		assert(aborted, "the cancellation did not reach the worker");
+
+		const state = new Uint8Array(4);
+		checkHost(hostS.glowcap_host_close_progress(host.raw, monotonicNowMs(), ab(state)));
+		assert(!lifecycleClosed(new DataView(state.buffer).getUint32(0, true)), "close acknowledged a live worker");
+	} finally {
+		beginCancel.resolve();
+		retire.resolve();
+		await within(host.close(), 2_000, "Host close after pending dial retirement");
+	}
+	const [outcome] = await fetched;
+	assert(outcome.status === "rejected", "the cancelled fetch settled successfully");
+});
 
 Deno.test("graceful finishing preserves a new sealed-channel failure", async () => {
 	const exporter = new Host();

@@ -18,7 +18,7 @@ import { type CloseOptions, encodeCloseOptions, lifecycleClosed } from "../lifec
 import { Runtime } from "../runtime.ts";
 import { Context, recordCallerlessFailure, takeRuntimeFailures } from "../context.ts";
 import { GlowcapError } from "../errors.ts";
-import { designatorHostPort, parseLocator } from "../locator.ts";
+import { bareLocator, designatorHostPort, parseLocator } from "../locator.ts";
 import type { Session } from "../session.ts";
 import { requireArchiveFingerprint } from "../internal/ffi/runtime.ts";
 import { curlTransportArgs, HardFailError, requireSecureReleaseUrl } from "../internal/ffi/release_security.ts";
@@ -356,4 +356,39 @@ Deno.test("Host enliven retains missing connector provenance through its DIAL ac
 	} finally {
 		await host.close();
 	}
+});
+
+async function connectorRejectionSettles(rejection: unknown): Promise<void> {
+	const host = new Host();
+	const started = Promise.withResolvers<void>();
+	const failing = Promise.withResolvers<Session>();
+	let attempts = 0;
+	host.installConnectors([
+		new Connector(["tcp"], () => {
+			attempts++;
+			started.resolve();
+			return failing.promise;
+		}),
+	]);
+	try {
+		const locator = bareLocator("tcp", "127.0.0.1:9012");
+		const first = host.fetchAt(locator, "first");
+		await started.promise;
+		const settled = Promise.allSettled([first, host.fetchAt(locator, "second")]);
+		const closed = host.close({ pending: "finish", graceMs: 2_000 });
+		failing.reject(rejection);
+		for (const result of await settled) {
+			assert(result.status === "rejected" && result.reason instanceof GlowcapError, "dial did not reject");
+			assert(result.reason.isExporterUnreachable(), "dial lost its connector failure");
+		}
+		await closed;
+		assert(attempts === 1, "joined waiters dialed twice");
+	} finally {
+		await host.close();
+	}
+}
+
+Deno.test("a connector rejection that cannot print settles joined dials during finish", async () => {
+	await connectorRejectionSettles(Object.create(null));
+	await connectorRejectionSettles(Object.assign(new Error(), { message: Object.create(null) }));
 });

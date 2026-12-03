@@ -175,6 +175,7 @@ export function connector(): Connector {
 					request.handshakeTimeoutMs,
 					// A relayed WebSocket proves nothing about the partner's key.
 					null,
+					request.pendingDial,
 				),
 				request.signal,
 				(error) => host.recordCallerlessBindingFailure("relay.session.cancel.cleanup", error),

@@ -29,7 +29,7 @@
          "session/state.rkt"
          ;; The handshake bound lives with the deadline machinery it feeds, so
          ;; the dial and the accept rule spell their default with one constant.
-         (only-in "pump.rkt" HANDSHAKE-TIMEOUT-MS with-host-drain))
+         (only-in "pump.rkt" HANDSHAKE-TIMEOUT-MS no-drain-effects with-host-drain))
 
 (lazy-require
  ["loop.rkt"
@@ -62,7 +62,7 @@
     (raise-argument-error 'open-runtime "driver-provider?" provider))
   ((driver-provider-install! provider) lp m))
 
-(define (dial-byte-fed connector m loc handshake-timeout-ms introducer)
+(define (dial-byte-fed connector m loc handshake-timeout-ms introducer pending-dial)
   (unless (byte-connector? connector)
     (raise-argument-error 'connect "byte-connector?" connector))
   (define transport (locator-transport loc))
@@ -70,7 +70,7 @@
     (raise-glowcap 'connect ERR-INVALID-ARGUMENT
                    "the supplied connector does not advertise transport \"~a\""
                    transport))
-  ((byte-connector-realize connector) m loc handshake-timeout-ms introducer))
+  ((byte-connector-realize connector) m loc handshake-timeout-ms introducer pending-dial))
 
 ;; An adopted Host already has its identity and profile, so every option that
 ;; would configure a Host this Runtime mints is refused beside it, matching or
@@ -198,7 +198,7 @@
        (raise (make-glowcap-transport-unavailable
                (format "runtime-connect: Runtime has no connector for transport \"~a\"" transport))))
      (dial-byte-fed connector (runtime-host rt) loc
-                    (runtime-handshake-timeout-ms rt) #f)]))
+                    (runtime-handshake-timeout-ms rt) #f #f)]))
 
 (define (runtime-close! rt
                         #:pending [pending 'cancel]
@@ -209,14 +209,14 @@
   (host-close! (runtime-host rt) #:pending pending #:grace-ms grace-ms))
 
 ;; `introducer` is the live session that supplied the redeemed give, or #f.
-(define (dial-exporter m loc introducer)
+(define (dial-exporter m loc introducer pending-dial)
   (define transport (locator-transport loc))
   (define lp (host-loop-of m))
   (cond
     [lp
      (loop-connect-session lp loc)]
     [(host-connector-for m transport)
-     (dial-byte-fed (host-connector-for m transport) m loc HANDSHAKE-TIMEOUT-MS introducer)]
+     (dial-byte-fed (host-connector-for m transport) m loc HANDSHAKE-TIMEOUT-MS introducer pending-dial)]
     [else
      (raise (make-glowcap-transport-unavailable
              (format "connect: Host has no explicit connector for transport ~s" transport)))]))
@@ -272,26 +272,38 @@
                           (set! cause (or (route-failure-from-cause (exn:fail:glowcap-cause e))
                                            'peer-unreachable)))
                         (set! failure (exn->message e)))])
-       (define-values (rc locator-handle)
-         (glowcap_host_pending_dial (host-ptr m) ticket route-index))
-       (check/host rc)
-       (define loc (call-with-owned-locator-handle locator-handle owned-locator->locator))
-       ;; Capture the introducer before the connector runs, as the C contract
-       ;; asks. A closed introducer reads as #f.
-       (define-values (src-rc source)
-         (glowcap_host_pending_dial_introducer (host-ptr m) ticket route-index))
-       (check/host src-rc)
-       (set! c (dial-exporter m loc (and source (host-session-for-ptr m source))))
-       (with-host-drain m
-         (lambda ()
-           ;; The report and local commit bit are one unbreakable transition:
-           ;; after host-dialed succeeds this ticket admits no failure
-           ;; report, even if a later drain effect is interrupted.
-           (parameterize-break
-            #f
-            (set! adopted? (host-dialed! m ticket route-index (session-ptr c)))
-            (set! reported? #t))
-           (drain-host-actions! m)))
+       (define-values (loc introducer)
+         (call-with-host
+          m
+          (lambda ()
+            ;; Keep the attempt locked until the route is copied. Defer breaks
+            ;; until the locator handle has been handed to its release guard.
+            (parameterize-break
+             #f
+             (define-values (rc locator-handle)
+               (glowcap_host_pending_dial (host-ptr m) ticket route-index))
+             (check/host rc)
+             (define loc (call-with-owned-locator-handle locator-handle owned-locator->locator))
+             (define-values (src-rc source)
+               (glowcap_host_pending_dial_introducer (host-ptr m) ticket route-index))
+             (check/host src-rc)
+             (values loc (and source (host-session-for-ptr m source)))))))
+       (set! c (dial-exporter m loc introducer (cons ticket route-index)))
+       (let retry ()
+         (unless (or (cancelled?) (unbox (host-released? m)))
+           (with-host-drain m
+             (lambda ()
+               ;; Commit the report and its local ownership together before draining.
+               (parameterize-break
+                #f
+                (define-values (committed? adopted) (host-dialed! m ticket route-index (session-ptr c)))
+                (when committed?
+                  (set! adopted? adopted)
+                  (set! reported? #t)))
+               (if reported? (drain-host-actions! m) no-drain-effects)))
+           (unless reported?
+             (sleep 0.01)
+             (retry))))
        (void)))
    (lambda ()
      ;; Cleanup and post-commit serve ownership must both survive a pending
@@ -317,10 +329,17 @@
               (retain-host-cleanup-failure!
                m
                (lambda ()
-                (with-host-drain m
-                  (lambda ()
-                    (host-dial-failed! m ticket route-index cause failure)
-                    (drain-host-actions! m))))))))))))
+                (let retry ()
+                  (unless (or (cancelled?) (unbox (host-released? m)))
+                    (define committed?
+                      (with-host-drain m
+                        (lambda ()
+                          (if (host-dial-failed! m ticket route-index cause failure)
+                              (values (drain-host-actions! m) #t)
+                              (values no-drain-effects #f)))))
+                    (unless committed?
+                      (sleep 0.01)
+                      (retry)))))))))))))
 
 
 (module+ test

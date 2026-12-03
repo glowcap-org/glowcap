@@ -146,7 +146,9 @@ uint64_t glowcap_driver_archive_fingerprint(void);
 /* Move a quiescent Host created by glowcap_host_new_in into a transport loop.
    Keep its Context alive until glowcap_driver_release consumes the loop. Passing
    a Host created by glowcap_host_new returns GLOWCAP_ERR_INVALID_ARGUMENT. Failure
-   preserves Host ownership and leaves out_loop untouched. Success transfers
+   preserves Host ownership and leaves out_loop untouched. Release live sessions
+   and borrowed actions, and report outstanding dial or cancellation results
+   before transfer. Success transfers
    transport execution, action draining, session release, and terminal Host release
    to the loop. Add provider packages before dialing or listening. Use a recognized
    options layout with positive buffer and admission limits. A zero wait budget

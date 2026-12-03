@@ -23,8 +23,8 @@ pub const Enliven = struct {
         dialing: struct { id: u64, ticket: engine.Node.PendingId },
         lookup: u64,
         fetching: struct { id: u64, peer: engine.PeerHandle, provenance: host_mod.PeerProvenance, observer: actors.Listener },
-        ready: struct { capability: capability.Ref, provenance: host_mod.PeerProvenance },
-        failed: struct { kind: action.VowFailure, text: FailureText },
+        ready: struct { capability: capability.Ref, provenance: host_mod.PeerProvenance, peer: ?engine.PeerHandle = null },
+        failed: struct { kind: action.VowFailure, text: FailureText, zig_dial_error: ?anyerror },
         taken,
     } = .starting,
     release_node: host_mod.Host.DeferredRelease = .{ .run = runRelease },
@@ -39,7 +39,7 @@ pub const Enliven = struct {
     pub const Result = union(enum) {
         pending,
         ready: struct { capability: capability.Ref, provenance: host_mod.PeerProvenance },
-        failed: struct { kind: action.VowFailure, message: []const u8, cause: engine.BreakCause },
+        failed: struct { kind: action.VowFailure, message: []const u8, cause: engine.BreakCause, zig_dial_error: ?anyerror },
     };
 
     /// The result capability and failure text borrow this operation. The
@@ -48,8 +48,24 @@ pub const Enliven = struct {
         return switch (self.state) {
             .dialing, .fetching, .lookup => .pending,
             .ready => |ready| .{ .ready = .{ .capability = ready.capability, .provenance = ready.provenance } },
-            .failed => |*failed| .{ .failed = .{ .kind = failed.kind, .message = failed.text.message(), .cause = failed.text.cause } },
+            .failed => |*failed| .{ .failed = .{
+                .kind = failed.kind,
+                .message = failed.text.message(),
+                .cause = failed.text.cause,
+                .zig_dial_error = failed.zig_dial_error,
+            } },
             .starting, .taken => unreachable,
+        };
+    }
+
+    /// The session carrying the fetch, once the Host has selected one.
+    /// A pending dial and a local lookup have no fetch session.
+    pub fn fetchPeer(self: *const Enliven) ?engine.PeerHandle {
+        return switch (self.state) {
+            .dialing => |pending| if (self.host.pending_enlivens.getPtr(pending.ticket)) |group| group.selected else null,
+            .fetching => |fetching| fetching.peer,
+            .ready => |ready| ready.peer,
+            else => null,
         };
     }
 
@@ -92,7 +108,15 @@ pub const Enliven = struct {
     }
 
     pub fn fail(self: *Enliven, kind: action.VowFailure, reason: engine.Broken) void {
-        self.state = .{ .failed = .{ .kind = kind, .text = FailureText.init(.{ .detail = reason.detail, .cause = reason.cause.withFetch() }) } };
+        self.failWithZigError(kind, reason, null);
+    }
+
+    pub fn failWithZigError(self: *Enliven, kind: action.VowFailure, reason: engine.Broken, zig_dial_error: ?anyerror) void {
+        self.state = .{ .failed = .{
+            .kind = kind,
+            .text = FailureText.init(.{ .detail = reason.detail, .cause = reason.cause.withFetch() }),
+            .zig_dial_error = zig_dial_error,
+        } };
     }
 
     fn receive(self: *Enliven, session: *HostSession, reference: model.Reference, provenance: host_mod.PeerProvenance, occurrence: enum { wire, cached }) void {
@@ -103,7 +127,7 @@ pub const Enliven = struct {
             self.fail(.broken, engine.Broken.unnamed(@errorName(err)));
             return;
         };
-        self.state = .{ .ready = .{ .capability = ref, .provenance = provenance } };
+        self.state = .{ .ready = .{ .capability = ref, .provenance = provenance, .peer = session.peer_handle } };
     }
 
     fn listener(self: *Enliven) actors.Listener {

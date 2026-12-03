@@ -340,7 +340,8 @@ test "preparing application activity does not preserve a redeem-opened exporter 
     _ = node.nextAction().?; // flush
 
     var prepared = try node.prepareDialLocator(locator);
-    prepared.deinit(&node);
+    defer prepared.deinit();
+    try std.testing.expectEqual(exporter, prepared.view().open);
 
     const answer = pendingWithdrawAnswer(&node, exporter);
     try std.testing.expect(try node.claimResolve(exporter, answer, .not_capability));
@@ -348,6 +349,7 @@ test "preparing application activity does not preserve a redeem-opened exporter 
     const retire = node.nextAction().?;
     try std.testing.expectEqual(exporter, retire.retire_exporter);
     try std.testing.expect(node.claimExporterRetirement(exporter));
+    try std.testing.expectError(error.ConflictingDialPlan, prepared.commit());
 }
 
 test "an application dial joining a pending redeem owns the exporter session" {

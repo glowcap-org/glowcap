@@ -7,6 +7,7 @@ channel. This module never names a concrete transport.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -32,13 +33,34 @@ async def _await_maybe(value):
     return value
 
 
+async def _join_retirement(work: Awaitable[None]) -> None:
+    """Keep a rollback owned even if cancellation interrupts its observer."""
+    task = asyncio.ensure_future(work)
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            # Unlike awaiting the Task, this never propagates observer
+            # cancellation into the transport or projects its result early.
+            await asyncio.wait((task,))
+        except asyncio.CancelledError as error:
+            cancelled = error
+    try:
+        task.result()
+    except BaseException as cleanup:
+        if cancelled is None:
+            raise
+        _retain_cleanup_failure(cancelled, cleanup)
+    if cancelled is not None:
+        raise cancelled
+
+
 async def _rollback_failed_transport(primary: BaseException, transport) -> None:
     """Join connector rollback and attach it to the failed establishment."""
     try:
         transport.close()
         wait_closed = getattr(transport, "wait_closed", None)
         if wait_closed is not None:
-            await _await_maybe(wait_closed())
+            await _join_retirement(_await_maybe(wait_closed()))
     except BaseException as cleanup_error:
         _retain_cleanup_failure(primary, cleanup_error)
 
@@ -76,7 +98,8 @@ class Connector:
     """One explicit byte-fed transport realization.
 
     The callback is transport-owned and receives the shared Host, the complete
-    locator, the handshake budget, and the introducer. It returns an
+    locator, the handshake budget, the introducer, and the pending dial
+    as a (ticket, route index) pair or None. It returns an
     established Session. The generic dialer does not inspect or reinterpret
     the locator.
 
@@ -88,7 +111,7 @@ class Connector:
     """
 
     transports: tuple[str, ...]
-    realize: Callable[[Host, Locator, int | None, Session | None], Awaitable[Session]]
+    realize: Callable[[Host, Locator, int | None, Session | None, tuple[int, int] | None], Awaitable[Session]]
 
     def __post_init__(self) -> None:
         symbols = tuple(self.transports)
@@ -104,8 +127,13 @@ class Connector:
         return transport in self.transports
 
     async def connect(
-        self, host: Host, locator: Locator, handshake_timeout_ms: int | None, introducer: Session | None
+        self,
+        host: Host,
+        locator: Locator,
+        handshake_timeout_ms: int | None,
+        introducer: Session | None,
+        pending_dial: tuple[int, int] | None = None,
     ) -> Session:
         if not self.handles(locator.transport):
             raise ValueError(f"connector does not advertise locator transport {locator.transport!r}")
-        return await self.realize(host, locator, handshake_timeout_ms, introducer)
+        return await self.realize(host, locator, handshake_timeout_ms, introducer, pending_dial)

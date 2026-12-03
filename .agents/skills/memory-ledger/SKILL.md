@@ -318,22 +318,6 @@ declaration under `src/`.
   A full resolved cache evicts before insertion. An in-flight row reserves both
   cache structures before committing the fetch, so allocation failure refuses
   the enliven transaction instead of silently disabling dedup.
-- **Owned Host enlivenment**: `Host.enlivenCapability` allocates one fixed-size
-  operation from the caller's allocator, with an inline bounded failure message.
-  - `enliven/group.zig` reserves one group, member, vow and answer-release
-    carrier before admission. Followers keep their member and vow and retire the
-    unused group reservation.
-  - One Host-wide pending index adds no session storage, and the Host footprint
-    test in `test/driver/core_host/admission_test.zig` pins its bytes.
-  - The group owns the sole wire listener and GC carrier through the last
-    observer or public pipeline handle. Each result owns its own retain. A
-    temporary capability retain protects shared projection through the callback
-    turn.
-  - `HostRuntime.enliven` consumes the owned result directly, removing its
-    cache-completion parking state. A parked row carries one recipient union,
-    and its locator bytes retain their existing Host owner.
-  - Cancellation releases observation storage without copying a result or
-    allocating a GC carrier.
 - **Freed export ranges**: `engine.Node.freed_export_bases`. Export ranges are a
   fixed budget, so a released session's range comes back and is re-handed
   oldest-first. Registration reserves the exact future return slot before the

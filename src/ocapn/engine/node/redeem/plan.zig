@@ -30,6 +30,14 @@ pub fn fromLocator(allocator: std.mem.Allocator, locator: model.PeerLocator) Err
     return validated(allocator, parsed);
 }
 
+/// Canonical dial key without parsing the locator's route advice.
+pub fn identityForLocator(allocator: std.mem.Allocator, locator: model.PeerLocator) Error![]u8 {
+    return model.route_bundle.identityForLocator(allocator, locator) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.UnparseableLocator => return error.UnparseableExporterLocator,
+    };
+}
+
 /// Parse an owned locator into the dial plan, consuming the locator on every
 /// outcome so an inbound give never clones a complete locator graph.
 pub fn fromOwnedLocator(allocator: std.mem.Allocator, locator: model.PeerLocator) Error!Owned {

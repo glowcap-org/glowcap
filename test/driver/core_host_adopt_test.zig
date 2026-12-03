@@ -127,6 +127,35 @@ test "openAcceptedAdvertisedOver adopts an embedder-pinned peer: handshake, fetc
     try server.releaseSession(adopted);
 }
 
+test "openDialedOverPending requires an issued route and honors it during finish" {
+    const allocator = std.testing.allocator;
+    var host = test_host.init(allocator, @as([32]u8, @splat(0x0d)), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+    try host.ensureAdvertisedLocator("tcp");
+    var pinned = engine.Peer.initNegotiating(allocator);
+    defer pinned.deinit();
+    const peer = model.PeerLocator.hintless("tcp", "127.0.0.1:7003");
+    _ = try host.enlivenSelectOrDial(.{ .peer = peer, .swissnum = "treasure" });
+    const route = (try host.node.existingConcreteRoute(peer)) orelse return error.MissingPendingDial;
+    if (host.openDialedOverPending(&pinned, route.pending, 0)) |session| {
+        try host.releaseSession(session);
+        return error.UnissuedDialOpened;
+    } else |err| try std.testing.expectEqual(error.HandshakeIncomplete, err);
+
+    const action = (try host.nextAction()) orelse return error.MissingPendingDial;
+    try std.testing.expectEqual(route.pending, action.dial.ticket);
+    host.beginClose(.{ .finish = .unbounded }, 0);
+    const session = try host.openDialedOverPending(&pinned, route.pending, 0);
+    defer host.releaseSession(session) catch |err|
+        std.debug.panic("test session cleanup failed: {s}", .{@errorName(err)});
+    try std.testing.expect(session.served.port.peer == &pinned);
+    try std.testing.expectEqual(session.peer_handle, host.node.openingPeersForTarget(route.pending, peer)[0].?);
+    var hello = (try session.takeOutbound()) orelse return error.MissingHello;
+    defer hello.deinit();
+    const other = model.PeerLocator.hintless("tcp", "127.0.0.1:7004");
+    try std.testing.expect(host.node.openingPeersForTarget(route.pending, other)[0] == null);
+}
+
 test "openDialedOver retains onion profile knowledge through adoption" {
     const allocator = std.testing.allocator;
     var options = Host.Options.init(.unchecked, frame_cap);

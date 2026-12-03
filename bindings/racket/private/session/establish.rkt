@@ -30,19 +30,35 @@
     (record-host-runtime-failure! m cleanup))
   retained)
 
-(define (finish-establish! c timeout-ms)
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (error)
-                     (define retained error)
-                     (with-handlers ([raised-failure?
-                                      (lambda (cleanup-error)
-                                        (set! retained
-                                              (retain-establishment-cleanup!
-                                               (session-host c) retained cleanup-error)))])
-                       (abandon-session! c))
-                     (raise retained))])
-    (run-handshake! c timeout-ms)
-    c))
+;; Claim the raw handle and install its wrapper before restoring breaks.
+;; Once wrapped, the Session owns release. An earlier refusal keeps its raw
+;; handle in this procedure's cleanup guard.
+(define (establish-session! m transport mint time-travel? timeout-ms verified-channel-key)
+  (define ptr #f)
+  (define c #f)
+  (establish-closing-transport m transport
+    (lambda ()
+      (with-handlers ([(lambda (_) #t)
+                       (lambda (error)
+                         (define retained error)
+                         (with-handlers ([raised-failure?
+                                          (lambda (cleanup-error)
+                                            (set! retained
+                                                  (retain-establishment-cleanup!
+                                                   m retained cleanup-error)))])
+                           (cond
+                             [c (abandon-session! c)]
+                             [ptr (call-with-host m (lambda () (ffi-session-release! m ptr)))]))
+                         (raise retained))])
+        (parameterize-break #f
+          (call-with-host m
+            (lambda ()
+              (set! ptr (mint))
+              (set! c (build-session m ptr transport time-travel?)))))
+        (when verified-channel-key
+          (session-bind-verified-channel-key! c verified-channel-key))
+        (run-handshake! c timeout-ms)
+        c))))
 
 ;; A failed mint/handshake closes its byte channel before the error escapes.
 ;; Every transport close is idempotent, so a surviving Session remains safe.
@@ -75,24 +91,20 @@
 (define (establish-dialed-locator-session m loc transport
                                              #:time-travel? [time-travel? #f]
                                              #:verified-channel-key verified-channel-key
+                                             #:pending-dial [pending-dial #f]
                                              #:handshake-timeout-ms
                                              [handshake-timeout-ms HANDSHAKE-TIMEOUT-MS])
-  (establish-closing-transport m transport
+  (establish-session! m transport
     (lambda ()
-      (define c
-        (call-with-locator-view loc
-          (lambda (view)
-            (call-with-host m
-              (lambda ()
-                (define-values (rc ptr)
-                  (glowcap_host_session_open_dialed_locator (host-ptr m) view))
-                (check/host rc)
-                (build-session m ptr transport time-travel?))))))
-      ;; Before the first partner byte, which is the only window a realizer's
-      ;; proof can be weighed in.
-      (when verified-channel-key
-        (session-bind-verified-channel-key! c verified-channel-key))
-      (finish-establish! c handshake-timeout-ms))))
+      (define-values (rc ptr)
+        (if pending-dial
+            (glowcap_host_session_open_pending_dial (host-ptr m) (car pending-dial) (cdr pending-dial))
+            (call-with-locator-view loc
+              (lambda (view)
+                (glowcap_host_session_open_dialed_locator (host-ptr m) view)))))
+      (check/host rc)
+      ptr)
+    time-travel? handshake-timeout-ms verified-channel-key))
 
 ;; Mint the accepting half over a connection the caller's own listener
 ;; produced. `server-designator` is the listener's signing designator (key for
@@ -108,34 +120,23 @@
                                        #:verified-channel-key verified-channel-key
                                        #:handshake-timeout-ms
                                        [handshake-timeout-ms HANDSHAKE-TIMEOUT-MS])
-  (establish-closing-transport m transport
+  (establish-session! m transport
     (lambda ()
+      (unless designator-scheme
+        (raise-glowcap 'establish-accepted-session ERR-INVALID-ARGUMENT
+                       "accepted byte-channel provider must declare its designator scheme"))
       (define tb (string->bytes/utf-8 transport-name))
       (define sb (string->bytes/utf-8 server-designator))
       (define lb (string->bytes/utf-8 accepted-local-addr))
-      (define c
-        (call-with-host m
-          (lambda ()
-            ;; Pin once: open_accepted borrows these for the call.
-            (define tpin (pin-immobile tb))
-            (define spin (pin-immobile sb))
-            (define lpin (pin-immobile lb))
-            (unless designator-scheme
-              (raise-glowcap 'establish-accepted-session ERR-INVALID-ARGUMENT
-                             "accepted byte-channel provider must declare its designator scheme"))
-            (define-values (rc ptr)
-              (glowcap_host_session_open_accepted (host-ptr m)
-                                                   tpin (bytes-length tb)
-                                                   designator-scheme
-                                                   spin (bytes-length sb)
-                                                   lpin (bytes-length lb)))
-            (check/host rc)
-            (build-session m ptr transport time-travel?))))
-      ;; Before the first partner byte, which is the only window a realizer's
-      ;; proof can be weighed in.
-      (when verified-channel-key
-        (session-bind-verified-channel-key! c verified-channel-key))
-      (finish-establish! c handshake-timeout-ms))))
+      (define-values (rc ptr)
+        (glowcap_host_session_open_accepted (host-ptr m)
+                                             (pin-immobile tb) (bytes-length tb)
+                                             designator-scheme
+                                             (pin-immobile sb) (bytes-length sb)
+                                             (pin-immobile lb) (bytes-length lb)))
+      (check/host rc)
+      ptr)
+    time-travel? handshake-timeout-ms verified-channel-key))
 
 ;; The one accept rule every listening surface shares (tcp, keyed-tcp, and
 ;; iroh) all reach the wire through here. `next-partner` blocks for the next

@@ -1,9 +1,10 @@
 //! Transactional admission for application-owned exporter dials.
 //!
-//! Preparation acquires every Node allocation without publishing a pending
-//! row or action. The Host can then acquire its own parking state before the
-//! infallible commit makes the dial externally actionable.
+//! Preparation owns the plan and previews how it would be staged. The Host
+//! acquires parking state before commit allocates a ticket and publishes the
+//! dial. Tickets belong only to committed plans.
 
+const std = @import("std");
 const model = @import("model");
 const session = @import("session");
 
@@ -22,83 +23,112 @@ pub const Stage = union(enum) {
     pending: dials.PendingId,
 };
 
-pub const PreparedStage = union(enum) {
+const Preview = union(enum) {
     open: PeerHandle,
-    existing: dials.PendingId,
-    fresh: struct {
-        pending_id: dials.PendingId,
-        plan: plan.Owned,
-        /// The first wave of routes, sized when the actions were reserved.
-        batch: attempts.Batch,
-    },
-    consumed,
+    pending: dials.PendingId,
+    fresh,
+};
 
-    pub fn view(self: PreparedStage) Stage {
-        return switch (self) {
-            .open => |peer_handle| .{ .open = peer_handle },
+/// A plan may outlive its preparation call. Keep its allocator and the
+/// tables its handles name under the same Node through commit or deinit.
+pub const PreparedStage = struct {
+    node: *Node,
+    state: union(enum) {
+        open: struct { peer: PeerHandle, identity: []u8 },
+        existing: dials.PendingId,
+        fresh: plan.Owned,
+        consumed,
+    },
+
+    pub fn view(self: *const PreparedStage) Preview {
+        return switch (self.state) {
+            .open => |open| .{ .open = open.peer },
             .existing => |pending_id| .{ .pending = pending_id },
-            .fresh => |fresh| .{ .pending = fresh.pending_id },
+            .fresh => .fresh,
             .consumed => unreachable,
         };
     }
 
-    pub fn commit(self: *PreparedStage, node: *Node) Stage {
-        const staged = self.*;
-        self.* = .consumed;
-        return switch (staged) {
-            .open => |peer_handle| commit_open: {
-                node.exporterApplicationOwned(peer_handle);
-                break :commit_open .{ .open = peer_handle };
+    pub fn commit(self: *PreparedStage) !Stage {
+        const node = self.node;
+        const committed: Stage = switch (self.state) {
+            .open => |open| commit_open: {
+                if (dials.cachedExporter(node, open.identity) != open.peer)
+                    return error.ConflictingDialPlan;
+                node.exporterApplicationOwned(open.peer);
+                node.allocator.free(open.identity);
+                break :commit_open .{ .open = open.peer };
             },
             .existing => |pending_id| commit_existing: {
-                node.redeems.dials.pending.getPtr(pending_id).?.dialing.application_owned = true;
+                const row = node.redeems.dials.pending.getPtr(pending_id) orelse return error.ConflictingDialPlan;
+                if (row.* != .dialing or row.dialing.cancel_requested) return error.ConflictingDialPlan;
+                row.dialing.application_owned = true;
                 break :commit_existing .{ .pending = pending_id };
             },
             .fresh => |fresh| commit_fresh: {
-                dials.publishFresh(node, fresh.pending_id, .{ .plan = fresh.plan, .application_owned = true }, fresh.batch);
-                break :commit_fresh .{ .pending = fresh.pending_id };
+                if (existingFor(node, fresh.identity) != null) return error.ConflictingDialPlan;
+                const state = &node.redeems.dials;
+                try state.pending.ensureUnusedCapacity(node.allocator, 1);
+                try state.by_identity.ensureUnusedCapacity(node.allocator, 1);
+                const initial = attempts.State.initial(fresh);
+                try actions.reserve(node, initial.len);
+                const pending_id = try actions.claimTicketRange(node, 1);
+                dials.publishFresh(node, pending_id, .{ .plan = fresh, .application_owned = true }, initial);
+                break :commit_fresh .{ .pending = pending_id };
             },
             .consumed => unreachable,
         };
+        self.state = .consumed;
+        return committed;
     }
 
-    pub fn deinit(self: *PreparedStage, node: *Node) void {
-        switch (self.*) {
-            .fresh => |*fresh| fresh.plan.deinit(node.allocator),
-            .open, .existing, .consumed => {},
+    pub fn deinit(self: *PreparedStage) void {
+        switch (self.state) {
+            .open => |open| self.node.allocator.free(open.identity),
+            .fresh => |*fresh| fresh.deinit(self.node.allocator),
+            .existing, .consumed => {},
         }
-        self.* = .consumed;
+        self.state = .consumed;
     }
 };
 
-fn prepareOwned(self: *Node, owned: plan.Owned) !PreparedStage {
-    var staged = owned;
-    var staged_owned = true;
-    defer if (staged_owned) staged.deinit(self.allocator);
+/// The open exporter or pending dial that already serves the canonical key.
+fn existingFor(self: *Node, identity: []const u8) ?Stage {
     const state = &self.redeems.dials;
-    if (state.exporters.get(staged.identity)) |exporter_peer| {
-        return .{ .open = exporter_peer };
-    }
-    if (state.by_identity.get(staged.identity)) |pending_id| {
-        const entry = &state.pending.getPtr(pending_id).?.dialing;
-        if (!model.route_bundle.samePaths(entry.plan, staged))
-            return error.ConflictingDialPlan;
-        return .{ .existing = pending_id };
-    }
+    if (dials.cachedExporter(self, identity)) |exporter_peer| return .{ .open = exporter_peer };
+    if (state.by_identity.get(identity)) |pending_id| return .{ .pending = pending_id };
+    return null;
+}
 
-    try state.pending.ensureUnusedCapacity(self.allocator, 1);
-    try state.by_identity.ensureUnusedCapacity(self.allocator, 1);
-    const initial = attempts.State.initial(staged);
-    try actions.reserve(self, initial.len);
-    const pending_id = try actions.claimTicketRange(self, 1);
-    staged_owned = false;
-    return .{ .fresh = .{ .pending_id = pending_id, .plan = staged, .batch = initial } };
+fn prepareOpen(self: *Node, peer: PeerHandle, identity: []u8) PreparedStage {
+    return .{ .node = self, .state = .{ .open = .{ .peer = peer, .identity = identity } } };
+}
+
+/// Compare the caller's complete route plan and consume it on every outcome.
+fn preparePending(self: *Node, pending: dials.PendingId, staged: plan.Owned) !PreparedStage {
+    defer staged.deinit(self.allocator);
+    const entry = &self.redeems.dials.pending.getPtr(pending).?.dialing;
+    if (!model.route_bundle.samePaths(entry.plan, staged)) return error.ConflictingDialPlan;
+    return .{ .node = self, .state = .{ .existing = pending } };
+}
+
+fn prepareOwned(self: *Node, owned: plan.Owned) !PreparedStage {
+    if (existingFor(self, owned.identity)) |existing| switch (existing) {
+        .open => |peer| {
+            owned.deinitPaths(self.allocator);
+            return prepareOpen(self, peer, owned.identity);
+        },
+        .pending => |pending| return preparePending(self, pending, owned),
+    };
+    errdefer owned.deinit(self.allocator);
+    _ = try actions.peekTicketRange(self, 1);
+    return .{ .node = self, .state = .{ .fresh = owned } };
 }
 
 fn stageOwned(self: *Node, owned: plan.Owned) !Stage {
     var prepared = try prepareOwned(self, owned);
-    defer prepared.deinit(self);
-    return prepared.commit(self);
+    defer prepared.deinit();
+    return prepared.commit();
 }
 
 pub fn stage(self: *Node, locator: []const u8) !Stage {
@@ -108,6 +138,74 @@ pub fn stage(self: *Node, locator: []const u8) !Stage {
 
 pub fn prepareDialLocator(self: *Node, locator: model.PeerLocator) !PreparedStage {
     return prepareOwned(self, try plan.fromLocator(self.allocator, locator));
+}
+
+/// Prepare against the open exporter or pending dial that already serves
+/// `locator`. Null means `prepareDialLocator` would stage a fresh dial. No
+/// ticket is claimed and no action reserved, so a caller that must not open a
+/// second connection refuses on null with nothing to undo.
+pub fn prepareExistingDialLocator(self: *Node, locator: model.PeerLocator) !?PreparedStage {
+    const state = &self.redeems.dials;
+    if (state.exporters.count() == 0 and state.by_identity.count() == 0) return null;
+    const identity = try plan.identityForLocator(self.allocator, locator);
+    const existing = existingFor(self, identity) orelse {
+        self.allocator.free(identity);
+        return null;
+    };
+    if (existing == .open) return prepareOpen(self, existing.open, identity);
+    defer self.allocator.free(identity);
+    return try preparePending(self, existing.pending, try plan.fromLocator(self.allocator, locator));
+}
+
+/// Read the cached exporter or pending dial for this concrete locator.
+pub fn existingConcreteRoute(self: *Node, locator: model.PeerLocator) error{OutOfMemory}!?Stage {
+    const state = &self.redeems.dials;
+    if (state.exporters.count() == 0 and state.by_identity.count() == 0) return null;
+    const identity = plan.identityForLocator(self.allocator, locator) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // A fresh runtime dial owns validation of an unmatched locator.
+        error.UnparseableExporterLocator, error.UnsupportedId => return null,
+    };
+    defer self.allocator.free(identity);
+    return existingFor(self, identity);
+}
+
+pub fn recordDialOpening(self: *Node, route: dials.OpeningRoute, peer: PeerHandle) void {
+    const row = self.redeems.dials.pending.getPtr(route.ticket).?;
+    std.debug.assert(row.* == .dialing and !row.dialing.cancel_requested and
+        route.index < row.dialing.plan.paths.len and row.dialing.attempts.acceptsCompletion(route.index));
+    const opening = &row.dialing.opening_sessions[route.index];
+    // Admission allows replacement once the old peer handle has retired.
+    if (opening.*) |previous| std.debug.assert(!self.peers.contains(previous));
+    opening.* = peer;
+}
+
+/// Query the issued routes of one ticket for its tentative target sessions.
+/// The joiner compares route advice separately. These handles name the
+/// physical target sessions for the Host to check against its live shells.
+pub fn openingPeersForTarget(
+    self: *const Node,
+    pending: dials.PendingId,
+    locator: model.PeerLocator,
+) [attempts.parallel_identity_limit]?PeerHandle {
+    var matches: [attempts.parallel_identity_limit]?PeerHandle = @splat(null);
+    const row = self.redeems.dials.pending.getPtr(pending) orelse return matches;
+    const entry = switch (row.*) {
+        .dialing => |*dialing| dialing,
+        .retiring => return matches,
+    };
+    if (entry.cancel_requested) return matches;
+    const paths = entry.plan.paths;
+    var match_count: usize = 0;
+    for (entry.opening_sessions[0..paths.len], paths, 0..) |opening, path, index| {
+        const peer = opening orelse continue;
+        if (!entry.attempts.acceptsCompletion(index)) continue;
+        if (!std.mem.eql(u8, path.transport, locator.transport) or
+            !std.mem.eql(u8, path.designator, locator.designator)) continue;
+        matches[match_count] = peer;
+        match_count += 1;
+    }
+    return matches;
 }
 
 /// Validate and prepare an identity-route bundle. Ownership transfers on every

@@ -5,6 +5,37 @@ custody costs.
 
 ## The ledger
 
+- **Owned Host enlivenment**: `Host.enlivenCapability` allocates one fixed-size
+  operation from the caller's allocator, with an inline bounded failure message.
+  - `enliven/group.zig` reserves one group, member, vow and answer-release
+    carrier before admission. Followers keep their member and vow and retire the
+    unused group reservation.
+  - One Host-wide pending index adds no session storage, and the Host footprint
+    test in `test/driver/core_host/admission_test.zig` pins its bytes.
+  - The group owns the sole wire listener and GC carrier through the last
+    observer or public pipeline handle. Each result owns its own retain. A
+    temporary capability retain protects shared projection through the callback
+    turn.
+  - `HostRuntime.enliven` consumes the owned result directly, removing its
+    cache-completion parking state. A parked row carries one recipient union,
+    and its locator bytes retain their existing Host owner.
+  - `pending_enliven_sessions` indexes adopted ticket groups by session.
+    The map grows only when a session first acquires parked rows. Its
+    packed flow state wakes the work on outbound drain without a per-frame
+    map probe or growth in the session shell.
+  - `Host.pending_enliven_vows` holds one index seat per public waiter until
+    it moves to a session or retires. Releasing an unknown vow costs one
+    index probe. Owned observations carry their ticket inline, and backing
+    storage retires with the last public waiter.
+  - Cancellation releases observation storage without copying a result or
+    allocating a GC carrier.
+
+- **Simultaneous dials to one target**: `sessions.mint` reserves one sparse link
+  between the newer dial and its predecessor. `Host.dial_targets` adds one map
+  header per Host and no link to a unique session. It frees the links' backing
+  after the last overlap ends. `CrossedHellos.registerOutbound` retains the
+  compared session's handle until its handshake leaves the tiebreak.
+
 - **Selected TypeScript reply tracking**: [withGc](../../../../bindings/ts/runtime/promise.ts)
   selects the existing Host vow row before observation: one lookup, no payload
   copy or C retain. A manual outcome uses the existing
@@ -215,7 +246,7 @@ custody costs.
     them in O(1) and drain skips stale rows without touching freed memory.
   - Sink and close-observer appends remain best-effort under allocation failure,
     named at their declarations.
-- **Host session indexes**: `Host.partner_by_side`, `Host.dialed_by_target`
+- **Host session indexes**: `Host.partner_by_side`, `Host.dial_targets.heads`
   (ADR-0007). O(1) dial and partner-key refusal at the 500k tier, on the gpa with
   precise frees, because rows leave individually.
 - **Session close timing**: `Host.session_close_timing` (ADR-0030). One gpa map

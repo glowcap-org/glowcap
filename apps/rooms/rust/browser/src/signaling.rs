@@ -10,7 +10,7 @@ pub use error::Error;
 
 use crate::ice;
 use glowcap::{
-	Host, Locator, Session,
+	DialOrigin, Host, Locator, Session,
 	browser::{RtcPeer, RtcRole},
 };
 use rooms_application::signaling as policy;
@@ -29,6 +29,7 @@ use std::time::Duration;
 pub async fn dial<D: Deadline + Tasks + Clone + 'static>(
 	directory: &Route<D>,
 	locator: &Locator,
+	origin: &DialOrigin,
 	ice: &ice::Source,
 	handshake: Duration,
 ) -> Result<Session, Error> {
@@ -71,8 +72,9 @@ pub async fn dial<D: Deadline + Tasks + Clone + 'static>(
 		let channel = peer.into_channel().await?;
 		// This directory exchange is scoped to the requested key. Browser DTLS
 		// binds the connected channel to the SDP carried by that exchange.
-		let session =
-			Session::dial_channel(&host, locator, channel, Some(handshake), Some(&locator.designator)).await?;
+		let session = origin
+			.dial_channel(&host, locator, channel, Some(handshake), Some(&locator.designator))
+			.await?;
 		if let Err(error) = directory.check().await {
 			return Err(
 				Error::from(error).retain(session.close(glowcap::PendingWork::Cancel).await.map_err(Error::from))

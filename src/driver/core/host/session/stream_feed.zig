@@ -180,8 +180,8 @@ fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bo
 /// Host drive: callbacks run under the same latch and unwind pump as an
 /// ordinary feed, so bindings need no special retry rule.
 pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
-    if (!session.feed_resume_pending and !session.feed_tail.isActive()) return;
-    session.feed_resume_pending = false;
+    if (!session.flow.feed_resume_pending and !session.feed_tail.isActive()) return;
+    session.flow.feed_resume_pending = false;
     const was_open = session.served.port.peer.sessionIsOpen();
     host_pump.dispatchUnderLatch(self, session, struct {
         gpa: std.mem.Allocator,
@@ -195,7 +195,7 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
             // No authority moved: the owned tail remains the retry source.
             // `dispatchUnderLatch` has already queued the next FLUSH wake.
             error.OutOfMemory => retry: {
-                session.feed_resume_pending = true;
+                session.flow.feed_resume_pending = true;
                 break :retry HostError.OutOfMemory;
             },
             // The event was removed before its application turn could be
@@ -210,7 +210,7 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
             // from allocation pressure so a direct core consumer can drain
             // and retry according to the public Host error contract.
             error.OutboundBackpressure => retry: {
-                session.feed_resume_pending = true;
+                session.flow.feed_resume_pending = true;
                 break :retry HostError.OutboundBackpressure;
             },
             // A retained frame has no caller left that can own an arbitrary

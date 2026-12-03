@@ -23,22 +23,23 @@ const host_pump = @import("pump.zig");
 const Host = host_mod.Host;
 const crypto = foundation.crypto;
 
-/// Why an I/O owner cannot adopt this byte-fed Host. Queued actions are
-/// transferable. Live sessions and a popped action are not, because their byte
-/// channels or borrowed payload already belong to the current driver.
+/// Why an I/O owner cannot adopt this byte-fed Host. Queued actions transfer.
+/// Live sessions, borrowed actions, and outstanding dial effects still have
+/// an external owner.
 pub const RuntimeAdoptionError = error{
     ReenteredHost,
     HostClosing,
     HostNotQuiescent,
 };
 
-/// Validate transfer from a byte-fed driver to an owning runtime. Queued
-/// actions transfer. Live sessions and a popped action retain their current
-/// byte-channel or borrowed-payload owner.
+/// Validate transfer from a byte-fed driver to an owning runtime. An
+/// executor that took a dial action must report its result before transfer,
+/// even after the action's payload is no longer borrowed.
 pub fn checkRuntimeAdoption(self: *const Host) RuntimeAdoptionError!void {
     if (self.callback_latch.isHeld()) return error.ReenteredHost;
     if (self.lifecyclePhase() != .active) return error.HostClosing;
-    if (self.sessions.count() != 0 or self.last_action != null or self.retry_last_action)
+    if (self.sessions.count() != 0 or self.last_action != null or self.retry_last_action or
+        self.node.hasInFlightDialEffect())
         return error.HostNotQuiescent;
 }
 
@@ -125,7 +126,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     self.hellos.deinit(self.allocator);
     self.partner_by_side.deinit(self.allocator);
     self.peer_by_durable.deinit(self.allocator);
-    self.dialed_by_target.deinit(self.allocator);
+    self.dial_targets.deinit(self.allocator);
     // Every key is this Host's copy: `defineTransports` refuses a known name
     // before it dupes, so the map never holds a static symbol.
     var transport_it = self.transport_profiles.keyIterator();

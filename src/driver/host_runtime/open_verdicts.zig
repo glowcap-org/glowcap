@@ -6,6 +6,7 @@
 
 const foundation = @import("foundation");
 const model = @import("model");
+const net = @import("net");
 
 const pending = @import("pending.zig");
 const sessions = @import("sessions.zig");
@@ -38,6 +39,14 @@ pub fn failPendingOpen(self: *HostRuntime, row: *PendingOpen, err: anyerror) voi
 }
 
 pub fn failPendingOpenFailure(self: *HostRuntime, row: *PendingOpen, original_failure: OperationFailure) void {
+    failPendingOpenWithZigError(self, row, original_failure, original_failure.chain.cause);
+}
+
+pub fn failPendingDial(self: *HostRuntime, row: *PendingOpen, failure: net.netlayer.DialFailure) void {
+    failPendingOpenWithZigError(self, row, .fromDialFailure(failure), failure.classification);
+}
+
+fn failPendingOpenWithZigError(self: *HostRuntime, row: *PendingOpen, original_failure: OperationFailure, zig_error: anyerror) void {
     var failure = original_failure;
     switch (row.outcome) {
         .redeem => {
@@ -51,7 +60,7 @@ pub fn failPendingOpenFailure(self: *HostRuntime, row: *PendingOpen, original_fa
                 return;
             };
             if (retired) |cleanup| failure.noteChain(cleanup);
-            row.stage = .{ .failed_report = .{ .failure = failure, .wait = .ready } };
+            row.stage = .{ .failed_report = .{ .failure = failure, .zig_error = zig_error, .wait = .ready } };
         },
         .operation => |observation| {
             pending.remove(&self.pending_opens, row);

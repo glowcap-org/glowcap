@@ -21,26 +21,22 @@ from ._ffi_iroh import _IrohReadyEvent
 from ._host import Host
 from ._iroh_endpoint import IrohConfig, IrohConnection, IrohNetlayer, Reachability, adopt_loop_provider
 from ._server import DriverServer, _rollback_listener_construction, listener_seed, prepare_driver_loop
-from ._transport import Connector, _rollback_failed_transport
+from ._transport import Connector
 
 
 def connector(config: IrohConfig) -> Connector:
     """Build the explicit byte connector for iroh."""
 
-    async def realize(host, locator, handshake_timeout_ms, _introducer):
+    async def realize(host, locator, handshake_timeout_ms, _introducer, pending_dial):
         direct = locator.hints.get(HINT_DIRECT_ADDRESSES, "")
         if not isinstance(direct, str):
             raise GlowcapError(_ERR_INVALID_ARGUMENT, "iroh direct-addresses hint must be text")
         channel, proof = await _open_byte_channel(locator.designator, direct, config.reachability)
-        try:
-            from ._session import Session
+        from ._session import Session
 
-            return await Session.establish_dialed_locator(
-                host, locator, channel, handshake_timeout_ms, verified_channel_key=proof
-            )
-        except BaseException as primary:
-            await _rollback_failed_transport(primary, channel)
-            raise
+        return await Session.establish_dialed_locator(
+            host, locator, channel, handshake_timeout_ms, verified_channel_key=proof, pending_dial=pending_dial
+        )
 
     return Connector((TRANSPORT_IROH,), realize)
 

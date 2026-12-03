@@ -62,9 +62,22 @@ pub fn matchSturdyrefPeer(
     }
 }
 
+/// A selected exporter can carry a concrete key over a different transport.
+/// The channel must prove that key. Session-scoped calls still check the
+/// physical transport.
+pub fn matchSelectedExporter(self: *Host, session: *HostSession, sturdyref: model.SturdyRef) !PeerProvenance {
+    const locator = sturdyref.peer;
+    if (std.mem.eql(u8, locator.transport, model.transport.id) or std.mem.eql(u8, locator.transport, session.transport))
+        return matchSturdyrefPeer(self, session, sturdyref, .checked);
+    if (try self.designatorScheme(locator.transport) != .key) return error.PeerIdentityMismatch;
+    const key = crypto.PeerKey.fromDesignator(locator.designator) orelse return error.PeerIdentityMismatch;
+    return matchIdSturdyrefPeer(session, key);
+}
+
 fn matchIdSturdyrefPeer(session: *HostSession, key: crypto.PeerKey) !PeerProvenance {
     const designator = key.toDesignator();
-    if (session.served.port.peer.partnerDurableProvenance(designator[0..]) != .authenticated_transport)
+    const partner = session.served.port.peer;
+    if (!partner.verify_partner_handshake or partner.partnerDurableProvenance(designator[0..]) != .authenticated_transport)
         return error.PeerIdentityUnverified;
     return .verified;
 }

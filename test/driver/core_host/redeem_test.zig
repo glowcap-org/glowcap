@@ -125,6 +125,44 @@ test "core host: id pending dial does not preselect an unverified concrete sessi
     try client.releaseSession(routed);
 }
 
+test "core host: retiring either overlapping dial preserves the other target owner" {
+    const allocator = std.testing.allocator;
+    const server_key = keyedDesignator(@splat(0x88));
+    const locator = model.PeerLocator.hintless(model.transport.iroh, &server_key);
+    const id_locator = try allocator.print(
+        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh",
+        .{ server_key[0..], server_key[0..] },
+    );
+    defer allocator.free(id_locator);
+
+    for ([_]bool{ false, true }) |retire_newest| {
+        var client = test_host.init(allocator, @splat(0x87), nextRouteOptions());
+        defer client.deinit();
+        try client.ensureAdvertisedLocator(model.transport.iroh);
+        const first = try client.openDialedLocator(locator);
+        const staged = try client.node.stageDial(id_locator);
+        while (try client.nextAction()) |action| {
+            if (action != .dial) continue;
+            try std.testing.expectEqual(staged.pending, action.dial.ticket);
+            break;
+        } else return error.MissingPendingDial;
+        const second = (try client.openPendingDial(staged.pending, 0)) orelse return error.MissingPendingDial;
+        try std.testing.expect(client.dialedSessionFor(locator.transport, locator.designator) == second);
+
+        try client.ensureAdvertisedLocator(model.transport.tcp);
+        const unrelated = try client.openDialedLocator(tcpLocator("127.0.0.1:7822"));
+        try client.releaseSession(unrelated);
+        try std.testing.expectEqual(@as(usize, 1), client.dial_targets.predecessors.count());
+
+        try client.releaseSession(if (retire_newest) second else first);
+        const survivor = if (retire_newest) first else second;
+        try std.testing.expect(client.dialedSessionFor(locator.transport, locator.designator) == survivor);
+        try std.testing.expectEqual(@as(usize, 0), client.dial_targets.predecessors.count());
+        try client.releaseSession(survivor);
+        try std.testing.expect(client.dialedSessionFor(locator.transport, locator.designator) == null);
+    }
+}
+
 test "core host: session-scoped id sturdyrefs validate route bundle before fetch" {
     const allocator = std.testing.allocator;
     const client_seed = @as([32]u8, @splat(0x64));
@@ -457,7 +495,7 @@ test "core host: a failed handoff path reuses its ticket for the next locator" {
     try std.testing.expect(try host.nextAction() == null);
 }
 
-test "core host: ordinary sturdyrefs retry alternative locators and settle" {
+test "core host: a sturdyref refuses a fallback that cannot prove its original peer" {
     const allocator = std.testing.allocator;
     var client = test_host.init(allocator, @as([32]u8, @splat(0x6a)), Host.Options.init(.unchecked, frame_cap));
     defer client.deinit();
@@ -502,7 +540,7 @@ test "core host: ordinary sturdyrefs retry alternative locators and settle" {
     try pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
     try std.testing.expect(try client.exporterDialed(ticket, 1, dialed));
 
-    var settled = false;
+    var refused = false;
     var rounds: usize = 0;
     while (rounds < 64) : (rounds += 1) {
         const moved = try shuttleAll(&.{pair});
@@ -511,10 +549,14 @@ test "core host: ordinary sturdyrefs retry alternative locators and settle" {
             while (try host.nextAction()) |action| {
                 acted = true;
                 switch (action) {
-                    .settled => |result| if (result.vow_id == vow_id) {
-                        try std.testing.expect(result.value == .capability);
-                        settled = true;
+                    .failed => |failure| if (failure.vow_id == vow_id) {
+                        try std.testing.expectEqual(
+                            glowcap.foundation.break_cause.BreakCause.local(.identity_unverified).withFetch(),
+                            failure.cause,
+                        );
+                        refused = true;
                     },
+                    .settled => |result| if (result.vow_id == vow_id) return error.UnexpectedSettle,
                     .dial => return error.UnexpectedDial,
                     else => {},
                 }
@@ -522,7 +564,7 @@ test "core host: ordinary sturdyrefs retry alternative locators and settle" {
         }
         if (!moved and !acted) break;
     }
-    try std.testing.expect(settled);
+    try std.testing.expect(refused);
 }
 
 test "core host: sturdyref peer mismatch and accepted TCP assertion refuse before fetch" {

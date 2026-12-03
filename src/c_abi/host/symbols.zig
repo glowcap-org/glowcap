@@ -63,6 +63,7 @@ pub const symbols = [_]Symbol{
         .out_params = &.{2},
         .pointer_params = &.{1},
     },
+    .{ .name = "glowcap_host_session_open_pending_dial", .out_params = &.{3} },
     .{ .name = "glowcap_host_session_open_accepted", .out_params = &.{8} },
     .{
         .name = "glowcap_host_plan_dial",
