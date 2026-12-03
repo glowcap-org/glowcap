@@ -61,6 +61,28 @@ Deno.test("an already cancelled WebRTC exchange does not request ICE credentials
 	assert(error instanceof GlowcapError && error.code === CLOSED, String(error));
 });
 
+Deno.test("an opaque caller reason still cancels WebRTC before starting effects", async () => {
+	const reason = new Proxy({}, {
+		getPrototypeOf() {
+			throw new Error("caller reason refused inspection");
+		},
+	});
+	const unexpected = (): never => {
+		throw new Error("the cancelled exchange started an effect");
+	};
+	const error = await failureOf(bringUp(
+		fakeHost(),
+		{ candidate: unexpected, onCandidate: unexpected },
+		mintExchange(),
+		TARGET,
+		{ iceServers: unexpected },
+		AbortSignal.abort(reason),
+		"webrtc accept",
+		answering(unexpected),
+	));
+	assert(Object.is(error, reason));
+});
+
 Deno.test("closing an unopened exchange settles its candidate wait without a diagnostic", async () => {
 	const fake = installFakePeerConnection(() => Promise.resolve());
 	const controller = new AbortController();

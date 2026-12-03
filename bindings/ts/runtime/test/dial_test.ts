@@ -68,6 +68,18 @@ Deno.test("candidate ownership converts rejected sends into dial failure", async
 	assertEquals(owner.failure, failure);
 });
 
+Deno.test("candidate ownership retains a rejection that refuses inspection", async () => {
+	const failure = new Proxy({}, {
+		getPrototypeOf() {
+			throw new Error("rejection refused inspection");
+		},
+	});
+	const owner = new SignalingSendOwner("webrtc dial", () => {});
+	owner.admit(() => Promise.reject(failure));
+	await owner.join();
+	if (!Object.is(owner.failure?.cause, failure)) throw new Error("the signaling failure was lost");
+});
+
 Deno.test("candidate ownership bounds unresolved signaling sends", async () => {
 	let finish!: () => void;
 	const pending = new Promise<void>((resolve) => finish = resolve);

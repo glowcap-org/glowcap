@@ -54,14 +54,14 @@ export function retainSecondaryFailure(primary: unknown, secondary: unknown, obs
 	state.total = Math.min(Number.MAX_SAFE_INTEGER, state.total + Math.max(1, observedCount));
 	if (state.retained.length < SECONDARY_FAILURE_CAP) state.retained.push(secondary);
 	secondaryByFailure.set(primary, state);
-	if (primary instanceof Error) {
-		try {
+	try {
+		if (primary instanceof Error) {
 			primary.cause = state.retained.length === 1
 				? state.retained[0]
 				: new AggregateError(state.retained, "additional glowcap cleanup failures");
-		} catch {
-			// The WeakMap remains authoritative for frozen application errors.
 		}
+	} catch {
+		// The WeakMap also retains failures from frozen errors and proxies.
 	}
 	return primary;
 }

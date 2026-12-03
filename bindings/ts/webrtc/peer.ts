@@ -81,7 +81,7 @@ function snapshotCandidate(value: unknown): IceCandidateSnapshot {
 export class RtcPeer {
 	readonly #pc: RTCPeerConnection;
 	#dc: RTCDataChannel | null = null;
-	#channel: Channel | null = null;
+	#channel: ReturnType<typeof rtcChannel> | null = null;
 	readonly #open: Promise<void>;
 	#markOpen!: () => void;
 	#markOpenFailed!: (reason: unknown) => void;
@@ -354,6 +354,10 @@ export class RtcPeer {
 		this.#pendingLocalBytes = 0;
 		this.#candidateSink = null;
 		this.#markOpenFailed(closed);
-		this.#pc.close();
+		try {
+			this.#channel?.close();
+		} finally {
+			this.#pc.close();
+		}
 	}
 }
