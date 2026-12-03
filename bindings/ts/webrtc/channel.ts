@@ -21,35 +21,6 @@ import {
 const rtcSendHighWaterBytes = WEBRTC_DATA_CHANNEL_QUEUE_BYTES;
 const rtcReceiveMaxQueuedBytes = WEBRTC_DATA_CHANNEL_QUEUE_BYTES;
 
-function waitForDrain(dc: RTCDataChannel): Promise<void> {
-	if (dc.readyState !== "open") return Promise.reject(new Error("webrtc: data channel closed"));
-	if (dc.bufferedAmount <= rtcSendHighWaterBytes) return Promise.resolve();
-	return new Promise((resolve, reject) => {
-		let settled = false;
-		const settle = (fn: () => void) => {
-			if (settled) return;
-			settled = true;
-			dc.removeEventListener("bufferedamountlow", onDrain);
-			dc.removeEventListener("close", onClose);
-			dc.removeEventListener("error", onError);
-			fn();
-		};
-		const onClose = () => settle(() => reject(new Error("webrtc: data channel closed")));
-		const onError = () => settle(() => reject(new Error("webrtc: data channel error")));
-		const onDrain = () => {
-			if (dc.readyState === "open") settle(resolve);
-			else onClose();
-		};
-		dc.addEventListener("bufferedamountlow", onDrain);
-		dc.addEventListener("close", onClose);
-		dc.addEventListener("error", onError);
-		// If the buffer crossed the threshold between the first check and the
-		// listener installation, finish immediately instead of parking forever.
-		if (dc.bufferedAmount <= rtcSendHighWaterBytes) onDrain();
-		else if (dc.readyState !== "open") onClose();
-	});
-}
-
 type PendingRead = {
 	resolve(value: Uint8Array | null): void;
 	reject(error: unknown): void;
@@ -66,7 +37,10 @@ function binaryPacket(data: unknown): Uint8Array | null {
  * is at or below the high-water, so a fast producer is backpressured rather
  * than growing memory. Closing the channel runs `release` after closing `dc`,
  * so the owner of the connection beneath it retires that too. */
-export function rtcChannel(dc: RTCDataChannel, release: () => void = () => {}): Channel {
+export function rtcChannel(
+	dc: RTCDataChannel,
+	release: () => void = () => {},
+): Channel & { close(): void } {
 	dc.binaryType = "arraybuffer";
 	dc.bufferedAmountLowThreshold = rtcSendHighWaterBytes;
 	const queue: Uint8Array[] = [];
@@ -75,41 +49,60 @@ export function rtcChannel(dc: RTCDataChannel, release: () => void = () => {}): 
 	let writing: Promise<void> = Promise.resolve();
 	let pendingWriteBytes = 0;
 	let pendingWrites = 0;
-	let closed = false;
+	let pendingDrain: ((error: Error | null) => void) | null = null;
 	let released = false;
-	let failure: unknown = null;
+	// Undefined while open, null at EOF, or the channel's terminal failure.
+	let closedWith: Error | null | undefined;
 
-	function fail(error: unknown): void {
-		if (failure == null) failure = error;
-		closed = true;
-		const waiter = pending;
-		pending = null;
-		if (waiter) waiter.reject(error);
-		dc.close();
+	function waitForDrain(): Promise<void> {
+		if (closedWith !== undefined || dc.readyState !== "open") {
+			return Promise.reject(closedWith ?? new Error("webrtc: data channel closed"));
+		}
+		if (dc.bufferedAmount <= rtcSendHighWaterBytes) return Promise.resolve();
+		// Writes are serialized, so only the active write can wait for drain.
+		return new Promise((resolve, reject) => {
+			const settle = (error: Error | null) => {
+				if (pendingDrain !== settle) return;
+				pendingDrain = null;
+				dc.removeEventListener("bufferedamountlow", onDrain);
+				if (error) reject(error);
+				else resolve();
+			};
+			const onDrain = () => settle(dc.readyState === "open" ? null : new Error("webrtc: data channel closed"));
+			pendingDrain = settle;
+			dc.addEventListener("bufferedamountlow", onDrain);
+			// The buffer or channel state can change before the listener is installed.
+			if (dc.bufferedAmount <= rtcSendHighWaterBytes || dc.readyState !== "open") onDrain();
+		});
 	}
 
-	function close(): void {
-		closed = true;
+	function finish(error: Error | null): void {
+		if (closedWith !== undefined) return;
+		closedWith = error;
 		const waiter = pending;
 		pending = null;
-		if (waiter) waiter.resolve(null);
+		if (error) waiter?.reject(error);
+		else waiter?.resolve(null);
+		pendingDrain?.(error ?? new Error("webrtc: data channel closed"));
+		if (error) dc.close();
 	}
 
 	dc.onmessage = (event: MessageEvent) => {
+		if (closedWith !== undefined) return;
 		const packet = binaryPacket(event.data);
 		if (packet == null) {
-			fail(new Error("webrtc: expected binary data channel message"));
+			finish(new Error("webrtc: expected binary data channel message"));
 			return;
 		}
 		if (packet.byteLength > TRANSPORT_WEBRTC_MAX_PACKET_BYTES) {
-			fail(new Error("webrtc: packet exceeds transport cap"));
+			finish(new Error("webrtc: packet exceeds transport cap"));
 			return;
 		}
 		if (
 			queue.length >= BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES ||
 			queuedBytes + packet.byteLength > rtcReceiveMaxQueuedBytes
 		) {
-			fail(new Error("webrtc: inbound packet queue overflow"));
+			finish(new Error("webrtc: inbound packet queue overflow"));
 			return;
 		}
 		const waiter = pending;
@@ -121,8 +114,8 @@ export function rtcChannel(dc: RTCDataChannel, release: () => void = () => {}): 
 		queue.push(packet);
 		queuedBytes += packet.byteLength;
 	};
-	dc.onclose = close;
-	dc.onerror = () => fail(new Error("webrtc: data channel error"));
+	dc.onclose = () => finish(null);
+	dc.onerror = () => finish(new Error("webrtc: data channel error"));
 
 	return {
 		read(): Promise<Uint8Array | null> {
@@ -131,8 +124,8 @@ export function rtcChannel(dc: RTCDataChannel, release: () => void = () => {}): 
 				queuedBytes -= packet.byteLength;
 				return Promise.resolve(packet);
 			}
-			if (failure != null) return Promise.reject(failure);
-			if (closed) return Promise.resolve(null);
+			if (closedWith != null) return Promise.reject(closedWith);
+			if (closedWith === null) return Promise.resolve(null);
 			if (pending) return Promise.reject(new Error("webrtc: concurrent reads are not supported"));
 			return new Promise<Uint8Array | null>((resolve, reject) => {
 				pending = { resolve, reject };
@@ -152,10 +145,12 @@ export function rtcChannel(dc: RTCDataChannel, release: () => void = () => {}): 
 			pendingWrites++;
 			pendingWriteBytes += bytes;
 			const current = writing.then(async () => {
-				if (dc.readyState !== "open") throw new Error("webrtc: data channel closed");
+				if (closedWith !== undefined || dc.readyState !== "open") {
+					throw closedWith ?? new Error("webrtc: data channel closed");
+				}
 				if (data.byteLength !== bytes) throw new TypeError("webrtc: write buffer changed size");
 				dc.send(data as Uint8Array<ArrayBuffer>);
-				await waitForDrain(dc);
+				await waitForDrain();
 			}).finally(() => {
 				pendingWrites--;
 				pendingWriteBytes -= bytes;
@@ -169,9 +164,12 @@ export function rtcChannel(dc: RTCDataChannel, release: () => void = () => {}): 
 			dc.onmessage = null;
 			dc.onclose = null;
 			dc.onerror = null;
-			close();
-			dc.close();
-			release();
+			finish(null);
+			try {
+				dc.close();
+			} finally {
+				release();
+			}
 		},
 	};
 }

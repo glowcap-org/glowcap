@@ -103,6 +103,22 @@ export interface Negotiation {
 	establish(channel: Channel): Promise<Session>;
 }
 
+function isDefaultAbort(reason: unknown): boolean {
+	try {
+		return reason instanceof DOMException && reason.name === "AbortError";
+	} catch {
+		return false;
+	}
+}
+
+function isCleanChannelClose(error: unknown): boolean {
+	try {
+		return error instanceof GlowcapError && error.code === CLOSED && secondaryFailureCount(error) === 0;
+	} catch {
+		return false;
+	}
+}
+
 /** Run one exchange from subscription to keyed session. Candidates flow both
  * ways through `signaling` under `exchange` while `negotiation` trades the
  * descriptions. Aborting `signal` cancels the bring-up and closes the peer,
@@ -131,7 +147,7 @@ export async function bringUp(
 	};
 	const forwardAbort = (): void => {
 		const reason = signal?.reason;
-		abort(reason, reason instanceof DOMException && reason.name === "AbortError");
+		abort(reason, isDefaultAbort(reason));
 	};
 	const checkLive = (): void => {
 		if (bringup.signal.aborted) throw abortReason;
@@ -236,7 +252,7 @@ export async function bringUp(
 			if (!bringup.signal.aborted) throw error;
 			// EOF is the ordinary consequence of closing the transport. Keep
 			// a closure carrying a rollback failure, or any other failure.
-			if (!(error instanceof GlowcapError && error.code === CLOSED && secondaryFailureCount(error) === 0)) {
+			if (!isCleanChannelClose(error)) {
 				retainFailure(abortReason, error, "webrtc.session.cancel.handshake");
 			}
 			throw abortReason;

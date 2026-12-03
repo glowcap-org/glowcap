@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import {
+	WEBRTC_DATA_CHANNEL_QUEUE_BYTES,
 	WEBRTC_MAX_ICE_CANDIDATE_BYTES,
 	WEBRTC_MAX_SIGNAL_BYTES,
 	WEBRTC_PENDING_ICE_CANDIDATE_QUEUE_BYTES,
@@ -358,6 +359,58 @@ Deno.test("RtcPeer closes its connection when the session closes its channel", a
 		assertDeepEquals(fake.instance().calls.filter((call) => call === "close"), ["close"]);
 		peer.close();
 		assertDeepEquals(fake.instance().calls.filter((call) => call === "close"), ["close"]);
+	} finally {
+		fake.restore();
+	}
+});
+
+Deno.test("RtcPeer close finishes adapter I/O without a browser close event", async () => {
+	const fake = installFakePeerConnection(() => Promise.resolve());
+	try {
+		const peer = new RtcPeer({ offerer: false });
+		const connection = fake.instance();
+		const dc = fakeChannel({ readyState: "open" });
+		Object.defineProperty(dc, "bufferedAmount", { value: WEBRTC_DATA_CHANNEL_QUEUE_BYTES + 1 });
+		let watchingDrain = false;
+		dc.addEventListener = (type: string) => {
+			if (type === "bufferedamountlow") watchingDrain = true;
+		};
+		dc.removeEventListener = (type: string) => {
+			if (type === "bufferedamountlow") watchingDrain = false;
+		};
+		dc.send = () => {};
+		dc.close = () => {
+			connection.calls.push("close channel");
+		};
+		connection.emitDataChannel(dc);
+		await peer.waitOpen();
+		const channel = peer.channel();
+		let readResult: Uint8Array | null | undefined;
+		let writeResult: string | undefined;
+		void channel.read().then((value) => {
+			readResult = value;
+		});
+		void channel.write(Uint8Array.of(1)).then(
+			() => {
+				writeResult = "written";
+			},
+			(error) => {
+				writeResult = String(error);
+			},
+		);
+		await Promise.resolve();
+		assertDeepEquals({ watchingDrain, readResult, writeResult }, {
+			watchingDrain: true,
+			readResult: undefined,
+			writeResult: undefined,
+		});
+
+		peer.close();
+		await new Promise<void>((resolve) => setTimeout(resolve, 0));
+		assertDeepEquals(connection.calls, ["close channel", "close"]);
+		assertDeepEquals(watchingDrain, false);
+		assertDeepEquals(readResult, null);
+		assertDeepEquals(writeResult, "Error: webrtc: data channel closed");
 	} finally {
 		fake.restore();
 	}

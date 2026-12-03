@@ -1,5 +1,14 @@
 import { describeThrown } from "./cleanup.ts";
 
+function signalingError(failure: unknown): Error {
+	try {
+		if (failure instanceof Error) return failure;
+	} catch {
+		// A thrown proxy can refuse inspection.
+	}
+	return new Error(describeThrown(failure).primaryMessage, { cause: failure });
+}
+
 /** Retain each admitted signaling send and observe its result through
  * settlement. Bounded admission gives a stalled carrier one failure path. */
 export class SignalingSendOwner {
@@ -59,9 +68,7 @@ export class SignalingSendOwner {
 
 	#recordFailure(error: unknown): void {
 		if (this.#failed != null) return;
-		this.#failed = error instanceof Error
-			? error
-			: new Error(describeThrown(error).primaryMessage, { cause: error });
+		this.#failed = signalingError(error);
 		this.#admitting = false;
 		this.onFailure(this.#failed);
 	}
