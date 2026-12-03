@@ -4,6 +4,8 @@ export type FileData = Uint8Array | import("../../../../../zig-out/wasm/rooms/ro
 
 import * as store from "../store.ts";
 import { blobOf } from "../blob.ts";
+import { isSvg } from "../media.ts";
+import { type HeldSvgPicture, SvgPictures } from "../svg_picture.ts";
 import type { AttachmentView, Item, ViewerDirection } from "../conversation.ts";
 
 import { ARCHIVED_BYTES_UNAVAILABLE } from "../archive_content.ts";
@@ -19,6 +21,7 @@ export interface HeldFile {
 	release(): void;
 }
 
+import { svgPreviewName } from "../../../lib/text/page.ts";
 import { earlierConnectionBytesUnavailable } from "../../../lib/text/attached.ts";
 
 export const EARLIER_CONNECTION_BYTES_UNAVAILABLE = earlierConnectionBytesUnavailable;
@@ -40,7 +43,8 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	readonly #projection: PageProjection;
 	readonly #stopLineCustody: () => void;
 	readonly #files = new Map<number, HeldFile>();
-	readonly #urls = new Map<number, { url: string; release(): void }>();
+	readonly #urls = new Map<number, HeldDisplay>();
+	readonly #pictures = new SvgPictures();
 	readonly #transfers = new Map<number, symbol>();
 	readonly #progress = new Map<number, { key: string; attempt: symbol; got: number }>();
 	#frame: number | null = null;
@@ -115,7 +119,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		index: number,
 		source?: (record: ArchiveLine, index: number) => HeldFile | null,
 	): void {
-		if (this.#files.get(id)?.durable === true) return;
+		if (this.#urls.has(id) || this.#files.get(id)?.durable === true) return;
 		const durable = source == null ? this.#archivedFile(record, index) : source(record, index);
 		if (durable == null) return;
 		const prior = this.#files.get(id);
@@ -165,6 +169,11 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 			row.kind === "chat" && row.attachments?.some((attachment) => attachment.id === id)
 		);
 		const view = item?.kind === "chat" ? item.attachments?.find((attachment) => attachment.id === id) : undefined;
+		if (view?.preview === "deferred" && this.#urls.has(id)) {
+			store.updateAttachment(this.#projection, key, id, { preview: "pending" });
+			void this.#drawPreview(key, id);
+			return;
+		}
 		const file = this.#files.get(id);
 		if (view == null || view.url != null || view.got != null || view.lost === true) return;
 		// The view can outlive the transport capability that supplied its bytes.
@@ -180,31 +189,44 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		const attempt = Symbol();
 		this.#transfers.set(id, attempt);
 		store.updateAttachment(this.#projection, key, id, { got: 0, error: undefined });
+		const current = () => this.#files.get(id) === file && this.#transfers.get(id) === attempt;
 		void file.fetch((got) => this.#noteProgress(key, id, attempt, got))
 			.then((bytes) => {
-				if (this.#files.get(id) !== file || this.#transfers.get(id) !== attempt) {
-					releaseData(bytes);
+				if (!current()) {
+					settleViewCleanup(
+						this.#projection,
+						"attached file display release failed",
+						() => releaseData(bytes),
+					);
 					return;
 				}
-				this.#transfers.delete(id);
-				const display = displayData(bytes, file.mime);
-				this.#files.delete(id);
-				settleViewCleanup(this.#projection, "attached file capability release failed", file.release);
-				const prior = this.#urls.get(id);
-				this.#urls.delete(id);
-				if (prior != null) {
-					settleViewCleanup(this.#projection, "attached file display release failed", prior.release);
+				let display: HeldDisplay;
+				try {
+					display = captureDisplay(bytes, file.mime);
+				} catch (error) {
+					settleViewCleanup(
+						this.#projection,
+						"attached file display release failed",
+						() => releaseData(bytes),
+					);
+					throw error;
 				}
+				this.#transfers.delete(id);
+				this.#files.delete(id);
 				this.#urls.set(id, display);
 				this.#progress.delete(id);
+				settleViewCleanup(this.#projection, "attached file capability release failed", file.release);
+				const preview = isSvg(file.mime);
 				store.updateAttachment(this.#projection, key, id, {
 					got: undefined,
 					error: undefined,
 					url: display.url,
+					preview: preview ? "pending" : undefined,
 				});
+				if (preview) void this.#drawPreview(key, id);
 			})
 			.catch((error) => {
-				if (this.#files.get(id) !== file || this.#transfers.get(id) !== attempt) return;
+				if (!current()) return;
 				this.#transfers.delete(id);
 				this.#progress.delete(id);
 				store.updateAttachment(this.#projection, key, id, {
@@ -212,6 +234,27 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 					error: refusalText(error),
 				});
 			});
+	}
+
+	async #drawPreview(key: string, id: number): Promise<void> {
+		const current = () => this.#urls.has(id);
+		let picture: HeldSvgPicture | "deferred" | null = null;
+		try {
+			picture = await this.#pictures.draw(() => this.#urls.get(id)?.blob ?? null, devicePixelRatio, current);
+		} catch (error) {
+			store.noteTrouble(this.#projection, svgPreviewName, refusalText(error));
+		}
+		const ready = picture === "deferred" ? undefined : picture ?? undefined;
+		const display = this.#urls.get(id);
+		if (display == null) {
+			ready?.release();
+			return;
+		}
+		display.picture = ready;
+		store.updateAttachment(this.#projection, key, id, {
+			preview: picture === "deferred" ? "deferred" : undefined,
+			picture: ready?.view,
+		});
 	}
 
 	openViewer(key: string, id: number): void {
@@ -222,7 +265,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	stepViewer(direction: ViewerDirection): void {
 		const key = this.#projection.get().viewing?.key;
 		const file = store.stepViewer(this.#projection, direction);
-		if (key != null && file != null && file.url == null) this.open(key, file.id);
+		if (key != null && file != null && (file.url == null || file.preview === "deferred")) this.open(key, file.id);
 	}
 
 	close(): void {
@@ -263,7 +306,13 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		const url = this.#urls.get(id);
 		if (url != null) {
 			this.#urls.delete(id);
-			settleViewCleanup(this.#projection, "attached file display release failed", url.release);
+			settleViewCleanup(this.#projection, "attached file display release failed", () => {
+				try {
+					url.picture?.release();
+				} finally {
+					url.release();
+				}
+			});
 		}
 		this.#progress.delete(id);
 		this.#transfers.delete(id);
@@ -306,10 +355,23 @@ function releaseData(data: FileData): void {
 		}
 	}
 }
-function displayData(data: FileData, mime: string): { url: string; release(): void } {
-	if (data instanceof Uint8Array) {
-		const url = URL.createObjectURL(blobOf(data, mime));
-		return { url, release: () => URL.revokeObjectURL(url) };
-	}
-	return { url: data.url, release: () => releaseData(data) };
+interface HeldDisplay {
+	readonly blob: Blob;
+	readonly url: string;
+	picture?: HeldSvgPicture;
+	release(): void;
+}
+
+/** Capture the original before starting optional display work. The returned
+ * URL can be saved even if rendering fails or the line's source disconnects. */
+function captureDisplay(data: FileData, mime: string): HeldDisplay {
+	return data instanceof Uint8Array
+		? heldUrl(blobOf(data, mime))
+		: { blob: data.blob, url: data.url, release: () => releaseData(data) };
+}
+
+/** A URL for bytes this page holds, revoked by its release. */
+function heldUrl(blob: Blob): { blob: Blob; url: string; release(): void } {
+	const url = URL.createObjectURL(blob);
+	return { blob, url, release: () => URL.revokeObjectURL(url) };
 }

@@ -24,6 +24,8 @@ export function canRetry(state: SendState | undefined): boolean {
 	return state === "failed";
 }
 
+import type { SvgPicture } from "./svg_picture.ts";
+
 export interface AttachmentView {
 	id: number;
 	name: string;
@@ -31,7 +33,11 @@ export interface AttachmentView {
 	size: number;
 	width?: number;
 	height?: number;
+	/** The file's own bytes, which a reader saves. */
 	url?: string;
+	/** For an SVG, the PNG drawn from `url` that an `<img>` shows. */
+	picture?: SvgPicture;
+	preview?: "pending" | "deferred";
 	got?: number;
 	error?: string;
 	lost?: boolean;

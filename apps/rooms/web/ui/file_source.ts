@@ -1,6 +1,8 @@
 // A browser File projected onto the transport-neutral attachment source seam.
 
 import type { AttachmentSource } from "../../lib/attachment.ts";
+import { isSvg } from "./media.ts";
+import { svgSize } from "./svg_picture.ts";
 
 /** One browser file as the shared attachment layer reads it. The description
  * is also validated before Send clears the composer, so refusal preserves the
@@ -12,12 +14,7 @@ export async function pickedSource(
 	let dimensions: { width?: number; height?: number } = {};
 	if (mime.startsWith("image/")) {
 		try {
-			const bitmap = await createImageBitmap(file);
-			try {
-				dimensions = { width: bitmap.width, height: bitmap.height };
-			} finally {
-				bitmap.close();
-			}
+			dimensions = await measured(file, mime);
 		} catch { /* Unsupported images still have ordinary downloadable bytes. */ }
 	}
 	return {
@@ -28,4 +25,16 @@ export async function pickedSource(
 		read: async (offset: number, length: number) =>
 			new Uint8Array(await file.slice(offset, offset + length).arrayBuffer()),
 	};
+}
+
+/** A picture's size as a reader's tile reserves it. An SVG declares its own,
+ * which a bitmap decode does not read, and one that draws nothing has none. */
+async function measured(file: File, mime: string): Promise<{ width?: number; height?: number }> {
+	if (isSvg(mime)) return await svgSize(file) ?? {};
+	const bitmap = await createImageBitmap(file);
+	try {
+		return { width: bitmap.width, height: bitmap.height };
+	} finally {
+		bitmap.close();
+	}
 }

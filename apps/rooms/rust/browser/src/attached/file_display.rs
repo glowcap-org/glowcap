@@ -15,6 +15,7 @@ pub(crate) trait Reader {
 #[wasm_bindgen]
 pub struct RoomsBrowserFileView {
 	url: String,
+	blob: web_sys::Blob,
 	charge: Option<Charge>,
 }
 #[wasm_bindgen]
@@ -22,6 +23,12 @@ impl RoomsBrowserFileView {
 	#[wasm_bindgen(getter)]
 	pub fn url(&self) -> String {
 		self.url.clone()
+	}
+	/// The bytes behind `url`, for a page that draws from them, as an SVG's
+	/// picture is. The page's policy lets it fetch no `blob:` URL.
+	#[wasm_bindgen(getter)]
+	pub fn blob(&self) -> web_sys::Blob {
+		self.blob.clone()
 	}
 	pub fn release(&mut self) -> std::result::Result<(), JsValue> {
 		if self.charge.is_some() {
@@ -72,6 +79,7 @@ pub(crate) async fn materialize(
 	charge.captured();
 	Ok(RoomsBrowserFileView {
 		url,
+		blob,
 		charge: Some(charge),
 	}
 	.into())

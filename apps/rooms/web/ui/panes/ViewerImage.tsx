@@ -8,12 +8,13 @@
 // picture leaves. Free zoom and drag panning are not offered: they are a mode
 // a reader has to manage, and scrolling is the gesture they already have.
 
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 export function ViewerImage(
-	{ src, alt, actual, oversized, onMeasure, onGutter, onToggle, onBackdrop }: {
+	{ src, alt, dimensions, actual, oversized, onMeasure, onGutter, onToggle, onBackdrop }: {
 		src: string;
 		alt: string;
+		dimensions?: { readonly width: number; readonly height: number };
 		/** Actual size (scrolling) rather than fitted. Owned by the viewer, so
 		 * the bar's zoom button and this stage cannot disagree. */
 		actual: boolean;
@@ -32,6 +33,7 @@ export function ViewerImage(
 ) {
 	const stage = useRef<HTMLDivElement>(null);
 	const img = useRef<HTMLImageElement>(null);
+	const [fit, setFit] = useState(1);
 	/** Where in the picture the toggle was aimed, as fractions of its size, so
 	 * the point under the pointer is the point actual size centers on. */
 	const aim = useRef<{ x: number; y: number } | null>(null);
@@ -61,8 +63,12 @@ export function ViewerImage(
 		// A cached image can load before the dialog has layout. That box says
 		// nothing about fit; ResizeObserver measures once the stage is visible.
 		if (width <= 0 || height <= 0) return;
-		onMeasure(pic.naturalWidth > width + 1 || pic.naturalHeight > height + 1);
-	}, [onMeasure]);
+		if (dimensions != null && !actual) setFit(Math.min(1, width / dimensions.width, height / dimensions.height));
+		onMeasure(
+			(dimensions?.width ?? pic.naturalWidth) > width + 1 ||
+				(dimensions?.height ?? pic.naturalHeight) > height + 1,
+		);
+	}, [actual, dimensions, onMeasure]);
 
 	useLayoutEffect(() => {
 		measure();
@@ -129,7 +135,17 @@ export function ViewerImage(
 				onToggle();
 			}}
 		>
-			<img ref={img} src={src} alt={alt} draggable={false} onLoad={measure} />
+			<img
+				ref={img}
+				src={src}
+				alt={alt}
+				draggable={false}
+				style={dimensions == null ? undefined : {
+					width: dimensions.width * (actual ? 1 : fit),
+					height: dimensions.height * (actual ? 1 : fit),
+				}}
+				onLoad={measure}
+			/>
 		</div>
 	);
 }

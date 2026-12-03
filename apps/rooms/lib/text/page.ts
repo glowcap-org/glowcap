@@ -69,6 +69,11 @@ export function filePlay(name: string): string {
 export function viewerTryAgain(name: string): string {
 	return `Try ${name} again`;
 }
+/** What the viewer says of a picture this page could not draw, whose bytes
+ * the bar still saves. */
+export const svgPreviewName = "SVG preview";
+export const viewerPreviewDeferred = "The preview is waiting for space. You can try again or download the file.";
+export const viewerNotDrawn = "This picture could not be shown here. Download it to open it elsewhere.";
 export function fileLoading(name: string): string {
 	return `Loading ${name}`;
 }

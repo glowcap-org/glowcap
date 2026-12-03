@@ -111,6 +111,7 @@
 	max-height: none;
 	min-width: auto;
 	min-height: auto;
+	flex-shrink: 0;
 	margin: auto;
 	cursor: zoom-out;
 }

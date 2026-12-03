@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { AttachmentView } from "../conversation.ts";
 import { AUTO_IMAGE_BYTES } from "../limits.ts";
-import { fileSize, kindOf } from "../media.ts";
+import { fileSize, kindOf, pictureOf, presentedKind } from "../media.ts";
 import { saveAs } from "../download.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { Icon } from "../icons.tsx";
@@ -48,18 +48,18 @@ function shapeOf(file: AttachmentView, layout: MediaLayout): { aspectRatio: stri
 export function mediaLayouts(files: readonly AttachmentView[]): readonly MediaLayout[] | undefined {
 	let imageCount = 0;
 	for (const file of files) {
-		if (kindOf(file.mime) === "image" && ++imageCount === 2) break;
+		if (presentedKind(file) === "image" && ++imageCount === 2) break;
 	}
 	if (imageCount < 2) return undefined;
 
 	const layouts: MediaLayout[] = files.map(() => "natural");
 	for (let start = 0; start < files.length;) {
-		if (kindOf(files[start].mime) !== "image") {
+		if (presentedKind(files[start]) !== "image") {
 			start++;
 			continue;
 		}
 		let end = start + 1;
-		while (end < files.length && kindOf(files[end].mime) === "image") end++;
+		while (end < files.length && presentedKind(files[end]) === "image") end++;
 
 		const imageRun = end - start;
 		const rowCount = Math.ceil(imageRun / 3);
@@ -119,7 +119,7 @@ function MediaPlaceholder(
 	const kind = kindOf(file.mime);
 	const loading = file.got !== undefined;
 	const pct = loading && file.size > 0 ? Math.round((file.got! / file.size) * 100) : 0;
-	const coming = loading ||
+	const coming = loading || file.preview === "pending" ||
 		(kind === "image" && file.size <= AUTO_IMAGE_BYTES && file.error === undefined);
 	const failed = file.error !== undefined;
 	const verb = failed ? attachmentRetry : kind === "video" ? attachmentPlay : attachmentShow;
@@ -206,16 +206,19 @@ function AttachedMedia(
 			</div>
 		);
 	}
+	const drawing = file.preview === "pending";
 	return (
 		<button
 			type="button"
-			className={`attach attach-media attach-image${tileClass(layout)}`}
+			className={`attach attach-media attach-image${drawing ? " pending shimmer" : ""}${tileClass(layout)}`}
 			style={shapeOf(file, layout)}
 			title={file.name}
 			aria-label={`View ${file.name}`}
 			onClick={() => session.openViewer(convKey, id)}
 		>
-			<img src={file.url} alt={file.name} />
+			{drawing
+				? <span className="pct" role="status" aria-label={fileLoading(file.name)} />
+				: <img src={pictureOf(file)} alt={file.name} />}
 			{sending && loading && (
 				<span
 					className="upload"
@@ -294,6 +297,15 @@ function AttachedFile(
 				<span className="name" title={file.name}>{file.name}</span>
 				<TransferStatus file={file} mine={mine} idle={fileSize(file.size)} />
 			</span>
+			{file.preview === "deferred" && (
+				<IconButton
+					icon="image"
+					label={`${attachmentShow} ${file.name}`}
+					variant="outline"
+					tone="neutral"
+					onClick={() => session.openViewer(convKey, id)}
+				/>
+			)}
 			{file.lost !== true && (
 				<IconButton
 					icon={file.error !== undefined ? "retry" : "download"}
@@ -330,7 +342,7 @@ export function Attached(
 		layout: MediaLayout;
 	},
 ) {
-	switch (kindOf(file.mime)) {
+	switch (presentedKind(file)) {
 		case "image":
 		case "video":
 			return (

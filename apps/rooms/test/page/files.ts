@@ -220,6 +220,137 @@ export async function run(
 	await tab.press("#line", "Enter");
 	await second.waitForSelector(".bubble.withdrawn", { timeout: 30_000 })
 		.catch(() => fail("withdrawing the large picture never reached the other peer"));
+	await proveSvg(tab, second);
 
 	return await runChange(tab, second);
+}
+
+/** A script an SVG carries, which nothing on the page may run. */
+const SCRIPTED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4096" height="2048" ' +
+	'onload="window.svgRan = true"><script>window.svgRan = true</script>' +
+	'<rect width="4096" height="2048" fill="#3c7775"/></svg>';
+
+/** An SVG is met as a PNG is: the peer without its bytes draws a picture at
+ * the shape it declares, from a PNG drawn from it, and runs nothing it
+ * carries. One that draws nothing is a file to save. Both are withdrawn, so
+ * the change proof after this sees the conversation as it was. */
+async function proveSvg(tab: Page, second: Page) {
+	const observed = await second.evaluateHandle(() => {
+		const original = URL.createObjectURL;
+		const encode = OffscreenCanvas.prototype.convertToBlob;
+		const held = Promise.withResolvers<void>();
+		OffscreenCanvas.prototype.convertToBlob = async function (options) {
+			await held.promise;
+			return encode.call(this, options);
+		};
+		const types = new Map<string, string>();
+		URL.createObjectURL = (blob) => {
+			const url = original.call(URL, blob);
+			if (blob instanceof Blob) types.set(url, blob.type);
+			return url;
+		};
+		return {
+			types,
+			release: held.resolve,
+			restore: () => {
+				held.resolve();
+				URL.createObjectURL = original;
+				OffscreenCanvas.prototype.convertToBlob = encode;
+			},
+		};
+	});
+	try {
+		const withdraw = async (count: number, what: string) => {
+			await tab.fill("#line", "/delete");
+			await tab.press("#line", "Enter");
+			await second.waitForFunction(
+				(count) => document.querySelectorAll(".bubble.withdrawn").length === count,
+				count,
+				{
+					timeout: 30_000,
+				},
+			).catch(() => fail(`withdrawing ${what} never reached the other peer`));
+		};
+		await tab.setInputFiles("#filePick", {
+			name: "mark.svg",
+			mimeType: "image/svg+xml",
+			buffer: Buffer.from(SCRIPTED_SVG),
+		});
+		await tab.waitForSelector('.composer-file:has-text("mark.svg")', { timeout: 10_000 })
+			.catch(() => fail("the SVG was not attached to the composer"));
+		await tab.click("#sendBtn");
+		await second.getByRole("button", { name: "View mark.svg" }).click();
+		const [download] = await Promise.all([
+			second.waitForEvent("download"),
+			second.getByRole("button", { name: "Download mark.svg" }).click(),
+		]);
+		const saved = await download.path();
+		const mime = await observed.evaluate(({ types }, url) => types.get(url), download.url());
+		if (mime !== "application/octet-stream") fail(`the original SVG download was exposed as ${mime}`);
+		if (
+			saved == null || download.suggestedFilename() !== "mark.svg" ||
+			await Deno.readTextFile(saved) !== SCRIPTED_SVG
+		) {
+			fail("saving an SVG changed its original file");
+		}
+		await observed.evaluate(({ release }) => release());
+		await second.waitForFunction(
+			() => {
+				const img = document.querySelector<HTMLImageElement>('[aria-label="View mark.svg"] img');
+				return img != null && img.naturalWidth === 2048 && img.naturalHeight === 1024;
+			},
+			undefined,
+			{ timeout: 30_000 },
+		).catch(() => fail("the other peer never drew the SVG at its declared size"));
+		const drawn = await observed.evaluate(({ types }) => ({
+			shape: document.querySelector<HTMLElement>('[aria-label="View mark.svg"]')?.style.aspectRatio ?? "",
+			ran: "svgRan" in globalThis,
+			type: types.get(document.querySelector<HTMLImageElement>('[aria-label="View mark.svg"] img')?.src ?? ""),
+		}));
+		if (!/^4096\s*\/\s*2048$/.test(drawn.shape)) {
+			fail(`the SVG's box reserved ${JSON.stringify(drawn.shape)}, not 4096/2048`);
+		}
+		if (drawn.ran || await tab.evaluate(() => "svgRan" in globalThis)) fail("a page ran the script an SVG carried");
+		if (drawn.type !== "image/png") fail("the preview did not hold PNG bytes");
+		const viewerImage = second.locator(".viewer-stage img");
+		await viewerImage.waitFor();
+		const fitted = await viewerImage.boundingBox();
+		const viewport = second.viewportSize();
+		if (
+			fitted == null || viewport == null || fitted.width > viewport.width ||
+			Math.abs(fitted.width / fitted.height - 2) > 0.01
+		) {
+			fail("the fitted SVG did not match the stage and its declared aspect ratio");
+		}
+		await second.locator("#viewerZoom").click();
+		const actualImage = second.locator(".viewer-stage.is-actual img");
+		await actualImage.waitFor();
+		const actual = await actualImage.evaluate((image) => ({
+			width: image.clientWidth,
+			height: image.clientHeight,
+		}));
+		if (actual.width !== 4096 || actual.height !== 2048) {
+			fail(`Actual Size showed ${actual.width} × ${actual.height} instead of 4096 × 2048`);
+		}
+
+		await second.keyboard.press("Escape");
+		await second.locator(".viewer").waitFor({ state: "detached" });
+		await second.locator('[aria-label="View mark.svg"]:focus').waitFor();
+		await withdraw(2, "the SVG");
+
+		await tab.setInputFiles("#filePick", {
+			name: "broken.svg",
+			mimeType: "image/svg+xml",
+			buffer: Buffer.from("<svg"),
+		});
+		await tab.waitForSelector('.composer-file:has-text("broken.svg")', { timeout: 10_000 })
+			.catch(() => fail("the broken SVG was not attached to the composer"));
+		await tab.click("#sendBtn");
+		await second.waitForSelector('.attach-file:has-text("broken.svg")', { timeout: 30_000 })
+			.catch(() => fail("an SVG that draws nothing was not offered as a file to save"));
+		await withdraw(3, "the broken SVG");
+	} finally {
+		await observed.evaluate(({ restore }) => restore());
+		await observed.dispose();
+	}
 }
