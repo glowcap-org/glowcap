@@ -204,6 +204,7 @@ fn expireSessionCloseAt(self: *Host, session: *HostSession, now_ms: i64) void {
 /// condemns the session, breaks vows, cancels ingress, and queues effects.
 fn startSessionCancellation(self: *Host, session: *HostSession) void {
     session.control.phase = .cancel_pending;
+    self.finishSessionOpen(session);
     host_pump.scheduleDeferredSessionWork(self, session.peer_handle);
 }
 

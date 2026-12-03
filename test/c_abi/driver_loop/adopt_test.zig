@@ -198,12 +198,26 @@ test "borrowing a Host action prevents runtime transfer" {
     var action: cd.GlowcapHostAction = undefined;
     try expectOk(cd.glowcap_host_next_action(host, &action));
     try std.testing.expectEqual(cd.GLOWCAP_HOST_ACTION_DIAL, action.kind);
+    const ticket = action.ticket;
+    const route_index = action.route_index;
 
     try std.testing.expectEqual(
         c.GLOWCAP_ERR_INVALID_ARGUMENT,
         cdrv.glowcap_driver_take_host(host, &driver_options_1s, &owned.raw),
     );
     try std.testing.expect(owned.raw == null);
+
+    // Advancing the action borrow leaves the dial with its earlier executor.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_next_action(host, &action));
+    try std.testing.expectEqual(
+        c.GLOWCAP_ERR_INVALID_ARGUMENT,
+        cdrv.glowcap_driver_take_host(host, &driver_options_1s, &owned.raw),
+    );
+    try std.testing.expect(owned.raw == null);
+
+    const reason = "connector retired";
+    try expectOk(cd.glowcap_host_dial_failed(host, ticket, route_index, @backingInt(c.RouteFailure.peer_unreachable), reason, reason.len));
+    try expectOk(cdrv.glowcap_driver_take_host(host, &driver_options_1s, &owned.raw));
 }
 
 test "failed Host adoption rolls runtime ownership back" {

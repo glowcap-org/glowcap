@@ -90,6 +90,32 @@ test "core host: a crossed-hellos loser refuses every verb condemned; release st
     try a.releaseSession(condemned);
 }
 
+test "core host: a cancelled opening leaves the crossed-hello match before deferred teardown" {
+    const allocator = std.testing.allocator;
+    var client = test_host.init(allocator, @splat(0x3a), Host.Options.init(.unchecked, frame_cap));
+    defer client.deinit();
+    var server = test_host.init(allocator, @splat(0x3b), Host.Options.init(.unchecked, frame_cap));
+    defer server.deinit();
+
+    const target = tcpLocator("127.0.0.1:7001");
+    try client.ensureAdvertisedLocator("tcp");
+    try server.setAdvertisedLocator(target);
+    const opening = try client.openDialedLocator(target);
+    const incoming = try client.openAcceptedAdvertised("tcp");
+    const remote = try server.openDialedLocator(tcpLocator("127.0.0.1:7002"));
+
+    const key: driver.core.DialTarget = .{ .transport = target.transport, .designator = target.designator };
+    const remote_id = crypto.derivePublicIdentifier(remote.sessionSecret().publicKey());
+    try std.testing.expectEqual(opening.peer_handle, client.hellos.checkInbound(key, remote_id).?.outbound);
+    try client.beginSessionClose(opening, .cancel, 0);
+    try std.testing.expect(client.hellos.checkInbound(key, remote_id) == null);
+
+    var hello = (try remote.takeOutbound()) orelse return error.MissingHello;
+    defer hello.deinit();
+    try client.feed(incoming, hello.view());
+    try std.testing.expect(incoming.sessionOpen());
+}
+
 test "core host: a second dial to the same partner refuses SessionPairExists" {
     const allocator = std.testing.allocator;
     var host = test_host.init(allocator, @as([32]u8, @splat(0x3c)), Host.Options.init(.unchecked, frame_cap));
@@ -284,7 +310,7 @@ test "core host: partner-side index empties after enroll, learn, condemn, and re
     try std.testing.expectEqual(@as(usize, 1), host.partner_by_side.count());
     try host.releaseSession(first);
     try std.testing.expectEqual(@as(usize, 0), host.partner_by_side.count());
-    try std.testing.expectEqual(@as(usize, 0), host.dialed_by_target.count());
+    try std.testing.expectEqual(@as(usize, 0), host.dial_targets.heads.count());
     try peer.releaseSession(peer_dialed);
 }
 

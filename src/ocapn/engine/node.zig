@@ -509,6 +509,7 @@ pub const Node = struct {
     pub const rollbackDialEffect = redeem_dials.rollbackEffect;
     pub const requestDialCancellations = redeem_dials.requestCancellations;
     pub const pendingDialCount = redeem_dials.count;
+    pub const hasInFlightDialEffect = redeem_dials.hasInFlightDialEffect;
 
     pub const pendingGiftEffects = gift_tickets.count;
     pub const hasPendingGift = gift_tickets.contains;

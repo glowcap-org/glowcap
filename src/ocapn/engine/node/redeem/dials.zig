@@ -199,6 +199,19 @@ pub fn count(self: *const Node) usize {
     return self.redeems.dials.pending.count();
 }
 
+/// Whether an executor still owns an issued dial or its cancellation.
+pub fn hasInFlightDialEffect(self: *const Node) bool {
+    var pending = self.redeems.dials.pending.valueIterator();
+    while (pending.next()) |row| {
+        const flights = switch (row.*) {
+            .dialing => |dialing| dialing.attempts.in_flight,
+            .retiring => |retiring| retiring,
+        };
+        if (flights != 0) return true;
+    }
+    return false;
+}
+
 /// Remove one Host-owned inline give waiter whose introducing session died.
 /// A shared or in-flight dial remains for its other owner.
 pub fn cancelInlineGive(self: *Node, recipient_peer: PeerHandle, deferred: u64) void {
