@@ -42,15 +42,45 @@ async function browserInventory(report: (error: unknown) => void): Promise<Brows
 	};
 }
 
-function workspaceInventory(browser: BrowserInventory, owners: readonly string[]): WorkspaceInventory {
+function workspaceInventory(browser: BrowserInventory, owners: ReadonlySet<string> | null): WorkspaceInventory {
 	const { saved, starting, deleting } = workspaceMarks();
-	const ids = new Set([...(browser.stores ?? []), ...saved, ...starting, ...deleting, ...owners]);
+	const ids = new Set([...(browser.stores ?? []), ...saved, ...starting, ...deleting, ...(owners ?? [])]);
 	const dataGaps = new Map<string, WorkspaceDataGap>();
 	for (const id of ids) {
 		if (starting.has(id) && !saved.has(id)) dataGaps.set(id, "setup-interrupted");
-		else if (browser.stores != null && !browser.stores.has(id)) dataGaps.set(id, "missing");
+		else if ((browser.stores != null && !browser.stores.has(id)) || (owners != null && !owners.has(id))) {
+			dataGaps.set(id, "missing");
+		}
 	}
 	return { ready: true, ids: [...ids].sort(), dataGaps, held: browser.held, deleting };
+}
+
+interface OwnerReader {
+	accept(ids: readonly string[]): void;
+	refuse(error: unknown): void;
+}
+
+const ownerReaders = new Set<OwnerReader>();
+let readingOwners = false;
+
+/** A queued IndexedDB open can outlive the chooser. Share the native request
+ * and let each chooser detach its callback when it closes. */
+function readWorkspaceOwners(reader: OwnerReader): () => void {
+	ownerReaders.add(reader);
+	if (!readingOwners) {
+		readingOwners = true;
+		const finish = (deliver: (reader: OwnerReader) => void) => {
+			readingOwners = false;
+			const readers = [...ownerReaders];
+			ownerReaders.clear();
+			readers.forEach(deliver);
+		};
+		void application.applicationModule().RoomsBrowserData.savedWorkspaceOwners().then(
+			(ids) => finish((reader) => reader.accept(ids)),
+			(error) => finish((reader) => reader.refuse(error)),
+		);
+	}
+	return () => ownerReaders.delete(reader);
 }
 
 /** Delete workspace `id` from this browser: its data, then what the page
@@ -94,7 +124,7 @@ export function useWorkspaceInventory(active: boolean) {
 		if (!active) return;
 		let present = true;
 		let browser: BrowserInventory | null = null;
-		let owners: readonly string[] = [];
+		let owners: ReadonlySet<string> | null = null;
 		const retired = new Set<string>();
 		const report = (error: unknown) => noteTrouble(projection, savedWorkspaceTitle, refusalText(error));
 		const publish = () => {
@@ -129,21 +159,22 @@ export function useWorkspaceInventory(active: boolean) {
 			browser = next;
 			return true;
 		});
-		const readOwners = read(
-			() => application.applicationModule().RoomsBrowserData.savedWorkspaceOwners(),
-			(next) => {
-				const prior = owners;
-				owners = next;
-				const stores = browser?.stores;
-				const supplemental = (ids: readonly string[]) => ids.filter((id) => !stores?.has(id));
-				const before = supplemental(prior);
-				const after = supplemental(owners);
-				return before.length !== after.length || after.some((id, index) => id !== before[index]);
+		const reader: OwnerReader = {
+			accept(next) {
+				stopOwners = undefined;
+				if (owners != null && owners.size === next.length && next.every((id) => owners?.has(id))) return;
+				owners = new Set(next);
+				publish();
 			},
-		);
+			refuse(error) {
+				stopOwners = undefined;
+				report(error);
+			},
+		};
+		let stopOwners: (() => void) | undefined;
 		const focused = () => {
 			void readBrowser();
-			void readOwners();
+			stopOwners ??= readWorkspaceOwners(reader);
 		};
 		const visible = () => {
 			if (document.visibilityState === "visible") focused();
@@ -157,6 +188,7 @@ export function useWorkspaceInventory(active: boolean) {
 		document.addEventListener("visibilitychange", visible);
 		return () => {
 			present = false;
+			stopOwners?.();
 			refresh.current = null;
 			removeEventListener("focus", focused);
 			document.removeEventListener("visibilitychange", visible);

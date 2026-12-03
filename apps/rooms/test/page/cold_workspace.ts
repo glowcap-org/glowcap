@@ -12,6 +12,7 @@ import {
 	resumeWorkspace,
 	savedWorkspaceTitle,
 	separateWorkspace,
+	sessionUnreadableSay,
 	workspaceDeleteCommit,
 } from "../../lib/text/session.ts";
 
@@ -97,7 +98,7 @@ export async function proveColdWorkspace(browser: Browser, port: number): Promis
 		await unmarked.goto(roomAddress);
 		await unmarked.setViewportSize({ width: 390, height: 844 });
 		const choices = unmarked.getByRole("radiogroup", { name: savedWorkspaceTitle });
-		await choices.waitFor();
+		await choices.getByRole("radio", { name: `Workspace ${id.slice(0, 8)}` }).waitFor();
 		await unmarked.locator("#boot").waitFor({ state: "detached" });
 		if (await unmarked.locator("html").getAttribute("data-proof-layer-overlap")) {
 			fail("the opening status and recovery controls were visible in the same frame");
@@ -144,6 +145,30 @@ export async function proveColdWorkspace(browser: Browser, port: number): Promis
 		// identity under the saved workspace name.
 		const missing = await context.newPage();
 		await missing.goto(origin + "revision");
+		await missing.evaluate(async (id) => {
+			const database = await new Promise<IDBDatabase>((resolve, reject) => {
+				const request = indexedDB.open("rooms-history");
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () => reject(request.error);
+			});
+			try {
+				await new Promise<void>((resolve, reject) => {
+					const transaction = database.transaction("archive-meta", "readwrite");
+					transaction.oncomplete = () => resolve();
+					transaction.onerror = () => reject(transaction.error);
+					transaction.objectStore("archive-meta").put({
+						key: `session-owner:${id}`,
+						value: new Uint8Array(),
+					});
+				});
+				sessionStorage.setItem("rooms.managed-tab", id);
+			} finally {
+				database.close();
+			}
+		}, id);
+		await missing.goto(origin);
+		await missing.getByText(sessionUnreadableSay, { exact: true }).waitFor();
+		await missing.goto(origin + "revision");
 		await missing.evaluate(() =>
 			new Promise<void>((resolve, reject) => {
 				const deletion = indexedDB.deleteDatabase("rooms-history");
@@ -155,17 +180,13 @@ export async function proveColdWorkspace(browser: Browser, port: number): Promis
 			sessionStorage.setItem("rooms.managed-tab", id);
 			localStorage.setItem("rooms.last-workspace", otherId);
 		}, { id, otherId });
-		// The inventory can omit the broken Store. Keep the tab's actual
-		// recovery target even if another workspace is the only one listed.
-		await missing.addInitScript((other) => {
-			Object.defineProperty(indexedDB, "databases", {
-				value: () => Promise.resolve([{ name: `rooms-session-${other}` }]),
-			});
-		}, otherId);
+		// Database enumeration still reports the original Store. Its owner
+		// needs to exist for Resume to offer that identity.
 		await missing.goto(origin);
 		await missing.getByRole("button", { name: separateWorkspace }).waitFor();
+		await missing.locator(`input[value="${id}"]:disabled`).waitFor();
 		const recovery = missing.getByRole("radio", { name: `Workspace ${id.slice(0, 8)}` });
-		if (!await recovery.isChecked() || !await recovery.isDisabled()) {
+		if (!await recovery.isChecked()) {
 			fail("the recovery picker replaced the refused workspace with the most recently opened one");
 		}
 		if (await missing.locator("#joinBtn").count()) fail("missing identity opened as a new workspace");
@@ -247,9 +268,19 @@ async function proveWorkspaceDeletion(browser: Browser, port: number) {
 			"the competing workspace lock to be released",
 		);
 		await refresh();
+		const watching = await context.newPage();
+		await watching.goto(origin + "revision");
+		await watching.evaluate(() => sessionStorage.setItem("rooms.managed-tab", "watching-setup"));
+		await watching.goto(origin);
+		await watching.locator(`#deleteWorkspace-${gone}`).click();
+		await watching.locator(`#keepWorkspace-${gone}`).focus();
 		const credentials = await page.evaluate(seedRetainedCredentials, { gone, open });
 		await commit.click();
 		await row.waitFor({ state: "detached" });
+		await watching.evaluate(() => globalThis.dispatchEvent(new Event("focus")));
+		await watching.locator(`input[value="${gone}"]`).waitFor({ state: "detached" });
+		await watching.locator("#sessionUseLocal:focus").waitFor();
+		await watching.close();
 		const left = await page.evaluate(async (gone) => ({
 			database: (await indexedDB.databases()).some(({ name }) => name === `rooms-session-${gone}`),
 			marked: localStorage.getItem(`rooms.workspace-choice.${gone}`) != null,

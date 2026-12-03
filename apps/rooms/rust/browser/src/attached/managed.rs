@@ -48,16 +48,14 @@ pub(super) struct Prepared {
 }
 impl Prepared {
 	pub async fn open(options: &Startup, platform: Platform) -> Result<Self> {
-		let profile = session::profile_read().await?;
-		let startup = session::Prepared::open(profile, &options.tab, options.existing, platform, || {
+		let startup = session::Prepared::open(&options.tab, options.existing, platform, || {
 			if let Some(before_storage) = &options.before_storage {
 				super::observation::call(before_storage, JsValue::UNDEFINED)
 					.map_err(|error| glowcap::loam::refusal(error.to_string()))?;
 			}
 			Ok(())
 		})
-		.await
-		.map_err(session::custody_error)?;
+		.await?;
 		Ok(Self { startup })
 	}
 	pub fn seed(&self) -> [u8; 32] {

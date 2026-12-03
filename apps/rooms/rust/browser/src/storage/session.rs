@@ -112,23 +112,23 @@ fn split_failure() -> glowcap::Error {
 }
 impl Prepared {
 	pub async fn open(
-		profile: BrowserStorageFence,
 		tab: &str,
 		existing: bool,
 		entropy: impl Entropy,
 		before_storage: impl FnOnce() -> Result<()>,
-	) -> Result<Self> {
+	) -> std::result::Result<Self, rooms_runtime::Error> {
 		if !valid_tab(tab) {
-			return Err(loam::refusal("invalid Rooms tab identity"));
+			return Err(loam::refusal("invalid Rooms tab identity").into());
 		}
 		let key = format!("{OWNER_PREFIX}{tab}");
 		let name = format!("{SESSION_PREFIX}{tab}");
-		let lock = BrowserStoreLock::acquire(&name).await?;
+		let profile = profile_read().await?;
+		let lock = BrowserStoreLock::acquire(&name).await.map_err(custody_error)?;
 		before_storage()?;
 		let database = if existing {
 			Database::existing()
 				.await
-				.map_err(storage)?
+				.map_err(saved_storage)?
 				.ok_or_else(|| loam::refusal("The saved workspace identity is missing on this device"))?
 		} else {
 			Database::open().await.map_err(storage)?
@@ -210,12 +210,12 @@ impl Prepared {
 		Ok(opened)
 	}
 }
-async fn saved_bootstrap(database: &Database, key: &str) -> Result<Bootstrap> {
+async fn saved_bootstrap(database: &Database, key: &str) -> std::result::Result<Bootstrap, rooms_runtime::Error> {
 	let key = key.to_owned();
 	let mut operation = Operation::start(database, &[META], IdbTransactionMode::Readonly, None, |steps| {
 		steps.request(steps.store(META)?.get(&key.as_str().into())?, move |steps, row| {
 			if row.is_undefined() {
-				return Err(Error::Invalid("The saved workspace identity is missing on this device"));
+				return Ok(());
 			}
 			let bootstrap = decode(&key, row)?;
 			if bootstrap.anchor.is_none() {
@@ -227,12 +227,12 @@ async fn saved_bootstrap(database: &Database, key: &str) -> Result<Bootstrap> {
 			})
 		})
 	})
-	.map_err(storage)?;
+	.map_err(saved_storage)?;
 	operation
 		.wait()
 		.await
-		.map_err(storage)?
-		.ok_or_else(|| loam::refusal("The saved workspace identity is missing on this device"))
+		.map_err(saved_storage)?
+		.ok_or_else(|| loam::refusal("The saved workspace identity is missing on this device").into())
 }
 
 async fn starting_bootstrap(database: &Database, key: &str, mut entropy: impl Entropy) -> Result<Bootstrap> {
@@ -315,6 +315,15 @@ fn decode(key: &str, value: JsValue) -> std::result::Result<Bootstrap, Error> {
 }
 fn storage(error: Error) -> glowcap::Error {
 	loam::refusal(error.to_string())
+}
+
+fn saved_storage(error: Error) -> rooms_runtime::Error {
+	let detail = match error {
+		Error::Invalid(detail) => detail,
+		Error::Schema => "unsupported Rooms private metadata schema",
+		error => return storage(error).into(),
+	};
+	rooms_runtime::Error::coded(rooms_application::failure::FailureCode::SessionStateUnreadable, detail)
 }
 
 pub(crate) fn custody_error(error: glowcap::Error) -> rooms_runtime::Error {

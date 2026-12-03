@@ -5,7 +5,7 @@
 // One no tab holds can be deleted from its row, after a second step, and a
 // refused delete says why inside that step, where retrying is.
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Choice, Choices } from "../Choices.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { IconButton } from "../IconButton.tsx";
@@ -52,12 +52,30 @@ export function WorkspaceChoices(
 	const [blocked, setBlocked] = useState(false);
 	const [refused, setRefused] = useState("");
 	const box = useRef<HTMLDivElement>(null);
+	const focused = useRef<string | null>(null);
+	const fallback = useRef(focusAfterDelete);
 	const focusChoice = () => {
 		const answers = box.current?.querySelectorAll<HTMLInputElement>("input[type=radio]:not(:disabled)");
 		const answer = answers == null ? undefined : [...answers].find((answer) => answer.checked) ?? answers[0];
 		if (answer != null) answer.focus();
-		else focusAfterDelete();
+		else fallback.current();
 	};
+	useLayoutEffect(() => {
+		fallback.current = focusAfterDelete;
+		const id = focused.current;
+		if (id == null || options.some((option) => option.id === id)) return;
+		focused.current = null;
+		if (document.activeElement === document.body) focusChoice();
+	});
+	useLayoutEffect(() => {
+		const list = box.current;
+		return () => {
+			if (list == null || !list.contains(document.activeElement)) return;
+			requestAnimationFrame(() => {
+				if (!list.isConnected && document.activeElement === document.body) fallback.current();
+			});
+		};
+	}, []);
 	const ask = (id: string | null) => {
 		setRefused("");
 		setAsking(id);
@@ -101,7 +119,15 @@ export function WorkspaceChoices(
 		<div className="workspace-choices" ref={box}>
 			<Choices labelledBy={labelledBy}>
 				{options.map(({ id, name, said, available, deletable }) => (
-					<div className="choice-row" key={id}>
+					<div
+						className="choice-row"
+						key={id}
+						onFocusCapture={() => focused.current = id}
+						onBlurCapture={(event) => {
+							const next = event.relatedTarget;
+							if (next instanceof Node && !event.currentTarget.contains(next)) focused.current = null;
+						}}
+					>
 						<Choice
 							name={labelledBy}
 							value={id}

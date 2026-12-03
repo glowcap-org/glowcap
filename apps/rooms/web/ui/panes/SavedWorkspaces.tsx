@@ -86,7 +86,8 @@ export function SavedWorkspaces(
 		? options.find((option) => option.available)
 		: options.find((option) => option.id === chosen);
 	const resumable = selected?.available === true && selected.id !== here && !(unreadable && selected.id === pin);
-	const pinHeld = pin != null && pin !== here && saved.held.has(pin);
+	const lockedElsewhere = (id: string) => id !== here && saved.held.has(id) && !saved.deleting.has(id);
+	const pinHeld = pin != null && lockedElsewhere(pin);
 	const pinUnavailable = !recovered && pin != null && pin !== here &&
 		(saved.ready ? !options.some((candidate) => candidate.id === pin && candidate.available) : contended);
 	const selectionRemoved = saved.ready && chosen != null && selected == null;
@@ -102,7 +103,7 @@ export function SavedWorkspaces(
 		? error
 		: recovery !== ""
 		? recovery
-		: pinHeld || (choices.length > 0 && choices.every((id) => id !== here && saved.held.has(id)))
+		: pinHeld || (choices.length > 0 && choices.every(lockedElsewhere))
 		? failureSaid("workspace-already-open")
 		: selectionRemoved
 		? selectedWorkspaceRemoved

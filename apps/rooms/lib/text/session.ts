@@ -102,8 +102,8 @@ export const resumeWorkspace = "Resume workspace";
 export const selectedWorkspaceRemoved = "The selected workspace was removed. You can choose another.";
 /** Under a saved workspace this tab has open. */
 export const workspaceOpenHere = "Open in this tab.";
-/** Under a saved workspace another tab holds, which this one cannot open. */
-export const workspaceOpenElsewhere = "Open in another tab. Close it there to open it here.";
+/** A Store lock is held during startup, use, and removal. */
+export const workspaceInUse = "In use. If it's open in another tab, close it there to open it here.";
 /** Under the workspace this browser opened last. */
 export const workspaceOpenedLast = "Opened last.";
 export type WorkspaceDataGap = "setup-interrupted" | "missing";
@@ -149,10 +149,10 @@ export function savedWorkspaceOptions(
 		const held = id !== here && open.has(id);
 		const said = id === here
 			? workspaceOpenHere
-			: held
-			? workspaceOpenElsewhere
 			: deleting.has(id)
 			? workspaceDeletionUnfinished
+			: held
+			? workspaceInUse
 			: dataGaps.get(id) === "setup-interrupted"
 			? workspaceSetupInterrupted
 			: dataGaps.has(id)

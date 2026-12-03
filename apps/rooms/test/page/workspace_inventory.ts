@@ -41,10 +41,16 @@ export async function proveWorkspaceInventory(browser: Browser, port: number): P
 		// This tab can enumerate databases. The unfinished Store still cannot resume.
 		const interrupted = await context.newPage();
 		await interrupted.goto(origin);
+		await first.evaluate(() => globalThis.dispatchEvent(new Event("focus")));
+		await first.locator("#deleteWorkspace-incomplete-start").click();
+		await first.locator("#keepWorkspace-incomplete-start").focus();
 		await interrupted.locator("#deleteWorkspace-incomplete-start").click();
 		await interrupted.locator('input[value="incomplete-start"]:disabled').waitFor();
 		await interrupted.locator("#commitDeleteWorkspace-incomplete-start").click();
 		await interrupted.locator('input[value="incomplete-start"]').waitFor({ state: "detached" });
+		await first.evaluate(() => globalThis.dispatchEvent(new Event("focus")));
+		await first.locator('input[value="incomplete-start"]').waitFor({ state: "detached" });
+		await first.locator("#sessionUseLocal:focus").waitFor();
 		await interrupted.close();
 		await first.close();
 
