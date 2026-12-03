@@ -320,3 +320,17 @@ test "core host: opening dial: separately prepared dial plans get distinct commi
     try std.testing.expectEqualStrings("127.0.0.1:7123", client.pendingDial(one, 0).?.locator.designator);
     try std.testing.expectEqualStrings("127.0.0.1:7124", client.pendingDial(two, 0).?.locator.designator);
 }
+
+test "core host: opening an issued route encodes its hello without driving other Node work" {
+    var client = fixtures.newHost(std.testing.allocator, 0x75);
+    defer client.deinit();
+    const opening = try fixtures.stageDial(&client, harness.tcpSturdyref("127.0.0.1:7131", "widget"));
+    const unrelated = try client.node.stageDial("ocapn://127.0.0.1%3A7132.tcp");
+
+    const session = (try client.openPendingDial(opening.ticket, 0)) orelse return error.MissingPendingDial;
+    try std.testing.expectEqual(session.peer_handle, client.pendingDial(opening.ticket, 0).?.opening_peer.?);
+    var hello = (try session.takeOutbound()) orelse return error.MissingHello;
+    defer hello.deinit();
+    const queued = client.node.peekAction() orelse return error.MissingPendingDial;
+    try std.testing.expectEqual(unrelated.pending, queued.dial.pending);
+}
