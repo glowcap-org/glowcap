@@ -6,6 +6,8 @@ const model = @import("model");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
+const descriptor_wait = @import("descriptor_wait.zig");
+const pump = @import("pump.zig");
 const resident_state = @import("resident.zig");
 const runtime = @import("../host_runtime.zig");
 
@@ -112,12 +114,9 @@ fn awaitResidentConnect(
             .connected => |conn| conn,
             .failed => |failure| failure.classification,
         };
-        const timeout: i32 = if (deadline_ms) |deadline| blk: {
-            const remaining = deadline - self.nowMs();
-            if (remaining <= 0) return Error.HandshakeTimedOut;
-            break :blk std.math.cast(i32, remaining) orelse std.math.maxInt(i32);
-        } else -1;
-        const index = try Internal.waitAnySource(self, timeout, false) orelse continue;
+        if (deadline_ms) |deadline| if (self.nowMs() >= deadline) return Error.HandshakeTimedOut;
+        const limit: descriptor_wait.Wait = if (deadline_ms) |deadline| .{ .deadline = deadline } else .forever;
+        const index = try pump.waitForSource(self, limit, false) orelse continue;
         _ = try Internal.serviceResident(self, index, null);
     }
 }

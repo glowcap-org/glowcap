@@ -87,10 +87,9 @@ pub const HostRuntime = struct {
 
     allocator: std.mem.Allocator,
     io: std.Io,
-    /// The time of the turn in progress, read once when a step or a pump
-    /// iteration starts and again when its park returns, so every deadline
-    /// one turn arms or checks sees one time. Null outside a turn, where a
-    /// verb reads the clock itself.
+    /// The clock sample used by the current turn. A pump refreshes it
+    /// between effect processing and waiting so the wait counts the time
+    /// those effects took. Outside a turn, a verb reads the clock itself.
     turn_ms: ?i64 = null,
     /// The sans-io host, behind one stable pointer. `init` allocates it and
     /// `deinit` frees it, so this face stays the owner. The pointer shape is

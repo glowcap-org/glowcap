@@ -17,6 +17,7 @@ const descriptor_wait = @import("descriptor_wait.zig");
 const lifecycle = @import("lifecycle.zig");
 const resident_pump = @import("resident_pump.zig");
 const host_runtime = @import("../host_runtime.zig");
+const step = @import("step.zig");
 const settle_mailbox = @import("../settle_mailbox.zig");
 
 const HostRuntime = host_runtime.HostRuntime;
@@ -316,8 +317,10 @@ pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, budget: Budget) !void 
         .ms => |v| self.nowMs() + v,
     };
     while (true) {
-        // Apply posted settles before anything else can consume the
-        // iteration. The wake fd rides the poll set too, but a poll
+        try step.progressDueCloses(self);
+        if (self.terminal_failure) |failure| return failure.chain.cause;
+        // Apply posted settles before feeding more input. The wake fd
+        // rides the poll set too, but a poll
         // reports the first ready row and a busy wire always precedes
         // it, so relying on that alone would starve the mailbox exactly
         // under the sustained traffic it exists for. This is one
@@ -325,22 +328,24 @@ pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, budget: Budget) !void 
         // poll below.
         try applySettleMailbox(self);
         _ = try resumeFeedTails(self, probe.resumeSkip());
-        _ = try Internal.attempt(self, .operational, .turn);
-        try Internal.advancePendingOpens(self);
-        Internal.advancePendingListeners(self);
+        try step.progressProbeWork(self, .turn);
+        if (self.terminal_failure) |failure| return failure.chain.cause;
         if (probe.done()) return;
         if (wireClosed(self, probe)) return Error.ConnectionClosed;
+        if (deadline_ms) |deadline| if (self.nowMs() >= deadline) return Error.WaitTimedOut;
+        // Later wake posts must reach the wait, including one posted while
+        // residents prepare their descriptors.
+        try drainReadyWake(self);
+        try step.progressProbeWork(self, .park);
+        if (self.terminal_failure) |failure| return failure.chain.cause;
+        if (probe.done()) return;
+        if (wireClosed(self, probe)) return Error.ConnectionClosed;
+        if (deadline_ms) |deadline| if (self.nowMs() >= deadline) return Error.WaitTimedOut;
+        const limit: descriptor_wait.Wait = if (parkBoundMs(self, -1, probe.resumeSkip()) == 0)
+            .poll
+        else if (deadline_ms) |deadline| .{ .deadline = deadline } else .forever;
 
-        const timeout: i32 = if (deadline_ms) |d| blk: {
-            const remaining = d - self.nowMs();
-            if (remaining <= 0) return Error.WaitTimedOut;
-            break :blk std.math.cast(i32, remaining) orelse std.math.maxInt(i32);
-        } else -1;
-        const wait_ms = parkBoundMs(self, timeout, probe.resumeSkip());
-
-        // A probe wire closed in here surfaces at the loop top's
-        // `wireClosed` check.
-        const woke = try waitAnySource(self, wait_ms, false);
+        const woke = try waitPreparedSource(self, limit, false);
         self.readTurnClock();
         const index = woke orelse continue;
         _ = try resident_pump.serviceResident(self, index, probeSession(probe));
@@ -458,9 +463,20 @@ pub fn applySettleMailboxWith(self: *HostRuntime, effect_mode: ExternalEffectMod
 /// Otherwise the wait polls every readiness descriptor, and so does a wait whose
 /// parker could not install a watch or answers `.unavailable`: one blocking
 /// wait per call, at the wait left and the timed owner already chosen.
-pub fn waitAnySource(self: *HostRuntime, requested_ms: i32, empty_ok: bool) !?usize {
-    const timeout_ms = requested_ms;
-    Internal.progressCarrierCloseDeadlines(self);
+pub fn waitAnySource(self: *HostRuntime, timeout_ms: i32, empty_ok: bool) !?usize {
+    const now_ms = if (timeout_ms > 0) net.clock.nowMs(self.io) else 0;
+    return waitForSource(self, descriptor_wait.Wait.forDuration(now_ms, timeout_ms), empty_ok);
+}
+
+pub fn waitForSource(self: *HostRuntime, limit: descriptor_wait.Wait, empty_ok: bool) !?usize {
+    _ = Internal.progressCarrierCloseDeadlines(self);
+    if (self.terminal_failure) |failure| return failure.chain.cause;
+    try drainReadyWake(self);
+    try flushBeforePark(self);
+    return waitPreparedSource(self, limit, empty_ok);
+}
+
+fn drainReadyWake(self: *HostRuntime) !void {
     switch (self.drive) {
         .blocking => {},
         .stepped => |*stepped| stepped.ready_set.drainWake() catch |err| {
@@ -468,10 +484,16 @@ pub fn waitAnySource(self: *HostRuntime, requested_ms: i32, empty_ok: bool) !?us
             return err;
         },
     }
+}
+
+fn flushBeforePark(self: *HostRuntime) !void {
     // The park is where no message of ours will come along for a held
     // answer release to ride: encode them now, and write them with the
     // drain, so the submit below carries them.
     _ = try Internal.attempt(self, .operational, .park);
+}
+
+fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty_ok: bool) !?usize {
     // A blocking verb with no source left has nothing that can ever wake
     // it; `stepAny` passes `empty_ok` because a step-driven host with no
     // session yet is parked on its own budget, not stranded.
@@ -488,40 +510,35 @@ pub fn waitAnySource(self: *HostRuntime, requested_ms: i32, empty_ok: bool) !?us
     };
     Internal.flushResidents(self, .park);
     if (Internal.readyResident(self, start)) |index| return index;
-    // The nearest pending deadline bounds the spin as it bounds the park, so
-    // a close grace or a dial budget due inside the window is noticed by the
-    // wait that spans it.
-    var wait_ms = Internal.clampTimeoutToPendingWork(self, timeout_ms);
-    // A runtime that owns its core spins here before it parks, reaping
-    // every resident on each pass, so a reply that lands inside the window
-    // is serviced without a descriptor wake.
-    if (self.opts.busy_poll_ns != 0 and residents > 0) {
-        const found = Internal.spinForRecords(self, start, &wait_ms);
-        // Refresh only a turn the caller opened. Outside one, `nowMs` reads
-        // fresh time, and caching a reading here would outlive this call.
-        if (self.turn_ms != null) self.readTurnClock();
-        if (found) |index| return index;
-        // The spin reaped with every resident looking. The park is next, so
-        // a resident whose writers wake only a parked owner arms its wake
-        // now, and what that flush completes is taken before the park.
-        Internal.flushResidents(self, .park);
-        if (Internal.readyResident(self, start)) |index| return index;
-        // That flush may have armed resident debt. Bound what remains of the
-        // wait by it, never the requested time again.
-        wait_ms = Internal.clampTimeoutToPendingWork(self, wait_ms);
-    }
+    var limit = requested;
     var timed_resident: ?usize = null;
-    for (self.residents.items, 0..) |registered, index| {
-        const bound = registered.resident.waitBoundMs(wait_ms);
-        if (bound >= 0 and (wait_ms < 0 or bound < wait_ms)) {
-            wait_ms = bound;
+    if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) _ = sampleWaitTime(self);
+    if (limit != .poll) {
+        var sampled_ms = sampleWaitTime(self);
+        limit = limit.sooner(step.pendingDeadline(self, sampled_ms));
+        if (self.opts.busy_poll_ns != 0 and residents > 0) {
+            if (Internal.spinForRecords(self, start, limit.remaining(sampled_ms))) |index| return index;
+            _ = sampleWaitTime(self);
+            Internal.flushResidents(self, .park);
+            if (Internal.readyResident(self, start)) |index| return index;
+            // Resident submission can arm debt. Pending Host rows have not
+            // advanced, so their selected deadline still applies.
+            limit = limit.sooner(self.resident_retry_due_ms);
+            sampled_ms = sampleWaitTime(self);
+        }
+        for (self.residents.items, 0..) |registered, index| {
+            const remaining_ms = limit.remaining(sampled_ms);
+            const bound = registered.resident.waitBoundMs(remaining_ms);
+            if (bound < 0 or (remaining_ms >= 0 and bound >= remaining_ms)) continue;
+            limit = .{ .deadline = sampled_ms +| bound };
             timed_resident = index;
         }
     }
     if (parking) park: {
-        const ended = self.residents.items[0].resident.park(wait_ms);
-        // A parker that did not wait leaves the whole bound and the timed
-        // owner to the one descriptor wait below.
+        const now_ms = if (limit == .deadline) net.clock.nowMs(self.io) else 0;
+        const timeout_ms = limit.remaining(now_ms);
+        if (limit == .deadline and timeout_ms == 0) break :park;
+        const ended = self.residents.items[0].resident.park(timeout_ms);
         if (ended == .unavailable) break :park;
         // A sibling's readiness ended the park through the watch on its
         // descriptor: it reaps now, as the descriptor poll would have
@@ -542,13 +559,21 @@ pub fn waitAnySource(self: *HostRuntime, requested_ms: i32, empty_ok: bool) !?us
         .blocking => {},
         .stepped => |*stepped| self.extra_fd_scratch.appendAssumeCapacity(stepped.ready_set.wakeFd()),
     }
-    return switch (try descriptor_wait.wait(self, .operational, wait_ms)) {
+    return switch (try descriptor_wait.wait(self, .operational, limit)) {
         .ready => |idx| if (idx < residents) (start + idx) % residents else null,
         // A rest that ran the whole bound reached the timed resident's
         // deadline, and one the refusal's due ended says nothing about it.
         .timeout => timed_resident,
         .paced => null,
     };
+}
+
+/// Wait preparation refreshes an open turn. A standalone wait does not
+/// leave a clock sample behind for the caller's next operation.
+fn sampleWaitTime(self: *HostRuntime) i64 {
+    const now_ms = net.clock.nowMs(self.io);
+    if (self.turn_ms != null) self.turn_ms = now_ms;
+    return now_ms;
 }
 
 /// Whether the first resident is the park: every resident offers one, and

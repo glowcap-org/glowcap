@@ -5,9 +5,12 @@ const std = @import("std");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
+const actions = @import("actions.zig");
 const carrier = @import("carrier.zig");
 const descriptor_wait = @import("descriptor_wait.zig");
 const lifecycle = @import("lifecycle.zig");
+const listener_setup = @import("listener_setup.zig");
+const opens = @import("opens.zig");
 const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
@@ -52,6 +55,8 @@ pub fn stepSession(self: *HostRuntime, session: *driver_core.HostSession, timeou
     try self.refuseReentry();
     self.enterDriver();
     defer self.leaveDriver();
+    try progressDueCloses(self);
+    if (self.terminal_failure) |failure| return failure.chain.cause;
     // Every wait on this face applies the mailbox first; `serve` runs this one
     // rather than `pumpUntilProbe`, and a settle must not wait for whichever
     // loop the caller happened to pick.
@@ -62,10 +67,16 @@ pub fn stepSession(self: *HostRuntime, session: *driver_core.HostSession, timeou
     Internal.advancePendingListeners(self);
     const session_wire = self.wires.get(session.peer_handle) orelse return .closed;
     if (session_wire.closed) return .closed;
-    const index = try Internal.waitAnySource(self, Internal.parkBoundMs(self, timeout_ms, null), false) orelse return null;
+    const index = try Internal.waitAnySource(self, Internal.parkBoundMs(self, timeout_ms, null), false) orelse {
+        try progressDueCloses(self);
+        if (self.terminal_failure) |failure| return failure.chain.cause;
+        const wire = self.wires.get(session.peer_handle) orelse return .closed;
+        return if (wire.closed) .closed else null;
+    };
     const fed = try Internal.serviceResident(self, index, session);
     _ = try Internal.attempt(self, .operational, .turn);
-    if (session_wire.closed) return .closed;
+    const wire = self.wires.get(session.peer_handle) orelse return .closed;
+    if (wire.closed) return .closed;
     return if (fed > 0) .{ .received = fed } else .idle;
 }
 
@@ -134,8 +145,7 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
     self.readTurnClock();
     defer self.turn_ms = null;
     const open_wires = self.open_wire_count;
-    Internal.progressSessionCloses(self) catch |err| return turnFailure(self, err);
-    Internal.progressClose(self, .operational) catch |err| return turnFailure(self, err);
+    progressCloses(self) catch |err| return turnFailure(self, err);
     if (self.terminal_failure != null) return error.LoopTerminal;
     if (self.closeOutcome() != .pending) return null;
     Internal.applySettleMailbox(self) catch |err| return turnFailure(self, err);
@@ -160,8 +170,7 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
         self.readTurnClock();
         Internal.advancePendingOpens(self) catch |err| return turnFailure(self, err);
         Internal.advancePendingListeners(self);
-        Internal.progressSessionCloses(self) catch |err| return turnFailure(self, err);
-        Internal.progressClose(self, .operational) catch |err| return turnFailure(self, err);
+        progressCloses(self) catch |err| return turnFailure(self, err);
         return finishTurn(self, unserviced);
     };
     self.readTurnClock();
@@ -169,9 +178,61 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
     _ = Internal.attempt(self, .operational, .turn) catch |err| return turnFailure(self, err);
     Internal.advancePendingOpens(self) catch |err| return turnFailure(self, err);
     Internal.advancePendingListeners(self);
-    Internal.progressSessionCloses(self) catch |err| return turnFailure(self, err);
-    Internal.progressClose(self, .operational) catch |err| return turnFailure(self, err);
+    progressCloses(self) catch |err| return turnFailure(self, err);
     return finishTurn(self, .idle);
+}
+
+/// Deliver work that became due during a blocking turn before the probe can
+/// return its own timeout. A new memory refusal keeps its own retry turn.
+pub fn progressProbeWork(self: *HostRuntime, intent: actions.FlushIntent) !void {
+    while (self.terminal_failure == null) {
+        try progressDueCloses(self);
+        if (Internal.progressCarrierCloseDeadlines(self)) self.readTurnClock();
+        if (self.terminal_failure != null) return;
+        const attempt_ms = self.nowMs();
+        const memory_retry = self.core.memory_retry_due_ms;
+        const resident_retry = self.resident_retry_due_ms;
+        _ = try Internal.attempt(self, .operational, intent);
+        self.readTurnClock();
+        const open_deadline = if (self.pending_opens.items.len != 0) blk: {
+            const next = try opens.sweepPendingOpens(self, true);
+            self.readTurnClock();
+            break :blk next;
+        } else null;
+        const listener_deadline = if (self.pending_listeners.items.len != 0) blk: {
+            const next = listener_setup.sweepPendingListeners(self, true);
+            self.readTurnClock();
+            break :blk next;
+        } else null;
+        const now = self.nowMs();
+        if (dueBy(self.nearest_carrier_close_ms, now) or dueBy(open_deadline, now) or dueBy(listener_deadline, now)) continue;
+        // Closing one session can cross another session's grace period.
+        if (self.core.closeWaitMs(now) == 0) continue;
+        if (crossedRetry(memory_retry, self.core.memory_retry_due_ms, attempt_ms, now)) continue;
+        if (crossedRetry(resident_retry, self.resident_retry_due_ms, attempt_ms, now)) continue;
+        return;
+    }
+}
+
+fn progressCloses(self: *HostRuntime) !void {
+    try Internal.progressSessionCloses(self);
+    try Internal.progressClose(self, .operational);
+}
+
+pub fn progressDueCloses(self: *HostRuntime) !void {
+    if (self.terminal_failure != null) return;
+    if (self.core.closeWaitMs(self.nowMs()) != 0) return;
+    try progressCloses(self);
+    if (self.turn_ms != null) self.readTurnClock();
+}
+
+fn dueBy(deadline: ?i64, now: i64) bool {
+    return if (deadline) |bound| bound <= now else false;
+}
+
+fn crossedRetry(previous: ?i64, current: ?i64, before: i64, now: i64) bool {
+    const deadline = previous orelse return false;
+    return current == deadline and before < deadline and deadline <= now;
 }
 
 fn finishTurn(self: *HostRuntime, progress: ?net.Progress) error{LoopTerminal}!?net.Progress {
@@ -222,8 +283,10 @@ fn drainReadinessWake(self: *HostRuntime) void {
 /// Park only on sources that remain legal after provider fail-stop. Wire,
 /// resident, listener, and staged-open descriptors are deliberately absent.
 pub fn waitForTerminalSignal(self: *HostRuntime, timeout_ms: i32) error{ LoopTerminal, Canceled }!void {
-    const timeout = Internal.clampTimeoutToPendingWork(self, timeout_ms);
-    if (timeout == 0) return;
+    if (timeout_ms == 0) return;
+    const now_ms = self.nowMs();
+    const limit = descriptor_wait.Wait.forDuration(now_ms, timeout_ms).sooner(pendingDeadline(self, now_ms));
+    if (limit.remaining(now_ms) == 0) return;
 
     self.extra_fd_scratch.clearRetainingCapacity();
     if (self.mailbox) |mailbox|
@@ -234,13 +297,14 @@ pub fn waitForTerminalSignal(self: *HostRuntime, timeout_ms: i32) error{ LoopTer
     }
 
     if (self.extra_fd_scratch.items.len == 0) {
+        const timeout = limit.remaining(net.clock.nowMs(self.io));
         const sleep_ms = if (timeout < 0) std.math.maxInt(i32) else timeout;
         try std.Io.sleep(self.io, std.Io.Duration.fromMilliseconds(sleep_ms), .awake);
         return;
     }
     // Descriptor failure latched behind the primary. Only the caller's I/O
     // sleep above can cancel this wait.
-    _ = descriptor_wait.wait(self, .terminal, timeout) catch return error.LoopTerminal;
+    _ = descriptor_wait.wait(self, .terminal, limit) catch return error.LoopTerminal;
 }
 
 pub fn terminalCleanupPending(self: *HostRuntime) bool {
@@ -315,26 +379,20 @@ const spin_round_floor_ns: i64 = 1;
 
 /// Spin for the runtime's busy-poll window, or for `timeout_ms` when that
 /// is shorter: reap every resident without a submit and return the first
-/// that holds a record, starting the round at `start`. The time spent comes
-/// off `timeout_ms`, so the park that follows keeps the caller's bound. The
-/// window reads the runtime's `std.Io` clock, the one its deadlines read.
+/// that holds a record, starting the round at `start`. The window reads the runtime's `std.Io` clock, the one its deadlines read.
 /// An injected clock may stand still while the thread spins, so the window
 /// also caps the rounds at one per `spin_round_floor_ns`. A moving clock
 /// always ends the spin first, and a still one ends it after at most
 /// `max_busy_poll_ns` rounds.
-pub fn spinForRecords(self: *HostRuntime, start: usize, timeout_ms: *i32) ?usize {
+pub fn spinForRecords(self: *HostRuntime, start: usize, timeout_ms: i32) ?usize {
     const residents = self.residents.items.len;
     // Spin for a short window checking for work before asking the kernel to
     // put this thread to sleep. Waking a sleeping thread costs more than the
     // spin when a reply is expected within microseconds (ADR-0060). The spin
     // is opt-in and keeps a core busy, so it pays off only for quick replies.
     var window_ns: i64 = @intCast(@min(self.opts.busy_poll_ns, std.math.maxInt(i64)));
-    if (timeout_ms.* >= 0) window_ns = @min(window_ns, @as(i64, timeout_ms.*) * std.time.ns_per_ms);
+    if (timeout_ms >= 0) window_ns = @min(window_ns, @as(i64, timeout_ms) * std.time.ns_per_ms);
     const started = net.clock.nowNs(self.io);
-    defer if (timeout_ms.* > 0) {
-        const spent_ms = @divFloor(net.clock.nowNs(self.io) - started, std.time.ns_per_ms);
-        timeout_ms.* -= @intCast(@min(spent_ms, timeout_ms.*));
-    };
     var rounds_left = @divFloor(window_ns, spin_round_floor_ns);
     while (rounds_left > 0 and net.clock.nowNs(self.io) - started < window_ns) : (rounds_left -= 1) {
         for (0..residents) |k| {
@@ -380,45 +438,31 @@ pub fn stepWaitMs(self: *const HostRuntime) i32 {
     return clampTimeoutToPendingWork(self, -1);
 }
 
-/// Fold `deadline` into the nearest wait: zero once it has passed.
-fn noteDeadline(nearest_wait: *?i64, deadline: i64, now_ms: i64) void {
-    const wait = if (deadline <= now_ms) 0 else std.math.sub(i64, deadline, now_ms) catch std.math.maxInt(i64);
-    if (nearest_wait.*) |nearest| {
-        if (wait < nearest) nearest_wait.* = wait;
-    } else nearest_wait.* = wait;
-}
-
-/// Bound a park by the nearest pending operation deadline, so an expiry is
-/// noticed by the wait that spans it rather than the next external event.
-pub fn clampTimeoutToPendingWork(self: *const HostRuntime, timeout_ms: i32) i32 {
-    const now_ms = self.nowMs();
+/// The next timed owner that can advance a pending operation.
+pub fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
     const core_wait = self.core.closeWaitMs(now_ms);
-    var nearest_wait: ?i64 = if (core_wait >= 0) core_wait else null;
-    // Terminal cleanup runs neither the active sweep nor the report pass, so
-    // no pending-open deadline or ready report can shorten its wait.
+    var nearest: ?i64 = if (core_wait >= 0) now_ms +| core_wait else null;
+    // Terminal cleanup advances neither pending opens nor ready reports.
     if (self.terminal_failure == null) {
         for (self.pending_opens.items) |row| {
-            var deadline = row.stage.deadlineMs();
-            // A retrying dial also parks until its interval elapses. The wait
-            // must wake for that due even when no handshake deadline binds.
-            if (row.stage == .retry_wait) {
-                const due = row.stage.retry_wait.due_ms;
-                deadline = if (deadline) |bound|
-                    (if (bound < due) bound else due)
-                else
-                    due;
-            }
-            noteDeadline(&nearest_wait, deadline orelse continue, now_ms);
+            const deadline = row.stage.wakeDeadlineMs() orelse continue;
+            nearest = @min(nearest orelse deadline, deadline);
         }
-        // A ready report waits for no clock: the next attempt runs it.
-        if (Internal.readyReportRunnable(self)) noteDeadline(&nearest_wait, now_ms, now_ms);
+        if (Internal.readyReportRunnable(self)) nearest = @min(nearest orelse now_ms, now_ms);
     }
-    if (self.nearest_carrier_close_ms) |deadline| noteDeadline(&nearest_wait, deadline, now_ms);
-    if (self.core.memory_retry_due_ms) |deadline| noteDeadline(&nearest_wait, deadline, now_ms);
-    if (self.resident_retry_due_ms) |deadline| noteDeadline(&nearest_wait, deadline, now_ms);
-    for (self.pending_listeners.items) |row| noteDeadline(&nearest_wait, row.deadline_ms orelse continue, now_ms);
-    const wait = nearest_wait orelse return timeout_ms;
-    const remaining = std.math.cast(i32, wait) orelse std.math.maxInt(i32);
-    if (timeout_ms < 0) return remaining;
-    return @min(timeout_ms, remaining);
+    const clocks = [_]?i64{ self.nearest_carrier_close_ms, self.core.memory_retry_due_ms, self.resident_retry_due_ms };
+    for (clocks) |clock| if (clock) |deadline| {
+        nearest = @min(nearest orelse deadline, deadline);
+    };
+    for (self.pending_listeners.items) |row| {
+        const deadline = row.deadline_ms orelse continue;
+        nearest = @min(nearest orelse deadline, deadline);
+    }
+    return nearest;
+}
+
+pub fn clampTimeoutToPendingWork(self: *const HostRuntime, timeout_ms: i32) i32 {
+    if (timeout_ms == 0) return 0;
+    const now_ms = self.nowMs();
+    return descriptor_wait.Wait.forDuration(now_ms, timeout_ms).sooner(pendingDeadline(self, now_ms)).remaining(now_ms);
 }

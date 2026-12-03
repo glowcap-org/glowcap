@@ -25,6 +25,37 @@ const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
 
+/// The time until which the selected owner can wait. A poll is an explicit
+/// request to examine descriptors without sleeping.
+pub const Wait = union(enum) {
+    poll,
+    forever,
+    deadline: i64,
+
+    pub fn forDuration(now_ms: i64, duration_ms: i32) Wait {
+        if (duration_ms < 0) return .forever;
+        if (duration_ms == 0) return .poll;
+        return .{ .deadline = now_ms +| duration_ms };
+    }
+
+    pub fn sooner(self: Wait, deadline: ?i64) Wait {
+        const candidate = deadline orelse return self;
+        return switch (self) {
+            .poll => self,
+            .forever => .{ .deadline = candidate },
+            .deadline => |current| .{ .deadline = @min(current, candidate) },
+        };
+    }
+
+    pub fn remaining(self: Wait, now_ms: i64) i32 {
+        return switch (self) {
+            .poll => 0,
+            .forever => -1,
+            .deadline => |deadline| @intCast(@min(@max(0, deadline -| now_ms), std.math.maxInt(i32))),
+        };
+    }
+};
+
 const Mode = enum {
     /// Rows are the residents in rotation, then the mailbox and ready wakes.
     /// Pressure may select a ready row from the ready set.
@@ -39,8 +70,7 @@ const Result = union(enum) {
     ready: usize,
     /// The wait ran its whole bound with nothing ready.
     timeout,
-    /// The kernel refused the poll and the rest ended on the refusal's due
-    /// before the bound ran out, so the caller goes round again.
+    /// The descriptor retry is due before the selected wait ends.
     paced,
 };
 
@@ -73,20 +103,21 @@ pub fn reserveQuery(self: *HostRuntime, residents: usize, listeners: usize) !voi
 /// success and arms the next on a fresh refusal. A positive bound, or a live
 /// due, reads the runtime clock once at entry, so the deadline the bound names
 /// survives a refusal, a cold query, and a rest that returns early.
-pub fn wait(self: *HostRuntime, mode: Mode, timeout_ms: i32) Error!Result {
+pub fn wait(self: *HostRuntime, mode: Mode, limit: Wait) Error!Result {
     const rows = self.extra_fd_scratch.items.len;
     if (rows == 0) return .timeout;
     // Admission reserved these rows (`providers.reserveWaitScratch`).
     std.debug.assert(rows <= self.poll_scratch.capacity);
     self.poll_scratch.items.len = rows;
     const armed_ms = self.descriptor_refusal_due_ms;
-    const started_ms: i64 = if (timeout_ms > 0 or armed_ms != null) net.clock.nowMs(self.io) else 0;
-    if (armed_ms) |due_ms| if (due_ms > started_ms) return cold(self, mode, timeout_ms, started_ms, due_ms);
+    const now_ms = if (limit == .deadline or armed_ms != null) net.clock.nowMs(self.io) else 0;
+    const timeout_ms = limit.remaining(now_ms);
+    if (armed_ms) |due_ms| if (due_ms > now_ms) return cold(self, mode, limit, due_ms);
     const ready = net.waitAnyDescriptor(self.poll_scratch.items, timeout_ms, self.extra_fd_scratch.items) catch |err| switch (err) {
         error.SystemResources => {
             const due_ms = net.clock.nowMs(self.io) +| actions.memory_retry_ms;
             self.descriptor_refusal_due_ms = due_ms;
-            return cold(self, mode, timeout_ms, started_ms, due_ms);
+            return cold(self, mode, limit, due_ms);
         },
         else => |hard| return failed(self, hard),
     };
@@ -102,24 +133,19 @@ fn failed(self: *HostRuntime, cause: Error) Error {
     return cause;
 }
 
-/// The wait under a live due: no raw descriptor poll, though a stepped
-/// operational wait still queries its ready set in zero time. Only a refused syscall arms a due, so a
-/// persistent shortage costs one poll per interval however often the caller
-/// returns, and a due that passes during the query is left for the next wait to
-/// retry. Every sleep length and every verdict comes from a fresh reading
-/// against the deadline `started_ms` named, never from the bound again.
-fn cold(self: *HostRuntime, mode: Mode, timeout_ms: i32, started_ms: i64, due_ms: i64) Error!Result {
+/// A live refusal deadline paces descriptor polling. A stepped owner still
+/// selects any row already ready. Both its query and the rest count against
+/// the same deadline as the original wait.
+fn cold(self: *HostRuntime, mode: Mode, limit: Wait, due_ms: i64) Error!Result {
     if (mode == .operational) if (try selected(self)) |index| return .{ .ready = index };
-    if (timeout_ms == 0) return .timeout;
-    const deadline_ms: ?i64 = if (timeout_ms > 0) started_ms +| timeout_ms else null;
+    if (limit == .poll) return .timeout;
     const queried_ms = net.clock.nowMs(self.io);
-    const until_due = due_ms - queried_ms;
-    const budget = if (deadline_ms) |deadline| deadline - queried_ms else std.math.maxInt(i64);
-    if (budget <= 0) return .timeout;
+    const budget = limit.remaining(queried_ms);
+    if (budget == 0) return .timeout;
+    const until_due = due_ms -| queried_ms;
     if (until_due <= 0) return .paced;
-    rest(self, @intCast(@min(until_due, budget, std.math.maxInt(i32))));
-    const deadline = deadline_ms orelse return .paced;
-    return if (net.clock.nowMs(self.io) >= deadline) .timeout else .paced;
+    rest(self, @intCast(@min(until_due, if (budget < 0) std.math.maxInt(i32) else budget)));
+    return if (limit == .deadline and limit.remaining(net.clock.nowMs(self.io)) == 0) .timeout else .paced;
 }
 
 /// The first row, in rows order, the ready set reports ready now: the

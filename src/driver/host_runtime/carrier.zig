@@ -14,27 +14,35 @@ const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 const Wire = HostRuntime.Wire;
 const transport_close_ms: i32 = 5_000;
 
-pub fn progressCarrierCloseDeadlines(self: *HostRuntime) void {
-    const nearest = self.nearest_carrier_close_ms orelse return;
+/// Report whether a deadline was due and the carrier sweep ran.
+pub fn progressCarrierCloseDeadlines(self: *HostRuntime) bool {
+    const nearest = self.nearest_carrier_close_ms orelse return false;
     const now_ms = self.nowMs();
-    if (now_ms < nearest) return;
+    if (now_ms < nearest) return false;
     var next_nearest: ?i64 = null;
     var wires = self.wires.valueIterator();
     while (wires.next()) |wire| {
         const deadline = wire.*.carrier_close_deadline_ms orelse continue;
-        if (deadline <= now_ms) progressWireCarrierClose(self, wire.*);
-        if (wire.*.carrier_close_deadline_ms) |left| next_nearest = @min(next_nearest orelse left, left);
+        if (deadline <= now_ms) {
+            progressWireCarrierClose(self, wire.*);
+        } else {
+            next_nearest = @min(next_nearest orelse deadline, deadline);
+        }
     }
     var retiring = self.retiring_wires;
     while (retiring) |wire| {
-        const next = wire.retiring_next;
-        if (wire.carrier_close_deadline_ms) |deadline|
-            if (deadline <= now_ms) progressWireCarrierClose(self, wire);
-        if (wire.carrier_close_deadline_ms) |left| next_nearest = @min(next_nearest orelse left, left);
-        retiring = next;
+        retiring = wire.retiring_next;
+        const deadline = wire.carrier_close_deadline_ms orelse continue;
+        // Completing an abort can free this detached wire.
+        if (deadline <= now_ms) {
+            progressWireCarrierClose(self, wire);
+        } else {
+            next_nearest = @min(next_nearest orelse deadline, deadline);
+        }
     }
     // Exact again after the walk: every deadline still held was just seen.
     self.nearest_carrier_close_ms = if (self.carrier_close_waiters == 0) null else next_nearest;
+    return true;
 }
 
 /// Arm one wire's carrier-close deadline and fold it into the cached nearest.

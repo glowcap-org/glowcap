@@ -344,16 +344,31 @@ pub fn cancelAccepts(self: *HostRuntime, tag: u64) void {
 /// at the first row after every decided one. A latched terminal failure stops
 /// the sweep: terminal cleanup owns every remaining row.
 pub fn advancePendingOpens(self: *HostRuntime) !void {
+    _ = try sweepPendingOpens(self, false);
+}
+
+/// A blocking probe can use the same sweep to find the next open deadline.
+/// Start over with the rows still retained whenever a drain changes the list.
+pub fn sweepPendingOpens(self: *HostRuntime, comptime track_deadline: bool) !?i64 {
+    var next: ?i64 = null;
     var i: usize = 0;
     while (i < self.pending_opens.items.len and self.terminal_failure == null) {
-        switch (try advanceRow(self, self.pending_opens.items[i])) {
-            .kept => i += 1,
+        const row = self.pending_opens.items[i];
+        switch (try advanceRow(self, row)) {
+            .kept => {
+                if (track_deadline) if (row.stage.wakeDeadlineMs()) |deadline| {
+                    if (deadline > self.nowMs()) next = @min(next orelse deadline, deadline);
+                };
+                i += 1;
+            },
             .decided => {
                 try answerQueued(self);
+                next = null;
                 i = 0;
             },
         }
     }
+    return next;
 }
 
 fn advanceRow(self: *HostRuntime, row: *PendingOpen) !RowOutcome {
@@ -378,7 +393,11 @@ fn advanceRow(self: *HostRuntime, row: *PendingOpen) !RowOutcome {
                 verdicts.failPendingOpenFailure(self, row, hs.close_cause orelse OperationFailure.fromError(Error.ConnectionClosed));
                 return .decided;
             }
-            if (wire.?.closed) return .kept;
+            if (wire.?.closed) {
+                // The carrier's own close clock owns the remaining wait.
+                row.stage.handshake.deadline_ms = null;
+                return .kept;
+            }
             if (hs.session.sessionOpen()) {
                 completePendingOpen(self, row);
                 return .decided;
