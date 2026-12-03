@@ -1,9 +1,9 @@
 """Dependabot watches every dependency the repository locks, and nothing else.
 
-Read .github/dependabot.yml against git's index: each committed lockfile's
-directory is listed under its ecosystem, each listed directory holds that
-ecosystem's manifest, and the Actions entry reaches every composite action.
-This does not reach GitHub.
+Read .github/dependabot.yml against git's index: the directories listed under
+each ecosystem are exactly its committed lockfiles' directories, each listed
+directory holds that ecosystem's manifest, and the Actions entry reaches every
+composite action. This does not reach GitHub.
 """
 
 import re
@@ -17,8 +17,8 @@ from workflows import ROOT, workflow
 # Days a new release waits before an update takes it.
 COOLDOWN_DAYS = 7
 
-# ecosystem: (lockfile, manifests). A Cargo or Deno manifest without a
-# committed lock is still watched, so the manifest decides a listed directory.
+# ecosystem: (lockfile, manifests). An unlocked manifest resolves again on
+# every build, so the lock, not the manifest, decides a listed directory.
 ECOSYSTEMS = {
     "cargo": ("Cargo.lock", ("Cargo.toml",)),
     "uv": ("uv.lock", ("pyproject.toml",)),
@@ -47,7 +47,7 @@ def entries():
 
 
 class Dependabot(unittest.TestCase):
-    def test_every_committed_lock_is_watched_by_its_ecosystem(self):
+    def test_each_ecosystem_watches_exactly_its_committed_locks(self):
         found = entries()
         for ecosystem, (lock, manifests) in ECOSYSTEMS.items():
             with self.subTest(ecosystem=ecosystem):
@@ -56,7 +56,7 @@ class Dependabot(unittest.TestCase):
                 self.assertEqual(len(listed), len(set(listed)), "one row per directory")
                 locked = {directory(path) for path in tracked(f"*{lock}")}
                 self.assertTrue(locked)
-                self.assertLessEqual(locked, set(listed), f"a committed {lock} Dependabot never reads")
+                self.assertEqual(set(listed), locked, f"listed directories against committed {lock} files")
                 for path in listed:
                     root = path.removeprefix("/")
                     self.assertTrue(

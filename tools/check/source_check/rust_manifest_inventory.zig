@@ -1,4 +1,4 @@
-//! Every first-party Rust crate is formatted and linted.
+//! Every first-party Rust crate is formatted, linted, and locked.
 //!
 //! `bindings_steps.zig` holds the manifests `bindings-fmt-check` and
 //! `rust-lint` run over in `rust_manifests`. A crate missing from that list
@@ -6,6 +6,12 @@
 //! lint floor it is never held to. This rule finds each manifest the tree
 //! carries and requires the list to name it, unless a workspace manifest above
 //! it already covers it as a member.
+//!
+//! Each of those crates also keeps a `Cargo.lock` beside its manifest. Without
+//! one, every build resolves the graph again under the week's publish-age
+//! hold in `.cargo/config.toml`. A yank of every version old enough to pass
+//! that hold then leaves no version to pick, and the build fails until the
+//! fixed release is a week old.
 
 const std = @import("std");
 const source_tree = @import("source_tree.zig");
@@ -75,8 +81,16 @@ pub fn check(io: std.Io, gpa: std.mem.Allocator, root: std.Io.Dir, violations: *
         workspace.* = std.mem.startsWith(u8, contents, "[workspace]") or std.mem.find(u8, contents, "\n[workspace]") != null;
     }
     for (manifests.items) |manifest| {
-        if (!uncovered(manifest, manifests.items, workspaces) or listed(list, manifest)) continue;
-        try violation_log.appendViolation(gpa, violations, "{s}: no format or lint check covers this crate; add it to `rust_manifests` in {s}", .{ manifest, list_file });
+        if (!uncovered(manifest, manifests.items, workspaces)) continue;
+        if (!listed(list, manifest)) {
+            try violation_log.appendViolation(gpa, violations, "{s}: no format or lint check covers this crate; add it to `rust_manifests` in {s}", .{ manifest, list_file });
+        }
+        const lock = try gpa.print("{s}/Cargo.lock", .{std.Io.Dir.path.dirname(manifest) orelse "."});
+        defer gpa.free(lock);
+        root.access(io, lock, .{}) catch |err| switch (err) {
+            error.FileNotFound => try violation_log.appendViolation(gpa, violations, "{s}: missing; run `cargo generate-lockfile --manifest-path {s}` and commit the lock", .{ lock, manifest }),
+            else => try violation_log.appendViolation(gpa, violations, "{s}: cannot read it ({s})", .{ lock, @errorName(err) }),
+        };
     }
 }
 

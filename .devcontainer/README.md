@@ -351,11 +351,18 @@ or Zig package is missing from [Dependencies](../docs/dependencies.md).
 | Dependency | Update and evidence |
 | --- | --- |
 | Devcontainer features | Run the pinned `@devcontainers/cli`'s `upgrade --workspace-folder .`. Rebuild to exercise the regenerated feature lock |
-| Rust crates | Update direct requirements, then `cargo update` in each crate or workspace. Run the affected Zig build steps and `runtime-check` |
+| Rust crates | Update direct requirements, then `cargo update` in each crate or workspace. Every crate commits its `Cargo.lock` (`source-check`), so a build never resolves the graph again under the publish-age hold. Run the affected Zig build steps and `runtime-check` |
 | Deno packages | Update imports and task specifiers together, then `deno update --frozen=false` in each scope. Normal builds keep frozen locks |
 | Python packages | Update direct requirements, then `uv lock --upgrade --project <directory>`. Run binding and conformance checks |
 | Zig packages | Review upstream changes, then move each `build.zig.zon` entry (root and `site/`). Fetch each over `git+https` at a commit or from an archive URL, so `zig fetch --save` gives the hash the build checks and the layout the build names: an archive loses its one top-level directory, and a hash taken from a tree unpacked by hand matches only that cache. Update its revision and notice in `LICENSE-THIRD-PARTY`, and exercise the consuming build steps, including `site` and `cli-test` |
 | CI actions | Resolve current releases to full commit hashes. Keep workflow references immutable |
+
+A yanked version stays in a committed lock until its fixed release has waited
+out the week, and Dependabot then moves it. Take the fix sooner only when the
+defect reaches code glowcap builds: a first-party crate uses the affected
+API, or a dependency's own use of it is the defect. That early update is a
+reviewed exception, and its commit names the advisory and the use that
+reaches it.
 
 Source checks do not prove a new base image or feature installation. Verify an
 update with the new tool in use.
