@@ -401,12 +401,18 @@
 (define (host-dialed! m ticket route-index session-ptr)
   (define adopted (malloc _uint8 'atomic-interior))
   (ptr-set! adopted _uint8 0)
-  (check/host (glowcap_host_dialed (host-ptr m) ticket route-index session-ptr adopted))
-  (not (zero? (ptr-ref adopted _uint8))))
+  (define rc (glowcap_host_dialed (host-ptr m) ticket route-index session-ptr adopted))
+  (if (= rc ERR-INTERNAL)
+      (values #f #f)
+      (begin
+        (check/host rc)
+        (values #t (not (zero? (ptr-ref adopted _uint8)))))))
 
 (define (host-dial-failed! m ticket route-index failure reason)
   (define bs (string->bytes/utf-8 reason))
-  (check/host (glowcap_host_dial_failed (host-ptr m) ticket route-index (break-route-failure-code failure) (pin-immobile bs) (bytes-length bs))))
+  (define rc (glowcap_host_dial_failed (host-ptr m) ticket route-index (break-route-failure-code failure) (pin-immobile bs) (bytes-length bs)))
+  ;; An allocation refusal leaves the report uncommitted.
+  (and (not (= rc ERR-INTERNAL)) (begin (check/host rc) #t)))
 
 ;; Retain and select this Host's complete acceptable location.
 (define (host-set-advertised-locator! m loc)

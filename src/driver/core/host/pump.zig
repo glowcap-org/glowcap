@@ -15,6 +15,7 @@ const host_admission = @import("admission.zig");
 const pump_schedule = @import("pump/schedule.zig");
 const pending_dial_identity = @import("../pending_dial_identity.zig");
 const capability_promise = @import("../capability_promise.zig");
+const enliven_parking = @import("../enliven/parking.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
@@ -142,7 +143,10 @@ fn drainWork(self: *Host) !void {
                         markDirty(self, peer_handle);
                         queueUniqueSessionAction(self, .flush, peer_handle);
                     }
+                    if (progress == .drained and session.flow.enliven == .ready)
+                        enliven_parking.advance(self, session);
                     if (progress == .drained and session.lifecyclePhase() == .finishing and
+                        session.flow.enliven == .idle and
                         session.pendingOperations() == 0)
                     {
                         try condemn(self, session, .graceful_shutdown, "session closing");
@@ -479,7 +483,7 @@ fn recordRetirementFailure(peer: *engine.Peer, failed: *bool, err: anyerror) voi
 /// latch. Notification capacity was reserved when the shell was minted.
 fn retireQuietly(self: *Host, session: *HostSession, reason: []const u8) !void {
     if (session.isTerminating()) return;
-    host_close.markSessionTerminating(self, session);
+    host_close.markSessionTerminating(self, session, reason);
     self.unindexSession(session);
     session.served.port.breakFarVows(reason);
     var first_error: ?actors.IngressCancellationError = null;
@@ -531,7 +535,7 @@ pub const CondemnError = foundation.error_sets.Of(engine.Peer.commitAbortOutboun
 /// embedder drains and writes it, then releases the session.
 pub fn condemn(self: *Host, session: *HostSession, kind: model.AbortKind, message: []const u8) CondemnError!void {
     if (session.isTerminating()) return;
-    host_close.markSessionTerminating(self, session);
+    host_close.markSessionTerminating(self, session, session.served.closeReason(message));
     const hold = self.callback_latch.hold();
     defer hold.release();
     // Drop uniqueness-index rows immediately so a condemned session cannot

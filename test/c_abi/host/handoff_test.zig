@@ -389,16 +389,36 @@ test "libglowcap_host: select-or-dial enliven rides a live session, then parks o
     var dials = Dials{};
     var watches = Watches{};
     const hosts = [_]?*cd.GlowcapHost{ client, server };
-    const pair = try openPair(&hosts, client, server, "127.0.0.1:7021", &dials, &watches);
-    defer _ = cd.glowcap_host_session_release(pair.a);
-    defer _ = cd.glowcap_host_session_release(pair.b);
+    const address = "127.0.0.1:7021";
+    try ensureAdvertisedLocator(client, "tcp");
+    try setAdvertisedLocator(server, tcpLocator(address));
+    var opening_dial: ?*cd.GlowcapHostSession = null;
+    try expectOk(openDialed(client, "tcp", 3, address, address.len, &opening_dial));
+    defer _ = cd.glowcap_host_session_release(opening_dial);
+    var opening_accept: ?*cd.GlowcapHostSession = null;
+    try expectOk(openAccepted(server, "tcp", 3, &opening_accept));
+    defer _ = cd.glowcap_host_session_release(opening_accept);
+    const pair = Pair{ .a = opening_dial, .b = opening_accept };
+
+    const sturdyref = "ocapn://127.0.0.1%3A7021.tcp/s/d2lkZ2V0";
+    var no_hints: [0]cd.GlowcapLocatorHintView = .{};
+    var at = locatorView(tcpLocator(address), &no_hints);
+    const sentinel: u64 = std.math.maxInt(u64);
+    var untouched = sentinel;
+    const blocked = c.GLOWCAP_ERR_WOULD_BLOCK;
+    try std.testing.expectEqual(blocked, cd.glowcap_host_enliven(client, sturdyref, sturdyref.len, &untouched));
+    try std.testing.expectEqual(sentinel, untouched);
+    try std.testing.expectEqual(blocked, cd.glowcap_host_enliven_for_version(client, c.GLOWCAP_CAPTP_V1_0, sturdyref, sturdyref.len, &untouched));
+    try std.testing.expectEqual(sentinel, untouched);
+    try std.testing.expectEqual(blocked, cd.glowcap_host_fetch_at(client, &at, "widget", 6, &untouched));
+    try std.testing.expectEqual(sentinel, untouched);
+    try pump(&hosts, &.{pair}, &dials, &watches);
     var counter = Counter{};
     var published: c.GlowcapReference = undefined;
     try expectOk(cd.glowcap_host_session_publish(pair.b, "widget", 6, widgetBehavior, &counter, null, &published));
 
     // SELECT: the sturdyref names the peer this host dialed, so no dial is
     // staged and the vow settles over the live session.
-    const sturdyref = "ocapn://127.0.0.1%3A7021.tcp/s/d2lkZ2V0";
     var selected_vow: u64 = 0;
     try expectOk(cd.glowcap_host_enliven(client, sturdyref, sturdyref.len, &selected_vow));
     try std.testing.expectEqual(@as(usize, 0), dials.len);
@@ -410,8 +430,6 @@ test "libglowcap_host: select-or-dial enliven rides a live session, then parks o
 
     // The application-shaped form takes a typed locator plus publication name;
     // no sturdyref spelling or CapTP version crosses this call site.
-    var no_hints: [0]cd.GlowcapLocatorHintView = .{};
-    var at = locatorView(tcpLocator("127.0.0.1:7021"), &no_hints);
     var fetched_vow: u64 = 0;
     try expectOk(cd.glowcap_host_fetch_at(client, &at, "widget", 6, &fetched_vow));
     var fetched = CapturedSettle{};
@@ -448,20 +466,26 @@ test "libglowcap_host: select-or-dial enliven rides a live session, then parks o
     defer _ = cd.glowcap_host_session_release(accepted);
     var second_published: c.GlowcapReference = undefined;
     try expectOk(cd.glowcap_host_session_publish(accepted, "widget", 6, widgetBehavior, &second_counter, null, &second_published));
+    const ticket = dials.items[0].ticket;
+    const route_index = dials.items[0].route_index;
     var dialed: ?*cd.GlowcapHostSession = null;
-    try expectOk(openDialed(client, "tcp", 3, "127.0.0.1:7022", 14, &dialed));
+    try expectOk(cd.glowcap_host_session_open_pending_dial(client, ticket, route_index, &dialed));
+    var joined_vow: u64 = 0;
+    try expectOk(cd.glowcap_host_enliven(client, elsewhere, elsewhere.len, &joined_vow));
+    var joined = CapturedSettle{};
+    watches.add(client, joined_vow, &joined);
     defer _ = cd.glowcap_host_session_release(dialed);
     const second_pair = Pair{ .a = dialed, .b = accepted };
     const both = [_]?*cd.GlowcapHost{ client, second };
     try pump(&both, &.{second_pair}, &dials, &watches);
-    const ticket = dials.items[0].ticket;
-    const route_index = dials.items[0].route_index;
+    try std.testing.expectEqual(@as(usize, 1), dials.len);
     dials.len = 0;
     var adopted: u8 = 0;
     try expectOk(cd.glowcap_host_dialed(client, ticket, route_index, dialed, &adopted));
     try std.testing.expectEqual(@as(u8, 1), adopted);
     try pump(&both, &.{ pair, second_pair }, &dials, &watches);
     _ = try parked.requireRef();
+    _ = try joined.requireRef();
 }
 
 test "libglowcap_host: a select-or-dial enliven breaks when the embedder cannot dial" {

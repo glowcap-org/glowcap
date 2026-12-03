@@ -295,8 +295,8 @@ async def _host_release_joins_dial_task() -> None:
         await _run_action(host, Dial(ticket=7, route_index=0))
         await asyncio.wait_for(started.wait(), timeout=1)
         await _run_action(host, CancelDial(ticket=7, route_index=0))
-        assert finished.is_set(), "CANCEL_DIAL returned before DIAL cleanup finished"
         await host.close()
+        assert finished.is_set(), "Host close completed before the cancelled dial cleaned up"
         assert host._raw is None, "Host close retained FFI authority after CANCEL_DIAL cleanup"
         assert not host._dial_tasks, "the Host-owned DIAL registry retained a finished task"
     finally:

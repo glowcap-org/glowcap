@@ -356,7 +356,9 @@ pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
 /// carries it is infallible by then. Every parked select-or-dial enliven
 /// (ADR-0007) settles the same way, under an id its caller already holds.
 /// Every live session owes at most one flush and one close notification,
-/// both irreversible once a frame or a close verdict exists. A caller
+/// both irreversible once a frame or a close verdict exists. A pending dial
+/// may owe a cancellation per running route, even if its last waiter left.
+/// A caller
 /// naming `extra` is saying what it is adding on top: the action it is
 /// about to push, the vow or parked enliven it is about to mint, or the
 /// session whose two notifications do not exist yet.
@@ -369,6 +371,7 @@ pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
 pub fn reserveActions(self: *Host, extra: usize) !void {
     try self.actions.reserve(
         self.allocator,
-        self.pendingVowCount() + self.pending_enliven_count + 2 * self.sessions.count() + extra,
+        self.pendingVowCount() + self.pending_enliven_count + 2 * self.sessions.count() +
+            self.node.pendingDialCancellationCapacity() + extra,
     );
 }

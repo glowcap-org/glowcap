@@ -48,15 +48,16 @@
     (raise-argument-error 'make-driver-provider "procedure?" install!))
   (driver-provider install!))
 
-;; `realize` is `(lambda (host locator handshake-timeout-ms introducer) ...)`
+;; `realize` is `(lambda (host locator handshake-timeout-ms introducer pending-dial) ...)`
 ;; and returns an established session. `introducer` is the live session that
 ;; supplied the give this dial redeems, captured before `realize` runs, or #f
 ;; for an application dial and for a pending dial whose introducing session
 ;; has closed. `realize` borrows it for signaling context and does not own its
-;; lifetime.
+;; lifetime. `pending-dial` is the (ticket . route-index) pair for an action,
+;; or #f for an explicit connect.
 (define (make-byte-connector transports realize)
-  (unless (and (procedure? realize) (procedure-arity-includes? realize 4))
-    (raise-argument-error 'make-byte-connector "(procedure-arity-includes/c 4)" realize))
+  (unless (and (procedure? realize) (procedure-arity-includes? realize 5))
+    (raise-argument-error 'make-byte-connector "(procedure-arity-includes/c 5)" realize))
   (byte-connector (transport-symbol-list 'make-byte-connector transports)
                   realize))
 

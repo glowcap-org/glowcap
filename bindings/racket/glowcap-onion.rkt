@@ -229,7 +229,7 @@
                          #:forward [forward #f])
   (make-byte-connector
    (list TRANSPORT-ONION)
-   (lambda (m loc handshake-timeout-ms _introducer)
+   (lambda (m loc handshake-timeout-ms _introducer pending-dial)
      (define nl #f)
      (define cn #f)
      (define (close!)
@@ -256,6 +256,7 @@
        (establish-dialed-locator-session
         m loc transport
         #:verified-channel-key #f
+        #:pending-dial pending-dial
         #:handshake-timeout-ms handshake-timeout-ms)))))
 
 ;; Host CapTP through an onion service using the generic driver listener. The

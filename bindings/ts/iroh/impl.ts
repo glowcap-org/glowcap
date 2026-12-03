@@ -23,6 +23,7 @@ import {
 	retainCleanupFailures,
 } from "@glowcap/runtime/transport";
 import { CLOSED, INVALID_ARGUMENT } from "@glowcap/runtime/ffi";
+import type { ConnectorRequest } from "@glowcap/runtime";
 import { IrohChannel, IrohLoop } from "./channel.ts";
 import { type IrohConfig, IrohConnection, IrohNetlayer } from "./ffi_archive.ts";
 
@@ -93,6 +94,7 @@ export function connector(config: IrohConfig): Connector {
 			host,
 			request.handshakeTimeoutMs,
 			signal,
+			request.pendingDial,
 		);
 	});
 }
@@ -114,6 +116,7 @@ export async function _connectIroh(
 	host: Host = new Host(),
 	handshakeTimeoutMs: number | null = HANDSHAKE_TIMEOUT_MS,
 	signal?: AbortSignal,
+	pendingDial?: ConnectorRequest["pendingDial"],
 ): Promise<Session> {
 	if (signal?.aborted) throw new GlowcapError(CLOSED, "host released while dialing");
 	const netlayer = await IrohNetlayer.open({ reachability }, undefined, signal);
@@ -174,6 +177,7 @@ export async function _connectIroh(
 			transport,
 			handshakeTimeoutMs,
 			conn.remoteNodeId(),
+			pendingDial,
 		);
 	} finally {
 		signal?.removeEventListener("abort", cancelTransport);

@@ -35,6 +35,7 @@ where
 				}
 				if let DialOrigin::Pending {
 					introducer: Some(source),
+					..
 				} = &origin
 					&& directory.session().is_none_or(|session| !session.same_session(source))
 				{
@@ -49,7 +50,7 @@ where
 				let (directory, timeout) = selected.map_err(|reason: RuntimeError| {
 					glowcap::Error::from(io::Error::new(io::ErrorKind::InvalidInput, reason.to_string()))
 				})?;
-				dial(&directory, locator, &ice, timeout)
+				dial(&directory, locator, &origin, &ice, timeout)
 					.await
 					.map_err(|error| match error {
 						super::Error::Binding(error) => error,

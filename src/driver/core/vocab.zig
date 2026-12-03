@@ -57,6 +57,9 @@ pub const Error = error{
     /// budget. Sibling of `HandshakeTimedOut` for post-handshake waits
     /// (ADR-0018).
     WaitTimedOut,
+    /// A blocking enliven's admitted dial selected a session whose accept
+    /// owner has not started dispatch. The wait detached from that operation.
+    SessionAwaitingDispatch,
     /// A locator named a transport no registered netlayer hosts.
     UnknownTransport,
     /// Two providers registered the same transport symbol with different

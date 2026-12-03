@@ -16,7 +16,7 @@ fn drain(rig: *Rig) !void {
         _ = try rig.step();
         const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
         if (rig.resident.inbound.len == 0 and wire.link.parked.items.len == 0 and
-            !wire.link.read_deferred and rig.queued() == 0 and !rig.session.feed_resume_pending) return;
+            !wire.link.read_deferred and rig.queued() == 0 and !rig.session.flow.feed_resume_pending) return;
     }
     return error.NeverDrained;
 }

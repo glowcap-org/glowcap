@@ -74,7 +74,7 @@ async fn runtime_dial(url: &str, location: &str, handoff: bool) {
 			.ok_or_else(|| rooms_runtime::Error::invalid("no selected directory"))?;
 		match origin {
 			glowcap::DialOrigin::Explicit => assert!(!handoff),
-			glowcap::DialOrigin::Pending { introducer } => {
+			glowcap::DialOrigin::Pending { introducer, .. } => {
 				assert!(handoff);
 				assert!(introducer.as_ref().unwrap().same_session(directory.client().session()));
 			}

@@ -188,9 +188,9 @@ async def _send_redeeming_surfaces_the_direct_exporter() -> None:
         tcp_dial = tcp_connector()
         introducers: list[object] = []
 
-        async def recording(host, locator, handshake_timeout_ms, introducer):
+        async def recording(host, locator, handshake_timeout_ms, introducer, pending_dial):
             introducers.append(introducer)
-            return await tcp_dial.realize(host, locator, handshake_timeout_ms, introducer)
+            return await tcp_dial.realize(host, locator, handshake_timeout_ms, introducer, pending_dial)
 
         runtime = await Runtime.open(
             adopt_host=carol_host, connectors=[Connector(tcp_dial.transports, recording)], handshake_timeout_ms=10_000

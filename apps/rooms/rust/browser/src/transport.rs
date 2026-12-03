@@ -2,7 +2,7 @@
 //! forwarding authority. Locator-authored relay routes stay with the relay
 //! transport, and the directory owner selects WebRTC signaling.
 use crate::{ice, signaling};
-use glowcap::{Connector, DialOrigin, Host, Locator, Runtime, RuntimeConfig, Session, browser};
+use glowcap::{Connector, DialOrigin, Host, Locator, Runtime, RuntimeConfig, browser};
 use rooms_application::web_relay;
 use rooms_glowcap::client::{Deadline, Tasks, directory::signaling::Route};
 use std::{io, time::Duration};
@@ -163,7 +163,7 @@ pub(crate) fn requires_front(uri: &str) -> glowcap::Result<bool> {
 }
 
 fn connector(front: Option<WebFront>) -> glowcap::Result<Connector> {
-	Connector::new(FORWARDED_TRANSPORTS, move |host, locator, _origin, options, timeout| {
+	Connector::new(FORWARDED_TRANSPORTS, move |host, locator, origin, options, timeout| {
 		let endpoint = route(locator)
 			.map_err(glowcap::Error::from)
 			.and_then(|route| match route {
@@ -193,14 +193,15 @@ fn connector(front: Option<WebFront>) -> glowcap::Result<Connector> {
 			let channel = browser::open_websocket(&endpoint?)?;
 			// Only the explicitly trusted front's iroh QUIC leg proves a key.
 			// Onion names an address; TCP and relay bytes supply no such proof.
-			Session::dial_channel(
-				&host,
-				locator,
-				channel,
-				Some(timeout),
-				iroh.then_some(locator.designator.as_str()),
-			)
-			.await
+			origin
+				.dial_channel(
+					&host,
+					locator,
+					channel,
+					Some(timeout),
+					iroh.then_some(locator.designator.as_str()),
+				)
+				.await
 		})
 	})
 }

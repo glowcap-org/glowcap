@@ -5,7 +5,7 @@
 // routing, redemption, gift origination, and far vows.
 
 import { HANDSHAKE_TIMEOUT_MS, NOT_FOUND } from "@glowcap/abi";
-import { checkHost, GlowcapError, retainCleanupFailures } from "./errors.ts";
+import { type AbortDetail, checkHost, GlowcapError, type PartnerAbort, retainCleanupFailures } from "./errors.ts";
 import { Host } from "./host.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { type Ptr } from "./internal/ffi/runtime.ts";
@@ -14,6 +14,7 @@ import { ab, outU64 } from "./internal/seam.ts";
 import { type CloseOptions } from "./lifecycle.ts";
 import { type Locator } from "./locator.ts";
 import { openAccepted, openDialed } from "./session/open.ts";
+import type { ConnectorRequest } from "./transport.ts";
 import { bindChannelKey, readPartnerIdentity, writeExporterLocator } from "./session/metadata.ts";
 import { SessionState } from "./session/state.ts";
 import type { AcceptedTransport, Channel, LoopChannel } from "./session/channel.ts";
@@ -30,7 +31,6 @@ import {
 import { type Argument, type Behavior, Ref, refFromId, type SessionProfile } from "./value.ts";
 import { awaitMinted, fetchLike, listenFar, RemotePromise } from "./promise.ts";
 import { type PartnerIdentity } from "./session/identity.ts";
-import type { AbortDetail, PartnerAbort } from "./errors.ts";
 
 // Encoder for establish/fetch swiss bytes.
 const utf8Encoder = new TextEncoder();
@@ -216,10 +216,11 @@ export class Session {
 		transport: Channel,
 		handshakeTimeoutMs: number | null,
 		verifiedChannelKey: string | null,
+		pendingDial?: ConnectorRequest["pendingDial"],
 	): Promise<Session> {
 		let session: Session | null = null;
 		try {
-			session = new Session(openDialed(host.raw, locator), host, transport);
+			session = new Session(openDialed(host.raw, locator, pendingDial), host, transport);
 			// Before the first partner byte, which is the only window a realizer's
 			// proof can be weighed in.
 			if (verifiedChannelKey) session.bindVerifiedChannelKey(verifiedChannelKey);

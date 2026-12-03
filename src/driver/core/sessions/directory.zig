@@ -366,6 +366,31 @@ pub fn dialedSessionFor(self: *Host, transport: []const u8, designator: []const 
     return null;
 }
 
+/// Find the issued attempt that owns an opening at this target. A different
+/// ticket can be the newest dial to the same transport and designator.
+pub fn dialOwnsOpening(self: *const Host, ticket: engine.Node.PendingId, peer: model.PeerLocator) bool {
+    for (self.node.openingPeersForTarget(ticket, peer)) |opening| {
+        const candidate = self.sessions.get(opening orelse continue) orelse continue;
+        if (candidate.lifecyclePhase() == .active) return true;
+    }
+    return false;
+}
+
+/// An open predecessor with a verified channel can serve the concrete
+/// locator this Host chose, even if the peer advertised a different locator.
+/// Accepted relayed channels have no such selected target.
+pub fn authenticatedShadowedDial(self: *const Host, peer: model.PeerLocator) ?*HostSession {
+    var dials = targetDials(self, target(peer.transport, peer.designator));
+    _ = dials.next(); // The caller already considered the newest dial.
+    while (dials.next()) |candidate| {
+        if (candidate.lifecyclePhase() != .active or !candidate.sessionOpen()) continue;
+        const partner = candidate.served.port.peer;
+        if (partner.verify_partner_handshake and
+            partner.partnerDurableProvenance(peer.designator) == .authenticated_transport) return candidate;
+    }
+    return null;
+}
+
 const DialChain = struct {
     host: *const Host,
     head: ?engine.PeerHandle,
@@ -376,6 +401,10 @@ const DialChain = struct {
         return self.host.sessions.get(peer).?;
     }
 };
+
+fn targetDials(self: *const Host, dial_target: DialTarget) DialChain {
+    return .{ .host = self, .head = self.dial_targets.heads.get(dial_target) };
+}
 
 pub fn target(transport: []const u8, designator: []const u8) DialTarget {
     return .{ .transport = transport, .designator = designator };

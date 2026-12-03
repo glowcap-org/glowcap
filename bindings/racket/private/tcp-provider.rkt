@@ -43,7 +43,7 @@
 (define (tcp-connector)
   (make-byte-connector
    (list TRANSPORT-TCP TRANSPORT-KEYED-TCP)
-   (lambda (m loc handshake-timeout-ms _introducer)
+   (lambda (m loc handshake-timeout-ms _introducer pending-dial)
      (define address
        (if (string=? (locator-transport loc) TRANSPORT-TCP)
            (locator-designator loc)
@@ -56,4 +56,5 @@
       m loc
       (open-tcp-byte-transport host port)
       #:verified-channel-key #f
+      #:pending-dial pending-dial
       #:handshake-timeout-ms handshake-timeout-ms))))

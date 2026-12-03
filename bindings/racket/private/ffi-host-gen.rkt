@@ -21,6 +21,7 @@
                      glowcap_host_close_progress*
                      glowcap_host_close_wait_ms*
                      glowcap_host_session_open_dialed_locator*
+                     glowcap_host_session_open_pending_dial*
                      glowcap_host_session_open_accepted*
                      glowcap_host_pending_dial_introducer*
                      glowcap_host_reference_exporter*
@@ -90,6 +91,10 @@
   (_fun _pointer (_or-null _GlowcapLocatorView-pointer) _pointer -> _int32)
   #:c-id glowcap_host_session_open_dialed_locator)
 (define glowcap_host_session_open_dialed_locator (wrap-out1 glowcap_host_session_open_dialed_locator* _pointer #f))
+(define-host glowcap_host_session_open_pending_dial*
+  (_fun _pointer _uint64 _size _pointer -> _int32)
+  #:c-id glowcap_host_session_open_pending_dial)
+(define glowcap_host_session_open_pending_dial (wrap-out1 glowcap_host_session_open_pending_dial* _pointer #f))
 (define-host glowcap_host_session_open_accepted*
   (_fun _pointer _pointer _size _uint32 _pointer _size _pointer _size _pointer -> _int32)
   #:c-id glowcap_host_session_open_accepted)

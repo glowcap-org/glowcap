@@ -67,13 +67,24 @@ pub fn openDialedLocator(self: *Host, locator: model.PeerLocator) !*HostSession 
 /// The ticket, not an adapter-side lifecycle exception, is the authority that
 /// permits minting its session while Host finish is sealed.
 pub fn openPendingDial(self: *Host, ticket: engine.Node.PendingId, route_index: usize) !?*HostSession {
+    return openPendingDialFrom(self, .mint, ticket, route_index);
+}
+
+fn openPendingDialFrom(self: *Host, source: PeerSource, ticket: engine.Node.PendingId, route_index: usize) !?*HostSession {
     try self.refuseReentry();
     if (!self.lifecyclePhase().serving()) return null;
-    const view = self.node.pendingDial(ticket, route_index) orelse return null;
+    const view = self.node.pendingDialForOpen(ticket, route_index) orelse return null;
     const locator = view.locator;
-    // Wire-carried locators are bare on onion, so a redeem dial never has
-    // partner knowledge to record (ADR-0042).
-    return try openDialedCommitted(self, .mint, locator.transport, locator.designator, false, view.demanded_partner_key);
+    const had_selection = self.acceptableLocator() != null;
+    const had_transport = self.advertisedLocator(locator.transport) != null;
+    if (!had_selection or !had_transport)
+        try host_transports.ensureDialAdvertisedLocator(self, locator.transport);
+    errdefer {
+        if (!had_transport) self.node.removeAdvertisedLocator(locator.transport);
+        if (!had_selection) self.node.clearAdvertisedSelection();
+    }
+    const knows = engine.Peer.dialedLocatorIdentifiesGlowcap(locator);
+    return try openDialedCommitted(self, source, locator.transport, locator.designator, knows, view);
 }
 
 /// `openDialedLocator` over a peer the embedder owns and pins at a stable
@@ -97,12 +108,11 @@ pub fn openDialedOver(
 pub fn openDialedOverPending(
     self: *Host,
     peer: *engine.Peer,
-    view: engine.Node.PendingDialView,
+    ticket: engine.Node.PendingId,
+    route_index: usize,
 ) !*HostSession {
-    try self.refuseReentry();
-    try self.admitApplicationOperation();
-    const locator = view.locator;
-    return openDialedCommitted(self, .{ .over = peer }, locator.transport, locator.designator, false, view.demanded_partner_key);
+    return (try openPendingDialFrom(self, .{ .over = peer }, ticket, route_index)) orelse
+        error.HandshakeIncomplete;
 }
 
 /// Shared dialed-open core: `openDialedLocator` mints a node-owned peer.
@@ -127,12 +137,13 @@ fn openDialedCommitted(
     transport: []const u8,
     partner_designator: []const u8,
     partner_known_glowcap: bool,
-    demanded_partner_key: ?crypto.PeerKey,
+    pending: ?engine.Node.PendingDialView,
 ) !*HostSession {
     const advertised = try requireAcceptableLocator(self);
     // The dial's own admission before anything is minted, so a refusal here
     // has nothing to unwind.
     const admission = try dial_plan.admitDial(try self.transportProfile(transport), partner_designator);
+    const demanded_partner_key = if (pending) |view| view.demanded_partner_key else null;
     try refuseDuplicateDialForDemand(self, transport, partner_designator, demanded_partner_key);
     // The designator is borrowed all the way to `mintShell`, which dupes it
     // into the shell. One owner from birth: `freeSessionShell` is the only
@@ -155,7 +166,7 @@ fn openDialedCommitted(
     if (demanded_partner_key) |key|
         session.served.port.peer.demandPartnerDurableKey(key);
 
-    return helloAndEnroll(self, session, advertised);
+    return helloAndEnroll(self, session, advertised, pending);
 }
 
 /// Ensure an accepted session will have an acceptable location without
@@ -299,13 +310,21 @@ fn requireAcceptableLocator(self: *const Host) HostError!model.PeerLocator {
 
 /// Sign exactly one Node-owned locator snapshot, then enroll and pump the
 /// session. `errdefer failOpen` unwinds a failed hello.
-pub fn helloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLocator) !*HostSession {
+fn helloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLocator, pending: ?engine.Node.PendingDialView) !*HostSession {
     errdefer failOpen(self, session);
     var secret = session.sessionSecret();
     defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
     try session.served.port.peer.sendKeyedStartSessionAdvertised(advertised, secret);
+    // The executor still borrows the issued route. Encode only this session's
+    // hello and leave other Host work to the next drain.
+    if (pending != null) try session.served.port.peer.stepToIdle();
     enroll(self, session);
-    try host_pump.dirtyThenPump(self, session.peer_handle);
+    if (pending) |view| {
+        self.node.recordDialOpening(view.route, session.peer_handle);
+        host_pump.markDirty(self, session.peer_handle);
+    } else {
+        try host_pump.dirtyThenPump(self, session.peer_handle);
+    }
     return session;
 }
 
@@ -326,7 +345,7 @@ fn acceptedHelloAndEnroll(self: *Host, session: *HostSession, advertised: model.
         try host_pump.dirtyThenPump(self, session.peer_handle);
         return session;
     }
-    return helloAndEnroll(self, session, advertised);
+    return helloAndEnroll(self, session, advertised, null);
 }
 
 /// Release one session: break its still-parked far vows (their
@@ -349,7 +368,7 @@ pub fn releaseSession(self: *Host, session: *HostSession) SessionReleaseError!vo
         // A release is terminal even when the embedder skipped the explicit
         // close verb. Record that fact before breaking vows so their completion
         // classification comes from core lifecycle, not adapter call order.
-        host_close.markSessionTerminating(self, session);
+        host_close.markSessionTerminating(self, session, session.served.closeReason("connection released"));
         session.served.port.breakFarVows(session.served.closeReason("connection released"));
     }
 

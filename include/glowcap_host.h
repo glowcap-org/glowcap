@@ -42,8 +42,7 @@ extern "C" {
    drain glowcap_host_next_action until GLOWCAP_ERR_WOULD_BLOCK, honoring each
    action. DIAL: borrow the pending view with
    glowcap_host_pending_dial(ticket, route_index), open your own channel from it,
-   mint the session from the same view
-   (glowcap_host_session_open_dialed_locator), drive
+   mint the session with glowcap_host_session_open_pending_dial(ticket, route_index), drive
    its session open, then report glowcap_host_dialed (or
    glowcap_host_dial_failed); FLUSH: drain
    that session's transport output until WOULD_BLOCK and write it;
@@ -428,10 +427,8 @@ int32_t glowcap_host_set_ingress_limits(GlowcapHost *host, uint32_t max_pending_
    locator. The one locator vocabulary is taken whole: the designator keys
    duplicate-dial refusal and, on a key transport, demands the partner's durable
    key; route hints carry no semantics here because the caller's dial executor
-   spent them realizing the channel. A DIAL action identifies one admitted
-   (ticket, route_index) attempt: project its typed locator with
-   glowcap_host_pending_dial, open the channel it names, and report that exact
-   attempt. The host retains its own dial default for the locator's transport
+   spent them realizing the channel. Use glowcap_host_session_open_pending_dial
+   when answering a DIAL action. The host retains its own dial default for the locator's transport
    first, never displacing an advertised locator the embedder explicitly selected,
    so a bare client host dials without publishing anything. A sealed session
    derives its Noise ephemeral from the Host's unique per-session seed under a
@@ -442,6 +439,13 @@ int32_t glowcap_host_set_ingress_limits(GlowcapHost *host, uint32_t max_pending_
    discoverable through the new session. *out_session is host-owned; release with
    glowcap_host_session_release. */
 int32_t glowcap_host_session_open_dialed_locator(GlowcapHost *host, const GlowcapLocatorView *locator, GlowcapHostSession **out_session);
+/* Mint the dialing half for a running DIAL action after opening its byte channel.
+   The ticket and route associate the session with that action while it handshakes.
+   An inactive route or a route with a retained opening session returns
+   GLOWCAP_ERR_INVALID_ARGUMENT without producing a session.
+   On success drive the handshake, then report glowcap_host_dialed. Release the
+   session with glowcap_host_session_release. */
+int32_t glowcap_host_session_open_pending_dial(GlowcapHost *host, uint64_t ticket, size_t route_index, GlowcapHostSession **out_session);
 /* Mint the accepting half of a connection your listener produced.
    designator_scheme is the provider's GLOWCAP_DESIGNATOR_SCHEME_* declaration;
    server_designator is the listener's own signing designator (its key for a key
@@ -553,8 +557,9 @@ int32_t glowcap_host_reference_exporter(GlowcapHost *host, const GlowcapReferenc
    with posture_value the caller's posture under GLOWCAP_DIAL_POSTURE_EXPLICIT.
    On GLOWCAP_OK *out_plan is filled with views borrowing the caller's buffers; a
    bad locator returns GLOWCAP_ERR_INVALID_ARGUMENT (glowcap_host_last_error
-   carries which). Open the channel the plan names, then pass the same
-   locator view to glowcap_host_session_open_dialed_locator. */
+   carries which). Open the channel the plan names. For a DIAL action, call
+   glowcap_host_session_open_pending_dial with its ticket and route index. For
+   an explicit dial, pass the locator view to glowcap_host_session_open_dialed_locator. */
 int32_t glowcap_host_plan_dial(const uint8_t *transport, size_t transport_len, const uint8_t *designator, size_t designator_len, const uint8_t *direct_addresses_hint, size_t direct_addresses_hint_len, uint32_t posture_policy, uint32_t posture_value, GlowcapDialPlan *out_plan);
 
 /* Seal one byte-fed session's application admission and begin or escalate its
@@ -673,8 +678,10 @@ int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_actio
    runtimes must install their Host delivery context around this whole call. See
    GlowcapHostPumpHooks. */
 int32_t glowcap_host_pump_drain(GlowcapHost *host, const GlowcapHostPumpHooks *hooks, uint32_t *out_acted, uint32_t *out_yielded);
-/* Report a DIAL attempt's success. session is an open_dialed_locator against the
-   exact ticket/route_index view, driven open. *out_adopted is one when this route
+/* Report a DIAL attempt's success with a session driven open over its route.
+   If glowcap_host_session_open_pending_dial associated a session with this route,
+   the report must name that session. A matching route with an incomplete
+   handshake returns GLOWCAP_ERR_WOULD_BLOCK. *out_adopted is one when this route
    won the logical dial and zero when another route already won or the attempt was
    not running; the executor must close and release an unadopted session. A non-OK
    return consumes neither attempt nor session. */
@@ -773,18 +780,26 @@ int32_t glowcap_host_session_fetch(GlowcapHostSession *session, const uint8_t *n
    bootstrap-fetch. Refused inside a callback. */
 int32_t glowcap_host_session_enliven(GlowcapHostSession *session, const uint8_t *sturdyref_uri, size_t sturdyref_uri_len, uint64_t *out_vow);
 /* Select-or-dial enliven of a canonical persistent sturdyref URI (ADR-0007):
-   enliven it over a live session this host already dialed to that peer, or
-   stage a dial and finish when you report it. The host vow id lands in
-   *out_vow and its outcome arrives as that vow's SETTLE or FAIL action either
-   way. A staged dial surfaces as an ordinary GLOWCAP_HOST_ACTION_DIAL: borrow
-   it with glowcap_host_pending_dial and answer it with glowcap_host_dialed /
-   glowcap_host_dial_failed exactly as a handoff redeem's, so a parked vow's
-   id has no session and no row until it settles. Alternate profile spellings use
-   glowcap_host_enliven_for_version. Refused inside a callback. */
+   a concrete locator uses a live session already dialed for it when one is
+   available. Otherwise the Host can reuse an open exporter, join a staged
+   dial for the same route plan, or stage a new dial. Reporting a reached
+   exporter with glowcap_host_dialed starts or joins its fetch. Reporting
+   route exhaustion with glowcap_host_dial_failed breaks the waiting vows.
+   If a concrete locator has a dialed session that is still handshaking,
+   the Host can join a matching dial only if that dial opened the session.
+   Without such a dial or an open exporter, the call returns GLOWCAP_ERR_WOULD_BLOCK. A conflicting staged dial plan returns the same
+   code. Both refusals commit nothing and clear when the handshake or dial
+   ends. The host vow id lands in *out_vow and its outcome arrives as that
+   vow's SETTLE or FAIL action. A staged dial surfaces as a
+   GLOWCAP_HOST_ACTION_DIAL: borrow it with glowcap_host_pending_dial and
+   answer it with glowcap_host_dialed / glowcap_host_dial_failed as for a
+   handoff redeem. Releasing a vow while it waits on a dial removes only that waiter.
+   Alternate profile spellings use glowcap_host_enliven_for_version.
+   Refused inside a callback. */
 int32_t glowcap_host_enliven(GlowcapHost *host, const uint8_t *sturdyref_uri, size_t sturdyref_uri_len, uint64_t *out_vow);
 /* The same Host-level select-or-dial enliven, parsing the sturdyref's swiss authority under the explicit GLOWCAP_CAPTP_* version that defined its spelling. Use this when the sturdyref arrived over a session whose settled version differs from the Host preference. Invalid versions are refused before any authority or dial state changes. */
 int32_t glowcap_host_enliven_for_version(GlowcapHost *host, uint32_t captp_version, const uint8_t *sturdyref_uri, size_t sturdyref_uri_len, uint64_t *out_vow);
-/* Fetch a named publication at a typed peer locator through this Host's configured profile. Concrete locators select or open one physical session; an id/via locator is expanded by the Host's Node into its bounded authenticated route schedule. The caller names no CapTP version or codec. The host vow id lands in *out_vow and settles through the ordinary action queue. The locator and name are borrowed for this call; staged work retains its own copy. Refused inside a callback. */
+/* Fetch a named publication at a typed peer locator through this Host's configured profile. Session selection, dial joining and GLOWCAP_ERR_WOULD_BLOCK follow glowcap_host_enliven. An id/via locator is expanded by the Host's Node into its bounded authenticated route schedule. The caller names no CapTP version or codec. The host vow id lands in *out_vow and settles through the ordinary action queue. The locator and name are borrowed for this call; staged work retains its own copy. Refused inside a callback. */
 int32_t glowcap_host_fetch_at(GlowcapHost *host, const GlowcapLocatorView *locator, const uint8_t *name, size_t name_len, uint64_t *out_vow);
 /* Listen on a far capability this session holds (CapTP op:listen), minting a
    host vow whose id lands in *out_vow; the listen notification arrives as that

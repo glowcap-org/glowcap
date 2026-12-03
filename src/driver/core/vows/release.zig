@@ -98,7 +98,10 @@ pub fn retireUnwatched(self: *Host, row: *VowRow, session: *HostSession) void {
 /// and the committed work drains once afterward, including after a refusal.
 pub fn release(self: *Host, vow_id: u64) !void {
     try self.refuseReentry();
-    const row = self.vows.get(vow_id) orelse return;
+    const row = self.vows.get(vow_id) orelse {
+        @import("../enliven.zig").releaseParkedVow(self, vow_id);
+        return;
+    };
     // A handle released while a promise watched the row is gone to the
     // application, so a second release finds nothing, as with a retired row.
     if (row.handle_released) return;

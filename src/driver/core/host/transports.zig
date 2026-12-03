@@ -87,6 +87,11 @@ pub fn setAdvertisedLocator(self: *Host, locator: model.PeerLocator) !void {
 /// placeholder. A reachable adapter must publish its complete locator.
 pub fn ensureAdvertisedLocator(self: *Host, transport: []const u8) !void {
     try admission.admitConfigurationMutation(self);
+    return ensureDialAdvertisedLocator(self, transport);
+}
+
+/// Supply the default for an already-admitted dial effect.
+pub fn ensureDialAdvertisedLocator(self: *Host, transport: []const u8) !void {
     if ((try self.transportProfile(transport)).dial_shape == .route_bundle)
         return error.UnknownTransport;
     var key_designator: [crypto.PeerKey.designator_len]u8 = undefined;

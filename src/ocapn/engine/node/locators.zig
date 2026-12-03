@@ -77,6 +77,11 @@ pub fn selectAdvertisedLocator(self: *Node, transport: []const u8) bool {
     return true;
 }
 
+/// Clear the selection while retaining every catalog entry.
+pub fn clearAdvertisedSelection(self: *Node) void {
+    self.locators.selected_transport = null;
+}
+
 /// Borrow one retained snapshot until that transport is replaced or removed,
 /// or until the Node is deinitialized.
 pub fn advertisedLocator(self: *const Node, transport: []const u8) ?model.PeerLocator {

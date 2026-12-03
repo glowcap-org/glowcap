@@ -495,7 +495,7 @@ test "core host: a failed handoff path reuses its ticket for the next locator" {
     try std.testing.expect(try host.nextAction() == null);
 }
 
-test "core host: ordinary sturdyrefs retry alternative locators and settle" {
+test "core host: a sturdyref refuses a fallback that cannot prove its original peer" {
     const allocator = std.testing.allocator;
     var client = test_host.init(allocator, @as([32]u8, @splat(0x6a)), Host.Options.init(.unchecked, frame_cap));
     defer client.deinit();
@@ -540,7 +540,7 @@ test "core host: ordinary sturdyrefs retry alternative locators and settle" {
     try pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
     try std.testing.expect(try client.exporterDialed(ticket, 1, dialed));
 
-    var settled = false;
+    var refused = false;
     var rounds: usize = 0;
     while (rounds < 64) : (rounds += 1) {
         const moved = try shuttleAll(&.{pair});
@@ -549,10 +549,14 @@ test "core host: ordinary sturdyrefs retry alternative locators and settle" {
             while (try host.nextAction()) |action| {
                 acted = true;
                 switch (action) {
-                    .settled => |result| if (result.vow_id == vow_id) {
-                        try std.testing.expect(result.value == .capability);
-                        settled = true;
+                    .failed => |failure| if (failure.vow_id == vow_id) {
+                        try std.testing.expectEqual(
+                            glowcap.foundation.break_cause.BreakCause.local(.identity_unverified).withFetch(),
+                            failure.cause,
+                        );
+                        refused = true;
                     },
+                    .settled => |result| if (result.vow_id == vow_id) return error.UnexpectedSettle,
                     .dial => return error.UnexpectedDial,
                     else => {},
                 }
@@ -560,7 +564,7 @@ test "core host: ordinary sturdyrefs retry alternative locators and settle" {
         }
         if (!moved and !acted) break;
     }
-    try std.testing.expect(settled);
+    try std.testing.expect(refused);
 }
 
 test "core host: sturdyref peer mismatch and accepted TCP assertion refuse before fetch" {

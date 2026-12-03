@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, TypedDict
 
 from . import _constants as _abi
-from ._errors import GlowcapError, TerminalFailures, _check_host
+from ._errors import GlowcapError, TerminalFailures, _check_host, _retain_cleanup_failure
 from ._ffi_host import _host
 from ._ffi_ocapn import _LocatorHintView, _LocatorView
 from ._host import Host
@@ -336,14 +336,29 @@ class Runtime:
             raise close_error
 
 
-async def dial_exporter(locator: Locator, host: Host, introducer: Session | None):
+async def dial_exporter(locator: Locator, host: Host, introducer: Session | None, pending_dial: tuple[int, int]):
     """Redeem a DIAL action through the Host's retained connector authority."""
     connector = host._connector_for(locator.transport)
     if connector is None:
         raise GlowcapError.transport_unavailable(
             f"handoff redeem has no registered connector for {locator.transport!r}"
         )
-    return await connector.connect(host, locator, _abi.HANDSHAKE_TIMEOUT_MS, introducer)
+    return await connector.connect(host, locator, _abi.HANDSHAKE_TIMEOUT_MS, introducer, pending_dial)
+
+
+async def _submit_dial_report(host: Host, ticket: int, route_index: int, submit: Callable[[], int]) -> bool:
+    while not host.released and not host.dial_cancel_requested(ticket, route_index):
+        rc = submit()
+        if rc != _abi.ERR_INTERNAL:
+            _check_host(rc)
+            return True
+        # An allocation refusal leaves the exact report uncommitted.
+        try:
+            await asyncio.sleep(0.01)
+        except asyncio.CancelledError:
+            if host.dial_cancel_requested(ticket, route_index):
+                raise
+    return False
 
 
 async def run_dial_ticket(host: Host, ticket: int, route_index: int) -> None:
@@ -374,39 +389,59 @@ async def run_dial_ticket(host: Host, ticket: int, route_index: int) -> None:
         source = ctypes.c_void_p()
         _check_host(_host.glowcap_host_pending_dial_introducer(host.raw, ticket, route_index, ctypes.byref(source)))
         introducer = host.get_session(source.value) if source.value else None
-        session = await dial_exporter(locator, host, introducer)
-        if host.released:
-            session.close_transport()
-            return
+        session = await dial_exporter(locator, host, introducer, (ticket, route_index))
         adopted = ctypes.c_uint8()
-        _check_host(_host.glowcap_host_dialed(host.raw, ticket, route_index, session.raw, ctypes.byref(adopted)))
-        if not adopted.value:
-            session.close_transport()
+        established = session
+        committed = await _submit_dial_report(
+            host,
+            ticket,
+            route_index,
+            lambda: _host.glowcap_host_dialed(host.raw, ticket, route_index, established.raw, ctypes.byref(adopted)),
+        )
+        if not committed or not adopted.value:
+            unadopted, session = session, None
+            await unadopted._retire_unadopted()
             return
         # A reported dial retires close-relevant pending work; wake any parked
         # close driver.
         host.signal_close_activity()
         session.serve()
         session = None
-    except asyncio.CancelledError:
-        if session is not None:
-            session.close_transport()
-        raise
     except BaseException as error:
         if session is not None:
-            session.close_transport()
+            try:
+                await session._retire_unadopted()
+            except BaseException as cleanup:
+                if cleanup is not error:
+                    _retain_cleanup_failure(error, cleanup)
         if host.released:
             return
-        reported = _abi.RouteFailure.from_cause(error.cause) if isinstance(error, GlowcapError) else None
-        cause = reported if reported is not None else _abi.RouteFailure.PEER_UNREACHABLE
-        diagnostic = (
-            f"glowcap error {error.code}: {error.message or ''}"
-            if isinstance(error, GlowcapError) and cause == _abi.RouteFailure.TRANSPORT_UNAVAILABLE
-            else str(error) or type(error).__name__
-        )
-        reason = diagnostic.encode()
+        # The core owns cancellation only after issuing CANCEL_DIAL.
+        if isinstance(error, asyncio.CancelledError) and host.dial_cancel_requested(ticket, route_index):
+            raise
+        cause = _abi.RouteFailure.PEER_UNREACHABLE
+        reason = b"connector failed without a diagnostic"
+        try:
+            if isinstance(error, GlowcapError):
+                reported = _abi.RouteFailure.from_cause(error.cause)
+                if reported is not None:
+                    cause = reported
+            diagnostic = (
+                f"glowcap error {error.code}: {error.message or ''}"
+                if isinstance(error, GlowcapError) and cause == _abi.RouteFailure.TRANSPORT_UNAVAILABLE
+                else str(error) or type(error).__name__
+            )
+            reason = diagnostic.encode("utf-8", errors="backslashreplace")
+        except BaseException:
+            # Rendering the rejection cannot retire the worker before it reports the route.
+            pass
         _buf, ptr = _byte_buf(reason)
-        _check_host(_host.glowcap_host_dial_failed(host.raw, ticket, route_index, cause, ptr, len(reason)))
+        await _submit_dial_report(
+            host,
+            ticket,
+            route_index,
+            lambda: _host.glowcap_host_dial_failed(host.raw, ticket, route_index, cause, ptr, len(reason)),
+        )
         host.signal_close_activity()
         if not isinstance(error, Exception):
             raise

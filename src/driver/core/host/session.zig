@@ -86,14 +86,15 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
-    /// A complete frame remains in `feed_tail` because a prior frame in the
-    /// same read crossed the outbound waterline or hit retryable pressure.
-    /// The core queues a FLUSH wake. Once the embedder has drained outbound,
-    /// `takeStreamOutbound` resumes this tail under the ordinary Host latch.
-    feed_resume_pending: bool = false,
-    /// Intrusive membership in `Host.held_releases`: the peer holds answer
-    /// releases at its queue tail for the next message or the embedder's park.
-    releases_held: bool = false,
+    flow: packed struct(u8) {
+        /// A complete retained frame waits for outbound to drain.
+        feed_resume_pending: bool = false,
+        /// Intrusive membership in Host's held answer release queue.
+        releases_held: bool = false,
+        /// The next wake for this session's parked fetches.
+        enliven: enum(u2) { idle, ready, pressured } = .idle,
+        reserved: u4 = 0,
+    } = .{},
 
     /// Which half of the handshake this session is, carrying the one datum
     /// only the dialing half has: the partner designator it dialed, which is the key
@@ -201,13 +202,13 @@ pub const HostSession = struct {
         self.host.resume_pump_refused = false;
         host_pump.requeueParkedNodeActions(self.host, self.peer_handle);
         const channel = self.sealed orelse {
-            const frame = self.served.takeOutbound() orelse return null;
+            const frame = self.takeCapTPOutbound() orelse return null;
             self.traceOutboundFrame(&frame);
             return frame;
         };
         if (channel.takeWire(self.host.allocator) catch return error.OutOfMemory) |wire| return wire;
         if (!channel.isOpen()) return null;
-        var frame = self.served.takeOutbound() orelse return null;
+        var frame = self.takeCapTPOutbound() orelse return null;
         self.traceOutboundFrame(&frame);
         defer frame.deinit();
         return channel.sealFrame(self.host.allocator, frame.bytes()) catch |err| {
@@ -215,6 +216,15 @@ pub const HostSession = struct {
             host_pump.retireSealedSession(self.host, self);
             return if (err == error.OutOfMemory) error.OutOfMemory else error.SealedChannelFailed;
         };
+    }
+
+    fn takeCapTPOutbound(self: *HostSession) ?foundation.Frame {
+        const frame = self.served.takeOutbound() orelse return null;
+        if (self.flow.enliven == .pressured) {
+            self.flow.enliven = .ready;
+            host_pump.markDirty(self.host, self.peer_handle);
+        }
+        return frame;
     }
 
     /// One transport-ready packet: `prefixBytes()` followed by the owned
@@ -245,7 +255,7 @@ pub const HostSession = struct {
                 }
                 return outbound;
             }
-            if (!self.feed_resume_pending) return null;
+            if (!self.flow.feed_resume_pending) return null;
             try stream_feed.resumeFeedTail(self.host, self);
         }
     }
@@ -275,7 +285,7 @@ pub const HostSession = struct {
         if (self.inboundResumable() and self.outboundPressured()) return error.OutboundBackpressure;
 
         const was_open = self.served.port.peer.sessionIsOpen();
-        if (self.feed_tail.isActive() or self.feed_resume_pending) {
+        if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {
             try stream_feed.resumeFeedTail(self.host, self);
             if (!was_open and self.served.port.peer.sessionIsOpen()) return;
         }
