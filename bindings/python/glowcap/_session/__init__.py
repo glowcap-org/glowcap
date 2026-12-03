@@ -13,11 +13,12 @@ import ctypes
 
 from .. import _constants as _abi
 from .. import _pump
-from .._errors import GlowcapError, PartnerAbort, TerminalFailures, _check_host
+from .._errors import GlowcapError, PartnerAbort, TerminalFailures, _check_host, _retain_cleanup_failure
 from .._ffi_host import _host
 from .._ffi_ocapn import _byte_buf, _ManagedFrame
 from .._host import Host
 from .._locator import Locator, _OwnedLocator
+from .._transport import _join_retirement, _rollback_failed_transport
 from .lifecycle import _LifecycleMixin
 from .profile import SessionProfile, read_session_profile, read_session_transport_name
 from .verbs import PartnerIdentity, SendRedeemingResult, _VerbsMixin
@@ -91,17 +92,29 @@ class Session(_LifecycleMixin, _VerbsMixin):
     # ── Construction: establish, dial, accept ───────────────────────────────
 
     @classmethod
-    def _open_dialed_locator(cls, host: Host, locator: Locator, transport) -> Session:
+    def _open_dialed_locator(
+        cls, host: Host, locator: Locator, transport, pending_dial: tuple[int, int] | None = None
+    ) -> Session:
         """Mint a dialing half without driving the signed handshake."""
         # Refuse a foreign loop before the mint: a handle minted and then
         # refused by the constructor would stay in the Host with no owner.
         host._bind_running_loop()
         out = ctypes.c_void_p()
-        with _OwnedLocator.create(locator) as owned:
-            _check_host(
-                _host.glowcap_host_session_open_dialed_locator(host.raw, owned.borrow_view(), ctypes.byref(out))
-            )
-        return cls(out, host, transport)
+        if pending_dial is None:
+            with _OwnedLocator.create(locator) as owned:
+                _check_host(
+                    _host.glowcap_host_session_open_dialed_locator(host.raw, owned.borrow_view(), ctypes.byref(out))
+                )
+        else:
+            _check_host(_host.glowcap_host_session_open_pending_dial(host.raw, *pending_dial, ctypes.byref(out)))
+        try:
+            return cls(out, host, transport)
+        except BaseException as primary:
+            try:
+                _check_host(_host.glowcap_host_session_release(out))
+            except BaseException as cleanup:
+                _retain_cleanup_failure(primary, cleanup)
+            raise
 
     @classmethod
     async def establish_dialed_locator(
@@ -112,13 +125,18 @@ class Session(_LifecycleMixin, _VerbsMixin):
         handshake_timeout_ms: int | None = _HANDSHAKE_TIMEOUT_MS,
         *,
         verified_channel_key: str | None,
+        pending_dial: tuple[int, int] | None = None,
     ) -> Session:
         """Mint and establish the dialing half over an owned byte channel.
 
         ``verified_channel_key`` is the partner key the transport itself
         authenticated, or ``None`` for a transport with no channel proof. Every
         caller states it, so a transport with a proof cannot drop it in silence."""
-        session = cls._open_dialed_locator(host, locator, transport)
+        try:
+            session = cls._open_dialed_locator(host, locator, transport, pending_dial)
+        except BaseException as primary:
+            await _rollback_failed_transport(primary, transport)
+            raise
         return await session._bind_channel_proof_and_establish(verified_channel_key, handshake_timeout_ms)
 
     @classmethod
@@ -176,9 +194,17 @@ class Session(_LifecycleMixin, _VerbsMixin):
             if verified_channel_key:
                 self.bind_verified_channel_key(verified_channel_key)
             return await self._establish(handshake_timeout_ms)
-        except BaseException:
-            self.close_transport()
+        except BaseException as primary:
+            try:
+                await self._retire_unadopted()
+            except BaseException as cleanup:
+                if cleanup is not primary:
+                    _retain_cleanup_failure(primary, cleanup)
             raise
+
+    async def _retire_unadopted(self) -> None:
+        self.close_transport()
+        await _join_retirement(self._start_terminal_coordinator())
 
     async def _establish(self, handshake_timeout_ms: int | None = _HANDSHAKE_TIMEOUT_MS) -> Session:
         """Drive the bounded signed handshake and abandon on every failure."""

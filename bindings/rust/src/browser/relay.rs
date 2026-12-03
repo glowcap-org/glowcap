@@ -96,13 +96,13 @@ pub const TRANSPORTS: [&str; 2] = [TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY]
 
 /// Compose both relay profiles without linking an FFI transport archive.
 pub fn connector() -> Result<Connector> {
-	Connector::new(&TRANSPORTS, |host, locator, _origin, options, timeout| {
+	Connector::new(&TRANSPORTS, |host, locator, origin, options, timeout| {
 		Box::pin(async move {
 			if options.is_some() {
 				return Err(invalid("browser relay has no per-operation byte options"));
 			}
 			let channel = super::open_websocket(&dial_url(locator)?)?;
-			Session::dial_channel(&host, locator, channel, timeout, None).await
+			origin.dial_channel(&host, locator, channel, timeout, None).await
 		})
 	})
 }

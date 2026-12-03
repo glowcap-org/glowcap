@@ -201,6 +201,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # therefore Host-owned until it reports success/failure or teardown
         # cancels it; caller cancellation of one drain must not strand a ticket.
         self._dial_tasks: dict[tuple[int, int], asyncio.Task] = {}
+        self._cancelling_dials: set[tuple[int, int]] = set()
         # Async teardown retains one join task so a second owner cannot free the
         # FFI Host while the first owner is still joining its DIAL tasks.
         self._release_task: asyncio.Task | None = None

@@ -112,10 +112,9 @@ pub fn glowcap_host_session_lifecycle_state(raw: ?*GlowcapHostSession, out_state
 /// rather than re-decomposed at every call site: the designator keys
 /// duplicate-dial refusal and, on a key transport, demands the partner's
 /// durable key, while route hints carry no semantics here because the
-/// caller's dial executor spent them realizing the channel. A DIAL action
-/// carries only `ticket`: borrow the pending view with
-/// `glowcap_host_pending_dial` and pass it back here after opening the
-/// channel. The host retains its own dial default for the locator's
+/// caller's dial executor spent them realizing the channel. Answer a Host
+/// DIAL action with `glowcap_host_session_open_pending_dial`.
+/// The host retains its own dial default for the locator's
 /// transport first, never displacing an advertised locator the embedder
 /// explicitly selected, so a bare client host dials without publishing
 /// anything.
@@ -147,6 +146,25 @@ pub fn glowcap_host_session_open_dialed_locator(
     const session = inst.core.openDialedLocator(borrowed.value) catch |err| return errToCode(err);
     slot.* = @ptrCast(session);
     return GLOWCAP_OK;
+}
+
+/// Mint the session for one DIAL action the embedder took.
+pub fn glowcap_host_session_open_pending_dial(
+    host: ?*GlowcapHost,
+    ticket: u64,
+    route_index: usize,
+    out_session: ?*?*GlowcapHostSession,
+) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const inst = instanceFrom(host) orelse return GLOWCAP_ERR_NULL_POINTER;
+    if (!instance.embedderOwnsDrive(inst, "session_open_pending_dial")) return GLOWCAP_ERR_INVALID_ARGUMENT;
+    const slot = out_session orelse return GLOWCAP_ERR_NULL_POINTER;
+    if (inst.core.openPendingDial(ticket, route_index) catch |err| return errToCode(err)) |session| {
+        slot.* = @ptrCast(session);
+        return GLOWCAP_OK;
+    }
+    shared.setLastError("host: session_open_pending_dial requires a running dial route", .{});
+    return GLOWCAP_ERR_INVALID_ARGUMENT;
 }
 
 /// Mint the accepting half of a session over the connection the embedder's

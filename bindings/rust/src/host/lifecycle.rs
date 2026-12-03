@@ -1,6 +1,9 @@
 //! Host close barriers, owned-task lifetime, and terminal FFI retirement.
 
 use super::*;
+
+mod dials;
+pub(super) use dials::DialTask;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CloseBarrierState {
 	Idle,
@@ -20,27 +23,6 @@ impl Drop for OwnedTaskRegistration {
 	fn drop(&mut self) {
 		if let Some(host) = self.host.upgrade() {
 			host.owned_task_finished();
-		}
-	}
-}
-
-/// The worker owns the connector. The observer joins it and projects any
-/// panic from polling or destroying the future through the Host.
-pub(super) struct DialTask {
-	worker: tokio::task::AbortHandle,
-	observer: JoinHandle<()>,
-}
-
-struct DialTaskRegistration {
-	host: Weak<HostShared>,
-	attempt: (u64, usize),
-	_owned: OwnedTaskRegistration,
-}
-
-impl Drop for DialTaskRegistration {
-	fn drop(&mut self) {
-		if let Some(host) = self.host.upgrade() {
-			host.dial_tasks.borrow_mut().remove(&self.attempt);
 		}
 	}
 }
@@ -156,107 +138,6 @@ impl HostShared {
 		}
 	}
 
-	/// Spawn one detached DIAL executor under this Host's terminal lifetime.
-	/// Tokio cancellation is the right primitive here: every binding task runs
-	/// on one current-thread LocalSet, so close cannot race a task on
-	/// another thread, and `abort` prevents its next poll before FFI teardown.
-	pub(crate) fn spawn_dial_task<F, Fut>(self: &Rc<Self>, ticket: u64, route_index: usize, run: F) -> Result<bool>
-	where
-		F: FnOnce(Rc<HostShared>) -> Fut + 'static,
-		Fut: Future<Output = ()> + 'static,
-	{
-		if self.raw.get().is_null() {
-			return Ok(false);
-		}
-		let host = Rc::clone(self);
-		let registration = DialTaskRegistration {
-			host: Rc::downgrade(self),
-			attempt: (ticket, route_index),
-			_owned: self.start_owned_task()?,
-		};
-		let observer = Rc::clone(&host);
-		let Some(worker) = try_spawn_local_handle(async move { run(host).await }) else {
-			return Ok(false);
-		};
-		let abort = worker.abort_handle();
-		let worker = std::mem::DropGuard::new(worker, |task| task.abort());
-		// The successful worker spawn established that this is a LocalSet.
-		let observer_task = tokio::task::spawn_local(async move {
-			let _registration = registration;
-			let mut worker = worker;
-			let outcome = (&mut *worker).await;
-			drop(std::mem::DropGuard::dismiss(worker));
-			if let Err(join) = outcome {
-				if join.is_cancelled() {
-					return;
-				}
-				let primary = if join.is_panic() {
-					Error::with_detail(
-						sys::ERR_INTERNAL,
-						format!(
-							"dial task panicked: {}",
-							crate::panic_message(join.into_panic().as_ref())
-						),
-					)
-				} else {
-					Error::with_detail(sys::ERR_INTERNAL, format!("dial task failed: {join}"))
-				};
-				let reported = crate::dial::report_dial_failure(
-					&observer,
-					ticket,
-					route_index,
-					crate::RouteFailure::PeerUnreachable,
-					primary.message().unwrap_or("connector task ended"),
-				)
-				.await;
-				let progress = match reported {
-					Ok(()) => observer.kick_actions().await,
-					Err(error) => Err(error),
-				};
-				observer.record_background_failure(crate::retain_cleanup_failure(primary, progress));
-			}
-		});
-		self.dial_tasks.borrow_mut().insert(
-			(ticket, route_index),
-			DialTask {
-				worker: abort,
-				observer: observer_task,
-			},
-		);
-		Ok(true)
-	}
-
-	pub(crate) async fn cancel_dial_task(&self, ticket: u64, route_index: usize) -> Result<()> {
-		let task = self.dial_tasks.borrow_mut().remove(&(ticket, route_index));
-		let task_failure = if let Some(task) = task {
-			task.worker.abort();
-			match task.observer.await {
-				Ok(()) => None,
-				Err(join) if join.is_cancelled() => None,
-				Err(join) if join.is_panic() => Some(Error::with_detail(
-					sys::ERR_INTERNAL,
-					format!(
-						"dial task panicked: {}",
-						crate::panic_message(join.into_panic().as_ref())
-					),
-				)),
-				Err(join) => Some(Error::with_detail(
-					sys::ERR_INTERNAL,
-					format!("dial task join failed: {join}"),
-				)),
-			}
-		} else {
-			None
-		};
-		// SAFETY: `self.raw()` is this `HostShared`'s handle from `glowcap_host_new_in`, which the callee refuses as a
-		// null host once teardown has cleared it; `ticket` and `route_index` are plain integers and no pointer is
-		// passed.
-		let cancellation = check_host(unsafe { ffi::glowcap_host_dial_cancelled(self.raw(), ticket, route_index) });
-		match task_failure {
-			Some(primary) => Err(crate::retain_cleanup_failure(primary, cancellation)),
-			None => cancellation,
-		}
-	}
 	/// Terminally release this Host. A callback cannot free the FFI Host
 	/// whose actor cell is on its stack, so it parks one Host-owned transaction.
 	/// The outer feed or local-run drain performs the same ordered teardown.

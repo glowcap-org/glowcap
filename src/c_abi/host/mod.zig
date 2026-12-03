@@ -490,6 +490,7 @@ pub const glowcap_host_last_error_cause = host.glowcap_host_last_error_cause;
 pub const glowcap_host_clear_last_error = host.glowcap_host_clear_last_error;
 
 pub const glowcap_host_session_open_dialed_locator = session_lifecycle.glowcap_host_session_open_dialed_locator;
+pub const glowcap_host_session_open_pending_dial = session_lifecycle.glowcap_host_session_open_pending_dial;
 pub const glowcap_host_session_open_accepted = session_lifecycle.glowcap_host_session_open_accepted;
 pub const glowcap_host_session_close = session_lifecycle.glowcap_host_session_close;
 pub const glowcap_host_session_close_progress = session_lifecycle.glowcap_host_session_close_progress;

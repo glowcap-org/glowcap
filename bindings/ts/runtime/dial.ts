@@ -12,9 +12,30 @@ import { type Locator, OwnedLocator } from "./locator.ts";
 import { HANDSHAKE_TIMEOUT_MS, Session } from "./session.ts";
 import { NULL } from "./internal/ffi/runtime.ts";
 import type { Connector, ConnectorRequest } from "./transport.ts";
-import { BUFFER_TOO_SMALL, INVALID_ARGUMENT, RouteFailure, routeFailureFromCause } from "@glowcap/abi";
+import {
+	BUFFER_TOO_SMALL,
+	CLOSED,
+	INTERNAL,
+	INVALID_ARGUMENT,
+	RouteFailure,
+	routeFailureFromCause,
+} from "@glowcap/abi";
 
 const utf8Encoder = new TextEncoder();
+const fallbackReason = utf8Encoder.encode("connector failed without a diagnostic");
+
+async function submitDialReport(host: Host, signal: AbortSignal | undefined, submit: () => number): Promise<boolean> {
+	while (!host.released && !signal?.aborted) {
+		const result = submit();
+		if (result !== INTERNAL) {
+			checkHost(result);
+			return true;
+		}
+		// An allocation refusal leaves the exact report uncommitted.
+		await new Promise<void>((resolve) => setTimeout(resolve, 10));
+	}
+	return false;
+}
 
 export async function dialWithConnector(
 	connector: Connector,
@@ -40,6 +61,7 @@ export async function dialWithConnector(
 export async function dialExporter(
 	locator: Locator,
 	host: Host,
+	pendingDial: NonNullable<ConnectorRequest["pendingDial"]>,
 	signal?: AbortSignal,
 	introducer: Session | null = null,
 ): Promise<Session> {
@@ -58,6 +80,7 @@ export async function dialExporter(
 	return await dialWithConnector(connector, locator, host, {
 		introducer,
 		redeem: true,
+		pendingDial,
 		handshakeTimeoutMs: HANDSHAKE_TIMEOUT_MS,
 		signal,
 	});
@@ -112,20 +135,15 @@ export async function runDialTicket(
 		checkHost(hostS.glowcap_host_pending_dial_introducer(host.raw, ticket, routeIndex, ab(source)));
 		const sourcePtr = outPointer(source);
 		const introducer = sourcePtr === NULL ? null : host.getSession(sourcePtr) ?? null;
-		session = await dialExporter(locator!, host, signal, introducer);
-		if (host.released || signal?.aborted) {
-			await session.closeTransport();
-			return;
-		}
+		session = await dialExporter(locator!, host, { ticket, routeIndex }, signal, introducer);
 		const adopted = new Uint8Array(1);
-		checkHost(hostS.glowcap_host_dialed(
-			host.raw,
-			ticket,
-			routeIndex,
-			session.raw,
-			ab(adopted),
-		));
-		if (adopted[0] === 0) {
+		const established = session;
+		const committed = await submitDialReport(host, signal, () => {
+			const raw = established.raw;
+			if (raw === NULL) throw new GlowcapError(CLOSED, "the session has been released");
+			return hostS.glowcap_host_dialed(host.raw, ticket, routeIndex, raw, ab(adopted));
+		});
+		if (!committed || adopted[0] === 0) {
 			await session.closeTransport();
 			return;
 		}
@@ -151,22 +169,27 @@ export async function runDialTicket(
 			}
 		}
 		if (host.released || signal?.aborted) return;
-		const cause = (error instanceof GlowcapError ? routeFailureFromCause(error.breakCause) : null) ??
-			RouteFailure.PeerUnreachable;
-		const diagnostic = error instanceof GlowcapError && cause === RouteFailure.TransportUnavailable
-			? `glowcap error ${error.code}: ${error.detail ?? ""}`
-			: error instanceof Error
-			? error.message
-			: String(error);
-		const reason = utf8Encoder.encode(diagnostic);
-		checkHost(hostS.glowcap_host_dial_failed(
-			host.raw,
-			ticket,
-			routeIndex,
-			cause,
-			ab(reason),
-			BigInt(reason.length),
-		));
+		let cause = RouteFailure.PeerUnreachable;
+		let reason = fallbackReason;
+		try {
+			if (error instanceof GlowcapError) {
+				cause = routeFailureFromCause(error.breakCause) ?? cause;
+			}
+			const diagnostic = error instanceof GlowcapError && cause === RouteFailure.TransportUnavailable
+				? `glowcap error ${error.code}: ${error.detail ?? ""}`
+				: error instanceof Error
+				? error.message
+				: String(error);
+			reason = utf8Encoder.encode(diagnostic);
+		} catch {
+			// A connector's rejection can also refuse conversion to text.
+		}
+		await submitDialReport(
+			host,
+			signal,
+			() =>
+				hostS.glowcap_host_dial_failed(host.raw, ticket, routeIndex, cause, ab(reason), BigInt(reason.length)),
+		);
 		host.signalCloseActivity();
 	}
 }

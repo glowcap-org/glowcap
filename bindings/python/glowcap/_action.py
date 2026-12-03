@@ -101,7 +101,7 @@ class _Handlers:
         )
 
     async def cancel_dial(self, a: CancelDial) -> None:
-        await self._host.cancel_dial_task(a.ticket, a.route_index)
+        self._host.start_dial_cancellation(a.ticket, a.route_index)
 
     async def flush(self, a: Flush) -> None:
         # The session's writer owns the write, so this drain, and the serve

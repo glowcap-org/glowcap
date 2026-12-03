@@ -32,12 +32,15 @@ Releases before 0.1.7 are in the
 - Each Rooms bot turn receives the running agent’s harness, requested model, and permission. `bot status` shows those settings alongside the saved configuration. Restart the bot after upgrading so it can publish its live status and pass `bot ready`.
 - Rooms reopens the last workspace in the same browser profile after the browser closes. Setup lists saved workspaces, and Settings lets you choose another. Browser embeddings must pass a boolean after the workspace ID in `new RoomsManagedApplication(id, existing, trouble, admission, server)`. Pass `true` to require an existing committed workspace. To create a separate workspace, supply a fresh ID and `false`.
 - TypeScript WebSocket and WebRTC channels admit at most 256 queued messages per direction. Callers can await writes to stay within the limit. The WebSocket adapter closes a refused text message with application code 4003 and a full inbound queue with 4009.
+- Custom byte-channel connectors must pass the pending dial to session establishment so an enliven can join its handshake. Python and Racket connector callbacks now receive a fifth argument, the pending dial or an empty value on an explicit connect. Forward it as `pending_dial=` in Python or `#:pending-dial` in Racket.
+  Rust connectors should establish the channel with `DialOrigin::dial_channel` and use `..` when matching the introducer on `DialOrigin::Pending`. TypeScript connectors pass `request.pendingDial` to `Session.establishDialedLocator`. C embedders use `glowcap_host_session_open_pending_dial` with the action's ticket and route index.
 
 ### Fixed
 
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.
 - **Forget** on the Rooms operations page removes a managed room that has a description. Before, it refused with "linked, revoked, and stewarded room authority is inconsistent" and kept the room.
 - Reopening a direct conversation keeps the new connection when the previous one finishes closing.
+- Several sturdyrefs to one peer can wait on the same pending dial while its session handshakes. Each fetch starts after the Host verifies that the reached session matches its sturdyref. An independently opened session that is still handshaking, or a conflicting pending route plan, returns `GLOWCAP_ERR_WOULD_BLOCK`. Releasing a waiting vow leaves other waiters on the shared dial.
 - A Rooms bot at its hourly limit tells the requester when to ask again. Restarting preserves the limit and the notice. Operators can inspect skips and delivery in `bot status`.
 - The Rooms loading indicator stays centered through Attach and returns keyboard focus to the button if the link is refused. Settings asks before a reload would discard a picked file or a pending draft.
 - To reset one workspace, open it and choose **Settings** → **Session** → **Export or reset…**. The setup screen’s **Delete browser data…** applies to all Rooms workspaces in that browser profile.

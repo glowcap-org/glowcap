@@ -19,10 +19,11 @@ async fn host_first_network_work_reuses_exporters_and_releases_owned_occurrences
 					let config = if byte_fed {
 						RuntimeConfig::connectors([crate::Connector::new(
 							&[crate::TRANSPORT_TCP],
-							|host, locator, _, _, timeout| {
+							|host, locator, origin, _, timeout| {
 								Box::pin(async move {
 									let stream = tokio::net::TcpStream::connect(&locator.designator).await?;
-									Session::dial_channel(&host, locator, crate::Channel::stream(stream), timeout, None)
+									origin
+										.dial_channel(&host, locator, crate::Channel::stream(stream), timeout, None)
 										.await
 								})
 							},

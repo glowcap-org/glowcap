@@ -21,7 +21,7 @@ from ._ffi_driver import _TransportProvider
 from ._ffi_ocapn import _read_last_error, _str_buf
 from ._ffi_relay import _relay_lib, _RelayConfig
 from ._locator import Locator
-from ._transport import Connector, Provider, _rollback_failed_provider, _rollback_failed_transport
+from ._transport import Connector, Provider, _rollback_failed_provider
 
 if TYPE_CHECKING:
     from ._host import Host
@@ -280,7 +280,7 @@ def connector(config: RelayConfig | str) -> Connector:
     if config.relay_alias_url:
         raise GlowcapError(_c.ERR_INVALID_ARGUMENT, "relay aliases require the relay archive's provider")
 
-    async def realize(host, locator, handshake_timeout_ms, _introducer):
+    async def realize(host, locator, handshake_timeout_ms, _introducer, pending_dial):
         route = _route_from_locator(locator) or config.relay_url
         if not route:
             raise GlowcapError(
@@ -290,12 +290,8 @@ def connector(config: RelayConfig | str) -> Connector:
         from ._ws import connect_websocket
 
         channel = await connect_websocket(_dial_url(route, locator.designator))
-        try:
-            return await Session.establish_dialed_locator(
-                host, locator, channel, handshake_timeout_ms, verified_channel_key=None
-            )
-        except BaseException as primary:
-            await _rollback_failed_transport(primary, channel)
-            raise
+        return await Session.establish_dialed_locator(
+            host, locator, channel, handshake_timeout_ms, verified_channel_key=None, pending_dial=pending_dial
+        )
 
     return Connector((_c.TRANSPORT_KEYED_RELAY, _c.TRANSPORT_NOISE_RELAY), realize)

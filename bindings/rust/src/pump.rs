@@ -31,9 +31,9 @@ pub(crate) mod writer;
 /// the object it names exists. Abandonment on failure stays on
 /// `Session::establish`.
 #[cfg(any(test, feature = "async"))]
-pub(crate) async fn run_handshake(shared: &Rc<SessionShared>) -> Result<()> {
+pub(crate) async fn run_handshake(shared: &Rc<SessionShared>, retained_dial: bool) -> Result<()> {
 	shared.host.kick_actions().await?;
-	handshake_live(shared)?;
+	handshake_live(shared, retained_dial)?;
 	let Some(mut reader) = shared.reader.borrow_mut().take() else {
 		return Err(Error::with_detail(
 			sys::ERR_INTERNAL,
@@ -41,8 +41,8 @@ pub(crate) async fn run_handshake(shared: &Rc<SessionShared>) -> Result<()> {
 		));
 	};
 	let result = async {
-		while !shared.session_open() {
-			handshake_live(shared)?;
+		while !shared.handshake_open() {
+			handshake_live(shared, retained_dial)?;
 			let Some(chunk) = reader.read().await.map_err(io_err)? else {
 				return Err(Error::with_detail(
 					sys::ERR_CLOSED,
@@ -51,7 +51,7 @@ pub(crate) async fn run_handshake(shared: &Rc<SessionShared>) -> Result<()> {
 			};
 			feed(shared, chunk).await?;
 		}
-		handshake_live(shared)
+		handshake_live(shared, retained_dial)
 	}
 	.await;
 	if !shared.channel_retiring.get() && !shared.released.get() {
@@ -60,12 +60,21 @@ pub(crate) async fn run_handshake(shared: &Rc<SessionShared>) -> Result<()> {
 	result
 }
 
-fn handshake_live(shared: &SessionShared) -> Result<()> {
+#[cfg(any(test, feature = "async"))]
+pub(crate) fn handshake_live(shared: &SessionShared, retained_dial: bool) -> Result<()> {
 	// FLUSH failures are session-scoped: the Host action drain retains them and
 	// keeps other sessions progressing. Observe that outcome before claiming a
 	// read half that retirement may already have released.
 	shared.terminal_result()?;
-	if shared.closing() || shared.channel_retiring.get() {
+	let closed = shared.released.get() || shared.channel_retiring.get() || shared.close_delivered();
+	let closing = if !closed && retained_dial && shared.host.closing() {
+		// FINISH seals new work but preserves the ticket that owns this
+		// handshake. The core session state changes when cancellation wins.
+		input_already_closed(shared)?
+	} else {
+		shared.closing()
+	};
+	if closed || closing {
 		return Err(Error::with_detail(
 			sys::ERR_CLOSED,
 			"connection closed during the OCapN handshake".into(),

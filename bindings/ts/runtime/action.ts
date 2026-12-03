@@ -92,8 +92,8 @@ export async function runAction(host: Host, action: HostAction): Promise<void> {
 				if (!host.released) await host.kickActions();
 			});
 		},
-		cancelDial: async (a) => {
-			await host.cancelDialTask(a.ticket, a.routeIndex);
+		cancelDial: (a) => {
+			host.startDialCancellation(a.ticket, a.routeIndex);
 		},
 		flush: (a) => {
 			// The session's writer owns the write, so this drain, and the serve
