@@ -28,6 +28,198 @@ const retry_ms = fx.retry_ms;
 const transport = fx.transport;
 const handshake_ms = fx.handshake_ms;
 
+test "blocking enliven waits for an opening dial with no bound wire" {
+    for ([_]bool{ false, true }) |started| {
+        var f: Fixture = undefined;
+        try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{ .max_attempts = 1 });
+        defer f.stop();
+        f.resident.hold_connect = true;
+        try f.enliven();
+        if (started) _ = try f.runtime.stepAny(0);
+        try std.testing.expectEqual(started, f.resident.pending_connect != null);
+
+        f.runtime.opts.settle = .{ .ms = 0 };
+        try std.testing.expectError(driver_core.Error.WaitTimedOut, f.runtime.enliven(.{
+            .peer = Fixture.locator(),
+            .swissnum = "another-publication",
+        }));
+        try std.testing.expectEqual(@as(usize, 1), f.resident.dial_starts);
+        try std.testing.expectEqual(@as(usize, 1), f.runtime.core.pending_enliven_count);
+    }
+}
+
+test "blocking enliven uses a live authenticated accepted session" {
+    const Rig = @import("pressure_rig.zig").Rig;
+    const rig = try Rig.build(std.testing.allocator, .{
+        .fetches = 1,
+        .attended = false,
+        .blocking = true,
+        .authenticate_partner = true,
+    });
+    defer rig.destroy();
+    const designator = rig.partner.host.node.secretKey().publicKey().toDesignator();
+    const peer = model.PeerLocator.hintless(rig.session.transport, &designator);
+    try std.testing.expectEqual(.authenticated_transport, rig.session.served.port.peer.partnerDurableProvenance(&designator));
+    try rig.runtime.unpublish("treasure");
+    try rig.park(1);
+
+    _ = try rig.runtime.core.enlivenSelectOrDial(.{ .peer = peer, .swissnum = "first-publication" });
+    _ = try rig.step();
+    try std.testing.expectEqual(@as(usize, 0), rig.runtime.core.node.pendingDialCount());
+
+    rig.runtime.opts.settle = .{ .ms = 0 };
+    const writes = rig.resident.write_attempts;
+    try std.testing.expectError(error.SessionAwaitingDispatch, rig.runtime.enliven(.{
+        .peer = peer,
+        .swissnum = "second-publication",
+    }));
+    const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
+    try std.testing.expect(!wire.attended);
+    try std.testing.expect(wire.link.parked.items.len != 0);
+    try std.testing.expectEqual(writes, rig.resident.write_attempts);
+    const Treasure = @import("harness.zig").Treasure;
+    try rig.runtime.publish("treasure", Treasure, .{});
+    try rig.runtime.attendSession(rig.session);
+    try std.testing.expectError(driver_core.Error.WaitTimedOut, rig.runtime.enliven(.{
+        .peer = peer,
+        .swissnum = "second-publication",
+    }));
+    try std.testing.expect(rig.resident.write_attempts > writes);
+    try std.testing.expectEqual(@as(usize, 1), rig.runtime.wires.count());
+    try rig.expectAnswersInOrder();
+}
+
+test "blocking enliven checks attendance before using an authenticated exporter on another transport" {
+    const Rig = @import("pressure_rig.zig").Rig;
+    for ([_]bool{ false, true }) |attended| {
+        const rig = try Rig.build(std.testing.allocator, .{
+            .fetches = 0,
+            .attended = attended,
+            .blocking = true,
+            .authenticate_partner = true,
+        });
+        defer rig.destroy();
+        const designator = rig.partner.host.node.publicKey().toDesignator();
+        const peer = model.PeerLocator.hintless(model.transport.iroh, &designator);
+        try std.testing.expect(!std.mem.eql(u8, peer.transport, rig.session.transport));
+        const next_vow = rig.runtime.core.vow_ids.next;
+        const writes = rig.resident.write_attempts;
+        rig.runtime.opts.settle = .{ .ms = 0 };
+        try std.testing.expectError(if (attended) error.WaitTimedOut else error.SessionAwaitingDispatch, rig.runtime.enliven(.{
+            .peer = peer,
+            .swissnum = "first-publication",
+        }));
+        try std.testing.expectEqual(@as(usize, 0), rig.runtime.core.node.pendingDialCount());
+        if (attended) {
+            try std.testing.expect(rig.runtime.core.vow_ids.next > next_vow);
+            try std.testing.expect(rig.resident.write_attempts > writes);
+        } else {
+            try std.testing.expectEqual(next_vow, rig.runtime.core.vow_ids.next);
+            try std.testing.expectEqual(writes, rig.resident.write_attempts);
+        }
+    }
+}
+
+test "a native pending dial can open during finish without a retained locator" {
+    var f: Fixture = undefined;
+    try f.start(.{ .ms = 10_000 });
+    defer f.stop();
+    try f.runtime.core.removeAdvertisedLocator(transport);
+    f.resident.hold_connect = true;
+    try f.enliven();
+    f.runtime.beginClose(.{ .finish = .unbounded });
+    _ = try f.runtime.stepAny(0);
+    try std.testing.expectEqual(@as(usize, 1), f.resident.dial_starts);
+    try std.testing.expectEqual(@as(usize, 1), f.runtime.pending_opens.items.len);
+    try std.testing.expect(f.runtime.pending_opens.items[0].stage == .resident_dial);
+}
+
+test "blocking enliven refuses an identity route bundle" {
+    var f: Fixture = undefined;
+    try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{ .max_attempts = 1 });
+    defer f.stop();
+    const designator = f.runtime.core.node.secretKey().publicKey().toDesignator();
+    f.runtime.opts.settle = .{ .ms = 0 };
+
+    try std.testing.expectError(driver_core.Error.UnknownTransport, f.runtime.enliven(.{
+        .peer = .hintless(model.transport.id, &designator),
+        .swissnum = "local-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.pending_enliven_count);
+}
+
+test "a pending dial through a listener-only resident leaves the advertised location unset" {
+    var f: Fixture = undefined;
+    try f.start(.{ .ms = 10_000 });
+    defer f.stop();
+    try f.runtime.core.removeAdvertisedLocator(transport);
+    const resident = &f.runtime.residents.items[0].resident;
+    const prior = resident.vtable;
+    var listener_only = prior.*;
+    listener_only.dial = null;
+    resident.vtable = &listener_only;
+    defer resident.vtable = prior;
+
+    try f.enliven();
+    _ = try f.runtime.stepAny(0);
+    try std.testing.expectEqual(@as(usize, 0), f.resident.dial_starts);
+    try std.testing.expect(f.runtime.core.advertisedLocator(transport) == null);
+    try std.testing.expect(f.runtime.core.acceptableLocator() == null);
+}
+
+test "blocking enliven observes an opening dial's immediate refusal before parking" {
+    var f: Fixture = undefined;
+    try f.startUsing(std.testing.allocator, .{ .blocking = true, .parking = true }, .{ .ms = 10_000 }, .{ .max_attempts = 1 });
+    defer f.stop();
+    refuseDial(&f.resident);
+    try f.enliven();
+
+    f.runtime.opts.settle = .unbounded;
+    try std.testing.expectError(error.ConnectionRefused, f.runtime.enliven(.{
+        .peer = Fixture.locator(),
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 1), f.resident.dial_starts);
+    try std.testing.expectEqual(@as(usize, 0), f.resident.park_calls);
+}
+
+test "blocking enliven refuses to join an opening dial after runtime retirement" {
+    var f: Fixture = undefined;
+    try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{ .max_attempts = 1 });
+    defer f.stop();
+    try f.enliven();
+    f.runtime.beginRetirement();
+
+    try std.testing.expectError(driver_core.Error.HostClosing, f.runtime.enliven(.{
+        .peer = Fixture.locator(),
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 0), f.resident.dial_starts);
+    try std.testing.expectEqual(@as(usize, 1), f.runtime.core.pending_enliven_count);
+}
+
+test "blocking enliven ignores an unrelated opening dial" {
+    var f: Fixture = undefined;
+    try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{ .max_attempts = 1 });
+    defer f.stop();
+    try f.enlivenOther();
+    refuseDial(&f.resident);
+
+    const hints = [_]model.HintEntry{.{
+        .name = model.transport.hint_alt_locators,
+        .value = .{ .string = "unusable fallback advice" },
+    }};
+    var peer = Fixture.locator();
+    peer.hints = .{ .entries = &hints };
+    // The provider consumes the direct locator without expanding its hints.
+    try std.testing.expectError(error.ConnectionRefused, f.runtime.enliven(.{
+        .peer = peer,
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 1), f.resident.dial_starts);
+    try std.testing.expectEqual(@as(usize, 1), f.runtime.core.pending_enliven_count);
+}
+
 test "an open the provider refuses inside Exec.dial drains once, from the loop already running" {
     var f: Fixture = undefined;
     try f.start(.{ .ms = 10_000 });

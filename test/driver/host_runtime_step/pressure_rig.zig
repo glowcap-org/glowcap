@@ -33,6 +33,8 @@ pub const Spec = struct {
     limit: ?usize = waterline,
     opens_on_read: bool = false,
     blocking: bool = false,
+    /// The carrier verifies the raw partner's durable key.
+    authenticate_partner: bool = false,
     /// The resident lends its received bytes instead of copying them.
     lending: bool = false,
     /// The wire carries one bare frame per packet, with no outer prefix.
@@ -142,6 +144,7 @@ pub const Rig = struct {
 
         rig.partner = try RawPartner.init(allocator, rig.threaded.io(), null, .dialer, Fixture.transport, profile, designator);
         errdefer rig.partner.deinit();
+        if (spec.authenticate_partner) rig.resident.key_seed = RawPartner.default_seed;
         errdefer rig.opening.deinit(allocator);
         errdefer rig.frames.deinit(allocator);
         errdefer rig.packets.deinit(allocator);

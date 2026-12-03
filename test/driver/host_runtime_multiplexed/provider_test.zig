@@ -55,6 +55,43 @@ test "HostRuntime preserves configured and adopted feature vocabulary" {
     try std.testing.expectEqual(features, adopted.opts.features);
 }
 
+test "HostRuntime cannot adopt a byte-fed dial an executor already owns" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+
+    for ([_]bool{ false, true }) |owned_action| {
+        var core = test_host.init(allocator, @as([32]u8, @splat(0x51)), .{ .thread_policy = .unchecked });
+        defer core.deinit();
+        try core.ensureAdvertisedLocator(model.transport.tcp);
+        _ = try core.enlivenSelectOrDial(.{
+            .peer = .hintless(model.transport.tcp, "127.0.0.1:1"),
+            .swissnum = "queued",
+        });
+        try core.checkRuntimeAdoption();
+
+        const action = if (owned_action) (try core.takeAction()).? else earlier: {
+            const borrowed = (try core.nextAction()).?;
+            try std.testing.expect((try core.nextAction()) == null);
+            break :earlier borrowed;
+        };
+        try std.testing.expect(action == .dial);
+        const adoption = driver.HostRuntime.initWithCore(allocator, threaded.io(), &core, .{}, .{
+            .handshake = opts.handshake,
+            .settle = opts.settle,
+        });
+        if (adoption) |result| {
+            var unexpected = result;
+            unexpected.deinit();
+            return error.TestAdoptedExternalDial;
+        } else |err| {
+            try std.testing.expectEqual(error.HostNotQuiescent, err);
+        }
+        try core.dialFailed(action.dial.ticket, action.dial.route_index, .peer_unreachable, "executor stopped");
+        try core.checkRuntimeAdoption();
+    }
+}
+
 test "HostRuntime refuses duplicate provider authority" {
     const allocator = std.testing.allocator;
     var threaded = std.Io.Threaded.init(allocator, .{});

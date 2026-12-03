@@ -198,3 +198,58 @@ test "a frame larger than the write window survives would_block and resumes in o
     serving_joined = true;
     try server_future.await(io);
 }
+
+test "blocking enliven joins a staged dial but refuses an unrelated address fallback" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const EchoServer = @import("echo.zig").EchoServer("from the fallback");
+    var server = try driver.listen(allocator, io, .{ .symbols = &.{.tcp} }, model.transport.tcp, .{ .designator = "127.0.0.1:0" }, .ephemeral, opts);
+    defer server.deinit();
+    const fallback = try server.advertisedLocator();
+    const fallback_uri = try model.uri.writePeer(allocator, fallback);
+    defer allocator.free(fallback_uri);
+
+    var done = std.atomic.Value(bool).init(false);
+    var serving = try io.concurrent(EchoServer.serve, .{ server, &done });
+    var joined = false;
+    errdefer if (!joined) {
+        done.store(true, .release);
+        wait.joinedUnwinding("fallback exporter", serving.await(io));
+    };
+
+    var fake = try FakeResident.init(allocator);
+    defer fake.deinit();
+    fake.fail_dial_transient = 1;
+    var options = opts;
+    options.dial_retry = .{ .max_attempts = 1 };
+    var runtime = try driver.HostRuntime.init(allocator, io, .{}, .ephemeral, options);
+    defer runtime.deinit();
+    _ = try runtime.addResident(model.transport.Known.tcp.metadata(), fake.multiplexedResident());
+    try runtime.core.ensureAdvertisedLocator(model.transport.tcp);
+
+    const hints = [_]model.HintEntry{.{
+        .name = model.transport.hint_alt_locators,
+        .value = .{ .string = fallback_uri },
+    }};
+    const peer: model.PeerLocator = .{
+        .transport = model.transport.tcp,
+        .designator = "127.0.0.1:1",
+        .hints = .{ .entries = &hints },
+    };
+    _ = try runtime.core.enlivenSelectOrDial(.{ .peer = peer, .swissnum = "other" });
+    try std.testing.expectEqual(@as(usize, 1), runtime.core.node.pendingDialCount());
+    try std.testing.expectEqual(@as(usize, 0), runtime.wires.count());
+
+    try std.testing.expectError(driver.Error.FetchBroken, runtime.enliven(.{ .peer = peer, .swissnum = "echo" }));
+    try std.testing.expectEqual(@as(usize, 0), runtime.core.node.pendingDialCount());
+    try std.testing.expectEqual(@as(usize, 0), runtime.core.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 1), runtime.wires.count());
+    try std.testing.expectEqual(@as(usize, 1), fake.conns.count());
+
+    done.store(true, .release);
+    joined = true;
+    try serving.await(io);
+}
