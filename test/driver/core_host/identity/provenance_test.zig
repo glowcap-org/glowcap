@@ -209,5 +209,6 @@ test "partner identity: an iroh relay cannot authenticate another transport's cl
         try std.testing.expectEqualStrings(claimed.designator, identity.designator);
         try std.testing.expectEqual(driver.core.DurableProvenance.unauthenticated, identity.provenance);
         try std.testing.expect(!identity.durableIdentityAuthenticated());
+        try std.testing.expect(try server.concreteEnlivenSession(.hintless("iroh", &relay_key)) == null);
     }
 }

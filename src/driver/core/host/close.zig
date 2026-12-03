@@ -87,9 +87,8 @@ fn startTermination(self: *Host, abort_kind: model.AbortKind, timed_out: bool) v
         .abort_kind = abort_kind,
         .timed_out = timed_out,
     } };
-    // Every in-flight dial vacated one queue slot when its action was
-    // delivered, so its cancellation command can reuse that reserved capacity
-    // without making terminal close fallible.
+    // The Host's action ceiling holds room for every outstanding route's
+    // cancellation, including dials whose callers have already detached.
     var cancellations = self.node.requestDialCancellations();
     while (cancellations.next()) |cancellation|
         self.actions.pushReserved(.{ .cancel_dial = .{
@@ -321,7 +320,7 @@ pub fn sessionCloseActionDelivered(self: *const Host, session: *const HostSessio
 /// Enter terminal session lifecycle through one mutation authority. A normal
 /// terminal path discards a live deadline. Timeout has already replaced that
 /// row with its sticky result and keeps it through release.
-pub fn markSessionTerminating(self: *Host, session: *HostSession) void {
+pub fn markSessionTerminating(self: *Host, session: *HostSession, reason: []const u8) void {
     if (self.publication_lookup) |lookup| lookup.cancel(lookup.context, .{ .origin = .{ .peer = session.peer_handle } });
     if (self.session_close_timing.get(session.peer_handle)) |timing| {
         if (timing == .deadline_ms) {
@@ -330,6 +329,8 @@ pub fn markSessionTerminating(self: *Host, session: *HostSession) void {
         }
     }
     session.control.phase = .terminating;
+    enliven_mod.parking.closeSession(self, session.peer_handle, reason);
+    self.node.retireExporterSelection(session.peer_handle);
     self.finishSessionOpen(session);
 }
 

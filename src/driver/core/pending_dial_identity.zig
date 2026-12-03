@@ -14,11 +14,6 @@ const host_mod = @import("host.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 const HostError = host_mod.HostError;
-const PeerProvenance = host_mod.PeerProvenance;
-
-pub const Completion = struct {
-    provenance: PeerProvenance,
-};
 
 fn requirePhysicalRoute(
     view: engine.Node.PendingDialView,
@@ -34,22 +29,20 @@ fn requirePhysicalRoute(
     }
 }
 
-fn provenanceForView(
+fn verifyRoute(
     view: engine.Node.PendingDialView,
     session: *const HostSession,
     physical_route_required: bool,
-) HostError!PeerProvenance {
-    if (physical_route_required) try requirePhysicalRoute(view, session);
+) HostError!void {
     if (view.demanded_partner_key) |key| {
         const designator = key.toDesignator();
         if (session.served.port.peer.partnerDurableProvenance(designator[0..]) == .authenticated_transport)
-            return .verified;
+            return;
         if (view.authenticated_partner_required)
             return error.PeerIdentityUnverified;
     }
 
     if (!physical_route_required) try requirePhysicalRoute(view, session);
-    return .dial_target;
 }
 
 fn completion(
@@ -58,15 +51,24 @@ fn completion(
     route_index: usize,
     session: *const HostSession,
     physical_route_required: bool,
-) HostError!?Completion {
-    const view = host.pendingDial(ticket, route_index) orelse return null;
-    const result = try provenanceForView(view, session, physical_route_required);
-    return .{ .provenance = result };
+) HostError!bool {
+    const view = host.node.pendingDialForCompletion(ticket, route_index) orelse return false;
+    if (physical_route_required) {
+        if (view.opening_peer) |opening| {
+            if (opening != session.peer_handle) return error.PeerIdentityMismatch;
+        }
+        try requirePhysicalRoute(view, session);
+    }
+    if (!session.sessionOpen()) return error.HandshakeIncomplete;
+    try verifyRoute(view, session, physical_route_required);
+    return true;
 }
 
 pub fn selectedSessionSatisfies(host: *const Host, ticket: engine.Node.PendingId, route_index: usize, session: *const HostSession) bool {
-    // tolerant: each refusal is an identity or route mismatch, which is this answer's no.
-    return (completion(host, ticket, route_index, session, false) catch return false) != null;
+    const view = host.pendingDial(ticket, route_index) orelse return false;
+    // tolerant: a session unable to complete this route is not a candidate.
+    verifyRoute(view, session, false) catch return false;
+    return session.sessionOpen();
 }
 
 pub fn requireDialed(
@@ -74,7 +76,7 @@ pub fn requireDialed(
     ticket: engine.Node.PendingId,
     route_index: usize,
     session: *const HostSession,
-) HostError!?Completion {
+) HostError!bool {
     return completion(host, ticket, route_index, session, true);
 }
 
@@ -83,6 +85,6 @@ pub fn requireSelected(
     ticket: engine.Node.PendingId,
     route_index: usize,
     session: *const HostSession,
-) HostError!?Completion {
+) HostError!bool {
     return completion(host, ticket, route_index, session, false);
 }

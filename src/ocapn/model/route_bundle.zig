@@ -282,7 +282,8 @@ fn appendUriList(
     }
 }
 
-fn identityForLocator(allocator: std.mem.Allocator, locator: model.PeerLocator) Error![]u8 {
+/// Render the canonical identity shared by route bundles and pending-dial lookup.
+pub fn identityForLocator(allocator: std.mem.Allocator, locator: model.PeerLocator) Error![]u8 {
     return model.uri.writePeer(allocator, locator.bare()) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.UnparseableLocator,
@@ -433,7 +434,7 @@ fn fromIdLocatorWithPathSet(
     };
     if (paths.items.len > max_route_list_count) return error.UnparseableLocator;
 
-    const identity = try identityForLocator(allocator, locator.bare());
+    const identity = try identityForLocator(allocator, locator);
     errdefer allocator.free(identity);
     return .{
         .source = .id,

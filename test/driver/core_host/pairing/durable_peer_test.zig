@@ -110,6 +110,18 @@ fn expectFreshKeyCrossedPair(transport: []const u8, proof: CrossedPairProof, del
         const b_next = b_hellos[if (options.b_dialed_first) 1 - index else index];
         try deliver(delivery, &a, a_next.session, a_next.frame);
         try deliver(delivery, &b, b_next.session, b_next.frame);
+        if (index == 0 and proof == .authenticated_channel and !options.a_dialed_first) {
+            try std.testing.expect(a_accept.sessionOpen());
+            try std.testing.expect(!a_dialed.sessionOpen());
+            try std.testing.expect(a.dialedSessionFor(transport, &b_designator) == a_dialed);
+            _ = try a.enlivenSelectOrDial(.{
+                .peer = .hintless(transport, &b_designator),
+                .swissnum = "from-accepted",
+            });
+            var fetch = (try a_accept.takeOutbound()) orelse return error.MissingAcceptedFetch;
+            fetch.deinit();
+            try std.testing.expectEqual(@as(usize, 0), a.node.pendingDialCount());
+        }
     }
 
     switch (proof) {
@@ -235,4 +247,39 @@ test "session identity: authenticated crossed pairs converge across fresh keys" 
                         .b_dialed_first = b_dialed_first,
                     });
                 };
+}
+
+test "session identity: a proved accepted channel serves a peer beside an unproved open dial" {
+    const allocator = std.testing.allocator;
+    const client_seed = @as([32]u8, @splat(31));
+    const server_seed = @as([32]u8, @splat(32));
+    const options = Host.Options.init(.unchecked, frame_cap);
+    var client = test_host.init(allocator, client_seed, options);
+    defer client.deinit();
+    var server = test_host.init(allocator, server_seed, options);
+    defer server.deinit();
+    const client_key = harness.keyedDesignator(client_seed);
+    const server_key = harness.keyedDesignator(server_seed);
+    const transport = model.transport.iroh;
+    const target = model.PeerLocator.hintless(transport, &server_key);
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    try client.ensureAdvertisedLocator(transport);
+    const dialed = try client.openDialedLocator(target);
+    const accepted = try publishAndOpenAccepted(&server, transport, &server_key, &.{});
+    const direct = harness.Pair{ .ah = &client, .a = dialed, .bh = &server, .b = accepted };
+    try pumpToQuiescence(allocator, &.{ &client, &server }, &.{direct}, &dials);
+
+    const incoming = try client.openAcceptedAdvertised(transport);
+    const reverse_dial = try server.openDialedLocator(.hintless(transport, &client_key));
+    try client.bindVerifiedChannelKey(incoming, &server_key);
+    try server.bindVerifiedChannelKey(reverse_dial, &client_key);
+    const reverse = harness.Pair{ .ah = &client, .a = incoming, .bh = &server, .b = reverse_dial };
+    try pumpToQuiescence(allocator, &.{ &client, &server }, &.{ direct, reverse }, &dials);
+
+    try std.testing.expect(dialed.sessionOpen() and incoming.sessionOpen());
+    const observation = try client.enlivenCapability(allocator, .{ .peer = target, .swissnum = "root" });
+    defer observation.deinit();
+    try std.testing.expectEqual(incoming.peer_handle, observation.fetchPeer().?);
 }

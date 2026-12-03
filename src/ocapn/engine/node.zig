@@ -327,6 +327,7 @@ pub const Node = struct {
     pub const ensureAdvertisedLocator = locator_catalog.ensureAdvertisedLocator;
     pub const removeAdvertisedLocator = locator_catalog.removeAdvertisedLocator;
     pub const selectAdvertisedLocator = locator_catalog.selectAdvertisedLocator;
+    pub const clearAdvertisedSelection = locator_catalog.clearAdvertisedSelection;
     pub const advertisedLocator = locator_catalog.advertisedLocator;
     pub const acceptableLocator = locator_catalog.acceptableLocator;
 
@@ -497,6 +498,8 @@ pub const Node = struct {
     pub const Action = node_actions.Action;
 
     pub const pendingDial = redeem_dials.pendingDial;
+    pub const pendingDialForCompletion = redeem_dials.pendingDialForCompletion;
+    pub const pendingDialForOpen = redeem_dials.pendingDialForOpen;
     pub const parseIdSturdyrefLocator = id_route.parseSturdyrefLocator;
 
     /// The durable key an `id` locator designates, refusing one that
@@ -509,6 +512,10 @@ pub const Node = struct {
     pub const rollbackDialEffect = redeem_dials.rollbackEffect;
     pub const requestDialCancellations = redeem_dials.requestCancellations;
     pub const pendingDialCount = redeem_dials.count;
+    pub const pendingDialCancellationCapacity = redeem_dials.cancellationCapacity;
+    pub const existingConcreteRoute = dial_staging.existingConcreteRoute;
+    pub const recordDialOpening = dial_staging.recordDialOpening;
+    pub const openingPeersForTarget = dial_staging.openingPeersForTarget;
     pub const hasInFlightDialEffect = redeem_dials.hasInFlightDialEffect;
 
     pub const pendingGiftEffects = gift_tickets.count;
@@ -541,12 +548,14 @@ pub const Node = struct {
     pub const acceptInlineGive = redeem_dial_admission.acceptInlineGive;
     pub const stageDial = dial_staging.stage;
     pub const prepareDialLocator = dial_staging.prepareDialLocator;
+    pub const prepareExistingDialLocator = dial_staging.prepareExistingDialLocator;
     pub const prepareIdRouteBundle = dial_staging.prepareIdRouteBundle;
     pub const exporterDialed = redeem_dials.exporterDialed;
     pub const exporterSelected = redeem_dials.exporterSelected;
     pub const ExporterCompletion = redeem_dials.ExporterCompletion;
     pub const exporterCompleted = redeem_dials.exporterCompleted;
     pub const exporterApplicationOwned = redeem_dials.exporterApplicationOwned;
+    pub const retireExporterSelection = redeem_dials.retireExporterSelection;
     pub const claimExporterRetirement = redeem_dials.claimExporterRetirement;
     pub const dialFailed = redeem_dials.failed;
     pub const RedeemOutcome = redeem_withdrawals.Outcome;
@@ -554,6 +563,8 @@ pub const Node = struct {
 
     pub const setExporterLocation = gift_recipe.set;
     pub const replaceDiscoveredExporterLocation = gift_recipe.replaceDiscovered;
+    pub const prepareDiscoveredExporterLocation = gift_recipe.prepareDiscovered;
+    pub const installDiscoveredExporterLocation = gift_recipe.installDiscovered;
 
     pub const proxyForeignPromiseFulfill = proxy_admission.foreignPromiseFulfill;
 

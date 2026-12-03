@@ -98,7 +98,7 @@ test "the sweep's resume of an incomplete tail under a deferred read queues noth
     _ = try rig.stepQuiet();
     try std.testing.expect(!wire.link.read_deferred);
     try std.testing.expectEqual(@as(usize, 5), session.feed_tail.len);
-    try std.testing.expect(!session.feed_resume_pending);
+    try std.testing.expect(!session.flow.feed_resume_pending);
     try std.testing.expect(try rig.quiet());
     try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
 }

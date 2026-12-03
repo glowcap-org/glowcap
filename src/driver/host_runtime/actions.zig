@@ -350,7 +350,7 @@ fn answerDial(self: *HostRuntime, ticket: engine.Node.PendingId, route_index: us
         // core action's retry owner re-runs it once memory is due.
         if (err == error.OutOfMemory) return err;
         const failure = self.operationFailure(err);
-        try self.core.dialFailed(ticket, route_index, failure.routeFailure(), failure.chain.primaryName());
+        try self.core.dialFailedWithZigError(ticket, route_index, failure.routeFailure(), failure.chain.primaryName(), failure.chain.cause);
         return;
     };
 }

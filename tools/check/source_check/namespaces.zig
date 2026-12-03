@@ -186,6 +186,12 @@ const registered = [_]Table{
         .epoch = "Monotonic; a row retires when its vow settles.",
     },
     .{
+        .file = "driver/core/host.zig",
+        .name = "pending_enliven_vows",
+        .owner = "Only public vow ids minted by the containing Host from its vow_ids counter.",
+        .epoch = "Ids are monotonic and never reused. Each index entry retires with its parked waiter before release or transfer to a session.",
+    },
+    .{
         .file = "actors/vat/mod.zig",
         .name = "actors",
         .owner = "Actor ids one vat mints; the table is per vat.",
