@@ -160,6 +160,37 @@ Deno.test("closing RtcPeer stops queued candidates before they reach RTCPeerConn
 	}
 });
 
+Deno.test("late browser events leave a closed peer sealed", async () => {
+	const fake = installFakePeerConnection(() => Promise.resolve());
+	try {
+		const peer = new RtcPeer({ offerer: false });
+		const connection = fake.instance();
+		const remote = rejectionOf(peer.setRemoteOffer("offer"));
+		const local = rejectionOf(peer.createAnswer());
+		const reason = new Error("peer closed");
+		peer.close(reason);
+		const browserError = new Error("remote description did not install");
+		connection.failRemoteDescription(browserError);
+		assertDeepEquals(await remote, browserError);
+		assertDeepEquals(await local, reason);
+
+		const signaled: RTCIceCandidateInit[] = [];
+		peer.onLocalCandidate((candidate) => signaled.push(candidate));
+		connection.emitLocalCandidate("late candidate");
+		const channel = fakeChannel();
+		let closed = false;
+		channel.close = () => {
+			closed = true;
+		};
+		connection.emitDataChannel(channel);
+		assertDeepEquals({ signaled, closed }, { signaled: [], closed: true });
+		assertDeepEquals(await rejectionOf(peer.addRemoteCandidate({ candidate: "late" })), reason);
+		assertDeepEquals(connection.calls, ["set remote", "create answer", "close"]);
+	} finally {
+		fake.restore();
+	}
+});
+
 Deno.test("RtcPeer refuses oversized remote-candidate text before retaining it", async () => {
 	const fake = installFakePeerConnection(() => Promise.resolve());
 	try {
