@@ -196,7 +196,7 @@ export function Stream(
 			// on the phone's page scroll, so a second pass on the next frame actually
 			// reaches the end instead of falling a screen short.
 			if (saved === undefined) requestAnimationFrame(() => keepLatestInView(true));
-		} else if (count !== seen.current.count && (pinned.current || mine)) {
+		} else if (pinned.current || (count !== seen.current.count && mine)) {
 			toEnd(e);
 		}
 		seen.current = { key, count };

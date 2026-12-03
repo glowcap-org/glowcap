@@ -138,7 +138,7 @@ pub fn arguments<E: Encoder>(notice: &Notice, e: &mut E) -> Result<Vec<E::Value>
 			);
 			out.push(e.text(nick.clone()));
 		}
-		Notice::Offline { names, .. } => {
+		Notice::Offline { names, .. } | Notice::OfflineRoster(names) => {
 			out.push(e.text(ROOM.into()));
 			out.push(e.text(notice.said().into_owned()));
 			out.push(e.text(crate::protocol_data::OFFLINE.into()));

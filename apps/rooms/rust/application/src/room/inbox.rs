@@ -19,7 +19,7 @@ pub use crate::protocol_data::{
 };
 /// The sender name of a line the room itself says: an announcement, never a
 /// member's message, and drawn as a system line.
-pub const MAX_NICK: usize = 32;
+pub const MAX_NICK: usize = crate::protocol_data::MAX_MEMBER_NAME_UTF16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
 	Method,
@@ -42,7 +42,7 @@ impl core::fmt::Display for Refusal {
 	}
 }
 impl core::error::Error for Refusal {}
-pub const ROOM_MENTIONS: &[&str] = &["here", "room", "channel", "everyone", "all"];
+pub const ROOM_MENTIONS: &[&str] = crate::protocol_data::RESERVED_MEMBER_NAMES;
 pub fn addresses_everyone(name: &str) -> bool {
 	ROOM_MENTIONS.iter().any(|reserved| name.eq_ignore_ascii_case(reserved))
 }
@@ -209,8 +209,10 @@ pub fn read<'a, A: AttachmentArgument>(verb: &str, args: &'a [A]) -> Result<Noti
 			let marker = LineMarker::read(args);
 			let (attachments, extension) = attachment::read_prefix_with_end(args, if marker.is_some() { 4 } else { 2 });
 			let mut previews = crate::open_graph::Selection::read_suffix(text, args, extension);
-			// Correlation is a bounded suffix after previews, outside file parsing.
+			// Only a line's preview envelope can carry a correlation suffix.
+			// Room facts and roster names may include the same words.
 			if args.len() == extension + 4
+				&& args.get(extension).and_then(ArgumentView::text) == Some(crate::open_graph::WIRE_TAG)
 				&& args.get(extension + 2).and_then(ArgumentView::text) == Some(super::correlation::TAG)
 				&& let Some(operation) = args
 					.get(extension + 3)
@@ -235,6 +237,20 @@ pub fn read<'a, A: AttachmentArgument>(verb: &str, args: &'a [A]) -> Result<Noti
 #[cfg(test)]
 mod tests {
 	use super::nick_refusal;
+
+	#[test]
+	fn malformed_presence_keeps_the_rooms_words() {
+		use crate::room::test_value::Value;
+
+		for tag in ["join", "leave", "offline"] {
+			let args = ["room", "An update from the room", tag, ""].map(|part| Value::Text(part.into()));
+			let super::Notice::Line(line) = super::read(super::NOTIFY, &args).unwrap() else {
+				panic!("expected a readable line");
+			};
+			assert_eq!(line.text, "An update from the room");
+			assert!(line.presence().is_none());
+		}
+	}
 
 	#[test]
 	fn a_name_with_a_control_or_direction_character_is_refused() {

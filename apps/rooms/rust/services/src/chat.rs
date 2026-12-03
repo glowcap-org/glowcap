@@ -1,7 +1,10 @@
 //! Interactive host Rooms application over the shared typed clients.
 mod terminal;
 use glowcap::{PendingWork, Runtime, RuntimeConfig};
-use rooms_application::directory::{Event, RoomChange, RoomInfo};
+use rooms_application::{
+	directory::{Event, RoomChange, RoomInfo},
+	room::inbox::{Message, ROOM, metadata::Presence},
+};
 use rooms_glowcap::client::{
 	Client,
 	directory::Directory,
@@ -18,10 +21,34 @@ pub const HELP: &str = "usage: rooms-chat <locator> <room> <nick>\n\nLocator: ho
 /// line and never begins as a line of its own.
 fn peer_line(from: &str, text: &str) -> String {
 	let text = text.replace('\n', "\n  | ");
-	if from == rooms_application::room::inbox::ROOM {
+	if from == ROOM {
 		format!("* {text}")
 	} else {
 		format!("{}: {text}", terminal::one_line(from))
+	}
+}
+
+fn received_lines<C>(message: &Message<String, C>) -> impl Iterator<Item = String> + '_ {
+	let state_only = message.text.is_empty() && message.from == ROOM && message.marker.is_none();
+	let line = (!state_only).then(|| peer_line(&message.from, &message.text));
+	let offline = match message.presence() {
+		Some(Presence::Offline { names }) if state_only => names.as_slice(),
+		_ => &[],
+	};
+	// This client has no member list. Keep all names readable while bounding
+	// each record, since escaping a name can expand it.
+	line.into_iter().chain(offline.chunks(32).map(|names| {
+		let names = names.iter().map(|name| roster_name(name)).collect::<Vec<_>>();
+		format!("* Offline: {}", names.join(", "))
+	}))
+}
+
+fn roster_name(name: &str) -> String {
+	let shown = terminal::one_line(name);
+	if name.chars().any(|c| c.is_whitespace() || matches!(c, ',' | '"' | '\\')) {
+		format!("{shown:?}")
+	} else {
+		shown
 	}
 }
 
@@ -166,7 +193,9 @@ impl Chat {
 				} => match next {
 					Ok(Some(message)) => {
 						// Control bytes in peer text must not become terminal escape sequences.
-						terminal.print(peer_line(&message.from, &message.text)).await?;
+						for line in received_lines(&message) {
+							terminal.print(line).await?;
+						}
 					}
 					Ok(None) => { self.messages = None; terminal.print("* room membership ended".into()).await?; }
 					Err(error) => { self.messages = None; terminal.print(error_line(&format!("message stream: {error}"))).await?; }
@@ -312,6 +341,48 @@ mod tests {
 		assert_eq!(shown.lines().count(), 3);
 		assert_eq!(peer_line("room", "a\nb"), "* a\n  | b");
 		assert_eq!(peer_line("Bob", "one line"), "Bob: one line");
+	}
+
+	#[test]
+	fn the_largest_offline_roster_fits_in_bounded_terminal_records() {
+		use rooms_application::{
+			room::inbox::metadata::{Metadata, Presence},
+			server::rooms::MAX_ROOM_OFFLINE,
+		};
+		let name = "\u{202e}".repeat(32);
+		let message: super::Message<String, ()> = super::Message {
+			from: super::ROOM.into(),
+			text: String::new(),
+			metadata: Some(Metadata::Presence(Presence::Offline {
+				names: vec![name.clone(); MAX_ROOM_OFFLINE],
+			})),
+			marker: None,
+			previews: Default::default(),
+			attachments: Vec::new(),
+		};
+		let display_name = one_line(&name);
+		let mut shown = 0;
+		for line in super::received_lines(&message) {
+			let record = escaped(&line).expect("offline roster record fits");
+			shown += record
+				.strip_prefix("* Offline: ")
+				.unwrap()
+				.split(", ")
+				.inspect(|shown| assert_eq!(*shown, display_name))
+				.count();
+		}
+		assert_eq!(shown, MAX_ROOM_OFFLINE);
+	}
+
+	#[test]
+	fn punctuation_and_whitespace_inside_a_nickname_stay_with_that_member() {
+		assert_eq!(super::roster_name("Ada, Bo"), r#""Ada, Bo""#);
+		assert_eq!(super::roster_name(r#"Ada "Bo""#), r#""Ada \"Bo\"""#);
+		assert_eq!(super::roster_name(" "), r#"" ""#);
+		assert_eq!(
+			[super::roster_name("Ada"), super::roster_name("Bo")].join(", "),
+			"Ada, Bo"
+		);
 	}
 
 	#[test]

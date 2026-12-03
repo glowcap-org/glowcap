@@ -25,6 +25,7 @@ OCapN wire, the room cannot tell which language a member is written in.
 from __future__ import annotations
 
 import asyncio
+import json
 import pathlib
 import sys
 
@@ -68,13 +69,17 @@ async def run_client(locator: str, room_name: str, nick: str, line: str, roster:
     posted = False
     try:
         async for message in room:
-            print(f"[{nick}] {message.sender}: {message.text}", flush=True)
+            if not message.system or message.text:
+                print(f"[{nick}] {message.sender}: {message.text}", flush=True)
             if message.presence is not None:
                 # Membership arrives as structure. Only an arrival or a departure
                 # moves a member in or out; the other tails are facts about a
                 # member who is still here.
                 if message.presence.effect == DEPART:
                     present.difference_update(message.presence.names)
+                    if message.presence.kind == "offline" and not message.text:
+                        for name in message.presence.names:
+                            print(f"[{nick}] Offline: {json.dumps(name, ensure_ascii=False)}", flush=True)
                 elif message.presence.effect == ARRIVE:
                     present.update(message.presence.names)
             elif not message.system:

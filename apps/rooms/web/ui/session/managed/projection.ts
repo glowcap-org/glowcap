@@ -383,6 +383,7 @@ export class ManagedProjection {
 	 * reading, so it changes what the page knows and draws nothing that was
 	 * only true at the time. */
 	activity(page: ActivityPage, replayed: boolean): void {
+		if (page.gap || page.unavailable) this.#lines.activityGap();
 		if (!replayed) this.#rosters.caughtUp();
 		const event = page.event;
 		if (event == null) return;
@@ -453,6 +454,7 @@ export class ManagedProjection {
 			return;
 		}
 		if (notice.kind === "ended") {
+			this.#lines.endPresenceMoment(conversation.key);
 			// A room an operator removed says why after its failure code. The page
 			// shows the sentence, as it shows a plain reason such as a removal.
 			const said = notice.reason ?? managedText.membershipEnded;
@@ -512,6 +514,7 @@ export class ManagedProjection {
 			history: notice.history ?? null,
 			system: event.target.kind === "room" && notice.from === ROOM_SENDER,
 			presence: notice.metadata?.presence,
+			presenceMoment: notice.metadata?.presenceMoment,
 			facts: notice.metadata?.facts,
 			operation: notice.metadata?.operation ?? undefined,
 			previewUrls: notice.previewUrls ?? [],

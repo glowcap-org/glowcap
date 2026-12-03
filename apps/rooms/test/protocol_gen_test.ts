@@ -28,6 +28,7 @@ function sample(field: gen.Field): Argument {
 		case "string":
 			return "";
 		case "text":
+		case "member-name":
 			return "ada";
 		case "natural":
 			return 1;

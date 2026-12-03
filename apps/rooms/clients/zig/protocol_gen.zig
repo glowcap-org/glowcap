@@ -10,6 +10,8 @@ pub const Ty = enum {
     string,
     /// A nonempty string.
     text,
+    /// One name that Rooms can admit to membership.
+    member_name,
     /// A non-negative integer.
     natural,
     boolean,
@@ -166,7 +168,7 @@ pub const line_trailing = [_]Field{
 
 /// After a join or leave tag: the member.
 pub const named_trailing = [_]Field{
-    .{ .name = "name", .ty = .text, .nullable = false, .values = &.{} },
+    .{ .name = "name", .ty = .member_name, .nullable = false, .values = &.{} },
 };
 
 /// After the typing tag: the member and whether they are typing.
@@ -214,7 +216,7 @@ pub const room_tails = [_]RoomTail{
     .{ .tag = "roster", .trailing = &.{}, .rest = .text, .sender = .room, .text = .any, .effect = .arrive },
     .{ .tag = "join", .trailing = &named_trailing, .rest = null, .sender = .room, .text = .any, .effect = .arrive },
     .{ .tag = "leave", .trailing = &named_trailing, .rest = null, .sender = .room, .text = .any, .effect = .depart },
-    .{ .tag = "offline", .trailing = &.{}, .rest = .text, .sender = .room, .text = .any, .effect = .depart },
+    .{ .tag = "offline", .trailing = &.{}, .rest = .member_name, .sender = .room, .text = .any, .effect = .depart },
     .{ .tag = "typing", .trailing = &typing_trailing, .rest = null, .sender = .room, .text = .empty, .effect = .stay },
     .{ .tag = "away", .trailing = &away_trailing, .rest = null, .sender = .room, .text = .any, .effect = .stay },
     .{ .tag = "profiles", .trailing = &.{}, .rest = .string, .sender = .room, .text = .empty, .effect = .stay },
@@ -222,6 +224,10 @@ pub const room_tails = [_]RoomTail{
     .{ .tag = "seat", .trailing = &seat_trailing, .rest = null, .sender = .room, .text = .any, .effect = .stay },
     .{ .tag = "membershipEnded", .trailing = &.{}, .rest = null, .sender = .room, .text = .nonempty, .effect = null },
 };
+
+pub const max_member_name_utf16: usize = 32;
+pub const max_room_offline: usize = 256;
+pub const reserved_member_names = [_][]const u8{ "here", "room", "channel", "everyone", "all" };
 
 /// The text form of a registration id: its length, where the dashes sit, and
 /// the version and variant characters admitted (the variant without regard to

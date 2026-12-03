@@ -29,6 +29,7 @@
 ;; the URL unset it holds no publishing socket and sends nothing.
 
 (require goblins
+         "rooms-chat-output.rkt"
          "rooms-client.rkt"
          "trace-publish.rkt"
          racket/async-channel
@@ -88,8 +89,10 @@
 
    (define inbox
      (spawn-inbox
-      (lambda (from text _presence)
-        (printf "~a <- ~a: ~a~n" nick from text)
+      (lambda (from text presence)
+        (if (and (equal? from "room") (equal? text ""))
+            (print-line from text presence)
+            (printf "~a <- ~a: ~a~n" nick from text))
         (when (if expect-from
                   (string=? from expect-from)
                   (and (string=? from nick) (string=? text line)))

@@ -30,6 +30,9 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 	events: Weak<Activity<P>>,
 	lines: Rc<LineReceiver<P>>,
 ) -> MembershipReceiver {
+	// This receiver belongs to one membership. Keep the room's choice on
+	// each presence notice so it survives the loss of older journal entries.
+	let mut presence_moments = false;
 	Box::new(move |event| match event {
 		MembershipEvent::DirectorySnapshot { snapshot, origin } => {
 			events.upgrade().ok_or("Session activity has closed")?.push(Event {
@@ -72,6 +75,7 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 			let mut files = Vec::new();
 			let mut recorded = None;
 			let mut mentions = Mentions::default();
+			let mut advertised_presence_moments = None;
 			let notice = match &target {
 				MembershipTarget::Discovery(_) => return Err("discovery needs its observation consumer".into()),
 				MembershipTarget::Directory(_) => {
@@ -129,8 +133,16 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 							)
 						});
 						let metadata = match &line.metadata {
+							Some(inbox::metadata::Metadata::Presence(value)) if presence_moments => {
+								json!({"presence":value, "presenceMoment":true})
+							}
 							Some(inbox::metadata::Metadata::Presence(value)) => json!({"presence":value}),
-							Some(inbox::metadata::Metadata::Facts(value)) => json!({"facts":value}),
+							Some(inbox::metadata::Metadata::Facts(value)) => {
+								if let Some(carries) = value.carries {
+									advertised_presence_moments = Some(carries.presence_moments);
+								}
+								json!({"facts":value})
+							}
 							Some(inbox::metadata::Metadata::Operation(value)) => json!({"operation":value}),
 							Some(inbox::metadata::Metadata::Receipt(value)) => json!({"receipt":value.to_string()}),
 							None => json!(null),
@@ -169,6 +181,9 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 				line: None,
 				charge: None,
 			})?;
+			if let Some(advertised) = advertised_presence_moments {
+				presence_moments = advertised;
+			}
 			Ok(Argument::Void)
 		}
 		MembershipEvent::Direct {

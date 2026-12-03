@@ -203,6 +203,7 @@ pub fn register(
         "conformance/goblins-peer/racket/trace-publish.rkt",
         "conformance/goblins-peer/racket/iroh-netlayer.rkt",
         "conformance/goblins-peer/racket/rooms-client.rkt",
+        "conformance/goblins-peer/racket/rooms-chat-output.rkt",
         "conformance/goblins-peer/racket/rooms-dm.rkt",
         "bindings/racket/private/callback.rkt",
         "bindings/racket/private/gc.rkt",

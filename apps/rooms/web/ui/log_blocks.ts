@@ -9,9 +9,9 @@
 // the store and rides on the line as a field.
 
 import { type ChatItem, type Item, silencedByIgnore } from "./conversation.ts";
-import { dayKey, dayLabel, fmtTime, GROUP_WINDOW_MS } from "./text.ts";
+import { dayLabel, fmtTime, GROUP_WINDOW_MS } from "./text.ts";
 import { onlyYou } from "../../lib/text/conversation.ts";
-import { logActionLine, logNoticeLine } from "../../lib/text/log.ts";
+import { dayKey, logActionLine, logNoticeLine } from "../../lib/text/log.ts";
 
 /** A run of lines from one speaker, as the log groups them. */
 export interface Group {
@@ -30,7 +30,11 @@ export interface Group {
 	showTime: boolean;
 }
 
-type SysLine = { key: string; text: string };
+export type SysLine = {
+	key: string;
+	text: string;
+	presence?: Extract<Item, { kind: "sys" }>["presence"];
+};
 
 export type Block =
 	| { kind: "day"; key: string; label: string }
@@ -67,6 +71,7 @@ export function blocksOf(history: readonly Item[], rule: number | null, ignored:
 
 	const intoSpan = (className: string, who: string | undefined, item: Item & { text: string }) => {
 		const line: SysLine = { key: "b-" + item.id, text: item.text };
+		if (item.kind === "sys" && item.presence != null) line.presence = item.presence;
 		if (span !== null && span.className === className) {
 			span.lines.push(line);
 			return;

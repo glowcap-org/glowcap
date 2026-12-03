@@ -10,7 +10,7 @@ import type { SendControlPolicy } from "../send_controls.ts";
 import { MessageGroup } from "./Message.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { type Block, blocksOf } from "../log_blocks.ts";
+import { type Block, blocksOf, type SysLine } from "../log_blocks.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../icons.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
@@ -62,6 +62,22 @@ function introBody(conv: Conv, dirs: ReadonlyMap<DirId, DirView>): string {
 	return conv.line === "live" ? conversationLiveDirect : conversationPendingDirect;
 }
 
+function sysLine(line: SysLine) {
+	if (line.presence == null) return <span key={line.key} className="sys-line">{line.text}</span>;
+	const live = line.presence.replayed ? "off" : undefined;
+	const details = line.presence.details;
+	return (
+		<div key={line.key} className="sys-line" aria-live={live} aria-atomic={details == null ? true : undefined}>
+			{details == null ? line.text : (
+				<details>
+					<summary aria-atomic="true">{line.text}</summary>
+					<div aria-live="off">{details}</div>
+				</details>
+			)}
+		</div>
+	);
+}
+
 function drawBlock(
 	block: Block,
 	nick: string,
@@ -108,8 +124,7 @@ function drawBlock(
 						<div className="sys-aside">
 							<span className="aside-mark" aria-hidden="true">{block.who}</span>
 							<div className="sys-run">
-								{block.lines.map((line) => <span key={line.key} className="sys-line">{line.text}
-								</span>)}
+								{block.lines.map(sysLine)}
 							</div>
 						</div>
 					</div>
@@ -117,7 +132,7 @@ function drawBlock(
 				: (
 					<div key={block.key} className={block.className}>
 						<div className="sys-run">
-							{block.lines.map((line) => <span key={line.key} className="sys-line">{line.text}</span>)}
+							{block.lines.map(sysLine)}
 						</div>
 					</div>
 				);

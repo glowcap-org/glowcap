@@ -138,7 +138,17 @@ fn textOf(args: []const driver.Value) []const u8 {
 
 /// Print one notified line, then fold it into the roster state.
 fn applyNotify(state: *State, args: []const driver.Value) !void {
-    std.debug.print("[{s}] {s}: {s}\n", .{ state.nick, senderOf(args), textOf(args) });
+    const sender = senderOf(args);
+    const text = textOf(args);
+    if (!std.mem.eql(u8, sender, proto.room_sender) or text.len != 0)
+        std.debug.print("[{s}] {s}: {s}\n", .{ state.nick, sender, text })
+    else if (wire.presenceTail(sender, text, args)) |tail| {
+        if (std.mem.eql(u8, tail.tag, "offline")) {
+            for (args[3..]) |name| {
+                std.debug.print("[{s}] Offline: {f}\n", .{ state.nick, std.json.fmt(name.string, .{}) });
+            }
+        }
+    }
     return readNotify(state, args);
 }
 

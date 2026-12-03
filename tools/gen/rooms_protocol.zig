@@ -38,6 +38,8 @@ pub const Ty = enum {
     string,
     /// A nonempty string.
     text,
+    /// One name that Rooms can admit to membership.
+    member_name,
     /// A non-negative integer.
     natural,
     boolean,
@@ -55,6 +57,7 @@ pub const Ty = enum {
     pub fn wireName(self: Ty) []const u8 {
         return switch (self) {
             .registration_id => "registration-id",
+            .member_name => "member-name",
             else => @tagName(self),
         };
     }
@@ -387,7 +390,7 @@ const subscribe_answer_fields = [_]Field{
 };
 
 const line_trailing = [_]Field{.{ .name = "id", .ty = .natural }};
-const named_trailing = [_]Field{name_field};
+const named_trailing = [_]Field{.{ .name = "name", .ty = .member_name }};
 const typing_trailing = [_]Field{ name_field, .{ .name = "on", .ty = .boolean } };
 const away_trailing = [_]Field{ name_field, .{ .name = "reason", .ty = .string } };
 const profile_trailing = [_]Field{ name_field, .{ .name = "memberKind", .ty = .string }, .{ .name = "about", .ty = .string } };
@@ -523,7 +526,7 @@ pub const room_tails = [_]RoomTail{
     .{ .tag = Token.roster.wire(), .rest = .text, .sender = .room, .text = .any, .effect = .arrive },
     .{ .tag = Token.join.wire(), .trailing = .named_trailing, .sender = .room, .text = .any, .effect = .arrive },
     .{ .tag = Token.leave.wire(), .trailing = .named_trailing, .sender = .room, .text = .any, .effect = .depart },
-    .{ .tag = Token.offline.wire(), .rest = .text, .sender = .room, .text = .any, .effect = .depart },
+    .{ .tag = Token.offline.wire(), .rest = .member_name, .sender = .room, .text = .any, .effect = .depart },
     .{ .tag = Token.typing.wire(), .trailing = .typing_trailing, .sender = .room, .text = .empty, .effect = .stay },
     .{ .tag = Token.away.wire(), .trailing = .away_trailing, .sender = .room, .text = .any, .effect = .stay },
     .{ .tag = Token.profiles.wire(), .rest = .string, .sender = .room, .text = .empty, .effect = .stay },
@@ -532,48 +535,13 @@ pub const room_tails = [_]RoomTail{
     .{ .tag = membership_ended, .sender = .room, .text = .nonempty },
 };
 
-/// The text form of a directory-issued registration id: RFC 4122 text, any
-/// case, with the version nibble and the variant nibble the server mints.
-pub const registration_id = struct {
-    pub const length: usize = 36;
-    pub const dashes = [_]usize{ 8, 13, 18, 23 };
-    pub const version_at: usize = 14;
-    pub const versions = "12345678";
-    pub const variant_at: usize = 19;
-    pub const variants = "89ab";
+pub const registration_id = @import("rooms_protocol/registration_id.zig");
 
-    fn isDash(at: usize) bool {
-        return std.mem.findScalar(usize, &dashes, at) != null;
-    }
-
-    fn isHex(at: usize) bool {
-        return !isDash(at) and at != version_at and at != variant_at;
-    }
-
-    /// The same form as one regular expression over lowercase hex. The reader
-    /// applies its language's case-insensitive flag.
-    pub fn writePattern(out: *std.ArrayList(u8), gpa: std.mem.Allocator) !void {
-        try out.append(gpa, '^');
-        var at: usize = 0;
-        while (at < length) {
-            if (isDash(at)) {
-                try out.append(gpa, '-');
-                at += 1;
-            } else if (at == version_at) {
-                try out.print(gpa, "[{s}]", .{versions});
-                at += 1;
-            } else if (at == variant_at) {
-                try out.print(gpa, "[{s}]", .{variants});
-                at += 1;
-            } else {
-                var run: usize = 0;
-                while (at + run < length and isHex(at + run)) run += 1;
-                try out.print(gpa, "[0-9a-f]{{{d}}}", .{run});
-                at += run;
-            }
-        }
-        try out.append(gpa, '$');
-    }
+/// Member names and the bounded list a room sends in one offline notice.
+pub const member_name = struct {
+    pub const utf16_limit = 32;
+    pub const batch_limit = 256;
+    pub const reserved = [_][]const u8{ "here", "room", "channel", "everyone", "all" };
 };
 
 /// The common header every generated module opens with, behind that
@@ -623,16 +591,6 @@ pub fn verbsOn(comptime target: Verb.Target) []const Verb {
             break :blk out;
         };
     }.picked;
-}
-
-test "the registration id form composes into the pattern every reader held" {
-    var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(std.testing.allocator);
-    try registration_id.writePattern(&out, std.testing.allocator);
-    try std.testing.expectEqualStrings(
-        "^[0-9a-f]{8}-[0-9a-f]{4}-[12345678][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-        out.items,
-    );
 }
 
 test "the naming helpers split camel humps and keep upper stems whole" {

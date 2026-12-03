@@ -100,10 +100,6 @@
             "from": "room",
             "text": "x",
             "system": true,
-            "presence": {
-              "kind": "leave",
-              "name": ""
-            },
             "attachments": []
           }
         ]

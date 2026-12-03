@@ -575,7 +575,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			self.tell_all(
 				&mut effects,
 				Notice::Join {
-					said: format!("{now} joined"),
+					said: String::new(),
 					nick: now,
 				},
 			);

@@ -3,6 +3,7 @@
 // This module retains presentation vocabulary such as emoji and mentions.
 
 import { invariant } from "../../lib/invariant.ts";
+import { dayKey } from "../../lib/text/log.ts";
 import type { Conv } from "./conversation.ts";
 import { type DirId, dirMarkIn, dirsAreNamed, type DirView, type SessionPhase } from "./directory.ts";
 import type { PeeringSource } from "./ops/capabilities.ts";
@@ -343,13 +344,6 @@ export function fmtTime(d: Date): string {
 	const ampm = h >= 12 ? messageTimePm : messageTimeAm;
 	h = h % 12 || 12;
 	return h + ":" + String(d.getMinutes()).padStart(2, "0") + " " + ampm;
-}
-
-/** Which day an instant falls on, as a value two instants can be compared by.
- * The log groups by it and labels by it, so there is one of these. */
-export function dayKey(at: number): string {
-	const d = new Date(at);
-	return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
 }
 
 /** The heading the log puts above the first message of a day. */

@@ -55,10 +55,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			effects.tell(
 				connection,
 				inbox,
-				Notice::Offline {
-					names: room.offline.iter().map(|name| name.nick.clone()).collect(),
-					count: room.members.len(),
-				},
+				Notice::OfflineRoster(room.offline.iter().map(|name| name.nick.clone()).collect()),
 			);
 		}
 	}
