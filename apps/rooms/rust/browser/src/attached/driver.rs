@@ -249,6 +249,7 @@ pub struct Startup {
 	/// This tab's identity, which names its storage.
 	pub tab: String,
 	pub existing: bool,
+	pub before_storage: Option<js_sys::Function>,
 	pub admission: rooms_application::admission::Settings,
 	/// The relay this browser dials through and is reached at, if its page
 	/// has a Rooms server.
@@ -264,7 +265,7 @@ async fn run(
 	retiring: Rc<RefCell<Option<Retirement>>>,
 ) -> Result<()> {
 	let opening = async {
-		let (platform, prepared) = Environment::prepare(&startup.tab, startup.existing).await?;
+		let (platform, prepared) = Environment::prepare(&startup).await?;
 		Environment::open(platform, prepared, trouble, startup.admission, startup.front).await
 	};
 	let environment = match opening.await {

@@ -34,7 +34,7 @@ mod continuation;
 pub use continuation::{Continuation, ContinuationBounds, ContinuationReservation, PendingContinuation};
 mod effect_execution;
 #[cfg(target_arch = "wasm32")]
-pub use browser::StorageStatistics;
+pub use browser::{BrowserStorageFence, BrowserStoreLock, StorageStatistics};
 pub use effect_execution::{EffectExecution, EffectExecutionBounds, EffectResult};
 mod limits;
 pub use limits::Limits;

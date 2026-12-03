@@ -2,9 +2,10 @@
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
 import { sessionDidNotOpen } from "../../lib/text/session.ts";
+import { withSessionOffer } from "../../web/ui/session_offer.ts";
 
 export async function proveUnavailablePage(browser: Browser, httpPort: number): Promise<void> {
-	// Disabled scripting and a missing bundle each leave an explanation.
+	// Disabled scripting and a missing bundle each leave their own explanation.
 	{
 		const off = await browser.newContext({ javaScriptEnabled: false });
 		const quiet = await off.newPage();
@@ -21,10 +22,58 @@ export async function proveUnavailablePage(browser: Browser, httpPort: number): 
 		const blind = await dark.newPage();
 		await blind.route("**/page.js", (route) => route.fulfill({ status: 503, body: "" }));
 		await blind.goto(`http://127.0.0.1:${httpPort}/`);
-		if (!await blind.locator(".boot-explain").isVisible()) {
+		if (!await blind.locator(".boot-lost").isVisible()) {
 			fail("a page whose bundle did not load shows a reader nothing at all");
 		}
+		if (await blind.locator(".boot-explain").isVisible()) {
+			fail("a page whose bundle did not load blames scripting, which is on");
+		}
+		// Reload asks for the bundle again, which is the one act that can help.
+		let asked = false;
+		await blind.unroute("**/page.js");
+		blind.on("request", (request) => {
+			if (new URL(request.url()).pathname === "/page.js") asked = true;
+		});
+		await Promise.all([blind.waitForNavigation(), blind.locator(".boot-lost-reload").click()]);
+		if (!asked) fail("Reload on a page whose bundle did not load asked for nothing");
 		await dark.close();
+	}
+
+	{
+		const delayed = await browser.newContext();
+		try {
+			const invite = "ocapn://127.0.0.1%3A1111.tcp/s/d29ya3NwYWNl";
+			const relay = await delayed.newPage();
+			let stalled = true;
+			await relay.route(/\.wasm(?:\?|$)/, async (route) => {
+				if (!stalled) await route.continue();
+			});
+			const address = withSessionOffer(new URL(`http://127.0.0.1:${httpPort}/`), invite);
+			const recovering = await delayed.newPage();
+			const wasm = Promise.withResolvers<void>();
+			await recovering.route(/\.wasm(?:\?|$)/, async (route) => {
+				await wasm.promise;
+				await route.continue();
+			});
+			await Promise.all(
+				[relay, recovering].map((page) => page.goto(address.href, { waitUntil: "domcontentloaded" })),
+			);
+			const retry = await recovering.locator(".boot-reload").elementHandle();
+			await relay.locator(".boot-reload").waitFor();
+			wasm.resolve();
+			if (new URL(relay.url()).hash.includes("attach=")) fail("startup left an invitation in the URL");
+			stalled = false;
+			await Promise.all([relay.waitForNavigation(), relay.locator(".boot-reload").click()]);
+			if (await relay.locator("#sessionSetupCapability").inputValue() !== invite) {
+				fail("reloading a slow startup lost its shared-session invitation");
+			}
+			await recovering.locator("#sessionSetup").waitFor();
+			if (await retry.evaluate((button) => button.parentElement != null)) {
+				fail("the recovered opening screen kept its startup reload action");
+			}
+		} finally {
+			await delayed.close();
+		}
 	}
 
 	// A browser peer must arrive intact. Plain HTTP on another machine cannot

@@ -1,10 +1,27 @@
 // IndexedDB owns physical atomicity; the synchronous planner owns record laws.
 // Each continuation runs in an active request event. A promise settles only at
 // a terminal transaction event, so dropping its Rust observer cannot cancel I/O.
-export async function open(name, create) {
+
+// Each Store's exclusive Web Lock is this prefix and its database name.
+const CUSTODY = "glowcap-loam:";
+const FENCE = "glowcap-storage-fence:";
+
+function durable() {
 	if (!globalThis.navigator?.locks || !globalThis.indexedDB) {
 		throw new Error("durable Loam requires IndexedDB and Web Locks");
 	}
+}
+
+export function claim(name) {
+	return lock(CUSTODY + name, "exclusive");
+}
+
+export function fence(name, shared) {
+	return lock(FENCE + name, shared ? "shared" : "exclusive");
+}
+
+async function lock(name, mode) {
+	durable();
 	let release;
 	let answer;
 	let refusal;
@@ -16,15 +33,26 @@ export async function open(name, create) {
 		release = resolve;
 	});
 	const ownership = navigator.locks.request(
-		`glowcap-loam:${name}`,
-		{ mode: "exclusive", ifAvailable: true },
+		name,
+		{ mode, ifAvailable: true },
 		async (lock) => {
 			answer(lock);
 			if (lock !== null) await held;
 		},
 	);
 	ownership.catch(refusal);
-	if ((await ready) === null) return null;
+	return (await ready) === null ? null : { release, ownership };
+}
+
+export function release(claim) {
+	claim.release();
+	return claim.ownership;
+}
+
+export async function open(name, create, held) {
+	const lease = held ?? await claim(name);
+	if (lease === null) return null;
+	const { release, ownership } = lease;
 	try {
 		const database = await new Promise((resolve, reject) => {
 			const request = indexedDB.open(name, 1);
@@ -94,6 +122,26 @@ function verifyMetadata(database) {
 				if (first.result) failure = new Error("Loam rows exist without identity and allocator metadata");
 			};
 		};
+	});
+}
+
+// The Stores some context on this origin holds, from the lock manager's
+// snapshot. Listing claims no lock.
+export async function held() {
+	durable();
+	const { held = [] } = await navigator.locks.query();
+	return held.flatMap(({ name }) => name?.startsWith(CUSTODY) ? [name.slice(CUSTODY.length)] : []);
+}
+
+// The Rust caller holds the name's lock through this terminal event. A
+// connection outside that custody can delay the request, which stays admitted.
+export async function erase(name, blocked) {
+	durable();
+	return await new Promise((resolve, reject) => {
+		const request = indexedDB.deleteDatabase(name);
+		request.onblocked = blocked;
+		request.onsuccess = () => resolve();
+		request.onerror = () => reject(request.error);
 	});
 }
 

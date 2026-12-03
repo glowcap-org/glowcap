@@ -19,11 +19,12 @@
 // it is not an explanation.
 
 import * as store from "./store.ts";
-import { stopBootAsides } from "./boot_note.ts";
+import { clearBootDelay, firstBootNote, stopBootAsides } from "./boot_note.ts";
 import type { MarkLive } from "../../../../ui/mark/live.ts";
 import type { PageProjection } from "./store/projection.ts";
 import { pageBase, pagePath, reloadPage } from "./page_base.ts";
-import { bootOpeningSession, bootReload } from "../../lib/text/session.ts";
+import { bootReload } from "../../lib/text/session.ts";
+import { sessionArea } from "./page_storage.ts";
 
 /** The two states this module puts the document in. `running` closes the window
  * in which page.html's watcher may call the page lost; `done` is the last word
@@ -39,6 +40,19 @@ const LEAVING = "leaving";
  * short, and short enough that a reader whose browser sent no event is not left
  * looking at a sheet over a page that is ready. */
 const HANDOVER_FLOOR_MS = 500;
+
+/** Set by a covered reload for the document that replaces it, so that one
+ * screen stands still across the reload instead of starting over. */
+const ASKED = "rooms.boot.asked";
+
+/** A reload the reader asked for reaches its page in less than this on an
+ * ordinary connection. Its screen holds still until then, and the mark plays
+ * only for a wait that outlasts it. */
+const ASKED_MARK_AFTER_MS = 800;
+
+/** How long the screen waits for the open room to rejoin once the session has
+ * answered. A room whose server is slower than this is drawn joining. */
+const REJOIN_WAIT_MS = 1_500;
 
 type RoomsOpeningReadiness = "controller-snapshot" | "directory-attempt";
 
@@ -82,10 +96,15 @@ export function coverForReload(): void {
 	waitingForControl = null;
 	if (openingScreen) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 	root.dataset.boot = LEAVING;
+	// best-effort: unkept, the next document plays its mark from the start.
+	sessionArea.write(ASKED, "yes");
 	if (openingScreen !== null) {
+		// The next document's first frame, so the reload changes nothing on
+		// screen: its first line, and the box its mark has not drawn in yet.
 		const note = openingScreen.querySelector(".boot-note");
-		if (note) note.textContent = bootOpeningSession;
-		openingScreen.querySelector(".boot-why")?.remove();
+		if (note) note.textContent = firstBootNote;
+		clearBootDelay(openingScreen);
+		openingScreen.querySelector(".boot-aside")?.replaceChildren();
 		// Attach may start inside Settings' modal. Only the top native dialog
 		// is exposed to assistive technology until that modal closes.
 		handoffDialog = document.createElement("dialog");
@@ -95,7 +114,6 @@ export function coverForReload(): void {
 		handoffDialog.append(openingScreen);
 		document.body.append(handoffDialog);
 		handoffDialog.showModal();
-		startOpeningMark();
 	}
 }
 
@@ -166,6 +184,8 @@ export function uncoverReload(): void {
 	const root = bootRoot();
 	if (root == null || root.dataset.boot !== LEAVING) return;
 	root.dataset.boot = HANDED_OVER;
+	// best-effort: a marker left behind only stills the next opening's mark.
+	sessionArea.remove(ASKED);
 	stopOpeningMark();
 	handoffDialog?.close();
 	handoffDialog?.remove();
@@ -236,6 +256,7 @@ export function pageDidNotOpen(reason: string, backToSetup: (() => string | null
  * device to draw it with. Held so handover can stop it, and so the wait for
  * one assembled beat can ask it rather than a stylesheet. */
 let openingMark: Promise<MarkLive | null> = Promise.resolve(null);
+let markDue: ReturnType<typeof setTimeout> | undefined;
 
 /** Start the opening screen's mark: the shader mushroom, looping its play in
  * the box page.html left for it.
@@ -254,6 +275,14 @@ export function startOpeningMark(): void {
 	if (typeof document === "undefined") return;
 	const box = document.querySelector<HTMLElement>("#boot .boot-mark");
 	if (box === null) return;
+	if (sessionArea.read(ASKED) === null) return playOpeningMark(box);
+	// best-effort: a marker left behind only stills the next opening's mark.
+	sessionArea.remove(ASKED);
+	markDue = setTimeout(() => playOpeningMark(box), ASKED_MARK_AFTER_MS);
+}
+
+function playOpeningMark(box: HTMLElement): void {
+	markDue = undefined;
 	openingMark = import("../../../../ui/mark/live.ts").then((m) => m.start(box, "loop")).then((mark) => {
 		// The screen may already be gone by the time a device arrives.
 		if (mark !== null && (!box.isConnected || bootRoot()?.dataset.boot === HANDED_OVER)) {
@@ -270,6 +299,8 @@ export function startOpeningMark(): void {
 }
 
 function stopOpeningMark(): void {
+	clearTimeout(markDue);
+	markDue = undefined;
 	void openingMark.then((mark) => mark?.stop());
 	openingMark = Promise.resolve(null);
 }
@@ -318,10 +349,19 @@ function onceAssembled(fn: () => void): void {
 	void openingMark.then((mark) => mark === null ? fn() : mark.assembled.then(fn));
 }
 
-/** Hold the screen until the controller has answered and the mark has
- * assembled once, then hand over. An attached controller answers with
- * its complete initial snapshot. Unlike local reconstruction, that snapshot
- * may correctly contain no directory whose attempt could settle the store.
+/** Whether the room this tab has open is back, or never left: a room still
+ * rejoining draws its log and members as they land, and the page would
+ * rearrange itself under a reader who has just arrived. */
+function rejoined(projection: PageProjection): boolean {
+	const conv = store.activeConv(projection);
+	return conv?.type !== "room" || conv.membership !== "joining";
+}
+
+/** Hold the screen until the controller has answered, the open room has
+ * rejoined or had `REJOIN_WAIT_MS` to, and the mark has assembled once, then
+ * hand over. An attached controller answers with its complete initial
+ * snapshot. Unlike local reconstruction, that snapshot may correctly contain
+ * no directory whose attempt could settle the store.
  *
  * The entry module calls this last to move the page out of the opening state
  * stamped by page.html, and therefore out of the reach of its watcher:
@@ -334,19 +374,23 @@ export function handOffWhenReady(
 ): void {
 	if (handedOver()) return;
 	document.documentElement.dataset.boot = RUNNING;
-	if (readiness === "controller-snapshot" || settled(projection)) return onceAssembled(handOffNow);
 	let finishing = false;
 	let stop = () => {};
+	let rejoinDue: ReturnType<typeof setTimeout> | undefined;
 	const finish = () => {
 		if (finishing) return;
 		finishing = true;
 		stop();
+		clearTimeout(rejoinDue);
 		onceAssembled(handOffNow);
 	};
-	stop = projection.subscribe(() => {
-		if (!settled(projection)) return;
-		finish();
-	});
+	const check = () => {
+		if (readiness !== "controller-snapshot" && !settled(projection)) return;
+		if (rejoined(projection)) return finish();
+		rejoinDue ??= setTimeout(finish, REJOIN_WAIT_MS);
+	};
+	stop = projection.subscribe(check);
+	check();
 	void readyWithoutDirectory?.then(() => {
 		if (projection.get().dirs.size === 0) finish();
 	});

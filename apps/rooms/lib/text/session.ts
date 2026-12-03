@@ -5,6 +5,9 @@
 // the one protocol term on this screen that is also an ordinary English word,
 // so it stands without explanation. Everything else is named for what it does.
 
+import type { FailureWords } from "./failure.ts";
+import type { RoomsErrorCode } from "../error_codes.ts";
+
 export const sessionSetupTitle = "Choose a session";
 export const sessionSetupLead =
 	"Your rooms, messages and settings live in a session. Pick where this browser keeps its session.";
@@ -21,7 +24,6 @@ export const sessionLocalCommit = "Use this browser";
  * what to do. */
 export const sessionDidNotOpen = "Something stopped this session from starting. The browser console has the details.";
 /** The act under that notice on a page that has chosen no session. */
-export const bootOpeningSession = "Opening Rooms…";
 export const bootReload = "Reload";
 
 export const sessionSharedTitle = "Shared session";
@@ -94,12 +96,46 @@ export const sessionUnreadableSay =
 	"This version of Rooms can't read this saved workspace. You can set up a separate workspace and keep the original on this device.";
 
 export const savedWorkspaceTitle = "Saved on this device";
-export const savedWorkspaceHint =
-	"Resume a workspace with its rooms, messages and access. Close its other tab first if it is open.";
-export const savedWorkspacesHint =
-	"Each workspace keeps its own rooms and messages. You can try another from Settings → Session.";
+export const savedWorkspaceHint = "Resume a workspace with its rooms, messages and access.";
+export const savedWorkspacesHint = "Each workspace keeps its own rooms and access.";
 export const resumeWorkspace = "Resume workspace";
-export function savedWorkspaceOptions(choices: readonly string[], last: string | null) {
+export const selectedWorkspaceRemoved = "The selected workspace was removed. You can choose another.";
+/** Under a saved workspace this tab has open. */
+export const workspaceOpenHere = "Open in this tab.";
+/** Under a saved workspace another tab holds, which this one cannot open. */
+export const workspaceOpenElsewhere = "Open in another tab. Close it there to open it here.";
+/** Under the workspace this browser opened last. */
+export const workspaceOpenedLast = "Opened last.";
+export type WorkspaceDataGap = "setup-interrupted" | "missing";
+export const workspaceSetupInterrupted =
+	"Setup stopped before this workspace was saved. You can delete its remaining data.";
+export const workspaceStorageMissing = "This workspace can be deleted. Its saved workspace data is missing.";
+export const workspaceDeletionUnfinished = "Finish deleting this workspace to clear its remaining data.";
+/** Deleting one saved workspace, asked on its row. */
+export const workspaceDeleteAsk = (name: string) => `Delete ${name}…`;
+export const workspaceDeleteSay =
+	"Delete this workspace and its saved access from this browser? Shared browser history and copies on other devices or servers stay.";
+export const workspaceDeleteCommit = "Delete workspace";
+export const workspaceDeleteBlocked = "Deletion is waiting for the browser. Close the other tab using this workspace.";
+/** A delete's own words for the failures it meets, where the catalog's are
+ * about opening a workspace. */
+export const deletingWorkspace: ReadonlyMap<RoomsErrorCode, FailureWords> = new Map([
+	["workspace-already-open", {
+		summary: "This workspace is open in another tab.",
+		action: "Close it there, then delete it.",
+	}],
+]);
+/** One row per saved workspace: this tab's first, then the last opened. A
+ * workspace is named by the start of its id, or the whole id when two share
+ * that start. `open` is every workspace some tab holds, this one included. */
+export function savedWorkspaceOptions(
+	choices: readonly string[],
+	last: string | null,
+	here: string | null,
+	open: ReadonlySet<string>,
+	dataGaps: ReadonlyMap<string, WorkspaceDataGap> = new Map(),
+	deleting: ReadonlySet<string> = new Set(),
+) {
 	const prefixes = new Set<string>();
 	const shared = new Set<string>();
 	for (const id of choices) {
@@ -107,11 +143,32 @@ export function savedWorkspaceOptions(choices: readonly string[], last: string |
 		if (prefixes.has(prefix)) shared.add(prefix);
 		prefixes.add(prefix);
 	}
-	const recentFirst = last && choices.includes(last) ? [last, ...choices.filter((id) => id !== last)] : choices;
-	return recentFirst.map((id) => {
+	const first = [here, last].filter((id): id is string => id != null && choices.includes(id));
+	return [...new Set([...first, ...choices])].map((id) => {
 		const prefix = id.slice(0, 8);
-		const label = id === last ? "Last opened" : "Workspace";
-		return { id, label: `${label} · ${shared.has(prefix) ? id : prefix}` };
+		const held = id !== here && open.has(id);
+		const said = id === here
+			? workspaceOpenHere
+			: held
+			? workspaceOpenElsewhere
+			: deleting.has(id)
+			? workspaceDeletionUnfinished
+			: dataGaps.get(id) === "setup-interrupted"
+			? workspaceSetupInterrupted
+			: dataGaps.has(id)
+			? workspaceStorageMissing
+			: id === last
+			? workspaceOpenedLast
+			: "";
+		// No tab may hold a workspace while it is deleted, this one included.
+		const deletable = id !== here && !open.has(id);
+		return {
+			id,
+			name: `Workspace ${shared.has(prefix) ? id : prefix}`,
+			said,
+			available: !held && !dataGaps.has(id) && !deleting.has(id),
+			deletable,
+		};
 	});
 }
 export const separateWorkspace = "Set up a separate workspace";

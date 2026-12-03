@@ -1,9 +1,11 @@
 //! Browser storage executes the same Zig plans under exclusive Web Lock custody.
+mod origin;
 mod plan;
 pub(crate) mod work;
 use super::{Attachment, Limits, Resource, Schema, Store, StoreInner, check, invalid};
 use crate::{Ref, Result, sys::loam as ffi};
 use js_sys::{Function, Promise, Reflect, Uint8Array};
+pub use origin::{BrowserStorageFence, BrowserStoreLock};
 pub use plan::StorageStatistics;
 use plan::{Plan, callback};
 use std::{
@@ -17,7 +19,7 @@ use wasm_bindgen_futures::JsFuture;
 #[wasm_bindgen(module = "/src/loam/browser/storage.js")]
 extern "C" {
 	#[wasm_bindgen(catch, js_name = open)]
-	fn js_open(name: &str, create: bool) -> std::result::Result<Promise, JsValue>;
+	fn js_open(name: &str, create: bool, held: &JsValue) -> std::result::Result<Promise, JsValue>;
 	#[wasm_bindgen(catch, js_name = close)]
 	fn js_close(owner: &JsValue) -> std::result::Result<Promise, JsValue>;
 	#[wasm_bindgen(catch, js_name = quiescent)]
@@ -271,14 +273,21 @@ impl Store {
 		schemas: &[Schema],
 		limits: Limits,
 	) -> Result<Self> {
-		Self::open_mode(name, identity, u32::from(create), schemas, limits).await
+		Self::open_mode(name, None, identity, u32::from(create), schemas, limits).await
 	}
 	/// Bootstrap only under a private identity persisted by the embedding.
 	/// Existing Store records and identity are verified and never replaced.
 	pub async fn open_bootstrap(name: &str, identity: [u8; 16], schemas: &[Schema], limits: Limits) -> Result<Self> {
-		Self::open_mode(name, identity, 2, schemas, limits).await
+		Self::open_mode(name, None, identity, 2, schemas, limits).await
 	}
-	async fn open_mode(name: &str, identity: [u8; 16], mode: u32, schemas: &[Schema], limits: Limits) -> Result<Self> {
+	async fn open_mode(
+		name: &str,
+		mut lock: Option<BrowserStoreLock>,
+		identity: [u8; 16],
+		mode: u32,
+		schemas: &[Schema],
+		limits: Limits,
+	) -> Result<Self> {
 		if name.is_empty() || name.len() > 256 {
 			return Err(invalid("Loam database name must contain 1 to 256 UTF-8 bytes"));
 		}
@@ -294,7 +303,9 @@ impl Store {
 		retained(async move {
 			let statistics: Rc<RefCell<StorageStatistics>> = Default::default();
 			statistics.borrow_mut().count_js_call();
-			let owner = settled(&statistics, js_open(&name, mode != 0).map_err(js_error)?)
+			let unheld = JsValue::NULL;
+			let held = lock.as_ref().and_then(|lock| lock.held.as_ref()).unwrap_or(&unheld);
+			let owner = settled(&statistics, js_open(&name, mode != 0, held).map_err(js_error)?)
 				.await
 				.map_err(js_error)?;
 			if owner.is_null() {
@@ -302,6 +313,9 @@ impl Store {
 					super::WOULD_BLOCK,
 					"Loam store is already owned by another tab".into(),
 				));
+			}
+			if let Some(lock) = &mut lock {
+				lock.held.take();
 			}
 			let backend = Storage {
 				owner,

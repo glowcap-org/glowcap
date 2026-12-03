@@ -1,11 +1,12 @@
 // Measure the outgoing cover and the incoming opening screen in their own
-// documents. A blank cover can never satisfy the outgoing measurement.
+// documents. A blank cover can never satisfy the outgoing measurement, and
+// the cover says what the incoming screen says first, so the reload changes
+// nothing a reader can see.
 import type { Page } from "playwright";
-import { bootOpeningSession } from "../../lib/text/session.ts";
 
 export async function watchAttachHandoff(page: Page): Promise<() => Promise<void>> {
 	const key = "proof.attach-handoff";
-	function sample({ key, phase, note }: { key: string; phase: "leaving" | "opening"; note?: string }) {
+	function sample({ key, phase }: { key: string; phase: "leaving" | "opening" }) {
 		const check = () => {
 			const wait = document.querySelector(".boot-wait");
 			if (document.documentElement?.dataset.boot !== phase || !wait) return;
@@ -17,7 +18,7 @@ export async function watchAttachHandoff(page: Page): Promise<() => Promise<void
 				const status = wait.querySelector('[role="status"]');
 				if (
 					!dialog?.contains(document.activeElement) || !status?.id ||
-					dialog.getAttribute("aria-labelledby") !== status.id || status.textContent !== note
+					dialog.getAttribute("aria-labelledby") !== status.id || !status.textContent
 				) return;
 				const line = status.getBoundingClientRect();
 				if (!status.contains(document.elementFromPoint(line.x + line.width / 2, line.y + line.height / 2))) {
@@ -27,6 +28,7 @@ export async function watchAttachHandoff(page: Page): Promise<() => Promise<void
 			sessionStorage.setItem(
 				key + phase,
 				JSON.stringify({
+					note: wait.querySelector('[role="status"]')?.textContent ?? "",
 					x: box.x + box.width / 2 - innerWidth / 2,
 					y: box.y + box.height / 2 - innerHeight / 2,
 				}),
@@ -43,15 +45,20 @@ export async function watchAttachHandoff(page: Page): Promise<() => Promise<void
 		check();
 	}
 	await page.addInitScript(sample, { key, phase: "opening" as const });
-	await page.evaluate(sample, { key, phase: "leaving" as const, note: bootOpeningSession });
+	await page.evaluate(sample, { key, phase: "leaving" as const });
 	return async () => {
+		const notes: string[] = [];
 		for (const phase of ["leaving", "opening"]) {
 			const raw = await page.evaluate((k) => sessionStorage.getItem(k), key + phase);
 			if (!raw) throw new Error(`Attach showed no loader during ${phase}`);
-			const { x, y } = JSON.parse(raw);
+			const { note, x, y } = JSON.parse(raw);
 			if (Math.abs(x) > 2 || Math.abs(y) > 2) {
 				throw new Error(`Attach loader was off center during ${phase} by ${x}, ${y}px`);
 			}
+			notes.push(String(note));
+		}
+		if (notes[0] !== notes[1]) {
+			throw new Error(`Attach's cover said "${notes[0]}", and the next page opened saying "${notes[1]}"`);
 		}
 	};
 }

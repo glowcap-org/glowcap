@@ -12,7 +12,7 @@
 
 import { useState } from "react";
 import type { ArchiveTargetView } from "../archive_model.ts";
-import { useRoomsBrowser, useRoomsController } from "../controller/browser.ts";
+import { useRoomsController } from "../controller/browser.ts";
 import { CopyField } from "../Copy.tsx";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { managedSessionText } from "../../../lib/text/managed_session.ts";
@@ -26,7 +26,7 @@ import { SessionAccessModal } from "./SessionAccess.tsx";
 import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { useOpenChanges } from "../session/managed/open_changes.ts";
-import { useRequestReload } from "./request_reload.ts";
+import { WorkspaceChoiceModal } from "./WorkspaceChoice.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { sessionShareLinkCopy } from "../../../lib/text/settings.ts";
 import {
@@ -53,8 +53,6 @@ import {
 	sessionDataName,
 } from "../../../lib/text/session_settings.ts";
 
-import { chooseWorkspace } from "../workspace_choice.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
 import { browseWorkspaces, savedWorkspaceTitle } from "../../../lib/text/session.ts";
 
 export function SessionSettings(
@@ -66,7 +64,6 @@ export function SessionSettings(
 	const canManageCustody = useSessionPermission("manageCustody");
 	const accessStatus = useRoomsState((state) => state.managedAccess.status);
 	const controller = useRoomsController();
-	const browser = useRoomsBrowser();
 	const hosting = controller.kind === "hosted";
 	const shared = sharedRoomsSession(controller);
 	const sharedSession = shared != null;
@@ -74,6 +71,7 @@ export function SessionSettings(
 	const [dataOpen, setDataOpen] = useState(false);
 	const [accessOpen, setAccessOpen] = useState(false);
 	const [recoveryOpen, setRecoveryOpen] = useState(false);
+	const [workspacesOpen, setWorkspacesOpen] = useState(false);
 	const canResolve = useSessionPermission("resolvePending");
 	const canReadHistory = useSessionPermission("history");
 	const canReadArchive = useSessionPermission("readArchive");
@@ -81,12 +79,6 @@ export function SessionSettings(
 	// The list's own rows decide whether it is offered, and a read that failed
 	// is offered too, so the card can say what it could not read.
 	const session = useManagedSession();
-	const requestReload = useRequestReload();
-	const browse = () =>
-		requestReload(() => {
-			const refused = chooseWorkspace(null, true);
-			if (refused) browser.toast("failure", refusalText(refused));
-		});
 	const open = useOpenChanges(session, canResolve);
 	const unfinished = open.changes.length > 0 || open.failure !== "";
 	// Read only is what the last arm here means, so a capability carrying nothing
@@ -152,7 +144,7 @@ export function SessionSettings(
 						name={savedWorkspaceTitle}
 						id="sessionBrowseWorkspaces"
 						act={browseWorkspaces}
-						onClick={browse}
+						onClick={(event) => openModalFrom(event.currentTarget, () => setWorkspacesOpen(true))}
 					/>
 					{canResolve && unfinished && (
 						<EntryAct
@@ -185,6 +177,7 @@ export function SessionSettings(
 				/>
 			)}
 			<SessionMoves sessionKind={controller.kind === "none" ? "local" : controller.kind} />
+			<WorkspaceChoiceModal open={workspacesOpen} onClose={() => setWorkspacesOpen(false)} />
 			<SessionAccessModal open={accessOpen} onClose={() => setAccessOpen(false)} />
 			<SessionRecoveryModal open={recoveryOpen} onClose={() => setRecoveryOpen(false)} dismissWhenEmpty={false} />
 			<SessionDataModal

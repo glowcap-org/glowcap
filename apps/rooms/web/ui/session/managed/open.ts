@@ -8,7 +8,7 @@ import type { PageProjection } from "../../store/projection.ts";
 import { bindLinkToPage } from "./link_binding.ts";
 import { serverInUse } from "../../server_choice.ts";
 import { ManagedRoomsSession } from "./session.ts";
-import { tabIdentity, workspaceChosen } from "../../workspace_choice.ts";
+import { openingWorkspace, requireWorkspaceOpen } from "../../workspace_choice.ts";
 import { ACTIVE_VIEW, type WorkspaceSnapshot } from "./model.ts";
 import type {
 	RoomsManagedApplication,
@@ -32,19 +32,38 @@ export function openManagedSession(
 	report: (source: string, error: unknown) => void,
 	selection: "saved" | "local",
 	failed: (error: unknown, origin: OpenOrigin) => void,
+	recovery: string | null,
 ): Promise<{
 	session: ManagedRoomsSession;
 	local: boolean;
+	id: string;
 }> {
 	const admission = document.documentElement.dataset.roomsSessionAdmission;
+	const opening = openingWorkspace(selection, recovery);
+	let refusedByPage: LocalRefusal | null = null;
 	const application = new (applicationModule().RoomsManagedApplication)(
-		tabIdentity(),
-		workspaceChosen(),
+		opening.id,
+		opening.mode === "existing",
 		report,
 		admission,
 		serverInUse()?.base,
+		() => {
+			try {
+				requireWorkspaceOpen(opening);
+			} catch (error) {
+				// The application can relay this exception as a platform error.
+				// The page still owns the exact reason it refused admission.
+				if (error instanceof LocalRefusal) refusedByPage = error;
+				throw error;
+			}
+		},
 	);
-	return openOn(application, report, selection, failed);
+	return openOn(application, report, selection, (error, origin) => failed(refusedByPage ?? error, origin)).then(
+		(opened) => ({ ...opened, id: opening.id }),
+		(error: unknown) => {
+			throw error instanceof ManagedSessionStartupFailure ? error : refusedByPage ?? error;
+		},
+	);
 }
 
 /** Open the session `openManagedSession` opens, through `application`. */

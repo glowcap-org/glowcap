@@ -45,15 +45,20 @@ use wasm_bindgen::prelude::*;
 
 pub(super) struct Prepared {
 	startup: session::Prepared,
-	database: Database,
 }
 impl Prepared {
-	pub async fn open(tab: &str, existing: bool, platform: Platform) -> Result<Self> {
-		let database = Database::open().await.map_err(RuntimeError::from)?;
-		let startup = session::Prepared::open(database.clone(), tab, existing, platform)
-			.await
-			.map_err(RuntimeError::from)?;
-		Ok(Self { startup, database })
+	pub async fn open(options: &Startup, platform: Platform) -> Result<Self> {
+		let profile = session::profile_read().await?;
+		let startup = session::Prepared::open(profile, &options.tab, options.existing, platform, || {
+			if let Some(before_storage) = &options.before_storage {
+				super::observation::call(before_storage, JsValue::UNDEFINED)
+					.map_err(|error| glowcap::loam::refusal(error.to_string()))?;
+			}
+			Ok(())
+		})
+		.await
+		.map_err(session::custody_error)?;
+		Ok(Self { startup })
 	}
 	pub fn seed(&self) -> [u8; 32] {
 		self.startup.seed()
@@ -87,6 +92,7 @@ impl Owner {
 		);
 		let archive = std::rc::Rc::new(archive);
 		let trouble = environment.trouble.clone();
+		let database = prepared.startup.database();
 		let mut opened = prepared
 			.startup
 			.start(
@@ -131,7 +137,7 @@ impl Owner {
 			opened: tokio::sync::Mutex::new(opened),
 			opened_closed: std::cell::Cell::new(false),
 			relay: tokio::sync::Mutex::new(None),
-			_database: prepared.database,
+			_database: database,
 			archive,
 			archive_worker: tokio::sync::Mutex::new(Some(archive_worker)),
 			signaling: tokio::sync::Mutex::new(None),
@@ -262,6 +268,7 @@ impl RoomsManagedApplication {
 		trouble: js_sys::Function,
 		admission: Option<String>,
 		server: Option<String>,
+		before_storage: Option<js_sys::Function>,
 	) -> std::result::Result<Self, JsValue> {
 		let existing = existing
 			.as_bool()
@@ -274,7 +281,7 @@ impl RoomsManagedApplication {
 			.map(crate::transport::WebFront::new)
 			.transpose()
 			.map_err(|e| js_error(&RuntimeError::invalid_by(e)))?;
-		let tab = scalar(tab, 64).map_err(|e| js_error(&e))?;
+		let tab = scalar(tab, session::TAB_LIMIT).map_err(|e| js_error(&e))?;
 		if !session::valid_tab(&tab) {
 			return Err(js_error(&RuntimeError::invalid("Invalid Rooms tab identity")));
 		}
@@ -285,6 +292,7 @@ impl RoomsManagedApplication {
 					admission,
 					front,
 					existing,
+					before_storage,
 				},
 				trouble,
 			),

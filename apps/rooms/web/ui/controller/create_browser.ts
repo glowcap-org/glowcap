@@ -6,7 +6,6 @@ import * as store from "../store.ts";
 import * as net from "../page_navigation.ts";
 import { recordWorkspaceChoice, workspaceChosen } from "../workspace_choice.ts";
 import { attachedSessionFailureText } from "../session/attached_failure.ts";
-import type { openManagedSession } from "../session/managed/open.ts";
 import type { RoomsPageContext } from "../page.ts";
 import type { RoomsBrowserController } from "./browser.ts";
 import { coverForReload, finishCommittedMove, finishCoveredReload, uncoverReload } from "../boot.ts";
@@ -22,7 +21,7 @@ export function createRoomsBrowserController(
 	page: RoomsPageContext,
 	navigate: (path: string) => void,
 	addressOfActive: () => string,
-	openLocalWorkspace: () => ReturnType<typeof openManagedSession>,
+	openLocalWorkspace: () => Promise<{ session: ManagedRoomsSession }>,
 ): RoomsBrowserController {
 	const backToRooms = <A extends unknown[]>(act: (...args: A) => void) => (...args: A): void => {
 		act(...args);

@@ -10,18 +10,12 @@
 
 import { invariant } from "../../lib/invariant.ts";
 import { errorMessage } from "../../lib/error_message.ts";
+import { bootCodeMissing } from "../../lib/text/boot.ts";
 import { managedSessionText as managedText } from "../../lib/text/managed_session.ts";
 import { type ReactNode, StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { addressOfActive, navigateTo } from "./routing_api.ts";
-import {
-	loadEstablished,
-	loadOpsPage,
-	loadSavedWorkspaces,
-	loadServerOffer,
-	loadSessionSetup,
-	prefetch,
-} from "./chunks.ts";
+import { loadEstablished, loadOpsPage, loadServerOffer, loadSessionSetup, prefetch } from "./chunks.ts";
 import {
 	handOffNow,
 	handOffWhenReady,
@@ -29,7 +23,7 @@ import {
 	standAtFrontOfPrivilegedAddress,
 	startOpeningMark,
 } from "./boot.ts";
-import { noteBootDelay, noteBootPhase, startBootAsides } from "./boot_note.ts";
+import { clearBootDelay, noteBootDelay, noteBootPhase, startBootAsides } from "./boot_note.ts";
 import { refusePageScaling } from "./gestures.ts";
 import { reserveSelectionForAddress } from "./page_bootstrap.ts";
 import { RoomsPage } from "./page.ts";
@@ -53,11 +47,13 @@ import { RoomsBrowserProvider } from "./controller/browser.ts";
 import { createRoomsBrowserController, setupRefusal } from "./controller/create_browser.ts";
 import {
 	coldWorkspace,
-	markedWorkspaces,
+	forgetWorkspaceResume,
 	pinnedWorkspace,
 	pinWorkspace,
 	recordWorkspaceChoice,
 	rememberOpenWorkspace,
+	resumeWorkspaceIntent,
+	syncWorkspaceReset,
 	workspaceChosen,
 } from "./workspace_choice.ts";
 import { finishBrowserDataDeletion, reloadWhenAnotherTabDeletes } from "./controller/browser_data.ts";
@@ -69,9 +65,9 @@ import { bindViewPreferences } from "./view_preferences.ts";
 import { bindGroundToConnections } from "./mycelium/link.ts";
 import { bindReloadToBuild, type BuildReload, pageReloadLoss } from "./build_reload.ts";
 import { servedPageBuild } from "./served_build.ts";
-import { pagePath, pathOffer } from "./page_base.ts";
+import { pagePath, pathOffer, reloadPage } from "./page_base.ts";
 import { chooseServer, serverOffer } from "./server_choice.ts";
-import { sessionOffer } from "./session_offer.ts";
+import { sessionOffer, withSessionOffer } from "./session_offer.ts";
 import { reachesLocalNetwork } from "./local_network.ts";
 import { openServedDirectory, showServedDirectory, startLocalRooms } from "./served_directory.ts";
 import { savedWorkspaceTitle, sessionDidNotOpen } from "../../lib/text/session.ts";
@@ -102,10 +98,13 @@ bindTabVisibility(page.projection);
 bindNetwork(page.projection);
 const browser = createRoomsBrowserController(page, navigateTo, addressOfActive, () => openWorkspace("local"));
 let openingWorkspace: ReturnType<typeof openManagedSession> | null = null;
+let setupTarget: string | null = null;
+let openedWorkspaceId: string | null = null;
 function openWorkspace(selection: "saved" | "local" = "saved"): ReturnType<typeof openManagedSession> {
 	const failed = (error: unknown, origin: OpenOrigin) => store.noteSessionOpenFailure(page.projection, error, origin);
-	return openingWorkspace ??= openManagedSession(report, selection, failed).then((opened) => {
+	return openingWorkspace ??= openManagedSession(report, selection, failed, setupTarget).then((opened) => {
 		page.managedSession = opened.session;
+		openedWorkspaceId = opened.id;
 		addEventListener("pagehide", () => {
 			void opened.session.close().catch((error) =>
 				store.noteTrouble(page.projection, managedText.workspaceShutdown, refusalText(error))
@@ -159,26 +158,11 @@ function PageSurface({ children, established = false }: { children: ReactNode; e
 	);
 }
 
-async function showSessionSetup({ capability = "", error = "", recoveryError = "" } = {}): Promise<void> {
-	const { SessionSetup } = await loadSessionSetup();
-	const { RoomsBrowserData } = application.applicationModule();
-	let saved: string[] = [];
-	try {
-		saved = await RoomsBrowserData.savedWorkspaces();
-	} catch (error) {
-		report(savedWorkspaceTitle, error);
-		saved = markedWorkspaces();
-		try {
-			const owners = await RoomsBrowserData.savedWorkspaceOwners();
-			saved = [...new Set([...saved, ...owners])].sort();
-		} catch (error) {
-			// Setup still offers marked workspaces when storage itself is blocked.
-			report(savedWorkspaceTitle, error);
-		}
-	}
-	const pin = pinnedWorkspace();
-	if (pin && !saved.includes(pin)) saved = [pin, ...saved];
-	const Recovery = saved.length || recoveryError ? (await loadSavedWorkspaces()).SavedWorkspaces : null;
+async function showSessionSetup(
+	{ capability = "", error = "", recoveryError = "", contended = false, pin = pinnedWorkspace() } = {},
+): Promise<void> {
+	const { SessionSetup, SetupWorkspaceRows } = await loadSessionSetup();
+	setupTarget = pin;
 	root.render(
 		<StrictMode>
 			<PageSurface>
@@ -186,17 +170,19 @@ async function showSessionSetup({ capability = "", error = "", recoveryError = "
 					<SessionSetup
 						initialCapability={capability}
 						initialError={error}
-						renderSavedWorkspaces={Recovery
-							? (disabled, primary) => (
-								<Recovery
-									choices={saved}
-									pin={pin}
-									initialError={recoveryError}
-									primary={primary}
-									disabled={disabled}
-								/>
-							)
-							: undefined}
+						initialPinUnavailable={contended}
+						renderSavedWorkspaces={(controls) => (
+							<SetupWorkspaceRows
+								pin={pin}
+								recoveryError={recoveryError}
+								contended={contended}
+								heldHere={() => openedWorkspaceId}
+								onDeleted={(id) => {
+									if (setupTarget === id) setupTarget = null;
+								}}
+								controls={controls}
+							/>
+						)}
 					/>
 				</ModalProvider>
 			</PageSurface>
@@ -236,22 +222,31 @@ async function answerServerOffer(): Promise<void> {
 	if (refused != null) throw refused;
 }
 
-async function awaitRuntime(boot: () => Promise<unknown>): Promise<void> {
-	const slowAt = Date.now() + RUNTIME_SLOW_AFTER_MS;
+async function awaitRuntime(boot: () => Promise<unknown>, reload: () => void): Promise<void> {
 	let backoff = RUNTIME_RETRY_FLOOR_MS;
+	let slow = false;
 	let ready = false;
-	while (!ready) {
-		try {
-			await boot();
-			ready = true;
-		} catch (err) {
-			console.error("rooms: the runtime did not come up, retrying:", err);
-			if (Date.now() >= slowAt) {
-				noteBootDelay(errorMessage(err));
+	let reason: string | null = null;
+	const notice = setTimeout(() => {
+		slow = true;
+		noteBootDelay(reason, reload);
+	}, RUNTIME_SLOW_AFTER_MS);
+	try {
+		while (!ready) {
+			try {
+				await boot();
+				ready = true;
+			} catch (err) {
+				console.error("rooms: the runtime did not come up, retrying:", err);
+				reason = bootCodeMissing(errorMessage(err));
+				if (slow) noteBootDelay(reason, reload);
+				await new Promise((settle) => setTimeout(settle, backoff));
+				backoff = Math.min(backoff * 2, RUNTIME_RETRY_CEILING_MS);
 			}
-			await new Promise((settle) => setTimeout(settle, backoff));
-			backoff = Math.min(backoff * 2, RUNTIME_RETRY_CEILING_MS);
 		}
+	} finally {
+		clearTimeout(notice);
+		if (slow) clearBootDelay();
 	}
 }
 
@@ -273,9 +268,16 @@ async function start(): Promise<void> {
 		const path = document.documentElement.dataset.roomsWasm;
 		invariant(path != null, "the Rooms page has no application module");
 		await application.loadApplication(fetch(path));
+	}, () => {
+		if (attach != null) {
+			const offered = withSessionOffer(new URL(location.href), attach.capability);
+			globalThis.history.replaceState(globalThis.history.state, "", offered);
+		}
+		reloadPage();
 	});
 	// Finish a previously requested deletion before opening workspace storage.
 	const deleted = await finishBrowserDataDeletion();
+	const resetProblem = syncWorkspaceReset();
 	// Preferences bind after the deletion, so a deleting tab reads the empty
 	// storage and nothing it held in memory is written back.
 	const stopPreferences = bindViewPreferences(page.projection);
@@ -286,9 +288,12 @@ async function start(): Promise<void> {
 	await answerServerOffer();
 	// Session choice must remain reachable before opening storage, including
 	// when an obsolete schema refuses startup.
-	if (attach != null || deleted != null) {
+	if (attach != null || deleted != null || resetProblem != null) {
 		standAtFrontOfPrivilegedAddress();
-		await showSessionSetup({ capability: attach?.capability, error: deleted ?? "" });
+		await showSessionSetup({
+			capability: attach?.capability,
+			error: resetProblem == null ? deleted ?? "" : refusalText(resetProblem),
+		});
 		return;
 	}
 	const cold = coldWorkspace();
@@ -296,7 +301,8 @@ async function start(): Promise<void> {
 		const refused = pinWorkspace(cold);
 		if (refused) throw refused;
 	}
-	if (!workspaceChosen()) {
+	const requested = resumeWorkspaceIntent();
+	if (requested == null && !workspaceChosen()) {
 		standAtFrontOfPrivilegedAddress();
 		await showSessionSetup();
 		return;
@@ -305,11 +311,18 @@ async function start(): Promise<void> {
 	try {
 		opened = await openWorkspace();
 	} catch (error) {
+		const refused = requested == null ? null : forgetWorkspaceResume();
+		if (refused != null) report(savedWorkspaceTitle, refused);
 		standAtFrontOfPrivilegedAddress();
-		await showSessionSetup({ recoveryError: setupRefusal(page.projection, error) });
+		await showSessionSetup({
+			recoveryError: setupRefusal(page.projection, error),
+			contended: roomsErrorIn(error)?.code === "workspace-already-open",
+			pin: requested ?? pinnedWorkspace(),
+		});
 		return;
 	}
-	const rememberFailure = rememberOpenWorkspace();
+	const rememberFailure = (requested == null ? null : recordWorkspaceChoice(true) ?? forgetWorkspaceResume()) ??
+		rememberOpenWorkspace();
 	if (rememberFailure) store.toast(page.projection, "failure", refusalText(rememberFailure));
 	const { session: managed, local } = opened;
 	// A page that does not open closes its session, so nothing dials behind it.

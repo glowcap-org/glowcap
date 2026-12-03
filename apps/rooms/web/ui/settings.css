@@ -397,7 +397,8 @@ html:has(.app.covered) {
    groups can stand side by side. A list or one pasted link takes rows. */
 .session-data-modal,
 .session-access-modal,
-.session-hold-modal {
+.session-hold-modal,
+.workspace-choice-modal {
 	width: min(var(--card-rows), 100%);
 }
 .session-issue-modal,

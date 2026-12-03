@@ -8,6 +8,10 @@
    what stands on it in the same way. */
 
 .card-plane {
+	/* A choice's leading, and the gap under its name. A one-line choice row is
+	   its padding and these, which the workspace delete's slot is sized by. */
+	--choice-leading: 1.4;
+	--choice-name-gap: 2px;
 	/* Native radios and checkboxes take the brand's accent instead of the
 	   browser's blue, which sat untinted in every choice row. */
 	accent-color: var(--accent-ink);
@@ -126,13 +130,42 @@
 	box-shadow: var(--field-lift);
 	overflow: hidden;
 }
+/* A list as long as what a browser keeps scrolls inside its box, about five
+   rows tall, so the act under it stays in reach. */
+.card-plane .workspace-choices > .choices {
+	max-height: 18rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+/* A workspace's delete stands at the row's end, centered top to bottom, in a
+   slot as wide as a one-line row is tall. A one-line row then leaves the same
+   gap on its three sides, and a taller row keeps that right gap. The row's
+   text stops where the slot starts. */
+.card-plane .workspace-choices .choice-row {
+	--delete-slot: calc(
+		2 * var(--choice-pad-block) + var(--choice-leading) * var(--type-body) + var(--choice-name-gap)
+	);
+	position: relative;
+}
+.card-plane .workspace-choices .choice-row:has(> .choice-end) {
+	padding-right: var(--delete-slot);
+}
+.card-plane .workspace-choices .choice-end {
+	position: absolute;
+	inset-block: 0;
+	right: 0;
+	width: var(--delete-slot);
+	display: grid;
+	place-items: center;
+}
 /* Each answer is a row of the one box, a hairline between rows and the chosen
    row tinted with an accent edge. A row is the choice's label itself, or a
    `choice-row` holding the label and what that answer opens, such as Custom's
    own checkboxes, laid in the label's text column. */
 .card-plane .choices > .choice,
 .card-plane .choices > .choice-row {
-	padding: 10px 12px;
+	--choice-pad-block: 10px;
+	padding: var(--choice-pad-block) 12px;
 }
 .card-plane .choices > * + * {
 	border-top: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
@@ -183,13 +216,13 @@
 .card-plane .choice > span {
 	font-size: var(--type-ui);
 	color: var(--ink-soft);
-	line-height: 1.4;
+	line-height: var(--choice-leading);
 }
 .card-plane .choice strong {
 	display: block;
 	font-size: var(--type-body);
 	color: var(--ink);
-	margin-bottom: 2px;
+	margin-bottom: var(--choice-name-gap);
 }
 /* A note under an answer's sentence: what it matches, or why it is closed. */
 .card-plane .choice .choice-aside {

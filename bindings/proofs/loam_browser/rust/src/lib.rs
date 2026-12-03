@@ -47,6 +47,7 @@ mod fields;
 #[path = "../../../_support/loam_management.rs"]
 mod management;
 
+mod deletion;
 #[path = "../../../_support/loam_inventory.rs"]
 mod inventory;
 mod operations;

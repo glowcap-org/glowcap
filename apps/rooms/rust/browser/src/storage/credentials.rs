@@ -7,6 +7,11 @@ use wasm_bindgen::JsCast;
 use web_sys::IdbTransactionMode;
 
 const META: &str = "archive-meta";
+
+pub(super) fn key(owner: &[u8; 16]) -> String {
+	format!("session-credentials:{}", rooms_application::fields::lower_hex(owner))
+}
+
 enum Pending {
 	Read(Operation<Option<Vec<u8>>>),
 	Write(Operation<()>),
@@ -27,7 +32,7 @@ impl Credentials {
 	pub fn new(database: Database, owner: &[u8; 16]) -> Self {
 		Self {
 			database,
-			key: format!("session-credentials:{}", rooms_application::fields::lower_hex(owner)),
+			key: key(owner),
 			pending: None,
 		}
 	}

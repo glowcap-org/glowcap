@@ -55,9 +55,13 @@ reconnect, management and recovery.
   counter all commit in one transaction. A retained write checks its
   recording epoch in that same transaction, so an older tab cannot refill
   history that was erased.
-- `RoomsBrowserArchive` performs **Delete browser data…** It closes the
-  recorder and deletes the whole database, including the device identity.
-  It finishes its cleanup even if the caller stops waiting.
+- `RoomsBrowserData.erase` performs **Delete browser data…** from a page
+  before it opens a workspace. It claims the saved workspaces before erasing
+  their Stores and the shared archive database. The page clears its
+  preferences under the same profile fence.
+- The optional last argument to `RoomsManagedApplication` runs synchronously
+  after the workspace lock is held, before reading or writing its private
+  metadata. The page uses it to refuse a workspace whose deletion is pending.
 - Blob staging hashes `files::CHUNK_BYTES` chunks before building an immutable `Blob`. A
   cache of verified blobs holds at most <!-- value src/storage/blobs.rs CACHED_BLOBS -->32<!-- /value --> blobs and <!-- value ../application/src/archive/blobs.rs MAX_STAGED_BYTES bytes -->64 MiB<!-- /value -->.
 

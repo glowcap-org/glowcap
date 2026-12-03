@@ -21,6 +21,7 @@
 import { bootAsides, bootNote, type BootPhase, bootStillOpening, bootStillOpeningStatic } from "../../lib/text/boot.ts";
 import { lessMotion } from "./motion.ts";
 import { servedByRooms } from "./page_base.ts";
+import { bootReload } from "../../lib/text/session.ts";
 
 export type { BootPhase };
 
@@ -39,6 +40,10 @@ function aside(): HTMLElement | null {
 	return document.querySelector("#boot .boot-aside");
 }
 
+/** page.html's own first line, kept before any phase replaces it. A covered
+ * reload puts it back, because it is the first thing the next document says. */
+export const firstBootNote = typeof document === "undefined" ? "" : note()?.textContent ?? "";
+
 /** Say which wait this is.
  *
  * Moving on retires the reason the last wait gave for taking so long. It
@@ -47,7 +52,11 @@ function aside(): HTMLElement | null {
 export function noteBootPhase(phase: BootPhase): void {
 	const line = note();
 	if (line !== null) line.textContent = bootNote[phase];
-	document.querySelector("#boot .boot-why")?.remove();
+	clearBootDelay();
+}
+
+export function clearBootDelay(surface: ParentNode | null = document.getElementById("boot")): void {
+	surface?.querySelectorAll(".boot-why, .boot-reload").forEach((item) => item.remove());
 }
 
 /** Begin the asides. Calling this more than once is how a phase change keeps
@@ -81,7 +90,7 @@ export function stopBootAsides(): void {
  * markup, so this speaks to it directly: the note line turns patient, and one
  * detail line carries the newest reason. Recovery needs no undoing, because
  * the screen comes down through the ordinary handoff once the peer answers. */
-export function noteBootDelay(why: string): void {
+export function noteBootDelay(why: string | null, reload: () => void): void {
 	stopBootAsides();
 	const line = note();
 	if (line !== null) {
@@ -89,11 +98,25 @@ export function noteBootDelay(why: string): void {
 	}
 	const wait = document.querySelector("#boot .boot-wait");
 	if (wait === null) return;
-	let detail = wait.querySelector(".boot-why");
-	if (detail === null) {
-		detail = document.createElement("p");
-		detail.className = "boot-why";
-		wait.append(detail);
+	if (why != null) {
+		let detail = wait.querySelector(".boot-why");
+		if (detail === null) {
+			detail = document.createElement("p");
+			detail.className = "boot-why";
+			wait.append(detail);
+		}
+		detail.textContent = why;
 	}
-	detail.textContent = why;
+	// A wait with a reason is one a reader may want to restart. Reloading is
+	// always safe here: nothing has opened yet.
+	if (wait.querySelector(".boot-reload") === null) {
+		const act = document.createElement("button");
+		act.type = "button";
+		act.className = "button boot-reload";
+		act.dataset.variant = "quiet";
+		act.dataset.size = "normal";
+		act.textContent = bootReload;
+		act.addEventListener("click", reload, { once: true });
+		wait.append(act);
+	}
 }
