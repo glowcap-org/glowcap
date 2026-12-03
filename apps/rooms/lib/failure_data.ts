@@ -106,6 +106,8 @@ export const SAVED_TRANSPORT_UNAVAILABLE = "saved-transport-unavailable";
 export const SESSION_PEER_UNVERIFIED = "session-peer-unverified";
 export const SESSION_STATE_UNREADABLE = "session-state-unreadable";
 export const ACTIVITY_CURSOR_STALE = "activity-cursor-stale";
+export const LIVE_OBJECT_PAUSED = "live-object-paused";
+export const LIVE_OBJECT_GONE = "live-object-gone";
 export const LINK_PREVIEW_INVALID_URL = "link-preview-invalid-url";
 export const LINK_PREVIEW_ADDRESS_BLOCKED = "link-preview-address-blocked";
 export const LINK_PREVIEW_DNS_FAILED = "link-preview-dns-failed";
@@ -468,6 +470,20 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "The session restarted since Rooms last read its activity.",
 		action: "Open the session again to read what it holds now.",
+	},
+	"live-object-paused": {
+		subject: "live-object",
+		retry: "after-state-change",
+		reach: false,
+		summary: "Whoever shares this has paused it.",
+		action: "It picks up again when they resume.",
+	},
+	"live-object-gone": {
+		subject: "live-object",
+		retry: "never",
+		reach: false,
+		summary: "This is no longer shared.",
+		action: "Ask whoever shared it to share it again.",
 	},
 	"link-preview-invalid-url": {
 		subject: "link-preview",
