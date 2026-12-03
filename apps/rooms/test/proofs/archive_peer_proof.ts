@@ -20,6 +20,7 @@ import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { confirmTitleLeave, directOpened } from "../page/harness.ts";
 import { namedDirectRow } from "../support/conversation_row.ts";
+import { managedSessionText } from "../../lib/text/managed_session.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 
@@ -264,10 +265,9 @@ try {
 	// A selected peer going away is a visible recording failure, never a reason
 	// to fork the member's history into this fresh profile. Sending still belongs
 	// to the direct session and must continue independently.
-	archive.kill("SIGTERM");
-	const archiveExit = await archive.status;
-	if (!archiveExit.success) fail(`the archive peer did not stop cleanly: ${JSON.stringify(archiveExit)}`);
-	await returned.tab.locator('.toast:has-text("archive peer is unavailable")').waitFor({
+	const afterArchiveEnds = returned.tab.locator(".toast").filter({ hasText: managedSessionText.archiveUnavailable });
+	if (await afterArchiveEnds.isVisible()) fail("the selected archive peer was unavailable before shutdown");
+	const notice = afterArchiveEnds.waitFor({
 		state: "visible",
 		timeout: 30_000,
 	}).catch(async () =>
@@ -279,6 +279,9 @@ try {
 			}`,
 		)
 	);
+	archive.kill("SIGTERM");
+	const [archiveExit] = await Promise.all([archive.status, notice]);
+	if (!archiveExit.success) fail(`the archive peer did not stop cleanly: ${JSON.stringify(archiveExit)}`);
 	await send(returned.tab, AFTER_PEER);
 	const incoming = namedDirectRow(bob.tab, "archive-returned").locator(".dm-open");
 	await incoming.waitFor({ state: "visible", timeout: 30_000 }).catch(() =>

@@ -120,26 +120,30 @@ impl<P: Platform> Worker<P> {
 			} else if *self.signals.stopping.borrow() {
 				return Ok(());
 			}
-			// A failed attempt stays owned, awaiting explicit recovery or a new
-			// committed change. The durable marker fences enabling history.
-			tokio::select! {
-				key = self.availability.ended() => {
-					match self.activity.archive_ended(self.writer.root()?, key) {
-						Ok(()) => self.availability.reported(key),
-						Err(error) => return Err(error.into()),
-					}
-				},
-				_ = self.signals.stopping.changed() => { self.signals.stopping.borrow_and_update(); },
-				_ = self.signals.retrying.changed() => { self.signals.retrying.borrow_and_update(); },
-				changed = self.changes.changed() => {
-					if let Err(error) = changed {
-						self.writer.report("History retention feed", &error);
-						tokio::select! {
-							_ = self.signals.stopping.changed() => { self.signals.stopping.borrow_and_update(); },
-							_ = self.signals.retrying.changed() => { self.signals.retrying.borrow_and_update(); },
+			let mut feed_ready = true;
+			loop {
+				// Reporting a transport end leaves the selection in place.
+				// Reconcile after a workspace change or explicit retry so the
+				// archive notice does not immediately start another dial.
+				tokio::select! {
+					biased;
+					_ = self.signals.stopping.changed() => { self.signals.stopping.borrow_and_update(); },
+					key = self.availability.ended() => {
+						if let Err(error) = self.activity.archive_ended(self.writer.root()?, key) {
+							self.writer.report("Archive availability", &error);
 						}
+						continue;
 					}
-				},
+					_ = self.signals.retrying.changed() => { self.signals.retrying.borrow_and_update(); },
+					changed = self.changes.changed(), if feed_ready => {
+						if let Err(error) = changed {
+							self.writer.report("History retention feed", &error);
+							feed_ready = false;
+							continue;
+						}
+					},
+				}
+				break;
 			}
 		}
 	}
