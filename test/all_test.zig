@@ -395,6 +395,7 @@ comptime {
         _ = @import("net/connection_test.zig");
         _ = @import("net/completion_contract_test.zig");
         _ = @import("net/frame_stream_test.zig");
+        _ = @import("net/clock_test.zig");
         _ = @import("net/netlayer_test.zig");
         _ = @import("net/operation_owner_test.zig");
         _ = @import("net/onion_control_test.zig");

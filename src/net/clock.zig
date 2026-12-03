@@ -34,16 +34,6 @@ fn milliseconds(timestamp: std.Io.Timestamp) i64 {
     return timestamp.toMilliseconds();
 }
 
-test "monotonic milliseconds preserve the standard conversion at signed and wide values" {
-    const unit = std.time.ns_per_ms;
-    const min_ns: i96 = std.math.minInt(i64);
-    const max_ns: i96 = std.math.maxInt(i64);
-    for ([_]i96{ -unit - 1, -unit + 1, 0, unit - 1, unit + 1, min_ns - 1, min_ns, max_ns, max_ns + 1 }) |ns| {
-        const timestamp = std.Io.Timestamp.fromNanoseconds(ns);
-        try std.testing.expectEqual(timestamp.toMilliseconds(), milliseconds(timestamp));
-    }
-}
-
 /// Monotonic nanoseconds through the host `std.Io`, for a window too short to
 /// count in milliseconds, such as a runtime's spin before it parks. Only
 /// differences are meaningful.
