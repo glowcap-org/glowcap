@@ -120,30 +120,40 @@ impl<P: Platform> Worker<P> {
 			} else if *self.signals.stopping.borrow() {
 				return Ok(());
 			}
-			let mut feed_ready = true;
-			loop {
-				// Reporting a transport end leaves the selection in place.
-				// Reconcile after a workspace change or explicit retry so the
-				// archive notice does not immediately start another dial.
-				tokio::select! {
-					biased;
-					_ = self.signals.stopping.changed() => { self.signals.stopping.borrow_and_update(); },
-					key = self.availability.ended() => {
-						if let Err(error) = self.activity.archive_ended(self.writer.root()?, key) {
-							self.writer.report("Archive availability", &error);
-						}
-						continue;
-					}
-					_ = self.signals.retrying.changed() => { self.signals.retrying.borrow_and_update(); },
-					changed = self.changes.changed(), if feed_ready => {
-						if let Err(error) = changed {
-							self.writer.report("History retention feed", &error);
-							feed_ready = false;
-							continue;
-						}
-					},
+			self.wait_for_reconcile().await;
+		}
+	}
+
+	/// Archive ends are delivered while this worker waits. Only a new
+	/// workspace revision, an explicit retry, or shutdown restarts reconcile.
+	async fn wait_for_reconcile(&mut self) {
+		let revision = async {
+			if let Err(error) = self.changes.changed().await {
+				self.writer.report("History retention feed", &error);
+				// A retry starts a fresh wait. The old feed error does not
+				// disable archive notices or bypass shutdown meanwhile.
+				std::future::pending::<()>().await;
+			}
+		};
+		tokio::pin!(revision);
+		loop {
+			tokio::select! {
+				biased;
+				_ = self.signals.stopping.changed() => {
+					self.signals.stopping.borrow_and_update();
+					return;
 				}
-				break;
+				key = self.availability.ended() => {
+					let notice = self.writer.root().and_then(|root| self.activity.archive_ended(root, key));
+					if let Err(error) = notice {
+						self.writer.report("Archive availability", &error);
+					}
+				}
+				_ = self.signals.retrying.changed() => {
+					self.signals.retrying.borrow_and_update();
+					return;
+				}
+				() = &mut revision => return,
 			}
 		}
 	}
