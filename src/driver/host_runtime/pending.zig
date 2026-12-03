@@ -105,6 +105,14 @@ pub const Open = struct {
                 .opened_report, .failed_report, .reporting => null,
             };
         }
+
+        /// Retry intervals and the overall handshake budget can each wake an open.
+        pub fn wakeDeadlineMs(self: Stage) ?i64 {
+            const deadline = self.deadlineMs();
+            if (self != .retry_wait) return deadline;
+            const due = self.retry_wait.due_ms;
+            return @min(deadline orelse due, due);
+        }
     };
 
     pub const Outcome = union(enum) {

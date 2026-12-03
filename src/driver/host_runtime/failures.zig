@@ -53,6 +53,8 @@ pub fn noteTerminalOperationFailure(self: *HostRuntime, later: OperationFailure)
 /// Publish a callerless failure without changing runtime control flow.
 pub fn reportUnhandledFailure(self: *HostRuntime, failure: OperationFailure) void {
     if (self.opts.unhandled_failure) |observer| {
+        self.observer_callback_depth += 1;
+        defer self.observer_callback_depth -= 1;
         observer.report(observer.ctx, failure);
     } else {
         foundation.latchFailure(&self.release_failure, failure);

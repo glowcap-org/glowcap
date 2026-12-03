@@ -39,6 +39,8 @@ pub const AcceptOwnershipResident = struct {
     dialed: [2]bool = @splat(false),
     /// Every `startConnect` call, whether it admitted or refused.
     dial_starts: usize = 0,
+    dial_start_hook: ?*const fn (*anyopaque) void = null,
+    dial_start_ctx: *anyopaque = undefined,
     hold_connect: bool = false,
     pending_connect: ?usize = null,
     pending_listener: ?usize = null,
@@ -300,6 +302,7 @@ pub const AcceptOwnershipResident = struct {
             return .{ .failed = .init(error.InvalidAddress) };
         const self = of(ctx);
         self.dial_starts += 1;
+        if (self.dial_start_hook) |run| run(self.dial_start_ctx);
         if (self.dial_failure) |failure| return .{ .failed = failure };
         self.dialed[index] = true;
         if (self.hold_connect) {

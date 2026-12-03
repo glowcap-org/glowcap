@@ -62,6 +62,8 @@ pub const Mode = struct {
     blocking: bool = false,
     /// A resident whose close the carrier deadline can abort.
     abortable: bool = false,
+    /// A resident that records kernel parks without blocking the test.
+    parking: bool = false,
 };
 
 /// A stepped runtime over the scripted resident, on a clock the test moves.
@@ -106,6 +108,7 @@ pub const Fixture = struct {
         self.clock = SteppedClock.init(self.threaded.io(), 0, std.time.ns_per_us);
         self.resident = try AcceptOwnershipResident.init();
         self.resident.abortable = self.abortable;
+        self.resident.parking = mode.parking;
         var options = if (self.blocking) fixtures.opts else self.observed.steppedOpts();
         options.handshake = handshake;
         options.dial_retry = policy;

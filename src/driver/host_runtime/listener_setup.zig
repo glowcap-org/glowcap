@@ -226,7 +226,13 @@ fn retirePendingListener(self: *HostRuntime, row: *PendingListener) void {
 }
 
 pub fn advancePendingListeners(self: *HostRuntime) void {
+    _ = sweepPendingListeners(self, false);
+}
+
+/// The probe reuses the sweep to bound the listener work left after it.
+pub fn sweepPendingListeners(self: *HostRuntime, comptime track_deadline: bool) ?i64 {
     const now = self.nowMs();
+    var next: ?i64 = null;
     var i: usize = 0;
     while (i < self.pending_listeners.items.len) {
         const row = self.pending_listeners.items[i];
@@ -235,7 +241,9 @@ pub fn advancePendingListeners(self: *HostRuntime) void {
                 failPendingListener(self, row, error.ListenerSetupTimedOut);
                 continue;
             }
+            if (track_deadline) next = @min(next orelse deadline, deadline);
         }
         i += 1;
     }
+    return next;
 }
