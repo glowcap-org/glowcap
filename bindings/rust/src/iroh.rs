@@ -412,7 +412,7 @@ pub fn connector(config: Config) -> crate::Result<crate::Connector> {
 				} else {
 					config.reachability
 				};
-				Session::connect_iroh_with_host(&locator.designator, addresses, reachability, host, timeout).await
+				Session::connect_iroh_with_host(locator, addresses, reachability, host, origin, timeout).await
 			})
 		},
 	)

@@ -49,6 +49,44 @@
          "support.rkt"
          racket/tcp)
 
+(let ([m (make-fresh-host)]
+      [loc (tcp-locator "127.0.0.1" 8190)]
+      [original (tcp-connector)]
+      [replacement (tcp-connector)])
+  (dynamic-wind
+   (lambda ()
+     (open-dialed-over m TRANSPORT-TCP (locator-designator loc)
+                       (async-transport void void (lambda (_) eof) void)))
+   (lambda ()
+     (host-register-connector! m original)
+     (for ([issue (in-list
+                   (list (lambda ()
+                           (host-enliven m (string-append (format-locator-uri loc) "/s/eA")
+                                         #:connector replacement))
+                         (lambda () (host-fetch-at m loc "x" #:connector replacement))))])
+       (define failure (with-handlers ([exn:fail:glowcap? values]) (issue) #f))
+       (expect (and failure (= WOULD-BLOCK (exn:fail:glowcap-code failure)))
+               "the explicit handshake refuses")
+       (expect (eq? original (host-connector-for m TRANSPORT-TCP))
+               "a refused dial leaves the original connector installed")))
+   (lambda () (host-close! m))))
+
+(let ([m (make-fresh-host)]
+      [closed (box #f)])
+  (dynamic-wind
+   void
+   (lambda ()
+     (define wire (async-transport void void (lambda (_) eof) (lambda () (set-box! closed #t))))
+     (define failure
+       (with-handlers ([exn:fail:glowcap? values])
+         (establish-dialed-locator-session m (tcp-locator "127.0.0.1" 8190) wire
+                                            #:verified-channel-key "invalid")
+         #f))
+     (expect failure "an invalid channel proof is refused")
+     (expect (unbox closed) "a refused channel proof closes the transport")
+     (expect (zero? (hash-count (host-sessions m))) "a refused channel proof releases the session"))
+   (lambda () (host-close! m))))
+
 ;; ── Time-travel: restore retargets wire delivers ──────────────────────────────
 ;; The README's headline time-travel claim, pinned over the wire: snapshot a
 ;; served vat, mutate the actor through wire delivers, restore, and observe
@@ -444,9 +482,9 @@
 (define sr-recording
   (make-byte-connector
    (byte-connector-transports sr-tcp)
-   (lambda (m loc handshake-timeout-ms introducer)
+   (lambda (m loc handshake-timeout-ms introducer pending-dial)
      (set-box! sr-introducers (append (unbox sr-introducers) (list introducer)))
-     ((byte-connector-realize sr-tcp) m loc handshake-timeout-ms introducer))))
+     ((byte-connector-realize sr-tcp) m loc handshake-timeout-ms introducer pending-dial))))
 (define sr-r
   (open-test-session sr-r-loc #:adopt-host sr-r-host #:connector sr-recording))
 (semaphore-wait sr-g-ready)

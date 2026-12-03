@@ -215,16 +215,29 @@ class _ProgressMixin(HostMixinBase):
 
         task.add_done_callback(done)
 
+    def dial_cancel_requested(self, ticket: int, route_index: int) -> bool:
+        return (ticket, route_index) in self._cancelling_dials
+
+    def start_dial_cancellation(self, ticket: int, route_index: int) -> None:
+        """Join cancellation outside the handshake drain that discovered it."""
+        task = asyncio.get_running_loop().create_task(self.cancel_dial_task(ticket, route_index))
+        self._own_action_drain(task)
+
     async def cancel_dial_task(self, ticket: int, route_index: int) -> None:
         """Interrupt and join one core-selected DIAL, then acknowledge retirement."""
-        task = self._dial_tasks.get((ticket, route_index))
-        if task is not None:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        if self._raw:
-            _check_host(_host.glowcap_host_dial_cancelled(self._raw, ticket, route_index))
-            # Retiring a pending dial is close-relevant pending work.
-            self.signal_close_activity()
+        key = (ticket, route_index)
+        self._cancelling_dials.add(key)
+        try:
+            task = self._dial_tasks.get(key)
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            if self._raw:
+                _check_host(_host.glowcap_host_dial_cancelled(self._raw, ticket, route_index))
+                # Retiring a pending dial is close-relevant pending work.
+                self.signal_close_activity()
+        finally:
+            self._cancelling_dials.discard(key)
 
     async def kick_actions(self) -> None:
         """Run the shared C action drain, then honor each parked arm. Reentrant

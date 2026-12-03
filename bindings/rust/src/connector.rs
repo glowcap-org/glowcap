@@ -37,7 +37,32 @@ pub trait TransportOperationOptions: core::fmt::Debug {
 /// binding neither chooses an application route nor serializes introductions.
 pub enum DialOrigin {
 	Explicit,
-	Pending { introducer: Option<Session> },
+	Pending {
+		introducer: Option<Session>,
+		ticket: u64,
+		route_index: usize,
+	},
+}
+
+impl DialOrigin {
+	/// Admit the opened channel under the operation that requested it.
+	pub async fn dial_channel(
+		&self,
+		host: &Host,
+		locator: &Locator,
+		channel: crate::Channel,
+		handshake_timeout: Option<Duration>,
+		verified_channel_key: Option<&str>,
+	) -> Result<Session> {
+		let attempt = match self {
+			Self::Explicit => None,
+			Self::Pending {
+				ticket, route_index, ..
+			} => Some((*ticket, *route_index)),
+		};
+		Session::dial_channel_with_attempt(host, locator, channel, handshake_timeout, verified_channel_key, attempt)
+			.await
+	}
 }
 
 pub type ConnectFuture<'a> = Pin<Box<dyn Future<Output = Result<Session>> + 'a>>;

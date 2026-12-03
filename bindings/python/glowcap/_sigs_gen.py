@@ -107,6 +107,7 @@ def driver_sigs(
         "glowcap_host_set_session_limits": ([P, ctypes.POINTER(_SessionLimitOptions)], i32),
         "glowcap_host_set_ingress_limits": ([P, u32, u32, u32], i32),
         "glowcap_host_session_open_dialed_locator": ([P, ctypes.POINTER(_LocatorView), ctypes.POINTER(P)], i32),
+        "glowcap_host_session_open_pending_dial": ([P, u64, size, ctypes.POINTER(P)], i32),
         "glowcap_host_session_open_accepted": ([P, P, size, u32, P, size, P, size, ctypes.POINTER(P)], i32),
         "glowcap_host_pending_dial": ([P, u64, size, ctypes.POINTER(_LocatorHintView), size, ctypes.POINTER(_LocatorView), size_p], i32),
         "glowcap_host_pending_dial_introducer": ([P, u64, size, ctypes.POINTER(P)], i32),

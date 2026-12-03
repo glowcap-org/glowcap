@@ -62,30 +62,55 @@ impl Session {
 		handshake_timeout: Option<Duration>,
 		verified_channel_key: Option<&str>,
 	) -> Result<Session> {
+		Self::dial_channel_with_attempt(host, locator, channel, handshake_timeout, verified_channel_key, None).await
+	}
+
+	pub(crate) async fn dial_channel_with_attempt(
+		host: &Host,
+		locator: &Locator,
+		channel: crate::Channel,
+		handshake_timeout: Option<Duration>,
+		verified_channel_key: Option<&str>,
+		attempt: Option<(u64, usize)>,
+	) -> Result<Session> {
 		let host = host.shared();
 		let opened = (|| {
 			guard_byte_fed(&host)?;
-			let owned = OwnedLocator::new(locator)?;
 			let mut ptr = core::ptr::null_mut();
-			// SAFETY: `host.raw()` is the `GlowcapHost` handle owned by `HostShared`, proven non-null by
-			// `guard_byte_fed` above; `owned.borrow_view()` is a view into `owned`, a local `OwnedLocator` that
-			// outlives the call, and `ptr` is a local out-parameter the callee fills with a host-owned session handle.
-			check_host(unsafe {
-				ffi::glowcap_host_session_open_dialed_locator(host.raw(), owned.borrow_view()?, &mut ptr)
-			})?;
+			let rc = if let Some((ticket, route_index)) = attempt {
+				// SAFETY: `guard_byte_fed` checked this Host. The attempt identifiers are values and `ptr`
+				// is a local out-parameter for the session handle.
+				unsafe { ffi::glowcap_host_session_open_pending_dial(host.raw(), ticket, route_index, &mut ptr) }
+			} else {
+				let owned = OwnedLocator::new(locator)?;
+				// SAFETY: The checked Host and the view borrowed from `owned` are live for the call.
+				// `ptr` is a local out-parameter for the session handle.
+				unsafe { ffi::glowcap_host_session_open_dialed_locator(host.raw(), owned.borrow_view()?, &mut ptr) }
+			};
+			check_host(rc)?;
 			Ok(ptr)
 		})();
 		let ptr = match opened {
 			Ok(ptr) => ptr,
 			Err(primary) => {
-				return Err(crate::retain_cleanup_failure(
-					primary,
-					channel.close().await.map_err(crate::session_shared::io_err),
-				));
+				let cleanup = if let Some(attempt) = attempt {
+					host.close_unadmitted_dial_channel(attempt, channel).await
+				} else {
+					channel.close().await.map_err(crate::session_shared::io_err)
+				};
+				return Err(crate::retain_cleanup_failure(primary, cleanup));
 			}
 		};
 		let session = Session::owning(SessionShared::new_channel(ptr, host, channel));
-		session.establish(handshake_timeout, verified_channel_key).await
+		if let Some(attempt) = attempt
+			&& let Err(primary) = session.shared.host.track_dial_session(attempt, &session.shared)
+		{
+			session.shared.close_transport();
+			return Err(crate::retain_cleanup_failure(primary, session.closed().await));
+		}
+		session
+			.establish(handshake_timeout, verified_channel_key, attempt.is_some())
+			.await
 	}
 
 	/// Admit one accepted channel with the provider's identity facts. Any
@@ -135,7 +160,7 @@ impl Session {
 		};
 		let verified_channel_key = transport.verified_channel_key;
 		let session = Session::owning(SessionShared::new_channel(ptr, host, channel));
-		session.establish(handshake_timeout, verified_channel_key).await
+		session.establish(handshake_timeout, verified_channel_key, false).await
 	}
 
 	// Drive the keyed handshake to an open session and start the serve loop,
@@ -158,6 +183,7 @@ impl Session {
 		self,
 		handshake_timeout: Option<Duration>,
 		verified_channel_key: Option<&str>,
+		retained_dial: bool,
 	) -> Result<Session> {
 		// Until authentication completes, cancellation abandons the channel.
 		// A normal Session drop drains terminal frames; that cannot complete
@@ -177,7 +203,7 @@ impl Session {
 			if let Some(key) = verified_channel_key {
 				self.bind_verified_channel_key(key)?;
 			}
-			let driving = crate::pump::run_handshake(&self.shared);
+			let driving = crate::pump::run_handshake(&self.shared, retained_dial);
 			tokio::pin!(driving);
 			// Close must interrupt an opening transport as well as a silent
 			// peer. Neither can deliver the bytes a pending flush waits for.
@@ -185,9 +211,7 @@ impl Session {
 				let activity = self.shared.host.close_activity();
 				tokio::pin!(activity);
 				activity.as_mut().enable();
-				if self.shared.closing() {
-					return Err(Error::from_code(sys::ERR_CLOSED));
-				}
+				crate::pump::handshake_live(&self.shared, retained_dial)?;
 				tokio::select! {
 					biased;
 					() = activity.as_mut() => {},

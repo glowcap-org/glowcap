@@ -89,10 +89,10 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	}
 
 	/** Enliven a canonical persistent sturdyref without naming a session (ADR-0007): the
-	 * host enlivens it over a live session it already dialed to that peer, or
-	 * dials one itself through this host's own DIAL action and finishes when
-	 * the dial reports. The session-scoped `Session.enliven` is the narrower
-	 * verb: it never dials, and refuses a sturdyref for another peer. */
+	 * Host selects an open session, joins a matching staged dial, or queues
+	 * a DIAL action. An unmatched handshake or competing route plan reports
+	 * would-block before allocating a vow. `Session.enliven` always uses that
+	 * session and checks the peer. */
 	async enliven(sturdyref: string, captpVersion?: CaptpVersion): Promise<Ref> {
 		const raw = this.raw;
 		const swiss = utf8Encoder.encode(sturdyref);

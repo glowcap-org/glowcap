@@ -41,6 +41,7 @@ impl Routes {
 				DialOrigin::Explicit => hint.is_some(),
 				DialOrigin::Pending {
 					introducer: Some(source),
+					..
 				} => entry
 					.route
 					.session()
