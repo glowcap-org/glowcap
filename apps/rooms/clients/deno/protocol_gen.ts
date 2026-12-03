@@ -7,7 +7,16 @@
 // readers.
 
 /** The wire type of one field or trailing argument. */
-export type WireType = "string" | "text" | "member-name" | "natural" | "boolean" | "reference" | "registration-id" | "list" | "any";
+export type WireType =
+	| "string"
+	| "text"
+	| "member-name"
+	| "natural"
+	| "boolean"
+	| "reference"
+	| "registration-id"
+	| "list"
+	| "any";
 
 /** One positional wire value. */
 export interface Field {

@@ -1,7 +1,7 @@
 // A page that attaches to a session with history reads what already happened.
 // It learns the outcome and draws nothing that was only true at the time.
 import { assertEquals } from "../../assert.ts";
-import type { ActivityPage } from "../../../web/ui/session/managed/model.ts";
+import type { ActivityEvent, ActivityPage } from "../../../web/ui/session/managed/model.ts";
 import type { Presence } from "../../../lib/room/presence.ts";
 import { ROOM_SENDER } from "../../../lib/protocol_data.ts";
 import * as store from "../../../web/ui/store.ts";
@@ -60,7 +60,7 @@ Deno.test("a presence moment ends at an intervening line", () => {
 	const f = fixture();
 	try {
 		const key = f.selected().key;
-		const target = { kind: "room", id: room().id } satisfies ActivityPage["event"]["target"];
+		const target = { kind: "room", id: room().id } satisfies ActivityEvent["target"];
 		f.projection.activity(presence(1, "bo joined", { kind: "join", name: "bo" }), true);
 		f.projection.activity({
 			cursor: "2",
@@ -148,7 +148,7 @@ Deno.test("an unsettled send does not split a presence moment", () => {
 Deno.test("a membership that ended closes its presence moment before another seat joins", () => {
 	const f = fixture();
 	try {
-		const target = { kind: "room", id: room().id } satisfies ActivityPage["event"]["target"];
+		const target = { kind: "room", id: room().id } satisfies ActivityEvent["target"];
 		f.projection.activity(presence(1, "bo went offline", { kind: "offline", names: ["bo"] }), false);
 		f.projection.activity({ cursor: "2", event: { at: 2, target, notice: { kind: "ended" } } }, false);
 		f.projection.activity(presence(3, "ada joined", { kind: "join", name: "ada" }), false);

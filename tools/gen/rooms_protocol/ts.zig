@@ -43,7 +43,16 @@ fn tagNames(comptime E: type) []const []const u8 {
 }
 
 fn writeUnion(out: *Out, gpa: std.mem.Allocator, names: []const []const u8, name: []const u8, doc: []const u8) !void {
-    try out.print(gpa, "/** {s} */\nexport type {s} =", .{ doc, name });
+    try out.print(gpa, "/** {s} */\n", .{doc});
+    const start = out.items.len;
+    try out.print(gpa, "export type {s} =", .{name});
+    var width = out.items.len - start + 1; // Include the semicolon.
+    for (names, 0..) |value, i| width += value.len + if (i == 0) @as(usize, 3) else 5;
+    if (width > 120) {
+        for (names) |value| try out.print(gpa, "\n\t| \"{s}\"", .{value});
+        try out.appendSlice(gpa, ";\n");
+        return;
+    }
     for (names, 0..) |value, i| {
         try out.print(gpa, "{s} \"{s}\"", .{ if (i == 0) "" else " |", value });
     }
