@@ -168,4 +168,13 @@ fn a_wire_checkpoint_keeps_only_the_active_escape() {
 	let invalid: Terminal = serde_json::from_value(checkpoint).unwrap();
 	assert_eq!(invalid.check(), Err(super::super::Refusal::Prefix));
 	assert_eq!(lines(&former)[0].runs, vec![plain("output")]);
+
+	let cut_sequence = |prefix: &str| {
+		let mut terminal = written(format!("{prefix}moutput").as_bytes());
+		terminal.apply(Change::Trim(prefix.len() as u32)).unwrap();
+		terminal
+	};
+	let dropped = cut_sequence("\x1b[33; !");
+	assert_eq!(dropped, cut_sequence("\x1b[42; !"));
+	assert_eq!(lines(&dropped)[0].runs, vec![plain("output")]);
 }

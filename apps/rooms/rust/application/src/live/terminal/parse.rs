@@ -117,16 +117,23 @@ impl Parser {
 				least: self.least,
 				..Self::default()
 			},
-			State::Sequence => Self {
-				state: self.state,
-				params: self.params,
-				marker: self.marker,
-				number: self.number,
-				next_joined: self.next_joined,
-				started: self.started,
-				dropped: self.dropped,
+			State::Sequence if self.dropped => Self {
+				state: State::Sequence,
+				dropped: true,
 				..Self::default()
 			},
+			State::Sequence => {
+				let collecting = self.params.len() < MAX_PARAMS;
+				Self {
+					state: State::Sequence,
+					params: self.params,
+					marker: self.marker,
+					number: if collecting { self.number } else { 0 },
+					next_joined: collecting && self.next_joined,
+					started: self.started,
+					..Self::default()
+				}
+			}
 			state => Self {
 				state,
 				..Self::default()
