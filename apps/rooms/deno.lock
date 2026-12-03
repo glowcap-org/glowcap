@@ -6,17 +6,17 @@
     "jsr:@std/json@^1.1.0": "1.1.0",
     "jsr:@std/jsonc@1.0.3": "1.0.3",
     "npm:@deno/vite-plugin@2.0.4": "2.0.4_vite@8.3.8",
-    "npm:@types/react-dom@19.3.0": "19.3.0_@types+react@19.3.0",
-    "npm:@types/react@19.3.0": "19.3.0",
+    "npm:@types/react-dom@19.3.0": "19.3.0_@types+react@19.3.3",
+    "npm:@types/react@19.3.3": "19.3.3",
     "npm:@vitejs/plugin-react@6.3.0": "6.3.0_vite@8.3.8",
     "npm:es-module-lexer@3.0.5": "3.0.5",
     "npm:playwright@1.65.1": "1.65.1",
     "npm:react-dom@19.3.1": "19.3.1_react@19.3.1",
-    "npm:react-router@8.5.2": "8.5.2_@types+react@19.3.0_@types+react-dom@19.3.0_react@19.3.1_react-dom@19.3.1",
+    "npm:react-router@8.5.3": "8.5.3_@types+react@19.3.3_@types+react-dom@19.3.0__@types+react@19.3.3_react@19.3.1_react-dom@19.3.1__react@19.3.1",
     "npm:react@19.3.1": "19.3.1",
     "npm:vite@8.3.8": "8.3.8",
     "npm:zod@4.6.7": "4.6.7",
-    "npm:zustand@5.1.0": "5.1.0_@types+react@19.3.0_react@19.3.1"
+    "npm:zustand@5.1.0": "5.1.0_@types+react@19.3.3_react@19.3.1"
   },
   "jsr": {
     "@std/assert@1.0.19": {
@@ -202,14 +202,14 @@
         "tslib"
       ]
     },
-    "@types/react-dom@19.3.0_@types+react@19.3.0": {
+    "@types/react-dom@19.3.0_@types+react@19.3.3": {
       "integrity": "sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==",
       "dependencies": [
         "@types/react"
       ]
     },
-    "@types/react@19.3.0": {
-      "integrity": "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==",
+    "@types/react@19.3.3": {
+      "integrity": "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==",
       "dependencies": [
         "csstype"
       ]
@@ -357,8 +357,8 @@
         "scheduler"
       ]
     },
-    "react-router@8.5.2_@types+react@19.3.0_@types+react-dom@19.3.0_react@19.3.1_react-dom@19.3.1": {
-      "integrity": "sha512-luPXqNUAIZAmCHbeBysc2KO7VJjckIMZk4ByEetS7Jotit8R6lLSVVeC76UE//AYK6QD6tAnVAPGkvmqMd+b1w==",
+    "react-router@8.5.3_@types+react@19.3.3_@types+react-dom@19.3.0__@types+react@19.3.3_react@19.3.1_react-dom@19.3.1__react@19.3.1": {
+      "integrity": "sha512-oPYDMFH4CFeJ8n2dKvKHPAByYQhEikuvUf6OruNMuxgrq2hvZn7jz0cO/IdFW//EH1a/Vcwi84v405B2Q/gxTw==",
       "dependencies": [
         "@remix-run/route-pattern",
         "@types/react",
@@ -435,7 +435,7 @@
     "zod@4.6.7": {
       "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="
     },
-    "zustand@5.1.0_@types+react@19.3.0_react@19.3.1": {
+    "zustand@5.1.0_@types+react@19.3.3_react@19.3.1": {
       "integrity": "sha512-ciJZlP48M1PTQbVQq81CGVFxHTLpZNrFjKqwjtCU34AWuXTZT/jrF3p9+fI84Cf1eSCMLapxqBy/SNTfwOBuqA==",
       "dependencies": [
         "@types/react",
@@ -453,27 +453,16 @@
       "jsr:@std/jsonc@1.0.3",
       "npm:@deno/vite-plugin@2.0.4",
       "npm:@types/react-dom@19.3.0",
-      "npm:@types/react@19.3.0",
+      "npm:@types/react@19.3.3",
       "npm:@vitejs/plugin-react@6.3.0",
       "npm:es-module-lexer@3.0.5",
       "npm:playwright@1.65.1",
       "npm:react-dom@19.3.1",
-      "npm:react-router@8.5.2",
+      "npm:react-router@8.5.3",
       "npm:react@19.3.1",
       "npm:vite@8.3.8",
       "npm:zod@4.6.7",
       "npm:zustand@5.1.0"
-    ],
-    "links": {
-      "jsr:@glowcap/abi@0.1.9": {},
-      "jsr:@glowcap/inproc@0.1.9": {},
-      "jsr:@glowcap/iroh@0.1.9": {},
-      "jsr:@glowcap/onion@0.1.9": {},
-      "jsr:@glowcap/relay@0.1.9": {},
-      "jsr:@glowcap/runtime@0.1.9": {},
-      "jsr:@glowcap/tcp@0.1.9": {},
-      "jsr:@glowcap/web@0.1.9": {},
-      "jsr:@glowcap/webrtc@0.1.9": {}
-    }
+    ]
   }
 }

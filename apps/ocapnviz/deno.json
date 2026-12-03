@@ -26,7 +26,7 @@
     "react-dom": "npm:react-dom@19.3.1",
     "react-dom/client": "npm:react-dom@19.3.1/client",
     // dep @types/react: React's types for the type checker.
-    "@types/react": "npm:@types/react@19.3.0",
+    "@types/react": "npm:@types/react@19.3.3",
     // dep @types/react-dom: React DOM's types for the type checker.
     "@types/react-dom": "npm:@types/react-dom@19.3.0",
     // dep zod: Validates data at ocapnviz's boundaries.
