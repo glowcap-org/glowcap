@@ -32,4 +32,4 @@ language_servers:
 - yaml
 included_apis: []
 excluded_apis: []
-agent_interface:
+agent_interface: tools
