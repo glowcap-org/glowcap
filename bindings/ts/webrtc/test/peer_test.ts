@@ -133,7 +133,7 @@ Deno.test("RtcPeer bounds the installed remote-candidate chain", async () => {
 	}
 });
 
-Deno.test("closing RtcPeer stops queued candidates before they reach the native peer", async () => {
+Deno.test("closing RtcPeer stops queued candidates before they reach RTCPeerConnection", async () => {
 	const entered = deferred();
 	const held = deferred();
 	const fake = installFakePeerConnection(() => {
@@ -143,8 +143,8 @@ Deno.test("closing RtcPeer stops queued candidates before they reach the native 
 	try {
 		const peer = new RtcPeer({ offerer: false });
 		const installed = peer.setRemoteOffer("offer");
-		const native = fake.instance();
-		native.finishRemoteDescription();
+		const connection = fake.instance();
+		connection.finishRemoteDescription();
 		await installed;
 		const first = peer.addRemoteCandidate({ candidate: "first" });
 		await entered.promise;
@@ -154,7 +154,7 @@ Deno.test("closing RtcPeer stops queued candidates before they reach the native 
 		held.resolve();
 		await first;
 		if (await second !== reason) throw new Error("queued ICE did not receive the peer's close reason");
-		assertDeepEquals(native.calls, ["set remote", "candidate first", "close"]);
+		assertDeepEquals(connection.calls, ["set remote", "candidate first", "close"]);
 	} finally {
 		fake.restore();
 	}
