@@ -193,7 +193,7 @@ export function readRoomFacts(args: Argument[]): RoomFacts | undefined {
  * not a word, or runs past its bounds, is malformed, and the right reading of
  * that is that the room said nothing. */
 export function readCarries(args: Argument[]): RoomCarries | undefined {
-	if (args[2] !== CARRIES) return undefined;
+	if (args[0] !== "room" || args[1] !== "" || args[2] !== CARRIES) return undefined;
 	const words = args.slice(3);
 	if (words.length > MAX_ROOM_FEATURES) return undefined;
 	const carries: RoomCarries = { previews: false, typing: false };
@@ -253,22 +253,24 @@ function readProfile(args: Argument[], at: number) {
  * `notify("room", text, "roster", ...names)` or `notify("room", text, kind, nick)`.
  * Ordinary chat lines carry none. */
 export function readPresence(args: Argument[]): Presence | undefined {
+	if (typeof args[1] !== "string") return undefined;
 	const kind = args[2];
 	// A name longer than any this protocol grants is not a name, whoever sent it,
 	// and the roster draws a row for every one it is given.
 	const named = (value: Argument): value is string => typeof value === "string" && value.length <= MAX_NICK;
+	const member = (value: Argument): value is string => typeof value === "string" && nickRefusal(value) === null;
 	const network = (value: Argument): value is string => typeof value === "string" && value.length <= MAX_ROOM;
 	if (kind === "roster") {
 		return { kind: "roster", names: args.slice(3).filter(named) };
 	}
 	if (kind === "offline") {
 		const names = args.slice(3);
-		if (names.length <= MAX_ROOM_OFFLINE && names.every((name): name is string => named(name) && name !== "")) {
+		if (args[0] === "room" && names.length <= MAX_ROOM_OFFLINE && names.every(member)) {
 			return { kind, names };
 		}
 		return undefined;
 	}
-	if ((kind === "join" || kind === "leave") && named(args[3])) {
+	if ((kind === "join" || kind === "leave") && args[0] === "room" && args.length === 4 && member(args[3])) {
 		return { kind, name: args[3] };
 	}
 	if (kind === PROFILE || kind === PROFILES) {

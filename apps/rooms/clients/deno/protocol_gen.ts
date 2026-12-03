@@ -7,7 +7,16 @@
 // readers.
 
 /** The wire type of one field or trailing argument. */
-export type WireType = "string" | "text" | "natural" | "boolean" | "reference" | "registration-id" | "list" | "any";
+export type WireType =
+	| "string"
+	| "text"
+	| "member-name"
+	| "natural"
+	| "boolean"
+	| "reference"
+	| "registration-id"
+	| "list"
+	| "any";
 
 /** One positional wire value. */
 export interface Field {
@@ -150,7 +159,7 @@ export const LINE_TRAILING: readonly Field[] = [
 
 /** After a join or leave tag: the member. */
 export const NAMED_TRAILING: readonly Field[] = [
-	{ name: "name", type: "text", nullable: false, values: [] },
+	{ name: "name", type: "member-name", nullable: false, values: [] },
 ];
 
 /** After the typing tag: the member and whether they are typing. */
@@ -229,7 +238,7 @@ export const ROOM_TAILS: readonly RoomTail[] = [
 	{
 		tag: "offline",
 		trailing: [],
-		rest: "text",
+		rest: "member-name",
 		sender: "room",
 		text: "any",
 		effect: "depart",

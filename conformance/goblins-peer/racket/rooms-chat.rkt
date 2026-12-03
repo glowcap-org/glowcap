@@ -58,6 +58,7 @@
 (require goblins
          goblins/actor-lib/methods
          "rooms-client.rkt"
+         "rooms-chat-output.rkt"
          "rooms-dm.rkt"
          "trace-publish.rkt"
          racket/match
@@ -117,16 +118,6 @@
 
 (define (say . parts)
   (printf "~a~n" (apply format parts)))
-
-;; Print one line the room pushed. A system line comes from "room"; anything else
-;; is a person, and our own lines come back around like everyone else's.
-(define (print-line from text presence)
-  (cond
-    ;; A typing flag is ephemeral presence, tagged at the third argument. It
-    ;; carries no text and does not belong in a transcript.
-    [(and (pair? presence) (equal? (car presence) "typing")) (void)]
-    [(string=? from "room") (say "* ~a" text)]
-    [else (say "<~a> ~a" from text)]))
 
 ;; Subscribe to `room` and make its membership the current seat. The room
 ;; answers `subscribe` with the seat, its kind, and the subject and files facets;

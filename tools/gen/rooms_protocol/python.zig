@@ -19,6 +19,11 @@ pub fn generate(gpa: std.mem.Allocator) ![]u8 {
     try writeFieldLists(&out, gpa);
     try writeWatchKinds(&out, gpa);
     try writeRoomTails(&out, gpa);
+    try out.print(gpa, "MAX_MEMBER_NAME_UTF16 = {d}\nMAX_ROOM_OFFLINE = {d}\nRESERVED_MEMBER_NAMES = ", .{
+        p.member_name.utf16_limit, p.member_name.batch_limit,
+    });
+    try writeTuple(&out, gpa, &p.member_name.reserved);
+    try out.appendSlice(gpa, "\n\n");
     try out.appendSlice(gpa, "# The text form of a registration id, matched without regard to case.\nREGISTRATION_ID_PATTERN = re.compile(r\"");
     try p.registration_id.writePattern(&out, gpa);
     try out.appendSlice(gpa, "\", re.IGNORECASE)\n");

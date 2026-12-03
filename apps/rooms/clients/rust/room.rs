@@ -321,7 +321,10 @@ fn deliver_notify(
 		*msg_tx = None;
 		return Ok(());
 	}
-	let presence = read_presence(&from, &text, args);
+	let presence = args
+		.get(1)
+		.and_then(Argument::as_str)
+		.and_then(|_| read_presence(&from, &text, args));
 	enqueue_line(
 		sender,
 		Message {

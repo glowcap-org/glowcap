@@ -109,6 +109,7 @@ fn text<A: ArgumentView>(args: &[A], at: usize, max: usize, nonempty: bool) -> O
 		.filter(|s| (!nonempty || !s.is_empty()) && bounded(s, max))
 }
 pub fn presence<A: ArgumentView>(args: &[A]) -> Option<Presence<&str>> {
+	_ = args.get(1)?.text()?;
 	let tag = args.get(2)?.text()?;
 	Some(match tag {
 		crate::protocol_data::ROSTER => Presence::Roster {
@@ -117,17 +118,19 @@ pub fn presence<A: ArgumentView>(args: &[A]) -> Option<Presence<&str>> {
 				.filter_map(|a| a.text().filter(|s| bounded(s, 32)))
 				.collect(),
 		},
-		crate::protocol_data::JOIN => Presence::Join {
-			name: text(args, 3, 32, false)?,
+		crate::protocol_data::JOIN if args.len() == 4 && args[0].text() == Some(super::ROOM) => Presence::Join {
+			name: args[3].text().filter(|name| super::valid_nick(name))?,
 		},
-		crate::protocol_data::LEAVE => Presence::Leave {
-			name: text(args, 3, 32, false)?,
+		crate::protocol_data::LEAVE if args.len() == 4 && args[0].text() == Some(super::ROOM) => Presence::Leave {
+			name: args[3].text().filter(|name| super::valid_nick(name))?,
 		},
-		crate::protocol_data::OFFLINE if args.len() - 3 <= crate::server::rooms::MAX_ROOM_OFFLINE => {
+		crate::protocol_data::OFFLINE
+			if args[0].text() == Some(super::ROOM) && args.len() - 3 <= crate::server::rooms::MAX_ROOM_OFFLINE =>
+		{
 			Presence::Offline {
 				names: args[3..]
 					.iter()
-					.map(|a| a.text().filter(|s| !s.is_empty() && bounded(s, 32)))
+					.map(|a| a.text().filter(|name| super::valid_nick(name)))
 					.collect::<Option<Vec<_>>>()?,
 			}
 		}
@@ -191,7 +194,9 @@ pub fn facts<A: ArgumentView>(args: &[A]) -> Option<Facts<&str>> {
 		carries: None,
 	};
 	match tag {
-		carries::TAG => facts.carries = Some(Carries::read(args[3..].iter().map(ArgumentView::text))?),
+		carries::TAG if args[0].text() == Some(super::ROOM) && args[1].text() == Some("") => {
+			facts.carries = Some(Carries::read(args[3..].iter().map(ArgumentView::text))?);
+		}
 		crate::protocol_data::SUBJECT if args.len() <= 5 => {
 			let link = args
 				.get(4)

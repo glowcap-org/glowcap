@@ -5,7 +5,7 @@
 # is apps/rooms/lib/protocol.ts.
 #
 # A field is (name, type, nullable, values). The type is one of
-# "string", "text", "natural", "boolean", "reference", "registration-id", "list", "any";
+# "string", "text", "member-name", "natural", "boolean", "reference", "registration-id", "list", "any";
 # values is the tuple of strings admitted when the field is an enumeration.
 
 import re
@@ -112,7 +112,7 @@ LINE_TRAILING = (
 
 # After a join or leave tag: the member.
 NAMED_TRAILING = (
-    ("name", "text", False, ()),
+    ("name", "member-name", False, ()),
 )
 
 # After the typing tag: the member and whether they are typing.
@@ -164,7 +164,7 @@ ROOM_TAILS = {
     "roster": ((), "text", "room", "any", ARRIVE),
     "join": (NAMED_TRAILING, None, "room", "any", ARRIVE),
     "leave": (NAMED_TRAILING, None, "room", "any", DEPART),
-    "offline": ((), "text", "room", "any", DEPART),
+    "offline": ((), "member-name", "room", "any", DEPART),
     "typing": (TYPING_TRAILING, None, "room", "empty", STAY),
     "away": (AWAY_TRAILING, None, "room", "any", STAY),
     "profiles": ((), "string", "room", "empty", STAY),
@@ -172,6 +172,10 @@ ROOM_TAILS = {
     "seat": (SEAT_TRAILING, None, "room", "any", STAY),
     "membershipEnded": ((), None, "room", "nonempty", None),
 }
+
+MAX_MEMBER_NAME_UTF16 = 32
+MAX_ROOM_OFFLINE = 256
+RESERVED_MEMBER_NAMES = ("here", "room", "channel", "everyone", "all")
 
 # The text form of a registration id, matched without regard to case.
 REGISTRATION_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[12345678][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.IGNORECASE)

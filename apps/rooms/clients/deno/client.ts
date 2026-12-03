@@ -99,7 +99,7 @@ export async function runClient(
 		if (verb !== NOTIFY) throw new Error(`inbox has no method ${verb}`);
 		const from = typeof args[0] === "string" ? args[0] : "?";
 		const text = typeof args[1] === "string" ? args[1] : "";
-		console.log(`[${nick}] ${from}: ${text}`);
+		if (from !== ROOM_SENDER || text !== "") console.log(`[${nick}] ${from}: ${text}`);
 		if (args[2] === MEMBERSHIP_ENDED) {
 			// The room's last word to this inbox (a steward's kick, say): no more
 			// lines will reach it, so the roster wait cannot complete.
@@ -127,7 +127,10 @@ export async function runClient(
 					present.delete(presence.name);
 					break;
 				case "offline":
-					for (const name of presence.names) present.delete(name);
+					for (const name of presence.names) {
+						present.delete(name);
+						if (text === "") console.log(`[${nick}] Offline: ${JSON.stringify(name)}`);
+					}
 					break;
 				case "profile":
 				case "profiles": // introductions describe existing seats

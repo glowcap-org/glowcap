@@ -141,6 +141,9 @@ Deno.test("a room states its subject in the same tail", () => {
 	// The roster draws a row per name it is given, so a name longer than any this
 	// protocol grants is dropped rather than drawn.
 	const roster = readPresence(["room", "", "roster", "ada", "n".repeat(MAX_NICK + 1), "bo"]);
+	for (const kind of ["join", "leave", "offline"]) {
+		assertEquals(readPresence(["room", false, kind, "ada"]), undefined);
+	}
 	assertEquals(
 		roster?.kind === "roster" && roster.names.join(","),
 		"ada,bo",
@@ -229,6 +232,8 @@ Deno.test("a room states what it carries, and a word it does not know is skipped
 	// Not a statement at all.
 	assertEquals(readCarries(["room", "", "listed"]), undefined, "another tag");
 	assertEquals(readCarries(["alice", "hello"]), undefined, "an ordinary line");
+	assertEquals(readCarries(["alice", "", "carries", "typing"]), undefined, "a member cannot speak for the room");
+	assertEquals(readCarries(["room", "words", "carries", "typing"]), undefined, "a declaration has no display text");
 	// Malformed is nothing said: a word that is not a word, a word past its
 	// bound, or more words than any room has.
 	assertEquals(readCarries(["room", "", "carries", 4]), undefined, "not a word");

@@ -83,8 +83,9 @@
         (define remaining (remaining-seconds))
         (define msg (and (positive? remaining) (room-next/timeout room remaining)))
         (when (and msg (not (eof-object? msg)))
-          (printf "[~a] ~a: ~a\n" nick (message-sender msg) (message-text msg))
-          (flush-output)
+          (unless (and (message-system? msg) (equal? (message-text msg) ""))
+            (printf "[~a] ~a: ~a\n" nick (message-sender msg) (message-text msg))
+            (flush-output))
           (cond
             [(message-presence msg)
              => (lambda (p)
@@ -93,7 +94,12 @@
                   ;; tails are facts about a member who is still here.
                   (case (presence-effect p)
                     [(arrive) (for ([n (in-list (presence-names p))]) (hash-set! present n #t))]
-                    [(depart) (for ([n (in-list (presence-names p))]) (hash-remove! present n))]
+                    [(depart)
+                     (for ([n (in-list (presence-names p))]) (hash-remove! present n))
+                     (when (and (string=? (presence-kind p) "offline") (string=? (message-text msg) ""))
+                       (for ([n (in-list (presence-names p))])
+                         (printf "[~a] Offline: ~s\n" nick n))
+                       (flush-output))]
                     [else (void)]))]
             [(not (message-system? msg))
              (hash-set! present (message-sender msg) #t) ; a line is presence too

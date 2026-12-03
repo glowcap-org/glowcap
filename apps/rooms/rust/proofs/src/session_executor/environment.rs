@@ -50,6 +50,7 @@ pub(super) struct Platform {
 	/// While set, bounded waits expire on this scenario clock. A fixture
 	/// advances it when the operation under observation reaches the room.
 	pub clock_ms: Rc<RefCell<Option<tokio::sync::watch::Sender<u64>>>>,
+	pub fail_wall: Rc<Cell<bool>>,
 	pub tasks: Rc<RefCell<Vec<tokio::task::AbortHandle>>>,
 }
 /// Suspension waits for a state change. Self-waking microtasks can prevent a
@@ -187,6 +188,9 @@ impl rooms_runtime::clock::Clock for Platform {
 }
 impl rooms_runtime::wall_clock::WallClock for Platform {
 	fn unix_millis(&self) -> core::result::Result<u64, rooms_runtime::wall_clock::Error> {
+		if self.fail_wall.get() {
+			return Err(rooms_runtime::wall_clock::Error::BeforeEpoch);
+		}
 		#[cfg(not(target_arch = "wasm32"))]
 		{
 			Ok(std::time::SystemTime::now()

@@ -15,5 +15,11 @@ pub fn generate(gpa: std.mem.Allocator) ![]u8 {
         try p.writeUpper(&out, gpa, @tagName(token), '_');
         try out.print(gpa, ": &str = \"{s}\";\n", .{token.wire()});
     }
+    try out.print(gpa, "\npub const MAX_MEMBER_NAME_UTF16: usize = {d};\npub const MAX_ROOM_OFFLINE: usize = {d};\n", .{
+        p.member_name.utf16_limit, p.member_name.batch_limit,
+    });
+    try out.appendSlice(gpa, "pub const RESERVED_MEMBER_NAMES: &[&str] = &[");
+    for (p.member_name.reserved, 0..) |name, i| try out.print(gpa, "{s}\"{s}\"", .{ if (i == 0) "" else ", ", name });
+    try out.appendSlice(gpa, "];\n");
     return out.toOwnedSlice(gpa);
 }

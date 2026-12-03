@@ -65,6 +65,8 @@ pub enum Notice {
 		names: Arc<[String]>,
 		count: usize,
 	},
+	/// Retained offline names sent to one arrival as roster state.
+	OfflineRoster(Arc<[String]>),
 	Profiles(Vec<(String, Arc<crate::room::profile::MemberProfile>)>),
 	Profile {
 		nick: String,
@@ -198,6 +200,7 @@ impl Notice {
 			| Self::Profile { .. }
 			| Self::Profiles(_)
 			| Self::Forgotten(_)
+			| Self::OfflineRoster(_)
 			| Self::Listed(_)
 			| Self::Carries(_)
 			| Self::Typing { .. }

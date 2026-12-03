@@ -252,6 +252,7 @@ const ActivityNoticeSchema = z.discriminatedUnion("kind", [
 		}))),
 		metadata: z.optional(z.nullable(z.object({
 			presence: z.optional(z.custom<Presence>(() => true)),
+			presenceMoment: z.optional(z.literal(true)),
 			facts: z.optional(z.custom<RoomFacts>(() => true)),
 			operation: z.optional(z.nullable(z.string())),
 		}))),

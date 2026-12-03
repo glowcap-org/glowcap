@@ -14,12 +14,14 @@
 // gets.
 
 import type { Browser, Page } from "playwright";
+import { describePresence } from "../../lib/text/admission.ts";
 import { fail } from "../support/fail.ts";
 import { joinAs } from "../support/join.ts";
 import { NEAR_END } from "../../web/ui/panes/log_travel.tsx";
-import { awaitBubble, say } from "./harness.ts";
+import { awaitBubble, confirmTitleLeave, say } from "./harness.ts";
 
 const ROOM = "travel";
+const THIRD_NAME = "travel-third";
 const LINE = "a line that moves the log";
 const AGAIN = "a line for a reader who wants motion back";
 const SHORT = "a short line first";
@@ -107,6 +109,57 @@ async function rowsAtRest(tab: Page, who: string): Promise<void> {
 	).catch(() => fail(`a row of ${who}'s log was still moving ten seconds after the last change`));
 }
 
+async function presenceScroll(
+	pinned: Page,
+	reading: Page,
+	first: Page,
+	second: Page,
+	secondName: string,
+): Promise<void> {
+	for (const tab of [pinned, reading]) {
+		await tab.setViewportSize({ width: 360, height: 640 });
+		await tab.emulateMedia({ reducedMotion: "reduce" });
+		await tab.addStyleTag({ content: "#log .sys-line { max-width: 16ch; }" });
+	}
+	// The session journal timestamps notices with each reader’s wall clock.
+	// Keep both departures in one moment while real browser timers keep running.
+	const admittedAt = new Date();
+	await Promise.all([pinned, reading].map((tab) => tab.clock.setFixedTime(admittedAt)));
+	await confirmTitleLeave(first);
+	const departure = describePresence([[THIRD_NAME, "left"]]).text;
+	const notice = (tab: Page) => tab.locator("#log .sys-line").filter({ hasText: departure });
+	for (const tab of [pinned, reading]) await notice(tab).waitFor();
+	const mark = (tab: Page) =>
+		notice(tab).evaluate((row) => {
+			row.setAttribute("data-presence-proof", "");
+			return row.getBoundingClientRect().height;
+		});
+	const before = await mark(pinned);
+	await mark(reading);
+	await pinned.evaluate(() => globalThis.scrollTo(0, document.documentElement.scrollHeight));
+	await reading.evaluate(() => globalThis.scrollTo(0, 0));
+	await pinned.waitForFunction(() => {
+		const root = document.documentElement;
+		return root.scrollHeight > root.clientHeight && root.scrollHeight - scrollY - root.clientHeight <= 1;
+	});
+	await reading.waitForFunction(() => scrollY === 0);
+
+	await confirmTitleLeave(second);
+	const updated = "#log .sys-line[data-presence-proof]";
+	await pinned.locator(updated).filter({ hasText: secondName }).waitFor({ timeout: 5_000 });
+	if (await pinned.locator(updated).getAttribute("aria-atomic") !== "true") {
+		fail("the rewritten presence notice must be announced as a whole");
+	}
+	const after = await pinned.locator(updated).evaluate((row) => row.getBoundingClientRect().height);
+	if (after <= before) fail("the presence notice did not wrap when the second member left");
+	await pinned.waitForFunction(() => {
+		const root = document.documentElement;
+		return root.scrollHeight - scrollY - root.clientHeight <= 1;
+	});
+	await reading.locator(updated).filter({ hasText: secondName }).waitFor({ timeout: 5_000 });
+	if (await reading.evaluate(() => scrollY) !== 0) fail("a presence notice moved a reader who had scrolled up");
+}
+
 export async function run(browser: Browser, port: number): Promise<void> {
 	const moving = await joinAs(browser, port, "travel-moving", { room: ROOM });
 	const calm = await joinAs(browser, port, "travel-calm", { room: ROOM });
@@ -125,7 +178,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		const line = await moves(moving);
 		if (line.rows === before.rows) fail(`a line landed and no row of the log traveled: ${JSON.stringify(line)}`);
 
-		const third = await joinAs(browser, port, "travel-third", { room: ROOM });
+		const third = await joinAs(browser, port, THIRD_NAME, { room: ROOM });
 		tabs.push(third);
 		await sees(moving, "travel-moving", 3);
 		await sees(calm, "travel-calm", 3);
@@ -180,6 +233,14 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		if (short > 1) {
 			fail(`a reader at the end of the log was left ${short}px short of it after two tall lines and the next`);
 		}
+
+		const fourthName = "travel-fourth-with-a-long-name";
+		const fourth = await joinAs(browser, port, fourthName, { room: ROOM });
+		tabs.push(fourth);
+		await say(third, "starting the next presence moment");
+		await awaitBubble(moving, "starting the next presence moment", "travel-moving");
+		await awaitBubble(calm, "starting the next presence moment", "travel-calm");
+		await presenceScroll(moving, calm, third, fourth, fourthName);
 	} finally {
 		for (const tab of tabs) await tab.context().close();
 	}

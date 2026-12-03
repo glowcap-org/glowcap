@@ -110,7 +110,9 @@ async fn run_client(locator: &str, room_name: &str, nick: &str, line: &str, rost
 			Some(m) => m,
 			None => break, // the room ended
 		};
-		println!("[{nick}] {}: {}", message.from, message.text);
+		if !message.system || !message.text.is_empty() {
+			println!("[{nick}] {}: {}", message.from, message.text);
+		}
 		if let Some(presence) = &message.presence {
 			// Membership arrives as structure. Only an arrival or a departure moves
 			// a member in or out; the other tails are facts about a member who is
@@ -119,6 +121,9 @@ async fn run_client(locator: &str, room_name: &str, nick: &str, line: &str, rost
 				Effect::Depart => {
 					for name in &presence.names {
 						present.remove(name);
+						if presence.kind == "offline" && message.text.is_empty() {
+							println!("[{nick}] Offline: {name:?}");
+						}
 					}
 				}
 				Effect::Arrive => present.extend(presence.names.iter().cloned()),

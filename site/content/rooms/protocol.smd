@@ -162,6 +162,7 @@ every client being rebuilt first.
 | `withdrawn` | id | That line is taken back |
 | `roster` | names | Who is here, sent when you arrive |
 | `join`, `leave` | name | Someone came or went |
+| `offline` | names | Mark these members offline. Empty display text gives the arriving member a roster snapshot. Show those names if the client has no member list. Live notices carry display text. |
 | `typing` | name, on or off | Someone is typing, never stored. It ends at off, at a line from that name, when that name leaves or goes offline, or after some seconds with no repeat |
 | `away` | name, reason | Someone stepped away. An empty reason means they are back |
 | `subject` | description, then an optional link | What the room is about. An empty description means taken down |

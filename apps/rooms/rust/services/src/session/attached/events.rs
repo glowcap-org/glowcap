@@ -1,7 +1,10 @@
 //! Typed reading of one activity projection row. The runtime owns the row's
 //! shape. This decodes it once so a consumer never parses JSON.
 use super::Error;
-use rooms_application::room::mentions::Mentions;
+use rooms_application::{
+	room::{inbox, mentions::Mentions},
+	server::rooms::MAX_ROOM_OFFLINE,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,6 +38,8 @@ pub struct Line {
 	/// The operation the session posted this line under, on a line this
 	/// member sent. A sender recognizes its own committed send by it.
 	pub operation: Option<String>,
+	/// Offline members supplied by the room, including a textless roster update.
+	pub offline_names: Option<Vec<String>>,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Notice {
@@ -198,6 +203,21 @@ pub(super) fn decode(raw: &str) -> Result<Step, Error> {
 	}
 }
 
+fn offline_names(metadata: &serde_json::Value) -> Option<Vec<String>> {
+	let presence = metadata.get("presence")?;
+	if presence.get("kind")?.as_str()? != "offline" {
+		return None;
+	}
+	let names = presence.get("names")?.as_array()?;
+	if names.len() > MAX_ROOM_OFFLINE {
+		return None;
+	}
+	names
+		.iter()
+		.map(|value| value.as_str().filter(|name| inbox::valid_nick(name)).map(str::to_owned))
+		.collect()
+}
+
 fn event(value: serde_json::Value) -> Result<Step, Error> {
 	let row: Row = serde_json::from_value(value).map_err(|_| Error::Malformed("activity row"))?;
 	if row.unavailable {
@@ -228,6 +248,11 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 				Some("withdrawn") => Change::Withdrawn,
 				Some(_) => return Err(Error::Malformed("line change")),
 			};
+			let offline_names = if kind == Kind::Room && envelope.notice.from.as_deref() == Some(inbox::ROOM) {
+				envelope.notice.metadata.as_ref().and_then(offline_names)
+			} else {
+				None
+			};
 			Notice::Line(Line {
 				from: envelope.notice.from,
 				text,
@@ -239,6 +264,7 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 					.as_ref()
 					.and_then(|metadata| metadata.get("operation")?.as_str())
 					.map(str::to_owned),
+				offline_names,
 			})
 		}
 		(other, _) => Notice::Other(other.into()),
@@ -299,6 +325,31 @@ impl<D: super::Deadline + super::Tasks + Clone + 'static> super::View<D> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn an_attached_reader_receives_the_members_in_a_textless_offline_roster() {
+		let notice = |sender: &str, names: &[&str]| {
+			let data = serde_json::json!({
+				"target": {"kind":"room","id":"r"},
+				"notice": {"kind":"line","from":sender,"text":"",
+					"metadata":{"presence":{"kind":"offline","names":names}}}
+			});
+			let Step::Event(event) = decode(&row(&data.to_string())).unwrap() else {
+				panic!("expected an activity event");
+			};
+			let Notice::Line(line) = event.notice else {
+				panic!("expected a room line");
+			};
+			line.offline_names
+		};
+		assert_eq!(notice(inbox::ROOM, &["Ada, Bo"]), Some(vec!["Ada, Bo".into()]));
+		assert_eq!(
+			notice(inbox::ROOM, &["Ada", "Bo"]),
+			Some(vec!["Ada".into(), "Bo".into()])
+		);
+		assert_eq!(notice("Ada", &["Bo"]), None);
+		assert_eq!(notice(inbox::ROOM, &["Ada", "here"]), None);
+	}
 
 	fn row(data: &str) -> String {
 		serde_json::json!({"cursor":"ab:2","head":"ab:9","at":7,"data":data,
