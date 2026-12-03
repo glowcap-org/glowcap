@@ -22,7 +22,26 @@ const std = @import("std");
 /// Monotonic milliseconds through the host `std.Io`, so a virtual `Io`
 /// controls it. Only differences are meaningful.
 pub fn nowMs(io: std.Io) i64 {
-    return std.Io.Timestamp.now(io, .awake).toMilliseconds();
+    return milliseconds(std.Io.Timestamp.now(io, .awake));
+}
+
+fn milliseconds(timestamp: std.Io.Timestamp) i64 {
+    // Ordinary monotonic readings fit in i64 nanoseconds. Keep the standard
+    // conversion for a wider virtual clock reading.
+    if (std.math.cast(i64, timestamp.toNanoseconds())) |ns| {
+        return @divTrunc(ns, std.time.ns_per_ms);
+    }
+    return timestamp.toMilliseconds();
+}
+
+test "monotonic milliseconds preserve the standard conversion at signed and wide values" {
+    const unit = std.time.ns_per_ms;
+    const min_ns: i96 = std.math.minInt(i64);
+    const max_ns: i96 = std.math.maxInt(i64);
+    for ([_]i96{ -unit - 1, -unit + 1, 0, unit - 1, unit + 1, min_ns - 1, min_ns, max_ns, max_ns + 1 }) |ns| {
+        const timestamp = std.Io.Timestamp.fromNanoseconds(ns);
+        try std.testing.expectEqual(timestamp.toMilliseconds(), milliseconds(timestamp));
+    }
 }
 
 /// Monotonic nanoseconds through the host `std.Io`, for a window too short to
