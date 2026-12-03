@@ -17,34 +17,32 @@ pub(super) struct Availability {
 }
 struct Selection {
 	key: FieldKey<ArchiveAccess>,
-	session: Option<Session>,
+	session: Session,
 	reported: bool,
 }
 impl Availability {
 	pub fn observe(&self, key: Option<FieldKey<ArchiveAccess>>, session: Option<Session>) {
 		let mut selected = self.selected.borrow_mut();
-		let Some(key) = key else {
-			if selected.take().is_some() {
-				self.changed.notify_waiters();
-			}
-			return;
-		};
+		// A refresh may find no live connection just as this selection ends.
+		// Keep its end observable until the selection or connection changes.
 		if let Some(previous) = selected.as_ref()
-			&& previous.key == key
-			&& match (&previous.session, &session) {
-				(Some(previous), Some(session)) => previous.same_connection(session),
-				// A refresh can find no live exporter after routing retires
-				// it. Preserve that session's pending end for this key.
-				(_, None) => true,
-				_ => false,
-			} {
+			&& Some(previous.key) == key
+			&& session
+				.as_ref()
+				.is_none_or(|session| previous.session.same_connection(session))
+		{
 			return;
 		}
-		*selected = Some(Selection {
+		let next = key.zip(session).map(|(key, session)| Selection {
 			key,
 			session,
 			reported: false,
 		});
+		if selected.is_none() && next.is_none() {
+			return;
+		}
+		*selected = next;
+		drop(selected);
 		self.changed.notify_waiters();
 	}
 	/// The retention worker takes the current connection's end once. A
@@ -53,13 +51,13 @@ impl Availability {
 	pub async fn ended(&self) -> FieldKey<ArchiveAccess> {
 		loop {
 			let changed = self.changed.notified();
-			let session = self.selected.borrow().as_ref().and_then(|selected| {
-				if selected.reported {
-					return None;
-				}
-				selected.session.as_ref().map(Session::borrowed)
-			});
-			let Some(session) = session else {
+			let observation = self
+				.selected
+				.borrow()
+				.as_ref()
+				.filter(|selected| !selected.reported)
+				.map(|selected| (selected.key, selected.session.borrowed()));
+			let Some((key, session)) = observation else {
 				changed.await;
 				continue;
 			};
@@ -69,11 +67,10 @@ impl Availability {
 				_ = session.ended() => {
 					let mut selected = self.selected.borrow_mut();
 					if let Some(selected) = selected.as_mut()
-						&& !selected.reported
-						&& selected.session.as_ref().is_some_and(|current| current.same_connection(&session))
+						&& selected.key == key && selected.session.same_connection(&session)
 					{
 						selected.reported = true;
-						return selected.key;
+						return key;
 					}
 				}
 			}
