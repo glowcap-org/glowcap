@@ -15,6 +15,7 @@ pub mod copy;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod followed;
+pub mod following;
 pub mod hosted;
 pub mod kind;
 pub mod laws;
@@ -80,6 +81,10 @@ pub trait Live: Clone + PartialEq + core::fmt::Debug + Serialize + DeserializeOw
 
 	/// Add the number of each reference this state names.
 	fn held(&self, out: &mut Numbers);
+	/// The declared kind for a number that links another live object.
+	fn child_kind(&self, _number: Held) -> Option<&crate::word::Word> {
+		None
+	}
 	/// Add the number of each reference `change` names.
 	fn change_held(change: &Self::Change, out: &mut Numbers);
 }

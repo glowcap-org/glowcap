@@ -66,6 +66,34 @@ event. Production browser journeys exercise both line routes and other authority
 handles. Outgoing reference collection returns its final vector directly. This is a
 simpler ownership expression and saves no allocation.
 
+## Live follower views
+
+Measured on 2026-12-03 in the pinned development container. The
+`live_fanout` example opens one whole terminal follow with 64 KiB of output.
+It applies 48 resize revisions and reads each revision once per view through
+`Following::view`. Both builds returned the same byte counts.
+
+| Views | Reply bytes across the run | Uncached instructions | Shared encoding instructions |
+| ---: | ---: | ---: | ---: |
+| 1 | 4,199,664 | 94,092,909 | 94,090,970 |
+| 8 | 33,597,312 | 715,851,376 | 98,545,372 |
+| 32 | 134,389,248 | 2,847,593,661 | 111,844,846 |
+
+Callgrind includes the same setup in both builds. For the comparison, the
+uncached build returned `held.reading.copy().state()` directly from
+`Following::encode_view`. At 32 views, the shared encoding skips 96% of
+executed instructions. The one-view path still encodes into the response
+vector. These measurements count local instructions and reply bytes.
+
+Build the example with the development wrapper, then run the binary under
+Callgrind with view counts of 1, 8 and 32.
+
+```sh
+cargo build --locked --manifest-path apps/rooms/rust/Cargo.toml --release \
+  -p rooms-application --example live_fanout
+valgrind --tool=callgrind /path/to/live_fanout 32 48
+```
+
 ## Reproduce
 
 Run commands through `.agents/skills/work/bin/glowcap-dev`:

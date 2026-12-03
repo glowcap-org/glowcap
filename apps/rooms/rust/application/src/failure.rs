@@ -101,6 +101,8 @@ codes! {
 	SessionPeerUnverified => ("session-peer-unverified", "session-peer", AfterRequestChange, "The session answered, but this browser couldn't confirm it is the one the link names.", Some("Try again with a link the session shows now.")),
 	SessionStateUnreadable => ("session-state-unreadable", "session-state", Never, "This session's saved data is in a form this version of Rooms can't read.", Some("Start a new session in its place.")),
 	ActivityCursorStale => ("activity-cursor-stale", "session-activity", AfterRequestOrStateChange, "The session restarted since Rooms last read its activity.", Some("Open the session again to read what it holds now.")),
+	LiveObjectPaused => ("live-object-paused", "live-object", AfterStateChange, "Whoever shares this has paused it.", Some("It picks up again when they resume.")),
+	LiveObjectGone => ("live-object-gone", "live-object", Never, "This is no longer shared.", Some("Ask whoever shared it to share it again.")),
 	LinkPreviewInvalidUrl => ("link-preview-invalid-url", "link-preview", AfterRequestChange, "That address can't be previewed.", Some("Use a public HTTP or HTTPS address without embedded credentials.")),
 	LinkPreviewAddressBlocked => ("link-preview-address-blocked", "link-preview", AfterRequestChange, "Rooms won't connect to that address for a preview.", Some("Link previews can reach only public internet addresses, never this server or its private network.")),
 	LinkPreviewDnsFailed => ("link-preview-dns-failed", "link-preview", Soon, "The preview service couldn't find that site.", Some("Retry if its address is temporarily unavailable.")),

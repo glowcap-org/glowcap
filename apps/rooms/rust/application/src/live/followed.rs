@@ -57,14 +57,18 @@ pub trait Followed {
 	fn page(&mut self, page: &[u8], last: bool, beside: usize) -> Result<Option<Vec<Held>>, Retired>;
 	/// The revision the copy is at, or none while there is no copy.
 	fn revision(&self) -> Option<u64>;
+	fn current(&self) -> bool;
 	fn closed(&self) -> bool;
-	/// Every number the copy names, each once, in rising order.
-	fn named(&self) -> Vec<Held>;
+	/// The numbers the copy names, grouped by what they reach.
+	fn numbers(&self) -> Numbers;
+	fn child_kind(&self, number: Held) -> Option<&crate::word::Word>;
 	/// The copy's state as its kind writes one, or none while there is no
 	/// copy.
 	fn state(&self) -> Option<Vec<u8>>;
 	/// Drop the pages gathered of a send that did not finish.
 	fn drop_pages(&mut self);
+	/// A fresh attempt must begin with a validated snapshot.
+	fn restart(&mut self);
 	/// Drop the copy and the pages gathered of a send.
 	fn retire(&mut self);
 }
@@ -72,6 +76,7 @@ pub trait Followed {
 struct Copy<S: Live> {
 	pages: Assembly<S>,
 	copy: Option<Copied<S>>,
+	awaiting_snapshot: bool,
 }
 
 /// Begin a copy of one kind.
@@ -79,6 +84,7 @@ pub(super) fn read<S: Live + 'static>() -> Box<dyn Followed> {
 	Box::new(Copy::<S> {
 		pages: Assembly::default(),
 		copy: None,
+		awaiting_snapshot: true,
 	})
 }
 
@@ -92,26 +98,34 @@ impl<S: Live> Followed for Copy<S> {
 			self.copy = held;
 			return Ok(None);
 		};
-		let copy = match (held, received.sent) {
+		let prior = if self.awaiting_snapshot { None } else { held };
+		let copy = match (prior, received.sent) {
 			(Some(copy), sent) => copy.take(sent),
 			(None, Sent::Snapshot(snapshot)) => Copied::new(snapshot),
 			(None, Sent::Step(_)) => return Err(Retired::First),
 		};
 		self.copy = Some(copy.map_err(|retired| Retired::Kind(alloc::format!("{retired}")))?);
+		self.awaiting_snapshot = false;
 		Ok(Some(received.references.into_iter().map(|(held, ())| held).collect()))
 	}
 	fn revision(&self) -> Option<u64> {
 		self.copy.as_ref().map(Copied::revision)
 	}
+	fn current(&self) -> bool {
+		!self.awaiting_snapshot
+	}
 	fn closed(&self) -> bool {
 		self.copy.as_ref().is_some_and(|copy| copy.state().closed())
 	}
-	fn named(&self) -> Vec<Held> {
+	fn child_kind(&self, number: Held) -> Option<&crate::word::Word> {
+		self.copy.as_ref()?.state().child_kind(number)
+	}
+	fn numbers(&self) -> Numbers {
 		let mut named = Numbers::default();
 		if let Some(copy) = &self.copy {
 			copy.state().held(&mut named);
 		}
-		named.all()
+		named
 	}
 	fn state(&self) -> Option<Vec<u8>> {
 		// A copy holds what its source could send whole, so a kind that
@@ -121,8 +135,12 @@ impl<S: Live> Followed for Copy<S> {
 	fn drop_pages(&mut self) {
 		self.pages = Assembly::default();
 	}
-	fn retire(&mut self) {
+	fn restart(&mut self) {
 		self.drop_pages();
+		self.awaiting_snapshot = true;
+	}
+	fn retire(&mut self) {
+		self.restart();
 		self.copy = None;
 	}
 }
@@ -152,8 +170,25 @@ pub enum Took<'a> {
 /// stopped. Nothing here sends or waits.
 pub struct Reading<R> {
 	copy: Box<dyn Followed>,
-	/// One reference for each number the copy names, as last sent.
-	beside: Vec<(Held, R)>,
+	/// Bindings the copy names, in ascending number order.
+	beside: Vec<Binding<R>>,
+	/// The local issuance counter advances even if a host repeats a revision.
+	issued: u64,
+	control_issued: u64,
+	child_issued: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Role {
+	Control,
+	Child,
+}
+
+struct Binding<R> {
+	number: Held,
+	role: Role,
+	issued: u64,
+	reference: R,
 }
 
 impl<R> Reading<R> {
@@ -161,6 +196,9 @@ impl<R> Reading<R> {
 		Self {
 			copy: kind.read(),
 			beside: Vec::new(),
+			issued: 0,
+			control_issued: 0,
+			child_issued: 0,
 		}
 	}
 	/// Take what arrived at the inbox: a message, or why it is none. A
@@ -188,19 +226,57 @@ impl<R> Reading<R> {
 				return Err(retired);
 			}
 		};
+		let mut named = self.copy.numbers();
+		named.controls.sort_unstable();
+		named.linked.sort_unstable();
+		let role = |number| {
+			if named.controls.binary_search(&number).is_ok() {
+				Some(Role::Control)
+			} else if named.linked.binary_search(&number).is_ok() {
+				Some(Role::Child)
+			} else {
+				None
+			}
+		};
+		self.beside.retain(|binding| role(binding.number) == Some(binding.role));
+		// A step may name transient bindings from earlier changes. Store
+		// only bindings the validated final state still names.
 		for (number, reference) in numbers.into_iter().zip(beside) {
-			self.beside.retain(|(held, _)| *held != number);
-			self.beside.push((number, reference));
+			let Some(role) = role(number) else {
+				continue;
+			};
+			let Some(issued) = self.issued.checked_add(1) else {
+				self.retire();
+				return Err(Retired::Send(Invalid::References));
+			};
+			self.issued = issued;
+			match role {
+				Role::Control => self.control_issued = issued,
+				Role::Child => self.child_issued = issued,
+			}
+			let binding = Binding {
+				number,
+				role,
+				issued,
+				reference,
+			};
+			match self.beside.binary_search_by_key(&number, |held| held.number) {
+				Ok(at) => self.beside[at] = binding,
+				Err(at) => self.beside.insert(at, binding),
+			}
 		}
-		// The copy says which references it still names. The rest are let go.
-		let named = self.copy.named();
-		self.beside.retain(|(held, _)| named.binary_search(held).is_ok());
 		Ok(Took::Moved)
 	}
 	/// The sends stopped. The copy stays as last sent, and a send that did
 	/// not finish is dropped, so the next send starts whole.
 	pub(super) fn stop(&mut self) {
 		self.copy.drop_pages();
+	}
+	/// Keep the previous display while a new host sends its first snapshot.
+	/// The previous attempt's capabilities stop at this boundary.
+	pub(super) fn restart(&mut self) {
+		self.copy.restart();
+		self.beside.clear();
 	}
 	/// Keep no copy and none of its references.
 	pub(super) fn retire(&mut self) {
@@ -212,9 +288,21 @@ impl<R> Reading<R> {
 	pub fn copy(&self) -> &dyn Followed {
 		&*self.copy
 	}
-	/// The reference the copy names by this number.
-	pub fn reference(&self, number: Held) -> Option<&R> {
-		let found = self.beside.iter().find(|(held, _)| *held == number);
-		found.map(|(_, reference)| reference)
+	/// The current binding of a number, with its own issuance identity.
+	pub(super) fn binding(&self, number: Held, role: Role) -> Option<(u64, &R)> {
+		let at = self
+			.beside
+			.binary_search_by_key(&number, |binding| binding.number)
+			.ok()?;
+		let bound = &self.beside[at];
+		(bound.role == role).then_some((bound.issued, &bound.reference))
+	}
+
+	pub(super) fn child_issued(&self) -> u64 {
+		self.child_issued
+	}
+
+	pub(super) fn control_issued(&self) -> u64 {
+		self.control_issued
 	}
 }

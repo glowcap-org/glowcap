@@ -69,7 +69,10 @@ fn a_send_its_kind_refuses_retires_the_reading_with_no_copy() {
 	send(&mut stale, &wrote(1), &[]).unwrap();
 	assert!(matches!(send(&mut stale, &wrote(1), &[]), Err(Retired::Kind(_))));
 	assert!(held(&stale).is_none());
-	assert_eq!(stale.reference(Held(4)), None);
+	assert_eq!(
+		stale.binding(Held(4), Role::Control).map(|(_, reference)| reference),
+		None
+	);
 
 	// A send names each reference beside it, and one that came with too
 	// few or too many is refused.
@@ -92,22 +95,34 @@ fn a_reading_holds_one_reference_for_each_number_its_copy_names() {
 	let mut reading = reading();
 	send(&mut reading, &snapshot(0), &["first"]).unwrap();
 	assert_eq!(
-		(reading.reference(Held(4)), reading.reference(Held(5))),
+		(
+			reading.binding(Held(4), Role::Control).map(|(_, reference)| reference),
+			reading.binding(Held(5), Role::Control).map(|(_, reference)| reference)
+		),
 		(Some(&"first"), None)
 	);
 	// A fresh snapshot brings the reference again, and the later one is kept.
 	send(&mut reading, &snapshot(1), &["again"]).unwrap();
-	assert_eq!(reading.reference(Held(4)), Some(&"again"));
+	assert_eq!(
+		reading.binding(Held(4), Role::Control).map(|(_, reference)| reference),
+		Some(&"again")
+	);
 	// The command ended and its control went with it.
 	send(&mut reading, &step(2, Change::End(Status::Exited(0))), &[]).unwrap();
-	assert!(reading.copy().closed() && reading.copy().named().is_empty());
-	assert_eq!(reading.reference(Held(4)), None);
+	assert!(reading.copy().closed() && reading.copy().numbers().all().is_empty());
+	assert_eq!(
+		reading.binding(Held(4), Role::Control).map(|(_, reference)| reference),
+		None
+	);
 
 	let mut retired = self::reading();
 	send(&mut retired, &snapshot(0), &["first"]).unwrap();
 	retired.retire();
 	assert!(retired.copy().revision().is_none());
-	assert_eq!(retired.reference(Held(4)), None);
+	assert_eq!(
+		retired.binding(Held(4), Role::Control).map(|(_, reference)| reference),
+		None
+	);
 }
 
 #[test]
@@ -130,5 +145,8 @@ fn a_reading_takes_each_message_its_inbox_reads_and_retires_on_anything_else() {
 		Err(Retired::Message("a follower takes no such message".into()))
 	);
 	assert!(other.copy().revision().is_none());
-	assert_eq!(other.reference(Held(4)), None);
+	assert_eq!(
+		other.binding(Held(4), Role::Control).map(|(_, reference)| reference),
+		None
+	);
 }
