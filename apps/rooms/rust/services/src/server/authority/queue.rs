@@ -193,6 +193,7 @@ impl Writer {
 						Ok(next) => {
 							let mut state = shared.borrow_mut();
 							if let Some(next) = next {
+								state.rooms.numbering_authority(&next);
 								state.authority = next;
 							}
 							let result = commit(&mut state);

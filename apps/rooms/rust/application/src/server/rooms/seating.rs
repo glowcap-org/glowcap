@@ -86,6 +86,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				connection,
 				fresh.entry_id,
 				subject,
+				authority,
 			) {
 				Ok(room) => room,
 				Err(refusal) => return Err(refuse(refusal)),

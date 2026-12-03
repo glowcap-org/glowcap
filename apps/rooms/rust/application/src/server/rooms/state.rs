@@ -133,8 +133,9 @@ pub(super) struct Room<C, R> {
 	/// The connection that opened the room. An empty room it opened goes
 	/// with it.
 	pub lifetime_owner: C,
-	/// Names the next line this room generation makes.
-	pub next_line: u64,
+	/// Room-local numbers in the range reserved for this server run.
+	pub line_numbers: core::ops::Range<u64>,
+	pub retain_numbering: bool,
 	pub subject: crate::room::subject::Subject,
 	pub files: FileRoom,
 }

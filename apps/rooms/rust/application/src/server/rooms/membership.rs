@@ -71,9 +71,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 
 	fn next_line(&mut self, room: &RoomKey) -> Result<LineId, Refusal> {
 		let held = live(&mut self.rooms, room)?;
-		let id = LineId::new(held.next_line).ok_or_else(|| Refusal::plain("this room has said all it can"))?;
-		held.next_line += 1;
-		Ok(id)
+		held.line_numbers
+			.next()
+			.and_then(LineId::new)
+			.ok_or_else(|| Refusal::plain("this room has said all it can"))
 	}
 
 	/// Say one line. The adapter's line actor is named by the answered key.
@@ -179,6 +180,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				request: d.request,
 				normalized: caption.is_empty(),
 			});
+		if self.rooms[room].line_numbers.is_empty() {
+			return Err(Refusal::plain("this room has said all it can"));
+		}
 		let files = self.files.post(&member.files).map_err(Refusal::plain)?;
 		if files.is_empty() {
 			return Err(Refusal::coded(FailureCode::UploadIncomplete, "no files are staged"));
@@ -218,6 +222,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		// The line's one body: the history row, the editable row, and every
 		// member's notice share it, so a room of members costs one copy.
 		let shown = Arc::new(KeptLine {
+			id,
 			from: nick,
 			text: text.into(),
 			previews,

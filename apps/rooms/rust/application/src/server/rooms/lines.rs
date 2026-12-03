@@ -54,6 +54,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		};
 		// The changed line's one body, shared the way the said line's was.
 		let shown = Arc::new(KeptLine {
+			id,
 			from: change.from.into(),
 			text: change.text.into(),
 			previews,

@@ -8,7 +8,7 @@
 //! `encode_line` writes, so a history directory is portable between
 //! deployments.
 use crate::{
-	room::{inbox::MAX_NICK, line::MAX_LINE_BYTES},
+	room::{inbox::MAX_NICK, line::MAX_LINE_BYTES, message::LineId},
 	server::document::MAX_DURABLE_ROOM,
 };
 use alloc::{
@@ -34,11 +34,19 @@ pub const DISK_BYTES: usize = 512 * 1024 * 1024;
 /// Append and whole-room deletion are two filesystem operations, so a crash
 /// may leave one surplus room standing. Startup admits exactly that one.
 pub const ROOM_FILES: usize = ROOMS_KEPT + 1;
-const LINE_VERSION: u64 = 1;
+const LINE_VERSION: u64 = 2;
 
 /// One retained row.
+///
+/// `id` identifies a line in its room. A room advances its own sequence
+/// within the range reserved at server startup. A registered publication
+/// retains its sequence if the room goes dormant. Unregistered rooms use
+/// their live incarnation as the scope for provenance. It is never authority: nothing looks a line up or
+/// changes one by its id, and a restored row has no `Token`, so no later
+/// generation can edit or withdraw it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptLine {
+	pub id: LineId,
 	pub from: String,
 	pub text: String,
 	pub previews: crate::open_graph::Selection,
@@ -61,6 +69,10 @@ struct Row {
 struct Room {
 	name: String,
 	rows: Vec<Row>,
+	/// The id the room's next line takes: its high-water mark. It sits above
+	/// every id the room has issued, so withdrawing the newest line or letting
+	/// the window pass old ones never lowers it, and no id names two lines.
+	next: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +81,8 @@ pub enum Error {
 	Line,
 	Repeated,
 	Version,
+	Earlier,
+	Numbering,
 	Json,
 }
 impl core::fmt::Display for Error {
@@ -78,6 +92,8 @@ impl core::fmt::Display for Error {
 			Self::Line => "room history contains an invalid line",
 			Self::Repeated => "room history repeats a room",
 			Self::Version => "room history has an unsupported line version",
+			Self::Earlier => "room history predates durable line numbers",
+			Self::Numbering => "the history writer has exhausted its reserved line numbers",
 			Self::Json => "room history contains invalid JSON",
 		})
 	}
@@ -133,8 +149,7 @@ pub enum Persist {
 		line: Arc<KeptLine>,
 		evicted: Option<String>,
 	},
-	/// The kept tail changed shape: persist it as it now stands, or delete
-	/// the file when nothing remains.
+	/// The kept tail changed shape. An empty tail removes its file.
 	Replace { room: String, tail: Vec<Arc<KeptLine>> },
 }
 
@@ -149,6 +164,8 @@ pub struct Index {
 	next_token: u64,
 	restored: Vec<String>,
 	evicted_at_restore: Vec<String>,
+	numbers: Option<core::ops::Range<u64>>,
+	issued: BTreeMap<String, u64>,
 }
 
 fn fold(room: &str) -> String {
@@ -156,6 +173,45 @@ fn fold(room: &str) -> String {
 }
 
 impl Index {
+	/// Install the range the history writer reserved durably for this run.
+	pub fn set_numbering(&mut self, range: core::ops::Range<u64>) -> Result<(), Error> {
+		let observed = self.rooms.values().map(|room| room.next).max().unwrap_or(1);
+		if self.numbers.is_some() || range.is_empty() || range.start < observed || range.end > LineId::MAX + 1 {
+			return Err(Error::Numbering);
+		}
+		self.numbers = Some(range);
+		Ok(())
+	}
+
+	pub(super) fn line_range(&self, room: &str) -> core::ops::Range<u64> {
+		let key = fold(room);
+		let next = self.rooms.get(&key).map_or(1, |held| held.next);
+		match &self.numbers {
+			Some(range) => {
+				let issued = self.issued.get(&key).copied().unwrap_or(range.start);
+				next.max(issued)..range.end
+			}
+			None => next..LineId::MAX + 1,
+		}
+	}
+
+	/// Keep the dropped live counter of a room its durable authority can
+	/// still reopen. For a new live instance the room owns the counter.
+	pub(super) fn room_dormant(&mut self, room: &str, next: u64) {
+		if self.numbers.as_ref().is_some_and(|range| next > range.start) {
+			self.issued.insert(fold(room), next);
+		}
+	}
+
+	pub(super) fn room_live(&mut self, room: &str) {
+		self.issued.remove(&fold(room));
+	}
+
+	/// The authority document bounds how many dormant counters can remain.
+	pub(super) fn retain_publications(&mut self, keep: impl Fn(&str) -> bool) {
+		self.issued.retain(|key, _| keep(key));
+	}
+
 	/// Transfer one persisted room tail, oldest first. Rooms past the global
 	/// edge are evicted in age order and named by `take_evicted`, so the
 	/// adapter deletes their files.
@@ -169,10 +225,14 @@ impl Index {
 		for line in &lines {
 			validate_line(line)?;
 		}
+		if lines.windows(2).any(|pair| pair[0].id.get() >= pair[1].id.get()) {
+			return Err(Error::Line);
+		}
 		if lines.len() > LINES_KEPT {
 			lines.drain(..lines.len() - LINES_KEPT);
 		}
-		if lines.is_empty() {
+		let next = lines.last().map_or(1, |last| last.id.get() + 1);
+		if next == 1 {
 			return Ok(());
 		}
 		self.lines += lines.len();
@@ -187,6 +247,7 @@ impl Index {
 						token: None,
 					})
 					.collect(),
+				next,
 			},
 		);
 		while self.rooms.len() > ROOMS_KEPT || self.lines > LINES_KEPT_TOTAL {
@@ -208,12 +269,19 @@ impl Index {
 		validate_room(room)?;
 		validate_line(&line)?;
 		let key = fold(room);
+		// A room numbers its lines upward, so a line that does not follow the
+		// last one kept could only name a line already kept.
+		if self.rooms.get(&key).is_some_and(|held| line.id.get() < held.next) {
+			return Err(Error::Line);
+		}
 		let token = Token(self.next_token);
 		self.next_token += 1;
 		let kept = self.rooms.entry(key).or_insert_with(|| Room {
 			name: room.into(),
 			rows: Vec::new(),
+			next: 1,
 		});
+		kept.next = line.id.get() + 1;
 		kept.rows.push(Row {
 			line: line.clone(),
 			token: Some(token),
@@ -256,10 +324,13 @@ impl Index {
 		Some(Persist::Replace { room, tail })
 	}
 	/// Forget every line kept for a room whose name is being freed, so the
-	/// next room under that name starts empty. The empty tail deletes the
-	/// file. `None` when nothing was kept.
+	/// next room under that name starts with no retained rows. A reference
+	/// needs the room's identity as well as the line number. The empty tail
+	/// deletes the file. `None` when nothing was kept.
 	pub fn forget_room(&mut self, room: &str) -> Option<Persist> {
-		let kept = self.rooms.remove(&fold(room))?;
+		let key = fold(room);
+		self.issued.remove(&key);
+		let kept = self.rooms.remove(&key)?;
 		self.lines -= kept.rows.len();
 		Some(Persist::Replace {
 			room: kept.name,
@@ -278,6 +349,9 @@ impl Index {
 		let Some(row) = kept.rows.iter_mut().find(|row| row.token == Some(token)) else {
 			return Ok(None);
 		};
+		if row.line.id != line.id {
+			return Err(Error::Line);
+		}
 		row.line = line;
 		Ok(Some(Persist::Replace {
 			room: kept.name.clone(),
@@ -291,6 +365,11 @@ impl Index {
 		let start = rows.len().saturating_sub(limit);
 		rows[start..].iter().map(|row| &*row.line)
 	}
+	#[cfg(test)]
+	pub(super) fn next_line(&self, room: &str) -> u64 {
+		self.line_range(room).start
+	}
+
 	pub fn rooms(&self) -> usize {
 		self.rooms.len()
 	}
@@ -322,6 +401,7 @@ impl Index {
 #[serde(deny_unknown_fields)]
 struct Persisted<'a> {
 	version: u64,
+	id: Option<u64>,
 	from: Cow<'a, str>,
 	text: Cow<'a, str>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -337,6 +417,7 @@ pub fn encode_line(line: &KeptLine) -> String {
 	)]
 	let encoded = serde_json::to_string(&Persisted {
 		version: LINE_VERSION,
+		id: Some(line.id.get()),
 		from: Cow::Borrowed(&line.from),
 		text: Cow::Borrowed(&line.text),
 		previews: (!urls.is_empty()).then(|| urls.to_vec()),
@@ -358,8 +439,10 @@ pub fn decode_line(row: &str) -> Result<KeptLine, Error> {
 			Error::Line
 		}
 	})?;
-	if persisted.version != LINE_VERSION {
-		return Err(Error::Version);
+	match persisted.version {
+		LINE_VERSION => {}
+		1 => return Err(Error::Earlier),
+		_ => return Err(Error::Version),
 	}
 	if persisted.previews.as_ref().is_some_and(Vec::is_empty) {
 		return Err(Error::Line);
@@ -368,7 +451,9 @@ pub fn decode_line(row: &str) -> Result<KeptLine, Error> {
 	validate_fields(&from, &text, persisted.at)?;
 	let previews = crate::open_graph::Selection::new(&text, persisted.previews.iter().flatten().map(String::as_str))
 		.map_err(|_| Error::Line)?;
+	let id = persisted.id.and_then(LineId::new).ok_or(Error::Line)?;
 	Ok(KeptLine {
+		id,
 		from,
 		text,
 		previews,

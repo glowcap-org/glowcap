@@ -3,8 +3,11 @@
 use super::*;
 use alloc::{format, vec};
 
+/// The line said at `at`, which takes the id after `at`, so a test's lines
+/// number upward the way the time does.
 fn line(from: &str, text: &str, at: u64) -> KeptLine {
 	KeptLine {
+		id: LineId::new(at + 1).unwrap(),
 		from: from.into(),
 		text: text.into(),
 		previews: crate::open_graph::Selection::default(),
@@ -32,6 +35,7 @@ fn forgetting_a_room_drops_its_tail_and_its_file() {
 		})
 	);
 	assert_eq!((index.rooms(), index.lines()), (1, 1));
+	assert_eq!(index.next_line("Garden"), 1, "a freed name starts over");
 	assert_eq!(index.read("Garden", 8).count(), 0);
 	assert_eq!(index.forget_room("Garden"), None, "nothing kept, nothing to delete");
 }
@@ -78,7 +82,7 @@ fn edits_and_withdrawals_touch_the_exact_row_and_replace_the_tail() {
 		updated,
 		Persist::Replace {
 			room: "Garden".into(),
-			tail: vec![Arc::new(line("alice", "uno", 1)), Arc::new(line("alice", "two", 2))]
+			tail: vec![Arc::new(line("alice", "uno", 1)), Arc::new(line("alice", "two", 2))],
 		}
 	);
 	assert!(
@@ -92,7 +96,7 @@ fn edits_and_withdrawals_touch_the_exact_row_and_replace_the_tail() {
 		forgotten,
 		Persist::Replace {
 			room: "Garden".into(),
-			tail: vec![Arc::new(line("alice", "uno", 1))]
+			tail: vec![Arc::new(line("alice", "uno", 1))],
 		}
 	);
 	let emptied = index.forget("Garden", first).unwrap();
@@ -100,11 +104,10 @@ fn edits_and_withdrawals_touch_the_exact_row_and_replace_the_tail() {
 		emptied,
 		Persist::Replace {
 			room: "Garden".into(),
-			tail: vec![]
+			tail: vec![],
 		}
 	);
-	assert_eq!(index.rooms(), 0);
-	assert_eq!(index.lines(), 0);
+	assert_eq!((index.rooms(), index.lines()), (0, 0));
 }
 
 #[test]
@@ -163,11 +166,14 @@ fn a_restore_trims_validates_and_names_what_it_evicted() {
 #[test]
 fn rows_and_file_names_round_trip_the_durable_forms() {
 	let encoded = encode_line(&line("alice", "hi \"there\"", 7));
-	assert_eq!(encoded, r#"{"version":1,"from":"alice","text":"hi \"there\"","at":7}"#);
+	assert_eq!(
+		encoded,
+		r#"{"version":2,"id":8,"from":"alice","text":"hi \"there\"","at":7}"#
+	);
 	assert_eq!(decode_line(&encoded).unwrap(), line("alice", "hi \"there\"", 7));
 	assert_eq!(decode_line("{").unwrap_err(), Error::Json);
 	assert_eq!(
-		decode_line(r#"{"version":2,"from":"a","text":"x","at":1}"#).unwrap_err(),
+		decode_line(r#"{"version":3,"id":1,"from":"a","text":"x","at":1}"#).unwrap_err(),
 		Error::Version
 	);
 	let selected = KeptLine {
@@ -176,15 +182,16 @@ fn rows_and_file_names_round_trip_the_durable_forms() {
 	};
 	assert_eq!(decode_line(&encode_line(&selected)).unwrap(), selected);
 	assert_eq!(
-		decode_line(r#"{"version":1,"from":"a","text":"https://example.com","previews":[],"at":1}"#).unwrap_err(),
+		decode_line(r#"{"version":2,"id":1,"from":"a","text":"https://example.com","previews":[],"at":1}"#)
+			.unwrap_err(),
 		Error::Line,
 	);
 	assert_eq!(
-		decode_line(r#"{"version":1,"from":"","text":"x","at":1}"#).unwrap_err(),
+		decode_line(r#"{"version":2,"id":1,"from":"","text":"x","at":1}"#).unwrap_err(),
 		Error::Line
 	);
 	assert_eq!(
-		decode_line(r#"{"version":1,"from":"a","text":"x","at":1,"extra":true}"#).unwrap_err(),
+		decode_line(r#"{"version":2,"id":1,"from":"a","text":"x","at":1,"extra":true}"#).unwrap_err(),
 		Error::Line
 	);
 	assert_eq!(file_name("Garden"), "Garden.jsonl");
@@ -217,4 +224,103 @@ fn queued_replacements_share_unchanged_rows_and_preserve_earlier_values() {
 		Arc::ptr_eq(&earlier[1], &later[1]),
 		"unchanged text is not recopied per queued edit"
 	);
+}
+
+#[test]
+fn kept_rows_hold_their_ids_and_numbering_continues_after_a_restore() {
+	let mut index = Index::default();
+	assert_eq!(index.next_line("Garden"), 1, "a room that keeps nothing starts at 1");
+	index.record("Garden", kept("alice", "one", 1)).unwrap();
+	index.record("Garden", kept("bob", "two", 4)).unwrap();
+	assert_eq!(
+		index.read("Garden", 8).map(|row| row.id.get()).collect::<Vec<_>>(),
+		[2, 5]
+	);
+	assert_eq!(index.next_line("garden"), 6);
+	let rows: Vec<KeptLine> = index.read("Garden", 8).cloned().collect();
+	let mut restored = Index::default();
+	restored.restore_room("Garden", rows).unwrap();
+	assert_eq!(
+		restored.next_line("Garden"),
+		6,
+		"a restored room numbers on after its highest id"
+	);
+	assert_eq!(
+		restored.read("Garden", 8).map(|row| row.id.get()).collect::<Vec<_>>(),
+		[2, 5]
+	);
+	restored.record("Garden", kept("cy", "three", 5)).unwrap();
+	assert_eq!(restored.next_line("Garden"), 7);
+	assert_eq!(restored.next_line("Shed"), 1);
+}
+
+#[test]
+fn a_line_must_number_after_the_last_one_kept_and_keep_its_id_when_replaced() {
+	let mut index = Index::default();
+	let first = index.record("Garden", kept("a", "one", 4)).unwrap().token;
+	assert_eq!(index.record("Garden", kept("a", "again", 4)).unwrap_err(), Error::Line);
+	assert_eq!(index.record("Garden", kept("a", "back", 1)).unwrap_err(), Error::Line);
+	assert_eq!(
+		index.replace("Garden", first, kept("a", "renumbered", 7)).unwrap_err(),
+		Error::Line
+	);
+	assert_eq!(
+		index.read("Garden", 8).map(|row| row.text.as_str()).collect::<Vec<_>>(),
+		["one"]
+	);
+	let mut lines = vec![line("a", "x", 3), line("a", "y", 3)];
+	assert_eq!(index.restore_room("Shed", lines.clone()).unwrap_err(), Error::Line);
+	lines.reverse();
+	assert_eq!(index.restore_room("Hall", lines).unwrap_err(), Error::Line);
+}
+
+#[test]
+fn a_restored_row_stays_immutable_and_withdrawable_by_no_one() {
+	let mut index = Index::default();
+	index.restore_room("Garden", vec![line("a", "kept", 1)]).unwrap();
+	// No token names a restored row, so nothing edits or withdraws it, and
+	// its id is not a way in.
+	for token in [Token(0), Token(1), Token(2)] {
+		assert_eq!(index.forget("Garden", token), None);
+		assert_eq!(index.replace("Garden", token, kept("a", "edited", 1)), Ok(None));
+	}
+	let rows: Vec<_> = index.read("Garden", 8).collect();
+	assert_eq!((rows.len(), rows[0].text.as_str(), rows[0].id.get()), (1, "kept", 2));
+}
+
+#[test]
+fn a_persisted_row_without_a_valid_id_is_refused() {
+	assert_eq!(
+		decode_line(r#"{"version":2,"from":"a","text":"x","at":1}"#).unwrap_err(),
+		Error::Line,
+		"no id"
+	);
+	assert_eq!(
+		decode_line(r#"{"version":1,"from":"a","text":"old","at":1}"#),
+		Err(Error::Earlier)
+	);
+	for id in ["0", "9007199254740992", "-1", "1.5", r#""7""#, "null"] {
+		let row = format!(r#"{{"version":2,"id":{id},"from":"a","text":"x","at":1}}"#);
+		assert_eq!(decode_line(&row).unwrap_err(), Error::Line, "{id}");
+	}
+}
+
+#[test]
+fn each_room_gets_the_durable_range_as_its_floor() {
+	let mut index = Index::default();
+	index.set_numbering(40..42).unwrap();
+	assert_eq!(index.line_range("Garden"), 40..42);
+	assert_eq!(index.line_range("Shed"), 40..42);
+	index.record("Garden", kept("a", "forty", 39)).unwrap();
+	assert_eq!(index.line_range("Garden"), 41..42);
+	assert_eq!(index.line_range("Shed"), 40..42);
+	assert_eq!(index.set_numbering(1..2), Err(Error::Numbering));
+}
+
+#[test]
+fn removing_a_rooms_last_line_frees_its_retained_row_and_room_slot() {
+	let mut index = Index::default();
+	let token = index.record("Garden", kept("a", "last", 0)).unwrap().token;
+	assert!(index.forget("Garden", token).is_some());
+	assert_eq!((index.lines(), index.rooms()), (0, 0));
 }

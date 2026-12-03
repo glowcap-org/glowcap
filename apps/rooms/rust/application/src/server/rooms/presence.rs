@@ -189,6 +189,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let Some(room) = self.rooms.remove(key) else {
 			return effects;
 		};
+		if let Some(history) = &mut self.history
+			&& room.retain_numbering
+		{
+			history.room_dormant(key.as_str(), room.line_numbers.start);
+		}
 		for invitation in &room.invitations {
 			self.invitations.remove(invitation);
 		}
