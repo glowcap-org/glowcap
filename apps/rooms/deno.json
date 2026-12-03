@@ -35,7 +35,7 @@
     // dep react: The UI library for the Rooms web client.
     "react": "npm:react@19.3.1",
     // dep @types/react: React's types for the type checker.
-    "@types/react": "npm:@types/react@19.3.0",
+    "@types/react": "npm:@types/react@19.3.3",
     // dep @types/react-dom: React DOM's types for the type checker.
     "@types/react-dom": "npm:@types/react-dom@19.3.0",
     "react/jsx-runtime": "npm:react@19.3.1/jsx-runtime",
@@ -44,7 +44,7 @@
     "react-dom/client": "npm:react-dom@19.3.1/client",
     "react-dom/server": "npm:react-dom@19.3.1/server",
     // dep react-router: Routes between Rooms views.
-    "react-router": "npm:react-router@8.5.2",
+    "react-router": "npm:react-router@8.5.3",
     // dep zustand: Holds Rooms client state.
     "zustand": "npm:zustand@5.1.0",
     "zustand/vanilla": "npm:zustand@5.1.0/vanilla",
