@@ -47,7 +47,7 @@ web-sys = "0.3"
 # dep gloo-timers: Timers in the browser build.
 gloo-timers = "0.4"
 # dep hyper: The Rooms HTTP server.
-hyper = { version = "=1.12.0", default-features = false, features = ["http1"] }
+hyper = { version = "=1.13.0", default-features = false, features = ["http1"] }
 # dep hyper-util: Connection helpers for the HTTP server.
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
 # dep http-body-util: Request and response bodies for the HTTP server.
