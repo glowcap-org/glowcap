@@ -12,7 +12,7 @@
     "npm:es-module-lexer@3.0.5": "3.0.5",
     "npm:playwright@1.65.1": "1.65.1",
     "npm:react-dom@19.3.1": "19.3.1_react@19.3.1",
-    "npm:react-router@8.5.3": "8.5.3_@types+react@19.3.3_@types+react-dom@19.3.0__@types+react@19.3.3_react@19.3.1_react-dom@19.3.1__react@19.3.1",
+    "npm:react-router@8.5.3": "8.5.3_@types+react@19.3.3_@types+react-dom@19.3.0_react@19.3.1_react-dom@19.3.1",
     "npm:react@19.3.1": "19.3.1",
     "npm:vite@8.3.8": "8.3.8",
     "npm:zod@4.6.7": "4.6.7",
@@ -357,7 +357,7 @@
         "scheduler"
       ]
     },
-    "react-router@8.5.3_@types+react@19.3.3_@types+react-dom@19.3.0__@types+react@19.3.3_react@19.3.1_react-dom@19.3.1__react@19.3.1": {
+    "react-router@8.5.3_@types+react@19.3.3_@types+react-dom@19.3.0_react@19.3.1_react-dom@19.3.1": {
       "integrity": "sha512-oPYDMFH4CFeJ8n2dKvKHPAByYQhEikuvUf6OruNMuxgrq2hvZn7jz0cO/IdFW//EH1a/Vcwi84v405B2Q/gxTw==",
       "dependencies": [
         "@remix-run/route-pattern",
@@ -463,6 +463,17 @@
       "npm:vite@8.3.8",
       "npm:zod@4.6.7",
       "npm:zustand@5.1.0"
-    ]
+    ],
+    "links": {
+      "jsr:@glowcap/abi@0.1.9": {},
+      "jsr:@glowcap/inproc@0.1.9": {},
+      "jsr:@glowcap/iroh@0.1.9": {},
+      "jsr:@glowcap/onion@0.1.9": {},
+      "jsr:@glowcap/relay@0.1.9": {},
+      "jsr:@glowcap/runtime@0.1.9": {},
+      "jsr:@glowcap/tcp@0.1.9": {},
+      "jsr:@glowcap/web@0.1.9": {},
+      "jsr:@glowcap/webrtc@0.1.9": {}
+    }
   }
 }
