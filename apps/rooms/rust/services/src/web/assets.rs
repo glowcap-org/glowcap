@@ -7,7 +7,6 @@ use super::{
 	notice::{Notice, Report},
 	source::Graph,
 };
-use base64::Engine;
 use hyper::header::{HeaderMap, HeaderValue};
 use sha2::{Digest, Sha256};
 use std::rc::Rc;
@@ -421,7 +420,7 @@ pub(super) fn content_policy(page: &str) -> Result<String, String> {
 	let mut rest = page;
 	while let Some((_, tail)) = rest.split_once("<script>") {
 		let (body, tail) = tail.split_once("</script>").ok_or("page inline script is unclosed")?;
-		let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(body.as_bytes()));
+		let hash = rooms_application::base64::encode(&Sha256::digest(body.as_bytes()));
 		hashes.push_str(&format!(" 'sha256-{hash}'"));
 		rest = tail;
 	}

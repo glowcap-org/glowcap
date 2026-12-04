@@ -65,43 +65,6 @@ fn non_negative_number(value: &Value) -> bool {
 	value.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
 }
 
-fn base64_value(byte: u8) -> Option<u8> {
-	Some(match byte {
-		b'A'..=b'Z' => byte - b'A',
-		b'a'..=b'z' => byte - b'a' + 26,
-		b'0'..=b'9' => byte - b'0' + 52,
-		b'+' => 62,
-		b'/' => 63,
-		_ => return None,
-	})
-}
-
-/// The decoded length of canonical RFC 4648 base64, or `None` for text that
-/// is not that: wrong length, a stray character, or padding that leaves set
-/// bits beyond the decoded bytes.
-pub(crate) fn base64_decoded_length(text: &str) -> Option<usize> {
-	let bytes = text.as_bytes();
-	if bytes.is_empty() {
-		return Some(0);
-	}
-	if !bytes.len().is_multiple_of(4) {
-		return None;
-	}
-	let padding = bytes.iter().rev().take(2).take_while(|byte| **byte == b'=').count();
-	let data = bytes.len() - padding;
-	if bytes[..data].iter().any(|byte| base64_value(*byte).is_none()) {
-		return None;
-	}
-	let last = base64_value(bytes[data - 1])?;
-	if padding == 2 && last & 0x0f != 0 {
-		return None;
-	}
-	if padding == 1 && last & 0x03 != 0 {
-		return None;
-	}
-	Some(bytes.len() / 4 * 3 - padding)
-}
-
 fn valid_common(rec: &Map<String, Value>, kind: &str) -> bool {
 	if rec.get("v") != Some(&Value::from(1)) {
 		return false;
@@ -174,7 +137,7 @@ fn valid_message(rec: &Map<String, Value>) -> bool {
 		let (Some(bytes), Some(len)) = (bytes.as_str(), len) else {
 			return false;
 		};
-		if base64_decoded_length(bytes).is_none_or(|decoded| decoded as u64 != len) {
+		if crate::base64::decoded_length(bytes).is_none_or(|decoded| decoded as u64 != len) {
 			return false;
 		}
 		if rec.contains_key("summary") {
@@ -203,7 +166,7 @@ fn valid_message(rec: &Map<String, Value>) -> bool {
 	summary
 		.get("head_b64")
 		.and_then(Value::as_str)
-		.and_then(base64_decoded_length)
+		.and_then(crate::base64::decoded_length)
 		.is_some_and(|head| head as u64 <= summary_len)
 }
 
