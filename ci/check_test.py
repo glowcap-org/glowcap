@@ -86,7 +86,7 @@ class EventsTest(unittest.TestCase):
                 survives = not selected(cancels, {"event_name": event})
                 self.assertEqual(survives, event == "push", "only a dev push run survives a newer run")
         self.assertEqual(
-            found["gates"]["if"].removeprefix("always() && (").removesuffix(")").strip(), found["plan"]["if"]
+            found["gates"]["if"].removeprefix("!cancelled() && (").removesuffix(")").strip(), found["plan"]["if"]
         )
 
     def test_main_is_never_revalidated(self):
@@ -160,7 +160,9 @@ class EventsTest(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertCountEqual(aggregate["needs"], running)
         self.assertCountEqual(PASS, aggregate["needs"], "exercise the actual required jobs")
-        self.assertIn("always()", aggregate["if"])
+        pull_request = {"event_name": "pull_request", "event": {"action": "synchronize"}}
+        self.assertTrue(selected(aggregate["if"], pull_request, success=False))
+        self.assertFalse(selected(aggregate["if"], pull_request, success=False, cancelled=True))
         verdict = step(aggregate, "Summarize and require validation")
         self.assertEqual(verdict["env"]["VALIDATION_NEEDS"], "${{ toJSON(needs) }}")
         ran, _, _ = report_run(PASS, command=verdict["run"])

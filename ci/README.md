@@ -80,7 +80,10 @@ minutes. A failed job does not cancel
 its siblings, a failed build still hands its tests what it compiled, and a
 failed test does not stop its phase, so one run reports every failing test. A
 build that runs out of time ends its phase, because every later gate needs it.
-The aggregate requires the planned jobs to pass and links any failures.
+The aggregate requires the planned jobs to pass and links any failures. For
+jobs that acquired a runner, it reports completed runner-minutes, time from
+job creation to runner start, and elapsed span in the current attempt. It
+counts cancellations before runner assignment separately.
 
 The runtime job first runs `zig build runtime-toolchain-check`, which checks
 declarations and installed tools. Runtime and TLS each run on one test runner,
