@@ -6,6 +6,7 @@
 //! takes a permit before it commits to the work, refuses past its bound, and
 //! waits for every wait at close.
 use glowcap::{Argument, Resolver};
+use rooms_application::failure::Failure;
 use rooms_glowcap::client::Tasks;
 use std::{
 	cell::{Cell, RefCell},
@@ -14,6 +15,10 @@ use std::{
 	rc::Rc,
 };
 use tokio::sync::Notify;
+
+/// The longest a read waits for something new before it answers that
+/// nothing is. It ends well inside the time a caller waits for an answer.
+pub(super) const LONG_POLL_MS: u64 = 5_000;
 
 /// Settle a deferred answer with a value or the line of a refusal. A value
 /// that cannot be delivered breaks the answer with why, and the error says
@@ -28,6 +33,15 @@ pub(super) fn settle(resolver: &mut Resolver, result: Result<Argument, String>) 
 		let cleanup = resolver.break_with(&error.to_string());
 		error.with_cleanup(cleanup)
 	})
+}
+
+/// The line an answer is refused with for `error`: the failure line it
+/// carries when a reader has a code for it, and the whole error otherwise.
+pub(super) fn line(error: &glowcap::Error) -> String {
+	match error.message() {
+		Some(line) if Failure::parse(line).is_some() => line.to_owned(),
+		_ => error.to_string(),
+	}
 }
 
 /// The waits one owner runs, at most `most` at once.

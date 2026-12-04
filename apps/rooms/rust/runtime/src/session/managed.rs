@@ -45,6 +45,7 @@ mod watching;
 pub use profile::{production_limits, reader_limits, storage_limits};
 pub use supervision::{DirectoryRegistrations, Membership};
 pub use watching::WorkspaceActivity;
+mod following;
 mod introductions;
 mod live;
 mod records;
@@ -95,6 +96,7 @@ struct State<P: Tasks + Deadline + Clone + 'static> {
 	activity: Rc<Activity<P>>,
 	effect_reader: RefCell<Option<Ref>>,
 	live: RefCell<Option<Rc<live::Owner<P>>>>,
+	following: RefCell<Option<Rc<following::Owner<P>>>>,
 	recording: RefCell<Option<Rc<dyn recording::Sink>>>,
 	credentials: RefCell<Option<Rc<bridge::credentials::Credentials>>>,
 	credential_retention: RefCell<Option<Rc<bridge::retention::Owner<P>>>>,
@@ -166,6 +168,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 				activity: Rc::new(Activity::new(host, platform.clone())),
 				effect_reader: RefCell::new(None),
 				live: RefCell::new(None),
+				following: RefCell::new(None),
 				recording: RefCell::new(None),
 				credentials: RefCell::new(None),
 				credential_retention: RefCell::new(None),
@@ -244,6 +247,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		let mut live = self.state.live.borrow_mut();
 		if live.is_none() {
 			*live = Some(live::Owner::start(&self.state)?);
+		}
+		let mut following = self.state.following.borrow_mut();
+		if following.is_none() {
+			*following = Some(following::Owner::start(&self.state)?);
 		}
 		Ok(())
 	}
@@ -349,6 +356,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		}
 		if let Some(live) = self.state.live.borrow().as_ref() {
 			live.close();
+		}
+		if let Some(following) = self.state.following.borrow().as_ref() {
+			following.close();
 		}
 		let recording = self.state.recording.borrow().clone();
 		if let Some(recording) = recording {

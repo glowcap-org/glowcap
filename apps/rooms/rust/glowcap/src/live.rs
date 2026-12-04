@@ -1,17 +1,21 @@
-//! The wire shared by a session that hosts a live object, its creating
-//! process, and its readers.
+//! What a session says with a process it hosts live objects for, with a
+//! reader of one, and with a view of one it follows.
 //!
 //! A process asks the session's `HOSTING` verb for the reference it asks
 //! everything else through, and first attaches there with its inbox, the
 //! reference the session sends its calls to. A reader asks through a
 //! share's link or a reference a send carried, and its sends go to the
-//! inbox it follows with. Both ends read and write the values here.
+//! inbox it follows with. A view asks the session's `FOLLOWING` verb for
+//! the reference it reads one follow through, or its `CALLING` verb for one
+//! that also calls the controls the object's copy names. Both ends read and
+//! write the values here, so the two cannot differ.
 use crate::{Arguments, Value};
 use glowcap::{Argument, Ref};
 use rooms_application::{
 	files::FileArgument,
 	live::{
-		Controls, Depth, Detail, Held, Share,
+		Controls, Depth, Detail, Held, Share, Snapshot,
+		following::{ChildStamp, ControlStamp, Stopped, View, Wanted},
 		hosting::{Call, CallId, ObjectId, ShareId},
 	},
 	room::BuildArguments,
@@ -24,6 +28,13 @@ pub use reading::told;
 /// The session verb a process asks to host. It answers the reference the
 /// process asks everything else through.
 pub const HOSTING: &str = "live-hosting";
+/// The session verb a view asks to follow the object a line links. It
+/// answers the reference the view reads that follow through.
+pub const FOLLOWING: &str = "live-following";
+/// The session verb a view asks to follow an object and call the controls
+/// its copy names. It answers a reference that takes a call as well, and
+/// only an access that may interact is answered one.
+pub const CALLING: &str = "live-calling";
 /// What a reader says to call a control, and what the session then sends
 /// the inbox of the process that answers it.
 pub const CALL: &str = "call";
@@ -50,6 +61,8 @@ const SETTLE: &str = "settle";
 const REFUSE: &str = "refuse";
 const FOLLOW: &str = "follow";
 const UNFOLLOW: &str = "unfollow";
+const READ: &str = "read";
+const RELEASE: &str = "release";
 
 /// Why a request does not read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -388,6 +401,184 @@ pub fn read_page(args: &[Argument]) -> Result<(&[u8], bool, Vec<Ref>), Invalid> 
 	};
 	let beside = beside.iter().map(reference).collect::<Result<Vec<_>, _>>()?;
 	Ok((bytes, *last, beside))
+}
+
+/// What a view asks of its follow.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FromView<'a> {
+	/// Read the object once it is worth reading again. The answer is a
+	/// view, or nothing when it did not change in the time a read waits.
+	Read,
+	/// Let the follow go.
+	Release,
+	/// Call the control the copy names by a number. The answer is the
+	/// outcome its host gave.
+	Call {
+		stamp: ControlStamp,
+		control: Held,
+		verb: Word,
+		body: &'a [u8],
+	},
+}
+impl<'a> FromView<'a> {
+	/// What a follow that only reads takes.
+	pub const READS: &'static [&'static str] = &[READ, RELEASE];
+	/// What a follow that calls controls takes.
+	pub const CALLS: &'static [&'static str] = &[READ, RELEASE, CALL];
+
+	pub fn write(&self) -> (&'static str, Vec<Argument>) {
+		match self {
+			Self::Read => (READ, Vec::new()),
+			Self::Release => (RELEASE, Vec::new()),
+			Self::Call {
+				stamp,
+				control,
+				verb,
+				body,
+			} => {
+				let verb = Argument::String(verb.as_str().into());
+				(
+					CALL,
+					vec![
+						write_stamp(stamp.words()),
+						number(control.0.into()),
+						verb,
+						Argument::Bytes(body.to_vec()),
+					],
+				)
+			}
+		}
+	}
+	pub fn read(verb: Option<&str>, args: &'a [Argument]) -> Result<Self, Invalid> {
+		match (verb, args) {
+			(Some(READ), []) => Ok(Self::Read),
+			(Some(RELEASE), []) => Ok(Self::Release),
+			(Some(CALL), [stamp, control, verb, Argument::Bytes(body)]) => Ok(Self::Call {
+				stamp: ControlStamp::from_words(read_stamp(stamp)?),
+				control: read_held(control)?,
+				verb: read_word(verb)?,
+				body,
+			}),
+			(Some(READ | RELEASE | CALL), _) => Err(Invalid::Arguments),
+			_ => Err(Invalid::Verb),
+		}
+	}
+}
+
+/// What a view names to follow: a line's link and a depth, then each step
+/// beneath it as a number and a kind.
+pub fn wanted(wanted: &Wanted, parent: Option<ChildStamp>) -> Vec<Argument> {
+	let text = |text: &str| Argument::String(text.into());
+	let linked = [wanted.root_kind().as_str(), wanted.link(), wanted.depth().word()].map(text);
+	let under = wanted.path().iter().flat_map(|opened| {
+		let number = number(u64::from(opened.number.0));
+		[number, text(opened.kind.as_str())]
+	});
+	linked
+		.into_iter()
+		.chain([parent.map_or(Argument::Void, |stamp| write_stamp(stamp.words()))])
+		.chain(under)
+		.collect()
+}
+/// Read what a view names. Its kind and link are held to what a line may
+/// carry, so a session follows nothing a line could not link, and its
+/// steps to `MAX_UNDER`.
+pub fn read_wanted(args: &[Argument]) -> Result<(Wanted, Option<ChildStamp>), Invalid> {
+	let [
+		Argument::String(kind),
+		Argument::String(link),
+		Argument::String(depth),
+		parent,
+		under @ ..,
+	] = args
+	else {
+		return Err(Invalid::Arguments);
+	};
+	let linked = Wanted::new(kind, link, depth).map_err(|_| Invalid::Arguments);
+	let (steps, []) = under.as_chunks::<2>() else {
+		return Err(Invalid::Arguments);
+	};
+	let wanted = steps.iter().try_fold(linked?, |wanted, [number, kind]| {
+		let kind = kind.as_str().ok_or(Invalid::Arguments)?;
+		wanted.under(read_held(number)?, kind).map_err(|_| Invalid::Arguments)
+	})?;
+	let parent = match parent {
+		Argument::Void if steps.is_empty() => None,
+		stamp if !steps.is_empty() => Some(ChildStamp::from_words(read_stamp(stamp)?)),
+		_ => return Err(Invalid::Arguments),
+	};
+	Ok((wanted, parent))
+}
+
+/// One object as a follow answers a read: why it stopped, if it did, and
+/// its copy's revision and state, if there is a copy.
+pub fn view(view: View) -> Argument {
+	let stopped = view.stopped.map(|stopped| Argument::String(stopped.word().into()));
+	let copy = view
+		.copy
+		.map(|copy| Argument::List(vec![number(copy.revision), Argument::Bytes(copy.state)]));
+	Argument::List(vec![
+		stopped.unwrap_or(Argument::Void),
+		copy.unwrap_or(Argument::Void),
+		view.current.map_or(Argument::Void, |stamp| write_stamp(stamp.words())),
+		view.children.map_or(Argument::Void, |stamp| write_stamp(stamp.words())),
+	])
+}
+/// Read a follow's answer to a read. Nothing means the object did not
+/// change while the read waited.
+pub fn read_view(answer: Argument) -> Result<Option<View>, Invalid> {
+	let parts = match answer {
+		Argument::Void => return Ok(None),
+		Argument::List(parts) => parts,
+		_ => return Err(Invalid::Arguments),
+	};
+	let [stopped, copy, current, children] = <[Argument; 4]>::try_from(parts).map_err(|_| Invalid::Arguments)?;
+	let stopped = match &stopped {
+		Argument::Void => None,
+		Argument::String(word) => Some(Stopped::named(word).ok_or(Invalid::Arguments)?),
+		_ => return Err(Invalid::Arguments),
+	};
+	let copy = match copy {
+		Argument::Void => None,
+		Argument::List(copy) => {
+			let [revision, Argument::Bytes(state)] = <[Argument; 2]>::try_from(copy).map_err(|_| Invalid::Arguments)?
+			else {
+				return Err(Invalid::Arguments);
+			};
+			let revision = read_number(&revision)?;
+			Some(Snapshot { revision, state })
+		}
+		_ => return Err(Invalid::Arguments),
+	};
+	let optional = |stamp: Argument| match stamp {
+		Argument::Void => Ok(None),
+		stamp => read_stamp(&stamp).map(Some),
+	};
+	let current = optional(current)?.map(ControlStamp::from_words);
+	let children = optional(children)?.map(ChildStamp::from_words);
+	if copy.is_none() && (current.is_some() || children.is_some()) || stopped.is_some() && current.is_some() {
+		return Err(Invalid::Arguments);
+	}
+	Ok(Some(View {
+		stopped,
+		copy,
+		current,
+		children,
+	}))
+}
+
+fn write_stamp(stamp: [u64; 3]) -> Argument {
+	Argument::List(stamp.into_iter().map(number).collect())
+}
+
+fn read_stamp(stamp: &Argument) -> Result<[u64; 3], Invalid> {
+	let Argument::List(parts) = stamp else {
+		return Err(Invalid::Arguments);
+	};
+	let [id, attempt, issued] = parts.as_slice() else {
+		return Err(Invalid::Arguments);
+	};
+	Ok([read_number(id)?, read_number(attempt)?, read_number(issued)?])
 }
 
 #[cfg(test)]

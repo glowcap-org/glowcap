@@ -19,7 +19,7 @@ mod discovery;
 mod inspection;
 mod live;
 pub use inspection::OperationsReader;
-pub use live::Hosting;
+pub use live::{Follow, Hosting};
 mod operations;
 mod presence;
 pub use operations::{OperationsAcquisition, OperationsSelection};

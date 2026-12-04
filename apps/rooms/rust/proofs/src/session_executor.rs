@@ -41,6 +41,8 @@ mod failure;
 use rooms_testing::write_gate as gate;
 mod invitation_results;
 mod late_release;
+mod live_calling;
+mod live_following;
 mod live_hosting;
 mod live_results;
 mod local_commands;

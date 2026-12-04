@@ -153,7 +153,9 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				activity::requirement(input)
 			}
 			"typing-sender" => presence::requirement(input),
-			rooms_glowcap::live::HOSTING => live::requirement(input),
+			rooms_glowcap::live::HOSTING | rooms_glowcap::live::FOLLOWING | rooms_glowcap::live::CALLING => {
+				live::requirement(input)
+			}
 			"signaling-route" => signaling::requirement(input),
 			"signaling-selected" => signaling::selected_requirement(input),
 			"directory-reader" => discovery::requirement(input),
@@ -378,6 +380,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		}
 		if input.verb == rooms_glowcap::live::HOSTING {
 			return live::invoke(&owner, call);
+		}
+		if matches!(
+			input.verb,
+			rooms_glowcap::live::FOLLOWING | rooms_glowcap::live::CALLING
+		) {
+			return live::follow(&owner, call, input);
 		}
 		if input.verb == "signaling-route" {
 			return signaling::invoke(call, input);
