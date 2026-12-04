@@ -231,10 +231,8 @@ fn a_revoked_accesss_adopted_note_is_replaced_until_newer_receipts_push_it_out()
 			MAX_EFFECTS,
 			"filling every place pushes the adopted receipt out"
 		);
-		let bot = world.rig.serve_replacing_unreported(&second.link, FAULT);
-		eventually("the session to say it holds nothing for the note", || {
-			notes(&world).is_empty().then_some(())
-		});
+		let bot = world.rig.serve_replacing(&second.link);
+		assert!(notes(&world).is_empty(), "the bot kept a note with no receipt");
 		assert!(world.rig.log().contains(words::HOLDS_NOTHING), "{}", world.rig.log());
 		let status = world.rig.status();
 		assert_eq!(
