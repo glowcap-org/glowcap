@@ -188,9 +188,10 @@ Once commits are authorized:
 - Read a pull request, branch, release, or alert live in the same turn before
   acting on it or advising on it. A commit pushed since the last read is
   unreviewed work.
-- A short prompt about a pull request asks for the whole job: review everything
-  on each open branch, fix red checks, update what the change made stale, and
-  stop only at a decision the maintainer owns.
+- A short prompt about a pull request asks for the whole job. A follow-up
+  review preserves an existing authorization to fix that PR unless the user
+  narrows it. Carry findings through their fixes, checks, and authorized
+  publication instead of handing back recommendations for the same work.
 - After a merge to `dev`, follow every run it causes (the `dev` push `check`
   run, `promote`, and `pages` on `main`) before reporting it landed.
 - When a claim's truth lives on a remote service, such as branch protection or
