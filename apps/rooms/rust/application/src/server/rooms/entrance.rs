@@ -3,7 +3,7 @@
 //! entrance is what the adapter's room actor holds, and `seating` seats a
 //! member through it.
 use super::{
-	InvitationKey, MAX_ROOMS_PER_CREATOR, Refusal, RoomKey, Rooms,
+	InvitationKey, MAX_ROOMS_PER_CREATOR, Refusal, RoomKey, Rooms, numbering_publication,
 	state::{Room, folded},
 };
 use crate::{
@@ -147,10 +147,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			self.by_entry.insert(room.entry_id.as_str().into(), room.key.clone());
 		}
 		self.per_owner.insert(room.lifetime_owner, held + 1);
+		if let Some(history) = &mut self.history {
+			history.room_live(room.key.as_str());
+		}
 		self.rooms.insert(room.key.clone(), room);
 		Ok(())
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	pub(super) fn make_room(
 		&mut self,
 		name: &str,
@@ -159,8 +163,16 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		owner: C,
 		entry_id: Id,
 		subject: Subject,
+		authority: &Authority,
 	) -> Result<Room<C, R>, Refusal> {
 		let files = self.files.room().map_err(Refusal::plain)?;
+		let line_numbers = self
+			.history
+			.as_ref()
+			.map_or(1..crate::room::message::LineId::MAX + 1, |history| {
+				history.line_range(key.as_str())
+			});
+		let retain_numbering = self.history.is_some() && numbering_publication(key.as_str(), authority);
 		Ok(Room {
 			entry_id,
 			name: name.into(),
@@ -171,7 +183,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			invitations: BTreeSet::new(),
 			lines: BTreeSet::new(),
 			lifetime_owner: owner,
-			next_line: 1,
+			line_numbers,
+			retain_numbering,
 			subject,
 			files,
 		})
@@ -244,7 +257,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		// A private room's subject follows its recovery key; a public room's, its name.
 		let durable = if key.is_public() { name } else { key.as_str() };
 		let subject = authority.subject(durable).cloned().unwrap_or_default();
-		let room = self.make_room(name, key.clone(), policy, connection, fresh.entry_id, subject)?;
+		let room = self.make_room(
+			name,
+			key.clone(),
+			policy,
+			connection,
+			fresh.entry_id,
+			subject,
+			authority,
+		)?;
 		self.register_room(room)?;
 		Ok(Opening {
 			entrance: Entrance {

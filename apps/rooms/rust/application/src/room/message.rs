@@ -6,9 +6,12 @@ use super::ArgumentView;
 pub struct LineId(u64);
 
 impl LineId {
+	/// Largest exact integer a browser accepts for a line number.
+	pub const MAX: u64 = (1_u64 << 53) - 1;
+
 	/// Existing clients read ids as positive JavaScript safe integers.
 	pub const fn new(value: u64) -> Option<Self> {
-		if value > 0 && value < (1_u64 << 53) {
+		if value > 0 && value <= Self::MAX {
 			Some(Self(value))
 		} else {
 			None

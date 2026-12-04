@@ -91,6 +91,14 @@ pub fn room_name_refusal(name: &str) -> Option<Refusal> {
 	}
 	crate::text::carries_control_or_direction(name).then(|| Refusal::plain(super::document::NAME_CHARACTERS))
 }
+fn numbering_publication(key: &str, authority: &super::links::Authority) -> bool {
+	use crate::directory::creation::RecoveryKey;
+	match key.strip_prefix('#') {
+		Some(name) => !RecoveryKey::accepts(name) && authority.room_link_active(name),
+		None => RecoveryKey::accepts(key) && (authority.room_link_active(key) || authority.managed_room(key).is_some()),
+	}
+}
+
 /// The lines a room membership's `history` answers.
 pub const HISTORY_ANSWERED: usize = 100;
 
@@ -141,6 +149,17 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			next: 0,
 		}
 	}
+	/// A new durable authority prunes marks for publications it can no
+	/// longer reopen and tells live rooms which counters can go dormant.
+	pub fn numbering_authority(&mut self, authority: &super::links::Authority) {
+		if let Some(history) = &mut self.history {
+			history.retain_publications(|key| numbering_publication(key, authority));
+			for room in self.rooms.values_mut() {
+				room.retain_numbering = numbering_publication(room.key.as_str(), authority);
+			}
+		}
+	}
+
 	pub fn keeps_history(&self) -> bool {
 		self.history.is_some()
 	}

@@ -14,6 +14,7 @@ use support::*;
 mod attachments;
 mod file_clock;
 mod gate;
+mod line_ids;
 mod names;
 mod presence;
 mod receipts;
