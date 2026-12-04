@@ -28,10 +28,14 @@ fn text(path: &Path, what: &str) -> Result<String, Error> {
 		.filter(|text| {
 			!text
 				.chars()
-				.any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+				.any(|c| c.is_control() || matches!(c, '\u{fdd0}'..='\u{fdef}') || (u32::from(c) & 0xffff) >= 0xfffe)
 		})
 		.map(str::to_owned)
-		.ok_or_else(|| Error::Usage(format!("the {what} needs a Unicode path without control characters")))
+		.ok_or_else(|| {
+			Error::Usage(format!(
+				"the {what} needs a Unicode path without control characters or noncharacters"
+			))
+		})
 }
 
 fn shell(text: &str) -> String {
@@ -149,9 +153,11 @@ fn install(
 	})?;
 	let launcher = text(launcher, "installed glowcap executable")?;
 	let path = service_path(request.single("path")?, inherited_path)?;
-	// Validate as an unflagged serve would. The service manager never needs
-	// the link in argv or in the unit.
-	let settings = Config::resolve(Some(settings), request)?;
+	// Validate the directory the service will actually open. An alias can
+	// have a different spelling from the path the harness puts in its rules.
+	let mut launch = request.clone();
+	launch.state = cwd.to_path_buf();
+	let settings = Config::resolve(Some(settings), &launch)?;
 	let agent =
 		harness::lookup(&settings.harness, &settings.glowcap).map_err(|error| Error::Config(error.to_string()))?;
 	harness::present(&*agent, Some(OsStr::new(&path))).map_err(Error::Config)?;
@@ -160,7 +166,7 @@ fn install(
 	let stop = systemd::stop(&target.id);
 	let mut result = json!({
 		"ok": true, "file": target.file, "service": target.id, "dir": target.bot,
-		"written": false, "start": start, "stop": stop, "logs": systemd::logs(&target.id)
+		"written": false, "start": start, "stop": stop, "inspect": systemd::logs(&target.id)
 	});
 	let directory = files::prepare(target.file(), unit.len())?;
 	match files::existing(target.file())? {
@@ -189,15 +195,8 @@ fn uninstall(target: &Target) -> Result<Value, Error> {
 	let Some(directory) = files::lock_existing(target.file())? else {
 		return Ok(result);
 	};
-	if let Some(existing) = files::existing(target.file())? {
-		if !systemd::owned(&target.id, &existing) {
-			return Err(foreign(target));
-		}
-		files::remove(&directory, target.file())?;
-		result["removed"] = Value::Bool(true);
-	} else {
-		files::settle(&directory)?;
-	}
+	let removed = files::remove(&directory, target.file(), |bytes| systemd::owned(&target.id, bytes))?;
+	result["removed"] = Value::Bool(removed);
 	Ok(result)
 }
 

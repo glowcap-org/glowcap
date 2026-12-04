@@ -12,6 +12,8 @@ fn prepared(dir: &Path) {
 		harness: "claude".into(),
 		model: None,
 		permission: Permission::Safe,
+		extensions: Default::default(),
+		watch_detail: Default::default(),
 		deadline_secs: 600,
 		glowcap: "/bin/true".into(),
 		conversation_limit: 60,
@@ -62,6 +64,12 @@ fn invalid_environment_is_refused_before_any_file_effect() {
 	let bad = temp.join(OsStr::from_bytes(b"service-\xff"));
 	assert!(Target::new(&dir, &bad).is_err());
 	assert!(!bad.exists());
+	for c in ['\u{fdd0}', '\u{1ffff}'] {
+		let launcher = temp.join(format!("glowcap-{c}"));
+		std::os::unix::fs::symlink("/bin/true", &launcher).unwrap();
+		assert!(install(&request(&dir), &target, Some(&launcher), OsStr::new("/usr/bin")).is_err());
+		assert!(!service.exists());
+	}
 }
 
 #[test]
@@ -70,7 +78,7 @@ fn a_symlink_alias_installs_and_removes_the_same_service() {
 	let temp = Scratch::create("service-alias");
 	let dir = temp.join("bot");
 	prepared(&dir);
-	let alias = temp.join("alias");
+	let alias = temp.join("alias[1]");
 	symlink(&dir, &alias).unwrap();
 	let agent = temp.join("claude");
 	symlink("/bin/true", &agent).unwrap();
@@ -79,7 +87,7 @@ fn a_symlink_alias_installs_and_removes_the_same_service() {
 	let canonical = Target::new(&dir, &service).unwrap();
 	let target = Target::new(&alias, &service).unwrap();
 	assert_eq!(canonical.file, target.file);
-	let do_install = || install(&request(&dir), &target, Some(Path::new("/bin/true")), path).unwrap();
+	let do_install = || install(&request(&alias), &target, Some(Path::new("/bin/true")), path).unwrap();
 	let first = do_install();
 	assert_eq!(first["written"], true);
 	assert_eq!(do_install()["written"], false);

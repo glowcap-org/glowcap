@@ -260,7 +260,7 @@ test "Rooms bot rows offer exactly the flags rooms-bot reads" {
     // The Rust side reads these per verb: `config::FLAGS` plus the link flags
     // for serve, and `act::flags` for the harness verbs. Change both together.
     const expected = [_]struct { verb: []const u8, flags: []const []const u8, positionals: usize }{
-        .{ .verb = "serve", .flags = &.{ "dir", "link", "replace-link", "harness", "model", "permission", "extensions", "watch-detail", "deadline", "glowcap", "conversation-limit", "instructions", "no-instructions" }, .positionals = 0 },
+        .{ .verb = "serve", .flags = &.{ "dir", "link", "replace-link", "harness", "model", "permission", "extensions", "watch-detail", "deadline", "glowcap", "conversation-limit", "instructions", "login-service", "no-instructions" }, .positionals = 0 },
         .{ .verb = "status", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "ready", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "install", .flags = &.{ "dir", "path" }, .positionals = 0 },

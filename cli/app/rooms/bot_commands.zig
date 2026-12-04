@@ -52,6 +52,7 @@ pub const commands = [_]types.Command{
         setting("glowcap", "GLOWCAP", "Path of the glowcap program the agent runs, when this one was not installed as a package"),
         setting("conversation-limit", "CONVERSATION_LIMIT", "Messages in one conversation the bot answers in an hour (60 unless set)"),
         setting("instructions", "INSTRUCTIONS", "A text file of up to 16,384 bytes of your own instructions for the agent, read for every reply"),
+        .{ .long = "login-service", .help = "Use the saved bot settings for a login service. Takes only --dir and ignores Rooms bot setting variables" },
         .{ .long = "no-instructions", .help = "Drop the stored instructions file" },
     }, .run = run("serve") },
     .{ .name = "status", .short_help = "Show whether the bot is running and what it last did", .flags = &.{dir}, .run = run("status") },

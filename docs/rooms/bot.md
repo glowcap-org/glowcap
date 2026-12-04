@@ -331,13 +331,20 @@ A Rooms deployment under Docker Compose keeps each bot running as a named member
 
 1. Complete [First run](#first-run) using the bot directory you intend to keep. Once the bot is serving, stop it with Ctrl-C.
 2. Run `glowcap apps rooms bot install --dir "$HOME/.rooms/helper-bot"`. The result names the service file and gives you the `start` and `stop` commands. Run `start` to start the service and enable it for future logins.
-3. Use `bot status` with the same directory to check the bot. If it cannot start, use the `logs` command from the install result.
+3. Use `bot status` with the same directory to check the bot. If it cannot start, use the `inspect` command from the install result. Startup failures also appear in the bot directory’s `bot.log`.
 
-Install saves the current executable search path in the service. If this includes directories relative to your shell, use `--path` to give an absolute path list. Include the directories for the agent and any interpreter it uses. The agent must be signed in under your account.
+Install saves the current executable search path in the service. If this includes directories relative to your shell, use `--path` to give an absolute path list. Include the directories for the agent and any interpreter it uses. The agent must be signed in under your account. The service uses the saved Rooms bot settings regardless of `GLOWCAP_ROOMS_BOT_*` variables in its login environment. If the configuration or access needs your attention, the service stops until you fix the cause and start it again.
 
-To remove the service, run its `stop` command before running `glowcap apps rooms bot uninstall --dir "$HOME/.rooms/helper-bot"`. Use the canonical directory printed as `dir` if you started from a symlink and have since moved the bot. To change the stored executable search path, stop and remove the service, then install and start it again.
+To remove the service, run its `stop` command before running `glowcap apps rooms bot uninstall --dir "$HOME/.rooms/helper-bot"`. Use the canonical directory printed as `dir` if you started from a symlink and have since moved the bot. To change the stored executable search path, stop and remove the service, then install and start it again. If removal was interrupted, the next command names the recovery directory holding the captured file. Inspect it and move the recovery directory aside before retrying.
 
-If you want the service to run before you log in and stay running after logout, `loginctl enable-linger` enables this for your account. Uninstalling one bot leaves the account setting in place for other services.
+The service uses the release that installed it, and the bot keeps its saved
+`--glowcap` executable for the agent. To upgrade, stop and uninstall the
+service. Run `bot serve` from the new release with the same directory and
+`--glowcap` set to that release's executable. Stop it once it is serving,
+then install and start the service with the new release before removing the
+old one.
+
+If you want the service to run before you log in and stay running after logout, `loginctl enable-linger` enables this for your account. Keep the Rooms session available through its own supervisor or start it separately. Uninstalling one bot leaves the account setting in place for other services.
 
 Another supervisor can run `glowcap apps rooms bot serve --dir <bot directory>` once the first run has stored the settings and session link.
 

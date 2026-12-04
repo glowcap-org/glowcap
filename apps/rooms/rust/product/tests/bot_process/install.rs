@@ -1,6 +1,6 @@
 //! Install a live bot into a separate login and verify the package launcher
 //! owns the service. No host service manager or login files are changed.
-use super::captp::World;
+use super::{captp::World, session_rig::ready};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
 
@@ -17,7 +17,7 @@ fn a_configured_bot_installs_beside_its_package_launcher() {
 	let helper = libexec.join("rooms-bot");
 	for (source, name) in [
 		(env!("CARGO_BIN_EXE_rooms-bot"), "rooms-bot"),
-		(env!("CARGO_BIN_EXE_rooms-bot-fake-harness"), "rooms-bot-fake-harness"),
+		(env!("CARGO_BIN_EXE_rooms-bot-fake-acp"), "rooms-bot-fake-acp"),
 	] {
 		fs::copy(source, libexec.join(name)).unwrap();
 	}
@@ -52,6 +52,38 @@ fn a_configured_bot_installs_beside_its_package_launcher() {
 	assert!(unit.contains(launcher.to_str().unwrap()), "{unit}");
 	assert!(!unit.contains(rig.glowcap().to_str().unwrap()), "{unit}");
 	assert!(!unit.contains("session.link"));
+	assert!(unit.contains("--login-service"), "{unit}");
+	#[cfg(target_os = "linux")]
+	assert!(unit.contains("RestartPreventExitStatus=78"), "{unit}");
+	let body = json!({
+		"verb": "serve", "state": rig.dir,
+		"named": {"login-service": ["true"]}, "arguments": []
+	});
+	let mut serving = Command::new(&helper);
+	serving
+		.args(["control", &body.to_string()])
+		.env("GLOWCAP_ROOMS_BOT_HARNESS", "unknown-harness")
+		.env("GLOWCAP_ROOMS_BOT_LINK", "-");
+	let (mut process, harness) = ready(serving, "ROOMS-BOT-SERVING ");
+	assert_eq!(harness, "fake-acp");
+	process.signal("-TERM");
+	// This configuration now needs an operator. A manager must not restart it
+	// endlessly, and the reason has to survive the failed start.
+	let stored_front = rig.glowcap();
+	let held = stored_front.with_extension("held");
+	fs::rename(&stored_front, &held).unwrap();
+	let stopped = Command::new(&helper)
+		.args(["control", &body.to_string()])
+		.output()
+		.unwrap();
+	fs::rename(&held, &stored_front).unwrap();
+	let terminal = if cfg!(target_os = "macos") { 0 } else { 78 };
+	assert_eq!(stopped.status.code(), Some(terminal), "{stopped:?}");
+	let failure: Value = serde_json::from_slice(&stopped.stdout).unwrap();
+	assert_eq!(failure["error"]["class"], "config");
+	let log = fs::read_to_string(rig.dir.join("bot.log")).unwrap();
+	assert!(log.contains("login service stopped") && log.contains("not an existing executable"));
+
 	let (again, ok) = control("install");
 	assert!(ok && again["written"] == false, "{again}");
 	let (removed, ok) = control("uninstall");

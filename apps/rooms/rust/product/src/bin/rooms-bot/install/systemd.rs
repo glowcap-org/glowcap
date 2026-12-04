@@ -1,5 +1,6 @@
 //! The systemd user unit and the commands that control it.
 use super::{Error, ownership::Stamp, shell};
+use crate::bot::serve::{LOGIN_FLAG, TERMINAL_EXIT};
 use std::{
 	ffi::OsStr,
 	path::{Path, PathBuf},
@@ -57,8 +58,9 @@ pub(super) fn render(id: &str, launcher: &str, bot: &str, path: &str) -> Result<
 		 [Service]\n\
 		 Type=exec\n\
 		 Environment={}\n\
-		 ExecStart=:{} apps rooms bot serve --dir {}\n\
+		 ExecStart=:{} apps rooms bot serve --{LOGIN_FLAG} --dir {}\n\
 		 Restart=on-failure\n\
+		 RestartPreventExitStatus={TERMINAL_EXIT}\n\
 		 RestartSec=30s\n\
 		 KillMode=mixed\n\
 		 [Install]\n\
