@@ -19,7 +19,7 @@ import {
 	workspaceDeleteBlocked,
 } from "../../../lib/text/session.ts";
 import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../workspace_choice.ts";
-import { WorkspaceChoices } from "../panes/WorkspaceChoices.tsx";
+import { useWorkspaceChoiceFocus, WorkspaceChoices } from "../panes/WorkspaceChoices.tsx";
 import { useWorkspaceInventory } from "../saved_workspaces.ts";
 import { useRequestReload } from "./request_reload.ts";
 
@@ -30,6 +30,8 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 	const here = pinnedWorkspace();
 	const [chosen, setChosen] = useState<string | null>(null);
 	const [deleting, setDeleting] = useState(false);
+	const focusSeparate = () => document.getElementById("workspaceChoiceSeparate")?.focus();
+	const focus = useWorkspaceChoiceFocus<HTMLDivElement>(focusSeparate, deleting);
 	const [blocked, setBlocked] = useState(false);
 	const waited = useRef(false);
 	const commitments = useCommitments();
@@ -65,7 +67,7 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 			onClose={() => commitments.request(onClose, { only: [group] })}
 		>
 			<p className="lead">{savedWorkspacesHint}</p>
-			<div className="group well">
+			<div className="group well" {...focus}>
 				<WorkspaceChoices
 					labelledBy="workspaceChoiceTitle"
 					options={options}
@@ -94,7 +96,7 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 						settlement.finish();
 					}}
 					reportInRow={false}
-					focusAfterDelete={() => document.getElementById("workspaceChoiceSeparate")?.focus()}
+					focusAfterDelete={focusSeparate}
 				/>
 				{blocked && <Said kind="warning">{workspaceDeleteBlocked}</Said>}
 				<div className="actions">
