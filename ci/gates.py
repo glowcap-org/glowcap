@@ -244,7 +244,8 @@ def main(argv):
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     run = Run()
     status = None
-    for name in [args.phase] if args.phase else groups.PHASES:
+    default_phases = (name for name in groups.PHASES if name not in groups.FOCUSED_PHASES)
+    for name in [args.phase] if args.phase else default_phases:
         status = run.phase(name)
         if status is not None:
             break

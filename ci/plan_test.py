@@ -4,12 +4,14 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import plan as PLAN
-from workflows import ROOT
+
+ROOT = Path(__file__).resolve().parents[1]
 
 INTO_DEV = {"pull_request": {"base": {"ref": "dev"}}}
 # Development validation never fuzzes.
@@ -97,6 +99,45 @@ class PlanTest(unittest.TestCase):
             with self.subTest(path=path):
                 groups, _ = PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, [path])
                 self.assertIn("runtime", groups)
+
+    def test_rooms_process_inputs_use_the_owning_runtime_phase(self):
+        paths = ["apps/rooms/rust/product/tests/session_process/attached.rs", "docs/rooms/bot.md"]
+        for inputs in ([paths[0]], [paths[1]], paths):
+            with self.subTest(inputs=inputs):
+                groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, inputs)
+                self.assertEqual(scope, PLAN.ROOMS_PROCESS)
+                self.assertEqual([group["name"] for group in groups], ["source", "runtime"])
+                self.assertEqual(groups[1], {"name": "runtime", "phases": ["rooms-process"], "shards": []})
+        self.assertEqual(
+            PLAN.phases(next(group for group in PLAN.GROUPS if group.name == "runtime"), "schedule", None), ["runtime"]
+        )
+        other = ["apps/rooms/rust/product/src/bin/rooms-bot/install.rs"]
+        self.assertEqual(
+            PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths + other), (DEVELOPMENT, PLAN.DEVELOPMENT)
+        )
+
+    def test_site_pages_run_their_browser_checks_without_the_rooms_browser_suite(self):
+        paths = ["site/content/rooms/start.smd", "README.md"]
+        groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths)
+        self.assertEqual(scope, PLAN.SITE_CONTENT)
+        self.assertEqual(
+            groups,
+            [
+                {"name": "source", "phases": ["source"], "shards": []},
+                {"name": "browser", "phases": ["site-content"], "shards": []},
+            ],
+        )
+        browser = next(group for group in PLAN.GROUPS if group.name == "browser")
+        proof = ("gate", "zig build site-render-check site-tabs-check")
+        self.assertIn(proof, browser.phases["site-content"])
+        self.assertIn(proof, browser.phases["browser"])
+        self.assertNotIn("site-content", PLAN.phases(browser, "schedule", None))
+
+        mixed = [*paths, "bindings/python/glowcap/__init__.py"]
+        groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, mixed)
+        self.assertEqual(scope, PLAN.DEVELOPMENT)
+        self.assertIn("browser", [group["name"] for group in groups])
+        self.assertIn("interop", [group["name"] for group in groups])
 
     def test_a_change_plans_a_nightly_phase_only_for_its_owners(self):
         ordinary = ["src/ocapn/session.zig"]
@@ -201,14 +242,18 @@ class PlanTest(unittest.TestCase):
                 GITHUB_OUTPUT=str(root / "output"),
                 GITHUB_STEP_SUMMARY=str(root / "summary"),
             )
-            subprocess.run(["python3", str(ROOT / "ci/plan.py")], cwd=root, env=env, check=True)
+            subprocess.run([sys.executable, str(ROOT / "ci/plan.py")], cwd=root, env=env, check=True)
             values = dict(line.split("=", 1) for line in (root / "output").read_text().splitlines())
             groups = json.loads(values["groups"])
             self.assertEqual([group["name"] for group in groups], list(PLAN.GROUP_NAMES))
             for rendered, group in zip(groups, PLAN.GROUPS):
                 self.assertEqual(
                     rendered,
-                    {"name": group.name, "phases": list(group.phases), "shards": list(range(1, group.shards + 1))},
+                    {
+                        "name": group.name,
+                        "phases": [phase for phase in group.phases if phase not in PLAN.FOCUSED_PHASES],
+                        "shards": list(range(1, group.shards + 1)),
+                    },
                 )
             self.assertEqual(values["scope"], PLAN.FULL)
             self.assertIn("**full**", (root / "summary").read_text())

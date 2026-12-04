@@ -53,6 +53,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test validation planning on the runner Python
+        run: python3 -m unittest discover -s ci -p plan_test.py
       - name: Select validation coverage
         id: select
         run: python3 ci/plan.py

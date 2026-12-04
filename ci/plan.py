@@ -14,23 +14,43 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from groups import GROUP_NAMES, GROUPS, NIGHTLY
+from groups import FOCUSED_PHASES, GROUP_NAMES, GROUPS, NIGHTLY
 
 FULL = "full"
 DEVELOPMENT = "development"
 DRAFT = "draft"
 SOURCE = "source"
-LINUX_ONLY = {DRAFT, SOURCE}
+ROOMS_PROCESS = "rooms-process"
+SITE_CONTENT = "site-content"
+SOURCE_PHASES = {"source": ("source",)}
+FOCUSED = {
+    DRAFT: SOURCE_PHASES,
+    SOURCE: SOURCE_PHASES,
+    ROOMS_PROCESS: SOURCE_PHASES | {"runtime": (ROOMS_PROCESS,)},
+    SITE_CONTENT: SOURCE_PHASES | {"browser": (SITE_CONTENT,)},
+}
+LINUX_ONLY = frozenset(FOCUSED)
 PROSE_FILES = {"AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "README.md"}
 PROSE_DIRECTORIES = (".agents/", "bench/", "docs/")
 # The Rooms bot's tests read the guide to check rights and stored failure names.
 ROOMS_BOT_GUIDE = "docs/rooms/bot.md"
+ROOMS_PROCESS_TESTS = ("apps/rooms/rust/product/tests/bot_process", "apps/rooms/rust/product/tests/session_process")
 
 
 def is_prose(path):
     return path != ROOMS_BOT_GUIDE and (
         path in PROSE_FILES or (path.startswith(PROSE_DIRECTORIES) and path.endswith(".md"))
     )
+
+
+def is_rooms_process_input(path):
+    return path == ROOMS_BOT_GUIDE or any(
+        path == stem + ".rs" or path.startswith(stem + "/") for stem in ROOMS_PROCESS_TESTS
+    )
+
+
+def is_site_content(path):
+    return path.startswith("site/content/") and path.endswith(".smd")
 
 
 def select(event_name, ref, event, paths):
@@ -53,12 +73,18 @@ def select(event_name, ref, event, paths):
         # Drafts get source feedback while ready PRs get the product runners.
         # Ready for review drives an independent validation run.
         if pull.get("draft") is True and base:
-            return ["source"], DRAFT
+            return list(FOCUSED[DRAFT]), DRAFT
         changed = [path for path in paths if not is_prose(path)]
         if not changed:
-            return ["source"], SOURCE
+            return list(FOCUSED[SOURCE]), SOURCE
+        if all(is_rooms_process_input(path) for path in changed):
+            return list(FOCUSED[ROOMS_PROCESS]), ROOMS_PROCESS
+        if all(is_site_content(path) for path in changed):
+            return list(FOCUSED[SITE_CONTENT]), SITE_CONTENT
     selected = {"source", "core", "runtime", "tls", "shipped"}
     for path in paths:
+        if is_site_content(path):
+            selected.add("browser")
         if path.endswith((".md", ".smd")):
             continue
         if path.endswith("/fuzz_test.zig"):
@@ -84,27 +110,25 @@ def phases(group, event_name, paths):
 
     A nightly phase runs at night, on request, when the changed paths are
     unknown, and when one of them belongs to the phase's owners."""
+    defaults = [phase for phase in group.phases if phase not in FOCUSED_PHASES]
     if event_name in ("schedule", "workflow_dispatch") or paths is None:
-        return list(group.phases)
+        return defaults
     return [
-        phase
-        for phase in group.phases
-        if phase not in NIGHTLY or any(path.startswith(NIGHTLY[phase]) for path in paths)
+        phase for phase in defaults if phase not in NIGHTLY or any(path.startswith(NIGHTLY[phase]) for path in paths)
     ]
 
 
 def plan(event_name, ref, event, paths):
     """Return check.yml's matrix rows and validation scope."""
     selected, scope = select(event_name, ref, event, paths)
-    groups = []
-    for group in GROUPS:
-        if group.name not in selected:
-            continue
-        if scope in LINUX_ONLY:
-            selected_phases = ["source"]
-        else:
-            selected_phases = phases(group, event_name, paths)
-        groups.append({"name": group.name, "phases": selected_phases, "shards": list(range(1, group.shards + 1))})
+    if scope in LINUX_ONLY:
+        focused = [{"name": name, "phases": list(names), "shards": []} for name, names in FOCUSED[scope].items()]
+        return focused, scope
+    groups = [
+        {"name": group.name, "phases": phases(group, event_name, paths), "shards": list(range(1, group.shards + 1))}
+        for group in GROUPS
+        if group.name in selected
+    ]
     return groups, scope
 
 
