@@ -79,6 +79,7 @@ RUN groupadd --gid 1000 vscode \
      /home/vscode/.local/share \
      /home/vscode/.local/share/opencode \
      /home/vscode/.local/state \
+     /home/vscode/.pi \
      /home/vscode/.serena \
 && chown -R vscode:vscode /home/vscode
 # ==============================================================================

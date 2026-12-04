@@ -94,7 +94,7 @@ glowcap_pins_require_hex64() {
 #   manual - a generation move; bump prints the procedure instead of editing
 # ---------------------------------------------------------------------------
 
-GLOWCAP_PINS_DEPS="debian distroless rooms-bot-base zig zls bend rust rustup-init deno node npm bun playwright uv python serena ruff mypy claude codex cursor-agent opencode devcontainer-cli racket goblins"
+GLOWCAP_PINS_DEPS="debian distroless rooms-bot-base zig zls bend rust rustup-init deno node npm bun playwright uv python serena ruff mypy claude codex cursor-agent opencode pi devcontainer-cli racket goblins"
 
 glowcap_pins_dep_var() {
     case "$1" in
@@ -120,6 +120,7 @@ glowcap_pins_dep_var() {
         codex) echo CODEX_VERSION ;;
         cursor-agent) echo CURSOR_AGENT_VERSION ;;
         opencode) echo OPENCODE_VERSION ;;
+        pi) echo PI_VERSION ;;
         devcontainer-cli) echo DEVCONTAINER_CLI_VERSION ;;
         racket) echo RACKET_VERSION ;;
         goblins) echo GOBLINS_REVISION ;;
@@ -132,7 +133,7 @@ glowcap_pins_dep_var() {
 
 glowcap_pins_dep_class() {
     case "$1" in
-        zls | npm | uv | serena | claude | codex | cursor-agent | opencode | devcontainer-cli) echo safe ;;
+        zls | npm | uv | serena | claude | codex | cursor-agent | opencode | pi | devcontainer-cli) echo safe ;;
         racket | goblins) echo manual ;;
         *) echo gated ;;
     esac
@@ -155,7 +156,7 @@ glowcap_pins_dep_gate() {
         ruff | mypy) echo "rebuild, then zig build python-check bindings-fmt-check site-python-examples-check" ;;
         racket | goblins) echo "zig build check-external" ;;
         claude) printf '%s; %s\n' "${agent_check}" "${bot_image_check}" ;;
-        codex | opencode | cursor-agent) echo "${agent_check}" ;;
+        codex | opencode | cursor-agent | pi) echo "${agent_check}" ;;
         *) echo "rebuild + post-create.sh (verify-toolchains)" ;;
     esac
 }
@@ -167,7 +168,7 @@ glowcap_pins_dep_gate() {
 # on the next explicit ensure or a cold first use.
 glowcap_pins_dep_requires_devcontainer_rebuild() {
     case "$1" in
-        distroless | rooms-bot-base | bend | claude | codex | opencode | cursor-agent) return 1 ;;
+        distroless | rooms-bot-base | bend | claude | codex | opencode | cursor-agent | pi) return 1 ;;
         *) return 0 ;;
     esac
 }
@@ -225,6 +226,7 @@ glowcap_pins_query_version() {
         mypy) glowcap_pins_fetch https://pypi.org/pypi/mypy/json | jq -r .info.version ;;
         claude) glowcap_pins_npm_latest @anthropic-ai/claude-code ;;
         codex) glowcap_pins_npm_latest @openai/codex ;;
+        pi) glowcap_pins_npm_latest @earendil-works/pi-coding-agent ;;
         # Cursor publishes no version index for the agent CLI. Its own install
         # script is the release channel: it hardcodes the current build into
         # the download URL, so read the build out of the URL.

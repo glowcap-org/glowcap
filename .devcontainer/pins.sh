@@ -17,7 +17,7 @@ DEBIAN_BASE_DIGEST="sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c5
 # dep Distroless: The minimal base for the Rooms server image.
 DISTROLESS_BASE_DIGEST="sha256:809d04afa1be033c441f76bb0051878c342fb76d0ea236bc6dc94b655fa0fbd6"
 
-# dep rooms-bot-base: The Node runtime for the optional bot image.
+# dep rooms-bot-base: The Node runtime for the members' agent image.
 ROOMS_BOT_BASE_TAG="24-trixie-slim"
 ROOMS_BOT_BASE_DIGEST="sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4"
 
@@ -70,7 +70,7 @@ SERENA_AGENT_VERSION="2.1.0"
 RUFF_VERSION="0.17.6"
 # dep mypy: Type-checks the CI programs, the build tools, the Python binding and its site snippets (`zig build python-check`, `bindings-fmt-check`, `site-python-examples-check`).
 MYPY_VERSION="2.4.1"
-# The four AI harnesses are managed tools, not image content: these versions
+# The AI harnesses are managed tools, not image content: these versions
 # are the verified cold-install seeds the dispatcher installs on first use
 # (.devcontainer/tools), and update-pins keeps them fresh. An explicit
 # `tools.sh update` may move a tool past its seed; the seed stays what a cold
@@ -78,12 +78,13 @@ MYPY_VERSION="2.4.1"
 # platform; the version string is the whole path segment (date and commit),
 # so it is copied verbatim into the download URL rather than composed from
 # parts.
-# dep Coding agents: Claude Code, opencode, Codex and Cursor Agent, installed
-#   on first use.
+# dep Coding agents: Claude Code, opencode, Codex, Cursor Agent and Pi,
+#   installed on first use.
 CLAUDE_CODE_VERSION="2.1.330"
 OPENCODE_VERSION="1.19.6"
 CODEX_VERSION="0.171.0"
 CURSOR_AGENT_VERSION="2026.11.19-f005e9d"
+PI_VERSION="1.5.2"
 
 # --- Host side (not in the image; used by up.sh when no CLI is installed) ---
 # dep Dev Container CLI: Starts and rebuilds the container from the host.
