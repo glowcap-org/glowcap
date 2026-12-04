@@ -173,8 +173,12 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
             fi
             ;;
     esac
+    # A service returns the terminal only once it has stopped, so a quick
+    # restart never meets its ports or state still held.
     if [[ -z ${service_step} ]]; then
         set -- "${execution_root}/.devcontainer/bin/build-lease" "$@"
+    else
+        set -- python3 "${execution_root}/.devcontainer/bin/service-group.py" "$@"
     fi
 fi
 
