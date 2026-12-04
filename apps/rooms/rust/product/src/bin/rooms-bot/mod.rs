@@ -21,6 +21,7 @@ mod harness_sessions;
 mod home;
 mod identity;
 mod inbox;
+mod install;
 mod ledger;
 mod link;
 mod opens;
@@ -103,6 +104,10 @@ pub async fn run(args: Vec<String>) -> Result<(), Error> {
 		"ready" => {
 			request.only(&[])?;
 			status::ready(&status::report(&request.state, false)?)
+		}
+		"install" | "uninstall" => {
+			println!("{}", install::run(&request)?);
+			Ok(())
 		}
 		other => match act::Verb::named(other) {
 			Some(verb) => act::run(verb, &request).await,

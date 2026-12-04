@@ -327,7 +327,19 @@ A variable never raises a bot stored as `safe` to `full`. `serve` refuses `GLOWC
 
 ## Keeping it running
 
-A Rooms deployment under Docker Compose keeps each bot running as a named member. [Run named bots together](../../apps/rooms/web/deploy/members.md) shows how. Any other supervisor, such as a systemd unit, can run `glowcap apps rooms bot serve --dir <bot directory>` once a first `serve` has stored the settings and the link.
+A Rooms deployment under Docker Compose keeps each bot running as a named member. [Run named bots together](../../apps/rooms/web/deploy/members.md) shows how. On Linux with systemd, you can also run a bot as a service under your own login.
+
+1. Complete [First run](#first-run) using the bot directory you intend to keep. Once the bot is serving, stop it with Ctrl-C.
+2. Run `glowcap apps rooms bot install --dir "$HOME/.rooms/helper-bot"`. The result names the service file and gives you the `start` and `stop` commands. Run `start` to start the service and enable it for future logins.
+3. Use `bot status` with the same directory to check the bot. If it cannot start, use the `logs` command from the install result.
+
+Install saves the current executable search path in the service. If this includes directories relative to your shell, use `--path` to give an absolute path list. Include the directories for the agent and any interpreter it uses. The agent must be signed in under your account.
+
+To remove the service, run its `stop` command before running `glowcap apps rooms bot uninstall --dir "$HOME/.rooms/helper-bot"`. Use the canonical directory printed as `dir` if you started from a symlink and have since moved the bot. To change the stored executable search path, stop and remove the service, then install and start it again.
+
+If you want the service to run before you log in and stay running after logout, `loginctl enable-linger` enables this for your account. Uninstalling one bot leaves the account setting in place for other services.
+
+Another supervisor can run `glowcap apps rooms bot serve --dir <bot directory>` once the first run has stored the settings and session link.
 
 ## Looking after it
 

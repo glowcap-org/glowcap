@@ -56,6 +56,11 @@ pub const commands = [_]types.Command{
     }, .run = run("serve") },
     .{ .name = "status", .short_help = "Show whether the bot is running and what it last did", .flags = &.{dir}, .run = run("status") },
     .{ .name = "ready", .short_help = "Exit 0 only while a serve holds the bot directory, its access is active, its session answers, and its agent is not refused its sign-in, for a container health check", .flags = &.{dir}, .run = run("ready") },
+    .{ .name = "install", .short_help = "Write a login service for a configured bot and print its start and stop commands", .flags = &.{
+        dir,
+        value("path", "Executable search path for the service, using absolute directories (defaults to this command's PATH)"),
+    }, .run = run("install") },
+    .{ .name = "uninstall", .short_help = "Remove the generated login service file after stopping the service", .flags = &.{dir}, .run = run("uninstall") },
     .{ .name = "say", .short_help = "During a turn, post a message as the bot in its conversation, another, or directly to a member", .flags = &.{
         text,
         conversation,
