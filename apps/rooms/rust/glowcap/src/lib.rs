@@ -4,6 +4,7 @@
 pub mod archive;
 mod arguments;
 pub mod client;
+pub mod live;
 pub mod policy;
 pub mod routes;
 pub mod snapshot;

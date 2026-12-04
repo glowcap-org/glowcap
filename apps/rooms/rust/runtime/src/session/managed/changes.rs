@@ -17,7 +17,7 @@ pub(super) struct Owner<P: Tasks> {
 	worker: RefCell<Option<[Membership<P>; 2]>>,
 	/// Releases the receipts revoked accesses leave. It starts with the feeds,
 	/// so every host that opens a session runs it, and closes first.
-	sweeper: RefCell<Option<Membership<P>>>,
+	receipts: RefCell<Option<Membership<P>>>,
 	updates: watch::Sender<[Option<Result<()>>; 2]>,
 	inspection: Rc<tokio::sync::Mutex<()>>,
 }
@@ -26,7 +26,7 @@ impl<P: Tasks> Default for Owner<P> {
 		Self {
 			budget: Rc::new(supervision::Budget::default()),
 			worker: RefCell::new(None),
-			sweeper: RefCell::new(None),
+			receipts: RefCell::new(None),
 			updates: watch::channel([None, None]).0,
 			inspection: Rc::new(tokio::sync::Mutex::new(())),
 		}
@@ -44,13 +44,13 @@ impl<P: Tasks> Owner<P> {
 	/// Close the revoked-receipt owner ahead of the feeds, so it cannot sweep
 	/// while the session closes what it sweeps against. A failed close keeps
 	/// it for the next close to try again.
-	pub(super) async fn close_sweeper(&self) -> Result<()> {
-		let Some(mut sweeper) = self.sweeper.borrow_mut().take() else {
+	pub(super) async fn close_receipts(&self) -> Result<()> {
+		let Some(mut owner) = self.receipts.borrow_mut().take() else {
 			return Ok(());
 		};
-		let closed = sweeper.close().await;
+		let closed = owner.close().await;
 		if closed.is_err() {
-			*self.sweeper.borrow_mut() = Some(sweeper);
+			*self.receipts.borrow_mut() = Some(owner);
 		}
 		closed
 	}
@@ -180,7 +180,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			.ok_or_else(|| Error::closed("Session change feed is not installed"))?;
 		if starting {
 			let wake = self.wake(worker);
-			*self.sweeper.borrow_mut() = Some(super::revoked_receipts::spawn(
+			*self.receipts.borrow_mut() = Some(super::revoked_receipts::spawn(
 				&owner.platform,
 				&self.budget,
 				owner.writer.clone(),
@@ -188,6 +188,26 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			));
 		}
 		Ok(self.wake(worker))
+	}
+	/// Start an owner that runs `sweep` on every session change, in the
+	/// feeds' own budget, which closes it with them. `named` is its task
+	/// and what its failures are reported as.
+	pub(super) fn sweeping<F: Future<Output = Result<()>>>(
+		&self,
+		owner: &Rc<State<P>>,
+		named: (&str, &'static str),
+		sweep: impl Fn() -> F + 'static,
+	) -> Result<Membership<P>> {
+		let wake = self.subscribe(owner)?;
+		let writer = owner.writer.clone();
+		Ok(super::sweeper::spawn(
+			&owner.platform,
+			&self.budget,
+			named,
+			writer,
+			wake,
+			sweep,
+		))
 	}
 	fn wake(&self, worker: &[Membership<P>; 2]) -> Wake {
 		let mut updates = self.updates.subscribe();
@@ -203,7 +223,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 	}
 	pub async fn close(&self) -> Result<()> {
 		self.budget.close_all().await?;
-		self.sweeper.borrow_mut().take();
+		self.receipts.borrow_mut().take();
 		self.worker.borrow_mut().take();
 		Ok(())
 	}

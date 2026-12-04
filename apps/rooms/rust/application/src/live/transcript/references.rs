@@ -1,6 +1,6 @@
 //! One number names one role and kind within a transcript revision.
 use super::{Body, Change, Content, EntryId, Refusal, Transcript};
-use crate::live::{Control, Held, Linked};
+use crate::live::{Control, Detail, Held, Linked, Share, ShownReference};
 use alloc::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,6 +61,27 @@ impl Transcript {
 		self.references().find_map(|(_, reference)| match reference {
 			Reference::Linked(link) if link.reference == number => Some(&link.kind),
 			_ => None,
+		})
+	}
+
+	pub(super) fn shown_reference(&self, share: &Share, number: Held) -> Option<ShownReference<'_>> {
+		self.references().find_map(|(at, reference)| {
+			if reference.named_by() != number {
+				return None;
+			}
+			match reference {
+				Reference::Linked(link) => Some(ShownReference::Child(&link.kind)),
+				Reference::Control(control) => {
+					let included = match at {
+						Position::Entry(id) if share.detail == Detail::Outline => {
+							self.entry(id).is_some_and(|entry| entry.outlined)
+						}
+						_ => true,
+					};
+					(included && share.controls.includes(&control.word))
+						.then_some(ShownReference::Control(&control.word))
+				}
+			}
 		})
 	}
 

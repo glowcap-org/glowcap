@@ -59,6 +59,13 @@ pub enum Sent<S: Live> {
 }
 
 impl<S: Live> Sent<S> {
+	pub(super) fn revision(&self) -> u64 {
+		match self {
+			Self::Snapshot(snapshot) => snapshot.revision,
+			Self::Step(step) => step.revision,
+		}
+	}
+
 	/// The numbers this send names, each once, in rising order. Its
 	/// references travel beside it in this order.
 	pub fn held(&self) -> Vec<Held> {

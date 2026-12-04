@@ -1,0 +1,79 @@
+//! Shares of an object, each with the link its readers reach it by.
+//!
+//! A process may name a share. A later share by the same name, from the same
+//! process or from one that took its place after it went away, replaces it:
+//! whoever followed through it is let go, and the new share is published
+//! under the same link. A name a process still attached holds is refused to
+//! another, so two running processes never take one link from each other.
+use super::{Effects, Handles, Hosting, MAX_SHARES, ObjectId, ProcessId, Reach, Refusal, ShareId, Shared};
+use crate::live::Share;
+
+impl<H: Handles> Hosting<H> {
+	/// Share an object, by `named` if the process names it. `link` names the
+	/// share to its readers once the table has admitted it, and a link that
+	/// cannot be made shares nothing. It is handed the link of the share this
+	/// one replaces, which it releases before it names this one.
+	pub fn share<E>(
+		&mut self,
+		process: ProcessId,
+		object: ObjectId,
+		shown: Share,
+		named: Option<H::Name>,
+		link: impl FnOnce(Reach, Option<H::Link>) -> Result<H::Link, E>,
+		out: &mut Effects<H>,
+	) -> Result<Result<ShareId, E>, Refusal> {
+		self.owned(process, object)?;
+		let replaced = match &named {
+			Some(name) => self.replaceable(process, name)?,
+			None => None,
+		};
+		let others = self
+			.shares
+			.iter()
+			.filter(|(id, shared)| shared.object == object && Some(**id) != replaced);
+		if others.count() == MAX_SHARES {
+			return Err(Refusal::Full);
+		}
+		let released = replaced.and_then(|share| {
+			self.end(|through, _| through == share, &Refusal::Replaced, out);
+			self.shares.remove(&share).map(|shared| shared.link)
+		});
+		let id = ShareId(self.mint());
+		let reach = Reach::root(id, object);
+		Ok(link(reach, released).map(|link| {
+			let shared = Shared {
+				object,
+				shown,
+				named,
+				link,
+			};
+			self.shares.insert(id, shared);
+			id
+		}))
+	}
+	/// The share `name` names, which `process` may replace: its own, or one
+	/// whose process is gone.
+	fn replaceable(&self, process: ProcessId, name: &H::Name) -> Result<Option<ShareId>, Refusal> {
+		let Some((id, shared)) = self
+			.shares
+			.iter()
+			.find(|(_, shared)| shared.named.as_ref() == Some(name))
+		else {
+			return Ok(None);
+		};
+		let holder = self.objects.get(&shared.object).map(|entry| entry.owner);
+		match holder {
+			Some(holder) if holder != process && self.attached(holder).is_some() => Err(Refusal::Named),
+			_ => Ok(Some(*id)),
+		}
+	}
+	/// End a share. Whoever follows through it is let go.
+	pub fn unshare(&mut self, process: ProcessId, share: ShareId, out: &mut Effects<H>) -> Result<(), Refusal> {
+		let object = self.shares.get(&share).ok_or(Refusal::Share)?.object;
+		self.owned(process, object)?;
+		self.end(|through, _| through == share, &Refusal::Share, out);
+		out.withdrawn
+			.extend(self.shares.remove(&share).map(|shared| shared.link));
+		Ok(())
+	}
+}

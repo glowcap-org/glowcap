@@ -29,6 +29,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				| "activity-reader"
 				| "activity-file"
 				| "resynchronize-discovery"
+				| rooms_glowcap::live::HOSTING
 		) {
 			return Ok(Vec::new());
 		}

@@ -25,6 +25,7 @@ mod inbox;
 mod inert;
 mod introduction;
 mod listed_room;
+mod live;
 mod outgoing_line;
 mod presence;
 pub(super) mod reads;
@@ -152,6 +153,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				activity::requirement(input)
 			}
 			"typing-sender" => presence::requirement(input),
+			rooms_glowcap::live::HOSTING => live::requirement(input),
 			"signaling-route" => signaling::requirement(input),
 			"signaling-selected" => signaling::selected_requirement(input),
 			"directory-reader" => discovery::requirement(input),
@@ -373,6 +375,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		}
 		if input.verb == "typing-sender" {
 			return presence::invoke(call, input);
+		}
+		if input.verb == rooms_glowcap::live::HOSTING {
+			return live::invoke(&owner, call);
 		}
 		if input.verb == "signaling-route" {
 			return signaling::invoke(call, input);

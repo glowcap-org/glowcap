@@ -5,6 +5,7 @@ use crate::live::{
 	kind::{KINDS, Kind},
 	laws,
 	terminal::{self, Change, Status, Terminal},
+	transcript::{self, Body, EntryId, Transcript},
 };
 use alloc::vec;
 
@@ -63,6 +64,81 @@ fn a_change_reaches_each_follower_as_its_share_shows_it() {
 		assert!(matches!(read(send), Sent::Step(step) if step.revision == 1));
 	}
 	assert!(out.dropped.is_empty());
+}
+
+#[test]
+fn appending_to_a_full_transcript_preserves_its_references() {
+	use transcript::Change as Edit;
+
+	let mut transcript = Transcript::new(fixtures::head()).unwrap();
+	let filled = (transcript::MAX_BYTES / transcript::MAX_BODY_BYTES) as u32;
+	for id in 0..filled {
+		let body = Body::Text("x".repeat(transcript::MAX_BODY_BYTES));
+		transcript.apply(fixtures::entry(id, "said", body)).unwrap();
+	}
+	transcript
+		.apply(fixtures::entry(filled, "said", Body::Text(String::new())))
+		.unwrap();
+	let mut object = kind("transcript")
+		.unwrap()
+		.open(&super::state(&transcript).unwrap())
+		.unwrap();
+	let reader = follow(&["steer"]);
+	object.follow(reader.clone()).unwrap();
+	let mut out = Sends::default();
+	let append = Edit::Append {
+		id: EntryId(filled),
+		text: "more".into(),
+	};
+	assert_eq!(
+		object.change(&super::change::<Transcript>(&append).unwrap(), &mut out),
+		Ok(false)
+	);
+	let [sent] = out.sends.as_slice() else {
+		panic!("{out:?}");
+	};
+	let received = laws::read::<Transcript, _>(&sent.bytes, &sent.held).unwrap();
+	assert!(matches!(received.sent, Sent::Step(step)
+		if step.changes == [Edit::Trim { id: EntryId(0) }, append]));
+	assert!(object.reference(&reader.share, Held(2)).is_some());
+
+	let close = Edit::Progress(transcript::Progress::Closed(transcript::Ending::Done));
+	assert_eq!(
+		object.change(&super::change::<Transcript>(&close).unwrap(), &mut out),
+		Ok(true)
+	);
+	assert!(object.reference(&reader.share, Held(2)).is_none());
+}
+
+#[test]
+fn opening_plain_text_can_forget_a_transcripts_child_reference() {
+	let mut transcript = Transcript::new(fixtures::head()).unwrap();
+	let child = Body::Child(crate::live::Linked {
+		kind: fixtures::word("terminal"),
+		reference: Held(7),
+	});
+	transcript.apply(fixtures::entry(0, "child", child)).unwrap();
+	let full = transcript::MAX_ENTRIES as u32;
+	for id in 1..full {
+		transcript
+			.apply(fixtures::entry(id, "said", Body::Text(String::new())))
+			.unwrap();
+	}
+	let mut object = kind("transcript")
+		.unwrap()
+		.open(&super::state(&transcript).unwrap())
+		.unwrap();
+	let reader = follow(&["steer"]);
+	object.follow(reader.clone()).unwrap();
+	assert!(object.reference(&reader.share, Held(7)).is_some());
+
+	let next = fixtures::entry(full, "said", Body::Text(String::new()));
+	let mut out = Sends::default();
+	assert_eq!(
+		object.change(&super::change::<Transcript>(&next).unwrap(), &mut out),
+		Ok(true)
+	);
+	assert!(object.reference(&reader.share, Held(7)).is_none());
 }
 
 #[test]

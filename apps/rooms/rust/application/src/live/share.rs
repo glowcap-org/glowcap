@@ -139,6 +139,12 @@ pub struct Linked {
 	pub reference: Held,
 }
 
+/// The role and the declared word of one reference visible through a share.
+pub enum ShownReference<'a> {
+	Control(&'a Word),
+	Child(&'a Word),
+}
+
 /// The numbers a value names, apart by what each reaches. A kind alone says
 /// which a number is, so one that names another object is never taken for a
 /// control.

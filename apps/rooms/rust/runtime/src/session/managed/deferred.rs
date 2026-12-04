@@ -5,6 +5,7 @@
 //! from a wait. A wait runs to its own end and forgets itself. Its owner
 //! takes a permit before it commits to the work, refuses past its bound, and
 //! waits for every wait at close.
+use glowcap::{Argument, Resolver};
 use rooms_glowcap::client::Tasks;
 use std::{
 	cell::{Cell, RefCell},
@@ -13,6 +14,21 @@ use std::{
 	rc::Rc,
 };
 use tokio::sync::Notify;
+
+/// Settle a deferred answer with a value or the line of a refusal. A value
+/// that cannot be delivered breaks the answer with why, and the error says
+/// both.
+pub(super) fn settle(resolver: &mut Resolver, result: Result<Argument, String>) -> glowcap::Result<()> {
+	let outcome = match result {
+		Ok(value) => resolver.fulfill_value(&value),
+		Err(reason) => resolver.break_with(&reason),
+	};
+	outcome.map_err(|error| {
+		// A value that cannot be projected leaves the resolver live.
+		let cleanup = resolver.break_with(&error.to_string());
+		error.with_cleanup(cleanup)
+	})
+}
 
 /// The waits one owner runs, at most `most` at once.
 pub(super) struct Waits<P: Tasks> {
@@ -46,6 +62,12 @@ impl<P: Tasks> Waits<P> {
 	}
 	pub(super) fn is_empty(&self) -> bool {
 		self.running.borrow().is_empty()
+	}
+	/// End every wait where it stands. An answer one held is abandoned.
+	pub(super) fn cancel(&self) {
+		let running = std::mem::take(&mut *self.running.borrow_mut());
+		drop(running);
+		self.changed.notify_waiters();
 	}
 	/// Wait until no wait runs.
 	pub(super) async fn drained(&self) {

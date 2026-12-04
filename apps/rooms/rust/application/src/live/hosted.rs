@@ -4,7 +4,7 @@
 //! through its kind's encoding. A state and a change arrive as bytes. A
 //! send leaves as bytes, with the numbers of the references that travel
 //! beside it and the followers it goes to.
-use super::{Crowded, Depth, Follow, FollowerId, Held, Live, Numbers, Sent, Share, Source};
+use super::{Crowded, Follow, FollowerId, Held, Live, Sent, Share, ShownReference, Source};
 use alloc::{boxed::Box, string::String, vec::Vec};
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -46,6 +46,7 @@ impl From<Refused> for String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outgoing {
 	pub bytes: Vec<u8>,
+	pub revision: u64,
 	pub held: Vec<Held>,
 	pub to: Vec<FollowerId>,
 }
@@ -66,14 +67,14 @@ pub trait Hosted {
 	fn followers(&self) -> usize;
 	/// Whether the object takes no more work.
 	fn closed(&self) -> bool;
-	/// The numbers the state names now as a share shows it.
-	fn held(&self, shown: &Share) -> Numbers;
+	/// The visible role and word of an issued number.
+	fn reference(&self, shown: &Share, number: Held) -> Option<ShownReference<'_>>;
 	/// Apply a change written in the kind's encoding. A refusal changes
 	/// nothing and sends nothing.
-	fn change(&mut self, change: &[u8], out: &mut Sends) -> Result<(), Refused>;
+	fn change(&mut self, change: &[u8], out: &mut Sends) -> Result<bool, Refused>;
 	/// Close the object because its producer went away without saying. One
 	/// that is closed stays as it is.
-	fn lose(&mut self, out: &mut Sends) -> Result<(), Refused>;
+	fn lose(&mut self, out: &mut Sends) -> Result<bool, Refused>;
 	/// Admit a follower and answer its first send.
 	fn follow(&mut self, follow: Follow) -> Result<(FollowerId, Outgoing), Refused>;
 	fn unfollow(&mut self, id: FollowerId) -> bool;
@@ -113,6 +114,7 @@ impl<S: Live> Object<S> {
 		match sent.encode() {
 			Ok(bytes) => Ok(Outgoing {
 				bytes,
+				revision: sent.revision(),
 				held: sent.held(),
 				to,
 			}),
@@ -130,13 +132,16 @@ impl<S: Live> Object<S> {
 			}
 		}
 	}
-	fn apply(&mut self, change: S::Change, out: &mut Sends) -> Result<(), Refused> {
+	fn apply(&mut self, change: S::Change, out: &mut Sends) -> Result<bool, Refused> {
+		let changes_references = S::changes_references(&change);
 		let mut deliveries = Vec::new();
 		let applied = self.0.change(change, &mut deliveries);
 		for delivery in deliveries {
 			self.send(&Sent::Step(delivery.step), delivery.to, out);
 		}
-		applied.map_err(|refusal| Refused::Kind(alloc::format!("{refusal}")))
+		applied
+			.map(|_| changes_references)
+			.map_err(|refusal| Refused::Kind(alloc::format!("{refusal}")))
 	}
 }
 
@@ -153,23 +158,17 @@ impl<S: Live> Hosted for Object<S> {
 	fn closed(&self) -> bool {
 		self.0.state().closed()
 	}
-	fn held(&self, shown: &Share) -> Numbers {
-		let follow = Follow {
-			share: shown.clone(),
-			depth: Depth::Whole,
-		};
-		let mut held = Numbers::default();
-		self.0.state().shown(&follow).held(&mut held);
-		held
+	fn reference(&self, shown: &Share, number: Held) -> Option<ShownReference<'_>> {
+		self.0.state().shown_reference(shown, number)
 	}
-	fn change(&mut self, change: &[u8], out: &mut Sends) -> Result<(), Refused> {
+	fn change(&mut self, change: &[u8], out: &mut Sends) -> Result<bool, Refused> {
 		let change = read::<S, S::Change>(change)?;
 		self.apply(change, out)
 	}
-	fn lose(&mut self, out: &mut Sends) -> Result<(), Refused> {
+	fn lose(&mut self, out: &mut Sends) -> Result<bool, Refused> {
 		match self.0.state().lost() {
 			Some(change) => self.apply(change, out),
-			None => Ok(()),
+			None => Ok(false),
 		}
 	}
 	fn follow(&mut self, follow: Follow) -> Result<(FollowerId, Outgoing), Refused> {
