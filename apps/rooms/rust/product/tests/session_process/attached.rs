@@ -626,7 +626,7 @@ fn a_retained_session_can_clear_its_mentions_with_the_room_server_offline() {
 			tokio::time::sleep(Duration::from_millis(25)).await;
 		};
 		assert_eq!(
-			view.command("mentions-clear", base, "setRoomAudience", &[room.clone()])
+			view.command("mentions-clear", base, "setRoomAudience", std::slice::from_ref(&room))
 				.await
 				.unwrap(),
 			EffectStatus::Committed
