@@ -98,16 +98,27 @@ pub fn putDiscoveredReserved(self: *Node, peer_handle: PeerHandle, location_byte
 /// If listener state changed since an earlier dial, its location is the newer
 /// advice and later gives must not stay pinned to the old route. Explicit
 /// application policy remains effective above it.
-pub fn replaceDiscovered(self: *Node, peer_handle: PeerHandle, location: model.PeerLocator) !void {
+pub fn prepareDiscovered(self: *Node, peer_handle: PeerHandle, location: model.PeerLocator) ![]u8 {
     const owned = try engine.encodePeerLocatorRecord(self.allocator, location);
     errdefer self.allocator.free(owned);
+    if (!self.gifts.recipe.by_exporter.contains(peer_handle))
+        try self.gifts.recipe.by_exporter.ensureUnusedCapacity(self.allocator, 1);
+    return owned;
+}
+
+/// Install the encoded location after fetch admission has committed.
+pub fn installDiscovered(self: *Node, peer_handle: PeerHandle, owned: []u8) void {
     if (self.gifts.recipe.by_exporter.getPtr(peer_handle)) |locations| {
         if (locations.discovered) |previous| self.allocator.free(previous);
         locations.discovered = owned;
         return;
     }
-    try self.gifts.recipe.by_exporter.ensureUnusedCapacity(self.allocator, 1);
     self.gifts.recipe.by_exporter.putAssumeCapacity(peer_handle, .{ .discovered = owned });
+}
+
+pub fn replaceDiscovered(self: *Node, peer_handle: PeerHandle, location: model.PeerLocator) !void {
+    const owned = try prepareDiscovered(self, peer_handle, location);
+    installDiscovered(self, peer_handle, owned);
 }
 
 pub fn get(self: *const Node, peer_handle: PeerHandle) []const u8 {

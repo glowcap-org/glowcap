@@ -114,7 +114,7 @@ fn claimHost(host: *ch.GlowcapHost) !ch.embedding.DriverClaim {
 
 fn adoptionErrorCode(err: anyerror) i32 {
     switch (err) {
-        error.HostNotQuiescent => shared.setLastError("driver: host has live sessions or a borrowed adapter action", .{}),
+        error.HostNotQuiescent => shared.setLastError("driver: release live sessions and borrowed actions, and report outstanding dials before transfer", .{}),
         error.ReenteredHost => shared.setLastError("driver: host transfer refused inside a callback", .{}),
         error.HostClosing => shared.setLastError("driver: a closing host cannot transfer to a new driver", .{}),
         else => shared.setLastError("driver: {s}", .{@errorName(err)}),

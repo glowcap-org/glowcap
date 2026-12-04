@@ -290,8 +290,11 @@ impl SessionShared {
 	}
 
 	pub(crate) fn session_open(&self) -> bool {
-		!self.host.closing()
-			&& !self.released.get()
+		!self.host.closing() && self.handshake_open()
+	}
+
+	pub(crate) fn handshake_open(&self) -> bool {
+		!self.released.get()
 			// SAFETY: `self.ptr` is this `SessionShared`'s `GlowcapHostSession` handle, owned by the Host and nulled
 			// only by `commit_ffi_release`; the short-circuit on `released` above means a released session never
 			// reaches the call, and the callee only reads the handle and returns a status.

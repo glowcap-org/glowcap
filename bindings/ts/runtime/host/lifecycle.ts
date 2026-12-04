@@ -83,8 +83,15 @@ export abstract class HostLifecycle extends HostState {
 		}
 		// Writers finish the CLOSE passes the loop above queued, and a pass
 		// that wrote schedules another drain.
-		while (this._actionDrains.size !== 0 || this._sessionWriters.size !== 0) {
-			await Promise.allSettled([...this._actionDrains, ...this._sessionWriters]);
+		while (
+			this._actionDrains.size !== 0 || this._sessionWriters.size !== 0 ||
+			(this._dialCancellations?.size ?? 0) !== 0
+		) {
+			await Promise.allSettled([
+				...this._actionDrains,
+				...this._sessionWriters,
+				...(this._dialCancellations ?? []),
+			]);
 		}
 		// Whatever the ring still holds reaches the sink before the ring dies
 		// with the host.

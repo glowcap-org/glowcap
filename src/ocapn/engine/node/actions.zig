@@ -209,16 +209,23 @@ pub fn publishPromiseSettled(self: *Node, promise: u64) void {
 /// Claim a contiguous range in the Node-wide external-effect ticket namespace.
 /// Call only after every fallible acquisition and immediately before infallible
 /// publication. The maximum remains the first unissued sentinel.
-pub fn claimTicketRange(
-    self: *Node,
+pub fn peekTicketRange(
+    self: *const Node,
     count: usize,
 ) error{CapabilitySpaceExhausted}!redeem_dials.PendingId {
     const amount = std.math.cast(u64, count) orelse
         return error.CapabilitySpaceExhausted;
     if (amount > std.math.maxInt(u64) - self.actions.next_ticket)
         return error.CapabilitySpaceExhausted;
-    const first = self.actions.next_ticket;
-    self.actions.next_ticket += amount;
+    return self.actions.next_ticket;
+}
+
+pub fn claimTicketRange(
+    self: *Node,
+    count: usize,
+) error{CapabilitySpaceExhausted}!redeem_dials.PendingId {
+    const first = try peekTicketRange(self, count);
+    self.actions.next_ticket += @intCast(count);
     return first;
 }
 

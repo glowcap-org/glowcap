@@ -86,11 +86,10 @@ class _PublicationMixin(HostMixinBase):
 
     async def enliven(self, sturdyref: str, *, captp_version: str | None = None) -> Ref:
         """Enliven a complete sturdyref without naming a session (ADR-0007):
-        the host enlivens it over a live session it already dialed to that
-        peer, or dials one itself through this host's own DIAL action and
-        finishes when the dial reports. :meth:`Session.enliven` is the
-        narrower verb -- it never dials, and refuses a sturdyref for another
-        peer."""
+        the Host selects an open session, joins a matching staged dial,
+        or queues a DIAL action. An unmatched handshake or competing route
+        plan raises a would-block error before allocating a vow.
+        :meth:`Session.enliven` always uses that session and checks the peer."""
         swiss = sturdyref.encode()
         buf, ptr = _byte_buf(swiss)
         out = ctypes.c_uint64()

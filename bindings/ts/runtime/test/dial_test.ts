@@ -46,6 +46,16 @@ Deno.test("candidate ownership joins admitted sends and closes admission", async
 	assert(joined, "join did not complete after the admitted send settled");
 });
 
+Deno.test("candidate ownership preserves a thrown value that cannot be formatted", async () => {
+	const refusal = Object.create(null);
+	const bringup = new AbortController();
+	const owner = new SignalingSendOwner("webrtc dial", (error) => bringup.abort(error));
+	owner.admit(() => Promise.reject(refusal));
+	await owner.join();
+	assertEquals(owner.failure?.cause, refusal);
+	assertEquals(bringup.signal.reason, owner.failure);
+});
+
 Deno.test("candidate ownership converts rejected sends into dial failure", async () => {
 	const failure = new Error("candidate promise rejected");
 	let observed: Error | null = null;
@@ -56,6 +66,18 @@ Deno.test("candidate ownership converts rejected sends into dial failure", async
 
 	assertEquals(observed, failure);
 	assertEquals(owner.failure, failure);
+});
+
+Deno.test("candidate ownership retains a rejection that refuses inspection", async () => {
+	const failure = new Proxy({}, {
+		getPrototypeOf() {
+			throw new Error("rejection refused inspection");
+		},
+	});
+	const owner = new SignalingSendOwner("webrtc dial", () => {});
+	owner.admit(() => Promise.reject(failure));
+	await owner.join();
+	if (!Object.is(owner.failure?.cause, failure)) throw new Error("the signaling failure was lost");
 });
 
 Deno.test("candidate ownership bounds unresolved signaling sends", async () => {

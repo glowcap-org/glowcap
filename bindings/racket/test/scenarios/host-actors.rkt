@@ -256,3 +256,33 @@
   (expect (equal? '((c 3) (b 1) (a 1)) lv-heard)
           (format "vat drive: the turn after the raise runs on the next drive, got ~a" lv-heard)))
 (printf "racket test OK: every listener on a local vow fires, and a raise keeps the batch queued\n")
+
+;; A queued break may arrive immediately after C mints the session. The
+;; establishment guard already owns the wrapper when that break is delivered.
+(define break-mint-host (make-fresh-host))
+(define break-mint-handle (box #f))
+(define break-mint-closes (box 0))
+(define break-mint-channel
+  (async-transport void void (lambda (_wake) eof)
+                   (lambda () (set-box! break-mint-closes (add1 (unbox break-mint-closes))))))
+(define break-mint-worker
+  (thread
+   (lambda ()
+     (with-handlers ([exn:break? void])
+       (establish-session! break-mint-host break-mint-channel
+         (lambda ()
+           (define-values (rc ptr)
+             (call-with-locator-view (locator "tcp" "127.0.0.1:7006" (hash) 'boolean-false)
+               (lambda (view)
+                 (glowcap_host_session_open_dialed_locator (host-ptr break-mint-host) view))))
+           (check/host rc)
+           (set-box! break-mint-handle ptr)
+           (break-thread (current-thread))
+           ptr)
+         #f #f #f)))))
+(expect (sync/timeout 5 break-mint-worker) "the establishment worker handles its pending break")
+(expect (and (unbox break-mint-handle)
+             (not (host-session-for-ptr break-mint-host (unbox break-mint-handle)))
+             (= (unbox break-mint-closes) 1))
+        "a break at session mint releases the shell and closes the channel once")
+(host-close! break-mint-host)

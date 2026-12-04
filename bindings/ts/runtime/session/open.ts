@@ -5,15 +5,22 @@ import type { Ptr } from "../internal/ffi/runtime.ts";
 import { ab, outPointer } from "../internal/seam.ts";
 import { type Locator, withOwnedLocator } from "../locator.ts";
 import type { AcceptedTransport } from "./channel.ts";
+import type { ConnectorRequest } from "../transport.ts";
 
 const utf8Encoder = new TextEncoder();
 
-export function openDialed(host: Ptr, locator: Locator): Ptr {
+export function openDialed(host: Ptr, locator: Locator, pendingDial?: ConnectorRequest["pendingDial"]): Ptr {
 	const out = new Uint8Array(8);
-	withOwnedLocator(
-		locator,
-		(owned) => checkHost(hostS.glowcap_host_session_open_dialed_locator(host, owned.borrowView(), ab(out))),
-	);
+	if (pendingDial == null) {
+		withOwnedLocator(
+			locator,
+			(owned) => checkHost(hostS.glowcap_host_session_open_dialed_locator(host, owned.borrowView(), ab(out))),
+		);
+	} else {
+		checkHost(
+			hostS.glowcap_host_session_open_pending_dial(host, pendingDial.ticket, pendingDial.routeIndex, ab(out)),
+		);
+	}
 	return outPointer(out);
 }
 

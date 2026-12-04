@@ -95,23 +95,25 @@ impl Session {
 	/// pkarr record propagates, ADR-0030) is already spent by the time the
 	/// stream exists, so a slow discovery never eats the handshake's bound.
 	pub(crate) async fn connect_iroh_with_host(
-		node_id: &str,
+		locator: &crate::Locator,
 		direct_addresses: &str,
 		reachability: Reachability,
 		host: Host,
+		origin: crate::DialOrigin,
 		handshake_timeout: Option<std::time::Duration>,
 	) -> Result<Session> {
-		let stream = Stream::connect(node_id, direct_addresses, reachability).await?;
+		let stream = Stream::connect(&locator.designator, direct_addresses, reachability).await?;
 		// As the accept side: this module opened the connection, so it is the
 		// one place that can say what QUIC proved about the far end.
 		let proved = stream.remote_node_id();
-		Session::establish_dialed_locator(
-			host.shared(),
-			&crate::Locator::bare(crate::abi_constants::TRANSPORT_IROH, node_id),
-			stream,
-			handshake_timeout,
-			proved.as_deref(),
-		)
-		.await
+		origin
+			.dial_channel(
+				&host,
+				locator,
+				crate::Channel::stream(stream),
+				handshake_timeout,
+				proved.as_deref(),
+			)
+			.await
 	}
 }

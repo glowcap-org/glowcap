@@ -601,7 +601,7 @@
 ;; ERR-TIMEOUT when the partner overruns it. Both #f and 0 leave it unbounded:
 ;; 0 is how the C ABI and the sibling bindings spell "no bound", so a caller
 ;; passing it through must not land on a deadline of right now.
-;; Abandonment on failure stays on finish-establish!.
+;; The establishment guard owns abandonment on failure.
 (define (run-handshake! c [timeout-ms #f])
   (define bound (and timeout-ms (> timeout-ms 0) timeout-ms))
   (drain-host! (session-host c))

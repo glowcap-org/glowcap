@@ -118,7 +118,11 @@ pub(crate) async fn run_dial_ticket(host: &Rc<HostShared>, ticket: u64, route_in
 				)
 			})?))
 		};
-		let origin = DialOrigin::Pending { introducer };
+		let origin = DialOrigin::Pending {
+			introducer,
+			ticket,
+			route_index,
+		};
 		let session = Box::pin(dial_exporter(&locator, Rc::clone(host), origin)).await?;
 		host.guard_handle()?;
 		opened = Some(session);
@@ -158,8 +162,12 @@ pub(crate) async fn run_dial_ticket(host: &Rc<HostShared>, ticket: u64, route_in
 		if !committed || adopted == 0 {
 			let session = opened.take().expect("unadopted dial remains owned");
 			session.close(crate::PendingWork::Cancel).await?;
+			host.forget_dial_session((ticket, route_index));
 			return Ok(());
 		}
+		// The adopted Session is now a Host resource. Never close it on the
+		// attempt's retirement path.
+		host.forget_dial_session((ticket, route_index));
 		let session = opened
 			.take()
 			.expect("reported session remains owned")
@@ -179,6 +187,9 @@ pub(crate) async fn run_dial_ticket(host: &Rc<HostShared>, ticket: u64, route_in
 			if let Some(session) = opened.take()
 				&& let Err(cleanup) = session.close(crate::PendingWork::Cancel).await
 			{
+				host.record_background_failure(error.clone().with_secondary(cleanup));
+			}
+			if let Err(cleanup) = host.close_failed_dial_session((ticket, route_index)).await {
 				host.record_background_failure(error.clone().with_secondary(cleanup));
 			}
 			// FINISH still owns admitted dials and needs their terminal report.
@@ -278,6 +289,217 @@ impl<'a> ConnectOptions<'a> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[tokio::test]
+	async fn cancel_dial_acknowledges_only_after_the_attempt_channel_retires() {
+		use std::{
+			future::Future,
+			pin::Pin,
+			task::{Context, Poll},
+		};
+		use tokio::{io::AsyncReadExt, sync::oneshot};
+
+		struct HeldClose {
+			started: Option<oneshot::Sender<()>>,
+			release: oneshot::Receiver<()>,
+		}
+		impl crate::ChannelClose for HeldClose {
+			fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+				if let Some(started) = self.started.take() {
+					started.send(()).unwrap();
+				}
+				Pin::new(&mut self.release).poll(cx).map(|released| {
+					released.map_err(|_| std::io::Error::other("the test abandoned channel retirement"))
+				})
+			}
+		}
+
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				tokio::time::timeout(Duration::from_secs(4), async {
+					let held_channel = || {
+						let (started, closing) = oneshot::channel();
+						let (release, held) = oneshot::channel();
+						let (stream, peer) = tokio::io::duplex(4096);
+						let (reader, writer) = tokio::io::split(stream);
+						let channel = crate::Channel::byte_stream(
+							reader,
+							writer,
+							HeldClose {
+								started: Some(started),
+								release: held,
+							},
+						);
+						(channel, peer, closing, release)
+					};
+					for (mint_refused, reused_origin) in [(false, false), (true, false), (false, true)] {
+						let (channel, mut peer, closing, release) = held_channel();
+						let (duplicate, _duplicate_peer, duplicate_closing, duplicate_release) = held_channel();
+						let channels = std::cell::RefCell::new(Some((channel, duplicate)));
+						let connector =
+							Connector::new(&[crate::TRANSPORT_TCP], move |host, locator, origin, _, budget| {
+								let (channel, duplicate) = channels.borrow_mut().take().unwrap();
+								Box::pin(async move {
+									if mint_refused {
+										// Queue CANCEL_DIAL while the route still owns this
+										// channel. The exact pending mint must now refuse.
+										host.shared().close_host(crate::PendingWork::Cancel)?;
+									}
+									let first = origin.dial_channel(&host, locator, channel, budget, None);
+									if reused_origin {
+										// The first poll mints one Session and leaves its handshake
+										// pending. Reusing the origin cannot mint a second Session.
+										tokio::pin!(first);
+										std::future::poll_fn(|cx| {
+											assert!(first.as_mut().poll(cx).is_pending());
+											Poll::Ready(())
+										})
+										.await;
+										origin.dial_channel(&host, locator, duplicate, budget, None).await
+									} else {
+										first.await
+									}
+								})
+							})
+							.unwrap();
+						let host = Host::new_host();
+						let shared = host.shared();
+						host.install_connectors(&[connector]).unwrap();
+						let dial = tokio::task::spawn_local({
+							let host = host.clone();
+							async move {
+								let locator = Locator::bare(crate::TRANSPORT_TCP, "127.0.0.1:9012");
+								host.fetch_at(&locator, "svc").await
+							}
+						});
+						if !mint_refused {
+							if reused_origin {
+								duplicate_closing.await.unwrap();
+							} else {
+								// One start-session byte proves the Session was minted
+								// and is awaiting its silent peer.
+								peer.read_exact(&mut [0]).await.unwrap();
+							}
+							shared.close_host(crate::PendingWork::Cancel).unwrap();
+						}
+						closing.await.unwrap();
+						assert_eq!(shared.sessions.borrow().is_empty(), mint_refused);
+						let release = if reused_origin {
+							// Retire the admitted Session. The refused channel must
+							// still hold up the same cancellation acknowledgement.
+							release.send(()).unwrap();
+							duplicate_release
+						} else {
+							release
+						};
+						let core_closed = tokio::time::timeout(Duration::from_millis(30), async {
+							loop {
+								let mut state = 0;
+								// SAFETY: the gated retirement still owns the Rust Host
+								// lifetime. The C lifecycle can settle before that wrapper
+								// would release its FFI handle. State is a local output.
+								crate::host::check_host(unsafe {
+									crate::sys::host::glowcap_host_close_progress(
+										shared.raw(),
+										crate::execution::monotonic_ms(),
+										&mut state,
+									)
+								})
+								.unwrap();
+								if crate::lifecycle_is_closed(state).unwrap() {
+									return;
+								}
+								tokio::task::yield_now().await;
+							}
+						})
+						.await;
+						assert!(core_closed.is_err(), "CANCEL_DIAL acknowledged an open carrier");
+						release.send(()).unwrap();
+						assert!(dial.await.unwrap().is_err());
+						host.close(crate::PendingWork::Cancel).await.unwrap();
+					}
+				})
+				.await
+				.expect("the dial retirement paths must settle");
+			})
+			.await;
+	}
+
+	#[tokio::test]
+	async fn finish_allows_an_admitted_dial_to_fetch_from_a_healthy_peer() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				tokio::time::timeout(Duration::from_secs(6), async {
+					let address = "127.0.0.1:9012";
+					let locator = Locator::bare(crate::TRANSPORT_TCP, address);
+					let exporter = Host::new_host();
+					exporter.set_advertised_locator(&locator).unwrap();
+					exporter
+						.publish("svc", || Box::new(|_, _| Ok(crate::Argument::Void)))
+						.unwrap();
+					let (client, server) = tokio::io::duplex(4096);
+					let peer = tokio::task::spawn_local(async move {
+						let ready = Session::accept_over(
+							&exporter,
+							"tcp",
+							address,
+							address,
+							server,
+							Some(Duration::from_secs(2)),
+						)
+						.await
+						.unwrap();
+						ready.serve().await.unwrap();
+					});
+					let started = Rc::new(tokio::sync::Notify::new());
+					let release = Rc::new(tokio::sync::Notify::new());
+					let connector = Connector::new(&[crate::TRANSPORT_TCP], {
+						let client = std::cell::RefCell::new(Some(client));
+						let started = Rc::clone(&started);
+						let release = Rc::clone(&release);
+						move |host, locator, origin, _, budget| {
+							let client = client.borrow_mut().take().unwrap();
+							let started = Rc::clone(&started);
+							let release = Rc::clone(&release);
+							Box::pin(async move {
+								started.notify_one();
+								release.notified().await;
+								origin
+									.dial_channel(&host, locator, crate::Channel::stream(client), budget, None)
+									.await
+							})
+						}
+					})
+					.unwrap();
+					let host = Host::new_host();
+					host.install_connectors(&[connector]).unwrap();
+					let fetch = tokio::task::spawn_local({
+						let host = host.clone();
+						async move { host.fetch_at(&locator, "svc").await }
+					});
+					started.notified().await;
+					let finish = crate::PendingWork::Finish { grace: None };
+					host.shared().close_host(finish).unwrap();
+					release.notify_one();
+					let fetched = tokio::time::timeout(Duration::from_secs(3), fetch)
+						.await
+						.expect("admitted fetch must settle")
+						.unwrap();
+					drop(fetched.expect("admitted fetch must succeed"));
+					tokio::time::timeout(Duration::from_secs(1), host.close(finish))
+						.await
+						.expect("FINISH must complete after the fetch")
+						.unwrap();
+					tokio::time::timeout(Duration::from_secs(1), peer)
+						.await
+						.expect("the exporter must observe transport shutdown")
+						.unwrap();
+				})
+				.await
+				.expect("admitted dial and FINISH must both settle");
+			})
+			.await;
+	}
 
 	#[tokio::test]
 	async fn a_connector_can_drive_its_own_cancel_action() {

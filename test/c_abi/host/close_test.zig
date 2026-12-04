@@ -81,6 +81,29 @@ test "byte-fed host close exposes one monotonic barrier" {
     try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_CLOSED, state);
 }
 
+test "a byte-fed pending dial can open during finish on a bare Host" {
+    const host = try newHost(0x73);
+    defer _ = cd.glowcap_host_release(host);
+    const uri = "ocapn://127.0.0.1%3A7331.tcp/s/d2lkZ2V0";
+    var vow: u64 = 0;
+    try expectOk(cd.glowcap_host_enliven(host, uri, uri.len, &vow));
+    var dials = Dials{};
+    var watches = Watches{};
+    _ = try drainActions(&.{host}, &dials, &watches);
+    try std.testing.expectEqual(@as(usize, 1), dials.len);
+
+    try expectOk(cd.glowcap_host_close(host, &close_finish_unbounded, 100));
+    var phase: u32 = undefined;
+    try expectOk(cd.glowcap_host_lifecycle_state(host, &phase));
+    try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_FINISHING, phase);
+
+    const action = dials.items[0];
+    var session: ?*cd.GlowcapHostSession = null;
+    try expectOk(cd.glowcap_host_session_open_pending_dial(host, action.ticket, action.route_index, &session));
+    defer _ = cd.glowcap_host_session_release(session);
+    try std.testing.expect(session != null);
+}
+
 test "byte-fed host close wait budget reports the nearest grace deadline" {
     const host = try newHost(0x72);
     defer _ = cd.glowcap_host_release(host);

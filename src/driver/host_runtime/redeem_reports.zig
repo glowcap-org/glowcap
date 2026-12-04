@@ -146,17 +146,19 @@ fn reportRetired(self: *HostRuntime, row: *PendingOpen, redeem: anytype) Result 
 fn reportFailed(self: *HostRuntime, row: *PendingOpen, redeem: anytype) Result {
     const failed = row.stage.failed_report;
     row.stage = .reporting;
-    self.core.dialFailed(redeem.ticket, redeem.route_index, failed.failure.routeFailure(), failed.failure.chain.primaryName()) catch |err| {
+    const failure = failed.failure;
+    self.core.dialFailedWithZigError(redeem.ticket, redeem.route_index, failure.routeFailure(), failure.chain.primaryName(), failed.zig_error) catch |err| {
         if (err == error.OutOfMemory) {
-            row.stage = .{ .failed_report = .{ .failure = failed.failure, .wait = .memory_refused } };
+            row.stage = .{ .failed_report = failed };
+            row.stage.failed_report.wait = .memory_refused;
             return .refused;
         }
         // The verdict cannot reach the core: keep the whole failure, with
         // the report's own cause, as the terminal cause. Resources already
         // retired, so the row leaves with nothing orphaned.
-        var failure = failed.failure;
-        failure.noteFailure(self.operationFailure(err));
-        self.noteTerminalOperationFailure(failure);
+        var terminal = failure;
+        terminal.noteFailure(self.operationFailure(err));
+        self.noteTerminalOperationFailure(terminal);
         return finish(self, row);
     };
     return finish(self, row);

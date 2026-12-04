@@ -28,6 +28,8 @@ export interface ConnectorRequest {
 	readonly introducer: Session | null;
 	/** True when this dial realizes a transparent handoff redeem. */
 	readonly redeem: boolean;
+	/** The Host action that owns this channel, when the core requested it. */
+	readonly pendingDial?: { readonly ticket: bigint; readonly routeIndex: bigint };
 	/** OCapN handshake budget; `null` or `0` waits without a bound. */
 	readonly handshakeTimeoutMs: number | null;
 	/** Cancels channel establishment and any partial session. */

@@ -127,17 +127,18 @@ fn finishCommittedEffect(self: *Host) void {
     };
 }
 
-/// Report a `dial` action's success: `session` is an `openPendingDial` against
-/// that ticket and route's pending locator, driven to an open session. The node
+/// Report a `dial` action's success with a session driven open over its route.
+/// If the executor has associated a session with the route using
+/// `openPendingDial`, it must report that same session. The node
 /// adopts it for every give waiting on the logical ticket. The bounded Host
 /// pump advances resulting work before return. Pressure stays queued for the
 /// next action drain. A stale or non-running attempt is a no-op.
 pub fn exporterDialed(self: *Host, ticket: engine.Node.PendingId, route_index: usize, session: *HostSession) !bool {
     try self.refuseReentry();
     try self.checkSession(session);
-    const adopted = try completeExporter(self, ticket, route_index, session, .dialed);
+    if (!try completeExporter(self, ticket, route_index, session, .dialed)) return false;
     finishCommittedEffect(self);
-    return adopted;
+    return true;
 }
 
 fn completeExporter(
@@ -147,10 +148,12 @@ fn completeExporter(
     session: *HostSession,
     mode: engine.Node.ExporterCompletion,
 ) !bool {
-    const completion = (try switch (mode) {
+    const matches = try switch (mode) {
         .dialed => pending_dial_identity.requireDialed(self, ticket, route_index, session),
         .selected => pending_dial_identity.requireSelected(self, ticket, route_index, session),
-    }) orelse return false;
+    };
+    if (!matches) return false;
+    try enliven_mod.parking.reserve(self, ticket, session.peer_handle);
     const adopted = try self.node.exporterCompleted(
         ticket,
         route_index,
@@ -158,13 +161,7 @@ fn completeExporter(
         mode,
     );
     if (!adopted) return false;
-    // Enlivens parked on this ticket continue over the opened session, each
-    // settling its pre-minted vow; their fetch frames ride the same action
-    // drain as the withdraws.
-    enliven_mod.settleParkedEnlivens(self, ticket, .{ .opened = .{
-        .session = session,
-        .provenance = completion.provenance,
-    } });
+    enliven_mod.parking.select(self, ticket, session.peer_handle);
     return true;
 }
 
@@ -185,11 +182,17 @@ pub fn completeSelectedExporter(
 /// its own waiters: the exporter-unreachable cause and the last route's
 /// failure. A stale or non-running attempt is a no-op.
 pub fn dialFailed(self: *Host, ticket: engine.Node.PendingId, route_index: usize, failure: engine.RouteFailure, detail: []const u8) !void {
+    return dialFailedWithZigError(self, ticket, route_index, failure, detail, null);
+}
+
+/// The in-process driver can return its provider error unchanged. Only owned
+/// observers of an exhausted route receive it, independent of the wire cause.
+pub fn dialFailedWithZigError(self: *Host, ticket: engine.Node.PendingId, route_index: usize, failure: engine.RouteFailure, detail: []const u8, zig_dial_error: ?anyerror) !void {
     try self.refuseReentry();
     const outcome = try self.node.dialFailed(ticket, route_index, failure, detail);
     if (outcome == .exhausted) {
         const terminal: engine.Broken = .{ .detail = detail, .cause = outcome.exhausted };
-        enliven_mod.settleParkedEnlivens(self, ticket, .{ .failed = terminal.bounded() });
+        enliven_mod.parking.failDial(self, ticket, terminal.bounded(), zig_dial_error);
     }
     finishCommittedEffect(self);
 }

@@ -57,7 +57,7 @@ from ._ffi_tcp import _tcp_lib, _TcpConfig, _TcpStreamOptions
 from ._locator import Locator, designator_host_port
 from ._socket_address import address_designator
 from ._tcp_listen import Server, listen_profile
-from ._transport import Connector, Provider, _rollback_failed_provider, _rollback_failed_transport
+from ._transport import Connector, Provider, _rollback_failed_provider
 
 __all__ = [
     "Server",
@@ -441,17 +441,13 @@ def provider(config: Config | None = None) -> Provider:
 def connector() -> Connector:
     """Build the explicit asyncio byte connector for clear TCP."""
 
-    async def realize(host, locator, handshake_timeout_ms, _introducer):
+    async def realize(host, locator, handshake_timeout_ms, _introducer, pending_dial):
         address, port = designator_host_port(locator.designator)
         channel = await _open_byte_channel(address, port)
-        try:
-            from ._session import Session
+        from ._session import Session
 
-            return await Session.establish_dialed_locator(
-                host, locator, channel, handshake_timeout_ms, verified_channel_key=None
-            )
-        except BaseException as primary:
-            await _rollback_failed_transport(primary, channel)
-            raise
+        return await Session.establish_dialed_locator(
+            host, locator, channel, handshake_timeout_ms, verified_channel_key=None, pending_dial=pending_dial
+        )
 
     return Connector((TRANSPORT_TCP,), realize)

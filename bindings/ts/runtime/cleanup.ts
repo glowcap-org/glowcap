@@ -16,6 +16,23 @@ interface SecondaryFailures {
 }
 const secondaryByFailure = new WeakMap<object, SecondaryFailures>();
 
+/** Project user-supplied failures into diagnostics even when their getters
+ * or string conversions throw. */
+export function describeThrown(error: unknown): { primaryName: string; primaryMessage: string } {
+	try {
+		if (error instanceof Error) {
+			const name = error.name;
+			return {
+				primaryName: typeof name === "string" && name.length > 0 ? name : "Error",
+				primaryMessage: String(error.message),
+			};
+		}
+		return { primaryName: "ThrownValue", primaryMessage: String(error) };
+	} catch {
+		return { primaryName: "ThrownValue", primaryMessage: "Thrown value cannot be formatted" };
+	}
+}
+
 /** Cleanup and consequence failures retained without replacing the exact
  * object originally thrown. Works for frozen Error subclasses as well as
  * ordinary extensible errors; primitives have no identity-bearing attachment
@@ -37,14 +54,14 @@ export function retainSecondaryFailure(primary: unknown, secondary: unknown, obs
 	state.total = Math.min(Number.MAX_SAFE_INTEGER, state.total + Math.max(1, observedCount));
 	if (state.retained.length < SECONDARY_FAILURE_CAP) state.retained.push(secondary);
 	secondaryByFailure.set(primary, state);
-	if (primary instanceof Error) {
-		try {
+	try {
+		if (primary instanceof Error) {
 			primary.cause = state.retained.length === 1
 				? state.retained[0]
 				: new AggregateError(state.retained, "additional glowcap cleanup failures");
-		} catch {
-			// The WeakMap remains authoritative for frozen application errors.
 		}
+	} catch {
+		// The WeakMap also retains failures from frozen errors and proxies.
 	}
 	return primary;
 }

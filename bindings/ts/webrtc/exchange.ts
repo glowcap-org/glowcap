@@ -2,7 +2,16 @@
 // exchange ids, and the bring-up that runs one `RtcPeer` from its first
 // candidate to a keyed session.
 
-import { type Channel, type Host, type Session, SignalingSendOwner } from "@glowcap/runtime";
+import { CLOSED } from "@glowcap/abi";
+import {
+	type Channel,
+	GlowcapError,
+	type Host,
+	retainSecondaryFailure,
+	secondaryFailureCount,
+	type Session,
+	SignalingSendOwner,
+} from "@glowcap/runtime";
 import { abortable } from "@glowcap/runtime/transport";
 import { RtcPeer } from "./peer.ts";
 import { assertSignalBytes } from "./signal.ts";
@@ -45,6 +54,7 @@ export interface SignalingAuthority {
 	offer(exchange: bigint, target: SignalingTarget, sdp: string): Promise<string>;
 	answer(exchange: bigint, target: SignalingTarget, sdp: string): void | Promise<void>;
 	candidate(exchange: bigint, ice: string): void | Promise<void>;
+	/** The returned function releases the subscription synchronously. */
 	onCandidate(exchange: bigint, target: SignalingTarget, sink: (ice: string) => void): () => void;
 }
 
@@ -55,8 +65,9 @@ export interface PeerOptions {
 	 * and no other. A source is asked once per connection so short-lived TURN
 	 * credentials are never frozen when the connector or listener is made. The
 	 * far side must be given the same kind of reach, or only one of the two can
-	 * describe itself in terms the other can dial. */
-	iceServers?: RTCIceServer[] | (() => Promise<RTCIceServer[]>);
+	 * describe itself in terms the other can dial. The source receives the
+	 * exchange's cancellation signal when the caller supplies one. */
+	iceServers?: RTCIceServer[] | ((signal?: AbortSignal) => Promise<RTCIceServer[]>);
 }
 
 /** Deliver one remote ICE candidate. The signaling owner decides whether a
@@ -82,21 +93,38 @@ export function mintExchange(): bigint {
 export interface Negotiation {
 	/** Which side creates the channel and the offer. */
 	readonly offerer: boolean;
-	/** Exchange descriptions with the far peer. Wrap each awaited step in
-	 * `step`, which cancels with the bring-up and names the step for a late
-	 * settlement. */
-	negotiate(peer: RtcPeer, step: <T>(work: Promise<T>, name: string) => Promise<T>): Promise<void>;
+	/** Exchange descriptions with the far peer. Give `step` each effect to
+	 * start so it can check for cancellation before invoking it and account
+	 * for any late settlement. */
+	negotiate(peer: RtcPeer, step: <T>(work: () => T | Promise<T>, name: string) => Promise<T>): Promise<void>;
 	/** Called once the DataChannel opens, before the handshake starts. */
 	opened?(): void;
 	/** Run the keyed handshake over the open channel. */
 	establish(channel: Channel): Promise<Session>;
 }
 
+function isDefaultAbort(reason: unknown): boolean {
+	try {
+		return reason instanceof DOMException && reason.name === "AbortError";
+	} catch {
+		return false;
+	}
+}
+
+function isCleanChannelClose(error: unknown): boolean {
+	try {
+		return error instanceof GlowcapError && error.code === CLOSED && secondaryFailureCount(error) === 0;
+	} catch {
+		return false;
+	}
+}
+
 /** Run one exchange from subscription to keyed session. Candidates flow both
  * ways through `signaling` under `exchange` while `negotiation` trades the
  * descriptions. Aborting `signal` cancels the bring-up and closes the peer,
  * and any failure closes it too. A late settlement of a cancelled step is
- * kept as a callerless failure on `host`. */
+ * kept as a callerless failure on `host` if it differs from the expected
+ * cancellation. */
 export async function bringUp(
 	host: Host,
 	signaling: Pick<SignalingAuthority, "candidate" | "onCandidate">,
@@ -107,94 +135,154 @@ export async function bringUp(
 	label: string,
 	negotiation: Negotiation,
 ): Promise<Session> {
-	const iceServers = typeof options.iceServers === "function" ? await options.iceServers() : options.iceServers;
-	const peer = new RtcPeer({ offerer: negotiation.offerer, iceServers });
 	const bringup = new AbortController();
+	let abortReason: unknown;
+	const abort = (reason: unknown, useDefault = false): void => {
+		if (bringup.signal.aborted) return;
+		// `abortable` recognizes this Error. Retain the original reason for
+		// callers that abort with an arbitrary thrown value.
+		const cancelled = new GlowcapError(CLOSED, "WebRTC exchange cancelled");
+		abortReason = useDefault ? cancelled : reason;
+		bringup.abort(cancelled);
+	};
 	const forwardAbort = (): void => {
-		if (!bringup.signal.aborted) bringup.abort();
+		const reason = signal?.reason;
+		abort(reason, isDefaultAbort(reason));
 	};
-	if (signal?.aborted) forwardAbort();
-	else signal?.addEventListener("abort", forwardAbort, { once: true });
+	const checkLive = (): void => {
+		if (bringup.signal.aborted) throw abortReason;
+	};
+	const retainFailure = (primary: unknown, error: unknown, operation: string): void => {
+		if (Object.is(error, primary)) return;
+		if (typeof primary === "object" && primary != null) retainSecondaryFailure(primary, error);
+		else host.recordCallerlessBindingFailure(operation, error);
+	};
+	const reportLate = (operation: string, error: unknown): void => {
+		if (bringup.signal.aborted && (Object.is(error, abortReason) || error === bringup.signal.reason)) return;
+		host.recordCallerlessBindingFailure(operation, error);
+	};
+	let peer: RtcPeer | null = null;
+	let receivingCandidates = false;
 	let disposeCandidates: (() => void) | null = null;
-	let candidatesStopped = false;
 	const stopCandidates = (): void => {
-		if (candidatesStopped) return;
-		candidatesStopped = true;
-		disposeCandidates?.();
+		receivingCandidates = false;
+		const dispose = disposeCandidates;
+		disposeCandidates = null;
+		if (dispose == null) return;
+		try {
+			// TypeScript lets a void callback return a promise. It may wait on
+			// the listener closing, which itself joins this exchange.
+			const result: unknown = dispose();
+			if (result != null) {
+				void Promise.resolve(result).catch((error) =>
+					reportLate("webrtc.candidates.dispose.late-settlement", error)
+				);
+			}
+		} catch (error) {
+			if (!bringup.signal.aborted) abort(error);
+			else reportLate("webrtc.candidates.dispose", error);
+		}
 	};
-	const candidateSends = new SignalingSendOwner(label, (error) => bringup.abort(error));
-	let peerClosed = false;
-	let session: Session | null = null;
-	let disposerFailure: { error: unknown; session: Session } | null = null;
+	const candidateSends = new SignalingSendOwner(label, (error) => {
+		if (bringup.signal.aborted) reportLate("webrtc.candidate.cancel.late-settlement", error);
+		else abort(error);
+	});
 	const closePeer = (): void => {
-		if (peerClosed) return;
-		peerClosed = true;
-		peer.close();
+		const closing = peer;
+		peer = null;
+		if (closing == null) return;
+		try {
+			closing.close(bringup.signal.reason);
+		} catch (error) {
+			host.recordCallerlessBindingFailure("webrtc.peer.close", error);
+		}
 	};
 	const cancel = (): void => {
 		candidateSends.stopAdmission();
-		stopCandidates();
 		closePeer();
+		stopCandidates();
 	};
 	bringup.signal.addEventListener("abort", cancel, { once: true });
-	if (bringup.signal.aborted) cancel();
-	const step = <T>(work: Promise<T>, name: string): Promise<T> =>
-		abortable(
-			work,
-			bringup.signal,
-			(error) => host.recordCallerlessBindingFailure(`webrtc.${name}.cancel.late-settlement`, error),
-		);
+	if (signal?.aborted) forwardAbort();
+	else signal?.addEventListener("abort", forwardAbort, { once: true });
+	const run = async <T>(work: () => T | Promise<T>, onLateFailure: (error: unknown) => void): Promise<T> => {
+		checkLive();
+		return await abortable(Promise.resolve(work()), bringup.signal, onLateFailure);
+	};
+	const step = <T>(work: () => T | Promise<T>, name: string): Promise<T> =>
+		run(work, (error) => reportLate(`webrtc.${name}.cancel.late-settlement`, error));
 	try {
+		checkLive();
+		const source = options.iceServers;
+		const iceServers = typeof source === "function"
+			? await run(() => source.call(options, signal), (error) => {
+				if (!signal?.aborted || !Object.is(error, signal.reason)) {
+					host.recordCallerlessBindingFailure("webrtc.ice-servers.cancel.late-settlement", error);
+				}
+			})
+			: source;
+		checkLive();
+		const connection = new RtcPeer({ offerer: negotiation.offerer, iceServers });
+		peer = connection;
+		checkLive();
+		receivingCandidates = true;
 		disposeCandidates = signaling.onCandidate(exchange, target, (ice) => {
-			void acceptRemoteCandidate(peer, ice).catch((error) => bringup.abort(error));
+			if (!receivingCandidates) return;
+			void acceptRemoteCandidate(connection, ice).catch((error) => {
+				if (peer != null && !bringup.signal.aborted) abort(error);
+				else reportLate("webrtc.remote-candidate.late-settlement", error);
+			});
 		});
-		peer.onLocalCandidate((candidate) =>
+		checkLive();
+		connection.onLocalCandidate((candidate) =>
 			candidateSends.admit(() => signaling.candidate(exchange, JSON.stringify(candidate)))
 		);
-		await negotiation.negotiate(peer, step);
-		await step(peer.waitOpen(), "open");
+		checkLive();
+		await negotiation.negotiate(connection, step);
+		await step(() => connection.waitOpen(), "open");
+		checkLive();
 		negotiation.opened?.();
-		session = await abortable(
-			negotiation.establish(peer.channel()),
-			bringup.signal,
-			(error) => host.recordCallerlessBindingFailure("webrtc.session.cancel.cleanup", error),
-			(opened) => opened.closeTransport(),
-		);
-	} catch (error) {
-		closePeer();
-		throw error;
-	} finally {
-		candidateSends.stopAdmission();
+		checkLive();
+		// The peer closes immediately on abort. An issued CapTP handshake
+		// owns its adopted transport until it returns or completes rollback.
+		let session: Session;
 		try {
-			stopCandidates();
+			session = await negotiation.establish(connection.channel());
 		} catch (error) {
-			// The session is set only when the bring-up succeeded. A failed
-			// bring-up already throws its own cause, so the disposer's failure
-			// is recorded beside it.
-			if (session == null) host.recordCallerlessBindingFailure("webrtc.candidates.dispose", error);
-			else disposerFailure = { error, session };
+			if (!bringup.signal.aborted) throw error;
+			// EOF is the ordinary consequence of closing the transport. Keep
+			// a closure carrying a rollback failure, or any other failure.
+			if (!isCleanChannelClose(error)) {
+				retainFailure(abortReason, error, "webrtc.session.cancel.handshake");
+			}
+			throw abortReason;
 		}
-		if (bringup.signal.aborted) closePeer();
 		try {
-			await candidateSends.join();
-		} finally {
-			bringup.signal.removeEventListener("abort", cancel);
-			signal?.removeEventListener("abort", forwardAbort);
+			candidateSends.stopAdmission();
+			stopCandidates();
+			await step(() => candidateSends.join(), "candidate-join");
+			checkLive();
+			peer = null;
+			return session;
+		} catch (error) {
+			abort(error);
+			try {
+				await session.closeTransport();
+			} catch (cleanup) {
+				retainFailure(abortReason, cleanup, "webrtc.session.cancel.cleanup");
+			}
+			throw error;
 		}
+	} catch (error) {
+		if (!bringup.signal.aborted) abort(error);
+		else if (error !== bringup.signal.reason) retainFailure(abortReason, error, "webrtc.exchange.cancel");
+		closePeer();
+		throw abortReason;
+	} finally {
+		// An abort can occur inside candidate registration before the
+		// registration has returned its disposer.
+		stopCandidates();
+		bringup.signal.removeEventListener("abort", cancel);
+		signal?.removeEventListener("abort", forwardAbort);
 	}
-	if (disposerFailure != null) {
-		// The application's candidate disposer threw after the session opened:
-		// the caller gets that failure, so nothing else owns the session.
-		disposerFailure.session.closeTransport();
-		throw disposerFailure.error;
-	}
-	// An abort after the session opened (a failed candidate send or remote
-	// candidate, or the caller's signal) already closed its peer, so the
-	// session closes too and the caller gets the abort's cause.
-	return await abortable(
-		Promise.resolve(session),
-		bringup.signal,
-		(error) => host.recordCallerlessBindingFailure("webrtc.session.cancel.cleanup", error),
-		(opened) => opened.closeTransport(),
-	);
 }

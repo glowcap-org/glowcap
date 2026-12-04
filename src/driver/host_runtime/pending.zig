@@ -81,6 +81,7 @@ pub const Open = struct {
         },
         failed_report: struct {
             failure: OperationFailure,
+            zig_error: anyerror,
             wait: ReportWait,
         },
         reporting,

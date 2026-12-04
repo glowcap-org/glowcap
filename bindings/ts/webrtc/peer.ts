@@ -81,7 +81,7 @@ function snapshotCandidate(value: unknown): IceCandidateSnapshot {
 export class RtcPeer {
 	readonly #pc: RTCPeerConnection;
 	#dc: RTCDataChannel | null = null;
-	#channel: Channel | null = null;
+	#channel: ReturnType<typeof rtcChannel> | null = null;
 	readonly #open: Promise<void>;
 	#markOpen!: () => void;
 	#markOpenFailed!: (reason: unknown) => void;
@@ -112,7 +112,7 @@ export class RtcPeer {
 		});
 		void this.#open.catch(() => {});
 		this.#pc.onicecandidate = (event) => {
-			if (!event.candidate) return;
+			if (this.#remoteDescriptionState === "closed" || !event.candidate) return;
 			let queued: IceCandidateSnapshot;
 			try {
 				queued = snapshotCandidate(event.candidate.toJSON());
@@ -158,6 +158,10 @@ export class RtcPeer {
 	}
 
 	#wireChannel(dc: RTCDataChannel): void {
+		if (this.#remoteDescriptionState === "closed") {
+			dc.close();
+			return;
+		}
 		const unreliable = dc.maxPacketLifeTime != null || dc.maxRetransmits != null;
 		if (dc.label !== CHANNEL_LABEL || this.#dc != null || !dc.ordered || unreliable) {
 			dc.close();
@@ -185,18 +189,26 @@ export class RtcPeer {
 
 	/** Produce the SDP offer and set it as the local description. Offerer only. */
 	async createOffer(): Promise<string> {
-		const offer = await this.#pc.createOffer();
-		const sdp = assertSignalBytes("SDP", offer.sdp ?? "");
-		await this.#pc.setLocalDescription(offer);
-		return sdp;
+		this.#checkOpen();
+		return await this.#installLocalDescription(await this.#pc.createOffer());
 	}
 
 	/** Produce the SDP answer and set it as the local description. Answerer only,
 	 * after `setRemoteOffer`. */
 	async createAnswer(): Promise<string> {
-		const answer = await this.#pc.createAnswer();
-		const sdp = assertSignalBytes("SDP", answer.sdp ?? "");
-		await this.#pc.setLocalDescription(answer);
+		this.#checkOpen();
+		return await this.#installLocalDescription(await this.#pc.createAnswer());
+	}
+
+	#checkOpen(): void {
+		if (this.#remoteDescriptionState === "closed") throw this.#remoteDescriptionFailure;
+	}
+
+	async #installLocalDescription(description: RTCSessionDescriptionInit): Promise<string> {
+		this.#checkOpen();
+		const sdp = assertSignalBytes("SDP", description.sdp ?? "");
+		await this.#pc.setLocalDescription(description);
+		this.#checkOpen();
 		return sdp;
 	}
 
@@ -252,6 +264,7 @@ export class RtcPeer {
 	}
 
 	async #setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+		this.#checkOpen();
 		if (this.#remoteDescriptionState !== "pending") {
 			throw new Error("webrtc: remote description already started");
 		}
@@ -259,7 +272,11 @@ export class RtcPeer {
 		try {
 			await this.#pc.setRemoteDescription(description);
 		} catch (error) {
-			this.#failRemoteDescription(error);
+			if (this.#remoteDescriptionState === "installing") {
+				this.#remoteDescriptionState = "failed";
+				this.#remoteDescriptionFailure = error;
+				this.#rejectPendingRemoteCandidates(error);
+			}
 			throw error;
 		}
 		if (this.#remoteDescriptionState !== "installing") {
@@ -280,7 +297,10 @@ export class RtcPeer {
 	}
 
 	#enqueueRemoteCandidate(candidate: IceCandidateSnapshot): Promise<void> {
-		const applied = this.#remoteCandidateTail.then(() => this.#pc.addIceCandidate(candidate.candidate));
+		const applied = this.#remoteCandidateTail.then(() => {
+			if (this.#remoteDescriptionState === "closed") throw this.#remoteDescriptionFailure;
+			return this.#pc.addIceCandidate(candidate.candidate);
+		});
 		const completed = applied.finally(() => this.#releaseRemoteCandidate(candidate));
 		// A rejected candidate is reported to its own caller but does not strand
 		// later candidates that are independently valid.
@@ -288,9 +308,7 @@ export class RtcPeer {
 		return completed;
 	}
 
-	#failRemoteDescription(error: unknown): void {
-		this.#remoteDescriptionState = "failed";
-		this.#remoteDescriptionFailure = error;
+	#rejectPendingRemoteCandidates(error: unknown): void {
 		for (const pending of this.#pendingRemote.splice(0)) {
 			this.#releaseRemoteCandidate(pending);
 			pending.reject(error);
@@ -300,10 +318,14 @@ export class RtcPeer {
 	/** Register a sink for locally gathered ICE candidates, flushing any already
 	 * gathered. The caller ferries each to the far peer through signaling. */
 	onLocalCandidate(sink: (candidate: RTCIceCandidateInit) => void): void {
+		if (this.#remoteDescriptionState === "closed") return;
 		this.#candidateSink = sink;
 		const pending = this.#pendingLocal.splice(0);
 		this.#pendingLocalBytes = 0;
-		for (const candidate of pending) sink(candidate);
+		for (const candidate of pending) {
+			if (this.#candidateSink !== sink) break;
+			sink(candidate);
+		}
 	}
 
 	/** Resolves when the data channel opens. */
@@ -319,25 +341,23 @@ export class RtcPeer {
 	}
 
 	/** Close the peer connection and its channel. Idempotent. */
-	close(): void {
-		this.#closeWithError(new Error("webrtc: peer closed"));
+	close(reason: unknown = new Error("webrtc: peer closed")): void {
+		this.#closeWithError(reason);
 	}
 
 	#closeWithError(closed: unknown): void {
 		if (this.#remoteDescriptionState === "closed") return;
-		if (
-			this.#remoteDescriptionState === "pending" ||
-			this.#remoteDescriptionState === "installing"
-		) {
-			this.#failRemoteDescription(closed);
-		} else {
-			this.#remoteDescriptionFailure = closed;
-		}
 		this.#remoteDescriptionState = "closed";
+		this.#remoteDescriptionFailure = closed;
+		this.#rejectPendingRemoteCandidates(closed);
 		this.#pendingLocal.length = 0;
 		this.#pendingLocalBytes = 0;
 		this.#candidateSink = null;
 		this.#markOpenFailed(closed);
-		this.#pc.close();
+		try {
+			this.#channel?.close();
+		} finally {
+			this.#pc.close();
+		}
 	}
 }

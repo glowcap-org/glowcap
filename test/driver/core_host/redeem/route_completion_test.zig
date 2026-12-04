@@ -28,6 +28,7 @@ test "core host: pending completion must match the selected physical route" {
 
     try host.setAdvertisedLocator(tcpLocator("127.0.0.1:7599"));
     const staged = try host.node.stageDial("ocapn://127.0.0.1%3A7600.tcp");
+    try std.testing.expectEqual(staged.pending, host.node.nextAction().?.dial.pending);
     const session = try host.openDialedLocator(tcpLocator("127.0.0.1:7601"));
     var session_released = false;
     errdefer if (!session_released) host.releaseSession(session) catch {};
@@ -40,7 +41,7 @@ test "core host: pending completion must match the selected physical route" {
     try host.releaseSession(session);
 }
 
-test "core host: id pending dial requires authenticated channel identity before caching exporter" {
+test "core host: an id dial's matching session must finish handshaking before its report" {
     const allocator = std.testing.allocator;
     var host = test_host.init(allocator, @as([32]u8, @splat(0x60)), Host.Options.init(.unchecked, frame_cap));
     defer host.deinit();
@@ -55,15 +56,16 @@ test "core host: id pending dial requires authenticated channel identity before 
 
     const staged = try host.node.stageDial(id_locator);
     const ticket = staged.pending;
+    try std.testing.expectEqual(ticket, host.node.nextAction().?.dial.pending);
     const view = host.pendingDial(ticket, 0) orelse return error.MissingPendingDial;
     try std.testing.expectEqualStrings(model.transport.iroh, view.locator.transport);
     try std.testing.expect(view.demanded_partner_key != null);
 
-    const session = try host.openDialedLocator(view.locator);
+    const session = (try host.openPendingDial(ticket, 0)) orelse return error.MissingPendingDial;
     var session_released = false;
     errdefer if (!session_released) host.releaseSession(session) catch {};
     try std.testing.expectError(
-        driver.core.HostError.PeerIdentityUnverified,
+        driver.core.HostError.HandshakeIncomplete,
         host.exporterDialed(ticket, 0, session),
     );
     try std.testing.expect(host.pendingDial(ticket, 0) != null);
@@ -107,6 +109,7 @@ test "core host: public dial completion refuses an authenticated accepted sessio
     );
     defer allocator.free(id_locator);
     const staged = try client.node.stageDial(id_locator);
+    try std.testing.expectEqual(staged.pending, client.node.nextAction().?.dial.pending);
 
     try std.testing.expectError(
         driver.core.HostError.PeerIdentityMismatch,

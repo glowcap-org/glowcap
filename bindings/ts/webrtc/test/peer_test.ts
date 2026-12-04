@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import {
+	WEBRTC_DATA_CHANNEL_QUEUE_BYTES,
 	WEBRTC_MAX_ICE_CANDIDATE_BYTES,
 	WEBRTC_MAX_SIGNAL_BYTES,
 	WEBRTC_PENDING_ICE_CANDIDATE_QUEUE_BYTES,
@@ -128,6 +129,64 @@ Deno.test("RtcPeer bounds the installed remote-candidate chain", async () => {
 		if (!String(error).includes("too many pending ICE candidates")) throw error;
 		held.resolve();
 		await Promise.all(admitted);
+	} finally {
+		fake.restore();
+	}
+});
+
+Deno.test("closing RtcPeer stops queued candidates before they reach RTCPeerConnection", async () => {
+	const entered = deferred();
+	const held = deferred();
+	const fake = installFakePeerConnection(() => {
+		entered.resolve();
+		return held.promise;
+	});
+	try {
+		const peer = new RtcPeer({ offerer: false });
+		const installed = peer.setRemoteOffer("offer");
+		const connection = fake.instance();
+		connection.finishRemoteDescription();
+		await installed;
+		const first = peer.addRemoteCandidate({ candidate: "first" });
+		await entered.promise;
+		const second = rejectionOf(peer.addRemoteCandidate({ candidate: "second" }));
+		const reason = new Error("the exchange was cancelled");
+		peer.close(reason);
+		held.resolve();
+		await first;
+		if (await second !== reason) throw new Error("queued ICE did not receive the peer's close reason");
+		assertDeepEquals(connection.calls, ["set remote", "candidate first", "close"]);
+	} finally {
+		fake.restore();
+	}
+});
+
+Deno.test("late browser events leave a closed peer sealed", async () => {
+	const fake = installFakePeerConnection(() => Promise.resolve());
+	try {
+		const peer = new RtcPeer({ offerer: false });
+		const connection = fake.instance();
+		const remote = rejectionOf(peer.setRemoteOffer("offer"));
+		const local = rejectionOf(peer.createAnswer());
+		const reason = new Error("peer closed");
+		peer.close(reason);
+		const browserError = new Error("remote description did not install");
+		connection.failRemoteDescription(browserError);
+		assertDeepEquals(await remote, browserError);
+		assertDeepEquals(await local, reason);
+
+		const signaled: RTCIceCandidateInit[] = [];
+		peer.onLocalCandidate((candidate) => signaled.push(candidate));
+		connection.emitLocalCandidate("late candidate");
+		const channel = fakeChannel();
+		let closed = false;
+		channel.close = () => {
+			closed = true;
+		};
+		connection.emitDataChannel(channel);
+		assertDeepEquals({ signaled, closed }, { signaled: [], closed: true });
+		assertDeepEquals(await rejectionOf(peer.addRemoteCandidate({ candidate: "late" })), reason);
+		assertDeepEquals(connection.calls, ["set remote", "create answer", "close"]);
 	} finally {
 		fake.restore();
 	}
@@ -300,6 +359,58 @@ Deno.test("RtcPeer closes its connection when the session closes its channel", a
 		assertDeepEquals(fake.instance().calls.filter((call) => call === "close"), ["close"]);
 		peer.close();
 		assertDeepEquals(fake.instance().calls.filter((call) => call === "close"), ["close"]);
+	} finally {
+		fake.restore();
+	}
+});
+
+Deno.test("RtcPeer close finishes adapter I/O without a browser close event", async () => {
+	const fake = installFakePeerConnection(() => Promise.resolve());
+	try {
+		const peer = new RtcPeer({ offerer: false });
+		const connection = fake.instance();
+		const dc = fakeChannel({ readyState: "open" });
+		Object.defineProperty(dc, "bufferedAmount", { value: WEBRTC_DATA_CHANNEL_QUEUE_BYTES + 1 });
+		let watchingDrain = false;
+		dc.addEventListener = (type: string) => {
+			if (type === "bufferedamountlow") watchingDrain = true;
+		};
+		dc.removeEventListener = (type: string) => {
+			if (type === "bufferedamountlow") watchingDrain = false;
+		};
+		dc.send = () => {};
+		dc.close = () => {
+			connection.calls.push("close channel");
+		};
+		connection.emitDataChannel(dc);
+		await peer.waitOpen();
+		const channel = peer.channel();
+		let readResult: Uint8Array | null | undefined;
+		let writeResult: string | undefined;
+		void channel.read().then((value) => {
+			readResult = value;
+		});
+		void channel.write(Uint8Array.of(1)).then(
+			() => {
+				writeResult = "written";
+			},
+			(error) => {
+				writeResult = String(error);
+			},
+		);
+		await Promise.resolve();
+		assertDeepEquals({ watchingDrain, readResult, writeResult }, {
+			watchingDrain: true,
+			readResult: undefined,
+			writeResult: undefined,
+		});
+
+		peer.close();
+		await new Promise<void>((resolve) => setTimeout(resolve, 0));
+		assertDeepEquals(connection.calls, ["close channel", "close"]);
+		assertDeepEquals(watchingDrain, false);
+		assertDeepEquals(readResult, null);
+		assertDeepEquals(writeResult, "Error: webrtc: data channel closed");
 	} finally {
 		fake.restore();
 	}

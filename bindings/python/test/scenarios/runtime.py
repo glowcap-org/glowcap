@@ -77,7 +77,7 @@ async def _connector_install_is_transactional() -> None:
     """A conflicting later symbol cannot publish an earlier connector."""
     host = Host()
 
-    def never(_host, _locator, _timeout, _introducer):
+    def never(_host, _locator, _timeout, _introducer, _pending_dial):
         return None
 
     first = Connector((TRANSPORT_TCP, TRANSPORT_KEYED_TCP), never)
@@ -106,6 +106,9 @@ async def _cancelled_dial_does_not_report_failure() -> None:
     class HostStub:
         released = False
         raw = 1
+
+        def dial_cancel_requested(self, _ticket, _route_index) -> bool:
+            return True
 
     class OwnedLocatorStub:
         def __enter__(self):
@@ -159,6 +162,72 @@ async def _cancelled_dial_does_not_report_failure() -> None:
         dial_module._host.glowcap_host_dial_failed = original_failed
         setattr(dial_module._OwnedLocator, "clone_view", original_clone)
         dial_module.dial_exporter = original_dial
+
+
+async def _cancelled_connector_dependency_settles_its_dial(cancel_worker: bool = False) -> None:
+    host = Host()
+    locator = Locator(TRANSPORT_TCP, "127.0.0.1:9012", {})
+    started = asyncio.Event()
+    transport = asyncio.get_running_loop().create_future()
+    executor = asyncio.get_running_loop().create_future()
+
+    async def connect(_host, _locator, _budget, _introducer, _attempt):
+        executor.set_result(asyncio.current_task())
+        started.set()
+        return await transport
+
+    host.install_connectors((Connector((TRANSPORT_TCP,), connect),))
+    try:
+        async with asyncio.timeout(2):
+            first = asyncio.create_task(host.fetch_at(locator, "first"))
+            await started.wait()
+            second = asyncio.create_task(host.fetch_at(locator, "second"))
+            cancelled = await executor if cancel_worker else transport
+            asyncio.get_running_loop().call_soon(cancelled.cancel, "unreadable path: \udcfe")
+            failures = await asyncio.gather(first, second, return_exceptions=True)
+            for failure in failures:
+                assert isinstance(failure, GlowcapError), failure
+                assert failure.is_exporter_unreachable(), failure
+    finally:
+        await host.close()
+
+
+async def _unrenderable_connector_failure_settles_its_dial() -> None:
+    from glowcap import _dial as dial_module
+
+    class Refusal(Exception):
+        def __str__(self) -> str:
+            raise asyncio.CancelledError
+
+    async def connect(*_args):
+        raise Refusal
+
+    host = Host()
+    host.install_connectors((Connector((TRANSPORT_TCP,), connect),))
+    original_report = dial_module._host.glowcap_host_dial_failed
+    reports = 0
+
+    def report(*args):
+        nonlocal reports
+        reports += 1
+        if reports == 1:
+            asyncio.get_running_loop().call_soon(asyncio.current_task().cancel)
+            return dial_module._abi.ERR_INTERNAL
+        return original_report(*args)
+
+    dial_module._host.glowcap_host_dial_failed = report
+    try:
+        async with asyncio.timeout(2):
+            try:
+                await host.fetch_at(Locator(TRANSPORT_TCP, "127.0.0.1:9012", {}), "wanted")
+            except GlowcapError as error:
+                assert error.is_exporter_unreachable(), error
+            else:
+                raise AssertionError("the connector refusal resolved")
+        assert reports == 2, "the refused report must be submitted again"
+    finally:
+        dial_module._host.glowcap_host_dial_failed = original_report
+        await host.close()
 
 
 async def _driver_completion_preserves_failure_category() -> None:
@@ -230,7 +299,7 @@ async def _runtime_open_is_transactional() -> None:
         assert not managed_host.released
     assert managed_host.released, "Host async context did not cross its close barrier"
 
-    async def never(_host, _locator, _timeout, _introducer):
+    async def never(_host, _locator, _timeout, _introducer, _pending_dial):
         raise AssertionError("the failed connector must never be dialed")
 
     connector = Connector(("runtime-test",), never)
@@ -467,7 +536,7 @@ async def _runtime_open_options_reach_the_host() -> None:
     """Host options pass through Runtime.open, ``adopt_host`` refuses each one
     by name, and the removed singular keywords are not accepted."""
 
-    def never(_host, _locator, _timeout, _introducer):
+    def never(_host, _locator, _timeout, _introducer, _pending_dial):
         return None
 
     connectors = [Connector((TRANSPORT_TCP,), never)]
@@ -512,7 +581,7 @@ async def _runtime_frame_cap_zero_is_refused() -> None:
     """``frame_cap`` is a Host option, so the Host's own refusal of a zero cap
     surfaces from the Runtime open, and close reports that same failure."""
 
-    def never(_host, _locator, _timeout, _introducer):
+    def never(_host, _locator, _timeout, _introducer, _pending_dial):
         return None
 
     runtime = Runtime.open(connectors=[Connector((TRANSPORT_TCP,), never)], frame_cap=0)

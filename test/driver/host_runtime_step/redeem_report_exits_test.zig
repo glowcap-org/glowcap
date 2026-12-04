@@ -244,26 +244,33 @@ test "a stale opened report retires its session once when the carrier closes syn
 }
 
 test "a stale opened report retires its session once when the carrier closes later" {
-    var rig: Rig = undefined;
-    try rig.init(.{ .ms = 10_000 });
-    defer rig.deinit();
-    rig.f.resident.close_pending = true;
-    try staleOpenedReport(&rig);
-    _ = try HostRuntime.testing.attempt(&rig.f.runtime, .operational, .turn);
-    // The wire detached with its close still pending: the seat is already
-    // back, nothing was published, and the resident still owns the close.
-    try std.testing.expectEqual(@as(usize, 0), rig.rows());
-    try std.testing.expectEqual(@as(usize, 0), rig.f.runtime.wires.count());
-    try std.testing.expectEqual(@as(usize, 0), rig.f.observed.reservations);
-    try std.testing.expectEqual(@as(usize, 0), rig.f.observed.close_events);
-    try std.testing.expect(rig.f.runtime.retiring_wires != null);
-    rig.f.resident.close_pending = false;
-    try rig.closeEvent();
-    try rig.step();
-    try std.testing.expect(rig.f.runtime.retiring_wires == null);
-    try std.testing.expectEqual(@as(usize, 0), rig.f.observed.reservations);
-    try std.testing.expectEqual(@as(usize, 0), rig.f.observed.close_events);
-    try std.testing.expectEqual(@as(usize, 0), rig.f.runtime.core.sessions.count());
+    for ([_]bool{ false, true }) |abortable| {
+        var rig: Rig = undefined;
+        if (abortable) try rig.initAbortable(false, .{ .ms = 10_000 }) else try rig.init(.{ .ms = 10_000 });
+        defer rig.deinit();
+        rig.f.resident.close_pending = true;
+        try staleOpenedReport(&rig);
+        _ = try HostRuntime.testing.attempt(&rig.f.runtime, .operational, .turn);
+        // The wire detached with its close still pending: the seat is already
+        // back, nothing was published, and the resident still owns the close.
+        try std.testing.expectEqual(@as(usize, 0), rig.rows());
+        try std.testing.expectEqual(@as(usize, 0), rig.f.runtime.wires.count());
+        try std.testing.expectEqual(@as(usize, 0), rig.f.observed.reservations);
+        try std.testing.expectEqual(@as(usize, 0), rig.f.observed.close_events);
+        try std.testing.expect(rig.f.runtime.retiring_wires != null);
+        if (abortable) {
+            rig.f.clock.advanceMs(5_001);
+        } else {
+            rig.f.resident.close_pending = false;
+            try rig.closeEvent();
+        }
+        try rig.step();
+        try std.testing.expectEqual(@as(usize, @intFromBool(abortable)), rig.f.resident.abort_calls);
+        try std.testing.expect(rig.f.runtime.retiring_wires == null);
+        try std.testing.expectEqual(@as(usize, 0), rig.f.observed.reservations);
+        try std.testing.expectEqual(@as(usize, 0), rig.f.observed.close_events);
+        try std.testing.expectEqual(@as(usize, 0), rig.f.runtime.core.sessions.count());
+    }
 }
 
 // Direct teardown: `deinit` from the live state, not after a cancelling close.

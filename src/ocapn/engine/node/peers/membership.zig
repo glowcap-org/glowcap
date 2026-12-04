@@ -31,6 +31,8 @@ pub const Slot = struct {
     ownership: Ownership,
     /// Opened only to redeem a handoff and not yet selected by an application.
     provisional_exporter: bool = false,
+    /// The session owner ended routing before releasing this retained shell.
+    exporter_selection_retired: bool = false,
 };
 
 /// Register one Node-owned, heap-pinned negotiating peer.

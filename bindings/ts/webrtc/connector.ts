@@ -17,9 +17,9 @@ export function connector(
 		return await bringUp(host, signaling, exchange, target, options, request.signal, "webrtc dial", {
 			offerer: true,
 			async negotiate(peer, step) {
-				const offer = await step(peer.createOffer(), "offer");
-				const answer = await step(signaling.offer(exchange, target, offer), "signaling");
-				await step(peer.setRemoteAnswer(answer), "remote-answer");
+				const offer = await step(() => peer.createOffer(), "offer");
+				const answer = await step(() => signaling.offer(exchange, target, offer), "signaling");
+				await step(() => peer.setRemoteAnswer(answer), "remote-answer");
 			},
 			establish: (channel) =>
 				Session.establishDialedLocator(
@@ -30,6 +30,7 @@ export function connector(
 					// Directory signaling was scoped to this designator, and DTLS binds
 					// the channel to the SDP that exchange ferried (ADR-0028).
 					locator.designator,
+					request.pendingDial,
 				),
 		});
 	});

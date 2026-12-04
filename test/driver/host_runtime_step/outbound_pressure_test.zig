@@ -57,7 +57,7 @@ fn stopsReadingAtWaterline(lending: bool) !void {
     for (0..max_rounds) |_| {
         rig.offerNext();
         _ = try rig.step();
-        if (rig.next == fetches and rig.resident.inbound.len == 0 and rig.queued() == 0 and !rig.session.feed_resume_pending) break;
+        if (rig.next == fetches and rig.resident.inbound.len == 0 and rig.queued() == 0 and !rig.session.flow.feed_resume_pending) break;
     } else return error.NeverDrained;
     try std.testing.expect(rig.session.sessionOpen());
     try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
@@ -103,7 +103,7 @@ test "a stepped Host holds the whole frames one read left in the tail while its 
     rig.resident.write_open = true;
     for (0..max_rounds) |_| {
         _ = try rig.step();
-        if (rig.session.feed_tail.len == 0 and !rig.session.feed_resume_pending and rig.queued() == 0) break;
+        if (rig.session.feed_tail.len == 0 and !rig.session.flow.feed_resume_pending and rig.queued() == 0) break;
     } else return error.NeverDrained;
     try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
     try rig.expectAnswersInOrder();

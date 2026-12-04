@@ -51,7 +51,7 @@
     (raise-argument-error 'iroh-connector "iroh-config?" config))
   (make-byte-connector
    (list TRANSPORT-IROH)
-   (lambda (m loc handshake-timeout-ms _introducer)
+   (lambda (m loc handshake-timeout-ms _introducer pending-dial)
      (define-values (transport proof)
        (dial-byte-transport
         (locator-designator loc)
@@ -61,6 +61,7 @@
      (establish-dialed-locator-session
       m loc transport
       #:verified-channel-key proof
+      #:pending-dial pending-dial
       #:handshake-timeout-ms handshake-timeout-ms))))
 
 ;; A driver-owned keyed iroh server. The supplied Host is transferred into the

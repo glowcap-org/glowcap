@@ -124,8 +124,8 @@ Deno.test("one authority signals a repeat offer and a dialed peer's offer as sep
 		const dial = bringUp(host, signaling, dialed, target, {}, stopDial.signal, "webrtc dial", {
 			offerer: true,
 			async negotiate(peer, step) {
-				const offer = await step(peer.createOffer(), "offer");
-				await step(signaling.offer(dialed, target, offer), "signaling");
+				const offer = await step(() => peer.createOffer(), "offer");
+				await step(() => signaling.offer(dialed, target, offer), "signaling");
 			},
 			establish: () => new Promise(() => {}),
 		}).catch(() => {});
@@ -241,6 +241,39 @@ Deno.test("closing ends every accept in flight and refuses later offers", async 
 		// An accept the listener closed is not a failure.
 		assertEquals(failures.length, 0);
 		assertEquals(refusalCode(() => listening.provideOffer(key(2), "offer")), CLOSED);
+	} finally {
+		fake.restore();
+	}
+});
+
+Deno.test("a candidate disposer can return the listener close promise", async () => {
+	const fake = installFakePeerConnection(() => Promise.resolve());
+	try {
+		const { host, failures } = fakeHost();
+		let duringSubscription: Promise<void> | undefined;
+		let duringDisposal: Promise<void> | undefined;
+		const listening = listener(host, {
+			answer: () => {
+				throw new Error("the cancelled listener sent an answer");
+			},
+			candidate() {},
+			onCandidate() {
+				duringSubscription = listening.close();
+				return () => {
+					duringDisposal = listening.close();
+					return duringDisposal;
+				};
+			},
+		});
+		listening.provideOffer(PEER, "offer");
+		const closing = listening.close();
+		const nextTurn = settle();
+		assertEquals(await Promise.race([closing.then(() => true), nextTurn.then(() => false)]), true);
+		await nextTurn;
+		assertEquals(duringSubscription, closing);
+		assertEquals(duringDisposal, closing);
+		assertEquals(fake.instance().calls.includes("set remote"), false);
+		assertEquals(failures.length, 0);
 	} finally {
 		fake.restore();
 	}

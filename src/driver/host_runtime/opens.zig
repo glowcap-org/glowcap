@@ -180,37 +180,13 @@ fn prepareDial(
 ) !?PreparedDial {
     var admission = try Internal.acquireOpenAdmission(self, authority);
     errdefer admission.release();
-    // A routed dial knows its candidates before it has a session. Prove the
-    // provider for this attempt first so an unavailable route cannot become
-    // this node's advertised location before fallback. Application dials keep
-    // their established ensure-then-provider contract for custom transports.
-    const pending_provider = switch (authority) {
-        .application => null,
-        .pending_dial => Internal.providerFor(self, locator.transport) orelse return Error.UnknownTransport,
-    };
-    const session = switch (authority) {
-        .application => blk: {
-            try self.core.ensureAdvertisedLocator(locator.transport);
-            break :blk try self.core.openDialedLocator(locator);
-        },
-        .pending_dial => blk: {
-            const redeem = switch (outcome) {
-                .redeem => |value| value,
-                .operation, .listener_accept => unreachable,
-            };
-            // A Host-level fetch can be this runtime's first connection. The
-            // selected concrete route owns the same dial-side hello default as
-            // an application-started dial; handoff redemption has an already-open
-            // source session that satisfies this requirement.
-            if (self.core.advertisedLocator(locator.transport) == null)
-                try self.core.ensureAdvertisedLocator(locator.transport);
-            break :blk try self.core.openPendingDial(redeem.ticket, redeem.route_index) orelse {
-                admission.release();
-                return null;
-            };
-        },
-    };
-    errdefer Internal.abandonFreshSession(self, session);
+    // Route attempts acquire their dialer and staging resources before opening
+    // a session that can select the node's initial advertised location.
+    if (authority == .application) try self.core.ensureAdvertisedLocator(locator.transport);
+    const provider = Internal.providerFor(self, locator.transport) orelse return Error.UnknownTransport;
+    const resident_index = provider.resident;
+    const runtime = &self.residents.items[resident_index];
+    const dialer = runtime.resident.dialer() orelse return Error.UnknownTransport;
     const row = try self.allocator.create(PendingOpen);
     errdefer self.allocator.destroy(row);
     try self.pending_opens.ensureUnusedCapacity(self.allocator, 1);
@@ -222,23 +198,28 @@ fn prepareDial(
     const dial_locator: ?model.PeerLocator =
         if (authority == .application) try model.clonePeerLocator(self.allocator, locator) else null;
     errdefer if (dial_locator) |owned| model.freePeerLocator(self.allocator, owned);
-    const deadline_ms = handshakeDeadline(self);
-    const provider = pending_provider orelse
-        Internal.providerFor(self, locator.transport) orelse return Error.UnknownTransport;
-    const resident_index = provider.resident;
-    const runtime = &self.residents.items[resident_index];
-    const dialer = runtime.resident.dialer() orelse return Error.UnknownTransport;
     const request_id = try Internal.mintRuntimeId(&runtime.next_request);
     const origin: net.DialOrigin = switch (outcome) {
         .redeem => |redeem| try pendingDialOrigin(self, redeem.ticket, redeem.route_index),
         .operation, .listener_accept => .application,
+    };
+    const session = switch (authority) {
+        .application => try self.core.openDialedLocator(locator),
+        .pending_dial => blk: {
+            const redeem = outcome.redeem;
+            break :blk try self.core.openPendingDial(redeem.ticket, redeem.route_index) orelse {
+                self.allocator.destroy(row);
+                admission.release();
+                return null;
+            };
+        },
     };
     return .{
         .admission = admission,
         .session = session,
         .row = row,
         .dial_locator = dial_locator,
-        .deadline_ms = deadline_ms,
+        .deadline_ms = handshakeDeadline(self),
         .resident_index = resident_index,
         .dialer = dialer,
         .request_id = request_id,
@@ -266,7 +247,7 @@ fn dispatchDial(
                 .dial_locator = prepared.dial_locator,
             };
             self.pending_opens.appendAssumeCapacity(row);
-            verdicts.failPendingOpenFailure(self, row, .fromDialFailure(failure));
+            verdicts.failPendingDial(self, row, failure);
             return;
         },
     };
@@ -538,7 +519,7 @@ fn retryOrFailResidentDial(
     const verdict: dial_retry.DialOutcome =
         if (!transient or !deadline_leaves_room) .permanent else .exhausted;
     reportDialOutcome(self, verdict, row.dial_attempt);
-    verdicts.failPendingOpenFailure(self, row, .fromDialFailure(failure));
+    verdicts.failPendingDial(self, row, failure);
     return .decided;
 }
 

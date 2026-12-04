@@ -287,10 +287,10 @@ impl Host {
 	}
 
 	/// Enliven a complete sturdyref without naming a session (ADR-0007): the
-	/// host enlivens it over a live session it already dialed to that peer, or
-	/// dials one itself through this host's own DIAL action and finishes when
-	/// the dial reports. [`Session::enliven`] is the narrower verb: it never
-	/// dials, and refuses a sturdyref for another peer. Each returned occurrence
+	/// Host selects an open session, joins a matching staged dial, or queues a
+	/// DIAL action. An unmatched handshake or competing route plan returns
+	/// would-block before allocating a vow. [`Session::enliven`] always uses that
+	/// session and checks the peer. Each returned occurrence
 	/// releases its application retain on final drop.
 	pub async fn enliven(&self, sturdyref: &str) -> Result<Ref> {
 		self.enliven_inner(sturdyref, None).await

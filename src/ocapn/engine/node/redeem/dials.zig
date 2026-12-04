@@ -20,7 +20,9 @@ const BreakCause = @import("foundation").break_cause.BreakCause;
 const PeerHandle = @import("../../peer_handle.zig").PeerHandle;
 
 pub const PendingId = u64;
+pub const OpeningRoute = struct { ticket: PendingId, index: usize };
 pub const PendingDialView = struct {
+    route: OpeningRoute,
     locator: model.PeerLocator,
     /// Session that supplied the oldest remaining give. A shared dial may
     /// serve several introducing sessions. This is one source for realizing
@@ -29,6 +31,7 @@ pub const PendingDialView = struct {
     introducer: ?PeerHandle = null,
     demanded_partner_key: ?crypto.PeerKey = null,
     authenticated_partner_required: bool = false,
+    opening_peer: ?PeerHandle = null,
 };
 pub const ExporterCompletion = enum { dialed, selected };
 pub const Failure = union(enum) { retry, waiting, exhausted: BreakCause, stale };
@@ -55,6 +58,9 @@ pub const Dialing = struct {
     /// is encoded only if that session still needs discovered route advice.
     exporter_locator: ?model.PeerLocator = null,
     attempts: attempts.State = .{},
+    /// One tentative session per issued route. A peer handle names its
+    /// generation, and the association retires with the pending dial.
+    opening_sessions: [model.route_bundle.max_route_list_count]?PeerHandle = @splat(null),
     /// A non-redeem owner joined or originated this dial.
     application_owned: bool = false,
     /// Host closure sealed this row against later delivery.
@@ -101,21 +107,42 @@ pub fn deinit(self: *Node) void {
 }
 
 pub fn pendingDial(self: *const Node, pending: PendingId, route_index: usize) ?PendingDialView {
-    const row = self.redeems.dials.pending.get(pending) orelse return null;
-    const entry = switch (row) {
-        .dialing => |dialing| dialing,
+    return dialView(self, pending, route_index, false);
+}
+
+fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime issued: bool) ?PendingDialView {
+    const row = self.redeems.dials.pending.getPtr(pending) orelse return null;
+    const entry = switch (row.*) {
+        .dialing => |*dialing| dialing,
         .retiring => return null,
     };
-    if (entry.cancel_requested or route_index >= entry.plan.paths.len or
-        !entry.attempts.admitsReport(route_index)) return null;
+    if (entry.cancel_requested or route_index >= entry.plan.paths.len) return null;
+    const eligible = if (issued) entry.attempts.acceptsCompletion(route_index) else entry.attempts.admitsReport(route_index);
+    if (!eligible) return null;
     const locator = entry.plan.view(route_index);
     const identity_required = entry.plan.pathRequiresIdentity(route_index);
     return .{
+        .route = .{ .ticket = pending, .index = route_index },
         .locator = locator,
         .introducer = if (entry.waiters.items.len == 0) null else redeem.recipientPeer(entry.waiters.items[0].dest),
         .demanded_partner_key = demandedPartnerKeyForPath(self, entry.plan, route_index),
         .authenticated_partner_required = identity_required,
+        .opening_peer = entry.opening_sessions[route_index],
     };
+}
+
+/// A report can commit only after an executor takes the route.
+pub fn pendingDialForCompletion(self: *const Node, pending: PendingId, route_index: usize) ?PendingDialView {
+    return dialView(self, pending, route_index, true);
+}
+
+/// An issued route can own one retained opening session at a time.
+pub fn pendingDialForOpen(self: *const Node, pending: PendingId, route_index: usize) ?PendingDialView {
+    const view = pendingDialForCompletion(self, pending, route_index) orelse return null;
+    if (view.opening_peer) |peer| {
+        if (self.peers.contains(peer)) return null;
+    }
+    return view;
 }
 
 /// Commit delivery of one dial effect to an external executor.
@@ -197,6 +224,24 @@ pub fn requestCancellations(self: *Node) CancellationIterator {
 
 pub fn count(self: *const Node) usize {
     return self.redeems.dials.pending.count();
+}
+
+/// Bound the cancellation effects owed even after the last caller detaches.
+pub fn cancellationCapacity(self: *const Node) usize {
+    return count(self) * attempts.parallel_identity_limit;
+}
+
+/// Whether an executor still owns an issued dial or its cancellation.
+pub fn hasInFlightDialEffect(self: *const Node) bool {
+    var pending = self.redeems.dials.pending.valueIterator();
+    while (pending.next()) |row| {
+        const flights = switch (row.*) {
+            .dialing => |dialing| dialing.attempts.in_flight,
+            .retiring => |retiring| retiring,
+        };
+        if (flights != 0) return true;
+    }
+    return false;
 }
 
 /// Remove one Host-owned inline give waiter whose introducing session died.
@@ -560,6 +605,22 @@ pub fn failed(self: *Node, pending: PendingId, route_index: usize, failure: Rout
 }
 
 /// Evict every canonical identity row naming a dead exporter session.
+pub fn retireExporterSelection(self: *Node, peer_handle: PeerHandle) void {
+    const slot = self.peers.getPtr(peer_handle) orelse unreachable;
+    slot.exporter_selection_retired = true;
+}
+
+/// Retire a stale identity row on lookup. Session closure remains O(1) even
+/// when many identities are cached across the Node.
+pub fn cachedExporter(self: *Node, identity: []const u8) ?PeerHandle {
+    const cache = &self.redeems.dials.exporters;
+    const peer = cache.get(identity) orelse return null;
+    if (!self.peers.get(peer).?.exporter_selection_retired) return peer;
+    const removed = cache.fetchRemove(identity) orelse unreachable;
+    self.allocator.free(removed.key);
+    return null;
+}
+
 pub fn evictExporterCache(self: *Node, peer_handle: PeerHandle) void {
     var it = self.redeems.dials.exporters.iterator();
     while (it.next()) |entry| {

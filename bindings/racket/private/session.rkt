@@ -42,6 +42,7 @@
          "promise.rkt"
          "gc.rkt"
          "locator.rkt"
+         (only-in "transport.rkt" byte-connector?)
          "session/state.rkt"
          "session/outbound.rkt"
          "session/write.rkt")
@@ -493,9 +494,9 @@
     (lambda () (release-vow-from-host! m v)))
   (classify-vow-capability! v who subject))
 
-;; Enliven a complete sturdyref against the host: select a live session this
-;; host already dialed to the sturdyref's peer, or stage a dial and settle
-;; over the opened session. The blocking wait is host-scoped: the vow
+;; The Host selects an open session, joins a matching staged dial, or queues
+;; a dial. An unmatched handshake or competing route plan reports would-block
+;; before allocating a vow. The blocking wait is host-scoped: the vow
 ;; belongs to no session (its row's home is #f, and no session's teardown
 ;; sweeps it), the initial drain runs a staged dial in this thread, the
 ;; dialed exporter serves itself on its own thread (`run-dial!`), and this
@@ -509,7 +510,8 @@
   (when (unbox (host-released? m))
     (raise-glowcap 'host-enliven ERR-CLOSED "host released"))
   (define version-id (and captp-version (captp-version-id captp-version)))
-  (when connector (host-register-connector! m connector))
+  (when (and connector (not (byte-connector? connector)))
+    (raise-argument-error 'host-enliven "byte-connector?" connector))
   (define sturdyref-bytes (string->bytes/utf-8 sturdyref))
   (define v
     (call-with-host m
@@ -523,6 +525,7 @@
                (host-ptr m) (pin-immobile sturdyref-bytes)
                (bytes-length sturdyref-bytes))))
         (check/host rc)
+        (when connector (host-register-connector! m connector))
         (adopt-minted-vow! m #f id #f #f))))
   (await-host-capability m v 'host-enliven (format "enliven ~s" sturdyref)))
 
@@ -531,7 +534,8 @@
 (define (host-fetch-at m locator name #:connector [connector #f])
   (when (unbox (host-released? m))
     (raise-glowcap 'host-fetch-at ERR-CLOSED "host released"))
-  (when connector (host-register-connector! m connector))
+  (when (and connector (not (byte-connector? connector)))
+    (raise-argument-error 'host-fetch-at "byte-connector?" connector))
   (define name-bytes (string->bytes/utf-8 name))
   (define v
     (call-with-locator-view
@@ -543,6 +547,7 @@
              (glowcap_host_fetch_at
               (host-ptr m) view (pin-immobile name-bytes) (bytes-length name-bytes)))
            (check/host rc)
+           (when connector (host-register-connector! m connector))
            (adopt-minted-vow! m #f id #f #f))))))
   (await-host-capability m v 'host-fetch-at (format "publication ~s" name)))
 

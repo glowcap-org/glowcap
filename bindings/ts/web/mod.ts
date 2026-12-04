@@ -258,6 +258,7 @@ function browserConnectors(
 						? request.handshakeTimeoutMs + handshakeAllowanceMs
 						: request.handshakeTimeoutMs,
 					verifiedChannelKey,
+					request.pendingDial,
 				),
 				request.signal,
 				(error) => host.recordCallerlessBindingFailure("web.session.cancel.cleanup", error),

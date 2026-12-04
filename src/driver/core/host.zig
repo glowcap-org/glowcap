@@ -164,11 +164,7 @@ pub const Host = struct {
     /// is when duplicate collapse needs it, without retaining bytes the frame
     /// owns.
     peer_by_durable: std.AutoHashMapUnmanaged([crypto.peer_key_bytes]u8, engine.PeerHandle) = .empty,
-    /// Our own dialed `(transport, designator)` → peer handle. Key slices borrow
-    /// the session shell and leave the index before those bytes free. The
-    /// complete locator identity prevents one netlayer from satisfying or
-    /// shadowing another netlayer's dial.
-    dialed_by_target: session_directory.DialTargetMap = .empty,
+    dial_targets: session_directory.DialTargets = .{},
     /// Runtime provider occupancy and complete session semantics. Built-in keys
     /// borrow `model.transport.Known`'s static symbol. Extension keys are
     /// Host-owned copies. One row per symbol makes routing authority unique.
@@ -223,9 +219,11 @@ pub const Host = struct {
     /// ADR-0007). Each row holds the vow id minted for the caller *before*
     /// any session exists, so the outcome reaches an embedder that only
     /// drains actions. The sturdyref is owned here because it must outlive the
-    /// call that asked. The ticket index makes settlement proportional to the
-    /// callers sharing that dial. Each group stores its first row inline.
+    /// call that asked. Each ticket group settles only its own callers.
     pending_enlivens: enliven_mod.PendingEnlivenMap = .empty,
+    /// Route public vow release to its ticket group.
+    pending_enliven_vows: std.AutoHashMapUnmanaged(u64, engine.Node.PendingId) = .empty,
+    pending_enliven_sessions: enliven_mod.parking.SessionMap = .empty,
     enliven_groups: @import("enliven/group.zig").Map = .empty,
     /// Total parked rows. The map's own count is ticket groups. Keeping this
     /// scalar makes action reservation and close admission O(1).
@@ -440,7 +438,6 @@ pub const Host = struct {
     pub const unindexSession = sessions_mod.unindexSession;
     const liveIndexedSession = sessions_mod.liveIndexedSession;
     pub const dialedSessionFor = sessions_mod.dialedSessionFor;
-    const helloAndEnroll = sessions_mod.helloAndEnroll;
     pub const releaseSession = sessions_mod.releaseSession;
     pub const sessionPublish = sessions_mod.publish;
     pub const sessionPublishHosted = sessions_mod.publishHosted;
@@ -523,6 +520,7 @@ pub const Host = struct {
     pub const exporterDialed = handoff_mod.exporterDialed;
     pub const completeSelectedExporter = handoff_mod.completeSelectedExporter;
     pub const dialFailed = handoff_mod.dialFailed;
+    pub const dialFailedWithZigError = handoff_mod.dialFailedWithZigError;
     pub const dialCancelled = handoff_mod.dialCancelled;
     pub const provideGiftId = handoff_mod.provideGiftId;
     pub const giftIdFailed = handoff_mod.giftIdFailed;
@@ -537,16 +535,11 @@ pub const Host = struct {
     pub const enlivenCapability = enliven_mod.enlivenCapability;
     pub const enlivenSessionUri = enliven_mod.enlivenSessionUri;
     pub const enlivenSelectOrDial = enliven_mod.enlivenSelectOrDial;
+    pub const concreteEnlivenSession = enliven_mod.concreteEnlivenSession;
     pub const authenticatedSessionForKey = enliven_mod.authenticatedSessionForKey;
     pub const enlivenUri = enliven_mod.enlivenUri;
     pub const enlivenUriForVersion = enliven_mod.enlivenUriForVersion;
     pub const enlivenWithPolicy = enliven_mod.enlivenWithPolicy;
-    const matchSturdyrefPeer = enliven_mod.matchSturdyrefPeer;
-    const freeParkedEnliven = enliven_mod.freeParkedEnliven;
-    const failParkedEnliven = enliven_mod.failParkedEnliven;
-    const continueParkedEnliven = enliven_mod.continueParkedEnliven;
-    const settleParkedEnlivens = enliven_mod.settleParkedEnlivens;
-    const cancelParkedEnlivens = enliven_mod.cancelParkedEnlivens;
 
     /// Connection-facing session control stays with the byte-fed shell owner.
     pub const breakFarVows = host_session.breakFarVows;

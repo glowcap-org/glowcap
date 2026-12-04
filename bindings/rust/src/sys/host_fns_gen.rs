@@ -83,6 +83,12 @@ unsafe extern "C" {
 		locator: *const GlowcapLocatorView,
 		out_session: *mut *mut GlowcapHostSession,
 	) -> c_int;
+	pub fn glowcap_host_session_open_pending_dial(
+		host: *mut GlowcapHost,
+		ticket: u64,
+		route_index: usize,
+		out_session: *mut *mut GlowcapHostSession,
+	) -> c_int;
 	pub fn glowcap_host_session_open_accepted(
 		host: *mut GlowcapHost,
 		transport: *const c_uchar,

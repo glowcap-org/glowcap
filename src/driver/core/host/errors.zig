@@ -70,7 +70,9 @@ pub const HostError = error{
     /// dropped, not mis-sent (the node's fail-closed contract).
     CapabilityRouteUnavailable,
     /// `partnerIdentity` was asked for an identity the partner has not sent
-    /// yet: its `op:start-session` has not arrived with a key.
+    /// yet: its `op:start-session` has not arrived with a key. Select-or-dial
+    /// enlivenment returns it while a dialed session to the peer is still
+    /// handshaking and no pending dial serves the locator.
     HandshakeIncomplete,
     /// `partnerIdentity` was asked on a session opened with
     /// `Options.verify_partner` off. Nothing about the partner was proved, so

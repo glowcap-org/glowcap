@@ -178,7 +178,7 @@
 (define (relay-connector)
   (make-byte-connector
    (list TRANSPORT-KEYED-RELAY TRANSPORT-NOISE-RELAY)
-   (lambda (m loc handshake-timeout-ms _introducer)
+   (lambda (m loc handshake-timeout-ms _introducer pending-dial)
      (define route (locator-relay-route loc))
      (unless route
        (raise-glowcap 'relay-connector ERR-INVALID-ARGUMENT
@@ -187,6 +187,7 @@
       m loc
       (ws-transport (relay-dial-url route (locator-designator loc)))
       #:verified-channel-key #f
+      #:pending-dial pending-dial
       #:handshake-timeout-ms handshake-timeout-ms))))
 
 (module+ test

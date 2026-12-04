@@ -22,6 +22,7 @@ import {
 	OK,
 } from "@glowcap/abi";
 import { encodeArgs } from "../abi_value.ts";
+import { describeThrown } from "../cleanup.ts";
 import { Context, type FailureEvent, recordCallerlessFailure, releaseContext, retainContext } from "../context.ts";
 import { checkHost, GlowcapError, hostLastError, retainSecondaryFailure } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
@@ -146,6 +147,9 @@ export abstract class HostState {
 		readonly controller: AbortController;
 		readonly promise: Promise<void>;
 	}> = new Map();
+	// Terminal Host close joins CANCEL_DIAL coordinators. A session's drain
+	// barrier cannot join them: the worker being cancelled may use that barrier.
+	protected _dialCancellations?: Set<Promise<void>>;
 	// Action drains may await transport I/O after popping FFI actions. Keep
 	// every admitted drain under Host teardown so none can resume after FFI
 	// Host storage is released.
@@ -373,9 +377,8 @@ export abstract class HostState {
 			scope: "host",
 			scopeId: this._diagnosticId,
 			operation,
-			primaryName: error instanceof Error ? error.name : "ThrownValue",
 			primaryResult: INTERNAL,
-			primaryMessage: error instanceof Error ? error.message : String(error),
+			...describeThrown(error),
 		});
 	}
 
@@ -387,9 +390,8 @@ export abstract class HostState {
 			scope: "host",
 			scopeId: this._diagnosticId,
 			operation,
-			primaryName: error instanceof Error ? error.name : "ThrownValue",
 			primaryResult: INTERNAL,
-			primaryMessage: error instanceof Error ? error.message : String(error),
+			...describeThrown(error),
 		});
 	}
 
@@ -444,19 +446,28 @@ export abstract class HostState {
 		return retained;
 	}
 
-	/** Execute one core-issued dial cancellation and acknowledge physical
-	 * retirement only after its task can no longer touch the Host. */
+	/** A dial can drain its own CANCEL_DIAL during the handshake. Start its
+	 * cancellation independently, and acknowledge it after the worker retires. */
+	startDialCancellation(ticket: bigint, routeIndex: bigint): void {
+		const cancellations = this._dialCancellations ??= new Set();
+		// Register before abort notifies connector code that can re-enter the Host.
+		const cancellation = Promise.resolve().then(() => this.cancelDialTask(ticket, routeIndex))
+			.catch((error) => this.recordBackgroundFailure(error)).finally(() => {
+				cancellations.delete(cancellation);
+			});
+		cancellations.add(cancellation);
+	}
+
 	async cancelDialTask(ticket: bigint, routeIndex: bigint): Promise<void> {
-		const key = `${ticket}:${routeIndex}`;
-		const task = this._dialTasks.get(key);
+		const task = this._dialTasks.get(`${ticket}:${routeIndex}`);
 		if (task != null) {
 			task.controller.abort();
 			await task.promise;
 		}
 		if (this._raw !== NULL) {
 			checkHost(hostS.glowcap_host_dial_cancelled(this._raw, ticket, routeIndex));
-			// Retiring a pending dial is close-relevant pending work.
 			this.signalCloseActivity();
+			this.scheduleKick();
 		}
 	}
 
