@@ -32,6 +32,12 @@ pub fn unpublish(self: *HostRuntime, name: []const u8) !void {
 
 /// Resolve the sturdyref's peer to its live session or dial it, then enliven
 /// under the same complete-peer check every enliven path shares.
+/// An issued dial is joined under `Options.settle`. A timeout detaches this
+/// wait while the shared dial and its other waiters remain live.
+/// `SessionAwaitingDispatch` means the selected session's accept owner must
+/// publish its roots and call `attendSession` before the caller retries.
+/// A session known to be unattended is refused before admitting the fetch.
+/// A shared dial can select one later, after work has already been admitted.
 pub fn enliven(self: *HostRuntime, sturdy: model.SturdyRef) !driver_core.Capability {
     self.enterDriver();
     defer self.leaveDriver();
@@ -69,7 +75,7 @@ fn prepareEnlivenPeer(self: *HostRuntime, peer: model.PeerLocator) !void {
     // Only a live exporter or a pending dial can serve this call.
     if (try self.core.node.existingConcreteRoute(peer)) |route| switch (route) {
         .pending => return,
-        .open => |handle| if (self.core.sessions.get(handle)) |session| {
+        .open => |handle| if (self.core.sessionForPeer(handle)) |session| {
             if (session.lifecyclePhase() == .active and session.sessionOpen())
                 return requireAttended(self, handle);
         },

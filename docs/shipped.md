@@ -97,8 +97,12 @@ listening, and events through one transport-independent ABI.
   TypeScript async handlers can return capabilities through the owning-thread
   resolver API, including capabilities nested in data.
 - **Persistent references.** A sturdyref is a durable peer locator plus a swiss number. Enlivening one checks the
-  whole peer locator before any traffic and refuses a mismatched peer or an accepted plain-TCP assertion. Repeated
+  whole peer locator before sending the swiss number and refuses a mismatched peer or an accepted plain-TCP assertion. Repeated
   enlivening on a session shares one import.
+  Zig's blocking enlivenment joins an issued dial and returns a callable
+  capability from its selected fetch peer. See the
+  [blocking wait contract](boundaries.md#runtime-and-scale) for timeout and
+  accept-dispatch behavior.
 - **Multi-home peers.** An `id` locator names a peer's durable key and lists routes that must prove it. Redeem races
   two proved routes in order and keeps the first. An `id` locator requires `glowcap-next` with
   `multi_location`, and a Host-level `id` sturdyref also requires Host opt-in.
