@@ -239,13 +239,21 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(
             [argv[6:] for argv, _ in recorder.calls],
             [
-                ["loam-browser-build", "rooms-web-build"],
+                ["rooms-web-build"],
                 ["rooms-archive-build", "rooms-session-build", "iroh-abi"],
                 ["rooms-web-proofs", "-Drooms-web-proof-shard=1/4"],
                 ["rooms-web-proofs", "-Drooms-web-proof-shard=2/4"],
                 ["infrastructure-check"],
             ],
         )
+
+    def test_loam_browser_preparation_runs_only_with_its_proof(self):
+        browser = next(group for group in GROUPS.GROUPS if group.name == "browser")
+        phases = [
+            name for name, gates in browser.phases.items() if any("loam-browser-build" in cmd for _, cmd in gates)
+        ]
+        self.assertEqual(phases, ["browser"])
+        self.assertIn(("gate", "zig build loam-browser-test"), browser.phases["browser"])
 
     def test_malformed_calls_run_and_record_nothing(self):
         recorder = Recorder()
