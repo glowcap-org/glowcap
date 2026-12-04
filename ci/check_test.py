@@ -16,7 +16,7 @@ import sys
 import unittest
 
 from report_test import PASS, report_run
-from workflows import ROOT, WORKFLOWS, jobs, selected, step, text, workflow
+from workflows import ROOT, WORKFLOWS, jobs, selected, step, text, value, workflow
 
 CHECK = ".github/workflows/check.yml"
 GROUP = ".github/workflows/check-group.yml"
@@ -69,10 +69,14 @@ class EventsTest(unittest.TestCase):
         ]:
             context = {"event_name": event, "base_ref": base, "event": {"inputs": {"suite": "check"}}}
             with self.subTest(event=event, base=base):
-                self.assertEqual(tuple(selected(found[name].get("if"), context) for name in SUITE_JOBS), expected)
+                planned = {"needs": {"plan": {"outputs": {"scope": "full"}}}}
+                self.assertEqual(
+                    tuple(selected(found[name].get("if"), context, context=planned) for name in SUITE_JOBS), expected
+                )
         fuzz = {"event_name": "workflow_dispatch", "event": {"inputs": {"suite": "fuzz"}}}
         self.assertEqual(
-            tuple(selected(found[name].get("if"), fuzz) for name in SUITE_JOBS), (False, False, False, True)
+            tuple(selected(found[name].get("if"), fuzz, context={"needs": {}}) for name in SUITE_JOBS),
+            (False, False, False, True),
         )
         group = workflow(CHECK)["concurrency"]["group"]
         self.assertIn("${{ github.event.inputs.suite || 'check' }}", group, "a fuzz run cancels no check run")
@@ -90,15 +94,66 @@ class EventsTest(unittest.TestCase):
             with self.subTest(workflow=path):
                 self.assertEqual(workflow(path)["on"]["push"]["branches"], ["dev"])
 
+    def test_draft_events_and_scopes_control_qualification(self):
+        events = workflow(CHECK)["on"]["pull_request"]["types"]
+        self.assertCountEqual(
+            events, ["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft", "edited"]
+        )
+        found = jobs(CHECK)
+        self.assertEqual(found["macos-runtime"]["needs"], "plan")
+        for scope, macos, check in (
+            ("full", True, "gates"),
+            ("development", True, "dev-gates"),
+            ("source", False, "dev-gates"),
+            ("draft", False, "draft-checks"),
+        ):
+            with self.subTest(scope=scope):
+                planned = {"needs": {"plan": {"outputs": {"scope": scope}}}}
+                self.assertEqual(selected(found["macos-runtime"]["if"], context=planned), macos)
+                self.assertEqual(value(found["gates"]["name"], context=planned), check)
+                self.assertEqual(value(found["macos-runtime"]["name"]), "macos-runtime")
+
+    def test_retarget_uses_the_pr_group_and_metadata_edits_cannot_replace_its_checks(self):
+        found = jobs(CHECK)
+        key = workflow(CHECK)["concurrency"]["group"]
+
+        def event(action, changes, attempt="1"):
+            return {
+                "workflow": "check",
+                "event_name": "pull_request",
+                "run_id": "100",
+                "run_attempt": attempt,
+                "event": {"action": action, "changes": changes, "pull_request": {"number": 7}},
+            }
+
+        def group_name(context):
+            return re.sub(r"\$\{\{.*?\}\}", lambda expression: str(value(expression[0], context)), key)
+
+        retarget = event("edited", {"base": {"ref": {"from": "previous"}}})
+        metadata = event("edited", {"title": {"from": "previous"}})
+        self.assertEqual(group_name(retarget), group_name(event("synchronize", {})))
+        self.assertNotEqual(group_name(retarget), group_name(metadata))
+        ready = event("ready_for_review", {})
+        stale_retry = event("opened", {}, attempt="2")
+        self.assertEqual(group_name(ready), group_name(retarget))
+        self.assertNotEqual(group_name(ready), group_name(stale_retry))
+        self.assertTrue(selected(found["plan"]["if"], stale_retry))
+        for name in ("plan", "workflows", "dependencies", "gates"):
+            self.assertTrue(selected(found[name]["if"], retarget), name)
+            self.assertFalse(selected(found[name]["if"], metadata), name)
+        self.assertEqual(value(found["gates"]["name"], metadata, context={"needs": {}}), "metadata-edit")
+        self.assertEqual(value(found["macos-runtime"]["name"], metadata), "metadata-edit-macos")
+
     def test_the_aggregate_requires_every_validation_job(self):
         found = jobs(CHECK)
         aggregate = found["gates"]
         for event in ("push", "pull_request", "schedule", "workflow_dispatch"):
             context = {"event_name": event, "ref": "refs/heads/dev", "event": {"inputs": {"suite": "check"}}}
+            planned = {"needs": PASS}
             running = [
                 name
                 for name, job in found.items()
-                if name not in ("gates", "scheduled-fuzz") and selected(job.get("if"), context)
+                if name not in ("gates", "scheduled-fuzz") and selected(job.get("if"), context, context=planned)
             ]
             with self.subTest(event=event):
                 self.assertCountEqual(aggregate["needs"], running)
@@ -139,10 +194,10 @@ class EventsTest(unittest.TestCase):
             self.assertEqual(selected(found["readonly"].get("if"), context), not trusted)
         self.assertEqual(found["trusted"]["permissions"]["packages"], "write")
         self.assertEqual(found["readonly"]["permissions"]["packages"], "read")
-        for value in ("", "yes", "TRUE"):
-            with self.subTest(publish=value):
+        for publish in ("", "yes", "TRUE"):
+            with self.subTest(publish=publish):
                 refused = subprocess.run(
-                    [sys.executable, "ci/image.py", "prepare", "--publish", value],
+                    [sys.executable, "ci/image.py", "prepare", "--publish", publish],
                     cwd=ROOT,
                     capture_output=True,
                     text=True,
@@ -323,6 +378,13 @@ class TransferTest(unittest.TestCase):
 
 
 class GroupTest(unittest.TestCase):
+    def test_phase_artifacts_keep_each_attempt_readable(self):
+        test = jobs(GROUP)["test"]
+        for name in ("Keep the evidence record", "Keep a fuzzer finding"):
+            artifact = step(test, name)["with"]
+            self.assertTrue(artifact["name"].endswith("-${{ matrix.phase }}-${{ github.run_attempt }}"))
+            self.assertFalse(artifact.get("overwrite", False))
+
     def test_every_job_that_builds_fetches_dependencies_first(self):
         builders = 0
         for path, name, job in every_job():

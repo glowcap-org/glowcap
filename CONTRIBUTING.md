@@ -194,10 +194,8 @@ command each step calls, and how a run selects and builds its groups.
 Workflows call Python commands under `ci/` and `zig build`. Tests for the CI
 commands live in [`ci/`](ci/).
 
-Every pull request runs source checks, Zig tests in Debug and ReleaseSafe,
-process proofs, infrastructure checks, and macOS tests. Pull requests into
-`dev` also run the groups selected by their changed paths. A missed deadline
-fails the check without a retry. Diagnose the stopped attempt before rerunning it,
+Mark a draft pull request ready when you want it to run the checks selected
+for its changes. Diagnose a test deadline failure before rerunning it,
 because a later pass does not explain the failure. Reproduce a phase locally
 with `.agents/skills/work/bin/glowcap-dev python3 ci/gates.py run <phase>`,
 which enters the devcontainer. To run only CI's process checks:

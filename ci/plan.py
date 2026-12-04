@@ -16,27 +16,53 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from groups import GROUP_NAMES, GROUPS, NIGHTLY
 
+FULL = "full"
+DEVELOPMENT = "development"
+DRAFT = "draft"
+SOURCE = "source"
+LINUX_ONLY = {DRAFT, SOURCE}
+PROSE_FILES = {"AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "README.md"}
+PROSE_DIRECTORIES = (".agents/", "bench/", "docs/")
+# The Rooms bot's tests read the guide to check rights and stored failure names.
+ROOMS_BOT_GUIDE = "docs/rooms/bot.md"
+
+
+def is_prose(path):
+    return path != ROOMS_BOT_GUIDE and (
+        path in PROSE_FILES or (path.startswith(PROSE_DIRECTORIES) and path.endswith(".md"))
+    )
+
 
 def select(event_name, ref, event, paths):
-    """Return selected group names and whether full validation is required.
+    """Return group names and the validation scope that owns their result.
 
     Bounded mutation fuzzing runs only in full validation."""
+    pull = event.get("pull_request", {})
+    base = pull.get("base", {}).get("ref")
     # Dev supplies the exact commit's promotion evidence, which main reuses
     # after a fast-forward, so every dev push must run full validation. Keep
     # explicit validation on main full for recovery runs too.
     if (
         event_name in ("schedule", "workflow_dispatch")
         or ref in ("refs/heads/main", "refs/heads/dev")
-        or event.get("pull_request", {}).get("base", {}).get("ref") == "main"
+        or base == "main"
         or paths is None
     ):
-        return list(GROUP_NAMES), True
+        return list(GROUP_NAMES), FULL
+    if event_name == "pull_request":
+        # Drafts get source feedback while ready PRs get the product runners.
+        # Ready for review drives an independent validation run.
+        if pull.get("draft") is True and base:
+            return ["source"], DRAFT
+        changed = [path for path in paths if not is_prose(path)]
+        if not changed:
+            return ["source"], SOURCE
     selected = {"source", "core", "runtime", "tls", "shipped"}
     for path in paths:
         if path.endswith((".md", ".smd")):
             continue
         if path.endswith("/fuzz_test.zig"):
-            return list(GROUP_NAMES), True
+            return list(GROUP_NAMES), FULL
         if path.startswith(("src/loam/", "test/loam/")):
             selected.add("browser")
         elif path.startswith(("bindings/python/", "bindings/racket/")):
@@ -48,9 +74,9 @@ def select(event_name, ref, event, paths):
         else:
             # Build graph, CI, dependencies, and unclassified paths reach
             # everything, the fuzz search included.
-            return list(GROUP_NAMES), True
+            return list(GROUP_NAMES), FULL
     ordered = [name for name in GROUP_NAMES if name in selected and name != "fuzz"]
-    return ordered, False
+    return ordered, DEVELOPMENT
 
 
 def phases(group, event_name, paths):
@@ -68,14 +94,18 @@ def phases(group, event_name, paths):
 
 
 def plan(event_name, ref, event, paths):
-    """Return the selected groups as check.yml's matrix rows, and whether validation is full."""
-    selected, full = select(event_name, ref, event, paths)
-    groups = [
-        {"name": group.name, "phases": phases(group, event_name, paths), "shards": list(range(1, group.shards + 1))}
-        for group in GROUPS
-        if group.name in selected
-    ]
-    return groups, full
+    """Return check.yml's matrix rows and validation scope."""
+    selected, scope = select(event_name, ref, event, paths)
+    groups = []
+    for group in GROUPS:
+        if group.name not in selected:
+            continue
+        if scope in LINUX_ONLY:
+            selected_phases = ["source"]
+        else:
+            selected_phases = phases(group, event_name, paths)
+        groups.append({"name": group.name, "phases": selected_phases, "shards": list(range(1, group.shards + 1))})
+    return groups, scope
 
 
 def changed_paths(event, cwd):
@@ -104,19 +134,18 @@ def changed_paths(event, cwd):
 def main():
     root = Path(__file__).resolve().parents[1]
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    groups, full = plan(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], event, changed_paths(event, root))
+    groups, scope = plan(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], event, changed_paths(event, root))
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        output.write(f"groups={json.dumps(groups)}\nfull={str(full).lower()}\n")
+        output.write(f"groups={json.dumps(groups)}\nscope={scope}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-        summary.write(f"Validation: **{'full' if full else 'development'}**\n\n")
+        summary.write(f"Validation: **{scope}**\n\n")
         summary.write("| Group | Build jobs | Test phases |\n| --- | ---: | --- |\n")
         for group in groups:
             summary.write(f"| {group['name']} | {len(group['shards'])} | {', '.join(group['phases'])} |\n")
-        summary.write("\nmacOS runs separately.\n\n")
-        summary.write(
-            "Full validation reports `gates`, which promotion requires. A development "
-            "run reports `dev-gates` and cannot promote a commit to main.\n"
-        )
+        if scope == DRAFT:
+            summary.write("\nMark this pull request ready for review to run its selected validation.\n")
+        elif scope not in LINUX_ONLY:
+            summary.write("\nmacOS runs separately.\n")
 
 
 if __name__ == "__main__":

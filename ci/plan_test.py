@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -25,45 +26,77 @@ class PlanTest(unittest.TestCase):
             ("pull_request", "refs/pull/7/merge", {"pull_request": {"base": {"ref": "main"}}}),
         ):
             with self.subTest(event=event):
-                self.assertEqual(PLAN.select(event, ref, payload, ["README.md"]), (list(PLAN.GROUP_NAMES), True))
+                self.assertEqual(PLAN.select(event, ref, payload, ["README.md"]), (list(PLAN.GROUP_NAMES), PLAN.FULL))
 
     def test_development_selects_consumers_and_fails_closed(self):
         cases = [
-            (["README.md", "docs/shipped.md"], ["source", "core", "runtime", "tls", "shipped"], False),
-            (["src/loam/core/mod.zig"], ["source", "core", "runtime", "tls", "shipped", "browser"], False),
+            (["README.md", "docs/shipped.md"], ["source"], PLAN.SOURCE),
+            (["src/loam/core/mod.zig"], ["source", "core", "runtime", "tls", "shipped", "browser"], PLAN.DEVELOPMENT),
             (
                 ["bindings/python/glowcap/__init__.py"],
                 ["source", "core", "runtime", "tls", "shipped", "bindings", "interop", "transports"],
-                False,
+                PLAN.DEVELOPMENT,
             ),
             (
                 ["conformance/goblins-peer/peer.rkt"],
                 ["source", "core", "runtime", "tls", "shipped", "interop", "transports"],
-                False,
+                PLAN.DEVELOPMENT,
             ),
-            (["apps/rooms/lib/peer.ts"], DEVELOPMENT, False),
-            (["bindings/rust/src/lib.rs"], DEVELOPMENT, False),
-            (["bindings/proofs/scenario.ts"], DEVELOPMENT, False),
-            (["bindings/ts/host.ts"], DEVELOPMENT, False),
-            (["src/ocapn/session.zig"], DEVELOPMENT, False),
-            (["src/c_abi/shared/archive_pin.zig"], DEVELOPMENT, False),
-            ([".github/workflows/check.yml"], list(PLAN.GROUP_NAMES), True),
-            ([".agents/skills/work/bin/glowcap-dev"], list(PLAN.GROUP_NAMES), True),
-            (["build.zig.zon"], list(PLAN.GROUP_NAMES), True),
-            (["test/driver/fuzz_test.zig"], list(PLAN.GROUP_NAMES), True),
-            (["an-unclassified-file"], list(PLAN.GROUP_NAMES), True),
-            (None, list(PLAN.GROUP_NAMES), True),
-            ([], ["source", "core", "runtime", "tls", "shipped"], False),
+            (["apps/rooms/lib/peer.ts"], DEVELOPMENT, PLAN.DEVELOPMENT),
+            (["bindings/rust/src/lib.rs"], DEVELOPMENT, PLAN.DEVELOPMENT),
+            (["bindings/proofs/scenario.ts"], DEVELOPMENT, PLAN.DEVELOPMENT),
+            (["bindings/ts/host.ts"], DEVELOPMENT, PLAN.DEVELOPMENT),
+            (["src/ocapn/session.zig"], DEVELOPMENT, PLAN.DEVELOPMENT),
+            (["src/c_abi/shared/archive_pin.zig"], DEVELOPMENT, PLAN.DEVELOPMENT),
+            ([".github/workflows/check.yml"], list(PLAN.GROUP_NAMES), PLAN.FULL),
+            ([".agents/skills/work/bin/glowcap-dev"], list(PLAN.GROUP_NAMES), PLAN.FULL),
+            (["build.zig.zon"], list(PLAN.GROUP_NAMES), PLAN.FULL),
+            (["test/driver/fuzz_test.zig"], list(PLAN.GROUP_NAMES), PLAN.FULL),
+            (["an-unclassified-file"], list(PLAN.GROUP_NAMES), PLAN.FULL),
+            (None, list(PLAN.GROUP_NAMES), PLAN.FULL),
+            ([], ["source"], PLAN.SOURCE),
         ]
-        for paths, selected, full in cases:
+        for paths, selected, scope in cases:
             with self.subTest(paths=paths):
-                self.assertEqual(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths), (selected, full))
+                self.assertEqual(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths), (selected, scope))
         self.assertEqual(
             PLAN.select(
                 "pull_request", "refs/pull/7/merge", INTO_DEV, ["src/loam/core/mod.zig", "bindings/rust/src/lib.rs"]
             ),
-            (DEVELOPMENT, False),
+            (DEVELOPMENT, PLAN.DEVELOPMENT),
         )
+
+    def test_prose_and_drafts_only_schedule_source_checks(self):
+        draft = {"pull_request": {"base": {"ref": "topic/parent"}, "draft": True}}
+        ready = {"pull_request": {"base": {"ref": "topic/parent"}, "draft": False}}
+        phase = [{"name": "source", "phases": ["source"], "shards": []}]
+        paths = [".agents/README.md", "docs/shipped.md", "bench/rooms/session-costs.md"]
+        self.assertEqual(PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths), (phase, PLAN.SOURCE))
+        paths = ["apps/rooms/lib/peer.ts"]
+        self.assertEqual(PLAN.plan("pull_request", "refs/pull/7/merge", draft, paths), (phase, PLAN.DRAFT))
+        draft_to_dev = {"pull_request": {"base": {"ref": "dev"}, "draft": True}}
+        self.assertEqual(PLAN.plan("pull_request", "refs/pull/7/merge", draft_to_dev, paths), (phase, PLAN.DRAFT))
+        groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", ready, paths)
+        self.assertEqual(scope, PLAN.DEVELOPMENT)
+        self.assertEqual([group["name"] for group in groups], DEVELOPMENT)
+        for event, candidate_paths in (
+            (draft, None),
+            ({"pull_request": {"base": {"ref": "main"}, "draft": True}}, paths),
+        ):
+            groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", event, candidate_paths)
+            self.assertEqual(scope, PLAN.FULL)
+            self.assertEqual([group["name"] for group in groups], list(PLAN.GROUP_NAMES))
+
+    def test_rooms_bot_docs_that_the_binary_tests_read_keep_product_checks(self):
+        docs = set()
+        for source in (ROOT / "apps/rooms/rust/product/src").rglob("*.rs"):
+            for path in re.findall(r'include_str!\("([^"\n]+\.md)"\)', source.read_text()):
+                docs.add((source.parent / path).resolve().relative_to(ROOT).as_posix())
+        self.assertIn("docs/rooms/bot.md", docs)
+        for path in docs:
+            with self.subTest(path=path):
+                groups, _ = PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, [path])
+                self.assertIn("runtime", groups)
 
     def test_a_change_plans_a_nightly_phase_only_for_its_owners(self):
         ordinary = ["src/ocapn/session.zig"]
@@ -82,8 +115,8 @@ class PlanTest(unittest.TestCase):
             self.assertIn(phase, phases("pull_request", None), "unknown paths run everything")
             for event in ("schedule", "workflow_dispatch"):
                 self.assertIn(phase, phases(event, ordinary))
-        pushed, full = PLAN.plan("push", "refs/heads/dev", {}, ordinary)
-        self.assertTrue(full)
+        pushed, scope = PLAN.plan("push", "refs/heads/dev", {}, ordinary)
+        self.assertEqual(scope, PLAN.FULL)
         self.assertTrue(PLAN.NIGHTLY.keys().isdisjoint(phase for group in pushed for phase in group["phases"]))
         for group in PLAN.GROUPS:
             self.assertTrue(PLAN.phases(group, "push", []), "a group keeps a phase on every run")
@@ -111,7 +144,7 @@ class PlanTest(unittest.TestCase):
             for event in ({"before": base}, {"pull_request": {"base": {"sha": base}}}):
                 paths = PLAN.changed_paths(event, root)
                 self.assertEqual(set(paths), {"source.zig", "README.md", "delete.zig"})
-                self.assertTrue(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths)[1])
+                self.assertEqual(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths)[1], PLAN.FULL)
             for base in ("", "0" * 40, "1" * 40, "--help"):
                 self.assertIsNone(PLAN.changed_paths({"before": base}, root))
 
@@ -144,10 +177,10 @@ class PlanTest(unittest.TestCase):
             event = {"before": before, "pull_request": {"base": {"ref": "dev", "sha": base}}}
             paths = PLAN.changed_paths(event, root)
             self.assertEqual(set(paths), {"README.md", "conformance/goblins-peer/peer.rkt"})
-            groups, full = PLAN.select("pull_request", "refs/pull/7/merge", event, paths)
+            groups, scope = PLAN.select("pull_request", "refs/pull/7/merge", event, paths)
             self.assertIn("interop", groups)
             self.assertIn("transports", groups)
-            self.assertFalse(full)
+            self.assertEqual(scope, PLAN.DEVELOPMENT)
             self.assertEqual(PLAN.changed_paths({"before": before}, root), ["README.md"])
             for metadata in ({}, {"sha": ""}, {"sha": "--help"}, {"sha": "0" * 40}, {"sha": "1" * 40}):
                 with self.subTest(base=metadata):
@@ -177,5 +210,5 @@ class PlanTest(unittest.TestCase):
                     rendered,
                     {"name": group.name, "phases": list(group.phases), "shards": list(range(1, group.shards + 1))},
                 )
-            self.assertEqual(values["full"], "true")
+            self.assertEqual(values["scope"], PLAN.FULL)
             self.assertIn("**full**", (root / "summary").read_text())

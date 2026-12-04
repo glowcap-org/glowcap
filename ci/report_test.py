@@ -12,7 +12,7 @@ from workflows import ROOT
 PASS: dict[str, dict[str, object]] = {
     name: {"result": "success"} for name in ("plan", "image", "linux", "macos-runtime", "workflows", "dependencies")
 }
-PASS["plan"]["outputs"] = {"full": "true"}
+PASS["plan"]["outputs"] = {"scope": "full"}
 
 
 def report_run(needs, *, jobs=(), api_status=0, command="python3 ci/report.py"):
@@ -61,11 +61,30 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, "no dependencies is no validation")
 
     def test_selected_coverage_is_not_full_qualification(self):
-        needs = {**PASS, "plan": {"result": "success", "outputs": {"full": "false"}}}
+        needs = {**PASS, "plan": {"result": "success", "outputs": {"scope": "development"}}}
         result, summary, _ = report_run(needs)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Selected checks passed", summary)
         self.assertNotIn("Full validation", summary)
+
+    def test_linux_only_requires_every_selected_job(self):
+        for scope, label in (("draft", "Draft checks"), ("source", "Source checks")):
+            with self.subTest(scope=scope):
+                needs = {
+                    **PASS,
+                    "plan": {"result": "success", "outputs": {"scope": scope}},
+                    "macos-runtime": {"result": "skipped"},
+                }
+                result, summary, _ = report_run(needs)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"{label} passed", summary)
+                for job in set(needs) - {"plan", "macos-runtime"}:
+                    result, _, _ = report_run({**needs, job: {"result": "skipped"}})
+                    self.assertEqual(result.returncode, 1, job)
+                result, _, _ = report_run({**needs, "macos-runtime": {"result": "cancelled"}})
+                self.assertEqual(result.returncode, 1)
+        result, _, _ = report_run({**PASS, "plan": {"result": "success", "outputs": {"scope": "unknown"}}})
+        self.assertEqual(result.returncode, 1)
 
     def test_job_details_cannot_change_the_qualification_result(self):
         for status, expected in (("success", 0), ("failure", 1)):
