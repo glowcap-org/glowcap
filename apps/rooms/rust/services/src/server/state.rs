@@ -14,7 +14,6 @@ use rooms_application::{
 	room::{inbox::NOTIFY, stewardship::Kind},
 	server::{
 		directory::{Directory, Dropped, Effects, Notice as MemberNotice, Route, Tell},
-		history::Persist,
 		links::Authority,
 		operations::{journal::Journal, operator::revision::Revision},
 		peering::Foreign,
@@ -118,8 +117,8 @@ pub(super) struct State {
 	/// The work queue. A verb reserves its seat here before it commits
 	/// anything that depends on the work happening.
 	pub work: mpsc::Sender<Work>,
-	/// Where kept lines go to be persisted, when the server keeps any.
-	pub history: Option<mpsc::Sender<Persist>>,
+	/// Serializes kept-line writes and the authority writer’s room erases.
+	pub history: Option<mpsc::Sender<super::history::Job>>,
 	report: Report,
 	pub host: Host,
 	pub locator: Locator,
@@ -146,7 +145,7 @@ impl State {
 		listeners: Registry,
 		operations: super::operations::document::Handle,
 		work: mpsc::Sender<Work>,
-		history: Option<mpsc::Sender<Persist>>,
+		history: Option<mpsc::Sender<super::history::Job>>,
 		report: Report,
 		admission: rooms_application::admission::Settings,
 	) -> Self {

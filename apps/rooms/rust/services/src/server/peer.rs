@@ -119,10 +119,7 @@ struct Owners {
 	listener: Option<Rc<Listener>>,
 	/// The document's custody, held by the authority worker while serving.
 	authority: Option<authority::queue::Writer>,
-	history: Option<(
-		history::Backend,
-		mpsc::Receiver<rooms_application::server::history::Persist>,
-	)>,
+	history: Option<(history::Backend, mpsc::Receiver<history::Job>)>,
 	/// The live timeline endpoint, while `trace` is asked.
 	trace: Option<operations::trace::Trace>,
 	operations: Option<operations::document::Writer>,
@@ -396,7 +393,7 @@ async fn assemble(
 	report: Report,
 	mut halt: std::pin::Pin<&mut impl Future<Output = ()>>,
 ) -> Result<Option<(Rc<RefCell<State>>, Vec<Minted>)>, Error> {
-	let server = document::open(config.state.clone()).await?;
+	let mut server = document::open(config.state.clone()).await?;
 	let operations_document = operations::document::read(config.state.clone()).await?;
 	// The endpoint binds before the Host exists, so the tap covers every
 	// session this process ever opens.
@@ -421,16 +418,12 @@ async fn assemble(
 	// Durable room numbering works even when the operator keeps no lines.
 	let (numbering, index, history) = match config.history_directory() {
 		Some(directory) => {
-			let opened = history::open(directory, config.history).await?;
-			let (index, sender) = match opened.history {
-				Some((backend, index)) => {
-					let (sender, receiver) = mpsc::channel(history::QUEUE);
-					owners.history = Some((backend, receiver));
-					(Some(index), Some(sender))
-				}
-				None => (None, None),
-			};
-			(opened.numbering, index, sender)
+			let pending = server.pending_history_delete().map(str::to_owned);
+			let opened = history::open(directory, config.history, pending).await?;
+			server.complete_history_delete().await?;
+			let (sender, receiver) = mpsc::channel(history::QUEUE);
+			owners.history = Some((opened.backend, receiver));
+			(opened.numbering, opened.index, Some(sender))
 		}
 		None => (Default::default(), config.history.then(Index::default), None),
 	};

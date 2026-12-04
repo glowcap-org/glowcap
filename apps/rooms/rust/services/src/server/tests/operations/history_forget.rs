@@ -1,0 +1,193 @@
+//! Operator Forget erases the exact room across retention changes and restart.
+use super::*;
+use crate::server::{
+	document,
+	tests::{config, start_config},
+};
+use rooms_application::{
+	directory::creation::RecoveryKey,
+	room::policy::RoomPolicy,
+	server::{document::Document, history::file_name},
+};
+use rooms_glowcap::client::{
+	Client,
+	directory::Directory,
+	room::{Messages, Room, SubscribeOptions},
+};
+use rooms_platform::HostPlatform;
+use std::path::Path;
+
+struct Peer {
+	running: Running,
+	runtime: glowcap::Runtime,
+	session: Session,
+	client: Client<HostPlatform>,
+	directory: Directory<HostPlatform>,
+}
+
+impl Peer {
+	async fn start(path: &Path, history: bool) -> Self {
+		let mut config = config(
+			path.into(),
+			tcp(),
+			Asked::parse("operator").unwrap(),
+			rooms_application::admission::Settings::defaults(8192, 1),
+		);
+		config.history = history;
+		let running = start_config(config).await;
+		let runtime = runtime().await;
+		let dial = glowcap::parse_locator(&running.location).unwrap();
+		let session = runtime.connect(&dial, ConnectOptions::default()).await.unwrap();
+		let client = Client::new(session.borrowed(), HostPlatform);
+		let directory = Directory::fetch(client.clone()).await.unwrap();
+		Self {
+			running,
+			runtime,
+			session,
+			client,
+			directory,
+		}
+	}
+
+	async fn seat(&self, room: glowcap::Ref) -> (Room<HostPlatform>, Messages) {
+		let (room, mut messages) = Room::subscribe(self.client.clone(), room, "Ada", SubscribeOptions::default())
+			.await
+			.unwrap();
+		// Give the inbox enough time to answer the arrival before posting.
+		messages.next().await.unwrap().unwrap();
+		(room, messages)
+	}
+
+	async fn make(&self, name: &str, key: &RecoveryKey) -> (Room<HostPlatform>, Messages) {
+		let opened = self.directory.open_managed(name, RoomPolicy::Open, key).await.unwrap();
+		self.seat(opened.room).await
+	}
+
+	async fn forget(&self, name: &str) {
+		let op = self.session.fetch(&self.running.capabilities[0].swiss).await.unwrap();
+		assert!(matches!(
+			self.session.send(&op, "forgetRoom", &[name.into()]).await.unwrap(),
+			Argument::Void
+		));
+	}
+
+	async fn stop(self) {
+		self.session.close(PendingWork::Cancel).await.unwrap();
+		self.running.stop.send(()).unwrap();
+		self.running.task.await.unwrap().unwrap();
+		self.runtime.close(PendingWork::Cancel).await.unwrap();
+	}
+}
+
+fn read_document(path: &Path) -> Document {
+	Document::decode(&std::fs::read_to_string(path.join("rooms.json")).unwrap()).unwrap()
+}
+
+fn room_history(root: &Path, key: &RecoveryKey) -> std::path::PathBuf {
+	root.join("history").join(file_name(key.as_str()))
+}
+
+async fn seed(path: &Path, a: &RecoveryKey, b: &RecoveryKey) -> Peer {
+	let peer = Peer::start(path, true).await;
+	for (name, key, text) in [("Garden", a, "garden's kept line"), ("Shed", b, "shed's kept line")] {
+		let (room, _messages) = peer.make(name, key).await;
+		assert!(room.say(text).await.unwrap().is_some());
+	}
+	peer
+}
+
+async fn assert_restored(path: &Path, a: &RecoveryKey) {
+	let peer = Peer::start(path, true).await;
+	assert!(peer.directory.enter("Garden").await.is_err());
+	let (garden, _garden_messages) = peer.make("Garden", a).await;
+	assert!(garden.history().await.unwrap().is_empty());
+	let (shed, _shed_messages) = peer.seat(peer.directory.enter("Shed").await.unwrap()).await;
+	let kept = shed.history().await.unwrap();
+	assert_eq!(kept.len(), 1);
+	assert_eq!(kept[0].text, "shed's kept line");
+	drop(shed);
+	peer.stop().await;
+}
+
+#[tokio::test]
+async fn forget_erases_kept_lines_before_reply_with_history_on_or_off() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		for keep in [true, false] {
+			let root = Scratch::create("forget-history");
+			let a = RecoveryKey::from_entropy([17; 16]);
+			let b = RecoveryKey::from_entropy([18; 16]);
+			let mut peer = seed(&root, &a, &b).await;
+			if !keep {
+				peer.stop().await;
+				assert!(room_history(&root, &a).is_file());
+				peer = Peer::start(&root, false).await;
+			}
+			peer.forget(a.as_str()).await;
+			assert!(!room_history(&root, &a).exists(), "Forget finished the disk erase");
+			assert!(read_document(&root).pending_history_delete.is_none());
+			peer.stop().await;
+			assert_restored(&root, &a).await;
+		}
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn startup_finishes_a_committed_forget_before_or_after_unlink() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		for already_unlinked in [false, true] {
+			let root = Scratch::create("replay-forget");
+			let a = RecoveryKey::from_entropy([27; 16]);
+			let b = RecoveryKey::from_entropy([28; 16]);
+			seed(&root, &a, &b).await.stop().await;
+			let mut state = document::open(Some(root.to_path_buf())).await.unwrap();
+			let next = state.authority.with_room_forgotten(a.as_str()).unwrap().unwrap();
+			state.install_forget(next, a.as_str().to_owned()).await.unwrap();
+			drop(state);
+			if already_unlinked {
+				std::fs::remove_file(room_history(&root, &a)).unwrap();
+			}
+			assert_eq!(read_document(&root).pending_history_delete.as_deref(), Some(a.as_str()));
+
+			let peer = Peer::start(&root, false).await;
+			assert!(!room_history(&root, &a).exists());
+			assert!(room_history(&root, &b).is_file());
+			assert!(read_document(&root).pending_history_delete.is_none());
+			peer.stop().await;
+			assert_restored(&root, &a).await;
+		}
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn a_failed_unlink_leaves_the_committed_room_removal_for_startup() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		let root = Scratch::create("interrupted-history-erase");
+		let a = RecoveryKey::from_entropy([37; 16]);
+		let b = RecoveryKey::from_entropy([38; 16]);
+		seed(&root, &a, &b).await.stop().await;
+		let history = room_history(&root, &a);
+		let saved = root.join("garden.saved");
+		std::fs::rename(&history, &saved).unwrap();
+		std::fs::create_dir(&history).unwrap();
+
+		let Peer {
+			running,
+			runtime,
+			session,
+			..
+		} = Peer::start(&root, false).await;
+		let op = session.fetch(&running.capabilities[0].swiss).await.unwrap();
+		assert!(session.send(&op, "forgetRoom", &[a.as_str().into()]).await.is_err());
+		assert!(running.task.await.unwrap().is_err());
+		let _ = runtime.close(PendingWork::Cancel).await;
+		assert_eq!(read_document(&root).pending_history_delete.as_deref(), Some(a.as_str()));
+
+		std::fs::remove_dir(&history).unwrap();
+		std::fs::rename(&saved, &history).unwrap();
+		assert_restored(&root, &a).await;
+		assert!(read_document(&root).pending_history_delete.is_none());
+	})
+	.await;
+}

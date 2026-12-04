@@ -23,7 +23,6 @@ use rooms_application::{
 				self, Category, MAX_PAGE, ResetScope, SnapshotAsk, inventory::View, page, read_snapshot, rows, verbs,
 			},
 		},
-		rooms::Mutation,
 	},
 };
 use rooms_glowcap::Value;
@@ -257,32 +256,28 @@ fn revoke(state: &State, kind: Kind, name: &str) -> Result<Argument, String> {
 /// the server published for it stops at once, its record goes, and its
 /// name is free. The row answers nothing because there is no row left.
 fn forget(state: &State, name: String) -> Result<Argument, String> {
-	let reserved = history::reserve(state)?;
+	let reserved = history::reserve_worker(state)?;
 	let (prepared, committed) = (name.clone(), name);
-	authority::submit(
+	authority::queue::submit_forget(
 		state.authority_writer.reserve()?,
 		verbs::FORGET_ROOM,
-		move |state| Ok(state.authority.with_room_forgotten(&prepared)?),
-		move |state, _| {
-			let name = committed;
-			// The history slot was reserved before the authority was saved, so
-			// the live room and the lines kept under its key go with no
-			// fallible step left between them and the saved authority.
-			let key = match faces::live_room(&state.rooms, &name) {
+		reserved,
+		move |state| {
+			let key = match faces::live_room(&state.rooms, &prepared) {
 				Some(live) => live.key.clone(),
-				None => rooms::durable_key(&name),
+				None => rooms::durable_key(&prepared),
 			};
-			history::mutate_reserved(state, reserved, |rooms| {
-				let effects = rooms.retire_room(&key, acts::ROOM_REMOVED);
-				let persist = rooms.forget_history(&key);
-				Ok(((), Mutation { effects, persist }))
-			})?;
+			Ok((state.authority.with_room_forgotten(&prepared)?, key))
+		},
+		move |state, key| {
+			let effects = state.rooms.retire_room(key, acts::ROOM_REMOVED);
+			state.rooms.forget_history(key);
+			state.apply_rooms(effects);
 			for kind in [Kind::Room, Kind::Steward, Kind::Manager] {
-				if let Some(token) = state.unpublish(kind, &name) {
-					state.authority_ended(&name, kind, &token);
+				if let Some(token) = state.unpublish(kind, &committed) {
+					state.authority_ended(&committed, kind, &token);
 				}
 			}
-			Ok(Argument::Void)
 		},
 	)
 }

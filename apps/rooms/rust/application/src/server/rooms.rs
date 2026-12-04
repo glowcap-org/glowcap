@@ -123,6 +123,7 @@ pub struct Rooms<C, R> {
 	files: FileStore,
 	history: Option<history::Index>,
 	numbering: LineNumbers,
+	pending_history_delete: Option<RoomKey>,
 	next: u64,
 }
 
@@ -147,6 +148,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			files: FileStore::new(limits),
 			history,
 			numbering,
+			pending_history_delete: None,
 			next: 0,
 		}
 	}
@@ -157,6 +159,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		for room in self.rooms.values_mut() {
 			room.retain_numbering = numbering::publication(&room.key, authority);
 		}
+	}
+
+	/// Keep this room key closed until the previous room's history is erased.
+	pub fn hold_history_delete(&mut self, room: RoomKey) {
+		self.pending_history_delete = Some(room);
+	}
+
+	pub fn release_history_delete(&mut self) {
+		self.pending_history_delete = None;
 	}
 
 	pub fn keeps_history(&self) -> bool {
@@ -259,9 +270,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Forget the lines kept for a room whose name is being freed, so the
 	/// next room under that name starts empty. The key is what history files
 	/// the room under, whether or not the room is live.
-	pub fn forget_history(&mut self, key: &RoomKey) -> Option<history::Persist> {
+	pub fn forget_history(&mut self, key: &RoomKey) {
 		self.numbering.room_live(key);
-		self.history.as_mut()?.forget_room(key.as_str())
+		if let Some(history) = &mut self.history {
+			history.forget_room(key.as_str());
+		}
 	}
 	pub fn room_name(&self, key: &RoomKey) -> Option<&str> {
 		self.rooms.get(key).map(|room| room.name.as_str())

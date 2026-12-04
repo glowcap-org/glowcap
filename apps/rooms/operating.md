@@ -394,9 +394,14 @@ local room, including private rooms. Its page lists every room the server
 owns, including rooms nobody is in, with the links that stand for each. It
 issues and copies the manager and moderator links, revokes either after a
 second confirmation, and **Forget room** removes a room with its members,
-its links, its subject, its kept messages, its name, and its settings. It
-cannot enter a room or kick anyone on its own authority. Peered rooms stay under their source directory, and
-bridged IRC rooms take no manager link and are removed with their bridge.
+its links, its subject, its kept messages, its name, and its settings.
+The server confirms removal after erasing the kept messages, even with
+history off. If the server stops partway through, it finishes the erase
+before accepting connections again.
+
+The operator cannot enter a room or kick anyone on its own authority.
+Peered rooms stay under their source directory. Bridged IRC rooms take no
+manager link and are removed with their bridge.
 
 ## The Operations page
 

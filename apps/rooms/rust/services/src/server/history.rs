@@ -4,7 +4,7 @@
 //! continue from storage whose outcome no longer matches the live index.
 use super::error::Error;
 use rooms_application::server::history::Persist;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 mod file;
 pub(super) use file::{Backend, open};
 
@@ -15,7 +15,12 @@ pub(super) const QUEUE: usize = 1024;
 
 /// A slot in the history writer's queue, taken before any effect commits.
 /// `None` when this server keeps no history.
-pub(super) type Reserved = Option<mpsc::OwnedPermit<Persist>>;
+pub(super) type Reserved = Option<mpsc::OwnedPermit<Job>>;
+
+pub(super) enum Job {
+	Persist(Persist),
+	Erase { room: String, done: oneshot::Sender<()> },
+}
 
 /// Reserve before touching policy, then transfer the effect without another
 /// fallible step. Ordinary room effects cannot carry persistence by type.
@@ -29,12 +34,25 @@ pub(super) fn mutate<T>(
 	>,
 ) -> Result<T, String> {
 	let reserved = reserve(state)?;
-	mutate_reserved(state, reserved, change)
+	let (result, mutation) = change(&mut state.rooms).map_err(|refusal| refusal.reason())?;
+	if let (Some(reserved), Some(persist)) = (reserved, mutation.persist) {
+		reserved.send(Job::Persist(persist));
+	}
+	state.apply_rooms(mutation.effects);
+	Ok(result)
 }
 
 /// Take a slot in the history writer's queue. A full queue answers busy and
 /// an ended writer refuses, both before anything changed.
 pub(super) fn reserve(state: &super::state::State) -> Result<Reserved, String> {
+	if state.rooms.keeps_history() {
+		reserve_worker(state)
+	} else {
+		Ok(None)
+	}
+}
+
+pub(super) fn reserve_worker(state: &super::state::State) -> Result<Reserved, String> {
 	state
 		.history
 		.as_ref()
@@ -47,30 +65,31 @@ pub(super) fn reserve(state: &super::state::State) -> Result<Reserved, String> {
 		.transpose()
 }
 
-/// Apply `change` with a slot already taken, so the persistence effect
-/// transfers without another fallible step. A refusal from `change` drops
-/// the slot unused.
-pub(super) fn mutate_reserved<T>(
-	state: &mut super::state::State,
-	reserved: Reserved,
-	change: impl FnOnce(
-		&mut rooms_application::server::rooms::Rooms<u64, glowcap::Ref>,
-	) -> Result<
-		(T, rooms_application::server::rooms::Mutation<u64, glowcap::Ref>),
-		rooms_application::server::rooms::Refusal,
-	>,
-) -> Result<T, String> {
-	let (result, mutation) = change(&mut state.rooms).map_err(|refusal| refusal.reason())?;
-	if let (Some(reserved), Some(persist)) = (reserved, mutation.persist) {
-		reserved.send(persist);
+/// The room authority writer supplies the slot and holds the room closed
+/// while this erase runs behind every earlier history job.
+pub(super) async fn erase(reserved: Reserved, room: String) -> Result<(), String> {
+	if let Some(reserved) = reserved {
+		let (done, finished) = oneshot::channel();
+		reserved.send(Job::Erase { room, done });
+		finished
+			.await
+			.map_err(|_| "the room history erase requires restart to finish".to_owned())?;
 	}
-	state.apply_rooms(mutation.effects);
-	Ok(result)
+	Ok(())
 }
-pub(super) async fn worker(mut backend: Backend, mut changes: mpsc::Receiver<Persist>) -> Result<(), Error> {
+
+pub(super) async fn worker(mut backend: Backend, mut changes: mpsc::Receiver<Job>) -> Result<(), Error> {
 	while let Some(change) = changes.recv().await {
 		let (held, outcome) = tokio::task::spawn_blocking(move || {
-			let outcome = backend.persist(change);
+			let outcome = match change {
+				Job::Persist(change) => backend.persist(change),
+				Job::Erase { room, done } => backend
+					.erase(&room)
+					.map_err(|cause| ("erase a room's history", cause))
+					.map(|()| {
+						let _ = done.send(());
+					}),
+			};
 			(backend, outcome)
 		})
 		.await

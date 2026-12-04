@@ -163,6 +163,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		subject: Subject,
 		authority: &Authority,
 	) -> Result<Room<C, R>, Refusal> {
+		if self.pending_history_delete.as_ref() == Some(&key) {
+			return Err(Refusal::coded(
+				FailureCode::AdmissionBusy,
+				"the server is removing this room's kept lines",
+			));
+		}
 		let files = self.files.room().map_err(Refusal::plain)?;
 		let kept_next = self
 			.history
