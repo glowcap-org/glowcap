@@ -46,28 +46,80 @@ def cell(value):
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
+def timestamp(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return result if result.tzinfo else None
+
+
+def render_jobs(jobs):
+    lines = []
+    failures = []
+    timings = []
+    unassigned = 0
+    malformed = False
+    for job in jobs:
+        if not isinstance(job, dict):
+            malformed = True
+            continue
+        conclusion = job.get("conclusion")
+        if conclusion in (None, "skipped"):
+            continue
+        name, url = job.get("name"), job.get("html_url")
+        if not isinstance(name, str) or not isinstance(url, str):
+            malformed = True
+            continue
+        link = f"[{cell(name)}]({url})"
+        if conclusion in ("failure", "cancelled", "timed_out"):
+            failures.append(f"- {link}: {conclusion}")
+        if not job.get("runner_id"):
+            if conclusion == "cancelled":
+                unassigned += 1
+            continue
+        start = timestamp(job.get("started_at"))
+        end = timestamp(job.get("completed_at"))
+        if start is None or end is None or start > end:
+            malformed = True
+            continue
+        created = timestamp(job.get("created_at"))
+        if created is None or created > start:
+            malformed |= job.get("created_at") is not None
+            created = None
+        timings.append((created, start, end, link))
+    if failures:
+        lines.extend(["", "### Jobs requiring attention", "", *failures])
+    if unassigned:
+        lines.extend(["", f"Jobs cancelled before runner assignment totaled {unassigned}."])
+    if timings:
+        durations = [(int((end - start).total_seconds()), link) for _, start, end, link in timings]
+        runner_minutes = sum(seconds for seconds, _ in durations) / 60
+        lines.extend(["", f"Completed jobs used {runner_minutes:.1f} runner-minutes in total."])
+        queues = [(start - created).total_seconds() for created, start, _, _ in timings if created is not None]
+        if queues:
+            lines.append(f"Observed queues totaled {sum(queues) / 60:.1f} minutes from job creation to runner start.")
+        first = min(created or start for created, start, _, _ in timings)
+        last = max(end for _, _, end, _ in timings)
+        span = (last - first).total_seconds() / 60
+        lines.append(f"Jobs with measured runner time spanned {span:.1f} minutes in this attempt.")
+        lines.extend(["", "### Longest completed jobs", "", "| Job | Seconds |", "| --- | ---: |"])
+        for seconds, link in sorted(durations, key=lambda item: item[0], reverse=True)[:5]:
+            lines.append(f"| {link} | {seconds} |")
+    if malformed:
+        lines.extend(["", "Job details unavailable for malformed records. Other job details are shown above."])
+    return lines
+
+
 def render(needs, jobs, warning=None):
     passed = qualification(needs)
     label = LABELS.get(scope_of(needs), "Validation")
     lines = [f"## {label} {'passed' if passed else 'failed'}", "", "| Dependency | Result |", "| --- | --- |"]
     for name, need in needs.items():
         lines.append(f"| {name} | {cell(need.get('result', 'missing'))} |")
-    failed = [job for job in jobs if job.get("conclusion") in ("failure", "cancelled", "timed_out")]
-    if failed:
-        lines.extend(["", "### Jobs requiring attention", ""])
-        for job in failed:
-            name = cell(job["name"])
-            lines.append(f"- [{name}]({job['html_url']}): {job['conclusion']}")
-    durations = []
-    for job in jobs:
-        if job.get("started_at") and job.get("completed_at"):
-            start = datetime.fromisoformat(job["started_at"].replace("Z", "+00:00"))
-            end = datetime.fromisoformat(job["completed_at"].replace("Z", "+00:00"))
-            durations.append((int((end - start).total_seconds()), job))
-    if durations:
-        lines.extend(["", "### Longest completed jobs", "", "| Job | Seconds |", "| --- | ---: |"])
-        for seconds, job in sorted(durations, key=lambda item: item[0], reverse=True)[:5]:
-            lines.append(f"| [{cell(job['name'])}]({job['html_url']}) | {seconds} |")
+    lines.extend(render_jobs(jobs))
     if warning:
         lines.extend(["", f"Job details unavailable: {cell(warning)}. Dependency results above remain authoritative."])
     lines.extend(["", "Release archives and container images require the separate release rehearsal.", ""])

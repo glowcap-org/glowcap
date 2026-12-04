@@ -133,14 +133,15 @@ jobs:
           fail-on-severity: low
           comment-summary-in-pr: never
 
-  # Always report the selected validation, including any failed prerequisites.
+  # Report failed prerequisites on active runs. A superseded run already has
+  # a cancellation verdict and needs no aggregate runner.
   gates:
     name: >-
       ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-edit' ||
       needs.plan.outputs.scope == 'full' && 'gates' || needs.plan.outputs.scope == 'draft' && 'draft-checks' || 'dev-gates' }}
     needs: [plan, image, linux, macos-runtime, workflows, dependencies]
     if: >-
-      always() && (
+      !cancelled() && (
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)) ||
       github.event_name == 'schedule' ||
