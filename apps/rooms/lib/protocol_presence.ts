@@ -8,17 +8,26 @@
  * handing over a facet. Nothing a member holds could say whether the room
  * keeps the link previews a line names (`previews`) or relays the typing
  * signal (`typing`). A room bridged to IRC does neither and says so. A native room also advertises
- * `profiles` for member introductions, `retained` for delivery and upload reuse,
- * and `presence-moments` for combining live join, leave, and offline notices.
+ * `profiles` for member introductions, `retained` for delivery and upload reuse, `links` and
+ * `threads` for what a line carries, and `presence-moments` for combining presence notices.
  * The vocabulary is positive and additive: a feature named is carried, one not
  * named is not, and one a client does not know is skipped. A room that never
  * states the fact has not said it lacks anything, and a client keeps every
  * control for existing features. Publishing a profile requires explicit support. */
 export { CARRIES } from "./protocol_data.ts";
-/** Features displayed as room capabilities. The Rust membership client reads
- * `retained` and `presence-moments` for delivery and presence behavior. */
+/** Displayed room capabilities. The Rust membership client reads the wire features. */
 export const ROOM_FEATURES = ["previews", "typing", "profiles"] as const;
 export type RoomFeature = typeof ROOM_FEATURES[number];
+
+/** The room calls `notify("room", "", "typing", nick, on)` when a member
+ * starts or stops typing. The notice carries no text and is never stored. */
+export { TYPING } from "./protocol_data.ts";
+
+/** The room calls `notify("room", text, "offline", ...names)` to mark known
+ * members offline. A room carrying presence moments sends blank text for the
+ * roster snapshot at arrival and display text for a live disconnect. */
+export { OFFLINE } from "./protocol_data.ts";
+export { LEAVE } from "./protocol_data.ts";
 
 /** Both the verb and the tag, like `leave`. `away(reason)` says this
  * membership has stepped away and `away("")` says it is back, and the room

@@ -21,6 +21,7 @@ impl RoomsManagedWorkspace {
 		files: Vec<RoomsBrowserSource>,
 		line: Option<js_sys::JsString>,
 		keep: Vec<u32>,
+		place: Option<js_sys::JsString>,
 	) -> js_sys::Promise {
 		let input = (|| {
 			if files.len() + keep.len() > rooms_application::room::line::MAX_MESSAGE_FILES {
@@ -31,6 +32,7 @@ impl RoomsManagedWorkspace {
 			let conversation = scalar(conversation, 1024)?;
 			let caption = scalar(caption, rooms_application::room::line::MAX_LINE_BYTES)?;
 			let previews = scalar(previews, 16384)?;
+			let place = place.map(|place| scalar(place, 1024)).transpose()?.unwrap_or_default();
 			let upload = line
 				.map(|line| revision(&scalar(line, 20)?).map(Kind::Refile))
 				.transpose()?
@@ -46,7 +48,7 @@ impl RoomsManagedWorkspace {
 				conversation,
 				caption,
 				previews,
-				place: String::new(),
+				place,
 				upload,
 				keep: List::new(keep).ok_or_else(|| RuntimeError::invalid("Too many kept files"))?,
 				files: List::new(descriptions).ok_or_else(|| RuntimeError::invalid("Too many source files"))?,

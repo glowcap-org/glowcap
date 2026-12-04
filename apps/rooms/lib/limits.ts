@@ -64,6 +64,16 @@ export const ROOM_MENTIONS = APPLICATION_DATA.ROOM_MENTIONS;
  * The control characters are the subject, so matching them is intended. */
 // deno-lint-ignore no-control-regex
 const CONTROL_OR_DIRECTION = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/;
+/** Every control or direction character. `replace` restarts a global
+ * expression, so this one is shared. */
+const EACH_CONTROL_OR_DIRECTION = new RegExp(CONTROL_OR_DIRECTION.source, "g");
+
+/** `text` with each control or direction character turned to a space, the
+ * way a title shows a line as plain text. Each such character is one UTF-16
+ * unit, so an index into the result is an index into `text`. */
+export function flattened(text: string): string {
+	return text.replace(EACH_CONTROL_OR_DIRECTION, " ");
+}
 
 /** Why a room will not take a file described this way, or null when it will.
  *

@@ -11,6 +11,7 @@ mod failure;
 mod forms;
 mod history;
 mod js_text;
+mod live;
 mod nickname;
 mod operations_bundle;
 mod server_http;

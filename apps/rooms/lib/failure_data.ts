@@ -109,6 +109,9 @@ export const ACTIVITY_CURSOR_STALE = "activity-cursor-stale";
 export const LIVE_OBJECT_PAUSED = "live-object-paused";
 export const LIVE_OBJECT_GONE = "live-object-gone";
 export const LIVE_CONTROL_REFUSED = "live-control-refused";
+export const THREAD_DRAFTS_FULL = "thread-drafts-full";
+export const THREAD_NOT_OPEN = "thread-not-open";
+export const ACT_REFUSED = "act-refused";
 export const LINK_PREVIEW_INVALID_URL = "link-preview-invalid-url";
 export const LINK_PREVIEW_ADDRESS_BLOCKED = "link-preview-address-blocked";
 export const LINK_PREVIEW_DNS_FAILED = "link-preview-dns-failed";
@@ -121,8 +124,6 @@ export const LINK_PREVIEW_TOO_LARGE = "link-preview-too-large";
 export const LINK_PREVIEW_METADATA_MISSING = "link-preview-metadata-missing";
 export const LINK_PREVIEW_BUSY = "link-preview-busy";
 export const LINK_PREVIEW_FAILED = "link-preview-failed";
-export const THREAD_NOT_OPEN = "thread-not-open";
-export const ACT_REFUSED = "act-refused";
 export const ROOMS_FAILURES = {
 	"rate-limited": {
 		subject: "operation",
@@ -495,6 +496,27 @@ export const ROOMS_FAILURES = {
 		summary: "Whoever shares this turned that down.",
 		action: null,
 	},
+	"thread-drafts-full": {
+		subject: "workspace",
+		retry: "after-state-change",
+		reach: false,
+		summary: "This room is keeping a draft for as many of its threads as it can.",
+		action: "Send or clear a draft in another of its threads, then retry this one.",
+	},
+	"thread-not-open": {
+		subject: "thread",
+		retry: "after-state-change",
+		reach: false,
+		summary: "That thread isn't open in this room right now.",
+		action: "Mention the bot in the main chat. Its answer opens the thread again.",
+	},
+	"act-refused": {
+		subject: "thread",
+		retry: "after-request-change",
+		reach: false,
+		summary: "That act wasn't accepted.",
+		action: "An act goes in a thread, names a known verb, and is never edited.",
+	},
 	"link-preview-invalid-url": {
 		subject: "link-preview",
 		retry: "after-request-change",
@@ -578,20 +600,6 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "Rooms couldn't build that link preview.",
 		action: "Retry once. The link itself is still available.",
-	},
-	"thread-not-open": {
-		subject: "thread",
-		retry: "after-state-change",
-		reach: false,
-		summary: "That thread isn't open in this room right now.",
-		action: "Ask the member who opened the thread to reopen it in the main chat.",
-	},
-	"act-refused": {
-		subject: "thread",
-		retry: "after-request-change",
-		reach: false,
-		summary: "That act wasn't accepted.",
-		action: "An act goes in a thread, names a known verb, and is never edited.",
 	},
 } as const;
 export type RoomsErrorCode = keyof typeof ROOMS_FAILURES;

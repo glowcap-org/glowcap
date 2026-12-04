@@ -94,6 +94,14 @@ export async function managedSharing({ moduleUrl = "/rooms_contract_proofs.js" }
 		if (await restoredUse.publish() !== useLink || await restoredControl.publish() !== controlLink) {
 			throw new Error("restored foreign capability lost its canonical publication home");
 		}
+		// A bot's operator link is kept as its own row. A link the other Host
+		// publishes stands in for one, and saving it again finds it kept.
+		const botLink = await first.publish();
+		const saveBot = await localCustody.prepareSaveBot(botLink);
+		held.push(saveBot);
+		const savedBot = await saveBot.submit();
+		if (savedBot.status !== "committed") throw new Error(`bot save did not commit: ${JSON.stringify(savedBot)}`);
+		if (await localCustody.prepareSaveBot(botLink) !== null) throw new Error("a kept bot link saved twice");
 		await second.close();
 		second.free();
 		second = new binding.RoomsManagedApplication(
@@ -113,6 +121,30 @@ export async function managedSharing({ moduleUrl = "/rooms_contract_proofs.js" }
 		) {
 			throw new Error("cold foreign restoration changed authority or publication home");
 		}
+		// The kept bot link reads back exactly on cold launch, and forgetting it
+		// releases the held link with its row.
+		const keeping = await second.workspace();
+		held.push(keeping);
+		const bots = (await keeping.snapshot()).intent.bots;
+		const botAt = JSON.stringify({ role: "botOperator", key: bots?.[0]?.link });
+		if (bots?.length !== 1 || await keeping.custodyRecipe(botAt) !== botLink) {
+			throw new Error("a kept bot link did not read back exactly on cold launch");
+		}
+		const forgetBot = await keeping.prepareForgetBot(bots[0].id);
+		held.push(forgetBot);
+		const forgotten = await forgetBot.submit();
+		if (forgotten.status !== "committed") {
+			throw new Error(`bot forget did not commit: ${JSON.stringify(forgotten)}`);
+		}
+		if (await keeping.prepareForgetBot(bots[0].id) !== null) throw new Error("a forgotten bot row released twice");
+		if ((await keeping.snapshot()).intent.bots != null) throw new Error("a forgotten bot row stayed");
+		let unread = false;
+		try {
+			await keeping.custodyRecipe(botAt);
+		} catch {
+			unread = true;
+		}
+		if (!unread) throw new Error("a forgotten bot link still reads back");
 		// A broken link is replaced: relink closes the stale session, dials the
 		// saved access again, and the new workspace answers as the old one did.
 		const redialed = await second.relink("foreign", remoteUse);

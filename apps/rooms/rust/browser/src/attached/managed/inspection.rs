@@ -74,6 +74,46 @@ impl RoomsManagedWorkspace {
 			|workspace, selected| async move { workspace.direct_route(selected).await },
 		)
 	}
+	#[wasm_bindgen(js_name = directThreadPublication)]
+	pub fn direct_thread_publication(&self, selected: js_sys::JsString) -> js_sys::Promise {
+		optional_text(
+			&self.driver,
+			&self.workspace,
+			selected,
+			"Invalid direct route coordinate",
+			|workspace, selected| async move { workspace.direct_thread_publication(selected).await },
+		)
+	}
+	#[wasm_bindgen(js_name = roomAuthor)]
+	pub fn room_author(&self, selected: js_sys::JsString) -> js_sys::Promise {
+		optional_text(
+			&self.driver,
+			&self.workspace,
+			selected,
+			"Invalid room seat coordinate",
+			|workspace, selected| async move { workspace.room_author(selected).await },
+		)
+	}
+	/// Read the room's standing thread links, encoded as validated JSON.
+	#[wasm_bindgen(js_name = roomThreadPublications)]
+	pub fn room_thread_publications(&self, selected: js_sys::JsString) -> js_sys::Promise {
+		let selected = match scalar(selected, 256).and_then(|raw| {
+			custody::Coordinate::decode(&raw).map_err(|_| RuntimeError::invalid("Invalid room seat coordinate"))
+		}) {
+			Ok(selected) => selected,
+			Err(error) => return rejected(error),
+		};
+		let workspace = self.workspace.clone();
+		self.driver.submit(0, move |_| async move {
+			let rows = workspace
+				.room_thread_publications(selected)
+				.await
+				.map_err(RuntimeError::from)?;
+			let said = serde_json::to_string(&rows).map_err(|error| RuntimeError::invalid(error.to_string()))?;
+			Ok(JsValue::from_str(&said))
+		})
+	}
+
 	#[wasm_bindgen(js_name = operationsReader)]
 	pub fn operations_reader(&self, selected: js_sys::JsString, kind: Option<js_sys::JsString>) -> js_sys::Promise {
 		let input = (|| {
