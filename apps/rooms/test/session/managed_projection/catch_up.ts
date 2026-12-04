@@ -22,8 +22,8 @@ function presence(at: number, text: string, change: Presence, grouped = true): A
 		},
 	};
 }
-function narrated(f: ReturnType<typeof fixture>): [string, number][] {
-	return store.historyOf(f.page.projection, f.selected().key).filter((item) => item.kind === "sys").map((
+function narrated(f: ReturnType<typeof fixture>, key = f.selected().key): [string, number][] {
+	return store.historyOf(f.page.projection, key).filter((item) => item.kind === "sys").map((
 		item,
 	) => [item.text, item.at]);
 }
@@ -374,6 +374,23 @@ Deno.test("a conversation closed while catching up publishes no roster", () => {
 		store.forgetConv(f.page.projection, key);
 		f.projection.activity({ cursor: "0" }, false);
 		assertEquals(f.page.projection.get().members.has(key), false);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a reopened conversation starts with no roster evidence from the retired one", () => {
+	const f = fixture();
+	try {
+		const key = f.selected().key;
+		f.projection.activity(presence(1, "", { kind: "offline", names: ["Bo", "Cy"] }), true);
+		f.current.intent.conversations = [];
+		f.apply();
+		f.current.intent.conversations = [room()];
+		f.apply();
+		f.projection.activity(presence(2, "Bo joined", { kind: "join", name: "Bo" }), false);
+		assertEquals(narrated(f, key), [["Bo joined.", 2]]);
+		assertEquals([...store.membersOf(f.page.projection, key).keys()], ["Bo"]);
 	} finally {
 		f.close();
 	}

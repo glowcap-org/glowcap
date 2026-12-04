@@ -75,6 +75,11 @@ export class ManagedProjection {
 			page,
 		);
 	}
+	#forgetConversation(key: string): void {
+		this.#rosters.forget(key);
+		this.#lines.endPresenceMoment(key);
+		store.forgetConv(this.#page.projection, key);
+	}
 	#endMembership(conversation: SessionConv, reason: string): void {
 		const projection = this.#page.projection;
 		const before = store.draftFor(projection, conversation.key);
@@ -148,7 +153,7 @@ export class ManagedProjection {
 			projection.set({ sessionEffects: effects });
 		}
 		if (current == null) {
-			for (const row of [...projection.get().convs.values()]) store.forgetConv(projection, row.key);
+			for (const row of [...projection.get().convs.values()]) this.#forgetConversation(row.key);
 			for (const id of [...projection.get().dirs.keys()]) store.forgetDir(projection, id);
 			this.#revision = null;
 			this.#active = undefined;
@@ -186,7 +191,7 @@ export class ManagedProjection {
 		const presented = new Map<string, SessionConv>();
 		for (const row of projection.get().convs.values()) {
 			if (!directories.has(row.dir) || (isSessionConv(row) && !conversations.has(row.persistId))) {
-				store.forgetConv(projection, row.key);
+				this.#forgetConversation(row.key);
 				if (isSessionConv(row)) {
 					this.#identities.delete(row.persistId);
 					this.#session.drafts.retire(row.persistId);
@@ -230,7 +235,7 @@ export class ManagedProjection {
 			const endedSeat = replaced ? previous.seat : previous?.endedSeat;
 			if (existing != null && previous?.conversation !== identity) {
 				selectionReplaced ||= existing.key === selected?.key;
-				store.forgetConv(projection, existing.key);
+				this.#forgetConversation(existing.key);
 				this.#session.drafts.retire(row.id);
 				existing = null;
 			}
