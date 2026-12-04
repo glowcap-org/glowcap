@@ -623,6 +623,10 @@ export { MEMBER_REGISTRATION } from "./protocol_data.ts";
  * stopped typing and `on` is a boolean. It carries no line text and is never
  * stored.
  *
+ * `notify("room", text, "offline", ...names)` marks known members offline.
+ * A native room advertising `presence-moments` sends blank text for the
+ * roster snapshot at arrival and display text for a live disconnect.
+ *
  * `notify("room", reason, "membershipEnded")` says this inbox's membership is
  * over. The reason remains useful line text to an older client.
  *

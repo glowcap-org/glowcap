@@ -27,6 +27,7 @@
 ;; checks below are this language's own. What they check against is the table.
 
 (require "protocol-gen.rkt"
+         "member-name.rkt"
          "../../../_demo/bindings.rkt"
          "../../../../bindings/racket/glowcap-tcp.rkt"
          "../../../../bindings/racket/glowcap-iroh.rkt" ; IROH-REACH-* postures
@@ -73,6 +74,7 @@
   (case type
     [(string) (string? value)]
     [(text) (non-empty-string? value)]
+    [(member-name) (valid-member-name? value)]
     [(natural) (exact-nonnegative-integer? value)]
     [(boolean) (boolean? value)]
     [(reference) (ref? value)]
@@ -126,7 +128,9 @@
          (and (fields-fit? trailing fixed)
               (let ([rest-type (room-tail-rest tail)])
                 (if rest-type
-                    (for/and ([v (in-list more)]) (admits-type? rest-type v))
+                    (and (or (not (eq? rest-type 'member-name))
+                             (<= (length more) MAX-ROOM-OFFLINE))
+                         (for/and ([v (in-list more)]) (admits-type? rest-type v)))
                     (null? more)))))))
 
 ;; One line in the room. `system?` is #t for the room's own announcements (a
@@ -361,7 +365,8 @@
 ;; a watch notification's is.
 (define (inbox-notify! queue ended-box args)
   (define from (if (and (pair? args) (string? (car args))) (car args) "?"))
-  (define text (if (and (pair? args) (pair? (cdr args)) (string? (cadr args))) (cadr args) ""))
+  (define has-text? (and (pair? args) (pair? (cdr args)) (string? (cadr args))))
+  (define text (if has-text? (cadr args) ""))
   (define rest (if (and (pair? args) (pair? (cdr args))) (cddr args) '()))
   (cond
     [(and (pair? rest) (equal? (car rest) MEMBERSHIP-ENDED))
@@ -373,7 +378,7 @@
     [else
      (mailbox-put! queue
                    (message from text (string=? from ROOM-SENDER)
-                            (read-presence from text rest)))]))
+                            (and has-text? (read-presence from text rest))))]))
 
 (define (room-subscribe d the-room nick)
   (define c (directory-session d))
@@ -479,7 +484,7 @@
         (car (field-values f))
         (case (field-type f)
           [(string) ""]
-          [(text) "ada"]
+          [(text member-name) "ada"]
           [(natural) 1]
           [(boolean) #t]
           [(list) '()]
@@ -532,6 +537,14 @@
     ;; is a malformed record here too.
     (check-false (wire-room (list "lobby" 2 "id-5" "annex" "" "local" (void))))
     (check-false (wire-room (list "lobby" 2 "id-6" "local" "" "hearsay" (void)))))
+
+  (test-case "an offline batch refuses invalid names or too many names"
+    (define (marked names) (read-presence ROOM-SENDER "update" (cons "offline" names)))
+    (check-pred presence? (marked (list "Ada, Bo" (make-string 16 #\🦉))))
+    (check-pred presence? (marked (make-list MAX-ROOM-OFFLINE "Ada")))
+    (check-false (marked (make-list (+ MAX-ROOM-OFFLINE 1) "Ada")))
+    (for ([invalid (in-list (list "HERE" (make-string 17 #\🦉) "Ada\u202e"))])
+      (check-false (marked (list "Ada" invalid)))))
 
   (test-case "every presence tail the table declares reads back as presence"
     (for ([t (in-list ROOM-TAILS)] #:when (room-tail-effect t))

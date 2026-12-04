@@ -34,6 +34,12 @@ pub fn generate(gpa: std.mem.Allocator) ![]u8 {
     try writeFieldLists(&out, gpa);
     try writeWatchKinds(&out, gpa);
     try writeRoomTails(&out, gpa);
+    try out.print(gpa, "(provide MAX-MEMBER-NAME-UTF16 MAX-ROOM-OFFLINE RESERVED-MEMBER-NAMES)\n" ++
+        "(define MAX-MEMBER-NAME-UTF16 {d})\n(define MAX-ROOM-OFFLINE {d})\n(define RESERVED-MEMBER-NAMES '(", .{
+        p.member_name.utf16_limit, p.member_name.batch_limit,
+    });
+    for (p.member_name.reserved, 0..) |name, i| try out.print(gpa, "{s}\"{s}\"", .{ if (i == 0) "" else " ", name });
+    try out.appendSlice(gpa, "))\n\n");
     try out.appendSlice(gpa, ";; The text form of a registration id, matched without regard to case.\n(define REGISTRATION-ID-RX #px\"(?i:");
     try p.registration_id.writePattern(&out, gpa);
     try out.appendSlice(gpa, ")\")\n");

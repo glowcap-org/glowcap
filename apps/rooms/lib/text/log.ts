@@ -2,6 +2,12 @@
 // did, a notice somebody sent quietly, and the reports the slash commands say
 // back into the conversation they ran in.
 
+/** The local calendar day the log uses for headings and grouped notices. */
+export function dayKey(at: number): string {
+	const date = new Date(at);
+	return date.getFullYear() + "-" + date.getMonth() + "-" + date.getDate();
+}
+
 /** A `/me` line, drawn as an action instead of speech. */
 export function logActionLine(from: string, text: string): string {
 	return `✻ ${from} ${text}`;

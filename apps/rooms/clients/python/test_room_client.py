@@ -2,6 +2,10 @@ import asyncio
 import pathlib
 import sys
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "_demo"))
 from python_path import add_bindings_path
@@ -65,6 +69,41 @@ class EnterOrOpenTests(unittest.TestCase):
 
 
 class TerminalClientContractTests(unittest.TestCase):
+    def test_a_textless_offline_snapshot_keeps_the_original_member_names(self) -> None:
+        import client
+
+        directory = AsyncMock()
+        directory.list.return_value = SimpleNamespace(rooms=[], next=None)
+        room = Room(object())
+        room._inbox("notify", [ROOM_SENDER, False, "offline", "Ari"])
+        room._inbox("notify", [ROOM_SENDER, "", "offline", "李", "Bo", "Bea"])
+        room._finish()
+        output = StringIO()
+        with (
+            patch.object(client.Directory, "connect", AsyncMock(return_value=directory)),
+            patch.object(client.Room, "subscribe", AsyncMock(return_value=room)),
+            patch.object(room, "leave", AsyncMock()),
+            redirect_stdout(output),
+            self.assertRaisesRegex(RuntimeError, "missing: Ari, bo, 李"),
+        ):
+            asyncio.run(client.run_client("test", "lobby", "Ada", "hello", ["李", "Ari", "bo"]))
+        self.assertIn('[Ada] Offline: "李"', output.getvalue())
+        self.assertIn('[Ada] Offline: "Bo"', output.getvalue())
+        self.assertIn('[Ada] Offline: "Bea"', output.getvalue())
+        self.assertNotIn("Ari", output.getvalue())
+
+    def test_offline_tail_uses_granted_member_names_and_a_bounded_list(self) -> None:
+        def presence(names):
+            args = [ROOM_SENDER, "Roster update", "offline", *names]
+            return _read_presence(args[0], args[1], args)
+
+        valid = ["Ada, Bo", "🦉" * 16]
+        self.assertEqual(presence(valid).names, valid)
+        self.assertIsNotNone(presence(["Ada"] * 256))
+        self.assertIsNone(presence(["Ada"] * 257))
+        for invalid in ("HERE", "🦉" * 17, "Ada\u202e"):
+            self.assertIsNone(presence(["Ada", invalid]))
+
     def test_unread_lines_stop_at_the_named_ceiling(self) -> None:
         room = Room(object())
         for at in range(MAX_UNREAD_LINES):

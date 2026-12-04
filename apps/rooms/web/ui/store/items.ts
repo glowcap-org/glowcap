@@ -232,7 +232,7 @@ export function sysItem(
 	text: string,
 	audience: SysAudience = "here",
 	at = Date.now(),
-): Item {
+): Extract<Item, { kind: "sys" }> {
 	return { kind: "sys", id: projection.allocItemId(), text, at, audience };
 }
 

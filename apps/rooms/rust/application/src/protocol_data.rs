@@ -101,3 +101,7 @@ pub const ROSTER: &str = "roster";
 pub const JOIN: &str = "join";
 pub const OFFLINE: &str = "offline";
 pub const SEAT: &str = "seat";
+
+pub const MAX_MEMBER_NAME_UTF16: usize = 32;
+pub const MAX_ROOM_OFFLINE: usize = 256;
+pub const RESERVED_MEMBER_NAMES: &[&str] = &["here", "room", "channel", "everyone", "all"];

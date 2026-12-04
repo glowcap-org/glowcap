@@ -137,6 +137,47 @@ pub(super) async fn run(
 			.unwrap(),
 		[1, 2, 3, 4]
 	);
+	for (baseline, attempted) in [(false, true), (true, false)] {
+		let carries = |group: bool| {
+			let mut args = vec!["room".into(), "".into(), "carries".into()];
+			if group {
+				args.push("presence-moments".into());
+			}
+			args
+		};
+		host.send(callback, "notify", &carries(baseline)).await.unwrap();
+		let before = owner.activity().cursor();
+		platform.fail_wall.set(true);
+		let refused = host.send(callback, "notify", &carries(attempted)).await;
+		platform.fail_wall.set(false);
+		let failure = refused.unwrap_err();
+		assert!(
+			failure
+				.to_string()
+				.contains(&rooms_runtime::wall_clock::Error::BeforeEpoch.to_string()),
+			"{failure}"
+		);
+		assert_eq!(owner.activity().cursor(), before);
+		let mut noncanonical = carries(attempted);
+		noncanonical[0] = "Bo".into();
+		noncanonical[1] = "Ordinary text".into();
+		host.send(callback, "notify", &noncanonical).await.unwrap();
+		let before = owner.activity().cursor();
+		host.send(
+			callback,
+			"notify",
+			&["room".into(), "Bo joined".into(), "join".into(), "Bo".into()],
+		)
+		.await
+		.unwrap();
+		let cursor = owner.activity().token(before).unwrap();
+		let page: serde_json::Value = serde_json::from_str(&reader.read(&cursor, false).await.unwrap()).unwrap();
+		let data: serde_json::Value = serde_json::from_str(page["data"].as_str().unwrap()).unwrap();
+		assert_eq!(
+			data["notice"]["metadata"]["presenceMoment"].as_bool(),
+			baseline.then_some(true)
+		);
+	}
 	viewer.close(PendingWork::Cancel).await.unwrap();
 	drop((file, reader, remote, fetched, accepted));
 }

@@ -18,7 +18,7 @@ fn disconnect_keeps_offline_presence_but_releases_the_live_seat() {
 	assert!(
 		heard
 			.iter()
-			.any(|notice| matches!(notice, Notice::Offline { names, count: 1 } if names.as_ref() == ["Bob"]))
+			.any(|notice| matches!(notice, Notice::Offline { names, count: 1 } if names.as_ref() == ["Bob"] && !notice.said().is_empty()))
 	);
 	assert_eq!(world.rooms.member_count(&entrance.room), 1);
 	assert!(world.rooms.membership_kind(&entrance.room, bob).is_err());
@@ -27,11 +27,25 @@ fn disconnect_keeps_offline_presence_but_releases_the_live_seat() {
 		capability: "Bob-inbox"
 	}));
 	let arrival = world.join(3, &entrance, "Carol");
-	assert!(
-		notices(&arrival.effects, 3)
-			.iter()
-			.any(|notice| matches!(notice, Notice::Offline { names, count: 2 } if names.as_ref() == ["Bob"]))
-	);
+	assert!(notices(&arrival.effects, 3).iter().any(
+		|notice| matches!(notice, Notice::OfflineRoster(names) if names.as_ref() == ["Bob"] && notice.said().is_empty())
+	));
+}
+
+#[test]
+fn offline_roster_names_do_not_become_a_line_operation() {
+	use crate::room::{
+		inbox::{self, Notice as InboxNotice, metadata::Presence},
+		test_value::ValueEncoder,
+	};
+	let names = ["Alice", crate::room::correlation::TAG, "Bob"];
+	let roster = Notice::OfflineRoster(names.map(String::from).to_vec().into());
+	let wire = wire::arguments(&roster, &mut ValueEncoder).unwrap();
+	let InboxNotice::Line(line) = inbox::read(wire::verb(&roster), &wire).unwrap() else {
+		panic!("the roster must reach the inbox");
+	};
+	assert!(line.text.is_empty());
+	assert!(matches!(line.presence(), Some(Presence::Offline { names: decoded }) if decoded == &names));
 }
 
 #[test]
@@ -60,7 +74,7 @@ fn explicit_leave_is_gone_and_a_return_replaces_offline_spelling() {
 	assert!(
 		!notices(&arrival.effects, 4)
 			.iter()
-			.any(|notice| matches!(notice, Notice::Offline { .. }))
+			.any(|notice| matches!(notice, Notice::OfflineRoster(_)))
 	);
 }
 
@@ -88,7 +102,7 @@ fn offline_churn_is_bounded_and_a_subscription_receives_one_batch() {
 	let batches: Vec<_> = heard
 		.iter()
 		.filter_map(|notice| match notice {
-			Notice::Offline { names, count: 2 } => Some(names),
+			Notice::OfflineRoster(names) => Some(names),
 			_ => None,
 		})
 		.collect();

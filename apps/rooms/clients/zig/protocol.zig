@@ -39,6 +39,7 @@ pub fn admitsType(ty: gen.Ty, arg: driver.Value) bool {
     return switch (ty) {
         .string => arg == .string,
         .text => arg == .string and arg.string.len > 0,
+        .member_name => arg == .string and memberName(arg.string),
         .natural => arg == .integer and arg.integer >= 0,
         .boolean => arg == .boolean,
         .reference => arg == .capability,
@@ -46,6 +47,26 @@ pub fn admitsType(ty: gen.Ty, arg: driver.Value) bool {
         .list => arg == .list,
         .any => true,
     };
+}
+
+fn memberName(name: []const u8) bool {
+    if (name.len == 0) return false;
+    for (gen.reserved_member_names) |reserved| {
+        if (std.ascii.eqlIgnoreCase(name, reserved)) return false;
+    }
+    // tolerant: invalid UTF-8 cannot name a room member.
+    const view = std.unicode.Utf8View.init(name) catch return false;
+    var it = view.iterator();
+    var units: usize = 0;
+    while (it.nextCodepoint()) |scalar| {
+        units += @as(usize, if (scalar > 0xffff) 2 else 1);
+        if (units > gen.max_member_name_utf16) return false;
+        switch (scalar) {
+            0...0x1f, 0x7f...0x9f, 0x61c, 0x200e...0x200f, 0x2028...0x202e, 0x2066...0x2069 => return false,
+            else => {},
+        }
+    }
+    return true;
 }
 
 /// Whether one wire argument fits its declared field: a wire null where the
@@ -239,6 +260,7 @@ pub fn tailFits(tail: gen.RoomTail, from: []const u8, text: []const u8, extra: [
     if (extra.len < tail.trailing.len) return false;
     if (!fits(tail.trailing, extra[0..tail.trailing.len])) return false;
     const rest_ty = tail.rest orelse return extra.len == tail.trailing.len;
+    if (rest_ty == .member_name and extra.len - tail.trailing.len > gen.max_room_offline) return false;
     for (extra[tail.trailing.len..]) |arg| {
         if (!admitsType(rest_ty, arg)) return false;
     }
@@ -249,11 +271,23 @@ pub fn tailFits(tail: gen.RoomTail, from: []const u8, text: []const u8, extra: [
 /// a presence tail and the arguments are that tail's shape. An ordinary chat
 /// line carries none, and so does a malformed tail, so the line still draws.
 pub fn presenceTail(from: []const u8, text: []const u8, args: []const driver.Value) ?gen.RoomTail {
-    if (args.len < 3 or args[2] != .string) return null;
+    if (args.len < 3 or args[1] != .string or args[2] != .string) return null;
     for (gen.room_tails) |tail| {
         if (!std.mem.eql(u8, tail.tag, args[2].string)) continue;
         if (tail.effect == null or !tailFits(tail, from, text, args[3..])) return null;
         return tail;
     }
     return null;
+}
+
+test "offline tails admit only granted names and bounded lists" {
+    const tail = comptime tailFor("offline");
+    try std.testing.expect(tailFits(tail, gen.room_sender, "update", &.{.{ .string = "Ada, Bo" }}));
+    for ([_][]const u8{ "HERE", "Ada\u{202e}" }) |invalid| {
+        const values = [_]driver.Value{ .{ .string = "Ada" }, .{ .string = invalid } };
+        try std.testing.expect(!tailFits(tail, gen.room_sender, "update", &values));
+    }
+    const batch: [gen.max_room_offline + 1]driver.Value = @splat(.{ .string = "Ada" });
+    try std.testing.expect(tailFits(tail, gen.room_sender, "update", batch[0..gen.max_room_offline]));
+    try std.testing.expect(!tailFits(tail, gen.room_sender, "update", &batch));
 }

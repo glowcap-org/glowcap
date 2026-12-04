@@ -201,11 +201,18 @@ Data queues and cleanup are separate:
   completion, and possessing a collaborator grant cannot forge the private
   witness.
 
-The roster changes at once: a lost connection means offline, an admitted
-return means online, and leaving removes the member. The timeline groups
-connection churn within
-<!-- value ../../apps/rooms/web/ui/session/presence_narration.ts PRESENCE_WINDOW_MS milliseconds -->5 seconds<!-- /value --> into one line, without delaying any membership
-change.
+The roster changes as soon as the room sees a departure, disconnect, or join.
+A room can let the browser summarize its presence notices in one line.
+A pause of
+<!-- value ../../apps/rooms/web/ui/session/presence_narration.ts PRESENCE_WINDOW_MS milliseconds -->5 seconds<!-- /value -->
+ends the group, and even steady activity starts a new group after
+<!-- value ../../apps/rooms/web/ui/session/presence_narration.ts PRESENCE_MOMENT_MS milliseconds -->30 seconds<!-- /value -->.
+An intervening chat line, missing activity, or a calendar day boundary ends
+the group. The inbox's ordered activity ends a group when a membership ends
+or a replacement starts. Live activity starts its own group after replay so
+the screen reader can stay quiet as the page draws older changes.
+Each line summarizes the latest change for each nickname in the group.
+If it shortens a list to a count, open the notice to read every name.
 
 ## Accounting and diagnostics
 

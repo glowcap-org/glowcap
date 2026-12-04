@@ -1,54 +1,125 @@
-import { connectionChanges, offlineMember } from "../../../lib/text/admission.ts";
-// Presentation may summarize connection churn. Membership truth is reduced by
-// the parent before this owner sees the notice. No timer changes authority.
+import { describePresence, type PresenceDescription, type PresenceOutcome } from "../../../lib/text/admission.ts";
+// Presentation may summarize who came and went. Membership truth is reduced by
+// the parent before this owner sees the notice, and the member list draws it.
+// No timer changes authority.
 import { MAX_ROSTER_SEEN } from "../../../lib/limits.ts";
 import type { Presence } from "../../../lib/room/presence.ts";
+import { dayKey } from "../../../lib/text/log.ts";
 
-/** How long connection churn for one member folds into one notice. */
+/** How long a conversation goes without a change before its comings and goings
+ * stop folding into one notice. */
 export const PRESENCE_WINDOW_MS = 5000;
+/** The longest one notice keeps folding, so steady churn still reaches the
+ * newest lines of the log. */
+export const PRESENCE_MOMENT_MS = 30_000;
 
-interface Notice {
+type Change = "join" | "offline" | "leave";
+type MemberChanges = Map<string, { readonly name: string; readonly first: Change; readonly last: Change }>;
+
+/** A run of comings and goings in one conversation, and the notice that says
+ * it. */
+interface Moment {
 	readonly id: number;
 	readonly started: number;
-	readonly changes: number;
+	/** When its latest change happened. */
+	readonly latest: number;
+	readonly hasDetails: boolean;
+	readonly replayed: boolean;
+	/** Each member's first and latest change in this moment, in the order they
+	 * first changed. */
+	readonly members: MemberChanges;
 }
 export class PresenceNarration {
-	readonly #notices = new Map<string, Notice>();
-	constructor(readonly windowMs = PRESENCE_WINDOW_MS) {}
-	/** `now` is when the event happened, in milliseconds, so events read long
-	 * after they happened fold exactly as they did for whoever was reading. */
+	readonly #narrating = new Map<string, Moment>();
+	constructor(
+		readonly maxConversations: number,
+		readonly windowMs = PRESENCE_WINDOW_MS,
+		readonly momentMs = PRESENCE_MOMENT_MS,
+	) {}
+
+	clear(): void {
+		this.#narrating.clear();
+	}
+
+	forget(conversation: string): void {
+		this.#narrating.delete(conversation);
+	}
+
+	/** `now` is when the event happened, in milliseconds. Live and replayed
+	 * activity use the same clock for the pause and duration boundaries. */
 	present(
 		conversation: string,
 		presence: Presence | undefined,
 		text: string,
 		now: number,
-		append: (text: string) => number,
-		update: (id: number, text: string) => boolean,
+		append: (notice: PresenceDescription) => number,
+		update: (id: number, notice: PresenceDescription) => boolean,
+		replayed = false,
 	): void {
-		if (presence?.kind === "leave") {
-			this.#notices.delete(JSON.stringify([conversation, presence.name]));
-		}
-		const names = presence?.kind === "join" ? [presence.name] : presence?.kind === "offline" ? presence.names : [];
-		if (names.length === 0) {
-			append(text);
+		const changes: [string, Change][] = presence?.kind === "join" || presence?.kind === "leave"
+			? [[presence.name, presence.kind]]
+			: presence?.kind === "offline"
+			? presence.names.map((name) => [name, "offline"])
+			: [];
+		if (changes.length === 0) {
+			this.forget(conversation);
+			append({ text });
 			return;
 		}
-		for (const name of names) {
-			const key = JSON.stringify([conversation, name]);
-			const prior = this.#notices.get(key);
-			const online = presence?.kind === "join";
-			if (
-				prior != null && now >= prior.started && now - prior.started < this.windowMs &&
-				update(prior.id, connectionChanges(name, prior.changes + 1, online))
-			) {
-				this.#notices.set(key, { ...prior, changes: prior.changes + 1 });
-				continue;
+		const prior = this.#narrating.get(conversation);
+		this.#narrating.delete(conversation);
+		if (
+			prior != null && prior.replayed === replayed && now >= prior.latest && now - prior.latest < this.windowMs &&
+			now - prior.started < this.momentMs && dayKey(now) === dayKey(prior.started)
+		) {
+			record(prior.members, changes);
+			if (prior.members.size <= MAX_ROSTER_SEEN) {
+				const description = describe(prior.members, prior.hasDetails);
+				if (update(prior.id, description)) {
+					this.#narrating.set(conversation, {
+						...prior,
+						latest: now,
+						hasDetails: description.details != null,
+					});
+					return;
+				}
 			}
-			if (!this.#notices.has(key) && this.#notices.size >= MAX_ROSTER_SEEN) {
-				this.#notices.delete(this.#notices.keys().next().value!);
-			}
-			const id = append(names.length === 1 ? text : offlineMember(name));
-			this.#notices.set(key, { id, started: now, changes: 1 });
 		}
+		const members: MemberChanges = new Map();
+		record(members, changes);
+		const description = describe(members);
+		const id = append(description);
+		if (this.#narrating.size >= this.maxConversations) {
+			const oldest = this.#narrating.keys().next().value;
+			if (oldest != null) this.#narrating.delete(oldest);
+		}
+		this.#narrating.set(conversation, {
+			id,
+			started: now,
+			latest: now,
+			hasDetails: description.details != null,
+			replayed,
+			members,
+		});
 	}
+}
+
+function record(members: MemberChanges, changes: readonly [string, Change][]): void {
+	for (const [name, change] of changes) {
+		const key = name.toLowerCase();
+		members.set(key, { name, first: members.get(key)?.first ?? change, last: change });
+	}
+}
+
+function describe(members: MemberChanges, keepDetails = false): PresenceDescription {
+	return describePresence(
+		[...members.values()].map(({ name, first, last }) => [name, outcome(first, last)]),
+		keepDetails,
+	);
+}
+
+/** What a member's changes within one moment come to for a reader. */
+function outcome(first: Change, last: Change): PresenceOutcome {
+	if (first === "join") return last === "join" ? "joined" : "passed";
+	return last === "join" ? "online" : last === "offline" ? "offline" : "left";
 }

@@ -13,6 +13,8 @@ pub enum Ty {
 	String,
 	/// A nonempty string.
 	Text,
+	/// One name that Rooms can admit to membership.
+	MemberName,
 	/// A non-negative integer.
 	Natural,
 	Boolean,
@@ -314,7 +316,7 @@ pub const LINE_TRAILING: &[Field] = &[Field {
 /// After a join or leave tag: the member.
 pub const NAMED_TRAILING: &[Field] = &[Field {
 	name: "name",
-	ty: Ty::Text,
+	ty: Ty::MemberName,
 	nullable: false,
 	values: &[],
 }];
@@ -484,7 +486,7 @@ pub const ROOM_TAILS: &[RoomTail] = &[
 	RoomTail {
 		tag: "offline",
 		trailing: &[],
-		rest: Some(Ty::Text),
+		rest: Some(Ty::MemberName),
 		sender: Sender::Room,
 		text: TextRule::Any,
 		effect: Some(Effect::Depart),
@@ -538,6 +540,10 @@ pub const ROOM_TAILS: &[RoomTail] = &[
 		effect: None,
 	},
 ];
+
+pub const MAX_MEMBER_NAME_UTF16: usize = 32;
+pub const MAX_ROOM_OFFLINE: usize = 256;
+pub const RESERVED_MEMBER_NAMES: &[&str] = &["here", "room", "channel", "everyone", "all"];
 
 /// The text form of a registration id: its length, where the dashes sit, and
 /// the version and variant characters admitted (the variant without regard to

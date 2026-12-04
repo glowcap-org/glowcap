@@ -100,6 +100,10 @@ export type Item =
 		text: string;
 		at: number;
 		audience: SysAudience;
+		presence?: {
+			details?: string;
+			replayed: boolean;
+		};
 		/** The session's own history boundary has stable semantic identity while
 		 * its keeper attribution changes after each authoritative archive read. */
 		historyBoundary?: "session";

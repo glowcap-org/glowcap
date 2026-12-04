@@ -6,7 +6,7 @@
 ;; is apps/rooms/lib/protocol.ts.
 ;;
 ;; A field names its wire type as a symbol, one of
-;; 'string 'text 'natural 'boolean 'reference 'registration-id 'list 'any;
+;; 'string 'text 'member-name 'natural 'boolean 'reference 'registration-id 'list 'any;
 ;; `nullable?` says whether a wire null (`(void)` here) is admitted, and
 ;; `values` lists the strings admitted when the field is an enumeration.
 ;; Verbs are symbols, the way `session-send` takes them; tags are strings, the
@@ -168,7 +168,7 @@
 ;; After a join or leave tag: the member.
 (define NAMED-TRAILING
   (list
-   (field "name" 'text #f '())))
+   (field "name" 'member-name #f '())))
 
 ;; After the typing tag: the member and whether they are typing.
 (define TYPING-TRAILING
@@ -216,13 +216,18 @@
    (room-tail "roster" '() 'text 'room 'any 'arrive)
    (room-tail "join" NAMED-TRAILING #f 'room 'any 'arrive)
    (room-tail "leave" NAMED-TRAILING #f 'room 'any 'depart)
-   (room-tail "offline" '() 'text 'room 'any 'depart)
+   (room-tail "offline" '() 'member-name 'room 'any 'depart)
    (room-tail "typing" TYPING-TRAILING #f 'room 'empty 'stay)
    (room-tail "away" AWAY-TRAILING #f 'room 'any 'stay)
    (room-tail "profiles" '() 'string 'room 'empty 'stay)
    (room-tail "profile" PROFILE-TRAILING #f 'room 'empty 'stay)
    (room-tail "seat" SEAT-TRAILING #f 'room 'any 'stay)
    (room-tail "membershipEnded" '() #f 'room 'nonempty #f)))
+
+(provide MAX-MEMBER-NAME-UTF16 MAX-ROOM-OFFLINE RESERVED-MEMBER-NAMES)
+(define MAX-MEMBER-NAME-UTF16 32)
+(define MAX-ROOM-OFFLINE 256)
+(define RESERVED-MEMBER-NAMES '("here" "room" "channel" "everyone" "all"))
 
 ;; The text form of a registration id, matched without regard to case.
 (define REGISTRATION-ID-RX #px"(?i:^[0-9a-f]{8}-[0-9a-f]{4}-[12345678][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$)")

@@ -17,6 +17,12 @@ pub fn generate(gpa: std.mem.Allocator) ![]u8 {
     try writeFieldLists(&out, gpa);
     try writeWatchKinds(&out, gpa);
     try writeRoomTails(&out, gpa);
+    try out.print(gpa, "pub const max_member_name_utf16: usize = {d};\npub const max_room_offline: usize = {d};\n", .{
+        p.member_name.utf16_limit, p.member_name.batch_limit,
+    });
+    try out.appendSlice(gpa, "pub const reserved_member_names = [_][]const u8{ ");
+    for (p.member_name.reserved, 0..) |name, i| try out.print(gpa, "{s}\"{s}\"", .{ if (i == 0) "" else ", ", name });
+    try out.appendSlice(gpa, " };\n\n");
     try out.appendSlice(gpa, "/// The text form of a registration id: its length, where the dashes sit, and\n" ++
         "/// the version and variant characters admitted (the variant without regard to\n" ++
         "/// case).\n");
@@ -48,6 +54,7 @@ fn writeTypes(out: *Out, gpa: std.mem.Allocator) !void {
         "pub const Ty = enum {\n" ++
         "    /// Any string, empty included.\n    string,\n" ++
         "    /// A nonempty string.\n    text,\n" ++
+        "    /// One name that Rooms can admit to membership.\n    member_name,\n" ++
         "    /// A non-negative integer.\n    natural,\n" ++
         "    boolean,\n" ++
         "    /// A capability reference.\n    reference,\n" ++

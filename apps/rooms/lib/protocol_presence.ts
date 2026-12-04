@@ -8,13 +8,15 @@
  * handing over a facet. Nothing a member holds could say whether the room
  * keeps the link previews a line names (`previews`) or relays the typing
  * signal (`typing`). A room bridged to IRC does neither and says so. A native room also advertises
- * `profiles` for member introductions and `retained` for delivery and upload reuse.
+ * `profiles` for member introductions, `retained` for delivery and upload reuse,
+ * and `presence-moments` for combining live join, leave, and offline notices.
  * The vocabulary is positive and additive: a feature named is carried, one not
  * named is not, and one a client does not know is skipped. A room that never
  * states the fact has not said it lacks anything, and a client keeps every
  * control for existing features. Publishing a profile requires explicit support. */
 export { CARRIES } from "./protocol_data.ts";
-/** Displayed features. `retained` is negotiated by the Rust membership client. */
+/** Features displayed as room capabilities. The Rust membership client reads
+ * `retained` and `presence-moments` for delivery and presence behavior. */
 export const ROOM_FEATURES = ["previews", "typing", "profiles"] as const;
 export type RoomFeature = typeof ROOM_FEATURES[number];
 

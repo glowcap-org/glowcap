@@ -17,6 +17,7 @@ use crate::protocol_gen::{
 	REGISTRATION_ID_VERSIONS, REGISTRATION_ROW_FIELDS, ROOM_SENDER, ROOM_TAILS, RoomTail, SUBSCRIBE_ANSWER_FIELDS,
 	Sender, TextRule, Ty, WATCH_KINDS, WATCH_SNAPSHOT_FIELDS,
 };
+use crate::protocol_gen::{MAX_MEMBER_NAME_UTF16, MAX_ROOM_OFFLINE, RESERVED_MEMBER_NAMES};
 
 /// One exact directory publication. Foreign occupancy is unknown, not zero.
 ///
@@ -49,6 +50,7 @@ fn admits_type(ty: Ty, value: &Argument) -> bool {
 	match ty {
 		Ty::String => value.as_str().is_some(),
 		Ty::Text => value.as_str().is_some_and(|text| !text.is_empty()),
+		Ty::MemberName => value.as_str().is_some_and(member_name),
 		Ty::Natural => value.as_i64().is_some_and(|count| count >= 0),
 		Ty::Boolean => value.as_bool().is_some(),
 		Ty::Reference => matches!(value, Argument::Reference(_)),
@@ -56,6 +58,16 @@ fn admits_type(ty: Ty, value: &Argument) -> bool {
 		Ty::List => value.as_list().is_some(),
 		Ty::Any => true,
 	}
+}
+
+fn member_name(text: &str) -> bool {
+	!text.is_empty()
+		&& text.encode_utf16().count() <= MAX_MEMBER_NAME_UTF16
+		&& !RESERVED_MEMBER_NAMES.iter().any(|name| text.eq_ignore_ascii_case(name))
+		&& !text.chars().any(|c| {
+			c.is_control()
+				|| matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+		})
 }
 
 /// Whether one wire value fits its declared field: a wire void where the field
@@ -240,7 +252,9 @@ fn tail_fits(tail: &RoomTail, from: &str, text: &str, rest: &[Argument]) -> bool
 		return false;
 	}
 	match tail.rest {
-		Some(ty) => more.iter().all(|value| admits_type(ty, value)),
+		Some(ty) => {
+			(ty != Ty::MemberName || more.len() <= MAX_ROOM_OFFLINE) && more.iter().all(|value| admits_type(ty, value))
+		}
 		None => more.is_empty(),
 	}
 }
@@ -330,6 +344,21 @@ pub mod fixtures {
 mod tests {
 	use super::fixtures::{notify, publication};
 	use super::*;
+
+	#[test]
+	fn offline_tails_admit_only_granted_names_and_bounded_lists() {
+		let tail = room_tail("offline").unwrap();
+		let valid = [Argument::from("Ada, Bo"), Argument::from("🦉".repeat(16))];
+		assert!(tail_fits(tail, ROOM_SENDER, "update", &valid));
+		let mut batch = vec![Argument::from("Ada"); MAX_ROOM_OFFLINE];
+		assert!(tail_fits(tail, ROOM_SENDER, "update", &batch));
+		batch.push(Argument::from("Ada"));
+		assert!(!tail_fits(tail, ROOM_SENDER, "update", &batch));
+		for invalid in ["HERE".to_owned(), "🦉".repeat(17), "Ada\u{202e}".into()] {
+			let values = [Argument::from("Ada"), Argument::from(invalid)];
+			assert!(!tail_fits(tail, ROOM_SENDER, "update", &values));
+		}
+	}
 
 	#[test]
 	fn malformed_watch_callbacks_are_refused() {

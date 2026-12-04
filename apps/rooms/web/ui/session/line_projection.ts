@@ -18,6 +18,7 @@ export interface PresentedLine<F extends FileDescription = FileDescription> {
 	history: ArchiveCoordinates | null;
 	system: boolean;
 	presence?: Presence;
+	presenceMoment?: true;
 	facts?: RoomFacts;
 	previewUrls: string[];
 	attachments: F[];
@@ -29,6 +30,8 @@ import { sameArchiveCoordinates } from "../../../lib/archive/coordinates.ts";
 import { lineNotShowable } from "../text.ts";
 import { maybeNotify } from "../notify.ts";
 import { isStateOnlyRoomEvent } from "../room_event.ts";
+import { applicationModule } from "../application.ts";
+import type { PresenceDescription } from "../../../lib/text/admission.ts";
 import { applyTyping } from "../typing.ts";
 import { fetchesOnArrival } from "../media.ts";
 import {
@@ -65,7 +68,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 	readonly #conversationKey: (conversationId: string) => string | null;
 	readonly #files: AttachedSessionFiles<F> | null;
 	readonly #page: RoomsPageContext;
-	readonly #presence = new PresenceNarration();
+	#presence: PresenceNarration | undefined;
 
 	constructor(
 		conversationKey: (conversationId: string) => string | null,
@@ -95,7 +98,12 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 		if (event.facts?.subject != null) store.setSubject(this.#page.projection, key, event.facts.subject);
 		if (event.facts?.lineBytes != null) store.setLineBytes(this.#page.projection, key, event.facts.lineBytes);
 		if (event.facts?.bridge != null) store.setBridgeFacts(this.#page.projection, key, event.facts.bridge);
-		if (event.facts?.carries != null) store.setCarries(this.#page.projection, key, event.facts.carries);
+		if (event.facts?.carries != null) {
+			// A room states what it carries on the new inbox before sending
+			// presence. Activity can reach that inbox before seat adoption.
+			this.endPresenceMoment(key);
+			store.setCarries(this.#page.projection, key, event.facts.carries);
+		}
 		if (event.presence?.kind === "typing") {
 			applyTyping(this.#page, key, event.presence.name, event.presence.on);
 			this.#releaseIncoming(event);
@@ -111,21 +119,35 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				: [];
 			for (const name of gone) applyTyping(this.#page, key, name, false);
 		}
-		if (isStateOnlyRoomEvent(event.text, event.presence, event.attachments, event.change)) {
+		if (isStateOnlyRoomEvent(event.text, event.attachments, event.change)) {
 			this.#releaseIncoming(event);
 			return;
 		}
 		// A line said just now is how its author stops typing, whether or not
 		// the line can be shown. No separate stop follows it. A replayed line
 		// says nothing about now.
-		if (!event.replayed && event.change === "said") applyTyping(this.#page, key, event.from, false);
+		if (event.change === "said" || (!event.system && event.change == null)) {
+			// An accepted send can update an earlier optimistic bubble. Its
+			// position in activity still separates two presence moments.
+			this.endPresenceMoment(key);
+			if (event.change === "said" && !event.replayed) applyTyping(this.#page, key, event.from, false);
+		}
 		const unshowable = lineNotShowable(event.from, event.text);
 		if (unshowable != null) {
+			this.endPresenceMoment(key);
 			store.deliver(this.#page.projection, key, store.sysItem(this.#page.projection, unshowable));
 			this.#releaseIncoming(event);
 			return;
 		}
 		this.#dispose(event, key, conversation, mine);
+	}
+
+	endPresenceMoment(key: string): void {
+		this.#presence?.forget(key);
+	}
+
+	activityGap(): void {
+		this.#presence?.clear();
 	}
 
 	/** Settle one accepted line: classify its disposition once, then dispose
@@ -215,17 +237,37 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				return;
 			}
 			case "system": {
-				this.#presence.present(key, event.presence, event.text, event.at, (text) => {
-					const item = store.sysItem(projection, text, disposition.audience, event.at);
-					store.deliver(projection, key, item);
-					return item.id;
-				}, (id, text) => {
-					if (!store.historyOf(projection, key).some((item) => item.kind === "sys" && item.id === id)) {
-						return false;
-					}
-					store.updateItem(projection, key, id, { text });
-					return true;
-				});
+				if (event.presenceMoment === true) {
+					const narration = this.#presence ??= new PresenceNarration(
+						applicationModule().workspaceConversationLimit(),
+					);
+					const presence = (notice: PresenceDescription) => ({
+						details: notice.details,
+						replayed: event.replayed,
+					});
+					narration.present(
+						key,
+						event.presence,
+						event.text,
+						event.at,
+						(notice) => {
+							const item = store.sysItem(projection, notice.text, disposition.audience, event.at);
+							store.deliver(projection, key, { ...item, presence: presence(notice) });
+							return item.id;
+						},
+						(id, notice) => {
+							if (!history.some((item) => item.id === id)) return false;
+							store.updateItem(projection, key, id, { text: notice.text, presence: presence(notice) });
+							return true;
+						},
+						event.replayed,
+					);
+				} else {
+					this.endPresenceMoment(key);
+					const item = store.sysItem(projection, event.text, disposition.audience, event.at);
+					const presence = event.replayed && event.presence != null ? { replayed: true } : undefined;
+					store.deliver(projection, key, { ...item, presence });
+				}
 				this.#releaseIncoming(event);
 				return;
 			}

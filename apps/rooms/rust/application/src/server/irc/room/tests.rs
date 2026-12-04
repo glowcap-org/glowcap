@@ -151,7 +151,11 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 		matches!(&tells(&effects, 1)[0], Notice::Announcement(said) if said.ends_with("ocapn://peer.tcp/s/x the board"))
 	);
 	let effects = room.observe(&line(":alice!u@h NICK :al"), &no_seat, &no_view).unwrap();
-	assert!(matches!(&tells(&effects, 1)[0], Notice::Leave { said, .. } if said == "irc/alice is now irc/al"));
+	let rename = tells(&effects, 1);
+	assert!(matches!(rename.as_slice(), [
+		Notice::Leave { said, nick: before },
+		Notice::Join { said: silent, nick: after },
+	] if said == "irc/alice is now irc/al" && before == "irc/alice" && silent.is_empty() && after == "irc/al"));
 	// The seated member's own echo is not a second arrival.
 	let effects = room
 		.observe(

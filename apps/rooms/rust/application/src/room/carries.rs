@@ -1,16 +1,11 @@
-//! What a room carries: the parts of a message it keeps or relays that no
-//! capability stands for.
+//! What a room says about its messages and presence.
 //!
-//! What a member may *do* in a room is what they hold: a participant seat
-//! posts where an observer seat cannot, the subject authority is a facet the
-//! room hands over or withholds, and so is the files facet. Those are
-//! authority, and a client draws its controls from holding them. Two things
-//! are not authority but description: whether the room keeps the link
-//! previews a line names, and whether it relays the typing signal. A bridge
-//! to IRC does neither, and nothing a member holds could say so, so the room
-//! states it once on the same structured tail its other standing facts ride,
-//! as `notify("room", "", "carries", ...features)`. It is said at arrival,
-//! before the roster, so a client holds it by the time joining returns.
+//! A member's seat and facets decide what they may do. The room also
+//! describes what it relays or retains and how readers may present it.
+//! For example, an IRC bridge relays neither link previews nor typing.
+//! A native room invites readers to summarize its presence notices.
+//! The room says these things at arrival on the structured tail
+//! `notify("room", "", "carries", ...features)` before the roster.
 //!
 //! The vocabulary is positive. A feature named is carried. One not named is
 //! not. One a reader does not know is skipped. A room that never states the
@@ -39,15 +34,24 @@ pub enum Feature {
 	Retained,
 	/// Self-declared introductions scoped to current seats.
 	Profiles,
+	/// Clients may summarize this room's joins, departures and disconnects.
+	PresenceMoments,
 }
 impl Feature {
-	pub const ALL: [Self; 4] = [Self::Previews, Self::Typing, Self::Retained, Self::Profiles];
+	pub const ALL: [Self; 5] = [
+		Self::Previews,
+		Self::Typing,
+		Self::Retained,
+		Self::Profiles,
+		Self::PresenceMoments,
+	];
 	pub const fn wire(self) -> &'static str {
 		match self {
 			Self::Previews => "previews",
 			Self::Typing => "typing",
 			Self::Retained => "retained",
 			Self::Profiles => "profiles",
+			Self::PresenceMoments => "presence-moments",
 		}
 	}
 	pub fn parse(word: &str) -> Option<Self> {
@@ -64,6 +68,9 @@ pub struct Carries {
 	pub typing: bool,
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub profiles: bool,
+	/// The activity producer uses this to mark the notices it admits.
+	#[serde(skip)]
+	pub presence_moments: bool,
 	/// Transport optimization, not a displayed room feature.
 	#[serde(skip)]
 	pub retained: bool,
@@ -79,6 +86,7 @@ impl Carries {
 		typing: true,
 		retained: true,
 		profiles: true,
+		presence_moments: true,
 	};
 	/// Nothing: what a room bridged to IRC carries beyond its lines.
 	pub const NOTHING: Self = Self {
@@ -86,6 +94,7 @@ impl Carries {
 		typing: false,
 		retained: false,
 		profiles: false,
+		presence_moments: false,
 	};
 	pub const fn has(self, feature: Feature) -> bool {
 		match feature {
@@ -93,6 +102,7 @@ impl Carries {
 			Feature::Typing => self.typing,
 			Feature::Retained => self.retained,
 			Feature::Profiles => self.profiles,
+			Feature::PresenceMoments => self.presence_moments,
 		}
 	}
 	/// The features carried, in the wire's order.
@@ -120,6 +130,7 @@ impl Carries {
 				Some(Feature::Typing) => carries.typing = true,
 				Some(Feature::Retained) => carries.retained = true,
 				Some(Feature::Profiles) => carries.profiles = true,
+				Some(Feature::PresenceMoments) => carries.presence_moments = true,
 				None => {}
 			}
 		}
@@ -141,7 +152,7 @@ mod tests {
 		}
 		assert_eq!(
 			Carries::EVERYTHING.words(),
-			["previews", "typing", "retained", "profiles"]
+			["previews", "typing", "retained", "profiles", "presence-moments"]
 		);
 		assert!(Carries::NOTHING.words().is_empty());
 	}
@@ -155,7 +166,8 @@ mod tests {
 				previews: false,
 				typing: true,
 				retained: false,
-				profiles: false
+				profiles: false,
+				presence_moments: false
 			}
 		);
 		assert_eq!(Carries::read([Some("typing"), None].into_iter()), None, "not a word");

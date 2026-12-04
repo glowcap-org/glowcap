@@ -176,6 +176,12 @@ fn correlation_belongs_to_the_exact_calling_subscription_and_preserves_the_full_
 				Value::Text(operation.into())
 			]
 		);
+		use crate::room::inbox::{self, Notice as InboxNotice, metadata::Metadata};
+		let InboxNotice::Line(parsed) = inbox::read(wire::verb(own[0]), &wire).unwrap() else {
+			panic!("the correlated line must reach the inbox");
+		};
+		assert_eq!(parsed.text, "identical text");
+		assert!(matches!(parsed.metadata, Some(Metadata::Operation(id)) if id == operation));
 	}
 	let (_, mut delegated) = world
 		.rooms

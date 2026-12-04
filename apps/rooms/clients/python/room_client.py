@@ -44,6 +44,8 @@ from _protocol_gen import (  # noqa: E402
     INTRODUCE,
     LIST_PAGE_FIELDS,
     LIST_PUBLICATIONS,
+    MAX_MEMBER_NAME_UTF16,
+    MAX_ROOM_OFFLINE,
     MEMBER_REGISTRATION,
     MEMBERSHIP_ENDED,
     NOTIFY,
@@ -53,6 +55,7 @@ from _protocol_gen import (  # noqa: E402
     REGISTER,
     REGISTRATION_ID_PATTERN,
     REGISTRATION_ROW_FIELDS,
+    RESERVED_MEMBER_NAMES,
     ROOM_SENDER,
     ROOM_TAILS,
     SUBSCRIBE,
@@ -77,6 +80,8 @@ def _admits_type(kind: str, value) -> bool:
         return isinstance(value, str)
     if kind == "text":
         return isinstance(value, str) and len(value) > 0
+    if kind == "member-name":
+        return isinstance(value, str) and _member_name(value)
     if kind == "natural":
         return isinstance(value, int) and not isinstance(value, bool) and value >= 0
     if kind == "boolean":
@@ -88,6 +93,24 @@ def _admits_type(kind: str, value) -> bool:
     if kind == "list":
         return isinstance(value, list)
     return kind == "any"
+
+
+def _member_name(value: str) -> bool:
+    if not value or (value.isascii() and value.lower() in RESERVED_MEMBER_NAMES):
+        return False
+    units = 0
+    for char in value:
+        scalar = ord(char)
+        units += 1 if scalar <= 0xFFFF else 2
+        if units > MAX_MEMBER_NAME_UTF16 or (
+            scalar <= 0x1F
+            or 0x7F <= scalar <= 0x9F
+            or scalar in (0x61C, 0x200E, 0x200F)
+            or 0x2028 <= scalar <= 0x202E
+            or 0x2066 <= scalar <= 0x2069
+        ):
+            return False
+    return True
 
 
 def _admits(field, value) -> bool:
@@ -351,6 +374,8 @@ def _tail_fits(tail, sender: str, text: str, extra: list) -> bool:
         return False
     if rest is None:
         return not more
+    if rest == "member-name" and len(more) > MAX_ROOM_OFFLINE:
+        return False
     return all(_admits_type(rest, value) for value in more)
 
 
@@ -358,7 +383,9 @@ def _read_presence(sender: str, text: str, args: list) -> Presence | None:
     """The structured presence after a room line's display text, when the tag
     names a presence tail and the arguments are its shape. Ordinary chat lines
     carry none, and a malformed tail reads as none, so the line still draws."""
-    tag = args[2] if len(args) > 2 else None
+    if len(args) < 3 or not isinstance(args[1], str) or not isinstance(args[2], str):
+        return None
+    tag = args[2]
     tail = ROOM_TAILS.get(tag)
     if tail is None or tail[4] is None or not _tail_fits(tail, sender, text, args[3:]):
         return None
