@@ -112,9 +112,11 @@ GROUPS = (
     # The process, application, and language-workspace proofs run against the
     # ReleaseSafe archives a release ships. The core phase's Debug tests still
     # meet Debug's undefined-memory fill on every change.
+    # The runtime phase is the sole consumer of its multi-gigabyte build state.
+    # Build on the test runner so it can use that state in place.
     Group(
         "runtime",
-        shards=2,
+        shards=0,
         phases={
             "runtime": [
                 prerequisite("zig build runtime-toolchain-check -Doptimize=safe"),
@@ -125,7 +127,7 @@ GROUPS = (
     ),
     # The optional Mbed TLS relay is absent from the base library graph, so
     # `check` cannot prove it. Its own group reports without waiting for Rooms.
-    Group("tls", shards=1, phases={"tls": [gate("zig build mbedtls-build")]}),
+    Group("tls", shards=0, phases={"tls": [build("zig build mbedtls-build")]}),
     Group(
         "shipped",
         shards=2,
@@ -138,7 +140,7 @@ GROUPS = (
                 build("zig build test -Doptimize=safe -Dtest-layer=engine,session,actors,c_abi"),
                 build("zig build test -Doptimize=safe -Dtest-layer=driver,net"),
             ],
-            # Representative browser and outside-authority proofs on every change.
+            # Representative browser and outside-authority proofs for product changes.
             "smoke": [
                 gate("zig build wasm-host-test"),
                 gate("zig build wasm-abi-layout-check"),
