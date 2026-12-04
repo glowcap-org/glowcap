@@ -19,7 +19,10 @@ use super::{
 	message::LineId,
 	place::{Place, ThreadWord},
 };
-use alloc::vec::Vec;
+use alloc::{
+	sync::{Arc, Weak},
+	vec::Vec,
+};
 
 /// The most threads one room has open.
 pub const MAX_OPEN: usize = 64;
@@ -27,8 +30,8 @@ pub const MAX_OPEN: usize = 64;
 pub const PUBLICATIONS: &str = "threadPublications";
 /// Participant membership method that sets its standing link.
 pub const PUBLISH: &str = "publishThread";
-/// Participant membership method that withdraws its standing link.
-pub const WITHDRAW: &str = "withdrawThreadPublication";
+/// The published lifetime answers this call when its hosted object ends.
+pub const LIFETIME_ENDED: &str = "whenThreadPublicationEnds";
 /// Notification that the room's standing links should be read again.
 pub const PUBLICATIONS_CHANGED: &str = "threadPublicationsChanged";
 /// A page fits sixteen maximum-length links within the reply's byte budget.
@@ -83,10 +86,40 @@ pub(crate) enum PublishRefusal {
 	OtherSeat,
 }
 
+/// The local monitor identifies the exact publication it was started for.
+#[derive(Clone)]
+pub struct PublicationIncarnation(Weak<dyn Send + Sync>);
+
+/// The standing row owns its monitor. Dropping the row cancels the wait even
+/// when the room or its seat ends without another call on the publication.
+#[derive(Clone)]
+struct Monitor(Arc<dyn Send + Sync>);
+
+impl Monitor {
+	fn start<M: Send + Sync + 'static>(start: impl FnOnce(PublicationIncarnation) -> M) -> Self {
+		let guard = Arc::new_cyclic(|weak: &Weak<M>| start(PublicationIncarnation(weak.clone())));
+		Self(guard)
+	}
+	fn matches(&self, incarnation: &PublicationIncarnation) -> bool {
+		Weak::ptr_eq(&Arc::downgrade(&self.0), &incarnation.0)
+	}
+}
+impl core::fmt::Debug for Monitor {
+	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+		f.write_str("Monitor")
+	}
+}
+impl PartialEq for Monitor {
+	fn eq(&self, other: &Self) -> bool {
+		Arc::ptr_eq(&self.0, &other.0)
+	}
+}
+impl Eq for Monitor {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Publisher {
 	author: Author,
-	link: Option<LineLink>,
+	standing: Option<(LineLink, Monitor)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,7 +201,7 @@ impl Threads {
 						.0
 						.swap_remove(oldest)
 						.publisher
-						.is_some_and(|publisher| publisher.link.is_some());
+						.is_some_and(|publisher| publisher.standing.is_some());
 				}
 				false
 			}
@@ -194,15 +227,16 @@ impl Threads {
 	pub(crate) fn publications(&self) -> impl Iterator<Item = (ThreadWord, Author, &LineLink)> {
 		self.0.iter().filter_map(|open| {
 			let publisher = open.publisher.as_ref()?;
-			Some((open.word, publisher.author, publisher.link.as_ref()?))
+			Some((open.word, publisher.author, &publisher.standing.as_ref()?.0))
 		})
 	}
 
-	pub(crate) fn publish(
+	pub(crate) fn publish<M: Send + Sync + 'static>(
 		&mut self,
 		key: &PublicationKey,
 		author: Author,
-		link: Option<LineLink>,
+		link: LineLink,
+		start: impl FnOnce(PublicationIncarnation) -> M,
 	) -> Result<bool, PublishRefusal> {
 		let word = key.word();
 		let open = self
@@ -210,19 +244,39 @@ impl Threads {
 			.iter_mut()
 			.find(|open| open.word == word)
 			.ok_or(PublishRefusal::NotOpen)?;
-		match &mut open.publisher {
-			Some(publisher) if publisher.author != author => Err(PublishRefusal::OtherSeat),
-			Some(publisher) if publisher.link == link => Ok(false),
-			Some(publisher) => {
-				publisher.link = link;
-				Ok(true)
+		if let Some(publisher) = &open.publisher {
+			if publisher.author != author {
+				return Err(PublishRefusal::OtherSeat);
 			}
-			None if link.is_some() => {
-				open.publisher = Some(Publisher { author, link });
-				Ok(true)
+			if publisher.standing.as_ref().is_some_and(|(held, _)| held == &link) {
+				return Ok(false);
 			}
-			None => Ok(false),
 		}
+		open.publisher = Some(Publisher {
+			author,
+			standing: Some((link, Monitor::start(start))),
+		});
+		Ok(true)
+	}
+
+	pub(crate) fn end_publication(&mut self, word: ThreadWord, incarnation: &PublicationIncarnation) -> bool {
+		let Some(publisher) = self
+			.0
+			.iter_mut()
+			.find(|open| open.word == word)
+			.and_then(|open| open.publisher.as_mut())
+		else {
+			return false;
+		};
+		if publisher
+			.standing
+			.as_ref()
+			.is_some_and(|(_, monitor)| monitor.matches(incarnation))
+		{
+			publisher.standing = None;
+			return true;
+		}
+		false
 	}
 
 	/// Ending a seat withdraws what it published, without closing any of the
@@ -235,7 +289,10 @@ impl Threads {
 				.as_ref()
 				.is_some_and(|publisher| publisher.author == author)
 			{
-				changed |= open.publisher.take().is_some_and(|publisher| publisher.link.is_some());
+				changed |= open
+					.publisher
+					.take()
+					.is_some_and(|publisher| publisher.standing.is_some());
 			}
 		}
 		changed

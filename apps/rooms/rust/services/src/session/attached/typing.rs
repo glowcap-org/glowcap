@@ -1,5 +1,6 @@
 //! The typing sender an attached view can reuse for the same seat or route.
 use super::{Deadline, Error, Tasks, View};
+use glowcap::Ref;
 use rooms_application::content::session::{custody, workspace};
 use rooms_glowcap::client::workspace::Typing;
 
@@ -66,17 +67,10 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 }
 
 impl<D: Deadline + Tasks + Clone + 'static> View<D> {
-	/// Publish a standing watch link through the room's exact currently held
-	/// seat, using this view's access. Passing no link withdraws it.
-	pub async fn publish_thread(
-		&self,
-		conversation: &str,
-		key: &rooms_application::room::threads::PublicationKey,
-		link: Option<&rooms_application::room::links::LineLink>,
-	) -> Result<(), Error> {
+	/// Select the exact room seat the workspace holds for this watch.
+	pub async fn thread_publication_seat(&self, conversation: &str) -> Result<custody::Coordinate, Error> {
 		let now = self.snapshot().await?;
-		let target = now
-			.intent
+		now.intent
 			.conversations
 			.as_slice()
 			.iter()
@@ -85,11 +79,22 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 				_ => None,
 			})
 			.map(|seat| custody::Coordinate::new(custody::Role::RoomSeat, seat))
-			.ok_or_else(|| Error::Input(format!("{conversation} holds no room seat for a thread publication")))?;
+			.ok_or_else(|| Error::Input(format!("{conversation} holds no room seat for a thread publication")))
+	}
+
+	/// Publish through the selected seat, rechecking its identity and access.
+	pub async fn publish_thread(
+		&self,
+		conversation: &str,
+		target: custody::Coordinate,
+		key: &rooms_application::room::threads::PublicationKey,
+		link: &rooms_application::room::links::LineLink,
+		lifetime: &Ref,
+	) -> Result<(), Error> {
 		let publisher = match self.workspace.thread_publisher(conversation, target).await {
 			Ok(publisher) => publisher,
 			Err(error) => return Err(self.failure(error).await),
 		};
-		self.settled(publisher.set(key, link).await).await
+		self.settled(publisher.set(key, link, lifetime).await).await
 	}
 }

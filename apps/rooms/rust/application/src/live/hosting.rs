@@ -45,6 +45,7 @@ use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 mod answers;
 mod bindings;
 mod calls;
+mod lifetime;
 mod readers;
 mod retention;
 mod shares;
@@ -55,6 +56,7 @@ pub use answers::{Access, Delivery, Effects, Reach, Refusal};
 use bindings::Bindings;
 use calls::Calls;
 pub use calls::{Call, MAX_CALL_BYTES, MAX_CALLS};
+pub use lifetime::ShareLifetime;
 
 /// The most places one session gives processes, one under an access.
 pub const MAX_PROCESSES: usize = 16;
@@ -148,6 +150,7 @@ impl Child {
 }
 
 struct Shared<H: Handles> {
+	lifetime: Option<lifetime::Observation<H::Answer>>,
 	object: ObjectId,
 	shown: Share,
 	named: Option<H::Name>,
@@ -371,6 +374,8 @@ impl<H: Handles> Hosting<H> {
 			// An object that cannot close has no one left to close it.
 			if lost.is_err() || !closed {
 				self.remove(id, out);
+			} else {
+				self.end_lifetimes(id, out);
 			}
 		}
 		self.keep(None, out);
@@ -475,6 +480,7 @@ impl<H: Handles> Hosting<H> {
 		}
 		self.sent(object, sends, out);
 		if closed {
+			self.end_lifetimes(object, out);
 			self.keep(None, out);
 		}
 		applied.map(|_| ()).map_err(Refusal::Hosted)
@@ -592,7 +598,9 @@ impl<H: Handles> Hosting<H> {
 			out,
 		);
 		for id in ended {
-			out.withdrawn.extend(self.shares.remove(&id).map(|shared| shared.link));
+			if let Some(link) = self.remove_share(id, out) {
+				out.withdrawn.push(link);
+			}
 		}
 		self.forget();
 	}

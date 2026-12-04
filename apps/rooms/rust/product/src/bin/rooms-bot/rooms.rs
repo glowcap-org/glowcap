@@ -75,7 +75,7 @@ pub const FETCH_DEADLINE: Duration = Duration::from_secs(120);
 /// own long poll.
 pub const READ_DEADLINE: Duration = Duration::from_secs(120);
 
-use rooms_application::live::hosting::{Call, ObjectId};
+use rooms_application::live::hosting::{Call, ObjectId, ShareId};
 pub use rooms_application::live::transcript::Transcript;
 pub use rooms_application::live::{Live, Share, transcript::Change as TranscriptChange};
 /// The secret a share is named by, which keeps its link.
@@ -370,6 +370,28 @@ pub struct Hosted {
 	pub link: LineLink,
 }
 
+/// A share of a hosted object, with its distinct lifetime and public link.
+pub struct Shared {
+	pub id: ShareId,
+	pub link: LineLink,
+}
+
+/// The exact hosted share advertised by a room. An observation belongs
+/// to the seat the room held when it was made.
+pub struct RoomWatch {
+	pub shared: Shared,
+	observation: Option<(rooms_application::content::session::custody::Coordinate, glowcap::Ref)>,
+}
+
+impl RoomWatch {
+	pub fn new(shared: Shared) -> Self {
+		Self {
+			shared,
+			observation: None,
+		}
+	}
+}
+
 /// One call a reader made of a control of a live object this bot hosts.
 /// [`Rooms::settle`] answers it once.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -533,18 +555,18 @@ pub trait Rooms {
 		handle: Handle,
 		share: &Share,
 		named: Option<&ShareName>,
-	) -> impl Future<Output = Result<LineLink, RoomsError>>;
+	) -> impl Future<Output = Result<Shared, RoomsError>>;
 	/// Rooms whose exact installed seat changed since the previous read.
 	fn publication_seats_changed(&self) -> impl Future<Output = Vec<ConversationId>> {
 		std::future::pending()
 	}
-	/// Set or withdraw a standing watch link through this conversation's current seat.
+	/// Advertise a standing watch through this conversation's current seat.
 	fn publish_thread(
 		&self,
 		_host: Handle,
 		_conversation: &ConversationId,
 		_key: &rooms_application::room::threads::PublicationKey,
-		_link: Option<&LineLink>,
+		_watch: &mut RoomWatch,
 	) -> impl Future<Output = Result<(), RoomsError>> {
 		std::future::ready(Ok(()))
 	}

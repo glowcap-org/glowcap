@@ -9,7 +9,7 @@ use crate::room::{
 	threads::{MAX_OPEN, PublicationKey, Threads},
 };
 use crate::server::history::KeptLine;
-use alloc::vec::Vec;
+use alloc::{sync::Arc, vec::Vec};
 
 fn word(bits: u128) -> ThreadWord {
 	ThreadWord::from_bits(bits)
@@ -158,13 +158,13 @@ fn a_room_restarted_without_history_takes_an_opener_of_a_word_it_forgot() {
 	assert!(forgot.reason().starts_with("thread-not-open"), "{}", forgot.reason());
 	let absent = restarted
 		.rooms
-		.publish_thread(&entrance.room, alice, &key, Some(watch("kept")))
+		.publish_thread(&entrance.room, alice, &key, watch("kept"), |_| ())
 		.unwrap_err();
 	assert!(absent.reason().starts_with("thread-not-open"));
 	say(&mut restarted, &entrance, alice, at(Place::Opens(thread))).expect("the opener opens the word again");
 	restarted
 		.rooms
-		.publish_thread(&entrance.room, alice, &key, Some(watch("kept")))
+		.publish_thread(&entrance.room, alice, &key, watch("kept"), |_| ())
 		.unwrap();
 	say(&mut restarted, &entrance, alice, at(Place::In(thread))).expect("the thread takes lines again");
 }
@@ -213,13 +213,14 @@ fn a_standing_link_outlives_its_opener_line_and_only_its_seat_can_change_it() {
 	assert!(
 		world
 			.rooms
-			.publish_thread(room, alice, &publisher, Some(first.clone()))
+			.publish_thread(room, alice, &publisher, first.clone(), |_| ())
 			.is_err()
 	);
 	say(&mut world, &entrance, alice, at(Place::Opens(thread))).unwrap();
+	let mut replaced = None;
 	world
 		.rooms
-		.publish_thread(room, alice, &publisher, Some(first.clone()))
+		.publish_thread(room, alice, &publisher, first.clone(), |id| replaced = Some(id))
 		.unwrap();
 
 	for _ in 0..2_000 {
@@ -243,15 +244,30 @@ fn a_standing_link_outlives_its_opener_line_and_only_its_seat_can_change_it() {
 	assert!(
 		world
 			.rooms
-			.publish_thread(room, bob, &publisher, Some(watch("other-seat")))
+			.publish_thread(room, bob, &publisher, watch("other-seat"), |_| ())
 			.is_err()
 	);
-	assert!(world.rooms.publish_thread(room, bob, &publisher, None).is_err());
-	let next = watch("replacement");
-	world
+	let retry = world
 		.rooms
-		.publish_thread(room, alice, &publisher, Some(next.clone()))
+		.publish_thread(room, alice, &publisher, first.clone(), |_| {
+			panic!("duplicate observation")
+		})
 		.unwrap();
+	assert!(retry.tells.is_empty());
+	let next = watch("replacement");
+	let mut current = None;
+	let effects = world
+		.rooms
+		.publish_thread(room, alice, &publisher, next.clone(), |id| current = Some(id))
+		.unwrap();
+	assert!(!effects.tells.is_empty(), "a successor changes the standing row");
+	assert!(
+		world
+			.rooms
+			.end_thread_publication(room, thread, &replaced.unwrap())
+			.tells
+			.is_empty()
+	);
 	assert_eq!(
 		world
 			.rooms
@@ -262,21 +278,30 @@ fn a_standing_link_outlives_its_opener_line_and_only_its_seat_can_change_it() {
 			.link,
 		&next
 	);
-	world.rooms.publish_thread(room, alice, &publisher, None).unwrap();
+	assert!(
+		!world
+			.rooms
+			.end_thread_publication(room, thread, &current.unwrap())
+			.tells
+			.is_empty()
+	);
 	assert!(world.rooms.thread_publications(room, cold).unwrap().next().is_none());
 
+	let seat_guard = Arc::new(());
 	world
 		.rooms
-		.publish_thread(room, alice, &publisher, Some(first))
+		.publish_thread(room, alice, &publisher, first, |_| Arc::clone(&seat_guard))
 		.unwrap();
+	assert_eq!(Arc::strong_count(&seat_guard), 2);
 	world.rooms.leave(room, alice).unwrap();
+	assert_eq!(Arc::strong_count(&seat_guard), 1, "leaving cancels the room's monitor");
 	assert!(world.rooms.thread_publications(room, cold).unwrap().next().is_none());
 	let reseated = world.join(4, &entrance, "Alice").membership;
 	assert_ne!(world.rooms.membership_author(room, reseated).unwrap(), original);
 	assert!(
 		world
 			.rooms
-			.publish_thread(room, alice, &publisher, Some(next.clone()))
+			.publish_thread(room, alice, &publisher, next.clone(), |_| ())
 			.is_err()
 	);
 	let other_key = PublicationKey::from_bytes([2; PublicationKey::BYTES]);
@@ -284,12 +309,12 @@ fn a_standing_link_outlives_its_opener_line_and_only_its_seat_can_change_it() {
 	assert!(
 		world
 			.rooms
-			.publish_thread(room, bob, &other_key, Some(next.clone()))
+			.publish_thread(room, bob, &other_key, next.clone(), |_| ())
 			.is_err()
 	);
 	world
 		.rooms
-		.publish_thread(room, reseated, &publisher, Some(next))
+		.publish_thread(room, reseated, &publisher, next, |_| ())
 		.unwrap();
 	assert_eq!(
 		world
@@ -313,7 +338,7 @@ fn a_restored_word_has_no_publisher_and_retiring_a_word_retires_its_publication(
 	say(&mut world, &entrance, alice, at(Place::Opens(thread))).unwrap();
 	world
 		.rooms
-		.publish_thread(&entrance.room, alice, &publisher, Some(watch("first")))
+		.publish_thread(&entrance.room, alice, &publisher, watch("first"), |_| ())
 		.unwrap();
 	let threads = world.rooms.history.as_ref().unwrap().threads(entrance.room.as_str());
 	let mut index = history::Index::default();
@@ -335,14 +360,20 @@ fn a_restored_word_has_no_publisher_and_retiring_a_word_retires_its_publication(
 			.is_none()
 	);
 	say(&mut reopened, &entrance, alice, at(Place::In(thread))).unwrap();
+	let thread_guard = Arc::new(());
 	reopened
 		.rooms
-		.publish_thread(room, alice, &publisher, Some(watch("new")))
+		.publish_thread(room, alice, &publisher, watch("new"), |_| Arc::clone(&thread_guard))
 		.unwrap();
 
 	for at_id in 2..=MAX_OPEN as u128 + 1 {
 		say(&mut reopened, &entrance, alice, at(Place::Opens(word(at_id)))).unwrap();
 	}
+	assert_eq!(
+		Arc::strong_count(&thread_guard),
+		1,
+		"retiring the word cancels its monitor"
+	);
 	assert!(
 		reopened
 			.rooms
@@ -354,7 +385,7 @@ fn a_restored_word_has_no_publisher_and_retiring_a_word_retires_its_publication(
 	assert!(
 		reopened
 			.rooms
-			.publish_thread(room, alice, &publisher, Some(watch("retired")))
+			.publish_thread(room, alice, &publisher, watch("retired"), |_| ())
 			.is_err()
 	);
 }

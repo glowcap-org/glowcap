@@ -112,11 +112,14 @@ process then waits parked for the next turn. The object closes and is
 withdrawn only when the bot forgets the session or stops.
 
 A room member reads standing session links through its current seat. The
-room attributes each publication to the publishing seat, and its private
-publication key lets the bot prove continuity after that seat is replaced.
-The room keeps the open word in its history checkpoint and releases the
-publication when the seat ends. The bot republishes when it observes a
-replacement seat while still hosting the session.
+private publication key proves continuity of the room's thread word. Each
+hosted object gives the standing watch a fresh link. The room watches the
+exact share through a private capability. When the share or its hosted
+object ends, including after a bot crash, the room removes only that
+publication. An already open record can still show **Lost contact** through
+its retained share. The room also releases a publication when its seat
+ends. A bot still hosting the object republishes the same link through a
+replacement seat with a fresh lifetime observation.
 
 A publication survives removal of the line that announced the session.
 If the room retires the word or restarts without its thread checkpoint,

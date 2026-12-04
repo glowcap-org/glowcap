@@ -194,7 +194,10 @@ export function useModalDialog(
 					openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 				}
 				const opener = openerRef.current;
-				fallbackRef.current = [opener?.closest("section"), opener?.closest("dialog")].filter(
+				// A session chip can disappear while its record stays open.
+				// Return its reader to the field the chip stood beside.
+				const field = opener?.closest("form")?.querySelector<HTMLElement>(".composer-input textarea");
+				fallbackRef.current = [field, opener?.closest("section"), opener?.closest("dialog")].filter(
 					(place): place is HTMLElement => place != null,
 				);
 			}
@@ -249,7 +252,9 @@ export function useModalDialog(
 			// A replacement for the same control can outlive its element. A
 			// deferred picture becomes an image while its viewer is open.
 			const replacement = opener?.id ? document.getElementById(opener.id) : null;
-			const fallback = fallbackRef.current.find((place) => place.isConnected && place.checkVisibility());
+			const fallback = fallbackRef.current.find((place) =>
+				place.isConnected && place.checkVisibility() && !place.matches(":disabled")
+			);
 			openerRef.current = null;
 			fallbackRef.current = [];
 			const current = opener?.isConnected ? opener : replacement;
@@ -257,7 +262,7 @@ export function useModalDialog(
 			// deferred focus can restore it when that dialog returns.
 			const target = current != null && !current.matches(":disabled") ? current : fallback;
 			if (target == null) return;
-			if (target === fallback && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+			if (target === fallback && target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
 			target.focus();
 			if (document.activeElement !== target) coordinator.deferredFocus.current = target;
 		};

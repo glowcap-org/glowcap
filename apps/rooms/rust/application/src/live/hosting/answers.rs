@@ -137,6 +137,8 @@ pub struct Effects<H: Handles> {
 	pub dropped: Vec<(H::Inbox, Refusal)>,
 	/// The links of shares that ended. Each now names nothing.
 	pub withdrawn: Vec<H::Link>,
+	/// Observations whose exact share or publication has ended.
+	pub ended: Vec<H::Answer>,
 	/// Calls no process will settle, each with why.
 	pub refused: Vec<(H::Answer, Refusal)>,
 }
@@ -146,12 +148,17 @@ impl<H: Handles> Default for Effects<H> {
 			sends: Vec::new(),
 			dropped: Vec::new(),
 			withdrawn: Vec::new(),
+			ended: Vec::new(),
 			refused: Vec::new(),
 		}
 	}
 }
 impl<H: Handles> Effects<H> {
 	pub fn is_empty(&self) -> bool {
-		self.sends.is_empty() && self.dropped.is_empty() && self.withdrawn.is_empty() && self.refused.is_empty()
+		self.sends.is_empty()
+			&& self.dropped.is_empty()
+			&& self.withdrawn.is_empty()
+			&& self.ended.is_empty()
+			&& self.refused.is_empty()
 	}
 }

@@ -73,7 +73,11 @@ In a room, the bot's first answer opens its session, a thread of the room that t
 
 A room keeps a limited number of threads open and lets the least recently used go, and a room server that restarts without its history forgets them all. A message in a session the room let go is refused and says to mention the bot. Its next answer in the room opens the same session again.
 
-The session stays open while the agent sits idle, and the next message, or a change to its settings, starts the agent again. It ends only when the bot forgets it or stops, and a member who opens the session later can still post in it. Whoever asked the work can stop it with its progress ring and answer the agent's questions, and anyone in the session can change the agent's settings from its menu. Each of those is posted in the session for every member to read, and approvals are answered only through the operator's controls.
+The session stays open while the agent sits idle, and the next message, or a change to its settings, starts the agent again. A member who opens the live session later can still post in it.
+
+When the bot stops or loses its connection, the room removes its session chip. An open record still shows **Lost contact**. After the bot starts again, mention it in the room to open its next session.
+
+Whoever asked the work can stop it with its progress ring and answer the agent's questions, and anyone in the session can change the agent's settings from its menu. Each of those is posted in the session for every member to read, and approvals are answered only through the operator's controls.
 
 In a direct conversation with the bot, the conversation itself is the session. **Stop** ends the agent and whatever it started, the line stays empty, and the card says the work was stopped. Your next message continues the same conversation with the agent.
 

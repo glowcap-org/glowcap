@@ -17,7 +17,8 @@ mod publications;
 
 use super::{
 	ActionSettled, Attachment, Base, Batch, Called, ConversationId, Cursor, Echo, FETCH_DEADLINE, Handback, Handle,
-	Holder, Hosted, LineLink, OpenSettled, Outcome, Outgoing, Rooms, RoomsError, RoomsErrorKind, Share, Wait,
+	Holder, Hosted, LineLink, OpenSettled, Outcome, Outgoing, RoomWatch, Rooms, RoomsError, RoomsErrorKind, Share,
+	Shared, Wait,
 };
 use crate::bot::{
 	error::Error,
@@ -555,7 +556,10 @@ impl Rooms for Attached {
 			})
 			.await?;
 		match self.share::<K>(handle, share, None).await {
-			Ok(link) => Ok(Hosted { handle, link }),
+			Ok(share) => Ok(Hosted {
+				handle,
+				link: share.link,
+			}),
 			Err(unlinked) => {
 				if let Err(error) = self.withdraw(handle).await {
 					// tolerant: the session ends the object with the connection.
@@ -602,13 +606,12 @@ impl Rooms for Attached {
 		handle: Handle,
 		share: &Share,
 		named: Option<&super::ShareName>,
-	) -> Result<LineLink, RoomsError> {
+	) -> Result<Shared, RoomsError> {
 		self.hosting(Some(handle), async |live, hosting| {
-			let (_, name) = hosting.share(handle.object, share.clone(), named).await?;
-			Ok(link(K::KIND, &live.locator, &name))
+			let (id, name) = hosting.share(handle.object, share.clone(), named).await?;
+			Ok(link(K::KIND, &live.locator, &name).map(|link| Shared { id, link }))
 		})
-		.await
-		.and_then(|link| link)
+		.await?
 	}
 	async fn publication_seats_changed(&self) -> Vec<ConversationId> {
 		self.publications.next().await
@@ -618,9 +621,9 @@ impl Rooms for Attached {
 		handle: Handle,
 		conversation: &ConversationId,
 		key: &rooms_application::room::threads::PublicationKey,
-		link: Option<&LineLink>,
+		watch: &mut RoomWatch,
 	) -> Result<(), RoomsError> {
-		publications::publish(self, handle, conversation, key, link).await
+		publications::publish(self, handle, conversation, key, watch).await
 	}
 	async fn withdraw(&self, handle: Handle) -> Result<(), RoomsError> {
 		let ask = async |_: &Live, hosting: &Hosting<HostPlatform>| hosting.withdraw(handle.object).await;

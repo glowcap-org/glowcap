@@ -92,27 +92,24 @@ impl<D: Deadline> Typing<D> {
 }
 
 impl<D: Deadline> ThreadPublisher<D> {
-	/// Publish or withdraw this thread's standalone link without exposing the
-	/// room membership's other methods.
+	/// Publish a watch with the private observation of its exact lifetime.
 	pub async fn set(
 		&self,
 		key: &rooms_application::room::threads::PublicationKey,
-		link: Option<&rooms_application::room::links::LineLink>,
+		link: &rooms_application::room::links::LineLink,
+		lifetime: &Ref,
 	) -> Result<(), Error> {
-		use rooms_application::room::threads::{PUBLISH, WITHDRAW};
-		let mut args = vec![key.encode().into()];
-		let verb = if let Some(link) = link {
-			args.extend([link.kind().as_str().into(), link.link().into()]);
-			PUBLISH
-		} else {
-			WITHDRAW
-		};
 		let reply = self
 			.caller
 			.call(
 				&self.reference,
-				verb,
-				&args,
+				rooms_application::room::threads::PUBLISH,
+				&[
+					key.encode().into(),
+					link.kind().as_str().into(),
+					link.link().into(),
+					Argument::Reference(lifetime.clone()),
+				],
 				"the room did not answer the thread publication",
 			)
 			.await?;

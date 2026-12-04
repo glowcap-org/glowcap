@@ -106,17 +106,11 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		.ok_or_else(|| refuse("invalid typing custody page"))?;
 	let target = call.page_reference(page, target.field)?;
 	let methods: &[_] = if input.verb == "thread-publisher" {
-		use rooms_application::room::threads::{PUBLISH, WITHDRAW};
-		&[
-			ReadMethod {
-				verb: PUBLISH,
-				results: &[],
-			},
-			ReadMethod {
-				verb: WITHDRAW,
-				results: &[],
-			},
-		]
+		use rooms_application::room::threads::PUBLISH;
+		&[ReadMethod {
+			verb: PUBLISH,
+			results: &[],
+		}]
 	} else {
 		&[ReadMethod {
 			verb: rooms_application::protocol_data::TYPING,

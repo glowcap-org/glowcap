@@ -2,7 +2,7 @@
 // conversations hold no bot, so the chips' own code loads only once the
 // conversation holds a bot's line that links a turn, and until then the page
 // pays for the scan below alone.
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
@@ -109,7 +109,14 @@ export function ConversationSessions({ conv, mobile }: { conv: Conv | null; mobi
 		? []
 		: [{ author: direct.route, word: null, kind: THREAD_KIND, nick: conv.id, link: direct.link }];
 	const rows = useRoomsState((state) => standing != null ? "" : newestTurns(state, convKey));
-	if (standing == null ? rows === "" : standing.length === 0) return null;
+	// Once loaded here the row also owns the record the reader opened. It
+	// outlives the last listing and goes away on leaving this conversation.
+	const available = standing == null ? rows !== "" : standing.length > 0;
+	const [loaded, setLoaded] = useState<string | null>(null);
+	useLayoutEffect(() => {
+		setLoaded((last) => available || last === convKey ? convKey : null);
+	}, [convKey, available]);
+	if (!available && loaded !== convKey) return null;
 	const room = conv == null ? null : livePlace("", conv).room;
 	return (
 		<ErrorBoundary part={liveSessionsPart}>

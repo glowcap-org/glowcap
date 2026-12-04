@@ -14,9 +14,10 @@ pub(in crate::bot::engine) async fn publish_direct<R: Rooms>(env: &Env<'_, R>, h
 		Some(watch) => watch,
 		None => {
 			let share = super::super::feed::shown(env.config);
-			let Ok(watch) = within(HOSTING_DEADLINE, env.rooms.share::<Thread>(handle, &share, None)).await else {
+			let Ok(shared) = within(HOSTING_DEADLINE, env.rooms.share::<Thread>(handle, &share, None)).await else {
 				return;
 			};
+			let watch = shared.link;
 			let mut held = env.shown_threads.held.borrow_mut();
 			let Some(one) = held.iter_mut().find(|one| one.handle == handle) else {
 				return;

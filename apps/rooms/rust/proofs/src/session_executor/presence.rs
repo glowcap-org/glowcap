@@ -4,13 +4,13 @@
 use super::*;
 use rooms_application::room::{
 	links::LineLink,
-	threads::{PUBLISH, PublicationKey, WITHDRAW},
+	threads::{PUBLISH, PublicationKey},
 };
 use rooms_glowcap::client::workspace::{ThreadPublisher, Workspace};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
-async fn presence_and_publication_cleanup_use_the_exact_access_and_seat() {
+async fn presence_and_publication_use_the_exact_access_and_seat() {
 	run().await;
 }
 pub(super) async fn run() {
@@ -50,14 +50,14 @@ pub(super) async fn run() {
 				}).unwrap();
 				let replacement_calls = Rc::new(Cell::new(0));
 				let replacement_publication = Rc::new(Cell::new(false));
+				let lifetime = host.spawn(|_, _| Ok(Argument::Void)).unwrap();
 				let replacement = host.spawn({
 					let calls = replacement_calls.clone();
 					let publication = replacement_publication.clone();
 					move |verb, args| {
 						match (verb, args) {
 							(Some("typing"), [Argument::Boolean(_)]) => calls.set(calls.get() + 1),
-							(Some(PUBLISH), [_, _, _]) => publication.set(true),
-							(Some(WITHDRAW), [_]) => publication.set(false),
+							(Some(PUBLISH), [_, _, _, Argument::Reference(_)]) => publication.set(true),
 							_ => return Err("unexpected method on replacement".into()),
 						}
 						Ok(Argument::Void)
@@ -141,7 +141,7 @@ pub(super) async fn run() {
 				assert_eq!(replacement_calls.get(), 1);
 				let next_publisher = if role == custody::Role::RoomSeat {
 					let publisher = workspace.thread_publisher("conversation", next).await.unwrap();
-					assert_withdrawal_uses_cleanup_reserve(&publisher, &replacement_publication).await;
+					assert_publication_uses_transient_admission(&publisher, &replacement_publication, &lifetime).await;
 					Some(publisher)
 				} else {
 					None
@@ -156,7 +156,7 @@ pub(super) async fn run() {
 				owner.replace_workspace(&changed).await.unwrap();
 				assert!(next_sender.set(false).await.is_err(), "retired selections cannot send typing");
 				if let Some(publisher) = next_publisher {
-					assert!(publisher.set(&publication_key(), None).await.is_err());
+					assert!(publisher.set(&publication_key(), &publication_link(), &lifetime).await.is_err());
 				}
 					assert_eq!(replacement_calls.get(), 1);
 					owner.replace_workspace(&original).await.unwrap();
@@ -178,7 +178,7 @@ pub(super) async fn run() {
 					assert!(startup.await.is_err(), "startup cannot create consumers after close begins");
 					assert_eq!(platform.tasks.borrow().len(), tasks, "no change feed or membership is spawned during close");
 					owner.close().await.unwrap();
-				drop((sender, shared, next_sender, raw, workspace, target, replacement, root, source, control, sibling, sibling_control, observer, owner));
+				drop((sender, shared, next_sender, raw, workspace, target, replacement, lifetime, root, source, control, sibling, sibling_control, observer, owner));
 				attachment.close().await.unwrap();
 				host.close(PendingWork::Cancel).await.unwrap();
 				environment::close(&mut store).await;
@@ -188,21 +188,20 @@ pub(super) async fn run() {
 	}
 }
 
-async fn assert_withdrawal_uses_cleanup_reserve(publisher: &ThreadPublisher<Platform>, publication: &Cell<bool>) {
+async fn assert_publication_uses_transient_admission(
+	publisher: &ThreadPublisher<Platform>,
+	publication: &Cell<bool>,
+	lifetime: &Ref,
+) {
 	let key = publication_key();
-	let link = LineLink::new("thread", "ocapn://abc.tcp-testing-only/s/thread-watch").unwrap();
+	let link = publication_link();
 	for _ in 0..16 {
-		if let Err(error) = publisher.set(&key, Some(&link)).await {
+		if let Err(error) = publisher.set(&key, &link, lifetime).await {
 			let refusal = error.admission_refusal().unwrap();
 			let advice = refusal.retry_advice().unwrap();
 			assert_eq!(advice.owner, Some(rooms_application::admission::Owner::Session));
 			assert_eq!(advice.class, rooms_application::admission::Class::Transient);
 			assert!(publication.get(), "the exact seat received an admitted publication");
-			publisher.set(&key, None).await.unwrap();
-			assert!(
-				!publication.get(),
-				"cleanup reached the exact seat with transient credit exhausted"
-			);
 			return;
 		}
 	}
@@ -211,4 +210,8 @@ async fn assert_withdrawal_uses_cleanup_reserve(publisher: &ThreadPublisher<Plat
 
 fn publication_key() -> PublicationKey {
 	PublicationKey::from_bytes([17; 32])
+}
+
+fn publication_link() -> LineLink {
+	LineLink::new("thread", "ocapn://abc.tcp-testing-only/s/thread-watch").unwrap()
 }
