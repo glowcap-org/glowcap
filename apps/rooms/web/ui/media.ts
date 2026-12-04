@@ -1,15 +1,17 @@
 // What a posted file is, and what to do with its bytes once they are here.
 //
-// Three facts the message row, the viewer, and the receive path need, kept in
+// The facts the message row, the viewer, and the receive path need, kept in
 // one place so they cannot answer them differently: which of the four kinds a
-// media type is, how a file's size reads to a person, and whether a file's
-// bytes are pulled the moment this window hears about it.
+// media type is and how a file is met once its bytes are here, how a file's
+// size reads to a person, and whether a file's bytes are pulled the moment
+// this window hears about it.
 //
 // These are decisions about values, with no document in sight, so the in-tree
 // suite can cover them. Saving a file is a document effect and
 // lives next door in `download.ts`.
 
 import { AUTO_IMAGE_BYTES } from "./limits.ts";
+import type { AttachmentView } from "./conversation.ts";
 
 /** The four ways this interface can present a posted file. A viewer opens the
  * first two full-screen, plays the third in place, and offers the fourth as a
@@ -38,6 +40,7 @@ export function fetchesOnArrival(
 }
 
 export function kindOf(mime: string): MediaKind {
+	if (isSvg(mime)) return "image";
 	if (carriesScript(mime)) return "file";
 	if (mime.startsWith("image/")) return "image";
 	if (mime.startsWith("video/")) return "video";
@@ -45,27 +48,59 @@ export function kindOf(mime: string): MediaKind {
 	return "file";
 }
 
+/** What a file is met as once its bytes are here. A picture this page could
+ * not draw is offered as a file to save, and the viewer steps past it. */
+export function presentedKind(
+	file: Pick<AttachmentView, "mime" | "url" | "picture" | "preview">,
+): MediaKind {
+	const kind = kindOf(file.mime);
+	return kind === "image" && file.url != null && file.preview !== "pending" && pictureOf(file) == null
+		? "file"
+		: kind;
+}
+
+/** What an `<img>` draws for a picture: its own bytes, or for an SVG the PNG
+ * this page drew from them (`svg_picture.ts`). */
+export function pictureOf(
+	file: Pick<AttachmentView, "mime" | "url" | "picture">,
+): string | undefined {
+	return isSvg(file.mime) ? file.picture?.url : file.url;
+}
+
+/** Whether a picture is an SVG, which this page shows only as a PNG it draws. */
+export function isSvg(mime: string): boolean {
+	return essence(mime) === "image/svg+xml";
+}
+
+/** A media type without its parameters, in the one case the browser reads it. */
+function essence(mime: string): string {
+	return mime.split(";", 1)[0].trim().toLowerCase();
+}
+
 /** Whether a media type is a document a browser would run script from.
  *
  * A posted file is shown from a `blob:` URL in this page's origin, and a
  * reader can open any shown image in its own tab. An SVG opened that way is
  * a document, and a document carries script. Among the types the viewer
- * shows or plays, the XML ones are the documents, so those are met as files.
+ * shows or plays, the XML ones are the documents, so their bytes are never
+ * held under their own type. An SVG is shown as a PNG drawn from it, and
+ * every other one is met as a file.
  * The page's own policy also blocks inline script in such a document, and
  * this keeps that policy from being the only thing that does. The sender chose
  * the type, so it is read as the browser would: case-insensitive, with
  * parameters such as a charset ignored. */
 function carriesScript(mime: string): boolean {
-	return mime.split(";", 1)[0].trim().toLowerCase().endsWith("+xml");
+	return essence(mime).endsWith("+xml");
 }
 
 /** The type a posted file's bytes are given when the browser holds them.
  *
  * What the viewer plays or shows keeps the sender's type, because an `<img>`
- * or `<video>` needs it. Anything the reader can only save is held as plain
- * bytes, so the browser never has a document with this origin to open. */
+ * or `<video>` needs it. Anything the reader can only save, and an SVG, whose
+ * picture is a PNG drawn from it, is held as plain bytes, so the browser never
+ * has a document with this origin to open. */
 export function blobType(mime: string): string {
-	return kindOf(mime) === "file" ? "application/octet-stream" : mime;
+	return kindOf(mime) === "file" || carriesScript(mime) ? "application/octet-stream" : mime;
 }
 
 /** How big a file reads to a person: bytes up to a kilobyte, then one decimal

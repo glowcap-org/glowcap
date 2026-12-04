@@ -27,6 +27,7 @@ Releases before 0.1.7 are in the
 - Each Rooms participant can publish an optional introduction and declare who uses their seat. Open your name in the room's member list. Other members can read it there or with `/whois` in that room.
 - `deployment backup-plan` lists the volumes and bind mounts used by the base deployment and its named bots, including externally restored volumes. [Back up a stopped stack](apps/rooms/web/deploy/backup.md)
 - Delete a closed Rooms workspace from session setup or Settings to remove its saved configuration and credentials. Shared browser history and copies on other devices or servers stay. Use **Delete browser data…** in setup to clear all local Rooms data.
+- Rooms previews posted SVGs as PNGs. **Download** saves the original file. If the preview is deferred, you can try again or download the file.
 - The Rust binding's browser Loam `Store::held` lists Store names claimed on the origin. `BrowserStoreLock` holds the name through startup or deletion, and `BrowserStorageFence` coordinates work across databases.
 
 ### Changed

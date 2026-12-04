@@ -20,11 +20,18 @@ import { useRoomsSession } from "../controller/session.ts";
 import { IconButton } from "../IconButton.tsx";
 import { useRoomsState } from "../hooks.ts";
 import { viewedAttachment } from "../store.ts";
-import { kindOf } from "../media.ts";
+import { kindOf, pictureOf, presentedKind } from "../media.ts";
 import { saveAs } from "../download.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { ViewerImage } from "./ViewerImage.tsx";
-import { fileDownload, viewerActualSize, viewerFit, viewerTryAgain } from "../../../lib/text/page.ts";
+import {
+	fileDownload,
+	viewerActualSize,
+	viewerFit,
+	viewerNotDrawn,
+	viewerPreviewDeferred,
+	viewerTryAgain,
+} from "../../../lib/text/page.ts";
 import { modalClose, viewerLoading } from "../../../lib/text/controls.ts";
 
 export const Viewer = memo(function Viewer() {
@@ -36,10 +43,13 @@ export const Viewer = memo(function Viewer() {
 	const session = useRoomsSession();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const closeButton = useRef<HTMLButtonElement>(null);
+	const downloadButton = useRef<HTMLButtonElement>(null);
 	const last = useRef(file);
 	if (file != null) last.current = file;
 	const shown = last.current;
-	const kind = shown != null ? kindOf(shown.mime) : "file";
+	const kind = shown != null ? presentedKind(shown) : "file";
+	const canStep = shown != null && kindOf(shown.mime) === "image";
+	const picture = shown != null && kind === "image" ? pictureOf(shown) : undefined;
 	const { held, onExited } = useHeldModal(open);
 	useModalDialog(dialog, () => browser.closeViewer(), closeButton, open, onExited);
 	// Fitted or actual size, and whether actual size would show anything more.
@@ -68,10 +78,10 @@ export const Viewer = memo(function Viewer() {
 			className="viewer"
 			style={{ "--viewer-gutter": `${gutter}px` } as CSSProperties}
 			aria-label={shown.name}
-			aria-keyshortcuts={kind === "image" ? "ArrowLeft ArrowRight" : undefined}
+			aria-keyshortcuts={canStep ? "ArrowLeft ArrowRight" : undefined}
 			onKeyDown={(event) => {
 				if (
-					kind !== "image" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+					!canStep || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
 					(event.key !== "ArrowLeft" && event.key !== "ArrowRight")
 				) return;
 				event.preventDefault();
@@ -80,7 +90,7 @@ export const Viewer = memo(function Viewer() {
 		>
 			<div className="viewer-bar">
 				<span className="name" title={shown.name}>{shown.name}</span>
-				{shown.url !== undefined && kind === "image" && (
+				{picture !== undefined && (
 					<IconButton
 						id="viewerZoom"
 						icon={actual ? "collapse" : "expand"}
@@ -94,6 +104,7 @@ export const Viewer = memo(function Viewer() {
 				)}
 				{shown.url !== undefined && (
 					<IconButton
+						ref={downloadButton}
 						icon="download"
 						label={fileDownload(shown.name)}
 						variant="ghost"
@@ -110,11 +121,12 @@ export const Viewer = memo(function Viewer() {
 					onClick={() => browser.closeViewer()}
 				/>
 			</div>
-			{shown.url !== undefined && kind === "image"
+			{picture !== undefined
 				? (
 					<ViewerImage
-						src={shown.url}
+						src={picture}
 						alt={shown.name}
+						dimensions={shown.picture}
 						actual={actual}
 						oversized={oversized}
 						onMeasure={setOversized}
@@ -130,7 +142,7 @@ export const Viewer = memo(function Viewer() {
 							if (e.target === e.currentTarget) browser.closeViewer();
 						}}
 					>
-						{shown.url === undefined
+						{shown.url === undefined || shown.preview === "pending"
 							? shown.error === undefined
 								? <span className="viewer-wait" aria-label={viewerLoading} />
 								: (
@@ -147,7 +159,25 @@ export const Viewer = memo(function Viewer() {
 										)}
 									</span>
 								)
-							: <video src={shown.url} controls autoPlay playsInline />}
+							: shown.preview === "deferred"
+							? (
+								<span className="viewer-failure">
+									{viewerPreviewDeferred}
+									<IconButton
+										icon="retry"
+										label={viewerTryAgain(shown.name)}
+										variant="ghost"
+										tone="inverse"
+										onClick={() => {
+											downloadButton.current?.focus();
+											session.openFile(convKey, shown.id);
+										}}
+									/>
+								</span>
+							)
+							: kind === "video"
+							? <video src={shown.url} controls autoPlay playsInline />
+							: <span className="viewer-failure" role="alert">{viewerNotDrawn}</span>}
 					</div>
 				)}
 		</dialog>

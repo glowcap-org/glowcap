@@ -15,7 +15,7 @@ import type { OperationsCapability } from "../application_data.ts";
 import type { ToastKind } from "../toast.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
-import { kindOf } from "../media.ts";
+import { presentedKind } from "../media.ts";
 import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
 import type { OpenOrigin } from "../session/managed/open.ts";
 import { type DraftPreview, reconcileDraftPreviews } from "../link_preview.ts";
@@ -546,17 +546,18 @@ export function stepViewer(projection: PageProjection, direction: ViewerDirectio
 		// conversation.
 		if (item.kind !== "chat" || item.attachments === undefined || item.withdrawn === true) continue;
 		for (const file of item.attachments) {
-			if (kindOf(file.mime) !== "image") continue;
-			if (found) {
-				projection.set({ viewing: { key: viewing.key, id: file.id } });
-				return file;
-			}
 			if (file.id === viewing.id) {
 				if (direction === "previous") {
-					if (previous !== null) projection.set({ viewing: { key: viewing.key, id: previous.id } });
+					if (previous != null) projection.set({ viewing: { key: viewing.key, id: previous.id } });
 					return previous;
 				}
 				found = true;
+				continue;
+			}
+			if (presentedKind(file) !== "image") continue;
+			if (found) {
+				projection.set({ viewing: { key: viewing.key, id: file.id } });
+				return file;
 			}
 			previous = file;
 		}
