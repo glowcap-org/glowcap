@@ -15,7 +15,14 @@ import { managedSessionText as managedText } from "../../lib/text/managed_sessio
 import { type ReactNode, StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { addressOfActive, navigateTo } from "./routing_api.ts";
-import { loadEstablished, loadOpsPage, loadServerOffer, loadSessionSetup, prefetch } from "./chunks.ts";
+import {
+	loadEstablished,
+	loadOpsPage,
+	loadSavedWorkspaces,
+	loadServerOffer,
+	loadSessionSetup,
+	prefetch,
+} from "./chunks.ts";
 import {
 	handOffNow,
 	handOffWhenReady,
@@ -161,7 +168,7 @@ function PageSurface({ children, established = false }: { children: ReactNode; e
 async function showSessionSetup(
 	{ capability = "", error = "", recoveryError = "", contended = false, pin = pinnedWorkspace() } = {},
 ): Promise<void> {
-	const { SessionSetup, SetupWorkspaceRows } = await loadSessionSetup();
+	const [{ SessionSetup }, { SetupWorkspaceRows }] = await Promise.all([loadSessionSetup(), loadSavedWorkspaces()]);
 	setupTarget = pin;
 	root.render(
 		<StrictMode>

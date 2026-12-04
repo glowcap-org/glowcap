@@ -50,8 +50,6 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { Input } from "../Input.tsx";
 
-export { SetupWorkspaceRows } from "./SavedWorkspaces.tsx";
-
 export interface SavedWorkspaceControls {
 	readonly disabled: boolean;
 	readonly primary: boolean;
