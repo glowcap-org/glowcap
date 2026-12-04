@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from plan import DEVELOPMENT, DRAFT, FULL, LINUX_ONLY, ROOMS_PROCESS, SITE_CONTENT, SOURCE
+from plan import DEVELOPMENT, DRAFT, FOCUSED, FULL, LINUX_ONLY, ROOMS_PROCESS, SITE_CONTENT, SOURCE
 
 LABELS = {
     FULL: "Full validation",
@@ -22,6 +22,7 @@ LABELS = {
     SOURCE: "Source checks",
     ROOMS_PROCESS: "Rooms process checks",
     SITE_CONTENT: "Site content checks",
+    FOCUSED: "Focused checks",
 }
 
 

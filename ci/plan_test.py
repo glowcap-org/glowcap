@@ -32,7 +32,7 @@ class PlanTest(unittest.TestCase):
 
     def test_development_selects_consumers_and_fails_closed(self):
         cases = [
-            (["README.md", "docs/shipped.md"], ["source"], PLAN.SOURCE),
+            (["CONTRIBUTING.md", "docs/shipped.md"], ["source"], PLAN.SOURCE),
             (["src/loam/core/mod.zig"], ["source", "core", "runtime", "tls", "shipped", "browser"], PLAN.DEVELOPMENT),
             (
                 ["bindings/python/glowcap/__init__.py"],
@@ -117,7 +117,7 @@ class PlanTest(unittest.TestCase):
         )
 
     def test_site_pages_run_their_browser_checks_without_the_rooms_browser_suite(self):
-        paths = ["site/content/rooms/start.smd", "README.md"]
+        paths = ["site/content/rooms/start.smd", "CONTRIBUTING.md"]
         groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths)
         self.assertEqual(scope, PLAN.SITE_CONTENT)
         self.assertEqual(
@@ -138,6 +138,41 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(scope, PLAN.DEVELOPMENT)
         self.assertIn("browser", [group["name"] for group in groups])
         self.assertIn("interop", [group["name"] for group in groups])
+
+    def test_independent_input_consumers_compose_without_the_broader_groups(self):
+        paths = ["site/content/rooms/start.smd", "docs/rooms/bot.md", "CONTRIBUTING.md"]
+        planned = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths)
+        groups, scope = planned
+        self.assertEqual(scope, PLAN.FOCUSED)
+        self.assertEqual(
+            {group["name"]: group["phases"] for group in groups},
+            {"source": ["source"], "runtime": ["rooms-process"], "browser": ["site-content"]},
+        )
+        self.assertEqual(PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths[::-1]), planned)
+        self.assertEqual(
+            PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, [*paths, "system/unknown.md"])[1], PLAN.FULL
+        )
+
+    def test_guides_consumed_by_infrastructure_run_all_their_owning_phases(self):
+        paths = ["site/content/cli.smd", "site/content/bindings/browser.smd", "README.md"]
+        groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths)
+        self.assertEqual(scope, PLAN.FOCUSED)
+        self.assertEqual(
+            {group["name"]: group["phases"] for group in groups},
+            {"source": ["source", "infrastructure"], "browser": ["site-content"]},
+        )
+        self.assertEqual(
+            PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, ["README.md"]), (["source"], PLAN.FOCUSED)
+        )
+
+    def test_product_guides_keep_infrastructure_without_all_product_groups(self):
+        paths = ["apps/rooms/web/deploy/backup.md", "bindings/rust/README.md"]
+        groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths)
+        self.assertEqual(scope, PLAN.DEVELOPMENT)
+        source = next(group for group in groups if group["name"] == "source")
+        self.assertIn("infrastructure", source["phases"])
+        self.assertNotIn("browser", {group["name"] for group in groups})
+        self.assertEqual(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, ["ci/README.md"])[1], PLAN.SOURCE)
 
     def test_a_change_plans_a_nightly_phase_only_for_its_owners(self):
         ordinary = ["src/ocapn/session.zig"]

@@ -73,6 +73,7 @@ class ReportTest(unittest.TestCase):
             ("source", "Source checks"),
             ("rooms-process", "Rooms process checks"),
             ("site-content", "Site content checks"),
+            ("focused", "Focused checks"),
         ):
             with self.subTest(scope=scope):
                 needs = {
