@@ -5,7 +5,7 @@
 // files each line where the room put it.
 
 import { utf8Fits } from "../limits.ts";
-import { type LineAct, type LinePlace, readAct, readPlace } from "../room/thread_line.ts";
+import { encodePlace, type LineAct, type LinePlace, readAct, readPlace } from "../room/thread_line.ts";
 
 /** What a line files under. Each part is left out when the line has none. */
 export interface LineFiling {
@@ -38,7 +38,7 @@ export function filingDocument(filing: LineFiling): {
 	const { place, act, number } = filing;
 	return Object.fromEntries(
 		Object.entries({
-			place: place == null ? undefined : place.kind === "unreadable" ? "" : `${place.kind}:${place.word}`,
+			place: place == null ? undefined : encodePlace(place),
 			act: act == null ? undefined : [act.on, act.verb, act.body],
 			number,
 		}).filter(([, value]) => value != null),

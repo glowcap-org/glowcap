@@ -145,10 +145,13 @@ impl Record {
 			} => {
 				let filing = super::Filing::of(filing);
 				bounded_text(conversation, MAX_CONVERSATION_BYTES, false)?;
-				// A direct conversation is its own thread and a room numbers its own
-				// lines, so each kind keeps only the parts it has.
+				// Only rooms have numbered threads. Only direct messages keep the
+				// direct session marker and their author's line number.
 				let direct = *conversation_kind == ConversationKind::Direct;
-				if (direct && filing.place != crate::room::place::Place::Main) || (!direct && filing.number.is_some()) {
+				if (direct && !filing.place.in_direct())
+					|| (!direct
+						&& (filing.number.is_some() || filing.place == crate::room::place::Place::DirectSession))
+				{
 					return Err(Error::Record);
 				}
 				bounded_text(text, MAX_LINE_BYTES, true)?;

@@ -26,6 +26,9 @@ shapes a lint cannot see.
   type parameters (`Rooms<C, R>` in the application's `server/rooms.rs`), and
   hands each one back in its effects when the row ends. Wiring that keeps a
   map beside the table holds the table's rows a second time.
+- A changed signature is checked with `zig build rust-lint`, which compiles
+  every crate and target. A crate list carried from an earlier command misses
+  the callers in crates it never named, such as the Rooms contract proofs.
 - A refusal line that carries a wire code is written by `FailureCode::line`
   and read by `Failure::parse` (`application/src/failure.rs`). A validator
   returns its module's `Invalid` enum, whose `Display` is the exact line,

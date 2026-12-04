@@ -235,9 +235,9 @@ impl<P: Platform> Sink for Recording<P> {
 						previews: &origin.previews,
 						links: &origin.links,
 						filing: &Filing {
+							place: origin.place(),
 							act: origin.act.clone().map(Box::new),
 							number: LineId::new(origin.id.get()),
-							..Filing::default()
 						},
 						system: false,
 						line: rooms_application::room::message::LineId::new(origin.id.get()),

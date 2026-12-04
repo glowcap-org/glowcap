@@ -273,9 +273,7 @@ async fn handoff() {
 						reply,
 						attachments,
 						previews,
-						links: _,
-						act: _,
-						number: _,
+						..
 					} => {
 						assert!(previews.is_empty());
 						assert!(attachments.is_empty());

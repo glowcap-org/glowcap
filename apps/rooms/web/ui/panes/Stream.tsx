@@ -19,6 +19,7 @@ import type { DirectoryDestinationContext, JoinAnswers, JoinResolution } from ".
 import { Log } from "./Log.tsx";
 import { Composer } from "./Composer.tsx";
 import { ConvIntro } from "./ConvIntro.tsx";
+import { ConversationSessions } from "../live/ConversationSessions.tsx";
 import { JoinCard } from "../cards/JoinCard.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { RichText } from "./RichText.tsx";
@@ -420,6 +421,7 @@ export function Stream(
 						phase={composerPhase}
 						availability={composerAvailability}
 						keepLatestInView={keepLatestInView}
+						beside={<ConversationSessions conv={conv} mobile={mobile} />}
 					/>
 				</div>
 			</div>

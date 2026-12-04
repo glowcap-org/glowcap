@@ -24,6 +24,7 @@ pub const Context = struct {
     driver_install: *std.Build.Step,
     tcp_install: *std.Build.Step,
     relay_install: *std.Build.Step,
+    dev_bot: *std.Build.Step,
     pin_port: ?u16,
 };
 
@@ -32,9 +33,12 @@ const Transport = enum { tcp, @"keyed-tcp", @"noise-tcp", iroh, @"keyed-relay", 
 const Launch = struct {
     /// A state directory for the room server, or the front's temporary one.
     state_dir: ?[]const u8 = null,
-    /// Mint every operator capability for development. Production only mints
-    /// capabilities selected by server flags passed after `--`.
-    mint_everything: bool = false,
+    /// The development front, `apps/rooms/web/dev.ts`: every operator
+    /// capability minted, the shared session, and the dev bot running
+    /// `dev_bot` beside `crowd` numbered stand-in bots, or none for `none`.
+    /// Production only mints capabilities selected by server flags passed
+    /// after `--`.
+    development: ?struct { dev_bot: []const u8, crowd: u8 } = null,
     /// Serve source modules through the app's Fast Refresh supervisor.
     hot_reload: bool = false,
 };
@@ -129,11 +133,14 @@ pub fn register(ctx: Context) Registered {
     // Fast Refresh changes who serves the browser, not the Rooms service setup.
     const development: Launch = .{
         .state_dir = commands.rootPath(b, ".local/.state/rooms"),
-        .mint_everything = true,
+        .development = .{
+            .dev_bot = b.option([]const u8, "dev-bot", "The agent the rooms-dev bot runs: the scripted stand-in fake-acp (default), an ACP adapter such as claude-acp installed on PATH, or none for no bot") orelse "fake-acp",
+            .crowd = b.option(u8, "dev-bot-crowd", "How many numbered stand-in bots (devbot1 onward) join #general beside devbot, up to 50 (default 10)") orelse 10,
+        },
         .hot_reload = b.option(bool, "hot-reload", "Use Vite Fast Refresh for rooms-dev; false serves compiled generations through the Rooms web server") orelse true,
     };
     const rooms_dev = addLaunch(ctx, transport, development);
-    b.step("rooms-dev", "Serve Rooms with every operator capability minted and state under .local/.state/rooms; `-Dhot-reload=false` uses compiled-generation serving, and `-Dtransport` works as on rooms-web (needs cargo + deno)")
+    b.step("rooms-dev", "Serve Rooms with every operator capability minted, state under .local/.state/rooms, and dev bots in #general (`-Ddev-bot=<harness>` picks devbot's agent, or none, and `-Ddev-bot-crowd=<n>` how many numbered stand-in bots join beside it); `-Dhot-reload=false` uses compiled-generation serving, and `-Dtransport` works as on rooms-web (needs cargo + deno)")
         .dependOn(&rooms_dev.step);
 
     return .{ .prepare = &prepare.step, .site_page = &site_page.step };
@@ -143,13 +150,15 @@ fn addLaunch(ctx: Context, transport: Transport, launch: Launch) *std.Build.Step
     const b = ctx.b;
     const run = commands.addInstalledSystemRun(b, postureFor(transport), &.{"env"});
     addEnvironment(run, b, transport, launch);
-    if (launch.hot_reload) run.addArgs(&.{
-        "deno", "run", "-A", "--config=apps/rooms/deno.json", "apps/rooms/web/dev.ts",
-    });
+    if (launch.development != null) {
+        run.addArgs(&.{ "deno", "run", "-A", "--config=apps/rooms/deno.json", "apps/rooms/web/dev.ts" });
+        if (!launch.hot_reload) run.addArg("--compiled");
+    }
     Binary.web.addAbsoluteArg(run);
     if (ctx.pin_port != null or launch.hot_reload) run.addArg(b.fmt("{d}", .{ctx.pin_port orelse 8080}));
     run.addPassthruArgs();
     addDependencies(run, ctx, transport);
+    if (launch.development != null) run.step.dependOn(ctx.dev_bot);
     return run;
 }
 
@@ -157,9 +166,14 @@ fn addEnvironment(run: *std.Build.Step.Run, b: *std.Build, transport: Transport,
     Binary.server.addEnv(run);
     run.addArg(b.fmt("GLOWCAP_ROOMS_TRANSPORT={s}", .{@tagName(transport)}));
     if (launch.state_dir) |dir| run.addArg(b.fmt("GLOWCAP_ROOMS_STATE={s}", .{dir}));
-    if (launch.mint_everything) {
+    if (launch.development) |development| {
         run.addArg("GLOWCAP_ROOMS_CAPABILITIES=all");
         run.addArg(b.fmt("GLOWCAP_ROOMS_SESSION_STATE={s}", .{commands.rootPath(b, ".local/.state/rooms-session")}));
+        run.addArg(b.fmt("GLOWCAP_ROOMS_DEV_BOT={s}", .{development.dev_bot}));
+        run.addArg(b.fmt("GLOWCAP_ROOMS_DEV_BOT_CROWD={d}", .{development.crowd}));
+        run.addArg(b.fmt("GLOWCAP_ROOMS_DEV_BOT_STATE={s}", .{commands.rootPath(b, ".local/.state/rooms-dev-bot")}));
+        Binary.session.addEnv(run);
+        Binary.dev_bot.addEnv(run);
     }
 }
 

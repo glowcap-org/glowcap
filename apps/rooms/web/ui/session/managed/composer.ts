@@ -20,6 +20,7 @@ import { type Conv, isSessionConv, type SessionConv } from "../../conversation.t
 import { applicationModule } from "../../application.ts";
 import { pickedSource } from "../../file_source.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
+import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
 import type { RoomsBrowserSource } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
 import { CompletedLine, isLineResult } from "./completed_line.ts";
@@ -120,11 +121,16 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		const previous = sending.get(key);
 		if (previous?.draft === draft) return previous.task;
 		const plan = draft.changing == null ? planComposerSend(row, draft, powers, toAgent) : undefined;
+		const place: LinePlace | undefined = thread != null
+			? { kind: "in", word: thread }
+			: toAgent && row.type === "dm"
+			? { kind: DIRECT_SESSION_PLACE }
+			: undefined;
 		if (plan?.kind === "nothing") return Promise.resolve();
 		if (plan?.kind !== "command" && remaining(projection.get().actionRefusals.get(`send:${key}`)) > 0) {
 			return Promise.resolve();
 		}
-		if (previous == null) return start(row, thread, draft, plan);
+		if (previous == null) return start(row, thread, place, draft, plan);
 		if (previous.queued != null) {
 			return previous.queued.draft === draft
 				? previous.queued.task
@@ -139,7 +145,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		const runQueued = () => {
 			if (store.getConv(projection, row.key) == null) return;
 			if (cleared == null && store.draftFor(projection, key) !== draft) return;
-			return start(row, thread, draft, plan, cleared);
+			return start(row, thread, place, draft, plan, cleared);
 		};
 		// An uncertain earlier receipt retains its own recovery. It cannot
 		// cancel the distinct gesture already submitted behind it.
@@ -185,6 +191,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	function start(
 		row: Conv,
 		thread: string | undefined,
+		place: LinePlace | undefined,
 		draft: Draft,
 		plan?: ComposerPlan,
 		cleared?: Draft,
@@ -208,7 +215,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			linesOut.add(cleared);
 		}
 		clearRefusal(projection, `send:${key}`);
-		const task = perform(row, thread, draft, plan, cleared).catch((error: unknown) => {
+		const task = perform(row, thread, place, draft, plan, cleared).catch((error: unknown) => {
 			if (!rememberRefusal(projection, `send:${key}`, error)) throw error;
 		}).finally(() => {
 			sending.delete(key);
@@ -222,11 +229,12 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	async function perform(
 		row: Conv,
 		thread: string | undefined,
+		place: LinePlace | undefined,
 		draft: Draft,
 		plan?: ComposerPlan,
 		cleared?: Draft,
 	): Promise<void> {
-		const place = thread == null ? "" : `in:${thread}`;
+		const encodedPlace = place == null ? "" : encodePlace(place);
 		const original = retained.get(draft);
 		if (original != null) {
 			await session.completeOperation(original);
@@ -335,7 +343,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			);
 			store.deliver(projection, row.key, {
 				...item,
-				...(thread == null ? {} : { place: { kind: "in", word: thread } }),
+				...(place == null ? {} : { place }),
 				awaitingReceipt: true,
 				retryable: false,
 			});
@@ -406,13 +414,13 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 								prepared.text,
 								prepared.previewUrls,
 								prepared.files,
-								place,
+								encodedPlace,
 							)
 							: session.command("say", [
 								row.persistId,
 								prepared.text,
 								JSON.stringify(prepared.previewUrls),
-								...(place === "" ? [] : ["", "", place]),
+								...(encodedPlace === "" ? [] : ["", "", encodedPlace]),
 							], operation),
 					async (command, after) => {
 						const settlement = await settleLineAcquisition(command, after);

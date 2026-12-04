@@ -143,7 +143,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 			conversation,
 			text,
 			carried: Carried {
-				previews, links, act, ..
+				previews,
+				links,
+				place,
+				act,
+				..
 			},
 			files,
 		} = post;
@@ -200,6 +204,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 			previews,
 			standing: Standing::posted(Posted::of(!links.is_empty(), text), files.len()),
 			links,
+			in_session: place == rooms_application::room::place::Place::DirectSession,
 			act,
 			files: List::new(
 				files

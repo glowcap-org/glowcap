@@ -1,0 +1,137 @@
+// An agent's harness and settings in its session's head, beside the title,
+// where a conversation's header holds its own. A member of the conversation
+// changes a setting there, where each one is drawn as a control: one that
+// offers values opens a menu of them, and a toggle is a switch that turns
+// over when pressed. A switch is named by its setting alone and says on or
+// off as its state, so a screen reader hears the state once. The change
+// settles once the agent answers it, and a refused one says why beside them.
+// A copy outside the conversation, or of an ended session, shows the same
+// words as plain text. The session's view is the one place a setting changes.
+import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
+import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
+import { liveSettingNamed, liveSettingOff, liveSettingOn } from "../../../../lib/text/live_opened.ts";
+import { MenuLayer, MenuList, MenuRow, useMenu } from "../../Menu.tsx";
+import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
+import { useAct } from "../act.ts";
+import type { LiveDrawn } from "../kind.ts";
+
+/** A setting as a person reads it: the name of the value it holds, or its
+ * own name with on or off. */
+export function settingText(setting: ThreadSetting): string {
+	const { value } = setting;
+	if ("toggle" in value) return value.toggle ? liveSettingOn(setting.name) : liveSettingOff(setting.name);
+	const { current, choices } = value.choice;
+	return choices.find((choice) => choice.value === current)?.name ?? current;
+}
+
+/** The body of the thread's `set` verb that gives setting `id` `value`. */
+export function setBody(id: string, value: string | boolean): string {
+	return JSON.stringify({ id, value });
+}
+
+/** The harness, then the session's settings, in one row. A chosen value
+ * is named by its setting for a screen reader and for a pointer over it, and
+ * a toggle's words already hold its name. */
+export function ThreadSettings({ value, call }: LiveDrawn<Thread>) {
+	// The operator's copy holds the session's own control. Every other member
+	// in the conversation changes a setting by a set act the thread reads.
+	const control = useControl(call, value.control, THREAD_SET_VERB);
+	const act = useAct("set", value.status === "open");
+	const press = control ?? act;
+	return (
+		<>
+			<div className="live-meta live-thread-settings">
+				<span>{value.harness}</span>
+				{value.settings.map((setting) => <Setting key={setting.id} setting={setting} press={press} />)}
+			</div>
+			<ControlRefused press={press} />
+		</>
+	);
+}
+
+function Setting({ setting, press }: { setting: ThreadSetting; press: ControlPress | null }) {
+	const { value } = setting;
+	if (press == null) {
+		return (
+			<span title={setting.name}>
+				{"choice" in value && <span className="unseen">{liveSettingNamed(setting.name)}</span>}
+				{settingText(setting)}
+			</span>
+		);
+	}
+	if ("toggle" in value) {
+		return (
+			<span>
+				<button
+					type="button"
+					role="switch"
+					className="live-setting"
+					aria-checked={value.toggle}
+					aria-label={setting.name}
+					disabled={press.busy}
+					onClick={() => void press.run(setBody(setting.id, !value.toggle))}
+				>
+					{settingText(setting)}
+				</button>
+			</span>
+		);
+	}
+	return <ChoiceMenu setting={setting} choice={value.choice} press={press} />;
+}
+
+/** A setting that offers values, as a menu of them with the one it holds
+ * marked. Choices the agent groups are listed under their group's name. */
+function ChoiceMenu(
+	{ setting, choice, press }: {
+		setting: ThreadSetting;
+		choice: Extract<ThreadSetting["value"], { choice: unknown }>["choice"];
+		press: ControlPress;
+	},
+) {
+	const { open, setOpen, holder, trigger, layer } = useMenu();
+	const held = choice.choices.some((offered) => offered.value === choice.current);
+	const pick = (value: string) => {
+		setOpen(false);
+		if (value !== choice.current) void press.run(setBody(setting.id, value));
+	};
+	return (
+		<div className="live-setting-holder" ref={holder}>
+			<button
+				type="button"
+				ref={trigger}
+				className="live-setting"
+				title={setting.name}
+				aria-haspopup="menu"
+				aria-expanded={open}
+				disabled={press.busy}
+				onClick={() => setOpen((was) => !was)}
+			>
+				<span className="unseen">{liveSettingNamed(setting.name)}</span>
+				{settingText(setting)}
+				<span className="clamp-chevron" aria-hidden="true" />
+			</button>
+			{open && !press.busy && (
+				<MenuLayer holder={holder} layer={layer}>
+					<MenuList className="line-menu live-setting-menu" label={setting.name}>
+						{choice.choices.map((offered, at) => (
+							<div key={offered.value} role="none" className="live-setting-choice">
+								{offered.group != null && offered.group !== choice.choices[at - 1]?.group && (
+									<span className="live-setting-group" role="presentation">{offered.group}</span>
+								)}
+								<MenuRow
+									className="line-menu-row"
+									marked={offered.value === choice.current}
+									first={offered.value === choice.current || (!held && at === 0)}
+									onPick={() =>
+										pick(offered.value)}
+								>
+									{offered.name}
+								</MenuRow>
+							</div>
+						))}
+					</MenuList>
+				</MenuLayer>
+			)}
+		</div>
+	);
+}

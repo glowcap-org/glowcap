@@ -16,10 +16,11 @@ export const liveContextTokens = (used: number, size: number) =>
 export const liveThreadLabel = "Session";
 /** Under a line that asked a turn in an agent's session, where it was said:
  * in the room's own conversation, which every member reads, or in the session
- * alone. A direct conversation is itself the session, so it is named as yours. */
+ * alone. In a DM the mark distinguishes its composer from the session's. */
 export const liveAskedInRoom = (room: string) => `Asked in ${room}`;
 export const liveAskedHere = (room: string) => `Asked here, not in ${room}`;
 export const liveAskedDirect = "Asked in your conversation";
+export const liveAskedDirectSession = "Asked in this session";
 /** Under the line a turn the agent's schedule began ended on, since no one asked it. */
 export const liveAskedSchedule = "Scheduled check-in";
 /** Said in a session's lines before anything asked it. */

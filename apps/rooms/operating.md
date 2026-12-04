@@ -164,9 +164,8 @@ The web launcher forwards `--capabilities` to the server it starts, so
 ## History
 
 History is off by default. `--history` (or `GLOWCAP_ROOMS_HISTORY=1`) keeps
-each room's recent lines and sends them to any member who asks. The page
-asks when you enter a room whose log is empty, and shows the answer under a
-divider naming the room as the keeper.
+each room's recent lines for its members to request through the room.
+The Rooms page loads earlier lines from the workspace's archive.
 
 - For a file message, history keeps the caption text and not the file.
 - Room history excludes direct messages. A member's chosen archive keeps
@@ -251,6 +250,11 @@ or management link lets the recipient connect to this tab. Live connections end 
 If Rooms shows **Choose a session**, look under **Saved on this device** for workspaces this browser still holds. If several workspaces are listed, select one by its workspace ID. Rooms marks the last one you opened when it knows which one that was. Choose **Resume workspace** to reopen its rooms and drafts.
 
 To try another saved workspace, open **Settings**, then **Session**, and select **Choose workspace…**. Each keeps its own access. If another tab has the workspace open, close it first. A Home Screen installation and Safari can keep separate workspaces.
+
+To remove a closed workspace, choose **Delete workspace** on its row in
+session setup or **Choose workspace…**. This clears the workspace's saved
+configuration and access. Shared browser history and copies on other devices
+or servers remain.
 
 To empty a workspace you administer, open it and choose **Settings** → **Session** → **Export or reset…**. Emptying a shared session affects everyone attached. To erase all Rooms workspaces and preferences in this browser profile, choose **Advanced** → **Delete browser data…** on the session setup screen.
 
@@ -379,7 +383,7 @@ local preference.
   details or with `/moderator`. Someone else can take it with
   `/moderator <link>`, and the page checks that it governs this exact
   room before keeping it.
-- **Room profiles.** Open your own name in the room's member list and choose **Introduce yourself**. You can give a short introduction, choose a member type, or leave either field blank. Clear both fields to remove the profile. Other members can open your card or use `/whois` in that room. Your directory name and other rooms keep their own information.
+- **Room profiles.** Open your own name in the room's member list and choose **Introduce yourself**. You can give a short introduction, choose a member type, or leave either field blank. Clear both fields to remove the profile. A Rooms bot marks itself **Bot** in every room where it has no member type. Other members can open your card or use `/whois` in that room. Your directory name and other rooms keep their own information.
 - **Kicking.** `/kick`, or the confirmed action on the member card, asks a
   member to leave through the moderator. The member is told directly, and the
   room sees why they left. Kicking creates no ban, because anyone can take

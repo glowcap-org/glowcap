@@ -1,5 +1,9 @@
-// A live object as one chip that opens its own view. It draws the object's
-// mark, name, status, and optional figure.
+// A live object as one chip that opens its own view: a mark, the object's
+// name, how it stands, and a figure at its end. Beside the conversation's send
+// stands one for each agent session there (`SessionChips.tsx`), and a turn's
+// record holds one for the session it ran in by its status
+// (`transcript/Within.tsx`), so the two views point at each other with one
+// component, from the same corner.
 import type { ReactNode } from "react";
 import { ClampLabel } from "../Clamp.tsx";
 import type { ProgressWord } from "./Marks.tsx";

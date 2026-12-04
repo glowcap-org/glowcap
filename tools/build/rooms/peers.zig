@@ -20,6 +20,8 @@ pub const Binary = enum {
     web,
     web_proof,
     server_proof,
+    dev_bot,
+    dev_agent,
 
     const Row = struct {
         name: []const u8,
@@ -42,6 +44,10 @@ pub const Binary = enum {
         .web = .{ .name = "rooms-web", .env = "GLOWCAP_ROOMS_WEB_BIN", .test_env = "GLOWCAP_ROOMS_WEB_TEST_BIN" },
         .web_proof = .{ .name = "rooms-web-proof", .cargo = "rooms-web", .test_env = "GLOWCAP_ROOMS_WEB_TEST_BIN" },
         .server_proof = .{ .name = "rooms-server-proof", .cargo = "rooms-server", .test_env = "GLOWCAP_ROOMS_SERVER_TEST_BIN" },
+        // The bot `rooms-dev` runs, built with its tests' stand-in agent,
+        // which it finds installed beside it under its Cargo name.
+        .dev_bot = .{ .name = "rooms-dev-bot", .cargo = "rooms-bot", .env = "GLOWCAP_ROOMS_DEV_BOT_BIN" },
+        .dev_agent = .{ .name = "rooms-bot-fake-acp" },
     });
 
     fn row(self: Binary) Row {
@@ -105,6 +111,9 @@ pub const Peers = struct {
     installed: *std.Build.Step,
     browser_installed: *std.Build.Step,
     web_build: *std.Build.Step,
+    /// The dev bot `rooms-dev` runs: its session, the test-support bot, and
+    /// the stand-in agent beside it.
+    dev_bot: *std.Build.Step,
 };
 
 pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *std.Build.Step, zig_archives: []const *std.Build.Step) Peers {
@@ -252,7 +261,7 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
         .{ .targets = &.{ "--bin", "rooms-bot" } },
         .{ .targets = &.{ "--test", "session_process", "--test", "bot_process", "--config", case_runner }, .per_case = true },
     };
-    const test_step = b.step("rooms-peers-test", "Prove the archive peer, session peer, and Rooms server's identity, transport, restart and shutdown (needs cargo)");
+    const test_step = b.step("rooms-peers-test", "Prove the archive peer, session peer, bot, and Rooms server's identity, transport, restart and shutdown (needs cargo)");
     var previous_process: *std.Build.Step = previous_unit;
     for (process_runs) |suite| {
         const process_run = commands.addRootedSystemCommand(b, if (suite.per_case) .child_bounded else .{ .deterministic = 30 }, &.{"env"});
@@ -281,7 +290,23 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     const agent_test = b.step("rooms-agent-test", "Exercise the Rooms agent skill across rooms, DMs, restart and acknowledgement (needs cargo + python3)");
     agent_test.dependOn(&agent_run.step);
     runtime_gate.add(agent_test);
-    return .{ .installed = &install.step, .browser_installed = &proof_server.step, .web_build = web_build };
+    // The test-support bot builds where the process tests build it, with the
+    // same features, so neither build undoes the other's.
+    const dev_compile = commands.addRootedSystemCommand(b, .build_tool, &.{"env"});
+    commands.addLibDirArg(dev_compile, .host);
+    dev_compile.addArgs(&.{ "cargo", "build", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "-p", "rooms-product", "--features", "test-support", "--bin", "rooms-bot", "--bin", "rooms-bot-fake-acp" });
+    dev_compile.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
+    dev_compile.step.dependOn(iroh_abi);
+    for (zig_archives) |archive| dev_compile.step.dependOn(archive);
+    dev_compile.step.dependOn(&compile.step);
+    const dev_bot = b.step("rooms-dev-bot-build", "Build and install the bot rooms-dev runs, with the scripted stand-in agent its tests use (needs cargo)");
+    inline for (.{ Binary.dev_bot, Binary.dev_agent }) |binary| {
+        const dev_install = binary.addInstall(b, "apps/rooms/rust/target/debug");
+        dev_install.step.dependOn(&dev_compile.step);
+        dev_bot.dependOn(&dev_install.step);
+    }
+    dev_bot.dependOn(&session_install.step);
+    return .{ .installed = &install.step, .browser_installed = &proof_server.step, .web_build = web_build, .dev_bot = dev_bot };
 }
 
 fn compilePeers(b: *std.Build, iroh_abi: *std.Build.Step, zig_archives: []const *std.Build.Step, binaries: []const []const u8) *std.Build.Step.Run {

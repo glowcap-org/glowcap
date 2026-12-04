@@ -44,8 +44,8 @@ pub struct Line<'a> {
 }
 
 /// Write the tail of a direct line: each part its poster gave, and nothing
-/// for a line that carries nothing. A direct conversation is its own thread,
-/// so the line says no place. A direct peer may be one that takes a text and a
+/// for a line that carries nothing. The direct session marker tells where
+/// the message was sent from. A direct peer may be one that takes a text and a
 /// reply capability and knows no tail, so a plain line must reach it as
 /// exactly that.
 ///
@@ -61,13 +61,18 @@ pub fn direct<E: TextEncoder>(e: &mut E, carried: &Carried, out: &mut Vec<E::Val
 			previews,
 			links: &carried.links,
 			operation: None,
-			place: Place::Main,
+			place: direct_place(carried.place),
 			act: carried.act.as_ref(),
 			number: carried.number,
 			author: None,
 		},
 		out,
 	);
+}
+
+/// A direct conversation has no room-thread places.
+pub(crate) const fn direct_place(place: Place) -> Place {
+	if place.in_direct() { place } else { Place::Main }
 }
 
 /// The slot that follows a direct line's text: the route's reply capability,
@@ -128,7 +133,7 @@ fn write<E: TextEncoder>(e: &mut E, parts: &Parts<'_>, out: &mut Vec<E::Value>) 
 /// where it belongs, what it does, and the number its author keeps it under.
 /// Each is a tag and a value, in this order, and each is display or
 /// bookkeeping, so none of them can cost the line its text. A direct line
-/// answers no operation and belongs to no place, and a room numbers its own
+/// answers no operation and carries no room-thread place, and a room numbers its own
 /// lines, so each reader takes the parts its line can carry.
 #[derive(Default)]
 pub(crate) struct Tail<'a> {

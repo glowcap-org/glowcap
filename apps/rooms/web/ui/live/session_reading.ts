@@ -1,0 +1,81 @@
+// The standing session and its newest turn as a chip reads them. The
+// browser follows a room's standing publication directly, or a turn's link
+// in a conversation that has no standing publication.
+import { useMemo } from "react";
+import { THREAD_KIND } from "../../../lib/application_data.ts";
+import { parseThread, type Thread } from "../../../lib/live/thread.ts";
+import { parseTranscript } from "../../../lib/live/transcript.ts";
+import { useFollowed, useRoomsProjection } from "../hooks.ts";
+import { copyOf, type DisplayStamp, type Wanted } from "../session/managed/following.ts";
+import type { LiveLineKind, LiveLineReading } from "./kind.ts";
+import { stateOf, useCopy, useFollowing, useThread } from "./session_thread.ts";
+import { type Waits, waitsOf } from "./transcript/waiting.ts";
+
+/** The session a bot's newest turn ran in, how its newest turn stands, and,
+ * while it waits, on what and the turn whole as its record opens it
+ * (`asking`). `calls` says the reader's hold calls the turn's controls, which
+ * answering a request by its control needs. */
+export function useSessionReading(
+	link: string,
+	conversation: string,
+	poster: string,
+	word: string | null | undefined,
+	transcriptLine: LiveLineKind | null,
+): {
+	wanted: Wanted | null;
+	turnPending: boolean;
+	thread: Thread | null;
+	newest: LiveLineReading | null;
+	waits: Waits | null;
+	asking: Wanted | null;
+	calls: boolean;
+	turnChildren?: DisplayStamp;
+	threadChildren?: DisplayStamp;
+} {
+	const projection = useRoomsProjection();
+	const viaTurn = useThread(word === undefined ? link : null, { projection, conversation, poster });
+	const standing = useMemo<Wanted | null>(
+		() => word === undefined ? null : { kind: THREAD_KIND, link, depth: "whole", under: [] },
+		[link, word],
+	);
+	const follow = useFollowing(standing);
+	const copy = copyOf(follow);
+	const session = standing ?? viaTurn.session;
+	const opened = copy == null ? null : parseThread(copy.state);
+	const thread = standing == null ? viaTurn.thread : opened?.word === word ? opened : null;
+	const turnPending = standing == null ? viaTurn.turnPending : follow == null || follow.phase === "asking";
+	const turnChildren = viaTurn.turnChildren;
+	const threadChildren = standing == null ? viaTurn.threadChildren : copy?.children;
+	const last = thread?.turns.at(-1) ?? null;
+	const lastNumber = last?.transcript.reference ?? null;
+	const lastKind = last?.transcript.kind ?? null;
+	const newest = useMemo<Wanted | null>(
+		() =>
+			session == null || lastNumber == null || lastKind == null
+				? null
+				: { ...session, depth: "brief", under: [...session.under, { number: lastNumber, kind: lastKind }] },
+		[session, lastNumber, lastKind],
+	);
+	const newestState = useCopy(newest);
+	const reading = newestState == null || transcriptLine == null ? null : transcriptLine.read(newestState, null, null);
+	const waiting = reading?.progress === "waiting";
+	const asking = useMemo<Wanted | null>(() => newest == null || !waiting ? null : { ...newest, depth: "whole" }, [
+		newest,
+		waiting,
+	]);
+	const askingFollow = useFollowed(asking);
+	const askingState = stateOf(askingFollow);
+	const calls = askingFollow?.phase === "following" && askingFollow.calls;
+	const asked = askingState == null ? null : parseTranscript(askingState);
+	return {
+		wanted: session,
+		turnPending,
+		thread,
+		newest: reading,
+		waits: asked == null ? null : waitsOf(asked),
+		asking,
+		calls,
+		turnChildren,
+		threadChildren,
+	};
+}

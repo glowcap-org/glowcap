@@ -54,6 +54,11 @@ records the boundary.
   the production consumers.
 - `bridge`, `direct`, `directory`, and `signaling` are the wire vocabularies,
   each with its bounded reader and writer.
+- `live` is state one session hosts and others follow: the contract a kind
+  implements, the source that is its only writer, the copy a follower holds,
+  what a share shows, and the transcript and terminal kinds. It does no I/O, and `laws`
+  checks every kind against the same three laws. `word` is the short name a
+  kind, a label, or a control is matched by.
 - `server` is what a Rooms server hosts:
   - the server document, with its identity seed and room links (`document`,
     `links`)

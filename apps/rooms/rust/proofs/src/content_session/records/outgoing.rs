@@ -15,6 +15,7 @@ fn update() -> Update {
 			from: Text::new("sender".into()).unwrap(),
 			previews: Default::default(),
 			links: crate::line_links(),
+			in_session: false,
 			standing: Default::default(),
 			files: List::default(),
 			act: None,

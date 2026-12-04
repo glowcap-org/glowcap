@@ -116,7 +116,8 @@ function developmentCommand(fixture: BackendFixture, port: number, env: Record<s
 		],
 		cwd: fixture.root,
 		clearEnv: true,
-		env: { ...ambient, GLOWCAP_ROOMS_DEV_HOST: "127.0.0.1", ...env },
+		// The scenes prove the front and its backend, so they run no dev bot.
+		env: { ...ambient, GLOWCAP_ROOMS_DEV_HOST: "127.0.0.1", GLOWCAP_ROOMS_DEV_BOT: "none", ...env },
 		stdin: "null",
 		stdout: "piped",
 		stderr: "piped",

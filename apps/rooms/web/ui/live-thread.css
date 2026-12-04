@@ -1,0 +1,454 @@
+/* An agent's session: the chip that opens it, beside the conversation's send
+   and at a turn's foot, and its own view of the turns it ran, its
+   settings, and a composer. The opened view around them is live-opened.css. */
+
+/* A live object as a chip that opens its view. It reads as a quiet pill: a
+   mark, a name, how it stands, a figure, and the chevron that says it
+   opens. */
+.live-chip {
+	/* Its parts share the chip's width as a card's head shares its line
+	   (live.css): how it stands is whole, and the name gives way. */
+	--live-said-most: 16rem;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gap-tight);
+	/* As wide as its words wherever it stands, even as a grid or flex item. */
+	justify-self: start;
+	width: fit-content;
+	min-width: 0;
+	max-width: 100%;
+	min-height: var(--live-chip-height, 30px);
+	box-sizing: border-box;
+	padding: 0 10px 0 8px;
+	border: 1px solid var(--rule);
+	border-radius: var(--radius-pill);
+	background: var(--paper-raised);
+	color: var(--ink);
+	font: inherit;
+	font-size: var(--type-caption);
+	line-height: 1.2;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: border-color var(--motion-state) ease, background-color var(--motion-state) ease;
+}
+/* Touch sticks :hover, so the wash is pointer-only, and a press answers
+   with it instead, as every row in the page does. */
+@media (hover: hover) {
+	.live-chip:hover {
+		background: var(--hover);
+	}
+}
+.live-chip:active {
+	background: var(--hover);
+}
+.live-chip:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-gap);
+}
+.live-chip-mark {
+	display: inline-flex;
+	flex: none;
+	color: var(--ink-soft);
+}
+.live-chip-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-weight: 600;
+}
+.live-chip-said {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--ink-soft);
+}
+.live-chip-figure {
+	flex: none;
+	color: var(--ink-soft);
+	font-variant-numeric: tabular-nums;
+}
+.live-chip > .clamp-chevron {
+	width: 5px;
+	height: 5px;
+	margin: 0 0 0 1px;
+	border-width: 1.5px;
+	transform: rotate(-45deg);
+}
+/* The chip's mark takes the chip's colour for how the work stands. */
+.live-chip .live-progress-mark {
+	color: inherit;
+}
+.live-chip[data-progress="working"] .live-chip-mark {
+	color: var(--accent);
+}
+.live-chip[data-progress="waiting"] .live-chip-mark {
+	color: var(--warn);
+}
+/* Work that waits on this reader wears the accent, the page's one colour for
+   what asks something of you. */
+.live-chip[data-asks] {
+	border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+	background: color-mix(in srgb, var(--accent) 13%, var(--paper-raised));
+}
+.live-chip[data-asks] .live-chip-mark,
+.live-chip[data-asks] .live-chip-said {
+	color: var(--accent-ink);
+}
+/* The conversation's sessions stand in the field's own row of tools, after
+   its tools and against its send, so the two ways to talk to a bot sit
+   together where a reader writes. The slot takes the row's free width. The
+   chips hold one line: those it has no width for wrap below it, where its
+   clip hides them, and the count after it opens a menu of every session. The
+   row's inset keeps a chip's focus ring clear of that clip. */
+.composer-sessions {
+	display: flex;
+	flex: 1 1 auto;
+	min-width: 0;
+	margin-inline: var(--gap-tight);
+}
+.live-sessions {
+	--live-chip-height: 30px;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	margin-inline-start: auto;
+}
+.live-sessions-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	align-content: flex-start;
+	gap: var(--gap-tight);
+	min-width: 0;
+	box-sizing: border-box;
+	height: calc(var(--live-chip-height) + 2 * var(--gap-line));
+	margin-block: calc(-1 * var(--gap-line));
+	padding: var(--gap-line);
+	overflow: hidden;
+}
+/* A session not reached yet draws no chip, and a row of none takes no room. */
+.live-sessions-row:empty {
+	display: none;
+}
+.live-sessions-more {
+	display: flex;
+	flex: none;
+	position: relative;
+	/* The row's inset already stands before it, so the count keeps the gap
+	   the chips keep between them and the send keeps after it. */
+	margin-inline-start: calc(var(--gap-tight) - var(--gap-line));
+}
+.live-sessions-more > .live-chip {
+	padding-inline: var(--gap-row);
+	color: var(--ink-soft);
+	font-variant-numeric: tabular-nums;
+}
+.live-sessions-more > .live-chip[aria-expanded="true"] {
+	border-color: var(--accent);
+}
+/* A phone's row is short, so its chips give up the chevron: the pill
+   already says it opens. */
+@media (max-width: 820px) {
+	.live-sessions-row > .live-chip > .clamp-chevron {
+		display: none;
+	}
+}
+/* Every session, one to a row, those that need the reader first: the chip's
+   mark and name, then what it is on, then how full its context is. A long
+   list scrolls inside the menu. */
+.line-menu.live-sessions-menu {
+	width: max-content;
+	max-width: calc(100vw - 2 * var(--gap-section));
+	max-height: 60vh;
+	overflow-y: auto;
+}
+.live-sessions-menu .line-menu-row > span {
+	display: flex;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.live-session-row {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: var(--gap-row);
+	min-width: 0;
+}
+.live-session-row > .live-chip-said {
+	flex: 1 1 auto;
+	max-width: none;
+	font-size: var(--type-caption);
+}
+.live-session-row > .live-chip-figure {
+	margin-inline-start: auto;
+	font-size: var(--type-caption);
+}
+.live-session-row[data-progress="working"] > .live-chip-mark {
+	color: var(--accent);
+}
+.live-session-row[data-progress="waiting"] > .live-chip-mark {
+	color: var(--warn);
+}
+.live-session-row[data-asks] > .live-chip-mark,
+.live-session-row[data-asks] > .live-chip-said {
+	color: var(--accent-ink);
+}
+/* A session the page does not follow yet says nothing of how it stands, so
+   its name is quiet, and a rule sets those apart from the ones that do. */
+.live-session-row[data-unknown] {
+	color: var(--ink-soft);
+}
+.live-sessions-menu .line-menu-row:has(.live-session-row:not([data-unknown])) + .line-menu-row:has(.live-session-row[data-unknown]) {
+	margin-top: var(--gap-line);
+	box-shadow: 0 -1px 0 var(--rule);
+}
+/* At the right end of a turn's status line, the session it ran in stands
+   opposite the ring and its words. It is as tall as the line and holds its
+   place from the first drawing, so nothing on the line moves when the chip
+   arrives. When the words run long, it keeps a gap from them. */
+.live-within {
+	--live-chip-height: var(--icon-button-small);
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	min-width: 0;
+	margin-inline-start: var(--gap-tight);
+	min-height: var(--icon-button-small);
+	font-family: var(--font-sans);
+}
+.live-within[data-dim] {
+	opacity: .6;
+}
+/* A record's note is one of the head's lines too, on the title's column,
+   in the words' face rather than the detail's. */
+.live-detail > .live-missing {
+	margin: var(--gap-line) 0 0;
+	padding: 0;
+	font-family: var(--font-sans);
+	white-space: normal;
+}
+/* A setting a reader may change is a small pill among the detail's words,
+   so it reads as a control at a glance, and its menu hangs from its start.
+   A value menu carries the chevron that says it opens one. */
+.live-setting-holder {
+	display: inline-flex;
+	position: relative;
+}
+.live-setting {
+	all: unset;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gap-line);
+	padding: 1px var(--gap-row);
+	border: 1px solid var(--rule);
+	border-radius: var(--radius-pill);
+	background: var(--paper);
+	color: var(--ink);
+	cursor: pointer;
+	transition: border-color var(--motion-state) ease, background-color var(--motion-state) ease;
+}
+.live-setting > .clamp-chevron {
+	width: 4px;
+	height: 4px;
+	margin: -2px 0 0;
+	border-width: 1.5px;
+}
+@media (hover: hover) {
+	.live-setting:hover {
+		border-color: var(--field-rule);
+		background: var(--hover);
+	}
+}
+.live-setting:active {
+	border-color: var(--field-rule);
+	background: var(--hover);
+}
+.live-setting:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-gap);
+}
+.live-setting[aria-expanded="true"] {
+	border-color: var(--accent);
+}
+.live-setting:disabled {
+	cursor: progress;
+	opacity: .6;
+}
+/* A switch leads with a dot that is full while it is on, so it reads as one
+   at a glance beside its words. */
+.live-setting[role="switch"]::before {
+	content: "";
+	width: var(--gap-tight);
+	height: var(--gap-tight);
+	border: 1px solid currentColor;
+	border-radius: 50%;
+	box-sizing: border-box;
+	color: var(--ink-soft);
+}
+.live-setting[aria-checked="true"]::before {
+	border-color: var(--accent);
+	background: var(--accent);
+}
+/* Pills stand apart by their own edges, so the dots between words go. */
+.live-thread-settings:has(.live-setting) {
+	gap: var(--gap-line) var(--gap-tight);
+	align-items: center;
+}
+.live-thread-settings:has(.live-setting) > ::after {
+	content: none;
+}
+/* The harness and settings read as words, not as a command. */
+.live-thread-settings {
+	font-family: var(--font-sans);
+}
+.line-menu.live-setting-menu {
+	right: auto;
+	left: 0;
+}
+.live-setting-choice {
+	display: contents;
+}
+.live-setting-group {
+	padding: 6px 10px 2px;
+	color: var(--ink-soft);
+	font-size: var(--type-caption);
+}
+.live-thread-turns {
+	padding: 0 var(--opened-side);
+}
+/* The session reads as the conversation does, in a dialog: its lines are the
+   conversation's log (panes/Log.tsx), with the newest nearest the composer.
+   The card grows with its lines, as a turn's record does, until the screen
+   holds no more and they scroll. The rows take the dialog's edge, where its
+   composer stands too, as the log's rows and field share theirs. */
+.live-scroll:has(> .thread-log) {
+	display: flex;
+	flex-direction: column;
+}
+.thread-log {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gap-hair);
+	margin-top: auto;
+}
+.thread-log :is(.row, .sys) {
+	padding-inline: 0;
+}
+/* An ask with no one member's avatar keeps the avatar's column. */
+.live-avatar-gap {
+	visibility: hidden;
+}
+/* Where a line that began a turn was asked stands under it, in the soft ink
+   and size of a group's time, since it names a place and not a person. */
+.live-ask-where {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gap-line);
+	margin: 4px 0 2px var(--bubble-text);
+	color: var(--ink-soft);
+	font-size: var(--type-fine);
+}
+.row.mine .live-ask-where {
+	margin: 4px var(--bubble-text) 2px 0;
+}
+.live-ask-where > svg {
+	flex: none;
+}
+/* Asks from the session and scheduled check-ins use the accent on the glyph. */
+.live-ask-where:is([data-asked="here"], [data-asked="direct-session"], [data-asked="schedule"]) > svg {
+	color: var(--accent-ink);
+}
+/* A session nothing asked yet says so where its first line will stand, over
+   the composer and centered, as the conversation's own notices stand. */
+.live-session-empty {
+	margin: 0;
+	padding: var(--gap-section) 0 0;
+	text-align: center;
+	color: var(--ink-soft);
+	font-size: var(--type-caption);
+}
+/* Where to ask again once the session ended stands where the field would. */
+.live-compose-ended {
+	margin: 0;
+	padding: var(--gap-section) var(--opened-side) 0;
+	color: var(--ink-soft);
+}
+/* The composer follows the lines' scroll region and is fitted as the
+   conversation's is (`.scroll-foot` in workarea.css, `.composer` in
+   composer.css): the region keeps the composer's clear at its end, the band
+   reaches up over it, and the lines pass under the composer's own fade. So the
+   last line rests as far above the field here as it does in the main chat. */
+.live-scroll:has(+ .scroll-foot > .live-compose) {
+	padding-bottom: var(--composer-clear);
+}
+.live-scroll + .scroll-foot:has(> .live-compose) {
+	margin-top: calc(-1 * var(--composer-clear));
+}
+.live-compose {
+	position: relative;
+	padding: 0 var(--opened-side);
+	pointer-events: none;
+}
+.live-compose > * {
+	pointer-events: auto;
+}
+/* The row by the composer's send holds how the session stands, where the
+   conversation's holds its session chips. */
+.live-compose > .composer {
+	--composer-side: 0;
+}
+.live-compose .live-session-status {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin-inline: var(--gap-tight);
+	padding: 0;
+	border: 0;
+	background: none;
+}
+.live-compose .live-session-status > .live-status-line {
+	justify-content: flex-end;
+	padding: 0;
+}
+.live-compose .live-session-status > .live-status-line > .live-work {
+	flex: 0 1 auto;
+	column-gap: var(--gap-tight);
+}
+.live-compose .live-session-status .live-work > .live-progress-mark {
+	width: auto;
+	margin: 0;
+}
+.live-session-status > .live-status-line {
+	min-height: 0;
+}
+/* By the send, how the session stands keeps to one line. Words too long for
+   the row end in an ellipsis, and on a phone the context shows its figure
+   alone, as a chip does, while a screen reader still reads what it measures. */
+.live-compose .live-session-status .live-meta {
+	flex-wrap: nowrap;
+	white-space: nowrap;
+}
+.live-compose .live-session-status .live-meta > .live-progress {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.live-compose .live-session-status .live-context {
+	flex: none;
+}
+@media (max-width: 520px) {
+	.live-compose .live-context-words {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+}
+.live-session-status .live-meta > .live-progress {
+	font-weight: inherit;
+}
+/* What opens the turn that waits on this reader follows the words that say
+   so, and never gives way to them. */
+.live-session-status .live-answer {
+	flex: none;
+	margin-inline-start: var(--gap-tight);
+}

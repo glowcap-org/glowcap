@@ -57,6 +57,11 @@ export function loadPeeringPane() {
 	return import("./ops/Peering.tsx").then((m) => ({ default: m.PeeringPane }));
 }
 
+/** A conversation's agent session chips, once it holds a bot's turn. */
+export function loadSessionChips() {
+	return import("./live/SessionChips.tsx").then((m) => ({ default: m.SessionChips }));
+}
+
 /** A direct line's reconnect, for the two places that offer it. */
 export function loadDirectReconnect(): Promise<typeof import("./panes/DirectReconnect.tsx")> {
 	return import("./panes/DirectReconnect.tsx");

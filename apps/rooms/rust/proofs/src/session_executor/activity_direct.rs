@@ -3,7 +3,7 @@
 use super::*;
 use rooms_application::{
 	content::session::workspace,
-	room::{act::Act, carries::Carried, message::LineId, tail},
+	room::{act::Act, carries::Carried, message::LineId, place::Place, tail},
 };
 use rooms_glowcap::client::workspace::Workspace;
 use std::cell::RefCell;
@@ -45,6 +45,7 @@ pub(super) async fn run(
 	let links = crate::line_links();
 	let carried = Carried {
 		links: links.clone(),
+		place: Place::DirectSession,
 		..Carried::default()
 	};
 	let mut said = vec!["without a viewer".into(), reply.into()];
@@ -66,10 +67,11 @@ pub(super) async fn run(
 	assert!(initial["data"].as_str().unwrap().contains("without a viewer"));
 	let edited: serde_json::Value = serde_json::from_str(&reader.read(token, false).await.unwrap()).unwrap();
 	assert!(edited["data"].as_str().unwrap().contains("edited before viewing"));
-	// A page is told a line's links, and an edit leaves them on the line.
+	// Both its links and its composer survive the edit.
 	for event in [&initial, &edited] {
 		let data: serde_json::Value = serde_json::from_str(event["data"].as_str().unwrap()).unwrap();
 		assert_eq!(data["notice"]["links"], serde_json::to_value(&links).unwrap());
+		assert_eq!(data["notice"]["place"], "direct-session");
 	}
 	super::activity_archives::run(
 		host,

@@ -23,19 +23,20 @@ Every Rooms command is a `zig build` step. Builds finish before services start.
 The [startup guide](../../CONTRIBUTING.md#preview-startup) explains cold builds,
 cached launches, and when a delay needs investigation.
 
-`rooms-web` and `rooms-dev` use iroh by default. Select TCP or onion with
-`-Dtransport=tcp` or `-Dtransport=onion`. With `-Dhot-reload=false`, `rooms-dev` serves compiled generations through the
-web front instead, with the same state, grants, and transport: it recompiles
-changed sources on request and reloads the page. It does not select a
-different production compiler.
+`rooms-web` and `rooms-dev` use iroh by default. Select TCP or onion with `-Dtransport=tcp` or
+`-Dtransport=onion`. With `-Dhot-reload=false`, `rooms-dev` serves compiled generations through the
+web front instead, with the same state, grants, and transport: it recompiles changed sources on
+request and reloads the page. It does not select a different production compiler. Either way a dev
+page runs the browser wasm `rooms-web-prepare` last built, so it reads a live kind's new state
+before running bots send it.
 
 | Command | Does | Needs |
 | --- | --- | --- |
 | `zig build rooms-web` | Builds the services and the page, serves the page. `-Dtransport=tcp` or `onion`, `-Dport=`, server flags after `--` | Cargo, Deno. Tor for `onion` |
-| `zig build rooms-dev` | React Fast Refresh by default. `-Dhot-reload=false` serves compiled generations directly. Both mint every operator capability, keep directory state under `.local/.state/rooms`, and print workspace and management links for a shared session under `.local/.state/rooms-session` | Cargo, Deno |
+| `zig build rooms-dev` | React Fast Refresh by default. `-Dhot-reload=false` serves compiled generations directly. Both mint every operator capability, keep directory state under `.local/.state/rooms`, print workspace and management links for a shared session under `.local/.state/rooms-session`, and run the dev bot `devbot` in `#general` from `.local/.state/rooms-dev-bot` (`-Ddev-bot=<harness>` picks its agent, `none` runs no bot), beside numbered stand-in bots (`-Ddev-bot-crowd=<n>`, default 10) | Cargo, Deno |
 | `zig build rooms-server-test` | The installed server, production bundle, Vite configuration, and development lifecycle contracts (part of `runtime-check`) | Cargo, Deno |
-| `zig build rooms-rust-test` | The Rust application contracts (part of `runtime-check`) | Cargo |
-| `zig build rooms-peers-test` | The archive, session, and room server as installed processes: identity, restart, and signals (part of `runtime-check`) | Cargo |
+| `zig build rooms-rust-test`, `rooms-rust-browser-test` | The Rust application contracts (part of `runtime-check`). The second builds the crates for the browser and is the only step that compiles the proofs crate's wasm32 files, so run it after a change to any Rust type they read | Cargo |
+| `zig build rooms-peers-test` | The archive, session, room server, and bot as installed processes: identity, restart, signals, and every bot turn (part of `runtime-check`) | Cargo |
 | `zig build rooms-terminal-client-test` | The Zig, Rust, Python, and Racket client contracts | Cargo, Python, Racket |
 | `zig build demo-rooms` | Clients in several languages share one TCP room. `-Dport=` pins the port, `-Dattach=true` joins a running server | Deno. Other runtimes join when present |
 | `zig build demo-rooms-iroh`, `demo-rooms-onion` | The same tour over encrypted QUIC and over Tor | Cargo, Deno. Tor |
@@ -554,7 +555,7 @@ from whether the membership holds that facet.
 is the authority to `edit(text)` or `withdraw()` that one line. `postFiles`
 answers the same kind of reference, which also takes `refile`. Line references restart with a room generation and never enter
 durable history, so a new room cannot govern a row restored from an earlier
-one.
+one. A line's id is kept and numbers on after a restore, for display and provenance, never authority.
 
 Direct inboxes follow the same rule. `dm(text)` carries no claimed sender
 because each inbox was minted for one introduced peer, and a conversation is
@@ -637,7 +638,7 @@ The server therefore enforces limits:
 | `web/compiler.json` | The production compiler invocation and additional source-identity inputs |
 | `deno.json` | TypeScript dependencies and checks for the application |
 | `web/vite.config.ts` | Browser bundling and the development server |
-| `web/dev.ts` | The internal process owner called by `zig build rooms-dev` |
+| `web/dev.ts`, `web/dev_bot.ts` | The internal process owner called by `zig build rooms-dev`, and the dev bots it runs |
 | `web/deploy/` | The Compose deployment |
 | `lib/` | The Rooms protocol as TypeScript, for the Deno client, the demos, and the tests |
 | `lib/text/` | Every sentence the page shows a reader |

@@ -138,6 +138,7 @@ impl Threads {
 	pub fn admit(&self, place: Place) -> Result<(), NotOpen> {
 		match place {
 			Place::In(word) if !self.is_open(word) => Err(NotOpen),
+			Place::DirectSession => Err(NotOpen),
 			Place::Main | Place::Opens(_) | Place::In(_) => Ok(()),
 		}
 	}

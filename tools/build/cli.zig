@@ -37,7 +37,11 @@ pub fn add(b: *std.Build, in: Inputs) void {
     const exe = b.addExecutable(.{ .name = "glowcap", .root_module = product });
     // Keep source-level backtraces in the shipped ELF without carrying uncompressed DWARF.
     if (in.target.result.os.tag == .linux and in.optimize == .safe) exe.compress_debug_sections = .zlib;
-    b.installArtifact(exe);
+    const install = b.addInstallArtifact(exe, .{});
+    b.getInstallStep().dependOn(&install.step);
+    // The dev bot's agent runs this CLI, which the bot finds installed at
+    // `bin/glowcap` beside its own `libexec/`.
+    b.top_level_steps.get("rooms-dev-bot-build").?.step.dependOn(&install.step);
     const run = commands.addInstalledSystemRun(b, .service, &.{"env"});
     run.addFileArg(.{ .relative = .{ .base = .install_prefix, .sub_path = "bin/glowcap" } });
     run.step.dependOn(&b.top_level_steps.get("glowcap-install").?.step);

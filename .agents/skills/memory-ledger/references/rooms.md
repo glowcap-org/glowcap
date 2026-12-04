@@ -36,6 +36,11 @@ execution costs.
   incoming-DM accounting owner. It allocates nothing and retains no caller keys.
   Full tables can use this allowance without evicting debt or bypassing existing
   subject and ancestor cleanup limits.
+- **Direct standing-watch publication**. `direct_thread::Publication`
+  retains one bounded watch URI and its exact route coordinate per direct
+  worker. Replacement or withdrawal releases the old text. A browser read
+  restores one selected route and lends its publication reader under the
+  existing continuation budget. No line, archive record, or timeline grows.
 - **Incoming sender cache**: `incoming::Sender` keeps one borrowed channel and
   fixed proved key per callback. Replacement reprojects and hashes once. The
   cache owns no debt and copies no message payload.
@@ -438,6 +443,33 @@ execution costs.
     immutable request/sequence spine through replay.
   - Dropping a viewer cannot retire the source's direct line actors or
     membership supervisor.
+- **Room turn authorship**. A live room seat and a retained line each store
+  the author inline. The room derives the identity once per seat and
+  `tail::notice` formats one fixed hexadecimal string and one tag per
+  recipient. The inbox decoder returns the author alongside the notice so
+  the bounded presentation queue keeps its existing row size.
+  - The transcript head keeps at most <!-- value ../../../../apps/rooms/rust/application/src/live/transcript.rs MAX_ROOM_ASKERS -->8<!-- /value --> authors
+    in brief and whole copies. Live cards share one successful read per
+    projected seat and retry unresolved reads on reconnect.
+- **Standing room sessions**. `Threads::publish` holds at most one watch
+  link per open word. It keeps the publishing author inline and releases
+  the link on retirement or seat exit. `thread_publications` supplies at most
+  `PUBLICATION_PAGE` rows per reply. The managed reader collects at most
+  `MAX_OPEN` rows and the page keeps one successful list for the exact
+  selected seat. The publication key never appears in those rows or in the
+  room's stored checkpoint.
+- **Standing direct sessions**. The exact direct worker holds one watch URI.
+  Its reciprocal inbox returns that URI only while the route is selected.
+  A visible page reads its selected route through the managed read budget
+  and retains one result for the current route and attachment.
+  - The exact-seat publisher copies three bounded selection arguments and two
+    method declarations into the existing continuation, so each publish or
+    withdrawal rechecks the initiating access and seat. Facade retirement
+    releases the continuation and its held seat.
+- **Direct session prompt origin**. `tail::direct` writes one fixed place tag
+  and value for a DM sent from the session composer. The receiver bounds
+  those two fields in `direct::MAX_ARGUMENTS`. The retained line keeps its
+  place inline, and the sender's recording origin keeps one Boolean for edits.
 - **Browser file displays**: `attached::file_display::materialize` is the
   single Blob/URL owner for managed incoming files and exact archive
   attachments. The Environment's receiver budget
