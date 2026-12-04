@@ -1,0 +1,322 @@
+//! The adapter's loop: it reads the client's lines and the harness's, hands
+//! each to the agent, and writes what the agent answers. One thread reads
+//! each stream, and the loop owns the harness's process. The harness's
+//! standard error passes through to the adapter's, and its end tells the
+//! plug why the harness exited.
+use super::{
+	agent::{Agent, Turned},
+	plug::Plug,
+};
+use crate::bot::{
+	Error,
+	harness::acp::rpc::{self, Refusal},
+};
+use std::{
+	io::{self, BufRead, BufReader, Read, Write},
+	process::{Child, ChildStdin, Command, Stdio},
+	sync::mpsc::{self, SyncSender},
+	time::{Duration, Instant},
+};
+
+/// How long the harness has to exit once the client closes its input,
+/// before it is killed.
+const SHUTDOWN: Duration = Duration::from_secs(5);
+
+/// How much of the end of the harness's standard error the plug reads.
+const TAIL_BYTES: usize = 4096;
+
+enum Input {
+	Client(String),
+	ClientClosed,
+	Out(String),
+	Err(String),
+	OutClosed,
+	ErrClosed,
+	Failed(Error),
+}
+
+/// The harness's process while it runs.
+struct Harness {
+	child: Child,
+	/// Its input, until the session closes it.
+	input: Option<SyncSender<String>>,
+	/// Which of its two output streams are still open.
+	open: u8,
+	/// The end of what it wrote to standard error.
+	tail: String,
+}
+
+pub fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
+	// Readers backpressure their pipes while the loop is applying an exchange.
+	let (send, inputs) = mpsc::sync_channel(1);
+	let client = send.clone();
+	std::thread::spawn(move || {
+		forward(
+			std::io::stdin().lock(),
+			&client,
+			Input::Client,
+			Input::ClientClosed,
+			"reading the ACP client",
+		)
+	});
+	let mut harness: Option<Harness> = None;
+	let mut stdout = std::io::stdout().lock();
+	// Once the client closes its input, the harness has until this deadline
+	// to finish what it writes and exit.
+	let mut ending: Option<Instant> = None;
+	let result = loop {
+		let input = match ending {
+			Some(deadline) if Instant::now() >= deadline => None,
+			None => inputs.recv().ok(),
+			Some(deadline) => inputs
+				.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+				.ok(),
+		};
+		let Some(input) = input else {
+			break Ok(());
+		};
+		let turned = match input {
+			Input::Failed(error) => break Err(error),
+			Input::Client(line) => agent.client(&line),
+			Input::ClientClosed => {
+				let Some(running) = &mut harness else {
+					break Ok(());
+				};
+				drop(running.input.take());
+				ending = Some(Instant::now() + SHUTDOWN);
+				continue;
+			}
+			Input::Out(line) => agent.harness(&line),
+			Input::Err(line) => {
+				eprintln!("{line}");
+				if let Some(harness) = &mut harness {
+					harness.tail.push_str(&line);
+					harness.tail.push('\n');
+					let cut = harness.tail.len().saturating_sub(TAIL_BYTES);
+					let cut = (cut..harness.tail.len())
+						.find(|at| harness.tail.is_char_boundary(*at))
+						.unwrap_or(cut);
+					harness.tail.drain(..cut);
+				}
+				continue;
+			}
+			Input::OutClosed | Input::ErrClosed => {
+				let Some(running) = &mut harness else {
+					continue;
+				};
+				running.open -= 1;
+				if running.open > 0 {
+					continue;
+				}
+				let Some(mut ended) = harness.take() else {
+					continue;
+				};
+				drop(ended.input.take());
+				let deadline = ending.unwrap_or_else(|| Instant::now() + SHUTDOWN);
+				match wait_for_exit(&mut ended.child, deadline) {
+					Ok(status) => agent.exited(status.code(), &ended.tail),
+					Err(error) => {
+						kill(ended);
+						agent.failed(Refusal::new(rpc::INTERNAL_ERROR, error.to_string()))
+					}
+				}
+			}
+		};
+		match apply(turned, &mut agent, &mut harness, &send, &mut stdout) {
+			Err(error) => break Err(error),
+			Ok(false) => break Ok(()),
+			Ok(true) if ending.is_some() && harness.is_none() => break Ok(()),
+			Ok(true) => {}
+		}
+	};
+	if let Some(harness) = harness {
+		kill(harness);
+	}
+	result
+}
+
+/// Do what the agent answered: start the harness, write the lines, and
+/// close the harness's input when the session closed. False once the client
+/// stopped reading.
+fn apply<P: Plug>(
+	turned: Turned,
+	agent: &mut Agent<P>,
+	harness: &mut Option<Harness>,
+	send: &SyncSender<Input>,
+	stdout: &mut impl Write,
+) -> Result<bool, Error> {
+	let Turned {
+		mut client,
+		harness: mut lines,
+		start,
+		closed,
+	} = turned;
+	if let Some(start) = start {
+		let spawned = Command::new(&start.program)
+			.args(&start.args)
+			.current_dir(&start.cwd)
+			.stdin(Stdio::piped())
+			.stdout(Stdio::piped())
+			.stderr(Stdio::piped())
+			.spawn();
+		match spawned {
+			Ok(mut child) => {
+				if let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) {
+					let (outs, errs) = (send.clone(), send.clone());
+					std::thread::spawn(move || {
+						forward(
+							BufReader::new(out),
+							&outs,
+							Input::Out,
+							Input::OutClosed,
+							"reading harness stdout",
+						)
+					});
+					std::thread::spawn(move || {
+						forward(
+							BufReader::new(err),
+							&errs,
+							Input::Err,
+							Input::ErrClosed,
+							"reading harness stderr",
+						)
+					});
+				}
+				lines.splice(0..0, start.lines);
+				*harness = Some(Harness {
+					input: child.stdin.take().map(|input| writer(input, send.clone())),
+					child,
+					open: 2,
+					tail: String::new(),
+				});
+			}
+			Err(error) => {
+				let program = start.program.to_string_lossy();
+				let detail = format!("{program} did not start: {error}");
+				client.extend(agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail)).client);
+			}
+		}
+	}
+	for line in &client {
+		if stdout.write_all(line.as_bytes()).is_err() {
+			return Ok(false);
+		}
+	}
+	if stdout.flush().is_err() {
+		return Ok(false);
+	}
+	if let Some(input) = harness.as_ref().and_then(|harness| harness.input.as_ref()) {
+		for line in lines {
+			let context = Error::io("writing harness input");
+			if line.len() > crate::bot::runner::MAX_LINE_BYTES {
+				return Err(context(io::Error::new(
+					io::ErrorKind::InvalidData,
+					"command exceeds the harness frame limit",
+				)));
+			}
+			match input.try_send(line) {
+				Ok(()) => {}
+				Err(mpsc::TrySendError::Full(_)) => {
+					return Err(context(io::Error::new(
+						io::ErrorKind::WouldBlock,
+						"the harness input queue is full",
+					)));
+				}
+				// Its closed output and exit status carry the provider's reason.
+				Err(mpsc::TrySendError::Disconnected(_)) => break,
+			}
+		}
+	}
+	if closed && let Some(harness) = harness {
+		drop(harness.input.take());
+	}
+	Ok(true)
+}
+
+/// The harness can be writing its own output while its input pipe is full.
+/// Keep draining the output, and allow client EOF to start the shutdown clock
+/// while this writer waits. Eight bounded frames hold the startup commands
+/// and a second exchange. A full queue fails the run at its owning loop.
+fn writer(mut input: ChildStdin, events: SyncSender<Input>) -> SyncSender<String> {
+	let (send, lines) = mpsc::sync_channel::<String>(8);
+	std::thread::spawn(move || {
+		for line in lines {
+			if let Err(error) = input.write_all(line.as_bytes()).and_then(|()| input.flush()) {
+				if error.kind() != io::ErrorKind::BrokenPipe {
+					// best-effort: an adapter that already exited needs no error.
+					let _ = events.send(Input::Failed(Error::io("writing harness input")(error)));
+				}
+				return;
+			}
+		}
+	});
+	send
+}
+
+/// End a harness that outlived its deadline, or whose client stopped
+/// reading.
+fn kill(mut harness: Harness) {
+	// best-effort: the harness may have exited since its last line.
+	let _ = harness.child.kill();
+	// best-effort: reaping a killed child only keeps the process table tidy.
+	let _ = harness.child.wait();
+}
+
+/// Both pipes can close while the child is still alive. Give it the rest of
+/// its shutdown interval to exit before the owner kills and reaps it.
+fn wait_for_exit(child: &mut Child, deadline: Instant) -> io::Result<std::process::ExitStatus> {
+	loop {
+		if let Some(status) = child.try_wait()? {
+			return Ok(status);
+		}
+		let left = deadline.saturating_duration_since(Instant::now());
+		if left.is_zero() {
+			return Err(io::Error::new(
+				io::ErrorKind::TimedOut,
+				"the harness closed its output but did not exit before the shutdown deadline",
+			));
+		}
+		std::thread::sleep(left.min(Duration::from_millis(10)));
+	}
+}
+
+/// Forward bounded frames. A framing failure ends the adapter even when the
+/// sender never finishes the line, so neither side waits for a lost request.
+fn forward(
+	mut from: impl BufRead,
+	to: &SyncSender<Input>,
+	line: fn(String) -> Input,
+	closed: Input,
+	context: &'static str,
+) {
+	use crate::bot::runner::MAX_LINE_BYTES;
+	loop {
+		let mut bytes = Vec::new();
+		let read = (&mut from)
+			.take(MAX_LINE_BYTES as u64 + 1)
+			.read_until(b'\n', &mut bytes);
+		let input = match read {
+			Ok(0) => closed,
+			Ok(n) if n > MAX_LINE_BYTES => Input::Failed(Error::io(context)(io::Error::new(
+				io::ErrorKind::InvalidData,
+				format!("line exceeds the {MAX_LINE_BYTES}-byte frame limit"),
+			))),
+			Ok(_) => {
+				if bytes.last() == Some(&b'\n') {
+					bytes.pop();
+				}
+				if bytes.last() == Some(&b'\r') {
+					bytes.pop();
+				}
+				if to.send(line(String::from_utf8_lossy(&bytes).into_owned())).is_err() {
+					return;
+				}
+				continue;
+			}
+			Err(error) => Input::Failed(Error::io(context)(error)),
+		};
+		// best-effort: a loop that stopped listening needs no further input.
+		let _ = to.send(input);
+		return;
+	}
+}

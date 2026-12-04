@@ -4,6 +4,7 @@
 //! Zig owns argv and help. This private binary receives the parsed request.
 mod act;
 mod actions;
+mod adapter;
 mod classify;
 mod config;
 mod context;
@@ -70,10 +71,11 @@ pub fn failure_line(error: &Error) -> Value {
 	rooms_services::session::control::Failure::new(class, retry, error).response()
 }
 
-/// Run `rooms-bot control <json>`.
+/// Run a Rooms bot control request or its standalone ACP adapter.
 pub async fn run(args: Vec<String>) -> Result<(), Error> {
 	let body = match args.as_slice() {
 		[verb, body] if verb == "control" => body,
+		[verb, rest @ ..] if verb == "adapter" => return adapter::run(rest),
 		// A process test fills the stand-in's receipt window as another access
 		// would, through the window's own reservation.
 		#[cfg(feature = "test-support")]

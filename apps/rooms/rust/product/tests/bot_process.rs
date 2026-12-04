@@ -3,6 +3,8 @@
 //! for the session. Every trigger must end with exactly one reply line, whatever
 //! the bot or harness does in between.
 #![cfg(test)]
+#[path = "bot_process/adapter.rs"]
+mod adapter;
 #[path = "bot_process/captp.rs"]
 mod captp;
 #[path = "bot_process/captp_access.rs"]

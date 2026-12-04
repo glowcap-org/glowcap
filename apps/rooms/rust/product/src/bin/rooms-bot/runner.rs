@@ -31,7 +31,7 @@ use tokio::{
 /// Starts the failure for an agent program that did not start.
 const COULD_NOT_START: &str = "could not start";
 /// The longest stdout line the runner reads. A longer line is skipped whole.
-const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
 /// How much of the end of stderr a failure keeps.
 const STDERR_TAIL_BYTES: usize = 4096;
 /// How long a harness that closed stdout may take to exit before it is killed.

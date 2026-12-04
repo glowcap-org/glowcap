@@ -1,0 +1,129 @@
+//! What a plug is: the part of the adapter that speaks one harness. The
+//! adapter's agent hands a plug what its client asked, and the plug answers
+//! with lines for the harness and events in ACP's terms. A plug does no I/O:
+//! the agent writes the events to the client, and the adapter's loop runs
+//! the harness and carries the lines both ways.
+use crate::bot::harness::acp::rpc::Refusal;
+use serde_json::Value;
+use std::{ffi::OsString, path::PathBuf};
+
+/// The session the client asked to open.
+pub struct Open {
+	/// The working directory the session runs in.
+	pub cwd: PathBuf,
+	/// The instructions the client gives every turn of the session.
+	pub system: Option<String>,
+	/// The session to continue, or none for a new one.
+	pub resume: Option<String>,
+}
+
+/// How to start the harness for a session: its process, and the lines it
+/// reads first.
+#[derive(Debug)]
+pub struct Start {
+	pub program: OsString,
+	pub args: Vec<OsString>,
+	pub cwd: PathBuf,
+	pub lines: Vec<String>,
+}
+
+/// Why the harness's work stopped.
+#[derive(Debug, PartialEq)]
+pub enum Stop {
+	/// It finished the turn.
+	EndTurn,
+	/// The client cancelled it.
+	Cancelled,
+	/// It failed.
+	Failed(Refusal),
+}
+
+/// What the harness did, in ACP's terms. A prompt and a setting change are
+/// named by the token the agent gave the plug.
+#[derive(Debug, PartialEq)]
+pub enum Event {
+	/// The session opened as `session`, with these settings as ACP's
+	/// `configOptions`.
+	Opened { session: String, options: Value },
+	/// The session did not open.
+	NotOpened(Refusal),
+	/// The session's settings changed to these.
+	Options(Value),
+	/// A `session/update`'s `update`, which the agent sends with the
+	/// session's id.
+	Update(Value),
+	/// The harness took the prompt, which joins its work.
+	Taken(u64),
+	/// The harness refused the prompt before taking it.
+	Refused(u64, Refusal),
+	/// The harness began work.
+	Working,
+	/// The harness's work ended.
+	Idle(Stop),
+	/// The harness asks the client `method` with `params`, which the agent
+	/// sends with the session's id. The client's answer comes back to
+	/// [`Plug::answer`] under `key`.
+	Ask {
+		key: String,
+		method: &'static str,
+		params: Value,
+	},
+	/// A setting change ended: the settings it left, or why it failed.
+	Settled(u64, Result<Value, Refusal>),
+}
+
+/// What a plug answers: events for the client and lines for the harness.
+#[derive(Debug, Default, PartialEq)]
+pub struct Out {
+	pub events: Vec<Event>,
+	pub lines: Vec<String>,
+}
+
+impl Out {
+	pub fn lines(lines: impl IntoIterator<Item = String>) -> Self {
+		Self {
+			events: Vec::new(),
+			lines: lines.into_iter().collect(),
+		}
+	}
+
+	pub fn events(events: impl IntoIterator<Item = Event>) -> Self {
+		Self {
+			events: events.into_iter().collect(),
+			lines: Vec::new(),
+		}
+	}
+
+	/// This, then what `then` holds.
+	pub fn extend(&mut self, then: Out) {
+		self.events.extend(then.events);
+		self.lines.extend(then.lines);
+	}
+}
+
+/// One harness's side of the adapter.
+pub trait Plug {
+	/// How to start the harness for `open`, or why it cannot be.
+	fn start(&mut self, open: &Open) -> Result<Start, Refusal>;
+	/// One line the harness wrote.
+	fn read(&mut self, line: &str) -> Out;
+	/// Give the harness the prompt `text`. It joins the work under way, or
+	/// starts work when there is none.
+	fn prompt(&mut self, token: u64, text: &str) -> Out;
+	/// Stop the work under way. A prompt the harness has not inserted stays,
+	/// and starts the next work.
+	fn cancel(&mut self) -> Out;
+	/// Stop the work under way, and refuse as cancelled every prompt the
+	/// harness has not inserted. A prompt the harness has not answered
+	/// settles as it answers.
+	fn close(&mut self) -> Out;
+	/// Set the setting `config` to `value`, or say why it has no such
+	/// setting or value.
+	fn set(&mut self, token: u64, config: &str, value: &Value) -> Result<Out, Refusal>;
+	/// The client's result for the request asked under `key`, or none when it
+	/// gave an error.
+	fn answer(&mut self, key: &str, result: Option<&Value>) -> Out;
+	/// Why the harness exited with `code`, given the end of what it wrote to
+	/// standard error.
+	fn exited(&mut self, code: Option<i32>, stderr: &str) -> Refusal;
+}
