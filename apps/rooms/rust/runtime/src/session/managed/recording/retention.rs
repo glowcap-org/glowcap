@@ -120,26 +120,40 @@ impl<P: Platform> Worker<P> {
 			} else if *self.signals.stopping.borrow() {
 				return Ok(());
 			}
-			// A failed attempt stays owned, awaiting explicit recovery or a new
-			// committed change. The durable marker fences enabling history.
+			self.wait_for_reconcile().await;
+		}
+	}
+
+	/// Archive ends are delivered while this worker waits. Only a new
+	/// workspace revision, an explicit retry, or shutdown restarts reconcile.
+	async fn wait_for_reconcile(&mut self) {
+		let revision = async {
+			if let Err(error) = self.changes.changed().await {
+				self.writer.report("History retention feed", &error);
+				// A retry starts a fresh wait. The old feed error does not
+				// disable archive notices or bypass shutdown meanwhile.
+				std::future::pending::<()>().await;
+			}
+		};
+		tokio::pin!(revision);
+		loop {
 			tokio::select! {
+				biased;
+				_ = self.signals.stopping.changed() => {
+					self.signals.stopping.borrow_and_update();
+					return;
+				}
 				key = self.availability.ended() => {
-					match self.activity.archive_ended(self.writer.root()?, key) {
-						Ok(()) => self.availability.reported(key),
-						Err(error) => return Err(error.into()),
+					let notice = self.writer.root().and_then(|root| self.activity.archive_ended(root, key));
+					if let Err(error) = notice {
+						self.writer.report("Archive availability", &error);
 					}
-				},
-				_ = self.signals.stopping.changed() => { self.signals.stopping.borrow_and_update(); },
-				_ = self.signals.retrying.changed() => { self.signals.retrying.borrow_and_update(); },
-				changed = self.changes.changed() => {
-					if let Err(error) = changed {
-						self.writer.report("History retention feed", &error);
-						tokio::select! {
-							_ = self.signals.stopping.changed() => { self.signals.stopping.borrow_and_update(); },
-							_ = self.signals.retrying.changed() => { self.signals.retrying.borrow_and_update(); },
-						}
-					}
-				},
+				}
+				_ = self.signals.retrying.changed() => {
+					self.signals.retrying.borrow_and_update();
+					return;
+				}
+				() = &mut revision => return,
 			}
 		}
 	}

@@ -15,11 +15,12 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // this same-host proof; deployments use discovery-backed iroh so its node-ID
 // locator survives endpoint address changes.
 
-import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { type Browser, type BrowserContext, chromium, errors, type Page } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { confirmTitleLeave, directOpened } from "../page/harness.ts";
 import { namedDirectRow } from "../support/conversation_row.ts";
+import { managedSessionText } from "../../lib/text/managed_session.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 
@@ -249,7 +250,17 @@ try {
 	await alice.context.close();
 
 	const returned = await join(browser, httpPort, "archive-returned");
-	await chooseArchive(returned.tab, sturdyref);
+	const archivePeer = new URL(sturdyref).hostname;
+	const dialsArchive = (socket: { url(): string }): boolean => {
+		const target = new URL(socket.url()).searchParams.get("target");
+		return target !== null && new URL(target).hostname === archivePeer;
+	};
+	let archiveDials = 0;
+	returned.tab.on("websocket", (socket) => {
+		if (dialsArchive(socket)) archiveDials += 1;
+	});
+	const initialDial = returned.tab.waitForEvent("websocket", { predicate: dialsArchive, timeout: 30_000 });
+	await Promise.all([initialDial, chooseArchive(returned.tab, sturdyref)]);
 	await openDm(returned.tab, "archive-bob");
 	await returned.tab.waitForSelector(`.sys-line:has-text("from the archive peer")`, {
 		timeout: 30_000,
@@ -264,10 +275,10 @@ try {
 	// A selected peer going away is a visible recording failure, never a reason
 	// to fork the member's history into this fresh profile. Sending still belongs
 	// to the direct session and must continue independently.
-	archive.kill("SIGTERM");
-	const archiveExit = await archive.status;
-	if (!archiveExit.success) fail(`the archive peer did not stop cleanly: ${JSON.stringify(archiveExit)}`);
-	await returned.tab.locator('.toast:has-text("archive peer is unavailable")').waitFor({
+	const afterArchiveEnds = returned.tab.locator(".toast").filter({ hasText: managedSessionText.archiveUnavailable });
+	if (await afterArchiveEnds.isVisible()) fail("the selected archive peer was unavailable before shutdown");
+	const dialsBeforeShutdown = archiveDials;
+	const notice = afterArchiveEnds.waitFor({
 		state: "visible",
 		timeout: 30_000,
 	}).catch(async () =>
@@ -279,6 +290,15 @@ try {
 			}`,
 		)
 	);
+	archive.kill("SIGTERM");
+	const [archiveExit] = await Promise.all([archive.status, notice]);
+	if (!archiveExit.success) fail(`the archive peer did not stop cleanly: ${JSON.stringify(archiveExit)}`);
+	// Observe a quiet turn without a new workspace operation. The initial
+	// dial above proves that the predicate sees this browser's archive route.
+	await returned.tab.waitForEvent("websocket", { predicate: dialsArchive, timeout: 1_000 }).catch((error) => {
+		if (!(error instanceof errors.TimeoutError)) throw error;
+	});
+	if (archiveDials !== dialsBeforeShutdown) fail("the archive disconnect immediately started a new dial");
 	await send(returned.tab, AFTER_PEER);
 	const incoming = namedDirectRow(bob.tab, "archive-returned").locator(".dm-open");
 	await incoming.waitFor({ state: "visible", timeout: 30_000 }).catch(() =>
