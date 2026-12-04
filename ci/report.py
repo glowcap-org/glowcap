@@ -13,9 +13,16 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from plan import DEVELOPMENT, DRAFT, FULL, LINUX_ONLY, SOURCE
+from plan import DEVELOPMENT, DRAFT, FULL, LINUX_ONLY, ROOMS_PROCESS, SITE_CONTENT, SOURCE
 
-LABELS = {FULL: "Full validation", DEVELOPMENT: "Selected checks", DRAFT: "Draft checks", SOURCE: "Source checks"}
+LABELS = {
+    FULL: "Full validation",
+    DEVELOPMENT: "Selected checks",
+    DRAFT: "Draft checks",
+    SOURCE: "Source checks",
+    ROOMS_PROCESS: "Rooms process checks",
+    SITE_CONTENT: "Site content checks",
+}
 
 
 def scope_of(needs):

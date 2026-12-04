@@ -68,7 +68,12 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("Full validation", summary)
 
     def test_linux_only_requires_every_selected_job(self):
-        for scope, label in (("draft", "Draft checks"), ("source", "Source checks")):
+        for scope, label in (
+            ("draft", "Draft checks"),
+            ("source", "Source checks"),
+            ("rooms-process", "Rooms process checks"),
+            ("site-content", "Site content checks"),
+        ):
             with self.subTest(scope=scope):
                 needs = {
                     **PASS,

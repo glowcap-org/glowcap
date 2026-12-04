@@ -49,6 +49,8 @@ current pull request validation. Phase evidence is named by attempt.
 | Changed files in a ready pull request | Linux checks |
 | --- | --- |
 | Prose under `.agents/`, `docs/`, or `bench/`, and the root guides and changelog | Source |
+| Rooms bot guide, bot process tests, or session process tests | Source and `rooms-peers-test` |
+| Site content under `site/content/` | Source, site rendering, and site tabs |
 | Loam | Development baseline plus browser |
 | Python or Racket bindings | Development baseline plus bindings, interoperability, and transports |
 | Conformance fixtures | Development baseline plus interoperability and transports |
@@ -56,9 +58,9 @@ current pull request validation. Phase evidence is named by attempt.
 | Build, CI, fuzz tests, or unclassified files | Full validation |
 
 The development baseline covers source, core, runtime, TLS, and shipped
-checks. macOS runs for development and full validation. Source checks run
-on Linux. The Rooms bot guide gets product checks because the bot tests read
-it to verify rights and stored failure names.
+checks. macOS runs for development and full validation. The source, Rooms
+process, and site content routes run on Linux. The Rooms bot tests read the
+guide to verify rights and stored failure names.
 
 Missing comparison history selects full validation, and a rename counts both
 paths. Pushes to `dev`, pull requests into `main`, nightly runs, and manual

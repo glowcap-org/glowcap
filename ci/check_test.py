@@ -105,6 +105,8 @@ class EventsTest(unittest.TestCase):
             ("full", True, "gates"),
             ("development", True, "dev-gates"),
             ("source", False, "dev-gates"),
+            ("rooms-process", False, "dev-gates"),
+            ("site-content", False, "dev-gates"),
             ("draft", False, "draft-checks"),
         ):
             with self.subTest(scope=scope):
