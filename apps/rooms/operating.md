@@ -45,7 +45,7 @@ everything when it stops. With `--state`, the directory holds:
 - `operations.json`: listener options, and IRC networks and channels
 - one file per capability swiss number
 - `onion-key`, when the transport is onion
-- `history/`, the kept lines of each room, with `--history`
+- `history/line-numbers`, and each room's kept lines in `history/` when history is on
 - `.rooms-server.lock`, held while a server runs
 
 One process at a time can hold a state directory. To back it up, stop the
@@ -180,15 +180,20 @@ active room.
 
 **Where history is stored.** Kept lines live in one JSONL file per room
 under `history/`. A server with no state directory keeps them in memory.
-Startup restores and validates storage before opening the listener. An
-unusable history directory stops startup.
+With history enabled, the server restores and validates the files before
+opening its listener. Turning history off leaves the kept lines on disk.
+Turning it back on restores them.
 
-**File storage.** Startup is refused for a room file over
+**Line numbers.** A server with a state directory reserves line numbers
+before opening its listener, even with history off. Keep
+`history/line-numbers` with the state directory when taking or restoring a
+backup.
+
+**File storage.** When history is enabled, the server refuses to start for a room file over
 <!-- value rust/application/src/server/history.rs FILE_BYTES bytes -->64 MiB<!-- /value -->, a directory over
-<!-- value rust/application/src/server/history.rs DISK_BYTES bytes -->512 MiB<!-- /value -->, an unexpected entry, or a corrupt complete row. A crash can leave an
-unfinished final JSON row. Startup can skip that row, but leaves its bytes in
-the file. A later append can turn it into a corrupt complete row that stops
-the next startup. A crash can also lose a queued write that has not finished.
+<!-- value rust/application/src/server/history.rs DISK_BYTES bytes -->512 MiB<!-- /value -->, an unexpected entry, or a corrupt complete row. Startup removes an
+unfinished final row before accepting new writes. A crash can lose a queued
+write that has not finished. Its line number stays spent.
 
 ## The session service
 
@@ -389,9 +394,14 @@ local room, including private rooms. Its page lists every room the server
 owns, including rooms nobody is in, with the links that stand for each. It
 issues and copies the manager and moderator links, revokes either after a
 second confirmation, and **Forget room** removes a room with its members,
-its links, its subject, its kept messages, its name, and its settings. It
-cannot enter a room or kick anyone on its own authority. Peered rooms stay under their source directory, and
-bridged IRC rooms take no manager link and are removed with their bridge.
+its links, its subject, its kept messages, its name, and its settings.
+The server confirms removal after erasing the kept messages, even with
+history off. If the server stops partway through, it finishes the erase
+before accepting connections again.
+
+The operator cannot enter a room or kick anyone on its own authority.
+Peered rooms stay under their source directory. Bridged IRC rooms take no
+manager link and are removed with their bridge.
 
 ## The Operations page
 

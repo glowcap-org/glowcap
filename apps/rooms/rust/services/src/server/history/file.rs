@@ -10,6 +10,7 @@ use rooms_application::server::history::{
 	self, COMPACT_AT, DISK_BYTES, FILE_BYTES, Index, KeptLine, LINES_KEPT, Persist, ROOM_FILES, decode_line,
 	encode_line, file_name, room_of_file,
 };
+use rooms_application::server::rooms::LineNumbers;
 use rooms_platform::storage::{Directory, StorageError, atomic};
 use std::{
 	collections::{BTreeMap, VecDeque},
@@ -29,11 +30,20 @@ pub(in super::super) struct Backend {
 	grown: BTreeMap<String, usize>,
 }
 
-/// Restore every persisted room into `index`, then answer the backend that
-/// persists what the index admits next. Rooms the index evicted at the
-/// global edge lose their files here.
-pub(in super::super) async fn restore(directory: PathBuf) -> Result<(Backend, Index), Error> {
-	tokio::task::spawn_blocking(move || restore_blocking(directory))
+pub(in super::super) struct Opened {
+	pub(in super::super) numbering: LineNumbers,
+	pub(in super::super) backend: Backend,
+	pub(in super::super) index: Option<Index>,
+}
+
+/// Reserve line numbers under the directory lease before serving rooms.
+/// With retention enabled, also restore and start tracking their kept lines.
+pub(in super::super) async fn open(
+	directory: PathBuf,
+	keep: bool,
+	pending_delete: Option<String>,
+) -> Result<Opened, Error> {
+	tokio::task::spawn_blocking(move || open_blocking(directory, keep, pending_delete.as_deref()))
 		.await
 		.map_err(|e| Error::Worker(e.to_string()))?
 }
@@ -42,7 +52,7 @@ fn refuse(what: impl Into<String>) -> Error {
 	Error::History(what.into())
 }
 
-fn restore_blocking(directory: PathBuf) -> Result<(Backend, Index), Error> {
+fn open_blocking(directory: PathBuf, keep: bool, pending_delete: Option<&str>) -> Result<Opened, Error> {
 	// The lease is the writability probe, the exclusion that keeps a second
 	// server off this directory, and the sweep of any staging file a crashed
 	// compaction left: `Directory::open` does all three.
@@ -53,9 +63,27 @@ fn restore_blocking(directory: PathBuf) -> Result<(Backend, Index), Error> {
 		)),
 		other => Error::from(other),
 	})?;
+	let mut backend = Backend {
+		directory,
+		grown: BTreeMap::new(),
+	};
+	if let Some(room) = pending_delete {
+		backend.erase(room)?;
+	}
+	if !keep {
+		// Kept lines stay on disk while retention is off. The worker can
+		// still finish a Forget, and numbering starts from a new reservation.
+		let had_files = has_room_file(&backend.directory)?;
+		let numbering = numbering::reserve(&backend.directory, had_files, 0)?;
+		return Ok(Opened {
+			numbering,
+			backend,
+			index: None,
+		});
+	}
 	let mut rooms = Vec::new();
 	let mut disk_bytes = 0u64;
-	for entry in fs::read_dir(directory.path())? {
+	for entry in fs::read_dir(backend.directory.path())? {
 		let entry = entry?;
 		let name = entry.file_name();
 		let name = name.to_string_lossy().into_owned();
@@ -89,10 +117,6 @@ fn restore_blocking(directory: PathBuf) -> Result<(Backend, Index), Error> {
 		}
 	}
 	rooms.sort();
-	let mut backend = Backend {
-		directory,
-		grown: BTreeMap::new(),
-	};
 	let mut index = Index::default();
 	let had_files = !rooms.is_empty();
 	let mut observed = 0;
@@ -101,17 +125,42 @@ fn restore_blocking(directory: PathBuf) -> Result<(Backend, Index), Error> {
 		observed = observed.max(tail.last().map_or(0, |line| line.id.get()));
 		index.restore_room(&room, tail).map_err(|e| refuse(e.to_string()))?;
 	}
-	let reservation = numbering::reserve(&backend.directory, had_files, observed)?;
-	index.set_numbering(reservation).map_err(|e| refuse(e.to_string()))?;
+	let numbering = numbering::reserve(&backend.directory, had_files, observed)?;
 	for evicted in index.take_evicted() {
 		backend.replace(&evicted, [].iter())?;
 	}
-	Ok((backend, index))
+	Ok(Opened {
+		numbering,
+		backend,
+		index: Some(index),
+	})
+}
+
+fn has_room_file(directory: &Directory) -> Result<bool, Error> {
+	for entry in fs::read_dir(directory.path())? {
+		let entry = entry?;
+		if room_of_file(&entry.file_name().to_string_lossy()).is_some() {
+			return Ok(true);
+		}
+	}
+	Ok(false)
 }
 
 impl Backend {
 	fn file_for(&self, room: &str) -> PathBuf {
 		self.directory.path().join(file_name(room))
+	}
+	/// Unlink the exact room. Sync even after NotFound, because replay can
+	/// inherit an unlink that was visible before its directory was synced.
+	pub(super) fn erase(&mut self, room: &str) -> Result<(), Error> {
+		match fs::remove_file(self.file_for(room)) {
+			Ok(()) => {}
+			Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+			Err(error) => return Err(error.into()),
+		}
+		self.directory.sync()?;
+		self.grown.remove(room);
+		Ok(())
 	}
 	/// Read a bounded file and keep only its retained tail.
 	fn load(&mut self, room: &str) -> Result<Vec<KeptLine>, Error> {
@@ -216,13 +265,7 @@ impl Backend {
 	fn replace<'a>(&mut self, room: &str, tail: impl ExactSizeIterator<Item = &'a KeptLine>) -> Result<(), Error> {
 		let count = tail.len();
 		if count == 0 {
-			match fs::remove_file(self.file_for(room)) {
-				Ok(()) => self.directory.sync()?,
-				Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-				Err(error) => return Err(error.into()),
-			}
-			self.grown.remove(room);
-			return Ok(());
+			return self.erase(room);
 		}
 		let mut text = String::new();
 		for line in tail {
@@ -250,6 +293,11 @@ impl Backend {
 mod tests {
 	use super::*;
 	use rooms_testing::scratch::Scratch;
+
+	fn restore_blocking(directory: PathBuf) -> Result<(Backend, Index), Error> {
+		let Opened { backend, index, .. } = open_blocking(directory, true, None)?;
+		Ok((backend, index.unwrap()))
+	}
 
 	fn kept(text: &str) -> KeptLine {
 		kept_as(3, text)
@@ -346,5 +394,30 @@ mod tests {
 			assert_eq!(index.read("general", 10).count(), retained + 1);
 			assert_eq!(index.read("general", 10).last().unwrap().id.get(), next);
 		}
+	}
+
+	fn mark(path: &std::path::Path) -> u64 {
+		fs::read_to_string(path).unwrap().trim().parse().unwrap()
+	}
+
+	#[test]
+	fn retention_can_be_disabled_without_reusing_reserved_numbers() {
+		let temp = Scratch::create("history");
+		let reservation = temp.join(numbering::FILE);
+		let Opened { index, .. } = open_blocking(temp.to_path_buf(), false, None).unwrap();
+		assert!(index.is_none());
+		let first = mark(&reservation);
+
+		let (mut backend, _) = restore_blocking(temp.to_path_buf()).unwrap();
+		backend.append("general", &kept_as(first, "kept"), None).unwrap();
+		let second = mark(&reservation);
+		assert!(second > first);
+		drop(backend);
+
+		let before = fs::read(temp.join(file_name("general"))).unwrap();
+		let Opened { index, .. } = open_blocking(temp.to_path_buf(), false, None).unwrap();
+		assert!(index.is_none());
+		assert!(mark(&reservation) > second);
+		assert_eq!(fs::read(temp.join(file_name("general"))).unwrap(), before);
 	}
 }

@@ -58,11 +58,10 @@ fn history_rows_share_the_ids_of_the_live_lines_and_a_reopened_room_numbers_on()
 
 #[test]
 fn rooms_number_independently_and_a_restart_reserves_a_new_floor() {
-	let mut index = history::Index::default();
-	index.set_numbering(100..103).unwrap();
 	let mut world = World::new(false);
-	world.rooms = Rooms::new(Some(index), Default::default());
-	let garden = world.open(1, "Garden", RoomPolicy::Open);
+	world.rooms = Rooms::numbered(None, Default::default(), LineNumbers::new(100..103).unwrap());
+	world.register("~00000000000000000000000000000001", "Garden", RoomPolicy::Open);
+	let garden = world.rooms.enter("Garden", &world.authority).unwrap();
 	let shed = world.open(1, "Shed", RoomPolicy::Open);
 	let alice = world.join(1, &garden, "Alice").membership;
 	let bob = world.join(2, &shed, "Bob").membership;
@@ -70,14 +69,16 @@ fn rooms_number_independently_and_a_restart_reserves_a_new_floor() {
 	let second = world.rooms.post(&shed.room, bob, "two", 5).unwrap().1;
 	let third = world.rooms.post(&garden.room, alice, "three", 5).unwrap().1;
 	assert_eq!([said_id(&first), said_id(&second), said_id(&third)], [100, 100, 101]);
+	let last = world.rooms.post(&garden.room, alice, "last", 5).unwrap().1;
+	assert_eq!(said_id(&last), 102);
+	assert!(world.rooms.post(&garden.room, alice, "exhausted", 5).is_err());
 
 	// The notices can be visible before the writer records their rows.
 	// The next startup owns another range even if not one row was saved.
-	let mut next = history::Index::default();
-	next.set_numbering(103..106).unwrap();
 	let mut restarted = World::new(false);
-	restarted.rooms = Rooms::new(Some(next), Default::default());
-	let garden = restarted.open(1, "Garden", RoomPolicy::Open);
+	restarted.rooms = Rooms::numbered(None, Default::default(), LineNumbers::new(103..106).unwrap());
+	restarted.authority = world.authority;
+	let garden = restarted.rooms.enter("Garden", &restarted.authority).unwrap();
 	let alice = restarted.join(1, &garden, "Alice").membership;
 	let after = restarted.rooms.post(&garden.room, alice, "three", 5).unwrap().1;
 	assert_eq!(said_id(&after), 103);
@@ -85,19 +86,26 @@ fn rooms_number_independently_and_a_restart_reserves_a_new_floor() {
 
 #[test]
 fn a_dormant_durable_room_keeps_its_mark_without_a_retained_row() {
-	let mut index = history::Index::default();
-	index.set_numbering(100..110).unwrap();
-	let mut world = World::new(false);
-	world.rooms = Rooms::new(Some(index), Default::default());
-	world.register("~00000000000000000000000000000001", "Garden", RoomPolicy::Open);
-	let entrance = world.rooms.enter("Garden", &world.authority).unwrap();
-	let alice = world.join(1, &entrance, "Alice").membership;
-	let (key, sent) = world.rooms.post(&entrance.room, alice, "withdrawn", 5).unwrap();
-	assert_eq!(said_id(&sent), 100);
-	world.rooms.line_verb(1, key, "withdraw", &[] as &[Value], 0).unwrap();
-	world.rooms.leave(&entrance.room, alice).unwrap();
-	assert!(!world.rooms.rooms.contains_key(&entrance.room));
-	let alice = world.join(1, &entrance, "Alice").membership;
-	let new = world.rooms.post(&entrance.room, alice, "next", 5).unwrap().1;
-	assert_eq!(said_id(&new), 101);
+	for keep_history in [false, true] {
+		let mut world = World::new(false);
+		world.rooms = Rooms::numbered(
+			keep_history.then(history::Index::default),
+			Default::default(),
+			LineNumbers::new(100..110).unwrap(),
+		);
+		world.register("~00000000000000000000000000000001", "Garden", RoomPolicy::Open);
+		let entrance = world.rooms.enter("Garden", &world.authority).unwrap();
+		let alice = world.join(1, &entrance, "Alice").membership;
+		let (key, sent) = world.rooms.post(&entrance.room, alice, "withdrawn", 5).unwrap();
+		assert_eq!(said_id(&sent), 100);
+		world.rooms.line_verb(1, key, "withdraw", &[] as &[Value], 0).unwrap();
+		if let Some(index) = &world.rooms.history {
+			assert_eq!(index.rooms(), 0, "line numbering does not occupy a retention slot");
+		}
+		world.rooms.leave(&entrance.room, alice).unwrap();
+		assert!(!world.rooms.rooms.contains_key(&entrance.room));
+		let alice = world.join(1, &entrance, "Alice").membership;
+		let new = world.rooms.post(&entrance.room, alice, "next", 5).unwrap().1;
+		assert_eq!(said_id(&new), 101);
+	}
 }

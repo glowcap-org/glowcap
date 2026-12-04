@@ -3,20 +3,33 @@
 use super::super::{
 	answer::busy,
 	document::ServerState,
+	history,
 	notice::Notice,
 	state::{Shared, State},
 };
 use glowcap::{Argument, Resolver, Session, current_session};
-use rooms_application::server::links::Authority;
+use rooms_application::server::{links::Authority, rooms::RoomKey};
 use tokio::sync::{mpsc, oneshot, watch};
 mod names;
 
 pub(super) type Prepare = Box<dyn FnOnce(&State) -> Result<Option<Authority>, String>>;
 pub(super) type Commit = Box<dyn FnOnce(&mut State) -> Result<Argument, String>>;
 type Outcome = Result<Argument, String>;
-/// A job's prepare half. It answers the successor authority to save and the
-/// commit that finishes the job, which owns whatever prepare resolved.
-type Stage = Box<dyn FnOnce(&State) -> Result<(Option<Authority>, Commit), String>>;
+/// A prepared change owns its successor and the work that makes it visible.
+struct Prepared {
+	next: Option<Authority>,
+	finish: Finish,
+}
+type Retire = Box<dyn FnOnce(&mut State, &RoomKey)>;
+enum Finish {
+	Commit(Commit),
+	Forget {
+		room: RoomKey,
+		history: history::Reserved,
+		retire: Retire,
+	},
+}
+type Stage = Box<dyn FnOnce(&State) -> Result<Prepared, String>>;
 const LIMIT: usize = 256;
 struct Job {
 	verb: &'static str,
@@ -110,6 +123,42 @@ pub(in crate::server) fn submit_resolved<T: 'static>(
 	prepare: impl FnOnce(&State) -> Result<(Option<Authority>, T), String> + 'static,
 	commit: impl FnOnce(&mut State, &Session, T) -> Outcome + 'static,
 ) -> Outcome {
+	submit_turn(seat, verb, move |state, caller| {
+		let (next, resolved) = prepare(state)?;
+		let context = caller.borrowed();
+		let commit: Commit = Box::new(move |state| commit(state, &context, resolved));
+		Ok(Prepared {
+			next,
+			finish: Finish::Commit(commit),
+		})
+	})
+}
+
+pub(in crate::server) fn submit_forget(
+	seat: Seat,
+	verb: &'static str,
+	history: history::Reserved,
+	prepare: impl FnOnce(&State) -> Result<(Option<Authority>, RoomKey), String> + 'static,
+	retire: impl FnOnce(&mut State, &RoomKey) + 'static,
+) -> Outcome {
+	submit_turn(seat, verb, move |state, _| {
+		let (next, room) = prepare(state)?;
+		Ok(Prepared {
+			next,
+			finish: Finish::Forget {
+				room,
+				history,
+				retire: Box::new(retire),
+			},
+		})
+	})
+}
+
+fn submit_turn(
+	seat: Seat,
+	verb: &'static str,
+	prepare: impl FnOnce(&State, &Session) -> Result<Prepared, String> + 'static,
+) -> Outcome {
 	let caller = current_session()
 		.map_err(|e| e.to_string())?
 		.ok_or("a room authority is reachable only over a session")?
@@ -118,11 +167,7 @@ pub(in crate::server) fn submit_resolved<T: 'static>(
 	let resolver = caller.host().defer_turn().map_err(|e| e.to_string())?;
 	seat.0.send(Job {
 		verb,
-		prepare: Box::new(move |state| {
-			let (next, resolved) = prepare(state)?;
-			let commit: Commit = Box::new(move |state| commit(state, &context, resolved));
-			Ok((next, commit))
-		}),
+		prepare: Box::new(move |state| prepare(state, &context)),
 		answer: Answer::Turn(resolver, caller),
 	});
 	Ok(Argument::Void)
@@ -151,7 +196,12 @@ where
 		let (answer, reply) = oneshot::channel();
 		seat.send(Job {
 			verb,
-			prepare: Box::new(move |state| Ok((prepare(state)?, Box::new(commit) as Commit))),
+			prepare: Box::new(move |state| {
+				Ok(Prepared {
+					next: prepare(state)?,
+					finish: Finish::Commit(Box::new(commit)),
+				})
+			}),
 			answer: Answer::Observed(answer),
 		});
 		reply
@@ -175,33 +225,15 @@ impl Writer {
 				.map_err(|error| error.to_string())
 				.and_then(|()| {
 					let state = shared.borrow();
-					let (next, commit) = prepare(&state)?;
-					if let Some(next) = &next {
+					let prepared = prepare(&state)?;
+					if let Some(next) = &prepared.next {
 						self.names.reserve(&state, next)?;
 					}
-					Ok((next, commit))
+					Ok(prepared)
 				});
 			let outcome = match prepared {
 				Err(reason) => Err(reason),
-				Ok((next, commit)) => {
-					let installed = match next {
-						Some(next) => self.server.install(next.clone()).await.map(|()| Some(next)),
-						None => Ok(None),
-					};
-					match installed {
-						Err(error) => Err(error.to_string()),
-						Ok(next) => {
-							let mut state = shared.borrow_mut();
-							if let Some(next) = next {
-								state.rooms.numbering_authority(&next);
-								state.authority = next;
-							}
-							let result = commit(&mut state);
-							state.changed();
-							result
-						}
-					}
-				}
+				Ok(prepared) => self.finish(&shared, prepared).await,
 			};
 			// An uncertain replacement may have committed these claims on disk.
 			// Keep them until restart; neither a new publication nor a failed
@@ -231,5 +263,52 @@ impl Writer {
 				}
 			}
 		}
+	}
+	async fn finish(&mut self, shared: &Shared, prepared: Prepared) -> Outcome {
+		match prepared.finish {
+			Finish::Commit(commit) => {
+				if let Some(next) = &prepared.next {
+					self.server
+						.install(next.clone())
+						.await
+						.map_err(|error| error.to_string())?;
+				}
+				let mut state = shared.borrow_mut();
+				install_live_authority(&mut state, prepared.next);
+				let result = commit(&mut state);
+				state.changed();
+				result
+			}
+			Finish::Forget { room, history, retire } => {
+				shared.borrow_mut().rooms.hold_history_delete(room.clone());
+				let next = prepared.next.unwrap_or_else(|| self.server.authority.clone());
+				if let Err(error) = self.server.install_forget(next.clone(), room.as_str().to_owned()).await {
+					if self.server.require_current().is_ok() {
+						shared.borrow_mut().rooms.release_history_delete();
+					}
+					return Err(error.to_string());
+				}
+				{
+					let mut state = shared.borrow_mut();
+					install_live_authority(&mut state, Some(next));
+					retire(&mut state, &room);
+					state.changed();
+				}
+				history::erase(history, room.as_str().to_owned()).await?;
+				self.server
+					.complete_history_delete()
+					.await
+					.map_err(|error| format!("room history was erased, but its cleanup requires restart: {error}"))?;
+				shared.borrow_mut().rooms.release_history_delete();
+				Ok(Argument::Void)
+			}
+		}
+	}
+}
+
+fn install_live_authority(state: &mut State, next: Option<Authority>) {
+	if let Some(next) = next {
+		state.rooms.numbering_authority(&next);
+		state.authority = next;
 	}
 }

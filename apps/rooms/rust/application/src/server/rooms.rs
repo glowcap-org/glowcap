@@ -17,6 +17,8 @@ mod entrance;
 mod files;
 mod lines;
 mod membership;
+mod numbering;
+pub use numbering::LineNumbers;
 mod notice;
 mod presence;
 mod receipts;
@@ -91,14 +93,6 @@ pub fn room_name_refusal(name: &str) -> Option<Refusal> {
 	}
 	crate::text::carries_control_or_direction(name).then(|| Refusal::plain(super::document::NAME_CHARACTERS))
 }
-fn numbering_publication(key: &str, authority: &super::links::Authority) -> bool {
-	use crate::directory::creation::RecoveryKey;
-	match key.strip_prefix('#') {
-		Some(name) => !RecoveryKey::accepts(name) && authority.room_link_active(name),
-		None => RecoveryKey::accepts(key) && (authority.room_link_active(key) || authority.managed_room(key).is_some()),
-	}
-}
-
 /// The lines a room membership's `history` answers.
 pub const HISTORY_ANSWERED: usize = 100;
 
@@ -128,6 +122,8 @@ pub struct Rooms<C, R> {
 	invitations: BTreeMap<InvitationKey, Invitation<C>>,
 	files: FileStore,
 	history: Option<history::Index>,
+	numbering: LineNumbers,
+	pending_history_delete: Option<RoomKey>,
 	next: u64,
 }
 
@@ -135,6 +131,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// `history` is the retention policy the operator stated. `None` keeps
 	/// nothing, and `history` on a membership is then not a method.
 	pub fn new(history: Option<history::Index>, limits: FileLimits) -> Self {
+		Self::numbered(history, limits, LineNumbers::default())
+	}
+
+	/// Open with the line numbers reserved before this server run.
+	pub fn numbered(history: Option<history::Index>, limits: FileLimits, numbering: LineNumbers) -> Self {
 		Self {
 			rooms: BTreeMap::new(),
 			public: BTreeMap::new(),
@@ -146,18 +147,27 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			invitations: BTreeMap::new(),
 			files: FileStore::new(limits),
 			history,
+			numbering,
+			pending_history_delete: None,
 			next: 0,
 		}
 	}
 	/// A new durable authority prunes marks for publications it can no
 	/// longer reopen and tells live rooms which counters can go dormant.
 	pub fn numbering_authority(&mut self, authority: &super::links::Authority) {
-		if let Some(history) = &mut self.history {
-			history.retain_publications(|key| numbering_publication(key, authority));
-			for room in self.rooms.values_mut() {
-				room.retain_numbering = numbering_publication(room.key.as_str(), authority);
-			}
+		self.numbering.retain_publications(authority);
+		for room in self.rooms.values_mut() {
+			room.retain_numbering = numbering::publication(&room.key, authority);
 		}
+	}
+
+	/// Keep this room key closed until the previous room's history is erased.
+	pub fn hold_history_delete(&mut self, room: RoomKey) {
+		self.pending_history_delete = Some(room);
+	}
+
+	pub fn release_history_delete(&mut self) {
+		self.pending_history_delete = None;
 	}
 
 	pub fn keeps_history(&self) -> bool {
@@ -260,8 +270,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Forget the lines kept for a room whose name is being freed, so the
 	/// next room under that name starts empty. The key is what history files
 	/// the room under, whether or not the room is live.
-	pub fn forget_history(&mut self, key: &RoomKey) -> Option<history::Persist> {
-		self.history.as_mut()?.forget_room(key.as_str())
+	pub fn forget_history(&mut self, key: &RoomKey) {
+		self.numbering.room_live(key);
+		if let Some(history) = &mut self.history {
+			history.forget_room(key.as_str());
+		}
 	}
 	pub fn room_name(&self, key: &RoomKey) -> Option<&str> {
 		self.rooms.get(key).map(|room| room.name.as_str())

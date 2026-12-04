@@ -239,12 +239,8 @@ impl Config {
 		}
 		Ok(listen)
 	}
-	/// The history directory under the state directory. With history on and
-	/// no state directory, lines live in memory.
+	/// The directory for line-number reservations and any retained room lines.
 	pub fn history_directory(&self) -> Option<PathBuf> {
-		if !self.history {
-			return None;
-		}
 		self.state.as_ref().map(|root| root.join("history"))
 	}
 }

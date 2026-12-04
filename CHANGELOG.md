@@ -32,7 +32,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
-- Rooms servers reserve a range before startup so each room keeps its own line sequence across restarts. Before upgrading, stop the Rooms server and move its existing `history/` directory aside as a backup. The upgraded server creates a new history directory. Keep the complete new directory in backups, including its numbering file.
+- Rooms servers with a state directory reserve line numbers before startup, even with history off. Keep `history/line-numbers` with the state directory in backups. If your existing history predates line numbers, stop the server and move the old `history/` directory aside before upgrading.
 
 - The browser binding removed `RoomsBrowserArchive.erase()`, which erased only the shared archive. Use `RoomsBrowserData.erase()` before startup when the user requests a full reset of every Rooms workspace and the shared archive.
 - Each Rooms bot turn receives the running agent’s harness, requested model, and permission. `bot status` shows those settings alongside the saved configuration. Restart the bot after upgrading so it can publish its live status and pass `bot ready`.
@@ -45,7 +45,7 @@ Releases before 0.1.7 are in the
 
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.
 - When several people or bots join or go offline within a few seconds, Rooms can summarize the changes in one line, such as "annep, devbot, and 10 others went offline." Before, it showed one line for each member. Opening a room shows retained offline names in the member list. Update the Rooms server, session host, and page together. Reload open pages once their work is saved, because older pages can show empty or repeated offline notices. A member saving an introduction no longer adds an empty line to the conversation.
-- **Forget** on the Rooms operations page removes a managed room that has a description. Before, it refused with "linked, revoked, and stewarded room authority is inconsistent" and kept the room.
+- **Forget room** on the Rooms Operations page erases the room's kept messages before confirming removal, even with history off. If the server stops during removal, it finishes the erase on restart. It also removes managed rooms that have a description.
 - When Rooms knows a nickname was offline, the timeline says it came online when someone joins with that name again.
 - Reopening a direct conversation keeps the new connection when the previous one finishes closing.
 - Several sturdyrefs to one peer can wait on the same pending dial while its session handshakes. Each fetch starts after the Host verifies that the reached session matches its sturdyref. An independently opened session that is still handshaking, or a conflicting pending route plan, returns `GLOWCAP_ERR_WOULD_BLOCK`. Releasing a waiting vow leaves other waiters on the shared dial.

@@ -80,6 +80,9 @@ pub struct Document {
 	pub managers: List<Steward, MAX_ROOM_LINKS>,
 	pub managed_rooms: List<ManagedRoom, MAX_ROOM_LINKS>,
 	pub subjects: List<KeptSubject, MAX_ROOM_LINKS>,
+	/// The exact room history key still to unlink after a committed Forget.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub pending_history_delete: Option<String>,
 }
 
 impl core::fmt::Debug for Document {
@@ -123,6 +126,17 @@ impl core::fmt::Display for Error {
 }
 impl core::error::Error for Error {}
 
+fn invalid_history_key(key: &str) -> bool {
+	if let Some(public) = key.strip_prefix('#') {
+		public.is_empty()
+			|| public.encode_utf16().take(MAX_ROOM * 3 + 1).count() > MAX_ROOM * 3
+			|| crate::text::carries_control_or_direction(public)
+			|| public != public.to_lowercase()
+	} else {
+		!RecoveryKey::accepts(key)
+	}
+}
+
 impl Document {
 	/// A server with nothing durable yet, named by the entropy the adapter drew.
 	pub fn fresh(identity_seed: [u8; KEY_BYTES], room_link_secret: [u8; KEY_BYTES]) -> Self {
@@ -138,6 +152,7 @@ impl Document {
 			managers: List(Vec::new()),
 			managed_rooms: List(Vec::new()),
 			subjects: List(Vec::new()),
+			pending_history_delete: None,
 		}
 	}
 	pub fn identity_seed(&self) -> &[u8; KEY_BYTES] {
@@ -174,6 +189,9 @@ impl Document {
 	/// another link's label. Every stored document and every successor passes
 	/// here, so no name the server holds does.
 	pub fn validate(&self) -> Result<(), Error> {
+		if self.pending_history_delete.as_deref().is_some_and(invalid_history_key) {
+			return Err(Error::Shape);
+		}
 		let fold = |name: &DurableName| name.text().lowercase();
 		let names = self.linked_rooms.0.iter().chain(&self.revoked_rooms.0);
 		let mut names = names.chain(self.subjects.0.iter().map(|row| &row.name));

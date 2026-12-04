@@ -235,6 +235,7 @@ impl Authority {
 					})
 					.collect(),
 			),
+			pending_history_delete: None,
 		}
 	}
 	pub fn identity_seed(&self) -> &[u8; KEY_BYTES] {

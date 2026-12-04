@@ -119,10 +119,7 @@ struct Owners {
 	listener: Option<Rc<Listener>>,
 	/// The document's custody, held by the authority worker while serving.
 	authority: Option<authority::queue::Writer>,
-	history: Option<(
-		history::Backend,
-		mpsc::Receiver<rooms_application::server::history::Persist>,
-	)>,
+	history: Option<(history::Backend, mpsc::Receiver<history::Job>)>,
 	/// The live timeline endpoint, while `trace` is asked.
 	trace: Option<operations::trace::Trace>,
 	operations: Option<operations::document::Writer>,
@@ -396,7 +393,7 @@ async fn assemble(
 	report: Report,
 	mut halt: std::pin::Pin<&mut impl Future<Output = ()>>,
 ) -> Result<Option<(Rc<RefCell<State>>, Vec<Minted>)>, Error> {
-	let server = document::open(config.state.clone()).await?;
+	let mut server = document::open(config.state.clone()).await?;
 	let operations_document = operations::document::read(config.state.clone()).await?;
 	// The endpoint binds before the Host exists, so the tap covers every
 	// session this process ever opens.
@@ -418,25 +415,17 @@ async fn assemble(
 	}
 	let host = Host::from_seed_with_options(*server.authority.identity_seed(), rooms_glowcap::host_options())?;
 	owners.host = Some(host.clone());
-	// Retention is a stated policy: nothing records until the operator says
-	// so, and then every room keeps its last lines behind the state
-	// directory, or in memory when there is none.
-	let (index, history) = if config.history {
-		let (backend, index) = match config.history_directory() {
-			Some(directory) => {
-				let (backend, index) = history::restore(directory).await?;
-				(Some(backend), index)
-			}
-			None => (None, Index::default()),
-		};
-		let sender = backend.map(|backend| {
+	// Durable room numbering works even when the operator keeps no lines.
+	let (numbering, index, history) = match config.history_directory() {
+		Some(directory) => {
+			let pending = server.pending_history_delete().map(str::to_owned);
+			let opened = history::open(directory, config.history, pending).await?;
+			server.complete_history_delete().await?;
 			let (sender, receiver) = mpsc::channel(history::QUEUE);
-			owners.history = Some((backend, receiver));
-			sender
-		});
-		(Some(index), sender)
-	} else {
-		(None, None)
+			owners.history = Some((opened.backend, receiver));
+			(opened.numbering, opened.index, Some(sender))
+		}
+		None => (Default::default(), config.history.then(Index::default), None),
 	};
 	let authority = server.authority.clone();
 	let mut listener_keys = rooms_platform::serving::onion::KeyFile(server.directory());
@@ -449,7 +438,7 @@ async fn assemble(
 		host,
 		authority,
 		authority_writer,
-		Rooms::new(index, FileLimits::default()),
+		Rooms::numbered(index, FileLimits::default(), numbering),
 		registry,
 		operations,
 		work,

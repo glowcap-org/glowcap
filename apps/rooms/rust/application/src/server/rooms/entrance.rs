@@ -3,7 +3,7 @@
 //! entrance is what the adapter's room actor holds, and `seating` seats a
 //! member through it.
 use super::{
-	InvitationKey, MAX_ROOMS_PER_CREATOR, Refusal, RoomKey, Rooms, numbering_publication,
+	InvitationKey, MAX_ROOMS_PER_CREATOR, Refusal, RoomKey, Rooms, numbering,
 	state::{Room, folded},
 };
 use crate::{
@@ -147,9 +147,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			self.by_entry.insert(room.entry_id.as_str().into(), room.key.clone());
 		}
 		self.per_owner.insert(room.lifetime_owner, held + 1);
-		if let Some(history) = &mut self.history {
-			history.room_live(room.key.as_str());
-		}
+		self.numbering.room_live(&room.key);
 		self.rooms.insert(room.key.clone(), room);
 		Ok(())
 	}
@@ -165,14 +163,19 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		subject: Subject,
 		authority: &Authority,
 	) -> Result<Room<C, R>, Refusal> {
+		if self.pending_history_delete.as_ref() == Some(&key) {
+			return Err(Refusal::coded(
+				FailureCode::AdmissionBusy,
+				"the server is removing this room's kept lines",
+			));
+		}
 		let files = self.files.room().map_err(Refusal::plain)?;
-		let line_numbers = self
+		let kept_next = self
 			.history
 			.as_ref()
-			.map_or(1..crate::room::message::LineId::MAX + 1, |history| {
-				history.line_range(key.as_str())
-			});
-		let retain_numbering = self.history.is_some() && numbering_publication(key.as_str(), authority);
+			.map_or(1, |history| history.next_line(key.as_str()));
+		let line_numbers = self.numbering.range(&key, kept_next);
+		let retain_numbering = numbering::publication(&key, authority);
 		Ok(Room {
 			entry_id,
 			name: name.into(),
