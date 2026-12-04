@@ -152,6 +152,7 @@ pub(crate) struct HostShared {
 	// Cancellation is only a request; the count falls from each future's RAII
 	// registration when its complete state has been dropped.
 	owned_tasks: Cell<usize>,
+	kicks: progress::Kicks,
 	release_notify: Notify,
 	// The host-activity signal the event-driven close waits park on. Every
 	// binding path whose FFI verb can advance close-relevant state (a byte
@@ -305,6 +306,7 @@ impl HostShared {
 			close_failure: RefCell::new(None),
 			sessions: RefCell::new(HashMap::new()),
 			owned_tasks: Cell::new(0),
+			kicks: progress::Kicks::default(),
 			release_notify: Notify::new(),
 			activity: Notify::new(),
 			dial_tasks: RefCell::new(HashMap::new()),
@@ -360,6 +362,7 @@ impl HostShared {
 			close_failure: RefCell::new(None),
 			sessions: RefCell::new(HashMap::new()),
 			owned_tasks: Cell::new(0),
+			kicks: progress::Kicks::default(),
 			release_notify: Notify::new(),
 			activity: Notify::new(),
 			dial_tasks: RefCell::new(HashMap::new()),
