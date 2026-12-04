@@ -5,6 +5,7 @@
 extern crate alloc;
 
 pub mod admission;
+pub mod agents;
 pub mod base64;
 pub mod bridge;
 pub mod content;

@@ -243,7 +243,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			host: state.writer.host.clone(),
 			platform: state.platform.clone(),
 			state: Rc::downgrade(state),
-			table: RefCell::new(Hosting::new(rooms_application::live::kind::KINDS.to_vec())),
+			table: RefCell::new(Hosting::new(rooms_application::agents::kinds().collect())),
 			asked: RefCell::new(VecDeque::new()),
 			applying: deferred::Waits::new(1),
 			stocking: deferred::Waits::new(1),

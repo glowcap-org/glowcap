@@ -7,6 +7,8 @@ mod activity_direct;
 mod activity_offers;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod admission;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod agent_kinds;
 mod archive_readers;
 mod authority_retirement;
 mod bridge;

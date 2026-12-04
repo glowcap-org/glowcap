@@ -121,7 +121,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			host: state.writer.host.clone(),
 			platform: state.platform.clone(),
 			state: Rc::downgrade(state),
-			table: RefCell::new(Following::new(rooms_application::live::kind::KINDS.to_vec())),
+			table: RefCell::new(Following::new(rooms_application::agents::kinds().collect())),
 			spare: RefCell::new(Vec::new()),
 			left: RefCell::new(Vec::new()),
 			resting: deferred::Waits::new(1),
