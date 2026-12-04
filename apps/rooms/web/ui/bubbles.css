@@ -27,7 +27,7 @@
 	color: var(--accent-ink);
 	background: color-mix(in srgb, var(--accent) 16%, transparent);
 	padding: 0 4px;
-	border-radius: 5px;
+	border-radius: var(--radius-inline);
 	font-weight: 600;
 }
 .mention.you {
@@ -168,7 +168,7 @@
    opens gives itself away before it is read. */
 .spoiler {
 	all: unset;
-	border-radius: 5px;
+	border-radius: var(--radius-inline);
 	/* The slab is the ink, named outright: the text under it is set
 	   transparent, and `currentColor` here would be that same transparent,
 	   which painted nothing at all. */
@@ -366,7 +366,7 @@
    over the log rather than in its flow: it is a menu, not part of the
    conversation. */
 .line-menu {
-	animation: acts-in .12s ease-out;
+	animation: acts-in var(--motion-arrive) ease-out;
 	position: absolute;
 	top: calc(100% + 6px);
 	right: 0;
@@ -376,7 +376,7 @@
 	gap: var(--gap-hair);
 	background: var(--paper-raised);
 	border: 1px solid var(--rule);
-	border-radius: 10px;
+	border-radius: var(--radius-well);
 	padding: 4px;
 	box-shadow: var(--shadow);
 	z-index: 7;
@@ -429,8 +429,8 @@
 }
 .line-menu-row:focus-visible {
 	background: var(--paper);
-	outline: 2px solid var(--accent-ink);
-	outline-offset: -2px;
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-inset);
 }
 .line-menu-row.danger {
 	color: var(--danger);
@@ -505,7 +505,7 @@
 	flex-direction: column;
 	background: var(--paper-raised);
 	border: 1px solid var(--rule);
-	border-radius: 12px;
+	border-radius: var(--radius-well);
 	padding: 3px;
 	box-shadow: var(--shadow);
 	z-index: 6;
@@ -584,7 +584,7 @@
 	gap: var(--gap-hair);
 	background: var(--paper-raised);
 	border: 1px solid var(--rule);
-	border-radius: 12px;
+	border-radius: var(--radius-well);
 	padding: 8px;
 	box-shadow: var(--shadow);
 	z-index: 6;
@@ -601,7 +601,7 @@
 	   type does. */
 	font-size: 19px;
 	padding: 5px;
-	border-radius: 8px;
+	border-radius: var(--radius-chip);
 	text-align: center;
 }
 .emoji-pop button:hover {

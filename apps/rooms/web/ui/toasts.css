@@ -23,7 +23,7 @@
 .toast-slot {
 	display: grid;
 	grid-template-rows: 1fr;
-	transition: grid-template-rows .14s ease;
+	transition: grid-template-rows var(--motion-travel) var(--ease-travel);
 	pointer-events: none;
 }
 .toast-slot.is-entering,
@@ -54,10 +54,10 @@
 	background: var(--paper-raised);
 	box-shadow: var(--shadow);
 	color: var(--ink);
-	animation: toast-in .14s ease backwards;
+	animation: toast-in var(--motion-arrive) ease-out backwards;
 }
 .toast-slot.is-leaving .toast {
-	animation: toast-out .14s ease both;
+	animation: toast-out var(--motion-arrive) ease-out both;
 }
 .toast-mark {
 	flex: none;

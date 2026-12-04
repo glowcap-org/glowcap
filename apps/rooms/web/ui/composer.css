@@ -167,8 +167,9 @@
 	border-radius: 3px;
 }
 .composer .hint .hint-link:focus-visible {
-	outline: 2px solid var(--teal-ink);
-	outline-offset: 1px;
+	outline: var(--focus-ring);
+	outline-color: var(--teal-ink);
+	outline-offset: var(--focus-gap);
 }
 /* Past the room's cap the draft will not go, so this stays up even when the
    field has lost the caret or someone else is typing. The colour is the same
@@ -199,7 +200,7 @@
 	margin-bottom: calc(4px - var(--tuck));
 	border: 1px solid var(--rule);
 	border-bottom: none;
-	border-radius: 10px 10px 0 0;
+	border-radius: var(--radius-well) var(--radius-well) 0 0;
 	/* The ground color where this sits: the page's cooled foot. */
 	background: var(--page-foot);
 	--tuck: 14px;
@@ -230,7 +231,8 @@
 	box-shadow: var(--lift);
 	/* The card settles into each of its states: resting when the room can be
 	   written to, lit when the caret is in it. */
-	transition: border-color .2s ease, background-color .2s ease, box-shadow .2s ease;
+	transition: border-color var(--motion-state) ease, background-color var(--motion-state) ease, box-shadow
+		var(--motion-state) ease;
 }
 /* A field nobody can type in. Resting on the column is how this card says a
    message can be written here, so when one cannot be it stops resting: flat

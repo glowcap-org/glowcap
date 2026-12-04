@@ -35,7 +35,7 @@
 	line-height: 1.2;
 	text-align: center;
 	cursor: pointer;
-	transition: transform .12s ease;
+	transition: transform var(--motion-press) ease;
 }
 .button[data-variant="primary"],
 .button[data-variant="danger"],
@@ -93,8 +93,7 @@
 .button[data-variant="quiet"]:focus-visible {
 	border-color: var(--teal);
 	color: var(--teal-ink);
-	outline: 2px solid var(--teal);
-	outline-offset: 2px;
+	outline-color: var(--teal-ink);
 }
 /* A step sideways: a word that opens something further, sitting under a line of
    text rather than in a row of controls. It takes no box at rest, because a box
@@ -120,8 +119,8 @@
 	font-weight: 600;
 	line-height: 1.2;
 	color: var(--teal-ink);
-	border-radius: 4px;
-	transition: color .12s ease;
+	border-radius: var(--radius-inline);
+	transition: color var(--motion-state) ease;
 }
 /* The same word grown into a line of its own, under the name it is about. It is
    quieter than that name by size, it starts its content instead of centring it
@@ -178,7 +177,8 @@
 	   are in. */
 	--caption-plate: color-mix(in srgb, var(--paper) 78%, transparent);
 	background: var(--caption-plate);
-	transition: background-color .12s ease, color .12s ease, border-color .12s ease;
+	transition: background-color var(--motion-state) ease, color var(--motion-state) ease, border-color
+		var(--motion-state) ease;
 }
 @media (hover: hover) {
 	.button[data-variant="link"]:hover:not(:disabled) {
@@ -239,8 +239,7 @@
 .button[data-variant="link"]:focus-visible,
 .button[data-variant="caption"]:focus-visible {
 	color: var(--teal-ink);
-	outline: 2px solid var(--teal);
-	outline-offset: 2px;
+	outline-color: var(--teal-ink);
 }
 /* A finger cannot approach, so both grow a hit area to be tapped by, taken as
    padding against a negative margin so the line each sits on is no taller for

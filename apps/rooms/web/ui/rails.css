@@ -75,7 +75,7 @@
 .sidebar > :not(.workspace) {
 	opacity: 0;
 	transform: translateX(-16px);
-	transition: opacity .2s ease, transform .2s ease;
+	transition: opacity var(--motion-open) ease, transform var(--motion-open) var(--ease-travel);
 }
 .app:not(.rooms-hidden) .sidebar > :not(.workspace) {
 	opacity: 1;
@@ -286,7 +286,7 @@
 .sidebar-foot .avatar-chip {
 	width: 26px;
 	height: 26px;
-	border-radius: 8px;
+	border-radius: var(--radius-chip);
 	font-size: var(--type-fine);
 	font-weight: 650;
 }

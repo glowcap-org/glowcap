@@ -67,7 +67,7 @@
 	flex-direction: column;
 	gap: var(--gap-group);
 	border: 1px solid var(--rule);
-	border-radius: 18px;
+	border-radius: var(--radius-sheet);
 	/* Less above and below than at the sides. The card is tall and narrow, so
 	   equal padding reads as more at the ends than it does at the edges, and the
 	   space above the title was carrying the heading's own margin on top of it. */
@@ -92,7 +92,7 @@
    with `display` and an element that becomes rendered starts its animations
    again. */
 :root[data-boot="done"] .join {
-	animation: rise-in .18s ease backwards;
+	animation: rise-in var(--motion-open) var(--ease-travel) backwards;
 }
 .join[data-dir]:not([data-dir="home"]),
 .modal-card[data-dir]:not([data-dir="home"]) {
@@ -260,7 +260,7 @@
    uses. The box is this field's, stretched to its width so a long name still
    belongs to the question it fills. */
 .address-picks {
-	animation: rise-in .12s ease-out;
+	animation: rise-in var(--motion-arrive) ease-out;
 	position: absolute;
 	top: calc(100% + 6px);
 	left: 0;
@@ -271,7 +271,7 @@
 	gap: var(--gap-hair);
 	background: var(--paper-raised);
 	border: 1px solid var(--rule);
-	border-radius: 10px;
+	border-radius: var(--radius-well);
 	padding: 4px;
 	box-shadow: var(--shadow);
 }

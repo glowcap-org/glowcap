@@ -37,7 +37,7 @@
 	/* Palette context may change under a control (theme, authored bubble, media
 	   overlay). Interpolating ink and ground independently crosses illegible
 	   midpoints even when both endpoints clear contrast, so only motion moves. */
-	transition: transform .12s ease;
+	transition: transform var(--motion-press) ease;
 }
 .icon-button[data-size="small"] {
 	width: var(--icon-button-small);
@@ -421,8 +421,8 @@ a[href]:focus-visible,
 button:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 2px;
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-gap);
 }
 /* An example of what goes in a field, in one ink wherever the field is. The
    opacity is stated because one browser fades a placeholder by default. */
@@ -472,7 +472,7 @@ summary:focus-visible,
 		   the half that moves it. Dropping the transform outright would send it to
 		   the left edge of the viewport it is pinned to. */
 		transform: translateX(-50%) !important;
-		transition-duration: 150ms !important;
+		transition-duration: var(--motion-state) !important;
 	}
 }
 
@@ -491,7 +491,7 @@ summary:focus-visible,
 	color: var(--ink-soft);
 	font-size: var(--type-ui);
 	font-weight: 600;
-	transition: color .12s ease, background-color .12s ease;
+	transition: color var(--motion-state) ease, background-color var(--motion-state) ease;
 }
 .disclosure > summary::-webkit-details-marker {
 	display: none;
@@ -506,7 +506,7 @@ summary:focus-visible,
 	border-bottom: 2px solid currentColor;
 	border-radius: 1px;
 	transform: rotate(45deg);
-	transition: transform .16s ease-out;
+	transition: transform var(--motion-travel) var(--ease-travel);
 }
 .disclosure[open] > summary::after {
 	margin-top: 3px;

@@ -31,7 +31,7 @@
 	text-align: left;
 	color: var(--ink);
 	cursor: pointer;
-	transition: background .12s ease, border-color .12s ease;
+	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 .copy-field:not(:disabled):hover,
 .copy-field:focus-visible {
@@ -77,7 +77,7 @@
 	display: inline-flex;
 	color: var(--ink-soft);
 	opacity: .55;
-	transition: opacity .12s ease, color .12s ease;
+	transition: opacity var(--motion-state) ease, color var(--motion-state) ease;
 }
 .copy-field:not(:disabled):hover .copy-field-mark,
 .copy-field:focus-visible .copy-field-mark {
@@ -99,7 +99,7 @@
 	width: auto;
 	min-height: 26px;
 	padding: 0 26px 0 8px;
-	border-radius: 8px;
+	border-radius: var(--radius-chip);
 	font-size: var(--type-tiny);
 }
 .modal[aria-labelledby="helpTitle"] .modal-body > .copy-field:last-child::before {

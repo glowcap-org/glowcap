@@ -121,7 +121,7 @@
    surface, so no color they pick can hide it. */
 [class*="irc-bg-"] .markdown-link-opens {
 	padding: 0 0.3em;
-	border-radius: 4px;
+	border-radius: var(--radius-inline);
 	background: var(--paper-raised);
 }
 .markdown-link-opens::before {

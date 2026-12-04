@@ -34,7 +34,7 @@
 	margin-bottom: 2px;
 	border-radius: var(--radius-control);
 	color: var(--ink);
-	transition: background-color .12s ease;
+	transition: background-color var(--motion-state) ease;
 }
 
 #roomList .join-refusal-row {
@@ -192,7 +192,7 @@
 	grid-area: marks;
 	justify-self: center;
 	pointer-events: none;
-	transition: opacity .12s ease;
+	transition: opacity var(--motion-state) ease;
 }
 #roomList .room-leave,
 #dmList .room-leave {
@@ -201,7 +201,7 @@
 	align-self: center;
 	margin-right: var(--mark-inset);
 	opacity: 0;
-	transition: opacity .12s ease;
+	transition: opacity var(--motion-state) ease;
 }
 #roomList li:hover .rcount,
 #roomList li:focus-within .rcount,
@@ -456,7 +456,7 @@
    other side of the page. Held inside the panel's inset so it reads as
    belonging to the line it came from rather than to the rail. */
 .where-picks {
-	animation: rise-in .12s ease-out;
+	animation: rise-in var(--motion-arrive) ease-out;
 	position: absolute;
 	top: calc(100% - 4px);
 	left: var(--mark-inset);
@@ -467,7 +467,7 @@
 	gap: var(--gap-hair);
 	background: var(--paper-raised);
 	border: 1px solid var(--rule);
-	border-radius: 10px;
+	border-radius: var(--radius-well);
 	padding: 4px;
 	box-shadow: var(--shadow);
 }

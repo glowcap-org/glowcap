@@ -25,7 +25,7 @@
 	white-space: nowrap;
 	pointer-events: none;
 	box-shadow: var(--shadow-sm);
-	transition: opacity .16s ease;
+	transition: opacity var(--motion-state) ease;
 }
 .copy-said:empty {
 	opacity: 0;
@@ -61,7 +61,7 @@
 	display: inline-block;
 	margin-left: 6px;
 	padding: 1px 5px 2px;
-	border-radius: 5px;
+	border-radius: var(--radius-inline);
 	color: #fff;
 	font-size: var(--type-tiny);
 	font-weight: 700;

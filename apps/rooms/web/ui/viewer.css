@@ -24,9 +24,9 @@
 	cursor: default;
 	opacity: 0;
 	transition:
-		opacity .18s ease,
-		overlay .18s ease allow-discrete,
-		display .18s ease allow-discrete;
+		opacity var(--motion-open) ease,
+		overlay var(--motion-open) ease allow-discrete,
+		display var(--motion-open) ease allow-discrete;
 }
 .viewer[open] {
 	display: grid;
@@ -51,11 +51,11 @@
 	min-width: 0;
 	min-height: 0;
 	object-fit: contain;
-	border-radius: 6px;
+	border-radius: var(--radius-chip);
 	cursor: default;
 	opacity: 0;
 	transform: scale(.96);
-	transition: opacity .18s ease, transform .18s ease;
+	transition: opacity var(--motion-open) ease, transform var(--motion-open) var(--ease-travel);
 	user-select: none;
 }
 .viewer[open] img,
@@ -168,8 +168,7 @@
 	white-space: nowrap;
 }
 .viewer-bar .icon-button:focus-visible {
-	outline: 2px solid #fff;
-	outline-offset: 1px;
+	outline-color: #fff;
 }
 
 /* Dropping a file: the whole conversation column is the target, so the hint

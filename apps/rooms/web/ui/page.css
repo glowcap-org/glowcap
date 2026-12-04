@@ -174,6 +174,43 @@
 	--glow-tint: color-mix(in srgb, var(--glow-color) 55%, transparent);
 	--glow: 0 0 22px var(--glow-tint);
 	--glow-soft: 0 0 10px color-mix(in srgb, var(--glow-tint) 55%, transparent);
+	/* Two corners rooms adds to the product's chip, control, well, card, and
+	   pill. Inline is a thing set inside a line of text (code, a mention, a
+	   key, a word's focus), smaller than a chip because the line's height is
+	   all the room it has. Sheet is a card standing over the page (a dialog,
+	   the join card, the phone's roster), rounder than a card in a column
+	   because it is larger and nothing beside it shares an edge with it. */
+	--radius-inline: 5px;
+	--radius-sheet: 18px;
+	/* The keyboard's ring: one width, one ink, one gap from the box, on every
+	   control. The ink is the accent's deep arm, which clears 3:1 on cream
+	   where the bright accent barely does. A tone family names its own colour
+	   through `outline-color`, and a box its container clips draws the ring
+	   inside with --focus-inset. */
+	--focus-ring: 2px solid var(--accent-ink);
+	--focus-gap: 2px;
+	--focus-inset: -2px;
+	/* Motion, by job. Every transition and animation on the page names one of
+	   these, so a change of the same kind moves at the same pace anywhere.
+	   Travel and arrival are motion.ts's TRAVEL and ARRIVAL, which the page
+	   starts from script.
+
+	   press    a control going down under the pointer and back.
+	   arrive   one new thing coming to its place among others that stand.
+	   state    a change where a thing stands: a hover's wash, a field taking
+	            focus, a mark fading. Ground and edge move; see controls.css
+	            for why a control's ink does not.
+	   travel   something already on the page going to its new place: a fold,
+	            a chevron turning, a switch's thumb, a row of the log.
+	   open     a surface coming over the page or leaving it: a dialog, a
+	            sheet, a rail sliding in. The longest, because it is the most
+	            ground to cover, and still short of anything a reader waits on. */
+	--motion-press: 120ms;
+	--motion-arrive: 120ms;
+	--motion-state: 150ms;
+	--motion-travel: 160ms;
+	--motion-open: 200ms;
+	--ease-travel: cubic-bezier(.2, .8, .2, 1);
 }
 /* The logotype in rooms wears the lantern's own light: "glowcap" is a faint,
    near-white teal, the colour the mark's windows go when the tube has caught,
@@ -230,7 +267,7 @@ code {
 	font-size: .9em;
 	background: color-mix(in srgb, var(--ink) 9%, transparent);
 	padding: 1px 5px;
-	border-radius: 5px;
+	border-radius: var(--radius-inline);
 	/* A long token may wrap. Cloning the decoration keeps each fragment a
 	   chip instead of leaving the second line bare. */
 	-webkit-box-decoration-break: clone;

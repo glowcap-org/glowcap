@@ -389,7 +389,7 @@
 	   two frames, so a reader sees where the question came from: the act they
 	   just pressed. Short and decelerating, the way something arriving moves.
 	   The page's reduced-motion rule takes the travel and keeps the fade. */
-	animation: confirm-settle .16s ease-out backwards;
+	animation: confirm-settle var(--motion-travel) var(--ease-travel) backwards;
 }
 @keyframes confirm-settle {
 	from {
@@ -518,8 +518,8 @@
 	}
 }
 .file-pick:focus-within .file-pick-face {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-gap);
 }
 .file-pick[data-disabled] .file-pick-face {
 	opacity: .55;
