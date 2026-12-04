@@ -497,12 +497,8 @@ export class ManagedProjection {
 		const text = notice.text ?? "";
 		const presenceMoment = notice.metadata?.presenceMoment;
 		const grouped = presenceMoment === true ? (text === "" ? "silent" : "said") : undefined;
-		const wasOffline = this.#rosters.apply(
-			conversation.key,
-			presence,
-			replayed,
-			grouped,
-		);
+		const room = event.target.kind === "room";
+		const wasOffline = room && this.#rosters.apply(conversation.key, presence, replayed, grouped);
 		const handles = event.files ?? [];
 		const files: PresentedFile[] = [];
 		// Transfer each wrapper before constructing its presentation source.
@@ -523,7 +519,7 @@ export class ManagedProjection {
 			change: notice.marker?.change ?? null,
 			editable: this.#holdsLineHandle(event.target.id, notice.marker?.id),
 			history: notice.history ?? null,
-			system: event.target.kind === "room" && notice.from === ROOM_SENDER,
+			system: room && notice.from === ROOM_SENDER,
 			presence,
 			wasOffline,
 			presenceMoment,

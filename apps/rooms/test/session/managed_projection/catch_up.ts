@@ -64,11 +64,14 @@ Deno.test("a returning nickname keeps its online notice when its spelling change
 Deno.test("a seated member can change to an offline nickname with a different spelling", () => {
 	const f = fixture();
 	try {
+		const key = f.selected().key;
+		f.projection.activity(presence(0, "Cy is here", { kind: "roster", names: ["Cy"] }), true);
 		f.projection.activity(presence(1, "Bob went offline", { kind: "offline", names: ["Bob"] }), true);
 		f.projection.activity(presence(6000, "", { kind: "leave", name: "Bob" }), true);
 		f.projection.activity(presence(6001, "Cy left", { kind: "leave", name: "Cy" }), false);
 		f.projection.activity(presence(6002, "bob joined", { kind: "join", name: "bob" }), false);
-		assertEquals(narrated(f), [["Bob went offline.", 1], ["bob came online. Cy left.", 6001]]);
+		assertEquals(narrated(f), [["Cy is here", 0], ["Bob went offline.", 1], ["bob came online. Cy left.", 6001]]);
+		assertEquals([...store.membersOf(f.page.projection, key).keys()], ["bob"]);
 	} finally {
 		f.close();
 	}
@@ -292,7 +295,7 @@ Deno.test("a known activity gap closes a presence moment", () => {
 		f.projection.activity(presence(1, "bo went offline", { kind: "offline", names: ["bo"] }), true);
 		f.projection.activity({ cursor: "2", gap: true }, true);
 		f.projection.activity(presence(3, "bo joined", { kind: "join", name: "bo" }), true);
-		assertEquals(narrated(f), [["bo went offline.", 1], ["bo came online.", 3]]);
+		assertEquals(narrated(f), [["bo went offline.", 1], ["bo joined.", 3]]);
 	} finally {
 		f.close();
 	}
@@ -304,7 +307,27 @@ Deno.test("a skipped source event closes open presence moments", () => {
 		f.projection.activity(presence(1, "Bo went offline", { kind: "offline", names: ["Bo"] }), false);
 		f.projection.activity({ cursor: "2", unavailable: true }, false);
 		f.projection.activity(presence(3, "Bo joined", { kind: "join", name: "Bo" }), false);
-		assertEquals(narrated(f), [["Bo went offline.", 1], ["Bo came online.", 3]]);
+		assertEquals(narrated(f), [["Bo went offline.", 1], ["Bo joined.", 3]]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a gap keeps offline rows visible but only a fresh offline notice proves a return", () => {
+	const f = fixture();
+	try {
+		const key = f.selected().key;
+		f.projection.activity(presence(1, "", { kind: "offline", names: ["Bob", "Cy"] }), false);
+		f.projection.activity({ cursor: "2", gap: true }, false);
+		assertEquals([...store.membersOf(f.page.projection, key)].map(([name, row]) => [name, row.online]), [
+			["Bob", false],
+			["Cy", false],
+		]);
+		f.projection.activity(presence(3, "", { kind: "leave", name: "Bob" }), false);
+		f.projection.activity(presence(4, "bob joined", { kind: "join", name: "bob" }), false);
+		f.projection.activity(presence(5, "", { kind: "offline", names: ["Cy"] }), false);
+		f.projection.activity(presence(6_000, "Cy joined", { kind: "join", name: "Cy" }), false);
+		assertEquals(narrated(f), [["bob joined.", 4], ["Cy came online.", 6_000]]);
 	} finally {
 		f.close();
 	}

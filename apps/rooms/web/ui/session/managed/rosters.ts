@@ -16,6 +16,7 @@ type ForgottenOffline = { readonly name: string; readonly otherNameLeft?: true }
 export class ActivityRosters {
 	readonly #projection: PageProjection;
 	readonly #held = new Map<string, Roster>();
+	readonly #offlineBeforeGap = new WeakSet<RoomMemberState>();
 	// A room silently removes the old spelling before a nickname comes
 	// online. A seated member taking that name also leaves under their
 	// previous nickname before joining under the new one.
@@ -25,20 +26,22 @@ export class ActivityRosters {
 	}
 	/** Read one room line and reduce any presence it carries. A replayed event
 	 * changes only the held roster. Report whether a joining nickname was
-	 * offline in the previous roster. */
+	 * known offline, including under its previous spelling. */
 	apply(key: string, presence: Presence | undefined, replayed: boolean, grouped?: "silent" | "said"): boolean {
 		const previous = this.#held.get(key) ?? store.membersOf(this.#projection, key);
 		const forgotten = this.#forgottenOffline.get(previous);
 		if (forgotten != null) this.#forgottenOffline.delete(previous);
 		if (presence == null) return false;
+		const member = presence.kind === "join" || presence.kind === "leave" ? previous.get(presence.name) : undefined;
+		const knownOffline = member?.online === false && !this.#offlineBeforeGap.has(member);
 		const wasOffline = presence.kind === "join" && (
-			previous.get(presence.name)?.online === false ||
+			knownOffline ||
 			(grouped === "said" && forgotten != null && forgotten.name !== presence.name &&
 				forgotten.name.toLowerCase() === presence.name.toLowerCase())
 		);
 		const roster = applyRoomPresence(previous, presence);
 		if (presence.kind === "leave") {
-			if (grouped === "silent" && previous.get(presence.name)?.online === false) {
+			if (grouped === "silent" && knownOffline) {
 				this.#forgottenOffline.set(roster, { name: presence.name });
 			} else if (
 				grouped === "said" && forgotten != null && !forgotten.otherNameLeft &&
@@ -51,9 +54,17 @@ export class ActivityRosters {
 		else this.#publish(new Map([[key, roster]]));
 		return wasOffline;
 	}
-	/** Missing activity breaks the connection between a removal and a join. */
+	/** Keep the roster visible after missing activity. Its offline rows can
+	 * describe a return again once a fresh notice replaces them. */
 	activityGap(): void {
 		this.#forgottenOffline = new WeakMap();
+		for (const rosters of [this.#projection.get().members, this.#held]) {
+			for (const roster of rosters.values()) {
+				for (const member of roster.values()) {
+					if (!member.online) this.#offlineBeforeGap.add(member);
+				}
+			}
+		}
 	}
 	/** The membership that heard this room's roster ended. */
 	forget(key: string): void {
