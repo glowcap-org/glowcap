@@ -271,6 +271,7 @@ comptime {
         _ = @import("driver/host_runtime_multiplexed/completion_rearm_test.zig");
         _ = @import("driver/host_runtime_step/core_retry_callers_test.zig");
         _ = @import("driver/host_runtime_step/core_retry_open_test.zig");
+        _ = @import("driver/host_runtime_step/enliven_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_edges_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_faces_test.zig");
@@ -395,6 +396,7 @@ comptime {
         _ = @import("net/connection_test.zig");
         _ = @import("net/completion_contract_test.zig");
         _ = @import("net/frame_stream_test.zig");
+        _ = @import("net/clock_test.zig");
         _ = @import("net/netlayer_test.zig");
         _ = @import("net/operation_owner_test.zig");
         _ = @import("net/onion_control_test.zig");

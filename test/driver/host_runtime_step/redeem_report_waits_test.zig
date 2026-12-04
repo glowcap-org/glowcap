@@ -186,3 +186,43 @@ test "terminal cleanup forces a closing carrier without running its report" {
         try std.testing.expectEqual(@as(usize, 0), rig.f.runtime.wires.count());
     }
 }
+
+test "blocking enliven reports a closed exporter without a wait budget" {
+    var rig: Rig = undefined;
+    try rig.initAbortable(true, .{ .ms = 10_000 });
+    defer rig.deinit();
+    try rig.readyOpened();
+    rig.f.resident.close_pending = true;
+    try rig.endOfStream();
+    try rig.step();
+    rig.becomeDue();
+    try rig.step();
+    try std.testing.expect(rig.stage() == .opened_report);
+    try std.testing.expect(rig.f.runtime.pending_opens.items[0].stage.opened_report.wait == .carrier_closing);
+    rig.f.clock.advanceMs(5_001);
+    rig.f.runtime.opts.settle = .{ .ms = 0 };
+
+    try std.testing.expectError(driver.Error.CloseTimedOut, rig.f.runtime.enliven(.{
+        .peer = @import("open_fixture.zig").Fixture.locator(),
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 1), rig.f.resident.abort_calls);
+    try std.testing.expectEqual(@as(usize, 0), rig.rows());
+}
+
+test "blocking enliven counts time spent preparing the resident to wait" {
+    var rig: Rig = undefined;
+    try rig.initRetrying(.{ .blocking = true, .parking = true }, .unbounded, .{ .max_attempts = 1 });
+    defer rig.deinit();
+    rig.f.resident.hold_connect = true;
+    try rig.f.enliven();
+    rig.f.resident.before_wait_hook = advanceDuringPark;
+    rig.f.resident.before_wait_ctx = &rig;
+    rig.f.runtime.opts.settle = .{ .ms = 5 };
+
+    try std.testing.expectError(driver.Error.WaitTimedOut, rig.f.runtime.enliven(.{
+        .peer = @import("open_fixture.zig").Fixture.locator(),
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 0), rig.f.resident.park_calls);
+}

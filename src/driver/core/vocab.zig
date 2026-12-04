@@ -51,14 +51,16 @@ pub const Error = error{
     /// Teardown still escalates to cancel and reaches the closed barrier
     /// before this outcome is reported.
     CloseTimedOut,
-    /// A blocking answer-wait (`settle` / `call` / `fetch`) made no progress
-    /// within its caller-set budget: the partner opened a session then stalled
-    /// without settling the vow. Bounded by the session options' `settle`
-    /// budget. Sibling of `HandshakeTimedOut` for post-handshake waits
+    /// A blocking answer wait exceeded the session options' `settle` budget.
+    /// An enliven can spend that budget joining an issued dial before a
+    /// session opens. Its observation detaches while shared work remains live.
+    /// A fresh connection has its separate `HandshakeTimedOut` budget
     /// (ADR-0018).
     WaitTimedOut,
-    /// A blocking enliven's admitted dial selected a session whose accept
-    /// owner has not started dispatch. The wait detached from that operation.
+    /// A blocking enliven selected a session whose accept owner has not
+    /// started dispatch. Publish its roots and attend that session before
+    /// retrying. A known unattended session refuses the fetch before admission.
+    /// Selection during a shared dial detaches this wait after admission.
     SessionAwaitingDispatch,
     /// A locator named a transport no registered netlayer hosts.
     UnknownTransport,

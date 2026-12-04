@@ -2,6 +2,7 @@
 
 const std = @import("std");
 
+const engine = @import("engine");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
@@ -21,12 +22,12 @@ const StepGoal = lifecycle.StepGoal;
 
 const FlagProbe = struct {
     runtime: *HostRuntime,
-    session: *driver_core.HostSession,
+    handle: engine.PeerHandle,
     flag: *const bool,
 
     pub fn done(self: *FlagProbe) bool {
         if (!self.flag.*) return false;
-        const wire = self.runtime.wires.get(self.session.peer_handle) orelse return true;
+        const wire = self.runtime.wires.get(self.handle) orelse return true;
         if (wire.closed) return true;
         return wire.link.pending == null;
     }
@@ -35,6 +36,10 @@ const FlagProbe = struct {
         _ = self;
         return null;
     }
+
+    pub fn peer(self: *FlagProbe) ?engine.PeerHandle {
+        return self.handle;
+    }
 };
 
 /// Pump until `flag` fires under the caller's bounded wait policy.
@@ -42,7 +47,9 @@ pub fn pumpUntilFlag(self: *HostRuntime, session: *driver_core.HostSession, flag
     try self.refuseReentry();
     self.enterDriver();
     defer self.leaveDriver();
-    var probe = FlagProbe{ .runtime = self, .session = session, .flag = flag };
+    const handle = session.peer_handle;
+    if (!self.sessionEventIsLive(handle, session)) return driver_core.Error.SessionNotOwned;
+    var probe = FlagProbe{ .runtime = self, .handle = handle, .flag = flag };
     try Internal.pumpUntilProbe(self, &probe, budget);
 }
 

@@ -162,7 +162,7 @@ pub const OperationFailure = struct {
             error.ServerClosed,
             error.Canceled,
         } },
-        .{ .kind = .session, .causes = &.{error.ProtocolAbort} },
+        .{ .kind = .session, .causes = &.{ error.ProtocolAbort, error.SessionAwaitingDispatch } },
         .{ .kind = .malformed, .causes = &.{
             error.TruncatedFrame,
             error.MalformedFrame,

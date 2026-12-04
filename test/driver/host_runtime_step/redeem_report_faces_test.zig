@@ -11,6 +11,7 @@ const fx = @import("open_fixture.zig");
 const refuseDial = fx.refuseDial;
 const retry_ms = fx.retry_ms;
 const Rig = @import("redeem_rig.zig").Rig;
+const test_host = @import("../../support/core_host.zig");
 
 const faces = [_]bool{ false, true };
 
@@ -84,6 +85,23 @@ test "a closed handshaking wire waits for its carrier deadline" {
     try std.testing.expect(deadline > rig.f.runtime.nowMs());
     try std.testing.expectEqual(@as(i32, @intCast(deadline - rig.f.runtime.nowMs())), rig.f.runtime.stepWaitMs());
 }
+test "a blocking flag probe refuses a foreign session with the same peer handle" {
+    var rig: Rig = undefined;
+    try rig.initOn(false, .unbounded);
+    defer rig.deinit();
+    try rig.connect();
+    const owned = rig.f.runtime.pending_opens.items[0].stage.handshake.session;
+
+    var foreign = test_host.init(std.testing.allocator, @splat(0x81), .{ .thread_policy = .unchecked });
+    defer foreign.deinit();
+    try foreign.ensureAdvertisedLocator("tcp");
+    const session = try foreign.openDialedLocator(.hintless("tcp", "127.0.0.1:1"));
+    try std.testing.expectEqual(owned.peer_handle, session.peer_handle);
+
+    const done = true;
+    try std.testing.expectError(driver.Error.SessionNotOwned, rig.f.runtime.pumpUntilFlag(session, &done, .{ .ms = 0 }));
+}
+
 test "an expired pump leaves a stepped embedder's wake pending" {
     var rig: Rig = undefined;
     try rig.initOn(false, .unbounded);
@@ -415,4 +433,145 @@ test "a decided row's nested report removes an earlier row, and the sweep still 
         // No fresh I/O: every decision came from the rows' own deadlines.
         try std.testing.expectEqual(starts, rig.f.resident.dial_starts);
     }
+}
+
+test "blocking enliven observes a carrier abort before waiting" {
+    var rig: Rig = undefined;
+    try rig.initAbortable(true, .unbounded);
+    defer rig.deinit();
+    try rig.connect();
+    rig.f.resident.close_pending = true;
+    try rig.endOfStream();
+    try rig.step();
+    try std.testing.expect(rig.stage() == .handshake);
+    try std.testing.expectEqual(@as(usize, 0), rig.f.resident.abort_calls);
+
+    const deadline = rig.f.runtime.nearest_carrier_close_ms orelse return error.TestExpectedCarrierDeadline;
+    rig.f.clock.advanceMs(deadline - rig.f.runtime.nowMs() + 1);
+    rig.f.runtime.opts.settle = .{ .ms = 0 };
+    try std.testing.expectError(driver.Error.CloseTimedOut, rig.f.runtime.enliven(.{
+        .peer = fx.Fixture.locator(),
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 1), rig.f.resident.abort_calls);
+    try std.testing.expectEqual(@as(usize, 0), rig.rows());
+    try std.testing.expectEqual(@as(usize, 0), rig.f.runtime.core.node.pendingDialCount());
+}
+
+test "blocking enliven observes a carrier deadline crossed by an unrelated dial start" {
+    const Delay = struct {
+        fn spend(ctx: *anyopaque) void {
+            const rig: *Rig = @ptrCast(@alignCast(ctx));
+            rig.f.clock.advanceMs(20);
+        }
+    };
+    var rig: Rig = undefined;
+    try rig.initAbortable(true, .unbounded);
+    defer rig.deinit();
+    try rig.connect();
+    rig.f.resident.close_pending = true;
+    try rig.endOfStream();
+    try rig.step();
+    try std.testing.expect(rig.stage() == .handshake);
+
+    const deadline = rig.f.runtime.nearest_carrier_close_ms orelse return error.TestExpectedCarrierDeadline;
+    rig.f.clock.advanceMs(deadline - rig.f.runtime.nowMs() - 1);
+    rig.quietConnects();
+    try rig.f.enlivenOther();
+    rig.f.resident.dial_start_hook = Delay.spend;
+    rig.f.resident.dial_start_ctx = &rig;
+    rig.f.runtime.opts.settle = .{ .ms = 5 };
+
+    try std.testing.expectError(driver.Error.CloseTimedOut, rig.f.runtime.enliven(.{
+        .peer = fx.Fixture.locator(),
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 1), rig.f.resident.abort_calls);
+    try std.testing.expectEqual(@as(usize, 2), rig.f.resident.dial_starts);
+    try std.testing.expectEqual(@as(usize, 1), rig.f.runtime.core.node.pendingDialCount());
+}
+
+test "blocking enliven counts time spent starting the fallback before waiting" {
+    const Clock = @import("../../support/stepped_clock.zig").SteppedClock;
+    const Delay = struct {
+        fn spend(ctx: *anyopaque) void {
+            const clock: *Clock = @ptrCast(@alignCast(ctx));
+            clock.advanceMs(20);
+        }
+    };
+    var rig: Rig = undefined;
+    try rig.initAbortable(true, .unbounded);
+    defer rig.deinit();
+    try rig.giveWaiter(0);
+    rig.f.resident.hold_connect = true;
+    rig.f.resident.connect_ready_at_start = true;
+    rig.f.resident.connect_succeeds = true;
+    try rig.step();
+    try std.testing.expect(rig.stage() == .handshake);
+
+    rig.f.resident.close_pending = true;
+    try rig.endOfStream();
+    try rig.step();
+    try std.testing.expect(rig.stage() == .handshake);
+    const deadline = rig.f.runtime.nearest_carrier_close_ms orelse return error.TestExpectedCarrierDeadline;
+    rig.f.clock.advanceMs(deadline - rig.f.runtime.nowMs() + 1);
+    rig.quietConnects();
+    rig.f.resident.dial_start_hook = Delay.spend;
+    rig.f.resident.dial_start_ctx = &rig.f.clock;
+
+    const allocator = std.testing.allocator;
+    const uri = try fx.Fixture.alternativeLocatorUri(allocator);
+    defer allocator.free(uri);
+    const model = glowcap.ocapn.model;
+    const peer = try model.uri.parsePeer(allocator, uri);
+    defer model.freePeerLocator(allocator, peer);
+    rig.f.runtime.opts.settle = .{ .ms = 5 };
+    const waits = rig.f.runtime.wait_cursor;
+    try std.testing.expectError(driver.Error.WaitTimedOut, rig.f.runtime.enliven(.{
+        .peer = peer,
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 1), rig.f.resident.abort_calls);
+    try std.testing.expectEqual(@as(usize, 2), rig.f.resident.dial_starts);
+    try std.testing.expect(rig.stage() == .resident_dial);
+    try std.testing.expectEqual(waits, rig.f.runtime.wait_cursor);
+}
+
+test "blocking enliven observes a memory deadline crossed by a sibling retry" {
+    const Clock = @import("../../support/stepped_clock.zig").SteppedClock;
+    const Delay = struct {
+        fn spend(ctx: *anyopaque) void {
+            const clock: *Clock = @ptrCast(@alignCast(ctx));
+            clock.advanceMs(20);
+        }
+    };
+    var rig: Rig = undefined;
+    try rig.initRetrying(.{ .blocking = true }, .unbounded, .{ .max_attempts = 2, .retry_interval_ms = 1_000 });
+    defer rig.deinit();
+    rig.f.resident.hold_connect = true;
+    rig.f.resident.connect_ready_at_start = true;
+    try rig.f.enlivenOther();
+    try rig.step();
+    const due = rig.f.runtime.pending_opens.items[0].stage.retry_wait.due_ms;
+
+    refuseDial(&rig.f.resident);
+    try rig.f.enliven();
+    _ = try HostRuntime.testing.attempt(&rig.f.runtime, .operational, .turn);
+    try std.testing.expectEqual(@as(usize, 2), rig.rows());
+    try std.testing.expect(rig.f.runtime.pending_opens.items[1].stage == .failed_report);
+    rig.f.resident.dial_failure = null;
+    rig.quietConnects();
+    rig.f.clock.advanceMs(due - rig.f.runtime.nowMs());
+    rig.f.runtime.core.memory_retry_due_ms = due + 2;
+    rig.f.resident.dial_start_hook = Delay.spend;
+    rig.f.resident.dial_start_ctx = &rig.f.clock;
+    rig.f.runtime.opts.settle = .{ .ms = 5 };
+
+    try std.testing.expectError(error.ConnectionRefused, rig.f.runtime.enliven(.{
+        .peer = fx.Fixture.locator(),
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 3), rig.f.resident.dial_starts);
+    try std.testing.expectEqual(@as(usize, 1), rig.rows());
+    try std.testing.expect(rig.stage() == .resident_dial);
 }

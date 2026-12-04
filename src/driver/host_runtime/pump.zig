@@ -10,6 +10,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
+const engine = @import("engine");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
@@ -29,8 +30,9 @@ const Wire = HostRuntime.Wire;
 
 /// Pump until `session`'s keyed handshake opens, under `budget`.
 pub fn pumpHandshake(self: *HostRuntime, session: *driver_core.HostSession, budget: Budget) !void {
-    var open = session.sessionOpen();
-    var probe = SessionOpenProbe{ .session = session, .open = &open };
+    const handle = session.peer_handle;
+    if (!self.sessionEventIsLive(handle, session)) return Error.SessionNotOwned;
+    var probe = SessionOpenProbe{ .runtime = self, .handle = handle };
     pumpUntilProbe(self, &probe, budget) catch |err| switch (err) {
         Error.WaitTimedOut => return Error.HandshakeTimedOut,
         else => |e| return e,
@@ -38,14 +40,21 @@ pub fn pumpHandshake(self: *HostRuntime, session: *driver_core.HostSession, budg
 }
 
 const SessionOpenProbe = struct {
-    session: *driver_core.HostSession,
-    open: *bool,
+    runtime: *HostRuntime,
+    handle: engine.PeerHandle,
+
     fn done(self: *SessionOpenProbe) bool {
-        self.open.* = self.session.sessionOpen();
-        return self.open.*;
+        const session = self.resumeSkip() orelse return false;
+        return session.sessionOpen();
     }
+
     fn resumeSkip(self: *SessionOpenProbe) ?*driver_core.HostSession {
-        return self.session;
+        const wire = self.runtime.wires.get(self.handle) orelse return null;
+        return wire.session;
+    }
+
+    fn peer(self: *SessionOpenProbe) ?engine.PeerHandle {
+        return self.handle;
     }
 };
 
@@ -348,7 +357,11 @@ pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, budget: Budget) !void 
         const woke = try waitPreparedSource(self, limit, false);
         self.readTurnClock();
         const index = woke orelse continue;
-        _ = try resident_pump.serviceResident(self, index, probeSession(probe));
+        const owned_session = if (probe.peer()) |peer|
+            if (self.wires.get(peer)) |wire| wire.session else null
+        else
+            null;
+        _ = try resident_pump.serviceResident(self, index, owned_session);
         // A service is a turn of its own, so the next remaining-budget read
         // at the loop top counts the time it took.
         self.readTurnClock();
@@ -394,13 +407,9 @@ pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSess
     return .{ .fed = fed };
 }
 
-fn probeSession(probe: anytype) *driver_core.HostSession {
-    return probe.session;
-}
-
 fn wireClosed(self: *HostRuntime, probe: anytype) bool {
-    const session = probeSession(probe);
-    const wire = self.wires.get(session.peer_handle) orelse return true;
+    const peer = probe.peer() orelse return false;
+    const wire = self.wires.get(peer) orelse return true;
     return wire.closed;
 }
 

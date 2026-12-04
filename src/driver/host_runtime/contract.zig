@@ -78,7 +78,8 @@ pub const Options = struct {
     handshake: Budget,
     /// Wall-clock deadline for externally paced listener construction.
     listener_setup: Budget = .{ .ms = default_listener_setup_ms },
-    /// Deadline for blocking answer waits after a session opens.
+    /// Deadline for blocking answer waits, including any pending dial
+    /// an enliven joins before it can fetch.
     settle: Budget,
     /// Recipient only for failures produced after deterministic return
     /// ownership is gone. Without a recipient, deinitOutcome returns the

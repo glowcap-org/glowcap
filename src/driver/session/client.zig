@@ -551,11 +551,10 @@ pub const Session = struct {
         return self.runtime.core.publishedCapability(self.hs, name);
     }
 
-    /// Enliven a complete sturdyref by Host-level select-or-dial (ADR-0007
-    /// step 4): the host resolves the sturdyref's peer to the live dialed
-    /// session it names, or dials it, so the caller never picks the session.
-    /// The peer named in the sturdyref does. The settled capability arrives
-    /// lifted, like every owning-tier reference.
+    /// Enliven a complete sturdyref through `HostRuntime.enliven`, which
+    /// owns peer selection, shared-dial waits, and accept-dispatch refusals.
+    /// The sturdyref's peer selects the session independently of this view.
+    /// The settled capability arrives lifted, like every owning-tier reference.
     pub fn enliven(self: *Session, sturdy: model.SturdyRef) !Capability {
         self.enterCall();
         defer self.leaveCall();

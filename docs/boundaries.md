@@ -64,6 +64,12 @@ binding ([invocation contract](../bindings/README.md#invocation-shape)).
 - **Admission and waits are explicit.** Opening sessions have bounded capacity,
   and callers may choose unbounded handshake or settlement waits.
   [Resource options](architecture.md#resource-knobs) own the defaults.
+- **A blocking enliven can join a shared dial.** Its settlement budget includes
+  waiting for that dial. A timeout detaches this caller's observation and
+  leaves the dial and its other waiters live. `SessionAwaitingDispatch` means
+  the selected session's accept owner must publish its roots and attend the
+  session before the caller retries. A known unattended session refuses the
+  fetch before admission. A shared dial can select one after admission.
 - **An accept failure has a scope.** If the completion provider cannot adopt
   an accepted descriptor, it closes that arrival. If it runs out of memory
   re-arming an established listener, the driver retries on its memory deadline.
