@@ -8,6 +8,7 @@
 // chunk of its own that the first line linking an object loads (`LiveLines.tsx`),
 // and Settings loads it for the bots a workspace keeps, which it draws the same way.
 import { lazy, memo, Suspense, useCallback, useId, useMemo, useState } from "react";
+import { BOT_KIND } from "../../../lib/application_data.ts";
 import { liveOpenedFallback, liveOpenedPart } from "../../../lib/text/live.ts";
 import { liveLoading } from "../../../lib/text/live_parts.ts";
 import { loadLiveOpened } from "../chunks.ts";
@@ -15,6 +16,7 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { useOpenModal } from "../modal.ts";
 import { RowChange } from "../panes/log_row.ts";
 import type { Wanted } from "../session/managed/following.ts";
+import { botKind } from "./bot/kind.ts";
 import { useFollowedFrame } from "./followed_frame.ts";
 import type { LiveLineKind } from "./kind.ts";
 import { liveKind } from "./kinds.ts";
@@ -137,4 +139,11 @@ export function LiveLineViews({ links, hasText, convKey, from }: LiveLinesProps)
 			))}
 		</LiveLinesBox>
 	);
+}
+
+/** A bot the workspace keeps, drawn as a line draws a live object it links,
+ * in the line Settings holds for it. Settings shows it whole, so it follows
+ * the bot while it is drawn. */
+export function KeptBotLine({ link }: { link: string }) {
+	return <Followed word={BOT_KIND} kind={botKind} link={link} hasText near />;
 }
