@@ -52,7 +52,7 @@ fn invalid_environment_is_refused_before_any_file_effect() {
 	let dir = temp.join("bot");
 	let service = temp.join("service");
 	prepared(&dir);
-	let target = Target::new(&dir, &service).unwrap();
+	let target = Target::new(Manager::Systemd, &dir, &service).unwrap();
 	for (launcher, path) in [
 		(Some(Path::new("/missing")), "/usr/bin"),
 		(Some(Path::new("/bin/true")), "/usr/bin:relative"),
@@ -62,7 +62,7 @@ fn invalid_environment_is_refused_before_any_file_effect() {
 		assert!(!service.exists());
 	}
 	let bad = temp.join(OsStr::from_bytes(b"service-\xff"));
-	assert!(Target::new(&dir, &bad).is_err());
+	assert!(Target::new(Manager::Systemd, &dir, &bad).is_err());
 	assert!(!bad.exists());
 	for c in ['\u{fdd0}', '\u{1ffff}'] {
 		let launcher = temp.join(format!("glowcap-{c}"));
@@ -84,8 +84,8 @@ fn a_symlink_alias_installs_and_removes_the_same_service() {
 	symlink("/bin/true", &agent).unwrap();
 	let path = agent.parent().unwrap().as_os_str();
 	let service = temp.join("test login's services");
-	let canonical = Target::new(&dir, &service).unwrap();
-	let target = Target::new(&alias, &service).unwrap();
+	let canonical = Target::new(Manager::Systemd, &dir, &service).unwrap();
+	let target = Target::new(Manager::Systemd, &alias, &service).unwrap();
 	assert_eq!(canonical.file, target.file);
 	let do_install = || install(&request(&alias), &target, Some(Path::new("/bin/true")), path).unwrap();
 	let first = do_install();
@@ -97,7 +97,7 @@ fn a_symlink_alias_installs_and_removes_the_same_service() {
 	);
 	assert_eq!(first["stop"], format!("systemctl --user disable --now {}", target.id));
 	fs::rename(&dir, temp.join("moved")).unwrap();
-	let original = Target::new(Path::new(&canonical.bot), &service).unwrap();
+	let original = Target::new(Manager::Systemd, Path::new(&canonical.bot), &service).unwrap();
 	assert_eq!(uninstall(&original).unwrap()["removed"], true);
 	assert_eq!(uninstall(&original).unwrap()["removed"], false);
 }
@@ -110,7 +110,7 @@ fn a_foreign_entry_is_preserved_and_a_fifo_never_blocks() {
 	let dir = temp.join("bot");
 	let service = temp.join("service");
 	fs::create_dir_all(&service).unwrap();
-	let target = Target::new(&dir, &service).unwrap();
+	let target = Target::new(Manager::Systemd, &dir, &service).unwrap();
 	for kind in ["foreign file", "symlink", "named pipe"] {
 		match kind {
 			"foreign file" => fs::write(target.file(), "[Service]\nExecStart=/bin/true\n").unwrap(),
@@ -134,8 +134,28 @@ fn an_oversized_unit_does_not_create_a_login_directory() {
 	let path = format!("{}:{}", temp.display(), "/example:".repeat(8_000));
 	let path = path.trim_end_matches(':');
 	let service = temp.join("absent-service-directory");
-	let target = Target::new(&dir, &service).unwrap();
+	let target = Target::new(Manager::Systemd, &dir, &service).unwrap();
 	let error = install(&request(&dir), &target, Some(Path::new("/bin/true")), OsStr::new(path)).unwrap_err();
+	assert!(
+		error.to_string().contains("generated service file is too large"),
+		"{error}"
+	);
+	assert!(!service.exists());
+}
+
+#[test]
+fn launchd_rejects_the_encoded_size_before_creating_a_login_directory() {
+	use std::os::unix::fs::symlink;
+	let temp = Scratch::create("launchd-encoded-size");
+	let dir = temp.join("bot");
+	prepared(&dir);
+	symlink("/bin/true", temp.join("claude")).unwrap();
+	let path = format!("{}:/{}", temp.display(), "&".repeat(16_000));
+	let service = temp.join("LaunchAgents");
+	let target = Target::new(Manager::Launchd, &dir, &service).unwrap();
+	assert!(target.id.starts_with("org.glowcap.rooms-bot.bot-"));
+	assert!(target.file.ends_with(".plist"));
+	let error = install(&request(&dir), &target, Some(Path::new("/bin/true")), OsStr::new(&path)).unwrap_err();
 	assert!(
 		error.to_string().contains("generated service file is too large"),
 		"{error}"
