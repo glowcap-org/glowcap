@@ -16,7 +16,12 @@ fn parent(file: &Path) -> Result<&Path, Error> {
 		.ok_or_else(|| Error::Usage("the service file needs a parent directory".into()))
 }
 
-pub(super) fn prepare(file: &Path) -> Result<File, Error> {
+pub(super) fn prepare(file: &Path, bytes: usize) -> Result<File, Error> {
+	if bytes > MAX_UNIT_BYTES {
+		return Err(Error::Usage(
+			"the generated service file is too large. Use a shorter --path".into(),
+		));
+	}
 	let parent = parent(file)?;
 	fs::create_dir_all(parent).map_err(Error::io("creating the service directory"))?;
 	let directory = File::open(parent).map_err(Error::io("opening the service directory"))?;
@@ -57,11 +62,6 @@ pub(super) fn existing(path: &Path) -> Result<Option<Vec<u8>>, Error> {
 }
 
 pub(super) fn publish(directory: &File, path: &Path, bytes: &[u8]) -> Result<(), Error> {
-	if bytes.len() > MAX_UNIT_BYTES {
-		return Err(Error::Usage(
-			"the generated service file is too large. Use a shorter --path".into(),
-		));
-	}
 	let mut nonce = [0; 12];
 	rooms_platform::entropy::fill(&mut nonce).map_err(|error| Error::Entropy(error.to_string()))?;
 	let name = format!(".glowcap-service-{}.tmp", rooms_application::fields::lower_hex(&nonce));

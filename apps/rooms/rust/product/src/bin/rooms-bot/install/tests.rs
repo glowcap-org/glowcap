@@ -114,3 +114,23 @@ fn a_foreign_entry_is_preserved_and_a_fifo_never_blocks() {
 		fs::remove_file(target.file()).unwrap();
 	}
 }
+
+#[test]
+fn an_oversized_unit_does_not_create_a_login_directory() {
+	use std::os::unix::fs::symlink;
+	let temp = Scratch::create("service-oversized");
+	let dir = temp.join("bot");
+	prepared(&dir);
+	let agent = temp.join("claude");
+	symlink("/bin/true", &agent).unwrap();
+	let path = format!("{}:{}", temp.display(), "/example:".repeat(8_000));
+	let path = path.trim_end_matches(':');
+	let service = temp.join("absent-service-directory");
+	let target = Target::new(&dir, &service).unwrap();
+	let error = install(&request(&dir), &target, Some(Path::new("/bin/true")), OsStr::new(path)).unwrap_err();
+	assert!(
+		error.to_string().contains("generated service file is too large"),
+		"{error}"
+	);
+	assert!(!service.exists());
+}

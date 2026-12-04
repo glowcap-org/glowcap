@@ -162,7 +162,7 @@ fn install(
 		"ok": true, "file": target.file, "service": target.id, "dir": target.bot,
 		"written": false, "start": start, "stop": stop, "logs": systemd::logs(&target.id)
 	});
-	let directory = files::prepare(target.file())?;
+	let directory = files::prepare(target.file(), unit.len())?;
 	match files::existing(target.file())? {
 		Some(existing) if existing == unit.as_bytes() => files::settle(&directory)?,
 		Some(existing) if systemd::owned(&target.id, &existing) => {
