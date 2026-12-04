@@ -45,6 +45,54 @@ Deno.test("retained offline names rebuild the roster without narrating a departu
 	}
 });
 
+Deno.test("a returning nickname keeps its online notice when its spelling changes", () => {
+	for (const replayed of [false, true]) {
+		const f = fixture();
+		try {
+			f.projection.activity(presence(1, "Bob went offline", { kind: "offline", names: ["Bob"] }), replayed);
+			f.projection.activity(presence(6000, "", { kind: "leave", name: "Bob" }), replayed);
+			f.projection.activity(presence(6001, "bob joined", { kind: "join", name: "bob" }), replayed);
+			f.projection.activity({ cursor: "6001" }, false);
+			assertEquals(narrated(f), [["Bob went offline.", 1], ["bob came online.", 6001]]);
+			assertEquals([...store.membersOf(f.page.projection, f.selected().key).keys()], ["bob"]);
+		} finally {
+			f.close();
+		}
+	}
+});
+
+Deno.test("a seated member can change to an offline nickname with a different spelling", () => {
+	const f = fixture();
+	try {
+		f.projection.activity(presence(1, "Bob went offline", { kind: "offline", names: ["Bob"] }), true);
+		f.projection.activity(presence(6000, "", { kind: "leave", name: "Bob" }), true);
+		f.projection.activity(presence(6001, "Cy left", { kind: "leave", name: "Cy" }), false);
+		f.projection.activity(presence(6002, "bob joined", { kind: "join", name: "bob" }), false);
+		assertEquals(narrated(f), [["Bob went offline.", 1], ["bob came online. Cy left.", 6001]]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a forgotten spelling alone is not evidence that a nickname returned", () => {
+	const afterRemoval: ActivityPage[] = [
+		presence(6001, "Ada went offline", { kind: "offline", names: ["Ada"] }),
+		{ cursor: "6001", gap: true },
+	];
+	for (const split of afterRemoval) {
+		const f = fixture();
+		try {
+			f.projection.activity(presence(1, "Bob went offline", { kind: "offline", names: ["Bob"] }), false);
+			f.projection.activity(presence(6000, "", { kind: "leave", name: "Bob" }), false);
+			f.projection.activity(split, false);
+			f.projection.activity(presence(6002, "bob joined", { kind: "join", name: "bob" }), false);
+			assertEquals(narrated(f).at(-1)?.[0].startsWith("bob joined."), true);
+		} finally {
+			f.close();
+		}
+	}
+});
+
 Deno.test("a live presence row leaves the replayed notice quiet", () => {
 	const f = fixture();
 	try {

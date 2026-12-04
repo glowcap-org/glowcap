@@ -11,23 +11,49 @@ import * as store from "../../store.ts";
 import type { PageProjection } from "../../store/projection.ts";
 
 type Roster = ReadonlyMap<string, RoomMemberState>;
+type ForgottenOffline = { readonly name: string; readonly otherNameLeft?: true };
 
 export class ActivityRosters {
 	readonly #projection: PageProjection;
 	readonly #held = new Map<string, Roster>();
+	// A room silently removes the old spelling before a nickname comes
+	// online. A seated member taking that name also leaves under their
+	// previous nickname before joining under the new one.
+	#forgottenOffline = new WeakMap<Roster, ForgottenOffline>();
 	constructor(projection: PageProjection) {
 		this.#projection = projection;
 	}
-	/** Reduce one presence event into its room's roster. A replayed event
+	/** Read one room line and reduce any presence it carries. A replayed event
 	 * changes only the held roster. Report whether a joining nickname was
 	 * offline in the previous roster. */
-	apply(key: string, presence: Presence, replayed: boolean): boolean {
+	apply(key: string, presence: Presence | undefined, replayed: boolean, grouped?: "silent" | "said"): boolean {
 		const previous = this.#held.get(key) ?? store.membersOf(this.#projection, key);
-		const wasOffline = presence.kind === "join" && previous.get(presence.name)?.online === false;
+		const forgotten = this.#forgottenOffline.get(previous);
+		if (forgotten != null) this.#forgottenOffline.delete(previous);
+		if (presence == null) return false;
+		const wasOffline = presence.kind === "join" && (
+			previous.get(presence.name)?.online === false ||
+			(grouped === "said" && forgotten != null && forgotten.name !== presence.name &&
+				forgotten.name.toLowerCase() === presence.name.toLowerCase())
+		);
 		const roster = applyRoomPresence(previous, presence);
+		if (presence.kind === "leave") {
+			if (grouped === "silent" && previous.get(presence.name)?.online === false) {
+				this.#forgottenOffline.set(roster, { name: presence.name });
+			} else if (
+				grouped === "said" && forgotten != null && !forgotten.otherNameLeft &&
+				forgotten.name.toLowerCase() !== presence.name.toLowerCase()
+			) {
+				this.#forgottenOffline.set(roster, { name: forgotten.name, otherNameLeft: true });
+			}
+		}
 		if (replayed) this.#held.set(key, roster);
 		else this.#publish(new Map([[key, roster]]));
 		return wasOffline;
+	}
+	/** Missing activity breaks the connection between a removal and a join. */
+	activityGap(): void {
+		this.#forgottenOffline = new WeakMap();
 	}
 	/** The membership that heard this room's roster ended. */
 	forget(key: string): void {

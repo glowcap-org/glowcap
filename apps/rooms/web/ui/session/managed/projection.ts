@@ -383,7 +383,10 @@ export class ManagedProjection {
 	 * reading, so it changes what the page knows and draws nothing that was
 	 * only true at the time. */
 	activity(page: ActivityPage, replayed: boolean): void {
-		if (page.gap || page.unavailable) this.#lines.activityGap();
+		if (page.gap || page.unavailable) {
+			this.#lines.activityGap();
+			this.#rosters.activityGap();
+		}
 		if (!replayed) this.#rosters.caughtUp();
 		const event = page.event;
 		if (event == null) return;
@@ -491,7 +494,15 @@ export class ManagedProjection {
 		if (this.#hasUnjoinedSeat(conversation)) this.#joinMembership(conversation);
 		const presence = notice.metadata?.presence;
 		if (presence?.kind === "typing" && replayed) return;
-		const wasOffline = presence != null && this.#rosters.apply(conversation.key, presence, replayed);
+		const text = notice.text ?? "";
+		const presenceMoment = notice.metadata?.presenceMoment;
+		const grouped = presenceMoment === true ? (text === "" ? "silent" : "said") : undefined;
+		const wasOffline = this.#rosters.apply(
+			conversation.key,
+			presence,
+			replayed,
+			grouped,
+		);
 		const handles = event.files ?? [];
 		const files: PresentedFile[] = [];
 		// Transfer each wrapper before constructing its presentation source.
@@ -505,7 +516,7 @@ export class ManagedProjection {
 		this.#lines.apply({
 			conversationId: event.target.id,
 			from: notice.from ?? conversation.id,
-			text: notice.text ?? "",
+			text,
 			at: event.at,
 			replayed,
 			lineId: notice.marker?.id ?? null,
@@ -515,7 +526,7 @@ export class ManagedProjection {
 			system: event.target.kind === "room" && notice.from === ROOM_SENDER,
 			presence,
 			wasOffline,
-			presenceMoment: notice.metadata?.presenceMoment,
+			presenceMoment,
 			facts: notice.metadata?.facts,
 			operation: notice.metadata?.operation ?? undefined,
 			previewUrls: notice.previewUrls ?? [],
