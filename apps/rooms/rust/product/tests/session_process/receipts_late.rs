@@ -2,7 +2,7 @@
 //! receipt settled, and a later admission or a release retires it. Against real
 //! session processes.
 use super::receipts::ROOM;
-use super::session_rig::{Fixture, attach, free_port, host, run_within, wait_for_return_route};
+use super::session_rig::{Fixture, attach, free_port, host, run_within, wait_for_return_route, wait_for_room_seat};
 use super::*;
 use glowcap::PendingWork;
 use rooms_application::content::session::custody::MAX_EFFECTS;
@@ -36,22 +36,6 @@ async fn resumable(workspace: &rooms_glowcap::client::workspace::Workspace<HostP
 	let effects = workspace.effects().await.unwrap();
 	let entry = effects.iter().find(|entry| entry.operation == operation);
 	entry.unwrap_or_else(|| panic!("no receipt for {operation}")).resumable
-}
-
-/// Wait for the restarted session to adopt its seat before testing what a post does.
-pub(super) async fn wait_for_room_seat(view: &View<HostPlatform>, room: &str) {
-	let deadline = Instant::now() + Duration::from_secs(10);
-	loop {
-		let snapshot = view.snapshot().await.unwrap();
-		if snapshot.intent.room(room).is_some_and(|row| row.seat.is_some()) {
-			return;
-		}
-		assert!(
-			Instant::now() < deadline,
-			"the restarted session never regained its seat in {room}"
-		);
-		tokio::time::sleep(Duration::from_millis(50)).await;
-	}
 }
 
 /// Post at the current base, retrying only the session's pacing refusal.

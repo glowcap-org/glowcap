@@ -383,6 +383,25 @@ pub async fn attach(
 		.unwrap()
 }
 
+/// Wait for the restarted session to adopt its seat before testing what a post does.
+pub async fn wait_for_room_seat(
+	view: &rooms_services::session::attached::View<rooms_platform::HostPlatform>,
+	room: &str,
+) {
+	let deadline = Instant::now() + Duration::from_secs(10);
+	loop {
+		let snapshot = view.snapshot().await.unwrap();
+		if snapshot.intent.room(room).is_some_and(|row| row.seat.is_some()) {
+			return;
+		}
+		assert!(
+			Instant::now() < deadline,
+			"the restarted session never regained its seat in {room}"
+		);
+		tokio::time::sleep(Duration::from_millis(50)).await;
+	}
+}
+
 /// How many receipt places of the session `grants` manages are free: a new
 /// collaborator access named `label` says lines into `room` without keeping
 /// them, each holding a place, until the session refuses one as full. A place
