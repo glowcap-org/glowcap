@@ -57,6 +57,13 @@ impl Transcript {
 			}))
 	}
 
+	pub(super) fn child_kind(&self, number: Held) -> Option<&crate::word::Word> {
+		self.references().find_map(|(_, reference)| match reference {
+			Reference::Linked(link) if link.reference == number => Some(&link.kind),
+			_ => None,
+		})
+	}
+
 	pub(super) fn check_references(&self) -> Result<(), Refusal> {
 		let mut named = BTreeMap::new();
 		for (_, reference) in self.references() {

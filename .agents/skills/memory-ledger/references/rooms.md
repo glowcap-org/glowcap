@@ -5,6 +5,18 @@ execution costs.
 
 ## The ledger
 
+- **Followed replacement state**. `Following::want_from` opens one reader
+  when a confirmed display survives a retry. The reader can hold a validated
+  replacement under the same kind bound while its kind answer is pending.
+  Confirmation swaps it into the current display. A failed connection frees
+  the replacement and keeps the last accepted display.
+- **Followed live state encoding**. `Following::encode_view` retains one
+  serialized state for several views of a follow. The session accounts
+  for its vector capacity under the
+  <!-- value ../../../../apps/rooms/rust/application/src/live/following.rs MAX_ENCODED_BYTES -->8,388,608<!-- /value -->-byte ceiling.
+  A new revision, loss of the copy, or release to fewer than two views frees
+  the entry. Each response owns its output vector. One view or a full cache
+  encodes directly.
 - **Work admission rows**: `admission::Registry` retains fixed Copy keys and
   one fixed bucket row per subject under its configured cap. BTreeMap nodes
   allocate only for newly retained subjects. Lookup, atomic debit, refusal and

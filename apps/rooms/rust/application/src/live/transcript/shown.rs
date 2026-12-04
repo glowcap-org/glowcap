@@ -76,6 +76,9 @@ impl Live for Transcript {
 	fn held(&self, out: &mut Numbers) {
 		Transcript::held(self, out);
 	}
+	fn child_kind(&self, number: crate::live::Held) -> Option<&crate::word::Word> {
+		Transcript::child_kind(self, number)
+	}
 	fn change_held(change: &Change, out: &mut Numbers) {
 		change.held(out);
 	}
