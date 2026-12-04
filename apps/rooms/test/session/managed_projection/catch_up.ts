@@ -22,8 +22,8 @@ function presence(at: number, text: string, change: Presence, grouped = true): A
 		},
 	};
 }
-function narrated(f: ReturnType<typeof fixture>): [string, number][] {
-	return store.historyOf(f.page.projection, f.selected().key).filter((item) => item.kind === "sys").map((
+function narrated(f: ReturnType<typeof fixture>, key = f.selected().key): [string, number][] {
+	return store.historyOf(f.page.projection, key).filter((item) => item.kind === "sys").map((
 		item,
 	) => [item.text, item.at]);
 }
@@ -38,8 +38,61 @@ Deno.test("retained offline names rebuild the roster without narrating a departu
 		assertEquals(narrated(f), []);
 		f.projection.activity(presence(11_000, "cy went offline", { kind: "offline", names: ["cy"] }), false);
 		assertEquals(narrated(f), [["cy went offline.", 11_000]]);
+		f.projection.activity(presence(21_000, "bo joined", { kind: "join", name: "bo" }), false);
+		assertEquals(narrated(f), [["cy went offline.", 11_000], ["bo came online.", 21_000]]);
 	} finally {
 		f.close();
+	}
+});
+
+Deno.test("a returning nickname keeps its online notice when its spelling changes", () => {
+	for (const replayed of [false, true]) {
+		const f = fixture();
+		try {
+			f.projection.activity(presence(1, "Bob went offline", { kind: "offline", names: ["Bob"] }), replayed);
+			f.projection.activity(presence(6000, "", { kind: "leave", name: "Bob" }), replayed);
+			f.projection.activity(presence(6001, "bob joined", { kind: "join", name: "bob" }), replayed);
+			f.projection.activity({ cursor: "6001" }, false);
+			assertEquals(narrated(f), [["Bob went offline.", 1], ["bob came online.", 6001]]);
+			assertEquals([...store.membersOf(f.page.projection, f.selected().key).keys()], ["bob"]);
+		} finally {
+			f.close();
+		}
+	}
+});
+
+Deno.test("a seated member can change to an offline nickname with a different spelling", () => {
+	const f = fixture();
+	try {
+		const key = f.selected().key;
+		f.projection.activity(presence(0, "Cy is here", { kind: "roster", names: ["Cy"] }), true);
+		f.projection.activity(presence(1, "Bob went offline", { kind: "offline", names: ["Bob"] }), true);
+		f.projection.activity(presence(6000, "", { kind: "leave", name: "Bob" }), true);
+		f.projection.activity(presence(6001, "Cy left", { kind: "leave", name: "Cy" }), false);
+		f.projection.activity(presence(6002, "bob joined", { kind: "join", name: "bob" }), false);
+		assertEquals(narrated(f), [["Cy is here", 0], ["Bob went offline.", 1], ["bob came online. Cy left.", 6001]]);
+		assertEquals([...store.membersOf(f.page.projection, key).keys()], ["bob"]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a forgotten spelling alone is not evidence that a nickname returned", () => {
+	const afterRemoval: ActivityPage[] = [
+		presence(6001, "Ada went offline", { kind: "offline", names: ["Ada"] }),
+		{ cursor: "6001", gap: true },
+	];
+	for (const split of afterRemoval) {
+		const f = fixture();
+		try {
+			f.projection.activity(presence(1, "Bob went offline", { kind: "offline", names: ["Bob"] }), false);
+			f.projection.activity(presence(6000, "", { kind: "leave", name: "Bob" }), false);
+			f.projection.activity(split, false);
+			f.projection.activity(presence(6002, "bob joined", { kind: "join", name: "bob" }), false);
+			assertEquals(narrated(f).at(-1)?.[0].startsWith("bob joined."), true);
+		} finally {
+			f.close();
+		}
 	}
 });
 
@@ -260,6 +313,26 @@ Deno.test("a skipped source event closes open presence moments", () => {
 	}
 });
 
+Deno.test("a gap keeps offline rows visible but only a fresh offline notice proves a return", () => {
+	const f = fixture();
+	try {
+		const key = f.selected().key;
+		f.projection.activity(presence(1, "", { kind: "offline", names: ["Bob", "Cy"] }), false);
+		f.projection.activity({ cursor: "2", gap: true }, false);
+		assertEquals([...store.membersOf(f.page.projection, key)].map(([name, row]) => [name, row.online]), [
+			["Bob", false],
+			["Cy", false],
+		]);
+		f.projection.activity(presence(3, "", { kind: "leave", name: "Bob" }), false);
+		f.projection.activity(presence(4, "bob joined", { kind: "join", name: "bob" }), false);
+		f.projection.activity(presence(5, "", { kind: "offline", names: ["Cy"] }), false);
+		f.projection.activity(presence(6_000, "Cy joined", { kind: "join", name: "Cy" }), false);
+		assertEquals(narrated(f), [["bob joined.", 4], ["Cy came online.", 6_000]]);
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("a roster read while catching up is published once, as the room stands", () => {
 	const f = fixture();
 	try {
@@ -301,6 +374,23 @@ Deno.test("a conversation closed while catching up publishes no roster", () => {
 		store.forgetConv(f.page.projection, key);
 		f.projection.activity({ cursor: "0" }, false);
 		assertEquals(f.page.projection.get().members.has(key), false);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a reopened conversation starts with no roster evidence from the retired one", () => {
+	const f = fixture();
+	try {
+		const key = f.selected().key;
+		f.projection.activity(presence(1, "", { kind: "offline", names: ["Bo", "Cy"] }), true);
+		f.current.intent.conversations = [];
+		f.apply();
+		f.current.intent.conversations = [room()];
+		f.apply();
+		f.projection.activity(presence(2, "Bo joined", { kind: "join", name: "Bo" }), false);
+		assertEquals(narrated(f, key), [["Bo joined.", 2]]);
+		assertEquals([...store.membersOf(f.page.projection, key).keys()], ["Bo"]);
 	} finally {
 		f.close();
 	}
@@ -400,7 +490,7 @@ Deno.test("a line and its presence narration carry the time the session accepted
 		f.projection.activity(presence(1_000, "bo joined", { kind: "join", name: "bo" }), true);
 		f.projection.activity(presence(11_000, "bo went offline", { kind: "offline", names: ["bo"] }), true);
 		f.projection.activity(presence(21_000, "bo joined", { kind: "join", name: "bo" }), true);
-		assertEquals(narrated(f), [["bo joined.", 1_000], ["bo went offline.", 11_000], ["bo joined.", 21_000]]);
+		assertEquals(narrated(f), [["bo joined.", 1_000], ["bo went offline.", 11_000], ["bo came online.", 21_000]]);
 		// Changes inside one window still fold, by the same clock.
 		f.projection.activity(presence(22_000, "bo went offline", { kind: "offline", names: ["bo"] }), true);
 		assertEquals(narrated(f), [["bo joined.", 1_000], ["bo went offline.", 11_000], ["bo came and went.", 21_000]]);

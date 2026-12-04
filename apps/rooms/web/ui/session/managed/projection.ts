@@ -75,6 +75,11 @@ export class ManagedProjection {
 			page,
 		);
 	}
+	#forgetConversation(key: string): void {
+		this.#rosters.forget(key);
+		this.#lines.endPresenceMoment(key);
+		store.forgetConv(this.#page.projection, key);
+	}
 	#endMembership(conversation: SessionConv, reason: string): void {
 		const projection = this.#page.projection;
 		const before = store.draftFor(projection, conversation.key);
@@ -148,7 +153,7 @@ export class ManagedProjection {
 			projection.set({ sessionEffects: effects });
 		}
 		if (current == null) {
-			for (const row of [...projection.get().convs.values()]) store.forgetConv(projection, row.key);
+			for (const row of [...projection.get().convs.values()]) this.#forgetConversation(row.key);
 			for (const id of [...projection.get().dirs.keys()]) store.forgetDir(projection, id);
 			this.#revision = null;
 			this.#active = undefined;
@@ -186,7 +191,7 @@ export class ManagedProjection {
 		const presented = new Map<string, SessionConv>();
 		for (const row of projection.get().convs.values()) {
 			if (!directories.has(row.dir) || (isSessionConv(row) && !conversations.has(row.persistId))) {
-				store.forgetConv(projection, row.key);
+				this.#forgetConversation(row.key);
 				if (isSessionConv(row)) {
 					this.#identities.delete(row.persistId);
 					this.#session.drafts.retire(row.persistId);
@@ -230,7 +235,7 @@ export class ManagedProjection {
 			const endedSeat = replaced ? previous.seat : previous?.endedSeat;
 			if (existing != null && previous?.conversation !== identity) {
 				selectionReplaced ||= existing.key === selected?.key;
-				store.forgetConv(projection, existing.key);
+				this.#forgetConversation(existing.key);
 				this.#session.drafts.retire(row.id);
 				existing = null;
 			}
@@ -383,7 +388,10 @@ export class ManagedProjection {
 	 * reading, so it changes what the page knows and draws nothing that was
 	 * only true at the time. */
 	activity(page: ActivityPage, replayed: boolean): void {
-		if (page.gap || page.unavailable) this.#lines.activityGap();
+		if (page.gap || page.unavailable) {
+			this.#lines.activityGap();
+			this.#rosters.activityGap();
+		}
 		if (!replayed) this.#rosters.caughtUp();
 		const event = page.event;
 		if (event == null) return;
@@ -491,7 +499,11 @@ export class ManagedProjection {
 		if (this.#hasUnjoinedSeat(conversation)) this.#joinMembership(conversation);
 		const presence = notice.metadata?.presence;
 		if (presence?.kind === "typing" && replayed) return;
-		if (presence != null) this.#rosters.apply(conversation.key, presence, replayed);
+		const text = notice.text ?? "";
+		const presenceMoment = notice.metadata?.presenceMoment;
+		const grouped = presenceMoment === true ? (text === "" ? "silent" : "said") : undefined;
+		const room = event.target.kind === "room";
+		const wasOffline = room && this.#rosters.apply(conversation.key, presence, replayed, grouped);
 		const handles = event.files ?? [];
 		const files: PresentedFile[] = [];
 		// Transfer each wrapper before constructing its presentation source.
@@ -505,16 +517,17 @@ export class ManagedProjection {
 		this.#lines.apply({
 			conversationId: event.target.id,
 			from: notice.from ?? conversation.id,
-			text: notice.text ?? "",
+			text,
 			at: event.at,
 			replayed,
 			lineId: notice.marker?.id ?? null,
 			change: notice.marker?.change ?? null,
 			editable: this.#holdsLineHandle(event.target.id, notice.marker?.id),
 			history: notice.history ?? null,
-			system: event.target.kind === "room" && notice.from === ROOM_SENDER,
-			presence: notice.metadata?.presence,
-			presenceMoment: notice.metadata?.presenceMoment,
+			system: room && notice.from === ROOM_SENDER,
+			presence,
+			wasOffline,
+			presenceMoment,
 			facts: notice.metadata?.facts,
 			operation: notice.metadata?.operation ?? undefined,
 			previewUrls: notice.previewUrls ?? [],
