@@ -554,7 +554,7 @@ export function stepViewer(projection: PageProjection, direction: ViewerDirectio
 				found = true;
 				continue;
 			}
-			if (presentedKind(file) !== "image") continue;
+			if (presentedKind(file) !== "image" && file.preview !== "deferred") continue;
 			if (found) {
 				projection.set({ viewing: { key: viewing.key, id: file.id } });
 				return file;

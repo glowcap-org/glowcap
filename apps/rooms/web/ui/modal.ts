@@ -152,7 +152,7 @@ export function useModalDialog(
 		if (open) {
 			if (openerRef.current == null || !openerRef.current.isConnected) {
 				const requested = coordinator.nextOpener.current;
-				if (requested?.isConnected) {
+				if (requested?.isConnected || (requested?.id && document.getElementById(requested.id) != null)) {
 					openerRef.current = requested;
 					coordinator.nextOpener.current = null;
 				} else {
@@ -209,10 +209,18 @@ export function useModalDialog(
 		}
 		const restore = () => {
 			const opener = openerRef.current;
+			// A replacement for the same control can outlive its element. A
+			// deferred picture becomes an image while its viewer is open.
+			const replacement = opener?.id ? document.getElementById(opener.id) : null;
 			const fallback = fallbackRef.current;
 			openerRef.current = null;
 			fallbackRef.current = null;
-			const target = opener?.isConnected ? opener : fallback?.isConnected ? fallback : null;
+			const current = opener?.isConnected ? opener : replacement;
+			const target = current != null && !current.matches(":disabled")
+				? current
+				: fallback?.isConnected
+				? fallback
+				: null;
 			if (target == null) return;
 			if (target === fallback && !target.hasAttribute("tabindex")) target.tabIndex = -1;
 			target.focus();

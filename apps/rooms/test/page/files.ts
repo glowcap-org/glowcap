@@ -9,6 +9,7 @@ import type { Page } from "playwright";
 import { Buffer } from "node:buffer";
 import { fail } from "../support/fail.ts";
 import { runChange } from "./files_change.ts";
+import { openLineMenu } from "./harness.ts";
 import { bigPng, png } from "./png.ts";
 export async function run(
 	tab: Page,
@@ -260,16 +261,15 @@ async function proveSvg(tab: Page, second: Page) {
 		};
 	});
 	try {
-		const withdraw = async (count: number, what: string) => {
-			await tab.fill("#line", "/delete");
-			await tab.press("#line", "Enter");
-			await second.waitForFunction(
-				(count) => document.querySelectorAll(".bubble.withdrawn").length === count,
-				count,
-				{
-					timeout: 30_000,
-				},
-			).catch(() => fail(`withdrawing ${what} never reached the other peer`));
+		const withdraw = async (name: string) => {
+			const attachment = `:is([aria-label="View ${name}"], .attach-file .name:text-is("${name}"))`;
+			const posted = tab.locator(`.bubble:not(.sending):has(${attachment})`);
+			const received = second.locator(`.bubble:has(${attachment})`);
+			await received.waitFor();
+			await openLineMenu(posted);
+			await tab.getByRole("menuitem", { name: "Withdraw", exact: true }).click();
+			await received.waitFor({ state: "detached" })
+				.catch(() => fail(`withdrawing ${name} never reached the other peer`));
 		};
 		await tab.setInputFiles("#filePick", {
 			name: "mark.svg",
@@ -336,7 +336,7 @@ async function proveSvg(tab: Page, second: Page) {
 		await second.keyboard.press("Escape");
 		await second.locator(".viewer").waitFor({ state: "detached" });
 		await second.locator('[aria-label="View mark.svg"]:focus').waitFor();
-		await withdraw(2, "the SVG");
+		await withdraw("mark.svg");
 
 		await tab.setInputFiles("#filePick", {
 			name: "broken.svg",
@@ -348,7 +348,43 @@ async function proveSvg(tab: Page, second: Page) {
 		await tab.click("#sendBtn");
 		await second.waitForSelector('.attach-file:has-text("broken.svg")', { timeout: 30_000 })
 			.catch(() => fail("an SVG that draws nothing was not offered as a file to save"));
-		await withdraw(3, "the broken SVG");
+		await withdraw("broken.svg");
+
+		// Two maximum raster previews cannot both fit. The open one stays,
+		// and stepping to the other can reclaim the one we leave.
+		const postSquare = async (name: string, color: string) => {
+			await tab.setInputFiles("#filePick", {
+				name,
+				mimeType: "image/svg+xml",
+				buffer: Buffer.from(
+					'<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048">' +
+						`<rect width="2048" height="2048" fill="${color}"/></svg>`,
+				),
+			});
+			await tab.locator(".composer-file").filter({ hasText: name }).waitFor();
+			await tab.click("#sendBtn");
+		};
+		const drawnSquare = (name: string) => second.locator(`dialog.viewer[aria-label="${name}"] img`);
+		await postSquare("square-a.svg", "red");
+		await second.getByRole("button", { name: "View square-a.svg" }).click();
+		await drawnSquare("square-a.svg").waitFor();
+		await postSquare("square-b.svg", "blue");
+		await second.locator('.attach-file:has-text("square-b.svg")').waitFor();
+		await drawnSquare("square-a.svg").waitFor();
+		await second.keyboard.press("ArrowRight");
+		await drawnSquare("square-b.svg").waitFor();
+		await second.locator('.attach-file:has-text("square-a.svg")').waitFor();
+		await second.keyboard.press("ArrowLeft");
+		await drawnSquare("square-a.svg").waitFor();
+		await second.keyboard.press("Escape");
+		await second.locator(".viewer").waitFor({ state: "detached" });
+		await second.getByRole("button", { name: "Show square-b.svg" }).click();
+		await drawnSquare("square-b.svg").waitFor();
+		await second.keyboard.press("Escape");
+		await second.locator(".viewer").waitFor({ state: "detached" });
+		await second.locator('[aria-label="View square-b.svg"]:focus').waitFor();
+		await withdraw("square-b.svg");
+		await withdraw("square-a.svg");
 	} finally {
 		await observed.evaluate(({ restore }) => restore());
 		await observed.dispose();

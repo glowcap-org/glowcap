@@ -272,8 +272,8 @@ async function proveWorkspaceDeletion(browser: Browser, port: number) {
 		await watching.goto(origin + "revision");
 		await watching.evaluate(() => sessionStorage.setItem("rooms.managed-tab", "watching-setup"));
 		await watching.goto(origin);
-		await watching.locator(`#deleteWorkspace-${gone}`).click();
-		await watching.locator(`#keepWorkspace-${gone}`).focus();
+		await watching.locator(`input[value="${gone}"]`).check();
+		await watching.getByRole("button", { name: resumeWorkspace }).focus();
 		const credentials = await page.evaluate(seedRetainedCredentials, { gone, open });
 		await commit.click();
 		await row.waitFor({ state: "detached" });

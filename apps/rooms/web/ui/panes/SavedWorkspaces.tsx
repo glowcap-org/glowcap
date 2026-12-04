@@ -15,8 +15,13 @@ import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
 import { chooseWorkspace, lastWorkspace } from "../workspace_choice.ts";
 import { useWorkspaceInventory, type WorkspaceInventory } from "../saved_workspaces.ts";
-import { WorkspaceChoices } from "./WorkspaceChoices.tsx";
+import { useWorkspaceChoiceFocus, WorkspaceChoices } from "./WorkspaceChoices.tsx";
 import type { SavedWorkspaceControls } from "./SessionSetup.tsx";
+
+function focusSetupWorkspaceAction(): void {
+	document.querySelector<HTMLElement>("#sessionUseLocal:not(:disabled), #sessionSetupCapability:not(:disabled)")
+		?.focus();
+}
 
 export function SetupWorkspaceRows({ pin, recoveryError, contended, heldHere, onDeleted, controls }: {
 	pin: string | null;
@@ -68,6 +73,7 @@ export function SavedWorkspaces(
 			contended?: boolean;
 		},
 ) {
+	const focus = useWorkspaceChoiceFocus<HTMLElement>(focusSetupWorkspaceAction, disabled);
 	const [error, setError] = useState("");
 	const [recovered, setRecovered] = useState(false);
 	const choices = saved.ids;
@@ -115,7 +121,7 @@ export function SavedWorkspaces(
 		if (refused) setError(refusalText(refused));
 	};
 	return (
-		<section className="launch session-setup-choice" aria-labelledby="savedWorkspaceTitle">
+		<section className="launch session-setup-choice" aria-labelledby="savedWorkspaceTitle" {...focus}>
 			<span className="launch-mark" aria-hidden="true">
 				<Icon name="session" size={20} />
 			</span>
@@ -151,10 +157,7 @@ export function SavedWorkspaces(
 							settled(id, false);
 							finishDelete();
 						}}
-						focusAfterDelete={() =>
-							document.querySelector<HTMLElement>(
-								"#sessionUseLocal:not(:disabled), #sessionSetupCapability:not(:disabled)",
-							)?.focus()}
+						focusAfterDelete={focusSetupWorkspaceAction}
 					/>
 				</div>
 			)}
