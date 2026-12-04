@@ -82,8 +82,13 @@ fn short(id: []const u8) []const u8 {
 /// the selected image before Compose runs, so it follows every selection.
 pub const selected_reference = "glowcap-rooms:selected";
 
-pub fn up(docker: Docker) !void {
+/// Point `selected_reference` at this deployment's selection.
+pub fn tagSelected(docker: Docker) !void {
     if (docker.environ.get("GLOWCAP_ROOMS_IMAGE")) |selected| try docker.run(&.{ "image", "tag", selected, selected_reference }, 30);
+}
+
+pub fn up(docker: Docker) !void {
+    try tagSelected(docker);
     const networks = try docker.query(&.{ "network", "ls", "--format", "{{.Name}}" });
     if (!config.containsLine(networks, "glowcap-rooms-net")) try docker.run(&.{ "network", "create", "glowcap-rooms-net" }, 30);
     docker.run(try docker.composeArgs(&.{ "up", "-d", "--wait", "--wait-timeout", "210" }), 240) catch |err| {

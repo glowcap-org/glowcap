@@ -22,7 +22,14 @@ def named_members(deploy):
     before = deploy.log.read_text()
     call("bots", "init", "scout")
     assert deploy.log.read_text() == before
+    # The agents' Dockerfile is copied once and is the operator's from then on.
+    dockerfile = deploy.workspace / "bot-image/Dockerfile"
+    assert "AGENT_PACKAGE" in dockerfile.read_text()
+    dockerfile.write_text(dockerfile.read_text() + "# the operator's edit\n")
     call("bots", "init", "--room", "workshop", "scout", "editor")
+    setup = [json.loads(line) for line in deploy.log.read_text().splitlines()]
+    issues = [args for args in setup if "issue" in args]
+    assert len(issues) == 2 and all("--allow=readFile" in args for args in issues)
     original = {}
     for nick in ("scout", "editor"):
         member = root / nick
@@ -38,6 +45,18 @@ def named_members(deploy):
     assert (root / "editor/instructions/role.md").read_text() == ""
     before = len(deploy.log.read_text())
     call("bots", "up", "scout", "editor")
+    started = [json.loads(line) for line in deploy.log.read_text()[before:].splitlines()]
+    builds = [index for index, args in enumerate(started) if args[0] == "build"]
+    assert len(builds) == 1, "one agents' image build per bots up"
+    assert started[builds[0]] == ["build", "--tag", "glowcap-rooms-member-bot", str(dockerfile.parent)]
+    assert started[builds[0] - 1][:2] == ["image", "tag"] and started[builds[0] - 1][-1] == "glowcap-rooms:selected"
+    assert all(args[0] != "compose" for args in started[: builds[0]]), "a member started before its image was built"
+    assert dockerfile.read_text().endswith("# the operator's edit\n")
+    failing = len(deploy.log.read_text())
+    refused = call("bots", "up", "scout", env={"FAIL_AGENT_BUILD": "1"}, ok=False)
+    assert "bot-image/Dockerfile" in refused.stderr and "No member was started" in refused.stderr, refused.stderr
+    after = [json.loads(line) for line in deploy.log.read_text()[failing:].splitlines()]
+    assert after[-1][0] == "build" and all(args[0] != "compose" for args in after), after
     scout = "glowcap-member-scout-" + original["scout"][0]
     statuses = f"{scout}\tbot\tUp 2 hours (unhealthy)\nforeign\tbot\tforeign-marker"
     status_start = len(deploy.log.read_text())

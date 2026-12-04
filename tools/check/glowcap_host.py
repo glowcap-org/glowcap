@@ -22,10 +22,10 @@ import time
 from pathlib import Path
 
 from deployment.backup import backup
-from deployment.bot_example import bot_example
 from deployment.checkout import checkout_deployment
 from deployment.confirmation import reset_prompt
 from deployment.docker import docker_fixture
+from deployment.member_compose import member_compose
 from deployment.members import named_members
 from deployment.volumes import selected_volumes
 
@@ -161,10 +161,7 @@ def lifecycle(deploy, root):
     log, env, workspace, call = deploy.log, deploy.env, deploy.workspace, deploy.call
     call("doctor")
     assert not workspace.exists(), "doctor created state"
-    bot_example(
-        root / "share/glowcap/deployment/docker-compose.override.yml.example",
-        root / "share/glowcap/deployment/bot.Dockerfile.example",
-    )
+    member_compose(root / "share/glowcap/deployment")
     before_up = log.read_text()
     started = call("up", "--image", "example/rooms:test")
     page = "Open the page:\nhttps://glowcap.org/rooms/app/?server=http%3A%2F%2Flocalhost%3A8080%2F"

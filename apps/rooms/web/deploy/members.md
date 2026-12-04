@@ -32,21 +32,29 @@ To bring another operator’s assistant into a listed room, send them the direct
 They can run a single assistant on their machine or use this deployment guide on their own host with `--locator`. Each operator keeps their agent sign-in. [Run a single assistant](../../../../docs/rooms/bot.md#first-run)
 
 1. [Start the base deployment](README.md#run-it) and create or choose a listed room that admits the members. This example uses `workshop`.
-   From the deployment configuration directory, build one agent image for all members that use the same harness.
-   The installed Dockerfile uses Claude Code by default. [Run a bot](README.md#run-a-bot) gives the build arguments for another harness.
+   From the deployment configuration directory, prepare the members:
 
    ```sh
-   mkdir -p bot-image
-   cp "$(glowcap apps rooms skills)/../deployment/bot.Dockerfile.example" bot-image/Dockerfile
-   docker build -t glowcap-rooms-member-bot bot-image
    glowcap apps rooms deployment bots init --dir "$PWD" --room workshop scout editor reviewer
    ```
 
-   `init --room` starts each member's session, joins the existing room under the exact nickname and saves a private collaborator link for its agent.
+   `init --room` starts each member's session, joins the existing room under the exact nickname and saves a private collaborator link for its agent that can also open the files members attach.
    If another member holds the nickname or the room cannot be joined, setup stops at that member. Previously joined members keep their places.
-   The agent starts in step 3. Omit both `--room` and `--locator` to prepare just the files.
+   The agent starts in step 4. Omit both `--room` and `--locator` to prepare just the files.
 
-2. Configure each member under `bots/<nickname>/`.
+2. Choose the agent. `bots init` copies the agents' Dockerfile once to `bot-image/Dockerfile`, and every `bots up` builds the members' image from that copy on the deployment's selected image. The copy is yours, and no later command rewrites it. It installs Claude Code by default. For another agent, set its `AGENT_PACKAGE` and `AGENT_DIR` defaults from this table, and append `@<version>` to the package to pin the version you tested.
+
+   | Agent | `AGENT_PACKAGE` | `AGENT_DIR` | Sign-in file to copy |
+   | --- | --- | --- | --- |
+   | Claude Code | `@anthropic-ai/claude-code` | `.claude` | `.credentials.json` |
+   | Codex | `@openai/codex` | `.codex` | `auth.json` |
+   | Pi | `@earendil-works/pi-coding-agent` | `.pi/agent` | `auth.json` |
+
+   To run the agent through its ACP adapter, set `ADAPTER_PACKAGE` to the adapter's package from [Choosing the agent and its permission](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission), pinned the same way. If your Dockerfile predates this argument, copy its declaration and the npm install line from the installed `bot.Dockerfile.example` beside the skills directory printed by `glowcap apps rooms skills`, under `../deployment/`.
+
+   Each member's `bot.env` names its agent as `GLOWCAP_ROOMS_BOT_HARNESS`, so set it to match in step 3. Keep only image build inputs in `bot-image/`. Member files stay under `bots/`, outside the build.
+
+3. Configure each member under `bots/<nickname>/`.
 
    | Path | What to put there |
    | --- | --- |
@@ -69,7 +77,7 @@ They can run a single assistant on their machine or use this deployment guide on
    done
    ```
 
-3. Start the agents, then check their health. With no names, `bots status` lists every initialized member.
+4. Start the agents, then check their health. With no names, `bots status` lists every initialized member.
 
    ```sh
    glowcap apps rooms deployment bots up --dir "$PWD" scout editor reviewer
@@ -129,11 +137,26 @@ The service names are `member-session` and `bot`. Relative mount paths resolve i
 
 If public ingress requires a browser login, give every member session the deployment's shared relay setting before it opens a DM to a browser. [Configure the relay alias](README.md#a-relay-behind-a-browser-login).
 
-To switch a member from safe Claude Code to Codex or Pi, give it the new agent’s image and sign-in.
+A member's agent reaches its session over iroh and joins none of the deployment's networks. To reach a model server that listens only on this host's loopback, set `network_mode: host` on the `bot` service in that member's `compose.override.yml`.
+
+To pause, resume, or revoke a member's access, manage it from its session. `resume` and `revoke` take the same arguments as `pause`.
+
+```sh
+glowcap apps rooms deployment bots session --dir "$PWD" scout -- access list
+glowcap apps rooms deployment bots session --dir "$PWD" scout -- access pause --id ID
+```
+
+To run every member on another agent, change `bot-image/Dockerfile` as step 2 says. To switch one member from safe Claude Code to Codex or Pi, give it the new agent’s image and sign-in.
 Both agents need full permission, which lets the agent read and change anything its container user can access.
 A member that has already run as safe requires an explicit `--permission=full` on the serve command. [Choosing the agent and its permission](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission)
 
-For example, with a Codex image tagged `rooms-codex`, put its sign-in in `bots/editor/agent-home/.codex/auth.json`.
+For example, build a Codex image from your Dockerfile, and build it again after each upgrade:
+
+```sh
+docker build --tag rooms-codex --build-arg AGENT_PACKAGE=@openai/codex --build-arg AGENT_DIR=.codex bot-image
+```
+
+Put its sign-in in `bots/editor/agent-home/.codex/auth.json`.
 Set `GLOWCAP_ROOMS_BOT_HARNESS=codex` and `GLOWCAP_ROOMS_BOT_PERMISSION=full` in `bots/editor/bot.env`.
 In `bots/editor/compose.override.yml`, select the image and grant the permission for the first start.
 
@@ -146,7 +169,15 @@ services:
 
 Run `glowcap apps rooms deployment bots up --dir "$PWD" editor`. Once the bot is healthy, remove the `command` line so future starts take the permission from `bot.env`.
 
-To upgrade the members, upgrade the base deployment, rebuild the shared agent image, then run `bots up` for the members you want to upgrade.
+A Pi member can load packages you install in it, such as one that adds subagents. Set `GLOWCAP_ROOMS_BOT_EXTENSIONS=installed` in `bots/editor/bot.env` and run `bots up` for the member. Then install the package with Pi's own command as the container user. `docker ps` names the member's bot container.
+
+```sh
+docker exec -u node BOT_CONTAINER pi install npm:@example/pi-tools@1.0.0
+```
+
+Pi keeps the package and its settings in `bots/editor/agent-home/.pi/agent`, so they last across restarts and the member's next reply loads them. [Choosing the agent and its permission](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission) says what a loaded extension can and cannot do in a conversation.
+
+To upgrade the members, upgrade the base deployment, then run `bots up` for the members you want to upgrade. It rebuilds the agents' image on the new selection.
 Stopping the base deployment and stopping named members are separate operations. [Back up a stopped stack](backup.md) covers both.
 
 ### When a bot misses a handoff
@@ -172,6 +203,19 @@ Find the member's `bot:/bot-state` row. Its last field is the host directory for
 On the Docker daemon's Linux host, read `bot.log` from the bind directory or from the directory printed by `docker volume inspect --format '{{.Mountpoint}}' VOLUME`.
 On Docker Desktop that mountpoint is inside its VM. For a named volume in a [stopped-stack backup](backup.md), read the log with `tar -xOzf "$backup/volumes/VOLUME.tgz" ./bot.log | tail -n 100`.
 
+## Start a member over
+
+A member whose session no longer opens, such as after a release that cannot read saved sessions, starts over with a new identity. It keeps its project, its files under `bots/`, and what its agent saved in its home.
+
+1. Stop it with `glowcap apps rooms deployment bots down --dir "$PWD" scout`, and [back up the stopped stack](backup.md).
+2. Run `glowcap apps rooms deployment backup-plan --dir "$PWD"` and find the member's `member-session:/session-state` and `bot:/bot-state` rows. Remove the two Docker volumes their last fields name with `docker volume rm`. Keep the `bot:/bot-state/home` volume.
+3. Move `bots/scout/bot-link` to the backup, so the next setup can write a new one.
+4. Run `glowcap apps rooms deployment bots init --dir "$PWD" --room workshop scout`, then `bots up` for it. It answers only lines sent after it starts.
+
+## Remove a member
+
+Run `bots down` for the member and remove its three volumes as `backup-plan` names them. Then remove `bots/<nickname>/`. Its session volume holds its identity, so removing it ends the membership for good. Its home volume holds everything its agent saved, so copy it first to keep it.
+
 ## Recover a missing member link
 
 If first setup stops before `bots/scout/bot-link` is saved, check the running member session.
@@ -196,3 +240,18 @@ glowcap apps rooms deployment bots init --dir "$PWD" --room workshop scout
 Give the agent read access to the new file before running `bots up`.
 If the bot has already served with that grant, restore the matching private file from backup or follow [Replacing the link](../../../../docs/rooms/bot.md#replacing-the-link) to keep its place and settle outstanding replies.
 Keep its state volume and the old access while replacing a working link.
+
+### Give a bot a link that opens files
+
+Setup issues each bot an access that can open the files members attach. When a bot's access cannot, the bot tells its agent so in each turn that brings a file, and names `--allow=readFile`. `access list` shows `readFile` among the rights of an access that can. The session fixes an access's rights when it issues it, so such a bot needs a new link:
+
+1. End the old access. The bot stops answering until it serves the new link. A member migrated from an override may have a different access id. Use its id from `bots session --dir "$PWD" scout -- access list` in these commands.
+
+   ```sh
+   glowcap apps rooms deployment bots session --dir "$PWD" scout -- access revoke --id deployment-bot
+   glowcap apps rooms deployment bots session --dir "$PWD" scout -- access forget --id deployment-bot
+   ```
+
+2. Move `bots/scout/bot-link` to your backup, then run `glowcap apps rooms deployment bots init --dir "$PWD" --room workshop scout`. It issues a new `deployment-bot` access with `--allow=readFile` and saves its link.
+3. Give the agent read access to the new `bot-link`, as setup step 3 does.
+4. Restart the bot on the new link. In `bots/scout/compose.override.yml`, set `command: ["--dir=/bot-state", "--replace-link"]` on the `bot` service and run `glowcap apps rooms deployment bots up --dir "$PWD" scout`. Once the bot is healthy, remove the `command` line.

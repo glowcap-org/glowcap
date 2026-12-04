@@ -104,8 +104,8 @@ saved_image=$(tar xOzf "$backup/config.tgz" ./image) &&
   docker image inspect "$saved_image" >/dev/null
 ```
 
-An image must support the recovery host's architecture. The optional bot service rebuilds its own image from the
-Dockerfile and package settings in your override. For named members, keep their agent images or rebuild them before starting the restored members.
+An image must support the recovery host's architecture. `bots up` rebuilds the members' agent image from the restored
+`bot-image/Dockerfile`. Rebuild any image a member's own override names before starting that member.
 
 ## Restore a backup
 
@@ -148,8 +148,7 @@ volumes:
     external: true
 ```
 
-Do the same for `session-state` and each configured bot volume. A home restored to a bind mount uses its host path
-instead. Run `glowcap apps rooms deployment up --dir "$restored_config"` to use its saved image ID,
+Do the same for `session-state`. Run `glowcap apps rooms deployment up --dir "$restored_config"` to use its saved image ID,
 then check `deployment status --dir "$restored_config"`. The CLI refuses to reset volumes marked external.
 
 For each named member, find its rows in `mounts`. Put each recovered volume in `bots/<nickname>/compose.override.yml` under the Compose key in column four, using the same `name` and `external` fields shown above.

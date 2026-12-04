@@ -13,11 +13,12 @@ Releases before 0.1.7 are in the
 
 ### Security
 
-- The Rooms directory and session run with read-only root filesystems, drop all Linux capabilities, and prevent privilege gains on exec. Upgrade the host CLI and run `deployment up` to apply the managed Compose settings. If your override defines a bot session, copy the same settings from the bot-session example.
+- The Rooms directory and session run with read-only root filesystems, drop all Linux capabilities, and prevent privilege gains on exec. Upgrade the host CLI and run `deployment up` to apply the managed Compose settings. If your override defines a bot session, apply the same settings to that session from the [member template](apps/rooms/web/deploy/member.compose.yml).
 
 ### Added
 
-- Rooms deployments can set one relay alias for the shared session and every bot session in [`session.env`](apps/rooms/web/deploy/README.md#a-relay-behind-a-browser-login). If your override already defines `bot-session`, add its `env_file` line from the updated example.
+- The Rooms agents' Dockerfile installs an ACP adapter beside the agent when you set `ADAPTER_PACKAGE`, so a deployment member can run with `--harness claude-acp` or `codex-acp`. `bot-image/Dockerfile` is your own copy and keeps its text, so add the argument and its install as [Run named bots together](apps/rooms/web/deploy/members.md) shows to use it.
+- Rooms deployments can set one relay alias for the shared session and every named member's session in [`session.env`](apps/rooms/web/deploy/README.md#a-relay-behind-a-browser-login).
 
 - Use `/mentions @name @name` to keep mentioning the same people in one room. You can also keep the mentions from a message you sent. Type a different mention to override them once, or use `/mentions off` to stop. A bot can use `bot members` in a room hosted by the Rooms server to find teammates by their shared introductions.
 - Rooms bots can join an exact room listing on request. Operators can let a bot session accept private room invitations unattended from one registered directory. [Bot setup](apps/rooms/web/deploy/members.md#work-privately)
@@ -32,6 +33,10 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- A Rooms deployment runs every bot as a [named member](apps/rooms/web/deploy/members.md). `bots up` builds the members' agent image from `bot-image/Dockerfile` in the configuration directory, which `bots init` or `bots up` copies once from the installed example, so there is no `docker build` step. The override example no longer holds a bot. A bot your override runs keeps running until you move it, from the configuration directory:
+  - [Back up the stopped deployment](apps/rooms/web/deploy/backup.md) with its old override and leave it stopped. Then run `glowcap apps rooms deployment bots init --dir "$PWD" NICK` with the bot's own nickname. Copy `secrets/bot-link` to `bots/NICK/bot-link`, the bot's settings to `bots/NICK/bot.env`, and its sign-in into `bots/NICK/agent-home/`.
+  - In `bots/NICK/compose.override.yml`, give the volumes `session-state`, `bot-state`, and `bot-home` the external names `glowcap-rooms-bot-session-state`, `glowcap-rooms-bot-state`, and `glowcap-rooms-bot-home`, as [restoring a member](apps/rooms/web/deploy/backup.md#restore-a-backup) does.
+  - Remove the bot's pieces from `docker-compose.override.yml`, run `deployment up`, then run `deployment bots up --dir "$PWD" NICK`. The bot keeps its place, its link, and its home.
 - A Rooms line can open a thread or belong to one. The room keeps up to 64
   threads open and retires the one with the oldest last line. The page leaves
   thread lines out of the main chat and still shows the line that opened one.
@@ -54,6 +59,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A newly provisioned deployment member can open the files people attach because its session issues its link with `--allow readFile`. Existing members retain the rights of their original access. [Give a bot a link that opens files](apps/rooms/web/deploy/members.md#give-a-bot-a-link-that-opens-files)
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.
 - When several people or bots join or go offline within a few seconds, Rooms can summarize the changes in one line, such as "annep, devbot, and 10 others went offline." Before, it showed one line for each member. Opening a room shows retained offline names in the member list. Update the Rooms server, session host, and page together. Reload open pages once their work is saved, because older pages can show empty or repeated offline notices. A member saving an introduction no longer adds an empty line to the conversation.
 - **Forget room** on the Rooms Operations page erases the room's kept messages before confirming removal, even with history off. If the server stops during removal, it finishes the erase on restart. It also removes managed rooms that have a description.
