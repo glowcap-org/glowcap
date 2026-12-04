@@ -169,6 +169,8 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 			row.kind === "chat" && row.attachments?.some((attachment) => attachment.id === id)
 		);
 		const view = item?.kind === "chat" ? item.attachments?.find((attachment) => attachment.id === id) : undefined;
+		const picture = this.#urls.get(id)?.picture;
+		if (picture != null) this.#pictures.touch(picture);
 		if (view?.preview === "deferred" && this.#urls.has(id)) {
 			store.updateAttachment(this.#projection, key, id, { preview: "pending" });
 			void this.#drawPreview(key, id);
@@ -237,13 +239,25 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	}
 
 	async #drawPreview(key: string, id: number): Promise<void> {
-		const current = () => this.#urls.has(id);
 		let picture: HeldSvgPicture | "deferred" | null = null;
 		try {
-			picture = await this.#pictures.draw(() => this.#urls.get(id)?.blob ?? null, devicePixelRatio, current);
+			picture = await this.#pictures.draw({
+				source: () => this.#urls.get(id)?.blob ?? null,
+				scale: devicePixelRatio,
+				current: () => this.#urls.has(id),
+				viewing: () => this.#projection.get().viewing?.id === id,
+				evicted: () => {
+					const display = this.#urls.get(id);
+					if (display == null) return;
+					display.picture = undefined;
+					store.updateAttachment(this.#projection, key, id, { preview: "deferred", picture: undefined });
+				},
+			});
 		} catch (error) {
 			store.noteTrouble(this.#projection, svgPreviewName, refusalText(error));
 		}
+		// Another encode can settle before this continuation gets its turn.
+		if (picture != null && picture !== "deferred" && !this.#pictures.touch(picture)) picture = "deferred";
 		const ready = picture === "deferred" ? undefined : picture ?? undefined;
 		const display = this.#urls.get(id);
 		if (display == null) {
@@ -265,7 +279,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	stepViewer(direction: ViewerDirection): void {
 		const key = this.#projection.get().viewing?.key;
 		const file = store.stepViewer(this.#projection, direction);
-		if (key != null && file != null && (file.url == null || file.preview === "deferred")) this.open(key, file.id);
+		if (key != null && file != null) this.open(key, file.id);
 	}
 
 	close(): void {

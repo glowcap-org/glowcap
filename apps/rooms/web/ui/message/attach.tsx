@@ -1,12 +1,13 @@
 // Files on a message: a picture, a sound, or a named row, each with its own
 // transfer. The bubble asks this how to draw them.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { AttachmentView } from "../conversation.ts";
 import { AUTO_IMAGE_BYTES } from "../limits.ts";
 import { fileSize, kindOf, pictureOf, presentedKind } from "../media.ts";
 import { saveAs } from "../download.ts";
 import { useRoomsSession } from "../controller/session.ts";
+import { useOpenModal } from "../modal.ts";
 import { Icon } from "../icons.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { Said } from "../Said.tsx";
@@ -27,6 +28,11 @@ import {
  * declared shape the box falls back to one landscape block, which costs one
  * reflow rather than one per file. */
 type MediaLayout = "natural" | "tile-full" | "tile-half" | "tile-third";
+
+interface ViewControl {
+	readonly id: string;
+	open(opener: HTMLElement): void;
+}
 
 function tileClass(layout: MediaLayout): string {
 	if (layout === "natural") return "";
@@ -175,15 +181,15 @@ function MediaPlaceholder(
  * a video gets a player, so a short clip can be watched where it was posted
  * without leaving the conversation. */
 function AttachedMedia(
-	{ file, id, convKey, sending, layout }: {
+	{ file, id, convKey, sending, layout, viewer }: {
 		file: AttachmentView;
 		id: number;
 		convKey: string;
 		sending: boolean;
 		layout: MediaLayout;
+		viewer: ViewControl;
 	},
 ) {
-	const session = useRoomsSession();
 	const loading = file.got !== undefined;
 	const pct = loading && file.size > 0 ? Math.round((file.got! / file.size) * 100) : 0;
 
@@ -195,13 +201,14 @@ function AttachedMedia(
 			<div className="attach attach-media" style={shapeOf(file, "natural")}>
 				<video src={file.url} controls playsInline preload="metadata" />
 				<IconButton
+					id={viewer.id}
 					className="expand"
 					icon="expand"
 					label={`View ${file.name}`}
 					size="small"
 					variant="solid"
 					tone="inverse"
-					onClick={() => session.openViewer(convKey, id)}
+					onClick={(event) => viewer.open(event.currentTarget)}
 				/>
 			</div>
 		);
@@ -209,12 +216,13 @@ function AttachedMedia(
 	const drawing = file.preview === "pending";
 	return (
 		<button
+			id={viewer.id}
 			type="button"
 			className={`attach attach-media attach-image${drawing ? " pending shimmer" : ""}${tileClass(layout)}`}
 			style={shapeOf(file, layout)}
 			title={file.name}
 			aria-label={`View ${file.name}`}
-			onClick={() => session.openViewer(convKey, id)}
+			onClick={(event) => viewer.open(event.currentTarget)}
 		>
 			{drawing
 				? <span className="pct" role="status" aria-label={fileLoading(file.name)} />
@@ -273,7 +281,13 @@ function AttachedAudio(
  * to fetch and one to save, is a seam from the implementation showing through:
  * the reader asked for the file, not for its transfer. */
 function AttachedFile(
-	{ file, id, convKey, mine }: { file: AttachmentView; id: number; convKey: string; mine: boolean },
+	{ file, id, convKey, mine, viewer }: {
+		file: AttachmentView;
+		id: number;
+		convKey: string;
+		mine: boolean;
+		viewer: ViewControl;
+	},
 ) {
 	const session = useRoomsSession();
 	const [wanted, setWanted] = useState(false);
@@ -299,15 +313,17 @@ function AttachedFile(
 			</span>
 			{file.preview === "deferred" && (
 				<IconButton
+					id={viewer.id}
 					icon="image"
 					label={`${attachmentShow} ${file.name}`}
 					variant="outline"
 					tone="neutral"
-					onClick={() => session.openViewer(convKey, id)}
+					onClick={(event) => viewer.open(event.currentTarget)}
 				/>
 			)}
 			{file.lost !== true && (
 				<IconButton
+					id={file.preview === "deferred" ? undefined : viewer.id}
 					icon={file.error !== undefined ? "retry" : "download"}
 					label={file.error !== undefined ? fileRetry(file.name) : fileDownload(file.name)}
 					variant="outline"
@@ -342,6 +358,12 @@ export function Attached(
 		layout: MediaLayout;
 	},
 ) {
+	const session = useRoomsSession();
+	const openFrom = useOpenModal();
+	const viewer: ViewControl = {
+		id: useId(),
+		open: (opener) => openFrom(opener, () => session.openViewer(convKey, file.id)),
+	};
 	switch (presentedKind(file)) {
 		case "image":
 		case "video":
@@ -352,11 +374,12 @@ export function Attached(
 					convKey={convKey}
 					sending={sending}
 					layout={layout}
+					viewer={viewer}
 				/>
 			);
 		case "audio":
 			return <AttachedAudio file={file} id={file.id} convKey={convKey} mine={mine} />;
 		default:
-			return <AttachedFile file={file} id={file.id} convKey={convKey} mine={mine} />;
+			return <AttachedFile file={file} id={file.id} convKey={convKey} mine={mine} viewer={viewer} />;
 	}
 }

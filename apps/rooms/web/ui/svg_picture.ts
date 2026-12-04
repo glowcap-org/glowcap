@@ -29,19 +29,31 @@ export interface HeldSvgPicture {
 	release(): void;
 }
 
+interface SvgDrawing {
+	source(): Blob | null;
+	current(): boolean;
+	viewing(): boolean;
+	evicted(): void;
+	readonly scale: number;
+}
+
+interface RetainedDrawing {
+	readonly cost: number;
+	viewing(): boolean;
+	evicted(): void;
+}
+
 /** The page admits only bounded canvas work and charges both encoded and
- * decoded PNG bytes until the attachment's display releases its preview. */
+ * decoded PNG bytes. The oldest previews yield when the budget fills. The
+ * open viewer holds its preview until the reader leaves or steps away. */
 export class SvgPictures {
 	#active = 0;
 	#bytes = 0;
 	#sourceBytes = 0;
 	readonly #waiting: Array<() => void> = [];
+	readonly #retained = new Map<HeldSvgPicture, RetainedDrawing>();
 
-	async draw(
-		source: () => Blob | null,
-		scale: number,
-		current: () => boolean,
-	): Promise<HeldSvgPicture | "deferred" | null> {
+	async draw(drawing: SvgDrawing): Promise<HeldSvgPicture | "deferred" | null> {
 		if (this.#active === MAX_ACTIVE) {
 			if (this.#waiting.length === MAX_WAITING) return "deferred";
 			await new Promise<void>((resume) => this.#waiting.push(resume));
@@ -51,42 +63,63 @@ export class SvgPictures {
 		try {
 			// Pending jobs keep only a lookup. Once admitted, account for the
 			// original even if its line is removed during the decode.
-			const bytes = source();
+			const bytes = drawing.source();
 			if (bytes == null || bytes.size > MAX_ACTIVE_SOURCE_BYTES) return null;
 			if (bytes.size > MAX_ACTIVE_SOURCE_BYTES - this.#sourceBytes) return "deferred";
 			this.#sourceBytes += bytes.size;
 			let png;
 			try {
-				png = await svgPicture(
-					bytes,
-					scale,
-					(pixels) => current() && pixels * 4 <= MAX_RETAINED_BYTES - this.#bytes,
-				);
+				png = await svgPicture(bytes, drawing.scale, drawing.current);
 			} finally {
 				this.#sourceBytes -= bytes.size;
 			}
-			if (!current()) return null;
-			if (png == null || png === "deferred") return png;
+			if (!drawing.current() || png == null) return null;
 			const cost = png.blob.size + png.pixels * 4;
 			if (cost > MAX_RETAINED_BYTES) return null;
-			if (cost > MAX_RETAINED_BYTES - this.#bytes) return "deferred";
+			if (!this.#makeRoom(cost)) return "deferred";
 			const url = URL.createObjectURL(png.blob);
 			this.#bytes += cost;
-			let released = false;
-			return {
+			const picture: HeldSvgPicture = {
 				view: { url, width: png.width, height: png.height },
 				release: () => {
-					if (released) return;
-					released = true;
-					URL.revokeObjectURL(url);
+					if (!this.#retained.delete(picture)) return;
 					this.#bytes -= cost;
+					URL.revokeObjectURL(url);
 				},
 			};
+			this.#retained.set(picture, { cost, viewing: drawing.viewing, evicted: drawing.evicted });
+			return picture;
 		} finally {
 			const next = this.#waiting.shift();
 			if (next == null) this.#active--;
 			else next();
 		}
+	}
+
+	touch(picture: HeldSvgPicture): boolean {
+		const retained = this.#retained.get(picture);
+		if (retained == null) return false;
+		this.#retained.delete(picture);
+		this.#retained.set(picture, retained);
+		return true;
+	}
+
+	#makeRoom(cost: number): boolean {
+		let needed = cost - (MAX_RETAINED_BYTES - this.#bytes);
+		if (needed <= 0) return true;
+		const remove: Array<[HeldSvgPicture, RetainedDrawing]> = [];
+		for (const [picture, drawing] of this.#retained) {
+			if (drawing.viewing()) continue;
+			remove.push([picture, drawing]);
+			needed -= drawing.cost;
+			if (needed <= 0) break;
+		}
+		if (needed > 0) return false;
+		for (const [picture, drawing] of remove) {
+			picture.release();
+			drawing.evicted();
+		}
+		return true;
 	}
 }
 
@@ -102,14 +135,13 @@ export async function svgSize(bytes: Blob): Promise<{ width: number; height: num
 async function svgPicture(
 	bytes: Blob,
 	scale: number,
-	fits: (pixels: number) => boolean,
-): Promise<{ blob: Blob; width: number; height: number; pixels: number } | "deferred" | null> {
+	current: () => boolean,
+): Promise<{ blob: Blob; width: number; height: number; pixels: number } | null> {
 	const image = await decoded(bytes);
-	if (image == null) return null;
+	if (image == null || !current()) return null;
 	const fit = Math.min(scale, LONGEST_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
 	const width = Math.max(1, Math.round(image.naturalWidth * fit));
 	const height = Math.max(1, Math.round(image.naturalHeight * fit));
-	if (!fits(width * height)) return "deferred";
 	const canvas = new OffscreenCanvas(width, height);
 	const context = canvas.getContext("2d");
 	if (context == null) return null;
