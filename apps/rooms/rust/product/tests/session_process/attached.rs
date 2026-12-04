@@ -21,6 +21,9 @@ use serde_json::json;
 const WAIT_MS: u64 = 60_000;
 use std::path::Path;
 
+#[path = "offline_mentions.rs"]
+mod offline_mentions;
+
 const ROOM: &str = "attached-room";
 
 fn start(name: &str) -> Fixture {
@@ -586,56 +589,4 @@ fn two_callers_of_one_reopen_both_report_it_and_the_route_stays_held() {
 		holder.close(PendingWork::Cancel).await.unwrap();
 	});
 	fixture.finish();
-}
-
-#[test]
-fn a_retained_session_can_clear_its_mentions_with_the_room_server_offline() {
-	let mut fixture = start("offline-room-mentions");
-	let room = fixture.room_id(0);
-	run(async {
-		let runtime = host().await;
-		let view = attach(&runtime, &fixture.peers[0].link).await;
-		let base = view.revision().await.unwrap();
-		let names = [room.clone(), "attached-two".into()];
-		assert_eq!(
-			view.command("mentions-set", base, "setRoomAudience", &names)
-				.await
-				.unwrap(),
-			EffectStatus::Committed
-		);
-		fixture.server.signal("-TERM");
-
-		// Server exit does not wait for the session to retire its room seat
-		// and directory registration. Use a revision that has seen both.
-		let deadline = Instant::now() + Duration::from_secs(10);
-		let base = loop {
-			let snapshot = view.snapshot().await.unwrap();
-			let retained = snapshot.intent.room(&room).expect("the room survives going offline");
-			let directory = snapshot
-				.intent
-				.directories
-				.as_slice()
-				.iter()
-				.find(|row| row.id == retained.directory)
-				.expect("the room's directory survives going offline");
-			if retained.seat.is_none() && directory.name.is_none() {
-				assert_eq!(retained.audience.names().collect::<Vec<_>>(), ["attached-two"]);
-				break snapshot.revision;
-			}
-			assert!(Instant::now() < deadline, "the session did not record the disconnect");
-			tokio::time::sleep(Duration::from_millis(25)).await;
-		};
-		assert_eq!(
-			view.command("mentions-clear", base, "setRoomAudience", std::slice::from_ref(&room))
-				.await
-				.unwrap(),
-			EffectStatus::Committed
-		);
-		let snapshot = view.snapshot().await.unwrap();
-		assert!(snapshot.intent.room(&room).unwrap().audience.is_empty());
-		runtime.close(PendingWork::Cancel).await.unwrap();
-	});
-	for peer in &mut fixture.peers {
-		peer.process.signal("-TERM");
-	}
 }
