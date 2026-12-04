@@ -595,33 +595,44 @@ fn a_retained_session_can_clear_its_mentions_with_the_room_server_offline() {
 	run(async {
 		let runtime = host().await;
 		let view = attach(&runtime, &fixture.peers[0].link).await;
-		let write = |operation, names: Vec<String>| {
-			let view = &view;
-			let mut args = vec![room.clone()];
-			args.extend(names);
-			async move {
-				let base = view.revision().await.unwrap();
-				view.command(operation, base, "setRoomAudience", &args).await.unwrap()
-			}
-		};
+		let base = view.revision().await.unwrap();
+		let names = [room.clone(), "attached-two".into()];
 		assert_eq!(
-			write("mentions-set", vec!["attached-two".into()]).await,
+			view.command("mentions-set", base, "setRoomAudience", &names)
+				.await
+				.unwrap(),
 			EffectStatus::Committed
 		);
 		fixture.server.signal("-TERM");
-		let saved = || {
-			let status = call(&fixture.peers[0].state, "status", json!({}));
-			status["workspace"]["conversations"]
-				.as_array()
-				.unwrap()
+
+		// Server exit does not wait for the session to retire its room seat
+		// and directory registration. Use a revision that has seen both.
+		let deadline = Instant::now() + Duration::from_secs(10);
+		let base = loop {
+			let snapshot = view.snapshot().await.unwrap();
+			let retained = snapshot.intent.room(&room).expect("the room survives going offline");
+			let directory = snapshot
+				.intent
+				.directories
+				.as_slice()
 				.iter()
-				.find(|row| row["id"] == room)
-				.unwrap()["audience"]
-				.clone()
+				.find(|row| row.id == retained.directory)
+				.expect("the room's directory survives going offline");
+			if retained.seat.is_none() && directory.name.is_none() {
+				assert_eq!(retained.audience.names().collect::<Vec<_>>(), ["attached-two"]);
+				break snapshot.revision;
+			}
+			assert!(Instant::now() < deadline, "the session did not record the disconnect");
+			tokio::time::sleep(Duration::from_millis(25)).await;
 		};
-		assert_eq!(saved(), json!(["attached-two"]));
-		assert_eq!(write("mentions-clear", vec![]).await, EffectStatus::Committed);
-		assert!(saved().is_null());
+		assert_eq!(
+			view.command("mentions-clear", base, "setRoomAudience", &[room.clone()])
+				.await
+				.unwrap(),
+			EffectStatus::Committed
+		);
+		let snapshot = view.snapshot().await.unwrap();
+		assert!(snapshot.intent.room(&room).unwrap().audience.is_empty());
 		runtime.close(PendingWork::Cancel).await.unwrap();
 	});
 	for peer in &mut fixture.peers {
