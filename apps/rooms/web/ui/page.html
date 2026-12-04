@@ -93,6 +93,14 @@
 				<p>If scripting is on and you are still reading this, the page
 					script did not load. Reloading is worth a try.</p>
 			</div>
+			<!-- The bundle never arrived, or threw on its way up. The watcher
+			     below wires the button. -->
+			<div class="boot-lost" role="alert">
+				<h1>Rooms couldn't load</h1>
+				<p>This page's code didn't arrive, or stopped as it started.
+					Reloading usually fixes it.</p>
+				<p><button type="button" class="button boot-lost-reload" data-variant="primary" data-size="normal">Reload</button></p>
+			</div>
 			<!-- The bundle ran, and a step it needed to open failed. ui/boot.ts
 			     writes the reason and wires the button. -->
 			<div class="boot-failed" role="alert">
@@ -125,7 +133,14 @@
 			if (document.documentElement.dataset.boot === "insecure") return;
 			function lost() {
 				var root = document.documentElement;
-				if (root.dataset.boot === "opening") root.dataset.boot = "lost";
+				if (root.dataset.boot !== "opening") return;
+				root.dataset.boot = "lost";
+				var reload = document.querySelector("#boot .boot-lost-reload");
+				if (reload) {
+					reload.onclick = function () {
+						location.reload();
+					};
+				}
 			}
 			var pageScript = document.createElement("script");
 			pageScript.id = "pageScript";

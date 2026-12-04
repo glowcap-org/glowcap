@@ -18,6 +18,7 @@ import { recoverManagerJoinFirst, roomCapabilityWait } from "./room_authority.ts
 import { managedAccessText } from "./managed_access.ts";
 import { conversationNoLongerOpen } from "./attached.ts";
 import { cannotSendRegistrationEnded } from "./conversation.ts";
+import { workspaceDeletionUnfinished } from "./session.ts";
 
 export const LOCAL_REFUSALS = {
 	"mentions-room": {
@@ -36,6 +37,14 @@ export const LOCAL_REFUSALS = {
 		summary:
 			"Rooms can't use the session identity saved in this tab. Open Rooms in a new tab, then close this one.",
 		retry: "never",
+	},
+	"workspace-deleting": {
+		summary: workspaceDeletionUnfinished,
+		retry: "after-state-change",
+	},
+	"workspace-opening-changed": {
+		summary: "The saved workspace changed while opening. Choose a workspace again.",
+		retry: "after-state-change",
 	},
 	"retained-result-unreadable": {
 		summary:

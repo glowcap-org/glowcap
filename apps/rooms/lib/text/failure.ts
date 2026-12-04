@@ -192,6 +192,12 @@ export function refusalText(err: unknown): string {
 	return renderFailure(failureView(err));
 }
 
+/** What a known failure says, without a cause: the words a surface shows in
+ * place of an act that would meet it. */
+export function failureSaid(code: RoomsErrorCode): string {
+	return renderFailure({ code, detail: "", ...ROOMS_FAILURES[code] });
+}
+
 /** A refusal whose next step counts down live beside it: what happened and
  * its cause, without a "try again in" that would stand still. */
 export function refusalBesideCountdown(err: unknown): string {

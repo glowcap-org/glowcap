@@ -144,6 +144,7 @@
    never arrived; `failed` means it ran and could not open; `insecure` is a
    deliberate refusal before the bundle. */
 .boot-explain,
+.boot-lost,
 .boot-failed,
 .boot-insecure {
 	display: none;
@@ -158,15 +159,16 @@
 :root[data-boot="insecure"] .boot-wait {
 	display: none;
 }
-:root:not([data-boot]) .boot-explain,
-:root[data-boot="lost"] .boot-explain {
+:root:not([data-boot]) .boot-explain {
 	display: block;
 }
+:root[data-boot="lost"] .boot-lost,
 :root[data-boot="failed"] .boot-failed,
 :root[data-boot="insecure"] .boot-insecure {
 	display: block;
 }
 .boot-explain h1,
+.boot-lost h1,
 .boot-failed h1,
 .boot-insecure h1 {
 	margin: 0 0 10px;
@@ -177,6 +179,7 @@
 	text-wrap: balance;
 }
 .boot-explain p,
+.boot-lost p,
 .boot-failed p,
 .boot-insecure p {
 	margin: 0 0 10px;
@@ -192,4 +195,8 @@
 	color: var(--ink-soft);
 	overflow-wrap: anywhere;
 	text-wrap: pretty;
+}
+/* The act under that reason, for a reader who would rather start over. */
+.boot-reload {
+	margin-top: var(--gap-group);
 }

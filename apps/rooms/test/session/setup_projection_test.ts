@@ -22,6 +22,7 @@ import {
 } from "../../lib/text/session.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
+import type { SavedWorkspaceControls } from "../../web/ui/panes/SessionSetup.tsx";
 const { SessionSetup, SessionUnreadable, SetupAdvanced } = await import("../../web/ui/panes/SessionSetup.tsx");
 const { noteSessionOpenFailure } = await import("../../web/ui/store/chrome.ts");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
@@ -44,13 +45,20 @@ function setupTree(projection: PageProjection | null, choices?: string[]): React
 			null,
 			createElement(SessionSetup, {
 				renderSavedWorkspaces: choices &&
-					((disabled: boolean, primary: boolean) =>
+					((controls: SavedWorkspaceControls) =>
 						createElement(SavedWorkspaces, {
-							choices,
+							choices: {
+								ready: true,
+								ids: choices,
+								dataGaps: new Map(),
+								held: new Set<string>(),
+								deleting: new Set<string>(),
+							},
+							settled: () => {},
+							here: null,
 							pin: choices[0],
 							initialError: "",
-							disabled,
-							primary,
+							...controls,
 						})),
 			}),
 		),

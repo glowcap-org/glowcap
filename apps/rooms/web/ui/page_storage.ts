@@ -15,8 +15,10 @@ export type StorageArea = Pick<Storage, "getItem" | "setItem" | "removeItem" | "
  * refusal to show, so the caller decides what an unkept value means. */
 export interface PageStorage {
 	read(key: string): string | null;
+	readOrRefuse(key: string): string | null;
 	write(key: string, value: string): LocalRefusal | null;
 	remove(key: string): LocalRefusal | null;
+	removeIf(key: string, value: string): LocalRefusal | null;
 	/** Every key the area holds, or none when the browser refuses. */
 	keys(): string[];
 }
@@ -41,8 +43,19 @@ export function pageStorage(area: () => StorageArea): PageStorage {
 				return null;
 			}
 		},
+		readOrRefuse(key) {
+			try {
+				return area().getItem(key);
+			} catch (error) {
+				throw new LocalRefusal("storage-blocked", { cause: error });
+			}
+		},
 		write: (key, value) => kept((storage) => storage.setItem(key, value)),
 		remove: (key) => kept((storage) => storage.removeItem(key)),
+		removeIf: (key, value) =>
+			kept((storage) => {
+				if (storage.getItem(key) === value) storage.removeItem(key);
+			}),
 		keys() {
 			try {
 				const storage = area();

@@ -86,9 +86,9 @@ impl Environment {
 		}
 	}
 
-	async fn prepare(tab: &str, existing: bool) -> Result<(Platform, managed::Prepared)> {
+	async fn prepare(startup: &driver::Startup) -> Result<(Platform, managed::Prepared)> {
 		let platform = Platform::new().map_err(RuntimeError::platform)?;
-		let prepared = managed::Prepared::open(tab, existing, platform.clone()).await?;
+		let prepared = managed::Prepared::open(startup, platform.clone()).await?;
 		Ok((platform, prepared))
 	}
 	async fn open(

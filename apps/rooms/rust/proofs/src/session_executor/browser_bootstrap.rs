@@ -1,30 +1,31 @@
 //! Actual tab metadata and IndexedDB Store owners preserve one confirmed root
 //! through reload and refuse a simultaneous owner of the same tab identity.
 use super::*;
+use rooms_browser::storage::session::Prepared;
 mod durability;
 mod missing_metadata;
 pub(super) async fn run(limits: loam::Limits) {
-	let database = rooms_browser::storage::Database::open().await.unwrap();
 	let platform = rooms_browser::platform::Platform::new().unwrap();
 	let tab = "executor-bootstrap-proof";
 	let mut seed = None;
 	let mut publication = None;
 	let mut anchor = None;
 	for reopening in [false, true] {
-		let prepared =
-			rooms_browser::storage::session::Prepared::open(database.clone(), tab, reopening, platform.clone())
-				.await
-				.unwrap();
+		let prepared = Prepared::open(tab, reopening, platform.clone(), || Ok(()))
+			.await
+			.unwrap();
 		let identity = prepared.seed();
-		let delayed = if reopening {
-			None
-		} else {
-			Some(
-				rooms_browser::storage::session::Prepared::open(database.clone(), tab, false, platform.clone())
-					.await
-					.unwrap(),
-			)
-		};
+		let rival = Prepared::open(tab, reopening, platform.clone(), || {
+			panic!("a rival reached the startup guard before claiming custody")
+		})
+		.await;
+		assert!(matches!(
+			rival,
+			Err(rooms_runtime::Error::Coded {
+				code: rooms_application::failure::FailureCode::WorkspaceAlreadyOpen,
+				..
+			})
+		));
 		if let Some(seed) = seed {
 			assert_eq!(identity, seed);
 		} else {
@@ -77,49 +78,10 @@ pub(super) async fn run(limits: loam::Limits) {
 				.submit()
 				.await
 				.unwrap();
-			let rival = rooms_browser::storage::session::Prepared::open(database.clone(), tab, true, platform.clone())
-				.await
-				.unwrap();
-			assert_eq!(rival.seed(), identity);
-			let rival_host = Host::from_seed(identity).unwrap();
-			assert!(
-				rival
-					.start(
-						rival_host.clone(),
-						platform.clone(),
-						limits,
-						128,
-						rooms_application::admission::Settings::defaults(4096, 8),
-						|_, _| {}
-					)
-					.await
-					.is_err(),
-				"same-tab authority is exclusively held"
-			);
-			rival_host.close(PendingWork::Cancel).await.unwrap();
 		}
 		drop(workspace);
 		opened.close().await.unwrap();
 		drop(opened);
 		host.close(PendingWork::Cancel).await.unwrap();
-		if let Some(delayed) = delayed {
-			let host = Host::from_seed_with_options(identity, rooms_glowcap::host_options()).unwrap();
-			assert!(
-				delayed
-					.start(
-						host.clone(),
-						platform.clone(),
-						limits,
-						128,
-						rooms_application::admission::Settings::defaults(4096, 8),
-						|_, _| {}
-					)
-					.await
-					.is_err(),
-				"a preparation from before creation cannot replace the confirmed root"
-			);
-			host.close(PendingWork::Cancel).await.unwrap();
-		}
 	}
-	database.close().await;
 }

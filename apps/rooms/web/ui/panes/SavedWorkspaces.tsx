@@ -1,32 +1,116 @@
-import { useState } from "react";
-import { useRoomsState } from "../hooks.ts";
-import { Select } from "../Select.tsx";
+import { useLayoutEffect, useState } from "react";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { Said } from "../Said.tsx";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { failureSaid, refusalText } from "../../../lib/text/failure.ts";
 import {
 	resumeWorkspace,
 	savedWorkspaceHint,
 	savedWorkspaceOptions,
 	savedWorkspacesHint,
 	savedWorkspaceTitle,
+	selectedWorkspaceRemoved,
 	separateWorkspace,
 } from "../../../lib/text/session.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
 import { chooseWorkspace, lastWorkspace } from "../workspace_choice.ts";
+import { useWorkspaceInventory, type WorkspaceInventory } from "../saved_workspaces.ts";
+import { WorkspaceChoices } from "./WorkspaceChoices.tsx";
+import type { SavedWorkspaceControls } from "./SessionSetup.tsx";
 
-export function SavedWorkspaces({ choices, pin, initialError, disabled, primary }: {
-	choices: readonly string[];
+export function SetupWorkspaceRows({ pin, recoveryError, contended, heldHere, onDeleted, controls }: {
 	pin: string | null;
-	initialError: string;
-	disabled: boolean;
-	primary: boolean;
+	recoveryError: string;
+	contended: boolean;
+	heldHere(): string | null;
+	onDeleted(id: string): void;
+	controls: SavedWorkspaceControls;
 }) {
-	const [error, setError] = useState(initialError);
+	const { inventory, settled } = useWorkspaceInventory(true);
+	return (
+		<SavedWorkspaces
+			choices={inventory}
+			settled={(id, deleted) => {
+				if (deleted) onDeleted(id);
+				settled(id, deleted);
+			}}
+			here={heldHere()}
+			pin={pin}
+			initialError={recoveryError}
+			contended={contended}
+			{...controls}
+		/>
+	);
+}
+
+export function SavedWorkspaces(
+	{
+		choices: saved,
+		settled,
+		here,
+		pin,
+		initialError,
+		contended = false,
+		disabled,
+		primary,
+		beginDelete,
+		finishDelete,
+		onWorkspaceState,
+		openSeparate,
+	}:
+		& SavedWorkspaceControls
+		& {
+			choices: WorkspaceInventory;
+			settled(id: string, deleted: boolean): void;
+			here: string | null;
+			pin: string | null;
+			initialError: string;
+			contended?: boolean;
+		},
+) {
+	const [error, setError] = useState("");
+	const [recovered, setRecovered] = useState(false);
+	const choices = saved.ids;
 	const unreadable = useRoomsState((state) => state.savedSessionUnreadable);
-	const options = savedWorkspaceOptions(choices, lastWorkspace());
-	const [selected, setSelected] = useState(pin ?? options[0]?.id);
-	const choose = (id: string | null) => {
+	const projection = useRoomsProjection();
+	const options = savedWorkspaceOptions(
+		choices,
+		lastWorkspace(),
+		here,
+		saved.held,
+		saved.dataGaps,
+		saved.deleting,
+	);
+	const [chosen, setChosen] = useState(pin);
+	const selected = chosen == null
+		? options.find((option) => option.available)
+		: options.find((option) => option.id === chosen);
+	const resumable = selected?.available === true && selected.id !== here && !(unreadable && selected.id === pin);
+	const lockedElsewhere = (id: string) => id !== here && saved.held.has(id) && !saved.deleting.has(id);
+	const pinHeld = pin != null && lockedElsewhere(pin);
+	const pinUnavailable = !recovered && pin != null && pin !== here &&
+		(saved.ready ? !options.some((candidate) => candidate.id === pin && candidate.available) : contended);
+	const selectionRemoved = saved.ready && chosen != null && selected == null;
+	useLayoutEffect(() => onWorkspaceState({ resumable, pinUnavailable }), [
+		onWorkspaceState,
+		resumable,
+		pinUnavailable,
+	]);
+	const recovery = !recovered && (here == null || here !== pin) && (!contended || !saved.ready || pinHeld)
+		? initialError
+		: "";
+	const said = error !== ""
+		? error
+		: recovery !== ""
+		? recovery
+		: pinHeld || (choices.length > 0 && choices.every(lockedElsewhere))
+		? failureSaid("workspace-already-open")
+		: selectionRemoved
+		? selectedWorkspaceRemoved
+		: "";
+	// With nothing left to resume and nothing to recover, the card leaves.
+	if (choices.length === 0 && said === "") return null;
+	const choose = (id: string) => {
 		const refused = chooseWorkspace(id);
 		if (refused) setError(refusalText(refused));
 	};
@@ -41,30 +125,53 @@ export function SavedWorkspaces({ choices, pin, initialError, disabled, primary 
 					<p className="hint">{choices.length > 1 ? savedWorkspacesHint : savedWorkspaceHint}</p>
 				)}
 			</div>
-			<div className="field-row saved-workspace-actions">
-				{error && <Said id="savedWorkspaceFailure" kind="failure">{error}</Said>}
-				{choices.length > 1 && (
-					<Select
-						aria-labelledby="savedWorkspaceTitle"
-						value={selected}
+			{choices.length > 0 && (
+				<div className="field-stack">
+					<WorkspaceChoices
+						labelledBy="savedWorkspaceTitle"
+						options={options}
+						selected={selected?.id}
 						disabled={disabled}
-						onChange={(event) => setSelected(event.currentTarget.value)}
-					>
-						{options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-					</Select>
-				)}
-				{selected && (
+						onSelect={setChosen}
+						onSettled={(id, refusal) => {
+							const deleted = refusal === "";
+							settled(id, deleted);
+							if (deleted) {
+								setChosen((prior) => prior === id ? null : prior);
+								if (id === pin) {
+									setRecovered(true);
+									setError("");
+									projection.set({ savedSessionUnreadable: false });
+								}
+							}
+							finishDelete();
+						}}
+						beginDelete={beginDelete}
+						onBlocked={(id) => {
+							settled(id, false);
+							finishDelete();
+						}}
+						focusAfterDelete={() =>
+							document.querySelector<HTMLElement>(
+								"#sessionUseLocal:not(:disabled), #sessionSetupCapability:not(:disabled)",
+							)?.focus()}
+					/>
+				</div>
+			)}
+			<div className="field-row saved-workspace-actions">
+				{said !== "" && <Said id="savedWorkspaceFailure" kind="failure">{said}</Said>}
+				{selected?.available && selected.id !== here && (
 					<Button
 						size="large"
-						variant={primary && !unreadable ? "primary" : "quiet"}
-						disabled={disabled || (unreadable && selected === pin)}
-						onClick={() => choose(selected)}
+						variant={primary && !unreadable && !pinUnavailable ? "primary" : "quiet"}
+						disabled={disabled || !resumable}
+						onClick={() => choose(selected.id)}
 					>
 						{resumeWorkspace}
 					</Button>
 				)}
-				{initialError && (
-					<Button disabled={disabled} variant="quiet" onClick={() => choose(null)}>
+				{!unreadable && (recovery !== "" || pinUnavailable) && (
+					<Button disabled={disabled} variant={pinUnavailable ? "primary" : "quiet"} onClick={openSeparate}>
 						{separateWorkspace}
 					</Button>
 				)}

@@ -50,11 +50,21 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { Input } from "../Input.tsx";
 
+export interface SavedWorkspaceControls {
+	readonly disabled: boolean;
+	readonly primary: boolean;
+	beginDelete(): boolean;
+	finishDelete(): void;
+	onWorkspaceState(state: { resumable: boolean; pinUnavailable: boolean }): void;
+	openSeparate(): void;
+}
+
 export function SessionSetup(
-	{ initialCapability = "", initialError = "", renderSavedWorkspaces }: {
+	{ initialCapability = "", initialError = "", initialPinUnavailable = false, renderSavedWorkspaces }: {
 		initialCapability?: string;
 		initialError?: string;
-		renderSavedWorkspaces?: (disabled: boolean, primary: boolean) => ReactNode;
+		initialPinUnavailable?: boolean;
+		renderSavedWorkspaces?: (controls: SavedWorkspaceControls) => ReactNode;
 	},
 ) {
 	const browser = useRoomsBrowser();
@@ -62,6 +72,11 @@ export function SessionSetup(
 	const unreadable = useRoomsState((state) => state.savedSessionUnreadable);
 	const [capability, setCapability] = useState(initialCapability);
 	const [busy, setBusy] = useState<SetupAct | null>(null);
+	const [{ resumable, pinUnavailable }, setWorkspaceState] = useState({
+		resumable: false,
+		pinUnavailable: initialPinUnavailable,
+	});
+	const openingBlocked = unreadable || pinUnavailable;
 	// Two homes for a refusal: the attach field's own, and the card's.
 	const [attachError, setAttachError] = useState("");
 	const [error, setError] = useState(initialError);
@@ -73,8 +88,21 @@ export function SessionSetup(
 	const [choosing, setChoosing] = useState<ServerChoosing>(null);
 	const attachButton = useRef<HTMLButtonElement>(null);
 	const openModalFrom = useOpenModal();
+	const openSeparate = () => {
+		if (running.current != null) return;
+		const address = new URL(location.href);
+		const offered = capability.trim();
+		if (offered !== "") {
+			globalThis.history.replaceState(globalThis.history.state, "", withSessionOffer(address, offered));
+		}
+		const refused = chooseWorkspace(null);
+		if (refused != null) {
+			if (offered !== "") globalThis.history.replaceState(globalThis.history.state, "", address);
+			setError(refusalText(refused));
+		}
+	};
 	const useLocal = async () => {
-		if (running.current !== null) return;
+		if (running.current != null || openingBlocked) return;
 		running.current = "local";
 		setError("");
 		setBusy("local");
@@ -89,7 +117,7 @@ export function SessionSetup(
 		}
 	};
 	const attach = async () => {
-		if (running.current !== null) return;
+		if (running.current != null || openingBlocked) return;
 		const candidate = capability.trim();
 		const shape = sessionCapabilityRefusal(candidate);
 		if (shape !== "") {
@@ -163,14 +191,27 @@ export function SessionSetup(
 				{unreadable && (
 					<SessionUnreadable
 						busy={busy != null}
-						onSeparate={() => {
-							const refused = chooseWorkspace(null);
-							if (refused) setError(refusalText(refused));
-						}}
+						onSeparate={openSeparate}
 					/>
 				)}
 				<div className="session-setup-choices">
-					{renderSavedWorkspaces?.(busy != null, capability.trim() === "")}
+					{renderSavedWorkspaces?.({
+						disabled: busy != null,
+						primary: capability.trim() === "",
+						beginDelete: () => {
+							if (running.current != null) return false;
+							running.current = "workspace-delete";
+							setBusy("workspace-delete");
+							return true;
+						},
+						finishDelete: () => {
+							if (running.current !== "workspace-delete") return;
+							running.current = null;
+							setBusy(null);
+						},
+						onWorkspaceState: setWorkspaceState,
+						openSeparate,
+					})}
 					<section className="launch session-setup-choice" aria-labelledby="localSessionTitle">
 						<span className="launch-mark" aria-hidden="true">
 							<Icon name="session" size={20} />
@@ -182,9 +223,9 @@ export function SessionSetup(
 						<Button
 							id="sessionUseLocal"
 							size="large"
-							variant={!renderSavedWorkspaces && capability.trim() === "" ? "primary" : "quiet"}
+							variant={!resumable && !openingBlocked && capability.trim() === "" ? "primary" : "quiet"}
 							busy={busy === "local"}
-							disabled={busy != null || unreadable}
+							disabled={busy != null || openingBlocked}
 							aria-describedby={unreadable ? "sessionUnreadableSay" : undefined}
 							onClick={useLocal}
 						>
@@ -235,7 +276,7 @@ export function SessionSetup(
 								type="submit"
 								size="large"
 								busy={busy === "attach"}
-								disabled={busy != null || unreadable || capability.trim() === ""}
+								disabled={busy != null || openingBlocked || capability.trim() === ""}
 								aria-describedby={unreadable ? "sessionUnreadableSay" : undefined}
 							>
 								{sessionSharedCommit}
@@ -292,7 +333,7 @@ export function SessionSetup(
 }
 
 /** The acts setup offers. */
-type SetupAct = "local" | "attach" | "delete";
+type SetupAct = "local" | "attach" | "delete" | "workspace-delete";
 
 /** What setup says while this browser's saved session can't be read, over the
  * option to open a separate workspace. */

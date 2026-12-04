@@ -38,3 +38,8 @@ export const bootStillOpening = "Still opening. The server may still be building
 /** The same line on a page a static host serves: nothing is building, so the
  * one thing that changes it is a reload. */
 export const bootStillOpeningStatic = "Still opening. Reloading is worth a try.";
+/** Why the screen is still up while this page's own code has not arrived.
+ * The browser's words for it follow in parentheses. */
+export function bootCodeMissing(cause: string): string {
+	return `Part of this page hasn't arrived yet (${cause}).`;
+}

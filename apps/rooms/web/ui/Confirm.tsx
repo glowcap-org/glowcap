@@ -26,7 +26,21 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "./Button.tsx";
 
 export function Confirm(
-	{ id, label, say, keep, commit, tone = "danger", busy = false, keepId, commitId, onKeep, onCommit }: {
+	{
+		id,
+		label,
+		say,
+		keep,
+		commit,
+		tone = "danger",
+		busy = false,
+		commitDisabled = false,
+		keepId,
+		commitId,
+		onKeep,
+		onCommit,
+		onOpenerGone,
+	}: {
 		id?: string;
 		/** What this question is about, for a reader who cannot see the row. */
 		label: string;
@@ -38,10 +52,12 @@ export function Confirm(
 		commit: string;
 		tone?: "danger" | "primary";
 		busy?: boolean;
+		commitDisabled?: boolean;
 		keepId?: string;
 		commitId?: string;
 		onKeep: () => void;
 		onCommit: () => void;
+		onOpenerGone?: () => void;
 	},
 ) {
 	const keepButton = useRef<HTMLButtonElement>(null);
@@ -63,6 +79,7 @@ export function Confirm(
 		requestAnimationFrame(() => {
 			const target = element?.isConnected ? element : id === "" ? null : document.getElementById(id);
 			if (target instanceof HTMLElement && !(target as HTMLButtonElement).disabled) target.focus();
+			else onOpenerGone?.();
 		});
 	};
 	return (
@@ -82,7 +99,9 @@ export function Confirm(
 			<p>{say}</p>
 			<div className="actions">
 				<Button ref={keepButton} id={keepId} variant="quiet" disabled={busy} onClick={back}>{keep}</Button>
-				<Button id={commitId} variant={tone} busy={busy} onClick={onCommit}>{commit}</Button>
+				<Button id={commitId} variant={tone} busy={busy} disabled={commitDisabled} onClick={onCommit}>
+					{commit}
+				</Button>
 			</div>
 		</div>
 	);

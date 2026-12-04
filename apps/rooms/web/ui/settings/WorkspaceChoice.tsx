@@ -1,0 +1,118 @@
+// Opening another workspace this browser keeps, from the one this tab has
+// open. The list is session setup's, so a workspace reads the same in both.
+// Choosing one pins it for this tab and reloads once, straight into it. A
+// separate workspace starts at session setup.
+
+import { useEffect, useRef, useState } from "react";
+import { Button } from "../Button.tsx";
+import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
+import { useRoomsBrowser } from "../controller/browser.ts";
+import { Submodal } from "../Submodal.tsx";
+import { Said } from "../Said.tsx";
+import { refusalText } from "../../../lib/text/failure.ts";
+import {
+	resumeWorkspace,
+	savedWorkspaceOptions,
+	savedWorkspacesHint,
+	savedWorkspaceTitle,
+	separateWorkspace,
+	workspaceDeleteBlocked,
+} from "../../../lib/text/session.ts";
+import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../workspace_choice.ts";
+import { WorkspaceChoices } from "../panes/WorkspaceChoices.tsx";
+import { useWorkspaceInventory } from "../saved_workspaces.ts";
+import { useRequestReload } from "./request_reload.ts";
+
+export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose(): void }) {
+	const browser = useRoomsBrowser();
+	const requestReload = useRequestReload();
+	const { inventory: choices, settled } = useWorkspaceInventory(open);
+	const here = pinnedWorkspace();
+	const [chosen, setChosen] = useState<string | null>(null);
+	const [deleting, setDeleting] = useState(false);
+	const [blocked, setBlocked] = useState(false);
+	const waited = useRef(false);
+	const commitments = useCommitments();
+	const settlement = useCommitSettling();
+	const group = "settings-workspace-deletion";
+	useChangeGroup(group, { dirty: false, discard: () => {}, settling: settlement.current });
+	useEffect(() => {
+		if (open) setChosen(null);
+	}, [open]);
+	const options = savedWorkspaceOptions(
+		choices.ids,
+		lastWorkspace(),
+		here,
+		choices.held,
+		choices.dataGaps,
+		choices.deleting,
+	);
+	const selected = chosen ?? here ?? undefined;
+	const target = options.find((option) => option.id === selected && option.available);
+	// A room or Operations address belongs to the workspace it was opened in,
+	// so either move opens at the front.
+	const move = (id: string | null) =>
+		requestReload(() => {
+			const refused = chooseWorkspace(id, true);
+			if (refused) browser.toast("failure", refusalText(refused));
+		});
+	return (
+		<Submodal
+			title={savedWorkspaceTitle}
+			titleId="workspaceChoiceTitle"
+			className="workspace-choice-modal"
+			open={open}
+			onClose={() => commitments.request(onClose, { only: [group] })}
+		>
+			<p className="lead">{savedWorkspacesHint}</p>
+			<div className="group well">
+				<WorkspaceChoices
+					labelledBy="workspaceChoiceTitle"
+					options={options}
+					selected={selected}
+					disabled={deleting}
+					onSelect={setChosen}
+					onSettled={(id, refusal) => {
+						const deleted = refusal === "";
+						settled(id, deleted);
+						if (deleted) setChosen((prior) => prior === id ? null : prior);
+						else if (waited.current) browser.toast("failure", refusal);
+						setDeleting(false);
+						setBlocked(false);
+						settlement.finish();
+					}}
+					beginDelete={() => {
+						if (settlement.current() != null || deleting) return false;
+						waited.current = false;
+						settlement.begin();
+						setDeleting(true);
+						return true;
+					}}
+					onBlocked={() => {
+						waited.current = true;
+						setBlocked(true);
+						settlement.finish();
+					}}
+					reportInRow={false}
+					focusAfterDelete={() => document.getElementById("workspaceChoiceSeparate")?.focus()}
+				/>
+				{blocked && <Said kind="warning">{workspaceDeleteBlocked}</Said>}
+				<div className="actions">
+					<Button id="workspaceChoiceSeparate" variant="quiet" disabled={deleting} onClick={() => move(null)}>
+						{separateWorkspace}
+					</Button>
+					<Button
+						id="workspaceChoiceResume"
+						variant="primary"
+						disabled={deleting || target == null || target.id === here}
+						onClick={() => {
+							if (target != null) move(target.id);
+						}}
+					>
+						{resumeWorkspace}
+					</Button>
+				</div>
+			</div>
+		</Submodal>
+	);
+}

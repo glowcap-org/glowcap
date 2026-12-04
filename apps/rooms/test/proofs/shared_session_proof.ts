@@ -426,7 +426,7 @@ try {
 	if (replacement === link) fail("reset did not retire the old session capability");
 	const memberLink = (await Deno.readTextFile(`${state}/use.sturdyref`)).trim();
 	if (memberLink !== replacement) fail("member readiness did not publish its original session access");
-	await proveSessionReplacement(first, memberLink);
+	await proveSessionReplacement(first, link, memberLink);
 	if (errors.length !== 0) fail(`production page errors: ${JSON.stringify(errors)}`);
 	console.log(
 		"Managed process startup, two production pages, shared drafts, files, cold restart and reset recovery passed.",

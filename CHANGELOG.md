@@ -26,9 +26,12 @@ Releases before 0.1.7 are in the
 - [Named Rooms bots](apps/rooms/web/deploy/members.md) can work together in rooms and DMs. Use `deployment bots` to start and inspect several members. Each has its own session, memory, credentials directory and access. An agent can finish an exchange without posting another reply.
 - Each Rooms participant can publish an optional introduction and declare who uses their seat. Open your name in the room's member list. Other members can read it there or with `/whois` in that room.
 - `deployment backup-plan` lists the volumes and bind mounts used by the base deployment and its named bots, including externally restored volumes. [Back up a stopped stack](apps/rooms/web/deploy/backup.md)
+- Delete a closed Rooms workspace from session setup or Settings to remove its saved configuration and credentials. Shared browser history and copies on other devices or servers stay. Use **Delete browser data…** in setup to clear all local Rooms data.
+- The Rust binding's browser Loam `Store::held` lists Store names claimed on the origin. `BrowserStoreLock` holds the name through startup or deletion, and `BrowserStorageFence` coordinates work across databases.
 
 ### Changed
 
+- The browser binding removed `RoomsBrowserArchive.erase()`, which erased only the shared archive. Use `RoomsBrowserData.erase()` before startup when the user requests a full reset of every Rooms workspace and the shared archive.
 - Each Rooms bot turn receives the running agent’s harness, requested model, and permission. `bot status` shows those settings alongside the saved configuration. Restart the bot after upgrading so it can publish its live status and pass `bot ready`.
 - Rooms reopens the last workspace in the same browser profile after the browser closes. Setup lists saved workspaces, and Settings lets you choose another. Browser embeddings must pass a boolean after the workspace ID in `new RoomsManagedApplication(id, existing, trouble, admission, server)`. Pass `true` to require an existing committed workspace. To create a separate workspace, supply a fresh ID and `false`.
 - TypeScript WebSocket and WebRTC channels admit at most 256 queued messages per direction. Callers can await writes to stay within the limit. The WebSocket adapter closes a refused text message with application code 4003 and a full inbound queue with 4009.

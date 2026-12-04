@@ -11,8 +11,11 @@ export async function keepWorkspace(page: Page): Promise<void> {
 	const pinned = () => page.evaluate(() => sessionStorage.getItem("rooms.managed-tab"));
 	const prior = await pinned();
 	await page.click("#sessionBrowseWorkspaces");
+	await page.click("#workspaceChoiceSeparate");
 	await page.click("#settingsUnsavedKeep");
 	await page.waitForSelector("#settingsUnsavedTitle", { state: "detached" });
+	await page.keyboard.press("Escape");
+	await page.waitForSelector("#workspaceChoiceTitle", { state: "detached" });
 	if (!prior || await pinned() !== prior) fail("cancelling the switch changed the pinned workspace");
 }
 

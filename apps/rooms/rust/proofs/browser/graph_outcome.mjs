@@ -3,7 +3,7 @@
 export function storageWithLostAcknowledgment(path) {
 	const physical = JSON.stringify(`${path}?physical`);
 	return `
-		export { open, close, quiescent, put } from ${physical};
+		export * from ${physical};
 		import { execute as physicalExecute } from ${physical};
 		export async function execute(owner, write, step) {
 			const probe = owner.database.name === "rooms-session-graph" ? globalThis.roomsGraphOutcome : null;
