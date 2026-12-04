@@ -57,6 +57,12 @@ current pull request validation. Phase evidence is named by attempt.
 | Shared protocol, runtime, C ABI, Rust, TypeScript, or applications | All development groups |
 | Build, CI, fuzz tests, or unclassified files | Full validation |
 
+The [input graph](inputs.py) links changed paths to their consumers. Changes
+confined to the Rooms and site inputs run both focused phases. Broad changes
+run the owning groups, and an unclassified input requires full validation.
+A guide read by the install or version tests also selects infrastructure.
+The plan summary shows the matched input domains.
+
 The development baseline covers source, core, runtime, TLS, and shipped
 checks. macOS runs for development and full validation. The source, Rooms
 process, and site content routes run on Linux. The Rooms bot tests read the
