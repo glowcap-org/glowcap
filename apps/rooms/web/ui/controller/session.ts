@@ -7,6 +7,7 @@ import { createContext, useContext } from "react";
 import type { OperatorReferenceKind, OperatorResetScope } from "../../../lib/operator.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { RoomAuthorityKind } from "../../../lib/room/authority.ts";
+import type { LineAct } from "../../../lib/room/thread_line.ts";
 import type { RoomPolicy } from "../room_policy.ts";
 import type { DirId } from "../directory.ts";
 import type { DmConv, ViewerDirection } from "../conversation.ts";
@@ -77,11 +78,19 @@ export interface RoomsConversationController {
 	recoverDm(key: string): Promise<string>;
 	retry(key: string, id: number): void;
 	withdraw(key: string, id: number): void;
-	mention(who: string): void;
-	setDraft(text: string): void;
+	mention(who: string, thread?: string, conversation?: string): void;
+	/** The verbs below write the draft on screen, or with `thread` the
+	 * draft of that room thread of it, whose lines post into the thread.
+	 * `send` with `toAgent` sends a line to an agent in its session, as
+	 * written, so a leading slash is the agent's command and not the room's. */
+	setDraft(text: string, thread?: string): void;
 	useSessionDraft(key: string): void;
-	recallLastSent(): string | null;
-	send(): void;
+	recallLastSent(thread?: string): string | null;
+	send(thread?: string, toAgent?: boolean): void;
+	/** Post `act` as a line in conversation `key`, into the thread of the bot
+	 * `poster` in a room. Settles once the line is posted, and rejects with
+	 * the refusal. */
+	act(key: string, act: LineAct, thread: string | null): Promise<void>;
 	openFile(key: string, id: number): void;
 	openViewer(key: string, id: number): void;
 	stepViewer(direction: ViewerDirection): void;
@@ -205,7 +214,7 @@ export interface RoomsSessionController
 		RoomsWorkspaceController,
 		RoomsOperationsController {}
 
-const RoomsSessionContext = createContext<RoomsSessionController | null>(null);
+export const RoomsSessionContext = createContext<RoomsSessionController | null>(null);
 
 export const RoomsSessionProvider = RoomsSessionContext.Provider;
 

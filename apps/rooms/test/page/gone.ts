@@ -435,10 +435,10 @@ export async function run(
 	await tab.waitForFunction(
 		() => {
 			const status = document.getElementById("composerAvailability");
-			const text = status?.querySelector(".said-clamp");
+			const text = status?.querySelector(".clamp");
 			if (text == null || text.clientHeight === 0) return false;
 			const clipped = text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1;
-			return status?.classList.contains("said-more") === clipped;
+			return (status?.querySelector(".clamp-more") != null) === clipped;
 		},
 		undefined,
 		{ timeout: 10_000 },

@@ -20,8 +20,9 @@
 // Its own component, and its own subscription to who is typing, so a peer's
 // keystroke repaints this row and not the whole composer around it.
 
-import { Fragment } from "react";
+import { Fragment, useContext } from "react";
 import { useTypingSaid } from "./bits.tsx";
+import { ComposerScope } from "./pops.tsx";
 import { keyLabel } from "./keys.ts";
 import { Said } from "../Said.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -34,7 +35,8 @@ export function ComposerStatus(
 		unavailable: string;
 		/** What the draft is doing to the room's cap, or null while nothing. */
 		capSaid: { over: boolean; said: string } | null;
-		/** The conversation whose typers to name, or null with none open. */
+		/** The conversation whose typers to name, or null with none open or
+		 * when the field posts into a room thread, which carries no typing. */
 		convKey: string | null;
 		/** This reader's own name, which is never announced as typing. */
 		nick: string;
@@ -44,6 +46,7 @@ export function ComposerStatus(
 	},
 ) {
 	const said = useTypingSaid(convKey, nick);
+	const scope = useContext(ComposerScope);
 	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
 	// Which standing line holds its end of the row. Whether the two furniture
@@ -72,7 +75,7 @@ export function ComposerStatus(
 			    exception and why `Said` explains itself about it. */
 			}
 			<Said
-				id="composerAvailability"
+				id={"composerAvailability" + scope}
 				className={standing === "availability" ? "composer-availability show" : "composer-availability"}
 				kind="warning"
 			>
@@ -81,7 +84,7 @@ export function ComposerStatus(
 			{standing === "cap" && capSaid !== null
 				? (
 					<div
-						id="lineRoom"
+						id={"lineRoom" + scope}
 						className={capSaid.over ? "hint room-cap over" : "hint room-cap"}
 						role={capSaid.over ? "alert" : undefined}
 					>
@@ -90,7 +93,7 @@ export function ComposerStatus(
 				)
 				: standing === "hint"
 				? (
-					<div id="hint" className="hint">
+					<div id={"hint" + scope} className="hint">
 						{hint.map((item, at) => (
 							<Fragment key={item.key}>
 								{at > 0 && " · "}
@@ -109,7 +112,7 @@ export function ComposerStatus(
 								}
 								<button
 									type="button"
-									id="composerFormatting"
+									id={"composerFormatting" + scope}
 									className="hint-link"
 									onMouseDown={(event) => event.preventDefault()}
 									onClick={(event) =>
@@ -128,7 +131,7 @@ export function ComposerStatus(
 			    is answering. Mounted while empty for the same reason the line
 			    above it is. */
 			}
-			<div id="typing" className={said ? "typing show" : "typing"} aria-hidden="true">
+			<div id={"typing" + scope} className={said ? "typing show" : "typing"} aria-hidden="true">
 				{said}
 			</div>
 		</div>

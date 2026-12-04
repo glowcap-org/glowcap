@@ -12,7 +12,6 @@
 export type ComposerState = {
 	emojiOpen: boolean;
 	focused: boolean;
-	recovering: boolean;
 	caret: number;
 	picked: number;
 	dismissedAt: number | null;
@@ -24,7 +23,6 @@ export type ComposerState = {
 type ComposerAction =
 	| { kind: "tray"; open: boolean }
 	| { kind: "focused"; held: boolean }
-	| { kind: "recovering"; held: boolean }
 	| { kind: "caret"; caret: number }
 	| { kind: "pick"; picked: number }
 	| { kind: "pickStepped"; step: number; count: number }
@@ -35,7 +33,6 @@ type ComposerAction =
 export const initialComposerState: ComposerState = {
 	emojiOpen: false,
 	focused: false,
-	recovering: false,
 	caret: 0,
 	picked: 0,
 	dismissedAt: null,
@@ -48,8 +45,6 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
 			return { ...state, emojiOpen: action.open };
 		case "focused":
 			return { ...state, focused: action.held };
-		case "recovering":
-			return { ...state, recovering: action.held };
 		case "caret":
 			return { ...state, caret: action.caret };
 		case "pick":

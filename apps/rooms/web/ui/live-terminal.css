@@ -1,0 +1,133 @@
+/* A command opened over the record: what it printed, as its terminal shows
+   it, and the field a reader types into it through. The opened view around
+   it is live-opened.css. */
+
+/* ── A command's record is its terminal, edge to edge, scrolling both ways ── */
+.live-record > .live-scroll:has(> .live-terminal) {
+	padding: 0;
+	overflow: auto;
+	border-top-color: var(--rule);
+	background: var(--paper);
+}
+.live-scroll > .live-missing:has(+ .live-terminal) {
+	position: sticky;
+	left: 0;
+	margin: 0;
+	padding: 10px var(--opened-side) 0 calc(var(--opened-side) + var(--opened-voice));
+}
+.live-terminal {
+	box-sizing: border-box;
+	width: max-content;
+	min-width: 100%;
+	margin: 0;
+	padding: 10px 0 18px;
+	font-family: var(--font-mono);
+	font-size: var(--type-caption);
+	line-height: 1.5;
+	tab-size: 4;
+}
+.live-terminal[data-typing] {
+	cursor: text;
+}
+/* The field that takes keys sits unseen at the foot of what shows, so an
+   input method opens its window there and Tab scrolls to the latest rows.
+   Its 16px type keeps a phone from zooming in on focus. */
+.live-type {
+	position: sticky;
+	left: 0;
+	bottom: 0;
+	display: block;
+	box-sizing: border-box;
+	width: 1px;
+	height: 1px;
+	margin: -1px 0 0;
+	padding: 0;
+	border: 0;
+	overflow: hidden;
+	resize: none;
+	opacity: 0;
+	/* Not chrome type: a phone zooms in on a focused field set smaller than
+	   sixteen pixels, and nothing in this one is ever seen. */
+	font-size: 16px;
+}
+/* The terminal is as wide as its longest row, so the ring that says it
+   takes keys frames the region that shows it, however focus arrived. */
+.live-scroll:has(> .live-type:focus) {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-inset);
+}
+/* Why the terminal did not take what was typed, under what it printed. */
+.live-terminal ~ .live-refused {
+	position: sticky;
+	left: 0;
+	margin: 0;
+	padding: 0 var(--opened-side) 10px calc(var(--opened-side) + var(--opened-voice));
+}
+.live-terminal-row {
+	display: block;
+	box-sizing: border-box;
+	/* A row that printed nothing is still a row. */
+	min-height: 1.5em;
+	padding-inline: calc(var(--opened-side) + var(--opened-voice)) var(--opened-side);
+	white-space: pre;
+}
+.live-terminal [data-marks~="bold"] {
+	font-weight: 600;
+}
+.live-terminal [data-marks~="dim"] {
+	opacity: 0.6;
+}
+.live-terminal [data-marks~="italic"] {
+	font-style: italic;
+}
+.live-terminal [data-marks~="underline"] {
+	text-decoration-line: underline;
+}
+.live-terminal [data-marks~="struck"] {
+	text-decoration-line: line-through;
+}
+.live-terminal [data-marks~="underline"][data-marks~="struck"] {
+	text-decoration-line: underline line-through;
+}
+/* The sixteen colors a command names by number, chosen to read on the
+   page's paper in both faces. White is a dark gray on cream, because text a
+   command prints in white is meant to be read. Every other color a command
+   chooses is its own. */
+.live-terminal {
+	--terminal-0: #3b302a;
+	--terminal-1: #a6372b;
+	--terminal-2: #26684c;
+	--terminal-3: #785800;
+	--terminal-4: #2f5e98;
+	--terminal-5: #834685;
+	--terminal-6: #1a666c;
+	--terminal-7: #6e635b;
+	--terminal-8: #70665d;
+	--terminal-9: #b44034;
+	--terminal-10: #2a7452;
+	--terminal-11: #836200;
+	--terminal-12: #3668aa;
+	--terminal-13: #914f94;
+	--terminal-14: #1e7277;
+	--terminal-15: #4f453e;
+}
+@supports (color: light-dark(#000, #fff)) {
+	.live-terminal {
+		--terminal-0: light-dark(#3b302a, #8c827c);
+		--terminal-1: light-dark(#a6372b, #e07a5f);
+		--terminal-2: light-dark(#26684c, #6cc59b);
+		--terminal-3: light-dark(#785800, #f0b429);
+		--terminal-4: light-dark(#2f5e98, #7aa7e8);
+		--terminal-5: light-dark(#834685, #d08fd2);
+		--terminal-6: light-dark(#1a666c, #5fc4c9);
+		--terminal-7: light-dark(#6e635b, #d9cfc5);
+		--terminal-8: light-dark(#70665d, #a49991);
+		--terminal-9: light-dark(#b44034, #f2937a);
+		--terminal-10: light-dark(#2a7452, #8ad8b2);
+		--terminal-11: light-dark(#836200, #f7c95a);
+		--terminal-12: light-dark(#3668aa, #9cc0f2);
+		--terminal-13: light-dark(#914f94, #e0aee2);
+		--terminal-14: light-dark(#1e7277, #86d9dd);
+		--terminal-15: light-dark(#4f453e, #f5efe8);
+	}
+}

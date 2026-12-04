@@ -102,7 +102,7 @@ function controlText(node: ReactNode): string {
 export function ControlProgress({ active, label }: { active: boolean; label: ReactNode }) {
 	return createElement(
 		"span",
-		{ className: "control-progress", role: "status", "aria-atomic": true },
+		{ className: "unseen", role: "status", "aria-atomic": true },
 		active ? controlInProgress(controlText(label)) : "",
 	);
 }

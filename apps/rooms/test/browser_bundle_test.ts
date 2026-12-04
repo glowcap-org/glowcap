@@ -6,10 +6,13 @@
 // modules it statically imports is boot: the opening screen covers that, the
 // wasm runtime, and the next named chunk. A returning visit then loads
 // `established-*` (the session shell). The generated Rust application glue loads
-// with the Wasm artifact after the opening screen. Session choice, Operations, each pane,
-// the directory's operator and inspect halves, and the parts catalog stay off
-// that path until the control that opens them. Gzip is summed per chunk, so a
-// split graph compresses a little less than the same bytes in one file.
+// with the Wasm artifact after the opening screen. Session choice, Settings panels, Operations,
+// each pane, the directory's operator and inspect halves, a live object's opened
+// view, and the parts catalog stay off that path until the control that opens
+// them. A direct line's reconnect waits for a direct conversation, and the
+// views of a line's live objects wait for the first line that links one. Gzip is
+// summed per chunk, so a split graph compresses a little less than the same
+// bytes in one file.
 
 import { ROOT, WEB } from "./support/paths.ts";
 import { bundleGraph, closure } from "./support/bundle_graph.ts";
@@ -29,6 +32,11 @@ const NAMED_CHUNKS = [
 	"Trace-",
 	"Operator-",
 	"Diagnostics-",
+	"LiveOpened-",
+	"DirectReconnect-",
+	"LiveLine-",
+	"Holdings-",
+	"Session-",
 ] as const;
 
 /** Payload ceilings protect the two waits visible on an ordinary visit: boot
@@ -40,7 +48,7 @@ const MAX_BOOT_MINIFIED_BYTES = 826_000;
 const MAX_BOOT_GZIP_BYTES = 265_000;
 const MAX_RETURNING_MINIFIED_BYTES = 1_148_000;
 const MAX_RETURNING_GZIP_BYTES = 370_000;
-const MAX_KITCHEN_BUNDLE_BYTES = 25_000;
+const MAX_KITCHEN_BUNDLE_BYTES = 31_000;
 const MAX_OPS_BUNDLE_BYTES = 8_000;
 const MAX_SESSION_SETUP_BYTES = 8_000;
 const MAX_OPERATOR_PANE_BYTES = 26_000;
@@ -163,6 +171,9 @@ for (const compiler of ["configured", "deno"] as const) {
 			const established = [...files.keys()].find((name) => name.startsWith("established-"));
 			if (established == null) throw new Error("the Rooms browser bundle produced no established chunk");
 			const returning = new Set([...boot, ...closure(established, graph)]);
+			if ([...returning].some((name) => name.startsWith("Holdings-") || name.startsWith("Session-"))) {
+				throw new Error("the returning session graph includes a deferred Settings panel");
+			}
 			const bootSize = await graphBytes(boot, files);
 			if (bootSize.minified > MAX_BOOT_MINIFIED_BYTES) {
 				throw new Error(`the boot graph is ${bootSize.minified} bytes; budget ${MAX_BOOT_MINIFIED_BYTES}`);

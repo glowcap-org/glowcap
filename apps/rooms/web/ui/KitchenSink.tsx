@@ -20,6 +20,7 @@ import { Said } from "./Said.tsx";
 import { Switch } from "./Switch.tsx";
 import { PHASE_SAID } from "./text.ts";
 import { KitchenAnswers } from "./KitchenAnswers.tsx";
+import { KitchenLive } from "./KitchenLive.tsx";
 import { Row, Sample } from "./KitchenSample.tsx";
 import { Checkbox } from "./Checkbox.tsx";
 import { Input } from "./Input.tsx";
@@ -405,6 +406,7 @@ export function KitchenSink() {
 				</div>
 			</Sample>
 			<KitchenAnswers />
+			<KitchenLive />
 		</div>
 	);
 }

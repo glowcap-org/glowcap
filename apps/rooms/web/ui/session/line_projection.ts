@@ -1,10 +1,10 @@
 import { invariant } from "../../../lib/invariant.ts";
-import type { ArchiveCoordinates } from "../../../lib/archive/protocol.ts";
+import type { ArchiveCoordinates, LineLink } from "../../../lib/archive/protocol.ts";
 import { PresenceNarration } from "./presence_narration.ts";
 import type { Presence } from "../../../lib/room/presence.ts";
 import type { RoomFacts } from "../../../lib/room/message.ts";
-import type { FileDescription } from "./attached_files.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
+import type { FileDescription } from "./attached_files.ts";
 export interface PresentedLine<F extends FileDescription = FileDescription> {
 	conversationId: string;
 	operation?: string;
@@ -23,18 +23,24 @@ export interface PresentedLine<F extends FileDescription = FileDescription> {
 	presenceMoment?: true;
 	facts?: RoomFacts;
 	previewUrls: string[];
+	/** What the session said the line links. The page keeps it as told. */
+	links: readonly LineLink[];
+	/** Where the room said the line, when it said a thread. */
 	place?: LinePlace;
+	/** The act the line performs in its thread. */
 	act?: LineAct;
+	/** A direct line's number in its author's workspace. */
 	number?: number;
 	attachments: F[];
 }
 // Projection of live attached-session lines into the presentation store.
 
 import * as store from "../store.ts";
+import { keptLinks } from "../conversation.ts";
 import { sameArchiveCoordinates } from "../../../lib/archive/coordinates.ts";
 import { lineNotShowable } from "../text.ts";
 import { maybeNotify } from "../notify.ts";
-import { isStateOnlyRoomEvent } from "../room_event.ts";
+import { hasWords, isStateOnlyRoomEvent } from "../room_event.ts";
 import { applicationModule } from "../application.ts";
 import type { PresenceDescription } from "../../../lib/text/admission.ts";
 import { applyTyping } from "../typing.ts";
@@ -132,8 +138,8 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 		// the line can be shown. No separate stop follows it. A replayed line
 		// says nothing about now.
 		if (event.change === "said" || (!event.system && event.change == null)) {
-			// An accepted send can update an earlier optimistic bubble. Its
-			// position in activity still separates two presence moments.
+			// A line visible in the main log separates its presence notices,
+			// even when it updates an earlier optimistic bubble.
 			if (!outOfMain(event.place)) this.endPresenceMoment(key);
 			if (event.change === "said" && !event.replayed) applyTyping(this.#page, key, event.from, false);
 		}
@@ -203,6 +209,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 						text: event.text,
 						edited: true,
 						previewUrls: event.previewUrls.length === 0 ? undefined : event.previewUrls,
+						links: keptLinks(event.links),
 					});
 				}
 				this.#releaseIncoming(event);
@@ -221,6 +228,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 						pendingEdit: undefined,
 						editFailure: undefined,
 						previewUrls: undefined,
+						links: undefined,
 					});
 				}
 				this.#releaseIncoming(event);
@@ -236,6 +244,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				store.updateItem(projection, key, disposition.named.id, {
 					text: event.text,
 					previewUrls: event.previewUrls.length === 0 ? undefined : event.previewUrls,
+					links: keptLinks(event.links),
 					attachments: attachments.length === 0 ? undefined : attachments,
 				});
 				this.#openArrivingImages(key, event, mine, attachments);
@@ -285,6 +294,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				// confirmation settles authority and send state, but must not
 				// regroup or remount the bubble by replacing its local time.
 				const { named, correlated } = disposition;
+				const first = this.#givesFirstWords(event, named);
 				store.updateItem(projection, key, named.id, {
 					text: event.text,
 					...(named.state == null && named.lineId == null && correlated == null ? { at: event.at } : {}),
@@ -294,13 +304,17 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 					...(event.lineId == null ? {} : { order: event.lineId, lineId: event.lineId }),
 					...(event.editable ? { held: true } : {}),
 					previewUrls: event.previewUrls,
+					links: keptLinks(event.links),
+					...(event.number == null ? {} : { number: event.number }),
 				});
+				if (first) this.#notifyArrival(conversation, mine, event);
 				this.#releaseIncoming(event);
 				return;
 			}
 			case "replaced": {
 				const { named, correlated } = disposition;
 				const attachments = this.#holdIncoming(event, conversation.dir);
+				const first = this.#givesFirstWords(event, named);
 				if (attachments.length > 0) this.#files?.release(named.attachments ?? []);
 				store.updateItem(projection, key, named.id, {
 					text: event.text,
@@ -313,8 +327,10 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 					...(event.editable ? { held: true } : {}),
 					...(attachments.length === 0 ? {} : { attachments }),
 					previewUrls: event.previewUrls,
+					links: keptLinks(event.links),
 				});
 				this.#openArrivingImages(key, event, mine, attachments);
+				if (first) this.#notifyArrival(conversation, mine, event);
 				return;
 			}
 			case "arrived": {
@@ -336,16 +352,13 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 					...(event.lineId == null ? {} : { lineId: event.lineId }),
 					...(event.editable ? { held: true } : {}),
 					...(event.previewUrls.length === 0 ? {} : { previewUrls: event.previewUrls }),
+					...(event.links.length === 0 ? {} : { links: event.links }),
 					...(event.place == null ? {} : { place: event.place }),
 					...(event.act == null ? {} : { act: event.act }),
 					...(event.number == null ? {} : { number: event.number }),
 				});
 				this.#openArrivingImages(key, event, mine, attachments);
-				if (
-					!outOfMain(event.place) && conversation.type === "dm" && !mine && !event.replayed &&
-					projection.get().activeKey !== key &&
-					!silencedFrom(event.from, false, projection.get().ignored)
-				) maybeNotify(projection, event.from, event.text || event.attachments[0]?.name || "sent a file");
+				if (hasWords(event.text, event.attachments)) this.#notifyArrival(conversation, mine, event);
 				return;
 			}
 			default: {
@@ -356,6 +369,25 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				invariant(false, `unhandled line disposition: ${String(unhandled)}`);
 			}
 		}
+	}
+
+	/** Whether `event` is the said event that gives a shown line, posted with
+	 * links alone, its first words. It reaches a reader as an arrival does. */
+	#givesFirstWords(event: PresentedLine<F>, named: ChatItem): boolean {
+		return event.change === "said" && hasWords(event.text, event.attachments) &&
+			!hasWords(named.text, named.attachments ?? []);
+	}
+
+	/** Tell the person a direct line arrived, when the page is not showing it. */
+	#notifyArrival(conversation: Conv, mine: boolean, event: PresentedLine<F>): void {
+		const projection = this.#page.projection;
+		const key = conversation.key;
+		// A thread's line is not a message to the person, so it announces nothing.
+		if (outOfMain(event.place)) return;
+		if (
+			conversation.type === "dm" && !mine && !event.replayed && projection.get().activeKey !== key &&
+			!silencedFrom(event.from, false, projection.get().ignored)
+		) maybeNotify(projection, event.from, event.text || event.attachments[0]?.name || "sent a file");
 	}
 
 	#holdIncoming(event: PresentedLine<F>, directory: DirId): AttachmentView[] {

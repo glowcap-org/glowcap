@@ -198,6 +198,8 @@
 #dmList .room-leave {
 	grid-area: 1 / 1;
 	justify-self: end;
+	width: var(--mark-hit);
+	height: var(--mark-hit);
 	align-self: center;
 	margin-right: var(--mark-inset);
 	opacity: 0;

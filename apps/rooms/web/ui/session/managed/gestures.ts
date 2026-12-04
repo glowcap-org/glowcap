@@ -59,6 +59,7 @@ export const GESTURES = {
 	closeDirect: indicate("conversation"),
 	setDirectoryStanding: optimistic("directory"),
 	setRoomProfile: indicate("conversation"),
+	declareBot: indicate("conversation"),
 	setRoomStanding: optimistic("conversation"),
 	setRoomAudience: indicate("conversation"),
 	setEffectiveStanding: optimistic("conversation"),

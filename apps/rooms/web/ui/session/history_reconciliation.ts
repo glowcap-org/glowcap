@@ -4,15 +4,17 @@
 // withdrawal, and file shape without replacing unchanged file custody.
 
 import * as store from "../store.ts";
+import { filingOf } from "../../../lib/archive/record_filing.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/protocol.ts";
 import {
 	adoptableArchiveDigests,
 	archivedAttachmentsMatch,
 	archivedAttachmentViews,
+	archivedLinksMatch,
 	archivedPreviewsMatch,
 } from "../archive_content.ts";
 import { fetchesOnArrival } from "../media.ts";
-import { type Item, silencedFrom } from "../conversation.ts";
+import { type Item, keptLinks, silencedFrom } from "../conversation.ts";
 import type { RoomsPageContext } from "../page.ts";
 import type { AttachedSessionFiles, FileDescription, HeldFile } from "./attached_files.ts";
 
@@ -39,6 +41,8 @@ export function reconcileAttachedHistory(
 		order: record.order,
 		edited: record.state === "edited",
 		previewUrls: record.previewUrls,
+		links: record.links,
+		...filingOf(record),
 		attachments: files == null
 			? archivedAttachmentViews(record.attachments).map((attachment) =>
 				store.attachmentView(page.projection, attachment)
@@ -68,6 +72,7 @@ export function reconcileAttachedHistory(
 					text: "",
 					withdrawn: true,
 					previewUrls: undefined,
+					links: undefined,
 					attachments: undefined,
 				});
 			} else if (current != null && current.at !== record.at) {
@@ -93,6 +98,7 @@ export function reconcileAttachedHistory(
 			!attachmentsChanged && current.from === record.from && current.mine === record.mine &&
 			current.at === record.at && current.order === record.order && current.text === record.text &&
 			archivedPreviewsMatch(current.previewUrls, record.previewUrls) &&
+			archivedLinksMatch(current.links, record.links) &&
 			(current.edited === true) === (record.state === "edited") && current.withdrawn !== true
 		) continue;
 		const line = attachmentsChanged ? materialize(record) : null;
@@ -106,6 +112,7 @@ export function reconcileAttachedHistory(
 			edited: record.state === "edited",
 			withdrawn: false,
 			previewUrls: record.previewUrls.length === 0 ? undefined : record.previewUrls,
+			links: keptLinks(record.links),
 			...(line == null ? {} : { attachments: line.attachments.length === 0 ? undefined : line.attachments }),
 		});
 		if (line !== null) openLine(line);

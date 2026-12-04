@@ -1,0 +1,185 @@
+/* What a step holds in the opened view, drawn by the form of its body:
+   prose, a change to a file, exact text, a tool use, a checklist, and a
+   request. The step around it is live-opened.css. */
+
+.live-aside {
+	margin: 0;
+	color: var(--ink-soft);
+	font-size: var(--type-caption);
+}
+.live-text {
+	font-size: var(--type-caption);
+	overflow-wrap: anywhere;
+}
+.live-text > :first-child {
+	margin-top: 0;
+}
+.live-text > :last-child {
+	margin-bottom: 0;
+}
+.live-path {
+	margin: 0 0 var(--gap-line);
+	color: var(--ink-soft);
+	font-family: var(--font-mono);
+	font-size: var(--type-fine);
+	overflow-wrap: anywhere;
+}
+/* A diff and data stand in the page's well, and scroll inside it past a
+   screen's worth, so one long step does not push the record away. A line
+   longer than the well wraps where it ends, and a copy keeps it whole. */
+.live-diff pre,
+.live-data,
+.live-text .code-block {
+	max-height: 16rem;
+	padding: 0.5rem 0.65rem;
+	overflow: auto;
+	border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+	border-radius: var(--radius-chip);
+	background: color-mix(in srgb, var(--ink) 3%, transparent);
+	font-family: var(--font-mono);
+	font-size: var(--type-fine);
+	line-height: 1.5;
+	tab-size: 4;
+}
+.live-diff pre {
+	margin: 0;
+	padding-inline: 0;
+}
+.live-diff pre > span {
+	display: block;
+	padding-inline: calc(0.65rem + 1.5ch) 0.65rem;
+	text-indent: -1.5ch;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+/* A change's sign stands in a gutter of its own, which a copy leaves out,
+   and the line's wrapped rest stands clear of it. */
+.live-diff pre > span::before {
+	display: inline-block;
+	width: 1.5ch;
+	text-indent: 0;
+	color: var(--ink-soft);
+	content: " ";
+}
+.live-diff [data-sign="add"]::before {
+	content: "+";
+}
+.live-diff [data-sign="remove"]::before {
+	content: "\2212";
+}
+.live-diff [data-sign="hunk"]::before,
+.live-diff [data-sign="note"]::before {
+	content: none;
+}
+.live-diff [data-sign="note"] {
+	color: var(--ink-soft);
+	font-family: var(--font-sans);
+	white-space: pre-wrap;
+}
+.live-diff [data-sign="add"] {
+	background: color-mix(in srgb, var(--ok) 16%, transparent);
+}
+.live-diff [data-sign="remove"] {
+	background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.live-diff [data-sign="hunk"] {
+	color: var(--ink-soft);
+}
+.live-data {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+/* A tool use: what it was given in the step's own type, then what it gave
+   back in the well. */
+.live-exchange {
+	display: grid;
+	gap: var(--gap-line);
+}
+.live-input {
+	margin: 0;
+	color: var(--ink-soft);
+	font-family: var(--font-mono);
+	font-size: var(--type-fine);
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.live-text .code-block {
+	margin: 6px 0;
+	white-space: pre;
+}
+.live-exchange > .live-data {
+	margin: 0;
+}
+.live-items {
+	display: grid;
+	gap: var(--gap-hair);
+	font-size: var(--type-caption);
+}
+.live-items li {
+	display: grid;
+	grid-template-columns: var(--progress-ring) minmax(0, 1fr);
+	column-gap: var(--gap-row);
+	align-items: center;
+	min-height: 22px;
+}
+/* A request this reader can answer wears the accent, the page's one colour
+   for what asks something of you, as its session's chip does. It is a box
+   like the step's others, from the label axis with its words inset as
+   theirs are (live-opened.css). */
+.live-request {
+	display: grid;
+	gap: var(--gap-tight);
+	padding: var(--gap-row) 0.65rem;
+	border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+	border-radius: var(--radius-well);
+	background: color-mix(in srgb, var(--accent) 9%, var(--paper-raised));
+	font-size: var(--type-caption);
+}
+.live-request p {
+	margin: 0;
+}
+.live-choices {
+	display: grid;
+	gap: var(--gap-hair);
+	padding-left: 1.1em;
+	list-style: disc;
+	color: var(--ink-soft);
+}
+.live-request-acts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--gap-tight);
+}
+/* On the request's wash a choice stands on the card's paper, so it reads
+   as a control in both themes and not as words. */
+.live-request-acts > .button[data-variant="quiet"]:not(:hover, :focus-visible) {
+	border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
+	background: var(--paper-raised);
+	color: var(--ink);
+}
+/* Declining is the way out, not an answer, so it stays quieter than every
+   choice beside it, and stands a little apart from them. */
+.live-request-acts > .live-act {
+	color: var(--ink-soft);
+	font-size: var(--type-caption);
+	font-weight: 400;
+}
+.live-request-acts[role="group"] > .live-act {
+	margin-inline-start: var(--gap-line);
+}
+.live-request-acts > .live-act:is(:hover, :focus-visible) {
+	color: var(--ink);
+}
+.live-request-written {
+	display: flex;
+	gap: var(--gap-tight);
+}
+.live-request-written > .field {
+	flex: 1;
+	min-width: 0;
+}
+.live-answer .live-label {
+	margin-right: var(--gap-line);
+}

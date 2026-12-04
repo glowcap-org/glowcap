@@ -33,11 +33,21 @@ export async function provePrivateBotInvitation(
 		await Deno.writeTextFile(link, botLink, { mode: 0o600 });
 		// Only the model is scripted. The installed bot still has to attach,
 		// receive the mention and deliver the final answer with its own grant.
+		// The script speaks the harness's stream for a turn that can be said
+		// more: it says it started the message it was sent, answers, and reads
+		// until its input closes.
 		const answer = "Private handoff confirmed.";
 		const result = JSON.stringify({ type: "result", subtype: "success", is_error: false, result: answer });
-		await Deno.writeTextFile(state + "/claude", `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '${result}'\n`, {
-			mode: 0o700,
-		});
+		const script = [
+			"#!/bin/sh",
+			"read -r message",
+			`id=$(printf '%s' "$message" | sed -n 's/.*"uuid":"\\([^"]*\\)".*/\\1/p')`,
+			`printf '{"type":"command_lifecycle","command_uuid":"%s","state":"started"}\\n' "$id"`,
+			`printf '%s\\n' '${result}'`,
+			"cat >/dev/null",
+			"",
+		].join("\n");
+		await Deno.writeTextFile(state + "/claude", script, { mode: 0o700 });
 		// This turn posts only its final answer. Any attempted shell action fails.
 		const action = state + "/glowcap";
 		await Deno.writeTextFile(action, "#!/bin/sh\nexit 1\n", { mode: 0o700 });

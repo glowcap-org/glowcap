@@ -35,6 +35,11 @@ interface ModalCoordinator {
 	readonly nextOpener: RefObject<HTMLElement | null>;
 	readonly deferredFocus: RefObject<HTMLElement | null>;
 	openFrom(opener: HTMLElement, open: () => void): void;
+	/** A layer that left while open hands on the control that opened it, so
+	 * the layer drawn in its place in the same commit (a lazy card replacing
+	 * the card that said it was loading) returns focus there too. An opener
+	 * already asked for wins, and one no layer takes lapses after the commit. */
+	handOn(opener: HTMLElement): void;
 	push(layer: HTMLDialogElement): void;
 	drop(layer: HTMLDialogElement): void;
 	top(): HTMLDialogElement | null;
@@ -49,23 +54,15 @@ function useModalCoordinator(): ModalCoordinator {
 	return coordinator;
 }
 
-/** One modal/focus owner per rendered Rooms application. Native dialogs are a
- * stack by show order, which is runtime state rather than DOM order. */
-export function ModalProvider({ children }: { children: ReactNode }) {
-	const nextOpener = useRef<HTMLElement | null>(null);
-	const deferredFocus = useRef<HTMLElement | null>(null);
-	const stack = useRef<HTMLDialogElement[]>([]);
-	const listeners = useRef(new Set<() => void>());
-	const changed = useCallback(() => listeners.current.forEach((listener) => listener()), []);
-	const top = useCallback(() => {
-		while (stack.current.length > 0) {
-			const layer = stack.current[stack.current.length - 1];
-			if (layer?.isConnected && layer.open && !layer.inert) return layer;
-			stack.current.pop();
-		}
-		return null;
-	}, []);
-	const coordinator = useMemo<ModalCoordinator>(() => ({
+/** The modal/focus owner of one rendered Rooms application. Native dialogs
+ * are a stack by show order, which is runtime state rather than DOM order. */
+export function modalCoordinator(): ModalCoordinator & { clear(): void } {
+	const nextOpener: { current: HTMLElement | null } = { current: null };
+	const deferredFocus: { current: HTMLElement | null } = { current: null };
+	const stack: HTMLDialogElement[] = [];
+	const listeners = new Set<() => void>();
+	const changed = () => listeners.forEach((listener) => listener());
+	return {
 		nextOpener,
 		deferredFocus,
 		openFrom: (opener, open) => {
@@ -77,29 +74,49 @@ export function ModalProvider({ children }: { children: ReactNode }) {
 				throw error;
 			}
 		},
+		handOn: (opener) => {
+			if (nextOpener.current != null || !opener.isConnected) return;
+			nextOpener.current = opener;
+			queueMicrotask(() => {
+				if (nextOpener.current === opener) nextOpener.current = null;
+			});
+		},
 		push: (layer) => {
-			const prior = stack.current.indexOf(layer);
-			if (prior >= 0) stack.current.splice(prior, 1);
-			stack.current.push(layer);
+			const prior = stack.indexOf(layer);
+			if (prior >= 0) stack.splice(prior, 1);
+			stack.push(layer);
 			changed();
 		},
 		drop: (layer) => {
-			const prior = stack.current.indexOf(layer);
-			if (prior >= 0) stack.current.splice(prior, 1);
+			const prior = stack.indexOf(layer);
+			if (prior >= 0) stack.splice(prior, 1);
 			changed();
 		},
-		top,
-		subscribe: (listener) => {
-			listeners.current.add(listener);
-			return () => listeners.current.delete(listener);
+		top: () => {
+			while (stack.length > 0) {
+				const layer = stack[stack.length - 1];
+				if (layer?.isConnected && layer.open && !layer.inert) return layer;
+				stack.pop();
+			}
+			return null;
 		},
-	}), [changed, top]);
-	useEffect(() => () => {
-		nextOpener.current = null;
-		deferredFocus.current = null;
-		stack.current.length = 0;
-		listeners.current.clear();
-	}, []);
+		subscribe: (listener) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		clear: () => {
+			nextOpener.current = null;
+			deferredFocus.current = null;
+			stack.length = 0;
+			listeners.clear();
+		},
+	};
+}
+
+/** One modal coordinator per rendered Rooms application. */
+export function ModalProvider({ children }: { children: ReactNode }) {
+	const coordinator = useMemo(modalCoordinator, []);
+	useEffect(() => () => coordinator.clear(), [coordinator]);
 	return createElement(ModalContext.Provider, { value: coordinator }, children);
 }
 
@@ -111,6 +128,14 @@ export function useOpenModal(): ModalCoordinator["openFrom"] {
 export function useTopModalLayer(): HTMLDialogElement | null {
 	const coordinator = useModalCoordinator();
 	return useSyncExternalStore(coordinator.subscribe, coordinator.top, () => null);
+}
+
+const unchanging = () => () => {};
+
+/** The end of the document, where a card drawn over the page is placed, or
+ * null in a render with no document, which draws the card in place. */
+export function usePageEnd(): HTMLElement | null {
+	return useSyncExternalStore(unchanging, () => document.body, () => null);
 }
 
 /** Keep a modal's tree mounted through its close transition. `retain` keeps it
@@ -141,10 +166,19 @@ export function useModalDialog(
 	const exitedRef = useRef(onExited);
 	exitedRef.current = onExited;
 	const openerRef = useRef<HTMLElement | null>(null);
-	// The section the opener stood in, for when the card's own act removed the
-	// opener (forgetting a room takes its row away): focus stays near where the
-	// reader was rather than falling to the page.
-	const fallbackRef = useRef<HTMLElement | null>(null);
+	// The section and the card the opener stood in, nearest first, for when the
+	// opener left while the card was open (forgetting a room takes its row
+	// away, a command that ends leaves the list it was opened from): focus
+	// stays near where the reader was rather than falling to the page. A
+	// section the leaving took out of view is passed over for the card.
+	const fallbackRef = useRef<readonly HTMLElement[]>([]);
+	// A layer that leaves the tree while open, as a loading card does when the
+	// card it stood for arrives, hands its opener on. One that closed first
+	// already gave focus back and holds none.
+	useLayoutEffect(() => () => {
+		const opener = openerRef.current;
+		if (opener != null) coordinator.handOn(opener);
+	}, [coordinator]);
 
 	useLayoutEffect(() => {
 		const layer = dialog.current;
@@ -159,7 +193,10 @@ export function useModalDialog(
 					coordinator.nextOpener.current = null;
 					openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 				}
-				fallbackRef.current = openerRef.current?.closest("section") ?? null;
+				const opener = openerRef.current;
+				fallbackRef.current = [opener?.closest("section"), opener?.closest("dialog")].filter(
+					(place): place is HTMLElement => place != null,
+				);
 			}
 			const cancel = (event: Event) => {
 				event.preventDefault();
@@ -212,15 +249,13 @@ export function useModalDialog(
 			// A replacement for the same control can outlive its element. A
 			// deferred picture becomes an image while its viewer is open.
 			const replacement = opener?.id ? document.getElementById(opener.id) : null;
-			const fallback = fallbackRef.current;
+			const fallback = fallbackRef.current.find((place) => place.isConnected && place.checkVisibility());
 			openerRef.current = null;
-			fallbackRef.current = null;
+			fallbackRef.current = [];
 			const current = opener?.isConnected ? opener : replacement;
-			const target = current != null && !current.matches(":disabled")
-				? current
-				: fallback?.isConnected
-				? fallback
-				: null;
+			// The underlying dialog may still be closed. Keep its opener so
+			// deferred focus can restore it when that dialog returns.
+			const target = current != null && !current.matches(":disabled") ? current : fallback;
 			if (target == null) return;
 			if (target === fallback && !target.hasAttribute("tabindex")) target.tabIndex = -1;
 			target.focus();

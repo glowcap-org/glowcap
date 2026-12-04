@@ -189,6 +189,12 @@ export function lineMentionsOf(from: string, text: string, own: string): string 
 	return applicationModule().lineMentions(from, text, own);
 }
 
+/** A terminal's state as the page draws it, or nothing for a state the
+ * terminal kind does not hold. */
+export function terminalDrawingOf(state: string): string | undefined {
+	return applicationModule().terminalDrawing(state);
+}
+
 export function openGraphTargets(text: string): string {
 	return applicationModule().openGraphTargets(text);
 }

@@ -34,6 +34,7 @@ export async function provePhoneSettingsTabs(page: Page): Promise<void> {
 export async function proveSessionActsLieAsEntries(page: Page): Promise<void> {
 	const shown = await page.evaluate(() => document.querySelector('.tabs .tab[aria-selected="true"]')?.id ?? null);
 	await page.click("#sessionTab");
+	await page.locator('#sessionPanel [aria-labelledby="currentSessionLegend"] > .entries').waitFor();
 	const shape = await page.evaluate(() => {
 		const list = document.querySelector<HTMLElement>('[aria-labelledby="currentSessionLegend"] > .entries');
 		const moves = document.querySelector<HTMLElement>(".session-moves .entries");
@@ -83,9 +84,15 @@ export async function proveSessionActsLieAsEntries(page: Page): Promise<void> {
 export async function proveActionRowsStayShort(page: Page): Promise<void> {
 	const shown = await page.evaluate(() => document.querySelector('.tabs .tab[aria-selected="true"]')?.id ?? null);
 	const crowded: string[] = [];
-	for (const id of ["sessionTab", "holdingsTab", "connectionTab"]) {
+	const panels = [
+		["sessionTab", "#currentSessionLegend"],
+		["holdingsTab", "#liveHoldingsLegend"],
+		["connectionTab", "#connectionPanel"],
+	];
+	for (const [id, ready] of panels) {
 		if (await page.$(`#${id}`) == null) continue;
 		await page.click(`#${id}`);
+		await page.locator(ready).waitFor();
 		crowded.push(
 			...await page.evaluate(() =>
 				[...document.querySelectorAll<HTMLElement>('dialog[open] [role="tabpanel"]:not([hidden]) .actions')]

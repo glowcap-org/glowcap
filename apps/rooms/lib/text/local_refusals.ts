@@ -143,6 +143,10 @@ export const LOCAL_REFUSALS = {
 		summary: "This conversation is no longer in the session. Pick another from the sidebar.",
 		retry: "never",
 	},
+	"thread-not-open": {
+		summary: "The bot has not opened its thread in this room yet. Try again once it answers here.",
+		retry: "after-state-change",
+	},
 	"message-gone": {
 		summary: "This message is no longer waiting to send, so there is nothing to change.",
 		retry: "never",
@@ -451,6 +455,7 @@ export const LOCAL_REFUSALS = {
 		summary: "An earlier edit to this message hasn't finished. Finish it before changing the text again.",
 		retry: "after-state-change",
 	},
+	"live-control-unheld": { summary: "The live update paused before that was sent. Try again.", retry: "soon" },
 } as const satisfies Record<string, { summary: string; retry: RoomsFailureRetry }>;
 
 export type LocalRefusalKey = keyof typeof LOCAL_REFUSALS;

@@ -115,6 +115,17 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 		);
 	}
 
+	// With no conversation the composer's band still rests at the end of the
+	// column it would end, not across the top of the card.
+	const band = await tab.evaluate(() =>
+		[".stream > .scroll-foot", ".stream"].map((part) =>
+			document.querySelector(part)?.getBoundingClientRect().bottom
+		)
+	);
+	if (band[0] == null || band[1] == null || Math.abs(band[0] - band[1]) > 1) {
+		fail(`the composer's band stands at ${band[0]} over the join card, not at its column's end ${band[1]}`);
+	}
+
 	// The screen is the peer's to end, not the bundle's: it stays up until the
 	// session has come back, so by the time it goes the room list behind it is
 	// the real one. Ended, it leaves the document entirely.

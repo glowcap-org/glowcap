@@ -1,0 +1,450 @@
+/* A live object a line points at, and the marks every view of one shares.
+   The opened view is live-opened.css. Inside a line a live object is the
+   same family of object as a link preview: the page's paper, a hairline,
+   the card radius, caption type, and no shadow or fill to say "card". It is
+   told apart by what it holds: one line that says what it is and how it
+   stands. Nothing here is red or amber except the one mark that says a step
+   failed, and that mark has its own shape. */
+.live-lines {
+	display: grid;
+	gap: var(--gap-tight);
+	margin: var(--gap-tight) 0 0;
+}
+.live-lines[data-wordless] {
+	margin-top: 0;
+}
+/* The card stands one distance under whatever the line's words end in. A
+   paragraph's own room after it would add to that distance, and the turn's
+   words below, which end in the same paragraph, have none. */
+.bubble > :has(+ .live-lines) {
+	margin-bottom: 0;
+}
+.live-line {
+	/* How wide a card asks what holds it to be, up to the room there is: room
+	   for a step's label and name beside the longest words of how a turn
+	   stands, "Waiting for" a member "to answer", all of them whole. */
+	--live-measure: 28rem;
+	min-width: 0;
+}
+/* A card's own words ask for no width: they change as the work goes on, and
+   what holds the card must not change width with them. This line of no
+   height asks instead, so the card is its measure in a line with nothing
+   wider, and as wide as the line's words otherwise. */
+.live-line::before {
+	content: "";
+	display: block;
+	width: var(--live-measure);
+	max-width: 100%;
+}
+
+.live-card {
+	/* Every line of a card is this tall: its head and a note. */
+	--live-line: 1.25rem;
+	--live-side: 0.625rem;
+	/* The card layers its words over the button that opens it, and those
+	   layers stay inside the card: the composer floats over the log, and
+	   nothing in a row may draw over it. */
+	position: relative;
+	isolation: isolate;
+	display: grid;
+	container-type: inline-size;
+	min-width: 0;
+	overflow: hidden;
+	border: 1px solid var(--rule);
+	border-radius: var(--radius-well);
+	background: var(--paper);
+	color: var(--ink);
+	font-size: var(--type-caption);
+	line-height: 1.3;
+	/* A bubble keeps the breaks its author typed. A card does not. */
+	white-space: normal;
+	overflow-wrap: normal;
+	/* The card is the button that opens it, so the button inside its hairline
+	   is never shorter than the target, and a one-line card on glass centers
+	   its line in that height. */
+	min-height: calc(var(--hit) + 2px);
+	align-content: center;
+}
+
+/* Waiting for the first answer holds the place a head will stand in, in the
+   same words and ring a link preview's wait uses. It is as tall as the head,
+   which is all an object draws, so the answer arriving moves nothing. */
+.live-card[data-form="waiting"] {
+	display: flex;
+	align-items: center;
+	gap: var(--gap-tight);
+	min-height: max(calc(var(--hit) + 2px), calc(var(--live-line) + 2 * var(--gap-tight) + 2px));
+	padding: 0 var(--live-side);
+	color: var(--ink-soft);
+	font-size: var(--type-ui);
+}
+
+/* The whole card opens the record. The button lies under the words so the
+   progress words stay outside it, where a screen reader hears them change,
+   and above them in the stacking order only for the pointer. */
+.live-open {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: inherit;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+	transition: background-color var(--motion-state) ease;
+}
+/* Touch sticks :hover, so the wash is pointer-only, and a press answers
+   with it instead, as every row in the page does. */
+@media (hover: hover) {
+	.live-open:hover {
+		background: var(--hover);
+	}
+	.live-open:hover ~ .live-body .live-title {
+		text-decoration: underline;
+		text-decoration-thickness: 1px;
+		text-underline-offset: 2px;
+	}
+}
+.live-open:active {
+	background: var(--hover);
+}
+.live-open:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-inset);
+}
+.live-body,
+.live-note {
+	position: relative;
+	z-index: 1;
+	pointer-events: none;
+}
+.live-card[data-dim] .live-body {
+	opacity: 0.6;
+}
+
+.live-body {
+	display: grid;
+	min-width: 0;
+	padding: var(--gap-tight) var(--live-side);
+}
+
+/* What gives way in a row that names a thing and says how it stands, a
+   card's head and a chip alike. The mark, a figure, and the chevron are
+   whole. How it stands is whole too, since it is what tells a reader whether
+   the work waits on them, and the name gives way to it, ending in the
+   ellipsis, with its whole text in the view the row opens. A label before
+   the name gives way with it. The words of how it stands give way
+   only past the row's `--live-said-most`, which leaves the name room for the
+   ellipsis. */
+.live-head,
+.live-chip {
+	--live-name-least: 2em;
+}
+.live-head > .live-work > :is(.live-title, .live-step),
+.live-chip > .live-chip-name {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+.live-head > .live-work > .live-meta,
+.live-chip > .live-chip-said {
+	flex: none;
+	min-width: 0;
+	max-width: var(--live-said-most);
+}
+.live-head {
+	--live-said-most: calc(100% - var(--progress-ring) - 2 * var(--gap-row) - var(--live-name-least));
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	height: var(--live-line);
+}
+.live-head > .live-work {
+	display: contents;
+}
+/* How it stands keeps to the card's far edge, so the words of a run of cards
+   stand in one column. */
+.live-head > .live-work > :not(.live-progress-mark) {
+	margin-inline-start: var(--gap-row);
+}
+.live-head > .live-work > .live-meta {
+	margin-inline-start: auto;
+	padding-inline-start: var(--gap-row);
+}
+/* How a piece of work stands, the same unit in a card, a foot, and a
+   composer: the mark, the words, the time, then the act that stops it, in
+   that order on one row. The words give way first, so the mark and the act
+   are always whole and the act always trails what it ends. */
+.live-work {
+	display: flex;
+	align-items: center;
+	column-gap: var(--gap-row);
+	min-width: 0;
+}
+.live-work > .live-progress-mark {
+	flex: none;
+}
+.live-work > .live-meta {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+.live-head .live-meta {
+	flex-wrap: nowrap;
+	overflow: hidden;
+	white-space: nowrap;
+}
+.live-title {
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--type-ui);
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.live-head .live-meta > .live-progress {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--ink-soft);
+	font-weight: inherit;
+	text-overflow: ellipsis;
+}
+.live-producer {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The one ring and the still marks stand in a square of whole pixels. */
+.live-progress-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--progress-ring);
+	height: var(--progress-ring);
+	color: var(--ink-soft);
+}
+.live-mark {
+	display: block;
+}
+
+/* The step a working card is on, in the title's place: what the producer
+   calls it, whole, then its name, which takes the rest of the name's room. */
+.live-step {
+	display: grid;
+	grid-template-columns: auto minmax(0, max-content);
+	align-items: baseline;
+	gap: var(--gap-row);
+	min-width: 0;
+	overflow: hidden;
+}
+.live-label {
+	flex: none;
+	color: var(--ink-soft);
+	white-space: nowrap;
+}
+/* A card too narrow for the label, a name, and how the work stands, as on
+   a phone, gives up the label first: how the work stands already says what
+   kind of step waits. A screen reader still reads it. */
+@container (width < 20rem) {
+	.live-head .live-step {
+		position: relative;
+		grid-template-columns: minmax(0, max-content);
+	}
+	.live-head .live-label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+}
+/* A step that holds code is named as code, as its record names it, and a
+   command's line names it in the same place, as it was typed. A question or
+   a request is named in words. */
+.live-step-title,
+.live-command {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.live-step[data-code] > .live-step-title,
+.live-command {
+	font-family: var(--font-mono);
+}
+
+.live-status {
+	display: inline-flex;
+	color: var(--ink-soft);
+}
+.live-status[data-status="done"] {
+	color: var(--ok);
+}
+.live-status[data-status="failed"] {
+	color: var(--danger);
+}
+/* A step under way stands in the accent, so the eye finds it in a long run
+   while the status line's ring is the one thing that moves. */
+.live-status[data-status="active"],
+.live-status[data-progress="working"],
+.live-status[data-progress="idle"] {
+	color: var(--accent);
+}
+.live-status[data-progress="done"] {
+	color: var(--ok);
+}
+.live-status[data-progress="failed"] {
+	color: var(--danger);
+}
+.live-status[data-progress="waiting"] {
+	color: var(--warn);
+}
+
+/* What a card says when there is nothing, or nothing current, to show. */
+.live-note {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 var(--gap-row);
+	margin: 0;
+	color: var(--ink-soft);
+	font-size: var(--type-ui);
+}
+.live-card > .live-note {
+	padding: var(--gap-tight) var(--live-side);
+	line-height: var(--live-line);
+	pointer-events: none;
+}
+.live-card[data-form="reading"] > .live-note {
+	padding-top: 0;
+}
+/* An act inside a card is a word, as a preview's link is, and takes the
+   pointer from the card under it. So does the reason an act did nothing. */
+.live-retry,
+.live-act {
+	pointer-events: auto;
+	font-size: var(--type-ui);
+}
+/* The mark of work the reader may stop is the stop: the ring, turning while
+   the work goes and still while it waits, with the square a stopped piece of
+   work is marked with at its center. The ring and the square are one object,
+   drawn larger than the mark so the square reads, and a press presses both
+   in together. They scale about the mark's center, so the row never moves,
+   and the target reaches out to the dismiss's size over the padding. */
+button.live-stop {
+	--live-stop-scale: 1.43;
+	position: relative;
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+	pointer-events: auto;
+}
+button.live-stop:focus-visible {
+	outline: none;
+}
+button.live-stop:active:not([data-busy]) {
+	--live-stop-scale: 1.23;
+}
+@media (hover: hover) {
+	button.live-stop:hover:not([data-busy])::before {
+		background: var(--hover);
+	}
+}
+button.live-stop::before {
+	content: "";
+	position: absolute;
+	inset: calc((100% - var(--icon-button-small)) / 2);
+	border-radius: 50%;
+	transition: background-color var(--motion-state) ease;
+}
+button.live-stop:focus-visible::before {
+	outline: var(--focus-ring);
+}
+/* A fingertip reaches past the dismiss's size. The disc a pointer's hover
+   paints is the target, and a touch screen never paints it, so there it grows
+   to --hit and the row stands as it was. */
+@media (pointer: coarse) {
+	button.live-stop::before {
+		inset: calc((100% - var(--hit)) / 2);
+	}
+}
+button.live-stop::after,
+button.live-stop > .live-stop-glyph {
+	grid-area: 1 / 1;
+	scale: var(--live-stop-scale);
+	transition: scale var(--motion-press) ease;
+}
+button.live-stop:not([data-progress="working"])::after {
+	content: "";
+	box-sizing: border-box;
+	width: var(--progress-ring);
+	height: var(--progress-ring);
+	border: 2px solid currentColor;
+	border-radius: 50%;
+	opacity: 0.45;
+}
+.live-stop-glyph {
+	width: 5px;
+	height: 5px;
+	border-radius: 1px;
+	background: currentColor;
+}
+button.live-stop[data-busy] > .live-stop-glyph {
+	opacity: 0.35;
+}
+
+/* The card's end says the whole card opens: the opener's chevron, as a
+   session's chip ends. */
+.live-card[data-form="reading"] {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+.live-card > .live-note {
+	grid-column: 1 / -1;
+}
+.live-card[data-form="reading"]::after {
+	content: "";
+	position: relative;
+	z-index: 1;
+	grid-row: 1;
+	grid-column: 2;
+	align-self: center;
+	width: 5px;
+	height: 5px;
+	margin: -2px calc(var(--live-side) + 1px) 0 var(--gap-tight);
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	border-radius: 1px;
+	color: var(--ink-soft);
+	transform: rotate(-45deg);
+	pointer-events: none;
+}
+@media (hover: hover) {
+	.live-card:has(> .live-open:hover)::after {
+		color: var(--ink);
+	}
+}
+.live-refused {
+	pointer-events: auto;
+}
+.live-body > .live-refused {
+	line-height: var(--live-line);
+}
+
+/* The turn's words stand where the line's own text will, as far above the
+   card as the line's text is, so the answer replacing them changes nothing
+   but the card. */
+.live-prose {
+	margin-bottom: var(--gap-tight);
+}
+.live-prose > :first-child {
+	margin-top: 0;
+}
+.live-prose > :last-child {
+	margin-bottom: 0;
+}

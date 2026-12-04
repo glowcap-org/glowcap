@@ -11,7 +11,9 @@
 // stays at the end through that, and through a line that lands while such a
 // row is still on its way. The last part holds both, with every move held at
 // its start so that the second line lands while the first is as far out as it
-// gets.
+// gets. A reader who then scrolls a little way up stays there when a line
+// lands. Back at the end, a draft that grows by lines moves the log up with
+// it, so the newest line stays clear of the field.
 
 import type { Browser, Page } from "playwright";
 import { describePresence } from "../../lib/text/admission.ts";
@@ -26,6 +28,7 @@ const LINE = "a line that moves the log";
 const AGAIN = "a line for a reader who wants motion back";
 const SHORT = "a short line first";
 const LAST = "a line after both tall ones";
+const AFTER = "a line for a reader who scrolled up a little";
 /** A line that wraps taller than the room the composer leaves under the log,
  * and well short of a screen. */
 function tall(what: string): string {
@@ -64,15 +67,15 @@ async function holdMoves(tab: Page, held: boolean): Promise<void> {
 	}, held);
 }
 
-/** How far the log reports itself past where its reader is, once the page has
+/** How far the log's region reports itself past where its reader is, once the page has
  * been told of every scroll so far. A reader at the end is at no distance from
  * it, so this is how far rows in motion are drawn past the end. */
 async function pastEnd(tab: Page, who: string): Promise<number> {
 	const past = await tab.evaluate(async () => {
 		// A scroll is told to the page before the frame after it is drawn.
 		await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
-		const log = document.getElementById("log");
-		return log == null ? null : log.scrollHeight - log.scrollTop - log.clientHeight;
+		const region = document.querySelector(".log-scroll");
+		return region == null ? null : region.scrollHeight - region.scrollTop - region.clientHeight;
 	});
 	if (past == null) fail(`${who} has no log to read`);
 	return past;
@@ -97,6 +100,21 @@ async function sees(tab: Page, who: string, members: number): Promise<void> {
 		members,
 		{ timeout: 30_000 },
 	).catch(() => fail(`${who} never saw ${members} members in the room`));
+}
+
+/** How far the newest row of the log reaches under the composer, once the
+ * page has drawn what it was last told. Above the composer this is negative. */
+async function underComposer(tab: Page): Promise<number> {
+	const under = await tab.evaluate(async () => {
+		await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+		const row = document.querySelector("#log > :last-child");
+		const band = document.querySelector(".stream .composer");
+		return row == null || band == null
+			? null
+			: row.getBoundingClientRect().bottom - band.getBoundingClientRect().top;
+	});
+	if (under == null) fail("travel-moving has no log row or composer to measure");
+	return under;
 }
 
 /** No row of the log is moving. A move ends where the log put the row, so one
@@ -233,6 +251,41 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		if (short > 1) {
 			fail(`a reader at the end of the log was left ${short}px short of it after two tall lines and the next`);
 		}
+
+		// A reader who scrolls a little way up has left the end, though still
+		// near it, and a line that lands leaves them where they scrolled to.
+		const left = await moving.evaluate(async (by) => {
+			const region = document.querySelector(".log-scroll");
+			if (region == null) return null;
+			region.scrollTop -= by;
+			await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+			return region.scrollTop;
+		}, NEAR_END / 4);
+		if (left == null) fail("travel-moving has no log to scroll");
+		await say(calm, AFTER);
+		await awaitBubble(moving, AFTER, "travel-moving");
+		await rowsAtRest(moving, "travel-moving");
+		const stayed = await moving.evaluate(() => document.querySelector(".log-scroll")?.scrollTop ?? null);
+		if (stayed == null || Math.abs(stayed - left) > 1) {
+			fail(
+				`a reader who scrolled ${
+					NEAR_END / 4
+				}px up from the end was moved from ${left} to ${stayed} by a line landing`,
+			);
+		}
+
+		await moving.evaluate(() => {
+			const region = document.querySelector(".log-scroll");
+			if (region != null) region.scrollTop = region.scrollHeight;
+		});
+		await moving.locator("#line").click();
+		for (let lines = 0; lines <= 6; lines++) {
+			if (lines > 0) await moving.keyboard.press("Shift+Enter");
+			await moving.keyboard.type(`draft line ${lines + 1}`);
+			const under = await underComposer(moving);
+			if (under > 1) fail(`with a draft ${lines + 1} lines long, the newest line sat ${under}px under the field`);
+		}
+		await moving.fill("#line", "");
 
 		const fourthName = "travel-fourth-with-a-long-name";
 		const fourth = await joinAs(browser, port, fourthName, { room: ROOM });

@@ -1,5 +1,4 @@
 import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
-import { PRESENTATION, useProgress } from "../presentation.ts";
 // The band at the foot of the message column: what other members are typing,
 // the formatting hint, the emoji tray, and the field itself.
 //
@@ -9,57 +8,49 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 // is inside this component. With one owner they are ordinary writes. With the
 // draft held locally they would each need a handle reaching in.
 
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
 	composerAttach,
 	composerAttachedFiles,
 	composerCommand,
 	composerCommandLike,
-	composerEditingFiles,
-	composerEditingMessage,
 	composerEmoji,
-	composerEmptiesLine,
 	composerFilesOnLine,
-	composerJoin,
-	composerJoining,
 	composerMessage,
 	composerMessageDirectly,
 	composerMessageRoom,
 	composerMessageUnavailable,
-	composerRestoreAccess,
-	composerRetryJoining,
 	composerSend,
-	composerStopEditing,
 	composerTakeBack,
 } from "../../../lib/text/controls.ts";
 import { useCoarsePointer, useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
-import { roomJoiningNow } from "../store/rooms.ts";
-import { NO_DRAFT } from "../store.ts";
+import { draftKey, NO_DRAFT } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { composerSpeaks } from "../typing.ts";
-import { actionRefusal } from "../error_text.ts";
 import { type Conv, conversationTakesFiles } from "../conversation.ts";
 import type { LiveRooms, SessionPhase } from "../directory.ts";
-import { acceptCompletion, type Candidate } from "../complete.ts";
+import { acceptCompletion, type Candidate, type ListedCommand } from "../complete.ts";
 import { useComposerCompletion } from "../composer/completion.ts";
 import { lineCapSaid, PHASE_SAID, roomCalled } from "../text.ts";
-import { CompletionList, EmojiTray } from "../composer/pops.tsx";
+import { CompletionList, ComposerScope, EmojiTray } from "../composer/pops.tsx";
 
 import { IconButton } from "../IconButton.tsx";
-import { Button } from "../Button.tsx";
 import { kindOf } from "../media.ts";
 import { FileChip, KEYBOARD_SETTLE_MS, useTypingSignal } from "../composer/bits.tsx";
-import { ComposerContext } from "../composer/ComposerContext.tsx";
+import { ComposerEditContext } from "../composer/ComposerContext.tsx";
 import { SavedMentions } from "../composer/SavedMentions.tsx";
 import { ComposerStatus } from "../composer/status.tsx";
 import { DraftSync, useDraftFailure } from "../composer/DraftSync.tsx";
 import { markerFor, wrapSelection } from "../composer/keys.ts";
 import { useOpenModal } from "../modal.ts";
 import { composerHintFormatting } from "../../../lib/text/writing.ts";
-import { useComposerMeasure } from "../composer/measure.tsx";
+import { useComposerFit } from "../composer/fit.tsx";
 import { DraftLinkPreviews } from "./LinkPreviews.tsx";
+import { useComposerReconnect } from "./ComposerReconnect.tsx";
+import { DirectReconnect, useDirectAttempt } from "./DirectReconnectPlaces.tsx";
 
 export function Composer(
 	{
@@ -73,6 +64,11 @@ export function Composer(
 		phase,
 		availability,
 		keepLatestInView,
+		thread,
+		to,
+		agentCommands = null,
+		scope = "",
+		beside,
 	}: {
 		canInteract: boolean;
 		conv: Conv | null;
@@ -93,11 +89,29 @@ export function Composer(
 		/** Keep the newest message in view. `force` scrolls even when the reader
 		 * had scrolled up, as focusing the field on a phone requires. */
 		keepLatestInView: (force?: boolean) => void;
+		/** The room thread this composer posts into, or the main stream when
+		 * absent. Typing and saved mentions are the main stream's, so a thread's
+		 * composer carries neither. */
+		thread?: string;
+		/** Whom the field says it reaches, when that is not the conversation. */
+		to?: string;
+		/** The commands of the agent whose session this field writes to, or null
+		 * for the conversation's own field. A line to an agent goes as written,
+		 * and a slash lists the agent's commands in place of the room's. */
+		agentCommands?: readonly ListedCommand[] | null;
+		/** The suffix every element id here takes, so two composers on one page
+		 * never share one. */
+		scope?: string;
+		/** What stands in the row by the send. It is drawn there from outside the
+		 * form, so a press in it never reaches the form. */
+		beside?: ReactNode;
 	},
 ) {
 	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
 	const session = useRoomsSession();
+	const id = (name: string) => name + scope;
+	const setDraft = useCallback((text: string) => session.setDraft(text, thread), [session, thread]);
 	// The draft changes on every keystroke, so this band reads it and the
 	// conversation column around it does not.
 	const {
@@ -106,12 +120,21 @@ export function Composer(
 		previews: draftPreviews,
 		changing,
 		keeping: draftKeeping,
-	} = useRoomsState((state) => conv == null ? NO_DRAFT : state.drafts.get(conv.key) ?? NO_DRAFT);
-	const draftId = conv != null && conv.type !== "directory" ? conv.persistId : null;
+	} = useRoomsState((state) => conv == null ? NO_DRAFT : state.drafts.get(draftKey(conv.key, thread)) ?? NO_DRAFT);
+	const draftId = conv?.type === "room" || (conv?.type === "dm" && thread == null)
+		? draftKey(conv.persistId, thread)
+		: null;
+	const sendKey = `send:${conv == null ? "" : draftKey(conv.key, thread)}`;
+	const editDraft = conv == null ? null : draftKey(conv.key, thread);
+	const cancelEdit = () => {
+		setDraft("");
+		browser.cancelChange(editDraft);
+	};
 	const draftFailure = useDraftFailure(draftId);
 	const bar = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
 	const filePick = useRef<HTMLInputElement>(null);
+	const [sessions, setSessions] = useState<HTMLElement | null>(null);
 	// Two pieces of state nothing outside this band ever reads, so they stay here:
 	// whether the tray is open, and whether the field holds the caret.
 	const closeEmoji = useCallback(() => dispatch({ kind: "tray", open: false }), []);
@@ -122,8 +145,17 @@ export function Composer(
 	// Last submitted line sitting in the field because Up recalled it.
 	// Down restores empty while this still matches; any other edit drops it.
 	const [state, dispatch] = useReducer(composerReducer, initialComposerState);
-	const { emojiOpen, focused, recovering: recoveringRoom, caret, picked, recalled } = state;
-	const { trigger, candidates } = useComposerCompletion({ conv, draft, state, enabled, reachable, nick, liveRooms });
+	const { emojiOpen, focused, caret, picked, recalled } = state;
+	const { trigger, candidates } = useComposerCompletion({
+		conv,
+		draft,
+		state,
+		enabled,
+		reachable,
+		nick,
+		liveRooms,
+		agentCommands,
+	});
 	const listOpen = candidates.length > 0;
 	// Where the selection really is. The list is derived from the roster and the
 	// live rooms, so it can shrink under a reader mid-token (somebody leaves
@@ -151,7 +183,7 @@ export function Composer(
 	// in one frame rather than flashing at the old offset first.
 	useLayoutEffect(() => {
 		if (!listOpen) return;
-		document.getElementById(`complete-${pick}`)?.scrollIntoView({ block: "nearest" });
+		document.getElementById(`complete${scope}-${pick}`)?.scrollIntoView({ block: "nearest" });
 	}, [listOpen, pick]);
 	const syncCaret = (box: HTMLTextAreaElement) => dispatch({ kind: "caret", caret: box.selectionStart ?? 0 });
 	const accept = (candidate: Candidate) => {
@@ -170,37 +202,18 @@ export function Composer(
 	// device there is no Shift, so Return inserts a newline and sending is the
 	// button's job.
 	const coarse = useCoarsePointer();
-	const roomWaiting = conv?.type === "room" && conv.membership !== "joined";
-	const dirs = useRoomsState((state) => state.dirs);
-	const joiningNow = conv?.type === "room" && roomJoiningNow(conv, dirs);
-	// Waiting on a directory that is not connected: there is nothing to press.
-	const directoryAway = conv?.type === "room" && conv.membership === "joining" && !joiningNow;
-	const joiningProgress = useProgress(
-		joiningNow,
-		PRESENTATION.connection,
-		conv?.key,
-	);
-	const recoverRoom = () => {
-		if (conv?.type !== "room" || recoveringRoom) return;
-		if (conv.held && conv.linkToken == null) {
-			browser.aboutConversation("capabilities");
-			return;
-		}
-		dispatch({ kind: "recovering", held: true });
-		void actionRefusal(() => session.recoverRoom(conv.key)).then((refused) => {
-			if (refused !== "") browser.toast("failure", refused);
-		}).finally(() => dispatch({ kind: "recovering", held: false }));
-	};
+	const join = useComposerReconnect(conv, nick, canInteract);
+	const refused = useDirectAttempt(conv).why;
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going
 	// false. A pause stops it on the signal's own timer.
 	const { edit, typed } = useTypingSignal(
 		conv?.key ?? null,
-		composerSpeaks(conv, { enabled, focused, changing, draft }),
+		thread == null && composerSpeaks(conv, { enabled, focused, changing, draft }),
 		draft,
 		session.setTyping,
-		session.setDraft,
+		setDraft,
 	);
 
 	// Never carry a stray tray across a conversation switch. Arriving at a
@@ -239,7 +252,7 @@ export function Composer(
 		box.setSelectionRange(box.value.length, box.value.length);
 	}, [changing]);
 
-	useDismissOnClickOutside(emojiOpen, ".emoji-pop, #emojiBtn", closeEmoji);
+	useDismissOnClickOutside(emojiOpen, `.emoji-pop, #emojiBtn${scope}`, closeEmoji);
 
 	const insertAtCursor = (s: string) => {
 		const box = field.current;
@@ -267,380 +280,360 @@ export function Composer(
 	// the control below stops calling itself Send.
 	const emptiesLine = draftKeeping !== undefined && draftKeeping.length === 0 && draftFiles.length === 0 &&
 		draft.trim() === "";
-	const addressee = conv
-		? (conv.type === "dm"
-			? composerMessageDirectly(conv.id)
-			: conv.type === "room"
-			? composerMessageRoom(roomCalled(conv.id, conv.held))
-			: conv.type === "directory"
-			? composerCommandLike
-			: composerMessage)
-		: composerMessage;
+	const addressee = to ??
+		(conv
+			? (conv.type === "dm"
+				? composerMessageDirectly(conv.id)
+				: conv.type === "room"
+				? composerMessageRoom(roomCalled(conv.id, conv.held))
+				: conv.type === "directory"
+				? composerCommandLike
+				: composerMessage)
+			: composerMessage);
 	// A placeholder names the addressee, and only while there is one to name. Why
 	// the field is unavailable is said once, on the line under it, which is where
 	// a standing condition belongs and the one place it can be read at all: a
 	// placeholder is hidden by whatever the reader had already typed, and a
 	// reason that disappears behind their own draft is a field that has gone
 	// quiet on them. The accessible name below carries it either way.
-	const sendCooldown = useActionCooldown(`send:${conv?.key ?? ""}`);
-	const unavailable = availability || (!enabled && conv ? PHASE_SAID[phase] : "");
+	const sendCooldown = useActionCooldown(sendKey);
+	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
 	const placeholder = enabled ? addressee : "";
-	useComposerMeasure({ field, band: bar, draft, enabled, placeholder, onMeasured: keepLatestInView });
+	useComposerFit({ field, band: bar, draft, enabled, placeholder, onResize: keepLatestInView });
 
 	return (
-		<div className="composer" ref={bar}>
-			<EmojiTray
-				open={emojiOpen}
-				onPick={(glyph) => {
-					insertAtCursor(glyph);
-					dispatch({ kind: "tray", open: false });
-				}}
-			/>
-			{
-				/* Rewriting a line already posted, which the field alone cannot say:
-				    the words in it look exactly like a new message. Named here, with
-				    the way out beside it, because a reader who has forgotten what
-				    Enter is about to do is looking at the field. */
-			}
-			{changing !== undefined && (
-				<ComposerContext
-					id="changing"
-					dismissLabel={composerStopEditing}
-					dismiss={() => {
-						browser.cancelChange();
-						field.current?.focus();
+		<ComposerScope.Provider value={scope}>
+			<div className="composer" ref={bar}>
+				<EmojiTray
+					open={emojiOpen}
+					onPick={(glyph) => {
+						insertAtCursor(glyph);
+						dispatch({ kind: "tray", open: false });
+					}}
+				/>
+				{changing !== undefined && (
+					<ComposerEditContext
+						id={id("changing")}
+						empty={emptiesLine}
+						files={draftKeeping !== undefined}
+						dismiss={() => {
+							cancelEdit();
+							field.current?.focus();
+						}}
+					/>
+				)}
+				{conv?.type === "room" && conv.membershipKind === "participant" &&
+					canInteract && changing === undefined && thread == null &&
+					<SavedMentions key={conv.key} room={conv} focusDraft={() => field.current?.focus()} />}
+				<form
+					id={id("composer")}
+					hidden={conv === null}
+					onSubmit={(e) => {
+						e.preventDefault();
+						session.send(thread, agentCommands != null);
 					}}
 				>
-					{emptiesLine
-						? composerEmptiesLine
-						: draftKeeping !== undefined
-						? composerEditingFiles
-						: composerEditingMessage}
-				</ComposerContext>
-			)}
-			{conv?.type === "room" && conv.membershipKind === "participant" &&
-				canInteract && changing === undefined &&
-				<SavedMentions key={conv.key} room={conv} focusDraft={() => field.current?.focus()} />}
-			<form
-				id="composer"
-				hidden={conv === null}
-				onSubmit={(e) => {
-					e.preventDefault();
-					session.send();
-				}}
-			>
-				{listOpen && (
-					<CompletionList
-						candidates={candidates}
-						pick={pick}
-						onPick={(picked) => dispatch({ kind: "pick", picked })}
-						onAccept={accept}
-					/>
-				)}
-				{
-					/* The files a file-line change is keeping, above the newly-picked
+					{listOpen && (
+						<CompletionList
+							candidates={candidates}
+							pick={pick}
+							onPick={(picked) => dispatch({ kind: "pick", picked })}
+							onAccept={accept}
+						/>
+					)}
+					{
+						/* The files a file-line change is keeping, above the newly-picked
 					   ones, each removable. A × here drops a file the line already has.
 					   A × below drops one about to be added. */
-				}
-				{draftKeeping !== undefined && draftKeeping.length > 0 && (
-					<div className="composer-files" aria-label={composerFilesOnLine}>
-						{draftKeeping.map((file, index) => (
-							<FileChip
-								key={`kept:${file.id}`}
-								image={kindOf(file.mime) === "image"}
-								name={file.name}
-								size={file.size}
-								onRemove={() => browser.dropKeptFile(index)}
-							/>
-						))}
-					</div>
-				)}
-				{draftFiles.length > 0 && (
-					<div className="composer-files" aria-label={composerAttachedFiles}>
-						{draftFiles.map((file, index) => (
-							<FileChip
-								key={`${file.name}:${file.size}:${index}`}
-								image={kindOf(file.type) === "image"}
-								name={file.name}
-								size={file.size}
-								onRemove={() => browser.removeFile(index)}
-							/>
-						))}
-					</div>
-				)}
-				{conv != null && conv.type !== "directory" && (
-					<DraftLinkPreviews conversation={conv.key} previews={draftPreviews} />
-				)}
-				<DraftSync
-					id={draftId}
-					convKey={conv?.key ?? null}
-					failure={draftFailure}
-					files={draftFiles.length > 0}
-				/>
-				<ActionFeedback action={`send:${conv?.key ?? ""}`} />
-				<div className="composer-input">
-					<textarea
-						id="line"
-						ref={field}
-						rows={1}
-						value={draft}
-						placeholder={placeholder}
-						autoComplete="off"
-						autoCapitalize="sentences"
-						enterKeyHint="send"
-						role="combobox"
-						aria-label={enabled
-							? (conv?.type === "directory" ? composerCommand : composerMessage)
-							: unavailable || composerMessageUnavailable}
-						aria-autocomplete="list"
-						aria-expanded={listOpen}
-						aria-controls={listOpen ? "completePop" : undefined}
-						aria-activedescendant={listOpen ? `complete-${pick}` : undefined}
-						disabled={!enabled}
-						onChange={(e) => {
-							edit(e.target.value);
-							syncCaret(e.target);
-						}}
-						onSelect={(e) => syncCaret(e.currentTarget)}
-						onPaste={(e) => {
-							// A screenshot on the clipboard arrives as a file with no name
-							// worth showing; posting it is what a person means by pasting it
-							// here, and the text arm of the same paste is left alone. A
-							// directory has no message to carry a file, so the paste stays
-							// text.
-							if (conv?.type === "directory") return;
-							const files = [...e.clipboardData.files];
-							if (files.length === 0) return;
-							e.preventDefault();
-							browser.addFiles(files);
-						}}
-						onBlur={() => dispatch({ kind: "focused", held: false })}
-						onFocus={() => {
-							dispatch({ kind: "focused", held: true });
-							// The keyboard slides in on a phone; once it has settled, bring
-							// the newest messages into view so you see what you are replying
-							// to. Two passes ride out the animation without a magic delay.
-							if (!mobile) return;
-							keepLatestInView(true);
-							setTimeout(() => keepLatestInView(true), KEYBOARD_SETTLE_MS);
-						}}
-						onKeyDown={(e) => {
-							// Bold, italic, code, and struck out by chord, on whatever is
-							// selected. Ahead of everything else because the browser has its
-							// own ideas about these chords, and the field is where a reader
-							// expects the editor's.
-							const marker = markerFor(e);
-							if (marker !== null) {
+					}
+					{draftKeeping !== undefined && draftKeeping.length > 0 && (
+						<div className="composer-files" aria-label={composerFilesOnLine}>
+							{draftKeeping.map((file, index) => (
+								<FileChip
+									key={`kept:${file.id}`}
+									image={kindOf(file.mime) === "image"}
+									name={file.name}
+									size={file.size}
+									onRemove={() => browser.dropKeptFile(index, editDraft)}
+								/>
+							))}
+						</div>
+					)}
+					{draftFiles.length > 0 && (
+						<div className="composer-files" aria-label={composerAttachedFiles}>
+							{draftFiles.map((file, index) => (
+								<FileChip
+									key={`${file.name}:${file.size}:${index}`}
+									image={kindOf(file.type) === "image"}
+									name={file.name}
+									size={file.size}
+									onRemove={() => browser.removeFile(index, thread)}
+								/>
+							))}
+						</div>
+					)}
+					{conv != null && conv.type !== "directory" && (
+						<DraftLinkPreviews conversation={conv.key} previews={draftPreviews} />
+					)}
+					<DraftSync
+						id={draftId}
+						draft={conv == null ? null : draftKey(conv.key, thread)}
+						failure={draftFailure}
+						files={draftFiles.length > 0}
+					/>
+					<ActionFeedback action={sendKey} />
+					<div className="composer-input">
+						<textarea
+							id={id("line")}
+							ref={field}
+							rows={1}
+							value={draft}
+							placeholder={placeholder}
+							autoComplete="off"
+							autoCapitalize="sentences"
+							enterKeyHint="send"
+							role="combobox"
+							aria-label={enabled
+								? (conv?.type === "directory" ? composerCommand : composerMessage)
+								: unavailable || composerMessageUnavailable}
+							aria-autocomplete="list"
+							aria-expanded={listOpen}
+							aria-controls={listOpen ? id("completePop") : undefined}
+							aria-activedescendant={listOpen ? `complete${scope}-${pick}` : undefined}
+							disabled={!enabled}
+							onChange={(e) => {
+								edit(e.target.value);
+								syncCaret(e.target);
+							}}
+							onSelect={(e) => syncCaret(e.currentTarget)}
+							onPaste={(e) => {
+								// A screenshot on the clipboard arrives as a file with no name
+								// worth showing; posting it is what a person means by pasting it
+								// here, and the text arm of the same paste is left alone. A
+								// directory has no message to carry a file, so the paste stays
+								// text.
+								if (conv?.type === "directory") return;
+								const files = [...e.clipboardData.files];
+								if (files.length === 0) return;
 								e.preventDefault();
-								const box = e.currentTarget;
-								const next = wrapSelection(
-									box.value,
-									box.selectionStart ?? 0,
-									box.selectionEnd ?? 0,
-									marker,
-								);
-								edit(next.text);
-								queueMicrotask(() => {
-									box.setSelectionRange(next.start, next.end);
-									syncCaret(box);
-								});
-								return;
-							}
-							// Input and selection events update the store before React commits the
-							// next render. A key can arrive in that gap, so only let the rendered
-							// completion list consume it when it describes the textarea's live
-							// value and caret. The send path already reads current store state.
-							const completionCurrent = e.currentTarget.value === draft &&
-								(e.currentTarget.selectionStart ?? 0) === caret;
-							if (listOpen && completionCurrent) {
-								if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+								browser.addFiles(files, thread);
+							}}
+							onBlur={() => dispatch({ kind: "focused", held: false })}
+							onFocus={() => {
+								dispatch({ kind: "focused", held: true });
+								// The keyboard slides in on a phone; once it has settled, bring
+								// the newest messages into view so you see what you are replying
+								// to. Two passes ride out the animation without a magic delay.
+								if (!mobile) return;
+								keepLatestInView(true);
+								setTimeout(() => keepLatestInView(true), KEYBOARD_SETTLE_MS);
+							}}
+							onKeyDown={(e) => {
+								// Bold, italic, code, and struck out by chord, on whatever is
+								// selected. Ahead of everything else because the browser has its
+								// own ideas about these chords, and the field is where a reader
+								// expects the editor's.
+								const marker = markerFor(e);
+								if (marker !== null) {
 									e.preventDefault();
-									const step = e.key === "ArrowDown" ? 1 : -1;
-									dispatch({ kind: "pickStepped", step, count: candidates.length });
+									const box = e.currentTarget;
+									const next = wrapSelection(
+										box.value,
+										box.selectionStart ?? 0,
+										box.selectionEnd ?? 0,
+										marker,
+									);
+									edit(next.text);
+									queueMicrotask(() => {
+										box.setSelectionRange(next.start, next.end);
+										syncCaret(box);
+									});
 									return;
 								}
-								// Tab completes whatever is highlighted. Enter does too only
-								// while the row has something left to offer, so a command
-								// typed out in full runs on Enter rather than being handed
-								// back with a space on the end.
-								if (e.key === "Tab" || (e.key === "Enter" && candidates[pick].keepsEnter)) {
-									e.preventDefault();
-									accept(candidates[pick]);
-									return;
-								}
-								if (e.key === "Escape") {
-									dispatch({ kind: "dismissed", at: trigger?.start ?? null });
-									return;
-								}
-							}
-							if (e.key === "Escape" && emojiOpen) {
-								dispatch({ kind: "tray", open: false });
-								return;
-							}
-							// Escape backs out of rewriting a line, which is the one way
-							// out that does not need the mouse. The line stays as posted.
-							if (e.key === "Escape" && changing !== undefined) {
-								browser.cancelChange();
-								return;
-							}
-							// An empty field's Up is otherwise a no-op. Fill it with the last
-							// line submitted here, including a command that never appeared in
-							// the log. Down restores empty while that recall is still intact.
-							if (
-								!e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey &&
-								!e.nativeEvent.isComposing
-							) {
-								if (
-									e.key === "ArrowUp" && changing === undefined &&
-									draft.trim() === "" && draftFiles.length === 0
-								) {
-									const last = session.recallLastSent();
-									if (last !== null) {
+								// Input and selection events update the store before React commits the
+								// next render. A key can arrive in that gap, so only let the rendered
+								// completion list consume it when it describes the textarea's live
+								// value and caret. The send path already reads current store state.
+								const completionCurrent = e.currentTarget.value === draft &&
+									(e.currentTarget.selectionStart ?? 0) === caret;
+								if (listOpen && completionCurrent) {
+									if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 										e.preventDefault();
-										typed();
-										dispatch({ kind: "recalled", line: last });
-										const box = field.current;
-										queueMicrotask(() => {
-											if (!box) return;
-											box.selectionStart = box.selectionEnd = last.length;
-											box.focus();
-										});
+										const step = e.key === "ArrowDown" ? 1 : -1;
+										dispatch({ kind: "pickStepped", step, count: candidates.length });
+										return;
 									}
+									// Tab completes whatever is highlighted. Enter does too only
+									// while the row has something left to offer, so a command
+									// typed out in full runs on Enter rather than being handed
+									// back with a space on the end.
+									if (e.key === "Tab" || (e.key === "Enter" && candidates[pick].keepsEnter)) {
+										e.preventDefault();
+										accept(candidates[pick]);
+										return;
+									}
+									if (e.key === "Escape") {
+										dispatch({ kind: "dismissed", at: trigger?.start ?? null });
+										return;
+									}
+								}
+								if (e.key === "Escape" && emojiOpen) {
+									dispatch({ kind: "tray", open: false });
 									return;
 								}
-								if (e.key === "ArrowDown" && recalled !== null && draft === recalled) {
+								// Escape backs out of rewriting a line, which is the one way
+								// out that does not need the mouse. The line stays as posted.
+								if (e.key === "Escape" && changing !== undefined) {
 									e.preventDefault();
-									session.setDraft("");
-									dispatch({ kind: "recalled", line: null });
+									cancelEdit();
 									return;
 								}
-							}
-							// isComposing guards against sending mid-IME-composition.
-							if (
-								e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing &&
-								!coarse
-							) {
-								e.preventDefault();
-								// A native key event can follow the input event before React has
-								// committed the controlled value. The controller reads the store, so
-								// admit the textarea's current word before asking that controller to
-								// send it. `setDraft` is synchronous at the view boundary for both
-								// local and attached controllers.
-								session.setDraft(e.currentTarget.value);
-								session.send();
-							}
+								// An empty field's Up is otherwise a no-op. Fill it with the last
+								// line submitted here, including a command that never appeared in
+								// the log. Down restores empty while that recall is still intact.
+								if (
+									!e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey &&
+									!e.nativeEvent.isComposing
+								) {
+									if (
+										e.key === "ArrowUp" && changing === undefined &&
+										draft.trim() === "" && draftFiles.length === 0
+									) {
+										const last = session.recallLastSent(thread);
+										if (last !== null) {
+											e.preventDefault();
+											typed();
+											dispatch({ kind: "recalled", line: last });
+											const box = field.current;
+											queueMicrotask(() => {
+												if (!box) return;
+												box.selectionStart = box.selectionEnd = last.length;
+												box.focus();
+											});
+										}
+										return;
+									}
+									if (e.key === "ArrowDown" && recalled !== null && draft === recalled) {
+										e.preventDefault();
+										setDraft("");
+										dispatch({ kind: "recalled", line: null });
+										return;
+									}
+								}
+								// isComposing guards against sending mid-IME-composition.
+								if (
+									e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing &&
+									!coarse
+								) {
+									e.preventDefault();
+									// A native key event can follow the input event before React has
+									// committed the controlled value. The controller reads the store, so
+									// admit the textarea's current word before asking that controller to
+									// send it. `setDraft` is synchronous at the view boundary for both
+									// local and attached controllers.
+									setDraft(e.currentTarget.value);
+									session.send(thread, agentCommands != null);
+								}
+							}}
+						/>
+					</div>
+					<input
+						ref={filePick}
+						id={id("filePick")}
+						type="file"
+						hidden
+						multiple
+						onChange={(e) => {
+							browser.addFiles([...(e.target.files ?? [])], thread);
+							// Clear it, so picking the same file twice in a row is two
+							// posts rather than one and then silence.
+							e.target.value = "";
 						}}
 					/>
-				</div>
-				<input
-					ref={filePick}
-					id="filePick"
-					type="file"
-					hidden
-					multiple
-					onChange={(e) => {
-						browser.addFiles([...(e.target.files ?? [])]);
-						// Clear it, so picking the same file twice in a row is two
-						// posts rather than one and then silence.
-						e.target.value = "";
-					}}
-				/>
-				<div className="composer-actions">
-					<div className="composer-actions-left">
-						{
-							/* Drawn only where a file can go: a direct line, or a room whose
+					<div className="composer-actions">
+						<div className="composer-actions-left">
+							{
+								/* Drawn only where a file can go: a direct line, or a room whose
 						    membership holds the files facet. A control that can never work
 						    is not disabled but absent, the way the subject control is absent
 						    without the subject facet. A file that arrives anyway, by paste
 						    or drop, is told why in the log by the one admission all three
 						    ways share. */
-						}
-						{conversationTakesFiles(conv) && (
+							}
+							{conversationTakesFiles(conv) && (
+								<IconButton
+									id={id("attachBtn")}
+									icon="clip"
+									label={composerAttach}
+									size={mobile ? "large" : "normal"}
+									variant="ghost"
+									disabled={!enabled}
+									onMouseDown={(e) => e.preventDefault()}
+									onClick={() => filePick.current?.click()}
+								/>
+							)}
 							<IconButton
-								id="attachBtn"
-								icon="clip"
-								label={composerAttach}
+								id={id("emojiBtn")}
+								icon="smile"
+								label={composerEmoji}
 								size={mobile ? "large" : "normal"}
 								variant="ghost"
+								aria-controls={id("emojiPop")}
+								aria-expanded={emojiOpen}
 								disabled={!enabled}
 								onMouseDown={(e) => e.preventDefault()}
-								onClick={() => filePick.current?.click()}
+								onClick={() => dispatch({ kind: "tray", open: !emojiOpen })}
 							/>
-						)}
-						<IconButton
-							id="emojiBtn"
-							icon="smile"
-							label={composerEmoji}
-							size={mobile ? "large" : "normal"}
-							variant="ghost"
-							aria-controls="emojiPop"
-							aria-expanded={emojiOpen}
-							disabled={!enabled}
-							onMouseDown={(e) => e.preventDefault()}
-							onClick={() => dispatch({ kind: "tray", open: !emojiOpen })}
-						/>
-						{
-							/* The way to the writing help. On a wide screen it is a link in
+							{
+								/* The way to the writing help. On a wide screen it is a link in
 						    the hint under an empty field. A phone draws no hint, so the
 						    same way stands here among the tools instead. */
-						}
-						{mobile && (
-							<IconButton
-								id="composerFormatting"
-								icon="help"
-								label={composerHintFormatting}
-								size="large"
-								variant="ghost"
-								disabled={!enabled || conv?.type === "directory"}
-								onClick={(event) =>
-									openModalFrom(event.currentTarget, () => browser.openHelp("writing"))}
+							}
+							{mobile && (
+								<IconButton
+									id={id("composerFormatting")}
+									icon="help"
+									label={composerHintFormatting}
+									size="large"
+									variant="ghost"
+									disabled={!enabled || conv?.type === "directory"}
+									onClick={(event) =>
+										openModalFrom(event.currentTarget, () => browser.openHelp("writing"))}
+								/>
+							)}
+						</div>
+						<div className="composer-sessions" ref={setSessions} />
+						{join ?? (
+							<DirectReconnect
+								conv={conv}
+								send={
+									<IconButton
+										id={id("sendBtn")}
+										icon={emptiesLine ? "close" : "send"}
+										label={emptiesLine ? composerTakeBack : composerSend}
+										size={mobile ? "large" : "normal"}
+										variant={canSend ? "solid" : "outline"}
+										tone={emptiesLine ? "danger" : canSend ? "accent" : "neutral"}
+										shape="circle"
+										type="submit"
+										disabled={!enabled || !canSend || sendCooldown > 0 || draftFailure?.conflict}
+										onMouseDown={(e) => e.preventDefault()}
+									/>
+								}
 							/>
 						)}
 					</div>
-					{roomWaiting && canInteract && (!joiningNow || joiningProgress)
-						? (
-							<Button
-								id="roomReconnect"
-								type="button"
-								busy={recoveringRoom || joiningNow}
-								disabled={recoveringRoom || conv.membership === "joining"}
-								onClick={recoverRoom}
-							>
-								{directoryAway
-									? PHASE_SAID.disconnected
-									: joiningNow
-									? composerJoining
-									: conv.held && conv.linkToken == null
-									? composerRestoreAccess
-									: nick === ""
-									? composerJoin
-									: composerRetryJoining}
-							</Button>
-						)
-						: (
-							<IconButton
-								id="sendBtn"
-								icon={emptiesLine ? "close" : "send"}
-								label={emptiesLine ? composerTakeBack : composerSend}
-								size={mobile ? "large" : "normal"}
-								variant={canSend ? "solid" : "outline"}
-								tone={emptiesLine ? "danger" : canSend ? "accent" : "neutral"}
-								shape="circle"
-								type="submit"
-								disabled={!enabled || !canSend || sendCooldown > 0 || draftFailure?.conflict}
-								onMouseDown={(e) => e.preventDefault()}
-							/>
-						)}
-				</div>
-			</form>
-			<ComposerStatus
-				unavailable={unavailable}
-				capSaid={capSaid}
-				convKey={conv?.key ?? null}
-				nick={nick}
-				mobile={mobile}
-				directory={conv?.type === "directory"}
-			/>
-		</div>
+				</form>
+				{sessions != null && beside != null && createPortal(beside, sessions)}
+				<ComposerStatus
+					unavailable={unavailable}
+					capSaid={capSaid}
+					convKey={thread == null ? conv?.key ?? null : null}
+					nick={nick}
+					mobile={mobile}
+					directory={conv?.type === "directory"}
+				/>
+			</div>
+		</ComposerScope.Provider>
 	);
 }

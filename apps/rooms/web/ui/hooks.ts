@@ -2,18 +2,19 @@
 
 import { invariant } from "../../lib/invariant.ts";
 import { managedSessionText as managedText } from "../../lib/text/managed_session.ts";
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { listedRoomsOn, NO_MEMBERS, type PageProjection, type RoomsServerView, type State } from "./store.ts";
 import { serverAskFor } from "../../lib/text/session.ts";
 import type { RoomsPermission } from "../../lib/session_content_data.ts";
 import type { Conv, DmConv, RoomConv, Standing } from "./conversation.ts";
-import { archiveShareBearer, roomBearer, type RoomBearerKind } from "./session/bearer.ts";
+import { archiveShareBearer, botBearer, roomBearer, type RoomBearerKind } from "./session/bearer.ts";
 import { directRoute } from "./session/direct_route.ts";
 import { useManagedSession } from "./session/managed/context.tsx";
 import { conversationById } from "./session/managed/conversation_lookup.ts";
 import { noteTrouble, serverOrAsk } from "./store.ts";
+import { type Followed, keyOf, type ManagedFollowing, type Wanted } from "./session/managed/following.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 
 const RoomsProjectionContext = createContext<PageProjection | null>(null);
@@ -74,6 +75,17 @@ export function useArchiveShareBearer(id: string): string | null | undefined {
 	return useCustodyFact(
 		load,
 		() => session.current?.intent.archiveShares?.find((row) => row.id === id)?.access,
+		managedText.capabilityExport,
+	);
+}
+
+/** The operator link a saved bot row holds, read the same way. */
+export function useBotBearer(id: string): string | null | undefined {
+	const session = useManagedSession();
+	const load = useCallback(() => botBearer(session, id), [session, id]);
+	return useCustodyFact(
+		load,
+		() => session.current?.intent.bots?.find((row) => row.id === id)?.link,
 		managedText.capabilityExport,
 	);
 }
@@ -160,6 +172,30 @@ export function useSessionPermission(permission: RoomsPermission): boolean {
 		state.managedAccess.status === "active" &&
 		state.managedAccess.effective?.permissions.includes(permission) === true
 	);
+}
+
+function noWorkspaceSubscription(): () => void {
+	return () => {};
+}
+
+/** Whether this workspace can post a line into the named conversation. */
+export function useConversationPosting(key: string | undefined): boolean {
+	const page = useContext(RoomsProjectionContext);
+	const read = () => {
+		if (page == null || key == null) return false;
+		const { convs, managedAccess } = page.get();
+		if (
+			managedAccess.status !== "active" ||
+			managedAccess.effective?.permissions.includes("interactWorkspace") !== true
+		) {
+			return false;
+		}
+		const conv = convs.get(key);
+		return conv?.type === "room"
+			? conv.membership === "joined" && conv.membershipKind === "participant"
+			: conv?.type === "dm" && conv.line === "live";
+	};
+	return useSyncExternalStore(page?.api.subscribe ?? noWorkspaceSubscription, read, read);
 }
 
 /** The listed rooms this tab holds on `conv`'s directory, by name: what
@@ -278,4 +314,33 @@ export function bindNetwork(projection: PageProjection): () => void {
 		removeEventListener("online", online);
 		removeEventListener("offline", offline);
 	};
+}
+
+/** The live object `wanted` names, followed for as long as the caller is
+ * mounted with it. Null is the absence of a wish, and answers null. */
+export function useFollowed(wanted: Wanted | null): Followed | null {
+	return useFollowedBy(useManagedSession().following, wanted);
+}
+
+/** The live object `wanted` names, followed through `following`, which a page
+ * outside the managed workspace lacks: it follows nothing and answers null. */
+export function useFollowedBy(following: ManagedFollowing | null, wanted: Wanted | null): Followed | null {
+	// One wish holds still while its key does, whichever object carries it.
+	const key = wanted == null ? null : keyOf(wanted);
+	// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what the wish names, not the object
+	const stable = useMemo(() => wanted, [key]);
+	const read = () => stable == null || following == null ? null : following.read(stable);
+	return useSyncExternalStore(
+		useCallback((changed: () => void) => {
+			if (stable == null || following == null) return () => {};
+			const give = following.want(stable);
+			const unsubscribe = following.subscribe(stable, changed);
+			return () => {
+				unsubscribe();
+				give();
+			};
+		}, [following, stable]),
+		read,
+		read,
+	);
 }

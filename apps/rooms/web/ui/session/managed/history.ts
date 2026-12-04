@@ -10,6 +10,7 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles, HeldFile } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../../lib/archive/protocol.ts";
+import { archiveRecordDocument, parseArchiveRecordDocument } from "../../../../lib/archive/record_document.ts";
 import { MAX_ARCHIVE_READ, MAX_ARCHIVE_RECORDS } from "../../../../lib/archive/limits.ts";
 import { conversationIdentity, type WorkspaceSnapshot } from "./model.ts";
 import { projectAttachedHistoryRead } from "../history_reconciliation.ts";
@@ -17,14 +18,45 @@ import { convByPersistId, setArchiveTarget, toast } from "../../store.ts";
 import type { ArchiveTargetView } from "../../archive_model.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
+/** One held archive reader. A record crosses from the session as the runtime's
+ * document: it is parsed here on its way in and written back as that document
+ * when its bytes are asked for, so nothing past this class holds one unparsed. */
 export class ArchiveSource {
-	readonly reader: RoomsManagedArchive;
+	readonly #reader: RoomsManagedArchive;
 	#references = 1;
 	constructor(reader: RoomsManagedArchive) {
-		this.reader = reader;
+		this.#reader = reader;
 	}
 	release(): void {
-		if (--this.#references === 0) this.reader.free();
+		if (--this.#references === 0) this.#reader.free();
+	}
+	/** Read one page of the records `filter` selects after the cursor. */
+	async read(filter: string, after: string): Promise<{ next: string; more: boolean; records: ArchiveRecord[] }> {
+		const page: { next: string; more: boolean; records: { record: unknown }[] } = await this.#reader.read(
+			filter,
+			after,
+			MAX_ARCHIVE_READ,
+		);
+		return {
+			next: page.next,
+			more: page.more,
+			records: page.records.map(({ record }) => parseArchiveRecordDocument(record)),
+		};
+	}
+	/** Read the records `filter` selects from this archive and `device` as one
+	 * view, each with the source that keeps it. */
+	async readTogether(
+		device: ArchiveSource,
+		filter: string,
+	): Promise<{ record: ArchiveRecord; keeper: ArchiveSource }[]> {
+		const view: { records: { record: unknown; keeper: number }[] } = await this.#reader.readTogether(
+			device.#reader,
+			filter,
+		);
+		return view.records.map(({ record, keeper }) => ({
+			record: parseArchiveRecordDocument(record),
+			keeper: keeper === 0 ? this : device,
+		}));
 	}
 	file(record: ArchiveLine, index: number): HeldFile {
 		this.#references++;
@@ -33,7 +65,13 @@ export class ArchiveSource {
 		return {
 			mime: record.attachments[index].mime,
 			durable: true,
-			fetch: (progress) => this.reader.openAttachment(JSON.stringify(record), index, progress, stop.signal),
+			fetch: (progress) =>
+				this.#reader.openAttachment(
+					JSON.stringify(archiveRecordDocument(record)),
+					index,
+					progress,
+					stop.signal,
+				),
 			release: () => {
 				if (!released) {
 					released = true;
@@ -72,9 +110,6 @@ export class ManagedHistory {
 		this.#page = page;
 		this.#session = session;
 		this.#report = report;
-	}
-	get reader(): RoomsManagedArchive | null {
-		return this.#source?.reader ?? null;
 	}
 	get source(): ArchiveSource | null {
 		return this.#source;
@@ -298,26 +333,24 @@ export class ManagedHistory {
 					// capture that reader synchronously; no winner table survives here.
 					const keepers = new Map<ArchiveRecord, ArchiveSource>();
 					if (device != null) {
-						const view: { records: { record: ArchiveRecord; keeper: number }[] } = await source.reader
-							.readTogether(device.reader, filter);
+						const view = await source.readTogether(device, filter);
 						if (!fresh()) {
 							this.#dirty = !this.#closed;
 							break;
 						}
-						for (const winner of view.records) {
+						for (const winner of view) {
 							records.push(winner.record);
-							keepers.set(winner.record, winner.keeper === 0 ? source : device);
+							keepers.set(winner.record, winner.keeper);
 						}
 					} else {
 						while (records.length < MAX_ARCHIVE_RECORDS) {
-							const page: { next: string; more: boolean; records: { record: ArchiveRecord }[] } =
-								await source.reader.read(filter, after, MAX_ARCHIVE_READ);
+							const page = await source.read(filter, after);
 							if (!fresh()) {
 								stale = true;
 								this.#dirty = !this.#closed;
 								break;
 							}
-							for (const { record } of page.records) records.push(record);
+							records.push(...page.records);
 							if (
 								records.length > MAX_ARCHIVE_RECORDS ||
 								(page.more && records.length === MAX_ARCHIVE_RECORDS)

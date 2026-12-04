@@ -23,6 +23,9 @@ import { applicationModule } from "./application.ts";
 import type { Command } from "./commands/types.ts";
 import { MAX_ROOM_AUDIENCE } from "../../lib/application_data.ts";
 
+/** A command as the composer lists it, a room's or an agent's. */
+export type ListedCommand = Pick<Command, "name" | "summary" | "needsArgument">;
+
 /** Roster snapshots are immutable. Validate each online name once per snapshot
  * while composing a command that keeps a list of members. */
 const onlineNames = new WeakMap<ReadonlyMap<string, Standing>, readonly string[]>();
@@ -235,6 +238,9 @@ export function completeCandidates(
 		 * itself. `"reachable"` is a person to bring in, which is not a mention,
 		 * so the room-wide names stay off that list. */
 		targets?: Command["targets"];
+		/** The commands of the agent a field in its session writes to. There,
+		 * a slash that opens the line lists these in place of the room's. */
+		agentCommands?: readonly ListedCommand[] | null;
 	},
 	limit: number = LIMITS[trigger.kind],
 ): Candidate[] {
@@ -244,7 +250,10 @@ export function completeCandidates(
 	if (trigger.kind === "command") {
 		// What this conversation can actually run. The runner still knows every
 		// name so a typed refusal stays precise; the list does not advertise one.
-		for (const command of held(sources.grants ?? EMPTY_GRANTS, here)) {
+		// An agent reads a command only where its line opens.
+		const agent = sources.agentCommands;
+		const commands = agent == null ? held(sources.grants ?? EMPTY_GRANTS, here) : trigger.start === 0 ? agent : [];
+		for (const command of commands) {
 			const score = rank(command.name, query);
 			if (score === Infinity) continue;
 			scored.push({
@@ -357,16 +366,20 @@ export function composerCandidates(
 	members: ReadonlyMap<string, Standing>,
 	/** What a `#` or a room argument completes against: `roomSource`'s answer. */
 	rooms: readonly string[],
+	/** The commands of the agent this field writes to in its session, or null
+	 * for the conversation's own field, where a slash is a room command. */
+	agentCommands: readonly ListedCommand[] | null = null,
 ): readonly Candidate[] {
 	if (trigger === null || trigger.start === dismissedAt) return [];
-	const targets = commandIn(draft)?.command.targets;
+	const targets = agentCommands == null ? commandIn(draft)?.command.targets : undefined;
 	return completeCandidates(trigger, {
 		nicks: nickSource(trigger, conv, targets, draft, reachable, you, members),
-		roomMembers: conv?.type === "room" && !draft.startsWith("/") ? members : undefined,
+		roomMembers: conv?.type === "room" && (agentCommands != null || !draft.startsWith("/")) ? members : undefined,
 		rooms,
 		grants: conv?.type === "room" ? conv.grants : undefined,
 		here: hereOf(conv),
 		targets,
+		agentCommands,
 	});
 }
 

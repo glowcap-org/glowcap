@@ -5,6 +5,7 @@
 import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
+import { MAX_CONFLICT_REPREPARATIONS } from "../../web/ui/session/managed/acquisition.ts";
 import { sessionTryNow } from "../../lib/text/page.ts";
 import { ROOMS_FAILURES, type RoomsErrorCode } from "../../lib/failure_data.ts";
 import { reachFailure } from "../support/browser_failure.ts";
@@ -339,18 +340,19 @@ async function forgetting(...answers: string[]) {
 	return { forgotten, held, attempts, freed };
 }
 
-Deno.test("forgetting an access rereads the workspace after a conflict, and three conflicts in a row say so", async () => {
+Deno.test("forgetting an access rereads the workspace after a conflict, and conflicts past the bound say so", async () => {
 	assertEquals(await forgetting("conflict", "conflict", "committed"), {
 		forgotten: null,
 		held: false,
 		attempts: 3,
 		freed: 3,
 	});
-	const conflicted = await forgetting("conflict", "conflict", "conflict", "committed");
+	const conflicts = Array.from({ length: MAX_CONFLICT_REPREPARATIONS }, () => "conflict");
+	const conflicted = await forgetting(...conflicts, "committed");
 	assert(conflicted.forgotten instanceof LocalRefusal, String(conflicted.forgotten));
 	assertEquals(
 		[conflicted.forgotten.code, conflicted.held, conflicted.attempts],
-		["local-acquisition-conflict", true, 3],
+		["local-acquisition-conflict", true, MAX_CONFLICT_REPREPARATIONS],
 	);
 	const refused = await forgetting("refused");
 	assert(refused.forgotten instanceof Error, String(refused.forgotten));

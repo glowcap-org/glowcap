@@ -27,7 +27,7 @@ import {
 	type RoomsServerView,
 	type State,
 } from "./projection.ts";
-import { forgetConv, getConv, nextStandingKey } from "./convs.ts";
+import { draftConv, forgetConv, getConv, nextStandingKey } from "./convs.ts";
 import { markRead } from "./items.ts";
 
 /** How many notices the stack will hold. Past this the oldest is dropped so a
@@ -95,7 +95,7 @@ export function activeDraft(projection: PageProjection): Draft {
  * from the empty draft they left behind. Untouched conversations have no row.
  * Touched rows are bounded by open conversations and retire with them. */
 function setDraftOn(projection: PageProjection, key: string, next: Draft): void {
-	if (!projection.get().convs.has(key)) return;
+	if (!projection.get().convs.has(draftConv(key))) return;
 	const drafts = new Map(projection.get().drafts);
 	drafts.set(key, next);
 	projection.set({ drafts });
@@ -109,17 +109,9 @@ export function replaceDraft(
 	expected: Draft,
 	next: Draft,
 ): boolean {
-	if (!projection.get().convs.has(key) || draftFor(projection, key) !== expected) return false;
+	if (!projection.get().convs.has(draftConv(key)) || draftFor(projection, key) !== expected) return false;
 	setDraftOn(projection, key, next);
 	return true;
-}
-
-/** Write the conversation on screen's draft. Nothing happens with none on
- * screen: there would be no addressee, and the composer is not drawn there. */
-function setActiveDraft(projection: PageProjection, next: Draft): void {
-	const key = projection.get().activeKey;
-	if (key === null) return;
-	setDraftOn(projection, key, next);
 }
 
 /** Write a conversation's draft text. The composer types into whoever is on
@@ -139,7 +131,7 @@ export function setDraft(
 		...draft,
 		text,
 		previews: draft.changing == null && projection.get().server != null &&
-				conversationCarries(getConv(projection, key), "previews")
+				conversationCarries(getConv(projection, draftConv(key)), "previews")
 			? reconcileDraftPreviews(draft.previews, text, () => projection.allocItemId())
 			: [],
 	});
@@ -215,9 +207,15 @@ export function retryDraftPreview(projection: PageProjection, key: string, id: n
 
 /** Begin changing a line already posted: its words go into the composer, and
  * the composer remembers which line they belong to. */
-export function startChange(projection: PageProjection, id: number, text: string): void {
-	setActiveDraft(projection, {
-		...activeDraft(projection),
+export function startChange(
+	projection: PageProjection,
+	id: number,
+	text: string,
+	key = projection.get().activeKey,
+): void {
+	if (key == null) return;
+	setDraftOn(projection, key, {
+		...draftFor(projection, key),
 		text,
 		previews: [],
 		changing: id,
@@ -233,9 +231,11 @@ export function startRefile(
 	id: number,
 	caption: string,
 	keeping: readonly AttachmentView[],
+	key = projection.get().activeKey,
 ): void {
-	setActiveDraft(projection, {
-		...activeDraft(projection),
+	if (key == null) return;
+	setDraftOn(projection, key, {
+		...draftFor(projection, key),
 		text: caption,
 		previews: [],
 		changing: id,
@@ -246,10 +246,11 @@ export function startRefile(
 
 /** Drop one of the kept files from a file-line change, by its position among
  * them. A no-op when the composer is not changing a file line. */
-export function dropKeptFile(projection: PageProjection, index: number): void {
-	const draft = activeDraft(projection);
+export function dropKeptFile(projection: PageProjection, index: number, key = projection.get().activeKey): void {
+	if (key == null) return;
+	const draft = draftFor(projection, key);
 	if (draft.keeping === undefined) return;
-	setActiveDraft(projection, { ...draft, keeping: draft.keeping.filter((_, at) => at !== index) });
+	setDraftOn(projection, key, { ...draft, keeping: draft.keeping.filter((_, at) => at !== index) });
 }
 
 /** Stop changing, leaving the line as it was posted and the composer empty. */
@@ -268,14 +269,14 @@ export function cancelChange(
 	});
 }
 
-export function addDraftFiles(projection: PageProjection, files: readonly File[]): void {
-	const draft = activeDraft(projection);
-	setActiveDraft(projection, { ...draft, files: [...draft.files, ...files] });
+/** Add files to the draft at `key`, or remove the one at `index`. */
+export function addDraftFiles(projection: PageProjection, files: readonly File[], key = projection.get().activeKey) {
+	const draft = draftFor(projection, key);
+	if (key != null) setDraftOn(projection, key, { ...draft, files: [...draft.files, ...files] });
 }
-
-export function removeDraftFile(projection: PageProjection, index: number): void {
-	const draft = activeDraft(projection);
-	setActiveDraft(projection, { ...draft, files: draft.files.filter((_, at) => at !== index) });
+export function removeDraftFile(projection: PageProjection, index: number, key = projection.get().activeKey) {
+	const draft = draftFor(projection, key);
+	if (key != null) setDraftOn(projection, key, { ...draft, files: draft.files.filter((_, at) => at !== index) });
 }
 
 /** The name `dir` granted, or empty when it has granted none. */

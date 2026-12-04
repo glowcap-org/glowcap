@@ -180,6 +180,7 @@ Deno.test("a line said now ends its author's typing, and a replayed one does not
 		history: null,
 		system: false,
 		previewUrls: [],
+		links: [],
 		attachments: [],
 	});
 	try {

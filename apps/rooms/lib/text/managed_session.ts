@@ -4,6 +4,8 @@ import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./sessi
 export const managedSessionText = {
 	browserPreferences: "Browser preferences",
 	capabilityExport: "Link export",
+	followParentChanged: "The parent view changed. Open this item again from that view.",
+	followUnreadable: "This page cannot read the live update its session sent.",
 	directRoute: "Direct message path",
 	workspaceHistory: "Session history",
 	workspaceConflict: "The session changed. Check what is selected, then do it again.",

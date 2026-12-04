@@ -35,9 +35,15 @@
 	line-height: 1;
 	cursor: pointer;
 	/* Palette context may change under a control (theme, authored bubble, media
-	   overlay). Interpolating ink and ground independently crosses illegible
-	   midpoints even when both endpoints clear contrast, so only motion moves. */
-	transition: transform var(--motion-press) ease;
+	   overlay). Interpolating ink and ground together crosses illegible
+	   midpoints even when both endpoints clear contrast. So the ground, the
+	   edge, and a brightness lift fade, and the ink lands at once: either ink
+	   reads on every ground between the two ends, because each reads on both. */
+	transition:
+		transform var(--motion-press) ease,
+		background-color var(--motion-state) ease,
+		border-color var(--motion-state) ease,
+		filter var(--motion-state) ease;
 }
 .icon-button[data-size="small"] {
 	width: var(--icon-button-small);
@@ -183,10 +189,31 @@
 .icon-button[data-busy] > .icon-svg {
 	visibility: hidden;
 }
+/* The target, not the drawing. A control drawn smaller than --hit answers
+   the pointer over an invisible margin out to it, so a 26px icon or a word
+   on a line stays its size and a fingertip still lands. A control already
+   that large gets no margin. Each takes the pseudo-element its own drawing
+   leaves free: the button's spinner holds ::before, the icon's ::after.
+   Only a control with no target inside it takes one, and a row stacked
+   against its neighbors (a check row, an opened view's step, a session chip)
+   keeps its drawn height: a margin there would cover the box inside it or
+   take the press meant for the row beside it. */
+.icon-button::before,
+.button::after,
+.switch::before,
+.copy-field::after,
+.clamp-more::after,
+.attach-media.pending .act::after {
+	content: "";
+	position: absolute;
+	inset: min(0px, calc((100% - var(--hit)) / 2));
+}
 /* The one progress ring, wherever a control waits. page.css owns its side. */
 .icon-button[data-busy]::after,
 .button[data-busy]::before,
 .link-preview-card.loading::before,
+.live-card[data-form="waiting"]::before,
+.live-progress-mark[data-progress="working"]::after,
 .room-progress::after,
 #roomList .inviterow .room-open[data-busy]::after {
 	content: "";
@@ -256,50 +283,9 @@
 .said[data-kind="success"] > .icon-svg {
 	flex: none;
 }
-/* Two lines where the error appeared, and Show for the rest. The control it
-   answered keeps its place. The card is where a locator or a paragraph is read. */
-.said-more {
-	all: unset;
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: var(--gap-hair);
-	width: 100%;
-	box-sizing: border-box;
-	cursor: pointer;
-	text-align: start;
-	font: inherit;
-	color: inherit;
-}
+/* Two lines where the reply appeared, and the rest where it stands. */
 .said-clamp {
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	line-clamp: 2;
-	overflow: hidden;
-	overflow-wrap: anywhere;
-	min-width: 0;
-	max-width: 100%;
-}
-.said-show {
-	font-size: var(--type-caption);
-	font-weight: 700;
-	letter-spacing: .01em;
-	color: var(--teal-ink);
-}
-.said-more:hover .said-show,
-.said-more:focus-visible .said-show {
-	text-decoration: underline;
-}
-/* The ring is the base rule's. This only rounds the corners it follows. */
-.said-more:focus-visible {
-	border-radius: var(--radius-chip);
-}
-.said-more[data-kind="failure"] {
-	color: var(--danger);
-}
-.said-more[data-kind="warning"] {
-	color: var(--warn);
+	--clamp-lines: 2;
 }
 
 html,
@@ -496,8 +482,10 @@ summary:focus-visible,
 .disclosure > summary::-webkit-details-marker {
 	display: none;
 }
-.disclosure > summary::after {
+.disclosure > summary::after,
+.clamp-chevron {
 	content: "";
+	flex: none;
 	align-self: center;
 	width: 7px;
 	height: 7px;
@@ -508,9 +496,21 @@ summary:focus-visible,
 	transform: rotate(45deg);
 	transition: transform var(--motion-travel) var(--ease-travel);
 }
-.disclosure[open] > summary::after {
+.disclosure[open] > summary::after,
+.clamp-more[aria-expanded="true"] > .clamp-chevron {
 	margin-top: 3px;
 	transform: rotate(225deg);
+}
+/* The clamp's cue is the fold's chevron and turns the same way: down while
+   the rest is held, up once it shows. Opened text can wrap, so the chevron
+   then stays on its first line. */
+.clamp-chevron {
+	margin-inline: auto 2px;
+	color: var(--ink-soft);
+}
+.clamp-more[aria-expanded="true"] > .clamp-chevron {
+	align-self: start;
+	margin-top: calc(.5lh - 2px);
 }
 .disclosure-said {
 	font-weight: 400;

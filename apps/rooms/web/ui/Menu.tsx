@@ -15,6 +15,18 @@ import { createPortal } from "react-dom";
 import { useTopModalLayer } from "./modal.ts";
 import { Icon, type IconName } from "./icons.tsx";
 
+/** Whether `event` closes an open menu. Escape is the menu's alone: the
+ * same key closes a dialog the menu stands in and leaves a conversation, and
+ * a reader closing a menu means the menu. Stopping it keeps it from the
+ * page's listeners, and preventing it keeps it from the browser's close
+ * request for the dialog. */
+export function menuEscape(event: Pick<KeyboardEvent, "key" | "preventDefault" | "stopPropagation">): boolean {
+	if (event.key !== "Escape") return false;
+	event.stopPropagation();
+	event.preventDefault();
+	return true;
+}
+
 /** Open state and the wiring that closes it, for one menu.
  *
  * `holder` goes on the element that contains both the control and the menu, so
@@ -44,10 +56,7 @@ export function useMenu(): {
 			setOpen(false);
 		};
 		const key = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			// Stopped here: the same key closes a dialog and leaves a conversation,
-			// and a reader closing a menu means the menu.
-			event.stopPropagation();
+			if (!menuEscape(event)) return;
 			setOpen(false);
 			trigger.current?.focus();
 		};
@@ -179,12 +188,16 @@ export function MenuLayer(
 	);
 }
 
-/** The menu itself: the rows, walked with the arrows. */
-export function MenuList({ className, children }: { className: string; children: ReactNode }) {
+/** The menu itself: the rows, walked with the arrows. `label` names it for a
+ * screen reader when the control that opened it does not. */
+export function MenuList(
+	{ className, label, children }: { className: string; label?: string; children: ReactNode },
+) {
 	return (
 		<div
 			className={className}
 			role="menu"
+			aria-label={label}
 			onKeyDown={(event) => {
 				if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
 				event.preventDefault();
@@ -213,10 +226,12 @@ export function MenuList({ className, children }: { className: string; children:
  * a menu holding a field re-renders on every keystroke. So focusing from one
  * took the keyboard back off the reader mid-word, once per character. */
 export function MenuRow(
-	{ icon, className, first, marked, disabled, onPick, children }: {
+	{ icon, className, first, marked, disabled, label, onPick, children }: {
 		icon?: IconName;
 		className: string;
 		first?: boolean;
+		/** The row's name for a screen reader, when its words leave part out. */
+		label?: string;
 		/** Whether this row is the answer in force, for a menu that is choosing
 		 * between states rather than performing actions. */
 		marked?: boolean;
@@ -235,6 +250,7 @@ export function MenuRow(
 			type="button"
 			role={marked === undefined ? "menuitem" : "menuitemradio"}
 			aria-checked={marked}
+			aria-label={label}
 			className={className}
 			ref={row}
 			disabled={disabled}

@@ -6,6 +6,8 @@
 // each says what stays and what goes: a session that keeps running for
 // everyone else, a browser that forgets, an archive that is not erased.
 
+import { managedAccessText } from "./managed_access.ts";
+
 /** Rooms and settings: what this browser works from. */
 export const currentSessionTitle = "Rooms and settings";
 export const currentSessionPaused = "This link is paused.";
@@ -72,7 +74,7 @@ export const sessionDataMessagesApart = "Messages are kept separately, under Mes
 export const sessionDataExportTitle = "Export a copy";
 export const sessionDataIncludeCapabilities = "Include saved links";
 export function sessionDataIncludeCapabilitiesSaid(shared: boolean): string {
-	return `The file will also hold the selected links that grant access to rooms, operations, moderation, and any archive${
+	return `The file will also hold the selected links that grant access to rooms, operations, moderation, your bots, and any archive${
 		shared ? " in the shared session" : ""
 	}. Anyone with the file could use them. It doesn't include session management.`;
 }
@@ -140,6 +142,16 @@ export const holdingsManager = "Manager";
 export const holdingsOpenRoomControls = "Open room controls";
 export const settingsHoldingsTab = "Holdings";
 export const holdingsOpsTitle = "Operations links";
+export const holdingsBotTitle = "Your bots";
+export const holdingsBotLink = "Operator link";
+export const holdingsBotLinkHint =
+	"Paste the link from operator.link in your bot's directory. This workspace keeps it, and opening the bot shows its open turns, where you answer what its agent asks you. Whoever holds this link acts as you over every turn.";
+export const holdingsBotAdd = "Add bot";
+export const holdingsBotEmpty = "No bot yet.";
+export const holdingsBotForget = "Forget";
+/** Why a saved bot does not open: this page may not read the links it keeps. */
+export const holdingsBotHidden =
+	`This page is not allowed to read the links it keeps, so it cannot open this bot. Open it with the ${managedAccessText.shareCustody} permission.`;
 /** The session card's acts, one per line like "Where this browser works":
  * what the line is about, then the act. */
 export const sessionChangesName = "Unfinished changes";

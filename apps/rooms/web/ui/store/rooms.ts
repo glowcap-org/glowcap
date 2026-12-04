@@ -54,6 +54,7 @@ export function setRoomMembership(
 	key: string,
 	membership: RoomConv["membership"],
 	issue = "",
+	seat?: string,
 ): void {
 	const conv = getConv(projection, key);
 	if (conv?.type !== "room" || (conv.membership === membership && conv.membershipIssue === issue)) return;
@@ -68,7 +69,12 @@ export function setRoomMembership(
 			projection.set({ members: rosters });
 		}
 	}
-	put(projection, { ...conv, membership, membershipIssue: membership === "unavailable" ? issue : "" });
+	put(projection, {
+		...conv,
+		membership,
+		membershipIssue: membership === "unavailable" ? issue : "",
+		seat: membership === "joined" && seat != null ? { key: seat } : undefined,
+	});
 }
 
 /** The token a bearer string is kept as here. The store never holds the

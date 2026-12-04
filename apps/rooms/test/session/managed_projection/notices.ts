@@ -195,3 +195,55 @@ Deno.test("a restored room has not heard its policy until its directory answers"
 		f.close();
 	}
 });
+
+Deno.test("managed line notices store the links each event says", () => {
+	const row = direct();
+	const f = fixture(row);
+	const transcript = "ocapn://abc.tcp-testing-only/s/one";
+	const other = "ocapn://abc.tcp-testing-only/s/two";
+	const history = { source: "recorder", generation: "sender", id: "1" };
+	const send = (change: "said" | "edited" | "refiled" | "withdrawn", links: unknown) => {
+		const notice = {
+			kind: "line",
+			from: "ada",
+			text: change === "withdrawn" ? "" : change,
+			marker: { id: 1, change },
+			metadata: null,
+			previewUrls: [],
+			links,
+			history,
+		};
+		assertEquals(activityNotice(notice), notice);
+		f.projection.activity(
+			new ActivityDelivery(
+				{ cursor: "1", event: { at: 0, target: { kind: "direct", id: row.id }, notice } },
+				false,
+				FIRST,
+			).take(),
+			false,
+		);
+		const lines = store.historyOf(f.page.projection, f.selected().key).filter((item) => item.kind === "chat");
+		assertEquals(lines.length, 1);
+		return lines[0].links;
+	};
+	try {
+		assertEquals(send("said", [["transcript", transcript]]), [["transcript", transcript]]);
+		assertEquals(send("edited", [["transcript", transcript]]), [["transcript", transcript]]);
+		assertEquals(send("refiled", [["transcript", transcript], ["transcript", other]]), [
+			["transcript", transcript],
+			["transcript", other],
+		]);
+		assertEquals(send("withdrawn", []), undefined);
+		for (
+			const refused of [
+				[["transcript"]],
+				[["a".repeat(17), transcript]],
+				Array(5).fill(["transcript", transcript]),
+			]
+		) {
+			assertEquals(activityNotice({ kind: "line", text: "x", links: refused }), null);
+		}
+	} finally {
+		f.close();
+	}
+});

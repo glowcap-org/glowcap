@@ -3,26 +3,29 @@
 //
 // This is where scrolling is owned, and it is owned in one place because the
 // region that scrolls is not the same element on both layouts. On a wide screen
-// the log is its own overflow area. On a phone the whole document scrolls, the
-// way a native chat does. Every read and every write goes through `scroller`, so
-// there is one answer to "where are we" rather than one per caller.
+// the log has its own overflow area and the composer stands below it. On a phone
+// the whole document scrolls, the way a native chat does. Every read and every
+// write goes through `scroller`, so there is one answer to "where are we"
+// rather than one per caller.
 
 import type React from "react";
 import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../conversation.ts";
 import type { DirId, DirView, LiveRooms, SessionPhase } from "../directory.ts";
 import type { SendControlPolicy } from "../send_controls.ts";
 import type { DirectoryDestinationContext, JoinAnswers, JoinResolution } from "../joining.ts";
 import { Log } from "./Log.tsx";
 import { Composer } from "./Composer.tsx";
+import { ConvIntro } from "./ConvIntro.tsx";
 import { JoinCard } from "../cards/JoinCard.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { RichText } from "./RichText.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { IconButton } from "../IconButton.tsx";
+import { JumpToLatest } from "../JumpToLatest.tsx";
 import { CopyButton } from "../Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../icons.tsx";
@@ -30,7 +33,18 @@ import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { ScrollMemory } from "../scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
-import { type LogStanding, LogStood, NEAR_END, overhang, travel } from "./log_travel.tsx";
+import { type LogRow, LogRowContext } from "./log_row.ts";
+import {
+	followsLogEnd,
+	type LogStanding,
+	LogStood,
+	NEAR_END,
+	overhang,
+	readingEnd,
+	stand,
+	travel,
+} from "./log_travel.tsx";
+import { ConversationSettingsContext } from "./conversation_settings.ts";
 
 export function Stream(
 	{
@@ -80,15 +94,46 @@ export function Stream(
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
+	const settings = useMemo(() => ({
+		canInteract,
+		nick,
+		liveRooms,
+		reachable,
+		composerEnabled,
+		composerPhase,
+		composerAvailability,
+		ignored,
+		sendControls,
+		mobile,
+		Log,
+		Composer,
+	}), [
+		canInteract,
+		nick,
+		liveRooms,
+		reachable,
+		composerEnabled,
+		composerPhase,
+		composerAvailability,
+		ignored,
+		sendControls,
+		mobile,
+	]);
 	const history = useRoomsState((state) => conv == null ? NO_HISTORY : state.histories.get(conv.key) ?? NO_HISTORY);
 	const unread = useRoomsState((state) => conv == null ? CAUGHT_UP : state.unreads.get(conv.key) ?? CAUGHT_UP);
 	const log = useRef<HTMLElement>(null);
+	// The region the log scrolls in on a wide screen, which ends where the
+	// composer's band begins.
+	const region = useRef<HTMLDivElement>(null);
 	// Whether the reader was at the end of the conversation before whatever just
 	// happened. Content growing does not raise a scroll event, so this is read at
 	// scroll time and consulted afterwards: it answers "were they pinned", which is
 	// the question, rather than "are they pinned now", which is always false the
 	// moment a message lands.
 	const pinned = useRef(true);
+	// Where the last scroll left the region, so the next one says which way the
+	// reader moved.
+	const lastTop = useRef(0);
 	// The conversation on screen, read through a ref rather than depended on.
 	// A member coming online replaces it; a typing flag and a composer
 	// keystroke do not. Its readers below measure the scroll region, which forces
@@ -114,27 +159,31 @@ export function Stream(
 	);
 
 	const scroller = useCallback((): Element | null => {
-		return mobile ? document.scrollingElement ?? document.documentElement : log.current;
+		return mobile ? document.scrollingElement ?? document.documentElement : region.current;
 	}, [mobile]);
 
-	// How far the scroll region reports itself past its end. A row of the log
-	// on its way to its place can be drawn past the end, and the region counts
-	// it until it arrives. The page that scrolls whole cuts such a row off.
-	const past = useCallback((e: Element): number => e === log.current ? overhang(e) : 0, []);
-
+	// The end of the conversation leaves out what a row of the log on its way
+	// to its place is drawn past it (`overhang`).
 	const atBottom = useCallback((): boolean => {
 		const e = scroller();
-		return !e || e.scrollHeight - past(e) - e.scrollTop - e.clientHeight < NEAR_END;
-	}, [scroller, past]);
+		return !e || e.scrollHeight - overhang(log.current) - e.scrollTop - e.clientHeight < NEAR_END;
+	}, [scroller]);
+
+	// Whether the scroll the reader just made leaves them reading the end.
+	const scrolledToEnd = useCallback((e: Element): boolean => {
+		const movedUp = e.scrollTop < lastTop.current;
+		lastTop.current = e.scrollTop;
+		return readingEnd(e.scrollHeight - overhang(log.current) - e.scrollTop - e.clientHeight, movedUp);
+	}, []);
 
 	const toEnd = useCallback((e: Element): void => {
-		const reach = past(e);
+		const reach = overhang(log.current);
 		e.scrollTop = reach === 0 ? e.scrollHeight : e.scrollHeight - reach - e.clientHeight;
-	}, [past]);
+	}, []);
 
 	// Everything that puts the end of the conversation back on screen comes
 	// through here: the composer changing height, the keyboard settling, the jump
-	// button, and arriving somewhere new.
+	// button, arriving somewhere new, and a row that grew where it stands.
 	//
 	// With no conversation there is no end to go to, and this must do nothing at
 	// all. The composer's own resize observer calls it as the composer goes away
@@ -156,18 +205,18 @@ export function Stream(
 		const onScroll = () => {
 			const e = scroller();
 			if (!e) return;
-			pinned.current = atBottom();
+			pinned.current = scrolledToEnd(e);
 			if (seen.current.key) positions.current.remember(seen.current.key, e.scrollTop);
 			if (pinned.current) setShowJump(false);
 		};
-		const region = log.current;
-		region?.addEventListener("scroll", onScroll, { passive: true });
+		const own = region.current;
+		own?.addEventListener("scroll", onScroll, { passive: true });
 		addEventListener("scroll", onScroll, { passive: true });
 		return () => {
-			region?.removeEventListener("scroll", onScroll);
+			own?.removeEventListener("scroll", onScroll);
 			removeEventListener("scroll", onScroll);
 		};
-	}, [scroller, atBottom]);
+	}, [scroller, scrolledToEnd]);
 
 	// Arriving at a conversation, and every line that lands while you are in one.
 	// Both are the same question, what should be on screen now, so they are one
@@ -187,7 +236,6 @@ export function Stream(
 			return;
 		}
 		const last = history[count - 1];
-		const mine = last?.kind === "chat" && last.mine;
 		if (seen.current.key !== key) {
 			const saved = positions.current.recall(key);
 			if (saved === undefined) toEnd(e);
@@ -196,27 +244,49 @@ export function Stream(
 			// on the phone's page scroll, so a second pass on the next frame actually
 			// reaches the end instead of falling a screen short.
 			if (saved === undefined) requestAnimationFrame(() => keepLatestInView(true));
-		} else if (pinned.current || (count !== seen.current.count && mine)) {
+		} else if (followsLogEnd(pinned.current, count !== seen.current.count, last)) {
 			toEnd(e);
 		}
 		seen.current = { key, count };
 		pinned.current = atBottom();
+		lastTop.current = e.scrollTop;
 		setShowJump(!pinned.current && count > 0);
 	}, [key, count, history, scroller, atBottom, toEnd, keepLatestInView]);
 
 	// What the log is given to draw. Its rows are read before a commit that
 	// replaces one of these values, and before no other.
 	const drawn = { conv, history, unread, nick, sendControls, ignored, changing, readingEarlier };
+	// The welcome card is the main chat's own, so it stands before the lines
+	// from here. Made once per conversation object so the log keeps its memo.
+	const intro = useMemo(() => conv == null ? null : <ConvIntro conv={conv} />, [conv]);
 
-	// This effect follows the one that writes the scroll position, so `travel`
-	// measures each row where it ends. It runs at every commit and does
-	// nothing unless the log changed: the reading it answers is taken only
-	// then.
-	useLayoutEffect(() => {
+	// Sends the rows from where they stood, once, to where the log now puts
+	// them. It does nothing unless a reading was taken, and one is taken only
+	// when the log changed.
+	const answer = useCallback(() => {
 		const was = stood.current;
 		stood.current = null;
 		if (was != null && log.current != null) travel(log.current, was);
-	});
+	}, []);
+	// This effect follows the one that writes the scroll position, so `travel`
+	// measures each row where it ends. It runs at every commit.
+	useLayoutEffect(answer);
+
+	// A row that changes size where it stands draws from its own reading of
+	// the store, so this component may not be in its commit. The reading is
+	// taken once however many rows change together, and it is answered after
+	// the commit: by the effect above when that runs, which is after it has
+	// written the scroll position, and otherwise here before anything is
+	// painted.
+	const row = useMemo<LogRow>(() => ({
+		changing() {
+			stood.current ??= stand(log.current);
+		},
+		changed() {
+			keepLatestInView();
+			queueMicrotask(answer);
+		},
+	}), [keepLatestInView, answer]);
 
 	// Dropping a file anywhere over the conversation posts it, which is where a
 	// person aims. The counter is what makes the highlight survive dragging over
@@ -233,34 +303,35 @@ export function Stream(
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;
 	return (
-		<div
-			className={dragDepth > 0 ? "stream dropping" : "stream"}
-			onDragEnter={(e) => {
-				if (!dropEnabled || !carriesFiles(e)) return;
-				e.preventDefault();
-				if (dropInvited) setDragDepth((depth) => depth + 1);
-			}}
-			onDragOver={(e) => {
-				// Without this the browser keeps its own default, which is to open the
-				// file and throw the page away.
-				if (dropEnabled && carriesFiles(e)) e.preventDefault();
-			}}
-			onDragLeave={() => setDragDepth((depth) => Math.max(0, depth - 1))}
-			onDrop={(e) => {
-				if (!dropEnabled || !carriesFiles(e)) return;
-				e.preventDefault();
-				setDragDepth(0);
-				browser.addFiles([...e.dataTransfer.files]);
-			}}
-		>
-			<div id="dropHint" className="drop-hint" aria-hidden="true">
-				<span className="drop-hint-chip">
-					<Icon name="clip" size={16} />
-					{dropToAttach}
-				</span>
-			</div>
-			{
-				/* What the room is about, above what is being said in it. Drawn only
+		<ConversationSettingsContext.Provider value={settings}>
+			<div
+				className={dragDepth > 0 ? "stream dropping" : "stream"}
+				onDragEnter={(e) => {
+					if (!dropEnabled || !carriesFiles(e)) return;
+					e.preventDefault();
+					if (dropInvited) setDragDepth((depth) => depth + 1);
+				}}
+				onDragOver={(e) => {
+					// Without this the browser keeps its own default, which is to open the
+					// file and throw the page away.
+					if (dropEnabled && carriesFiles(e)) e.preventDefault();
+				}}
+				onDragLeave={() => setDragDepth((depth) => Math.max(0, depth - 1))}
+				onDrop={(e) => {
+					if (!dropEnabled || !carriesFiles(e)) return;
+					e.preventDefault();
+					setDragDepth(0);
+					browser.addFiles([...e.dataTransfer.files]);
+				}}
+			>
+				<div id="dropHint" className="drop-hint" aria-hidden="true">
+					<span className="drop-hint-chip">
+						<Icon name="clip" size={16} />
+						{dropToAttach}
+					</span>
+				</div>
+				{
+					/* What the room is about, above what is being said in it. Drawn only
 			    when there is one, because a bar reserving space for nothing is a
 			    permanent reminder that a room has said nothing.
 
@@ -276,81 +347,83 @@ export function Stream(
 			    missing from somebody else's. Both buttons write the command rather than
 			    acting on their own, so a subject is amended, or taken down, where text is
 			    written, and there is one path rather than two. */
-			}
-			{conv?.type === "room" && conv.subject !== undefined && (
-				<div id="subject" className="subject">
-					<div className="subject-said" title={conv.subject.description}>
-						<RichText text={conv.subject.description} nick={nick} />
-					</div>
-					{conv.subject.link !== undefined && (
-						<CopyButton text={conv.subject.link} label={subjectCopyLink} size="small" variant="ghost" />
-					)}
-					{canInteract && conv.grants.has("subject") && (
-						<>
-							{subjectDraft !== null && (
+				}
+				{conv?.type === "room" && conv.subject !== undefined && (
+					<div id="subject" className="subject">
+						<div className="subject-said" title={conv.subject.description}>
+							<RichText text={conv.subject.description} nick={nick} />
+						</div>
+						{conv.subject.link !== undefined && (
+							<CopyButton text={conv.subject.link} label={subjectCopyLink} size="small" variant="ghost" />
+						)}
+						{canInteract && conv.grants.has("subject") && (
+							<>
+								{subjectDraft !== null && (
+									<IconButton
+										icon="pencil"
+										label={subjectChange}
+										size="small"
+										variant="ghost"
+										onClick={() => session.setDraft(subjectDraft)}
+									/>
+								)}
 								<IconButton
-									icon="pencil"
-									label={subjectChange}
+									icon="close"
+									label={subjectClear}
 									size="small"
 									variant="ghost"
-									onClick={() => session.setDraft(subjectDraft)}
+									onClick={() => session.setDraft("/subject -")}
 								/>
-							)}
-							<IconButton
-								icon="close"
-								label={subjectClear}
-								size="small"
-								variant="ghost"
-								onClick={() => session.setDraft("/subject -")}
-							/>
-						</>
+							</>
+						)}
+					</div>
+				)}
+				<LogStood log={log} conversation={key} drawn={drawn} into={stood} />
+				{
+					/* The region the log scrolls in, then the composer below it. The
+				   region ends where the composer's band begins, so the last line
+				   stops clear of the field at any height of the band. */
+				}
+				<div className="log-scroll" ref={region}>
+					<ErrorBoundary part="message log">
+						<LogRowContext.Provider value={row}>
+							<Log ref={log} id="log" {...drawn} lead={intro} hidden={conv === null} />
+						</LogRowContext.Provider>
+					</ErrorBoundary>
+					{conv === null && accessBlocked && <SessionPausedNotice card />}
+					{conv === null && !accessBlocked && (
+						<JoinCard
+							canInteract={canInteract}
+							answers={join}
+							resolved={joinResolution}
+							dirs={dirs}
+							directoryContext={directoryContext}
+						/>
 					)}
 				</div>
-			)}
-			<LogStood log={log} conversation={key} drawn={drawn} into={stood} />
-			<ErrorBoundary part="message log">
-				<Log ref={log} {...drawn} hidden={conv === null} />
-			</ErrorBoundary>
-			{conv === null && accessBlocked && <SessionPausedNotice card />}
-			{conv === null && !accessBlocked && (
-				<JoinCard
-					canInteract={canInteract}
-					answers={join}
-					resolved={joinResolution}
-					dirs={dirs}
-					directoryContext={directoryContext}
-				/>
-			)}
-			{
-				/* Where the conversation stops being visible. It is not the
-				   composer and it is not the log: it is the one surface whose job
-				   is to end the reading area, so the messages look like they pass
-				   behind the field rather than stopping at a line somebody drew.
-				   Its geometry is in workarea.css beside the log it belongs to. */
-			}
-			<div className="log-fade" aria-hidden="true" />
-			<button
-				type="button"
-				id="jump"
-				className={showJump ? "jump show" : "jump"}
-				aria-label={jumpToLatest}
-				onClick={() => keepLatestInView(true)}
-			>
-				<span>{latestMessages}</span>
-			</button>
-			<Composer
-				canInteract={canInteract}
-				conv={conv}
-				nick={nick}
-				liveRooms={liveRooms}
-				reachable={reachable}
-				mobile={mobile}
-				enabled={composerEnabled}
-				phase={composerPhase}
-				availability={composerAvailability}
-				keepLatestInView={keepLatestInView}
-			/>
-		</div>
+				<div className="scroll-foot">
+					<JumpToLatest
+						id="jump"
+						label={latestMessages}
+						name={jumpToLatest}
+						show={showJump}
+						onJump={() => keepLatestInView(true)}
+					/>
+					<Composer
+						canInteract={canInteract}
+						conv={conv}
+						nick={nick}
+						liveRooms={liveRooms}
+						reachable={reachable}
+						mobile={mobile}
+						enabled={composerEnabled}
+						phase={composerPhase}
+						availability={composerAvailability}
+						keepLatestInView={keepLatestInView}
+					/>
+				</div>
+			</div>
+		</ConversationSettingsContext.Provider>
 	);
 }
 

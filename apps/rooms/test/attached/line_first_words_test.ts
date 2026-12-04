@@ -1,0 +1,100 @@
+// A line posted with links alone is said when it gets words: it notifies as an arrival and is never marked edited.
+/// <reference lib="dom" />
+
+import "../support/match_media.ts";
+import type { Attachment } from "../../lib/attachment.ts";
+import type { PresentedLine } from "../../web/ui/session/line_projection.ts";
+import { AttachedSessionFiles, type FileSources } from "../../web/ui/session/attached_files.ts";
+import { AttachedLineProjection } from "../../web/ui/session/line_projection.ts";
+import { dirId } from "../../web/ui/directory.ts";
+import * as store from "../../web/ui/store.ts";
+import { RoomsPage } from "../../web/ui/page.ts";
+import { assertEquals } from "../assert.ts";
+
+function line(overrides: Partial<PresentedLine<Attachment>>): PresentedLine<Attachment> {
+	return {
+		conversationId: "dm-id",
+		from: "bo",
+		text: "",
+		at: 1,
+		replayed: false,
+		lineId: 7,
+		change: "said",
+		editable: false,
+		history: null,
+		system: false,
+		previewUrls: [],
+		links: [["transcript", "https://example.test/transcript"]],
+		attachments: [],
+		...overrides,
+	};
+}
+
+function withDirectLine(run: (apply: (event: PresentedLine<Attachment>) => void, shown: () => unknown) => void) {
+	const page = new RoomsPage();
+	page.projection.set({ ...store.initialState(), activeKey: null, convs: new Map(), dirs: new Map() });
+	const files = new AttachedSessionFiles({} as unknown as FileSources<Attachment>, page.projection);
+	const directory = dirId("directory");
+	store.openDir(page.projection, directory, "127.0.0.1:1");
+	store.patchDir(page.projection, directory, { nick: "ada", session: "connected" });
+	const dm = store.restoreDm(page.projection, directory, "bo", "registration", "dm-id", false);
+	if (dm == null) throw new Error("no direct conversation");
+	const projection = new AttachedLineProjection(
+		(id) => store.convByPersistId(page.projection, id)?.key ?? null,
+		files,
+		page,
+	);
+	const previous = globalThis.Notification;
+	const notified: string[] = [];
+	Object.defineProperty(globalThis, "Notification", {
+		configurable: true,
+		value: class {
+			static permission = "granted";
+			constructor(_title: string, options: { body: string }) {
+				notified.push(options.body);
+			}
+		},
+	});
+	page.projection.set({ notifyOn: true, visible: false });
+	try {
+		run(
+			(event) => projection.apply(event),
+			() => {
+				const item = store.historyOf(page.projection, dm.key).find((c) => c.kind === "chat" && c.lineId === 7);
+				return {
+					notified: [...notified],
+					item: item?.kind === "chat" ? [item.text, item.edited ?? false] : null,
+				};
+			},
+		);
+	} finally {
+		Object.defineProperty(globalThis, "Notification", { configurable: true, value: previous });
+		page.projection.set({ notifyOn: false, visible: true });
+		files.close();
+	}
+}
+
+Deno.test("a direct line with links alone is shown and notifies nobody", () => {
+	withDirectLine((apply, shown) => {
+		apply(line({}));
+		assertEquals(shown(), { notified: [], item: ["", false] });
+	});
+});
+
+Deno.test("the said event that gives a wordless line its words notifies once and is not edited", () => {
+	withDirectLine((apply, shown) => {
+		apply(line({}));
+		apply(line({ text: "the answer", at: 2 }));
+		assertEquals(shown(), { notified: ["the answer"], item: ["the answer", false] });
+		apply(line({ text: "the answer, revised", change: "edited", at: 3 }));
+		assertEquals(shown(), { notified: ["the answer"], item: ["the answer, revised", true] });
+	});
+});
+
+Deno.test("a said event for a line that already had words does not notify again", () => {
+	withDirectLine((apply, shown) => {
+		apply(line({ text: "hello" }));
+		apply(line({ text: "hello again", at: 2 }));
+		assertEquals((shown() as { notified: string[] }).notified, ["hello"]);
+	});
+});

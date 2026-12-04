@@ -122,12 +122,15 @@ export function createRoomsBrowserController(
 			page.managedSession?.openings.dismiss();
 		},
 		setOpsPane: (pane) => store.setOpsPane(projection, pane),
-		changeLine: (id, text) => store.startChange(projection, id, text),
-		changeFiles: (id, caption, keeping) => store.startRefile(projection, id, caption, keeping),
-		dropKeptFile: (index) => store.dropKeptFile(projection, index),
-		cancelChange: () => store.cancelChange(projection),
-		addFiles: (files) => net.addFiles(page, files),
-		removeFile: (index) => store.removeDraftFile(projection, index),
+		changeLine: (id, text, draft) => store.startChange(projection, id, text, draft),
+		changeFiles: (id, caption, keeping, draft) => store.startRefile(projection, id, caption, keeping, draft),
+		dropKeptFile: (index, draft) => store.dropKeptFile(projection, index, draft),
+		cancelChange: (draft) => store.cancelChange(projection, draft),
+		addFiles: (files, thread) => net.addFiles(page, files, thread),
+		removeFile: (index, thread) => {
+			const key = projection.get().activeKey;
+			store.removeDraftFile(projection, index, key == null ? null : store.draftKey(key, thread));
+		},
 		startPreview: (key, id) => store.startDraftPreview(projection, key, id),
 		settlePreview: (key, id, attempt, outcome) => store.settleDraftPreview(projection, key, id, attempt, outcome),
 		cancelPreview: (key, id, attempt) => store.cancelDraftPreview(projection, key, id, attempt),

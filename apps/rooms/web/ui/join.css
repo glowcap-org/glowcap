@@ -38,9 +38,14 @@
 	   own edge. Both wear it, so the two cards cannot come to disagree about
 	   what the top of a card looks like. */
 	--card-stripe-edge: color-mix(in srgb, var(--rule) 70%, transparent);
+	/* How far the cap reaches into the card. A card that measures its edge
+	   from the top measures from here. */
+	--card-cap: 5px;
 	--card-stripe:
-		linear-gradient(90deg in oklch, var(--accent), var(--card-stripe-to)) 0 0 / 100% 4px no-repeat,
-		linear-gradient(var(--card-stripe-edge), var(--card-stripe-edge)) 0 4px / 100% 1px no-repeat;
+		linear-gradient(90deg in oklch, var(--accent), var(--card-stripe-to)) 0 0 / 100% calc(var(--card-cap) - 1px)
+			no-repeat,
+		linear-gradient(var(--card-stripe-edge), var(--card-stripe-edge)) 0 calc(var(--card-cap) - 1px) / 100% 1px
+			no-repeat;
 }
 /* The cap, drawn once for both cards.
    It sits against the padding box, so it starts inside the card's own border,
@@ -54,7 +59,7 @@
 	content: "";
 	position: absolute;
 	inset: 0 0 auto;
-	height: 5px;
+	height: var(--card-cap);
 	background: var(--card-stripe);
 	pointer-events: none;
 	z-index: 1;
@@ -181,6 +186,7 @@
 	border: 1px solid var(--field-rule);
 	background: var(--field-fill);
 	box-shadow: var(--field-lift);
+	transition: border-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
 }
 [data-dir] .join-field {
 	border-color: color-mix(in srgb, var(--dir-mark) 32%, var(--field-rule));

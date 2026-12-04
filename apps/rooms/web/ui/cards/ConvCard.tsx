@@ -473,12 +473,8 @@ function ConvDialog(
 				<div className="modal-body">
 					<ModalHead
 						titleId="convcardTitle"
-						title={
-							<>
-								<ConvMark conv={conv} online={online} away={away} />
-								{conv.id}
-							</>
-						}
+						mark={<ConvMark conv={conv} online={online} away={away} />}
+						title={conv.id}
 						closeId="convcardClose"
 						closeRef={close}
 						onClose={requestClose}

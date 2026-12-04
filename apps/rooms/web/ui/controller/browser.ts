@@ -47,12 +47,13 @@ export interface RoomsBrowserController {
 	/** Stop waiting for the current acquisition and prevent its late navigation. */
 	cancelConversationOpening(): void;
 	setOpsPane(pane: OperationsCapability): void;
-	changeLine(id: number, text: string): void;
-	changeFiles(id: number, caption: string, keeping: readonly AttachmentView[]): void;
-	dropKeptFile(index: number): void;
-	cancelChange(): void;
-	addFiles(files: readonly File[]): void;
-	removeFile(index: number): void;
+	changeLine(id: number, text: string, draft?: string | null): void;
+	changeFiles(id: number, caption: string, keeping: readonly AttachmentView[], draft?: string | null): void;
+	dropKeptFile(index: number, draft?: string | null): void;
+	cancelChange(draft?: string | null): void;
+	/** Attach files to the draft on screen, or to its room thread `thread`'s. */
+	addFiles(files: readonly File[], thread?: string): void;
+	removeFile(index: number, thread?: string): void;
 	startPreview(key: string, id: number): DraftPreview | null;
 	settlePreview(
 		key: string,

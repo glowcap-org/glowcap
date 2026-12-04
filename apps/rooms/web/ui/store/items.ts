@@ -17,9 +17,10 @@ import {
 	type SysAudience,
 	type Unread,
 } from "../conversation.ts";
-import type { PageProjection, State } from "./projection.ts";
-import { getConv } from "./convs.ts";
+import type { Draft, PageProjection, State } from "./projection.ts";
+import { draftConv, getConv } from "./convs.ts";
 import { lineCarried } from "../commands.ts";
+import type { LineLink } from "../../../lib/archive/protocol.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
 
 /** Where each line stands in one history, by the three names a line is looked
@@ -271,7 +272,8 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	const unread = repairUnreadAfterDrop(admittedUnread, history, gone);
 	writeHistory(projection, key, history, unread);
 	projection.letLinesGo(key, gone);
-	if (item.kind !== "chat" || item.state == null) projection.recordLine(conv, item);
+	const kept = item.kind !== "chat" || item.state == null;
+	if (kept) projection.recordLine(conv, item);
 }
 
 interface HistoryLine {
@@ -285,6 +287,7 @@ interface HistoryLine {
 	edited?: boolean;
 	attachments?: readonly (Omit<AttachmentView, "id"> | AttachmentView)[];
 	previewUrls?: readonly string[];
+	links?: readonly LineLink[];
 	place?: LinePlace;
 	act?: LineAct;
 	number?: number;
@@ -308,6 +311,7 @@ function historyItems(projection: PageProjection, lines: readonly HistoryLine[])
 			...(line.edited == null ? {} : { edited: line.edited }),
 			...(attachments == null || attachments.length === 0 ? {} : { attachments }),
 			...(line.previewUrls == null || line.previewUrls.length === 0 ? {} : { previewUrls: line.previewUrls }),
+			...(line.links == null || line.links.length === 0 ? {} : { links: line.links }),
 			...(line.place == null ? {} : { place: line.place }),
 			...(line.act == null ? {} : { act: line.act }),
 			...(line.number == null ? {} : { number: line.number }),
@@ -485,7 +489,7 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
 		const change = fields as { withdrawn?: boolean; text?: string };
 		if (change.withdrawn === true) {
 			projection.recordLine(conv, next, "withdrawn");
-			detachDraftFromLine(projection, key, id);
+			detachDraftsFromLines(projection, key, (line) => line === id);
 		} else if (typeof change.text === "string") projection.recordLine(conv, next, "edited");
 		else if (
 			Object.hasOwn(fields, "state") && previous.kind === "chat" && previous.state != null &&
@@ -498,13 +502,16 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
  * the withdrawal intent and is complete. New words or files belong to the
  * reader, so preserve them while removing the stale edit target. Their next
  * submission becomes a new line instead of retrying an impossible mutation. */
-function detachDraftFromLine(projection: PageProjection, key: string, id: number): boolean {
+function detachDraftsFromLines(projection: PageProjection, key: string, retired: (id: number) => boolean): boolean {
 	const draftsState = projection.get().drafts;
-	const draft = draftsState.get(key);
-	if (draft?.changing !== id) return false;
-	const drafts = new Map(draftsState);
-	if (draft.text === "" && draft.files.length === 0) drafts.delete(key);
-	else drafts.set(key, { ...draft, changing: undefined, keeping: undefined });
+	let drafts: Map<string, Draft> | null = null;
+	for (const [slot, draft] of draftsState) {
+		if (draft.changing == null || draftConv(slot) !== key || !retired(draft.changing)) continue;
+		drafts ??= new Map(draftsState);
+		if (draft.text === "" && draft.files.length === 0) drafts.delete(slot);
+		else drafts.set(slot, { ...draft, changing: undefined, keeping: undefined });
+	}
+	if (drafts == null) return false;
 	projection.set({ drafts });
 	return true;
 }
@@ -588,16 +595,15 @@ export function foldLine(projection: PageProjection, key: string, into: Item, me
 function retireLineIds(projection: PageProjection, key: string): boolean {
 	const current = historyOf(projection, key);
 	let history: Item[] | null = null;
-	const changing = projection.get().drafts.get(key)?.changing;
-	let stoppedChanging = false;
+	const retiredIds = new Set<number>();
 	for (let at = 0; at < current.length; at++) {
 		const item = current[at];
 		if (item.kind !== "chat" || (item.held !== true && item.lineId == null)) continue;
 		history ??= current.slice();
 		const { lineId: _lineId, ...retired } = item;
 		history[at] = { ...retired, held: false };
-		stoppedChanging ||= item.id === changing;
+		retiredIds.add(item.id);
 	}
 	if (history !== null) writeHistory(projection, key, history);
-	return stoppedChanging && changing != null && detachDraftFromLine(projection, key, changing);
+	return retiredIds.size > 0 && detachDraftsFromLines(projection, key, (id) => retiredIds.has(id));
 }

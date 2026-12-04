@@ -2,51 +2,48 @@
 /* Every control shares --control-h and centers its own contents, and the row
    bottom-aligns them. A single line is therefore even top and bottom, and the
    buttons stay pinned to the bottom as the textarea grows. */
-/* It belongs to the message column, not to the window. As a row of the whole
-   work area it ran the full width, under the roster as well, and the roster's
-   fill stopped short above it: a band across the screen that changed colour for
-   no reason a reader could name, and that stayed put while the column beside it
-   grew and shrank with the panels.
-
-   Here it floats over the bottom of the column it serves, so it takes that
-   column's width and follows it. It paints nothing at all. The conversation is
-   ended by `.log-fade` in workarea.css, which is the log's own bottom edge, and
-   this band only holds the controls that sit on top of it. That split is what
-   lets the field wear a shadow and read as resting on the column: when the band
-   was the only opaque thing here, the gutters either side of the field stayed
-   clear and messages showed through them. */
+/* It belongs to the message column, not to the window, so it takes that
+   column's width and follows it as the panels beside it open and close. It
+   stands below the region the column scrolls in (`.scroll-foot` in
+   workarea.css), and the lines pass under its top edge. The band holds the
+   controls and paints only the fade behind them, so the field wears its own
+   shadow and reads as resting on the column. */
 .composer {
-	position: absolute;
-	left: 0;
-	right: 0;
-	bottom: 0;
+	position: relative;
 	/* How far in from the column's edge everything in the band sits: the field,
 	   the line under it, and the completion list against it. One number, because
 	   they are one left edge and a reader sees them stacked. */
-	--composer-side: 20px;
+	--composer-side: var(--log-side);
 	padding: var(--composer-clear) var(--composer-side) var(--composer-floor);
 	/* The band takes no clicks. It is a place to put things, and the things in
-	   it are what a reader can reach: the whole width of the log runs under it,
-	   including the column the scrollbar is drawn in, and a band that answered
-	   the pointer there took the bottom of that scrollbar away from anyone
-	   trying to drag it. Measured, not guessed: a point at the log's right edge
-	   inside this band returned this element at every height it covers. */
+	   it are what a reader can reach: the lines that pass under it stay
+	   reachable between them. */
 	pointer-events: none;
 }
 /* What the band holds is reachable. The band itself is not. */
 .composer > * {
 	pointer-events: auto;
 }
+/* Where the conversation stops being visible: a fade that hangs from the
+   band, solid from the field's top edge down and ramping out above it, so the
+   lines look like they pass behind the field rather than stopping at a drawn
+   line. It ends on the ground's cooled foot, the color behind the band at the
+   composer's height, and stands behind everything the band holds. It stops
+   short of the scrollbar's column (`--scroll-gutter`), so the thumb stays
+   clear down to the region's end. */
+.scroll-foot .composer::before {
+	content: "";
+	position: absolute;
+	inset: calc(var(--composer-clear) - var(--log-fade-h)) var(--scroll-gutter) 0 0;
+	z-index: -1;
+	background: linear-gradient(to bottom, transparent 0, var(--page-foot) var(--log-fade-h));
+}
 /* One row for what the field has to say about itself: why it refuses, what the
    draft is doing to the room's cap, what the keys do, and who else is typing.
-   One shared row made the band tall enough to notice.
 
-   It sits under the field rather than over it. Above the field it stood between
-   the messages and the thing they answer, and it made the band tall enough that
-   the paint hiding them had to be tall too. It goes in the floor the band
-   already reserves, out of the flow, so the field does not move by a pixel when
-   a line comes or goes and the band loses the whole of that height from its top
-   edge. */
+   It sits under the field, so nothing stands between the messages and the
+   field they answer. It goes in the floor the band reserves, out of the flow,
+   so the field does not move by a pixel when a line comes or goes. */
 .composer-status {
 	position: absolute;
 	left: var(--composer-side);
@@ -65,8 +62,8 @@
 	align-items: center;
 	gap: var(--gap-tight);
 	/* Aligned with the text you are writing: the input's own left padding plus
-	   its border, so the status line and the caret start on one edge. Carried by
-	   the row now that its lines are in it rather than each inset to it. */
+	   its border, so the status line and the caret start on one edge. The row
+	   carries it for every line it holds. */
 	padding-inline: 15px;
 }
 .typing,
@@ -106,21 +103,9 @@
 	font-weight: 400;
 	color: var(--ink-soft);
 }
+/* The availability line is one line beside the send. */
 .composer-availability .said-clamp {
-	display: block;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.composer-availability.said-more {
-	flex-direction: row;
-	/* The row supplies this control's width. The general Said button fills an
-	   in-flow parent, and keeping that 100% here would claim the whole row and
-	   push Show, and whatever is standing beside it, past the edge. */
-	width: auto;
-}
-.composer-availability .said-show {
-	flex: none;
+	--clamp-lines: 1;
 }
 .typing {
 	font-size: var(--type-caption);
@@ -137,6 +122,20 @@
 	font-size: var(--type-caption);
 	display: none;
 }
+/* The shortcut hint holds the way to the writing help, which Tab reaches from
+   the composer's last control. A line out of the row by `display: none` is
+   out of the tab order too, and the caret leaving that control would take the
+   hint away before the move landed, so at rest this hint stands out of the
+   row unseen, as `.unseen` does, where Tab still finds its control. Nothing of
+   it is on screen then, so it draws no ellipsis either. */
+.composer .hint:not(.room-cap) {
+	display: block;
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	clip-path: inset(50%);
+	text-overflow: clip;
+}
 /* The keys and syntax the hint names stand out by weight and ink alone. */
 .composer .hint b {
 	color: var(--ink);
@@ -150,8 +149,14 @@
    it is answered here. Which of the standing lines is in the row is `standing`
    in Composer.tsx. */
 .composer:has(:focus-within):has(textarea:placeholder-shown) .hint,
+.composer .hint:has(.hint-link:focus-visible),
 .composer:has(form:focus-within) .hint.room-cap {
 	display: block;
+	position: static;
+	width: auto;
+	height: auto;
+	clip-path: none;
+	text-overflow: ellipsis;
 }
 /* The one thing in the hint that can be pressed: the way to the writing help.
    The hint takes no presses as a whole (above), so this hands them back. The
@@ -164,12 +169,12 @@
 	cursor: pointer;
 	color: var(--teal-ink);
 	font-weight: 600;
-	border-radius: 3px;
+	border-radius: var(--radius-inline);
 }
 .composer .hint .hint-link:focus-visible {
 	outline: var(--focus-ring);
-	outline-color: var(--teal-ink);
 	outline-offset: var(--focus-gap);
+	outline-color: var(--teal-ink);
 }
 /* Past the room's cap the draft will not go, so this stays up even when the
    field has lost the caret or someone else is typing. The colour is the same
@@ -245,7 +250,7 @@
    way is not open here: the buttons inside this
    card are refused controls and already carry the fade, and a second one on
    their container multiplies through them into near invisibility. */
-.composer form:has(#line:disabled) {
+.composer form:has(textarea:disabled) {
 	border-color: color-mix(in srgb, var(--rule) 60%, transparent);
 	background: color-mix(in srgb, var(--paper-raised) 55%, var(--paper));
 	box-shadow: none;

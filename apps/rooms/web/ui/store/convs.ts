@@ -49,6 +49,24 @@ function directoryKey(dir: DirId): string {
 	return "directory:" + dir;
 }
 
+/** The key of the draft a composer writes: the conversation's own, or a
+ * room thread's, which posts into that thread. The session keeps both. */
+export function draftKey(convKey: string, thread?: string): string {
+	return thread == null ? convKey : `${convKey}\nin:${thread}`;
+}
+
+/** The conversation a draft key writes into. */
+export function draftConv(key: string): string {
+	return key.split("\n", 1)[0] ?? key;
+}
+
+/** The thread a draft key writes into, or undefined for the conversation's
+ * own draft. */
+export function draftThread(key: string): string | undefined {
+	const at = key.indexOf("\nin:");
+	return at < 0 ? undefined : key.slice(at + 4);
+}
+
 /** The conversation a leave or close should stand on next: a room or a
  * direct line, never a directory view. Those views are this tab's, not a
  * place a room was sitting in front of. */
@@ -166,6 +184,10 @@ export function patch<C extends Conv>(conv: C, fields: Partial<ConvBase>): C {
  * writers already move the policy and only one of them would have remembered.
  * Every writer comes through here. */
 export function put(projection: PageProjection, conv: Conv): void {
+	// Leaving a closing retires its press, even when another device restored the line.
+	if (conv.type === "dm" && conv.line !== "closed" && conv.reconnectAttempt != null) {
+		conv = { ...conv, reconnectAttempt: undefined };
+	}
 	const settled = conv.type === "room" && conv.held !== (roomPreset(conv.policy) === "private")
 		? { ...conv, held: !conv.held }
 		: conv;
@@ -439,7 +461,7 @@ export function forgetConv(projection: PageProjection, key: string): void {
 	// that room, so it cannot outlive it, and its attachments are open file
 	// handles this tab would otherwise hold for a conversation that is gone.
 	const drafts = new Map(state.drafts);
-	drafts.delete(key);
+	for (const held of drafts.keys()) if (draftConv(held) === key) drafts.delete(held);
 	const lastSent = new Map(state.lastSent);
 	lastSent.delete(key);
 	const typers = new Map(state.typers);

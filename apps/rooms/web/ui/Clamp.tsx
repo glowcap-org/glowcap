@@ -1,0 +1,144 @@
+// Text held to its lines, with the rest one step away. Every place that
+// cuts text a reader may want whole cuts it by these rules, so a cut always
+// shows that it happened and how to see the rest:
+//
+// - A one-line label, such as a card's or a dialog's name, a chip's words, or
+//   a file, ends in the ellipsis, and its whole text is one step away: the
+//   view the label opens, the text under it, and its title under a pointer
+//   (`ClampLabel`).
+// - Held in place: text of more than one line, such as an exact command or a
+//   refusal, ends at its last line in the ellipsis and the page's word,
+//   `More`, in the line itself where the cut is. It shows the rest where it
+//   stands, with `Less` to take it back (`Clamp`, `Said`). Shown whole past
+//   its place's bound, the text scrolls inside that bound, and the edge with
+//   more beyond it fades.
+// - Folded in a list: a row whose name is cut ends in the fold's chevron, so a
+//   long list is not a column of words, and opening the row shows its name
+//   whole (`Clamp` with the chevron cue, a step's row).
+// - Opened elsewhere: a card or chip that opens its object's own view ends in
+//   the opener's chevron, and its ellipsis needs no word of its own, because
+//   the whole control opens the view where the text stands whole (a live
+//   card, `LiveChip`).
+//
+// Text can be cut twice: by the place it stands in, and before it reached the
+// page, as a producer bounds a title and keeps the exact words elsewhere.
+// Such text ends in the ellipsis even where it fits, and where nothing on the
+// page holds its rest, the line under it says so (`ClampRest`). The page
+// never guesses a second cut: whoever draws the text knows it, and says so
+// with `cut`.
+//
+// The cut is measured on the element, never guessed from length, so text
+// that fits is plain text and no control opens onto nothing more. The lines
+// are the place's to choose: one unless its rule sets `--clamp-lines`.
+
+import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { classNames } from "./classes.ts";
+import { clampEllipsis, clampLess, clampMore } from "../../lib/text/controls.ts";
+
+/** Whether the held text is being cut, measured on the element itself and
+ * again whenever its content or box width changes. A node with no layout, the card it
+ * sits on is closed under another layer, says nothing, so the answer it gave
+ * while visible stands: flipping to "not cut" there would swap the control
+ * for plain text and lose the focus a closing layer returns to it. The same
+ * holds while the text is shown `whole`, when nothing cuts it to measure. */
+export function useClamped(
+	content: ReactNode,
+	whole = false,
+): { ref: (node: HTMLElement | null) => void; clamped: boolean; element: RefObject<HTMLElement | null> } {
+	const [clamped, setClamped] = useState(false);
+	const watched = useRef<ResizeObserver | null>(null);
+	const element = useRef<HTMLElement | null>(null);
+	const measure = useCallback(() => {
+		const current = element.current;
+		if (whole || current === null || current.clientHeight === 0) return;
+		setClamped(
+			current.scrollHeight > current.clientHeight + 1 || current.scrollWidth > current.clientWidth + 1,
+		);
+	}, [whole]);
+	const ref = useCallback((node: HTMLElement | null) => {
+		watched.current?.disconnect();
+		watched.current = null;
+		element.current = node;
+		if (node === null) return;
+		// The rendered element can change from text to the control. Keep the
+		// exact current clamp owner so a later content update remeasures it even
+		// when its box size did not move.
+		measure();
+		if (typeof ResizeObserver !== "undefined") {
+			watched.current = new ResizeObserver(measure);
+			watched.current.observe(node);
+		}
+	}, [measure]);
+	useLayoutEffect(measure, [content, measure]);
+	useLayoutEffect(() => () => {
+		watched.current?.disconnect();
+		element.current = null;
+	}, []);
+	return { ref, clamped, element };
+}
+
+/** How a cut is shown: the page's word, or, in a dense list where a word on
+ * every long row would be a column of them, the fold's chevron. */
+type ClampCue = "word" | "chevron";
+
+/** Text held to its lines, with the rest a press away where it stands. */
+export function Clamp(
+	{ className, cue = "word", children }: { className?: string; cue?: ClampCue; children: ReactNode },
+) {
+	const [whole, setWhole] = useState(false);
+	const { ref, clamped } = useClamped(children, whole);
+	if (!clamped) return <span ref={ref} className={classNames("clamp", className)}>{children}</span>;
+	return (
+		<button
+			type="button"
+			className={classNames("clamp-more", className)}
+			data-cue={cue}
+			aria-expanded={whole}
+			onClick={() => setWhole(!whole)}
+		>
+			{
+				/* The word floats to the end of the last line, so it stands in the text where the cut is.
+			    It precedes the text to float there, so its words are drawn from `data-word` and stay
+			    out of the text a reader copies or a proof reads. */
+			}
+			<span ref={ref} className="clamp" data-whole={whole ? "" : undefined}>
+				{cue === "word" && (
+					<span className="clamp-tail" aria-hidden="true">
+						{!whole && <span className="clamp-dots" data-word={clampEllipsis} />}
+						<span className="clamp-show" data-word={whole ? clampLess : clampMore} />
+					</span>
+				)}
+				{children}
+			</span>
+			{cue === "chevron" && <span className="clamp-chevron" aria-hidden="true" />}
+		</button>
+	);
+}
+
+/** A one-line label: a name, a chip's words, a file, a command. Cut, it ends
+ * in the ellipsis, and its whole text, read from what it draws, is its title.
+ * `cut` says the text was cut before it reached the page, so it ends in the
+ * ellipsis even where it fits. */
+export function ClampLabel(
+	{ as: Tag = "span", className, cut = false, children }: {
+		as?: "span" | "strong";
+		className: string;
+		cut?: boolean;
+		children: ReactNode;
+	},
+) {
+	const { ref, clamped, element } = useClamped(children);
+	useLayoutEffect(() => {
+		const node = element.current;
+		if (node == null) return;
+		if (clamped) node.title = node.textContent ?? "";
+		else node.removeAttribute("title");
+	}, [clamped, children, element]);
+	return <Tag ref={ref} className={className} data-cut={cut ? "" : undefined}>{children}</Tag>;
+}
+
+/** The line under a text cut twice that says where its rest is, or that
+ * nothing on the page holds it. */
+export function ClampRest({ children }: { children: ReactNode }) {
+	return <span className="clamp-rest">{children}</span>;
+}

@@ -198,14 +198,12 @@ function DirectoryDialog(
 				<div className="modal-body">
 					<ModalHead
 						titleId="dircardTitle"
-						title={
-							<>
-								<span className="dircard-mark" aria-hidden="true">
-									<Icon name="directory" size={14} />
-								</span>
-								{name}
-							</>
+						mark={
+							<span className="dircard-mark" aria-hidden="true">
+								<Icon name="directory" size={14} />
+							</span>
 						}
+						title={name}
 						closeId="dircardClose"
 						closeRef={close}
 						onClose={() => browser.aboutDirectory(null)}

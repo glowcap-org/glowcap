@@ -30,6 +30,7 @@ function line(lineId: number, text: string, parts: unknown): PresentedLine<Attac
 		history: null,
 		system: false,
 		previewUrls: [],
+		links: [],
 		...placed(stated.place, stated.act),
 		attachments: [],
 	};

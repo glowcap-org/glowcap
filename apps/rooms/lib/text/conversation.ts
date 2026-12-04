@@ -9,8 +9,8 @@
 export const conversationDirectory =
 	"Rooms you join show up in the list. Commands you type here run on this server and their results stay in this view.";
 
-/** How far back the messages go. */
-export type EarlierHistory = "loading" | "shown" | "empty" | "unavailable" | "none";
+/** How far back the messages go, where "unasked" means no earlier history was asked for yet. */
+export type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
 
 export function conversationBeginning(earlier: EarlierHistory): string {
 	switch (earlier) {
@@ -55,6 +55,7 @@ export function conversationClosedDirect(nick: string): string {
 }
 
 export const directReconnect = "Reconnect";
+export const directReconnectPart = "reconnect";
 export const directReconnecting = "Reconnecting…";
 export const directPeerUnavailable = "The same person isn't connected here. You can still read saved messages.";
 export const directNoRegistration = "This conversation has no directory entry to reconnect to.";

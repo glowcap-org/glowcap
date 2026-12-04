@@ -187,9 +187,11 @@ Deno.test("a known unreadable workspace offers a fresh one before retrying", () 
 	const html = renderToStaticMarkup(setupTree(projection, ["saved", "other"]));
 	const resume = html.match(/<button[^>]*>Resume workspace<\/button>/)?.[0];
 	const separate = html.match(/<button[^>]*id="sessionUnreadableSeparate"[^>]*>/)?.[0];
+	// The other workspace stays a choice: its row can be picked and deleted.
+	const other = html.split('<div class="choice-row">').find((row) => row.includes('id="deleteWorkspace-other"'));
 	if (
 		!resume?.includes('disabled=""') || !resume.includes('data-variant="quiet"') ||
-		!separate?.includes('data-variant="primary"') || !html.includes('value="other"')
+		!separate?.includes('data-variant="primary"') || other == null || /<input[^>]*disabled/.test(other)
 	) {
 		throw new Error("setup led back into an unreadable workspace or hid the alternatives");
 	}

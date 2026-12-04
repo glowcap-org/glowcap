@@ -183,15 +183,22 @@ export async function awaitBubble(tab: Page, text: string, who: string): Promise
 	});
 }
 
-/** End the conversation on screen with the title's mark. The mark asks in that
- * conversation's card. This confirms, and returns once the card is closing.
+/** End the conversation on screen from its title. On a wide screen the title's
+ * mark asks in that conversation's card. A phone or touch screen draws no mark,
+ * so this opens the card from the name and asks there. This confirms, and
+ * returns once the card is closing.
  *
  * The page refuses a leave while a change this tab made to the same
  * conversation is unfinished, such as a line whose receipt has not settled.
  * The refusal changes nothing, so this clears the notice and confirms again
  * until the page accepts. It fails after thirty seconds. */
 export async function confirmTitleLeave(tab: Page): Promise<void> {
-	await tab.click("#leaveBtn");
+	if (await tab.locator("#leaveBtn").isVisible()) {
+		await tab.click("#leaveBtn");
+	} else {
+		await tab.click("#roomAbout");
+		await tab.locator("dialog[open]").locator("#convcardLeaveAsk, #dircardLeaveAsk").click();
+	}
 	// A card stops being `open` when it starts to close, so its control counts
 	// only while the card stands.
 	const commit = tab.locator("dialog[open]").locator("#convcardLeave, #dircardLeave");

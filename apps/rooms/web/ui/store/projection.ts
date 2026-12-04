@@ -550,7 +550,7 @@ export class PageProjection {
 }
 
 /** Projection the page shell reads. Drafts, last-sent recall, typing flags,
- * rosters, history, unread, and the conversation map stay out so a keystroke,
+ * rosters, history, unread, handed shares, and the conversation map stay out so a keystroke,
  * a join, or a line does not rebuild Settings, overlays, and directory cards. */
 export function appShellState({
 	actionRefusals: _actionRefusals,

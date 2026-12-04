@@ -1,11 +1,26 @@
 // What a change to the page moves: where each row of a changed log starts
-// from, and which rows of a roster are arrivals.
-import { planTravel, type TravelRow } from "../web/ui/panes/log_travel.tsx";
+// from, which rows of a roster are arrivals, and how an opened view's record
+// takes the same moves.
+import { followsLogEnd, NEAR_END, planTravel, readingEnd, type TravelRow } from "../web/ui/panes/log_travel.tsx";
 import { arrivals } from "../web/ui/conversation.ts";
-import { assertEquals } from "./assert.ts";
+import { ARRIVAL, TRAVEL } from "../web/ui/motion.ts";
+import { recordMoves } from "../web/ui/live/record_travel.ts";
+import { assert, assertEquals } from "./assert.ts";
+
+const source = (path: string) => Deno.readTextFileSync(new URL(`../web/ui/${path}`, import.meta.url));
+
+Deno.test("a thread reply cannot take a main-chat reader to the end", () => {
+	const latest = { kind: "chat", from: "ann", text: "here", id: 3, at: 0, mine: true } as const;
+	assertEquals(followsLogEnd(false, true, latest), true);
+	assertEquals(followsLogEnd(false, true, { ...latest, place: { kind: "in", word: "a".repeat(32) } }), false);
+	assertEquals(followsLogEnd(false, true, { ...latest, place: { kind: "unreadable" } }), false);
+	assertEquals(followsLogEnd(false, true, { ...latest, mine: false }), false);
+	assertEquals(followsLogEnd(false, false, latest), false);
+	assertEquals(followsLogEnd(true, false, undefined), true);
+});
 
 const SCREEN = 600;
-const PLACED = { covered: 0, until: 1 };
+const PLACED = { covered: 0, until: 1, under: 0 };
 
 function row(was: [number, number] | null, now: [number, number], more: Partial<TravelRow> = {}): TravelRow {
 	return {
@@ -35,12 +50,12 @@ Deno.test("a line taller than the room under the log is covered by the row leavi
 	// The row above starts 200 lower, where it stood. The line may start 60
 	// lower, so 140 of its top is under that row.
 	const starts = planTravel([row([300, 440], [100, 240]), row(null, [240, 440])], SCREEN, 500);
-	assertEquals(starts, [{ by: 200, ...PLACED }, { by: 60, covered: 140, until: 1 }]);
+	assertEquals(starts, [{ by: 200, ...PLACED }, { by: 60, covered: 140, until: 1, under: 0 }]);
 });
 
 Deno.test("a line with no room under the log is let out where it stands", () => {
 	const starts = planTravel([row([400, 440], [360, 400]), row(null, [400, 440])], SCREEN, 440);
-	assertEquals(starts[1], { by: 0, covered: 40, until: 1 });
+	assertEquals(starts[1], { by: 0, covered: 40, until: 1, under: 0 });
 });
 
 Deno.test("lines that land together move together, and each is let out as the row above passes it", () => {
@@ -58,8 +73,8 @@ Deno.test("lines that land together move together, and each is let out as the ro
 	);
 	assertEquals(starts, [
 		{ by: 150, ...PLACED },
-		{ by: 100, covered: 50, until: 1 },
-		{ by: 100, covered: 10, until: 0.2 },
+		{ by: 100, covered: 50, until: 1, under: 0 },
+		{ by: 100, covered: 10, until: 0.2, under: 0 },
 		{ by: 100, ...PLACED },
 	]);
 });
@@ -72,7 +87,7 @@ Deno.test("a row that lands between two that stood moves as the one after it", (
 		SCREEN,
 		600,
 	);
-	assertEquals(starts, [{ by: 60, ...PLACED }, { by: 0, covered: 60, until: 1 }, { by: 0, ...PLACED }]);
+	assertEquals(starts, [{ by: 60, ...PLACED }, { by: 0, covered: 60, until: 1, under: 0 }, { by: 0, ...PLACED }]);
 });
 
 Deno.test("a row that lands above rows pushed down comes out from under the row before it", () => {
@@ -81,12 +96,39 @@ Deno.test("a row that lands above rows pushed down comes out from under the row 
 		SCREEN,
 		600,
 	);
-	assertEquals(starts, [{ by: 0, ...PLACED }, { by: -60, covered: 60, until: 1 }, { by: -60, ...PLACED }]);
+	assertEquals(starts, [{ by: 0, ...PLACED }, { by: -60, covered: 60, until: 1, under: 0 }, { by: -60, ...PLACED }]);
+});
+
+Deno.test("a reader who scrolls toward older lines leaves the end however near it they are", () => {
+	assertEquals(readingEnd(20, true), false);
+	assertEquals(readingEnd(20, false), true);
+	assertEquals(readingEnd(NEAR_END, false), false);
+	// At the end, a scroll that moved up came from the log shrinking under it.
+	assertEquals(readingEnd(0, true), true);
 });
 
 Deno.test("a row that grew at its end starts where it stood", () => {
 	const starts = planTravel([row([400, 440], [200, 440])], SCREEN, 500);
 	assertEquals(starts, [{ by: 200, ...PLACED }]);
+});
+
+Deno.test("what a row gained at its end comes out from under the row after it", () => {
+	// A reader at the end: the row's top went up by what it gained, and the
+	// row after it stands where it stood.
+	const pushedUp = planTravel([row([300, 340], [280, 340]), row([340, 380], [340, 380])], SCREEN, 600);
+	assertEquals(pushedUp, [{ by: 20, ...PLACED, under: 20 }, { by: 0, ...PLACED }]);
+	// A reader elsewhere: the row stands, and the row after it went down.
+	const pushedDown = planTravel([row([300, 340], [300, 360]), row([340, 380], [360, 400])], SCREEN, 600);
+	assertEquals(pushedDown, [{ by: 0, ...PLACED, under: 20 }, { by: -20, ...PLACED }]);
+	// A row that shrank is drawn whole, and so is one that changes size by its start.
+	const shrank = planTravel([row([300, 360], [320, 360]), row([360, 400], [360, 400])], SCREEN, 600);
+	assertEquals(shrank, [{ by: -20, ...PLACED }, { by: 0, ...PLACED }]);
+	const reflowed = planTravel(
+		[row([300, 340], [280, 340], { reflows: true }), row([340, 380], [340, 380])],
+		SCREEN,
+		600,
+	);
+	assertEquals(reflowed, [{ by: 0, ...PLACED }, { by: 0, ...PLACED }]);
 });
 
 Deno.test("a log that cuts off what passes its end lets a line rise all the way", () => {
@@ -123,4 +165,69 @@ Deno.test("a roster is filled in once, and after that whoever arrives rises", ()
 	assertEquals(arrivals(two, "room", ["ada", "bo", "cy"]), [2], "somebody arriving");
 	assertEquals(arrivals(two, "room", ["bo"]), [], "somebody leaving");
 	assertEquals(arrivals(two, null, []), [], "no room");
+});
+
+Deno.test("an opened record moves as the log does: its rows within it, and a card that grew lets its edge down", () => {
+	assertEquals(recordMoves({ record: 100, card: 400 }, { record: 100, card: 426 }), {
+		parts: true,
+		rows: true,
+		edge: 26,
+	}, "a step that grows the card");
+	assertEquals(recordMoves({ record: 100, card: 700 }, { record: 100, card: 700 }), {
+		parts: true,
+		rows: true,
+		edge: 0,
+	}, "a step in a full card");
+	assertEquals(
+		recordMoves({ record: 100, card: 400 }, { record: 130, card: 430 }).rows,
+		false,
+		"a record the card moved carries its rows",
+	);
+	assertEquals(recordMoves({ record: 100, card: 426 }, { record: 100, card: 400 }), {
+		parts: false,
+		rows: true,
+		edge: 0,
+	}, "a card that shrank draws its foot where it stands");
+});
+
+Deno.test("an opened view reads its record before a change and answers it once the scroll is set", () => {
+	const view = source("live/LiveOpenedView.tsx");
+	assert(view.includes("<RecordStood scroll={ref} drawn={reading} into={stood} />"), "the reading is taken");
+	const stick = source("live/stick_to_end.ts");
+	const set = stick.indexOf("element.scrollTop = element.scrollHeight;");
+	const answered = stick.indexOf("travelRecord(element, was)");
+	assert(set >= 0 && answered > set, "and answered after the scroll is set");
+	const opened = source("live-opened.css");
+	assert(!opened.includes("[data-arrived]"), "a step has no entrance of its own");
+	for (const step of ["transcript/Step.tsx", "transcript/Asked.tsx", "transcript/Beneath.tsx"]) {
+		assert(!source(`live/${step}`).includes("data-arrived"), step);
+	}
+});
+
+Deno.test("a status that changes is filled in where it stands, and a step folds at the log's pace", () => {
+	const marks = source("live/Marks.tsx");
+	assert(
+		marks.includes("useFilledIn<HTMLButtonElement & HTMLSpanElement>(word)"),
+		"the mark, and the mark that stops",
+	);
+	assert(marks.split("ref={drawn}").length === 3, "each form of the mark is filled in");
+	assert(source("live/LiveWork.tsx").includes("useFilledIn<HTMLSpanElement>(said)"), "and the words");
+	assert(source("live/transcript/TranscriptLine.tsx").includes("useFilledIn<"), "as the line's step is");
+	const opened = source("live-opened.css");
+	assert(!opened.includes("scale(.7)"), "no mark pops in as the view opens");
+	assert(
+		opened.includes("transition: grid-template-rows var(--motion-travel) var(--ease-travel);"),
+		"a fold opens over a travel",
+	);
+	const page = source("page.css");
+	assert(page.includes(`--motion-travel: ${TRAVEL.duration}ms;`), "the page's travel is the script's");
+	assert(page.includes(`--ease-travel: ${TRAVEL.easing};`), "and so is its easing");
+});
+
+Deno.test("the way back to the newest line comes in the same way in the conversation and an opened view", () => {
+	const work = source("workarea.css");
+	const show = work.slice(work.indexOf("\n.jump.show {"), work.indexOf("\n}", work.indexOf("\n.jump.show {")));
+	assert(show.includes(`animation: jump-in var(--motion-arrive) ${ARRIVAL.easing} backwards`), show);
+	assert(source("page.css").includes(`--motion-arrive: ${ARRIVAL.duration}ms;`), "an arrival is the script's");
+	assert(!source("live-opened.css").includes(".jump.show"), "with no motion of the view's own");
 });

@@ -47,11 +47,9 @@
    make room for something that has not changed in a week. So it truncates, and
    carries the whole of itself in a title the way every other truncating name in
    this page does. */
-/* The message log fills this column absolutely, so the bar has to say it is on
-   top or it is a picture of a bar: the words show through and every press lands
-   in the log behind them. Its opaque ground covers messages passing underneath,
-   and the log's own top padding below keeps the first of them
-   from starting out of sight. */
+/* The bar heads the conversation's column, above the region its log scrolls
+   in, and stands over that region so what it opens is not drawn under the
+   lines. */
 .subject {
 	position: relative;
 	z-index: 2;
@@ -156,7 +154,7 @@
    quote inside a bubble is already on a surface and a second one would read as a
    box within a box. The ink stays the bubble's: this is still the line's own
    text, said by somebody else, and the rule is what marks it. */
-.bubble blockquote {
+:is(.bubble, .live-text) blockquote {
 	margin: 4px 0;
 	padding: 2px 0 2px 10px;
 	border-left: 3px solid color-mix(in srgb, currentColor 28%, transparent);
@@ -276,21 +274,26 @@
    nothing covers its words. The strips are wider than any row, and the row
    cuts them at its own edges. Only the log's rows carry marks, so only they
    reach and cut. */
-#log .row {
+#log .row,
+.thread-log .row {
 	overflow-x: clip;
 }
 #log .row .bubble::before,
-#log .row .bubble::after {
+#log .row .bubble::after,
+.thread-log .row .bubble::before,
+.thread-log .row .bubble::after {
 	content: "";
 	position: absolute;
 	top: 0;
 	bottom: 0;
 	width: 100vw;
 }
-#log .row .bubble::before {
+#log .row .bubble::before,
+.thread-log .row .bubble::before {
 	right: 100%;
 }
-#log .row .bubble::after {
+#log .row .bubble::after,
+.thread-log .row .bubble::after {
 	left: 100%;
 }
 /* The mark sits outside the bubble, so the space between them belongs to this
@@ -603,7 +606,18 @@
 	padding: 5px;
 	border-radius: var(--radius-chip);
 	text-align: center;
+	transition: background-color var(--motion-state) ease;
 }
-.emoji-pop button:hover {
+@media (hover: hover) {
+	.emoji-pop button:hover {
+		background: var(--hover);
+	}
+}
+.emoji-pop button:active {
 	background: var(--hover);
+}
+/* The reset above outranks the page's ring, so the cell draws it back. */
+.emoji-pop button:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-inset);
 }

@@ -126,6 +126,31 @@ export async function submitResolvingConflicts<A extends { submit(): Promise<unk
 	return { outcome, request };
 }
 
+/** Prepare a workspace acquisition from the current workspace and submit it,
+ * preparing it again after each proved conflict, since another writer moved
+ * the workspace between the read and the commit. Null from `prepare` is a
+ * change already in place, such as an earlier commit whose answer was lost.
+ * A refusal throws with its reason, and conflicts past the bound throw
+ * `AcquisitionConflict`. */
+export async function commitRereading(
+	prepare: () => Promise<{ submit(): Promise<unknown>; free(): void } | null>,
+): Promise<void> {
+	for (let attempt = 0; attempt < MAX_CONFLICT_REPREPARATIONS; attempt++) {
+		const prepared = await prepare();
+		if (prepared == null) return;
+		let outcome: SettledOutcome;
+		try {
+			outcome = await submitAcquisition(prepared);
+		} finally {
+			prepared.free();
+		}
+		if (outcome.status === "conflict") continue;
+		throwUnlessCommitted(outcome);
+		return;
+	}
+	throw new AcquisitionConflict();
+}
+
 /** Submit a prepared session command. An outcome Rust could not settle throws,
  * and the holder keeps the request. */
 export async function submitCommand(request: { submit(): Promise<unknown> }): Promise<CommandAdmission> {

@@ -185,7 +185,32 @@ html:has(.app.covered) {
 	min-width: 0;
 }
 .modal-head h2 {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--mark-gap);
 	min-width: 0;
+}
+/* The mark stands in the height of the name's line, centered there. */
+.modal-head-mark {
+	display: flex;
+	flex: none;
+	align-items: center;
+	height: 1lh;
+}
+/* Where the rest of a twice-cut name is takes a line of its own under the
+   name, on its column, and the dismiss stays on the name's line. */
+.modal-head:has(> .clamp-rest) {
+	flex-wrap: wrap;
+	row-gap: var(--gap-line);
+}
+.modal-head:has(> .clamp-rest) > h2 {
+	flex: 1 1 0;
+}
+.modal-head > .clamp-rest {
+	order: 1;
+	flex: 1 0 100%;
+	box-sizing: border-box;
+	padding-inline-start: var(--modal-head-rest-start, 0px);
 }
 .modal-head-actions {
 	display: flex;
@@ -209,33 +234,12 @@ html:has(.app.covered) {
 	max-height: min(50dvh, 24rem);
 	overflow: auto;
 }
-#convcardTitle {
-	display: flex;
-	align-items: center;
-	gap: var(--mark-gap);
-	min-width: 0;
-}
 #convcardTitle:has(.avatar-chip) {
 	gap: var(--avatar-gap);
 }
 #convcardTitle .hash {
 	color: var(--accent);
 	font-weight: 700;
-}
-/* The directory's own mark, worn by the card describing it. The same glyph its
-   rows carry in the rail and in the same colour, so arriving here from a
-   coloured line lands somewhere that agrees. A card that dropped the colour
-   would have a reader checking they opened the one they meant.
-
-   On the heading rather than as a wash over the panel, and at the size of the
-   words beside it. This is an identity, not a status. The card's top stripe is
-   the bar every modal wears. A foreign directory recolors that bar's teal stop
-   so it agrees with this mark. */
-.dircard #dircardTitle {
-	display: flex;
-	align-items: center;
-	gap: var(--mark-gap);
-	min-width: 0;
 }
 /* Why a directory is not connected, under the word that says it is not. Its own
    line because it is a sentence rather than a state, and quiet because the state
@@ -288,6 +292,15 @@ html:has(.app.covered) {
 	row-gap: var(--gap-line);
 	min-width: 0;
 }
+/* The directory's own mark, worn by the card describing it. The same glyph its
+   rows carry in the rail and in the same colour, so arriving here from a
+   coloured line lands somewhere that agrees. A card that dropped the colour
+   would have a reader checking they opened the one they meant.
+
+   On the heading rather than as a wash over the panel, and at the size of the
+   words beside it. This is an identity, not a status. The card's top stripe is
+   the bar every modal wears. A foreign directory recolors that bar's teal stop
+   so it agrees with this mark. */
 .dircard-mark {
 	display: inline-flex;
 	flex: none;
@@ -551,4 +564,9 @@ html:has(.app.covered) {
 	.capability-set-head .icon-button {
 		margin-inline-end: 0;
 	}
+}
+/* A kept bot's card takes the line its Forget ends. */
+.kept-bot > :first-child {
+	flex: 1 1 12rem;
+	min-width: 0;
 }

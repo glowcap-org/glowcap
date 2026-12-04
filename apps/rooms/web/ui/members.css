@@ -116,7 +116,7 @@ about what pointing at a row promises. */
    whole width to the name, which is why this is asked of the row rather than
    held open on every one of them. */
 #members li:has(.dm-btn) .member-face {
-	grid-template-columns: 26px minmax(0, 1fr) minmax(var(--icon-button-small), auto);
+	grid-template-columns: 26px minmax(0, 1fr) minmax(var(--mark-hit), auto);
 } /* The chip wears the presence pip on its corner, ringed by this panel's own
 ground: the flat tone the rail reads as, because the ring is a box-shadow and
 a shadow takes a colour, not a gradient. */

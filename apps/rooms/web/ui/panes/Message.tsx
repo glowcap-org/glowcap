@@ -7,7 +7,7 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 // The row is memoised on the group it was given, so a message arriving in a busy
 // room repaints the newest row and leaves the rest of the log alone.
 
-import { memo, useMemo, useState } from "react";
+import { Fragment, memo, type ReactNode, useMemo, useState } from "react";
 import { messageRetry } from "../../../lib/text/controls.ts";
 import {
 	messageCopyText,
@@ -31,7 +31,9 @@ import { fmtTime } from "../text.ts";
 import { lineMentions, readRichText } from "../markdown.ts";
 
 import { RichText } from "./RichText.tsx";
+import { LiveLines } from "../live/LiveLines.tsx";
 import { MessageLinkPreviews } from "./LinkPreviews.tsx";
+import { LineRow } from "./LineRow.tsx";
 
 import { IconButton } from "../IconButton.tsx";
 import { useCopy } from "../Copy.tsx";
@@ -53,9 +55,9 @@ function LineMenu(
 	{ item, convKey, onEdit, onWithdraw, onMention }: {
 		convKey: string;
 		item: ChatItem;
-		onEdit: (item: ChatItem) => void;
+		onEdit?: (item: ChatItem) => void;
 		onWithdraw: (id: number) => void;
-		onMention: (who: string) => void;
+		onMention?: (who: string) => void;
 	},
 ) {
 	const [above, setAbove] = useState(false);
@@ -70,12 +72,11 @@ function LineMenu(
 	if (!words && !held && item.mine) return null;
 	// The exact minute this line landed rides the same reveal as the mark: the
 	// group's stamp under the stack says when the last of them arrived, and a
-	// reader who wants one line's own time points at that line. Decorative for
-	// a screen reader, which already has the group's stamp and the log's order.
+	// reader who wants one line's own time can focus or point at its actions.
 	const at = new Date(item.at);
 	return (
 		<div className={open ? "line-acts open" : "line-acts"} ref={holder}>
-			<time className="line-at" dateTime={at.toISOString()} aria-hidden="true">{fmtTime(at)}</time>
+			<time className="line-at" dateTime={at.toISOString()}>{fmtTime(at)}</time>
 			<IconButton
 				ref={trigger}
 				icon="more"
@@ -112,7 +113,7 @@ function LineMenu(
 								{messageCopyText}
 							</MenuRow>
 						)}
-						{!item.mine && (
+						{!item.mine && onMention != null && (
 							<MenuRow
 								icon="mention"
 								className="line-menu-row"
@@ -126,7 +127,7 @@ function LineMenu(
 							</MenuRow>
 						)}
 						<RoomLineActions item={item} convKey={convKey} trigger={trigger} close={() => setOpen(false)} />
-						{held && (
+						{held && onEdit != null && (
 							<MenuRow
 								icon="pencil"
 								className="line-menu-row"
@@ -196,9 +197,9 @@ function Bubble(
 		nick: string;
 		convKey: string;
 		onRetry: (id: number) => void;
-		onEdit: (item: ChatItem) => void;
+		onEdit?: (item: ChatItem) => void;
 		onWithdraw: (id: number) => void;
-		onMention: (who: string) => void;
+		onMention?: (who: string) => void;
 		sendControls: SendControlPolicy;
 		/** Whether this is the line the composer is part way through rewriting. */
 		changing: boolean;
@@ -224,6 +225,14 @@ function Bubble(
 			<RichText text={displayed} nick={nick} reading={reading} />
 			{item.pendingEdit == null && item.previewUrls !== undefined && (
 				<MessageLinkPreviews text={item.text} urls={item.previewUrls} />
+			)}
+			{item.pendingEdit == null && item.links !== undefined && (
+				<LiveLines
+					links={item.links}
+					hasText={item.text.trim() !== ""}
+					convKey={convKey}
+					from={item.from}
+				/>
 			)}
 			{item.attachments !== undefined && (
 				<div className={`attachment-set${layouts === undefined ? "" : " image-grid"}`}>
@@ -322,17 +331,22 @@ function sameGroup(a: Group, b: Group): boolean {
 	return a.items.every((item, at) => item === b.items[at]);
 }
 
+/** What a composition stands under one of its lines, or null under one it
+ * marks nothing about. The log draws it after the line's bubble, in the
+ * line's group. */
+export type LineAside = (item: ChatItem) => ReactNode;
+
 export const MessageGroup = memo(function MessageGroup(
-	{ group, nick, convKey, onRetry, onEdit, onWithdraw, onMention, sendControls, changing, bridge }: {
+	{ group, nick, convKey, onRetry, onEdit, onWithdraw, onMention, sendControls, changing, bridge, aside }: {
 		group: Group;
 		nick: string;
 		/** Which conversation these lines are in, so a file's fetch names the
 		 * line it belongs to. */
 		convKey: string;
 		onRetry: (id: number) => void;
-		onEdit: (item: ChatItem) => void;
+		onEdit?: (item: ChatItem) => void;
 		onWithdraw: (id: number) => void;
-		onMention: (who: string) => void;
+		onMention?: (who: string) => void;
 		sendControls: SendControlPolicy;
 		/** The line being rewritten, so the one on screen can say it is the one. */
 		changing: number | undefined;
@@ -340,6 +354,7 @@ export const MessageGroup = memo(function MessageGroup(
 		 * author line names a foreign speaker the way the roster does rather than
 		 * by their row's key. */
 		bridge: BridgeFacts | undefined;
+		aside?: LineAside;
 	},
 ) {
 	const last = group.items[group.items.length - 1];
@@ -347,41 +362,41 @@ export const MessageGroup = memo(function MessageGroup(
 	// The bubble already carries its author and the sidebar its arrival, so the
 	// per-line timestamp is decorative for a screen reader; it is hidden from the
 	// tree rather than read out with every line.
-	const stack = (
-		<div className="stack">
-			{!group.mine && (
-				<div className="who">
+	return (
+		<LineRow
+			mine={group.mine}
+			from={group.from}
+			// Purely a coloured initial; the author is already spoken in the `who` line.
+			avatar={group.mine ? undefined : <Avatar name={foreign ?? group.from} />}
+			who={group.mine ? null : (
+				<>
 					{foreign ?? group.from}
 					{foreign !== null && bridge !== undefined && (
 						<span className="chip bridge-chip">{bridge.badge}</span>
 					)}
-				</div>
+				</>
 			)}
+		>
 			{group.items.map((item) => (
-				<Bubble
-					key={item.id}
-					item={item}
-					nick={nick}
-					convKey={convKey}
-					onRetry={onRetry}
-					onEdit={onEdit}
-					onWithdraw={onWithdraw}
-					onMention={onMention}
-					sendControls={sendControls}
-					changing={item.id === changing}
-				/>
+				<Fragment key={item.id}>
+					<Bubble
+						item={item}
+						nick={nick}
+						convKey={convKey}
+						onRetry={onRetry}
+						onEdit={onEdit}
+						onWithdraw={onWithdraw}
+						onMention={onMention}
+						sendControls={sendControls}
+						changing={item.id === changing}
+					/>
+					{aside?.(item)}
+				</Fragment>
 			))}
-			{group.showTime && <div className="time" aria-hidden="true">{fmtTime(new Date(last.at))}</div>}
-		</div>
-	);
-	return (
-		<div className={"row " + (group.mine ? "mine" : "them")} data-from={group.from}>
-			{!group.mine && (
-				// Purely a coloured initial; the author is already spoken in the `who` line.
-				<Avatar name={foreign ?? group.from} />
+			{group.showTime && (
+				<time className="time" dateTime={new Date(last.at).toISOString()}>{fmtTime(new Date(last.at))}</time>
 			)}
-			{stack}
-		</div>
+		</LineRow>
 	);
 	// Prop by prop, and a prop missing from this list is a group that stops
 	// repainting rather than an error anybody sees. `bridge` compares by identity
@@ -389,6 +404,7 @@ export const MessageGroup = memo(function MessageGroup(
 }, (prev, next) =>
 	prev.nick === next.nick &&
 	prev.bridge === next.bridge &&
+	prev.aside === next.aside &&
 	prev.changing === next.changing &&
 	prev.convKey === next.convKey &&
 	prev.onRetry === next.onRetry &&
