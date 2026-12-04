@@ -2,8 +2,13 @@
 //! link names, and an attached view. `serve` dials with a Host built from its
 //! stored identity so its peers see one bot. An action verb dials with a fresh
 //! Host and leaves nothing behind.
-use crate::bot::{error::Error, link::Link};
+use crate::bot::{
+	error::Error,
+	link::Link,
+	rooms::{Called, Handle},
+};
 use glowcap::{Host, PendingWork, Runtime, RuntimeConfig, iroh};
+use rooms_glowcap::client::workspace::Hosting;
 use rooms_platform::HostPlatform;
 use rooms_services::session::attached::{self, View};
 use std::fmt;
@@ -18,8 +23,12 @@ enum Family {
 /// Where a bot dials and as whom.
 pub struct Dial {
 	link: Link,
+	/// Where the session is, parsed once so a hosted link is made from it.
+	locator: glowcap::Locator,
 	family: Family,
 	seed: Option<[u8; 32]>,
+	/// How many connections this dial has made, which numbers the next.
+	made: std::cell::Cell<u64>,
 }
 
 /// Why a dial did not produce a view.
@@ -45,9 +54,46 @@ pub struct Live {
 	runtime: Runtime,
 	pub view: View<HostPlatform>,
 	pub grant: String,
+	pub locator: glowcap::Locator,
+	/// Which of the dial's connections this is, so a hosted object is named
+	/// with the connection whose hosting holds it.
+	pub number: u64,
+	/// The hosting this connection holds, made when the first object opens.
+	/// The session allows one per access and ends it with the connection.
+	hosting: tokio::sync::OnceCell<Hosting<HostPlatform>>,
 }
 
 impl Live {
+	/// The hosting of this connection, attached on first use. Each call of a
+	/// control the session sends its inbox joins `calls`, named with this
+	/// connection.
+	pub async fn hosting(
+		&self,
+		calls: &tokio::sync::mpsc::Sender<Called>,
+	) -> Result<&Hosting<HostPlatform>, attached::Error> {
+		self.hosting
+			.get_or_try_init(|| async {
+				let (calls, connection) = (calls.clone(), self.number);
+				let inbox = self
+					.runtime
+					.host()
+					.spawn(move |_, args| {
+						let call = rooms_glowcap::live::read_call(args)?;
+						let handle = Handle {
+							connection,
+							object: call.object,
+						};
+						// tolerant: a call that finds the queue full goes unanswered,
+						// and the session refuses it to its caller after its wait.
+						let _ = calls.try_send(Called { handle, call });
+						Ok(glowcap::Argument::Void)
+					})
+					.map_err(|error| attached::Error::Unreachable(error.into()))?;
+				self.view.live_hosting(&inbox).await
+			})
+			.await
+	}
+
 	/// Close the Host. A failure here has no caller who can act on it, so it
 	/// is reported to the caller to note and the Host is gone either way.
 	pub async fn close(&self) -> Result<(), glowcap::Error> {
@@ -89,7 +135,13 @@ impl Dial {
 				)));
 			}
 		};
-		Ok(Self { link, family, seed })
+		Ok(Self {
+			link,
+			locator: parsed.locator,
+			family,
+			seed,
+			made: std::cell::Cell::new(0),
+		})
 	}
 
 	/// Open a Host and Runtime and attach a view. A failed attach closes what
@@ -119,6 +171,9 @@ impl Dial {
 				runtime,
 				view,
 				grant: self.link.fingerprint(),
+				locator: self.locator.clone(),
+				number: self.made.replace(self.made.get().saturating_add(1)),
+				hosting: tokio::sync::OnceCell::new(),
 			}),
 			Err(error) => {
 				// best-effort: the attach error is the report, and the Host is

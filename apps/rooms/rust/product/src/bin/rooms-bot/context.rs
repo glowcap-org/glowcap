@@ -2,7 +2,6 @@
 //! conversation, so a mention arrives with what was said just before it. The
 //! ring is advice for the harness: an unreadable ring is renamed to `.unreadable` and the
 //! conversation starts a new one, so one damaged file never stops a turn.
-use super::classify::Seq;
 use super::ledger::Asked;
 use super::store::Store;
 use super::{classify::ContextLine, error::Error, store};
@@ -53,13 +52,12 @@ pub const ADDRESSED: &str = "addressed-context";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Addressed {
-	since_reset: Option<Seq>,
 	lines: Vec<ContextLine>,
 }
 
 /// Booting a fresh harness for a check-in cannot recover a preceding human
 /// request from its agent session. Record only messages a turn really holds.
-pub fn remember(store: &Store, asked: &Asked, reset: Option<Seq>) -> Result<(), Error> {
+pub fn remember(store: &Store, asked: &Asked) -> Result<(), Error> {
 	if asked.triggers.is_empty() {
 		return Ok(());
 	}
@@ -68,16 +66,10 @@ pub fn remember(store: &Store, asked: &Asked, reset: Option<Seq>) -> Result<(), 
 		asked.triggers.first().and_then(|t| t.scope.as_ref()),
 	);
 	let mut history: Addressed = read(store, &stem, ADDRESSED)?;
-	let since = history.since_reset.max(reset);
-	let reset_changed = history.since_reset != since;
-	if reset_changed {
-		history.lines.retain(|line| Some(line.seq) > since);
-		history.since_reset = since;
-	}
 	let incoming = asked
 		.triggers
 		.iter()
-		.filter(|t| Some(t.seq) > since && !history.lines.iter().any(|line| line.event == t.event))
+		.filter(|t| !history.lines.iter().any(|line| line.event == t.event))
 		.map(|t| ContextLine {
 			ambient: false,
 			seq: t.seq,
@@ -86,7 +78,7 @@ pub fn remember(store: &Store, asked: &Asked, reset: Option<Seq>) -> Result<(), 
 			text: t.text.clone(),
 		})
 		.collect::<Vec<_>>();
-	if incoming.is_empty() && !reset_changed {
+	if incoming.is_empty() {
 		return Ok(());
 	}
 	history.lines = merge(history.lines, incoming);
@@ -96,11 +88,7 @@ pub fn remember(store: &Store, asked: &Asked, reset: Option<Seq>) -> Result<(), 
 pub fn check_in(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	let addressed: Addressed = read(store, stem, ADDRESSED)?;
 	let mut recent = addressed.lines;
-	recent.extend(
-		lines(store, stem)?
-			.into_iter()
-			.filter(|line| line.ambient && Some(line.seq) > addressed.since_reset),
-	);
+	recent.extend(lines(store, stem)?.into_iter().filter(|line| line.ambient));
 	recent.sort_by_key(|line| line.seq);
 	recent.drain(..recent.len().saturating_sub(MAX_LINES));
 	Ok(recent)
@@ -157,7 +145,7 @@ mod tests {
 	}
 
 	#[test]
-	fn check_ins_read_only_admitted_requests_and_visible_context_since_reset() {
+	fn check_ins_read_only_admitted_requests_and_visible_context() {
 		use crate::bot::{classify::Trigger, rooms::Kind};
 		let dir = Scratch::create("check-in-context");
 		let store = Store::open(&dir).unwrap();
@@ -167,11 +155,13 @@ mod tests {
 			conversation: room.clone(),
 			kind: Kind::Direct,
 			triggers: vec![Trigger {
+				thread: Default::default(),
 				opening_until: None,
 				scope: None,
 				seq: Seq(i),
 				event: Cursor::new(format!("req{i}")).unwrap(),
 				line: format!("l{i}"),
+				said: None,
 				from: None,
 				text: text.into(),
 				files: vec![],
@@ -181,9 +171,9 @@ mod tests {
 		let mut declined = line(3, "skipped request");
 		declined.ambient = false;
 		append(&store, here.as_str(), vec![line(1, "ambient"), declined]).unwrap();
-		remember(&store, &accepted, None).unwrap();
-		remember(&store, &accepted, None).unwrap();
-		remember(&store, &asked(&other, 4, "another room"), None).unwrap();
+		remember(&store, &accepted).unwrap();
+		remember(&store, &accepted).unwrap();
+		remember(&store, &asked(&other, 4, "another room")).unwrap();
 		let texts = |rows: Vec<ContextLine>| rows.into_iter().map(|row| row.text).collect::<Vec<_>>();
 		assert_eq!(
 			texts(check_in(&store, here.as_str()).unwrap()),
@@ -193,9 +183,6 @@ mod tests {
 			texts(lines(&store, here.as_str()).unwrap()),
 			["ambient", "skipped request"]
 		);
-		remember(&store, &asked(&here, 5, "/reset"), Some(Seq(5))).unwrap();
-		remember(&store, &asked(&here, 6, "new brief"), None).unwrap();
-		assert_eq!(texts(check_in(&store, here.as_str()).unwrap()), ["new brief"]);
 		assert_eq!(texts(check_in(&store, other.as_str()).unwrap()), ["another room"]);
 		store.forget_conversation(&here).unwrap();
 		assert!(check_in(&store, here.as_str()).unwrap().is_empty());

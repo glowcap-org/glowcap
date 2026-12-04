@@ -3,7 +3,7 @@
 //! the window (which keep a place, which one a new receipt evicts, what a
 //! release answers) is decided by the session's own functions, through
 //! `window`.
-use super::super::{RoomsError, RoomsErrorKind};
+use super::super::{Does, RoomsError, RoomsErrorKind};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -27,6 +27,12 @@ pub struct Receipt {
 	pub base: u64,
 	pub conversation: String,
 	pub text: String,
+	/// What the operation does, which a repeat must name the same way.
+	#[serde(default, skip_serializing_if = "Does::is_plain")]
+	pub does: Does,
+	/// The number of the line a say posted, once it has.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub number: Option<u64>,
 	pub status: Status,
 	pub kept: bool,
 	#[serde(default)]

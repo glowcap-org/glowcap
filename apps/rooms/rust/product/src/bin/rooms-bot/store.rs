@@ -19,7 +19,8 @@
 //! | `context/<conversation>.json` | the ring of recent lines that did not address the bot |
 //! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent |
 //! | `harness/<adapter>/<conversation>/` | an adapter's own state, out of the model's reach |
-//! | `groups/<conversation>` | the process group of a running harness |
+//! | `groups/<conversation>` | the process group of a running harness, including one that waits between turns |
+//! | `turns/<conversation>.json` | the turn under way, which a turn verb reads |
 //! | `opens/<operation>.json` | a `--dm` open sent and not yet settled, whose file names are described in `opens` |
 //! | `opens-count/lock` | the lease that makes counting the notes in `opens/` and writing one a single step, and that each rename of a note holds |
 //! | `turn-actions/<operation>.json` | the claim of a running turn on an agent's action it sent and has not settled, described in `opens::action` |
@@ -28,9 +29,12 @@
 //! | `lock` | the lease one running `serve` holds, whose file also shows the directory was served |
 //! | `bot.log` | diagnostics |
 //!
-//! A conversation's state is spread over `context`, `work`, `harness`, and
-//! `groups`, each named by [`file_stem`]. A group record lives only while its
-//! harness runs. [`Store::forget_conversation`] removes the other three.
+//! A conversation's state is spread over `context`, `work`, `harness`,
+//! `groups`, and `turns`, each named by [`data_stem`]: the conversation's
+//! [`file_stem`], with a suffix of its own for each direct scope. A group
+//! record lives only while its harness runs, and a turn file only while its
+//! turn does. [`Store::forget_conversation`] removes the context, work, and
+//! harness state of every scope.
 use super::{error::Error, rooms::ConversationId, stamp};
 use rooms_platform::storage::{self, Directory, Reading, StorageError, atomic};
 use serde::{Serialize, de::DeserializeOwned};
@@ -194,6 +198,14 @@ impl Store {
 		let path = work_dir(self.root(), stem);
 		std::fs::create_dir_all(&path).map_err(Error::io("creating a harness working directory"))?;
 		Ok(path)
+	}
+
+	/// The file that names the turn under way in the conversation scope of
+	/// `stem`, in a directory this creates.
+	pub fn turn_file(&self, stem: &str) -> Result<PathBuf, Error> {
+		let directory = self.root().join("turns");
+		std::fs::create_dir_all(&directory).map_err(Error::io("creating the turn file directory"))?;
+		Ok(directory.join(format!("{stem}.json")))
 	}
 
 	/// The directory an adapter keeps one conversation's state in. The

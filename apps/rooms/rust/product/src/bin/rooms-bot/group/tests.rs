@@ -168,6 +168,7 @@ fn a_group_whose_signal_was_refused_is_left_with_the_refusal() {
 
 /// Only a definite "no such process, or another start" reads as gone. A
 /// verb in another namespace is never judged.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_verb_is_gone_only_when_its_process_definitely_is() {
 	let mut child = leader();
@@ -193,4 +194,13 @@ fn a_verb_is_gone_only_when_its_process_definitely_is() {
 	child.kill().unwrap();
 	child.wait().unwrap();
 	assert_eq!(verb.presence(), Presence::Gone, "a reaped process is gone");
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn a_platform_without_process_identity_cannot_judge_a_recorded_verb() {
+	assert_eq!(Verb::this_process(), None);
+	let recorded: Verb =
+		serde_json::from_str(r#"{"pid":42,"identity":{"boot":"earlier","start":1},"namespace":"pid:[1]"}"#).unwrap();
+	assert!(matches!(recorded.presence(), Presence::Unknown(_)));
 }

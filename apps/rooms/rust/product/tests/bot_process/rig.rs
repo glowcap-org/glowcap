@@ -37,6 +37,11 @@ pub struct Rig {
 	/// Every link this rig has been given, so no command's output and no
 	/// failure dump can carry one.
 	secrets: RefCell<Vec<LinkSecret>>,
+	/// How long a waiting agent thread may idle before the bot closes it, in
+	/// milliseconds, when a test shortens the bound.
+	pub idle_ms: std::cell::Cell<Option<u64>>,
+	/// The flags the first start names the agent with.
+	agent: [(&'static str, &'static str); 2],
 }
 
 /// When a test fails with a rig alive, whether by a timed-out wait or any
@@ -113,7 +118,22 @@ fn request(dir: &std::path::Path, verb: &str, named: Value, arguments: &[&str]) 
 }
 
 impl Rig {
+	/// A rig whose bot runs the stand-in ACP agent, one process for each
+	/// conversation's thread.
 	pub fn new(label: &str) -> Self {
+		Self::with_agent(label, [("harness", HARNESS), ("extensions", "installed")])
+	}
+
+	/// A rig whose bot runs the stand-in harness, a process of its own for
+	/// each turn, for what only a harness driver does: a scheduled run, a
+	/// usage limit or outage, a subagent, a hung run's children, a resume it
+	/// refuses, a turn waiting behind another, or a run that outlives a killed
+	/// bot.
+	pub fn driven(label: &str) -> Self {
+		Self::with_agent(label, [("harness", "fake"), ("extensions", "none")])
+	}
+
+	fn with_agent(label: &str, agent: [(&'static str, &'static str); 2]) -> Self {
 		let temp = Scratch::create(label);
 		let (dir, rooms) = (temp.join("bot"), temp.join("rooms"));
 		std::fs::create_dir(&rooms).unwrap();
@@ -122,6 +142,8 @@ impl Rig {
 			dir,
 			rooms,
 			secrets: RefCell::default(),
+			idle_ms: std::cell::Cell::default(),
+			agent,
 		}
 	}
 
@@ -137,7 +159,8 @@ impl Rig {
 		command
 			.args(["control", body])
 			.env_remove("GLOWCAP_ROOMS_BOT_FAULT")
-			.env_remove("GLOWCAP_ROOMS_VIEW_FAULT");
+			.env_remove("GLOWCAP_ROOMS_VIEW_FAULT")
+			.env_remove("GLOWCAP_ROOMS_BOT_THREAD_IDLE_MS");
 		command
 	}
 
@@ -347,7 +370,9 @@ impl Rig {
 		// to such a directory is a first start and names its settings again.
 		let first_link = stdin.is_some() && !self.dir.join("session.link").exists();
 		if first_link || !self.dir.join("config.json").exists() {
-			named["harness"] = json!(["fake"]);
+			for (flag, value) in self.agent {
+				named[flag] = json!([value]);
+			}
 			named["glowcap"] = json!([self.glowcap()]);
 		}
 		for (key, value) in extra.as_object().into_iter().flatten() {
@@ -370,6 +395,9 @@ impl Rig {
 				Some(view) => command.env("GLOWCAP_ROOMS_VIEW_FAULT", view),
 				None => command.env("GLOWCAP_ROOMS_BOT_FAULT", point),
 			};
+		}
+		if let Some(idle) = self.idle_ms.get() {
+			command.env("GLOWCAP_ROOMS_BOT_THREAD_IDLE_MS", idle.to_string());
 		}
 		if stdin.is_some() {
 			command.stdin(Stdio::piped());
@@ -466,13 +494,16 @@ impl Rig {
 	/// `conversation` would.
 	pub fn run_turn(&self, conversation: &str, verb: &str, named: Value, arguments: &[&str]) -> (Value, bool) {
 		let body = json!({"verb": verb, "state": "", "named": named, "arguments": arguments}).to_string();
+		// No turn of this id is in a ledger, so a note it writes is the
+		// serving loop's at once.
+		let turn = self.dir.join("rig-turn.json");
+		std::fs::create_dir_all(&self.dir).unwrap();
+		std::fs::write(&turn, json!({"id": u64::MAX, "ends": null}).to_string()).unwrap();
 		let mut command = self.command(&body);
 		command
 			.env("GLOWCAP_ROOMS_TURN_BOT", &self.dir)
 			.env("GLOWCAP_ROOMS_TURN_CONVERSATION", conversation)
-			// No turn of this id is in a ledger, so a note it writes is the
-			// serving loop's at once.
-			.env("GLOWCAP_ROOMS_TURN_ID", u64::MAX.to_string());
+			.env("GLOWCAP_ROOMS_TURN_FILE", &turn);
 		finish(command, None, &self.secrets.borrow())
 	}
 
@@ -534,7 +565,17 @@ impl Rig {
 	}
 }
 
-/// The pid a fake harness recorded in `file` of a working directory.
+/// The harness a bot runs unless a test names another: the stand-in ACP
+/// agent.
+pub const HARNESS: &str = "fake-acp";
+
+/// Whether the last prompt in a working directory continued a session an
+/// earlier prompt or run had, rather than one opened for it.
+pub fn continued(workdir: &std::path::Path) -> bool {
+	std::fs::read_to_string(workdir.join("continued.txt")).is_ok_and(|said| said == "true")
+}
+
+/// The pid a stand-in agent recorded in `file` of a working directory.
 pub fn recorded_pid(dir: &std::path::Path, file: &str) -> i32 {
 	eventually(&format!("{file} in {}", dir.display()), || {
 		std::fs::read_to_string(dir.join(file)).ok()?.trim().parse().ok()
@@ -555,9 +596,21 @@ pub fn gone(pid: i32) -> bool {
 	false
 }
 
-/// How many times the fake harness started in a conversation's directory.
+/// How many times a stand-in agent started in a conversation's directory.
 pub fn runs(workdir: &std::path::Path) -> usize {
 	std::fs::read_to_string(workdir.join("runs.log")).map_or(0, |log| log.lines().count())
+}
+
+/// How many prompts the stand-in ACP agent took in a conversation's
+/// directory, over every process it ran there.
+pub fn prompts(workdir: &std::path::Path) -> usize {
+	std::fs::read_to_string(workdir.join("prompts.log")).map_or(0, |log| log.lines().count())
+}
+
+/// How many prompts the stand-in ACP agent ended as cancelled in a
+/// conversation's directory.
+pub fn cancels(workdir: &std::path::Path) -> usize {
+	std::fs::read_to_string(workdir.join("cancelled.log")).map_or(0, |log| log.lines().count())
 }
 
 /// The text of each of `sent`, the lines the session accepted.

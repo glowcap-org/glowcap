@@ -30,7 +30,7 @@ glowcap apps rooms session start \
   --locator https://rooms.example/locator --existing-room --room workshop
 
 glowcap apps rooms session access issue \
-  --dir "$HOME/.rooms/helper" --label bot --rights collaborator \
+  --dir "$HOME/.rooms/helper" --label bot --rights collaborator --allow readFile \
   | glowcap apps rooms bot serve \
       --dir "$HOME/.rooms/helper-bot" --harness claude --link -
 ```
@@ -53,9 +53,7 @@ Mention one or more members in an ordinary room message. For a longer conversati
 
 The published message shows who you addressed. Everyone in the room can still read it. The composer keeps your draft if a selected member is offline. You can wait, change your selection, or type a different mention for this message. If someone rejoins under a selected name, future messages address whoever holds that name.
 
-When a message needs no reply, the agent can end its turn by returning `[[no reply]]` as its entire final answer. Rooms posts no line for that answer. Actions the agent already took still stand, and the bot still confirms a requested `/reset`.
-
-A direct message that is exactly `/reset`, or in a room a line that is `/reset` and your mention of the bot, as in `@helper /reset`, starts a new conversation with the agent, which forgets what was said there before. The bot answers it with one line that says so. A direct message that also names someone, such as `@bob /reset`, is an ordinary line for the agent.
+When a message needs no reply, the agent can end its turn by returning `[[no reply]]` as its entire final answer. Rooms posts no line for that answer. Actions the agent already took still stand.
 
 The bot reads the lines around a mention too. It keeps the last <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/context.rs MAX_LINES -->40<!-- /value --> lines of each conversation that did not address it, so a mention arrives with what was said just before. It answers one line at a time per conversation and shows as typing there while its agent works. Mentions that arrive while it works are answered together in its next reply. At most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine.rs MAX_TURNS -->2<!-- /value --> conversations are answered at once.
 
@@ -107,7 +105,6 @@ The home belongs to you as much as to the agent. Read it, edit it, back it up, o
 
 | What happens | What becomes of the home |
 | --- | --- |
-| `/reset` | Kept. Only the agent's conversation starts over. |
 | The bot lets a conversation go to stay within its conversation bound | Kept. Only that conversation's own state goes. |
 | `serve` restarts, or takes a new link with `--replace-link` | Kept. |
 | You remove the bot directory | Removed with it. Keep a copy of `home` first. |
@@ -123,6 +120,10 @@ Rights limit what the bot does. Where you place it decides who can reach it, so 
 | `observer` | Read only. It cannot post, so it cannot answer. |
 | `collaborator` | Also post, join, and act, including sending files. This is the right for a bot. |
 | `administrator` | Everything a collaborator can, and manage the workspace. |
+
+`--allow readFile` lets the bot open members’ attachments. The session
+sets permissions when it issues an access. A bot needs a new access to
+receive this permission.
 
 One limit guards against cost rather than rights. `--conversation-limit` caps the messages in one conversation the bot answers in any window of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/gate.rs WINDOW seconds -->3600 seconds<!-- /value -->, <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_CONVERSATION_LIMIT -->60<!-- /value --> unless set and at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_LIMIT -->100,000<!-- /value -->.
 
@@ -231,7 +232,7 @@ Keep `peer.json` with the rest of the bot directory when moving or restoring it.
 `--harness` picks the agent and `--permission` picks what it may do. The default permission is `safe`.
 
 - `safe` keeps the agent to its own working directory, its home, and the bot's own actions.
-- `full` lets the agent do anything you can do on this machine. That includes reading the bot's link and your sessions' files, so the rights you issued no longer limit a full agent that runs as you. The operating system user is the boundary. Run a full bot in a container, as the [deployment guide](../../apps/rooms/web/deploy/README.md#run-a-bot) does, or as a separate user. A command a full agent starts, in a session of its own as every harness's tool commands are, can outlive the bot.
+- `full` lets the agent do anything you can do on this machine. That includes reading the bot's link and your sessions' files, so the rights you issued no longer limit a full agent that runs as you. The operating system user is the boundary. Run a full bot in a container, as a [deployment's members](../../apps/rooms/web/deploy/members.md) do, or as a separate user. A command a full agent starts, in a session of its own as every harness's tool commands are, can outlive the bot.
 
 The bot refuses a combination it cannot enforce before it serves, so no agent runs with less confinement than you asked for.
 
@@ -240,8 +241,11 @@ The bot refuses a combination it cannot enforce before it serves, so no agent ru
 | `claude` | Allowed. The agent may read, write, and edit files under its working directory and its home, and run only the bot's own commands. It gets no other tool. | Allowed. Every permission check is skipped. |
 | `codex` | Refused. Codex's sandbox limits where it writes but not what it reads, so it could read the bot's session link. | Allowed. It needs a Codex sign-in the bot can find through `HOME` or `CODEX_HOME`. |
 | `pi` | Refused. Pi has no sandbox or approval mode. | Allowed. |
+| `claude-acp`, `codex-acp` | Refused. The bot answers only what the agent asks permission for, and each of these agents reads outside its working directory without asking, so it could read the bot's session link. | Allowed, with `--extensions installed`. The adapter (`claude-agent-acp` or `codex-acp`, from the npm packages `@agentclientprotocol/claude-agent-acp` and `@agentclientprotocol/codex-acp`) must be on `PATH`, speak ACP version 2, and take a system prompt. |
 
-So a first run with `--harness codex` or `--harness pi` also needs `--permission full`. Claude Code runs with its safe mode on, which drops your hooks, MCP servers, plugins, and instruction files and keeps your sign-in. It reads settings only from your user settings, and a safe run may not write a `.claude` directory in its working directory, so the agent cannot change what a later run allows. A safe Claude bot also refuses a `glowcap` path or a bot directory that holds any of `()*?[]{}\!#`, because a permission rule reads those as pattern syntax and would reach past the path.
+The bot gives an ACP agent its instructions as the session's system prompt, which an adapter takes only when it says so as it starts. A turn on an adapter that takes none fails as declined, and `bot.log` names the cause. Claude Code's and Codex's adapters take one.
+
+So a first run with `--harness codex`, `--harness pi`, or an ACP adapter also needs `--permission full`. Claude Code runs with its safe mode on, which drops your hooks, MCP servers, plugins, and instruction files and keeps your sign-in. It reads settings only from your user settings, and a safe run may not write a `.claude` directory in its working directory, so the agent cannot change what a later run allows. A safe Claude bot also refuses a `glowcap` path or a bot directory that holds any of `()*?[]{}\!#`, because a permission rule reads those as pattern syntax and would reach past the path.
 
 For a `safe` Claude agent, the bot's flags set these limits, and Claude Code refuses without asking whatever they do not allow:
 
@@ -251,15 +255,20 @@ For a `safe` Claude agent, the bot's flags set these limits, and Claude Code ref
 
 The shell limit matches only how a command starts, so what else the command may carry is up to Claude Code. The Claude Code version this project tests with, `CLAUDE_CODE_VERSION` in [`.devcontainer/pins.sh`](../../.devcontainer/pins.sh), denied a bot command with an environment prefix, a redirection, or a command substitution, and a read outside the working directory and home. That is how that version behaved, and another version may differ.
 
-`--model` selects the provider and model in the agent's own syntax, and the agent's own default is used when it is left out. `--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
+The bot speaks ACP version 2, which the protocol publishes as a beta, and a turn fails if the adapter answers in another version. Words said while the agent works steer it: Claude Code's and Codex's adapters take them as a prompt sent during the work, and an adapter that offers the protocol's proposed prompt delivery takes them as its `steer`. The bot learns which work a prompt joined from the adapter echoing it, as version 2 says an adapter does, so an adapter that never echoes runs each turn to its deadline. The [ACP manifest](acp-conformance.md) records what the bot speaks.
+
+An ACP adapter's process stays between a conversation's turns, so the next turn continues the same session without starting the agent again. Stop, or a pause of the bot's access, cancels the agent's work, and the process stays for the next turn when the agent stops within a few seconds. The bot closes the session and ends the process when it shuts down, when the conversation has been quiet a while, or when too many conversations' processes wait. An adapter that crashed is started again on the next turn and resumes the session.
+
+
+Keep the link private, because whoever holds it acts as you over every turn. The bot keeps the same link across restarts, using the secret it keeps in `operator.secret`. To retire the link, stop the bot, delete `operator.secret`, and start it again: the next turn writes a new link, and the old one reaches nothing. While the list cannot be shared, an approval is declined at once, as before the bot had a link.
+
+`--extensions` picks what the agent loads of what you installed in it yourself. `none` (the default) runs the agent as it ships, with your sign-in and your model. `installed` also loads the extensions, skills, and MCP servers in the agent's own configuration directory, so the agent gains what they add, such as subagents. The agent's configuration stays the one place that says what is installed. Pi loads them only with `installed`, and `serve` refuses `installed` for Claude Code and Codex. An ACP adapter always loads them, so `serve` refuses `none` for one.
+
+`--model` selects one of the models the agent offers, by the value its adapter gives it (`provider/id` for Pi), and the agent's own default is used when it is left out. `--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
 
 `--instructions <file>` adds your own instructions to the bot's, such as a language to answer in or a topic to stay on. The bot reads the file for every reply, so an edit applies to the next one. The file holds UTF-8 text of at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_INSTRUCTIONS_BYTES -->16,384<!-- /value --> bytes. If it cannot be read when a reply starts, the bot answers with a line that says so. `--no-instructions` drops the stored file.
 
-### Using Pi from an ACP client
-
-An editor or another Agent Client Protocol (ACP) v2 client can start `rooms-bot adapter pi --sessions <directory> --permission full`. Use the `rooms-bot` executable in the installation's `libexec` directory. The client exchanges JSON-RPC messages with it on standard input and output. The adapter starts `pi` on its `PATH` and keeps Pi's sessions in the directory you supply.
-
-Pi runs with the permissions of the adapter's operating system user. The adapter disables installed extensions, skills and MCP servers by default. Pass `--extensions installed` to load them.
+The operator link grants approval authority over the bot’s turns. The bot writes it to `operator.link` when it first hosts a turn. Keep that file private.
 
 ## Settings as variables
 
@@ -310,7 +319,7 @@ The cursor, the turn counts, and the counts kept in `turns.json` show only what 
 | `status.unanswered` | The last turn the agent could not answer, with its next step, in fixed words that never quote the agent. `bot.log` holds what the agent printed. The `kind` is `sign-in`, `usage-limit`, `declined`, `outage`, `crash`, or `null`. It clears when a later turn is answered or the bot restarts. |
 | `agent.harness`, `agent.model`, `agent.permission` | The settings currently saved in the bot directory. A restart with new flags reports its selection in `status` while it connects and saves the settings once the session answers. Editing the saved settings takes effect on the next start. An unconfigured bot reports a null agent. |
 | `agent.conversation_work_root` | Each conversation has its own working directory under this path. |
-| `home.path` | The home shared across conversations. Files here survive a restart and `/reset`. |
+| `home.path` | The home shared across conversations. Files here survive a restart. |
 | `home.memories` | How many memories `home/memory/` holds now. |
 
 `bot ready --dir <bot directory>` exits 0 only while a `serve` holds the directory, has written its status, reports `status.access` as `active`, and has neither a `status.last_error` from reading the session (`during` is `receiving`) nor a `status.unanswered` of kind `sign-in`. Otherwise it prints why and exits nonzero, so a container health check can use it. After a sign-in refusal, sign the agent in again as the user that runs `serve`, then send the bot a message or restart it: the agent starts fresh each turn, and the next answered turn clears the failure. A health check can run at any time, including while `serve` is starting, and it never stops a `serve` from starting or mistakes another check for one. Once a starting `serve` publishes its settings, it reports its own `pid` and a `status.access` of `unknown`, or `paused` when that access is paused, so `ready` fails until it serves.
@@ -397,7 +406,7 @@ The agent can finish a turn quietly. Otherwise the bot sends its answer or a lin
 - A line sent while the bot was stopped is answered after the next start. A line sent before the bot's first start is not.
 - The bot answers new lines only. It does not answer an edit of a line, and it never answers its own lines.
 - A file sent to the bot is fetched from the sender's machine when its turn starts, because the sender holds the file and the session keeps no copy. Fetching may use half of what is left of the reply's deadline, and the agent is told of a file not saved by then as skipped. A sender that has disconnected leaves the file unsaved, and the agent is told it could not be fetched.
-- One reply answers at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/ledger.rs MAX_TRIGGERS -->8<!-- /value --> waiting lines of a conversation. The rest wait for the next reply.
+- One reply answers at most <!-- value ../../apps/rooms/rust/application/src/live/transcript.rs MAX_ROOM_ASKERS -->8<!-- /value --> waiting lines of a conversation. The rest wait for the next reply.
 - One bot directory serves one session and one `serve` at a time. A second `serve` for the same directory is refused.
 - The bot keeps recent lines, a working directory, and the agent's saved conversation for at most <!-- value ../../apps/rooms/rust/application/src/content/session/workspace.rs MAX_CONVERSATIONS -->256<!-- /value --> conversations. Past that, it removes all of them for the conversation it heard from longest ago, and that conversation starts fresh the next time it addresses the bot.
 - The session keeps its last <!-- value ../../apps/rooms/rust/runtime/src/session/managed/activity.rs MAX_EVENTS -->4,096<!-- /value --> activity events. When a line's fate is unknown and its event has already left that window, the bot cannot find it, so it moves on without sending the line again. A session restart has the same effect.

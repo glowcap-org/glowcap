@@ -260,7 +260,7 @@ test "Rooms bot rows offer exactly the flags rooms-bot reads" {
     // The Rust side reads these per verb: `config::FLAGS` plus the link flags
     // for serve, and `act::flags` for the harness verbs. Change both together.
     const expected = [_]struct { verb: []const u8, flags: []const []const u8, positionals: usize }{
-        .{ .verb = "serve", .flags = &.{ "dir", "link", "replace-link", "harness", "model", "permission", "deadline", "glowcap", "conversation-limit", "instructions", "no-instructions" }, .positionals = 0 },
+        .{ .verb = "serve", .flags = &.{ "dir", "link", "replace-link", "harness", "model", "permission", "extensions", "watch-detail", "deadline", "glowcap", "conversation-limit", "instructions", "no-instructions" }, .positionals = 0 },
         .{ .verb = "status", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "ready", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "say", .flags = &.{ "text", "conversation", "dm", "operation", "base" }, .positionals = 0 },
@@ -273,6 +273,9 @@ test "Rooms bot rows offer exactly the flags rooms-bot reads" {
         .{ .verb = "schedule", .flags = &.{ "id", "in", "at", "every", "count", "task" }, .positionals = 0 },
         .{ .verb = "reminders", .flags = &.{ "dir", "conversation" }, .positionals = 0 },
         .{ .verb = "cancel-reminder", .flags = &.{ "dir", "conversation", "id" }, .positionals = 0 },
+        .{ .verb = "background", .flags = &.{ "id", "command" }, .positionals = 0 },
+        .{ .verb = "backgrounds", .flags = &.{"id"}, .positionals = 0 },
+        .{ .verb = "stop-background", .flags = &.{"id"}, .positionals = 0 },
         .{ .verb = "actions", .flags = &.{}, .positionals = 0 },
     };
     try std.testing.expectEqual(expected.len, cli.rooms_bot.commands.len);

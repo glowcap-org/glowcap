@@ -1,0 +1,245 @@
+//! One adapter process across turns: the next turn prompts the same session
+//! with a record of its own, Stop cancels the turn's work, and the session
+//! closes.
+use super::*;
+use crate::bot::harness::Exchanged;
+
+/// A thread whose first turn ended with `First.`.
+fn between_turns(steers: bool) -> Run {
+	let mut run = working(steers);
+	run.chunk("a1", "First.");
+	let (signals, _) = run.ended("end_turn");
+	assert_eq!(signals, [Signal::Final("First.".into())]);
+	assert!(run.client.ready());
+	run
+}
+
+fn next(run: &mut Run, text: &str) -> Vec<Value> {
+	let lines = run.client.next("m3", text).expect("the thread is ready");
+	lines.iter().map(|line| testing::parsed(line)).collect()
+}
+
+fn lines(cancelled: Option<Exchanged>) -> Vec<Value> {
+	cancelled
+		.expect("a session is open")
+		.lines
+		.iter()
+		.map(|line| testing::parsed(line))
+		.collect()
+}
+
+#[test]
+fn the_next_turn_prompts_the_same_session_and_answers_with_its_own_words() {
+	let mut run = between_turns(false);
+	let lines = next(&mut run, "again");
+	assert_eq!(lines[0]["method"], "session/prompt");
+	assert_eq!(lines[0]["params"]["sessionId"], SESSION);
+	assert_eq!(lines[0]["params"].get("delivery"), None, "the session is quiet");
+	assert!(!run.client.ready());
+	assert!(run.client.next("m4", "too soon").is_none(), "a turn is under way");
+	run.inserted(3, "u2");
+	run.state("running");
+	run.chunk("a2", "Second.");
+	let (signals, _) = run.ended("end_turn");
+	assert_eq!(signals, [Signal::Final("Second.".into())]);
+	assert!(run.client.settled());
+}
+
+#[test]
+fn a_background_call_runs_on_into_the_next_turn() {
+	let mut run = working(false);
+	run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "bg1",
+		"title": "tests", "kind": "execute", "status": "in_progress"}));
+	run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+	run.chunk("a1", "Started the tests.");
+	run.ended("end_turn");
+	next(&mut run, "results?");
+	let (signals, _) =
+		run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "bg1", "status": "completed"}));
+	assert!(
+		matches!(
+			&signals[..],
+			[Signal::Step(Step {
+				act: Act::End { failed: false, .. },
+				..
+			})]
+		),
+		"the call began last turn: {signals:?}"
+	);
+	let (signals, _) =
+		run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+	assert!(
+		matches!(
+			&signals[..],
+			[
+				Signal::Step(Step {
+					act: Act::Begin { .. },
+					..
+				}),
+				_
+			]
+		),
+		"an ended call is not kept: {signals:?}"
+	);
+}
+
+#[test]
+fn stop_cancels_the_work_and_its_end_says_nothing() {
+	let mut run = working(false);
+	run.say("held");
+	assert_eq!(
+		lines(run.client.cancel()),
+		[json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": SESSION}})]
+	);
+	assert!(!run.client.settled(), "the work runs until it reports idle");
+	run.chunk("a1", "Partly.");
+	let (signals, lines) = run.ended("cancelled");
+	assert_eq!((signals, lines), (vec![], vec![]), "what was held is not prompted");
+	assert!(run.client.settled());
+	assert!(run.client.ready(), "the session stays open");
+}
+
+#[test]
+fn stop_drops_a_prompt_still_being_inserted() {
+	let mut run = working(true);
+	let steer = run.say("and this");
+	assert_eq!(steer[0]["params"]["delivery"], "steer");
+	lines(run.client.cancel());
+	run.respond(3, json!({"messageId": "u2"}));
+	run.echo("user_message", "u2");
+	run.chunk("a2", "On it.");
+	let (signals, _) = run.ended("cancelled");
+	assert_eq!(signals, []);
+	assert!(run.client.settled());
+
+	let mut run = working(true);
+	run.say("and this");
+	lines(run.client.cancel());
+	let (signals, _) = run.refuse(3, -32800, "cancelled");
+	assert_eq!(signals, [], "a dropped prompt needs no answer");
+	run.ended("cancelled");
+	assert!(run.client.ready());
+}
+
+/// A prompt a stopped turn dropped can be echoed after the next turn starts,
+/// and the work it starts then answers no turn.
+#[test]
+fn a_late_echo_of_a_prompt_a_stopped_turn_dropped_joins_nothing() {
+	let mut run = working(true);
+	run.say("and this");
+	lines(run.client.cancel());
+	run.ended("cancelled");
+	run.respond(3, json!({"messageId": "u2"}));
+	assert!(run.client.ready());
+	next(&mut run, "again");
+	run.echo("user_message", "u2");
+	run.chunk("a2", "Old.");
+	let (signals, _) = run.ended("end_turn");
+	assert_eq!(signals, [], "the dropped prompt's work is no answer");
+	run.inserted(4, "u3");
+	run.state("running");
+	run.chunk("a3", "Second.");
+	let (signals, _) = run.ended("end_turn");
+	assert_eq!(signals, [Signal::Final("Second.".into())]);
+}
+
+#[test]
+fn stop_between_turns_sends_nothing_and_before_a_session_only_the_process_stops() {
+	let mut run = between_turns(false);
+	assert_eq!(lines(run.client.cancel()), Vec::<Value>::new());
+	assert!(run.client.ready());
+
+	let (mut run, _) = Run::open(setup());
+	assert_eq!(run.client.cancel(), None);
+}
+
+#[test]
+fn a_failure_of_the_turn_keeps_the_session_and_a_crash_ends_it() {
+	let mut run = working(false);
+	let (signals, _) = run.ended("refusal");
+	assert_eq!(
+		signals,
+		[Signal::Failure(
+			FailureKind::Declined,
+			"the agent refused the request".into()
+		)]
+	);
+	assert!(run.client.ready());
+
+	let mut run = working(false);
+	let (signals, _) = run.ended("error");
+	assert_eq!(
+		signals,
+		[Signal::Failure(FailureKind::Crash, "the agent's work failed".into())]
+	);
+	assert!(run.client.settled());
+	assert!(!run.client.ready(), "the next turn starts a new process");
+}
+
+#[test]
+fn closing_sends_session_close_and_settles_at_its_answer() {
+	let mut run = between_turns(false);
+	let close: Vec<Value> = run.client.close().iter().map(|line| testing::parsed(line)).collect();
+	assert_eq!(close[0]["method"], "session/close");
+	assert_eq!(close[0]["id"], 3);
+	assert_eq!(close[0]["params"], json!({"sessionId": SESSION}));
+	assert!(!run.client.settled());
+	let (signals, _) = run.chunk_after_close();
+	assert_eq!(signals, [], "updates after close say nothing");
+	run.respond(3, json!({}));
+	assert!(run.client.settled());
+	assert!(!run.client.ready());
+
+	let (mut run, _) = Run::open(setup());
+	assert_eq!(run.client.close(), Vec::<String>::new(), "no session is open");
+	assert!(run.client.settled());
+}
+
+impl Run {
+	fn chunk_after_close(&mut self) -> (Vec<Signal>, Vec<Value>) {
+		self.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "late",
+			"content": {"type": "text", "text": "late"}}))
+	}
+}
+
+#[test]
+fn a_question_left_waiting_when_the_work_ends_or_asked_between_turns_is_cancelled() {
+	let ask = |id: &str| {
+		json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": {
+			"sessionId": SESSION, "mode": "form", "message": "Name?",
+			"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}})
+	};
+	let cancelled = |id: &str| json!({"jsonrpc": "2.0", "id": id, "result": {"action": "cancel"}});
+	let mut run = working(false);
+	let (signals, lines) = run.read(ask("q1"));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
+	assert_eq!(lines, Vec::<Value>::new(), "the question waits while the work runs");
+	let (_, lines) = run.ended("end_turn");
+	assert_eq!(lines, [cancelled("q1")]);
+	let (_, lines) = run.read(ask("q2"));
+	assert_eq!(lines, [cancelled("q2")], "no turn is under way to answer it");
+}
+
+#[test]
+fn a_permission_request_belongs_to_its_working_session_and_its_subject_updates_the_tool_once() {
+	let request = |session: &str| {
+		json!({"jsonrpc":"2.0", "id":"permission", "method":"session/request_permission",
+		"params":{"sessionId":session, "title":"Approve this read?", "subject":{"type":"tool_call",
+		"toolCall":{"toolCallId":"read1","kind":"read","title":"Read fixture"}}, "options":[
+		{"optionId":"yes","kind":"allow_once","name":"Allow"}]}})
+	};
+	let mut run = working(false);
+	let cancel = json!({"outcome":{"outcome":"cancelled"}});
+	let (signals, lines) = run.read(request("another session"));
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"], cancel);
+	let (signals, lines) = run.read(request(SESSION));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(&step.act, Act::Begin {key,..} if key == "read1")));
+	assert_eq!(lines[0]["result"]["outcome"]["optionId"], "yes");
+	let (signals, _) = run.read(request(SESSION));
+	assert!(signals.is_empty(), "the previous subject began the tool");
+	run.ended("end_turn");
+	let (signals, lines) = run.read(request(SESSION));
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"], cancel, "no turn owns an approval between runs");
+}

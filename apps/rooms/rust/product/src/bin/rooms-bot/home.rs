@@ -1,7 +1,7 @@
 //! The bot's home: `home/` in the bot directory, the one place the agent
 //! keeps across every conversation and restart. The bot creates it and never
-//! rewrites or removes it, so `/reset`, letting a conversation go, and a new
-//! link leave it as the agent left it. `home/memory/` holds the agent's
+//! rewrites or removes it, so letting a conversation go and a new link leave
+//! it as the agent left it. `home/memory/` holds the agent's
 //! memories, one small file each with a one-line summary first. Every turn's
 //! prompt lists them, newest first, and the bot builds that listing itself so
 //! no file in the home is shared bookkeeping that two turns could overwrite.

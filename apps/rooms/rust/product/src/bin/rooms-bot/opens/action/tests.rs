@@ -50,6 +50,7 @@ fn an_action_past_the_sessions_receipt_places_is_refused_before_it_is_claimed() 
 
 /// A verb process that has ended, as a claim names it: the harness killed it
 /// at its own tool timeout, or it crashed.
+#[cfg(target_os = "linux")]
 fn ended_verb() -> Verb {
 	let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
 	let verb = Verb::of(child.id()).expect("a running process names itself");
@@ -64,6 +65,7 @@ fn turn_of(id: u64, verb: Option<Verb>) -> Action {
 
 /// A claim whose verb runs belongs to it, one whose verb is gone belongs to
 /// nobody, and a claim with an outcome never asks about the process.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_claim_belongs_to_its_verb_only_while_that_verb_runs() {
 	let scratch = Scratch::create("bot-actions-holder");
@@ -93,11 +95,13 @@ async fn the_loop_writes_what_it_settled_into_the_claims_of_a_running_turn() {
 		conversation: ConversationId::new("c1"),
 		kind: Kind::Direct,
 		triggers: vec![Trigger {
+			thread: Default::default(),
 			opening_until: None,
 			scope: None,
 			seq: Seq(1),
 			event: Cursor::new("e1").unwrap(),
 			line: "l1".into(),
+			said: None,
 			from: None,
 			text: "line 1".into(),
 			files: Vec::new(),
@@ -111,7 +115,10 @@ async fn the_loop_writes_what_it_settled_into_the_claims_of_a_running_turn() {
 	};
 	for operation in [&posted, &gone, &nothing] {
 		let action = Action {
+			#[cfg(target_os = "linux")]
 			verb: Some(ended_verb()),
+			#[cfg(not(target_os = "linux"))]
+			outcome: Some(Outcome::Cut),
 			..Action::new(id, send.clone())
 		};
 		note(root, operation, &action).unwrap();
@@ -161,11 +168,13 @@ async fn the_loop_settles_nothing_under_a_verb_that_runs() {
 		conversation: ConversationId::new("c1"),
 		kind: Kind::Direct,
 		triggers: vec![Trigger {
+			thread: Default::default(),
 			opening_until: None,
 			scope: None,
 			seq: Seq(1),
 			event: Cursor::new("e1").unwrap(),
 			line: "l1".into(),
+			said: None,
 			from: None,
 			text: "line 1".into(),
 			files: Vec::new(),
@@ -205,11 +214,13 @@ async fn the_last_list_writes_the_outcome_of_a_running_turns_claim() {
 		conversation: ConversationId::new("c1"),
 		kind: Kind::Direct,
 		triggers: vec![Trigger {
+			thread: Default::default(),
 			opening_until: None,
 			scope: None,
 			seq: Seq(1),
 			event: Cursor::new("e1").unwrap(),
 			line: "l1".into(),
+			said: None,
 			from: None,
 			text: "line 1".into(),
 			files: Vec::new(),
@@ -343,11 +354,13 @@ async fn a_restart_mid_delivery_leaves_the_sent_and_replaced_lines_to_their_deli
 			conversation: ConversationId::new("c1"),
 			kind: Kind::Direct,
 			triggers: vec![Trigger {
+				thread: Default::default(),
 				opening_until: None,
 				scope: None,
 				seq: Seq(1),
 				event: Cursor::new("e1").unwrap(),
 				line: "l1".into(),
+				said: None,
 				from: None,
 				text: "line 1".into(),
 				files: Vec::new(),
@@ -367,6 +380,7 @@ async fn a_restart_mid_delivery_leaves_the_sent_and_replaced_lines_to_their_deli
 			base: Base(1),
 			conversation: ConversationId::new("c1"),
 			text: "text".into(),
+			does: crate::bot::rooms::Does::plain(),
 		};
 		ledger.part_replaced(&store, id, line).unwrap();
 		let attempt = Attempt::Sent {

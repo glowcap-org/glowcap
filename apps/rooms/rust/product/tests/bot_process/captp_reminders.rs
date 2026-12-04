@@ -49,7 +49,7 @@ fn a_saved_reminder_posts_to_its_original_dm_after_bot_restart() {
 /// work through a separate local process with the bot's existing grant.
 #[test]
 fn the_operator_can_cancel_a_single_schedule_after_the_hourly_refusal() {
-	let world = World::new("operator-schedule-budget");
+	let world = World::driven("operator-schedule-budget");
 	let bot = world
 		.rig
 		.serve_linked(&world.fixture.peers[0].link, json!({"conversation-limit":["1"]}));
@@ -114,7 +114,7 @@ fn the_operator_can_cancel_a_single_schedule_after_the_hourly_refusal() {
 
 #[test]
 fn a_scheduled_turn_returns_once_without_interactive_actions() {
-	let world = World::new("bot-scheduled-task");
+	let world = World::driven("bot-scheduled-task");
 	let bot = world.serve();
 	let mut operator = action(
 		"cancel-reminder",
@@ -346,7 +346,7 @@ fn reopening_the_same_dm_id_does_not_receive_the_previous_routes_reminder() {
 #[test]
 fn a_crash_after_scheduled_model_start_cannot_charge_a_second_run() {
 	use super::rig::runs;
-	let world = World::new("bot-timer-model-interrupted");
+	let world = World::driven("bot-timer-model-interrupted");
 	let mut bot = world.serve();
 	let schedule = action(
 		"schedule",
@@ -382,7 +382,7 @@ fn a_crash_after_scheduled_model_start_cannot_charge_a_second_run() {
 
 #[test]
 fn scheduled_room_and_direct_prompts_receive_their_own_recent_addressed_messages() {
-	let world = World::new("check-in-recent-context");
+	let world = World::driven("check-in-recent-context");
 	let bot = world.serve();
 	world.dm("reply:private thread detail");
 	world.await_line("direct", "private thread detail");
@@ -419,7 +419,7 @@ fn scheduled_room_and_direct_prompts_receive_their_own_recent_addressed_messages
 #[test]
 fn quota_deferral_survives_restart_without_rewriting_the_clock_or_blocking_text_reminders() {
 	use std::{os::unix::fs::MetadataExt, time::Duration};
-	let world = World::new("bot-deferred-hour");
+	let world = World::driven("bot-deferred-hour");
 	let bot = world
 		.rig
 		.serve_linked(&world.fixture.peers[0].link, json!({"conversation-limit":["1"]}));

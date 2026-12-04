@@ -2,12 +2,14 @@
 //! uses `--safe-mode`, which drops the operator's hooks, MCP servers, plugins,
 //! and instruction files and keeps the sign-in, and reads settings only from
 //! the operator's user settings, never from a `.claude` directory the agent
-//! could write in its working directory. The prompt travels on stdin, and the
-//! bot's instructions in a file beside the conversation's state.
+//! could write in its working directory. A turn reads messages on stdin, the
+//! prompt first, and a scheduled check-in reads its prompt alone. The bot's
+//! instructions travel in a file beside the conversation's state.
 use super::{
-	FailureKind, Harness, Invocation, Permission, Prepare, Signal, Turn,
+	Act, Edit, FailureKind, Harness, Invocation, Messages, Permission, Prepare, Signal, Stdin, Step, Tool, Turn,
 	lines::{self, exit_detail, resumable, session, status_kind, str_at},
 };
+use rooms_application::live::transcript::{Item, ItemState};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -87,6 +89,148 @@ fn text_of(block: &Value) -> Option<&str> {
 	str_at(block, "/text").filter(|text| !text.is_empty())
 }
 
+/// The tool a use of a Claude Code tool is, or none when the tool is not one
+/// of the kinds a reader tells apart or its input lacks the field that kind
+/// needs. A notebook edit is read as a write of the cell's new source.
+fn tool(name: &str, input: &Value) -> Option<Tool> {
+	let text = |field: &str| input.get(field).and_then(Value::as_str).map(str::to_owned);
+	Some(match name {
+		"Read" => Tool::Read {
+			path: text("file_path")?,
+		},
+		"Edit" => Tool::Edit {
+			path: text("file_path")?,
+			edit: Edit::Replace {
+				old: text("old_string")?,
+				new: text("new_string")?,
+			},
+		},
+		"Write" => Tool::Edit {
+			path: text("file_path")?,
+			edit: Edit::Write {
+				content: text("content")?,
+			},
+		},
+		"NotebookEdit" => Tool::Edit {
+			path: text("notebook_path")?,
+			edit: Edit::Write {
+				content: text("new_source")?,
+			},
+		},
+		"Grep" | "Glob" => Tool::Search {
+			pattern: text("pattern")?,
+		},
+		"Bash" => Tool::Run {
+			command: text("command")?,
+		},
+		"WebFetch" => Tool::Fetch { target: text("url")? },
+		"WebSearch" => Tool::Fetch { target: text("query")? },
+		// A subagent run in the background ends its tool use as it starts,
+		// so its later steps cannot be told apart.
+		"Agent" => Tool::Agent {
+			name: text("subagent_type"),
+			summary: text("description"),
+			task: text("prompt")?,
+			steps_named: input.get("run_in_background").and_then(Value::as_bool) != Some(true),
+		},
+		_ => return None,
+	})
+}
+
+/// The checklist `TodoWrite` holds, or none when any item is not a text with a
+/// state this adapter has recorded, so nothing is guessed.
+fn checklist(input: &Value) -> Option<Vec<Item>> {
+	input
+		.get("todos")?
+		.as_array()?
+		.iter()
+		.map(|todo| {
+			let state = match str_at(todo, "/status")? {
+				"pending" => ItemState::Pending,
+				"in_progress" => ItemState::Active,
+				"completed" => ItemState::Done,
+				_ => return None,
+			};
+			Some(Item {
+				text: str_at(todo, "/content")?.to_owned(),
+				state,
+			})
+		})
+		.collect()
+}
+
+/// A `tool_use` block. One that lacks an id or a name has no pair, so it stays
+/// raw.
+fn used(block: &Value) -> Act {
+	let (Some(key), Some(name)) = (str_at(block, "/id"), str_at(block, "/name")) else {
+		return lines::raw(block, block.to_string());
+	};
+	let input = block.get("input");
+	if name == "TodoWrite"
+		&& let Some(items) = input.and_then(checklist)
+	{
+		return Act::Plan {
+			key: Some(key.to_owned()),
+			items,
+		};
+	}
+	let tool = input
+		.and_then(|input| tool(name, input))
+		.unwrap_or_else(|| Tool::Other {
+			name: name.to_owned(),
+			input: input.map_or_else(String::new, Value::to_string),
+		});
+	Act::Begin {
+		key: key.to_owned(),
+		tool,
+	}
+}
+
+/// A `tool_result` block, which ends the tool use it names.
+fn ended(block: &Value) -> Act {
+	let Some(key) = str_at(block, "/tool_use_id") else {
+		return lines::raw(block, block.to_string());
+	};
+	let result = lines::returned(block.get("content"));
+	Act::End {
+		key: key.to_owned(),
+		failed: block.get("is_error").and_then(Value::as_bool) == Some(true),
+		result: report(&result).unwrap_or(result),
+	}
+}
+
+/// The line that opens the frame Claude Code puts around what a subagent
+/// hands back.
+const HAND_BACK: &str = "[Subagent hand-back]";
+
+/// The report a subagent handed back, without the frame around it, or none
+/// when `result` has no such frame. The frame's notes for the agent start at
+/// the start of a line, and every line of the report is indented by two
+/// spaces.
+fn report(result: &str) -> Option<String> {
+	let mut lines = result.lines();
+	lines.find(|line| line.starts_with(HAND_BACK))?;
+	let report: Vec<&str> = lines
+		.take_while(|line| line.is_empty() || line.starts_with("  "))
+		.map(|line| line.strip_prefix("  ").unwrap_or(line))
+		.collect();
+	Some(report.join("\n").trim_end().to_owned())
+}
+
+/// The steps of a message's content blocks. A text block with no text and a
+/// thinking block with no thinking carry nothing to show, and the signature a
+/// thinking block may hold is the harness's own. A block of any other kind is
+/// raw, so nothing it carries is dropped. Blocks of a subagent name the tool
+/// use that began it.
+fn steps(line: &Value, blocks: &[Value], block: impl Fn(&Value) -> Option<Act>) -> Vec<Signal> {
+	let parent = str_at(line, "/parent_tool_use_id");
+	blocks
+		.iter()
+		.filter_map(block)
+		.map(|act| Signal::Step(Step::of(act).within(parent)))
+		.collect()
+}
+
 fn assistant(line: &Value) -> Vec<Signal> {
 	let blocks = line.pointer("/message/content").and_then(Value::as_array);
 	let blocks = blocks.map_or(&[][..], Vec::as_slice);
@@ -95,19 +239,53 @@ fn assistant(line: &Value) -> Vec<Signal> {
 		let detail = blocks.iter().find_map(text_of).unwrap_or(error);
 		return vec![Signal::Failure(kind(Some(error), status), detail.to_owned())];
 	}
-	blocks
-		.iter()
-		.filter_map(|block| match str_at(block, "/type") {
-			Some("tool_use") => Some(Signal::Activity),
-			Some("text") => text_of(block).map(|text| Signal::Text(text.to_owned())),
-			_ => None,
-		})
-		.collect()
+	steps(line, blocks, |block| match str_at(block, "/type") {
+		Some("text") => text_of(block).map(|text| Act::Prose(text.to_owned())),
+		Some("thinking") => str_at(block, "/thinking")
+			.filter(|text| !text.is_empty())
+			.map(|text| Act::Reasoning(text.to_owned())),
+		Some("tool_use") => Some(used(block)),
+		_ => Some(lines::raw(block, block.to_string())),
+	})
 }
 
-/// The `result` line ends a run. Its subtype says `success` even for a failed
-/// model call, so only `is_error` tells the two apart.
+/// The `user` lines of a run hold the results of its tool uses. A text block
+/// is the prompt a subagent was given, which its tool use already holds.
+fn user(line: &Value) -> Vec<Signal> {
+	let blocks = line.pointer("/message/content").and_then(Value::as_array);
+	let blocks = blocks.map_or(&[][..], Vec::as_slice);
+	steps(line, blocks, |block| match str_at(block, "/type") {
+		Some("tool_result") => Some(ended(block)),
+		Some("text") => None,
+		_ => Some(lines::raw(block, block.to_string())),
+	})
+}
+
+/// One message for a run that reads `--input-format stream-json`.
+fn say(id: &str, text: &str) -> String {
+	lines::line(&serde_json::json!({
+		"type": "user",
+		"message": {"role": "user", "content": text},
+		"parent_tool_use_id": null,
+		"uuid": id,
+	}))
+}
+
+/// The `result` line ends an answer and names the messages it answered. One
+/// that names none answered every message that had started. Its
+/// subtype says `success` even for a failed model call, so only `is_error`
+/// tells the two apart.
 fn result(line: &Value) -> Vec<Signal> {
+	let answered = line
+		.get("user_message_uuids")
+		.and_then(Value::as_array)
+		.map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+	let mut signals = outcome(line);
+	signals.push(Signal::Answered(answered));
+	signals
+}
+
+fn outcome(line: &Value) -> Vec<Signal> {
 	let text = str_at(line, "/result");
 	match line.get("is_error").and_then(Value::as_bool) {
 		Some(false) => text.map(|text| Signal::Final(text.to_owned())).into_iter().collect(),
@@ -161,7 +339,7 @@ impl super::ScheduledHarness for Claude {
 			program: self.program(),
 			args,
 			env: vec![],
-			stdin: Some(turn.prompt.into()),
+			stdin: Stdin::Prompt(turn.prompt.into()),
 			prepare: vec![],
 			resume: None,
 		}
@@ -193,6 +371,8 @@ impl Harness for Claude {
 		let system = turn.state.join(SYSTEM_FILE);
 		let mut args: Vec<std::ffi::OsString> = [
 			"-p",
+			"--input-format",
+			"stream-json",
 			"--output-format",
 			"stream-json",
 			"--verbose",
@@ -235,7 +415,10 @@ impl Harness for Claude {
 				"BASH_DEFAULT_TIMEOUT_MS".into(),
 				crate::bot::act::CLAUDE_BASH_DEFAULT_MS.to_string().into(),
 			)],
-			stdin: Some(turn.prompt.to_owned()),
+			stdin: Stdin::Exchange {
+				prompt: turn.prompt.to_owned(),
+				exchange: Box::new(Messages::new("", say)),
+			},
 			prepare: vec![
 				Prepare::Dir(turn.state.to_path_buf()),
 				Prepare::File {
@@ -249,19 +432,41 @@ impl Harness for Claude {
 
 	/// Text arrives as whole blocks because partial messages are not requested,
 	/// so each block replaces the one before it and the result line carries the
-	/// answer. Rate limit events are informational and never end a turn: a
-	/// non-allowed status has not been recorded, so it is not read as a failure.
+	/// answer. Some lines carry nothing a reader needs and yield no step. The
+	/// `init` line holds the session id, which is the signal. The rate limit
+	/// events are informational and never end a turn, so a non-allowed status
+	/// has not been recorded and is not read as a failure. A `thinking_tokens`
+	/// line counts tokens, and the `task_started`, `task_progress`, and
+	/// `task_updated` lines of a task repeat what its tool use and its own
+	/// lines already say. So does a `task_notification` that names no output
+	/// file, because the result of the tool that ran the task follows it. One
+	/// that names a file is the only word that a background task ended. A
+	/// `background_tasks_changed` line lists what those lines already said. A
+	/// `command_lifecycle` line says where a message this bot sent stands, and
+	/// the one that says it started is the harness taking it. A line of any
+	/// other type or subtype is raw.
 	fn read(&self, line: &str) -> Vec<Signal> {
-		let Some(line) = lines::parse(line) else {
+		let Some(parsed) = lines::parse(line) else {
 			return Vec::new();
 		};
-		match str_at(&line, "/type") {
-			Some("system") if str_at(&line, "/subtype") == Some("init") => {
-				session(str_at(&line, "/session_id")).into_iter().collect()
-			}
-			Some("assistant") => assistant(&line),
-			Some("result") => result(&line),
-			_ => Vec::new(),
+		match str_at(&parsed, "/type") {
+			Some("system") => match str_at(&parsed, "/subtype") {
+				Some("init") => session(str_at(&parsed, "/session_id")).into_iter().collect(),
+				Some(
+					"thinking_tokens" | "task_started" | "task_progress" | "task_updated" | "background_tasks_changed",
+				) => Vec::new(),
+				Some("task_notification") if str_at(&parsed, "/output_file").is_none_or(str::is_empty) => Vec::new(),
+				_ => vec![Signal::Step(Step::of(lines::raw(&parsed, line.to_owned())))],
+			},
+			Some("assistant") => assistant(&parsed),
+			Some("user") => user(&parsed),
+			Some("result") => result(&parsed),
+			Some("command_lifecycle") => match (str_at(&parsed, "/state"), str_at(&parsed, "/command_uuid")) {
+				(Some("started"), Some(id)) => vec![Signal::Taken(id.to_owned())],
+				_ => Vec::new(),
+			},
+			Some("rate_limit_event") => Vec::new(),
+			_ => vec![Signal::Step(Step::of(lines::raw(&parsed, line.to_owned())))],
 		}
 	}
 

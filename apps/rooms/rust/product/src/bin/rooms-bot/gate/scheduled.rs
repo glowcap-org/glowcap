@@ -3,12 +3,6 @@
 use super::*;
 use std::collections::BTreeSet;
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum ScheduledDecision {
-	Start,
-	RetryAt { until: u64, limit: u32 },
-}
-
 impl Gate {
 	/// The clock has persisted the occurrence as admitting. Remember its
 	/// charge until the clock acknowledges the ledger's admission, even if
@@ -20,28 +14,20 @@ impl Gate {
 		operation: &str,
 		live: &BTreeSet<String>,
 		cursor: Seq,
-	) -> Result<ScheduledDecision, Error> {
+	) -> Result<Charge, Error> {
 		let time = stamp::since_epoch();
 		self.prune(store, cursor, time.as_secs())?;
-		let (name, mut record) = self.load(store, conversation)?;
+		let (name, record) = self.load(store, conversation)?;
 		if record.scheduled.contains(operation) {
 			// The previous replace may have returned before syncing the
 			// directory. Make this same charge durable before confirming it.
 			store.write_in(DIRECTORY, &name, &record)?;
-			return Ok(ScheduledDecision::Start);
+			return Ok(Charge::Start);
 		}
-		if let Some(until) = record.retry_at(time.as_secs(), self.limit) {
-			return Ok(ScheduledDecision::RetryAt {
-				until,
-				limit: self.limit,
-			});
-		}
-		record.scheduled.retain(|id| live.contains(id));
-		record.scheduled.insert(operation.to_owned());
-		record.charge(time);
-		record.limit = self.limit;
-		store.write_in(DIRECTORY, &name, &record)?;
-		Ok(ScheduledDecision::Start)
+		self.spend(store, &name, record, time, |record| {
+			record.scheduled.retain(|id| live.contains(id));
+			record.scheduled.insert(operation.to_owned());
+		})
 	}
 }
 
@@ -60,12 +46,12 @@ mod tests {
 		let mut gate = Gate::new(2);
 		assert_eq!(
 			gate.scheduled(&store, &conversation, "one", &pending, cursor).unwrap(),
-			ScheduledDecision::Start
+			Charge::Start
 		);
 		let mut gate = Gate::new(2);
 		assert_eq!(
 			gate.scheduled(&store, &conversation, "one", &pending, cursor).unwrap(),
-			ScheduledDecision::Start
+			Charge::Start
 		);
 		let request = super::super::tests::event(1);
 		assert_eq!(
@@ -78,10 +64,10 @@ mod tests {
 		let Decision::Notify(until) = gate.decide(&store, &conversation, &refused, cursor).unwrap() else {
 			panic!("an exhausted conversation had no retry time");
 		};
-		assert_eq!(limited, ScheduledDecision::RetryAt { until, limit: 2 });
+		assert_eq!(limited, Charge::RetryAt { until, limit: 2 });
 		assert_eq!(
 			gate.scheduled(&store, &conversation, "one", &pending, cursor).unwrap(),
-			ScheduledDecision::Start
+			Charge::Start
 		);
 		assert_eq!(report(store.root(), Some(2)).unwrap()[&conversation].skipped, 1);
 	}

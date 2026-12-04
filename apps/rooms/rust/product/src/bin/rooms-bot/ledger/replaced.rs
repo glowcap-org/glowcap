@@ -14,7 +14,7 @@
 //! (`engine/deliver/replaced.rs`, `../opens.rs`).
 use crate::bot::{
 	error::Error,
-	rooms::{Base, ConversationId},
+	rooms::{Base, ConversationId, Does},
 	store::Store,
 };
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,10 @@ pub struct Replaced {
 	pub base: Base,
 	pub conversation: ConversationId,
 	pub text: String,
+	/// What the operation did, so its receipt is looked at, kept, or released
+	/// as the command it was.
+	#[serde(default, skip_serializing_if = "Does::is_plain")]
+	pub does: Does,
 }
 
 /// The records the ledger keeps of receipts that hold one of the session's

@@ -12,9 +12,8 @@
 //! as a [`Cause`].
 mod cause;
 mod invocation;
-mod typing;
-use super::{Backoff, Env, Step, failure_part, report_failure, reset, stopping, waited};
-use crate::bot::words::{COULD_NOT_STOP_TYPING, SAVE_RETRIED_WITHOUT_RUNNING};
+use super::{Backoff, Env, Step, failure_part, feed, report_failure, stopping, waited};
+use crate::bot::words::SAVE_RETRIED_WITHOUT_RUNNING;
 use crate::bot::{
 	act, actions, config, context,
 	error::Error,
@@ -23,8 +22,8 @@ use crate::bot::{
 	home, inbox,
 	ledger::{Asked, Content, Ledger, MAX_RUNS, Part, Phase, Progress, Runs, TurnId},
 	opens, prompt, reply,
-	rooms::{ConversationId, Rooms, Typing},
-	runner::{self, Finish, Heard, Place, Ran},
+	rooms::{ConversationId, Rooms},
+	runner::{self, Finish, Heard, Place, Ran, Told},
 	status::Activity,
 	store, words,
 };
@@ -32,7 +31,6 @@ use cause::Cause;
 use rooms_platform::storage::StorageError;
 use std::time::Duration;
 use tokio::{sync::watch, time::Instant};
-use typing::{notice, typing};
 
 /// What one run of the harness amounts to for the ledger.
 enum Run {
@@ -41,6 +39,9 @@ enum Run {
 	Retry(FailureKind),
 	/// Another run cannot help.
 	GiveUp(Cause),
+	/// A reader called the turn off, so it ends with no answer and no other
+	/// run.
+	CalledOff,
 	/// The bot's stop ended a run that had started, so the ledger records it
 	/// cut off.
 	Stopped,
@@ -72,17 +73,10 @@ pub struct Unsaved {
 	cause: Option<Cause>,
 }
 
-/// Think, then close the turn's typing notice once it stops thinking. The
-/// action budget closes earlier, as the reply is fixed (`close_budget`), so no
-/// verb acts for the turn once its agent has stopped. A stopped turn keeps its
-/// budget for the run that resumes it, and sends no notice: a halted access
-/// would refuse it, and readers clear a notice nobody renews.
+/// Think until the turn's reply is fixed. The action budget closes then
+/// (`close_budget`), so no verb acts for the turn once its agent has stopped.
+/// A stopped turn keeps its budget for the run that resumes it.
 pub async fn run<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receiver<bool>) -> Result<Step, Error> {
-	let scheduled = env.ledger.borrow().scheduled(id).is_some();
-	let conversation = match env.ledger.borrow().phase(id) {
-		Some(Phase::Running { asked, .. }) => Some(asked.conversation.clone()),
-		_ => None,
-	};
 	let step = match think(env, id, stop).await {
 		Ok(step) => step,
 		// A failure that waiting will not clear ends the turn with a failure
@@ -95,15 +89,6 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Recei
 		Err(error) => return Err(error),
 	};
 	env.replies.borrow_mut().remove(&id);
-	if !scheduled
-		&& let Some(conversation) = conversation
-		&& !matches!(step, Step::Stopped)
-		&& let Err(error) = notice(env, &conversation, Typing::Stop).await
-	{
-		// tolerant: readers clear the notice once nobody renews it.
-		env.store
-			.log(&format!("turn {}: {COULD_NOT_STOP_TYPING}: {error}", id.0));
-	}
 	Ok(step)
 }
 
@@ -144,22 +129,13 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			Progress::Ready | Progress::CutOff => stored_spent,
 		};
 		if !super::private::prepare(env, id, &asked)? {
-			env.ledger.borrow_mut().done(env.store, id)?;
-			env.store.log(&format!(
-				"turn {} ended because its original direct inbox is unavailable",
-				id.0
-			));
-			return Ok(Step::Finished);
+			return feed::end_running(env, id, "its original direct inbox is unavailable", stop).await;
 		}
 		if let Some(step) = super::checkins::before_thinking(env, id, stop).await? {
 			return Ok(step);
 		}
-		let last_reset = reset::last(&asked);
-		let resets = last_reset.is_some();
-		if let Err(error) = context::remember(env.store, &asked, last_reset) {
-			if resets {
-				return Err(error);
-			}
+		if let Err(error) = context::remember(env.store, &asked) {
+			// tolerant: a later check-in then lacks these lines as context.
 			env.store
 				.log(&format!("could not keep recent messages for a check-in: {error}"));
 		}
@@ -171,21 +147,6 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			);
 			return fail_turn(env, id, &cause.room.clone(), Some(cause), stop).await;
 		}
-		// Only while no run of the turn is counted, so a run counted after it
-		// started the new conversation keeps it. A first run cut off by a halt,
-		// or interrupted by a restart, is not counted yet, so the run that
-		// resumes it begins another fresh conversation and the cut-off run's
-		// is forgotten.
-		if resets && stored_spent == 0 {
-			reset::begin(env, id, &asked)?;
-		}
-		if reset::is_whole(&asked) {
-			let part = Part {
-				operation: crate::bot::identity::new_action(env.store.root())?,
-				text: words::RESET_CONFIRMED.into(),
-			};
-			return fix_reply(env, id, (Content::Answer, vec![part], None), stop).await;
-		}
 		if spent >= MAX_RUNS {
 			let reason = note.as_deref().unwrap_or("the work was cut off");
 			let said = format!("{reason}, after {spent} tries");
@@ -196,10 +157,26 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			spent: stored_spent,
 			progress,
 		};
-		match invocation::attempt(env, id, &asked, (spent, before), ends, stop).await? {
+		feed::open(env, id, &asked, stop).await;
+		let run = match env.feed(id) {
+			Some(feed) if *feed.called_off().borrow() => Run::CalledOff,
+			_ => invocation::attempt(env, id, &asked, (spent, before), ends, stop).await?,
+		};
+		match run {
 			Run::Answer(text) => {
 				env.facts.borrow_mut().answered();
-				let parts = answer_parts(env, id, &text, resets)?;
+				// What its asker said while the run worked joined the turn after
+				// the turn's asking was last kept.
+				if let Some(Phase::Running { asked: now, .. }) = env.ledger.borrow().phase(id)
+					&& now.triggers.len() > asked.triggers.len()
+					&& let Err(error) = context::remember(env.store, now)
+				{
+					// tolerant: a later check-in then lacks these lines as
+					// context, and the answer they shaped still goes out.
+					env.store
+						.log(&format!("could not keep recent messages for a check-in: {error}"));
+				}
+				let parts = answer_parts(env, id, &text)?;
 				return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 			}
 			Run::Retry(kind) if env.ledger.borrow().scheduled(id).is_some() => {
@@ -207,6 +184,9 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 				return fail_turn(env, id, &cause.room.clone(), Some(cause), stop).await;
 			}
 			Run::Retry(kind) => {
+				if let Some(feed) = env.feed(id) {
+					feed.retrying(kind.label());
+				}
 				last_kind = Some(kind);
 				env.replies.borrow_mut().insert(id, Reply { ends, last_kind });
 				if fault::fails(Fail::RetryWrite) {
@@ -216,6 +196,10 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			}
 			Run::GiveUp(cause) => {
 				return fail_turn(env, id, &cause.room.clone(), Some(cause), stop).await;
+			}
+			Run::CalledOff => {
+				let parts = answer_parts(env, id, reply::NO_REPLY)?;
+				return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 			}
 			Run::NotStarted => return Ok(Step::Stopped),
 			Run::Stopped => {
@@ -233,18 +217,13 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 	}
 }
 
-/// The lines an agent's answer becomes, led by the `/reset` confirmation when
-/// the turn asked for one.
-fn answer_parts<R: Rooms>(env: &Env<'_, R>, id: TurnId, text: &str, resets: bool) -> Result<Vec<Part>, Error> {
-	let text = if text.trim() == reply::NO_REPLY {
-		if !resets {
-			return Ok(Vec::new());
-		}
-		""
-	} else {
-		text
-	};
-	let parts = reply::split(&reset::lead(text, resets), env.ledger.borrow().scheduled(id).is_some());
+/// The lines an agent's answer becomes, none when it ends with the no-reply
+/// mark.
+fn answer_parts<R: Rooms>(env: &Env<'_, R>, id: TurnId, text: &str) -> Result<Vec<Part>, Error> {
+	if reply::before_no_reply(text).is_some() {
+		return Ok(Vec::new());
+	}
+	let parts = reply::split(text, env.ledger.borrow().scheduled(id).is_some());
 	if parts.len() == reply::MAX_PARTS && parts.last().is_some_and(|last| last.ends_with(words::CUT_NOTICE)) {
 		env.store.log(&format!(
 			"turn {}: the answer ran past {} lines and was cut",
@@ -318,6 +297,13 @@ async fn fix_reply<R: Rooms>(
 		},
 	);
 	close_budget(env, id);
+	if let Some(feed) = env.feed(id) {
+		match (content, parts.first()) {
+			(Content::Failure, Some(part)) => feed.failed(&part.text),
+			(Content::Answer, None) => feed.declined(),
+			_ => feed.answered(),
+		}
+	}
 	let mut backoff = Backoff::standard();
 	let mut failed = false;
 	loop {
@@ -362,6 +348,7 @@ async fn fix_reply<R: Rooms>(
 fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish) -> Run {
 	match finish {
 		Finish::Cancelled => Run::Stopped,
+		Finish::CalledOff => Run::CalledOff,
 		Finish::TimedOut => {
 			env.store
 				.log(&format!("{tag}: timed out after {} seconds", env.config.deadline_secs));

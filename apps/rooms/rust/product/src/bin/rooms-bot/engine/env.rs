@@ -1,6 +1,10 @@
 //! What every stage of the loop shares, and how it records what a call says
 //! about the bot's access.
-use super::think::{Reply, Unsaved};
+use super::{
+	feed::Slot,
+	steer::Steers,
+	think::{Reply, Unsaved},
+};
 use crate::bot::{
 	config::Config,
 	conversations::Conversations,
@@ -10,9 +14,10 @@ use crate::bot::{
 	rooms::{Rooms, RoomsError, RoomsErrorKind},
 	status::{Access, Activity, Facts},
 	store::Store,
+	thread_words::ThreadWords,
 };
 use std::{
-	cell::{Cell, RefCell},
+	cell::{Cell, RefCell, RefMut},
 	collections::{BTreeMap, BTreeSet},
 };
 use tokio::sync::{Notify, watch};
@@ -141,6 +146,26 @@ pub struct Env<'a, R: Rooms> {
 	pub replies: RefCell<BTreeMap<TurnId, Reply>>,
 	/// The replies whose ledger write has not landed, by turn.
 	pub unsaved: RefCell<BTreeMap<TurnId, Unsaved>>,
+	/// The feed of each turn that tried to open one: its record shown to
+	/// readers while it works. A turn with no entry has not tried.
+	pub feeds: RefCell<BTreeMap<TurnId, Slot>>,
+	/// The turns whose run takes what their asker says next.
+	pub steers: Steers,
+	/// The background commands this serving bot runs.
+	pub background: super::background::Started,
+	/// The harness processes that wait for their conversations' next turns.
+	pub threads: RefCell<crate::bot::runner::thread::Threads>,
+	/// The acts members said in the agent's thread, waiting to be taken.
+	pub acts: super::acts::Acts,
+	/// The public links of the agent lines the bot posted.
+	pub minted: super::acts::Minted,
+	/// The links the bot shares for its operator alone, which an act must
+	/// never name.
+	pub private_links: RefCell<BTreeSet<String>>,
+	/// The objects the harness threads are shown as.
+	pub shown_threads: super::shown_threads::Shown,
+	/// The one reference that lists the open turns for the operator.
+	pub operator: super::operator::Operator,
 	/// Whether the link has answered and what its first answer stores is
 	/// stored. Until then the stored link may not be the one serving, so no
 	/// turn starts, no reply resumes, and no note is looked at. The engine
@@ -165,8 +190,22 @@ impl<'a, R: Rooms> Env<'a, R> {
 			conversations: conversations.into(),
 			replies: RefCell::default(),
 			unsaved: RefCell::default(),
+			feeds: RefCell::default(),
+			steers: Steers::default(),
+			background: super::background::Started::default(),
+			threads: RefCell::default(),
+			acts: super::acts::Acts::default(),
+			minted: super::acts::Minted::default(),
+			private_links: RefCell::default(),
+			shown_threads: super::shown_threads::Shown::default(),
+			operator: super::operator::Operator::default(),
 			linked: watch::channel(false).0,
 		}
+	}
+
+	/// The threads the bot keeps in its conversations.
+	pub fn thread_words(&self) -> RefMut<'_, ThreadWords> {
+		RefMut::map(self.harness_sessions.borrow_mut(), |sessions| &mut sessions.1)
 	}
 
 	/// Whether the link has answered and is stored: see [`Env::new`].
@@ -258,11 +297,13 @@ mod tests {
 			conversation: ConversationId::new("c1"),
 			kind: Kind::Direct,
 			triggers: vec![Trigger {
+				thread: Default::default(),
 				opening_until: None,
 				scope: None,
 				seq: Seq(seq),
 				event: Cursor::new(format!("e{seq}")).unwrap(),
 				line: format!("l{seq}"),
+				said: None,
 				from: None,
 				text: "asked".into(),
 				files: Vec::new(),

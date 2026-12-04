@@ -1,4 +1,6 @@
 use super::*;
+use crate::bot::rooms::Spot;
+use crate::bot::rooms::transcript_links;
 use rooms_application::content::session::custody::MAX_EFFECTS;
 use rooms_testing::scratch::Scratch;
 
@@ -89,11 +91,7 @@ async fn sending_an_operation_twice_at_its_base_posts_one_line_and_another_base_
 	let dir = Scratch::create("bot-files-send");
 	let rooms = Files::open(&dir);
 	let conversation = ConversationId::new("c");
-	let line = Outgoing {
-		conversation: &conversation,
-		text: "hello",
-		operation: "op1",
-	};
+	let line = Outgoing::say(&conversation, "op1", "hello");
 	let base = rooms.base().await.unwrap();
 	assert_eq!(rooms.send(&line, base).await.unwrap(), Outcome::Committed);
 	assert_eq!(rooms.send(&line, base).await.unwrap(), Outcome::Committed);
@@ -129,11 +127,7 @@ async fn a_running_receipt_is_kept_by_a_release_until_a_look_settles_it() {
 	let dir = Scratch::create("bot-files-running");
 	let rooms = Files::open(&dir);
 	let conversation = ConversationId::new("c");
-	let line = Outgoing {
-		conversation: &conversation,
-		text: "t",
-		operation: "op1",
-	};
+	let line = Outgoing::say(&conversation, "op1", "t");
 	let base = rooms.base().await.unwrap();
 	std::fs::write(dir.join("send-faults"), "pending\n").unwrap();
 	assert_eq!(rooms.send(&line, base).await.unwrap(), Outcome::Pending);
@@ -160,11 +154,7 @@ async fn injected_send_outcomes_commit_exactly_what_they_name() {
 	let dir = Scratch::create("bot-files-faults");
 	let rooms = Files::open(&dir);
 	let conversation = ConversationId::new("c");
-	let line = |operation| Outgoing {
-		conversation: &conversation,
-		text: "t",
-		operation,
-	};
+	let line = |operation| Outgoing::say(&conversation, operation, "t");
 	std::fs::write(
 		dir.join("send-faults"),
 		"refused\npending\nok\nuncertain\nok\nlost\nok\nconflict\nok\nunknown\nvanished\n",
@@ -221,11 +211,7 @@ async fn keeping_moves_the_fence_and_released_receipts_free_their_place() {
 	let dir = Scratch::create("bot-files-release");
 	let rooms = Files::open(&dir);
 	let conversation = ConversationId::new("c");
-	let line = |operation: &'static str| Outgoing {
-		conversation: &conversation,
-		text: "t",
-		operation,
-	};
+	let line = |operation: &'static str| Outgoing::say(&conversation, operation, "t");
 	let base = rooms.base().await.unwrap();
 	assert_eq!(rooms.send(&line("a"), base).await.unwrap(), Outcome::Committed);
 	let stale = rooms.base().await.unwrap();
@@ -241,11 +227,7 @@ async fn keeping_moves_the_fence_and_released_receipts_free_their_place() {
 	assert_eq!(rooms.send(&line("c"), base).await.unwrap(), Outcome::Unknown);
 	for n in 0..MAX_EFFECTS * 2 {
 		let operation = format!("r{n}");
-		let sent = Outgoing {
-			conversation: &conversation,
-			text: "t",
-			operation: &operation,
-		};
+		let sent = Outgoing::say(&conversation, &operation, "t");
 		let base = rooms.base().await.unwrap();
 		assert_eq!(rooms.send(&sent, base).await.unwrap(), Outcome::Committed);
 		rooms.release(&sent, base).await.unwrap();
@@ -265,11 +247,7 @@ async fn keeping_moves_the_fence_and_released_receipts_free_their_place() {
 	);
 	for n in 0..MAX_EFFECTS {
 		let operation = format!("u{n}");
-		let sent = Outgoing {
-			conversation: &conversation,
-			text: "t",
-			operation: &operation,
-		};
+		let sent = Outgoing::say(&conversation, &operation, "t");
 		let base = rooms.base().await.unwrap();
 		assert_eq!(rooms.send(&sent, base).await.unwrap(), Outcome::Committed);
 	}
@@ -283,11 +261,7 @@ async fn receipts_nobody_keeps_fill_the_session_until_it_refuses_and_kept_ones_n
 	let conversation = ConversationId::new("c");
 	let operations: Vec<String> = (0..20).map(|n| format!("op{n}")).collect();
 	fn line<'a>(conversation: &'a ConversationId, operation: &'a str) -> Outgoing<'a> {
-		Outgoing {
-			conversation,
-			text: "t",
-			operation,
-		}
+		Outgoing::say(conversation, operation, "t")
 	}
 	for operation in &operations {
 		let base = rooms.base().await.unwrap();
@@ -325,11 +299,7 @@ async fn receipts_nobody_keeps_fill_the_session_until_it_refuses_and_kept_ones_n
 #[tokio::test]
 async fn an_unknown_receipt_holds_its_place_until_released_and_then_goes_after_known_ones() {
 	fn line<'a>(conversation: &'a ConversationId, operation: &'a str) -> Outgoing<'a> {
-		Outgoing {
-			conversation,
-			text: "t",
-			operation,
-		}
+		Outgoing::say(conversation, operation, "t")
 	}
 	let dir = Scratch::create("bot-files-unknown-evicted");
 	let rooms = Files::open(&dir);
@@ -379,11 +349,7 @@ async fn actions_and_opens_fill_the_window_a_reply_needs() {
 	let dir = Scratch::create("bot-files-window");
 	let rooms = Files::open(&dir);
 	let conversation = ConversationId::new("c");
-	let line = |operation: &'static str| Outgoing {
-		conversation: &conversation,
-		text: "t",
-		operation,
-	};
+	let line = |operation: &'static str| Outgoing::say(&conversation, operation, "t");
 	for operation in ["a", "b", "c"] {
 		let base = rooms.base().await.unwrap();
 		assert_eq!(rooms.send(&line(operation), base).await.unwrap(), Outcome::Committed);
@@ -407,11 +373,7 @@ async fn releasing_a_kept_receipt_changes_nothing() {
 	let dir = Scratch::create("bot-files-kept-release");
 	let rooms = Files::open(&dir);
 	let conversation = ConversationId::new("c");
-	let line = Outgoing {
-		conversation: &conversation,
-		text: "t",
-		operation: "op1",
-	};
+	let line = Outgoing::say(&conversation, "op1", "t");
 	let base = rooms.base().await.unwrap();
 	rooms.send(&line, base).await.unwrap();
 	rooms.keep(&line, base).await.unwrap();
@@ -435,4 +397,58 @@ async fn a_held_list_that_waits_for_a_file_nobody_writes_fails() {
 		.expect("the wait has a bound");
 	assert_eq!(answer.unwrap_err().kind, RoomsErrorKind::Unreachable);
 	assert!(dir.join("held-asked").exists());
+}
+
+/// A say keeps its links and answers its number when kept. A rewrite changes
+/// the numbered line's text and keeps its links, a rewrite of a missing line
+/// is refused, and a rewrite is echoed once its line holds its text.
+#[tokio::test]
+async fn a_say_answers_its_number_and_a_rewrite_changes_that_line() {
+	let dir = Scratch::create("bot-files-rewrite");
+	let rooms = Files::open(&dir);
+	let conversation = ConversationId::new("c");
+	let links = transcript_links();
+	let intent = Does::Say {
+		links: links.clone(),
+		place: Spot::default(),
+	};
+	let say = Outgoing {
+		conversation: &conversation,
+		operation: "op-say",
+		text: "working",
+		does: &intent,
+	};
+	let base = rooms.base().await.unwrap();
+	assert_eq!(rooms.send(&say, base).await.unwrap(), Outcome::Committed);
+	assert_eq!(rooms.keep(&say, base).await.unwrap(), Some(1));
+	let rewrite_intent = Does::Rewrite { line: 1 };
+	let rewrite = Outgoing {
+		conversation: &conversation,
+		operation: "op-edit",
+		text: "answered",
+		does: &rewrite_intent,
+	};
+	let base = rooms.base().await.unwrap();
+	assert_eq!(rooms.send(&rewrite, base).await.unwrap(), Outcome::Committed);
+	let book = rooms.book().unwrap();
+	assert_eq!(book.len(), 1);
+	assert_eq!((book[0].text.as_str(), book[0].links.clone()), ("answered", links));
+	assert_eq!(rooms.keep(&rewrite, base).await.unwrap(), None);
+	let missing_intent = Does::Rewrite { line: 9 };
+	let missing = Outgoing {
+		operation: "op-missing",
+		does: &missing_intent,
+		..rewrite
+	};
+	let base = rooms.base().await.unwrap();
+	assert_eq!(
+		rooms.send(&missing, base).await.unwrap_err().kind,
+		RoomsErrorKind::Refused
+	);
+	assert_eq!(rooms.echoed(&rewrite, &Cursor::start()).await.unwrap(), Echo::Found);
+	let before = Outgoing {
+		text: "not yet",
+		..rewrite
+	};
+	assert_eq!(rooms.echoed(&before, &Cursor::start()).await.unwrap(), Echo::NotFound);
 }

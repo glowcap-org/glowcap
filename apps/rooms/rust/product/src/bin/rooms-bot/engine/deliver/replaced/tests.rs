@@ -40,15 +40,12 @@ async fn rig(label: &str, fault: Option<&str>) -> (Rig, Ledger) {
 		base: Base(0),
 		conversation: conversation.clone(),
 		text: TEXT.into(),
+		does: crate::bot::rooms::Does::plain(),
 	};
 	if let Some(fault) = fault {
 		std::fs::write(session.join("send-faults"), format!("{fault}\n")).unwrap();
 	}
-	let sent = Outgoing {
-		conversation: &conversation,
-		text: TEXT,
-		operation: "op0",
-	};
+	let sent = Outgoing::say(&conversation, "op0", TEXT);
 	rooms.send(&sent, Base(0)).await.unwrap();
 	let mut ledger = Ledger::start(&store, Cursor::start()).unwrap();
 	let trigger = Trigger {
@@ -57,9 +54,11 @@ async fn rig(label: &str, fault: Option<&str>) -> (Rig, Ledger) {
 		seq: Seq(1),
 		event: Cursor::new("e1".to_owned()).unwrap(),
 		line: "l1".into(),
+		said: None,
 		from: None,
 		text: "asked".into(),
 		files: Vec::new(),
+		thread: Default::default(),
 	};
 	let id = ledger
 		.begin(

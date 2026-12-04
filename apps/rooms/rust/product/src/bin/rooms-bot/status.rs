@@ -222,6 +222,8 @@ pub fn report(dir: &Path, availability: bool) -> Result<Value, Error> {
 			"harness": config.harness,
 			"model": config.model,
 			"permission": config.permission,
+			"extensions": config.extensions,
+			"watch_detail": config.watch_detail,
 			"conversation_work_root": store::work_root(&directory),
 		})
 	});

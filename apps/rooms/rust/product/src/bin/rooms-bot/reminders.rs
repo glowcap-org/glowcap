@@ -5,23 +5,19 @@ mod delivery;
 mod schedule;
 
 use super::rooms::Scope;
-use super::{error::Error, stamp, store};
+use super::{error::Error, stamp, table::Table};
 use rooms_application::fields::lower_hex;
-use rooms_platform::storage::{Directory, atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
 	path::Path,
-	time::{Duration, SystemTime, UNIX_EPOCH},
+	time::{SystemTime, UNIX_EPOCH},
 };
 
 pub use delivery::{access_lost, run, settle_receipts};
 pub use schedule::{Repeat, When};
 use tokio::sync::oneshot;
 
-const DIRECTORY: &str = "reminders";
-const FILE: &str = "schedules.json";
-const MAX_BYTES: usize = 2 * 1024 * 1024;
 const HORIZON: u64 = 30 * 86_400;
 const OVERDUE: u64 = 86_400;
 const RETENTION: u64 = 7 * 86_400;
@@ -218,40 +214,21 @@ struct Book {
 	rows: Vec<Reminder>,
 }
 
+impl Table for Book {
+	const DIRECTORY: &'static str = "reminders";
+	const FILE: &'static str = "schedules.json";
+	const MAX_BYTES: usize = 2 * 1024 * 1024;
+
+	fn valid(&self) -> bool {
+		self.rows.len() <= MAX_ROWS && self.rows.iter().all(Reminder::valid)
+	}
+}
+
 impl Book {
 	fn prune(&mut self, at: u64) -> bool {
 		let before = self.rows.len();
 		self.rows.retain(|r| r.forget_at().is_none_or(|due| at < due));
 		self.rows.len() != before
-	}
-	fn read(root: &Path) -> Result<Self, Error> {
-		let book: Self = store::read_unleased_bounded(&root.join(DIRECTORY), FILE, MAX_BYTES)?.unwrap_or_default();
-		if book.rows.len() > MAX_ROWS || book.rows.iter().any(|row| !row.valid()) {
-			return Err(Error::unreadable(FILE, "invalid reminder table"));
-		}
-		Ok(book)
-	}
-
-	/// Confirm the visible rename while holding the table lock before its
-	/// state authorizes external work. Used on first read after a restart or
-	/// a changed inode, including recovery from a prior unsettled write.
-	fn confirmed(root: &Path) -> Result<Self, Error> {
-		Self::edit(root, |book| Ok((std::mem::take(book), false)))
-	}
-
-	fn edit<T>(root: &Path, update: impl FnOnce(&mut Self) -> Result<(T, bool), Error>) -> Result<T, Error> {
-		let lock = Directory::open_within(root.join(DIRECTORY), "lock", Duration::from_secs(1))?;
-		let mut book = Self::read(root)?;
-		let (value, changed) = update(&mut book)?;
-		if changed {
-			let bytes = store::encode(FILE, &book, MAX_BYTES)?;
-			atomic::replace(&lock, FILE, [bytes.as_slice()])?;
-		} else {
-			// A prior writer may have received an unsettled result after rename.
-			// Confirm its visible directory entry before acknowledging a replay.
-			lock.sync().map_err(Error::io("confirming the reminder table"))?;
-		}
-		Ok(value)
 	}
 
 	fn set(root: &Path, original: &Reminder, next: State) -> Result<bool, Error> {
@@ -272,12 +249,7 @@ impl Book {
 }
 
 fn valid_id(id: &str) -> Result<(), Error> {
-	if !(1..=48).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
-		return Err(Error::Usage(
-			"a reminder id takes 1–48 ASCII letters, digits, dashes or underscores".into(),
-		));
-	}
-	Ok(())
+	super::request::valid_id("reminder", id)
 }
 
 fn valid_text(text: &str) -> bool {

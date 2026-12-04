@@ -26,7 +26,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod admission;
+mod flight;
 pub use admission::Scheduled;
+pub use flight::{AgentLine, Flight, Slot};
 mod phase;
 mod replaced;
 pub use phase::{Asked, Attempt, Content, Covered, Part, Phase, Progress, Runs, TurnId};
@@ -39,7 +41,9 @@ pub const MAX_LEDGER_BYTES: usize = 16 * 1024 * 1024;
 /// How many times a turn runs the harness before it posts a failure line.
 pub const MAX_RUNS: u32 = 2;
 /// The most triggers one turn answers. Later ones wait for the next turn.
-pub const MAX_TRIGGERS: usize = 8;
+pub const MAX_TRIGGERS: usize = rooms_application::live::transcript::MAX_ROOM_ASKERS;
+// A turn's thread names each of its triggers' lines.
+const _: () = assert!(MAX_TRIGGERS <= rooms_application::agents::thread::MAX_LINES);
 /// The most unfinished turns at once: waiting for the harness, running, or
 /// sending.
 pub const MAX_OPEN: usize = 16;
@@ -65,6 +69,8 @@ struct Document {
 	scheduled: BTreeMap<TurnId, admission::Occurrence>,
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	private: BTreeMap<TurnId, crate::bot::direct_context::Speech>,
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	agent: BTreeMap<TurnId, AgentLine>,
 	cursor: Cursor,
 	/// The number the first event after the cursor gets.
 	cursor_seq: Seq,
@@ -93,6 +99,7 @@ struct Document {
 pub struct Ledger {
 	scheduled: BTreeMap<TurnId, admission::Occurrence>,
 	private: BTreeMap<TurnId, crate::bot::direct_context::Speech>,
+	agent: BTreeMap<TurnId, AgentLine>,
 	cursor: Cursor,
 	cursor_seq: Seq,
 	next_turn: TurnId,
@@ -106,17 +113,7 @@ pub struct Ledger {
 	unsettled: bool,
 }
 
-/// Move past the next line, which is settled.
-fn settle_part(parts: &[Part], sent: &mut usize, attempt: &mut Attempt) -> Result<(), Error> {
-	if *sent >= parts.len() {
-		return Err(Error::state(FILE, "a reply has no line left to send"));
-	}
-	*sent += 1;
-	*attempt = Attempt::Unsent;
-	Ok(())
-}
-
-fn missing() -> Error {
+pub(super) fn missing() -> Error {
 	Ledger::invariant("a turn left the ledger while it ran")
 }
 
@@ -182,9 +179,11 @@ impl Ledger {
 				"private speech does not belong to an open direct turn",
 			));
 		}
+		flight::validate(&document.agent, &rows)?;
 		Ok(Some(Self {
 			scheduled: document.scheduled,
 			private: document.private,
+			agent: document.agent,
 			cursor: document.cursor,
 			cursor_seq: document.cursor_seq,
 			next_turn: document.next_turn,
@@ -218,6 +217,7 @@ impl Ledger {
 		let ledger = Self {
 			scheduled: BTreeMap::new(),
 			private: BTreeMap::new(),
+			agent: BTreeMap::new(),
 			cursor,
 			cursor_seq: Seq(0),
 			next_turn: TurnId(0),
@@ -237,6 +237,7 @@ impl Ledger {
 		let document = Document {
 			scheduled: self.scheduled.clone(),
 			private: self.private.clone(),
+			agent: self.agent.clone(),
 			cursor: self.cursor.clone(),
 			cursor_seq: self.cursor_seq,
 			next_turn: self.next_turn,
@@ -361,20 +362,6 @@ impl Ledger {
 		self.rows.values().filter_map(Phase::conversation).cloned().collect()
 	}
 
-	/// The operations of the lines the session may hold a receipt of: one per
-	/// sending turn, its current line once it was sent.
-	pub fn sent(&self) -> Vec<String> {
-		self.rows
-			.values()
-			.filter_map(|phase| match phase {
-				Phase::Sending {
-					parts, sent, attempt, ..
-				} if attempt.is_sent() => parts.get(*sent).map(|part| part.operation.clone()),
-				_ => None,
-			})
-			.collect()
-	}
-
 	/// How many turns have finished since the bot directory was first served.
 	/// Turn numbers are never reused and the ledger keeps the next one, so
 	/// every number below it that is not open has finished, across restarts.
@@ -403,6 +390,10 @@ impl Ledger {
 		if triggers.is_empty() || triggers.len() > self.room_in(id) {
 			return Err(Error::state(FILE, "triggers were added past a turn's room"));
 		}
+		self.add(store, id, triggers)
+	}
+
+	fn add(&mut self, store: &Store, id: TurnId, triggers: Vec<Trigger>) -> Result<(), Error> {
 		self.commit(store, |next| match next.rows.get_mut(&id).ok_or_else(missing)? {
 			Phase::Running { asked, .. } => {
 				asked.triggers.extend(triggers);
@@ -476,7 +467,8 @@ impl Ledger {
 		Ok(())
 	}
 
-	/// Fix the reply before delivery. A successful turn may finish with no lines.
+	/// Fix turn `id`'s reply before delivery. A successful turn may finish
+	/// with no lines.
 	pub fn answer(&mut self, store: &Store, id: TurnId, content: Content, parts: Vec<Part>) -> Result<(), Error> {
 		if content == Content::Failure && parts.is_empty() {
 			return Err(Error::state(FILE, "a failure reply needs a line"));
@@ -497,115 +489,16 @@ impl Ledger {
 		})
 	}
 
-	fn change_sending(
-		&mut self,
-		store: &Store,
-		id: TurnId,
-		change: impl FnOnce(&mut Vec<Part>, &mut usize, &mut Attempt, &mut Content) -> Result<(), Error>,
-	) -> Result<(), Error> {
-		self.change(store, id, |phase| match phase {
-			Phase::Sending {
-				parts,
-				sent,
-				attempt,
-				content,
-				..
-			} => change(parts, sent, attempt, content),
-			_ => Err(Error::state(FILE, "a send was recorded for a turn that is not sending")),
-		})
-	}
-
-	/// Record that the next line is settled: kept, released, or given up on
-	/// without being sent again.
-	pub fn part_sent(&mut self, store: &Store, id: TurnId) -> Result<(), Error> {
-		self.change_sending(store, id, |parts, sent, attempt, _| settle_part(parts, sent, attempt))
-	}
-
-	/// Record that the next line is settled by its echo while another access
-	/// holds its receipt, and keep `line` beside the turns until the session
-	/// says who holds it. One write holds both, so a restart never has the
-	/// line settled without its record. A record past [`MAX_REPLACED`] cannot
-	/// come from a session that holds at most that many receipts, and the
-	/// oldest record is dropped to make room and returned, because a
-	/// delivery that could not settle would wait forever.
-	pub fn part_replaced(&mut self, store: &Store, id: TurnId, line: Replaced) -> Result<Option<Replaced>, Error> {
-		self.commit(store, |next| {
-			let Some(Phase::Sending {
-				parts, sent, attempt, ..
-			}) = next.rows.get_mut(&id)
-			else {
-				return Err(Error::state(FILE, "a send was recorded for a turn that is not sending"));
-			};
-			settle_part(parts, sent, attempt)?;
-			next.replaced.retain(|held| held.operation != line.operation);
-			next.replaced.push(line);
-			Ok((next.replaced.len() > MAX_REPLACED).then(|| next.replaced.remove(0)))
-		})
-	}
-
-	/// Record where the next line's send stands. A base, once recorded for an
-	/// operation, never changes, and a line settled without being kept never
-	/// goes back to being sent.
-	pub fn attempt(&mut self, store: &Store, id: TurnId, next: Attempt) -> Result<(), Error> {
-		self.change_sending(store, id, |_, _, attempt, _| {
-			let kept = match (&*attempt, &next) {
-				(Attempt::Unsent, Attempt::Sent { .. }) => true,
-				(
-					Attempt::Sent { .. },
-					Attempt::Sent { .. } | Attempt::Committed { .. } | Attempt::Releasing { .. },
-				)
-				| (Attempt::Committed { .. }, Attempt::Committed { .. } | Attempt::Releasing { .. })
-				| (Attempt::Releasing { .. }, Attempt::Releasing { .. }) => attempt.base() == next.base(),
-				_ => false,
-			};
-			if !kept {
-				return Err(Error::state(
-					FILE,
-					"a send moved to a base or a stage its operation cannot reach",
-				));
-			}
-			*attempt = next;
-			Ok(())
-		})
-	}
-
-	/// Give the next line a new operation, after the session committed nothing
-	/// for the one it was sent under.
-	pub fn reissue(&mut self, store: &Store, id: TurnId, operation: String) -> Result<(), Error> {
-		self.change_sending(store, id, |parts, sent, attempt, _| {
-			if !matches!(attempt, Attempt::Sent { .. }) {
-				return Err(Error::state(
-					FILE,
-					"a line was given a new operation it was never sent under",
-				));
-			}
-			let part = parts.get_mut(*sent).ok_or_else(missing)?;
-			part.operation = operation;
-			*attempt = Attempt::Unsent;
-			Ok(())
-		})
-	}
-
-	/// Replace the lines not yet sent with one failure line. A line already
-	/// sent is replaced only on the session's answer that its operation did
-	/// not post: a refusal of its first send, or, after a refused resend, a
-	/// look that finds no receipt and a complete read that finds no echo. So a
-	/// line that may have posted is never replaced.
-	pub fn fail_rest(&mut self, store: &Store, id: TurnId, part: Part) -> Result<(), Error> {
-		self.change_sending(store, id, |parts, sent, attempt, content| {
-			if !matches!(attempt, Attempt::Unsent | Attempt::Sent { .. }) {
-				return Err(Error::state(FILE, "a settled line was replaced by a failure line"));
-			}
-			parts.truncate(*sent);
-			parts.push(part);
-			*attempt = Attempt::Unsent;
-			*content = Content::Failure;
-			Ok(())
-		})
-	}
-
+	/// Close turn `id`. A turn whose agent line was sent and is not settled is
+	/// refused, because closing it would drop the one record of a receipt the
+	/// session may hold. Delivery settles that line first.
 	pub fn done(&mut self, store: &Store, id: TurnId) -> Result<(), Error> {
 		self.commit(store, |next| {
+			if let Some(AgentLine::Posting { attempt, .. }) = next.agent.get(&id)
+				&& attempt.base().is_some()
+			{
+				return Err(Error::state(FILE, "a turn closed with its agent line still in flight"));
+			}
 			let phase = next.rows.get_mut(&id).ok_or_else(missing)?;
 			let covered = match phase {
 				Phase::Running { asked, .. } => Covered::of(&asked.triggers),
@@ -615,6 +508,7 @@ impl Ledger {
 			*phase = Phase::Done { covered };
 			next.close_occurrence(id);
 			next.private.remove(&id);
+			next.agent.remove(&id);
 			Ok(())
 		})
 	}
@@ -641,5 +535,7 @@ impl Ledger {
 	}
 }
 
+#[cfg(test)]
+mod size;
 #[cfg(test)]
 mod tests;

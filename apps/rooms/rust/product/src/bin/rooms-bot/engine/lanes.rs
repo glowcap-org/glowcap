@@ -92,8 +92,9 @@ impl Lanes {
 		}
 	}
 
-	/// This event was refused and its outcome is durable outside the work lane.
-	pub fn refused(&mut self, conversation: &ConversationId) {
+	/// The oldest unheld trigger is durable without a turn of its own: it was
+	/// refused, or it joined the turn that is working.
+	pub fn resolved(&mut self, conversation: &ConversationId) {
 		if let Some(lane) = self.0.get_mut(conversation) {
 			lane.waiting.pop_front();
 			if !lane.busy && lane.turns.is_empty() && lane.waiting.is_empty() {
@@ -202,11 +203,13 @@ mod tests {
 		Queued {
 			kind: Kind::Room,
 			trigger: Trigger {
+				thread: Default::default(),
 				opening_until: None,
 				scope: None,
 				seq: Seq(seq),
 				event: Cursor::new(format!("e{seq}")).unwrap(),
 				line: format!("l{seq}"),
+				said: None,
 				from: None,
 				text: String::new(),
 				files: Vec::new(),

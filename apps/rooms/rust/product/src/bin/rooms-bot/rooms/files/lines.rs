@@ -2,6 +2,7 @@
 //! (`receipts` holds the receipts the way a session does), with the faults
 //! `send-faults` injects into each.
 use super::{
+	super::Does,
 	Base, ConversationId, Files, Handback, Outcome, Outgoing, RoomsError, RoomsErrorKind, Sent, append, failure,
 	receipts::{self, Receipt, Status},
 	rows, unreachable, window,
@@ -21,6 +22,8 @@ impl Files {
 				base: 0,
 				conversation: "elsewhere".to_owned(),
 				text: "x".to_owned(),
+				does: Does::plain(),
+				number: None,
 				status: Status::Committed,
 				kept: true,
 				released: false,
@@ -49,7 +52,11 @@ impl Files {
 			return Ok(None);
 		};
 		let held = &receipts[index];
-		if held.base != base.0 || held.text != line.text || held.conversation != line.conversation.as_str() {
+		if held.base != base.0
+			|| held.text != line.text
+			|| held.conversation != line.conversation.as_str()
+			|| held.does != *line.does
+		{
 			return Err(RoomsError::new(
 				RoomsErrorKind::Refused,
 				"effect witness or intent differs",
@@ -64,27 +71,42 @@ impl Files {
 		let mut receipts = receipts::read(&self.directory)?;
 		for parked in rows::<Receipt>(&path)? {
 			let conversation = ConversationId::new(parked.conversation.clone());
-			self.commit(&Outgoing {
+			let number = self.commit(&Outgoing {
 				conversation: &conversation,
-				text: &parked.text,
 				operation: &parked.operation,
+				text: &parked.text,
+				does: &parked.does,
 			})?;
-			window::reserve(&mut receipts, &self.places()?, parked)?;
+			window::reserve(&mut receipts, &self.places()?, Receipt { number, ..parked })?;
 		}
 		receipts::write(&self.directory, &receipts)?;
 		std::fs::write(&path, "").map_err(unreachable)
 	}
 
-	fn commit(&self, line: &Outgoing<'_>) -> Result<(), RoomsError> {
-		append(
-			&self.directory.join("outbox.jsonl"),
-			&Sent {
-				operation: line.operation.to_owned(),
-				conversation: line.conversation.as_str().to_owned(),
-				text: line.text.to_owned(),
-			},
-		)?;
-		self.moved(false)
+	/// Post a say, or change the line a rewrite names, and answer the number
+	/// of the line a say posted. Only a say reaches the outbox, because
+	/// activity names an edit by its line.
+	fn commit(&self, line: &Outgoing<'_>) -> Result<Option<u64>, RoomsError> {
+		let conversation = line.conversation.as_str();
+		let number = match line.does {
+			Does::Say { links, place } => {
+				append(
+					&self.directory.join("outbox.jsonl"),
+					&Sent {
+						operation: line.operation.to_owned(),
+						conversation: conversation.to_owned(),
+						text: line.text.to_owned(),
+					},
+				)?;
+				Some(self.said(conversation, line.text, (links, *place))?)
+			}
+			Does::Rewrite { line: number } => {
+				self.rewrote(conversation, *number, line.text)?;
+				None
+			}
+		};
+		self.moved(false)?;
+		Ok(number)
 	}
 
 	pub(super) fn send_line(&self, line: &Outgoing<'_>, base: Base) -> Result<Outcome, RoomsError> {
@@ -107,6 +129,9 @@ impl Files {
 		if base.0 < workspace.fence {
 			return Ok(Outcome::Conflict);
 		}
+		if let Does::Rewrite { line: number } = line.does {
+			self.holds(line.conversation.as_str(), *number)?;
+		}
 		let (status, posts) = match fault.as_deref() {
 			Some("lost") => return Err(uncertain("lost the send")),
 			Some("late") => {
@@ -115,6 +140,8 @@ impl Files {
 					base: base.0,
 					conversation: line.conversation.as_str().to_owned(),
 					text: line.text.to_owned(),
+					does: line.does.clone(),
+					number: None,
 					status: Status::Committed,
 					kept: false,
 					released: false,
@@ -132,14 +159,20 @@ impl Files {
 			base: base.0,
 			conversation: line.conversation.as_str().to_owned(),
 			text: line.text.to_owned(),
+			does: line.does.clone(),
+			number: None,
 			status,
 			kept: false,
 			released: false,
 		};
 		window::reserve(&mut receipts, &self.places()?, receipt)?;
 		receipts::write(&self.directory, &receipts)?;
-		if posts {
-			self.commit(line)?;
+		if posts && let Some(number) = self.commit(line)? {
+			let mut receipts = receipts::read(&self.directory)?;
+			if let Some(held) = receipts.iter_mut().find(|held| held.operation == line.operation) {
+				held.number = Some(number);
+				receipts::write(&self.directory, &receipts)?;
+			}
 		}
 		match fault.as_deref() {
 			Some("uncertain") => Err(uncertain("injected uncertain")),
@@ -168,18 +201,23 @@ impl Files {
 		Ok(answer(receipts[index].status))
 	}
 
-	pub(super) fn keep_line(&self, line: &Outgoing<'_>, base: Base) -> Result<(), RoomsError> {
+	/// Keep a committed line and answer its number, which the `unnumbered`
+	/// fault leaves unknown. A rewrite posts no line, so keeping it gives its
+	/// receipt back and answers no number.
+	pub(super) fn keep_line(&self, line: &Outgoing<'_>, base: Base) -> Result<Option<u64>, RoomsError> {
 		self.log("keep", line, base)?;
-		self.fault()?;
+		let fault = self.fault()?;
 		let mut receipts = receipts::read(&self.directory)?;
 		// The session refuses to keep a receipt it no longer holds, with no
 		// code, and answers a release of one as released.
 		let Some(index) = Self::receipt(&receipts, line, base)? else {
 			return Err(RoomsError::new(RoomsErrorKind::Refused, "unknown effect"));
 		};
+		let rewrite = matches!(line.does, Does::Rewrite { .. });
 		// A released receipt's result fields are gone, so the session refuses
-		// to take its line into the workspace.
-		if receipts[index].released {
+		// to take its line into the workspace. A rewrite's receipt is given
+		// back as soon as it commits.
+		if receipts[index].released && !rewrite {
 			return Err(RoomsError::new(RoomsErrorKind::Refused, "the receipt was released"));
 		}
 		if receipts[index].status != Status::Committed {
@@ -188,12 +226,21 @@ impl Files {
 				"the command has no committed line",
 			));
 		}
+		if rewrite {
+			receipts[index].released = true;
+			receipts::write(&self.directory, &receipts)?;
+			return Ok(None);
+		}
+		let number = receipts[index]
+			.number
+			.filter(|_| fault.as_deref() != Some("unnumbered"));
 		if receipts[index].kept {
-			return Ok(());
+			return Ok(number);
 		}
 		receipts[index].kept = true;
 		receipts::write(&self.directory, &receipts)?;
-		self.moved(true)
+		self.moved(true)?;
+		Ok(number)
 	}
 
 	pub(super) fn release_line(&self, line: &Outgoing<'_>, base: Base) -> Result<Handback, RoomsError> {

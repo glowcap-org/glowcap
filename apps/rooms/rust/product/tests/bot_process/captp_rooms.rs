@@ -4,6 +4,7 @@ use super::captp::{World, action};
 use super::captp_direct::{output, turn};
 use super::rig::eventually;
 use super::session_rig::{self, Fixture, call};
+use rooms_application::room::profile::MemberKind;
 use serde_json::json;
 use std::{path::Path, time::Duration};
 
@@ -17,6 +18,32 @@ fn offer(link: &str, operation: &str, room: &str, dm: &str) {
 			.await
 			.unwrap();
 		assert_eq!(result, rooms_services::session::attached::EffectStatus::Committed);
+		host.close(glowcap::PendingWork::Cancel).await.unwrap();
+	});
+}
+
+/// Wait until the friend reads the bot, in the room the friend calls `name`,
+/// as a member of `kind`. A bot that never says so waits out the bound.
+fn named(world: &World, name: &str, kind: MemberKind) {
+	let status = call(world.friend(), "status", json!({}));
+	let conversation = status["workspace"]["conversations"]
+		.as_array()
+		.and_then(|rows| rows.iter().find(|row| row["kind"] == "room" && row["name"] == name))
+		.and_then(|row| row["id"].as_str())
+		.unwrap_or_else(|| panic!("the friend holds no room {name}: {status}"))
+		.to_owned();
+	session_rig::run_within(Duration::from_secs(30), async {
+		let host = session_rig::host().await;
+		let friend = session_rig::attach(&host, &world.fixture.peers[1].link).await;
+		while !friend
+			.room_members(&conversation)
+			.await
+			.unwrap()
+			.iter()
+			.any(|member| member.name == super::captp::BOT && member.member_kind == kind)
+		{
+			tokio::time::sleep(Duration::from_millis(75)).await;
+		}
 		host.close(glowcap::PendingWork::Cancel).await.unwrap();
 	});
 }
@@ -76,6 +103,7 @@ fn a_collaborator_reads_only_this_rooms_live_members_and_their_own_introductions
 		(issued.link, issued.name)
 	});
 	let bot = world.rig.serve_linked(&link, json!({}));
+	named(&world, super::captp::ROOM, MemberKind::Bot);
 	let members = action("members", json!({}), &[]);
 	assert_eq!(turn(&world, std::slice::from_ref(&members)), "exit=0");
 	let answer = output(&world, 0);
@@ -86,7 +114,7 @@ fn a_collaborator_reads_only_this_rooms_live_members_and_their_own_introductions
 		"{answer}"
 	);
 	assert!(
-		rows.contains(&json!({"name":super::captp::BOT,"memberKind":"","about":""})),
+		rows.contains(&json!({"name":super::captp::BOT,"memberKind":"bot","about":""})),
 		"{answer}"
 	);
 	assert!(
@@ -132,8 +160,27 @@ fn a_collaborator_joins_one_listed_room_in_one_turn_and_reuses_its_seat() {
 		let (issuer, grants, terms) = world.issuer().await;
 		let issued = grants.issue("the bot", &terms).await.unwrap();
 		issuer.close(glowcap::PendingWork::Cancel).await.unwrap();
+		// The session's owner says a person and an assistant share the member
+		// in its first room, which no bot's word replaces.
+		let host = session_rig::host().await;
+		let owner = session_rig::attach(&host, &world.fixture.peers[0].link).await;
+		let chosen = [world.fixture.room_id(0), "assisted".to_owned(), String::new()];
+		assert_eq!(
+			owner
+				.command(
+					"owner-chooses-a-kind",
+					owner.revision().await.unwrap(),
+					"setRoomProfile",
+					&chosen
+				)
+				.await
+				.unwrap(),
+			rooms_services::session::attached::EffectStatus::Committed
+		);
+		host.close(glowcap::PendingWork::Cancel).await.unwrap();
 		(issued.link, issued.name)
 	});
+	named(&world, super::captp::ROOM, MemberKind::Assisted);
 	let bot = world.rig.serve_linked(&link, json!({}));
 	let join = action("join", json!({"room":[room]}), &[]);
 	let response = turn(&world, &[join.clone(), join]);
@@ -152,6 +199,10 @@ fn a_collaborator_joins_one_listed_room_in_one_turn_and_reuses_its_seat() {
 	assert_eq!(rows.len(), 1);
 	assert!(rows[0]["seat"].is_string() && rows[0]["inbox"].is_string());
 	assert!(rows[0]["control"].is_null() && rows[0]["moderator"].is_null());
+	// A room the bot joined through its own access says it is a bot too, and
+	// the look that told it passed over the room whose kind the owner chose.
+	named(&world, room, MemberKind::Bot);
+	named(&world, super::captp::ROOM, MemberKind::Assisted);
 	let missing = action("join", json!({"room":["absent-listing"]}), &[]);
 	assert_eq!(turn(&world, &[missing]), "exit=1");
 	let refusal = output(&world, 0);
@@ -281,9 +332,7 @@ fn an_operator_selected_directory_accepts_an_invite_on_a_collaborators_dm_withou
 	let other_room = other.room_id(0);
 	offer(&neighbor.link, "offer-from-other-directory", &other_room, contact);
 	eventually("the unselected directory's actual offer arriving", || {
-		let pending = call(bot_state, "tick", json!({"wait":["0"]}));
-		pending["pending"]
-			.as_array()?
+		session_rig::pending_events(bot_state)
 			.iter()
 			.any(|row| {
 				row["event"]["target"]["id"] == second_dm && row["event"]["notice"]["label"] == "other-private-work"
@@ -345,9 +394,7 @@ fn an_operator_selected_directory_accepts_an_invite_on_a_collaborators_dm_withou
 		&newer_dm,
 	);
 	eventually("the review-mode invitation received after restart", || {
-		let pending = call(bot_state, "tick", json!({"wait":["0"]}));
-		pending["pending"]
-			.as_array()?
+		session_rig::pending_events(bot_state)
 			.iter()
 			.any(|row| row["event"]["notice"]["label"] == "review-after-restart")
 			.then_some(())

@@ -85,6 +85,9 @@ fn a_note_another_access_sent_is_marked_replaced_never_released_and_returns_to_t
 		let (issuer, grants, terms) = world.issuer().await;
 		let first = grants.issue("the first", &terms).await.unwrap();
 		let note = kept_note(&world, &first.link);
+		// The bot that kept the note may look at it before it stops, so only
+		// what the replacement logs counts.
+		let kept = world.rig.log().len();
 		let second = grants.issue("the second", &terms).await.unwrap();
 		let bot = world.rig.serve_replacing_at(&second.link, "settle-pending@*");
 		eventually("the first access's note to be marked replaced", || {
@@ -105,9 +108,12 @@ fn a_note_another_access_sent_is_marked_replaced_never_released_and_returns_to_t
 		);
 		let operation = note.trim_end_matches(".json");
 		let log = world.rig.log();
+		let replacing = log
+			.get(kept..)
+			.expect("the log only grows while the replacement serves");
 		assert!(
-			!log.contains(&words::looked(operation, FRIEND)),
-			"a replaced note was looked at: {log}"
+			!replacing.contains(&words::looked(operation, FRIEND)),
+			"a replaced note was looked at: {replacing}"
 		);
 		world.stopped(bot);
 		let bot = world.rig.serve_replacing_unreported(&first.link, FAULT);

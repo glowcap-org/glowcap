@@ -1,0 +1,63 @@
+{
+  "head": {
+    "title": "Turn",
+    "producer": "claude",
+    "progress": {
+      "closed": "done"
+    },
+    "stop": null,
+    "within": null
+  },
+  "entries": [
+    {
+      "id": 0,
+      "label": "asked",
+      "voice": "person",
+      "title": "Write a project settings file.",
+      "status": "done",
+      "outlined": false,
+      "began": 0,
+      "ended": 0,
+      "content": {
+        "body": {
+          "text": "Write a project settings file."
+        }
+      }
+    },
+    {
+      "id": 1,
+      "label": "edit",
+      "voice": "producer",
+      "title": ".claude/settings.json",
+      "status": "failed",
+      "outlined": false,
+      "began": 2000,
+      "ended": 3000,
+      "content": {
+        "body": {
+          "diff": {
+            "path": "<WORKDIR>/.claude/settings.json",
+            "patch": "+{}\n\\ <tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>\n"
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "label": "said",
+      "voice": "producer",
+      "title": "It didn't work: the Write tool was blocked because your permission settings deny writes to the `.claude/` directory, so the file wasn't created.",
+      "status": "done",
+      "outlined": true,
+      "began": 4000,
+      "ended": 4000,
+      "content": {
+        "body": {
+          "text": "It didn't work: the Write tool was blocked because your permission settings deny writes to the `.claude/` directory, so the file wasn't created."
+        }
+      }
+    }
+  ],
+  "gone": 0,
+  "next": 3
+}

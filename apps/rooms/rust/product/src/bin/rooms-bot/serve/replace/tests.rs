@@ -51,9 +51,11 @@ async fn last_look_keeps_the_note(label: &str, turn_open: bool) -> bool {
 					seq: Seq(1),
 					event: Cursor::new("e1".to_owned()).unwrap(),
 					line: "l1".into(),
+					said: None,
 					from: None,
 					text: "open a direct conversation".into(),
 					files: Vec::new(),
+					thread: Default::default(),
 				}],
 			},
 		)

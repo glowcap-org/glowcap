@@ -19,6 +19,17 @@ pub struct Request {
 	environment: Vec<String>,
 }
 
+/// Refuse the name a verb's `--id` gives `what` unless it is one a file name
+/// and a log line can hold as it is.
+pub fn valid_id(what: &str, id: &str) -> Result<(), Error> {
+	if !(1..=48).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+		return Err(Error::Usage(format!(
+			"a {what} id takes 1–48 ASCII letters, digits, dashes or underscores"
+		)));
+	}
+	Ok(())
+}
+
 impl Request {
 	pub fn parse(body: &str) -> Result<Self, Error> {
 		if body.len() > MAX_BODY_BYTES {

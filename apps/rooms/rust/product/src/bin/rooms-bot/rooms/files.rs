@@ -19,7 +19,14 @@
 //!   a test that writes the file. A send based past the revision is refused,
 //!   and one based before the fence answers a conflict and holds nothing.
 //! - `calls.jsonl` logs every send, observe, keep, and release call, in order.
-//! - `typing.jsonl` logs every typing notice as its conversation and level.
+//!   `echoes.jsonl` logs each read of activity's echo, apart from it.
+//! - `lines.jsonl` holds the lines the conversations hold, numbered in the
+//!   order they were said. A say keeps its links, a keep answers its number,
+//!   and a rewrite changes the text of a line that is there and is refused
+//!   for one that is not. A rewrite posts nothing to `outbox.jsonl`, because
+//!   activity names an edit by its line, so its echo is that line holding its
+//!   text. The `unnumbered` fault, on a keep, leaves the kept line's number
+//!   unknown.
 //! - `events-fault`, while it holds `paused`, `revoked`, `denied`, or
 //!   `unreachable`, fails every read that way, and `failed-reads` gets one
 //!   line for each read it failed.
@@ -39,7 +46,8 @@
 //!   member's command can, so the send is fenced out and answers a conflict.
 //!   On an observe, `pending` answers pending, and `conflict` answers a
 //!   conflict, as for a receipt that says its send committed nothing. A
-//!   release answers `executor-running`. `ok` lets a call through.
+//!   release answers `executor-running`. On a keep, `unnumbered` keeps the
+//!   line and answers no number. `ok` lets a call through.
 //! - `files/<token>-<index>` holds the bytes of an attachment a row names. A
 //!   fetch copies them.
 //! - `open-answers` holds how each direct-message open settles when it is
@@ -58,6 +66,9 @@
 //!   the first and is logged as `settle-action`, and with none left a look is
 //!   refused. Giving an action's receipt back takes from `release-answers` and
 //!   is logged as `release-action`.
+//! - `hosted-<n>.json` holds each hosted transcript, moved by the changes it is
+//!   given, and `control-calls` the calls a reader makes of its controls. The
+//!   calls and their faults are in `files/hosting.rs`.
 //! - `fetch-faults`: `hang` makes the next fetch of a file never answer.
 //!   Each fetch is logged as `fetch`.
 //! - `held-actions` and `held-opens` hold the operations of the agent's
@@ -86,13 +97,18 @@
 //! `sender` is `own`, `room`, or a nickname, and a direct row leaves it out
 //! for the other person. `revised` marks an edit. `unreadable` stands for a row
 //! whose cursor reads and whose event does not.
+mod book;
+mod calls;
+mod hosting;
+mod inbox;
 mod lines;
 mod receipts;
 mod window;
 
 use super::{
-	ActionSettled, Attachment, Base, Batch, Body, Change, ConversationId, Cursor, Echo, Handback, Incoming, Kind, Line,
-	Mentions, OpenSettled, Outcome, Outgoing, Rooms, RoomsError, RoomsErrorKind, Sender, Standing, Typing, Wait,
+	ActionSettled, Attachment, Base, Batch, Body, Called, Change, ConversationId, Cursor, Does, Echo, Handback, Handle,
+	Hosted, Incoming, Kind, Line, LineLink, Live, Mentions, OpenSettled, Outcome, Outgoing, Rooms, RoomsError,
+	RoomsErrorKind, Sender, Share, Standing, Wait,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -115,31 +131,6 @@ pub struct Files {
 	directory: PathBuf,
 }
 
-#[derive(Deserialize)]
-struct Row {
-	at: u64,
-	#[serde(default)]
-	gap: bool,
-	#[serde(default)]
-	unavailable: bool,
-	#[serde(default)]
-	unreadable: bool,
-	#[serde(default)]
-	conversation: String,
-	kind: Option<Kind>,
-	#[serde(default)]
-	notice: bool,
-	sender: Option<String>,
-	#[serde(default)]
-	revised: bool,
-	#[serde(default)]
-	text: String,
-	#[serde(default)]
-	files: Vec<Attachment>,
-	#[serde(default)]
-	mentions: Mentions,
-}
-
 /// The workspace's revision and the revision its last change was made at.
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Workspace {
@@ -152,15 +143,6 @@ struct Sent {
 	operation: String,
 	conversation: String,
 	text: String,
-}
-
-#[derive(Serialize)]
-struct Call<'a> {
-	call: &'a str,
-	operation: &'a str,
-	conversation: &'a str,
-	text: &'a str,
-	base: u64,
 }
 
 fn unreachable(error: impl ToString) -> RoomsError {
@@ -243,72 +225,6 @@ impl Files {
 		}
 	}
 
-	fn incoming(row: Row) -> Option<Incoming> {
-		let kind = row.kind?;
-		let body = if row.notice {
-			Body::Other
-		} else {
-			Body::Line(Line {
-				id: format!("l{}", row.at),
-				sender: match row.sender.as_deref() {
-					Some("own") => Sender::Own,
-					Some("room") => Sender::System,
-					Some(name) => Sender::Member(name.to_owned()),
-					None => Sender::Peer,
-				},
-				change: if row.revised { Change::Revised } else { Change::Said },
-				text: row.text,
-				files: row.files,
-				mentions: row.mentions,
-			})
-		};
-		Some(Incoming {
-			cursor: cursor(row.at),
-			conversation: ConversationId::new(row.conversation),
-			kind,
-			body,
-		})
-	}
-
-	fn read(&self, after: &Cursor) -> Result<Batch, RoomsError> {
-		if let Some(name) = self.events_fault()
-			&& let Some(error) = failure(&name)
-		{
-			append(&self.directory.join("failed-reads"), &name)?;
-			return Err(error);
-		}
-		let from = position(after)?;
-		let mut batch = Batch {
-			events: Vec::new(),
-			cursor: after.clone(),
-			gap: false,
-			unavailable: false,
-			unreadable: 0,
-		};
-		for row in rows::<Row>(&self.directory.join("inbox.jsonl"))? {
-			if row.at <= from {
-				continue;
-			}
-			if batch.events.len() == BATCH {
-				break;
-			}
-			batch.cursor = cursor(row.at);
-			batch.gap |= row.gap;
-			batch.unavailable |= row.unavailable;
-			if row.unreadable {
-				batch.unreadable += 1;
-				continue;
-			}
-			batch.events.extend(Self::incoming(row));
-		}
-		Ok(batch)
-	}
-
-	fn events_fault(&self) -> Option<String> {
-		let text = std::fs::read_to_string(self.directory.join("events-fault")).ok()?;
-		Some(text.trim().to_owned())
-	}
-
 	/// Take the next injected send outcome. A fault that is a state of the
 	/// access also leaves reads failing that way, as a real session whose
 	/// access changed would, until a test clears `events-fault`.
@@ -377,6 +293,12 @@ impl Files {
 		rows(&self.directory.join("outbox.jsonl"))
 	}
 
+	/// The operation of every line posted, which activity echoes, in order.
+	#[cfg(test)]
+	pub fn posted(&self) -> Result<Vec<String>, RoomsError> {
+		Ok(self.sent()?.into_iter().map(|sent| sent.operation).collect())
+	}
+
 	fn workspace(&self) -> Result<Workspace, RoomsError> {
 		match std::fs::read(self.directory.join("workspace.json")) {
 			Ok(bytes) => serde_json::from_slice(&bytes).map_err(unreachable),
@@ -397,49 +319,10 @@ impl Files {
 			.and_then(|()| std::fs::rename(&staged, self.directory.join("workspace.json")))
 			.map_err(unreachable)
 	}
-
-	/// Log a look at an open, which names its peer and has no text.
-	fn log_open(
-		&self,
-		verb: &str,
-		operation: &str,
-		base: Base,
-		introduction: &rooms_services::session::attached::Introduction,
-	) -> Result<(), RoomsError> {
-		let conversation = ConversationId::new(introduction.peer.as_str());
-		let look = Outgoing {
-			conversation: &conversation,
-			text: "",
-			operation,
-		};
-		self.log(verb, &look, base)
-	}
-
-	/// Log a call about the agent's action under `operation`, which names no
-	/// conversation or base.
-	fn log_action(&self, verb: &str, operation: &str) -> Result<(), RoomsError> {
-		let nowhere = ConversationId::new("");
-		let look = Outgoing {
-			conversation: &nowhere,
-			text: "",
-			operation,
-		};
-		self.log(verb, &look, Base(0))
-	}
-
-	fn log(&self, call: &str, line: &Outgoing<'_>, base: Base) -> Result<(), RoomsError> {
-		append(
-			&self.directory.join("calls.jsonl"),
-			&Call {
-				call,
-				operation: line.operation,
-				conversation: line.conversation.as_str(),
-				text: line.text,
-				base: base.0,
-			},
-		)
-	}
 }
+
+/// The nickname the stand-in session gives this member in every conversation.
+const OWN_NICK: &str = "bot";
 
 impl Rooms for Files {
 	fn requires_direct_scope(&self) -> bool {
@@ -468,7 +351,7 @@ impl Rooms for Files {
 		self.observe_line(line, base)
 	}
 
-	async fn keep(&self, line: &Outgoing<'_>, base: Base) -> Result<(), RoomsError> {
+	async fn keep(&self, line: &Outgoing<'_>, base: Base) -> Result<Option<u64>, RoomsError> {
 		self.keep_line(line, base)
 	}
 
@@ -476,25 +359,31 @@ impl Rooms for Files {
 		self.release_line(line, base)
 	}
 
-	async fn typing(&self, conversation: &ConversationId, typing: Typing) -> Result<(), RoomsError> {
-		append(
-			&self.directory.join("typing.jsonl"),
-			&serde_json::json!({"conversation": conversation.as_str(), "on": typing == Typing::Show}),
-		)
+	/// Activity's echo: a say's operation in the outbox, or the line a rewrite
+	/// names holding its text. The stand-in keeps no cursor for a line it
+	/// committed, so `after` narrows nothing.
+	async fn own_nick(&self, _conversation: &ConversationId) -> Result<Option<String>, RoomsError> {
+		Ok(Some(OWN_NICK.to_owned()))
 	}
 
-	/// Activity's echo, read from the whole outbox. The stand-in keeps no
-	/// cursor for a line it committed, so `after` narrows nothing.
 	async fn echoed(&self, line: &Outgoing<'_>, _after: &Cursor) -> Result<Echo, RoomsError> {
+		self.log_echo(line)?;
 		match std::fs::read_to_string(self.directory.join("echo-fault")) {
 			Ok(fault) if fault.trim() == "restarted" => return Ok(Echo::Restarted),
 			Ok(_) => return Ok(Echo::Unknowable),
 			Err(_) => {}
 		}
-		let posted = self
-			.sent()?
-			.iter()
-			.any(|sent| sent.operation == line.operation && sent.conversation == line.conversation.as_str());
+		let conversation = line.conversation.as_str();
+		let posted = match line.does {
+			Does::Say { .. } => self
+				.sent()?
+				.iter()
+				.any(|sent| sent.operation == line.operation && sent.conversation == conversation),
+			Does::Rewrite { line: number } => self
+				.book()?
+				.iter()
+				.any(|held| held.number == *number && held.conversation == conversation && held.text == line.text),
+		};
 		Ok(if posted { Echo::Found } else { Echo::NotFound })
 	}
 
@@ -614,6 +503,44 @@ impl Rooms for Files {
 			return Err(error);
 		}
 		released(answer.as_deref(), || self.free("held-actions", operation))
+	}
+	async fn host<K: Live>(&self, state: &K, share: &Share) -> Result<Hosted, RoomsError> {
+		self.host_object(state, share).await
+	}
+	async fn open<K: Live>(
+		&self,
+		state: &K,
+		under: Option<(Handle, rooms_application::live::Held)>,
+	) -> Result<Handle, RoomsError> {
+		self.open_object(state, under).await
+	}
+	async fn link(
+		&self,
+		parent: Handle,
+		number: rooms_application::live::Held,
+		target: Handle,
+	) -> Result<(), RoomsError> {
+		self.link_object(parent, number, target).await
+	}
+	async fn share<K: Live>(
+		&self,
+		handle: Handle,
+		share: &Share,
+		named: Option<&super::ShareName>,
+	) -> Result<LineLink, RoomsError> {
+		self.share_object::<K>(handle, share, named).await
+	}
+	async fn withdraw(&self, handle: Handle) -> Result<(), RoomsError> {
+		self.withdraw_object(handle)
+	}
+	async fn change<K: Live>(&self, handle: Handle, change: &K::Change) -> Result<(), RoomsError> {
+		self.change_object::<K>(handle, change).await
+	}
+	async fn called(&self) -> Called {
+		self.next_call().await
+	}
+	async fn settle(&self, called: &Called, outcome: Result<(), &str>) -> Result<(), RoomsError> {
+		self.settle_call(called, outcome)
 	}
 }
 

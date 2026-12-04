@@ -1,12 +1,12 @@
 //! The verbs a harness runs during a turn. Each prints one JSON line and
-//! exits. `actions` reads the turn's local record. `say`, `send`, `command`,
-//! and `workspace` attach with the bot directory's link under a fresh identity.
+//! exits. `actions` reads the turn's local record. Every other verb attaches
+//! with the bot directory's link under a fresh identity.
 //! The verbs take no lease and can run while `serve` holds the directory.
 //!
-//! A verb takes its bot directory, its conversation, and its ledger id from
-//! the turn that runs it, through [`TURN_BOT`], [`TURN_CONVERSATION`], and
-//! [`TURN_ID`], which the bot sets for the harness, and never from a flag the
-//! agent chooses. Outside a turn the operator can list or cancel schedules by
+//! A verb takes its bot directory and its conversation from the harness's
+//! environment, [`TURN_BOT`] and [`TURN_CONVERSATION`], and its ledger id from
+//! the turn file [`TURN_FILE`] names. The bot sets all three, and never takes
+//! them from a flag the agent chooses. Outside a turn the operator can list or cancel schedules by
 //! naming a bot directory and conversation.
 //!
 //! `say`, `send`, and a new `command` each take one place in the turn's
@@ -14,9 +14,11 @@
 //! `--dm` opens one, so one turn acts at most
 //! [`MAX_ACTIONS_PER_TURN`](super::actions::MAX_ACTIONS_PER_TURN) times
 //! however its agent is prompted.
+mod background;
 mod direct;
 mod failure;
 mod reminders;
+pub mod turn_file;
 mod verbs;
 
 use super::{
@@ -27,7 +29,7 @@ use super::{
 	link::Link,
 	request::Request,
 	rooms::{
-		ConversationId,
+		ConversationId, Scope,
 		captp::{Dial, Live},
 	},
 	store, words,
@@ -50,12 +52,15 @@ pub enum Verb {
 	Reminders,
 	CancelReminder,
 	Schedule,
+	Background,
+	Backgrounds,
+	StopBackground,
 }
 
 impl Verb {
 	/// The verbs, in the order the prompt shows them. A safe Claude run may
 	/// run these and no other glowcap command.
-	pub const ALL: [Self; 11] = [
+	pub const ALL: [Self; 14] = [
 		Self::Say,
 		Self::Send,
 		Self::Workspace,
@@ -67,6 +72,9 @@ impl Verb {
 		Self::Reminders,
 		Self::CancelReminder,
 		Self::Schedule,
+		Self::Background,
+		Self::Backgrounds,
+		Self::StopBackground,
 	];
 
 	/// The verb a request names, or none when it names no turn verb.
@@ -87,6 +95,9 @@ impl Verb {
 			Self::Schedule => "schedule",
 			Self::Reminders => "reminders",
 			Self::CancelReminder => "cancel-reminder",
+			Self::Background => "background",
+			Self::Backgrounds => "backgrounds",
+			Self::StopBackground => "stop-background",
 		}
 	}
 
@@ -103,7 +114,8 @@ impl Verb {
 			Self::Workspace | Self::Members | Self::Actions | Self::Reminders => &[],
 			Self::Remind => &["id", "at", "in", "text", "every", "count"],
 			Self::Schedule => &["id", "at", "in", "task", "every", "count"],
-			Self::CancelReminder => &["id"],
+			Self::CancelReminder | Self::Backgrounds | Self::StopBackground => &["id"],
+			Self::Background => &["id", "command"],
 			Self::Command => verbs::COMMAND,
 		}
 	}
@@ -113,12 +125,7 @@ impl Verb {
 pub const TURN_BOT: &str = "GLOWCAP_ROOMS_TURN_BOT";
 /// The conversation of the turn a verb runs in.
 pub const TURN_CONVERSATION: &str = "GLOWCAP_ROOMS_TURN_CONVERSATION";
-/// The ledger id of the turn a verb runs in.
-pub const TURN_ID: &str = "GLOWCAP_ROOMS_TURN_ID";
-/// When the turn's reply deadline passes, in milliseconds since the Unix
-/// epoch. The bot sets it when it starts the agent, and it is the one record
-/// of that deadline a verb can read.
-pub const TURN_ENDS: &str = "GLOWCAP_ROOMS_TURN_ENDS";
+pub use turn_file::TURN_FILE;
 /// How long a verb runs at most, from its own start: connecting, opening a
 /// `--dm`, sending, waiting, and keeping all draw from this one budget, and a
 /// verb that spends it prints what it knows and exits. It is below
@@ -224,6 +231,8 @@ pub struct Turn {
 	pub bot: PathBuf,
 	pub conversation: String,
 	pub id: TurnId,
+	/// Where the lines the turn sends belong.
+	pub place: super::rooms::Spot,
 	private_scope: Option<super::rooms::Scope>,
 	/// What this verb may spend, from its own start.
 	pub budget: Budget,
@@ -250,36 +259,31 @@ impl Turn {
 		log.try_line(&self.said(what))
 	}
 
-	/// The turn the bot named in this process's environment. The variables are
-	/// trusted: the agent runs with the bot's own rights, so a forged turn id
-	/// can only mis-own a claim or note the agent itself writes. An action
+	/// The turn the bot named in this process's environment and turn file. Both
+	/// are trusted: the agent runs with the bot's own rights, so a forged turn
+	/// id can only mis-own a claim or note the agent itself writes. An action
 	/// takes a place only in the budget its turn opened (`actions::spend`),
 	/// and [`Turn::require_running`] checks the turn against the ledger before an open's
-	/// note is written.
+	/// note is written. A harness process outlives its turn, so a command an
+	/// earlier turn left running acts for the turn under way when its verb
+	/// starts, and for none between turns.
 	fn current() -> Result<Self, Error> {
 		let read = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-		let id = read(TURN_ID)
-			.and_then(|value| value.into_string().ok())
-			.and_then(|value| value.parse().ok());
 		match (
 			read(TURN_BOT),
 			read(TURN_CONVERSATION).map(|value| value.into_string()),
-			id,
+			turn_file::Current::read()?,
 		) {
-			(Some(bot), Some(Ok(conversation)), Some(id)) => Ok(Self {
+			(Some(bot), Some(Ok(conversation)), Some(current)) => Ok(Self {
 				bot: bot.into(),
 				conversation,
-				id: TurnId(id),
+				id: TurnId(current.id),
+				place: current.place,
 				private_scope: None,
-				budget: Budget::starting(
-					read(TURN_ENDS)
-						.and_then(|value| value.into_string().ok())
-						.and_then(|value| value.parse::<u64>().ok())
-						.map(|millis| std::time::UNIX_EPOCH + Duration::from_millis(millis)),
-				),
+				budget: Budget::starting(current.deadline()),
 			}),
 			_ => Err(Error::Usage(format!(
-				"bot action commands run only during a bot's turn, which sets {TURN_BOT}, {TURN_CONVERSATION}, and {TURN_ID}"
+				"bot action commands run only during a bot's turn, which sets {TURN_BOT} and {TURN_CONVERSATION} and writes the file {TURN_FILE} names"
 			))),
 		}
 	}
@@ -318,7 +322,7 @@ impl Turn {
 
 pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 	if verb.operator_schedule_control() {
-		let in_turn = [TURN_BOT, TURN_CONVERSATION, TURN_ID, TURN_ENDS, super::home::TURN_HOME]
+		let in_turn = [TURN_BOT, TURN_CONVERSATION, TURN_FILE, super::home::TURN_HOME]
 			.iter()
 			.any(|name| std::env::var_os(name).is_some());
 		if !request.state.as_os_str().is_empty() {
@@ -356,9 +360,30 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 		Verb::Remind | Verb::Schedule | Verb::Reminders | Verb::CancelReminder => {
 			reminders::run(request, verb, &turn).await?
 		}
+		Verb::Background | Verb::Backgrounds | Verb::StopBackground => background::run(request, verb, &turn).await?,
 	};
 	println!("{line}");
 	Ok(())
+}
+
+/// The value of a flag the verb cannot go without.
+fn required<'a>(request: &'a Request, flag: &str) -> Result<&'a str, Error> {
+	request
+		.single(flag)?
+		.filter(|v| !v.is_empty())
+		.ok_or_else(|| Error::Usage(format!("--{flag} is required")))
+}
+
+/// The scope `conversation` holds for this access now: the grant and the
+/// route a post there takes.
+async fn held(live: &Live, conversation: &str, budget: Budget) -> Result<Scope, Error> {
+	let snapshot = budget
+		.within(Step::Call, live.view.posting_snapshot())
+		.await
+		.ok_or_else(failure::nothing_sent)?
+		.map_err(|cause| failure::call(&cause))?;
+	Scope::held(&live.grant, conversation, &snapshot)
+		.ok_or_else(|| Error::Usage("this conversation holds no active posting route".into()))
 }
 
 /// Attach for one action. The bot directory's link is the only authority.

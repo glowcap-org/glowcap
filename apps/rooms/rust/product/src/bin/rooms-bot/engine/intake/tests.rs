@@ -4,8 +4,9 @@ use super::*;
 use crate::bot::{
 	classify::{Seq, Trigger},
 	ledger::{MAX_OPEN, MAX_ROWS, Phase, TurnId},
-	rooms::{Cursor, Kind},
+	rooms::{Cursor, Kind, Spot},
 };
+use rooms_application::room::{author::Author, line_ref::LineRef};
 use rooms_testing::scratch::Scratch;
 
 fn queued(seq: u64) -> Queued {
@@ -17,9 +18,11 @@ fn queued(seq: u64) -> Queued {
 			seq: Seq(seq),
 			event: Cursor::new(format!("e{seq}")).unwrap(),
 			line: format!("l{seq}"),
+			said: None,
 			from: None,
 			text: String::new(),
 			files: Vec::new(),
+			thread: Spot::default(),
 		},
 		before: Cursor::new(format!("e{}", seq - 1)).unwrap(),
 	}
@@ -34,7 +37,15 @@ fn settle(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, read: u64) -> V
 		if round == 1 && (lanes.oldest_waiting().is_none() || !ledger.has_room()) {
 			break;
 		}
-		hold(lanes, ledger, store, &mut Gate::new(1000), &mut Vec::new()).unwrap();
+		hold(
+			lanes,
+			ledger,
+			store,
+			&mut Gate::new(1000),
+			&Steers::default(),
+			(&mut Vec::new(), &Saved::new()),
+		)
+		.unwrap();
 		while let Some((conversation, id)) = lanes.next() {
 			lanes.started(&conversation);
 			started.push((conversation, id));
@@ -106,4 +117,161 @@ fn rows_on_disk(store: &Store) -> usize {
 	let file: serde_json::Value =
 		serde_json::from_slice(&std::fs::read(store.root().join(crate::bot::ledger::FILE)).unwrap()).unwrap();
 	file["turns"].as_array().unwrap().len()
+}
+
+/// A trigger from `from` that says `text`.
+fn said(seq: u64, from: Option<&str>, text: &str) -> Queued {
+	let mut queued = queued(seq);
+	queued.kind = Kind::Room;
+	queued.trigger.from = from.map(str::to_owned);
+	queued.trigger.said = from.map(|name| {
+		let author = match name {
+			"ann" => "11111111111111111111111111111111",
+			"bob" => "22222222222222222222222222222222",
+			_ => panic!("no room seat in the fixture for {name}"),
+		};
+		LineRef::new(seq, name, seq).unwrap().with_author(Author::parse(author))
+	});
+	queued.trigger.text = text.to_owned();
+	queued
+}
+
+fn admit(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers) {
+	hold(
+		lanes,
+		ledger,
+		store,
+		&mut Gate::new(1000),
+		steers,
+		(&mut Vec::new(), &Saved::new()),
+	)
+	.unwrap();
+}
+
+fn triggers(ledger: &Ledger, id: TurnId) -> Vec<u64> {
+	match ledger.phase(id) {
+		Some(Phase::Running { asked, .. }) => asked.triggers.iter().map(|trigger| trigger.seq.0).collect(),
+		_ => panic!("turn {id:?} is not running"),
+	}
+}
+
+/// A room turn `ann` asked, with its run in flight and open to what she says.
+struct Working {
+	_dir: Scratch,
+	store: Store,
+	ledger: Ledger,
+	lanes: Lanes,
+	steers: Steers,
+	room: ConversationId,
+	id: TurnId,
+}
+
+fn working(label: &str) -> Working {
+	let dir = Scratch::create(label);
+	let store = Store::open(&dir).unwrap();
+	let mut ledger = Ledger::start(&store, Cursor::start()).unwrap();
+	let mut lanes = Lanes::default();
+	let steers = Steers::default();
+	let room = ConversationId::new("r");
+	lanes.queue(&room, said(1, Some("ann"), "@bot build it"));
+	admit(&mut lanes, &mut ledger, &store, &steers);
+	let (_, id) = lanes.next().unwrap();
+	lanes.started(&room);
+	ledger.start_run(&store, id, 0).unwrap();
+	Working {
+		_dir: dir,
+		store,
+		ledger,
+		lanes,
+		steers,
+		room,
+		id,
+	}
+}
+
+#[test]
+fn what_its_asker_says_while_a_turn_works_joins_the_turn_and_is_said_to_its_run() {
+	let mut at = working("bot-intake-steer");
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	at.lanes.queue(&at.room, said(2, Some("ann"), "@bot in blue"));
+	admit(&mut at.lanes, &mut at.ledger, &at.store, &at.steers);
+	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
+	let told = heard.try_recv().unwrap();
+	assert!(
+		told.contains(r#""from":"ann""#) && told.contains("@bot in blue"),
+		"{told}"
+	);
+	assert_eq!(at.lanes.waiting(), 0);
+	assert!(at.lanes.next().is_none(), "what was said also took a turn of its own");
+	assert_eq!(at.ledger.open(), [at.id]);
+	// A restart rebuilds the turn from the ledger, with what was said.
+	let reread = Ledger::load(&at.store).unwrap().unwrap();
+	assert_eq!(triggers(&reread, at.id), [1, 2]);
+}
+
+#[test]
+fn a_line_that_cannot_join_the_working_turn_takes_a_turn_of_its_own() {
+	let mut at = working("bot-intake-unsteered");
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	at.lanes.queue(&at.room, said(2, Some("bob"), "@bot and me"));
+	admit(&mut at.lanes, &mut at.ledger, &at.store, &at.steers);
+	assert_eq!(triggers(&at.ledger, at.id), [1], "someone else");
+	assert!(heard.try_recv().is_err(), "someone else");
+	assert_eq!(at.ledger.open().len(), 2, "someone else");
+}
+
+/// A line with files waits for them to be saved, and steers once they are.
+#[test]
+fn a_line_with_files_steers_once_its_files_are_saved() {
+	let mut at = working("bot-intake-files");
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let mut filed = said(2, Some("ann"), "@bot this one");
+	filed.trigger.files = vec![crate::bot::rooms::Attachment {
+		token: "t".into(),
+		index: 0,
+		name: "a".into(),
+		mime: "text/plain".into(),
+		size: 1,
+		width: 0,
+		height: 0,
+	}];
+	at.lanes.queue(&at.room, filed);
+	let mut hold_with = |saved: &Saved| {
+		hold(
+			&mut at.lanes,
+			&mut at.ledger,
+			&at.store,
+			&mut Gate::new(1000),
+			&at.steers,
+			(&mut Vec::new(), saved),
+		)
+		.unwrap()
+	};
+	let wanted = hold_with(&Saved::new()).expect("the line wants its files saved");
+	assert_eq!((wanted.turn, wanted.trigger.seq), (at.id, Seq(2)));
+	let saved = Saved::from([(Seq(2), vec![Fetched::Saved("inbox/1/1-a".into())])]);
+	assert!(hold_with(&saved).is_none());
+	assert!(heard.try_recv().is_ok(), "the run was not told the line");
+	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
+}
+
+#[test]
+fn a_run_that_takes_nothing_more_leaves_the_line_for_the_next_turn() {
+	let mut at = working("bot-intake-closed");
+	let (open, mut heard) = at.steers.open(&at.room, at.id, None);
+	heard.close();
+	at.lanes.queue(&at.room, said(2, Some("ann"), "@bot in blue"));
+	admit(&mut at.lanes, &mut at.ledger, &at.store, &at.steers);
+	assert_eq!(triggers(&at.ledger, at.id), [1]);
+	assert_eq!(at.ledger.open().len(), 2);
+	// Once a line waits behind the working turn, what its sender says next
+	// follows it, even into a run that takes input again.
+	drop(open);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	at.lanes.queue(&at.room, said(3, Some("ann"), "@bot and fast"));
+	admit(&mut at.lanes, &mut at.ledger, &at.store, &at.steers);
+	assert!(heard.try_recv().is_err());
+	assert_eq!(triggers(&at.ledger, at.id), [1]);
+	let waiting = at.ledger.open()[1];
+	assert_eq!(triggers(&at.ledger, waiting), [2, 3]);
 }

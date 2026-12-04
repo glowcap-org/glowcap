@@ -7,6 +7,7 @@
 //! and direct-message opens (`held-actions`, `held-opens`) share the window
 //! as unresolved receipts.
 use super::{
+	super::Does,
 	super::{RoomsError, RoomsErrorKind},
 	receipts::{Receipt, Status},
 };
@@ -119,7 +120,10 @@ fn line(receipt: &Receipt) -> Result<EffectReceipt<Plain>, RoomsError> {
 		(Status::Committed, false, false) => (Disposition::Held, committed(true)?),
 		(Status::Unsent, ..) => (Disposition::Held, Outcome::KnownAbsent),
 	};
-	let intent = format!("{} {} {}", receipt.base, receipt.conversation, receipt.text);
+	let mut intent = format!("{} {} {}", receipt.base, receipt.conversation, receipt.text);
+	if let Does::Rewrite { line } = &receipt.does {
+		intent.push_str(&format!(" rewrites {line}"));
+	}
 	effect(&receipt.operation, &intent, disposition, outcome)
 }
 

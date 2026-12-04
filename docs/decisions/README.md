@@ -91,6 +91,9 @@ record's id, filename and status.
 - [ADR-0044 Member-owned archives](adr/ADR-0044-member-owned-archives.md)
 - [ADR-0045 Managed Rooms sessions](adr/ADR-0045-managed-rooms-sessions.md)
 - [ADR-0072 Workspace intent fence](adr/ADR-0072-workspace-intent-fence.md)
+- [ADR-0077 Agent lines](adr/ADR-0077-agent-lines.md)
+- [ADR-0078 Agent threads](adr/ADR-0078-agent-threads.md)
+- [ADR-0079 Thread lines](adr/ADR-0079-thread-lines.md)
 
 ### Persistence and managed access
 
@@ -127,4 +130,3 @@ record's id, filename and status.
 
 - [ADR-0066 Proposed TypeScript runtime](adr/ADR-0066-proposed-typescript-runtime.md)
 - [ADR-0069 Proposed interface language and model](adr/ADR-0069-proposed-interface-language.md)
-- [ADR-0077 Proposed agent lines](adr/ADR-0077-proposed-agent-lines.md)

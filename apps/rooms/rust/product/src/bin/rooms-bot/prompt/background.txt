@@ -1,0 +1,7 @@
+  {glowcap} apps rooms bot background --id dev-server --command "npm run dev"
+      Start a shell command in your current directory that keeps running after this turn, such as a server, a watcher, or a long build.
+      People see it under its ID, follow what it prints, and can stop it, so name it for what it does. The answer says whether it is running. Reuse the ID when retrying.
+  {glowcap} apps rooms bot backgrounds [--id ID]
+      List this conversation’s background commands, or read one with the latest of what it printed.
+  {glowcap} apps rooms bot stop-background --id ID
+      Stop one. At most {running} run at once, and all of them stop when the bot restarts.

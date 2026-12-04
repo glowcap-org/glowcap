@@ -3,7 +3,7 @@
 //! receives an acknowledgement. A scheduled turn never covers an inbox event.
 use super::*;
 use crate::bot::{
-	gate::ScheduledDecision,
+	gate::Charge,
 	ledger::Scheduled,
 	reminders::{self, Admission, CheckIn},
 	rooms::Scope,
@@ -35,17 +35,10 @@ pub(super) async fn accept<R: Rooms>(state: &mut Loop<'_, R>, check: CheckIn) ->
 				.gate
 				.scheduled(env.store, &conversation, &operation, &pending.live, ledger.cursor_seq())?
 			{
-				ScheduledDecision::RetryAt { until, limit } => return Ok(Admission::HourlyLimit { until, limit }),
-				ScheduledDecision::Start => {}
+				Charge::RetryAt { until, limit } => return Ok(Admission::HourlyLimit { until, limit }),
+				Charge::Start => {}
 			}
-			let mut open = ledger.open_conversations();
-			open.extend(state.lanes.waiting_conversations().cloned());
-			env.conversations.borrow_mut().heard(
-				env.store,
-				&mut env.harness_sessions.borrow_mut(),
-				&open,
-				&BTreeSet::from([conversation.clone()]),
-			)?;
+			state.hear(&ledger, &BTreeSet::from([conversation.clone()]))?;
 			let id = ledger.begin_scheduled(env.store, Scheduled { scope, operation, task }, &pending.admitting)?;
 			state.lanes.resume(&conversation, id, Left::Waiting);
 			ledger.durable(env.store)?;
@@ -92,12 +85,8 @@ pub(super) async fn before_thinking<R: Rooms>(
 				kind: RoomsErrorKind::Refused,
 				..
 			}) => {
-				env.ledger.borrow_mut().done(env.store, id)?;
-				env.store.log(&format!(
-					"turn {} ended because its original destination is unavailable",
-					id.0
-				));
-				return Ok(Some(Step::Finished));
+				let ended = feed::end_running(env, id, "its original destination is unavailable", stop).await?;
+				return Ok(Some(ended));
 			}
 			Err(error) => {
 				env.access_failed(Activity::Thinking, &error);

@@ -20,7 +20,10 @@ impl Scope {
 	}
 	pub fn valid(&self) -> bool {
 		let digest = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
-		self.kind != super::Kind::Other && digest(&self.target) && digest(&self.grant)
+		self.kind != super::Kind::Other
+			&& digest(&self.target)
+			&& digest(&self.grant)
+			&& self.conversation.len() <= rooms_application::archive::MAX_CONVERSATION_BYTES
 	}
 
 	pub fn storage_fingerprint(&self) -> String {

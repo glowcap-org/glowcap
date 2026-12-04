@@ -8,8 +8,10 @@ use crate::bot::{
 		RoomsErrorKind,
 		captp::{Attached, Live},
 	},
+	store,
 };
 use rooms_services::session::attached::{self, EffectStatus, Holder, Release};
+use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 
@@ -41,8 +43,8 @@ async fn watch(
 	checkins: &mpsc::Sender<CheckIn>,
 ) -> Result<(), Error> {
 	// Turn verbs run in other processes. An atomic replacement changes the
-	// inode. Idle ticks stat only the small table's name and touch no session.
-	use std::os::unix::fs::MetadataExt;
+	// file's mark. Idle ticks stat only the small table's name and touch no
+	// session.
 	let mut last = None;
 	let mut snapshot = Book::default();
 	let mut next = 0;
@@ -51,10 +53,8 @@ async fn watch(
 	loop {
 		tick.tick().await;
 		let at = now();
-		let mark = match std::fs::symlink_metadata(root.join(DIRECTORY).join(FILE)) {
-			Ok(m) => (m.ino(), m.ctime(), m.ctime_nsec()),
-			Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-			Err(e) => return Err(Error::io("checking the reminder timer")(e)),
+		let Some(mark) = Book::mark(root)? else {
+			continue;
 		};
 		if last == Some(mark) && at < next {
 			continue;
@@ -159,12 +159,7 @@ async fn watch(
 /// pass never claims a scheduled occurrence or admits a task. Replacement
 /// shares its existing deadline with these reads.
 pub async fn settle_receipts(root: &Path, rooms: &Attached, grant: &str) -> Result<(), Error> {
-	if !root
-		.join(DIRECTORY)
-		.join(FILE)
-		.try_exists()
-		.map_err(Error::io("checking reminders on grant replacement"))?
-	{
+	if Book::mark(root)?.is_none() {
 		return Ok(());
 	}
 	for mut row in Book::confirmed(root)?.rows {
@@ -239,7 +234,7 @@ fn finish(root: &Path, row: &Reminder, outcome: Outcome, release: Option<u64>) -
 
 fn skip(root: &Path, row: &Reminder, slots: u64) -> Result<(), Error> {
 	let Some(repeat) = row.repeat else {
-		return Err(Error::unreadable(FILE, "missing reminder cadence"));
+		return Err(Error::unreadable(Book::FILE, "missing reminder cadence"));
 	};
 	let left = repeat.count - row.occurrence + 1;
 	let mut next = row.clone();
@@ -264,7 +259,7 @@ fn advance(root: &Path, row: &Reminder, slots: u64) -> Result<(), Error> {
 
 fn advance_from(root: &Path, row: &Reminder, mut next: Reminder, slots: u64) -> Result<(), Error> {
 	let Some(repeat) = row.repeat else {
-		return Err(Error::unreadable(FILE, "missing reminder cadence"));
+		return Err(Error::unreadable(Book::FILE, "missing reminder cadence"));
 	};
 	if slots > u64::from(repeat.count - row.occurrence) {
 		return finish(root, row, Outcome::Expired, None);

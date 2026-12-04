@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::harness::lines::{replay, words};
+use crate::bot::harness::lines::{prose, replay, words};
 use std::path::Path;
 
 const FIRST: &str = include_str!("../../../../../tests/bot_harness/codex/first.jsonl");
@@ -28,6 +28,7 @@ fn turn(session: Option<&'static str>, model: Option<&'static str>, permission: 
 		state: Path::new("/w/bot/harness/codex/c1"),
 		model,
 		permission,
+		extensions: crate::bot::harness::Extensions::None,
 	})
 }
 
@@ -74,7 +75,7 @@ fn every_run_gets_a_private_home_holding_only_the_sign_in() {
 			}
 		]
 	);
-	assert_eq!(invocation.stdin.as_deref(), Some("hello"));
+	assert!(matches!(&invocation.stdin, Stdin::Prompt(prompt) if prompt == "hello"));
 }
 
 #[test]
@@ -105,29 +106,80 @@ fn instructions_become_one_valid_toml_string() {
 fn messages_are_text_and_the_thread_is_the_session() {
 	assert_eq!(
 		replay(&codex(), FIRST),
-		vec![Signal::Session(THREAD.into()), Signal::Text("pong".into())]
+		vec![Signal::Session(THREAD.into()), prose("pong")]
 	);
 	assert_eq!(
 		replay(&codex(), RESUME),
-		vec![Signal::Session(THREAD.into()), Signal::Text("tangerine".into())]
+		vec![Signal::Session(THREAD.into()), prose("tangerine")]
 	);
 }
 
 #[test]
-fn commands_are_activity() {
+fn a_command_is_a_run_of_its_script_that_ends_with_what_it_printed() {
 	let signals = replay(&codex(), FULL);
+	assert_eq!(signals[1], prose("I’ll run that command in the workspace."));
 	assert_eq!(
-		signals[1],
-		Signal::Text("I’ll run that command in the workspace.".into())
+		signals[2..4],
+		[
+			Signal::Step(Step::of(Act::Begin {
+				key: "item_1".into(),
+				tool: Tool::Run {
+					command: "echo hello > inside.txt && cat inside.txt".into()
+				}
+			})),
+			Signal::Step(Step::of(Act::End {
+				key: "item_1".into(),
+				failed: false,
+				result: "hello\n".into()
+			})),
+		]
 	);
-	assert_eq!(signals[2], Signal::Activity);
-	assert_eq!(signals.last(), Some(&Signal::Text("done".into())));
+	assert_eq!(signals.last(), Some(&prose("done")));
+}
+
+#[test]
+fn a_script_is_read_back_from_the_shell_quoting_codex_wraps_it_in() {
+	for (command, shown) in [
+		("/bin/bash -lc ls", "ls"),
+		("bash -c 'git log --oneline'", "git log --oneline"),
+		(r"/usr/bin/zsh -lc 'echo '\''hi'\'''", "echo 'hi'"),
+		(r#"sh -lc 'say '"'"'hi'"'"''"#, "say 'hi'"),
+		("/bin/bash -lc ''", ""),
+		// Forms this does not read show whole.
+		("/bin/bash -lc 'unclosed", "/bin/bash -lc 'unclosed"),
+		("/bin/bash -lc $HOME", "/bin/bash -lc $HOME"),
+		("python3 -c 'print(1)'", "python3 -c 'print(1)'"),
+		("ls -la", "ls -la"),
+	] {
+		assert_eq!(script(command), shown, "{command}");
+	}
+}
+
+#[test]
+fn a_command_that_did_not_exit_0_failed() {
+	let ended = |exit: &str| {
+		let line = format!(
+			r#"{{"type":"item.completed","item":{{"id":"i","type":"command_execution","command":"ls","aggregated_output":"","exit_code":{exit},"status":"failed"}}}}"#
+		);
+		match &codex().read(&line)[..] {
+			[
+				Signal::Step(Step {
+					act: Act::End { failed, .. },
+					..
+				}),
+			] => *failed,
+			other => panic!("{other:?}"),
+		}
+	};
+	assert!(!ended("0"));
+	assert!(ended("1"));
+	assert!(ended("null"), "a command that never exited did not succeed");
 }
 
 #[test]
 fn a_sandbox_that_blocked_every_command_still_ends_with_text() {
 	let signals = replay(&codex(), DENIED);
-	assert!(matches!(signals.last(), Some(Signal::Text(text)) if text.contains("bwrap")));
+	assert!(matches!(signals.last(), Some(Signal::Step(Step { act: Act::Prose(text), .. })) if text.contains("bwrap")));
 	assert!(!signals.iter().any(|signal| matches!(signal, Signal::Failure(..))));
 }
 
@@ -171,7 +223,16 @@ fn a_new_thread_after_a_resume_reports_a_session_the_runner_can_compare() {
 fn a_stream_cut_short_has_no_answer_and_unknown_lines_yield_nothing() {
 	let signals = replay(&codex(), KILLED);
 	assert_eq!(signals.len(), 2);
-	assert!(matches!(signals[0], Signal::Session(_)) && matches!(signals[1], Signal::Activity));
+	assert!(
+		matches!(signals[0], Signal::Session(_))
+			&& matches!(
+				signals[1],
+				Signal::Step(Step {
+					act: Act::Begin { .. },
+					..
+				})
+			)
+	);
 	for line in [
 		"",
 		"garbage",

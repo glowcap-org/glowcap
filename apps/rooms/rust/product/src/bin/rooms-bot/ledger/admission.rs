@@ -62,6 +62,21 @@ impl Ledger {
 		self.scheduled.get(&id).and_then(Occurrence::open)
 	}
 
+	/// Where the ask that began turn `id` came from, as its thread lists it:
+	/// a check-in the schedule began, or lines in the conversation, each named
+	/// by who said it, and when.
+	pub fn asked(&self, id: TurnId) -> rooms_application::agents::thread::Asked {
+		use rooms_application::agents::thread::Asked;
+		if self.scheduled(id).is_some() {
+			return Asked::Schedule;
+		}
+		let lines = match self.phase(id) {
+			Some(Phase::Running { asked, .. }) => asked.lines(),
+			_ => Vec::new(),
+		};
+		Asked::Lines { lines }
+	}
+
 	/// A missing, stale, or misnamed turn can never fall through to an interactive helper.
 	#[cfg(test)]
 	pub fn scheduled_turn_in(root: &Path, id: TurnId, conversation: &str) -> Result<Option<Scope>, Error> {
@@ -138,10 +153,13 @@ impl Ledger {
 	}
 
 	/// How many more triggers turn `id` can take: room up to [`MAX_TRIGGERS`]
-	/// while its harness has never started, and none after.
+	/// while its harness has never started, and none after. A line that
+	/// opens with an agent's command is a turn of its own, which the agent
+	/// is asked as written, so it neither joins another turn nor takes one.
 	pub fn can_extend(&self, id: TurnId, trigger: &Trigger) -> bool {
 		self.room_in(id) > 0
-			&& matches!(self.phase(id), Some(Phase::Running {asked,..}) if asked.triggers.first().is_some_and(|previous| previous.scope == trigger.scope))
+			&& trigger.command().is_none()
+			&& matches!(self.phase(id), Some(Phase::Running {asked,..}) if asked.triggers.first().is_some_and(|previous| previous.scope == trigger.scope && previous.thread == trigger.thread && previous.command().is_none()))
 	}
 
 	pub fn room_in(&self, id: TurnId) -> usize {
@@ -159,6 +177,36 @@ impl Ledger {
 			}) => MAX_TRIGGERS.saturating_sub(asked.triggers.len()),
 			_ => 0,
 		}
+	}
+
+	/// Whether `trigger` is more from someone who asked turn `id`, which the
+	/// turn's working harness can be told: a person's turn whose run is in
+	/// flight, with room for one more trigger. A command waits for a turn of
+	/// its own.
+	pub fn can_steer(&self, id: TurnId, trigger: &Trigger) -> bool {
+		if self.scheduled.contains_key(&id) || self.private.contains_key(&id) || trigger.command().is_some() {
+			return false;
+		}
+		matches!(
+			self.rows.get(&id),
+			Some(Phase::Running {
+				asked,
+				runs: Runs {
+					progress: Progress::InFlight,
+					..
+				},
+				..
+			}) if asked.triggers.len() < MAX_TRIGGERS && asked.asked_by(trigger.asker())
+		)
+	}
+
+	/// Add a trigger its asker sent while the turn's harness works. A run
+	/// that follows this one is asked it with the rest.
+	pub fn steer(&mut self, store: &Store, id: TurnId, trigger: Trigger) -> Result<(), Error> {
+		if !self.can_steer(id, &trigger) {
+			return Err(Error::state(FILE, "a trigger joined a turn that cannot take it"));
+		}
+		self.add(store, id, vec![trigger])
 	}
 
 	/// Start a turn. The row is durable before the harness starts.
@@ -200,7 +248,7 @@ impl Ledger {
 		})
 	}
 
-	fn insert(&mut self, asked: Asked) -> Result<TurnId, Error> {
+	pub(super) fn insert(&mut self, asked: Asked) -> Result<TurnId, Error> {
 		self.insert_phase(Phase::Running {
 			asked,
 			runs: Runs {

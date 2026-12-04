@@ -1,6 +1,8 @@
 //! The bot's own ACP adapter, run as `rooms-bot adapter <plug>`. It speaks
 //! the one ACP profile the bot speaks on its standard input and output, and
-//! runs one harness through the plug named: `pi` runs Pi. Any ACP client can start it.
+//! runs one harness through the plug named: `pi` runs Pi. The bot starts
+//! one for each conversation's thread, and any client of the profile can
+//! start one too.
 //!
 //! Options set what the run may do: `--permission full` or `safe` (the
 //! default), `--extensions installed` or `none` (the default), and
@@ -11,6 +13,8 @@ mod agent;
 mod io;
 pub mod pi;
 mod plug;
+#[cfg(test)]
+pub mod replay;
 
 use super::{
 	Error,

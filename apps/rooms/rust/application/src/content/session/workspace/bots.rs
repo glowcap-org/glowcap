@@ -1,5 +1,5 @@
 //! Bots this person operates. Each row holds one bot's operator link as its
-//! own reference. The link reaches a share the bot's session hosts,
+//! own reference (ADR-0078). The link reaches a share the bot's session hosts,
 //! so the page reads it back from storage and follows it without dialing the
 //! bot first, and a bot that is offline still lists and can be forgotten.
 use super::{FieldKey, Id, Intent, InvalidIntent, custody};

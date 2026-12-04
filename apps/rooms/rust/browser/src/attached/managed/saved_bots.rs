@@ -1,5 +1,5 @@
-//! Save and release the operator link of a bot this person operates.
-//! One acquisition commits the held link and its row together.
+//! Save and release the operator link of a bot this person operates
+//! (ADR-0078). One acquisition commits the held link and its row together.
 //! The page reads a saved link back with `custodyRecipe` and follows it, so
 //! nothing here dials the bot after the save.
 use super::*;

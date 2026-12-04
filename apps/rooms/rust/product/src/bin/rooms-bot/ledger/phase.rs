@@ -3,9 +3,10 @@
 //! (`../ledger.rs`) owns the document and every change to it, and these are
 //! the values it stores.
 use crate::bot::{
-	classify::{Seq, Trigger},
+	classify::{Asker, Seq, Trigger},
 	rooms::{Base, ConversationId, Cursor, Kind},
 };
+use rooms_application::room::line_ref::LineRef;
 use serde::{Deserialize, Serialize};
 
 /// A turn's own number. Numbers are never reused.
@@ -19,6 +20,24 @@ pub struct Asked {
 	pub conversation: ConversationId,
 	pub kind: Kind,
 	pub triggers: Vec<Trigger>,
+}
+impl Asked {
+	/// A room seat can continue its own ask. A direct peer continues it on
+	/// the exact route that admitted the original line.
+	pub fn asked_by(&self, asker: Asker<'_>) -> bool {
+		self.triggers
+			.iter()
+			.any(|asking| asking.asker().matches(self.kind, asker))
+	}
+
+	/// The references to the lines the turn answers, in the order they were
+	/// said. A line the session did not number for both sides has none.
+	pub fn lines(&self) -> Vec<LineRef> {
+		self.triggers
+			.iter()
+			.filter_map(|trigger| trigger.said.clone())
+			.collect()
+	}
 }
 
 /// Where a running turn's current harness run stands.
@@ -82,6 +101,19 @@ impl Attempt {
 	/// its receipt.
 	pub fn is_sent(&self) -> bool {
 		!matches!(self, Self::Unsent)
+	}
+
+	/// Whether a send standing here may move to `next`: a base, once recorded
+	/// for an operation, never changes, and a line settled without being kept
+	/// never goes back to being sent.
+	pub fn reaches(&self, next: &Self) -> bool {
+		match (self, next) {
+			(Self::Unsent, Self::Sent { .. }) => true,
+			(Self::Sent { .. }, Self::Sent { .. } | Self::Committed { .. } | Self::Releasing { .. })
+			| (Self::Committed { .. }, Self::Committed { .. } | Self::Releasing { .. })
+			| (Self::Releasing { .. }, Self::Releasing { .. }) => self.base() == next.base(),
+			_ => false,
+		}
 	}
 
 	/// The base a line was sent at, once it was sent.

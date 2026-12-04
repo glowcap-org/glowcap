@@ -20,11 +20,13 @@ async fn a_replaced_line_the_old_access_holds_is_left_in_the_ledger_by_its_look(
 	let mut ledger = Ledger::start(&store, Cursor::start()).unwrap();
 	let conversation = ConversationId::new("c1");
 	let trigger = Trigger {
+		thread: Default::default(),
 		opening_until: None,
 		scope: None,
 		seq: Seq(1),
 		event: Cursor::new("e1".to_owned()).unwrap(),
 		line: "l1".into(),
+		said: None,
 		from: None,
 		text: "asked".into(),
 		files: Vec::new(),
@@ -49,6 +51,7 @@ async fn a_replaced_line_the_old_access_holds_is_left_in_the_ledger_by_its_look(
 		base: Base(0),
 		conversation,
 		text: "text".into(),
+		does: crate::bot::rooms::Does::plain(),
 	};
 	ledger.part_replaced(&store, id, line.clone()).unwrap();
 	let (_stop, shutdown) = watch::channel(false);

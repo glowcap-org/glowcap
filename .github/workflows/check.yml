@@ -260,6 +260,9 @@ jobs:
       - name: Check the Rooms bot on macOS
         run: cargo check --locked --manifest-path apps/rooms/rust/Cargo.toml -p rooms-product --bin rooms-bot
 
+      - name: Typecheck the Rooms bot unit tests on macOS
+        run: cargo check --locked --manifest-path apps/rooms/rust/Cargo.toml -p rooms-product --features test-support --profile test --bin rooms-bot
+
       - name: Check host-side infrastructure on macOS
         run: zig build infrastructure-check --test-timeout 30s --summary all
 

@@ -1,7 +1,9 @@
 //! The instructions delivered to a harness and the facts of this turn.
 use crate::bot::{
 	actions::MAX_ACTIONS_PER_TURN,
+	background::MAX_RUNNING,
 	config::Config,
+	harness::Permission,
 	reply::{MAX_PARTS, NO_REPLY},
 	rooms::{ConversationId, Kind},
 };
@@ -38,6 +40,18 @@ pub fn system(facts: &Facts<'_>) -> String {
 	} else {
 		"      This harness can post timed text reminders. It cannot run an agent task later.".to_owned()
 	};
+	// Only a bot with full permission starts a background command, so only
+	// its agent is shown the commands.
+	let background = match facts.config.permission {
+		Permission::Full => format!(
+			"\n{}\n",
+			include_str!("background.txt")
+				.trim_end()
+				.replace("{glowcap}", &glowcap)
+				.replace("{running}", &MAX_RUNNING.to_string())
+		),
+		Permission::Safe => String::new(),
+	};
 	let mut text = fill(
 		SYSTEM,
 		&[
@@ -50,6 +64,7 @@ pub fn system(facts: &Facts<'_>) -> String {
 			("conversation", conversation),
 			("glowcap", glowcap),
 			("scheduled_check_in", check_in),
+			("background", background),
 			(
 				"harness",
 				serde_json::Value::from(facts.config.harness.as_str()).to_string(),

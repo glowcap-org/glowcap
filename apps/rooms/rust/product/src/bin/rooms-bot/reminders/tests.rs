@@ -1,4 +1,6 @@
 use super::*;
+use crate::bot::store;
+use rooms_platform::storage::atomic;
 use rooms_testing::scratch::Scratch;
 
 fn create(root: &Path, scope: Scope, request: Request<'_>, at: u64) -> Result<Value, Error> {
@@ -114,7 +116,7 @@ fn cancelling_twice_spends_once_and_idle_terminal_ids_expire_after_seven_days() 
 fn malformed_zero_cadence_cannot_reach_the_timer() {
 	let root = Scratch::create("reminder-invalid");
 	create(&root, scope("a"), request("id"), now()).unwrap();
-	let file = root.join(DIRECTORY).join(FILE);
+	let file = root.join(Book::DIRECTORY).join(Book::FILE);
 	let mut book: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
 	book["rows"][0]["repeat"] = json!({"count":2,"every_seconds":0});
 	std::fs::write(file, serde_json::to_vec(&book).unwrap()).unwrap();
@@ -128,7 +130,7 @@ fn a_reminder_transaction_cannot_remove_a_live_serve_staging_file() {
 	let (staged, _handle) = atomic::staged(store.root(), "turns.json").unwrap();
 	create(store.root(), scope("here"), request("fresh"), now()).unwrap();
 	assert!(staged.is_file(), "the reminder lease swept a staged turn ledger");
-	assert!(store.root().join(DIRECTORY).join(FILE).is_file());
+	assert!(store.root().join(Book::DIRECTORY).join(Book::FILE).is_file());
 }
 
 #[test]

@@ -141,6 +141,17 @@ review needs that review before its first step.
     choose one name that says a linked library, rename every use in one breaking change
     with its changelog entry, and add no new use of the old word before then
     ([plan to plan](planning/plan-to-plan.md)).
+14. **Agent lines in Rooms.** A Rooms bot shows a typing notice and then
+    finished lines, and nothing reaches its harness while it works. A line
+    will link a live object that every reader follows, so an agent's turn
+    streams in the line and opens into a modal. Steering, Stop, answers,
+    and settings are lines in the agent's thread, and approvals are the
+    operator's.
+    [ADR-0077](decisions/adr/ADR-0077-agent-lines.md) is the design, and the
+    [agent lines plan](planning/rooms-agent-lines.md) holds the steps. The
+    [agent threads plan](planning/rooms-agent-threads.md) makes a bot
+    conversation's dialog the agent's thread, with a composer and the
+    harness's own commands, through the Agent Client Protocol.
 
 The [Loam guide](loam.md) covers the Loam foundation, its managed access
 module, and persistence research. The C/Rust and browser fixed-resource
@@ -198,14 +209,6 @@ None of them needs a plan until the decision is made.
   Node-API addon that serves Bun and Node, and Deno leaves the toolchain.
   Nothing moves before the record is accepted. The pinned Deno release stays
   the environment of record until then
-  ([plan to plan](planning/plan-to-plan.md)).
-- **Agent lines in Rooms.** A Rooms bot shows a typing notice and then
-  finished lines, and nothing reaches its harness while it works.
-  [ADR-0077](decisions/adr/ADR-0077-proposed-agent-lines.md) is the proposed
-  record: a line can link a live object that Rooms follows as a typed copy
-  of its host's state. A transcript is the general kind, an agent's turn is
-  a transcript, and every control is a reference a share includes. Nothing
-  moves before the record is accepted
   ([plan to plan](planning/plan-to-plan.md)).
 - **A2A facade.** Deferred by
   [ADR-0032](decisions/adr/ADR-0032-cli-and-product-boundaries.md). A

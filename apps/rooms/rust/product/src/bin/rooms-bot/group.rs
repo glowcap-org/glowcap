@@ -107,6 +107,10 @@ pub struct Verb {
 /// Whether a recorded verb process is still running, as far as the reader can
 /// tell.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(
+	not(target_os = "linux"),
+	expect(dead_code, reason = "only Linux can establish that a recorded verb is alive or gone")
+)]
 pub enum Presence {
 	/// The process runs.
 	Alive,
@@ -188,6 +192,12 @@ fn pid(raw: u32) -> Result<Pid, Error> {
 		.filter(|raw| *raw > 1)
 		.map(Pid::from_raw)
 		.ok_or_else(|| Error::state("groups", "a process group id out of range"))
+}
+
+/// End the group `leader` leads, for a group no record names. The leader
+/// must not be reaped yet, so its number still names its group.
+pub fn end_unrecorded(leader: u32) -> Result<(), Error> {
+	kill(pid(leader)?).map_err(signal_error)
 }
 
 /// End every process in the group. A group with no members is already ended.

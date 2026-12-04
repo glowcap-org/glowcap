@@ -1,14 +1,23 @@
-# Agent Client Protocol reference
+# Agent Client Protocol
 
-Rooms pins these upstream files for its agent adapter work. The schema is
-ACP v2.0.0-beta.4. The two proposals are pinned separately so Rooms can
-review their behavior and adoption independently of the schema release.
+These files are copied unchanged from the
+[Agent Client Protocol](https://github.com/agentclientprotocol/agent-client-protocol)
+repository. The [ACP manifest](../../docs/rooms/acp-conformance.md) holds a
+Rooms bot to them.
 
-| File | Upstream source |
+- `schema/v2/schema.json` is the protocol's schema for version 2, from a
+  tagged release.
+- Each file in `proposals/` is the text of one proposal from a commit of its
+  pull request. The file's name is the proposal's row in the manifest, which
+  links the pull request.
+
+| File | Commit |
 | --- | --- |
-| `schema/v2/schema.json` | [Schema release](https://github.com/agentclientprotocol/agent-client-protocol/blob/840484ff59b3deb1314d1a74e351cd16ef052b30/schema/v2/schema.json) |
-| `proposals/error-classification.mdx` | [Error classification proposal](https://github.com/agentclientprotocol/agent-client-protocol/blob/4d5301a1a7b6e1a9d977a41b7ae08bc9a42462e0/docs/rfds/error-classification.mdx) |
-| `proposals/prompt-delivery.mdx` | [Prompt delivery proposal](https://github.com/agentclientprotocol/agent-client-protocol/blob/0ecd247b7379b3efd1c127a6b4897ef4ba71a200/docs/rfds/v2/prompt-delivery.mdx) |
+| `schema/v2/schema.json` | `840484ff59b3deb1314d1a74e351cd16ef052b30` |
+| `proposals/error-classification.mdx` | `4d5301a1a7b6e1a9d977a41b7ae08bc9a42462e0` |
+| `proposals/prompt-delivery.mdx` | `0ecd247b7379b3efd1c127a6b4897ef4ba71a200` |
 
-Keep each copy byte-for-byte with its linked source. The copied files are
+To move a file, copy it from a newer commit, update its commit here, run
+`zig build source-check`, and review each row the check names.
+`source-check` holds this table to the files beside it. The files are
 Apache-2.0, as `LICENSE-THIRD-PARTY` records.

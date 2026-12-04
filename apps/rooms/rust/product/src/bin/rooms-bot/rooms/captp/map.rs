@@ -3,10 +3,13 @@
 //! bot does next.
 use super::{dial::Failure, names::Names};
 use crate::bot::rooms::{
-	ActionSettled, Batch, Body, Change, ConversationId, Cursor, Handback, Incoming, Kind, Line, Outcome, RoomsError,
-	RoomsErrorKind, Sender, Standing,
+	ActionSettled, Batch, Body, Change, ConversationId, Cursor, Does, Handback, Incoming, Kind, Line, Outcome,
+	Outgoing, RoomsError, RoomsErrorKind, Sender, Standing,
 };
-use rooms_application::{failure::Retry, room::inbox::ROOM};
+use rooms_application::{
+	failure::Retry,
+	room::{inbox::ROOM, line_ref::LineRef},
+};
 use rooms_services::session::attached::{self, EffectStatus, Release};
 
 fn error(kind: RoomsErrorKind, cause: impl ToString) -> RoomsError {
@@ -27,6 +30,11 @@ pub enum Ask {
 	Holder,
 }
 
+/// What a fetch by a bot whose access cannot open files says, with the remedy.
+/// The view refuses it before asking the session.
+const CANNOT_OPEN_FILES: &str =
+	"this bot's session access cannot open files. Issue its link again with --allow=readFile";
+
 /// What each way a view call fails means for the next step. A refused,
 /// invalid, or oversized request will not improve by repeating it. A peer
 /// that answered with a failure is refused for a send and retried for a read,
@@ -42,8 +50,8 @@ pub enum Ask {
 /// again.
 pub fn failure(cause: attached::Error, ask: Ask) -> RoomsError {
 	use attached::Error::{
-		Budget, Conflict, Exists, Forfeited, Input, Io, Malformed, Paused, Peer, Refused, Revoked, Stale, Uncertain,
-		Unkeepable, Unkept, Unopened, Unreachable,
+		Budget, CannotOpenFiles, Conflict, Exists, Forfeited, Input, Io, Malformed, Paused, Peer, Refused, Revoked,
+		Stale, Uncertain, Unkeepable, Unkept, Unopened, Unreachable,
 	};
 	// Keeping a committed result can fail because the access changed. Apply
 	// its access state and retry advice without treating the post as unsent.
@@ -63,11 +71,19 @@ pub fn failure(cause: attached::Error, ask: Ask) -> RoomsError {
 	let reason = held.unwrap_or(&cause);
 	let kind = match (reason, ask) {
 		(Refused, _) => RoomsErrorKind::Denied,
-		(attached::Error::CannotOpenFiles, _) => RoomsErrorKind::Refused,
 		(Paused, _) => RoomsErrorKind::Paused,
 		(Revoked, _) => RoomsErrorKind::Revoked,
 		_ if held.is_some() => RoomsErrorKind::Unreachable,
-		(Input(_) | Unkeepable { .. } | Budget | Unkept { .. } | Unopened { .. } | Forfeited { .. }, _)
+		(
+			Input(_)
+			| Unkeepable { .. }
+			| Budget
+			| CannotOpenFiles
+			| Unkept { .. }
+			| Unopened { .. }
+			| Forfeited { .. },
+			_,
+		)
 		| (Exists(_), Ask::Holder) => RoomsErrorKind::Refused,
 		(Exists(_), _) => RoomsErrorKind::Exists,
 		(Peer(peer), Ask::Send) if !send_waits(peer) => RoomsErrorKind::Refused,
@@ -79,11 +95,20 @@ pub fn failure(cause: attached::Error, ask: Ask) -> RoomsError {
 			RoomsErrorKind::Unreachable
 		}
 	};
+	// The view's own words fit any holder, and a bot's turn names its remedy.
+	let message = match &cause {
+		CannotOpenFiles => CANNOT_OPEN_FILES.to_owned(),
+		cause => cause.to_string(),
+	};
 	RoomsError {
 		retry_after: advised(reason),
 		refused_before_dispatch: matches!(&cause, Peer(peer)
 			if matches!(peer, attached::ClientError::Unsent(_)) || peer.admission_refusal().is_some()),
-		..error(kind, cause)
+		code: match reason {
+			Peer(peer) => peer.failure_code(),
+			_ => None,
+		},
+		..error(kind, message)
 	}
 }
 
@@ -207,10 +232,23 @@ pub fn observed(cause: attached::Error) -> Result<Outcome, RoomsError> {
 	}
 }
 
-/// Whether one activity event is the echo of `operation` in `conversation`.
-pub fn echoes(event: &attached::Event, conversation: &str, operation: &str) -> bool {
-	event.conversation.id == conversation
-		&& matches!(&event.notice, attached::Notice::Line(line) if line.operation.as_deref() == Some(operation))
+/// Whether one activity event is the echo of `sent`. Activity names a say by
+/// its operation. It names an edit by its line alone, and only the line's
+/// poster can edit it, so the echo of a rewrite is the event that shows its
+/// line holding its text.
+pub fn echoes(event: &attached::Event, sent: &Outgoing<'_>) -> bool {
+	let attached::Notice::Line(line) = &event.notice else {
+		return false;
+	};
+	event.conversation.id == sent.conversation.as_str()
+		&& match sent.does {
+			Does::Say { .. } => line.operation.as_deref() == Some(sent.operation),
+			Does::Rewrite { line: number } => {
+				line.id == Some(*number)
+					&& line.text == sent.text
+					&& matches!(line.change, attached::Change::Said | attached::Change::Edited)
+			}
+		}
 }
 
 fn kind(kind: attached::Kind) -> Kind {
@@ -244,6 +282,31 @@ fn cursor_of(raw: String) -> Result<Cursor, RoomsError> {
 	})
 }
 
+/// The reference to a line the session numbered for both sides, or none for
+/// a line it did not. A room line is named by the room's id and its sender's
+/// nickname. A direct line is named by its author's number, and the author is
+/// this member or the one peer the conversation is with. A sender the
+/// workspace holds no nickname for leaves the line unreferenced, and no id is
+/// ever guessed.
+fn said(conversation: &str, line: &attached::Line, names: &Names) -> Option<LineRef> {
+	let (id, from) = match line.shared? {
+		attached::Shared::Room { id, author } => {
+			return LineRef::new(id, line.from.as_deref()?, line.at)
+				.ok()
+				.map(|said| said.with_author(author));
+		}
+		attached::Shared::Direct {
+			author: attached::Author::Own,
+			number,
+		} => (number, names.own(conversation)?),
+		attached::Shared::Direct {
+			author: attached::Author::Peer,
+			number,
+		} => (number, names.peer(conversation)?),
+	};
+	LineRef::new(id, from, line.at).ok()
+}
+
 fn incoming(
 	event: attached::Event,
 	names: &Names,
@@ -261,8 +324,9 @@ fn incoming(
 	// A line the session does not number is a notice, not a member's line.
 	let body = match notice {
 		attached::Notice::Line(line) => match line.id {
-			Some(id) => Body::Line(Line {
+			Some(id) => Body::Line(Box::new(Line {
 				id: id.to_string(),
+				said: said(&conversation.id, &line, names),
 				sender: if conversation.kind == attached::Kind::Direct && line.from.is_none() {
 					scopes.get(cursor.as_str()).cloned().unwrap_or(Sender::System)
 				} else if conversation.kind == attached::Kind::Direct
@@ -281,10 +345,12 @@ fn incoming(
 						Change::Revised
 					}
 				},
+				place: line.place,
+				act: line.act,
 				text: line.text,
 				files: attachments,
 				mentions,
-			}),
+			})),
 			None => Body::Other,
 		},
 		attached::Notice::Other(_) => Body::Other,
@@ -411,6 +477,20 @@ mod tests {
 		// The view reads a missed deadline as a lost connection, never as a peer's answer.
 		let timeout = attached::Error::Unreachable(attached::ClientError::Timeout("asking"));
 		assert_eq!(failure(timeout, Ask::Holder).kind, RoomsErrorKind::Unreachable);
+	}
+
+	/// A bot whose access lacks `readFile` reads no file, and its turn says
+	/// how to issue an access that can. No wait clears it, so it is refused.
+	#[test]
+	fn a_bot_that_cannot_open_files_is_refused_with_the_remedy() {
+		for ask in [Ask::Read, Ask::Send, Ask::Holder] {
+			let mapped = failure(attached::Error::CannotOpenFiles, ask);
+			assert_eq!(mapped.kind, RoomsErrorKind::Refused);
+			assert_eq!(mapped.message, CANNOT_OPEN_FILES);
+			assert!(mapped.message.contains("--allow=readFile"));
+			assert!(!mapped.refused_before_dispatch && mapped.retry_after.is_none());
+		}
+		assert!(attached::Error::CannotOpenFiles.refuses_keeping());
 	}
 
 	#[test]

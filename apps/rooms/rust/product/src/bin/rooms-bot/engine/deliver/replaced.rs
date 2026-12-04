@@ -65,14 +65,15 @@ async fn step<R: Rooms>(
 ) -> Option<Duration> {
 	let outgoing = Outgoing {
 		conversation: &line.conversation,
-		text: &line.text,
 		operation: &line.operation,
+		text: &line.text,
+		does: &line.does,
 	};
 	let said = |what: &str| env.store.log(&format!("operation {} {what}", line.operation));
 	let stepped = match receipt::look(env, &outgoing, line.base).await {
 		Look::Seen(Outcome::Pending) => Stepped::Wait(wait.next()),
 		Look::Seen(Outcome::Committed) => match within(SEND_DEADLINE, env.rooms.keep(&outgoing, line.base)).await {
-			Ok(()) => {
+			Ok(_) => {
 				said(LINE_KEPT);
 				Stepped::Spent(Spent::Settled)
 			}

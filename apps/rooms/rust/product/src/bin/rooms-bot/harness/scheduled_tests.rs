@@ -11,6 +11,7 @@ fn scheduled_adapters_start_tool_free_without_resuming_a_full_permission_convers
 		state: Path::new("/harness-state"),
 		model: Some("test-model"),
 		permission: Permission::Full,
+		extensions: Extensions::None,
 	};
 	for (name, requirements) in [
 		(
@@ -45,7 +46,7 @@ fn scheduled_adapters_start_tool_free_without_resuming_a_full_permission_convers
 		let invocation = harness.scheduled().unwrap().scheduled_invocation(&turn);
 		assert!(invocation.prepare.is_empty());
 		assert!(invocation.resume.is_none());
-		assert_eq!(invocation.stdin.as_deref(), Some(turn.prompt));
+		assert!(matches!(&invocation.stdin, Stdin::Prompt(prompt) if prompt == turn.prompt));
 		let args = words(&invocation);
 		assert!(
 			requirements.iter().all(|flag| args.iter().any(|arg| arg == flag)),

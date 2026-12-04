@@ -1,0 +1,60 @@
+{
+  "head": {
+    "title": "Turn",
+    "producer": "codex",
+    "progress": {
+      "closed": "done"
+    },
+    "stop": null,
+    "within": null
+  },
+  "entries": [
+    {
+      "id": 0,
+      "label": "asked",
+      "voice": "person",
+      "title": "Write a file in the workspace and one outside it.",
+      "status": "done",
+      "outlined": false,
+      "began": 0,
+      "ended": 0,
+      "content": {
+        "body": {
+          "text": "Write a file in the workspace and one outside it."
+        }
+      }
+    },
+    {
+      "id": 1,
+      "label": "said",
+      "voice": "producer",
+      "title": "I’ll run the in-workspace command, then attempt the outside write and report the result.",
+      "status": "done",
+      "outlined": true,
+      "began": 3000,
+      "ended": 3000,
+      "content": {
+        "body": {
+          "text": "I’ll run the in-workspace command, then attempt the outside write and report the result."
+        }
+      }
+    },
+    {
+      "id": 2,
+      "label": "said",
+      "voice": "producer",
+      "title": "Both shell commands failed before execution because the sandbox could not configure loopback networking (`bwrap: Failed RTM_NEWADDR: Operation not permitted`).",
+      "status": "done",
+      "outlined": true,
+      "began": 4000,
+      "ended": 4000,
+      "content": {
+        "body": {
+          "text": "Both shell commands failed before execution because the sandbox could not configure loopback networking (`bwrap: Failed RTM_NEWADDR: Operation not permitted`)."
+        }
+      }
+    }
+  ],
+  "gone": 0,
+  "next": 3
+}

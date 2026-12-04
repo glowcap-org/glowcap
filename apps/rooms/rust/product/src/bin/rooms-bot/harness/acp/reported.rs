@@ -1,0 +1,151 @@
+//! What an adapter reports of its thread rather than of a turn: its settings,
+//! the commands it offers, and how much of its context it uses, as changes
+//! to the thread the bot hosts. An item the bot cannot read is skipped, as the protocol skips one its own
+//! reader cannot, and the thread refuses a list past its bounds whole.
+//!
+//! A reader changes a setting through `session/set_config_option`, whose
+//! answer names every setting as it then stands. An adapter that refuses
+//! the change leaves the settings as they were.
+use super::{
+	super::{Signal, lines::str_at},
+	rpc::Refusal,
+	run::Requests,
+};
+use rooms_application::agents::thread::{
+	Change, Choice, Command, Context, Set, SetValue, Setting, Value as SettingValue,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+/// The most setting changes that wait for the adapter's answer. A change past
+/// it is refused before it is asked.
+const MAX_CHANGING: usize = 8;
+
+/// The setting changes asked of the adapter that wait for its answer, by
+/// request id.
+#[derive(Default)]
+pub(super) struct Changing(BTreeSet<u64>);
+
+impl Changing {
+	/// The line that asks the adapter to change a setting of `session`, with
+	/// its request id, or none while [`MAX_CHANGING`] wait. The change is
+	/// tagged with its kind.
+	pub(super) fn ask(&mut self, requests: &mut Requests, session: &str, set: &Set) -> Option<(u64, String)> {
+		if self.0.len() == MAX_CHANGING {
+			return None;
+		}
+		let (tag, value) = match &set.value {
+			SetValue::Choice(value) => ("id", json!(value)),
+			SetValue::Toggle(on) => ("boolean", json!(on)),
+		};
+		let params = json!({"sessionId": session, "configId": set.id, "value": value, "type": tag});
+		let (id, line) = requests.line("session/set_config_option", params);
+		self.0.insert(id);
+		Some((id, line))
+	}
+
+	/// Whether `id` answers a change: the settings a made change names, then
+	/// the answer itself.
+	pub(super) fn answered(&mut self, id: u64, outcome: &Result<Value, Refusal>) -> Option<Vec<Signal>> {
+		if !self.0.remove(&id) {
+			return None;
+		}
+		let settings = outcome.as_ref().ok().and_then(settings);
+		let mut signals: Vec<_> = settings.into_iter().map(Signal::Thread).collect();
+		signals.push(Signal::SetAnswer {
+			request: id,
+			outcome: outcome.as_ref().map(|_| ()).map_err(|refusal| refusal.message.clone()),
+		});
+		Some(signals)
+	}
+}
+
+#[cfg(test)]
+mod tests;
+
+/// The change a `session/update` makes to the thread, or none when it is
+/// about the turn. An item the thread would not hold is skipped, as one this
+/// cannot read is, so one long description hides only its own command.
+pub(super) fn update(params: &Value) -> Option<Change> {
+	let update = params.get("update")?;
+	match str_at(update, "/sessionUpdate")? {
+		"config_option_update" => settings(update),
+		"available_commands_update" => {
+			let offered = update.get("availableCommands")?.as_array()?;
+			Some(Change::Commands(
+				offered
+					.iter()
+					.filter_map(command)
+					.filter(|command| command.check().is_ok())
+					.collect(),
+			))
+		}
+		"usage_update" => Some(Change::Context(Context {
+			used: update.get("used")?.as_u64()?,
+			size: update.get("size")?.as_u64()?,
+		})),
+		_ => None,
+	}
+}
+
+/// The settings an answer that carries `configOptions` names: one that
+/// opens a session or one that changes a setting.
+pub(super) fn settings(answer: &Value) -> Option<Change> {
+	let options = answer.get("configOptions")?.as_array()?;
+	Some(Change::Settings(
+		options
+			.iter()
+			.filter_map(setting)
+			.filter(|setting| setting.check().is_ok())
+			.collect(),
+	))
+}
+
+fn setting(option: &Value) -> Option<Setting> {
+	let value = match str_at(option, "/type")? {
+		"boolean" => SettingValue::Toggle(option.get("currentValue")?.as_bool()?),
+		"select" => {
+			let mut choices = Vec::new();
+			for value in option.get("options")?.as_array()? {
+				match value.get("options").and_then(Value::as_array) {
+					Some(grouped) => {
+						let group = str_at(value, "/name")?;
+						choices.extend(grouped.iter().filter_map(|value| choice(value, Some(group))));
+					}
+					None => choices.extend(choice(value, None)),
+				}
+			}
+			SettingValue::Choice {
+				current: str_at(option, "/currentValue")?.to_owned(),
+				choices,
+			}
+		}
+		_ => return None,
+	};
+	Some(Setting {
+		id: str_at(option, "/configId")?.to_owned(),
+		name: str_at(option, "/name")?.to_owned(),
+		value,
+	})
+}
+
+fn choice(value: &Value, group: Option<&str>) -> Option<Choice> {
+	Some(Choice {
+		value: str_at(value, "/value")?.to_owned(),
+		name: str_at(value, "/name")?.to_owned(),
+		group: group.map(str::to_owned),
+	})
+}
+
+/// One command. A kind other than `command` is one the pinned version does
+/// not define, so it is left out.
+fn command(offered: &Value) -> Option<Command> {
+	if str_at(offered, "/type").is_some_and(|tag| tag != "command") {
+		return None;
+	}
+	Some(Command {
+		name: str_at(offered, "/name")?.to_owned(),
+		description: str_at(offered, "/description")?.to_owned(),
+		hint: str_at(offered, "/input/hint").map(str::to_owned),
+	})
+}

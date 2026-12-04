@@ -1,5 +1,5 @@
 //! The bot kind: the turns one bot has open, which its operator follows
-//! through one link to reach each turn's operator share. It holds the
+//! through one link to reach each turn at operate (ADR-0078). It holds the
 //! bot's name and links each open turn's transcript, oldest first. A turn
 //! leaves the list when it closes, and the list ends with the bot's
 //! process. The bot itself holds no control: what a reader may do lives in

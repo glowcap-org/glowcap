@@ -5,18 +5,40 @@
 //! nor repeats them.
 use super::{
 	Env, Loop, Read,
+	acts::Heard,
 	lanes::{Lanes, Queued},
+	steer::{Steers, Told},
 };
 use crate::bot::{
-	classify::{self, Class, ContextLine},
+	classify::{self, Class, ContextLine, Seq, Trigger},
 	context,
 	error::Error,
 	gate::{Decision, Gate},
+	inbox::{self, Fetched},
 	ledger::{Asked, Ledger, TurnId},
 	rooms::{Batch, ConversationId, Rooms},
-	store::Store,
+	store::{self, Store},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	time::Duration,
+};
+use tokio::time::Instant;
+
+/// How long a line's files may take to save before the working turn is told
+/// the line, a share of which the fetch spends (`inbox::fetch_ends`).
+const STEER_FETCH: Duration = Duration::from_secs(40);
+
+/// The files of the lines that steer a working turn, saved and waiting to
+/// be told with their line, by the line's number.
+type Saved = BTreeMap<Seq, Vec<Fetched>>;
+
+/// A line that would steer the working turn `turn` once its files are saved.
+pub struct Wanted {
+	conversation: ConversationId,
+	turn: TurnId,
+	trigger: Trigger,
+}
 
 pub fn take<R: Rooms>(state: &mut Loop<'_, R>, batch: Batch) {
 	let env = state.env;
@@ -38,7 +60,8 @@ pub fn take<R: Rooms>(state: &mut Loop<'_, R>, batch: Batch) {
 		}
 		let covered = env.ledger.borrow().covers(&event.cursor);
 		if !covered {
-			match classify::classify(event, this) {
+			let own = env.thread_words().get(&event.conversation);
+			match classify::classify(event, this, own) {
 				Class::Ignore => {}
 				Class::Malformed(reason) => env
 					.store
@@ -46,16 +69,24 @@ pub fn take<R: Rooms>(state: &mut Loop<'_, R>, batch: Batch) {
 				Class::Context(line) => {
 					heard.insert(event.conversation.clone());
 					let scope = match &event.body {
-						crate::bot::rooms::Body::Line(crate::bot::rooms::Line {
-							sender:
-								crate::bot::rooms::Sender::DirectPeer(scope)
-								| crate::bot::rooms::Sender::OpeningPeer(scope, _),
-							..
-						}) => Some(scope),
-						_ => None,
+						crate::bot::rooms::Body::Line(line) => match &line.sender {
+							crate::bot::rooms::Sender::DirectPeer(scope)
+							| crate::bot::rooms::Sender::OpeningPeer(scope, _) => Some(scope),
+							_ => None,
+						},
+						crate::bot::rooms::Body::Other => None,
 					};
 					let stem = crate::bot::store::data_stem(&event.conversation, scope);
 					context.entry(stem).or_default().push(line);
+				}
+				Class::Act(line) => {
+					let heard = Heard {
+						conversation: event.conversation.clone(),
+						line,
+					};
+					if !env.acts.hear(heard) {
+						env.store.log("an act was dropped: too many wait to be taken");
+					}
 				}
 				Class::Trigger(trigger) => {
 					heard.insert(event.conversation.clone());
@@ -108,14 +139,7 @@ fn keep_context<R: Rooms>(
 	mut context: BTreeMap<String, Vec<ContextLine>>,
 ) {
 	let env = state.env;
-	// A conversation whose triggers wait for room in the ledger is as open
-	// as one with a turn, so the bound never lets it go.
-	let mut open = env.ledger.borrow().open_conversations();
-	open.extend(state.lanes.waiting_conversations().cloned());
-	let noted = env
-		.conversations
-		.borrow_mut()
-		.heard(env.store, &mut env.harness_sessions.borrow_mut(), &open, heard);
+	let noted = state.hear(&env.ledger.borrow(), heard);
 	if let Err(error) = noted {
 		// tolerant: until the bound holds again, these lines are not kept as
 		// context, so no conversation's state grows past it. The next batch
@@ -133,17 +157,52 @@ fn keep_context<R: Rooms>(
 	}
 }
 
-/// Apply each decision in event order. A paid request joins the newest
-/// unstarted turn with room. A refusal either opens a separate delivery or
-/// moves past an event already covered by this window's notice.
-pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
-	hold(
-		&mut state.lanes,
-		&mut state.env.ledger.borrow_mut(),
-		state.env.store,
-		&mut state.gate,
-		&mut state.unsent,
-	)
+/// Apply each decision in event order. A paid request is said to the
+/// conversation's working turn when its asker sent it and nothing waits
+/// behind that turn, and otherwise joins the newest unstarted turn with room.
+/// A refusal either opens a separate delivery or moves past an event already
+/// covered by this window's notice.
+pub async fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
+	let mut saved = Saved::new();
+	loop {
+		let wanted = hold(
+			&mut state.lanes,
+			&mut state.env.ledger.borrow_mut(),
+			state.env.store,
+			&mut state.gate,
+			&state.env.steers,
+			(&mut state.unsent, &saved),
+		)?;
+		let Some(wanted) = wanted else {
+			return Ok(());
+		};
+		let fetched = save(state.env, &wanted).await;
+		saved.insert(wanted.trigger.seq, fetched);
+	}
+}
+
+/// Save the files of the line `wanted` names in the working directory of the
+/// turn it would steer, and say what became of each. They go beside what the
+/// turn's inbox holds, and a failure to save one is told with the line.
+async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted) -> Vec<Fetched> {
+	let stem = store::data_stem(&wanted.conversation, env.ledger.borrow().scope(wanted.turn));
+	let ends = inbox::fetch_ends(Instant::now() + STEER_FETCH);
+	let fetched = match env.store.workdir(&stem) {
+		Ok(workdir) => {
+			let triggers = std::slice::from_ref(&wanted.trigger);
+			inbox::fetch_more((env.rooms, env.store), &workdir, wanted.turn, triggers, ends).await
+		}
+		Err(error) => {
+			let reason = format!("the working directory could not be made: {error}");
+			return wanted
+				.trigger
+				.files
+				.iter()
+				.map(|_| Fetched::Skipped(reason.clone()))
+				.collect();
+		}
+	};
+	fetched.into_iter().next().unwrap_or_default()
 }
 
 fn hold(
@@ -151,14 +210,34 @@ fn hold(
 	ledger: &mut Ledger,
 	store: &Store,
 	gate: &mut Gate,
-	sends: &mut Vec<(TurnId, ConversationId, super::Stage)>,
-) -> Result<(), Error> {
+	steers: &Steers,
+	(sends, saved): (&mut Vec<(TurnId, ConversationId, super::Stage)>, &Saved),
+) -> Result<Option<Wanted>, Error> {
 	while let Some(unheld) = lanes.oldest_unheld() {
 		let trigger = unheld.trigger;
 		ledger.durable(store)?;
 		let conversation = unheld.conversation;
 		match gate.decide(store, &conversation, &trigger, ledger.cursor_seq())? {
 			Decision::Start => {
+				// A line that waits behind the working turn keeps its place, so
+				// what its sender says after it is never heard before it.
+				if unheld.newest.is_none() {
+					let told = (&trigger, saved.get(&trigger.seq).map(Vec::as_slice));
+					match steers.tell(ledger, store, &conversation, told)? {
+						Told::Yes => {
+							lanes.resolved(&conversation);
+							continue;
+						}
+						Told::Fetch(turn) => {
+							return Ok(Some(Wanted {
+								conversation,
+								turn,
+								trigger,
+							}));
+						}
+						Told::Not => {}
+					}
+				}
 				let id = match unheld.newest {
 					Some(id) if ledger.can_extend(id, &trigger) => {
 						ledger.extend(store, id, vec![trigger])?;
@@ -185,16 +264,16 @@ fn hold(
 					"hourly limit in {conversation}: skipped an addressed request; retry at {}",
 					crate::bot::stamp::rfc3339(until)
 				));
-				lanes.refused(&conversation);
+				lanes.resolved(&conversation);
 				sends.push((id, conversation, super::Stage::Notice));
 			}
 			Decision::Skip => {
 				ledger.advance(store, &trigger.event, trigger.seq.next())?;
-				lanes.refused(&conversation);
+				lanes.resolved(&conversation);
 			}
 		}
 	}
-	Ok(())
+	Ok(None)
 }
 
 #[cfg(test)]

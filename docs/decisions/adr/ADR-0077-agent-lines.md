@@ -1,16 +1,16 @@
 ---
 id: ADR-0077
-status: proposed
+status: accepted
 date: 2026-11-28
 tags: ["rooms", "capabilities", "browser", "session"]
 decision: "A line can link a live object that Rooms follows as a typed copy of its host's state. A transcript is the general kind, an agent's turn is a transcript, and every control is a reference a share includes."
 supersedes: []
 superseded_by: []
 amends: []
-amended_by: []
+amended_by: [ADR-0079]
 ---
 
-# ADR-0077 Proposed agent lines
+# ADR-0077 Agent lines
 
 ## Context
 
@@ -24,7 +24,7 @@ A Rooms bot runs the same harness and shows almost none of that. The bot
 reads the harness's output a line at a time and keeps the text, the harness's
 conversation id, and a failure. A tool use counts only as a sign of work.
 Readers see a typing notice and then finished lines. Nothing reaches the
-harness while it works, and a reset is a line whose text is a command.
+harness while it works, and nobody can run the harness's own commands.
 
 The harnesses do not impose this. Each one has a machine interface that
 carries structured events out and takes prompts, interruptions, and decisions
@@ -45,8 +45,8 @@ This is what a person meets.
 2. Inside that line, under its text, a small live region shows what the
    agent is doing: the step in progress and the few before it.
 3. The agent's answer streams into the line's text as it is written.
-4. When the agent asks a question, the asker sees the choices in the line
-   and answers there. Everyone else sees that the agent is waiting.
+4. When the agent asks a question, the line shows that it is waiting.
+   The asker opens the record to choose or write their answer.
 5. Opening the live region shows the whole transcript in a modal, live. A
    subagent or a running command opens from there in a modal of its own,
    and a command's modal is a terminal.
@@ -64,8 +64,8 @@ line that opened it. Motion stops when the reader asks for less.
 ## Terms
 
 These words have one meaning each in this record and in the code that
-follows from it. The first table belongs to Rooms. The second belongs to
-agents.
+follows from it. [ADR-0078](ADR-0078-agent-threads.md) defines the words
+that belong to agents.
 
 | Term | Meaning |
 | --- | --- |
@@ -83,16 +83,6 @@ agents.
 | Line view | A live object drawn inside its line in the log. |
 | Opened view | A live object drawn in a modal. |
 
-| Term | Meaning |
-| --- | --- |
-| Harness | The coding agent program a bot runs. |
-| Operator | The person who runs a bot and owns the machine it works on. |
-| Asker | The member whose line began a turn. |
-| Thread | The harness's memory of one Rooms conversation. Turns run in it one at a time. |
-| Turn | One run of the harness, from the asker's line until the harness is idle. Its record is a transcript. |
-| Agent line | A line that links a turn's transcript. |
-| Watch, steer, operate | The three shares a bot makes of a turn's transcript. |
-
 Three words stay with their existing owners. A card is a modal's frame in
 the page. Activity is the session's event journal. A session is a member's
 Rooms session, never a harness's.
@@ -101,7 +91,7 @@ A turn here is the harness's. An actor's turn in the core, the one
 [ADR-0058](ADR-0058-transactional-turn-sends.md) names, is a different
 thing, and text that holds both says "agent turn" for this one.
 
-## Proposed decision
+## Decision
 
 A line can link a live object. The session that hosts the object is its
 source, and every reader's session follows it as a copy. Rooms provides
@@ -115,6 +105,12 @@ Every control is a reference. A share includes the controls its host chose,
 and a reader draws a control only when its copy holds the reference. No
 part of this decides anything by who a member is.
 
+A reference issued for a control or child names that binding for its
+lifetime. Replacing or removing the binding retires its old references.
+A host binds a child before publishing the change that names it. If the
+child is absent or has a different kind, the issued reference stays inert.
+The reader also binds each action to the accepted display that offered it.
+
 ## Design rules
 
 The implementation is held to these, and each one has a proof under
@@ -126,7 +122,7 @@ The implementation is held to these, and each one has a proof under
 - **Every mutation is a change.** Each change carries the revision it
   produces. Trimming old content is a change like any other, so a copy is
   never different from its source in a way no message explains.
-- **No I/O in the model.** The source, the copy, each kind, and each harness
+- **No I/O in the model.** The source, the copy, each kind, and the ACP
   codec are deterministic. They take bytes, values, and the time as inputs
   and they open nothing. Processes, sockets, and clocks sit in drivers
   around them.
@@ -176,6 +172,12 @@ room states that it carries links in the same statement that says it
 carries previews and typing. A room that does not, such as one bridged to
 IRC, takes the plain line.
 
+A line may be posted before it has words, with links alone. Its poster's
+first words, by an edit or by a refile that gives it a caption or a file,
+are announced as said under the same id, and later changes are announced as
+edited or refiled. A reader that acts on what a line says acts on the said
+announcement once and ignores a line that has said nothing.
+
 This is the whole change to the room.
 
 ### Source and copy
@@ -185,9 +187,15 @@ with each change. A copy holds the state one share shows, and the revision
 it has reached.
 
 To follow, a session calls a share with an inbox and the depth it wants.
-The source answers with a snapshot at its revision and then sends each
-change in order. A copy applies a change only when it produces the next
-revision. A snapshot replaces the copy whole.
+The source answers with a snapshot at its revision and then sends steps. A
+step is one or more changes in order and the revision they produce. A copy
+applies a step only when it produces a later revision than the copy holds,
+and a step that does not apply retires the copy. A snapshot replaces the
+copy whole.
+
+A source sends a follower what its share shows of a change, so a change the
+share shows none of sends nothing. Followers of equal shares at equal depth
+receive the same step.
 
 Each follower has a bounded number of sends in flight. A follower past that
 bound gets no more changes. When its sends settle, the source sends it one
@@ -196,9 +204,9 @@ one past its own bound.
 
 A follower chooses its depth:
 
-- **Brief** is the object's head and its most recent entries. A line view
-  follows at this depth, so a room of readers costs the source a small
-  bounded send each.
+- **Brief** is what a line draws: the object's head and the few entries its
+  kind picks. A line view follows at this depth, so a room of readers costs
+  the source a small bounded send each.
 - **Whole** is everything the share shows, in bounded pages. An opened view
   follows at this depth.
 
@@ -215,9 +223,10 @@ laws hold for every kind, and one generic test checks them:
 ### Shares and controls
 
 A source is reached only through shares. A share is a link with two
-settings its host chose: a detail level the kind defines, and the control
-words it includes. The source projects its state for each share, so a
-reader cannot widen what it was given.
+settings its host chose: a detail level, outline or full, and the control
+words it includes. Each kind says what its outline holds. The source
+projects its state for each share, so a reader cannot widen what it was
+given.
 
 A control is a reference inside the state, marked with a control word. A
 share that does not include the word shows the state without the
@@ -249,12 +258,12 @@ withdraws it. Its names last as long as the session's process, so a live
 object does not survive its session's restart. The line that linked it
 does.
 
-### A share handed to one member
+### What a member tells the work
 
-A direct line hands a room or an archive to its peer. It hands a share the
-same way, with the kind word and the line it belongs to, and the receiving
-session attaches it to that line. This is how one reader of a line comes to
-hold more than the line carries.
+A member who asked the work stops it, answers it, or says more with a line
+in the agent's thread, not with a share of their own.
+[ADR-0079](ADR-0079-thread-lines.md) decides those lines and the acts they
+carry.
 
 ### Following, on the reader's side
 
@@ -279,14 +288,21 @@ by the link's kind word.
 A transcript is the record of work in progress. It has a head and an
 ordered list of entries.
 
-The head holds a title, the producer's name for itself, and a state. An
-open transcript is working or waiting on a person. A closed one says how it
-ended: done, stopped, failed, or lost. The head can hold two controls, one
-that says something to the producer and one that stops the work.
+The head holds a title, the producer's name for itself, and a state. An open
+transcript is working, waiting on a person, or idle while what it started and
+an entry links still runs. A closed one ended done, stopped, failed, or lost.
+The head can hold a control that stops the work, which an open transcript
+holds and a closed one does not.
 
-An entry has an identity, a label, a one-line title, a status, and a body.
-The status is pending, active, done, failed, or declined. An entry changes
-in place: its text grows, its status moves, and its body can be trimmed.
+An entry has an identity, a label, a voice, a one-line title, a status, and
+a body. The status is pending, active, done, failed, or declined. An entry
+changes in place: its text grows, its status moves, and its body can be
+trimmed.
+
+The voice says whose words the entry holds: the producer's, or a person's,
+such as the ask that began the work or a word sent while it ran. A reader
+draws a person's words as a message, so they never read as the producer's.
+A label is still the producer's word and says nothing about who spoke.
 
 The label is the producer's word for what the entry is. The form says how
 to draw the body. A reader draws an entry by its form, so a label it has
@@ -300,25 +316,44 @@ never seen still appears, with the producer's title.
 | `request` | A prompt, its choices, and whether it takes free text. Once settled it holds the answer. Its control settles it once. |
 | `child` | Another live object, such as a transcript or a terminal. |
 | `data` | Bounded text shown exactly as given. |
+| `exchange` | A tool use: the exact text it was given and the exact text it gave back, which grows as the tool answers. |
+
+A child links another object by the number the transcript's share holds for
+it. The link shows at every detail and is never rewritten or trimmed, so a
+reader can always reach what the producer opened. A page asks for a child
+through the whole copy of the object that links it, because only a whole
+copy holds every number its share shows. An opened card marks each child's
+step by how that child stands, and lists at its foot the children that still
+run.
 
 A request's control is how anyone answers it. The first call settles it and
-a later call is refused. A share without the control's word shows that the
-request is waiting, and later what was answered.
+a later call is refused. A request is done with an answer it offers, a
+choice or free text, or it is declined. A share without the control's word
+shows that the request is waiting, and later what was answered.
 
-The kind defines two detail levels. **Outline** shows the head, each
-entry's label, title, status, and timing, and the settled state of a
-request. **Full** shows every body. A producer can mark an entry's body as
-part of the outline.
+**Outline** shows the head and each entry's label, title, status, and
+timing. A request's status says whether it is settled. **Full** shows every
+body to a follower at whole depth. A producer can mark an entry's body as
+part of the outline, and every share then shows it. A brief follower holds
+the head, the last entry marked so, and the newest entry, in outline
+whatever its share. A line view is then the same small send for every
+reader, and the words a producer last said stay in it however many steps
+follow them.
 
-A transcript is bounded by entries and by bytes. Past a bound the source
-trims the oldest bodies, and a trimmed entry says so.
+A transcript is bounded by entries and by bytes. Past its bytes the source
+trims the oldest bodies, settled entries first, and a trimmed entry says
+so. Past its count it forgets the oldest entry, settled ones first, and the
+transcript counts what it forgot. A request waiting for its answer is never
+trimmed or forgotten, and a transcript that holds nothing else to give up
+refuses the change.
 
 ## The terminal kind
 
 A terminal is one command's output as bytes, kept exactly as the command
 wrote them, with a size and an exit status. It is bounded by bytes and
 trims the oldest first. Its one control writes input, sets the size, and
-stops the command.
+stops the command. Its outline is its name, the command, the size, and how it ended.
+The bytes go to a follower with full detail at whole depth.
 
 The reader's side interprets the bytes with an emulator in the same
 portable Rust the rest of the application is. Color, cursor movement, and
@@ -334,136 +369,10 @@ Other readers see it at that size. A line can link a terminal directly.
 
 ## Agents
 
-Everything about agents is in this section and in the bot.
-
-### A turn is a transcript
-
-The bot opens a transcript for each turn and writes the harness's events
-into it. It uses these labels:
-
-| Label | Form | What it is |
-| --- | --- | --- |
-| `asked` | `text` | What a person said to the agent: the line that began the turn, or steering. |
-| `said` | `text` | The agent's prose. |
-| `thought` | `text` | The agent's reasoning. |
-| `read`, `edit`, `search`, `run`, `fetch`, `tool` | `text` or `diff` | One tool use and its result. |
-| `plan` | `list` | The agent's checklist. |
-| `question` | `request` | A question for the asker. |
-| `approval` | `request` | A request to do something the operator's ceiling does not already allow. |
-| `subagent` | `child` | A transcript of the subagent's own. |
-| `command` | `child` | A terminal, when the harness exposes the command's bytes. |
-| `notice` | `text` | A retry, a compaction, or a limit. |
-| `raw` | `data` | A harness event nothing else fits, as the harness wrote it. |
-
-The acts an agent takes in Rooms, such as sending a file or writing to
-another conversation, are tool uses and appear as entries.
-
-### Watch, steer, and operate
-
-The bot marks controls with two words and makes three shares.
-
-| Share | Controls it includes | Who holds it |
-| --- | --- | --- |
-| Watch | None | Every reader of the line |
-| Steer | Say more, stop, and answer a question | The asker |
-| Operate | Everything in steer, plus decide an approval, a terminal's input, and the thread's settings | The operator |
-
-The agent line links watch. In a direct conversation it links steer as
-well. In a room the operator chooses who gets steer: the asker alone,
-handed over a direct line, or every reader, as a second link in the line.
-
-The operator holds one reference to the bot that yields operate for any of
-its turns, and can hand it on. The line never links operate.
-
-Steer grants little beyond what talking to the bot in the conversation
-already does. Operate acts with the operator's authority on the operator's
-machine. An approval nobody decides is declined when its bounded wait
-ends, and it is never granted by default.
-
-The operator's `safe` or `full` choice still bounds what the harness may do
-without asking. An approval offers only the options the operator's settings
-allow, and none wider than that ceiling.
-
-### Disclosure
-
-A turn's transcript holds content from the operator's machine: file text,
-command output, and whatever the agent quotes of them. The operator sets
-the detail of watch and steer for each bot. Outline is the default, and the
-bot marks the agent's prose as part of the outline. Operate is always full.
-
-### The thread
-
-A thread is a live object of a kind only agents use. Its state is the
-harness's name, model, mode, context use, and the commands it offers. Its
-controls change the model or mode, run a harness command, compact the
-thread, and reset it, and all of them carry operate's word.
-
-A turn's head links its thread. A new line to the bot after a turn ends
-begins the next turn in the same thread. A line the asker posts to the bot
-while its turn is working steers that turn.
-
-### The harness boundary
-
-The bot holds one harness process for the life of a thread. Three layers
-separate it from the transcript, and only the last does I/O.
-
-- **A codec per harness.** It turns the harness's bytes into events and the
-  bot's inputs into bytes, and it declares what the harness can do: steer,
-  stop, ask, request approval, run subagents, expose a terminal, change the
-  thread. It uses the richest machine interface the harness publishes. The
-  Agent Client Protocol is one such interface, and a harness's own protocol
-  is another.
-- **The turn engine.** It maps events to transcript changes and controls to
-  harness inputs, and it applies the operator's ceiling and disclosure. It
-  is the same for every harness.
-- **The driver.** It owns the process, its pipes, and its deadlines, and it
-  attaches to the session.
-
-The engine does one of five things with an event. It adopts one that fits a
-label. It transforms one: deltas join into a growing entry, and a file
-change becomes a diff. It buffers by writing to the transcript, where a
-late reader finds it. It passes terminal bytes through untouched. It shows
-anything else raw, and it never drops an event.
-
-A harness that lacks an ability gets no control for it. Its turns hold no
-approvals when it never asks, and no terminals when it exposes no bytes.
-
-### The agent line in the log
-
-The bot posts the agent line when the turn begins, with the turn's link and
-whatever text is settled, which can be none. When the turn ends, the bot
-rewrites the line's text with the answer, through the authority every poster
-holds over its own line. An answer longer than one line continues in the
-lines after it. A reader that cannot reach the bot's session sees an
-ordinary line that gains its text.
-
-While a turn is working, the line's text on screen comes from its `said`
-entries. When a turn is waiting and the session holds a control that can
-answer, the page tells its member that the agent needs them.
-
-The line's text is the lasting account of a turn, in the room and in each
-member's archive. The transcript is retention the bot's session can drop.
-
-## Harness features
-
-Each feature of a harness's terminal has one form here.
-
-| In the harness's terminal | In Rooms |
-| --- | --- |
-| Streaming prose and reasoning | `said` and `thought` entries, live in the line view |
-| Tool uses with their output | Tool entries, with text and diffs in the opened view |
-| A plan or checklist | The `plan` entry |
-| A question to the user | A `question` entry, answered by a holder of steer |
-| A permission prompt | An `approval` entry, decided by a holder of operate |
-| Typing while the agent works | The head's say-more control, or a line to the bot |
-| Interrupting | The head's stop control |
-| Subagents | `subagent` entries that open a transcript |
-| Running and background commands | `command` entries that open a terminal |
-| Typing into a running command | The terminal's control |
-| Commands, model, mode, compaction, reset | The thread's controls |
-| Context and usage | The thread's state |
-| Resuming a conversation | The next turn in the thread |
-| Anything else the harness emits | A `raw` entry |
+[ADR-0078](ADR-0078-agent-threads.md) records everything about agents: how a
+turn becomes a transcript, the shares a bot makes of it, the thread, and the
+harness boundary. Rooms provides the parts above, and only the bot uses them
+for agents.
 
 ## Failures
 
@@ -497,7 +406,7 @@ outside world.
 | Line view and opened view | Page | Places, handles, and the modal stack | DOM |
 | A component per kind | Page | Drawing one kind's values | DOM |
 | Thread kind | Bot | The thread's state and controls | None |
-| Harness codecs | Bot | One harness's bytes, both ways | None |
+| ACP codec | Bot | The protocol's messages, both ways | None |
 | Turn engine | Bot | Events to changes, controls to inputs, and policy | None |
 | Harness driver | Bot | The process and the attachment | Process and CapTP |
 
@@ -511,8 +420,6 @@ outside world.
 | The bot's process as the source | Change checks in the session | A dead bot takes its transcript with it, and every follower's queue lives in a process with no admission budget |
 | Controls as methods on one object, gated by a share's level | References inside state | The page must be told which methods it may call, and the answer is a second authority |
 | The room relays an object's changes | One connection per reader | The room buffers and fans out a stream it has no use for, reads every object, and decides access by who a member is |
-| The harness's own terminal, streamed to an emulator | Every feature at once | One screen at one size for every reader, any key is full authority, and nothing to redact or summarize |
-| The Agent Client Protocol as the format readers see | No format of our own | Readers change when the protocol does, and it defines no terminal input and no mid-turn prompt |
 | A live capability in the line | No bearer text in kept lines | The reference dies with the room's process and never reaches a reader who reloads or joins late |
 | Commands and progress as line text | No new objects | Every client parses prose, authority is whoever can type, and a bridge shows the commands as chat |
 
@@ -536,8 +443,7 @@ are outside this record. The [bot guide](../../rooms/bot.md) owns them.
 
 ## Evidence and adoption
 
-A proposed record has no in-tree evidence for its own design. These shipped
-parts are what it builds on:
+The design builds on these shipped parts:
 
 - A room keeps and repeats a subject's link without calling it, and a later
   member redeems the link after a restart
@@ -564,12 +470,22 @@ Rust session and out of the page.
 [ADR-0059](ADR-0059-rooms-retention-storage.md) separates retention a host
 can drop from authority it cannot.
 
-Acceptance needs these proofs. The first eight use no agent.
+The design is held to these proofs. The first eight use no agent. The
+[source and copy tests](../../../apps/rooms/rust/application/src/live/tests.rs)
+the
+[transcript tests](../../../apps/rooms/rust/application/src/live/transcript/tests.rs),
+and the
+[terminal tests](../../../apps/rooms/rust/application/src/live/terminal/tests.rs)
+hold the first, the emulator's half of the second, and the model's part of
+the fourth, sixth, and eleventh.
+The [seam check](../../../tools/check/source_check/rooms_live_seam.zig) holds
+the eighth.
 
 1. The replay, projection, and bounds laws hold for the transcript kind and
    the terminal kind under generated sequences of changes.
-2. A fuzzer over the copy's decoder and the terminal emulator finds no
-   input that panics, grows past a bound, or produces an answer.
+2. Generated bytes over the copy's decoder and the terminal emulator find
+   no input that panics or grows past a bound, and the emulator has no way
+   to produce an answer.
 3. A browser reader and a session reader each follow a transcript through a
    line's link, reload, and resume from a snapshot.
 4. A slow follower receives one fresh snapshot and never slows the source
@@ -583,12 +499,13 @@ Acceptance needs these proofs. The first eight use no agent.
    show the line.
 8. A check holds the seam: nothing on the Rooms side names an agent, a
    harness, or a thread.
-9. Each harness codec turns sessions recorded from the real harness into
-   the expected transcript changes, and one live run per harness matches
+9. The ACP codec turns recordings of each harness's adapter into
+   the expected transcript changes, and one live run per adapter matches
    its recording's shape.
 10. One turn carries a prompt, steering, a stop, a question, an approval, a
-    subagent, and a terminal with input, each through the share that
-    includes its control.
+    subagent, and a terminal with input. Each control reaches it through the
+    share that includes its word, and each line through the agent's thread
+    ([ADR-0079](ADR-0079-thread-lines.md)).
 11. A reader holding watch at outline receives no body outside the outline
     and no control.
 

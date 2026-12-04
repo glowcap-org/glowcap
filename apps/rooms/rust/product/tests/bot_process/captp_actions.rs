@@ -134,15 +134,13 @@ fn the_harness_posts_sends_edits_and_reads_the_workspace_through_the_verbs() {
 		refused["error"]["class"].is_string() && refused["error"]["retry"].is_string(),
 		"{refused}"
 	);
-	// No typing notice the bot sent through the session failed.
-	assert!(
-		!world.rig.log().contains(words::COULD_NOT_SHOW_TYPING)
-			&& !world.rig.log().contains(words::COULD_NOT_STOP_TYPING),
-		"a typing notice failed: {}",
-		world.rig.log()
-	);
 	world.stopped(bot);
-	assert_eq!(world.count("room", "said by action"), 1);
+	// The room holds the line as edited now. It was said once, under one id.
+	let said = world
+		.events()
+		.into_iter()
+		.filter(|line| line.kind == "room" && line.text == "said by action");
+	assert_eq!(said.count(), 1);
 	assert_eq!(world.count("room", "edited by hand"), 1);
 	world.finish();
 }

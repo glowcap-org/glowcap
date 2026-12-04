@@ -41,29 +41,44 @@
 //! A line another access sent is in [`Core::by_echo`] and is decided by its
 //! echo alone, as `serve/access.rs` describes.
 //!
+//! A turn's agent line and the rewrite that lands its answer in that line go
+//! through this machine as any line does, and `ledger/flight.rs` answers which
+//! line a turn has in flight. A rewrite's echo is the event that shows its
+//! line holding its text (`Rooms::echoed`), so its receipt and its echo
+//! settle it as they settle a say. Neither fails its turn. An agent line the
+//! session refuses leaves the turn without one, and a rewrite it refuses for
+//! good goes out as an ordinary line.
+//!
 //! This file owns the step machine. Its `pace` module owns the bounds, the
 //! waits, and the deadline on a call, its `receipt` module reads the
-//! session's answers about one receipt, and its `replaced` module settles the
-//! replaced lines a start finds this access holds again.
+//! session's answers about one receipt, its `refusal` module decides what a
+//! refusal or a conflict comes to, its `by_echo` module settles a line
+//! another access sent, its `agent` module drives a turn's agent line alone,
+//! and its `replaced` module settles the replaced lines a start finds this
+//! access holds again.
+mod agent;
+pub(super) use agent::{Settling, settle_agent_line};
+mod by_echo;
 mod pace;
 pub mod receipt;
+mod refusal;
 pub(super) use pace::within;
 mod replaced;
-use super::{Core, Step, failure_part};
-use crate::bot::words::{self, CANNOT_SAY_WHETHER, MOVED_ON, NO_RECEIPT, NOT_KEPT, SENDING_UNDER_NEW};
+use super::{Core, Step};
+use crate::bot::words::{AGENT_LINE_LEFT, CANNOT_SAY_WHETHER, MOVED_ON, NO_RECEIPT, NOT_KEPT};
 use crate::bot::{
 	error::Error,
 	fault::{self, Fail, Kill},
 	gate::{self, Notice},
 	inbox,
-	ledger::{Attempt, Content, Ledger, Phase, Replaced, TurnId},
+	ledger::{AgentLine, Attempt, Content, Flight, Ledger, Phase, Slot, TurnId},
 	rooms::{
 		Base, ConversationId, Cursor, Echo, Outcome, Outgoing, READ_DEADLINE, Rooms, RoomsError, RoomsErrorKind,
 		SEND_DEADLINE,
 	},
 	status::{Access, Activity},
 };
-use pace::{ACCESS_POLL, Call, MAX_LOOKS, MAX_REISSUES, Mode, Next, Tries, late};
+use pace::{ACCESS_POLL, Call, MAX_LOOKS, Mode, Next, Tries, late};
 use receipt::{Given, Left, Look, Receipt};
 pub use replaced::settle as settle_replaced;
 use tokio::sync::watch;
@@ -89,17 +104,10 @@ pub async fn settle_sent<R: Rooms>(
 /// Whether turn `id` has a line this access sent, or is about to send, that is
 /// not settled. A line the session says another access sent is that access's.
 pub fn sent_unsettled<R: Rooms>(env: &Core<'_, R>, id: TurnId) -> bool {
-	let ledger = env.ledger.borrow();
-	let Some(Phase::Sending {
-		parts, sent, attempt, ..
-	}) = ledger.phase(id)
-	else {
-		return false;
-	};
-	attempt.is_sent()
-		&& parts
-			.get(*sent)
-			.is_some_and(|part| !env.by_echo.contains(&part.operation))
+	env.ledger
+		.borrow()
+		.in_flight(id)
+		.is_some_and(|flight| flight.attempt.is_sent() && !env.by_echo.contains(&flight.operation))
 }
 
 async fn drive<R: Rooms>(
@@ -116,10 +124,13 @@ async fn drive<R: Rooms>(
 		if mode == Mode::SettleSent && !sent_unsettled(env, id) {
 			return Ok(Step::Finished);
 		}
+		if mode == Mode::AgentLine && !matches!(env.ledger.borrow().agent_line(id), Some(AgentLine::Posting { .. })) {
+			return Ok(Step::Finished);
+		}
 		// A reply goes out only while the access is active, as a new turn
 		// starts only then. A refusal under an access the session has not
 		// accepted would give the reply up.
-		if mode == Mode::Deliver && env.facts.borrow().access != Access::Active {
+		if mode != Mode::SettleSent && env.facts.borrow().access != Access::Active {
 			if !super::waited(ACCESS_POLL, stop).await {
 				return Ok(Step::Stopped);
 			}
@@ -151,39 +162,44 @@ async fn drive<R: Rooms>(
 async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Result<Next, Error> {
 	env.ledger.borrow_mut().durable(env.store)?;
 	let phase = env.ledger.borrow().phase(id).cloned();
-	let (conversation, content, parts, sent, attempt) = match phase {
-		Some(Phase::Sending {
-			conversation,
-			content,
-			parts,
-			sent,
-			attempt,
-			..
-		}) => (conversation, content, parts, sent, attempt),
+	let content = match &phase {
+		Some(Phase::Sending { content, .. }) => *content,
+		Some(Phase::Running { .. }) => Content::Answer,
 		Some(Phase::Done { .. }) => return Ok(Next::Finished),
-		Some(Phase::Running { .. }) | None => {
-			return Err(Ledger::invariant("a turn reached delivery without a reply"));
-		}
+		None => return Err(Ledger::invariant("a turn reached delivery without a reply")),
 	};
-	let Some(part) = parts.get(sent) else {
+	let Some(flight) = env.ledger.borrow().in_flight(id) else {
+		let Some(Phase::Sending { conversation, .. }) = phase else {
+			return Err(Ledger::invariant("a turn reached delivery without a reply"));
+		};
 		finish(env, id, &conversation)?;
 		return Ok(Next::Finished);
 	};
+	let Flight {
+		slot,
+		conversation,
+		operation,
+		text,
+		does,
+		attempt,
+	} = flight;
 	let line = Outgoing {
 		conversation: &conversation,
-		text: &part.text,
-		operation: &part.operation,
+		operation: &operation,
+		text: &text,
+		does: &does,
 	};
 	let began = env.access_changes.get();
 	let turn = Delivery {
 		env,
 		id,
+		slot,
 		content,
 		line,
 		began,
 	};
 	if let Some(base) = attempt.base()
-		&& env.by_echo.contains(&part.operation)
+		&& env.by_echo.contains(&operation)
 	{
 		return match attempt {
 			Attempt::Sent { after, .. } => turn.by_echo(&after, base, tries).await,
@@ -202,6 +218,7 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 			};
 			let base = match checked {
 				Ok(Some(base)) => base,
+				Ok(None) if slot == Slot::Agent => return turn.settled(None, tries),
 				Ok(None) => {
 					env.store
 						.log(&format!("turn {} closed before posting to a changed destination", id.0));
@@ -222,12 +239,12 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 			)?;
 			// The base is the commit point, so it is on disk before the send.
 			env.ledger.borrow_mut().durable(env.store)?;
-			fault::hit(Kill::BeforeSend);
+			fault::hit_on(slot, Kill::BeforeSend);
 			let answer = match within(SEND_DEADLINE, env.rooms.send(&line, base)).await {
-				Ok(_) if fault::fails(Fail::LateSend) => Err(late()),
+				Ok(_) if fault::fails_on(slot, Fail::LateSend) => Err(late()),
 				answer => answer,
 			};
-			fault::hit(Kill::AfterSend);
+			fault::hit_on(slot, Kill::AfterSend);
 			turn.answered(answer, Call::FirstSend, base, after, 0, tries).await
 		}
 		Attempt::Sent { base, after, looks, .. } => {
@@ -241,7 +258,7 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 					}
 				}
 				let answer = within(SEND_DEADLINE, env.rooms.send(&line, base)).await;
-				fault::hit(Kill::AfterSend);
+				fault::hit_on(slot, Kill::AfterSend);
 				(answer, call)
 			} else {
 				match receipt::look(env, &line, base).await {
@@ -261,6 +278,7 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 struct Delivery<'e, 'l, R: Rooms> {
 	env: &'e Core<'e, R>,
 	id: TurnId,
+	slot: Slot,
 	content: Content,
 	line: Outgoing<'l>,
 	/// The access changes counted when this step began.
@@ -395,7 +413,7 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 			.ledger
 			.borrow_mut()
 			.attempt(self.env.store, self.id, Attempt::Committed { base })?;
-		fault::hit(Kill::AfterCommit);
+		fault::hit_on(self.slot, Kill::AfterCommit);
 		self.env.access_active_since(self.began, Activity::Sending);
 		self.env.publish();
 		tries.settled();
@@ -407,7 +425,7 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 	/// and its receipt is released.
 	async fn keep(&self, base: Base, tries: &mut Tries) -> Result<Next, Error> {
 		match within(SEND_DEADLINE, self.env.rooms.keep(&self.line, base)).await {
-			Ok(()) => self.settled(tries),
+			Ok(number) => self.settled(number, tries),
 			Err(error) if error.kind == RoomsErrorKind::Refused => {
 				self.log(&format!(
 					"a line to {} posted, but {NOT_KEPT}: {error}. Releasing its receipt",
@@ -420,10 +438,18 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 		}
 	}
 
-	/// Record the line settled, then move to the next.
-	fn settled(&self, tries: &mut Tries) -> Result<Next, Error> {
-		self.env.ledger.borrow_mut().part_sent(self.env.store, self.id)?;
-		fault::hit(Kill::AfterRecord);
+	/// Record the line settled, with the number the session kept it as when
+	/// it said one, then move to the next. An agent line settled with no number
+	/// leaves the turn without one, and this is the one place that says so.
+	fn settled(&self, number: Option<u64>, tries: &mut Tries) -> Result<Next, Error> {
+		if self.slot == Slot::Agent && number.is_none() {
+			self.log(AGENT_LINE_LEFT);
+		}
+		self.env
+			.ledger
+			.borrow_mut()
+			.part_sent(self.env.store, self.id, number)?;
+		fault::hit_on(self.slot, Kill::AfterRecord);
 		tries.settled();
 		self.env.publish();
 		Ok(Next::Now)
@@ -463,7 +489,7 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 		let refused =
 			match receipt::give_back(self.env.rooms, Receipt::Line(&self.line, base), &mut tries.running).await {
 				Given::Back => {
-					fault::hit(Kill::AfterRelease);
+					fault::hit_on(self.slot, Kill::AfterRelease);
 					None
 				}
 				Given::Left(error) => match receipt::leave(self.env, &self.line, base).await {
@@ -474,7 +500,7 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 				Given::Running => return Ok(Next::After(tries.standard.next())),
 				Given::Failed(error) => return self.failed(&error, tries),
 			};
-		let next = self.settled(tries)?;
+		let next = self.settled(None, tries)?;
 		if let Some(error) = refused {
 			receipt::left(self.env, self.line.operation, &error);
 		}
@@ -501,141 +527,6 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 		drop(facts);
 		self.log(why);
 		self.env.publish();
-	}
-
-	/// Settle a line another access sent and left unsettled by its echo alone,
-	/// and record it as replaced. This access neither keeps, releases, nor
-	/// sends the line again.
-	async fn by_echo(&self, after: &Cursor, base: Base, tries: &mut Tries) -> Result<Next, Error> {
-		let found = match self.echo(after).await {
-			Ok(echo) => echo == Echo::Found,
-			Err(error) => return self.failed(&error, tries),
-		};
-		self.notice(if found { Notice::Posted } else { Notice::Unconfirmed })?;
-		let next = self.replaced(base, tries)?;
-		if found {
-			self.log_left("posted");
-		} else {
-			self.unconfirmed(&format!(
-				"the session {} {}, {}, posted. {}",
-				CANNOT_SAY_WHETHER,
-				self.line.operation,
-				words::NOT_SENT_HERE,
-				MOVED_ON
-			));
-		}
-		Ok(next)
-	}
-
-	/// Settle a line another access sent and committed, or owed a release, and
-	/// record it as replaced.
-	fn leave(&self, what: &str, base: Base, tries: &mut Tries) -> Result<Next, Error> {
-		let next = self.replaced(base, tries)?;
-		self.log_left(what);
-		Ok(next)
-	}
-
-	/// Record the line settled and replaced in one write, then move to the
-	/// next.
-	fn replaced(&self, base: Base, tries: &mut Tries) -> Result<Next, Error> {
-		let record = Replaced {
-			operation: self.line.operation.to_owned(),
-			base,
-			conversation: self.line.conversation.clone(),
-			text: self.line.text.to_owned(),
-		};
-		let dropped = self
-			.env
-			.ledger
-			.borrow_mut()
-			.part_replaced(self.env.store, self.id, record)?;
-		if let Some(dropped) = dropped {
-			self.log(&format!(
-				"the session holds more receipts of lines another access sent than it has places, so the record of \
-				 operation {} is dropped and its receipt stays until its access is revoked",
-				dropped.operation
-			));
-		}
-		fault::hit(Kill::AfterRecord);
-		tries.settled();
-		self.env.publish();
-		Ok(Next::Now)
-	}
-
-	/// Log a line settled by its echo: what became of it, and that this access
-	/// holds no receipt of it.
-	fn log_left(&self, what: &str) {
-		self.log(&format!(
-			"operation {} {what}. {}, so its receipt stays with the access that sent it until that access keeps it or is \
-			 revoked",
-			self.line.operation,
-			words::NO_RECEIPT_HELD
-		));
-	}
-
-	fn conflict(&self, tries: &mut Tries) -> Result<Next, Error> {
-		tries.ended();
-		tries.reissues = tries.reissues.saturating_add(1);
-		self.log(&format!(
-			"the session committed nothing for operation {}. {SENDING_UNDER_NEW}",
-			self.line.operation
-		));
-		self.env.ledger.borrow_mut().reissue(
-			self.env.store,
-			self.id,
-			crate::bot::identity::new_action(self.env.store.root())?,
-		)?;
-		Ok(Next::After(if tries.reissues <= MAX_REISSUES {
-			tries.standard.next()
-		} else {
-			tries.slow.next()
-		}))
-	}
-
-	fn failed(&self, error: &RoomsError, tries: &mut Tries) -> Result<Next, Error> {
-		self.log(&format!(
-			"sending operation {} to {}: {error}",
-			self.line.operation, self.line.conversation
-		));
-		// Only `Refused` is a verdict on this line. The rest are about the
-		// access or the session, and the line waits for them.
-		if error.kind == RoomsErrorKind::Refused {
-			self.env.facts.borrow_mut().failed(Activity::Sending, error);
-		} else {
-			self.env.access_failed(Activity::Sending, error);
-		}
-		self.env.publish();
-		Ok(match error.kind {
-			RoomsErrorKind::Refused => {
-				return self.abandon(&format!("the session refused my reply ({})", error.message), tries);
-			}
-			// The access state is recorded above. A paused access is waited out,
-			// which `drive` paces, and a revoked or denied one ends serving.
-			RoomsErrorKind::Paused | RoomsErrorKind::Revoked | RoomsErrorKind::Denied => Next::Access,
-			RoomsErrorKind::Unreachable | RoomsErrorKind::Uncertain | RoomsErrorKind::Exists => {
-				let wait = tries.standard.next();
-				Next::After(error.retry_after.map_or(wait, |advised| advised.max(wait)))
-			}
-		})
-	}
-
-	/// Replace the lines not yet sent with one failure line. When the lines
-	/// were the failure line already, close the turn instead.
-	fn abandon(&self, reason: &str, tries: &mut Tries) -> Result<Next, Error> {
-		tries.ended();
-		match self.content {
-			Content::Answer => {
-				let part = failure_part(self.env, self.id, reason)?;
-				self.env.ledger.borrow_mut().fail_rest(self.env.store, self.id, part)?;
-				Ok(Next::Now)
-			}
-			Content::Failure | Content::Availability => {
-				self.notice(Notice::Refused)?;
-				self.log(&format!("the notice could not be sent: {reason}"));
-				finish(self.env, self.id, self.line.conversation)?;
-				Ok(Next::Finished)
-			}
-		}
 	}
 }
 

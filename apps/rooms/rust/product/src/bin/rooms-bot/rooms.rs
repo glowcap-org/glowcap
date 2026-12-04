@@ -42,6 +42,10 @@
 //!   each call [`SEND_DEADLINE`] and observes a call still open then.
 //! - A committed line is kept with [`Rooms::keep`], so the session holds its
 //!   authority and releases its receipt. Keeping a kept line succeeds.
+//! - [`Does`] names what a send does, and every call about one send
+//!   (`send`, `observe`, `keep`, `release`, `echoed`) names it the same way.
+//!   A say's echo in activity names its operation, and a rewrite's is its
+//!   line holding its text.
 //! - Dropping a future loses nothing. A read that is dropped is asked again
 //!   from the same cursor.
 //! - A direct-message open sent again under its operation and base is
@@ -52,8 +56,12 @@ use rooms_services::session::attached::Introduction;
 use serde::{Deserialize, Serialize};
 use std::{fmt, future::Future, path::Path, time::Duration};
 
+mod events;
 mod scope;
+mod spot;
+pub use events::{Batch, Body, Change, ConversationId, Cursor, Incoming, Kind, Line, Sender};
 pub use scope::Scope;
+pub use spot::Spot;
 pub mod captp;
 #[cfg(feature = "test-support")]
 pub mod files;
@@ -67,147 +75,17 @@ pub const FETCH_DEADLINE: Duration = Duration::from_secs(120);
 /// own long poll.
 pub const READ_DEADLINE: Duration = Duration::from_secs(120);
 
-/// A position in the session's event stream, as the session wrote it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct Cursor(String);
-
-impl Cursor {
-	/// The longest cursor the bot keeps. The bot's state files are bounded by it.
-	pub const MAX_BYTES: usize = 128;
-
-	/// A cursor the session wrote. A longer one is refused.
-	pub fn new(text: impl Into<String>) -> Option<Self> {
-		let text = text.into();
-		(text.len() <= Self::MAX_BYTES).then_some(Self(text))
-	}
-
-	/// The cursor before every event, which asks for the initial backlog.
-	pub fn start() -> Self {
-		Self(String::new())
-	}
-
-	pub fn as_str(&self) -> &str {
-		&self.0
-	}
-}
-
-impl TryFrom<String> for Cursor {
-	type Error = String;
-	fn try_from(text: String) -> Result<Self, String> {
-		Self::new(text).ok_or_else(|| format!("a cursor is longer than {} bytes", Self::MAX_BYTES))
-	}
-}
-
-impl From<Cursor> for String {
-	fn from(cursor: Cursor) -> Self {
-		cursor.0
-	}
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ConversationId(String);
-
-impl ConversationId {
-	pub fn new(id: impl Into<String>) -> Self {
-		Self(id.into())
-	}
-	pub fn as_str(&self) -> &str {
-		&self.0
-	}
-}
-impl fmt::Display for ConversationId {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		self.0.fmt(f)
-	}
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Kind {
-	Room,
-	Direct,
-	/// A kind of conversation this bot does not answer in.
-	Other,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Sender {
-	/// An incoming DM whose original inbox was checked on this posting route.
-	DirectPeer(Scope),
-	OpeningPeer(Scope, u64),
-	/// This session's own member.
-	Own,
-	/// A settled direct sender event whose originating operation and current
-	/// route can be compared to this bot's private post record.
-	OwnDirect {
-		operation: String,
-		scope: Scope,
-	},
-	/// The room itself, for notices it posts.
-	System,
-	/// A member a room line names by nickname.
-	Member(String),
-	/// The other person in a direct conversation. A direct line does not
-	/// name its sender.
-	Peer,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Change {
-	Said,
-	/// An edit, a move, or a withdrawal of an earlier line.
-	Revised,
-}
-
-pub use rooms_application::room::mentions::Mentions;
+use rooms_application::live::hosting::{Call, ObjectId};
+pub use rooms_application::live::transcript::Transcript;
+pub use rooms_application::live::{Live, Share, transcript::Change as TranscriptChange};
+/// The secret a share is named by, which keeps its link.
+pub type ShareName = [u8; rooms_glowcap::live::NAME_BYTES];
+pub use rooms_application::room::{
+	links::{LineLink, LineLinks},
+	mentions::Mentions,
+	place::{Place, ThreadWord},
+};
 pub use rooms_services::session::attached::{Attachment, Holder};
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Line {
-	/// The line's id in its conversation.
-	pub id: String,
-	pub sender: Sender,
-	pub change: Change,
-	pub text: String,
-	pub files: Vec<Attachment>,
-	/// Who a room line addresses. `member` is false on every direct line,
-	/// because a direct line always addresses the bot. A room-wide mention
-	/// sets `room` and is not a mention of this member.
-	pub mentions: Mentions,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Body {
-	Line(Line),
-	/// Presence, typing, membership, and every other notice.
-	Other,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Incoming {
-	/// The position just after this event. Reading from it yields only later
-	/// events, and it names this event when the event is read again.
-	pub cursor: Cursor,
-	pub conversation: ConversationId,
-	pub kind: Kind,
-	pub body: Body,
-}
-
-/// The events after a cursor. `cursor` is where to read next. `gap` says the
-/// session no longer held some events before it and resumed past them.
-/// `unavailable` says some events in this range could not be presented.
-/// `unreadable` counts events the read skipped because their rows did not
-/// decode, so a damaged row is passed by its cursor rather than read forever.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Batch {
-	pub events: Vec<Incoming>,
-	pub cursor: Cursor,
-	pub gap: bool,
-	pub unavailable: bool,
-	pub unreadable: usize,
-}
 
 /// The session revision a send is made at. The bot records it before the
 /// send and uses it for every later look at the same operation.
@@ -215,13 +93,88 @@ pub struct Batch {
 #[serde(transparent)]
 pub struct Base(pub u64);
 
-/// One line to post.
+/// What an operation does to a conversation's lines. Every call about an
+/// operation names it by this, so a send, a look, a keep, and a release are
+/// always about the same session command (`captp` maps each to its command).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Does {
+	/// Say a new line, which carries `links`, none for an ordinary line, and
+	/// belongs at `place`, the main stream for an ordinary line.
+	Say {
+		#[serde(default, skip_serializing_if = "LineLinks::is_empty")]
+		links: LineLinks,
+		#[serde(default, skip_serializing_if = "Spot::is_main")]
+		place: Spot,
+	},
+	/// Replace the text of the numbered line, which keeps its links.
+	Rewrite { line: u64 },
+}
+
+impl Default for Does {
+	fn default() -> Self {
+		Self::plain()
+	}
+}
+
+impl Does {
+	/// An ordinary line, which carries no links and belongs in the main stream.
+	pub fn plain() -> Self {
+		Self::Say {
+			links: LineLinks::default(),
+			place: Spot::default(),
+		}
+	}
+
+	/// An ordinary line that belongs at `place`.
+	pub fn placed(place: Place) -> Self {
+		Self::Say {
+			links: LineLinks::default(),
+			place: Spot(place),
+		}
+	}
+
+	/// Whether this is an ordinary line, which carries no links and belongs
+	/// in the main stream.
+	pub fn is_plain(&self) -> bool {
+		*self == Self::plain()
+	}
+}
+
+/// The links a test's agent line carries: one to a transcript.
+#[cfg(test)]
+pub fn transcript_links() -> LineLinks {
+	use rooms_application::room::links::LineLink;
+	LineLinks::new([LineLink::new("transcript", "ocapn://abc.tcp-testing-only/s/one").unwrap()]).unwrap()
+}
+
+/// One send to the session: a conversation, the operation that names it, the
+/// text it carries, and what it does with the text.
 #[derive(Clone, Copy, Debug)]
 pub struct Outgoing<'a> {
 	pub conversation: &'a ConversationId,
-	pub text: &'a str,
 	/// Names this send. See the module notes for what repeating it means.
 	pub operation: &'a str,
+	/// The new line's text, or the text the numbered line is rewritten to.
+	pub text: &'a str,
+	pub does: &'a Does,
+}
+
+/// What an ordinary line does, which every [`Outgoing::say`] borrows.
+#[cfg(any(test, feature = "test-support"))]
+static PLAIN: std::sync::LazyLock<Does> = std::sync::LazyLock::new(Does::plain);
+
+#[cfg(any(test, feature = "test-support"))]
+impl<'a> Outgoing<'a> {
+	/// An ordinary line saying `text`.
+	pub fn say(conversation: &'a ConversationId, operation: &'a str, text: &'a str) -> Self {
+		Self {
+			conversation,
+			operation,
+			text,
+			does: &PLAIN,
+		}
+	}
 }
 
 /// How a send or an observation settled.
@@ -311,7 +264,8 @@ pub enum Handback {
 /// Whether a line reached activity, read from the activity after a cursor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Echo {
-	/// An event of this conversation names the operation, so the line posted.
+	/// An event of this conversation names a say's operation, or shows the
+	/// line a rewrite names holding the rewrite's text, so the line posted.
 	Found,
 	/// Activity after the cursor holds no such event, and nothing was lost
 	/// from it.
@@ -358,6 +312,8 @@ pub struct RoomsError {
 	/// or held a receipt for it, as an admission refusal proves. Such a
 	/// request is known not sent.
 	pub refused_before_dispatch: bool,
+	/// The failure code the session refused the request with, when it named one.
+	pub code: Option<rooms_application::failure::FailureCode>,
 }
 impl RoomsError {
 	pub fn new(kind: RoomsErrorKind, message: impl ToString) -> Self {
@@ -366,6 +322,7 @@ impl RoomsError {
 			message: message.to_string(),
 			retry_after: None,
 			refused_before_dispatch: false,
+			code: None,
 		}
 	}
 }
@@ -387,18 +344,38 @@ pub enum Wait {
 	Poll,
 }
 
-/// Whether the bot shows as typing in a conversation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Typing {
-	Show,
-	Stop,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Opening {
 	Pending,
 	Held,
 	Gone,
+}
+
+/// A live object in the hosting of one of the bot's connections. A session
+/// ends a hosting with its connection and numbers the next one's objects from
+/// the start, so the object's number alone would name another object after a
+/// reconnect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Handle {
+	/// Which connection hosts it, as the bot numbers its connections.
+	pub connection: u64,
+	pub object: ObjectId,
+}
+
+/// A live object the session now hosts for the bot: the handle later changes
+/// name, and the link a line carries so a reader can follow it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hosted {
+	pub handle: Handle,
+	pub link: LineLink,
+}
+
+/// One call a reader made of a control of a live object this bot hosts.
+/// [`Rooms::settle`] answers it once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Called {
+	pub handle: Handle,
+	pub call: Call,
 }
 
 /// A session as the bot uses it. Methods take `&self` so a long read and a
@@ -419,6 +396,17 @@ pub trait Rooms {
 		std::future::ready(Ok(None))
 	}
 
+	/// Set what the exact direct inbox answers when its peer reads a standing watch.
+	fn publish_direct_thread(
+		&self,
+		_handle: Handle,
+		_scope: &Scope,
+		_link: &LineLink,
+		_present: bool,
+	) -> impl Future<Output = Result<(), RoomsError>> {
+		std::future::ready(Ok(()))
+	}
+
 	/// The events after `after`, held for news or answered at once as `wait`
 	/// says.
 	fn events(&self, after: &Cursor, wait: Wait) -> impl Future<Output = Result<Batch, RoomsError>>;
@@ -432,10 +420,14 @@ pub trait Rooms {
 	/// newer receipts push it out.
 	fn observe(&self, line: &Outgoing<'_>, base: Base) -> impl Future<Output = Result<Outcome, RoomsError>>;
 	/// Take the authority of a committed line, so its receipt no longer holds
-	/// a place. A line already kept succeeds. A receipt the session no longer
-	/// holds, one it settled without committing, and one already released are
-	/// refused as [`RoomsErrorKind::Refused`].
-	fn keep(&self, line: &Outgoing<'_>, base: Base) -> impl Future<Output = Result<(), RoomsError>>;
+	/// a place, and answer the number of the line it kept. A line already
+	/// kept succeeds. `None` is a line kept whose number is unknown, because
+	/// the session already held it and its receipt can no longer be read, and
+	/// it is never a failure. A rewrite names no new line, so it answers
+	/// `None`. A receipt the session no longer holds, one it settled without
+	/// committing, and one already released are refused as
+	/// [`RoomsErrorKind::Refused`].
+	fn keep(&self, line: &Outgoing<'_>, base: Base) -> impl Future<Output = Result<Option<u64>, RoomsError>>;
 	/// Give up the receipt of a send the bot will not keep, without sending
 	/// anything, so it no longer holds a place. The session keeps a released
 	/// receipt until newer receipts push it out. A receipt already released or
@@ -451,10 +443,33 @@ pub trait Rooms {
 	/// the session: unresolved ones, and committed ones whose result is not
 	/// kept yet. A read that names no status and changes nothing.
 	fn held(&self) -> impl Future<Output = Result<Vec<String>, RoomsError>>;
-	/// Show the bot as typing in `conversation`, or stop. Readers clear a
-	/// notice that is not said again within a few seconds.
-	fn typing(&self, conversation: &ConversationId, typing: Typing) -> impl Future<Output = Result<(), RoomsError>>;
-	/// Whether activity after `after` shows the line posted.
+	/// This member's nickname in `conversation`, which names the lines it
+	/// posts there, or none when the session holds none.
+	fn own_nick(&self, conversation: &ConversationId) -> impl Future<Output = Result<Option<String>, RoomsError>>;
+	/// One room of the session where this member names no kind, with the
+	/// revision it was read at, or none when every room names one. A backend
+	/// with no rooms of its own has none.
+	fn undeclared_room(&self) -> impl Future<Output = Result<Option<(ConversationId, Base)>, RoomsError>> {
+		std::future::ready(Ok(None))
+	}
+	/// Wake the profile scan when activity reaches a room that has no kind yet.
+	fn room_needs_kind(&self) -> impl Future<Output = ()> {
+		std::future::pending()
+	}
+	/// Say, under `operation` at `base`, that this member is a bot in `room`,
+	/// which names no kind. A session that moved on from `base` says nothing,
+	/// and the next read finds the room again.
+	fn declare_bot(
+		&self,
+		_operation: &str,
+		_room: &ConversationId,
+		_base: Base,
+	) -> impl Future<Output = Result<(), RoomsError>> {
+		std::future::ready(Ok(()))
+	}
+	/// Whether activity after `after` shows the line posted. Activity names a
+	/// say by its operation and an edit by its line, so a rewrite's echo is
+	/// the event that shows its line holding its text.
 	fn echoed(&self, line: &Outgoing<'_>, after: &Cursor) -> impl Future<Output = Result<Echo, RoomsError>>;
 	/// Save `attachment` as the new file `destination`, whose parent exists.
 	/// An existing destination is refused as [`RoomsErrorKind::Exists`], and a
@@ -483,4 +498,65 @@ pub trait Rooms {
 	/// Give back the receipt of the agent's action under `operation`, which
 	/// the bot gives up on, as `release` gives a line's back.
 	fn release_action(&self, operation: &str) -> impl Future<Output = Result<Handback, RoomsError>>;
+	/// Host `state` as a live object of its kind and share it as `share`. A
+	/// share that fails after the open withdraws the object, so a failure
+	/// leaves nothing hosted. The object lasts as the connection does, and a
+	/// later call that names it after that connection ended is refused unsent.
+	fn host<K: Live>(&self, state: &K, share: &Share) -> impl Future<Output = Result<Hosted, RoomsError>>;
+	/// Open `state` as a live object of its kind with no share of its own,
+	/// alone or at a number of the object hosted as a parent. Each share of
+	/// the parent leads to it by that number, as that share shows it, and it
+	/// lasts while the parent is hosted. One opened alone lasts as the
+	/// connection does, and a share reaches it only through a link.
+	fn open<K: Live>(
+		&self,
+		state: &K,
+		under: Option<(Handle, rooms_application::live::Held)>,
+	) -> impl Future<Output = Result<Handle, RoomsError>>;
+	/// Name the object hosted as `target` by the number `number` of the one
+	/// hosted as `parent`, both on one connection, so each share of the
+	/// parent leads to it as an object opened under it would. Each lasts as
+	/// it would unlinked, and the link ends with either.
+	fn link(
+		&self,
+		parent: Handle,
+		number: rooms_application::live::Held,
+		target: Handle,
+	) -> impl Future<Output = Result<(), RoomsError>>;
+	/// Share the object of kind `K` hosted as `handle` as `share`, and give
+	/// the link that names it. The object's other shares stand. A share
+	/// `named` by a secret keeps one link: a later share by the same secret,
+	/// from this connection or a later one, takes the link over and ends the
+	/// earlier share.
+	fn share<K: Live>(
+		&self,
+		handle: Handle,
+		share: &Share,
+		named: Option<&ShareName>,
+	) -> impl Future<Output = Result<LineLink, RoomsError>>;
+	/// Rooms whose exact installed seat changed since the previous read.
+	fn publication_seats_changed(&self) -> impl Future<Output = Vec<ConversationId>> {
+		std::future::pending()
+	}
+	/// Set or withdraw a standing watch link through this conversation's current seat.
+	fn publish_thread(
+		&self,
+		_host: Handle,
+		_conversation: &ConversationId,
+		_key: &rooms_application::room::threads::PublicationKey,
+		_link: Option<&LineLink>,
+	) -> impl Future<Output = Result<(), RoomsError>> {
+		std::future::ready(Ok(()))
+	}
+	/// Withdraw the object hosted as `handle`, so nothing links it and
+	/// nothing follows it.
+	fn withdraw(&self, handle: Handle) -> impl Future<Output = Result<(), RoomsError>>;
+	/// Apply `change` to the object of kind `K` hosted as `handle`.
+	fn change<K: Live>(&self, handle: Handle, change: &K::Change) -> impl Future<Output = Result<(), RoomsError>>;
+	/// The next call of a control of an object this bot hosts, however long
+	/// that takes. Dropping the wait loses no call.
+	fn called(&self) -> impl Future<Output = Called>;
+	/// Answer `called` once, with nothing for a call that was taken or with
+	/// the one line that refuses it.
+	fn settle(&self, called: &Called, outcome: Result<(), &str>) -> impl Future<Output = Result<(), RoomsError>>;
 }
