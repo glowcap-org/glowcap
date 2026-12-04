@@ -9,6 +9,8 @@ use std::{
 };
 #[path = "session_process/access.rs"]
 mod access;
+#[path = "session_process/access_files.rs"]
+mod access_files;
 #[path = "session_process/attached.rs"]
 mod attached;
 #[path = "session_process/client.rs"]

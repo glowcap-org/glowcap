@@ -27,7 +27,7 @@ fn request(state: &Path, verb: &str, named: Value) -> (bool, String, String) {
 	)
 }
 
-fn access(state: &Path, verb: &str, named: Value) -> Value {
+pub(super) fn access(state: &Path, verb: &str, named: Value) -> Value {
 	let (ok, stdout, stderr) = request(state, verb, named.clone());
 	assert!(ok, "access {verb} {named}: {stderr}");
 	assert_eq!(

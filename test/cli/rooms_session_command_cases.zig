@@ -204,12 +204,16 @@ test "Rooms bot and access commands hand their flags and arguments to the privat
         try std.testing.expectEqualStrings("-", parsed.value.object.get("named").?.object.get("text").?.array.items[0].string);
     }
     {
-        const parsed = try handed(gpa, &access_root, &ctx, &.{ "issue", "--dir", "/s", "--label", "the bot", "--rights", "collaborator" });
+        const parsed = try handed(gpa, &access_root, &ctx, &.{ "issue", "--dir", "/s", "--label", "the bot", "--rights", "collaborator", "--allow", "readFile", "--allow", "history" });
         defer parsed.deinit();
         defer gpa.free(last.?);
         try std.testing.expectEqualStrings("access-issue", parsed.value.object.get("verb").?.string);
         const named = parsed.value.object.get("named").?.object;
         try std.testing.expectEqualStrings("collaborator", named.get("rights").?.array.items[0].string);
+        const allowed = named.get("allow").?.array.items;
+        try std.testing.expectEqual(@as(usize, 2), allowed.len);
+        try std.testing.expectEqualStrings("readFile", allowed[0].string);
+        try std.testing.expectEqualStrings("history", allowed[1].string);
     }
     for ([_][]const u8{ "pause", "resume", "revoke", "forget" }) |verb| {
         const parsed = try handed(gpa, &access_root, &ctx, &.{ verb, "--dir", "/s", "--id", "abc" });
