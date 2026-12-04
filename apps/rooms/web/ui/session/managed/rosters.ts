@@ -19,11 +19,15 @@ export class ActivityRosters {
 		this.#projection = projection;
 	}
 	/** Reduce one presence event into its room's roster. A replayed event
-	 * changes only the held roster. */
-	apply(key: string, presence: Presence, replayed: boolean): void {
-		const roster = applyRoomPresence(this.#held.get(key) ?? store.membersOf(this.#projection, key), presence);
+	 * changes only the held roster. Report whether a joining nickname was
+	 * offline in the previous roster. */
+	apply(key: string, presence: Presence, replayed: boolean): boolean {
+		const previous = this.#held.get(key) ?? store.membersOf(this.#projection, key);
+		const wasOffline = presence.kind === "join" && previous.get(presence.name)?.online === false;
+		const roster = applyRoomPresence(previous, presence);
 		if (replayed) this.#held.set(key, roster);
 		else this.#publish(new Map([[key, roster]]));
+		return wasOffline;
 	}
 	/** The membership that heard this room's roster ended. */
 	forget(key: string): void {

@@ -18,6 +18,7 @@ export interface PresentedLine<F extends FileDescription = FileDescription> {
 	history: ArchiveCoordinates | null;
 	system: boolean;
 	presence?: Presence;
+	wasOffline?: boolean;
 	presenceMoment?: true;
 	facts?: RoomFacts;
 	previewUrls: string[];
@@ -261,6 +262,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 							return true;
 						},
 						event.replayed,
+						event.wasOffline,
 					);
 				} else {
 					this.endPresenceMoment(key);

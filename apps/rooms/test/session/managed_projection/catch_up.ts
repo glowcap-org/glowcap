@@ -38,6 +38,8 @@ Deno.test("retained offline names rebuild the roster without narrating a departu
 		assertEquals(narrated(f), []);
 		f.projection.activity(presence(11_000, "cy went offline", { kind: "offline", names: ["cy"] }), false);
 		assertEquals(narrated(f), [["cy went offline.", 11_000]]);
+		f.projection.activity(presence(21_000, "bo joined", { kind: "join", name: "bo" }), false);
+		assertEquals(narrated(f), [["cy went offline.", 11_000], ["bo came online.", 21_000]]);
 	} finally {
 		f.close();
 	}
@@ -242,7 +244,7 @@ Deno.test("a known activity gap closes a presence moment", () => {
 		f.projection.activity(presence(1, "bo went offline", { kind: "offline", names: ["bo"] }), true);
 		f.projection.activity({ cursor: "2", gap: true }, true);
 		f.projection.activity(presence(3, "bo joined", { kind: "join", name: "bo" }), true);
-		assertEquals(narrated(f), [["bo went offline.", 1], ["bo joined.", 3]]);
+		assertEquals(narrated(f), [["bo went offline.", 1], ["bo came online.", 3]]);
 	} finally {
 		f.close();
 	}
@@ -254,7 +256,7 @@ Deno.test("a skipped source event closes open presence moments", () => {
 		f.projection.activity(presence(1, "Bo went offline", { kind: "offline", names: ["Bo"] }), false);
 		f.projection.activity({ cursor: "2", unavailable: true }, false);
 		f.projection.activity(presence(3, "Bo joined", { kind: "join", name: "Bo" }), false);
-		assertEquals(narrated(f), [["Bo went offline.", 1], ["Bo joined.", 3]]);
+		assertEquals(narrated(f), [["Bo went offline.", 1], ["Bo came online.", 3]]);
 	} finally {
 		f.close();
 	}
@@ -400,7 +402,7 @@ Deno.test("a line and its presence narration carry the time the session accepted
 		f.projection.activity(presence(1_000, "bo joined", { kind: "join", name: "bo" }), true);
 		f.projection.activity(presence(11_000, "bo went offline", { kind: "offline", names: ["bo"] }), true);
 		f.projection.activity(presence(21_000, "bo joined", { kind: "join", name: "bo" }), true);
-		assertEquals(narrated(f), [["bo joined.", 1_000], ["bo went offline.", 11_000], ["bo joined.", 21_000]]);
+		assertEquals(narrated(f), [["bo joined.", 1_000], ["bo went offline.", 11_000], ["bo came online.", 21_000]]);
 		// Changes inside one window still fold, by the same clock.
 		f.projection.activity(presence(22_000, "bo went offline", { kind: "offline", names: ["bo"] }), true);
 		assertEquals(narrated(f), [["bo joined.", 1_000], ["bo went offline.", 11_000], ["bo came and went.", 21_000]]);

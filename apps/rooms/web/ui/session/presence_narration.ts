@@ -14,7 +14,10 @@ export const PRESENCE_WINDOW_MS = 5000;
 export const PRESENCE_MOMENT_MS = 30_000;
 
 type Change = "join" | "offline" | "leave";
-type MemberChanges = Map<string, { readonly name: string; readonly first: Change; readonly last: Change }>;
+type MemberChanges = Map<
+	string,
+	{ readonly name: string; readonly first: Change; readonly last: Change; readonly wasOffline: boolean }
+>;
 
 /** A run of comings and goings in one conversation, and the notice that says
  * it. */
@@ -55,6 +58,7 @@ export class PresenceNarration {
 		append: (notice: PresenceDescription) => number,
 		update: (id: number, notice: PresenceDescription) => boolean,
 		replayed = false,
+		wasOffline = false,
 	): void {
 		const changes: [string, Change][] = presence?.kind === "join" || presence?.kind === "leave"
 			? [[presence.name, presence.kind]]
@@ -72,7 +76,7 @@ export class PresenceNarration {
 			prior != null && prior.replayed === replayed && now >= prior.latest && now - prior.latest < this.windowMs &&
 			now - prior.started < this.momentMs && dayKey(now) === dayKey(prior.started)
 		) {
-			record(prior.members, changes);
+			record(prior.members, changes, wasOffline);
 			if (prior.members.size <= MAX_ROSTER_SEEN) {
 				const description = describe(prior.members, prior.hasDetails);
 				if (update(prior.id, description)) {
@@ -86,7 +90,7 @@ export class PresenceNarration {
 			}
 		}
 		const members: MemberChanges = new Map();
-		record(members, changes);
+		record(members, changes, wasOffline);
 		const description = describe(members);
 		const id = append(description);
 		if (this.#narrating.size >= this.maxConversations) {
@@ -104,22 +108,31 @@ export class PresenceNarration {
 	}
 }
 
-function record(members: MemberChanges, changes: readonly [string, Change][]): void {
+function record(members: MemberChanges, changes: readonly [string, Change][], wasOffline: boolean): void {
 	for (const [name, change] of changes) {
 		const key = name.toLowerCase();
-		members.set(key, { name, first: members.get(key)?.first ?? change, last: change });
+		const previous = members.get(key);
+		members.set(key, {
+			name,
+			first: previous?.first ?? change,
+			last: change,
+			wasOffline: previous?.wasOffline ?? wasOffline,
+		});
 	}
 }
 
 function describe(members: MemberChanges, keepDetails = false): PresenceDescription {
 	return describePresence(
-		[...members.values()].map(({ name, first, last }) => [name, outcome(first, last)]),
+		[...members.values()].map(({ name, first, last, wasOffline }) => [name, outcome(first, last, wasOffline)]),
 		keepDetails,
 	);
 }
 
 /** What a member's changes within one moment come to for a reader. */
-function outcome(first: Change, last: Change): PresenceOutcome {
-	if (first === "join") return last === "join" ? "joined" : "passed";
+function outcome(first: Change, last: Change, wasOffline: boolean): PresenceOutcome {
+	if (first === "join") {
+		if (last !== "join") return "passed";
+		return wasOffline ? "online" : "joined";
+	}
 	return last === "join" ? "online" : last === "offline" ? "offline" : "left";
 }

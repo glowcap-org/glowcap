@@ -491,7 +491,7 @@ export class ManagedProjection {
 		if (this.#hasUnjoinedSeat(conversation)) this.#joinMembership(conversation);
 		const presence = notice.metadata?.presence;
 		if (presence?.kind === "typing" && replayed) return;
-		if (presence != null) this.#rosters.apply(conversation.key, presence, replayed);
+		const wasOffline = presence != null && this.#rosters.apply(conversation.key, presence, replayed);
 		const handles = event.files ?? [];
 		const files: PresentedFile[] = [];
 		// Transfer each wrapper before constructing its presentation source.
@@ -513,7 +513,8 @@ export class ManagedProjection {
 			editable: this.#holdsLineHandle(event.target.id, notice.marker?.id),
 			history: notice.history ?? null,
 			system: event.target.kind === "room" && notice.from === ROOM_SENDER,
-			presence: notice.metadata?.presence,
+			presence,
+			wasOffline,
 			presenceMoment: notice.metadata?.presenceMoment,
 			facts: notice.metadata?.facts,
 			operation: notice.metadata?.operation ?? undefined,
