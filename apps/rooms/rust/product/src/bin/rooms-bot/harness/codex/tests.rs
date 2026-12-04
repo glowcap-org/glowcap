@@ -7,6 +7,7 @@ const RESUME: &str = include_str!("../../../../../tests/bot_harness/codex/resume
 const DENIED: &str = include_str!("../../../../../tests/bot_harness/codex/denied.jsonl");
 const FULL: &str = include_str!("../../../../../tests/bot_harness/codex/full.jsonl");
 const FAIL_MODEL: &str = include_str!("../../../../../tests/bot_harness/codex/fail-model.jsonl");
+const FAIL_CREDITS: &str = include_str!("../../../../../tests/bot_harness/codex/fail-credits.jsonl");
 const NEW_THREAD: &str = include_str!("../../../../../tests/bot_harness/codex/new-thread.jsonl");
 const KILLED: &str = include_str!("../../../../../tests/bot_harness/codex/killed.jsonl");
 
@@ -128,6 +129,20 @@ fn a_sandbox_that_blocked_every_command_still_ends_with_text() {
 	let signals = replay(&codex(), DENIED);
 	assert!(matches!(signals.last(), Some(Signal::Text(text)) if text.contains("bwrap")));
 	assert!(!signals.iter().any(|signal| matches!(signal, Signal::Failure(..))));
+}
+
+#[test]
+fn a_workspace_out_of_credits_is_a_usage_limit() {
+	assert_eq!(
+		replay(&codex(), FAIL_CREDITS),
+		vec![
+			Signal::Session("01a22cf9-ed7a-70d3-a937-980dee28ea3d".into()),
+			Signal::Failure(
+				FailureKind::UsageLimit,
+				"Your workspace is out of credits. Add credits to continue.".into()
+			)
+		]
+	);
 }
 
 #[test]
