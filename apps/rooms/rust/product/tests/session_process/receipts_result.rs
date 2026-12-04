@@ -7,6 +7,7 @@ use super::receipts::{ROOM, posted};
 use super::session_rig::{Fixture, attach, host, run_within};
 use super::*;
 use glowcap::PendingWork;
+use rooms_application::room::place::Place;
 use rooms_services::session::attached::{Error, Files, GiveBack, Outgoing, Recovered};
 
 const FAULT: &str = "GLOWCAP_ROOMS_VIEW_FAULT";
@@ -37,7 +38,14 @@ fn a_committed_post_whose_outcome_cannot_be_read_is_unkept_and_held() {
 		let runtime = host().await;
 		let view = attach(&runtime, &one.link).await;
 		let sent = view
-			.send_files("result-lost", &room, text, &[Outgoing::open(&source).unwrap()], 30_000)
+			.send_files(
+				"result-lost",
+				&room,
+				Place::Main,
+				text,
+				&[Outgoing::open(&source).unwrap()],
+				30_000,
+			)
 			.await;
 		assert!(
 			matches!(

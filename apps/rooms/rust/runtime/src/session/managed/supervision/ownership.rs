@@ -76,6 +76,50 @@ impl<P: Tasks> DirectoryRegistrations<P> {
 }
 
 impl<P: Tasks> Budget<P> {
+	pub(in crate::session::managed) fn direct_thread(
+		&self,
+		inbox: custody::FieldKey<custody::DirectInbox>,
+		route: custody::FieldKey<custody::DirectAccess>,
+	) -> glowcap::Result<glowcap::Argument> {
+		let owner = self.direct_thread_owner(inbox)?;
+		Ok(owner
+			.direct_thread
+			.borrow()
+			.read(route)
+			.map_or(glowcap::Argument::Void, |link| link.into()))
+	}
+
+	pub(in crate::session::managed) fn publish_direct_thread(
+		&self,
+		inbox: custody::FieldKey<custody::DirectInbox>,
+		route: custody::FieldKey<custody::DirectAccess>,
+		link: &str,
+		present: bool,
+	) -> glowcap::Result<()> {
+		self.direct_thread_owner(inbox)?
+			.direct_thread
+			.borrow_mut()
+			.set(route, link, present);
+		Ok(())
+	}
+
+	fn direct_thread_owner(
+		&self,
+		inbox: custody::FieldKey<custody::DirectInbox>,
+	) -> glowcap::Result<Rc<super::retirement::Owner>> {
+		self.tasks
+			.borrow()
+			.values()
+			.filter_map(|worker| {
+				(!*worker.stop.borrow() && worker.ended.borrow().is_none())
+					.then_some(worker.retirement.as_ref())
+					.flatten()
+			})
+			.find(|owner| owner.direct_inbox == Some(inbox) && !owner.closing() && !owner.connection_lost())
+			.cloned()
+			.ok_or_else(|| glowcap::loam::refusal("the direct thread inbox is unavailable"))
+	}
+
 	pub(in crate::session::managed) fn room_ended(&self, inbox: custody::FieldKey<custody::RoomInbox>) {
 		let tasks = self.tasks.borrow();
 		if let Some(owner) = tasks

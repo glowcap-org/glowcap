@@ -63,6 +63,7 @@ pub fn failure(cause: attached::Error, ask: Ask) -> RoomsError {
 	let reason = held.unwrap_or(&cause);
 	let kind = match (reason, ask) {
 		(Refused, _) => RoomsErrorKind::Denied,
+		(attached::Error::CannotOpenFiles, _) => RoomsErrorKind::Refused,
 		(Paused, _) => RoomsErrorKind::Paused,
 		(Revoked, _) => RoomsErrorKind::Revoked,
 		_ if held.is_some() => RoomsErrorKind::Unreachable,

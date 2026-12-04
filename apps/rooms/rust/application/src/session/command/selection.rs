@@ -26,13 +26,29 @@ fn same_row(before: &Value, after: &Value, collection: &str, id: Option<&String>
 	same_row_except(before, after, collection, id, &[])
 }
 /// A conversation's receiving callback and its posted-line receipts are written
-/// by supervisors while a gesture is being admitted, and its draft by the
+/// by supervisors while a gesture is being admitted, and its drafts by the
 /// composer. None of them changes which authority a gesture exercises, so a
 /// conflict caused by one of them re-prepares instead of refusing the gesture.
-/// A draft save fences the draft itself, so a competing edit from another
-/// viewer is refused rather than overwritten.
-const SUPERVISED: [&str; 2] = ["inbox", "lines"];
-const CONVERSATION_STATE: [&str; 3] = ["inbox", "lines", "draft"];
+/// A draft save fences the draft it writes, so a competing edit from another
+/// viewer is refused rather than overwritten, and leaves the row's other
+/// drafts to their own saves.
+const CONVERSATION_STATE: [&str; 4] = ["inbox", "lines", "draft", "threadDrafts"];
+const OWN_DRAFT_STATE: [&str; 3] = ["inbox", "lines", "threadDrafts"];
+/// Whether a draft save for `word`, or for the conversation itself when it
+/// names no thread, writes over the same row and the same draft.
+fn same_draft(before: &Value, after: &Value, id: Option<&String>, word: Option<&String>) -> bool {
+	let Some(word) = word else {
+		return same_conversation_except(before, after, id, &OWN_DRAFT_STATE);
+	};
+	let draft = |intent: &Value| {
+		let drafts = row(intent, "conversations", id?)?["threadDrafts"].as_array()?;
+		drafts
+			.iter()
+			.find(|kept| kept["word"] == **word)
+			.map(|kept| kept["draft"].clone())
+	};
+	same_conversation(before, after, id) && draft(before) == draft(after)
+}
 /// Directory supervision writes the registration, its granted nickname and the
 /// connection's inbox as connections come and go. A gesture that selects a
 /// directory acts through its access and source, so that churn re-prepares the
@@ -180,7 +196,7 @@ pub fn unchanged(name: &str, args: &[String], before: &Value, after: &Value) -> 
 			same_directory_contact(original, current)
 		}
 		Route::Checkpoint(Select) => same_conversation_identity(before, after, args.first()),
-		Route::Checkpoint(SetDraft) => same_conversation_except(before, after, args.first(), &SUPERVISED),
+		Route::Checkpoint(SetDraft) => same_draft(before, after, args.first(), args.get(2)),
 		// These gestures write a workspace setting, without selecting a room or
 		// directory capability. Supervision cannot change that choice. Retention
 		// also fences the erasure that must finish before another choice is made.
@@ -198,8 +214,8 @@ pub fn unchanged(name: &str, args: &[String], before: &Value, after: &Value) -> 
 			before["ignored"].is_array() && before["ignored"] == after["ignored"]
 		}
 		Route::Checkpoint(
-			CloseDirect | LeaveConversation | SetRoomProfile | SetRoomAudience | SetRoomStanding | DropRoomModerator
-			| DropRoomManager | SubmitRoomBridgeForm,
+			CloseDirect | LeaveConversation | SetRoomProfile | DeclareBot | SetRoomAudience | SetRoomStanding
+			| DropRoomModerator | DropRoomManager | SubmitRoomBridgeForm,
 		)
 		| Route::Effect(
 			Effect::Say
@@ -419,6 +435,23 @@ mod tests {
 		assert!(
 			!unchanged("setDraft", &args(), &before, &typed),
 			"a competing draft is refused"
+		);
+	}
+
+	#[test]
+	fn a_draft_save_is_fenced_on_its_own_draft_and_no_other() {
+		let word = "0123456789abcdef0123456789abcdef";
+		let thread: vec::Vec<String> = vec!["ada".into(), "text".into(), word.into()];
+		let before = workspace(direct());
+		let in_thread =
+			|text: &str| workspace(with(direct(), "threadDrafts", json!([{ "word": word, "draft": text }])));
+		let typed = workspace(with(direct(), "draft", json!("typing")));
+		assert!(unchanged("setDraft", &args(), &before, &in_thread("elsewhere")));
+		assert!(unchanged("setDraft", &thread, &before, &typed));
+		assert!(unchanged("say", &args(), &before, &in_thread("elsewhere")));
+		assert!(
+			!unchanged("setDraft", &thread, &in_thread("mine"), &in_thread("theirs")),
+			"a competing thread draft is refused"
 		);
 	}
 

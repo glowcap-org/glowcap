@@ -1,0 +1,73 @@
+//! Standing links in a room's open threads. A reader reaches them through
+//! its seat, independently of the lifetime of any message or linked object.
+use super::{Effects, MembershipKey, Notice, Refusal, RoomKey, Rooms};
+use crate::{
+	failure::FailureCode,
+	room::{
+		author::Author,
+		links::LineLink,
+		place::ThreadWord,
+		threads::{PublicationKey, PublishRefusal},
+	},
+};
+
+/// One publication and the exact seat the room attributes it to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadPublication<'a> {
+	pub word: ThreadWord,
+	pub author: Author,
+	pub nick: &'a str,
+	pub link: &'a LineLink,
+}
+
+impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
+	/// Read the standing links through a live seat, including an observer's.
+	pub fn thread_publications(
+		&self,
+		key: &RoomKey,
+		seat: MembershipKey,
+	) -> Result<impl Iterator<Item = ThreadPublication<'_>>, Refusal> {
+		self.membership_kind(key, seat)?;
+		let room = &self.rooms[key];
+		Ok(room.threads.publications().filter_map(|(word, author, link)| {
+			let member = room.members.iter().find(|member| member.author == author)?;
+			Some(ThreadPublication {
+				word,
+				author,
+				nick: &member.nick,
+				link,
+			})
+		}))
+	}
+
+	/// Publish, replace, or withdraw a link through the exact authorized seat.
+	/// The link is opaque to the room, and readers get precisely this link.
+	pub fn publish_thread(
+		&mut self,
+		key: &RoomKey,
+		seat: MembershipKey,
+		publication: &PublicationKey,
+		link: Option<LineLink>,
+	) -> Result<Effects<C, R>, Refusal> {
+		self.require_participant(key, seat)?;
+		let author = self.membership_author(key, seat)?;
+		let room = self
+			.rooms
+			.get_mut(key)
+			.ok_or_else(|| Refusal::coded(FailureCode::NotRoomMember, "this room membership has ended"))?;
+		let changed = room
+			.threads
+			.publish(publication, author, link)
+			.map_err(|why| match why {
+				PublishRefusal::NotOpen => {
+					Refusal::coded(FailureCode::ThreadNotOpen, "that thread is not open in this room")
+				}
+				PublishRefusal::OtherSeat => Refusal::plain("another room seat publishes for this thread"),
+			})?;
+		let mut effects = Effects::default();
+		if changed {
+			self.broadcast(key, &mut effects, Notice::ThreadPublicationsChanged, None);
+		}
+		Ok(effects)
+	}
+}

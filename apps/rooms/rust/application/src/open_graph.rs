@@ -143,23 +143,6 @@ impl Selection {
 		Self::new(text, selected.0.iter().map(String::as_str))
 	}
 
-	/// Read a display-only additive suffix. Unknown or malformed extensions do
-	/// not erase the line before them. A recognized valid selection is the only
-	/// shape that can request reader-side network effects.
-	#[must_use]
-	pub fn read_suffix<A: crate::room::ArgumentView>(text: &str, args: &[A], start: usize) -> Self {
-		let Some(suffix) = args.get(start..) else {
-			return Self::default();
-		};
-		match suffix {
-			[tag, encoded] if tag.text() == Some(WIRE_TAG) => encoded
-				.text()
-				.and_then(|encoded| Self::decode(text, encoded).ok())
-				.unwrap_or_default(),
-			_ => Self::default(),
-		}
-	}
-
 	#[must_use]
 	pub fn retained_bytes(&self) -> usize {
 		self.0.capacity() * core::mem::size_of::<String>() + self.0.iter().map(String::capacity).sum::<usize>()

@@ -275,6 +275,7 @@ fn a_file_posted_to_the_bot_reaches_the_harness_with_the_same_bytes_and_is_clean
 			.send_files(
 				"bot-files-1",
 				&direct,
+				rooms_application::room::place::Place::Main,
 				"describe-files",
 				&[Outgoing::open(&sent).unwrap()],
 				15_000,

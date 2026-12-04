@@ -9,11 +9,11 @@ impl<K> HeapBytes for FieldKey<K> {
 }
 scalar!(Version, Connection, RoomKind, DirectKind, Issue);
 graph!(Intent { accesses, directories, conversations, invitations, active,
-    standing, ignored, operators, operations, peering, history_erasure, archive_shares;
+    standing, ignored, operators, operations, peering, history_erasure, archive_shares, bots;
 	version, keep_history, connection, archive, archive_control });
 graph!(Directory { id, nick, assigned_nick, standing;
 	access, name, source, inbox, home, nick_allocation });
-graph!(Room { id, directory, name, publication, lines, standing, profile, audience, draft;
+graph!(Room { id, directory, name, publication, lines, standing, profile, audience, draft, thread_drafts;
 		kind, source, inbox, access, accepted, public_entry, seat, subject, files, moderator, control, reconnect });
 graph!(Direct { id, directory, peer, introduction, openings, lines, draft; kind, source, access, inbox, closed });
 graph!(Introduction { registration, opening; access, name, callback });
@@ -22,6 +22,8 @@ graph!(Invitation { id, directory, label, from; authority, source });
 graph!(ReceivedArchive { id, channel, directory, conversation, from; kind, access, source, durable });
 graph!(Peering { id, directory, name; room, lease });
 graph!(Access { id; access, control, issue });
+graph!(Bot { id; link });
+graph!(ThreadDraft { word, draft; });
 graph!(PostedLine { ; id, handle });
 graph!(Operations { connection; kind, handle });
 graph!(ConnectionSelection { operation, id; gateway });

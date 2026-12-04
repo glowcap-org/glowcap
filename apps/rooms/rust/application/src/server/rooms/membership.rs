@@ -298,7 +298,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let key = LineKey(self.next_id());
 		let held = live(&mut self.rooms, room)?;
 		held.lines.insert(key);
-		held.threads.note(place, id);
+		let publications_changed = held.threads.note(place, id);
 		self.lines.insert(
 			key,
 			Line {
@@ -327,6 +327,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			},
 			receipt,
 		);
+		if publications_changed {
+			self.broadcast(room, &mut effects, Notice::ThreadPublicationsChanged, None);
+		}
 		mutation.effects = effects;
 		Ok((key, mutation))
 	}

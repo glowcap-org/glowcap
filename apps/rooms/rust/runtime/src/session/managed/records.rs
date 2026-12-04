@@ -87,7 +87,8 @@ roles!(
 	Line,
 	DirectoryName,
 	DirectoryInbox,
-	SourceBlob
+	SourceBlob,
+	BotOperator
 );
 
 pub type Record = workspace::Record<References, BoundResource>;

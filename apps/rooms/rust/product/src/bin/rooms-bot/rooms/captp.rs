@@ -233,7 +233,7 @@ impl Rooms for Attached {
 			.keep_line(line.operation, base.0, line.conversation.as_str(), line.text)
 			.await
 		{
-			Ok(()) => Ok(()),
+			Ok(_) => Ok(()),
 			// Each try met a workspace that moved under it and adopted nothing,
 			// so keeping is tried again after a wait.
 			Err(attached::Error::Peer(attached::ClientError::WorkspaceConflict)) => Err(RoomsError::new(

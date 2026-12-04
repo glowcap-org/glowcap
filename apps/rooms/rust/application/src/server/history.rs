@@ -289,7 +289,7 @@ impl Index {
 					name: room.into(),
 					rows: Vec::new(),
 					next: 1,
-					threads: live_threads.clone(),
+					threads: live_threads.durable(),
 				}),
 				!live_threads.is_empty(),
 			),

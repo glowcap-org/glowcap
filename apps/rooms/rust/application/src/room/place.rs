@@ -55,6 +55,9 @@ impl ThreadWord {
 		}
 		u128::from_str_radix(text, 16).map(Self).map_err(|_| Invalid::Word)
 	}
+	pub(super) const fn bits(self) -> u128 {
+		self.0
+	}
 	/// A word from its 128 bits, for a minter.
 	pub const fn from_bits(bits: u128) -> Self {
 		Self(bits)

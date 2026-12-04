@@ -1,7 +1,7 @@
-//! Ephemeral typing retains the selected conversation's exact target. The
+//! An ephemeral sender retains the selected conversation's exact target. The
 //! caller names the conversation's initiating source too, so a sender opened
 //! before that source was replaced stops. Any access whose rights admit
-//! typing may open one, as any such access may say a line there, and the
+//! interaction may open one, as any such access may say a line there, and the
 //! sender is re-admitted through the caller's own access on every send, so
 //! that access's pause or revocation stops it.
 use super::{MetadataRecord, records, refuse, text};
@@ -26,7 +26,9 @@ fn request(input: Invocation<'_>) -> Result<(&str, custody::Coordinate, custody:
 	}
 	let coordinate =
 		custody::Coordinate::decode(text(coordinate)?).map_err(|_| refuse("invalid typing target coordinate"))?;
-	if !matches!(coordinate.role, custody::Role::RoomSeat | custody::Role::DirectAccess) {
+	if !matches!(coordinate.role, custody::Role::RoomSeat | custody::Role::DirectAccess)
+		|| (input.verb == "thread-publisher" && coordinate.role != custody::Role::RoomSeat)
+	{
 		return Err(refuse("typing requires a held room seat or direct route"));
 	}
 	let source = custody::Coordinate::decode(text(source)?).map_err(|_| refuse("invalid typing source coordinate"))?;
@@ -89,8 +91,8 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 		field: location.field,
 	}])
 }
-/// The shared read scope copies three bounded source arguments and one method
-/// declaration, retaining the exact target until facade retirement. Its
+/// The shared read scope copies three bounded source arguments and the facet's
+/// method declarations, retaining the exact target until facade retirement. Its
 /// existing continuation count/byte budget owns this cost. The scope is the
 /// caller's own access, so each send is admitted through it again. A raw
 /// upstream sender would let typing survive that access's revocation and a
@@ -103,10 +105,24 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		.and_then(|pages| pages.get(target.page.checked_sub(1)?))
 		.ok_or_else(|| refuse("invalid typing custody page"))?;
 	let target = call.page_reference(page, target.field)?;
-	let methods = [ReadMethod {
-		verb: rooms_application::protocol_data::TYPING,
-		results: &[],
-	}];
-	call.disclose_reads_copying(&target, &[ReadInterface { methods: &methods }], 0)
+	let methods: &[_] = if input.verb == "thread-publisher" {
+		use rooms_application::room::threads::{PUBLISH, WITHDRAW};
+		&[
+			ReadMethod {
+				verb: PUBLISH,
+				results: &[],
+			},
+			ReadMethod {
+				verb: WITHDRAW,
+				results: &[],
+			},
+		]
+	} else {
+		&[ReadMethod {
+			verb: rooms_application::protocol_data::TYPING,
+			results: &[],
+		}]
+	};
+	call.disclose_reads_copying(&target, &[ReadInterface { methods }], 0)
 		.map(Argument::Reference)
 }

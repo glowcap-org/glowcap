@@ -3,6 +3,7 @@
 //! waits. A name or resource ID cannot satisfy a target requirement.
 use crate::{
 	content::permissions::Permission,
+	room::profile::MemberKind,
 	session::{
 		checkpoint::commands::{Command, results},
 		command::{Effect, Route},
@@ -121,6 +122,16 @@ pub const fn method(method: Method) -> Option<Requirements> {
 	})
 }
 
+/// What an access needs to carry a saved introduction of `kind` to its room.
+/// Any access that speaks as the member may carry one that says bot, because
+/// `DeclareBot` lets such an access say so. Every other kind is the owner's.
+pub const fn room_profile(kind: MemberKind) -> Permission {
+	match kind {
+		MemberKind::Bot => InteractWorkspace,
+		MemberKind::Undeclared | MemberKind::Person | MemberKind::Assisted => ReplaceWorkspace,
+	}
+}
+
 /// Exhaustive over the same enums used by Route::parse. LinkRoom is a plan
 /// builder operation and is absent from the dispatched grammar.
 pub const fn command(route: Route) -> Option<Requirements> {
@@ -137,6 +148,7 @@ pub const fn command(route: Route) -> Option<Requirements> {
 				| Command::ChooseHomeDirectory
 				| Command::SetDirectoryStanding
 				| Command::SetRoomAudience
+				| Command::DeclareBot
 				| Command::SetRoomStanding
 				| Command::SetEffectiveStanding
 				| Command::SetIgnoredNames
@@ -188,7 +200,8 @@ pub const fn command(route: Route) -> Option<Requirements> {
 				Effect::RevokeIssuedArchiveShare => (&[InteractWorkspace], &[ArchiveRevoke], &[]),
 				Effect::SetRoomSubject => (&[InteractWorkspace], &[RoomSubject], &[]),
 				Effect::SetRoomAway => (&[InteractWorkspace], &[MembershipPresence], &[]),
-				Effect::ApplyRoomProfile => (&[ReplaceWorkspace], &[MembershipPresence], &[]),
+				// The seat asks `room_profile` of the kind the effect carries.
+				Effect::ApplyRoomProfile => (&[InteractWorkspace], &[MembershipPresence], &[]),
 				Effect::RetireRoomMembership => (&[InteractWorkspace], &[MembershipRetirement], &[]),
 				Effect::KickRoomMember => (&[InteractWorkspace], &[RoomModeration], &[]),
 				Effect::IssueRoomModerator => (&[InteractWorkspace, ManageCustody], &[ExactRoomIssue], &[]),

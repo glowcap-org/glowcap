@@ -46,7 +46,8 @@ roles!(
 	Line,
 	DirectoryName,
 	DirectoryInbox,
-	SourceBlob
+	SourceBlob,
+	BotOperator
 );
 fn key<K>(slot: u64) -> custody::FieldKey<K> {
 	custody::FieldKey::new(slot.try_into().unwrap(), u64::MAX.try_into().unwrap())

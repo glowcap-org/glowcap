@@ -168,10 +168,12 @@ fn reader_reply_bounds() -> ValueBounds {
 	// A followed view carries the encoded state with a revision and stamps.
 	let view_bytes = 64 + agents::kinds().map(|kind| kind.max_sent_bytes()).max().unwrap_or(0);
 	let encoded_previews = 2 + open_graph::MAX_PREVIEWS * (6 * open_graph::MAX_URL_BYTES + 3);
-	let history_bytes = room::history::MAX_BYTES + room::history::MAX_LINES * encoded_previews;
-	// Each archive row carries revision plus 15 fields. Each attachment is a
-	// six-field tuple, and previews are a list of at most five URL leaves.
-	let row_values = 17 + 7 * room::line::MAX_MESSAGE_FILES + open_graph::MAX_PREVIEWS;
+	let history_bytes =
+		room::history::MAX_BYTES + room::history::MAX_LINES * (encoded_previews + room::links::MAX_ENCODED_BYTES);
+	// Each archive row carries revision plus 16 fields, the last being the
+	// encoded links. Each attachment is a six-field tuple, and previews are a
+	// list of at most five URL leaves.
+	let row_values = 18 + 7 * room::line::MAX_MESSAGE_FILES + open_graph::MAX_PREVIEWS;
 	let attachment_bytes = 3 * (files::MAX_FILE_NAME_UNITS + files::MAX_MIME_UNITS) + 64;
 	let row_bytes = 3 * archive::MAX_ID_BYTES
 		+ archive::MAX_CONTEXT_BYTES
@@ -180,7 +182,8 @@ fn reader_reply_bounds() -> ValueBounds {
 		+ room::line::MAX_LINE_BYTES
 		+ 16
 		+ room::line::MAX_MESSAGE_FILES * attachment_bytes
-		+ open_graph::MAX_PREVIEWS * open_graph::MAX_URL_BYTES;
+		+ open_graph::MAX_PREVIEWS * open_graph::MAX_URL_BYTES
+		+ room::links::MAX_ENCODED_BYTES;
 	ValueBounds {
 		values: (4 + archive::MAX_READ * row_values).max(1 + 5 * room::history::MAX_LINES),
 		bytes: (archive::MAX_READ * row_bytes)

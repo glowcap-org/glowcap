@@ -79,6 +79,9 @@ pub enum Error {
 	Malformed(&'static str),
 	/// The receiving budget cannot hold this file now.
 	Budget,
+	/// This access does not hold `readFile`, so the session refuses every
+	/// file it is asked to open. Only an access issued with it can open one.
+	CannotOpenFiles,
 	/// The destination exists. A fetch never overwrites.
 	Exists(PathBuf),
 	/// Local file work failed.
@@ -101,7 +104,12 @@ impl Error {
 	/// where it is added.
 	pub fn refuses_keeping(&self) -> bool {
 		match self {
-			Self::Input(_) | Self::Malformed(_) | Self::Unkeepable { .. } | Self::Budget | Self::Exists(_) => true,
+			Self::Input(_)
+			| Self::Malformed(_)
+			| Self::Unkeepable { .. }
+			| Self::Budget
+			| Self::CannotOpenFiles
+			| Self::Exists(_) => true,
 			// The session answered and refused: waiting does not change that
 			// answer, unless the refusal itself says to ask again soon.
 			// A workspace that moved on every attempt is the one refusal that
@@ -181,6 +189,9 @@ impl fmt::Display for Error {
 			Self::Input(reason) => write!(f, "invalid request: {reason}"),
 			Self::Malformed(reason) => write!(f, "the session's answer did not decode: {reason}"),
 			Self::Budget => f.write_str("the receiving budget cannot hold this file"),
+			Self::CannotOpenFiles => {
+				f.write_str("this access cannot open files. Issue an access with --allow=readFile")
+			}
 			Self::Exists(path) => write!(f, "{} already exists", path.display()),
 			Self::Io(cause) => write!(f, "file error: {cause}"),
 		}

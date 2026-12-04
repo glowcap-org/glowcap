@@ -110,6 +110,10 @@ pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
 		file(input.args)?;
 		return Requirement::new(&[Permission::ReadFile.key()], &[]);
 	}
+	if input.verb == "room-author-reader" {
+		rooms::coordinate(input.args)?;
+		return Requirement::new(&[Permission::ObserveWorkspace.key()], &[]);
+	}
 	if input.verb == "room-members-reader" {
 		rooms::conversation(input.args)?;
 		return Requirement::new(&[Permission::ObserveWorkspace.key()], &[]);
@@ -139,7 +143,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 			return Ok(Vec::new());
 		};
 		selected
-	} else if input.verb == "room-identity-reader" {
+	} else if matches!(input.verb, "room-identity-reader" | "room-author-reader") {
 		let Some(selected) = rooms::selection(input.args, &record.intent)? else {
 			return Ok(Vec::new());
 		};
@@ -288,16 +292,16 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 	}
 	if matches!(
 		input.verb,
-		"history-reader" | "bridge-form-reader" | "room-members-reader"
+		"history-reader" | "bridge-form-reader" | "room-members-reader" | "room-author-reader"
 	) {
 		let record = records::decode(input)?;
-		let coordinate = if input.verb == "room-members-reader" {
-			let Some(selected) = rooms::members_selection(input.args, &record.intent)? else {
-				return Ok(Argument::Void);
-			};
-			selected
-		} else {
-			seat(input.args)?
+		let coordinate = match input.verb {
+			"room-members-reader" => rooms::members_selection(input.args, &record.intent)?,
+			"room-author-reader" => rooms::selection(input.args, &record.intent)?,
+			_ => Some(seat(input.args)?),
+		};
+		let Some(coordinate) = coordinate else {
+			return Ok(Argument::Void);
 		};
 		let target = record
 			.custody
@@ -308,12 +312,29 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 			verb: match input.verb {
 				"bridge-form-reader" => rooms_application::bridge::ASK,
 				"room-members-reader" => rooms_application::protocol_data::ROOM_MEMBERS,
+				"room-author-reader" => rooms_application::room::author::READ,
 				_ => rooms_application::room::history::VERB,
 			},
 			results: &[],
 		}];
+		let publications = ReadMethod {
+			verb: rooms_application::room::threads::PUBLICATIONS,
+			results: &[],
+		};
+		let both = [
+			ReadMethod {
+				verb: methods[0].verb,
+				results: methods[0].results,
+			},
+			publications,
+		];
+		let methods: &[_] = if input.verb == "room-author-reader" {
+			&both
+		} else {
+			&methods
+		};
 		return call
-			.disclose_reads_copying(&target, &[ReadInterface { methods: &methods }], 0)
+			.disclose_reads_copying(&target, &[ReadInterface { methods }], 0)
 			.map(Argument::Reference);
 	}
 	let request = request(input.args)?;

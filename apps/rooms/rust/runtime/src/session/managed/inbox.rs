@@ -321,6 +321,38 @@ pub(super) fn open_line<P: Tasks + Deadline + Clone + 'static>(
 	)
 }
 
+/// Read the publication under the current exact callback and reciprocal route.
+async fn current_direct_thread<P: Tasks + Deadline + Clone + 'static>(
+	origin: &InboxOrigin,
+	workspace: &Workspace<P>,
+	platform: &P,
+) -> Result<Argument> {
+	let (selected, inbox) = origin
+		.installed()
+		.ok_or_else(|| loam::refusal("direct inbox is unavailable"))?;
+	let live = origin
+		.0
+		.live
+		.upgrade()
+		.ok_or_else(|| loam::refusal("direct inbox is unavailable"))?;
+	let writer = live
+		.budget
+		.writer
+		.upgrade()
+		.ok_or_else(|| loam::refusal("direct inbox owner is unavailable"))?;
+	let selection = serde_json::to_string(selected).map_err(|_| loam::refusal("invalid direct inbox selection"))?;
+	let args = [writer.root()?.into(), selection.into(), inbox.clone().into()];
+	platform
+		.within(rooms_application::room::authority::REQUEST_TIMEOUT_MS, async {
+			writer
+				.host
+				.send(workspace.reference(), super::content::direct_thread::OWN, &args)
+				.await
+		})
+		.await
+		.ok_or_else(|| loam::refusal("direct thread admission did not answer"))?
+}
+
 /// Where an inbox's origin comes from: a line inbox reuses its parent's, and
 /// every other kind builds one from the selection it was admitted with.
 enum OriginSource {
@@ -396,6 +428,7 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 			match verb {
 				direct::DM => direct::DM,
 				direct::READY => direct::READY,
+				direct::standing::READ if args.is_empty() => direct::standing::READ,
 				direct::TYPING => direct::TYPING,
 				direct::HAND_ROOM => direct::HAND_ROOM,
 				direct::OFFER_ROOM => direct::OFFER_ROOM,
@@ -486,6 +519,18 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 				request = cleanups.recv() => match request { Some(request) => request, None => break },
 				request = requests.recv() => match request { Some(request) => request, None => break },
 			};
+			if request.verb == rooms_application::direct::standing::READ {
+				let result = tokio::select! {
+					biased;
+					_ = stopping.changed() => {
+						resolve(&mut request, Err("Session inbox owner has closed".into()), &failures);
+						break;
+					}
+					result = current_direct_thread(&origin, &workspace, &callback_platform) => result,
+				};
+				resolve(&mut request, result.map_err(|error| error.to_string()), &failures);
+				continue;
+			}
 			// No projection, target lookup or separate authority cache intervenes
 			// between the shared check and synchronous event delivery.
 		let admission = tokio::select! {
@@ -553,15 +598,7 @@ fn resolve(
 	let Some(resolver) = request.resolver.as_mut() else {
 		return;
 	};
-	let outcome = match result {
-		Ok(value) => resolver.fulfill_value(&value),
-		Err(reason) => resolver.break_with(&reason),
-	};
-	if let Err(error) = outcome {
-		// Failed capability projection leaves the resolver live. Preserve its
-		// real cause at both the caller and lifecycle owner before releasing it.
-		let reason = error.to_string();
-		let error = error.with_cleanup(resolver.break_with(&reason));
+	if let Err(error) = super::deferred::settle(resolver, result) {
 		failure.borrow_mut().get_or_insert(error);
 	}
 }

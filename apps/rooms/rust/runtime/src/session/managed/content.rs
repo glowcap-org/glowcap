@@ -18,6 +18,7 @@ pub(super) mod receipt_observation;
 pub(super) mod receipts;
 mod registration;
 pub(super) use registration::registration;
+pub(super) mod direct_thread;
 mod discovery;
 mod forwarding;
 mod imports;
@@ -136,6 +137,10 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"inert-effects" | "release-inert-effect" => inert::requirement(input, &owner.writer.root()?),
 			"observe-direct-connection" => connection::requirement(input, &owner.writer.root()?),
 			"observe-archive-connection" => archive_connection::requirement(input, &owner.writer.root()?),
+			direct_thread::OWN
+			| rooms_application::direct::standing::READER
+			| rooms_application::direct::standing::PUBLISH
+			| rooms_application::direct::standing::WITHDRAW => direct_thread::requirement(input, &owner.writer.root()?),
 			"record-inbox" => {
 				recording::authorize(input, &owner.writer.root()?)?;
 				inbox::selection(recording::callback(input)?)?;
@@ -152,7 +157,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"activity-reader" | "activity-file" | "activity-recipe" | "retain-incoming" | "acquire-activity" => {
 				activity::requirement(input)
 			}
-			"typing-sender" => presence::requirement(input),
+			"typing-sender" | "thread-publisher" => presence::requirement(input),
 			rooms_glowcap::live::HOSTING | rooms_glowcap::live::FOLLOWING | rooms_glowcap::live::CALLING => {
 				live::requirement(input)
 			}
@@ -170,6 +175,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			| "history-reader"
 			| "bridge-form-reader"
 			| "room-members-reader"
+			| "room-author-reader"
 			| "file-reader"
 			| "custody-recipe"
 			| "direct-route"
@@ -261,18 +267,14 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				&[Permission::InteractWorkspace.key(), Permission::UseOperations.key()],
 				&[],
 			),
+			rooms_application::direct::standing::READ => Requirement::new(&[Permission::ObserveWorkspace.key()], &[]),
 			rooms_application::room::membership::SUBSCRIBE => {
 				Requirement::new(&[Permission::InteractWorkspace.key()], &[])
 			}
+			verb if rooms_application::room::post::posts(verb) => {
+				Requirement::new(&[Permission::InteractWorkspace.key()], &[])
+			}
 			protocol::EDIT
-			| protocol::POST
-			| rooms_application::open_graph::ROOM_POST_VERB
-			| rooms_application::room::receipt::POST
-			| rooms_application::room::correlation::POST
-			| rooms_application::room::correlation::POST_FILES
-			| protocol::POST_FILES
-			| rooms_application::open_graph::ROOM_POST_FILES_VERB
-			| rooms_application::room::receipt::POST_FILES
 			| protocol::ATTACH
 			| rooms_application::room::receipt::ATTACH
 			| protocol::REFILE
@@ -286,6 +288,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			| rooms_application::direct::OFFER_ARCHIVE
 			| protocol::WITHDRAW
 			| protocol::TYPING
+			| rooms_application::room::threads::PUBLISH
+			| rooms_application::room::threads::WITHDRAW
 			| rooms_application::signaling::OFFER_INBOX
 			| rooms_application::signaling::OFFER
 			| rooms_application::signaling::ANSWER
@@ -299,7 +303,14 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			| rooms_application::bridge::SUBMIT
 			| protocol::PUBLICATION_READY
 			| protocol::SET_SUBJECT => Requirement::new(&[Permission::InteractWorkspace.key()], &[]),
-			protocol::SET_PROFILE => Requirement::new(&[Permission::ReplaceWorkspace.key()], &[]),
+			protocol::SET_PROFILE => {
+				let [kind, _] = input.args else {
+					return Err(refuse("setProfile takes a kind and a description"));
+				};
+				let kind = rooms_application::room::profile::MemberKind::parse(text(kind)?)
+					.ok_or_else(|| refuse("unknown member kind"))?;
+				Requirement::new(&[requirements::room_profile(kind).key()], &[])
+			}
 			protocol::READ => Requirement::new(&[Permission::ReadFile.key()], &[]),
 			protocol::PUBLICATION_DESCRIBE => Requirement::new(&[Permission::UseOperations.key()], &[]),
 			protocol::HISTORY => Requirement::new(&[Permission::History.key()], &[]),
@@ -313,9 +324,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				&[Permission::ObserveWorkspace.key(), Permission::InteractWorkspace.key()],
 				&[],
 			),
-			protocol::NOTIFY | protocol::ROOM_MEMBERS | rooms_application::bridge::ASK => {
-				Requirement::new(&[Permission::ObserveWorkspace.key()], &[])
-			}
+			protocol::NOTIFY
+			| protocol::ROOM_MEMBERS
+			| rooms_application::room::threads::PUBLICATIONS
+			| rooms_application::room::author::READ
+			| rooms_application::bridge::ASK => Requirement::new(&[Permission::ObserveWorkspace.key()], &[]),
 			_ => Err(refuse("unknown dependent session method")),
 		}
 	}
@@ -347,6 +360,15 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		if input.verb == "effect-reader" {
 			return receipt_observation::reader(&owner, call, input);
 		}
+		if matches!(
+			input.verb,
+			direct_thread::OWN
+				| rooms_application::direct::standing::READER
+				| rooms_application::direct::standing::PUBLISH
+				| rooms_application::direct::standing::WITHDRAW
+		) {
+			return direct_thread::invoke(&owner, call, input);
+		}
 		if input.verb == "record-inbox" {
 			return recording::invoke(call, input, &owner.writer.root()?);
 		}
@@ -375,7 +397,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		if input.verb == "acquire-activity" {
 			return activity::acquire(&owner, call, input, private.then_some(private_args));
 		}
-		if input.verb == "typing-sender" {
+		if matches!(input.verb, "typing-sender" | "thread-publisher") {
 			return presence::invoke(call, input);
 		}
 		if input.verb == rooms_glowcap::live::HOSTING {
@@ -504,6 +526,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				| "history-reader"
 				| "bridge-form-reader"
 				| "room-members-reader"
+				| "room-author-reader"
 				| "file-reader"
 				| "custody-recipe"
 				| "direct-route"

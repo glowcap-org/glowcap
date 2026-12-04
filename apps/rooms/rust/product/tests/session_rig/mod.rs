@@ -150,14 +150,27 @@ pub fn wait_for_return_route(peer: &Path, opening: &str) {
 	}
 }
 
+/// Every pending event in order, without acknowledging the inbox.
+pub fn pending_events(state: &Path) -> Vec<Value> {
+	let mut pending = Vec::new();
+	loop {
+		let after = pending.last().map_or(0, |event: &Value| event["id"].as_u64().unwrap());
+		let batch = call(state, "tick", json!({"wait":["0"], "after-id":[after.to_string()]}));
+		let page = batch["pending"].as_array().unwrap();
+		pending.extend(page.iter().cloned());
+		if batch["more"] != true {
+			return pending;
+		}
+		assert!(!page.is_empty(), "a pending inbox page must advance its cursor");
+	}
+}
+
 /// The id of the direct conversation a line with `text` arrived in.
 pub fn direct_message(state: &Path, text: &str) -> String {
 	let deadline = Instant::now() + Duration::from_secs(8);
 	loop {
-		let batch = call(state, "tick", json!({"wait":["0"]}));
-		if let Some(event) = batch["pending"]
-			.as_array()
-			.unwrap()
+		let pending = pending_events(state);
+		if let Some(event) = pending
 			.iter()
 			.find(|event| event["event"]["target"]["kind"] == "direct" && event["event"]["notice"]["text"] == text)
 		{
@@ -165,7 +178,8 @@ pub fn direct_message(state: &Path, text: &str) -> String {
 		}
 		assert!(
 			Instant::now() < deadline,
-			"private message did not reach {state:?}: {batch}"
+			"private message {text:?} did not reach {state:?} (last pending event: {:?})",
+			pending.last().map(|event| &event["id"])
 		);
 		std::thread::sleep(Duration::from_millis(20));
 	}
@@ -173,18 +187,21 @@ pub fn direct_message(state: &Path, text: &str) -> String {
 
 /// Wait until a line with `text` reaches the session at `state`.
 pub fn text_arrived(state: &Path, text: &str) {
+	arrived(state, text);
+}
+
+/// The event a line with `text` arrived in at the session in `state`.
+pub fn arrived(state: &Path, text: &str) -> Value {
 	let deadline = Instant::now() + Duration::from_secs(8);
 	loop {
-		let batch = call(state, "tick", json!({"wait":["0"]}));
-		if batch["pending"]
-			.as_array()
-			.unwrap()
-			.iter()
-			.any(|event| event["event"]["notice"]["text"] == text)
-		{
-			return;
+		let pending = pending_events(state);
+		let found = pending
+			.into_iter()
+			.find(|event| event["event"]["notice"]["text"] == text);
+		if let Some(event) = found {
+			return event;
 		}
-		assert!(Instant::now() < deadline, "{text:?} did not reach {state:?}: {batch}");
+		assert!(Instant::now() < deadline, "{text:?} did not reach {state:?}");
 		std::thread::sleep(Duration::from_millis(20));
 	}
 }
@@ -254,6 +271,12 @@ impl Fixture {
 	/// `ports` fixes that session's listening port, so its link survives a
 	/// restart.
 	pub fn start_on(name: &str, nicks: &[&str], room: &str, ports: &[u16]) -> Self {
+		Self::start_serving(name, nicks, room, ports, &[])
+	}
+
+	/// [`Fixture::start_on`] with `options` given to the server and every
+	/// session as well, such as a scale on their admission rates.
+	pub fn start_serving(name: &str, nicks: &[&str], room: &str, ports: &[u16], options: &[&str]) -> Self {
 		let temp = Scratch::create(name);
 		let installed = std::env::var_os("GLOWCAP_ROOMS_SERVER_TEST_BIN");
 		let mut server = Command::new(
@@ -264,19 +287,20 @@ impl Fixture {
 		if installed.is_some() {
 			server.env_remove("LD_LIBRARY_PATH");
 		}
-		server.args(["--transport=tcp", "--port=0"]);
+		server.args(["--transport=tcp", "--port=0"]).args(options);
 		let (server, port) = ready(server, "ROOMS-SERVER-LISTENING ");
 		let locator = format!("127.0.0.1:{port}");
 		let mut peers = Vec::new();
 		for (at, nick) in nicks.iter().enumerate() {
 			let state = temp.join(nick);
-			let arguments = vec![
+			let mut arguments = vec![
 				format!("--state={}", state.display()),
 				"--transport=tcp".into(),
 				format!("--port={}", ports.get(at).copied().unwrap_or(0)),
 				"--dial-transports=tcp".into(),
 				"--local-control".into(),
 			];
+			arguments.extend(options.iter().map(|option| (*option).to_owned()));
 			let (process, link) = Peer::launch(&arguments);
 			let joined = call(&state, "join", json!({"locator":[locator],"nick":[nick],"room":[room]}));
 			assert_eq!(joined["joined"][0]["room"], room);

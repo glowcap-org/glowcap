@@ -31,6 +31,7 @@ pub fn run() {
 		let mut events = Vec::new();
 		if let Ok(notice) = result {
 			match notice {
+   Notice::ThreadPublicationsChanged=>events.push(json!(["threadPublicationsChanged"])),
    Notice::Ended(reason)=>events.push(json!(["ended",reason])),
    Notice::Typing{name,on}=>events.push(json!(["typing",name,on])),
    Notice::Policy(policy)=>events.push(json!(["policyChanged",policy])),

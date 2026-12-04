@@ -14,6 +14,7 @@ pub mod line;
 pub mod numbers;
 pub mod operation;
 pub mod publication;
+pub mod standing;
 pub use crate::protocol_data::{DIRECT_READY as READY, DM, TYPING};
 pub const RECIPROCAL_ROUTE_TIMEOUT_MS: u64 = 15_000;
 pub const HAND_ROOM: &str = "handRoom";

@@ -162,6 +162,7 @@ impl<C> Message<&str, C> {
 	}
 }
 pub enum Notice<'a, C> {
+	ThreadPublicationsChanged,
 	Ended(&'a str),
 	Authority {
 		kind: Kind,
@@ -196,6 +197,7 @@ pub fn read_with_author<'a, A: AttachmentArgument>(
 	let boolean = |at: usize| args.get(at).and_then(ArgumentView::boolean);
 	let prefix = || text(0) == Some("room") && text(1) == Some("");
 	let notice = match text(2) {
+		Some(super::threads::PUBLICATIONS_CHANGED) if args.len() == 3 && prefix() => Notice::ThreadPublicationsChanged,
 		Some(ENDED) => {
 			if args.len() != 3 || text(0) != Some("room") {
 				return Err(Refusal::Ended);

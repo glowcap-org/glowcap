@@ -58,6 +58,31 @@ impl<D: Deadline + Clone> Workspace<D> {
 	pub async fn direct_route(&self, coordinate: custody::Coordinate) -> Result<Option<String>, Error> {
 		self.optional_text("direct-route", coordinate).await
 	}
+	/// The standing watch received on the exact installed direct route.
+	pub async fn direct_thread_publication(&self, route: custody::Coordinate) -> Result<Option<String>, Error> {
+		use rooms_application::direct::standing;
+		let reader = self.reader(standing::READER, &[coordinate_text(route)?.into()]).await?;
+		match self
+			.caller
+			.call(&reader, standing::READ, &[], "the direct thread inbox did not answer")
+			.await?
+		{
+			Argument::Void => Ok(None),
+			Argument::String(link) if rooms_application::room::subject::link_shaped(&link) => Ok(Some(link)),
+			_ => Err(loam::refusal("invalid direct thread publication").into()),
+		}
+	}
+	pub async fn publish_direct_thread(
+		&self,
+		route: custody::Coordinate,
+		link: &str,
+		present: bool,
+	) -> Result<(), Error> {
+		use rooms_application::direct::standing;
+		let verb = if present { standing::PUBLISH } else { standing::WITHDRAW };
+		self.call(verb, &[coordinate_text(route)?.into(), link.into()]).await?;
+		Ok(())
+	}
 	async fn optional_text(
 		&self,
 		verb: &'static str,

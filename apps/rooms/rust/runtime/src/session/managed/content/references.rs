@@ -66,6 +66,12 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"inert-effects" | "release-inert-effect" => {
 				super::inert::references(input, &self.owner(input.verb)?.writer.root()?, &metadata)?
 			}
+			direct_thread::OWN
+			| rooms_application::direct::standing::READER
+			| rooms_application::direct::standing::PUBLISH
+			| rooms_application::direct::standing::WITHDRAW => {
+				direct_thread::references(input, &self.owner(input.verb)?.writer.root()?, &metadata)?
+			}
 			"record-inbox" => {
 				recording::authorize(input, &self.owner(input.verb)?.writer.root()?)?;
 				let record = &metadata;
@@ -75,7 +81,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				activity::references(&self.owner(input.verb)?, input, &metadata)?
 			}
 			"snapshot" | "addressed-snapshot" => snapshot::references(input, &metadata)?,
-			"typing-sender" => presence::references(input, &metadata)?,
+			"typing-sender" | "thread-publisher" => presence::references(input, &metadata)?,
 			"signaling-route" => signaling::references(input, &metadata)?,
 			"room-membership-ready" | "room-membership-reader" => listed_room::ready_references(input, &metadata)?,
 			"join-listed-room" => listed_room::references(input, &metadata)?,
@@ -87,6 +93,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			| "history-reader"
 			| "bridge-form-reader"
 			| "room-members-reader"
+			| "room-author-reader"
 			| "workspace-history-reader"
 			| "custody-recipe"
 			| "direct-route"

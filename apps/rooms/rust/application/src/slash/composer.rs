@@ -38,6 +38,11 @@ pub struct Submission {
 	/// Which of the selected names are online in this conversation.
 	#[serde(default)]
 	pub available_audience: crate::room::audience::Names,
+	/// Whether the draft is a line to an agent in its session. The agent
+	/// reads a leading slash as its own command, so the line goes as written,
+	/// and room commands stay with the conversation's own field.
+	#[serde(default)]
+	pub to_agent: bool,
 }
 /// Descriptions cross the presentation boundary. Source readers stay with the host.
 #[derive(Deserialize)]
@@ -92,7 +97,12 @@ pub fn prepare(submission: &Submission) -> Prepared {
 		you: submission.you.text(),
 		away: submission.away,
 	};
-	let text = if let Some(read) = super::read(text) {
+	let text = if submission.to_agent {
+		if !submission.files.is_empty() && crate::agents::thread::command_name(&text.utf8_lossy()).is_some() {
+			return refuse("A command for the agent cannot carry files. Send them as a separate message.");
+		}
+		text.clone()
+	} else if let Some(read) = super::read(text) {
 		let Some(name) = Name::parse(read.name) else {
 			return refuse("That command is not in the catalog.");
 		};

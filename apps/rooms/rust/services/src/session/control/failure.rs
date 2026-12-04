@@ -94,8 +94,8 @@ impl From<Error> for Failure {
 impl From<&crate::session::attached::Error> for Failure {
 	fn from(error: &crate::session::attached::Error) -> Self {
 		use crate::session::attached::Error::{
-			Budget, Conflict, Exists, Forfeited, Input, Io, Malformed, Paused, Peer, Refused, Revoked, Stale,
-			Uncertain, Unkeepable, Unkept, Unopened, Unreachable,
+			Budget, CannotOpenFiles, Conflict, Exists, Forfeited, Input, Io, Malformed, Paused, Peer, Refused, Revoked,
+			Stale, Uncertain, Unkeepable, Unkept, Unopened, Unreachable,
 		};
 		let (class, retry) = match error {
 			Refused => ("refused", Retry::AfterRequestChange),
@@ -113,6 +113,7 @@ impl From<&crate::session::attached::Error> for Failure {
 			Input(_) => ("invalid", Retry::AfterRequestChange),
 			Malformed(_) => ("system", Retry::Never),
 			Budget => ("exhausted", Retry::AfterStateChange),
+			CannotOpenFiles => ("refused", Retry::Never),
 			Exists(_) => ("exists", Retry::AfterRequestChange),
 			Io(_) => ("io", Retry::AfterStateChange),
 		};

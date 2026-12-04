@@ -2,7 +2,7 @@
 //! shape. This decodes it once so a consumer never parses JSON.
 use super::Error;
 use rooms_application::{
-	room::{inbox, mentions::Mentions},
+	room::{act::Act, inbox, mentions::Mentions, place::Place},
 	server::rooms::MAX_ROOM_OFFLINE,
 };
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,26 @@ pub enum Change {
 	Refiled,
 	Withdrawn,
 }
+/// Who numbered a direct line: the member this session speaks for, or the
+/// peer the conversation is with.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Author {
+	Own,
+	Peer,
+}
+/// A line's identity as both sides of its conversation hold it, so a turn
+/// can name the lines that asked it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Shared {
+	/// The line id the room gave a room line.
+	Room {
+		id: u64,
+		author: Option<rooms_application::room::author::Author>,
+	},
+	/// The number a direct line's author keeps it under. The conversation
+	/// names the peer, so an author and a number name one line.
+	Direct { author: Author, number: u64 },
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Line {
 	/// The sender's nickname in a room. A direct conversation has none, its
@@ -34,6 +54,16 @@ pub struct Line {
 	pub text: String,
 	/// The line identity, absent for a line the session does not number.
 	pub id: Option<u64>,
+	/// The identity both sides share, absent for a line its author did not
+	/// number, such as one from a peer that knows no line numbers.
+	pub shared: Option<Shared>,
+	/// Where a room line belongs. A direct conversation is its own thread, so
+	/// its lines are in the main stream.
+	pub place: Place,
+	/// What the line does to a live object, when it says.
+	pub act: Option<Act>,
+	/// When the session heard the line, in milliseconds.
+	pub at: u64,
 	pub change: Change,
 	/// The operation the session posted this line under, on a line this
 	/// member sent. A sender recognizes its own committed send by it.
@@ -42,11 +72,14 @@ pub struct Line {
 	pub offline_names: Option<Vec<String>>,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant, reason = "lines share the event allocation")]
 pub enum Notice {
 	Line(Line),
 	/// Any other notice, by the kind the session named it.
 	Other(String),
 }
+const _: () = assert!(core::mem::size_of::<Notice>() <= 240);
+
 /// One file of an event with what `View::fetch` needs to read it. A caller
 /// may keep it, as JSON, to fetch the file later.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -77,7 +110,7 @@ pub enum Step {
 	Idle {
 		cursor: String,
 	},
-	Event(Event),
+	Event(Box<Event>),
 	/// Events before `cursor` were discarded unseen. Cached presentation is
 	/// stale and the caller must resynchronize from its own source.
 	Gap {
@@ -162,6 +195,16 @@ struct NoticeRow {
 	marker: Option<Marker>,
 	#[serde(default)]
 	metadata: Option<serde_json::Value>,
+	#[serde(default)]
+	place: Option<String>,
+	#[serde(default)]
+	act: Option<Act>,
+	#[serde(default)]
+	number: Option<u64>,
+	#[serde(default)]
+	author: Option<String>,
+	#[serde(default, rename = "roomAuthor")]
+	room_author: Option<rooms_application::room::author::Author>,
 }
 #[derive(Deserialize)]
 struct Marker {
@@ -248,6 +291,26 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 				Some("withdrawn") => Change::Withdrawn,
 				Some(_) => return Err(Error::Malformed("line change")),
 			};
+			let id = envelope.notice.marker.as_ref().map(|marker| marker.id);
+			let shared = match (kind, id, envelope.notice.number, envelope.notice.author.as_deref()) {
+				(Kind::Room, Some(id), _, _) => Some(Shared::Room {
+					id,
+					author: envelope.notice.room_author,
+				}),
+				(Kind::Direct, _, Some(number), Some("own")) => Some(Shared::Direct {
+					author: Author::Own,
+					number,
+				}),
+				(Kind::Direct, _, Some(number), Some("peer")) => Some(Shared::Direct {
+					author: Author::Peer,
+					number,
+				}),
+				_ => None,
+			};
+			let place = match envelope.notice.place.as_deref() {
+				None => Place::Main,
+				Some(place) => Place::decode(place).map_err(|_| Error::Malformed("line place"))?,
+			};
 			let offline_names = if kind == Kind::Room && envelope.notice.from.as_deref() == Some(inbox::ROOM) {
 				envelope.notice.metadata.as_ref().and_then(offline_names)
 			} else {
@@ -256,7 +319,11 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 			Notice::Line(Line {
 				from: envelope.notice.from,
 				text,
-				id: envelope.notice.marker.map(|marker| marker.id),
+				id,
+				shared,
+				place,
+				act: envelope.notice.act,
+				at,
 				change,
 				operation: envelope
 					.notice
@@ -283,7 +350,7 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 			height: file.height,
 		})
 		.collect();
-	Ok(Step::Event(Event {
+	Ok(Step::Event(Box::new(Event {
 		cursor: row.cursor,
 		at,
 		conversation: Conversation {
@@ -293,7 +360,7 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 		notice,
 		mentions: envelope.mentions,
 		attachments,
-	}))
+	})))
 }
 
 impl<D: super::Deadline + super::Tasks + Clone + 'static> super::View<D> {
@@ -409,6 +476,83 @@ mod tests {
 			panic!("an event")
 		};
 		assert_eq!(event.notice, Notice::Other("typing".into()));
+	}
+	fn line_of(data: &str) -> Line {
+		let Step::Event(event) = decode(&row(data)).unwrap() else {
+			panic!("an event")
+		};
+		let Notice::Line(line) = event.notice else {
+			panic!("a line")
+		};
+		line
+	}
+	#[test]
+	fn a_room_line_carries_its_shared_id_place_act_and_time() {
+		let on = concat!("oca", "pn://abc");
+		let data = format!(
+			r#"{{"target":{{"kind":"room","id":"r"}},"notice":{{"kind":"line","from":"bo","text":"go",
+			"marker":{{"id":4,"change":"said"}},"roomAuthor":"88888888888888888888888888888888","place":"in:0123456789abcdef0123456789abcdef","act":["{on}","stop",""]}},
+			"mentions":{{"member":false,"room":false}}}}"#
+		);
+		let line = line_of(&data);
+		assert_eq!(
+			line.shared,
+			Some(Shared::Room {
+				id: 4,
+				author: rooms_application::room::author::Author::parse("88888888888888888888888888888888")
+			})
+		);
+		assert_eq!(
+			line.place,
+			Place::decode("in:0123456789abcdef0123456789abcdef").unwrap()
+		);
+		assert_eq!(line.act, Some(Act::new(on, "stop", b"").unwrap()));
+		assert_eq!(line.at, 7);
+		let plain = line_of(
+			r#"{"target":{"kind":"room","id":"r"},"notice":{"kind":"line","from":"bo","text":"x",
+			"marker":{"id":5,"change":"said"}},"mentions":{"member":false,"room":false}}"#,
+		);
+		assert_eq!(
+			(plain.place, plain.act, plain.shared),
+			(Place::Main, None, Some(Shared::Room { id: 5, author: None }))
+		);
+	}
+	#[test]
+	fn a_direct_line_is_shared_by_its_author_and_number() {
+		let on = concat!("oca", "pn://abc");
+		let said = |author: &str, number: &str| {
+			line_of(&format!(
+				r#"{{"target":{{"kind":"direct","id":"d"}},"notice":{{"kind":"line","text":"go",
+				"marker":{{"id":1,"change":"said"}},{author}{number}"act":["{on}","stop",""]}},
+				"mentions":{{"member":false,"room":false}}}}"#
+			))
+		};
+		let peer = said(r#""author":"peer","#, r#""number":9,"#);
+		assert_eq!(
+			peer.shared,
+			Some(Shared::Direct {
+				author: Author::Peer,
+				number: 9
+			})
+		);
+		assert_eq!(peer.act, Some(Act::new(on, "stop", b"").unwrap()));
+		assert_eq!((peer.place, peer.at), (Place::Main, 7));
+		let own = said(r#""author":"own","#, r#""number":3,"#);
+		assert_eq!(
+			own.shared,
+			Some(Shared::Direct {
+				author: Author::Own,
+				number: 3
+			})
+		);
+		// A peer that sends no number leaves the line without a shared id.
+		assert_eq!(said(r#""author":"peer","#, "").shared, None);
+	}
+	#[test]
+	fn a_line_with_a_place_that_does_not_read_is_malformed() {
+		let data = r#"{"target":{"kind":"room","id":"r"},"notice":{"kind":"line","text":"x",
+			"marker":{"id":1,"change":"said"},"place":"nowhere"},"mentions":{"member":false,"room":false}}"#;
+		assert!(matches!(decode(&row(data)), Ok(Step::Unreadable { .. })));
 	}
 	#[test]
 	fn idle_gap_and_unavailable_are_distinct_and_carry_their_cursor() {

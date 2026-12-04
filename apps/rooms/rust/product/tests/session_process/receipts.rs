@@ -428,7 +428,7 @@ fn a_capability_result_nothing_keeps_is_refused_before_sending_and_a_recovered_o
 #[test]
 fn a_window_full_of_paused_executors_refuses_another_request_as_receipts_full() {
 	let mut fixture = Fixture::start_on("receipts-paused-full", &["receipts-paused"], ROOM, &[free_port()]);
-	fixture.peers[0].restart_at(Some("expire-line-observations"));
+	fixture.peers[0].restart_at(Some("expire-line-observation@*"));
 	let management = std::fs::read_to_string(fixture.peers[0].state.join("management.sturdyref")).unwrap();
 	let room = fixture.room_id(0);
 	run_within(Duration::from_secs(60), async {

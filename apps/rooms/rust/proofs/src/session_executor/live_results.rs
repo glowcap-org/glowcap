@@ -54,10 +54,26 @@ impl Content for Seat {
 			return Ok(Argument::Void);
 		}
 		assert_eq!(input.verb, rooms_application::room::correlation::POST);
-		assert_eq!(input.args.len(), 3);
-		assert_eq!(&input.args[..2], ["hello".into(), "[]".into()]);
+		let text = input.args[0].as_str().unwrap();
+		let rest: Vec<_> = input.args[1..].iter().map(rooms_glowcap::Value).collect();
+		let carried = rooms_application::room::post::read(
+			rooms_application::room::post::Shape::Correlated,
+			text,
+			rest.iter().copied(),
+		)
+		.unwrap();
+		let said = if self.live_line {
+			crate::line_links()
+		} else {
+			Default::default()
+		};
+		assert_eq!(
+			(text, carried.links, carried.previews.is_empty()),
+			("hello", said, true)
+		);
+		let operation = rooms_application::room::post::Shape::Correlated.named(input.args);
 		assert!(rooms_application::room::correlation::valid(
-			input.args[2].as_str().unwrap()
+			operation.and_then(Argument::as_str).unwrap()
 		));
 		self.calls.set(self.calls.get() + 1);
 		Ok(Argument::List(vec![23.into(), call.disclose(0, false)?]))
@@ -93,17 +109,16 @@ fn registration(calls: Rc<Cell<usize>>, edits: Rc<Cell<usize>>, live_line: bool)
 		}),
 	}
 }
-async fn command(host: &Host, source: &Ref, id: &str) -> (Vec<Argument>, String) {
+async fn command(host: &Host, source: &Ref, id: &str, links: bool) -> (Vec<Argument>, String) {
 	let snapshot = host.send(source, "snapshot", &[]).await.unwrap();
 	let base = snapshot.as_list().unwrap()[0].as_i64().unwrap();
-	let args = vec![
-		id.into(),
-		base.into(),
-		"say".into(),
-		"conversation".into(),
-		"hello".into(),
-	];
-	let canonical = serde_json::to_string(&(id, base, "say", ["conversation", "hello"])).unwrap();
+	let mut said = vec!["conversation".to_owned(), "hello".to_owned()];
+	if links {
+		said.extend(["[]".to_owned(), crate::line_links().encode()]);
+	}
+	let mut args = vec![id.into(), base.into(), "say".into()];
+	args.extend(said.iter().map(|value| value.as_str().into()));
+	let canonical = serde_json::to_string(&(id, base, "say", said)).unwrap();
 	(args, canonical)
 }
 async fn disclosed(host: &Host, source: &Ref, canonical: &str) -> (String, Ref) {
@@ -311,7 +326,7 @@ async fn run_case(external: bool) {
 					)
 					.unwrap();
 				let (source, control) = owner.derive(terms, 1, full_control(terms)).await.unwrap();
-				let (args, canonical) = command(&host, &source, "posted").await;
+				let (args, canonical) = command(&host, &source, "posted", external).await;
 				assert_eq!(
 					mutate(&host, &source, "command", &args).await.unwrap().as_str(),
 					Some("pending")
@@ -520,7 +535,7 @@ async fn run_case(external: bool) {
 					"equal coordinates cannot substitute authority"
 				);
 				assert_eq!(calls.get(), 1);
-				let (root_args, root_canonical) = command(&host, &root, "posted-root").await;
+				let (root_args, root_canonical) = command(&host, &root, "posted-root", external).await;
 				mutate(&host, &root, "command", &root_args).await.unwrap();
 				assert_eq!(
 					finished(&host, &root, "posted-root", &root).await.as_str(),
@@ -595,7 +610,7 @@ async fn run_case(external: bool) {
 						.as_str(),
 					Some("committed")
 				);
-				let (fresh, _) = command(&cold_host, &cold_root, "fresh").await;
+				let (fresh, _) = command(&cold_host, &cold_root, "fresh", false).await;
 				assert!(
 					mutate(&cold_host, &cold_root, "command", &fresh).await.is_err(),
 					"expired seat cannot redirect a new post"

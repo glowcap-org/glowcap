@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
 	fields::Text,
-	room::ArgumentView,
+	room::{ArgumentView, place::ThreadWord},
 	session::{
 		checkpoint::commands::{Command, results},
 		command::{Request, Route},
@@ -23,6 +23,8 @@ pub enum Refusal {
 	Arguments,
 	Missing,
 	Capacity,
+	/// The room keeps a draft for as many threads as it can hold open.
+	ThreadDraftsFull,
 	/// Opening the row would give its registration a second open row.
 	DirectOpen,
 }
@@ -44,6 +46,7 @@ pub fn recognizes(route: Route) -> bool {
 				| Command::SetRoomAudience
 				| Command::SetRoomStanding
 				| Command::SetRoomProfile
+				| Command::DeclareBot
 				| Command::SetEffectiveStanding
 				| Command::SetIgnoredNames
 				| Command::SetIgnoredName
@@ -201,6 +204,17 @@ pub fn apply<R: References>(
 				Conversation::Direct(row) => row.draft = draft,
 			}
 		}
+		// A room keeps a draft for each of its threads. A direct conversation
+		// is its own agent's thread, so it keeps only its draft.
+		(Route::Checkpoint(Command::SetDraft), [id, text, word]) => {
+			let draft = field(text)?;
+			let word = ThreadWord::new(word).map_err(|_| Refusal::Arguments)?;
+			let Conversation::Room(row) = conversation(intent, id)? else {
+				return Err(Refusal::Arguments);
+			};
+			row.set_thread_draft(word, draft)
+				.map_err(|_| Refusal::ThreadDraftsFull)?;
+		}
 		(Route::Checkpoint(Command::Select), []) => intent.active = None,
 		(Route::Checkpoint(Command::Select), [id]) => {
 			let id = conversation(intent, id)?.id().clone();
@@ -233,6 +247,12 @@ pub fn apply<R: References>(
 				return Err(Refusal::Missing);
 			};
 			row.profile = profile;
+		}
+		(Route::Checkpoint(Command::DeclareBot), [id]) => {
+			let Conversation::Room(row) = conversation(intent, id)? else {
+				return Err(Refusal::Missing);
+			};
+			row.profile.declare_bot();
 		}
 		(Route::Checkpoint(Command::SetRoomAudience), [id, names @ ..]) => {
 			let Conversation::Room(room) = conversation(intent, id)? else {

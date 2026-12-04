@@ -14,11 +14,7 @@ use serde::{
 pub struct Id(String);
 impl Id {
 	fn accepts(value: &str) -> bool {
-		value.len() <= 32
-			&& value.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-			&& value
-				.bytes()
-				.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+		crate::word::shaped_within(value, 32)
 	}
 	pub fn new(value: String) -> Option<Self> {
 		Self::accepts(&value).then_some(Self(value))

@@ -33,6 +33,54 @@ fn room(intent: &workspace::Intent) -> &workspace::Room {
 	};
 	room
 }
+/// A room keeps one draft for each thread, beside its own and under the same
+/// limit, and lets an emptied one go. A direct conversation keeps only its own.
+fn thread_drafts(initial: &workspace::Intent, direct: &workspace::Intent) {
+	use gestures::Refusal::{Arguments, Capacity, ThreadDraftsFull};
+	let word = "0123456789abcdef0123456789abcdef";
+	let kept = apply(initial, "setDraft", &["conversation", "in the thread", word]).unwrap();
+	assert_eq!(
+		room(&kept).draft.text().as_str(),
+		Some("draft"),
+		"the room's own draft stays"
+	);
+	assert_eq!(
+		serde_json::to_value(room(&kept)).unwrap()["threadDrafts"],
+		json!([{ "word": word, "draft": "in the thread" }])
+	);
+	let reloaded = workspace::Intent::decode(&serde_json::to_string(&kept).unwrap()).unwrap();
+	assert_eq!(reloaded, kept, "a thread's draft survives a reload");
+	let emptied = apply(&kept, "setDraft", &["conversation", "", word]).unwrap();
+	assert!(
+		serde_json::to_value(room(&emptied))
+			.unwrap()
+			.get("threadDrafts")
+			.is_none()
+	);
+	let long = "x".repeat(4097);
+	assert_eq!(
+		apply(initial, "setDraft", &["conversation", &long, word]).unwrap_err(),
+		Capacity
+	);
+	assert_eq!(
+		apply(initial, "setDraft", &["conversation", "text", "general"]).unwrap_err(),
+		Arguments
+	);
+	assert_eq!(
+		apply(direct, "setDraft", &["direct", "text", word]).unwrap_err(),
+		Arguments
+	);
+	let mut full = initial.clone();
+	for at in 0..rooms_application::room::threads::MAX_OPEN {
+		full = apply(&full, "setDraft", &["conversation", "kept", &format!("{at:032x}")]).unwrap();
+	}
+	let beyond = format!("{:032x}", rooms_application::room::threads::MAX_OPEN);
+	assert_eq!(
+		apply(&full, "setDraft", &["conversation", "more", &beyond]).unwrap_err(),
+		ThreadDraftsFull
+	);
+	assert!(apply(&full, "setDraft", &["conversation", "changed", &format!("{:032x}", 0)]).is_ok());
+}
 pub fn run() {
 	let initial = workspace::Intent::decode(&fixture().to_string()).unwrap();
 	let declared = apply(&initial, "setRoomProfile", &["conversation", "person", "Here today"]).unwrap();
@@ -47,6 +95,21 @@ pub fn run() {
 		"Here today",
 		"room intent survives retiring the old seat"
 	);
+	let worded = apply(&initial, "setRoomProfile", &["conversation", "", "Here today"]).unwrap();
+	let bot = apply(&worded, "declareBot", &["conversation"]).unwrap();
+	assert_eq!(room(&bot).profile.kind.as_str(), "bot");
+	assert_eq!(
+		room(&bot).profile.about(),
+		"Here today",
+		"saying bot keeps the member's own words"
+	);
+	let kept = apply(&declared, "declareBot", &["conversation"]).unwrap();
+	assert_eq!(
+		room(&kept).profile.kind.as_str(),
+		"person",
+		"a kind the owner chose stands"
+	);
+	assert!(apply(&initial, "declareBot", &["missing"]).is_err());
 	let cleared = apply(&restored, "setRoomProfile", &["conversation", "", ""]).unwrap();
 	assert!(serde_json::to_value(room(&cleared)).unwrap().get("profile").is_none());
 	assert!(apply(&initial, "setRoomProfile", &["conversation", "bogus", ""]).is_err());
@@ -64,6 +127,7 @@ pub fn run() {
 	direct["conversations"] = json!([{ "kind": "direct", "id": "direct", "directory": "directory", "peer": "peer", "access": null, "closed": true, "draft": "" }]);
 	direct["active"] = json!("direct");
 	let direct = workspace::Intent::decode(&direct.to_string()).unwrap();
+	thread_drafts(&initial, &direct);
 	assert!(
 		apply(&direct, "closeDirect", &["direct"])
 			.unwrap()

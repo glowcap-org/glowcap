@@ -52,7 +52,8 @@ roles!(
 	Line,
 	DirectoryName,
 	DirectoryInbox,
-	SourceBlob
+	SourceBlob,
+	BotOperator
 );
 
 fn unfit(what: &str) -> RoomsError {

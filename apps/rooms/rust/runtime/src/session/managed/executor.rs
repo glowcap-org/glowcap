@@ -133,6 +133,17 @@ pub(super) struct CallIntent {
 	pub verb: String,
 	pub args: Vec<Argument>,
 }
+/// What a request that answers `reply` does, as the session's observation
+/// faults name it. `edits` says its outgoing record is an edit of a line.
+fn observed(reply: Reply, edits: bool) -> Option<crate::session::fault::Observed> {
+	use crate::session::fault::Observed;
+	match reply {
+		Reply::Line => Some(Observed::Line),
+		Reply::DirectAccess => Some(Observed::Open),
+		_ if edits => Some(Observed::Edit),
+		_ => None,
+	}
+}
 impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 	async fn advance(
 		work: &Mutex<Option<Self>>,
@@ -325,7 +336,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 						}
 					}
 					Phase::Executing { execution, identity } => {
-						let waited = if crate::session::fault::expires_observation(work.reply) {
+						let edits = work.outgoing.as_ref().is_some_and(|capture| capture.is_edit());
+						let waited = if crate::session::fault::expires_observation(observed(work.reply, edits)) {
 							None
 						} else {
 							platform.within(OBSERVATION_MS, execution.completed()).await

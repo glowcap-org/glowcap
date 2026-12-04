@@ -2,7 +2,11 @@
 //! membership's exact source. One bounded pending command survives interruption.
 //! An acknowledged value is never redispatched on unrelated workspace changes.
 use super::*;
-use rooms_application::{content::permissions::Permission, room::profile::MemberProfile};
+use rooms_application::{
+	content::session::requirements,
+	room::profile::MemberProfile,
+	session::command::{Effect, Route},
+};
 use rooms_glowcap::client::workspace::{Command, Snapshot};
 
 #[cfg(test)]
@@ -96,8 +100,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 						.and_then(|owner| owner.profile.as_ref())
 						.is_some_and(|(profile, _)| profile.supports(seat))
 				{
-					// A saved declaration cannot widen the exact source which joined
-					// this room. A posting-only membership still reconciles standing.
+					// The exact source which joined this room carries the saved
+					// declaration only while it holds what applying this one
+					// requires: any access that speaks as the member may say it is
+					// a bot, and every other kind is the owner's.
 					let workspace = self.workspace.clone();
 					let Some(access) = self
 						.stage(|| async { workspace.describe_access().await.map_err(Error::from) })
@@ -105,9 +111,18 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					else {
 						return Ok(false);
 					};
-					if !matches!(access.view(), loam::UseDescription::Active(source)
-						if source.effective.permissions().any(|p| p == Permission::ReplaceWorkspace.key()))
-					{
+					let carries =
+						requirements::command(Route::Effect(Effect::ApplyRoomProfile)).is_some_and(|required| {
+							match access.view() {
+								loam::UseDescription::Active(source) => required
+									.workspace
+									.iter()
+									.chain([&requirements::room_profile(room.profile.kind)])
+									.all(|needed| source.effective.permissions().any(|held| held == needed.key())),
+								_ => false,
+							}
+						});
+					if !carries {
 						self.rate_retry.reset();
 						return Ok(true);
 					}
