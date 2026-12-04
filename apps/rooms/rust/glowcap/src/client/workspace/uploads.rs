@@ -30,7 +30,7 @@ impl<D: Deadline + Tasks + Clone + 'static> Workspace<D> {
 			Kind::Refile(_) => "refileLine",
 		};
 		let mut arguments = Vec::with_capacity(
-			5 + intent.keep.as_slice().len()
+			6 + intent.keep.as_slice().len()
 				+ intent.files.as_slice().len() * rooms_application::room::attachment::RECORD_SPAN,
 		);
 		arguments.extend([
@@ -39,7 +39,11 @@ impl<D: Deadline + Tasks + Clone + 'static> Workspace<D> {
 			intent.conversation.clone().into(),
 		]);
 		match intent.upload {
-			Kind::Post => arguments.extend([intent.caption.clone().into(), intent.previews.clone().into()]),
+			Kind::Post => arguments.extend([
+				intent.caption.clone().into(),
+				intent.previews.clone().into(),
+				intent.place.clone().into(),
+			]),
 			Kind::Refile(line) => {
 				arguments.extend([(line as i64).into(), intent.caption.clone().into()]);
 				arguments.extend(intent.keep.as_slice().iter().map(|index| i64::from(*index).into()));

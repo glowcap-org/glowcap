@@ -221,6 +221,7 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	}
 	let source = reservation.source()?;
 	let mut record = records::decode(input)?;
+	let mut number = None;
 	let outgoing = if direct {
 		let files = request
 			.intent
@@ -236,26 +237,37 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 			})
 			.collect::<Result<Vec<_>>>()?;
 		match request.intent.upload {
-			Kind::Post => Some(
-				super::super::outgoing::Capture::post(
-					owner,
-					&mut record,
-					input,
-					source.clone(),
-					super::super::outgoing::Post {
-						operation: &request.intent.operation,
-						conversation: &request.intent.conversation,
-						text: &request.intent.caption,
-						previews: rooms_application::open_graph::Selection::decode(
-							&request.intent.caption,
-							&request.intent.previews,
-						)
-						.map_err(|_| refuse("invalid outgoing previews"))?,
-						files: &files,
-					},
-				)?
-				.upload(),
-			),
+			Kind::Post => {
+				let id = super::super::outgoing::next_id(owner, &record)?;
+				number = rooms_application::room::message::LineId::new(id.get());
+				Some(
+					super::super::outgoing::Capture::post(
+						owner,
+						&mut record,
+						input,
+						source.clone(),
+						super::super::outgoing::Post {
+							id,
+							operation: &request.intent.operation,
+							conversation: &request.intent.conversation,
+							text: &request.intent.caption,
+							carried: rooms_application::room::carries::Carried {
+								previews: rooms_application::open_graph::Selection::decode(
+									&request.intent.caption,
+									&request.intent.previews,
+								)
+								.map_err(|_| refuse("invalid outgoing previews"))?,
+								links: Default::default(),
+								..Default::default()
+							}
+							.placed(Some(&request.intent.place))
+							.map_err(|_| refuse("invalid outgoing place"))?,
+							files: &files,
+						},
+					)?
+					.upload(),
+				)
+			}
 			Kind::Refile(_) => {
 				let target = request
 					.intent
@@ -290,6 +302,11 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	admitted.outgoing = outgoing.as_ref().map(super::super::outgoing::Capture::reservation);
 	content::reserve(owner, &mut record, admitted)?;
 	records::replace_effects(call, input, &record)?;
-	seat.start_upload(pending, source, canonical, request.intent, direct, outgoing)?;
+	let route = if direct {
+		super::Route::Direct(number)
+	} else {
+		super::Route::Room
+	};
+	seat.start_upload(pending, source, canonical, request.intent, route, outgoing)?;
 	Ok("pending".into())
 }

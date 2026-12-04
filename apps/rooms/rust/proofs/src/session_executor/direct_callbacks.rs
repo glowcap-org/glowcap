@@ -118,6 +118,7 @@ pub(super) async fn run(
 					id,
 					"peer".into(),
 					Vec::new(),
+					rooms_application::room::line::Posted::Plain,
 					|| true,
 					LineChanges(edits, memory),
 				)

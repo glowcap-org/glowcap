@@ -3,12 +3,13 @@
 use super::{
 	ArgumentView,
 	attachment::{self, Attachment, AttachmentArgument},
+	author::Author,
 	line::MAX_LINE_BYTES,
 	message::LineMarker,
 	policy::RoomPolicy,
 	stewardship::Kind,
 };
-use alloc::{string::String, vec::Vec};
+use alloc::string::String;
 pub mod metadata;
 pub mod queue;
 use metadata::{Facts, Metadata, Presence};
@@ -97,9 +98,36 @@ pub struct Message<T, C> {
 	pub metadata: Option<Metadata<T>>,
 	pub marker: Option<LineMarker>,
 	pub previews: crate::open_graph::Selection,
-	pub attachments: Vec<Attachment<C>>,
+	pub links: super::links::LineLinks,
+	/// Where the line was said and what it does, held behind one pointer
+	/// because most lines say neither.
+	pub thread: Option<alloc::boxed::Box<Thread>>,
+	pub attachments: alloc::boxed::Box<[Attachment<C>]>,
+}
+/// Where a line was said and the act it performs, only in a thread.
+#[derive(Debug, Default)]
+pub struct Thread {
+	pub place: super::place::Place,
+	pub act: Option<super::act::Act>,
+}
+impl Thread {
+	/// What a line that names a place or an act holds, and nothing for one that
+	/// names neither.
+	pub fn of(place: super::place::Place, act: Option<super::act::Act>) -> Option<alloc::boxed::Box<Self>> {
+		(place != super::place::Place::Main || act.is_some()).then(|| alloc::boxed::Box::new(Self { place, act }))
+	}
 }
 impl<T, C> Message<T, C> {
+	/// Where the line was said, which is the main stream when it names no thread.
+	pub fn place(&self) -> super::place::Place {
+		self.thread
+			.as_ref()
+			.map_or(super::place::Place::Main, |thread| thread.place)
+	}
+	/// The act the line performs, only in a thread.
+	pub fn act(&self) -> Option<&super::act::Act> {
+		self.thread.as_ref().and_then(|thread| thread.act.as_ref())
+	}
 	pub fn map<U>(self, mut f: impl FnMut(T) -> U) -> Message<U, C> {
 		Message {
 			from: f(self.from),
@@ -107,6 +135,8 @@ impl<T, C> Message<T, C> {
 			metadata: self.metadata.map(|value| value.map(f)),
 			marker: self.marker,
 			previews: self.previews,
+			links: self.links,
+			thread: self.thread,
 			attachments: self.attachments,
 		}
 	}
@@ -150,29 +180,38 @@ pub enum Notice<'a, C> {
 	Line(Message<&'a str, C>),
 }
 pub fn read<'a, A: AttachmentArgument>(verb: &str, args: &'a [A]) -> Result<Notice<'a, A::Capability>, Refusal> {
+	read_with_author(verb, args).map(|(notice, _)| notice)
+}
+
+/// Read the comparison identity beside the notice. Inbox queues that only
+/// display the line keep their existing row size.
+pub fn read_with_author<'a, A: AttachmentArgument>(
+	verb: &str,
+	args: &'a [A],
+) -> Result<(Notice<'a, A::Capability>, Option<Author>), Refusal> {
 	if verb != NOTIFY {
 		return Err(Refusal::Method);
 	}
 	let text = |at: usize| args.get(at).and_then(ArgumentView::text);
 	let boolean = |at: usize| args.get(at).and_then(ArgumentView::boolean);
 	let prefix = || text(0) == Some("room") && text(1) == Some("");
-	match text(2) {
+	let notice = match text(2) {
 		Some(ENDED) => {
 			if args.len() != 3 || text(0) != Some("room") {
 				return Err(Refusal::Ended);
 			}
-			Ok(Notice::Ended(text(1).filter(|s| !s.is_empty()).ok_or(Refusal::Ended)?))
+			Notice::Ended(text(1).filter(|s| !s.is_empty()).ok_or(Refusal::Ended)?)
 		}
 		Some(AUTHORITY_CHANGED) => {
 			if args.len() != 6 || !prefix() {
 				return Err(Refusal::Authority);
 			}
 			let kind = text(3).and_then(Kind::parse).ok_or(Refusal::Authority)?;
-			Ok(Notice::Authority {
+			Notice::Authority {
 				kind,
 				token: text(4).filter(|s| !s.is_empty()).ok_or(Refusal::Authority)?,
 				claimable: boolean(5).ok_or(Refusal::Authority)?,
-			})
+			}
 		}
 		Some(POLICY_CHANGED) => {
 			if args.len() != 6 || !prefix() {
@@ -182,16 +221,16 @@ pub fn read<'a, A: AttachmentArgument>(verb: &str, args: &'a [A]) -> Result<Noti
 			let [Some(a), Some(b), Some(c)] = modes else {
 				return Err(Refusal::Policy);
 			};
-			Ok(Notice::Policy(RoomPolicy::parse(&[a, b, c]).ok_or(Refusal::Policy)?))
+			Notice::Policy(RoomPolicy::parse(&[a, b, c]).ok_or(Refusal::Policy)?)
 		}
 		Some(crate::protocol_data::TYPING) => {
 			if args.len() != 5 || !prefix() {
 				return Err(Refusal::Typing);
 			}
-			Ok(Notice::Typing {
+			Notice::Typing {
 				name: text(3).filter(|s| valid_nick(s)).ok_or(Refusal::Typing)?,
 				on: boolean(4).ok_or(Refusal::Typing)?,
-			})
+			}
 		}
 		_ => {
 			let from = text(0).filter(|s| *s == ROOM || valid_nick(s)).ok_or(Refusal::Line)?;
@@ -201,42 +240,154 @@ pub fn read<'a, A: AttachmentArgument>(verb: &str, args: &'a [A]) -> Result<Noti
 				&& let Some(Metadata::Facts(facts)) = &metadata
 				&& let Some(listed) = facts.listed
 			{
-				return Ok(Notice::Occupancy {
-					listed,
-					claimable: boolean(3),
-				});
+				return Ok((
+					Notice::Occupancy {
+						listed,
+						claimable: boolean(3),
+					},
+					None,
+				));
 			}
 			let marker = LineMarker::read(args);
 			let (attachments, extension) = attachment::read_prefix_with_end(args, if marker.is_some() { 4 } else { 2 });
-			let mut previews = crate::open_graph::Selection::read_suffix(text, args, extension);
-			// Only a line's preview envelope can carry a correlation suffix.
-			// Room facts and roster names may include the same words.
-			if args.len() == extension + 4
-				&& args.get(extension).and_then(ArgumentView::text) == Some(crate::open_graph::WIRE_TAG)
-				&& args.get(extension + 2).and_then(ArgumentView::text) == Some(super::correlation::TAG)
-				&& let Some(operation) = args
-					.get(extension + 3)
-					.and_then(ArgumentView::text)
-					.filter(|value| super::correlation::valid(value))
-			{
+			// Presence and room facts have their own arguments after the text.
+			let tail = if metadata.is_some() {
+				super::tail::Tail::default()
+			} else {
+				super::tail::Tail::read(text, args.get(extension..).unwrap_or_default()).map_err(|_| Refusal::Line)?
+			};
+			if let Some(operation) = tail.operation {
 				metadata = Some(Metadata::Operation(operation));
-				previews = crate::open_graph::Selection::read_suffix(text, &args[..extension + 2], extension);
 			}
-			Ok(Notice::Line(Message {
+			let line = Message {
 				from,
 				text,
 				metadata,
 				marker,
-				previews,
-				attachments,
-			}))
+				previews: tail.previews,
+				links: tail.links,
+				thread: Thread::of(tail.place, tail.act),
+				attachments: attachments.into_boxed_slice(),
+			};
+			return Ok((Notice::Line(line), tail.author));
 		}
-	}
+	};
+	Ok((notice, None))
 }
 
 #[cfg(test)]
 mod tests {
-	use super::nick_refusal;
+	use super::{Metadata, Notice, nick_refusal, read};
+	use crate::room::{correlation, links, test_value::Value};
+	use alloc::{
+		string::{String, ToString},
+		vec,
+		vec::Vec,
+	};
+
+	/// The previews, the links, and the operation a reader takes from a line
+	/// that carries `tail` after its text.
+	fn tail(tail: &[&str]) -> (usize, usize, Option<String>) {
+		let args: Vec<Value> = ["Ada", "see https://example.com/"]
+			.iter()
+			.chain(tail)
+			.map(|text| Value::Text((*text).into()))
+			.collect();
+		let Ok(Notice::Line(message)) = read(super::NOTIFY, &args) else {
+			panic!("a line stays a line whatever follows it");
+		};
+		assert_eq!((message.from, message.text), ("Ada", "see https://example.com/"));
+		let operation = match message.metadata {
+			Some(Metadata::Operation(operation)) => Some(operation.into()),
+			_ => None,
+		};
+		(message.previews.urls().len(), message.links.links().len(), operation)
+	}
+
+	#[test]
+	fn a_reader_takes_the_parts_of_a_tail_it_knows_in_their_order() {
+		let previews = [crate::open_graph::WIRE_TAG, r#"["https://example.com/"]"#];
+		let encoded = links::LineLinks::fixture().encode();
+		let linked = [links::WIRE_TAG, &encoded];
+		let operation = [correlation::TAG, "0123456789abcdef0123456789abcdef"];
+		assert!(correlation::valid(operation[1]));
+		fn joined<'a>(parts: &[&[&'a str]]) -> Vec<&'a str> {
+			parts.concat()
+		}
+		assert_eq!(tail(&[]), (0, 0, None));
+		assert_eq!(tail(&previews), (1, 0, None));
+		assert_eq!(tail(&operation), (0, 0, None));
+		assert_eq!(tail(&linked), (0, 1, None));
+		assert_eq!(tail(&joined(&[&previews, &linked])), (1, 1, None));
+		assert_eq!(
+			tail(&joined(&[&previews, &linked, &operation])),
+			(1, 1, Some(operation[1].into()))
+		);
+		assert_eq!(
+			tail(&joined(&[&previews, &operation])),
+			(1, 0, Some(operation[1].into()))
+		);
+		// A part whose value is not valid is absent, and the others stand.
+		let broken = [links::WIRE_TAG, r#"[["transcript","https://example.com"]]"#];
+		assert_eq!(tail(&joined(&[&previews, &broken])), (1, 0, None));
+		assert_eq!(
+			tail(&joined(&[&previews, &linked, &[correlation::TAG, ""]])),
+			(1, 1, None)
+		);
+		// Unknown extension pairs retain recognized parts, including placement.
+		assert_eq!(tail(&joined(&[&previews, &linked, &["later-v1", "x"]])), (1, 1, None));
+		for broken in [joined(&[&linked, &previews]), joined(&[&previews, &[links::WIRE_TAG]])] {
+			let args: Vec<_> = ["Ada", "see https://example.com/"]
+				.into_iter()
+				.chain(broken)
+				.map(|text| Value::Text(text.into()))
+				.collect();
+			assert!(read(super::NOTIFY, &args).is_err());
+		}
+	}
+
+	#[test]
+	fn room_notices_never_demote_stated_placement_to_main() {
+		use crate::room::{
+			author,
+			place::{self, Place, ThreadWord},
+		};
+		let word = ThreadWord::from_bits(1);
+		let author = author::Author::parse("01000000000000000000000000000000").unwrap();
+		let prefix = || vec![Value::Text("Ada".into()), Value::Text("hello".into())];
+		for place in [Place::Main, Place::Opens(word), Place::In(word)] {
+			let mut args = prefix();
+			if let Some(encoded) = place.encode() {
+				args.extend([Value::Text(place::WIRE_TAG.into()), Value::Text(encoded)]);
+			}
+			args.extend([
+				Value::Text(author::LINE_TAG.into()),
+				Value::Text(author.to_string()),
+				Value::Text("future-v1".into()),
+				Value::Text("value".into()),
+			]);
+			let (Notice::Line(line), heard) = super::read_with_author(super::NOTIFY, &args).unwrap() else {
+				panic!("a valid placed line is a line");
+			};
+			assert_eq!(line.place(), place);
+			assert_eq!(heard, Some(author));
+		}
+		for value in [
+			Value::Text("in:short".into()),
+			Value::Text("future:place".into()),
+			Value::Boolean(false),
+		] {
+			let mut args = prefix();
+			args.extend([Value::Text(place::WIRE_TAG.into()), value]);
+			assert!(read(super::NOTIFY, &args).is_err());
+		}
+		let mut args = prefix();
+		args.extend([
+			Value::Text(author::LINE_TAG.into()),
+			Value::Text("not-an-author".into()),
+		]);
+		assert!(super::read_with_author(super::NOTIFY, &args).unwrap().1.is_none());
+	}
 
 	#[test]
 	fn malformed_presence_keeps_the_rooms_words() {

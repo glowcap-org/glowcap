@@ -3,14 +3,14 @@
 //! its poster, and one read capability per live file and receiving connection,
 //! reused whenever a notification names that file.
 use super::{
-	answer, history, lines, seat,
+	answer, seat,
 	state::{Shared, State},
 };
 use glowcap::{Argument, Ref, Session};
 use rooms_application::{
 	failure::FailureCode,
 	files::{Blob, FileError, FileStore, ReadOutcome, ReadTicket},
-	room::DataEncoder,
+	room::{DataEncoder, TextEncoder, post},
 	server::rooms::{MembershipKey, RoomKey, UploadKey, wire::Encoder},
 };
 use rooms_glowcap::Value;
@@ -93,11 +93,13 @@ impl<'a> Minter<'a> {
 }
 
 /// Data is built as every other Rooms argument is, and only a blob mints.
-impl DataEncoder for Minter<'_> {
+impl TextEncoder for Minter<'_> {
 	type Value = Argument;
 	fn text(&mut self, value: String) -> Argument {
-		DataEncoder::text(&mut rooms_glowcap::Arguments, value)
+		TextEncoder::text(&mut rooms_glowcap::Arguments, value)
 	}
+}
+impl DataEncoder for Minter<'_> {
 	fn integer(&mut self, value: u64) -> Argument {
 		DataEncoder::integer(&mut rooms_glowcap::Arguments, value)
 	}
@@ -162,7 +164,6 @@ async fn wait(shared: Shared, ticket: ReadTicket) -> Result<Argument, String> {
 	.map_err(|error: FileError| error.to_string())
 }
 
-const POST_FILES: &str = rooms_application::protocol_data::POST_FILES;
 const ATTACH: &str = rooms_application::protocol_data::ATTACH;
 
 /// The files facet `subscribe` hands a participant, beside the seat: the
@@ -182,95 +183,30 @@ pub(super) fn facet(
 		let (membership, session) = seat::admitted(&membership, "room files facet", verb, args)?;
 		let mut state = shared.borrow_mut();
 		let connection = state.admit(session.borrowed());
-		let posting = matches!(
-			verb,
-			POST_FILES
-				| rooms_application::open_graph::ROOM_POST_FILES_VERB
-				| rooms_application::room::receipt::POST_FILES
-				| rooms_application::room::correlation::POST_FILES
-		);
-		if !posting {
+		let posting = post::FILES.shape(verb);
+		if posting.is_none() {
 			state.ingress(connection)?;
 		}
-		let text = |at: usize| args.get(at).and_then(Argument::as_str);
+		if let Some(shape) = posting {
+			let now = state.now();
+			let posted = super::receipts::Post {
+				shared: &shared,
+				room: &room,
+				membership,
+				session: &session,
+				connection,
+				args,
+				shape,
+			};
+			return posted.say(
+				&mut state,
+				|| FailureCode::BadAttachment.line("postFiles needs a caption and the selected delivery fields"),
+				|rooms, caption, carried, delivery| {
+					rooms.post_files_delivered(&room, membership, caption, carried, State::wall_clock(), now, delivery)
+				},
+			);
+		}
 		match verb {
-			POST_FILES
-			| rooms_application::open_graph::ROOM_POST_FILES_VERB
-			| rooms_application::room::receipt::POST_FILES
-			| rooms_application::room::correlation::POST_FILES => {
-				let retained = verb == rooms_application::room::receipt::POST_FILES;
-				let correlation = if verb == rooms_application::room::correlation::POST_FILES {
-					Some((
-						state
-							.connection_of(&session)
-							.ok_or("post needs a live calling connection")?,
-						text(2)
-							.filter(|value| rooms_application::room::correlation::valid(value))
-							.ok_or("post needs its bounded operation identity")?,
-					))
-				} else {
-					None
-				};
-				super::receipts::post(
-					&mut state,
-					&room,
-					membership,
-					&session,
-					args,
-					retained,
-					|state, delivery| {
-						state.ingress(connection)?;
-						let previews = verb != POST_FILES;
-						let expected = if retained || correlation.is_some() {
-							3
-						} else if previews {
-							2
-						} else {
-							1
-						};
-						let caption = text(0).filter(|_| args.len() == expected).ok_or_else(|| {
-							FailureCode::BadAttachment
-								.line("postFiles needs a caption and the selected delivery fields")
-						})?;
-						let previews = if previews && !(retained && matches!(args[1], Argument::Boolean(false))) {
-							rooms_application::open_graph::Selection::decode(
-								caption,
-								text(1).ok_or("postFiles needs one preview selection")?,
-							)
-							.map_err(|e| e.to_string())?
-						} else {
-							Default::default()
-						};
-						let key = Rc::new(Cell::new(None));
-						state
-							.rooms
-							.require_participant(&room, membership)
-							.map_err(seat::refusal)?;
-						state.admit_message(connection, caption.len())?;
-						let actor = session
-							.spawn_owned(lines::line(shared.clone(), key.clone()))
-							.map_err(|e| e.to_string())?;
-						let now = state.now();
-						let line = history::mutate(state, |rooms| {
-							let (line, mut mutation) = rooms.post_files_delivered(
-								&room,
-								membership,
-								caption,
-								previews,
-								State::wall_clock(),
-								now,
-								delivery,
-							)?;
-							if let Some((caller, operation)) = correlation {
-								rooms.correlate(&room, membership, caller, operation, &mut mutation);
-							}
-							Ok((line, mutation))
-						})?;
-						key.set(Some(line));
-						lines::posted_reply(state, line, actor)
-					},
-				)
-			}
 			ATTACH | rooms_application::room::receipt::ATTACH => {
 				let description =
 					rooms_application::server::rooms::wire::attachment(args.len(), |at| args.get(at).map(Value))

@@ -31,7 +31,9 @@ fn line(directory: &str, name: &str, digest: &str) -> Record {
 			order: 1,
 			state: LineState::Present,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: vec![Attachment::new(name.into(), "text/plain".into(), 7, 0, 0, Some(digest.into())).unwrap()],
+			filing: Default::default(),
 		},
 	)
 	.unwrap()

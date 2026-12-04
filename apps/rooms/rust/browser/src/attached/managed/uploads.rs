@@ -46,6 +46,7 @@ impl RoomsManagedWorkspace {
 				conversation,
 				caption,
 				previews,
+				place: String::new(),
 				upload,
 				keep: List::new(keep).ok_or_else(|| RuntimeError::invalid("Too many kept files"))?,
 				files: List::new(descriptions).ok_or_else(|| RuntimeError::invalid("Too many source files"))?,

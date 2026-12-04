@@ -29,6 +29,10 @@ pub struct Intent {
 	pub conversation: String,
 	pub caption: String,
 	pub previews: String,
+	/// Where a posted line stands in its room, as a line's place is written,
+	/// or empty for the main stream. A direct conversation has no places.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub place: String,
 	pub keep: List<u32, { crate::room::line::MAX_MESSAGE_FILES }>,
 	#[serde(deserialize_with = "crate::fields::object_list")]
 	pub files: List<Description, { crate::room::line::MAX_MESSAGE_FILES }>,
@@ -87,6 +91,9 @@ impl Intent {
 			Kind::Refile(line) if crate::room::message::LineId::new(line).is_none() => {
 				return Err(refuse("invalid refile line"));
 			}
+			Kind::Refile(_) if !self.place.is_empty() => {
+				return Err(refuse("a refiled line keeps its place"));
+			}
 			_ => {}
 		}
 		for (at, index) in self.keep.as_slice().iter().enumerate() {
@@ -98,6 +105,9 @@ impl Intent {
 			if Description::from_file(&description.file()?) != *description {
 				return Err(refuse("invalid normalized file description"));
 			}
+		}
+		if !self.place.is_empty() && crate::room::place::Place::decode(&self.place).is_err() {
+			return Err(refuse("invalid upload place"));
 		}
 		let previews = crate::open_graph::Selection::decode(&self.caption, &self.previews)
 			.map_err(|_| refuse("invalid upload previews"))?;
@@ -139,6 +149,9 @@ impl Intent {
 				room.files.map(|key| key.retag()),
 				room.lines.as_slice(),
 			),
+			workspace::Conversation::Direct(_) if !self.place.is_empty() => {
+				return Err(refuse("a direct conversation has no places"));
+			}
 			workspace::Conversation::Direct(direct) if !direct.closed => (
 				custody::Role::DirectAccess,
 				direct.access.map(|key| key.retag()),

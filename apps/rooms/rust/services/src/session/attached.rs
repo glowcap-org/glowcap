@@ -463,7 +463,13 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		caption: &str,
 		files: &[Outgoing],
 	) -> Result<Command<D>, Error> {
-		let (intent, sources) = files::intent(operation, base, conversation, caption, files)?;
+		let (intent, sources) = files::intent(
+			operation,
+			base,
+			(conversation, rooms_application::room::place::Place::Main),
+			caption,
+			files,
+		)?;
 		self.workspace
 			.prepare_upload(&intent, &self.sources, sources)
 			.await

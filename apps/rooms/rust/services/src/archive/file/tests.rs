@@ -26,7 +26,9 @@ pub(super) fn record(id: &str, text: DocumentText, at: u64) -> Record {
 			order: at,
 			state: LineState::Present,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: vec![],
+			filing: Default::default(),
 		},
 	)
 	.unwrap()

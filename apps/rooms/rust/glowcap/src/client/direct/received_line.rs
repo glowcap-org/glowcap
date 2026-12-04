@@ -6,7 +6,7 @@ use rooms_application::{
 	direct::line as policy,
 	room::{
 		attachment::Attachment,
-		line::{Line, LineChange, Proposal},
+		line::{Line, LineChange, Posted, Proposal},
 		message::LineId,
 	},
 };
@@ -21,14 +21,20 @@ pub trait Changes {
 	fn commit(&mut self, reservation: Self::Reservation, change: LineChange<'_, '_, Attachment<Ref>>);
 }
 
+/// `posted` says whether the line arrived carrying links, so emptying it of
+/// text and files leaves a line and only `withdraw` takes it back, and
+/// whether it arrived with words. Its first words are announced as said.
 pub fn behavior(
 	id: LineId,
 	from: String,
 	files: Vec<Attachment<Ref>>,
+	posted: Posted,
 	mut current: impl FnMut() -> bool + 'static,
 	mut changes: impl Changes + 'static,
 ) -> Result<Behavior, String> {
-	let mut line = Line::new(id, from, files).map_err(|_| "too many initial direct line files")?;
+	let mut line = Line::new(id, from, files)
+		.map_err(|_| "too many initial direct line files")?
+		.posted(posted);
 	Ok(Box::new(move |verb, args| {
 		let verb = verb.ok_or("unknown direct line method")?;
 		if !current() {

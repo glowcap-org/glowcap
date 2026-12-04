@@ -5,7 +5,12 @@ use crate::room::test_value::Value;
 use crate::{
 	directory::{Event, RoomChange, creation::RecoveryKey, registration::Id},
 	failure::FailureCode,
-	room::{carries::Carries, message::ChangeKind, policy::RoomPolicy, subject::Subject},
+	room::{
+		carries::{Carried, Carries},
+		message::ChangeKind,
+		policy::RoomPolicy,
+		subject::Subject,
+	},
 	server::{directory::Directory, document::Document, history, links::Authority},
 };
 use alloc::{format, vec};
@@ -15,11 +20,13 @@ mod attachments;
 mod file_clock;
 mod gate;
 mod line_ids;
+mod links;
 mod names;
 mod presence;
 mod receipts;
 mod recorded;
 mod support;
+mod threads;
 
 #[test]
 fn every_subscription_delivers_complete_policy_before_arrival() {
@@ -286,7 +293,7 @@ fn lines_are_said_edited_and_withdrawn_with_history_kept() {
 	assert!(
 		matches!(effects.persist.as_ref().unwrap(), history::Persist::Replace { tail, .. } if tail[0].text == "hi there")
 	);
-	let kept: alloc::vec::Vec<_> = world.rooms.history(&entrance.room, alice).unwrap().collect();
+	let kept: alloc::vec::Vec<_> = world.rooms.history(&entrance.room, alice, None).unwrap().collect();
 	assert_eq!(kept.len(), 1);
 	assert_eq!(kept[0].text, "hi there");
 	let effects = world.rooms.line_verb(2, line, "withdraw", &[] as &[Value], 0).unwrap();
@@ -321,7 +328,7 @@ fn lines_are_said_edited_and_withdrawn_with_history_kept() {
 	let entrance = quiet.open(1, "Hall", RoomPolicy::Moderated);
 	let seat = quiet.join(1, &entrance, "Alice").membership;
 	assert_eq!(
-		quiet.rooms.history(&entrance.room, seat).err().unwrap().reason(),
+		quiet.rooms.history(&entrance.room, seat, None).err().unwrap().reason(),
 		"room membership has no method history"
 	);
 	let observer = quiet.rooms.enter("Hall", &quiet.authority).unwrap();

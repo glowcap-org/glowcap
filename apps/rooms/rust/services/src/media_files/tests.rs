@@ -113,10 +113,12 @@ async fn scenario() {
 				from: "bob",
 				text: "one read",
 				previews: &Default::default(),
+				links: &Default::default(),
 				system: false,
 				line: LineId::new(1),
 				change: ChangeKind::Said,
 				at: 1,
+				filing: &Default::default(),
 			},
 			vec![file.clone()],
 		)

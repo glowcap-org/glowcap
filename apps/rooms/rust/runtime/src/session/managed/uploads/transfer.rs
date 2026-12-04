@@ -9,6 +9,7 @@ use glowcap::{
 use rooms_application::{
 	content::session::effects::{FILL_ROUND_MS, OBSERVATION_MS},
 	files::{self, transfer::UploadProgress},
+	room::place,
 	session::effect::Reply,
 };
 use rooms_glowcap::client::Deadline;
@@ -216,15 +217,23 @@ impl Pipeline {
 				}
 				Phase::Primary { continuation, intent } => {
 					let (index, verb, args) = match intent.upload {
-						Kind::Post => (
-							0,
-							rooms_application::room::correlation::POST_FILES,
-							vec![
+						Kind::Post => {
+							let mut args = vec![
 								intent.caption.clone().into(),
 								intent.previews.clone().into(),
 								intent.operation.clone().into(),
-							],
-						),
+							];
+							// A line in a thread says so after its own arguments, as
+							// `room::post` reads a files post's trailer.
+							if !intent.place.is_empty() {
+								let place =
+									place::Place::decode(&intent.place).map_err(|_| refuse("invalid upload place"))?;
+								if let Some(place) = place.encode() {
+									args.extend([place::WIRE_TAG.to_string().into(), place.into()]);
+								}
+							}
+							(0, rooms_application::room::correlation::POST_FILES, args)
+						}
 						Kind::Refile(_) => {
 							let mut args = vec![intent.caption.clone().into()];
 							args.extend(

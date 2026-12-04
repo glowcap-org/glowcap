@@ -189,9 +189,12 @@ async fn retained_post_measures_request_and_callback_wire_bytes() {
 			rooms_glowcap::client::room::Room::subscribe(client.clone(), room.clone(), "Alice", Default::default())
 				.await
 				.unwrap();
-		let invalid = serde_json::from_str("[\"https://example.org/not-in-the-message\"]").unwrap();
+		let invalid = rooms_application::room::carries::Carried {
+			previews: serde_json::from_str("[\"https://example.org/not-in-the-message\"]").unwrap(),
+			..Default::default()
+		};
 		for _ in 0..=rooms_application::room::inbox::queue::MAX_MESSAGES {
-			let result = member.say_with_previews("no selected link", &invalid).await;
+			let result = member.say_carrying("no selected link", &invalid).await;
 			assert!(
 				matches!(result, Err(rooms_glowcap::client::Error::Binding(error)) if error.kind() == glowcap::ErrorKind::Broken),
 				"the peer rejects each request, rather than local retained storage filling"
@@ -204,9 +207,9 @@ async fn retained_post_measures_request_and_callback_wire_bytes() {
 				{
 					let call = async {
 						if files {
-							member.post_files_with_previews("no selected link", &invalid).await
+							member.post_files_carrying("no selected link", &invalid).await
 						} else {
-							member.say_with_previews("no selected link", &invalid).await
+							member.say_carrying("no selected link", &invalid).await
 						}
 					};
 					let mut call = std::pin::pin!(call);

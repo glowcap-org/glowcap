@@ -33,6 +33,7 @@ import {
 } from "../attachment.ts";
 import { AWAY, HISTORY, LEAVE, POST, SET_SUBJECT, SUBSCRIBE } from "../protocol.ts";
 import { RoomLinks } from "./links.ts";
+import { type LineAct, type LinePlace, readRowParts } from "./thread_line.ts";
 import type { RoomAuthorityChange } from "./authority.ts";
 import { readMembershipAnswer, type RoomMembershipKind } from "./membership.ts";
 import { RoomMessageStream } from "./message_stream.ts";
@@ -57,6 +58,17 @@ interface RoomSubscribeOptions {
 	readonly voucher?: Uint8Array;
 	readonly onAuthorityChanged?: (room: Room, change: RoomAuthorityChange) => void;
 	readonly onPolicyChanged?: (room: Room, policy: RoomPolicy) => void;
+}
+
+/** One kept line of a room, with where it was said and the act it performs
+ * when it has them. */
+export interface HistoryRow {
+	readonly id: number;
+	readonly from: string;
+	readonly text: string;
+	readonly at: number;
+	readonly place?: LinePlace;
+	readonly act?: LineAct;
 }
 
 /** A membership in a chat room. Get one with `Room.subscribe`, read
@@ -267,23 +279,28 @@ export class Room {
 	/** What the room kept of its own conversation, oldest first, when this
 	 * server keeps history at all. A server that keeps none refuses the optional
 	 * verb. Callers can therefore tell unavailable retention from an enabled
-	 * room whose retained tail is empty. */
-	async history(): Promise<{ from: string; text: string; at: number }[]> {
+	 * room whose retained tail is empty. With no word these are the main
+	 * stream's lines. With a thread's word they are that thread's. */
+	async history(word?: string): Promise<HistoryRow[]> {
 		const raw = await ask(
 			this.#session,
 			this.#membershipRef(),
 			HISTORY,
-			[],
+			word == null ? [] : [word],
 			"the membership did not answer its history",
 		);
 		if (!Array.isArray(raw)) return [];
-		const lines: { from: string; text: string; at: number }[] = [];
+		const lines: HistoryRow[] = [];
 		for (const row of raw) {
 			if (!Array.isArray(row)) continue;
 			const from = typeof row[0] === "string" ? row[0] : "";
 			const text = typeof row[1] === "string" ? row[1] : "";
 			const at = typeof row[2] === "bigint" ? Number(row[2]) : typeof row[2] === "number" ? row[2] : 0;
-			if (from !== "") lines.push({ from, text, at });
+			const id = typeof row[5] === "bigint" ? Number(row[5]) : typeof row[5] === "number" ? row[5] : 0;
+			// A row without an id is no line.
+			if (from !== "" && Number.isSafeInteger(id) && id > 0) {
+				lines.push({ id, from, text, at, ...readRowParts(row[6], row[7]) });
+			}
 		}
 		return lines;
 	}

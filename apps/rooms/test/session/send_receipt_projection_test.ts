@@ -101,6 +101,7 @@ Deno.test("shared archive rereads publish edits and withdrawals as one history r
 		order: index,
 		state: "present",
 		previewUrls: [],
+		links: [],
 		attachments: [],
 	}));
 	try {
@@ -156,6 +157,7 @@ for (const archiveFirst of [true, false]) {
 				order: 7,
 				state: "present",
 				previewUrls: [],
+				links: [],
 				attachments: [],
 			}], "ada");
 		try {

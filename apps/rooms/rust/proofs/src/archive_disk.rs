@@ -76,7 +76,9 @@ fn record(id: DocumentText, name: &str, digest: &str, at: u64) -> Record {
 			order: at,
 			state: LineState::Present,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: vec![Attachment::new(name.into(), "text/plain".into(), 1, 0, 0, Some(digest.into())).unwrap()],
+			filing: Default::default(),
 		},
 	)
 	.unwrap()

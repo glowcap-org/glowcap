@@ -95,6 +95,7 @@ key!(InvitationKey, "One invitation minted into a room generation.");
 
 pub(super) struct Member<C, R> {
 	pub key: MembershipKey,
+	pub author: crate::room::author::Author,
 	pub nick: String,
 	pub inbox: R,
 	pub connection: C,
@@ -136,6 +137,9 @@ pub(super) struct Room<C, R> {
 	/// Room-local numbers in the range reserved for this server run.
 	pub line_numbers: core::ops::Range<u64>,
 	pub retain_numbering: bool,
+	/// The threads this room has open. The room admits a line against it, and
+	/// the history the room keeps advances a copy on the same lines.
+	pub threads: crate::room::threads::Threads,
 	pub subject: crate::room::subject::Subject,
 	pub files: FileRoom,
 }

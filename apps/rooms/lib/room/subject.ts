@@ -18,9 +18,9 @@ export interface Subject {
  * and printable ASCII as every URI is, so no space, control, or invisible
  * character can hide in what a reader is offered to copy. Redeeming it is the
  * only full check, and the room's host parses it before accepting it. */
-function subjectLinkShaped(link: string): boolean {
+export function subjectLinkShaped(link: string): boolean {
 	return link.length > SUBJECT_LINK_SCHEME.length && link.length <= MAX_SUBJECT_LINK &&
-		link.startsWith(SUBJECT_LINK_SCHEME) && /^[\x21-\x7e]+$/.test(link);
+		link.startsWith(SUBJECT_LINK_SCHEME) && !/[^\x21-\x7e]/.test(link);
 }
 
 /** Why the room would refuse this subject, in the words the Rust owner uses,

@@ -148,7 +148,14 @@ pub(super) async fn run() {
 										return Ok(Argument::Void);
 									}
 									assert_eq!(verb, "dm");
-									assert_eq!(args, &["exact message".into()]);
+									let values: Vec<_> = rooms_glowcap::values(args).collect();
+									let Ok(rooms_application::direct::Notice::Message {
+										text, links, previews, ..
+									}) = rooms_application::direct::read(verb, &values)
+									else {
+										panic!("a direct line reads as a message");
+									};
+									assert_eq!((text, links, previews.is_empty()), ("", crate::line_links(), true));
 									sent.set(sent.get() + 1);
 									Ok(line.clone().into())
 								})
@@ -401,12 +408,19 @@ pub(super) async fn run() {
 							mutate(&host, &source, "command", &open).await.unwrap().as_str(),
 							Some("committed")
 						);
+						let before_post = owner.activity().token(owner.activity().cursor()).unwrap();
 						let (post, _) = command(
 							&host,
 							&source,
 							"posted",
 							"say",
-							&["direct".into(), "exact message".into()],
+							&[
+								"direct".into(),
+								// Posted with links alone: its first words are said, not edited.
+								"".into(),
+								"[]".into(),
+								crate::line_links().encode(),
+							],
 						)
 						.await;
 						mutate(&host, &source, "command", &post).await.unwrap();
@@ -415,7 +429,7 @@ pub(super) async fn run() {
 							Some("committed")
 						);
 						assert_eq!(sent.get(), 1);
-						sender::after_post(&host, &source, &other, &changed_lines, &platform).await;
+						sender::after_post(&host, &source, &other, &changed_lines, &platform, &before_post).await;
 						// This integration scenario nests the independent callback and
 						// activity scenarios. Keep their debug future off the test stack.
 						Box::pin(super::direct_callbacks::run(

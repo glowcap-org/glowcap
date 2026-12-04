@@ -117,7 +117,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Seat<P> {
 		source: Ref,
 		canonical: String,
 		intent: super::super::uploads::Intent,
-		direct: bool,
+		route: super::super::uploads::Route,
 		outgoing: Option<super::super::outgoing::Capture<P>>,
 	) -> Result<()> {
 		let released = Rc::new(Cell::new(false));
@@ -137,7 +137,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Seat<P> {
 			Action::Upload {
 				intent,
 				released,
-				direct,
+				route,
 			},
 			outgoing,
 		)

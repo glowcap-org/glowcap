@@ -9,9 +9,10 @@
 // the store and rides on the line as a field.
 
 import { type ChatItem, type Item, silencedByIgnore } from "./conversation.ts";
+import { type LineAct, outOfMain, readSet } from "../../lib/room/thread_line.ts";
 import { dayLabel, fmtTime, GROUP_WINDOW_MS } from "./text.ts";
 import { onlyYou } from "../../lib/text/conversation.ts";
-import { dayKey, logActionLine, logNoticeLine } from "../../lib/text/log.ts";
+import { dayKey, logActionLine, logActLine, logNoticeLine, logSettingToggled } from "../../lib/text/log.ts";
 
 /** A run of lines from one speaker, as the log groups them. */
 export interface Group {
@@ -52,17 +53,42 @@ export const ONLY_YOU = onlyYou;
 
 type Span = Extract<Block, { kind: "span" }>;
 
+/** Where a log stands: which of the conversation's items it shows, and for an
+ * agent's thread, the names its settings and their values go by, which its act
+ * lines say. */
+export interface LogPlace {
+	shows(item: Item): boolean;
+	setting?(id: string, value: string | boolean): { name: string; value: string } | null;
+}
+
+/** The main stream, which leaves a thread's own lines to the thread. */
+export const MAIN_PLACE: LogPlace = { shows: (item) => item.kind !== "chat" || !outOfMain(item.place) };
+
+/** An act line's words, naming a setting as `place` names it. */
+function actWords(from: string, act: LineAct, place: LogPlace): string {
+	const set = act.verb === "set" ? readSet(act.body) : null;
+	const value = set == null ? "" : typeof set.value === "boolean" ? logSettingToggled(set.value) : set.value;
+	const named = set == null ? null : place.setting?.(set.id, set.value) ?? { name: set.id, value };
+	return logActLine(from, act.verb, named);
+}
+
 /** Everything the log draws for one conversation, in order.
  *
  * A day heading, a banner, or the unread rule ends whatever row was open, which
  * is what keeps a stack of bubbles from spanning a divider. Consecutive system
  * lines of the same kind join the open run instead of starting a new one. */
-export function blocksOf(history: readonly Item[], rule: number | null, ignored: ReadonlySet<string>): Block[] {
+export function blocksOf(
+	history: readonly Item[],
+	rule: number | null,
+	ignored: ReadonlySet<string>,
+	place: LogPlace = MAIN_PLACE,
+): Block[] {
 	const blocks: Block[] = [];
 	let day = "";
 	let open: Group | null = null;
 	let openAt = 0;
 	let span: Span | null = null;
+	let ruled = false;
 	const breakRow = () => {
 		open = null;
 		openAt = 0;
@@ -87,7 +113,15 @@ export function blocksOf(history: readonly Item[], rule: number | null, ignored:
 		// a decision about what to look at — the lines are still there, and
 		// unignoring shows them without asking the room for anything.
 		if (silencedByIgnore(item, ignored)) continue;
-		if (item.id === rule) {
+		// A thread's own lines belong to its thread. The store keeps them, and the
+		// main chat draws the thread's opener alone.
+		if (!place.shows(item)) {
+			// The unread rule hangs on the next line the log draws.
+			if (item.id === rule) ruled = true;
+			continue;
+		}
+		if (item.id === rule || ruled) {
+			ruled = false;
 			blocks.push({ kind: "unread", key: "unread" });
 			breakRow();
 		}
@@ -133,6 +167,18 @@ export function blocksOf(history: readonly Item[], rule: number | null, ignored:
 				key: "n-" + item.id,
 				className: "sys notice",
 				text: logNoticeLine(item.from, item.carried.text),
+			});
+			breakRow();
+			continue;
+		}
+		// An act is something a member did in the thread, said as one quiet
+		// line the way an action is.
+		if (item.act != null) {
+			blocks.push({
+				kind: "banner",
+				key: "a-" + item.id,
+				className: "sys notice",
+				text: actWords(item.from, item.act, place),
 			});
 			breakRow();
 			continue;

@@ -38,7 +38,13 @@ impl Fixture {
 			let line = Rc::new(RefCell::new(
 				store
 					.borrow()
-					.line(&room, LineId::new(1).unwrap(), "author".into(), &mut files)
+					.line(
+						&room,
+						LineId::new(1).unwrap(),
+						"author".into(),
+						&mut files,
+						rooms_application::room::line::Posted::Plain,
+					)
 					.unwrap(),
 			));
 			let file_store = store.clone();

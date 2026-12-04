@@ -42,7 +42,13 @@ fn uploads_start_and_renew_from_event_time_after_a_quiet_server() {
 	assert_eq!(world.rooms.next_upload_deadline(), Some(start + UPLOAD_IDLE_MS));
 	let (_, posted) = world.rooms.post_files(&entrance.room, alice, "", 123, start).unwrap();
 	assert_eq!(
-		world.rooms.history(&entrance.room, alice).unwrap().next().unwrap().at,
+		world
+			.rooms
+			.history(&entrance.room, alice, None)
+			.unwrap()
+			.next()
+			.unwrap()
+			.at,
 		123
 	);
 	let blob = match &posted.effects.tells[0].notice {

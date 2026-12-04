@@ -60,8 +60,10 @@ fn correlation_moves_the_right_owned_payload_in_receipt_order() {
 	let mut queue = Queue::default();
 	let first = pending.next().unwrap();
 	let second = pending.next().unwrap();
-	pending.insert(first, "first", &mut queue).unwrap();
-	pending.insert(second, "second", &mut queue).unwrap();
+	pending.insert(first, "first", &Default::default(), &mut queue).unwrap();
+	pending
+		.insert(second, "second", &Default::default(), &mut queue)
+		.unwrap();
 	let pointer = pending.posts[1].1.text.as_ptr();
 	let message = pending.complete(receipt(second, 1), &mut queue).unwrap();
 	assert_eq!(
@@ -98,18 +100,18 @@ fn pending_and_unread_messages_share_admission_until_the_consumer_closes() {
 	let mut queue = Queue::default();
 	for _ in 0..MAX_MESSAGES {
 		let id = pending.next().unwrap();
-		pending.insert(id, "x", &mut queue).unwrap();
+		pending.insert(id, "x", &Default::default(), &mut queue).unwrap();
 	}
 	let extra = pending.next().unwrap();
-	assert!(pending.insert(extra, "x", &mut queue).is_err());
+	assert!(pending.insert(extra, "x", &Default::default(), &mut queue).is_err());
 	let message = pending.complete(receipt(0, 1), &mut queue).unwrap();
 	queue.push_owned(message).unwrap();
 	assert!(
-		pending.insert(extra, "x", &mut queue).is_err(),
+		pending.insert(extra, "x", &Default::default(), &mut queue).is_err(),
 		"a receipt transfers rather than frees its backlog slot"
 	);
 	queue.pop().unwrap().unwrap();
-	pending.insert(extra, "x", &mut queue).unwrap();
+	pending.insert(extra, "x", &Default::default(), &mut queue).unwrap();
 	let shared = Rc::new(RefCell::new(messages::Delivery {
 		pending,
 		queue,
@@ -130,7 +132,7 @@ fn large_pending_bodies_spend_the_byte_budget_before_the_line_limit() {
 	let text = "x".repeat(rooms_application::room::line::MAX_LINE_BYTES);
 	let refused = loop {
 		let request = pending.next().unwrap();
-		match pending.insert(request, &text, &mut queue) {
+		match pending.insert(request, &text, &Default::default(), &mut queue) {
 			Ok(()) => assert!(
 				pending.posts.len() < MAX_MESSAGES,
 				"body and metadata must share the byte ceiling"
@@ -141,10 +143,10 @@ fn large_pending_bodies_spend_the_byte_budget_before_the_line_limit() {
 	};
 	assert!(pending.posts.len() > 1);
 	pending.discard(0, &mut queue);
-	pending.insert(refused, &text, &mut queue).unwrap();
+	pending.insert(refused, &text, &Default::default(), &mut queue).unwrap();
 	let extra = pending.next().unwrap();
 	assert!(matches!(
-		pending.insert(extra, &text, &mut queue),
+		pending.insert(extra, &text, &Default::default(), &mut queue),
 		Err(Error::Receipt(receipt::Error::Full))
 	));
 }
@@ -154,13 +156,18 @@ fn server_caption_and_preview_normalization_win_over_the_retained_request() {
 	let mut pending = Pending::default();
 	let mut queue = Queue::default();
 	let request = pending.next().unwrap();
-	pending.insert(request, "", &mut queue).unwrap();
+	pending.insert(request, "", &Default::default(), &mut queue).unwrap();
 	let mut notice = receipt(request, 1);
 	notice.text = Some("first-file.png");
 	assert_eq!(pending.complete(notice, &mut queue).unwrap().text, "first-file.png");
 	let request = pending.next().unwrap();
 	pending
-		.insert(request, "https://example.org/a https://example.org/b", &mut queue)
+		.insert(
+			request,
+			"https://example.org/a https://example.org/b",
+			&Default::default(),
+			&mut queue,
+		)
 		.unwrap();
 	let mut notice = receipt(request, 2);
 	notice.previews = "[\"https://example.org/a\",\"https://example.org/b\"]";
@@ -172,12 +179,48 @@ fn server_caption_and_preview_normalization_win_over_the_retained_request() {
 }
 
 #[test]
+fn a_posters_own_line_keeps_the_links_it_sent() {
+	let mut pending = Pending::default();
+	let mut queue = Queue::default();
+	let link =
+		rooms_application::room::links::LineLink::new("transcript", "ocapn://abc.tcp-testing-only/s/one").unwrap();
+	let links = LineLinks::new([link]).unwrap();
+	let request = pending.next().unwrap();
+	pending
+		.insert(
+			request,
+			"working",
+			&Trailer {
+				links: Some(&links),
+				..Default::default()
+			},
+			&mut queue,
+		)
+		.unwrap();
+	let plain = pending.next().unwrap();
+	pending.insert(plain, "plain", &Default::default(), &mut queue).unwrap();
+	// The receipt repeats neither the text nor the links, and the line is
+	// the one its poster sent.
+	let message = pending.complete(receipt(request, 1), &mut queue).unwrap();
+	assert_eq!((message.text.as_str(), &message.links), ("working", &links));
+	assert!(
+		pending
+			.complete(receipt(plain, 2), &mut queue)
+			.unwrap()
+			.links
+			.is_empty()
+	);
+}
+
+#[test]
 fn malformed_receipt_preserves_payload_and_shared_admission_for_a_valid_retry() {
 	let mut pending = Pending::default();
 	let mut queue = Queue::default();
 	for _ in 0..MAX_MESSAGES {
 		let request = pending.next().unwrap();
-		pending.insert(request, "retained", &mut queue).unwrap();
+		pending
+			.insert(request, "retained", &Default::default(), &mut queue)
+			.unwrap();
 	}
 	let original = pending.posts[0].1.text.as_ptr();
 	let mut malformed = receipt(0, 1);
@@ -190,14 +233,14 @@ fn malformed_receipt_preserves_payload_and_shared_admission_for_a_valid_retry() 
 	assert_eq!(pending.posts[0].1.text.as_ptr(), original);
 	let extra = pending.next().unwrap();
 	assert!(
-		pending.insert(extra, "extra", &mut queue).is_err(),
+		pending.insert(extra, "extra", &Default::default(), &mut queue).is_err(),
 		"invalid receipt cannot release its retained charge"
 	);
 	let message = pending.complete(receipt(0, 1), &mut queue).unwrap();
 	assert_eq!(message.text.as_ptr(), original);
 	queue.push_owned(message).unwrap();
 	assert_eq!(queue.pop().unwrap().unwrap().text, "retained");
-	pending.insert(extra, "extra", &mut queue).unwrap();
+	pending.insert(extra, "extra", &Default::default(), &mut queue).unwrap();
 	assert!(matches!(
 		pending.complete(receipt(0, 1), &mut queue),
 		Err(receipt::Error::Unknown)

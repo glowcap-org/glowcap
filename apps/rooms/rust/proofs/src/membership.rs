@@ -125,9 +125,13 @@ fn state_and_queue() {
 			},
 		)),
 		marker: None,
-		attachments: vec![],
+		attachments: Default::default(),
 		previews: Default::default(),
+		links: Default::default(),
+		thread: None,
 	};
 	assert_eq!(bytes.push(message), Err(queue::Error::Overflow));
-	assert!(core::mem::size_of::<Message<String, ()>>() <= 176); // one metadata variant; bridge-only details remain indirect
+	// One metadata variant, with bridge-only details indirect, and a line's
+	// links as one boxed slice that allocates only when the line has some.
+	assert!(core::mem::size_of::<Message<String, ()>>() <= 184);
 }

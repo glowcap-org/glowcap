@@ -177,6 +177,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/attached/line_custody_test.ts",
         "apps/rooms/test/attached/line_projection_custody_test.ts",
         "apps/rooms/test/attached/projection_media_test.ts",
+        "apps/rooms/test/attached/thread_line_test.ts",
     },
     &.{
         "apps/rooms/test/toast_test.ts",
@@ -235,6 +236,7 @@ const archive_files: []const []const u8 = &.{
     "apps/rooms/test/archive/merge_test.ts",
     "apps/rooms/test/archive/protocol_test.ts",
     "apps/rooms/test/archive/record_document_test.ts",
+    "apps/rooms/test/archive/record_filing_test.ts",
     "apps/rooms/test/archive/wire_test.ts",
     "apps/rooms/test/archive/peer_test.ts",
 };

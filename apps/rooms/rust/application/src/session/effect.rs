@@ -61,6 +61,7 @@ impl Reply {
 pub enum Argument {
 	Text(String),
 	Integer(i64),
+	Boolean(bool),
 	List(Vec<Argument>),
 }
 impl Argument {
@@ -73,7 +74,10 @@ impl Argument {
 }
 impl crate::room::ArgumentView for Argument {
 	fn boolean(&self) -> Option<bool> {
-		None
+		match self {
+			Self::Boolean(value) => Some(*value),
+			_ => None,
+		}
 	}
 	fn is_null(&self) -> bool {
 		false
@@ -92,6 +96,15 @@ impl crate::room::ArgumentView for Argument {
 	}
 	fn contains_capability(&self) -> bool {
 		false
+	}
+}
+/// Writes the text of a post as admitted mutation data. A session's command
+/// says a line in text alone, so this writes no other field.
+pub struct Encoder;
+impl crate::room::TextEncoder for Encoder {
+	type Value = Argument;
+	fn text(&mut self, value: String) -> Argument {
+		Argument::Text(value)
 	}
 }
 impl From<String> for Argument {

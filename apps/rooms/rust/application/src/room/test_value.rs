@@ -1,7 +1,7 @@
 //! The one argument value tests hold wire shapes in: text, naturals, booleans,
 //! bytes, null, lists and capabilities, read through the same views a binding
 //! supplies and written through `ValueEncoder`.
-use super::{ArgumentView, DataEncoder, ListArgument, attachment::AttachmentArgument};
+use super::{ArgumentView, DataEncoder, ListArgument, TextEncoder, attachment::AttachmentArgument};
 use crate::files::FileArgument;
 use alloc::{string::String, vec::Vec};
 
@@ -60,11 +60,13 @@ impl AttachmentArgument for Value {
 }
 /// Encodes wire fields into `Value`s, the inverse of reading them.
 pub(crate) struct ValueEncoder;
-impl DataEncoder for ValueEncoder {
+impl TextEncoder for ValueEncoder {
 	type Value = Value;
 	fn text(&mut self, value: String) -> Value {
 		Value::Text(value)
 	}
+}
+impl DataEncoder for ValueEncoder {
 	fn integer(&mut self, value: u64) -> Value {
 		Value::Integer(value)
 	}

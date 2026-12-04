@@ -1,7 +1,7 @@
 //! Builds the binding's CapTP arguments for every Rooms wire shape, the write
 //! side of `Value`.
 use glowcap::Argument;
-use rooms_application::room::{BuildArguments, DataEncoder};
+use rooms_application::room::{BuildArguments, DataEncoder, TextEncoder};
 
 /// The one builder of CapTP arguments for the Rooms wire shapes.
 pub struct Arguments;
@@ -35,11 +35,13 @@ impl BuildArguments for Arguments {
 	}
 }
 
-impl DataEncoder for Arguments {
+impl TextEncoder for Arguments {
 	type Value = Argument;
 	fn text(&mut self, value: String) -> Argument {
 		Argument::String(value)
 	}
+}
+impl DataEncoder for Arguments {
 	fn integer(&mut self, value: u64) -> Argument {
 		integer(value)
 	}

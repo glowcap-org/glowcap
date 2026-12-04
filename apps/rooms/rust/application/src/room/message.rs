@@ -2,7 +2,7 @@
 //! admission, attachment custody, and bounded delivery are separate owners.
 use super::ArgumentView;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LineId(u64);
 
 impl LineId {
@@ -22,17 +22,21 @@ impl LineId {
 		self.0
 	}
 
-	pub(crate) fn read(value: &impl ArgumentView) -> Option<Self> {
-		if let Some(integer) = value.integer() {
-			return u64::try_from(integer).ok().and_then(Self::new);
-		}
-		let number = value.float()?;
+	/// The id a number names, when it is one: a whole, positive safe integer.
+	pub fn from_number(number: f64) -> Option<Self> {
 		// Range checks also reject infinities and NaN before integer conversion.
 		if !(number > 0.0 && number < (1_u64 << 53) as f64) {
 			return None;
 		}
 		let integer = number as u64;
 		(integer as f64 == number).then_some(Self(integer))
+	}
+
+	pub(crate) fn read(value: &impl ArgumentView) -> Option<Self> {
+		if let Some(integer) = value.integer() {
+			return u64::try_from(integer).ok().and_then(Self::new);
+		}
+		Self::from_number(value.float()?)
 	}
 }
 

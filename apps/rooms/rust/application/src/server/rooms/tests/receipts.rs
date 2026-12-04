@@ -169,19 +169,16 @@ fn correlation_belongs_to_the_exact_calling_subscription_and_preserves_the_full_
 			&wire[..2],
 			&[Value::Text("Alice".into()), Value::Text("identical text".into())]
 		);
-		assert_eq!(
-			&wire[wire.len() - 2..],
-			&[
-				Value::Text(crate::room::correlation::TAG.into()),
-				Value::Text(operation.into())
-			]
-		);
 		use crate::room::inbox::{self, Notice as InboxNotice, metadata::Metadata};
-		let InboxNotice::Line(parsed) = inbox::read(wire::verb(own[0]), &wire).unwrap() else {
+		let (InboxNotice::Line(parsed), author) = inbox::read_with_author(wire::verb(own[0]), &wire).unwrap() else {
 			panic!("the correlated line must reach the inbox");
 		};
 		assert_eq!(parsed.text, "identical text");
 		assert!(matches!(parsed.metadata, Some(Metadata::Operation(id)) if id == operation));
+		assert_eq!(
+			author,
+			Some(world.rooms.membership_author(&entrance.room, alice).unwrap())
+		);
 	}
 	let (_, mut delegated) = world
 		.rooms

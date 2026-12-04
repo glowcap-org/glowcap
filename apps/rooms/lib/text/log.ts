@@ -52,3 +52,19 @@ export function whoisLine(name: string, here: string, reachable: boolean, introd
 		introduction ? `\n${introduction}` : ""
 	}`;
 }
+
+/** What was requested in the thread. The turn or session shows the result. */
+export function logActLine(
+	from: string,
+	verb: "stop" | "answer" | "set",
+	setting: { name: string; value: string } | null = null,
+): string {
+	if (verb === "stop") return `${from} asked to stop the turn`;
+	if (verb === "answer") return `${from} sent an answer`;
+	return setting == null
+		? `${from} asked to change a setting`
+		: `${from} asked to set ${setting.name} to ${setting.value}`;
+}
+
+/** A setting that is on or off, as an act line says its value. */
+export const logSettingToggled = (on: boolean) => on ? "on" : "off";

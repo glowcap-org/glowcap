@@ -3,7 +3,12 @@ use super::*;
 use crate::room::BuildArguments;
 use alloc::{vec, vec::Vec};
 pub fn record<O: BuildArguments>(record: &Record) -> Vec<O::Value> {
-	let mut row = Vec::with_capacity(if record.kind() == Kind::Standing { 8 } else { 15 });
+	let mut row = Vec::with_capacity(match record.body() {
+		Body::Standing { .. } => 8,
+		Body::Line { links, filing, .. } => {
+			15 + usize::from(!links.is_empty() || filing.is_some()) + usize::from(filing.is_some())
+		}
+	});
 	append::<O>(record, &mut row);
 	row
 }
@@ -36,6 +41,8 @@ fn append<O: BuildArguments>(record: &Record, row: &mut Vec<O::Value>) {
 			order,
 			state,
 			previews,
+			links,
+			filing,
 			attachments,
 		} => {
 			row.extend([
@@ -67,6 +74,15 @@ fn append<O: BuildArguments>(record: &Record, row: &mut Vec<O::Value>) {
 					.collect(),
 			));
 			row.push(O::list(previews.urls().iter().map(|url| O::text(url)).collect()));
+			// The links slot is null when only the filing follows it.
+			if !links.is_empty() {
+				row.push(O::text(&links.encode()));
+			} else if filing.is_some() {
+				row.push(O::null());
+			}
+			if let Some(filing) = filing {
+				row.push(O::text(&filing.encode()));
+			}
 		}
 	}
 }
@@ -101,7 +117,7 @@ pub fn page<O: BuildArguments>(
 			page.records
 				.iter()
 				.map(|entry| {
-					let mut row = Vec::with_capacity(16);
+					let mut row = Vec::with_capacity(18);
 					row.push(O::integer(entry.revision));
 					append::<O>(&entry.record, &mut row);
 					O::list(row)

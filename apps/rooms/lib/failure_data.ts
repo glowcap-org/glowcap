@@ -120,6 +120,8 @@ export const LINK_PREVIEW_TOO_LARGE = "link-preview-too-large";
 export const LINK_PREVIEW_METADATA_MISSING = "link-preview-metadata-missing";
 export const LINK_PREVIEW_BUSY = "link-preview-busy";
 export const LINK_PREVIEW_FAILED = "link-preview-failed";
+export const THREAD_NOT_OPEN = "thread-not-open";
+export const ACT_REFUSED = "act-refused";
 export const ROOMS_FAILURES = {
 	"rate-limited": {
 		subject: "operation",
@@ -568,6 +570,20 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "Rooms couldn't build that link preview.",
 		action: "Retry once. The link itself is still available.",
+	},
+	"thread-not-open": {
+		subject: "thread",
+		retry: "after-state-change",
+		reach: false,
+		summary: "That thread isn't open in this room right now.",
+		action: "Ask the member who opened the thread to reopen it in the main chat.",
+	},
+	"act-refused": {
+		subject: "thread",
+		retry: "after-request-change",
+		reach: false,
+		summary: "That act wasn't accepted.",
+		action: "An act goes in a thread, names a known verb, and is never edited.",
 	},
 } as const;
 export type RoomsErrorCode = keyof typeof ROOMS_FAILURES;

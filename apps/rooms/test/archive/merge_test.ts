@@ -22,6 +22,7 @@ function line(id: string, over: Partial<ArchiveLine> = {}): ArchiveLine {
 		order: 1,
 		state: "present",
 		previewUrls: [],
+		links: [],
 		attachments: [],
 		...over,
 	};

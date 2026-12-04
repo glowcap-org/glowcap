@@ -26,15 +26,10 @@ pub async fn exercise(room: &Room<Platform>, messages: &mut Messages) {
 	let mut media = Media::new(platform);
 	let mut previous = Vec::new();
 	let first = media
-		.receive(
-			1u64,
-			room.client().session(),
-			message.attachments.clone(),
-			&mut previous,
-		)
+		.receive(1u64, room.client().session(), &message.attachments, &mut previous)
 		.unwrap();
 	let sibling = media
-		.receive(2u64, room.client().session(), message.attachments, &mut Vec::new())
+		.receive(2u64, room.client().session(), &message.attachments, &mut Vec::new())
 		.unwrap();
 	// Two lines lease the same capture.
 	let read = first[0].materialize();

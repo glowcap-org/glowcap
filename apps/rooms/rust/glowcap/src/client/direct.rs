@@ -4,7 +4,7 @@ pub mod received_line;
 use super::posted_line::PostedLine;
 use super::*;
 use crate::Value;
-use rooms_application::{archive::ShareKind, direct as policy};
+use rooms_application::{archive::ShareKind, direct as policy, room::carries::Carried};
 
 /// The receiver chooses which sibling verbs it supports and returns their real
 /// outcome. Deferred durable work must use the Host resolver, not an early ack.
@@ -26,6 +26,17 @@ where
 			.ok_or("a direct inbox needs a delivering session")?;
 		receive(notice, session)
 	}
+}
+/// What a direct line carries after its files. A direct peer states nothing
+/// about what it carries, so the line holds each part its poster gave.
+/// The slot after the text holds the route's reply capability, or `false` when
+/// the route has none and the line has a tail.
+fn tail(carried: &Carried, reply: Option<&Ref>) -> (Option<Argument>, Vec<Argument>) {
+	let mut tail = Vec::new();
+	rooms_application::room::tail::direct(&mut crate::Arguments, carried, &mut tail);
+	let reply = reply.map(|reply| reply.clone().into());
+	let slot = rooms_application::room::tail::reply_slot(reply, &tail, Argument::Boolean(false));
+	(slot, tail)
 }
 pub struct Direct<D> {
 	client: Client<D>,
@@ -104,25 +115,19 @@ impl<D: Deadline> Direct<D> {
 	where
 		D: Clone,
 	{
-		self.say_with_previews(text, &Default::default()).await
+		self.say_carrying(text, &Carried::default()).await
 	}
-	pub async fn say_with_previews(
-		&self,
-		text: &str,
-		previews: &rooms_application::open_graph::Selection,
-	) -> Result<Option<PostedLine<D>>, Error>
+	/// Say a line with the previews its poster chose and the links it
+	/// carries.
+	pub async fn say_carrying(&self, text: &str, carried: &Carried) -> Result<Option<PostedLine<D>>, Error>
 	where
 		D: Clone,
 	{
 		let pending = {
+			let (slot, tail) = tail(carried, self.reply.as_ref());
 			let mut args = vec![text.into()];
-			if let Some(reply) = &self.reply {
-				args.push(reply.clone().into());
-			}
-			if !previews.is_empty() {
-				args.push(rooms_application::open_graph::WIRE_TAG.into());
-				args.push(previews.encode().into());
-			}
+			args.extend(slot);
+			args.extend(tail);
 			self.client.call(
 				self.target()?,
 				policy::DM,
@@ -245,27 +250,20 @@ impl<D: Deadline + Tasks + Clone + 'static> Direct<D> {
 		owner: &super::sources::Sources<D>,
 		files: Vec<super::sources::Source>,
 	) -> Result<Option<PostedLine<D>>, Error> {
-		self.send_files_with_previews(text, &Default::default(), owner, files)
-			.await
+		self.send_files_carrying(text, &Carried::default(), owner, files).await
 	}
-	async fn send_files_with_previews(
+	pub async fn send_files_carrying(
 		&self,
 		text: &str,
-		previews: &rooms_application::open_graph::Selection,
+		carried: &Carried,
 		owner: &super::sources::Sources<D>,
 		files: Vec<super::sources::Source>,
 	) -> Result<Option<PostedLine<D>>, Error> {
+		let (slot, tail) = tail(carried, self.reply.as_ref());
 		let mut leading = vec![text.into()];
-		if let Some(reply) = &self.reply {
-			leading.push(reply.clone().into());
-		}
-		let suffix = if previews.is_empty() {
-			Vec::new()
-		} else {
-			vec![rooms_application::open_graph::WIRE_TAG.into(), previews.encode().into()]
-		};
+		leading.extend(slot);
 		let reply = owner
-			.send_appended(&self.client, self.target()?, policy::DM, leading, files, suffix)
+			.send_appended(&self.client, self.target()?, policy::DM, leading, files, tail)
 			.await?;
 		Ok(PostedLine::from_reply(self.client.clone(), Reply(reply)))
 	}

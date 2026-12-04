@@ -14,6 +14,23 @@ pub struct Author {
 }
 
 impl Author {
+	/// Derive once when seating a member. A fresh room generation gives
+	/// reused seat numbers a distinct namespace.
+	pub(crate) fn for_seat(generation: &str, seat: u64) -> Self {
+		use sha2::{Digest, Sha256};
+		let mut digest = Sha256::new();
+		digest.update(b"rooms-seat-author-v1");
+		digest.update(generation.as_bytes());
+		digest.update(seat.to_be_bytes());
+		let mut bytes = [0; 16];
+		bytes.copy_from_slice(&digest.finalize()[..16]);
+		let [first, rest @ ..] = bytes;
+		Self {
+			first: NonZeroU8::MIN | first,
+			rest,
+		}
+	}
+
 	pub fn parse(text: &str) -> Option<Self> {
 		if text.len() != CHARS || !text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
 			return None;

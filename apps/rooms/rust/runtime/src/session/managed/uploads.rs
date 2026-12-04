@@ -15,6 +15,12 @@ use rooms_application::{
 	content::session::{custody, workspace},
 	room::{attachment, line::MAX_MESSAGE_FILES},
 };
+/// Where an upload's line goes. A direct line is sent under its author's number.
+#[derive(Clone, Copy)]
+pub(super) enum Route {
+	Room,
+	Direct(Option<rooms_application::room::message::LineId>),
+}
 pub(super) enum Pipeline {
 	Room(transfer::Pipeline),
 	Direct(direct::Pipeline),
@@ -26,10 +32,10 @@ impl Pipeline {
 		intent: Intent,
 		released: std::rc::Rc<std::cell::Cell<bool>>,
 		reply_bytes: usize,
-		direct: bool,
+		route: Route,
 	) -> Self {
-		if direct {
-			Self::Direct(direct::Pipeline::new(continuation, intent, reply_bytes))
+		if let Route::Direct(number) = route {
+			Self::Direct(direct::Pipeline::new(continuation, intent, reply_bytes, number))
 		} else {
 			Self::Room(transfer::Pipeline::new(
 				host,
@@ -63,13 +69,14 @@ impl Request {
 	/// No source bytes are read or assembled here. Shared preparation owns live
 	/// source fields before the callback stages the receipt.
 	pub fn read(verb: &str, args: &[Argument]) -> Result<Self> {
-		let (id, base, conversation, caption, previews, keep, files, kind) = match (verb, args) {
-			("sendFiles", [id, base, conversation, caption, previews, files @ ..]) => (
+		let (id, base, conversation, caption, previews, place, keep, files, kind) = match (verb, args) {
+			("sendFiles", [id, base, conversation, caption, previews, place, files @ ..]) => (
 				id,
 				base,
 				conversation,
 				caption,
 				Some(previews),
+				Some(place),
 				Vec::new(),
 				files,
 				Kind::Post,
@@ -104,6 +111,7 @@ impl Request {
 					conversation,
 					caption,
 					None,
+					None,
 					keep,
 					&rest[at..],
 					Kind::Refile(line),
@@ -128,6 +136,10 @@ impl Request {
 		let caption = text(caption)?;
 		if caption.len() > rooms_application::room::line::MAX_LINE_BYTES {
 			return Err(refuse("upload caption exceeds limit"));
+		}
+		let place = place.map(text).transpose()?.unwrap_or("");
+		if !place.is_empty() && rooms_application::room::place::Place::decode(place).is_err() {
+			return Err(refuse("invalid upload place"));
 		}
 		let previews = previews.map(text).transpose()?.unwrap_or("[]");
 		let previews = rooms_application::open_graph::Selection::decode(caption, previews)
@@ -155,6 +167,7 @@ impl Request {
 				conversation: conversation.into(),
 				caption: caption.into(),
 				previews,
+				place: place.into(),
 				keep: rooms_application::fields::List::new(keep).ok_or_else(|| refuse("too many kept files"))?,
 				files: rooms_application::fields::List::new(descriptions)
 					.ok_or_else(|| refuse("too many upload source files"))?,

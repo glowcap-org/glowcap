@@ -48,6 +48,7 @@ export {
 	type ArchiveRecord,
 	archiveRecordRow,
 	type ArchiveStanding,
+	type LineLink,
 	MAX_ARCHIVE_CONTEXT_BYTES,
 	MAX_ARCHIVE_CONVERSATION_BYTES,
 	MAX_ARCHIVE_ID_BYTES,

@@ -86,12 +86,18 @@ pub fn arguments<E: Encoder>(notice: &Notice, e: &mut E) -> Result<Vec<E::Value>
 			if marker.is_none_or(|(kind, _)| kind != ChangeKind::Edited && kind != ChangeKind::Withdrawn) {
 				attachments(files, e, &mut out)?;
 			}
-			out.push(e.text(crate::open_graph::WIRE_TAG.into()));
-			out.push(e.text(line.previews.encode()));
-			if let Notice::CorrelatedLine { operation, .. } = notice {
-				out.push(e.text(crate::room::correlation::TAG.into()));
-				out.push(e.text(operation.clone()));
-			}
+			let operation = match notice {
+				Notice::CorrelatedLine { operation, .. } => Some(operation.as_str()),
+				_ => None,
+			};
+			let carried = crate::room::tail::Line {
+				previews: &line.previews,
+				links: &line.links,
+				place: line.place,
+				act: line.act.as_ref(),
+				author: line.author,
+			};
+			crate::room::tail::notice(e, carried, operation, &mut out);
 			return Ok(out);
 		}
 		Notice::Receipt {

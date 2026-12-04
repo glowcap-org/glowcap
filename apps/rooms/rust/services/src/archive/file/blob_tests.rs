@@ -54,6 +54,7 @@ pub(super) fn line(id: &str, sources: &[Bytes]) -> Record {
 			order: 1,
 			state: LineState::Present,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: sources
 				.iter()
 				.map(|s| {
@@ -61,6 +62,7 @@ pub(super) fn line(id: &str, sources: &[Bytes]) -> Record {
 					Attachment::new(d.name().into(), d.mime().into(), d.size() as u64, 0, 0, None).unwrap()
 				})
 				.collect(),
+			filing: Default::default(),
 		},
 	)
 	.unwrap()

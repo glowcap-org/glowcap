@@ -20,6 +20,7 @@ import {
 import type { PageProjection, State } from "./projection.ts";
 import { getConv } from "./convs.ts";
 import { lineCarried } from "../commands.ts";
+import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
 
 /** Where each line stands in one history, by the three names a line is looked
  * up by: this tab's own id, the room's line id, and the archive coordinate.
@@ -156,7 +157,8 @@ function sameUnread(a: Unread, b: Unread): boolean {
  * reconciliation. Clearing the whole log clears a mark with nowhere to stand. */
 function repairUnreadAfterDrop(unread: Unread, history: readonly Item[], gone: readonly Item[]): Unread {
 	if (unread.kind === "caught-up" || !gone.some((item) => item.id === unread.from)) return unread;
-	return history.length === 0 ? CAUGHT_UP : { ...unread, from: history[0].id };
+	const first = history.find((item) => item.kind !== "chat" || !outOfMain(item.place));
+	return first == null ? CAUGHT_UP : { ...unread, from: first.id };
 }
 
 // ── Message items ─────────────────────────────────────────────────────────
@@ -255,7 +257,7 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	// A line the reader will never see must not be counted at them: an unread
 	// badge that clears to nothing teaches a reader to stop trusting the badge.
 	const counts = (item.kind === "chat" || item.kind === "action") &&
-		!silencedByIgnore(item, state.ignored);
+		!silencedByIgnore(item, state.ignored) && !(item.kind === "chat" && outOfMain(item.place));
 	const history = [...historyOf(projection, key, state), item];
 	// Past the bound, the oldest go. How much a room says is the room's own
 	// choice, and this window's log grew with it for as long as the tab was open.
@@ -283,6 +285,9 @@ interface HistoryLine {
 	edited?: boolean;
 	attachments?: readonly (Omit<AttachmentView, "id"> | AttachmentView)[];
 	previewUrls?: readonly string[];
+	place?: LinePlace;
+	act?: LineAct;
+	number?: number;
 }
 
 function historyItems(projection: PageProjection, lines: readonly HistoryLine[]): Item[] {
@@ -303,6 +308,9 @@ function historyItems(projection: PageProjection, lines: readonly HistoryLine[])
 			...(line.edited == null ? {} : { edited: line.edited }),
 			...(attachments == null || attachments.length === 0 ? {} : { attachments }),
 			...(line.previewUrls == null || line.previewUrls.length === 0 ? {} : { previewUrls: line.previewUrls }),
+			...(line.place == null ? {} : { place: line.place }),
+			...(line.act == null ? {} : { act: line.act }),
+			...(line.number == null ? {} : { number: line.number }),
 		});
 	});
 }

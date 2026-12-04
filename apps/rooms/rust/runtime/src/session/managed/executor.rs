@@ -125,7 +125,7 @@ enum Action {
 	Upload {
 		intent: super::uploads::Intent,
 		released: Rc<Cell<bool>>,
-		direct: bool,
+		route: super::uploads::Route,
 	},
 }
 pub(super) struct CallIntent {
@@ -234,14 +234,14 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 							Action::Upload {
 								intent,
 								released,
-								direct,
+								route,
 							} => Phase::Uploading(Box::new(super::uploads::Pipeline::new(
 								writer.host.clone(),
 								continuation,
 								intent,
 								released,
 								reply_bytes,
-								direct,
+								route,
 							))),
 						}
 					}

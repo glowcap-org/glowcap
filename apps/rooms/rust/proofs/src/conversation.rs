@@ -15,16 +15,16 @@ pub fn run() {
 		if let Some(rows) = case["input"].as_array() {
 			for row in rows {
 				if let Some(fields) = row.as_array() {
-					let at = fields.get(2).and_then(|value| {
-						value
-							.as_f64()
-							.or_else(|| value.get("integer")?.as_str()?.parse::<f64>().ok())
-					});
 					history
-						.push(
-							fields.first().and_then(Value::as_str),
-							fields.get(1).and_then(Value::as_str),
-							at,
+						.push_row(
+							fields.len(),
+							|at| fields.get(at).and_then(Value::as_str),
+							|at| {
+								let value = fields.get(at)?;
+								value
+									.as_f64()
+									.or_else(|| value.get("integer")?.as_str()?.parse::<f64>().ok())
+							},
 						)
 						.unwrap();
 				}
@@ -34,20 +34,35 @@ pub fn run() {
 		let expected = case["result"].as_array().unwrap();
 		assert_eq!(lines.len(), expected.len());
 		for (line, expected) in lines.iter().zip(expected) {
+			assert_eq!(line.id.get(), expected["id"].as_u64().unwrap());
 			assert_eq!(line.from, expected["from"].as_str().unwrap());
 			assert_eq!(line.text, expected["text"].as_str().unwrap());
 			assert_eq!(line.at, expected["at"].as_f64().unwrap());
 		}
 	}
+	let say = |history: &mut History, from: Option<&str>, text: Option<&str>, at: Option<f64>| {
+		history.push_row(
+			6,
+			|position| [from, text, None, None, None].get(position).copied().flatten(),
+			|position| match position {
+				2 => at,
+				5 => Some(1.0),
+				_ => None,
+			},
+		)
+	};
 	let mut history = History::default();
 	for _ in 0..MAX_LINES {
-		history.push(Some("alice"), Some("line"), Some(1.0)).unwrap();
+		say(&mut history, Some("alice"), Some("line"), Some(1.0)).unwrap();
 	}
-	assert_eq!(history.push(Some("bob"), None, None), Err(HistoryError::TooManyLines));
+	assert_eq!(
+		say(&mut history, Some("bob"), None, None),
+		Err(HistoryError::TooManyLines)
+	);
 	assert_eq!(history.into_lines().len(), MAX_LINES);
 	let mut history = History::default();
 	assert_eq!(
-		history.push(Some("alice"), Some(&"x".repeat(MAX_BYTES)), None),
+		say(&mut history, Some("alice"), Some(&"x".repeat(MAX_BYTES)), None),
 		Err(HistoryError::TooManyBytes)
 	);
 	assert!(history.into_lines().is_empty());

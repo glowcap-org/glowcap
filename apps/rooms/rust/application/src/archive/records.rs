@@ -105,6 +105,9 @@ pub enum Body {
 		order: u64,
 		state: LineState,
 		previews: crate::open_graph::Selection,
+		links: crate::room::links::LineLinks,
+		/// Where the line belongs, what it does, and its author's number.
+		filing: Option<alloc::boxed::Box<super::Filing>>,
 		attachments: Vec<Attachment>,
 	},
 }
@@ -127,6 +130,7 @@ impl Record {
 				safe(*at, false)?;
 			}
 			Body::Line {
+				conversation_kind,
 				conversation,
 				from,
 				text,
@@ -134,10 +138,19 @@ impl Record {
 				order,
 				state,
 				previews,
+				links,
+				filing,
 				attachments,
 				..
 			} => {
+				let filing = super::Filing::of(filing);
 				bounded_text(conversation, MAX_CONVERSATION_BYTES, false)?;
+				// A direct conversation is its own thread and a room numbers its own
+				// lines, so each kind keeps only the parts it has.
+				let direct = *conversation_kind == ConversationKind::Direct;
+				if (direct && filing.place != crate::room::place::Place::Main) || (!direct && filing.number.is_some()) {
+					return Err(Error::Record);
+				}
 				bounded_text(text, MAX_LINE_BYTES, true)?;
 				if !valid_nick(&from.utf8_lossy()) {
 					return Err(Error::Record);
@@ -161,7 +174,11 @@ impl Record {
 					return Err(Error::Record);
 				}
 				if *state == LineState::Withdrawn
-					&& (text.utf16().next().is_some() || !previews.is_empty() || !attachments.is_empty())
+					&& (text.utf16().next().is_some()
+						|| !previews.is_empty()
+						|| !links.is_empty()
+						|| filing.act.is_some()
+						|| !attachments.is_empty())
 				{
 					return Err(Error::Record);
 				}
@@ -249,6 +266,8 @@ impl Record {
 				from,
 				text,
 				previews,
+				links,
+				filing,
 				attachments,
 				..
 			} => {
@@ -256,6 +275,8 @@ impl Record {
 					+ from.heap_bytes()
 					+ text.heap_bytes()
 					+ previews.retained_bytes()
+					+ links.retained_bytes()
+					+ filing.as_deref().map_or(0, super::Filing::retained_bytes)
 					+ attachments.capacity() * core::mem::size_of::<Attachment>()
 					+ attachments.iter().map(|a| a.heap_bytes()).sum::<usize>()
 			}

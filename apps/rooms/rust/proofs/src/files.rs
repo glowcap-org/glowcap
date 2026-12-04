@@ -212,7 +212,13 @@ fn line_mutations() {
 	let file = posted(&mut store, &first, &[1; 4]);
 	let old_blob = file.blob();
 	let mut line = store
-		.line(&room, LineId::new(1).unwrap(), "author".into(), &mut vec![file])
+		.line(
+			&room,
+			LineId::new(1).unwrap(),
+			"author".into(),
+			&mut vec![file],
+			rooms_application::room::line::Posted::Plain,
+		)
 		.unwrap();
 	let foreign_room = store.room().unwrap();
 	let foreign_member = store.member(&foreign_room).unwrap();

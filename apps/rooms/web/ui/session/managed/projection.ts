@@ -2,6 +2,7 @@
 // Neither projection constructs capabilities or a bearer checkpoint.
 import { invariant } from "../../../../lib/invariant.ts";
 import { RoomsError } from "../../../../lib/error_codes.ts";
+import { placed } from "../../../../lib/room/thread_line.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import { ROOM_SENDER } from "../../../../lib/protocol_data.ts";
@@ -531,6 +532,8 @@ export class ManagedProjection {
 			facts: notice.metadata?.facts,
 			operation: notice.metadata?.operation ?? undefined,
 			previewUrls: notice.previewUrls ?? [],
+			...placed(notice.place, notice.act),
+			...(notice.number == null ? {} : { number: notice.number }),
 			attachments: files,
 		});
 	}

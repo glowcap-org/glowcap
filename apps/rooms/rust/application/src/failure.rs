@@ -115,6 +115,8 @@ codes! {
 	LinkPreviewMetadataMissing => ("link-preview-metadata-missing", "link-preview", AfterStateChange, "That page doesn't publish useful preview details.", None),
 	LinkPreviewBusy => ("link-preview-busy", "link-preview", Soon, "The preview service is handling as many requests as it can.", Some("Try again in a moment. The link itself is still available.")),
 	LinkPreviewFailed => ("link-preview-failed", "link-preview", Soon, "Rooms couldn't build that link preview.", Some("Retry once. The link itself is still available.")),
+	ThreadNotOpen => ("thread-not-open", "thread", AfterStateChange, "That thread isn't open in this room right now.", Some("Ask the member who opened the thread to reopen it in the main chat.")),
+	ActRefused => ("act-refused", "thread", AfterRequestChange, "That act wasn't accepted.", Some("An act goes in a thread, names a known verb, and is never edited.")),
 }
 
 impl FailureCode {

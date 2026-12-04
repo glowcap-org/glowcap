@@ -16,8 +16,12 @@ use rooms_application::{
 		uploads, workspace,
 	},
 	fields::{List, Text},
-	open_graph::Selection,
-	room::{attachment::Attachment, message::ChangeKind},
+	room::{
+		attachment::Attachment,
+		carries::Carried,
+		line::{Posted, Standing},
+		message::ChangeKind,
+	},
 };
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::{num::NonZeroU64, rc::Rc};
@@ -30,10 +34,12 @@ pub(super) struct Edit<'a> {
 }
 
 pub(super) struct Post<'a> {
+	/// The number the line is kept under, from `next_id`.
+	pub id: rooms_application::session::state::SafeInteger,
 	pub operation: &'a str,
 	pub conversation: &'a str,
 	pub text: &'a str,
-	pub previews: Selection,
+	pub carried: Carried,
 	pub files: &'a [Attachment<Ref>],
 }
 
@@ -95,6 +101,34 @@ pub(super) fn references(
 		})
 		.collect()
 }
+/// The number the next line this session sends is kept under: past every
+/// number the session, the workspace's custody, and its recorded lines hold.
+/// Nothing is reserved until a post takes it, so asking twice gives one answer.
+pub(super) fn next_id<P: Tasks + Deadline + Clone + 'static>(
+	owner: &State<P>,
+	record: &records::Record,
+) -> Result<rooms_application::session::state::SafeInteger> {
+	let existing = record
+		.intent
+		.conversations
+		.as_slice()
+		.iter()
+		.flat_map(|row| row.lines())
+		.map(|row| row.id.get())
+		.max()
+		.unwrap_or(0);
+	if record.custody.next_identity().get() == 0 {
+		return Err(loam::refusal("line identities exhausted"));
+	}
+	let id = owner.next_line.get().max(record.custody.next_identity().get()).max(
+		existing
+			.checked_add(1)
+			.ok_or_else(|| loam::refusal("line identities exhausted"))?,
+	);
+	rooms_application::session::state::SafeInteger::new(id)
+		.filter(|id| rooms_application::room::message::LineId::new(id.get()).is_some())
+		.ok_or_else(|| loam::refusal("line identities exhausted"))
+}
 impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 	pub(super) fn post(
 		owner: &Rc<State<P>>,
@@ -104,10 +138,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		post: Post<'_>,
 	) -> Result<Self> {
 		let Post {
+			id,
 			operation,
 			conversation,
 			text,
-			previews,
+			carried: Carried {
+				previews, links, act, ..
+			},
 			files,
 		} = post;
 		let direct = record
@@ -133,26 +170,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		{
 			return Err(loam::refusal("outgoing line custody is full"));
 		}
-		let existing = record
-			.intent
-			.conversations
-			.as_slice()
-			.iter()
-			.flat_map(|row| row.lines())
-			.map(|row| row.id.get())
-			.max()
-			.unwrap_or(0);
-		if record.custody.next_identity().get() == 0 {
-			return Err(loam::refusal("line identities exhausted"));
-		}
-		let id = owner.next_line.get().max(record.custody.next_identity().get()).max(
-			existing
-				.checked_add(1)
-				.ok_or_else(|| loam::refusal("line identities exhausted"))?,
-		);
-		let id = rooms_application::session::state::SafeInteger::new(id)
-			.filter(|id| rooms_application::room::message::LineId::new(id.get()).is_some())
-			.ok_or_else(|| loam::refusal("line identities exhausted"))?;
 		let from = directory
 			.assigned_nick
 			.as_ref()
@@ -181,6 +198,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 			conversation: direct.id.clone(),
 			from: Text::new(from.into()).ok_or_else(|| loam::refusal("outgoing nickname is unavailable"))?,
 			previews,
+			standing: Standing::posted(Posted::of(!links.is_empty(), text), files.len()),
+			links,
+			act,
 			files: List::new(
 				files
 					.iter()
@@ -315,11 +335,19 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 			selected.push(FileSource::Submitted(index));
 		}
 		origin.files = List::new(metadata).ok_or_else(|| loam::refusal("outgoing file selection exceeds its bound"))?;
-		origin.previews = if change == ChangeKind::Withdrawn {
-			Selection::default()
-		} else {
-			origin.previews.retained_for(text)
-		};
+		// An act is said once, so no change keeps it.
+		origin.act = None;
+		Carried {
+			previews: origin.previews,
+			links: origin.links,
+			..
+		} = Carried::changed_from(&origin.previews, &origin.links, change, text);
+		// The first words of a line posted without any are recorded as said,
+		// as the room announces them.
+		let change = origin.standing.announced(change, text);
+		if change != ChangeKind::Withdrawn {
+			origin.standing = origin.standing.after(change, text, files.len());
+		}
 		let event = owner
 			.activity
 			.prepare_outgoing(source, &origin, text, change, files, None)?;

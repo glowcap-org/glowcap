@@ -16,8 +16,13 @@ pub(super) async fn run(host: &Host, owner: &managed::Session<Platform>, line: &
 				return Err("unexpected direct file method".into());
 			}
 			let views = rooms_glowcap::values(&args[start..]).collect::<Vec<_>>();
-			let files =
-				rooms_application::room::attachment::read_exact(&views, 0).map_err(|error| format!("{error:?}"))?;
+			// A direct line ends in its tail, which a peer that reads only files
+			// leaves unread.
+			let files = if verb == "dm" {
+				rooms_application::room::attachment::read_prefix(&views, 0)
+			} else {
+				rooms_application::room::attachment::read_exact(&views, 0).map_err(|error| format!("{error:?}"))?
+			};
 			trace
 				.readers
 				.borrow_mut()
@@ -35,7 +40,8 @@ pub(super) async fn run(host: &Host, owner: &managed::Session<Platform>, line: &
 		.unwrap();
 	client
 		.session()
-		.publish("direct-file-recipient", receive("dm", 1, Some(line)))
+		// The slot after the text says `false`: this route sends no reply.
+		.publish("direct-file-recipient", receive("dm", 2, Some(line)))
 		.unwrap();
 	let direct = accepted.fetch("direct-file-recipient").await.unwrap();
 	let line = accepted.fetch("direct-file-line").await.unwrap();

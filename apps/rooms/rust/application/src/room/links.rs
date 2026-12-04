@@ -121,6 +121,12 @@ impl LineLinks {
 		&self.0
 	}
 
+	/// One transcript link, for the tests that carry some.
+	#[cfg(test)]
+	pub(crate) fn fixture() -> Self {
+		Self([LineLink::new("transcript", "ocapn://abc.tcp-testing-only/s/one").unwrap()].into())
+	}
+
 	/// The value a line carries after `WIRE_TAG`: a JSON list of kind and
 	/// link pairs, written the way a kept line writes them.
 	#[must_use]

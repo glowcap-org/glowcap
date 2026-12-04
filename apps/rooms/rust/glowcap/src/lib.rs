@@ -61,6 +61,7 @@ pub fn effect_argument(value: rooms_application::session::effect::Argument) -> A
 	match value {
 		Data::Text(value) => Argument::String(value),
 		Data::Integer(value) => Argument::Integer(value),
+		Data::Boolean(value) => Argument::Boolean(value),
 		Data::List(values) => Argument::List(values.into_iter().map(effect_argument).collect()),
 	}
 }

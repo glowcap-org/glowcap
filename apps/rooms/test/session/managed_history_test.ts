@@ -259,6 +259,7 @@ for (const outcome of ["success", "refusal"] as const) {
 							order: 1,
 							state: "present",
 							previewUrls: [],
+							links: [],
 							attachments: [],
 						},
 					}],

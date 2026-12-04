@@ -7,10 +7,10 @@
 //! staging file a crashed compaction left behind is swept before restore.
 use super::super::error::Error;
 use rooms_application::server::history::{
-	self, COMPACT_AT, DISK_BYTES, FILE_BYTES, Index, KeptLine, LINES_KEPT, Persist, ROOM_FILES, decode_line,
-	encode_line, file_name, room_of_file,
+	self, COMPACT_AT, DISK_BYTES, FILE_BYTES, Index, KeptLine, LINES_KEPT, Persist, ROOM_FILES, decode_header,
+	decode_line, encode_header, encode_line, file_name, room_of_file,
 };
-use rooms_application::server::rooms::LineNumbers;
+use rooms_application::{room::threads::Threads, server::rooms::LineNumbers};
 use rooms_platform::storage::{Directory, StorageError, atomic};
 use std::{
 	collections::{BTreeMap, VecDeque},
@@ -121,13 +121,16 @@ fn open_blocking(directory: PathBuf, keep: bool, pending_delete: Option<&str>) -
 	let had_files = !rooms.is_empty();
 	let mut observed = 0;
 	for room in rooms {
-		let tail = backend.load(&room)?;
+		let Loaded { tail, next, threads } = backend.load(&room)?;
+		observed = observed.max(next - 1);
 		observed = observed.max(tail.last().map_or(0, |line| line.id.get()));
-		index.restore_room(&room, tail).map_err(|e| refuse(e.to_string()))?;
+		index
+			.restore_room(&room, tail, next, threads)
+			.map_err(|e| refuse(e.to_string()))?;
 	}
 	let numbering = numbering::reserve(&backend.directory, had_files, observed)?;
 	for evicted in index.take_evicted() {
-		backend.replace(&evicted, [].iter())?;
+		backend.replace(&evicted, [].iter(), 1, &Threads::default())?;
 	}
 	Ok(Opened {
 		numbering,
@@ -146,6 +149,13 @@ fn has_room_file(directory: &Directory) -> Result<bool, Error> {
 	Ok(false)
 }
 
+/// One room's retained rows and the last checkpoint of its open threads.
+struct Loaded {
+	tail: Vec<KeptLine>,
+	next: u64,
+	threads: Threads,
+}
+
 impl Backend {
 	fn file_for(&self, room: &str) -> PathBuf {
 		self.directory.path().join(file_name(room))
@@ -162,13 +172,19 @@ impl Backend {
 		self.grown.remove(room);
 		Ok(())
 	}
-	/// Read a bounded file and keep only its retained tail.
-	fn load(&mut self, room: &str) -> Result<Vec<KeptLine>, Error> {
+	/// Read a bounded file and keep only its retained tail. The optional
+	/// header records the threads before its next number. Rows from that
+	/// number onward replay onto the set.
+	fn load(&mut self, room: &str) -> Result<Loaded, Error> {
 		let file = match fs::File::open(self.file_for(room)) {
 			Ok(file) => file,
 			Err(error) if error.kind() == io::ErrorKind::NotFound => {
 				self.grown.insert(room.into(), 0);
-				return Ok(Vec::new());
+				return Ok(Loaded {
+					tail: Vec::new(),
+					next: 1,
+					threads: Threads::default(),
+				});
 			}
 			Err(error) => return Err(error.into()),
 		};
@@ -179,10 +195,14 @@ impl Backend {
 		}
 		let mut lines: VecDeque<KeptLine> = VecDeque::new();
 		let mut count = 0;
+		let mut next = 1;
+		let mut threads = Threads::default();
 		let terminated = bytes.ends_with(b"\n");
 		let complete = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
 		let mut rows = complete.split(|byte| *byte == b'\n').peekable();
+		let mut first = true;
 		while let Some(row) = rows.next().filter(|_| !bytes.is_empty()) {
+			let at_start = core::mem::take(&mut first);
 			let torn = !terminated && rows.peek().is_none();
 			if row.is_empty() {
 				return Err(refuse(format!("room history for {room} contains an empty row")));
@@ -192,6 +212,14 @@ impl Backend {
 				Err(error) if torn && error.error_len().is_none() => break,
 				Err(_) => return Err(refuse(format!("room history for {room} is not UTF-8"))),
 			};
+			if at_start
+				&& let Some(header) =
+					decode_header(row).map_err(|error| refuse(format!("room history for {room}: {error}")))?
+			{
+				next = header.next;
+				threads = header.threads;
+				continue;
+			}
 			let line = match decode_line(row) {
 				Ok(line) => line,
 				// An append can tear only at the file's unfinished final row.
@@ -208,6 +236,9 @@ impl Backend {
 			if lines.back().is_some_and(|previous| previous.id.get() >= line.id.get()) {
 				return Err(refuse(format!("room history for {room} has unordered line numbers")));
 			}
+			if line.id.get() >= next {
+				threads.note(line.place, line.id);
+			}
 			if lines.len() == LINES_KEPT {
 				lines.pop_front();
 			}
@@ -217,21 +248,38 @@ impl Backend {
 		if !bytes.is_empty() && !terminated {
 			// Repair an interrupted final write before the next append can
 			// turn its bytes into a complete invalid row.
-			self.replace(room, lines.iter())?;
+			self.replace(room, lines.iter(), next, &threads)?;
 		} else {
 			self.grown.insert(room.into(), count);
 		}
-		Ok(Vec::from(lines))
+		Ok(Loaded {
+			tail: Vec::from(lines),
+			next,
+			threads,
+		})
 	}
-	fn append(&mut self, room: &str, line: &KeptLine, evicted: Option<&str>) -> Result<(), Error> {
+	fn append(
+		&mut self,
+		room: &str,
+		line: &KeptLine,
+		threads: Option<&Threads>,
+		evicted: Option<&str>,
+	) -> Result<(), Error> {
 		let count = self.grown.get(room).copied().unwrap_or(0) + 1;
-		if count >= COMPACT_AT {
-			let mut tail = self.load(room)?;
+		if let Some(threads) = threads {
+			self.replace(room, std::iter::once(line), line.id.get() + 1, threads)?;
+		} else if count >= COMPACT_AT {
+			let Loaded {
+				mut tail,
+				next,
+				mut threads,
+			} = self.load(room)?;
+			threads.note(line.place, line.id);
 			tail.push(line.clone());
 			if tail.len() > LINES_KEPT {
 				tail.drain(..tail.len() - LINES_KEPT);
 			}
-			self.replace(room, tail.iter())?;
+			self.replace(room, tail.iter(), next, &threads)?;
 		} else {
 			let mut row = encode_line(line);
 			row.push('\n');
@@ -257,167 +305,61 @@ impl Backend {
 			self.grown.insert(room.into(), count);
 		}
 		if let Some(evicted) = evicted {
-			self.replace(evicted, [].iter())?;
+			self.replace(evicted, [].iter(), 1, &Threads::default())?;
 		}
 		Ok(())
 	}
-	/// Replace the retained tail atomically or unlink an empty room file.
-	fn replace<'a>(&mut self, room: &str, tail: impl ExactSizeIterator<Item = &'a KeptLine>) -> Result<(), Error> {
+	/// Write a room's kept tail as its file. The file opens with a header row
+	/// when `next` is above the tail's last id plus one, so a withdrawn line's
+	/// id stays spent, or when the room has threads open. The header's next id
+	/// is never below the tail's, so no row in the file moves the threads again.
+	/// The file is deleted when it would hold nothing.
+	fn replace<'a>(
+		&mut self,
+		room: &str,
+		tail: impl ExactSizeIterator<Item = &'a KeptLine>,
+		next: u64,
+		threads: &Threads,
+	) -> Result<(), Error> {
 		let count = tail.len();
-		if count == 0 {
-			return self.erase(room);
-		}
 		let mut text = String::new();
+		let mut following = 1;
 		for line in tail {
 			text.push_str(&encode_line(line));
 			text.push('\n');
+			following = line.id.get() + 1;
+		}
+		if next > following || !threads.is_empty() {
+			text.insert_str(0, &format!("{}\n", encode_header(next.max(following), threads)));
+		}
+		if text.is_empty() {
+			return self.erase(room);
 		}
 		atomic::replace(&self.directory, &file_name(room), std::iter::once(text.as_bytes()))?;
 		self.grown.insert(room.into(), count);
 		Ok(())
 	}
-
 	pub(super) fn persist(&mut self, change: Persist) -> Result<(), (&'static str, Error)> {
 		match change {
-			Persist::Append { room, line, evicted } => self
-				.append(&room, &line, evicted.as_deref())
+			Persist::Append {
+				room,
+				line,
+				threads,
+				evicted,
+			} => self
+				.append(&room, &line, threads.as_ref(), evicted.as_deref())
 				.map_err(|e| ("keep a line", e)),
-			Persist::Replace { room, tail } => self
-				.replace(&room, tail.iter().map(std::sync::Arc::as_ref))
+			Persist::Replace {
+				room,
+				tail,
+				next,
+				threads,
+			} => self
+				.replace(&room, tail.iter().map(std::sync::Arc::as_ref), next, &threads)
 				.map_err(|e| ("persist a room's kept lines", e)),
 		}
 	}
 }
 
 #[cfg(test)]
-mod tests {
-	use super::*;
-	use rooms_testing::scratch::Scratch;
-
-	fn restore_blocking(directory: PathBuf) -> Result<(Backend, Index), Error> {
-		let Opened { backend, index, .. } = open_blocking(directory, true, None)?;
-		Ok((backend, index.unwrap()))
-	}
-
-	fn kept(text: &str) -> KeptLine {
-		kept_as(3, text)
-	}
-
-	fn kept_as(id: u64, text: &str) -> KeptLine {
-		let row = format!(
-			r#"{{"version":2,"id":{id},"from":"ada","text":{},"at":7}}"#,
-			serde_json::json!(text)
-		);
-		decode_line(&row).unwrap()
-	}
-
-	#[test]
-	fn a_crashed_compaction_is_swept_and_the_room_still_restores() {
-		let temp = Scratch::create("history");
-		let room = temp.join(file_name("general"));
-		drop(restore_blocking(temp.to_path_buf()).unwrap());
-		fs::write(&room, format!("{}\n", encode_line(&kept("kept")))).unwrap();
-		let debris = temp.join(".general.jsonl.tmp-1-1");
-		fs::write(&debris, b"half a compaction").unwrap();
-		let (_backend, index) = restore_blocking(temp.to_path_buf()).expect("restores past the debris");
-		assert!(!debris.exists(), "the staging file is gone");
-		assert_eq!(index.read("general", 10).count(), 1);
-	}
-
-	#[test]
-	fn a_restart_reserves_fresh_numbers_when_no_append_reached_disk() {
-		let temp = Scratch::create("history");
-		let (mut backend, _index) = restore_blocking(temp.to_path_buf()).unwrap();
-		let first_mark: u64 = fs::read_to_string(temp.join(numbering::FILE))
-			.unwrap()
-			.trim()
-			.parse()
-			.unwrap();
-		backend.append("general", &kept_as(1, "one"), None).unwrap();
-		backend.replace("general", [].iter()).unwrap();
-		assert!(!temp.join(file_name("general")).exists());
-		drop(backend);
-
-		let (backend, index) = restore_blocking(temp.to_path_buf()).unwrap();
-		let second_mark: u64 = fs::read_to_string(temp.join(numbering::FILE))
-			.unwrap()
-			.trim()
-			.parse()
-			.unwrap();
-		assert!(second_mark > first_mark);
-		assert_eq!(index.read("general", 9).count(), 0);
-		drop(backend);
-	}
-
-	#[test]
-	fn a_second_server_on_the_same_history_directory_is_refused() {
-		let temp = Scratch::create("history");
-		let (_held, _index) = restore_blocking(temp.to_path_buf()).unwrap();
-		let refused = restore_blocking(temp.to_path_buf()).err().expect("the lease is held");
-		assert!(
-			refused.to_string().contains("already held by another server"),
-			"names the holder: {refused}"
-		);
-	}
-
-	#[test]
-	fn a_new_room_file_is_created_and_appended_to() {
-		let temp = Scratch::create("history");
-		let (mut backend, _index) = restore_blocking(temp.to_path_buf()).unwrap();
-		backend.append("general", &kept_as(1, "first"), None).unwrap();
-		backend.append("general", &kept_as(2, "second"), None).unwrap();
-		let text = fs::read_to_string(temp.join(file_name("general"))).unwrap();
-		assert_eq!(text.lines().count(), 2);
-		assert_eq!(backend.grown["general"], 2);
-	}
-	#[test]
-	fn an_unterminated_tail_is_repaired_before_the_next_append() {
-		let complete = encode_line(&kept_as(2, "second"));
-		let partial_utf8 = b"{\"from\":\"\xc3";
-		for (tail, retained, next) in [
-			(b"{".as_slice(), 1, 2),
-			(complete.as_bytes(), 2, 3),
-			(partial_utf8.as_slice(), 1, 2),
-		] {
-			let temp = Scratch::create("history");
-			let path = temp.join(file_name("general"));
-			drop(restore_blocking(temp.to_path_buf()).unwrap());
-			let mut bytes = format!("{}\n", encode_line(&kept_as(1, "first"))).into_bytes();
-			bytes.extend_from_slice(tail);
-			fs::write(&path, bytes).unwrap();
-			let (mut backend, index) = restore_blocking(temp.to_path_buf()).unwrap();
-			assert_eq!(index.read("general", 10).count(), retained);
-			assert_eq!(index.read("general", 10).last().unwrap().id.get(), next - 1);
-			backend.append("general", &kept_as(next, "following"), None).unwrap();
-			drop(backend);
-			let (_backend, index) = restore_blocking(temp.to_path_buf()).unwrap();
-			assert_eq!(index.read("general", 10).count(), retained + 1);
-			assert_eq!(index.read("general", 10).last().unwrap().id.get(), next);
-		}
-	}
-
-	fn mark(path: &std::path::Path) -> u64 {
-		fs::read_to_string(path).unwrap().trim().parse().unwrap()
-	}
-
-	#[test]
-	fn retention_can_be_disabled_without_reusing_reserved_numbers() {
-		let temp = Scratch::create("history");
-		let reservation = temp.join(numbering::FILE);
-		let Opened { index, .. } = open_blocking(temp.to_path_buf(), false, None).unwrap();
-		assert!(index.is_none());
-		let first = mark(&reservation);
-
-		let (mut backend, _) = restore_blocking(temp.to_path_buf()).unwrap();
-		backend.append("general", &kept_as(first, "kept"), None).unwrap();
-		let second = mark(&reservation);
-		assert!(second > first);
-		drop(backend);
-
-		let before = fs::read(temp.join(file_name("general"))).unwrap();
-		let Opened { index, .. } = open_blocking(temp.to_path_buf(), false, None).unwrap();
-		assert!(index.is_none());
-		assert!(mark(&reservation) > second);
-		assert_eq!(fs::read(temp.join(file_name("general"))).unwrap(), before);
-	}
-}
+mod tests;

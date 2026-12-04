@@ -101,11 +101,30 @@ pub fn validate_sasl_plain(credentials: &SaslPlain) -> Result<(), Invalid> {
 	Ok(())
 }
 
+fn base64(bytes: &[u8]) -> String {
+	const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+	for chunk in bytes.chunks(3) {
+		let word = (u32::from(chunk[0]) << 16)
+			| (chunk.get(1).map_or(0, |b| u32::from(*b)) << 8)
+			| chunk.get(2).map_or(0, |b| u32::from(*b));
+		let symbols = [(word >> 18) & 63, (word >> 12) & 63, (word >> 6) & 63, word & 63];
+		for (at, symbol) in symbols.into_iter().enumerate() {
+			if at <= chunk.len() {
+				out.push(ALPHABET[symbol as usize] as char);
+			} else {
+				out.push('=');
+			}
+		}
+	}
+	out
+}
+
 /// The SASL PLAIN payload: `\0account\0password`, base64.
 pub(crate) fn sasl_plain_payload(credentials: &SaslPlain) -> Result<String, Invalid> {
 	validate_sasl_plain(credentials)?;
 	let raw = format!("\0{}\0{}", credentials.account, credentials.password);
-	Ok(crate::base64::encode(raw.as_bytes()))
+	Ok(base64(raw.as_bytes()))
 }
 
 /// The AUTHENTICATE lines carrying one payload, 400 characters at a time,

@@ -17,6 +17,7 @@ use std::{
 };
 mod bridge;
 mod conversation;
+pub(super) use conversation::history_lines;
 mod messages;
 mod queries;
 mod receipts;

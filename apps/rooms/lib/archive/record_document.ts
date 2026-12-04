@@ -7,7 +7,8 @@
 // runtime reads.
 
 import type { ArchivedAttachment } from "./record_attachments.ts";
-import { type ArchiveLine, type ArchiveRecord, parseArchiveRecord } from "./record.ts";
+import { type ArchiveLine, type ArchiveRecord, type LineLink, parseArchiveRecord } from "./record.ts";
+import { filingDocument, filingText, parseFiling } from "./record_filing.ts";
 
 export interface ArchivedAttachmentDocument {
 	readonly name: string;
@@ -42,6 +43,13 @@ export interface ArchiveLineDocument extends ArchiveDocumentCommon {
 	readonly order: number;
 	readonly state: ArchiveLine["state"];
 	readonly previewUrls: readonly string[];
+	/** Written only when the line has links. */
+	readonly links?: readonly LineLink[];
+	/** Each written only when the line has one: the thread it belongs to, the
+	 * act it performs, and a direct line's number in its author's workspace. */
+	readonly place?: string;
+	readonly act?: readonly [string, string, string];
+	readonly number?: number;
 	readonly attachments: readonly ArchivedAttachmentDocument[];
 }
 
@@ -63,6 +71,10 @@ const LINE_KEYS = [
 	"order",
 	"state",
 	"previewUrls",
+	"links",
+	"place",
+	"act",
+	"number",
 	"attachments",
 ] as const;
 const ATTACHMENT_KEYS = ["name", "mime", "size", "width", "height", "blob"] as const;
@@ -123,6 +135,13 @@ export function parseArchiveRecordDocument(raw: unknown): ArchiveRecord {
 		const attachments = Array.isArray(document.attachments)
 			? document.attachments.map(attachmentRow)
 			: document.attachments ?? [];
+		// The key is written only for links a line carries, so a present one is
+		// handed on as the row's text and the row validator refuses it when empty.
+		const links: (string | null)[] = document.links === undefined ? [] : [JSON.stringify(document.links)];
+		const filed = document.place !== undefined || document.act !== undefined || document.number !== undefined;
+		// The same checks a row's filing answers to, then its text for the row.
+		const filing = filed ? filingText(parseFiling(document)) : undefined;
+		if (filing != null && links.length === 0) links.push(null);
 		return parseArchiveRecord([
 			"line",
 			document.source,
@@ -139,6 +158,8 @@ export function parseArchiveRecordDocument(raw: unknown): ArchiveRecord {
 			document.state,
 			attachments,
 			previews,
+			...links,
+			...(filing == null ? [] : [filing]),
 		]);
 	}
 	throw new Error("archive record kind is unknown");
@@ -184,6 +205,8 @@ export function archiveRecordDocument(record: ArchiveRecord): ArchiveRecordDocum
 		order: record.order,
 		state: record.state,
 		previewUrls: [...record.previewUrls],
+		...(record.links.length > 0 ? { links: record.links.map(([kind, link]) => [kind, link] as const) } : {}),
+		...filingDocument(record),
 		attachments: record.attachments.map(attachmentDocument),
 	};
 }

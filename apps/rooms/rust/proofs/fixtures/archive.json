@@ -1647,6 +1647,151 @@
     {
       "input": null,
       "valid": false
+    },
+    {
+      "input": [
+        "line",
+        "source",
+        "generation",
+        "line-links",
+        "room",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [],
+        [],
+        "[[\"transcript\",\"ocapn://abc.tcp-testing-only/s/one\"]]"
+      ],
+      "valid": true,
+      "output": [
+        "line",
+        "source",
+        "generation",
+        "line-links",
+        "room",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [],
+        [],
+        "[[\"transcript\",\"ocapn://abc.tcp-testing-only/s/one\"]]"
+      ]
+    },
+    {
+      "input": [
+        "line",
+        "source",
+        "generation",
+        "line-number",
+        "direct",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [],
+        [],
+        null,
+        "{\"number\":41}"
+      ],
+      "valid": true,
+      "output": [
+        "line",
+        "source",
+        "generation",
+        "line-number",
+        "direct",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [],
+        [],
+        null,
+        "{\"number\":41}"
+      ]
+    },
+    {
+      "input": [
+        "line",
+        "source",
+        "generation",
+        "line-thread",
+        "room",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [],
+        [],
+        "[[\"transcript\",\"ocapn://abc.tcp-testing-only/s/one\"]]",
+        "{\"place\":\"in:0123456789abcdef0123456789abcdef\",\"act\":[\"ocapn://abc.tcp-testing-only/s/one\",\"stop\",\"\"]}"
+      ],
+      "valid": true,
+      "output": [
+        "line",
+        "source",
+        "generation",
+        "line-thread",
+        "room",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [],
+        [],
+        "[[\"transcript\",\"ocapn://abc.tcp-testing-only/s/one\"]]",
+        "{\"place\":\"in:0123456789abcdef0123456789abcdef\",\"act\":[\"ocapn://abc.tcp-testing-only/s/one\",\"stop\",\"\"]}"
+      ]
     }
   ],
   "filters": [
