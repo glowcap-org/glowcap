@@ -17,6 +17,90 @@ fn advanceDuringPark(ctx: *anyopaque) void {
     rig.f.clock.advanceMs(60);
 }
 
+test "blocking probe publishes the listener timeout crossed by a dial retry" {
+    const Listener = struct {
+        failure: ?anyerror = null,
+
+        fn ready(_: *anyopaque, _: u64, _: HostRuntime.TransportListener) void {
+            @panic("the expired listener unexpectedly opened");
+        }
+
+        fn failed(ctx: *anyopaque, _: u64, failure: driver.OperationFailure) void {
+            const listener: *@This() = @ptrCast(@alignCast(ctx));
+            listener.failure = failure.chain.cause;
+        }
+    };
+    var rig: Rig = undefined;
+    try rig.initRetrying(.{ .blocking = true }, .unbounded, .{ .max_attempts = 2, .retry_interval_ms = 1_000 });
+    defer rig.deinit();
+    try rig.connect();
+    const runtime = &rig.f.runtime;
+    const session = runtime.pending_opens.items[0].stage.handshake.session;
+    rig.f.resident.connect_succeeds = false;
+    try rig.f.enlivenOther();
+    try rig.step();
+    try std.testing.expectEqual(@as(usize, 2), rig.rows());
+    const due = runtime.pending_opens.items[1].stage.retry_wait.due_ms;
+    rig.f.clock.advanceMs(due - runtime.nowMs());
+
+    var listener: Listener = .{};
+    runtime.opts.listener_setup = .{ .ms = 2 };
+    rig.f.resident.fail_listener_finish = true;
+    try runtime.startListener(@import("open_fixture.zig").transport, "", .inherit, 1, .{
+        .ctx = &listener,
+        .ready = Listener.ready,
+        .failed = Listener.failed,
+    });
+    rig.f.resident.dial_start_hook = advanceDuringPark;
+    rig.f.resident.dial_start_ctx = &rig;
+    rig.f.resident.owes_debt = true;
+    rig.f.resident.retry_pays = true;
+    runtime.resident_retry_due_ms = due + 2;
+
+    const done = false;
+    try std.testing.expectError(driver.Error.WaitTimedOut, runtime.pumpUntilFlag(session, &done, .{ .ms = 5 }));
+    try std.testing.expectEqual(@as(?anyerror, error.ListenerSetupTimedOut), listener.failure);
+    try std.testing.expectEqual(@as(usize, 0), runtime.pending_listeners.items.len);
+    try std.testing.expectEqual(@as(usize, 1), rig.f.resident.retry_calls);
+    try std.testing.expectEqual(@as(?i64, null), runtime.resident_retry_due_ms);
+}
+
+test "blocking probe counts time spent preparing the resident to wait" {
+    var rig: Rig = undefined;
+    try rig.initRetrying(.{ .blocking = true, .parking = true }, .unbounded, .{ .max_attempts = 1 });
+    defer rig.deinit();
+    try rig.connect();
+    const runtime = &rig.f.runtime;
+    const session = runtime.pending_opens.items[0].stage.handshake.session;
+    rig.f.resident.before_wait_hook = advanceDuringPark;
+    rig.f.resident.before_wait_ctx = &rig;
+    const preparations = rig.f.resident.before_wait_calls;
+
+    const done = false;
+    try std.testing.expectError(driver.Error.WaitTimedOut, runtime.pumpUntilFlag(session, &done, .{ .ms = 5 }));
+    try std.testing.expect(rig.f.resident.before_wait_calls > preparations);
+    try std.testing.expectEqual(@as(usize, 0), rig.f.resident.park_calls);
+}
+
+test "blocking probe advances due session finish before returning" {
+    const PressureRig = @import("pressure_rig.zig").Rig;
+    const rig = try PressureRig.build(std.testing.allocator, .{
+        .fetches = 0,
+        .blocking = true,
+        .clock_step_ns = std.time.ns_per_us,
+    });
+    defer rig.destroy();
+    _ = try rig.runtime.core.fetch(rig.session, "unanswered");
+    try rig.runtime.beginSessionClose(rig.session, .{ .finish = .{ .ms = 2 } });
+    try std.testing.expectEqual(driver.HostRuntime.CloseOutcome.pending, rig.runtime.sessionCloseOutcome(rig.session));
+    rig.clock.advanceMs(3);
+
+    const done = false;
+    try std.testing.expectError(driver.Error.ConnectionClosed, rig.runtime.pumpUntilFlag(rig.session, &done, .{ .ms = 0 }));
+    try std.testing.expectEqual(driver.HostRuntime.CloseOutcome.timed_out, rig.runtime.sessionCloseOutcome(rig.session));
+    try std.testing.expectEqual(driver.core.Host.LifecyclePhase.active, rig.runtime.lifecyclePhase());
+}
+
 test "a handshake budget that expires during the park is reported in that wait's own tail" {
     for (faces) |blocking| {
         var rig: Rig = undefined;

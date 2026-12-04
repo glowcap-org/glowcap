@@ -69,6 +69,66 @@ test "a carrier that never completes holds its report without throttling a sibli
     }
 }
 
+test "a closed handshaking wire waits for its carrier deadline" {
+    var rig: Rig = undefined;
+    try rig.initOn(true, .{ .ms = 50 });
+    defer rig.deinit();
+    try rig.connect();
+    rig.f.resident.close_pending = true;
+    try rig.endOfStream();
+    try rig.step();
+    rig.f.clock.advanceMs(60);
+    try rig.step();
+
+    const deadline = rig.f.runtime.nearest_carrier_close_ms orelse return error.MissingCarrierDeadline;
+    try std.testing.expect(deadline > rig.f.runtime.nowMs());
+    try std.testing.expectEqual(@as(i32, @intCast(deadline - rig.f.runtime.nowMs())), rig.f.runtime.stepWaitMs());
+}
+test "an expired pump leaves a stepped embedder's wake pending" {
+    var rig: Rig = undefined;
+    try rig.initOn(false, .unbounded);
+    defer rig.deinit();
+    try rig.connect();
+    const session = rig.f.runtime.pending_opens.items[0].stage.handshake.session;
+    const ready_fd = try rig.f.runtime.readinessDescriptor();
+    try rig.f.runtime.wakeReadiness();
+
+    const done = false;
+    try std.testing.expectError(driver.Error.WaitTimedOut, rig.f.runtime.pumpUntilFlag(session, &done, .{ .ms = 0 }));
+    var fds = [_]std.posix.pollfd{.{ .fd = ready_fd, .events = std.posix.POLL.IN, .revents = 0 }};
+    try std.testing.expectEqual(@as(usize, 1), try std.posix.poll(&fds, 0));
+    try std.testing.expect((fds[0].revents & std.posix.POLL.IN) != 0);
+}
+test "a wake posted during resident wait preparation survives the blocking pump" {
+    const Probe = struct {
+        runtime: *HostRuntime,
+        done: bool = false,
+
+        fn wake(ctx: *anyopaque) void {
+            const probe: *@This() = @ptrCast(@alignCast(ctx));
+            if (probe.done) return;
+            probe.runtime.wakeReadiness() catch unreachable;
+            probe.done = true;
+        }
+    };
+    var rig: Rig = undefined;
+    try rig.initOn(false, .unbounded);
+    defer rig.deinit();
+    try rig.connect();
+    const session = rig.f.runtime.pending_opens.items[0].stage.handshake.session;
+    var probe = Probe{ .runtime = &rig.f.runtime };
+    rig.f.runtime.opts.busy_poll_ns = 0;
+    try std.testing.expect(rig.f.resident.held_record == null);
+    rig.f.resident.before_wait_hook = Probe.wake;
+    rig.f.resident.before_wait_ctx = &probe;
+    defer rig.f.resident.before_wait_hook = null;
+
+    try rig.f.runtime.pumpUntilFlag(session, &probe.done, .{ .ms = 5 });
+    const wake_fd = rig.f.runtime.drive.stepped.ready_set.wakeFd();
+    var fds = [_]std.posix.pollfd{.{ .fd = wake_fd, .events = std.posix.POLL.IN, .revents = 0 }};
+    try std.testing.expectEqual(@as(usize, 1), try std.posix.poll(&fds, 0));
+}
+
 test "a decision with no I/O reaches its report in the same step, and a held deadline is not a stale handshake budget" {
     for (faces) |blocking| {
         // No I/O: the handshake budget passes and nothing else happens.

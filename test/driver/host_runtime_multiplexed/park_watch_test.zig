@@ -16,6 +16,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 const step_harness = @import("../host_runtime_step/harness.zig");
 const Probe = @import("growth_probe.zig").Probe;
+const SteppedClock = @import("../../support/stepped_clock.zig").SteppedClock;
 
 const driver = glowcap.driver;
 const net = glowcap.net;
@@ -37,6 +38,9 @@ const Parker = struct {
     offered_count: usize = 0,
     refuse_once: ?i32 = null,
     park_calls: usize = 0,
+    park_bound_ms: ?i32 = null,
+    park_clock: ?*const SteppedClock = null,
+    park_spent_ms: i64 = 0,
     park_result: net.MultiplexedResident.Park = .timeout,
     /// Refuses every offer while set, as a provider out of watch capacity would.
     refuse_all: bool = false,
@@ -57,9 +61,11 @@ const Parker = struct {
         return @fieldParentPtr("inner", inner);
     }
 
-    fn park(ctx: *anyopaque, _: i32) net.MultiplexedResident.Park {
+    fn park(ctx: *anyopaque, timeout_ms: i32) net.MultiplexedResident.Park {
         const self = of(ctx);
         self.park_calls += 1;
+        self.park_bound_ms = timeout_ms;
+        if (self.park_clock) |clock| clock.advanceMs(self.park_spent_ms);
         return self.park_result;
     }
 
@@ -343,6 +349,8 @@ test "park watches: sustained refusal polls the descriptors each call and recove
 test "park watches: a parker that answers unavailable leaves one descriptor poll at the caller's bound" {
     var rig: Rig = undefined;
     try rig.begin(true);
+    const clock = SteppedClock.init(rig.threaded.io(), 0, 0);
+    rig.runtime.io = clock.io();
     defer rig.deinit();
     try rig.admit();
     try rig.admit();
@@ -363,6 +371,8 @@ test "park watches: a declined park polls at the timed resident's bound and serv
     inline for (.{ false, true }) |declined_by_park| {
         var rig: Rig = undefined;
         try rig.begin(true);
+        const clock = SteppedClock.init(rig.threaded.io(), 0, 0);
+        rig.runtime.io = clock.io();
         defer rig.deinit();
         try rig.admit();
         try rig.admit();
@@ -378,6 +388,51 @@ test "park watches: a declined park polls at the timed resident's bound and serv
         // that owns the bound is the one drained.
         try expectPolls(&script, 1, 1);
         try std.testing.expectEqual(drained + 1, rig.parkers[1].inner.drain_calls);
+        try std.testing.expectEqual(other_drained, rig.parkers[0].inner.drain_calls);
+    }
+}
+
+test "park watches: the descriptor fallback keeps the selected deadline and its owner" {
+    const cases = [_]struct {
+        resident_ms: i32,
+        host_ms: ?i64 = null,
+        selected_ms: i32,
+        service_resident: bool = false,
+    }{
+        .{ .resident_ms = 7, .selected_ms = 7, .service_resident = true },
+        .{ .resident_ms = 10, .selected_ms = 10 },
+        .{ .resident_ms = 9, .host_ms = 7, .selected_ms = 7 },
+        .{ .resident_ms = 7, .host_ms = 7, .selected_ms = 7 },
+    };
+    for (cases) |case| {
+        var rig: Rig = undefined;
+        try rig.begin(true);
+        const clock = SteppedClock.init(rig.threaded.io(), 0, 0);
+        rig.runtime.io = clock.io();
+        defer rig.deinit();
+        try rig.admit();
+        try rig.admit();
+        rig.parkers[1].inner.timed_work_ms = case.resident_ms;
+        if (case.host_ms) |deadline| {
+            rig.parkers[0].inner.owes_debt = true;
+            rig.runtime.resident_retry_due_ms = deadline;
+        }
+        rig.parkers[0].park_result = .unavailable;
+        rig.parkers[0].park_clock = &clock;
+        const spent_ms = 4;
+        rig.parkers[0].park_spent_ms = spent_ms;
+        var script: net.poll.testing.Script = .{ .errnos = &.{} };
+        const guard = net.poll.testing.inject(&script);
+        defer guard.deinit();
+        const drained = rig.parkers[1].inner.drain_calls;
+        const other_drained = rig.parkers[0].inner.drain_calls;
+
+        _ = try rig.runtime.stepAny(10);
+
+        try std.testing.expectEqual(@as(usize, 1), rig.parkers[0].park_calls);
+        try std.testing.expectEqual(@as(?i32, case.selected_ms), rig.parkers[0].park_bound_ms);
+        try expectPolls(&script, 1, case.selected_ms - spent_ms);
+        try std.testing.expectEqual(drained + @intFromBool(case.service_resident), rig.parkers[1].inner.drain_calls);
         try std.testing.expectEqual(other_drained, rig.parkers[0].inner.drain_calls);
     }
 }

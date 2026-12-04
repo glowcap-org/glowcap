@@ -44,8 +44,8 @@ fn stage(rig: *Rig, sibling: Sibling) !void {
     try std.testing.expectEqualStrings(@tagName(sibling), @tagName(rig.f.runtime.pending_opens.items[1].stage));
 }
 
-/// The sibling's own budget and the retry wait's due have both passed, and the
-/// ready report owns no deadline, so no clock can be what keeps a row alive.
+/// The retry wait's deadlines have passed. A sibling waiting on carrier
+/// teardown has no handshake deadline. A still-open handshake is expired.
 fn expectExpired(rig: *Rig, sibling: Sibling) !void {
     const now = rig.f.runtime.nowMs();
     const wait = rig.f.runtime.pending_opens.items[0].stage;
@@ -53,7 +53,10 @@ fn expectExpired(rig: *Rig, sibling: Sibling) !void {
     try std.testing.expect(wait.deadlineMs().? <= now);
     const staged = rig.f.runtime.pending_opens.items[1].stage;
     switch (sibling) {
-        .handshake => try std.testing.expect(staged.deadlineMs().? <= now),
+        .handshake => if (rig.f.resident.close_pending)
+            try std.testing.expectEqual(@as(?i64, null), staged.deadlineMs())
+        else
+            try std.testing.expect(staged.deadlineMs().? <= now),
         .opened_report => try std.testing.expectEqual(@as(?i64, null), staged.deadlineMs()),
     }
 }
