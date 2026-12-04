@@ -163,7 +163,7 @@ pub(crate) struct HostShared {
 	// Detached DIAL actions may await sockets, discovery, or relay setup after
 	// the action drain returns. The Host owns their cancellation until terminal
 	// reporting; no task may resume against a released FFI Host.
-	dial_tasks: RefCell<HashMap<(u64, usize), JoinHandle<()>>>,
+	dial_tasks: RefCell<HashMap<(u64, usize), lifecycle::DialTask>>,
 	close_task_started: Cell<bool>,
 	// The binding-side table the drain's SETTLE/FAIL arms settle.
 	vows: VowTable,

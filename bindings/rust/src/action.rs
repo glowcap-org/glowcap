@@ -227,6 +227,19 @@ impl HostActionHandlers for Handlers<'_> {
 	}
 
 	async fn cancel_dial(&self, ticket: u64, route_index: usize) -> Result<()> {
+		// A connector pumps Host actions during its own handshake. Give the
+		// cancellation to a sibling task so even that drain can retire it.
+		let host = Rc::clone(self.host);
+		let registration = host.start_owned_task()?;
+		if crate::host::try_spawn_local(async move {
+			let _registration = registration;
+			if let Err(error) = host.cancel_dial_task(ticket, route_index).await {
+				host.record_background_failure(error);
+			}
+			host.schedule_kick_or_record();
+		}) {
+			return Ok(());
+		}
 		self.host.cancel_dial_task(ticket, route_index).await
 	}
 }
