@@ -418,25 +418,21 @@ async fn assemble(
 	}
 	let host = Host::from_seed_with_options(*server.authority.identity_seed(), rooms_glowcap::host_options())?;
 	owners.host = Some(host.clone());
-	// Retention is a stated policy: nothing records until the operator says
-	// so, and then every room keeps its last lines behind the state
-	// directory, or in memory when there is none.
-	let (index, history) = if config.history {
-		let (backend, index) = match config.history_directory() {
-			Some(directory) => {
-				let (backend, index) = history::restore(directory).await?;
-				(Some(backend), index)
-			}
-			None => (None, Index::default()),
-		};
-		let sender = backend.map(|backend| {
-			let (sender, receiver) = mpsc::channel(history::QUEUE);
-			owners.history = Some((backend, receiver));
-			sender
-		});
-		(Some(index), sender)
-	} else {
-		(None, None)
+	// Durable room numbering works even when the operator keeps no lines.
+	let (numbering, index, history) = match config.history_directory() {
+		Some(directory) => {
+			let opened = history::open(directory, config.history).await?;
+			let (index, sender) = match opened.history {
+				Some((backend, index)) => {
+					let (sender, receiver) = mpsc::channel(history::QUEUE);
+					owners.history = Some((backend, receiver));
+					(Some(index), Some(sender))
+				}
+				None => (None, None),
+			};
+			(opened.numbering, index, sender)
+		}
+		None => (Default::default(), config.history.then(Index::default), None),
 	};
 	let authority = server.authority.clone();
 	let mut listener_keys = rooms_platform::serving::onion::KeyFile(server.directory());
@@ -449,7 +445,7 @@ async fn assemble(
 		host,
 		authority,
 		authority_writer,
-		Rooms::new(index, FileLimits::default()),
+		Rooms::numbered(index, FileLimits::default(), numbering),
 		registry,
 		operations,
 		work,

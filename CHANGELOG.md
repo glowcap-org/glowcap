@@ -32,7 +32,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
-- Rooms servers reserve a range before startup so each room keeps its own line sequence across restarts. Before upgrading, stop the Rooms server and move its existing `history/` directory aside as a backup. The upgraded server creates a new history directory. Keep the complete new directory in backups, including its numbering file.
+- Rooms servers with a state directory reserve line numbers before startup, even with history off. Keep `history/line-numbers` with the state directory in backups. If your existing history predates line numbers, stop the server and move the old `history/` directory aside before upgrading.
 
 - The browser binding removed `RoomsBrowserArchive.erase()`, which erased only the shared archive. Use `RoomsBrowserData.erase()` before startup when the user requests a full reset of every Rooms workspace and the shared archive.
 - Each Rooms bot turn receives the running agent’s harness, requested model, and permission. `bot status` shows those settings alongside the saved configuration. Restart the bot after upgrading so it can publish its live status and pass `bot ready`.

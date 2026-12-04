@@ -306,18 +306,6 @@ fn a_persisted_row_without_a_valid_id_is_refused() {
 }
 
 #[test]
-fn each_room_gets_the_durable_range_as_its_floor() {
-	let mut index = Index::default();
-	index.set_numbering(40..42).unwrap();
-	assert_eq!(index.line_range("Garden"), 40..42);
-	assert_eq!(index.line_range("Shed"), 40..42);
-	index.record("Garden", kept("a", "forty", 39)).unwrap();
-	assert_eq!(index.line_range("Garden"), 41..42);
-	assert_eq!(index.line_range("Shed"), 40..42);
-	assert_eq!(index.set_numbering(1..2), Err(Error::Numbering));
-}
-
-#[test]
 fn removing_a_rooms_last_line_frees_its_retained_row_and_room_slot() {
 	let mut index = Index::default();
 	let token = index.record("Garden", kept("a", "last", 0)).unwrap().token;

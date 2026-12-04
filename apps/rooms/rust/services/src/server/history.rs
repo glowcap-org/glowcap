@@ -6,7 +6,7 @@ use super::error::Error;
 use rooms_application::server::history::Persist;
 use tokio::sync::mpsc;
 mod file;
-pub(super) use file::{Backend, restore};
+pub(super) use file::{Backend, open};
 
 /// Queued tails share immutable rows with the live index. At most one new
 /// retained row is introduced per admitted mutation, plus at most `LINES_KEPT` shared

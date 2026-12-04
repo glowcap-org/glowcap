@@ -41,9 +41,9 @@ const LINE_VERSION: u64 = 2;
 /// `id` identifies a line in its room. A room advances its own sequence
 /// within the range reserved at server startup. A registered publication
 /// retains its sequence if the room goes dormant. Unregistered rooms use
-/// their live incarnation as the scope for provenance. It is never authority: nothing looks a line up or
-/// changes one by its id, and a restored row has no `Token`, so no later
-/// generation can edit or withdraw it.
+/// their live incarnation as the scope for provenance. A line id grants no
+/// authority. A restored row has no `Token`, so no later generation can edit
+/// or withdraw it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptLine {
 	pub id: LineId,
@@ -82,7 +82,6 @@ pub enum Error {
 	Repeated,
 	Version,
 	Earlier,
-	Numbering,
 	Json,
 }
 impl core::fmt::Display for Error {
@@ -93,7 +92,6 @@ impl core::fmt::Display for Error {
 			Self::Repeated => "room history repeats a room",
 			Self::Version => "room history has an unsupported line version",
 			Self::Earlier => "room history predates durable line numbers",
-			Self::Numbering => "the history writer has exhausted its reserved line numbers",
 			Self::Json => "room history contains invalid JSON",
 		})
 	}
@@ -164,8 +162,6 @@ pub struct Index {
 	next_token: u64,
 	restored: Vec<String>,
 	evicted_at_restore: Vec<String>,
-	numbers: Option<core::ops::Range<u64>>,
-	issued: BTreeMap<String, u64>,
 }
 
 fn fold(room: &str) -> String {
@@ -173,45 +169,6 @@ fn fold(room: &str) -> String {
 }
 
 impl Index {
-	/// Install the range the history writer reserved durably for this run.
-	pub fn set_numbering(&mut self, range: core::ops::Range<u64>) -> Result<(), Error> {
-		let observed = self.rooms.values().map(|room| room.next).max().unwrap_or(1);
-		if self.numbers.is_some() || range.is_empty() || range.start < observed || range.end > LineId::MAX + 1 {
-			return Err(Error::Numbering);
-		}
-		self.numbers = Some(range);
-		Ok(())
-	}
-
-	pub(super) fn line_range(&self, room: &str) -> core::ops::Range<u64> {
-		let key = fold(room);
-		let next = self.rooms.get(&key).map_or(1, |held| held.next);
-		match &self.numbers {
-			Some(range) => {
-				let issued = self.issued.get(&key).copied().unwrap_or(range.start);
-				next.max(issued)..range.end
-			}
-			None => next..LineId::MAX + 1,
-		}
-	}
-
-	/// Keep the dropped live counter of a room its durable authority can
-	/// still reopen. For a new live instance the room owns the counter.
-	pub(super) fn room_dormant(&mut self, room: &str, next: u64) {
-		if self.numbers.as_ref().is_some_and(|range| next > range.start) {
-			self.issued.insert(fold(room), next);
-		}
-	}
-
-	pub(super) fn room_live(&mut self, room: &str) {
-		self.issued.remove(&fold(room));
-	}
-
-	/// The authority document bounds how many dormant counters can remain.
-	pub(super) fn retain_publications(&mut self, keep: impl Fn(&str) -> bool) {
-		self.issued.retain(|key, _| keep(key));
-	}
-
 	/// Transfer one persisted room tail, oldest first. Rooms past the global
 	/// edge are evicted in age order and named by `take_evicted`, so the
 	/// adapter deletes their files.
@@ -328,9 +285,7 @@ impl Index {
 	/// needs the room's identity as well as the line number. The empty tail
 	/// deletes the file. `None` when nothing was kept.
 	pub fn forget_room(&mut self, room: &str) -> Option<Persist> {
-		let key = fold(room);
-		self.issued.remove(&key);
-		let kept = self.rooms.remove(&key)?;
+		let kept = self.rooms.remove(&fold(room))?;
 		self.lines -= kept.rows.len();
 		Some(Persist::Replace {
 			room: kept.name,
@@ -365,9 +320,8 @@ impl Index {
 		let start = rows.len().saturating_sub(limit);
 		rows[start..].iter().map(|row| &*row.line)
 	}
-	#[cfg(test)]
 	pub(super) fn next_line(&self, room: &str) -> u64 {
-		self.line_range(room).start
+		self.rooms.get(&fold(room)).map_or(1, |kept| kept.next)
 	}
 
 	pub fn rooms(&self) -> usize {

@@ -49,12 +49,16 @@ async fn start_with_admission(
 	asked: Asked,
 	admission: rooms_application::admission::Settings,
 ) -> Running {
+	start_config(config(state, transport, asked, admission)).await
+}
+
+async fn start_config(config: Config) -> Running {
 	let (stop, stopped) = tokio::sync::oneshot::channel();
 	let (ready, announced) = tokio::sync::oneshot::channel();
 	let notices = Rc::new(RefCell::new(Vec::new()));
 	let collected = notices.clone();
 	let task = tokio::task::spawn_local(run(
-		config(state, transport, asked, admission),
+		config,
 		async {
 			let _ = stopped.await;
 		},
