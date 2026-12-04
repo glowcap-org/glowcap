@@ -94,7 +94,7 @@ def plan(event_name, ref, event, paths):
     return groups, scope
 
 
-def changed_paths(event, cwd):
+def changed_paths(event, cwd, *, head="HEAD"):
     # A follow-up cancels the prior PR run, so it must cover the whole PR.
     if "pull_request" in event:
         base = event["pull_request"].get("base", {}).get("sha", "")
@@ -104,7 +104,7 @@ def changed_paths(event, cwd):
         return None
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"],
+            ["git", "diff", "--name-only", "--no-renames", "-z", base, head, "--"],
             cwd=cwd,
             capture_output=True,
             check=True,
