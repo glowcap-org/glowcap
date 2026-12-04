@@ -152,6 +152,14 @@ simulated time to the first actionable failure and to completion, plus total
 runner-seconds. `--slots` models capacity available to these test jobs. The
 replay leaves GitHub job order and check requirements alone.
 
+Each run may include `domains`, the input domain names shown by the planner.
+Add `--jev-cache zig-out/scratch/jev` to compare the historical order with
+cached Jev relevance scores. With `--jev-live` and `TYPESAFE_API_KEY`, cache
+misses send the fixed domain labels and phase descriptions to TypeSafe using
+`jev-1.14.0`. Scores break ties within the historical priority buckets. An
+unavailable answer uses the historical order. Keep reports on the same
+history and slot count so the three orders have identical proof coverage.
+
 ## Files
 
 | File | Owns | Runs |

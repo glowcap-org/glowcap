@@ -14,21 +14,33 @@ ordering, without queue delays or changes to test selection.
 import argparse
 import heapq
 import json
+import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 from pathlib import Path
 from statistics import median
 
 from groups import FOCUSED_PHASES, GROUPS
 from inputs import DOMAINS, UNCLASSIFIED
+from jev import scores
 
 BROWSER = next(group for group in GROUPS if group.name == "browser")
 PHASES = tuple(name for name in BROWSER.phases if name not in FOCUSED_PHASES)
 RESULTS = {"pass", "actionable", "unknown"}
 DOMAIN_NAMES = {domain.name for domain in DOMAINS} | {UNCLASSIFIED}
+PHASE_DESCRIPTIONS = {
+    "browser": "Tests Loam browser storage, the Rust Rooms browser client, the OCapN visualizer, and site rendering and tabs.",
+    "browser-journeys": "Tests Rooms browser journeys, managed Rooms, sharing, the session graph, relay, and WebRTC.",
+    **{
+        name: "Runs one shard of concurrent Rooms browser product proofs."
+        for name in PHASES
+        if name.startswith("browser-proofs-")
+    },
+}
 Hints = Callable[[tuple[str, ...], tuple[str, ...]], Mapping[str, int]]
 
 
@@ -186,10 +198,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("history", type=Path, help="local JSON with completed browser phase observations")
     parser.add_argument("--slots", type=int, choices=range(1, len(PHASES) + 1), default=2)
+    parser.add_argument("--jev-cache", type=Path, help="load compatible Jev responses from this local directory")
+    parser.add_argument("--jev-live", action="store_true", help="fill cache misses using TYPESAFE_API_KEY")
     args = parser.parse_args()
+    if args.jev_live and args.jev_cache is None:
+        parser.error("--jev-live requires --jev-cache")
+    token = os.environ.get("TYPESAFE_API_KEY") if args.jev_live else None
+    if args.jev_live and not token:
+        print("ci/replay.py: TYPESAFE_API_KEY is unavailable. Reading cached hints only.", file=sys.stderr)
+
+    @cache
+    def relevance(domains, tied):
+        if args.jev_cache is None:
+            return {}
+        representatives: dict[str, str] = {}
+        for phase in tied:
+            description = PHASE_DESCRIPTIONS.get(phase)
+            if description is None:
+                return {}
+            representatives.setdefault(description, phase)
+        descriptions = {phase: description for description, phase in representatives.items()}
+        hints = scores(args.jev_cache, token, domains, descriptions)
+        return {phase: hints[representatives[PHASE_DESCRIPTIONS[phase]]] for phase in tied} if hints else {}
+
     try:
-        result = replay(load(args.history), args.slots)
-    except (OSError, TypeError, ValueError) as error:
+        result = replay(load(args.history), args.slots, relevance if args.jev_cache else None)
+    except (OSError, RecursionError, TypeError, ValueError) as error:
         print(f"ci/replay.py: {error}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2))
