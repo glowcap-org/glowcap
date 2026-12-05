@@ -32,17 +32,22 @@ pub const TargetRunner = struct {
 /// all come first, outside that deadline, so `run` is `child_bounded`. Add
 /// this before the run's `--` and libtest arguments.
 pub fn addTargetRunner(run: *std.Build.Step.Run, runner: TargetRunner) void {
-    const b = run.step.owner;
+    run.addArgs(&.{ "--config", runnerConfig(run.step.owner, runner) });
+    execution.confineIrcToLoopback(run);
+}
+
+/// The value of Cargo's `--config` argument that installs `runner` as the
+/// target runner. A program that starts Cargo itself passes it after `cargo run`.
+pub fn runnerConfig(b: *std.Build, runner: TargetRunner) []const u8 {
     execution.checkDeterministicDeadline(runner.deadline);
     const script = b.root.joinString(b.allocator, "tools/build/cargo_runner.py") catch @panic("OOM");
     const quoted = std.json.Stringify.valueAlloc(b.allocator, script, .{}) catch @panic("OOM");
-    run.addArgs(&.{ "--config", b.fmt("target.'cfg(all())'.runner = ['python3', {s}{s}{s}, '{d}s']", .{
+    return b.fmt("target.'cfg(all())'.runner = ['python3', {s}{s}{s}, '{d}s']", .{
         quoted,
         if (runner.each_case) ", '--each-case'" else "",
         if (runner.quiet_success) ", '--quiet-success'" else "",
         runner.deadline,
-    }) });
-    execution.confineIrcToLoopback(run);
+    });
 }
 
 /// A crate's `cargo test` under the target runner. Cargo hands the runner every

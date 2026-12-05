@@ -22,8 +22,8 @@ const listenerArgv = sep === -1 ? [...Deno.args] : Deno.args.slice(sep + 1);
 if (listenerArgv.length === 0) fail("harness needs a listener argv after --");
 
 const deadline = setTimeout(
-	() => fail("binding Goblins-listen proof timed out after 120s"),
-	120_000,
+	() => fail("binding Goblins-listen proof timed out after 27s"),
+	27_000,
 );
 
 async function awaitPort(child: Deno.ChildProcess): Promise<number> {
