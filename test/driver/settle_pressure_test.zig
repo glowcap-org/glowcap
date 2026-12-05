@@ -137,6 +137,26 @@ test "a settle out of memory holds its place: no later row applies ahead of it, 
     try std.testing.expect(rig.ready(0) and rig.ready(1));
 }
 
+test "a refusal ahead of a settle out of memory still ends the runtime with its own cause" {
+    var rig: Rig = undefined;
+    try rig.init(1);
+    defer rig.deinit();
+    const runtime = &rig.runtime;
+    const never_minted = std.math.maxInt(u64);
+    try rig.mailbox.post(std.testing.io, never_minted, .{ .fulfilled = .{ .string = "settled" } });
+    try rig.post(0);
+
+    // A never-minted id refuses before allocating, so the one refusal lands
+    // in the second row's verb.
+    rig.starve(false);
+    try std.testing.expectError(error.NoSuchResolver, HostRuntime.testing.applySettleMailbox(runtime));
+    try std.testing.expect(rig.failing.induced);
+    try std.testing.expectEqual(error.NoSuchResolver, runtime.terminalFailure().?.chain.cause);
+    // The retained row waits for the cleanup pass.
+    try std.testing.expectEqual(@as(usize, 1), rig.mailbox.count);
+    try std.testing.expect(!rig.ready(0));
+}
+
 test "a terminal runtime consumes a settle out of memory and returns the cause" {
     var rig: Rig = undefined;
     try rig.init(1);

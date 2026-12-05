@@ -201,7 +201,9 @@ pub const SettleMailbox = struct {
     /// is owed. `OutOfMemory` under `.retain` stops at its row: the verb
     /// committed nothing and left the resolver live, so the row stays at the
     /// head, no later row applies ahead of it, and `apply` returns
-    /// `OutOfMemory` for the owner to retry once memory returns. The retained
+    /// `OutOfMemory` for the owner to retry once memory returns, or the
+    /// refusal an earlier row in the same call returned, which the owner
+    /// treats as terminal and whose cleanup pass consumes the row. The retained
     /// row keeps its slot, so a full ring refuses a later post with
     /// `MailboxFull` in the poster's own call. Every other refusal, and
     /// `OutOfMemory` under `.consume`, consumes its row and is returned after
@@ -231,7 +233,7 @@ pub const SettleMailbox = struct {
                 // Already consumed: nothing was owed.
                 error.AlreadySettled => {},
                 error.OutOfMemory => switch (pressure) {
-                    .retain => return error.OutOfMemory,
+                    .retain => return first_failure orelse error.OutOfMemory,
                     .consume => if (first_failure == null) {
                         first_failure = err;
                     },
