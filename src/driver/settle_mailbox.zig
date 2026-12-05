@@ -203,13 +203,14 @@ pub const SettleMailbox = struct {
     /// head, no later row applies ahead of it, and `apply` returns
     /// `OutOfMemory` for the owner to retry once memory returns, or the
     /// refusal an earlier row in the same call returned, which the owner
-    /// treats as terminal and whose cleanup pass consumes the row. The retained
-    /// row keeps its slot, so a full ring refuses a later post with
-    /// `MailboxFull` in the poster's own call. Every other refusal, and
-    /// `OutOfMemory` under `.consume`, consumes its row and is returned after
-    /// all admitted rows, so the owner can terminalize without stranding
-    /// later rows. The two rules differ because pressure clears with time and
-    /// the other refusals never do.
+    /// treats as terminal. A terminal owner's cleanup pass consumes the row
+    /// when a session close is pending, and otherwise it stays until the
+    /// host's teardown. The retained row keeps its slot, so a full ring
+    /// refuses a later post with `MailboxFull` in the poster's own call. Every
+    /// other refusal, and `OutOfMemory` under `.consume`, consumes its row and
+    /// is returned after all admitted rows, so the owner can terminalize
+    /// without stranding later rows. The two rules differ because pressure
+    /// clears with time and the other refusals never do.
     /// The lock brackets only the ring bookkeeping. The resolver verb runs
     /// unlocked while the entry's slot stays reserved, so a concurrent post
     /// can fill every other slot but never the one being applied.
