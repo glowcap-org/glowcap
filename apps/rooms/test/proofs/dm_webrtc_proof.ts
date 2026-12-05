@@ -84,8 +84,8 @@ async function send(tab: Page, text: string): Promise<void> {
 }
 
 // The run takes about 14 s alone and 17 s with two busy threads per core.
-// The build's wrapper stops it at 80 s and the scenario keeps 50 s of that, so
-// this bound holds on a runner half as fast and still leaves room to tear down.
+// The build step's wrapper owns the bound, which holds on a runner half as
+// fast and still leaves room to tear down.
 const deadline = scenarioDeadline("web-dm-webrtc");
 
 // serve.ts serves the page and runs the room + relay over plain TCP (no

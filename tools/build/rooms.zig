@@ -562,7 +562,8 @@ fn webProofRun(ctx: Context, proof: WebProof, archive_install: *std.Build.Step, 
         run.step.dependOn(peers.web_build);
     }
     // `--check` type-checks the entry and its imports, as `deno task static`
-    // does in CI, so a type error fails where the proof runs.
+    // does in CI, so a type error fails where the proof runs. A cold check
+    // spends the wrapper's margin, not the scenario's own seconds.
     // The proof derives its scenario deadline from this wrapper deadline.
     run.addArg(b.fmt("GLOWCAP_PROOF_WRAPPER_SECONDS={d}", .{proof.wrapper_deadline_seconds}));
     run.addArgs(&.{ "deno", "run", "--check", "--config=apps/rooms/deno.json", "--allow-all", proof.source });

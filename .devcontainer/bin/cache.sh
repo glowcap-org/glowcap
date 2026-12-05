@@ -9,21 +9,22 @@
 # The build front's disk-floor refusal (exit 74) names the prune command.
 # `prune` removes as a command of `build-lease` with its free-space floor
 # skipped, so the one lease implementation holds the lock for the whole removal.
-# It also holds the services' lock file (GLOWCAP_SERVICE_LOCK_FILE, default
-# .local/glowcap-service.lock) exclusively, so it refuses while a service of
-# this worktree runs.
+# It also holds the services' lock file (the one `service-group.py --lock-file`
+# names) exclusively, so it refuses while a service of this worktree runs.
 #
 # The volume is `glowcap-dev-<worktree>-zig-work`, mounted in this worktree's
-# container only, so no other worktree's cache is reachable. Environment:
-# GLOWCAP_CACHE_DIR selects another cache root (tests), GLOWCAP_BUILD_LEASE_FILE
-# the lease file (default .local/glowcap-build.lock under the current
-# directory). Exit codes: 0 done, 1 no cache volume or a removal failed,
-# 2 invalid usage, 75 a build holds the lease. Needs bash 3.2, python3 (for
-# build-lease), and POSIX du and find.
+# container only, so no other worktree's cache is reachable. The cache root is
+# GLOWCAP_CACHE_DIR, else the parent of ZIG_LOCAL_CACHE_DIR, as build-lease
+# reads it. GLOWCAP_BUILD_LEASE_FILE selects the lease file (default
+# .local/glowcap-build.lock under the current directory). Exit codes: 0 done,
+# 1 no cache volume or a removal failed, 2 invalid usage, 75 a build holds the
+# lease or a service of this worktree runs. Needs bash 3.2, python3 (for
+# build-lease and service-group.py), and POSIX du and find.
 set -euo pipefail
 
 cache_root=${GLOWCAP_CACHE_DIR:-${ZIG_LOCAL_CACHE_DIR:+${ZIG_LOCAL_CACHE_DIR%/zig-local}}}
-cache_root=${cache_root:-/home/vscode/.cache/glowcap-dev-zig-work}
+# Set by `prune` for the two steps it runs under its locks.
+leased_marker=GLOWCAP_CACHE_PRUNE_LEASED
 
 usage() {
     echo "usage: cache.sh size | prune" >&2
@@ -62,11 +63,30 @@ incremental_dirs() {
     fi
 }
 
+# Every verb passes here before it reads or removes anything.
 require_volume() {
+    if [[ -z ${cache_root} ]]; then
+        echo "cache.sh: no cache volume is named; run it through glowcap-dev inside this worktree's devcontainer" >&2
+        exit 1
+    fi
+    case ${cache_root} in
+        /?*) ;;
+        *) echo "cache.sh: the cache root must be an absolute path, not '${cache_root}'" >&2; exit 2 ;;
+    esac
     if [[ ! -d ${cache_root} ]]; then
         echo "cache.sh: no cache volume at ${cache_root}; run it through glowcap-dev inside this worktree's devcontainer" >&2
         exit 1
     fi
+}
+
+# The steps `prune` runs under its locks refuse a direct call, which would
+# remove with no lock held.
+require_leased() {
+    if [[ -z ${!leased_marker:-} ]]; then
+        echo "cache.sh: $1 runs only inside \`cache.sh prune\`" >&2
+        exit 2
+    fi
+    require_volume
 }
 
 size() {
@@ -74,7 +94,9 @@ size() {
     echo "total  $(human "$(kib "${cache_root}")")  ${cache_root}"
     local part
     while IFS= read -r part; do
-        [[ -e ${part} ]] && printf '%s\t%s\n' "$(kib "${part}")" "${part}"
+        if [[ -e ${part} ]]; then
+            printf '%s\t%s\n' "$(kib "${part}")" "${part}"
+        fi
     done < <(parts) | sort -rn | head -n 3 | while IFS=$'\t' read -r size path; do
         echo "part   $(human "${size}")  ${path}"
     done
@@ -94,6 +116,7 @@ remove() {
 
 # The removal, run by build-lease while it holds the lease.
 remove_all() {
+    require_leased --remove-all
     local freed=0 failed=0 path
     # Collect first: removal changes what find would report.
     local targets=()
@@ -109,25 +132,24 @@ remove_all() {
 }
 
 prune() {
-    case ${cache_root} in
-        /?*) ;;
-        *) echo "cache.sh: the cache root must be an absolute path, not '${cache_root}'" >&2; exit 2 ;;
-    esac
     require_volume
-    exec python3 "$(lease_script)" --ignore-free-space-floor bash "${BASH_SOURCE[0]}" --under-lease
+    export "${leased_marker}=1"
+    exec python3 "$(sibling build-lease)" --ignore-free-space-floor bash "${BASH_SOURCE[0]}" --under-lease
 }
 
-lease_script() {
-    echo "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/build-lease"
+sibling() {
+    echo "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$1"
 }
 
 # Runs as a command of the build lease. A running service holds a shared lock
 # on its lock file, so the removal takes that file's lock exclusively, through
 # the same build-lease, and refuses while a service holds it.
 under_lease() {
-    local status=0
-    GLOWCAP_BUILD_LEASE_FILE=${GLOWCAP_SERVICE_LOCK_FILE:-.local/glowcap-service.lock} \
-        python3 "$(lease_script)" --ignore-free-space-floor --lock-subject service \
+    require_leased --under-lease
+    local status=0 service_lock
+    service_lock=$(python3 "$(sibling service-group.py)" --lock-file)
+    GLOWCAP_BUILD_LEASE_FILE=${service_lock} \
+        python3 "$(sibling build-lease)" --ignore-free-space-floor --lock-subject service \
         bash "${BASH_SOURCE[0]}" --remove-all || status=$?
     if [[ ${status} -eq 75 ]]; then
         echo "cache.sh: a service of this worktree is running (its text is above); stop it, then retry" >&2

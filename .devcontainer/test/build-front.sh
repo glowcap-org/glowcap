@@ -617,4 +617,24 @@ result = subprocess.run(
 )
 if result.returncode != 0 or "cannot hold the service lock" not in result.stderr:
     sys.exit(f"test/build-front: an unusable service lock stopped the service: {result.returncode} {result.stderr}")
+
+# A service that starts while a prune holds the lock waits for it, says so,
+# and prints the lock file's path when asked.
+prune = os.open(lock, os.O_RDWR)
+fcntl.flock(prune, fcntl.LOCK_EX)
+started = os.path.join(os.path.dirname(lock), "service-started")
+service = subprocess.Popen(
+    [sys.executable, wrapper, "touch", started], env=env, stderr=subprocess.PIPE, text=True
+)
+line = service.stderr.readline()
+if "waiting for a cache prune" not in line:
+    sys.exit(f"test/build-front: a service starting under a prune did not say it waits: {line}")
+if os.path.exists(started):
+    sys.exit("test/build-front: a service started while a prune held its lock")
+os.close(prune)
+if service.wait(timeout=20) != 0 or not os.path.exists(started):
+    sys.exit("test/build-front: a service did not start after the prune released its lock")
+named = subprocess.run([sys.executable, wrapper, "--lock-file"], env=env, capture_output=True, text=True)
+if named.returncode != 0 or named.stdout.strip() != lock:
+    sys.exit(f"test/build-front: --lock-file printed {named.stdout!r}, want {lock}")
 PY

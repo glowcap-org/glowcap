@@ -100,14 +100,19 @@ holder_pid=""
 # prune refuses while a service holds the shared service lock, removes nothing,
 # and says what the lock file names.
 printf 'pid: 1 command: zig build rooms-dev\n' >"${service_lock}"
-python3 - "${service_lock}" <<'PY' &
+python3 - "${service_lock}" "${scratch}/service-held" <<'PY' &
 import fcntl, os, sys, time
 fd = os.open(sys.argv[1], os.O_RDWR)
 fcntl.flock(fd, fcntl.LOCK_SH)
+open(sys.argv[2], "w").close()
 time.sleep(60)
 PY
 holder_pid=$!
-sleep 0.5
+for _ in {1..300}; do
+    [[ -e ${scratch}/service-held ]] && break
+    sleep 0.01
+done
+[[ -e ${scratch}/service-held ]] || fail "the service lock holder never started"
 status=0
 refusal="$(run prune 2>&1)" || status=$?
 [[ ${status} -eq 75 ]] || fail "prune under a running service exited ${status}, want 75: ${refusal}"
@@ -139,10 +144,33 @@ done
 output="$(run prune)"
 [[ ${output} == *"freed 0 KiB"* ]] || fail "a second prune freed something: ${output}"
 
-# A relative cache root is refused.
+# A relative cache root is refused by both verbs.
+for verb in size prune; do
+    status=0
+    GLOWCAP_CACHE_DIR="relative/cache" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
+    [[ ${status} -eq 2 ]] || fail "${verb} of a relative root exited ${status}, want 2"
+done
+
+# With no cache root named, nothing is assumed.
 status=0
-GLOWCAP_CACHE_DIR="relative/cache" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" prune >/dev/null 2>&1 || status=$?
-[[ ${status} -eq 2 ]] || fail "prune of a relative root exited ${status}, want 2"
+env -u GLOWCAP_CACHE_DIR -u ZIG_LOCAL_CACHE_DIR bash "${cache_script}" size >/dev/null 2>&1 || status=$?
+[[ ${status} -eq 1 ]] || fail "size with no cache root named exited ${status}, want 1"
+
+# The steps prune runs under its locks refuse a direct call and remove nothing.
+for step in --under-lease --remove-all; do
+    status=0
+    GLOWCAP_CACHE_DIR="${other}" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" "${step}" >/dev/null 2>&1 || status=$?
+    [[ ${status} -eq 2 ]] || fail "a direct ${step} exited ${status}, want 2"
+done
+[[ -e ${other}/zig-local/o/object && -e ${other}/cargo/aaaa/release/incremental/crate/state ]] ||
+    fail "a direct internal step removed files"
+
+# size of a volume that holds only some parts still succeeds.
+mkdir -p "${scratch}/partial/zig-local"
+kib_file "${scratch}/partial/zig-local/object" 10
+output="$(GLOWCAP_CACHE_DIR="${scratch}/partial" bash "${cache_script}" size)" ||
+    fail "size of a partial volume failed"
+[[ $(printf '%s\n' "${output}" | grep -c "^part ") -eq 1 ]] || fail "size of a partial volume listed the wrong parts: ${output}"
 
 # A missing cache root is refused by both verbs, with no removal.
 for verb in size prune; do
