@@ -5,6 +5,7 @@ const identity_mod = @import("operability/identity.zig");
 const state_lock = @import("operability/state_lock.zig");
 const xdg = @import("operability/xdg.zig");
 const relay_runtime = @import("ocapn/relay_runtime.zig");
+const signals = @import("operability/signals.zig");
 
 const crypto = glowcap.foundation.crypto;
 const FailureChain = glowcap.foundation.FailureChain;
@@ -35,6 +36,17 @@ pub fn identityExit(err: IdentityError) u8 {
         error.Busy => exit_codes.busy,
         error.IdentityRefused => exit_codes.identity,
         error.OutOfMemory, error.Canceled => exit_codes.internal,
+    };
+}
+
+/// What `Ctx.installStop` returns once it has said why and what to do.
+pub const StopError = error{StopRefused};
+
+/// The exit for a refused stop. No code names a local resource limit, so it
+/// is the internal one.
+pub fn stopExit(err: StopError) u8 {
+    return switch (err) {
+        error.StopRefused => exit_codes.internal,
     };
 }
 
@@ -159,6 +171,20 @@ pub const Ctx = struct {
         }
         self.logErr("{s}", .{message});
         return if (err == error.Busy) error.Busy else error.IdentityRefused;
+    }
+
+    /// Install the process stop and return the stop pipe's read end. A verb
+    /// that drains on a stop calls this before any state, thread, child, or
+    /// output. A refusal is said once, with its next action.
+    pub fn installStop(self: *Ctx) StopError!std.posix.fd_t {
+        return signals.install() catch |err| {
+            switch (err) {
+                error.ProcessFdQuotaExceeded => self.logErr("cannot open a descriptor for the stop signal: this process is at its open-file limit. Raise the limit (ulimit -n) and run again", .{}),
+                error.SystemFdQuotaExceeded => self.logErr("cannot open a descriptor for the stop signal: the system is at its open-file limit. Close files elsewhere or raise the system limit, then run again", .{}),
+                error.Unexpected => self.logErr("cannot open a pipe for the stop signal: the system refused it. Run again", .{}),
+            }
+            return error.StopRefused;
+        };
     }
 
     pub fn writeResult(self: *Ctx, bytes: []const u8) !void {

@@ -24,6 +24,8 @@ const model = glowcap.ocapn.model;
 const FailureChain = glowcap.foundation.FailureChain;
 
 pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
+    // The accept loop reads the stop latch, so the descriptor is not kept.
+    _ = ctx.installStop() catch |err| return ctx_mod.stopExit(err);
     const publish_name = parsed.flagString("publish");
     const once = parsed.flagBool("once");
     if (publish_name) |name| {
@@ -79,10 +81,6 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
         try ctx.writeResult(line);
     }
 
-    // Poll the listen seat so SIGINT/SIGTERM can exit without closing the
-    // listen FD from another thread (Zig Threaded Io panics on that BADF).
-    try signals.install();
-
     // `--publish` / `--once` accept one partner then exit; until then this
     // process is idle on accept. Say so on stderr so a quiet
     // wait is not mistaken for a hang (stdout already carried the locator).
@@ -99,6 +97,9 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     return finishListen(ctx, server, &relay, loop_code);
 }
 
+/// Accept until a stop, or after one partner for `--once` and `--publish`.
+/// Polling the latch lets a stop end the loop without closing the listen FD
+/// from another thread (Zig Threaded Io panics on that BADF).
 fn acceptLoop(ctx: *Ctx, server: *driver.Server, publish_name: ?[]const u8, once: bool) !u8 {
     while (!signals.stopRequested()) {
         const ready = server.waitAcceptable(signals.poll_ms) catch |err| {

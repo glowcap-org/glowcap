@@ -1,9 +1,9 @@
 //! SIGINT/SIGTERM drain for CLI services and finite product operations.
 //!
 //! A stop sets a latch and writes one byte to the stop pipe, whose read end
-//! stays readable from then on. A wait that must end on a stop polls that end
-//! beside its own descriptor (`stopFd`), so a stop from any thread or signal
-//! ends it. Other long waits read the latch every `poll_ms` (chunked sleep,
+//! stays readable from then on. A wait that must end on a stop polls the end
+//! `install` returns beside its own descriptor, so a stop from any thread or
+//! signal ends it. Other long waits read the latch every `poll_ms` (chunked sleep,
 //! `waitAcceptable`, `stepReadable`). Zig's threaded Io retries on EINTR and
 //! treats accept-after-close `BADF` as a programmer panic, so a stop path must
 //! not close a listen FD another thread is blocked in `accept` on.
@@ -32,15 +32,18 @@ fn handleStop(_: posix.SIG) callconv(.c) void {
     requestStop();
 }
 
-/// Open the stop pipe and install process-wide SIGINT/SIGTERM handlers once.
-/// Idempotent. Call it before a wait that polls `stopFd`.
-pub fn install() InstallError!void {
-    if (g_stop_read.load(.seq_cst) != -1) return;
+/// Open the stop pipe and install process-wide SIGINT/SIGTERM handlers once,
+/// and return the pipe's read end, which a wait polls and never reads.
+/// Idempotent. A verb calls it before it starts a thread, so on Darwin, where
+/// the ends take close-on-exec after the pipe opens, no child can inherit them.
+pub fn install() InstallError!posix.fd_t {
+    const installed = g_stop_read.load(.seq_cst);
+    if (installed != -1) return installed;
     const ends = try openStopPipe();
-    if (g_stop_read.cmpxchgStrong(-1, ends[0], .seq_cst, .seq_cst) != null) {
+    if (g_stop_read.cmpxchgStrong(-1, ends[0], .seq_cst, .seq_cst)) |first| {
         // Another thread installed first, and stops reach its pipe.
         for (ends) |fd| closeFd(fd);
-        return;
+        return first;
     }
     g_stop_write.store(ends[1], .seq_cst);
     const act = posix.Sigaction{
@@ -52,6 +55,7 @@ pub fn install() InstallError!void {
     posix.sigaction(posix.SIG.TERM, &act, null);
     // A stop requested before the write end was published wrote no byte.
     if (g_stop.load(.seq_cst)) wake(ends[1]);
+    return ends[0];
 }
 
 pub fn stopRequested() bool {
@@ -63,13 +67,6 @@ pub fn requestStop() void {
     g_stop.store(true, .seq_cst);
     const fd = g_stop_write.load(.seq_cst);
     if (fd != -1) wake(fd);
-}
-
-/// The stop pipe's read end, readable from the first stop on, or null before
-/// `install`. Poll it, and never read it.
-pub fn stopFd() ?posix.fd_t {
-    const fd = g_stop_read.load(.seq_cst);
-    return if (fd == -1) null else fd;
 }
 
 fn wake(fd: posix.fd_t) void {
@@ -113,7 +110,7 @@ fn setFdFlags(fd: posix.fd_t, cmd: i32, flags: u32) InstallError!void {
 }
 
 fn closeFd(fd: posix.fd_t) void {
-    // best-effort: a pipe end that was never published holds no data, and a failed close loses one descriptor.
+    // best-effort: no reader is left on this end, and a failed close loses one descriptor.
     _ = posix.system.close(fd);
 }
 
@@ -121,7 +118,7 @@ fn closeFd(fd: posix.fd_t) void {
 /// returns only caller-scoped data. Cancellation waits for that cleanup and
 /// observes the operation's actual result, including completion racing a signal.
 pub fn interruptible(comptime Payload: type, io: std.Io, comptime operation: anytype, args: std.meta.ArgsTuple(@TypeOf(operation))) anyerror!Payload {
-    try install();
+    _ = try install();
     const Event = union(enum) { finished: anyerror!Payload, stopped: std.Io.Cancelable!void };
     var buffer: [2]Event = undefined;
     var select = std.Io.Select(Event).init(io, &buffer);
@@ -143,6 +140,16 @@ pub fn interruptible(comptime Payload: type, io: std.Io, comptime operation: any
 
 fn waitForStop(io: std.Io) std.Io.Cancelable!void {
     while (!stopRequested()) try std.Io.sleep(io, .fromMilliseconds(poll_ms), .awake);
+}
+
+/// Test-only: close the stop pipe so the next `install` opens one, as in a
+/// process that has not installed yet. No wait may be polling the pipe, and
+/// the handlers stay installed.
+pub fn uninstallForTest() void {
+    const write_end = g_stop_write.swap(-1, .seq_cst);
+    const read_end = g_stop_read.swap(-1, .seq_cst);
+    if (write_end != -1) closeFd(write_end);
+    if (read_end != -1) closeFd(read_end);
 }
 
 /// Test-only: clear the stop latch and empty the stop pipe so hermetic cases

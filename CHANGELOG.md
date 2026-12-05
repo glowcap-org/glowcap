@@ -109,6 +109,7 @@ Releases before 0.1.7 are in the
 ### Fixed
 
 - `glowcap mcp` exits when its idle or session cap fires, or on a stop signal, even while a client holds stdin open and sends nothing. It used to log that it was draining and then wait for the client to close stdin.
+- `glowcap ocapn listen`, `glowcap mcp`, `glowcap install`, and `glowcap apps rooms deployment` at the process's open-file limit now say they cannot open a descriptor for the stop signal and to raise the limit, and exit 1 before they make any state or print a locator. `listen` used to print its locator and then fail with `unexpected error`.
 - `glowcap help` and the CLI guide say `GLOWCAP_RELAY_CA_FILE` is read when a relay dial or listen starts, which is when the CLI reads it.
 - `glowcap install` refusals name the file or directory at fault and the next step, and an empty `HOME` without `--prefix` now says to pass `--prefix`. They used to print only an error name, or nothing.
 - The CLI's `greeter` and `echo` built-ins release each capability a call hands them. A listener no longer keeps every capability a partner sends them alive until the session ends.

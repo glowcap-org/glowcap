@@ -1,7 +1,8 @@
 //! Install a complete product as an immutable generation and select it on PATH.
 //! Existing generations stay in place for running processes and rollback.
 const std = @import("std");
-const Ctx = @import("../ctx.zig").Ctx;
+const ctx_mod = @import("../ctx.zig");
+const Ctx = ctx_mod.Ctx;
 const types = @import("../cmd/types.zig");
 const paths = @import("../operability/path_io.zig");
 const installation = @import("../operability/installation.zig");
@@ -18,6 +19,8 @@ pub const command: types.Command = .{
 };
 
 fn run(ctx: *Ctx, parsed: *types.Parsed) !u8 {
+    // `interruptible` waits on the stop latch, so the descriptor is not kept.
+    _ = ctx.installStop() catch |err| return ctx_mod.stopExit(err);
     var arena = std.heap.ArenaAllocator.init(ctx.gpa);
     defer arena.deinit();
     const gpa = arena.allocator();

@@ -4,6 +4,7 @@
 const std = @import("std");
 const Runtime = @import("runtime_fixture.zig").Runtime;
 const cli = @import("cli");
+const descriptor_quota = @import("descriptor_quota");
 const state_fixture = @import("state_fixture.zig");
 const Scratch = state_fixture.Scratch;
 
@@ -146,6 +147,35 @@ fn expectNoState(io: Io, state: []const u8) !void {
         std.debug.print("{s} exists after a refusal, said:\n{s}\n", .{ state, cli.log.test_capture.captured() });
         return error.TestStateCreated;
     } else |err| try std.testing.expectEqual(error.FileNotFound, err);
+}
+
+test "a listen at its open-file limit refuses its stop before any state or locator" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    var scratch: Scratch = .{ .io = io };
+    try scratch.init(io, "refuse-stop");
+    defer scratch.deinit();
+    var state_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const state = try scratch.join(&state_buf, "state");
+    var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const id_path = try scratch.join(&id_buf, "state/identity");
+
+    // The process as it starts: no stop pipe yet, so the verb's install is real.
+    cli.signals.uninstallForTest();
+    cli.argv.test_stdout_capture.reset();
+    const code = code: {
+        // One descriptor fits, and the stop pipe needs two.
+        const quota = try descriptor_quota.Lowered.begin(1);
+        defer quota.end();
+        break :code try run(&runtime, gpa, id_path, .listen_argv, &.{});
+    };
+    try expectExit(cli.exit_codes.internal, code);
+    try expectSaid(&.{ "stop signal", "open-file limit", "Raise the limit" });
+    try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
+    try expectNoState(io, state);
 }
 
 test "a refusal that needs only the arguments makes no state directory" {

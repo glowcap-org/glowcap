@@ -3,7 +3,6 @@
 //! caller's deadline passes, or a stop is requested. It never wakes on a timer
 //! of its own, and no other thread ever closes the descriptor this one reads.
 const std = @import("std");
-const signals = @import("../operability/signals.zig");
 const clock = @import("../operability/clock.zig");
 
 const posix = std.posix;
@@ -25,6 +24,9 @@ const Wake = enum { readable, deadline, stopped };
 
 pub const Lines = struct {
     fd: posix.fd_t,
+    /// The stop pipe's read end from `signals.install`, or a test's own pipe.
+    /// The wait ends as `stopped` once it is readable.
+    stop_fd: posix.fd_t,
     buf: []u8,
     start: usize = 0,
     end: usize = 0,
@@ -71,12 +73,11 @@ pub const Lines = struct {
     }
 
     /// Wait in the kernel for the descriptor, the deadline, or a stop, which
-    /// makes `signals.stopFd` readable. Before `signals.install` there is no
-    /// stop pipe, and poll ignores the negative descriptor in its place.
+    /// makes `stop_fd` readable.
     fn waitReadable(self: *const Lines, deadline_ms: ?i64) !Wake {
         var fds = [_]posix.pollfd{
             .{ .fd = self.fd, .events = posix.POLL.IN, .revents = 0 },
-            .{ .fd = signals.stopFd() orelse -1, .events = posix.POLL.IN, .revents = 0 },
+            .{ .fd = self.stop_fd, .events = posix.POLL.IN, .revents = 0 },
         };
         while (true) {
             const timeout: i32 = if (deadline_ms) |deadline| timeout: {

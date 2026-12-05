@@ -2,7 +2,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
-const Ctx = @import("../ctx.zig").Ctx;
+const ctx_mod = @import("../ctx.zig");
+const Ctx = ctx_mod.Ctx;
 const exit_codes = @import("../exit_codes.zig");
 const log = @import("../operability/log.zig");
 const registry = @import("../registry.zig");
@@ -328,6 +329,7 @@ fn parseMs(s: []const u8) ?i64 {
 
 /// Command-tree entry for `glowcap mcp …`.
 pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
+    const stop_fd = ctx.installStop() catch |err| return ctx_mod.stopExit(err);
     ctx.front = .mcp;
     // Same CapTP body shape as argv `--json` so agents parse one contract.
     ctx.json = .json;
@@ -358,7 +360,7 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
         };
     }
     var read_buf: [65536]u8 = undefined;
-    var lines: stdin_lines.Lines = .{ .fd = stdinFd(), .buf = &read_buf };
+    var lines: stdin_lines.Lines = .{ .fd = stdinFd(), .stop_fd = stop_fd, .buf = &read_buf };
     var answerer: CatalogAnswerer = .{ .catalog = catalog };
     serveLines(ctx, &lines, limits, &answerer) catch |err| {
         if (ctx.closeOwned(.cancel)) |failure| ctx.logCloseFailure("mcp close", failure);
@@ -373,7 +375,6 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
 /// never includes time inside a call. A stop or the session cap ends the loop
 /// without reading further, so requests already buffered are not answered then.
 pub fn serveLines(ctx: *Ctx, lines: *stdin_lines.Lines, limits: Limits, answerer: anytype) !void {
-    try signals.install();
     const started_ms = clock.nowMs();
     var last_answer_ms = started_ms;
     while (!signals.stopRequested()) {

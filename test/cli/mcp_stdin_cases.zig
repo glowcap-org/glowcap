@@ -5,6 +5,7 @@
 const std = @import("std");
 const cli = @import("cli");
 const wait = @import("support_wait");
+const descriptor_quota = @import("descriptor_quota");
 const Runtime = @import("runtime_fixture.zig").Runtime;
 
 const Lines = cli.mcp_stdin_lines.Lines;
@@ -41,7 +42,7 @@ test "lines arrive whole, blank lines are skipped, and an oversized one is refus
     const fds = try pipe();
     defer close(fds[0]);
     var buf: [16]u8 = undefined;
-    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+    var lines: Lines = .{ .fd = fds[0], .stop_fd = try cli.signals.install(), .buf = &buf };
 
     try send(fds[1], "{\"a\":1}\r\n\n  \n");
     try send(fds[1], "this line is far too long\n{\"b\"");
@@ -65,7 +66,7 @@ test "a wait on a silent client ends when its deadline passes" {
     defer close(fds[0]);
     defer close(fds[1]);
     var buf: [64]u8 = undefined;
-    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+    var lines: Lines = .{ .fd = fds[0], .stop_fd = try cli.signals.install(), .buf = &buf };
 
     const bound = wait.deadlineAfter(io, wait.default_deadline_ms);
     const start = cli.clock.nowMs();
@@ -80,7 +81,7 @@ test "a line that arrives before the deadline is returned" {
     defer close(fds[0]);
     defer close(fds[1]);
     var buf: [64]u8 = undefined;
-    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+    var lines: Lines = .{ .fd = fds[0], .stop_fd = try cli.signals.install(), .buf = &buf };
 
     try send(fds[1], "{\"id\":1}\n");
     try expectLine("{\"id\":1}", try lines.next(gpa, cli.clock.nowMs() + wait.default_deadline_ms));
@@ -124,14 +125,14 @@ test "a stop signal ends the wait on a client that holds stdin open and says not
     runtime.init(gpa);
     defer runtime.deinit();
     const io = runtime.io();
-    try cli.signals.install();
+    _ = try cli.signals.install();
     cli.signals.resetForTest();
     defer cli.signals.resetForTest();
 
     const fds = try pipe();
     defer close(fds[0]);
     var buf: [64]u8 = undefined;
-    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+    var lines: Lines = .{ .fd = fds[0], .stop_fd = try cli.signals.install(), .buf = &buf };
 
     const start = cli.clock.nowMs();
     var stopper = try io.concurrent(Stopper.run, .{ io, Stop.signal_waiter, std.os.linux.gettid(), fds[1] });
@@ -145,14 +146,14 @@ test "a stop requested on another thread ends a wait that has no deadline" {
     runtime.init(gpa);
     defer runtime.deinit();
     const io = runtime.io();
-    try cli.signals.install();
+    _ = try cli.signals.install();
     cli.signals.resetForTest();
     defer cli.signals.resetForTest();
 
     const fds = try pipe();
     defer close(fds[0]);
     var buf: [64]u8 = undefined;
-    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+    var lines: Lines = .{ .fd = fds[0], .stop_fd = try cli.signals.install(), .buf = &buf };
 
     const start = cli.clock.nowMs();
     var stopper = try io.concurrent(Stopper.run, .{ io, Stop.request, std.os.linux.gettid(), fds[1] });
@@ -188,7 +189,7 @@ test "a call that outlasts the idle bound keeps the session for the next request
     defer close(fds[0]);
     defer close(fds[1]);
     var buf: [64]u8 = undefined;
-    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+    var lines: Lines = .{ .fd = fds[0], .stop_fd = try cli.signals.install(), .buf = &buf };
     // The client sends its second request while the first is answered, then
     // holds stdin open and says nothing.
     try send(fds[1], "{\"id\":1}\n{\"id\":2}\n");
@@ -256,7 +257,7 @@ test "glowcap mcp exits 0 within a second of a SIGTERM that another thread takes
     runtime.init(gpa);
     defer runtime.deinit();
     const io = runtime.io();
-    try cli.signals.install();
+    _ = try cli.signals.install();
     cli.signals.resetForTest();
     defer cli.signals.resetForTest();
     cli.argv.test_stdout_capture.reset();
@@ -269,4 +270,25 @@ test "glowcap mcp exits 0 within a second of a SIGTERM that another thread takes
     try std.testing.expectEqual(cli.exit_codes.ok, try runMcp(&runtime, fds[0], &.{"mcp"}));
     try std.testing.expect(cli.clock.nowMs() - start < Stopper.pause_ms + 1000);
     try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
+}
+
+test "glowcap mcp at its open-file limit refuses its stop before it reads a message" {
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const fds = try pipe();
+    defer close(fds[0]);
+    defer close(fds[1]);
+
+    // The process as it starts: no stop pipe yet, so the server's install is real.
+    cli.signals.uninstallForTest();
+    cli.log.test_capture.reset();
+    const code = code: {
+        // One descriptor fits, and the stop pipe needs two.
+        const quota = try descriptor_quota.Lowered.begin(1);
+        defer quota.end();
+        break :code try runMcp(&runtime, fds[0], &.{"mcp"});
+    };
+    try std.testing.expectEqual(cli.exit_codes.internal, code);
+    try std.testing.expect(std.mem.find(u8, cli.log.test_capture.captured(), "open-file limit") != null);
 }
