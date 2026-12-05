@@ -158,6 +158,7 @@ Releases before 0.1.7 are in the
 - Answering a Rooms bot's question with a choice marks that choice busy and keeps every choice held until the bot settles the question, so a second press cannot send another answer. When the question settles, focus stays in the record, and a refused answer returns focus to the choice. A screen reader hears the question as the name of its choices, where it heard only "Choices".
 - An opened Rooms bot session or record that loses its host says so to a screen reader. Its cards in the conversation stay quiet, so a host going away is not told once per card.
 - Dim text in a Rooms terminal keeps at least 4.5:1 contrast in its default color on both light and dark themes, where it fell to 3.5:1 or less on the light theme.
+- The setting pills in a Rooms bot session's head take a press across the page's full target height, where they took one only on their 20-pixel drawing.
 
 ## [0.1.9] - 2026-11-27
 

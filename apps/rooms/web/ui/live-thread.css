@@ -235,6 +235,8 @@
 }
 .live-setting {
 	all: unset;
+	/* Holds the margin that takes a press out to --hit (controls.css). */
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: var(--gap-line);
