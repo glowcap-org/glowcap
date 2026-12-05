@@ -40,7 +40,7 @@ pub fn load(io: Io, path: []const u8) !crypto.SecretKey {
 fn keepPrivate(io: Io, file: Io.File, stat: Io.File.Stat, path: []const u8) !void {
     if (stat.permissions.toMode() & 0o077 == 0) return;
     file.setPermissions(io, path_io.private_file) catch return error.IdentityExposed;
-    log.info(io, "identity file {s} was readable or writable by others; restricted it to its owner", .{path});
+    log.info(io, "identity file {s} was readable or writable by others, so it is now restricted to its owner", .{path});
 }
 
 pub fn loadOrMint(io: Io, path: []const u8) !crypto.SecretKey {
