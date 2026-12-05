@@ -495,27 +495,36 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			}
 		}
 	}
-	/// Whether the owner still holds the selection this worker serves. An
-	/// uninstalled worker holds nothing to compare. A failed read is not an
-	/// answer: it returns to the caller, which ends the stage with it.
-	async fn selection_current(&self) -> Result<bool> {
+	/// Whether the stage may go on: the owner still holds the selection this
+	/// worker serves. An uninstalled worker holds nothing to compare. A read
+	/// that fails is no answer, so it is published and read again at the next
+	/// retry, as `changed` does with its own read.
+	async fn selection_holds(&mut self) -> Result<bool> {
 		if !self.installed {
 			return Ok(true);
 		}
-		let _inspection = self.changes.inspect().await;
-		let snapshot = self.workspace.owner_snapshot(&self.writer.root()?).await?;
-		Ok(self.selected.matches(&snapshot.intent))
+		loop {
+			let read = {
+				let _inspection = self.changes.inspect().await;
+				self.workspace.owner_snapshot(&self.writer.root()?).await
+			};
+			match read {
+				Ok(snapshot) => return Ok(self.selected.matches(&snapshot.intent)),
+				Err(failure) => {
+					self.ready.send_replace(Some(Err(failure.into())));
+					if !self.retry_wait().await? {
+						return Ok(false);
+					}
+					self.ready.send_replace(self.live.then_some(Ok(())));
+				}
+			}
+		}
 	}
 	async fn retry_selection_current(&mut self) -> Result<bool> {
 		if *self.stopping.borrow() {
 			return Ok(false);
 		}
-		if self.installed {
-			if !self.selection_current().await? {
-				return Ok(false);
-			}
-		}
-		Ok(!*self.stopping.borrow())
+		Ok(self.selection_holds().await? && !*self.stopping.borrow())
 	}
 	async fn retry_after(&mut self, advice: rooms_application::admission::RetryAdvice) -> Result<bool> {
 		// A retry requested during an automatic cooldown cannot accumulate into
@@ -553,7 +562,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		let changed = self.changed().await?;
 		if changed {
 			self.rate_retry.reset();
-			if !self.selection_current().await? {
+			if !self.selection_holds().await? {
 				return Ok(false);
 			}
 			self.ready.send_replace(self.live.then_some(Ok(())));

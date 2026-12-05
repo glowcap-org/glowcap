@@ -264,21 +264,45 @@ async fn inspect() {
 		assert!(waiting.await.unwrap().is_none());
 		assert_eq!(attempts.get(), 2, "cancellation dispatched a later attempt");
 	}
-	// A read that fails says nothing about the selection: it is not "still
-	// current", and the failure goes to the caller instead of being dropped.
+	// A read that fails is no answer about the selection: it is published,
+	// and the retry reads again.
+	_stop.send_replace(false);
+	worker.stopping.borrow_and_update();
 	*current_intent.borrow_mut() = self::intent();
-	assert!(worker.selection_current().await.unwrap());
+	assert!(worker.selection_holds().await.unwrap());
+	current_intent.borrow_mut().conversations = Default::default();
+	assert!(
+		!worker.selection_holds().await.unwrap(),
+		"the owner dropped the conversation"
+	);
+	*current_intent.borrow_mut() = self::intent();
+	refusing.set(true);
+	let published = worker.ready.subscribe();
+	{
+		let holding = worker.selection_holds();
+		tokio::pin!(holding);
+		assert!(
+			core::future::poll_fn(|cx| core::task::Poll::Ready(holding.as_mut().poll(cx)))
+				.await
+				.is_pending(),
+			"a failed owner read was taken for an answer"
+		);
+		assert!(
+			matches!(&*published.borrow(), Some(Err(_))),
+			"the failed read was dropped"
+		);
+		refusing.set(false);
+		_retry.send_modify(|count| *count += 1);
+		assert!(holding.await.unwrap(), "the retry read the owner again");
+	}
+	assert!(matches!(&*published.borrow(), Some(Ok(()))));
+	worker.installed = false;
 	refusing.set(true);
 	assert!(
-		worker.selection_current().await.is_err(),
-		"a failed owner read was taken for a current selection"
-	);
-	refusing.set(false);
-	worker.installed = false;
-	assert!(
-		worker.selection_current().await.unwrap(),
+		worker.selection_holds().await.unwrap(),
 		"an uninstalled worker holds nothing to compare"
 	);
+	refusing.set(false);
 	drop((worker, owner, source));
 	host.close(glowcap::PendingWork::Cancel).await.unwrap();
 }
