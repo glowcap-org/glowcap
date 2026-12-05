@@ -1,4 +1,5 @@
 // The page's link preview requests, which outlive the composers that show them.
+import { type AfterClock, realTimers } from "../after_clock.ts";
 import * as store from "../store.ts";
 import type { PageProjection } from "../store/projection.ts";
 import type { DraftKey } from "../store/convs.ts";
@@ -8,18 +9,6 @@ import { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } from "../appl
 /** How long the page holds one preview request: the Rooms server's bound on
  * its work, then the page's wait for any answer from that server. */
 export const PREVIEW_DEADLINE_MS = LINK_PREVIEW_FETCH_TIMEOUT_MS + SERVER_ANSWER_TIMEOUT_MS;
-
-/** The clock a request's deadline waits on. `after` answers the way to call it off. */
-interface PreviewClock {
-	after(ms: number, run: () => void): () => void;
-}
-
-const timers: PreviewClock = {
-	after(ms, run) {
-		const timer = setTimeout(run, ms);
-		return () => clearTimeout(timer);
-	},
-};
 
 /** The preview requests one page holds, at most one per preview attempt. A
  * request is held while its draft holds that preview fetching at that attempt.
@@ -46,7 +35,7 @@ interface Held {
 	readonly cancel: () => void;
 }
 
-export function draftPreviewRequests(projection: PageProjection, clock = timers): DraftPreviewRequests {
+export function draftPreviewRequests(projection: PageProjection, clock: AfterClock = realTimers): DraftPreviewRequests {
 	const held = new Map<string, Held>();
 	const release = (name: string, request: Held) => {
 		held.delete(name);
