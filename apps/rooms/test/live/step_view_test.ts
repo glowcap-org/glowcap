@@ -17,6 +17,7 @@ import {
 } from "../../lib/text/live_opened.ts";
 import type { Transcript, TranscriptEntry } from "../../lib/live/transcript.ts";
 import { liveStepNow, stepNow } from "../../web/ui/live/transcript/TranscriptLine.tsx";
+import { heldChoice } from "../../web/ui/live/transcript/Request.tsx";
 import { briefSample, following, standing, wholeSample } from "../../web/ui/live/sample.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { invariant } from "../../lib/invariant.ts";
@@ -181,12 +182,12 @@ Deno.test("a reader who holds a waiting request's control answers it by a choice
 	for (const choice of request.choices) ok(html.includes(`data-size="small">${choice}</button>`), html);
 	ok(html.includes(`>${liveDecline}</button>`) && !html.includes(liveAskWaiting), html);
 	ok(!html.includes(liveAnswerField), "a request with choices only takes no writing");
-	const row = html.slice(html.indexOf(`aria-label="${liveChoicesLabel}"`));
+	const row = html.slice(html.indexOf('role="group"'));
 	ok(row.slice(0, row.indexOf("</div>")).includes(liveDecline), "declining ends the row of choices");
 	const titled = { ...asked, title: request.prompt };
 	/** What a request draws as its prompt, or "" when it draws none. */
 	const prompt = (html: string) => {
-		const at = html.indexOf('<div class="live-text">', html.indexOf('class="live-request"'));
+		const at = html.indexOf('<div class="live-text"', html.indexOf('class="live-request"'));
 		return at < 0 ? "" : html.slice(at, html.indexOf("</div>", at));
 	};
 	ok(prompt(opened(following(withEntries(wholeSample, [titled])))) === "", "a prompt the step names is said once");
@@ -203,6 +204,27 @@ Deno.test("a reader who holds a waiting request's control answers it by a choice
 	);
 	const watching = opened(following(withEntries(wholeSample, [asked]), "1", false));
 	ok(watching.includes(liveAskWaiting) && !watching.includes(liveDecline), "a copy that calls nothing only waits");
+});
+
+Deno.test("a request's choices are named by its question, and a pressed one holds them until the copy moves on", () => {
+	invariant(typeof asked.content === "object" && "request" in asked.content.body, "the sample's request has a body");
+	const request = asked.content.body.request;
+	const named = opened(following(withEntries(wholeSample, [{ ...asked, title: "Push" }])));
+	const id = /<div class="live-text" id="([^"]+)">/.exec(named)?.[1];
+	ok(id != null, named);
+	ok(named.includes(`role="group" aria-labelledby="${id}"`), 'a listener hears the question, not only "Choices"');
+	const titled = opened(following(withEntries(wholeSample, [{ ...asked, title: request.prompt }])));
+	ok(
+		titled.includes(`role="group" aria-label="${liveChoicesLabel}"`),
+		"a step that names its question keeps the label",
+	);
+	const held = { entry: asked.id, control: 1, at: 0 };
+	assertEquals(heldChoice(held, asked.id, 1, false), 0, "a call that returned without a refusal still holds");
+	assertEquals(heldChoice(held, asked.id, 2, false), null, "the copy's control changed");
+	assertEquals(heldChoice(held, asked.id, null, false), null, "the copy holds the control no more");
+	assertEquals(heldChoice(held, asked.id, 1, true), null, "a refusal frees the choices");
+	assertEquals(heldChoice(held, asked.id + 1, 1, false), null, "a new request starts free");
+	assertEquals(heldChoice(null, asked.id, 1, false), null);
 });
 
 Deno.test("a request that ended with no answer says how it ended and never that it waits", () => {
