@@ -323,6 +323,30 @@ async fn inspect() {
 			published.borrow()
 		);
 	}
+	// A retry that follows a failed read of the access goes on, as one that
+	// arrives while the worker waits does, without another workspace change.
+	refusing.set(true);
+	owner.state.changes.execution_changed();
+	let ready = worker.ready.clone();
+	{
+		let changed = worker.changed();
+		tokio::pin!(changed);
+		assert!(
+			core::future::poll_fn(|cx| core::task::Poll::Ready(changed.as_mut().poll(cx)))
+				.await
+				.is_pending(),
+			"a failed access read was taken for an answer"
+		);
+		refusing.set(false);
+		membership_retry(&ready, &_retry);
+		assert!(
+			tokio::time::timeout(std::time::Duration::from_secs(5), changed)
+				.await
+				.expect("the retry after a failed read did nothing")
+				.unwrap(),
+			"the retry did not go on"
+		);
+	}
 	worker.installed = false;
 	refusing.set(true);
 	assert!(

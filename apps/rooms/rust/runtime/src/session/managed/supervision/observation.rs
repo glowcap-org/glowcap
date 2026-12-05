@@ -60,42 +60,34 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		crate::cleanup::combine(closed, crate::cleanup::combine(retired, expired))
 	}
 	pub(super) async fn changed(&mut self) -> Result<bool> {
-		loop {
-			if *self.stopping.borrow() {
-				return Ok(false);
+		if *self.stopping.borrow() {
+			return Ok(false);
+		}
+		let result = tokio::select! {
+		biased;
+		_ = self.stopping.changed() => return Ok(false),
+		_ = self.retrying.changed() => { self.changes.retry(); return Ok(true); },
+		_ = async {
+			match &mut self.profile_updates {
+				Some(updates) => { let _closed = updates.changed().await; }
+				None => std::future::pending().await,
 			}
-			let result = tokio::select! {
-			biased;
-			_ = self.stopping.changed() => return Ok(false),
-			_ = self.retrying.changed() => { self.changes.retry(); return Ok(true); },
-			_ = async {
-				match &mut self.profile_updates {
-					Some(updates) => { let _closed = updates.changed().await; }
-					None => std::future::pending().await,
-				}
-			} => Ok(()),
-			result = self.changes.changed() => result,
-			};
-			let result = match result {
-				Ok(()) => {
-					let _inspection = self.changes.inspect().await;
-					self.workspace.describe_access().await.map_err(Error::from)
-				}
-				Err(error) => Err(error),
-			};
-			match result {
-				Ok(state) => {
-					return Ok(!matches!(
-						state.view(),
-						loam::UseDescription::Revoked | loam::UseDescription::OutOfScope
-					));
-				}
-				Err(failure) => {
-					if !self.read_failed(failure).await? {
-						return Ok(false);
-					}
-				}
+		} => Ok(()),
+		result = self.changes.changed() => result,
+		};
+		let result = match result {
+			Ok(()) => {
+				let _inspection = self.changes.inspect().await;
+				self.workspace.describe_access().await.map_err(Error::from)
 			}
+			Err(error) => Err(error),
+		};
+		match result {
+			Ok(state) => Ok(!matches!(
+				state.view(),
+				loam::UseDescription::Revoked | loam::UseDescription::OutOfScope
+			)),
+			Err(failure) => self.read_failed(failure).await,
 		}
 	}
 	/// Publish a failed read and wait for the retry. A worker that was ready
