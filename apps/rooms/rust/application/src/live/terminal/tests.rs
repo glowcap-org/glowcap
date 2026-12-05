@@ -140,6 +140,9 @@ fn outline_and_brief_show_the_command_and_none_of_its_output() {
 /// A generator of terminal changes, most of them valid.
 fn changes(seed: u64, count: usize, heavy: bool) -> Vec<Change> {
 	let mut dice = Dice::new(seed);
+	// The bytes draw apart, so what a write holds leaves the sequence of
+	// changes as it is.
+	let mut text = Dice::new(!seed);
 	let mut out = Vec::new();
 	for _ in 0..count {
 		let change = match dice.below(if heavy { 6 } else { 14 }) {
@@ -158,16 +161,46 @@ fn changes(seed: u64, count: usize, heavy: bool) -> Vec<Change> {
 			_ => {
 				let most = if heavy { MAX_WRITE_BYTES + 40 } else { 200 };
 				let len = dice.below(most);
-				Change::Write(
-					(0..len)
-						.map(|at| if at % 61 == 60 { b'\n' } else { b'a' + (at % 26) as u8 })
-						.collect(),
-				)
+				Change::Write(written(&mut text, len))
 			}
 		};
 		out.push(change);
 	}
 	out
+}
+
+/// What a command writes: text, line ends, multi-byte characters, control
+/// bytes, and escape sequences, cut at `len` wherever that falls.
+fn written(dice: &mut Dice, len: usize) -> Vec<u8> {
+	const PIECES: &[&[u8]] = &[
+		b"\n",
+		b"\r\n",
+		b"\t",
+		b"\x07",
+		b"\x08",
+		"é".as_bytes(),
+		"漢字".as_bytes(),
+		"🙂".as_bytes(),
+		b"\x1b[1;31m",
+		b"\x1b[0m",
+		b"\x1b[2J",
+		b"\x1b[H",
+		b"\x1b[?1049h",
+		b"\x1b[?1049l",
+		b"\x1b[?25l",
+		b"\x1b]0;title\x07",
+		b"\x1bc",
+	];
+	let mut bytes = Vec::with_capacity(len);
+	while bytes.len() < len {
+		if dice.one_in(4) {
+			bytes.extend_from_slice(PIECES[dice.below(PIECES.len())]);
+		} else {
+			bytes.push(b'a' + dice.below(26) as u8);
+		}
+	}
+	bytes.truncate(len);
+	bytes
 }
 
 #[test]
