@@ -164,9 +164,9 @@ pub fn reader_limits(mut limits: Limits) -> glowcap::Result<Limits> {
 /// allowance at the shared value-copy owner instead of shortening application
 /// pages to a transport buffer. Backing exists only while a read is in flight.
 fn reader_reply_bounds() -> ValueBounds {
-	use rooms_application::{archive, files, live::kind::KINDS, open_graph, room};
+	use rooms_application::{agents, archive, files, open_graph, room};
 	// A followed view carries the encoded state with a revision and stamps.
-	let view_bytes = 64 + KINDS.iter().map(|kind| kind.max_sent_bytes()).max().unwrap_or(0);
+	let view_bytes = 64 + agents::kinds().map(|kind| kind.max_sent_bytes()).max().unwrap_or(0);
 	let encoded_previews = 2 + open_graph::MAX_PREVIEWS * (6 * open_graph::MAX_URL_BYTES + 3);
 	let history_bytes = room::history::MAX_BYTES + room::history::MAX_LINES * encoded_previews;
 	// Each archive row carries revision plus 15 fields. Each attachment is a
