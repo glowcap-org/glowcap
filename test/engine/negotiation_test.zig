@@ -2,7 +2,6 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
-const session = glowcap.ocapn.session;
 const negotiation = glowcap.ocapn.engine.negotiation;
 
 test "every packed feature set intersects pointwise" {
@@ -107,11 +106,6 @@ test "interop target offers constrain target without collapsing profile and code
     const negotiated = negotiation.negotiate(floor, glowcap_offer).?;
     try std.testing.expectEqual(model.CaptpVersion.v1_0, negotiated.captp_version);
     try std.testing.expectEqual(model.CodecId.syrup, negotiated.codec);
-
-    // The negotiated profile, not the offer, decides V1.0 translation.
-    var s = session.Session.initWith(std.testing.allocator, .{ .captp_version = negotiated.captp_version, .features = negotiated.features });
-    defer s.deinit();
-    try std.testing.expect(s.needsV1_0Translation());
 }
 
 test "glowcap offers prefer next and capnp" {
@@ -121,8 +115,4 @@ test "glowcap offers prefer next and capnp" {
     ).?;
     try std.testing.expectEqual(model.CaptpVersion.next, n.captp_version);
     try std.testing.expectEqual(model.CodecId.capnp, n.codec);
-
-    var s = session.Session.initWith(std.testing.allocator, .{ .captp_version = n.captp_version, .features = n.features });
-    defer s.deinit();
-    try std.testing.expect(!s.needsV1_0Translation());
 }
