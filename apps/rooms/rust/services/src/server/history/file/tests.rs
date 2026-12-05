@@ -98,25 +98,6 @@ fn open_threads_survive_a_restart_by_replay_and_by_header() {
 }
 
 #[test]
-fn history_an_earlier_rooms_wrote_names_the_directory_to_move_aside() {
-	let temp = Scratch::create("history");
-	fs::write(
-		temp.join(file_name("general")),
-		"{\"version\":1,\"from\":\"ada\",\"text\":\"x\",\"at\":7}\n",
-	)
-	.unwrap();
-	let refused = restore_blocking(temp.to_path_buf())
-		.err()
-		.expect("an earlier row is refused");
-	let said = refused.to_string();
-	assert!(
-		said.contains("predates durable line numbers")
-			&& said.contains(&format!("move {} aside", fs::canonicalize(&*temp).unwrap().display())),
-		"names the remedy: {said}"
-	);
-}
-
-#[test]
 fn an_unreadable_room_file_names_itself_and_moving_it_aside_keeps_the_numbering() {
 	let row = |id| format!("{}\n", encode_line(&kept_as(id, "kept")));
 	let long = format!("#{}", "\u{4e00}".repeat(rooms_application::server::rooms::MAX_ROOM));
@@ -132,20 +113,34 @@ fn an_unreadable_room_file_names_itself_and_moving_it_aside_keeps_the_numbering(
 			"a header no room wrote",
 			format!("{{\"version\":2,\"next\":0}}\n{}", row(1)).into_bytes(),
 		),
+		(
+			"a row from before durable line numbers",
+			b"{\"version\":1,\"from\":\"ada\",\"text\":\"x\",\"at\":7}\n".to_vec(),
+		),
 	]
-	.map(|(what, bytes)| (what, "general", bytes));
+	.map(|(what, bytes)| (what, "general", file_name("general"), bytes));
 	let long_name = [(
 		"a corrupt row under a long name",
 		long.as_str(),
+		file_name(&long),
 		format!("{}not json\n", row(1)).into_bytes(),
 	)];
-	for (what, room, bytes) in general.into_iter().chain(long_name) {
+	// An earlier build wrote every name in the percent form. A room of 24
+	// three-byte characters now takes the long form.
+	let earlier = format!("#{}", "\u{4e00}".repeat(24));
+	let earlier_name = [(
+		"a name an earlier build wrote",
+		earlier.as_str(),
+		format!("%23{}.jsonl", "%E4%B8%80".repeat(24)),
+		row(1).into_bytes(),
+	)];
+	for (what, room, name, bytes) in general.into_iter().chain(long_name).chain(earlier_name) {
 		let temp = Scratch::create("history");
 		let aside = Scratch::create("history-aside");
 		drop(restore_blocking(temp.to_path_buf()).unwrap());
 		let reservation = temp.join(numbering::FILE);
 		let held = mark(&reservation);
-		let path = temp.join(file_name(room));
+		let path = temp.join(&name);
 		fs::write(&path, bytes).unwrap();
 		let said = restore_blocking(temp.to_path_buf()).err().expect(what).to_string();
 		let named = fs::canonicalize(&path).unwrap();
@@ -155,7 +150,7 @@ fn an_unreadable_room_file_names_itself_and_moving_it_aside_keeps_the_numbering(
 			"{what} names the file and the remedy: {said}"
 		);
 		// The remedy as the message gives it.
-		fs::rename(&path, aside.join(file_name(room))).unwrap();
+		fs::rename(&path, aside.join(&name)).unwrap();
 		let (_backend, index) = restore_blocking(temp.to_path_buf()).expect(what);
 		assert_eq!(index.read(room, 10, None).count(), 0, "{what}");
 		assert_eq!(
@@ -392,7 +387,47 @@ fn a_hex_name_for_a_key_the_percent_form_holds_is_an_unexpected_entry() {
 		.err()
 		.expect("a stray name")
 		.to_string();
-	assert!(said.contains("invalid filename"), "{said}");
+	assert!(said.contains("no room has that file name"), "{said}");
+}
+
+#[test]
+fn a_name_an_earlier_build_wrote_is_read_up_to_the_staging_allowance() {
+	// An earlier build wrote "#" and every other byte of a key in the percent
+	// form. A name that leaves room for a staged rewrite reads as before.
+	let earlier = |ascii| format!("%23{}{}.jsonl", "%E4%B8%80".repeat(23), "a".repeat(ascii));
+	let longest = history::FILE_NAME_BYTES - history::STAGED_NAME_BYTES;
+	assert_eq!(longest, 218, "CHANGELOG.md names this length");
+	assert_eq!(earlier(2).len(), longest);
+	assert!(room_of_file(&earlier(2)).is_some(), "{}", earlier(2));
+	assert_eq!(earlier(3).len(), longest + 1);
+	assert_eq!(room_of_file(&earlier(3)), None, "{}", earlier(3));
+}
+
+#[test]
+fn two_files_of_one_room_name_both_and_the_remedy() {
+	let temp = Scratch::create("history");
+	let aside = Scratch::create("history-aside");
+	drop(restore_blocking(temp.to_path_buf()).unwrap());
+	let row = |id| format!("{}\n", encode_line(&kept_as(id, "kept")));
+	// A name this server never writes, beside the folded one it does.
+	let (stray, kept) = (temp.join(file_name("#Garden")), temp.join(file_name("#garden")));
+	fs::write(&stray, row(1)).unwrap();
+	fs::write(&kept, format!("{}{}", row(1), row(2))).unwrap();
+	let said = restore_blocking(temp.to_path_buf())
+		.err()
+		.expect("one room in two files")
+		.to_string();
+	let named = |path: &std::path::Path| fs::canonicalize(path).unwrap().display().to_string();
+	assert!(
+		said.contains(&format!("room history files {} and {}", named(&stray), named(&kept)))
+			&& said.contains("cannot tell which one is the room's")
+			&& said.contains("move one of them out of")
+			&& !said.contains("starts with no kept lines"),
+		"{said}"
+	);
+	fs::rename(&stray, aside.join(file_name("#Garden"))).unwrap();
+	let (_backend, index) = restore_blocking(temp.to_path_buf()).expect("the other file restores");
+	assert_eq!(index.read("#garden", 10, None).count(), 2);
 }
 
 #[test]

@@ -228,6 +228,12 @@ pub struct Index {
 	evicted_at_restore: Vec<String>,
 }
 
+/// Whether two names file one room, so one directory may not hold both.
+#[must_use]
+pub fn same_room(a: &str, b: &str) -> bool {
+	fold(a) == fold(b)
+}
+
 fn fold(room: &str) -> String {
 	room.to_lowercase()
 }

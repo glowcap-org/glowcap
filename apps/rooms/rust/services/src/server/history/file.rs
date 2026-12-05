@@ -8,7 +8,7 @@
 use super::super::error::Error;
 use rooms_application::server::history::{
 	self, COMPACT_AT, DISK_BYTES, FILE_BYTES, Index, KeptLine, LINES_KEPT, Persist, ROOM_FILES, decode_header,
-	decode_line, encode_header, encode_line, file_name, room_of_file,
+	decode_line, encode_header, encode_line, file_name, room_of_file, same_room,
 };
 use rooms_application::{room::threads::Threads, server::rooms::LineNumbers};
 use rooms_platform::storage::{Directory, StorageError, atomic};
@@ -97,7 +97,7 @@ fn open_blocking(directory: PathBuf, keep: bool, pending_delete: Option<&str>) -
 			continue;
 		}
 		let Some(room) = room_of_file(&name) else {
-			return Err(refuse(format!("room history has an invalid filename {name:?}")));
+			return Err(backend.refuse_files(&[&name], "no room has that file name"));
 		};
 		let bytes = entry.metadata()?.len();
 		if bytes > FILE_BYTES as u64 {
@@ -120,13 +120,35 @@ fn open_blocking(directory: PathBuf, keep: bool, pending_delete: Option<&str>) -
 	let mut index = Index::default();
 	let had_files = !rooms.is_empty();
 	let mut observed = 0;
+	let mut restored: Vec<String> = Vec::with_capacity(rooms.len());
 	for room in rooms {
-		let Loaded { tail, next, threads } = backend.load(&room)?;
+		// At startup a file the server cannot open or read is that file's
+		// refusal; during compaction the same failure is the append's.
+		let Loaded { tail, next, threads } = backend.load(&room).map_err(|error| match error {
+			Error::Io(error) => backend.unreadable(&room, error),
+			other => other,
+		})?;
 		observed = observed.max(next - 1);
 		observed = observed.max(tail.last().map_or(0, |line| line.id.get()));
 		index
 			.restore_room(&room, tail, next, threads)
-			.map_err(|error| backend.unreadable(&room, error))?;
+			.map_err(|error| match error {
+				history::Error::Repeated => {
+					let files: Vec<String> = restored
+						.iter()
+						.filter(|earlier| same_room(earlier, &room))
+						.chain([&room])
+						.map(|room| file_name(room))
+						.collect();
+					let files: Vec<&str> = files.iter().map(String::as_str).collect();
+					backend.refuse_files(
+						&files,
+						"they hold one room, and the server cannot tell which one is the room's",
+					)
+				}
+				error => backend.unreadable(&room, error),
+			})?;
+		restored.push(room);
 	}
 	let numbering = numbering::reserve(&backend.directory, had_files, observed)?;
 	for evicted in index.take_evicted() {
@@ -160,15 +182,28 @@ impl Backend {
 	fn file_for(&self, room: &str) -> PathBuf {
 		self.directory.path().join(file_name(room))
 	}
-	/// Refuse one room file by its path, with the one thing an operator does
-	/// about it. `line-numbers` stays in place, so the room the file held
-	/// starts over above every number it has used.
-	fn unreadable(&self, room: &str, why: impl core::fmt::Display) -> Error {
+	/// Refuse startup over history files by their paths, with the one thing
+	/// an operator does about it: move one file out. `line-numbers` stays in
+	/// place, so the room continues above every number a moved file used.
+	/// Every startup refusal about a room's file is built here.
+	fn refuse_files(&self, names: &[&str], why: impl core::fmt::Display) -> Error {
+		let directory = self.directory.path();
+		let paths: Vec<String> = names
+			.iter()
+			.map(|name| directory.join(name).display().to_string())
+			.collect();
+		let (files, which, kept) = match names {
+			[_] => ("file", "that one file", "That room starts with no kept lines"),
+			_ => ("files", "one of them", "The room keeps the other file's lines"),
+		};
 		refuse(format!(
-			"room history file {} cannot be restored: {why}. Stop the server, move that one file out of {}, and start the server again. That room starts with no kept lines, and its line numbers continue above every earlier line",
-			self.file_for(room).display(),
-			self.directory.path().display()
+			"room history {files} {} cannot be restored: {why}. Stop the server, move {which} out of {}, and start the server again. {kept}, and its line numbers continue above every earlier line",
+			paths.join(" and "),
+			directory.display()
 		))
+	}
+	fn unreadable(&self, room: &str, why: impl core::fmt::Display) -> Error {
+		self.refuse_files(&[&file_name(room)], why)
 	}
 	/// Unlink the exact room. Sync even after NotFound, because replay can
 	/// inherit an unlink that was visible before its directory was synced.
@@ -232,12 +267,6 @@ impl Backend {
 				// An append can tear only at the file's unfinished final row.
 				// Every complete row is state, never silently skipped.
 				Err(history::Error::Json) if torn => break,
-				Err(history::Error::Earlier) => {
-					return Err(refuse(format!(
-						"room history for {room} predates durable line numbers. Stop the server and move {} aside to start room history over",
-						self.directory.path().display()
-					)));
-				}
 				Err(error) => return Err(self.unreadable(room, error)),
 			};
 			if lines.back().is_some_and(|previous| previous.id.get() >= line.id.get()) {

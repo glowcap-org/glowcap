@@ -199,8 +199,9 @@ backup.
 **An unreadable room file.** When the server refuses to start because it
 cannot restore one room's file, the message names that file. Stop the server,
 move that one file out of `history/`, and start it again. That room starts with
-no kept lines. Leave `history/line-numbers` in place, so the room's new lines
-number above every line it had.
+no kept lines. When two files hold one room, the message names both: move one
+out, and the room keeps the other's lines. Leave `history/line-numbers` in
+place, so the room's new lines number above every line it had.
 
 **File storage.** When history is enabled, the server refuses to start for a room file or a
 directory larger than the server could have written, an unexpected entry, or a corrupt complete row. Startup removes an
