@@ -309,3 +309,135 @@ async fn a_held_back_end_of_the_answer_that_fails_in_the_close_ends_the_turn_los
 		Progress::Closed(Ending::Lost)
 	);
 }
+
+/// The calls the stand-in at `session` took, as each call's name, base, and
+/// text.
+#[cfg(feature = "test-support")]
+fn taken(session: &std::path::Path) -> Vec<(String, u64, String)> {
+	std::fs::read_to_string(session.join("calls.jsonl"))
+		.unwrap()
+		.lines()
+		.map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+		.map(|call| {
+			(
+				call["call"].as_str().unwrap().to_owned(),
+				call["base"].as_u64().unwrap(),
+				call["text"].as_str().unwrap_or_default().to_owned(),
+			)
+		})
+		.collect()
+}
+
+/// The transcript the stand-in at `session` holds as object `object`.
+#[cfg(feature = "test-support")]
+fn hosted_transcript(session: &std::path::Path, object: u64) -> Transcript {
+	serde_json::from_slice(&std::fs::read(session.join(format!("hosted-{object}.json"))).unwrap()).unwrap()
+}
+
+/// A feed that sent a tool use still running, whose next change fails.
+#[cfg(feature = "test-support")]
+async fn running_tool(root: &Scratch) -> (Feed, crate::bot::rooms::files::Files, std::path::PathBuf) {
+	use crate::bot::harness::{Act, Tool};
+	let (feed, files, session) = hosted_feed(root).await;
+	feed.step(Step::of(Act::Begin {
+		key: "t".into(),
+		tool: Tool::Other {
+			name: "probe".into(),
+			input: "{}".into(),
+		},
+	}));
+	assert!(feed.flush(&files).await, "the tool use went");
+	std::fs::write(session.join("change-faults"), "unreachable\n").unwrap();
+	(feed, files, session)
+}
+
+/// The close settles a step still running before it closes the turn, and a
+/// session that refuses that settle ends the turn lost.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_settle_that_fails_in_the_close_ends_the_turn_lost() {
+	let root = Scratch::create("bot-feed-close-settle-fails");
+	let (feed, files, session) = running_tool(&root).await;
+	feed.close(&files).await;
+	assert_eq!(
+		turns_transcript(&session).head().progress,
+		Progress::Closed(Ending::Lost)
+	);
+}
+
+/// A subagent still running when the turn closes closes with it, and a
+/// session that refuses that close ends the turn lost and the subagent's
+/// transcript lost too.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_subagents_close_that_fails_ends_the_turn_lost() {
+	use crate::bot::harness::{Act, Tool};
+	let root = Scratch::create("bot-feed-close-subagent-close-fails");
+	let (feed, files, session) = hosted_feed(&root).await;
+	feed.step(Step::of(Act::Begin {
+		key: "a".into(),
+		tool: Tool::Agent {
+			name: Some("scout".into()),
+			summary: Some("Find the loop".into()),
+			task: "Find the retry loop.".into(),
+			steps_named: true,
+		},
+	}));
+	assert!(feed.flush(&files).await, "the subagent opened");
+	std::fs::write(session.join("change-faults"), "unreachable\n").unwrap();
+	feed.close(&files).await;
+	assert_eq!(
+		turns_transcript(&session).head().progress,
+		Progress::Closed(Ending::Lost)
+	);
+	assert_eq!(
+		hosted_transcript(&session, 2).head().progress,
+		Progress::Closed(Ending::Lost),
+		"the lost close reached the subagent"
+	);
+}
+
+/// A turn's own close that the session refuses is followed by one close as
+/// lost.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_turns_close_that_fails_is_followed_by_a_lost_close() {
+	use crate::bot::harness::Act;
+	let root = Scratch::create("bot-feed-close-own-close-fails");
+	let (feed, files, session) = hosted_feed(&root).await;
+	feed.step(Step::of(Act::Prose("the answer".into())));
+	assert!(feed.flush(&files).await, "the answer went");
+	std::fs::write(session.join("change-faults"), "unreachable\n").unwrap();
+	feed.close(&files).await;
+	assert_eq!(
+		turns_transcript(&session).head().progress,
+		Progress::Closed(Ending::Lost)
+	);
+	let closes: Vec<String> = taken(&session)
+		.into_iter()
+		.filter(|(call, base, _)| call == "change" && *base == 1)
+		.map(|(_, _, text)| text)
+		.skip(1)
+		.collect();
+	assert_eq!(
+		closes,
+		[r#"{"progress":{"closed":"done"}}"#, r#"{"progress":{"closed":"lost"}}"#]
+	);
+}
+
+/// A feed closes once: a second close sends nothing, whatever the first
+/// left unsent.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_second_close_sends_nothing() {
+	let root = Scratch::create("bot-feed-close-twice");
+	let (feed, files, session) = running_tool(&root).await;
+	feed.close(&files).await;
+	let calls = taken(&session).len();
+	feed.close(&files).await;
+	assert_eq!(taken(&session).len(), calls);
+	assert_eq!(
+		turns_transcript(&session).head().progress,
+		Progress::Closed(Ending::Lost)
+	);
+}
