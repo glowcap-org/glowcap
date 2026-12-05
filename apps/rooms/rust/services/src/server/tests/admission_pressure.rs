@@ -1,4 +1,4 @@
-//! Native connection-cap fan-out with one active reader and bounded slow inboxes.
+//! Host connection-cap fan-out with one active reader and bounded slow inboxes.
 use super::*;
 use rooms_glowcap::client::room::Room;
 use rooms_testing::scratch::Scratch;
