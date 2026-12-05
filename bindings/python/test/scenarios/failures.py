@@ -364,23 +364,49 @@ async def _iroh_cancel_failure_never_skips_cleanup() -> None:
         assert isinstance(dial.exception(), GlowcapError), "a failed cancel left a dial unsettled"
     assert loop.failure is refusal, "the failed cancel did not become the loop failure"
 
-    # Cancelling a dial: the caller still sees its cancellation, and the loop
-    # closes with the cancel's own failure.
-    netlayer = Netlayer()
-    loop = _IrohLoop(netlayer)
-    connection = Connection()
-    loop.register(connection)
-    task = asyncio.ensure_future(loop.dial("node", ""))
-    await asyncio.sleep(0)
-    task.cancel()
+    # Cancelling a dial through its only caller: the failed cancel replaces the
+    # cancellation, because the caller has no other way to see it, and the
+    # netlayer is still closed.
+    import os
+
+    from glowcap import _iroh_async
+
+    read_end, write_end = os.pipe()
+
+    class DialNetlayer(Netlayer):
+        closed = False
+
+        last = None
+
+        @classmethod
+        async def open(cls, _config):
+            cls.last = cls()
+            return cls.last
+
+        def readiness_fd(self):
+            return read_end
+
+        async def close(self):
+            self.closed = True
+
+    original = _iroh_async.IrohNetlayer
+    _iroh_async.IrohNetlayer = DialNetlayer
     try:
-        await task
-    except asyncio.CancelledError:
-        pass
-    else:
-        raise AssertionError("a failed cancel replaced the dial's cancellation")
-    assert connection.closed, "a failed cancel skipped closing the loop"
-    assert loop.failure is refusal, "the failed cancel did not become the loop failure"
+        task = asyncio.ensure_future(_iroh_async._open_byte_channel("node", "", 0))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            raise AssertionError("a failed cancel was lost behind the dial's cancellation") from None
+        except RuntimeError as observed:
+            assert observed is refusal, "the dial raised something other than the cancel's failure"
+    finally:
+        _iroh_async.IrohNetlayer = original
+        os.close(read_end)
+        os.close(write_end)
+    assert DialNetlayer.last.cancelled == [1], DialNetlayer.last.cancelled
+    assert DialNetlayer.last.closed, "a failed cancel left the netlayer open"
 
 
 async def _local_tell_failure_belongs_to_host() -> None:

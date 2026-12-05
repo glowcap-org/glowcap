@@ -115,13 +115,8 @@ class _IrohLoop:
         try:
             return await fut
         except asyncio.CancelledError:
-            try:
-                self._netlayer.cancel_connect(request_id)
-            except BaseException as error:
-                # The caller still sees its cancellation. The endpoint that
-                # refused the cancel is unusable, so the loop closes with the
-                # cancel's own failure for its owner to read.
-                self.close(error)
+            # A failed cancel replaces the cancellation: it is the caller's only way to see it.
+            self._netlayer.cancel_connect(request_id)
             raise
 
     def unregister(self, conn: IrohConnection) -> None:
