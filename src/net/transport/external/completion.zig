@@ -382,6 +382,12 @@ pub fn CompletionBackend(comptime Platform: type) type {
         }
 
         /// Release a handle the loop no longer waits on.
+        /// An owned row's pending operations go with it.
+        pub fn closeCompletesArmed(self: *const Self, fd: Fd) bool {
+            if (!Namespace.ownsFd(fd)) return self.platform.closeCompletesArmed(fd);
+            return false;
+        }
+
         pub fn closeFd(self: *Self, fd: Fd) void {
             if (!Namespace.ownsFd(fd)) return self.platform.closeFd(fd);
             if (fd == listen_fd) return Listening.release(self);

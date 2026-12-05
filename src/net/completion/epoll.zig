@@ -602,6 +602,12 @@ pub const Backend = struct {
         return self.pending.contains(fd);
     }
 
+    /// False: `closeFd` drops the pending row, so its operations complete
+    /// nowhere.
+    pub fn closeCompletesArmed(_: *const Backend, _: Fd) bool {
+        return false;
+    }
+
     /// Close a descriptor the loop never submitted a close for. Its pending
     /// row goes with it: no completion will ever settle those operations,
     /// and a reused descriptor number must start from an idle row.

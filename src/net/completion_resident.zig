@@ -240,6 +240,11 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
         /// Listen-ready waits the backend still owes.
         listen_waits: usize = 0,
         failure: ?anyerror = null,
+        /// A refused close whose descriptor took armed operations with it:
+        /// they complete nowhere, so the row counting them never retires and
+        /// `closeAndDrain` returns this cause at once instead of waiting out
+        /// its bound. The first cause wins.
+        stranded: ?anyerror = null,
         /// Armed accepts. Each holds one `records` seat and one `accepted`
         /// slot reserved before the submit, so its completion cannot fail to
         /// record. `accept_seats` and `close_seats` together are the seats

@@ -34,6 +34,10 @@
 //!   * `listenerAddress(self, fd)`: the address of the listener on `fd`.
 //!   * `listenerPort(address)`: the port of an address, or null when it has none.
 //!   * `closeFd(self, fd)`: close a handle directly.
+//!   * `closeCompletesArmed(self, fd)`: whether operations still armed on `fd`
+//!     complete after `closeFd(fd)`. True only where an operation holds the
+//!     handle past the descriptor's close; false where they go with it and
+//!     complete nowhere.
 //!   * `submitAccept(self, user_data, listen_fd)`: success reports the accepted
 //!     handle in `Completion.accepted_fd`, or in `result` for an ordinary
 //!     non-negative OS handle. Failure reports a negative result and no handle.
@@ -300,6 +304,7 @@ pub fn validateBackend(comptime Backend: type) void {
         "listenerAddress",
         "listenerPort",
         "closeFd",
+        "closeCompletesArmed",
         "startDial",
         "shutdownFd",
         "wireFraming",

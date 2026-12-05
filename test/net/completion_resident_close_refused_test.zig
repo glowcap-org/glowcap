@@ -1,41 +1,174 @@
-//! The completion resident's drain over the epoll backend when that backend
-//! refuses a close submission. Its close then drops the armed operations with
-//! the descriptor, so the row they counted can never retire: the drain holds
-//! to its bound and the resident latches the refusal for its owner. The
-//! refusal is the backend's own allocator refusing to reserve the close's
-//! completions.
+//! The completion resident when the backend refuses a close submission. The
+//! descriptor then closes at once, and the backend says whether the
+//! operations still armed on it complete (`closeCompletesArmed`). On epoll
+//! they go with the descriptor, so the row counting them never retires: the
+//! resident latches the cause, and its drain returns that cause at once
+//! instead of waiting out its bound. On io_uring a ring receive holds its
+//! socket past the close and completes, so the drain settles and nothing is
+//! reported.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
 const net = glowcap.net;
+const external = net.external_completion;
 const linux = std.os.linux;
 
-const Backend = net.epoll_white_box.TestBackend;
-const Resident = net.completion_resident.Resident(Backend, net.tcp.CompletionPolicy(Backend));
+const Epoll = net.epoll_white_box.TestBackend;
+const EpollResident = net.completion_resident.Resident(Epoll, net.tcp.CompletionPolicy(Epoll));
 
-test "close refused: a drain whose close the backend refuses latches the cause of the stranded receive" {
-    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-    var resident = try Resident.init(std.testing.allocator, try Backend.init(failing.allocator(), 64, 8, 4096), .{});
+const HeldPlatform = @import("../support/held_platform.zig").HeldPlatform;
+const Held = external.CompletionBackend(HeldPlatform);
+const HeldResident = net.completion_resident.Resident(Held, external.ResidentPolicy(Held, external.PlatformRefused(HeldPlatform)));
+
+/// A bound the drain would spend in full if it waited on a stranded row.
+const drain_bound_ms = 5_000;
+
+const EpollRig = struct {
+    failing: std.testing.FailingAllocator,
+    resident: EpollResident,
+
+    fn init(self: *EpollRig) !void {
+        self.failing = .init(std.testing.allocator, .{});
+        self.resident = try EpollResident.init(std.testing.allocator, try Epoll.init(self.failing.allocator(), 64, 8, 4096), .{});
+    }
+
+    fn refuseNext(self: *EpollRig) void {
+        self.failing.fail_index = self.failing.alloc_index;
+    }
+
+    /// Expect the drain to return the refusal at once, then release the rig:
+    /// the operation the backend dropped never completes, so the test clears
+    /// the count it holds.
+    fn expectStranded(self: *EpollRig, inflight: *u8) !void {
+        const started = std.Io.Clock.now(.real, std.testing.io);
+        try std.testing.expectError(error.OutOfMemory, self.resident.closeAndDrain(drain_bound_ms));
+        const elapsed = started.durationTo(std.Io.Clock.now(.real, std.testing.io));
+        try std.testing.expect(elapsed.nanoseconds < std.Io.Duration.fromSeconds(1).nanoseconds);
+        try std.testing.expect(self.failing.has_induced_failure);
+        try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), self.resident.failure);
+        try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), self.resident.stranded);
+
+        self.failing.fail_index = std.math.maxInt(usize);
+        inflight.* = 0;
+        try self.resident.closeAndDrain(20);
+        self.resident.deinit();
+    }
+};
+
+fn socketPair() ![2]i32 {
     var fds: [2]i32 = undefined;
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.NONBLOCK | linux.SOCK.CLOEXEC, 0, &fds)));
+    return fds;
+}
+
+test "close refused: the drain returns the cause of a receive epoll dropped with the descriptor" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var rig: EpollRig = undefined;
+    try rig.init();
+    const fds = try socketPair();
+    defer _ = linux.close(fds[1]);
+
+    const id = try rig.resident.adopt(fds[0]);
+    rig.resident.resident().beforeWait(.park);
+    const row = rig.resident.conns.getPtr(id).?;
+    try std.testing.expectEqual(@as(u8, 1), row.inflight);
+
+    rig.refuseNext();
+    try rig.expectStranded(&row.inflight);
+}
+
+test "close refused: a connection close that epoll strands fails, and the drain returns its cause" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var rig: EpollRig = undefined;
+    try rig.init();
+    const fds = try socketPair();
+    defer _ = linux.close(fds[1]);
+
+    const id = try rig.resident.adopt(fds[0]);
+    const resident = rig.resident.resident();
+    resident.beforeWait(.park);
+    const row = rig.resident.conns.getPtr(id).?;
+    try std.testing.expectEqual(@as(u8, 1), row.inflight);
+
+    rig.refuseNext();
+    switch (resident.vtable.conn_close(resident.ctx, id, .no_wait)) {
+        .failed => |report| try std.testing.expectEqual(error.OutOfMemory, report.chain.cause),
+        else => return error.TestExpectedFailure,
+    }
+    try rig.expectStranded(&row.inflight);
+}
+
+/// A loopback listener whose accept queue is full: with a backlog of zero
+/// the kernel queues one connection and drops every later handshake, so a
+/// dial to it stays connecting.
+const FullListener = struct {
+    listener: i32,
+    filler: i32,
+    port: u16,
+
+    fn open() !FullListener {
+        const listener: i32 = @intCast(linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0));
+        errdefer _ = linux.close(listener);
+        var address: linux.sockaddr.in = .{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f000001) };
+        var len: linux.socklen_t = @sizeOf(linux.sockaddr.in);
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.bind(listener, @ptrCast(&address), len)));
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.listen(listener, 0)));
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.getsockname(listener, @ptrCast(&address), &len)));
+
+        const filler: i32 = @intCast(linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.NONBLOCK | linux.SOCK.CLOEXEC, 0));
+        errdefer _ = linux.close(filler);
+        _ = linux.connect(filler, @ptrCast(&address), len); // tolerant: the poll below reads the outcome
+        var poll_fds = [_]linux.pollfd{.{ .fd = filler, .events = linux.POLL.OUT, .revents = 0 }};
+        if (linux.poll(&poll_fds, 1, 2_000) != 1) return error.FillerNeverConnected;
+        return .{ .listener = listener, .filler = filler, .port = std.mem.bigToNative(u16, address.port) };
+    }
+
+    fn close(self: FullListener) void {
+        _ = linux.close(self.filler);
+        _ = linux.close(self.listener);
+    }
+};
+
+test "close refused: the drain returns the cause of a connect epoll dropped with the descriptor" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    const full = try FullListener.open();
+    defer full.close();
+    var rig: EpollRig = undefined;
+    try rig.init();
+
+    var designator_buf: [32]u8 = undefined;
+    const designator = try std.fmt.bufPrint(&designator_buf, "127.0.0.1:{d}", .{full.port});
+    const resident = rig.resident.resident();
+    const request_id = 7;
+    try std.testing.expect(resident.vtable.dial.?.start_connect(resident.ctx, request_id, .hintless("tcp", designator), .{}, .application) == .admitted);
+    const dial = rig.resident.dials.getPtr(request_id).?;
+    try std.testing.expect(dial.state == .connecting);
+    try std.testing.expectEqual(@as(u8, 1), dial.inflight);
+
+    rig.refuseNext();
+    try rig.expectStranded(&dial.inflight);
+}
+
+test "close refused: a receive io_uring still completes settles the drain with no failure" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var resident = try HeldResident.init(std.testing.allocator, try Held.initWithPlatform(std.testing.allocator, .{ .providers = &.{} }, try HeldPlatform.init(std.testing.allocator), 16, 256), .{});
+    var released = false;
+    defer if (!released) resident.deinit();
+    const fds = try socketPair();
     defer _ = linux.close(fds[1]);
 
     const id = try resident.adopt(fds[0]);
+    if (!resident.backend.closeCompletesArmed(fds[0])) return error.SkipZigTest; // the epoll fallback
     resident.resident().beforeWait(.park);
-    const row = resident.conns.getPtr(id).?;
-    try std.testing.expectEqual(@as(u8, 1), row.inflight);
+    try std.testing.expectEqual(@as(u8, 1), resident.conns.getPtr(id).?.inflight);
 
-    failing.fail_index = failing.alloc_index;
-    try std.testing.expectError(error.TimedOut, resident.closeAndDrain(20));
-    try std.testing.expect(failing.has_induced_failure);
-    try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), resident.failure);
-
-    // The receive the backend dropped never completes. Release the rig.
-    failing.fail_index = std.math.maxInt(usize);
-    row.inflight = 0;
-    try resident.closeAndDrain(20);
+    resident.backend.platform.refuse_close = true;
+    try resident.closeAndDrain(drain_bound_ms);
+    try std.testing.expect(!resident.backend.platform.refuse_close);
+    try std.testing.expectEqual(@as(?anyerror, null), resident.failure);
+    try std.testing.expectEqual(@as(?anyerror, null), resident.stranded);
+    released = true;
     resident.deinit();
 }

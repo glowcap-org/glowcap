@@ -39,6 +39,7 @@ const FanInBackend = struct {
     pub const listenerAddress = shared.listenerAddress;
     pub const listenerPort = shared.listenerPort;
     pub const closeFd = shared.closeFd;
+    pub const closeCompletesArmed = shared.closeCompletesArmed;
     pub const ConnectTarget = shared.ConnectTarget;
     pub const startDial = shared.startDial;
     pub const shutdownFd = shared.shutdownFd;

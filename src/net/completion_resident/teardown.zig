@@ -149,13 +149,19 @@ pub fn Machine(comptime Self: type) type {
         }
 
         /// The backend refused a close submission, so the descriptor closes
-        /// here. On a backend whose close drops the armed operations with it
-        /// (epoll), they complete nowhere, and a row still counting them can
-        /// never retire. The resident is the smallest scope that can report
-        /// that, and its owner retires it.
+        /// here. Where its armed operations still complete
+        /// (`closeCompletesArmed`: io_uring's ring operations), the drain
+        /// retires them as before and nothing is reported. Where they go with
+        /// the descriptor (every other backend), a row still counting them
+        /// never retires: the resident is the smallest scope that can report
+        /// that, so it latches the cause and marks itself stranded, and its
+        /// owner keeps it allocated.
         fn closeRefused(self: *Self, fd: Self.Fd, inflight: u8, err: anyerror) void {
+            const completes = self.backend.closeCompletesArmed(fd);
             self.backend.closeFd(fd);
-            if (inflight != 0) Completions.latch(self, err);
+            if (inflight == 0 or completes) return;
+            Completions.latch(self, err);
+            if (self.stranded == null) self.stranded = err;
         }
 
         /// A write failure the close was first to see: one that arose after
@@ -193,11 +199,17 @@ pub fn Machine(comptime Self: type) type {
             return self.backend.claimClose(fd);
         }
 
+        /// Close everything still open and wait, up to `timeout_ms` of quiet
+        /// polls, for the backend to retire every owed operation. A stranded
+        /// resident returns its cause at once: nothing it waits on can come.
+        /// On any error the resident still lends its staging, so its owner
+        /// keeps it allocated.
         pub fn closeAndDrain(self: *Self, timeout_ms: u32) !void {
             try closeOpen(self);
             var out: [64]completion.Completion = undefined;
             var waited_ms: u32 = 0;
             while (owesCompletions(self)) {
+                if (self.stranded) |err| return err;
                 if (waited_ms >= timeout_ms) return error.TimedOut;
                 const n = try self.backend.poll(&out, 10);
                 if (n == 0) waited_ms += 10;
@@ -239,8 +251,6 @@ pub fn Machine(comptime Self: type) type {
                 if (self.backend.submitClose(userData(.close, entry.key_ptr.*), conn.fd)) {
                     conn.inflight += 1;
                 } else |err| {
-                    // Operations still owed then hold the drain to its
-                    // bound, with the cause latched.
                     closeRefused(self, conn.fd, conn.inflight, err);
                 }
             }
@@ -256,8 +266,6 @@ pub fn Machine(comptime Self: type) type {
                         if (self.backend.submitClose(userData(.dial_close, entry.key_ptr.*), dial.fd)) {
                             dial.inflight += 1;
                         } else |err| {
-                            // As for a connection: a queued connect the
-                            // backend dropped with the descriptor never retires.
                             closeRefused(self, dial.fd, dial.inflight, err);
                         }
                     },

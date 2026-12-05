@@ -620,6 +620,13 @@ pub const Backend = struct {
         return address.port;
     }
 
+    /// A ring operation holds its socket past the close and completes after
+    /// `shutdownFd`. The inner epoll backend's operations go with the
+    /// descriptor.
+    pub fn closeCompletesArmed(self: *const Backend, fd: Fd) bool {
+        return !self.tracked(fd);
+    }
+
     pub fn closeFd(self: *Backend, fd: Fd) void {
         if (self.tracked(fd)) return self.inner.?.closeFd(fd); // an operation forgotten here completes nowhere
         _ = linux.close(fd);
