@@ -755,7 +755,9 @@ int32_t glowcap_host_unpublish(GlowcapHost *host, const uint8_t *name, size_t na
    random bytes (the embedder owns the entropy boundary, as for gift ids). The minted
    swiss is written into out_swiss (swiss_cap of at least GLOWCAP_HOST_DURABLE_SWISS_LEN, or
    BUFFER_TOO_SMALL and nothing published) and the written length is returned.
-   ctx/free follow glowcap_host_publish's ownership exactly. The core stores no
+   ctx/free follow glowcap_host_publish's ownership exactly: null-pointer
+   and reentry refusals leave ctx yours; after admission free runs exactly once,
+   including on the entropy-length and BUFFER_TOO_SMALL refusals. The core stores no
    registry across processes: preserve the entropy and republish the actor with
    the same bytes at startup to reproduce the sturdyref; losing either makes the
    old name miss, fail-closed. */

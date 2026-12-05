@@ -161,7 +161,9 @@ pub fn glowcap_host_publish(
 /// is written into `out_swiss`. `swiss_cap` must be at least
 /// GLOWCAP_HOST_DURABLE_SWISS_LEN or the call refuses BUFFER_TOO_SMALL and
 /// publishes nothing. Returns the written length. `ctx`/`free` follow
-/// `glowcap_host_publish`'s ownership exactly.
+/// `glowcap_host_publish`'s ownership exactly: null-pointer and reentry
+/// refusals leave `ctx` with the caller. After admission `free` runs exactly
+/// once, including on the entropy-length and BUFFER_TOO_SMALL refusals.
 pub fn glowcap_host_publish_durable(
     host: ?*c.GlowcapHost,
     entropy: ?[*]const u8,
