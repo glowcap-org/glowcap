@@ -3,7 +3,8 @@
 // its own, so neither draws the press until that loads, and the composer's
 // send stands meanwhile. Both read one attempt, so a press in either shows as
 // waiting in both, and a refusal says why in both: the banner and the
-// composer's status line.
+// composer's status line. A room's join pressed in the composer's send slot
+// stays there, busy, until the join has run.
 import "./support/match_media.ts";
 import { createElement as h, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -170,4 +171,31 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 	} finally {
 		shown.close();
 	}
+});
+
+Deno.test("a room's join pressed in the composer stays there, busy, until the join has run", async () => {
+	const { followStartedJoin, joinPressShown, JoinPress } = await import("../web/ui/panes/ComposerReconnect.tsx");
+	const { composerJoining } = await import("../lib/text/controls.ts");
+	// A join this composer did not start waits for its progress to show.
+	assert(!joinPressShown(true, false, false), "a join started elsewhere does not flash a press");
+	assert(joinPressShown(true, false, true), "a join pressed here keeps its press");
+	// The press is held until its join is seen to run and to end.
+	const pressed = { room: "#general", seen: false };
+	assertEquals(followStartedJoin(pressed, "#general", false), pressed);
+	const running = followStartedJoin(pressed, "#general", true);
+	assertEquals(running, { room: "#general", seen: true });
+	assertEquals(followStartedJoin(running, "#general", false), null);
+	assertEquals(followStartedJoin(pressed, "#other", true), null, "another room's join was not pressed here");
+	const field = { current: null };
+	const html = renderToStaticMarkup(
+		h(JoinPress, {
+			busy: true,
+			disabled: true,
+			started: true,
+			field,
+			onPress: () => {},
+			children: composerJoining,
+		}),
+	);
+	assert(html.includes('id="roomReconnect"') && html.includes("disabled") && html.includes(composerJoining), html);
 });
