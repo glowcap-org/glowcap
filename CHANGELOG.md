@@ -105,6 +105,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- `glowcap install` refusals name the file or directory at fault and the next step, and an empty `HOME` without `--prefix` now says to pass `--prefix`. They used to print only an error name, or nothing.
 - The CLI's `greeter` and `echo` built-ins release each capability a call hands them. A listener no longer keeps every capability a partner sends them alive until the session ends.
 - `glowcap ocapn listen` refuses `--bind` with `--rendezvous`, and `--rendezvous-relay` without `--rendezvous`, instead of ignoring one of the flags.
 - `glowcap ocapn listen --publish` with a name it cannot publish now exits 2 before it binds, instead of printing a locator and failing when a partner connects.

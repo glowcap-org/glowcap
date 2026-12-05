@@ -8,6 +8,7 @@ pub const signals = @import("operability/signals.zig");
 pub const state_lock = @import("operability/state_lock.zig");
 pub const xdg = @import("operability/xdg.zig");
 pub const installation = @import("operability/installation.zig");
+pub const product_install = @import("installation/mod.zig");
 pub const identity = @import("operability/identity.zig");
 pub const log = @import("operability/log.zig");
 pub const mcp = @import("mcp/mod.zig");
