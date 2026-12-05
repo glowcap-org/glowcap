@@ -3,7 +3,10 @@
 //! A failed persistence effect ends the server: later effects cannot safely
 //! continue from storage whose outcome no longer matches the live index.
 use super::error::Error;
-use rooms_application::server::history::Persist;
+use rooms_application::server::{
+	history::{Persist, file_name},
+	rooms::RoomKey,
+};
 use tokio::sync::{mpsc, oneshot};
 mod file;
 pub(super) use file::{Backend, open};
@@ -63,6 +66,17 @@ pub(super) fn reserve_worker(state: &super::state::State) -> Result<Reserved, St
 			})
 		})
 		.transpose()
+}
+
+/// Whether `directory` holds a kept file for `room`, found from its key alone.
+/// Only Forget asks, while retention is off and no index holds the room.
+pub(super) fn kept_file(directory: &std::path::Path, room: &RoomKey) -> Result<bool, String> {
+	let path = directory.join(file_name(room.as_str()));
+	match std::fs::symlink_metadata(&path) {
+		Ok(_) => Ok(true),
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+		Err(error) => Err(format!("cannot read room history file {}: {error}", path.display())),
+	}
 }
 
 /// The room authority writer supplies the slot and holds the room closed

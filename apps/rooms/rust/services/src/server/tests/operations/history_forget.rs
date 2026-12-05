@@ -186,42 +186,53 @@ async fn startup_finishes_a_committed_forget_before_or_after_unlink() {
 
 #[tokio::test]
 async fn forget_reaches_rooms_only_history_holds_after_a_factory_reset() {
-	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
-		let root = Scratch::create("forget-after-reset");
-		let key = RecoveryKey::from_entropy([47; 16]);
-		let public = root.join("history").join(file_name("#garden"));
-		let private = room_history(&root, &key);
-		let peer = Peer::start(&root, true).await;
-		let (garden, _garden_messages) = peer.seat(peer.directory.open("Garden").await.unwrap()).await;
-		assert!(garden.say("garden's kept line").await.unwrap().is_some());
-		let (shed, _shed_messages) = peer
-			.seat(peer.directory.open_private("Shed", &key).await.unwrap())
-			.await;
-		assert!(shed.say("shed's kept line").await.unwrap().is_some());
-		drop((garden, shed));
-		peer.reset().await;
-		peer.stop().await;
-		assert!(public.is_file() && private.is_file(), "a factory reset keeps history");
+	rooms_testing::local_set::run_within(Duration::from_secs(60), async {
+		// With history off, only the kept file still remembers the room.
+		for keep in [true, false] {
+			let root = Scratch::create("forget-after-reset");
+			let key = RecoveryKey::from_entropy([47; 16]);
+			let public = root.join("history").join(file_name("#garden"));
+			let private = room_history(&root, &key);
+			let peer = Peer::start(&root, true).await;
+			let (garden, _garden_messages) = peer.seat(peer.directory.open("Garden").await.unwrap()).await;
+			assert!(garden.say("garden's kept line").await.unwrap().is_some());
+			let (shed, _shed_messages) = peer
+				.seat(peer.directory.open_private("Shed", &key).await.unwrap())
+				.await;
+			assert!(shed.say("shed's kept line").await.unwrap().is_some());
+			drop((garden, shed));
+			peer.reset().await;
+			peer.stop().await;
+			assert!(public.is_file() && private.is_file(), "a factory reset keeps history");
 
-		// After a restart no room is live and the authority names none.
-		let peer = Peer::start(&root, true).await;
-		peer.forget("Garden").await;
-		assert!(!public.exists(), "Forget erased the public room's kept lines");
-		peer.forget(key.as_str()).await;
-		assert!(!private.exists(), "Forget erased the private room's kept lines");
-		assert!(read_document(&root).pending_history_delete.is_none());
-		assert!(
-			peer.forget_refused("Nowhere")
-				.await
-				.contains("This server owns no room named \"Nowhere\"")
-		);
-		// The private room's creator reopens it with none of its old lines.
-		let (shed, _shed_messages) = peer
-			.seat(peer.directory.open_private("Shed", &key).await.unwrap())
-			.await;
-		assert!(shed.history().await.unwrap().is_empty());
-		drop(shed);
-		peer.stop().await;
+			// After a restart no room is live and the authority names none.
+			let peer = Peer::start(&root, keep).await;
+			peer.forget("Garden").await;
+			assert!(!public.exists(), "Forget erased the public room's kept lines");
+			peer.forget(key.as_str()).await;
+			assert!(!private.exists(), "Forget erased the private room's kept lines");
+			assert!(read_document(&root).pending_history_delete.is_none());
+			assert!(
+				peer.forget_refused("Nowhere")
+					.await
+					.contains("This server owns no room named \"Nowhere\"")
+			);
+			assert!(
+				peer.forget_refused("Garden")
+					.await
+					.contains("This server owns no room named \"Garden\""),
+				"an erased file is forgotten once"
+			);
+			peer.stop().await;
+			// The private room's creator reopens it with none of its old lines.
+			let peer = Peer::start(&root, true).await;
+			let (shed, _shed_messages) = peer
+				.seat(peer.directory.open_private("Shed", &key).await.unwrap())
+				.await;
+			assert!(shed.history().await.unwrap().is_empty());
+			drop(shed);
+			peer.stop().await;
+		}
 	})
 	.await;
 }

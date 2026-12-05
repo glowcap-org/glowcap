@@ -295,14 +295,18 @@ fn owned_room(state: &State, asked: &str) -> Result<String, String> {
 
 /// The durable name Forget acts on: an owned room's, or a name whose kept
 /// lines are all this server still holds of it, as a factory reset leaves
-/// them.
+/// them. With retention off, the kept file is all that remembers them.
 fn forgettable_room(state: &State, asked: &str) -> Result<String, String> {
 	owned_room(state, asked).or_else(|refused| {
-		state
-			.rooms
-			.holds_history(&rooms::durable_key(asked))
-			.then(|| asked.to_owned())
-			.ok_or(refused)
+		if asked.chars().count() > MAX_DURABLE_ROOM {
+			return Err(refused);
+		}
+		let key = rooms::durable_key(asked);
+		let kept = match &state.idle_history {
+			Some(directory) => history::kept_file(directory, &key)?,
+			None => state.rooms.holds_history(&key),
+		};
+		kept.then(|| asked.to_owned()).ok_or(refused)
 	})
 }
 
