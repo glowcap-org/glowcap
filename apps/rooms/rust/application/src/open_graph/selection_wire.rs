@@ -5,7 +5,7 @@ use alloc::{string::String, vec::Vec};
 use core::fmt;
 use serde::de::{self, Deserialize, DeserializeSeed, Deserializer, SeqAccess, Visitor};
 
-pub(crate) const MAX_ENCODED_BYTES: usize = 2 + MAX_PREVIEWS * (6 * MAX_URL_BYTES + 3);
+pub const MAX_ENCODED_BYTES: usize = 2 + MAX_PREVIEWS * (6 * MAX_URL_BYTES + 3);
 
 struct Url;
 impl Visitor<'_> for Url {

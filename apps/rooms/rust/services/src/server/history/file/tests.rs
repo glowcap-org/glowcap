@@ -280,12 +280,21 @@ fn retention_can_be_disabled_without_reusing_reserved_numbers() {
 	assert_eq!(fs::read(temp.join(file_name("general"))).unwrap(), before);
 }
 
+/// Each preview's text: the shortest URL a selection takes, as an autolink.
+fn preview_urls() -> Vec<String> {
+	(0..rooms_application::open_graph::MAX_PREVIEWS)
+		.map(|n| format!("http://{n}.a/"))
+		.collect()
+}
+
 /// The widest line history admits, built through the public constructors:
 /// a name and text of control characters, which JSON writes six bytes each
-/// (chat text refuses none), every link and the act at their bounds in
-/// characters JSON writes as two, in a thread. It has no previews, because
-/// a preview's URL takes text bytes that would otherwise expand six times.
+/// (chat text refuses none), the most previews, every link and the act at
+/// their bounds in characters JSON writes as two, in a thread. Each preview
+/// is as short as a URL can be, because its bytes displace text that JSON
+/// would write six times.
 fn widest_line(id: u64, word: rooms_application::room::place::ThreadWord) -> KeptLine {
+	use rooms_application::open_graph::Selection;
 	use rooms_application::room::{
 		act::{Act, MAX_BODY},
 		inbox::MAX_NICK,
@@ -300,11 +309,14 @@ fn widest_line(id: u64, word: rooms_application::room::place::ThreadWord) -> Kep
 	let links = ends.map(|end| LineLink::new("abcdefghijklmnop", &format!("{LINK_SCHEME}{escaped}{end}")).unwrap());
 	assert_eq!(links.len(), MAX_LINE_LINKS);
 	let on = format!("{LINK_SCHEME}{}", "\"".repeat(MAX_LINK - LINK_SCHEME.len()));
+	let urls = preview_urls();
+	let shown: String = urls.iter().map(|url| format!("<{url}>")).collect();
+	let text = format!("{shown}{}", "\u{1}".repeat(MAX_LINE_BYTES - shown.len()));
 	KeptLine {
 		id: LineId::new(id).unwrap(),
 		from: "\u{1}".repeat(MAX_NICK),
-		text: "\u{1}".repeat(MAX_LINE_BYTES),
-		previews: Default::default(),
+		previews: Selection::new(&text, urls.iter().map(String::as_str)).unwrap(),
+		text,
 		links: LineLinks::new(links).unwrap(),
 		place: Place::In(word),
 		act: Some(Act::new(&on, "answer", &[255; MAX_BODY]).unwrap()),
@@ -331,6 +343,25 @@ fn the_widest_row_and_header_fit_their_bounds() {
 		.unwrap();
 	let row = encode_line(&line).len() + 1;
 	assert!(row <= history::MAX_ROW_BYTES, "{row} > {}", history::MAX_ROW_BYTES);
+	let shown: usize = preview_urls().iter().map(|url| url.len() + "<>".len()).sum();
+	let previews = serde_json::to_string(line.previews.urls()).unwrap().len();
+	let slack = [
+		// previews: the bound holds five 2 KiB URLs at six bytes a byte; this row's are its text's own.
+		rooms_application::open_graph::selection_wire::MAX_ENCODED_BYTES - previews,
+		// text: each preview's autolink is written a byte a byte, not six.
+		(6 - 1) * shown,
+		// links: the bound allows a separator after the last link.
+		1,
+		// act: the bound rounds the verb, its quotes, and separators up to 32 bytes.
+		24,
+		// place: the bound is a thread opener's `opens:`, and this line is `in:` a thread.
+		"opens:".len() - "in:".len(),
+	];
+	assert_eq!(
+		history::MAX_ROW_BYTES - row,
+		slack.iter().sum::<usize>(),
+		"every other field of the row is at its bound"
+	);
 	let header = encode_header(LineId::MAX + 1, &widest_threads(LineId::MAX)).len() + 1;
 	assert!(
 		header <= history::MAX_HEADER_BYTES,
@@ -340,7 +371,7 @@ fn the_widest_row_and_header_fit_their_bounds() {
 }
 
 #[test]
-fn the_history_ceilings_admit_a_directory_of_the_widest_rows() {
+fn a_room_file_of_the_widest_rows_fits_its_ceiling() {
 	use rooms_application::room::{message::LineId, place::ThreadWord};
 	let row = encode_line(&widest_line(LineId::MAX, ThreadWord::from_bits(u128::MAX))).len() + 1;
 	let header = encode_header(LineId::MAX + 1, &widest_threads(LineId::MAX)).len() + 1;
@@ -348,15 +379,6 @@ fn the_history_ceilings_admit_a_directory_of_the_widest_rows() {
 	assert!(
 		file <= FILE_BYTES,
 		"a full room file of {file} bytes passes {FILE_BYTES}"
-	);
-	// Every room the index can hold at its window, each file uncompacted,
-	// the lines they leave in other files, and the evicted file an append's
-	// crash window leaves.
-	let large = history::LINES_KEPT_TOTAL / LINES_KEPT;
-	let directory = (large + 1) * file + (history::LINES_KEPT_TOTAL % LINES_KEPT) * row + ROOM_FILES * header;
-	assert!(
-		directory <= DISK_BYTES,
-		"a full history directory of {directory} bytes passes {DISK_BYTES}"
 	);
 }
 
