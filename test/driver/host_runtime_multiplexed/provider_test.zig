@@ -461,6 +461,35 @@ test "a blocking resident dial is read at adoption, with no readable record" {
     try std.testing.expectEqual(@as(usize, 1), resident.close_calls);
 }
 
+test "a blocking dial whose handshake fails takes back the route its open defaulted" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+
+    var resident = try AcceptOwnershipResident.init();
+    defer resident.deinit();
+    resident.hold_connect = true;
+    resident.connect_succeeds = true;
+    resident.connect_ready_at_start = true;
+    resident.read_result = 0;
+
+    var runtime = try driver.HostRuntime.init(std.testing.allocator, threaded.io(), .{}, .ephemeral, opts);
+    defer runtime.deinit();
+    _ = try runtime.addResident(.{
+        .symbol = AcceptOwnershipResident.transport,
+        .designator_scheme = .address,
+    }, resident.multiplexedResident());
+
+    // Nothing is advertised, so the open retains the dial default. The wire
+    // closes during the handshake, after the open committed.
+    try std.testing.expectError(error.ConnectionClosed, runtime.connectLocator(.{
+        .transport = AcceptOwnershipResident.transport,
+        .designator = "remote.test:1",
+        .hints = model.Hints.emptyFalse(),
+    }, .inherit));
+    try std.testing.expect(runtime.core.advertisedLocator(AcceptOwnershipResident.transport) == null);
+    try std.testing.expect(runtime.core.acceptableLocator() == null);
+}
+
 test "a blocking resident dial hears the refusal its adoption read found" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();

@@ -34,8 +34,8 @@ const SessionOpenObserver = HostRuntime.SessionOpenObserver;
 /// Dial `locator` into an open session: mint the dialed half (the core
 /// registers crossed hellos and encodes the signed hello), bind the
 /// transport wire, and pump the keyed handshake under the handshake
-/// budget. On any failure the wire, the shell, and the hello registration
-/// unwind together.
+/// budget. On any failure the wire, the shell, the hello registration, and
+/// the route the open's dial default added unwind together.
 pub fn connectLocator(
     self: *HostRuntime,
     locator: model.PeerLocator,
@@ -45,7 +45,11 @@ pub fn connectLocator(
     defer self.leaveDriver();
     var admission = try Internal.acquireOpenAdmission(self, .application);
     defer admission.release();
+    // The open takes back its own default when it refuses. A failure after
+    // it commits takes it back through the same baseline.
+    const baseline: driver_core.Host.AdvertisedBaseline = .capture(self.core, locator.transport);
     const session = try self.core.openDialedEnsuringLocator(locator);
+    errdefer baseline.restore(self.core);
     errdefer Internal.abandonFreshSession(self, session);
     try Internal.bindWire(self, session, locator, options);
     try Internal.pumpHandshake(self, session, self.opts.handshake);
