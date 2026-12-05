@@ -313,7 +313,9 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn a_detached_dial_origin_settles_after_the_worker_retires_its_channel() {
+	async fn a_detached_dial_origin_settles_after_its_worker_has_ended() {
+		// A detached `DialOrigin` calls `dial_channel` after its worker ended. This
+		// checks only an error and no panic, not which side reads the close first.
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				tokio::time::timeout(Duration::from_secs(4), async {
