@@ -549,6 +549,7 @@ pub const Node = struct {
     pub const acceptGive = redeem_dial_admission.acceptGive;
     pub const acceptInlineGive = redeem_dial_admission.acceptInlineGive;
     pub const stageDial = dial_staging.stage;
+    pub const PreparedStage = dial_staging.PreparedStage;
     pub const prepareDialLocator = dial_staging.prepareDialLocator;
     pub const prepareExistingDialLocator = dial_staging.prepareExistingDialLocator;
     pub const prepareIdRouteBundle = dial_staging.prepareIdRouteBundle;

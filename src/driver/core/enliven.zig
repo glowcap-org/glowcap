@@ -8,21 +8,17 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const engine = @import("engine");
-const actors = @import("actors");
 
 const host_mod = @import("host.zig");
 const host_action = @import("host/action.zig");
 const host_pump = @import("host/pump.zig");
-const session_directory = @import("sessions/directory.zig");
 const sparse_index = @import("sparse_index.zig");
 const vows_mod = @import("vows.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
-const HostError = host_mod.HostError;
 const PeerProvenance = host_mod.PeerProvenance;
 const fetch_groups = @import("enliven/group.zig");
 const identity = @import("enliven/identity.zig");
@@ -130,7 +126,9 @@ pub fn enlivenSessionUri(self: *Host, session: *HostSession, uri: []const u8) !u
 /// policy is `.checked`. The accepted-address escape hatch stays on the
 /// session-scoped `enlivenWithPolicy`.
 pub fn enlivenSelectOrDial(self: *Host, sturdyref: model.SturdyRef) !u64 {
-    return selectOrDial(self, sturdyref, .action, .application);
+    var decision = try select.prepare(self, self.allocator, sturdyref, .application);
+    defer decision.deinit();
+    return decision.commitAction();
 }
 
 /// An owned observation of checked enlivenment. Its result never enters the
@@ -143,139 +141,17 @@ pub fn enlivenCapability(self: *Host, allocator: std.mem.Allocator, sturdyref: m
 /// Internal shared constructor. Retained admission borrows a live parent only
 /// until the ordinary parked row or session vow owns the committed work.
 pub fn enlivenAdmitted(self: *Host, allocator: std.mem.Allocator, sturdyref: model.SturdyRef, admission: WorkAdmission) !*Enliven {
-    try self.refuseReentry();
-    try admission.check(self);
-    const owned = try allocator.create(Enliven);
-    errdefer allocator.destroy(owned);
-    owned.* = .{ .host = self, .allocator = allocator };
-    _ = try selectOrDial(self, sturdyref, .{ .observed = owned }, admission);
-    return owned;
+    var decision = try select.prepare(self, allocator, sturdyref, admission);
+    defer decision.deinit();
+    return decision.commit();
 }
 
-/// Select a live address channel or a channel that proves the named key.
-/// A proved key can reach the same peer over a different transport.
-/// An opening dial remains relevant when neither is ready.
-pub fn concreteEnlivenSession(self: *Host, peer: model.PeerLocator) HostError!?*HostSession {
-    const dialed = self.dialedSessionFor(peer.transport, peer.designator);
-    if ((try self.designatorScheme(peer.transport)) != .key) return dialed;
-    if (dialed) |session| {
-        const partner = session.served.port.peer;
-        if (session.sessionOpen() and partner.provesDurableKey(peer.designator))
-            return session;
-    }
-    const key = foundation.crypto.PeerKey.fromDesignator(peer.designator) orelse return dialed;
-    if (authenticatedSessionForKey(self, key)) |session| {
-        if (session.sessionOpen()) return session;
-    }
-    return session_directory.authenticatedShadowedDial(self, peer) orelse dialed;
-}
-
-fn selectOrDial(self: *Host, sturdyref: model.SturdyRef, recipient: Recipient, admission: WorkAdmission) !u64 {
-    try self.refuseReentry();
-    try admission.check(self);
-    // Refuse an exhausted id space before staging a dial.
-    _ = try vows_mod.peekVowId(self);
-    const own_key = self.node.publicKey();
-    var prepared = if (std.mem.eql(u8, sturdyref.peer.transport, model.transport.id)) id_route: {
-        if (!hostAcceptsRouteVocabulary(self)) return error.PeerIdentityMismatch;
-        const demanded = engine.Node.validateIdRouteLocator(sturdyref.peer) catch
-            return error.PeerIdentityMismatch;
-        if (std.mem.eql(u8, &demanded.bytes, &own_key.bytes))
-            return @import("publication_lookup.zig").resolveLocal(self, sturdyref.swissnum, recipient, admission);
-        if (authenticatedSessionForKey(self, demanded)) |session|
-            return (try withRecipient(self, session, sturdyref, .{ .session = .checked }, recipient, admission)).vow_id;
-        var bundle = engine.Node.parseIdSturdyrefLocator(self.allocator, sturdyref.peer) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => return error.PeerIdentityMismatch,
-        };
-        var bundle_owned = true;
-        defer if (bundle_owned) bundle.deinit(self.allocator);
-        bundle_owned = false;
-        break :id_route try self.node.prepareIdRouteBundle(bundle);
-    } else concrete: {
-        if ((try self.designatorScheme(sturdyref.peer.transport)) == .key) {
-            const own_designator = own_key.toDesignator();
-            if (std.mem.eql(u8, sturdyref.peer.designator, &own_designator))
-                return @import("publication_lookup.zig").resolveLocal(self, sturdyref.swissnum, recipient, admission);
-        }
-        if (try concreteEnlivenSession(self, sturdyref.peer)) |session| {
-            if (session.sessionOpen())
-                return (try withRecipient(self, session, sturdyref, .selected_exporter, recipient, admission)).vow_id;
-            // A session still handshaking carries nothing yet, and a second
-            // dial to its peer would race it. Whatever already serves the
-            // locator takes the enliven, and nothing is staged without it.
-            var existing = (try self.node.prepareExistingDialLocator(sturdyref.peer)) orelse
-                return error.HandshakeIncomplete;
-            errdefer existing.deinit();
-            switch (existing.view()) {
-                .open => |peer_handle| {
-                    // The old exporter's shell can remain until its owner releases.
-                    const exporter = self.sessions.get(peer_handle) orelse return error.HandshakeIncomplete;
-                    if (exporter.lifecyclePhase() != .active or !exporter.sessionOpen())
-                        return error.HandshakeIncomplete;
-                },
-                .pending => |ticket| if (!session_directory.dialOwnsOpening(self, ticket, sturdyref.peer))
-                    return error.HandshakeIncomplete,
-                .conflict => return error.ConflictingDialPlan,
-                .fresh => unreachable,
-            }
-            break :concrete existing;
-        }
-        break :concrete try self.node.prepareDialLocator(sturdyref.peer);
-    };
-    defer prepared.deinit();
-    const target = prepared.view();
-    switch (target) {
-        .open => |peer_handle| {
-            const session = self.sessions.get(peer_handle) orelse return HostError.SessionCondemned;
-            // A finishing exporter keeps its cache entry until it terminates,
-            // and the next decision dials fresh.
-            if (session.lifecyclePhase() != .active or !session.sessionOpen())
-                return error.HandshakeIncomplete;
-            return (try withRecipient(self, session, sturdyref, .selected_exporter, recipient, admission)).vow_id;
-        },
-        .conflict => return error.ConflictingDialPlan,
-        .pending, .fresh => {
-            // Park under a pre-minted id. The sturdyref stays complete:
-            // route-bundle validation is part of the later peer check, while
-            // the dial's selected concrete path lives in the staged parts.
-            const joins_group = target == .pending and self.pending_enlivens.contains(target.pending);
-            if (!joins_group) try self.pending_enlivens.ensureUnusedCapacity(self.allocator, 1);
-            const node = try self.allocator.create(ParkedEnliven);
-            errdefer self.allocator.destroy(node);
-            const id = try vows_mod.peekVowId(self);
-            if (recipient == .action) try self.pending_enliven_vows.ensureUnusedCapacity(self.allocator, 1);
-            // One completion slot per parked enliven, reserved now, so the
-            // continuation's settle can never fail to land.
-            // This parked enliven's own settle, plus the dial action.
-            try self.reserveActions(2);
-            const peer = try model.clonePeerLocator(self.allocator, sturdyref.peer);
-            errdefer model.freePeerLocator(self.allocator, peer);
-            const swissnum = try self.allocator.dupe(u8, sturdyref.swissnum);
-            errdefer self.allocator.free(swissnum);
-            const ticket = (try prepared.commit()).pending;
-            self.vow_ids.commit(id);
-            node.* = .{
-                .ticket = ticket,
-                .row = .{
-                    .vow_id = id,
-                    .recipient = recipient,
-                    .sturdyref = .{
-                        .peer = peer,
-                        .swissnum = swissnum,
-                    },
-                },
-            };
-            const group = self.pending_enlivens.getOrPutAssumeCapacity(ticket);
-            if (!group.found_existing) group.value_ptr.* = .{};
-            group.value_ptr.waiters.append(&node.link);
-            if (recipient == .action) self.pending_enliven_vows.putAssumeCapacityNoClobber(id, node);
-            self.pending_enliven_count += 1;
-            recipient.park(node);
-            return id;
-        },
-    }
-}
+pub const select = @import("enliven/select.zig");
+pub const Blocked = select.Blocked;
+pub const PreparedEnliven = select.PreparedEnliven;
+pub const prepareEnlivenCapability = select.prepareEnlivenCapability;
+pub const enlivenBlockerCleared = select.enlivenBlockerCleared;
+pub const concreteEnlivenSession = select.concreteEnlivenSession;
 
 /// Parse and select-or-dial a canonical persistent sturdyref URI. Durable
 /// authority is application data rather than a rendering of a session or Host
@@ -436,12 +312,12 @@ pub fn enlivenWithPolicy(
     return withRecipient(self, session, sturdyref, .{ .session = policy }, .action, .application);
 }
 
-const Exporter = union(enum) {
+pub const Exporter = union(enum) {
     session: EnlivenPeerPolicy,
     selected_exporter,
 };
 
-fn withRecipient(self: *Host, session: *HostSession, sturdyref: model.SturdyRef, exporter: Exporter, recipient: Recipient, admission: WorkAdmission) !EnlivenStart {
+pub fn withRecipient(self: *Host, session: *HostSession, sturdyref: model.SturdyRef, exporter: Exporter, recipient: Recipient, admission: WorkAdmission) !EnlivenStart {
     try self.refuseReentry();
     try admission.check(self);
     try self.admitSessionOperation(session);
