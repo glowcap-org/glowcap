@@ -1,6 +1,7 @@
 //! A kept managed-room bootstrap answers its authorities again only while the
 //! record it issued under stands: an operator's manager revocation, room link
-//! revocation, or forget ends it.
+//! revocation, or forget ends it. Before its first answer it has issued
+//! nothing, so it answers as a fresh open by the same recovery key does.
 use super::*;
 use rooms_application::{
 	directory::creation::{self, RecoveryKey},
@@ -25,7 +26,7 @@ async fn scenario() {
 		.await
 		.unwrap();
 	let mut entropy = 50;
-	let mut kept = async |name: &str| {
+	let mut opened = async |name: &str| {
 		entropy += 1;
 		let [visibility, entry, speaking] = RoomPolicy::Open.modes();
 		let key = RecoveryKey::from_entropy([entropy; 16]);
@@ -49,10 +50,26 @@ async fn scenario() {
 		let Some(Argument::Reference(bootstrap)) = pair.into_iter().nth(1) else {
 			panic!("the bootstrap is a capability")
 		};
+		(bootstrap, [Argument::String(key.as_str().into())])
+	};
+	// Asked first after its room was forgotten, a handle has issued nothing
+	// for the forget to end, so it answers as a fresh open's handle does.
+	let (late, id) = opened("Late").await;
+	session.send(&op, "forgetRoom", &id).await.unwrap();
+	let late = session.send(&late, creation::AUTHORITIES, &[]).await.unwrap();
+	let (fresh, _) = opened("Fresh").await;
+	let fresh = session.send(&fresh, creation::AUTHORITIES, &[]).await.unwrap();
+	let shape = |answer: &Argument| match answer {
+		Argument::List(items) => items.len(),
+		other => panic!("authorities are a list, not {other:?}"),
+	};
+	assert_eq!(shape(&late), shape(&fresh));
+	let mut kept = async |name: &str| {
+		let (bootstrap, id) = opened(name).await;
 		let first = session.send(&bootstrap, creation::AUTHORITIES, &[]).await.unwrap();
 		let again = session.send(&bootstrap, creation::AUTHORITIES, &[]).await.unwrap();
 		assert_eq!(first, again, "an unchanged record answers the same authorities");
-		(bootstrap, [Argument::String(key.as_str().into())])
+		(bootstrap, id)
 	};
 	let mut answers = Vec::new();
 	for (name, verb) in [
