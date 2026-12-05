@@ -30,6 +30,7 @@ export function createRoomsBrowserController(
 	const projection = page.projection;
 	let sharing: Promise<string> | null = null;
 	let conversationGesture = 0;
+	const previews = net.draftPreviewRequests(projection);
 	const managed = async () => {
 		return page.managedSession ?? (await openLocalWorkspace()).session;
 	};
@@ -131,11 +132,15 @@ export function createRoomsBrowserController(
 			const key = projection.get().activeKey;
 			store.removeDraftFile(projection, index, key == null ? null : store.draftKey(key, thread));
 		},
-		startPreview: (key, id) => store.startDraftPreview(projection, key, id),
-		settlePreview: (key, id, attempt, outcome) => store.settleDraftPreview(projection, key, id, attempt, outcome),
-		cancelPreview: (key, id, attempt) => store.cancelDraftPreview(projection, key, id, attempt),
-		removePreview: (key, id) => store.removeDraftPreview(projection, key, id),
-		retryPreview: (key, id) => store.retryDraftPreview(projection, key, id),
+		loadPreview: (key, id, service) => previews.load(key, id, service),
+		removePreview: (key, id) => {
+			previews.abort(key, id);
+			store.removeDraftPreview(projection, key, id);
+		},
+		retryPreview: (key, id) => {
+			previews.abort(key, id);
+			store.retryDraftPreview(projection, key, id);
+		},
 		closeViewer: () => store.closeViewer(projection),
 		editJoin: (patch) => store.editJoin(projection, patch),
 		attachRoomsSession: async (uri) => {

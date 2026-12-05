@@ -60,7 +60,7 @@ Deno.test("removing and re-adding a target creates fresh intent", () => {
 	assert(second.id !== first.id && second.state === "offered", "re-added URL reused stale suppression or outcome");
 });
 
-Deno.test("only the current attempt can settle or be cancelled", () => {
+Deno.test("only the current attempt can settle", () => {
 	const { projection, room } = setup("attempt");
 	store.setDraft(projection, "https://example.com/a");
 	const offered = store.activeDraft(projection).previews[0]!;
@@ -78,19 +78,9 @@ Deno.test("only the current attempt can settle or be cancelled", () => {
 		metadata: { requestedUrl: retried.url, title: "stale", images: [] },
 	});
 	assert(store.activeDraft(projection).previews[0]?.state === "fetching", "an old completion settled a new attempt");
-	store.cancelDraftPreview(projection, store.draftKey(room.key), retried.id, offered.attempt);
-	assert(
-		store.activeDraft(projection).previews[0]?.state === "fetching",
-		"an old cancellation stopped a new attempt",
-	);
-	store.cancelDraftPreview(projection, store.draftKey(room.key), retried.id, retried.attempt);
-	assert(
-		store.activeDraft(projection).previews[0]?.state === "offered",
-		"current cancellation left a fetching state",
-	);
 });
 
-Deno.test("a fetching preview whose owner is gone can be started again, and nothing else can", () => {
+Deno.test("an offered or fetching preview can be started, and nothing else can", () => {
 	const { projection, room } = setup("orphan");
 	const key = store.draftKey(room.key);
 	store.setDraft(projection, "https://example.com/a");

@@ -137,8 +137,10 @@ export function setDraft(
 	});
 }
 
-/** Mark a preview as fetching. A preview already fetching can be started again
- * because its owner unmounted without settling it, as a refused send leaves it. */
+/** Mark a preview as fetching. Only the page's browser controller starts a
+ * preview that is already fetching, when it holds no request for that attempt,
+ * as when a refused send restores a preview whose request answered into the
+ * cleared draft. */
 export function startDraftPreview(projection: PageProjection, key: DraftKey, id: number): DraftPreview | null {
 	const draft = draftFor(projection, key);
 	const preview = draft.previews.find((candidate) => candidate.id === id);
@@ -167,18 +169,6 @@ export function settleDraftPreview(
 		...draft,
 		previews: draft.previews.map((candidate) =>
 			candidate.id === id ? { ...preview, ...outcome } as DraftPreview : candidate
-		),
-	});
-}
-
-export function cancelDraftPreview(projection: PageProjection, key: DraftKey, id: number, attempt: number): void {
-	const draft = draftFor(projection, key);
-	const preview = draft.previews.find((candidate) => candidate.id === id);
-	if (preview?.state !== "fetching" || preview.attempt !== attempt) return;
-	setDraftOn(projection, key, {
-		...draft,
-		previews: draft.previews.map((candidate) =>
-			candidate.id === id ? { id, url: preview.url, state: "offered", attempt } : candidate
 		),
 	});
 }

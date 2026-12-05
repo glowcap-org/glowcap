@@ -15,7 +15,6 @@ import type { OperationsCapability } from "../application_data.ts";
 import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
 import type { ToastKind } from "../toast.ts";
 import type { DraftKey } from "../store/convs.ts";
-import type { DraftPreview, OpenGraphMetadata, PreviewFailure } from "../link_preview.ts";
 
 /** Keeping these outside the session controller prevents an attached view from
  * borrowing browser behavior from the local session implementation. */
@@ -55,14 +54,10 @@ export interface RoomsBrowserController {
 	/** Attach files to the draft on screen, or to its room thread `thread`'s. */
 	addFiles(files: readonly File[], thread?: string): void;
 	removeFile(index: number, thread?: string): void;
-	startPreview(key: DraftKey, id: number): DraftPreview | null;
-	settlePreview(
-		key: DraftKey,
-		id: number,
-		attempt: number,
-		outcome: { state: "ready"; metadata: OpenGraphMetadata } | { state: "failed"; failure: PreviewFailure },
-	): void;
-	cancelPreview(key: DraftKey, id: number, attempt: number): void;
+	/** Fetch the preview `id` of the draft `key` from the Rooms server at
+	 * `service`. The controller holds one request per preview attempt, however
+	 * many composers ask, and unmounting a composer cancels nothing. */
+	loadPreview(key: DraftKey, id: number, service: string): void;
 	removePreview(key: DraftKey, id: number): void;
 	retryPreview(key: DraftKey, id: number): void;
 	closeViewer(): void;

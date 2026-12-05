@@ -40,45 +40,14 @@ function PreviewImage({ service, image }: { service: string; image: OpenGraphMet
 	);
 }
 
-/** One fetch attempt lives outside the card presentation. A preview is fetching
- * while a mounted effect owns its request, so an effect that mounts on a fetching
- * preview finds its owner gone and starts the request itself. Unmounting cancels
- * only the exact attempt the effect started. */
-function PreviewEffect(
-	{ service, draft, preview }: { service: string; draft: DraftKey; preview: DraftPreview },
-) {
+/** Asks the controller to load a preview after a short delay. The controller
+ * owns the request, so unmounting only clears the timer. */
+function PreviewEffect({ service, draft, id }: { service: string; draft: DraftKey; id: number }) {
 	const browser = useRoomsBrowser();
 	useEffect(() => {
-		if (preview.state !== "offered" && preview.state !== "fetching") return;
-		let started: DraftPreview | null = null;
-		let abort: AbortController | null = null;
-		const timer = setTimeout(() => {
-			started = browser.startPreview(draft, preview.id);
-			if (started?.state !== "fetching") return;
-			const attempt = started;
-			abort = new AbortController();
-			void fetchPreview(service, attempt.url, abort.signal, attempt.attempt > 0).then(
-				(metadata) => browser.settlePreview(draft, attempt.id, attempt.attempt, { state: "ready", metadata }),
-				(error) => {
-					if (abort?.signal.aborted) return;
-					browser.settlePreview(draft, attempt.id, attempt.attempt, {
-						state: "failed",
-						failure: previewFailure(error),
-					});
-				},
-			);
-		}, FETCH_SETTLE_MS);
-		return () => {
-			clearTimeout(timer);
-			abort?.abort();
-			if (started?.state === "fetching") {
-				browser.cancelPreview(draft, started.id, started.attempt);
-			}
-		};
-		// The effect owns this id/attempt until it settles or unmounts. Fetching
-		// and ready are outcomes of that same attempt, not reasons to cancel it.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [browser, service, draft, preview.id, preview.url, preview.attempt]);
+		const timer = setTimeout(() => browser.loadPreview(draft, id, service), FETCH_SETTLE_MS);
+		return () => clearTimeout(timer);
+	}, [browser, service, draft, id]);
 	return null;
 }
 
@@ -115,7 +84,7 @@ function PreviewCard(
 
 	if (preview.state === "removed") return null;
 	const effect = (preview.state === "offered" || preview.state === "fetching") && (
-		<PreviewEffect service={service} draft={draft} preview={preview} />
+		<PreviewEffect service={service} draft={draft} id={preview.id} />
 	);
 	const remove = (
 		<IconButton

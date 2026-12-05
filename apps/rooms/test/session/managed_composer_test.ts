@@ -6,6 +6,7 @@ import type { RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms
 import { type ManagedOperation, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
 import { fixture, store, tick } from "./managed_composer/fixture.ts";
 import "./managed_composer/recovery.ts";
+import "./managed_composer/previews.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";
 
