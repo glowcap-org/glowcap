@@ -51,6 +51,7 @@ zig build rooms-rust-test                           # Run portable Rooms applica
 zig build bench-rooms-admission                     # Measure admission cost and enforce zero steady policy allocations; part of rooms-rust-test
 zig build rooms-session-foreign-test                # Run maximum foreign session admission, capacity refusal and cold-source replacement traces (needs cargo); part of rooms-rust-test
 zig build rooms-rust-lint                           # Lint the Rooms Rust workspace with clippy, warnings denied (needs cargo); part of runtime-check-build
+zig build rooms-rust-fmt-check                      # Check the Rooms Rust workspace's rustfmt formatting (needs cargo); part of bindings-fmt-check, rooms-rust-test, runtime-check-build
 zig build rooms-rust-browser-test                   # Run the shared Rooms Rust contracts in Deno and Chromium (needs the Wasm Rust target); part of check-external
 zig build rooms-rust-contract-browser-test          # Run portable Rooms Rust declarations and linked Host contracts in Deno and Chromium; part of rooms-rust-browser-test
 zig build rooms-rust-browser-host-test              # Run the async Rust Host and Rooms client in Deno and Chromium (needs wasm-bindgen matching the Cargo lock); part of rooms-rust-browser-test

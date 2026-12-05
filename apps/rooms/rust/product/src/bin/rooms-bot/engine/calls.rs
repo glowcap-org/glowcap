@@ -17,12 +17,15 @@ use super::{
 };
 use crate::bot::{
 	background,
+	error::Error,
+	fault::{self, Fail},
 	record::STOP,
 	reminders::now,
 	rooms::{Called, Rooms},
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::live::transcript;
+use rooms_platform::storage::StorageError;
 use std::convert::Infallible;
 
 /// Refuses a call that is not one the object's control takes.
@@ -66,14 +69,39 @@ fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<(), &'static
 	if call.verb.as_str() != transcript::STOP || !call.body.is_empty() {
 		return Err(NO_SUCH_CALL);
 	}
+	// The ledger write commits a running turn's stop, and everything after
+	// follows it: the stop is saved before any command is asked to stop,
+	// because that ask cannot be taken back. Once saved, the turn is stopped
+	// whatever the ask answers, and a failed ask is owed by the think that
+	// acts on the saved stop. An idle turn already ended, so the ledger
+	// saves nothing and only its commands stop: a failed ask there commits
+	// nothing, is refused, and the reader's next stop asks again.
 	feed.call_off(|turn| {
-		background::stop_turn(env.store.root(), turn, now()).map_err(|error| {
-			env.store.log(&format!(
-				"turn {}: its commands could not be asked to stop: {error}",
-				turn.0
-			));
+		let saved = if fault::fails(Fail::StopWrite) {
+			Err(Error::Storage(StorageError::Io(std::io::Error::from_raw_os_error(5))))
+		} else {
+			env.ledger.borrow_mut().call_off(env.store, turn)
+		};
+		let saved = saved.map_err(|error| {
+			env.store
+				.log(&format!("turn {}: the stop could not be saved: {error}", turn.0));
 			NOT_STOPPED
-		})
+		})?;
+		match background::stop_turn(env.store.root(), turn, now()) {
+			Ok(()) => Ok(()),
+			Err(error) => {
+				let owed = if saved {
+					", which the stopped turn asks again"
+				} else {
+					""
+				};
+				env.store.log(&format!(
+					"turn {}: its commands could not be asked to stop{owed}: {error}",
+					turn.0
+				));
+				if saved { Ok(()) } else { Err(NOT_STOPPED) }
+			}
+		}
 	})
 }
 

@@ -97,7 +97,7 @@ class EventsTest(unittest.TestCase):
     def test_draft_events_and_scopes_control_qualification(self):
         events = workflow(CHECK)["on"]["pull_request"]["types"]
         self.assertCountEqual(
-            events, ["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft", "edited"]
+            events, ["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft", "edited", "closed"]
         )
         found = jobs(CHECK)
         self.assertEqual(found["macos-runtime"]["needs"], "plan")
@@ -115,6 +115,36 @@ class EventsTest(unittest.TestCase):
                 self.assertEqual(selected(found["macos-runtime"]["if"], context=planned), macos)
                 self.assertEqual(value(found["gates"]["name"], context=planned), check)
                 self.assertEqual(value(found["macos-runtime"]["name"]), "macos-runtime")
+
+    def test_closing_a_pull_request_only_cancels_the_run_in_flight(self):
+        found = jobs(CHECK)
+        context = {
+            "workflow": "check",
+            "event_name": "pull_request",
+            "run_id": "100",
+            "run_attempt": "1",
+            "event": {"action": "closed", "changes": {}, "pull_request": {"number": 7}},
+        }
+        skipped = {"needs": {"plan": {"outputs": {"scope": ""}}}}
+        ran = {}
+
+        def runs(name):
+            """A job runs when its own condition holds and every job it needs ran."""
+            if name not in ran:
+                needs = found[name].get("needs", [])
+                needs = [needs] if isinstance(needs, str) else needs
+                ran[name] = selected(found[name].get("if"), context, context=skipped) and all(map(runs, needs))
+            return ran[name]
+
+        self.assertEqual([name for name in found if runs(name)], [], "a closed event runs no job")
+        key = workflow(CHECK)["concurrency"]["group"]
+
+        def group_name(github):
+            return re.sub(r"\$\{\{.*?\}\}", lambda expression: str(value(expression[0], github)), key)
+
+        synchronize = {**context, "event": {"action": "synchronize", "changes": {}, "pull_request": {"number": 7}}}
+        self.assertEqual(group_name(context), group_name(synchronize), "closing joins the pull request's group")
+        self.assertTrue(selected(workflow(CHECK)["concurrency"]["cancel-in-progress"], context))
 
     def test_retarget_uses_the_pr_group_and_metadata_edits_cannot_replace_its_checks(self):
         found = jobs(CHECK)

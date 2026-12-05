@@ -272,6 +272,13 @@ impl Terminal {
 			Output::Withheld => &[],
 		}
 	}
+	/// The screen the bytes held draw, read from the lexer state at their
+	/// start.
+	pub fn screen(&self) -> Screen {
+		let mut screen = Screen::after_trim(self.size, self.prefix.clone(), self.modes);
+		screen.feed(self.bytes());
+		screen
+	}
 	/// How many bytes were written before the first one held.
 	pub fn gone(&self) -> u64 {
 		match self.output {

@@ -42,20 +42,22 @@ Draft pull requests get source checks and report `draft-checks`. Mark a pull
 request ready for review to run its selected checks, or return it to draft to
 free the product runners. The workflow also audits workflows and reviews
 dependencies on both routes.
-Changing a pull request's base starts a new validation run. Re-running a
+Closing a pull request starts a run that skips every job, so it only cancels
+the validation in flight. Changing a pull request's base starts a new validation run. Re-running a
 previous check uses its original revision and base and runs independently of
 current pull request validation. Phase evidence is named by attempt.
 
 | Changed files in a ready pull request | Linux checks |
 | --- | --- |
-| Prose under `.agents/`, `docs/`, or `bench/`, and the root guides and changelog | Source |
-| Rooms bot guide, bot process tests, or session process tests | Source and `rooms-peers-test` |
+| Prose under `.agents/`, `docs/`, or `bench/`, and the root guides | Source |
+| The changelog, the maintainer guide, or the build step pages | Source and infrastructure |
+| Rooms bot guide, bot process tests, or session process tests | Source and `rooms-peers-test` with the Rooms Rust lint |
 | Site content under `site/content/` | Source, site rendering, and site tabs |
 | Loam | Development baseline plus browser |
 | Python or Racket bindings | Development baseline plus bindings, interoperability, and transports |
 | Conformance fixtures | Development baseline plus interoperability and transports |
 | Shared protocol, runtime, C ABI, Rust, TypeScript, or applications | All development groups |
-| Build, CI, fuzz tests, or unclassified files | Full validation |
+| Build, CI, a layer's `fuzz_test.zig`, or unclassified files | Full validation |
 
 The [input graph](inputs.py) links changed paths to their consumers. Changes
 confined to the Rooms and site inputs run both focused phases. Broad changes

@@ -125,6 +125,9 @@ GROUPS = (
             ],
             "rooms-process": [
                 build("zig build rooms-peers-test -Dcompile-only -Doptimize=safe"),
+                # The process tests are Rust: the clippy and rustfmt passes the
+                # runtime phase runs over them, without its other gates.
+                build("zig build rooms-rust-lint rooms-rust-fmt-check -Doptimize=safe"),
                 long("zig build rooms-peers-test -Doptimize=safe"),
             ],
         },

@@ -6,7 +6,7 @@
 //! their red, green, and blue here. Inverse is resolved to the two colors it
 //! swaps, and hidden text to spaces, so what is drawn needs no rule beyond a
 //! color for each of the sixteen.
-use super::{Cell, Color, Control, Output, Row, Screen, Status, Style, Terminal};
+use super::{Cell, Color, Control, Output, Row, Status, Style, Terminal};
 use crate::fields::lower_hex;
 use alloc::{format, string::String, vec::Vec};
 use serde::Serialize;
@@ -96,8 +96,7 @@ pub fn draw(terminal: &Terminal) -> Drawing<'_> {
 	let output = match terminal.output() {
 		Output::Withheld => Drawn::Withheld,
 		Output::Kept { gone, bytes } => {
-			let mut screen = Screen::after_trim(terminal.size(), terminal.prefix.clone(), terminal.modes);
-			screen.feed(bytes);
+			let screen = terminal.screen();
 			let history = if screen.alternate() { 0 } else { screen.history().len() };
 			let mut lines: Vec<Line> = screen.history().take(history).chain(screen.rows()).map(line).collect();
 			while lines

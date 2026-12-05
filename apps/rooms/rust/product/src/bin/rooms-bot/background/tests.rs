@@ -1,4 +1,5 @@
 use super::{process::Terminal, *};
+use rooms_application::live::terminal::Size;
 use rooms_testing::scratch::Scratch;
 use std::{cell::Cell, os::unix::ffi::OsStrExt, time::Duration};
 
@@ -173,8 +174,8 @@ fn an_ended_command_gives_up_its_id_and_a_full_table_its_oldest_row() {
 		let id = format!("c{at}");
 		asked(&root, "one", &id, "true").unwrap();
 		let number = number(&root, &id);
-		let mut tail = Tail::default();
-		tail.push(b"done\n");
+		let mut tail = tail();
+		tail.push(&Change::Write(b"done\n".to_vec())).unwrap();
 		tail.save(&root, number).unwrap();
 		end(&root, number, End::Exited(0), 100).unwrap();
 	}
@@ -256,10 +257,14 @@ fn output_reads_as_the_terminal_shows_it() {
 	asked(&root, "one", "build", "make").unwrap();
 	let build = number(&root, "build");
 	assert_eq!(show(&root, &scope("one"), "build").unwrap()["output"], "");
-	let mut tail = Tail::default();
-	tail.push(b"\x1b[32mok\x1b[0m one\r\n  0%\r 50%\r100%\r\n");
-	tail.push("x".repeat(100).as_bytes());
-	tail.push(b"\r\n\r\n");
+	let mut tail = tail();
+	for write in [
+		&b"\x1b[32mok\x1b[0m one\r\n  0%\r 50%\r100%\r\n"[..],
+		"x".repeat(100).as_bytes(),
+		b"\r\n\r\n",
+	] {
+		tail.push(&Change::Write(write.to_vec())).unwrap();
+	}
 	assert!(tail.unsaved());
 	tail.save(&root, build).unwrap();
 	assert!(!tail.unsaved());
@@ -269,16 +274,64 @@ fn output_reads_as_the_terminal_shows_it() {
 	assert_eq!(shown["output"], format!("ok one\n100%\n{}", "x".repeat(100)));
 }
 
+/// A tail over a terminal of the default size that nothing has written to.
+fn tail() -> Tail {
+	Tail::new(terminal::Terminal::new("build".into(), "make".into(), Size::DEFAULT, None).unwrap())
+}
+
+/// The tail trims as the reader's terminal does, from the lexer state at the
+/// cut, so a cut inside an escape sequence draws no part of it. The agent
+/// reads the latest of what is drawn, within its bound.
 #[test]
-fn a_tail_past_its_bound_keeps_whole_latest_lines() {
-	let mut tail = Tail::default();
-	for at in 0..4000 {
-		tail.push(format!("line {at:04}\n").as_bytes());
-		assert!(tail.bytes.len() <= MAX_TAIL_BYTES);
+fn a_tail_cut_inside_an_escape_draws_no_escape_text() {
+	use terminal::MAX_WRITE_BYTES;
+	let root = Scratch::create("bot-background-escape");
+	asked(&root, "one", "build", "make").unwrap();
+	let build = number(&root, "build");
+	let mut tail = tail();
+	let mut second = vec![b'a'; MAX_WRITE_BYTES - 1];
+	second.push(0x1b);
+	let mut third = b"[31m".to_vec();
+	third.resize(MAX_WRITE_BYTES, b'b');
+	let rest = std::iter::repeat_n(vec![b'b'; MAX_WRITE_BYTES], 13);
+	for write in [vec![b'a'; MAX_WRITE_BYTES], second, third].into_iter().chain(rest) {
+		tail.push(&Change::Write(write)).unwrap();
 	}
-	assert!(tail.bytes.starts_with(b"line "));
-	assert!(tail.bytes.ends_with(b"line 3999\n"));
-	assert!(tail.bytes.len() >= MAX_TAIL_BYTES / 2);
+	assert_eq!(tail.terminal.bytes().len(), terminal::MAX_BYTES);
+	tail.push(&Change::Write(b"z".to_vec())).unwrap();
+	assert!(tail.terminal.bytes().starts_with(b"[31m"));
+	let screen = tail.terminal.screen();
+	let first = screen.history().chain(screen.rows()).next().unwrap().text();
+	assert!(!first.contains('['), "{first}");
+	tail.save(&root, build).unwrap();
+	let text = output(&root, build).unwrap();
+	assert!(text.len() <= MAX_SHOWN_BYTES && text.ends_with('z'), "{}", text.len());
+	assert!(!text.contains('['));
+}
+
+/// Drawn text past the bound loses its oldest part, at a whole line when one
+/// ends near the cut and at a character otherwise.
+#[test]
+fn shown_text_past_its_bound_keeps_its_latest_whole_lines_and_characters() {
+	let mut lines = tail();
+	for at in 0..3000 {
+		lines
+			.push(&Change::Write(format!("line {at:04}\r\n").into_bytes()))
+			.unwrap();
+	}
+	let text = shown(&lines.terminal.screen());
+	assert!(text.len() <= MAX_SHOWN_BYTES && text.starts_with("line ") && text.ends_with("line 2999"));
+	let mut wide = tail();
+	let write = "\u{4e2d}".repeat(terminal::MAX_WRITE_BYTES / 3);
+	for _ in 0..4 {
+		wide.push(&Change::Write(write.clone().into_bytes())).unwrap();
+	}
+	let text = shown(&wide.terminal.screen());
+	assert!(
+		text.len() <= MAX_SHOWN_BYTES && text.starts_with('\u{4e2d}'),
+		"{}",
+		text.len()
+	);
 }
 
 /// Everything the command prints until every process that held its end of

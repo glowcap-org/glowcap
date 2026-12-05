@@ -173,3 +173,103 @@ fn a_setting_without_an_answer_is_never_sent_to_a_reopened_process() {
 	assert!(rig.log().contains(unknown));
 	assert!(bot.stop().success());
 }
+
+/// A conversation whose process the bound let go of waits for that process
+/// to close before its next turn starts another, instead of failing on the
+/// record the closing process still holds.
+#[test]
+fn a_message_to_an_evicted_conversation_waits_for_its_process_to_close() {
+	let rig = Rig::new("bot-thread-evicted");
+	let bot = rig.serve(acp(), None);
+	for n in 1..=4 {
+		rig.direct(n, &format!("c{n}"), "reply:one");
+		rig.wait_for_replies(usize::try_from(n).unwrap());
+		rig.wait_for_cursor(n);
+	}
+	std::fs::write(rig.workdir("c1").join("hold-close"), []).unwrap();
+	rig.direct(5, "c5", "reply:five");
+	rig.wait_for_replies(5);
+	rig.direct(6, "c1", "reply:again");
+	let sent = rig.wait_for_replies(6);
+	assert_eq!(sent[5]["text"], "again", "{sent:?}");
+	rig.wait_for_cursor(6);
+	let log = rig.log();
+	assert!(
+		!log.contains("something went wrong") && !log.contains("harness group record"),
+		"{log}"
+	);
+	assert!(bot.stop().success(), "the bot exited with a failure");
+}
+
+/// Whether `workdir`'s process log shows `count` starts.
+fn started(workdir: &std::path::Path, count: usize) -> Option<()> {
+	(read(workdir.join("runs.log")).lines().count() == count).then_some(())
+}
+
+/// A room thread whose idle process closed, with a session that reopens on
+/// a setting change and whose next close is answered only by the bot's grace.
+fn parked_and_closed(rig: &Rig) -> (String, String, std::path::PathBuf) {
+	rig.room(1, "r1", "reply:one", true);
+	rig.wait_for_cursor(1);
+	let word = opened(rig);
+	let on = link(rig, 1);
+	let workdir = rig.workdir("r1");
+	eventually("the idle process to close its session", || {
+		(!read(workdir.join("closed.log")).is_empty()).then_some(())
+	});
+	std::fs::write(workdir.join("hold-close"), []).unwrap();
+	(word, on, workdir)
+}
+
+/// The turn after a reopen gave up on its process answers on a process of
+/// its own, started once the one let go of is gone.
+fn the_next_turn_waits_for_the_process_let_go(rig: &Rig, workdir: &std::path::Path, bot: super::rig::Bot) {
+	rig.room(3, "r1", "reply:two", true);
+	let log = eventually("the turn to end", || {
+		let log = rig.log();
+		log.contains("turn 1 finished").then_some(log)
+	});
+	assert!(
+		log.contains("turn 1 finished in conversation r1") && log.contains(": answered\n"),
+		"{log}"
+	);
+	assert!(
+		!log.contains("something went wrong") && !log.contains("harness group record"),
+		"{log}"
+	);
+	assert_eq!(read(workdir.join("runs.log")).lines().count(), 3);
+	assert!(bot.stop().success(), "the bot exited with a failure");
+}
+
+/// A setting change whose reopened session never opens lets its process go,
+/// so a turn for the conversation waits until that process is gone instead
+/// of starting a second one on the record it still holds.
+#[test]
+fn a_turn_waits_for_a_reopened_process_whose_session_never_opened() {
+	let rig = hosting("bot-thread-reopen-unopened");
+	rig.idle_ms.set(Some(300));
+	rig.reopen_ms.set(Some(1000));
+	let bot = rig.serve(acp(), None);
+	let (word, on, workdir) = parked_and_closed(&rig);
+	std::fs::write(workdir.join("hold-resume"), []).unwrap();
+	act(&rig, 2, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
+	eventually("the reopened session to wait for its resume", || {
+		workdir.join("resume-held").exists().then_some(())
+	});
+	std::fs::remove_file(workdir.join("hold-resume")).unwrap();
+	the_next_turn_waits_for_the_process_let_go(&rig, &workdir, bot);
+}
+
+/// A reopen whose wait ends after its process started lets that process go
+/// in the same way.
+#[test]
+fn a_turn_waits_for_a_process_a_timed_out_reopen_started() {
+	let rig = hosting("bot-thread-reopen-slow");
+	rig.idle_ms.set(Some(300));
+	rig.reopen_ms.set(Some(500));
+	let bot = rig.serve(acp(), Some("slow-reopen"));
+	let (word, on, workdir) = parked_and_closed(&rig);
+	act(&rig, 2, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
+	eventually("the reopened process to start", || started(&workdir, 2));
+	the_next_turn_waits_for_the_process_let_go(&rig, &workdir, bot);
+}

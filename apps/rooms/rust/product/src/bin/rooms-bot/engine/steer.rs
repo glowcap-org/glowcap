@@ -6,10 +6,12 @@
 //! The ledger keeps the line with the turn's other triggers, so a run that
 //! follows this one, after a failure or a restart, is asked it with the rest.
 //! A line with files is told once they are saved in the turn's working
-//! directory, which is the loop's to fetch (`intake.rs`).
+//! directory, which is the loop's to fetch (`intake.rs`). The saved files are
+//! the run's: each run numbers its inbox afresh, so they die with its place
+//! here, and a later run fetches them again.
 use super::feed::Feed;
 use crate::bot::{
-	classify::Trigger,
+	classify::{Seq, Trigger},
 	error::Error,
 	inbox::Fetched,
 	ledger::{Ledger, MAX_TRIGGERS, TurnId},
@@ -17,29 +19,60 @@ use crate::bot::{
 	rooms::ConversationId,
 	store::Store,
 };
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
-use tokio::sync::mpsc;
+use std::{
+	cell::{Cell, RefCell},
+	collections::BTreeMap,
+	rc::Rc,
+};
+use tokio::sync::{mpsc, watch};
+
+/// One run of a turn open in [`Steers`], distinct from every other run the
+/// bot opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run(u64);
 
 struct Steer {
 	turn: TurnId,
+	run: Run,
 	said: mpsc::Sender<String>,
 	feed: Option<Rc<Feed>>,
+	/// The files saved in this run's inbox for lines not told yet, by line.
+	saved: BTreeMap<Seq, Vec<Fetched>>,
+	/// Never sent on: it drops with the entry, which ends each [`Gone`].
+	gone: watch::Sender<()>,
+}
+
+/// Ends once a run has left [`Steers`], so what works for the run alone
+/// stops with it.
+pub struct Gone(watch::Receiver<()>);
+
+impl Gone {
+	pub async fn wait(mut self) {
+		while self.0.changed().await.is_ok() {}
+	}
 }
 
 /// The turns open to what their asker says, by conversation. A conversation
 /// runs one turn at a time, so it has at most one.
 #[derive(Default)]
-pub struct Steers(RefCell<BTreeMap<ConversationId, Steer>>);
+pub struct Steers {
+	open: RefCell<BTreeMap<ConversationId, Steer>>,
+	runs: Cell<u64>,
+}
 
-/// A turn's place in [`Steers`], which it leaves when this drops.
+/// A run's place in [`Steers`], which it leaves when this drops.
 pub struct Open<'a> {
 	steers: &'a Steers,
 	conversation: &'a ConversationId,
+	run: Run,
 }
 
 impl Drop for Open<'_> {
 	fn drop(&mut self) {
-		self.steers.0.borrow_mut().remove(self.conversation);
+		let mut open = self.steers.open.borrow_mut();
+		if open.get(self.conversation).is_some_and(|steer| steer.run == self.run) {
+			open.remove(self.conversation);
+		}
 	}
 }
 
@@ -55,47 +88,87 @@ impl Steers {
 	) -> (Open<'a>, mpsc::Receiver<String>) {
 		// A turn takes at most this many triggers, and its first is the prompt.
 		let (said, heard) = mpsc::channel(MAX_TRIGGERS);
-		self.0
-			.borrow_mut()
-			.insert(conversation.clone(), Steer { turn, said, feed });
+		let run = Run(self.runs.get());
+		self.runs.set(run.0.wrapping_add(1));
+		let steer = Steer {
+			turn,
+			run,
+			said,
+			feed,
+			saved: BTreeMap::new(),
+			gone: watch::channel(()).0,
+		};
+		self.open.borrow_mut().insert(conversation.clone(), steer);
 		(
 			Open {
 				steers: self,
 				conversation,
+				run,
 			},
 			heard,
 		)
+	}
+
+	/// What ends once run `run` of `conversation` has left, at once when it
+	/// has already.
+	pub fn gone(&self, conversation: &ConversationId, run: Run) -> Gone {
+		match self.open.borrow().get(conversation) {
+			Some(steer) if steer.run == run => Gone(steer.gone.subscribe()),
+			_ => Gone(watch::channel(()).1),
+		}
+	}
+
+	/// Keep `files`, what became of the files of line `seq`, for the run `run`
+	/// of `conversation` fetched them for. Once that run has ended they name
+	/// nothing in the next run's inbox, so they are dropped.
+	pub fn keep(&self, conversation: &ConversationId, run: Run, seq: Seq, files: Vec<Fetched>) {
+		if let Some(steer) = self.open.borrow_mut().get_mut(conversation)
+			&& steer.run == run
+		{
+			steer.saved.insert(seq, files);
+		}
+	}
+
+	/// Line `seq` of `conversation` left its lane without being told, so the
+	/// files saved for it are let go.
+	pub fn left(&self, conversation: &ConversationId, seq: Seq) {
+		if let Some(steer) = self.open.borrow_mut().get_mut(conversation) {
+			steer.saved.remove(&seq);
+		}
 	}
 
 	/// Tell the working turn of `conversation` what `trigger` says, when it is
 	/// more from someone who asked that turn and the run still takes input.
 	/// The ledger holds the trigger before the run is told, and the turn's
 	/// record shows it as asked. A line is not told until its files are
-	/// saved: `fetched` is what became of them, and `Told::Fetch` says the
-	/// line would be told if it had it. `Told::Not` leaves everything as it
-	/// was, and the trigger takes a turn of its own.
+	/// saved for this run ([`Steers::keep`]): `Told::Fetch` says the line
+	/// would be told if they were, and a told line's files are taken.
+	/// `Told::Not` leaves everything as it was, and the trigger takes a turn
+	/// of its own.
 	pub fn tell(
 		&self,
 		ledger: &mut Ledger,
 		store: &Store,
 		conversation: &ConversationId,
-		(trigger, fetched): (&Trigger, Option<&[Fetched]>),
+		trigger: &Trigger,
 	) -> Result<Told, Error> {
-		let steers = self.0.borrow();
-		let Some(steer) = steers.get(conversation) else {
+		let mut steers = self.open.borrow_mut();
+		let Some(steer) = steers.get_mut(conversation) else {
 			return Ok(Told::Not);
 		};
 		if !ledger.can_steer(steer.turn, trigger) {
 			return Ok(Told::Not);
 		}
+		let fetched = steer.saved.get(&trigger.seq);
 		if !trigger.files.is_empty() && fetched.is_none() {
-			return Ok(Told::Fetch(steer.turn));
+			return Ok(Told::Fetch(steer.turn, steer.run));
 		}
 		let Ok(room) = steer.said.try_reserve() else {
 			return Ok(Told::Not);
 		};
 		ledger.steer(store, steer.turn, trigger.clone())?;
-		room.send(prompt::said(trigger, fetched.unwrap_or_default()));
+		room.send(prompt::said(trigger, fetched.map(Vec::as_slice).unwrap_or_default()));
+		steer.saved.remove(&trigger.seq);
 		if let Some(feed) = &steer.feed {
 			feed.asked(&trigger.text, trigger.said.clone());
 		}
@@ -109,8 +182,8 @@ pub enum Told {
 	/// The run was told, and the turn holds the line.
 	Yes,
 	/// The turn `.0` would take the line once its files are saved in the
-	/// turn's inbox.
-	Fetch(TurnId),
+	/// inbox of its run `.1`.
+	Fetch(TurnId, Run),
 	/// The line is not for the working turn, if there is one.
 	Not,
 }

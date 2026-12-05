@@ -37,6 +37,9 @@ from .close import (
 )
 from .close import _host_close_joins_session_transport_failure as _host_close_joins_session_transport_failure
 from .close import _host_close_shuts_a_still_open_listener as _host_close_shuts_a_still_open_listener
+from .close import (
+    _host_enliven_refuses_with_would_block_while_the_peer_handshakes as _host_enliven_refuses_with_would_block_while_the_peer_handshakes,
+)
 from .close import _loop_close_joins_session_retirement as _loop_close_joins_session_retirement
 from .close import _loop_finish_close_reports_finite_grace_timeout as _loop_finish_close_reports_finite_grace_timeout
 from .close import (

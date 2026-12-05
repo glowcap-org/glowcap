@@ -29,7 +29,7 @@ mod operator;
 mod private;
 mod reaching;
 mod read;
-mod reopen;
+pub(in crate::bot) mod reopen;
 mod settle_old;
 mod shown_threads;
 mod steer;
@@ -188,6 +188,8 @@ struct Loop<'a, R: Rooms> {
 	unsent: Vec<(TurnId, ConversationId, Stage)>,
 	/// How many turns each conversation has started this hour.
 	gate: Gate,
+	/// The fetch of one steering line's files, which admission waits behind.
+	fetching: Option<intake::Fetching<'a>>,
 	/// Ends the turns that are thinking. Each halt sends on it and puts a new
 	/// channel in its place, so a turn started afterwards is not ended.
 	halt: watch::Sender<bool>,
@@ -404,8 +406,8 @@ impl<'a, R: Rooms> Loop<'a, R> {
 	}
 
 	/// Hold the lines read, start what can start, and move the cursor.
-	async fn admit_and_start(&mut self) -> Result<(), Error> {
-		intake::admit(self).await?;
+	fn admit_and_start(&mut self) -> Result<(), Error> {
+		intake::admit(self)?;
 		self.start_sends();
 		self.start_turns();
 		self.advance()
@@ -413,17 +415,17 @@ impl<'a, R: Rooms> Loop<'a, R> {
 
 	/// Hold what was read in turns, start what can start, and move the cursor.
 	/// Returns an error only for a failure that waiting cannot clear.
-	async fn settle(&mut self) -> Result<(), Error> {
+	fn settle(&mut self) -> Result<(), Error> {
 		if self.held.as_ref().is_some_and(|(until, _)| Instant::now() < *until) {
 			return Ok(());
 		}
-		let settled = self.admit_and_start().await;
+		let settled = self.admit_and_start();
 		let settled = match settled {
 			Ok(()) if self.lanes.oldest_waiting().is_some() && self.env.ledger.borrow().has_room() => {
 				// The cursor update dropped finished rows that kept the oldest
 				// unheld trigger out, so it gets its turn now and not at the
 				// next read.
-				self.admit_and_start().await
+				self.admit_and_start()
 			}
 			settled => settled,
 		};
@@ -507,7 +509,7 @@ pub async fn serve<'a, R: Rooms>(
 		reached,
 	};
 	let outcome = loop {
-		if let Err(error) = state.settle().await {
+		if let Err(error) = state.settle() {
 			break Err(error);
 		}
 		if let Err(error) = state.revoked(&reads.reaching) {
@@ -525,6 +527,10 @@ pub async fn serve<'a, R: Rooms>(
 				Ok(())
 			}
 			Woke::Held => Ok(()),
+			Woke::Fetched(fetched) => {
+				state.fetched(fetched);
+				Ok(())
+			}
 			Woke::CheckIn(check) => checkins::accept(&mut state, check).await,
 			Woke::Read(read) => state.read_done(&mut reads, began, read),
 		};
@@ -554,6 +560,7 @@ impl<'a, R: Rooms> Loop<'a, R> {
 			held: None,
 			unsent: Vec::new(),
 			gate: Gate::new(env.config.conversation_limit),
+			fetching: None,
 			halt: watch::channel(false).0,
 		}
 	}

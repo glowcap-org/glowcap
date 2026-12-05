@@ -9,11 +9,13 @@ mod fake;
 pub(crate) mod lines;
 mod messages;
 mod pi;
+mod skipped;
 mod step;
 
 pub use messages::Messages;
 use rooms_application::live::transcript::Answer;
 use serde::{Deserialize, Serialize};
+pub use skipped::{Scanner, Skipped};
 use std::{
 	ffi::OsString,
 	fmt,
@@ -145,6 +147,10 @@ pub trait Thread: Send {
 	fn say(&mut self, id: &str, text: &str) -> Vec<String>;
 	/// Read one line of the process's output.
 	fn read(&mut self, line: &str) -> Exchanged;
+	/// Take a line of the process's output too long to read, of which only
+	/// `skipped` is known. A request it names is answered so the harness does
+	/// not wait on it.
+	fn skipped(&mut self, skipped: &Skipped) -> Exchanged;
 	/// Whether the turn has answered everything said and nothing is held.
 	/// The turn has no answer until it is.
 	fn settled(&self) -> bool;
