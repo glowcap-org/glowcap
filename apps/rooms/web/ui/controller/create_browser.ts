@@ -133,10 +133,7 @@ export function createRoomsBrowserController(
 			store.removeDraftFile(projection, index, key == null ? null : store.draftKey(key, thread));
 		},
 		loadPreview: (key, id, service) => previews.load(key, id, service),
-		removePreview: (key, id) => {
-			previews.abort(key, id);
-			store.removeDraftPreview(projection, key, id);
-		},
+		removePreview: (key, id) => store.removeDraftPreview(projection, key, id),
 		retryPreview: (key, id) => {
 			previews.abort(key, id);
 			store.retryDraftPreview(projection, key, id);

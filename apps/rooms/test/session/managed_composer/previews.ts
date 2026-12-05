@@ -1,6 +1,6 @@
 // The page's browser controller holds a draft preview's request, so however
-// many composers ask, one request answers, and a refused send restores the
-// preview without restarting it.
+// many composers ask, one request answers, and a request ends once its preview
+// leaves the draft.
 /// <reference lib="dom" />
 import { assert, assertEquals } from "../../assert.ts";
 import { fixture, store, tick } from "./fixture.ts";
@@ -109,17 +109,82 @@ Deno.test("a fetching preview with no request held is started, and one with a re
 		assertEquals(f.asked.length, 1, "a fetching preview with its request held was started again");
 	}));
 
-Deno.test("a request that answers after its draft was cleared and restored lands in the restored preview", () =>
+Deno.test("a refused send restarts the restored preview, and the ended request's answer is refused", () =>
 	previewing(async (f) => {
 		f.load();
 		await settle();
 		await sendRefused(f, () => Promise.resolve());
+		assert(f.request(0).signal.aborted, "the send left its preview's request running");
 		f.load();
 		await settle();
-		assertEquals(f.asked.length, 1, "the restored preview restarted its request");
+		assertEquals(f.asked.length, 2, "the restored preview did not start a request");
+		f.request(0).answer("Old");
+		await settle();
+		assertEquals(f.title(), "fetching", "the ended request's answer settled the restored preview");
+		f.request(1).answer("Example");
+		await settle();
+		assertEquals(f.title(), "Example");
+	}));
+
+Deno.test("a link edited out of its draft ends its request", () =>
+	previewing(async (f) => {
+		f.load();
+		await settle();
+		f.actions.setDraft("see nothing");
+		assert(f.request(0).signal.aborted, "the edited-out link left its request running");
+	}));
+
+Deno.test("a sent draft ends its preview requests", () =>
+	previewing(async (f) => {
+		f.load();
+		await settle();
+		f.actions.send();
+		await tick();
+		assert(f.request(0).signal.aborted, "the sent draft left its preview's request running");
+		f.completion.resolve();
+		await tick();
+	}));
+
+Deno.test("a change to another draft, or one that keeps the link, ends no request", () =>
+	previewing(async (f) => {
+		f.load();
+		await settle();
+		store.setDraft(f.page.projection, "elsewhere https://example.com/b", store.draftKey(f.second.key));
+		f.actions.setDraft(`see ${LINK} again`);
+		assert(!f.request(0).signal.aborted, "an edit that kept the preview ended its request");
 		f.request(0).answer("Example");
 		await settle();
 		assertEquals(f.title(), "Example");
+	}));
+
+Deno.test("the page's requests read no draft while none is held", () =>
+	previewing(async (f) => {
+		const projection = f.page.projection;
+		const get = projection.get.bind(projection);
+		let reads = 0;
+		const glance = () => {
+			reads = 0;
+			projection.get = () =>
+				new Proxy(get(), {
+					get(state, field, receiver) {
+						if (field === "drafts") reads++;
+						return Reflect.get(state, field, receiver);
+					},
+				});
+			try {
+				projection.set({ visible: !get().visible });
+			} finally {
+				projection.get = get;
+			}
+			return reads;
+		};
+		assertEquals(glance(), 0, "a store change read a draft with no request held");
+		f.load();
+		await settle();
+		assert(glance() > 0, "a store change with a request held did not look at its draft");
+		f.request(0).answer("Example");
+		await settle();
+		assertEquals(glance(), 0, "a store change read a draft after the request answered");
 	}));
 
 Deno.test("a request that answered while its draft was cleared leaves the restored preview startable", () =>

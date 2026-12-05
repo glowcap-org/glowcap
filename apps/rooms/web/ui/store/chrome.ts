@@ -139,8 +139,7 @@ export function setDraft(
 
 /** Mark a preview as fetching. Only the page's browser controller starts a
  * preview that is already fetching, when it holds no request for that attempt,
- * as when a refused send restores a preview whose request answered into the
- * cleared draft. */
+ * as when a refused send restores a preview whose request the send ended. */
 export function startDraftPreview(projection: PageProjection, key: DraftKey, id: number): DraftPreview | null {
 	const draft = draftFor(projection, key);
 	const preview = draft.previews.find((candidate) => candidate.id === id);
