@@ -7,7 +7,7 @@ pub struct LineId(u64);
 
 impl LineId {
 	/// Largest exact integer a browser accepts for a line number.
-	pub const MAX: u64 = (1_u64 << 53) - 1;
+	pub const MAX: u64 = crate::fields::MAX_SAFE_INTEGER;
 
 	/// Existing clients read ids as positive JavaScript safe integers.
 	pub const fn new(value: u64) -> Option<Self> {
@@ -25,7 +25,7 @@ impl LineId {
 	/// The id a number names, when it is one: a whole, positive safe integer.
 	pub fn from_number(number: f64) -> Option<Self> {
 		// Range checks also reject infinities and NaN before integer conversion.
-		if !(number > 0.0 && number < (1_u64 << 53) as f64) {
+		if !(number > 0.0 && number <= Self::MAX as f64) {
 			return None;
 		}
 		let integer = number as u64;

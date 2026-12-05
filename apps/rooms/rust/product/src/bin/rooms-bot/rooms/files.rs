@@ -129,6 +129,9 @@ pub const BATCH: usize = 64;
 
 pub struct Files {
 	directory: PathBuf,
+	/// When set, each fetch waits for a permit here before it touches the
+	/// destination, so a test holds a fetch in flight.
+	fetch_gate: Option<std::rc::Rc<tokio::sync::Notify>>,
 }
 
 /// The workspace's revision and the revision its last change was made at.
@@ -222,6 +225,17 @@ impl Files {
 	pub fn open(directory: &Path) -> Self {
 		Self {
 			directory: directory.to_owned(),
+			fetch_gate: None,
+		}
+	}
+
+	/// The session in `directory`, whose fetches each wait for a permit from
+	/// `gate`.
+	#[cfg(test)]
+	pub fn gated(directory: &Path, gate: std::rc::Rc<tokio::sync::Notify>) -> Self {
+		Self {
+			directory: directory.to_owned(),
+			fetch_gate: Some(gate),
 		}
 	}
 
@@ -391,6 +405,9 @@ impl Rooms for Files {
 		self.log_action("fetch", &attachment.name)?;
 		if self.take("fetch-faults")?.as_deref() == Some("hang") {
 			return std::future::pending().await;
+		}
+		if let Some(gate) = &self.fetch_gate {
+			gate.notified().await;
 		}
 		let source = self
 			.directory

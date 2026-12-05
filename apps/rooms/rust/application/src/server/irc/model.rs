@@ -198,7 +198,7 @@ impl BridgeAuthority {
 		if !is_entropy(&self.room_entropy) || !is_entropy(&self.steward_entropy) {
 			return Err(Invalid::AuthorityEntropy);
 		}
-		if self.generation > (1u64 << 53) - 1 {
+		if self.generation > crate::fields::MAX_SAFE_INTEGER {
 			return Err(Invalid::ModeratorGeneration);
 		}
 		Ok(())

@@ -19,6 +19,7 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- The Python binding exports `WOULD_BLOCK` and the other status codes from the `glowcap` package, and the Racket binding provides the same codes from `glowcap.rkt` (`OK`, `WOULD-BLOCK`, `ERR-*`), so a caller can name a would-block refusal.
 - Use `glowcap apps rooms bot install` to keep a configured bot running as a systemd user service on Linux or a LaunchAgent on macOS. `bot uninstall` removes its service file after you stop it.
 - Rooms removes a room's agent session chip when its bot loses contact. An open record stays readable, and the new session opens from the same page when the restarted bot responds in the room. Upgrade the Rooms directory, session, bots, and page together so standing watches share the same lifetime contract.
 - A Rooms bot keeps a thread in each room conversation: its first answer opens it, and every line said in it reaches the bot without naming it. When the room has let the thread go, a line in it is refused and says to mention the bot, whose next answer in the room opens the same thread again. A line from someone who asked the work under way steers it, with or without a file, and any other line asks for work of its own. In the thread, whoever asked the work can stop it or answer its question, and any member can change the agent's settings, even while it is idle. Each is a line that names the work's public link. [What a reader sees while the bot works](docs/rooms/bot.md#what-a-reader-sees-while-the-bot-works)
@@ -59,6 +60,8 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- The Rust binding's `ErrorKind` has a `WouldBlock` variant for `GLOWCAP_ERR_WOULD_BLOCK`. Match `ErrorKind::WouldBlock` where code matched `ErrorKind::Other(WOULD_BLOCK)`, because that code no longer reaches `Other`.
+- A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
 - A turn in a Rooms bot session carries the link its line shared, so a page that reloads a hosted workspace still answers and stops a pending turn when the room no longer replays that line. A page or session of an earlier release refuses a turn that carries the link. Upgrade the Rooms directory, session, bots, and page together.
 - Rooms servers with a state directory reserve line numbers before startup, even with history off. Keep `history/line-numbers` with the state directory in backups. If your server kept history before it reserved line numbers, stop it and move the old `history/` directory aside before upgrading.
 
@@ -108,6 +111,7 @@ Releases before 0.1.7 are in the
 - Rooms tells you a name isn't allowed when you pick an empty name, "room", a name that addresses everyone, or one with control or text-direction characters. Before, every refused name read "That name is too long." A refused name that is not too long now carries the failure code `nick-not-allowed`.
 - A Rooms member who reconnects and joins through an invitation they made takes their seat again. Before, the join was refused as "no longer open" after their earlier seat had already left the room.
 - A listed managed Rooms room opens again under its own recovery key. Before, its own recorded name made the reopen fail with "already exists".
+- In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel. The call now returns the mint refusal alone.
 - A Rooms member whose connection proves their key can still answer and stop the turns they asked a bot after a reload or a reconnect, while the room stays open. A different member who takes their nickname can do neither. A page that a Rooms server forwards is still a new member after a reload ([a page the server forwards](apps/rooms/limitations.md#a-page-the-server-forwards)). The fix is in the Rooms directory.
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.
 - A Rooms line holds space for its live cards on first load. A card names a refused update, an unsupported connection, or an unreadable record when the session can tell which one happened.
@@ -128,8 +132,20 @@ Releases before 0.1.7 are in the
 - A Rooms bot keeps an ACP session when the agent refuses to resume it for a passing reason, such as an adapter that would not start. The turn fails with that reason and the next message continues the session. Before, the bot began a new session and the conversation lost its history.
 - A late answer to a question or an approval from an ACP run that failed or was withdrawn no longer settles a later request. A permission request raised inside a subagent the agent announced waits in the turn's card instead of being cancelled.
 - A Rooms bot session's settings no longer lock after eight changes the agent never answered. After a Pi model change the session offers the new model's thinking levels, or none when Pi will not list them.
-- A Pi agent line over 4 MiB fails the turn and says so, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
+- A Pi agent line over 4 MiB that the bot needs whole fails the turn and names the record, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 - A Rooms bot that starts again and opens a live object before its session has seen the old process leave now hosts it. Before, that open was refused.
+- When a setting change starts a Rooms bot's closed agent session again, the next message gets the agent's answer to it, not the answer the restart left unread.
+- A line said to a Rooms bot's ACP agent just as its work ends starts more work that answers it. A turn that ends before the agent reads a line said to it says so instead of posting an answer that leaves the line out.
+- A question or an approval an ACP agent asks between a Rooms bot's turns is declined, so the agent does not wait on it and the next turn does not wait to its deadline behind it.
+- A request an ACP agent sends a Rooms bot in a line over 4 MiB, such as an approval that holds a large file's diff, is refused and the turn goes on, instead of waiting to its deadline. An answer that long fails the request it answers.
+- A Pi turn whose run record passes 4 MiB, as one that read images can, ends normally with its answer. A tool's output that long ends its call with a note in place of the output.
+- A line said to a working Pi turn is still taken when the prompt that started the turn was over 4 MiB. It went unanswered before.
+- A message to a Rooms bot conversation whose agent process is still closing, or starting again for a setting change, waits for that process and gets its answer, instead of "something went wrong on my side". A second setting change for a session starting again waits for the first.
+- A Rooms bot turn a reader stopped stays stopped when the bot restarts before its agent has ended, instead of running the agent again.
+- A Rooms bot's answer posts as soon as its agent ends, without waiting for the turn's transcript to catch up. The transcript's last steps follow the answer, and it closes complete and in order.
+- A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
+- A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
+- A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.
 
 ## [0.1.9] - 2026-11-27
 

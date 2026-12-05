@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Serve with the permission a background command needs.
-fn serve_full(world: &World) -> Bot {
+pub(super) fn serve_full(world: &World) -> Bot {
 	world
 		.rig
 		.serve_linked(&world.fixture.peers[0].link, json!({"permission": ["full"]}))
@@ -85,7 +85,7 @@ fn direct(world: &World, actions: &[Value]) -> String {
 	})
 }
 
-fn background(id: &str, command: &str) -> Value {
+pub(super) fn background(id: &str, command: &str) -> Value {
 	action("background", json!({"id": [id], "command": [command]}), &[])
 }
 

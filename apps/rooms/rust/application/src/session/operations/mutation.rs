@@ -42,7 +42,7 @@ pub fn mutation(kind: Kind, action: &str, args: &[String]) -> Result<Mutation, R
 			let id = id
 				.parse::<i64>()
 				.ok()
-				.filter(|id| *id > 0 && *id < (1i64 << 53))
+				.filter(|id| u64::try_from(*id).is_ok_and(|n| crate::fields::is_safe_integer(n, true)))
 				.ok_or(Refusal)?;
 			(vec![Argument::Integer(id)], Reply::Acknowledgment)
 		}

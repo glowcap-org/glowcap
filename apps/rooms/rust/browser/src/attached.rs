@@ -156,7 +156,10 @@ fn scalar(value: js_sys::JsString, maximum: usize) -> Result<String> {
 	crate::js_text::scalar(&value, maximum).map_err(RuntimeError::invalid_by)
 }
 fn safe_integer(value: f64) -> Result<u64> {
-	if !value.is_finite() || !(0.0..=9_007_199_254_740_991.0).contains(&value) || value.fract() != 0.0 {
+	if !value.is_finite()
+		|| !(0.0..=rooms_application::fields::MAX_SAFE_INTEGER as f64).contains(&value)
+		|| value.fract() != 0.0
+	{
 		Err(RuntimeError::invalid(
 			"Rooms revision is outside the safe integer range",
 		))

@@ -23,7 +23,7 @@ mod publications;
 
 /// The Host derives a durable swiss name from this many embedder bytes.
 pub const ENTROPY_BYTES: usize = 16;
-const MAX_SAFE: u64 = (1 << 53) - 1;
+const MAX_SAFE: u64 = crate::fields::MAX_SAFE_INTEGER;
 const STEWARD_DOMAIN: &str = "steward\0";
 const MANAGER_DOMAIN: &str = "manager\0";
 const MANAGED_ROOM_DOMAIN: &str = "managed-room\0";
