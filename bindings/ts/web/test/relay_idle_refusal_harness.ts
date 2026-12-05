@@ -12,8 +12,11 @@ import { fail } from "../../test/assert.ts";
 import { kill, parseHarnessArgs, RELAY_START_MS, ROOT } from "./relay_harness_common.ts";
 
 const VARIABLE = "GLOWCAP_RELAY_IDLE_MS";
-// Not digits only (text, a point, a sign), below the range, and one past the widest timer delay.
-const REFUSED = ["abc", "1.5", "0", "-5", "2147483648"];
+// Not digits only (text, a point, a sign), below the range, one past the widest
+// timer delay, and a digit string far past it. The idle proof's accepted case,
+// 500 written with leading zeros past ten characters, holds all four relays to
+// the same digits-then-range rule.
+const REFUSED = ["abc", "1.5", "0", "-5", "2147483648", "99999999999999999999999"];
 
 const inv = parseHarnessArgs(Deno.args);
 
