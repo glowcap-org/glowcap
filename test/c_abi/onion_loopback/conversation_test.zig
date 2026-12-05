@@ -37,8 +37,7 @@ const HeldDial = struct {
         const stream = try self.daemon.acceptDial();
         defer stream.close(self.daemon.io);
         self.accepted.store(true, .release);
-        while (!self.stop.load(.acquire))
-            try std.Io.sleep(self.daemon.io, std.Io.Duration.fromMilliseconds(2), .real);
+        try wait.untilFlag(self.daemon.io, wait.default_deadline_ms, self.stop);
     }
 };
 

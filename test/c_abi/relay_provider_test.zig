@@ -25,7 +25,7 @@ fn serveTailThenClose(
     defer leg.close();
     try ws_relay.serveUpgrade(&leg);
     upgraded.store(true, .release);
-    while (!send_tail.load(.acquire)) try std.Io.sleep(io, .fromMilliseconds(1), .real);
+    try wait.untilFlag(io, wait.default_deadline_ms, send_tail);
     try ws_relay.writeServerFrame(&leg, .binary, "tail");
 }
 
@@ -286,7 +286,7 @@ test "relay C provider preserves the final tail until explicit connection releas
         table.finish_connect.?(table.ctx, request_id, &conn, &failure),
     );
 
-    while (!upgraded.load(.acquire)) try std.Io.sleep(io, .fromMilliseconds(1), .real);
+    try wait.untilFlag(io, wait.default_deadline_ms, &upgraded);
     var tail: [4]u8 = undefined;
     try std.testing.expectEqual(
         c.GLOWCAP_TRANSPORT_WOULD_BLOCK,
