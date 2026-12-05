@@ -8,7 +8,7 @@ pub(super) enum Woke {
 	Stop,
 	Turn(Ended),
 	/// A steering line's files are saved.
-	Fetched((intake::Wanted, Vec<crate::bot::inbox::Fetched>)),
+	Fetched(intake::Fetch),
 	/// The access stopped serving, so what is thinking ends.
 	Halted,
 	Read(Result<crate::bot::rooms::Batch, RoomsError>),

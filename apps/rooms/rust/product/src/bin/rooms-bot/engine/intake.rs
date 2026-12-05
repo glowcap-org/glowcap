@@ -10,7 +10,7 @@ use super::{
 	steer::{Run, Steers, Told},
 };
 use crate::bot::{
-	classify::{self, Class, ContextLine, Trigger},
+	classify::{self, Class, ContextLine, Seq, Trigger},
 	context,
 	error::Error,
 	gate::{Decision, Gate},
@@ -29,8 +29,17 @@ use tokio::time::Instant;
 /// the line, a share of which the fetch spends (`inbox::fetch_ends`).
 const STEER_FETCH: Duration = Duration::from_secs(40);
 
-/// The fetch of one steering line's files, with the line it was for.
-pub(super) type Fetching<'a> = std::pin::Pin<Box<dyn Future<Output = (Wanted, Vec<Fetched>)> + 'a>>;
+/// The fetch of one steering line's files.
+pub(super) type Fetching<'a> = std::pin::Pin<Box<dyn Future<Output = Fetch> + 'a>>;
+
+/// What became of the files of line `seq` of `conversation`, fetched for
+/// the run `run`.
+pub(super) struct Fetch {
+	conversation: ConversationId,
+	run: Run,
+	seq: Seq,
+	files: Vec<Fetched>,
+}
 
 /// A line that would steer the working turn `turn` once its files are saved
 /// in the inbox of the turn's run `run`.
@@ -179,8 +188,13 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 	if let Some(wanted) = wanted {
 		let env = state.env;
 		state.fetching = Some(Box::pin(async move {
-			let fetched = save(env, &wanted).await;
-			(wanted, fetched)
+			let files = save(env, &wanted).await;
+			Fetch {
+				conversation: wanted.conversation,
+				run: wanted.run,
+				seq: wanted.trigger.seq,
+				files,
+			}
 		}));
 	}
 	Ok(())
@@ -189,10 +203,11 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 impl<R: Rooms> Loop<'_, R> {
 	/// A steering line's files are saved, and the line is told with them
 	/// while the run they were saved for works.
-	pub(super) fn fetched(&mut self, (wanted, fetched): (Wanted, Vec<Fetched>)) {
+	pub(super) fn fetched(&mut self, fetch: Fetch) {
 		self.fetching = None;
-		let seq = wanted.trigger.seq;
-		self.env.steers.keep(&wanted.conversation, wanted.run, seq, fetched);
+		self.env
+			.steers
+			.keep(&fetch.conversation, fetch.run, fetch.seq, fetch.files);
 	}
 }
 
