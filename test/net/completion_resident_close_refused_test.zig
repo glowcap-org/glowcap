@@ -222,6 +222,34 @@ test "close refused: the drain returns the cause of a receive the inproc adapter
     resident.deinit();
 }
 
+test "close refused: an inproc listener's armed accept goes with it" {
+    if (!(builtin.target.os.tag == .linux or builtin.target.os.tag.isDarwin())) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+    var exchange = inproc.Exchange.init(allocator);
+    defer exchange.deinit();
+    var refusing: RefuseOnce = .{};
+    var backend = try Inproc.init(refusing.allocator(), .{ .exchange = &exchange }, 32, 4, 64);
+    defer backend.deinit();
+    const listen_fd = try backend.openListener(.{ .inproc = "alpha" });
+    try backend.submitAccept(1, listen_fd);
+
+    // The resident's `stopListen` path: hold every spare seat so the close's
+    // reservation must grow, refuse it, and close the listener at once.
+    const ready = &backend.ready;
+    const spare = ready.items.capacity - ready.items.items.len - ready.reserved;
+    try ready.reserve(allocator, spare);
+    refusing.armed = true;
+    try std.testing.expectError(error.OutOfMemory, backend.submitClose(2, listen_fd));
+    try std.testing.expect(refusing.refused);
+    backend.closeFd(listen_fd);
+    ready.release(spare);
+
+    // The accept completes nowhere, so its seat is back and a new listener
+    // takes a new accept.
+    try std.testing.expectEqual(@as(usize, 0), ready.reserved);
+    try backend.submitAccept(3, try backend.openListener(.{ .inproc = "alpha" }));
+}
+
 test "close refused: a receive io_uring still completes settles the drain with no failure" {
     if (builtin.target.os.tag != .linux) return error.SkipZigTest;
     var resident = try HeldResident.init(std.testing.allocator, try Held.initWithPlatform(std.testing.allocator, .{ .providers = &.{} }, try HeldPlatform.init(std.testing.allocator), 16, 256), .{});
