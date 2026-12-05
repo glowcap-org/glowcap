@@ -478,6 +478,37 @@ fn a_run_settles_failed_or_cancelled() {
 	assert!(matches!(&out.events[..], [Event::Idle(Stop::Cancelled)]));
 }
 
+/// A failed model call is read from the message that reports it, and a
+/// retry that begins clears it. The record that ends a run is not read.
+#[test]
+fn a_failed_model_call_is_read_from_its_message() {
+	let mut pi = pi(Extensions::None);
+	opened(&mut pi);
+	let errored = json!({"role": "assistant", "stopReason": "error", "errorMessage": "529: overloaded"});
+	let failed = json!({"type": "message_end", "message": errored});
+	let ended = |retry: bool| json!({"type": "agent_end", "willRetry": retry, "messages": [errored]});
+	let settled = |pi: &mut Pi| pi.read(r#"{"type":"agent_settled"}"#).events;
+	pi.read(r#"{"type":"agent_start"}"#);
+	read(&mut pi, failed.clone());
+	read(&mut pi, ended(false));
+	let events = settled(&mut pi);
+	let [Event::Idle(Stop::Failed(refusal))] = &events[..] else {
+		panic!("{events:?}");
+	};
+	assert_eq!(refusal.kind.as_deref(), Some("overloaded"));
+	pi.read(r#"{"type":"agent_start"}"#);
+	read(&mut pi, failed);
+	read(&mut pi, ended(true));
+	pi.read(r#"{"type":"agent_start"}"#);
+	assert!(matches!(&settled(&mut pi)[..], [Event::Idle(Stop::EndTurn)]));
+	pi.read(r#"{"type":"agent_start"}"#);
+	read(&mut pi, ended(false));
+	assert!(
+		matches!(&settled(&mut pi)[..], [Event::Idle(Stop::EndTurn)]),
+		"an agent_end alone reports no failure"
+	);
+}
+
 /// The user message Pi inserts a steer as.
 fn inserted(text: &str) -> String {
 	json!({"type": "message_start", "message": {"role": "user", "content": [{"type": "text", "text": text}]}})

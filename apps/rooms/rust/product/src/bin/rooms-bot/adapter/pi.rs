@@ -362,9 +362,10 @@ impl Plug for Pi {
 
 	/// Pi's records. Every record this does not name repeats what these say
 	/// or carries nothing a client shows. Pi's exit status says nothing of a
-	/// failed model call, so failures come from the stream: the last
-	/// `agent_end`, or a retry that gave up. At `agent_settled` Pi has
-	/// finished every prompt it took.
+	/// failed model call, so failures come from the stream: an assistant
+	/// message that ended in error, or a retry that gave up. A retry begins
+	/// with `agent_start`. At `agent_settled` Pi has finished every prompt it
+	/// took.
 	fn read(&mut self, text: &str) -> Out {
 		let Some(line) = lines::parse(text) else {
 			return Out::default();
@@ -385,6 +386,9 @@ impl Plug for Pi {
 			Some("message_end") => {
 				self.message = None;
 				self.thought = None;
+				if let Some(refusal) = records::failed(&line) {
+					self.failed = Some(refusal);
+				}
 				Out::default()
 			}
 			Some("message_update") => {
@@ -412,12 +416,6 @@ impl Plug for Pi {
 					.unwrap_or_default();
 				let updates = records::finished(&line, &under_way).unwrap_or_default();
 				Out::events(updates.into_iter().map(Event::Update))
-			}
-			Some("agent_end") => {
-				if let Some(refusal) = records::ended(&line) {
-					self.failed = Some(refusal);
-				}
-				Out::default()
 			}
 			Some("auto_retry_end") if line.get("success").and_then(Value::as_bool) == Some(false) => {
 				let error = str_at(&line, "/finalError").unwrap_or("the model call failed");

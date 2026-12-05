@@ -33,9 +33,9 @@ pub fn failure(message: &str) -> Refusal {
 	Refusal::new(rpc::INTERNAL_ERROR, message)
 }
 
-/// The failure an `agent_end` reports. A run ends there only when
-/// `willRetry` is false, and its last assistant message then says whether
-/// the model call failed.
+/// The failure an `agent_end` reports, for a reader that keeps no state
+/// between records. A run ends there only when `willRetry` is false, and its
+/// last assistant message then says whether the model call failed.
 pub fn ended(line: &Value) -> Option<Refusal> {
 	if line.get("willRetry").and_then(Value::as_bool) == Some(true) {
 		return None;
@@ -47,6 +47,16 @@ pub fn ended(line: &Value) -> Option<Refusal> {
 		.find(|message| str_at(message, "/role") == Some("assistant"))?;
 	(str_at(last, "/stopReason") == Some("error"))
 		.then(|| failure(str_at(last, "/errorMessage").unwrap_or("the model call failed")))
+}
+
+/// The failure a `message_end` reports: an assistant message that ended in
+/// `error` is a model call that failed. Pi ends every run that fails this
+/// way with that message, before `agent_end`, and a retry begins with
+/// `agent_start`.
+pub fn failed(line: &Value) -> Option<Refusal> {
+	let message = line.get("message")?;
+	(str_at(message, "/role") == Some("assistant") && str_at(message, "/stopReason") == Some("error"))
+		.then(|| failure(str_at(message, "/errorMessage").unwrap_or("the model call failed")))
 }
 
 /// Why Pi exited. A missing key and an unknown model or provider exit 1 with
