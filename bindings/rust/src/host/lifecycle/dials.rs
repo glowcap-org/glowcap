@@ -90,15 +90,9 @@ impl HostShared {
 			task.unadmitted
 				.retain(|retirement| !Rc::ptr_eq(&retirement.outcome, &outcome));
 		}
-		// The Host's retirement join can consume the outcome first when a
-		// connector moved its `DialOrigin` into a task that outlives the dial.
-		// That caller learns only that the retirement is over.
-		outcome.borrow_mut().take().unwrap_or_else(|| {
-			Err(Error::with_detail(
-				sys::ERR_CLOSED,
-				"unadmitted dial retirement already settled".to_string(),
-			))
-		})
+		// When a connector moved its `DialOrigin` into a task that outlived the
+		// dial, the Host's retirement join may have taken the outcome and reports it.
+		outcome.borrow_mut().take().unwrap_or(Ok(()))
 	}
 
 	pub(crate) fn forget_dial_session(&self, attempt: (u64, usize)) {
@@ -264,5 +258,59 @@ impl HostShared {
 			Some(primary) => Err(crate::retain_cleanup_failure(primary, cancellation)),
 			None => cancellation,
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::task::{Context, Poll};
+
+	struct NotifyOnClose(Rc<tokio::sync::Notify>);
+	impl crate::ChannelClose for NotifyOnClose {
+		fn poll_close(&mut self, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+			self.0.notify_one();
+			Poll::Ready(Ok(()))
+		}
+	}
+
+	/// The retirement join takes the close outcome between the close task
+	/// finishing and the origin's call resuming. The task queue is FIFO, and
+	/// the join is woken by the close itself, ahead of the origin's wake.
+	#[tokio::test]
+	async fn an_origin_whose_retirement_the_join_already_took_is_not_refused() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				tokio::time::timeout(std::time::Duration::from_secs(4), async {
+					let shared = crate::Host::new_host().shared();
+					let attempt = (1, 0);
+					let closing = Rc::new(tokio::sync::Notify::new());
+					let (stream, _peer) = tokio::io::duplex(64);
+					let (reader, writer) = tokio::io::split(stream);
+					let channel = crate::Channel::byte_stream(reader, writer, NotifyOnClose(Rc::clone(&closing)));
+					let (settled, result) = oneshot::channel();
+					let spawned = shared
+						.spawn_dial_task(attempt.0, attempt.1, move |host| async move {
+							let _ = settled.send(host.close_unadmitted_dial_channel(attempt, channel).await);
+						})
+						.unwrap();
+					assert!(spawned);
+					let join = tokio::task::spawn_local({
+						let shared = Rc::clone(&shared);
+						async move {
+							closing.notified().await;
+							let tasks = shared.dial_tasks.borrow();
+							let row = tasks.get(&attempt).expect("the dial row");
+							let taken = row.unadmitted[0].outcome.borrow_mut().take();
+							taken.expect("the close outcome was set before the join ran")
+						}
+					});
+					assert!(join.await.unwrap().is_ok());
+					assert!(result.await.expect("the origin settled").is_ok());
+				})
+				.await
+				.expect("the origin must settle");
+			})
+			.await;
 	}
 }
