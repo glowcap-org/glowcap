@@ -150,7 +150,7 @@ fn follow(controls: Vec<Word>) -> Result<Follow, String> {
 			detail: Detail::Full,
 			controls: Controls::new(controls).ok_or("the sample share's control words")?,
 		},
-		depth: Depth::Brief,
+		depth: Depth::Whole,
 	})
 }
 
