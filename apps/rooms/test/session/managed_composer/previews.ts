@@ -5,6 +5,8 @@
 import { assert, assertEquals } from "../../assert.ts";
 import { fixture, store, tick } from "./fixture.ts";
 const { createRoomsBrowserController } = await import("../../../web/ui/controller/create_browser.ts");
+const { draftPreviewRequests } = await import("../../../web/ui/composer/previews.ts");
+const { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } = await import("../../../lib/application_data.ts");
 
 const SERVICE = "http://rooms.example/";
 const LINK = "https://example.com/a";
@@ -263,4 +265,86 @@ Deno.test("a retry ends no request", () =>
 		f.request(0).answer("Example");
 		await settle();
 		assertEquals(f.title(), "Example");
+	}));
+
+/** A clock the test fires by hand, which shows every timer still armed. */
+function manualClock() {
+	const armed = new Map<number, { readonly ms: number; readonly run: () => void }>();
+	let next = 0;
+	return {
+		armed,
+		after(ms: number, run: () => void) {
+			const timer = next++;
+			armed.set(timer, { ms, run });
+			return () => armed.delete(timer);
+		},
+		fire() {
+			const due = [...armed.values()];
+			armed.clear();
+			for (const timer of due) timer.run();
+		},
+	};
+}
+
+/** The page's preview requests over `clock`, beside the fixture's controller. */
+function onClock(f: ReturnType<typeof setup>, clock: ReturnType<typeof manualClock>) {
+	const requests = draftPreviewRequests(f.page.projection, clock);
+	return (id = f.id, service = SERVICE) => requests.load(f.key, id, service);
+}
+
+Deno.test("a request that never answers fails at its deadline, and a retry starts the next attempt", () =>
+	previewing(async (f) => {
+		const clock = manualClock();
+		const load = onClock(f, clock);
+		load();
+		await settle();
+		assertEquals(
+			[...clock.armed.values()].map((timer) => timer.ms),
+			[LINK_PREVIEW_FETCH_TIMEOUT_MS + SERVER_ANSWER_TIMEOUT_MS],
+			"the request armed no deadline of the server's bound and the page's wait",
+		);
+		clock.fire();
+		assert(f.request(0).signal.aborted, "the deadline left its request running");
+		const failed = f.preview();
+		assertEquals(failed?.state === "failed" ? failed.failure.retry : failed?.state, "soon");
+		f.request(0).answer("Late");
+		await settle();
+		assertEquals(f.title(), "failed", "the expired request's answer settled its preview");
+		f.browser.retryPreview(f.key, f.id);
+		load();
+		await settle();
+		assertEquals([f.asked.length, f.request(1).refresh, f.preview()?.attempt], [2, true, 1]);
+		f.request(1).answer("New");
+		await settle();
+		assertEquals(f.title(), "New");
+	}));
+
+Deno.test("no deadline outlives its request", () =>
+	previewing(async (f) => {
+		const clock = manualClock();
+		const load = onClock(f, clock);
+		const offer = (link: string) => {
+			f.actions.setDraft(`see ${link}`);
+			const offered = store.draftFor(f.page.projection, f.key).previews[0];
+			assert(offered != null, `the draft offered no preview for ${link}`);
+			return offered.id;
+		};
+		load();
+		await settle();
+		f.request(0).answer("Example");
+		await settle();
+		assertEquals([f.title(), clock.armed.size], ["Example", 0], "an answered request left its deadline armed");
+		load(offer("https://example.com/b"));
+		await settle();
+		assertEquals(clock.armed.size, 1, "the second request armed no deadline");
+		f.actions.setDraft("see nothing");
+		assertEquals(clock.armed.size, 0, "a request the store ended left its deadline armed");
+		const third = offer("https://example.com/c");
+		load(third);
+		load(third, "http://elsewhere.example/");
+		await settle();
+		assertEquals(clock.armed.size, 1, "a request moved to another service left its first deadline armed");
+		f.request(f.asked.length - 1).answer("Example");
+		await settle();
+		assertEquals(clock.armed.size, 0, "the moved request's answer left its deadline armed");
 	}));
