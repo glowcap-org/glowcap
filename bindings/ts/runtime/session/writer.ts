@@ -6,6 +6,7 @@
 
 import { CLOSED } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
+import { settled } from "../settled.ts";
 
 /** What the writer drives on its Session. */
 export interface WriterOwner {
@@ -87,7 +88,7 @@ export class Outbound {
 		if (this.#phase === "running") {
 			this.#phase = "closing";
 		} else if (this.#phase === "exited") {
-			void this.#owner.closeTransport().catch(() => {});
+			void settled(this.#owner.closeTransport());
 			this.#owner.finishClose(result);
 		}
 	}
@@ -136,7 +137,7 @@ export class Outbound {
 					this.#notifyProgress();
 				}
 				if (closing) {
-					void this.#owner.closeTransport().catch(() => {});
+					void settled(this.#owner.closeTransport());
 					break;
 				}
 				if (wrote) this.#owner.scheduleKick();

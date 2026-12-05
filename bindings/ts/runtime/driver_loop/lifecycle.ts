@@ -26,6 +26,7 @@ import { ab, outPointer } from "../internal/seam.ts";
 import { type CloseOptions, encodeCloseOptions, lifecycleClosed } from "../lifecycle.ts";
 import { traceDrainHost } from "../trace.ts";
 import { enterDeliver, exitDeliver, insideTurn } from "../trampoline.ts";
+import { settled } from "../settled.ts";
 import { retireDriverLoopFinalizer } from "./finalizer.ts";
 import { armProgressClock, clearProgressClock, driverStepWaitMs, waitForProgressClock } from "./progress_clock.ts";
 
@@ -42,7 +43,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			this._beginClose(encoded);
 			const begin = () => this._doClose();
 			this._closing = insideTurn() ? Promise.resolve().then(begin) : begin();
-			void this._closing.catch(() => {});
+			void settled(this._closing);
 		} else if (!this._released) {
 			this._beginClose(encoded);
 			return this._closing;
@@ -68,7 +69,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		this._wrapper.signalCloseActivity();
 		const begin = () => this._doClose();
 		this._closing = insideTurn() ? Promise.resolve().then(begin) : begin();
-		void this._closing.catch(() => {});
+		void settled(this._closing);
 		return this._closing;
 	}
 
