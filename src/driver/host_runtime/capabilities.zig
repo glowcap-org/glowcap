@@ -108,6 +108,8 @@ const BlockedProbe = struct {
     blocker: Blocker,
 
     pub fn done(self: *const BlockedProbe) bool {
+        // tolerant: a refusal ends the wait and loses nothing, because the
+        // caller's next decision meets it again and returns it.
         var decision = self.runtime.core.prepareEnlivenCapability(self.runtime.allocator, self.sturdy) catch return true;
         defer decision.deinit();
         const blocker = decision.blocker() orelse return true;
