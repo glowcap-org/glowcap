@@ -63,31 +63,71 @@ pub fn same_nick(left: &str, right: &str) -> bool {
 	nick_key(left) == nick_key(right)
 }
 
+/// Why Rooms will not answer to a name. `Display` is the exact line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InvalidNick {
+	Empty,
+	/// Over `MAX_NICK` UTF-16 units.
+	TooLong,
+	/// "room", the name the room itself speaks under.
+	RoomsOwnVoice,
+	/// One of the names that address everyone in a room.
+	AddressesEveryone(String),
+	/// A control or text-direction character.
+	ControlOrDirection,
+}
+impl InvalidNick {
+	/// The failure code a peer reads: a name over the bound is too long, and
+	/// every other refused name is not allowed.
+	pub const fn code(&self) -> crate::failure::FailureCode {
+		match self {
+			Self::TooLong => crate::failure::FailureCode::NickTooLong,
+			_ => crate::failure::FailureCode::NickNotAllowed,
+		}
+	}
+}
+impl core::fmt::Display for InvalidNick {
+	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+		match self {
+			Self::Empty => f.write_str("a name may not be empty"),
+			Self::TooLong => write!(f, "a name may be at most {MAX_NICK} characters"),
+			Self::RoomsOwnVoice => f.write_str("the name \"room\" is the room's own voice"),
+			Self::AddressesEveryone(nick) => write!(f, "the name \"{nick}\" addresses everyone in a room"),
+			Self::ControlOrDirection => f.write_str("a name may not contain control or text-direction characters"),
+		}
+	}
+}
+impl core::error::Error for InvalidNick {}
+impl From<InvalidNick> for String {
+	fn from(invalid: InvalidNick) -> Self {
+		alloc::string::ToString::to_string(&invalid)
+	}
+}
+
 /// Why Rooms will not answer to `nick`, or `None` when it will. A room grants
 /// a name, the directory registers one, and a member offers an inbox to one.
 /// All three hand out the same thing, so one answer serves all three. The
 /// room speaks under "room", drawn as its own voice, and the rest of the
 /// room-wide vocabulary addresses everyone at once. A member wearing one could
 /// never be addressed apart from the room.
-pub fn nick_refusal(nick: &str) -> Option<alloc::string::String> {
-	use alloc::format;
+pub fn nick_refusal(nick: &str) -> Option<InvalidNick> {
 	if nick.is_empty() {
-		return Some("a name may not be empty".into());
+		return Some(InvalidNick::Empty);
 	}
 	if !metadata::bounded(nick, MAX_NICK) {
-		return Some(format!("a name may be at most {MAX_NICK} characters"));
+		return Some(InvalidNick::TooLong);
 	}
 	if nick.eq_ignore_ascii_case("room") {
-		return Some("the name \"room\" is the room's own voice".into());
+		return Some(InvalidNick::RoomsOwnVoice);
 	}
 	if addresses_everyone(nick) {
-		return Some(format!("the name \"{nick}\" addresses everyone in a room"));
+		return Some(InvalidNick::AddressesEveryone(nick.into()));
 	}
 	// A granted name flows unescaped into every reader's display; a control
 	// character is an escape injected there, and a direction override is one
 	// name worn to look like another.
 	if crate::text::carries_control_or_direction(nick) {
-		return Some("a name may not contain control or text-direction characters".into());
+		return Some(InvalidNick::ControlOrDirection);
 	}
 	None
 }
@@ -409,8 +449,8 @@ mod tests {
 	fn a_name_with_a_control_or_direction_character_is_refused() {
 		for nick in ["Eve\u{61c}", "Eve\u{7}", "\u{202e}evE"] {
 			assert_eq!(
-				nick_refusal(nick).as_deref(),
-				Some("a name may not contain control or text-direction characters"),
+				nick_refusal(nick),
+				Some(super::InvalidNick::ControlOrDirection),
 				"{nick:?}"
 			);
 		}

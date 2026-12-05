@@ -230,7 +230,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		{
 			return Err(differs());
 		}
-		if policy.is_listed() && (self.public_name_taken(name) || authority.public_name_taken(name)) {
+		if policy.is_listed() && self.listed_name_taken(name, recovery, authority) {
 			return Err(Refusal::coded(
 				FailureCode::RoomExists,
 				format!("room \"{name}\" already exists"),

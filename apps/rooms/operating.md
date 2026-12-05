@@ -176,8 +176,9 @@ The Rooms page loads earlier lines from the workspace's archive.
 **Limits.** One room keeps at most <!-- value rust/application/src/server/history.rs LINES_KEPT -->500<!-- /value --> lines. The whole server keeps at
 most <!-- value rust/application/src/server/history.rs LINES_KEPT_TOTAL -->4,096<!-- /value --> lines across
 <!-- value rust/application/src/server/history.rs ROOMS_KEPT -->256<!-- /value --> rooms. A room past its limit loses its oldest line. Past
-either server limit, the server drops the whole history of the least recently
-active room.
+the room limit, the server drops the whole history of the least recently
+active room. Past only the line limit, it drops the whole history of the least
+recently active room that still holds a line. On disk, kept history takes at most about 1.0 GiB.
 
 **Where history is stored.** Kept lines live in one JSONL file per room
 under `history/`. A server with no state directory keeps them in memory.
@@ -185,14 +186,25 @@ With history enabled, the server restores and validates the files before
 opening its listener. Turning history off leaves the kept lines on disk.
 Turning it back on restores them.
 
+**File names.** A file is named for its room key: `#` and the lowercased name
+for a public room, or the recovery key for a private one, percent-encoded as
+in a URL, then `.jsonl`. A key too long for that is written as `=` and its
+UTF-8 bytes in hex, so `=23e4b880….jsonl` is the public room `一…`.
+
 **Line numbers.** A server with a state directory reserves line numbers
 before opening its listener, even with history off. Keep
 `history/line-numbers` with the state directory when taking or restoring a
 backup.
 
-**File storage.** When history is enabled, the server refuses to start for a room file over
-<!-- value rust/application/src/server/history.rs FILE_BYTES bytes -->64 MiB<!-- /value -->, a directory over
-<!-- value rust/application/src/server/history.rs DISK_BYTES bytes -->512 MiB<!-- /value -->, an unexpected entry, or a corrupt complete row. Startup removes an
+**An unreadable room file.** When the server refuses to start because it
+cannot restore one room's file, the message names that file. Stop the server,
+move that one file out of `history/`, and start it again. That room starts with
+no kept lines. When two files hold one room, the message names both: move one
+out, and the room keeps the other's lines. Leave `history/line-numbers` in
+place, so the room's new lines number above every line it had.
+
+**File storage.** When history is enabled, the server refuses to start for a room file or a
+directory larger than the server could have written, an unexpected entry, or a corrupt complete row. Startup removes an
 unfinished final row before accepting new writes. A crash can lose a queued
 write that has not finished. Its line number stays spent.
 
