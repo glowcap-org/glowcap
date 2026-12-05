@@ -77,17 +77,26 @@ fn openPendingDialFrom(self: *Host, source: PeerSource, ticket: engine.Node.Pend
     try self.refuseReentry();
     if (!self.lifecyclePhase().serving()) return error.HostClosing;
     const view = self.node.pendingDialForOpen(ticket, route_index) orelse return null;
-    const locator = view.locator;
-    const had_selection = self.acceptableLocator() != null;
-    const had_transport = self.advertisedLocator(locator.transport) != null;
-    if (!had_selection or !had_transport)
+    return try openDialedDefaulted(self, source, view.locator, view);
+}
+
+/// `openDialedLocator` after retaining this Host's dial default for the
+/// locator's transport (`Host.ensureAdvertisedLocator`), as one verb: a
+/// refused open takes back the route and selection the default added, so a
+/// retry meets the catalog the caller left.
+pub fn openDialedEnsuringLocator(self: *Host, locator: model.PeerLocator) !*HostSession {
+    try self.refuseReentry();
+    try self.admitApplicationOperation();
+    return openDialedDefaulted(self, .mint, locator, null);
+}
+
+fn openDialedDefaulted(self: *Host, source: PeerSource, locator: model.PeerLocator, pending: ?engine.Node.PendingDialView) !*HostSession {
+    const baseline: host_transports.AdvertisedBaseline = .capture(self, locator.transport);
+    if (!baseline.had_selection or !baseline.had_transport)
         try host_transports.ensureDialAdvertisedLocator(self, locator.transport);
-    errdefer {
-        if (!had_transport) self.node.removeAdvertisedLocator(locator.transport);
-        if (!had_selection) self.node.clearAdvertisedSelection();
-    }
+    errdefer baseline.restore(self);
     const knows = engine.Peer.dialedLocatorIdentifiesGlowcap(locator);
-    return try openDialedCommitted(self, source, locator.transport, locator.designator, knows, view);
+    return openDialedCommitted(self, source, locator.transport, locator.designator, knows, pending);
 }
 
 /// `openDialedLocator` over a peer the embedder owns and pins at a stable
@@ -172,34 +181,21 @@ fn openDialedCommitted(
     return helloAndEnroll(self, session, advertised, pending);
 }
 
-/// Ensure an accepted session will have an acceptable location without
-/// displacing deployment policy. Resolves what this accept would sign
-/// (`dial_plan.planAccept`), completes it, and retains it, selecting it only
-/// when nothing is selected yet. An explicitly set advertised locator (a
-/// rendezvous route carrying its relay hint, a published address) is the
-/// deployment's claim of reachability. An accept that overwrote it with the
-/// listener-derived fallback would strip the hints a handoff recipient needs
-/// to dial this peer back.
-pub fn ensureAcceptAdvertisedLocator(
+/// `openAcceptedAdvertised` after `ensureAcceptAdvertisedLocator`, as one
+/// verb: a refused open takes back the route and selection the ensure added.
+pub fn openAcceptedEnsuringLocator(
     self: *Host,
     scheme: model.transport.DesignatorScheme,
     server_designator: []const u8,
     accepted_local_addr: []const u8,
     transport: []const u8,
-) !void {
-    if ((try self.transportProfile(transport)).dial_shape == .route_bundle)
-        return error.UnknownTransport;
-    const plan = dial_plan.planAccept(scheme, server_designator, accepted_local_addr);
-    var hint_buf: [1]model.HintEntry = undefined;
-    const candidate: model.PeerLocator = .{
-        .transport = transport,
-        .designator = plan.designator,
-        .hints = model.Hints.forDirectAddresses(plan.direct_addresses_hint, &hint_buf),
-    };
-    var hint_storage: engine.Peer.HelloHints = .{};
-    defer hint_storage.deinit(self.allocator);
-    const complete = try host_transports.borrowPreparedAdvertisedLocator(self, candidate, &hint_storage);
-    try self.node.ensureAdvertisedLocator(complete);
+) !*HostSession {
+    try self.refuseReentry();
+    try self.admitApplicationOperation();
+    const baseline: host_transports.AdvertisedBaseline = .capture(self, transport);
+    try host_transports.ensureAcceptAdvertisedLocator(self, scheme, server_designator, accepted_local_addr, transport);
+    errdefer baseline.restore(self);
+    return openAccepted(self, .mint, transport);
 }
 
 /// Mint the accepting half of a session using this node's selected acceptable

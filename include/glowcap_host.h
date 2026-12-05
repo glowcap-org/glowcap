@@ -430,7 +430,8 @@ int32_t glowcap_host_set_ingress_limits(GlowcapHost *host, uint32_t max_pending_
    spent them realizing the channel. Use glowcap_host_session_open_pending_dial
    when answering a DIAL action. The host retains its own dial default for the locator's transport
    first, never displacing an advertised locator the embedder explicitly selected,
-   so a bare client host dials without publishing anything. A sealed session
+   so a bare client host dials without publishing anything. A refused open
+   removes the route and selection that default added. A sealed session
    derives its Noise ephemeral from the Host's unique per-session seed under a
    separate KDF domain, so callers do not branch on transport policy or supply
    per-open entropy. The keyed op:start-session is signed under the host identity
@@ -455,7 +456,8 @@ int32_t glowcap_host_session_open_pending_dial(GlowcapHost *host, uint64_t ticke
    this accept would sign without displacing an acceptable location the embedder
    already selected: an explicit glowcap_host_set_advertised_locator is deployment
    policy and wins, and the accept-derived locator becomes the selection only when
-   there is none. The session signs the selected snapshot even when it names
+   there is none. A refused open removes the route and selection it added. The
+   session signs the selected snapshot even when it names
    another transport. Sealed-channel entropy follows the dialed half's Host-owned
    derivation. Host-wide aliases remain lazily discoverable, with the same flush
    and release contract as the dialed half. */

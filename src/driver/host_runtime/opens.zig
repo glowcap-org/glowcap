@@ -45,8 +45,7 @@ pub fn connectLocator(
     defer self.leaveDriver();
     var admission = try Internal.acquireOpenAdmission(self, .application);
     defer admission.release();
-    try self.core.ensureAdvertisedLocator(locator.transport);
-    const session = try self.core.openDialedLocator(locator);
+    const session = try self.core.openDialedEnsuringLocator(locator);
     errdefer Internal.abandonFreshSession(self, session);
     try Internal.bindWire(self, session, locator, options);
     try Internal.pumpHandshake(self, session, self.opts.handshake);
@@ -114,9 +113,8 @@ pub fn startAdoptExternal(
     var designator_storage: [crypto.PeerKey.designator_len]u8 = undefined;
     const session = switch (role) {
         .dialed => blk: {
-            try self.core.ensureAdvertisedLocator(transport);
             designator_storage = key.toDesignator();
-            break :blk try self.core.openDialedLocator(.hintless(transport, &designator_storage));
+            break :blk try self.core.openDialedEnsuringLocator(.hintless(transport, &designator_storage));
         },
         .accepted => try self.core.openAcceptedAdvertised(transport),
     };
