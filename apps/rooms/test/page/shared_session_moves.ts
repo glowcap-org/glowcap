@@ -64,6 +64,9 @@ async function layout(page: Page): Promise<MoveLayout | null> {
 }
 
 export async function proveSharedSessionMoveLayout(page: Page): Promise<void> {
+	// The Session pane loads when it first opens, so its list is measured
+	// once it is there.
+	await page.locator(".session-moves .entries").waitFor();
 	const wide = await layout(page);
 	if (
 		wide == null || wide.rows.length !== 3 ||

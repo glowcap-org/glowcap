@@ -2,7 +2,9 @@
 //! another member's session, all over loopback CapTP. Each test proves one
 //! thing a person at the other member's side can see.
 use super::rig::{Bot, Rig, WAIT, eventually};
-use super::session_rig::{Fixture, attach, call, free_port, host, pending_events, run_within, try_call};
+use super::session_rig::{
+	Fixture, attach, call, call_when_paced, free_port, host, pending_events, run_within, try_call,
+};
 use rooms_application::{
 	content::session::{Preset, Terms},
 	room::place::Place,
@@ -119,9 +121,11 @@ impl World {
 		self.rig.serve_linked_at(&self.fixture.peers[0].link, json!({}), fault)
 	}
 
-	/// The other member writes to the bot in a private conversation.
+	/// The other member writes to the bot in a private conversation, waiting
+	/// out the session's pacing. A test that polls by asking the bot again
+	/// uses the message allowance faster than a person writing would.
 	pub(super) fn dm(&self, text: &str) {
-		let sent = call(self.friend(), "reply", json!({"dm": [BOT], "text": [text]}));
+		let sent = call_when_paced(self.friend(), "reply", json!({"dm": [BOT], "text": [text]}));
 		assert_eq!(sent["status"], "committed", "{sent}");
 	}
 
