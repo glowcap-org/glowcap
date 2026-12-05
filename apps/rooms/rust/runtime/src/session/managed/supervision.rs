@@ -495,15 +495,23 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			}
 		}
 	}
+	/// Whether the owner still holds the selection this worker serves. An
+	/// uninstalled worker holds nothing to compare. A failed read is not an
+	/// answer: it returns to the caller, which ends the stage with it.
+	async fn selection_current(&self) -> Result<bool> {
+		if !self.installed {
+			return Ok(true);
+		}
+		let _inspection = self.changes.inspect().await;
+		let snapshot = self.workspace.owner_snapshot(&self.writer.root()?).await?;
+		Ok(self.selected.matches(&snapshot.intent))
+	}
 	async fn retry_selection_current(&mut self) -> Result<bool> {
 		if *self.stopping.borrow() {
 			return Ok(false);
 		}
 		if self.installed {
-			let _inspection = self.changes.inspect().await;
-			if let Ok(snapshot) = self.workspace.owner_snapshot(&self.writer.root()?).await
-				&& !self.selected.matches(&snapshot.intent)
-			{
+			if !self.selection_current().await? {
 				return Ok(false);
 			}
 		}
@@ -545,15 +553,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		let changed = self.changed().await?;
 		if changed {
 			self.rate_retry.reset();
-			let snapshot = if self.installed {
-				let _inspection = self.changes.inspect().await;
-				self.workspace.owner_snapshot(&self.writer.root()?).await.ok()
-			} else {
-				None
-			};
-			if let Some(snapshot) = snapshot
-				&& !self.selected.matches(&snapshot.intent)
-			{
+			if !self.selection_current().await? {
 				return Ok(false);
 			}
 			self.ready.send_replace(self.live.then_some(Ok(())));

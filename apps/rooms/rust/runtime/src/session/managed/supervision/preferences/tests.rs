@@ -58,11 +58,16 @@ async fn inspect() {
 	let host = glowcap::Host::from_seed([221; 32]).unwrap();
 	let reads = Rc::new(Cell::new(0));
 	let current_intent = Rc::new(std::cell::RefCell::new(intent()));
+	let refusing = Rc::new(Cell::new(false));
 	let source = host
 		.spawn({
 			let reads = reads.clone();
 			let current_intent = current_intent.clone();
+			let refusing = refusing.clone();
 			move |verb, args| {
+				if refusing.get() {
+					return Err("the owner refused the read".into());
+				}
 				match verb {
 					Some("snapshot") => assert!(args.is_empty()),
 					Some("continue-workspace") => {
@@ -259,6 +264,21 @@ async fn inspect() {
 		assert!(waiting.await.unwrap().is_none());
 		assert_eq!(attempts.get(), 2, "cancellation dispatched a later attempt");
 	}
+	// A read that fails says nothing about the selection: it is not "still
+	// current", and the failure goes to the caller instead of being dropped.
+	*current_intent.borrow_mut() = self::intent();
+	assert!(worker.selection_current().await.unwrap());
+	refusing.set(true);
+	assert!(
+		worker.selection_current().await.is_err(),
+		"a failed owner read was taken for a current selection"
+	);
+	refusing.set(false);
+	worker.installed = false;
+	assert!(
+		worker.selection_current().await.unwrap(),
+		"an uninstalled worker holds nothing to compare"
+	);
 	drop((worker, owner, source));
 	host.close(glowcap::PendingWork::Cancel).await.unwrap();
 }
