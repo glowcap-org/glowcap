@@ -180,9 +180,10 @@ class _IrohLoop:
         for request_id, fut in list(self._dials.items()):
             try:
                 self._netlayer.cancel_connect(request_id)
-            except BaseException as error:
+            except Exception as error:
                 # Every dial is still settled and the rest of the close still
                 # runs; the first failed cancel is the loop's failure.
+                # A failure passed to close() wins over this one: the first cause is kept.
                 if cancel_failure is None:
                     cancel_failure = error
             if not fut.done():
