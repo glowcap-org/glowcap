@@ -190,6 +190,12 @@ before opening its listener, even with history off. Keep
 `history/line-numbers` with the state directory when taking or restoring a
 backup.
 
+**An unreadable room file.** When the server refuses to start because it
+cannot restore one room's file, the message names that file. Stop the server,
+move that one file out of `history/`, and start it again. That room starts with
+no kept lines. Leave `history/line-numbers` in place, so the room's new lines
+number above every line it had.
+
 **File storage.** When history is enabled, the server refuses to start for a room file or a
 directory larger than the server could have written, an unexpected entry, or a corrupt complete row. Startup removes an
 unfinished final row before accepting new writes. A crash can lose a queued

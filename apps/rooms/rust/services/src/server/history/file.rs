@@ -101,7 +101,7 @@ fn open_blocking(directory: PathBuf, keep: bool, pending_delete: Option<&str>) -
 		};
 		let bytes = entry.metadata()?.len();
 		if bytes > FILE_BYTES as u64 {
-			return Err(refuse(format!("room history file {name:?} exceeds {FILE_BYTES} bytes")));
+			return Err(backend.unreadable(&room, format_args!("it exceeds {FILE_BYTES} bytes")));
 		}
 		disk_bytes += bytes;
 		if disk_bytes > DISK_BYTES as u64 {
@@ -126,7 +126,7 @@ fn open_blocking(directory: PathBuf, keep: bool, pending_delete: Option<&str>) -
 		observed = observed.max(tail.last().map_or(0, |line| line.id.get()));
 		index
 			.restore_room(&room, tail, next, threads)
-			.map_err(|e| refuse(e.to_string()))?;
+			.map_err(|error| backend.unreadable(&room, error))?;
 	}
 	let numbering = numbering::reserve(&backend.directory, had_files, observed)?;
 	for evicted in index.take_evicted() {
@@ -160,6 +160,16 @@ impl Backend {
 	fn file_for(&self, room: &str) -> PathBuf {
 		self.directory.path().join(file_name(room))
 	}
+	/// Refuse one room file by its path, with the one thing an operator does
+	/// about it. `line-numbers` stays in place, so the room the file held
+	/// starts over above every number it has used.
+	fn unreadable(&self, room: &str, why: impl core::fmt::Display) -> Error {
+		refuse(format!(
+			"room history file {} cannot be restored: {why}. Stop the server, move that one file out of {}, and start the server again. That room starts with no kept lines, and its line numbers continue above every earlier line",
+			self.file_for(room).display(),
+			self.directory.path().display()
+		))
+	}
 	/// Unlink the exact room. Sync even after NotFound, because replay can
 	/// inherit an unlink that was visible before its directory was synced.
 	pub(super) fn erase(&mut self, room: &str) -> Result<(), Error> {
@@ -191,7 +201,7 @@ impl Backend {
 		let mut bytes = Vec::new();
 		file.take(FILE_BYTES as u64 + 1).read_to_end(&mut bytes)?;
 		if bytes.len() > FILE_BYTES {
-			return Err(refuse(format!("room history for {room} exceeds {FILE_BYTES} bytes")));
+			return Err(self.unreadable(room, format_args!("it exceeds {FILE_BYTES} bytes")));
 		}
 		let mut lines: VecDeque<KeptLine> = VecDeque::new();
 		let mut count = 0;
@@ -205,17 +215,14 @@ impl Backend {
 			let at_start = core::mem::take(&mut first);
 			let torn = !terminated && rows.peek().is_none();
 			if row.is_empty() {
-				return Err(refuse(format!("room history for {room} contains an empty row")));
+				return Err(self.unreadable(room, "it contains an empty row"));
 			}
 			let row = match std::str::from_utf8(row) {
 				Ok(row) => row,
 				Err(error) if torn && error.error_len().is_none() => break,
-				Err(_) => return Err(refuse(format!("room history for {room} is not UTF-8"))),
+				Err(_) => return Err(self.unreadable(room, "it is not UTF-8")),
 			};
-			if at_start
-				&& let Some(header) =
-					decode_header(row).map_err(|error| refuse(format!("room history for {room}: {error}")))?
-			{
+			if at_start && let Some(header) = decode_header(row).map_err(|error| self.unreadable(room, error))? {
 				next = header.next;
 				threads = header.threads;
 				continue;
@@ -231,10 +238,10 @@ impl Backend {
 						self.directory.path().display()
 					)));
 				}
-				Err(error) => return Err(refuse(format!("room history for {room}: {error}"))),
+				Err(error) => return Err(self.unreadable(room, error)),
 			};
 			if lines.back().is_some_and(|previous| previous.id.get() >= line.id.get()) {
-				return Err(refuse(format!("room history for {room} has unordered line numbers")));
+				return Err(self.unreadable(room, "its line numbers are out of order"));
 			}
 			if line.id.get() >= next {
 				threads.note(line.place, line.id);

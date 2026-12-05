@@ -117,6 +117,48 @@ fn history_an_earlier_rooms_wrote_names_the_directory_to_move_aside() {
 }
 
 #[test]
+fn an_unreadable_room_file_names_itself_and_moving_it_aside_keeps_the_numbering() {
+	let row = |id| format!("{}\n", encode_line(&kept_as(id, "kept")));
+	for (what, bytes) in [
+		("a corrupt row", format!("{}not json\n{}", row(1), row(2)).into_bytes()),
+		("unordered ids", format!("{}{}", row(2), row(1)).into_bytes()),
+		("an empty row", format!("{}\n{}", row(1), row(2)).into_bytes()),
+		(
+			"text that is not UTF-8",
+			[row(1).as_bytes(), b"\xff\n", row(2).as_bytes()].concat(),
+		),
+		(
+			"a header no room wrote",
+			format!("{{\"version\":2,\"next\":0}}\n{}", row(1)).into_bytes(),
+		),
+	] {
+		let temp = Scratch::create("history");
+		let aside = Scratch::create("history-aside");
+		drop(restore_blocking(temp.to_path_buf()).unwrap());
+		let reservation = temp.join(numbering::FILE);
+		let held = mark(&reservation);
+		let path = temp.join(file_name("general"));
+		fs::write(&path, bytes).unwrap();
+		let said = restore_blocking(temp.to_path_buf()).err().expect(what).to_string();
+		let named = fs::canonicalize(&path).unwrap();
+		assert!(
+			said.contains(&format!("room history file {}", named.display()))
+				&& said.contains("move that one file out of"),
+			"{what} names the file and the remedy: {said}"
+		);
+		// The remedy as the message gives it.
+		fs::rename(&path, aside.join(file_name("general"))).unwrap();
+		let (_backend, index) = restore_blocking(temp.to_path_buf()).expect(what);
+		assert_eq!(index.read("general", 10, None).count(), 0, "{what}");
+		assert_eq!(
+			mark(&reservation),
+			held + (1 << 32),
+			"{what}: numbering starts above the reservation the room's lines came from"
+		);
+	}
+}
+
+#[test]
 fn a_second_server_on_the_same_history_directory_is_refused() {
 	let temp = Scratch::create("history");
 	let (_held, _index) = restore_blocking(temp.to_path_buf()).unwrap();
