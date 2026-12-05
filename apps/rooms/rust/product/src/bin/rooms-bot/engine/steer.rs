@@ -24,7 +24,7 @@ use std::{
 	collections::BTreeMap,
 	rc::Rc,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 /// One run of a turn open in [`Steers`], distinct from every other run the
 /// bot opens.
@@ -38,6 +38,18 @@ struct Steer {
 	feed: Option<Rc<Feed>>,
 	/// The files saved in this run's inbox for lines not told yet, by line.
 	saved: BTreeMap<Seq, Vec<Fetched>>,
+	/// Never sent on: it drops with the entry, which ends each [`Gone`].
+	gone: watch::Sender<()>,
+}
+
+/// Ends once a run has left [`Steers`], so what works for the run alone
+/// stops with it.
+pub struct Gone(watch::Receiver<()>);
+
+impl Gone {
+	pub async fn wait(mut self) {
+		while self.0.changed().await.is_ok() {}
+	}
 }
 
 /// The turns open to what their asker says, by conversation. A conversation
@@ -84,6 +96,7 @@ impl Steers {
 			said,
 			feed,
 			saved: BTreeMap::new(),
+			gone: watch::channel(()).0,
 		};
 		self.open.borrow_mut().insert(conversation.clone(), steer);
 		(
@@ -94,6 +107,15 @@ impl Steers {
 			},
 			heard,
 		)
+	}
+
+	/// What ends once run `run` of `conversation` has left, at once when it
+	/// has already.
+	pub fn gone(&self, conversation: &ConversationId, run: Run) -> Gone {
+		match self.open.borrow().get(conversation) {
+			Some(steer) if steer.run == run => Gone(steer.gone.subscribe()),
+			_ => Gone(watch::channel(()).1),
+		}
 	}
 
 	/// Keep `files`, what became of the files of line `seq`, for the run `run`

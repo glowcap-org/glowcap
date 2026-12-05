@@ -339,3 +339,70 @@ fn a_run_that_takes_nothing_more_leaves_the_line_for_the_next_turn() {
 	let waiting = at.ledger.open()[1];
 	assert_eq!(triggers(&at.ledger, waiting), [2, 3]);
 }
+
+/// A steering fetch in flight when its run ends places nothing in the inbox
+/// the next run cleared, whose own file at the same index keeps its bytes,
+/// and the line is fetched again for the next run.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_fetch_in_flight_when_its_run_ends_places_nothing_in_the_next_runs_inbox() {
+	use crate::bot::rooms::files::Files;
+	use futures_util::FutureExt;
+	use std::{rc::Rc, slice::from_ref};
+	use tokio::sync::Notify;
+	let mut at = working("bot-intake-files-in-flight");
+	let root = at.store.root().to_owned();
+	let (session, work) = (root.join("session"), root.join("work"));
+	std::fs::create_dir_all(session.join("files")).unwrap();
+	std::fs::create_dir_all(&work).unwrap();
+	std::fs::write(session.join("files/t-0"), "1").unwrap();
+	std::fs::write(session.join("files/t-1"), "2").unwrap();
+	let ends = Instant::now() + Duration::from_secs(30);
+	let (late_gate, own_gate) = (Rc::new(Notify::new()), Rc::new(Notify::new()));
+	let late_rooms = Files::gated(&session, late_gate.clone());
+	let own_rooms = Files::gated(&session, own_gate.clone());
+	let (open, _) = at.steers.open(&at.room, at.id, None);
+	queue_filed(&mut at.lanes, &at.room);
+	let wanted = held!(at).unwrap().expect("the line wants its files saved");
+	let gone = at.steers.gone(&at.room, wanted.run);
+	let mut late = std::pin::pin!(until_gone(gone, async {
+		let triggers = from_ref(&wanted.trigger);
+		let fetched = inbox::fetch_more((&late_rooms, &at.store), &work, at.id, triggers, ends).await;
+		fetched.into_iter().next().unwrap_or_default()
+	}));
+	assert!(late.as_mut().now_or_never().is_none(), "the fetch was not held");
+	drop(open);
+	let (_open, _) = at.steers.open(&at.room, at.id, None);
+	let mut own_trigger = wanted.trigger.clone();
+	own_trigger.seq = Seq(3);
+	own_trigger.files[0].index = 1;
+	let mut own = std::pin::pin!(inbox::fetch(
+		(&own_rooms, &at.store),
+		&work,
+		at.id,
+		from_ref(&own_trigger),
+		ends
+	));
+	assert!(
+		own.as_mut().now_or_never().is_none(),
+		"the next run's fetch was not held"
+	);
+	late_gate.notify_one();
+	let late = late.await;
+	own_gate.notify_one();
+	own.await;
+	let inbox = work.join(format!("inbox/{}", at.id.0));
+	assert_eq!(
+		std::fs::read_to_string(inbox.join("1-a")).unwrap(),
+		"2",
+		"the ended run's file"
+	);
+	let held: Vec<_> = std::fs::read_dir(&inbox)
+		.unwrap()
+		.map(|entry| entry.unwrap().file_name())
+		.collect();
+	assert_eq!(held, ["1-a"]);
+	at.steers.keep(&at.room, wanted.run, Seq(2), late);
+	let again = held!(at).unwrap().expect("the line is not fetched again");
+	assert_ne!(again.run, wanted.run);
+}

@@ -7,7 +7,7 @@ use super::{
 	Env, Loop, Read,
 	acts::Heard,
 	lanes::{Lanes, Queued},
-	steer::{Run, Steers, Told},
+	steer::{Gone, Run, Steers, Told},
 };
 use crate::bot::{
 	classify::{self, Class, ContextLine, Seq, Trigger},
@@ -187,8 +187,9 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 	)?;
 	if let Some(wanted) = wanted {
 		let env = state.env;
+		let gone = env.steers.gone(&wanted.conversation, wanted.run);
 		state.fetching = Some(Box::pin(async move {
-			let files = save(env, &wanted).await;
+			let files = until_gone(gone, save(env, &wanted)).await;
 			Fetch {
 				conversation: wanted.conversation,
 				run: wanted.run,
@@ -208,6 +209,19 @@ impl<R: Rooms> Loop<'_, R> {
 		self.env
 			.steers
 			.keep(&fetch.conversation, fetch.run, fetch.seq, fetch.files);
+	}
+}
+
+/// What `saving` saves for a run, or nothing once the run has left
+/// [`Steers`]: the next run clears the inbox and numbers it afresh, so the
+/// fetch must place nothing more there, and the line is fetched again.
+async fn until_gone(gone: Gone, saving: impl Future<Output = Vec<Fetched>>) -> Vec<Fetched> {
+	tokio::select! {
+		// A fetch advances only when polled, so polled after its run ended it
+		// loses here before it resumes its write.
+		biased;
+		() = gone.wait() => Vec::new(),
+		files = saving => files,
 	}
 }
 
