@@ -63,7 +63,7 @@ fn a_room_keeps_its_last_lines_and_persists_each_append() {
 			room: "Garden".into(),
 			line: Arc::new(line("alice", "hi", 1)),
 			threads: None,
-			evicted: None
+			evicted: vec![]
 		}
 	);
 	for n in 0..LINES_KEPT {
@@ -158,7 +158,7 @@ fn the_server_evicts_the_oldest_room_whole_at_its_edges() {
 			room: "newest".into(),
 			line: Arc::new(line("a", "x", 1000)),
 			threads: None,
-			evicted: Some("r000".into())
+			evicted: vec!["r000".into()]
 		}
 	);
 	assert_eq!(index.rooms(), ROOMS_KEPT);
@@ -177,6 +177,63 @@ fn the_server_evicts_the_oldest_room_whole_at_its_edges() {
 	}
 	assert!(index.lines() <= LINES_KEPT_TOTAL);
 	assert_eq!(index.read("room0", 1, None).count(), 0, "the oldest room left whole");
+}
+
+#[test]
+fn a_line_past_the_ceiling_evicts_until_both_limits_hold() {
+	let mut index = Index::default();
+	// Rooms kept only for an open thread: their opener was withdrawn, so
+	// letting one go frees no line.
+	let quiet = 8;
+	for n in 0..quiet {
+		let opener = KeptLine {
+			place: Place::Opens(ThreadWord::from_bits(n)),
+			..line("a", "opens", n as u64)
+		};
+		let token = index
+			.record(&format!("quiet{n}"), Arc::new(opener), &Threads::default())
+			.unwrap()
+			.token;
+		index.forget(&format!("quiet{n}"), token).unwrap();
+	}
+	assert_eq!((index.rooms(), index.lines()), (quiet as usize, 0));
+	let mut at = 100;
+	for n in 0..LINES_KEPT_TOTAL {
+		index
+			.record(
+				&format!("busy{}", n / LINES_KEPT),
+				kept("a", "x", at),
+				&Threads::default(),
+			)
+			.unwrap();
+		at += 1;
+	}
+	assert_eq!(index.lines(), LINES_KEPT_TOTAL);
+	let Persist::Append { evicted, .. } = index
+		.record("late", kept("a", "x", at), &Threads::default())
+		.unwrap()
+		.persist
+	else {
+		panic!("a recorded line appends");
+	};
+	assert!(
+		index.lines() <= LINES_KEPT_TOTAL,
+		"the index holds {} lines past its ceiling of {LINES_KEPT_TOTAL}",
+		index.lines()
+	);
+	assert!(index.rooms() <= ROOMS_KEPT);
+	// Rooms that hold no line cannot relieve the line limit, so they stay.
+	assert_eq!(
+		evicted,
+		vec!["busy0".to_string()],
+		"the least recently used room with rows"
+	);
+	for n in 0..quiet {
+		assert!(
+			index.threads(&format!("quiet{n}")).is_open(ThreadWord::from_bits(n)),
+			"quiet{n} keeps its thread"
+		);
+	}
 }
 
 #[test]
@@ -280,6 +337,72 @@ fn rows_and_file_names_round_trip_the_durable_forms() {
 	assert_eq!(room_of_file("caf%c3%a9!.jsonl"), None, "not canonical");
 	assert_eq!(room_of_file("plain.txt"), None);
 	assert_eq!(room_of_file("bad%zz.jsonl"), None);
+}
+
+#[test]
+fn a_key_too_long_for_the_percent_form_takes_the_hex_form_and_round_trips() {
+	use crate::{directory::creation::RecoveryKey, server::rooms::RoomKey};
+	let fits = |name: &str| name.len() + STAGED_NAME_BYTES <= FILE_NAME_BYTES;
+	// The longest key of each kind: a public name of 32 three-byte
+	// characters, folded under its `#`, and a recovery key.
+	let public = RoomKey::public(&"\u{4e00}".repeat(crate::server::rooms::MAX_ROOM));
+	let recovery = RecoveryKey::from_entropy([0xff; 16]);
+	let private = RoomKey::managed(recovery.as_str());
+	// The percent form's last fitting length and the first that does not:
+	// a three-byte character takes nine bytes there and a letter one.
+	let edge = FILE_NAME_BYTES - STAGED_NAME_BYTES - ".jsonl".len();
+	let wide = "\u{4e00}".repeat(edge / 9);
+	let (at_edge, past_edge) = (
+		format!("{wide}{}", "a".repeat(edge % 9)),
+		format!("{wide}{}", "a".repeat(edge % 9 + 1)),
+	);
+	for (key, hex) in [
+		(public.as_str(), true),
+		(private.as_str(), false),
+		(&at_edge, false),
+		(&past_edge, true),
+	] {
+		let name = file_name(key);
+		assert_eq!(name.starts_with('='), hex, "{key:?} as {name}");
+		assert!(
+			fits(&name),
+			"{name} with its staged suffix passes {FILE_NAME_BYTES} bytes"
+		);
+		assert_eq!(room_of_file(&name).as_deref(), Some(key), "{name}");
+	}
+	assert_eq!(file_name(&at_edge).len(), edge + ".jsonl".len());
+	// A hex name only stands for a key the percent form cannot hold.
+	assert_eq!(
+		room_of_file("=2367617264656e.jsonl"),
+		None,
+		"#garden fits the percent form"
+	);
+	assert_eq!(room_of_file(&file_name(&past_edge).to_uppercase()), None);
+	assert_eq!(room_of_file("=abc.jsonl"), None, "an odd digit");
+	assert_eq!(room_of_file("=.jsonl"), None);
+}
+
+#[test]
+fn every_key_the_index_admits_names_a_file_that_fits() {
+	// A key is at most MAX_DURABLE_ROOM UTF-16 units. Every character costs
+	// at most three UTF-8 bytes per unit, so its hex form is the longest name.
+	let per_unit = (0..=char::MAX as u32)
+		.filter_map(char::from_u32)
+		.map(|c| c.len_utf8().div_ceil(c.len_utf16()))
+		.max()
+		.unwrap();
+	assert_eq!(per_unit, 3);
+	let longest = 1 + 2 * per_unit * MAX_DURABLE_ROOM + ".jsonl".len();
+	assert!(
+		longest + STAGED_NAME_BYTES <= FILE_NAME_BYTES,
+		"a {longest}-byte name with its staged suffix passes {FILE_NAME_BYTES}"
+	);
+	// A public key folds a name of MAX_ROOM units, and folding a character
+	// may lengthen it: the index refuses a key past MAX_DURABLE_ROOM units.
+	let widest = "\u{4e00}".repeat(MAX_DURABLE_ROOM);
+	assert_eq!(file_name(&widest).len(), longest);
+	assert!(validate_room(&widest).is_ok());
+	assert!(validate_room(&format!("{widest}a")).is_err());
 }
 
 #[test]

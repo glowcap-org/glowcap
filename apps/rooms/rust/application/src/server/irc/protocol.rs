@@ -208,9 +208,6 @@ pub fn encode_message(command: &str, params: &[&str], prefix: Option<&str>) -> R
 	{
 		return Err(Error::Prefix);
 	}
-	if params.len() > MAX_PARAMS {
-		return Err(Error::TooManyParams);
-	}
 	let mut line = String::with_capacity(size);
 	if let Some(prefix) = prefix {
 		line.push(':');

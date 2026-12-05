@@ -16,6 +16,7 @@ use rooms_application::{
 	room::stewardship::Kind,
 	server::{
 		document::MAX_DURABLE_ROOM,
+		history::admits_room,
 		operations::{
 			faces,
 			journal::Journal,
@@ -133,7 +134,7 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 					return Err(FailureCode::NotSteward
 						.line("An IRC room is run by its bridge. Remove the bridge to forget it."));
 				}
-				let name = owned_room(&state, &name)?;
+				let name = forgettable_room(&state, &name)?;
 				forget(&state, name)
 			}
 			verbs::GIVE_MANAGER => {
@@ -286,11 +287,28 @@ fn forget(state: &State, name: String) -> Result<Argument, String> {
 /// server holds a link or record under, matched the way links fold names.
 /// The room list reads the same set, so every row it shows can be acted on.
 fn owned_room(state: &State, asked: &str) -> Result<String, String> {
-	if asked.chars().count() > MAX_DURABLE_ROOM {
+	if !admits_room(asked) {
 		return Err(FailureCode::RoomTooLong.line(format_args!("A room name is 1 to {MAX_DURABLE_ROOM} characters.")));
 	}
 	faces::owned_name(&state.rooms, &state.authority, asked)
 		.ok_or_else(|| FailureCode::NoSuchRoom.line(format_args!("This server owns no room named \"{asked}\".")))
+}
+
+/// The durable name Forget acts on: an owned room's, or a name whose kept
+/// lines are all this server still holds of it, as a factory reset leaves
+/// them. With retention off, the kept file is all that remembers them.
+fn forgettable_room(state: &State, asked: &str) -> Result<String, String> {
+	owned_room(state, asked).or_else(|refused| {
+		if !admits_room(asked) {
+			return Err(refused);
+		}
+		let key = rooms::durable_key(asked);
+		let kept = match &state.idle_history {
+			Some(directory) => history::kept_file(directory, &key)?,
+			None => state.rooms.holds_history(&key),
+		};
+		kept.then(|| asked.to_owned()).ok_or(refused)
+	})
 }
 
 /// The row `name` answers after a change, listed or not: revoking the last

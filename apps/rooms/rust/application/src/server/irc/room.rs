@@ -242,8 +242,8 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	}
 	/// Check admission before an adapter replaces an existing membership.
 	pub fn admit_reader(&self, connection: C, nick: &str) -> Result<(), Refusal> {
-		if let Some(refused) = nick_refusal(nick) {
-			return Err(Refusal::plain(refused));
+		if let Some(invalid) = nick_refusal(nick) {
+			return Err(invalid.into());
 		}
 		if let Some(reserved) = prefix_refusal(nick) {
 			return Err(Refusal::plain(reserved));
@@ -269,19 +269,24 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			.map(|m| m.kind)
 			.ok_or_else(|| Refusal::coded(FailureCode::NotRoomMember, "this IRC bridge membership has ended"))
 	}
-	/// Admit one post without changing either side.
-	pub fn prepare_post(&mut self, connection: C, text: &str) -> Result<Post, Refusal> {
+	/// The member who may say something every member hears: a participant.
+	/// An observer seat watches and is refused.
+	fn speaker(&mut self, connection: C) -> Result<&mut Member<R>, Refusal> {
 		let member = self
 			.members
-			.get(&connection)
+			.get_mut(&connection)
 			.ok_or_else(|| Refusal::coded(FailureCode::NotRoomMember, "this IRC bridge membership has ended"))?;
 		if member.kind != MembershipKind::Participant {
 			return Err(Refusal::coded(
 				FailureCode::ReadOnlyMembership,
-				"this observer membership cannot speak to IRC",
+				"this observer membership cannot speak in the IRC bridge",
 			));
 		}
-		let from = member.nick.clone();
+		Ok(member)
+	}
+	/// Admit one post without changing either side.
+	pub fn prepare_post(&mut self, connection: C, text: &str) -> Result<Post, Refusal> {
+		let from = self.speaker(connection)?.nick.clone();
 		let line = self.reserve_line()?;
 		Ok(Post {
 			from,
@@ -314,10 +319,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 				"an away reason may be at most {MAX_AWAY} characters"
 			)));
 		}
-		let member = self
-			.members
-			.get_mut(&connection)
-			.ok_or_else(|| Refusal::coded(FailureCode::NotRoomMember, "this IRC bridge membership has ended"))?;
+		let member = self.speaker(connection)?;
 		let mut effects = Effects::default();
 		if member.away == why {
 			return Ok(effects);
