@@ -111,7 +111,6 @@ Releases before 0.1.7 are in the
 - A refused `glowcap_host_dialed` leaves `*out_adopted` as you set it. Before, it wrote zero before checking its arguments.
 - A refused `glowcap_host_session_open_dialed_locator` or `glowcap_host_session_open_accepted` removes the advertised locator and selection it added, so a retry starts from the state you left. Before, the refused open kept them.
 - A refused `glowcap_driver_dial` leaves the advertised locators and selection as they were. Before, a dial refused for a transport no provider serves, or for allocation, kept the dial default it had added.
-- A `HostRuntime.connectLocator` whose handshake fails, or whose wire cannot bind, removes the advertised locator and selection its dial default added. Before, only a refused open took them back.
 - Enlivening a sturdyref again, after a settled listener released the reference it had returned, asks the peer afresh. Before, it could return the old reference, which the peer may have reused for a different object.
 - Closing a connection on the in-process transport while memory runs out no longer aborts a Debug build when a read or write is pending. The close reports `OutOfMemory`, as it does on epoll.
 - A listener whose close runs out of memory while it waits for a connection no longer aborts a Debug build on an external provider transport. On the in-process transport, a later listen succeeds. Before, it failed with `AlreadyAccepting`.

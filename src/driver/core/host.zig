@@ -342,7 +342,6 @@ pub const Host = struct {
     pub const ensureAcceptAdvertisedLocator = host_transports.ensureAcceptAdvertisedLocator;
     pub const removeAdvertisedLocator = host_transports.removeAdvertisedLocator;
     pub const retireAdvertisedLocator = host_transports.retireAdvertisedLocator;
-    pub const AdvertisedBaseline = host_transports.AdvertisedBaseline;
     pub const selectAdvertisedLocator = host_transports.selectAdvertisedLocator;
     pub const advertisedLocator = host_transports.advertisedLocator;
     pub const defineTransport = host_transports.defineTransport;
