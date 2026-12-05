@@ -16,6 +16,7 @@ use rooms_application::{
 	},
 	failure::FailureCode,
 	fields::{List, Text},
+	room::message::LineId,
 	session::command::{Effect, Request, Route},
 };
 use rooms_glowcap::client::{Deadline, Tasks};
@@ -138,7 +139,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	if super::super::manager_recovery::recognizes(request.route()) {
 		return super::super::manager_recovery::admit(owner, call, input, record, &request);
 	}
-	let dispatch = dispatch(input.args)?;
+	let mut dispatch = dispatch(input.args)?;
 	if let Some((room, seat)) = dispatch.profile_seat()
 		&& !owner
 			.memberships
@@ -161,6 +162,21 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		}
 		refuse("effect target is not selected in this workspace")
 	})?;
+	// A direct line states the number its author keeps it under, so the
+	// receiver and this session's own record call it by one.
+	let number = if dispatch.carried().is_some() && coordinates[0].role == custody::Role::DirectAccess {
+		let id = super::super::outgoing::next_id(owner, &record)?;
+		let line = LineId::new(id.get()).ok_or_else(|| refuse("line identities exhausted"))?;
+		dispatch.numbered(line);
+		Some(id)
+	} else {
+		None
+	};
+	// A direct line returns no notice of itself, so the session keeps what it carries.
+	let carried = dispatch
+		.carried()
+		.filter(|_| coordinates[0].role == custody::Role::DirectAccess)
+		.cloned();
 	let (_, mut mutation) = dispatch
 		.bind(&record.intent)
 		.map_err(|_| refuse("effect target is not selected in this workspace"))?;
@@ -227,25 +243,21 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		args.insert(index, Argument::Reference(reservation.target(1)?));
 	}
 	let source = reservation.source()?;
-	let outgoing = if coordinates[0].role == custody::Role::DirectAccess
-		&& mutation.reply == rooms_application::session::effect::Reply::Line
-	{
+	let outgoing = if let (Some(carried), Some(id)) = (carried, number) {
 		let arguments: Vec<_> = request.args().collect();
 		let conversation = arguments[0];
 		let text = arguments[1];
-		let previews =
-			rooms_application::open_graph::Selection::decode(text, arguments.get(2).copied().unwrap_or("[]"))
-				.map_err(|_| refuse("invalid outgoing previews"))?;
 		Some(super::super::outgoing::Capture::post(
 			owner,
 			&mut record,
 			input,
 			source.clone(),
 			super::super::outgoing::Post {
+				id,
 				operation: request.id(),
 				conversation,
 				text,
-				previews,
+				carried,
 				files: &[],
 			},
 		)?)

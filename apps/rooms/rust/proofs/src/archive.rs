@@ -6,7 +6,10 @@ use rooms_application::archive::{
 	index::{Entry, Index, Page, Scan},
 	output, protocol,
 };
-use rooms_application::{open_graph::Selection, room::BuildArguments};
+use rooms_application::{
+	open_graph::Selection,
+	room::{BuildArguments, links::LineLinks},
+};
 use std::{cell::Cell, rc::Rc, sync::Arc};
 pub(super) struct Args;
 impl BuildArguments for Args {
@@ -56,7 +59,9 @@ fn line(directory: &str, conversation: &str, text: &str, at: u64) -> Record {
 			order: at,
 			state: LineState::Present,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: vec![],
+			filing: Default::default(),
 		},
 	)
 	.unwrap()
@@ -64,6 +69,7 @@ fn line(directory: &str, conversation: &str, text: &str, at: u64) -> Record {
 pub fn run() {
 	wire_projection();
 	wire_previews();
+	wire_links();
 	let fixture: serde_json::Value = serde_json::from_str(include_str!("../fixtures/archive.json")).unwrap();
 	for case in fixture["records"].as_array().unwrap() {
 		let arg = from_fixture(&case["input"]);
@@ -145,6 +151,52 @@ fn wire_previews() {
 	let prior_shape = Arg::List(prior_shape);
 	let restored = protocol::record(&&prior_shape).unwrap();
 	assert!(matches!(restored.body(), Body::Line { previews, .. } if previews.is_empty()));
+}
+fn wire_links() {
+	let links = crate::line_links();
+	let mut body = line("dir", "garden", "see the transcript", 1).body().clone();
+	let Body::Line { links: kept, .. } = &mut body else {
+		unreachable!("line helper always builds a line")
+	};
+	*kept = links.clone();
+	let coordinates = || Coordinates {
+		source: "source".into(),
+		generation: "generation".into(),
+		id: "same-id".into(),
+	};
+	let linked = Record::new(coordinates(), "dir".into(), body.clone()).unwrap();
+	let row = output::record::<Args>(&linked);
+	assert_eq!(row.len(), 16);
+	assert_eq!(json(&row[15]), serde_json::json!(links.encode()));
+	drop(row);
+	let row = || output::record::<Args>(&linked);
+	assert_eq!(protocol::record(&&Arg::List(row())).unwrap(), linked);
+
+	let mut unlinked = row();
+	unlinked.pop();
+	let restored = protocol::record(&&Arg::List(unlinked)).unwrap();
+	assert!(matches!(restored.body(), Body::Line { links, .. } if links.is_empty()));
+	assert_eq!(output::record::<Args>(&restored).len(), 15);
+
+	let mut invalid = row();
+	invalid[15] = Arg::Text("[[\"transcript\",\"https://example.com/\"]]".into());
+	assert!(protocol::record(&&Arg::List(invalid)).is_err());
+	let mut empty = row();
+	empty[15] = Arg::Text(LineLinks::default().encode());
+	assert!(protocol::record(&&Arg::List(empty)).is_err());
+	let mut blank = row();
+	blank[15] = Arg::Text(String::new());
+	assert!(protocol::record(&&Arg::List(blank)).is_err());
+	let mut wrong = row();
+	wrong[15] = Arg::Integer(1);
+	assert!(protocol::record(&&Arg::List(wrong)).is_err());
+
+	let Body::Line { state, text, .. } = &mut body else {
+		unreachable!("line helper always builds a line")
+	};
+	*state = LineState::Withdrawn;
+	*text = "".into();
+	assert!(Record::new(coordinates(), "dir".into(), body).is_err());
 }
 fn index() {
 	let all = Filter::default();

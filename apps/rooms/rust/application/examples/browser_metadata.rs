@@ -1,7 +1,7 @@
 //! Generate the browser's read-only mirror from its Rust application owners.
 use rooms_application::{
 	admission, archive, bridge, direct, directory, failure, files, grants, open_graph, room, server, session,
-	signaling, slash, web_build,
+	signaling, slash, web_build, word,
 };
 use serde_json::json;
 use std::{fmt::Write, path::Path};
@@ -180,6 +180,7 @@ fn main() -> Result<(), String> {
 		("MAX_ARCHIVE_RECORDS", archive::MAX_RECORDS),
 		("MAX_ARCHIVE_ID_BYTES", archive::MAX_ID_BYTES),
 		("MAX_ARCHIVE_CONTEXT_BYTES", archive::MAX_CONTEXT_BYTES),
+		("MAX_ARCHIVE_FILING_BYTES", archive::filing::MAX_ENCODED_BYTES),
 		(
 			"MAX_ARCHIVE_BLOB_READS_PER_SESSION",
 			archive::blobs::MAX_READERS_PER_SESSION,
@@ -190,6 +191,10 @@ fn main() -> Result<(), String> {
 		),
 		("MAX_LINK_PREVIEWS", open_graph::MAX_PREVIEWS),
 		("MAX_LINK_PREVIEW_URL_BYTES", open_graph::MAX_URL_BYTES),
+		("MAX_LINE_LINKS", room::links::MAX_LINE_LINKS),
+		("MAX_LINE_LINKS_BYTES", room::links::MAX_ENCODED_BYTES),
+		("MAX_LINE_ACT_BODY_BYTES", room::act::MAX_BODY),
+		("MAX_WORD_BYTES", word::MAX_WORD_BYTES),
 		("MAX_GATEWAY_NAME", bridge::gateway::MAX_NAME),
 		("TRANSFER_STALL_MS", files::transfer::STALL_MS as usize),
 		("TRACE_REFUSED_CLOSE_CODE", server::trace::REFUSED_CLOSE_CODE as usize),

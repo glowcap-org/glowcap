@@ -32,6 +32,17 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- A Rooms line can open a thread or belong to one. The room keeps up to 64
+  threads open and retires the one with the oldest last line. The page leaves
+  thread lines out of the main chat and still shows the line that opened one.
+- The Rooms wire carries a line's thread placement, act, and exact seat
+  identity. A direct peer sends a line with the number its session gave it.
+  Update the room server, sessions, and clients together so all readers
+  understand those fields.
+- The archive can store a line's place, act, and direct line number.
+  Readers accept older records without these fields. History that already
+  has durable room line numbers remains readable.
+
 - Rooms servers with a state directory reserve line numbers before startup, even with history off. Keep `history/line-numbers` with the state directory in backups. If your existing history predates line numbers, stop the server and move the old `history/` directory aside before upgrading.
 
 - The browser binding removed `RoomsBrowserArchive.erase()`, which erased only the shared archive. Use `RoomsBrowserData.erase()` before startup when the user requests a full reset of every Rooms workspace and the shared archive.

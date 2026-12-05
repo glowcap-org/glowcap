@@ -358,7 +358,9 @@ mod tests {
 			})),
 			marker: None,
 			previews: Default::default(),
-			attachments: Vec::new(),
+			links: Default::default(),
+			thread: None,
+			attachments: Default::default(),
 		};
 		let display_name = one_line(&name);
 		let mut shown = 0;

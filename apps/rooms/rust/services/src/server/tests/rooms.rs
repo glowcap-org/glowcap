@@ -28,6 +28,7 @@ use rooms_testing::scratch::Scratch;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 type Line = Message<String, glowcap::Ref>;
+mod line_links;
 mod line_numbers;
 mod link_told;
 mod listing_pages;
@@ -167,6 +168,8 @@ async fn rooms() {
 	let kept = bob_room.history().await.unwrap();
 	assert_eq!(kept.len(), 1);
 	assert_eq!((kept[0].from.as_str(), kept[0].text.as_str()), ("Alice", "hi there"));
+	// The kept row names the line by the id its live notices carried.
+	assert_eq!(Some(kept[0].id), heard.marker.map(|marker| marker.id));
 
 	assert_eq!(alice_seen.borrow().as_slice(), ["policy Open"]);
 	assert_eq!(bob_seen.borrow().as_slice(), ["policy Open"]);
@@ -238,13 +241,13 @@ async fn rooms() {
 	assert_eq!(attachment.description.name(), "pic.png");
 	let bytes = bob_room.file(attachment.clone()).fetch(|_| {}).await.unwrap();
 	assert_eq!(bytes, [1, 2, 3, 4, 5]);
-	let alice_file = next_said(&mut alice_lines).await.attachments.remove(0);
+	let alice_file = next_said(&mut alice_lines).await.attachments.into_vec().remove(0);
 	assert_eq!(
 		upload.blob(),
 		Some(&alice_file.blob),
 		"attach answers the exact published read identity"
 	);
-	let carol_file = next_said(&mut carol_lines).await.attachments.remove(0);
+	let carol_file = next_said(&mut carol_lines).await.attachments.into_vec().remove(0);
 	posted_file.refile("kept image", &[0]).await.unwrap();
 	for (messages, original) in [
 		(&mut alice_lines, alice_file),

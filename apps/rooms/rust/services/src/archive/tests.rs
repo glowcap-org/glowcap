@@ -68,7 +68,9 @@ fn record() -> Record {
 			order: 1,
 			state: LineState::Present,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: vec![],
+			filing: Default::default(),
 		},
 	)
 	.unwrap()

@@ -166,6 +166,7 @@ async fn together(host: &Host, source: &Ref, targets: &[Ref], trace: &Rc<Trace>)
 		conversation: "room".into(),
 		caption: "caption".into(),
 		previews: "[]".into(),
+		place: String::new(),
 		keep: List::default(),
 		files: List::new(vec![
 			Description::from_file(&description),
@@ -179,6 +180,7 @@ async fn together(host: &Host, source: &Ref, targets: &[Ref], trace: &Rc<Trace>)
 		"room".into(),
 		"caption".into(),
 		"[]".into(),
+		"".into(),
 	];
 	for blob in [blob, other] {
 		args.extend([

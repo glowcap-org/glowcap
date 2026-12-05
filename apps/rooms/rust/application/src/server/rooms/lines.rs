@@ -5,8 +5,9 @@
 //! long as that seat lasts.
 use super::{Effects, LineKey, MembershipKey, Refusal, RoomKey, Rooms, notice::Notice};
 use crate::{
+	failure::FailureCode,
 	files::FileLineError,
-	room::{ArgumentView, message::ChangeKind, subject::Subject},
+	room::{ArgumentView, carries::Carried, message::ChangeKind, subject::Subject},
 	server::{
 		history::{KeptLine, Persist},
 		links::Authority,
@@ -36,6 +37,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.get(&line.room)
 			.and_then(|room| room.member_of(connection))
 			.map(|member| &member.files);
+		// An act is said once. Editing or refiling it would be signing for
+		// words its poster never said, so only withdrawing it is open.
+		if line.shown.act.is_some() && [crate::protocol_data::EDIT, crate::protocol_data::REFILE].contains(&verb) {
+			return Err(Refusal::coded(
+				FailureCode::ActRefused,
+				"an act is never edited or refiled, only withdrawn",
+			));
+		}
 		let change = self
 			.files
 			.dispatch_line(member, &mut line.line, verb, args)
@@ -47,17 +56,19 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return Ok(super::Mutation::default());
 		};
 		let (room, id, kind) = (line.room.clone(), change.id, change.kind);
-		let previews = if kind == ChangeKind::Withdrawn {
-			crate::open_graph::Selection::default()
-		} else {
-			line.shown.previews.retained_for(change.text)
-		};
+		let Carried { previews, links, .. } =
+			Carried::changed_from(&line.shown.previews, &line.shown.links, kind, change.text);
 		// The changed line's one body, shared the way the said line's was.
 		let shown = Arc::new(KeptLine {
+			author: line.shown.author,
 			id,
 			from: change.from.into(),
 			text: change.text.into(),
 			previews,
+			links,
+			// A line stays where it was said. A changed line has no act.
+			place: line.shown.place,
+			act: None,
 			at: line.shown.at,
 		});
 		let blobs: Vec<_> = change.files.iter().map(|file| file.blob()).collect();
@@ -68,10 +79,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let (Some(history), Some(token)) = (self.history.as_mut(), kept) {
 			let persist: Option<Persist> = match kind {
 				ChangeKind::Withdrawn => history.forget(room.as_str(), token),
-				ChangeKind::Edited | ChangeKind::Refiled => history
+				ChangeKind::Said | ChangeKind::Edited | ChangeKind::Refiled => history
 					.replace(room.as_str(), token, shown.clone())
 					.map_err(Refusal::plain)?,
-				ChangeKind::Said => None,
 			};
 			mutation.persist = persist;
 		}

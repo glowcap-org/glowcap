@@ -17,6 +17,7 @@ use rooms_application::{
 use serde_json::{Value, json};
 mod departure;
 mod dispatch;
+mod dispatch_acts;
 mod effects;
 mod local;
 mod operations;

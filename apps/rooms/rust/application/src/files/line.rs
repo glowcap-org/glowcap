@@ -2,7 +2,7 @@
 use super::*;
 use crate::room::{
 	ArgumentView,
-	line::{Line, LineChange, LineError},
+	line::{Line, LineChange, LineError, Posted},
 	message::LineId,
 };
 
@@ -41,6 +41,7 @@ impl FileStore {
 		id: LineId,
 		from: String,
 		files: &mut Vec<HostedFile>,
+		posted: Posted,
 	) -> Result<HostedLine, FileError> {
 		self.check(&room.key)?;
 		if !room.life.active.get() {
@@ -64,7 +65,7 @@ impl FileStore {
 		};
 		Ok(HostedLine {
 			room: room.key.clone(),
-			line,
+			line: line.posted(posted),
 		})
 	}
 	/// The room owner resolves the caller's membership in this room. None is a

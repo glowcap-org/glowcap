@@ -2,6 +2,7 @@
 use rooms_application::{
 	archive::{Access, Attachment, Body, ConversationKind, Coordinates, Facet, Filter, LineState, Record, blobs},
 	files::{CHUNK_BYTES, FileDescription},
+	room::links::{LineLink, LineLinks},
 	text::DocumentText,
 };
 use rooms_browser::{
@@ -36,6 +37,38 @@ fn line(id: &str, text: DocumentText, attachments: Vec<Attachment>) -> Record {
 			state: LineState::Edited,
 			attachments,
 			previews: Default::default(),
+			links: Default::default(),
+			filing: None,
+		},
+	)
+	.unwrap()
+}
+/// A line whose preview and link are each longer than the short text a
+/// stored value reads whole.
+fn carrying(id: &str) -> Record {
+	let url = format!("https://example.com/{}", "a".repeat(80));
+	let text = format!("see {url}");
+	let link = format!("ocapn://{}.tcp-testing-only/s/one", "b".repeat(80));
+	Record::new(
+		Coordinates {
+			source: "browser".into(),
+			generation: "generation".into(),
+			id: id.into(),
+		},
+		"directory".into(),
+		Body::Line {
+			conversation_kind: ConversationKind::Room,
+			conversation: "garden".into(),
+			from: "alice".into(),
+			previews: rooms_application::open_graph::Selection::new(&text, [url.as_str()]).unwrap(),
+			links: LineLinks::new([LineLink::new("transcript", &link).unwrap()]).unwrap(),
+			text: text.as_str().into(),
+			mine: false,
+			at: 999,
+			order: 999,
+			state: LineState::Present,
+			attachments: vec![],
+			filing: None,
 		},
 	)
 	.unwrap()
@@ -173,7 +206,8 @@ pub async fn rooms_browser_storage_records() {
 			.unwrap()
 			.is_some()
 	);
-	let mut abandoned = Box::pin(archive.put(line("abandoned", "committed".into(), vec![])));
+	let carried = carrying("abandoned");
+	let mut abandoned = Box::pin(archive.put(carried.clone()));
 	assert!(
 		abandoned
 			.as_mut()
@@ -185,7 +219,12 @@ pub async fn rooms_browser_storage_records() {
 	archive.close().await.unwrap();
 	sibling.close().await.unwrap();
 	let mut reopened = Archive::new(Database::open().await.unwrap());
-	assert_eq!(reopened.read(&all, 0, 128).await.unwrap().records.len(), 2);
+	let stored = reopened.read(&all, 0, 128).await.unwrap().records;
+	assert_eq!(stored.len(), 2);
+	assert!(
+		stored.iter().any(|entry| *entry.record == carried),
+		"a stored line reads back with its previews and its links"
+	);
 	reopened.close().await.unwrap();
 }
 #[wasm_bindgen]

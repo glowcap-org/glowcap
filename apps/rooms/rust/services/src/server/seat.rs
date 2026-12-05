@@ -3,7 +3,7 @@
 //! act. The seat is minted before its membership is filed, so it answers
 //! nothing until the policy has named it.
 use super::{
-	history, invitations, lines,
+	invitations,
 	rooms::{managed_identity, room_durable_name},
 	state::{Shared, State},
 };
@@ -12,20 +12,20 @@ use rooms_application::{
 	bridge,
 	failure::FailureCode,
 	room::{
-		ArgumentView,
+		ArgumentView, author,
 		authority::{MANAGED_IDENTITY, ROOM_IDENTITY},
-		history::VERB as HISTORY,
+		history::{VERB as HISTORY, row},
 		invitation::MINT,
 		membership::{AWAY, LEAVE, TYPING},
 		policy::MembershipKind,
+		post,
 	},
 	server::rooms::{MembershipKey, RoomKey},
 };
-use rooms_glowcap::Value;
+use rooms_glowcap::{Arguments, Value};
 use std::{cell::Cell, rc::Rc};
 
 const KIND: &str = rooms_application::protocol_data::MEMBERSHIP_KIND;
-const POST: &str = rooms_application::protocol_data::POST;
 
 pub(super) fn refusal(refusal: rooms_application::server::rooms::Refusal) -> String {
 	refusal.reason()
@@ -72,19 +72,39 @@ pub(super) fn seat(
 		let (membership, session) = admitted(&membership, "room membership", verb, args)?;
 		let mut state = shared.borrow_mut();
 		let connection = state.admit(session.borrowed());
-		let posting = matches!(
-			verb,
-			POST | rooms_application::open_graph::ROOM_POST_VERB
-				| rooms_application::room::receipt::POST
-				| rooms_application::room::correlation::POST
-		);
-		if verb != LEAVE && !posting {
+		let posting = post::LINE.shape(verb);
+		if verb != LEAVE && posting.is_none() {
 			state.ingress(connection)?;
 		}
 		if verb == LEAVE {
 			state.admit_work(connection, rooms_application::admission::Class::Cleanup, 1)?;
 		}
 		let text = |at: usize| args.get(at).and_then(Argument::as_str);
+		if let Some(shape) = posting {
+			let trailing = shape == post::Shape::Plain && args.len() > 1;
+			let posted = super::receipts::Post {
+				shared: &shared,
+				room: &room,
+				membership,
+				session: &session,
+				connection,
+				args,
+				shape,
+			};
+			return posted.say(
+				&mut state,
+				|| {
+					if trailing {
+						return FailureCode::BadAttachment
+							.line("post carries trailing args; attach a file with attach()");
+					}
+					post::Invalid::Fields.into()
+				},
+				|rooms, said, carried, delivery| {
+					rooms.post_delivered(&room, membership, said, carried, State::wall_clock(), delivery)
+				},
+			);
+		}
 		match verb {
 			bridge::ASK if args.is_empty() => Ok(Argument::Void),
 			KIND => {
@@ -120,6 +140,12 @@ pub(super) fn seat(
 				// reads as a room that answered no identity.
 				Ok(state.published_room_identity(&durable)?.unwrap_or_default().into())
 			}
+			author::READ if args.is_empty() => Ok(state
+				.rooms
+				.membership_author(&room, membership)
+				.map_err(refusal)?
+				.to_string()
+				.into()),
 			MINT => {
 				let (Some(kind), 1) = (text(0).and_then(MembershipKind::parse), args.len()) else {
 					return Err("mintInvitation takes one observer or participant membership kind".into());
@@ -131,81 +157,6 @@ pub(super) fn seat(
 					.spawn_owned(invitations::invitation(shared.clone(), key))
 					.map_err(|e| e.to_string())?;
 				Ok(Argument::Reference(invitation))
-			}
-			POST
-			| rooms_application::open_graph::ROOM_POST_VERB
-			| rooms_application::room::receipt::POST
-			| rooms_application::room::correlation::POST => {
-				let retained = verb == rooms_application::room::receipt::POST;
-				let correlation = if verb == rooms_application::room::correlation::POST {
-					Some((
-						state
-							.connection_of(&session)
-							.ok_or("post needs a live calling connection")?,
-						text(2)
-							.filter(|value| rooms_application::room::correlation::valid(value))
-							.ok_or("post needs its bounded operation identity")?,
-					))
-				} else {
-					None
-				};
-				super::receipts::post(
-					&mut state,
-					&room,
-					membership,
-					&session,
-					args,
-					retained,
-					|state, delivery| {
-						state.ingress(connection)?;
-						let previews = verb != POST;
-						if verb == POST && args.len() > 1 {
-							return Err(FailureCode::BadAttachment
-								.line("post carries trailing args; attach a file with attach()"));
-						}
-						let expected = if retained || correlation.is_some() {
-							3
-						} else if previews {
-							2
-						} else {
-							1
-						};
-						let said = text(0)
-							.filter(|_| args.len() == expected)
-							.ok_or("post needs text and the selected delivery fields")?;
-						let previews = if previews && !(retained && matches!(args[1], Argument::Boolean(false))) {
-							rooms_application::open_graph::Selection::decode(
-								said,
-								text(1).ok_or("post needs one preview selection")?,
-							)
-							.map_err(|e| e.to_string())?
-						} else {
-							Default::default()
-						};
-						let key = Rc::new(Cell::new(None));
-						state.rooms.require_participant(&room, membership).map_err(refusal)?;
-						state.admit_message(connection, said.len())?;
-						let actor = session
-							.spawn_owned(lines::line(shared.clone(), key.clone()))
-							.map_err(|e| e.to_string())?;
-						let line = history::mutate(state, |rooms| {
-							let (line, mut mutation) = rooms.post_delivered(
-								&room,
-								membership,
-								said,
-								previews,
-								State::wall_clock(),
-								delivery,
-							)?;
-							if let Some((caller, operation)) = correlation {
-								rooms.correlate(&room, membership, caller, operation, &mut mutation);
-							}
-							Ok((line, mutation))
-						})?;
-						key.set(Some(line));
-						lines::posted_reply(state, line, actor)
-					},
-				)
 			}
 			TYPING => {
 				let (Some(on), 1) = (args.first().and_then(Argument::as_bool), args.len()) else {
@@ -239,21 +190,29 @@ pub(super) fn seat(
 				))
 			}
 			HISTORY => {
-				if !args.is_empty() {
-					return Err("history takes no arguments".into());
-				}
+				// No word asks for the main stream, one word for that thread.
+				let thread = match (text(0), args.len()) {
+					(_, 0) => None,
+					(Some(word), 1) => Some(
+						rooms_application::room::place::ThreadWord::new(word)
+							.map_err(|_| "history takes a thread word")?,
+					),
+					_ => return Err("history takes at most a thread word".into()),
+				};
 				state.admit_work(connection, rooms_application::admission::Class::Read, 1)?;
-				let lines = state.rooms.history(&room, membership).map_err(refusal)?;
+				let lines = state.rooms.history(&room, membership, thread).map_err(refusal)?;
 				Ok(Argument::List(
 					lines
 						.into_iter()
 						.map(|line| {
-							Argument::List(vec![
-								line.from.clone().into(),
-								line.text.clone().into(),
-								Argument::Integer(line.at as i64),
-								line.previews.encode().into(),
-							])
+							let parts = rooms_application::room::tail::Line {
+								author: None,
+								previews: &line.previews,
+								links: &line.links,
+								place: line.place,
+								act: line.act.as_ref(),
+							};
+							row::<Arguments>(line.id, &line.from, &line.text, line.at, &parts)
 						})
 						.collect(),
 				))

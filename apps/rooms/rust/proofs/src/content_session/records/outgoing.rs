@@ -14,7 +14,10 @@ fn update() -> Update {
 			conversation: workspace::Id::new("conversation".into()).unwrap(),
 			from: Text::new("sender".into()).unwrap(),
 			previews: Default::default(),
+			links: crate::line_links(),
+			standing: Default::default(),
 			files: List::default(),
+			act: None,
 		},
 		existing: false,
 		files: List::default(),
@@ -22,6 +25,7 @@ fn update() -> Update {
 }
 pub(super) fn run() {
 	diagnostic_reservation();
+	origin_links();
 	let mut custody = custody::Custody::<References>::default();
 	custody.set_next_identity(rooms_application::fields::SafeInteger::new(4).unwrap());
 	custody
@@ -250,4 +254,21 @@ fn diagnostic_reservation() {
 		record.effects.as_mut_slice()[0].outcome = custody::Outcome::KnownAbsent;
 		assert!(records::check_reservations(&record, core::iter::repeat_n(page.as_slice(), 21)).is_ok());
 	}
+}
+
+/// A stored origin writes no key for a line without links, reads a stored one
+/// without the key as having none, and keeps the links it was given.
+fn origin_links() {
+	let linked = update().origin;
+	let mut bare = linked.clone();
+	bare.links = Default::default();
+	let stored = serde_json::to_value(&bare).unwrap();
+	assert!(stored.get("links").is_none(), "{stored}");
+	assert_eq!(serde_json::from_value::<Origin>(stored).unwrap(), bare);
+	let stored = serde_json::to_value(&linked).unwrap();
+	assert_eq!(stored["links"], serde_json::to_value(crate::line_links()).unwrap());
+	assert_eq!(serde_json::from_value::<Origin>(stored).unwrap(), linked);
+	// A reservation measures the stored bytes, so links raise the charge.
+	let bytes = |origin: &Origin| serde_json::to_vec(origin).unwrap().len();
+	assert!(bytes(&linked) > bytes(&bare));
 }

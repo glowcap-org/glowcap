@@ -135,10 +135,15 @@ fn retained_bytes<T, C>(
 		}
 	}
 	bytes = bytes.saturating_add(message.previews.retained_bytes());
+	bytes = bytes.saturating_add(message.links.retained_bytes());
+	if let Some(thread) = &message.thread {
+		bytes = bytes.saturating_add(core::mem::size_of::<super::Thread>());
+		bytes = bytes.saturating_add(thread.act.as_ref().map_or(0, |act| act.retained_bytes()));
+	}
 	bytes = bytes.saturating_add(
 		message
 			.attachments
-			.capacity()
+			.len()
 			.saturating_mul(core::mem::size_of::<super::Attachment<C>>()),
 	);
 	for file in &message.attachments {
@@ -165,7 +170,9 @@ mod tests {
 			metadata: Some(Metadata::Presence(presence)),
 			marker: None,
 			previews: Default::default(),
-			attachments: Vec::new(),
+			links: Default::default(),
+			thread: None,
+			attachments: Default::default(),
 		}
 	}
 

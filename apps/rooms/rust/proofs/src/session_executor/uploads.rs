@@ -27,6 +27,8 @@ pub(super) struct Trace {
 	malformed: Cell<bool>,
 	refused: Cell<Option<&'static str>>,
 	refuse_discard: Cell<bool>,
+	/// What each files post said after its own arguments.
+	trailers: RefCell<Vec<Vec<Argument>>>,
 }
 struct Target(Rc<Trace>);
 impl Content for Target {
@@ -83,8 +85,8 @@ impl Content for Target {
 				]))
 			}
 			(b"files", rooms_application::room::correlation::POST_FILES) => {
-				assert_eq!(input.args.len(), 3);
 				assert_eq!(&input.args[..2], ["caption".into(), "[]".into()]);
+				self.0.trailers.borrow_mut().push(input.args[3..].to_vec());
 				assert!(rooms_application::room::correlation::valid(
 					input.args[2].as_str().unwrap()
 				));
@@ -200,6 +202,7 @@ pub(super) async fn request(
 		conversation: "room".into(),
 		caption: "caption".into(),
 		previews: "[]".into(),
+		place: String::new(),
 		keep: List::new(if matches!(kind, Kind::Refile(_)) {
 			vec![0]
 		} else {
@@ -215,7 +218,7 @@ pub(super) async fn request(
 	};
 	let mut args = vec![id.into(), Argument::Integer(base as i64), "room".into()];
 	match kind {
-		Kind::Post => args.extend(["caption".into(), "[]".into()]),
+		Kind::Post => args.extend(["caption".into(), "[]".into(), "".into()]),
 		Kind::Refile(line) => args.extend([Argument::Integer(line as i64), "caption".into(), 0.into()]),
 	}
 	if files {
@@ -368,7 +371,14 @@ pub(super) async fn run() {
 					)
 					.unwrap();
 				let (source, _) = owner.derive(terms, 1, ControlPowers::default()).await.unwrap();
-				let (args, canonical) = request(&host, &source, &targets[2], "posted-upload", Kind::Post, true).await;
+				let (mut args, canonical) =
+					request(&host, &source, &targets[2], "posted-upload", Kind::Post, true).await;
+				// The post is a thread's line, so the room hears its place.
+				let word = format!("in:{}", "7".repeat(32));
+				let mut placed = UploadIntent::read(&canonical).unwrap();
+				placed.place = word.clone();
+				let canonical = placed.canonical().unwrap();
+				args[5] = word.clone().into();
 				let pool = rooms_glowcap::client::sources::Sources::new(Platform::default());
 				let original = UploadIntent::read(&canonical).unwrap();
 				let file = rooms_glowcap::client::sources::Source::reader(
@@ -392,7 +402,7 @@ pub(super) async fn run() {
 				}
 				assert!(trace.steps.borrow().is_empty(), "unpolled pipeline cannot dispatch");
 				let mut replaced = args.clone();
-				replaced[9] = targets[4].clone().into();
+				replaced[10] = targets[4].clone().into();
 				assert!(
 					mutate(&host, &source, "sendFiles", &replaced).await.is_err(),
 					"equal file descriptions cannot replace original source authority"
@@ -416,6 +426,10 @@ pub(super) async fn run() {
 					["attach", "post", "read", "write", "read", "write", "read", "write"]
 				);
 				assert_eq!(*trace.writes.borrow(), [CHUNK_BYTES, CHUNK_BYTES, 17]);
+				assert_eq!(
+					*trace.trailers.borrow(),
+					[vec![rooms_application::room::place::WIRE_TAG.into(), word.into()]]
+				);
 				let before = trace.steps.borrow().len();
 				assert_eq!(
 					prepared.submit().await.unwrap(),

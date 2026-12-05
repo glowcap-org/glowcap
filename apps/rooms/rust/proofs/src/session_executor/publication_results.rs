@@ -28,7 +28,14 @@ impl Content for Peering {
 		match input.verb {
 			"dm" => {
 				assert_eq!(input.payload, b"direct", "replacement cannot redirect a post");
-				assert_eq!(input.args, &[Argument::from("a message")]);
+				let values: Vec<_> = rooms_glowcap::values(input.args).collect();
+				let Ok(rooms_application::direct::Notice::Message {
+					text, links, previews, ..
+				}) = rooms_application::direct::read("dm", &values)
+				else {
+					panic!("a direct line reads as a message");
+				};
+				assert_eq!((text, links.is_empty(), previews.is_empty()), ("a message", true, true));
 				self.calls.set(self.calls.get() + 1);
 				Ok(Argument::Void)
 			}

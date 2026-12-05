@@ -47,7 +47,9 @@ mod tests {
 				order: 1,
 				state: LineState::Present,
 				previews: Default::default(),
+				links: Default::default(),
 				attachments: alloc::vec![],
+				filing: Default::default(),
 			},
 		)
 		.unwrap()

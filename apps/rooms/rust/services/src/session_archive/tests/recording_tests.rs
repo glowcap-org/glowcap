@@ -26,10 +26,12 @@ pub(super) fn admit(owner: &SessionArchive, conversation: &str, kind: Conversati
 				from: "bob",
 				text: "kept",
 				previews: &Default::default(),
+				links: &Default::default(),
 				system: false,
 				line: LineId::new(id),
 				change: ChangeKind::Said,
 				at: 123,
+				filing: &Default::default(),
 			},
 			Vec::new(),
 		)
@@ -165,10 +167,12 @@ async fn admission_charges_unused_source_capacity_but_withdrawal_releases_it() {
 			from: "bob",
 			text: "",
 			previews: &previews,
+			links: &Default::default(),
 			system: false,
 			line: LineId::new(1),
 			change: ChangeKind::Withdrawn,
 			at: 123,
+			filing: &Default::default(),
 		};
 		let recording = owner
 			.record_message(&"source".into(), &input, Vec::with_capacity(excess))

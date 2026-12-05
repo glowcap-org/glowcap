@@ -8,15 +8,22 @@ pub(in crate::session::managed) struct Pipeline {
 	continuation: Continuation,
 	intent: Intent,
 	reply_bytes: usize,
+	number: Option<rooms_application::room::message::LineId>,
 	pending: Option<EffectExecution>,
 	finished: bool,
 }
 impl Pipeline {
-	pub fn new(continuation: Continuation, intent: Intent, reply_bytes: usize) -> Self {
+	pub fn new(
+		continuation: Continuation,
+		intent: Intent,
+		reply_bytes: usize,
+		number: Option<rooms_application::room::message::LineId>,
+	) -> Self {
 		Self {
 			continuation,
 			intent,
 			reply_bytes,
+			number,
 			pending: None,
 			finished: false,
 		}
@@ -29,6 +36,23 @@ impl Pipeline {
 				+ rooms_application::open_graph::WIRE_FIELDS,
 		);
 		args.push(intent.caption.clone().into());
+		// A posted line states the parts its poster chose after its files, and
+		// the slot after its text holds `false`: this route sends no reply.
+		let mut tail = Vec::new();
+		if intent.upload == Kind::Post {
+			let carried = rooms_application::room::carries::Carried {
+				previews: rooms_application::open_graph::Selection::decode(&intent.caption, &intent.previews)
+					.map_err(|_| refuse("invalid direct previews"))?,
+				number: self.number,
+				..Default::default()
+			};
+			rooms_application::room::tail::direct(&mut rooms_glowcap::Arguments, &carried, &mut tail);
+			args.extend(rooms_application::room::tail::reply_slot(
+				None,
+				&tail,
+				Argument::Boolean(false),
+			));
+		}
 		args.extend(
 			intent
 				.keep
@@ -50,14 +74,7 @@ impl Pipeline {
 		}
 		let (index, verb) = match intent.upload {
 			Kind::Post => {
-				let previews = rooms_application::open_graph::Selection::decode(&intent.caption, &intent.previews)
-					.map_err(|_| refuse("invalid direct previews"))?;
-				if !previews.is_empty() {
-					args.extend([
-						rooms_application::open_graph::WIRE_TAG.into(),
-						intent.previews.clone().into(),
-					]);
-				}
+				args.append(&mut tail);
 				(0, rooms_application::direct::DM)
 			}
 			Kind::Refile(_) => (1, rooms_application::protocol_data::REFILE),

@@ -8,6 +8,7 @@ pub use activity::{Activity, ActivityDelivery, Event, MAX_EVENTS as MAX_ACTIVITY
 mod bundle;
 mod content;
 mod coordination;
+mod deferred;
 pub use coordination::{
 	MembershipEvent, MembershipKinds, MembershipReceiver, MembershipReport, MembershipTarget, Memberships,
 };

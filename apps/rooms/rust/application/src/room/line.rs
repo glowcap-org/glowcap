@@ -64,7 +64,75 @@ pub struct Line<F> {
 	id: LineId,
 	from: String,
 	files: Vec<F>,
-	withdrawn: bool,
+	/// Whether the line carries links, which stay until it is withdrawn.
+	linked: bool,
+	standing: Standing,
+}
+
+/// What a line has said so far. The room, a received direct line, and the
+/// sender's own record of a direct line all keep it, so each announces a
+/// line's first words as said.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Standing {
+	/// Posted with links alone: no text and no files, so nothing is said yet.
+	Unsaid,
+	#[default]
+	Said,
+	Withdrawn,
+}
+
+impl Standing {
+	/// The standing of a line just posted with `files` files.
+	pub fn posted(posted: Posted, files: usize) -> Self {
+		match posted {
+			Posted::Linked { with_words: false } if files == 0 => Self::Unsaid,
+			_ => Self::Said,
+		}
+	}
+	/// The change word for a change of kind `kind` that sets `text`. The first
+	/// words of an unsaid line are announced as said.
+	pub fn announced(self, kind: ChangeKind, text: &str) -> ChangeKind {
+		if self == Self::Unsaid && kind == ChangeKind::Edited && !text.is_empty() {
+			ChangeKind::Said
+		} else {
+			kind
+		}
+	}
+	/// The standing once a change of kind `kind` committed with `text` and
+	/// `files` files left on the line.
+	pub fn after(self, kind: ChangeKind, text: &str, files: usize) -> Self {
+		match (self, kind) {
+			(_, ChangeKind::Withdrawn) => Self::Withdrawn,
+			(Self::Unsaid, _) if files > 0 || !text.is_empty() => Self::Said,
+			_ => self,
+		}
+	}
+	/// Whether this is the standing every line has unless it was posted wordless.
+	pub fn is_said(&self) -> bool {
+		*self == Self::Said
+	}
+}
+
+/// How a line was posted: with nothing to link, or carrying links, with or
+/// without words of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Posted {
+	Plain,
+	Linked { with_words: bool },
+}
+
+impl Posted {
+	/// The posting of a line that carries `linked` links and `text`.
+	pub fn of(linked: bool, text: &str) -> Self {
+		if linked {
+			Self::Linked {
+				with_words: !text.is_empty(),
+			}
+		} else {
+			Self::Plain
+		}
+	}
 }
 
 impl<F> Line<F> {
@@ -78,8 +146,20 @@ impl<F> Line<F> {
 			id,
 			from,
 			files,
-			withdrawn: false,
+			linked: false,
+			standing: Standing::Said,
 		})
+	}
+	/// How the line was posted. A line is its text, its files, and its links,
+	/// so refiling one that carries links to no caption and no files leaves a
+	/// line, and withdrawing it takes the verb that says so. A line posted with
+	/// links alone has said nothing until it is given words or files, and the
+	/// room announces those first words as said.
+	#[must_use]
+	pub fn posted(mut self, posted: Posted) -> Self {
+		self.linked = matches!(posted, Posted::Linked { .. });
+		self.standing = Standing::posted(posted, self.files.len());
+		self
 	}
 
 	pub fn files(&self) -> &[F] {
@@ -90,7 +170,7 @@ impl<F> Line<F> {
 	}
 
 	pub fn is_withdrawn(&self) -> bool {
-		self.withdrawn
+		self.standing == Standing::Withdrawn
 	}
 
 	/// Dispatch an existing Rooms line verb. Incoming arguments stay borrowed
@@ -130,8 +210,10 @@ impl<F> Line<F> {
 					_ => return Err(LineError::EditArguments.into()),
 				};
 				check_text(text, LineError::TextTooLong)?;
-				let reservation = self.propose(text, ChangeKind::Edited, self.files.iter(), admit)?;
-				Ok(Some((reservation, self.change(text, ChangeKind::Edited, Vec::new()))))
+				let kind = self.standing.announced(ChangeKind::Edited, text);
+				let reservation = self.propose(text, kind, self.files.iter(), admit)?;
+				self.standing = self.standing.after(kind, text, self.files.len());
+				Ok(Some((reservation, self.change(text, kind, Vec::new()))))
 			}
 			crate::protocol_data::REFILE => {
 				self.require_live()?;
@@ -161,7 +243,7 @@ impl<F> Line<F> {
 				if staged.len() > MAX_MESSAGE_FILES - count {
 					return Err(LineError::TooManyFiles.into());
 				}
-				let kind = if count == 0 && staged.is_empty() && caption.is_empty() {
+				let kind = if count == 0 && staged.is_empty() && caption.is_empty() && !self.linked {
 					ChangeKind::Withdrawn
 				} else {
 					ChangeKind::Refiled
@@ -191,18 +273,18 @@ impl<F> Line<F> {
 				retired.extend(slots.into_iter().flatten());
 				replacement.append(staged);
 				self.files = replacement;
-				self.withdrawn = kind == ChangeKind::Withdrawn;
+				self.standing = self.standing.after(kind, caption, self.files.len());
 				Ok(Some((reservation, self.change(caption, kind, retired))))
 			}
 			crate::protocol_data::WITHDRAW => {
 				if !args.is_empty() {
 					return Err(LineError::WithdrawArguments.into());
 				}
-				if self.withdrawn {
+				if self.standing == Standing::Withdrawn {
 					return Ok(None);
 				}
 				let reservation = self.propose("", ChangeKind::Withdrawn, core::iter::empty(), admit)?;
-				self.withdrawn = true;
+				self.standing = Standing::Withdrawn;
 				let retired = mem::take(&mut self.files);
 				Ok(Some((reservation, self.change("", ChangeKind::Withdrawn, retired))))
 			}
@@ -232,7 +314,7 @@ impl<F> Line<F> {
 	}
 
 	fn require_live(&self) -> Result<(), LineError> {
-		if self.withdrawn {
+		if self.standing == Standing::Withdrawn {
 			Err(LineError::Withdrawn)
 		} else {
 			Ok(())
@@ -300,3 +382,69 @@ impl fmt::Display for LineError {
 }
 
 impl core::error::Error for LineError {}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::room::test_value::Value;
+
+	fn unsaid() -> Line<u8> {
+		Line::new(LineId::new(1).unwrap(), "ada".into(), Vec::new())
+			.unwrap()
+			.posted(Posted::of(true, ""))
+	}
+	fn kind(line: &mut Line<u8>, verb: &str, args: &[Value]) -> ChangeKind {
+		line.dispatch(verb, args, &mut Vec::new()).unwrap().unwrap().kind
+	}
+
+	#[test]
+	fn the_first_words_of_a_wordless_linked_line_are_said_and_later_ones_are_edits() {
+		let mut line = unsaid();
+		assert_eq!(
+			kind(&mut line, "edit", &[Value::Text(String::new())]),
+			ChangeKind::Edited
+		);
+		assert_eq!(
+			kind(&mut line, "edit", &[Value::Text("first".into())]),
+			ChangeKind::Said
+		);
+		assert_eq!(
+			kind(&mut line, "edit", &[Value::Text("second".into())]),
+			ChangeKind::Edited
+		);
+	}
+
+	#[test]
+	fn a_refused_edit_leaves_a_wordless_line_unsaid() {
+		let mut line = unsaid();
+		let long = Value::Text("x".repeat(MAX_LINE_BYTES + 1));
+		assert!(line.dispatch("edit", &[long], &mut Vec::new()).is_err());
+		let no = [Value::Text("no".into())];
+		let admitted = line.dispatch_with("edit", &no, &mut Vec::new(), |_| Err::<(), _>("full"));
+		assert!(matches!(admitted, Err(DispatchError::Admission("full"))));
+		assert_eq!(kind(&mut line, "edit", &[Value::Text("yes".into())]), ChangeKind::Said);
+	}
+
+	#[test]
+	fn a_caption_gives_a_wordless_line_its_words_and_stays_a_refile() {
+		let mut line = unsaid();
+		assert_eq!(
+			kind(&mut line, "refile", &[Value::Text("caption".into())]),
+			ChangeKind::Refiled
+		);
+		assert_eq!(
+			kind(&mut line, "edit", &[Value::Text("again".into())]),
+			ChangeKind::Edited
+		);
+	}
+
+	#[test]
+	fn a_line_posted_with_words_or_without_links_never_announces_said_again() {
+		for posted in [Posted::of(true, "words"), Posted::Plain] {
+			let mut line = Line::new(LineId::new(1).unwrap(), "ada".into(), Vec::<u8>::new())
+				.unwrap()
+				.posted(posted);
+			assert_eq!(kind(&mut line, "edit", &[Value::Text("x".into())]), ChangeKind::Edited);
+		}
+	}
+}

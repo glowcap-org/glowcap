@@ -11,6 +11,7 @@ use crate::{
 use alloc::vec::Vec;
 pub mod event;
 pub mod line;
+pub mod numbers;
 pub mod operation;
 pub mod publication;
 pub use crate::protocol_data::{DIRECT_READY as READY, DM, TYPING};
@@ -19,7 +20,14 @@ pub const HAND_ROOM: &str = "handRoom";
 pub const OFFER_ROOM: &str = "offerRoom";
 pub const HAND_ARCHIVE: &str = "handArchive";
 pub const OFFER_ARCHIVE: &str = "offerArchive";
-pub const MAX_ARGUMENTS: usize = 2 + MAX_MESSAGE_FILES * attachment::RECORD_SPAN + crate::open_graph::WIRE_FIELDS;
+/// The text and the reply, the files, and each part of the tail a direct line
+/// can carry: previews, links, an act, and its author's number.
+pub const MAX_ARGUMENTS: usize = 2
+	+ MAX_MESSAGE_FILES * attachment::RECORD_SPAN
+	+ crate::open_graph::WIRE_FIELDS
+	+ crate::room::links::WIRE_FIELDS
+	+ crate::room::act::WIRE_FIELDS
+	+ crate::room::number::WIRE_FIELDS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
 	Method,
@@ -27,6 +35,8 @@ pub enum Error {
 	Line,
 	Ended,
 	NoReply,
+	/// A line states a number its author already gave an earlier line.
+	Repeated,
 }
 impl core::fmt::Display for Error {
 	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -36,6 +46,7 @@ impl core::fmt::Display for Error {
 			Self::Line => "a direct message needs text of at most 8192 bytes",
 			Self::Ended => "the direct line is closed",
 			Self::NoReply => "the direct line has no reciprocal inbox",
+			Self::Repeated => "the direct line repeats the number of an earlier line",
 		})
 	}
 }
@@ -46,6 +57,11 @@ pub enum Notice<'a, C> {
 		text: &'a str,
 		reply: Option<C>,
 		previews: crate::open_graph::Selection,
+		links: crate::room::links::LineLinks,
+		/// What the line does, when its author said and it reads.
+		act: Option<crate::room::act::Act>,
+		/// The number its author keeps the line under, when it states one.
+		number: Option<crate::room::message::LineId>,
 		attachments: Vec<Attachment<C>>,
 	},
 	Ready(C),
@@ -114,13 +130,20 @@ pub fn read<'a, A: AttachmentArgument>(verb: &str, args: &'a [A]) -> Result<Noti
 			if text.len() > MAX_LINE_BYTES {
 				return Err(Error::Line);
 			}
+			// The slot after the text holds the reply capability, or `false` when
+			// the line has none and a tail follows.
 			let reply = cap(1).ok().cloned();
-			let (attachments, extension) = attachment::read_prefix_with_end(args, if reply.is_some() { 2 } else { 1 });
-			let previews = crate::open_graph::Selection::read_suffix(text, args, extension);
+			let slot = reply.is_some() || args.get(1).is_some_and(|slot| slot.boolean() == Some(false));
+			let (attachments, extension) = attachment::read_prefix_with_end(args, if slot { 2 } else { 1 });
+			let tail = crate::room::tail::Tail::read(text, args.get(extension..).unwrap_or_default())
+				.map_err(|_| Error::Line)?;
 			Ok(Notice::Message {
 				text,
 				reply,
-				previews,
+				previews: tail.previews,
+				links: tail.links,
+				act: tail.act,
+				number: tail.number,
 				attachments,
 			})
 		}

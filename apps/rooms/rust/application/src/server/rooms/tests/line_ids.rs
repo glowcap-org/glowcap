@@ -25,7 +25,12 @@ fn history_rows_share_the_ids_of_the_live_lines_and_a_reopened_room_numbers_on()
 		.map(|text| said_id(&world.rooms.post(&entrance.room, alice, text, 5).unwrap().1))
 		.collect();
 	assert_eq!(live, [1, 2, 3]);
-	let rows: alloc::vec::Vec<KeptLine> = world.rooms.history(&entrance.room, alice).unwrap().cloned().collect();
+	let rows: alloc::vec::Vec<KeptLine> = world
+		.rooms
+		.history(&entrance.room, alice, None)
+		.unwrap()
+		.cloned()
+		.collect();
 	assert_eq!(
 		rows.iter().map(|row| row.id.get()).collect::<alloc::vec::Vec<_>>(),
 		live
@@ -34,7 +39,14 @@ fn history_rows_share_the_ids_of_the_live_lines_and_a_reopened_room_numbers_on()
 	// A new server over the same kept rows: its room opens again with no
 	// members and none of the earlier line references.
 	let mut index = history::Index::default();
-	index.restore_room(entrance.room.as_str(), rows).unwrap();
+	index
+		.restore_room(
+			entrance.room.as_str(),
+			rows,
+			1,
+			crate::room::threads::Threads::default(),
+		)
+		.unwrap();
 	let mut reopened = World::new(false);
 	reopened.rooms = Rooms::new(Some(index), Default::default());
 	let entrance = reopened.open(1, "Garden", RoomPolicy::Open);
@@ -47,7 +59,7 @@ fn history_rows_share_the_ids_of_the_live_lines_and_a_reopened_room_numbers_on()
 	);
 	let ids: alloc::vec::Vec<u64> = reopened
 		.rooms
-		.history(&entrance.room, alice)
+		.history(&entrance.room, alice, None)
 		.unwrap()
 		.map(|row| row.id.get())
 		.collect();

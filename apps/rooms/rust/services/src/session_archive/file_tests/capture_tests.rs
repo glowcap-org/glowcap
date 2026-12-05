@@ -74,10 +74,12 @@ fn admit(owner: &SessionArchive, id: u64, files: Vec<File<HostPlatform>>) -> Rec
 				from: "bob",
 				text: "captured",
 				previews: &Default::default(),
+				links: &Default::default(),
 				system: false,
 				line: LineId::new(id),
 				change: ChangeKind::Said,
 				at: 123,
+				filing: &Default::default(),
 			},
 			files,
 		)

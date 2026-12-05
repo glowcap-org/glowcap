@@ -5,15 +5,20 @@ use crate::session::managed::{
 	LineMemory, LineReceiver, LineResize, MembershipEvent, MembershipReceiver, MembershipTarget,
 };
 use glowcap::{Argument, Ref};
+use rooms_application::room::line::Posted;
 use rooms_application::{
+	archive::Filing,
 	content::session::{custody, workspace::InboxSelection},
 	direct,
 	directory::registration,
 	room::{
 		attachment::Attachment,
-		inbox,
+		carries::Carried,
+		inbox::{self, read_with_author},
 		line::{LineChange, Proposal},
 		mentions::Mentions,
+		message::LineId,
+		place::Place,
 	},
 };
 use rooms_glowcap::client::{Deadline, Tasks};
@@ -30,6 +35,8 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 	events: Weak<Activity<P>>,
 	lines: Rc<LineReceiver<P>>,
 ) -> MembershipReceiver {
+	// The numbers this conversation's peer has sent, held while it listens.
+	let mut heard = direct::numbers::Heard::default();
 	// This receiver belongs to one membership. Keep the room's choice on
 	// each presence notice so it survives the loss of older journal entries.
 	let mut presence_moments = false;
@@ -108,8 +115,8 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 						None => return Ok(Argument::Void),
 					}
 				}
-				MembershipTarget::Room(_) => match inbox::read("notify", &values).map_err(|e| e.to_string())? {
-					inbox::Notice::Line(line) => {
+				MembershipTarget::Room(_) => match read_with_author("notify", &values).map_err(|e| e.to_string())? {
+					(inbox::Notice::Line(line), room_author) => {
 						// The callback's installed nickname is the one its room seat
 						// answers to, and a changed name replaces the callback.
 						let own = origin.installed().and_then(|(selection, _)| match selection {
@@ -117,6 +124,13 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 							_ => None,
 						});
 						mentions = Mentions::of_line(line.from, line.text, own);
+						// A thread's lines are recorded like any other, with their place,
+						// so a replay files each one where it belongs.
+						let filing = Filing {
+							place: line.place(),
+							act: line.act().cloned().map(Box::new),
+							number: None,
+						};
 						recorded = line.marker.and_then(|marker| {
 							super::super::recording::record(
 								&owner,
@@ -125,6 +139,8 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 									from: line.from,
 									text: line.text,
 									previews: &line.previews,
+									links: &line.links,
+									filing: &filing,
 									id: marker.id,
 									change: marker.kind,
 									system: line.from == inbox::ROOM,
@@ -147,13 +163,19 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 							Some(inbox::metadata::Metadata::Receipt(value)) => json!({"receipt":value.to_string()}),
 							None => json!(null),
 						};
-						files = line.attachments;
-						json!({"kind":"line", "from":line.from, "text":line.text,
+						let (place, act) = (line.place().encode(), line.act().cloned());
+						files = line.attachments.into_vec();
+						let mut notice = json!({"kind":"line", "from":line.from, "text":line.text,
 							"marker":line.marker.map(|marker| json!({"id":marker.id.get(), "change":marker.kind.event_change()})),
 							"metadata":metadata,
-							"previewUrls":line.previews.urls()})
+							"previewUrls":line.previews.urls(), "links":line.links,
+							"place":place, "act":act});
+						if let Some(author) = room_author {
+							notice["roomAuthor"] = json!(author);
+						}
+						notice
 					}
-					inbox::Notice::Ended(reason) => {
+					(inbox::Notice::Ended(reason), _) => {
 						if let Some(owner) = owner.upgrade()
 							&& let Some((InboxSelection::Room { inbox, .. }, _)) = origin.installed()
 						{
@@ -161,12 +183,12 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 						}
 						json!({"kind":"ended","reason":reason})
 					}
-					inbox::Notice::Typing { name, on } => json!({"kind":"typing", "name":name, "on":on}),
-					inbox::Notice::Policy(policy) => json!({"kind":"policy", "policy":policy}),
-					inbox::Notice::Occupancy { listed, claimable } => {
+					(inbox::Notice::Typing { name, on }, _) => json!({"kind":"typing", "name":name, "on":on}),
+					(inbox::Notice::Policy(policy), _) => json!({"kind":"policy", "policy":policy}),
+					(inbox::Notice::Occupancy { listed, claimable }, _) => {
 						json!({"kind":"occupancy", "listed":listed, "claimable":claimable})
 					}
-					inbox::Notice::Authority { kind, token, claimable } => {
+					(inbox::Notice::Authority { kind, token, claimable }, _) => {
 						json!({"kind":"authority", "authority":kind.wire(), "token":token, "claimable":claimable})
 					}
 				},
@@ -226,23 +248,39 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 			let mut retained = None;
 			let mut answer = Argument::Void;
 			let mut recorded = None;
+			let mut heard_number = None;
 			let data = match notice {
 				direct::Notice::Message {
 					text,
 					reply,
 					previews,
+					links,
+					act,
+					number,
 					attachments,
 				} => {
 					let MembershipTarget::Direct(id) = &target else {
 						return Err("direct target required".into());
 					};
-					let bytes = line_bytes::<P>(id, attachments.iter()) + previews.retained_bytes();
+					// A line that repeats a number its peer sent is refused before it
+					// has any effect.
+					heard.check(number).map_err(|e| e.to_string())?;
+					heard_number = number;
+					let carried = Carried {
+						previews,
+						links,
+						act,
+						number,
+						..Carried::default()
+					};
+					let bytes = line_bytes::<P>(id, attachments.iter()) + carried.retained_bytes();
 					let line = lines
 						.receive(origin.clone(), bytes, |line, memory| {
 							received_line::behavior(
 								line,
 								id.clone(),
 								attachments.clone(),
+								Posted::of(!carried.links.is_empty(), text),
 								|| true,
 								LineChanges {
 									owner: owner.clone(),
@@ -250,7 +288,7 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 									target: target.clone(),
 									origin: origin.clone(),
 									memory,
-									previews: previews.clone(),
+									carried: carried.clone(),
 								},
 							)
 						})
@@ -271,7 +309,9 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 						&super::super::recording::Line {
 							from,
 							text,
-							previews: &previews,
+							previews: &carried.previews,
+							links: &carried.links,
+							filing: &filing(&carried),
 							id: line.id(),
 							change: rooms_application::room::message::ChangeKind::Said,
 							system: false,
@@ -282,7 +322,9 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 					retained = Some(Rc::new(line));
 					incoming = reply.map(|reference| super::Incoming::Hand(custody::Role::DirectAccess, reference));
 					files = attachments;
-					json!({"kind":"line", "text":text, "marker":{"id":marker, "change":"said"}, "previewUrls":previews.urls()})
+					json!({"kind":"line", "text":text, "marker":{"id":marker, "change":"said"},
+						"previewUrls":carried.previews.urls(), "links":carried.links,
+						"author":"peer", "number":number.map(LineId::get), "act":carried.act})
 				}
 				direct::Notice::Typing(on) => json!({"kind":"typing", "on":on}),
 				direct::Notice::Ready(reference) => {
@@ -333,9 +375,20 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 				}
 				return Err(error);
 			}
+			// The line is delivered, so its number is heard.
+			heard.keep(heard_number);
 			Ok(answer)
 		}
 	})
+}
+/// What a direct line files under in the archive: no place, because the
+/// conversation is its own thread, the act it carries, and its author's number.
+fn filing(carried: &Carried) -> Filing {
+	Filing {
+		place: Place::Main,
+		act: carried.act.clone().map(Box::new),
+		number: carried.number,
+	}
 }
 /// Every projected event carries `mentions` beside `target` and `notice`, so a
 /// consumer reads one shape. Only a line addressed to this member or the room
@@ -366,22 +419,19 @@ struct LineChanges<P: Tasks + Deadline + Clone + 'static> {
 	target: MembershipTarget,
 	origin: crate::session::managed::InboxOrigin,
 	memory: LineMemory,
-	previews: rooms_application::open_graph::Selection,
+	/// What the line carries now.
+	carried: Carried,
 }
 impl<P: Tasks + Deadline + Clone + 'static> Changes for LineChanges<P> {
-	type Reservation = (LineResize, PreparedEvent<P>, rooms_application::open_graph::Selection);
+	type Reservation = (LineResize, PreparedEvent<P>, Carried);
 	fn reserve(&mut self, proposal: Proposal<'_, Attachment<Ref>>) -> Result<Self::Reservation, String> {
 		let MembershipTarget::Direct(id) = &self.target else {
 			unreachable!("direct line")
 		};
-		let previews = if proposal.kind == rooms_application::room::message::ChangeKind::Withdrawn {
-			Default::default()
-		} else {
-			self.previews.retained_for(proposal.text)
-		};
+		let carried = self.carried.changed(proposal.kind, proposal.text);
 		let memory = self
 			.memory
-			.prepare(line_bytes::<P>(id, proposal.files()) + proposal.from.len() + previews.retained_bytes())
+			.prepare(line_bytes::<P>(id, proposal.files()) + proposal.from.len() + carried.retained_bytes())
 			.map_err(|e| e.to_string())?;
 		let event = Event {
 			history: if self.origin.recording_destination().is_some() {
@@ -393,7 +443,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Changes for LineChanges<P> {
 			data: envelope(
 				&self.target,
 				json!({"kind":"line", "text":proposal.text,
-			"marker":{"id":proposal.id.get(),"change":proposal.kind.event_change()}, "previewUrls":previews.urls()}),
+			"marker":{"id":proposal.id.get(),"change":proposal.kind.event_change()},
+			"previewUrls":carried.previews.urls(), "links":carried.links,
+			"author":"peer", "number":carried.number.map(LineId::get)}),
 				Mentions::default(),
 			),
 			origin: self.origin.clone().into(),
@@ -403,11 +455,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Changes for LineChanges<P> {
 			charge: None,
 		};
 		let activity = self.events.upgrade().ok_or("Session activity has closed")?;
-		Ok((memory, activity.prepare(event, false)?, previews))
+		Ok((memory, activity.prepare(event, false)?, carried))
 	}
-	fn commit(&mut self, (memory, event, previews): Self::Reservation, change: LineChange<'_, '_, Attachment<Ref>>) {
+	fn commit(&mut self, (memory, event, carried): Self::Reservation, change: LineChange<'_, '_, Attachment<Ref>>) {
 		memory.commit();
-		self.previews = previews;
+		self.carried = carried;
 		let from = self
 			.origin
 			.installed()
@@ -424,7 +476,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Changes for LineChanges<P> {
 			&super::super::recording::Line {
 				from,
 				text: change.text,
-				previews: &self.previews,
+				previews: &self.carried.previews,
+				links: &self.carried.links,
+				filing: &filing(&self.carried),
 				id: change.id,
 				change: change.kind,
 				system: false,

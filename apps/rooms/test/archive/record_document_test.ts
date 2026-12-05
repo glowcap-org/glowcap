@@ -84,3 +84,29 @@ Deno.test("a document missing its lists reads as the runtime reads it, with both
 	assertEquals(record.previewUrls, []);
 	assertEquals(record.attachments, []);
 });
+
+Deno.test("a line's links are a document key written only when it has some", () => {
+	const linked = lines.find((document) => document.links !== undefined);
+	if (linked === undefined) throw new Error("the fixture carries no linked line");
+	const record = parseArchiveRecordDocument(linked);
+	if (record.kind !== "line") throw new Error("expected a line");
+	assertEquals(record.links.length > 0, true);
+	assertEquals(canonical(archiveRecordDocument(record)), canonical(linked));
+	const { links: _links, ...bare } = linked;
+	const unlinked = parseArchiveRecordDocument(bare);
+	if (unlinked.kind !== "line") throw new Error("expected a line");
+	assertEquals(unlinked.links, []);
+	assertEquals("links" in archiveRecordDocument(unlinked), false);
+});
+
+Deno.test("an empty links key, a link on a withdrawn line, and a link on a standing are refused", () => {
+	assertEquals(refusal({ ...lines[0], links: [] }), "an archive line carries one to 4 links when it carries any");
+	assertEquals(
+		refusal({ ...lines[1], links: [["transcript", "ocapn://abc.tcp-testing-only/s/one"]] }),
+		"a withdrawn archive line must erase its links",
+	);
+	assertEquals(
+		refusal({ ...standings[0], links: [["transcript", "ocapn://abc.tcp-testing-only/s/one"]] }),
+		"an archive standing document carries an unknown field: links",
+	);
+});

@@ -1,5 +1,6 @@
 //! Rooms capability behavior shared by browser hosts and host services.
 //! These are application actors above CapTP, not another transport or codec.
+pub mod act;
 pub mod attachment;
 pub mod audience;
 pub mod author;
@@ -14,22 +15,33 @@ pub mod links;
 pub mod membership;
 pub mod mentions;
 pub mod message;
+pub mod number;
 pub mod operation;
+pub mod place;
 pub mod policy;
+pub mod post;
 pub mod profile;
 pub mod queries;
 pub mod receipt;
 pub mod stewardship;
 pub mod subject;
+pub mod tail;
 #[cfg(test)]
 pub(crate) mod test_value;
+pub mod threads;
+
+/// Builds the text fields of an outgoing protocol argument list. A writer
+/// whose values hold nothing but text implements this alone, and what it can
+/// write is what takes no other field.
+pub trait TextEncoder {
+	type Value;
+	fn text(&mut self, value: alloc::string::String) -> Self::Value;
+}
 
 /// Builds the data fields of an outgoing protocol argument list, the writing
 /// counterpart of `ArgumentView`. The binding adapter implements this over its
 /// own value type.
-pub trait DataEncoder {
-	type Value;
-	fn text(&mut self, value: alloc::string::String) -> Self::Value;
+pub trait DataEncoder: TextEncoder {
 	fn integer(&mut self, value: u64) -> Self::Value;
 	fn boolean(&mut self, value: bool) -> Self::Value;
 }

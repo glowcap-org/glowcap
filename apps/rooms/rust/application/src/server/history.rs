@@ -8,21 +8,30 @@
 //! `encode_line` writes, so a history directory is portable between
 //! deployments.
 use crate::{
-	room::{inbox::MAX_NICK, line::MAX_LINE_BYTES, message::LineId},
+	room::{
+		act::Act,
+		inbox::MAX_NICK,
+		line::MAX_LINE_BYTES,
+		message::LineId,
+		place::{Place, ThreadWord},
+		threads::Threads,
+	},
 	server::document::MAX_DURABLE_ROOM,
 };
 use alloc::{
-	borrow::Cow,
-	collections::BTreeMap,
+	collections::{BTreeMap, btree_map::Entry},
 	string::{String, ToString},
 	sync::Arc,
 	vec::Vec,
 };
 
+mod format;
+pub use format::{Header, decode_header, decode_line, encode_header, encode_line, file_name, room_of_file};
+
 /// One room's visible tail.
 pub const LINES_KEPT: usize = 500;
 /// Whole-server resident bounds. At the line limit the text held is at most
-/// 32 MiB of UTF-8 plus bounded names.
+/// 32 MiB of UTF-8, plus each line's bounded name and links.
 pub(crate) const LINES_KEPT_TOTAL: usize = 4_096;
 pub(crate) const ROOMS_KEPT: usize = 256;
 /// Past this many rows on disk, a room file is rewritten to the kept tail.
@@ -38,19 +47,26 @@ const LINE_VERSION: u64 = 2;
 
 /// One retained row.
 ///
-/// `id` identifies a line in its room. A room advances its own sequence
-/// within the range reserved at server startup. A registered publication
-/// retains its sequence if the room goes dormant. Unregistered rooms use
-/// their live incarnation as the scope for provenance. A line id grants no
-/// authority. A restored row has no `Token`, so no later generation can edit
-/// or withdraw it.
+/// `id` identifies a line within its room. A server with durable history
+/// reserves a range before it starts, so a line that reached readers before
+/// its write reached disk still spends its number. A registered publication
+/// also retains its counter when it goes dormant within a run.
+/// An id grants no authority. A restored row has no `Token`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptLine {
 	pub id: LineId,
 	pub from: String,
 	pub text: String,
 	pub previews: crate::open_graph::Selection,
+	pub links: crate::room::links::LineLinks,
+	/// Where the line belongs. A thread's lines are kept in the same window
+	/// as the main stream's.
+	pub place: Place,
+	/// What the line does to a live object. Only a line in a thread has one.
+	pub act: Option<Act>,
 	pub at: u64,
+	/// The author of a live posting. Cold history rows carry display data only.
+	pub author: Option<crate::room::author::Author>,
 }
 
 /// A row this process made. Its token is the line capability's exact
@@ -73,6 +89,10 @@ struct Room {
 	/// every id the room has issued, so withdrawing the newest line or letting
 	/// the window pass old ones never lowers it, and no id names two lines.
 	next: u64,
+	/// The threads the room has open, which the window of rows does not
+	/// bound. It advances on the same lines the live room's set does, so the
+	/// file a room is reopened from holds the set the room last had.
+	threads: Threads,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +101,7 @@ pub enum Error {
 	Line,
 	Repeated,
 	Version,
+	/// A row written before the server reserved line numbers.
 	Earlier,
 	Json,
 }
@@ -91,7 +112,7 @@ impl core::fmt::Display for Error {
 			Self::Line => "room history contains an invalid line",
 			Self::Repeated => "room history repeats a room",
 			Self::Version => "room history has an unsupported line version",
-			Self::Earlier => "room history predates durable line numbers",
+			Self::Earlier => "room history was written before Rooms reserved line numbers",
 			Self::Json => "room history contains invalid JSON",
 		})
 	}
@@ -110,6 +131,10 @@ fn validate_room(room: &str) -> Result<(), Error> {
 fn validate_line(line: &KeptLine) -> Result<(), Error> {
 	validate_fields(&line.from, &line.text, line.at)?;
 	if crate::open_graph::Selection::new(&line.text, line.previews.urls().iter().map(String::as_str)).is_err() {
+		return Err(Error::Line);
+	}
+	// An act is a line in a thread.
+	if line.act.is_some() && !matches!(line.place, Place::In(_)) {
 		return Err(Error::Line);
 	}
 	Ok(())
@@ -145,10 +170,20 @@ pub enum Persist {
 	Append {
 		room: String,
 		line: Arc<KeptLine>,
+		/// The post's open threads when the live room outlasted its old file.
+		threads: Option<Threads>,
 		evicted: Option<String>,
 	},
-	/// The kept tail changed shape. An empty tail removes its file.
-	Replace { room: String, tail: Vec<Arc<KeptLine>> },
+	/// The kept tail changed shape: persist it as it now stands, with the
+	/// room's `next` id when that is above the tail's last id plus one, so a
+	/// withdrawn line's id stays spent, and the threads the room has open.
+	/// The file is deleted when no row, no spent id, and no thread remains.
+	Replace {
+		room: String,
+		tail: Vec<Arc<KeptLine>>,
+		next: u64,
+		threads: Threads,
+	},
 }
 
 /// The one live tail owner. Every mutation answers what the backend must
@@ -172,13 +207,22 @@ impl Index {
 	/// Transfer one persisted room tail, oldest first. Rooms past the global
 	/// edge are evicted in age order and named by `take_evicted`, so the
 	/// adapter deletes their files.
-	pub fn restore_room(&mut self, room: &str, mut lines: Vec<KeptLine>) -> Result<(), Error> {
+	///
+	/// `next` is the room's persisted high-water mark, 1 when its file holds
+	/// none. The room numbers on from the larger of it and the last row's id
+	/// plus one. `threads` are the threads the file says are open.
+	pub fn restore_room(
+		&mut self,
+		room: &str,
+		mut lines: Vec<KeptLine>,
+		next: u64,
+		threads: Threads,
+	) -> Result<(), Error> {
 		validate_room(room)?;
 		let key = fold(room);
 		if self.restored.contains(&key) {
 			return Err(Error::Repeated);
 		}
-		self.restored.push(key.clone());
 		for line in &lines {
 			validate_line(line)?;
 		}
@@ -188,8 +232,12 @@ impl Index {
 		if lines.len() > LINES_KEPT {
 			lines.drain(..lines.len() - LINES_KEPT);
 		}
-		let next = lines.last().map_or(1, |last| last.id.get() + 1);
-		if next == 1 {
+		if !(1..=LineId::MAX + 1).contains(&next) {
+			return Err(Error::Line);
+		}
+		self.restored.push(key.clone());
+		let next = next.max(lines.last().map_or(1, |last| last.id.get() + 1));
+		if next == 1 && threads.is_empty() {
 			return Ok(());
 		}
 		self.lines += lines.len();
@@ -205,6 +253,7 @@ impl Index {
 					})
 					.collect(),
 				next,
+				threads,
 			},
 		);
 		while self.rooms.len() > ROOMS_KEPT || self.lines > LINES_KEPT_TOTAL {
@@ -222,7 +271,7 @@ impl Index {
 	/// capability's later edit or withdrawal. The row is shared with the
 	/// caller rather than copied: the caller keeps the same body for the
 	/// line it answers edits on and the notice it tells.
-	pub fn record(&mut self, room: &str, line: Arc<KeptLine>) -> Result<Recorded, Error> {
+	pub fn record(&mut self, room: &str, line: Arc<KeptLine>, live_threads: &Threads) -> Result<Recorded, Error> {
 		validate_room(room)?;
 		validate_line(&line)?;
 		let key = fold(room);
@@ -233,17 +282,26 @@ impl Index {
 		}
 		let token = Token(self.next_token);
 		self.next_token += 1;
-		let kept = self.rooms.entry(key).or_insert_with(|| Room {
-			name: room.into(),
-			rows: Vec::new(),
-			next: 1,
-		});
+		let (kept, seed_threads) = match self.rooms.entry(key) {
+			Entry::Occupied(kept) => (kept.into_mut(), false),
+			Entry::Vacant(kept) => (
+				kept.insert(Room {
+					name: room.into(),
+					rows: Vec::new(),
+					next: 1,
+					threads: live_threads.clone(),
+				}),
+				!live_threads.is_empty(),
+			),
+		};
 		kept.next = line.id.get() + 1;
+		kept.threads.note(line.place, line.id);
 		kept.rows.push(Row {
 			line: line.clone(),
 			token: Some(token),
 		});
 		let stored = kept.name.clone();
+		let threads = seed_threads.then(|| kept.threads.clone());
 		self.lines += 1;
 		let retired = if kept.rows.len() > LINES_KEPT {
 			self.lines -= 1;
@@ -262,6 +320,7 @@ impl Index {
 			persist: Persist::Append {
 				room: stored,
 				line,
+				threads,
 				evicted,
 			},
 		})
@@ -273,23 +332,28 @@ impl Index {
 		let at = kept.rows.iter().position(|row| row.token == Some(token))?;
 		kept.rows.remove(at);
 		self.lines -= 1;
-		let tail = kept.rows.iter().map(|row| row.line.clone()).collect();
-		let room = kept.name.clone();
-		if kept.rows.is_empty() {
-			self.rooms.remove(&key);
+		if kept.rows.is_empty() && kept.threads.is_empty() {
+			return self.forget_room(room);
 		}
-		Some(Persist::Replace { room, tail })
+		let tail = kept.rows.iter().map(|row| row.line.clone()).collect();
+		Some(Persist::Replace {
+			room: kept.name.clone(),
+			tail,
+			next: kept.next,
+			threads: kept.threads.clone(),
+		})
 	}
 	/// Forget every line kept for a room whose name is being freed, so the
-	/// next room under that name starts with no retained rows. A reference
-	/// needs the room's identity as well as the line number. The empty tail
-	/// deletes the file. `None` when nothing was kept.
+	/// next room under that name starts with no retained rows or threads.
+	/// The empty tail deletes the file. `None` when nothing was kept.
 	pub fn forget_room(&mut self, room: &str) -> Option<Persist> {
 		let kept = self.rooms.remove(&fold(room))?;
 		self.lines -= kept.rows.len();
 		Some(Persist::Replace {
 			room: kept.name,
 			tail: Vec::new(),
+			next: 1,
+			threads: Threads::default(),
 		})
 	}
 	/// Replace only the exact row the calling line capability retained with
@@ -311,19 +375,36 @@ impl Index {
 		Ok(Some(Persist::Replace {
 			room: kept.name.clone(),
 			tail: kept.rows.iter().map(|row| row.line.clone()).collect(),
+			next: kept.next,
+			threads: kept.threads.clone(),
 		}))
 	}
-	/// The last `limit` kept lines for a room, oldest first, borrowed from
-	/// the rows the index shares so a reader encodes without a copy.
-	pub fn read(&self, room: &str, limit: usize) -> impl Iterator<Item = &KeptLine> + '_ {
+	/// The last `limit` kept lines of one place in a room, oldest first,
+	/// borrowed from the rows the index shares so a reader encodes without a
+	/// copy. With no word the place is the main stream, a thread's opener
+	/// among its lines. With a word it is that thread's own lines.
+	pub fn read(&self, room: &str, limit: usize, thread: Option<ThreadWord>) -> impl Iterator<Item = &KeptLine> + '_ {
 		let rows = self.rooms.get(&fold(room)).map_or(&[][..], |kept| kept.rows.as_slice());
-		let start = rows.len().saturating_sub(limit);
-		rows[start..].iter().map(|row| &*row.line)
+		let there = move |row: &&Row| match thread {
+			None => row.line.place.in_main_stream(),
+			Some(word) => row.line.place == Place::In(word),
+		};
+		let skip = rows.iter().filter(there).count().saturating_sub(limit);
+		rows.iter().filter(there).skip(skip).map(|row| &*row.line)
 	}
+	/// The threads a room has open, as its file last said and its lines since
+	/// have changed them. A room that is opened takes this as its own.
+	pub fn threads(&self, room: &str) -> Threads {
+		self.rooms
+			.get(&fold(room))
+			.map(|kept| kept.threads.clone())
+			.unwrap_or_default()
+	}
+	/// The number a room's next line takes: its high-water mark, one past the
+	/// highest id it has issued, or 1 for a room that has issued none.
 	pub(super) fn next_line(&self, room: &str) -> u64 {
 		self.rooms.get(&fold(room)).map_or(1, |kept| kept.next)
 	}
-
 	pub fn rooms(&self) -> usize {
 		self.rooms.len()
 	}
@@ -347,116 +428,6 @@ impl Index {
 		self.lines -= removed.rows.len();
 		Some(oldest)
 	}
-}
-
-/// One persisted row in the room-history store's JSON form. The `previews`
-/// key is written only when a preview was chosen.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Persisted<'a> {
-	version: u64,
-	id: Option<u64>,
-	from: Cow<'a, str>,
-	text: Cow<'a, str>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	previews: Option<Vec<String>>,
-	at: u64,
-}
-
-pub fn encode_line(line: &KeptLine) -> String {
-	let urls = line.previews.urls();
-	#[expect(
-		clippy::expect_used,
-		reason = "a persisted line is strings, an integer, and a list of strings, which have no failing serialization arm"
-	)]
-	let encoded = serde_json::to_string(&Persisted {
-		version: LINE_VERSION,
-		id: Some(line.id.get()),
-		from: Cow::Borrowed(&line.from),
-		text: Cow::Borrowed(&line.text),
-		previews: (!urls.is_empty()).then(|| urls.to_vec()),
-		at: line.at,
-	})
-	.expect("a kept line encodes");
-	encoded
-}
-
-/// Read one persisted row. A row of another version is refused, and so is
-/// one no room could have produced. The row is parsed once and its preview
-/// selection built once, so a restore pays one JSON pass and one Markdown
-/// walk per line.
-pub fn decode_line(row: &str) -> Result<KeptLine, Error> {
-	let persisted: Persisted<'_> = serde_json::from_str(row).map_err(|error| {
-		if error.is_syntax() || error.is_eof() {
-			Error::Json
-		} else {
-			Error::Line
-		}
-	})?;
-	match persisted.version {
-		LINE_VERSION => {}
-		1 => return Err(Error::Earlier),
-		_ => return Err(Error::Version),
-	}
-	if persisted.previews.as_ref().is_some_and(Vec::is_empty) {
-		return Err(Error::Line);
-	}
-	let (from, text) = (persisted.from.into_owned(), persisted.text.into_owned());
-	validate_fields(&from, &text, persisted.at)?;
-	let previews = crate::open_graph::Selection::new(&text, persisted.previews.iter().flatten().map(String::as_str))
-		.map_err(|_| Error::Line)?;
-	let id = persisted.id.and_then(LineId::new).ok_or(Error::Line)?;
-	Ok(KeptLine {
-		id,
-		from,
-		text,
-		previews,
-		at: persisted.at,
-	})
-}
-
-/// The file a room's history lives in, `<name>.jsonl` with the name encoded
-/// the way JavaScript's `encodeURIComponent` encodes it, so a directory of
-/// files remains portable across server deployments.
-pub fn file_name(room: &str) -> String {
-	let mut out = String::with_capacity(room.len() + 6);
-	for byte in room.bytes() {
-		match byte {
-			b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
-				out.push(byte as char)
-			}
-			_ => {
-				const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-				out.push('%');
-				out.push(DIGITS[(byte >> 4) as usize] as char);
-				out.push(DIGITS[(byte & 15) as usize] as char);
-			}
-		}
-	}
-	out.push_str(".jsonl");
-	out
-}
-
-/// The room a file name stands for, when the name is exactly what
-/// `file_name` writes for it.
-pub fn room_of_file(name: &str) -> Option<String> {
-	let encoded = name.strip_suffix(".jsonl")?;
-	let bytes = encoded.as_bytes();
-	let mut out = Vec::with_capacity(bytes.len());
-	let mut at = 0;
-	while at < bytes.len() {
-		if bytes[at] == b'%' {
-			let digit = |byte: u8| (byte as char).to_digit(16).map(|d| d as u8);
-			let (high, low) = (digit(*bytes.get(at + 1)?)?, digit(*bytes.get(at + 2)?)?);
-			out.push(high << 4 | low);
-			at += 3;
-		} else {
-			out.push(bytes[at]);
-			at += 1;
-		}
-	}
-	let room = String::from_utf8(out).ok()?;
-	(file_name(&room) == name).then_some(room)
 }
 
 impl core::fmt::Display for Token {

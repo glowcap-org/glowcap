@@ -1,9 +1,15 @@
 // Present an attributed archive account without acquiring archive authority.
 import * as store from "../store.ts";
 import type { RoomsPageContext } from "../page.ts";
-import type { Item } from "../conversation.ts";
+import { type Item, keptLinks } from "../conversation.ts";
+import { filingOf } from "../../../lib/archive/record_filing.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/protocol.ts";
-import { archivedAttachmentsMatch, archivedAttachmentViews, archivedPreviewsMatch } from "../archive_content.ts";
+import {
+	archivedAttachmentsMatch,
+	archivedAttachmentViews,
+	archivedLinksMatch,
+	archivedPreviewsMatch,
+} from "../archive_content.ts";
 import { sharedArchiveDivider, sharedArchiveStanding } from "../../../lib/text/attached.ts";
 import type { AttachedSessionFiles, FileDescription, HeldFile } from "./attached_files.ts";
 
@@ -63,6 +69,7 @@ export function reconcileSharedArchive(
 						text: "",
 						withdrawn: true,
 						previewUrls: undefined,
+						links: undefined,
 						attachments: undefined,
 					});
 				}
@@ -76,7 +83,8 @@ export function reconcileSharedArchive(
 			if (
 				current.text !== record.text || current.from !== record.from || current.at !== record.at ||
 				current.order !== record.order || (current.edited === true) !== (record.state === "edited") ||
-				!archivedPreviewsMatch(current.previewUrls, record.previewUrls) || attachmentsChanged ||
+				!archivedPreviewsMatch(current.previewUrls, record.previewUrls) ||
+				!archivedLinksMatch(current.links, record.links) || attachmentsChanged ||
 				current.withdrawn === true
 			) {
 				if (attachmentsChanged) files?.release(current.attachments ?? []);
@@ -95,6 +103,7 @@ export function reconcileSharedArchive(
 					edited: record.state === "edited",
 					withdrawn: false,
 					previewUrls: record.previewUrls.length === 0 ? undefined : record.previewUrls,
+					links: keptLinks(record.links),
 					...(attachments == null ? {} : { attachments: attachments.length === 0 ? undefined : attachments }),
 				});
 			}
@@ -121,6 +130,8 @@ export function reconcileSharedArchive(
 					history: { source: record.source, generation: record.generation, id: record.id },
 					edited: record.state === "edited",
 					previewUrls: record.previewUrls,
+					links: record.links,
+					...filingOf(record),
 					attachments: files == null
 						? archivedAttachmentViews(record.attachments)
 						: record.attachments.map((_attachment, index) => files.holdArchived(record, index, source)),

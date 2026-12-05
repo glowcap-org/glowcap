@@ -7,8 +7,10 @@ import type { WorkspaceRoomBridgeIntent } from "../../lib/rooms_state.ts";
 import type { RoomMembershipKind } from "../../lib/room/membership.ts";
 import type { RoomPolicy } from "./room_policy.ts";
 import type { DirId } from "./directory.ts";
-import type { ArchiveCoordinates } from "../../lib/archive/protocol.ts";
+import type { ArchiveCoordinates, LineLink } from "../../lib/archive/protocol.ts";
+import type { LineAct, LinePlace } from "../../lib/room/thread_line.ts";
 import type { Subject } from "../../lib/room/subject.ts";
+import type { SvgPicture } from "./svg_picture.ts";
 
 /** What the page knows about a line it sent: still on its way, definitely
  * nowhere, or somewhere nobody can yet confirm. "unconfirmed" is the runtime's
@@ -23,8 +25,6 @@ export function isUnsent(state: SendState | undefined): boolean {
 export function canRetry(state: SendState | undefined): boolean {
 	return state === "failed";
 }
-
-import type { SvgPicture } from "./svg_picture.ts";
 
 export interface AttachmentView {
 	id: number;
@@ -99,6 +99,16 @@ export type Item =
 		held?: boolean;
 		attachments?: readonly AttachmentView[];
 		previewUrls?: readonly string[];
+		/** The kind and link of each live object the line links, as its session or
+		 * archive said them. Absent when it links none. */
+		links?: readonly LineLink[];
+		/** Where the room said the line. Absent for the main stream. */
+		place?: LinePlace;
+		/** The act the line performs in its thread, as the room said it. */
+		act?: LineAct;
+		/** A direct line's number in its author's workspace. Absent for a room
+		 * line and for a direct line whose author sent none. */
+		number?: number;
 	}
 	| {
 		kind: "sys";
@@ -118,6 +128,12 @@ export type Item =
 	| { kind: "action"; id: number; from: string; text: string; at: number };
 
 export type ChatItem = Extract<Item, { kind: "chat" }>;
+
+/** A line's links as an item keeps them: exactly as its session or archive
+ * said them, and absent when the line links none. */
+export function keptLinks(links: readonly LineLink[]): readonly LineLink[] | undefined {
+	return links.length === 0 ? undefined : links;
+}
 
 export function silencedByIgnore(item: Item, ignored: ReadonlySet<string>): boolean {
 	if (item.kind === "sys") return false;
@@ -232,6 +248,8 @@ export type Conv =
 		audience?: readonly string[];
 		membership: "joining" | "joined" | "unavailable";
 		membershipIssue: string;
+		/** The workspace coordinate stays with this exact joined seat. */
+		seat?: { readonly key: string };
 		publicationId?: string;
 		lineBytes?: number;
 		/** What the room says it is about. Absent when it has none. */

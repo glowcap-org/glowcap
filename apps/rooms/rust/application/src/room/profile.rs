@@ -113,6 +113,14 @@ impl MemberProfile {
 	pub fn is_empty(&self) -> bool {
 		self.kind == MemberKind::Undeclared && self.about.is_empty()
 	}
+	/// Say the member is a bot where the introduction names no kind, and keep
+	/// its words. A kind the owner chose stands, so an access that only
+	/// speaks as the member fills a blank and never replaces the owner's word.
+	pub fn declare_bot(&mut self) {
+		if self.kind == MemberKind::Undeclared {
+			self.kind = MemberKind::Bot;
+		}
+	}
 }
 
 #[cfg(test)]

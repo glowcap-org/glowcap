@@ -254,21 +254,7 @@ impl<D: Deadline> Workspace<D> {
 				"the history reader did not answer",
 			)
 			.await?;
-		let rows = reply.as_list().ok_or_else(|| loam::refusal("invalid room history"))?;
-		if rows.len() > rooms_application::room::history::MAX_LINES {
-			return Err(rooms_application::room::history::Error::TooManyLines.into());
-		}
-		let mut history = rooms_application::room::history::History::default();
-		for row in rows {
-			let Some(values) = row.as_list() else { continue };
-			history.push_with_previews(
-				values.first().and_then(Argument::as_str),
-				values.get(1).and_then(Argument::as_str),
-				values.get(2).and_then(Argument::as_f64),
-				values.get(3).and_then(Argument::as_str),
-			)?;
-		}
-		Ok(history.into_lines())
+		super::room::history_lines(&reply)
 	}
 	pub async fn file_reader(&self, blob: &Ref) -> Result<Ref, Error> {
 		self.reader("file-reader", &[blob.clone().into()]).await

@@ -11,6 +11,7 @@ import {
 	MAX_ARCHIVE_FACETS_PER_SESSION,
 	MAX_ARCHIVE_READ,
 	MemoryArchiveBackend,
+	parseArchiveRecord,
 	spawnArchive,
 } from "../../lib/archive/protocol.ts";
 import {
@@ -24,7 +25,7 @@ import {
 } from "../support/archive/client.ts";
 import { fetchBlob } from "../../lib/attachment.ts";
 import { loopbackTcpDesignator, roomsHost, roomsListen } from "../../lib/locator.ts";
-import { assert } from "../assert.ts";
+import { assert, assertEquals } from "../assert.ts";
 import { dial, roomsTest } from "../support/rooms_server.ts";
 
 roomsTest("the archive contract crosses the Goblins-compatible v1/Syrup floor", async () => {
@@ -52,6 +53,7 @@ roomsTest("the archive contract crosses the Goblins-compatible v1/Syrup floor", 
 						order: revision,
 						state: "present",
 						previewUrls: [],
+						links: [],
 						attachments: [],
 					};
 					return [BigInt(revision), ...archiveRecordRow(record)];
@@ -77,6 +79,7 @@ roomsTest("the archive contract crosses the Goblins-compatible v1/Syrup floor", 
 						order: revision,
 						state: revision === 1 ? "present" : "edited",
 						previewUrls: [],
+						links: [],
 						attachments: [],
 					};
 					return [BigInt(revision), ...archiveRecordRow(record)];
@@ -122,6 +125,7 @@ roomsTest("the archive contract crosses the Goblins-compatible v1/Syrup floor", 
 			order: 1,
 			state: "present",
 			previewUrls: [],
+			links: [],
 			attachments: [],
 		};
 		assert(await putArchive(session, archive, record) === 1, "archive put did not allocate its first revision");
@@ -346,5 +350,97 @@ roomsTest("the archive contract crosses the Goblins-compatible v1/Syrup floor", 
 		await session.close().catch(() => {});
 		(server as unknown as { close?: () => void }).close?.();
 		await Promise.allSettled([serving]);
+	}
+});
+
+const linked: ArchiveLine = {
+	kind: "line",
+	source: "link-recorder",
+	generation: "link-generation",
+	id: "link-line",
+	conversationKind: "direct",
+	directory: "link-directory",
+	conversation: "alice",
+	from: "alice",
+	text: "the transcript",
+	mine: false,
+	at: 1,
+	order: 1,
+	state: "present",
+	previewUrls: [],
+	links: [["transcript", "ocapn://abc.tcp-testing-only/s/one"]],
+	attachments: [],
+};
+
+function refused(row: unknown): string {
+	try {
+		parseArchiveRecord(row);
+		return "";
+	} catch (error) {
+		return error instanceof Error ? error.message : String(error);
+	}
+}
+
+Deno.test("a line's links travel as the row's sixteenth value and a row without it has none", () => {
+	const row = archiveRecordRow(linked);
+	assertEquals(row.length, 16);
+	assertEquals(row[15], '[["transcript","ocapn://abc.tcp-testing-only/s/one"]]');
+	assertEquals(parseArchiveRecord(row), linked);
+	const unlinked = archiveRecordRow({ ...linked, links: [] });
+	assertEquals(unlinked.length, 15);
+	assertEquals(parseArchiveRecord(unlinked), { ...linked, links: [] });
+	assertEquals(parseArchiveRecord(row.slice(0, 14)), { ...linked, links: [], previewUrls: [] });
+});
+
+Deno.test("a line row's links are refused unless they are one to four pairs of text", () => {
+	const row = archiveRecordRow(linked);
+	const refusal = (value: unknown) => refused([...row.slice(0, 15), value]);
+	assertEquals(refusal(7), "archive line links must be text");
+	assertEquals(refusal("not json"), "archive line links are not a list of kinds and links");
+	assertEquals(refusal("[]"), "an archive line carries one to 4 links when it carries any");
+	assertEquals(
+		refusal(JSON.stringify(Array(5).fill(["a", "b"]))),
+		"an archive line carries one to 4 links when it carries any",
+	);
+	assertEquals(refusal('[["a"]]'), "an archive line link is a kind and a link");
+	assertEquals(refusal('[["", "b"]]'), "archive link kind may not be empty");
+	assertEquals(
+		refusal('[["transcript","https://example.com"]]'),
+		"an archive line link needs a kind word and a share link",
+	);
+	assertEquals(
+		refusal('[["Transcript","ocapn://abc.tcp-testing-only/s/one"]]'),
+		"an archive line link needs a kind word and a share link",
+	);
+	assertEquals(refusal(JSON.stringify([linked.links[0], linked.links[0]])), "an archive line cannot repeat a link");
+	assertEquals(refused([...row, "extra"]), "an archive line filing does not read");
+	assertEquals(refused([...row, "{}", "extra"]), "an archive line row has the wrong shape");
+});
+
+Deno.test("a withdrawn line carries no links", () => {
+	const row = archiveRecordRow({ ...linked, state: "withdrawn", text: "" });
+	assertEquals(refused(row), "a withdrawn archive line must erase its links");
+});
+
+// The Rust archive contract proof reads the same rows as this parser.
+Deno.test("the two archive bindings accept the same legacy, linked, and filed wire rows", async () => {
+	const fixture = JSON.parse(
+		await Deno.readTextFile(new URL("../../rust/proofs/fixtures/archive.json", import.meta.url)),
+	) as { records: readonly { input: readonly unknown[]; output: readonly unknown[]; valid: boolean }[] };
+	const convert = (value: unknown): unknown => {
+		if (Array.isArray(value)) return value.map(convert);
+		if (value !== null && typeof value === "object" && "integer" in value && typeof value.integer === "string") {
+			return BigInt(value.integer);
+		}
+		return value;
+	};
+	for (const [id, fields] of [["line", 14], ["line-links", 16], ["line-number", 17], ["line-thread", 17]] as const) {
+		const record = fixture.records.find(({ input, valid }) => valid && input[3] === id && input.length === fields);
+		if (record === undefined) throw new Error(`the shared archive fixture lacks ${id}`);
+		const output = archiveRecordRow(parseArchiveRecord(convert(record.input)));
+		const actual = JSON.parse(
+			JSON.stringify(output, (_, value) => typeof value === "bigint" ? { integer: String(value) } : value),
+		);
+		assertEquals(actual, record.output);
 	}
 });

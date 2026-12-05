@@ -6,6 +6,7 @@ pub(super) async fn after_post(
 	other: &Ref,
 	changed_lines: &Rc<Cell<usize>>,
 	platform: &Platform,
+	before_post: &str,
 ) {
 	let posted = host.send(source, "snapshot", &[]).await.unwrap();
 	let posted: Intent = serde_json::from_str(posted.as_list().unwrap()[1].as_str().unwrap()).unwrap();
@@ -16,6 +17,16 @@ pub(super) async fn after_post(
 		.await
 		.unwrap()
 		.expect("unadopted line");
+	// The session's own event for the line tells a page the links it said.
+	let reader = workspace.activity_reader().await.unwrap();
+	let next_links = async |after: &str| {
+		let event: serde_json::Value = serde_json::from_str(&reader.read(after, false).await.unwrap()).unwrap();
+		let data: serde_json::Value = serde_json::from_str(event["data"].as_str().unwrap()).unwrap();
+		(event["cursor"].as_str().unwrap().to_owned(), data["notice"].clone())
+	};
+	let (mut cursor, notice) = next_links(before_post).await;
+	assert_eq!(notice["marker"]["change"], "said");
+	assert_eq!(notice["links"], serde_json::to_value(crate::line_links()).unwrap());
 	let snapshot = workspace.snapshot().await.unwrap();
 	recovered
 		.prepare_result_acquisition_with_source(snapshot.revision, &[], &[], &snapshot.intent, None)
@@ -91,6 +102,16 @@ pub(super) async fn after_post(
 			finished(host, other, operation, source).await.as_str(),
 			Some("committed")
 		);
+		// The withdrawal released the line's custody, so a queued read of its
+		// event is unavailable. The edit's event is the one that can be read.
+		if verb == "editLine" {
+			let (next, notice) = next_links(&cursor).await;
+			cursor = next;
+			// The line was posted with links alone, so the sender records its first
+			// words as said, as the receiving session announces them.
+			assert_eq!(notice["marker"]["change"], "said");
+			assert_eq!(notice["links"], serde_json::to_value(crate::line_links()).unwrap());
+		}
 	}
 	assert_eq!(
 		changed_lines.get(),

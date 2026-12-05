@@ -46,6 +46,7 @@ fn message(input: &Value) -> Result<Option<Record>, rooms_application::archive::
 			from: input["from"].as_str().unwrap(),
 			text: input["text"].as_str().unwrap(),
 			previews: &Default::default(),
+			links: &Default::default(),
 			system: input["system"].as_bool().unwrap(),
 			line: input["line"].as_u64().and_then(LineId::new),
 			change: match input["change"].as_str().unwrap() {
@@ -56,11 +57,92 @@ fn message(input: &Value) -> Result<Option<Record>, rooms_application::archive::
 				_ => unreachable!(),
 			},
 			at: input["at"].as_u64().unwrap(),
+			filing: &Default::default(),
 		},
 		files.iter(),
 	)
 }
+/// A line keeps the links it was recorded with, and its withdrawal keeps none.
+fn links() {
+	let links = crate::line_links();
+	let source = "source".into();
+	let generation: DocumentText = "generation".into();
+	let directory = "directory".into();
+	let conversation = "alice".into();
+	let record = |change, text| {
+		recording::message(
+			&source,
+			&Message {
+				keep: true,
+				generation: Some(&generation),
+				kind: ConversationKind::Direct,
+				directory: &directory,
+				conversation: &conversation,
+				nick: "alice",
+				from: "alice",
+				text,
+				previews: &Default::default(),
+				links: &links,
+				system: false,
+				line: LineId::new(1),
+				change,
+				at: 1,
+				filing: &Default::default(),
+			},
+			[].iter(),
+		)
+		.unwrap()
+		.unwrap()
+	};
+	for change in [ChangeKind::Said, ChangeKind::Edited, ChangeKind::Refiled] {
+		let record = record(change, "the transcript");
+		assert!(matches!(record.body(), Body::Line { links: kept, .. } if *kept == links));
+	}
+	let withdrawn = record(ChangeKind::Withdrawn, "");
+	assert!(matches!(withdrawn.body(), Body::Line { links: kept, .. } if kept.is_empty()));
+	// A line whose text is empty is kept for its links, and dropped without them.
+	let linked = record(ChangeKind::Said, "");
+	assert!(
+		matches!(linked.body(), Body::Line { text, links: kept, .. } if text.as_str() == Some("") && *kept == links)
+	);
+	let bare = recording::message(
+		&source,
+		&Message {
+			keep: true,
+			generation: Some(&generation),
+			kind: ConversationKind::Direct,
+			directory: &directory,
+			conversation: &conversation,
+			nick: "alice",
+			from: "alice",
+			text: "",
+			previews: &Default::default(),
+			links: &Default::default(),
+			system: false,
+			line: LineId::new(1),
+			change: ChangeKind::Said,
+			at: 1,
+			filing: &Default::default(),
+		},
+		[].iter(),
+	)
+	.unwrap();
+	assert!(bare.is_none());
+	// A line posted with links alone, then given its first words under the same
+	// id, leaves one present record holding the words.
+	let mut index = rooms_application::archive::index::Index::new(8).unwrap();
+	index.apply(1, record(ChangeKind::Said, "")).unwrap();
+	index.apply(2, record(ChangeKind::Said, "the answer")).unwrap();
+	let kept: Vec<_> = index.snapshot().collect();
+	assert_eq!(kept.len(), 1, "the first words replace the wordless line");
+	assert!(matches!(
+		kept[0].record.body(),
+		Body::Line { text, state: rooms_application::archive::LineState::Present, links: kept, .. }
+			if text.as_str() == Some("the answer") && *kept == links
+	));
+}
 pub fn run() {
+	links();
 	let fixture: Value = serde_json::from_str(include_str!("../fixtures/archive-recording.json")).unwrap();
 	for case in fixture["cases"].as_array().unwrap() {
 		let mut standings = Standings::default();

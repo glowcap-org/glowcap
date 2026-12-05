@@ -85,7 +85,9 @@ fn line(id: &str, source: &str, directory: &str, state: LineState) -> Arc<Entry>
 					order: 1,
 					state,
 					previews: Default::default(),
+					links: Default::default(),
 					attachments: vec![],
+					filing: Default::default(),
 				},
 			)
 			.unwrap(),

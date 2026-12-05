@@ -48,6 +48,7 @@ function record(): ArchiveLine {
 		order: 1,
 		state: "present",
 		previewUrls: [],
+		links: [],
 		attachments: [],
 	};
 }

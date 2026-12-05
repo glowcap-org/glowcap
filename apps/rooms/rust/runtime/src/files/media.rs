@@ -51,10 +51,10 @@ impl<K: Ord + Clone, P: Deadline + Clone + 'static> Media<K, P> {
 		&mut self,
 		line: K,
 		session: &Session,
-		attachments: Vec<Attachment<Ref>>,
+		attachments: &[Attachment<Ref>],
 		previous: &mut Vec<PreviousFile>,
 	) -> Result<Vec<FileView>, Error> {
-		let files = self.pool.receive_retaining(session, attachments.clone(), previous)?;
+		let files = self.pool.receive_retaining(session, attachments.to_vec(), previous)?;
 		let selection = files.iter().cloned().map(FileView::select).collect();
 		*previous = attachments
 			.iter()

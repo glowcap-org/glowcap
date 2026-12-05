@@ -35,6 +35,7 @@ Deno.test("archive rereads reconcile the exact retained link-preview selection",
 		order: 1,
 		state: "present",
 		previewUrls: [first, second],
+		links: [],
 		attachments: [],
 	};
 	const drawn = () => {
@@ -92,6 +93,7 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 		order: 1,
 		state: "edited",
 		previewUrls: [],
+		links: [],
 		attachments: [{ name: "file.txt", mime: "text/plain", size: 1, width: 0, height: 0, blob: "a".repeat(64) }],
 	};
 	const drawn = () => {
@@ -192,6 +194,7 @@ Deno.test("archive hydration adopts content identity without replacing live file
 		order: 1,
 		state: "present",
 		previewUrls: [],
+		links: [],
 		attachments: [{ name: "live.png", mime: "image/png", size: 1, width: 1, height: 1, blob: "a".repeat(64) }],
 	};
 	reconcileAttachedHistory(page, conv.key, [record], files);

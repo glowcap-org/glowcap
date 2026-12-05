@@ -257,6 +257,9 @@ const ActivityNoticeSchema = z.discriminatedUnion("kind", [
 			operation: z.optional(z.nullable(z.string())),
 		}))),
 		previewUrls: z.optional(z.array(z.string())),
+		place: z.optional(z.nullable(z.string())),
+		act: z.optional(z.nullable(z.tuple([z.string(), z.string(), z.string()]))),
+		number: z.optional(z.nullable(z.int().check(z.positive()))),
 		history: z.optional(z.nullable(HistoryCoordinateSchema)),
 	}),
 ]);

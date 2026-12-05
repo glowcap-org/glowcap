@@ -224,7 +224,16 @@ pub fn run() {
 		.bind(&shared_intent)
 		.unwrap();
 	assert_eq!(sent.verb, "dm");
-	assert_eq!(sent.args, [caption, rooms_application::open_graph::WIRE_TAG, previews]);
+	// The slot after the text says `false`: the route has no reply.
+	assert_eq!(
+		sent.args,
+		[
+			caption.into(),
+			rooms_application::session::effect::Argument::Boolean(false),
+			rooms_application::open_graph::WIRE_TAG.into(),
+			previews.into(),
+		]
+	);
 	let (_, sent) = dispatch("say", &["conversation", caption, previews])
 		.unwrap()
 		.bind(&shared_intent)
@@ -237,13 +246,7 @@ pub fn run() {
 		.unwrap();
 	assert_eq!(sent.verb, rooms_application::room::correlation::POST);
 	assert_eq!(sent.args, [caption, "[]", "effect"]);
-	for args in [
-		vec!["conversation", caption, "null"],
-		vec!["conversation", "no link", previews],
-		vec!["conversation", caption, "[]", "[]"],
-	] {
-		assert!(dispatch("say", &args).is_err());
-	}
+	says_links(&shared_intent, caption, previews);
 	let targets = offer.targets(&shared_intent).unwrap();
 	assert_eq!(targets.len(), 2);
 	assert_eq!(targets[0].role, custody::Role::DirectAccess);
@@ -542,4 +545,79 @@ pub fn run() {
 			.target(&intent)
 			.is_err()
 	);
+}
+
+/// A `say` that carries links binds the same line to a room seat and to a
+/// direct peer, and a value that is not exactly one line is refused.
+fn says_links(intent: &workspace::Intent, caption: &str, previews: &str) {
+	use rooms_application::{
+		direct::{self, Notice},
+		room::{
+			carries::Carried,
+			post::{self, Shape},
+		},
+	};
+	let links = crate::line_links();
+	let encoded = links.encode();
+	let chosen = rooms_application::open_graph::Selection::decode(caption, previews).unwrap();
+	let carried = Carried {
+		previews: chosen,
+		links: links.clone(),
+		..Carried::default()
+	};
+	let (_, sent) = dispatch("say", &["conversation", caption, previews, &encoded])
+		.unwrap()
+		.bind(intent)
+		.unwrap();
+	assert_eq!(sent.verb, rooms_application::room::correlation::POST);
+	assert_eq!(Shape::Correlated.named(&sent.args), Some(&"effect".into()));
+	let rest = sent.args[1..].iter().cloned();
+	assert_eq!(post::read(Shape::Correlated, caption, rest), Ok(carried.clone()));
+	let (_, sent) = dispatch("say", &["conversation", caption, "[]", &encoded])
+		.unwrap()
+		.bind(intent)
+		.unwrap();
+	let none = Carried {
+		links: links.clone(),
+		..Carried::default()
+	};
+	assert_eq!(
+		post::read(Shape::Correlated, caption, sent.args[1..].iter().cloned()),
+		Ok(none)
+	);
+	let (_, sent) = dispatch("say", &["direct", caption, previews, &encoded])
+		.unwrap()
+		.bind(intent)
+		.unwrap();
+	assert_eq!(sent.verb, direct::DM);
+	let wire = super::dispatch_acts::wired(&sent.args);
+	let Ok(Notice::Message {
+		text,
+		previews: read_previews,
+		links: read_links,
+		..
+	}) = direct::read(direct::DM, &wire)
+	else {
+		panic!("a direct line reads as a message");
+	};
+	assert_eq!(
+		(text, read_previews, read_links),
+		(caption, carried.previews.clone(), links)
+	);
+	for args in [
+		vec!["conversation", caption, "null"],
+		vec!["conversation", "no link", previews],
+		vec!["conversation", caption, "[]", "[]"],
+		vec![
+			"conversation",
+			caption,
+			"[]",
+			"[[\"transcript\",\"https://example.com/\"]]",
+		],
+		vec!["conversation", caption, "[]", &encoded, "extra"],
+		vec!["direct", caption, "[]", "[]"],
+	] {
+		assert!(dispatch("say", &args).is_err(), "{args:?}");
+	}
+	super::dispatch_acts::run(intent);
 }

@@ -2,11 +2,11 @@
 //! Dispatch never selects authority again after admission or a worker wait.
 use super::{custody, workspace};
 use crate::{
-	room::{ArgumentView, authority, policy::RoomPolicy},
+	room::{ArgumentView, TextEncoder, authority, carries::Carried, policy::RoomPolicy, post, tail},
 	session::{
 		checkpoint::commands::{Command, results},
 		command::{Effect, Request, Route},
-		effect::{Mutation, Reply},
+		effect::{Argument, Encoder, Mutation, Reply},
 		operator,
 	},
 };
@@ -16,9 +16,16 @@ pub struct Dispatch {
 	selection: Selection,
 	pub mutation: Mutation,
 	argument: Option<ArgumentTarget>,
-	// One validated OperationId, at most 128 UTF-16 units, retained until bind
-	// moves it into the original post arguments. No content or authority copy.
-	operation: Option<String>,
+	// The line a `say` posts, retained until bind writes its arguments.
+	post: Option<Said>,
+}
+/// The text a `say` posts, what its line carries, and the operation it
+/// answers: one validated OperationId of at most 128 UTF-16 units. No
+/// authority copy.
+struct Said {
+	text: String,
+	carried: Carried,
+	operation: String,
 }
 enum ArgumentTarget {
 	Inbox(custody::FieldKey<custody::RoomInbox>),
@@ -71,6 +78,7 @@ impl Dispatch {
 			reply: Reply::Acknowledgment,
 		};
 		let mut argument = None;
+		let mut post = None;
 		let (selection, mutation) = match (request.route(), args.as_slice()) {
 			(Route::Effect(Effect::EnterRoom), [directory, publication])
 				if crate::fields::Text::<128, true>::accepts_utf16(publication.encode_utf16()) =>
@@ -212,25 +220,28 @@ impl Dispatch {
 					},
 				)
 			}
-			(Route::Effect(Effect::Say), [conversation, text, previews @ ..])
-				if text.len() <= crate::room::line::MAX_LINE_BYTES && previews.len() <= 1 =>
+			(Route::Effect(Effect::Say), [conversation, text, rest @ ..])
+				if text.len() <= crate::room::line::MAX_LINE_BYTES && rest.len() <= 4 =>
 			{
-				let selection = previews
-					.first()
-					.map(|encoded| crate::open_graph::Selection::decode(text, encoded).map_err(|_| Refusal))
-					.transpose()?;
-				let mut args = vec![text.clone().into()];
-				let verb = if let Some(selection) = selection.filter(|selection| !selection.is_empty()) {
-					args.push(selection.encode().into());
-					crate::open_graph::ROOM_POST_VERB
-				} else {
-					crate::protocol_data::POST
-				};
+				let carried = Carried::said(
+					text,
+					rest.first().map(String::as_str),
+					rest.get(1).map(String::as_str),
+					rest.get(2).map(String::as_str),
+				)
+				.and_then(|carried| carried.placed(rest.get(3).map(String::as_str)))
+				.map_err(|_| Refusal)?;
+				post = Some(Said {
+					text: text.clone(),
+					carried,
+					operation: request.id().into(),
+				});
 				(
 					Selection::Post(conversation.clone()),
+					// Bind replaces the verb and writes the arguments for the seat the post reaches.
 					Mutation {
-						verb: verb.into(),
-						args,
+						verb: crate::protocol_data::POST.into(),
+						args: Vec::new(),
 						reply: Reply::Line,
 					},
 				)
@@ -366,13 +377,25 @@ impl Dispatch {
 			}
 			_ => return Err(Refusal),
 		};
-		let operation = matches!(selection, Selection::Post(_)).then(|| request.id().into());
 		Ok(Self {
-			operation,
+			post,
 			selection,
 			mutation,
 			argument,
 		})
+	}
+	/// What the line of a `say` carries, which the runtime keeps for the
+	/// session's own record of it. Other commands post no line.
+	pub fn carried(&self) -> Option<&Carried> {
+		self.post.as_ref().map(|said| &said.carried)
+	}
+	/// The number a direct line is kept under, which its tail states. A
+	/// room numbers its own lines, so only a `say` to a direct conversation
+	/// takes one.
+	pub fn numbered(&mut self, number: crate::room::message::LineId) {
+		if let Some(said) = &mut self.post {
+			said.carried.number = Some(number);
+		}
 	}
 	/// The runtime admits synchronization only for a confirmed participant whose
 	/// current inbox advertised profiles. The target must also match saved intent.
@@ -451,18 +474,28 @@ impl Dispatch {
 				witness.opening.text().as_str().ok_or(Refusal)?.into(),
 			];
 		}
-		if matches!(self.selection, Selection::Post(_)) && target.role == custody::Role::DirectAccess {
-			if self.mutation.verb == crate::open_graph::ROOM_POST_VERB {
-				self.mutation.args.insert(1, crate::open_graph::WIRE_TAG.into());
+		if let Some(said) = self.post.take() {
+			let previews = &said.carried.previews;
+			if target.role == custody::Role::DirectAccess {
+				let mut tail = Vec::new();
+				tail::direct(&mut Encoder, &said.carried, &mut tail);
+				let mut args = vec![Encoder.text(said.text)];
+				args.extend(tail::reply_slot(None, &tail, Argument::Boolean(false)));
+				args.extend(tail);
+				self.mutation.verb = crate::direct::DM.into();
+				self.mutation.args = args;
+			} else {
+				let trailer = post::Trailer::of(&said.carried);
+				let (verb, args) = post::LINE.post(
+					&mut Encoder,
+					&said.text,
+					Some(previews),
+					&trailer,
+					Some(&said.operation),
+				);
+				self.mutation.verb = verb.into();
+				self.mutation.args = args;
 			}
-			self.mutation.verb = crate::direct::DM.into();
-		}
-		if matches!(self.selection, Selection::Post(_)) && target.role != custody::Role::DirectAccess {
-			if self.mutation.args.len() == 1 {
-				self.mutation.args.push("[]".into());
-			}
-			self.mutation.args.push(self.operation.take().ok_or(Refusal)?.into());
-			self.mutation.verb = crate::room::correlation::POST.into();
 		}
 		if let Some(ArgumentTarget::SelectedRoom(id)) = &self.argument {
 			self.mutation

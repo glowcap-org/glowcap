@@ -44,6 +44,7 @@ fn record(id: &str, description: &FileDescription) -> Record {
 			order: 1,
 			state: LineState::Present,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: vec![
 				Attachment::new(
 					description.name().into(),
@@ -55,6 +56,7 @@ fn record(id: &str, description: &FileDescription) -> Record {
 				)
 				.unwrap(),
 			],
+			filing: Default::default(),
 		},
 	)
 	.unwrap()
@@ -73,10 +75,12 @@ fn record_message(owner: &SessionArchive, id: u64, source: File<HostPlatform>) -
 				from: "alice",
 				text: "file",
 				previews: &Default::default(),
+				links: &Default::default(),
 				system: false,
 				line: rooms_application::room::message::LineId::new(id),
 				change: rooms_application::room::message::ChangeKind::Said,
 				at: 1,
+				filing: &Default::default(),
 			},
 			vec![source],
 		)

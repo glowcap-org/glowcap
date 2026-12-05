@@ -13,10 +13,13 @@ use crate::{
 	failure::FailureCode,
 	files::FileDescription,
 	room::{
-		line::MAX_LINE_BYTES,
+		carries::Carried,
+		line::{MAX_LINE_BYTES, Posted},
 		membership::{TYPING_CLEAR_MS, TYPING_REPEAT_MS},
 		message::{ChangeKind, LineId},
+		place::{Place, ThreadWord},
 		policy::MembershipKind,
+		threads,
 	},
 	server::history::{self, KeptLine, LINES_KEPT},
 };
@@ -69,12 +72,37 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		Ok(seated(&self.rooms, room, membership)?.kind)
 	}
 
+	/// The comparison identity answers only through the live seat.
+	pub fn membership_author(
+		&self,
+		room: &RoomKey,
+		membership: MembershipKey,
+	) -> Result<crate::room::author::Author, Refusal> {
+		Ok(seated(&self.rooms, room, membership)?.author)
+	}
+
 	fn next_line(&mut self, room: &RoomKey) -> Result<LineId, Refusal> {
 		let held = live(&mut self.rooms, room)?;
 		held.line_numbers
 			.next()
 			.and_then(LineId::new)
 			.ok_or_else(|| Refusal::plain("this room has said all it can"))
+	}
+
+	/// Whether the room takes a line where its poster put it, before anything
+	/// of the line commits. An act goes in a thread and nowhere else, and a
+	/// line joins only a thread that is open.
+	fn admit_place(&self, room: &RoomKey, carried: &Carried) -> Result<(), Refusal> {
+		if carried.act.is_some() && !matches!(carried.place, Place::In(_)) {
+			return Err(Refusal::coded(
+				FailureCode::ActRefused,
+				"an act goes in a thread, never in the main stream",
+			));
+		}
+		let held = self.rooms.get(room).ok_or_else(ended)?;
+		held.threads.admit(carried.place).map_err(|threads::NotOpen| {
+			Refusal::coded(FailureCode::ThreadNotOpen, "that thread is not open in this room")
+		})
 	}
 
 	/// Say one line. The adapter's line actor is named by the answered key.
@@ -85,26 +113,16 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		text: &str,
 		now: u64,
 	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
-		self.post_with_previews(room, membership, text, crate::open_graph::Selection::default(), now)
+		self.post_delivered(room, membership, text, Carried::default(), now, None)
 	}
 
-	fn post_with_previews(
-		&mut self,
-		room: &RoomKey,
-		membership: MembershipKey,
-		text: &str,
-		previews: crate::open_graph::Selection,
-		now: u64,
-	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
-		self.post_delivered(room, membership, text, previews, now, None)
-	}
 	#[allow(clippy::too_many_arguments)]
 	pub fn post_delivered(
 		&mut self,
 		room: &RoomKey,
 		membership: MembershipKey,
 		text: &str,
-		previews: crate::open_graph::Selection,
+		carried: Carried,
 		now: u64,
 		delivery: Option<super::Delivery<C>>,
 	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
@@ -112,6 +130,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if text.len() > MAX_LINE_BYTES {
 			return Err(Refusal::plain(format!("a line may be at most {MAX_LINE_BYTES} bytes")));
 		}
+		self.admit_place(room, &carried)?;
 		let nick = member.nick.clone();
 		let receipt = delivery
 			.filter(|d| d.caller == member.connection)
@@ -120,7 +139,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				request: d.request,
 				normalized: false,
 			});
-		self.said(room, membership, nick, text, previews, now, Vec::new(), receipt)
+		self.said(room, membership, nick, text, carried, now, Vec::new(), receipt)
 	}
 
 	/// Publish every file staged by this membership as one line. Wall time
@@ -133,40 +152,31 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		wall_ms: u64,
 		monotonic_ms: u64,
 	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
-		self.post_files_with_previews(
+		self.post_files_delivered(
 			room,
 			membership,
 			caption,
-			crate::open_graph::Selection::default(),
+			Carried::default(),
 			wall_ms,
 			monotonic_ms,
+			None,
 		)
 	}
 
-	pub fn post_files_with_previews(
-		&mut self,
-		room: &RoomKey,
-		membership: MembershipKey,
-		caption: &str,
-		previews: crate::open_graph::Selection,
-		wall_ms: u64,
-		monotonic_ms: u64,
-	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
-		self.post_files_delivered(room, membership, caption, previews, wall_ms, monotonic_ms, None)
-	}
 	#[allow(clippy::too_many_arguments)]
 	pub fn post_files_delivered(
 		&mut self,
 		room: &RoomKey,
 		membership: MembershipKey,
 		caption: &str,
-		previews: crate::open_graph::Selection,
+		mut carried: Carried,
 		wall_ms: u64,
 		monotonic_ms: u64,
 		delivery: Option<super::Delivery<C>>,
 	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
 		self.file_time(monotonic_ms)?;
 		let member = participant(&self.rooms, room, membership)?;
+		self.admit_place(room, &carried)?;
 		if caption.len() > MAX_LINE_BYTES {
 			return Err(Refusal::plain(format!(
 				"a caption may be at most {MAX_LINE_BYTES} bytes"
@@ -195,8 +205,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		} else {
 			caption.into()
 		};
-		let previews = previews.retained_for(&caption);
-		self.said(room, membership, nick, &caption, previews, wall_ms, files, receipt)
+		carried.previews = carried.previews.retained_for(&caption);
+		self.said(room, membership, nick, &caption, carried, wall_ms, files, receipt)
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -206,33 +216,47 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		membership: MembershipKey,
 		nick: String,
 		text: &str,
-		previews: crate::open_graph::Selection,
+		carried: Carried,
 		now: u64,
 		mut files: Vec<crate::files::HostedFile>,
 		receipt: Option<super::receipts::Retained>,
 	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
+		let author = seated(&self.rooms, room, membership)?.author;
 		let id = self.next_line(room)?;
 		let blobs: Vec<_> = files.iter().map(|file| file.blob()).collect();
 		let line = {
 			let held = &self.rooms[room];
 			self.files
-				.line(&held.files, id, nick.clone(), &mut files)
+				.line(
+					&held.files,
+					id,
+					nick.clone(),
+					&mut files,
+					Posted::of(!carried.links.is_empty(), text),
+				)
 				.map_err(Refusal::plain)?
 		};
 		// The line's one body: the history row, the editable row, and every
 		// member's notice share it, so a room of members costs one copy.
+		let (place, act) = (carried.place, carried.act);
 		let shown = Arc::new(KeptLine {
+			author: Some(author),
 			id,
 			from: nick,
 			text: text.into(),
-			previews,
+			previews: carried.previews,
+			links: carried.links,
+			place,
+			act,
 			at: now,
 		});
 		let mut effects = Effects::default();
 		let mut mutation = super::Mutation::default();
 		let kept = match self.history.as_mut() {
 			Some(history) => {
-				let recorded = history.record(room.as_str(), shown.clone()).map_err(Refusal::plain)?;
+				let recorded = history
+					.record(room.as_str(), shown.clone(), &self.rooms[room].threads)
+					.map_err(Refusal::plain)?;
 				// The editable window is the history the room keeps: a row
 				// leaving the index takes its line with it, and a room
 				// evicted whole takes every line it still answered.
@@ -272,7 +296,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			}
 		};
 		let key = LineKey(self.next_id());
-		live(&mut self.rooms, room)?.lines.insert(key);
+		let held = live(&mut self.rooms, room)?;
+		held.lines.insert(key);
+		held.threads.note(place, id);
 		self.lines.insert(
 			key,
 			Line {
@@ -381,16 +407,18 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 
 	/// The last lines the server kept for this room, oldest first, borrowed
 	/// so the adapter encodes each straight from the row the index shares.
+	/// With no word they are the main stream's, with a word that thread's.
 	pub fn history(
 		&self,
 		room: &RoomKey,
 		membership: MembershipKey,
+		thread: Option<ThreadWord>,
 	) -> Result<impl Iterator<Item = &KeptLine> + '_, Refusal> {
 		seated(&self.rooms, room, membership)?;
 		let Some(history) = &self.history else {
 			return Err(Refusal::plain("room membership has no method history"));
 		};
-		Ok(history.read(room.as_str(), HISTORY_ANSWERED))
+		Ok(history.read(room.as_str(), HISTORY_ANSWERED, thread))
 	}
 
 	pub fn profile_needed(

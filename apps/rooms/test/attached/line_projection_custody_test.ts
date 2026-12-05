@@ -130,6 +130,7 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 		order: 2,
 		state: "present",
 		previewUrls: [],
+		links: [],
 		attachments: [],
 	}], files);
 	assertEquals(

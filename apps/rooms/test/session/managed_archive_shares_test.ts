@@ -121,6 +121,7 @@ function fixture(read: () => Promise<ArchivePage>) {
 		order: 1,
 		state: "present",
 		previewUrls: [],
+		links: [],
 		attachments: [],
 	};
 	return {

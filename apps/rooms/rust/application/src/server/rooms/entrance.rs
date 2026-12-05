@@ -176,6 +176,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.map_or(1, |history| history.next_line(key.as_str()));
 		let line_numbers = self.numbering.range(&key, kept_next);
 		let retain_numbering = numbering::publication(&key, authority);
+		let threads = self
+			.history
+			.as_ref()
+			.map(|history| history.threads(key.as_str()))
+			.unwrap_or_default();
 		Ok(Room {
 			entry_id,
 			name: name.into(),
@@ -188,6 +193,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			lifetime_owner: owner,
 			line_numbers,
 			retain_numbering,
+			threads,
 			subject,
 			files,
 		})

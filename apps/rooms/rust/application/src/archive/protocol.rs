@@ -63,7 +63,7 @@ fn record_at<A: ListArgument>(row: &A, offset: usize) -> Result<Record, Error> {
 	let tag = item(row, offset)?;
 	let standing = match (tag.text(), count) {
 		(Some("standing"), 8) => true,
-		(Some("line"), 14 | 15) => false,
+		(Some("line"), 14..=17) => false,
 		_ => return Err(Error::Record),
 	};
 	let coordinates = Coordinates {
@@ -84,26 +84,50 @@ fn record_at<A: ListArgument>(row: &A, offset: usize) -> Result<Record, Error> {
 		let state = item(row, offset + 12)?;
 		let state = LineState::parse(state.text().ok_or(Error::Record)?).ok_or(Error::Record)?;
 		let line_text = document(row, offset + 8, crate::room::line::MAX_LINE_BYTES, true)?;
-		let previews = if count == 15 {
+		let previews = if count >= 15 {
 			let values = item(row, offset + 14)?;
 			let count = values
 				.list_len()
 				.filter(|count| *count <= crate::open_graph::MAX_PREVIEWS)
 				.ok_or(Error::Record)?;
+			// A document read, as for the links below: a stored value reads text
+			// whole only up to a short bound, and an address may be longer.
 			let selected = (0..count)
-				.map(|at| text(&values, at, crate::open_graph::MAX_URL_BYTES, false))
+				.map(|at| document(&values, at, crate::open_graph::MAX_URL_BYTES, false))
 				.collect::<Result<Vec<_>, _>>()?;
 			if selected.is_empty() {
 				crate::open_graph::Selection::default()
 			} else {
+				let urls = selected.iter().map(|url| url.as_str().ok_or(Error::Record));
 				crate::open_graph::Selection::new(
 					line_text.as_str().ok_or(Error::Record)?,
-					selected.iter().map(String::as_str),
+					urls.collect::<Result<Vec<_>, _>>()?,
 				)
 				.map_err(|_| Error::Record)?
 			}
 		} else {
 			crate::open_graph::Selection::default()
+		};
+		// The links slot is null when the line has none and a filing follows.
+		let links = if count >= 16 && !item(row, offset + 15)?.is_null() {
+			let encoded = document(row, offset + 15, crate::room::links::MAX_ENCODED_BYTES, false)?;
+			let links = crate::room::links::LineLinks::decode(encoded.as_str().ok_or(Error::Record)?)
+				.map_err(|_| Error::Record)?;
+			if links.is_empty() {
+				return Err(Error::Record);
+			}
+			links
+		} else {
+			crate::room::links::LineLinks::default()
+		};
+		let filing = if count == 17 {
+			let encoded = document(row, offset + 16, super::filing::MAX_ENCODED_BYTES, false)?;
+			super::Filing::decode(encoded.as_str().ok_or(Error::Record)?)?.kept()
+		} else if count == 16 && links.is_empty() {
+			// A links slot of null with nothing after it says nothing.
+			return Err(Error::Record);
+		} else {
+			None
 		};
 		let files = item(row, offset + 13)?;
 		let count = files
@@ -140,6 +164,8 @@ fn record_at<A: ListArgument>(row: &A, offset: usize) -> Result<Record, Error> {
 			order: number(row, offset + 11, true)?,
 			state,
 			previews,
+			links,
+			filing,
 			attachments,
 		}
 	};

@@ -36,6 +36,7 @@ function shared(id: string, order: number, text: string, over: Partial<ArchiveLi
 		order,
 		state: "present",
 		previewUrls: [],
+		links: [],
 		attachments: [],
 		...over,
 	};

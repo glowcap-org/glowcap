@@ -1,6 +1,6 @@
 // Pure projection and comparison of archived line content.
 
-import type { ArchivedAttachment, ArchiveLine } from "../../lib/archive/protocol.ts";
+import type { ArchivedAttachment, ArchiveLine, LineLink } from "../../lib/archive/protocol.ts";
 import type { AttachmentView, Item } from "./conversation.ts";
 
 import { archivedBytesUnavailable } from "../../lib/text/attached.ts";
@@ -10,6 +10,13 @@ export const ARCHIVED_BYTES_UNAVAILABLE = archivedBytesUnavailable;
 /** Compare the retained preview order, treating an absent list as empty. */
 export function archivedPreviewsMatch(current: readonly string[] | undefined, next: readonly string[]): boolean {
 	return (current?.length ?? 0) === next.length && next.every((url, index) => current?.[index] === url);
+}
+
+/** Compare the retained links in order, treating an absent list as empty. */
+export function archivedLinksMatch(current: readonly LineLink[] | undefined, next: readonly LineLink[]): boolean {
+	const held = current ?? [];
+	return held.length === next.length &&
+		next.every(([kind, link], index) => held[index][0] === kind && held[index][1] === link);
 }
 
 /** Project durable metadata as an explicitly unavailable attachment. The

@@ -6,7 +6,7 @@ use rooms_application::{
 	content::session::uploads::{Description, Intent, Kind as Upload},
 	fields::List,
 	files::{CHUNK_BYTES, FileDescription},
-	room::line::MAX_MESSAGE_FILES,
+	room::{line::MAX_MESSAGE_FILES, place::Place},
 };
 use rooms_glowcap::client::sources::{Reader, Source};
 use std::{
@@ -91,7 +91,7 @@ impl Outgoing {
 pub(super) fn intent(
 	operation: &str,
 	base: u64,
-	conversation: &str,
+	(conversation, place): (&str, Place),
 	caption: &str,
 	outgoing: &[Outgoing],
 ) -> Result<(Intent, Vec<Source>), Error> {
@@ -112,6 +112,7 @@ pub(super) fn intent(
 		conversation: conversation.into(),
 		caption: caption.into(),
 		previews: "[]".into(),
+		place: place.encode().unwrap_or_default(),
 		keep: List::default(),
 		files: List::new(files).ok_or_else(|| Error::Input("too many files".into()))?,
 	};

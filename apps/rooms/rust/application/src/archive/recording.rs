@@ -21,12 +21,15 @@ pub struct Message<'a> {
 	pub from: &'a str,
 	pub text: &'a str,
 	pub previews: &'a crate::open_graph::Selection,
+	pub links: &'a crate::room::links::LineLinks,
+	pub filing: &'a super::Filing,
 	pub system: bool,
 	pub line: Option<LineId>,
 	pub change: ChangeKind,
 	pub at: u64,
 }
-/// Skip transient, system and unidentified messages before retaining input.
+/// Skip transient, system and unidentified messages before retaining input. A
+/// line with no text is kept when it carries a file or a link.
 /// Withdrawals preserve identity and chronology while carrying no text or files.
 pub fn message<'a>(
 	source: &DocumentText,
@@ -38,7 +41,11 @@ pub fn message<'a>(
 	};
 	if !input.keep
 		|| input.system
-		|| (input.text.is_empty() && files.len() == 0 && input.change != ChangeKind::Withdrawn)
+		|| (input.text.is_empty()
+			&& files.len() == 0
+			&& input.links.is_empty()
+			&& input.filing.act.is_none()
+			&& input.change != ChangeKind::Withdrawn)
 	{
 		return Ok(None);
 	}
@@ -103,6 +110,12 @@ pub fn message<'a>(
 				crate::open_graph::Selection::new(input.text, input.previews.urls().iter().map(|url| url.as_str()))
 					.map_err(|_| Error::Record)?
 			},
+			links: if withdrawn {
+				crate::room::links::LineLinks::default()
+			} else {
+				input.links.clone()
+			},
+			filing: input.filing.after(withdrawn).kept(),
 			attachments,
 		},
 	)

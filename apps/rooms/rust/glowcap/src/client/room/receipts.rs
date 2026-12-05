@@ -4,8 +4,12 @@ use super::*;
 use rooms_application::{
 	open_graph::Selection,
 	room::{
+		act::Act,
 		inbox::{Message, queue::Queue},
+		links::LineLinks,
 		message::{ChangeKind, LineMarker},
+		place::Place,
+		post::Trailer,
 		receipt::{self, Receipt},
 	},
 };
@@ -39,6 +43,9 @@ pub(super) struct Pending {
 }
 struct Payload {
 	text: String,
+	links: LineLinks,
+	place: Place,
+	act: Option<Act>,
 	bytes: usize,
 }
 impl Pending {
@@ -53,19 +60,29 @@ impl Pending {
 	pub fn clear(&mut self) {
 		self.posts.clear();
 	}
-	pub fn insert(&mut self, id: u64, text: &str, queue: &mut Queue<Ref>) -> Result<(), Error> {
+	/// Hold what the receipt will not repeat: the text, the links, the place,
+	/// and the act, which the room keeps exactly as they were sent.
+	pub fn insert(&mut self, id: u64, text: &str, trailer: &Trailer<'_>, queue: &mut Queue<Ref>) -> Result<(), Error> {
 		if id >= self.next
 			|| self.posts.iter().any(|(held, _)| *held == id)
 			|| text.len() > rooms_application::room::line::MAX_LINE_BYTES
 		{
 			return Err(Error::Receipt(receipt::Error::InvalidRequest));
 		}
-		let bytes = text.len() + core::mem::size_of::<(u64, Payload)>();
+		let links = trailer.links.cloned().unwrap_or_default();
+		let act = trailer.act.cloned();
+		let bytes = text.len()
+			+ links.retained_bytes()
+			+ act.as_ref().map_or(0, Act::retained_bytes)
+			+ core::mem::size_of::<(u64, Payload)>();
 		queue.reserve(bytes).map_err(|_| Error::Receipt(receipt::Error::Full))?;
 		self.posts.push_back((
 			id,
 			Payload {
 				text: text.into(),
+				links,
+				place: trailer.place,
+				act,
 				bytes,
 			},
 		));
@@ -99,7 +116,9 @@ impl Pending {
 			from: receipt.from.into(),
 			text,
 			previews,
-			attachments: receipt.attachments,
+			links: payload.links,
+			thread: rooms_application::room::inbox::Thread::of(payload.place, payload.act),
+			attachments: receipt.attachments.into_boxed_slice(),
 			marker: Some(LineMarker {
 				id: receipt.line,
 				kind: ChangeKind::Said,
@@ -123,32 +142,20 @@ impl<D: Deadline + Tasks + Clone + 'static> Room<D> {
 		&self,
 		target: &Ref,
 		verb: &'static str,
+		args: &[Argument],
 		text: &str,
-		previews: &Selection,
+		trailer: &Trailer<'_>,
 		request: u64,
 	) -> Result<Option<crate::client::posted_line::PostedLine<D>>, Error> {
-		let empty = Selection::default();
-		let previews = if self.carries().is_some_and(|c| c.previews) {
-			previews
-		} else {
-			&empty
-		};
 		{
 			let mut delivery = self.inner.messages.borrow_mut();
 			let messages::Delivery { queue, pending, .. } = &mut *delivery;
-			pending.insert(request, text, queue)?;
+			pending.insert(request, text, trailer, queue)?;
 		}
-		let selection = if previews.is_empty() {
-			Argument::Boolean(false)
-		} else {
-			previews.encode().into()
-		};
-		let pending = self.inner.client.admitted_call(
-			target,
-			verb,
-			&[text.into(), selection, Argument::Integer(request as i64)],
-			"the room did not answer its retained post",
-		);
+		let pending = self
+			.inner
+			.client
+			.admitted_call(target, verb, args, "the room did not answer its retained post");
 		let pending = match pending {
 			Ok(pending) => pending,
 			Err(error) => {

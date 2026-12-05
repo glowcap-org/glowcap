@@ -137,7 +137,7 @@ async fn pump(
 		};
 		let Some(mut message) = item else { return Ok(()) };
 		let attachments = message.attachments.len();
-		message.attachments.clear();
+		message.attachments = Default::default();
 		let (presence, facts) = match message.metadata.take() {
 			Some(rooms_application::room::inbox::metadata::Metadata::Presence(value)) => (Some(value), None),
 			Some(rooms_application::room::inbox::metadata::Metadata::Facts(value)) => (None, Some(value)),

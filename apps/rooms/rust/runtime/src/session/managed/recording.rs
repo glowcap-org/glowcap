@@ -1,6 +1,7 @@
 //! Recording starts in admitted callbacks, independently of presentation.
 //! Archive capture retains the exact source and rechecks it around every read.
-use super::{InboxOrigin, Opened, Session, State};
+use super::{InboxOrigin, Opened, Session, State, deferred::Permit};
+use crate::archive::recording::Recording as ArchiveRecording;
 use crate::{
 	archive::{
 		recording::completion_issue,
@@ -10,24 +11,22 @@ use crate::{
 };
 use glowcap::{Argument, Host, Ref, Result, loam};
 use rooms_application::{
-	archive::{ConversationKind, Coordinates, recording::Message},
+	archive::{ConversationKind, Coordinates, Filing, recording::Message},
 	content::session::workspace::InboxSelection,
 	open_graph::Selection,
 	room::{
 		attachment::Attachment,
+		links::LineLinks,
 		message::{ChangeKind, LineId},
 	},
 	text::DocumentText,
 };
 use rooms_glowcap::client::{Deadline, Tasks, files::File, sources::Reader, workspace::Workspace};
 use std::{
-	cell::RefCell,
-	collections::BTreeMap,
 	future::Future,
 	pin::Pin,
 	rc::{Rc, Weak},
 };
-use tokio::sync::Notify;
 mod availability;
 pub(super) mod destination;
 mod retention;
@@ -62,6 +61,8 @@ pub(super) struct Line<'a> {
 	pub from: &'a str,
 	pub text: &'a str,
 	pub previews: &'a Selection,
+	pub links: &'a LineLinks,
+	pub filing: &'a Filing,
 	pub id: LineId,
 	pub change: ChangeKind,
 	pub system: bool,
@@ -100,9 +101,7 @@ struct Recording<P: Platform> {
 	archive: Rc<SessionArchive<P>>,
 	source: DocumentText,
 	reader: Ref,
-	observations: Rc<RefCell<BTreeMap<u64, P::Task>>>,
-	changed: Rc<Notify>,
-	next: std::cell::Cell<u64>,
+	observations: Rc<super::deferred::Waits<P>>,
 }
 impl<P: Platform> Opened<P> {
 	/// Install before starting memberships. The archive worker and its backend
@@ -153,9 +152,7 @@ impl<P: Platform> Session<P> {
 			archive,
 			source,
 			reader,
-			observations: Default::default(),
-			changed: Rc::new(Notify::new()),
-			next: std::cell::Cell::new(1),
+			observations: super::deferred::Waits::new(crate::archive::session::MAX_PENDING),
 		}));
 		Ok(())
 	}
@@ -197,14 +194,8 @@ impl<P: Platform> Sink for Recording<P> {
 		} = message;
 		let destination = destination?;
 		let owner = self.owner.upgrade()?;
-		let record = || -> Result<Option<crate::archive::recording::Recording>> {
-			if self.observations.borrow().len() == crate::archive::session::MAX_PENDING {
-				return Err(loam::refusal("archive receipt observations are full"));
-			}
-			self.next
-				.get()
-				.checked_add(1)
-				.ok_or_else(|| loam::refusal("archive observation identities exhausted"))?;
+		let record = || -> Result<Option<(Permit<P>, ArchiveRecording)>> {
+			let permit = self.permit()?;
 			let from = origin
 				.from
 				.text()
@@ -242,6 +233,12 @@ impl<P: Platform> Sink for Recording<P> {
 						from,
 						text,
 						previews: &origin.previews,
+						links: &origin.links,
+						filing: &Filing {
+							act: origin.act.clone().map(Box::new),
+							number: LineId::new(origin.id.get()),
+							..Filing::default()
+						},
 						system: false,
 						line: rooms_application::room::message::LineId::new(origin.id.get()),
 						change,
@@ -249,10 +246,11 @@ impl<P: Platform> Sink for Recording<P> {
 					},
 					sources,
 				)
+				.map(|recording| recording.map(|recording| (permit, recording)))
 				.map_err(|e| loam::refusal(e.to_string()))
 		};
 		match record() {
-			Ok(Some(recording)) => Some(self.observe(&owner, recording)),
+			Ok(Some((permit, recording))) => Some(self.observe(&owner, permit, recording)),
 			Ok(None) => None,
 			Err(error) => {
 				owner.writer.report("outgoing archive recording", &error);
@@ -272,14 +270,8 @@ impl<P: Platform> Sink for Recording<P> {
 		}
 		let destination = origin.recording_destination()?;
 		let owner = self.owner.upgrade()?;
-		let record = || -> Result<Option<crate::archive::recording::Recording>> {
-			if self.observations.borrow().len() == crate::archive::session::MAX_PENDING {
-				return Err(loam::refusal("archive receipt observations are full"));
-			}
-			self.next
-				.get()
-				.checked_add(1)
-				.ok_or_else(|| loam::refusal("archive observation identities exhausted"))?;
+		let record = || -> Result<Option<(Permit<P>, ArchiveRecording)>> {
+			let permit = self.permit()?;
 			let (selection, _) = origin
 				.installed()
 				.ok_or_else(|| loam::refusal("recording requires an installed conversation"))?;
@@ -339,6 +331,8 @@ impl<P: Platform> Sink for Recording<P> {
 						from: line.from,
 						text: line.text,
 						previews: line.previews,
+						links: line.links,
+						filing: line.filing,
 						system: line.system,
 						line: Some(line.id),
 						change: line.change,
@@ -346,16 +340,17 @@ impl<P: Platform> Sink for Recording<P> {
 					},
 					sources,
 				)
+				.map(|recording| recording.map(|recording| (permit, recording)))
 				.map_err(|e| loam::refusal(e.to_string()))
 		};
-		let recording = match record() {
+		let (permit, recording) = match record() {
 			Ok(recording) => recording?,
 			Err(error) => {
 				owner.writer.report("archive recording", &error);
 				return None;
 			}
 		};
-		Some(self.observe(&owner, recording))
+		Some(self.observe(&owner, permit, recording))
 	}
 	fn close(&self) -> Pin<Box<dyn Future<Output = core::result::Result<(), crate::Error>> + '_>> {
 		Box::pin(async {
@@ -364,20 +359,12 @@ impl<P: Platform> Sink for Recording<P> {
 				.owner
 				.upgrade()
 				.ok_or_else(|| loam::refusal("recording owner has closed"))?;
-			let drain = async {
-				loop {
-					let changed = self.changed.notified();
-					tokio::pin!(changed);
-					changed.as_mut().enable();
-					if self.observations.borrow().is_empty() {
-						break;
-					}
-					changed.await;
-				}
-			};
 			owner
 				.platform
-				.within(rooms_application::room::authority::REQUEST_TIMEOUT_MS, drain)
+				.within(
+					rooms_application::room::authority::REQUEST_TIMEOUT_MS,
+					self.observations.drained(),
+				)
 				.await
 				.ok_or_else(|| loam::refusal("archive receipts are still pending; retry close"))?;
 			Ok(())
@@ -385,23 +372,22 @@ impl<P: Platform> Sink for Recording<P> {
 	}
 }
 impl<P: Platform> Recording<P> {
-	fn observe(&self, owner: &Rc<State<P>>, recording: crate::archive::recording::Recording) -> Coordinates {
+	/// Room to observe one recording's receipt, taken before the recording
+	/// is made so a full owner records nothing.
+	fn permit(&self) -> Result<Permit<P>> {
+		let permit = self.observations.permit();
+		permit.ok_or_else(|| loam::refusal("archive receipt observations are full"))
+	}
+	fn observe(&self, owner: &Rc<State<P>>, permit: Permit<P>, recording: ArchiveRecording) -> Coordinates {
 		let coordinates = recording.coordinates;
-		let id = self.next.get();
-		self.next.set(id + 1);
 		let weak = self.owner.clone();
-		let observations = self.observations.clone();
-		let changed = self.changed.clone();
-		let task = owner.platform.spawn(async move {
+		permit.run(&owner.platform, async move {
 			if let Some(issue) = completion_issue(recording.completion.await)
 				&& let Some(owner) = weak.upgrade()
 			{
 				owner.writer.report("archive recording", &loam::refusal(issue));
 			}
-			observations.borrow_mut().remove(&id);
-			changed.notify_waiters();
 		});
-		self.observations.borrow_mut().insert(id, task);
 		coordinates
 	}
 }

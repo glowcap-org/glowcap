@@ -211,12 +211,17 @@ async fn scenario() {
 				negative: false,
 				digits: "100000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
 			},
+			"".into(),
+			"".into(),
+			Argument::Integer(9),
 		]),
+		// A row with no id is no line.
+		Argument::List(vec!["alice".into(), "unnumbered".into(), Argument::Integer(1)]),
 		Argument::List(vec![line.clone().into()]),
 	]));
 	let tail = room.history().await.unwrap();
 	assert_eq!(tail.len(), 1);
-	assert_eq!(tail[0].at, 1e80);
+	assert_eq!((tail[0].id.get(), tail[0].at), (9, 1e80));
 	*history_reply.borrow_mut() = Ok(Argument::List(
 		(0..=history::MAX_LINES)
 			.map(|_| Argument::List(vec!["alice".into()]))

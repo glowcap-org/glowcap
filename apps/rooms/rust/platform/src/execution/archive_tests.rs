@@ -34,7 +34,9 @@ fn record(directory: &str, conversation: &str, text: &str, at: u64) -> Record {
 			order: at,
 			state: LineState::Present,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: vec![],
+			filing: Default::default(),
 		},
 	)
 	.unwrap()

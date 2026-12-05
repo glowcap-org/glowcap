@@ -4,6 +4,7 @@ use super::{custody, uploads, workspace};
 use crate::{
 	fields::{List, Text},
 	open_graph::Selection,
+	room::{act::Act, line::Standing, links::LineLinks},
 };
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,14 @@ pub struct Origin {
 	pub conversation: workspace::Id,
 	pub from: Text<32, true>,
 	pub previews: Selection,
+	#[serde(default, skip_serializing_if = "LineLinks::is_empty")]
+	pub links: LineLinks,
+	/// What the line does, until it is edited.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub act: Option<Act>,
+	/// What the line has said, so its first words are recorded as said.
+	#[serde(default, skip_serializing_if = "Standing::is_said")]
+	pub standing: Standing,
 	pub files: List<File, { crate::room::line::MAX_MESSAGE_FILES }>,
 }
 

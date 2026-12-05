@@ -22,14 +22,18 @@
           "hi",
           {
             "integer": "123"
-          }
+          },
+          null,
+          null,
+          1
         ]
       ],
       "result": [
         {
           "from": "alice",
           "text": "hi",
-          "at": 123
+          "at": 123,
+          "id": 1
         }
       ]
     },
@@ -38,30 +42,70 @@
         [
           "bob",
           4,
-          "bad"
+          "bad",
+          null,
+          null,
+          2
         ],
         [
           "",
           "ignored",
-          0
+          0,
+          null,
+          null,
+          3
         ],
         [],
         [
           "alice",
           "decimal",
+          1.5,
+          null,
+          null,
+          4
+        ],
+        [
+          "carol",
+          "no id",
+          1
+        ],
+        [
+          "carol",
+          "zero id",
+          1,
+          null,
+          null,
+          0
+        ],
+        [
+          "carol",
+          "fractional id",
+          1,
+          null,
+          null,
           1.5
+        ],
+        [
+          "carol",
+          "word id",
+          1,
+          null,
+          null,
+          "7"
         ]
       ],
       "result": [
         {
           "from": "bob",
           "text": "",
-          "at": 0
+          "at": 0,
+          "id": 2
         },
         {
           "from": "alice",
           "text": "decimal",
-          "at": 1.5
+          "at": 1.5,
+          "id": 4
         }
       ]
     },
@@ -72,14 +116,18 @@
           "large",
           {
             "integer": "9007199254740993"
-          }
+          },
+          null,
+          null,
+          5
         ]
       ],
       "result": [
         {
           "from": "alice",
           "text": "large",
-          "at": 9007199254740992
+          "at": 9007199254740992,
+          "id": 5
         }
       ]
     },
@@ -90,14 +138,18 @@
           "huge",
           {
             "integer": "100000000000000000000000000000000000000000000000000000000000000000000000000000000"
-          }
+          },
+          null,
+          null,
+          6
         ]
       ],
       "result": [
         {
           "from": "alice",
           "text": "huge",
-          "at": 1e+80
+          "at": 1e+80,
+          "id": 6
         }
       ]
     },
@@ -108,7 +160,10 @@
           "nested cap",
           {
             "capability": true
-          }
+          },
+          null,
+          null,
+          7
         ],
         {
           "capability": true
@@ -125,7 +180,8 @@
         {
           "from": "alice",
           "text": "nested cap",
-          "at": 0
+          "at": 0,
+          "id": 7
         }
       ]
     }

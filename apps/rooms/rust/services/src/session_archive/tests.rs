@@ -80,7 +80,9 @@ fn line(state: LineState) -> Record {
 			order: 1,
 			state,
 			previews: Default::default(),
+			links: Default::default(),
 			attachments: vec![],
+			filing: Default::default(),
 		},
 	)
 	.unwrap()

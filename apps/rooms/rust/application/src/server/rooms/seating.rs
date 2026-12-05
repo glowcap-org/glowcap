@@ -206,8 +206,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			};
 			row.admission.admit().map_err(|reason| refuse(Refusal::plain(reason)))?;
 		}
+		let author = crate::room::author::Author::for_seat(room.entry_id.as_str(), key.0);
 		room.members.push(Member {
 			key,
+			author,
 			nick: nick.into(),
 			inbox: inbox.clone(),
 			connection,

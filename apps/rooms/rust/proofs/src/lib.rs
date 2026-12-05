@@ -5,6 +5,11 @@
 	clippy::expect_used,
 	reason = "contract proofs drive the C ABI and fail the proof on any unwrap"
 )]
+/// One transcript link, for the proofs of what a line's links reach.
+fn line_links() -> rooms_application::room::links::LineLinks {
+	use rooms_application::room::links::{LineLink, LineLinks};
+	LineLinks::new([LineLink::new("transcript", "ocapn://abc.tcp-testing-only/s/one").unwrap()]).unwrap()
+}
 // The binding owns archive composition and target layouts on both hosts.
 mod archive;
 mod archive_blobs;

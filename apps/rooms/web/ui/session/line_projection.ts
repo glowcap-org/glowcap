@@ -4,6 +4,7 @@ import { PresenceNarration } from "./presence_narration.ts";
 import type { Presence } from "../../../lib/room/presence.ts";
 import type { RoomFacts } from "../../../lib/room/message.ts";
 import type { FileDescription } from "./attached_files.ts";
+import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
 export interface PresentedLine<F extends FileDescription = FileDescription> {
 	conversationId: string;
 	operation?: string;
@@ -22,6 +23,9 @@ export interface PresentedLine<F extends FileDescription = FileDescription> {
 	presenceMoment?: true;
 	facts?: RoomFacts;
 	previewUrls: string[];
+	place?: LinePlace;
+	act?: LineAct;
+	number?: number;
 	attachments: F[];
 }
 // Projection of live attached-session lines into the presentation store.
@@ -130,7 +134,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 		if (event.change === "said" || (!event.system && event.change == null)) {
 			// An accepted send can update an earlier optimistic bubble. Its
 			// position in activity still separates two presence moments.
-			this.endPresenceMoment(key);
+			if (!outOfMain(event.place)) this.endPresenceMoment(key);
 			if (event.change === "said" && !event.replayed) applyTyping(this.#page, key, event.from, false);
 		}
 		const unshowable = lineNotShowable(event.from, event.text);
@@ -332,10 +336,14 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 					...(event.lineId == null ? {} : { lineId: event.lineId }),
 					...(event.editable ? { held: true } : {}),
 					...(event.previewUrls.length === 0 ? {} : { previewUrls: event.previewUrls }),
+					...(event.place == null ? {} : { place: event.place }),
+					...(event.act == null ? {} : { act: event.act }),
+					...(event.number == null ? {} : { number: event.number }),
 				});
 				this.#openArrivingImages(key, event, mine, attachments);
 				if (
-					conversation.type === "dm" && !mine && !event.replayed && projection.get().activeKey !== key &&
+					!outOfMain(event.place) && conversation.type === "dm" && !mine && !event.replayed &&
+					projection.get().activeKey !== key &&
 					!silencedFrom(event.from, false, projection.get().ignored)
 				) maybeNotify(projection, event.from, event.text || event.attachments[0]?.name || "sent a file");
 				return;
