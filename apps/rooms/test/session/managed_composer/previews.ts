@@ -23,6 +23,8 @@ interface Asked {
 	answer(title: string): void;
 	/** Answer as the Rooms server does when the page gave no preview. */
 	refuse(): void;
+	/** Reject as a fetch does once its request is aborted. */
+	abandon(): void;
 }
 
 /** A page with its browser controller, its preview requests over a clock the
@@ -34,13 +36,18 @@ async function previewing(body: (f: ReturnType<typeof setup>) => Promise<void>) 
 		const signal = options?.signal;
 		assert(signal != null, "the preview request lost its abort signal");
 		const reply = Promise.withResolvers<Response>();
+		const target = new URL(String(address)).searchParams.get("url");
 		f.asked.push({
 			address: String(address),
 			refresh: new URL(String(address)).searchParams.get("refresh") === "1",
 			signal,
 			answer: (title) =>
-				reply.resolve(Response.json({ ok: true, metadata: { requestedUrl: LINK, title, images: [] } })),
+				reply.resolve(Response.json({ ok: true, metadata: { requestedUrl: target, title, images: [] } })),
 			refuse: () => reply.resolve(Response.json({ ok: false, failure: FAILURE }, { status: 502 })),
+			abandon: () => {
+				assert(signal.aborted, "a request was abandoned before it was aborted");
+				reply.reject(signal.reason);
+			},
 		});
 		return reply.promise;
 	};
@@ -217,20 +224,21 @@ Deno.test("the page's requests read no draft while none is held", () =>
 		assertEquals(glance(), 0, "a store change read a draft after the request answered");
 	}));
 
-Deno.test("a request that answered while its draft was cleared leaves the restored preview startable", () =>
+Deno.test("a request the send ended fails nothing, and the restored preview starts again", () =>
 	previewing(async (f) => {
 		f.load();
 		await settle();
 		await sendRefused(f, async () => {
-			f.request(0).answer("Lost");
+			f.request(0).abandon();
 			await settle();
 		});
+		assertEquals(f.clock.armed.size, 0, "the ended request left its deadline armed");
 		f.load();
 		await settle();
 		assertEquals(f.asked.length, 2, "the restored preview with no request held was not started");
 		f.request(1).answer("Example");
 		await settle();
-		assertEquals(f.title(), "Example");
+		assertEquals([f.title(), f.clock.armed.size], ["Example", 0]);
 	}));
 
 Deno.test("removing a preview aborts its request, and its late answer is refused", () =>
@@ -367,4 +375,36 @@ Deno.test("a page left with no Rooms server ends a held request", () =>
 		f.request(0).answer("Old");
 		await settle();
 		assertEquals(f.title(), "fetching", "the former server's answer settled the preview");
+	}));
+
+Deno.test("removing one of two previews ends only its own request", () =>
+	previewing(async (f) => {
+		f.actions.setDraft(`see ${LINK} and https://example.com/b`);
+		const other = store.draftFor(f.page.projection, f.key).previews.find((preview) => preview.id !== f.id);
+		assert(other != null, "the draft offered no second preview");
+		f.load();
+		f.load(other.id);
+		await settle();
+		assertEquals([f.asked.length, f.clock.armed.size], [2, 2]);
+		f.browser.removePreview(f.key, f.id);
+		assert(f.request(0).signal.aborted, "the removed preview's request kept running");
+		assert(!f.request(1).signal.aborted, "removing one preview ended the other's request");
+		assertEquals(f.clock.armed.size, 1, "the removed preview's request left its deadline armed");
+		f.request(1).answer("B");
+		await settle();
+		const landed = store.draftFor(f.page.projection, f.key).previews.find((preview) => preview.id === other.id);
+		assertEquals(landed?.state === "ready" ? landed.metadata.title : landed?.state, "B");
+		assertEquals(f.clock.armed.size, 0, "the answered request left its deadline armed");
+	}));
+
+Deno.test("a closed conversation ends its draft's preview requests", () =>
+	previewing(async (f) => {
+		f.load();
+		await settle();
+		store.forgetConv(f.page.projection, f.first.key);
+		assert(f.request(0).signal.aborted, "the closed conversation's preview request kept running");
+		assertEquals(f.clock.armed.size, 0, "the ended request left its deadline armed");
+		f.request(0).abandon();
+		await settle();
+		assertEquals(f.preview(), undefined, "the ended request settled a preview in a closed conversation");
 	}));
