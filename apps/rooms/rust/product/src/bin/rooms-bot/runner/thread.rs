@@ -193,6 +193,27 @@ fn closing(thread: &mut dyn Thread, input: &mut Option<mpsc::UnboundedSender<Str
 	}
 }
 
+/// Decline each request in `signals`, which no turn hears, so the harness
+/// does not wait on it. What declining reports of the thread is kept and the
+/// rest dropped.
+fn decline_unheard(
+	thread: &mut dyn Thread,
+	kept: &mut reported::Kept,
+	input: Option<&mpsc::UnboundedSender<String>>,
+	signals: Vec<Signal>,
+) {
+	for signal in signals {
+		if let Signal::Step(step) = signal
+			&& let Act::Ask { key, .. } = step.act
+		{
+			let out = thread.answer(&key, None);
+			write(input, out.lines);
+			// tolerant: no turn hears what the decline itself reports.
+			drop(kept.keep(out.signals));
+		}
+	}
+}
+
 /// The task that holds one process until it ends.
 async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events: mpsc::UnboundedSender<Event>) {
 	let Held {
@@ -312,7 +333,8 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					Ok(Some(text)) => {
 						let out = thread.read(&text);
 						write(input.as_ref(), out.lines);
-						// Between turns, only what the harness reports of its thread counts.
+						// Between turns, only what the harness reports of its thread
+						// counts, and a request no turn hears is declined.
 						let signals = kept.keep(out.signals);
 						match phase {
 							Phase::Turn => {
@@ -323,9 +345,14 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 									phase = next;
 								}
 							}
-							Phase::Between { .. } if !thread.ready() => phase = closing(&mut *thread, &mut input),
-							Phase::Between { .. } => {}
+							Phase::Between { .. } => {
+								decline_unheard(&mut *thread, &mut kept, input.as_ref(), signals);
+								if !thread.ready() {
+									phase = closing(&mut *thread, &mut input);
+								}
+							}
 							Phase::Closing { .. } => {
+								decline_unheard(&mut *thread, &mut kept, input.as_ref(), signals);
 								if thread.settled() {
 									input = None;
 								}

@@ -115,6 +115,7 @@ Releases before 0.1.7 are in the
 - A Pi agent line over 4 MiB fails the turn and says so, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 - When a setting change starts a Rooms bot's closed agent session again, the next message gets the agent's answer to it, not the answer the restart left unread.
 - A line said to a Rooms bot's ACP agent just as its work ends starts more work that answers it. A turn that ends before the agent reads a line said to it says so instead of posting an answer that leaves the line out.
+- A question or an approval an ACP agent asks between a Rooms bot's turns is declined, so the agent does not wait on it and the next turn does not wait to its deadline behind it.
 
 ## [0.1.9] - 2026-11-27
 

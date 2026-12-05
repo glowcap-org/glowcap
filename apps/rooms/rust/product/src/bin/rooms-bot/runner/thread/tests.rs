@@ -15,13 +15,16 @@ use rooms_testing::scratch::Scratch;
 /// `P:wait` until `C`, exits 3 on `P:die`, answers `X` with `closed`, and
 /// takes `S:<n>` by reporting that it uses `n` of its context, then `A`. On
 /// `P:ask` it asks a question with `Q` and answers with what `R:` gives it.
+/// On `P:own` it answers, then asks a request of its own with `O`. Each `R:`
+/// it takes is appended to `answers`.
 const AGENT: &str = r#"while read -r line; do
 case "$line" in
 S:*) echo "U:${line#S:}"; echo A ;;
 P:wait) ;;
 P:ask) echo Q ;;
-R:*) echo "F:$$ ${line#R:}" ;;
+R:*) echo "${line#R:}" >> answers; echo "F:$$ ${line#R:}" ;;
 P:die) echo boom >&2; exit 3 ;;
+P:own) echo "F:$$ own"; echo O ;;
 P:*) echo "F:$$ ${line#P:}" ;;
 C) echo cancelled ;;
 X) echo closed ;;
@@ -35,6 +38,17 @@ enum Stage {
 	Cancelling,
 	Closing,
 	Done,
+}
+
+/// The question the shell agent asks, by `key`.
+fn question(key: &str) -> Signal {
+	let ask = Ask {
+		asking: Asking::Question,
+		prompt: "Which?".into(),
+		choices: Vec::new(),
+		free_text: true,
+	};
+	Signal::Step(Step::of(Act::Ask { key: key.into(), ask }))
 }
 
 /// The thread the shell agent holds.
@@ -72,16 +86,8 @@ impl Thread for Lines {
 				request: SET_REQUEST,
 				outcome: Ok(()),
 			}),
-			(Stage::Turn, "Q") => {
-				let ask = Ask {
-					asking: Asking::Question,
-					prompt: "Which?".into(),
-					choices: Vec::new(),
-					free_text: true,
-				};
-				out.signals
-					.push(Signal::Step(Step::of(Act::Ask { key: "q1".into(), ask })));
-			}
+			(Stage::Turn, "Q") => out.signals.push(question("q1")),
+			(Stage::Idle, "O") => out.signals.push(question("o1")),
 			(Stage::Cancelling, "cancelled") => self.0 = Stage::Idle,
 			(Stage::Closing, "closed") => self.0 = Stage::Done,
 			_ => {}
@@ -493,4 +499,21 @@ async fn a_line_unanswered_at_the_deadline_is_noted() {
 		ran.notes
 	);
 	assert!(live.is_none());
+}
+
+#[tokio::test]
+async fn a_request_made_between_turns_is_declined() {
+	let dirs = Dirs::new("bot-thread-own-request");
+	let (ran, live) = first(&dirs, "own").await;
+	assert!(answer(&ran).ends_with(" own"));
+	let answers = dirs.work.join("answers");
+	let started = Instant::now();
+	while std::fs::read_to_string(&answers).map_or(true, |answers| !answers.contains("declined")) {
+		assert!(
+			started.elapsed() < Duration::from_secs(2),
+			"the request made between turns was never declined"
+		);
+		tokio::time::sleep(Duration::from_millis(10)).await;
+	}
+	live.unwrap().close().await;
 }
