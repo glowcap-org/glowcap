@@ -13,6 +13,7 @@ const actions = @import("../../actions.zig");
 const dials = @import("../dials.zig");
 const plan = @import("../plan.zig");
 const attempts = @import("attempts.zig");
+const exporter_cache = @import("exporter_cache.zig");
 
 const Node = node_mod.Node;
 const PeerHandle = @import("../../../peer_handle.zig").PeerHandle;
@@ -53,7 +54,7 @@ pub const PreparedStage = struct {
         const node = self.node;
         const committed: Stage = switch (self.state) {
             .open => |open| commit_open: {
-                if (dials.cachedExporter(node, open.identity) != open.peer)
+                if (exporter_cache.get(node, open.identity) != open.peer)
                     return error.ConflictingDialPlan;
                 node.exporterApplicationOwned(open.peer);
                 node.allocator.free(open.identity);
@@ -95,7 +96,7 @@ pub const PreparedStage = struct {
 /// The open exporter or pending dial that already serves the canonical key.
 fn existingFor(self: *Node, identity: []const u8) ?Stage {
     const state = &self.redeems.dials;
-    if (dials.cachedExporter(self, identity)) |exporter_peer| return .{ .open = exporter_peer };
+    if (exporter_cache.get(self, identity)) |exporter_peer| return .{ .open = exporter_peer };
     if (state.by_identity.get(identity)) |pending_id| return .{ .pending = pending_id };
     return null;
 }

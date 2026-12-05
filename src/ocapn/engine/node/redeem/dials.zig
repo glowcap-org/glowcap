@@ -1,4 +1,5 @@
-//! Exporter identity cache and deduplicated dial scheduler for redemption.
+//! Deduplicated dial scheduler for redemption. `dials/exporter_cache.zig`
+//! owns the sessions a completed dial leaves selectable by identity.
 
 const std = @import("std");
 
@@ -11,6 +12,7 @@ const redeem = @import("../redeem.zig");
 const plan = @import("plan.zig");
 const attempts = @import("dials/attempts.zig");
 const Openings = @import("dials/openings.zig").Openings;
+const exporter_cache = @import("dials/exporter_cache.zig");
 const withdrawals = @import("withdrawals.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 
@@ -81,7 +83,7 @@ pub const Pending = union(enum) {
 
 pub const State = struct {
     /// Canonical peer-identity URI -> live exporter session.
-    exporters: std.StringHashMapUnmanaged(PeerHandle) = .empty,
+    exporters: exporter_cache.Map = .empty,
     /// Node-minted ticket -> in-flight parsed dial.
     pending: std.AutoHashMapUnmanaged(PendingId, Pending) = .empty,
     /// Canonical identity -> ticket. Keys alias the pending row's identity.
@@ -92,9 +94,7 @@ pub const State = struct {
 
 pub fn deinit(self: *Node) void {
     const state = &self.redeems.dials;
-    var exporter_keys = state.exporters.keyIterator();
-    while (exporter_keys.next()) |key| self.allocator.free(key.*);
-    state.exporters.deinit(self.allocator);
+    exporter_cache.deinit(self);
 
     var dial_it = state.pending.valueIterator();
     while (dial_it.next()) |pending| switch (pending.*) {
@@ -311,7 +311,7 @@ pub fn publishFresh(self: *Node, pending_id: PendingId, dialing: Dialing, batch:
     const state = &self.redeems.dials;
     const identity = dialing.plan.identity;
     state.pending.putAssumeCapacity(pending_id, .{ .dialing = dialing });
-    state.by_identity.putAssumeCapacity(identity, pending_id);
+    state.by_identity.putAssumeCapacityNoClobber(identity, pending_id);
     const entry = &state.pending.getPtr(pending_id).?.dialing;
     for (batch.slice()) |route_index| {
         entry.attempts.markScheduled(route_index);
@@ -439,19 +439,14 @@ fn exporterReady(
         model.freePeerLocator(self.allocator, locator);
         entry.exporter_locator = null;
     }
+    // `exporterCompleted` found the exporter live, and nothing since removed it.
+    const slot = self.peers.getPtr(exporter_peer) orelse unreachable;
     if (ready.cache_identity) {
-        const cached = state.exporters.getOrPutAssumeCapacity(entry.plan.identity);
-        if (cached.found_existing) {
-            self.allocator.free(entry.plan.identity);
-        } else {
-            cached.value_ptr.* = exporter_peer;
-        }
+        exporter_cache.adopt(self, exporter_peer, slot, entry.plan.identity);
     } else {
         self.allocator.free(entry.plan.identity);
     }
-
-    const slot = self.peers.getPtr(exporter_peer);
-    if (slot) |live| live.provisional_exporter = ready.redeem_only;
+    slot.provisional_exporter = ready.redeem_only;
     for (entry.waiters.items) |waiter| {
         withdrawals.begin(self, exporter_peer, waiter.dest, waiter.give, ready.route_advice) catch |err| switch (err) {
             error.OutOfMemory => actions.pushReserved(self, .{ .fail = .{
@@ -461,10 +456,8 @@ fn exporterReady(
         };
     }
     withdrawals.finishRouteAdviceSetup(self, ready.route_advice);
-    if (slot) |live| {
-        if (ready.redeem_only and live.pending_withdraw_count == 0)
-            actions.pushReserved(self, .{ .retire_exporter = exporter_peer });
-    }
+    if (ready.redeem_only and slot.pending_withdraw_count == 0)
+        actions.pushReserved(self, .{ .retire_exporter = exporter_peer });
     return true;
 }
 
@@ -526,7 +519,7 @@ pub fn claimExporterRetirement(self: *Node, exporter_peer: PeerHandle) bool {
     const slot = self.peers.getPtr(exporter_peer) orelse return false;
     if (!slot.provisional_exporter or slot.pending_withdraw_count != 0) return false;
     slot.provisional_exporter = false;
-    evictExporterCache(self, exporter_peer);
+    exporter_cache.evictPeer(self, exporter_peer);
     return true;
 }
 
@@ -603,33 +596,4 @@ pub fn failed(self: *Node, pending: PendingId, route_index: usize, failure: Rout
         } });
     }
     return .{ .exhausted = cause };
-}
-
-/// Mark a closing session's cached exporter rows stale. `cachedExporter`
-/// drops each on its next lookup.
-pub fn retireExporterSelection(self: *Node, peer_handle: PeerHandle) void {
-    const slot = self.peers.getPtr(peer_handle) orelse unreachable;
-    slot.exporter_selection_retired = true;
-}
-
-/// Retire a stale identity row on lookup. Session closure remains O(1) even
-/// when many identities are cached across the Node.
-pub fn cachedExporter(self: *Node, identity: []const u8) ?PeerHandle {
-    const cache = &self.redeems.dials.exporters;
-    const peer = cache.get(identity) orelse return null;
-    if (!self.peers.get(peer).?.exporter_selection_retired) return peer;
-    const removed = cache.fetchRemove(identity) orelse unreachable;
-    self.allocator.free(removed.key);
-    return null;
-}
-
-/// Evict every canonical identity row naming a dead exporter session.
-pub fn evictExporterCache(self: *Node, peer_handle: PeerHandle) void {
-    var it = self.redeems.dials.exporters.iterator();
-    while (it.next()) |entry| {
-        if (entry.value_ptr.* != peer_handle) continue;
-        const identity = entry.key_ptr.*;
-        self.redeems.dials.exporters.removeByPtr(entry.key_ptr);
-        self.allocator.free(identity);
-    }
 }

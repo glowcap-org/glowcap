@@ -17,6 +17,7 @@ const redeem = @import("../../redeem.zig");
 const dials = @import("../dials.zig");
 const plan = @import("../plan.zig");
 const attempts = @import("attempts.zig");
+const exporter_cache = @import("exporter_cache.zig");
 const withdrawals = @import("../withdrawals.zig");
 const gift_recipe = @import("../../handoffs/gifts/recipe.zig");
 
@@ -78,7 +79,7 @@ fn acceptGiveTo(
 
     var identity_buf: [id_identity_len]u8 = undefined;
     const id_identity = if (is_id) idIdentity(parsed_locator.designator, &identity_buf) else null;
-    if (id_identity) |identity| if (dials.cachedExporter(self, identity)) |exporter_peer| {
+    if (id_identity) |identity| if (exporter_cache.get(self, identity)) |exporter_peer| {
         try recipient.session_state.requireNegotiatedLocator(parsed_locator);
         const route_advice = if (gift_recipe.needsDiscovered(self, exporter_peer)) advice: {
             const prepared = try withdrawals.createEmptyRouteAdvice(self);
@@ -103,7 +104,7 @@ fn acceptGiveTo(
     var staged_owned = true;
     defer if (staged_owned) staged.deinit(self.allocator);
 
-    if (dials.cachedExporter(self, staged.identity)) |exporter_peer| {
+    if (exporter_cache.get(self, staged.identity)) |exporter_peer| {
         std.debug.assert(staged.source != .id);
         return beginWithExporter(self, exporter_peer, dest, give, null);
     }

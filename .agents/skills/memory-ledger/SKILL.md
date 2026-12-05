@@ -357,6 +357,15 @@ declaration under `src/`.
   exporter) takes the null path allocation-free and embeds the verbatim hello
   bytes its receiver's withdrawal keying matches. The derivation lives at the
   declaration.
+- **Exporter identity cache**: `exporter_cache.adopt`. A dial that completes
+  on its concrete first route, or on a route that proved the exporter's key,
+  moves its canonical identity bytes into one row naming the exporter session,
+  with no copy. Each session's rows chain from its membership slot through the
+  map's own keys: the slot holds the chain head (`Slot.cached_identity`, one
+  optional slice per peer) and each row's value adds `Row.next` (one optional
+  slice) beside its peer handle. Evicting a closing session costs one probe
+  per row it holds and no scan. The row frees with its eviction or Node
+  teardown.
 - **Deposit-gift tree**: `handoff_gifter.prepareDepositGiftInBatch`, over
   `model.cloneMessage`. One owned deliver per handoff deposit, built from the
   borrowed gift id and reference, because lowering and shortening rewrite its

@@ -332,3 +332,36 @@ test "core host: a later identity route takes the opening seat a failed route he
     try std.testing.expect((try host.openPendingDial(ticket, 1)) == null);
     try std.testing.expect((try host.openPendingDial(ticket, 2)) == null);
 }
+
+test "core host: a cancelled exporter session leaves the identity cache before its release" {
+    const allocator = std.testing.allocator;
+    var client = test_host.init(allocator, @as([32]u8, @splat(0x7a)), Host.Options.init(.unchecked, frame_cap));
+    defer client.deinit();
+    var server = test_host.init(allocator, @as([32]u8, @splat(0x7b)), Host.Options.init(.unchecked, frame_cap));
+    defer server.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+    const pair = try openPair(allocator, &client, &server, "127.0.0.1:7611", &dials);
+
+    // The staged dial selects the open session and caches it for its identity.
+    _ = try client.node.stageDial("ocapn://127.0.0.1%3A7611.tcp");
+    while (try client.nextAction()) |_| {}
+    try std.testing.expectEqual(@as(usize, 1), client.node.redeems.dials.exporters.count());
+
+    try client.beginSessionClose(pair.a, .cancel, 0);
+    var saw_close = false;
+    while (try client.nextAction()) |action| switch (action) {
+        .flush => while (try pair.a.takeOutbound()) |frame_value| {
+            var frame = frame_value;
+            frame.deinit();
+        },
+        .close => {
+            try std.testing.expect(pair.a.isTerminating());
+            try std.testing.expectEqual(@as(usize, 0), client.node.redeems.dials.exporters.count());
+            try client.releaseSession(pair.a);
+            saw_close = true;
+        },
+        else => {},
+    };
+    try std.testing.expect(saw_close);
+}

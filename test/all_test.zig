@@ -225,6 +225,7 @@ comptime {
         _ = @import("engine/node/dial_test.zig");
         _ = @import("engine/node/dial/allocation_test.zig");
         _ = @import("engine/node/dial/id_route_test.zig");
+        _ = @import("engine/node/dial/exporter_cache_test.zig");
         _ = @import("engine/node/withdraw_test.zig");
         _ = @import("engine/node/enroll_test.zig");
         _ = @import("engine/node/relay_test.zig");
