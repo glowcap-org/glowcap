@@ -108,3 +108,23 @@ test "manifest rows reject unsafe paths and require sorted complete products" {
     try std.testing.expectError(error.InvalidManifest, parse(std.testing.allocator, "0000000000000000000000000000000000000000000000000000000000000000 x bin/glowcap\n" ++
         "0000000000000000000000000000000000000000000000000000000000000000 - README.md\n"));
 }
+
+test "digestFile matches known answers across one read and many" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "abc", .data = "abc" });
+    const abc = try digestFile(io, tmp.dir, "abc");
+    try std.testing.expectEqualStrings(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        &std.fmt.bytesToHex(abc, .lower),
+    );
+
+    const long = try std.testing.allocator.alloc(u8, 200_000);
+    defer std.testing.allocator.free(long);
+    @memset(long, 'a');
+    try tmp.dir.writeFile(io, .{ .sub_path = "long", .data = long });
+    var expected: [32]u8 = undefined;
+    Sha256.hash(long, &expected, .{});
+    try std.testing.expectEqual(expected, try digestFile(io, tmp.dir, "long"));
+}
