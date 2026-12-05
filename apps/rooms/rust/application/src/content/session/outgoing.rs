@@ -4,7 +4,7 @@ use super::{custody, uploads, workspace};
 use crate::{
 	fields::{List, Text},
 	open_graph::Selection,
-	room::{act::Act, line::Standing, links::LineLinks},
+	room::{act::Act, line::Standing, links::LineLinks, place::Place},
 };
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +29,8 @@ pub struct Origin {
 	pub previews: Selection,
 	#[serde(default, skip_serializing_if = "LineLinks::is_empty")]
 	pub links: LineLinks,
+	#[serde(default, skip_serializing_if = "core::ops::Not::not")]
+	pub in_session: bool,
 	/// What the line does, until it is edited.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub act: Option<Act>,
@@ -90,6 +92,14 @@ pub fn retire<R: custody::References, C>(record: &mut workspace::Record<R, C>) {
 	}
 }
 impl Origin {
+	pub fn place(&self) -> Place {
+		if self.in_session {
+			Place::DirectSession
+		} else {
+			Place::Main
+		}
+	}
+
 	pub fn validate<R: custody::References>(&self, held: &custody::Custody<R>) -> bool {
 		crate::room::message::LineId::new(self.id.get()).is_some()
 			&& held.line(self.line).is_some()

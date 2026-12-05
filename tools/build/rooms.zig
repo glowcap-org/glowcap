@@ -74,6 +74,8 @@ const WebProof = struct {
     needs_archive: bool = false,
     /// The proof attaches browsers to the installed session process.
     needs_session: bool = false,
+    /// The proof runs the installed stand-in ACP adapter through the real bot.
+    needs_dev_bot: bool = false,
     /// The proof starts the installed IRC server against its own directory.
     needs_irc_server: bool = false,
     /// The proof holds the page to a wall-clock budget. A budget measured while
@@ -153,6 +155,7 @@ pub fn register(ctx: Context) Registered {
         .driver_install = ctx.driver_install,
         .tcp_install = ctx.tcp_install,
         .relay_install = ctx.relay_install,
+        .dev_bot = peers.dev_bot,
         .pin_port = ctx.pin_port,
     });
     const browser_assets = front.prepare;
@@ -438,6 +441,7 @@ pub fn register(ctx: Context) Registered {
         .{ .step_name = "rooms-web-link-preview", .description = "Prove link previews reconcile ready, retry, remove, image-failure and delivered-fallback states using Rooms controls on the real page (needs deno + a Playwright Chromium)", .source = "apps/rooms/test/proofs/link_preview_proof.ts", .wrapper_deadline_seconds = 120 },
         .{ .step_name = "rooms-web-shared-session", .description = "Prove two browser profiles attach to one durable Rooms session process and mirror its member, selection, draft, lines, and capability vault (needs cargo + deno + a Playwright Chromium)", .source = "apps/rooms/test/proofs/shared_session_proof.ts", .wrapper_deadline_seconds = 330, .needs_session = true },
         .{ .step_name = "rooms-web-bot-invitations", .description = "Prove a bot can enter private rooms through reviewed and unattended invitations", .source = "apps/rooms/test/proofs/bot_invitations_proof.ts", .wrapper_deadline_seconds = 150, .needs_session = true },
+        .{ .step_name = "rooms-web-agent-session", .description = "Prove a room member opens an agent session, answers a question, and stops a turn after reloading", .source = "apps/rooms/test/proofs/agent_session_proof.ts", .wrapper_deadline_seconds = 120, .needs_session = true, .needs_dev_bot = true },
         .{ .step_name = "rooms-web-operations-refresh", .description = "Prove Rust operations pagination, latest search, credential removal and reload on the real page (needs cargo + deno + a Playwright Chromium)", .source = "apps/rooms/test/proofs/operations_refresh_proof.ts", .wrapper_deadline_seconds = 210 },
         .{ .step_name = "rooms-web-hosted-session", .description = "Prove a browser-hosted local session attaches from a different Rooms page through its named iroh signaling directory (needs cargo + deno + a Playwright Chromium)", .source = "apps/rooms/test/proofs/hosted_session_proof.ts", .wrapper_deadline_seconds = 210, .needs_iroh = true },
         .{ .step_name = "rooms-web-reconnect", .description = "Prove the rooms page survives losing its iroh room server: it refreshes changed routing hints without changing authority, then re-enters a listed room by name and a private room by its retained link (needs cargo + deno + a Playwright Chromium)", .source = "apps/rooms/test/proofs/reconnect_proof.ts", .wrapper_deadline_seconds = 210, .needs_iroh = true },
@@ -467,7 +471,7 @@ pub fn register(ctx: Context) Registered {
     var concurrent: [web_proofs.len]*std.Build.Step = undefined;
     var concurrent_len: usize = 0;
     for (web_proofs, 0..) |proof, position| {
-        const run = webProofRun(ctx, proof, archive_install, peers.web_build, browser_assets);
+        const run = webProofRun(ctx, proof, archive_install, peers, browser_assets);
         b.step(proof.step_name, proof.description).dependOn(&run.step);
         if (proof.measures_time or !web_proof_shard.selects(position)) continue;
         web_proofs_step.dependOn(&run.step);
@@ -478,7 +482,7 @@ pub fn register(ctx: Context) Registered {
     // instance of it, ordered after every concurrent proof has finished.
     for (web_proofs, 0..) |proof, position| {
         if (!proof.measures_time or !web_proof_shard.selects(position)) continue;
-        const run = webProofRun(ctx, proof, archive_install, peers.web_build, browser_assets);
+        const run = webProofRun(ctx, proof, archive_install, peers, browser_assets);
         for (concurrent[0..concurrent_len]) |step| run.step.dependOn(step);
         web_proofs_step.dependOn(&run.step);
     }
@@ -488,7 +492,7 @@ pub fn register(ctx: Context) Registered {
     // reads them and `.gitignore` keeps them out of the tree.
     const site_captures_step = b.step("site-captures", "Capture the Rooms pictures the website shows into site/assets from the shipped page (needs cargo + deno + a Playwright Chromium)");
     for (site_captures) |proof| {
-        const run = webProofRun(ctx, proof, archive_install, peers.web_build, browser_assets);
+        const run = webProofRun(ctx, proof, archive_install, peers, browser_assets);
         run.addArg("--out=site/assets");
         b.step(proof.step_name, proof.description).dependOn(&run.step);
         site_captures_step.dependOn(&run.step);
@@ -506,12 +510,12 @@ pub fn register(ctx: Context) Registered {
         const reels = b.fmt("--reels=zig-out/site-video/reels/{s}", .{theme});
         const face = b.fmt("--theme={s}", .{theme});
         for (site_captures) |proof| {
-            const run = webProofRun(ctx, proof, archive_install, peers.web_build, browser_assets);
+            const run = webProofRun(ctx, proof, archive_install, peers, browser_assets);
             run.addArgs(&.{ "--out=zig-out/site-video/stills", reels, face });
             run.step.dependOn(previous_film);
             previous_film = &run.step;
         }
-        const film_traced_run = webProofRun(ctx, film_traced, archive_install, peers.web_build, browser_assets);
+        const film_traced_run = webProofRun(ctx, film_traced, archive_install, peers, browser_assets);
         film_traced_run.addArg(face);
         film_traced_run.step.dependOn(previous_film);
         film_traced_step.dependOn(&film_traced_run.step);
@@ -531,7 +535,7 @@ pub fn register(ctx: Context) Registered {
 }
 
 /// One browser proof's run, wired to everything the shipped page needs.
-fn webProofRun(ctx: Context, proof: WebProof, archive_install: *std.Build.Step, web_build: *std.Build.Step, browser_assets: *std.Build.Step) *std.Build.Step.Run {
+fn webProofRun(ctx: Context, proof: WebProof, archive_install: *std.Build.Step, peers: rooms_peers.Peers, browser_assets: *std.Build.Step) *std.Build.Step.Run {
     const b = ctx.b;
     const run = commands.addRootedSystemCommand(b, .{ .browser_proof = proof.wrapper_deadline_seconds }, &.{"env"});
     rooms_peers.Binary.web.addEnv(run);
@@ -543,13 +547,17 @@ fn webProofRun(ctx: Context, proof: WebProof, archive_install: *std.Build.Step, 
         rooms_peers.Binary.session.addEnv(run);
         run.step.dependOn(archive_install);
     }
+    if (proof.needs_dev_bot) {
+        rooms_peers.Binary.dev_bot.addEnv(run);
+        run.step.dependOn(peers.dev_bot);
+    }
     if (proof.needs_irc_server) {
         rooms_peers.Binary.irc_server.addEnv(run);
         run.step.dependOn(archive_install);
     }
     {
         rooms_peers.Binary.server.addEnv(run);
-        run.step.dependOn(web_build);
+        run.step.dependOn(peers.web_build);
     }
     run.addArgs(&.{ "deno", "run", "--config=apps/rooms/deno.json", "--allow-all", proof.source });
     // Each proof binds free loopback ports, owns its process group and

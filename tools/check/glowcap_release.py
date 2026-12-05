@@ -246,6 +246,7 @@ def check_bot_turn_commands(root, bot_source):
         (bot_source / "system.txt")
         .read_text()
         .replace("{scheduled_check_in}", (bot_source / "prompt/scheduled_check_in.txt").read_text().rstrip())
+        .replace("{background}", (bot_source / "prompt/background.txt").read_text().rstrip())
     )
     examples = re.findall(r"^ +\{glowcap\} apps rooms bot (.+)$", prompt, re.MULTILINE)
     assert examples, "the bot's prompt advertised no commands"

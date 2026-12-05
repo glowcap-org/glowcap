@@ -14,15 +14,17 @@ use alloc::{format, string::String};
 
 /// The tag before a line's place on the wire.
 pub const WIRE_TAG: &str = "line-place-v1";
+pub const WIRE_FIELDS: usize = 2;
 /// The characters of a word.
 pub const WORD_CHARS: usize = 32;
 const OPENS: &str = "opens:";
 const IN: &str = "in:";
+const DIRECT_SESSION: &str = "direct-session";
 
 /// Why a place was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Invalid {
-	/// Not `opens:` or `in:` and a word.
+	/// Neither a room thread place nor the direct session marker.
 	Shape,
 	/// A word that is not 32 lowercase hex characters.
 	Word,
@@ -30,7 +32,7 @@ pub enum Invalid {
 impl core::fmt::Display for Invalid {
 	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
 		match self {
-			Self::Shape => f.write_str("a line's place is opens: or in: and a thread word"),
+			Self::Shape => f.write_str("a line's place is opens: or in: and a thread word, or direct-session"),
 			Self::Word => write!(f, "a thread word is {WORD_CHARS} lowercase hex characters"),
 		}
 	}
@@ -79,19 +81,24 @@ pub enum Place {
 	Opens(ThreadWord),
 	/// A line of an open thread.
 	In(ThreadWord),
+	/// A DM sent from the agent's session view. It shares the DM stream.
+	DirectSession,
 }
 
 impl Place {
 	/// The word of the thread this line opens or belongs to.
 	pub const fn word(self) -> Option<ThreadWord> {
 		match self {
-			Self::Main => None,
+			Self::Main | Self::DirectSession => None,
 			Self::Opens(word) | Self::In(word) => Some(word),
 		}
 	}
 	/// Whether the main chat shows this line: a thread's anchor is one.
 	pub const fn in_main_stream(self) -> bool {
 		!matches!(self, Self::In(_))
+	}
+	pub const fn in_direct(self) -> bool {
+		matches!(self, Self::Main | Self::DirectSession)
 	}
 	/// The value after `WIRE_TAG`, or none for the main stream, which sends
 	/// no place part.
@@ -101,10 +108,14 @@ impl Place {
 			Self::Main => None,
 			Self::Opens(word) => Some(format!("{OPENS}{word}")),
 			Self::In(word) => Some(format!("{IN}{word}")),
+			Self::DirectSession => Some(DIRECT_SESSION.into()),
 		}
 	}
 	/// Read what `encode` wrote, and say which rule refused anything else.
 	pub fn decode(value: &str) -> Result<Self, Invalid> {
+		if value == DIRECT_SESSION {
+			return Ok(Self::DirectSession);
+		}
 		if let Some(word) = value.strip_prefix(OPENS) {
 			return ThreadWord::new(word).map(Self::Opens);
 		}

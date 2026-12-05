@@ -165,7 +165,7 @@ pub fn decode_line(row: &str) -> Result<KeptLine, Error> {
 		None => Place::Main,
 	};
 	let act = persisted.act.map(Cow::into_owned);
-	if act.is_some() && !matches!(place, Place::In(_)) {
+	if place == Place::DirectSession || (act.is_some() && !matches!(place, Place::In(_))) {
 		return Err(Error::Line);
 	}
 	Ok(KeptLine {

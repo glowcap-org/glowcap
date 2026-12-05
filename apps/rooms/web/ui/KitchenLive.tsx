@@ -9,6 +9,7 @@ import { failureSaid } from "../../lib/text/failure.ts";
 import * as terminalSamples from "../../lib/live/terminal_sample.ts";
 import type { TranscriptHead } from "../../lib/live/transcript.ts";
 import {
+	kitchenLiveBot,
 	kitchenLiveCommand,
 	kitchenLiveCommandEnded,
 	kitchenLiveCommandNote,
@@ -25,13 +26,19 @@ import {
 	kitchenLiveOwnWords,
 	kitchenLiveProse,
 	kitchenLiveRefusal,
+	kitchenLiveRequest,
+	kitchenLiveRoom,
 	kitchenLiveSaid,
+	kitchenLiveSession,
 	kitchenLiveStates,
+	kitchenLiveStep,
 	kitchenLiveStopCause,
 	kitchenLiveTheirs,
 	kitchenLiveUnreachable,
+	kitchenLiveWaitsOnYou,
 	kitchenLiveWhole,
 } from "../../lib/text/kitchen.ts";
+import { liveProgressWords, liveThreadStatusWords } from "../../lib/text/live.ts";
 import { invariant } from "../../lib/invariant.ts";
 import { Row, Sample } from "./KitchenSample.tsx";
 import { ModalCard } from "./ModalCard.tsx";
@@ -48,6 +55,7 @@ import { LiveOpenedView, openedHead } from "./live/LiveOpenedView.tsx";
 import { LineRow } from "./panes/LineRow.tsx";
 import { RichText } from "./panes/RichText.tsx";
 import { briefSample, following, standing, stopped, wholeSample, withProse } from "./live/sample.ts";
+import { SessionChipView, type SessionStanding } from "./live/SessionChips.tsx";
 import { readTerminal } from "./live/terminal/drawing.ts";
 import { terminalStatusText } from "./live/terminal/status.ts";
 import { progressText } from "./live/transcript/progress.ts";
@@ -144,6 +152,17 @@ function Opened({ label, kind, frame }: { label: string; kind: LiveKind; frame: 
 	);
 }
 
+/** A session standing `progress`, at work on or waiting for `said`, a third of the way through its context. */
+function session(progress: SessionStanding["progress"], said: string | null, asks = false): SessionStanding {
+	return { progress, said, asks, context: { used: 61_400, size: 200_000 } };
+}
+const sessions: readonly (readonly [string, SessionStanding])[] = [
+	[liveThreadStatusWords.open, session(null, null)],
+	[liveProgressWords.working, session("working", kitchenLiveStep)],
+	[kitchenLiveWaitsOnYou, session("waiting", kitchenLiveRequest, true)],
+	[liveProgressWords.waiting, session("waiting", kitchenLiveRequest)],
+];
+
 /** Beneath the sample record, a command that still runs. */
 const beneath: LiveUnder = {
 	draws: () => true,
@@ -194,6 +213,21 @@ export function KitchenLive() {
 					<Opened label={kitchenLiveWhole} kind={kind} frame={whole} />
 					<Opened label={kitchenLiveCounted} kind={kind} frame={brief} />
 					<Opened label={kitchenLiveUnreachable} kind={kind} frame={unreachable} />
+				</Row>
+			</Sample>
+			<Sample label={kitchenLiveSession}>
+				<Row>
+					{sessions.map(([label, standing]) => (
+						<Column key={label} label={label}>
+							<SessionChipView
+								poster={kitchenLiveBot}
+								room={kitchenLiveRoom}
+								standing={standing}
+								mobile={false}
+								onOpen={noop}
+							/>
+						</Column>
+					))}
 				</Row>
 			</Sample>
 			<Sample label={kitchenLiveCommand} note={kitchenLiveCommandNote}>

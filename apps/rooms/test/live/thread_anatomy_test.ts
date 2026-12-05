@@ -1,0 +1,315 @@
+// What an agent's session says that the main chat does not, and the parts the
+// two draw alike. A session's lines mark where each turn was asked: in the
+// room's own conversation, in the session alone, in a direct conversation,
+// or by the agent's schedule. Its lines say so before anything asked, its
+// foot says where to ask again once it ended, and its composer keeps the
+// main stream's typing and element ids to the main chat. A turn's card wears
+// one look in both views. The thread model is ADR-0079.
+/// <reference lib="dom" />
+import "../support/match_media.ts";
+import { createElement as h, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { THREAD_KIND } from "../../lib/application_data.ts";
+import { THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
+import type { LinePlace } from "../../lib/room/thread_line.ts";
+import {
+	liveAskedDirect,
+	liveAskedDirectSession,
+	liveAskedHere,
+	liveAskedInRoom,
+	liveAskedSchedule,
+	liveComposeEnded,
+	liveThreadAskHere,
+	liveThreadNoTurns,
+} from "../../lib/text/live_opened.ts";
+import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
+import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/controller/session.ts";
+import { CAUGHT_UP, type Conv, type DmConv, type Item } from "../../web/ui/conversation.ts";
+import { dirId } from "../../web/ui/directory.ts";
+import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { frameOf } from "../../web/ui/live/frame.ts";
+import type { LiveCall } from "../../web/ui/live/kind.ts";
+import { openedKind } from "../../web/ui/live/opened_kinds.ts";
+import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
+import { ModalProvider } from "../../web/ui/modal.ts";
+import { Composer } from "../../web/ui/panes/Composer.tsx";
+import { type ConversationSettings, ConversationSettingsContext } from "../../web/ui/panes/conversation_settings.ts";
+import { Log } from "../../web/ui/panes/Log.tsx";
+import { sendControlsFor } from "../../web/ui/send_controls.ts";
+import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
+import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import { ensureRoom } from "../../web/ui/store/convs.ts";
+import { PageProjection } from "../../web/ui/store/projection.ts";
+import { initializeApplication } from "../support/application.ts";
+import { fakeHandle } from "../support/managed_link.ts";
+import { registrationId } from "../support/registration.ts";
+import { assert, assertEquals } from "../assert.ts";
+
+await initializeApplication();
+
+const home = dirId("127.0.0.1:1");
+const room = (() => {
+	const projection = new PageProjection();
+	try {
+		return ensureRoom(projection, home, "general");
+	} finally {
+		projection.dispose();
+	}
+})();
+const direct: DmConv = {
+	type: "dm",
+	id: "builder",
+	persistId: "dm-builder",
+	key: "dm:builder",
+	dir: home,
+	peerRegistrationId: registrationId(7),
+	line: "live",
+};
+const WORD = "0123456789abcdef0123456789abcdef";
+const inThread: LinePlace = { kind: "in", word: WORD };
+
+const viewer = fakeHandle<ManagedRoomsSession>({
+	subscribe: () => () => {},
+	drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ failure: () => undefined }),
+});
+
+const settings: ConversationSettings = {
+	canInteract: true,
+	nick: "ann",
+	liveRooms: new Map(),
+	reachable: new Set(),
+	composerEnabled: true,
+	composerPhase: "connected",
+	composerAvailability: "",
+	ignored: new Set(),
+	sendControls: sendControlsFor("local"),
+	Log,
+	Composer,
+	mobile: false,
+};
+
+function line(id: number, from: string, text: string, place?: LinePlace): Item {
+	return { kind: "chat", id, from, text, mine: from === "ann", at: id, lineId: id, ...(place ? { place } : {}) };
+}
+
+// ann asked in #general (41), bo asked in the session (45), builder answered
+// in #general (43), and builder's scheduled check-in landed in the session
+// (50). cy's line (44) asked nothing.
+const ROOM_HISTORY: readonly Item[] = [
+	line(41, "ann", "look at the build"),
+	line(43, "builder", "On it", { kind: "opens", word: WORD }),
+	line(44, "cy", "lunch, anyone?"),
+	line(45, "bo", "try the other branch", inThread),
+	line(50, "builder", "Daily check: all green", inThread),
+];
+const DIRECT_HISTORY: readonly Item[] = [
+	line(41, "ann", "look at the build"),
+	line(43, "builder", "On it"),
+	line(45, "bo", "try the other branch", { kind: "direct-session" }),
+	line(50, "builder", "Daily check: all green"),
+];
+
+const ref = (id: number, from: string) => ({ id, from, at: id });
+
+/** The sample session with `turns` and `status` in place of its own. */
+function thread(turns: readonly unknown[], status = "open"): string {
+	return JSON.stringify({ ...JSON.parse(THREAD_OPEN_WATCHES), turns, status });
+}
+const ASKED = thread([
+	{
+		transcript: { kind: "transcript", reference: 2 },
+		asked: { lines: { lines: [ref(41, "ann"), ref(45, "bo")] } },
+		line: ref(43, "builder"),
+	},
+	{ transcript: { kind: "transcript", reference: 3 }, asked: "schedule", line: ref(50, "builder") },
+]);
+
+const settles: LiveCall = () => Promise.resolve("");
+
+/** The session's opened view parts, from the session's copy `state`. */
+function opened(state: string) {
+	const kind = openedKind(THREAD_KIND);
+	if (kind == null) throw new Error("the thread kind is registered");
+	const frame = frameOf(kind, { phase: "following", copy: { revision: "1", state }, calls: false }, settles);
+	if (frame.form !== "reading") throw new Error("the thread reads");
+	return frame.reading.opened;
+}
+
+/** `node` drawn on a page whose conversation `conv` holds `history`, with
+ * `typers` at their keyboards there. */
+function onPage(node: ReactNode, conv: Conv, history: readonly Item[], typers: readonly string[] = []): string {
+	const projection = new PageProjection();
+	projection.set({
+		convs: new Map([[conv.key, conv]]),
+		histories: new Map([[conv.key, history]]),
+		typers: new Map([[conv.key, new Set(typers)]]),
+	});
+	projection.api.getInitialState = projection.api.getState;
+	const place: LivePlace = {
+		poster: "builder",
+		room: conv.type === "room" ? "#general" : null,
+		reader: "ann",
+		conv: conv.key,
+		line: "turn",
+	};
+	try {
+		return renderToStaticMarkup(
+			h(
+				RoomsProjectionProvider,
+				{ value: projection },
+				h(
+					RoomsBrowserProvider,
+					{ value: fakeHandle<RoomsBrowserController>({}) },
+					h(
+						RoomsSessionProvider,
+						{ value: fakeHandle<RoomsSessionController>({}) },
+						h(
+							ConversationSettingsContext.Provider,
+							{ value: settings },
+							h(
+								ManagedSessionProvider,
+								{ value: viewer },
+								h(ModalProvider, null, h(LivePlaceProvider, { value: place }, node)),
+							),
+						),
+					),
+				),
+			),
+		);
+	} finally {
+		projection.dispose();
+	}
+}
+
+/** Each origin mark in `html`, as its kind and words, in the order drawn. */
+function marks(html: string): string[] {
+	return [...html.matchAll(/<span class="live-ask-where" data-asked="([\w-]+)"><svg[^]*?<\/svg>([^<]*)<\/span>/g)]
+		.map(([, kind, words]) => `${kind}: ${words}`);
+}
+
+/** The row of the line that says `text`, up to the next row. */
+function rowOf(html: string, text: string): string {
+	const at = html.indexOf(text);
+	assert(at >= 0, `the lines hold "${text}"`);
+	const start = html.lastIndexOf('<div class="row', at);
+	const end = html.indexOf('<div class="row', at);
+	return html.slice(start, end < 0 ? undefined : end);
+}
+
+Deno.test("a session in a room marks each ask by where it was said, and the check-in its schedule began", () => {
+	const html = onPage(opened(ASKED).body, room, ROOM_HISTORY);
+	assertEquals(marks(html), [
+		`room: ${liveAskedInRoom("#general")}`,
+		`here: ${liveAskedHere("#general")}`,
+		`schedule: ${liveAskedSchedule}`,
+	]);
+	assert(marks(rowOf(html, "look at the build")).length === 1, "the room's ask carries its mark");
+	assert(marks(rowOf(html, "try the other branch"))[0].startsWith("here"), "the session's ask carries its own");
+	assert(marks(rowOf(html, "Daily check")).length === 1, "the check-in marks the agent's own line");
+	assert(marks(rowOf(html, "On it")).length === 0, "an answer is not an ask");
+	assert(!html.includes("lunch, anyone?"), "a line that asked nothing in the room stays in the main chat");
+	assert(!/live-ask-where[^>]*aria-hidden/.test(html), "a screen reader reads where an ask was said");
+});
+
+Deno.test("a direct session distinguishes asks from its composer and the conversation", () => {
+	const html = onPage(opened(ASKED).body, direct, DIRECT_HISTORY);
+	assertEquals(marks(html), [
+		`direct: ${liveAskedDirect}`,
+		`direct-session: ${liveAskedDirectSession}`,
+		`schedule: ${liveAskedSchedule}`,
+	]);
+});
+
+Deno.test("the main chat marks no line with where it asked a session's turn", () => {
+	const html = onPage(
+		h(Log, {
+			conv: room,
+			history: ROOM_HISTORY.filter((item) => item.kind !== "chat" || item.place?.kind !== "in"),
+			unread: CAUGHT_UP,
+			nick: "ann",
+			readingEarlier: false,
+			hidden: false,
+			changing: undefined,
+			ignored: settings.ignored,
+			sendControls: settings.sendControls,
+		}),
+		room,
+		ROOM_HISTORY,
+	);
+	assert(html.includes("look at the build") && marks(html).length === 0, html);
+});
+
+Deno.test("before anything asked, a session's lines say so, and say who reads an ask made there", () => {
+	const none = thread([]);
+	assert(
+		onPage(opened(none).body, room, []).includes(`${liveThreadNoTurns} ${liveThreadAskHere("#general")}`),
+		"in a room, an ask made in the session is not posted in the room",
+	);
+	assert(
+		onPage(opened(none).body, direct, []).includes(`${liveThreadNoTurns} ${liveThreadAskHere(null)}`),
+		"in a direct conversation, it is posted there",
+	);
+	const ended = onPage(opened(thread([], "closed")).body, room, []);
+	assert(
+		ended.includes(`>${liveThreadNoTurns}<`),
+		"with nothing to write in, the lines say only that nothing was asked",
+	);
+});
+
+Deno.test("a session that ended or lost contact says where to ask its agent again, in place of the composer", () => {
+	for (const status of ["closed", "lost"]) {
+		const ended = thread([], status);
+		assertEquals(onPage(opened(ended).compose, room, []), "");
+		const inRoom = onPage(opened(ended).status, room, []);
+		assert(inRoom.includes(liveComposeEnded("builder", "#general")), `${status}, in a room`);
+		const inDirect = onPage(opened(ended).status, direct, []);
+		assert(inDirect.includes(liveComposeEnded("builder", null)), `${status}, in a direct one`);
+	}
+	assert(
+		!onPage(opened(ASKED).status, room, ROOM_HISTORY).includes("live-compose-ended"),
+		"an open one has its field",
+	);
+});
+
+Deno.test("the session's composer takes its own element ids, so the main chat's never repeat on one page", () => {
+	const html = onPage(opened(ASKED).compose, room, ROOM_HISTORY);
+	const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id);
+	assert(ids.length > 0 && ids.every((id) => id.endsWith("-session")), ids.join(", "));
+});
+
+Deno.test("typing is the main stream's, so a room session's composer names no one typing in the room", () => {
+	const typing = (html: string) => /<div id="typing[^"]*" class="typing show"[^>]*>([^<]*)</.exec(html)?.[1] ?? "";
+	const main = onPage(
+		h(Composer, {
+			canInteract: true,
+			conv: room,
+			nick: "ann",
+			liveRooms: settings.liveRooms,
+			reachable: settings.reachable,
+			mobile: false,
+			enabled: true,
+			phase: "connected",
+			availability: "",
+			keepLatestInView: () => {},
+		}),
+		room,
+		ROOM_HISTORY,
+		["cy"],
+	);
+	assert(typing(main).includes("cy"), "the main chat's composer names cy");
+	assertEquals(typing(onPage(opened(ASKED).compose, room, ROOM_HISTORY, ["cy"])), "");
+	assert(
+		typing(onPage(opened(ASKED).compose, direct, DIRECT_HISTORY, ["builder"])).includes("builder"),
+		"a direct conversation is the session, so its typing stands in the session too",
+	);
+});
+
+const source = (path: string) => Deno.readTextFileSync(new URL(`../../web/ui/${path}`, import.meta.url));
+
+Deno.test("a turn's card wears one look in both views: how work stands is colored only in a status bar", () => {
+	const opened = source("live-opened.css");
+	assert(!/\.live-opened \.live-progress-mark\[/.test(opened), "no view colors the marks of the lines it holds");
+	for (const progress of ["working", "waiting", "done", "failed"]) {
+		assert(opened.includes(`.live-status-bar .live-progress-mark[data-progress="${progress}"]`), progress);
+	}
+});

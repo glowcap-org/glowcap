@@ -65,7 +65,20 @@ Vite serves the page source with live reload and passes Rooms traffic through
 to the web server. The browser still uses the web relay, link previews, ICE
 (WebRTC's route finding), and directory services. Identity, room links, and the
 secrets inside them persist in the development state directory, so a restart brings
-back the same server. Ctrl-C stops both development processes.
+back the same server. Ctrl-C stops every development process.
+
+A bot named `devbot` is already in `#general`. Mention it or write to it
+directly to see an agent's turn, its card, and its session. It runs a
+scripted stand-in agent that answers `tour:` with a whole turn of reading,
+editing, and running tests, and answers `steps:done`, `ask-color:`, and the other
+words listed in `rust/product/src/bin/rooms-bot-fake-acp.rs`. Pass
+`-Ddev-bot=claude-acp` to run a real agent through its ACP adapter instead, or
+`-Ddev-bot=none` for no bot.
+
+Ten more stand-in bots, `devbot1` to `devbot10`, join `#general` beside it, so
+you can see how the page holds a room with many bots. One line wakes several,
+as in `@devbot1 @devbot2 steps:done`. `-Ddev-bot-crowd=<n>` sets how many join,
+from 0 to 50.
 
 Use `zig build rooms-dev -Dhot-reload=false` to serve a built copy of
 the page through the web server with the same state and operator grants.

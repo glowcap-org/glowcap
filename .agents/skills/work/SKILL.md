@@ -104,7 +104,10 @@ touched is not this read, and a green gate does not stand in for it. Answer:
   action? What happens when each new step fails, times out, or never starts?
   Read every catch-all `else` on the way.
 - **Consumers:** What assumed the replaced ownership, lifetime, format, or refusal
-  behavior? Compilation alone cannot prove those assumptions still hold.
+  behavior? Compilation alone cannot prove those assumptions still hold. A
+  value that now appears unfinished and is completed later meets every reader
+  in between: name each one that acts on it (answers, notifies, records),
+  beyond the one that draws it.
 - **Truth:** Which docs, examples, generated files, and rules became untrue?
   `zig build doc-impact` lists the docs that name the changed code in their
   `sources`. Reread each one it lists.
@@ -163,6 +166,8 @@ Invoke builds through the worktree's environment front:
 
 `glowcap-dev` and `glowcap-build-lease` link to `.devcontainer/bin/`. During a
 long check, continue independent work that leaves its inputs unchanged. A
+fix found in those inputs meanwhile waits as a scripted edit, applied when
+the check reports, so the run still proves the tree it started on. A
 background check that records its status in a file removes that file first,
 because one an earlier run left reads as this run's result.
 Browser proofs need stable generated assets for the whole run. A host-side

@@ -207,8 +207,8 @@ A pause of
 <!-- value ../../apps/rooms/web/ui/session/presence_narration.ts PRESENCE_WINDOW_MS milliseconds -->5 seconds<!-- /value -->
 ends the group, and even steady activity starts a new group after
 <!-- value ../../apps/rooms/web/ui/session/presence_narration.ts PRESENCE_MOMENT_MS milliseconds -->30 seconds<!-- /value -->.
-An intervening chat line, missing activity, or a calendar day boundary ends
-the group. The inbox's ordered activity ends a group when a membership ends
+An intervening line in the main chat, missing activity, or a calendar day
+boundary ends the group. The inbox's ordered activity ends a group when a membership ends
 or a replacement starts. Live activity starts its own group after replay so
 the screen reader can stay quiet as the page draws older changes.
 Each line summarizes the latest change for each nickname in the group.

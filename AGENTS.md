@@ -35,7 +35,7 @@ Run every gate through
 | Runtime process or language workspace | [tests](.agents/rules/tests.md) | `zig build runtime-check` |
 | CI, release, or publication | [`docs/maintaining.md`](docs/maintaining.md) + [`ci/README.md`](ci/README.md) | `zig build infrastructure-check` |
 | Site page | [doc-writing skill](.agents/skills/doc-writing/SKILL.md) | `zig build site-render-check` |
-| Rooms app | [`apps/rooms/developing.md`](apps/rooms/developing.md) | the narrow `rooms-*` step for the boundary ([build steps](docs/build-steps.md)) |
+| Rooms app | [`apps/rooms/developing.md`](apps/rooms/developing.md) | the boundary's `rooms-*` step ([build steps](docs/build-steps.md)); a wire or stored-record change adds `goblins-rooms-dm` and `rooms-web-proofs` |
 | Committed script or operations front | [`.agents/rules/scripts.md`](.agents/rules/scripts.md) | owning check + `zig build source-check` |
 | Docs, plans, or agent scaffolding | [doc-writing skill](.agents/skills/doc-writing/SKILL.md) + [doc-drift](.agents/rules/doc-drift.md), plus [agent-scaffolding](.agents/rules/agent-scaffolding.md) for `.agents/` | `zig build source-check`, plus `infrastructure-check` for executable workflow |
 

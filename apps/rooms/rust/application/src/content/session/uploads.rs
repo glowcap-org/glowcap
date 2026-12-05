@@ -30,7 +30,7 @@ pub struct Intent {
 	pub caption: String,
 	pub previews: String,
 	/// Where a posted line stands in its room, as a line's place is written,
-	/// or empty for the main stream. A direct conversation has no places.
+	/// or empty for the main stream. A direct upload can mark the session composer.
 	#[serde(default, skip_serializing_if = "String::is_empty")]
 	pub place: String,
 	pub keep: List<u32, { crate::room::line::MAX_MESSAGE_FILES }>,
@@ -149,8 +149,8 @@ impl Intent {
 				room.files.map(|key| key.retag()),
 				room.lines.as_slice(),
 			),
-			workspace::Conversation::Direct(_) if !self.place.is_empty() => {
-				return Err(refuse("a direct conversation has no places"));
+			workspace::Conversation::Direct(_) if !crate::room::place::Place::heard(Some(&self.place)).in_direct() => {
+				return Err(refuse("a direct conversation has no room thread"));
 			}
 			workspace::Conversation::Direct(direct) if !direct.closed => (
 				custody::Role::DirectAccess,

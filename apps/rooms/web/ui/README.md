@@ -48,7 +48,8 @@ code that draws both has two layers.
   A line's card is announced once, as its line arrives. After that a screen reader hears only the words that say how the
   work stands, which name the card's button too, so the button itself says only the turn's title and that it opens the
   full record.
-- **Compositions** such as `panes/Stream.tsx` fill those slots and own the words and behavior specific to their view.
+- **Compositions** are the main chat (`panes/Stream.tsx`) and the session (`live/thread/ThreadView.tsx`). Each is a thin
+  file that fills those slots and owns everything its view says that the other does not.
 
 A part belongs in a foundation when a reader of either view needs it to look and act the same. It belongs in a
 composition when only that view's reader needs it. A flag, or a branch on which view is drawing, inside a foundation is

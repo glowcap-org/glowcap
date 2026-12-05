@@ -57,6 +57,7 @@ Deno.test("a filing a line cannot have is refused", () => {
 	if (room === undefined || direct === undefined) throw new Error("the fixture lacks a filed line");
 	const parse = (document: unknown) => refusal(() => parseArchiveRecordDocument(document));
 	assertEquals(parse({ ...room, number: 4 }), "an archive line files where its conversation cannot");
+	assertEquals(parse({ ...room, place: "direct-session" }), "an archive line files where its conversation cannot");
 	assertEquals(
 		parse({ ...direct, place: "in:0123456789abcdef0123456789abcdef" }),
 		"an archive line files where its conversation cannot",

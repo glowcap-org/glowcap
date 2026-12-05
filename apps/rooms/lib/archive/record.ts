@@ -24,6 +24,7 @@ import {
 import { MAX_LINE, nickRefusal, utf8Fits } from "../limits.ts";
 import type { ArchiveConversationKind } from "./scope.ts";
 import { subjectLinkShaped } from "../room/subject.ts";
+import { DIRECT_SESSION_PLACE } from "../room/thread_line.ts";
 import { filingText, type LineFiling, parseFilingText } from "./record_filing.ts";
 import { type ArchivedAttachment, archivedAttachmentRows, parseArchivedAttachments } from "./record_attachments.ts";
 
@@ -209,8 +210,8 @@ export function parseArchiveRecord(raw: unknown): ArchiveRecord {
 		const links = raw.length >= 16 && raw[15] !== null ? parseArchiveLinks(raw[15]) : [];
 		const filing = raw.length === 17 ? parseFilingText(raw[16], MAX_ARCHIVE_FILING_BYTES) : {};
 		if (
-			(conversationKind === "direct" && filing.place != null) ||
-			(conversationKind === "room" && filing.number != null) ||
+			(conversationKind === "direct" && filing.place != null && filing.place.kind !== DIRECT_SESSION_PLACE) ||
+			(conversationKind === "room" && (filing.number != null || filing.place?.kind === DIRECT_SESSION_PLACE)) ||
 			(state === "withdrawn" && filing.act != null)
 		) throw new Error("an archive line files where its conversation cannot");
 		if (state === "withdrawn" && attachments.length > 0) {

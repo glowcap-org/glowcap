@@ -6,6 +6,7 @@ use crate::{
 		ArgumentView,
 		attachment::{self, Attachment, AttachmentArgument},
 		line::{MAX_LINE_BYTES, MAX_MESSAGE_FILES},
+		place::{self, Place},
 	},
 };
 use alloc::vec::Vec;
@@ -22,11 +23,12 @@ pub const OFFER_ROOM: &str = "offerRoom";
 pub const HAND_ARCHIVE: &str = "handArchive";
 pub const OFFER_ARCHIVE: &str = "offerArchive";
 /// The text and the reply, the files, and each part of the tail a direct line
-/// can carry: previews, links, an act, and its author's number.
+/// can carry: previews, links, a session marker, an act, and its author's number.
 pub const MAX_ARGUMENTS: usize = 2
 	+ MAX_MESSAGE_FILES * attachment::RECORD_SPAN
 	+ crate::open_graph::WIRE_FIELDS
 	+ crate::room::links::WIRE_FIELDS
+	+ place::WIRE_FIELDS
 	+ crate::room::act::WIRE_FIELDS
 	+ crate::room::number::WIRE_FIELDS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +61,7 @@ pub enum Notice<'a, C> {
 		reply: Option<C>,
 		previews: crate::open_graph::Selection,
 		links: crate::room::links::LineLinks,
+		place: Place,
 		/// What the line does, when its author said and it reads.
 		act: Option<crate::room::act::Act>,
 		/// The number its author keeps the line under, when it states one.
@@ -143,6 +146,7 @@ pub fn read<'a, A: AttachmentArgument>(verb: &str, args: &'a [A]) -> Result<Noti
 				reply,
 				previews: tail.previews,
 				links: tail.links,
+				place: crate::room::tail::direct_place(tail.place),
 				act: tail.act,
 				number: tail.number,
 				attachments,

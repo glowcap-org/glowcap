@@ -196,10 +196,7 @@ fn behavior(state: Weak<State>, peer: String, id: Id) -> Behavior {
 				text,
 				attachments,
 				reply,
-				previews: _,
-				links: _,
-				act: _,
-				number: _,
+				..
 			} => {
 				let count = attachments.len();
 				drop(attachments);

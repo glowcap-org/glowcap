@@ -82,11 +82,16 @@ the way in, and [operating Rooms](operating.md) covers its grants, services, and
   agent crashes, timeouts, restarts at each step of a reply, pauses, and failed state writes. An agent can
   finish a turn without posting a line. They prove that a paused access holds a reply and a thinking agent until access returns, that a
   revoked access ends the bot, and that a refused first or replacement link stores no link. They also prove the
-  per-conversation limit, `/reset`, the agent's memory, and private `say --dm` replies. The
+  per-conversation limit, the agent's memory, and private `say --dm` replies. The
   [bot guide](../../docs/rooms/bot.md) describes the agent.
 
   When a conversation reaches a bot's hourly limit, it posts when to ask again. Its operator can inspect
   skipped requests and the notice's delivery status across restarts.
+
+  An agent line shows the work as it happens and opens the turn's transcript.
+  Open the agent's session from the conversation to see its turns, compose a
+  prompt, or use commands the harness offers. A turn's askers can stop it or
+  answer its questions. Approvals go through the bot's operator link.
 
   A deployment can [run named bots together](web/deploy/members.md) with a separate session and agent home per member.
 - *Session WebRTC.* Started with `--dial-transports=webrtc`, the session process reaches a WebRTC browser member

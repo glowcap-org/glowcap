@@ -3,36 +3,40 @@
  *
  * The build step supplies the `rooms-web` executable, public port, and
  * server arguments. This program starts that backend on an ephemeral loopback
- * port, points Vite at it, and retires both processes on exit. */
+ * port and points Vite at it, or with `--compiled` runs the backend with
+ * the given arguments as they are, so it serves its compiled generations at
+ * the address they name. Once the backend is ready it
+ * starts the dev bots (`dev_bot.ts`), and it retires every process on exit. */
 import { fileURLToPath } from "node:url";
 import { errorMessage } from "../lib/error_message.ts";
+import { DEV_BOT_NICK, DEV_BOT_ROOM, DevBot, devBotLaunch, startDevBots } from "./dev_bot.ts";
+import { retire } from "./dev_children.ts";
 
 const webRoot = fileURLToPath(new URL("./", import.meta.url));
 const denoConfig = fileURLToPath(new URL("../deno.json", import.meta.url));
 const viteConfig = fileURLToPath(new URL("./vite.config.ts", import.meta.url));
 const handledSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-interface DevelopmentLaunch {
-	web: string;
-	port: number;
-	args: string[];
-}
+/** Vite in front of a loopback backend at `port`, or with `compiled` a
+ * backend that serves its compiled generations itself, with no Vite. */
+type DevelopmentLaunch =
+	| { compiled: false; web: string; port: number; args: string[] }
+	| { compiled: true; web: string; args: string[] };
 
 /** The rooms-web options this front sets itself when it launches the backend. */
 const OWNED_BACKEND_OPTIONS = ["--http-bind", "--http-port", "--no-browser-assets"];
 
-export function parseDevelopmentLaunch(args: string[]): DevelopmentLaunch {
-	if (args.length < 2 || args[0]?.trim() === "") {
-		throw new Error("rooms-dev needs the rooms-web executable and public port");
+export function parseDevelopmentLaunch(given: string[]): DevelopmentLaunch {
+	if (given[0] === "--compiled") {
+		const [web, ...args] = given.slice(1);
+		if (web == null || web.trim() === "") throw new Error("rooms-dev needs the rooms-web executable");
+		return { compiled: true, web, args };
 	}
-	const port = Number(args[1]);
-	if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-		throw new Error("rooms-dev public port must be an integer from 1 through 65535");
-	}
+	const launch = webAndPort(given);
 	// The backend's bind, port, and asset mode are this front's own: it serves
 	// the page itself and proxies to a loopback backend, so a value given for
 	// them here would be refused as a repeat by rooms-web with no word of why.
-	const owned = args.slice(2).find((arg) =>
+	const owned = given.slice(2).find((arg) =>
 		OWNED_BACKEND_OPTIONS.some((option) => arg === option || arg.startsWith(`${option}=`))
 	);
 	if (owned != null) {
@@ -40,7 +44,18 @@ export function parseDevelopmentLaunch(args: string[]): DevelopmentLaunch {
 			`rooms-dev owns the backend's ${owned.split("=")[0]}: it serves the page and proxies to a loopback backend`,
 		);
 	}
-	return { web: args[0], port, args: args.slice(2) };
+	return { compiled: false, ...launch, args: given.slice(2) };
+}
+
+function webAndPort(args: string[]): { web: string; port: number } {
+	if (args.length < 2 || args[0]?.trim() === "") {
+		throw new Error("rooms-dev needs the rooms-web executable and public port");
+	}
+	const port = Number(args[1]);
+	if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+		throw new Error("rooms-dev public port must be an integer from 1 through 65535");
+	}
+	return { web: args[0], port };
 }
 
 /** A value the person gave, as a server argument or as the backend's own
@@ -91,51 +106,10 @@ const VITE_SHUTDOWN_GRACE_MS = 5_000;
 // The outer owner must not kill it first and strand the peer it is reaping.
 const BACKEND_SHUTDOWN_GRACE_MS = 35_000;
 
-async function signal(
-	child: Deno.ChildProcess,
-	status: Promise<Deno.CommandStatus>,
-	value: Deno.Signal,
-): Promise<void> {
-	try {
-		child.kill(value);
-	} catch (error) {
-		if (error instanceof Deno.errors.NotFound) return;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const ended = await Promise.race([
-			status.then(() => true),
-			new Promise<false>((resolve) => {
-				timer = setTimeout(() => resolve(false), 0);
-			}),
-		]);
-		if (timer != null) clearTimeout(timer);
-		if (!ended) throw error;
-	}
-}
-
-async function retire(
-	child: Deno.ChildProcess,
-	status: Promise<Deno.CommandStatus>,
-	name: string,
-	graceMs: number,
-): Promise<void> {
-	await signal(child, status, "SIGTERM");
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const ended = await Promise.race([
-		status.then(() => true),
-		new Promise<false>((resolve) => {
-			timer = setTimeout(() => resolve(false), graceMs);
-		}),
-	]);
-	if (timer != null) clearTimeout(timer);
-	if (ended) return;
-	await signal(child, status, "SIGKILL");
-	const forced = await status;
-	throw new Error(`${name} ignored SIGTERM and was killed (${forced.code})`);
-}
-
 async function mirrorAndFindBackend(
 	stream: ReadableStream<Uint8Array>,
 	found: PromiseWithResolvers<string>,
+	internal: boolean,
 ): Promise<void> {
 	const reader = stream.getReader();
 	const decoder = new TextDecoder();
@@ -146,7 +120,7 @@ async function mirrorAndFindBackend(
 		const announced = backendFromOutput(line);
 		if (announced != null) {
 			backend = announced;
-			line = `rooms-dev: web server ${announced} (internal)\n`;
+			if (internal) line = `rooms-dev: web server ${announced} (internal)\n`;
 		}
 		// Vite starts once the backend has printed its links and says it is
 		// ready, so no page loads from a backend that is still starting.
@@ -173,22 +147,33 @@ async function mirrorAndFindBackend(
 }
 
 async function run(launch: DevelopmentLaunch): Promise<void> {
+	const bot = devBotLaunch((name) => Deno.env.get(name));
 	const backendChild = new Deno.Command(launch.web, {
-		args: developmentBackendArguments(launch.args, (name) => Deno.env.get(name), launch.port),
+		args: launch.compiled
+			? launch.args
+			: developmentBackendArguments(launch.args, (name) => Deno.env.get(name), launch.port),
 		stdin: "null",
 		stdout: "piped",
 		stderr: "inherit",
 	}).spawn();
 	const backend = Promise.withResolvers<string>();
-	const output = mirrorAndFindBackend(backendChild.stdout, backend);
+	const output = mirrorAndFindBackend(backendChild.stdout, backend, !launch.compiled);
 	const outputEnded = output.then(() => {
 		throw new Error("rooms-web closed its startup and status output");
 	});
 	const backendStatus = backendChild.status;
 	let viteChild: Deno.ChildProcess | null = null;
 	let viteStatus: Promise<Deno.CommandStatus> | null = null;
+	const devBots: DevBot[] = [];
+	let devBotsStarting: Promise<void> = Promise.resolve();
+	// Aborted once shutdown starts, by a signal or a failure, so a bot still
+	// starting gives up at once and a bot that stops says nothing.
+	const quit = new AbortController();
 	const signals = Promise.withResolvers<void>();
-	const stop = () => signals.resolve();
+	const stop = () => {
+		quit.abort();
+		signals.resolve();
+	};
 	for (const signal of handledSignals) Deno.addSignalListener(signal, stop);
 	let failure: unknown = null;
 	try {
@@ -200,7 +185,26 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 			}),
 			signals.promise.then(() => null),
 		]);
-		if (target != null) {
+		if (target != null && bot != null) {
+			// The page serves whether or not the bots come up, so a bot that
+			// fails or stops says so and leaves the deployment running.
+			const said = (line: string) => {
+				if (!quit.signal.aborted) console.error(`rooms-dev: ${line}`);
+			};
+			devBotsStarting = startDevBots(bot, target, quit.signal, (started) => {
+				devBots.push(started);
+				if (started.nick === DEV_BOT_NICK && !quit.signal.aborted) {
+					console.log(`rooms-dev: ${devBotServing(bot.harness)}`);
+				}
+				started.ended.then((why) =>
+					said(`${started.nick} stopped because ${why}. Restart rooms-dev to bring it back.`)
+				);
+			}, (nick, error) => said(`${nick} did not start: ${errorMessage(error)}`)).then(() => {
+				const crowd = devBots.filter((started) => started.nick !== DEV_BOT_NICK).length;
+				if (crowd > 0 && !quit.signal.aborted) console.log(`rooms-dev: ${devBotCrowdServing(crowd)}`);
+			});
+		}
+		if (target != null && !launch.compiled) {
 			viteChild = new Deno.Command(Deno.execPath(), {
 				args: ["run", "-A", "--config", denoConfig, "vite", "--configLoader", "native", "--config", viteConfig],
 				cwd: webRoot,
@@ -223,6 +227,14 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 					throw new Error(`Vite exited while rooms-web was serving (${result.code})`);
 				}),
 			]);
+		} else if (target != null) {
+			await Promise.race([
+				signals.promise,
+				outputEnded,
+				backendStatus.then((result) => {
+					throw new Error(`rooms-web exited while serving (${result.code})`);
+				}),
+			]);
 		}
 	} catch (error) {
 		failure = error;
@@ -230,6 +242,11 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 	// Keep handling repeated interrupts until both children have been reaped.
 	// Restoring the default signal action here would abandon backend cleanup.
 	const cleanup: unknown[] = [];
+	quit.abort();
+	await devBotsStarting;
+	for (const settled of await Promise.allSettled(devBots.map((started) => started.retire()))) {
+		if (settled.status === "rejected") cleanup.push(settled.reason);
+	}
 	if (viteChild != null && viteStatus != null) {
 		try {
 			await retire(viteChild, viteStatus, "Vite", VITE_SHUTDOWN_GRACE_MS);
@@ -253,6 +270,23 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 	}
 	if (failure != null) throw failure;
 	if (cleanup.length > 0) throw new AggregateError(cleanup, "rooms-dev cleanup was incomplete");
+}
+
+/** What rooms-dev says once its bot serves: who to mention, which agent
+ * answers, and, for the stand-in, the words that make it work. */
+export function devBotServing(harness: string): string {
+	const where = `dev bot ${DEV_BOT_NICK} is in #${DEV_BOT_ROOM} and answers mentions and direct messages`;
+	if (!harness.startsWith("fake-")) return `${where} with ${harness}`;
+	return `${where} with the scripted stand-in agent. Try "@${DEV_BOT_NICK} tour:" for a whole turn, "steps:done", "ask-color:", or "ask-run:notes.txt"`;
+}
+
+/** What rooms-dev says once the crowd of `count` numbered stand-in bots has
+ * joined beside `devbot`, and how to wake many of them with one line. */
+export function devBotCrowdServing(count: number): string {
+	const first = `${DEV_BOT_NICK}1`;
+	if (count === 1) return `${first} also runs the stand-in agent in #${DEV_BOT_ROOM}`;
+	const where = `${first} to ${DEV_BOT_NICK}${count} also run the stand-in agent in #${DEV_BOT_ROOM}`;
+	return `${where}. One line wakes several, as in "@${first} @${DEV_BOT_NICK}2 steps:done"`;
 }
 
 if (import.meta.main) {

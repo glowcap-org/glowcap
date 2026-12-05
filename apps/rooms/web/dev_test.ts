@@ -1,5 +1,6 @@
 import { assertEquals, assertThrows } from "@std/assert";
-import { backendFromOutput, developmentBackendArguments, parseDevelopmentLaunch } from "./dev.ts";
+import { backendFromOutput, devBotCrowdServing, developmentBackendArguments, parseDevelopmentLaunch } from "./dev.ts";
+import { devBotLaunch, devBotMembers, devBotServe } from "./dev_bot.ts";
 import { fileURLToPath } from "node:url";
 import {
 	backendProxy,
@@ -32,6 +33,7 @@ Deno.test("the development launch keeps server arguments separate from its publi
 	assertEquals(parseDevelopmentLaunch(["/tmp/rooms-web", "8123", "--transport=tcp"]), {
 		web: "/tmp/rooms-web",
 		port: 8123,
+		compiled: false,
 		args: ["--transport=tcp"],
 	});
 	assertThrows(() => parseDevelopmentLaunch([]), Error, "rooms-web executable");
@@ -48,6 +50,89 @@ Deno.test("the development launch keeps server arguments separate from its publi
 		Error,
 		"--no-browser-assets",
 	);
+	// A backend that serves its compiled generations itself owns its own
+	// listener, so this front passes every argument on as given, a port
+	// included, and leaves the port to the backend's own settings without one.
+	assertEquals(parseDevelopmentLaunch(["--compiled", "rooms-web", "8123", "--http-port=9000"]), {
+		compiled: true,
+		web: "rooms-web",
+		args: ["8123", "--http-port=9000"],
+	});
+	assertEquals(parseDevelopmentLaunch(["--compiled", "rooms-web"]), { compiled: true, web: "rooms-web", args: [] });
+	assertThrows(() => parseDevelopmentLaunch(["--compiled"]), Error, "rooms-web executable");
+});
+
+Deno.test("the dev bot runs the stand-in unless the build names an agent or none", () => {
+	const built: Record<string, string> = {
+		GLOWCAP_ROOMS_SESSION_BIN: "/p/libexec/rooms-session",
+		GLOWCAP_ROOMS_DEV_BOT_BIN: "/p/libexec/rooms-dev-bot",
+		GLOWCAP_ROOMS_DEV_BOT_STATE: "/r/.local/.state/rooms-dev-bot",
+	};
+	const from = (env: Record<string, string>) => (name: string) => env[name];
+	assertEquals(devBotLaunch(from(built)), {
+		session: "/p/libexec/rooms-session",
+		bot: "/p/libexec/rooms-dev-bot",
+		state: "/r/.local/.state/rooms-dev-bot",
+		harness: "fake-acp",
+		crowd: 0,
+	});
+	assertEquals(devBotLaunch(from({ ...built, GLOWCAP_ROOMS_DEV_BOT: "claude-acp" }))?.harness, "claude-acp");
+	assertEquals(devBotLaunch(from({ GLOWCAP_ROOMS_DEV_BOT: "none" })), null);
+	// A front started outside the build names what it lacks, and how to run
+	// without a bot.
+	assertThrows(
+		() => devBotLaunch(from({ GLOWCAP_ROOMS_SESSION_BIN: "/p/libexec/rooms-session" })),
+		Error,
+		"GLOWCAP_ROOMS_DEV_BOT_BIN, GLOWCAP_ROOMS_DEV_BOT_STATE from the build step, or GLOWCAP_ROOMS_DEV_BOT=none",
+	);
+});
+
+Deno.test("a crowd of numbered stand-in bots joins beside devbot, each under its own state", () => {
+	const built: Record<string, string> = {
+		GLOWCAP_ROOMS_DEV_BOT: "pi",
+		GLOWCAP_ROOMS_DEV_BOT_CROWD: "2",
+		GLOWCAP_ROOMS_SESSION_BIN: "/p/libexec/rooms-session",
+		GLOWCAP_ROOMS_DEV_BOT_BIN: "/p/libexec/rooms-dev-bot",
+		GLOWCAP_ROOMS_DEV_BOT_STATE: "/s",
+	};
+	const from = (env: Record<string, string>) => (name: string) => env[name];
+	const launch = devBotLaunch(from(built));
+	assertEquals(launch?.crowd, 2);
+	assertEquals(launch == null ? [] : devBotMembers(launch), [
+		{ nick: "devbot", state: "/s", harness: "pi" },
+		{ nick: "devbot1", state: "/s/crowd/devbot1", harness: "fake-acp" },
+		{ nick: "devbot2", state: "/s/crowd/devbot2", harness: "fake-acp" },
+	]);
+	assertEquals(devBotLaunch(from({ ...built, GLOWCAP_ROOMS_DEV_BOT_CROWD: "50" }))?.crowd, 50);
+	for (const asked of ["51", "-1", "2.5", "ten", " 3"]) {
+		assertThrows(
+			() => devBotLaunch(from({ ...built, GLOWCAP_ROOMS_DEV_BOT_CROWD: asked })),
+			Error,
+			`GLOWCAP_ROOMS_DEV_BOT_CROWD is ${asked}, and the crowd is a whole number up to 50`,
+		);
+	}
+	assertEquals(
+		devBotCrowdServing(10),
+		'devbot1 to devbot10 also run the stand-in agent in #general. One line wakes several, as in "@devbot1 @devbot2 steps:done"',
+	);
+	assertEquals(devBotCrowdServing(1), "devbot1 also runs the stand-in agent in #general");
+});
+
+Deno.test("the dev bot hands its link over once, shares full detail, and runs a real agent with full permission", () => {
+	const serve = (harness: string, first: boolean) => JSON.parse(devBotServe("/s/bot", harness, first));
+	const shared = (harness: string) => ({
+		harness: [harness],
+		extensions: ["installed"],
+		"watch-detail": ["full"],
+	});
+	assertEquals(serve("fake-acp", true), {
+		verb: "serve",
+		state: "/s/bot",
+		named: { ...shared("fake-acp"), link: ["-"] },
+		arguments: [],
+	});
+	assertEquals(serve("fake-acp", false).named, shared("fake-acp"));
+	assertEquals(serve("claude-acp", false).named, { ...shared("claude-acp"), permission: ["full"] });
 });
 
 Deno.test("the backend is found at the port it announces, never at the address it tells browsers", () => {

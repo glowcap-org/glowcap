@@ -52,7 +52,7 @@ pub enum AgentLine {
 fn replies(agent: Spot) -> Spot {
 	match agent.0 {
 		Place::In(word) => Spot(Place::In(word)),
-		Place::Main | Place::Opens(_) => Spot::default(),
+		Place::Main | Place::Opens(_) | Place::DirectSession => Spot::default(),
 	}
 }
 

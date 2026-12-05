@@ -52,6 +52,10 @@ implementation as the authority in prose.
   it claims to cover and confirming the search finds each. Its header records
   what it caught and which states it does not reach
   (`test/net/fuzz_test.zig` is the worked example).
+- A test of the order between two tasks must fail on the wrong order. When
+  the losing order needs latency a local run lacks, widen the window with a
+  test-support fault point (the Rooms bot's `slow-command`) and run the test
+  against the old order before trusting its green.
 - An assertion whose expected value can be empty passes vacuously: a
   contains-check against an unset variable asserts nothing. Read expected
   values from a loader that is proven to have the data, and fail on an empty

@@ -18,7 +18,6 @@ use rooms_application::{
 		line::{LineChange, Proposal},
 		mentions::Mentions,
 		message::LineId,
-		place::Place,
 	},
 };
 use rooms_glowcap::client::{Deadline, Tasks};
@@ -256,6 +255,7 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 					reply,
 					previews,
 					links,
+					place,
 					act,
 					number,
 					attachments,
@@ -270,9 +270,9 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 					let carried = Carried {
 						previews,
 						links,
+						place,
 						act,
 						number,
-						..Carried::default()
 					};
 					let bytes = line_bytes::<P>(id, attachments.iter()) + carried.retained_bytes();
 					let line = lines
@@ -325,7 +325,7 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 					files = attachments;
 					json!({"kind":"line", "text":text, "marker":{"id":marker, "change":"said"},
 						"previewUrls":carried.previews.urls(), "links":carried.links,
-						"author":"peer", "number":number.map(LineId::get), "act":carried.act})
+						"author":"peer", "number":number.map(LineId::get), "place":place.encode(), "act":carried.act})
 				}
 				direct::Notice::Typing(on) => json!({"kind":"typing", "on":on}),
 				direct::Notice::Ready(reference) => {
@@ -382,11 +382,10 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 		}
 	})
 }
-/// What a direct line files under in the archive: no place, because the
-/// conversation is its own thread, the act it carries, and its author's number.
+/// What a direct line files under in the archive, including its composer.
 fn filing(carried: &Carried) -> Filing {
 	Filing {
-		place: Place::Main,
+		place: carried.place,
 		act: carried.act.clone().map(Box::new),
 		number: carried.number,
 	}
@@ -446,7 +445,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Changes for LineChanges<P> {
 				json!({"kind":"line", "text":proposal.text,
 			"marker":{"id":proposal.id.get(),"change":proposal.kind.event_change()},
 			"previewUrls":carried.previews.urls(), "links":carried.links,
-			"author":"peer", "number":carried.number.map(LineId::get)}),
+			"author":"peer", "number":carried.number.map(LineId::get), "place":carried.place.encode()}),
 				Mentions::default(),
 			),
 			origin: self.origin.clone().into(),

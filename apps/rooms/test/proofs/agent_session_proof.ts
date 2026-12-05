@@ -1,0 +1,229 @@
+// An agent session through the shipped browser page and a real bot attached
+// to a real Rooms session. Only the agent adapter is scripted.
+import { chromium } from "playwright";
+import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
+import { confirmTitleLeave, openDmTo, say } from "../page/harness.ts";
+import { readAnnounced } from "../support/announce.ts";
+import { reapOwned, spawnOwned } from "../support/children.ts";
+import { joinAs } from "../support/join.ts";
+import { ROOT, SERVER, SESSION } from "../support/paths.ts";
+import { roomPortOf } from "../support/rooms_server.ts";
+import { startSessionPeer } from "../support/session_peer.ts";
+import { spawnWeb, webPort } from "../support/web_front.ts";
+
+const devBot = Deno.env.get("GLOWCAP_ROOMS_DEV_BOT_BIN") || ROOT + "zig-out/libexec/rooms-dev-bot";
+const room = "agent-proof";
+
+async function control(session: string, verb: string, named: Record<string, string[]>) {
+	const request = { verb, state: session, named, arguments: [] };
+	const output = await new Deno.Command(SESSION, {
+		args: ["control", JSON.stringify(request)],
+		cwd: ROOT,
+		stdout: "piped",
+		stderr: "piped",
+	}).output();
+	const decoder = new TextDecoder();
+	if (!output.success) throw new Error("session refused " + verb + ": " + decoder.decode(output.stderr));
+	return JSON.parse(decoder.decode(output.stdout));
+}
+
+async function botRoom(session: string) {
+	const status = await control(session, "status", {});
+	const row = status.workspace.conversations.find((row: { name?: string }) => row.name === room);
+	if (row == null) throw new Error("the bot's room is absent");
+	return { id: row.id, seat: row.seat == null ? null : JSON.stringify(row.seat) };
+}
+
+async function restartOnlyRoomServer(front: Deno.ChildProcess) {
+	const entrypoint = SERVER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const result = await new Deno.Command("pkill", {
+		args: ["-P", String(front.pid), "-f", entrypoint],
+	}).output();
+	if (!result.success) throw new Error("could not stop the web front's room server child");
+}
+
+async function waitForNewSeat(session: string, before: Awaited<ReturnType<typeof botRoom>>) {
+	const deadline = performance.now() + 45_000;
+	while (performance.now() < deadline) {
+		const current = await botRoom(session);
+		if (current.id !== before.id) throw new Error("the bot's room conversation was replaced");
+		if (current.seat != null && current.seat !== before.seat) return;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	throw new Error("the bot's room membership did not reseat");
+}
+
+async function prove(idleReseat: boolean) {
+	const state = await Deno.makeTempDir({ prefix: "rooms-agent-session-" });
+	const sessionPort = nonEphemeralPort();
+	const session = state + "/session";
+	let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+	try {
+		await Deno.mkdir(state + "/directory");
+		await Deno.mkdir(session);
+		const front = spawnWeb({
+			args: ["--transport=tcp", "0", idleReseat ? String(nonEphemeralPort()) : "0"],
+			cwd: ROOT,
+			env: {
+				GLOWCAP_RELAY_TCP_PEERS: "127.0.0.1:" + sessionPort,
+				GLOWCAP_ROOMS_STATE: state + "/directory",
+				GLOWCAP_ROOMS_HISTORY: idleReseat ? "1" : "0",
+			},
+			stdout: "piped",
+			stderr: "inherit",
+		});
+		const port = await webPort(front);
+		const roomPort = await roomPortOf(port);
+		const peer = startSessionPeer(session, [
+			"--transport=tcp",
+			"--port=" + sessionPort,
+			"--dial-transports=tcp",
+			"--local-control",
+		], { GLOWCAP_ROOMS_SESSION_RELAY_URL: "ws://127.0.0.1:" + port + "/relay" });
+		await readAnnounced(peer, { token: "ROOMS-SESSION-LISTENING", who: "bot session" });
+
+		browser = await chromium.launch({ args: ["--no-sandbox"] });
+		const reader = await joinAs(browser, port, "asker", { room });
+		await control(session, "join", {
+			locator: ["127.0.0.1:" + roomPort],
+			room: [room],
+			nick: ["scout"],
+			"exact-nick": ["true"],
+		});
+		const { link } = await control(session, "access-issue", { label: ["scout"], rights: ["collaborator"] });
+		const linkPath = state + "/bot-link";
+		await Deno.writeTextFile(linkPath, link, { mode: 0o600 });
+		reader.setDefaultTimeout(15_000);
+		const bot = spawnOwned(devBot, {
+			args: [
+				"control",
+				JSON.stringify({
+					verb: "serve",
+					state: state + "/bot",
+					named: { link: [linkPath], harness: ["fake-acp"], permission: ["full"], extensions: ["installed"] },
+					arguments: [],
+				}),
+			],
+			cwd: ROOT,
+			stdout: "piped",
+			stderr: "inherit",
+		});
+		await readAnnounced(bot, { token: "ROOMS-BOT-SERVING", who: "agent bot" });
+
+		await reader.locator('#members li:has-text("scout")').waitFor();
+		await say(reader, "@scout steps:starting from the room");
+		await reader.getByText("starting from the room", { exact: true }).waitFor();
+		const chip = reader.getByRole("button", { name: /scout.*opens the session/i });
+		await chip.press("Enter");
+		const sessionDialog = reader.getByRole("dialog", { name: /^scout in /i });
+		const composer = sessionDialog.getByRole("combobox");
+		await composer.fill("ask-color:");
+		await composer.press("Enter");
+		await sessionDialog.getByRole("button", { name: /ask-color:.*opens the full record/i }).click();
+		const answer = reader.getByRole("button", { name: "blue", exact: true });
+		await answer.click();
+		await reader.getByText("accept blue", { exact: true }).last().waitFor();
+		await reader.keyboard.press("Escape");
+		await composer.waitFor();
+		const answerNotice = sessionDialog.getByText("asker sent an answer", { exact: true });
+		await answerNotice.waitFor();
+		const fitsOneLine = await answerNotice.evaluate((notice) =>
+			notice.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(notice).lineHeight)
+		);
+		if (!fitsOneLine) throw new Error("the short answer notice wrapped in the session dialog");
+
+		if (idleReseat) {
+			await reader.keyboard.press("Escape");
+			await sessionDialog.waitFor({ state: "hidden" });
+			const before = await botRoom(session);
+			if (before.seat == null) throw new Error("the bot's first room membership was absent");
+			await restartOnlyRoomServer(front);
+			await waitForNewSeat(session, before);
+
+			await chip.press("Enter");
+			await composer.waitFor();
+			await sessionDialog.getByRole("button", { name: /ask-color:.*opens the full record/i }).waitFor();
+
+			const after = await joinAs(browser, port, "after-reseat", { room });
+			after.setDefaultTimeout(20_000);
+			await after.getByRole("button", { name: /scout.*opens the session/i }).press("Enter");
+			const reopened = after.getByRole("dialog", { name: /^scout in /i });
+			await reopened.getByRole("combobox").waitFor();
+			const run = await Deno.readTextFile(state + "/bot/bot.log");
+			if (
+				(run.match(/attached to the session/g) ?? []).length !== 1 ||
+				(run.match(/turn [0-9]+ started in conversation/g) ?? []).length !== 2
+			) {
+				throw new Error("reseat should need neither another hosting attachment nor another agent turn");
+			}
+			console.log("The idle bot publishes the same agent session after its room membership is replaced.");
+		} else {
+			await reader.reload();
+			await chip.press("Enter");
+			await composer.waitFor();
+
+			const cold = await joinAs(browser, port, "late-reader", { room });
+			cold.setDefaultTimeout(15_000);
+			const coldChip = cold.getByRole("button", { name: /scout.*opens the session/i });
+			await coldChip.waitFor();
+			if (await cold.getByText("starting from the room", { exact: true }).count() !== 0) {
+				throw new Error(
+					"the cold reader received the bot's opening message despite room history being disabled",
+				);
+			}
+			const desktop = cold.viewportSize();
+			await cold.setViewportSize({ width: 390, height: 844 });
+			await coldChip.press("Enter");
+			const coldDialog = cold.getByRole("dialog", { name: /^scout in /i });
+			const prior = coldDialog.getByRole("button", { name: /turn.*ask-color:/i });
+			await prior.press("Enter");
+			await cold.getByRole("dialog").last().getByText("accept blue", { exact: true }).waitFor();
+			await cold.keyboard.press("Escape");
+			await prior.waitFor();
+			if (desktop != null) await cold.setViewportSize(desktop);
+			const coldComposer = coldDialog.getByRole("combobox");
+			await coldComposer.fill("wait-file:must not finish");
+			await coldComposer.press("Enter");
+			await coldDialog.getByRole("button", { name: /^Stop:/ }).click();
+			await coldDialog.getByText("Stopped", { exact: true }).waitFor();
+
+			await cold.keyboard.press("Escape");
+			await coldDialog.waitFor({ state: "hidden" });
+			await openDmTo(cold, "scout");
+			await say(cold, "steps:starting from a direct conversation");
+			await cold.getByText("starting from a direct conversation", { exact: true }).waitFor();
+			await coldChip.press("Enter");
+			const directDialog = cold.getByRole("dialog", { name: "scout", exact: true });
+			const directComposer = directDialog.getByRole("combobox");
+			await directComposer.waitFor();
+			await directDialog.getByRole("button", {
+				name: /starting from a direct conversation.*opens the full record/i,
+			})
+				.waitFor();
+			await directDialog.getByText("Asked in your conversation", { exact: true }).waitFor();
+			await directComposer.fill("steps:starting from the session");
+			await directComposer.press("Enter");
+			await directDialog.getByRole("button", {
+				name: /starting from the session.*opens the full record/i,
+			}).waitFor();
+			await directDialog.getByText("Asked in this session", { exact: true }).waitFor();
+			await cold.reload();
+			await coldChip.press("Enter");
+			await directDialog.getByText("Asked in your conversation", { exact: true }).waitFor();
+			await directDialog.getByText("Asked in this session", { exact: true }).waitFor();
+			await cold.keyboard.press("Escape");
+			await directDialog.waitFor({ state: "hidden" });
+			await confirmTitleLeave(cold);
+			await cold.locator('#dmList .dm-open:has-text("scout")').waitFor({ state: "detached" });
+
+			console.log("Agent sessions open in a room and a direct conversation. The room session answers and stops.");
+		}
+	} finally {
+		await browser?.close();
+		await reapOwned();
+		await Deno.remove(state, { recursive: true });
+	}
+}
+
+await prove(false);
+await prove(true);

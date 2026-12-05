@@ -129,6 +129,25 @@
       "act": ["ocapn://abc.tcp-testing-only/s/two", "set", "00ff"]
     },
     {
+      "kind": "line",
+      "source": "1f0d3f2c-8d7a-4b7e-9d0c-3a7d5c1e2b4f",
+      "generation": "6c1a9d2e0b4f4a8c9e7d3b5a1c2f4e6d",
+      "id": "12",
+      "directory": "ocapn://127.0.0.1%3A40165.tcp",
+      "conversationKind": "direct",
+      "conversation": "2c4789bd2ac7ea0f2dccfa45a332a8be",
+      "from": "alice",
+      "text": "try the other branch",
+      "mine": true,
+      "at": 1789218769047,
+      "order": 12,
+      "state": "present",
+      "previewUrls": [],
+      "attachments": [],
+      "place": "direct-session",
+      "number": 42
+    },
+    {
       "kind": "standing",
       "source": "1f0d3f2c-8d7a-4b7e-9d0c-3a7d5c1e2b4f",
       "generation": "6c1a9d2e0b4f4a8c9e7d3b5a1c2f4e6d",

@@ -1,14 +1,17 @@
-// Where a room line belongs and what act it performs, as the room states them.
+// Where a line belongs, where a direct prompt was sent, and what act it performs.
 // A line with no place is in the main stream. A thread is named by a word of 32
 // lowercase hex characters, which whoever opens the thread mints.
 
 import { MAX_LINE_ACT_BODY_BYTES } from "../application_data.ts";
 import { subjectLinkShaped } from "./subject.ts";
 
+export const DIRECT_SESSION_PLACE = "direct-session";
+
 /** `unreadable` is a place or act the room stated that this build cannot read.
  * Such a line is never the main stream's, so it carries no word. */
 export type LinePlace =
 	| { readonly kind: "opens" | "in"; readonly word: string }
+	| { readonly kind: typeof DIRECT_SESSION_PLACE }
 	| { readonly kind: "unreadable" };
 
 export const ACT_VERBS = ["stop", "answer", "set"] as const;
@@ -24,12 +27,13 @@ export interface LineAct {
 /** What a thread word is: 32 lowercase hex characters. */
 export const WORD = /^[0-9a-f]{32}$/;
 
-/** The place a room stated as `opens:<word>` or `in:<word>`. No place, which
- * is `null`, `undefined`, or empty, is the main stream and reads as
+/** A room thread place or the marker for a DM sent from an agent session.
+ * No place, which is `null`, `undefined`, or empty, reads as
  * `undefined`. A place that is stated but unreadable is `unreadable`, so the
  * line stays out of the main chat instead of passing for one of its lines. */
 export function readPlace(value: unknown): LinePlace | undefined {
 	if (value == null || value === "") return undefined;
+	if (value === DIRECT_SESSION_PLACE) return { kind: DIRECT_SESSION_PLACE };
 	if (typeof value !== "string") return { kind: "unreadable" };
 	const colon = value.indexOf(":");
 	const kind = value.slice(0, colon);
@@ -38,6 +42,17 @@ export function readPlace(value: unknown): LinePlace | undefined {
 		return { kind: "unreadable" };
 	}
 	return { kind, word };
+}
+
+export function encodePlace(place: LinePlace): string {
+	switch (place.kind) {
+		case "unreadable":
+			return "";
+		case DIRECT_SESSION_PLACE:
+			return DIRECT_SESSION_PLACE;
+		default:
+			return `${place.kind}:${place.word}`;
+	}
 }
 
 /** The act a room stated as `[on, verb, body]`, or `undefined` when the line

@@ -89,9 +89,7 @@ async fn scenario() {
 						reply,
 						attachments,
 						previews,
-						links: _,
-						act: _,
-						number: _,
+						..
 					} => {
 						assert!(previews.is_empty());
 						assert!(reply.is_none());

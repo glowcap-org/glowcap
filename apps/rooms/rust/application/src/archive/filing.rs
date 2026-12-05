@@ -18,7 +18,7 @@ pub const MAX_ENCODED_BYTES: usize = act::MAX_ENCODED_BYTES + 128;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filing {
-	/// The main stream, or the thread a room line belongs to.
+	/// The main stream, a room thread, or the direct session composer.
 	pub place: Place,
 	/// What the line does to a live object.
 	pub act: Option<Box<Act>>,
