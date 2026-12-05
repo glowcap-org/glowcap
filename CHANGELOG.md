@@ -105,7 +105,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
-- A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, or in a thread.
+- A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - `glowcap_tcp_connect` returns `GLOWCAP_ERR_CLOSED` when `glowcap_tcp_netlayer_shutdown` seals the netlayer during the call, as it does after shutdown. Before, that refusal read as `GLOWCAP_ERR_IO`.
 - `glowcap_onion_connect` and `glowcap_onion_listen` return `GLOWCAP_ERR_CLOSED` when `glowcap_onion_netlayer_shutdown` seals the netlayer during the call. The TCP and onion transport providers report a connect or listen on a shut-down netlayer as `GLOWCAP_ERR_CLOSED` too. Before, each read as `GLOWCAP_ERR_IO`, except the TCP provider's listen, which bound a listener anyway.
 - `glowcap_host_session_feed` hands a frame with NULL `bytes` and zero length to the codec, as it does a zero-length frame with a pointer. The codec refuses it `GLOWCAP_ERR_CODEC` and the session aborts. Before, the call refused `GLOWCAP_ERR_NULL_POINTER` and left the session open.
