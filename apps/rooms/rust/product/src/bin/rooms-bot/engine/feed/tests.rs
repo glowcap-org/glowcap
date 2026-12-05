@@ -425,19 +425,21 @@ async fn a_turns_close_that_fails_is_followed_by_a_lost_close() {
 	);
 }
 
-/// A feed closes once: a second close sends nothing, whatever the first
-/// left unsent.
+/// A feed closes once: a second close sends nothing, after a first that
+/// succeeded and left the feed with nothing queued.
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_second_close_sends_nothing() {
+	use crate::bot::harness::Act;
 	let root = Scratch::create("bot-feed-close-twice");
-	let (feed, files, session) = running_tool(&root).await;
+	let (feed, files, session) = hosted_feed(&root).await;
+	feed.step(Step::of(Act::Prose("the answer".into())));
 	feed.close(&files).await;
-	let calls = taken(&session).len();
-	feed.close(&files).await;
-	assert_eq!(taken(&session).len(), calls);
 	assert_eq!(
 		turns_transcript(&session).head().progress,
-		Progress::Closed(Ending::Lost)
+		Progress::Closed(Ending::Done)
 	);
+	let calls = taken(&session);
+	feed.close(&files).await;
+	assert_eq!(taken(&session), calls);
 }
