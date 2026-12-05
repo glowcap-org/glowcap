@@ -35,6 +35,7 @@ const runtime_admission = @import("host_runtime/admission.zig");
 const runtime_actions = @import("host_runtime/actions.zig");
 const runtime_capabilities = @import("host_runtime/capabilities.zig");
 const runtime_carrier = @import("host_runtime/carrier.zig");
+const runtime_clock = @import("host_runtime/clock.zig");
 const runtime_connections = @import("host_runtime/connections.zig");
 const runtime_descriptor_wait = @import("host_runtime/descriptor_wait.zig");
 const runtime_contract = @import("host_runtime/contract.zig");
@@ -420,16 +421,9 @@ pub const HostRuntime = struct {
 
     pub const enterDriver = runtime_shutdown.enterDriver;
 
-    /// Monotonic milliseconds: the turn's one reading inside a turn, and a
-    /// fresh reading outside one.
-    pub fn nowMs(self: *const HostRuntime) i64 {
-        return self.turn_ms orelse net.clock.nowMs(self.io);
-    }
-
-    /// Open a turn, or move a turn past its park, on a fresh reading.
-    pub fn readTurnClock(self: *HostRuntime) void {
-        self.turn_ms = net.clock.nowMs(self.io);
-    }
+    pub const nowMs = runtime_clock.nowMs;
+    pub const readTurnClock = runtime_clock.readTurnClock;
+    pub const budgetDeadline = runtime_clock.budgetDeadline;
     pub const leaveDriver = runtime_shutdown.leaveDriver;
     pub const detachThread = runtime_shutdown.detachThread;
     pub const deferSessionRelease = runtime_shutdown.deferSessionRelease;

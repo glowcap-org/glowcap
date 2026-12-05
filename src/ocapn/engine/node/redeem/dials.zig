@@ -35,6 +35,9 @@ pub const PendingDialView = struct {
     demanded_partner_key: ?crypto.PeerKey = null,
     authenticated_partner_required: bool = false,
     opening_peer: ?PeerHandle = null,
+    /// An application originated or joined this dial, so its routes are the
+    /// application's own opens rather than work a partner's give induced.
+    application_owned: bool = false,
 };
 pub const ExporterCompletion = enum { dialed, selected };
 pub const Failure = union(enum) { retry, waiting, exhausted: BreakCause, stale };
@@ -43,7 +46,7 @@ pub const Waiter = struct {
     give: []u8,
 };
 
-fn demandedPartnerKeyForPath(self: *const Node, staged: plan.Owned, path_index: usize) ?crypto.PeerKey {
+pub fn demandedPartnerKeyForPath(self: *const Node, staged: plan.Owned, path_index: usize) ?crypto.PeerKey {
     if (staged.pathRequiresIdentity(path_index))
         return plan.demandedPartnerKey(staged);
     if (path_index != 0 or staged.source == .id) return null;
@@ -129,6 +132,7 @@ fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime 
         .demanded_partner_key = demandedPartnerKeyForPath(self, entry.plan, route_index),
         .authenticated_partner_required = identity_required,
         .opening_peer = entry.openings.peer(route_index),
+        .application_owned = entry.application_owned,
     };
 }
 
@@ -144,6 +148,18 @@ pub fn pendingDialForOpen(self: *const Node, pending: PendingId, route_index: us
         if (self.peers.contains(peer)) return null;
     }
     return view;
+}
+
+/// Whether `pending` is still the dial that serves its identity. Success,
+/// cancellation, exhaustion, and retirement each drop the identity index
+/// entry, so this turns false at once even while losing routes settle.
+pub fn servesIdentity(self: *const Node, pending: PendingId) bool {
+    const state = &self.redeems.dials;
+    const row = state.pending.getPtr(pending) orelse return false;
+    return switch (row.*) {
+        .dialing => |*dialing| state.by_identity.get(dialing.plan.identity) == pending,
+        .retiring => false,
+    };
 }
 
 /// Commit delivery of one dial effect to an external executor.

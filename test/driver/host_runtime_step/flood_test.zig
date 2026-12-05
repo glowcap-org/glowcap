@@ -5,7 +5,6 @@
 //! Redeem dials a partner's handoffs induce hold at most their share of that
 //! pool, so accepts and the application's own dials still admit beside them.
 
-const BreakCause = @import("glowcap").foundation.break_cause.BreakCause;
 const std = @import("std");
 const wait = @import("../../support/wait.zig");
 const glowcap = @import("glowcap");
@@ -19,6 +18,7 @@ const frame_cap = 8192;
 const slots = 4;
 
 const harness = @import("harness.zig");
+const node_harness = @import("../../engine/node/harness.zig");
 const Treasure = harness.Treasure;
 const DialRecorder = harness.DialRecorder;
 const opts = harness.opts;
@@ -125,6 +125,17 @@ fn stepUntilNoOpens(runtime: *driver.HostRuntime) !void {
     try std.testing.expectEqual(@as(usize, 0), runtime.redeem_dial_admissions);
 }
 
+/// Redeem `locator` as a partner's give does: a signed give on its own held
+/// answer of `recipient`, which stages a redeem dial no application owns.
+fn giveRedeem(runtime: *driver.HostRuntime, recipient: glowcap.ocapn.engine.PeerHandle, position: u64, locator: model.PeerLocator) !void {
+    const node = &runtime.core.node;
+    const uri = try model.uri.writePeer(std.testing.allocator, locator);
+    defer std.testing.allocator.free(uri);
+    var give: [24]u8 = undefined;
+    const bytes = try std.mem.print(&give, "give-{d}", .{position});
+    try node.acceptGive(recipient, try node_harness.holdAnswer(node, recipient, position), bytes, uri);
+}
+
 test "host runtime: redeem dials hold at most their share of the open pool while accepts and application dials still admit" {
     const allocator = std.testing.allocator;
     var threaded = std.Io.Threaded.init(allocator, .{});
@@ -158,25 +169,20 @@ test "host runtime: redeem dials hold at most their share of the open pool while
     const bounded_address = try tcp.parseDesignator(try bounded.localDesignator(&bounded_buf));
     const runtime = bounded.runtime;
 
-    // A sturdyref at a peer this host has never dialed parks under a pending
-    // dial ticket, the same staged redeem dial a partner's give induces.
-    const first = try runtime.core.enlivenCapability(allocator, .{ .peer = silent_locators[0], .swissnum = "treasure" });
-    defer first.deinit();
-    const second = try runtime.core.enlivenCapability(allocator, .{ .peer = silent_locators[1], .swissnum = "treasure" });
-    defer second.deinit();
+    // A partner's gives naming two exporters this host has never dialed stage
+    // two redeem dials, each under its own ticket.
+    const recipient = try runtime.core.node.registerPeer(.{});
+    try giveRedeem(runtime, recipient, 1, silent_locators[0]);
+    try giveRedeem(runtime, recipient, 2, silent_locators[1]);
+    try std.testing.expectEqual(@as(usize, 2), runtime.core.node.pendingDialCount());
     _ = try runtime.stepAny(0);
 
     // One redeem dial holds the share. The other is refused at admission with
-    // three pool slots free, so the share refused it and not the pool.
+    // three pool slots free, so the share refused it and not the pool, and
+    // its single-route ticket retires.
     try std.testing.expectEqual(@as(usize, 1), runtime.redeem_dial_admissions);
     try std.testing.expectEqual(@as(usize, 1), runtime.open_admissions);
-    const first_refused = first.result() == .failed;
-    try std.testing.expect(first_refused != (second.result() == .failed));
-    const refused = if (first_refused) first else second;
-    const held = if (first_refused) second else first;
-    try std.testing.expect(refused.result().failed.kind == .broken);
-    try std.testing.expectEqual(BreakCause.local(.peer_unreachable).withFetch(), refused.result().failed.cause);
-    try std.testing.expectEqualStrings(@errorName(driver.Error.PendingOpenLimitReached), refused.result().failed.message);
+    try std.testing.expectEqual(@as(usize, 1), runtime.core.node.pendingDialCount());
 
     // The application's own dial is not held to the share.
     var recorder = DialRecorder{};
@@ -206,14 +212,13 @@ test "host runtime: redeem dials hold at most their share of the open pool while
 
     // The handshake deadline settles the held dials, and the share comes back.
     try stepUntilNoOpens(runtime);
-    try std.testing.expect(held.result() == .failed);
+    try std.testing.expectEqual(@as(usize, 0), runtime.core.node.pendingDialCount());
     try std.testing.expect(recorder.opened_session == null and recorder.failed_err != null);
 
-    const again = try runtime.core.enlivenCapability(allocator, .{ .peer = silent_locators[3], .swissnum = "treasure" });
-    defer again.deinit();
+    try giveRedeem(runtime, recipient, 3, silent_locators[3]);
     _ = try runtime.stepAny(0);
     try std.testing.expectEqual(@as(usize, 1), runtime.redeem_dial_admissions);
-    try std.testing.expect(again.result() == .pending);
+    try std.testing.expectEqual(@as(usize, 1), runtime.core.node.pendingDialCount());
     try stepUntilNoOpens(runtime);
 
     stop.store(true, .release);
