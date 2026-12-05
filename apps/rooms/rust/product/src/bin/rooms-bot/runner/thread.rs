@@ -496,7 +496,7 @@ pub fn open(
 mod parked;
 mod reported;
 mod turn;
-pub use parked::{Holder, Opening, Parked, Threads, vacated};
+pub use parked::{Parked, Threads, vacated};
 pub use reported::{Reported, Unset, Watch};
 pub use turn::{Hearing, resume};
 

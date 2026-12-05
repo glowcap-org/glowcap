@@ -2,6 +2,7 @@
 //! process, Stop leaves it running, what it reports of itself is kept between
 //! turns, and it ends by its own exit, a deadline, closing, waiting idle past
 //! its bound, or the table's bound.
+use super::parked::Holder;
 use super::*;
 use crate::bot::{
 	harness::{Ask, Asking, Exchanged, FailureKind, Prepare, Skipped},
