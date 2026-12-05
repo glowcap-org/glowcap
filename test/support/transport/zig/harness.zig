@@ -265,9 +265,10 @@ pub fn serveAccepted(server: *driver.Server, done: *std.atomic.Value(bool), comp
     return serveAcceptedParking(server, done, capacity, null);
 }
 
-/// As `serveAccepted`, counting in `parked` each step whose wait ended with
+/// As `serveAccepted`, counting in `parked` each step that returned with
 /// nothing to service, so a test can wait for the serving thread to go quiet
-/// instead of sleeping on a guess.
+/// instead of sleeping on a guess. The count is cumulative: two increments
+/// after a point bound one whole step that began after it.
 pub fn serveAcceptedParking(
     server: *driver.Server,
     done: *std.atomic.Value(bool),
