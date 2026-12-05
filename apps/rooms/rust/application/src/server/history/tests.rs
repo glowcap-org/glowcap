@@ -221,9 +221,19 @@ fn a_line_past_the_ceiling_evicts_until_both_limits_hold() {
 		"the index holds {} lines past its ceiling of {LINES_KEPT_TOTAL}",
 		index.lines()
 	);
-	let mut expected: Vec<String> = (0..quiet).map(|n| format!("quiet{n}")).collect();
-	expected.push("busy0".into());
-	assert_eq!(evicted, expected, "least recently used first, quiet rooms included");
+	assert!(index.rooms() <= ROOMS_KEPT);
+	// Rooms that hold no line cannot relieve the line limit, so they stay.
+	assert_eq!(
+		evicted,
+		vec!["busy0".to_string()],
+		"the least recently used room with rows"
+	);
+	for n in 0..quiet {
+		assert!(
+			index.threads(&format!("quiet{n}")).is_open(ThreadWord::from_bits(n)),
+			"quiet{n} keeps its thread"
+		);
+	}
 }
 
 #[test]

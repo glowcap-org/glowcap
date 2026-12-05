@@ -428,14 +428,21 @@ impl Index {
 		self.lines
 	}
 	/// Let rooms go whole, the one whose last line is oldest first, until both
-	/// server limits hold. A room with no rows sorts oldest and frees no line,
-	/// so one eviction may not be enough.
+	/// server limits hold. Past the room limit any room relieves it, and a
+	/// room with no rows sorts oldest. Past only the line limit, only a room
+	/// that holds a row relieves it.
 	fn evict_past_limits(&mut self) -> Vec<String> {
 		let mut evicted = Vec::new();
-		// Each pass removes one room, and with no rooms both limits hold, so
-		// the loop ends within as many passes as the index holds rooms.
-		while self.rooms.len() > ROOMS_KEPT || self.lines > LINES_KEPT_TOTAL {
-			let Some(oldest) = self.rooms.values().min_by(|a, b| {
+		// A pass for the room limit removes a room, and a pass for the line
+		// limit removes at least one line, because lines over the limit means
+		// some room holds a row. So the loop ends.
+		loop {
+			let any_room = self.rooms.len() > ROOMS_KEPT;
+			if !any_room && self.lines <= LINES_KEPT_TOTAL {
+				break;
+			}
+			let relieving = self.rooms.values().filter(|room| any_room || !room.rows.is_empty());
+			let Some(oldest) = relieving.min_by(|a, b| {
 				let (a_at, b_at) = (
 					a.rows.last().map_or(0, |row| row.line.at),
 					b.rows.last().map_or(0, |row| row.line.at),

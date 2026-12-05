@@ -126,7 +126,7 @@ Releases before 0.1.7 are in the
 - A Rooms server with history on starts after keeping its widest lines. Before, a history directory full of the longest lines of escaped characters could pass the size the server checks at startup, and the server then refused to start.
 - A Rooms server that cannot restore a room's history file names that file and says to move only it aside. The room starts over and its line numbers continue above every earlier line. Before, the message named the room and no remedy.
 - **Forget room** on the Rooms Operations page removes the kept messages of a room that only history still holds, such as one a factory reset left. Before, it answered that the server owns no such room, and a private room's old messages came back when its creator reopened it.
-- A Rooms server with history on keeps at most 4,096 lines across all rooms, as documented. Before, rooms kept only for an open thread or a withdrawn line's number could let it keep more.
+- A Rooms server with history on keeps at most 4,096 lines across all rooms, as documented, and no longer lets go of a room kept only for an open thread to make space for lines. Before, such rooms could let it keep more lines, and were the first to lose their threads.
 - **Forget room** also reaches a room only its kept history file remembers while the server runs with history off.
 - A Rooms server with history on keeps the lines of a room whose name is long in multi-byte characters. Before, the first line in such a room stopped the server with "File name too long".
 
