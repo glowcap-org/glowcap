@@ -20,6 +20,9 @@ typedef struct {
 typedef struct {
     BytePipe *pipe;
     GlowcapHostSession *session;
+    uint64_t dial_ticket;
+    size_t dial_route;
+    int dial_seen;
 } FlushCtx;
 
 static int fail(const char *what) {
@@ -83,17 +86,39 @@ static int32_t on_flush(void *ctx, GlowcapHost *host,
     return GLOWCAP_OK;
 }
 
-static int drain_actions(GlowcapHost *host, BytePipe *pipe, GlowcapHostSession *session) {
-    FlushCtx ctx = { .pipe = pipe, .session = session };
+/* Answer a DIAL action by minting its session from the pending dial. Only a
+   drain that has no session yet accepts one: the other scenes refuse it. */
+static int32_t on_dial(void *ctx, GlowcapHost *host,
+    const GlowcapHostAction *action, uint32_t *out_progressed) {
+    FlushCtx *f = (FlushCtx *)ctx;
+    if (f->session != NULL || f->dial_seen) {
+        return refuse_unexpected(ctx, host, action, out_progressed);
+    }
+    f->dial_ticket = action->ticket;
+    f->dial_route = action->route_index;
+    f->dial_seen = 1;
+    if (out_progressed) {
+        *out_progressed = 1;
+    }
+    return glowcap_host_session_open_pending_dial(
+        host, action->ticket, action->route_index, &f->session);
+}
+
+static int drain_with(GlowcapHost *host, FlushCtx *ctx) {
     GlowcapHostPumpHooks hooks = {
-        .ctx = &ctx,
+        .ctx = ctx,
         .flush = on_flush,
         .close = refuse_unexpected,
         .need_gift_id = refuse_unexpected,
         .complete = refuse_unexpected,
-        .dial = refuse_unexpected,
+        .dial = on_dial,
     };
     return glowcap_host_pump_drain(host, &hooks, NULL, NULL);
+}
+
+static int drain_actions(GlowcapHost *host, BytePipe *pipe, GlowcapHostSession *session) {
+    FlushCtx ctx = { .pipe = pipe, .session = session };
+    return drain_with(host, &ctx);
 }
 
 static int feed_pipe(GlowcapHostSession *to, BytePipe *pipe) {
@@ -391,10 +416,64 @@ done:
     return status;
 }
 
+/* A DIAL action answered through glowcap_host_session_open_pending_dial: the
+   embedder opens its channel for the pending route, mints the session for that
+   exact ticket, drives its handshake, then reports glowcap_host_dialed. */
+static int scene_pending_dial(void) {
+    GlowcapHost *client = new_host(0xd1, GLOWCAP_DEFAULT_FRAME_CAP);
+    GlowcapHost *server = new_host(0xd2, GLOWCAP_DEFAULT_FRAME_CAP);
+    GlowcapHostSession *accepted = NULL;
+    BytePipe ab = {0};
+    BytePipe ba = {0};
+    FlushCtx dial = { .pipe = &ab };
+    uint64_t vow = 0;
+    uint8_t adopted = 0;
+    int status = 1;
+
+    if (!client || !server || set_tcp_locator(server, "127.0.0.1:12") != GLOWCAP_OK
+        || open_accepted(server, "tcp", &accepted) != GLOWCAP_OK) {
+        (void)fail("pending dial setup");
+        goto done;
+    }
+    const char sturdyref[] = "ocapn://127.0.0.1%3A12.tcp/s/Z3JlZXRlcg";
+    if (glowcap_host_enliven(client, (const uint8_t *)sturdyref, sizeof sturdyref - 1, &vow) != GLOWCAP_OK) {
+        (void)fail("enliven");
+        goto done;
+    }
+    for (int round = 0; round < 64 && !(dial.session && glowcap_host_session_is_open(dial.session)); round++) {
+        if (drain_with(client, &dial) != GLOWCAP_OK || drain_actions(server, &ba, accepted) != GLOWCAP_OK
+            || (dial.session && feed_pipe(accepted, &ab) != GLOWCAP_OK)
+            || (dial.session && feed_pipe(dial.session, &ba) != GLOWCAP_OK)) {
+            (void)fail("pending dial shuttle");
+            goto done;
+        }
+    }
+    if (!dial.dial_seen || !dial.session || !glowcap_host_session_is_open(dial.session)
+        || glowcap_host_dialed(client, dial.dial_ticket, dial.dial_route, dial.session, &adopted) != GLOWCAP_OK
+        || !adopted) {
+        (void)fail("pending dial did not open and report");
+        goto done;
+    }
+    printf("host_embedder_pump: open_pending_dial answered a DIAL action\n");
+    status = 0;
+
+done:
+    if (release_session(&dial.session) != GLOWCAP_OK || release_session(&accepted) != GLOWCAP_OK) {
+        (void)fail("session_release");
+        status = 1;
+    }
+    if (release_host(&client) != GLOWCAP_OK || release_host(&server) != GLOWCAP_OK) {
+        (void)fail("host_release");
+        status = 1;
+    }
+    return status;
+}
+
 int main(void) {
     if (scene_handshake() != 0) return 1;
     if (scene_refusal() != 0) return 1;
     if (scene_transport_closed() != 0) return 1;
+    if (scene_pending_dial() != 0) return 1;
     printf("host_embedder_pump: embedder choreography OK\n");
     return 0;
 }
