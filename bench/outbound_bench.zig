@@ -21,6 +21,12 @@
 //! local actor, then driven. The owned message through the same Port is the
 //! calibration, so the views row reads against what the queue copy costs alone.
 //!
+//! Scenario (d) is a settled listener on a full sturdyref cache: an inbound
+//! `op:listen` on a live export fires at once, and its listener import leaves
+//! through the session's own `op:gc-exports`. Retiring that import sweeps the
+//! session's sturdyref cache, here held at its cap by rows naming other live
+//! imports, so the row reads what one settled listener costs at the cap.
+//!
 //! Run `zig build bench-outbound` (use `-Doptimize=fast` for absolute
 //! figures) to measure and write the report under `zig-out/bench-reports/`.
 //! The `--smoke` argument runs tiny counts and skips the report write. The
@@ -38,6 +44,8 @@ const profile = @import("support/profile.zig");
 const engine = glowcap.ocapn.engine;
 const model = glowcap.ocapn.model;
 const actors = glowcap.actors;
+const codec = glowcap.ocapn.codec;
+const session = glowcap.ocapn.session;
 
 /// The same representative outbound call `bench-codec` encodes: a method
 /// invocation on an imported object with a small mixed-type argument list, so
@@ -252,6 +260,68 @@ fn measureLocalDelivery(io: std.Io, allocator: std.mem.Allocator, iters: usize) 
     return .{ .iters = iters, .views_ns = views_ns, .owned_ns = owned_ns };
 }
 
+const ListenerMeasurement = struct {
+    iters: usize,
+    cache_rows: usize,
+    /// One inbound `op:listen` received, fired, and released, ns per listener.
+    ns_per_listener: f64,
+};
+
+const listener_export: u64 = 7;
+const listener_import: u64 = 9;
+const cached_import_base: u64 = 1_000;
+
+/// Scenario (d): `iters` settled listeners on a live export, with the
+/// session's sturdyref cache holding `cache_rows` rows that name live imports.
+fn measureListenerSettle(io: std.Io, allocator: std.mem.Allocator, iters: usize, cache_rows: usize, phase: [*:0]const u8) !ListenerMeasurement {
+    var peer = engine.Peer.initWithSession(allocator, session.Session.initWith(allocator, .{ .captp_version = .next }));
+    defer peer.deinit();
+    try peer.exportObject(listener_export);
+    for (0..cache_rows) |i| {
+        const position = cached_import_base + i;
+        try peer.importObject(position);
+        var swissnum: [24]u8 = undefined;
+        try peer.session_state.cacheSturdyrefEnlivenment(try std.mem.print(&swissnum, "swissnum-{d}", .{i}), .object(position));
+    }
+    var listen = try codec.syrup.encodeMessageForProfile(allocator, .next, .{ .listen = .{
+        .target = .{ .far = model.FarRef.object(listener_export) },
+        .listener = .{ .near = model.NearRef.object(listener_import) },
+        .mode = .settling_only,
+    } });
+    defer listen.deinit();
+
+    for (0..64) |_| _ = try settleOneListener(&peer, listen.view());
+    var frames: usize = 0;
+    profile.begin();
+    const start = nowNs(io);
+    for (0..iters) |_| frames += try settleOneListener(&peer, listen.view());
+    profile.end(phase);
+    const ns = @as(f64, @floatFromInt(elapsed(start, nowNs(io)))) / @as(f64, @floatFromInt(iters));
+
+    // Each listener left its fire and its release, and the cache stayed full.
+    if (frames != 2 * iters) return error.ListenerNotSettled;
+    if (peer.session_state.hasImport(.from(listener_import))) return error.ListenerImportHeld;
+    if (peer.session_state.sturdyref_cache.items.len != cache_rows) return error.SturdyrefCacheChanged;
+    return .{ .iters = iters, .cache_rows = cache_rows, .ns_per_listener = ns };
+}
+
+/// Receive one listen, drain its event, and take the frames it leaves.
+fn settleOneListener(peer: *engine.Peer, listen: glowcap.foundation.FrameView) !usize {
+    try peer.recvBorrowed(listen);
+    while (peer.pollEvent()) |event_in| {
+        var event = event_in;
+        event.deinit();
+    }
+    while ((try peer.step()) != .idle) {}
+    var frames: usize = 0;
+    while (peer.takeOutbound()) |frame_in| {
+        var frame = frame_in;
+        frame.deinit();
+        frames += 1;
+    }
+    return frames;
+}
+
 const StormMeasurement = struct {
     q: usize,
     /// Median ns for the whole release wave (one `op:gc-answers` send + step).
@@ -352,6 +422,13 @@ pub fn main(init: std.process.Init) !void {
         .{ local.iters, local.views_ns, local.owned_ns, @tagName(builtin.optimize) },
     );
 
+    const cache_cap = (session.SessionLimits{}).max_sturdyref_cache_entries;
+    const listener = try measureListenerSettle(io, allocator, if (smoke) 500 else 50_000, cache_cap, "listener-settle-full-cache");
+    std.debug.print(
+        "outbound_listener_settle_full_cache iters={d} cache_rows={d} ns_per_listener={d:.1} mode={s}\n",
+        .{ listener.iters, listener.cache_rows, listener.ns_per_listener, @tagName(builtin.optimize) },
+    );
+
     var storms: [3]StormMeasurement = undefined;
     var count: usize = 0;
     for (storm_qs) |q| {
@@ -366,11 +443,11 @@ pub fn main(init: std.process.Init) !void {
 
     if (smoke) return;
 
-    try writeReport(allocator, io, send, local, storms[0..count]);
+    try writeReport(allocator, io, send, local, listener, storms[0..count]);
     std.debug.print("outbound report written to zig-out/bench-reports/outbound.md\n", .{});
 }
 
-fn writeReport(gpa: std.mem.Allocator, io: std.Io, send: SendMeasurement, local: LocalMeasurement, storms: []const StormMeasurement) !void {
+fn writeReport(gpa: std.mem.Allocator, io: std.Io, send: SendMeasurement, local: LocalMeasurement, listener: ListenerMeasurement, storms: []const StormMeasurement) !void {
     var b: std.ArrayList(u8) = .empty;
     defer b.deinit(gpa);
 
@@ -400,6 +477,16 @@ fn writeReport(gpa: std.mem.Allocator, io: std.Io, send: SendMeasurement, local:
         \\| ---: | ---: | ---: |
         \\| {d} | {d:.1} | {d:.1} |
         \\
+        \\## A settled listener on a full sturdyref cache
+        \\
+        \\An inbound `op:listen` on a live export fires, and its listener import
+        \\leaves through the session's `op:gc-exports`, sweeping a sturdyref
+        \\cache held at its cap by rows naming other live imports.
+        \\
+        \\| iters | cache rows | ns/listener |
+        \\| ---: | ---: | ---: |
+        \\| {d} | {d} | {d:.1} |
+        \\
         \\## GC release storm (`op:gc-answers` over Q open answers)
         \\
         \\Q answered delivers opened, then one `op:gc-answers` releasing all Q,
@@ -411,7 +498,7 @@ fn writeReport(gpa: std.mem.Allocator, io: std.Io, send: SendMeasurement, local:
         \\| Q | wave (ns) | ns/answer |
         \\| ---: | ---: | ---: |
         \\
-    , .{ @tagName(builtin.optimize), send.iters, send.total_ns, send.clone_ns, send.total_ns - send.clone_ns, local.iters, local.views_ns, local.owned_ns });
+    , .{ @tagName(builtin.optimize), send.iters, send.total_ns, send.clone_ns, send.total_ns - send.clone_ns, local.iters, local.views_ns, local.owned_ns, listener.iters, listener.cache_rows, listener.ns_per_listener });
     for (storms) |m| {
         try b.print(gpa, "| {d} | {d} | {d:.1} |\n", .{ m.q, m.wave_ns, m.ns_per_answer });
     }
