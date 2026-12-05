@@ -28,6 +28,9 @@ const TURN_BYTES: usize = JSON_COST * MAX_WORD_BYTES + FRAME_BYTES;
 /// The most bytes one send of a bot takes: a whole snapshot with every turn
 /// listed. A change is one part of it, which is less.
 const MAX_SENT_BYTES: usize = JSON_COST * MAX_TITLE_BYTES + MAX_TURNS * TURN_BYTES + 3 * FRAME_BYTES;
+/// The most bytes one change takes: one turn, which every other change fits
+/// within.
+const MAX_CHANGE_BYTES: usize = TURN_BYTES + FRAME_BYTES;
 
 /// Why a bot refuses a change or a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +187,7 @@ impl Bot {
 impl Live for Bot {
 	const KIND: &'static str = KIND;
 	const MAX_SENT_BYTES: usize = MAX_SENT_BYTES;
+	const MAX_CHANGE_BYTES: usize = MAX_CHANGE_BYTES;
 	type Change = Change;
 	type Refusal = Refusal;
 

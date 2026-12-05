@@ -204,7 +204,7 @@ fn providerStartConnect(
         attempts.Dial.retire,
     ) catch |err| {
         attempt.destroy();
-        return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
+        return c.transport_provider.failProvider(out_failure, c.taskStartCode(err), err);
     };
     slot.* = attempt;
     fd_slot.* = attempt.completion.readinessFd();
@@ -311,7 +311,7 @@ fn providerListen(
         attempts.Listen.retire,
     ) catch |err| {
         attempt.destroy();
-        return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
+        return c.transport_provider.failProvider(out_failure, c.taskStartCode(err), err);
     };
     slot.* = .{
         .state = c.GLOWCAP_LISTEN_PENDING,

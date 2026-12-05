@@ -152,7 +152,8 @@ int32_t glowcap_onion_netlayer_release(GlowcapOnionNetlayer *netlayer, uint8_t *
    max_frame_bytes. `service_id` is the bare GLOWCAP_ONION_SERVICE_ID_LEN-character designator, borrowed.
    GLOWCAP_ERR_INVALID_ARGUMENT for a designator that is not a well-formed version
    3 address, which is refused before any socket opens, and for a bad codec or a
-   zero frame cap. GLOWCAP_ERR_IO when Tor is not reachable or could not reach the
+   zero frame cap. GLOWCAP_ERR_CLOSED once glowcap_onion_netlayer_shutdown has
+   run. GLOWCAP_ERR_IO when Tor is not reachable or could not reach the
    service. Blocking: a circuit takes seconds. Release with
    glowcap_onion_conn_release.
 
@@ -168,7 +169,8 @@ int32_t glowcap_onion_connect(GlowcapOnionNetlayer *netlayer, const uint8_t *ser
    pass them back as GlowcapOnionConfig.service_key for a durable onion address.
    The service output pairs are optional; a NULL buffer with a non-NULL length
    queries the length. Requires a configured control endpoint:
-   GLOWCAP_ERR_INVALID_ARGUMENT without one. Blocking. Release with
+   GLOWCAP_ERR_INVALID_ARGUMENT without one. GLOWCAP_ERR_CLOSED once
+   glowcap_onion_netlayer_shutdown has run. Blocking. Release with
    glowcap_onion_listener_release, which also withdraws the service.
 
    out_error/out_error_len optionally capture this call's diagnostic before an

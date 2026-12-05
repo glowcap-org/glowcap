@@ -211,6 +211,7 @@ pub const GLOWCAP_ERR_BUFFER_TOO_SMALL = result.GLOWCAP_ERR_BUFFER_TOO_SMALL;
 pub const GLOWCAP_ERR_TIMEOUT = result.GLOWCAP_ERR_TIMEOUT;
 pub const locatorAdapterErrorCode = result.locatorAdapterErrorCode;
 pub const netlayerFailureCode = result.netlayerFailureCode;
+pub const taskStartCode = result.taskStartCode;
 pub const isStableFailureResult = result.isStableFailureResult;
 pub const hasValidFailureCauses = result.hasValidFailureCauses;
 
@@ -273,6 +274,7 @@ pub const lastErrorCauseFor = last_error.causeFor;
 pub const attachLastErrorCause = last_error.attachCause;
 pub const setLastErrorChain = last_error.setChain;
 pub const failInternal = last_error.failInternal;
+pub const failTaskStart = last_error.failTaskStart;
 pub const failIo = last_error.failIo;
 pub const lastErrorRead = last_error.read;
 pub const lastErrorCause = last_error.readCause;

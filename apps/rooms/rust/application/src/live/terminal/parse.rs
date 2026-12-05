@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// and drops the rest.
 pub(super) const MAX_PARAMS: usize = 16;
 /// The largest number a sequence carries. A longer run of digits stays here.
-const MAX_PARAM: u16 = 9999;
+pub(super) const MAX_PARAM: u16 = 9999;
 
 /// The character shown for bytes that are not one.
 const DAMAGED: char = '\u{fffd}';

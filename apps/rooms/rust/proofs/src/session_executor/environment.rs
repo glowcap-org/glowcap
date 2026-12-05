@@ -51,6 +51,9 @@ pub(super) struct Platform {
 	/// advances it when the operation under observation reaches the room.
 	pub clock_ms: Rc<RefCell<Option<tokio::sync::watch::Sender<u64>>>>,
 	pub fail_wall: Rc<Cell<bool>>,
+	/// How far the monotonic clock reads past real time, so a scenario
+	/// passes a bound without waiting it out. It only grows.
+	pub ahead_ms: Rc<Cell<u64>>,
 	pub tasks: Rc<RefCell<Vec<tokio::task::AbortHandle>>>,
 }
 /// Suspension waits for a state change. Self-waking microtasks can prevent a
@@ -94,13 +97,10 @@ impl rooms_glowcap::client::Tasks for Platform {
 impl Deadline for Platform {
 	fn monotonic_millis(&self) -> u64 {
 		#[cfg(not(target_arch = "wasm32"))]
-		{
-			rooms_platform::HostPlatform.monotonic_millis()
-		}
+		let now = rooms_platform::HostPlatform.monotonic_millis();
 		#[cfg(target_arch = "wasm32")]
-		{
-			rooms_browser::platform::Platform::new().unwrap().monotonic_millis()
-		}
+		let now = rooms_browser::platform::Platform::new().unwrap().monotonic_millis();
+		now + self.ahead_ms.get()
 	}
 	async fn within<T>(&self, ms: u64, work: impl core::future::Future<Output = T>) -> Option<T> {
 		let targeted = self
