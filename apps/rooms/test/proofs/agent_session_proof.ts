@@ -334,11 +334,14 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 
 			await cold.keyboard.press("Escape");
 			await coldDialog.waitFor({ state: "hidden" });
-			await openDmTo(cold, "scout");
-			await say(cold, "steps:starting from a direct conversation");
-			await cold.getByText("starting from a direct conversation", { exact: true }).waitFor();
-			await coldChip.press("Enter");
-			const directDialog = cold.getByRole("dialog", { name: "scout", exact: true });
+			await reader.keyboard.press("Escape");
+			if (await sessionDialog.isVisible()) await reader.keyboard.press("Escape");
+			await sessionDialog.waitFor({ state: "hidden" });
+			await openDmTo(reader, "scout");
+			await say(reader, "steps:starting from a direct conversation");
+			await reader.getByText("starting from a direct conversation", { exact: true }).waitFor();
+			await chip.press("Enter");
+			const directDialog = reader.getByRole("dialog", { name: "scout", exact: true });
 			const directComposer = directDialog.getByRole("combobox");
 			await directComposer.waitFor();
 			await directDialog.getByRole("button", {
@@ -355,20 +358,20 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 			await directComposer.fill("ask-color:");
 			await directComposer.press("Enter");
 			await directDialog.getByRole("button", { name: /ask-color:.*opens the full record/i }).click();
-			const directAnswer = cold.getByRole("button", { name: "red", exact: true });
+			const directAnswer = reader.getByRole("button", { name: "red", exact: true });
 			await directAnswer.waitFor();
-			await cold.reload();
-			await cold.getByRole("button", { name: /scout.*opens the full record to answer/i }).click();
+			await reader.reload();
+			await reader.getByRole("button", { name: /scout.*opens the full record to answer/i }).click();
 			await directAnswer.click();
-			await cold.getByText("accept red", { exact: true }).last().waitFor();
-			await cold.keyboard.press("Escape");
-			await coldChip.press("Enter");
+			await reader.getByText("accept red", { exact: true }).last().waitFor();
+			await reader.keyboard.press("Escape");
+			await chip.press("Enter");
 			await directDialog.getByText("Asked in your conversation", { exact: true }).waitFor();
-			await directDialog.getByText("Asked in this session", { exact: true }).waitFor();
-			await cold.keyboard.press("Escape");
+			await directDialog.getByText("Asked in this session", { exact: true }).nth(1).waitFor();
+			await reader.keyboard.press("Escape");
 			await directDialog.waitFor({ state: "hidden" });
-			await confirmTitleLeave(cold);
-			await cold.locator('#dmList .dm-open:has-text("scout")').waitFor({ state: "detached" });
+			await confirmTitleLeave(reader);
+			await reader.locator('#dmList .dm-open:has-text("scout")').waitFor({ state: "detached" });
 
 			console.log("Agent sessions open in a room and a direct conversation. The room session answers and stops.");
 		}
