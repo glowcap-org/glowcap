@@ -57,16 +57,21 @@ impl Setup {
 		}
 	}
 
-	/// Why the session did not open. A failed resume is a crash that names
-	/// nothing the agent did, which is how the turn learns to try once with a
-	/// new session.
-	pub(super) fn not_opened(&self, refusal: Refusal) -> (FailureKind, String) {
+	/// Why the session did not open. A resume the adapter answers as a missing
+	/// session (`-32002`) is a crash that names nothing the agent did, which
+	/// is how the turn learns to try once with a new session. Any other
+	/// refusal leaves the stored session as the one to resume next time.
+	pub(super) fn not_opened(&self, refusal: Refusal, out: &mut Exchanged) -> (FailureKind, String) {
 		match &self.resume {
-			Some(session) if refusal.code != rpc::AUTH_REQUIRED => (
+			Some(session) if refusal.code == rpc::RESOURCE_NOT_FOUND => (
 				FailureKind::Crash,
 				format!("resuming session {session} failed: {}", refusal.message),
 			),
-			_ => (refusal_kind(&refusal), refusal.message),
+			Some(session) => {
+				out.signals.push(Signal::Session(session.clone()));
+				(refusal_kind(&refusal), refusal.message)
+			}
+			None => (refusal_kind(&refusal), refusal.message),
 		}
 	}
 }

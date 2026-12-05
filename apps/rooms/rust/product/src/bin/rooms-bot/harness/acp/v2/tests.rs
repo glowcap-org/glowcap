@@ -231,6 +231,35 @@ fn a_stored_session_is_resumed_without_replay_and_a_failed_resume_names_nothing_
 }
 
 #[test]
+fn only_a_missing_session_refuses_a_resume_as_a_crash_and_any_other_refusal_keeps_the_session() {
+	let (mut run, _) = Run::open(Setup {
+		resume: Some(OLD.into()),
+		..setup()
+	});
+	run.respond(0, initialized(false));
+	let (signals, _) = run.refuse(1, -32603, "pi did not start");
+	assert_eq!(
+		signals,
+		[
+			Signal::Session(OLD.into()),
+			Signal::Failure(FailureKind::Crash, "pi did not start".into())
+		],
+		"the stored session is still the one to resume"
+	);
+
+	let (mut run, _) = Run::open(Setup {
+		resume: Some(OLD.into()),
+		..setup()
+	});
+	run.respond(0, initialized(false));
+	let (signals, _) = run.refuse(1, -32002, "no such session");
+	assert!(
+		matches!(signals.as_slice(), [Signal::Failure(FailureKind::Crash, detail)] if detail.starts_with("resuming session")),
+		"a missing session names no session to keep: {signals:?}"
+	);
+}
+
+#[test]
 fn a_resume_that_reports_unknown_keeps_the_session_idle() {
 	let (mut run, _) = Run::open(Setup {
 		resume: Some(OLD.into()),

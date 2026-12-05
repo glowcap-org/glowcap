@@ -264,8 +264,31 @@ fn a_refused_resume_starts_a_new_session_and_a_crash_or_a_sign_in_fails_the_turn
 		"{refusal}"
 	);
 	rig.wait_for_cursor(4);
+
+	// An adapter that cannot start its agent says nothing about the stored
+	// session. The crash ends the live process, the second try's resume is
+	// refused, and the next turn resumes the same session again.
+	let kept = self::session(&rig, "c1");
+	let tried = read(workdir.join("runs.log")).lines().count();
+	std::fs::write(workdir.join("refuse-resume"), "-32603").unwrap();
+	rig.direct(5, "c1", "crash");
+	let sent = rig.wait_for_replies(5);
+	assert_eq!(
+		sent[4]["text"],
+		format!(
+			"{}: the agent stopped unexpectedly, after 2 tries.",
+			words::COULD_NOT_ANSWER
+		)
+	);
+	rig.wait_for_cursor(5);
+	assert_eq!(read(workdir.join("runs.log")).lines().count(), tried + 1);
+	std::fs::remove_file(workdir.join("refuse-resume")).unwrap();
+	rig.direct(6, "c1", "reply:back");
+	assert_eq!(rig.wait_for_replies(6)[5]["text"], "back");
+	rig.wait_for_cursor(6);
+	assert_eq!(read(workdir.join("opened.txt")), format!("resume {kept}"));
 	assert!(bot.stop().success(), "the bot exited with a failure");
-	assert_eq!(rig.sent().len(), 4, "a trigger was answered more than once");
+	assert_eq!(rig.sent().len(), 6, "a trigger was answered more than once");
 }
 
 #[test]

@@ -138,7 +138,7 @@ impl Client {
 		let opened = match outcome {
 			Ok(opened) => opened,
 			Err(refusal) => {
-				let (kind, detail) = self.setup.not_opened(refusal);
+				let (kind, detail) = self.setup.not_opened(refusal, out);
 				return self.fail(kind, detail, out);
 			}
 		};
