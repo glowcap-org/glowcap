@@ -485,7 +485,7 @@ async fn an_evicted_thread_holds_its_stem_until_it_closes() {
 async fn told(live: &Live, count: usize) {
 	let started = Instant::now();
 	while live.events.len() < count {
-		assert!(started.elapsed() < Duration::from_secs(2), "the thread told too little");
+		assert!(started.elapsed() < LONG, "the thread told too little");
 		tokio::time::sleep(Duration::from_millis(10)).await;
 	}
 }
@@ -575,7 +575,7 @@ async fn a_request_made_between_turns_is_declined() {
 	let started = Instant::now();
 	while std::fs::read_to_string(&answers).map_or(true, |answers| !answers.contains("declined")) {
 		assert!(
-			started.elapsed() < Duration::from_secs(2),
+			started.elapsed() < LONG,
 			"the request made between turns was never declined"
 		);
 		tokio::time::sleep(Duration::from_millis(10)).await;
