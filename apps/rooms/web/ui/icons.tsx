@@ -201,6 +201,25 @@ const paths = {
 			<path d="M3.5 8.5h17M7 12l2 2-2 2M12 16h4" />
 		</>
 	),
+	// A time that comes round: a face and two hands, for work a schedule began.
+	clock: (
+		<>
+			<circle cx="12" cy="12" r="8.5" />
+			<path d="M12 7.5V12l3 2" />
+		</>
+	),
+	// One command run in a shell: the prompt and the cursor after it, with no
+	// window around them, so it reads apart from the session's whole surface.
+	prompt: <path d="M5 7l5 5-5 5M12.5 17.5h6.5" />,
+	// Work as the steps it took: a mark for each on a rail, and its line beside it.
+	steps: (
+		<>
+			<circle cx="5.5" cy="6" r="1.6" />
+			<circle cx="5.5" cy="12" r="1.6" />
+			<circle cx="5.5" cy="18" r="1.6" />
+			<path d="M5.5 7.6v2.8M5.5 13.6v2.8M10 6h9.5M10 12h9.5M10 18h6" />
+		</>
+	),
 	// A funnel, for the rail's filter: a wide mouth narrowing to a spout, which
 	// is the one glyph that says "less of this" rather than "find one of these".
 	// A magnifier would promise a search across everything, and the rail's

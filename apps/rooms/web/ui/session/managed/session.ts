@@ -1,7 +1,8 @@
 // One production viewer over explicit managed use: the accepted snapshot, the
 // observation that keeps it current, and directory registration. Rust owns
 // memberships, persistent authority, retained effect execution and physical
-// storage. The link to a session elsewhere is `SessionLink`'s.
+// storage. The link to a session elsewhere is `SessionLink`'s, and who hears
+// of each change is `Changes`'s.
 import { invariant } from "../../../../lib/invariant.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import type {
@@ -18,6 +19,7 @@ import { SessionLink } from "./session_link.ts";
 import type { ManagedOperation } from "./operation.ts";
 import { ManagedReads } from "./reads.ts";
 import { ManagedEffects } from "./effects.ts";
+import { Changes } from "./changes.ts";
 import { Committed } from "./committed.ts";
 import type { ReleaseEnd } from "./release.ts";
 import { directoryRegistration } from "./workspace_readiness.ts";
@@ -29,6 +31,7 @@ import type { DialedLink } from "./relink.ts";
 import { ManagedDrafts } from "./drafts.ts";
 import { ManagedOpenings } from "./openings.ts";
 import { ManagedNavigation } from "./navigation.ts";
+import { ManagedFollowing } from "./following.ts";
 import { ManagedTyping } from "./typing.ts";
 import { ManagedSelection } from "./selection.ts";
 import { indexAcceptedConversations } from "./conversation_lookup.ts";
@@ -71,11 +74,11 @@ export class ManagedRoomsSession {
 	readonly navigation: ManagedNavigation;
 	readonly openings: ManagedOpenings;
 	readonly typing: ManagedTyping;
+	readonly following: ManagedFollowing;
 	readonly selection: ManagedSelection;
 	readonly #custody: RoomsManagedWorkspace;
 	readonly #inFlight = new TrackedJobs();
-	readonly #listeners = new Set<() => void>();
-	readonly #waiters = new Set<() => void>();
+	readonly #changes = new Changes(() => this.#stopped, (error) => this.#report(text.presentation, error));
 	/** Observation loops of replaced links, which end on their own once their
 	 * calls fail. */
 	readonly #replaced = new TrackedJobs();
@@ -90,7 +93,6 @@ export class ManagedRoomsSession {
 	#closing: Promise<void> | null = null;
 	#presentation: (() => Promise<void>) | null = null;
 	#stopped = false;
-	#change = 0;
 	#observationFailure: unknown = null;
 	#retryObservation = 0;
 	#retryingUpdates = false;
@@ -119,7 +121,7 @@ export class ManagedRoomsSession {
 				workspace: () => this.#workspace,
 				observation: () => this.#observation,
 				stopped: () => this.#stopped,
-				changed: () => this.#changed(),
+				changed: () => this.#changes.changed(),
 				install: (dialed, live) => this.#install(dialed, live),
 				report,
 				track: (job) => void this.#inFlight.track(job),
@@ -141,24 +143,25 @@ export class ManagedRoomsSession {
 			clock,
 			stopped: () => this.#stopped,
 			observationFailure: () => this.#observationFailure,
-			change: () => this.#change,
-			changed: () => this.#changed(),
-			wait: (change, signal) => this.#wait(change, signal),
+			change: () => this.#changes.count,
+			changed: () => this.#changes.changed(),
+			wait: (change, signal) => this.#changes.wait(change, signal),
 			report,
 		});
 		this.actions = new ManagedActions(this, this.#port);
 		this.drafts = new ManagedDrafts(this);
 		this.navigation = new ManagedNavigation(
 			this,
-			() => this.#changed(),
+			() => this.#changes.changed(),
 			(error) => report("conversation selection", error),
 		);
 		this.openings = new ManagedOpenings(
 			this,
-			() => this.#changed(),
+			() => this.#changes.changed(),
 			(error) => report("conversation opening", error),
 		);
 		this.typing = new ManagedTyping(this, this.#port);
+		this.following = new ManagedFollowing(this.#port, () => this.permits("interactWorkspace"));
 		this.selection = new ManagedSelection(application, custody, (task) => this.#inFlight.track(task));
 		this.#report = report;
 		this.#activity = new ManagedActivityReading({
@@ -167,9 +170,9 @@ export class ManagedRoomsSession {
 			overStamped: (stamp, call) => this.#port.overStamped(stamp, call),
 			permits: (permission) => this.permits(permission),
 			stopped: () => this.#stopped,
-			change: () => this.#change,
-			wait: (change) => this.#wait(change),
-			changed: () => this.#changed(),
+			change: () => this.#changes.count,
+			wait: (change) => this.#changes.wait(change),
+			changed: () => this.#changes.changed(),
 			answered: () => this.#retryingUpdates = false,
 			failed: (source, error) => this.#failed(source, error),
 		});
@@ -205,8 +208,9 @@ export class ManagedRoomsSession {
 			workers: this.#inFlight.size,
 			reads: this.reads.active,
 			typing: this.typing.resources,
-			listeners: this.#listeners.size + this.#activity.listeners,
-			waiters: this.#waiters.size,
+			following: this.following.resources,
+			listeners: this.#changes.listeners + this.#activity.listeners,
+			waiters: this.#changes.waiters,
 			observation: this.#observation != null,
 			activity: this.#activity.open,
 		};
@@ -244,46 +248,25 @@ export class ManagedRoomsSession {
 	permits(permission: RoomsPermission): boolean {
 		return permitted(this.#access, permission);
 	}
-	subscribe = (listener: () => void): () => void => {
-		this.#listeners.add(listener);
-		return () => this.#listeners.delete(listener);
-	};
+	/** Take the access the session now answers under, and tell the follows,
+	 * which were asked for under what the last one allowed. */
+	#admit(access: UseView): void {
+		this.#access = access;
+		this.following.admitted();
+	}
+	subscribe = (listener: () => void): () => void => this.#changes.subscribe(listener);
 	onActivity(listener: (delivery: ActivityDelivery) => void | Promise<void>): () => void {
 		return this.#activity.listen(listener);
 	}
-	#changed(): void {
-		this.#change++;
-		for (const wake of this.#waiters) wake();
-		this.#waiters.clear();
-		for (const listener of this.#listeners) {
-			try {
-				listener();
-			} catch (error) {
-				this.#report(text.presentation, error);
-			}
-		}
-	}
-	/** Resolve at the next change, or when `signal` aborts, which leaves no
-	 * waiter behind. */
-	#wait(change: number, signal?: AbortSignal): Promise<void> {
-		if (this.#stopped || change !== this.#change || signal?.aborted) return Promise.resolve();
-		return new Promise<void>((resolve) => {
-			this.#waiters.add(resolve);
-			signal?.addEventListener("abort", () => {
-				this.#waiters.delete(resolve);
-				resolve();
-			}, { once: true });
-		});
-	}
 	acquisitionChanged(): void {
-		this.#changed();
+		this.#changes.changed();
 	}
 	/** Wake both update streams now rather than at the next change. */
 	retryUpdates(): void {
 		if (this.updatesFailure == null || this.#retryingUpdates) return;
 		this.#retryingUpdates = true;
 		this.#retryObservation++;
-		this.#changed();
+		this.#changes.changed();
 	}
 	bindPresentation(stop: () => Promise<void>): void {
 		if (this.#presentation != null || this.#stopped) {
@@ -331,7 +314,7 @@ export class ManagedRoomsSession {
 	#take(snapshot: WorkspaceSnapshot): void {
 		this.drafts.followRoomLinks(this.#snapshot, snapshot);
 		this.#snapshot = snapshot;
-		this.#changed();
+		this.#changes.changed();
 	}
 	// A staged edit must not mutate the accepted projection before commitment.
 	// One bounded candidate copy belongs to the gesture, then Rust serializes
@@ -356,7 +339,7 @@ export class ManagedRoomsSession {
 		signal?: AbortSignal,
 	): Promise<void> {
 		let expired = false;
-		const wake = () => this.#changed();
+		const wake = () => this.#changes.changed();
 		const cancelDeadline = this.#clock.after(WORKSPACE_READINESS_WAIT_MS, () => {
 			expired = true;
 			wake();
@@ -364,11 +347,11 @@ export class ManagedRoomsSession {
 		signal?.addEventListener("abort", wake, { once: true });
 		try {
 			while (!this.#stopped && !signal?.aborted) {
-				const change = this.#change;
+				const change = this.#changes.count;
 				if (ready(this.#snapshot)) return;
 				if (this.#observationFailure != null) throw this.#observationFailure;
 				if (expired) throw new LocalRefusal(timeout);
-				await this.#wait(change);
+				await this.#changes.wait(change);
 			}
 			if (this.#stopped) throw new LocalRefusal("session-closed");
 		} finally {
@@ -414,7 +397,7 @@ export class ManagedRoomsSession {
 			this.#observation = observation;
 			const polled = observation;
 			const first: ObservationView = await this.#port.over(() => polled.poll());
-			this.#access = first.source;
+			this.#admit(first.source);
 			if (this.permits("observeWorkspace")) await this.readNow();
 			this.#observing = this.#observe(first.cursor, polled, this.#port.current());
 			observed = true;
@@ -447,18 +430,18 @@ export class ManagedRoomsSession {
 							.finally(this.link?.quiet());
 						if (this.#stopped || !this.#port.isCurrent(stamp)) break;
 						cursor = update.cursor;
-						this.#access = update.source;
+						this.#admit(update.source);
 						project = true;
 					}
 					if (this.permits("observeWorkspace")) await this.readNow();
 					else {
 						this.#snapshot = null;
-						this.#changed();
+						this.#changes.changed();
 					}
 					project = false;
 					this.#observationFailure = null;
 					this.#retryingUpdates = false;
-					this.#changed();
+					this.#changes.changed();
 				} catch (error) {
 					// A replaced link's failures belong to the link, not to its successor.
 					if (this.#stopped || !this.#port.isCurrent(stamp)) break;
@@ -467,7 +450,7 @@ export class ManagedRoomsSession {
 					// snapshot retries projection before waiting for another event.
 					while (
 						!this.#stopped && this.#port.isCurrent(stamp) && retry === this.#retryObservation
-					) await this.#wait(this.#change);
+					) await this.#changes.wait(this.#changes.count);
 				}
 			}
 		} finally {
@@ -489,7 +472,7 @@ export class ManagedRoomsSession {
 	#observationFailed(error: unknown): void {
 		if (this.#failed(text.observation, error)) this.#observationFailure = error;
 		this.#retryingUpdates = false;
-		this.#changed();
+		this.#changes.changed();
 	}
 	/** Forwards `SessionLink.onRelink`. */
 	onRelink(listener: () => void): () => void {
@@ -521,7 +504,7 @@ export class ManagedRoomsSession {
 			void this.#replaced.track(previous);
 		}
 		this.#observing = this.#observe(first.cursor, observation, this.#port.current());
-		this.#changed();
+		this.#changes.changed();
 	}
 	command(...args: Parameters<ManagedEffects["command"]>): Promise<ManagedOperation> {
 		return this.effects.command(...args);
@@ -595,8 +578,9 @@ export class ManagedRoomsSession {
 		this.navigation.stop();
 		this.openings.stop();
 		this.typing.stop();
+		this.following.stop();
 		this.selection.stop();
-		this.#changed();
+		this.#changes.changed();
 		// Keep the observation handle if cancellation refuses. A retry uses the
 		// original registration and cannot create a second watcher.
 		if (this.#observationRequest != null) {
@@ -636,8 +620,7 @@ export class ManagedRoomsSession {
 		this.#workspace.free();
 		this.#custody.free();
 		this.application.free();
-		this.#listeners.clear();
-		this.#waiters.clear();
+		this.#changes.clear();
 		this.#link.clear();
 	}
 }

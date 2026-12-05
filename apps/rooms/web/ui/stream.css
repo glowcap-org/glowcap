@@ -118,6 +118,8 @@
 	grid-area: 1 / 1;
 	justify-self: end;
 	align-self: center;
+	width: var(--mark-hit);
+	height: var(--mark-hit);
 	margin-right: var(--mark-inset);
 	border-color: transparent;
 }
@@ -153,14 +155,13 @@
 	display: none;
 }
 
-/* A touch screen has no pointer to hover with, so a mark that waits for one is a
-   mark nobody there can find. It stands beside the name, in the quiet ink
-   the rest of the header uses, and takes the warning colour under the finger
-   rather than before it. This is what the composer's attached files do with
-   their own mark, for the same reason. */
+/* The title's close mark waits for a pointer to hover the title, so a touch
+   screen has no way to find it, and drawn whole it would read as closing a
+   tab beside the conversation's name. Leaving is the conversation card's
+   act, one press on the title away, so a touch screen draws no mark. */
 @media (hover: none) {
 	.topbar .leave-x {
-		opacity: 1;
+		display: none;
 	}
 }
 
@@ -244,33 +245,37 @@
 		flex-direction: column;
 		flex: 1 0 auto;
 	}
-	#log {
+	/* The page scrolls, not this region, so the composer rides at the end of
+	   the page below the lines. */
+	.log-scroll {
 		position: static;
-		/* The page scrolls, not this. A row that is moving to its place is cut
-		   off at this box's end, so a line rises from the composer's edge and
-		   is not drawn over the composer or past the end of the page. */
 		overflow: visible;
-		overflow-y: clip;
 		flex: 1 0 auto;
-		padding: 16px 0 12px;
 	}
-	.jump {
+	/* The way back is fixed over the window's fade, so the foot keeps no
+	   stacking of its own to hold it under that fade. */
+	.scroll-foot {
+		isolation: auto;
+	}
+	#log {
+		/* A row that is moving to its place is cut off at this box's end, so a
+		   line rises from the composer's edge and is not drawn over the composer
+		   or past the end of the page. */
+		overflow-y: clip;
+	}
+	/* The way back is anchored to the viewport, as the fade that keeps it
+	   legible is. */
+	#jump {
 		position: fixed;
 		left: 50%;
 		bottom: calc(30px + env(safe-area-inset-bottom));
 	}
-	/* Here the page itself scrolls and the composer rides along at the end of it,
-	   so nothing passes behind it and it needs no band of its own. The fade that
-	   keeps the jump-to-latest button legible is anchored to the viewport instead,
-	   where the button now is. */
 	.composer {
-		position: relative;
 		--composer-side: 12px;
-		padding: 0 var(--composer-side) calc(18px + env(safe-area-inset-bottom));
+		padding-bottom: calc(18px + env(safe-area-inset-bottom));
 	}
-	/* Here the page itself scrolls and the composer rides at the end of it, so
-	   nothing passes behind the field and there is nothing to end. */
-	.log-fade {
+	/* Nothing passes behind the field, so there is nothing to fade. */
+	.log-scroll + .scroll-foot > .composer::before {
 		display: none;
 	}
 	.composer-status {
@@ -288,7 +293,7 @@
 		pointer-events: none;
 		background: linear-gradient(to top, var(--paper) 0%, transparent 100%);
 	}
-	.stream:has(.jump.show)::after {
+	.stream:has(#jump.show)::after {
 		display: block;
 	}
 	.sidebar {
@@ -419,11 +424,10 @@
 		flex: 1;
 		min-width: 0;
 	}
-	/* A mark that waits for a pointer is a mark half this layout's readers cannot
-	   find, and the ones with a pointer are on a bar narrow enough that hunting
-	   for it is the same problem. So here it stands beside the name. */
+	/* A phone's bar keeps its width for the name, and leaving stays in the
+	   card the title opens, as on a touch screen. */
 	.topbar .leave-x {
-		opacity: 1;
+		display: none;
 	}
 	/* The roster is a sheet here, and it already travels. An animated transform
 	   would take the transform it slides on. */
@@ -604,8 +608,4 @@
 	font-size: var(--type-body);
 	line-height: 1.5;
 	overflow-wrap: anywhere;
-}
-.crash .said-more {
-	width: 100%;
-	margin-bottom: 4px;
 }

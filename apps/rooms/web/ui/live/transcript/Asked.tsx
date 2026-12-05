@@ -1,0 +1,66 @@
+// What a person asked, as a transcript's opened view draws it: the line it
+// was, drawn as the conversation draws it, so the record opens on the ask a
+// reader recognizes. The entry names the line it came from, so an ask the
+// reader made stands at the far edge in their color, and another member's
+// stands on the left with their avatar, their name over it and the time they
+// said it under it. An entry that names no line, such as a prompt sent from
+// the session, is never the reader's in a room. The entry's title is the
+// words asked, so a share that keeps the body back still shows them.
+import type { LineRef } from "../../../../lib/live/line_ref.ts";
+import type { TranscriptEntry } from "../../../../lib/live/transcript.ts";
+import { liveYouAsked } from "../../../../lib/text/live_opened.ts";
+import { Avatar } from "../../Avatar.tsx";
+import { LineRow } from "../../panes/LineRow.tsx";
+import { RichText } from "../../panes/RichText.tsx";
+import { fmtTime } from "../../text.ts";
+import { type LivePlace, useLivePlace } from "../place.ts";
+
+/** How an ask stands for the reader at `place`, given who said the line it
+ * came from, or null when the record names none: the reader's own with no
+ * name over it, or another member's under theirs. Outside any line no ask is
+ * the reader's. An ask that names no one in a room is another member's. In a
+ * direct conversation it is the one member who is not the line's poster, so
+ * it is the reader's unless the reader is the poster. */
+export function askedAs(place: LivePlace | null, said: LineRef | null): { mine: boolean; who: string | null } {
+	const who = said?.from ?? null;
+	if (place == null) return { mine: false, who };
+	if (place.room != null) {
+		const mine = said?.author != null && place.seatAuthor === said.author;
+		return { mine, who: mine ? null : who };
+	}
+	const reader = place.reader.toLowerCase();
+	const mine = who == null ? reader !== "" && reader !== place.poster.toLowerCase() : who.toLowerCase() === reader;
+	return { mine, who: mine ? null : who };
+}
+
+/** The avatar beside an ask: none for the reader's own, the member's for
+ * theirs, and an empty column where no one member is named, so every left
+ * edge but the reader's is the bot's. */
+export function askerAvatar(mine: boolean, who: string | null) {
+	if (mine) return undefined;
+	return who == null ? <span className="avatar-chip live-avatar-gap" aria-hidden="true" /> : <Avatar name={who} />;
+}
+
+export function Asked({ entry }: { entry: TranscriptEntry }) {
+	const place = useLivePlace();
+	const said = entry.said ?? null;
+	const { mine, who } = askedAs(place, said);
+	const { content } = entry;
+	const sent = said == null ? null : new Date(said.at);
+	const text = typeof content === "object" && "text" in content.body ? content.body.text : entry.title;
+	return (
+		<li className="live-entry" data-form="asked">
+			<LineRow
+				mine={mine}
+				avatar={askerAvatar(mine, who)}
+				who={who}
+			>
+				{mine && <span className="unseen">{liveYouAsked}</span>}
+				<div className="bubble">
+					<RichText text={text} nick={place?.reader ?? ""} />
+				</div>
+				{sent != null && <time className="time" dateTime={sent.toISOString()}>{fmtTime(sent)}</time>}
+			</LineRow>
+		</li>
+	);
+}

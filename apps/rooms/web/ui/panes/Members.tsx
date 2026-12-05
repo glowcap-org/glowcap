@@ -50,6 +50,14 @@ export interface Roster {
  * arguments. */
 const collator = new Intl.Collator();
 
+/** The word that says what kind of member a row is, beside what else is known
+ * of them: the kind the member declares in this room. Every Rooms bot declares
+ * itself a bot as it joins. A person, or a member who declares nothing, has
+ * none. */
+export function memberKind(profile: Standing["profile"]): string {
+	return profile?.kind && profile.kind !== "person" ? memberProfileLabels[profile.kind] : "";
+}
+
 /** The roster in the order it is read, with `you` the name this directory
  * granted this reader.
  *
@@ -105,7 +113,7 @@ function MemberRowView(
 	const said = away ? presenceAway : online ? presenceOnline : presenceOffline;
 	const identity = memberIdentity(name, standing, bridge);
 	const profile = standing.profile;
-	const kind = profile?.kind && profile.kind !== "person" ? memberProfileLabels[profile.kind] : "";
+	const kind = memberKind(profile);
 	const detail = [kind, memberDetail(identity, standing) || profile?.about].filter(Boolean).join(" · ");
 	return (
 		<li className={said} data-network={identity.network}>

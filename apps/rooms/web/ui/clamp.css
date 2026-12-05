@@ -1,0 +1,173 @@
+/* Text held to its lines, by the rules `Clamp.tsx` names: a one-line label
+   ends in the ellipsis, held text ends in the page's word at the cut, a
+   folded row ends in the chevron, and text shown whole past its place's
+   bound scrolls inside it with a fading edge. */
+/* Text held to its lines: one, unless the place it stands in sets more. */
+.clamp {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--clamp-lines, 1);
+	line-clamp: var(--clamp-lines, 1);
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	min-width: 0;
+	max-width: 100%;
+}
+/* Shown whole, text that runs past its place's bound scrolls inside it, and
+   the edge with more beyond it fades, so the bound reads as a cut too. The
+   fade follows the scroll, so text that fits draws none. */
+.clamp[data-whole] {
+	display: block;
+	-webkit-line-clamp: none;
+	line-clamp: none;
+	max-height: calc(var(--clamp-whole-lines, 10) * 1lh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	-webkit-mask-image: var(--clamp-fade);
+	mask-image: var(--clamp-fade);
+	--clamp-fade: linear-gradient(
+		to bottom,
+		transparent,
+		#000 var(--clamp-fade-start),
+		#000 calc(100% - var(--clamp-fade-end)),
+		transparent
+	);
+}
+@property --clamp-fade-start {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+@property --clamp-fade-end {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+@supports (animation-timeline: scroll()) {
+	.clamp[data-whole] {
+		animation: clamp-edges linear both;
+		animation-timeline: scroll(self);
+	}
+	/* The fade follows the reader's own scroll and nothing moves on its own,
+	   so reduced motion keeps it whole. */
+	@media (prefers-reduced-motion: reduce) {
+		.clamp[data-whole] {
+			animation-duration: auto !important;
+			animation-delay: 0s !important;
+		}
+	}
+}
+@keyframes clamp-edges {
+	0% {
+		--clamp-fade-start: 0px;
+		--clamp-fade-end: 1lh;
+	}
+	12%,
+	88% {
+		--clamp-fade-start: 1lh;
+		--clamp-fade-end: 1lh;
+	}
+	100% {
+		--clamp-fade-start: 1lh;
+		--clamp-fade-end: 0px;
+	}
+}
+/* Text cut before it reached the page ends in the ellipsis even shown
+   whole. Held to its lines, the line's own ellipsis covers it. */
+.clamp[data-cut]::after {
+	content: "…";
+}
+/* Where the rest of a twice-cut text is, on a line of its own under it, in
+   the page's own face and the quiet ink of a line's time. */
+.clamp-rest > .button[data-variant="link"] {
+	font-size: inherit;
+}
+.clamp-rest {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--gap-line) var(--gap-row);
+	color: var(--ink-soft);
+	font-family: var(--font-sans);
+	font-size: var(--type-caption);
+	font-weight: 400;
+	line-height: 1.4;
+}
+/* Held text that is cut is a button in the type of the place it stands in.
+   The chevron of a folded row follows the text on its last line. */
+.clamp-more {
+	all: unset;
+	display: flex;
+	align-items: last baseline;
+	gap: var(--gap-row);
+	box-sizing: border-box;
+	min-width: 0;
+	max-width: 100%;
+	cursor: pointer;
+	text-align: start;
+	font: inherit;
+	color: inherit;
+}
+/* After the reset, so the target margin (controls.css) has a box to stand on. */
+.clamp-more {
+	position: relative;
+}
+.clamp-more > .clamp {
+	flex: 0 1 auto;
+}
+/* The word that shows the rest stands in the text, at the end of its last
+   line where the cut is. The text is a block of whole lines, and a float as
+   tall as all but the last one pushes the word down to that line's end, so
+   the words before it wrap around it. */
+.clamp-more[data-cue="word"] {
+	align-items: stretch;
+}
+.clamp-more[data-cue="word"] > .clamp {
+	display: block;
+	flex: 1 1 auto;
+	-webkit-line-clamp: none;
+	line-clamp: none;
+	max-height: calc(var(--clamp-lines, 1) * 1lh);
+}
+.clamp-more[data-cue="word"] > .clamp[data-whole] {
+	max-height: calc(var(--clamp-whole-lines, 10) * 1lh);
+}
+.clamp-more[data-cue="word"] > .clamp::before {
+	content: "";
+	float: right;
+	height: calc(100% - 1lh);
+}
+.clamp-tail {
+	display: flex;
+	float: right;
+	clear: both;
+	align-items: baseline;
+	gap: var(--gap-row);
+	margin-inline-start: var(--gap-tight);
+}
+.clamp-more:focus-visible {
+	border-radius: var(--radius-chip);
+}
+.clamp-show {
+	flex: none;
+	/* The page's own word, in the page's face whatever face the text it
+	   follows is set in. */
+	font-family: var(--font-sans);
+	font-size: var(--type-caption);
+	font-weight: 700;
+	letter-spacing: .01em;
+	color: var(--teal-ink);
+}
+.clamp-more:hover > .clamp-chevron,
+.clamp-more:focus-visible > .clamp-chevron {
+	color: var(--teal-ink);
+}
+/* The words are drawn, not held, so the text of a cut is only its own. */
+.clamp-dots::after,
+.clamp-show::after {
+	content: attr(data-word);
+}
+.clamp-more:hover .clamp-show,
+.clamp-more:focus-visible .clamp-show {
+	text-decoration: underline;
+}

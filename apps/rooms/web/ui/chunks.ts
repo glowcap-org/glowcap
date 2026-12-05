@@ -24,8 +24,21 @@ export function loadEstablished(): Promise<typeof import("./established.tsx")> {
 	return import("./established.tsx");
 }
 
+export function loadSettingsHoldings() {
+	return import("./settings/Holdings.tsx").then((module) => ({ default: module.Holdings }));
+}
+
+export function loadSettingsSession() {
+	return import("./settings/Session.tsx").then((module) => ({ default: module.SessionSettings }));
+}
+
 export function loadOpsPage(): Promise<typeof import("./ops/OpsPage.tsx")> {
 	return import("./ops/OpsPage.tsx");
+}
+
+/** The views of the objects a line links, which wait for the first such line. */
+export function loadLiveLine(): Promise<typeof import("./live/LiveLine.tsx")> {
+	return import("./live/LiveLine.tsx");
 }
 
 export function loadKitchen(): Promise<typeof import("./KitchenBundle.tsx")> {
@@ -42,6 +55,16 @@ export function loadIrcPane() {
 
 export function loadPeeringPane() {
 	return import("./ops/Peering.tsx").then((m) => ({ default: m.PeeringPane }));
+}
+
+/** A direct line's reconnect, for the two places that offer it. */
+export function loadDirectReconnect(): Promise<typeof import("./panes/DirectReconnect.tsx")> {
+	return import("./panes/DirectReconnect.tsx");
+}
+
+/** The opened view of a live object, with the kinds it draws. */
+export function loadLiveOpened() {
+	return import("./live/LiveOpened.tsx").then((m) => ({ default: m.LiveOpened }));
 }
 
 export function loadTracePane() {

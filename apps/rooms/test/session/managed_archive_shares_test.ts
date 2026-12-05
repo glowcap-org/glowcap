@@ -5,6 +5,7 @@ import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { initializeApplication } from "../support/application.ts";
 import type { ArchiveLine } from "../../lib/archive/protocol.ts";
+import { archiveRecordDocument } from "../../lib/archive/record_document.ts";
 import type { ReceivedArchive, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import { oneLinkDoor } from "../support/managed_link.ts";
 import { deferred } from "../support/managed_viewer.ts";
@@ -75,7 +76,14 @@ function fixture(read: () => Promise<ArchivePage>) {
 		...oneLinkDoor({
 			archiveReader: () =>
 				Promise.resolve({
-					read,
+					// The session hands each record over as the runtime's document.
+					read: async () => {
+						const page = await read();
+						return {
+							...page,
+							records: page.records.map(({ record }) => ({ record: archiveRecordDocument(record) })),
+						};
+					},
 					free() {
 						freed++;
 					},
@@ -219,7 +227,7 @@ Deno.test("managed archive file retains its exact reader after offer dismissal a
 		if (line?.kind !== "chat" || line.attachments?.[0] == null) throw new Error("archived file view");
 		f.files.open(f.receiving.key, line.attachments[0].id);
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		assertEquals(f.opened, [JSON.stringify(record)]);
+		assertEquals(f.opened, [JSON.stringify(archiveRecordDocument(record))]);
 		assertEquals(f.freed(), 1);
 		f.files.close();
 		assertEquals(f.freed(), 1);

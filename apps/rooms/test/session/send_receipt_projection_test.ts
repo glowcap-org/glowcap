@@ -52,6 +52,7 @@ for (const echoFirst of [true, false]) {
 				history: coordinates,
 				system: false,
 				previewUrls: [],
+				links: [],
 				attachments: [attachment],
 			});
 		try {
@@ -256,6 +257,7 @@ for (const committedFirst of [false, true]) {
 				history: null,
 				system: false,
 				previewUrls: [],
+				links: [],
 				attachments: [],
 			});
 		if (committedFirst) store.confirmSentOperations(page.projection, new Set(["first", "second"]));

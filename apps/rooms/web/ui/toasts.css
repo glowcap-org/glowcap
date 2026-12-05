@@ -104,8 +104,8 @@
 	font: inherit;
 	color: inherit;
 }
-.toast-more:hover .said-show,
-.toast-more:focus-visible .said-show {
+.toast-more:hover .clamp-show,
+.toast-more:focus-visible .clamp-show {
 	text-decoration: underline;
 }
 /* The ring is the base rule's. This only rounds the corners it follows. */

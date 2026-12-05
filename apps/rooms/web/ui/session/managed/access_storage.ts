@@ -6,7 +6,7 @@ import type {
 	RoomsManagedWorkspace,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
-import { AcquisitionConflict, type SettledOutcome, submitAcquisition, throwUnlessCommitted } from "./acquisition.ts";
+import { commitRereading, submitAcquisition, throwUnlessCommitted } from "./acquisition.ts";
 import type { AccessOwner } from "./access_owner.ts";
 import { type HeldControl, saved } from "./held_control.ts";
 
@@ -61,33 +61,14 @@ export class AccessStorage {
 		control.storage = { kind: "saved", address: control.storage.address };
 		this.#owner.changed();
 	}
-	/** Release `control`'s row, then stop holding it. Another writer can move
-	 * the workspace between read and commit. Each conflict rereads it, and three
-	 * in a row report the conflict. */
+	/** Release `control`'s saved row, then stop holding it. */
 	async forget(control: HeldControl): Promise<void> {
-		for (let attempt = 1; attempt <= 3; attempt++) {
-			if (!await this.#releaseRow(control)) continue;
-			this.#owner.checkOpen();
-			this.#owner.forgotten(control);
-			return;
-		}
-		throw new AcquisitionConflict();
-	}
-	/** Release `control`'s saved row from the current workspace. True once no
-	 * row is left, false when another writer moved the workspace first. A
-	 * refusal throws with its reason. */
-	async #releaseRow(control: HeldControl): Promise<boolean> {
-		const release: RoomsManagedAcquisition | null = await this.#custody.prepareForgetControl(control.id);
-		if (release == null) return true;
-		this.#owner.accept(release);
-		let outcome: SettledOutcome;
-		try {
-			outcome = await submitAcquisition(release);
-		} finally {
-			release.free();
-		}
-		if (outcome.status === "conflict") return false;
-		throwUnlessCommitted(outcome);
-		return true;
+		await commitRereading(async () => {
+			const release: RoomsManagedAcquisition | null = await this.#custody.prepareForgetControl(control.id);
+			if (release != null) this.#owner.accept(release);
+			return release;
+		});
+		this.#owner.checkOpen();
+		this.#owner.forgotten(control);
 	}
 }

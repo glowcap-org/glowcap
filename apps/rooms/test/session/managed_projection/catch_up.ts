@@ -146,6 +146,28 @@ Deno.test("a presence moment ends at an intervening line", () => {
 	}
 });
 
+Deno.test("a thread reply stays in the thread without splitting the main log’s presence moment", () => {
+	const f = fixture();
+	try {
+		const place = `in:${"a".repeat(32)}`;
+		f.projection.activity(presence(1, "bo joined", { kind: "join", name: "bo" }), false);
+		f.projection.activity({
+			cursor: "2",
+			event: {
+				at: 2,
+				target: { kind: "room", id: room().id },
+				notice: { kind: "line", from: "bo", text: "thread reply", marker: { id: 1, change: "said" }, place },
+			},
+		}, false);
+		f.projection.activity(presence(3, "cy joined", { kind: "join", name: "cy" }), false);
+		assertEquals(narrated(f), [["bo and cy joined.", 1]]);
+		const reply = store.historyOf(f.page.projection, f.selected().key).find((item) => item.kind === "chat");
+		assertEquals(reply?.kind === "chat" ? reply.place : null, { kind: "in", word: "a".repeat(32) });
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("an accepted send separates presence even when it updates an earlier bubble", () => {
 	const f = fixture();
 	try {

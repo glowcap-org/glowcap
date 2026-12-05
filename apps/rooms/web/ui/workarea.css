@@ -6,9 +6,9 @@
    fact this file can know. Each bar decides for itself whether it is showing,
    so as a grid every combination of them needed its own `grid-template-rows`,
    and a bar arriving with no rule for its combination landed in an implicit
-   row. An implicit row is `auto`, and the conversation's log is positioned
-   inside its column and contributes no height, so a workspace that lands in one
-   is as tall as its composer and leaves the rest of the window bare. Here a bar
+   row. An implicit row is `auto`, and the region the conversation scrolls in
+   grows into its column's height rather than giving it one, so a workspace
+   that lands in one collapses and leaves the window bare. Here a bar
    is another item in the column and there is nothing to keep in step. */
 .workarea {
 	min-width: 0;
@@ -31,8 +31,8 @@
 	/* One bounded row. Left implicit, the row auto-sizes to its content, and a
 	   column taller than the app, the operations surface on a phone, grows
 	   the row past the locked page instead of scrolling inside it. The stream
-	   never showed this because its log is absolutely positioned and adds no
-	   height. */
+	   never showed this because the region its log scrolls in grows into the
+	   row rather than sizing it. */
 	grid-template-rows: minmax(0, 1fr);
 }
 .content.no-members {
@@ -43,18 +43,22 @@
 }
 
 /* ── Message stream, left/right chat bubbles ─────────────────────────── */
+/* The conversation's column: its subject, the region its log scrolls in, and
+   the composer's band below the region. The region takes what the column has
+   left, so it ends where the band begins at whatever height the band has. */
 .stream {
 	position: relative;
 	min-height: 0;
+	display: flex;
+	flex-direction: column;
 }
-/* One authority for the bar's height: it sets the bar and the room the log
-   leaves for it, so the two cannot drift into overlapping. */
+/* The subject bar's height, one line. */
 .stream {
 	--subject-h: 30px;
-	/* The column the scrollbar is drawn in. The fade below stops at its edge, so
-	   the thumb has clear air from the top of the conversation to the bottom. It
-	   is chosen rather than measured, because an overlay scrollbar takes no
-	   layout width and so cannot be asked how wide it draws.
+	/* The column the scrollbar is drawn in. The fade under the composer stops
+	   at its edge, so the thumb has clear air from the top of the conversation
+	   to the bottom. It is chosen rather than measured, because an overlay
+	   scrollbar takes no layout width and so cannot be asked how wide it draws.
 
 	   Nothing else has to make room for it: a message row already carries 20px of
 	   side padding, so no line reaches this strip from either side. That is the
@@ -62,25 +66,29 @@
 	   Raise this past the row's padding and the fade will stop short of the
 	   messages, leaving a strip of conversation showing beside the field. */
 	--scroll-gutter: 12px;
-	/* How far the conversation takes to disappear. The fade is solid from the
-	   field's top edge down, and ramps out over this much above it, so a line
-	   scrolling up thins rather than meeting an edge. */
+	/* How far the conversation takes to disappear. The fade under the composer
+	   is solid from the field's top edge down, and ramps out over this much
+	   above it, so a line scrolling up thins rather than meeting an edge. */
 	--log-fade-h: 16px;
 }
-.stream:has(#subject) #log {
-	padding-top: calc(16px + var(--subject-h));
-}
-#log {
-	position: absolute;
-	inset: 0;
+/* The region the conversation scrolls in, and nothing else. The composer is
+   not in it, so the region stretches past its ends as a scroll does while the
+   field holds still below it. */
+.log-scroll {
+	position: relative;
+	flex: 1;
+	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	-webkit-overflow-scrolling: touch;
-	/* The composer floats over the bottom of this column, so the last message
-	   stops at the band's top edge, where the fade below has only just begun and
-	   is still nearly clear. The fallback and its reasoning belong to
-	   --composer-h-rest in page.css. */
-	padding: 16px 0 var(--composer-h, var(--composer-h-rest));
+	display: flex;
+	flex-direction: column;
+}
+/* The log keeps the composer's clear under its last line, so a resting line
+   stops at the band's top edge. */
+#log {
+	flex: 1 0 auto;
+	padding: 16px 0 var(--composer-clear);
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-hair);
@@ -90,29 +98,6 @@
    it scrolls normally. */
 #log > :first-child {
 	margin-top: auto;
-}
-/* The bottom edge of the reading area, and nothing else. It is not
-   the composer's own paint: the composer is a control that happens to sit here,
-   and this is the surface the conversation ends on. Keeping them apart is what
-   lets the field carry a shadow and read as resting on the column, instead of
-   having to be the only opaque thing in the band and leaving the gutters beside
-   it clear for messages to show through.
-
-   It stops short of the scrollbar's column, so the thumb is draggable and
-   visible for the conversation's whole height. It takes no clicks, because
-   everything a reader can reach here belongs to the composer above it. */
-.log-fade {
-	position: absolute;
-	left: 0;
-	right: var(--scroll-gutter);
-	bottom: 0;
-	height: calc(
-		var(--composer-h, var(--composer-h-rest)) - var(--composer-clear) + var(--log-fade-h)
-	);
-	/* Ends on the ground's cooled foot, the color behind this band at the
-	   composer's height. */
-	background: linear-gradient(to bottom, transparent 0, var(--page-foot) var(--log-fade-h));
-	pointer-events: none;
 }
 /* The welcome card sits at the top of
    the log and opens a conversation, carrying the room's own name and one plain
@@ -224,9 +209,10 @@
 	-webkit-overflow-scrolling: touch;
 }
 .row {
+	--who-line: calc(var(--type-caption) * 1.5);
 	display: flex;
 	gap: var(--gap-row);
-	padding: 2px 20px;
+	padding: 2px var(--log-side);
 	align-items: flex-start;
 }
 /* One speaker's turn from the next. If the stamp under a group stood between
@@ -303,6 +289,11 @@
 	border-radius: var(--radius-control);
 	font-size: var(--type-ui);
 }
+/* The avatar stands beside the line it speaks, its top on the bubble's, and
+   the name labels the group over that line's words. */
+.row:has(> .stack > .who) > .avatar-chip {
+	margin-top: calc(var(--who-line) + var(--gap-line));
+}
 .stack {
 	display: flex;
 	flex-direction: column;
@@ -324,8 +315,9 @@
 .stack .who {
 	font-size: var(--type-caption);
 	font-weight: 600;
+	line-height: var(--who-line);
 	color: var(--ink);
-	margin: 0 0 4px 12px;
+	margin: 0 0 var(--gap-line) var(--bubble-text);
 	max-width: 100%;
 	overflow-wrap: anywhere;
 }
@@ -339,7 +331,7 @@
 	background: var(--paper-raised);
 	border: 1px solid var(--rule);
 	color: var(--ink);
-	padding: 7px 12px;
+	padding: 7px var(--bubble-pad);
 	border-radius: var(--radius-well);
 	border-top-left-radius: var(--radius-inline);
 	overflow-wrap: anywhere;
@@ -403,24 +395,24 @@
 	font-size: var(--type-fine);
 	font-variant-numeric: tabular-nums;
 	color: var(--ink-soft);
-	margin: 4px 0 2px 12px;
+	margin: 4px 0 2px var(--bubble-text);
 }
 .row.mine .time {
-	margin: 4px 4px 2px 0;
+	margin: 4px var(--bubble-text) 2px 0;
 }
 .sys {
 	align-self: stretch;
 	text-align: center;
-	/* Same 20px inset as a message row, so a full-width pill and a bubble share
+	/* The same inset as a message row, so a full-width pill and a bubble share
 	   an edge. The pill then measures 100% of that inset rather than 90% of the
 	   raw column. */
-	padding: 6px 20px;
+	padding: 6px var(--log-side);
 }
 /* inline-block, so a message that wraps stays one rounded pill instead of
    breaking into a jagged box per line. */
 .sys-line {
 	display: inline-block;
-	max-width: min(var(--card-cap), 100%);
+	max-width: min(var(--card-width-limit), 100%);
 	/* The pill hugs its words, so a single line still reads as centred. What
 	   this changes is a pill with more than one, where the answers to /list and
 	   /directories are a list rather than a sentence and centring each row
@@ -492,11 +484,28 @@
 	padding: 0;
 	border-radius: 0;
 }
+/* What follows a region a record scrolls in: the way back to its newest
+   content, and the composer of a record a reader writes to. It is the region's
+   sibling, so the region ends where it begins and nothing measures it, and it
+   is drawn over the region, with what it paints kept behind what it holds. It
+   takes no clicks, and what it holds does. */
+.scroll-foot {
+	position: relative;
+	isolation: isolate;
+	pointer-events: none;
+}
+/* The conversation's band reaches up over the clear the log keeps, so a line
+   passing the region's end runs under the fade to the field's top edge. */
+.log-scroll + .scroll-foot {
+	margin-top: calc(-1 * var(--composer-clear));
+}
+/* The way back hangs a row's gap above the foot that holds it. */
 .jump {
 	position: absolute;
 	left: 50%;
-	bottom: calc(var(--composer-h, var(--composer-h-rest)) + 8px);
+	bottom: calc(100% + var(--gap-row));
 	transform: translateX(-50%);
+	pointer-events: auto;
 	display: none;
 	cursor: pointer;
 	border: 1px solid var(--rule);
@@ -517,4 +526,23 @@
 	display: inline-flex;
 	align-items: center;
 	gap: var(--gap-tight);
+	animation: jump-in var(--motion-arrive) ease-out backwards;
+}
+/* The way back comes in as one new thing does (`arrive` in motion.ts), by
+   `scale` rather than `transform`, which holds it centered. */
+@keyframes jump-in {
+	from {
+		opacity: 0;
+		scale: .96;
+	}
+}
+/* The arrow points down the record, to where the newest content is. */
+.jump-arrow {
+	flex: none;
+	width: 6px;
+	height: 6px;
+	margin-top: -3px;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(45deg);
 }

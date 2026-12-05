@@ -4,6 +4,7 @@
 // never replaces a draft another tab wrote since this one staged, and one the
 // session refused waits for the person.
 import "./managed_drafts/room.ts";
+import "./managed_drafts/thread.ts";
 import { initializeApplication } from "../support/application.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";

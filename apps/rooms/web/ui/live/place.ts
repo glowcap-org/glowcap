@@ -1,0 +1,148 @@
+// Where the line that links an object stands: who posted it, the
+// conversation it is in, as its header names it, and who reads it there. A view drawn from that line
+// stands inside the place, so a kind a reader names by where it stands,
+// rather than by what it holds, reads it there.
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { isRoomAuthor } from "../../../lib/room/author.ts";
+import type { LineRef } from "../../../lib/live/line_ref.ts";
+import { LocalRefusal } from "../../../lib/text/failure.ts";
+import type { Conv, Item, RoomConv } from "../conversation.ts";
+import { useRoomsState } from "../hooks.ts";
+import type { State } from "../store/projection.ts";
+import { useManagedSessionOrNull } from "../session/managed/context.tsx";
+import { coordinate } from "../session/managed/model.ts";
+import { roomCalled } from "../text.ts";
+
+export interface LivePlace {
+	/** The nick of the member who posted the line. */
+	readonly poster: string;
+	/** The room the line is in, as its header names it, or null in a direct
+	 * message, which is named by the member it is with. */
+	readonly room: string | null;
+	/** The nick this reader goes by in that conversation, or "" before they
+	 * have one. */
+	readonly reader: string;
+	readonly seatAuthor?: string;
+	/** The key of the conversation the line is in, where the view draws the
+	 * conversation's own lines and posts into it. */
+	readonly conv?: string;
+	/** The link the line carries, which every member reads. An act names it,
+	 * never the link this page follows the object through. */
+	readonly line?: string;
+	/** The word of a standing session reached directly from the room. */
+	readonly thread?: string;
+}
+
+/** The place of a line `poster` posted in `conv`, read by `reader`. */
+export function livePlace(poster: string, conv: Conv | undefined, reader = ""): LivePlace {
+	return { poster, room: conv?.type === "room" ? roomCalled(conv.id, conv.held) : null, reader };
+}
+
+/** The nick this reader goes by in the conversation at `convKey`, or "". */
+export function readerIn(state: Readonly<State>, convKey: string): string {
+	const conv = state.convs.get(convKey);
+	return conv == null ? "" : state.dirs.get(conv.dir)?.nick ?? "";
+}
+
+/** The place of the line `poster` posted in the conversation `convKey`
+ * carrying the link `line`, read by the reader there. The place keeps the
+ * link the line carries, whatever link this page follows its object through. */
+export function useLinePlace(poster: string, convKey: string, line: string): LivePlace {
+	const room = useRoomsState((state) => livePlace(poster, state.convs.get(convKey)).room);
+	const reader = useRoomsState((state) => readerIn(state, convKey));
+	const seatAuthor = useSeatAuthor(convKey);
+	return useMemo(() => ({ poster, room, reader, seatAuthor, conv: convKey, line }), [
+		poster,
+		room,
+		reader,
+		seatAuthor,
+		convKey,
+		line,
+	]);
+}
+
+type Seat = NonNullable<RoomConv["seat"]>;
+
+// A room with live objects reads its seat once. The cache follows the
+// projection seat's lifetime, even when a room's topic or roster changes.
+interface AuthorRead {
+	readonly generation: number;
+	readonly result: Promise<unknown>;
+	author?: string;
+}
+const authors = new WeakMap<Seat, AuthorRead>();
+const noSeatSubscription = () => () => {};
+
+function useSeatAuthor(convKey: string): string | undefined {
+	const session = useManagedSessionOrNull();
+	const seat = useRoomsState((state) => {
+		const conv = state.convs.get(convKey);
+		return conv?.type === "room" ? conv.seat : undefined;
+	});
+	const [read, setRead] = useState<{ seat: Seat; author: string }>();
+	const author = read?.seat === seat ? read?.author : undefined;
+	const generationOf = () => session?.link?.generation ?? 0;
+	const generation = useSyncExternalStore(
+		seat != null && author == null ? session?.subscribe ?? noSeatSubscription : noSeatSubscription,
+		generationOf,
+		generationOf,
+	);
+	useEffect(() => {
+		if (session == null || seat == null || author != null) return;
+		let current = true;
+		let asked = authors.get(seat);
+		if (asked == null || (asked.author == null && asked.generation !== generation)) {
+			const result = session.reads.runWhenReady({ seat, generation }, () => {
+				if (generationOf() !== generation) return Promise.reject(new LocalRefusal("session-unread"));
+				return session.request((workspace) => workspace.roomAuthor(coordinate("roomSeat", seat.key)));
+			});
+			asked = { generation, result };
+			authors.set(seat, asked);
+		}
+		const request = asked;
+		const clear = () => {
+			if (authors.get(seat) === request) authors.delete(seat);
+		};
+		void request.result.then((value) => {
+			if (!isRoomAuthor(value)) return clear();
+			request.author = value;
+			if (current) setRead({ seat, author: value });
+		}, clear);
+		return () => {
+			current = false;
+		};
+	}, [session, seat, generation, author]);
+	return author;
+}
+
+const Place = createContext<LivePlace | null>(null);
+
+export const LivePlaceProvider = Place.Provider;
+
+/** Where the line this view stands under was posted, or null outside one. */
+export function useLivePlace(): LivePlace | null {
+	return useContext(Place);
+}
+
+/** The public capability in the conversation line that names this turn. */
+export function turnLink(history: readonly Item[], ref: LineRef, room: boolean): string | undefined {
+	const from = ref.from.toLowerCase();
+	const item = history.findLast((item) =>
+		item.kind === "chat" && !item.withdrawn && item.from.toLowerCase() === from &&
+		(room ? item.lineId : item.number) === ref.id
+	);
+	return item?.kind === "chat" ? item.links?.find(([kind]) => kind === TRANSCRIPT_KIND)?.[1] : undefined;
+}
+
+export function useTurnPlace(ref: LineRef | null): LivePlace | null {
+	return usePublicTurnPlace(useLivePlace(), ref);
+}
+
+export function usePublicTurnPlace(parent: LivePlace | null, ref: LineRef | null): LivePlace | null {
+	const line = useRoomsState((state) => {
+		if (ref == null || parent?.conv == null) return undefined;
+		return turnLink(state.histories.get(parent.conv) ?? [], ref, parent.room != null);
+	});
+	return parent == null ? null : { ...parent, poster: ref?.from ?? parent.poster, line };
+}

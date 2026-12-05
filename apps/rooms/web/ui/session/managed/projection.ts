@@ -2,14 +2,14 @@
 // Neither projection constructs capabilities or a bearer checkpoint.
 import { invariant } from "../../../../lib/invariant.ts";
 import { RoomsError } from "../../../../lib/error_codes.ts";
-import { placed } from "../../../../lib/room/thread_line.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import { ROOM_SENDER } from "../../../../lib/protocol_data.ts";
+import { placed } from "../../../../lib/room/thread_line.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import { type DirId, dirId, type DirView } from "../../directory.ts";
-import { isSessionConv, type Item, type RoomConv, type SessionConv } from "../../conversation.ts";
+import { isSessionConv, type Item, type SessionConv } from "../../conversation.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../application_data.ts";
 import type { ArchiveShareView } from "../../archive_model.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -20,18 +20,19 @@ import {
 	type ActivityPage,
 	type ConversationIntent,
 	type DirectoryIntent,
-	type RoomIntent,
 	type WorkspaceSnapshot,
 } from "./model.ts";
 import { releaseActivity } from "./activity.ts";
+import { keptDraft } from "./drafts.ts";
 import { AttachedLineProjection } from "../line_projection.ts";
 import { type PresentedFile, presentFile } from "./files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import { ActivityRosters } from "./rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
 import { applyTyping } from "../../typing.ts";
-import { openRoomPolicy, privateRoomPolicy, type RoomPolicy } from "../../room_policy.ts";
+import { occupancyPolicy } from "../../room_policy.ts";
 import { operationSelection, operationsHeld } from "./operations_selection.ts";
+import { changedRoomPresentation } from "./room_presentation.ts";
 
 type LineNotice = Extract<ActivityNotice, { kind: "line" }>;
 
@@ -48,7 +49,6 @@ export class ManagedProjection {
 	#cancelled: readonly string[] = [];
 	#active: string | null | undefined;
 	#localSelection: ManagedRoomsSession["navigation"]["choice"];
-	// Scalar seat keys borrow accepted intent through conversation retirement.
 	readonly #identities = new Map<
 		string,
 		{ conversation: string; inbox?: string; seat?: string; endedSeat?: string }
@@ -97,7 +97,8 @@ export class ManagedProjection {
 		const projection = this.#page.projection;
 		const current = store.getConv(projection, conversation.key);
 		if (current?.type !== "room" || current.membership === "joined") return;
-		store.setRoomMembership(projection, conversation.key, "joined", "");
+		const seat = this.#identities.get(conversation.persistId)?.seat;
+		store.setRoomMembership(projection, conversation.key, "joined", "", seat);
 		const own = store.dirNick(projection, conversation.dir);
 		if (own !== "" && this.#session.current?.intent.ignored.includes(own.toLowerCase())) {
 			store.deliver(projection, conversation.key, store.sysItem(projection, ignoredButYou(own)));
@@ -267,27 +268,10 @@ export class ManagedProjection {
 			invariant(conversation != null, "a managed conversation has no presentation directory");
 			presented.set(row.id, conversation);
 			if (row.kind === "room" && conversation.type === "room") {
-				const grants = resolveRoomGrants(conversation.grants, row);
 				const standing = this.#session.effects.standing("setRoomStanding", row.id, row.standing);
 				const standingPending = this.#session.effects.roomStandingPending(row.id);
-				if (
-					hasRoomStateDiverged(conversation, row, standing, grants) ||
-					conversation.standingPending !== standingPending
-				) {
-					store.put(projection, {
-						...conversation,
-						id: row.name,
-						grants,
-						standing,
-						standingPending,
-						audience: row.audience,
-						reconnect: row.reconnect,
-						linkToken: row.access ?? undefined,
-						managerToken: row.control ?? undefined,
-						stewardToken: row.moderator,
-						publicationId: row.publication,
-					});
-				}
+				const changed = changedRoomPresentation(conversation, row, standing, standingPending);
+				if (changed != null) store.put(projection, changed);
 				// A snapshot can skip the interval between two installed callbacks.
 				// Their line numbers still belong to different memberships.
 				if ((row.seat == null || replaced) && conversation.membership === "joined") {
@@ -310,6 +294,22 @@ export class ManagedProjection {
 			const draft = store.draftFor(projection, conversation.key);
 			const text = draft.changing == null ? this.#session.drafts.value(row.id, row.draft) : draft.text;
 			if (draft.text !== text) store.setDraft(projection, text, conversation.key);
+			if (row.kind !== "room") continue;
+			// Each thread draft the session keeps reaches its composer, and one
+			// it let go, because another tab sent it, empties there.
+			const words = (row.threadDrafts ?? []).map((kept) => kept.word);
+			for (const key of projection.get().drafts.keys()) {
+				const word = store.draftThread(key);
+				if (word != null && store.draftConv(key) === conversation.key) words.push(word);
+			}
+			for (const word of new Set(words)) {
+				const kept = store.draftKey(row.id, word);
+				const text = this.#session.drafts.value(kept, keptDraft(row, kept));
+				const shown = store.draftFor(projection, store.draftKey(conversation.key, word));
+				if (shown.changing == null && shown.text !== text) {
+					store.setDraft(projection, text, store.draftKey(conversation.key, word));
+				}
+			}
 		}
 		const state = projection.get();
 		const opsHeld = operationsHeld(intent);
@@ -483,7 +483,14 @@ export class ManagedProjection {
 			return;
 		}
 		if (notice.kind === "occupancy" && conversation.type === "room" && notice.listed != null) {
-			store.setRoomPolicy(projection, conversation.key, occupancyPolicy(conversation, notice.listed));
+			store.setRoomPolicy(projection, conversation.key, occupancyPolicy(conversation.policy, notice.listed));
+			return;
+		}
+		if (notice.kind === "threadPublicationsChanged" && conversation.type === "room") {
+			store.put(projection, {
+				...conversation,
+				threadPublicationsRevision: (conversation.threadPublicationsRevision ?? 0) + 1,
+			});
 			return;
 		}
 		if (notice.kind === "typing") {
@@ -532,6 +539,7 @@ export class ManagedProjection {
 			facts: notice.metadata?.facts,
 			operation: notice.metadata?.operation ?? undefined,
 			previewUrls: notice.previewUrls ?? [],
+			links: notice.links ?? [],
 			...placed(notice.place, notice.act),
 			...(notice.number == null ? {} : { number: notice.number }),
 			attachments: files,
@@ -574,52 +582,6 @@ function resolveDirectoryConnectionStatus(
 		return { session: "reconnecting", statusText: managedText.directoryUnavailable };
 	}
 	return {};
-}
-
-function areSetsEqual<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
-	if (a.size !== b.size) return false;
-	for (const item of a) {
-		if (!b.has(item)) return false;
-	}
-	return true;
-}
-
-/** The policy an occupancy answer implies: an unlisted room is always
- * private. A listed room keeps an already-listed policy and opens otherwise. */
-function occupancyPolicy(conversation: RoomConv, listed: boolean): RoomPolicy {
-	if (!listed) return privateRoomPolicy();
-	return conversation.policy.visibility === "listed" ? conversation.policy : openRoomPolicy();
-}
-
-function resolveRoomGrants(currentGrants: ReadonlySet<string>, row: RoomIntent): Set<string> {
-	const grants = new Set(currentGrants);
-	if (row.files != null) grants.add("files");
-	else grants.delete("files");
-	if (row.subject != null) grants.add("subject");
-	else grants.delete("subject");
-	if (row.moderator != null) grants.add("steward");
-	else grants.delete("steward");
-	return grants;
-}
-
-function hasRoomStateDiverged(
-	conversation: RoomConv,
-	row: RoomIntent,
-	standing: string | null,
-	grants: Set<string>,
-): boolean {
-	return (
-		conversation.id !== row.name ||
-		conversation.standing !== standing ||
-		(conversation.audience?.length ?? 0) !== (row.audience?.length ?? 0) ||
-		(row.audience?.some((name, at) => name !== conversation.audience?.[at]) ?? false) ||
-		conversation.reconnect !== row.reconnect ||
-		conversation.linkToken !== (row.access ?? undefined) ||
-		conversation.managerToken !== (row.control ?? undefined) ||
-		conversation.stewardToken !== row.moderator ||
-		conversation.publicationId !== row.publication ||
-		!areSetsEqual(conversation.grants, grants)
-	);
 }
 
 // Presentation identity is not the custody identity in model.ts. Custody

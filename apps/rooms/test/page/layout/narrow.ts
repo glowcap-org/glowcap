@@ -25,6 +25,17 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 	// The narrow layout is where the room name truncates, so it is where a line
 	// box too short for its glyphs actually shows.
 	await descendersIntact("on a phone");
+	// The phone's bar gives its width to the name. Leaving is the act of the
+	// card the title opens, so the bar draws no close mark beside the name.
+	const bar = await tab.evaluate(() => ({
+		mark: document.querySelector("#leaveBtn")?.checkVisibility({ visibilityProperty: true }) ?? false,
+		title: document.querySelector("#roomAbout")?.checkVisibility({ visibilityProperty: true }) ?? false,
+	}));
+	if (bar.mark || !bar.title) {
+		fail(
+			`a phone's bar should open the conversation from its title and draw no close mark: ${JSON.stringify(bar)}`,
+		);
+	}
 
 	const reachable = await tab.evaluate(() =>
 		document.querySelector("#members .dm-btn")!

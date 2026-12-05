@@ -8,15 +8,20 @@
 // composer's, handed in as props, and the composer stays the one owner of
 // the caret these rows must not move.
 
+import { createContext, useContext } from "react";
 import type { Candidate } from "../complete.ts";
 import { PICKER } from "../text.ts";
 import { completionsLabel, emojiLabel } from "../../../lib/text/controls.ts";
+
+/** What a composer adds to its ids: nothing for the conversation's own, and
+ * a suffix for one in a dialog over it, so the two never share an id. */
+export const ComposerScope = createContext("");
 
 /** The emoji tray: the picker's glyphs, one button each. */
 export function EmojiTray({ open, onPick }: { open: boolean; onPick: (glyph: string) => void }) {
 	return (
 		<div
-			id="emojiPop"
+			id={`emojiPop${useContext(ComposerScope)}`}
 			className={open ? "emoji-pop show" : "emoji-pop"}
 			role="group"
 			aria-label={emojiLabel}
@@ -48,12 +53,13 @@ export function CompletionList(
 		onAccept: (candidate: Candidate) => void;
 	},
 ) {
+	const scope = useContext(ComposerScope);
 	return (
-		<div id="completePop" className="complete-pop" role="listbox" aria-label={completionsLabel}>
+		<div id={`completePop${scope}`} className="complete-pop" role="listbox" aria-label={completionsLabel}>
 			{candidates.map((candidate, i) => (
 				<button
 					key={candidate.kind + candidate.label}
-					id={`complete-${i}`}
+					id={`complete${scope}-${i}`}
 					type="button"
 					role="option"
 					tabIndex={-1}

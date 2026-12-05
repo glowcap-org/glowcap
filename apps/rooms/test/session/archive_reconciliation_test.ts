@@ -20,6 +20,7 @@ Deno.test("archive rereads reconcile the exact retained link-preview selection",
 	if (conv == null) throw new Error("the conversation was not restored");
 	const first = "https://example.com/first";
 	const second = "https://example.com/second";
+	const transcript = "ocapn://abc.tcp-testing-only/s/one";
 	const record: ArchiveLine = {
 		kind: "line",
 		source: "source",
@@ -35,7 +36,7 @@ Deno.test("archive rereads reconcile the exact retained link-preview selection",
 		order: 1,
 		state: "present",
 		previewUrls: [first, second],
-		links: [],
+		links: [["transcript", transcript]],
 		attachments: [],
 	};
 	const drawn = () => {
@@ -47,12 +48,28 @@ Deno.test("archive rereads reconcile the exact retained link-preview selection",
 		reconcileAttachedHistory(page, conv.key, [record], null);
 		const identity = drawn().id;
 		assertEquals(drawn().previewUrls, [first, second]);
+		assertEquals(drawn().links, [["transcript", transcript]]);
 		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "edited", previewUrls: [second] }], null);
 		assertEquals([drawn().id, drawn().edited, drawn().previewUrls], [identity, true, [second]]);
-		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "edited", previewUrls: [] }], null);
+		assertEquals(drawn().links, [["transcript", transcript]]);
+		reconcileAttachedHistory(
+			page,
+			conv.key,
+			[{ ...record, state: "edited", previewUrls: [second], links: [] }],
+			null,
+		);
+		assertEquals(drawn().links, undefined);
+		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "edited", previewUrls: [second] }], null);
+		assertEquals(drawn().links, [["transcript", transcript]]);
+		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "edited", previewUrls: [], links: [] }], null);
 		assertEquals(drawn().previewUrls, undefined);
 		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "withdrawn", text: "", previewUrls: [] }], null);
-		assertEquals([drawn().id, drawn().withdrawn, drawn().previewUrls], [identity, true, undefined]);
+		assertEquals([drawn().id, drawn().withdrawn, drawn().previewUrls, drawn().links], [
+			identity,
+			true,
+			undefined,
+			undefined,
+		]);
 	} finally {
 		store.forgetConv(page.projection, conv.key);
 	}

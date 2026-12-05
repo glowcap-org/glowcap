@@ -1,41 +1,51 @@
-/* Block Markdown inside messages. Inline code, links, mentions, quotes, and
-   spoilers remain bubble vocabulary. This sheet owns the document structures
-   that can nest or overflow. */
-.bubble p {
+/* Block Markdown inside messages and inside the prose an agent line's steps
+   hold. Inline code, links, mentions, quotes, and spoilers remain bubble
+   vocabulary. This sheet owns the document structures that can nest or
+   overflow. */
+:is(.bubble, .live-text) p {
 	margin: 0 0 0.45rem;
 }
-.bubble p:last-child {
+:is(.bubble, .live-text) p:last-child {
 	margin-bottom: 0;
 }
-.bubble ul,
-.bubble ol {
+:is(.bubble, .live-text) ul,
+:is(.bubble, .live-text) ol {
 	margin: 0.35rem 0;
 	padding-left: 1.5rem;
 }
-.bubble li > p {
+/* A list's bullet counts its depth from the message, not from the page: a
+   session's turns and a record's steps are lists themselves, and the
+   browser's own nesting would draw the agent's first bullets hollow. */
+:is(.bubble, .live-text) ul {
+	list-style-type: disc;
+}
+:is(.bubble, .live-text) :is(ul, ol) ul {
+	list-style-type: circle;
+}
+:is(.bubble, .live-text) li > p {
 	display: inline;
 }
-.bubble .markdown-heading {
+:is(.bubble, .live-text) .markdown-heading {
 	margin: 0.55rem 0 0.25rem;
 	font-weight: 700;
 	line-height: 1.25;
 }
-.bubble .markdown-heading:first-child {
+:is(.bubble, .live-text) .markdown-heading:first-child {
 	margin-top: 0;
 }
-.bubble .markdown-heading.h1 {
+:is(.bubble, .live-text) .markdown-heading.h1 {
 	font-size: var(--type-display);
 }
-.bubble .markdown-heading.h2 {
+:is(.bubble, .live-text) .markdown-heading.h2 {
 	font-size: var(--type-title);
 }
-.bubble .markdown-heading.h3,
-.bubble .markdown-heading.h4,
-.bubble .markdown-heading.h5,
-.bubble .markdown-heading.h6 {
+:is(.bubble, .live-text) .markdown-heading.h3,
+:is(.bubble, .live-text) .markdown-heading.h4,
+:is(.bubble, .live-text) .markdown-heading.h5,
+:is(.bubble, .live-text) .markdown-heading.h6 {
 	font-size: var(--type-body);
 }
-.bubble hr {
+:is(.bubble, .live-text) hr {
 	margin: 0.65rem 0;
 	border: 0;
 	border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent);

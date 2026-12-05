@@ -7,6 +7,7 @@ import { type ManagedOperation, TerminalObservationError } from "../../web/ui/se
 import { fixture, store, tick } from "./managed_composer/fixture.ts";
 import "./managed_composer/recovery.ts";
 import { fakeHandle } from "../support/managed_link.ts";
+import { blocksOf } from "../../web/ui/log_blocks.ts";
 
 for (const outcome of ["committed", "refused", "unknown", "terminal"] as const) {
 	Deno.test(`managed send remains visible across pending admission and ${outcome} completion`, async () => {
@@ -385,6 +386,81 @@ for (const refused of [false, true]) {
 		}
 	});
 }
+
+Deno.test("a file attached in the session's composer posts on a thread line and draws in the thread, not the main chat", async () => {
+	const f = fixture();
+	const file = new File(["thread bytes"], "thread.txt", { type: "text/plain" });
+	let place: unknown = null;
+	const current = managedSnapshot();
+	current.intent.conversations.push({
+		kind: "room",
+		id: "first",
+		directory: "directory",
+		name: "first",
+		access: null,
+		seat: "seat",
+		control: null,
+		reconnect: "manual",
+		standing: null,
+		draft: "",
+	});
+	Object.defineProperty(f.session, "current", { value: current });
+	Object.defineProperty(f.session, "effects", { value: { reserve: () => {} } });
+	f.session.readNow = () => Promise.resolve(current);
+	const workspace: Pick<RoomsManagedWorkspace, "prepareUpload"> = {
+		prepareUpload: (_id, _revision, _conversation, _caption, _previews, sources, _line, _keep, at) => {
+			place = at;
+			for (const source of sources) source.free();
+			return Promise.resolve({ result: () => Promise.resolve() });
+		},
+	};
+	f.session.perform = async (_id, prepare) => {
+		const prepared = await prepare(() => fakeHandle<RoomsManagedWorkspace>(workspace));
+		return fakeHandle<ManagedOperation>({ result: () => prepared.result() });
+	};
+	try {
+		const room = store.getConv(f.page.projection, f.first.key);
+		if (room?.type !== "room") throw new Error("room fixture");
+		store.put(f.page.projection, { ...room, grants: new Set(["files"]) });
+		const thread = store.draftKey(f.first.key, "t1");
+		store.addDraftFiles(f.page.projection, [file], thread);
+		assertEquals(store.activeDraft(f.page.projection).files, [], "the conversation's own draft holds no file");
+		f.actions.send("t1");
+		assertEquals(store.draftFor(f.page.projection, thread).files, [], "the thread's draft gave up its file");
+		f.completion.resolve();
+		for (let i = 0; i < 5; i++) await tick();
+		assertEquals(place, "in:t1", "the upload posts its line in the thread");
+		const history = store.historyOf(f.page.projection, f.first.key);
+		const line = history.find((row) => row.kind === "chat");
+		assertEquals(line?.kind === "chat" ? [line.place, line.attachments?.length] : null, [
+			{ kind: "in", word: "t1" },
+			1,
+		]);
+		assert(!JSON.stringify(blocksOf(history, null, new Set())).includes('"group"'), "the main chat leaves it out");
+		const shown = blocksOf(history, null, new Set(), {
+			shows: (row) => row.kind === "chat" && row.place?.kind === "in",
+		});
+		assert(JSON.stringify(shown).includes('"group"'), "the thread draws it");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("the session keeps a room thread's draft under the thread's key, and a thread line leaves the room's typing", async () => {
+	const f = fixture();
+	try {
+		f.actions.setDraft("in the thread", "t1");
+		f.actions.send("t1");
+		await tick();
+		const kept = store.draftKey("first", "t1");
+		assertEquals(f.drafts, [[kept, "in the thread"], [kept, ""]]);
+		assertEquals(f.linesLeft, [], "a thread line ended the room's typing");
+		f.completion.resolve();
+		await tick();
+	} finally {
+		f.close();
+	}
+});
 
 Deno.test("a delayed send receipt cannot name a replacement membership's line before acquisition", async () => {
 	const f = fixture({}, { id: 7, line: "original-result" });

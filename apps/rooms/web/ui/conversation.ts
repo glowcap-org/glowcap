@@ -250,6 +250,7 @@ export type Conv =
 		membershipIssue: string;
 		/** The workspace coordinate stays with this exact joined seat. */
 		seat?: { readonly key: string };
+		threadPublicationsRevision?: number;
 		publicationId?: string;
 		lineBytes?: number;
 		/** What the room says it is about. Absent when it has none. */
@@ -298,6 +299,8 @@ export type Conv =
 		persistId: string;
 		peerRegistrationId: string;
 		line: DmLine;
+		/** The reconnect press for this closing, shared by the banner and composer. */
+		reconnectAttempt?: { readonly busy: boolean; readonly why: string };
 	})
 	| (ConvBase & { type: "directory" });
 

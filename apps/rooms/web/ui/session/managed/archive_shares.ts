@@ -15,7 +15,7 @@ import { conversationIdentity, coordinate, type ReceivedArchive } from "./model.
 import * as store from "../../store.ts";
 import { reconcileSharedArchive } from "../shared_archive_projection.ts";
 import type { ArchiveRecord } from "../../../../lib/archive/protocol.ts";
-import { MAX_ARCHIVE_READ, MAX_ARCHIVE_RECORDS } from "../../../../lib/archive/limits.ts";
+import { MAX_ARCHIVE_RECORDS } from "../../../../lib/archive/limits.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { type ManagedReads, revisionReadKey } from "./reads.ts";
 
@@ -135,7 +135,7 @@ export function managedArchiveReading(
 			const records: ArchiveRecord[] = [];
 			let after = "0";
 			while (records.length < MAX_ARCHIVE_RECORDS) {
-				const result = await source.reader.read(
+				const result = await source.read(
 					JSON.stringify({
 						source: null,
 						generation: null,
@@ -146,10 +146,9 @@ export function managedArchiveReading(
 						digest: null,
 					}),
 					after,
-					MAX_ARCHIVE_READ,
 				);
 				if (!fresh()) throw new LocalRefusal("history-offer-changed");
-				for (const { record } of result.records) records.push(record);
+				records.push(...result.records);
 				if (records.length > MAX_ARCHIVE_RECORDS || (result.more && records.length === MAX_ARCHIVE_RECORDS)) {
 					throw new LocalRefusal("history-invalid", {
 						cause: "the archive exceeded its declared record bound",

@@ -64,7 +64,7 @@ export async function dialAgain(
  * moves in its own order. */
 export type LinkOwners = Pick<
 	ManagedRoomsSession,
-	"actions" | "management" | "navigation" | "typing" | "drafts" | "effects"
+	"actions" | "management" | "navigation" | "typing" | "following" | "drafts" | "effects"
 >;
 
 /** What one link move reports through. */
@@ -114,6 +114,7 @@ export async function resumeLink(session: LinkOwners, move: Move): Promise<void>
 			reportMoveFailure(move, text.management, error);
 		}));
 	step(move, () => void session.typing.relink().catch((error: unknown) => move.report(TYPING_SOURCE, error)));
+	step(move, () => session.following.relink());
 	step(move, () => session.drafts.resume());
 	step(move, () => session.navigation.relink());
 	for (const listener of move.listeners) step(move, listener);

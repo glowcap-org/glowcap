@@ -17,3 +17,10 @@ export function policyForRoomPreset(preset: RoomPreset): RoomPolicy {
 }
 export const openRoomPolicy = (): RoomPolicy => policyForRoomPreset("open");
 export const privateRoomPolicy = (): RoomPolicy => policyForRoomPreset("private");
+
+/** The policy an occupancy answer implies: an unlisted room is always
+ * private. A listed room keeps an already-listed policy and opens otherwise. */
+export function occupancyPolicy(policy: RoomPolicy, listed: boolean): RoomPolicy {
+	if (!listed) return privateRoomPolicy();
+	return policy.visibility === "listed" ? policy : openRoomPolicy();
+}

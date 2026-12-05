@@ -1,65 +1,26 @@
 // The message column.
 //
 // Layout is a pure pass in `log_blocks.ts`. This file draws what that pass
-// named: the intro, the banners, and the grouped rows. Nothing about who can
-// see a banner is decided here.
+// named: the banners and the grouped rows. Nothing about who can see a banner
+// is decided here, and nothing about which view the log stands in: a
+// composition (the main chat, an agent's session) hands it what stands before
+// the lines, what stands in their place when there are none, and what stands
+// under a line.
 
 import { memo, type ReactNode, type Ref, useMemo } from "react";
 import type { BridgeFacts, ChatItem, Conv, Item, Unread } from "../conversation.ts";
 import type { SendControlPolicy } from "../send_controls.ts";
-import { MessageGroup } from "./Message.tsx";
+import { type LineAside, MessageGroup } from "./Message.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { type Block, blocksOf, type SysLine } from "../log_blocks.ts";
-import { Avatar } from "../Avatar.tsx";
-import { Icon } from "../icons.tsx";
-import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
-import { roomPreset } from "../room_policy.ts";
-import { directoryName } from "../text.ts";
-import { useRoomsState } from "../hooks.ts";
-import { roomJoiningNow } from "../store/rooms.ts";
-import type { DirId, DirView } from "../directory.ts";
-import {
-	conversationBeginning,
-	conversationClosedDirect,
-	conversationDirectory,
-	conversationJoiningRoom,
-	conversationLiveDirect,
-	conversationLoadingEarlier,
-	conversationModeratedRoom,
-	conversationPendingDirect,
-	conversationPrivateRoom,
-	conversationPublicRoom,
-	conversationRoomDirectoryAway,
-	type EarlierHistory,
-	logNewMessages,
-} from "../../../lib/text/conversation.ts";
+import { type Block, blocksOf, type LogPlace, type SysLine } from "../log_blocks.ts";
+import { draftKey } from "../store.ts";
+import { conversationLoadingEarlier, logNewMessages } from "../../../lib/text/conversation.ts";
 import { messagesLabel } from "../../../lib/text/controls.ts";
-import { DirectReconnect } from "./DirectReconnect.tsx";
 
 /** The line the "New messages" rule hangs above, or null when there is none. */
 function rulePlace(unread: Unread): number | null {
 	return unread.kind === "caught-up" ? null : unread.from;
-}
-
-// The panel at the top of a conversation, assembled from the conversation's
-// current state so a direct line rewrites itself when its introduction lands.
-// A log that starts mid-air reads as though something failed to load, which is
-// why every kind opens by saying how far back the messages go. The sentences
-// are `lib/text/conversation.ts`.
-function introBody(conv: Conv, dirs: ReadonlyMap<DirId, DirView>): string {
-	if (conv.type === "directory") return conversationDirectory;
-	if (conv.type === "room") {
-		if (conv.membership === "joining") {
-			return roomJoiningNow(conv, dirs) ? conversationJoiningRoom : conversationRoomDirectoryAway;
-		}
-		const beginning = conversationBeginning((conv.earlierHistory ?? "none") as EarlierHistory);
-		if (conv.held) return beginning + conversationPrivateRoom;
-		return beginning +
-			(roomPreset(conv.policy) === "moderated" ? conversationModeratedRoom : conversationPublicRoom);
-	}
-	if (conv.line === "closed") return conversationClosedDirect(conv.id);
-	return conv.line === "live" ? conversationLiveDirect : conversationPendingDirect;
 }
 
 function sysLine(line: SysLine) {
@@ -83,14 +44,15 @@ function drawBlock(
 	nick: string,
 	convKey: string,
 	onRetry: (id: number) => void,
-	onEdit: (item: ChatItem) => void,
+	onEdit: ((item: ChatItem) => void) | undefined,
 	onWithdraw: (id: number) => void,
-	onMention: (who: string) => void,
+	onMention: ((who: string) => void) | undefined,
 	sendControls: SendControlPolicy,
 	changing: number | undefined,
 	/** What the bridge behind this room calls its own, so an author line can name
 	 * a foreign member the way the roster does. Undefined in an ordinary room. */
 	bridge: BridgeFacts | undefined,
+	aside: LineAside | undefined,
 ): ReactNode {
 	switch (block.kind) {
 		case "day":
@@ -150,13 +112,33 @@ function drawBlock(
 					sendControls={sendControls}
 					bridge={bridge}
 					changing={changing}
+					aside={aside}
 				/>
 			);
 	}
 }
 
 function LogPane(
-	{ conv, history, unread, nick, hidden, ignored, sendControls, changing, readingEarlier, ref }: {
+	{
+		conv,
+		history,
+		unread,
+		nick,
+		hidden,
+		ignored,
+		sendControls,
+		changing,
+		readingEarlier,
+		place,
+		thread,
+		draftActions = true,
+		id,
+		className,
+		lead,
+		empty,
+		aside,
+		ref,
+	}: {
 		conv: Conv | null;
 		/** This conversation's log. Passed rather than read here so the log stays
 		 * a function of its props, and so an arriving line repaints without the
@@ -178,7 +160,19 @@ function LogPane(
 		 * repaints for the same reason an arriving line does. */
 		ignored: ReadonlySet<string>;
 		sendControls: SendControlPolicy;
-		ref: Ref<HTMLElement>;
+		/** The lines the log shows, every line of the main stream when absent. */
+		place?: LogPlace;
+		thread?: string;
+		draftActions?: boolean;
+		id?: string;
+		className?: string;
+		/** What stands before the lines, such as the main chat's welcome card. */
+		lead?: ReactNode;
+		/** What stands in the lines' place while the place shows none. */
+		empty?: ReactNode;
+		/** What stands under a line, such as where a session's ask was said. */
+		aside?: LineAside;
+		ref?: Ref<HTMLElement>;
 	},
 ) {
 	// The history array is replaced only when a line arrives or changes, so this
@@ -186,8 +180,8 @@ function LogPane(
 	// coming online). The rows below memoise on their own group, so an arriving
 	// line repaints the newest row alone.
 	const blocks = useMemo(
-		() => (conv ? blocksOf(history, rulePlace(unread), ignored) : []),
-		[conv, history, unread, ignored],
+		() => (conv ? blocksOf(history, rulePlace(unread), ignored, place) : []),
+		[conv, history, unread, ignored, place],
 	);
 	// Bound once per conversation, so the rows below keep comparing equal while
 	// you type. The verb table never changes, so this only moves when the
@@ -201,8 +195,6 @@ function LogPane(
 	// Closing over the string is the same behavior with none of that to argue.
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
-	const homeDirectory = useRoomsState((state) => state.homeDirectory);
-	const dirs = useRoomsState((state) => state.dirs);
 	const convKey = conv?.key;
 	const retry = useMemo(
 		() => (id: number) => convKey != null && session.retry(convKey, id),
@@ -213,47 +205,36 @@ function LogPane(
 	// matters: `/edit` changes the most recent line, and a pencil pressed on an
 	// older one has to change that one.
 	const edit = useMemo(
-		() => (item: ChatItem) =>
-			item.attachments !== undefined && item.attachments.length > 0
-				? browser.changeFiles(item.id, item.text, item.attachments)
-				: browser.changeLine(item.id, item.text),
-		[browser],
+		() => {
+			if (!draftActions || convKey == null) return undefined;
+			const target = draftKey(convKey, thread);
+			return (item: ChatItem) =>
+				item.attachments !== undefined && item.attachments.length > 0
+					? browser.changeFiles(item.id, item.text, item.attachments, target)
+					: browser.changeLine(item.id, item.text, target);
+		},
+		[browser, convKey, draftActions, thread],
+	);
+	const mention = useMemo(
+		() => !draftActions || convKey == null ? undefined : (who: string) => session.mention(who, thread, convKey),
+		[convKey, draftActions, session, thread],
 	);
 	const withdraw = useMemo(
 		() => (id: number) => convKey != null && session.withdraw(convKey, id),
 		[convKey, session],
 	);
 	return (
-		<section id="log" ref={ref} aria-live="polite" aria-label={messagesLabel} hidden={hidden}>
+		<section
+			id={id}
+			className={className}
+			ref={ref}
+			aria-live="polite"
+			aria-label={messagesLabel}
+			hidden={hidden}
+		>
 			{conv && (
 				<>
-					<div className="conv-intro" data-motion="reflow">
-						{
-							/* The same mark the title and the rail wear: a public room
-							   is its hash-name, a private one a lock, a person their
-							   chip. */
-						}
-						<h2>
-							{conv.type === "room" && (
-								<span
-									className={conv.held ? "hash held-lock" : "hash"}
-									aria-hidden="true"
-									title={roomMarkTitle(roomPreset(conv.policy))}
-								>
-									{roomMarkGlyph(roomPreset(conv.policy), 15)}
-								</span>
-							)}
-							{conv.type === "directory" && (
-								<span className="hash" aria-hidden="true">
-									<Icon name="directory" size={15} />
-								</span>
-							)}
-							{conv.type === "dm" && <Avatar name={conv.id} />}
-							{conv.type === "directory" ? directoryName(conv.dir, homeDirectory) : conv.id}
-						</h2>
-						<p>{introBody(conv, dirs)}</p>
-						{conv.type === "dm" && conv.line === "closed" && <DirectReconnect key={conv.key} conv={conv} />}
-					</div>
+					{lead}
 					{readingEarlier && (
 						<div className="history-loading" role="status" aria-label={conversationLoadingEarlier}>
 							<span className="history-loading-line shimmer" />
@@ -268,12 +249,14 @@ function LogPane(
 							retry,
 							edit,
 							withdraw,
-							session.mention,
+							mention,
 							sendControls,
 							changing,
 							conv.type === "room" ? conv.bridge : undefined,
+							aside,
 						)
 					)}
+					{blocks.length === 0 && empty}
 				</>
 			)}
 		</section>

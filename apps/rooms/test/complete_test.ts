@@ -21,6 +21,7 @@ import type { Conv } from "../web/ui/conversation.ts";
 import type { RoomInfo } from "../lib/directory_publications.ts";
 import { assert, assertEquals } from "./assert.ts";
 import { fail } from "./support/fail.ts";
+import { listedCommands } from "../web/ui/live/thread/commands.ts";
 
 const SOURCES = { nicks: ["alice", "alicia", "bob"], rooms: ["lobby", "logs", "dev"], here: "room" as const };
 
@@ -454,4 +455,28 @@ Deno.test("a command's argument written out in full hands Enter back", () => {
 	assertEquals(full("/join lo").keepsEnter, true, "a room still being written");
 	const mention = completeCandidates(triggerAt("hello @alice", 12)!, SOURCES)[0];
 	assertEquals(mention?.keepsEnter, true, "a mention inside a sentence");
+});
+
+Deno.test("in an agent's session a slash that opens the line lists the agent's commands, and the room's stay away", () => {
+	const agent = listedCommands([
+		{ name: "review", description: "Review the changes" },
+		{ name: "plan", description: "Plan the work", hint: "what to plan" },
+	]);
+	const rows = (draft: string) =>
+		composerCandidates(triggerAt(draft, draft.length), null, null, draft, new Set(), "ada", new Map(), [], agent);
+	assertEquals(rows("/").map((row) => row.label), ["/plan", "/review"]);
+	assertEquals(rows("/rev").map((row) => [row.insert, row.hint, row.keepsEnter]), [
+		["/review ", "Review the changes", true],
+	]);
+	assertEquals(rows("/review")[0]?.keepsEnter, false, "written in full, Enter sends it");
+	assertEquals(rows("/plan")[0]?.keepsEnter, true, "one that takes text leaves the reader at it");
+	assertEquals(rows("/hel"), [], "a room command is not the agent's");
+	assertEquals(rows("see /rev"), [], "an agent reads a command only where its line opens");
+	const own = completeCandidates({ kind: "command", start: 0, query: "hel" }, SOURCES);
+	assert(own.some((row) => row.label === "/help"), "the conversation's own field keeps the room's");
+	const offered = completeCandidates({ kind: "command", start: 0, query: "hel" }, {
+		...SOURCES,
+		agentCommands: agent,
+	});
+	assertEquals(offered, [], "and the session's lists only the agent's");
 });

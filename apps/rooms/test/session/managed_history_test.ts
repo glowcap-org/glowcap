@@ -10,10 +10,11 @@ const { ManagedHistory } = await import("../../web/ui/session/managed/history.ts
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const store = await import("../../web/ui/store.ts");
 const { dirId } = await import("../../web/ui/directory.ts");
+/** A page as the session hands it over: each record is the runtime's document. */
 type ArchivePage = {
 	next: string;
 	more: boolean;
-	records: { record: import("../../lib/archive/protocol.ts").ArchiveRecord }[];
+	records: { record: import("../../lib/archive/record_document.ts").ArchiveRecordDocument }[];
 };
 const empty: ArchivePage = { next: "0", more: false, records: [] };
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -259,7 +260,6 @@ for (const outcome of ["success", "refusal"] as const) {
 							order: 1,
 							state: "present",
 							previewUrls: [],
-							links: [],
 							attachments: [],
 						},
 					}],
@@ -274,6 +274,41 @@ for (const outcome of ["success", "refusal"] as const) {
 		}
 	});
 }
+
+Deno.test("managed history reads the runtime's own record documents, alone and beside a peer", async () => {
+	const runtime = JSON.parse(
+		await Deno.readTextFile(new URL("../../rust/proofs/fixtures/archive-record-documents.json", import.meta.url)),
+	) as { documents: import("../../lib/archive/record_document.ts").ArchiveLineDocument[] };
+	const linked = runtime.documents.find((document) => document.kind === "line" && document.links !== undefined);
+	if (linked === undefined) throw new Error("the fixture carries no linked line");
+	// The same line as the runtime writes it when it carries no links: no key.
+	const { links: _links, ...bare } = linked;
+	const plain = { ...bare, id: "plain" };
+	const f = await fixture(() => Promise.resolve({ ...empty, records: [{ record: plain }, { record: linked }] }));
+	const room = f.add("room");
+	const shown = () => store.historyOf(f.page.projection, room.key).filter((item) => item.kind === "chat");
+	await f.session.readNow();
+	try {
+		// Alone, the device's reader pages through its records.
+		await f.history.refresh();
+		assertEquals(shown().length, 2);
+		// Beside a selected peer the two are read as one view, and each record
+		// meets the line the first read already shows.
+		f.current.intent.archive = "selected-peer";
+		await f.session.readNow();
+		await f.history.refresh();
+		// Alone again, the paged records meet those same lines.
+		f.current.intent.archive = null;
+		await f.session.readNow();
+		await f.history.refresh();
+		assertEquals(f.admissions, ["device", "peer", "device", "device"]);
+		assertEquals(f.failures, []);
+		assertEquals(shown().filter((item) => item.links === undefined).length, 1);
+		assertEquals(shown().find((item) => item.links !== undefined)?.links, linked.links);
+	} finally {
+		await f.close();
+	}
+});
 
 Deno.test("managed history refuses an empty continuation and leaves explicit retry available", async () => {
 	let malformed = true;

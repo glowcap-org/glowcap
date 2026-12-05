@@ -56,8 +56,15 @@ export function prepareComposerSend(
 	return applyComposerPlan(planComposerSend(conv, draft, powers), conv, powers);
 }
 
-/** Interpret without executing. A queued gesture owns this bounded plan. */
-export function planComposerSend(conv: Conv | null, draft: ComposerDraft, powers: CommandPowers): ComposerPlan {
+/** Interpret without executing. A queued gesture owns this bounded plan.
+ * `toAgent` says the draft is a line to an agent in its session, which goes
+ * as written, since the agent reads a leading slash as its own command. */
+export function planComposerSend(
+	conv: Conv | null,
+	draft: ComposerDraft,
+	powers: CommandPowers,
+	toAgent = false,
+): ComposerPlan {
 	const original = draft.text;
 	const files = [...draft.files];
 	const audience = conv?.type === "room" ? conv.audience : undefined;
@@ -86,6 +93,7 @@ export function planComposerSend(conv: Conv | null, draft: ComposerDraft, powers
 			})),
 			keeping: draft.keeping != null,
 			editing: draft.changing != null,
+			toAgent,
 		})),
 	);
 	const proven = z.safeParse(PreparedSchema, raw);

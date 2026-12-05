@@ -43,43 +43,63 @@ export async function run(tab: Page): Promise<void> {
 		return {
 			overflows: Math.round(a.right) > Math.round(b.right + 1) ||
 				Math.round(a.bottom) > Math.round(b.bottom + 1),
-			show: why.classList.contains("said-more"),
+			show: why.querySelector(".clamp-more") != null,
 		};
 	});
 	if (boxed === null) fail("the parts catalog has no long refusal beside a field");
-	if (!boxed.show) fail("a long refusal in the catalog is not the Show control");
+	if (!boxed.show) fail("a long refusal in the catalog is not held with More");
 	if (boxed.overflows) fail("a long refusal in the catalog shoved the field's sample off the card");
 	await tab.click("#kitchenDynamicRefusalRun");
-	await tab.waitForSelector("#kitchenDynamicRefusal.said-more").catch(() =>
-		fail("a long refusal that arrived after mount did not become the Show control")
+	await tab.waitForSelector("#kitchenDynamicRefusal .clamp-more").catch(() =>
+		fail("a long refusal that arrived after mount was not held with More")
 	);
-	await tab.click("#kitchenLongSaid");
-	await tab.waitForSelector("#errorTitle").catch(() => fail("Show did not open the rest of the refusal"));
+	// The cut form is measured against the whole one, so a change of type
+	// between them would cut the text in one and not the other, and never settle.
+	const types = await tab.evaluate(() => {
+		const said = document.getElementById("kitchenDynamicRefusal");
+		const cut = said?.querySelector(".clamp-more");
+		if (!(said instanceof HTMLElement) || !(cut instanceof HTMLElement)) return null;
+		const whole = document.createElement("p");
+		whole.className = "said";
+		whole.dataset.kind = said.dataset.kind;
+		said.after(whole);
+		const type = (element: HTMLElement) => {
+			const style = getComputedStyle(element);
+			return [style.fontSize, style.fontWeight, style.lineHeight, style.overflowWrap, style.color].join(" ");
+		};
+		const found = { cut: type(cut), whole: type(whole) };
+		whole.remove();
+		return found;
+	});
+	if (types === null) fail("the refusal that arrived after mount is gone");
+	if (types.cut !== types.whole) {
+		fail(`a long refusal is set as ${types.cut} once cut, and as ${types.whole} whole`);
+	}
+	await tab.click("#kitchenLongSaid .clamp-more");
+	await tab.waitForSelector('#kitchenLongSaid .clamp-more[aria-expanded="true"]')
+		.catch(() => fail("More did not show the rest of the refusal where it stands"));
 	const rest = await tab.evaluate(() => {
-		const body = document.getElementById("errorBody");
-		const card = body?.closest(".modal-card");
-		if (!(body instanceof HTMLElement) || card == null) return null;
-		const a = body.getBoundingClientRect();
-		const b = card.getBoundingClientRect();
+		const why = document.getElementById("kitchenLongSaid");
+		const text = why?.querySelector(".clamp");
+		const sample = why?.closest(".kitchen-sample");
+		if (!(text instanceof HTMLElement) || sample == null) return null;
 		return {
-			text: body.textContent ?? "",
-			overflows: Math.round(a.right) > Math.round(b.right + 1),
-			title: document.getElementById("errorTitle")?.textContent ?? "",
+			text: text.textContent ?? "",
+			overflows:
+				Math.round(text.getBoundingClientRect().right) > Math.round(sample.getBoundingClientRect().right + 1),
 		};
 	});
-	if (rest === null) fail("the error card did not hold the rest of the refusal");
-	if (rest.title !== "What went wrong") {
-		fail(`the error card is titled ${JSON.stringify(rest.title)}`);
-	}
+	if (rest === null) fail("the refusal shown whole is gone");
 	if (!rest.text.includes("unreachableswissnum")) {
-		fail("the error card did not carry the locator the refusal named");
+		fail("the refusal shown whole did not carry the locator it named");
 	}
-	if (rest.overflows) fail("the rest of the refusal ran out of the error card");
-	await tab.keyboard.press("Escape");
-	await tab.waitForFunction(() => document.getElementById("errorTitle") === null)
-		.catch(() => fail("Escape did not put the catalog back"));
-	await tab.waitForFunction(() => document.activeElement?.id === "kitchenLongSaid")
-		.catch(() => fail("closing the error card did not return focus to Show"));
+	if (rest.overflows) fail("the refusal shown whole ran out of its sample");
+	await tab.keyboard.press("Enter");
+	await tab.waitForSelector('#kitchenLongSaid .clamp-more[aria-expanded="false"]')
+		.catch(() => fail("Less did not hold the refusal to its lines again"));
+	if (await tab.evaluate(() => document.activeElement?.closest("#kitchenLongSaid") == null)) {
+		fail("holding the refusal again moved focus away from it");
+	}
 	if (await tab.locator("#kitchenSink").count() === 0) {
 		fail("reading the rest of a refusal threw the catalog away");
 	}

@@ -59,6 +59,7 @@ Deno.test("attached image lines and refiles start their bounded automatic fetch"
 		system: false,
 		history: null,
 		previewUrls: [],
+		links: [],
 		attachments: [image(name)],
 	});
 	projection.apply(event(1, "said", "first.png", 1));

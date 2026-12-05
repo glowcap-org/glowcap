@@ -20,7 +20,8 @@ export function still(): boolean {
 /** Something already on the page going to where the page now puts it. */
 export const TRAVEL = { duration: 160, easing: "cubic-bezier(.2, .8, .2, 1)" } as const;
 
-const ARRIVAL = { duration: 120, easing: "ease-out" } as const;
+/** One new thing taking its place: a line, a mark, a menu. */
+export const ARRIVAL = { duration: 120, easing: "ease-out" } as const;
 
 /** One new thing coming to its place among others that stand. */
 export function arrive(what: Element): void {

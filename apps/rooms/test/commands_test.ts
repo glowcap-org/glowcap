@@ -15,7 +15,7 @@ import { type Command, type CommandHere, type CommandPowers, held, hereOf, known
 import { quietCommandPowers as QUIET } from "./support/command_powers.ts";
 import { NO_DIRECTORY_TO_GIVE_BACK, NOT_ON_A_DIRECTORY } from "../web/ui/commands/targets.ts";
 import { applyCommandPlan } from "../web/ui/commands/execute.ts";
-import { prepareComposerSend } from "../web/ui/composer/send.ts";
+import { planComposerSend, prepareComposerSend } from "../web/ui/composer/send.ts";
 import type { ComposerDraft } from "../web/ui/composer/send.ts";
 import type { Conv } from "../web/ui/conversation.ts";
 import {
@@ -26,6 +26,7 @@ import {
 
 import { initializeApplication } from "./support/application.ts";
 import { fail } from "./support/fail.ts";
+import { assertEquals } from "./assert.ts";
 await initializeApplication();
 const DIRECTORY_NO_CHAT = "This view does not carry messages. Use a command.";
 
@@ -611,4 +612,25 @@ Deno.test("a missing handle is a catalog refusal, not a successful command", () 
 	if (retired.kind !== "done" || retired.retires !== "directory") {
 		fail(`/quit with a directory did not retire it: ${JSON.stringify(retired)}`);
 	}
+});
+
+Deno.test("a line to an agent in its session goes as written, and room commands stay with the conversation's field", () => {
+	for (const text of ["/review the retry loop", "/topic hijack", "/me waves"]) {
+		assertEquals(planComposerSend(ROOM, draft(text), TRAP, true), {
+			kind: "send",
+			original: text,
+			text,
+			files: [],
+			previewUrls: [],
+		});
+	}
+	const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+	const filing: Conv = ROOM.type === "room" ? { ...ROOM, grants: new Set(["files"]) } : ROOM;
+	assertEquals(planComposerSend(filing, draft("/review", [file]), TRAP, true), {
+		kind: "refused",
+		why: "A command for the agent cannot carry files. Send them as a separate message.",
+	});
+	assertEquals(planComposerSend(filing, draft("see /review", [file]), TRAP, true).kind, "send");
+	assertEquals(planComposerSend(ROOM, draft("/me waves"), QUIET).kind, "send", "the conversation's /me decorates");
+	assertEquals(planComposerSend(ROOM, draft("/theme dark"), QUIET).kind, "command");
 });

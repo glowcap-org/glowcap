@@ -16,12 +16,15 @@ import {
 
 export function useDraftFailure(id: string | null): DraftFailure | undefined {
 	const session = useManagedSession();
-	return useSyncExternalStore(session.subscribe, () => id == null ? undefined : session.drafts.failure(id));
+	const failure = () => id == null ? undefined : session.drafts.failure(id);
+	return useSyncExternalStore(session.subscribe, failure, failure);
 }
 
-export function DraftSync({ id, convKey, failure, files }: {
+/** The notice for a draft the session could not keep. `id` is the key the
+ * session keeps the draft under, and `draft` the page's key of it. */
+export function DraftSync({ id, draft, failure, files }: {
 	id: string | null;
-	convKey: string | null;
+	draft: string | null;
 	failure: DraftFailure | undefined;
 	files: boolean;
 }) {
@@ -32,11 +35,11 @@ export function DraftSync({ id, convKey, failure, files }: {
 		if (id != null) await session.drafts.flush(id);
 	});
 	if (failure == null) return null;
-	if (failure.conflict && convKey != null) {
+	if (failure.conflict && draft != null) {
 		return (
 			<div className="draft-sync">
 				<Said kind="warning">{composerDraftConflict}{files ? ` ${composerDraftConflictFiles}` : ""}</Said>
-				<Button variant="link" onClick={() => composer.useSessionDraft(convKey)}>
+				<Button variant="link" onClick={() => composer.useSessionDraft(draft)}>
 					{composerUseSessionDraft}
 				</Button>
 			</div>

@@ -32,8 +32,9 @@ import { ControlProgress, useProgress } from "./presentation.ts";
 //
 // Size is the one other axis, and it is geometry rather than emphasis: a boxed
 // button is `normal` at the in-row height the entries and confirms stand at,
-// or `large` at the field height, for the button beside a field and for the
-// commitment at a card's foot. A caller places the button (in an actions
+// `large` at the field height, for the button beside a field and for the
+// commitment at a card's foot, or `small` at the small icon button's height,
+// for an act that stands in a line of caption type beside those marks. A caller places the button (in an actions
 // row, beside a field, across the card's width with `block`) and never
 // restates its padding, radius, or weight, because a padding named per card is
 // a copy, and copies of a look drift until two of the same control look
@@ -45,8 +46,9 @@ import type { ComponentPropsWithRef } from "react";
  * sideways, or the line under a name. */
 export type ButtonVariant = "primary" | "danger" | "quiet" | "link" | "caption";
 
-/** The in-row height, or the field height. Only the boxed variants have one. */
-type ButtonSize = "normal" | "large";
+/** The small icon button's height, the in-row height, or the field height.
+ * Only the boxed variants have one. */
+type ButtonSize = "small" | "normal" | "large";
 
 export type ButtonProps = ComponentPropsWithRef<"button"> & {
 	variant?: ButtonVariant;

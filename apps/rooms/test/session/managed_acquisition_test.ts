@@ -522,6 +522,7 @@ Deno.test("committed acquisition with a failed refresh is finished, with a notic
 		workers: 0,
 		reads: 0,
 		typing: 0,
+		following: 0,
 		listeners: 0,
 		waiters: 0,
 		observation: false,

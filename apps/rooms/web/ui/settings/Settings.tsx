@@ -3,7 +3,7 @@
 // from explicitly saved bearer authority. While any operations capability is
 // live, the head also offers the Operations page that can use it.
 
-import { memo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useRef, useState } from "react";
 import {
 	dmConnectionTitle,
 	reachAboutDirectory,
@@ -52,8 +52,9 @@ import { anyOpsHeld, type OpsHeld } from "../ops/capabilities.ts";
 import type { DirView } from "../directory.ts";
 import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
-import { SessionSettings } from "./Session.tsx";
-import { Holdings } from "./Holdings.tsx";
+import { loadSettingsHoldings, loadSettingsSession } from "../chunks.ts";
+import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { LoadingSurface } from "../Loading.tsx";
 import { Said } from "../Said.tsx";
 import { useRequestReload } from "./request_reload.ts";
 import { ServerCard } from "./ServerCard.tsx";
@@ -64,6 +65,9 @@ import { settingsConnectionTab } from "../../../lib/text/settings.ts";
 import { settingsSessionTab } from "../../../lib/text/session_settings.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Choice, Choices } from "../Choices.tsx";
+
+const Holdings = lazy(loadSettingsHoldings);
+const SessionSettings = lazy(loadSettingsSession);
 
 interface SettingsProps {
 	open: boolean;
@@ -282,7 +286,11 @@ function SettingsDialog(
 							role="tabpanel"
 							aria-labelledby="sessionTab"
 						>
-							<SessionSettings keepHistory={keepHistory} archiveTarget={archiveTarget} />
+							<ErrorBoundary part={settingsSessionTab}>
+								<Suspense fallback={<LoadingSurface what={settingsSessionTab} layout="pane" />}>
+									<SessionSettings keepHistory={keepHistory} archiveTarget={archiveTarget} />
+								</Suspense>
+							</ErrorBoundary>
 						</div>
 					)}
 					{pane === "holdings" && canAdminister && (
@@ -291,7 +299,11 @@ function SettingsDialog(
 							role="tabpanel"
 							aria-labelledby="holdingsTab"
 						>
-							<Holdings archiveTarget={archiveTarget} />
+							<ErrorBoundary part={settingsHoldingsTab}>
+								<Suspense fallback={<LoadingSurface what={settingsHoldingsTab} layout="pane" />}>
+									<Holdings archiveTarget={archiveTarget} />
+								</Suspense>
+							</ErrorBoundary>
 						</div>
 					)}
 					{pane === "connection" && (

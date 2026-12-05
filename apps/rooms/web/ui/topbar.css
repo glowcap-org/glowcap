@@ -112,6 +112,8 @@
 }
 .topbar .leave-x {
 	flex: none;
+	width: var(--mark-hit);
+	height: var(--mark-hit);
 	margin-left: 2px;
 	opacity: 0;
 	transition: opacity var(--motion-state) ease;

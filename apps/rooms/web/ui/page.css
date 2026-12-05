@@ -2,6 +2,7 @@
    ui/tokens.css, linked first in page.html. This file owns rooms-only tokens
    and pulls in the sheets split along the page's existing sections. */
 @import url("controls.css");
+@import url("clamp.css");
 @import url("buttons.css");
 @import url("marks.css");
 @import url("mark.css");
@@ -28,6 +29,10 @@
 @import url("bubbles.css");
 @import url("markdown.css");
 @import url("link-preview.css");
+@import url("live.css");
+@import url("live-opened.css");
+@import url("live-terminal.css");
+@import url("live-forms.css");
 @import url("irc.css");
 @import url("stream.css");
 @import url("boot.css");
@@ -190,10 +195,19 @@
 	--focus-ring: 2px solid var(--accent-ink);
 	--focus-gap: 2px;
 	--focus-inset: -2px;
+	/* The least a control answers a pointer over, drawn or not: WCAG's 24 for
+	   a mouse, and a fingertip's 44 on glass. A control smaller than this
+	   reaches it through an invisible margin (controls.css), so the drawing
+	   keeps its size and only the target grows. */
+	--hit: 24px;
+	/* A small mark standing against a neighbor draws at the target instead,
+	   so on glass its margin has no neighbor to reach over. With a mouse the
+	   target is smaller than the mark, and the mark keeps its small size. */
+	--mark-hit: max(var(--icon-button-small), var(--hit));
 	/* Motion, by job. Every transition and animation on the page names one of
 	   these, so a change of the same kind moves at the same pace anywhere.
 	   Travel and arrival are motion.ts's TRAVEL and ARRIVAL, which the page
-	   starts from script.
+	   starts from script, and page_motion_test holds the two in step.
 
 	   press    a control going down under the pointer and back.
 	   arrive   one new thing coming to its place among others that stand.
@@ -211,6 +225,12 @@
 	--motion-travel: 160ms;
 	--motion-open: 200ms;
 	--ease-travel: cubic-bezier(.2, .8, .2, 1);
+}
+/* A fingertip is broader than a pointer. */
+@media (pointer: coarse) {
+	:root {
+		--hit: 44px;
+	}
 }
 /* The logotype in rooms wears the lantern's own light: "glowcap" is a faint,
    near-white teal, the colour the mark's windows go when the tube has caught,
@@ -394,7 +414,7 @@ pre > code {
 	   A card that names its own number invites near-misses, two widths twenty
 	   pixels apart that no reader can take as a decision.
 
-	   Four steps, far enough apart to be read as chosen. A card names the step
+	   Five steps, far enough apart to be read as chosen. A card names the step
 	   its contents ask for and nothing else, so the question at a new card is
 	   "which of these is it", not "how wide should this be".
 
@@ -404,22 +424,34 @@ pre > code {
 	   rows   rows carrying a name and the act that takes it, which fold the
 	          act under the name in anything narrower.
 	   pair   two subjects side by side, each with a wide row of its own.
+	   columns
+	          eighty columns of a command's output, the width a terminal is
+	          written for, and the opened view's gutters beside them.
 
 	   Every step collapses the same way, through `min(step, 100%)` inside the
 	   backdrop's own inset, so the phone answer is one answer and no card has
-	   its own version of it to get wrong. */
+	   its own version of it to get wrong. The one other answer is `screen`,
+	   for a record that grows while it is read: on a phone it is the whole
+	   screen, with no backdrop inset around it. */
 	--card-ask: 400px;
 	--card-panel: 480px;
 	--card-rows: 600px;
 	--card-pair: 880px;
+	--card-columns: 652px;
+	--card-screen: 100%;
 	/* Shared cap for the centered conversation card. 40px is the same inset a
 	   message row uses, so the intro and a long system pill share an edge. */
-	--card-cap: 760px;
-	--card-max: min(var(--card-cap), calc(100% - 40px));
+	--card-width-limit: 760px;
+	--card-max: min(var(--card-width-limit), calc(100% - 40px));
 	/* Spoken lines, ordinary bubbles and a system line that never left this
 	   tab, share one measure, so a local notice cannot grow wider than a
 	   message just because it is a pill. */
 	--bubble-max: min(560px, 76%);
+	/* A bubble's inset, and where its words start: past that inset and its
+	   hairline. A name over a stack, a stamp under it, and a card in it stand
+	   on that edge, so each line of a group shares one column. */
+	--bubble-pad: var(--gap-group);
+	--bubble-text: calc(var(--bubble-pad) + 1px);
 	/* The two rails that flank the conversation (the rooms and direct-message
 	   list on the left, the roster on the right) are the same kind of surface, so
 	   they take one width, one inset, and one fill. A matched pair that drifts
@@ -438,10 +470,13 @@ pre > code {
 	   directory rim that sits outside its box, so it takes a wider gutter. */
 	--mark-gap: 4px;
 	--avatar-gap: 8px;
-	/* The space between the band's top edge and the field's own. Three things
-	   measure from it: the band's top padding is it, the log reserves the band
-	   minus it so a resting message stops just clear of the field, and the fade
-	   in workarea.css reaches full paper at its far end. */
+	/* How far a conversation's lines, its notices, and its field stand in from
+	   the column's edges, wherever the conversation is drawn. */
+	--log-side: 20px;
+	/* The space between the band's top edge and the field's own. The log keeps
+	   it under its last line and the band reaches up over it, so it is also how
+	   far a resting message stands clear of the field, and the fade behind the
+	   band (composer.css) reaches full paper at its far end. */
 	--composer-clear: 12px;
 	/* The band's bottom padding, which is the room under the field. It is the
 	   status line plus a hair either side rather than a number of its own,
@@ -454,13 +489,6 @@ pre > code {
 	   the one rule that sizes it, because the floor above is measured from it and
 	   the completion list is anchored past it. */
 	--composer-status-h: 16px;
-	/* What the log holds clear at the bottom for the band to float over. The
-	   observer in Composer.tsx measures the band and keeps --composer-h accurate.
-	   This is only the first paint before it has run, and a short conversation is
-	   pinned to the bottom, so under-reserving puts the last message behind the
-	   field for that frame. Measured at the band's resting height and rounded up,
-	   because erring high leaves a hair of paper and erring low hides a line. */
-	--composer-h-rest: 118px;
 	/* How much of the two full-height columns is paper. The rest lets the
 	   mycelium under the page show faintly through them. */
 	--rail-solid: 50%;

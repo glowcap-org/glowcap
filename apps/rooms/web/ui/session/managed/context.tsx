@@ -10,3 +10,8 @@ export function useManagedSession(): ManagedRoomsSession {
 	invariant(session != null, "the managed workspace has not opened");
 	return session;
 }
+
+/** The managed workspace, or null on a page outside it. */
+export function useManagedSessionOrNull(): ManagedRoomsSession | null {
+	return useContext(Context);
+}

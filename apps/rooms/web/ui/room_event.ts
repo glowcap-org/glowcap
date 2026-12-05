@@ -1,5 +1,11 @@
 // Presentation classification for structured room events.
 
+/** Whether a line says anything: it has text or carries a file. A line posted
+ * with links alone has not, until a said event gives it words. */
+export function hasWords(text: string, attachments: readonly unknown[]): boolean {
+	return text !== "" || attachments.length !== 0;
+}
+
 /** Whether a room line is state and nothing to read: a line with no words,
  * files, or change of its own. Whatever it carries still folds in, such as a
  * bridge's seat, an introduction, a forgotten offline name, or what the room
@@ -11,5 +17,5 @@ export function isStateOnlyRoomEvent(
 	attachments: readonly unknown[],
 	change: string | null | undefined,
 ): boolean {
-	return text === "" && attachments.length === 0 && change == null;
+	return !hasWords(text, attachments) && change == null;
 }

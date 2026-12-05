@@ -282,12 +282,12 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 			await say(bob, `responsive-warm-${i}`);
 			await awaitBubble(alice, `responsive-warm-${i}`, "responsive-alice");
 		}
-		await alice.locator("#log").evaluate((log) => {
-			log.scrollTop = 0;
+		await alice.locator(".log-scroll").evaluate((region) => {
+			region.scrollTop = 0;
 		});
-		const anchor = await alice.locator("#log").evaluate((log) => {
-			if (log.scrollHeight <= log.clientHeight) throw new Error("scroll proof needs overflowing history");
-			return log.querySelector(".bubble")!.getBoundingClientRect().top;
+		const anchor = await alice.locator(".log-scroll").evaluate((region) => {
+			if (region.scrollHeight <= region.clientHeight) throw new Error("scroll proof needs overflowing history");
+			return region.querySelector(".bubble")!.getBoundingClientRect().top;
 		});
 		// A burst of 64 real posts grows the receiver's history while its reader
 		// types. CPU is Chromium's default 1x; enforce budgets on that profile.

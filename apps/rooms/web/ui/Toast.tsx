@@ -67,8 +67,8 @@ export function ToastCard(
 								browser.showError({ title: errorDetailTitle(kind), text });
 							})}
 					>
-						<span className="said-clamp">{text}</span>
-						<span className="said-show">{toastShow}</span>
+						<span className="clamp said-clamp">{text}</span>
+						<span className="clamp-show">{toastShow}</span>
 					</button>
 				)
 				: <p className="toast-text">{text}</p>}

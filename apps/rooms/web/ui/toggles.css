@@ -208,6 +208,7 @@
 	position: relative;
 	cursor: pointer;
 	color: inherit;
+	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 .switch::after {
 	content: "";
@@ -218,7 +219,8 @@
 	height: 20px;
 	border-radius: 50%;
 	background: var(--ink-soft);
-	transition: transform var(--motion-travel) var(--ease-travel),
+	transition:
+		transform var(--motion-travel) var(--ease-travel),
 		background-color var(--motion-state) ease;
 }
 .switch[aria-checked="true"] {
@@ -314,6 +316,7 @@
 	background: var(--field-fill);
 	box-shadow: var(--field-lift);
 	cursor: pointer;
+	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 .checkbox::before {
 	content: "";
@@ -344,6 +347,9 @@
 	font-size: var(--type-ui);
 	color: var(--ink);
 	cursor: pointer;
+	/* The row is the box's target, and rows stack too close for a margin to
+	   reach past one without covering the next, so the row is drawn at it. */
+	min-height: var(--hit);
 }
 
 /* A browser without light-dark() drops the whole palette to invalid

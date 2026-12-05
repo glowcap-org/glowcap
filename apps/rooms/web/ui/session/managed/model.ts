@@ -1,6 +1,7 @@
 // Coordinates describe separately held fields. They are never bearer links.
 import type { MemberProfile } from "../../../../lib/room/presence.ts";
 import * as z from "zod/mini";
+import { MAX_LINE_LINKS, MAX_SUBJECT_LINK, MAX_WORD_BYTES } from "../../../../lib/application_data.ts";
 import { ARCHIVE_SHARE_KINDS } from "../../../../lib/archive/handover.ts";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 import type { DirectoryMember, RoomEvent, RoomInfo } from "../../../../lib/directory_publications.ts";
@@ -67,6 +68,8 @@ export interface RoomIntent {
 	profile?: MemberProfile;
 	standing: string | null;
 	draft: string;
+	/** The draft kept for each thread that has one. */
+	threadDrafts?: { word: string; draft: string }[];
 }
 export interface DirectIntent {
 	kind: "direct";
@@ -111,6 +114,8 @@ export interface ReceivedArchive {
 export interface WorkspaceIntent {
 	version: 1;
 	archiveShares?: ReceivedArchive[];
+	/** The bots this person operates, each by its held operator link. */
+	bots?: { id: string; link: FieldKey }[];
 	accesses?: {
 		id: string;
 		access?: FieldKey | null;
@@ -221,6 +226,7 @@ const ActivityNoticeSchema = z.discriminatedUnion("kind", [
 		opening: z.optional(z.nullable(z.string())),
 	}),
 	z.object({ kind: z.literal("ready") }),
+	z.object({ kind: z.literal("threadPublicationsChanged") }),
 	z.object({ kind: z.literal("ended"), reason: z.optional(z.string()) }),
 	z.object({ kind: z.literal("policy"), policy: z.optional(z.custom<RoomPolicy>(() => true)) }),
 	z.object({
@@ -257,8 +263,23 @@ const ActivityNoticeSchema = z.discriminatedUnion("kind", [
 			operation: z.optional(z.nullable(z.string())),
 		}))),
 		previewUrls: z.optional(z.array(z.string())),
+		/** The kind and link of each live object the line links, as the session
+		 * tells them. Words and links are ASCII, so a character bound is the
+		 * byte bound. */
+		links: z.optional(
+			z.array(
+				z.tuple([
+					z.string().check(z.maxLength(MAX_WORD_BYTES)),
+					z.string().check(z.maxLength(MAX_SUBJECT_LINK)),
+				]),
+			)
+				.check(z.maxLength(MAX_LINE_LINKS)),
+		),
+		/** Where the room said the line, as `opens:<word>` or `in:<word>`. */
 		place: z.optional(z.nullable(z.string())),
+		/** The act the line performs in its thread, as `[link, verb, body]`. */
 		act: z.optional(z.nullable(z.tuple([z.string(), z.string(), z.string()]))),
+		/** A direct line's number in its author's workspace. */
 		number: z.optional(z.nullable(z.int().check(z.positive()))),
 		history: z.optional(z.nullable(HistoryCoordinateSchema)),
 	}),

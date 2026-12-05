@@ -35,6 +35,46 @@ Visual rules:
 - Monospace is for things a person could type: addresses, commands, code, keys, and the clock. It renders larger than
   the sans-serif text, so beside it monospace steps down one size.
 
+## The main chat and an agent's session
+
+An agent's session opens in a dialog over its conversation, and it is drawn from the same parts as the main chat. The
+code that draws both has two layers.
+
+- **Foundations** are the parts both views are made of: the log (`panes/Log.tsx`) with its day and author rules and its
+  motion, a line and its author (`panes/Message.tsx`), a line's live card and its marks, and the composer
+  (`panes/Composer.tsx`) with its fitting. A foundation never asks which view it stands in. What differs reaches it
+  through a slot the view fills: what stands before the lines, in their place when there are none, under a line, and
+  beside the send.
+  A line's card is announced once, as its line arrives. After that a screen reader hears only the words that say how the
+  work stands, which name the card's button too, so the button itself says only the turn's title and that it opens the
+  full record.
+- **Compositions** such as `panes/Stream.tsx` fill those slots and own the words and behavior specific to their view.
+
+A part belongs in a foundation when a reader of either view needs it to look and act the same. It belongs in a
+composition when only that view's reader needs it. A flag, or a branch on which view is drawing, inside a foundation is
+a part in the wrong layer.
+
+The main chat's own parts are the welcome card, the unread rule, the subject bar, the join card, saved mentions, a
+room's typing, and the session chips beside the send. A chip whose session's turn waits on the reader says so and opens
+that turn's record, where they answer. Everyone else reads whom it waits for, and their chip opens the session. The
+session shows these of its own:
+
+- Under each line that began a turn, a mark says where it was asked: in the room, in the session alone, in your direct
+  conversation, or by the agent's schedule, which marks the agent's own line.
+- Before anything asked, its lines say so and say who will read an ask made there.
+- Beside the send, it says how the session stands and how full the agent's context is. A turn that waits on a
+  question tells the member who asked it that it waits for their answer, and names the askers to everyone else. One
+  that waits on an approval names the bot's operator, who alone approves. For the reader it waits on, **Answer** follows
+  those words and opens the turn's record, where its question or approval is answered, so a line typed in the composer
+  is never mistaken for the answer. The asker answers a question by an act that names its step, which every member's
+  copy numbers, since only the operator's copy holds the request's control. While these words stand as the newest
+  turn does, that turn's card tells a screen reader of each change, so the words stay quiet until the session itself
+  ended or lost contact.
+- A leading "/" in its composer lists the agent's own commands, and the line goes to the agent as written. Room
+  commands belong to the main chat. One composer plan serves both, with the place the draft is written in as its input.
+- Once the session ended or lost contact, it says where to ask the agent again in place of the composer.
+- Its head names the agent and the room, and holds the agent's settings.
+
 ## The page and its chunks
 
 `page.js` is the browser entry point, and it loads the React application in `main.tsx`. A second, small entry,
@@ -57,6 +97,10 @@ Vite splits the code at the points where a reader is already waiting for somethi
   second wait.
 - Once a session exists, Operations is its own chunk and each page is another. The directory page's shell stays in the
   Operations chunk, so opening it shows one loading shimmer.
+- A live object's opened view, such as a bot turn's full record, is its own chunk, loaded when a reader first points at or
+  focuses a line's card.
+- The first line with live cards holds the place of each card while its code loads. The waiting cards and their live
+  replacements use the same frame.
 - Help's parts catalog is the last chunk.
 - Hovering or focusing the control that opens a chunk starts its download. A failed prefetch stays silent, and opening
   the surface explains a chunk that is still missing.
@@ -89,8 +133,9 @@ Every card and page builds its forms from one set of parts, styled in `forms.css
 `Confirm`, `ModalHead`, and `Button`. Help's parts catalog shows them together.
 
 A new surface starts from the closest existing pattern on this page, and a change is judged from a screenshot of each
-state it touches. Page copy, help, and refusals describe the product as it is decided now, so an option still under
-discussion stays out of them until it is chosen.
+state it touches. The parts catalog's samples carry content as long as a real reader's, such as a line wider than its
+box, so a screenshot shows where it wraps or clips. Page copy, help, and refusals describe the product as it is decided
+now, so an option still under discussion stays out of them until it is chosen.
 
 ### Fields
 
@@ -316,6 +361,10 @@ How each kind of change shows while it is pending:
   participation access. If another tab changed the draft or the destination changed, the composer keeps the local
   text available to copy. **Use session draft** replaces this conversation’s local draft and selected files with
   the session’s current text.
+- The session keeps a draft for each conversation and one for each of a room's threads, so an agent's session in a
+  room keeps its draft across a reload. A room keeps drafts for as many threads as it holds
+  open. A draft past that stays in the tab, and its notice says to send or clear another thread's draft before
+  **Retry sync**. A direct conversation is its agent's thread, so its session writes the conversation's own draft.
 - Access edits keep recovery beside the original control. Entry action groups wrap within their row on phones.
 - Typing expires with its authority and records a bounded diagnostic instead of a toast per keystroke.
 - Typing starts at a keystroke, never at focus on a draft kept from earlier, a draft put back after a refused send,

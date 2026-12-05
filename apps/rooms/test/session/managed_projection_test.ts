@@ -537,3 +537,18 @@ Deno.test("managed recovery pending changes project without a workspace revision
 		f.close();
 	}
 });
+
+Deno.test("a room thread's kept draft reaches its composer, and one let go elsewhere empties there", () => {
+	const word = "0123456789abcdef0123456789abcdef";
+	const f = fixture({ ...room(), threadDrafts: [{ word, draft: "in the thread" }] });
+	try {
+		const key = store.draftKey(f.selected().key, word);
+		assertEquals(store.draftFor(f.page.projection, key).text, "in the thread");
+		const row = f.current.intent.conversations[0];
+		if (row.kind === "room") row.threadDrafts = undefined;
+		f.apply();
+		assertEquals(store.draftFor(f.page.projection, key).text, "");
+	} finally {
+		f.close();
+	}
+});

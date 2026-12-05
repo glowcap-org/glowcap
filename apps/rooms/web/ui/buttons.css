@@ -20,10 +20,10 @@
    --button-inset, the least either end keeps clear of the label. Both ends
    take it so the label stays centred.
 
-   Only motion transitions, for the reason the icon family gives: a control can
-   sit on paper, on amber, or over a picture, and interpolating ink and ground
-   independently crosses illegible midpoints even when both ends clear
-   contrast. */
+   The ground, the edge, and a brightness lift fade while the ink lands at
+   once, for the reason the icon family gives (controls.css): a control can
+   sit on paper, on amber, or over a picture, and ink and ground moving
+   together cross illegible midpoints even when both ends clear contrast. */
 .button {
 	all: unset;
 	box-sizing: border-box;
@@ -34,8 +34,13 @@
 	font: inherit;
 	line-height: 1.2;
 	text-align: center;
+	position: relative;
 	cursor: pointer;
-	transition: transform var(--motion-press) ease;
+	transition:
+		transform var(--motion-press) ease,
+		background-color var(--motion-state) ease,
+		border-color var(--motion-state) ease,
+		filter var(--motion-state) ease;
 }
 .button[data-variant="primary"],
 .button[data-variant="danger"],
@@ -47,6 +52,15 @@
 	font-size: var(--type-ui);
 	font-weight: 700;
 	white-space: nowrap;
+}
+.button[data-size="small"][data-variant="primary"],
+.button[data-size="small"][data-variant="danger"],
+.button[data-size="small"][data-variant="quiet"] {
+	min-height: var(--icon-button-small);
+	padding: 0 max(10px, var(--button-inset, 0px));
+	border-radius: var(--radius-chip);
+	font-size: var(--type-caption);
+	font-weight: 600;
 }
 .button[data-size="large"][data-variant="primary"],
 .button[data-size="large"][data-variant="danger"],
@@ -301,8 +315,10 @@
 	}
 }
 
-/* Announce the pressed control's delayed wait without adding a layout slot. */
-.control-progress {
+/* Words a screen reader announces that take no room on the page: a pressed
+   control's delayed wait, how a card's work stands while its line names a
+   step, and who saw the ask that began a session's turn. */
+.unseen {
 	position: absolute;
 	width: 1px;
 	height: 1px;

@@ -26,6 +26,11 @@ export const archiveShareWith = "Share with";
 export const archiveHistoryTitle = "Archive history";
 export const avatarLabel = "Your avatar. Choosing one isn't available.";
 export const toastShow = "Show";
+/** On text held to its lines: show the rest where it stands, and take it back. */
+export const clampMore = "More";
+export const clampLess = "Less";
+/** Ends text cut before it reached the page. */
+export const clampEllipsis = "…";
 export const toastDismiss = "Dismiss";
 export const noticesLabel = "Notices";
 export const emojiLabel = "Emoji";

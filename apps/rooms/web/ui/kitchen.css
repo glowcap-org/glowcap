@@ -160,3 +160,21 @@
 		background: light-dark(var(--ink), var(--paper));
 	}
 }
+.kitchen-live-column {
+	display: grid;
+	flex: 1 1 18rem;
+	align-content: start;
+	gap: var(--gap-tight);
+	min-width: 0;
+	max-width: 24rem;
+}
+.kitchen-live-column .kitchen-note {
+	margin: 0;
+}
+.kitchen-live-column .bubble {
+	justify-self: start;
+	width: 100%;
+}
+.modal-card.kitchen-live-card {
+	max-height: 28rem;
+}

@@ -10,7 +10,7 @@ import { filesLeftOut, filesNotCarried, tooManyFiles } from "../../../lib/text/a
  * that has no way to carry a file answers them all the same way: the attach
  * control is absent there, and a file that arrives anyway is told why in the
  * log rather than silently ignored. */
-export function addFiles(page: RoomsPageContext, files: readonly File[]): void {
+export function addFiles(page: RoomsPageContext, files: readonly File[], thread?: string): void {
 	const projection = page.projection;
 	if (files.length === 0) return;
 	const conv = store.activeConv(projection);
@@ -21,7 +21,8 @@ export function addFiles(page: RoomsPageContext, files: readonly File[]): void {
 		);
 		return;
 	}
-	const room = MAX_MESSAGE_FILES - store.activeDraft(projection).files.length;
+	const key = conv == null ? null : store.draftKey(conv.key, thread);
+	const room = MAX_MESSAGE_FILES - store.draftFor(projection, key).files.length;
 	if (room <= 0) {
 		store.deliverActive(
 			projection,
@@ -32,7 +33,7 @@ export function addFiles(page: RoomsPageContext, files: readonly File[]): void {
 		);
 		return;
 	}
-	store.addDraftFiles(projection, files.slice(0, room));
+	store.addDraftFiles(projection, files.slice(0, room), key);
 	const over = files.length - room;
 	if (over > 0) {
 		store.deliverActive(

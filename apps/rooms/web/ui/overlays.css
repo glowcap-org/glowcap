@@ -106,10 +106,6 @@
 	max-width: 100%;
 	overflow-wrap: anywhere;
 }
-.attach-media.pending .why.said-more {
-	align-items: center;
-	white-space: normal;
-}
 .attach-media.pending .pct {
 	font-size: var(--type-ui);
 	line-height: 1;
@@ -119,6 +115,7 @@
 .attach-media.pending .act {
 	all: unset;
 	box-sizing: border-box;
+	position: relative;
 	padding: 7px 13px;
 	border-radius: var(--radius-control);
 	border: 1px solid var(--rule);
@@ -131,10 +128,21 @@
 	align-items: center;
 	justify-content: center;
 	gap: var(--gap-tight);
+	transition: transform var(--motion-press) ease, border-color var(--motion-state) ease;
 }
-.attach-media.pending .act:hover {
-	border-color: var(--accent-ink);
-	color: var(--accent-ink);
+@media (hover: hover) {
+	.attach-media.pending .act:hover {
+		border-color: var(--accent-ink);
+		color: var(--accent-ink);
+	}
+}
+.attach-media.pending .act:active {
+	transform: translateY(1px);
+}
+/* The reset above outranks the page's ring, so the act draws it back. */
+.attach-media.pending .act:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-gap);
 }
 /* A rectangle that is going to become a picture says so with the space it is
    already holding: light travels across it while the bytes are on the way. */
@@ -238,8 +246,8 @@
 	color: var(--danger);
 	font-weight: 600;
 }
-.attach-audio .sub.said-more,
-.attach-file .sub.said-more {
+.attach-audio .sub:has(> .clamp-more),
+.attach-file .sub:has(> .clamp-more) {
 	white-space: normal;
 	overflow: visible;
 	text-overflow: unset;
@@ -494,10 +502,12 @@
 	color: var(--ink);
 	font: inherit;
 	font-size: var(--type-caption);
+	transition: border-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
 }
-.standing-why input:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: 1px;
+.standing-why input:focus {
+	outline: none;
+	border-color: var(--accent);
+	box-shadow: var(--ring);
 }
 .standing-say {
 	all: unset;

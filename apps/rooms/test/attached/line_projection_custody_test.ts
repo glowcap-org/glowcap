@@ -34,6 +34,7 @@ function event(name: string, overrides: Partial<RoomsSessionLineEvent> = {}): Ro
 		history: null,
 		system: false,
 		previewUrls: [],
+		links: [],
 		attachments: [attachment(name)],
 		...overrides,
 	};
@@ -231,14 +232,23 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 	);
 	assertEquals(released.at(-1), "live.txt", "the replayed capability occurrence was not released");
 
+	const transcript = "ocapn://abc.tcp-testing-only/s/one";
 	const firstPreview = "https://example.com/first";
 	const secondPreview = "https://example.com/second";
 	projection.apply(event("previews", {
 		text: `${firstPreview} ${secondPreview}`,
 		lineId: 4,
 		previewUrls: [firstPreview, secondPreview],
+		links: [["transcript", transcript]],
 		attachments: [],
 	}));
+	const linksOf = () => {
+		const item = store.historyOf(page.projection, room.key).find((candidate) =>
+			candidate.kind === "chat" && candidate.lineId === 4
+		);
+		return item?.kind === "chat" ? item.links : null;
+	};
+	assertEquals(linksOf(), [["transcript", transcript]]);
 	const previewUrls = () => {
 		const item = store.historyOf(page.projection, room.key).find((candidate) =>
 			candidate.kind === "chat" && candidate.lineId === 4
@@ -251,17 +261,30 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 		lineId: 4,
 		change: "edited",
 		previewUrls: [secondPreview],
+		links: [["transcript", transcript]],
 		attachments: [],
 	}));
 	assertEquals(previewUrls(), [secondPreview]);
+	assertEquals(linksOf(), [["transcript", transcript]]);
+	projection.apply(event("previews-refiled", {
+		text: secondPreview,
+		lineId: 4,
+		change: "refiled",
+		previewUrls: [secondPreview],
+		links: [["transcript", transcript], ["transcript", `${transcript}2`]],
+		attachments: [],
+	}));
+	assertEquals(linksOf(), [["transcript", transcript], ["transcript", `${transcript}2`]]);
 	projection.apply(event("previews-withdrawn", {
 		text: "",
 		lineId: 4,
 		change: "withdrawn",
 		previewUrls: [],
+		links: [],
 		attachments: [],
 	}));
 	assertEquals(previewUrls(), undefined);
+	assertEquals(linksOf(), undefined);
 	store.clearHistory(page.projection, room.key);
 	assertEquals(released.at(-1), "live.txt");
 	files.close();
