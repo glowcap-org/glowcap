@@ -30,9 +30,10 @@ const dial_wait_ms: i32 = wait.accept_deadline_ms + dial_overrun_ms;
 /// A delayed dial from outside the backend. The backend exposes no "poller has
 /// parked" signal, so the delay is a sleep: it waits for the test thread to
 /// reach its `poll`. A refused connect is recorded by cause and retried until
-/// the test finishes or the shared deadline passes. The test's `poll` takes
-/// `dial_wait_ms`, so a dialer that never connects ends the wait too, and
-/// `finish` then names the cause.
+/// the test finishes or the shared deadline passes, and a connect that
+/// succeeds clears the cause. The test's `poll` takes `dial_wait_ms`, so a
+/// dialer that never connects ends the wait too, and `finish` then names the
+/// cause of the last refusal.
 pub const Dial = struct {
     const Cause = enum(u8) { none, socket_failed, connect_failed };
 
@@ -53,6 +54,7 @@ pub const Dial = struct {
             if (connect(self.port)) |fd| {
                 _ = linux.nanosleep(&.{ .sec = 0, .nsec = 50 * std.time.ns_per_ms }, null);
                 _ = linux.close(fd);
+                self.cause.store(.none, .release);
                 return;
             } else |err| {
                 self.cause.store(switch (err) {
@@ -64,7 +66,7 @@ pub const Dial = struct {
         }
     }
 
-    /// Stop the dialer and report the cause of any refusal it met.
+    /// Stop the dialer and report the cause of a dial that never connected.
     pub fn finish(self: *Dial) !void {
         self.done.store(true, .release);
         if (!self.joined) self.thread.join();
