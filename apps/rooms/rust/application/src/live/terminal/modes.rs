@@ -1,12 +1,14 @@
-//! A screen's modes. A screen's state has three parts: the cells, the
-//! positions (where the cursor is, whether its row is full, and where a kept
-//! cursor sits), and the modes, which are everything else that decides what
-//! later bytes do. A trim loses the cells and the positions and keeps every
-//! mode. `Modes` is that third part whole: a screen holds it as its only copy,
-//! and `Modes::set` is the one function that writes it, one change at a time
-//! in the order the bytes give them. A screen calls it for each change before
-//! it moves what that change moves, and a trim's checkpoint calls it through
-//! `Modes::act`.
+//! A screen's modes. Beside its lexer, a screen's state has three parts: the
+//! cells, the positions (where the cursor is, whether its row is full, and
+//! where a kept cursor sits), and the modes (whether lines wrap, whether the
+//! cursor shows, the styles, the alternate screen, and the scroll region). A
+//! trim loses the cells and the positions. It keeps every mode, and the
+//! lexer's checkpoint, which a `Parser` holds and a terminal carries as its
+//! `prefix`. `Modes` is the third part whole: a screen holds it as its only
+//! copy, and `Modes::set` is the one function that writes it, one change at
+//! a time in the order the bytes give them. A screen calls it for each change
+//! before it moves what that change moves, and a trim's checkpoint calls it
+//! through `Modes::act`.
 use super::{
 	MAX_ROWS,
 	parse::{Action, Params},
