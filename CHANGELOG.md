@@ -143,6 +143,7 @@ Releases before 0.1.7 are in the
 - A message to a Rooms bot conversation whose agent process is still closing, or starting again for a setting change, waits for that process and gets its answer, instead of "something went wrong on my side". A second setting change for a session starting again waits for the first.
 - A Rooms bot turn a reader stopped stays stopped when the bot restarts before its agent has ended, instead of running the agent again.
 - A Rooms bot's answer posts as soon as its agent ends, without waiting for the turn's transcript to catch up. The transcript's last steps follow the answer, and it closes complete and in order.
+- A Rooms bot turn whose subagent's card could not be opened, or whose last steps failed to reach the session as the turn ended, now reads **Lost contact**. Before, it read **Finished** with a subagent step that opened nothing, or still **Working**.
 - A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
 - A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
 - A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.

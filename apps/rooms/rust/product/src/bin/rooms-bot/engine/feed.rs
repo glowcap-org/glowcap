@@ -8,13 +8,15 @@
 //! bounded, a failed call stops the feed once and the turn goes on, and no
 //! send is cancelled in flight: the pump is joined with the run, a run that
 //! ends waits only for the call the pump has open, and what is still queued
-//! goes with the close after the answer.
+//! goes with the close after the answer, ahead of the ending and under the
+//! same rule.
 //!
 //! A failed call is not tried again. The session may have applied it before
 //! it failed, and a change sent twice is a second change, so the host's copy
 //! and the record would part. The feed takes no more steps instead, and
 //! closes the transcript as lost at the end, so a reader sees the turn
-//! stopped being followed and never a turn still working.
+//! stopped being followed and never a turn still working or one that
+//! finished.
 use super::{Env, deliver::within};
 use crate::bot::runner::{Answering, Replied};
 use crate::bot::{
@@ -432,10 +434,11 @@ impl Feed {
 		}
 	}
 
-	/// Stop feeding, logging the cause the first time.
+	/// Stop a feed whose call failed, logging the cause the first time. A feed
+	/// that already stopped or closed stays as it is.
 	fn stop(&self, cause: &str) {
 		let mut inner = self.inner.borrow_mut();
-		if matches!(inner.state, Lifecycle::Feeding { .. }) {
+		if matches!(inner.state, Lifecycle::Feeding { .. } | Lifecycle::Idle { .. }) {
 			self.log.line(&format!(
 				"turn {}: the transcript stops following the turn, and the turn goes on: {cause}",
 				self.id.0
@@ -467,8 +470,7 @@ impl Feed {
 		while !self.over.get() && self.feeding() {
 			match self.next() {
 				Some(change) => {
-					if let Err(error) = self.send(rooms, &change).await {
-						self.stop(&error);
+					if !self.send_or_stop(rooms, &change).await {
 						return;
 					}
 				}
@@ -477,16 +479,40 @@ impl Feed {
 		}
 	}
 
+	/// Send `out` by the one rule for a turn's steps: a call that fails stops
+	/// the feed. Whether it went.
+	async fn send_or_stop<R: Rooms>(&self, rooms: &R, out: &Out) -> bool {
+		let sent = self.send(rooms, out).await;
+		if let Err(error) = &sent {
+			self.stop(error);
+		}
+		sent.is_ok()
+	}
+
+	/// Send what is queued, and what the record holds while the feed feeds,
+	/// until the first call that fails stops the feed. Whether all of it went.
+	async fn flush<R: Rooms>(&self, rooms: &R) -> bool {
+		while let Some(change) = self.next() {
+			if !self.send_or_stop(rooms, &change).await {
+				return false;
+			}
+		}
+		true
+	}
+
 	fn feeding(&self) -> bool {
 		matches!(self.inner.borrow().state, Lifecycle::Feeding { .. })
 	}
 
-	/// Close the record with the turn's ending and send what is pending. A
-	/// feed that stopped sends the close as lost to each subagent's
-	/// transcript it opened and then to the turn's, and nothing else. A
-	/// subagent's transcript that cannot be closed does not keep the turn's
-	/// open. Nothing here delays the turn beyond the calls' bound.
+	/// Close the record. What the turn left pending goes first, by the pump's
+	/// rule, and then the record closes with the turn's ending. A feed that
+	/// stopped, before or here, sends the close as lost to each subagent's
+	/// transcript it opened and then to the turn's, and nothing else. A close
+	/// that fails is not tried again: a subagent's does not keep the turn's
+	/// open, and the turn's leaves its transcript as the host last held it.
+	/// Nothing here delays the turn beyond the calls' bound.
 	async fn close<R: Rooms>(&self, rooms: &R) {
+		self.flush(rooms).await;
 		let after = {
 			let at = self.at();
 			let Inner {
@@ -522,12 +548,13 @@ impl Feed {
 			if let Err(error) = self.send(rooms, &change).await {
 				// tolerant: the transcript stays as the host last held it and
 				// ends as lost with the connection. The turn's answer stands.
-				let which = match change {
-					Out::Own(_) => "the transcript",
-					Out::Open { .. } | Out::Under { .. } => "a subagent's transcript",
+				let failed = match change {
+					Out::Own(_) => "the transcript could not be closed",
+					Out::Under { .. } => "a subagent's transcript could not be closed",
+					Out::Open { .. } => "a subagent's transcript could not be opened",
 				};
 				self.log.line(&format!(
-					"turn {}: {which} could not be closed{}: {error}",
+					"turn {}: {failed}{}: {error}",
 					self.id.0,
 					after
 						.as_deref()
