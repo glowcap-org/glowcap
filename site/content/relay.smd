@@ -447,7 +447,7 @@ server's full advertised locator, including direct addresses reachable from
 the relay. This reference relay does not use iroh discovery.
 
 The relay allows any target and reclaims silent sessions after the idle timeout
-that `GLOWCAP_RELAY_IDLE_MS` sets. Allowed targets and connection limits belong to the app that hosts the relay,
+that `GLOWCAP_RELAY_IDLE_MS` sets. It takes a whole number of milliseconds from 1 through 2147483647, and any other value stops the relay at start. Allowed targets and connection limits belong to the app that hosts the relay,
 as in the Rooms
 [`limits.rs`](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/rust/services/src/web/relay/limits.rs).
 The [relay README](https://github.com/glowcap-org/glowcap/blob/main/bindings/ts/relay/README.md)

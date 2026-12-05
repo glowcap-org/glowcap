@@ -41,10 +41,26 @@ from glowcap import _constants_gen as _abi
 # The bounded resource defaults come from generated binding policy. The
 # conformance idle-timeout proof sets GLOWCAP_RELAY_IDLE_MS low; a production run
 # leaves it unset.
-IDLE_TIMEOUT_S = float(os.environ.get("GLOWCAP_RELAY_IDLE_MS", str(_abi.BINDING_RELAY_IDLE_TIMEOUT_MS))) / 1000.0
+DEFAULT_IDLE_TIMEOUT_S = _abi.BINDING_RELAY_IDLE_TIMEOUT_MS / 1000.0
 MAX_BYTES_PER_SESSION = _abi.BINDING_RELAY_MAX_BYTES_PER_SESSION
 READ_CHUNK = _abi.BINDING_RELAY_READ_CHUNK_BYTES
 CLOSE_TIMEOUT_S = _abi.BINDING_WEBSOCKET_CLOSE_TIMEOUT_MS / 1000.0
+
+
+def idle_timeout_s_from_env() -> float:
+    """The idle timeout `GLOWCAP_RELAY_IDLE_MS` names, or the default when unset or empty.
+
+    Raises ValueError for anything but a whole number of milliseconds in range."""
+    value = os.environ.get("GLOWCAP_RELAY_IDLE_MS", "")
+    if value == "":
+        return DEFAULT_IDLE_TIMEOUT_S
+    ms = int(value) if value.isascii() and value.isdigit() else 0
+    if not 1 <= ms <= _abi.BINDING_RELAY_IDLE_TIMEOUT_MAX_MS:
+        raise ValueError(
+            f'GLOWCAP_RELAY_IDLE_MS="{value}" is not accepted: use a whole number of milliseconds '
+            f"from 1 through {_abi.BINDING_RELAY_IDLE_TIMEOUT_MAX_MS}"
+        )
+    return ms / 1000.0
 
 
 def _retain(primary: BaseException | None, error: BaseException) -> BaseException:
@@ -126,7 +142,7 @@ async def _open_channel(target_to, target_locator):
     return _TcpChannel(reader, writer)
 
 
-async def _pump(websocket) -> None:
+async def _pump(websocket, idle_timeout_s: float = DEFAULT_IDLE_TIMEOUT_S) -> None:
     """Relay one accepted WebSocket to the channel its query names, both
     directions, until either leg ends. Teardown is pair-atomic."""
     query = parse_qs(urlparse(websocket.request.path).query)
@@ -185,12 +201,12 @@ async def _pump(websocket) -> None:
 
     async def idle_watchdog() -> None:
         # Reclaim a stalled pair: return once neither leg has moved a chunk for
-        # IDLE_TIMEOUT_S, which completes the wait below and tears both legs down.
+        # idle_timeout_s, which completes the wait below and tears both legs down.
         while True:
             idle_for = loop.time() - last_activity
-            if idle_for >= IDLE_TIMEOUT_S:
+            if idle_for >= idle_timeout_s:
                 return
-            await asyncio.sleep(IDLE_TIMEOUT_S - idle_for)
+            await asyncio.sleep(idle_timeout_s - idle_for)
 
     legs = (
         asyncio.create_task(ws_to_channel()),
@@ -222,9 +238,13 @@ async def _pump(websocket) -> None:
         raise primary
 
 
-async def _main() -> None:
+async def _main(idle_timeout_s: float) -> None:
     listen_port = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-    async with websockets.serve(_pump, "127.0.0.1", listen_port) as server:
+
+    async def pump(websocket) -> None:
+        await _pump(websocket, idle_timeout_s)
+
+    async with websockets.serve(pump, "127.0.0.1", listen_port) as server:
         port = server.sockets[0].getsockname()[1]
         print(f"PYTHON-RELAY-READY {port}", flush=True)
         await asyncio.Future()  # serve until killed
@@ -232,6 +252,10 @@ async def _main() -> None:
 
 if __name__ == "__main__":
     try:
-        asyncio.run(_main())
+        idle_timeout_s = idle_timeout_s_from_env()
+    except ValueError as error:
+        sys.exit(f"relay: {error}")
+    try:
+        asyncio.run(_main(idle_timeout_s))
     except KeyboardInterrupt:
         pass

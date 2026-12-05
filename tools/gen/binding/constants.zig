@@ -317,6 +317,7 @@ const constants = [_]Const{
     policy("BINDING_TRACE_PAYLOAD_CAP_BYTES", binding_policy.trace_payload_cap_bytes.value, .usize),
     policy("BINDING_SECONDARY_FAILURE_CAP", binding_policy.secondary_failure_cap.value, .usize),
     policy("BINDING_RELAY_IDLE_TIMEOUT_MS", binding_policy.relay_idle_timeout_ms.value, .usize),
+    policy("BINDING_RELAY_IDLE_TIMEOUT_MAX_MS", binding_policy.relay_idle_timeout_max_ms.value, .usize),
     policy("BINDING_RELAY_MAX_BYTES_PER_SESSION", binding_policy.relay_max_bytes_per_session.value, .usize),
     policy("BINDING_RELAY_READ_CHUNK_BYTES", binding_policy.relay_read_chunk_bytes.value, .usize),
     policy("BINDING_RELAY_TCP_DIAL_TIMEOUT_MS", binding_policy.relay_tcp_dial_timeout_ms.value, .usize),
@@ -403,6 +404,7 @@ fn generateRustRelay(gpa: std.mem.Allocator) ![]u8 {
         \\
     );
     try out.print(gpa, "pub const RELAY_IDLE_TIMEOUT_MS: u64 = {d};\n", .{binding_policy.relay_idle_timeout_ms.value});
+    try out.print(gpa, "pub const RELAY_IDLE_TIMEOUT_MAX_MS: u64 = {d};\n", .{binding_policy.relay_idle_timeout_max_ms.value});
     try out.print(gpa, "pub const RELAY_MAX_BYTES_PER_SESSION: usize = {d};\n", .{binding_policy.relay_max_bytes_per_session.value});
     try out.print(gpa, "pub const RELAY_READ_CHUNK_BYTES: usize = {d};\n", .{binding_policy.relay_read_chunk_bytes.value});
     try out.print(gpa, "pub const RELAY_WEBSOCKET_BUFFER_BYTES: usize = {d};\n", .{binding_policy.relay_websocket_buffer_bytes.value});

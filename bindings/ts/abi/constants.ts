@@ -334,6 +334,8 @@ export const BINDING_TRACE_PAYLOAD_CAP_BYTES = 4096;
 export const BINDING_SECONDARY_FAILURE_CAP = 64;
 /** A resource policy the language bindings own, with no C declaration behind it. Reference relay idle timeout in milliseconds. Tests override it through GLOWCAP_RELAY_IDLE_MS. */
 export const BINDING_RELAY_IDLE_TIMEOUT_MS = 60000;
+/** A resource policy the language bindings own, with no C declaration behind it. Longest reference relay idle timeout in milliseconds, the widest delay a timer takes in the Deno, Python, Rust, and Racket runtimes. */
+export const BINDING_RELAY_IDLE_TIMEOUT_MAX_MS = 2147483647;
 /** A resource policy the language bindings own, with no C declaration behind it. Bytes relayed over one reference-relay session before the runaway backstop fires. */
 export const BINDING_RELAY_MAX_BYTES_PER_SESSION = 1073741824;
 /** A resource policy the language bindings own, with no C declaration behind it. Bytes one reference-relay target-channel read asks its runtime for. */

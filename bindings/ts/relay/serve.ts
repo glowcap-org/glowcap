@@ -33,22 +33,36 @@ import {
 	Rendezvous,
 	webSocketRelay,
 } from "./mod.ts";
-import { BINDING_RELAY_IDLE_TIMEOUT_MS, BINDING_RELAY_MAX_BYTES_PER_SESSION } from "@glowcap/abi";
+import {
+	BINDING_RELAY_IDLE_TIMEOUT_MAX_MS,
+	BINDING_RELAY_IDLE_TIMEOUT_MS,
+	BINDING_RELAY_MAX_BYTES_PER_SESSION,
+} from "@glowcap/abi";
 import { isKeyDesignator } from "@glowcap/runtime/transport";
 
 // Liveness is the idle timeout; the per-session byte total is a runaway backstop
 // over the session's life, not a memory bound (instantaneous memory is bounded
 // by the backpressure on both legs). Defaults come from generated binding policy.
 // The conformance idle-timeout proof sets `GLOWCAP_RELAY_IDLE_MS` low; a
-// production run leaves it unset and gets the 60s default.
+// production run leaves it unset and gets the 60s default. A value that is not
+// a whole number of milliseconds in range stops the relay before it listens.
 function idleTimeoutMsFromEnv(): number {
+	let override: string | undefined;
 	try {
-		const override = Deno.env.get("GLOWCAP_RELAY_IDLE_MS");
-		if (override) return Number(override);
+		override = Deno.env.get("GLOWCAP_RELAY_IDLE_MS");
 	} catch {
-		// no --allow-env; fall through to the default
+		// tolerant: without --allow-env the variable cannot be read, so the relay keeps the default.
+		return BINDING_RELAY_IDLE_TIMEOUT_MS;
 	}
-	return BINDING_RELAY_IDLE_TIMEOUT_MS;
+	if (override == null || override === "") return BINDING_RELAY_IDLE_TIMEOUT_MS;
+	const ms = /^[0-9]+$/.test(override) ? Number(override) : 0;
+	if (ms < 1 || ms > BINDING_RELAY_IDLE_TIMEOUT_MAX_MS) {
+		throw new Error(
+			`GLOWCAP_RELAY_IDLE_MS="${override}" is not accepted: use a whole number of milliseconds ` +
+				`from 1 through ${BINDING_RELAY_IDLE_TIMEOUT_MAX_MS}`,
+		);
+	}
+	return ms;
 }
 const relayConfig: RelayConfig = {
 	idleTimeoutMs: idleTimeoutMsFromEnv(),

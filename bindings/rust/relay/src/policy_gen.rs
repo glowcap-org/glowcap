@@ -2,6 +2,7 @@
 //! Do not edit. `zig build gen-binding-constants-check` keeps this fresh.
 
 pub const RELAY_IDLE_TIMEOUT_MS: u64 = 60000;
+pub const RELAY_IDLE_TIMEOUT_MAX_MS: u64 = 2147483647;
 pub const RELAY_MAX_BYTES_PER_SESSION: usize = 1073741824;
 pub const RELAY_READ_CHUNK_BYTES: usize = 65536;
 pub const RELAY_WEBSOCKET_BUFFER_BYTES: usize = 16384;

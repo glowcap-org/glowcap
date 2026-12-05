@@ -107,16 +107,35 @@ impl std::fmt::Display for RelayFailure {
 
 /// The idle timeout, overridable by `GLOWCAP_RELAY_IDLE_MS` for the conformance
 /// idle-timeout proof. A production run leaves it unset and gets the default.
-fn idle_timeout() -> Duration {
-	std::env::var("GLOWCAP_RELAY_IDLE_MS")
-		.ok()
-		.and_then(|s| s.parse::<u64>().ok())
-		.map(Duration::from_millis)
-		.unwrap_or(IDLE_TIMEOUT)
+/// Anything but a whole number of milliseconds in range is refused.
+fn idle_timeout() -> Result<Duration, String> {
+	let Some(value) = std::env::var_os("GLOWCAP_RELAY_IDLE_MS").filter(|v| !v.is_empty()) else {
+		return Ok(IDLE_TIMEOUT);
+	};
+	let value = value.to_string_lossy();
+	let ms = if value.bytes().all(|b| b.is_ascii_digit()) {
+		value.parse::<u64>().ok()
+	} else {
+		None
+	};
+	match ms {
+		Some(ms) if (1..=policy_gen::RELAY_IDLE_TIMEOUT_MAX_MS).contains(&ms) => Ok(Duration::from_millis(ms)),
+		_ => Err(format!(
+			"GLOWCAP_RELAY_IDLE_MS=\"{value}\" is not accepted: use a whole number of milliseconds from 1 through {}",
+			policy_gen::RELAY_IDLE_TIMEOUT_MAX_MS
+		)),
+	}
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+	let idle = match idle_timeout() {
+		Ok(idle) => idle,
+		Err(message) => {
+			eprintln!("relay: {message}");
+			std::process::exit(1);
+		}
+	};
 	let port: u16 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
 	let listener = TcpListener::bind(("127.0.0.1", port)).await?;
 	let bound = listener.local_addr()?.port();
@@ -126,7 +145,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	drop(stdout);
 	loop {
 		let (stream, _) = listener.accept().await?;
-		tokio::spawn(handle(stream));
+		tokio::spawn(handle(stream, idle));
 	}
 }
 
@@ -141,7 +160,7 @@ fn lock_relay<'a, T>(mutex: &'a Mutex<T>, source: &str) -> std::sync::MutexGuard
 	}
 }
 
-async fn handle(stream: TcpStream) {
+async fn handle(stream: TcpStream, idle: Duration) {
 	// Capture `?to=host:port` and `?locator=<ocapn-uri>` from the upgrade request.
 	let parsed: Arc<Mutex<(Option<String>, Option<String>)>> = Arc::new(Mutex::new((None, None)));
 	let parsed_cb = parsed.clone();
@@ -167,11 +186,11 @@ async fn handle(stream: TcpStream) {
 	let (target_to, target_locator) = lock_relay(&parsed, "upgrade-target").clone();
 
 	if let Some(locator) = target_locator {
-		dial_iroh_and_pump(ws, &locator).await;
+		dial_iroh_and_pump(ws, &locator, idle).await;
 	} else if let Some(to) = target_to.filter(|t| t.contains(':')) {
 		match TcpStream::connect(&to).await {
 			Ok(tcp) => {
-				if let Err(error) = pump(ws, tcp).await {
+				if let Err(error) = pump(ws, tcp, idle).await {
 					eprintln!("relay: session failed: {error}");
 				}
 			}
@@ -210,7 +229,7 @@ async fn close_with(
 /// either leg ends. Generic over the channel so the TCP socket and the iroh
 /// stream share one pump. Backpressure is the awaited write on each leg.
 /// Teardown is pair-atomic.
-async fn pump<C>(ws: WebSocketStream<TcpStream>, channel: C) -> Result<(), RelayFailure>
+async fn pump<C>(ws: WebSocketStream<TcpStream>, channel: C, idle: Duration) -> Result<(), RelayFailure>
 where
 	C: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -304,7 +323,6 @@ where
 
 	// Reclaim a stalled pair: complete once neither leg has moved a chunk for
 	// the idle timeout, tearing both legs down through the select below.
-	let idle = idle_timeout();
 	let activity_w = last_activity.clone();
 	let mut watchdog = tokio::spawn(async move {
 		loop {
@@ -345,7 +363,7 @@ where
 }
 
 #[cfg(feature = "iroh")]
-async fn dial_iroh_and_pump(ws: WebSocketStream<TcpStream>, locator: &str) {
+async fn dial_iroh_and_pump(ws: WebSocketStream<TcpStream>, locator: &str, idle: Duration) {
 	use glowcap::iroh::{Config, Netlayer, Reachability};
 	use glowcap::parse_locator;
 
@@ -380,7 +398,7 @@ async fn dial_iroh_and_pump(ws: WebSocketStream<TcpStream>, locator: &str) {
 	};
 	match netlayer.connect_owned(&loc.designator, direct).await {
 		Ok(stream) => {
-			if let Err(error) = pump(ws, stream).await {
+			if let Err(error) = pump(ws, stream, idle).await {
 				eprintln!("relay: iroh session failed: {error}");
 			}
 		}
@@ -389,7 +407,7 @@ async fn dial_iroh_and_pump(ws: WebSocketStream<TcpStream>, locator: &str) {
 }
 
 #[cfg(not(feature = "iroh"))]
-async fn dial_iroh_and_pump(_ws: WebSocketStream<TcpStream>, _locator: &str) {
+async fn dial_iroh_and_pump(_ws: WebSocketStream<TcpStream>, _locator: &str, _idle: Duration) {
 	eprintln!("relay: iroh not compiled in (build with --features iroh)");
 }
 

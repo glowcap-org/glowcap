@@ -109,6 +109,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- The reference relays in Deno, Python, Rust, and Racket now refuse a `GLOWCAP_RELAY_IDLE_MS` that is not a whole number of milliseconds from 1 through 2147483647. They name the variable on stderr and exit before listening, where a bad value used to turn the idle timeout off or fall back to 60 seconds without a word.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - Taking down a Rooms listener declared with `--listen` no longer rewrites `operations.json` or forgets a listener kept there for the same transport.
