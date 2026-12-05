@@ -118,11 +118,11 @@ pub fn enlivenSessionUri(self: *Host, session: *HostSession, uri: []const u8) !u
 /// While a dialed session to that peer is still handshaking, the enliven uses
 /// what already serves the locator: an open exporter, or a matching pending
 /// dial that opened the handshaking session. It waits for the dial's report.
-/// With neither
-/// it is refused as `HandshakeIncomplete`, because a second
-/// dial would race that session. A pending dial to the peer under other route
-/// advice refuses it as `ConflictingDialPlan`. Both refusals commit nothing
-/// and clear when the handshake or the dial ends.
+/// With neither it is refused as `HandshakeIncomplete`, because a second dial
+/// would race that session. A cached exporter that is finishing refuses it
+/// the same way until the session terminates. A pending dial to the peer
+/// under other route advice refuses it as `ConflictingDialPlan`. Each refusal
+/// commits nothing and clears when the handshake, the close, or the dial ends.
 ///
 /// The returned vow id is minted before any session may exist, so a parked
 /// outcome always arrives as that id's `settled` / `failed` action. `vowOn`
@@ -228,6 +228,10 @@ fn selectOrDial(self: *Host, sturdyref: model.SturdyRef, recipient: Recipient, a
     switch (target) {
         .open => |peer_handle| {
             const session = self.sessions.get(peer_handle) orelse return HostError.SessionCondemned;
+            // A finishing exporter keeps its cache entry until it terminates,
+            // and the next decision dials fresh.
+            if (session.lifecyclePhase() != .active or !session.sessionOpen())
+                return error.HandshakeIncomplete;
             return (try withRecipient(self, session, sturdyref, .selected_exporter, recipient, admission)).vow_id;
         },
         .conflict => return error.ConflictingDialPlan,
