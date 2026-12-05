@@ -49,6 +49,8 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     // runner (`cargo.addTestRunner`), so a 30-second deadline times one
     // executable from its own start. Cargo's freshness check and any wait on a
     // lock another Cargo step in this workspace holds come before it.
+    // Libtest's `--quiet` stays out of the whole-executable runs, so the log
+    // of a deadline or a failure lists every test that finished.
     const maximum_foreign_prefix = "session_foreign::maximum_session_foreign_";
     const maximum_step = b.step("rooms-session-foreign-test", "Run maximum foreign session admission, capacity refusal and cold-source replacement traces (needs cargo)");
     // Chain the maximum-population traces so they do not contend with one
@@ -75,28 +77,30 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     }
     maximum_step.dependOn(previous);
     const workspace_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{
-        "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--tests",
+        "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--tests",
     });
     cargo.addTestRunner(workspace_tests, .{ .deadline = 30, .quiet_success = true });
     workspace_tests.addArgs(&.{ "--", "--skip", maximum_foreign_prefix, "--skip", "session_executor::" });
     workspace_tests.step.dependOn(maximum_step);
     // Rustdoc compiles each documentation test when it runs it, so no deadline
     // can time the test alone. The workspace's doc tests run as their own
-    // Cargo step under the build budget.
+    // Cargo step under the build budget, and only the deadline of the gate that
+    // runs this step (`ci/gates.py`) bounds a hang.
     const doc_tests = commands.addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--doc",
     });
     execution.confineIrcToLoopback(doc_tests);
-    doc_tests.step.dependOn(&compile.step);
     // Executor scenarios own their executables' deadlines separately from the
     // other workspace tests. Every run selects the same Cargo workspace,
     // preserving feature unification and the complete test set.
     const executor_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{
-        "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--lib",
+        "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--lib",
     });
     cargo.addTestRunner(executor_tests, .{ .deadline = 30, .quiet_success = true });
     executor_tests.addArgs(&.{ "--", "session_executor::" });
     executor_tests.step.dependOn(&workspace_tests.step);
+    doc_tests.step.dependOn(&compile.step);
+    doc_tests.step.dependOn(&executor_tests.step);
     // Where the test executables find glowcap's installed shared libraries at
     // load time, the way `rust-test` already binds its own.
     //

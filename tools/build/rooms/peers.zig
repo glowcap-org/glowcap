@@ -232,7 +232,6 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     commands.addLoaderPathArg(platform_unit);
     commands.addLibDirArg(platform_unit, .host);
     platform_unit.addArgs(platform_unit_args);
-    platform_unit.addArg("--quiet");
     cargo.addTestRunner(platform_unit, unit_runner);
     platform_unit.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
     platform_unit.addArgs(&.{ "--", "execution::", "signaling::" });
@@ -250,7 +249,6 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
         commands.addLoaderPathArg(unit);
         commands.addLibDirArg(unit, .host);
         unit.addArgs(service_unit_args);
-        unit.addArg("--quiet");
         cargo.addTestRunner(unit, unit_runner);
         unit.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
         unit.addArgs(filter);
@@ -279,8 +277,6 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
         Binary.chat.addTestEnv(process_run);
         process_run.addArgs(&.{ "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "-p", "rooms-product", "--features", "test-support" });
         process_run.addArgs(suite.targets);
-        // A quiet run is quiet in Cargo's own status lines too.
-        if (suite.runner.quiet_success) process_run.addArg("--quiet");
         cargo.addTestRunner(process_run, suite.runner);
         process_run.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
         process_run.step.dependOn(previous_process);
