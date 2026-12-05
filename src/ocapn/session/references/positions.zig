@@ -10,6 +10,7 @@
 //! authority additionally owns the existing preallocated import-release batch.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const model = @import("model");
 
 const session = @import("../mod.zig");
@@ -201,7 +202,7 @@ pub fn releaseSessionImportRetain(self: *Session, id: model.ImportPosition) void
 pub fn endRetiredImport(self: *Session, position: model.ImportPosition, named_by_sturdyref_cache: bool) void {
     if (named_by_sturdyref_cache) {
         self.forgetSturdyrefEnlivenmentsAt(position);
-    } else if (std.debug.runtime_safety) {
+    } else if (comptime builtin.optimize.runtimeSafety()) {
         std.debug.assert(!self.sturdyrefCacheNames(position));
     }
     if (self.shorteningIncarnationForImport(position)) |source|
