@@ -132,7 +132,7 @@ function NewestStatus({ value, newest, under }: { value: Thread; newest: Opened;
 				variant="link"
 				className="live-answer"
 				aria-haspopup="dialog"
-				onClick={(event) => under.open(newest, event.currentTarget, value.turns.at(-1)?.line ?? null)}
+				onClick={(event) => under.open(newest, event.currentTarget, turn ?? null, value.control == null)}
 			>
 				{liveAnswerOpen}
 			</Button>

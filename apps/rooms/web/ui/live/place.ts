@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { isRoomAuthor } from "../../../lib/room/author.ts";
 import type { LineRef } from "../../../lib/live/line_ref.ts";
+import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import type { Conv, Item, RoomConv } from "../conversation.ts";
 import { useRoomsState } from "../hooks.ts";
@@ -30,8 +31,9 @@ export interface LivePlace {
 	/** The link the line carries, which every member reads. An act names it,
 	 * never the link this page follows the object through. */
 	readonly line?: string;
-	/** The word of a standing session reached directly from the room. */
-	readonly thread?: string;
+	/** The publication reached from the conversation: its room word, or null
+	 * for the standing session on an exact direct route. */
+	readonly thread?: string | null;
 }
 
 /** The place of a line `poster` posted in `conv`, read by `reader`. */
@@ -125,24 +127,33 @@ export function useLivePlace(): LivePlace | null {
 	return useContext(Place);
 }
 
-/** The public capability in the conversation line that names this turn. */
-export function turnLink(history: readonly Item[], ref: LineRef, room: boolean): string | undefined {
+/** Resolve the exact public watch. A known line or withdrawal is authoritative.
+ * A standing session supplies the posted link when this page has no line. */
+export function turnLink(history: readonly Item[], ref: LineRef, room: boolean, retained?: string): string | undefined {
 	const from = ref.from.toLowerCase();
 	const item = history.findLast((item) =>
-		item.kind === "chat" && !item.withdrawn && item.from.toLowerCase() === from &&
-		(room ? item.lineId : item.number) === ref.id
+		item.kind === "chat" &&
+		(room ? item.lineId === ref.id : item.number === ref.id && item.from.toLowerCase() === from)
 	);
-	return item?.kind === "chat" ? item.links?.find(([kind]) => kind === TRANSCRIPT_KIND)?.[1] : undefined;
+	if (item == null) return retained;
+	if (item.kind !== "chat" || item.withdrawn || item.from.toLowerCase() !== from) return undefined;
+	const posted = item.links?.find(([kind]) => kind === TRANSCRIPT_KIND)?.[1];
+	return retained == null || retained === posted ? posted : undefined;
 }
 
-export function useTurnPlace(ref: LineRef | null): LivePlace | null {
-	return usePublicTurnPlace(useLivePlace(), ref);
+export function useTurnPlace(turn: TurnPlace | null, watchedLink?: string): LivePlace | null {
+	return usePublicTurnPlace(useLivePlace(), turn, watchedLink);
 }
 
-export function usePublicTurnPlace(parent: LivePlace | null, ref: LineRef | null): LivePlace | null {
+export function usePublicTurnPlace(
+	parent: LivePlace | null,
+	turn: TurnPlace | null,
+	watchedLink?: string,
+): LivePlace | null {
+	const ref = turn?.line;
 	const line = useRoomsState((state) => {
-		if (ref == null || parent?.conv == null) return undefined;
-		return turnLink(state.histories.get(parent.conv) ?? [], ref, parent.room != null);
+		if (ref == null || parent?.conv == null || watchedLink == null) return undefined;
+		return turnLink(state.histories.get(parent.conv) ?? [], ref, parent.room != null, watchedLink);
 	});
 	return parent == null ? null : { ...parent, poster: ref?.from ?? parent.poster, line };
 }

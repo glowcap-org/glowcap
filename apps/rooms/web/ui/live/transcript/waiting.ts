@@ -7,6 +7,7 @@ import {
 	liveProgressWords,
 	liveWaitingOnAskers,
 	liveWaitingOnOperator,
+	liveWaitingOnOriginalAsker,
 	liveWaitingOnYou,
 } from "../../../../lib/text/live.ts";
 import { useMemo } from "react";
@@ -73,6 +74,10 @@ export function waitingSaid(waits: Waits | null, place: LivePlace | null): strin
 	if (waits == null) return liveProgressWords.waiting;
 	if (waitsOnReader(waits, place)) return liveWaitingOnYou;
 	if (!waits.question) return liveWaitingOnOperator;
+	if (
+		place?.room != null && place.seatAuthor != null &&
+		waits.askers.some((asker) => asker.toLowerCase() === place.reader.toLowerCase())
+	) return liveWaitingOnOriginalAsker;
 	return waits.askers.length > 0 ? liveWaitingOnAskers(waits.askers) : liveProgressWords.waiting;
 }
 

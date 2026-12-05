@@ -5,7 +5,7 @@
 // written as two sets of parts: `defineLineKind` reads the first, and
 // `defineKind` reads both.
 import { type ComponentType, createElement, type ReactNode } from "react";
-import type { LineRef } from "../../../lib/live/line_ref.ts";
+import type { TurnPlace } from "../../../lib/live/thread.ts";
 import type { IconName } from "../icons.tsx";
 import type { Opened, Wanted } from "../session/managed/following.ts";
 import type { Frame } from "./frame.ts";
@@ -30,7 +30,7 @@ export interface LiveUnder {
 	useStanding(opened: Opened): Frame | null;
 	/** Open over this view and give focus back to the opener when closed.
 	 * A turn opened from its session uses its own public line for acts. */
-	open(opened: Opened, opener: HTMLElement, turnLine?: LineRef | null): void;
+	open(opened: Opened, opener: HTMLElement, turn?: TurnPlace | null, publicWatch?: boolean): void;
 }
 
 /** One copy of an object, read for a line. */

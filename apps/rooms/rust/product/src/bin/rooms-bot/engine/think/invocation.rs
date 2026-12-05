@@ -194,7 +194,7 @@ async fn link_thread<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>, feed: &Fee
 	let line = agent_line(env, inputs).await;
 	feed.thread(env.rooms, shown).await;
 	let posted = line.is_some();
-	super::super::shown_threads::turn(env, shown, feed.handle(), (asked, line)).await;
+	super::super::shown_threads::turn(env, shown, feed, (asked, line)).await;
 	if posted && inputs.origin.kind == crate::bot::rooms::Kind::Room {
 		super::super::shown_threads::publish(env, shown, inputs.conversation).await;
 	}

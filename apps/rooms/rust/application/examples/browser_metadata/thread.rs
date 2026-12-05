@@ -115,6 +115,7 @@ fn built(reported: bool, end: Option<Status>) -> Result<Thread, String> {
 					reference: Held(reference),
 				},
 				asked,
+				act_link: line.as_ref().map(|_| "ocapn://sample.tcp-testing-only/s/turn".into()),
 				line,
 			})
 		};
