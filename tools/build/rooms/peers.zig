@@ -255,16 +255,16 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     const runner = b.root.joinString(b.allocator, "tools/build/rooms/process_cases.py") catch @panic("OOM");
     const quoted_runner = std.json.Stringify.valueAlloc(b.allocator, runner, .{}) catch @panic("OOM");
     const case_runner = b.fmt("target.'cfg(all())'.runner = ['python3', {s}]", .{quoted_runner});
-    const Run = struct { targets: []const []const u8, per_case: bool = false };
+    const Run = struct { targets: []const []const u8, posture: execution.Posture = .{ .deterministic = 30 } };
     const process_runs = [_]Run{
         .{ .targets = &.{ "--test", "archive_process", "--test", "server_process", "--test", "chat_process", "--bin", "rooms-session" } },
         .{ .targets = &.{ "--bin", "rooms-bot" } },
-        .{ .targets = &.{ "--test", "session_process", "--test", "bot_process", "--config", case_runner }, .per_case = true },
+        .{ .targets = &.{ "--test", "session_process", "--test", "bot_process", "--config", case_runner }, .posture = .child_bounded },
     };
     const test_step = b.step("rooms-peers-test", "Prove the archive peer, session peer, bot, and Rooms server's identity, transport, restart and shutdown (needs cargo)");
     var previous_process: *std.Build.Step = previous_unit;
     for (process_runs) |suite| {
-        const process_run = commands.addRootedSystemCommand(b, if (suite.per_case) .child_bounded else .{ .deterministic = 30 }, &.{"env"});
+        const process_run = commands.addRootedSystemCommand(b, suite.posture, &.{"env"});
         commands.addLoaderPathArg(process_run);
         commands.addLibDirArg(process_run, .host);
         Binary.archive.addTestEnv(process_run);

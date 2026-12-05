@@ -16,9 +16,9 @@ const foundation = @import("foundation");
 const model = @import("model");
 const engine = @import("engine");
 const appendTraceLine = @import("trace.zig").appendLine;
-const scenario_support = @import("support.zig");
 
 pub const agreement = @import("agreement.zig");
+pub const support = @import("support.zig");
 pub const handoff = @import("handoff.zig");
 
 pub fn runStage0Abort(allocator: std.mem.Allocator) ![]u8 {
@@ -149,7 +149,7 @@ pub fn runDrivenDeliverResolve(allocator: std.mem.Allocator, codec: model.CodecI
     }
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try support.expectAgreement(&pair.p1, &pair.p2);
     return out.toOwnedSlice(allocator);
 }
 
@@ -193,7 +193,7 @@ pub fn runDrivenListenResolve(allocator: std.mem.Allocator, codec: model.CodecId
     } });
     _ = try pair.p2.step();
     try out.appendSlice(allocator, "p2=sent:resolve:answer=42\n");
-    try scenario_support.shuttleFrames(&pair.p2, &pair.p1);
+    try support.shuttleFrames(&pair.p2, &pair.p1);
     while (pair.p1.pollEvent()) |event_value| {
         var event = event_value;
         defer event.deinit();
@@ -209,7 +209,7 @@ pub fn runDrivenListenResolve(allocator: std.mem.Allocator, codec: model.CodecId
     }
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try support.expectAgreement(&pair.p1, &pair.p2);
     return out.toOwnedSlice(allocator);
 }
 
@@ -280,7 +280,7 @@ pub fn runHandshakeThenBootstrapFetch(allocator: std.mem.Allocator, codec: model
     }
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try support.expectAgreement(&pair.p1, &pair.p2);
     return out.toOwnedSlice(allocator);
 }
 
@@ -315,7 +315,7 @@ pub fn runDrivenProjections(allocator: std.mem.Allocator, codec: model.CodecId) 
         } });
         _ = try pair.p1.step();
         try appendTraceLine(allocator, &out, "p1=sent:deliver:answer={d}\n", .{answer});
-        try scenario_support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
+        try support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
     }
 
     const projections = [_]model.Message{
@@ -327,7 +327,7 @@ pub fn runDrivenProjections(allocator: std.mem.Allocator, codec: model.CodecId) 
         try pair.p1.sendBorrowed(message);
         _ = try pair.p1.step();
         try appendTraceLine(allocator, &out, "p1=sent:{s}\n", .{@tagName(message)});
-        try scenario_support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
+        try support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
     }
 
     const resolutions = [_]model.Message{
@@ -347,11 +347,11 @@ pub fn runDrivenProjections(allocator: std.mem.Allocator, codec: model.CodecId) 
         try pair.p2.sendBorrowed(message);
         _ = try pair.p2.step();
         try appendTraceLine(allocator, &out, "p2=sent:resolve:answer={d}\n", .{message.resolve.answer.int()});
-        try scenario_support.shuttleAndTraceEvents(allocator, &out, &pair.p2, &pair.p1, "p1");
+        try support.shuttleAndTraceEvents(allocator, &out, &pair.p2, &pair.p1, "p1");
     }
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try support.expectAgreement(&pair.p1, &pair.p2);
     return out.toOwnedSlice(allocator);
 }
 
@@ -378,12 +378,12 @@ pub fn runDrivenGcPair(allocator: std.mem.Allocator, codec: model.CodecId) ![]u8
     } });
     _ = try pair.p1.step();
     try out.appendSlice(allocator, "p1=sent:deliver:answer=21\n");
-    try scenario_support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
+    try support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
 
     try pair.p1.sendBorrowed(.{ .gc_export = .{ .positions = &.{3}, .deltas = &.{1} } });
     _ = try pair.p1.step();
     try out.appendSlice(allocator, "p1=sent:gc_export:position=3:delta=1\n");
-    try scenario_support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
+    try support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
     // The partner's gc releases only its wire holds; the exporter's local
     // baseline floats until the exporter itself drops it, so the row survives
     // the partner's release and is reclaimed only by the local release.
@@ -397,12 +397,12 @@ pub fn runDrivenGcPair(allocator: std.mem.Allocator, codec: model.CodecId) ![]u8
     try pair.p1.sendBorrowed(.{ .gc_answer = .{ .positions = &.{21} } });
     _ = try pair.p1.step();
     try out.appendSlice(allocator, "p1=sent:gc_answer:position=21\n");
-    try scenario_support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
+    try support.shuttleAndTraceEvents(allocator, &out, &pair.p1, &pair.p2, "p2");
     try appendTraceLine(allocator, &out, "p2=answer21_live={}\n", .{pair.p2.session_state.hasInboundAnswer(.from(21))});
 
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try support.expectAgreement(&pair.p1, &pair.p2);
     return out.toOwnedSlice(allocator);
 }
 

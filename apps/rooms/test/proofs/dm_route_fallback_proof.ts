@@ -92,7 +92,7 @@ let browser: Browser | null = null;
 let viewer: { close(): Promise<void> } | null = null;
 try {
 	const web = spawnWeb({
-		args: ["--transport=tcp", "0", "0"],
+		args: ["--transport=tcp", "0"],
 		cwd: ROOT,
 		env: {
 			GLOWCAP_ROOMS_STATE: state,

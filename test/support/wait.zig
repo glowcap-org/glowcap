@@ -21,7 +21,7 @@ pub const default_deadline_ms: u64 = 15_000;
 pub const accept_deadline_ms: i32 = default_deadline_ms;
 
 /// Spin until `pred(ctx)` is true, or fail with `error.WaitTimedOut`.
-fn until(
+pub fn until(
     io: std.Io,
     deadline_ms: u64,
     ctx: anytype,

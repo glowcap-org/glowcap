@@ -182,13 +182,12 @@ const web = spawnWeb({
 	env: { GLOWCAP_ROOMS_STATE: state },
 	args: [
 		"--transport=tcp",
-		String(http),
 		"0",
 		"--capabilities=admin-listeners,diagnostics,operator,peering,irc",
 	],
 	stdout: "piped",
 	stderr: "piped",
-});
+}, http);
 let printed = "";
 // The first failure to read the web peer's output, kept for the error a missing capability line leads to.
 let unreadOutput: unknown;

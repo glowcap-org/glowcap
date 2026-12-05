@@ -89,7 +89,7 @@ const foreignRoom = spawnOwned(SERVER, {
 const front = spawnWeb({
 	// The secure-origin proof opens this front at a network address, so it
 	// listens beyond loopback.
-	args: ["--transport=tcp", "--http-bind=0.0.0.0", "0", String(homeRoomPort)],
+	args: ["--transport=tcp", "--http-bind=0.0.0.0", String(homeRoomPort)],
 	cwd: ROOT,
 	env: {
 		GLOWCAP_RELAY_TCP_PEERS: `127.0.0.1:${foreignRoomPort},127.0.0.1:${hangPort}`,

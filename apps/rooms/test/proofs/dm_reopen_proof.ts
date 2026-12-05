@@ -262,7 +262,7 @@ const deadline = setTimeout(() => fail("web-dm-reopen timed out after 300s"), 30
 // The room server carries the live timeline endpoint, and serve.ts hands its own
 // environment to it, so each tab finds the endpoint by asking `/trace`.
 const web = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	env: { GLOWCAP_ROOMS_CAPABILITIES: "trace,operator", GLOWCAP_ROOMS_TRACE_PORT: "0" },
 	stdout: "piped",

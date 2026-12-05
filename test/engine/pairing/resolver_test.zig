@@ -16,8 +16,7 @@ const handshake = @import("../../support/handshake.zig");
 
 const crypto = foundation.crypto;
 
-const pairing_support = @import("harness.zig");
-const pairedWithOffers = pairing_support.pairedWithOffers;
+const pairedWithOffers = pairing.testing.pairedWithOffers;
 
 test "pairedWithOffers builds both peers with the negotiated (intersected) features" {
     const allocator = std.testing.allocator;
@@ -45,6 +44,7 @@ test "pairedWithOffers builds both peers with the negotiated (intersected) featu
 
     inline for (.{ &pair.p1, &pair.p2 }) |peer| {
         try std.testing.expectEqual(session.State.open, peer.session_state.state);
+        try std.testing.expect(peer.session_state.needsV1_0Translation());
         try std.testing.expect(peer.session_state.features.pipelining);
         try std.testing.expect(peer.session_state.features.wire_delta);
         // Withheld by the intersection.

@@ -30,7 +30,7 @@ const WASM = new URL("../../../../zig-out/wasm/glowcap_host.wasm", import.meta.u
 const deadline = setTimeout(() => fail("relay-peer scenario timed out after 30s"), 30_000);
 
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",

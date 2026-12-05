@@ -128,6 +128,11 @@ pub const AdmissionPlatform = struct {
     pub fn verifiedChannelKey(_: *AdmissionPlatform, _: Fd) ?[crypto.peer_key_bytes]u8 {
         return null;
     }
+    /// A scripted close completes nothing.
+    pub fn closeCompletesArmed(_: *const @This(), _: Fd) bool {
+        return false;
+    }
+
     pub fn closeFd(self: *AdmissionPlatform, _: Fd) void {
         self.close_calls += 1;
     }

@@ -137,21 +137,22 @@ review needs that review before its first step.
     and the code calls them sidecars, a word that usually means a separate
     process. The name reaches exported `glowcap_iroh_sidecar_*` symbols,
     build steps, file names, and
-    [ADR-0021](decisions/adr/ADR-0021-iroh-transport-sidecar.md). After 0.1.7,
-    choose one name that says a linked library, rename every use in one breaking change
+    [ADR-0021](decisions/adr/ADR-0021-iroh-transport-sidecar.md). Choose one
+    name that says a linked library, rename every use in one breaking change
     with its changelog entry, and add no new use of the old word before then
     ([plan to plan](planning/plan-to-plan.md)).
-14. **Agent lines in Rooms.** A Rooms bot shows a typing notice and then
-    finished lines, and nothing reaches its harness while it works. A line
-    will link a live object that every reader follows, so an agent's turn
-    streams in the line and opens into a modal. Steering, Stop, answers,
-    and settings are lines in the agent's thread, and approvals are the
-    operator's.
-    [ADR-0077](decisions/adr/ADR-0077-agent-lines.md) is the design, and the
-    [agent lines plan](planning/rooms-agent-lines.md) holds the steps. The
-    [agent threads plan](planning/rooms-agent-threads.md) makes a bot
-    conversation's dialog the agent's thread, with a composer and the
-    harness's own commands, through the Agent Client Protocol.
+14. **Agent lines in Rooms.** A Rooms bot's line shows its agent's work as
+    it happens and opens into the whole record, and whoever asked can say
+    more, stop the work, and answer its questions
+    ([Rooms bot](rooms/bot.md#what-a-reader-sees-while-the-bot-works)). The
+    [agent lines plan](planning/rooms-agent-lines.md) holds what is left: a
+    browser reload that resumes a followed line, a live run checked against
+    each harness's recording, what the Codex driver does not read, and a
+    running command's size and end.
+    [ADR-0077](decisions/adr/ADR-0077-agent-lines.md) is the design. The
+    [agent threads plan](planning/rooms-agent-threads.md) holds what is left
+    of running every harness through the Agent Client Protocol, where each
+    harness ends with one name.
 
 The [Loam guide](loam.md) covers the Loam foundation, its managed access
 module, and persistence research. The C/Rust and browser fixed-resource

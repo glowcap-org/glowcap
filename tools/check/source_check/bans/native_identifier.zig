@@ -22,14 +22,9 @@ const trees = [_][]const u8{ "src", "bindings", "apps" };
 /// names them: Zig's byte-order helpers, the `rustls-native-certs` crate and
 /// its feature, Deno's `NativeType`, and the DOM's `nativeEvent`.
 const allowed = [_][]const u8{
-    "nativeTo",
-    "toNative",
     "nativeToBig",
     "nativeToLittle",
     "bigToNative",
-    "littleToNative",
-    "native_endian",
-    "NativeEndian",
     "rustls_native_certs",
     "load_native_certs",
     "NativeType",
@@ -271,7 +266,7 @@ test "comments, literals, and other words are not identifiers" {
 }
 
 test "byte-order helpers and outside names stay allowed" {
-    try expectViolations("src/a.zig", "const n = std.mem.nativeToBig(u16, p);\nconst e = native_endian;\n", 0);
+    try expectViolations("src/a.zig", "const n = std.mem.nativeToBig(u16, p);\nconst e = std.mem.bigToNative(u16, p);\n", 0);
     try expectViolations("src/a.rs", "let v = rustls_native_certs::load_native_certs();\n", 0);
     try expectViolations("apps/a.ts", "t as Deno.NativeType; e.nativeEvent.isComposing;\n", 0);
     try expectViolations("apps/a.zig", "fn nativeToBigger() void {}\n", 1);

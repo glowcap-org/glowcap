@@ -100,7 +100,7 @@ for tool in "$@"; do
         cat > "${scratch}/pw-proof.sh" <<'PROOF'
 set -euo pipefail
 browsers="${PLAYWRIGHT_BROWSERS_PATH:?the exec front did not supply PLAYWRIGHT_BROWSERS_PATH}"
-# shellcheck source=../../lib/playwright.sh
+# shellcheck source=../lib/playwright.sh
 source "${GLOWCAP_DEVCONTAINER_DIR}/lib/playwright.sh"
 glowcap_playwright_binaries "${browsers}"
 resolved="$(NODE_PATH="${browsers%/browser}/pkg/node_modules" node -e '

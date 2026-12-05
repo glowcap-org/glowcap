@@ -12,7 +12,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives and
 // the iroh sidecar (`cargo`), and a Playwright Chromium. Run:
-//   deno run --allow-all apps/rooms/test/web/dm_test.ts
+//   zig build rooms-web-dm
 
 import { chromium } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
@@ -39,7 +39,7 @@ const deadline = setTimeout(() => fail("web-dm scenario timed out after 120s"), 
 // serve.ts hosts the page and an iroh room + relay; its room server picks its own
 // iroh endpoint (no port to pin).
 const front = spawnWeb({
-	args: ["--transport=iroh", "--reachability=direct", "0"],
+	args: ["--transport=iroh", "--reachability=direct"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",

@@ -442,15 +442,17 @@ pub const Backend = struct {
     }
 
     pub fn listenerAddress(_: *Backend, fd: Fd) !ListenerAddress {
-        const address = try socket_tcp.boundIp4(tcp_os, fd);
-        return .{
-            .bytes = address.bytes,
-            .port = address.port,
-        };
+        return socket_tcp.boundIp4(tcp_os, fd);
     }
 
     pub fn listenerPort(address: ListenerAddress) ?u16 {
         return address.port;
+    }
+
+    /// False: `closeFd` drops the pending row, so its operations complete
+    /// nowhere.
+    pub fn closeCompletesArmed(_: *const Backend, _: Fd) bool {
+        return false;
     }
 
     /// Close a descriptor the loop never submitted a close for. Its pending

@@ -10,6 +10,7 @@ const model = @import("model");
 const codec_order = @import("codec_order");
 
 const errors = @import("../errors.zig");
+const ops = @import("../ops.zig");
 const syntax = @import("syntax.zig");
 const locators = @import("locator.zig");
 const handoff = @import("values/handoff.zig");
@@ -161,6 +162,13 @@ pub fn readNeutralArgument(slab: ?*model.view.ValueSlab, bytes: []const u8, curs
     };
 }
 
+// The length switch in `readNeutralRecord` holds these labels in the prong of
+// their length.
+comptime {
+    std.debug.assert(ops.user_record.len == ops.desc_export.len);
+    std.debug.assert(ops.desc_answer.len == ops.desc_export.len);
+}
+
 /// Decode one Syrup `<label …>` record after seeing `'<'`. Reads the label once,
 /// then dispatches by label length (hot known tags share a bucket) before a
 /// single equality check, no multi-probe `startsWith` cascade over the same
@@ -171,29 +179,29 @@ fn readNeutralRecord(slab: ?*model.view.ValueSlab, bytes: []const u8, cursor: *u
     const tag = try syntax.readLabel(bytes, cursor);
 
     switch (tag.len) {
-        "kw".len => if (std.mem.eql(u8, tag, "kw")) {
+        ops.keyword_record.len => if (std.mem.eql(u8, tag, ops.keyword_record)) {
             const name = try syntax.readSymbol(bytes, cursor);
             try syntax.readByte(bytes, cursor, '>');
             return .{ .keyword = name };
         },
-        "void".len => if (std.mem.eql(u8, tag, "void")) {
+        ops.void_record.len => if (std.mem.eql(u8, tag, ops.void_record)) {
             try syntax.readByte(bytes, cursor, '>');
             return .{ .void = {} };
         },
-        "error".len => if (std.mem.eql(u8, tag, "error")) {
+        ops.error_record.len => if (std.mem.eql(u8, tag, ops.error_record)) {
             const message = try syntax.readString(bytes, cursor);
             try syntax.readByte(bytes, cursor, '>');
             return .{ .@"error" = .{ .message = message } };
         },
-        // user-record / desc:export / desc:answer share length 11.
-        "desc:export".len => {
-            if (std.mem.eql(u8, tag, "desc:export")) {
+        // user-record, desc:export, and desc:answer share one length.
+        ops.desc_export.len => {
+            if (std.mem.eql(u8, tag, ops.desc_export)) {
                 return .{ .reference = neutralReference(try finishReference(.desc_export, bytes, cursor)) };
             }
-            if (std.mem.eql(u8, tag, "desc:answer")) {
+            if (std.mem.eql(u8, tag, ops.desc_answer)) {
                 return .{ .reference = neutralReference(try finishReference(.desc_answer, bytes, cursor)) };
             }
-            if (std.mem.eql(u8, tag, "user-record")) {
+            if (std.mem.eql(u8, tag, ops.user_record)) {
                 const record_tag = try syntax.readSymbol(bytes, cursor);
                 const value = try readDelimited(slab, bytes, cursor, depth + 1, '[', ']', false);
                 try syntax.readByte(bytes, cursor, '>');
@@ -203,20 +211,20 @@ fn readNeutralRecord(slab: ?*model.view.ValueSlab, bytes: []const u8, cursor: *u
         // The two wide, rare records are framed here and parsed on read
         // (`model.view.Lazy`). The structural walk bounds them like any
         // foreign record; the typed projector refuses what it cannot read.
-        "ocapn-sturdyref".len => if (std.mem.eql(u8, tag, "ocapn-sturdyref")) {
+        ops.sturdyref.len => if (std.mem.eql(u8, tag, ops.sturdyref)) {
             const fields = try sliceRecordFieldsNeutral(bytes, cursor, depth + 1);
             try syntax.readByte(bytes, cursor, '>');
             return .{ .reference = .{ .sturdy = .fromBacking(.{ .bytes = fields.body }, projectSturdyRef) } };
         },
-        "desc:sig-envelope".len => if (std.mem.eql(u8, tag, "desc:sig-envelope")) {
+        ops.sig_envelope.len => if (std.mem.eql(u8, tag, ops.sig_envelope)) {
             _ = try sliceRecordFieldsNeutral(bytes, cursor, depth + 1);
             try syntax.readByte(bytes, cursor, '>');
             return .{ .handoff = .fromBacking(.{ .bytes = bytes[record_start..cursor.*] }, handoff.projectSignedHandoff) };
         },
-        "desc:import-object".len => if (std.mem.eql(u8, tag, "desc:import-object")) {
+        ops.desc_import_object.len => if (std.mem.eql(u8, tag, ops.desc_import_object)) {
             return .{ .reference = neutralReference(try finishReference(.desc_import_object, bytes, cursor)) };
         },
-        "desc:import-promise".len => if (std.mem.eql(u8, tag, "desc:import-promise")) {
+        ops.desc_import_promise.len => if (std.mem.eql(u8, tag, ops.desc_import_promise)) {
             return .{ .reference = neutralReference(try finishReference(.desc_import_promise, bytes, cursor)) };
         },
         else => {},
@@ -407,12 +415,12 @@ fn readStructEntry(bytes: []const u8, cursor: *usize) Error!model.view.StructEnt
 
 pub fn readNeutralResolution(slab: *model.view.ValueSlab, bytes: []const u8, cursor: *usize) Error!model.view.Resolution {
     try syntax.readByte(bytes, cursor, '<');
-    if (syntax.readKnownLabel(bytes, cursor, "resolve:fulfill")) {
+    if (syntax.readKnownLabel(bytes, cursor, ops.resolve_fulfill)) {
         const argument = try readNeutralArgument(slab, bytes, cursor, 0);
         try syntax.readByte(bytes, cursor, '>');
         return .{ .fulfill = argument };
     }
-    if (syntax.readKnownLabel(bytes, cursor, "resolve:break")) {
+    if (syntax.readKnownLabel(bytes, cursor, ops.resolve_break)) {
         const err = try readError(bytes, cursor);
         try syntax.readByte(bytes, cursor, '>');
         return .{ .@"break" = .{ .message = err.message } };
@@ -463,10 +471,10 @@ comptime {
 
 fn referenceLabel(comptime kind: ReferenceWire) []const u8 {
     return switch (kind) {
-        .desc_export => "desc:export",
-        .desc_import_object => "desc:import-object",
-        .desc_import_promise => "desc:import-promise",
-        .desc_answer => "desc:answer",
+        .desc_export => ops.desc_export,
+        .desc_import_object => ops.desc_import_object,
+        .desc_import_promise => ops.desc_import_promise,
+        .desc_answer => ops.desc_answer,
     };
 }
 
@@ -493,7 +501,7 @@ pub fn readOptionalReference(bytes: []const u8, cursor: *usize) Error!?Reference
 
 fn readError(bytes: []const u8, cursor: *usize) Error!model.BreakReason {
     try syntax.readByte(bytes, cursor, '<');
-    try syntax.expectSymbol(bytes, cursor, "error");
+    try syntax.expectSymbol(bytes, cursor, ops.error_record);
     const message = try syntax.readString(bytes, cursor);
     try syntax.readByte(bytes, cursor, '>');
     return .{ .message = message };

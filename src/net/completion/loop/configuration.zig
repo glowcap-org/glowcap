@@ -124,7 +124,8 @@ pub const Options = struct {
     /// `max_conns * (@sizeOf(engine.Peer) + conn_slot_overhead_bytes)` bytes up
     /// front, and a dial or accept past it is refused rather than queued. That
     /// reservation is the loop's own footprint, separate from the outbound
-    /// queues each live connection grows.
+    /// queues each live connection grows. At most `maxInt(u32)`: `init`
+    /// refuses a larger count with `error.MaxConnsExceedsLinkWidth`.
     max_conns: usize = 1024,
     /// Slots held exclusively for dials explicitly admitted as `.reserved`.
     /// Ordinary dials and accepts cannot consume them. Reserved dials cannot

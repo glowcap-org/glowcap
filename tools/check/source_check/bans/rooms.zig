@@ -67,7 +67,6 @@ const service_reporting = [_]Ban{.{
     .where = .{ .tree = .{
         .dir = "apps/rooms/rust/services/src",
         .suffixes = &.{".rs"},
-        .skip_dirs = &.{"bin/"},
     } },
     .kind = .forbid,
     .needles = &.{"eprintln!"},
