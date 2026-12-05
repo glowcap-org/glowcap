@@ -444,6 +444,9 @@ fn boundedCommand(
     seconds: u8,
 ) *std.Build.Step.Run {
     checkDeterministicDeadline(seconds);
+    if (argv.len > 0 and std.mem.eql(u8, std.Io.Dir.path.basename(argv[0]), "cargo")) {
+        @panic("a deterministic deadline times an executable, and cargo runs under a build budget through cargo.addTargetRunner");
+    }
     return wrappedCommand(b, argv, seconds, .{ .quiet_success = true });
 }
 
