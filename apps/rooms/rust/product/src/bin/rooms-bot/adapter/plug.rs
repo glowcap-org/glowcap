@@ -3,7 +3,7 @@
 //! with lines for the harness and events in ACP's terms. A plug does no I/O:
 //! the agent writes the events to the client, and the adapter's loop runs
 //! the harness and carries the lines both ways.
-use crate::bot::harness::acp::rpc::Refusal;
+use crate::bot::harness::{Skipped, acp::rpc::Refusal};
 use serde_json::Value;
 use std::{ffi::OsString, path::PathBuf};
 
@@ -107,6 +107,10 @@ pub trait Plug {
 	fn start(&mut self, open: &Open) -> Result<Start, Refusal>;
 	/// One line the harness wrote.
 	fn read(&mut self, line: &str) -> Out;
+	/// A line the harness wrote too long to read, of which only its
+	/// top-level scalar members are known. `None` when the plug cannot go on
+	/// without the rest of the line.
+	fn skipped(&mut self, skipped: &Skipped) -> Option<Out>;
 	/// Give the harness the prompt `text`. It joins the work under way, or
 	/// starts work when there is none.
 	fn prompt(&mut self, token: u64, text: &str) -> Out;

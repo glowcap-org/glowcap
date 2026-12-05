@@ -122,8 +122,20 @@ Releases before 0.1.7 are in the
 - A Rooms bot keeps an ACP session when the agent refuses to resume it for a passing reason, such as an adapter that would not start. The turn fails with that reason and the next message continues the session. Before, the bot began a new session and the conversation lost its history.
 - A late answer to a question or an approval from an ACP run that failed or was withdrawn no longer settles a later request. A permission request raised inside a subagent the agent announced waits in the turn's card instead of being cancelled.
 - A Rooms bot session's settings no longer lock after eight changes the agent never answered. After a Pi model change the session offers the new model's thinking levels, or none when Pi will not list them.
-- A Pi agent line over 4 MiB fails the turn and says so, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
+- A Pi agent line over 4 MiB that the bot needs whole fails the turn and names the record, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 - A Rooms bot that starts again and opens a live object before its session has seen the old process leave now hosts it. Before, that open was refused.
+- When a setting change starts a Rooms bot's closed agent session again, the next message gets the agent's answer to it, not the answer the restart left unread.
+- A line said to a Rooms bot's ACP agent just as its work ends starts more work that answers it. A turn that ends before the agent reads a line said to it says so instead of posting an answer that leaves the line out.
+- A question or an approval an ACP agent asks between a Rooms bot's turns is declined, so the agent does not wait on it and the next turn does not wait to its deadline behind it.
+- A request an ACP agent sends a Rooms bot in a line over 4 MiB, such as an approval that holds a large file's diff, is refused and the turn goes on, instead of waiting to its deadline. An answer that long fails the request it answers.
+- A Pi turn whose run record passes 4 MiB, as one that read images can, ends normally with its answer. A tool's output that long ends its call with a note in place of the output.
+- A line said to a working Pi turn is still taken when the prompt that started the turn was over 4 MiB. It went unanswered before.
+- A message to a Rooms bot conversation whose agent process is still closing, or starting again for a setting change, waits for that process and gets its answer, instead of "something went wrong on my side". A second setting change for a session starting again waits for the first.
+- A Rooms bot turn a reader stopped stays stopped when the bot restarts before its agent has ended, instead of running the agent again.
+- A Rooms bot's answer posts as soon as its agent ends, without waiting for the turn's transcript to catch up. The transcript's last steps follow the answer, and it closes complete and in order.
+- A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
+- A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
+- A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.
 
 ## [0.1.9] - 2026-11-27
 

@@ -1,11 +1,16 @@
 //! The threads that wait between their conversations' turns, at most
 //! [`MAX_LIVE_THREADS`] of them. A thread past that bound, the one whose turn
 //! ended longest ago, is let go and closes in its conversation's working
-//! directory.
+//! directory. The table also knows who else holds a stem's record: a thread
+//! still closing, and a turn or a setting change running a process for it,
+//! so a second process for the stem waits for the first.
 use super::{Live, MAX_LIVE_THREADS};
 use crate::bot::rooms::{ConversationId, Handle};
-use std::collections::BTreeMap;
-use tokio::task::JoinHandle;
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use tokio::{
+	sync::{Notify, watch},
+	task::JoinHandle,
+};
 
 /// A live thread waiting for its conversation's next turn.
 pub struct Parked {
@@ -19,6 +24,14 @@ pub struct Parked {
 	used: u64,
 }
 
+/// A thread let go of past the bound, still closing.
+struct Closing {
+	stem: String,
+	conversation: ConversationId,
+	task: JoinHandle<()>,
+	ended: watch::Receiver<()>,
+}
+
 /// The threads waiting between turns, by the data stem of the conversation
 /// scope each holds.
 #[derive(Default)]
@@ -26,8 +39,21 @@ pub struct Threads {
 	parked: BTreeMap<String, Parked>,
 	/// Threads let go of past the bound, still closing in their
 	/// conversations' working directories.
-	closing: Vec<(ConversationId, JoinHandle<()>)>,
+	closing: Vec<Closing>,
+	/// Stems a turn or a setting change is starting or running a process
+	/// for.
+	opening: BTreeMap<String, Rc<Notify>>,
 	clock: u64,
+}
+
+/// Who holds the record of a stem.
+pub enum Holder {
+	Vacant,
+	Parked,
+	/// A thread let go of is closing. The receiver closes when it has.
+	Closing(watch::Receiver<()>),
+	/// A turn or a setting change holds it. Notified when it lets go.
+	Opening(Rc<Notify>),
 }
 
 impl Threads {
@@ -38,12 +64,43 @@ impl Threads {
 		(!parked.live.task.is_finished()).then_some(parked)
 	}
 
-	/// Whether a thread waits for the next turn of `stem` and its process
-	/// still runs.
-	pub fn holds(&self, stem: &str) -> bool {
+	/// Who holds the record of `stem`.
+	pub fn holder(&self, stem: &str) -> Holder {
+		if let Some(done) = self.opening.get(stem) {
+			return Holder::Opening(done.clone());
+		}
+		// The receiver closes as the task ends, before the task reads as
+		// finished, so a waiter that saw it close never finds it again.
+		let closing = self
+			.closing
+			.iter()
+			.find(|closing| closing.stem == stem && closing.ended.has_changed().is_ok());
+		if let Some(closing) = closing {
+			return Holder::Closing(closing.ended.clone());
+		}
+		if self.watch(stem).is_some() {
+			return Holder::Parked;
+		}
+		Holder::Vacant
+	}
+
+	/// The watch of the thread parked for `stem`, when its process runs.
+	pub fn watch(&self, stem: &str) -> Option<super::Watch> {
 		self.parked
 			.get(stem)
-			.is_some_and(|parked| !parked.live.task.is_finished())
+			.filter(|parked| !parked.live.task.is_finished())
+			.map(|parked| parked.live.watch())
+	}
+
+	/// Hold `stem` until the guard drops.
+	pub fn opening<'a>(threads: &'a RefCell<Threads>, stem: &str) -> Opening<'a> {
+		let done = Rc::new(Notify::new());
+		threads.borrow_mut().opening.insert(stem.to_owned(), done.clone());
+		Opening {
+			threads,
+			stem: stem.to_owned(),
+			done,
+		}
 	}
 
 	/// Keep `live`, shown as `shown`, for the next turn of `stem`, and close
@@ -68,7 +125,7 @@ impl Threads {
 			},
 		);
 		self.parked.retain(|_, parked| !parked.live.task.is_finished());
-		self.closing.retain(|(_, task)| !task.is_finished());
+		self.closing.retain(|closing| !closing.task.is_finished());
 		while self.parked.len() > MAX_LIVE_THREADS {
 			let Some(oldest) = self
 				.parked
@@ -79,9 +136,34 @@ impl Threads {
 				break;
 			};
 			if let Some(parked) = self.parked.remove(&oldest) {
-				self.closing.push((parked.conversation, parked.live.release()));
+				self.let_go(oldest, parked.conversation, parked.live);
 			}
 		}
+	}
+
+	/// Let go of the thread parked for `stem`, so it closes as a thread past
+	/// the bound does. Whether one was parked.
+	pub fn let_go_parked(&mut self, stem: &str) -> bool {
+		let Some(parked) = self.parked.remove(stem) else {
+			return false;
+		};
+		self.let_go(stem.to_owned(), parked.conversation, parked.live);
+		true
+	}
+
+	/// Let go of `live`, the process of `stem`: it closes on its own, and
+	/// the stem reads closing until it has. A parked thread past the bound,
+	/// one a check-in sets aside, and a reopened process nothing kept
+	/// ([`Unkept`]) come here. A turn cancelled with its process, as the
+	/// bot's stop grace cancels one, drops its [`Live`] instead, which closes
+	/// the process as this does but leaves the stem unmarked.
+	fn let_go(&mut self, stem: String, conversation: ConversationId, live: Live) {
+		self.closing.push(Closing {
+			stem,
+			conversation,
+			ended: live.ended.clone(),
+			task: live.release(),
+		});
 	}
 
 	/// The conversations whose threads still run, which must keep their
@@ -91,7 +173,10 @@ impl Threads {
 			.parked
 			.values()
 			.map(|parked| (&parked.conversation, &parked.live.task));
-		let closing = self.closing.iter().map(|(conversation, task)| (conversation, task));
+		let closing = self
+			.closing
+			.iter()
+			.map(|closing| (&closing.conversation, &closing.task));
 		parked
 			.chain(closing)
 			.filter(|(_, task)| !task.is_finished())
@@ -103,7 +188,7 @@ impl Threads {
 	pub fn close_all(&mut self) -> Vec<JoinHandle<()>> {
 		let mut all: Vec<_> = std::mem::take(&mut self.closing)
 			.into_iter()
-			.map(|(_, task)| task)
+			.map(|closing| closing.task)
 			.collect();
 		all.extend(
 			std::mem::take(&mut self.parked)
@@ -111,5 +196,100 @@ impl Threads {
 				.map(|parked| parked.live.release()),
 		);
 		all
+	}
+}
+
+/// A stem held while a turn or a setting change starts or runs its process.
+pub struct Opening<'a> {
+	threads: &'a RefCell<Threads>,
+	stem: String,
+	done: Rc<Notify>,
+}
+
+impl Drop for Opening<'_> {
+	fn drop(&mut self) {
+		self.threads.borrow_mut().opening.remove(&self.stem);
+		self.done.notify_waiters();
+	}
+}
+
+/// A process started for a stem that nothing keeps yet. Dropped, by a
+/// return or by a timeout that cancels its holder, it is let go of as a
+/// thread past the bound is, so a turn for the stem waits until it is gone.
+pub struct Unkept<'a> {
+	threads: &'a RefCell<Threads>,
+	stem: String,
+	conversation: ConversationId,
+	live: Option<Live>,
+}
+
+impl<'a> Unkept<'a> {
+	pub fn new(threads: &'a RefCell<Threads>, stem: &str, conversation: ConversationId, live: Live) -> Self {
+		Self {
+			threads,
+			stem: stem.to_owned(),
+			conversation,
+			live: Some(live),
+		}
+	}
+
+	/// Keep the process for the stem's next turn, as [`Threads::put`] does,
+	/// with the system prompt its session opened with.
+	pub fn park(mut self, system: String, shown: Option<Handle>) {
+		if let Some(live) = self.live.take() {
+			let stem = std::mem::take(&mut self.stem);
+			let conversation = self.conversation.clone();
+			self.threads.borrow_mut().put(stem, conversation, system, live, shown);
+		}
+	}
+}
+
+impl Drop for Unkept<'_> {
+	fn drop(&mut self) {
+		if let Some(live) = self.live.take() {
+			let conversation = self.conversation.clone();
+			self.threads
+				.borrow_mut()
+				.let_go(std::mem::take(&mut self.stem), conversation, live);
+		}
+	}
+}
+
+/// Wait until nobody but a parked thread holds `stem`. Each wait is bounded
+/// by its holder: a close by its grace, a turn by its deadline, and a reopen
+/// by its own timeouts. A `Notified` made before the guard drops is woken by
+/// it, and nothing runs between reading the holder and that wait.
+pub async fn vacated(threads: &RefCell<Threads>, stem: &str) {
+	loop {
+		let holder = threads.borrow().holder(stem);
+		match holder {
+			Holder::Vacant | Holder::Parked => return,
+			Holder::Closing(mut ended) => while ended.changed().await.is_ok() {},
+			Holder::Opening(done) => done.notified().await,
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::time::Duration;
+
+	#[tokio::test]
+	async fn an_opening_stem_is_held_until_its_guard_drops() {
+		let threads = RefCell::new(Threads::default());
+		let opening = Threads::opening(&threads, "s");
+		let Holder::Opening(done) = threads.borrow().holder("s") else {
+			panic!("an opening stem is held");
+		};
+		let notified = done.notified();
+		drop(opening);
+		tokio::time::timeout(Duration::from_secs(1), notified)
+			.await
+			.expect("dropping the guard notifies its waiters");
+		assert!(matches!(threads.borrow().holder("s"), Holder::Vacant));
+		tokio::time::timeout(Duration::from_secs(1), vacated(&threads, "s"))
+			.await
+			.expect("a vacant stem is not waited on");
 	}
 }

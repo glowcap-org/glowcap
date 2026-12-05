@@ -44,6 +44,9 @@ impl Plug for Script {
 	fn read(&mut self, _line: &str) -> Out {
 		self.next()
 	}
+	fn skipped(&mut self, _skipped: &Skipped) -> Option<Out> {
+		Some(self.next())
+	}
 	fn prompt(&mut self, token: u64, text: &str) -> Out {
 		self.prompts.push((token, text.to_owned()));
 		self.next()
