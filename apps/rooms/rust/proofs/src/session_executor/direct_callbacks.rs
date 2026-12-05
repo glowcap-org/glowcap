@@ -94,6 +94,26 @@ pub(super) async fn run(
 		.as_ref()
 		.expect("readiness passed exact inbox")
 		.clone();
+	let route = custody::Coordinate::new(custody::Role::DirectAccess, selected.access.unwrap());
+	let read = rooms_application::direct::standing::READ;
+	let returning = Workspace::local(host.clone(), Platform::default(), source.clone());
+	assert_eq!(
+		returning.direct_thread_publication(route).await.unwrap().as_deref(),
+		Some("ocapn://peer.iroh/s/peer-watch")
+	);
+	assert!(matches!(
+		exporter.send(&inbox, read, &[]).await.unwrap(),
+		Argument::Void
+	));
+	let watch = "ocapn://peer.iroh/s/mine-watch";
+	workspace.publish_direct_thread(route, watch, true).await.unwrap();
+	assert_eq!(exporter.send(&inbox, read, &[]).await.unwrap().as_str(), Some(watch));
+	workspace.publish_direct_thread(route, watch, false).await.unwrap();
+	assert!(matches!(
+		exporter.send(&inbox, read, &[]).await.unwrap(),
+		Argument::Void
+	));
+	workspace.publish_direct_thread(route, watch, true).await.unwrap();
 	let args = ["from peer".into(), Argument::Reference(reply_route)];
 	let returned = exporter
 		.send(&inbox, rooms_application::direct::DM, &args)
@@ -254,6 +274,8 @@ pub(super) async fn run(
 		.unwrap();
 	row.access = Some(key);
 	owner.replace_workspace(&replacement).await.unwrap();
+	assert!(returning.direct_thread_publication(route).await.is_err());
+	assert!(exporter.send(&inbox, read, &[]).await.is_err());
 	assert!(
 		host.send(mutable.reference(), "edit", &["retired route".into()])
 			.await

@@ -1,5 +1,5 @@
 //! A request whose executor the real session pauses. The session fault
-//! `expire-first-line-observation` makes the first observation of a posted
+//! `expire-line-observation` makes the first observation of a posted
 //! line after a restart expire at once, as the observation deadline does, so
 //! the executor of that line pauses and its receipt reads unknown. The paused
 //! receipt holds a place until its sender releases it or the sender's access
@@ -31,7 +31,7 @@ struct Paused {
 /// Restart the first member armed with the fault, and send one line from a
 /// new collaborator access, whose executor pauses.
 async fn paused(fixture: &mut Fixture) -> Paused {
-	fixture.peers[0].restart_at(Some("expire-first-line-observation"));
+	fixture.peers[0].restart_at(Some("expire-line-observation"));
 	let room = fixture.room_id(0);
 	let management = std::fs::read_to_string(fixture.peers[0].state.join("management.sturdyref")).unwrap();
 	let issuer = host().await;

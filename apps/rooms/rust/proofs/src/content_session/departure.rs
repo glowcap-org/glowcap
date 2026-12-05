@@ -64,6 +64,7 @@ fn populate(intent: &workspace::Intent) -> custody::Custody<References> {
 pub fn run() {
 	replacement_retires_more_than_one_page_and_preserves_aliases();
 	clear_preserves_management_and_erasure();
+	bot_rows_are_distinct();
 	let mut raw = fixture();
 	raw["directories"][0]["name"] = json!(key::<custody::DirectoryName>(26, 27));
 	raw["directories"][0]["source"] = json!(key::<custody::SessionAccess>(28, 29));
@@ -392,6 +393,7 @@ fn clear_preserves_management_and_erasure() {
 	raw["keepHistory"] = json!(false);
 	raw["accesses"] =
 		json!([{ "id": "management", "access": null, "control": key::<custody::SessionControl>(900, 901) }]);
+	raw["bots"] = json!([{ "id": "scout", "link": key::<custody::BotOperator>(910, 911) }]);
 	raw["conversations"][0]["lines"] = json!(
 		(1..=100)
 			.map(|id| json!({"id":id,"handle":key::<custody::Line>(1000 + id, 1)}))
@@ -401,8 +403,16 @@ fn clear_preserves_management_and_erasure() {
 	// Populate the content topology separately from the independently saved
 	// control because the fixture's reference algebra uses distinct role types.
 	let accesses = core::mem::take(&mut intent.accesses);
+	let bots = core::mem::take(&mut intent.bots);
 	let mut fields = populate(&intent);
 	intent.accesses = accesses;
+	intent.bots = bots;
+	fields
+		.insert_bot_operator(Held {
+			key: key(910, 911),
+			reference: (),
+		})
+		.unwrap();
 	fields
 		.insert_session_control(Held {
 			key: key(900, 901),
@@ -430,10 +440,35 @@ fn clear_preserves_management_and_erasure() {
 		Some("pending-erasure")
 	);
 	assert!(fields.session_control(key(900, 901)).is_some());
+	assert!(intent.bots.as_slice().is_empty());
+	assert!(
+		fields.bot_operator(key(910, 911)).is_none(),
+		"emptying the session lets go of each bot link"
+	);
 	assert!(
 		fields.get(receipt_source).is_some(),
 		"an admitted effect keeps its independent source occurrence"
 	);
 	assert!(fields.line(key(1001, 1)).is_none());
 	assert_eq!(intent.validate(&fields), Ok(()));
+}
+
+/// Each kept bot is its own row holding its own link.
+fn bot_rows_are_distinct() {
+	let fields = populate(&workspace::Intent::decode(&fixture().to_string()).unwrap());
+	for rows in [
+		json!([
+			{ "id": "scout", "link": key::<custody::BotOperator>(910, 911) },
+			{ "id": "scout", "link": key::<custody::BotOperator>(912, 913) },
+		]),
+		json!([
+			{ "id": "scout", "link": key::<custody::BotOperator>(910, 911) },
+			{ "id": "editor", "link": key::<custody::BotOperator>(910, 911) },
+		]),
+	] {
+		let mut raw = fixture();
+		raw["bots"] = rows;
+		let intent = workspace::Intent::decode(&raw.to_string()).unwrap();
+		assert_eq!(intent.validate(&fields), Err(workspace::InvalidIntent::Duplicate));
+	}
 }

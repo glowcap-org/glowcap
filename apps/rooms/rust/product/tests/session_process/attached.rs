@@ -7,6 +7,7 @@ use rooms_application::content::{
 	permissions::Permission,
 	session::{self, Preset, Terms},
 };
+use rooms_application::room::place::Place;
 use rooms_glowcap::client::{
 	Client,
 	access::{Control, Issuance},
@@ -134,6 +135,7 @@ fn files_move_both_ways_by_exact_bytes_and_fetch_never_overwrites() {
 			.send_files(
 				"attached-files-1",
 				&room,
+				Place::Main,
 				"from one",
 				&[open(&small), open(&large)],
 				WAIT_MS,
@@ -169,6 +171,7 @@ fn files_move_both_ways_by_exact_bytes_and_fetch_never_overwrites() {
 			.send_files(
 				"attached-files-2",
 				&fixture.room_id(1),
+				Place::Main,
 				"from two",
 				&[open(&back)],
 				WAIT_MS,
@@ -183,7 +186,7 @@ fn files_move_both_ways_by_exact_bytes_and_fetch_never_overwrites() {
 		assert_eq!(std::fs::read(&destination).unwrap(), std::fs::read(&back).unwrap());
 		// A directory is no source, and nothing was posted for it.
 		let refused = one
-			.send_files("attached-files-3", &room, "x", &[open(&received)], WAIT_MS)
+			.send_files("attached-files-3", &room, Place::Main, "x", &[open(&received)], WAIT_MS)
 			.await;
 		assert!(matches!(refused, Err(Error::Input(_))), "{refused:?}");
 		runtime.close(PendingWork::Cancel).await.unwrap();
@@ -496,7 +499,7 @@ pub(super) async fn first_directory(view: &View<HostPlatform>) -> String {
 /// Two callers of `operation` held both past their first look at whether it
 /// was adopted before either adopts. Both must report the open as their own,
 /// name one conversation, and leave its route carrying a line.
-async fn open_twice(view: &View<HostPlatform>, directory: &str, operation: &str, peer: &Path) -> String {
+pub(super) async fn open_twice(view: &View<HostPlatform>, directory: &str, operation: &str, peer: &Path) -> String {
 	let Reach::Introduce(introduction) = view.reach_direct(directory, "attached-two").await.unwrap() else {
 		panic!("the peer was already reached")
 	};

@@ -1,12 +1,13 @@
 //! Opening the files members attach is a permission of its own, which no
 //! rights value includes. An access the terminal issues as a deployment issues
 //! its bot's, with `--allow=readFile`, opens a file another member posted. One
-//! issued with the collaborator rights alone cannot open the attachment,
-//! either through the attached client or by asking the session directly.
+//! issued with the collaborator rights alone is refused by the view before it
+//! asks, and the session refuses the same read when asked directly.
 use super::access::access;
 use super::attached::{said, until};
 use super::session_rig::{Fixture, attach, host, run_within};
 use glowcap::{CaptpVersion, ConnectOptions, PendingWork};
+use rooms_application::room::place::Place;
 use rooms_glowcap::client::{Client, workspace::Workspace};
 use rooms_platform::HostPlatform;
 use rooms_services::session::attached::{Error, Files, Outgoing};
@@ -42,6 +43,7 @@ fn only_an_access_issued_to_read_files_opens_what_a_member_attached() {
 			.send_files(
 				"access-files-1",
 				&fixture.room_id(1),
+				Place::Main,
 				"with a file",
 				&[Outgoing::open(&original).unwrap()],
 				60_000,
@@ -66,11 +68,7 @@ fn only_an_access_issued_to_read_files_opens_what_a_member_attached() {
 		let event = until(&view, &mut String::new(), attached).await;
 		let refused = received.join("refused.txt");
 		let fetched = view.fetch(&event.attachments[0], &refused).await;
-		let fetched = fetched.unwrap_err();
-		assert!(
-			matches!(&fetched, Error::Peer(error) if error.to_string().contains("Denied")),
-			"{fetched:?}"
-		);
+		assert!(matches!(fetched, Err(Error::CannotOpenFiles)), "{fetched:?}");
 		assert!(!refused.exists(), "a refused fetch left a file");
 		// The session gives the collaborator access no reader for the file.
 		let parsed = glowcap::parse_sturdyref(link, CaptpVersion::V1_0).unwrap();

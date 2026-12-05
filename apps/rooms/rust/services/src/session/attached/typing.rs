@@ -64,3 +64,32 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		shown
 	}
 }
+
+impl<D: Deadline + Tasks + Clone + 'static> View<D> {
+	/// Publish a standing watch link through the room's exact currently held
+	/// seat, using this view's access. Passing no link withdraws it.
+	pub async fn publish_thread(
+		&self,
+		conversation: &str,
+		key: &rooms_application::room::threads::PublicationKey,
+		link: Option<&rooms_application::room::links::LineLink>,
+	) -> Result<(), Error> {
+		let now = self.snapshot().await?;
+		let target = now
+			.intent
+			.conversations
+			.as_slice()
+			.iter()
+			.find_map(|row| match row {
+				workspace::Conversation::Room(row) if row.id.text().as_str() == Some(conversation) => row.seat,
+				_ => None,
+			})
+			.map(|seat| custody::Coordinate::new(custody::Role::RoomSeat, seat))
+			.ok_or_else(|| Error::Input(format!("{conversation} holds no room seat for a thread publication")))?;
+		let publisher = match self.workspace.thread_publisher(conversation, target).await {
+			Ok(publisher) => publisher,
+			Err(error) => return Err(self.failure(error).await),
+		};
+		self.settled(publisher.set(key, link).await).await
+	}
+}

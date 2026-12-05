@@ -65,6 +65,7 @@ impl custody::References for References {
 	type DirectoryName = ();
 	type DirectoryInbox = ();
 	type SourceBlob = ();
+	type BotOperator = ();
 }
 fn terms() {
 	let saved = session::Terms::new(&[ObserveWorkspace, InteractWorkspace, History, ReadFile]).unwrap();
@@ -225,12 +226,25 @@ fn mappings() {
 			Route::Checkpoint(commands::Command::ClearWorkspace) => {
 				assert_eq!(requirement.workspace, &[ReplaceWorkspace, ManageCustody]);
 			}
-			Route::Checkpoint(commands::Command::SetRoomProfile) | Route::Effect(Effect::ApplyRoomProfile) => {
+			Route::Checkpoint(commands::Command::SetRoomProfile) => {
 				assert_eq!(requirement.workspace, &[ReplaceWorkspace]);
 			}
 			_ => assert!(requirement.workspace.contains(&InteractWorkspace)),
 		}
 		assert!(requirement.workspace.iter().all(|p| session::SUPPORTED.contains(p)));
+	}
+	use rooms_application::room::profile::MemberKind;
+	for (kind, needed) in [
+		(MemberKind::Bot, InteractWorkspace),
+		(MemberKind::Person, ReplaceWorkspace),
+		(MemberKind::Assisted, ReplaceWorkspace),
+		(MemberKind::Undeclared, ReplaceWorkspace),
+	] {
+		assert_eq!(
+			requirements::room_profile(kind),
+			needed,
+			"any speaking access may say the member is a bot, and only the owner says anything else"
+		);
 	}
 	for command in [
 		commands::Command::ReplaceOperationsCapabilities,

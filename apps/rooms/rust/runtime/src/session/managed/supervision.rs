@@ -13,6 +13,7 @@ use std::{cell::Cell, future::Future, num::NonZeroU64, rc::Rc};
 use tokio::sync::watch;
 
 mod connection;
+mod direct_thread;
 mod observation;
 mod ownership;
 mod preferences;
@@ -306,6 +307,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			})
 			.await?;
 		owner.profile = profile.map(|profile| (profile, inbox.origin().clone()));
+		if let workspace::InboxSelection::Direct { inbox, .. } = &selected {
+			owner.direct_inbox = Some(*inbox);
+		}
 		let owner = Rc::new(owner);
 		if matches!(selected, workspace::InboxSelection::Direct { .. }) {
 			let mut publication_entropy = [0; glowcap::Host::DURABLE_ENTROPY_BYTES];

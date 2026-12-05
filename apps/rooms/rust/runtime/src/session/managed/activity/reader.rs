@@ -1,6 +1,7 @@
 //! Local actors own asynchronous original-source checks. Managed read facades
 //! additionally check the viewer before dispatch and after every result wait.
 use super::*;
+use crate::session::managed::deferred;
 use glowcap::{Argument, Host};
 use rooms_glowcap::client::workspace::Workspace;
 use serde_json::json;
@@ -38,7 +39,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 			let cursor = if cursor.is_empty() {
 				0
 			} else {
-				activity.parse_token(cursor).map_err(|e| refusal_line(&e))?
+				activity.parse_token(cursor).map_err(|e| deferred::line(&e))?
 			};
 			let weak_read = weak.clone();
 			let host = actor_host.clone();
@@ -127,13 +128,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 /// The line a refused read answers with. A catalog code leads the line a
 /// reader sends, so the page reads it as the code. Any other refusal keeps its
 /// rendered text.
-fn refusal_line(error: &glowcap::Error) -> String {
-	match error.message() {
-		Some(line) if rooms_application::failure::Failure::parse(line).is_some() => line.to_owned(),
-		_ => error.to_string(),
-	}
-}
-
 /// This queue bounds real reads, including admission and long-poll waits.
 /// Tasks hold weak journal ownership across waits, so retirement cannot cycle.
 pub(in crate::session::managed) fn answer<P: Tasks + Deadline + Clone + 'static>(
@@ -146,34 +140,20 @@ pub(in crate::session::managed) fn answer<P: Tasks + Deadline + Clone + 'static>
 	if activity.closed.get() {
 		return Err("Session activity has closed".into());
 	}
-	if activity.reads.borrow().len() == MAX_READS {
-		return Err("Session activity read queue is full".into());
-	}
-	let id = activity.next_read.get();
-	let next = id.checked_add(1).ok_or("Activity read identities exhausted")?;
+	let permit = activity.reads.permit().ok_or("Session activity read queue is full")?;
 	let mut resolver = host
 		.defer_turn_if_answer()
 		.map_err(|e| e.to_string())?
 		.ok_or("activity reads require an answer")?;
 	let weak = weak.clone();
-	let task = platform.spawn(async move {
-		let result = work.await;
-		let outcome = match result {
-			Ok(value) => resolver.fulfill_value(&value),
-			Err(error) => resolver.break_with(&refusal_line(&error)),
-		};
-		if let Some(activity) = weak.upgrade() {
-			if let Err(error) = outcome {
-				let cleanup = resolver.break_with(&error.to_string());
-				let error = error.with_cleanup(cleanup);
-				activity.failure.borrow_mut().get_or_insert(error);
-			}
-			activity.reads.borrow_mut().remove(&id);
-			activity.changed.notify_waiters();
+	permit.run(platform, async move {
+		let result = work.await.map_err(|error| deferred::line(&error));
+		if let Err(error) = deferred::settle(&mut resolver, result)
+			&& let Some(activity) = weak.upgrade()
+		{
+			activity.failure.borrow_mut().get_or_insert(error);
 		}
 	});
-	activity.reads.borrow_mut().insert(id, task);
-	activity.next_read.set(next);
 	Ok(Argument::Void)
 }
 
@@ -280,7 +260,8 @@ pub(super) async fn receive<P: Tasks + Deadline + Clone + 'static>(
 				event: None,
 			});
 		}
-		if platform.within(5_000, notified).await.is_none() {
+		let longest = deferred::LONG_POLL_MS;
+		if platform.within(longest, notified).await.is_none() {
 			return Ok(ActivityDelivery {
 				cursor: end,
 				head: end,

@@ -5,9 +5,8 @@
 //! two ways: the direct identity reads refuse it with their own sentence, and
 //! the validation of a candidate that names it reports a workspace conflict.
 //! An imported entrance whose manager identity the held seat answers folds onto
-//! that seat's row, and one to another room keeps its own. The forwarded verbs'
-//! admission through the facade (the runtime's dependent requirement) is not
-//! reached here; the browser proofs take that path.
+//! that seat's row, and one to another room keeps its own. A foreign observer
+//! reads the posting identity through the exact live seat's read facade.
 use super::*;
 use rooms_glowcap::client::workspace::Workspace;
 use std::cell::RefCell;
@@ -15,6 +14,7 @@ use std::cell::RefCell;
 /// What the fixture's seat answers when it is asked as a moderator link. Only
 /// a validation that read the held seat reaches that call.
 const LINK_REFUSAL: &str = "the fixture link refuses to say what it governs";
+const ROOM_AUTHOR: &str = "88888888888888888888888888888888";
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
@@ -65,6 +65,7 @@ pub(super) async fn run() {
 				match verb {
 					"managedRoomIdentity" => Ok(Argument::String("manager-identity".into())),
 					"roomIdentity" => Ok(Argument::String("room-identity".into())),
+					rooms_application::room::author::READ => Ok(ROOM_AUTHOR.into()),
 					"governs" => Err(LINK_REFUSAL.into()),
 					_ => Err(format!("the seat fixture has no method {verb}")),
 				}
@@ -93,6 +94,15 @@ pub(super) async fn run() {
 			let workspace = Workspace::local(host.clone(), platform.clone(), source.clone());
 			assert_eq!(workspace.room_management_identity(seat).await.unwrap(), "manager-identity");
 			assert_eq!(workspace.room_identity(seat).await.unwrap(), "room-identity");
+			let observing = policy.value_for_kind(session::KIND, &[rooms_application::content::permissions::Permission::ObserveWorkspace.key()], &[]).unwrap();
+			let (observer, _) = owner.derive(observing, 2, ControlPowers::default()).await.unwrap();
+			let viewer = Host::from_seed([124; 32]).unwrap();
+			let (view_client, view_accepted) = management::connect(&host, &viewer, &observer).await;
+			let fetched = management::bootstrap(&view_client).await;
+			let view = Workspace::new(view_client, fetched.reference().clone());
+			assert_eq!(view.room_author(seat).await.unwrap().as_deref(), Some(ROOM_AUTHOR));
+			assert!(view.room_author(access).await.is_err(), "a room entrance cannot answer for a seat");
+			assert!(view.room_management_identity(seat).await.is_err(), "a room observer holds only the author read");
 			// A link to the room the seat stands in is that room's way in, not a
 			// second row: the standing row takes the import as its access.
 			let entrance = |called: &'static str, identity: &'static str| {
@@ -184,6 +194,8 @@ pub(super) async fn run() {
 			}
 			owner.replace_workspace(&departed).await.unwrap();
 			assert_not_held(&workspace, seat).await;
+			assert_eq!(view.room_author(seat).await.unwrap(), None);
+			drop((view, fetched, view_accepted, observer, viewer));
 			drop((workspace, seat_target, remote_sink, sink, server_seat, client, accepted, source, control, root, root_control, owner));
 			attachment.close().await.unwrap();
 		}).await;

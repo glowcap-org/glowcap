@@ -82,3 +82,202 @@ async fn a_linked_line_is_heard_kept_and_read_back_after_a_restart() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn a_standing_thread_link_can_be_read_without_its_opening_line() {
+	use rooms_application::room::{
+		place::Place,
+		threads::{PUBLICATIONS, PUBLISH, PublicationKey, WITHDRAW},
+	};
+	rooms_testing::local_set::run_within(Duration::from_secs(45), async {
+		let temp = Scratch::create("standing-thread");
+		let admission = rooms_application::admission::Settings::parse(
+			|key| (key == "admission-scale").then(|| "100".into()),
+			8192,
+			1,
+		)
+		.unwrap();
+		let running =
+			super::super::start_with_admission(temp.to_path_buf(), tcp(), crate::server::Asked::default(), admission)
+				.await;
+		let (owner_runtime, owner) = dialed(&running.location).await;
+		let owner_dir = Directory::fetch(owner.clone()).await.unwrap();
+		let (owner_room, mut owner_lines, _, _) = join(&owner, owner_dir.open("Garden").await.unwrap(), "Owner").await;
+		let key = PublicationKey::from_bytes([7; PublicationKey::BYTES]);
+		let place = Place::Opens(key.word());
+		let _line = owner_room
+			.say_carrying(
+				"Open the agent session",
+				&Carried {
+					place,
+					..Carried::default()
+				},
+			)
+			.await
+			.unwrap()
+			.unwrap();
+		next_said(&mut owner_lines).await;
+		let watch = "ocapn://abc.tcp-testing-only/s/thread-watch";
+		let owner_seat = raw_seat(&owner, owner_room.reference(), "Owner").await;
+		owner
+			.session()
+			.send(
+				&owner_seat,
+				PUBLISH,
+				&[key.encode().into(), "thread".into(), watch.into()],
+			)
+			.await
+			.unwrap();
+		for index in 0..2_000 {
+			let text = format!("room history after the opening line {index}");
+			let arguments = [text.into()];
+			loop {
+				match owner.session().send(&owner_seat, "post", &arguments).await {
+					Ok(_) => break,
+					Err(error)
+						if binding_failure(&error).is_some_and(|failure| {
+							failure.code == FailureCode::AdmissionBusy
+								&& failure.detail == "the history writer queue is full"
+						}) =>
+					{
+						tokio::time::sleep(Duration::from_millis(1)).await
+					}
+					Err(error) => panic!("posting history line {index}: {error}"),
+				}
+			}
+		}
+
+		let (reader_runtime, reader) = dialed(&running.location).await;
+		let reader_dir = Directory::fetch(reader.clone()).await.unwrap();
+		let (reader_room, _reader_lines, _, _) =
+			join(&reader, reader_dir.enter("Garden").await.unwrap(), "Reader").await;
+		let history = reader_room.history().await.unwrap();
+		assert!(!history.is_empty());
+		assert!(
+			history
+				.iter()
+				.all(|line| line.text.starts_with("room history after the opening line"))
+		);
+		let reader_seat = raw_seat(&reader, reader_room.reference(), "Reader").await;
+		let read = || async { reader.session().send(&reader_seat, PUBLICATIONS, &[]).await.unwrap() };
+		let publications = read().await;
+		let [publication] = publications.as_list().unwrap() else {
+			panic!("one standing link")
+		};
+		let fields = publication.as_list().unwrap();
+		assert_eq!(fields[0].as_str(), Some(key.word().to_string().as_str()));
+		assert_eq!(fields[2].as_str(), Some("Owner"));
+		assert_eq!(fields[3].as_str(), Some("thread"));
+		assert_eq!(fields[4].as_str(), Some(watch));
+		assert!(
+			reader
+				.session()
+				.send(&reader_seat, WITHDRAW, &[key.encode().into()])
+				.await
+				.is_err()
+		);
+
+		let first_author = fields[1].as_str().unwrap();
+		owner.session().send(&owner_seat, "leave", &[]).await.unwrap();
+		assert!(read().await.as_list().unwrap().is_empty());
+		let replacement_seat = raw_seat(&owner, owner_room.reference(), "Owner").await;
+		owner
+			.session()
+			.send(
+				&replacement_seat,
+				PUBLISH,
+				&[key.encode().into(), "thread".into(), watch.into()],
+			)
+			.await
+			.unwrap();
+		let publications = read().await;
+		let [publication] = publications.as_list().unwrap() else {
+			panic!("one rebound link")
+		};
+		let fields = publication.as_list().unwrap();
+		assert_ne!(fields[1].as_str(), Some(first_author));
+		assert_eq!(fields[4].as_str(), Some(watch));
+		assert!(
+			owner
+				.session()
+				.send(&owner_seat, WITHDRAW, &[key.encode().into()])
+				.await
+				.is_err()
+		);
+		for client in [&owner, &reader] {
+			closing_tolerated(client.session().close(PendingWork::Cancel).await);
+		}
+		running.stop.send(()).unwrap();
+		running.task.await.unwrap().unwrap();
+		for runtime in [owner_runtime, reader_runtime] {
+			runtime.close(PendingWork::Cancel).await.unwrap();
+		}
+
+		let admission = rooms_application::admission::Settings::parse(
+			|option| (option == "admission-rates").then(|| "room-transient=1/1".into()),
+			8192,
+			1,
+		)
+		.unwrap();
+		let restarted =
+			super::super::start_with_admission(temp.to_path_buf(), tcp(), crate::server::Asked::default(), admission)
+				.await;
+		let (runtime, resumed) = dialed(&restarted.location).await;
+		let directory = Directory::fetch(resumed.clone()).await.unwrap();
+		let entrance = directory.open("Garden").await.unwrap();
+		let seat = raw_seat(&resumed, &entrance, "Owner").await;
+		let current = resumed.session().send(&seat, PUBLICATIONS, &[]).await.unwrap();
+		assert!(current.as_list().unwrap().is_empty());
+		resumed
+			.session()
+			.send(&seat, PUBLISH, &[key.encode().into(), "thread".into(), watch.into()])
+			.await
+			.unwrap();
+		let current = resumed.session().send(&seat, PUBLICATIONS, &[]).await.unwrap();
+		assert_eq!(current.as_list().unwrap().len(), 1);
+		let error = resumed
+			.session()
+			.send(&seat, PUBLISH, &[key.encode().into(), "thread".into(), watch.into()])
+			.await
+			.unwrap_err();
+		let advice = binding_failure(&error).unwrap().retry_advice().unwrap();
+		assert_eq!(advice.class, rooms_application::admission::Class::RoomTransient);
+		assert!(
+			resumed
+				.session()
+				.send(&seat, PUBLISH, &[key.encode().into()])
+				.await
+				.is_err()
+		);
+		resumed
+			.session()
+			.send(&seat, WITHDRAW, &[key.encode().into()])
+			.await
+			.unwrap();
+		let current = resumed.session().send(&seat, PUBLICATIONS, &[]).await.unwrap();
+		assert!(current.as_list().unwrap().is_empty());
+
+		closing_tolerated(resumed.session().close(PendingWork::Cancel).await);
+		restarted.stop.send(()).unwrap();
+		restarted.task.await.unwrap().unwrap();
+		runtime.close(PendingWork::Cancel).await.unwrap();
+	})
+	.await;
+}
+
+async fn raw_seat(client: &Client<HostPlatform>, entrance: &glowcap::Ref, nick: &str) -> glowcap::Ref {
+	let inbox = client
+		.session()
+		.spawn_owned(|_, _| Ok(glowcap::Argument::Void))
+		.unwrap();
+	let result = client
+		.session()
+		.send(
+			entrance,
+			rooms_application::room::membership::SUBSCRIBE,
+			&[nick.into(), inbox.into()],
+		)
+		.await
+		.unwrap();
+	glowcap::Ref::try_from(&result.as_list().unwrap()[0]).unwrap()
+}

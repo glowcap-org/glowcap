@@ -14,6 +14,41 @@ fn plan(submission: Value) -> Value {
 }
 
 #[test]
+fn a_line_to_an_agent_goes_as_written_and_leaves_room_commands_to_the_conversation() {
+	for place in ["room", "direct"] {
+		let mut line = form("/review the retry loop");
+		line["place"] = json!(place);
+		line["toAgent"] = json!(true);
+		assert_eq!(
+			plan(line.clone()),
+			json!({"kind":"send","text":"/review the retry loop"})
+		);
+		line["text"] = json!("/topic hijack");
+		assert_eq!(
+			plan(line.clone())["kind"],
+			"send",
+			"a room command is the agent's text here"
+		);
+		line["text"] = json!("/review");
+		line["files"] = json!([{"name":"report.txt","mime":"text/plain","size":12}]);
+		assert_eq!(plan(line.clone())["kind"], "refused", "a command carries no files");
+		line["text"] = json!("see /review");
+		assert_eq!(
+			plan(line)["kind"],
+			"send",
+			"a line that only names a command carries them"
+		);
+	}
+	let mut room = form("/topic hijack");
+	room["audience"] = json!([]);
+	assert_eq!(
+		plan(room)["kind"],
+		"command",
+		"the conversation's own field still runs room commands"
+	);
+}
+
+#[test]
 fn saved_room_audience_uses_the_mentions_read_by_every_member() {
 	let line = plan(form("Read the `@literal` example."));
 	let text = line["text"].as_str().unwrap();

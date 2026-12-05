@@ -30,7 +30,7 @@ mod signaling;
 pub use acquisition::{Acquisition, AcquisitionRequest, Import, import_arguments};
 pub use directories::{DirectoryAcquisition, DirectoryImport};
 pub use discovery::DirectoryReader;
-pub use presence::Typing;
+pub use presence::{ThreadPublisher, Typing};
 pub use rooms::PublicRoomImport;
 mod observer;
 mod results;

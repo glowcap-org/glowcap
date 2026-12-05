@@ -145,6 +145,7 @@ impl Intent {
 					.map(|&key| Coordinate::new(Role::Operator, key)),
 			)
 			.chain(self.operations.as_slice().iter().map(|row| row.handle))
+			.chain(self.bots.as_slice().iter().map(super::Bot::coordinate))
 			.chain(self.accesses.as_slice().iter().flat_map(|row| {
 				[
 					row.access.map(|key| Coordinate::new(Role::SessionAccess, key)),

@@ -380,7 +380,14 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 				// The room gets what the budget leaves when the call starts.
 				let uploaded = live
 					.view
-					.send_files(operation, conversation, caption, files, budget.main_ms())
+					.send_files(
+						operation,
+						conversation,
+						rooms_application::room::place::Place::Main,
+						caption,
+						files,
+						budget.main_ms(),
+					)
 					.await
 					.inspect_err(|error| {
 						// A post that committed and could not be kept still read

@@ -1,5 +1,6 @@
 //! Real foreign reads use viewer admission and the retained original callback.
 use super::*;
+use rooms_application::room::{author::Author, tail};
 use rooms_glowcap::client::workspace::Workspace;
 
 pub(super) async fn run(
@@ -28,26 +29,42 @@ pub(super) async fn run(
 		.unwrap();
 	let wall = || rooms_runtime::wall_clock::WallClock::unix_millis(platform).unwrap();
 	let before = wall();
-	host.send(
-		callback,
-		"notify",
-		&[
-			"member".into(),
-			"Retained activity".into(),
-			"file".into(),
-			"retained.bin".into(),
-			"application/octet-stream".into(),
-			4.into(),
-			blob.into(),
-			0.into(),
-			0.into(),
-		],
-	)
-	.await
-	.unwrap();
+	let links = crate::line_links();
+	let author = Author::parse("88888888888888888888888888888888").unwrap();
+	let mut said = vec![
+		"member".into(),
+		"Retained activity".into(),
+		"file".into(),
+		"retained.bin".into(),
+		"application/octet-stream".into(),
+		4.into(),
+		blob.into(),
+		0.into(),
+		0.into(),
+	];
+	tail::notice(
+		&mut rooms_glowcap::Arguments,
+		tail::Line {
+			author: Some(author),
+			previews: &Default::default(),
+			links: &links,
+			place: Default::default(),
+			act: None,
+		},
+		None,
+		&mut said,
+	);
+	host.send(callback, "notify", &said).await.unwrap();
 	let reply: serde_json::Value = serde_json::from_str(&reader.read("", false).await.unwrap()).unwrap();
 	let token = reply["cursor"].as_str().unwrap();
 	assert!(reply["data"].as_str().unwrap().contains("Retained activity"));
+	let data: serde_json::Value = serde_json::from_str(reply["data"].as_str().unwrap()).unwrap();
+	assert_eq!(
+		data["notice"]["links"],
+		serde_json::to_value(&links).unwrap(),
+		"a page is told the links a room's line carries"
+	);
+	assert_eq!(data["notice"]["roomAuthor"], serde_json::json!(author));
 	assert_eq!(reply["files"][0]["name"], "retained.bin");
 	let at = reply["at"].as_u64().expect("the journal's time for the event");
 	assert!((before..=wall()).contains(&at), "{at}");

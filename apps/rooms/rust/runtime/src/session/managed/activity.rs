@@ -204,8 +204,7 @@ pub struct Activity<P: Tasks> {
 	lines: RefCell<BTreeMap<u64, Rc<ReceivedLine<P>>>>,
 	closed: Cell<bool>,
 	changed: Rc<Notify>,
-	reads: RefCell<BTreeMap<u64, P::Task>>,
-	next_read: Cell<u64>,
+	reads: Rc<super::deferred::Waits<P>>,
 	reader: RefCell<Option<Ref>>,
 	failure: RefCell<Option<glowcap::Error>>,
 }
@@ -226,8 +225,7 @@ impl<P: Tasks> Activity<P> {
 			lines: Default::default(),
 			closed: Cell::new(false),
 			changed: Rc::new(Notify::new()),
-			reads: Default::default(),
-			next_read: Cell::new(1),
+			reads: super::deferred::Waits::new(MAX_READS),
 			reader: Default::default(),
 			failure: Default::default(),
 		}
@@ -411,20 +409,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 	pub(super) async fn close(&self, platform: &P) -> Result<()> {
 		self.closed.set(true);
 		self.changed.notify_waiters();
-		let drained = async {
-			loop {
-				let changed = self.changed.notified();
-				tokio::pin!(changed);
-				changed.as_mut().enable();
-				if self.reads.borrow().is_empty() {
-					break;
-				}
-				changed.await;
-			}
-		};
-		if !self.reads.borrow().is_empty()
+		if !self.reads.is_empty()
 			&& platform
-				.within(rooms_application::room::authority::REQUEST_TIMEOUT_MS, drained)
+				.within(
+					rooms_application::room::authority::REQUEST_TIMEOUT_MS,
+					self.reads.drained(),
+				)
 				.await
 				.is_none()
 		{

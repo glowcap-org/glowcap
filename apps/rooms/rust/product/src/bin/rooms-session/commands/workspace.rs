@@ -244,6 +244,7 @@ pub async fn join(options: &Options) -> Result<Value, Failure> {
 					audience: Default::default(),
 					standing: None,
 					draft: Text::default(),
+					thread_drafts: Default::default(),
 				});
 				let result = &submitted["result"];
 				let mappings = vec![

@@ -216,6 +216,7 @@ custody! {
 	DirectoryName => directory_name, insert_directory_name, remove_directory_name;
 	DirectoryInbox => directory_inbox, insert_directory_inbox, remove_directory_inbox;
 	SourceBlob => source_blob, insert_source_blob, remove_source_blob;
+	BotOperator => bot_operator, insert_bot_operator, remove_bot_operator;
 }
 
 impl Role {

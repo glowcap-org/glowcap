@@ -140,6 +140,10 @@ pub(super) async fn run() {
 									if !live.get() {
 										return Err("registration ended".into());
 									}
+									if verb == rooms_application::direct::standing::READ {
+										assert!(args.is_empty());
+										return Ok("ocapn://peer.iroh/s/peer-watch".into());
+									}
 									if verb == rooms_application::direct::READY {
 										let [Argument::Reference(inbox)] = args else {
 											panic!("exact reciprocal inbox");

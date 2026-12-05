@@ -14,6 +14,8 @@
 //! notes the rows it holds. Noting is deterministic, so every holder that
 //! sees the same lines holds the same set.
 use super::{
+	author::Author,
+	links::LineLink,
 	message::LineId,
 	place::{Place, ThreadWord},
 };
@@ -21,16 +23,79 @@ use alloc::vec::Vec;
 
 /// The most threads one room has open.
 pub const MAX_OPEN: usize = 64;
+/// Room membership method that reads standing links, one key-ordered page.
+pub const PUBLICATIONS: &str = "threadPublications";
+/// Participant membership method that sets its standing link.
+pub const PUBLISH: &str = "publishThread";
+/// Participant membership method that withdraws its standing link.
+pub const WITHDRAW: &str = "withdrawThreadPublication";
+/// Notification that the room's standing links should be read again.
+pub const PUBLICATIONS_CHANGED: &str = "threadPublicationsChanged";
+/// A page fits sixteen maximum-length links within the reply's byte budget.
+pub const PUBLICATION_PAGE: usize = 16;
+
+/// Private authority to publish a standing link for one room thread. Its
+/// public word identifies the thread, while only the publisher has the key.
+#[derive(Clone)]
+pub struct PublicationKey([u8; 32]);
+
+impl PublicationKey {
+	pub const BYTES: usize = 32;
+
+	pub const fn from_bytes(bytes: [u8; Self::BYTES]) -> Self {
+		Self(bytes)
+	}
+
+	/// Read the wire's fixed-width lowercase hex key.
+	pub fn parse(text: &str) -> Option<Self> {
+		let (first, rest) = (text.get(..32)?, text.get(32..)?);
+		let mut bytes = [0; Self::BYTES];
+		bytes[..16].copy_from_slice(&ThreadWord::new(first).ok()?.bits().to_be_bytes());
+		bytes[16..].copy_from_slice(&ThreadWord::new(rest).ok()?.bits().to_be_bytes());
+		Some(Self(bytes))
+	}
+
+	/// The wire key, sent only to the room that admits the publishing seat.
+	pub fn encode(&self) -> alloc::string::String {
+		crate::fields::lower_hex(&self.0)
+	}
+
+	/// The word which this key alone may publish for.
+	pub fn word(&self) -> ThreadWord {
+		use sha2::{Digest, Sha256};
+		let mut hash = Sha256::new();
+		hash.update(b"rooms-thread-publication-v1");
+		hash.update(self.0);
+		let mut bits = [0; 16];
+		bits.copy_from_slice(&hash.finalize()[..16]);
+		ThreadWord::from_bits(u128::from_be_bytes(bits))
+	}
+}
 
 /// A line in a thread the room does not hold open: never opened, or retired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotOpen;
 
+/// Why a standing publication could not be changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PublishRefusal {
+	NotOpen,
+	OtherSeat,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Publisher {
+	author: Author,
+	link: Option<LineLink>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Open {
 	word: ThreadWord,
 	/// The newest line the thread has had, withdrawn or not.
 	last: LineId,
+	/// Authority of a current seat, which a restored thread never inherits.
+	publisher: Option<Publisher>,
 }
 
 /// The open threads of one room, in no particular order.
@@ -46,7 +111,11 @@ impl Threads {
 			if threads.is_open(word) || threads.0.len() == MAX_OPEN {
 				return None;
 			}
-			threads.0.push(Open { word, last });
+			threads.0.push(Open {
+				word,
+				last,
+				publisher: None,
+			});
 		}
 		Some(threads)
 	}
@@ -77,20 +146,98 @@ impl Threads {
 	/// of the same lines already counted. A line in a thread this set does not
 	/// hold changes nothing, so a replay that meets rows of a retired thread
 	/// leaves it retired.
-	pub fn note(&mut self, place: Place, id: LineId) {
-		let Some(word) = place.word() else { return };
+	pub fn note(&mut self, place: Place, id: LineId) -> bool {
+		let Some(word) = place.word() else { return false };
+
 		match self.0.iter_mut().find(|open| open.word == word) {
-			Some(open) => open.last = open.last.max(id),
+			Some(open) => {
+				open.last = open.last.max(id);
+				false
+			}
 			None if matches!(place, Place::Opens(_)) => {
-				self.0.push(Open { word, last: id });
+				self.0.push(Open {
+					word,
+					last: id,
+					publisher: None,
+				});
 				if self.0.len() > MAX_OPEN
 					&& let Some(oldest) = (0..self.0.len()).min_by_key(|at| self.0[*at].last)
 				{
-					self.0.swap_remove(oldest);
+					return self
+						.0
+						.swap_remove(oldest)
+						.publisher
+						.is_some_and(|publisher| publisher.link.is_some());
 				}
+				false
 			}
-			None => {}
+			None => false,
 		}
+	}
+
+	/// What a room can restore. Open words survive their message rows and a
+	/// server restart. A fresh seat must prove its publishing authority again.
+	pub(crate) fn durable(&self) -> Self {
+		Self(
+			self.0
+				.iter()
+				.map(|open| Open {
+					word: open.word,
+					last: open.last,
+					publisher: None,
+				})
+				.collect(),
+		)
+	}
+
+	pub(crate) fn publications(&self) -> impl Iterator<Item = (ThreadWord, Author, &LineLink)> {
+		self.0.iter().filter_map(|open| {
+			let publisher = open.publisher.as_ref()?;
+			Some((open.word, publisher.author, publisher.link.as_ref()?))
+		})
+	}
+
+	pub(crate) fn publish(
+		&mut self,
+		key: &PublicationKey,
+		author: Author,
+		link: Option<LineLink>,
+	) -> Result<bool, PublishRefusal> {
+		let word = key.word();
+		let open = self
+			.0
+			.iter_mut()
+			.find(|open| open.word == word)
+			.ok_or(PublishRefusal::NotOpen)?;
+		match &mut open.publisher {
+			Some(publisher) if publisher.author != author => Err(PublishRefusal::OtherSeat),
+			Some(publisher) if publisher.link == link => Ok(false),
+			Some(publisher) => {
+				publisher.link = link;
+				Ok(true)
+			}
+			None if link.is_some() => {
+				open.publisher = Some(Publisher { author, link });
+				Ok(true)
+			}
+			None => Ok(false),
+		}
+	}
+
+	/// Ending a seat withdraws what it published, without closing any of the
+	/// room's threads. The next publisher still needs the word's private key.
+	pub(crate) fn release(&mut self, author: Author) -> bool {
+		let mut changed = false;
+		for open in &mut self.0 {
+			if open
+				.publisher
+				.as_ref()
+				.is_some_and(|publisher| publisher.author == author)
+			{
+				changed |= open.publisher.take().is_some_and(|publisher| publisher.link.is_some());
+			}
+		}
+		changed
 	}
 }
 

@@ -2,11 +2,15 @@
 //! access whose rights admit it, and stops with that access's pause or
 //! revocation. An access that may only read shows none.
 use super::*;
-use rooms_glowcap::client::workspace::Workspace;
+use rooms_application::room::{
+	links::LineLink,
+	threads::{PUBLISH, PublicationKey, WITHDRAW},
+};
+use rooms_glowcap::client::workspace::{ThreadPublisher, Workspace};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
-async fn typing_keeps_the_selection_through_any_access_that_may_post() {
+async fn presence_and_publication_cleanup_use_the_exact_access_and_seat() {
 	run().await;
 }
 pub(super) async fn run() {
@@ -27,6 +31,12 @@ pub(super) async fn run() {
 				let host = Host::from_seed([121; 32]).unwrap();
 				let platform = Platform::default();
 				let owner = managed::Session::new(host.clone(), platform.clone(), std::num::NonZeroUsize::new(8192).unwrap());
+				let settings = rooms_application::admission::Settings::parse(
+					|option| (option == "admission-rates").then(|| "transient=8/8".into()),
+					4096,
+					1,
+				).unwrap();
+				owner.configure_admission(settings).unwrap();
 				let calls = Rc::new(Cell::new(0));
 				let target = host.spawn({
 					let calls = calls.clone();
@@ -39,9 +49,19 @@ pub(super) async fn run() {
 					}
 				}).unwrap();
 				let replacement_calls = Rc::new(Cell::new(0));
+				let replacement_publication = Rc::new(Cell::new(false));
 				let replacement = host.spawn({
 					let calls = replacement_calls.clone();
-					move |_, _| { calls.set(calls.get() + 1); Ok(Argument::Void) }
+					let publication = replacement_publication.clone();
+					move |verb, args| {
+						match (verb, args) {
+							(Some("typing"), [Argument::Boolean(_)]) => calls.set(calls.get() + 1),
+							(Some(PUBLISH), [_, _, _]) => publication.set(true),
+							(Some(WITHDRAW), [_]) => publication.set(false),
+							_ => return Err("unexpected method on replacement".into()),
+						}
+						Ok(Argument::Void)
+					}
 				}).unwrap();
 				let mut attachment = store.attach(&host, vec![owner.registration()]).unwrap();
 				environment::start_live(&attachment, None, 32).await;
@@ -119,6 +139,13 @@ pub(super) async fn run() {
 				let next_sender = workspace.typing_sender("conversation", next).await.unwrap();
 				next_sender.set(true).await.unwrap();
 				assert_eq!(replacement_calls.get(), 1);
+				let next_publisher = if role == custody::Role::RoomSeat {
+					let publisher = workspace.thread_publisher("conversation", next).await.unwrap();
+					assert_withdrawal_uses_cleanup_reserve(&publisher, &replacement_publication).await;
+					Some(publisher)
+				} else {
+					None
+				};
 				match &mut changed.conversations.as_mut_slice()[0] {
 					session::workspace::Conversation::Room(row) => {
 						row.reconnect = session::workspace::Reconnect::Manual;
@@ -128,6 +155,9 @@ pub(super) async fn run() {
 				}
 				owner.replace_workspace(&changed).await.unwrap();
 				assert!(next_sender.set(false).await.is_err(), "retired selections cannot send typing");
+				if let Some(publisher) = next_publisher {
+					assert!(publisher.set(&publication_key(), None).await.is_err());
+				}
 					assert_eq!(replacement_calls.get(), 1);
 					owner.replace_workspace(&original).await.unwrap();
 					let tasks = platform.tasks.borrow().len();
@@ -156,4 +186,29 @@ pub(super) async fn run() {
 			}).await.expect("typing source proof deadline");
 		}).await;
 	}
+}
+
+async fn assert_withdrawal_uses_cleanup_reserve(publisher: &ThreadPublisher<Platform>, publication: &Cell<bool>) {
+	let key = publication_key();
+	let link = LineLink::new("thread", "ocapn://abc.tcp-testing-only/s/thread-watch").unwrap();
+	for _ in 0..16 {
+		if let Err(error) = publisher.set(&key, Some(&link)).await {
+			let refusal = error.admission_refusal().unwrap();
+			let advice = refusal.retry_advice().unwrap();
+			assert_eq!(advice.owner, Some(rooms_application::admission::Owner::Session));
+			assert_eq!(advice.class, rooms_application::admission::Class::Transient);
+			assert!(publication.get(), "the exact seat received an admitted publication");
+			publisher.set(&key, None).await.unwrap();
+			assert!(
+				!publication.get(),
+				"cleanup reached the exact seat with transient credit exhausted"
+			);
+			return;
+		}
+	}
+	panic!("the managed transient allowance was not exhausted");
+}
+
+fn publication_key() -> PublicationKey {
+	PublicationKey::from_bytes([17; 32])
 }

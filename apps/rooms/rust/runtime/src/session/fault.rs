@@ -1,12 +1,26 @@
 //! Test-only faults of the session process. With the `test-support` feature,
 //! `GLOWCAP_ROOMS_SESSION_FAULT=<point>` arms one point of [`SessionFault`],
-//! read once per process. A name that is not a point stops the process at its
-//! first read, because a typo would otherwise arm nothing and pass. A build
-//! without the feature arms nothing: [`armed`] answers none. The session's
-//! process tests set the variable, and both the runtime and the services
-//! crate ask this one table, so the variable has one grammar.
+//! read once per process. An observation point fires on the first request of
+//! its kind, `<point>@<n>` fires on the nth, and `<point>@*` on every one. A
+//! value that names no point, or gives a reach to a point that counts none,
+//! stops the process at its first read, because a typo would otherwise arm
+//! nothing and pass. A build without the feature arms nothing: [`armed`]
+//! answers none. The session's process tests set the variable, and both the
+//! runtime and the services crate ask this one table, so the variable has one
+//! grammar.
 
 use rooms_application::session::effect::Reply;
+
+/// What an executing request does, as the observation points name it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Observed {
+	/// It posts a line.
+	Line,
+	/// It edits a line that is already posted.
+	Edit,
+	/// It opens a direct conversation.
+	Open,
+}
 
 macro_rules! points {
 	($($(#[$doc:meta])* $variant:ident = $name:literal,)*) => {
@@ -40,15 +54,14 @@ points! {
 	AfterIssue = "after-issue",
 	/// The workspace for saving an issued control cannot be read.
 	FailAccessSave = "fail-access-save",
-	/// The first observation of a posted line expires at once, as the
-	/// observation deadline does, so its executor pauses.
-	ExpireFirstLineObservation = "expire-first-line-observation",
-	/// The first observation of a direct-message open expires at once, as the
-	/// observation deadline does, so its executor pauses.
-	ExpireFirstOpenObservation = "expire-first-open-observation",
-	/// Every observation of a posted line expires at once, so every line's
-	/// executor pauses and keeps its receipt place.
-	ExpireLineObservations = "expire-line-observations",
+	/// The observation of a posted line expires at once, as the observation
+	/// deadline does, so its executor pauses and keeps its receipt place.
+	ExpireLineObservation = "expire-line-observation",
+	/// The observation of a line's edit expires at once, in the same way.
+	ExpireEditObservation = "expire-edit-observation",
+	/// The observation of a direct-message open expires at once, in the same
+	/// way.
+	ExpireOpenObservation = "expire-open-observation",
 	/// Every line's settlement commits, and its executor then pauses as if the
 	/// settlement's answer had missed its deadline.
 	LateLineSettlements = "late-line-settlements",
@@ -88,17 +101,60 @@ pub(crate) fn upload_write_delay_ms() -> Option<u64> {
 	(armed() == Some(SessionFault::SlowUploadWrites)).then_some(UPLOAD_WRITE_DELAY_MS)
 }
 
-/// The armed point, read from the variable once.
+/// Which requests of an observation point's kind it fires on.
 #[cfg(feature = "test-support")]
-pub fn armed() -> Option<SessionFault> {
-	static ARMED: std::sync::OnceLock<Option<SessionFault>> = std::sync::OnceLock::new();
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+	Nth(u32),
+	Every,
+}
+
+#[cfg(feature = "test-support")]
+impl SessionFault {
+	/// The request an observation point expires, and none for any other point.
+	fn observes(self) -> Option<Observed> {
+		match self {
+			Self::ExpireLineObservation => Some(Observed::Line),
+			Self::ExpireEditObservation => Some(Observed::Edit),
+			Self::ExpireOpenObservation => Some(Observed::Open),
+			_ => None,
+		}
+	}
+}
+
+/// The point and the reach a value of the variable names. Only an
+/// observation point takes a reach.
+#[cfg(feature = "test-support")]
+fn parse(value: &str) -> Option<(SessionFault, Reach)> {
+	let (name, reach) = match value.split_once('@') {
+		None => (value, None),
+		Some((name, "*")) => (name, Some(Reach::Every)),
+		Some((name, nth)) => (name, Some(Reach::Nth(nth.parse().ok().filter(|nth| *nth > 0)?))),
+	};
+	let point = *SessionFault::ALL.iter().find(|point| point.name() == name)?;
+	if reach.is_some() && point.observes().is_none() {
+		return None;
+	}
+	Some((point, reach.unwrap_or(Reach::Nth(1))))
+}
+
+/// The armed point and its reach, read from the variable once.
+#[cfg(feature = "test-support")]
+fn armed_reach() -> Option<(SessionFault, Reach)> {
+	static ARMED: std::sync::OnceLock<Option<(SessionFault, Reach)>> = std::sync::OnceLock::new();
 	*ARMED.get_or_init(|| {
-		let named = std::env::var_os("GLOWCAP_ROOMS_SESSION_FAULT")?;
-		match SessionFault::ALL.iter().find(|point| named == point.name()) {
-			Some(point) => Some(*point),
-			None => panic!("GLOWCAP_ROOMS_SESSION_FAULT names no session fault point: {named:?}"),
+		let value = std::env::var_os("GLOWCAP_ROOMS_SESSION_FAULT")?;
+		match value.to_str().and_then(parse) {
+			Some(armed) => Some(armed),
+			None => panic!("GLOWCAP_ROOMS_SESSION_FAULT names no session fault point: {value:?}"),
 		}
 	})
+}
+
+/// The armed point.
+#[cfg(feature = "test-support")]
+pub fn armed() -> Option<SessionFault> {
+	armed_reach().map(|(point, _)| point)
 }
 
 /// The armed point. A build without `test-support` arms none.
@@ -107,24 +163,29 @@ pub fn armed() -> Option<SessionFault> {
 	None
 }
 
-/// Whether the observation of an executing request that answers `reply`
-/// expires at once: every line's while [`SessionFault::ExpireLineObservations`]
-/// is armed, and otherwise only the first such observation in the process,
-/// while the point for its reply is armed.
-pub(crate) fn expires_observation(reply: Reply) -> bool {
-	if reply == Reply::Line && armed() == Some(SessionFault::ExpireLineObservations) {
-		return true;
-	}
-	let point = match reply {
-		Reply::Line => SessionFault::ExpireFirstLineObservation,
-		Reply::DirectAccess => SessionFault::ExpireFirstOpenObservation,
-		_ => return false,
+/// Whether the observation of an executing request expires at once: the
+/// armed observation point names what the request does, and its reach names
+/// this one of the process's requests of that kind.
+#[cfg(feature = "test-support")]
+pub(crate) fn expires_observation(observed: Option<Observed>) -> bool {
+	let Some((point, reach)) = armed_reach() else {
+		return false;
 	};
-	if armed() != Some(point) {
+	if observed.is_none() || point.observes() != observed {
 		return false;
 	}
-	static SPENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-	!SPENT.swap(true, std::sync::atomic::Ordering::SeqCst)
+	static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+	let seen = SEEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst).saturating_add(1);
+	match reach {
+		Reach::Every => true,
+		Reach::Nth(nth) => seen == nth,
+	}
+}
+
+/// No observation expires early in a build without `test-support`.
+#[cfg(not(feature = "test-support"))]
+pub(crate) fn expires_observation(_observed: Option<Observed>) -> bool {
+	false
 }
 /// Whether an executor whose settlement of a request answering `reply` has
 /// just committed pauses as if that answer came late: every line's while

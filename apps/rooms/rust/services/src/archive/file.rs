@@ -424,3 +424,6 @@ mod hosted_share_tests;
 
 #[cfg(test)]
 mod erase_tests;
+
+#[cfg(test)]
+mod filing_tests;

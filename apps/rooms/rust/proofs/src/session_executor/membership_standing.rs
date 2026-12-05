@@ -8,7 +8,7 @@ async fn command(workspace: &Workspace<Platform>, number: usize, name: &str, arg
 		let snapshot = workspace.snapshot().await.unwrap();
 		let command = workspace
 			.prepare_command(
-				&format!("standing-proof-{number}"),
+				&format!("standing-proof-{name}-{number}"),
 				snapshot.revision,
 				name,
 				&args.iter().map(|value| (*value).into()).collect::<Vec<_>>(),
@@ -87,6 +87,20 @@ pub(super) async fn profile(
 	assert!(
 		blocked.submit().await.is_err(),
 		"posting-only access cannot declare who is speaking"
+	);
+	command(&posting, 12, "declareBot", &["conversation"]).await;
+	assert_eq!(
+		workspace
+			.snapshot()
+			.await
+			.unwrap()
+			.intent
+			.room("conversation")
+			.unwrap()
+			.profile
+			.kind,
+		rooms_application::room::profile::MemberKind::Bot,
+		"an access that speaks as the member may say it is a bot"
 	);
 	let (limited, _) = owner
 		.derive(facet(ReplaceWorkspace), 1, ControlPowers::default())

@@ -35,7 +35,10 @@ pub(super) fn invocation_class(verb: &str) -> Option<Class> {
 	match verb {
 		"command" | "sendFiles" | "refileLine" | "submit-bridge" => None,
 		"join-listed-room" => Some(Class::Join),
-		"release" | "release-effect" | "forget-bridge" => Some(Class::Cleanup),
+		"release" | "release-effect" | "forget-bridge" | rooms_application::direct::standing::WITHDRAW => {
+			Some(Class::Cleanup)
+		}
+		rooms_application::direct::standing::PUBLISH => Some(Class::Transient),
 		"initialize"
 		| "restore-custody"
 		| "settle-effect"
@@ -219,6 +222,7 @@ fn command_class(route: Route) -> Option<Class> {
 			Command::SetStanding
 			| Command::SetDirectoryStanding
 			| Command::SetRoomProfile
+			| Command::DeclareBot
 			| Command::SetRoomStanding
 			| Command::SetEffectiveStanding => Some(Class::Transient),
 			Command::ClearWorkspace

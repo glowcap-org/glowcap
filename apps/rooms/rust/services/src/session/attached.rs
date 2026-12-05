@@ -15,15 +15,17 @@ mod holder;
 mod keep;
 mod link;
 mod listed_room;
+mod live;
 mod recovered;
+mod said;
 mod snapshot;
 mod typing;
 
 use glowcap::{Ref, Runtime, loam::UseDescription};
 use rooms_application::{
-	content::session::workspace::Adoption,
+	content::{permissions::Permission, session::workspace::Adoption},
 	files::receiving::Budget,
-	room::authority::REQUEST_TIMEOUT_MS,
+	room::{authority::REQUEST_TIMEOUT_MS, place::Place},
 	session::{command::Request, effect::Reply},
 };
 use rooms_glowcap::client::{
@@ -35,7 +37,7 @@ use std::{cell::RefCell, path::Path};
 
 pub use direct::{First, Introduction, Opened, Reach};
 pub use error::{Error, GiveBack};
-pub use events::{Attachment, Batch, Change, Conversation, Event, Kind, Line, Notice, Step};
+pub use events::{Attachment, Author, Batch, Change, Conversation, Event, Kind, Line, Notice, Shared, Step};
 use fault::ViewFault;
 #[cfg(feature = "test-support")]
 pub use fault::{forfeit_reached, meet_before_keeping_direct};
@@ -53,6 +55,7 @@ pub use rooms_glowcap::client::{
 	Error as ClientError,
 	workspace::{EffectStatus, Holder, Release, Snapshot},
 };
+pub use said::Said;
 
 /// The most events one `View::events` call returns.
 pub const MAX_BATCH: usize = 64;
@@ -92,6 +95,8 @@ pub struct View<D: Deadline + Tasks + Clone + 'static> {
 	client: Client<D>,
 	sources: Sources<D>,
 	budget: Budget,
+	/// Whether this access may open files, from the terms fixed at its issue.
+	opens_files: bool,
 	snapshot_checks: RefCell<Vec<snapshot::Check>>,
 	/// The typing sender last used, kept for the next signal in the same
 	/// conversation. It is out of this cell while a signal uses it.
@@ -108,12 +113,15 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	pub async fn attach_reference(client: Client<D>, reference: Ref) -> Result<Self, Error> {
 		let workspace = Workspace::new(client.clone(), reference);
 		let state = workspace.describe_access().await.map_err(link::failure)?;
-		match state.view() {
-			UseDescription::Active(_) => {}
+		let opens_files = match state.view() {
+			UseDescription::Active(held) => held
+				.effective
+				.permissions()
+				.any(|key| key == Permission::ReadFile.key()),
 			UseDescription::Paused => return Err(Error::Paused),
 			UseDescription::Revoked => return Err(Error::Revoked),
 			UseDescription::OutOfScope => return Err(Error::Refused),
-		}
+		};
 		let platform = client.platform().clone();
 		Ok(Self {
 			reader: workspace.activity_reader().await.map_err(Error::Peer)?,
@@ -121,6 +129,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			client,
 			sources: Sources::new(platform),
 			budget: Budget::default(),
+			opens_files,
 			snapshot_checks: RefCell::new(Vec::new()),
 			typing: RefCell::new(None),
 		})
@@ -147,7 +156,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 				}
 				Step::Event(event) => {
 					batch.cursor.clone_from(&event.cursor);
-					batch.events.push(event);
+					batch.events.push(*event);
 				}
 				Step::Gap { cursor } => {
 					batch.cursor = cursor;
@@ -167,15 +176,15 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		}
 		Ok(batch)
 	}
-	/// Say `text` in `conversation` under the caller's `operation` identity at
+	/// Say a line in `conversation` under the caller's `operation` identity at
 	/// the session's current revision. A `Conflict` status committed nothing,
 	/// and a new operation may try again. A committed line is kept: the session
 	/// then holds its authority, and `editLine` and `withdrawLine` sent through
 	/// `command` change it. `Unkept` reports a line that posted without that
 	/// authority, which must not be said again, and whether its receipt was
 	/// released or is held to keep it later.
-	pub async fn say(&self, operation: &str, conversation: &str, text: &str) -> Result<Sent, Error> {
-		self.say_from(self.snapshot().await?, operation, conversation, text)
+	pub async fn say(&self, operation: &str, conversation: &str, said: impl Into<Said<'_>>) -> Result<Sent, Error> {
+		self.say_from(self.snapshot().await?, operation, conversation, said)
 			.await
 	}
 
@@ -186,20 +195,20 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		before: Snapshot,
 		operation: &str,
 		conversation: &str,
-		text: &str,
+		said: impl Into<Said<'_>>,
 	) -> Result<Sent, Error> {
 		if let Some(sent) = conflicted(ViewFault::SayConflict, operation, before.revision) {
 			return Ok(sent);
 		}
 		let command = self
-			.prepared(operation, before.revision, "say", &[conversation.into(), text.into()])
+			.say_command(operation, before.revision, conversation, said.into())
 			.await?;
 		Ok(self
 			.post(&command, conversation, before, REQUEST_TIMEOUT_MS, false)
 			.await?
 			.0)
 	}
-	/// Say `text` in `conversation` under `operation` at `base`, a revision
+	/// Say a line in `conversation` under `operation` at `base`, a revision
 	/// the caller read and kept, and leave the committed line unkept. A caller
 	/// that records the base before it sends can repeat the same send after a
 	/// crash, and the session answers it from the original receipt. Keep the
@@ -209,25 +218,45 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		operation: &str,
 		base: u64,
 		conversation: &str,
-		text: &str,
+		said: impl Into<Said<'_>>,
 	) -> Result<EffectStatus, Error> {
-		let command = self
-			.prepared(operation, base, "say", &[conversation.into(), text.into()])
-			.await?;
+		let command = self.say_command(operation, base, conversation, said.into()).await?;
 		self.submit(&command, base).await
 	}
 	/// Take the authority of the line a committed `say_at` posted, unless the
-	/// session already holds it. The workspace is read now and stands for the
-	/// one the line was said against, the way a page recovering a posted line
-	/// after a reload adopts it. A conversation that is gone, or holds no room
-	/// for another kept line, is refused.
-	pub async fn keep_line(&self, operation: &str, base: u64, conversation: &str, text: &str) -> Result<(), Error> {
-		let command = self
-			.prepared(operation, base, "say", &[conversation.into(), text.into()])
-			.await?;
+	/// session already holds it, and answer the line's number as its receipt
+	/// names it. The workspace is read now and stands for the one the line was
+	/// said against, the way a page recovering a posted line after a reload
+	/// adopts it. A conversation that is gone, or holds no room for another
+	/// kept line, is refused.
+	///
+	/// `Ok(None)` is a kept line whose number is unknown: the session already
+	/// held it and will never read its receipt again, or the receipt names no
+	/// numbered line. It is never a failure, which is always an `Err`.
+	pub async fn keep_line(
+		&self,
+		operation: &str,
+		base: u64,
+		conversation: &str,
+		said: impl Into<Said<'_>>,
+	) -> Result<Option<u64>, Error> {
+		let command = self.say_command(operation, base, conversation, said.into()).await?;
 		let now = self.snapshot().await?;
 		self.keep_line_result(Effect::Command(&command), conversation, &now.intent)
 			.await
+	}
+	/// Read the status of a `say_at` without sending it again, as `observe`
+	/// reads any command's. The arguments are the ones the line was said with,
+	/// links included, so the look names the command the send did.
+	pub async fn observe_line(
+		&self,
+		operation: &str,
+		base: u64,
+		conversation: &str,
+		said: impl Into<Said<'_>>,
+	) -> Result<EffectStatus, Error> {
+		let command = self.say_command(operation, base, conversation, said.into()).await?;
+		self.observed(&command).await
 	}
 	/// Give up the receipt of a `say_at` the caller will not keep, so it no
 	/// longer holds one of the session's receipt places. The line stays as it
@@ -243,17 +272,15 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		operation: &str,
 		base: u64,
 		conversation: &str,
-		text: &str,
+		said: impl Into<Said<'_>>,
 	) -> Result<Release, Error> {
-		let command = self
-			.prepared(operation, base, "say", &[conversation.into(), text.into()])
-			.await?;
+		let command = self.say_command(operation, base, conversation, said.into()).await?;
 		match command.release().await {
 			Ok(release) => Ok(release),
 			Err(error) => Err(self.failure(error).await),
 		}
 	}
-	/// Post up to eight regular files with `caption`, and wait up to `wait_ms`
+	/// Post up to eight regular files with `caption` at `place` of `conversation`, and wait up to `wait_ms`
 	/// for the room to hold every file. Failure before delivery leaves nothing
 	/// posted. An `Uncertain` error may have posted, and the files must not be
 	/// sent again. A committed post is kept as `say` keeps a line, and a
@@ -266,6 +293,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		&self,
 		operation: &str,
 		conversation: &str,
+		place: Place,
 		caption: &str,
 		files: &[Outgoing],
 		wait_ms: u64,
@@ -278,7 +306,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			});
 		}
 		let command = self
-			.upload(operation, before.revision, conversation, caption, files)
+			.upload(operation, before.revision, (conversation, place), caption, files)
 			.await?;
 		let (sent, files) = self.post(&command, conversation, before, wait_ms, true).await?;
 		Ok(Uploaded { sent, files })
@@ -371,8 +399,12 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	}
 	/// Read `attachment` into `destination`, which must not exist and whose
 	/// parent must. The bytes land in a hidden sibling first, so a failed
-	/// fetch leaves nothing at `destination`. Returns the bytes written.
+	/// fetch leaves nothing at `destination`. Returns the bytes written. An
+	/// access without `readFile` is refused here, before the session is asked.
 	pub async fn fetch(&self, attachment: &Attachment, destination: &Path) -> Result<u64, Error> {
+		if !self.opens_files {
+			return Err(Error::CannotOpenFiles);
+		}
 		let described = files::description(attachment)?;
 		let _charge = self.budget.reserve(attachment.size).ok_or(Error::Budget)?;
 		let blob = self
@@ -459,17 +491,11 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		&self,
 		operation: &str,
 		base: u64,
-		conversation: &str,
+		(conversation, place): (&str, Place),
 		caption: &str,
 		files: &[Outgoing],
 	) -> Result<Command<D>, Error> {
-		let (intent, sources) = files::intent(
-			operation,
-			base,
-			(conversation, rooms_application::room::place::Place::Main),
-			caption,
-			files,
-		)?;
+		let (intent, sources) = files::intent(operation, base, (conversation, place), caption, files)?;
 		self.workspace
 			.prepare_upload(&intent, &self.sources, sources)
 			.await

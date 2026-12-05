@@ -32,6 +32,7 @@ crate::session::command::catalog! { Command {
 	SetDirectoryStanding,
 	SetRoomStanding,
 	SetRoomProfile,
+	DeclareBot,
 	SetRoomAudience,
 	SetEffectiveStanding,
 	DropRoomModerator,

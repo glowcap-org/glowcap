@@ -388,7 +388,9 @@ enum Applied {
 fn applied(cause: &ViewError) -> Applied {
 	match cause {
 		ViewError::Conflict => Applied::Nothing(MOVED),
-		ViewError::Unkeepable { .. } => Applied::Nothing(", because it was refused before it was sent"),
+		ViewError::Unkeepable { .. } | ViewError::CannotOpenFiles => {
+			Applied::Nothing(", because it was refused before it was sent")
+		}
 		ViewError::Unopened {
 			receipt: GiveBack::Released,
 			..

@@ -11,6 +11,7 @@ impl<P: Tasks + Deadline + Clone + 'static> loam::ForwardAdmission for SessionCo
 		let class = match input.method {
 			"leave"
 			| "withdraw"
+			| rooms_application::room::threads::WITHDRAW
 			| "discard"
 			| "revoke"
 			| rooms_application::signaling::DONE
@@ -18,19 +19,11 @@ impl<P: Tasks + Deadline + Clone + 'static> loam::ForwardAdmission for SessionCo
 			| "close"
 			| "removeLease"
 			| "closeConnection" => Class::Cleanup,
-			wire::POST
-			| wire::POST_FILES
-			| wire::EDIT
-			| wire::DM
-			| wire::REFILE
-			| wire::SET_SUBJECT
-			| rooms_application::room::receipt::POST
-			| rooms_application::room::receipt::POST_FILES
-			| rooms_application::room::correlation::POST
-			| rooms_application::room::correlation::POST_FILES
-			| rooms_application::open_graph::ROOM_POST_VERB
-			| rooms_application::open_graph::ROOM_POST_FILES_VERB => Class::Message,
-			wire::TYPING | wire::AWAY | wire::SET_PROFILE => Class::Transient,
+			verb if rooms_application::room::post::posts(verb) => Class::Message,
+			wire::EDIT | wire::DM | wire::REFILE | wire::SET_SUBJECT => Class::Message,
+			wire::TYPING | wire::AWAY | wire::SET_PROFILE | rooms_application::room::threads::PUBLISH => {
+				Class::Transient
+			}
 			"subscribe" => Class::Join,
 			"ready" => Class::Recipient,
 			wire::WRITE => Class::Transfer,

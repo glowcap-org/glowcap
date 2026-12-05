@@ -104,6 +104,9 @@ codes! {
 	LiveObjectPaused => ("live-object-paused", "live-object", AfterStateChange, "Whoever shares this has paused it.", Some("It picks up again when they resume.")),
 	LiveObjectGone => ("live-object-gone", "live-object", Never, "This is no longer shared.", Some("Ask whoever shared it to share it again.")),
 	LiveControlRefused => ("live-control-refused", "live-object", AfterStateChange, "Whoever shares this turned that down.", None),
+	ThreadDraftsFull => ("thread-drafts-full", "workspace", AfterStateChange, "This room is keeping a draft for as many of its threads as it can.", Some("Send or clear a draft in another of its threads, then retry this one.")),
+	ThreadNotOpen => ("thread-not-open", "thread", AfterStateChange, "That thread isn't open in this room right now.", Some("Mention the bot in the main chat. Its answer opens the thread again.")),
+	ActRefused => ("act-refused", "thread", AfterRequestChange, "That act wasn't accepted.", Some("An act goes in a thread, names a known verb, and is never edited.")),
 	LinkPreviewInvalidUrl => ("link-preview-invalid-url", "link-preview", AfterRequestChange, "That address can't be previewed.", Some("Use a public HTTP or HTTPS address without embedded credentials.")),
 	LinkPreviewAddressBlocked => ("link-preview-address-blocked", "link-preview", AfterRequestChange, "Rooms won't connect to that address for a preview.", Some("Link previews can reach only public internet addresses, never this server or its private network.")),
 	LinkPreviewDnsFailed => ("link-preview-dns-failed", "link-preview", Soon, "The preview service couldn't find that site.", Some("Retry if its address is temporarily unavailable.")),
@@ -116,8 +119,6 @@ codes! {
 	LinkPreviewMetadataMissing => ("link-preview-metadata-missing", "link-preview", AfterStateChange, "That page doesn't publish useful preview details.", None),
 	LinkPreviewBusy => ("link-preview-busy", "link-preview", Soon, "The preview service is handling as many requests as it can.", Some("Try again in a moment. The link itself is still available.")),
 	LinkPreviewFailed => ("link-preview-failed", "link-preview", Soon, "Rooms couldn't build that link preview.", Some("Retry once. The link itself is still available.")),
-	ThreadNotOpen => ("thread-not-open", "thread", AfterStateChange, "That thread isn't open in this room right now.", Some("Ask the member who opened the thread to reopen it in the main chat.")),
-	ActRefused => ("act-refused", "thread", AfterRequestChange, "That act wasn't accepted.", Some("An act goes in a thread, names a known verb, and is never edited.")),
 }
 
 impl FailureCode {

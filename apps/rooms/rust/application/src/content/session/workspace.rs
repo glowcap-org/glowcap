@@ -9,8 +9,12 @@ mod export;
 pub use export::{ConfigurationImport, ImportRecipe};
 mod presentation;
 pub use presentation::PresentationImport;
+mod accesses;
+pub use accesses::{Access, Entry, Issue, Place};
 mod archive;
 pub use archive::{MAX_ARCHIVE_SHARES, ReceivedArchive};
+mod bots;
+pub use bots::{Bot, MAX_BOTS};
 mod signaling;
 pub use signaling::SignalingSelection;
 mod footprint;
@@ -26,6 +30,7 @@ mod references;
 mod room_invitation;
 pub use room_invitation::RoomInvitation;
 mod rows;
+mod thread_drafts;
 pub use adoption::{Adoption, LineAdoption, LineReceipt, Refusal as AdoptionRefusal, adopt_line};
 pub use direct::{
 	DirectAdoption, DirectReach, DirectRefusal, FIRST_RECIPROCAL, MAX_TAKEN_OPENINGS, Openings, Reaching, StartDirect,
@@ -34,6 +39,7 @@ pub use direct::{
 pub use inbox::InboxSelection;
 pub use nickname::RoomNickname;
 pub use rows::{Directory, PostedLine, PublicEntry, Room};
+pub use thread_drafts::{Full as ThreadDraftsFull, ThreadDraft, ThreadDrafts};
 
 pub const MAX_ID_UNITS: usize = 1024;
 pub type Id = Text<MAX_ID_UNITS, true>;
@@ -248,47 +254,6 @@ pub struct ConnectionSelection {
 	pub id: Text<128, true>,
 }
 
-/// Independent held use and control. This row selects saved occurrences only.
-/// Labels, permissions, and status belong to Loam's managed owner.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Access {
-	pub id: Id,
-	pub access: Option<FieldKey<custody::SessionAccess>>,
-	pub control: Option<FieldKey<custody::SessionControl>>,
-	/// Where this session's issue of the row's access stands.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub issue: Option<Issue>,
-}
-
-/// An issue reserves its row at a place before it derives an access, and
-/// saves the access's inventory entry with its control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase", deny_unknown_fields)]
-pub enum Issue {
-	/// The control is not saved yet. Issuing again at this place with the
-	/// same request returns that same access.
-	Unsaved(Place),
-	/// The entry the saved control manages, so the row still names its access
-	/// once a revoke has ended the control.
-	Saved(Entry),
-}
-
-/// One access in a managed owner's inventory.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Entry {
-	pub slot: u32,
-	pub generation: u64,
-}
-
-/// A managed owner's derivation sequence and revision for one issue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Place {
-	pub sequence: u32,
-	pub revision: u64,
-}
 impl Operations {
 	pub fn valid(&self) -> bool {
 		let role = self.handle.role
@@ -341,6 +306,14 @@ pub struct Intent {
 		skip_serializing_if = "List::is_empty"
 	)]
 	pub archive_shares: List<ReceivedArchive, MAX_ARCHIVE_SHARES>,
+	/// The operator links of bots this person answers, each held as its own
+	/// reference so the page opens the bot's turns again on its next visit.
+	#[serde(
+		default,
+		deserialize_with = "crate::fields::object_list",
+		skip_serializing_if = "List::is_empty"
+	)]
+	pub bots: List<Bot, MAX_BOTS>,
 	pub operators: List<FieldKey<custody::Operator>, 64>,
 	#[serde(
 		default,
@@ -472,6 +445,7 @@ impl Intent {
 			archive: None,
 			archive_control: None,
 			archive_shares: List::default(),
+			bots: List::default(),
 			operators: List::default(),
 			operations: List::default(),
 			peering: List::default(),
@@ -488,6 +462,7 @@ impl Intent {
 	/// not grant admission: shared access and upstream roles still authorize use.
 	pub fn validate<R: References>(&self, custody: &Custody<R>) -> Result<(), InvalidIntent> {
 		self.validate_archive_shares()?;
+		self.validate_bots()?;
 		for (at, row) in self.accesses.as_slice().iter().enumerate() {
 			// A row selects a use, a control, or an issue still deriving its
 			// access. Only a saved issue holds a control.

@@ -54,7 +54,8 @@ roles!(
 	Line,
 	DirectoryName,
 	DirectoryInbox,
-	SourceBlob
+	SourceBlob,
+	BotOperator
 );
 fn nz(value: u64) -> NonZeroU64 {
 	NonZeroU64::new(value).unwrap()

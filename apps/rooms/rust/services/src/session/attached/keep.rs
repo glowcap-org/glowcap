@@ -129,8 +129,11 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 					Err(cause) => Err(cause),
 				};
 				// An adoption the session answers kept left the line in the
-				// workspace, which is all keeping it does.
-				self.given_back(command, base, adoption, outcome, async || Ok(())).await
+				// workspace, which is all keeping it does. Nothing here reads
+				// the line's number.
+				self.given_back(command, base, adoption, outcome, async || Ok(None))
+					.await
+					.map(|_| ())
 			}
 			Adoption::Direct(start) => self.kept_route(command, base, &start, before).await.map(|_| ()),
 		}
@@ -239,21 +242,33 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		})
 	}
 	/// Take the authority of the line `command` committed, unless the session
-	/// already holds it or the command posted no numbered line. A conversation
-	/// whose authority changed since `before` is refused, never adopted into.
+	/// already holds it or the command posted no numbered line, and answer the
+	/// line's number from its receipt. A conversation whose authority changed
+	/// since `before` is refused, never adopted into.
+	///
+	/// A line the session already holds answers the number its receipt still
+	/// names. A receipt the session will never read again answers `None`, the
+	/// line kept with its number unknown, because the receipt is the one place
+	/// the number is said and keeping needs nothing from it once adopted. A
+	/// read that failed in a way that clears (`Error::refuses_keeping`) is
+	/// answered with its failure, so asking again later still learns the number.
 	pub(super) async fn keep_line_result(
 		&self,
 		command: Effect<'_, D>,
 		conversation: &str,
 		before: &Intent,
-	) -> Result<(), Error> {
-		if self.settled(command.adopted().await).await? {
-			return Ok(());
+	) -> Result<Option<u64>, Error> {
+		let adopted = self.settled(command.adopted().await).await?;
+		let receipt = self.line_receipt(command).await;
+		if adopted {
+			return match receipt {
+				Ok(receipt) => Ok(receipt.map(|receipt| receipt.id.get())),
+				Err(cause) if cause.refuses_keeping() => Ok(None),
+				Err(cause) => Err(cause),
+			};
 		}
-		let result = self.settled(command.result_text().await).await?;
-		let receipt = LineReceipt::read(&result).map_err(|_| Error::Malformed("the line receipt did not decode"))?;
-		let Some(receipt) = receipt else {
-			return Ok(());
+		let Some(receipt) = receipt? else {
+			return Ok(None);
 		};
 		self.acquire(command, |current| {
 			super::fault::refuse(ViewFault::KeepRefused)?;
@@ -267,7 +282,14 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			};
 			Ok(Step::Submit(Box::new(plan), ()))
 		})
-		.await
+		.await?;
+		Ok(Some(receipt.id.get()))
+	}
+	/// What the receipt of `command` says of the line it posted, or none when
+	/// it posted no numbered line.
+	async fn line_receipt(&self, command: Effect<'_, D>) -> Result<Option<LineReceipt>, Error> {
+		let result = self.settled(command.result_text().await).await?;
+		LineReceipt::read(&result).map_err(|_| Error::Malformed("the line receipt did not decode"))
 	}
 	/// Move the route a committed `startDirect` returned into a direct
 	/// conversation, unless the session already holds it. A directory whose

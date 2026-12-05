@@ -13,12 +13,20 @@ mod access;
 mod access_files;
 #[path = "session_process/attached.rs"]
 mod attached;
+#[path = "session_process/attached_links.rs"]
+mod attached_links;
 #[path = "session_process/client.rs"]
 mod client;
 #[path = "session_process/fallback.rs"]
 mod fallback;
 #[path = "session_process/journey.rs"]
 mod journey;
+#[path = "session_process/live.rs"]
+mod live;
+#[path = "session_process/live_following.rs"]
+mod live_following;
+#[path = "session_process/live_named.rs"]
+mod live_named;
 #[path = "session_process/paused.rs"]
 mod paused;
 #[path = "session_process/receipts.rs"]

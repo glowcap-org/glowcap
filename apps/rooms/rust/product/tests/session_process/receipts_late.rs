@@ -238,7 +238,7 @@ fn late_settled_direct_line(name: &str, retiring: Retiring) {
 #[test]
 fn a_paused_job_whose_receipt_is_unresolved_survives_a_later_admission() {
 	let mut fixture = Fixture::start_on("receipts-late-unresolved", &["receipts-late"], ROOM, &[free_port()]);
-	fixture.peers[0].restart_at(Some("expire-first-line-observation"));
+	fixture.peers[0].restart_at(Some("expire-line-observation"));
 	let room = fixture.room_id(0);
 	let link = fixture.peers[0].link.clone();
 	run_within(Duration::from_secs(60), async {

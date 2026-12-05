@@ -73,6 +73,8 @@ pub struct Room {
 	pub audience: crate::room::audience::Audience,
 	pub standing: Option<Standing>,
 	pub draft: Field,
+	#[serde(default, skip_serializing_if = "List::is_empty")]
+	pub thread_drafts: super::ThreadDrafts,
 }
 
 impl Directory {
@@ -139,6 +141,7 @@ impl Room {
 			audience: Default::default(),
 			standing: None,
 			draft: Default::default(),
+			thread_drafts: Default::default(),
 		}
 	}
 

@@ -96,6 +96,7 @@ struct State<P: Tasks + Deadline + Clone + 'static> {
 	activity: Rc<Activity<P>>,
 	effect_reader: RefCell<Option<Ref>>,
 	live: RefCell<Option<Rc<live::Owner<P>>>>,
+	/// What the session follows for its views, from the first view on.
 	following: RefCell<Option<Rc<following::Owner<P>>>>,
 	recording: RefCell<Option<Rc<dyn recording::Sink>>>,
 	credentials: RefCell<Option<Rc<bridge::credentials::Credentials>>>,
@@ -331,7 +332,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 	/// storage.
 	pub async fn close(&self) -> core::result::Result<(), crate::Error> {
 		self.state.closing.set(true);
-		// Closing blocks a new subscription, so no sweeper starts after this.
+		// Closing blocks a new subscription, so no sweep owner starts after this.
 		self.state.changes.close_receipts().await?;
 		let drained = async {
 			loop {

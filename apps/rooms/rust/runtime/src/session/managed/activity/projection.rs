@@ -183,6 +183,7 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 						}
 						json!({"kind":"ended","reason":reason})
 					}
+					(inbox::Notice::ThreadPublicationsChanged, _) => json!({"kind":"threadPublicationsChanged"}),
 					(inbox::Notice::Typing { name, on }, _) => json!({"kind":"typing", "name":name, "on":on}),
 					(inbox::Notice::Policy(policy), _) => json!({"kind":"policy", "policy":policy}),
 					(inbox::Notice::Occupancy { listed, claimable }, _) => {

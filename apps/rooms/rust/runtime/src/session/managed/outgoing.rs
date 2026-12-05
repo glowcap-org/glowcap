@@ -371,6 +371,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		self.upload = true;
 		self
 	}
+	/// Whether the capture records an edit of a line that is already posted.
+	pub(super) fn is_edit(&self) -> bool {
+		!self.post && matches!(self.change, ChangeKind::Said | ChangeKind::Edited)
+	}
 	pub(super) fn reservation(&self) -> Update {
 		self.update.clone()
 	}

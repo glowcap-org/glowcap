@@ -36,6 +36,7 @@ impl PublicRoomImport {
 			audience: Default::default(),
 			standing: None,
 			draft: Text::default(),
+			thread_drafts: Default::default(),
 		}
 	}
 
@@ -47,7 +48,112 @@ impl PublicRoomImport {
 			+ self.publication.text().heap_bytes()
 	}
 }
+/// One validated standing link received through a room membership.
+#[derive(Serialize)]
+pub struct RoomThreadPublication {
+	pub word: String,
+	pub author: rooms_application::room::author::Author,
+	pub nick: String,
+	pub kind: String,
+	pub link: String,
+}
+
 impl<D: Deadline + Clone> Workspace<D> {
+	/// Read standing links through the existing exact room membership facade.
+	/// No part of the response uses the message history.
+	pub async fn room_thread_publications(
+		&self,
+		seat: custody::Coordinate,
+	) -> Result<Vec<RoomThreadPublication>, Error> {
+		use rooms_application::room::{
+			author::Author,
+			inbox::valid_nick,
+			links::LineLink,
+			place::ThreadWord,
+			threads::{MAX_OPEN, PUBLICATION_PAGE, PUBLICATIONS},
+		};
+		let selected = serde_json::to_string(&seat).map_err(|_| loam::refusal("invalid room seat coordinate"))?;
+		let offered = self.call("room-author-reader", &[selected.into()]).await?;
+		if offered == Argument::Void {
+			return Err(loam::refusal("this room membership has ended").into());
+		}
+		let reader = Self::capability(&offered)?;
+		let mut accepted = Vec::new();
+		let mut after = None;
+		for _ in 0..=MAX_OPEN / PUBLICATION_PAGE {
+			let args: Vec<_> = after
+				.map(|word: ThreadWord| word.to_string().into())
+				.into_iter()
+				.collect();
+			let response = self
+				.caller
+				.call(
+					&reader,
+					PUBLICATIONS,
+					&args,
+					"the room did not provide its standing links",
+				)
+				.await?;
+			let Some(rows) = response.as_list().filter(|rows| rows.len() <= PUBLICATION_PAGE) else {
+				return Err(loam::refusal("invalid standing links page").into());
+			};
+			for row in rows {
+				let parsed = (|| {
+					let [word, author, nick, kind, link] = row.as_list()? else {
+						return None;
+					};
+					let word = ThreadWord::new(word.as_str()?).ok()?;
+					let author = Author::parse(author.as_str()?)?;
+					let nick = nick.as_str().filter(|nick| valid_nick(nick))?;
+					let link = LineLink::new(kind.as_str()?, link.as_str()?).ok()?;
+					Some((word, author, nick, link))
+				})();
+				let Some((word, author, nick, link)) =
+					parsed.filter(|(word, _, _, _)| after.is_none_or(|after| *word > after))
+				else {
+					return Err(loam::refusal("invalid standing link row").into());
+				};
+				if accepted.len() == MAX_OPEN {
+					return Err(loam::refusal("too many standing links").into());
+				}
+				after = Some(word);
+				accepted.push(RoomThreadPublication {
+					word: word.to_string(),
+					author,
+					nick: nick.into(),
+					kind: link.kind().as_str().into(),
+					link: link.link().into(),
+				});
+			}
+			if rows.len() < PUBLICATION_PAGE {
+				return Ok(accepted);
+			}
+		}
+		Err(loam::refusal("too many standing links").into())
+	}
+}
+
+impl<D: Deadline + Clone> Workspace<D> {
+	/// Read the comparison identity from the exact live seat the workspace holds.
+	pub async fn room_author(&self, seat: custody::Coordinate) -> Result<Option<String>, Error> {
+		use rooms_application::room::author::{Author, READ};
+		let selected = serde_json::to_string(&seat).map_err(|_| loam::refusal("invalid room seat coordinate"))?;
+		let offered = self.call("room-author-reader", &[selected.into()]).await?;
+		if matches!(offered, Argument::Void) {
+			return Ok(None);
+		}
+		let reader = Self::capability(&offered)?;
+		let answer = self
+			.caller
+			.call(&reader, READ, &[], "the room did not identify its seat")
+			.await?;
+		let value = answer
+			.as_str()
+			.filter(|value| Author::parse(value).is_some())
+			.ok_or_else(|| loam::refusal("invalid room author"))?;
+		Ok(Some(value.into()))
+	}
+
 	/// Read one live membership through a single-method facade. Validate the
 	/// room's reply before any peer-supplied names or descriptions reach the caller.
 	pub async fn room_members(

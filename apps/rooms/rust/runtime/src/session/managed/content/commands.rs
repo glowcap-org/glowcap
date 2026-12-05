@@ -100,6 +100,8 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		local::apply(&request, &mut record.intent, &mut record.custody).map_err(|refusal| {
 			refuse(&match refusal {
 				local::Refusal::DirectOpen => workspace::InvalidIntent::DirectOpen.to_string(),
+				local::Refusal::ThreadDraftsFull => rooms_application::failure::FailureCode::ThreadDraftsFull
+					.line("a room keeps a draft for each thread it can hold open"),
 				_ => "invalid workspace gesture".to_owned(),
 			})
 		})?;

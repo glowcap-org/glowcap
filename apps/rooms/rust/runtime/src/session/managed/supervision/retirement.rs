@@ -42,6 +42,8 @@ pub(in crate::session::managed) struct Owner {
 		custody::FieldKey<custody::RoomInbox>,
 		custody::FieldKey<custody::RoomSeat>,
 	)>,
+	pub(super) direct_inbox: Option<custody::FieldKey<custody::DirectInbox>>,
+	pub(super) direct_thread: RefCell<super::direct_thread::Publication>,
 	pub(super) exact_registration: Option<custody::FieldKey<custody::DirectoryInbox>>,
 	outcome: RefCell<Outcome>,
 	closing: Cell<bool>,
@@ -54,6 +56,8 @@ impl Owner {
 		Self {
 			host,
 			exact_registration: None,
+			direct_inbox: None,
+			direct_thread: RefCell::default(),
 			profile: None,
 			room: None,
 			room_ended: Cell::new(false),

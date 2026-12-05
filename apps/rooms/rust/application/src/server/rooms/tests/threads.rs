@@ -6,7 +6,7 @@ use super::*;
 use crate::room::{
 	act::Act,
 	place::{Place, ThreadWord},
-	threads::{MAX_OPEN, Threads},
+	threads::{MAX_OPEN, PublicationKey, Threads},
 };
 use crate::server::history::KeptLine;
 use alloc::vec::Vec;
@@ -147,15 +147,26 @@ fn a_room_keeps_its_open_threads_past_the_window_and_across_a_restore() {
 fn a_room_restarted_without_history_takes_an_opener_of_a_word_it_forgot() {
 	let mut world = World::new(false);
 	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	let key = PublicationKey::from_bytes([7; PublicationKey::BYTES]);
+	let thread = key.word();
 	let alice = world.join(1, &entrance, "Alice").membership;
-	say(&mut world, &entrance, alice, at(Place::Opens(word(1)))).unwrap();
+	say(&mut world, &entrance, alice, at(Place::Opens(thread))).unwrap();
 	let mut restarted = World::new(false);
 	let entrance = restarted.open(1, "Garden", RoomPolicy::Open);
 	let alice = restarted.join(1, &entrance, "Alice").membership;
-	let forgot = say(&mut restarted, &entrance, alice, at(Place::In(word(1)))).unwrap_err();
+	let forgot = say(&mut restarted, &entrance, alice, at(Place::In(thread))).unwrap_err();
 	assert!(forgot.reason().starts_with("thread-not-open"), "{}", forgot.reason());
-	say(&mut restarted, &entrance, alice, at(Place::Opens(word(1)))).expect("the opener opens the word again");
-	say(&mut restarted, &entrance, alice, at(Place::In(word(1)))).expect("the thread takes lines again");
+	let absent = restarted
+		.rooms
+		.publish_thread(&entrance.room, alice, &key, Some(watch("kept")))
+		.unwrap_err();
+	assert!(absent.reason().starts_with("thread-not-open"));
+	say(&mut restarted, &entrance, alice, at(Place::Opens(thread))).expect("the opener opens the word again");
+	restarted
+		.rooms
+		.publish_thread(&entrance.room, alice, &key, Some(watch("kept")))
+		.unwrap();
+	say(&mut restarted, &entrance, alice, at(Place::In(thread))).expect("the thread takes lines again");
 }
 
 #[test]
@@ -183,4 +194,167 @@ fn past_the_bound_the_stalest_thread_is_retired_and_its_lines_stay() {
 	assert_eq!(texts(&world, &entrance, alice, Some(word(1))).len(), 2);
 	say(&mut world, &entrance, alice, at(Place::Opens(word(2)))).expect("an opener opens a retired word again");
 	say(&mut world, &entrance, alice, at(Place::In(word(2)))).expect("the reopened thread takes lines");
+}
+
+fn watch(name: &str) -> crate::room::links::LineLink {
+	crate::room::links::LineLink::new("thread", &format!("ocapn://abc.tcp-testing-only/s/{name}")).unwrap()
+}
+
+#[test]
+fn a_standing_link_outlives_its_opener_line_and_only_its_seat_can_change_it() {
+	let mut world = World::new(true);
+	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	let room = &entrance.room;
+	let alice = world.join(1, &entrance, "Alice").membership;
+	let bob = world.join(2, &entrance, "Bob").membership;
+	let publisher = PublicationKey::from_bytes([1; PublicationKey::BYTES]);
+	let thread = publisher.word();
+	let first = watch("first");
+	assert!(
+		world
+			.rooms
+			.publish_thread(room, alice, &publisher, Some(first.clone()))
+			.is_err()
+	);
+	say(&mut world, &entrance, alice, at(Place::Opens(thread))).unwrap();
+	world
+		.rooms
+		.publish_thread(room, alice, &publisher, Some(first.clone()))
+		.unwrap();
+
+	for _ in 0..2_000 {
+		say(&mut world, &entrance, bob, Carried::default()).unwrap();
+	}
+	assert!(!texts(&world, &entrance, bob, None).contains(&Place::Opens(thread)));
+	let cold = world.join(3, &entrance, "Reader").membership;
+	let original = world.rooms.membership_author(room, alice).unwrap();
+	let publications: Vec<_> = world.rooms.thread_publications(room, cold).unwrap().collect();
+	assert_eq!(
+		publications,
+		[ThreadPublication {
+			word: thread,
+			author: original,
+			nick: "Alice",
+			link: &first
+		}]
+	);
+
+	say(&mut world, &entrance, bob, at(Place::Opens(thread))).unwrap();
+	assert!(
+		world
+			.rooms
+			.publish_thread(room, bob, &publisher, Some(watch("other-seat")))
+			.is_err()
+	);
+	assert!(world.rooms.publish_thread(room, bob, &publisher, None).is_err());
+	let next = watch("replacement");
+	world
+		.rooms
+		.publish_thread(room, alice, &publisher, Some(next.clone()))
+		.unwrap();
+	assert_eq!(
+		world
+			.rooms
+			.thread_publications(room, cold)
+			.unwrap()
+			.next()
+			.unwrap()
+			.link,
+		&next
+	);
+	world.rooms.publish_thread(room, alice, &publisher, None).unwrap();
+	assert!(world.rooms.thread_publications(room, cold).unwrap().next().is_none());
+
+	world
+		.rooms
+		.publish_thread(room, alice, &publisher, Some(first))
+		.unwrap();
+	world.rooms.leave(room, alice).unwrap();
+	assert!(world.rooms.thread_publications(room, cold).unwrap().next().is_none());
+	let reseated = world.join(4, &entrance, "Alice").membership;
+	assert_ne!(world.rooms.membership_author(room, reseated).unwrap(), original);
+	assert!(
+		world
+			.rooms
+			.publish_thread(room, alice, &publisher, Some(next.clone()))
+			.is_err()
+	);
+	let other_key = PublicationKey::from_bytes([2; PublicationKey::BYTES]);
+	say(&mut world, &entrance, bob, at(Place::Opens(thread))).unwrap();
+	assert!(
+		world
+			.rooms
+			.publish_thread(room, bob, &other_key, Some(next.clone()))
+			.is_err()
+	);
+	world
+		.rooms
+		.publish_thread(room, reseated, &publisher, Some(next))
+		.unwrap();
+	assert_eq!(
+		world
+			.rooms
+			.thread_publications(room, cold)
+			.unwrap()
+			.next()
+			.unwrap()
+			.nick,
+		"Alice"
+	);
+}
+
+#[test]
+fn a_restored_word_has_no_publisher_and_retiring_a_word_retires_its_publication() {
+	let mut world = World::new(true);
+	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	let alice = world.join(1, &entrance, "Alice").membership;
+	let publisher = PublicationKey::from_bytes([1; PublicationKey::BYTES]);
+	let thread = publisher.word();
+	say(&mut world, &entrance, alice, at(Place::Opens(thread))).unwrap();
+	world
+		.rooms
+		.publish_thread(&entrance.room, alice, &publisher, Some(watch("first")))
+		.unwrap();
+	let threads = world.rooms.history.as_ref().unwrap().threads(entrance.room.as_str());
+	let mut index = history::Index::default();
+	index
+		.restore_room(entrance.room.as_str(), Vec::new(), 1_000, threads)
+		.unwrap();
+
+	let mut reopened = World::new(false);
+	reopened.rooms = Rooms::new(Some(index), Default::default());
+	let entrance = reopened.open(2, "Garden", RoomPolicy::Open);
+	let room = &entrance.room;
+	let alice = reopened.join(2, &entrance, "Alice").membership;
+	assert!(
+		reopened
+			.rooms
+			.thread_publications(room, alice)
+			.unwrap()
+			.next()
+			.is_none()
+	);
+	say(&mut reopened, &entrance, alice, at(Place::In(thread))).unwrap();
+	reopened
+		.rooms
+		.publish_thread(room, alice, &publisher, Some(watch("new")))
+		.unwrap();
+
+	for at_id in 2..=MAX_OPEN as u128 + 1 {
+		say(&mut reopened, &entrance, alice, at(Place::Opens(word(at_id)))).unwrap();
+	}
+	assert!(
+		reopened
+			.rooms
+			.thread_publications(room, alice)
+			.unwrap()
+			.next()
+			.is_none()
+	);
+	assert!(
+		reopened
+			.rooms
+			.publish_thread(room, alice, &publisher, Some(watch("retired")))
+			.is_err()
+	);
 }
