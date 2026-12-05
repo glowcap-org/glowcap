@@ -59,8 +59,9 @@ pub const Ctx = struct {
     json: JsonMode = .human,
     identity_path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined,
     identity_path: []const u8 = "",
-    /// The process identity once loaded. `deinit` wipes it, and the steps
-    /// below keep no named copy of it in a local.
+    /// The process identity once loaded: the one copy of its secret the CLI
+    /// holds. `deinit` wipes it. `identity` and `mintSecret` lend it by
+    /// pointer, and the public-key steps wipe the copy they read.
     secret: ?crypto.SecretKey = null,
     /// Live session for REPL / MCP multi-command context.
     /// The dial transports a retained session keeps reaching through. The
@@ -117,43 +118,45 @@ pub const Ctx = struct {
         };
     }
 
-    /// The process identity under the state lock, minted on first use.
-    pub fn ensureSecret(self: *Ctx) IdentityError!crypto.SecretKey {
+    /// The Host identity key under the state lock, minted on first use and
+    /// shared by dial and listen. It points at the context's one copy, so a
+    /// caller dereferences it only in the driver call that takes the value.
+    pub fn identity(self: *Ctx) IdentityError!*const crypto.SecretKey {
         if (self.secret == null) {
             try self.ensureStateLock();
             self.secret = identity_mod.loadOrMint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
         }
-        return self.secret.?;
+        return &self.secret.?;
     }
 
-    /// A new identity under the state lock. An existing one is refused.
-    pub fn mintSecret(self: *Ctx) IdentityError!crypto.SecretKey {
+    /// A new identity under the state lock, lent as `identity` lends it. An
+    /// existing one is refused.
+    pub fn mintSecret(self: *Ctx) IdentityError!*const crypto.SecretKey {
         try self.ensureStateLock();
         self.secret = identity_mod.mint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
-        return self.secret.?;
+        return &self.secret.?;
     }
 
-    /// The existing identity, or null when there is none. It creates no
-    /// directory, lock, or seed, and takes no lock: a seed only ever appears
-    /// whole (mint links a finished file into place), so a read cannot tear.
-    /// The result is not kept, so a later `ensureSecret` still takes the lock.
-    pub fn peekSecret(self: *Ctx) IdentityError!?crypto.SecretKey {
-        if (self.secret != null) return self.secret;
+    /// The existing identity's public key, or null when there is none. It
+    /// creates no directory, lock, or seed, and takes no lock: a seed only
+    /// ever appears whole (mint links a finished file into place), so a read
+    /// cannot tear. The secret it reads is wiped, not kept, so a later
+    /// `identity` still takes the lock.
+    pub fn peekPublicKey(self: *Ctx) IdentityError!?crypto.PeerKey {
+        if (self.secret) |*held| return held.publicKey();
         try self.resolveIdentityPath();
-        return identity_mod.load(self.io, self.identity_path) catch |err| switch (err) {
-            error.IdentityMissing => null,
+        var loaded = identity_mod.load(self.io, self.identity_path) catch |err| switch (err) {
+            error.IdentityMissing => return null,
             else => return self.refuseSecret(err),
         };
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&loaded));
+        return loaded.publicKey();
     }
 
-    /// The existing identity, read as `peekSecret` reads it. None is refused.
-    pub fn loadSecret(self: *Ctx) IdentityError!crypto.SecretKey {
-        return try self.peekSecret() orelse self.refuseSecret(error.IdentityMissing);
-    }
-
-    /// Host identity from the product identity file, shared by dial and listen.
-    pub fn identity(self: *Ctx) IdentityError!glowcap.driver.Identity {
-        return .{ .keyed = try self.ensureSecret() };
+    /// The existing identity's public key, read as `peekPublicKey` reads it.
+    /// None is refused.
+    pub fn loadPublicKey(self: *Ctx) IdentityError!crypto.PeerKey {
+        return try self.peekPublicKey() orelse self.refuseSecret(error.IdentityMissing);
     }
 
     fn refuseSecret(self: *Ctx, err: anyerror) IdentityError {

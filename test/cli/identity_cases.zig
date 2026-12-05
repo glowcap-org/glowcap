@@ -108,6 +108,9 @@ test "the context wipes the secret it holds when it ends" {
         .environ = &runtime.environ,
         .secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed),
     };
+    // A verb borrows the one copy the context wipes, never a copy of its own.
+    const held = try c.identity();
+    try std.testing.expect(held == &c.secret.?);
     c.deinit();
     try std.testing.expect(c.secret == null);
     try std.testing.expect(std.mem.find(u8, std.mem.asBytes(&c.secret), &seed) == null);
@@ -142,7 +145,7 @@ test "an empty identity names its path and the way to make a new one" {
     @memcpy(c.identity_path_buf[0..id_path.len], id_path);
     c.identity_path = c.identity_path_buf[0..id_path.len];
     cli.log.test_capture.reset();
-    const refused = c.loadSecret();
+    const refused = c.loadPublicKey();
     try std.testing.expectError(error.IdentityRefused, refused);
     try std.testing.expectEqual(cli.exit_codes.identity, cli.ctx.identityExit(error.IdentityRefused));
     const said = cli.log.test_capture.captured();

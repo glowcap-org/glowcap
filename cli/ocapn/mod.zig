@@ -122,8 +122,8 @@ pub fn dialUriWithOpts(ctx: *Ctx, uri: []const u8, opts: driver.SessionOptions) 
         .symbols = symbols,
         .relay = if (ctx.rendezvous_provider) |*provider| try provider.options(ctx.io) else null,
     };
-    const identity = try ctx.identity();
-    return driver.connect(ctx.gpa, ctx.io, transports, locator, identity, session_opts.withRecipient(ctx, opts)) catch |err| {
+    const key = try ctx.identity();
+    return driver.connect(ctx.gpa, ctx.io, transports, locator, .{ .keyed = key.* }, session_opts.withRecipient(ctx, opts)) catch |err| {
         ctx.logErr("dial failed: {s}", .{@errorName(err)});
         return err;
     };
@@ -479,8 +479,8 @@ pub fn cmdClose(ctx: *Ctx, parsed: *Parsed) !u8 {
 pub fn cmdInfo(ctx: *Ctx, parsed: *Parsed) !u8 {
     _ = parsed;
     // Read-only: an absent identity is reported, never minted.
-    const secret = ctx.peekSecret() catch |err| return ctx_mod.identityExit(err);
-    const designator = if (secret) |s| s.publicKey().toDesignator() else null;
+    const public_key = ctx.peekPublicKey() catch |err| return ctx_mod.identityExit(err);
+    const designator = if (public_key) |key| key.toDesignator() else null;
     const active_session = ctx.activeSession();
     const abort = if (active_session) |s| s.partnerAbort() else null;
     const front = switch (ctx.front) {

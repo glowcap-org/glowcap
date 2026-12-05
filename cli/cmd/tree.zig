@@ -65,8 +65,8 @@ const app_children = [_]Command{
 
 fn runInit(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
     _ = parsed;
-    const secret = ctx.mintSecret() catch |err| return ctx_mod.identityExit(err);
-    const designator = secret.publicKey().toDesignator();
+    const key = ctx.mintSecret() catch |err| return ctx_mod.identityExit(err);
+    const designator = key.publicKey().toDesignator();
     if (ctx.json == .json) {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(ctx.gpa);
@@ -86,8 +86,8 @@ fn runInit(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
 
 fn runIdentity(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
     _ = parsed;
-    const secret = ctx.loadSecret() catch |err| return ctx_mod.identityExit(err);
-    const designator = secret.publicKey().toDesignator();
+    const public_key = ctx.loadPublicKey() catch |err| return ctx_mod.identityExit(err);
+    const designator = public_key.toDesignator();
     if (ctx.json == .json) {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(ctx.gpa);

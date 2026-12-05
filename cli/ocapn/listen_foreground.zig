@@ -41,7 +41,7 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
         error.OutOfMemory => return err,
     };
     defer choice.deinit(ctx.gpa);
-    const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
+    const accept_key = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
     var relay: ?relay_runtime.Provider = null;
     const target = listen_target.build(ctx, &choice, &relay) catch |err| switch (err) {
@@ -59,7 +59,7 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
         target.transports,
         target.transport,
         .{ .designator = target.designator },
-        accept_id,
+        .{ .keyed = accept_key.* },
         session_opts.sessionOptsReporting(ctx),
     ) catch |err| {
         ctx.logErr("listen: {s}", .{@errorName(err)});

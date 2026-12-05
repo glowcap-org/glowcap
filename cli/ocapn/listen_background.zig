@@ -183,7 +183,7 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         error.OutOfMemory => return err,
     };
     defer choice.deinit(ctx.gpa);
-    const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
+    const accept_key = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
     // The handle is allocated before the server because it owns the relay
     // TLS runtime the server's relay backend leases.
@@ -204,7 +204,7 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         error.OutOfMemory => return err,
         else => return exit_codes.dial,
     };
-    var server = driver.listen(ctx.gpa, ctx.io, target.transports, target.transport, .{ .designator = target.designator }, accept_id, session_opts.sessionOptsReporting(ctx)) catch |err| {
+    var server = driver.listen(ctx.gpa, ctx.io, target.transports, target.transport, .{ .designator = target.designator }, .{ .keyed = accept_key.* }, session_opts.sessionOptsReporting(ctx)) catch |err| {
         ctx.logErr("listen: {s}", .{@errorName(err)});
         return exit_codes.dial;
     };
