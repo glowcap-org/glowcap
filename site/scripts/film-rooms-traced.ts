@@ -67,7 +67,7 @@ const LINES = {
 await using started = new AsyncDisposableStack();
 started.defer(() => reapOwned());
 const web = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	env: { GLOWCAP_ROOMS_CAPABILITIES: "trace", GLOWCAP_ROOMS_TRACE_PORT: "0" },
 	stdout: "piped",
 	stderr: "inherit",
