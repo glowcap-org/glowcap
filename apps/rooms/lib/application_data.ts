@@ -279,9 +279,11 @@ export const THREAD_STATUS_WORDS = [
 	"closed",
 	"lost",
 ] as const;
-export const THREAD_ASKED_WORDS = [
-	"lines",
+export const THREAD_ASKED_BARE_WORDS = [
 	"schedule",
+] as const;
+export const THREAD_ASKED_TAGGED_WORDS = [
+	"lines",
 ] as const;
 export const BOT_KIND = "bot";
 export const BOT_MAX_NAME_BYTES = 200;

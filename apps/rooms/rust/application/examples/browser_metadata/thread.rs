@@ -35,22 +35,25 @@ pub fn words(text: &mut String) -> Result<(), String> {
 		})
 		.collect::<Result<Vec<_>, _>>()?;
 	tuple(text, "THREAD_STATUS_WORDS", words);
-	// A place that carries more is the one word it is tagged with.
-	let asked = [Asked::Lines { lines: Vec::new() }, Asked::Schedule]
-		.into_iter()
-		.map(|asked| match serde_json::to_value(asked) {
-			Ok(serde_json::Value::String(word)) => Ok(word),
-			Ok(serde_json::Value::Object(tagged)) if tagged.len() == 1 => tagged
-				.into_iter()
-				.next()
-				.map(|(word, _)| word)
-				.ok_or_else(|| "a tagged asked names one word".to_owned()),
-			other => Err(format!(
-				"a thread's asked is a word or one tagged object, not {other:?}"
-			)),
-		})
-		.collect::<Result<Vec<_>, _>>()?;
-	tuple(text, "THREAD_ASKED_WORDS", asked);
+	// A place that carries more is the one word it is tagged with. The page
+	// takes each list as the kind writes it: bare words by name, tagged words
+	// by the payload each one carries.
+	let (mut bare, mut tagged) = (Vec::new(), Vec::new());
+	for asked in [Asked::Lines { lines: Vec::new() }, Asked::Schedule] {
+		match serde_json::to_value(asked) {
+			Ok(serde_json::Value::String(word)) => bare.push(word),
+			Ok(serde_json::Value::Object(object)) if object.len() == 1 => {
+				tagged.extend(object.into_iter().map(|(word, _)| word));
+			}
+			other => {
+				return Err(format!(
+					"a thread's asked is a word or one tagged object, not {other:?}"
+				));
+			}
+		}
+	}
+	tuple(text, "THREAD_ASKED_BARE_WORDS", bare);
+	tuple(text, "THREAD_ASKED_TAGGED_WORDS", tagged);
 	Ok(())
 }
 
