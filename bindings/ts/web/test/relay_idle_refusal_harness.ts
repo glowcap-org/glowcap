@@ -9,15 +9,20 @@
 // reads how it ends.
 
 import { fail } from "../../test/assert.ts";
-import { kill, parseHarnessArgs, ROOT } from "./relay_harness_common.ts";
+import { kill, parseHarnessArgs, RELAY_START_MS, ROOT } from "./relay_harness_common.ts";
 
 const VARIABLE = "GLOWCAP_RELAY_IDLE_MS";
-// Not digits only (text, a point), and one past the widest timer delay.
-const REFUSED = ["abc", "1.5", "2147483648"];
-const EXIT_CEILING_MS = 8000;
+// Not digits only (text, a point, a sign), below the range, and one past the widest timer delay.
+const REFUSED = ["abc", "1.5", "0", "-5", "2147483648"];
 
 const inv = parseHarnessArgs(Deno.args);
-const deadline = setTimeout(() => fail(`${inv.label} idle refusal scenario timed out after 30s`), 30_000);
+
+async function collect(stream: ReadableStream<Uint8Array>): Promise<string> {
+	let text = "";
+	const decoder = new TextDecoder();
+	for await (const chunk of stream) text += decoder.decode(chunk, { stream: true });
+	return text;
+}
 
 for (const value of REFUSED) {
 	const relay = new Deno.Command(inv.command[0], {
@@ -27,31 +32,34 @@ for (const value of REFUSED) {
 		stdout: "piped",
 		stderr: "piped",
 	}).spawn();
-	const ended = relay.output();
+	const stdout = collect(relay.stdout);
+	const stderr = collect(relay.stderr);
 	let timer: number | undefined;
-	const outcome = await Promise.race([
-		ended,
+	const status = await Promise.race([
+		relay.status,
 		new Promise<null>((resolve) => {
-			timer = setTimeout(() => resolve(null), EXIT_CEILING_MS);
+			timer = setTimeout(() => resolve(null), RELAY_START_MS);
 		}),
 	]);
 	clearTimeout(timer);
-	if (outcome === null) {
+	if (status === null) {
 		kill(relay);
-		await ended.catch(() => {});
-		fail(`the ${inv.label} relay kept running with ${VARIABLE}=${value} instead of refusing it at start`);
-	}
-	const stderr = new TextDecoder().decode(outcome.stderr);
-	if (outcome.success) fail(`the ${inv.label} relay exited zero with ${VARIABLE}=${value}`);
-	if (!stderr.includes(VARIABLE) || !stderr.includes(value)) {
+		await relay.status.catch(() => {});
+		if ((await stdout).includes(inv.marker)) {
+			fail(`the ${inv.label} relay kept running with ${VARIABLE}=${value} instead of refusing it at start`);
+		}
 		fail(
-			`the ${inv.label} relay's refusal of ${VARIABLE}=${value} does not name the variable and the value: ${stderr}`,
+			`the ${inv.label} relay neither refused nor started within ${RELAY_START_MS}ms with ${VARIABLE}=${value}: ${await stderr}`,
 		);
 	}
-	if (new TextDecoder().decode(outcome.stdout).includes(inv.marker)) {
-		fail(`the ${inv.label} relay listened with ${VARIABLE}=${value}`);
+	const [out, err] = [await stdout, await stderr];
+	if (status.success) fail(`the ${inv.label} relay exited zero with ${VARIABLE}=${value}`);
+	if (!err.includes(VARIABLE) || !err.includes(value)) {
+		fail(
+			`the ${inv.label} relay's refusal of ${VARIABLE}=${value} does not name the variable and the value: ${err}`,
+		);
 	}
+	if (out.includes(inv.marker)) fail(`the ${inv.label} relay listened with ${VARIABLE}=${value}`);
 	console.log(`OK: the ${inv.label} relay refused ${VARIABLE}=${value} at start`);
 }
-clearTimeout(deadline);
 Deno.exit(0);

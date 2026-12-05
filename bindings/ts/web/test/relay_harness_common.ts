@@ -16,6 +16,8 @@ import { fail } from "../../test/assert.ts";
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 
 export { ROOT };
+/** How long a relay program gets to start (or to refuse to), cold compile included. */
+export const RELAY_START_MS = 30_000;
 export const WASM = `${ROOT}zig-out/wasm/glowcap_host.wasm`;
 
 /** One relay program to launch and the marker it prints when listening. */

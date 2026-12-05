@@ -12,7 +12,7 @@
 // the harness fails, which catches a runtime that dropped the idle timeout.
 
 import { fail } from "../../test/assert.ts";
-import { kill, parseHarnessArgs, readToken, spawnRelay } from "./relay_harness_common.ts";
+import { kill, parseHarnessArgs, readToken, RELAY_START_MS, spawnRelay } from "./relay_harness_common.ts";
 
 // The relay is launched with GLOWCAP_RELAY_IDLE_MS=500 (see the build row); the
 // ceiling is generous so a slow scheduler never flakes, yet far below the 60s
@@ -20,7 +20,10 @@ import { kill, parseHarnessArgs, readToken, spawnRelay } from "./relay_harness_c
 const CEILING_MS = 8000;
 
 const inv = parseHarnessArgs(Deno.args);
-const deadline = setTimeout(() => fail(`${inv.label} idle scenario timed out after 30s`), 30_000);
+const deadline = setTimeout(
+	() => fail(`${inv.label} idle scenario timed out after ${RELAY_START_MS}ms`),
+	RELAY_START_MS,
+);
 
 // A silent TCP sink: accept the relay's dial and hold the connection open without
 // ever sending or reading, so the relayed pair is idle from the upgrade onward.
