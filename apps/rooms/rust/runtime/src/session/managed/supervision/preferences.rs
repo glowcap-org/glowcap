@@ -86,7 +86,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					.room_standing(&id)
 					.and_then(|value| value.text().as_str())
 					.ok_or_else(|| Error::closed("preference room was retired"))?;
-				let (preference, verb, args) = if reason != self.preferences.away {
+				// An observer seat keeps its standing in intent and never sends it.
+				let speaks = self
+					.retirement
+					.as_ref()
+					.and_then(|owner| owner.profile.as_ref())
+					.is_some_and(|(profile, _)| profile.speaks(seat));
+				let (preference, verb, args) = if speaks && reason != self.preferences.away {
 					(
 						Preference::Standing(reason.to_owned()),
 						"setRoomAway",
