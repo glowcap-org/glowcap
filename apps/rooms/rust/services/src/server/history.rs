@@ -87,6 +87,8 @@ pub(super) async fn worker(mut backend: Backend, mut changes: mpsc::Receiver<Job
 					.erase(&room)
 					.map_err(|cause| ("erase a room's history", cause))
 					.map(|()| {
+						// tolerant: the erase is done either way; a caller that
+						// stopped waiting loses only the word that it finished.
 						let _ = done.send(());
 					}),
 			};
