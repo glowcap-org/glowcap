@@ -314,7 +314,7 @@ pub const CancelableOperation = struct {
     active_next: ?*CancelableOperation = null,
     queue_next: ?*CancelableOperation = null,
     queued: bool = false,
-    /// Registered and not yet past `Group.concurrent`; see `startCancelable`.
+    /// Registered and not yet past `Group.concurrent` (see `startCancelable`).
     starting: bool = false,
     disposition: Disposition = .reap,
 
