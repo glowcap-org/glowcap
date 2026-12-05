@@ -261,7 +261,8 @@
 	text-align: center;
 	text-decoration: none;
 	overflow-wrap: anywhere;
-	transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
+	transition: color var(--motion-state) ease, background-color var(--motion-state) ease, box-shadow
+		var(--motion-state) ease;
 }
 .ops-nav-item.here {
 	color: color-mix(in srgb, var(--accent-ink) 70%, var(--ink));

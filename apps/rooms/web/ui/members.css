@@ -23,7 +23,7 @@
 	.members {
 		opacity: 0;
 		transform: translateX(16px);
-		transition: opacity .2s ease, transform .2s ease;
+		transition: opacity var(--motion-open) ease, transform var(--motion-open) var(--ease-travel);
 	}
 	.content:not(.no-members) .members {
 		opacity: 1;
@@ -75,7 +75,7 @@
 	   and bottom, so it follows the target size up on a phone. */
 	min-height: calc(var(--icon-button-small) + 12px);
 	border-radius: var(--radius-control);
-	transition: background-color .12s ease;
+	transition: background-color var(--motion-state) ease;
 }
 /* The whole row lights, rather than the part of it that happens to be the
    press. A wash that stopped short of the mark said the mark was somewhere

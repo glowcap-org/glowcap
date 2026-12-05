@@ -55,7 +55,7 @@
 .kitchen-chip {
 	width: 18px;
 	height: 18px;
-	border-radius: 4px;
+	border-radius: var(--radius-inline);
 	border: 1px solid var(--rule);
 	flex: none;
 }

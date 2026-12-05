@@ -203,7 +203,7 @@
 	.workarea {
 		min-height: 100dvh;
 		position: relative;
-		transition: transform .2s ease;
+		transition: transform var(--motion-open) var(--ease-travel);
 	}
 	/* The dim sits on the conversation, so it is the conversation's size and
 	   travels with its transform. A viewport strip that only exists at the peek
@@ -229,7 +229,7 @@
 		-webkit-backdrop-filter: blur(var(--cover-blur));
 		opacity: 0;
 		pointer-events: none;
-		transition: opacity .2s ease;
+		transition: opacity var(--motion-open) ease;
 	}
 	.app.show-list .workarea::after {
 		opacity: 1;
@@ -305,7 +305,7 @@
 		transform: translateX(-100%);
 		visibility: hidden;
 		pointer-events: none;
-		transition: transform .2s ease, visibility .2s ease;
+		transition: transform var(--motion-open) var(--ease-travel), visibility var(--motion-open);
 	}
 	.app.show-list .sidebar {
 		transform: translateX(0);
@@ -493,7 +493,7 @@
 		margin: 0;
 		border-left: 0;
 		border-top: 1px solid var(--rule);
-		border-radius: 16px 16px 0 0;
+		border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
 		box-shadow: var(--shadow);
 		/* A solid sheet: the base .members background is 60% transparent (a subtle
 		   desktop side panel), which over the cover reads as a murky dimmed page. */
@@ -507,7 +507,7 @@
 		   is unchanged. */
 		visibility: hidden;
 		transform: translateY(101%);
-		transition: transform .22s ease, visibility .22s ease;
+		transition: transform var(--motion-open) var(--ease-travel), visibility var(--motion-open);
 	}
 	/* The sheet's padding is the pane's. The body inside it must not add the
 	   desktop rail's padding on top, or the names sit in twice. */
@@ -554,7 +554,7 @@
 		visibility: hidden;
 		opacity: 0;
 		pointer-events: none;
-		transition: opacity .22s ease, visibility .22s ease;
+		transition: opacity var(--motion-open) ease, visibility var(--motion-open);
 	}
 	.app.show-list #cover {
 		inset: auto;
@@ -590,7 +590,7 @@
 	margin: 16px;
 	padding: 16px 18px;
 	border: 1px solid var(--rule);
-	border-radius: 12px;
+	border-radius: var(--radius-well);
 	background: var(--paper);
 	color: var(--ink);
 }

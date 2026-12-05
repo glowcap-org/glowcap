@@ -16,7 +16,7 @@
 	min-width: 0;
 	overflow: hidden;
 	border: 1px solid var(--rule);
-	border-radius: 10px;
+	border-radius: var(--radius-well);
 	background: var(--paper);
 }
 
@@ -43,8 +43,8 @@
 }
 
 .link-preview-card > a:focus-visible {
-	outline: 2px solid var(--accent-ink);
-	outline-offset: -2px;
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-inset);
 }
 
 .link-preview-card img {

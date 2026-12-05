@@ -23,10 +23,10 @@
 	opacity: 0;
 	transform: scale(.96);
 	transition:
-		opacity .18s ease,
-		transform .18s ease,
-		overlay .18s ease allow-discrete,
-		display .18s ease allow-discrete;
+		opacity var(--motion-open) ease,
+		transform var(--motion-open) var(--ease-travel),
+		overlay var(--motion-open) ease allow-discrete,
+		display var(--motion-open) ease allow-discrete;
 }
 .modal[open] {
 	display: flex;
@@ -77,7 +77,8 @@ html:has(.app.covered) {
 }
 .modal::backdrop {
 	opacity: 0;
-	transition: opacity .18s ease, overlay .18s ease allow-discrete, display .18s ease allow-discrete;
+	transition: opacity var(--motion-open) ease, overlay var(--motion-open) ease allow-discrete, display
+		var(--motion-open) ease allow-discrete;
 }
 .modal[open]::backdrop {
 	opacity: 1;
@@ -126,7 +127,7 @@ html:has(.app.covered) {
 	display: flex;
 	flex-direction: column;
 	border: 1px solid var(--rule);
-	border-radius: 18px;
+	border-radius: var(--radius-sheet);
 	/* It clips, and can, because nothing inside it needs to leave. A menu opens
 	   into its own layer (`Menu.tsx`) rather than into the card that happens to
 	   hold the control, so a card need not promise never to cut anything
@@ -195,7 +196,7 @@ html:has(.app.covered) {
 .error-body {
 	margin: 0;
 	padding: 12px 14px;
-	border-radius: 12px;
+	border-radius: var(--radius-well);
 	background: var(--paper);
 	border: 1px solid var(--rule);
 	white-space: pre-wrap;

@@ -204,7 +204,7 @@
 	display: block;
 	width: 78%;
 	height: 8px;
-	border-radius: 999px;
+	border-radius: var(--radius-pill);
 	background-color: color-mix(in srgb, var(--ink) 9%, transparent);
 }
 .history-loading-line + .history-loading-line {
@@ -300,7 +300,7 @@
 .row .avatar-chip {
 	width: 32px;
 	height: 32px;
-	border-radius: 10px;
+	border-radius: var(--radius-control);
 	font-size: var(--type-ui);
 }
 .stack {
@@ -341,7 +341,7 @@
 	color: var(--ink);
 	padding: 7px 12px;
 	border-radius: var(--radius-well);
-	border-top-left-radius: 4px;
+	border-top-left-radius: var(--radius-inline);
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 	/* No shadow. A line is a surface in the log, not a card floating over it,
@@ -360,7 +360,7 @@
 	color: var(--said-ink);
 	border-color: var(--said-edge);
 	border-radius: var(--radius-well);
-	border-top-right-radius: 4px;
+	border-top-right-radius: var(--radius-inline);
 	border-top-left-radius: var(--radius-well);
 	box-shadow: var(--glow-soft);
 }
@@ -471,7 +471,7 @@
 	/* Recedes from a bubble: no fill, and a dashed rule mixed down so the well
 	   is an edge you can find rather than a second card in the log. */
 	border: 1px dashed color-mix(in srgb, var(--rule) 72%, var(--paper));
-	border-radius: 10px;
+	border-radius: var(--radius-well);
 	background: color-mix(in srgb, var(--ink) 2.5%, transparent);
 }
 .aside-mark {
@@ -506,7 +506,7 @@
 	font-size: var(--type-ui);
 	font-weight: 700;
 	padding: 7px 16px;
-	border-radius: 20px;
+	border-radius: var(--radius-pill);
 	box-shadow: var(--shadow);
 	/* Above the .stream::after dim scrim (z-index 2), so the button reads on top of
 	   the fade rather than behind it. */
