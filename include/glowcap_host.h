@@ -689,7 +689,8 @@ int32_t glowcap_host_pump_drain(GlowcapHost *host, const GlowcapHostPumpHooks *h
    handshake returns GLOWCAP_ERR_WOULD_BLOCK. *out_adopted is one when this route
    won the logical dial and zero when another route already won or the attempt was
    not running; the executor must close and release an unadopted session. A non-OK
-   return consumes neither attempt nor session. */
+   return consumes neither attempt nor session and leaves *out_adopted as the
+   caller set it. */
 int32_t glowcap_host_dialed(GlowcapHost *host, uint64_t ticket, size_t route_index, GlowcapHostSession *session, uint8_t *out_adopted);
 /* Report one DIAL attempt's failure. failure must be a GLOWCAP_ROUTE_FAILURE_* constant. Unknown values are refused.
    Only a route with no configured transport may use TRANSPORT_UNAVAILABLE. Strong identity
