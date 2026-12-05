@@ -16,8 +16,7 @@ const handshake = @import("../../support/handshake.zig");
 
 const crypto = foundation.crypto;
 
-const pairing_support = @import("harness.zig");
-const pairedWithOffers = pairing_support.pairedWithOffers;
+const pairedWithOffers = pairing.testing.pairedWithOffers;
 
 test "pairedWithOffers builds both peers with the negotiated (intersected) features" {
     const allocator = std.testing.allocator;

@@ -15,8 +15,7 @@ const handshake = @import("../../support/handshake.zig");
 
 const crypto = foundation.crypto;
 
-const pairing_support = @import("harness.zig");
-const pairedWithOffers = pairing_support.pairedWithOffers;
+const pairedWithOffers = pairing.testing.pairedWithOffers;
 
 test "pairedWithOffers rejects offers that share no codec" {
     const allocator = std.testing.allocator;
