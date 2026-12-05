@@ -39,27 +39,29 @@ pub struct Limits {
 	pub forward_reply_bytes: usize,
 }
 impl Default for Limits {
+	/// The Zig core's defaults, generated into `sys` from its declarations.
 	fn default() -> Self {
+		let zig = ffi::GLOWCAP_LOAM_DEFAULT_LIMITS;
 		Self {
-			resident_bytes: 4 * 1024 * 1024,
-			staging_bytes: 4 * 1024 * 1024,
-			cache_slots: 64,
-			read_ahead: 8,
-			max_leases: 128,
-			max_changes: 64,
-			max_references: 128,
-			max_operations: 32,
-			call_bytes: 64 * 1024,
-			pending_bytes: 4 * 1024 * 1024,
-			ingress_bytes: 1024 * 1024,
-			record_capacity: 8,
-			max_reference_saves: 64,
-			record_bytes: 64 * 1024,
-			max_retentions: 128,
-			max_continuations: 64,
-			continuation_bytes: 64 * 1024,
-			max_continuation_targets: 32,
-			forward_reply_bytes: 16 * 1024,
+			resident_bytes: zig.resident_bytes,
+			staging_bytes: zig.staging_bytes,
+			cache_slots: zig.cache_slots,
+			read_ahead: zig.read_ahead,
+			max_leases: zig.max_leases,
+			max_changes: zig.max_changes,
+			max_references: zig.max_references,
+			max_operations: zig.max_operations,
+			call_bytes: zig.call_bytes,
+			pending_bytes: zig.pending_bytes,
+			ingress_bytes: zig.ingress_bytes,
+			record_capacity: zig.record_capacity,
+			max_reference_saves: zig.max_reference_saves,
+			record_bytes: zig.record_bytes,
+			max_retentions: zig.max_retentions,
+			max_continuations: zig.max_continuations,
+			continuation_bytes: zig.continuation_bytes,
+			max_continuation_targets: zig.max_continuation_targets,
+			forward_reply_bytes: zig.forward_reply_bytes,
 		}
 	}
 }

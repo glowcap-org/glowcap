@@ -1368,6 +1368,27 @@ const _: () = assert!(core::mem::offset_of!(GlowcapLoamResource, control) == 66)
 const _: () = assert!(
 	core::mem::offset_of!(GlowcapLoamResource, control) == crate::sys::layouts_gen::GLOWCAPLOAMRESOURCE_CONTROL_OFF
 );
+pub const GLOWCAP_LOAM_DEFAULT_LIMITS: GlowcapLoamLimits = GlowcapLoamLimits {
+	resident_bytes: 4194304,
+	staging_bytes: 4194304,
+	cache_slots: 64,
+	read_ahead: 8,
+	max_leases: 128,
+	max_changes: 64,
+	max_references: 128,
+	max_operations: 32,
+	call_bytes: 65536,
+	pending_bytes: 4194304,
+	ingress_bytes: 1048576,
+	record_capacity: 8,
+	max_reference_saves: 64,
+	record_bytes: 65536,
+	max_retentions: 128,
+	max_continuations: 64,
+	continuation_bytes: 65536,
+	max_continuation_targets: 32,
+	forward_reply_bytes: 16384,
+};
 #[cfg(target_arch = "wasm32")]
 pub use crate::sys::layouts_gen::LOAM_ARCHIVE_FINGERPRINT;
 #[cfg(not(target_arch = "wasm32"))]
