@@ -75,6 +75,16 @@ const Scene = struct {
         _ = try self.rig.resident.wake.nudge();
     }
 
+    /// The decision the call starts from, before any wait.
+    fn firstBlocker(self: *Scene) !glowcap.driver.core.Host.EnlivenBlocker {
+        var decision = try self.rig.runtime.core.prepareEnlivenCapability(std.testing.allocator, .{
+            .peer = self.peer(),
+            .swissnum = "treasure",
+        });
+        defer decision.deinit();
+        return decision.blocker() orelse error.MissingBlocker;
+    }
+
     /// The blocked call returns on the authenticated session that opened,
     /// which waits for its accept owner, long before its deadline.
     fn expectReturnsOnOpenedSession(self: *Scene) !void {
@@ -106,6 +116,9 @@ test "blocking enliven waiting on a conflicting dial takes a session that opens 
     defer first.deinit();
     _ = try scene.rig.runtime.stepAny(0);
     try std.testing.expectEqual(@as(usize, 1), scene.holder.dial_starts);
+    const blocker = try scene.firstBlocker();
+    try std.testing.expect(blocker == .dial);
+    try std.testing.expect(scene.rig.runtime.core.node.dialServesIdentity(blocker.dial));
     try scene.offerHello();
 
     try scene.expectReturnsOnOpenedSession();
@@ -119,6 +132,9 @@ test "blocking enliven waiting on a handshaking session takes a session that ope
     try scene.build();
     defer scene.destroy();
     const handshaking = try scene.startHeldDial();
+    const blocker = try scene.firstBlocker();
+    try std.testing.expectEqual(handshaking.peer_handle, blocker.session.peer);
+    try std.testing.expect(blocker.session.phase == .active and !blocker.session.open);
     try scene.offerHello();
 
     try scene.expectReturnsOnOpenedSession();

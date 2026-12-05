@@ -271,7 +271,7 @@ test "blocking enliven reports a known transport no provider serves, and retries
     try std.testing.expectEqual(@as(usize, 0), f.runtime.core.node.pendingDialCount());
     try std.testing.expectEqual(@as(usize, 0), f.runtime.core.pending_enliven_count);
     try std.testing.expectEqual(@as(usize, 0), f.runtime.pending_opens.items.len);
-    try std.testing.expectEqual(@as(usize, 0), f.resident.dial_starts);
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.open_admissions);
 }
 
 test "blocking enliven reports a full pending-open table, and retries nothing" {

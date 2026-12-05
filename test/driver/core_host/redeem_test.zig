@@ -366,7 +366,7 @@ test "core host: select-or-dial enlivens over a live session, and parks on a sta
     try std.testing.expect(saw_parked);
 }
 
-test "core host: select-or-dial waits on a finishing address session instead of dialing beside it" {
+test "core host: select-or-dial refuses while a finishing address session reaches the address" {
     const allocator = std.testing.allocator;
     var client = test_host.init(allocator, @as([32]u8, @splat(0x74)), Host.Options.init(.unchecked, frame_cap));
     defer client.deinit();
@@ -379,7 +379,15 @@ test "core host: select-or-dial waits on a finishing address session instead of 
     try client.beginSessionClose(pair.a, .{ .finish = .unbounded }, 0);
 
     // A second dial to the address would be refused beside the finishing
-    // session, so the decision waits on it and stages nothing.
+    // session, so the decision names it and a caller that does not wait is
+    // refused with nothing staged.
+    {
+        var decision = try client.prepareEnlivenCapability(allocator, tcpSturdyref("127.0.0.1:7821", "widget"));
+        defer decision.deinit();
+        const blocker = decision.blocker() orelse return error.MissingBlocker;
+        try std.testing.expectEqual(pair.a.peer_handle, blocker.session.peer);
+        try std.testing.expect(blocker.session.phase == .finishing);
+    }
     try std.testing.expectError(error.HandshakeIncomplete, client.enlivenSelectOrDial(tcpSturdyref("127.0.0.1:7821", "widget")));
     try std.testing.expectEqual(@as(usize, 0), client.node.pendingDialCount());
 }
