@@ -147,8 +147,9 @@ pub(crate) struct Tail<'a> {
 }
 impl<'a> Tail<'a> {
 	/// Unreadable display values are absent, while a stated place must read.
-	/// Unknown trailing tag/value pairs preserve recognized parts. Repeated
-	/// or out-of-order known tags make the tail ambiguous and are refused.
+	/// What follows the recognized parts and is not understood is absent
+	/// too. A known tag left there was repeated, out of order, or cut off
+	/// from its value, so the tail is ambiguous and is refused.
 	pub fn read<A: ArgumentView>(text: &str, mut rest: &'a [A]) -> Result<Self, place::Invalid> {
 		let mut part = |tag: &str| match rest {
 			[first, value, after @ ..] if first.text() == Some(tag) => {
@@ -176,11 +177,10 @@ impl<'a> Tail<'a> {
 			number::WIRE_TAG,
 			author::LINE_TAG,
 		];
-		let (extensions, incomplete) = rest.as_chunks::<2>();
-		if !incomplete.is_empty()
-			|| extensions
-				.iter()
-				.any(|[tag, _]| tag.text().is_none_or(|tag| known.contains(&tag)))
+		if rest
+			.iter()
+			.filter_map(ArgumentView::text)
+			.any(|word| known.contains(&word))
 		{
 			return Err(place::Invalid::Shape);
 		}
@@ -380,10 +380,16 @@ mod tests {
 			vec![place::WIRE_TAG, &encoded, place::WIRE_TAG, &encoded],
 			vec![act::WIRE_TAG, &acting, place::WIRE_TAG, &encoded],
 			vec![place::WIRE_TAG],
-			vec![place::WIRE_TAG, &encoded, "later-v1"],
+			vec![place::WIRE_TAG, &encoded, "later-v1", "x", place::WIRE_TAG],
+			vec!["later-v1", place::WIRE_TAG, &encoded],
 		] {
 			assert!(Tail::read("", &args(&parts)).is_err());
 		}
+		// A reader keeps a line whose later arguments it does not understand.
+		let unread = args(&[place::WIRE_TAG, &encoded, "later-v1"]);
+		assert_eq!(Tail::read("", &unread).unwrap().place, place);
+		let cut_short = args(&["later-v1", "x", "later-v2"]);
+		assert_eq!(Tail::read("", &cut_short).unwrap().place, Place::Main);
 		assert!(Tail::read("", &[Value::Text(place::WIRE_TAG.into()), Value::Boolean(false)]).is_err());
 	}
 }
