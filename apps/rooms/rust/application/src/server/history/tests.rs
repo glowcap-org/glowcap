@@ -330,6 +330,72 @@ fn rows_and_file_names_round_trip_the_durable_forms() {
 }
 
 #[test]
+fn a_key_too_long_for_the_percent_form_takes_the_hex_form_and_round_trips() {
+	use crate::{directory::creation::RecoveryKey, server::rooms::RoomKey};
+	let fits = |name: &str| name.len() + STAGED_NAME_BYTES <= FILE_NAME_BYTES;
+	// The longest key of each kind: a public name of 32 three-byte
+	// characters, folded under its `#`, and a recovery key.
+	let public = RoomKey::public(&"\u{4e00}".repeat(crate::server::rooms::MAX_ROOM));
+	let recovery = RecoveryKey::from_entropy([0xff; 16]);
+	let private = RoomKey::managed(recovery.as_str());
+	// The percent form's last fitting length and the first that does not:
+	// a three-byte character takes nine bytes there and a letter one.
+	let edge = FILE_NAME_BYTES - STAGED_NAME_BYTES - ".jsonl".len();
+	let wide = "\u{4e00}".repeat(edge / 9);
+	let (at_edge, past_edge) = (
+		format!("{wide}{}", "a".repeat(edge % 9)),
+		format!("{wide}{}", "a".repeat(edge % 9 + 1)),
+	);
+	for (key, hex) in [
+		(public.as_str(), true),
+		(private.as_str(), false),
+		(&at_edge, false),
+		(&past_edge, true),
+	] {
+		let name = file_name(key);
+		assert_eq!(name.starts_with('='), hex, "{key:?} as {name}");
+		assert!(
+			fits(&name),
+			"{name} with its staged suffix passes {FILE_NAME_BYTES} bytes"
+		);
+		assert_eq!(room_of_file(&name).as_deref(), Some(key), "{name}");
+	}
+	assert_eq!(file_name(&at_edge).len(), edge + ".jsonl".len());
+	// A hex name only stands for a key the percent form cannot hold.
+	assert_eq!(
+		room_of_file("=2367617264656e.jsonl"),
+		None,
+		"#garden fits the percent form"
+	);
+	assert_eq!(room_of_file(&file_name(&past_edge).to_uppercase()), None);
+	assert_eq!(room_of_file("=abc.jsonl"), None, "an odd digit");
+	assert_eq!(room_of_file("=.jsonl"), None);
+}
+
+#[test]
+fn every_key_the_index_admits_names_a_file_that_fits() {
+	// A key is at most MAX_DURABLE_ROOM UTF-16 units. Every character costs
+	// at most three UTF-8 bytes per unit, so its hex form is the longest name.
+	let per_unit = (0..=char::MAX as u32)
+		.filter_map(char::from_u32)
+		.map(|c| c.len_utf8().div_ceil(c.len_utf16()))
+		.max()
+		.unwrap();
+	assert_eq!(per_unit, 3);
+	let longest = 1 + 2 * per_unit * MAX_DURABLE_ROOM + ".jsonl".len();
+	assert!(
+		longest + STAGED_NAME_BYTES <= FILE_NAME_BYTES,
+		"a {longest}-byte name with its staged suffix passes {FILE_NAME_BYTES}"
+	);
+	// A public key folds a name of MAX_ROOM units, and folding a character
+	// may lengthen it: the index refuses a key past MAX_DURABLE_ROOM units.
+	let widest = "\u{4e00}".repeat(MAX_DURABLE_ROOM);
+	assert_eq!(file_name(&widest).len(), longest);
+	assert!(validate_room(&widest).is_ok());
+	assert!(validate_room(&format!("{widest}a")).is_err());
+}
+
+#[test]
 fn queued_replacements_share_unchanged_rows_and_preserve_earlier_values() {
 	let mut index = Index::default();
 	let first = index

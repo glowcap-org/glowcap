@@ -193,6 +193,9 @@ async fn forget_reaches_rooms_only_history_holds_after_a_factory_reset() {
 			let key = RecoveryKey::from_entropy([47; 16]);
 			let public = root.join("history").join(file_name("#garden"));
 			let private = room_history(&root, &key);
+			// A name whose file takes the long form.
+			let wide = "\u{4e00}".repeat(rooms_application::server::rooms::MAX_ROOM);
+			let long = root.join("history").join(file_name(&format!("#{wide}")));
 			let peer = Peer::start(&root, true).await;
 			let (garden, _garden_messages) = peer.seat(peer.directory.open("Garden").await.unwrap()).await;
 			assert!(garden.say("garden's kept line").await.unwrap().is_some());
@@ -200,10 +203,15 @@ async fn forget_reaches_rooms_only_history_holds_after_a_factory_reset() {
 				.seat(peer.directory.open_private("Shed", &key).await.unwrap())
 				.await;
 			assert!(shed.say("shed's kept line").await.unwrap().is_some());
-			drop((garden, shed));
+			let (wide_room, _wide_messages) = peer.seat(peer.directory.open(&wide).await.unwrap()).await;
+			assert!(wide_room.say("a long name's kept line").await.unwrap().is_some());
+			drop((garden, shed, wide_room));
 			peer.reset().await;
 			peer.stop().await;
-			assert!(public.is_file() && private.is_file(), "a factory reset keeps history");
+			assert!(
+				public.is_file() && private.is_file() && long.is_file(),
+				"a factory reset keeps history"
+			);
 
 			// After a restart no room is live and the authority names none.
 			let peer = Peer::start(&root, keep).await;
@@ -211,6 +219,8 @@ async fn forget_reaches_rooms_only_history_holds_after_a_factory_reset() {
 			assert!(!public.exists(), "Forget erased the public room's kept lines");
 			peer.forget(key.as_str()).await;
 			assert!(!private.exists(), "Forget erased the private room's kept lines");
+			peer.forget(&wide).await;
+			assert!(!long.exists(), "Forget erased the long-named room's kept lines");
 			assert!(read_document(&root).pending_history_delete.is_none());
 			assert!(
 				peer.forget_refused("Nowhere")

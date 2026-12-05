@@ -128,6 +128,7 @@ Releases before 0.1.7 are in the
 - **Forget room** on the Rooms Operations page removes the kept messages of a room that only history still holds, such as one a factory reset left. Before, it answered that the server owns no such room, and a private room's old messages came back when its creator reopened it.
 - A Rooms server with history on keeps at most 4,096 lines across all rooms, as documented. Before, rooms kept only for an open thread or a withdrawn line's number could let it keep more.
 - **Forget room** also reaches a room only its kept history file remembers while the server runs with history off.
+- A Rooms server with history on keeps the lines of a room whose name is long in multi-byte characters. Before, the first line in such a room stopped the server with "File name too long".
 
 ## [0.1.9] - 2026-11-27
 

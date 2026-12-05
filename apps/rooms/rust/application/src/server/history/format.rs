@@ -17,6 +17,7 @@ use crate::{
 };
 use alloc::{
 	borrow::Cow,
+	format,
 	string::{String, ToString},
 	vec::Vec,
 };
@@ -227,11 +228,29 @@ pub fn decode_line(row: &str) -> Result<KeptLine, Error> {
 	})
 }
 
-/// The file a room's history lives in, `<name>.jsonl` with the name encoded
-/// the way JavaScript's `encodeURIComponent` encodes it, so a directory of
-/// files remains portable across server deployments.
+/// The most bytes one file name may hold.
+pub const FILE_NAME_BYTES: usize = 255;
+/// The most bytes a writer adds to a room file's name: a rewrite stages it as
+/// `.<name>.tmp-<pid>-<n>`, with a `u32` pid and a `u64` counter.
+pub const STAGED_NAME_BYTES: usize = ".".len() + ".tmp-".len() + 10 + "-".len() + 20;
+const FILE_SUFFIX: &str = ".jsonl";
+/// Opens a long name. The percent form never writes it.
+const LONG_NAME: char = '=';
+
+/// The file a room's history lives in. A room's key is written the way
+/// JavaScript's `encodeURIComponent` writes it, then `.jsonl`, whenever that
+/// name and [STAGED_NAME_BYTES] fit [FILE_NAME_BYTES]. A key too long for that
+/// is written as `=`, its bytes in lowercase hex, then `.jsonl`.
 pub fn file_name(room: &str) -> String {
-	let mut out = String::with_capacity(room.len() + 6);
+	let percent = percent_name(room);
+	if percent.len() + STAGED_NAME_BYTES <= FILE_NAME_BYTES {
+		return percent;
+	}
+	format!("{LONG_NAME}{}{FILE_SUFFIX}", crate::fields::lower_hex(room.as_bytes()))
+}
+
+fn percent_name(room: &str) -> String {
+	let mut out = String::with_capacity(room.len() + FILE_SUFFIX.len());
 	for byte in room.bytes() {
 		match byte {
 			b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
@@ -245,28 +264,39 @@ pub fn file_name(room: &str) -> String {
 			}
 		}
 	}
-	out.push_str(".jsonl");
+	out.push_str(FILE_SUFFIX);
 	out
 }
 
 /// The room a file name stands for, when the name is exactly what
 /// `file_name` writes for it.
 pub fn room_of_file(name: &str) -> Option<String> {
-	let encoded = name.strip_suffix(".jsonl")?;
-	let bytes = encoded.as_bytes();
-	let mut out = Vec::with_capacity(bytes.len());
-	let mut at = 0;
-	while at < bytes.len() {
-		if bytes[at] == b'%' {
-			let digit = |byte: u8| (byte as char).to_digit(16).map(|d| d as u8);
-			let (high, low) = (digit(*bytes.get(at + 1)?)?, digit(*bytes.get(at + 2)?)?);
-			out.push(high << 4 | low);
-			at += 3;
-		} else {
-			out.push(bytes[at]);
-			at += 1;
+	let encoded = name.strip_suffix(FILE_SUFFIX)?;
+	let digit = |byte: u8| (byte as char).to_digit(16).map(|d| d as u8);
+	let out = if let Some(hex) = encoded.strip_prefix(LONG_NAME) {
+		hex.as_bytes()
+			.chunks(2)
+			.map(|pair| match pair {
+				[high, low] => Some(digit(*high)? << 4 | digit(*low)?),
+				_ => None,
+			})
+			.collect::<Option<Vec<u8>>>()?
+	} else {
+		let bytes = encoded.as_bytes();
+		let mut out = Vec::with_capacity(bytes.len());
+		let mut at = 0;
+		while at < bytes.len() {
+			if bytes[at] == b'%' {
+				let (high, low) = (digit(*bytes.get(at + 1)?)?, digit(*bytes.get(at + 2)?)?);
+				out.push(high << 4 | low);
+				at += 3;
+			} else {
+				out.push(bytes[at]);
+				at += 1;
+			}
 		}
-	}
+		out
+	};
 	let room = String::from_utf8(out).ok()?;
 	(file_name(&room) == name).then_some(room)
 }

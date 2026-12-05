@@ -185,6 +185,11 @@ With history enabled, the server restores and validates the files before
 opening its listener. Turning history off leaves the kept lines on disk.
 Turning it back on restores them.
 
+**File names.** A file is named for its room key: `#` and the lowercased name
+for a public room, or the recovery key for a private one, percent-encoded as
+in a URL, then `.jsonl`. A key too long for that is written as `=` and its
+UTF-8 bytes in hex, so `=23e4b880….jsonl` is the public room `一…`.
+
 **Line numbers.** A server with a state directory reserves line numbers
 before opening its listener, even with history off. Keep
 `history/line-numbers` with the state directory when taking or restoring a

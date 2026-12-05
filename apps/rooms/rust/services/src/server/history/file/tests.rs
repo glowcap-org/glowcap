@@ -119,7 +119,8 @@ fn history_an_earlier_rooms_wrote_names_the_directory_to_move_aside() {
 #[test]
 fn an_unreadable_room_file_names_itself_and_moving_it_aside_keeps_the_numbering() {
 	let row = |id| format!("{}\n", encode_line(&kept_as(id, "kept")));
-	for (what, bytes) in [
+	let long = format!("#{}", "\u{4e00}".repeat(rooms_application::server::rooms::MAX_ROOM));
+	let general = [
 		("a corrupt row", format!("{}not json\n{}", row(1), row(2)).into_bytes()),
 		("unordered ids", format!("{}{}", row(2), row(1)).into_bytes()),
 		("an empty row", format!("{}\n{}", row(1), row(2)).into_bytes()),
@@ -131,13 +132,20 @@ fn an_unreadable_room_file_names_itself_and_moving_it_aside_keeps_the_numbering(
 			"a header no room wrote",
 			format!("{{\"version\":2,\"next\":0}}\n{}", row(1)).into_bytes(),
 		),
-	] {
+	]
+	.map(|(what, bytes)| (what, "general", bytes));
+	let long_name = [(
+		"a corrupt row under a long name",
+		long.as_str(),
+		format!("{}not json\n", row(1)).into_bytes(),
+	)];
+	for (what, room, bytes) in general.into_iter().chain(long_name) {
 		let temp = Scratch::create("history");
 		let aside = Scratch::create("history-aside");
 		drop(restore_blocking(temp.to_path_buf()).unwrap());
 		let reservation = temp.join(numbering::FILE);
 		let held = mark(&reservation);
-		let path = temp.join(file_name("general"));
+		let path = temp.join(file_name(room));
 		fs::write(&path, bytes).unwrap();
 		let said = restore_blocking(temp.to_path_buf()).err().expect(what).to_string();
 		let named = fs::canonicalize(&path).unwrap();
@@ -147,9 +155,9 @@ fn an_unreadable_room_file_names_itself_and_moving_it_aside_keeps_the_numbering(
 			"{what} names the file and the remedy: {said}"
 		);
 		// The remedy as the message gives it.
-		fs::rename(&path, aside.join(file_name("general"))).unwrap();
+		fs::rename(&path, aside.join(file_name(room))).unwrap();
 		let (_backend, index) = restore_blocking(temp.to_path_buf()).expect(what);
-		assert_eq!(index.read("general", 10, None).count(), 0, "{what}");
+		assert_eq!(index.read(room, 10, None).count(), 0, "{what}");
 		assert_eq!(
 			mark(&reservation),
 			held + (1 << 32),
@@ -350,6 +358,42 @@ fn the_history_ceilings_admit_a_directory_of_the_widest_rows() {
 		directory <= DISK_BYTES,
 		"a full history directory of {directory} bytes passes {DISK_BYTES}"
 	);
+}
+
+#[test]
+fn a_hex_name_for_a_key_the_percent_form_holds_is_an_unexpected_entry() {
+	let temp = Scratch::create("history");
+	drop(restore_blocking(temp.to_path_buf()).unwrap());
+	// "#garden" in the long form, which file_name never writes for it.
+	fs::write(temp.join("=2367617264656e.jsonl"), b"").unwrap();
+	let said = restore_blocking(temp.to_path_buf())
+		.err()
+		.expect("a stray name")
+		.to_string();
+	assert!(said.contains("invalid filename"), "{said}");
+}
+
+#[test]
+fn a_staged_rewrite_adds_at_most_the_allowance_to_a_room_file_name() {
+	let temp = Scratch::create("history");
+	let name = file_name(&format!(
+		"#{}",
+		"\u{4e00}".repeat(rooms_application::server::rooms::MAX_ROOM)
+	));
+	let (path, file) = rooms_platform::storage::atomic::staged(&temp, &name).unwrap();
+	drop(file);
+	let staged = path.file_name().unwrap().to_str().unwrap();
+	// `.<name>.tmp-<pid>-<n>`: the allowance holds the widest pid and counter.
+	let rest = staged
+		.strip_prefix(&format!(".{name}.tmp-"))
+		.expect("the staged form wraps the name");
+	let (pid, counter) = rest.split_once('-').unwrap();
+	assert!(pid.parse::<u32>().is_ok() && counter.parse::<u64>().is_ok(), "{staged}");
+	assert_eq!(
+		history::STAGED_NAME_BYTES,
+		".".len() + ".tmp-".len() + u32::MAX.to_string().len() + "-".len() + u64::MAX.to_string().len()
+	);
+	assert!(name.len() + history::STAGED_NAME_BYTES <= history::FILE_NAME_BYTES);
 }
 
 #[test]

@@ -27,8 +27,8 @@ use alloc::{
 
 mod format;
 pub use format::{
-	Header, MAX_HEADER_BYTES, MAX_ROW_BYTES, decode_header, decode_line, encode_header, encode_line, file_name,
-	room_of_file,
+	FILE_NAME_BYTES, Header, MAX_HEADER_BYTES, MAX_ROW_BYTES, STAGED_NAME_BYTES, decode_header, decode_line,
+	encode_header, encode_line, file_name, room_of_file,
 };
 
 /// One room's visible tail.
