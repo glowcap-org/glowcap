@@ -190,9 +190,8 @@ before opening its listener, even with history off. Keep
 `history/line-numbers` with the state directory when taking or restoring a
 backup.
 
-**File storage.** When history is enabled, the server refuses to start for a room file over
-<!-- value rust/application/src/server/history.rs FILE_BYTES bytes -->64 MiB<!-- /value -->, a directory over
-<!-- value rust/application/src/server/history.rs DISK_BYTES bytes -->512 MiB<!-- /value -->, an unexpected entry, or a corrupt complete row. Startup removes an
+**File storage.** When history is enabled, the server refuses to start for a room file or a
+directory larger than the server could have written, an unexpected entry, or a corrupt complete row. Startup removes an
 unfinished final row before accepting new writes. A crash can lose a queued
 write that has not finished. Its line number stays spent.
 

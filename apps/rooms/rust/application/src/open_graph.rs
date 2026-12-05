@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 mod metadata;
-mod selection_wire;
+pub(crate) mod selection_wire;
 pub use metadata::{
 	Image, MAX_PROPERTIES, MAX_PROPERTY_CONTENT_BYTES, MAX_PROPERTY_KEY_BYTES, MAX_TITLE_BYTES, Metadata,
 	OEmbedObservation, Observation, Property,

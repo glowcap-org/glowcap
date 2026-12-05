@@ -123,6 +123,7 @@ Releases before 0.1.7 are in the
 - A late answer to a question or an approval from an ACP run that failed or was withdrawn no longer settles a later request. A permission request raised inside a subagent the agent announced waits in the turn's card instead of being cancelled.
 - A Rooms bot session's settings no longer lock after eight changes the agent never answered. After a Pi model change the session offers the new model's thinking levels, or none when Pi will not list them.
 - A Pi agent line over 4 MiB fails the turn and says so, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
+- A Rooms server with history on starts after keeping its widest lines. Before, a history directory full of the longest lines of escaped characters could pass the size the server checks at startup, and the server then refused to start.
 
 ## [0.1.9] - 2026-11-27
 

@@ -26,20 +26,43 @@ use alloc::{
 };
 
 mod format;
-pub use format::{Header, decode_header, decode_line, encode_header, encode_line, file_name, room_of_file};
+pub use format::{
+	Header, MAX_HEADER_BYTES, MAX_ROW_BYTES, decode_header, decode_line, encode_header, encode_line, file_name,
+	room_of_file,
+};
 
 /// One room's visible tail.
 pub const LINES_KEPT: usize = 500;
 /// Whole-server resident bounds. At the line limit the text held is at most
 /// 32 MiB of UTF-8, plus each line's bounded name and links.
-pub(crate) const LINES_KEPT_TOTAL: usize = 4_096;
-pub(crate) const ROOMS_KEPT: usize = 256;
+pub const LINES_KEPT_TOTAL: usize = 4_096;
+pub const ROOMS_KEPT: usize = 256;
 /// Past this many rows on disk, a room file is rewritten to the kept tail.
 pub const COMPACT_AT: usize = LINES_KEPT * 2;
-/// One pre-compaction room file at the worst JSON escaping expansion.
-pub const FILE_BYTES: usize = 64 * 1024 * 1024;
-/// The pre-read ceiling for the whole history directory.
-pub const DISK_BYTES: usize = 512 * 1024 * 1024;
+/// One room file at its most rows. An append that would make the file's
+/// [COMPACT_AT]th row compacts it instead, so the file holds at most one row
+/// fewer, after one header row.
+pub const FILE_BYTES: usize = (COMPACT_AT - 1) * MAX_ROW_BYTES + MAX_HEADER_BYTES;
+/// The most lines the index holds. A line that passes a ceiling evicts one
+/// room, and a room kept only for an open thread or a spent id leaves with
+/// no line, so the count passes [LINES_KEPT_TOTAL] by at most one line for
+/// each room the index holds.
+const LINES_HELD: usize = LINES_KEPT_TOTAL + ROOMS_KEPT;
+/// The most room files that can hold more than [LINES_KEPT] rows at once.
+/// Rows that leave a room's window stay in its file until compaction only
+/// while the index holds [LINES_KEPT] of the room's lines. Every other
+/// change rewrites the file to the index's tail or deletes it.
+const LARGE_FILES: usize = LINES_HELD / LINES_KEPT;
+/// The pre-read ceiling for the whole history directory:
+/// - `LARGE_FILES` files at [FILE_BYTES] each. A large file holds
+///   [COMPACT_AT] - 1 rows for [LINES_KEPT] lines, so the directory is
+///   largest when as many files as the index allows are large.
+/// - The lines those leave, one row each, in the other files.
+/// - The evicted room's file an append's crash window leaves beside them
+///   (the surplus [ROOM_FILES] admits), at [FILE_BYTES].
+/// - A header row in every file.
+pub const DISK_BYTES: usize =
+	(LARGE_FILES + 1) * FILE_BYTES + (LINES_HELD % LINES_KEPT) * MAX_ROW_BYTES + ROOM_FILES * MAX_HEADER_BYTES;
 /// Append and whole-room deletion are two filesystem operations, so a crash
 /// may leave one surplus room standing. Startup admits exactly that one.
 pub const ROOM_FILES: usize = ROOMS_KEPT + 1;

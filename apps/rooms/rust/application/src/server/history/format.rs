@@ -3,17 +3,63 @@
 //! file name a room's name encodes to. The row is the only form a history
 //! directory holds, so it is portable between deployments.
 use super::{Error, KeptLine, LINE_VERSION, validate_fields};
-use crate::room::{
-	act::Act,
-	message::LineId,
-	place::{Place, ThreadWord},
-	threads::Threads,
+use crate::{
+	open_graph::selection_wire,
+	room::{
+		act::{self, Act},
+		inbox::MAX_NICK,
+		line::MAX_LINE_BYTES,
+		links,
+		message::LineId,
+		place::{self, Place, ThreadWord, WORD_CHARS},
+		threads::{MAX_OPEN, Threads},
+	},
 };
 use alloc::{
 	borrow::Cow,
 	string::{String, ToString},
 	vec::Vec,
 };
+
+/// The digits of the widest number a row or header writes: an id, an `at`,
+/// or a header's `next`, each at most one past [LineId::MAX].
+const NUMBER_DIGITS: usize = (LineId::MAX + 1).ilog10() as usize + 1;
+const VERSION_DIGITS: usize = LINE_VERSION.ilog10() as usize + 1;
+
+/// The widest row a room file holds, its newline included: the keys and
+/// punctuation of a row that writes every key, and each value at its widest
+/// as JSON writes it.
+/// - `id` and `at`: `NUMBER_DIGITS` each.
+/// - `from`: [MAX_NICK] UTF-16 units, each at most six bytes, a control
+///   character JSON writes as `\u00XX`.
+/// - `text`: [MAX_LINE_BYTES] bytes, each at most six for the same reason.
+/// - `previews`, `links`, `place`, `act`: each value's own wire bound.
+///
+/// A preview's URL also appears in the text, so no row reaches both the
+/// text and the preview bounds. Adding them keeps the sum a plain expression
+/// that holds whatever form URL normalization gives a preview.
+pub const MAX_ROW_BYTES: usize = ROW_PUNCTUATION.len()
+	+ VERSION_DIGITS
+	+ 2 * NUMBER_DIGITS
+	+ 6 * MAX_NICK
+	+ 6 * MAX_LINE_BYTES
+	+ selection_wire::MAX_ENCODED_BYTES
+	+ links::MAX_ENCODED_BYTES
+	+ place::MAX_ENCODED_BYTES
+	+ act::MAX_ENCODED_BYTES
+	+ 1;
+const ROW_PUNCTUATION: &str = r#"{"version":,"id":,"from":"","text":"","previews":,"links":,"place":"","act":,"at":}"#;
+
+/// The widest header row, its newline included: `next`, and [MAX_OPEN]
+/// threads, each its word and the id of its newest line.
+pub const MAX_HEADER_BYTES: usize = HEADER_PUNCTUATION.len()
+	+ VERSION_DIGITS
+	+ NUMBER_DIGITS
+	+ MAX_OPEN * (THREAD_PUNCTUATION.len() + WORD_CHARS + NUMBER_DIGITS)
+	+ 1;
+const HEADER_PUNCTUATION: &str = r#"{"version":,"next":,"threads":[]}"#;
+/// One thread's brackets, quotes, and the comma before the next one.
+const THREAD_PUNCTUATION: &str = r#"["",],"#;
 
 /// One persisted row in the room-history store's JSON form. The `previews`
 /// key is written only when a preview was chosen, the `links` key only when

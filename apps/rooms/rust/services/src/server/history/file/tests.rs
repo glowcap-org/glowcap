@@ -230,6 +230,109 @@ fn retention_can_be_disabled_without_reusing_reserved_numbers() {
 	assert_eq!(fs::read(temp.join(file_name("general"))).unwrap(), before);
 }
 
+/// The widest line history admits, built through the public constructors:
+/// a name and text of control characters, which JSON writes six bytes each
+/// (chat text refuses none), every link and the act at their bounds in
+/// characters JSON writes as two, in a thread. It has no previews, because
+/// a preview's URL takes text bytes that would otherwise expand six times.
+fn widest_line(id: u64, word: rooms_application::room::place::ThreadWord) -> KeptLine {
+	use rooms_application::room::{
+		act::{Act, MAX_BODY},
+		inbox::MAX_NICK,
+		line::MAX_LINE_BYTES,
+		links::{LineLink, LineLinks, MAX_LINE_LINKS},
+		message::LineId,
+		place::Place,
+		subject::{LINK_SCHEME, MAX_LINK},
+	};
+	let escaped = "\"".repeat(MAX_LINK - LINK_SCHEME.len() - 2);
+	let ends = ["\"\"", "\"\\", "\\\"", "\\\\"];
+	let links = ends.map(|end| LineLink::new("abcdefghijklmnop", &format!("{LINK_SCHEME}{escaped}{end}")).unwrap());
+	assert_eq!(links.len(), MAX_LINE_LINKS);
+	let on = format!("{LINK_SCHEME}{}", "\"".repeat(MAX_LINK - LINK_SCHEME.len()));
+	KeptLine {
+		id: LineId::new(id).unwrap(),
+		from: "\u{1}".repeat(MAX_NICK),
+		text: "\u{1}".repeat(MAX_LINE_BYTES),
+		previews: Default::default(),
+		links: LineLinks::new(links).unwrap(),
+		place: Place::In(word),
+		act: Some(Act::new(&on, "answer", &[255; MAX_BODY]).unwrap()),
+		at: LineId::MAX,
+		author: None,
+	}
+}
+
+/// The most threads a header names, each last heard at `last`.
+fn widest_threads(last: u64) -> Threads {
+	use rooms_application::room::{message::LineId, place::ThreadWord, threads::MAX_OPEN};
+	let last = LineId::new(last).unwrap();
+	Threads::restore((0..MAX_OPEN as u128).map(|at| (ThreadWord::from_bits(u128::MAX - at), last))).unwrap()
+}
+
+#[test]
+fn the_widest_row_and_header_fit_their_bounds() {
+	use rooms_application::room::{message::LineId, place::ThreadWord};
+	let line = widest_line(LineId::MAX, ThreadWord::from_bits(u128::MAX));
+	// The index admits it, so a room can keep it.
+	let mut index = Index::default();
+	index
+		.record("general", std::sync::Arc::new(line.clone()), &Threads::default())
+		.unwrap();
+	let row = encode_line(&line).len() + 1;
+	assert!(row <= history::MAX_ROW_BYTES, "{row} > {}", history::MAX_ROW_BYTES);
+	let header = encode_header(LineId::MAX + 1, &widest_threads(LineId::MAX)).len() + 1;
+	assert!(
+		header <= history::MAX_HEADER_BYTES,
+		"{header} > {}",
+		history::MAX_HEADER_BYTES
+	);
+}
+
+#[test]
+fn the_history_ceilings_admit_a_directory_of_the_widest_rows() {
+	use rooms_application::room::{message::LineId, place::ThreadWord};
+	let row = encode_line(&widest_line(LineId::MAX, ThreadWord::from_bits(u128::MAX))).len() + 1;
+	let header = encode_header(LineId::MAX + 1, &widest_threads(LineId::MAX)).len() + 1;
+	let file = (COMPACT_AT - 1) * row + header;
+	assert!(
+		file <= FILE_BYTES,
+		"a full room file of {file} bytes passes {FILE_BYTES}"
+	);
+	// Every room the index can hold at its window, each file uncompacted,
+	// the lines they leave in other files, and the evicted file an append's
+	// crash window leaves.
+	let large = history::LINES_KEPT_TOTAL / LINES_KEPT;
+	let directory = (large + 1) * file + (history::LINES_KEPT_TOTAL % LINES_KEPT) * row + ROOM_FILES * header;
+	assert!(
+		directory <= DISK_BYTES,
+		"a full history directory of {directory} bytes passes {DISK_BYTES}"
+	);
+}
+
+#[test]
+fn a_room_file_of_the_widest_rows_at_its_row_limit_restores() {
+	use rooms_application::room::place::ThreadWord;
+	let temp = Scratch::create("history");
+	drop(restore_blocking(temp.to_path_buf()).unwrap());
+	let path = temp.join(file_name("general"));
+	let rows = COMPACT_AT - 1;
+	// The rows are numbered below the reservation the first start took.
+	let threads = widest_threads(rows as u64);
+	let word = threads.iter().next().unwrap().0;
+	assert_eq!(word, ThreadWord::from_bits(u128::MAX));
+	let mut file = io::BufWriter::new(fs::File::create(&path).unwrap());
+	writeln!(file, "{}", encode_header(rows as u64 + 1, &threads)).unwrap();
+	for id in 1..=rows as u64 {
+		writeln!(file, "{}", encode_line(&widest_line(id, word))).unwrap();
+	}
+	file.into_inner().unwrap().sync_all().unwrap();
+	assert!(fs::metadata(&path).unwrap().len() <= FILE_BYTES as u64);
+	let (_backend, index) = restore_blocking(temp.to_path_buf()).expect("a full room file restores");
+	assert_eq!(index.read("general", rows, Some(word)).count(), LINES_KEPT);
+	assert!(index.threads("general").is_open(word));
+}
+
 #[test]
 fn a_new_file_keeps_the_threads_of_a_live_room_whose_history_was_evicted() {
 	use rooms_application::room::place::{Place, ThreadWord};
