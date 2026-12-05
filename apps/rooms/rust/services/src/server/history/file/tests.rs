@@ -353,6 +353,21 @@ fn the_history_ceilings_admit_a_directory_of_the_widest_rows() {
 }
 
 #[test]
+fn the_operating_guide_states_the_disk_ceiling() {
+	// The guide quotes DISK_BYTES in GiB, rounded up to one decimal.
+	let tenths = (DISK_BYTES * 10).div_ceil(1 << 30);
+	let stated = format!("kept history takes at most about {}.{} GiB.", tenths / 10, tenths % 10);
+	let guide = include_str!("../../../../../../operating.md")
+		.split_whitespace()
+		.collect::<Vec<_>>()
+		.join(" ");
+	assert!(
+		guide.contains(&stated),
+		"apps/rooms/operating.md must say \"{stated}\" for a ceiling of {DISK_BYTES} bytes"
+	);
+}
+
+#[test]
 fn a_room_file_of_the_widest_rows_at_its_row_limit_restores() {
 	use rooms_application::room::place::ThreadWord;
 	let temp = Scratch::create("history");
