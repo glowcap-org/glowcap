@@ -8,8 +8,8 @@
 //! bounded, a failed call stops the feed once and the turn goes on, and no
 //! send is cancelled in flight: the pump is joined with the run, a run that
 //! ends waits only for the call the pump has open, and what is still queued
-//! goes with the close after the answer, ahead of the ending and under the
-//! same rule.
+//! goes with the close after the answer, with the end of the answer the
+//! record held back, ahead of the ending and under the same rule.
 //!
 //! A failed call is not tried again. The session may have applied it before
 //! it failed, and a change sent twice is a second change, so the host's copy
@@ -504,14 +504,19 @@ impl Feed {
 		matches!(self.inner.borrow().state, Lifecycle::Feeding { .. })
 	}
 
-	/// Close the record. What the turn left pending goes first, by the pump's
-	/// rule, and then the record closes with the turn's ending. A feed that
-	/// stopped, before or here, sends the close as lost to each subagent's
-	/// transcript it opened and then to the turn's, and nothing else. A close
-	/// that fails is not tried again: a subagent's does not keep the turn's
-	/// open, and the turn's leaves its transcript as the host last held it.
-	/// Nothing here delays the turn beyond the calls' bound.
+	/// Close the record. The record first releases the end of the answer it
+	/// held back, and what the turn left pending goes by the pump's rule.
+	/// Then the record closes with the turn's ending, and the closes go. A
+	/// feed that stopped, before or here, sends the close as lost to each
+	/// subagent's transcript it opened and then to the turn's, and nothing
+	/// else. A close that fails is not tried again: a subagent's does not
+	/// keep the turn's open, and the turn's leaves its transcript as the host
+	/// last held it. Nothing here delays the turn beyond the calls' bound.
 	async fn close<R: Rooms>(&self, rooms: &R) {
+		if self.feeding() {
+			let at = self.at();
+			self.inner.borrow_mut().record.release_held(at);
+		}
 		self.flush(rooms).await;
 		let after = {
 			let at = self.at();

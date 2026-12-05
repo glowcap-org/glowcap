@@ -202,9 +202,9 @@ async fn a_finished_run_leaves_the_backlog_for_the_close() {
 }
 
 /// A feed whose transcript a stand-in session under `root` hosts, with the
-/// stand-in and its directory. The next call that reads `faults` fails.
+/// stand-in and its directory.
 #[cfg(feature = "test-support")]
-async fn hosted_feed(root: &Scratch, faults: &str) -> (Feed, crate::bot::rooms::files::Files, std::path::PathBuf) {
+async fn hosted_feed(root: &Scratch) -> (Feed, crate::bot::rooms::files::Files, std::path::PathBuf) {
 	use crate::bot::rooms::files::Files;
 	let feed = feeding(root);
 	let session = root.join("session");
@@ -221,7 +221,6 @@ async fn hosted_feed(root: &Scratch, faults: &str) -> (Feed, crate::bot::rooms::
 		.await
 		.unwrap();
 	assert!(feed.feeds(hosted.handle));
-	std::fs::write(session.join(faults), "unreachable\n").unwrap();
 	(feed, files, session)
 }
 
@@ -238,7 +237,8 @@ fn turns_transcript(session: &std::path::Path) -> Transcript {
 async fn a_subagent_that_cannot_open_in_the_close_ends_the_turn_lost() {
 	use crate::bot::harness::{Act, Tool};
 	let root = Scratch::create("bot-feed-close-open-fails");
-	let (feed, files, session) = hosted_feed(&root, "open-under-faults").await;
+	let (feed, files, session) = hosted_feed(&root).await;
+	std::fs::write(session.join("open-under-faults"), "unreachable\n").unwrap();
 	let task = Tool::Agent {
 		name: Some("scout".into()),
 		summary: Some("Find the loop".into()),
@@ -278,9 +278,31 @@ async fn a_subagent_that_cannot_open_in_the_close_ends_the_turn_lost() {
 async fn a_step_that_fails_in_the_close_ends_the_turn_lost() {
 	use crate::bot::harness::Act;
 	let root = Scratch::create("bot-feed-close-change-fails");
-	let (feed, files, session) = hosted_feed(&root, "change-faults").await;
+	let (feed, files, session) = hosted_feed(&root).await;
+	std::fs::write(session.join("change-faults"), "unreachable\n").unwrap();
 	feed.step(Step::of(Act::Prose("the answer".into())));
 	feed.pump(&files, async {}).await;
+	feed.close(&files).await;
+	assert_eq!(
+		turns_transcript(&session).head().progress,
+		Progress::Closed(Ending::Lost)
+	);
+}
+
+/// The end of a streamed answer the record held back, in case it began the
+/// no-reply mark, goes with what the turn left pending, so a session that
+/// refuses it ends the turn lost.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_held_back_end_of_the_answer_that_fails_in_the_close_ends_the_turn_lost() {
+	use crate::bot::harness::Act;
+	let root = Scratch::create("bot-feed-close-held-fails");
+	let (mut feed, files, session) = hosted_feed(&root).await;
+	feed.delta = true;
+	feed.step(Step::of(Act::Prose("The answer".into())));
+	feed.step(Step::of(Act::Prose(" is here [".into())));
+	assert!(feed.flush(&files).await, "the answer before its end went");
+	std::fs::write(session.join("change-faults"), "unreachable\n").unwrap();
 	feed.close(&files).await;
 	assert_eq!(
 		turns_transcript(&session).head().progress,
