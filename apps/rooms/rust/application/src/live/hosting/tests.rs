@@ -69,7 +69,8 @@ fn share_of(table: &mut Table, process: ProcessId, object: ObjectId, words: &[&s
 		object,
 		follow(words).share,
 		None,
-		|reach, _| Ok::<_, ()>(reach.share),
+		|reach| Ok::<_, ()>(reach.share),
+		|_, _| {},
 		&mut Out::default(),
 	);
 	linked.map(Result::unwrap)

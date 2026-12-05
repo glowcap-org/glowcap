@@ -299,6 +299,10 @@ impl<H: Handles> Hosting<H> {
 			Phase::Placed | Phase::Gone => None,
 		}
 	}
+	/// The link a share is reached by.
+	pub fn link_of(&self, share: ShareId) -> Option<&H::Link> {
+		self.shares.get(&share).map(|shared| &shared.link)
+	}
 	/// The place `is` picks, of those whose process is not gone.
 	pub fn which(&self, is: impl Fn(&H::Process) -> bool) -> Option<(ProcessId, &H::Process)> {
 		let mut placed = self.processes.iter().filter(|(_, held)| !held.gone());

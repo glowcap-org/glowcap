@@ -67,6 +67,13 @@ use access::Found;
 pub(super) use access::PERMISSION;
 use job::{Asker, Job};
 
+/// A share's durable publication: the name its link shows, and the reach
+/// its actor serves, which a later share by the same name takes over.
+struct Published {
+	name: String,
+	at: Rc<Cell<Reach>>,
+}
+
 /// What the table reaches its rows by in this session.
 struct Handles<P>(PhantomData<P>);
 impl<P: Tasks> hosting::Handles for Handles<P> {
@@ -75,7 +82,7 @@ impl<P: Tasks> hosting::Handles for Handles<P> {
 	type Inbox = Inbox<P>;
 	type Answer = Resolver;
 	/// The name a share's link is published under.
-	type Link = String;
+	type Link = Published;
 	type Reference = Ref;
 	/// The entropy a named share's link is published under.
 	type Name = Entropy;
@@ -472,26 +479,29 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			FromProcess::Link { object, held, target } => table.link(process, object, held, target)?,
 			FromProcess::Share { object, shown, named } => {
 				let entropy = named.map(named_entropy);
-				let mut name = String::new();
 				let linked = table.share(
 					process,
 					object,
 					shown,
 					entropy,
-					|reach, released| {
-						if let Some(released) = released {
-							self.host.remove_durable(&released)?;
-						}
-						let reader = || Box::new(actors::reader(self.this.clone(), reach)) as glowcap::Behavior;
-						name = match entropy {
+					|reach| {
+						let at = Rc::new(Cell::new(reach));
+						let serving = at.clone();
+						let reader = || {
+							let read = move || serving.get();
+							Box::new(actors::reader(self.this.clone(), read)) as glowcap::Behavior
+						};
+						let name = match entropy {
 							Some(entropy) => self.host.publish_durable_with_entropy(entropy, reader)?,
 							None => self.host.publish_durable(reader)?,
 						};
-						Ok::<_, glowcap::Error>(name.clone())
+						Ok::<_, glowcap::Error>(Published { name, at })
 					},
+					|reach, published| published.at.set(reach),
 					out,
 				)?;
 				let share = linked.map_err(|error| error.to_string())?;
+				let name = table.link_of(share).ok_or(Refusal::Share)?.name.clone();
 				return Ok(wire::shared(share, name));
 			}
 			FromProcess::ShareLifetime { share, inbox } => {

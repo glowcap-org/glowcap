@@ -82,7 +82,8 @@ fn a_session_hosts_a_bounded_count_of_everything() {
 		opened[5],
 		follow(&[]).share,
 		None,
-		|_, _| Err("no name"),
+		|_| Err("no name"),
+		|_, _| {},
 		&mut out,
 	);
 	assert_eq!(unlinked, Ok(Err("no name")));

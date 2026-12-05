@@ -36,12 +36,14 @@ pub(super) fn process<P: Tasks + Deadline + Clone + 'static>(
 }
 
 /// What a share's link names, and what a reference beside a send is: an
-/// actor that holds one reach and asks the table for nothing past it.
+/// actor that asks the table for one reach and nothing past it. A link's
+/// reach moves to the share that replaces its share.
 pub(super) fn reader<P: Tasks + Deadline + Clone + 'static>(
 	owner: Weak<Owner<P>>,
-	reach: Reach,
+	reach: impl Fn() -> Reach + 'static,
 ) -> impl FnMut(Option<&str>, &[Argument]) -> Turn {
 	move |verb, args| {
+		let reach = reach();
 		let owner = owner.upgrade().ok_or(Refusal::Closed)?;
 		let asked = FromReader::read(verb, args)?;
 		owner.room(Asker::Reader)?;

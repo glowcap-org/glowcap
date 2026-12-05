@@ -30,8 +30,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 					self.report("tell a live object's reader its follow ended", &error);
 				}
 			}
-			for name in withdrawn {
-				if let Err(error) = self.host.remove_durable(&name) {
+			for link in withdrawn {
+				if let Err(error) = self.host.remove_durable(&link.name) {
 					self.report("withdraw a live object's link", &error);
 				}
 			}
@@ -48,7 +48,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 	/// is let go and told. One that cannot be sent to is let go and cannot
 	/// be told, and why is reported.
 	fn send(&self, object: ObjectId, send: &Outgoing, out: &mut Out<P>) {
-		let mint = |reach| match self.host.spawn(super::actors::reader(self.this.clone(), reach)) {
+		let mint = |reach| match self.host.spawn(super::actors::reader(self.this.clone(), move || reach)) {
 			Ok(reference) => Some(reference),
 			Err(error) => {
 				self.report("make a live object's reference", &error);
