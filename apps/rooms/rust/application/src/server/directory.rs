@@ -157,13 +157,7 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 	/// identity, minted by the adapter. A name another live connection holds
 	/// needs a current voucher for it. A member re-registering on a connection
 	/// the directory can prove is the same peer replaces its own rows.
-	pub fn register(
-		&mut self,
-		connection: C,
-		request: Register<R>,
-		id: Id,
-		now: u64,
-	) -> Result<Effects<C, R>, Refusal> {
+	pub fn register(&mut self, connection: C, request: Register<R>, id: Id) -> Result<Effects<C, R>, Refusal> {
 		if let Some(invalid) = nick_refusal(&request.nick) {
 			return Err(invalid.into());
 		}
@@ -176,7 +170,7 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 				),
 			));
 		}
-		let mut effects = self.registry.register(connection, request, id, now)?;
+		let mut effects = self.registry.register(connection, request, id)?;
 		for dropped in self.exchanges.drop_targeting(&effects.withdrawn_keys) {
 			effects.effects.dropped.push(dropped);
 		}

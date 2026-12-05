@@ -34,7 +34,7 @@ fn automatic(nick: &str, inbox: &'static str) -> Register<&'static str> {
 }
 
 fn registered(dir: &mut Dir, connection: u32, nick: &str, inbox: &'static str) -> Effects<u32, &'static str> {
-	dir.register(connection, request(nick, inbox), id(connection), 0)
+	dir.register(connection, request(nick, inbox), id(connection))
 		.expect("registers")
 }
 
@@ -77,7 +77,7 @@ fn automatic_registration_atomically_allocates_the_first_free_name() {
 	registered(&mut dir, 1, "guest", "one");
 	registered(&mut dir, 2, "GUEST-2", "two");
 	let effects = dir
-		.register(3, automatic("guest", "three"), id(3), 0)
+		.register(3, automatic("guest", "three"), id(3))
 		.expect("allocates after folded collisions");
 	assert_eq!(dir.registered_nick(3), Some("guest-3"));
 	assert!(matches!(
@@ -92,10 +92,10 @@ fn automatic_registration_is_stable_for_the_same_claimant() {
 	registered(&mut dir, 1, "guest", "one");
 	let mut first = automatic("guest", "first");
 	first.claimant = Some("durable-peer".into());
-	dir.register(2, first, id(2), 0).expect("allocates");
+	dir.register(2, first, id(2)).expect("allocates");
 	let mut retry = automatic("guest", "retry");
 	retry.claimant = Some("durable-peer".into());
-	dir.register(3, retry, id(3), 0).expect("reclaims the allocation");
+	dir.register(3, retry, id(3)).expect("reclaims the allocation");
 	assert_eq!(dir.registered_nick(2), None);
 	assert_eq!(dir.registered_nick(3), Some("guest-2"));
 }
@@ -105,7 +105,7 @@ fn automatic_suffixes_respect_the_utf16_nickname_limit() {
 	let mut dir = Dir::default();
 	let full = "😀".repeat(16);
 	registered(&mut dir, 1, &full, "one");
-	dir.register(2, automatic(&full, "two"), id(2), 0)
+	dir.register(2, automatic(&full, "two"), id(2))
 		.expect("truncates before suffixing");
 	let expected = format!("{}-2", "😀".repeat(15));
 	assert_eq!(dir.registered_nick(2), Some(expected.as_str()));
@@ -115,7 +115,7 @@ fn automatic_suffixes_respect_the_utf16_nickname_limit() {
 fn register_refuses_a_bad_name_or_an_unproved_locator() {
 	let mut dir = Dir::default();
 	let long = "x".repeat(33);
-	let refusal = dir.register(1, request(&long, "i"), id(1), 0).unwrap_err();
+	let refusal = dir.register(1, request(&long, "i"), id(1)).unwrap_err();
 	assert_eq!(refusal.code, Some(FailureCode::NickTooLong));
 	assert_eq!(refusal.reason(), "nick-too-long: a name may be at most 32 characters");
 	// A name that is not allowed is not called too long, here, when seated,
@@ -128,7 +128,7 @@ fn register_refuses_a_bad_name_or_an_unproved_locator() {
 			"a name may not contain control or text-direction characters",
 		),
 	] {
-		let refusal = dir.register(1, request(nick, "i"), id(1), 0).unwrap_err();
+		let refusal = dir.register(1, request(nick, "i"), id(1)).unwrap_err();
 		assert_eq!(refusal.reason(), format!("nick-not-allowed: {line}"), "{nick:?}");
 	}
 	registered(&mut dir, 2, "Alice", "a");
@@ -140,7 +140,7 @@ fn register_refuses_a_bad_name_or_an_unproved_locator() {
 	);
 	let mut unproved = request("Alice", "i");
 	unproved.own_locator = false;
-	let refusal = dir.register(1, unproved, id(1), 0).unwrap_err();
+	let refusal = dir.register(1, unproved, id(1)).unwrap_err();
 	assert_eq!(refusal.code, Some(FailureCode::NotYourLocator));
 	assert_eq!(dir.registered_nick(1), None);
 }
@@ -149,14 +149,14 @@ fn register_refuses_a_bad_name_or_an_unproved_locator() {
 fn a_name_another_connection_holds_needs_a_current_voucher() {
 	let mut dir = Dir::default();
 	registered(&mut dir, 1, "Alice", "a-inbox");
-	let refusal = dir.register(2, request("alice", "b-inbox"), id(2), 0).unwrap_err();
+	let refusal = dir.register(2, request("alice", "b-inbox"), id(2)).unwrap_err();
 	assert_eq!(refusal.code, Some(FailureCode::NickTaken));
 	let voucher = [7u8; NAME_VOUCHER_BYTES];
 	dir.voucher(&id(1), voucher).expect("the holder mints a voucher");
 	let mut carried = request("alice", "b-inbox");
 	carried.voucher = Some(voucher);
 	let effects = dir
-		.register(2, carried.clone(), id(2), 0)
+		.register(2, carried.clone(), id(2))
 		.expect("a voucher carries the name");
 	assert_eq!(
 		effects.releases,
@@ -170,7 +170,7 @@ fn a_name_another_connection_holds_needs_a_current_voucher() {
 	assert_eq!(dir.registered_nick(1), None);
 	assert_eq!(dir.registered_nick(2), Some("alice"));
 	// The voucher was spent, and the old name capability is no longer current.
-	let refusal = dir.register(3, carried, id(3), 0).unwrap_err();
+	let refusal = dir.register(3, carried, id(3)).unwrap_err();
 	assert_eq!(refusal.code, Some(FailureCode::NickTaken));
 	assert_eq!(dir.voucher(&id(1), voucher).unwrap_err().code, None);
 }
@@ -212,11 +212,11 @@ fn a_proved_peer_reconnecting_replaces_its_own_rows() {
 	let mut dir = Dir::default();
 	let mut first = request("Alice", "a-inbox");
 	first.claimant = Some("key-a".into());
-	dir.register(1, first, id(1), 0).expect("registers");
+	dir.register(1, first, id(1)).expect("registers");
 	let mut again = request("Alice", "a-inbox-2");
 	again.claimant = Some("key-a".into());
 	let effects = dir
-		.register(2, again, id(2), 0)
+		.register(2, again, id(2))
 		.expect("the same peer takes its name back");
 	assert_eq!(
 		effects.releases,
@@ -230,7 +230,7 @@ fn a_proved_peer_reconnecting_replaces_its_own_rows() {
 	// A different name from the same peer withdraws the stale one too.
 	let mut renamed = request("Alicia", "a-inbox-3");
 	renamed.claimant = Some("key-a".into());
-	let effects = dir.register(3, renamed, id(3), 0).expect("registers");
+	let effects = dir.register(3, renamed, id(3)).expect("registers");
 	assert_eq!(effects.releases[0].capability, "a-inbox-2");
 	assert_eq!(dir.registered_nick(2), None);
 }
@@ -240,13 +240,13 @@ fn a_webrtc_designator_belongs_to_its_first_writer() {
 	let mut dir = Dir::default();
 	let mut alice = request("Alice", "a-inbox");
 	alice.host_key = Some("designator".into());
-	dir.register(1, alice.clone(), id(1), 0).expect("registers");
+	dir.register(1, alice.clone(), id(1)).expect("registers");
 	let mut bob = request("Bob", "b-inbox");
 	bob.host_key = Some("designator".into());
-	let refusal = dir.register(2, bob, id(2), 0).unwrap_err();
+	let refusal = dir.register(2, bob, id(2)).unwrap_err();
 	assert_eq!(refusal.code, Some(FailureCode::NotYourLocator));
 	// The holder may re-register with it.
-	dir.register(1, alice, id(3), 0).expect("re-registers");
+	dir.register(1, alice, id(3)).expect("re-registers");
 	assert_eq!(dir.member_registration("Alice"), Ok(id(3)));
 }
 
@@ -480,7 +480,7 @@ fn inbox_settlement_cannot_cross_a_registration_replacement_or_directory() {
 	registered(&mut dir, 1, "Alice", "a-inbox");
 	registered(&mut dir, 2, "Bob", "b-inbox");
 	let pending = dir.prepare_inbox(1, "Bob", id(2).as_str(), "opening").unwrap();
-	dir.register(1, request("Alice", "new-a"), id(3), 0).unwrap();
+	dir.register(1, request("Alice", "new-a"), id(3)).unwrap();
 	assert_eq!(
 		dir.complete_inbox(pending, "late").unwrap_err().code,
 		Some(FailureCode::NotRegistered)
@@ -490,14 +490,14 @@ fn inbox_settlement_cannot_cross_a_registration_replacement_or_directory() {
 		Introduction::Pending(_)
 	));
 	let pending = dir.prepare_inbox(1, "Bob", id(2).as_str(), "opening").unwrap();
-	dir.register(2, request("Bob", "new-b"), id(4), 0).unwrap();
+	dir.register(2, request("Bob", "new-b"), id(4)).unwrap();
 	assert_eq!(
 		dir.complete_inbox(pending, "late").unwrap_err().code,
 		Some(FailureCode::PeerOffline)
 	);
 	let mut other = Dir::default();
-	other.register(1, request("Alice", "new-a"), id(3), 0).unwrap();
-	other.register(2, request("Bob", "new-b"), id(4), 0).unwrap();
+	other.register(1, request("Alice", "new-a"), id(3)).unwrap();
+	other.register(2, request("Bob", "new-b"), id(4)).unwrap();
 	let pending = dir.prepare_inbox(1, "Bob", id(4).as_str(), "opening").unwrap();
 	assert!(other.complete_inbox(pending, "foreign").is_err());
 	let current = dir.prepare_inbox(1, "Bob", id(4).as_str(), "opening").unwrap();

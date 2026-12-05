@@ -6,7 +6,7 @@ use rooms_application::room::subject::{self, Subject};
 use rooms_application::server::irc::{
 	clients,
 	protocol::{self, LineReader, Message, fold},
-	registration::validate_nick,
+	registration::{NICK_MAX, validate_nick},
 };
 use rooms_glowcap::client::{Client, directory::Directory};
 use rooms_platform::HostPlatform;
@@ -282,6 +282,7 @@ impl ClientState {
 					.await?;
 				// An IRC topic is a subject's description, so it shares that limit.
 				let topic_len = format!("TOPICLEN={}", subject::MAX_DESCRIPTION);
+				let nick_len = format!("NICKLEN={NICK_MAX}");
 				output
 					.numeric(
 						"005",
@@ -289,7 +290,7 @@ impl ClientState {
 							nick,
 							"CASEMAPPING=rfc1459",
 							"CHANTYPES=#",
-							"NICKLEN=28",
+							&nick_len,
 							&topic_len,
 							"are supported",
 						],
@@ -386,9 +387,8 @@ impl Registered {
 						continue;
 					}
 					if self.channels.len() >= clients::ROOMS {
-						output
-							.numeric("405", &[nick, channel, "You may join at most 32 rooms"])
-							.await?;
+						let most = format!("You may join at most {} rooms", clients::ROOMS);
+						output.numeric("405", &[nick, channel, &most]).await?;
 						continue;
 					}
 					match Channel::join(directory, output.clone(), channel).await {

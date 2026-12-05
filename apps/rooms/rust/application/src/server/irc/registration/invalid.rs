@@ -1,13 +1,13 @@
 //! Why a registration input or an observed server message is refused. The
 //! `Display` of each variant is the exact line the driver reports.
-use super::{REALNAME_BYTES, SASL_ACCOUNT_BYTES, SASL_PASSWORD_BYTES};
+use super::{NICK_MAX, REALNAME_BYTES, SASL_ACCOUNT_BYTES, SASL_PASSWORD_BYTES};
 use alloc::string::{String, ToString};
 use core::fmt;
 
 /// A refused nick, real name, SASL login, or server message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invalid {
-	/// The nick is not 1..28 nickname characters starting with a letter or special.
+	/// The nick is not 1..[`NICK_MAX`] nickname characters starting with a letter or special.
 	NickCharacters,
 	/// The real name is empty, too long, or holds NUL or a line break.
 	RealnameBytes,
@@ -50,9 +50,10 @@ pub enum Invalid {
 impl fmt::Display for Invalid {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
-			Self::NickCharacters => {
-				f.write_str("IRC nickname must be 1..28 ASCII nickname characters and begin with a letter or special")
-			}
+			Self::NickCharacters => write!(
+				f,
+				"IRC nickname must be 1..{NICK_MAX} ASCII nickname characters and begin with a letter or special"
+			),
 			Self::RealnameBytes => write!(
 				f,
 				"IRC real name must be 1..{REALNAME_BYTES} UTF-8 bytes without NUL or a line break"
