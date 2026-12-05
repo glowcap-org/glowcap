@@ -23,6 +23,36 @@ pub struct ChildStamp {
 	issued: u64,
 }
 
+impl ControlStamp {
+	pub fn words(self) -> [u64; 3] {
+		[self.attempt.id.0, self.attempt.serial, self.issued]
+	}
+	pub fn from_words([id, serial, issued]: [u64; 3]) -> Self {
+		Self {
+			attempt: Attempt {
+				id: FollowId(id),
+				serial,
+			},
+			issued,
+		}
+	}
+}
+
+impl ChildStamp {
+	pub fn words(self) -> [u64; 3] {
+		[self.parent.id.0, self.parent.serial, self.issued]
+	}
+	pub fn from_words([id, serial, issued]: [u64; 3]) -> Self {
+		Self {
+			parent: Attempt {
+				id: FollowId(id),
+				serial,
+			},
+			issued,
+		}
+	}
+}
+
 impl<H: Handles> Follow<H> {
 	pub(super) fn confirmed(&self) -> bool {
 		!matches!(self.phase, Phase::Following { confirmed: false, .. })

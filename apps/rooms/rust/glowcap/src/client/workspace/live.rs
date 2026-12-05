@@ -1,10 +1,14 @@
-//! A process hosts live objects in the session it holds an access to.
+//! A process hosts live objects in the session it holds an access to, and
+//! a view follows the objects its lines link.
 use super::*;
-use crate::live::{self, FromProcess};
+use crate::live::{self, FromProcess, FromView};
 use rooms_application::live::{
-	Held, Live, Share, hosted,
+	Held, Live, Share,
+	following::{ChildStamp, ControlStamp, View, Wanted},
+	hosted,
 	hosting::{CallId, ObjectId, ShareId},
 };
+use rooms_application::word::Word;
 
 /// One process's hosting in a session.
 pub struct Hosting<D> {
@@ -72,5 +76,77 @@ impl<D: Deadline> Hosting<D> {
 	/// one plain line that refuses it.
 	pub async fn settle(&self, call: CallId, outcome: Result<&[u8], &str>) -> Result<(), Error> {
 		self.ask(&FromProcess::Settle { call, outcome }).await.map(drop)
+	}
+}
+
+/// One view's hold on a live object its session follows. The session keeps
+/// the hold while the view reads it, so a view that stops reading lets go.
+pub struct Follow<D> {
+	caller: Caller<D>,
+	reference: Ref,
+}
+impl<D: Deadline + Clone> Workspace<D> {
+	/// Follow the object a line links, read as the kind the line gave it,
+	/// at a depth. However many views want one object, the session follows
+	/// it once.
+	pub async fn live_following(&self, wanted: &Wanted) -> Result<Follow<D>, Error> {
+		self.follow(live::FOLLOWING, wanted, None).await
+	}
+	/// Follow the object as `live_following` does, through a hold that also
+	/// calls the controls its copy names. Only an access that may interact
+	/// is answered one.
+	pub async fn live_calling(&self, wanted: &Wanted) -> Result<Follow<D>, Error> {
+		self.follow(live::CALLING, wanted, None).await
+	}
+	/// Follow a child selected from a displayed parent copy.
+	pub async fn live_child(&self, wanted: &Wanted, parent: ChildStamp, calls: bool) -> Result<Follow<D>, Error> {
+		let verb = if calls { live::CALLING } else { live::FOLLOWING };
+		self.follow(verb, wanted, Some(parent)).await
+	}
+	async fn follow(
+		&self,
+		verb: &'static str,
+		wanted: &Wanted,
+		parent: Option<ChildStamp>,
+	) -> Result<Follow<D>, Error> {
+		Ok(Follow {
+			caller: self.caller.clone(),
+			reference: self.reader(verb, &live::wanted(wanted, parent)).await?,
+		})
+	}
+}
+impl<D: Deadline> Follow<D> {
+	async fn ask(&self, asked: &FromView<'_>) -> Result<Argument, Error> {
+		let (verb, args) = asked.write();
+		let unanswered = "the session did not answer for a followed live object";
+		self.caller.call(&self.reference, verb, &args, unanswered).await
+	}
+	/// The object once it is worth reading again: at once the first time,
+	/// and then when it changed or its follow stopped. Nothing when neither
+	/// happened in the time a read waits, and the view reads again.
+	pub async fn read(&self) -> Result<Option<View>, Error> {
+		let answer = self.ask(&FromView::Read).await?;
+		live::read_view(answer).map_err(|invalid| loam::refusal(invalid.to_string()).into())
+	}
+	/// Let the object go now. The session refuses a read in flight and every
+	/// read after, and letting go again changes nothing. A view that only
+	/// stops reading lets go once the session has waited as long as a
+	/// request may take.
+	pub async fn release(&self) -> Result<(), Error> {
+		self.ask(&FromView::Release).await.map(drop)
+	}
+	/// Call the control the object's copy names by `control`. The answer
+	/// is the outcome its host gave. A refused call changed nothing, and a
+	/// hold from `live_following` refuses every call.
+	pub async fn call(&self, stamp: ControlStamp, control: Held, verb: Word, body: &[u8]) -> Result<Vec<u8>, Error> {
+		let answer = self
+			.ask(&FromView::Call {
+				stamp,
+				control,
+				verb,
+				body,
+			})
+			.await?;
+		live::read_outcome(answer).map_err(|invalid| loam::refusal(invalid.to_string()).into())
 	}
 }

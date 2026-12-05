@@ -22,6 +22,10 @@ execution costs.
   the entries per object and share, and `MAX_RESIDENT` and `MAX_SHARES` bound
   the owners. Removing the binding or ending its share releases its entry.
   The child slot index has one entry per owned child or explicit link.
+- **Live selection stamps**. `write_stamp` allocates a three-integer argument
+  list for each control or child stamp. A view response carries at most two
+  stamps. The stamp retires with the accepted binding and keeps a gesture on
+  a stale view from selecting its replacement.
 - **Work admission rows**: `admission::Registry` retains fixed Copy keys and
   one fixed bucket row per subject under its configured cap. BTreeMap nodes
   allocate only for newly retained subjects. Lookup, atomic debit, refusal and
