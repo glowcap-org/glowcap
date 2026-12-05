@@ -90,6 +90,35 @@ Deno.test("only the current attempt can settle or be cancelled", () => {
 	);
 });
 
+Deno.test("a fetching preview whose owner is gone can be started again, and nothing else can", () => {
+	const { projection, room } = setup("orphan");
+	const key = store.draftKey(room.key);
+	store.setDraft(projection, "https://example.com/a");
+	const offered = store.activeDraft(projection).previews[0]!;
+	store.startDraftPreview(projection, key, offered.id);
+	const again = store.startDraftPreview(projection, key, offered.id);
+	assert(
+		again?.state === "fetching" && again.attempt === offered.attempt,
+		"a fetching preview was not started again",
+	);
+	store.settleDraftPreview(projection, key, offered.id, offered.attempt, {
+		state: "ready",
+		metadata: { requestedUrl: offered.url, title: "Example", images: [] },
+	});
+	assert(store.activeDraft(projection).previews[0]?.state === "ready", "the restarted attempt did not settle");
+	assert(store.startDraftPreview(projection, key, offered.id) == null, "a ready preview was started");
+	store.removeDraftPreview(projection, key, offered.id);
+	assert(store.startDraftPreview(projection, key, offered.id) == null, "a removed preview was started");
+	store.setDraft(projection, "https://example.com/b");
+	const second = store.activeDraft(projection).previews.find((preview) => preview.url.endsWith("/b"))!;
+	store.startDraftPreview(projection, key, second.id);
+	store.settleDraftPreview(projection, key, second.id, second.attempt, {
+		state: "failed",
+		failure: { code: "temporary", summary: "Temporary", retry: "soon" },
+	});
+	assert(store.startDraftPreview(projection, key, second.id) == null, "a failed preview was started");
+});
+
 Deno.test("targets stay ordered, bounded, and individually removable", () => {
 	const { projection, room } = setup("many");
 	store.setDraft(projection, "https://a.example https://b.example https://c.example");

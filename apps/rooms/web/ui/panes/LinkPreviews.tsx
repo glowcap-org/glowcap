@@ -40,16 +40,16 @@ function PreviewImage({ service, image }: { service: string; image: OpenGraphMet
 	);
 }
 
-/** One fetch attempt lives outside the card presentation. Keeping this child
- * mounted across offered -> fetching and the loading card appearing avoids
- * cancelling the effect because of its own state transitions. Removing or settling the card unmounts it and
- * cancels only the exact attempt it started. */
+/** One fetch attempt lives outside the card presentation. A preview is fetching
+ * while a mounted effect owns its request, so an effect that mounts on a fetching
+ * preview finds its owner gone and starts the request itself. Unmounting cancels
+ * only the exact attempt the effect started. */
 function PreviewEffect(
 	{ service, draft, preview }: { service: string; draft: DraftKey; preview: DraftPreview },
 ) {
 	const browser = useRoomsBrowser();
 	useEffect(() => {
-		if (preview.state !== "offered") return;
+		if (preview.state !== "offered" && preview.state !== "fetching") return;
 		let started: DraftPreview | null = null;
 		let abort: AbortController | null = null;
 		const timer = setTimeout(() => {

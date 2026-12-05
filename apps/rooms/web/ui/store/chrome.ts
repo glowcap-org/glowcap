@@ -137,10 +137,12 @@ export function setDraft(
 	});
 }
 
+/** Mark a preview as fetching. A preview already fetching can be started again
+ * because its owner unmounted without settling it, as a refused send leaves it. */
 export function startDraftPreview(projection: PageProjection, key: DraftKey, id: number): DraftPreview | null {
 	const draft = draftFor(projection, key);
 	const preview = draft.previews.find((candidate) => candidate.id === id);
-	if (preview?.state !== "offered") return null;
+	if (preview?.state !== "offered" && preview?.state !== "fetching") return null;
 	const fetching: DraftPreview = { ...preview, state: "fetching" };
 	setDraftOn(projection, key, {
 		...draft,

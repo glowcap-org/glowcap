@@ -229,6 +229,27 @@ Deno.test("managed refused send preserves the complete original draft", async ()
 	}
 });
 
+Deno.test("a refused send restores a preview that was fetching, and starting it succeeds", async () => {
+	const f = fixture();
+	try {
+		const projection = f.page.projection;
+		projection.set({ server: { base: "http://rooms.example/", chosen: false, directory: null } });
+		const key = store.draftKey(f.first.key);
+		f.actions.setDraft("see https://example.com/a");
+		const offered = store.draftFor(projection, key).previews[0]!;
+		store.startDraftPreview(projection, key, offered.id);
+		f.actions.send();
+		await tick();
+		f.completion.reject(new Error("refused by the exact source"));
+		await tick();
+		const restored = store.draftFor(projection, key).previews[0];
+		assertEquals([restored?.id, restored?.state], [offered.id, "fetching"]);
+		assertEquals(store.startDraftPreview(projection, key, offered.id)?.state, "fetching");
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("typing after a queued submission preserves both the send and the newer draft", async () => {
 	const f = fixture();
 	try {
