@@ -24,8 +24,9 @@ const timers: PreviewClock = {
 /** The preview requests one page holds, at most one per preview attempt. A
  * request is held while its draft holds that preview fetching at that attempt.
  * A store change that moves the preview off it, by a remove, an edit or a send,
- * aborts and releases the request. A request unanswered at `PREVIEW_DEADLINE_MS`
- * is aborted and settles failed. An answer settles only a request still held,
+ * or that moves the page off the request's Rooms server, aborts and releases
+ * the request. A request unanswered at `PREVIEW_DEADLINE_MS` is aborted and
+ * settles failed. An answer settles only a request still held,
  * so a failed preview holds none and its retry aborts nothing. */
 export interface DraftPreviewRequests {
 	/** Start the request for a preview that is offered, or fetching with no
@@ -57,9 +58,11 @@ export function draftPreviewRequests(projection: PageProjection, clock = timers)
 	// The page's controller lives as long as its page, so this follower is never stopped.
 	projection.subscribe(() => {
 		if (held.size === 0) return;
+		const service = projection.get().server?.base;
 		for (const [name, request] of held) {
 			const preview = previewOf(request.key, request.id);
-			if (preview?.state === "fetching" && preview.attempt === request.attempt) continue;
+			const waiting = preview?.state === "fetching" && preview.attempt === request.attempt;
+			if (waiting && request.service === service) continue;
 			release(name, request);
 			request.abort.abort();
 		}
