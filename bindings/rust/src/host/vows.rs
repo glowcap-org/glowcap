@@ -76,6 +76,11 @@ impl VowTable {
 		}
 	}
 
+	#[cfg(all(test, feature = "tcp"))]
+	fn len(&self) -> usize {
+		self.rows.borrow().len()
+	}
+
 	fn insert(&self, vow: u64, row: VowState) {
 		self.rows.borrow_mut().insert(vow, row);
 	}
@@ -256,6 +261,11 @@ impl HostShared {
 		// an already-admitted outcome's ownership contract.
 		let owned = gc_session.is_some_and(|session| session.host.release_on_drop());
 		self.vows.insert(vow, VowState::Minted { owned });
+	}
+
+	#[cfg(all(test, feature = "tcp"))]
+	pub(crate) fn vow_row_count(&self) -> usize {
+		self.vows.len()
 	}
 
 	pub(crate) fn owned_vow_minted(self: &Rc<Self>, vow: u64) {

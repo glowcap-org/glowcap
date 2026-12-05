@@ -229,7 +229,11 @@ Every waiter, even one that arrives after the end, gets the same result, and can
 the connection running. `Session::partner_abort` returns the `PartnerAbort` the partner sent before
 ending the session, or `None`, and stays readable after close.
 
-`Host::enliven_for_version` and `Host::fetch_at` can make a Runtime's first
+`Host::enliven`, `Host::enliven_for_version` and `Host::fetch_at` refuse with
+`ErrorKind::WouldBlock`, committing nothing. This happens while another plan's staged dial serves the same peer or a session reaching the peer is still handshaking, finishing, or cancelling. A retry
+succeeds once that dial settles or that session opens or ends.
+
+They can make a Runtime's first
 network operation. Each returns its own reference, even on a cache hit.
 Dropping the last copy releases the application's hold, even when the session
 has not opted into GC. Releasing it explicitly also works, and then the drop

@@ -1,5 +1,5 @@
 // Session construction keeps the operation failure when retiring its channel fails.
-import { CLOSED, DESIGNATOR_SCHEME_ADDRESS } from "@glowcap/abi";
+import { CLOSED, DESIGNATOR_SCHEME_ADDRESS, WOULD_BLOCK } from "@glowcap/abi";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { bareLocator } from "../locator.ts";
@@ -55,3 +55,33 @@ for (const side of ["dial", "accept"] as const) {
 		}
 	}
 }
+
+Deno.test("Host.enliven refuses with would-block while the peer's handshake is in flight", async () => {
+	const host = new Host();
+	let reading!: () => void;
+	const started = new Promise<void>((resolve) => reading = resolve);
+	let release!: () => void;
+	const released = new Promise<null>((resolve) => release = () => resolve(null));
+	const channel: Channel = {
+		read() {
+			reading();
+			return released;
+		},
+		write: () => Promise.resolve(),
+		close: release,
+	};
+	const dial = Session.establishDialedLocator(host, bareLocator("tcp", "127.0.0.1:1"), channel, 5000, null);
+	const settled = dial.then(() => null, (error: unknown) => error);
+	try {
+		await started;
+		const refusal = await assertRejects(() => host.enliven("ocapn://127.0.0.1%3A1.tcp/s/Z3JlZXRlcg"));
+		assert(
+			refusal instanceof GlowcapError && refusal.code === WOULD_BLOCK,
+			"enliven over a handshaking peer was not refused as would-block",
+		);
+	} finally {
+		channel.close();
+		await settled;
+		await host.close();
+	}
+});

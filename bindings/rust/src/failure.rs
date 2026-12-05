@@ -64,8 +64,7 @@ pub struct AbortInfo {
 ///
 /// It is `#[non_exhaustive]` because the ABI may name a new family later; match
 /// with a `_` (or [`Other`](ErrorKind::Other)) arm. [`Other`](ErrorKind::Other)
-/// also carries any code with no named family (for example an internally-handled
-/// would-block that surfaced as an error).
+/// also carries any code with no named family.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -99,6 +98,9 @@ pub enum ErrorKind {
 	Broken,
 	/// A named lookup found nothing (`GLOWCAP_ERR_NOT_FOUND`).
 	NotFound,
+	/// The call would have had to wait (`GLOWCAP_ERR_WOULD_BLOCK`). Nothing was
+	/// committed, so retry after progress.
+	WouldBlock,
 	/// A caller-provided output buffer was too small
 	/// (`GLOWCAP_ERR_BUFFER_TOO_SMALL`).
 	BufferTooSmall,
@@ -177,6 +179,7 @@ impl Error {
 			ErrorKind::UnsupportedValue => "UnsupportedValue",
 			ErrorKind::Broken => "Broken",
 			ErrorKind::NotFound => "NotFound",
+			ErrorKind::WouldBlock => "WouldBlock",
 			ErrorKind::BufferTooSmall => "BufferTooSmall",
 			ErrorKind::TimedOut => "TimedOut",
 			ErrorKind::Other(_) => "Other",
@@ -206,6 +209,7 @@ impl Error {
 			sys::ERR_UNSUPPORTED_VALUE => ErrorKind::UnsupportedValue,
 			sys::ERR_BROKEN => ErrorKind::Broken,
 			sys::ERR_NOT_FOUND => ErrorKind::NotFound,
+			sys::WOULD_BLOCK => ErrorKind::WouldBlock,
 			sys::ERR_BUFFER_TOO_SMALL => ErrorKind::BufferTooSmall,
 			sys::ERR_TIMEOUT => ErrorKind::TimedOut,
 			other => ErrorKind::Other(other),

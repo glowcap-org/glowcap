@@ -46,6 +46,9 @@ pub enum DialOrigin {
 
 impl DialOrigin {
 	/// Admit the opened channel under the operation that requested it.
+	///
+	/// A connector answering a DIAL action calls this on its origin. An
+	/// explicit dial opened outside a connector uses [`Session::dial_channel`].
 	pub async fn dial_channel(
 		&self,
 		host: &Host,

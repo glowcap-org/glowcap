@@ -562,3 +562,39 @@ async fn a_pipe_smaller_than_a_frame_carries_both_directions_at_once() {
 		})
 		.await;
 }
+
+/// `Host::enliven`, `enliven_for_version` and `fetch_at` call C verbs that
+/// refuse while the peer's explicit handshake is in flight and mint no vow.
+#[tokio::test]
+async fn host_verbs_refuse_with_would_block_while_the_peer_handshakes() {
+	LocalSet::new()
+		.run_until(async {
+			let host = Host::new_host();
+			let locator = crate::Locator::bare(crate::abi_constants::TRANSPORT_TCP, "127.0.0.1:1");
+			let channel = crate::Channel::stream(FlushStream::pending(Rc::new(Cell::new(false))));
+			let mut opening = Box::pin(Session::dial_channel(&host, &locator, channel, None, None));
+			std::future::poll_fn(|cx| {
+				assert!(std::future::Future::poll(opening.as_mut(), cx).is_pending());
+				std::task::Poll::Ready(())
+			})
+			.await;
+			assert_eq!(host.shared().vow_row_count(), 0);
+			let sturdyref = "ocapn://127.0.0.1%3A1.tcp/s/Z3JlZXRlcg";
+			let refusals = [
+				host.enliven(sturdyref).await,
+				host.enliven_for_version(sturdyref, crate::CaptpVersion::V1_0).await,
+				host.fetch_at(&locator, "greeter").await,
+			];
+			for refusal in refusals {
+				let refusal = refusal.expect_err("a handshaking peer must refuse the Host verb");
+				assert_eq!(refusal.kind(), ErrorKind::WouldBlock, "{refusal}");
+			}
+			assert_eq!(host.shared().vow_row_count(), 0, "a refused Host verb kept a vow");
+			drop(opening);
+			tokio::time::timeout(Duration::from_secs(1), host.close(crate::PendingWork::Cancel))
+				.await
+				.expect("the refused enliven kept the Host alive")
+				.unwrap();
+		})
+		.await;
+}
