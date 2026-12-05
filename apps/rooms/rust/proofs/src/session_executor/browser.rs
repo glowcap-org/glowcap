@@ -48,6 +48,7 @@ const SCENARIOS: &[Scenario] = &[
 	scenario!(3, live_hosting::run),
 	scenario!(3, live_following::run),
 	scenario!(3, live_calling::run),
+	scenario!(3, live_settles::run),
 	scenario!(3, signaling::run),
 	scenario!(3, archive_readers::run),
 	scenario!(3, room_identity::run),

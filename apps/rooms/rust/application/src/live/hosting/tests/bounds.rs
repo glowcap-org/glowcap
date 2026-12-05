@@ -82,7 +82,8 @@ fn a_session_hosts_a_bounded_count_of_everything() {
 		opened[5],
 		follow(&[]).share,
 		None,
-		|_, _| Err("no name"),
+		|_| Err("no name"),
+		|_, _| {},
 		&mut out,
 	);
 	assert_eq!(unlinked, Ok(Err("no name")));
@@ -171,7 +172,7 @@ fn a_session_and_each_share_admit_a_bounded_count_of_follows() {
 	let spare = reaches.split_off(MAX_FOLLOWS.div_ceil(MAX_SHARE_FOLLOWS))[0];
 	let mut out = Out::default();
 	let mut follow = |table: &mut Table, reach: Reach, inbox: u32| {
-		let followed = table.follow(reach, Depth::Brief, || inbox, &mut out);
+		let followed = table.follow(reach, Depth::Brief, |_| false, || inbox, &mut out);
 		followed.map(|_| ())
 	};
 	// One share holds a bounded count whoever follows through it, while
@@ -232,4 +233,86 @@ fn open_descendants_cannot_push_residency_past_the_object_limit() {
 	assert_eq!(table.child(roots[0], Held(1)), Some(child));
 	assert_eq!(table.objects.len(), MAX_RESIDENT - MAX_DEPTH + 2);
 	assert!(roots.iter().all(|id| table.kind(*id).is_some()));
+}
+
+#[test]
+fn a_call_no_one_settles_is_refused_once_no_caller_waits() {
+	let (mut table, process, object, operating) = hosted();
+	following(&mut table, link(operating, object), 1).unwrap();
+	let called = stop(&mut table, operating, object, 7).unwrap();
+	assert_eq!(table.next_expiry(), Some(MAX_CALL_MS));
+	assert_eq!(table.calls(process, MAX_CALLS).unwrap().len(), 1);
+	let mut out = Out::default();
+	table.expire(MAX_CALL_MS - 1, &mut out);
+	assert!(out.is_empty());
+	table.expire(MAX_CALL_MS, &mut out);
+	assert_eq!(ended(&out), (&[][..], &[][..], &[(7, Refusal::Unsettled)][..]));
+	assert_eq!(table.settle(process, called, Ok(b"")).err(), Some(Refusal::Call));
+	assert_eq!(table.next_expiry(), None);
+}
+
+#[test]
+fn one_connection_holds_a_bounded_part_of_a_share() {
+	let (mut table, _, object, operating) = hosted();
+	let reach = link(operating, object);
+	let mut out = Out::default();
+	let first = |held: &u32| *held / 10_000 == 1;
+	for i in 0..MAX_CONNECTION_FOLLOWS {
+		let inbox = 10_000 + u32::try_from(i).unwrap();
+		table.follow(reach, Depth::Brief, first, || inbox, &mut out).unwrap();
+	}
+	let again = table.follow(reach, Depth::Brief, first, || 19_999, &mut out);
+	assert_eq!(again.err(), Some(Refusal::Full), "one connection holds no more");
+	let second = |held: &u32| *held / 10_000 == 2;
+	assert!(table.follow(reach, Depth::Brief, second, || 20_000, &mut out).is_ok());
+}
+
+#[test]
+fn a_process_that_keeps_more_pays_for_its_own_room() {
+	let mut table: Table = Hosting::new(KINDS.to_vec());
+	let steady = attached(&mut table, 1);
+	let kept = open(&mut table, steady, None);
+	let share = share_of(&mut table, steady, kept, &[]).unwrap();
+	end(&mut table, steady, kept, 0);
+	following(&mut table, link(share, kept), 30).unwrap();
+	let busy = attached(&mut table, 2);
+	for at in 1..=(2 * MAX_KEPT) as u64 {
+		let id = open(&mut table, busy, None);
+		let out = end(&mut table, busy, id, at);
+		assert!(out.dropped.is_empty(), "a follower of another process was let go");
+	}
+	assert_eq!(table.kind(kept), Some("terminal"));
+	assert!(table.objects.len() <= MAX_RESIDENT);
+}
+
+#[test]
+fn room_to_open_comes_from_the_process_that_keeps_the_most() {
+	let mut table: Table = Hosting::new(KINDS.to_vec());
+	let steady = attached(&mut table, 1);
+	let kept = open(&mut table, steady, None);
+	let share = share_of(&mut table, steady, kept, &[]).unwrap();
+	end(&mut table, steady, kept, 0);
+	following(&mut table, link(share, kept), 30).unwrap();
+	let busy = attached(&mut table, 2);
+	let oldest = open(&mut table, busy, None);
+	end(&mut table, busy, oldest, 1);
+	for at in 2..MAX_KEPT as u64 {
+		let id = open(&mut table, busy, None);
+		end(&mut table, busy, id, at);
+	}
+	// Closed parents of open objects are kept too, so the table fills
+	// while fewer than `MAX_OPEN` are open.
+	while table.objects.len() < MAX_RESIDENT {
+		let parent = open(&mut table, busy, None);
+		open(&mut table, busy, Some((parent, Held(0))));
+		end(&mut table, busy, parent, MAX_KEPT as u64);
+	}
+	assert!(table.open_count() < MAX_OPEN);
+	let mut out = Out::default();
+	table
+		.open(steady, "terminal", &state(), None, MAX_KEPT as u64, &mut out)
+		.unwrap();
+	assert!(out.dropped.is_empty(), "a follower of another process was let go");
+	assert_eq!((table.kind(kept), table.kind(oldest)), (Some("terminal"), None));
+	assert_eq!(table.objects.len(), MAX_RESIDENT);
 }

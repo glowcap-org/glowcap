@@ -47,6 +47,7 @@ fn shown_entry(entry: &Entry, follow: &Follow) -> Entry {
 impl Live for Transcript {
 	const KIND: &'static str = KIND;
 	const MAX_SENT_BYTES: usize = super::sent::MAX_SENT_BYTES;
+	const MAX_CHANGE_BYTES: usize = super::sent::MAX_CHANGE_BYTES;
 	type Change = Change;
 	type Refusal = Refusal;
 

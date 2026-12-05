@@ -84,29 +84,34 @@ pub trait Hosted {
 
 struct Object<S: Live>(Source<S>);
 
-/// Read a value in a kind's encoding, bounded as one send of it is.
-fn read<S: Live, T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Refused> {
-	if bytes.len() > S::MAX_SENT_BYTES {
+/// Read a value in a kind's encoding, refused past `most` bytes before it
+/// is parsed.
+fn read<T: DeserializeOwned>(bytes: &[u8], most: usize) -> Result<T, Refused> {
+	if bytes.len() > most {
 		return Err(Refused::Value);
 	}
 	serde_json::from_slice(bytes).map_err(|_| Refused::Value)
 }
 
 /// Write a value in a kind's encoding, as `read` takes it.
-fn written<S: Live, T: Serialize>(value: &T) -> Result<Vec<u8>, Refused> {
+fn written<T: Serialize>(value: &T, most: usize) -> Result<Vec<u8>, Refused> {
 	let bytes = serde_json::to_vec(value).map_err(|_| Refused::Value)?;
-	if bytes.len() > S::MAX_SENT_BYTES {
+	if bytes.len() > most {
 		return Err(Refused::Value);
 	}
 	Ok(bytes)
 }
 /// A state as its process opens an object from it.
 pub fn state<S: Live>(state: &S) -> Result<Vec<u8>, Refused> {
-	written::<S, S>(state)
+	written(state, S::MAX_SENT_BYTES)
 }
 /// A change as its process sends it.
 pub fn change<S: Live>(change: &S::Change) -> Result<Vec<u8>, Refused> {
-	written::<S, S::Change>(change)
+	written(change, S::MAX_CHANGE_BYTES)
+}
+/// A change as a session reads it from its process.
+pub fn read_change<S: Live>(bytes: &[u8]) -> Result<S::Change, Refused> {
+	read(bytes, S::MAX_CHANGE_BYTES)
 }
 
 impl<S: Live> Object<S> {
@@ -162,7 +167,7 @@ impl<S: Live> Hosted for Object<S> {
 		self.0.state().shown_reference(shown, number)
 	}
 	fn change(&mut self, change: &[u8], out: &mut Sends) -> Result<bool, Refused> {
-		let change = read::<S, S::Change>(change)?;
+		let change = read_change::<S>(change)?;
 		self.apply(change, out)
 	}
 	fn lose(&mut self, out: &mut Sends) -> Result<bool, Refused> {
@@ -195,7 +200,7 @@ pub type Opened = Result<Box<dyn Hosted>, Refused>;
 
 /// Open an object of one kind from a state in its encoding.
 pub(super) fn open<S: Live + 'static>(state: &[u8]) -> Opened {
-	let state = read::<S, S>(state)?;
+	let state = read::<S>(state, S::MAX_SENT_BYTES)?;
 	let source = Source::new(state).map_err(|refusal| Refused::Kind(alloc::format!("{refusal}")))?;
 	Ok(Box::new(Object(source)))
 }

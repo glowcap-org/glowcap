@@ -55,7 +55,7 @@ mod tests;
 pub use answers::{Access, Delivery, Effects, Reach, Refusal};
 use bindings::Bindings;
 use calls::Calls;
-pub use calls::{Call, MAX_CALL_BYTES, MAX_CALLS};
+pub use calls::{Call, MAX_CALL_BYTES, MAX_CALL_MS, MAX_CALLS};
 pub use lifetime::ShareLifetime;
 
 /// The most places one session gives processes, one under an access.
@@ -77,6 +77,10 @@ pub const MAX_FOLLOWS: usize = 1024;
 /// however many connections. A session is full when as many shares as one
 /// object may have are each followed that far.
 pub const MAX_SHARE_FOLLOWS: usize = MAX_FOLLOWS / MAX_SHARES;
+/// The most follows one connection holds, as many as one session follows
+/// for all its views. A session that follows within its own bound never
+/// meets it.
+pub const MAX_CONNECTION_FOLLOWS: usize = crate::live::following::MAX_FOLLOWS;
 /// How deep objects open under one another, the first counted.
 pub const MAX_DEPTH: usize = 8;
 /// The most references one share keeps for one object. Reaching it forgets
@@ -298,6 +302,10 @@ impl<H: Handles> Hosting<H> {
 			Phase::Attached(now) => Some(now),
 			Phase::Placed | Phase::Gone => None,
 		}
+	}
+	/// The link a share is reached by.
+	pub fn link_of(&self, share: ShareId) -> Option<&H::Link> {
+		self.shares.get(&share).map(|shared| &shared.link)
 	}
 	/// The place `is` picks, of those whose process is not gone.
 	pub fn which(&self, is: impl Fn(&H::Process) -> bool) -> Option<(ProcessId, &H::Process)> {

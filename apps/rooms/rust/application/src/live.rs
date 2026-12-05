@@ -41,7 +41,8 @@ pub use wire::Sent;
 /// Replay: a copy that takes a snapshot and every later step equals what its
 /// follow shows of the source. Projection: showing a state and applying a
 /// shown change equals applying the change and showing the result. Bounds: no
-/// accepted change takes a state past what `Live::check` accepts.
+/// accepted change takes a state past what `Live::check` accepts, or passes
+/// `Live::MAX_CHANGE_BYTES` itself.
 ///
 /// The kind's types are also its encoding: a state and a change travel as
 /// they serialize, and `laws::hold` reads back every send it makes.
@@ -52,6 +53,10 @@ pub trait Live: Clone + PartialEq + core::fmt::Debug + Serialize + DeserializeOw
 	/// The most bytes one send of this kind takes, which a state within its
 	/// bounds never passes. A reader holds no more of a send than this.
 	const MAX_SENT_BYTES: usize;
+	/// The most bytes one change of this kind takes as its process sends
+	/// it, which a change within its bounds never passes. A session reads no
+	/// more of a change than this.
+	const MAX_CHANGE_BYTES: usize;
 	type Refusal: core::fmt::Debug + core::fmt::Display;
 
 	/// Whether this state is one the kind accepts: its shape and its bounds.

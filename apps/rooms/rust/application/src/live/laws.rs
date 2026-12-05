@@ -4,6 +4,7 @@
 //! changes, valid or not, and stops at the first thing a law forbids.
 use super::{
 	Controls, Copied, Depth, Detail, Follow, Live, Sent, Share, Snapshot, Source, Step,
+	hosted::{self, Refused},
 	wire::{Assembly, Invalid, Received, pages},
 };
 use alloc::{vec, vec::Vec};
@@ -75,8 +76,9 @@ pub fn read<S: Live, R: Clone>(bytes: &[u8], beside: &[R]) -> Result<Received<S,
 ///
 /// After every change each copy equals what its follow shows of the source,
 /// which is the projection law, and it got there only by a snapshot and
-/// steps, which is the replay law. Every state passes its kind's check, which
-/// is the bounds law. A refused change leaves the source as it was and sends
+/// steps, which is the replay law. Every state passes its kind's check, and
+/// every accepted change fits its kind's change bound, which is the bounds
+/// law. A refused change leaves the source as it was and sends
 /// nothing. Every snapshot and step a copy takes went through the kind's
 /// encoding first, so a copy holds what a reader of the bytes would. At the
 /// end the object loses its producer and must close.
@@ -116,6 +118,9 @@ pub fn hold<S: Live>(initial: S, follows: &[Follow], changes: impl IntoIterator<
 		tally.room += source.revision() - before.1 - 1;
 		if let Err(refusal) = source.state().check() {
 			panic!("an accepted change broke the kind's bounds ({refusal:?}): {offered:?}");
+		}
+		if let Err(refused) = hosted::change::<S>(&offered) {
+			panic!("an accepted change passed its kind's change bound ({refused}): {offered:?}");
 		}
 		for delivery in deliveries.drain(..) {
 			let Sent::Step(step) = travel(Sent::<S>::Step(delivery.step)) else {
@@ -160,6 +165,20 @@ pub fn hold<S: Live>(initial: S, follows: &[Follow], changes: impl IntoIterator<
 		}));
 	}
 	tally
+}
+
+/// Hold a kind's change bound to `widest`, the widest change it accepts. A
+/// process writes it within the bound, a session reads it back whole padded
+/// to the bound, and one byte past the bound is refused before it is read.
+pub fn change_bound<S: Live>(widest: &S::Change) {
+	let mut bytes = match hosted::change::<S>(widest) {
+		Ok(bytes) => bytes,
+		Err(refused) => panic!("the widest change passed its kind's bound ({refused}): {widest:?}"),
+	};
+	bytes.resize(S::MAX_CHANGE_BYTES, b' ');
+	assert_eq!(hosted::read_change::<S>(&bytes).as_ref(), Ok(widest));
+	bytes.push(b' ');
+	assert_eq!(hosted::read_change::<S>(&bytes).err(), Some(Refused::Value));
 }
 
 /// Hold a copy to its kind's bounds against a host that sends anything.
