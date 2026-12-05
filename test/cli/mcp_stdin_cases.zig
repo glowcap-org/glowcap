@@ -1,6 +1,7 @@
 //! The MCP server's stdin reader and its serve loop: whole lines, a refused
-//! oversized line, a stop that ends a wait on a client that says nothing, a
-//! long call that keeps its session, and `glowcap mcp` exiting on idle.
+//! oversized line, a wait that ends on its deadline, on input, or on a stop
+//! signal, a long call that keeps its session, and `glowcap mcp` exiting on
+//! idle.
 const std = @import("std");
 const cli = @import("cli");
 const wait = @import("support_wait");
@@ -23,6 +24,18 @@ fn send(fd: std.posix.fd_t, bytes: []const u8) !void {
     if (std.os.linux.write(fd, bytes.ptr, bytes.len) != bytes.len) return error.ShortWrite;
 }
 
+fn expectLine(want: []const u8, got: cli.mcp_stdin_lines.Next) !void {
+    const line = switch (got) {
+        .line => |line| line,
+        else => {
+            std.debug.print("want a line, got {t}\n", .{got});
+            return error.TestExpectedLine;
+        },
+    };
+    defer gpa.free(line);
+    try std.testing.expectEqualStrings(want, line);
+}
+
 test "lines arrive whole, blank lines are skipped, and an oversized one is refused" {
     const fds = try pipe();
     defer close(fds[0]);
@@ -34,29 +47,60 @@ test "lines arrive whole, blank lines are skipped, and an oversized one is refus
     try send(fds[1], ":2}\n");
     close(fds[1]);
 
-    const first = (try lines.next(gpa)).?;
-    defer gpa.free(first);
-    try std.testing.expectEqualStrings("{\"a\":1}", first);
-    try std.testing.expectError(error.MessageTooLong, lines.next(gpa));
-    const second = (try lines.next(gpa)).?;
-    defer gpa.free(second);
-    try std.testing.expectEqualStrings("{\"b\":2}", second);
-    try std.testing.expect(try lines.next(gpa) == null);
+    try expectLine("{\"a\":1}", try lines.next(gpa, null));
+    try std.testing.expectError(error.MessageTooLong, lines.next(gpa, null));
+    try expectLine("{\"b\":2}", try lines.next(gpa, null));
+    try std.testing.expect(try lines.next(gpa, null) == .end);
 }
 
-const Stopper = struct {
-    fn run(io: std.Io) void {
-        // tolerant: a refused sleep only stops sooner.
-        std.Io.sleep(io, .fromMilliseconds(100), .awake) catch {};
-        cli.signals.requestStop();
-    }
-};
-
-test "a stop ends the wait on a client that holds stdin open and says nothing" {
+test "a wait on a silent client ends when its deadline passes" {
     var runtime: Runtime = undefined;
     runtime.init(gpa);
     defer runtime.deinit();
     const io = runtime.io();
+    cli.signals.resetForTest();
+
+    const fds = try pipe();
+    defer close(fds[0]);
+    defer close(fds[1]);
+    var buf: [64]u8 = undefined;
+    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+
+    const bound = wait.deadlineAfter(io, wait.default_deadline_ms);
+    const start = cli.clock.nowMs();
+    try std.testing.expect(try lines.next(gpa, start + 100) == .deadline);
+    try std.testing.expect(cli.clock.nowMs() - start >= 100);
+    try std.testing.expect(!wait.expired(io, bound));
+}
+
+test "a line that arrives before the deadline is returned" {
+    cli.signals.resetForTest();
+    const fds = try pipe();
+    defer close(fds[0]);
+    defer close(fds[1]);
+    var buf: [64]u8 = undefined;
+    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+
+    try send(fds[1], "{\"id\":1}\n");
+    try expectLine("{\"id\":1}", try lines.next(gpa, cli.clock.nowMs() + wait.default_deadline_ms));
+}
+
+/// Deliver SIGTERM to the thread `tid` after a pause, the way a stop reaches
+/// a server waiting on its client.
+const Terminator = struct {
+    fn run(io: std.Io, tid: std.os.linux.pid_t) void {
+        // tolerant: a refused sleep only signals sooner.
+        std.Io.sleep(io, .fromMilliseconds(100), .awake) catch {};
+        _ = std.os.linux.tgkill(std.os.linux.getpid(), tid, .TERM);
+    }
+};
+
+test "a stop signal ends the wait on a client that holds stdin open and says nothing" {
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    cli.signals.install();
     cli.signals.resetForTest();
     defer cli.signals.resetForTest();
 
@@ -66,11 +110,12 @@ test "a stop ends the wait on a client that holds stdin open and says nothing" {
     var buf: [64]u8 = undefined;
     var lines: Lines = .{ .fd = fds[0], .buf = &buf };
 
-    const deadline = wait.deadlineAfter(io, wait.default_deadline_ms);
-    var stopper = try io.concurrent(Stopper.run, .{io});
-    defer stopper.await(io);
-    try std.testing.expect(try lines.next(gpa) == null);
-    try std.testing.expect(!wait.expired(io, deadline));
+    // The deadline only bounds a lost signal: the stop must end the wait first.
+    const bound = wait.deadlineAfter(io, wait.default_deadline_ms);
+    var terminator = try io.concurrent(Terminator.run, .{ io, std.os.linux.gettid() });
+    defer terminator.await(io);
+    try std.testing.expect(try lines.next(gpa, cli.clock.nowMs() + wait.default_deadline_ms) == .stopped);
+    try std.testing.expect(!wait.expired(io, bound));
 }
 
 /// An answer that takes three idle bounds, the shape of a long tool call.

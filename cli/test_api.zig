@@ -5,6 +5,7 @@ pub const argv = @import("argv.zig");
 pub const ctx = @import("ctx.zig");
 pub const ocapn = @import("ocapn/mod.zig");
 pub const signals = @import("operability/signals.zig");
+pub const clock = @import("operability/clock.zig");
 pub const state_lock = @import("operability/state_lock.zig");
 pub const xdg = @import("operability/xdg.zig");
 pub const installation = @import("operability/installation.zig");

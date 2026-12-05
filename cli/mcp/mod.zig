@@ -290,67 +290,32 @@ fn writeError(io: std.Io, gpa: std.mem.Allocator, id_json: []const u8, code: i32
 
 /// Default MCP idle (no message) and max session lifetimes. Zero disables a cap.
 /// Millisecond spans share `clock.nowMs`'s `i64` so every comparison in
-/// `CapsWatch` is plain signed arithmetic against one clock type.
+/// `Limits` is plain signed arithmetic against one clock type.
 pub const default_idle_ms: i64 = 30 * 60 * 1000;
 pub const default_max_session_ms: i64 = 8 * 60 * 60 * 1000;
 
-/// The two caps that end a session. Zero disables a cap.
+/// The two caps that end a session. Zero disables a cap. They are checked
+/// between messages, so a tool call in flight ends by its own deadline.
 pub const Limits = struct {
     idle_ms: i64 = default_idle_ms,
     max_session_ms: i64 = default_max_session_ms,
-};
 
-/// When the session last did something, and whether it is answering a
-/// request now. The serve loop writes both and the cap watch reads them, so
-/// time inside a call never counts as idle.
-const Activity = struct {
-    last_ms: std.atomic.Value(i64),
-    answering: std.atomic.Value(bool) = .init(false),
-
-    fn arrived(self: *Activity) void {
-        self.answering.store(true, .release);
-        self.last_ms.store(clock.nowMs(), .release);
+    /// The instant the wait for the next message must end: the earlier of the
+    /// idle cap from the last answer and the session cap from the start, or
+    /// null when both are off.
+    fn deadline(self: Limits, started_ms: i64, last_answer_ms: i64) ?i64 {
+        const idle: ?i64 = if (self.idle_ms != 0) last_answer_ms +| self.idle_ms else null;
+        const session: ?i64 = if (self.max_session_ms != 0) started_ms +| self.max_session_ms else null;
+        const first = idle orelse return session;
+        return @min(first, session orelse first);
     }
 
-    fn answered(self: *Activity) void {
-        self.last_ms.store(clock.nowMs(), .release);
-        self.answering.store(false, .release);
-    }
-
-    /// Whether `idle_ms` has passed at `now` since the last answer, with no
-    /// request in hand.
-    fn idleAt(self: *const Activity, now: i64, idle_ms: i64) bool {
-        if (self.answering.load(.acquire)) return false;
-        // The serve loop may stamp a reading newer than `now` between the
-        // watch's loads. The signed difference goes negative then, which
-        // reads as fresh activity, not idleness.
-        return now - self.last_ms.load(.acquire) >= idle_ms;
-    }
-};
-
-/// Requests a stop when a cap is reached. The stdin reader sees the stop
-/// within one poll, so this closes nothing the reader holds.
-const CapsWatch = struct {
-    io: std.Io,
-    activity: *const Activity,
-    started_ms: i64,
-    limits: Limits,
-
-    pub fn run(self: *CapsWatch) void {
-        while (!signals.stopRequested()) {
-            const now = clock.nowMs();
-            if (self.limits.max_session_ms != 0 and now - self.started_ms >= self.limits.max_session_ms) {
-                log.info(self.io, "mcp max session reached, draining", .{});
-                signals.requestStop();
-                return;
-            }
-            if (self.limits.idle_ms != 0 and self.activity.idleAt(now, self.limits.idle_ms)) {
-                log.info(self.io, "mcp idle timeout, draining", .{});
-                signals.requestStop();
-                return;
-            }
-            // tolerant: a refused sleep is this task's cancel request. Nothing is lost: the watch ends as it does on a stop.
-            std.Io.sleep(self.io, std.Io.Duration.fromMilliseconds(100), .real) catch return;
+    /// Say which cap ended the session at `now`.
+    fn sayFired(self: Limits, io: std.Io, started_ms: i64, now: i64) void {
+        if (self.max_session_ms != 0 and now - started_ms >= self.max_session_ms) {
+            log.info(io, "mcp max session reached, draining", .{});
+        } else {
+            log.info(io, "mcp idle timeout, draining", .{});
         }
     }
 };
@@ -403,41 +368,37 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
 }
 
 /// Answer each message from `lines` with `answerer.answer(ctx, body)` until
-/// the input ends, a stop signal arrives, or a cap fires, then return with
-/// the cap watch joined. A stop ends the loop at once, so requests already
-/// buffered are not answered then.
+/// the input ends, a stop signal arrives, or a cap fires. The caps are read
+/// before each wait, so the idle cap counts from the last answer written and
+/// never includes time inside a call. A stop or the session cap ends the loop
+/// without reading further, so requests already buffered are not answered then.
 pub fn serveLines(ctx: *Ctx, lines: *stdin_lines.Lines, limits: Limits, answerer: anytype) !void {
     signals.install();
-    var activity: Activity = .{ .last_ms = .init(clock.nowMs()) };
-    var caps = CapsWatch{
-        .io = ctx.io,
-        .activity = &activity,
-        .started_ms = activity.last_ms.load(.unordered),
-        .limits = limits,
-    };
-    var caps_future = try ctx.io.concurrent(CapsWatch.run, .{&caps});
-    defer {
-        signals.requestStop();
-        caps_future.await(ctx.io);
-    }
-
+    const started_ms = clock.nowMs();
+    var last_answer_ms = started_ms;
     while (!signals.stopRequested()) {
-        const body = lines.next(ctx.gpa) catch |err| {
-            if (signals.stopRequested()) break;
-            if (err == error.MessageTooLong) {
+        const deadline = limits.deadline(started_ms, last_answer_ms);
+        if (deadline) |at| if (clock.nowMs() >= at) return limits.sayFired(ctx.io, started_ms, clock.nowMs());
+        const next = lines.next(ctx.gpa, deadline) catch |err| switch (err) {
+            error.MessageTooLong => {
                 // Refuse the one message, keep the session. The id is
                 // unknowable here because the line was never parsed, and
                 // JSON-RPC 2.0 says to answer with a null id in exactly that
                 // case.
                 try writeError(ctx.io, ctx.gpa, "null", -32600, "request exceeds the maximum message size");
+                last_answer_ms = clock.nowMs();
                 continue;
-            }
-            return err;
-        } orelse break;
+            },
+            else => return err,
+        };
+        const body = switch (next) {
+            .line => |line| line,
+            .end, .stopped => return,
+            .deadline => return limits.sayFired(ctx.io, started_ms, clock.nowMs()),
+        };
         defer ctx.gpa.free(body);
-        activity.arrived();
-        defer activity.answered();
         try answerer.answer(ctx, body);
+        last_answer_ms = clock.nowMs();
     }
 }
 
