@@ -204,8 +204,14 @@ fn a_copy_keeps_its_bounds_whatever_its_host_sends() {
 
 #[test]
 fn a_terminal_at_every_bound_fits_one_send() {
+	// The widest checkpoint output can start in: a sequence behind a marker
+	// with every number it keeps at its bound, each joined to the one
+	// before it.
+	let mut prefix = Parser::default();
+	let number = alloc::format!("{}:", parse::MAX_PARAM);
+	prefix.discard(alloc::format!("\x1b[?{}", number.repeat(parse::MAX_PARAMS)).as_bytes());
 	let widest = Tty {
-		prefix: Parser::default(),
+		prefix,
 		title: "\"".repeat(MAX_TITLE_BYTES),
 		command: "\"".repeat(MAX_COMMAND_BYTES),
 		size: size(MAX_COLUMNS, MAX_ROWS),
