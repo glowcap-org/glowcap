@@ -6,8 +6,9 @@
 # launchers, the checkout configuration, and the checks cannot drift into
 # three slightly different ideas of a legal name.
 
-# Shared worktree-name grammar: lowercase letters and digits, starts with a
-# letter, at most 12 characters. The .env reader and enter.sh both use this.
+# Shared worktree-name grammar: lowercase letters, digits, and interior
+# hyphens (Docker carries them in every name built from this one), starts with
+# a letter, ends with a letter or digit, at most 12 characters. The .env reader and enter.sh both use this.
 glowcap_devcontainer_validate_worktree_name() {
     local LC_ALL=C value="$1"
     local what="${2:-GLOWCAP_WORKTREE}"
@@ -19,8 +20,15 @@ glowcap_devcontainer_validate_worktree_name() {
             ;;
     esac
     case "${value}" in
-        *[!a-z0-9]* )
-            echo "devcontainer: ${what} may contain only lowercase letters and digits" >&2
+        *[!a-z0-9-]* )
+            echo "devcontainer: ${what} may contain only lowercase letters, digits, and hyphens" >&2
+            return 1
+            ;;
+    esac
+    case "${value}" in
+        *[a-z0-9] ) ;;
+        *)
+            echo "devcontainer: ${what} must end with a lowercase letter or digit" >&2
             return 1
             ;;
     esac

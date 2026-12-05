@@ -150,8 +150,8 @@ remove the file, and run the command again.
 
 Opening the checkout above creates `glowcap-dev-tree1`, though its branch is
 `failure-sweep`. Startup refuses a linked-worktree directory whose name does
-not match. Names start with a letter, use lowercase letters and digits, and
-are at most 12 characters. They are host-global Docker names, so two clones
+not match. Names start with a letter, use lowercase letters, digits, and
+hyphens, end with a letter or digit, and are at most 12 characters. They are host-global Docker names, so two clones
 can run together only when their worktree names differ, and startup refuses a
 duplicate container name.
 

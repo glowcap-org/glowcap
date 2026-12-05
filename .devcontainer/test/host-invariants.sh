@@ -104,6 +104,18 @@ if glowcap_devcontainer_validate_session_designator abcdefghijklmnopqrstuvwxy >/
     exit 1
 fi
 
+# Docker carries a hyphen in container, image, volume, and network names, so a
+# worktree directory such as strike-core is a legal name.
+glowcap_devcontainer_validate_worktree_name strike-core
+glowcap_devcontainer_validate_worktree_name a-b-c
+[[ "$(glowcap_devcontainer_tmux_session_name strike-core)" == glowcap-dev-strike-core ]]
+for invalid_worktree in Strike strike_core strike.core -core strike- 1core abcdefghijklm; do
+    if glowcap_devcontainer_validate_worktree_name "${invalid_worktree}" >/dev/null 2>&1; then
+        echo "test/host-invariants: accepted invalid worktree name: ${invalid_worktree}" >&2
+        exit 1
+    fi
+done
+
 expect_launcher_error enter.sh "mutually exclusive" --rebuild --no-cache
 expect_launcher_error enter.sh "--session requires a designator" --session
 expect_launcher_error enter.sh "--session requires a designator" --session=
@@ -115,7 +127,7 @@ expect_launcher_error enter-grid.sh "--session requires a designator" --session
 expect_launcher_error enter-grid.sh "specify --session at most once" --session review --session other
 expect_launcher_error enter-grid.sh "must start with a lowercase letter" --session Review
 expect_launcher_error enter-grid.sh "listed more than once" main tree1 main
-expect_launcher_error enter-grid.sh "may contain only lowercase letters and digits" "tree_1"
+expect_launcher_error enter-grid.sh "may contain only lowercase letters, digits, and hyphens" "tree_1"
 expect_launcher_error enter.sh "--cc and --no-cc are mutually exclusive" --cc --no-cc
 expect_launcher_error enter-grid.sh "--cc and --no-cc are mutually exclusive" --no-cc --cc
 
