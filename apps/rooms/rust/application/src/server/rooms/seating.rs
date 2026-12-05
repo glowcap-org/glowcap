@@ -29,10 +29,11 @@ pub struct Subscribed<C, R> {
 impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Seat `connection` in the room `entrance` names. `seat` and `subject_facet` are
 	/// the adapter's freshly minted tokens for this membership. A refusal
-	/// gives them back with the inbox. `same_claimant` says whether two
-	/// connections are one proved peer.
+	/// gives them back with the inbox. `claimant` names the durable identity
+	/// a connection proved, if it proved one: two connections that proved the
+	/// same one are one peer.
 	#[allow(clippy::too_many_arguments)]
-	pub fn subscribe(
+	pub fn subscribe<'a>(
 		&mut self,
 		connection: C,
 		entrance: &Entrance,
@@ -42,7 +43,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		seat: R,
 		subject_facet: Option<R>,
 		directory: &mut Directory<C, R>,
-		same_claimant: impl Fn(C, C) -> bool,
+		claimant: impl Fn(C) -> Option<&'a str>,
 		authority: &Authority,
 		fresh: Option<Fresh>,
 	) -> Result<Subscribed<C, R>, Refused<R>> {
@@ -107,7 +108,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			seat,
 			subject_facet,
 			directory,
-			same_claimant,
+			claimant,
+			authority,
 		) {
 			Ok(subscribed) => Ok(subscribed),
 			Err(refused) => {
@@ -120,7 +122,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	}
 
 	#[allow(clippy::too_many_arguments)]
-	fn seat(
+	fn seat<'a>(
 		&mut self,
 		connection: C,
 		entrance: &Entrance,
@@ -130,7 +132,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		seat: R,
 		subject_facet: Option<R>,
 		directory: &mut Directory<C, R>,
-		same_claimant: impl Fn(C, C) -> bool,
+		claimant: impl Fn(C) -> Option<&'a str>,
+		authority: &Authority,
 	) -> Result<Subscribed<C, R>, Refused<R>> {
 		let mut returned = alloc::vec![inbox.clone(), seat.clone()];
 		returned.extend(subject_facet.clone());
@@ -138,6 +141,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let Some(room) = self.rooms.get(&entrance.room) else {
 			return Err(refuse(closed()));
 		};
+		let same_claimant = |a: C, b: C| a == b || claimant(a).is_some_and(|proved| claimant(b) == Some(proved));
 		// A voucher is spent only where a holder stands in the way, and once.
 		let mut entitlement: Option<bool> = None;
 		let mut entitled = |directory: &mut Directory<C, R>| -> bool {
@@ -161,7 +165,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		// The room is not the only holder of a name: someone who left this
 		// room but stayed connected still answers to theirs for direct
 		// messages, so granting it here would put one name on two people.
-		if directory.registered_by_another(connection, nick, &same_claimant) && !entitled(directory) {
+		if directory.registered_by_another(connection, nick, same_claimant) && !entitled(directory) {
 			return Err(refuse(Refusal::coded(
 				FailureCode::NickTaken,
 				format!("name \"{nick}\" is held for direct messages by a member who is still connected"),
@@ -206,7 +210,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			};
 			row.admission.admit().map_err(|reason| refuse(Refusal::plain(reason)))?;
 		}
-		let author = crate::room::author::Author::for_seat(room.entry_id.as_str(), key.0);
+		let proved = claimant(connection).map(|designator| authority.proved_peer(designator));
+		let author = crate::room::author::Author::seated(room.entry_id.as_str(), proved, nick, key.0);
 		room.members.push(Member {
 			key,
 			author,

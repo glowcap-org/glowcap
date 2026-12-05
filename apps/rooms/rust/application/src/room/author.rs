@@ -1,4 +1,4 @@
-//! A room-issued identity for a posting seat. It compares two lines in one
+//! A room-issued identity for a member's seat. It compares two lines in one
 //! room generation and carries no capability.
 use core::{fmt, num::NonZeroU8};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -13,15 +13,34 @@ pub struct Author {
 	rest: [u8; 15],
 }
 
+/// A peer the server proved, as only that server names it: a digest of the
+/// durable identity under the server's own secret. An author made from it
+/// tells no member which peer holds a seat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProvedPeer(pub(crate) [u8; 16]);
+
 impl Author {
-	/// Derive once when seating a member. A fresh room generation gives
-	/// reused seat numbers a distinct namespace.
-	pub(crate) fn for_seat(generation: &str, seat: u64) -> Self {
+	/// Derive once when seating a member. A proved peer keeps one author
+	/// under one nickname, so the seat it takes after a reload or a reconnect
+	/// still owns what its earlier seat asked. A connection that proved no
+	/// peer has nothing to carry over, so each of its seats is a new author.
+	/// A fresh room generation gives both a distinct namespace.
+	pub(crate) fn seated(generation: &str, peer: Option<ProvedPeer>, nick: &str, seat: u64) -> Self {
 		use sha2::{Digest, Sha256};
 		let mut digest = Sha256::new();
-		digest.update(b"rooms-seat-author-v1");
-		digest.update(generation.as_bytes());
-		digest.update(seat.to_be_bytes());
+		match peer {
+			Some(peer) => {
+				digest.update(b"rooms-peer-author-v1");
+				digest.update(generation.as_bytes());
+				digest.update(peer.0);
+				digest.update(super::inbox::nick_key(nick).as_bytes());
+			}
+			None => {
+				digest.update(b"rooms-seat-author-v1");
+				digest.update(generation.as_bytes());
+				digest.update(seat.to_be_bytes());
+			}
+		}
 		let mut bytes = [0; 16];
 		bytes.copy_from_slice(&digest.finalize()[..16]);
 		let [first, rest @ ..] = bytes;

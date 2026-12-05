@@ -17,8 +17,8 @@ pub(super) fn fresh(n: u32) -> entrance::Fresh {
 		private_key: RecoveryKey::from_entropy([n as u8; 16]),
 	}
 }
-pub(super) fn same(_: u32, _: u32) -> bool {
-	false
+pub(super) fn unproved(_: u32) -> Option<&'static str> {
+	None
 }
 pub(super) fn open(name: &str, policy: RoomPolicy) -> Open<'_> {
 	Open {
@@ -70,7 +70,7 @@ impl World {
 				seat,
 				Some("subject"),
 				&mut self.directory,
-				same,
+				unproved,
 				&self.authority,
 				Some(fresh(c * 100)),
 			)

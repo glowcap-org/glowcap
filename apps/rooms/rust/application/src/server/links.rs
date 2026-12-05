@@ -28,6 +28,7 @@ const STEWARD_DOMAIN: &str = "steward\0";
 const MANAGER_DOMAIN: &str = "manager\0";
 const MANAGED_ROOM_DOMAIN: &str = "managed-room\0";
 const ROOM_GENERATION_DOMAIN: &str = "room-generation\0";
+const PROVED_PEER_DOMAIN: &str = "proved-peer\0";
 
 pub use super::Refusal;
 
@@ -387,6 +388,12 @@ impl Authority {
 		let mut entropy = [0u8; ENTROPY_BYTES];
 		entropy.copy_from_slice(&digest[..ENTROPY_BYTES]);
 		entropy
+	}
+	/// This server's own name for the peer that proved `designator`. The
+	/// identity is not recoverable from the result, and no one without the
+	/// stored secret can test a guess against it.
+	pub fn proved_peer(&self, designator: &str) -> crate::room::author::ProvedPeer {
+		crate::room::author::ProvedPeer(self.entropy_for(&format!("{PROVED_PEER_DOMAIN}{designator}")))
 	}
 	/// The entropy one room's durable sturdyref is minted from. The name is
 	/// not recoverable from the result, so holding one link discloses the room

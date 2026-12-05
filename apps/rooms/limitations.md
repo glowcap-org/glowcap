@@ -50,6 +50,15 @@ No login or server account owns a shared session. Holding the session link,
 which is a secret, is what lets you attach, and each part you delegate can be
 revoked on its own.
 
+## A page the server forwards
+
+A room knows a member again when the member's connection proves the member's
+key. A session you run proves it over iroh, the default, and so does a page
+that reaches the room through a `noise-relay` listener. A page that a Rooms
+server forwards to the room's iroh or TCP listener proves none, so after a
+reload the room treats it as a new member. A turn it asked a bot still waits
+on the member who asked, and only the bot's operator can answer or stop it.
+
 ## What a shared session keeps
 
 Every view attached to a session shares its network identity and its state:

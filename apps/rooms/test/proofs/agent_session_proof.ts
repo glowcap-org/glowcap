@@ -5,29 +5,16 @@ import { liveSessionsLabel, liveThreadStatusWords } from "../../lib/text/live.ts
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";
 import { readAnnounced } from "../support/announce.ts";
-import { reapOwned, spawnOwned } from "../support/children.ts";
+import { control, startBot } from "../support/agent_bot.ts";
+import { reapOwned } from "../support/children.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { joinAs } from "../support/join.ts";
-import { ROOT, SERVER, SESSION } from "../support/paths.ts";
+import { ROOT, SERVER } from "../support/paths.ts";
 import { roomPortOf } from "../support/rooms_server.ts";
 import { startSessionPeer } from "../support/session_peer.ts";
 import { spawnWeb, webPort } from "../support/web_front.ts";
 
-const devBot = Deno.env.get("GLOWCAP_ROOMS_DEV_BOT_BIN") || ROOT + "zig-out/libexec/rooms-dev-bot";
 const room = "agent-proof";
-
-async function control(session: string, verb: string, named: Record<string, string[]>) {
-	const request = { verb, state: session, named, arguments: [] };
-	const output = await new Deno.Command(SESSION, {
-		args: ["control", JSON.stringify(request)],
-		cwd: ROOT,
-		stdout: "piped",
-		stderr: "piped",
-	}).output();
-	const decoder = new TextDecoder();
-	if (!output.success) throw new Error("session refused " + verb + ": " + decoder.decode(output.stderr));
-	return JSON.parse(decoder.decode(output.stdout));
-}
 
 async function botRoom(session: string) {
 	const status = await control(session, "status", {});
@@ -53,25 +40,6 @@ async function waitForNewSeat(session: string, before: Awaited<ReturnType<typeof
 		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
 	throw new Error("the bot's room membership did not reseat");
-}
-
-async function startBot(state: string, linkPath: string) {
-	const bot = spawnOwned(devBot, {
-		args: [
-			"control",
-			JSON.stringify({
-				verb: "serve",
-				state: state + "/bot",
-				named: { link: [linkPath], harness: ["fake-acp"], permission: ["full"], extensions: ["installed"] },
-				arguments: [],
-			}),
-		],
-		cwd: ROOT,
-		stdout: "piped",
-		stderr: "inherit",
-	});
-	await readAnnounced(bot, { token: "ROOMS-BOT-SERVING", who: "agent bot" });
-	return bot;
 }
 
 async function joinHostedReader(

@@ -91,6 +91,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A Rooms member whose connection proves their key can still answer and stop the turns they asked a bot after a reload or a reconnect, while the room stays open. A different member who takes their nickname can do neither. A page that a Rooms server forwards is still a new member after a reload ([a page the server forwards](apps/rooms/limitations.md#a-page-the-server-forwards)). The fix is in the Rooms directory.
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.
 - A Rooms line holds space for its live cards on first load. A card names a refused update, an unsupported connection, or an unreadable record when the session can tell which one happened.
 - Tab from the Rooms message field's last control reaches **Formatting**, the way to the writing help, instead of leaving the page. An agent's card names a question in words, as its record does, rather than in the code face of a command.
