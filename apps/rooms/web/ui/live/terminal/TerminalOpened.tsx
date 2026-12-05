@@ -56,19 +56,29 @@ function color(paint: TerminalPaint): string {
 	return paint[TERMINAL_RGB_WORD];
 }
 
+/** A run's or row's style, with the ink and ground a dim run mixes. */
+type RunStyle = CSSProperties & { "--run-ink"?: string; "--run-paper"?: string };
+
+/** A row's own ground, which its runs without one are drawn on. */
+function rowGround(paper: string): RunStyle {
+	return { background: paper, "--run-paper": paper };
+}
+
 function Row({ line }: { line: TerminalLine }) {
 	return (
-		<span className="live-terminal-row" style={line.rest == null ? undefined : { background: color(line.rest) }}>
+		<span className="live-terminal-row" style={line.rest == null ? undefined : rowGround(color(line.rest))}>
 			{line.runs.map((run, at) => {
 				if (run.ink == null && run.paper == null && run.marks.length === 0) return run.text;
 				const ink = run.ink == null ? undefined : color(run.ink);
+				const paper = run.paper == null ? undefined : color(run.paper);
 				// A dim run hands its ink to the stylesheet, which mixes it
-				// toward the terminal's ground (`live-terminal.css`).
+				// toward the ground it is drawn on (`live-terminal.css`).
 				const dim = run.marks.includes("dim");
-				const style: CSSProperties & { "--run-ink"?: string } = {
+				const style: RunStyle = {
 					color: dim ? undefined : ink,
 					"--run-ink": dim ? ink : undefined,
-					background: run.paper == null ? undefined : color(run.paper),
+					background: paper,
+					"--run-paper": paper,
 				};
 				return (
 					<span key={at} style={style} data-marks={run.marks.length === 0 ? undefined : run.marks.join(" ")}>

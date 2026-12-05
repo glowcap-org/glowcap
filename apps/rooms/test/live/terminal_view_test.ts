@@ -144,6 +144,22 @@ Deno.test("a row keeps its key when the oldest rows are trimmed, so a repaint ad
 	assertEquals(keys(["b", "c", "d"], 1), ["1", "2", "3"]);
 });
 
+Deno.test("a dim run mixes toward the ground it is drawn on, its own or its row's", () => {
+	const run = (ink: "ink" | "paper" | null, paper: "ink" | "paper" | null) => ({
+		text: "x",
+		ink,
+		paper,
+		marks: ["dim" as const],
+	});
+	const html = (runs: ReturnType<typeof run>[], rest: "ink" | null) =>
+		renderToStaticMarkup(createElement("pre", null, terminalRows([{ runs, rest }], 0)));
+	// An inverse run's ink is the terminal's paper, drawn on the terminal's ink.
+	const inverse = html([run("paper", "ink")], null);
+	ok(inverse.includes("--run-ink:var(--paper);background:var(--ink);--run-paper:var(--ink)"), inverse);
+	const onRow = html([run(null, null)], "ink");
+	ok(onRow.includes('style="background:var(--ink);--run-paper:var(--ink)"'), onRow);
+});
+
 Deno.test("an opened command that printed nothing says whether it may yet", () => {
 	const running = opened(TERMINAL_SILENT_WHOLE);
 	ok(running.includes(liveOutputNotYet), running);
