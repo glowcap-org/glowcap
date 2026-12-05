@@ -161,11 +161,6 @@ else:
             1,
             "a listed run that did not validate the commit is an answer, not a delay",
         )
-
-    def test_a_read_slower_than_the_window_is_still_read_again(self):
-        accepted, _ = self.evidence([RUN], late=1, settle=0.1, slow=0.3)
-        self.assertEqual(accepted.returncode, 0, accepted.stderr)
-        self.assertEqual(sum(any("/actions/workflows/" in a for a in c) for c in self.api_calls), 2)
         scheduled, _ = self.evidence([dict(RUN, event="schedule")], settle=0.2)
         self.assertEqual(scheduled.returncode, 1, scheduled.stderr)
         self.assertEqual(
@@ -173,6 +168,11 @@ else:
             2,
             "a scheduled run cannot validate the commit, so its push run is still awaited",
         )
+
+    def test_a_read_slower_than_the_window_is_still_read_again(self):
+        accepted, _ = self.evidence([RUN], late=1, settle=0.1, slow=0.3)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertEqual(sum(any("/actions/workflows/" in a for a in c) for c in self.api_calls), 2)
 
     def test_manual_recovery_requires_both_successful_gate_jobs(self):
         run = dict(
