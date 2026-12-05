@@ -23,5 +23,8 @@ Deno.test("a label that does not fit says so, and one with a lone surrogate does
 		"an over-long label said nothing",
 	);
 	assert(!accessLabelFits("ab\ud800"), "a lone surrogate fit");
-	assert(accessLabelSaid("ab\ud800") === "That label is too long.", "a lone surrogate said nothing");
+	assert(
+		accessLabelSaid("ab\ud800") === "That label has text Rooms can't save.",
+		"a lone surrogate was not told it is malformed",
+	);
 });

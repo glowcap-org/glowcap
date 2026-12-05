@@ -95,6 +95,7 @@ export const managedAccessText = {
 	"descendantsTitle": "Created from this access",
 	"loadingDescendants": "Reading…",
 	"labelTooLong": "That label is too long.",
+	"labelMalformed": "That label has text Rooms can't save.",
 	"labelPlaceholder": "Who or what it's for, like Sam's laptop",
 	"issueActiveSaid": "Works as soon as it is created. Turn it off to create it paused.",
 	"issuePausedSaid": "Created paused. Turn it on from its card when you're ready.",
@@ -216,4 +217,9 @@ export const currentPermissions = (permissions: readonly string[]): string =>
 export const currentLabel = (label: string): string => `Current name: ${label || managedAccessText.unlabelled}.`;
 
 /** What a field says of an access label the session would refuse, or nothing. */
-export const accessLabelSaid = (label: string): string => accessLabelFits(label) ? "" : managedAccessText.labelTooLong;
+export const accessLabelSaid = (label: string): string =>
+	accessLabelFits(label)
+		? ""
+		: label.isWellFormed()
+		? managedAccessText.labelTooLong
+		: managedAccessText.labelMalformed;
