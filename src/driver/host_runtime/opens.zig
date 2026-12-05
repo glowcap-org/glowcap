@@ -179,8 +179,9 @@ fn prepareDial(
     var admission = try Internal.acquireOpenAdmission(self, authority);
     errdefer admission.release();
     // Route attempts acquire their dialer and staging resources before opening
-    // a session that can select the node's initial advertised location.
-    if (authority == .application) try self.core.ensureAdvertisedLocator(locator.transport);
+    // a session that can select the node's initial advertised location. The
+    // application open retains the dial default itself and takes it back if
+    // the open refuses, so no earlier refusal here has a default to undo.
     const provider = Internal.providerFor(self, locator.transport) orelse return Error.UnknownTransport;
     const resident_index = provider.resident;
     const runtime = &self.residents.items[resident_index];
@@ -202,7 +203,7 @@ fn prepareDial(
         .operation, .listener_accept => .application,
     };
     const session = switch (authority) {
-        .application => try self.core.openDialedLocator(locator),
+        .application => try self.core.openDialedEnsuringLocator(locator),
         .redeem_dial, .application_dial => blk: {
             const redeem = outcome.redeem;
             const opened = try self.core.openPendingDial(redeem.ticket, redeem.route_index);

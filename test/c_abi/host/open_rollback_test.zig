@@ -9,6 +9,7 @@ const cd = @import("c_abi_host");
 
 const harness = @import("harness.zig");
 const expectOk = harness.expectOk;
+const Advertised = harness.Advertised;
 
 const tcp = "tcp";
 const tcp_designator = "127.0.0.1:7001";
@@ -27,31 +28,6 @@ fn fullHost(seed: u8) !?*cd.GlowcapHost {
     return raw;
 }
 
-const Advertised = struct {
-    tcp: ?[]const u8,
-    selected: ?[]const u8,
-
-    fn read(raw: ?*cd.GlowcapHost) !Advertised {
-        var borrow = try cd.embedding.borrowForAttachment(raw);
-        defer borrow.release();
-        const host = borrow.core();
-        return .{
-            .tcp = if (host.advertisedLocator(tcp)) |locator| locator.designator else null,
-            .selected = if (host.acceptableLocator()) |locator| locator.transport else null,
-        };
-    }
-
-    fn expectEqual(expected: Advertised, actual: Advertised) !void {
-        try expectSame(expected.tcp, actual.tcp);
-        try expectSame(expected.selected, actual.selected);
-    }
-
-    fn expectSame(expected: ?[]const u8, actual: ?[]const u8) !void {
-        try std.testing.expectEqual(expected == null, actual == null);
-        if (expected) |bytes| try std.testing.expectEqualStrings(bytes, actual.?);
-    }
-};
-
 fn openDialedTcp(raw: ?*cd.GlowcapHost) i32 {
     var session: ?*cd.GlowcapHostSession = null;
     return harness.openDialed(raw, tcp, tcp.len, tcp_designator, tcp_designator.len, &session);
@@ -68,7 +44,7 @@ fn expectRefusedOpensRestore(raw: ?*cd.GlowcapHost) !void {
     inline for (.{ openDialedTcp, openAcceptedTcp }) |open| {
         for (0..2) |_| {
             try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, open(raw));
-            try before.expectEqual(try Advertised.read(raw));
+            try before.expectEqual(&try Advertised.read(raw));
         }
     }
 }
@@ -76,7 +52,8 @@ fn expectRefusedOpensRestore(raw: ?*cd.GlowcapHost) !void {
 test "a refused session open leaves an empty advertised catalog empty" {
     const raw = try fullHost(0x91);
     defer _ = cd.glowcap_host_release(raw);
-    try (Advertised{ .tcp = null, .selected = null }).expectEqual(try Advertised.read(raw));
+    const empty: Advertised = .{ .tcp = .{}, .selected = .{} };
+    try empty.expectEqual(&try Advertised.read(raw));
     try expectRefusedOpensRestore(raw);
 }
 
@@ -85,7 +62,7 @@ test "a refused session open keeps another transport's selection and adds no rou
     defer _ = cd.glowcap_host_release(raw);
     try harness.ensureAdvertisedLocator(raw, "keyed-tcp");
     const before = try Advertised.read(raw);
-    try std.testing.expect(before.tcp == null);
-    try std.testing.expectEqualStrings("keyed-tcp", before.selected.?);
+    try std.testing.expect(before.tcp.slice() == null);
+    try std.testing.expectEqualStrings("keyed-tcp", before.selected.slice().?);
     try expectRefusedOpensRestore(raw);
 }

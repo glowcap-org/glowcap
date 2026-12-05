@@ -576,6 +576,7 @@ comptime {
         if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
             _ = @import("c_abi/driver_loop/close_test.zig");
         _ = @import("c_abi/driver_loop/adopt_test.zig");
+        _ = @import("c_abi/driver_loop/dial_rollback_test.zig");
         _ = @import("c_abi/driver_loop/provider_test.zig");
         _ = @import("c_abi/driver_loop/provider_composition_test.zig");
         _ = @import("c_abi/driver_loop/provider_failure_test.zig");
