@@ -188,9 +188,6 @@ struct Loop<'a, R: Rooms> {
 	unsent: Vec<(TurnId, ConversationId, Stage)>,
 	/// How many turns each conversation has started this hour.
 	gate: Gate,
-	/// The files of lines that steer a working turn, saved and waiting to be
-	/// told with their line.
-	saved: intake::Saved,
 	/// The fetch of one steering line's files, which admission waits behind.
 	fetching: Option<intake::Fetching<'a>>,
 	/// Ends the turns that are thinking. Each halt sends on it and puts a new
@@ -563,7 +560,6 @@ impl<'a, R: Rooms> Loop<'a, R> {
 			held: None,
 			unsent: Vec::new(),
 			gate: Gate::new(env.config.conversation_limit),
-			saved: intake::Saved::new(),
 			fetching: None,
 			halt: watch::channel(false).0,
 		}

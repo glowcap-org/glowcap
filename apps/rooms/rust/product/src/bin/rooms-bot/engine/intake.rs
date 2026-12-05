@@ -7,10 +7,10 @@ use super::{
 	Env, Loop, Read,
 	acts::Heard,
 	lanes::{Lanes, Queued},
-	steer::{Steers, Told},
+	steer::{Run, Steers, Told},
 };
 use crate::bot::{
-	classify::{self, Class, ContextLine, Seq, Trigger},
+	classify::{self, Class, ContextLine, Trigger},
 	context,
 	error::Error,
 	gate::{Decision, Gate},
@@ -29,17 +29,15 @@ use tokio::time::Instant;
 /// the line, a share of which the fetch spends (`inbox::fetch_ends`).
 const STEER_FETCH: Duration = Duration::from_secs(40);
 
-/// The files of the lines that steer a working turn, saved and waiting to
-/// be told with their line, by the line's number.
-pub(super) type Saved = BTreeMap<Seq, Vec<Fetched>>;
+/// The fetch of one steering line's files, with the line it was for.
+pub(super) type Fetching<'a> = std::pin::Pin<Box<dyn Future<Output = (Wanted, Vec<Fetched>)> + 'a>>;
 
-/// The fetch of one steering line's files, with the line's number.
-pub(super) type Fetching<'a> = std::pin::Pin<Box<dyn Future<Output = (Seq, Vec<Fetched>)> + 'a>>;
-
-/// A line that would steer the working turn `turn` once its files are saved.
+/// A line that would steer the working turn `turn` once its files are saved
+/// in the inbox of the turn's run `run`.
 pub struct Wanted {
 	conversation: ConversationId,
 	turn: TurnId,
+	run: Run,
 	trigger: Trigger,
 }
 
@@ -176,23 +174,25 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 		state.env.store,
 		&mut state.gate,
 		&state.env.steers,
-		(&mut state.unsent, &mut state.saved),
+		&mut state.unsent,
 	)?;
 	if let Some(wanted) = wanted {
 		let env = state.env;
 		state.fetching = Some(Box::pin(async move {
 			let fetched = save(env, &wanted).await;
-			(wanted.trigger.seq, fetched)
+			(wanted, fetched)
 		}));
 	}
 	Ok(())
 }
 
 impl<R: Rooms> Loop<'_, R> {
-	/// A steering line's files are saved, and the line is told with them.
-	pub(super) fn fetched(&mut self, (seq, fetched): (Seq, Vec<Fetched>)) {
+	/// A steering line's files are saved, and the line is told with them
+	/// while the run they were saved for works.
+	pub(super) fn fetched(&mut self, (wanted, fetched): (Wanted, Vec<Fetched>)) {
 		self.fetching = None;
-		self.saved.insert(seq, fetched);
+		let seq = wanted.trigger.seq;
+		self.env.steers.keep(&wanted.conversation, wanted.run, seq, fetched);
 	}
 }
 
@@ -226,14 +226,13 @@ fn hold(
 	store: &Store,
 	gate: &mut Gate,
 	steers: &Steers,
-	(sends, saved): (&mut Vec<(TurnId, ConversationId, super::Stage)>, &mut Saved),
+	sends: &mut Vec<(TurnId, ConversationId, super::Stage)>,
 ) -> Result<Option<Wanted>, Error> {
 	while let Some(unheld) = lanes.oldest_unheld() {
 		let trigger = unheld.trigger;
 		let seq = trigger.seq;
 		// A line's saved files stay saved until it leaves its lane, so an
 		// error before then leaves them for the retry to tell.
-		let files = saved.get(&trigger.seq).map(Vec::as_slice);
 		ledger.durable(store)?;
 		let conversation = unheld.conversation;
 		match gate.decide(store, &conversation, &trigger, ledger.cursor_seq())? {
@@ -241,16 +240,16 @@ fn hold(
 				// A line that waits behind the working turn keeps its place, so
 				// what its sender says after it is never heard before it.
 				if unheld.newest.is_none() {
-					match steers.tell(ledger, store, &conversation, (&trigger, files))? {
+					match steers.tell(ledger, store, &conversation, &trigger)? {
 						Told::Yes => {
-							saved.remove(&trigger.seq);
 							lanes.resolved(&conversation);
 							continue;
 						}
-						Told::Fetch(turn) => {
+						Told::Fetch(turn, run) => {
 							return Ok(Some(Wanted {
 								conversation,
 								turn,
+								run,
 								trigger,
 							}));
 						}
@@ -284,14 +283,16 @@ fn hold(
 					crate::bot::stamp::rfc3339(until)
 				));
 				lanes.resolved(&conversation);
+				steers.left(&conversation, seq);
 				sends.push((id, conversation, super::Stage::Notice));
+				continue;
 			}
 			Decision::Skip => {
 				ledger.advance(store, &trigger.event, trigger.seq.next())?;
 				lanes.resolved(&conversation);
 			}
 		}
-		saved.remove(&seq);
+		steers.left(&conversation, seq);
 	}
 	Ok(None)
 }

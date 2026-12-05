@@ -43,7 +43,7 @@ fn settle(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, read: u64) -> V
 			store,
 			&mut Gate::new(1000),
 			&Steers::default(),
-			(&mut Vec::new(), &mut Saved::new()),
+			&mut Vec::new(),
 		)
 		.unwrap();
 		while let Some((conversation, id)) = lanes.next() {
@@ -137,15 +137,7 @@ fn said(seq: u64, from: Option<&str>, text: &str) -> Queued {
 }
 
 fn admit(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers) {
-	hold(
-		lanes,
-		ledger,
-		store,
-		&mut Gate::new(1000),
-		steers,
-		(&mut Vec::new(), &mut Saved::new()),
-	)
-	.unwrap();
+	hold(lanes, ledger, store, &mut Gate::new(1000), steers, &mut Vec::new()).unwrap();
 }
 
 fn triggers(ledger: &Ledger, id: TurnId) -> Vec<u64> {
@@ -235,19 +227,25 @@ fn queue_filed(lanes: &mut Lanes, room: &ConversationId) {
 	lanes.queue(room, filed);
 }
 
-/// Hold `lanes` with the files `saved` holds.
-fn hold_saved(
-	(lanes, ledger, store, steers): (&mut Lanes, &mut Ledger, &Store, &Steers),
-	saved: &mut Saved,
-) -> Result<Option<Wanted>, Error> {
-	hold(
-		lanes,
-		ledger,
-		store,
-		&mut Gate::new(1000),
-		steers,
-		(&mut Vec::new(), saved),
-	)
+/// Hold what waits at the [`Working`] `$at`, borrowing its fields apart
+/// so a run it opened stays open.
+macro_rules! held {
+	($at:ident) => {
+		hold(
+			&mut $at.lanes,
+			&mut $at.ledger,
+			&$at.store,
+			&mut Gate::new(1000),
+			&$at.steers,
+			&mut Vec::new(),
+		)
+	};
+}
+
+/// What became of line 2's file, as its fetch for `wanted` answers.
+fn keep_fetched(at: &Working, wanted: &Wanted) {
+	let files = vec![Fetched::Saved("inbox/1/1-a".into())];
+	at.steers.keep(&at.room, wanted.run, Seq(2), files);
 }
 
 /// A line with files waits for them to be saved, and steers once they are.
@@ -256,14 +254,11 @@ fn a_line_with_files_steers_once_its_files_are_saved() {
 	let mut at = working("bot-intake-files");
 	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
 	queue_filed(&mut at.lanes, &at.room);
-	let mut hold_with =
-		|saved: &mut Saved| hold_saved((&mut at.lanes, &mut at.ledger, &at.store, &at.steers), saved).unwrap();
-	let wanted = hold_with(&mut Saved::new()).expect("the line wants its files saved");
+	let wanted = held!(at).unwrap().expect("the line wants its files saved");
 	assert_eq!((wanted.turn, wanted.trigger.seq), (at.id, Seq(2)));
-	let mut saved = Saved::from([(Seq(2), vec![Fetched::Saved("inbox/1/1-a".into())])]);
-	assert!(hold_with(&mut saved).is_none());
-	assert!(saved.is_empty(), "the told line's files are taken");
-	assert!(heard.try_recv().is_ok(), "the run was not told the line");
+	keep_fetched(&at, &wanted);
+	assert!(held!(at).unwrap().is_none());
+	assert!(heard.try_recv().unwrap().contains("inbox/1/1-a"));
 	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
 }
 
@@ -275,22 +270,53 @@ fn a_line_keeps_its_saved_files_through_an_error_before_it_is_told() {
 	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
 	let root = at.store.root().to_owned();
 	queue_filed(&mut at.lanes, &at.room);
-	let mut hold_with = |saved: &mut Saved| hold_saved((&mut at.lanes, &mut at.ledger, &at.store, &at.steers), saved);
-	assert!(hold_with(&mut Saved::new()).unwrap().is_some());
-	let mut saved = Saved::from([(Seq(2), vec![Fetched::Saved("inbox/1/1-a".into())])]);
+	let wanted = held!(at).unwrap().expect("the line wants its files saved");
+	keep_fetched(&at, &wanted);
 	// A file where the hourly records go fails the decision.
 	let (records, aside) = (root.join("availability"), root.join("availability-aside"));
 	std::fs::rename(&records, &aside).unwrap();
 	std::fs::write(&records, "").unwrap();
-	assert!(hold_with(&mut saved).is_err());
-	assert_eq!(saved.len(), 1, "the files went with the error");
+	assert!(held!(at).is_err());
 	std::fs::remove_file(&records).unwrap();
 	std::fs::rename(&aside, &records).unwrap();
-	assert!(hold_with(&mut saved).unwrap().is_none(), "the files were fetched again");
-	assert!(saved.is_empty(), "the told line's files are taken");
+	assert!(held!(at).unwrap().is_none(), "the files were fetched again");
 	let told = heard.try_recv().unwrap();
 	assert!(told.contains("inbox/1/1-a"), "{told}");
 	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
+}
+
+/// Each run numbers its inbox afresh, so files saved for a run that ended
+/// name nothing in the next one, which fetches them again.
+#[test]
+fn files_saved_for_an_ended_run_are_fetched_again_for_the_next() {
+	let mut at = working("bot-intake-files-next-run");
+	let (open, _) = at.steers.open(&at.room, at.id, None);
+	queue_filed(&mut at.lanes, &at.room);
+	let first = held!(at).unwrap().expect("the line wants its files saved");
+	keep_fetched(&at, &first);
+	drop(open);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let again = held!(at).unwrap().expect("the next run was told the ended run's files");
+	assert_ne!(again.run, first.run);
+	assert!(heard.try_recv().is_err());
+	assert_eq!(triggers(&at.ledger, at.id), [1]);
+}
+
+/// A fetch that ends after its run did saved into an inbox the next run
+/// numbers afresh, so what it answers is not kept.
+#[test]
+fn a_fetch_for_an_ended_run_keeps_nothing_for_the_next() {
+	let mut at = working("bot-intake-files-late");
+	let (open, _) = at.steers.open(&at.room, at.id, None);
+	queue_filed(&mut at.lanes, &at.room);
+	let late = held!(at).unwrap().expect("the line wants its files saved");
+	drop(open);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	keep_fetched(&at, &late);
+	let again = held!(at).unwrap().expect("the late fetch's files were told");
+	assert_ne!(again.run, late.run);
+	assert!(heard.try_recv().is_err());
+	assert_eq!(triggers(&at.ledger, at.id), [1]);
 }
 
 #[test]
