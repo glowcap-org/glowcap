@@ -53,7 +53,7 @@ export function LiveOpenedView({ frame, onRetry }: { frame: Frame; onRetry: () =
 		<>
 			<RecordStood scroll={ref} drawn={reading} into={stood} />
 			{reading?.opened.detail != null && <div className="live-detail">{reading.opened.detail}</div>}
-			{said != null && <LiveNote note={said.note} retry={said.retry} onRetry={onRetry} />}
+			{said != null && <LiveNote note={said.note} retry={said.retry} onRetry={onRetry} spoken />}
 			{reading != null && (
 				// The record is a region a keyboard reaches, so it and a row wider
 				// than the card scroll without a pointer. The way back and the

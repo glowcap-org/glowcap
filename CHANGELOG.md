@@ -156,6 +156,7 @@ Releases before 0.1.7 are in the
 - While you type into a Rooms terminal that has trimmed its oldest output, a screen reader hears only the new row, instead of the whole screen again.
 - Choosing a Rooms bot session's setting with the keyboard leaves focus on that setting while the change is pending, instead of dropping it to the page.
 - Answering a Rooms bot's question with a choice marks that choice busy and keeps every choice held until the bot settles the question, so a second press cannot send another answer. When the question settles, focus stays in the record, and a refused answer returns focus to the choice. A screen reader hears the question as the name of its choices, where it heard only "Choices".
+- An opened Rooms bot session or record that loses its host says so to a screen reader. Its cards in the conversation stay quiet, so a host going away is not told once per card.
 
 ## [0.1.9] - 2026-11-27
 

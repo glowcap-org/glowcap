@@ -242,6 +242,16 @@ Deno.test("a stop the session may undo keeps the dimmed copy and offers to ask a
 	ok(!bare.includes("live-open"), "words alone are not something to open");
 });
 
+Deno.test("the opened view tells a reader of its note, and a card keeps its note quiet", () => {
+	const view = opened(stopped(briefSample, "unreachable")).replaceAll("&#x27;", "'");
+	ok(view.includes(`<div class="live-note" role="status"><span>${liveUnreachable}</span>`), view);
+	// One host going away stops every card that follows it, so a card telling
+	// of it would say it once per card.
+	for (const html of [line(stopped(briefSample, "unreachable")), line(stopped(null, "unreachable"))]) {
+		ok(html.includes('<div class="live-note"><span>'), html);
+	}
+});
+
 Deno.test("each stop says its own cause, and asking again is offered only where it may help", () => {
 	const said = [liveUnreachable, liveRefused, liveUndialed, liveUnread, livePaused];
 	assertEquals(new Set(said).size, said.length, "no two causes share their words");
