@@ -3,6 +3,7 @@
 import type { Browser, Page } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
+import { takesPress } from "../support/takes_press.ts";
 import { awaitBubble, openDmTo, openLineMenu, say } from "./harness.ts";
 
 async function watch(page: Page, who: string): Promise<void> {
@@ -244,10 +245,10 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 		await alice.click("#sessionTab");
 		const keeping = await alice.getAttribute("#keepHistoryToggle", "aria-checked");
 		await alice.click("#keepHistoryToggle");
-		await alice.waitForFunction((keeping) => {
+		await alice.waitForFunction(({ keeping, takesPress }) => {
 			const control = document.querySelector<HTMLButtonElement>("#keepHistoryToggle");
-			return control != null && !control.disabled && control.getAttribute("aria-checked") !== keeping;
-		}, keeping);
+			return control != null && control.matches(takesPress) && control.getAttribute("aria-checked") !== keeping;
+		}, { keeping, takesPress });
 		await alice.keyboard.press("Escape");
 		await alice.waitForSelector("#settingsTitle", { state: "hidden" });
 		await say(alice, "/subject responsiveness proof");

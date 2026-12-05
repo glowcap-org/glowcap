@@ -42,6 +42,7 @@ import { connectTraceViewer } from "../trace/viewer.ts";
 import { endConversation, openConv } from "../trace/drive.ts";
 import { endpointPeer, type StageEvent, statesOnlyWhatHappened, str } from "../trace/timeline.ts";
 import { fail } from "../support/fail.ts";
+import { takesPress } from "../support/takes_press.ts";
 import { joinAs } from "../support/join.ts";
 import { awaitBubble, openDmTo, say } from "../page/harness.ts";
 import { reapOwned } from "../support/children.ts";
@@ -458,7 +459,7 @@ try {
 	await shownTyping();
 	const beforeSend = picture.messages.length;
 	// Sent with the button, the one way a phone sends, and it keeps the caret.
-	await tab1.locator("#sendBtn:not(:disabled):not([inert] *)").click();
+	await tab1.locator(`#sendBtn${takesPress}:not([inert] *)`).click();
 	if (!await composer.evaluate((field) => document.activeElement === field)) fail("Send took the caret away");
 	await awaitBubble(tab2, "hello the room", NICK2);
 	// The line itself ends the indicator, well inside the wait a reader gives
