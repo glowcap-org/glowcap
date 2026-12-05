@@ -172,6 +172,17 @@ impl Steers {
 		Out::events(steer.map(|steer| Event::Taken(steer.token)))
 	}
 
+	/// Pi began a message too long to read. A steer's text is bounded under
+	/// the line limit, so this is never a steer, and while a prompt that
+	/// started work is unreported it is taken as that prompt's message. The
+	/// guess is safe: had it been another message, the starting prompt's own
+	/// arrives with nothing starting and takes a queued steer only by having
+	/// its text, which nothing queued shares unless the same text was sent
+	/// twice.
+	pub fn skipped_start(&mut self) {
+		self.starting = self.starting.saturating_sub(1);
+	}
+
 	/// Pi settled. Pi reports every steer it drew into its work before it
 	/// settles, so one still queued waits in Pi's queue, which the plug
 	/// takes back to give again. A take-back Pi has not answered was written

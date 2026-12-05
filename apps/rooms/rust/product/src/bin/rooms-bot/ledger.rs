@@ -428,6 +428,36 @@ impl Ledger {
 		Ok(())
 	}
 
+	/// Record that a reader stopped turn `id`, so a restart answers it with no
+	/// reply. False when the turn is not running. Memory keeps what it held
+	/// when the write fails.
+	pub fn call_off(&mut self, store: &Store, id: TurnId) -> Result<bool, Error> {
+		match self.phase(id) {
+			Some(Phase::Running { called_off: true, .. }) => return Ok(true),
+			Some(Phase::Running { .. }) => {}
+			_ => return Ok(false),
+		}
+		let before = self.clone();
+		self.change(store, id, |phase| match phase {
+			Phase::Running { called_off, .. } => {
+				*called_off = true;
+				Ok(())
+			}
+			_ => Err(Error::state(FILE, "a turn that is not running was called off")),
+		})?;
+		if let Err(error) = self.durable(store) {
+			*self = before;
+			self.unsettled = true;
+			return Err(error);
+		}
+		Ok(true)
+	}
+
+	/// Whether a reader stopped turn `id`.
+	pub fn called_off(&self, id: TurnId) -> bool {
+		matches!(self.phase(id), Some(Phase::Running { called_off: true, .. }))
+	}
+
 	/// Return a turn to what it was before [`Ledger::start_run`], for a run
 	/// whose harness never started, so it spends nothing.
 	pub fn unstart_run(&mut self, store: &Store, id: TurnId, before: Runs) -> Result<(), Error> {

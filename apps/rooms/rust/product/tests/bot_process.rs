@@ -21,6 +21,8 @@ mod captp_actions;
 mod captp_ask;
 #[path = "bot_process/captp_background.rs"]
 mod captp_background;
+#[path = "bot_process/captp_background_stops.rs"]
+mod captp_background_stops;
 #[path = "bot_process/captp_budget.rs"]
 mod captp_budget;
 #[path = "bot_process/captp_conflict.rs"]

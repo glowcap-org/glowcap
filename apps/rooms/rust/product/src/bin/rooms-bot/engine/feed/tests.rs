@@ -181,3 +181,22 @@ fn every_link_the_bot_posts_watches_at_the_watch_detail_and_holds_no_control() {
 	let posted = shown(&config);
 	assert_eq!((posted.detail, posted.controls), (Detail::Full, Controls::none()));
 }
+
+/// A run that has ended leaves what is queued for the close, so its answer
+/// does not wait for the backlog.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_finished_run_leaves_the_backlog_for_the_close() {
+	use crate::bot::{harness::Act, rooms::files::Files};
+	let root = Scratch::create("bot-feed-backlog");
+	let feed = feeding(&root);
+	for _ in 0..3 {
+		feed.step(Step::of(Act::Prose("a".into())));
+	}
+	let session = root.join("session");
+	std::fs::create_dir_all(&session).unwrap();
+	let files = Files::open(&session);
+	feed.pump(&files, async {}).await;
+	assert!(feed.feeding(), "the feed sent a change after the run ended");
+	assert!(feed.next().is_some());
+}

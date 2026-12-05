@@ -2,9 +2,10 @@
 //! process, Stop leaves it running, what it reports of itself is kept between
 //! turns, and it ends by its own exit, a deadline, closing, waiting idle past
 //! its bound, or the table's bound.
+use super::parked::Holder;
 use super::*;
 use crate::bot::{
-	harness::{Ask, Asking, Exchanged, FailureKind, Prepare},
+	harness::{Ask, Asking, Exchanged, FailureKind, Prepare, Skipped},
 	rooms::ConversationId,
 	runner::Answering,
 };
@@ -15,13 +16,18 @@ use rooms_testing::scratch::Scratch;
 /// `P:wait` until `C`, exits 3 on `P:die`, answers `X` with `closed`, and
 /// takes `S:<n>` by reporting that it uses `n` of its context, then `A`. On
 /// `P:ask` it asks a question with `Q` and answers with what `R:` gives it.
+/// On `P:own` it answers, then asks a request of its own with `O`. Each `R:`
+/// it takes is appended to `answers`. On `P:big` it asks request 7 in a line
+/// longer than the runner reads.
 const AGENT: &str = r#"while read -r line; do
 case "$line" in
 S:*) echo "U:${line#S:}"; echo A ;;
 P:wait) ;;
 P:ask) echo Q ;;
-R:*) echo "F:$$ ${line#R:}" ;;
+R:*) echo "${line#R:}" >> answers; echo "F:$$ ${line#R:}" ;;
 P:die) echo boom >&2; exit 3 ;;
+P:own) echo "F:$$ own"; echo O ;;
+P:big) printf '{"id":7,"method":"ask","params":"'; head -c 4194400 /dev/zero | tr '\0' x; printf '"}\n' ;;
 P:*) echo "F:$$ ${line#P:}" ;;
 C) echo cancelled ;;
 X) echo closed ;;
@@ -35,6 +41,17 @@ enum Stage {
 	Cancelling,
 	Closing,
 	Done,
+}
+
+/// The question the shell agent asks, by `key`.
+fn question(key: &str) -> Signal {
+	let ask = Ask {
+		asking: Asking::Question,
+		prompt: "Which?".into(),
+		choices: Vec::new(),
+		free_text: true,
+	};
+	Signal::Step(Step::of(Act::Ask { key: key.into(), ask }))
 }
 
 /// The thread the shell agent holds.
@@ -72,21 +89,19 @@ impl Thread for Lines {
 				request: SET_REQUEST,
 				outcome: Ok(()),
 			}),
-			(Stage::Turn, "Q") => {
-				let ask = Ask {
-					asking: Asking::Question,
-					prompt: "Which?".into(),
-					choices: Vec::new(),
-					free_text: true,
-				};
-				out.signals
-					.push(Signal::Step(Step::of(Act::Ask { key: "q1".into(), ask })));
-			}
+			(Stage::Turn, "Q") => out.signals.push(question("q1")),
+			(Stage::Idle, "O") => out.signals.push(question("o1")),
 			(Stage::Cancelling, "cancelled") => self.0 = Stage::Idle,
 			(Stage::Closing, "closed") => self.0 = Stage::Done,
 			_ => {}
 		}
 		out
+	}
+	fn skipped(&mut self, skipped: &Skipped) -> Exchanged {
+		Exchanged {
+			lines: vec![format!("R:skipped {}\n", skipped.member("id").unwrap_or("none"))],
+			..Exchanged::default()
+		}
 	}
 	fn settled(&self) -> bool {
 		matches!(self.0, Stage::Idle | Stage::Done)
@@ -326,7 +341,33 @@ async fn a_thread_idle_past_its_bound_closes_and_takes_no_next_turn() {
 		tokio::time::sleep(Duration::from_millis(20)).await;
 	}
 	let next = hear(None, LONG, async |hearing| resume(live, "two".into(), hearing).await).await;
-	assert!(next.is_none(), "a closed thread took the next turn");
+	assert!(next.is_err(), "a closed thread took the next turn");
+}
+
+/// A waiting process that ends before it takes the next turn is reported as
+/// a turn's exit is, and the turn starts a new process.
+#[tokio::test]
+async fn a_waiting_process_that_ends_before_the_next_turn_reports_its_exit() {
+	let dirs = Dirs::new("bot-thread-ended-waiting");
+	let (ran, live) = first(&dirs, "one").await;
+	let (pid, _) = answer(&ran).split_once(' ').unwrap();
+	let live = live.expect("the thread waits for its next turn");
+	let killed = std::process::Command::new("kill")
+		.args(["-KILL", pid])
+		.status()
+		.unwrap();
+	assert!(killed.success());
+	let started = Instant::now();
+	while dirs.recorded() {
+		assert!(started.elapsed() < LONG, "the killed process was not reaped");
+		tokio::time::sleep(Duration::from_millis(20)).await;
+	}
+	let next = hear(None, LONG, async |hearing| resume(live, "two".into(), hearing).await).await;
+	let notes = next.err().expect("an ended process took the next turn");
+	assert!(
+		notes[0].starts_with("the waiting agent ended before it took the turn"),
+		"{notes:?}"
+	);
 }
 
 #[tokio::test]
@@ -408,4 +449,153 @@ async fn the_table_closes_the_thread_whose_turn_ended_longest_ago() {
 		task.await.unwrap();
 	}
 	assert!(dirs.iter().all(|dirs| !dirs.recorded()));
+}
+
+/// A thread let go of past the bound holds its stem until it has closed, so
+/// a turn for its conversation waits instead of starting a second process.
+#[tokio::test]
+async fn an_evicted_thread_holds_its_stem_until_it_closes() {
+	let dirs: Vec<Dirs> = (0..=MAX_LIVE_THREADS)
+		.map(|n| Dirs::new(&format!("bot-thread-evicted-{n}")))
+		.collect();
+	let threads = std::cell::RefCell::new(Threads::default());
+	for (n, dirs) in dirs.iter().enumerate() {
+		let (_, live) = first(dirs, "one").await;
+		let conversation = ConversationId::new(format!("c{n}"));
+		threads
+			.borrow_mut()
+			.put(format!("s{n}"), conversation, String::new(), live.unwrap(), None);
+	}
+	let Holder::Closing(mut ended) = threads.borrow().holder("s0") else {
+		panic!("the evicted thread holds its stem while it closes");
+	};
+	let closed = async { while ended.changed().await.is_ok() {} };
+	tokio::time::timeout(Duration::from_secs(5), closed)
+		.await
+		.expect("the evicted thread closes");
+	assert!(matches!(threads.borrow().holder("s0"), Holder::Vacant));
+	assert!(matches!(threads.borrow().holder("s1"), Holder::Parked));
+	let tasks = threads.borrow_mut().close_all();
+	for task in tasks {
+		task.await.unwrap();
+	}
+}
+
+/// Wait until the task holding `live` has told at least `count` events.
+async fn told(live: &Live, count: usize) {
+	let started = Instant::now();
+	while live.events.len() < count {
+		assert!(started.elapsed() < LONG, "the thread told too little");
+		tokio::time::sleep(Duration::from_millis(10)).await;
+	}
+}
+
+#[tokio::test]
+async fn a_reopened_threads_next_turn_hears_only_its_own_answer() {
+	let dirs = Dirs::new("bot-thread-reopened");
+	let place = dirs.place();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation(&dirs, "one"), THREAD_IDLE, &place, &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	let live = opened.into_live();
+	told(&live, 2).await;
+	let (ran, live) = hear(None, LONG, async |hearing| resume(live, "two".into(), hearing).await)
+		.await
+		.expect("the thread takes the turn");
+	let answer = answer(&ran);
+	assert!(answer.ends_with(" two") && !answer.contains(" one"), "{answer}");
+	live.unwrap().close().await;
+}
+
+#[tokio::test]
+async fn a_line_said_as_the_turn_settles_starts_the_turn_that_answers_it() {
+	let dirs = Dirs::new("bot-thread-said-late");
+	let place = dirs.place();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation(&dirs, "one"), THREAD_IDLE, &place, &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	told(&opened.live, 2).await;
+	let (say, said) = mpsc::channel(1);
+	say.try_send("two".into()).unwrap();
+	let mut sink = |_| {};
+	let hearing = Hearing {
+		harness: &Agent,
+		told: Told::new(said, None),
+		deadline: LONG,
+		shutdown: &mut shutdown,
+		sink: &mut sink,
+	};
+	let (ran, live) = opened.first(hearing).await;
+	let answer = answer(&ran);
+	assert!(answer.contains(" one") && answer.contains(" two"), "{answer}");
+	live.unwrap().close().await;
+}
+
+#[tokio::test]
+async fn a_line_unanswered_at_the_deadline_is_noted() {
+	let dirs = Dirs::new("bot-thread-said-unanswered");
+	let place = dirs.place();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation(&dirs, "wait"), THREAD_IDLE, &place, &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	let (say, said) = mpsc::channel(1);
+	say.try_send("two".into()).unwrap();
+	let mut sink = |_| {};
+	let hearing = Hearing {
+		harness: &Agent,
+		told: Told::new(said, None),
+		deadline: Duration::from_millis(200),
+		shutdown: &mut shutdown,
+		sink: &mut sink,
+	};
+	let (ran, live) = opened.first(hearing).await;
+	assert_eq!(ran.finish, Finish::TimedOut);
+	assert!(
+		ran.notes
+			.iter()
+			.any(|note| note == "the harness ended before it answered everything said to it"),
+		"{:?}",
+		ran.notes
+	);
+	assert!(live.is_none());
+}
+
+#[tokio::test]
+async fn a_request_made_between_turns_is_declined() {
+	let dirs = Dirs::new("bot-thread-own-request");
+	let (ran, live) = first(&dirs, "own").await;
+	assert!(answer(&ran).ends_with(" own"));
+	let answers = dirs.work.join("answers");
+	let started = Instant::now();
+	while std::fs::read_to_string(&answers).map_or(true, |answers| !answers.contains("declined")) {
+		assert!(
+			started.elapsed() < LONG,
+			"the request made between turns was never declined"
+		);
+		tokio::time::sleep(Duration::from_millis(10)).await;
+	}
+	live.unwrap().close().await;
+}
+
+#[tokio::test]
+async fn an_oversized_request_is_answered_and_the_turn_goes_on() {
+	let dirs = Dirs::new("bot-thread-oversized");
+	let place = dirs.place();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation(&dirs, "big"), THREAD_IDLE, &place, &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	let (ran, live) = hear(None, Duration::from_secs(10), async |hearing| {
+		opened.first(hearing).await
+	})
+	.await;
+	assert!(answer(&ran).ends_with(" skipped 7"), "{:?}", ran.finish);
+	live.unwrap().close().await;
 }

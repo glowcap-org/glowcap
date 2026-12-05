@@ -59,3 +59,41 @@ fn a_thread_line_with_only_files_steers_the_working_turn_of_its_sender() {
 		"the steering line got a turn of its own"
 	);
 }
+
+/// A steering line's files are saved beside the loop, so a fetch that never
+/// answers holds back no other conversation's reply.
+#[test]
+fn a_steering_lines_hung_fetch_holds_no_other_turns_reply() {
+	let rig = hosting("bot-thread-files-hung");
+	let bot = rig.serve(acp(), None);
+	rig.room(1, "r1", "reply:one", true);
+	rig.wait_for_cursor(1);
+	let word = opened(&rig);
+	let workdir = rig.workdir("r1");
+	said_in(&rig, 2, "ann", "wait-file:read it", &word);
+	eventually("the turn to start", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	rig.direct(4, "c2", "wait-file:two");
+	let other = rig.workdir("c2");
+	eventually("the other turn to start", || {
+		other.join("waiting.marker").exists().then_some(())
+	});
+	let faults = rig.rooms.join("fetch-faults");
+	std::fs::write(&faults, "hang\n").unwrap();
+	files_in(&rig, 5, "ann", &word);
+	eventually("the fetch to begin", || read(faults.clone()).is_empty().then_some(()));
+	let released = std::time::Instant::now();
+	std::fs::write(other.join("release"), "").unwrap();
+	eventually("the other reply", || {
+		lines(&rig).iter().any(|line| line == "two").then_some(())
+	});
+	assert!(
+		released.elapsed() < std::time::Duration::from_secs(10),
+		"the other reply waited {:?} for the fetch",
+		released.elapsed()
+	);
+	std::fs::write(workdir.join("release"), "").unwrap();
+	rig.wait_for_cursor(5);
+	assert!(bot.stop().success());
+}
