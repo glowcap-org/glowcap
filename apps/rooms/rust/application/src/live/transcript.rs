@@ -11,9 +11,10 @@
 //! that object shows itself as the share shows it, so the link is no content
 //! of this one. Full shows every body to a follower at whole depth. Brief depth
 //! is the head, the last entry marked as outline, and the newest entry, as
-//! the outline shows them. Those are what a line draws: what the work last
-//! said to every reader and the step it is on. Every share shows a line the
-//! same entries and bodies, and a control only when the share names its word.
+//! the outline shows them. Those are what a brief draws: what the work last
+//! said to every reader and the step it is on. Every share shows the same
+//! entries and bodies at brief depth, and a control only when the share names
+//! its word.
 use crate::live::{
 	Control, Follow, Linked,
 	plain::{self, MAX_TITLE_BYTES, NotPlain},
