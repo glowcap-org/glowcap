@@ -22,6 +22,7 @@ const exit_codes = @import("../exit_codes.zig");
 const ocapn = @import("mod.zig");
 const builtins = @import("builtins.zig");
 const relay_runtime = @import("relay_runtime.zig");
+const listen_target = @import("listen_target.zig");
 const signals = @import("../operability/signals.zig");
 
 const driver = glowcap.driver;
@@ -43,7 +44,7 @@ pub const Handle = struct {
     gpa: std.mem.Allocator,
     /// The listening transport's residents. They live here rather than on
     /// `start`'s frame because the server borrows one for the accept thread's
-    /// whole life. Which one is chosen is `ocapn.listenTarget`'s decision.
+    /// whole life. Which one is chosen is `listen_target.choose`'s decision.
     relay: ?relay_runtime.Provider = null,
     server: *driver.Server,
     thread: std.Thread = undefined,
@@ -172,6 +173,12 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
     }
 
+    const choice = listen_target.choose(
+        ctx,
+        parsed.flagString("bind"),
+        parsed.flagString("rendezvous"),
+        parsed.flagString("rendezvous-relay"),
+    ) catch return exit_codes.usage;
     const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
     // The handle is allocated before the server because it owns the relay
@@ -188,13 +195,7 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         }
         ctx.gpa.destroy(handle);
     };
-    const target = ocapn.listenTarget(
-        ctx,
-        parsed.flagString("bind"),
-        parsed.flagString("rendezvous"),
-        parsed.flagString("rendezvous-relay"),
-        &handle.relay,
-    ) catch |err| switch (err) {
+    const target = listen_target.build(ctx, choice, &handle.relay) catch |err| switch (err) {
         error.Usage => return exit_codes.usage,
         error.OutOfMemory => return err,
         else => return exit_codes.dial,

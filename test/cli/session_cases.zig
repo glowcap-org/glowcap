@@ -395,7 +395,7 @@ test "an unwritable state directory is refused as an identity problem, not a dia
 test "listen --rendezvous reaches the background front, not just argv" {
     // A flag accepted and silently ignored is worse than one refused. The
     // background listener reads the same flag through the same owner
-    // (`ocapn.listenTarget`), so the locator it prints names the relay
+    // (`listen_target.choose`), so the locator it prints names the relay
     // transport rather than a TCP address nobody asked for.
     const gpa = std.testing.allocator;
     var runtime: Runtime = undefined;

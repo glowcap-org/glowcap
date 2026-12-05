@@ -241,8 +241,21 @@ fn resolveSession(ctx: *Ctx, pos: []const []const u8, min_after_uri: usize) !str
     return .{ .{ .borrow = held }, 0 };
 }
 
+/// Whether the `<name|#N>` positional after any leading locator could name a
+/// target. Checked before the dial, so a mistyped `#N` makes no identity.
+fn targetUsable(pos: []const []const u8) bool {
+    const i: usize = if (pos.len > 0 and std.mem.startsWith(u8, pos[0], "ocapn://")) 1 else 0;
+    if (i >= pos.len) return true;
+    _ = parseImportTarget(pos[i]) catch return false;
+    return true;
+}
+
+fn refuseTarget(ctx: *Ctx, comptime verb: []const u8) u8 {
+    ctx.logErr(verb ++ " target must be a published name or #<cap>", .{});
+    return exit_codes.usage;
+}
+
 pub const ListenTarget = listen_target.ListenTarget;
-pub const listenTarget = listen_target.select;
 pub const listen_default_bind = listen_target.default_bind;
 
 pub fn cmdListen(ctx: *Ctx, parsed: *Parsed) !u8 {
@@ -333,6 +346,7 @@ fn reportProbe(ctx: *Ctx) !u8 {
 
 pub fn cmdCall(ctx: *Ctx, parsed: *Parsed) !u8 {
     const pos = parsed.positionals;
+    if (!targetUsable(pos)) return refuseTarget(ctx, "call");
     const resolved = resolveSession(ctx, pos, 2) catch |err| switch (err) {
         error.Usage => {
             ctx.logErr("call needs <name|#N> <verb> [args…] (and a session or leading locator)", .{});
@@ -351,10 +365,7 @@ fn cmdCallResolved(ctx: *Ctx, pos: []const []const u8, session: *driver.Session,
     defer ctx.gpa.free(call_args);
 
     const target = resolveTarget(session, target_tok) catch |err| switch (err) {
-        error.Usage => {
-            ctx.logErr("call target must be a published name or #<cap>", .{});
-            return exit_codes.usage;
-        },
+        error.Usage => return refuseTarget(ctx, "call"),
         else => return failCapTp(ctx, session, err, "fetch"),
     };
     var arena = std.heap.ArenaAllocator.init(ctx.gpa);
@@ -368,6 +379,7 @@ fn cmdCallResolved(ctx: *Ctx, pos: []const []const u8, session: *driver.Session,
 
 pub fn cmdTell(ctx: *Ctx, parsed: *Parsed) !u8 {
     const pos = parsed.positionals;
+    if (!targetUsable(pos)) return refuseTarget(ctx, "tell");
     const resolved = resolveSession(ctx, pos, 2) catch |err| switch (err) {
         error.Usage => {
             ctx.logErr("tell needs <name|#N> <verb> [args…]", .{});
@@ -383,10 +395,7 @@ fn cmdTellResolved(ctx: *Ctx, pos: []const []const u8, session: *driver.Session,
     const call_args = try parseArgsList(ctx.gpa, pos[name_i + 2 ..]);
     defer ctx.gpa.free(call_args);
     const target = resolveTarget(session, pos[name_i]) catch |err| switch (err) {
-        error.Usage => {
-            ctx.logErr("tell target must be a published name or #<cap>", .{});
-            return exit_codes.usage;
-        },
+        error.Usage => return refuseTarget(ctx, "tell"),
         else => return failCapTp(ctx, session, err, "fetch"),
     };
     session.tell(target, pos[name_i + 1], call_args) catch |err| {

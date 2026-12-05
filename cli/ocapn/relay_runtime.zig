@@ -50,6 +50,7 @@ pub fn init(
     relay_source: []const u8,
     register_url: ?[]const u8,
 ) !void {
+    try checkUrls(ctx, relay_url, relay_source, register_url);
     var trust_pem: ?[]u8 = null;
     defer if (trust_pem) |pem| ctx.gpa.free(pem);
     const trust: relay_tls.Trust = if (ctx.environ.get("GLOWCAP_RELAY_CA_FILE")) |path| copied: {
@@ -68,10 +69,6 @@ pub fn init(
         };
         break :copied .{ .copied_pem = trust_pem.? };
     } else .system;
-    glowcap.net.relay.validateConfigurationUrls(relay_url, register_url orelse "") catch {
-        refuseUrls(ctx, relay_url, relay_source, register_url);
-        return error.InvalidRendezvousUrl;
-    };
     switch (relay_tls.initTlsOwner(ctx.io, ctx.gpa, trust)) {
         .ready => |ready| provider.* = .{ .relay_url = relay_url, .register_url = register_url, .tls = ready.owner },
         .failed => |failure| {
@@ -87,6 +84,15 @@ pub fn init(
             };
         },
     }
+}
+
+/// Refuse relay URLs that cannot be served, saying which one is at fault.
+/// It reads only its arguments, so a caller checks before any effect.
+pub fn checkUrls(ctx: *Ctx, relay_url: []const u8, relay_source: []const u8, register_url: ?[]const u8) error{InvalidRendezvousUrl}!void {
+    glowcap.net.relay.validateConfigurationUrls(relay_url, register_url orelse "") catch {
+        refuseUrls(ctx, relay_url, relay_source, register_url);
+        return error.InvalidRendezvousUrl;
+    };
 }
 
 /// Name which relay URL is at fault, and how, for a refused configuration.

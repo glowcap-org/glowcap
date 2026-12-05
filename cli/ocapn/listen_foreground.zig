@@ -29,16 +29,16 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     if (publish_name) |name| {
         if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
     }
-    const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
-
-    var relay: ?relay_runtime.Provider = null;
-    const target = listen_target.select(
+    const choice = listen_target.choose(
         ctx,
         parsed.flagString("bind"),
         parsed.flagString("rendezvous"),
         parsed.flagString("rendezvous-relay"),
-        &relay,
-    ) catch |err| switch (err) {
+    ) catch return exit_codes.usage;
+    const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
+
+    var relay: ?relay_runtime.Provider = null;
+    const target = listen_target.build(ctx, choice, &relay) catch |err| switch (err) {
         error.Usage => return exit_codes.usage,
         error.OutOfMemory => return err,
         else => return exit_codes.dial,

@@ -138,3 +138,63 @@ test "a bad relay configuration names its source and fault and exits usage on pr
         try expectSaid(&.{ "--rendezvous", "--rendezvous-relay", "same relay" });
     }
 }
+
+fn expectNoState(io: Io, state: []const u8) !void {
+    if (Io.Dir.cwd().statFile(io, state, .{})) |_| {
+        std.debug.print("{s} exists after a refusal, said:\n{s}\n", .{ state, cli.log.test_capture.captured() });
+        return error.TestStateCreated;
+    } else |err| try std.testing.expectEqual(error.FileNotFound, err);
+}
+
+test "a refusal that needs only the arguments makes no state directory" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    var scratch: Scratch = .{ .io = io };
+    try scratch.init(io, "refuse-before-state");
+    defer scratch.deinit();
+    var state_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const state = try scratch.join(&state_buf, "state");
+    var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const id_path = try scratch.join(&id_buf, "state/identity");
+
+    const refused_listens = [_][]const [2][]const u8{
+        &.{ .{ "bind", "127.0.0.1:0" }, .{ "rendezvous", "ws://127.0.0.1:1/register" } },
+        &.{.{ "rendezvous-relay", "ws://127.0.0.1:1/relay" }},
+        &.{.{ "rendezvous", "ws://127.0.0.1:1/register" }},
+        &.{ .{ "rendezvous", "http://not-a-relay/" }, .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" } },
+        &.{ .{ "rendezvous", "ws://127.0.0.1:1/register" }, .{ "rendezvous-relay", "ws://127.0.0.2:1/relay" } },
+    };
+    for (refused_listens) |flags| {
+        for ([_]Verb{ .listen_argv, .listen_mcp }) |verb| {
+            try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, verb, flags));
+            try expectNoState(io, state);
+        }
+    }
+
+    try runtime.environ.put("GLOWCAP_RENDEZVOUS", "http://relay.example/relay");
+    try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, .probe, &.{}));
+    try expectNoState(io, state);
+    _ = runtime.environ.swapRemove("GLOWCAP_RENDEZVOUS");
+
+    // A `#N` target that is not a number is the caller's mistake, refused
+    // before the dial that would make an identity.
+    const acts = [_]struct { verb: []const u8, run: *const fn (*Ctx, *cli.cmd_types.Parsed) anyerror!u8 }{
+        .{ .verb = "call", .run = cli.ocapn.cmdCall },
+        .{ .verb = "tell", .run = cli.ocapn.cmdTell },
+    };
+    for (acts) |act| {
+        var c: Ctx = undefined;
+        initCtx(&c, &runtime, gpa, id_path);
+        defer c.deinit();
+        var parsed = cli.cmd_types.Parsed{ .gpa = gpa };
+        defer parsed.deinit();
+        parsed.positionals = &.{ tcp_locator, "#x", "greet" };
+        cli.log.test_capture.reset();
+        try expectExit(cli.exit_codes.usage, try act.run(&c, &parsed));
+        try expectSaid(&.{ act.verb, "#<cap>" });
+        try expectNoState(io, state);
+    }
+}
