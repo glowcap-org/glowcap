@@ -606,9 +606,10 @@ int32_t glowcap_host_session_trace_id(GlowcapHostSession *session, uint64_t *out
    glowcap_host_session_last_abort succeeds, the frame was consumed and the
    session is closing; drain its typed op:abort and release it. GLOWCAP_ERR_INTERNAL
    with no last-abort is allocation failure before frame admission, so the same
-   borrowed frame remains retryable. A frame's bytes, like the byte and packet
-   feeds' bytes, may be NULL when its length is zero, which is the empty input.
-   NULL under a nonzero length is refused GLOWCAP_ERR_NULL_POINTER. */
+   borrowed frame remains retryable. A
+   zero-length frame, with NULL bytes or not, is no codec frame: it returns
+   GLOWCAP_ERR_CODEC and aborts the session, as an empty message-framed packet
+   does. NULL bytes under a nonzero length is refused GLOWCAP_ERR_NULL_POINTER. */
 int32_t glowcap_host_session_feed(GlowcapHostSession *session, const GlowcapFrame *frame_in);
 /* Feed a byte-stream chunk you read from your own transport (borrowed for the
    call). The library owns outer framing and the tail: each bare codec frame is
