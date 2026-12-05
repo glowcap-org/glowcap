@@ -144,7 +144,7 @@ fn validate_line(line: &KeptLine) -> Result<(), Error> {
 /// their own, before a preview selection is built over the text.
 fn validate_fields(from: &str, text: &str, at: u64) -> Result<(), Error> {
 	let units = from.encode_utf16().take(MAX_NICK + 1).count();
-	if units == 0 || units > MAX_NICK || text.len() > MAX_LINE_BYTES || at >= (1 << 53) {
+	if units == 0 || units > MAX_NICK || text.len() > MAX_LINE_BYTES || at > crate::fields::MAX_SAFE_INTEGER {
 		return Err(Error::Line);
 	}
 	Ok(())
