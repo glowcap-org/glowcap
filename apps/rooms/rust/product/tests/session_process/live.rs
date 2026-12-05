@@ -17,7 +17,10 @@ use rooms_application::{
 	},
 	word::Word,
 };
-use rooms_glowcap::live::{self as wire, FromReader};
+use rooms_glowcap::{
+	client::{Client, workspace::Workspace},
+	live::{self as wire, FromReader},
+};
 use rooms_platform::HostPlatform;
 use rooms_services::session::attached::Grants;
 use std::{
@@ -153,6 +156,99 @@ fn a_process_on_another_host_hosts_a_terminal_until_its_connection_ends() {
 		second.close(PendingWork::Cancel).await.unwrap();
 
 		drop((link, control, to, connection));
+		reader.close(PendingWork::Cancel).await.unwrap();
+		drop(grants);
+		issuer.close(PendingWork::Cancel).await.unwrap();
+	});
+	fixture.finish();
+}
+
+/// The next process asks for its desk while the last one still looks
+/// attached there, and attaches only after the session has seen that one go.
+/// The session answered the desk of the retired place, so the attach is
+/// refused there and lands at the desk the access is answered now.
+#[test]
+fn a_process_attaches_after_the_desk_it_was_answered_retired() {
+	let fixture = Fixture::start("live-retired-desk", &["live-retired"], "live-retired-room");
+	run_within(Duration::from_secs(60), async {
+		let management = std::fs::read_to_string(fixture.peers[0].state.join("management.sturdyref")).unwrap();
+		let issuer = host().await;
+		let grants = Grants::attach(&issuer, HostPlatform, &management).await.unwrap();
+		let terms = Terms::new(Preset::Collaborator.values()).unwrap();
+		let issued = grants.issue("the harness", &terms).await.unwrap();
+		let parsed = glowcap::parse_sturdyref(&issued.link, CaptpVersion::V1_0).unwrap();
+		let swiss = std::str::from_utf8(&parsed.swissnum).unwrap();
+
+		// The first process hosts a terminal, and a reader follows it.
+		let first = host().await;
+		let view = attach(&first, &issued.link).await;
+		let inbox = first.host().spawn(|_, _| Ok(Argument::Void)).unwrap();
+		let hosting = view.live_hosting(&inbox).await.unwrap();
+		let opened = Terminal::new("tests".into(), "cargo test".into(), Size::DEFAULT, None).unwrap();
+		let object = hosting.open(&opened, None).await.unwrap();
+		let shown = Share {
+			detail: Detail::Full,
+			controls: Controls::none(),
+		};
+		let (_, name) = hosting.share(object, shown, None).await.unwrap();
+		let reader = host().await;
+		let connection = reader
+			.connect(&parsed.locator, ConnectOptions::default())
+			.await
+			.unwrap();
+		let link = connection.fetch(&name).await.unwrap();
+		let read = Rc::new(RefCell::new(Reading::new(&Kind::of::<Terminal>())));
+		let reading = read.clone();
+		let to = reader
+			.host()
+			.spawn(move |verb, args| {
+				reading.borrow_mut().take(wire::told(verb, args))?;
+				Ok(Argument::Void)
+			})
+			.unwrap();
+		let (verb, args) = FromReader::Follow {
+			depth: Depth::Whole,
+			inbox: &to,
+		}
+		.write();
+		reader.host().send(&link, verb, &args).await.unwrap();
+
+		// The next process asks for its desk while the first is attached. An
+		// attach there is refused as taken, and the first hosts on.
+		let next = host().await;
+		let session = next.connect(&parsed.locator, ConnectOptions::default()).await.unwrap();
+		let reference = session.fetch(swiss).await.unwrap();
+		let workspace = Workspace::new(Client::new(session, HostPlatform), reference);
+		let desk = workspace.live_desk().await.unwrap();
+		let elsewhere = next.host().spawn(|_, _| Ok(Argument::Void)).unwrap();
+		let taken = workspace.live_hosting_at(desk.clone(), &elsewhere).await.err().unwrap();
+		assert!(taken.to_string().contains(&Refusal::Attached.to_string()), "{taken}");
+		let line = Change::Write(b"ok\n".to_vec());
+		hosting.change::<Terminal>(object, &line).await.unwrap();
+		until("the reader never saw the first process write", || {
+			read.borrow().copy().revision() == Some(1)
+		})
+		.await;
+
+		// The first process leaves, and the session closes its terminal as lost.
+		drop((hosting, view));
+		first.close(PendingWork::Cancel).await.unwrap();
+		let status = || {
+			let state = read.borrow().copy().state()?;
+			Some(serde_json::from_slice::<Terminal>(&state).unwrap().status())
+		};
+		until("the terminal was never closed as lost", || {
+			status() == Some(Status::Lost)
+		})
+		.await;
+
+		// The next process attaches at the desk it was answered.
+		let rehosting = workspace.live_hosting_at(desk, &elsewhere).await.unwrap();
+		rehosting.open(&opened, None).await.unwrap();
+
+		drop((rehosting, workspace, elsewhere));
+		next.close(PendingWork::Cancel).await.unwrap();
+		drop((link, to, connection));
 		reader.close(PendingWork::Cancel).await.unwrap();
 		drop(grants);
 		issuer.close(PendingWork::Cancel).await.unwrap();
