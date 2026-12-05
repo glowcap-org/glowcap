@@ -2,6 +2,26 @@
 
 use super::*;
 
+/// The drains that are scheduled and have not started.
+#[derive(Default)]
+pub(crate) struct Kicks {
+	actions: Cell<bool>,
+	#[cfg(all(feature = "loam", not(target_arch = "wasm32")))]
+	loam: Cell<bool>,
+}
+
+/// One scheduled drain, from its spawn until it starts. Dropping it lets
+/// the next kick schedule its own, so a task that never ran holds none back.
+struct Waiting {
+	host: Rc<HostShared>,
+	waiting: fn(&Kicks) -> &Cell<bool>,
+}
+impl Drop for Waiting {
+	fn drop(&mut self) {
+		(self.waiting)(&self.host.kicks).set(false);
+	}
+}
+
 impl HostShared {
 	pub(crate) fn record_background_failure(&self, error: Error) {
 		let mut retained = self.background_failure.borrow_mut();
@@ -28,7 +48,8 @@ impl HostShared {
 	// ── The action drain (the one loop rule) ──────────────────────────────────
 
 	/// Kick the action drain from a synchronous verb: schedule it as its own
-	/// task on the `LocalSet`.
+	/// task on the `LocalSet`. A drain takes everything queued when it starts,
+	/// so a kick while one waits to start schedules nothing.
 	pub(crate) fn schedule_kick(self: &Rc<HostShared>) -> Result<()> {
 		// On a loop-adopted Host the driver loop is the one drain, so the kick
 		// becomes a scheduled loop step: deferred, so a kick from inside a
@@ -52,20 +73,43 @@ impl HostShared {
 			self.note_close_activity();
 			return Ok(());
 		}
-		let registration = self.start_owned_task()?;
-		let host = Rc::clone(self);
-		if !try_spawn_local(async move {
-			let _registration = registration;
-			if let Err(error) = host.kick_actions().await {
+		self.spawn_drain(
+			|kicks| &kicks.actions,
+			|host, error| {
 				let detail = format!("action drain failed: {error}");
 				host.fail_pending_vows(error.code(), &detail);
 				host.record_background_failure(error);
+			},
+			"action progress requires a running LocalSet; queued work was not discarded",
+		)
+	}
+
+	/// Run the drain as its own task, unless one already waits to start.
+	/// `failed` takes what the drain could not do.
+	fn spawn_drain(
+		self: &Rc<Self>,
+		waiting: fn(&Kicks) -> &Cell<bool>,
+		failed: fn(&HostShared, Error),
+		refused: &str,
+	) -> Result<()> {
+		if waiting(&self.kicks).get() {
+			return Ok(());
+		}
+		let registration = self.start_owned_task()?;
+		waiting(&self.kicks).set(true);
+		let waits = Waiting {
+			host: Rc::clone(self),
+			waiting,
+		};
+		if !try_spawn_local(async move {
+			let _registration = registration;
+			let host = Rc::clone(&waits.host);
+			drop(waits);
+			if let Err(error) = host.kick_actions().await {
+				failed(&host, error);
 			}
 		}) {
-			return Err(Error::with_detail(
-				sys::ERR_INTERNAL,
-				"action progress requires a running LocalSet; queued work was not discarded".to_string(),
-			));
+			return Err(Error::with_detail(sys::ERR_INTERNAL, refused.to_string()));
 		}
 		Ok(())
 	}
@@ -76,20 +120,11 @@ impl HostShared {
 			self.note_close_activity();
 			return Ok(());
 		}
-		let registration = self.start_owned_task()?;
-		let host = Rc::clone(self);
-		if !try_spawn_local(async move {
-			let _registration = registration;
-			if let Err(error) = host.kick_actions().await {
-				host.record_background_failure(error);
-			}
-		}) {
-			return Err(Error::with_detail(
-				sys::ERR_INTERNAL,
-				"Loam progress requires a running LocalSet".to_owned(),
-			));
-		}
-		Ok(())
+		self.spawn_drain(
+			|kicks| &kicks.loam,
+			HostShared::record_background_failure,
+			"Loam progress requires a running LocalSet",
+		)
 	}
 
 	/// Kick the drain after a loop-backed session is served. Input held for

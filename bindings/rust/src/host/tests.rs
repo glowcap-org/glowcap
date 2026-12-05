@@ -6,6 +6,9 @@ struct DropProbe(Rc<Cell<bool>>);
 #[path = "tests/hosting.rs"]
 mod hosting;
 
+#[path = "tests/progress.rs"]
+mod progress;
+
 #[path = "tests/teardown.rs"]
 mod teardown;
 
