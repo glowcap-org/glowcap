@@ -5,6 +5,7 @@ import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { showHiddenText, taskStatus } from "../../../lib/text/controls.ts";
 import { richTextImageLabel } from "../../../lib/text/page.ts";
 import { type IrcRun, type MarkdownDocument, type MarkdownNode, readRichText, type RichTextPart } from "../markdown.ts";
+import { sameName } from "../../../lib/limits.ts";
 import { substituteEmoji } from "../text.ts";
 
 function Spoiler({ children }: { children: ReactNode }) {
@@ -92,7 +93,7 @@ function MarkdownNodeView(
 		case "group":
 			return children;
 		case "mention": {
-			const you = nick !== "" && node.name.toLowerCase() === nick.toLowerCase();
+			const you = nick !== "" && sameName(node.name, nick);
 			return <span className={node.room ? "mention room" : you ? "mention you" : "mention"}>@{node.name}</span>;
 		}
 		case "spoiler":
