@@ -266,3 +266,21 @@ fn one_connection_holds_a_bounded_part_of_a_share() {
 	let second = |held: &u32| *held / 10_000 == 2;
 	assert!(table.follow(reach, Depth::Brief, second, || 20_000, &mut out).is_ok());
 }
+
+#[test]
+fn a_process_that_keeps_more_pays_for_its_own_room() {
+	let mut table: Table = Hosting::new(KINDS.to_vec());
+	let steady = attached(&mut table, 1);
+	let kept = open(&mut table, steady, None);
+	let share = share_of(&mut table, steady, kept, &[]).unwrap();
+	end(&mut table, steady, kept, 0);
+	following(&mut table, link(share, kept), 30).unwrap();
+	let busy = attached(&mut table, 2);
+	for at in 1..=(2 * MAX_KEPT) as u64 {
+		let id = open(&mut table, busy, None);
+		let out = end(&mut table, busy, id, at);
+		assert!(out.dropped.is_empty(), "a follower of another process was let go");
+	}
+	assert_eq!(table.kind(kept), Some("terminal"));
+	assert!(table.objects.len() <= MAX_RESIDENT);
+}

@@ -128,6 +128,7 @@ Releases before 0.1.7 are in the
 - A Rooms bot that shares a terminal or transcript again under the same name keeps its link leading to the new share. Before, a failure to publish the new share left readers told of a newer share that nothing held.
 - A reader's call to a Rooms bot's terminal or transcript that the bot never settles is refused after 15 seconds and frees its place. Before, 32 such calls refused every later call until the bot reconnected.
 - A Rooms bot's terminal or transcript lets a reader go when it has not taken an update within 15 seconds, and tells it why, and one connection holds at most 64 of a session's follows. Before, a link holder that never took its updates could fill every follow the session had until it disconnected.
+- When a Rooms session needs room for a live object, it withdraws a closed one from the process that keeps the most. Before, one process opening and closing many objects withdrew every other process's closed objects and let their readers go.
 
 ## [0.1.9] - 2026-11-27
 
