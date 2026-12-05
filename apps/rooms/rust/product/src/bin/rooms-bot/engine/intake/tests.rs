@@ -43,7 +43,7 @@ fn settle(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, read: u64) -> V
 			store,
 			&mut Gate::new(1000),
 			&Steers::default(),
-			(&mut Vec::new(), &Saved::new()),
+			(&mut Vec::new(), &mut Saved::new()),
 		)
 		.unwrap();
 		while let Some((conversation, id)) = lanes.next() {
@@ -143,7 +143,7 @@ fn admit(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers)
 		store,
 		&mut Gate::new(1000),
 		steers,
-		(&mut Vec::new(), &Saved::new()),
+		(&mut Vec::new(), &mut Saved::new()),
 	)
 	.unwrap();
 }
@@ -236,7 +236,7 @@ fn a_line_with_files_steers_once_its_files_are_saved() {
 		height: 0,
 	}];
 	at.lanes.queue(&at.room, filed);
-	let mut hold_with = |saved: &Saved| {
+	let mut hold_with = |saved: &mut Saved| {
 		hold(
 			&mut at.lanes,
 			&mut at.ledger,
@@ -247,10 +247,11 @@ fn a_line_with_files_steers_once_its_files_are_saved() {
 		)
 		.unwrap()
 	};
-	let wanted = hold_with(&Saved::new()).expect("the line wants its files saved");
+	let wanted = hold_with(&mut Saved::new()).expect("the line wants its files saved");
 	assert_eq!((wanted.turn, wanted.trigger.seq), (at.id, Seq(2)));
-	let saved = Saved::from([(Seq(2), vec![Fetched::Saved("inbox/1/1-a".into())])]);
-	assert!(hold_with(&saved).is_none());
+	let mut saved = Saved::from([(Seq(2), vec![Fetched::Saved("inbox/1/1-a".into())])]);
+	assert!(hold_with(&mut saved).is_none());
+	assert!(saved.is_empty(), "the told line's files are taken");
 	assert!(heard.try_recv().is_ok(), "the run was not told the line");
 	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
 }

@@ -31,7 +31,10 @@ const STEER_FETCH: Duration = Duration::from_secs(40);
 
 /// The files of the lines that steer a working turn, saved and waiting to
 /// be told with their line, by the line's number.
-type Saved = BTreeMap<Seq, Vec<Fetched>>;
+pub(super) type Saved = BTreeMap<Seq, Vec<Fetched>>;
+
+/// The fetch of one steering line's files, with the line's number.
+pub(super) type Fetching<'a> = std::pin::Pin<Box<dyn Future<Output = (Seq, Vec<Fetched>)> + 'a>>;
 
 /// A line that would steer the working turn `turn` once its files are saved.
 pub struct Wanted {
@@ -162,22 +165,34 @@ fn keep_context<R: Rooms>(
 /// behind that turn, and otherwise joins the newest unstarted turn with room.
 /// A refusal either opens a separate delivery or moves past an event already
 /// covered by this window's notice.
-pub async fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
-	let mut saved = Saved::new();
-	loop {
-		let wanted = hold(
-			&mut state.lanes,
-			&mut state.env.ledger.borrow_mut(),
-			state.env.store,
-			&mut state.gate,
-			&state.env.steers,
-			(&mut state.unsent, &saved),
-		)?;
-		let Some(wanted) = wanted else {
-			return Ok(());
-		};
-		let fetched = save(state.env, &wanted).await;
-		saved.insert(wanted.trigger.seq, fetched);
+pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
+	// A line waits for its files, and what was read after it waits behind it.
+	if state.fetching.is_some() {
+		return Ok(());
+	}
+	let wanted = hold(
+		&mut state.lanes,
+		&mut state.env.ledger.borrow_mut(),
+		state.env.store,
+		&mut state.gate,
+		&state.env.steers,
+		(&mut state.unsent, &mut state.saved),
+	)?;
+	if let Some(wanted) = wanted {
+		let env = state.env;
+		state.fetching = Some(Box::pin(async move {
+			let fetched = save(env, &wanted).await;
+			(wanted.trigger.seq, fetched)
+		}));
+	}
+	Ok(())
+}
+
+impl<R: Rooms> Loop<'_, R> {
+	/// A steering line's files are saved, and the line is told with them.
+	pub(super) fn fetched(&mut self, (seq, fetched): (Seq, Vec<Fetched>)) {
+		self.fetching = None;
+		self.saved.insert(seq, fetched);
 	}
 }
 
@@ -211,10 +226,11 @@ fn hold(
 	store: &Store,
 	gate: &mut Gate,
 	steers: &Steers,
-	(sends, saved): (&mut Vec<(TurnId, ConversationId, super::Stage)>, &Saved),
+	(sends, saved): (&mut Vec<(TurnId, ConversationId, super::Stage)>, &mut Saved),
 ) -> Result<Option<Wanted>, Error> {
 	while let Some(unheld) = lanes.oldest_unheld() {
 		let trigger = unheld.trigger;
+		let files = saved.remove(&trigger.seq);
 		ledger.durable(store)?;
 		let conversation = unheld.conversation;
 		match gate.decide(store, &conversation, &trigger, ledger.cursor_seq())? {
@@ -222,7 +238,7 @@ fn hold(
 				// A line that waits behind the working turn keeps its place, so
 				// what its sender says after it is never heard before it.
 				if unheld.newest.is_none() {
-					let told = (&trigger, saved.get(&trigger.seq).map(Vec::as_slice));
+					let told = (&trigger, files.as_deref());
 					match steers.tell(ledger, store, &conversation, told)? {
 						Told::Yes => {
 							lanes.resolved(&conversation);
