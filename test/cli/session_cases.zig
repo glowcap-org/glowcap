@@ -382,6 +382,7 @@ test "an unwritable state directory is refused as an identity problem, not a dia
     var dir_z: [std.Io.Dir.max_path_bytes]u8 = undefined;
     @memcpy(dir_z[0..dir.len], dir);
     dir_z[dir.len] = 0;
+    try @import("state_fixture.zig").skipUnlessModesBind();
     if (std.os.linux.chmod(@ptrCast(&dir_z), 0o500) != 0) return error.SkipZigTest;
 
     var c = makeCtx(io, gpa, &runtime.environ);

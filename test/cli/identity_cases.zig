@@ -13,6 +13,14 @@ fn modeOf(io: Io, path: []const u8) !std.posix.mode_t {
     return stat.permissions.toMode() & 0o777;
 }
 
+/// Set `path`'s mode exactly, whatever the umask took away at creation.
+fn chmod(path: []const u8, mode: std.posix.mode_t) !void {
+    var z: [Io.Dir.max_path_bytes]u8 = undefined;
+    @memcpy(z[0..path.len], path);
+    z[path.len] = 0;
+    if (std.os.linux.chmod(@ptrCast(&z), mode) != 0) return error.ChmodFailed;
+}
+
 test "a fresh identity, its state directory, and its lock are owner-only" {
     const gpa = std.testing.allocator;
     var runtime: Runtime = undefined;
@@ -55,6 +63,8 @@ test "a state directory the user made keeps its mode" {
     var state_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const state = try scratch.join(&state_buf, "state");
     try Io.Dir.cwd().createDir(io, state, .fromMode(0o750));
+    // The umask may narrow the mode at creation, so set the one this case needs.
+    try chmod(state, 0o750);
     var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const id_path = try scratch.join(&id_buf, "state/identity");
     _ = try cli.identity.mint(io, id_path);
@@ -75,6 +85,7 @@ test "an identity readable by others is tightened to its owner on load" {
     const id_path = try scratch.join(&id_buf, "identity");
     const seed: [cli.identity.seed_bytes]u8 = @splat(9);
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = id_path, .data = &seed, .flags = .{ .permissions = .fromMode(0o644) } });
+    try chmod(id_path, 0o644);
     try std.testing.expectEqual(@as(std.posix.mode_t, 0o644), try modeOf(io, id_path));
 
     cli.log.test_capture.reset();

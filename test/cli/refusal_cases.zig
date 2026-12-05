@@ -4,7 +4,8 @@
 const std = @import("std");
 const Runtime = @import("runtime_fixture.zig").Runtime;
 const cli = @import("cli");
-const Scratch = @import("state_fixture.zig").Scratch;
+const state_fixture = @import("state_fixture.zig");
+const Scratch = state_fixture.Scratch;
 
 const Ctx = cli.ctx.Ctx;
 const Io = std.Io;
@@ -102,6 +103,7 @@ test "an unwritable state directory names its path and exits identity on probe a
     defer scratch.deinit();
     var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const id_path = try scratch.join(&id_buf, "sub/identity");
+    try state_fixture.skipUnlessModesBind();
     if (!scratch.chmod(0o500)) return error.SkipZigTest;
 
     for (verbs) |verb| {

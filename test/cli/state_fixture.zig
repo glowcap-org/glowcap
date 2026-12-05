@@ -5,6 +5,13 @@ const std = @import("std");
 
 const Io = std.Io;
 
+/// Skip a case that makes a directory unwritable to prove a refusal. Root
+/// ignores directory modes, so as root the write succeeds and the case would
+/// prove nothing, or run a real listener until its deadline.
+pub fn skipUnlessModesBind() error{SkipZigTest}!void {
+    if (std.os.linux.geteuid() == 0) return error.SkipZigTest;
+}
+
 pub const Scratch = struct {
     io: Io,
     buf: [Io.Dir.max_path_bytes]u8 = undefined,
