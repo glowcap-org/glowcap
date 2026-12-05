@@ -48,8 +48,10 @@ current pull request validation. Phase evidence is named by attempt.
 
 | Changed files in a ready pull request | Linux checks |
 | --- | --- |
-| Prose under `.agents/`, `docs/`, or `bench/`, and the root guides and changelog | Source |
-| Rooms bot guide, bot process tests, or session process tests | Source and `rooms-peers-test` |
+| Prose under `.agents/`, `docs/`, or `bench/`, and the root guides | Source |
+| The changelog, the maintainer guide, or the build step pages | Source and infrastructure |
+| Rooms bot guide | Source and `rooms-peers-test` |
+| Bot process tests or session process tests | Source, `rooms-peers-test`, and the runtime phase that lints them |
 | Site content under `site/content/` | Source, site rendering, and site tabs |
 | Loam | Development baseline plus browser |
 | Python or Racket bindings | Development baseline plus bindings, interoperability, and transports |

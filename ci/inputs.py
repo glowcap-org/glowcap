@@ -33,10 +33,13 @@ class InputDomain:
 # Specific consumers precede directory-wide rules. The Rooms tests read the
 # bot guide to verify public rights and persisted failure names.
 DOMAINS = (
+    InputDomain(ROOMS_PROCESS, phases=(ROOMS_PROCESS,), paths=(ROOMS_BOT_GUIDE,)),
+    # The test sources are Rust, so the runtime phase's clippy and rustfmt
+    # gates (rooms-rust-lint) judge them beside the process proofs.
     InputDomain(
-        ROOMS_PROCESS,
-        phases=(ROOMS_PROCESS,),
-        paths=(ROOMS_BOT_GUIDE, *(stem + ".rs" for stem in ROOMS_PROCESS_TESTS)),
+        "rooms-process-tests",
+        phases=(ROOMS_PROCESS, "runtime"),
+        paths=tuple(stem + ".rs" for stem in ROOMS_PROCESS_TESTS),
         directories=tuple(stem + "/" for stem in ROOMS_PROCESS_TESTS),
     ),
     # Infrastructure tests read the README and CLI page install commands and
@@ -46,6 +49,14 @@ DOMAINS = (
         "site-contracts",
         phases=(SITE_CONTENT, "infrastructure"),
         paths=("site/content/cli.smd", "site/content/bindings/browser.smd"),
+    ),
+    # Infrastructure tests open these files: the step catalogue (ci/groups_test.py),
+    # the changelog (ci/release_notes_test.py) and the maintainer guide
+    # (tools/gen/set_version_test.py). plan_test.py holds the list to the tests.
+    InputDomain(
+        "infrastructure-docs",
+        phases=("infrastructure",),
+        paths=("CHANGELOG.md", "docs/maintaining.md", "docs/build-steps.md", "docs/build-steps-apps.md"),
     ),
     InputDomain(SITE_CONTENT, phases=(SITE_CONTENT,), directories=("site/content/",), suffix=".smd"),
     InputDomain(

@@ -102,12 +102,16 @@ class PlanTest(unittest.TestCase):
 
     def test_rooms_process_inputs_use_the_owning_runtime_phase(self):
         paths = ["apps/rooms/rust/product/tests/session_process/attached.rs", "docs/rooms/bot.md"]
-        for inputs in ([paths[0]], [paths[1]], paths):
+        groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, [paths[1]])
+        self.assertEqual(scope, PLAN.ROOMS_PROCESS)
+        self.assertEqual([group["name"] for group in groups], ["source", "runtime"])
+        self.assertEqual(groups[1], {"name": "runtime", "phases": ["rooms-process"], "shards": []})
+        for inputs in ([paths[0]], paths):
             with self.subTest(inputs=inputs):
                 groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, inputs)
-                self.assertEqual(scope, PLAN.ROOMS_PROCESS)
+                self.assertEqual(scope, PLAN.FOCUSED)
                 self.assertEqual([group["name"] for group in groups], ["source", "runtime"])
-                self.assertEqual(groups[1], {"name": "runtime", "phases": ["rooms-process"], "shards": []})
+                self.assertEqual(groups[1], {"name": "runtime", "phases": ["rooms-process", "runtime"], "shards": []})
         self.assertEqual(
             PLAN.phases(next(group for group in PLAN.GROUPS if group.name == "runtime"), "schedule", None), ["runtime"]
         )
@@ -115,6 +119,40 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(
             PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths + other), (DEVELOPMENT, PLAN.DEVELOPMENT)
         )
+
+    def planned_phases(self, paths):
+        groups, _ = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths)
+        return {phase for group in groups for phase in group["phases"]}
+
+    def test_rooms_rust_sources_run_the_phase_that_lints_them(self):
+        # runtime-check-build runs rooms-rust-lint (clippy and rustfmt).
+        runtime = next(group for group in PLAN.GROUPS if group.name == "runtime")
+        self.assertIn(("build", "zig build runtime-check-build -Doptimize=safe"), runtime.phases["runtime"])
+        sources = sorted(
+            path.relative_to(ROOT).as_posix()
+            for path in (ROOT / "apps/rooms/rust").rglob("*.rs")
+            if "target" not in path.relative_to(ROOT / "apps/rooms/rust").parts
+        )
+        self.assertIn("apps/rooms/rust/product/tests/bot_process/turns.rs", sources)
+        self.assertIn("apps/rooms/rust/product/tests/bot_process.rs", sources)
+        for path in sources:
+            with self.subTest(path=path):
+                self.assertIn("runtime", self.planned_phases([path]))
+
+    def test_docs_that_infrastructure_tests_open_run_infrastructure(self):
+        opened = set()
+        for directory in ("ci", "tools", "tools/build", "tools/gen", "tools/check"):
+            for test in (ROOT / directory).glob("*_test.py"):
+                if test.name == "plan_test.py":
+                    continue
+                for line in test.read_text().splitlines():
+                    if "ROOT" in line or line.startswith("DOCS"):
+                        opened.update(re.findall(r'"([A-Za-z0-9_./-]+\.md)"', line))
+        opened = {path for path in opened if (ROOT / path).is_file()}
+        self.assertTrue({"CHANGELOG.md", "docs/maintaining.md", "docs/build-steps.md"} <= opened)
+        for path in sorted(opened):
+            with self.subTest(path=path):
+                self.assertIn("infrastructure", self.planned_phases([path]))
 
     def test_site_pages_run_their_browser_checks_without_the_rooms_browser_suite(self):
         paths = ["site/content/rooms/start.smd", "CONTRIBUTING.md"]
