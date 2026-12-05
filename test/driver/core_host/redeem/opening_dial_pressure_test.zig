@@ -213,6 +213,35 @@ test "core host: opening dial: outbound drain resumes adopted waiters" {
     try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_sessions.count());
 }
 
+test "core host: opening dial: one session pass serves every parked waiter" {
+    const allocator = std.testing.allocator;
+    var options = glowcap.driver.core.Host.Options.init(.unchecked, harness.frame_cap);
+    options.host_work_quantum = 1;
+    var client = test_host.init(allocator, @as([32]u8, @splat(0x7c)), options);
+    defer client.deinit();
+    var server = fixtures.newHost(allocator, 0x7d);
+    defer server.deinit();
+    var dials: std.ArrayList(harness.ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const ref = harness.tcpSturdyref(address, "one");
+    const accepted = try harness.publishAndOpenAccepted(&server, tcp, address, &.{});
+    _ = try accepted.served.publish(&server.vat, "one", harness.Widget, .{});
+    const first = try fixtures.openDial(&client, tcp, ref);
+    const joined = try client.enlivenCapability(allocator, ref);
+    defer joined.deinit();
+    const also = try client.enlivenCapability(allocator, ref);
+    defer also.deinit();
+    const pair = harness.Pair{ .ah = &client, .a = first.session, .bh = &server, .b = accepted };
+    try harness.pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
+    try std.testing.expectEqual(@as(usize, 3), client.pending_enliven_count);
+
+    // The verb's pump has one session pass, and the waterline admits all three.
+    try std.testing.expect(try client.exporterDialed(first.ticket, 0, first.session));
+    try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_sessions.count());
+}
+
 test "core host: opening dial: backpressured waiters retain their transport close reason" {
     const allocator = std.testing.allocator;
     var client = fixtures.newHost(allocator, 0x76);

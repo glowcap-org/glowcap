@@ -33,21 +33,24 @@ pub fn select(self: *host.Host, ticket: Ticket, peer: engine.PeerHandle) void {
     }
 }
 
+/// Continue the session's parked enlivens in adoption order until its outbound
+/// waterline refuses one or none remain. A refused row waits for the next
+/// outbound drain.
 pub fn advance(self: *host.Host, session: *host.HostSession) void {
     const peer = session.peer_handle;
     std.debug.assert(session.flow.enliven == .ready);
-    const queue = self.pending_enliven_sessions.get(peer).?;
-    const group = self.pending_enlivens.getPtr(queue.head).?;
-    const parked = group.at(group.cursor);
-    if (!enliven.continueParkedEnliven(self, session, parked)) {
-        session.flow.enliven = .pressured;
-        parked.recipient.park(parked.vow_id, queue.head);
-        return;
+    while (self.pending_enliven_sessions.get(peer)) |queue| {
+        const group = self.pending_enlivens.getPtr(queue.head).?;
+        const parked = group.at(group.cursor);
+        if (!enliven.continueParkedEnliven(self, session, parked)) {
+            session.flow.enliven = .pressured;
+            parked.recipient.park(parked.vow_id, queue.head);
+            return;
+        }
+        enliven.freeParkedEnliven(self, parked);
+        group.cursor += 1;
+        if (group.cursor == group.len()) removeGroup(self, queue.head);
     }
-    enliven.freeParkedEnliven(self, parked);
-    group.cursor += 1;
-    if (group.cursor == group.len()) removeGroup(self, queue.head);
-    if (session.flow.enliven == .ready) pump.markDirty(self, peer);
 }
 
 pub fn removeGroup(self: *host.Host, ticket: Ticket) void {
