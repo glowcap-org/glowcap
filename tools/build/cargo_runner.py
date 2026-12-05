@@ -17,13 +17,14 @@ By default the executable runs once with the libtest arguments, and its output
 passes through, or with `--quiet-success` is replayed only on failure.
 `--each-case` lists the executable's tests and runs each as `--exact <case>`
 in its own process and deadline, four at a time, replaying output only on
-failure; it takes no libtest arguments. A case the runner cannot start or
+failure; it takes no libtest arguments, and it reports `#[ignore]` tests as
+ignored without running them. A case the runner cannot start or
 supervise, or an interrupt or termination of the runner, starts no further
 case and signals every running one, which its supervisor then stops, so no
 case outlives the runner.
 
 Exit status: the executable's, run-with-timeout's 124 when a deadline fires,
-1 when `--each-case` lists no tests or cannot supervise a case, 128 plus the
+1 when `--each-case` lists no tests to run or cannot supervise a case, 128 plus the
 signal after an interrupt or termination, and 2 for a malformed argument
 list, before anything runs. Nothing is retried.
 """
@@ -73,17 +74,35 @@ def main(argv: list[str]) -> int:
     return run_each_case(timer, deadline, binary)
 
 
-def run_each_case(timer: list[str], deadline: str, binary: str) -> int:
-    listing = subprocess.run([*timer, deadline, binary, "--list", "--format=terse"], stdout=subprocess.PIPE, text=True)
+def list_cases(timer: list[str], deadline: str, binary: str, *options: str) -> tuple[int, list[str]]:
+    """The executable's exit status and the tests its terse listing names."""
+    listing = subprocess.run(
+        [*timer, deadline, binary, "--list", "--format=terse", *options], stdout=subprocess.PIPE, text=True
+    )
     if listing.returncode:
         sys.stderr.write(listing.stdout)
-        return listing.returncode
-    cases = [line.removesuffix(": test") for line in listing.stdout.splitlines() if line.endswith(": test")]
+    return listing.returncode, [
+        line.removesuffix(": test") for line in listing.stdout.splitlines() if line.endswith(": test")
+    ]
+
+
+def run_each_case(timer: list[str], deadline: str, binary: str) -> int:
+    code, listed = list_cases(timer, deadline, binary)
+    if code:
+        return code
+    # A listing names `#[ignore]` tests too, and an ignored test run with
+    # `--exact` exits 0 having run nothing.
+    code, ignored = list_cases(timer, deadline, binary, "--ignored")
+    if code:
+        return code
+    cases = [case for case in listed if case not in ignored]
     if not cases:
         print(f"{binary} listed no test cases", file=sys.stderr)
         return 1
 
     print(f"Running {len(cases)} process tests with a {deadline} deadline per case", flush=True)
+    if ignored:
+        print(f"{len(ignored)} ignored, not run: {', '.join(ignored)}", flush=True)
 
     stopping = threading.Event()
     running: set[subprocess.Popen[bytes]] = set()
@@ -143,6 +162,8 @@ def run_each_case(timer: list[str], deadline: str, binary: str) -> int:
         print(f"cargo_runner.py: cannot supervise {failure}", file=sys.stderr)
     if unsupervised:
         return 1
+    failed = sum(1 for code in codes if code)
+    print(f"{len(cases) - failed} passed, {failed} failed, {len(ignored)} ignored", flush=True)
     return next((code for code in codes if code), 0)
 
 

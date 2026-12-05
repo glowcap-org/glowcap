@@ -22,7 +22,9 @@ RUNNER = Path(__file__).resolve().parent / "cargo_runner.py"
 STAND_IN = textwrap.dedent("""\
     import sys, time
     arguments = sys.argv[1:]
-    if arguments == ["--list", "--format=terse"]:
+    if arguments[:2] == ["--list", "--format=terse"]:
+        if "--ignored" in arguments:
+            sys.exit(0)
         print("passes: test")
         print("sleeps: test")
         print("fails: test")
@@ -35,7 +37,7 @@ STAND_IN = textwrap.dedent("""\
             sys.exit(101)
         print("test result: ok. 1 passed;")
         sys.exit(0)
-    print("arguments:", " ".join(arguments))
+    print("arguments:", " ".join(arguments), flush=True)
     if "--sleep" in arguments:
         time.sleep(60)
     sys.exit(101 if "--fail" in arguments else 0)
@@ -46,7 +48,9 @@ HANGING = textwrap.dedent("""\
     import os, signal, sys, time
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     arguments = sys.argv[1:]
-    if arguments == ["--list", "--format=terse"]:
+    if arguments[:2] == ["--list", "--format=terse"]:
+        if "--ignored" in arguments:
+            sys.exit(0)
         for number in range(8):
             print(f"case{number}: test")
         sys.exit(0)
@@ -108,6 +112,27 @@ class CargoRunner(unittest.TestCase):
         self.assertIn("sleeps exited with status 124", result.stderr)
         self.assertIn("fails exited with status 101", result.stderr)
         self.assertNotIn("passes exited", result.stderr)
+
+    def test_each_case_reports_an_ignored_case_and_does_not_run_or_count_it(self):
+        ignoring = self.directory / "ignoring"
+        ignoring.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            "a = sys.argv[1:]\n"
+            "if a[:1] == ['--list']:\n"
+            "    print('skipped: test')\n"
+            "    if '--ignored' not in a:\n"
+            "        print('ran: test')\n"
+            "    sys.exit(0)\n"
+            "print('case', a[1], 'ran')\n"
+            "sys.exit(1 if a[1] == 'skipped' else 0)\n"
+        )
+        ignoring.chmod(0o755)
+        result = self.run_runner("--each-case", "5s", str(ignoring))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Running 1 process tests", result.stdout)
+        self.assertIn("1 ignored, not run: skipped", result.stdout)
+        self.assertIn("1 passed, 0 failed, 1 ignored", result.stdout)
 
     def test_each_case_replays_the_output_of_a_failed_listing(self):
         broken = self.directory / "broken"
