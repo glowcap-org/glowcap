@@ -14,6 +14,7 @@
 //! at its current size.
 use super::{
 	Refusal, Size,
+	modes::{self, Modes, Set},
 	parse::{Action, Params, Parser},
 	row::{Color, Row, Style},
 	width,
@@ -82,11 +83,12 @@ impl Screen {
 	}
 	/// A screen nothing was written to, at a size already checked.
 	pub(super) fn empty(size: Size) -> Self {
-		Self::after_trim(size, Parser::default())
+		Self::after_trim(size, Parser::default(), Modes::default())
 	}
 
-	pub(super) fn after_trim(size: Size, parser: Parser) -> Self {
-		Self {
+	/// A screen that starts where trimmed bytes left the lexer and the modes.
+	pub(super) fn after_trim(size: Size, parser: Parser, modes: Modes) -> Self {
+		let mut screen = Self {
 			size,
 			parser,
 			rows: alloc::vec![Row::default(); usize::from(size.rows)],
@@ -100,9 +102,12 @@ impl Screen {
 			kept: Kept::default(),
 			top: 0,
 			bottom: size.rows - 1,
-			wraps: true,
-			cursor_visible: true,
-		}
+			wraps: modes.wraps,
+			cursor_visible: modes.cursor,
+		};
+		screen.style = modes.style;
+		screen.show_alternate(modes.alternate);
+		screen
 	}
 
 	pub fn size(&self) -> Size {
@@ -162,6 +167,14 @@ impl Screen {
 	}
 
 	fn act(&mut self, action: Action) {
+		let mut set = false;
+		modes::each(&action, |change| {
+			set = true;
+			self.set(change);
+		});
+		if set {
+			return;
+		}
 		match action {
 			Action::Print(ch) => self.print(ch),
 			Action::Control(0x08) => self.go(self.row, self.column.saturating_sub(1)),
@@ -177,18 +190,8 @@ impl Screen {
 				self.line_feed();
 			}
 			Action::Escape(b'M') => self.reverse_line_feed(),
-			Action::Escape(b'c') => self.reset(),
 			Action::Escape(_) => {}
 			Action::Sequence { marker: 0, params, end } => self.sequence(&params, end),
-			Action::Sequence {
-				marker: b'?',
-				params,
-				end: end @ (b'h' | b'l'),
-			} => {
-				for at in 0..params.len() {
-					self.mode(params.or(at, 0), end == b'h');
-				}
-			}
 			Action::Sequence { .. } => {}
 		}
 	}
@@ -297,14 +300,15 @@ impl Screen {
 		};
 	}
 
-	fn mode(&mut self, mode: u16, on: bool) {
-		match mode {
-			7 => self.wraps = on,
-			25 => self.cursor_visible = on,
-			47 | 1047 | 1049 => self.show_alternate(on),
-			1048 if on => self.keep(),
-			1048 => self.restore(),
-			_ => {}
+	fn set(&mut self, change: Set<'_>) {
+		match change {
+			Set::Wraps(on) => self.wraps = on,
+			Set::Cursor(on) => self.cursor_visible = on,
+			Set::Alternate(on) => self.show_alternate(on),
+			Set::Kept(true) => self.keep(),
+			Set::Kept(false) => self.restore(),
+			Set::Style(params) => self.style.select(params),
+			Set::Reset => self.reset(),
 		}
 	}
 
@@ -364,7 +368,6 @@ impl Screen {
 				}
 				self.wrap_next = false;
 			}
-			b'm' => self.style.select(params),
 			b'r' => {
 				let (top, bottom) = (count - 1, params.or(1, rows).min(rows) - 1);
 				(self.top, self.bottom) = if top < bottom { (top, bottom) } else { (0, rows - 1) };

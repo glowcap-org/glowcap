@@ -204,8 +204,11 @@ fn a_copy_keeps_its_bounds_whatever_its_host_sends() {
 
 #[test]
 fn a_terminal_at_every_bound_fits_one_send() {
+	// Every mode away from its ground, and the widest colors.
+	let modes = r#"{"alternate":true,"wraps":false,"cursor":false,"style":{"foreground":{"rgb":[255,255,255]},"background":{"rgb":[255,255,255]},"marks":127}}"#;
 	let widest = Tty {
 		prefix: Parser::default(),
+		modes: serde_json::from_str(modes).unwrap(),
 		title: "\"".repeat(MAX_TITLE_BYTES),
 		command: "\"".repeat(MAX_COMMAND_BYTES),
 		size: size(MAX_COLUMNS, MAX_ROWS),

@@ -1,7 +1,8 @@
 //! The terminal kind: one command's output as bytes, with a size and an end.
 //!
 //! The source keeps the bytes exactly as the command wrote them. When it
-//! trims the start, it keeps the lexer state at the new start. A reader
+//! trims the start, it keeps the lexer state at the new start and the modes
+//! the trimmed bytes left set, such as a full-screen program's screen. A reader
 //! turns the bytes it holds into a grid with `Screen`. The bytes are what a
 //! terminal receives, so a line ends with a carriage return and a line feed.
 //!
@@ -17,9 +18,11 @@ use crate::live::{
 	plain::{self, JSON_COST, MAX_TITLE_BYTES, NotPlain},
 };
 use alloc::{string::String, vec::Vec};
+use modes::Modes;
 use parse::Parser;
 use serde::{Deserialize, Serialize};
 
+mod modes;
 mod parse;
 mod row;
 mod screen;
@@ -183,6 +186,9 @@ pub struct Terminal {
 	output: Output,
 	#[serde(default, skip_serializing_if = "Parser::ground")]
 	prefix: Parser,
+	/// What the trimmed bytes left set, which a screen starts from.
+	#[serde(default, skip_serializing_if = "Modes::ground")]
+	modes: Modes,
 }
 
 /// One change to a terminal.
@@ -213,6 +219,7 @@ impl Terminal {
 			status: Status::Running,
 			control,
 			prefix: Parser::default(),
+			modes: Modes::default(),
 			output: Output::Kept {
 				gone: 0,
 				bytes: Vec::new(),
@@ -261,7 +268,10 @@ impl Terminal {
 		if self.bytes().len() > MAX_BYTES || self.gone() > MAX_GONE {
 			return Err(Refusal::Size);
 		}
-		if !self.prefix.valid_prefix() || (self.gone() == 0 && !self.prefix.ground()) {
+		if !self.prefix.valid_prefix()
+			|| !self.modes.valid()
+			|| (self.gone() == 0 && !(self.prefix.ground() && self.modes.ground()))
+		{
 			return Err(Refusal::Prefix);
 		}
 		if self.status != Status::Running && self.control.is_some() {
@@ -315,7 +325,7 @@ impl Terminal {
 					return Err(Refusal::Withheld);
 				};
 				let cut = count as usize;
-				self.prefix.discard(&bytes[..cut]);
+				self.prefix.discard(&bytes[..cut], &mut self.modes);
 				bytes.drain(..cut);
 				*gone = gone.saturating_add(u64::from(count)).min(MAX_GONE);
 			}
@@ -411,6 +421,7 @@ impl Live for Terminal {
 			} else {
 				Parser::default()
 			},
+			modes: if follow.whole() { self.modes } else { Modes::default() },
 			output: if follow.whole() {
 				self.output.clone()
 			} else {

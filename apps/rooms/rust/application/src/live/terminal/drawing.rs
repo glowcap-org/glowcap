@@ -96,7 +96,7 @@ pub fn draw(terminal: &Terminal) -> Drawing<'_> {
 	let output = match terminal.output() {
 		Output::Withheld => Drawn::Withheld,
 		Output::Kept { gone, bytes } => {
-			let mut screen = Screen::after_trim(terminal.size(), terminal.prefix.clone());
+			let mut screen = Screen::after_trim(terminal.size(), terminal.prefix.clone(), terminal.modes);
 			screen.feed(bytes);
 			let history = if screen.alternate() { 0 } else { screen.history().len() };
 			let mut lines: Vec<Line> = screen.history().take(history).chain(screen.rows()).map(line).collect();
