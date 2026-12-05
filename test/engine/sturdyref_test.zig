@@ -13,6 +13,8 @@ test "sturdyref cache stores, reconstructs, and overwrites by swissnum" {
     var s = session.Session.init(allocator);
     defer s.deinit();
 
+    try s.registerImport(.from(7));
+    try s.registerImport(.from(9));
     try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(7), .kind = .promise });
     const first = s.sturdyrefCacheLookup("alpha") orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(u64, 7), first.far.import_position.int());
@@ -34,6 +36,7 @@ test "sturdyref cache evicts the oldest entry past the cap" {
     });
     defer s.deinit();
 
+    for ([_]u64{ 1, 2, 3 }) |position| try s.registerImport(.from(position));
     try s.cacheSturdyrefEnlivenment("a", .{ .import_position = .from(1), .kind = .object });
     try s.cacheSturdyrefEnlivenment("b", .{ .import_position = .from(2), .kind = .object });
     try s.cacheSturdyrefEnlivenment("c", .{ .import_position = .from(3), .kind = .object });
@@ -100,6 +103,47 @@ test "sturdyref cache forgets a swissnum whose import retires without a wire rel
     try std.testing.expect(s.sturdyrefCacheLookup("listener") == null);
 }
 
+test "sturdyref cache forgets an overwritten swissnum when its new import retires" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+
+    try s.registerImport(.from(7));
+    try s.registerImport(.from(9));
+    try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(7), .kind = .object });
+    try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(9), .kind = .object });
+    try s.recordSend(.{ .gc_export = .{ .positions = &.{9}, .deltas = &.{1} } });
+    try std.testing.expect(s.sturdyrefCacheLookup("alpha") == null);
+}
+
+test "retiring an import the cache does not name leaves a full cache whole" {
+    var s = session.Session.initWith(std.testing.allocator, .{
+        .limits = .{ .max_sturdyref_cache_entries = 4 },
+    });
+    defer s.deinit();
+
+    const names = [_][]const u8{ "a", "b", "c", "d" };
+    for (names, 1..) |name, position| {
+        try s.registerImport(.from(position));
+        try s.cacheSturdyrefEnlivenment(name, .{ .import_position = .from(position), .kind = .object });
+    }
+    try s.registerImport(.from(50));
+    try s.recordSend(.{ .gc_export = .{ .positions = &.{50}, .deltas = &.{1} } });
+    try std.testing.expect(!s.holdsImport(.from(50)));
+    for (names, 1..) |name, position| {
+        try std.testing.expectEqual(@as(u64, position), s.sturdyrefCacheLookup(name).?.far.import_position.int());
+    }
+}
+
+test "sturdyref cache keeps an enlivenment of the partner's bootstrap object" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+
+    // The bootstrap import is held for the whole session and has no row to mark.
+    const root: model.FarRef = .{ .import_position = .from(session.bootstrap_position), .kind = .object };
+    try s.cacheSturdyrefEnlivenment("root", root);
+    try std.testing.expectEqual(session.bootstrap_position, s.sturdyrefCacheLookup("root").?.far.import_position.int());
+}
+
 test "in-flight enliven dedup tracks and clears the outstanding answer" {
     const allocator = std.testing.allocator;
     var s = session.Session.init(allocator);
@@ -157,13 +201,15 @@ test "in-flight enliven registration is failure-atomic across both indexes" {
 }
 
 test "fulfilled enliven settlement allocates nothing after registration" {
-    // Registration consumes allocation attempts 0 through 4. If settlement
-    // tries attempt 5, the allocator refuses and the test fails or traps;
+    // Registration consumes the next five allocation attempts. If settlement
+    // tries a sixth, the allocator refuses and the test fails or traps;
     // moving the pending swissnum into its reserved cache row must be a commit.
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 5 });
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     var s = session.Session.init(failing.allocator());
     defer s.deinit();
 
+    try s.registerImport(.from(23));
+    failing.fail_index = failing.alloc_index + 5;
     try s.notePendingEnliven("reserved", .from(19));
     s.settlePendingEnlivenIntoCache("reserved", .{
         .import_position = .from(23),
@@ -182,6 +228,7 @@ test "concurrent enlivenments reserve every eventual cache row before settlement
         });
         defer s.deinit();
 
+        for (1..65) |position| try s.registerImport(.from(position));
         var names: [64][2]u8 = undefined;
         for (&names, 0..) |*name, i| {
             name.* = .{ @intCast(i), 0 };
@@ -217,6 +264,8 @@ test "direct cache insertions preserve pending enliven reservations" {
     var s = session.Session.init(failing.allocator());
     defer s.deinit();
 
+    for (1..65) |position| try s.registerImport(.from(position));
+    for (100..228) |position| try s.registerImport(.from(position));
     var pending: [64][2]u8 = undefined;
     for (&pending, 0..) |*name, i| {
         name.* = .{ @intCast(i), 0 };
@@ -271,6 +320,7 @@ test "sturdyref FIFO survives arbitrary invalidation and dense row relocation" {
             }
             if (expected.items.len == cap) _ = expected.orderedRemove(0);
             try expected.append(std.testing.allocator, step);
+            try s.registerImport(.from(step + 1));
             try s.cacheSturdyrefEnlivenment(name, .{
                 .import_position = .from(step + 1),
                 .kind = .object,
@@ -288,6 +338,7 @@ test "sturdyref FIFO survives arbitrary invalidation and dense row relocation" {
 fn reserveConcurrentEnlivenments(allocator: std.mem.Allocator) !void {
     var s = session.Session.init(allocator);
     defer s.deinit();
+    for (1..33) |position| try s.registerImport(.from(position));
     var names: [32][1]u8 = undefined;
     var registered: usize = 0;
     // Even if either cache structure or pending index cannot grow, every
@@ -343,6 +394,7 @@ test "sturdyrefCacheHit reconstructs the far reference with kind preserved" {
 
     try std.testing.expect(sturdyref.sturdyrefCacheHit(&s, "alpha") == null);
 
+    try s.registerImport(.from(12));
     try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(12), .kind = .promise });
     const hit = sturdyref.sturdyrefCacheHit(&s, "alpha") orelse
         return error.TestUnexpectedResult;
@@ -373,6 +425,7 @@ test "prepareEnliven short-circuits a cached enlivenment without wire traffic" {
     var s = session.Session.init(allocator);
     defer s.deinit();
 
+    try s.registerImport(.from(4));
     try s.cacheSturdyrefEnlivenment("swiss", .{ .import_position = .from(4), .kind = .object });
     const start = try sturdyref.prepareEnliven(allocator, &s, "swiss");
     try std.testing.expect(start == .cached);
@@ -400,6 +453,7 @@ test "recordEnlivenment caches a fulfilled far reference and clears the in-fligh
     var s = session.Session.init(allocator);
     defer s.deinit();
 
+    try s.registerImport(.from(6));
     try s.notePendingEnliven("swiss", .from(9));
     const reference = try sturdyref.recordEnlivenment(allocator, &s, "swiss", .{
         .fulfilled = .{ .far = .{ .import_position = .from(6), .kind = .promise } },

@@ -72,8 +72,8 @@ fn auditImports(self: *const Session) Violation!void {
         if (row.count == 0) return error.ImportRowRetainsNothing;
         if (row.session_held > row.count) return error.SessionHeldExceedsCount;
         if (row.held_back > row.session_held) return error.HeldBackExceedsSessionHeld;
-        if (row.resolution_holds == 0 and row.held_back != 0) return error.HeldBackWithoutHold;
-        if (row.resolution_holds != 0) held_rows += 1;
+        if (row.stored.resolution_holds == 0 and row.held_back != 0) return error.HeldBackWithoutHold;
+        if (row.stored.resolution_holds != 0) held_rows += 1;
     }
     if (held_rows != self.imports.held_rows) return error.HeldRowsMiscounted;
     const identities = self.imports.identities orelse return;

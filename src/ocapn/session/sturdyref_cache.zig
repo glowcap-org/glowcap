@@ -51,6 +51,7 @@ pub fn cacheSturdyrefEnlivenment(
 ) !void {
     if (self.limits.max_sturdyref_cache_entries == 0) return;
     if (findSturdyrefCache(self, swissnum)) |entry| {
+        noteNamedImport(self, far);
         entry.far = far;
         return;
     }
@@ -79,6 +80,7 @@ pub fn settlePendingEnlivenIntoCache(self: *Session, swissnum: []const u8, far: 
         return;
     }
     if (findSturdyrefCache(self, owned)) |entry| {
+        noteNamedImport(self, far);
         entry.far = far;
         self.allocator.free(owned);
         return;
@@ -158,6 +160,23 @@ pub fn forgetSturdyrefEnlivenmentsAt(self: *Session, position: model.ImportPosit
     }
 }
 
+/// Whether any resolved cache row names `position`, by the same linear walk
+/// the sweep takes.
+pub fn sturdyrefCacheNames(self: *const Session, position: model.ImportPosition) bool {
+    for (self.sturdyref_cache.items) |entry| {
+        if (entry.far.import_position == position) return true;
+    }
+    return false;
+}
+
+/// Mark the import a cache entry is about to name, so its retirement sweeps
+/// the cache. The caller holds that import. The bootstrap import has no row
+/// and never retires, so it needs no mark.
+fn noteNamedImport(self: *Session, far: model.FarRef) void {
+    if (far.import_position.int() == session.bootstrap_position) return;
+    self.imports.noteNamedBySturdyrefCache(far.import_position);
+}
+
 /// Reserve one new row without consuming capacity promised to pending replies.
 /// Every pending row may settle before another allocation is possible. Reserve
 /// their combined demand, bounded by the cache cap. Once full, eviction makes
@@ -174,6 +193,7 @@ fn reserveCacheRow(self: *Session) !void {
 /// Commit a cache row whose list and index capacity were reserved by
 /// `reserveCacheRow`, or made available by evicting a full cache.
 fn appendReservedSturdyrefCacheRow(self: *Session, owned: []u8, far: model.FarRef) void {
+    noteNamedImport(self, far);
     const index = self.sturdyref_cache.items.len;
     const newest = if (index == 0) 0 else self.sturdyref_cache.items[0].older;
     if (index != 0) {

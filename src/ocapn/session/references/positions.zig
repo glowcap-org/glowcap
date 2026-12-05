@@ -195,9 +195,15 @@ pub fn releaseSessionImportRetain(self: *Session, id: model.ImportPosition) void
 /// reuse the position, then the promise row's shortening source authority,
 /// because a released import can never receive a relayed resolution
 /// (ADR-0039). `ImportTable.retire` calls this, so every release path ends
-/// both, whether or not it sent `op:gc-exports`.
-pub fn endRetiredImport(self: *Session, position: model.ImportPosition) void {
-    self.forgetSturdyrefEnlivenmentsAt(position);
+/// both, whether or not it sent `op:gc-exports`. The cache sweep runs only
+/// when the row was `named_by_sturdyref_cache`, and a safe build checks that
+/// no entry names an unmarked row.
+pub fn endRetiredImport(self: *Session, position: model.ImportPosition, named_by_sturdyref_cache: bool) void {
+    if (named_by_sturdyref_cache) {
+        self.forgetSturdyrefEnlivenmentsAt(position);
+    } else if (std.debug.runtime_safety) {
+        std.debug.assert(!self.sturdyrefCacheNames(position));
+    }
     if (self.shorteningIncarnationForImport(position)) |source|
         self.releaseShorteningSourceAuthority(source);
 }

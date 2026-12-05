@@ -599,6 +599,7 @@ pub const Session = struct {
     pub const finishPendingEnliven = sturdyref_cache.finishPendingEnliven;
     pub const settlePendingEnlivenIntoCache = sturdyref_cache.settlePendingEnlivenIntoCache;
     pub const forgetSturdyrefEnlivenmentsAt = sturdyref_cache.forgetSturdyrefEnlivenmentsAt;
+    pub const sturdyrefCacheNames = sturdyref_cache.sturdyrefCacheNames;
 };
 
 // Wire-delta GC accounting and structural well-formedness checks (ADR-0004):

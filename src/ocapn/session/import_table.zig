@@ -66,14 +66,31 @@ const Session = @import("mod.zig").Session;
 /// for a release it will put on the wire itself, never more than `count`.
 /// `held_back` is the part of `session_held` a stored resolution's hold keeps
 /// back, released by a caller or parked for a mention no caller owns, owed to
-/// the wire when the last hold leaves. `resolution_holds` counts the
-/// stored-resolution mentions holding the row.
+/// the wire when the last hold leaves. `stored` says which other stored state
+/// keys on the position.
 pub const ImportRow = struct {
     count: u64,
     session_held: u64 = 0,
     held_back: u64 = 0,
-    resolution_holds: u64 = 0,
+    stored: Stored = .{},
+
+    /// Two facts in one word, so the row stays four words.
+    pub const Stored = packed struct(u64) {
+        /// The stored-resolution mentions holding the row.
+        resolution_holds: u63 = 0,
+        /// The sturdyref cache wrote an entry whose far reference is this
+        /// position, so retiring the row sweeps the cache. Nothing clears it,
+        /// and a stale bit costs one sweep that finds nothing.
+        named_by_sturdyref_cache: bool = false,
+    };
 };
+
+comptime {
+    if (@sizeOf(ImportRow) != 32) @compileError(std.fmt.comptimePrint(
+        "ImportRow must stay four words, found {d} bytes",
+        .{@sizeOf(ImportRow)},
+    ));
+}
 
 /// Import rows: wire-delta counts split by holder, plus optional identities.
 ///
@@ -410,8 +427,8 @@ pub const ImportTable = struct {
     /// the resolution was validated against this table before it was stored.
     pub fn holdForResolution(self: *ImportTable, position: Id) void {
         const row = self.liveRow(position);
-        if (row.resolution_holds == 0) self.held_rows += 1;
-        row.resolution_holds += 1;
+        if (row.stored.resolution_holds == 0) self.held_rows += 1;
+        row.stored.resolution_holds += 1;
     }
 
     /// The session takes one retain on a held `position` that no caller
@@ -419,7 +436,7 @@ pub const ImportTable = struct {
     /// resolution, and owes it to the wire when the row's last hold leaves.
     pub fn parkForResolution(self: *ImportTable, position: Id) void {
         const row = self.liveRow(position);
-        std.debug.assert(row.resolution_holds != 0);
+        std.debug.assert(row.stored.resolution_holds != 0);
         std.debug.assert(row.session_held < row.count);
         row.session_held += 1;
         row.held_back += 1;
@@ -438,9 +455,9 @@ pub const ImportTable = struct {
     /// another hold keeps them.
     pub fn releaseResolutionHold(self: *ImportTable, position: Id) u64 {
         const row = self.liveRow(position);
-        std.debug.assert(row.resolution_holds != 0);
-        row.resolution_holds -= 1;
-        if (row.resolution_holds != 0) return 0;
+        std.debug.assert(row.stored.resolution_holds != 0);
+        row.stored.resolution_holds -= 1;
+        if (row.stored.resolution_holds != 0) return 0;
         self.held_rows -= 1;
         const owed = row.held_back;
         row.held_back = 0;
@@ -450,7 +467,7 @@ pub const ImportTable = struct {
     /// How many stored-resolution mentions hold `position`, or 0 if not live.
     pub fn resolutionHolds(self: *const ImportTable, position: Id) u64 {
         const row = self.rows.get(position.int()) orelse return 0;
-        return row.resolution_holds;
+        return row.stored.resolution_holds;
     }
 
     /// A caller's release of `delta` retains, retiring the row at zero. Past
@@ -463,13 +480,20 @@ pub const ImportTable = struct {
             return error.GcUnderflow;
         };
         if (delta > row.count - row.session_held) return error.GcUnderflow;
-        if (row.resolution_holds != 0) {
+        if (row.stored.resolution_holds != 0) {
             row.session_held += delta;
             row.held_back += delta;
             return;
         }
         row.count -= delta;
         if (row.count == 0) self.retire(position);
+    }
+
+    /// Record that the sturdyref cache now names `position`. A cache entry is
+    /// written only for an import the session holds, so the row is live.
+    pub fn noteNamedBySturdyrefCache(self: *ImportTable, position: Id) void {
+        const row = self.rows.getPtr(position.int()) orelse unreachable;
+        row.stored.named_by_sturdyref_cache = true;
     }
 
     /// Undo a retain `registerImport` took in the same dispatch, before any
@@ -479,7 +503,7 @@ pub const ImportTable = struct {
         std.debug.assert(row.count > row.session_held);
         row.count -= 1;
         if (row.count == 0) {
-            std.debug.assert(row.resolution_holds == 0);
+            std.debug.assert(row.stored.resolution_holds == 0);
             self.retire(position);
         }
     }
@@ -491,7 +515,7 @@ pub const ImportTable = struct {
     pub fn releaseSessionHeld(self: *ImportTable, position: Id, delta: u64) void {
         const row = self.liveRow(position);
         std.debug.assert(delta <= row.session_held);
-        if (row.resolution_holds != 0) {
+        if (row.stored.resolution_holds != 0) {
             std.debug.assert(delta <= row.session_held - row.held_back);
             row.held_back += delta;
             return;
@@ -502,15 +526,16 @@ pub const ImportTable = struct {
     }
 
     /// Remove a row whose count reached zero, with any identity memo on it,
-    /// then let the owning Session end what it kept on the position. Every
-    /// release path retires here. The table is always `Session.imports`.
+    /// then let the owning Session end what it kept on the position, sweeping
+    /// the sturdyref cache only for a row the cache named. Every release path
+    /// retires here. The table is always `Session.imports`.
     fn retire(self: *ImportTable, position: Id) void {
-        std.debug.assert(self.rows.get(position.int()).?.count == 0);
-        std.debug.assert(self.rows.remove(position.int()));
+        const removed = self.rows.fetchRemove(position.int()) orelse unreachable;
+        std.debug.assert(removed.value.count == 0);
         // tolerant: only an identity-bearing import has a memo to drop.
         if (self.identities) |map| _ = map.remove(position.int());
         const owner: *Session = @fieldParentPtr("imports", self);
-        owner.endRetiredImport(position);
+        owner.endRetiredImport(position, removed.value.stored.named_by_sturdyref_cache);
     }
 
     fn identityMap(self: *ImportTable, allocator: std.mem.Allocator) !*IdentityMap {
