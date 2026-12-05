@@ -7,14 +7,16 @@ import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript } from "../../../lib/live/transcript.ts";
 import { useFollowed, useRoomsProjection } from "../hooks.ts";
 import { copyOf, type DisplayStamp, type Wanted } from "../session/managed/following.ts";
+import { staleStop } from "./frame.ts";
 import type { LiveLineKind, LiveLineReading } from "./kind.ts";
-import { stateOf, useCopy, useFollowing, useThread } from "./session_thread.ts";
+import { stateOf, useFollowing, useThread } from "./session_thread.ts";
 import { type Waits, waitsOf } from "./transcript/waiting.ts";
 
 /** The session a bot's newest turn ran in, how its newest turn stands, and,
  * while it waits, on what and the turn whole as its record opens it
  * (`asking`). `calls` says the reader's hold calls the turn's controls, which
- * answering a request by its control needs. */
+ * answering a request by its control needs. `stale` says the newest turn's
+ * copy is the last one known, as a dimmed card says (`frame.ts`). */
 export function useSessionReading(
 	link: string,
 	conversation: string,
@@ -26,6 +28,7 @@ export function useSessionReading(
 	turnPending: boolean;
 	thread: Thread | null;
 	newest: LiveLineReading | null;
+	stale: boolean;
 	waits: Waits | null;
 	asking: Wanted | null;
 	calls: boolean;
@@ -56,7 +59,8 @@ export function useSessionReading(
 				: { ...session, depth: "brief", under: [...session.under, { number: lastNumber, kind: lastKind }] },
 		[session, lastNumber, lastKind],
 	);
-	const newestState = useCopy(newest);
+	const newestFollow = useFollowing(newest);
+	const newestState = stateOf(newestFollow);
 	const reading = newestState == null || transcriptLine == null ? null : transcriptLine.read(newestState, null, null);
 	const waiting = reading?.progress === "waiting";
 	const asking = useMemo<Wanted | null>(() => newest == null || !waiting ? null : { ...newest, depth: "whole" }, [
@@ -72,6 +76,7 @@ export function useSessionReading(
 		turnPending,
 		thread,
 		newest: reading,
+		stale: staleStop(newestFollow),
 		waits: asked == null ? null : waitsOf(asked),
 		asking,
 		calls,

@@ -56,14 +56,29 @@ function color(paint: TerminalPaint): string {
 	return paint[TERMINAL_RGB_WORD];
 }
 
+/** A run's or row's style, with the ink and ground a dim run mixes. */
+type RunStyle = CSSProperties & { "--run-ink"?: string; "--run-paper"?: string };
+
+/** A row's own ground, which its runs without one are drawn on. */
+function rowGround(paper: string): RunStyle {
+	return { background: paper, "--run-paper": paper };
+}
+
 function Row({ line }: { line: TerminalLine }) {
 	return (
-		<span className="live-terminal-row" style={line.rest == null ? undefined : { background: color(line.rest) }}>
+		<span className="live-terminal-row" style={line.rest == null ? undefined : rowGround(color(line.rest))}>
 			{line.runs.map((run, at) => {
 				if (run.ink == null && run.paper == null && run.marks.length === 0) return run.text;
-				const style: CSSProperties = {
-					color: run.ink == null ? undefined : color(run.ink),
-					background: run.paper == null ? undefined : color(run.paper),
+				const ink = run.ink == null ? undefined : color(run.ink);
+				const paper = run.paper == null ? undefined : color(run.paper);
+				// A dim run hands its ink to the stylesheet, which mixes it
+				// toward the ground it is drawn on (`live-terminal.css`).
+				const dim = run.marks.includes("dim");
+				const style: RunStyle = {
+					color: dim ? undefined : ink,
+					"--run-ink": dim ? ink : undefined,
+					background: paper,
+					"--run-paper": paper,
 				};
 				return (
 					<span key={at} style={style} data-marks={run.marks.length === 0 ? undefined : run.marks.join(" ")}>
@@ -73,6 +88,15 @@ function Row({ line }: { line: TerminalLine }) {
 			})}
 		</span>
 	);
+}
+
+/** The rows a drawing holds, each keyed by its place among every row the
+ * command printed: `gone` rows before the first. Once the oldest rows are
+ * trimmed, a repaint keeps the node of every row still shown and adds only the
+ * new one. A reader typing hears the new row or the text typed into a row, and
+ * not every row again. */
+export function terminalRows(lines: readonly TerminalLine[], gone: number) {
+	return lines.map((line, at) => <Row key={gone + at} line={line} />);
 }
 
 /** What stands in for rows a drawing has none of. */
@@ -148,8 +172,9 @@ export function TerminalBody({ value, call }: LiveDrawn<TerminalDrawing>) {
 	const [heard, setHeard] = useState(false);
 	const drawn = value.output === TERMINAL_WITHHELD_WORD ? null : value.output[TERMINAL_LINES_WORD];
 	const lines = drawn?.lines;
+	const first = drawn?.gone ?? 0;
 	// A call re-renders the body, and the rows stay as they were.
-	const rows = useMemo(() => lines?.map((line, at) => <Row key={at} line={line} />), [lines]);
+	const rows = useMemo(() => lines == null ? undefined : terminalRows(lines, first), [lines, first]);
 	if (drawn == null) return <p className="live-missing">{liveOutputWithheld}</p>;
 	const { gone, printed } = drawn;
 	const notes = [

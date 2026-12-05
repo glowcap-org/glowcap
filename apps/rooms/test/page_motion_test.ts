@@ -197,8 +197,7 @@ Deno.test("an opened view reads its record before a change and answers it once t
 	const set = stick.indexOf("element.scrollTop = element.scrollHeight;");
 	const answered = stick.indexOf("travelRecord(element, was)");
 	assert(set >= 0 && answered > set, "and answered after the scroll is set");
-	const opened = source("live-opened.css");
-	assert(!opened.includes("[data-arrived]"), "a step has no entrance of its own");
+	assert(!source("live-steps.css").includes("[data-arrived]"), "a step has no entrance of its own");
 	for (const step of ["transcript/Step.tsx", "transcript/Asked.tsx", "transcript/Beneath.tsx"]) {
 		assert(!source(`live/${step}`).includes("data-arrived"), step);
 	}
@@ -213,10 +212,10 @@ Deno.test("a status that changes is filled in where it stands, and a step folds 
 	assert(marks.split("ref={drawn}").length === 3, "each form of the mark is filled in");
 	assert(source("live/LiveWork.tsx").includes("useFilledIn<HTMLSpanElement>(said)"), "and the words");
 	assert(source("live/transcript/TranscriptLine.tsx").includes("useFilledIn<"), "as the line's step is");
-	const opened = source("live-opened.css");
-	assert(!opened.includes("scale(.7)"), "no mark pops in as the view opens");
+	assert(!source("live-opened.css").includes("scale(.7)"), "no mark pops in as the view opens");
+	assert(!source("live-steps.css").includes("scale(.7)"), "nor does a step's");
 	assert(
-		opened.includes("transition: grid-template-rows var(--motion-travel) var(--ease-travel);"),
+		source("live-steps.css").includes("transition: grid-template-rows var(--motion-travel) var(--ease-travel);"),
 		"a fold opens over a travel",
 	);
 	const page = source("page.css");

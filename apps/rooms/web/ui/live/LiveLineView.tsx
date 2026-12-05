@@ -6,7 +6,9 @@
 // object's view, where what the card cuts stands whole (`Clamp.tsx`). The
 // card holds one mark, at its left edge, for how its own work stands. Whether
 // the agent session the work ran in still runs is the session's to say, on
-// its chip beside the send and on the opened view's top line.
+// its chip beside the send and on the opened view's top line. An object
+// that is gone draws nothing beside the line's own words, and says it is gone
+// in the card's place when the line has none, so no message stands empty.
 //
 // A card changes as the work goes on, step by step, inside a conversation's
 // log, which tells a reader of each line that lands. So the card itself is
@@ -15,6 +17,7 @@
 // described by those same words, so it says how the work stands as this
 // reader sees it.
 import { liveOpenName } from "../../../lib/text/live.ts";
+import { liveGone } from "../../../lib/text/live_opened.ts";
 import { RichText } from "../panes/RichText.tsx";
 import type { Frame } from "./frame.ts";
 import type { LiveLineReading } from "./kind.ts";
@@ -37,7 +40,11 @@ export function LiveLineView(
 ) {
 	switch (frame.form) {
 		case "gone":
-			return null;
+			return hasText ? null : (
+				<div className="live-card" data-form="note">
+					<LiveNote note={liveGone} retry={false} onRetry={onRetry} />
+				</div>
+			);
 		case "waiting":
 			return <LiveWaitingCard />;
 		case "note":

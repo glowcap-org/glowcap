@@ -178,6 +178,21 @@ Releases before 0.1.7 are in the
 - A Rooms bot's thread and its waiting status name one member once when their name was spelled two ways, as in "Waiting for ann to answer" instead of "ann or Ann".
 - A Rooms access label has one length limit everywhere you set it. Renaming an access no longer takes a long label in a non-Latin script that the session then refuses, and the field says when a label is too long instead of cutting off what you type.
 - When testing a Rooms server fails outright, the Server field says why and Test is available again. Before, the button stayed busy. The Settings card now says why its own check failed, where it showed only that the server was away.
+- When a Rooms card's work changes how it stands, a screen reader hears the work's name with the new words, instead of a bare "Done" or "Failed with exit code 1".
+- While you type into a Rooms terminal that has trimmed its oldest output, a screen reader hears only what changed, instead of the whole screen again.
+- Choosing a Rooms bot session's setting with the keyboard leaves focus on that setting while the change is pending, instead of dropping it to the page.
+- Answering a Rooms bot's question with a choice marks that choice busy and keeps every choice held until the bot settles the question, so a second press cannot send another answer. When the question settles, focus stays in the record, and a refused answer returns focus to the choice. A screen reader hears the question as the name of its choices, where it heard only "Choices".
+- An opened Rooms bot session or record that loses its host says so to a screen reader. Its cards in the conversation stay quiet, so a host going away is not told once per card.
+- Dim text in a Rooms terminal keeps at least 4.5:1 contrast in its default color on both light and dark themes, where it fell to 3.5:1 or less on the light theme.
+- The setting pills in a Rooms bot session's head take a press across the page's full target height, where they took one only on their 20-pixel drawing.
+- A Rooms picture that is still being drawn is named "Loading" with its file name for a screen reader, which heard nothing about the wait before.
+- Pressing **Latest messages** in a Rooms conversation, or **Latest** in an opened bot record, moves keyboard focus to the messages or the record it scrolled, instead of dropping it to the page as the button hides.
+- A Rooms bot card or opened record whose host stopped answering shows its last known state as still: its working ring stops turning, and an opened record's status at its foot dims with the record.
+- A Rooms session chip, and its row in the sessions menu, dims and stops its ring when the newest turn's host stops answering, as that turn's card does, instead of showing it still at work.
+- In the Rooms menu of agent sessions, a session whose bot lost contact reads **Lost contact** instead of looking like one Rooms has not followed yet, and opens its record.
+- A Rooms message whose only content was a bot card for something that is gone says **This is no longer available.** instead of standing as an empty bubble.
+- A Rooms notice no longer starts over when a dialog opens or closes while it is up: it keeps its remaining time.
+- Pressing **Join** or **Retry joining** in a Rooms composer keeps the button in place, showing **Joining…**, until the room is joined. Typing then continues in the message field, where the button used to vanish and drop keyboard focus to the page.
 
 ## [0.1.9] - 2026-11-27
 

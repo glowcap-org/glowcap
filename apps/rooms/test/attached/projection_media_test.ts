@@ -75,3 +75,28 @@ Deno.test("attached image lines and refiles start their bounded automatic fetch"
 	store.forgetDir(page.projection, directory);
 	page.projection.set({ ignored: new Set() });
 });
+
+Deno.test("a picture still drawing names its button by the wait, with no status inside it", async () => {
+	const { createElement } = await import("react");
+	const { renderToStaticMarkup } = await import("react-dom/server");
+	const { AttachedMedia } = await import("../../web/ui/message/attach.tsx");
+	const { fileLoading } = await import("../../lib/text/page.ts");
+	const file = { id: 1, name: "cat.png", mime: "image/png", size: 10, url: "blob:cat", preview: "pending" as const };
+	const viewer = { id: "view", open() {} };
+	const draw = (drawn: typeof file | Omit<typeof file, "preview">) =>
+		renderToStaticMarkup(
+			createElement(AttachedMedia, {
+				file: drawn,
+				id: 1,
+				convKey: "c",
+				sending: false,
+				layout: "natural",
+				viewer,
+			}),
+		);
+	const drawing = draw(file);
+	assertEquals(drawing.includes(`aria-label="${fileLoading("cat.png")}"`), true, drawing);
+	assertEquals(drawing.includes('role="status"'), false, "a status inside a button has nothing to tell");
+	const { preview: _, ...drawn } = file;
+	assertEquals(draw(drawn).includes('aria-label="View cat.png"'), true, "a drawn picture is named by what it opens");
+});
