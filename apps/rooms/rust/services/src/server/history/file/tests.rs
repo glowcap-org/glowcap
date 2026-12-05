@@ -1,4 +1,4 @@
-//! The native history writer through reservation, restart and repair.
+//! The file-backed history writer through reservation, restart and repair.
 use super::*;
 use rooms_testing::scratch::Scratch;
 
