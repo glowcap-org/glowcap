@@ -27,7 +27,9 @@ const Recipient = observation.Recipient;
 const ParkedEnliven = enliven_mod.ParkedEnliven;
 const PreparedStage = engine.Node.PreparedStage;
 
-/// What a decision waits on before it can run again.
+/// What a decision waits on before it can run again. Every blocker names a
+/// state that ends: a dial settles, a handshaking session opens or fails, and
+/// a finishing or cancelling session terminates.
 pub const Blocked = union(enum) {
     /// The ticket that serves this identity under another plan.
     dial: engine.Node.PendingId,
@@ -161,7 +163,7 @@ fn decide(self: *Host, sturdyref: model.SturdyRef) !@FieldType(PreparedEnliven, 
             return error.PeerIdentityMismatch;
         if (std.mem.eql(u8, &demanded.bytes, &own_key.bytes)) return .local;
         if (identity.authenticatedSessionForKey(self, demanded)) |session|
-            return .{ .session = .{ .session = session, .exporter = .{ .session = .checked } } };
+            return selectOrBlock(session);
         var bundle = engine.Node.parseIdSturdyrefLocator(self.allocator, sturdyref.peer) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return error.PeerIdentityMismatch,
@@ -176,8 +178,7 @@ fn decide(self: *Host, sturdyref: model.SturdyRef) !@FieldType(PreparedEnliven, 
             if (std.mem.eql(u8, sturdyref.peer.designator, &own_designator)) return .local;
         }
         if (try concreteEnlivenSession(self, sturdyref.peer)) |session| {
-            if (session.sessionOpen())
-                return .{ .session = .{ .session = session, .exporter = .selected_exporter } };
+            if (carriesFetch(session)) return selectOrBlock(session);
             // A session still handshaking carries nothing yet, and a second
             // dial to its peer would race it. Whatever already serves the
             // locator takes the enliven, and nothing is staged without it.
@@ -186,7 +187,7 @@ fn decide(self: *Host, sturdyref: model.SturdyRef) !@FieldType(PreparedEnliven, 
             const blocked: ?Blocked = switch (existing.view()) {
                 // The old exporter's shell can remain until its owner releases.
                 .open => |peer_handle| if (self.sessions.get(peer_handle)) |exporter|
-                    if (exporter.lifecyclePhase() != .active or !exporter.sessionOpen()) .on(exporter) else null
+                    if (!carriesFetch(exporter)) .on(exporter) else null
                 else
                     .on(session),
                 .pending => |ticket| if (!session_directory.dialOwnsOpening(self, ticket, sturdyref.peer)) .on(session) else null,
@@ -209,9 +210,7 @@ fn decide(self: *Host, sturdyref: model.SturdyRef) !@FieldType(PreparedEnliven, 
             const session = self.sessions.get(peer_handle) orelse return HostError.SessionCondemned;
             // A finishing exporter keeps its cache entry until it terminates,
             // and the next decision dials fresh.
-            if (session.lifecyclePhase() != .active or !session.sessionOpen())
-                return .{ .blocked = .on(session) };
-            return .{ .session = .{ .session = session, .exporter = .selected_exporter } };
+            return selectOrBlock(session);
         },
         .conflict => |ticket| {
             prepared.deinit();
@@ -221,14 +220,27 @@ fn decide(self: *Host, sturdyref: model.SturdyRef) !@FieldType(PreparedEnliven, 
         .fresh => {
             errdefer prepared.deinit();
             // A session open refuses a route beside a live session that
-            // already reaches its partner, a finishing one included.
+            // already reaches its partner, a finishing one included. That
+            // session serves the demand the dial would have proved.
             if (try sessionRefusingFreshDial(self, &prepared)) |live| {
                 prepared.deinit();
-                return .{ .blocked = .on(live) };
+                return selectOrBlock(live);
             }
             return .{ .stage = prepared };
         },
     }
+}
+
+/// Whether `session` can carry a fetch now: active and open. Every session
+/// the decision selects passes this one test.
+fn carriesFetch(session: *const HostSession) bool {
+    return session.lifecyclePhase() == .active and session.sessionOpen();
+}
+
+/// Select `session` when it carries the fetch, and wait on it otherwise.
+fn selectOrBlock(session: *HostSession) @FieldType(PreparedEnliven, "route") {
+    if (!carriesFetch(session)) return .{ .blocked = .on(session) };
+    return .{ .session = .{ .session = session, .exporter = .selected_exporter } };
 }
 
 /// The live session beside which a session open would refuse one of the

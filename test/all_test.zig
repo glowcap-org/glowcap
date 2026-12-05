@@ -341,6 +341,7 @@ comptime {
         _ = @import("driver/core_host/redeem/cached_exporter_test.zig");
         _ = @import("driver/core_host/redeem/conflicting_plan_test.zig");
         _ = @import("driver/core_host/redeem/finishing_session_test.zig");
+        _ = @import("driver/core_host/redeem/address_hello_test.zig");
         _ = @import("driver/core_host/redeem/route_completion_test.zig");
         _ = @import("driver/core_host/redeem/withdraw_test.zig");
         _ = @import("driver/core_host/redeem/batch_failure_test.zig");
