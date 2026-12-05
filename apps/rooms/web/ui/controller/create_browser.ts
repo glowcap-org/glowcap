@@ -134,10 +134,7 @@ export function createRoomsBrowserController(
 		},
 		loadPreview: (key, id, service) => previews.load(key, id, service),
 		removePreview: (key, id) => store.removeDraftPreview(projection, key, id),
-		retryPreview: (key, id) => {
-			previews.abort(key, id);
-			store.retryDraftPreview(projection, key, id);
-		},
+		retryPreview: (key, id) => store.retryDraftPreview(projection, key, id),
 		closeViewer: () => store.closeViewer(projection),
 		editJoin: (patch) => store.editJoin(projection, patch),
 		attachRoomsSession: async (uri) => {

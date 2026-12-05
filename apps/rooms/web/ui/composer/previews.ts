@@ -6,17 +6,14 @@ import { fetchPreview, previewFailure } from "../link_preview.ts";
 
 /** The preview requests one page holds, at most one per preview attempt. A
  * request is held while its draft holds that preview fetching at that attempt.
- * A store change that moves the preview off it, by a remove, a retry, an edit
- * or a send, aborts and releases the request, and an answer settles only a
- * request still held. */
+ * A store change that moves the preview off it, by a remove, an edit or a send,
+ * aborts and releases the request. An answer settles only a request still held,
+ * so a failed preview holds none and its retry aborts nothing. */
 export interface DraftPreviewRequests {
 	/** Start the request for a preview that is offered, or fetching with no
 	 * request held for its attempt on `service`. A request held on another
 	 * service is aborted first. Any other preview is left as it is. */
 	load(key: DraftKey, id: number, service: string): void;
-	/** Abort the request held for the preview's current attempt, before a
-	 * retry changes that attempt. */
-	abort(key: DraftKey, id: number): void;
 }
 
 interface Held {
@@ -67,13 +64,6 @@ export function draftPreviewRequests(projection: PageProjection): DraftPreviewRe
 				(metadata) => answered({ state: "ready", metadata }),
 				(error: unknown) => answered({ state: "failed", failure: previewFailure(error) }),
 			);
-		},
-		abort(key, id) {
-			const preview = previewOf(key, id);
-			if (preview == null) return;
-			const name = slot(key, id, preview.attempt);
-			held.get(name)?.abort.abort();
-			held.delete(name);
 		},
 	};
 }

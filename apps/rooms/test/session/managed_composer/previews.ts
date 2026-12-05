@@ -8,12 +8,16 @@ const { createRoomsBrowserController } = await import("../../../web/ui/controlle
 
 const SERVICE = "http://rooms.example/";
 const LINK = "https://example.com/a";
+const FAILURE = { code: "link-preview-failed", summary: "No preview", retry: "soon" } as const;
+const OLD = { requestedUrl: LINK, title: "Old", images: [] };
 
 /** One request the controller made, which the test answers. */
 interface Asked {
 	readonly refresh: boolean;
 	readonly signal: AbortSignal;
 	answer(title: string): void;
+	/** Answer as the Rooms server does when the page gave no preview. */
+	refuse(): void;
 }
 
 /** A page with its browser controller and a draft offering one preview, over a
@@ -30,6 +34,7 @@ async function previewing(body: (f: ReturnType<typeof setup>) => Promise<void>) 
 			signal,
 			answer: (title) =>
 				reply.resolve(Response.json({ ok: true, metadata: { requestedUrl: LINK, title, images: [] } })),
+			refuse: () => reply.resolve(Response.json({ ok: false, failure: FAILURE }, { status: 502 })),
 		});
 		return reply.promise;
 	};
@@ -230,24 +235,32 @@ Deno.test("removing a preview aborts its request, and its late answer is refused
 		assertEquals(f.title(), "removed");
 	}));
 
-Deno.test("retrying a preview starts its next attempt, and the old attempt's answer is refused", () =>
+Deno.test("a failed preview's retry starts its next attempt, and a late answer for the old one is refused", () =>
 	previewing(async (f) => {
 		f.load();
 		await settle();
-		// The preview fails while its request is still held, so only the retry ends that request.
-		store.settleDraftPreview(f.page.projection, f.key, f.id, 0, {
-			state: "failed",
-			failure: { code: "link-preview-failed", summary: "No preview", retry: "soon" },
-		});
+		f.request(0).refuse();
+		await settle();
+		assertEquals(f.title(), "failed", "the refused request did not fail its preview");
 		f.browser.retryPreview(f.key, f.id);
-		assert(f.request(0).signal.aborted, "the retry left the old attempt's request running");
+		assertEquals([f.preview()?.state, f.preview()?.attempt], ["offered", 1]);
 		f.load();
 		await settle();
-		assertEquals([f.asked.length, f.request(1).refresh, f.preview()?.attempt], [2, true, 1]);
-		f.request(0).answer("Old");
-		await settle();
-		assertEquals(f.title(), "fetching", "the old attempt's answer settled the new attempt");
+		assertEquals([f.asked.length, f.request(1).refresh], [2, true]);
+		store.settleDraftPreview(f.page.projection, f.key, f.id, 0, { state: "ready", metadata: OLD });
+		assertEquals(f.title(), "fetching", "a late answer for the old attempt settled the new attempt");
 		f.request(1).answer("New");
 		await settle();
 		assertEquals(f.title(), "New");
+	}));
+
+Deno.test("a retry ends no request", () =>
+	previewing(async (f) => {
+		f.load();
+		await settle();
+		f.browser.retryPreview(f.key, f.id);
+		assert(!f.request(0).signal.aborted, "a retry aborted the request of a preview still fetching");
+		f.request(0).answer("Example");
+		await settle();
+		assertEquals(f.title(), "Example");
 	}));
