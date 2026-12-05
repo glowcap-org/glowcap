@@ -89,6 +89,9 @@ fn admitEnliven(self: *HostRuntime, sturdy: model.SturdyRef, deadline: ?i64) !*d
                 return decision.commit();
             };
         };
+        // A probe can end at once, its own decision refused, so the deadline
+        // bounds each blocked decision and not only the pump's wait.
+        if (deadline) |at| if (self.nowMs() >= at) return driver_core.Error.WaitTimedOut;
         var probe = BlockedProbe{ .runtime = self, .sturdy = sturdy, .blocker = blocker };
         try runtime.Internal.pumpUntilProbe(self, &probe, deadline);
     }

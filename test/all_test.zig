@@ -277,6 +277,7 @@ comptime {
         _ = @import("driver/host_runtime_step/enliven_test.zig");
         _ = @import("driver/host_runtime_step/enliven_decision_test.zig");
         _ = @import("driver/host_runtime_step/enliven_rewake_test.zig");
+        _ = @import("driver/host_runtime_step/enliven_deadline_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_edges_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_faces_test.zig");
