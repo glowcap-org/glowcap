@@ -99,6 +99,60 @@ test "TCP blocking calls have one optional diagnostic contract" {
     try std.testing.expectEqual(@as(usize, 0), ct.glowcap_tcp_last_error(null, 0));
 }
 
+/// A host allocator that seals a TCP netlayer from inside its next
+/// allocation: a connect's first allocation falls after its admission and
+/// before its I/O task starts, so the seal lands in exactly that window.
+const SealingHost = struct {
+    counting: CountingHost = .{},
+    seal: ?*ct.GlowcapTcpNetlayer = null,
+
+    fn spec(self: *SealingHost) c.GlowcapAllocator {
+        return .{ .alloc = alloc, .free = free, .user_data = self };
+    }
+
+    fn alloc(user_data: ?*anyopaque, size: usize, alignment: usize) callconv(.c) ?*anyopaque {
+        const self: *SealingHost = @ptrCast(@alignCast(user_data.?));
+        if (self.seal) |netlayer| {
+            self.seal = null;
+            ct.glowcap_tcp_netlayer_shutdown(netlayer);
+        }
+        const inner = self.counting.spec();
+        return inner.alloc.?(inner.user_data, size, alignment);
+    }
+
+    fn free(user_data: ?*anyopaque, ptr: ?*anyopaque, size: usize, alignment: usize) callconv(.c) void {
+        const self: *SealingHost = @ptrCast(@alignCast(user_data.?));
+        const inner = self.counting.spec();
+        inner.free.?(inner.user_data, ptr, size, alignment);
+    }
+};
+
+test "a TCP connect admitted before its netlayer seals refuses CLOSED" {
+    var host = SealingHost{};
+    const spec = host.spec();
+    var ctx: ?*c.GlowcapContext = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_context_new_with_allocator(&spec, &ctx));
+    const ctx_ptr = ctx.?;
+    var netlayer: ?*ct.GlowcapTcpNetlayer = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, ct.glowcap_tcp_netlayer_new_in(ctx_ptr, &tcp_config, &netlayer));
+    const netlayer_ptr = netlayer.?;
+
+    host.seal = netlayer_ptr;
+    const host_addr = "127.0.0.1";
+    var conn: ?*ct.GlowcapTcpConn = null;
+    var diagnostic: [128]u8 = undefined;
+    var diagnostic_len: usize = 0;
+    const code = ct.glowcap_tcp_connect(netlayer_ptr, host_addr.ptr, host_addr.len, 1, null, c.GLOWCAP_CODEC_SYRUP, frame_cap, &conn, &diagnostic, diagnostic.len, &diagnostic_len);
+    ct.glowcap_tcp_netlayer_release(netlayer_ptr);
+    c.glowcap_context_release(ctx_ptr);
+
+    try std.testing.expect(host.seal == null);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, code);
+    try std.testing.expect(conn == null);
+    try std.testing.expectEqualStrings("connect: TCP netlayer is closing", diagnostic[0..diagnostic_len]);
+    try std.testing.expect(host.counting.balanced());
+}
+
 const AcceptArgs = struct {
     listener: *ct.GlowcapTcpListener,
     result: anyerror!void = {},

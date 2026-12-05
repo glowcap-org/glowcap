@@ -309,10 +309,18 @@ fn tcpConnect(
         .codec = codec,
         .max_frame_bytes = max_frame_bytes,
     };
-    nl.tasks.start(ConnectJob.run, .{&job}) catch {
+    nl.tasks.start(ConnectJob.run, .{&job}) catch |err| {
         abortConn(payload);
-        setLastError("connect: TCP netlayer is closing or cannot schedule I/O", .{});
-        return GLOWCAP_ERR_IO;
+        switch (err) {
+            error.Closing => {
+                setLastError("connect: TCP netlayer is closing", .{});
+                return GLOWCAP_ERR_CLOSED;
+            },
+            error.ConcurrencyUnavailable => {
+                setLastError("connect: TCP netlayer cannot schedule I/O", .{});
+                return GLOWCAP_ERR_IO;
+            },
+        }
     };
     job.done.wait(nl.io());
     if (job.err) |err| {
@@ -329,7 +337,8 @@ fn tcpConnect(
 /// storage before an off-thread runtime regains control. A failed dial
 /// reports the shared netlayer code (`GLOWCAP_ERR_TIMEOUT` when the connect
 /// timeout elapses, `GLOWCAP_ERR_IO` otherwise) and names both the
-/// classification and the OS cause in the last-error text.
+/// classification and the OS cause in the last-error text. A netlayer that
+/// `glowcap_tcp_netlayer_shutdown` sealed refuses `GLOWCAP_ERR_CLOSED`.
 pub export fn glowcap_tcp_connect(
     netlayer: ?*GlowcapTcpNetlayer,
     host: ?[*]const u8,
