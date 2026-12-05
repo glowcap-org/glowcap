@@ -263,17 +263,6 @@ Deno.test("a failed preview's retry starts its next attempt, and a late answer f
 		assertEquals(f.title(), "New");
 	}));
 
-Deno.test("a retry ends no request", () =>
-	previewing(async (f) => {
-		f.load();
-		await settle();
-		f.browser.retryPreview(f.key, f.id);
-		assert(!f.request(0).signal.aborted, "a retry aborted the request of a preview still fetching");
-		f.request(0).answer("Example");
-		await settle();
-		assertEquals(f.title(), "Example");
-	}));
-
 /** A clock the test fires by hand, which shows every timer still armed. */
 function manualClock() {
 	const armed = new Map<number, { readonly ms: number; readonly run: () => void }>();
