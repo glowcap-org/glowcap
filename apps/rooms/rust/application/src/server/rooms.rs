@@ -278,6 +278,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			history.forget_room(key.as_str());
 		}
 	}
+	/// Whether history keeps anything under `key`, live room or not. A factory
+	/// reset leaves kept lines that no authority row names, and Forget reaches
+	/// them through this.
+	pub fn holds_history(&self, key: &RoomKey) -> bool {
+		self.history.as_ref().is_some_and(|history| history.holds(key.as_str()))
+	}
 	pub fn room_name(&self, key: &RoomKey) -> Option<&str> {
 		self.rooms.get(key).map(|room| room.name.as_str())
 	}

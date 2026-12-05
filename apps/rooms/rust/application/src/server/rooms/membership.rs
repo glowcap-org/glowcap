@@ -265,17 +265,16 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				{
 					self.retire_line(line);
 				}
-				if let history::Persist::Append {
-					evicted: Some(evicted), ..
-				} = &recorded.persist
-				{
-					let lines: Vec<LineKey> = self
-						.rooms
-						.get(&RoomKey::from_text(evicted))
-						.map(|room| room.lines.iter().copied().collect())
-						.unwrap_or_default();
-					for line in lines {
-						self.retire_line(line);
+				if let history::Persist::Append { evicted, .. } = &recorded.persist {
+					for evicted in evicted {
+						let lines: Vec<LineKey> = self
+							.rooms
+							.get(&RoomKey::from_text(evicted))
+							.map(|room| room.lines.iter().copied().collect())
+							.unwrap_or_default();
+						for line in lines {
+							self.retire_line(line);
+						}
 					}
 				}
 				mutation.persist = Some(recorded.persist);

@@ -119,6 +119,9 @@ pub(super) struct State {
 	pub work: mpsc::Sender<Work>,
 	/// Serializes kept-line writes and the authority writer’s room erases.
 	pub history: Option<mpsc::Sender<super::history::Job>>,
+	/// The history directory while retention is off. Its kept files stay, and
+	/// Forget asks it for a room only such a file remembers.
+	pub idle_history: Option<std::path::PathBuf>,
 	report: Report,
 	pub host: Host,
 	pub locator: Locator,
@@ -171,6 +174,7 @@ impl State {
 			upload_admitted: Rc::new(tokio::sync::Notify::new()),
 			work,
 			history,
+			idle_history: None,
 			report,
 			host,
 			locator: glowcap::tcp::locator("127.0.0.1", 0),
