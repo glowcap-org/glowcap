@@ -133,10 +133,18 @@ Deno.test("relayBytes reads its limits once, so a mutated config changes nothing
 	);
 	config.idleTimeoutMs = 0;
 	config.maxBytesPerSession = Number.NaN;
-	const outcome = await Promise.race([
-		relayed.then(() => "settled"),
-		new Promise<string>((resolve) => setTimeout(() => resolve("idle timer never fired"), 2000)),
-	]);
+	let raceTimer: ReturnType<typeof setTimeout> | undefined;
+	let outcome: string;
+	try {
+		outcome = await Promise.race([
+			relayed.then(() => "settled"),
+			new Promise<string>((resolve) => {
+				raceTimer = setTimeout(() => resolve("idle timer never fired"), 2000);
+			}),
+		]);
+	} finally {
+		clearTimeout(raceTimer);
+	}
 	assertEquals(outcome, "settled");
 	assertEquals(sourceClosed, true);
 });
