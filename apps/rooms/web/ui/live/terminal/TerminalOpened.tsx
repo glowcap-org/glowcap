@@ -61,8 +61,13 @@ function Row({ line }: { line: TerminalLine }) {
 		<span className="live-terminal-row" style={line.rest == null ? undefined : { background: color(line.rest) }}>
 			{line.runs.map((run, at) => {
 				if (run.ink == null && run.paper == null && run.marks.length === 0) return run.text;
-				const style: CSSProperties = {
-					color: run.ink == null ? undefined : color(run.ink),
+				const ink = run.ink == null ? undefined : color(run.ink);
+				// A dim run hands its ink to the stylesheet, which mixes it
+				// toward the terminal's ground (`live-terminal.css`).
+				const dim = run.marks.includes("dim");
+				const style: CSSProperties & { "--run-ink"?: string } = {
+					color: dim ? undefined : ink,
+					"--run-ink": dim ? ink : undefined,
 					background: run.paper == null ? undefined : color(run.paper),
 				};
 				return (

@@ -74,8 +74,12 @@
 .live-terminal [data-marks~="bold"] {
 	font-weight: 600;
 }
+/* Dim mixes the run's ink toward the terminal's ground, at the share where
+   the page's ink keeps 4.5:1 on its paper in both faces and still reads
+   fainter than undimmed ink. A run whose ink the command chose carries it as
+   --run-ink, since a color set on the run itself would win over this rule. */
 .live-terminal [data-marks~="dim"] {
-	opacity: 0.6;
+	color: color-mix(in srgb, var(--run-ink, currentColor) 70%, var(--paper));
 }
 .live-terminal [data-marks~="italic"] {
 	font-style: italic;
