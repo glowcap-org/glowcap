@@ -406,14 +406,13 @@ fn refused_publication_attaches_panicking_actor_cell_drop() {
 		let _keep_captured = &guard;
 		Ok(Argument::Void)
 	}));
-	let entropy = [0u8; Host::DURABLE_ENTROPY_BYTES - 1];
-	let mut swiss = [0u8; crate::abi_constants_gen::HOST_DURABLE_SWISS_LEN];
+	let entropy = [0u8; Host::DURABLE_ENTROPY_BYTES];
 	// SAFETY: `register_actor_cell` is called directly with `cell`, the fresh unregistered `ActorCell` that
 	// `actor_cell` just boxed, so nothing else holds it; the closure makes the one `glowcap_host_publish_durable` call
-	// on `host.shared.raw`, the live handle of the `Host` this test owns. `entropy` is one byte short, so
-	// the host refuses the call, and a refusal leaves the cell unregistered for `register_actor_cell` to reclaim;
-	// `swiss` is a local buffer that outlives the call, and `trampoline` and `ctx_free` are the binding's callbacks for
-	// an `ActorCell`.
+	// on `host.shared.raw`, the live handle of the `Host` this test owns. The output buffer is null, so
+	// the host refuses the call before taking ctx, and that refusal leaves the cell unregistered for
+	// `register_actor_cell` to reclaim; `entropy` outlives the call, and `trampoline` and `ctx_free` are the binding's
+	// callbacks for an `ActorCell`.
 	let error = unsafe {
 		register_actor_cell(
 			cell,
@@ -425,8 +424,8 @@ fn refused_publication_attaches_panicking_actor_cell_drop() {
 					trampoline,
 					cell.cast(),
 					ctx_free,
-					swiss.as_mut_ptr(),
-					swiss.len(),
+					std::ptr::null_mut(),
+					crate::abi_constants_gen::HOST_DURABLE_SWISS_LEN,
 				)
 			},
 			|code| code > 0,
@@ -434,7 +433,7 @@ fn refused_publication_attaches_panicking_actor_cell_drop() {
 	}
 	.unwrap_err();
 
-	assert_eq!(error.code(), sys::ERR_INVALID_ARGUMENT);
+	assert_eq!(error.code(), sys::ERR_NULL_POINTER);
 	assert_eq!(error.secondary_error_count(), 1);
 	assert!(
 		error.secondary_errors()[0]
