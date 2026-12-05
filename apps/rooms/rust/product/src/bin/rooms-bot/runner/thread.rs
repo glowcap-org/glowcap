@@ -498,7 +498,7 @@ mod reported;
 mod turn;
 pub use parked::{Parked, Threads, Unkept, vacated};
 pub use reported::{Reported, Unset, Watch};
-pub use turn::{Hearing, resume};
+pub use turn::{Hearing, Untaken, take};
 
 #[cfg(test)]
 mod tests;

@@ -38,10 +38,10 @@ fn feeding(root: &Scratch) -> Feed {
 		news: Notify::new(),
 		over: Cell::new(false),
 		called_off: watch::channel(false).0,
-		answering: Answering {
+		answering: Cell::new(Answering {
 			questions: true,
 			approvals: false,
-		},
+		}),
 		replied: broadcast::Sender::new(REPLIES),
 	}
 }

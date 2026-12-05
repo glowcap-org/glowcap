@@ -210,6 +210,17 @@ fn invocation(dirs: &Dirs, prompt: &str) -> Invocation {
 }
 
 /// Hear a turn with nothing said and `called_off` as its Stop.
+/// Run the conversation's next turn on a thread that ran its last, as a turn
+/// does: give it the prompt, then hear it. An error holds what the bot logs
+/// of a thread that could not take it.
+async fn resume(live: Live, prompt: String, hearing: Hearing<'_>) -> Result<(Ran, Option<Live>), Vec<String>> {
+	match take(live, prompt, hearing.harness, &*hearing.shutdown).await {
+		Ok(taken) => Ok(taken.hear(hearing).await),
+		Err(Untaken::Stopped(stopped)) => Ok((stopped.0, Some(stopped.1))),
+		Err(Untaken::Ended(notes)) => Err(notes),
+	}
+}
+
 async fn hear<T>(
 	called_off: Option<watch::Receiver<bool>>,
 	deadline: Duration,

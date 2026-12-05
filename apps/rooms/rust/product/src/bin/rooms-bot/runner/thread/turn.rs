@@ -21,18 +21,46 @@ pub struct Hearing<'a> {
 	pub sink: &'a mut dyn FnMut(Step),
 }
 
-/// Run the conversation's next turn on a thread that ran its last. An error
-/// means the thread could not take it and its process has ended, so the turn
-/// starts a new one, and holds what the bot logs of that end.
-pub async fn resume(mut live: Live, prompt: String, hearing: Hearing<'_>) -> Result<(Ran, Option<Live>), Vec<String>> {
-	if *hearing.shutdown.borrow() {
+/// A thread that ran its last turn and took the conversation's next: its
+/// process has the prompt, and nothing it says is heard yet.
+pub struct Taken(Live);
+
+impl Taken {
+	/// Hear the turn to its end, as [`Opened::first`] hears a new thread's.
+	pub async fn hear(self, hearing: Hearing<'_>) -> (Ran, Option<Live>) {
+		// The thread's session already holds the conversation, so a failure of
+		// this turn never proves it unusable.
+		let mut fold = Fold::new(hearing.harness.text_is_delta());
+		fold.engaged = true;
+		turn(self.0, fold, None, hearing).await
+	}
+}
+
+/// Why a waiting thread did not take the turn.
+pub enum Untaken {
+	/// The stop signal was up, so the turn never began and the thread waits on.
+	Stopped(Box<(Ran, Live)>),
+	/// Its process has ended, so the turn starts a new one. Holds what the bot
+	/// logs of that end.
+	Ended(Vec<String>),
+}
+
+/// Give a thread that ran its last turn the conversation's next turn's
+/// `prompt`.
+pub async fn take(
+	mut live: Live,
+	prompt: String,
+	harness: &dyn Harness,
+	shutdown: &watch::Receiver<bool>,
+) -> Result<Taken, Untaken> {
+	if *shutdown.borrow() {
 		let ran = Ran {
 			finish: Finish::Cancelled,
 			heard: Heard::NeverRan,
 			session: None,
 			notes: Vec::new(),
 		};
-		return Ok((ran, Some(live)));
+		return Err(Untaken::Stopped(Box::new((ran, live))));
 	}
 	live.send(Command::Begin { prompt });
 	// Everything told before the thread took this turn belongs to an earlier
@@ -49,13 +77,11 @@ pub async fn resume(mut live: Live, prompt: String, hearing: Hearing<'_>) -> Res
 	};
 	if !taken {
 		live.close().await;
-		return Err(ended.map_or_else(Vec::new, |ended| exited(hearing.harness, ended)));
+		return Err(Untaken::Ended(
+			ended.map_or_else(Vec::new, |ended| exited(harness, ended)),
+		));
 	}
-	// The thread's session already holds the conversation, so a failure of
-	// this turn never proves it unusable.
-	let mut fold = Fold::new(hearing.harness.text_is_delta());
-	fold.engaged = true;
-	Ok(turn(live, fold, None, hearing).await)
+	Ok(Taken(live))
 }
 
 /// What the bot logs of a waiting process that ended before it took a turn:
