@@ -59,8 +59,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				},
 			)));
 		}
-		if let Some(unnameable) = nick_refusal(nick) {
-			return Err(refuse(Refusal::coded(FailureCode::NickTooLong, unnameable)));
+		if let Some(invalid) = nick_refusal(nick) {
+			return Err(refuse(invalid.into()));
 		}
 		let created = if !self.rooms.contains_key(&entrance.room) {
 			let Some(durable) = entrance.durable.as_deref() else {

@@ -118,6 +118,26 @@ fn register_refuses_a_bad_name_or_an_unproved_locator() {
 	let refusal = dir.register(1, request(&long, "i"), id(1), 0).unwrap_err();
 	assert_eq!(refusal.code, Some(FailureCode::NickTooLong));
 	assert_eq!(refusal.reason(), "nick-too-long: a name may be at most 32 characters");
+	// A name that is not allowed is not called too long, here, when seated,
+	// or when an inbox is offered to it.
+	for (nick, line) in [
+		("", "a name may not be empty"),
+		("room", "the name \"room\" is the room's own voice"),
+		(
+			"Eve\u{202e}",
+			"a name may not contain control or text-direction characters",
+		),
+	] {
+		let refusal = dir.register(1, request(nick, "i"), id(1), 0).unwrap_err();
+		assert_eq!(refusal.reason(), format!("nick-not-allowed: {line}"), "{nick:?}");
+	}
+	registered(&mut dir, 2, "Alice", "a");
+	assert!(
+		dir.offer_inbox(2, "room", id(3).as_str(), "opening", "inbox")
+			.unwrap_err()
+			.reason()
+			.starts_with("nick-not-allowed: ")
+	);
 	let mut unproved = request("Alice", "i");
 	unproved.own_locator = false;
 	let refusal = dir.register(1, unproved, id(1), 0).unwrap_err();

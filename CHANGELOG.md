@@ -104,6 +104,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- Rooms tells you a name isn't allowed when you pick an empty name, "room", a name that addresses everyone, or one with control or text-direction characters. Before, every refused name read "That name is too long." A refused name that is not too long now carries the failure code `nick-not-allowed`.
 - A Rooms member who reconnects and joins through an invitation they made takes their seat again. Before, the join was refused as "no longer open" after their earlier seat had already left the room.
 - A listed managed Rooms room opens again under its own recovery key. Before, its own recorded name made the reopen fail with "already exists".
 - A Rooms member whose connection proves their key can still answer and stop the turns they asked a bot after a reload or a reconnect, while the room stays open. A different member who takes their nickname can do neither. A page that a Rooms server forwards is still a new member after a reload ([a page the server forwards](apps/rooms/limitations.md#a-page-the-server-forwards)). The fix is in the Rooms directory.

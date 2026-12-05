@@ -15,6 +15,14 @@ pub struct Refusal {
 	pub detail: String,
 }
 
+/// A refused name, coded by `InvalidNick::code` wherever a server path
+/// hands one out.
+impl From<crate::room::inbox::InvalidNick> for Refusal {
+	fn from(invalid: crate::room::inbox::InvalidNick) -> Self {
+		Self::coded(invalid.code(), invalid.to_string())
+	}
+}
+
 impl Refusal {
 	pub fn coded(code: FailureCode, detail: impl Into<String>) -> Self {
 		Self {

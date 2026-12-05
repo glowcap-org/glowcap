@@ -212,9 +212,10 @@ impl ClientState {
 				},
 				"NICK" => {
 					let asked = message.param(0).unwrap_or("");
-					let valid = validate_nick(asked)
-						.map_err(String::from)
-						.and_then(|_| rooms_application::room::inbox::nick_refusal(asked).map_or(Ok(()), Err));
+					let valid = validate_nick(asked).map_err(String::from).and_then(|_| {
+						rooms_application::room::inbox::nick_refusal(asked)
+							.map_or(Ok(()), |invalid| Err(invalid.into()))
+					});
 					match valid {
 						Ok(()) => nick = Some(asked.to_owned()),
 						Err(error) => {

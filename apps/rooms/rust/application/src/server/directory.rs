@@ -164,8 +164,8 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		id: Id,
 		now: u64,
 	) -> Result<Effects<C, R>, Refusal> {
-		if let Some(refusal) = nick_refusal(&request.nick) {
-			return Err(Refusal::coded(FailureCode::NickTooLong, refusal));
+		if let Some(invalid) = nick_refusal(&request.nick) {
+			return Err(invalid.into());
 		}
 		if !request.own_locator {
 			return Err(Refusal::coded(
