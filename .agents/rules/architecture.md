@@ -57,6 +57,8 @@ flag, or retry.
 - A nonblocking operation's cancel edge interrupts the effect and retires its
   worker before freeing state. Abandoning a result while I/O continues is not
   cancellation.
+- A changed `src/` type or signature also needs `zig build wasm-host`, because
+  `zig build test` does not compile wasm32.
 
 ## Netlayers
 

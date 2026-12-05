@@ -319,7 +319,7 @@ pub(super) fn digest(text: &str) -> bool {
 	text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 pub(super) fn safe(value: u64, positive: bool) -> Result<(), Error> {
-	if value < (1 << 53) && (!positive || value != 0) {
+	if crate::fields::is_safe_integer(value, positive) {
 		Ok(())
 	} else {
 		Err(Error::Revision)

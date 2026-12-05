@@ -86,7 +86,7 @@ impl LineRef {
 		if !valid_nick(&from) {
 			return Err(Invalid::From);
 		}
-		if at >= 1 << 53 {
+		if at > crate::fields::MAX_SAFE_INTEGER {
 			return Err(Invalid::At);
 		}
 		Ok(Self {

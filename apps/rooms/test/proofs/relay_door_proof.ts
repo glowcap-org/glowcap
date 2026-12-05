@@ -23,7 +23,7 @@ import { run as runDirect } from "../page/relay_door_direct.ts";
 import { reapOwned } from "../support/children.ts";
 import { scenarioDeadline } from "../support/deadline.ts";
 
-const deadline = scenarioDeadline("web-relay-door", 150);
+const deadline = scenarioDeadline("web-relay-door");
 
 let browser: Browser | null = null;
 let noUdp: Browser | null = null;

@@ -66,9 +66,9 @@ const httpPort = await webPort(front);
 const roomPort = await roomPortOf(httpPort);
 const ingress = loginRelay(httpPort);
 let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
-// The step's wrapper deadline sits just above this one, so the scenario reports
-// where it stood before the wrapper ends it without a word.
-const deadline = scenarioDeadline("managed shared-page", 300);
+// The scenario's deadline is the step's wrapper deadline less thirty seconds,
+// so it reports where it stood before the wrapper ends it without a word.
+const deadline = scenarioDeadline("managed shared-page");
 function start() {
 	return startSessionPeer(state, [
 		"--transport=tcp",

@@ -38,9 +38,9 @@ fn widest_trigger(seq: u64) -> Trigger {
 		event: Cursor::new(widest(Cursor::MAX_BYTES)).unwrap(),
 		line: widest(MAX_NAME_BYTES),
 		said: LineRef::new(
-			(1 << 53) - 1,
+			rooms_application::fields::MAX_SAFE_INTEGER,
 			"\u{4e2d}".repeat(rooms_application::room::inbox::MAX_NICK),
-			(1 << 53) - 1,
+			rooms_application::fields::MAX_SAFE_INTEGER,
 		)
 		.ok(),
 		from: Some(widest(rooms_application::room::inbox::MAX_NICK)),
@@ -140,6 +140,7 @@ fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 					progress: Progress::CutOff,
 				},
 				note: Some(widest(MAX_NOTE_BYTES)),
+				called_off: true,
 			},
 		);
 	}

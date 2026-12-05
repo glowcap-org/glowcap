@@ -174,6 +174,7 @@ impl Ledger {
 					progress: Progress::Ready,
 				},
 				note: None,
+				called_off: false,
 			}) => MAX_TRIGGERS.saturating_sub(asked.triggers.len()),
 			_ => 0,
 		}
@@ -256,6 +257,7 @@ impl Ledger {
 				progress: Progress::Ready,
 			},
 			note: None,
+			called_off: false,
 		})
 	}
 

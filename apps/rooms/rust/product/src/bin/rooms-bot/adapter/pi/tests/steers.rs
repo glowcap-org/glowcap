@@ -264,3 +264,45 @@ fn a_steer_queued_as_the_work_settles_goes_in_again() {
 	assert_eq!(pi.read(&disposed(2, "queued")).lines, [command("clear", "clear_queue")]);
 	assert_eq!(pi.read(&cleared(&["two"])).lines, [sent(2, "two")]);
 }
+
+/// The user message of the prompt that started work can be too long to read
+/// whole, and a steer Pi inserts after it is still taken.
+#[test]
+fn a_steer_after_a_starting_prompt_too_long_to_read_is_taken() {
+	let mut pi = pi(Extensions::None);
+	opened(&mut pi);
+	pi.prompt(1, "first");
+	pi.read(&disposed(1, "started"));
+	pi.read(START);
+	let mut scanner = Scanner::default();
+	scanner.feed(inserted("first").as_bytes());
+	assert!(pi.skipped(&scanner.finish()).is_some());
+	pi.prompt(2, "two");
+	pi.read(&queue(&["two"]));
+	pi.read(&disposed(2, "queued"));
+	assert_eq!(taken(&pi.read(&inserted("two"))), [2]);
+}
+
+/// A message too long to read is taken as the starting prompt's, so when it
+/// was another message, the starting prompt's own then takes nothing, and a
+/// queued steer's insert is still taken.
+#[test]
+fn a_skipped_message_that_was_not_the_starting_prompt_takes_no_steer() {
+	let mut pi = pi(Extensions::None);
+	opened(&mut pi);
+	pi.prompt(1, "first");
+	pi.read(&disposed(1, "started"));
+	pi.read(START);
+	pi.prompt(2, "two");
+	pi.read(&queue(&["two"]));
+	pi.read(&disposed(2, "queued"));
+	let mut scanner = Scanner::default();
+	scanner.feed(
+		json!({"type": "message_start", "message": {"role": "assistant"}})
+			.to_string()
+			.as_bytes(),
+	);
+	assert!(pi.skipped(&scanner.finish()).is_some());
+	assert_eq!(taken(&pi.read(&inserted("first"))), Vec::<u64>::new());
+	assert_eq!(taken(&pi.read(&inserted("two"))), [2]);
+}

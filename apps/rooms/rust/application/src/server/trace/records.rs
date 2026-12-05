@@ -58,7 +58,7 @@ fn bounded_string(value: Option<&Value>, required: bool) -> bool {
 }
 
 fn non_negative_integer(value: &Value) -> bool {
-	value.as_u64().is_some_and(|n| n < (1u64 << 53))
+	value.as_u64().is_some_and(|n| n <= crate::fields::MAX_SAFE_INTEGER)
 }
 
 fn non_negative_number(value: &Value) -> bool {

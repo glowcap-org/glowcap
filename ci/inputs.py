@@ -47,6 +47,14 @@ DOMAINS = (
         phases=(SITE_CONTENT, "infrastructure"),
         paths=("site/content/cli.smd", "site/content/bindings/browser.smd"),
     ),
+    # Infrastructure tests open these files: the step catalogue (ci/groups_test.py),
+    # the changelog (ci/release_notes_test.py) and the maintainer guide
+    # (tools/gen/set_version_test.py). plan_test.py holds the list to the tests.
+    InputDomain(
+        "infrastructure-docs",
+        phases=("infrastructure",),
+        paths=("CHANGELOG.md", "docs/maintaining.md", "docs/build-steps.md", "docs/build-steps-apps.md"),
+    ),
     InputDomain(SITE_CONTENT, phases=(SITE_CONTENT,), directories=("site/content/",), suffix=".smd"),
     InputDomain(
         SOURCE,

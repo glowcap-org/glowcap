@@ -380,7 +380,7 @@ impl<C: Clone> Event<C> {
 			args[at]
 				.integer()
 				.and_then(|n| u64::try_from(n).ok())
-				.filter(|n| *n < (1 << 53) && (!positive || *n != 0))
+				.filter(|n| crate::fields::is_safe_integer(*n, positive))
 				.ok_or(Refusal::Number)
 		};
 		let source = text(0, MAX_FIELD_UNITS, true)?;
