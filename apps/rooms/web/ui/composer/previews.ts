@@ -11,7 +11,8 @@ import { fetchPreview, previewFailure } from "../link_preview.ts";
  * request still held. */
 export interface DraftPreviewRequests {
 	/** Start the request for a preview that is offered, or fetching with no
-	 * request held for its attempt. Any other preview is left as it is. */
+	 * request held for its attempt on `service`. A request held on another
+	 * service is aborted first. Any other preview is left as it is. */
 	load(key: DraftKey, id: number, service: string): void;
 	/** Abort the request held for the preview's current attempt, before a
 	 * retry changes that attempt. */
@@ -22,6 +23,8 @@ interface Held {
 	readonly key: DraftKey;
 	readonly id: number;
 	readonly attempt: number;
+	/** The Rooms server the request went to. */
+	readonly service: string;
 	readonly abort: AbortController;
 }
 
@@ -43,12 +46,17 @@ export function draftPreviewRequests(projection: PageProjection): DraftPreviewRe
 	return {
 		load(key, id, service) {
 			const preview = previewOf(key, id);
-			if (preview?.state === "fetching" && held.has(slot(key, id, preview.attempt))) return;
+			const holding = preview?.state === "fetching" ? held.get(slot(key, id, preview.attempt)) : undefined;
+			if (holding?.service === service) return;
+			if (holding != null) {
+				held.delete(slot(key, id, holding.attempt));
+				holding.abort.abort();
+			}
 			const started = store.startDraftPreview(projection, key, id);
 			if (started == null) return;
 			const { url, attempt } = started;
 			const name = slot(key, id, attempt);
-			const request: Held = { key, id, attempt, abort: new AbortController() };
+			const request: Held = { key, id, attempt, service, abort: new AbortController() };
 			held.set(name, request);
 			const answered = (outcome: Parameters<typeof store.settleDraftPreview>[4]) => {
 				if (held.get(name) !== request) return;

@@ -126,6 +126,22 @@ Deno.test("a refused send restarts the restored preview, and the ended request's
 		assertEquals(f.title(), "Example");
 	}));
 
+Deno.test("a load on another service ends the request on the first, and only the second answer lands", () =>
+	previewing(async (f) => {
+		f.load();
+		await settle();
+		f.browser.loadPreview(f.key, f.id, "http://elsewhere.example/");
+		await settle();
+		assertEquals(f.asked.length, 2, "a load on another service did not start its own request");
+		assert(f.request(0).signal.aborted, "the request on the first service kept running");
+		f.request(0).answer("Old");
+		await settle();
+		assertEquals(f.title(), "fetching", "the first service's answer settled the preview");
+		f.request(1).answer("New");
+		await settle();
+		assertEquals(f.title(), "New");
+	}));
+
 Deno.test("a link edited out of its draft ends its request", () =>
 	previewing(async (f) => {
 		f.load();
