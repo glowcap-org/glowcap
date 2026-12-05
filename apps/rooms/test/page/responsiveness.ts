@@ -5,6 +5,8 @@ import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
 import { takesPress } from "../support/takes_press.ts";
 import { awaitBubble, openDmTo, openLineMenu, say } from "./harness.ts";
+import { busyFieldKeepsKeyboard } from "./busy_keyboard.ts";
+import { memberProfileText } from "../../lib/text/conversation.ts";
 
 async function watch(page: Page, who: string): Promise<void> {
 	await page.evaluate((who) => {
@@ -180,6 +182,20 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 		await alice.setViewportSize({ width: 1280, height: 800 });
 		hold = false;
 		for (const send of buffered.splice(0)) send();
+		// A field whose form is sending keeps the keyboard, and Enter in it sends
+		// the form once. The reader's own profile save waits on the held replies.
+		await alice.locator("#members .member-face").first().click();
+		await alice.getByRole("button", { name: memberProfileText.add, exact: true }).click();
+		await alice.fill("#roomProfileAbout", "Keeps the keyboard");
+		hold = true;
+		await busyFieldKeepsKeyboard(alice, "roomProfileAbout", ".member-profile-form button[type=submit]");
+		hold = false;
+		for (const send of buffered.splice(0)) send();
+		await alice.locator(".member-profile-form").waitFor({ state: "detached", timeout: 30_000 })
+			.catch(() => fail("a held profile save did not finish once its replies came"));
+		await alice.keyboard.press("Escape");
+		await alice.waitForSelector("#membercardTitle", { state: "detached", timeout: 10_000 })
+			.catch(() => fail("Escape did not close the reader's own card"));
 		// The next real post proves all older requests have drained without
 		// taking selection away from the original conversation.
 		await say(alice, "responsive-after-cancel");
