@@ -222,7 +222,7 @@ fn describe(gpa: std.mem.Allocator, path: []const u8, root_paths: []const []cons
         .{path},
     );
     return gpa.print(
-        "{s}: declares tests no test root reaches, so they never run. Discard its import directly in a top-level `test` or `comptime` block of {s}, or of a file one of them reaches.",
+        "{s}: declares tests no test root reaches, so they never run. Discard its import in a top-level `test` or `comptime` block of {s}, or of a file one of them reaches.",
         .{ path, importers.items },
     );
 }
