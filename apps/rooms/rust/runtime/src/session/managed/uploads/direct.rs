@@ -43,7 +43,7 @@ impl Pipeline {
 			let carried = rooms_application::room::carries::Carried {
 				previews: rooms_application::open_graph::Selection::decode(&intent.caption, &intent.previews)
 					.map_err(|_| refuse("invalid direct previews"))?,
-				place: rooms_application::room::place::Place::heard(Some(&intent.place)),
+				place: intent.direct_place().map_err(|error| refuse(&error.to_string()))?,
 				number: self.number,
 				..Default::default()
 			};
