@@ -332,10 +332,12 @@ impl Record {
 	}
 
 	/// Say that a run failed for `reason` and the turn tries again. The
-	/// tool uses and subagents of the failed run ended with it.
+	/// tool uses, subagents, and waiting requests of the failed run ended with
+	/// it.
 	pub fn retrying(&mut self, reason: &str, at: u64) {
 		self.end_run(at);
 		self.abandon(at);
+		self.decline_waiting(at);
 		self.notice(&text::retrying(reason), at);
 	}
 
