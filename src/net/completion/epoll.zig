@@ -3,7 +3,8 @@
 //! This is the fallback when the kernel or host policy cannot provide the
 //! io_uring facilities glowcap requires. It preserves the same completion and
 //! shared-buffer-pool contract. epoll reports readiness, so `poll` performs
-//! nonblocking socket operations and synthesizes their completions.
+//! the nonblocking socket operation each event earns (`epoll_readiness.zig`)
+//! and returns its completion.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -22,6 +23,7 @@ comptime {
 const tcp_os = socket_tcp.Os.linux;
 
 const Pending = @import("readiness_pending.zig").Pending;
+const readiness = @import("epoll_readiness.zig");
 
 pub const Backend = struct {
     pub const Fd = linux.fd_t;
@@ -413,7 +415,7 @@ pub const Backend = struct {
                         produced += 1;
                         completed = true;
                     },
-                    .accept => |ud| if (self.completeAccept(fd, ud)) |comp| {
+                    .accept => |ud| if (readiness.accept(fd, ud, self.accepted_flags)) |comp| {
                         pending.read = .idle;
                         out[produced] = comp;
                         produced += 1;
@@ -432,7 +434,7 @@ pub const Backend = struct {
                     .idle => {},
                     .connect => |ud| {
                         pending.write = .idle;
-                        const failure = connectFailure(fd);
+                        const failure = readiness.connectFailure(fd);
                         out[produced] = .{
                             .user_data = ud,
                             .result = if (failure == null) 0 else -1,
@@ -441,7 +443,7 @@ pub const Backend = struct {
                         produced += 1;
                         completed = true;
                     },
-                    .send => |send| if (completeSend(fd, send)) |comp| {
+                    .send => |send| if (readiness.send(fd, send)) |comp| {
                         pending.write = .idle;
                         out[produced] = comp;
                         produced += 1;
@@ -473,90 +475,7 @@ pub const Backend = struct {
                 return null;
             }
         }
-        const index = (self.buffer_pool.acquire() catch |err| return .{
-            // A refused acquisition creates no lease, so no recycle is owed:
-            // the receive fails once with the exact cause.
-            .user_data = user_data,
-            .result = -1,
-            .failure = err,
-        }) orelse return .{
-            .user_data = user_data,
-            .result = -1,
-            .recv_no_buffer = true,
-        };
-        const buffer = self.buffer_pool.buffer(index);
-        const result = linux.recvfrom(fd, buffer.ptr, buffer.len, linux.MSG.DONTWAIT, null, null);
-        switch (linux.errno(result)) {
-            .SUCCESS => {
-                const count: usize = @intCast(result);
-                if (count == 0) {
-                    self.buffer_pool.release(index);
-                    return .{ .user_data = user_data, .result = 0 };
-                }
-                return .{
-                    .user_data = user_data,
-                    .result = @intCast(count),
-                    .borrowed = .recv(buffer[0..count], index),
-                };
-            },
-            .AGAIN, .INTR => {
-                self.buffer_pool.release(index);
-                return null;
-            },
-            else => |err| {
-                self.buffer_pool.release(index);
-                return .{
-                    .user_data = user_data,
-                    .result = -1,
-                    .failure = completion.failureFromErrno(err),
-                };
-            },
-        }
-    }
-
-    fn completeAccept(self: *const Backend, fd: Fd, user_data: u64) ?completion.Completion {
-        const result = linux.accept4(fd, null, null, self.accepted_flags);
-        switch (linux.errno(result)) {
-            .SUCCESS => {
-                const accepted: Fd = @intCast(result);
-                if (!socket_tcp.setNodelay(tcp_os, accepted)) {
-                    _ = linux.close(accepted);
-                    return .{
-                        .user_data = user_data,
-                        .result = -1,
-                        .failure = error.SocketConfigurationFailed,
-                        .failure_origin = .retired_arrival,
-                    };
-                }
-                return .{ .user_data = user_data, .result = accepted };
-            },
-            .AGAIN, .INTR => return null,
-            else => |err| return .{
-                .user_data = user_data,
-                .result = -1,
-                .failure = socket_tcp.acceptFailure(err),
-            },
-        }
-    }
-
-    fn completeSend(fd: Fd, pending: Pending.Send) ?completion.Completion {
-        const result = linux.sendto(
-            fd,
-            pending.bytes.ptr,
-            pending.bytes.len,
-            linux.MSG.DONTWAIT | linux.MSG.NOSIGNAL,
-            null,
-            0,
-        );
-        return switch (linux.errno(result)) {
-            .SUCCESS => .{ .user_data = pending.ud, .result = @intCast(result) },
-            .AGAIN, .INTR => null,
-            else => |err| .{
-                .user_data = pending.ud,
-                .result = -1,
-                .failure = completion.failureFromErrno(err),
-            },
-        };
+        return readiness.recv(&self.buffer_pool, fd, user_data);
     }
 
     /// The interface every listener binds. `openListener` chooses only the
@@ -637,20 +556,3 @@ pub const white_box = if (builtin.is_test) struct {
         backend.test_state.defer_next_recv = true;
     }
 } else struct {};
-
-fn connectFailure(fd: linux.fd_t) ?anyerror {
-    var socket_error: i32 = 0;
-    var length: u32 = @sizeOf(i32);
-    const result = linux.getsockopt(
-        fd,
-        linux.SOL.SOCKET,
-        linux.SO.ERROR,
-        std.mem.asBytes(&socket_error),
-        &length,
-    );
-    if (linux.errno(result) != .SUCCESS) return error.GetsockoptFailed;
-    return if (socket_error == 0)
-        null
-    else
-        completion.failureFromErrno(@fromBackingInt(@intCast(socket_error)));
-}
