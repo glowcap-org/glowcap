@@ -59,7 +59,7 @@ pub const ParkedEnliven = struct {
     link: std.DoublyLinkedList.Node = .{},
 
     fn of(link: *std.DoublyLinkedList.Node) *ParkedEnliven {
-        return @fieldParentPtr("link", link);
+        return @alignCast(@fieldParentPtr("link", link));
     }
 };
 
