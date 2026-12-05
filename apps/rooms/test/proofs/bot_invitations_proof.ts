@@ -29,7 +29,7 @@ async function control(verb: string, named: Record<string, string[]> = {}) {
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 try {
 	const front = spawnWeb({
-		args: ["--transport=tcp", "0", "0"],
+		args: ["--transport=tcp", "0"],
 		cwd: ROOT,
 		env: {
 			GLOWCAP_RELAY_TCP_PEERS: "127.0.0.1:" + sessionPort,

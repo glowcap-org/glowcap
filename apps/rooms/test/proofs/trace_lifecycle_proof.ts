@@ -282,7 +282,7 @@ function pause(ms = 2_500): Promise<void> {
 const deadline = setTimeout(() => fail("web-trace-lifecycle timed out after 300s"), 300_000);
 
 const web = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	env: { GLOWCAP_ROOMS_CAPABILITIES: "trace", GLOWCAP_ROOMS_TRACE_PORT: "0" },
 	stdout: "piped",
