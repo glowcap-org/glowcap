@@ -33,9 +33,9 @@ Deno.test("unchanged targets preserve outcome and removal intent", () => {
 	store.setDraft(projection, "See https://example.com/a");
 	const offered = store.activeDraft(projection).previews[0];
 	assert(offered?.state === "offered", "the Markdown link was not offered");
-	const fetching = store.startDraftPreview(projection, room.key, offered.id);
+	const fetching = store.startDraftPreview(projection, store.draftKey(room.key), offered.id);
 	assert(fetching?.state === "fetching", "the offered intent did not start");
-	store.settleDraftPreview(projection, room.key, offered.id, offered.attempt, {
+	store.settleDraftPreview(projection, store.draftKey(room.key), offered.id, offered.attempt, {
 		state: "ready",
 		metadata: { requestedUrl: offered.url, title: "Example", images: [] },
 	});
@@ -43,7 +43,7 @@ Deno.test("unchanged targets preserve outcome and removal intent", () => {
 	const ready = store.activeDraft(projection).previews[0];
 	assert(ready?.id === offered.id && ready.state === "ready", "unrelated typing replaced the completed effect");
 
-	store.removeDraftPreview(projection, room.key, offered.id);
+	store.removeDraftPreview(projection, store.draftKey(room.key), offered.id);
 	store.setDraft(projection, "Please see https://example.com/a soon");
 	const removed = store.activeDraft(projection).previews[0];
 	assert(removed?.id === offered.id && removed.state === "removed", "typing resurrected a removed preview");
@@ -64,26 +64,26 @@ Deno.test("only the current attempt can settle or be cancelled", () => {
 	const { projection, room } = setup("attempt");
 	store.setDraft(projection, "https://example.com/a");
 	const offered = store.activeDraft(projection).previews[0]!;
-	store.startDraftPreview(projection, room.key, offered.id);
-	store.settleDraftPreview(projection, room.key, offered.id, offered.attempt, {
+	store.startDraftPreview(projection, store.draftKey(room.key), offered.id);
+	store.settleDraftPreview(projection, store.draftKey(room.key), offered.id, offered.attempt, {
 		state: "failed",
 		failure: { code: "temporary", summary: "Temporary", retry: "soon" },
 	});
-	store.retryDraftPreview(projection, room.key, offered.id);
+	store.retryDraftPreview(projection, store.draftKey(room.key), offered.id);
 	const retried = store.activeDraft(projection).previews[0]!;
 	assert(retried.state === "offered" && retried.attempt === offered.attempt + 1, "retry did not mint an attempt");
-	store.startDraftPreview(projection, room.key, retried.id);
-	store.settleDraftPreview(projection, room.key, retried.id, offered.attempt, {
+	store.startDraftPreview(projection, store.draftKey(room.key), retried.id);
+	store.settleDraftPreview(projection, store.draftKey(room.key), retried.id, offered.attempt, {
 		state: "ready",
 		metadata: { requestedUrl: retried.url, title: "stale", images: [] },
 	});
 	assert(store.activeDraft(projection).previews[0]?.state === "fetching", "an old completion settled a new attempt");
-	store.cancelDraftPreview(projection, room.key, retried.id, offered.attempt);
+	store.cancelDraftPreview(projection, store.draftKey(room.key), retried.id, offered.attempt);
 	assert(
 		store.activeDraft(projection).previews[0]?.state === "fetching",
 		"an old cancellation stopped a new attempt",
 	);
-	store.cancelDraftPreview(projection, room.key, retried.id, retried.attempt);
+	store.cancelDraftPreview(projection, store.draftKey(room.key), retried.id, retried.attempt);
 	assert(
 		store.activeDraft(projection).previews[0]?.state === "offered",
 		"current cancellation left a fetching state",
@@ -95,7 +95,7 @@ Deno.test("targets stay ordered, bounded, and individually removable", () => {
 	store.setDraft(projection, "https://a.example https://b.example https://c.example");
 	const previews = store.activeDraft(projection).previews;
 	assert(previews.length === 3, "distinct Markdown links did not remain distinct");
-	store.removeDraftPreview(projection, room.key, previews[1].id);
+	store.removeDraftPreview(projection, store.draftKey(room.key), previews[1].id);
 	const after = store.activeDraft(projection).previews;
 	assert(
 		after[0].state === "offered" && after[1].state === "removed" && after[2].state === "offered",

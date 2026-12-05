@@ -27,7 +27,7 @@ import {
 	type RoomsServerView,
 	type State,
 } from "./projection.ts";
-import { draftConv, forgetConv, getConv, nextStandingKey } from "./convs.ts";
+import { draftConv, type DraftKey, forgetConv, getConv, nextStandingKey } from "./convs.ts";
 import { markRead } from "./items.ts";
 
 /** How many notices the stack will hold. Past this the oldest is dropped so a
@@ -137,7 +137,7 @@ export function setDraft(
 	});
 }
 
-export function startDraftPreview(projection: PageProjection, key: string, id: number): DraftPreview | null {
+export function startDraftPreview(projection: PageProjection, key: DraftKey, id: number): DraftPreview | null {
 	const draft = draftFor(projection, key);
 	const preview = draft.previews.find((candidate) => candidate.id === id);
 	if (preview?.state !== "offered") return null;
@@ -151,7 +151,7 @@ export function startDraftPreview(projection: PageProjection, key: string, id: n
 
 export function settleDraftPreview(
 	projection: PageProjection,
-	key: string,
+	key: DraftKey,
 	id: number,
 	attempt: number,
 	outcome:
@@ -169,7 +169,7 @@ export function settleDraftPreview(
 	});
 }
 
-export function cancelDraftPreview(projection: PageProjection, key: string, id: number, attempt: number): void {
+export function cancelDraftPreview(projection: PageProjection, key: DraftKey, id: number, attempt: number): void {
 	const draft = draftFor(projection, key);
 	const preview = draft.previews.find((candidate) => candidate.id === id);
 	if (preview?.state !== "fetching" || preview.attempt !== attempt) return;
@@ -181,7 +181,7 @@ export function cancelDraftPreview(projection: PageProjection, key: string, id: 
 	});
 }
 
-export function removeDraftPreview(projection: PageProjection, key: string, id: number): void {
+export function removeDraftPreview(projection: PageProjection, key: DraftKey, id: number): void {
 	const draft = draftFor(projection, key);
 	const preview = draft.previews.find((candidate) => candidate.id === id);
 	if (preview == null || preview.state === "removed") return;
@@ -193,7 +193,7 @@ export function removeDraftPreview(projection: PageProjection, key: string, id: 
 	});
 }
 
-export function retryDraftPreview(projection: PageProjection, key: string, id: number): void {
+export function retryDraftPreview(projection: PageProjection, key: DraftKey, id: number): void {
 	const draft = draftFor(projection, key);
 	const preview = draft.previews.find((candidate) => candidate.id === id);
 	if (preview?.state !== "failed") return;
