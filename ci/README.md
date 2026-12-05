@@ -42,7 +42,8 @@ Draft pull requests get source checks and report `draft-checks`. Mark a pull
 request ready for review to run its selected checks, or return it to draft to
 free the product runners. The workflow also audits workflows and reviews
 dependencies on both routes.
-Changing a pull request's base starts a new validation run. Re-running a
+Closing a pull request starts a run that skips every job, so it only cancels
+the validation in flight. Changing a pull request's base starts a new validation run. Re-running a
 previous check uses its original revision and base and runs independently of
 current pull request validation. Phase evidence is named by attempt.
 
