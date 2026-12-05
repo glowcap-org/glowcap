@@ -111,7 +111,7 @@ pub(crate) async fn open_declared(
 	declared: &[(Transport, Ask)],
 ) -> Result<(), super::super::error::Error> {
 	for (transport, ask) in declared {
-		let Err(refusal) = up(shared, writer, *transport, ask.clone(), false).await else {
+		let Err(refusal) = up(shared, writer, *transport, ask.clone(), Intent::Declared).await else {
 			continue;
 		};
 		let mut error = super::super::error::Error::refused(format!(
@@ -138,7 +138,15 @@ pub(crate) async fn restore(shared: &Shared, writer: &Store) {
 		if shared.borrow().listeners.seats.held(intent.transport).is_some() {
 			continue;
 		}
-		if let Err(refusal) = up(shared, writer, intent.transport, Ask::from_intent(&intent), false).await {
+		if let Err(refusal) = up(
+			shared,
+			writer,
+			intent.transport,
+			Ask::from_intent(&intent),
+			Intent::Kept,
+		)
+		.await
+		{
 			shared.borrow().report(Notice::Trouble {
 				source: format!("could not restore the {} listener", intent.transport.name()),
 				reason: refusal.reason(),
@@ -147,11 +155,25 @@ pub(crate) async fn restore(shared: &Shared, writer: &Store) {
 	}
 }
 
+/// Where a listener's intent lives. A row is managed exactly when an intent
+/// is kept for it, so only a managed row's `down` forgets one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Intent {
+	/// The command line declared it and says it again next start, so
+	/// nothing is kept.
+	Declared,
+	/// The operations document already keeps it, and `restore` replays it.
+	Kept,
+	/// An operator asks for it now, and its intent is kept before the row
+	/// exists.
+	Keep,
+}
+
 /// Bring `transport` up. Order: the policy admits, the socket opens, the
 /// intent is persisted, the row exists, its partners are served, and the
 /// announced listener is selected again as the Host's location, because the
 /// binding moved the selection to the newest one.
-async fn up(shared: &Shared, writer: &Store, transport: Transport, ask: Ask, remember: bool) -> Result<u64, Refusal> {
+async fn up(shared: &Shared, writer: &Store, transport: Transport, ask: Ask, intent: Intent) -> Result<u64, Refusal> {
 	let host = {
 		let state = shared.borrow();
 		state.listeners.seats.admit(transport, &Env)?;
@@ -168,7 +190,10 @@ async fn up(shared: &Shared, writer: &Store, transport: Transport, ask: Ask, rem
 	let listener = Rc::new(listener);
 	let install = || {
 		let mut state = shared.borrow_mut();
-		let id = state.listeners.seats.brought_up(transport, locator, true);
+		let id = state
+			.listeners
+			.seats
+			.brought_up(transport, locator, intent != Intent::Declared);
 		accepting.send(Work::Task(Box::pin(admit(shared.clone(), listener.clone()))));
 		state.listeners.live.insert(
 			id,
@@ -178,7 +203,7 @@ async fn up(shared: &Shared, writer: &Store, transport: Transport, ask: Ask, rem
 		);
 		id
 	};
-	let id = if remember {
+	let id = if intent == Intent::Keep {
 		let result = writer
 			.change(
 				|current| {
@@ -402,7 +427,7 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 				let shared = shared.clone();
 				state.operations.later(&state, "up", move |writer| {
 					Box::pin(async move {
-						up(&shared, &writer, transport, ask, true).await?;
+						up(&shared, &writer, transport, ask, Intent::Keep).await?;
 						let state = shared.borrow();
 						let seat = state.listeners.seats.seat(transport, &Env);
 						Ok(listeners::row::<rooms_glowcap::Arguments>(&seat))
