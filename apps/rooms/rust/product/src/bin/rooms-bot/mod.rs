@@ -21,6 +21,7 @@ mod harness_sessions;
 mod home;
 mod identity;
 mod inbox;
+mod install;
 mod ledger;
 mod link;
 mod opens;
@@ -75,12 +76,23 @@ pub fn failure_line(error: &Error) -> Value {
 	rooms_services::session::control::Failure::new(class, retry, error).response()
 }
 
+pub struct Exit {
+	pub error: Error,
+	pub status: i32,
+}
+
+impl From<Error> for Exit {
+	fn from(error: Error) -> Self {
+		Self { error, status: 1 }
+	}
+}
+
 /// Run `rooms-bot control <json>`, or the bot's ACP adapter as
 /// `rooms-bot adapter <plug> [options]`.
-pub async fn run(args: Vec<String>) -> Result<(), Error> {
+pub async fn run(args: Vec<String>) -> Result<(), Exit> {
 	let body = match args.as_slice() {
 		[verb, body] if verb == "control" => body,
-		[verb, rest @ ..] if verb == "adapter" => return adapter::run(rest),
+		[verb, rest @ ..] if verb == "adapter" => return adapter::run(rest).map_err(Exit::from),
 		// A process test fills the stand-in's receipt window as another access
 		// would, through the window's own reservation.
 		#[cfg(feature = "test-support")]
@@ -88,13 +100,23 @@ pub async fn run(args: Vec<String>) -> Result<(), Error> {
 			let count = count.parse().map_err(|_| Error::Usage("crowd takes a count".into()))?;
 			return rooms::files::Files::open(std::path::Path::new(directory))
 				.crowd(count)
-				.map_err(Error::Rooms);
+				.map_err(Error::Rooms)
+				.map_err(Exit::from);
 		}
-		_ => return Err(Error::Usage("use glowcap apps rooms bot for Rooms bot commands".into())),
+		_ => return Err(Error::Usage("use glowcap apps rooms bot for Rooms bot commands".into()).into()),
 	};
 	let request = Request::parse(body)?;
+	if request.verb == "serve" {
+		let mode = serve::Mode::read(&request)?;
+		return serve::run(&request, mode)
+			.await
+			.map_err(|error| mode.failure(&request.state, error));
+	}
+	control(&request).await.map_err(Exit::from)
+}
+
+async fn control(request: &Request) -> Result<(), Error> {
 	match request.verb.as_str() {
-		"serve" => serve::run(&request).await,
 		"status" => {
 			request.only(&[])?;
 			println!("{}", status::report(&request.state, true)?);
@@ -104,8 +126,12 @@ pub async fn run(args: Vec<String>) -> Result<(), Error> {
 			request.only(&[])?;
 			status::ready(&status::report(&request.state, false)?)
 		}
+		"install" | "uninstall" => {
+			println!("{}", install::run(request)?);
+			Ok(())
+		}
 		other => match act::Verb::named(other) {
-			Some(verb) => act::run(verb, &request).await,
+			Some(verb) => act::run(verb, request).await,
 			None => Err(Error::Usage(format!("unknown bot command {other:?}"))),
 		},
 	}

@@ -52,10 +52,16 @@ pub const commands = [_]types.Command{
         setting("glowcap", "GLOWCAP", "Path of the glowcap program the agent runs, when this one was not installed as a package"),
         setting("conversation-limit", "CONVERSATION_LIMIT", "Messages in one conversation the bot answers in an hour (60 unless set)"),
         setting("instructions", "INSTRUCTIONS", "A text file of up to 16,384 bytes of your own instructions for the agent, read for every reply"),
+        .{ .long = "login-service", .help = "Use the saved bot settings for a login service. Takes only --dir and ignores Rooms bot setting variables" },
         .{ .long = "no-instructions", .help = "Drop the stored instructions file" },
     }, .run = run("serve") },
     .{ .name = "status", .short_help = "Show whether the bot is running and what it last did", .flags = &.{dir}, .run = run("status") },
     .{ .name = "ready", .short_help = "Exit 0 only while a serve holds the bot directory, its access is active, its session answers, and its agent is not refused its sign-in, for a container health check", .flags = &.{dir}, .run = run("ready") },
+    .{ .name = "install", .short_help = "Write a login service for a configured bot and print its start and stop commands", .flags = &.{
+        dir,
+        value("path", "Executable search path for the service, using absolute directories (defaults to this command's PATH)"),
+    }, .run = run("install") },
+    .{ .name = "uninstall", .short_help = "Remove the generated login service file after stopping the service", .flags = &.{dir}, .run = run("uninstall") },
     .{ .name = "say", .short_help = "During a turn, post a message as the bot in its conversation, another, or directly to a member", .flags = &.{
         text,
         conversation,
