@@ -46,6 +46,13 @@ fn expectRefusal(gpa: std.mem.Allocator, io: Io, source: []const u8, prefix: []c
     try std.testing.expect(std.mem.endsWith(u8, said, "Existing installations were not replaced"));
 }
 
+test "an install failure with no named cause names the path it stopped at" {
+    var buf: [1024]u8 = undefined;
+    const link = "/home/u/.local/bin/glowcap";
+    const said = product.describeFailure(&buf, error.AccessDenied, link);
+    try std.testing.expectEqualStrings("install stopped at /home/u/.local/bin/glowcap: AccessDenied. Existing installations were not replaced", said);
+}
+
 test "install refusals name their path and one next action" {
     const gpa = std.testing.allocator;
     var runtime: Runtime = undefined;

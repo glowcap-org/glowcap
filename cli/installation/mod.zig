@@ -55,7 +55,9 @@ pub fn describeFailure(buf: []u8, err: anyerror, path: []const u8) []const u8 {
         error.InvalidProductPermissions => log.renderBounded(buf, "a file in the product at {s} has an executable bit its manifest does not record. Extract or build the product again, then install again" ++ kept, .{path}),
         error.ProductChecksumMismatch, error.InvalidProductMember => log.renderBounded(buf, "a file in the product at {s} does not match its manifest. Extract or build the product again, then install again" ++ kept, .{path}),
         error.InstalledGenerationChanged => log.renderBounded(buf, "the installed version at {s} no longer matches its manifest. Remove {s}, then install again" ++ kept, .{ path, path }),
-        else => log.renderBounded(buf, "installation from {s} failed: {s}" ++ kept, .{ path, @errorName(err) }),
+        // `path` is the product, the selected link, or an installed version,
+        // so the sentence names it without calling it any one of them.
+        else => log.renderBounded(buf, "install stopped at {s}: {s}" ++ kept, .{ path, @errorName(err) }),
     };
 }
 
