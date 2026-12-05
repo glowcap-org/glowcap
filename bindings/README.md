@@ -46,6 +46,7 @@ version Goblins speaks, and `glowcap-next`, glowcap's own newer version.
 | `send(ref, verb, args)` | Call a capability and return a promise for its answer. |
 | `tell(ref, verb, args)` | Send without asking for an answer. |
 | `host.spawn`, `host.send`, `host.tell` | Run actors on the Host with no session. A send goes to the target's actual home, local or far. Racket calls them `host-spawn`, `host-send`, and `host-tell`. |
+| `host.enliven(sturdyref)`, `host.fetchAt(locator, name)` | Reach a capability through the Host with no session named: it selects an open session or dials. While the peer's handshake is in flight the call refuses with would-block, and a retry succeeds once it settles. Python and Rust call them `host.enliven` and `host.fetch_at`, and Racket calls them `host-enliven` and `host-fetch-at`. |
 | `serve()` | Keep handling inbound calls until the session closes. |
 | `breakFarPromises(message)` | Break every promise still waiting on the partner and keep the session open. A driver-owned session refuses it. Racket calls `break-far-vows!` on the session's vat (`session-vat`). |
 | `partnerAbort()` | Read the `op:abort` the partner sent, or none. It stays readable after the session closes. Python and Rust call it `partner_abort`, and Racket calls it `session-partner-abort`. |

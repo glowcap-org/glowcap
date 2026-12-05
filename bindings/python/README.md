@@ -106,6 +106,10 @@ the answer, and `host.tell(ref, verb, args)` queues a notification. Inside a
 behavior these calls join its turn. A told async behavior runs to completion,
 and its failure reaches `host.take_failures()`.
 
+`await host.enliven(sturdyref)` and `await host.fetch_at(locator, name)` reach a capability without
+naming a session. While the peer's handshake is in flight they raise a `GlowcapError` whose `code`
+is `WOULD_BLOCK`, and a retry succeeds once it settles.
+
 `host.retain(ref)` returns an independent reference occurrence. Releasing the
 source wrapper leaves it usable. `await session.resolve(ref)` returns an owned
 reference for a live object without wire traffic, or waits for a promise's settled
