@@ -71,7 +71,7 @@ impl Server {
 // to the binding-internal iroh dial here, and [`listen`]/[`Server`] host.
 // The byte-fed pump remains for a redeem on a Host that already owns
 // externally supplied channels:
-// `Session::establish_dialed_locator` carries the session over the iroh
+// `DialOrigin::dial_channel` carries the session over the iroh
 // byte-stream bridge ([`Stream`]) exactly as over a `TcpStream`; only the
 // dialed locator differs (`iroh` + endpoint id, never `tcp` + host:port). The
 // default listener uses the generic driver resident and accepted-session

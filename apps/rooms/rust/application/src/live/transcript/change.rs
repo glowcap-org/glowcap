@@ -94,6 +94,9 @@ impl Transcript {
 		let mut need = Need::default();
 		match change {
 			Change::Title(title) => plain::check(title, MAX_TITLE_BYTES)?,
+			Change::Progress(Progress::Working | Progress::Waiting) if self.head.progress == Progress::Idle => {
+				return Err(Refusal::Idle);
+			}
 			Change::Progress(_) | Change::Within(_) => {}
 			Change::Stop(stop) => {
 				if let Some(refusal) = self.head.progress.unstoppable()

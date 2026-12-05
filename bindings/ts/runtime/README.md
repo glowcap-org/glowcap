@@ -63,6 +63,10 @@ the answer, and `host.tell(ref, verb, args)` queues a notification. Inside a beh
 join its turn. A told async behavior runs to completion, and its failure reaches
 `host.takeFailures()`.
 
+`host.enliven(sturdyref)` and `host.fetchAt(locator, name)` reach a capability without naming a
+session. They reject with a `GlowcapError` whose `code` is
+`WOULD_BLOCK` (from `@glowcap/abi`), committing nothing, while another plan's staged dial serves the same peer or a session reaching the peer is still handshaking, finishing, or cancelling. A retry succeeds once that dial settles or that session opens or ends.
+
 `session.breakFarPromises(message)` breaks every promise still waiting on the partner and keeps
 the session open. A session the driver loop owns refuses it. `session.partnerAbort()` returns the
 `op:abort` the partner sent before ending the session, or `null`, and stays readable after close.

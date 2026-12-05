@@ -175,6 +175,9 @@ reference, `host-send` waits for the answer, and `host-tell` queues a
 notification. `host-send-promise` returns the vow without waiting, and
 `host-await` waits for it.
 
+`host-enliven` and `host-fetch-at` reach a capability without naming a session. They raise an
+`exn:fail:glowcap` whose code is `WOULD-BLOCK`, committing nothing, while another plan's staged dial serves the same peer or a session reaching the peer is still handshaking, finishing, or cancelling. A retry succeeds once that dial settles or that session opens or ends.
+
 Inside a behavior, `host-spawn`, `host-tell`, and
 `host-send-promise` join its turn. `host-send` and `host-await` wait for an
 answer, so a behavior's call to either is refused before it queues anything.
