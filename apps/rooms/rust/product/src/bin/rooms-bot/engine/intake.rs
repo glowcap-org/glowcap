@@ -230,7 +230,10 @@ fn hold(
 ) -> Result<Option<Wanted>, Error> {
 	while let Some(unheld) = lanes.oldest_unheld() {
 		let trigger = unheld.trigger;
-		let files = saved.remove(&trigger.seq);
+		let seq = trigger.seq;
+		// A line's saved files stay saved until it leaves its lane, so an
+		// error before then leaves them for the retry to tell.
+		let files = saved.get(&trigger.seq).map(Vec::as_slice);
 		ledger.durable(store)?;
 		let conversation = unheld.conversation;
 		match gate.decide(store, &conversation, &trigger, ledger.cursor_seq())? {
@@ -238,9 +241,9 @@ fn hold(
 				// A line that waits behind the working turn keeps its place, so
 				// what its sender says after it is never heard before it.
 				if unheld.newest.is_none() {
-					let told = (&trigger, files.as_deref());
-					match steers.tell(ledger, store, &conversation, told)? {
+					match steers.tell(ledger, store, &conversation, (&trigger, files))? {
 						Told::Yes => {
+							saved.remove(&trigger.seq);
 							lanes.resolved(&conversation);
 							continue;
 						}
@@ -288,6 +291,7 @@ fn hold(
 				lanes.resolved(&conversation);
 			}
 		}
+		saved.remove(&seq);
 	}
 	Ok(None)
 }

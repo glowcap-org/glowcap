@@ -220,11 +220,8 @@ fn a_line_that_cannot_join_the_working_turn_takes_a_turn_of_its_own() {
 	assert_eq!(at.ledger.open().len(), 2, "someone else");
 }
 
-/// A line with files waits for them to be saved, and steers once they are.
-#[test]
-fn a_line_with_files_steers_once_its_files_are_saved() {
-	let mut at = working("bot-intake-files");
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+/// Queue line 2, from the asker of the working turn, with one file.
+fn queue_filed(lanes: &mut Lanes, room: &ConversationId) {
 	let mut filed = said(2, Some("ann"), "@bot this one");
 	filed.trigger.files = vec![crate::bot::rooms::Attachment {
 		token: "t".into(),
@@ -235,24 +232,64 @@ fn a_line_with_files_steers_once_its_files_are_saved() {
 		width: 0,
 		height: 0,
 	}];
-	at.lanes.queue(&at.room, filed);
-	let mut hold_with = |saved: &mut Saved| {
-		hold(
-			&mut at.lanes,
-			&mut at.ledger,
-			&at.store,
-			&mut Gate::new(1000),
-			&at.steers,
-			(&mut Vec::new(), saved),
-		)
-		.unwrap()
-	};
+	lanes.queue(room, filed);
+}
+
+/// Hold `lanes` with the files `saved` holds.
+fn hold_saved(
+	(lanes, ledger, store, steers): (&mut Lanes, &mut Ledger, &Store, &Steers),
+	saved: &mut Saved,
+) -> Result<Option<Wanted>, Error> {
+	hold(
+		lanes,
+		ledger,
+		store,
+		&mut Gate::new(1000),
+		steers,
+		(&mut Vec::new(), saved),
+	)
+}
+
+/// A line with files waits for them to be saved, and steers once they are.
+#[test]
+fn a_line_with_files_steers_once_its_files_are_saved() {
+	let mut at = working("bot-intake-files");
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	queue_filed(&mut at.lanes, &at.room);
+	let mut hold_with =
+		|saved: &mut Saved| hold_saved((&mut at.lanes, &mut at.ledger, &at.store, &at.steers), saved).unwrap();
 	let wanted = hold_with(&mut Saved::new()).expect("the line wants its files saved");
 	assert_eq!((wanted.turn, wanted.trigger.seq), (at.id, Seq(2)));
 	let mut saved = Saved::from([(Seq(2), vec![Fetched::Saved("inbox/1/1-a".into())])]);
 	assert!(hold_with(&mut saved).is_none());
 	assert!(saved.is_empty(), "the told line's files are taken");
 	assert!(heard.try_recv().is_ok(), "the run was not told the line");
+	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
+}
+
+/// A line whose files are saved keeps them through an error before it is
+/// told, so the retry tells the saved copies and fetches nothing again.
+#[test]
+fn a_line_keeps_its_saved_files_through_an_error_before_it_is_told() {
+	let mut at = working("bot-intake-files-retry");
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let root = at.store.root().to_owned();
+	queue_filed(&mut at.lanes, &at.room);
+	let mut hold_with = |saved: &mut Saved| hold_saved((&mut at.lanes, &mut at.ledger, &at.store, &at.steers), saved);
+	assert!(hold_with(&mut Saved::new()).unwrap().is_some());
+	let mut saved = Saved::from([(Seq(2), vec![Fetched::Saved("inbox/1/1-a".into())])]);
+	// A file where the hourly records go fails the decision.
+	let (records, aside) = (root.join("availability"), root.join("availability-aside"));
+	std::fs::rename(&records, &aside).unwrap();
+	std::fs::write(&records, "").unwrap();
+	assert!(hold_with(&mut saved).is_err());
+	assert_eq!(saved.len(), 1, "the files went with the error");
+	std::fs::remove_file(&records).unwrap();
+	std::fs::rename(&aside, &records).unwrap();
+	assert!(hold_with(&mut saved).unwrap().is_none(), "the files were fetched again");
+	assert!(saved.is_empty(), "the told line's files are taken");
+	let told = heard.try_recv().unwrap();
+	assert!(told.contains("inbox/1/1-a"), "{told}");
 	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
 }
 
