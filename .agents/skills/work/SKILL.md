@@ -158,6 +158,10 @@ reuse, build leases, deadlines, and failure diagnosis. A scaffolding-only edit
 uses `source-check`, plus `infrastructure-check` when executable workflow
 behavior changes, and skips the product gate.
 
+`zig build test` never compiles wasm32. Add `zig build wasm-host`, which builds the
+core and Host for wasm32 without a browser, when a `src/` type or signature
+changed.
+
 Invoke builds through the worktree's environment front:
 
 ```sh
