@@ -2,10 +2,7 @@
 //! The directory identity captured here is checked again before every retry.
 use super::{Checkpoint, fields::*, model::*};
 use crate::room::policy::RoomPolicy;
-use alloc::{
-	string::{String, ToString},
-	vec::Vec,
-};
+use alloc::{string::String, vec::Vec};
 use serde::Serialize;
 mod direct;
 mod sharing;
