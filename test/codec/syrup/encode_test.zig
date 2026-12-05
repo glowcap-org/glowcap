@@ -313,6 +313,10 @@ test "v1.0 listen emits the Goblins boolean and accepts the legacy omitted false
     const legacy = protocol_oracle.fixtureByName("op_listen_promise_target.bin").?;
     const decoded = try syrup.decodeBodyForProfile(.v1_0, .{ .bytes = legacy.bytes(), .shape = .byte });
     try std.testing.expectEqual(model.ListenMode.settling_only, decoded.listen.mode);
+
+    const export_target = protocol_oracle.fixtureByName("op_listen_export_target.bin").?;
+    const export_decoded = try syrup.decodeBodyForProfile(.v1_0, .{ .bytes = export_target.bytes(), .shape = .byte });
+    try std.testing.expectEqual(model.ListenMode.settling_only, export_decoded.listen.mode);
 }
 
 test "op:index preserves an arbitrary-precision Integer" {

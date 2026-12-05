@@ -19,6 +19,7 @@ const appendTraceLine = @import("trace.zig").appendLine;
 const scenario_support = @import("support.zig");
 
 pub const agreement = @import("agreement.zig");
+pub const support = scenario_support;
 pub const handoff = @import("handoff.zig");
 
 pub fn runStage0Abort(allocator: std.mem.Allocator) ![]u8 {
@@ -149,7 +150,7 @@ pub fn runDrivenDeliverResolve(allocator: std.mem.Allocator, codec: model.CodecI
     }
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try scenario_support.expectAgreement(&pair.p1, &pair.p2, .open);
     return out.toOwnedSlice(allocator);
 }
 
@@ -209,7 +210,7 @@ pub fn runDrivenListenResolve(allocator: std.mem.Allocator, codec: model.CodecId
     }
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try scenario_support.expectAgreement(&pair.p1, &pair.p2, .open);
     return out.toOwnedSlice(allocator);
 }
 
@@ -280,7 +281,7 @@ pub fn runHandshakeThenBootstrapFetch(allocator: std.mem.Allocator, codec: model
     }
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try scenario_support.expectAgreement(&pair.p1, &pair.p2, .open);
     return out.toOwnedSlice(allocator);
 }
 
@@ -351,7 +352,7 @@ pub fn runDrivenProjections(allocator: std.mem.Allocator, codec: model.CodecId) 
     }
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try scenario_support.expectAgreement(&pair.p1, &pair.p2, .open);
     return out.toOwnedSlice(allocator);
 }
 
@@ -402,7 +403,7 @@ pub fn runDrivenGcPair(allocator: std.mem.Allocator, codec: model.CodecId) ![]u8
 
     try out.appendSlice(allocator, "\n");
 
-    try scenario_support.expectAgreement(&pair.p1, &pair.p2);
+    try scenario_support.expectAgreement(&pair.p1, &pair.p2, .open);
     return out.toOwnedSlice(allocator);
 }
 
