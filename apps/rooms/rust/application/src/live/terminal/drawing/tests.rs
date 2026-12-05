@@ -178,3 +178,22 @@ fn a_wire_checkpoint_keeps_only_the_active_escape() {
 	assert_eq!(dropped, cut_sequence("\x1b[42; !"));
 	assert_eq!(lines(&dropped)[0].runs, vec![plain("output")]);
 }
+
+#[test]
+fn a_trim_keeps_a_full_screen_program_on_its_screen() {
+	let prefix = b"history\r\n\x1b[?1049h\x1b[?25l\x1b[1m";
+	let mut bytes = prefix.to_vec();
+	bytes.extend_from_slice(b"frame");
+	let mut terminal = written(&bytes);
+	terminal.apply(Change::Trim(prefix.len() as u32)).unwrap();
+	let drawn = lines(&terminal);
+	assert_eq!(drawn.len(), 1, "the alternate screen has no history");
+	assert_eq!(drawn[0].runs[0].text, "frame");
+	assert_eq!(drawn[0].runs[0].marks, vec![Mark::Bold]);
+	let restored: Terminal = serde_json::from_str(&serde_json::to_string(&terminal).unwrap()).unwrap();
+	assert_eq!(restored, terminal);
+	let mut held = serde_json::to_value(&terminal).unwrap();
+	held["modes"]["style"]["marks"] = 255.into();
+	let invalid: Terminal = serde_json::from_value(held).unwrap();
+	assert_eq!(invalid.check(), Err(super::super::Refusal::Prefix));
+}

@@ -3,7 +3,9 @@
 //! platform keeps every completion it has queued, so a test decides when a
 //! physical cancel or close is seen instead of inheriting the host's timing.
 //! Epoll and kqueue queue a cancel's completions before the cancel call
-//! returns, and io_uring may complete it later. The other verbs the external adapter calls forward unchanged.
+//! returns, and io_uring may complete it later. `refuse_close` refuses one
+//! close submission. The other verbs the external adapter calls forward
+//! unchanged.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -24,6 +26,8 @@ pub const HeldPlatform = struct {
     inner: Inner,
     /// Deliver nothing until cleared.
     held: bool = false,
+    /// Refuse the next `submitClose` once, committing nothing.
+    refuse_close: bool = false,
 
     pub fn init(allocator: std.mem.Allocator) !HeldPlatform {
         return .{ .inner = try Inner.init(allocator, 64, 16, 256) };
@@ -57,6 +61,10 @@ pub const HeldPlatform = struct {
     }
 
     pub fn submitClose(self: *HeldPlatform, user_data: u64, fd: Fd) !void {
+        if (self.refuse_close) {
+            self.refuse_close = false;
+            return error.CloseRefused;
+        }
         return self.inner.submitClose(user_data, fd);
     }
 
@@ -94,6 +102,10 @@ pub const HeldPlatform = struct {
 
     pub fn submitSend(self: *HeldPlatform, user_data: u64, fd: Fd, bytes: []const u8) !void {
         return self.inner.submitSend(user_data, fd, bytes);
+    }
+
+    pub fn closeCompletesArmed(self: *const HeldPlatform, fd: Fd) bool {
+        return self.inner.closeCompletesArmed(fd);
     }
 
     pub fn closeFd(self: *HeldPlatform, fd: Fd) void {

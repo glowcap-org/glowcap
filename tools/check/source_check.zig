@@ -219,6 +219,7 @@ test {
     // not name declares its tests here, and `test_wiring.zig` holds this block
     // to the tree.
     inline for (checks) |module| _ = module;
+    _ = @import("source_check/bans/scope.zig");
     _ = @import("source_check/docs/adoption_table.zig");
     _ = @import("source_check/docs/anchors.zig");
     _ = @import("source_check/docs/kinds.zig");

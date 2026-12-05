@@ -140,6 +140,11 @@ pub fn ScriptedContract(comptime Self: type) type {
             return address;
         }
 
+        /// A scripted close completes nothing.
+        pub fn closeCompletesArmed(_: *const Self, _: Fd) bool {
+            return false;
+        }
+
         pub fn closeFd(self: *Self, fd: Fd) void {
             _ = self;
             _ = fd;
@@ -259,6 +264,11 @@ pub const FakeBackend = struct {
 
     pub fn deinit(self: *FakeBackend) void {
         self.* = .{ .pool_free = 0 };
+    }
+
+    /// A scripted close completes nothing.
+    pub fn closeCompletesArmed(_: *const @This(), _: Fd) bool {
+        return false;
     }
 
     pub fn closeFd(self: *@This(), fd: Fd) void {

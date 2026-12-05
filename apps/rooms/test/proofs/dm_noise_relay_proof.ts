@@ -58,7 +58,7 @@ async function sees(tab: Page, text: string, who: string): Promise<void> {
 
 const deadline = setTimeout(() => fail("Rooms noise-relay DM scenario exceeded 120 seconds"), 120_000);
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",

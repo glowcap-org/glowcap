@@ -45,13 +45,14 @@ pub fn isTransient(err: DialError) bool {
     };
 }
 
-/// Continuity core: policy plus dial-retry. Not a Session facade.
+/// How one dial attempt ended, as a `DialOutcomeObserver` hears it.
 pub const DialOutcome = enum {
     /// Dial succeeded. Caller owns a new session identity.
     ok,
     /// Transient fault. The open parks for the interval, then dials again.
     transient_retry,
-    /// Permanent DialError, never retried.
+    /// The dial ends without a retry: a permanent `DialError`, or a transient
+    /// fault when the handshake deadline leaves no room for another attempt.
     permanent,
     /// Attempt budget exhausted on transient faults.
     exhausted,

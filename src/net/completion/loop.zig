@@ -283,6 +283,9 @@ pub fn Loop(comptime Backend: type, comptime DialResolver: type) type {
         ) !Self {
             var backend_mut = backend;
             errdefer backend_mut.deinit();
+            // The intrusive links are `u32` with `conns.len` as their end, so
+            // `maxInt(u32)` slots still fit; see `Conn.next_link`.
+            if (options.max_conns > std.math.maxInt(u32)) return error.MaxConnsExceedsLinkWidth;
 
             // A loop only listens when asked to: a dialer-only loop must not
             // expose a socket that accepts strangers under its identity.
@@ -317,8 +320,6 @@ pub fn Loop(comptime Backend: type, comptime DialResolver: type) type {
             {
                 return error.FanInThrottleNeedsParkDeadline;
             }
-            // The intrusive links are `u32`; see `Conn.next_link`.
-            std.debug.assert(options.max_conns < std.math.maxInt(u32));
             if (options.reserved_dial_conns > options.max_conns)
                 return error.ReservedDialCapacityExceedsConnections;
             const conns = try allocator.alloc(Conn, options.max_conns);

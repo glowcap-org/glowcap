@@ -74,6 +74,7 @@ pub const HostRuntime = struct {
         pub const FlushIntent = runtime_actions.FlushIntent;
         pub const Mode = lifecycle.ExternalEffectMode;
         pub const applySettleMailbox = runtime_pump.applySettleMailbox;
+        pub const applySettleMailboxWith = runtime_pump.applySettleMailboxWith;
         pub const noteTerminalFailureChain = runtime_failures.noteTerminalFailureChain;
         pub const memory_retry_ms = runtime_actions.memory_retry_ms;
         pub const feedReadable = runtime_pump.feedReadable;

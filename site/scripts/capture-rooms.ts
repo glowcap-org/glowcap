@@ -182,13 +182,12 @@ const web = spawnWeb({
 	env: { GLOWCAP_ROOMS_STATE: state },
 	args: [
 		"--transport=tcp",
-		String(http),
 		"0",
 		"--capabilities=admin-listeners,diagnostics,operator,peering,irc",
 	],
 	stdout: "piped",
 	stderr: "piped",
-});
+}, http);
 let printed = "";
 for (const stream of [web.stdout, web.stderr]) {
 	(async () => {

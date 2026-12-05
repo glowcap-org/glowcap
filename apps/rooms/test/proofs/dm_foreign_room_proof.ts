@@ -43,7 +43,7 @@ const REPLY_TEXT = "got it bo, replying from mine";
 async function serveRooms(reaches?: number): Promise<{ http: number; room: number }> {
 	const front = spawnWeb({
 		env: reaches === undefined ? {} : { GLOWCAP_RELAY_TCP_PEERS: `127.0.0.1:${reaches}` },
-		args: ["--transport=tcp", "0", "0"],
+		args: ["--transport=tcp", "0"],
 		cwd: ROOT,
 		stdout: "piped",
 		stderr: "inherit",

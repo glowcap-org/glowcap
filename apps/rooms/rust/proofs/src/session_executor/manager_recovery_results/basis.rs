@@ -100,14 +100,14 @@ scenario!(
 	}
 );
 
-// The old generic request that carried a manager identity is no longer a
+// A generic operator request that carries a manager identity is not a
 // command: it is refused at admission and reaches no peer.
-scenario!(manager_recovery_refuses_the_old_operator_command, async {
-	let rig = Rig::open("manager-recovery-old-command", Spec::REMOTE).await;
+scenario!(manager_recovery_refuses_a_generic_operator_command, async {
+	let rig = Rig::open("manager-recovery-generic-command", Spec::REMOTE).await;
 	let operator = serde_json::to_string(&rig.operator.key).unwrap();
 	let base = rig.base().await;
 	let args = [
-		"old".into(),
+		"generic".into(),
 		base.into(),
 		"operator".into(),
 		operator.into(),
@@ -118,7 +118,7 @@ scenario!(manager_recovery_refuses_the_old_operator_command, async {
 	assert_eq!(
 		(rig.peers.seat_reads.get(), rig.peers.operator_calls.get()),
 		(0, 0),
-		"an old recovery reached a peer"
+		"a generic recovery reached a peer"
 	);
 	assert!(rig.room().await.control.is_none());
 	rig.close().await;

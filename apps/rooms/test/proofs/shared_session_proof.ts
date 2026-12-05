@@ -53,7 +53,7 @@ const foreignPort = nonEphemeralPort();
 const state = await Deno.makeTempDir({ prefix: "glowcap-managed-shared-page-" });
 const serverState = await Deno.makeTempDir({ prefix: "glowcap-managed-shared-server-" });
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	env: {
 		GLOWCAP_RELAY_TCP_PEERS: `127.0.0.1:${sessionPort},127.0.0.1:${foreignPort}`,

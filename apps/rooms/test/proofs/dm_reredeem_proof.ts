@@ -14,7 +14,6 @@
 // path keeps working on the reused connection.
 //
 // Run by `zig build check`, and alone as `zig build rooms-dm-reredeem`.
-//   deno run --allow-run --allow-ffi --allow-read --allow-net --allow-env apps/rooms/test/dm_reredeem_test.ts
 
 import { formatPeerUri, TRANSPORT_KEYED_RELAY } from "@glowcap/runtime";
 import * as tcp from "@glowcap/tcp";
