@@ -90,7 +90,15 @@ impl HostShared {
 			task.unadmitted
 				.retain(|retirement| !Rc::ptr_eq(&retirement.outcome, &outcome));
 		}
-		outcome.borrow_mut().take().expect("completed dial channel retirement")
+		// The Host's retirement join can consume the outcome first when a
+		// connector moved its `DialOrigin` into a task that outlives the dial.
+		// That caller learns only that the retirement is over.
+		outcome.borrow_mut().take().unwrap_or_else(|| {
+			Err(Error::with_detail(
+				sys::ERR_CLOSED,
+				"unadmitted dial retirement already settled".to_string(),
+			))
+		})
 	}
 
 	pub(crate) fn forget_dial_session(&self, attempt: (u64, usize)) {
