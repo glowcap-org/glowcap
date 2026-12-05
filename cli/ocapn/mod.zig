@@ -243,6 +243,7 @@ fn resolveSession(ctx: *Ctx, pos: []const []const u8, min_after_uri: usize) !str
 
 pub const ListenTarget = listen_target.ListenTarget;
 pub const listenTarget = listen_target.select;
+pub const listen_default_bind = listen_target.default_bind;
 
 pub fn cmdListen(ctx: *Ctx, parsed: *Parsed) !u8 {
     // An accept loop would starve the MCP stdio (or REPL prompt) loop, so the

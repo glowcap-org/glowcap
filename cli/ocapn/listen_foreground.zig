@@ -24,7 +24,6 @@ const model = glowcap.ocapn.model;
 const FailureChain = glowcap.foundation.FailureChain;
 
 pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
-    const bind = parsed.flagString("bind") orelse "127.0.0.1:0";
     const publish_name = parsed.flagString("publish");
     const once = parsed.flagBool("once");
     if (publish_name) |name| {
@@ -35,7 +34,7 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     var relay: ?relay_runtime.Provider = null;
     const target = listen_target.select(
         ctx,
-        bind,
+        parsed.flagString("bind"),
         parsed.flagString("rendezvous"),
         parsed.flagString("rendezvous-relay"),
         &relay,

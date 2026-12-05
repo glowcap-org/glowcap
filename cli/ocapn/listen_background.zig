@@ -166,7 +166,6 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         ctx.logErr("a listener is already running (see `info`). `close` it first", .{});
         return exit_codes.usage;
     }
-    const bind = parsed.flagString("bind") orelse "127.0.0.1:0";
     const publish_name = parsed.flagString("publish");
     const once = parsed.flagBool("once");
     if (publish_name) |name| {
@@ -191,7 +190,7 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
     };
     const target = ocapn.listenTarget(
         ctx,
-        bind,
+        parsed.flagString("bind"),
         parsed.flagString("rendezvous"),
         parsed.flagString("rendezvous-relay"),
         &handle.relay,

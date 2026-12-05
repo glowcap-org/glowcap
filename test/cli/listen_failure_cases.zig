@@ -139,6 +139,50 @@ fn leaveBeforeDial(args: *ListenArgs) !void {
     return error.ClientSetupFailed;
 }
 
+/// Run a listen that must refuse as usage before it binds, on the argv front
+/// (on a task, since a listener that does bind waits for partners) and on
+/// the background front, and expect `said` on stderr each time.
+fn expectRefusedBeforeBind(flags: []const [2][]const u8, said: []const u8) !void {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+
+    cli.signals.resetForTest();
+    defer cli.signals.resetForTest();
+
+    for ([_]cli.ctx.Front{ .argv, .mcp }) |front| {
+        var host_capture: std.ArrayList(u8) = .empty;
+        defer host_capture.deinit(gpa);
+        var host = makeCtx(io, gpa, &runtime.environ, 33);
+        defer host.deinit();
+        host.sink = .{ .buffer = &host_capture };
+        host.front = front;
+
+        var listen_parsed = cli.cmd_types.Parsed{ .gpa = gpa };
+        defer listen_parsed.deinit();
+        for (flags) |flag| try listen_parsed.setString(flag[0], flag[1]);
+
+        cli.log.test_capture.reset();
+        var refused = RefusedListen{ .args = .{ .ctx = &host, .parsed = &listen_parsed } };
+        var host_future = try io.concurrent(RefusedListen.run, .{&refused});
+        defer listen_fixture.stopAndJoin(&host_future, io);
+
+        const deadline = wait.deadlineAfter(io, wait.default_deadline_ms);
+        while (!refused.done.load(.acquire)) {
+            try std.testing.expect(host.publishedLocator() == null);
+            if (wait.expired(io, deadline)) return error.WaitTimedOut;
+            try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(2), .real);
+        }
+        try std.testing.expectEqual(cli.exit_codes.usage, try host_future.await(io));
+        try std.testing.expect(host.background_listener == null);
+        try std.testing.expect(host.publishedLocator() == null);
+        try std.testing.expect(std.mem.find(u8, host_capture.items, "locator") == null);
+        try std.testing.expect(std.mem.find(u8, cli.log.test_capture.captured(), said) != null);
+    }
+}
+
 const RefusedListen = struct {
     args: ListenArgs,
     done: std.atomic.Value(bool) = .init(false),
@@ -149,42 +193,24 @@ const RefusedListen = struct {
     }
 };
 
-test "an unknown --publish name is refused before the foreground listener binds" {
-    // The background front already refuses it before binding. The argv front
-    // used to bind, print a locator, and refuse only when a partner arrived.
-    const gpa = std.testing.allocator;
-    var runtime: Runtime = undefined;
-    runtime.init(gpa);
-    defer runtime.deinit();
-    const io = runtime.io();
+test "an unknown --publish name is refused before either listener binds" {
+    // The argv front used to bind, print a locator, and refuse only when a
+    // partner arrived.
+    try expectRefusedBeforeBind(&.{
+        .{ "publish", "greter" },
+        .{ "bind", "127.0.0.1:0" },
+    }, "unknown --publish greter (want greeter or echo)");
+}
 
-    cli.signals.resetForTest();
-    defer cli.signals.resetForTest();
-
-    var host_capture: std.ArrayList(u8) = .empty;
-    defer host_capture.deinit(gpa);
-    var host = makeCtx(io, gpa, &runtime.environ, 33);
-    defer host.deinit();
-    host.sink = .{ .buffer = &host_capture };
-
-    var listen_parsed = cli.cmd_types.Parsed{ .gpa = gpa };
-    defer listen_parsed.deinit();
-    try listen_parsed.setString("publish", "greter");
-    try listen_parsed.setString("bind", "127.0.0.1:0");
-
-    cli.log.test_capture.reset();
-    var refused = RefusedListen{ .args = .{ .ctx = &host, .parsed = &listen_parsed } };
-    var host_future = try io.concurrent(RefusedListen.run, .{&refused});
-    defer listen_fixture.stopAndJoin(&host_future, io);
-
-    const deadline = wait.deadlineAfter(io, wait.default_deadline_ms);
-    while (!refused.done.load(.acquire)) {
-        try std.testing.expect(host.publishedLocator() == null);
-        if (wait.expired(io, deadline)) return error.WaitTimedOut;
-        try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(2), .real);
-    }
-    try std.testing.expectEqual(cli.exit_codes.usage, try host_future.await(io));
-    try std.testing.expect(host.publishedLocator() == null);
-    try std.testing.expect(std.mem.find(u8, host_capture.items, "locator") == null);
-    try std.testing.expect(std.mem.find(u8, cli.log.test_capture.captured(), "unknown --publish greter (want greeter or echo)") != null);
+test "listen refuses --bind with --rendezvous, and --rendezvous-relay alone" {
+    // Each pair used to drop one flag in silence: a relay listener ignored
+    // --bind, and a TCP listener ignored --rendezvous-relay.
+    try expectRefusedBeforeBind(&.{
+        .{ "bind", "0.0.0.0:9000" },
+        .{ "rendezvous", "ws://127.0.0.1:1/register" },
+        .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" },
+    }, "--bind and --rendezvous");
+    try expectRefusedBeforeBind(&.{
+        .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" },
+    }, "--rendezvous-relay needs --rendezvous");
 }
