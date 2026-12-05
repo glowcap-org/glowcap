@@ -293,7 +293,9 @@ eval "$(glowcap completion bash)"   # or zsh | fish
 ```
 
 A script picks its identity with `GLOWCAP_STATE`, `GLOWCAP_IDENTITY`, or
-`--identity`, and should pass `--json` on every verb. `ocapn info` prints the
+`--identity`, and should pass `--json` on every `ocapn` verb and on `version`.
+`help`, `completion`, and `griddle` have one output shape and no identity, so
+they refuse `--json`, `--plain`, and `--identity`. `ocapn info` prints the
 session summary: `front` (`argv`, `repl`, or `mcp`), the state path, and the
 partner's `abort_kind` and `abort` reason when one was retained.
 

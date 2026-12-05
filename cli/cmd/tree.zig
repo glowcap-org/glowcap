@@ -22,11 +22,16 @@ const Parsed = types.Parsed;
 
 const build_options = @import("build_options");
 
+const json_flag: Flag = .{ .long = "json", .help = "Emit JSON on stdout", .persistent = true };
+const plain_flag: Flag = .{ .long = "plain", .help = "Emit human text on stdout (default)", .persistent = true };
 const root_flags = [_]Flag{
-    .{ .long = "json", .help = "Emit JSON on stdout", .persistent = true },
-    .{ .long = "plain", .help = "Emit human text on stdout (default)", .persistent = true },
+    json_flag,
+    plain_flag,
     .{ .long = "identity", .help = "Path to CapTP identity seed", .kind = .string_flag, .persistent = true },
 };
+/// `version` can say itself in JSON but has no identity, so it starts its
+/// own scope with the output flags alone.
+const version_flags = [_]Flag{ json_flag, plain_flag };
 
 /// CapTP leaves: projection of `registry.commands` (sole verb table).
 const ocapn_children = blk: {
@@ -102,12 +107,16 @@ fn runIdentity(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
 fn runVersion(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
     _ = parsed;
     var buf: [256]u8 = undefined;
-    const msg = try std.mem.print(&buf, "glowcap {d}.{d}.{d}\ncaptp-profile {s}\n", .{
+    const version = .{
         build_options.version_major,
         build_options.version_minor,
         build_options.version_patch,
         build_options.captp_profile,
-    });
+    };
+    const msg = switch (ctx.json) {
+        .human => try std.mem.print(&buf, "glowcap {d}.{d}.{d}\ncaptp-profile {s}\n", version),
+        .json => try std.mem.print(&buf, "{{\"ok\":true,\"version\":\"{d}.{d}.{d}\",\"captp_profile\":\"{s}\"}}\n", version),
+    };
     try argv.writeStdout(ctx.io, msg);
     return exit_codes.ok;
 }
@@ -175,6 +184,7 @@ const root_children = [_]Command{
     .{
         .name = "completion",
         .short_help = "Print shell completion script",
+        .inherit_flags = false,
         .positionals = &[_]Positional{.{ .name = "shell", .help = "bash | zsh | fish" }},
         .run = runCompletion,
     },
@@ -182,11 +192,14 @@ const root_children = [_]Command{
         .name = "version",
         .short_help = "Print glowcap version",
         .aliases = &[_][]const u8{ "--version", "-V" },
+        .inherit_flags = false,
+        .flags = &version_flags,
         .run = runVersion,
     },
     .{
         .name = "help",
         .short_help = "Help for a command (or root)",
+        .inherit_flags = false,
         .positionals = &[_]Positional{.{ .name = "topic", .help = "command path", .required = false, .variadic = true }},
         .run = runHelp,
     },
