@@ -122,6 +122,7 @@ Releases before 0.1.7 are in the
 - A Rooms bot turn a reader stopped stays stopped when the bot restarts before its agent has ended, instead of running the agent again.
 - A Rooms bot's answer posts as soon as its agent ends, without waiting for the turn's transcript to catch up. The transcript's last steps follow the answer, and it closes complete and in order.
 - A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
+- A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
 
 ## [0.1.9] - 2026-11-27
 

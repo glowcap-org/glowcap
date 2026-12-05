@@ -124,11 +124,21 @@ pub fn fetch_ends(ends: Instant) -> Instant {
 /// Where a fetch saves: how far the turn's inbox is already filled.
 #[derive(Clone, Copy)]
 struct Filled {
-	/// The files the turn's inbox already holds, so a name's index goes on
-	/// after them.
-	files: usize,
-	/// The bytes they hold.
+	/// The highest index a saved name in the turn's inbox holds, so a new
+	/// name's index goes on after it.
+	last: usize,
+	/// The bytes the saved files hold.
 	bytes: usize,
+}
+
+/// The index a name the bot gave starts with, `<n>-<name>`, or none for any
+/// other name.
+fn saved_index(name: &std::ffi::OsStr) -> Option<usize> {
+	let (index, rest) = name.to_str()?.split_once('-')?;
+	if rest.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+		return None;
+	}
+	index.parse().ok()
 }
 
 /// Save the attachments of `triggers`, one outcome per file in trigger order.
@@ -152,13 +162,13 @@ pub async fn fetch<R: Rooms>(
 		(workdir, turn),
 		triggers,
 		inbox,
-		(Filled { files: 0, bytes: 0 }, ends),
+		(Filled { last: 0, bytes: 0 }, ends),
 	)
 	.await
 }
 
-/// Save the attachments of `triggers` beside what the working turn's inbox
-/// already holds, which stays: the turn's harness may be reading it. The
+/// Save the attachments of `triggers` after the highest index the turn's
+/// inbox already holds, which stays: the turn's harness may be reading it. The
 /// turn's directory is made when it is not there, and a file the harness
 /// left at its path is refused, as [`fresh_inbox`] refuses it.
 pub async fn fetch_more<R: Rooms>(
@@ -174,7 +184,7 @@ pub async fn fetch_more<R: Rooms>(
 		.then(|| kept_inbox(workdir, turn));
 	let filled = match &inbox {
 		Some(Ok(filled)) => *filled,
-		_ => Filled { files: 0, bytes: 0 },
+		_ => Filled { last: 0, bytes: 0 },
 	};
 	let inbox = inbox.map(|made| made.map(|_| ()));
 	save((rooms, store), (workdir, turn), triggers, inbox, (filled, ends)).await
@@ -200,14 +210,20 @@ fn kept_inbox(workdir: &Path, turn: TurnId) -> Result<Filled, String> {
 		}
 		Err(error) => return Err(format!("the inbox directory could not be read: {error}")),
 	}
-	let mut filled = Filled { files: 0, bytes: 0 };
-	let held = std::fs::read_dir(&own).map_err(|error| format!("the inbox directory could not be read: {error}"))?;
+	let unread = |error: std::io::Error| format!("the inbox directory could not be read: {error}");
+	let mut filled = Filled { last: 0, bytes: 0 };
+	let held = std::fs::read_dir(&own).map_err(unread)?;
+	// What the harness wrote here is its own, and takes no index or share.
 	for entry in held {
-		let size = entry
-			.and_then(|entry| entry.metadata())
-			.map_err(|error| format!("the inbox directory could not be read: {error}"))?
-			.len();
-		filled.files += 1;
+		let entry = entry.map_err(unread)?;
+		if !entry.file_type().map_err(unread)?.is_file() {
+			continue;
+		}
+		let Some(index) = saved_index(&entry.file_name()) else {
+			continue;
+		};
+		let size = entry.metadata().map_err(unread)?.len();
+		filled.last = filled.last.max(index);
 		filled.bytes = filled.bytes.saturating_add(usize::try_from(size).unwrap_or(usize::MAX));
 	}
 	Ok(filled)
@@ -221,7 +237,7 @@ async fn save<R: Rooms>(
 	(filled, ends): (Filled, Instant),
 ) -> Vec<Vec<Fetched>> {
 	let mut total = filled.bytes;
-	let mut number = filled.files;
+	let mut number = filled.last;
 	let mut outcomes = Vec::new();
 	for trigger in triggers {
 		let mut row = Vec::new();
@@ -416,6 +432,80 @@ mod tests {
 		assert!(Instant::now() >= ends);
 		let calls = std::fs::read_to_string(session.join("calls.jsonl")).unwrap_or_default();
 		assert_eq!(calls.matches("fetch").count(), 1, "{calls}");
+	}
+
+	/// A session with the files `t-0` to `t-2`, a turn's working directory,
+	/// and a line carrying one picture named `image.png` for each file.
+	#[cfg(feature = "test-support")]
+	fn pictures(label: &str) -> (rooms_testing::scratch::Scratch, Store, [Trigger; 3]) {
+		use crate::bot::{
+			classify::Seq,
+			rooms::{Attachment, Cursor},
+		};
+		let scratch = rooms_testing::scratch::Scratch::create(label);
+		let files = scratch.join("session").join("files");
+		std::fs::create_dir_all(&files).unwrap();
+		std::fs::create_dir_all(scratch.join("work")).unwrap();
+		let store = Store::open(&scratch.join("bot")).unwrap();
+		let trigger = |index| {
+			std::fs::write(files.join(format!("t-{index}")), "x").unwrap();
+			Trigger {
+				thread: Default::default(),
+				opening_until: None,
+				scope: None,
+				seq: Seq(u64::try_from(index).unwrap() + 1),
+				event: Cursor::start(),
+				line: "l".into(),
+				said: None,
+				from: None,
+				text: String::new(),
+				files: vec![Attachment {
+					token: "t".into(),
+					index,
+					name: "image.png".into(),
+					mime: "image/png".into(),
+					size: 1,
+					width: 0,
+					height: 0,
+				}],
+			}
+		};
+		(scratch, store, [trigger(0), trigger(1), trigger(2)])
+	}
+
+	/// A saved file the harness removed leaves its index taken, so the next
+	/// file of the same name gets a name of its own.
+	#[cfg(feature = "test-support")]
+	#[tokio::test]
+	async fn a_later_file_numbers_after_the_highest_saved_index() {
+		use crate::bot::rooms::files::Files;
+		let (scratch, store, [first, second, third]) = pictures("bot-inbox-highest");
+		let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
+		let ends = Instant::now() + std::time::Duration::from_secs(30);
+		let at = (&rooms, &store);
+		let saved = fetch(at, &work, TurnId(1), &[first], ends).await;
+		assert_eq!(saved, [[Fetched::Saved("inbox/1/1-image.png".into())]]);
+		let saved = fetch_more(at, &work, TurnId(1), &[second], ends).await;
+		assert_eq!(saved, [[Fetched::Saved("inbox/1/2-image.png".into())]]);
+		std::fs::remove_file(work.join("inbox/1/1-image.png")).unwrap();
+		let saved = fetch_more(at, &work, TurnId(1), &[third], ends).await;
+		assert_eq!(saved, [[Fetched::Saved("inbox/1/3-image.png".into())]]);
+	}
+
+	/// A file the harness wrote in the turn's inbox counts toward no limit.
+	#[cfg(feature = "test-support")]
+	#[tokio::test]
+	async fn a_file_the_harness_left_takes_no_share_of_the_cap() {
+		use crate::bot::rooms::files::Files;
+		let (scratch, store, [first, second, _]) = pictures("bot-inbox-harness-file");
+		let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
+		let ends = Instant::now() + std::time::Duration::from_secs(30);
+		let at = (&rooms, &store);
+		fetch(at, &work, TurnId(1), &[first], ends).await;
+		let big = std::fs::File::create(work.join("inbox/1/big.bin")).unwrap();
+		big.set_len(TURN_CAP as u64).unwrap();
+		let saved = fetch_more(at, &work, TurnId(1), &[second], ends).await;
+		assert_eq!(saved, [[Fetched::Saved("inbox/1/2-image.png".into())]]);
 	}
 
 	#[test]
