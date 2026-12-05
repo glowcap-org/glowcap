@@ -1,4 +1,4 @@
-//! Native IndexedDB indices own lookup and ordering. Each mutation of records,
+//! The browser's IndexedDB indices own lookup and ordering. Each mutation of records,
 //! attachment positions, byte accounting and revision is one transaction.
 use super::{Database, Error, Operation};
 use rooms_application::archive::{Filter, Record, index::Page};
@@ -12,7 +12,7 @@ use write::{Put, put};
 pub(super) const RECORDS: &str = "archive-records";
 pub(super) const BLOBS: &str = "archive-blobs";
 pub(super) const META: &str = "archive-meta";
-pub(super) const MAX_SAFE: u64 = (1 << 53) - 1;
+pub(super) const MAX_SAFE: u64 = rooms_application::fields::MAX_SAFE_INTEGER;
 /// One serial executor for the shared archive worker. A cancelled caller leaves
 /// its transaction here. The next operation observes that outcome before acting.
 pub struct Archive {

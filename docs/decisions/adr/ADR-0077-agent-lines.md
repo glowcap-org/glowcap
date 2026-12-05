@@ -247,7 +247,8 @@ that does not apply.
 
 A control's calls reach the process as inputs on its attachment, and the
 process settles each one. A call to a control whose process has gone is
-refused with that cause.
+refused with that cause, and one the process leaves unsettled past
+`MAX_CALL_MS` is refused to its caller.
 
 Pausing the process's access refuses its shares until the access resumes.
 Revoking it withdraws them. When the process dies, the session closes its

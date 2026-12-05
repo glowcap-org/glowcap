@@ -11,6 +11,7 @@ import {
 	liveWaitingOnYou,
 } from "../../../../lib/text/live.ts";
 import { useMemo } from "react";
+import { sameName } from "../../../../lib/limits.ts";
 import { openRequest, parseTranscript, QUESTION, type Transcript } from "../../../../lib/live/transcript.ts";
 import type { Opened, Wanted } from "../../session/managed/following.ts";
 import { useConversationPosting } from "../../hooks.ts";
@@ -76,7 +77,7 @@ export function waitingSaid(waits: Waits | null, place: LivePlace | null): strin
 	if (!waits.question) return liveWaitingOnOperator;
 	if (
 		place?.room != null && place.seatAuthor != null &&
-		waits.askers.some((asker) => asker.toLowerCase() === place.reader.toLowerCase())
+		waits.askers.some((asker) => sameName(asker, place.reader))
 	) return liveWaitingOnOriginalAsker;
 	return waits.askers.length > 0 ? liveWaitingOnAskers(waits.askers) : liveProgressWords.waiting;
 }

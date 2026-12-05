@@ -6,6 +6,17 @@ use rooms_glowcap::client::access::{Issuance, Mutation};
 use rooms_runtime::Error as RuntimeError;
 use serde::Deserialize;
 
+/// An access label, held to the bytes the session process counts. The read is
+/// bounded by units first, which are never more than the bytes.
+fn access_label(label: js_sys::JsString) -> Result<String> {
+	let text = scalar(label, content::MAX_ACCESS_LABEL_BYTES)?;
+	if content::access_label_fits(&text) {
+		Ok(text)
+	} else {
+		Err(RuntimeError::invalid_by(crate::js_text::Refusal::TooLong))
+	}
+}
+
 /// Management powers are independent choices. Missing powers remain absent.
 /// Each ceiling is validated as a policy and checked by the held control.
 #[derive(Deserialize)]
@@ -159,7 +170,7 @@ impl RoomsManagedControl {
 			Ok((
 				scalar(expected, 20).and_then(|text| revision(&text))?,
 				issue_policy(permissions)?,
-				scalar(label, 120)?,
+				access_label(label)?,
 				Powers::read(powers)?,
 			))
 		})();
@@ -254,7 +265,7 @@ impl RoomsManagedControl {
 	}
 	#[wasm_bindgen(js_name = prepareLabel)]
 	pub fn prepare_label(&self, expected: js_sys::JsString, label: js_sys::JsString) -> js_sys::Promise {
-		let input = (|| Ok((revision(&scalar(expected, 20)?)?, scalar(label, 120)?)))();
+		let input = (|| Ok((revision(&scalar(expected, 20)?)?, access_label(label)?)))();
 		match input {
 			Ok((expected, label)) => self.prepare_edit(expected, Edit::Label(label)),
 			Err(error) => rejected(error),

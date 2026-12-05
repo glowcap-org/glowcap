@@ -77,7 +77,7 @@ interface Directory {
 async function directory(name: string, member: string, reaches: Directory[] = []): Promise<Directory> {
 	const front = spawnWeb({
 		env: reaches.length === 0 ? {} : { GLOWCAP_RELAY_TCP_PEERS: reaches.map((r) => r.address).join(",") },
-		args: ["--transport=tcp", "0", "0"],
+		args: ["--transport=tcp", "0"],
 		stdout: "piped",
 		stderr: "inherit",
 	});

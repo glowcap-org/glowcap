@@ -139,6 +139,9 @@ pub fn main(init: std.process.Init) !void {
     defer listener.deinit();
 
     var host_future = try io.concurrent(hostOnce, .{ io, listener, accept_budget_ms });
+    // The resident reports no signal that its pkarr record is visible at the
+    // n0 resolver, so this sleep is only a head start: the client's dial
+    // still retries a transient miss up to `discovery_max_attempts` times.
     try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(publish_settle_ms), .real);
     const client_result = callByIdOnly(io, allocator, &client_providers, server_id);
     if (client_result) |_| {} else |err| {

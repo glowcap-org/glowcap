@@ -1,4 +1,4 @@
-//! Native custody for private session bootstrap metadata. The directory lease
+//! The session process's filesystem custody of private session bootstrap metadata. The directory lease
 //! survives every persisted stage. Opening never imports retired grant documents.
 use super::{Directory, StorageError, atomic, read};
 use crate::HostPlatform;

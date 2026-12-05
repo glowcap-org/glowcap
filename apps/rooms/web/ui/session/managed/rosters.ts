@@ -7,6 +7,7 @@
 // while the page catches up and publishes it once the page has read the last
 // event that already happened.
 import { applyRoomPresence, type Presence, type RoomMemberState } from "../../../../lib/room/presence.ts";
+import { sameName } from "../../../../lib/limits.ts";
 import * as store from "../../store.ts";
 import type { PageProjection } from "../../store/projection.ts";
 
@@ -39,7 +40,7 @@ export class ActivityRosters {
 		const wasOffline = presence.kind === "join" && (
 			knownOffline ||
 			(grouped === "said" && forgotten != null && forgotten.name !== presence.name &&
-				forgotten.name.toLowerCase() === presence.name.toLowerCase())
+				sameName(forgotten.name, presence.name))
 		);
 		const roster = applyRoomPresence(previous, presence);
 		if (presence.kind === "offline") {
@@ -53,7 +54,7 @@ export class ActivityRosters {
 				this.#forgottenOffline.set(roster, { name: presence.name });
 			} else if (
 				grouped === "said" && forgotten != null && !forgotten.otherNameLeft &&
-				forgotten.name.toLowerCase() !== presence.name.toLowerCase()
+				!sameName(forgotten.name, presence.name)
 			) {
 				this.#forgottenOffline.set(roster, { name: forgotten.name, otherNameLeft: true });
 			}

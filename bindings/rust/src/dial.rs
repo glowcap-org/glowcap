@@ -288,31 +288,98 @@ impl<'a> ConnectOptions<'a> {
 
 #[cfg(test)]
 mod tests {
+	use std::{
+		future::Future,
+		pin::Pin,
+		task::{Context, Poll},
+	};
+	use tokio::sync::oneshot;
+
 	use super::*;
+
+	struct HeldClose {
+		started: Option<oneshot::Sender<()>>,
+		release: oneshot::Receiver<()>,
+	}
+	impl crate::ChannelClose for HeldClose {
+		fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+			if let Some(started) = self.started.take() {
+				started.send(()).unwrap();
+			}
+			Pin::new(&mut self.release)
+				.poll(cx)
+				.map(|released| released.map_err(|_| std::io::Error::other("the test abandoned channel retirement")))
+		}
+	}
+
+	#[tokio::test]
+	async fn a_detached_dial_origin_settles_after_its_worker_has_ended() {
+		// A detached `DialOrigin` calls `dial_channel` after its worker ended. This
+		// checks only an error and no panic, not which side reads the close first.
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				tokio::time::timeout(Duration::from_secs(4), async {
+					let (started, closing) = oneshot::channel();
+					let (release, held) = oneshot::channel();
+					let (stream, _peer) = tokio::io::duplex(4096);
+					let (reader, writer) = tokio::io::split(stream);
+					let channel = crate::Channel::byte_stream(
+						reader,
+						writer,
+						HeldClose {
+							started: Some(started),
+							release: held,
+						},
+					);
+					let slots = std::cell::RefCell::new(Some((channel, closing)));
+					let (settled, result) = oneshot::channel();
+					let settled = std::cell::RefCell::new(Some(settled));
+					let connector = Connector::new(&[crate::TRANSPORT_TCP], move |host, _, origin, _, budget| {
+						let (channel, closing) = slots.borrow_mut().take().unwrap();
+						let settled = settled.borrow_mut().take().unwrap();
+						Box::pin(async move {
+							// The exact pending mint refuses, so the channel retires
+							// through the Host while the origin's task waits on it.
+							host.shared().close_host(crate::PendingWork::Cancel)?;
+							tokio::task::spawn_local(async move {
+								let locator = Locator::bare(crate::TRANSPORT_TCP, "127.0.0.1:9012");
+								let dialed = origin.dial_channel(&host, &locator, channel, budget, None).await;
+								let _ = settled.send(dialed.map(|_| ()));
+							});
+							// The worker ends only once the detached task's close runs.
+							closing.await.unwrap();
+							Err(Error::with_detail(
+								sys::ERR_INTERNAL,
+								"the connector ended before its detached origin".to_string(),
+							))
+						})
+					})
+					.unwrap();
+					let host = Host::new_host();
+					host.install_connectors(&[connector]).unwrap();
+					let dial = tokio::task::spawn_local({
+						let host = host.clone();
+						async move {
+							let locator = Locator::bare(crate::TRANSPORT_TCP, "127.0.0.1:9012");
+							host.fetch_at(&locator, "svc").await
+						}
+					});
+					release.send(()).unwrap();
+					// A panic in the detached task drops `settled` unsent.
+					assert!(result.await.expect("the detached origin must not panic").is_err());
+					assert!(dial.await.unwrap().is_err());
+					host.close(crate::PendingWork::Cancel).await.unwrap();
+				})
+				.await
+				.expect("the detached origin must settle");
+			})
+			.await;
+	}
 
 	#[tokio::test]
 	async fn cancel_dial_acknowledges_only_after_the_attempt_channel_retires() {
-		use std::{
-			future::Future,
-			pin::Pin,
-			task::{Context, Poll},
-		};
+		use std::{future::Future, task::Poll};
 		use tokio::{io::AsyncReadExt, sync::oneshot};
-
-		struct HeldClose {
-			started: Option<oneshot::Sender<()>>,
-			release: oneshot::Receiver<()>,
-		}
-		impl crate::ChannelClose for HeldClose {
-			fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-				if let Some(started) = self.started.take() {
-					started.send(()).unwrap();
-				}
-				Pin::new(&mut self.release).poll(cx).map(|released| {
-					released.map_err(|_| std::io::Error::other("the test abandoned channel retirement"))
-				})
-			}
-		}
 
 		tokio::task::LocalSet::new()
 			.run_until(async {

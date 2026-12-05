@@ -6,8 +6,9 @@
 //!
 //! A turn never fails, waits, or answers late for its record. Every call is
 //! bounded, a failed call stops the feed once and the turn goes on, and no
-//! send is cancelled in flight: the pump is joined with the run, and a run
-//! that ends waits only for the call the pump has open.
+//! send is cancelled in flight: the pump is joined with the run, a run that
+//! ends waits only for the call the pump has open, and what is still queued
+//! goes with the close after the answer.
 //!
 //! A failed call is not tried again. The session may have applied it before
 //! it failed, and a change sent twice is a second change, so the host's copy
@@ -206,12 +207,14 @@ impl Feed {
 	}
 
 	/// A reader called the turn off by its stop control. `commands` first
-	/// asks every command the turn started to stop, and a refusal there
-	/// changes nothing. While the turn works, the run in flight ends too and
-	/// no other starts. Either way the record closes as stopped, once an idle
-	/// turn's last command ends. A turn called off already is called off
-	/// still, and an idle one asks again for whatever is left. A turn whose
-	/// ending is known refuses the call with its line, and nothing changes.
+	/// commits the stop: Ok once it is committed, after which the feed reads
+	/// stopped whatever is still owed, and a refusal when nothing was
+	/// committed, which changes nothing. While the turn works, the run in
+	/// flight ends too and no other starts. Either way the record closes as
+	/// stopped, once an idle turn's last command ends. A turn called off
+	/// already is called off still, and an idle one asks again for whatever
+	/// is left. A turn whose ending is known refuses the call with its line,
+	/// and nothing changes.
 	pub fn call_off(&self, commands: impl FnOnce(TurnId) -> Result<(), &'static str>) -> Result<(), &'static str> {
 		let Inner { record, state, .. } = &mut *self.inner.borrow_mut();
 		match state {
@@ -460,7 +463,8 @@ impl Feed {
 	}
 
 	async fn drain<R: Rooms>(&self, rooms: &R) {
-		loop {
+		// What is left when the run ends goes with the close, after the answer.
+		while !self.over.get() && self.feeding() {
 			match self.next() {
 				Some(change) => {
 					if let Err(error) = self.send(rooms, &change).await {
@@ -468,7 +472,6 @@ impl Feed {
 						return;
 					}
 				}
-				None if self.over.get() || !self.feeding() => return,
 				None => self.news.notified().await,
 			}
 		}

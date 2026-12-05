@@ -46,6 +46,7 @@ import {
 	travel,
 } from "./log_travel.tsx";
 import { ConversationSettingsContext } from "./conversation_settings.ts";
+import { onNextFrame, PendingPass } from "./pending_pass.ts";
 
 export function Stream(
 	{
@@ -224,6 +225,15 @@ export function Stream(
 	// effect rather than an append path and a switch path that have to agree.
 	const key = conv?.key ?? null;
 	const count = history.length;
+	// The second pass is the arriving conversation's. Declared ahead of the
+	// effect below, its cleanup runs before that effect starts the next pass, so
+	// a switch inside the frame takes the pass back instead of forcing the new
+	// conversation to its end over the position it recalled.
+	const arrival = useRef(new PendingPass(onNextFrame));
+	useLayoutEffect(() => {
+		const pass = arrival.current;
+		return () => pass.cancel();
+	}, [key]);
 	useLayoutEffect(() => {
 		const e = scroller();
 		if (!e) return;
@@ -244,7 +254,7 @@ export function Stream(
 			// A long conversation may not have finished laying out yet, especially
 			// on the phone's page scroll, so a second pass on the next frame actually
 			// reaches the end instead of falling a screen short.
-			if (saved === undefined) requestAnimationFrame(() => keepLatestInView(true));
+			if (saved === undefined) arrival.current.start(() => keepLatestInView(true));
 		} else if (followsLogEnd(pinned.current, count !== seen.current.count, last)) {
 			toEnd(e);
 		}

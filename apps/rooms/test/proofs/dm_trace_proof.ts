@@ -1,4 +1,5 @@
 import { spawnWeb, webAnnouncements, webPort } from "../support/web_front.ts";
+import { until } from "../support/wait.ts";
 // A direct message between two browser tabs appears on the live timeline
 // (ADR-0040).
 //
@@ -80,7 +81,7 @@ const deadline = setTimeout(() => fail("web-dm-trace scenario timed out after 15
 // environment to the child and answers `/trace` with the port, which is how each
 // tab finds it without being told.
 const web = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	env: { GLOWCAP_ROOMS_CAPABILITIES: "trace", GLOWCAP_ROOMS_TRACE_PORT: "0" },
 	stdout: "piped",
@@ -118,8 +119,20 @@ try {
 		{ timeout: 30_000 },
 	).catch(() => fail("Bob never received the direct message, so there was no DM to trace"));
 
-	// Give the tabs' publishers a moment to reach the endpoint.
-	await new Promise((r) => setTimeout(r, 1_500));
+	// The tabs' publishers reach the endpoint on their own time. Everything
+	// below reads what they sent, so wait for it: two producers' sessions and a
+	// direct message on the feed.
+	await until(
+		() =>
+			seen.some((r) => r.kind === "ocapn.session-opened") &&
+			seen.some((r) => r.kind === "ocapn.message-decoded" && r.op === "dm") &&
+			new Set(
+					seen.filter((r) => r.kind === "ocapn.session-opened").map((r) =>
+						(r.session as string).split("/")[0]
+					),
+				).size >= 2,
+		"both tabs' sessions and a direct message to reach the live timeline endpoint",
+	);
 
 	const opens = seen.filter((r) => r.kind === "ocapn.session-opened");
 	if (opens.length === 0) fail("no sessions reached the live timeline endpoint at all");

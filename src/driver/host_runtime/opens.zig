@@ -45,8 +45,7 @@ pub fn connectLocator(
     defer self.leaveDriver();
     var admission = try Internal.acquireOpenAdmission(self, .application);
     defer admission.release();
-    try self.core.ensureAdvertisedLocator(locator.transport);
-    const session = try self.core.openDialedLocator(locator);
+    const session = try self.core.openDialedEnsuringLocator(locator);
     errdefer Internal.abandonFreshSession(self, session);
     try Internal.bindWire(self, session, locator, options);
     try Internal.pumpHandshake(self, session, self.opts.handshake);
@@ -114,9 +113,8 @@ pub fn startAdoptExternal(
     var designator_storage: [crypto.PeerKey.designator_len]u8 = undefined;
     const session = switch (role) {
         .dialed => blk: {
-            try self.core.ensureAdvertisedLocator(transport);
             designator_storage = key.toDesignator();
-            break :blk try self.core.openDialedLocator(.hintless(transport, &designator_storage));
+            break :blk try self.core.openDialedEnsuringLocator(.hintless(transport, &designator_storage));
         },
         .accepted => try self.core.openAcceptedAdvertised(transport),
     };
@@ -160,7 +158,8 @@ const PreparedDial = struct {
 /// borrowed for the call. Nothing of it is retained. An error is a refusal
 /// before the row owns anything, and commits no verdict: a redeem route stays
 /// undecided. Once `dispatchDial` runs the row owns the dial and its result,
-/// including an immediate provider failure, which it queues for the reporter.
+/// including an immediate provider failure, which the dial-retry policy
+/// parks for another attempt or queues for the reporter.
 pub fn stageDial(
     self: *HostRuntime,
     locator: model.PeerLocator,
@@ -181,8 +180,9 @@ fn prepareDial(
     var admission = try Internal.acquireOpenAdmission(self, authority);
     errdefer admission.release();
     // Route attempts acquire their dialer and staging resources before opening
-    // a session that can select the node's initial advertised location.
-    if (authority == .application) try self.core.ensureAdvertisedLocator(locator.transport);
+    // a session that can select the node's initial advertised location. The
+    // application open retains the dial default itself and takes it back if
+    // the open refuses, so no earlier refusal here has a default to undo.
     const provider = Internal.providerFor(self, locator.transport) orelse return Error.UnknownTransport;
     const resident_index = provider.resident;
     const runtime = &self.residents.items[resident_index];
@@ -204,7 +204,7 @@ fn prepareDial(
         .operation, .listener_accept => .application,
     };
     const session = switch (authority) {
-        .application => try self.core.openDialedLocator(locator),
+        .application => try self.core.openDialedEnsuringLocator(locator),
         .redeem_dial, .application_dial => blk: {
             const redeem = outcome.redeem;
             const opened = try self.core.openPendingDial(redeem.ticket, redeem.route_index);
@@ -229,7 +229,8 @@ fn prepareDial(
 }
 
 /// Start the provider connect for a prepared dial and publish its row. No
-/// step here can fail: a provider refusal is the row's own verdict.
+/// step here can fail: a provider refusal is one attempt outcome on the
+/// dial-retry policy, as a failed finish is.
 fn dispatchDial(
     self: *HostRuntime,
     prepared: PreparedDial,
@@ -248,7 +249,7 @@ fn dispatchDial(
                 .dial_locator = prepared.dial_locator,
             };
             self.pending_opens.appendAssumeCapacity(row);
-            verdicts.failPendingDial(self, row, failure);
+            _ = retryOrFailResidentDial(self, row, prepared.resident_index, failure); // the row holds the verdict either way
             return;
         },
     };

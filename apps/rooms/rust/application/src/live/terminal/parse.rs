@@ -7,13 +7,14 @@
 //! and dropped whole. The reader keeps a fixed amount of state however long
 //! a sequence runs.
 
+use super::modes::Modes;
 use serde::{Deserialize, Serialize};
 
 /// The most numbers one sequence carries. A sequence with more keeps these
 /// and drops the rest.
 pub(super) const MAX_PARAMS: usize = 16;
 /// The largest number a sequence carries. A longer run of digits stays here.
-const MAX_PARAM: u16 = 9999;
+pub(super) const MAX_PARAM: u16 = 9999;
 
 /// The character shown for bytes that are not one.
 const DAMAGED: char = '\u{fffd}';
@@ -101,10 +102,11 @@ pub(super) struct Parser {
 }
 
 impl Parser {
-	/// Advance just the lexer when the source drops old bytes.
-	pub(super) fn discard(&mut self, bytes: &[u8]) {
+	/// Advance the lexer, and the modes the bytes set, when the source drops
+	/// old bytes.
+	pub(super) fn discard(&mut self, bytes: &[u8], modes: &mut Modes) {
 		for byte in bytes {
-			self.advance(*byte, &mut |_| {});
+			self.advance(*byte, &mut |action| modes.act(&action));
 		}
 		*self = self.checkpoint();
 	}

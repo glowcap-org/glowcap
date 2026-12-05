@@ -10,6 +10,7 @@
 //! holds a thread keeps its process across turns, which [`thread`] drives.
 mod fold;
 mod input;
+mod lines;
 pub mod thread;
 
 use super::{
@@ -21,6 +22,7 @@ use super::{
 };
 use fold::{Fold, decide};
 use input::{Input, Planned, next_said};
+use lines::{LONG_LINE, Lines, Read};
 use rooms_application::room::line::MAX_LINE_BYTES as MAX_REPLY_LINE_BYTES;
 use std::{
 	os::unix::{fs::symlink, process::CommandExt},
@@ -29,7 +31,7 @@ use std::{
 	time::Duration,
 };
 use tokio::{
-	io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, BufReader},
+	io::{AsyncReadExt, BufReader},
 	process::{Child, ChildStdin, ChildStdout, Command},
 	signal::unix::Signal as ChildSignal,
 	sync::{broadcast, mpsc, watch},
@@ -176,53 +178,6 @@ enum Stop {
 	Deadline,
 	Shutdown,
 	CalledOff,
-}
-
-/// Where reading stdout stands between lines. Bytes accumulate in `line`, so
-/// dropping a read between calls loses nothing. `skipping` is set while the
-/// rest of an oversized line is discarded, and `skipped` counts those lines.
-#[derive(Default)]
-struct Lines {
-	line: Vec<u8>,
-	skipping: bool,
-	skipped: usize,
-}
-
-impl Lines {
-	fn take(&mut self) -> String {
-		String::from_utf8_lossy(&std::mem::take(&mut self.line)).into_owned()
-	}
-
-	async fn next<R: AsyncBufRead + Unpin>(&mut self, reader: &mut R) -> std::io::Result<Option<String>> {
-		loop {
-			let available = reader.fill_buf().await?;
-			if available.is_empty() {
-				if self.line.is_empty() {
-					return Ok(None);
-				}
-				return Ok(Some(self.take()));
-			}
-			let end = available.iter().position(|byte| *byte == b'\n');
-			let count = end.map_or(available.len(), |at| at + 1);
-			if !self.skipping {
-				if self.line.len() + count > MAX_LINE_BYTES {
-					self.skipping = true;
-					self.line.clear();
-				} else {
-					self.line
-						.extend_from_slice(&available[..count - usize::from(end.is_some())]);
-				}
-			}
-			reader.consume(count);
-			if end.is_some() {
-				if std::mem::take(&mut self.skipping) {
-					self.skipped += 1;
-					continue;
-				}
-				return Ok(Some(self.take()));
-			}
-		}
-	}
 }
 
 /// Do the work an invocation asks for before its process starts.
@@ -483,7 +438,11 @@ pub async fn run(
 					}
 				}
 				read = lines.next(&mut stdout) => match read {
-					Ok(Some(text)) => {
+					// tolerant: an exchange harness's requests carry tool input,
+					// which model output bounds below the line limit, and the end
+					// of the run notes the skip.
+					Ok(Read::Skipped(_)) => {}
+					Ok(Read::Line(text)) => {
 						let signals = match &mut input {
 							Some(input) => input.read(harness, &text),
 							None => harness.read(&text),
@@ -501,7 +460,7 @@ pub async fn run(
 							grace = Some(Instant::now() + ANSWER_GRACE);
 						}
 					}
-					Ok(None) => break Stop::Eof,
+					Ok(Read::End) => break Stop::Eof,
 					Err(error) => {
 						read_error = Some(format!("reading the harness's output failed: {error}"));
 						break Stop::Eof;
@@ -526,7 +485,7 @@ pub async fn run(
 		harness,
 		fold,
 		Heardout {
-			long_line: lines.skipped > 0 || lines.skipping,
+			long_line: lines.skipped_any(),
 			read_error,
 		},
 		stop,
@@ -587,9 +546,6 @@ async fn conclude(
 		notes,
 	}
 }
-
-/// The note for a line longer than the runner reads.
-const LONG_LINE: &str = "the harness wrote a line longer than the runner reads, and it was skipped";
 
 /// End the harness's group, reap it, and take its stderr tail. The exit code
 /// counts only when the harness `exited` of its own accord, since the group's

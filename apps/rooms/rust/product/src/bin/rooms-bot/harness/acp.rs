@@ -30,6 +30,10 @@ pub struct Acp {
 	/// outside its working directory, so the bot's answers can hold a `safe`
 	/// run there. Claude Code and Codex read outside it without asking.
 	confined: bool,
+	/// The tool-free harness a scheduled check-in runs beside the adapter's
+	/// thread, which also reads the check-in's output, as Pi's prompt mode
+	/// is beside its plug. None when the profile runs no check-ins.
+	check_in: Option<&'static dyn Harness>,
 }
 
 /// The Claude Code adapter the protocol's organization publishes.
@@ -38,6 +42,7 @@ pub const CLAUDE: Acp = Acp {
 	program: || "claude-agent-acp".into(),
 	steers_busy: true,
 	confined: false,
+	check_in: None,
 };
 
 /// The Codex adapter.
@@ -46,19 +51,25 @@ pub const CODEX: Acp = Acp {
 	program: || "codex-acp".into(),
 	steers_busy: true,
 	confined: false,
+	check_in: None,
 };
 
 /// The stand-in ACP agent of the bot's process tests, which advertises
-/// prompt delivery's `steer`.
+/// prompt delivery's `steer`. Its check-ins run the stand-in harness.
 #[cfg(any(test, feature = "test-support"))]
 pub const FAKE: Acp = Acp {
 	name: "fake-acp",
 	program: || super::fake::companion("rooms-bot-fake-acp"),
 	steers_busy: false,
 	confined: true,
+	check_in: Some(&super::fake::Fake),
 };
 
 impl Harness for Acp {
+	fn scheduled(&self) -> Option<&dyn super::ScheduledHarness> {
+		self.check_in.and_then(|check_in| check_in.scheduled())
+	}
+
 	fn name(&self) -> &'static str {
 		self.name
 	}
@@ -106,9 +117,9 @@ impl Harness for Acp {
 	}
 
 	/// The adapter's thread reads every line the process writes, so a line
-	/// read apart from it says nothing.
-	fn read(&self, _line: &str) -> Vec<Signal> {
-		Vec::new()
+	/// read apart from it is a check-in's.
+	fn read(&self, line: &str) -> Vec<Signal> {
+		self.check_in.map_or_else(Vec::new, |check_in| check_in.read(line))
 	}
 
 	/// An adapter reports failures in its answers, so an exit is classified

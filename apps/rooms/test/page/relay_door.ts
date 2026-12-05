@@ -35,7 +35,7 @@ export async function run(browser: Browser, at: (part: string) => void): Promise
 	// Its own front and room, so the only thing the page shares with the server
 	// it reaches is the door that server declared.
 	const front = spawnWeb({
-		args: ["--transport=tcp", "0", "0", "--listen=noise-relay"],
+		args: ["--transport=tcp", "0", "--listen=noise-relay"],
 		cwd: ROOT,
 		stdout: "piped",
 		stderr: "inherit",

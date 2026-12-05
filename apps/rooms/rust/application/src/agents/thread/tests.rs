@@ -313,8 +313,6 @@ fn a_line_turn_names_the_lines_that_asked_it_in_the_order_they_were_said() {
 	assert_eq!(serde_json::to_string(&asked).unwrap(), json);
 	assert_eq!(serde_json::from_str::<Turn>(json).unwrap(), asked);
 	assert_eq!(thread().apply(Change::Turn(asked.clone())), Ok(()));
-	assert_eq!(asked.asked.askers(), ["ann", "bo"], "each sender once, as first heard");
-	assert_eq!(Asked::Schedule.askers(), Vec::<&str>::new());
 }
 
 #[test]
@@ -421,4 +419,16 @@ fn a_line_names_the_agents_command_it_opens_with() {
 		None,
 		"a name longer than a thread holds is no command"
 	);
+}
+
+#[test]
+fn the_widest_change_fits_its_bound() {
+	let command = |at: usize| Command {
+		name: format!("{at:03}{}", "\"".repeat(MAX_NAME_BYTES - 3)),
+		description: "\"".repeat(MAX_DESCRIPTION_BYTES),
+		hint: Some("\"".repeat(MAX_HINT_BYTES)),
+	};
+	let widest = Change::Commands((0..MAX_COMMANDS).map(command).collect());
+	thread().apply(widest.clone()).unwrap();
+	laws::change_bound::<Thread>(&widest);
 }

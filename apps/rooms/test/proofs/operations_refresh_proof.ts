@@ -23,7 +23,6 @@ try {
 			"--admission-rates=create=64/120",
 			"--browser-admission-rates=create=64/120",
 			"0",
-			"0",
 		],
 		cwd: root,
 		env: { GLOWCAP_ROOMS_STATE: state, GLOWCAP_ROOMS_CAPABILITIES: "operator" },

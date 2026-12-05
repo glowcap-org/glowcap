@@ -44,6 +44,7 @@ from glowcap.inproc import InprocNetlayer
 from glowcap.tcp import TcpNetlayer
 from scenarios import (
     allocator_failures,
+    connectors,
     conversation,
     driver_release,
     failures,
@@ -138,6 +139,8 @@ def main() -> int:
     runtime.run_managed(runtime._cancelled_dial_does_not_report_failure())
     runtime.run_managed(runtime._cancelled_connector_dependency_settles_its_dial())
     runtime.run_managed(runtime._cancelled_connector_dependency_settles_its_dial(cancel_worker=True))
+    runtime.run_managed(connectors._closing_host_finishes_after_its_dial_is_cancelled())
+    connectors._connector_realizer_arity_is_checked_at_construction()
     runtime.run_managed(runtime._unrenderable_connector_failure_settles_its_dial())
     runtime.run_managed(allocator_failures._refused_success_report_rechecks_the_established_dial())
     runtime.run_managed(allocator_failures._refused_success_report_rechecks_the_established_dial(retire=True))
@@ -516,6 +519,9 @@ def main() -> int:
 
     runtime.run_managed(lifecycle._host_close_shuts_a_still_open_listener())
     print("python test OK: Host.close completes over an open listener and ends its accept stream")
+
+    runtime.run_managed(lifecycle._host_enliven_refuses_with_would_block_while_the_peer_handshakes())
+    print("python test OK: Host.enliven refuses with would-block while the peer handshakes")
 
     runtime.run_managed(verbs._structured_args_round_trip())
     print("python test OK: a Set round-trips as a Set, a nested capability stays sendable, a break is typed")

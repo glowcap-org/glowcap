@@ -2,6 +2,7 @@
 // Text formatting reads projections. It cannot manufacture live authority.
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { invariant } from "../../../lib/invariant.ts";
+import { sameName } from "../../../lib/limits.ts";
 import * as z from "zod/mini";
 import { COMMAND_EFFECT_OPS } from "../application_data.ts";
 import { applicationModule } from "../application.ts";
@@ -141,7 +142,7 @@ export function applyCommandPlan(
 		}
 		case "ignore": {
 			const result = powers.ignore(text);
-			const yours = powers.directories().some((directory) => directory.nick.toLowerCase() === text.toLowerCase());
+			const yours = powers.directories().some((directory) => sameName(directory.nick, text));
 			const report = () => {
 				say(
 					ignoringNow(text) + (yours ? ignoringYourOwnName : ""),
@@ -186,7 +187,7 @@ export function applyCommandPlan(
 			break;
 		}
 		case "whois": {
-			const found = powers.roster().find((member) => member.name.toLowerCase() === text.toLowerCase());
+			const found = powers.roster().find((member) => sameName(member.name, text));
 			if (found === undefined) return { kind: "refused", why: nobodyCalled(text) };
 			const here = found.away !== "" ? whoisAway(found.away) : found.online ? whoisHereNow : whoisNotHere;
 			const profile = found.profile;

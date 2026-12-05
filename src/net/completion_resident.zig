@@ -162,6 +162,9 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             close: enum { open, draining, closing } = .open,
             /// Completions the backend still owes this row.
             inflight: u8 = 0,
+            /// A refused close took this row's armed operations with the
+            /// descriptor, so `inflight` never reaches zero.
+            stranded: bool = false,
             /// Holds one `records` seat (`close_seats`) for the `ev_closed`
             /// that says the provider's close can be claimed. Set at
             /// adoption on a connection whose backend `awaitsClose`, and
@@ -181,6 +184,8 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             fd: Fd,
             state: union(enum) { connecting, connected, failed: anyerror, cancelling, cancelled },
             inflight: u8 = 1,
+            /// As `Conn.stranded`.
+            stranded: bool = false,
         };
 
         /// Accepted sockets a listener holds for the runtime to claim before
@@ -240,6 +245,11 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
         /// Listen-ready waits the backend still owes.
         listen_waits: usize = 0,
         failure: ?anyerror = null,
+        /// A refused close whose descriptor took armed operations with it:
+        /// they complete nowhere, so the row counting them never retires and
+        /// `closeAndDrain` returns this cause once only such rows owe, instead
+        /// of waiting out its bound. The first cause wins.
+        stranded: ?anyerror = null,
         /// Armed accepts. Each holds one `records` seat and one `accepted`
         /// slot reserved before the submit, so its completion cannot fail to
         /// record. `accept_seats` and `close_seats` together are the seats

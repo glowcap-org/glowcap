@@ -1,6 +1,6 @@
 // The binding-internal seam: the pointer, byte, and raw-socket plumbing the
 // core `../mod.ts` and the transport modules (`@glowcap/tcp/transport`,
-// `../transport/inproc.ts`, and the `@glowcap/iroh` package) share, so every
+// `../../inproc/mod.ts`, and the `@glowcap/iroh` package) share, so every
 // module marshals frames through the same helpers. Nothing here rides the
 // public `.` entry: an in-package sibling (and the test suite) imports this file
 // directly, and a companion package reaches the pointer and error-slot

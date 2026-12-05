@@ -262,6 +262,19 @@ pub fn AcceptServeOne(
 /// count passes it as the capacity and compares the returned count for the
 /// missing side. The sessions close on return.
 pub fn serveAccepted(server: *driver.Server, done: *std.atomic.Value(bool), comptime capacity: usize) anyerror!usize {
+    return serveAcceptedParking(server, done, capacity, null);
+}
+
+/// As `serveAccepted`, counting in `parked` each step that returned with
+/// nothing to service, so a test can wait for the serving thread to go quiet
+/// instead of sleeping on a guess. The count is cumulative: two increments
+/// after a point bound one whole step that began after it.
+pub fn serveAcceptedParking(
+    server: *driver.Server,
+    done: *std.atomic.Value(bool),
+    comptime capacity: usize,
+    parked: ?*std.atomic.Value(u64),
+) anyerror!usize {
     var sessions: [capacity]*driver.Session = undefined;
     var accepted: usize = 0;
     defer for (sessions[0..accepted]) |session| session.deinit();
@@ -274,7 +287,10 @@ pub fn serveAccepted(server: *driver.Server, done: *std.atomic.Value(bool), comp
             try sessions[accepted - 1].attend();
             continue;
         }
-        _ = try server.runtime.stepAny(10);
+        const progress = try server.runtime.stepAny(10);
+        if (progress == null) {
+            if (parked) |counter| _ = counter.fetchAdd(1, .release);
+        }
     }
     return accepted;
 }

@@ -165,7 +165,7 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 		await Deno.mkdir(state + "/directory");
 		await Deno.mkdir(session);
 		const front = spawnWeb({
-			args: ["--transport=tcp", "0", idleReseat ? String(nonEphemeralPort()) : "0"],
+			args: ["--transport=tcp", idleReseat ? String(nonEphemeralPort()) : "0"],
 			cwd: ROOT,
 			env: {
 				GLOWCAP_RELAY_TCP_PEERS: (readerPort == null ? [sessionPort] : [sessionPort, readerPort])

@@ -6,6 +6,9 @@ import {
 	TERMINAL_EXITED_WORD,
 	TERMINAL_LINES_WORD,
 	TERMINAL_MARKS,
+	TERMINAL_MAX_COLUMNS,
+	TERMINAL_MAX_HISTORY_ROWS,
+	TERMINAL_MAX_ROWS,
 	TERMINAL_PAINT_WORDS,
 	TERMINAL_PALETTE_WORD,
 	TERMINAL_RGB_WORD,
@@ -23,14 +26,24 @@ const PaintSchema = z.union([
 	z.strictObject({ [TERMINAL_RGB_WORD]: z.string().check(z.regex(/^#[0-9a-f]{6}$/)) }),
 ]);
 
+// Each bound below is what the Rust drawing (`live/terminal/drawing.rs`) can
+// emit, so a schema never refuses a drawing the kind made.
+//
+// A run holds the characters of adjacent cells that share a style, one
+// character per cell, and a row holds at most `MAX_COLUMNS` cells. A character
+// is at most two UTF-16 units, so a run's text is at most twice that. A row has
+// at most one run per cell, and a run carries each mark at most once.
 const RunSchema = z.strictObject({
-	text: z.string(),
+	text: z.string().check(z.maxLength(2 * TERMINAL_MAX_COLUMNS)),
 	ink: z.nullable(PaintSchema),
 	paper: z.nullable(PaintSchema),
-	marks: z.array(z.enum(TERMINAL_MARKS)),
+	marks: z.array(z.enum(TERMINAL_MARKS)).check(z.maxLength(TERMINAL_MARKS.length)),
 });
 
-const LineSchema = z.strictObject({ runs: z.array(RunSchema), rest: z.nullable(PaintSchema) });
+const LineSchema = z.strictObject({
+	runs: z.array(RunSchema).check(z.maxLength(TERMINAL_MAX_COLUMNS)),
+	rest: z.nullable(PaintSchema),
+});
 
 /** Running, stopped, or lost by their words, or exited by the object that
  * carries its status. */
@@ -46,13 +59,14 @@ const OutputSchema = z.union([
 		[TERMINAL_LINES_WORD]: z.strictObject({
 			gone: z.int().check(z.nonnegative()),
 			printed: z.boolean(),
-			lines: z.array(LineSchema),
+			// The scrollback the screen keeps, then the rows of the screen itself.
+			lines: z.array(LineSchema).check(z.maxLength(TERMINAL_MAX_HISTORY_ROWS + TERMINAL_MAX_ROWS)),
 		}),
 	}),
 	z.literal(TERMINAL_WITHHELD_WORD),
 ]);
 
-const DrawingSchema = z.strictObject({
+export const DrawingSchema = z.strictObject({
 	title: z.string(),
 	command: z.string(),
 	status: StatusSchema,

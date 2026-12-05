@@ -14,7 +14,7 @@ use glowcap::{
 use rooms_application::{
 	content::{
 		permissions::Permission,
-		session::{KIND, Terms, workspace::Place},
+		session::{KIND, MAX_ACCESS_LABEL_BYTES, Terms, access_label_fits, workspace::Place},
 	},
 	room::authority::REQUEST_TIMEOUT_MS,
 };
@@ -24,8 +24,6 @@ use rooms_glowcap::client::{
 	workspace::Workspace,
 };
 
-/// The longest label an access carries, in bytes.
-pub const MAX_LABEL_BYTES: usize = 120;
 /// Accesses read from one inventory page.
 const PAGE: u8 = 32;
 /// Pages read before an inventory that never ends is refused.
@@ -158,8 +156,10 @@ pub async fn issue_at<D: Deadline + Clone>(
 }
 
 pub(crate) fn validate_label(label: &str) -> Result<(), Error> {
-	if label.len() > MAX_LABEL_BYTES {
-		return Err(Error::Input(format!("a label holds at most {MAX_LABEL_BYTES} bytes")));
+	if !access_label_fits(label) {
+		return Err(Error::Input(format!(
+			"a label holds at most {MAX_ACCESS_LABEL_BYTES} bytes"
+		)));
 	}
 	Ok(())
 }

@@ -9,7 +9,10 @@ use super::{
 };
 use crate::bot::{
 	Error,
-	harness::acp::rpc::{self, Refusal},
+	harness::{
+		Scanner, Skipped,
+		acp::rpc::{self, Refusal},
+	},
 	runner::MAX_LINE_BYTES,
 };
 use std::{
@@ -33,8 +36,9 @@ enum Input {
 	Err(String),
 	OutClosed,
 	ErrClosed,
-	/// The harness wrote a line to its standard output over the frame limit.
-	OutOverlong,
+	/// The harness wrote a line to its standard output over the frame limit,
+	/// with what its top level held.
+	OutSkipped(Skipped),
 	Failed(Error),
 }
 
@@ -91,15 +95,21 @@ pub fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 				continue;
 			}
 			Input::Out(line) => agent.harness(&line),
-			Input::OutOverlong => {
-				let Some(ended) = harness.take() else {
-					continue;
-				};
-				kill(ended);
-				let detail =
-					format!("the harness wrote a line longer than the {MAX_LINE_BYTES} bytes the adapter reads");
-				agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail))
-			}
+			Input::OutSkipped(skipped) => match agent.skipped(&skipped) {
+				Some(turned) => turned,
+				None => {
+					let Some(ended) = harness.take() else {
+						continue;
+					};
+					kill(ended);
+					let record = skipped.text("type").map(|kind| format!("{kind:?} "));
+					let record = record.unwrap_or_default();
+					let detail = format!(
+						"the harness wrote a {record}line longer than the {MAX_LINE_BYTES} bytes the adapter reads"
+					);
+					agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail))
+				}
+			},
 			Input::Err(line) => {
 				eprintln!("{line}");
 				if let Some(harness) = &mut harness {
@@ -183,7 +193,7 @@ fn apply<P: Plug>(
 							Input::Out,
 							Input::OutClosed,
 							"reading harness stdout",
-							Overlong::EndsHarness,
+							Overlong::Scanned,
 						)
 					});
 					std::thread::spawn(move || {
@@ -248,6 +258,28 @@ fn apply<P: Plug>(
 	Ok(true)
 }
 
+/// Read the rest of a line through `scanner` without holding it, to its
+/// newline or the end of the stream.
+fn scan_rest(from: &mut impl BufRead, scanner: &mut Scanner) -> io::Result<()> {
+	loop {
+		let available = match from.fill_buf() {
+			Ok(available) => available,
+			Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+			Err(error) => return Err(error),
+		};
+		if available.is_empty() {
+			return Ok(());
+		}
+		let end = available.iter().position(|byte| *byte == b'\n');
+		let count = end.map_or(available.len(), |at| at + 1);
+		scanner.feed(&available[..count - usize::from(end.is_some())]);
+		from.consume(count);
+		if end.is_some() {
+			return Ok(());
+		}
+	}
+}
+
 /// The harness can be writing its own output while its input pipe is full.
 /// Keep draining the output, and allow client EOF to start the shutdown clock
 /// while this writer waits. Eight bounded frames hold the startup commands
@@ -300,8 +332,9 @@ fn wait_for_exit(child: &mut Child, deadline: Instant) -> io::Result<std::proces
 enum Overlong {
 	/// Fail the read, which ends the adapter.
 	EndsAdapter,
-	/// Report the line and stop reading. The harness is gone for it.
-	EndsHarness,
+	/// Skip the line without holding it, and pass on what its top level
+	/// held.
+	Scanned,
 	/// Skip the line without holding it, and pass a note of its length on
 	/// as a line of the stream.
 	Skipped,
@@ -310,10 +343,11 @@ enum Overlong {
 /// Forward bounded frames. A client line over the frame limit ends the
 /// adapter, so no client request goes unanswered. That failure comes even when
 /// the sender never finishes the line. A harness standard output line over it
-/// ends the harness, because standard output carries the protocol's state and
-/// the lost line may be the one a prompt, a setting change, or an open waits
-/// on. A harness standard error line over it is skipped with a note, because
-/// standard error carries only diagnostics.
+/// is skipped with the scalar members of its top level, and the plug says
+/// whether the harness goes on without it, because standard output carries
+/// the protocol's state and the lost line may be the one a prompt, a setting
+/// change, or an open waits on. A harness standard error line over it is
+/// skipped with a note, because standard error carries only diagnostics.
 fn forward(
 	mut from: impl BufRead,
 	to: &SyncSender<Input>,
@@ -329,7 +363,25 @@ fn forward(
 			.read_until(b'\n', &mut bytes);
 		let input = match read {
 			Ok(0) => closed,
-			Ok(n) if n > MAX_LINE_BYTES && matches!(overlong, Overlong::EndsHarness) => Input::OutOverlong,
+			Ok(n) if n > MAX_LINE_BYTES && matches!(overlong, Overlong::Scanned) => {
+				let mut scanner = Scanner::default();
+				let ended = bytes.last() == Some(&b'\n');
+				scanner.feed(&bytes[..bytes.len() - usize::from(ended)]);
+				let rest = if ended {
+					Ok(())
+				} else {
+					scan_rest(&mut from, &mut scanner)
+				};
+				match rest {
+					Ok(()) => {
+						if to.send(Input::OutSkipped(scanner.finish())).is_err() {
+							return;
+						}
+						continue;
+					}
+					Err(error) => Input::Failed(Error::io(context)(error)),
+				}
+			}
 			Ok(n) if n > MAX_LINE_BYTES && matches!(overlong, Overlong::Skipped) => {
 				// The rest of the line is read and dropped without holding it.
 				let rest = if bytes.last() == Some(&b'\n') {

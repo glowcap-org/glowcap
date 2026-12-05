@@ -13,7 +13,7 @@ use rooms_application::{
 	live::{
 		Control, Controls, Detail, Held, Share,
 		following::Refusal,
-		hosting::{self, Call, MAX_CALL_BYTES},
+		hosting::{self, Call, CallId, MAX_CALL_BYTES, MAX_CALL_MS},
 		terminal::{Change, Size, Status, Terminal},
 	},
 	word::Word,
@@ -148,6 +148,38 @@ pub(super) async fn run() {
 				reading.platform.clock_ms.borrow_mut().take();
 				let late = calls.borrow_mut().remove(0);
 				desk.settle(late.id, Ok(b"")).await.unwrap();
+
+				// A call the process never settles is refused to its caller once
+				// its bound passes, while the session applies what else arrives.
+				let unsettled = hosting::Refusal::Unsettled.to_string();
+				let ahead = &hosting.platform.ahead_ms;
+				let busy = async {
+					until(|| !calls.borrow().is_empty()).await;
+					ahead.set(ahead.get() + MAX_CALL_MS);
+					let unknown = desk.settle(CallId(u64::MAX), Ok(b"")).await.unwrap_err();
+					assert!(
+						unknown.to_string().contains(&hosting::Refusal::Call.to_string()),
+						"{unknown}"
+					);
+				};
+				let soon = environment::within(MAX_CALL_MS / 3, hold.call(stamp, held, stop(), b"now"));
+				let (refused, ()) = tokio::join!(soon, busy);
+				let refused = refused.expect("refused before its timer").unwrap_err().to_string();
+				assert!(refused.contains(&unsettled), "{refused}");
+				calls.borrow_mut().clear();
+				// And so it is while the session rests, when its timer fires.
+				let resting = async {
+					until(|| !calls.borrow().is_empty()).await;
+					ahead.set(ahead.get() + MAX_CALL_MS);
+					hosting.platform.only.set(Some("live::expiry::Due"));
+					hosting.platform.expired.set(true);
+				};
+				let (refused, ()) = tokio::join!(hold.call(stamp, held, stop(), b"now"), resting);
+				hosting.platform.expired.set(false);
+				hosting.platform.only.set(None);
+				let refused = refused.unwrap_err().to_string();
+				assert!(refused.contains(&unsettled), "{refused}");
+				calls.borrow_mut().clear();
 
 				// Revoking a number and issuing it again does not retarget a
 				// control selected from the old display.

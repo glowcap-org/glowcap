@@ -22,6 +22,14 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error};
 pub const VERSION: u16 = 1;
 /// Stable managed resource kind, independent of the content record schemas.
 pub const KIND: u64 = 1;
+/// The longest label an issued access carries, in UTF-8 bytes. The session
+/// process refuses a longer one, and the page asks the same rule before it
+/// sends one.
+pub const MAX_ACCESS_LABEL_BYTES: usize = 120;
+/// Whether `label` is short enough for an issued access to carry.
+pub fn access_label_fits(label: &str) -> bool {
+	label.len() <= MAX_ACCESS_LABEL_BYTES
+}
 pub const SUPPORTED: &[Permission] = &[
 	History,
 	ReadFile,
@@ -150,5 +158,19 @@ impl Preset {
 				"Can also replace the workspace, manage and share its keys and links, recover unresolved changes and use operator tools."
 			}
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{MAX_ACCESS_LABEL_BYTES, access_label_fits};
+
+	#[test]
+	fn an_access_label_is_counted_in_utf8_bytes() {
+		assert!(access_label_fits(&"a".repeat(MAX_ACCESS_LABEL_BYTES)));
+		assert!(!access_label_fits(&"a".repeat(MAX_ACCESS_LABEL_BYTES + 1)));
+		// Forty euro signs are forty UTF-16 units and a hundred and twenty bytes.
+		assert!(access_label_fits(&"€".repeat(40)));
+		assert!(!access_label_fits(&"€".repeat(41)));
 	}
 }

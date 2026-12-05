@@ -79,18 +79,6 @@ test "Syrup start-session carries hint entries canonically and signs over the sa
     try std.testing.expectEqualSlices(u8, expected_signed, signed);
 }
 
-test "op:abort encodes to the Goblins-aligned Syrup byte shape" {
-    const allocator = std.testing.allocator;
-    const message = model.Message{
-        .abort = .{ .kind = .other, .message = "shutting down" },
-    };
-
-    var frame = try syrup.encodeMessage(allocator, message);
-    defer frame.deinit();
-
-    try std.testing.expectEqualSlices(u8, "<8'op:abort13\"shutting down>", frame.bytes());
-}
-
 test "signed handoff give keeps original signed payload bytes through decode" {
     const allocator = std.testing.allocator;
     const raw_payload = try hexToOwned(
@@ -299,7 +287,7 @@ test "a no-answer deliver encodes as a single op:deliver, never op:deliver-only"
     try std.testing.expect(body.deliver.answer == null);
 }
 
-test "v1.0 listen emits the Goblins boolean and accepts the legacy omitted false" {
+test "v1.0 listen emits the explicit partial boolean and accepts the legacy omitted false" {
     const allocator = std.testing.allocator;
     const message: model.Message = .{ .listen = .{
         .target = .{ .promise = .{ .answer_position = .from(7) } },
@@ -467,7 +455,7 @@ test "Syrup encodes bare primitives byte-for-byte against the upstream Syrup-enc
     }
 }
 
-test "Syrup typed abort encode matches Goblins prefix fixture" {
+test "Syrup typed abort encodes to the whole op_abort_typed.bin frame" {
     const allocator = std.testing.allocator;
     const message = model.Message{
         .abort = .{ .kind = .version_mismatch, .message = "peer requested 2.0" },

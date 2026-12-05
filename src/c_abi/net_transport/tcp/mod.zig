@@ -309,10 +309,9 @@ fn tcpConnect(
         .codec = codec,
         .max_frame_bytes = max_frame_bytes,
     };
-    nl.tasks.start(ConnectJob.run, .{&job}) catch {
+    nl.tasks.start(ConnectJob.run, .{&job}) catch |err| {
         abortConn(payload);
-        setLastError("connect: TCP netlayer is closing or cannot schedule I/O", .{});
-        return GLOWCAP_ERR_IO;
+        return c.failTaskStart("connect: TCP netlayer", err);
     };
     job.done.wait(nl.io());
     if (job.err) |err| {
@@ -329,7 +328,8 @@ fn tcpConnect(
 /// storage before an off-thread runtime regains control. A failed dial
 /// reports the shared netlayer code (`GLOWCAP_ERR_TIMEOUT` when the connect
 /// timeout elapses, `GLOWCAP_ERR_IO` otherwise) and names both the
-/// classification and the OS cause in the last-error text.
+/// classification and the OS cause in the last-error text. A netlayer that
+/// `glowcap_tcp_netlayer_shutdown` sealed refuses `GLOWCAP_ERR_CLOSED`.
 pub export fn glowcap_tcp_connect(
     netlayer: ?*GlowcapTcpNetlayer,
     host: ?[*]const u8,
@@ -591,6 +591,19 @@ fn onWriteErr(payload: *TcpConnPayload, err: anyerror) void {
         setLastError("write_frame: {s}", .{@errorName(err)});
     }
 }
+
+/// Test-build seam: the netlayer's operation owner counts, so a test can see
+/// whether a provider attempt retired while the driver still held it. Absent
+/// from every non-test build.
+pub const white_box = if (@import("builtin").is_test) struct {
+    pub fn retired(netlayer: ?*GlowcapTcpNetlayer) usize {
+        return net.operation_owner.white_box.retired(&netlayerFromOpaque(netlayer).?.tasks);
+    }
+
+    pub fn passes(netlayer: ?*GlowcapTcpNetlayer) usize {
+        return net.operation_owner.white_box.passes(&netlayerFromOpaque(netlayer).?.tasks);
+    }
+} else struct {};
 
 fn netlayerFromOpaque(netlayer: ?*GlowcapTcpNetlayer) ?*TcpNetlayerPayload {
     const ptr = netlayer orelse return null;

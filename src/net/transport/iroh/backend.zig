@@ -303,6 +303,12 @@ pub fn CompletionBackend(comptime Platform: type) type {
             return self.platform.wireFraming(fd);
         }
 
+        /// An owned row's pending operations go with it.
+        pub fn closeCompletesArmed(self: *const Self, fd: Fd) bool {
+            if (!Namespace.ownsFd(fd)) return self.platform.closeCompletesArmed(fd);
+            return false;
+        }
+
         /// Release one owned descriptor. The loop calls this with nothing in
         /// flight and `submitClose` settles every pending seat first, so like
         /// its sibling adapters this asserts that rather than publishing.

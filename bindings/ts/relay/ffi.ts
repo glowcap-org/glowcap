@@ -8,7 +8,7 @@
 // The archive owns one provider package for keyed-relay and noise-relay;
 // profile policy remains in the driver.
 //
-// Nothing here is public; `transport/relay.ts` is the ergonomic surface.
+// Nothing here is public; `relay/relay.ts` is the ergonomic surface.
 
 import { lazySymbols, libPath } from "@glowcap/runtime/ffi";
 import { RELAY_ARCHIVE_FINGERPRINT } from "@glowcap/abi";

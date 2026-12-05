@@ -4,6 +4,11 @@ const std = @import("std");
 
 pub fn Machine(comptime Self: type, comptime Fd: type) type {
     return struct {
+        /// A peer's pending operations go with its row.
+        pub fn closeCompletesArmed(_: *const Self, _: Fd) bool {
+            return false;
+        }
+
         pub fn closeFd(self: *Self, fd: Fd) void {
             if (fd == Self.listen_fd) return;
             if (self.pending_dials.fetchRemove(fd)) |kv| {

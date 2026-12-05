@@ -11,7 +11,9 @@ produces for a given `Message`, then serializes that record through the
 
 - [`corpus/`](corpus/): the canonical Syrup byte corpus. `@embedFile`d by
   [`protocol_oracle.zig`](protocol_oracle.zig) and asserted against the Zig
-  encoder/decoder by [`fixture_parity_test.zig`](fixture_parity_test.zig).
+  encoder/decoder by the suites in `test/codec/syrup/` and `test/session/`
+  (`grep -rn fixtureByName test` lists them), with
+  [`fixture_parity_test.zig`](fixture_parity_test.zig) pinning four of them.
   `tools/check/source_check.zig` holds the corpus and the registry to each other in both
   directions, so a `.bin` with no registry row, or a registry row with no
   `.bin`, fails the gate.

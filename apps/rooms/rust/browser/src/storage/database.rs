@@ -194,6 +194,9 @@ impl Opening {
 			if let Err(error) = result {
 				*state.failure.borrow_mut() = Some(error);
 				if let Some(transaction) = state.request.transaction() {
+					// best-effort: the schema failure is already latched above and
+					// settles the open. A refused abort leaves the empty upgrade
+					// transaction to finish on its own, creating no schema.
 					let _ = transaction.abort();
 				}
 			}

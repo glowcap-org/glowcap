@@ -65,8 +65,8 @@ For the command line instead of Zig, use the [CLI guide](../docs/cli.md).
 
 - [`host_embedder_pump.c`](c/host_embedder_pump.c) drives `GlowcapHost`, the
   C API for CapTP applications, through a whole conversation in memory:
-  feeding bytes in, draining frames out, a refusal, and breaking far
-  promises. The language bindings do the same thing underneath.
+  feeding bytes in, draining frames out, answering a DIAL action, a refusal,
+  and breaking far promises. The language bindings do the same thing underneath.
 - [`frame_view.c`](c/frame_view.c) shows a borrowed `GlowcapFrame` over caller
   bytes. Owned frames come from `take_outbound` in the host example.
 

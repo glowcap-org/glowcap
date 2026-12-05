@@ -95,7 +95,8 @@ const ListenJob = struct {
 ///
 /// `service_id` is the bare version 3 designator, 56 base32 characters with no
 /// `.onion` suffix. A designator that is not a well-formed v3 address is refused
-/// before any socket opens. Blocking: a Tor circuit takes seconds.
+/// before any socket opens. A netlayer that `glowcap_onion_netlayer_shutdown`
+/// sealed refuses `GLOWCAP_ERR_CLOSED`. Blocking: a Tor circuit takes seconds.
 fn onionConnect(
     netlayer: ?*GlowcapOnionNetlayer,
     service_id: ?[*]const u8,
@@ -121,10 +122,9 @@ fn onionConnect(
         .codec = codec,
         .max_frame_bytes = max_frame_bytes,
     };
-    nl.tasks.start(ConnectJob.run, .{&job}) catch {
+    nl.tasks.start(ConnectJob.run, .{&job}) catch |err| {
         abortConn(payload);
-        c.setLastError("connect: onion netlayer is closing or cannot schedule Tor I/O", .{});
-        return GLOWCAP_ERR_IO;
+        return c.failTaskStart("connect: onion netlayer", err);
     };
     job.done.wait(nl.resident.io);
     if (job.err) |err| {
@@ -167,7 +167,9 @@ pub fn connect(
 /// passes them back as `GlowcapOnionConfig.service_key`.
 ///
 /// Every out-parameter is optional. Requires a configured control endpoint.
-/// Blocking: the control conversation is several round trips to the daemon.
+/// A netlayer that `glowcap_onion_netlayer_shutdown` sealed refuses
+/// `GLOWCAP_ERR_CLOSED`. Blocking: the control conversation is several round
+/// trips to the daemon.
 fn onionListen(
     netlayer: ?*GlowcapOnionNetlayer,
     out_service_id: ?[*]u8,
@@ -192,10 +194,9 @@ fn onionListen(
         .netlayer = nl,
         .payload = payload,
     };
-    nl.tasks.start(ListenJob.run, .{&job}) catch {
+    nl.tasks.start(ListenJob.run, .{&job}) catch |err| {
         nl.allocator.destroy(payload);
-        c.setLastError("listen: onion netlayer is closing or cannot schedule Tor I/O", .{});
-        return GLOWCAP_ERR_IO;
+        return c.failTaskStart("listen: onion netlayer", err);
     };
     job.done.wait(nl.resident.io);
     if (job.failure) |failure| {

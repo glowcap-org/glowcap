@@ -7,6 +7,7 @@
 //! dispatched it.
 
 const std = @import("std");
+const glowcap = @import("glowcap");
 const scenarios = @import("scenarios");
 
 test "stage0 abort scenario matches oracle trace" {
@@ -17,6 +18,14 @@ test "stage0 abort scenario matches oracle trace" {
     defer allocator.free(actual);
 
     try std.testing.expectEqualStrings(expected, actual);
+}
+
+test "agreement refuses a session that closed" {
+    var pair = try glowcap.ocapn.engine.pairing.paired(std.testing.allocator);
+    defer pair.deinit();
+    pair.p1.failClosed(error.MalformedFrame);
+
+    try std.testing.expectError(error.SessionClosed, scenarios.support.expectAgreement(&pair.p1, &pair.p2));
 }
 
 test "driven runner transfers outbound frame between peers" {

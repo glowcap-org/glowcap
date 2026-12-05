@@ -325,6 +325,11 @@ const FailingConnectBackend = struct {
         self.* = .{};
     }
 
+    /// A scripted close completes nothing.
+    pub fn closeCompletesArmed(_: *const @This(), _: Fd) bool {
+        return false;
+    }
+
     pub fn closeFd(self: *@This(), fd: Fd) void {
         _ = self;
         _ = fd;

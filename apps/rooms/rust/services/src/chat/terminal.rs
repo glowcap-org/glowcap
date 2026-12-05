@@ -68,6 +68,10 @@ impl Descriptor {
 }
 impl Drop for Descriptor {
 	fn drop(&mut self) {
+		// best-effort: the explicit restore reports its failure to the chat's
+		// result and takes the flags, so this runs only on an unwind or early
+		// return with no caller left to tell. A failed fcntl leaves the
+		// descriptor's mode changed until the process exits.
 		let _ = self.restore();
 	}
 }

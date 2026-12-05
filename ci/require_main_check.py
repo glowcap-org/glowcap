@@ -12,12 +12,14 @@ retain their status. No publication occurs.
 
 Promote moves main the moment that run completes, and GitHub can list the
 finished run some seconds later. While no finished push or manual run of the
-commit is listed, the lookup is read again for up to --settle seconds. A
-listed one that did not validate the commit is refused at once.
+commit is listed, the lookup is read again for up to --settle seconds after
+its first answer. A listed one that did not validate the commit is refused at
+once.
 """
 
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -56,14 +58,22 @@ def lookup(endpoint, key, kind, *fields):
     return 0, value
 
 
+def seconds(text):
+    """A window the loop can close: `nan` and `inf` would never reach zero."""
+    value = float(text)
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("must be a finite number of seconds, zero or more")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tip", action="store_true", help="also require COMMIT to be main's tip")
     parser.add_argument(
         "--settle",
-        type=float,
+        type=seconds,
         default=SETTLE_SECONDS,
-        help=f"seconds to keep reading while no finished validating run is listed (default {SETTLE_SECONDS})",
+        help=f"seconds to keep reading after the first answer lists no finished validating run (default {SETTLE_SECONDS})",
     )
     parser.add_argument("commit")
     args = parser.parse_args()
@@ -95,7 +105,7 @@ def main():
             file=sys.stderr,
         )
         return 1
-    deadline = time.monotonic() + args.settle
+    deadline = None
     while True:
         status, listed, url = validating_run(repository, args.commit)
         if status:
@@ -103,6 +113,9 @@ def main():
         if url:
             print(url)
             return 0
+        # The window opens at the first answer, so a slow read cannot use it up.
+        if deadline is None:
+            deadline = time.monotonic() + args.settle
         remaining = deadline - time.monotonic()
         if listed or remaining <= 0:
             break

@@ -76,15 +76,30 @@ pub fn collectFiles(
     }
 }
 
+/// Whether `dirs`, a path of directories, holds `skip` as whole segments:
+/// `test/` skips `a/test/b` and not `a/latest/b`.
+fn holdsSegments(dirs: []const u8, skip: []const u8) bool {
+    const wanted = std.mem.trim(u8, skip, "/");
+    if (wanted.len == 0) return false;
+    var from: usize = 0;
+    while (std.mem.findPos(u8, dirs, from, wanted)) |at| : (from = at + 1) {
+        const end = at + wanted.len;
+        if ((at == 0 or dirs[at - 1] == '/') and (end == dirs.len or dirs[end] == '/')) return true;
+    }
+    return false;
+}
+
 fn treeAdmitsDirectory(tree: Where.Tree, sub_path: []const u8) bool {
     for (tree.skip_dirs) |skip| {
-        if (std.mem.find(u8, sub_path, skip) != null) return false;
+        if (holdsSegments(sub_path, skip)) return false;
     }
     return true;
 }
 
 fn treeAdmits(tree: Where.Tree, sub_path: []const u8) bool {
-    if (!treeAdmitsDirectory(tree, sub_path)) return false;
+    // A file's own name is not a directory: only the directories above it count.
+    const dirs = if (std.mem.findScalarLast(u8, sub_path, '/')) |slash| sub_path[0..slash] else "";
+    if (!treeAdmitsDirectory(tree, dirs)) return false;
     if (tree.suffixes.len == 0) return true;
     for (tree.suffixes) |suffix| {
         if (std.mem.endsWith(u8, sub_path, suffix)) return true;
@@ -97,4 +112,15 @@ fn treeExcludes(tree: Where.Tree, repo_path: []const u8) bool {
         if (std.mem.eql(u8, repo_path, excluded)) return true;
     }
     return false;
+}
+
+test "a skipped directory matches whole path segments" {
+    const tree: Where.Tree = .{ .dir = "x", .skip_dirs = &.{"test/"} };
+    try std.testing.expect(!treeAdmits(tree, "a/test/b.ts"));
+    try std.testing.expect(!treeAdmits(tree, "test/b.ts"));
+    try std.testing.expect(treeAdmits(tree, "a/latest/b.ts"));
+    try std.testing.expect(treeAdmits(tree, "a/test.ts"));
+    try std.testing.expect(treeAdmits(tree, "test"));
+    try std.testing.expect(!treeAdmitsDirectory(tree, "a/test"));
+    try std.testing.expect(treeAdmitsDirectory(tree, "a/contest"));
 }
