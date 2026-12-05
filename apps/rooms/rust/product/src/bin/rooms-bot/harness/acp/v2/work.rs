@@ -14,8 +14,17 @@ use crate::bot::harness::{
 	Act, Edit, Signal, Step, Tool,
 	lines::{self, str_at},
 };
+use rooms_application::live::transcript::MAX_BODY_BYTES;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
+
+/// The most bytes of content chunks a tool call holds. One transcript body
+/// holds no more than [`MAX_BODY_BYTES`], so a call's end can show no more
+/// than that of what its content added, and a longer output is not kept.
+const MAX_CALL_CONTENT_BYTES: usize = MAX_BODY_BYTES;
+
+/// The most subagents a session announces that the work remembers.
+const MAX_SUBAGENTS: usize = 256;
 
 /// The messages and tool calls of the session's work, as their updates left
 /// them. Each turn starts a new record, and keeps only the tool calls still
@@ -51,8 +60,12 @@ struct Subagent {
 
 /// One tool call.
 struct Call {
-	/// Its fields, as a `tool_call_update` names them.
-	fields: Map<String, Value>,
+	/// Its fields, as a `tool_call_update` names them, always an object. An
+	/// ended call keeps none: it stays only so a late update is recognized.
+	fields: Value,
+	/// The bytes of content chunks the call holds. A chunk that would pass
+	/// [`MAX_CALL_CONTENT_BYTES`] is dropped, and so is every one after it.
+	content_bytes: usize,
 	/// Whether the call's beginning was read.
 	begun: bool,
 	/// Whether the call's end was read.
@@ -217,6 +230,10 @@ impl Work {
 		let Some(id) = str_at(update, "/sessionId") else {
 			return;
 		};
+		if self.subagents.len() >= MAX_SUBAGENTS && !self.subagents.contains_key(id) {
+			// tolerant: a subagent past the cap is shown as an ordinary tool call.
+			return;
+		}
 		let subagent = self.subagents.entry(id.to_owned()).or_default();
 		for (field, held) in [
 			("title", &mut subagent.title),
@@ -239,7 +256,11 @@ impl Work {
 		let Some(changed) = update.as_object() else {
 			return Vec::new();
 		};
-		self.patch(id, |fields| merge(fields, changed))
+		self.patch(id, |call| {
+			if let Some(fields) = call.fields.as_object_mut() {
+				merge(fields, changed);
+			}
+		})
 	}
 
 	/// Content added to a tool call, which its end reads with the rest.
@@ -247,7 +268,18 @@ impl Work {
 		let (Some(id), Some(content)) = (str_at(update, "/toolCallId"), update.get("content")) else {
 			return Vec::new();
 		};
-		self.patch(id, |fields| {
+		self.patch(id, |call| {
+			let Some(fields) = call.fields.as_object_mut() else {
+				return;
+			};
+			let size = content.to_string().len();
+			if call.content_bytes.saturating_add(size) > MAX_CALL_CONTENT_BYTES {
+				// tolerant: a call's shown content is capped, and the transcript
+				// shows no more of a longer output than its body holds.
+				call.content_bytes = usize::MAX;
+				return;
+			}
+			call.content_bytes += size;
 			let held = fields.entry("content").or_insert_with(|| Value::Array(Vec::new()));
 			match held.as_array_mut() {
 				Some(held) => held.push(content.clone()),
@@ -264,23 +296,23 @@ impl Work {
 	/// any update named it began before this run, as one does in a session
 	/// resumed without replay, and leaves the answer alone. An edit is read
 	/// once it holds its diff or ends. A call ends once its status says it
-	/// finished.
-	fn patch(&mut self, id: &str, change: impl FnOnce(&mut Map<String, Value>)) -> Vec<Signal> {
+	/// finished, and an ended call takes no more changes.
+	fn patch(&mut self, id: &str, change: impl FnOnce(&mut Call)) -> Vec<Signal> {
 		if !self.calls.contains_key(id) && !self.background.contains(id) {
 			self.answer.clear();
 		}
 		let call = self.calls.entry(id.to_owned()).or_insert_with(|| Call {
-			fields: Map::from_iter([("toolCallId".to_owned(), Value::from(id))]),
+			fields: Value::Object(Map::from_iter([("toolCallId".to_owned(), Value::from(id))])),
+			content_bytes: 0,
 			begun: false,
 			ended: false,
 		});
-		change(&mut call.fields);
 		if call.ended {
 			return Vec::new();
 		}
-		let fields = Value::Object(call.fields.clone());
-		let end = updates::ended(&fields);
-		let waits = !call.begun && end.is_none() && awaits_diff(&fields);
+		change(call);
+		let end = updates::ended(&call.fields);
+		let waits = !call.begun && end.is_none() && awaits_diff(&call.fields);
 		let mut signals = Vec::new();
 		if waits {
 			if !self.waiting.iter().any(|waiting| waiting == id) {
@@ -291,6 +323,7 @@ impl Work {
 		}
 		if let (Some(end), Some(call)) = (end, self.calls.get_mut(id)) {
 			call.ended = true;
+			call.fields = Value::Object(Map::new());
 			signals.push(Signal::Step(Step::of(end)));
 		}
 		signals
@@ -301,10 +334,10 @@ impl Work {
 		self.waiting.retain(|waiting| waiting != id);
 		let call = self.calls.get_mut(id).filter(|call| !call.begun)?;
 		call.begun = true;
-		let fields = Value::Object(call.fields.clone());
-		let tool = handed(&self.subagents, &fields)
-			.or_else(|| edited(&fields))
-			.unwrap_or_else(|| updates::tool(&fields));
+		let fields = &call.fields;
+		let tool = handed(&self.subagents, fields)
+			.or_else(|| edited(fields))
+			.unwrap_or_else(|| updates::tool(fields));
 		Some(Signal::Step(Step::of(Act::Begin {
 			key: id.to_owned(),
 			tool,
