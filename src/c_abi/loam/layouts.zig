@@ -5,13 +5,18 @@ const core = @import("loam_core");
 const access = @import("loam_access");
 const hosting = @import("loam_hosting");
 
-/// The default of one hosting option, so a C default restates no Zig number.
-fn hostingDefault(comptime name: []const u8) usize {
-    const info = @typeInfo(hosting.Options).@"struct";
+/// The default of one field of `T`. `hosting.Options` and `access.hosting.Service`
+/// each have fields with no default (allocator, store, capabilities), so neither
+/// can be written as `.{}` the way `store_defaults` is.
+fn fieldDefault(comptime T: type, comptime name: []const u8) usize {
+    const info = @typeInfo(T).@"struct";
     inline for (info.field_names, info.field_types, info.field_attrs) |field, Field, attrs| {
         if (comptime std.mem.eql(u8, field, name)) return attrs.defaultValue(Field).?;
     }
-    @compileError("hosting.Options has no field " ++ name);
+    @compileError(@typeName(T) ++ " has no field " ++ name);
+}
+fn hostingDefault(comptime name: []const u8) usize {
+    return fieldDefault(hosting.Options, name);
 }
 const store_defaults: core.Store.Limits = .{};
 const capability_defaults: access.storage.Capabilities.Limits = .{};
@@ -70,10 +75,11 @@ pub const GlowcapLoamLimits = extern struct {
     max_operations: usize = capability_defaults.max_operations,
     call_bytes: usize = hostingDefault("call_bytes"),
     pending_bytes: usize = hostingDefault("pending_bytes"),
+    /// The C layout owns this number: the hosting option has no default (null takes the Vat queue allowance).
     ingress_bytes: usize = 1024 * 1024,
     /// Pinned managed records per operation. Directory faults borrow another
     /// lease, and the capability descriptor borrows one more.
-    record_capacity: usize = 8,
+    record_capacity: usize = fieldDefault(access.hosting.Service, "record_capacity"),
     /// Live save proofs in this attachment, including completed call-owned
     /// proofs retained through transaction outcome.
     max_reference_saves: usize = hostingDefault("max_reference_saves"),
