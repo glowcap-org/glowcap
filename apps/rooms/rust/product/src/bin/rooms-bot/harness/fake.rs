@@ -91,6 +91,7 @@ impl Harness for Fake {
 				key,
 				failed: false,
 				result: text("result").unwrap_or_default(),
+				cut: false,
 			});
 		}
 		if let Some(partial) = text("text") {

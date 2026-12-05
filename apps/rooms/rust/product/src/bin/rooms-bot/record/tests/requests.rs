@@ -121,6 +121,20 @@ fn an_approval_is_the_operators_and_one_nobody_answered_is_declined() {
 }
 
 #[test]
+fn retrying_declines_waiting_requests() {
+	let mut record = record();
+	act(&mut record, asked("7", Asking::Question), 10);
+	let (step, control) = (last(&record).id, request(last(&record)).control.clone().unwrap());
+	record.retrying("the agent crashed", 20);
+	assert!(
+		record.request(control.reference).is_none(),
+		"a request of the failed run is not answerable by the next run"
+	);
+	let entry = record.transcript().entry(step).unwrap();
+	assert_eq!(entry.status, Status::Declined);
+}
+
+#[test]
 fn a_turn_that_ends_declines_what_still_waits() {
 	let mut record = record();
 	act(&mut record, asked("7", Asking::Question), 10);

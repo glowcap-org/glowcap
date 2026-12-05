@@ -120,6 +120,21 @@ fn a_subagent_whose_words_never_arrived_says_the_answer_it_gave() {
 }
 
 #[test]
+fn a_subagent_whose_cut_answer_stands_for_its_words_says_it_as_trimmed() {
+	let mut record = record();
+	act(&mut record, begin("a", task(Some("scout"))), 1);
+	act(&mut record, cut_end("a", false, "It is in"), 2);
+	let under = replayed_under(&record.take());
+	let subagent = &under[&(STOP.0 + 1)];
+	let said = &subagent.entries()[1];
+	assert_eq!(
+		(said.label.as_str(), &said.content, said.status),
+		("said", &Content::Trimmed, Status::Done)
+	);
+	assert_eq!(subagent.head().progress, Progress::Closed(Ending::Done));
+}
+
+#[test]
 fn a_turn_that_closes_closes_each_subagent_still_running_by_how_the_turn_ended() {
 	for (ending, under_ending) in [
 		(Ending::Done, Ending::Lost),

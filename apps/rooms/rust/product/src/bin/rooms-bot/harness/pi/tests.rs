@@ -113,7 +113,8 @@ fn a_turn_reads_the_subagent_tools_tasks_as_handed_over() {
 			&Act::End {
 				key: "k".into(),
 				failed: false,
-				result: "fixed".into()
+				result: "fixed".into(),
+				cut: false
 			}
 		]
 	);

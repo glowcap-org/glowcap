@@ -44,6 +44,9 @@ struct Lines(Stage);
 const SET_REQUEST: u64 = 1;
 
 impl Thread for Lines {
+	fn withdraw_set(&mut self, _request: u64) -> Option<String> {
+		None
+	}
 	fn open(&mut self, _id: &str, prompt: &str) -> Vec<String> {
 		self.0 = Stage::Turn;
 		vec![format!("P:{prompt}\n")]

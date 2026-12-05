@@ -57,16 +57,21 @@ impl Setup {
 		}
 	}
 
-	/// Why the session did not open. A failed resume is a crash that names
-	/// nothing the agent did, which is how the turn learns to try once with a
-	/// new session.
-	pub(super) fn not_opened(&self, refusal: Refusal) -> (FailureKind, String) {
+	/// Why the session did not open. A resume the adapter answers as a missing
+	/// session (`-32002`) is a crash that names nothing the agent did, which
+	/// is how the turn learns to try once with a new session. Any other
+	/// refusal leaves the stored session as the one to resume next time.
+	pub(super) fn not_opened(&self, refusal: Refusal, out: &mut Exchanged) -> (FailureKind, String) {
 		match &self.resume {
-			Some(session) if refusal.code != rpc::AUTH_REQUIRED => (
+			Some(session) if refusal.code == rpc::RESOURCE_NOT_FOUND => (
 				FailureKind::Crash,
 				format!("resuming session {session} failed: {}", refusal.message),
 			),
-			_ => (refusal_kind(&refusal), refusal.message),
+			Some(session) => {
+				out.signals.push(Signal::Session(session.clone()));
+				(refusal_kind(&refusal), refusal.message)
+			}
+			None => (refusal_kind(&refusal), refusal.message),
 		}
 	}
 }
@@ -122,6 +127,9 @@ pub(crate) fn refusal_kind(refusal: &Refusal) -> FailureKind {
 		return FailureKind::SignIn;
 	}
 	match refusal.kind.as_deref() {
+		// A rate limit and a used-up allowance both ask the person to wait, and
+		// `retryable` alone never permits an automatic retry (error
+		// classification proposal, Client rules).
 		Some("usage_limit" | "rate_limited" | "budget_exceeded") => return FailureKind::UsageLimit,
 		Some("overloaded" | "connection" | "provider_error") => return FailureKind::Outage,
 		Some("invalid_request" | "policy" | "context_window_exceeded") => return FailureKind::Declined,
@@ -206,12 +214,14 @@ pub(super) fn model_option(opened: &Value, model: &str) -> Result<Option<String>
 	Ok(Some(config.to_owned()))
 }
 
-/// Only the running conversation can receive an approval or a question. An
-/// elicitation for an ACP request outside the session has no Rooms asker.
+/// Only the running conversation can receive an approval or a question. A
+/// request of the open session, or of a subagent session it announced, is
+/// asked, and any other is cancelled. The tool a subagent's request names is
+/// not the parent's work, so only the open session's request updates a tool.
 fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &mut Exchanged) {
 	if matches!(method, "session/request_permission" | "elicitation/create") {
 		let session = lines::str_at(params, "/sessionId");
-		if session.is_none() || session != client.session() || client.settled() {
+		if session.is_none_or(|session| !client.owns(session)) || client.settled() {
 			let result = match method {
 				"session/request_permission" => json!({"outcome": {"outcome": "cancelled"}}),
 				_ => json!({"action": "cancel"}),
@@ -220,6 +230,7 @@ fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &
 			return;
 		}
 		if method == "session/request_permission"
+			&& session == client.session()
 			&& let Some(tool) = super::ceiling::tool_subject(params)
 		{
 			out.signals.extend(client.permission_tool(tool));
@@ -253,7 +264,7 @@ pub(super) fn read(client: &mut Client, line: &str) -> Exchanged {
 			name: method,
 			line: line.to_owned(),
 		}))),
-		None => {}
+		None => out.lines.extend(rpc::unreadable(line)),
 	}
 	// A request still held once the run has no prompt under way waits for a
 	// turn that is over, so it is cancelled as Stop would.

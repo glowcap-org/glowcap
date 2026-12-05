@@ -161,6 +161,35 @@ fn a_body_the_kind_refuses_is_trimmed_and_the_entry_stays() {
 }
 
 #[test]
+fn a_cut_tool_use_shows_a_trimmed_body_and_settles() {
+	let mut record = record();
+	act(&mut record, begin("a", run("make")), 1);
+	act(&mut record, cut_end("a", false, "the first part"), 2);
+	assert_eq!(
+		(&last(&record).content, last(&record).status),
+		(&Content::Trimmed, Status::Done)
+	);
+	assert_eq!(replayed(&record.take()), *record.transcript());
+}
+
+#[test]
+fn a_cut_edit_keeps_its_diff_and_a_failed_one_its_note() {
+	let mut record = record();
+	let edit = |path: &str| Tool::Edit {
+		path: path.into(),
+		edit: Edit::Write { content: "x".into() },
+	};
+	act(&mut record, begin("w", edit("/work/n.txt")), 1);
+	act(&mut record, cut_end("w", false, "created"), 2);
+	assert!(matches!(body(last(&record)), Body::Diff { patch, .. } if patch == "+x\n"));
+	assert_eq!(last(&record).status, Status::Done);
+	act(&mut record, begin("f", edit("/work/m.txt")), 3);
+	act(&mut record, cut_end("f", true, "no match"), 4);
+	assert!(matches!(body(last(&record)), Body::Diff { patch, .. } if patch == "+x\n\\ no match\n"));
+	assert_eq!(last(&record).status, Status::Failed);
+}
+
+#[test]
 fn a_checklist_is_one_entry_rewritten_and_its_end_shows_nothing() {
 	let mut record = record();
 	let plan = |items: Vec<Item>| Act::Plan {

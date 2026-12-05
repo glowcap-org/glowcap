@@ -5,7 +5,7 @@
 //! names, so a reader that falls behind reads only the latest of each. A
 //! setting change waits for the harness's answer under its request id.
 use super::{Command, Live};
-use crate::bot::harness::Signal;
+use crate::bot::harness::{Signal, Thread};
 use rooms_application::agents::thread::{Change, Command as Offered, Context, Set, Setting};
 use std::collections::BTreeMap;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -96,6 +96,38 @@ impl Kept {
 		self.asked.insert(request, settled);
 		Some(line)
 	}
+
+	/// The changes whose caller stopped waiting, removed.
+	pub(super) fn lapsed(&mut self) -> Vec<u64> {
+		let lapsed: Vec<u64> = self
+			.asked
+			.iter()
+			.filter(|(_, settled)| settled.is_closed())
+			.map(|(request, _)| *request)
+			.collect();
+		for request in &lapsed {
+			self.asked.remove(request);
+		}
+		lapsed
+	}
+
+	/// The lines that change a setting as `set` asks, after those that
+	/// withdraw the changes whose caller stopped waiting, so a change nobody
+	/// waits for holds no place.
+	pub(super) fn set(
+		&mut self,
+		thread: &mut dyn Thread,
+		set: &Set,
+		settled: oneshot::Sender<Result<(), Unset>>,
+	) -> Vec<String> {
+		let mut lines: Vec<String> = self
+			.lapsed()
+			.into_iter()
+			.filter_map(|request| thread.withdraw_set(request))
+			.collect();
+		lines.extend(self.ask(thread.set(set), settled));
+		lines
+	}
 }
 
 /// A view of one held thread from outside its turns: what it reports, and
@@ -137,6 +169,18 @@ impl Live {
 mod tests {
 	use super::*;
 	use rooms_application::agents::thread::SetValue;
+
+	#[test]
+	fn a_dropped_waiter_lapses() {
+		let (reported, _) = watch::channel(Reported::default());
+		let mut kept = Kept::new(reported);
+		let (settled, answer) = oneshot::channel();
+		kept.ask(Some((7, "line".into())), settled);
+		assert_eq!(kept.lapsed(), Vec::<u64>::new(), "a change someone waits for stands");
+		drop(answer);
+		assert_eq!(kept.lapsed(), [7]);
+		assert_eq!(kept.lapsed(), Vec::<u64>::new(), "a change lapses once");
+	}
 
 	#[tokio::test]
 	async fn a_lost_reply_does_not_permit_resending_a_setting_change() {

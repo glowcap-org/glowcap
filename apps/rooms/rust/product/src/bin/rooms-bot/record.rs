@@ -240,7 +240,12 @@ impl Record {
 			Act::Prose(text) => self.prose(Label::Said, within, text, delta, at),
 			Act::Reasoning(text) => self.prose(Label::Thought, within, text, delta, at),
 			Act::Begin { key, tool } => self.begin(key, tool, at),
-			Act::End { key, failed, result } => self.end(&key, failed, result, at),
+			Act::End {
+				key,
+				failed,
+				result,
+				cut,
+			} => self.end(&key, failed, result, cut, at),
 			Act::Plan { key, items } => self.checklist(key, items, within.is_none(), at),
 			Act::Raw { name, line } => {
 				let title = if name.is_empty() { line.clone() } else { name };
@@ -332,10 +337,12 @@ impl Record {
 	}
 
 	/// Say that a run failed for `reason` and the turn tries again. The
-	/// tool uses and subagents of the failed run ended with it.
+	/// tool uses, subagents, and waiting requests of the failed run ended with
+	/// it.
 	pub fn retrying(&mut self, reason: &str, at: u64) {
 		self.end_run(at);
 		self.abandon(at);
+		self.decline_waiting(at);
 		self.notice(&text::retrying(reason), at);
 	}
 

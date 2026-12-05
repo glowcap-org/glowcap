@@ -13,13 +13,20 @@ use std::collections::BTreeMap;
 
 pub(super) struct Asked {
 	ceiling: Ceiling,
-	/// The requests waiting for an answer, by their key: the request id as
-	/// the adapter wrote it.
+	/// The requests waiting for an answer, by the request id as the adapter
+	/// wrote it, so a repeated id is found while its request waits.
 	held: BTreeMap<String, Held>,
+	/// The number the next held request takes as its key.
+	next: u64,
 }
 
 struct Held {
 	id: Value,
+	/// The key the bot shows for the request and takes back with its answer.
+	/// The adapter may reuse an id once its request is answered or withdrawn,
+	/// so the key is minted here and never repeats, and a late answer to an
+	/// earlier request settles nothing.
+	key: String,
 	form: Form,
 }
 
@@ -58,6 +65,7 @@ impl Asked {
 		Self {
 			ceiling,
 			held: BTreeMap::new(),
+			next: 0,
 		}
 	}
 
@@ -71,8 +79,8 @@ impl Asked {
 			));
 			return;
 		}
-		let key = id.to_string();
-		if self.held.contains_key(&key) {
+		let adapter_id = id.to_string();
+		if self.held.contains_key(&adapter_id) {
 			out.lines.push(rpc::error(
 				id,
 				rpc::INVALID_REQUEST,
@@ -115,11 +123,20 @@ impl Asked {
 		};
 		// Each waiting request needs its own transcript entry. An excess request
 		// gets its ordinary refusal without displacing an existing reader's answer.
+		let key = self.next.to_string();
 		if self.held.len() >= MAX_ENTRIES || !form.fits(&key) {
 			out.lines.push(rpc::result(id, form.decline()));
 			return;
 		}
-		self.held.insert(key.clone(), Held { id: id.clone(), form });
+		self.next += 1;
+		self.held.insert(
+			adapter_id,
+			Held {
+				id: id.clone(),
+				key: key.clone(),
+				form,
+			},
+		);
 		out.signals.push(Signal::Step(Step::of(Act::Ask { key, ask })));
 	}
 
@@ -128,7 +145,15 @@ impl Asked {
 	/// does not offer declines it.
 	pub(super) fn answer(&mut self, key: &str, answer: Option<Answer>) -> Exchanged {
 		let mut out = Exchanged::default();
-		let Some(held) = self.held.remove(key) else {
+		let Some(adapter_id) = self
+			.held
+			.iter()
+			.find(|(_, held)| held.key == key)
+			.map(|(id, _)| id.clone())
+		else {
+			return out;
+		};
+		let Some(held) = self.held.remove(&adapter_id) else {
 			return out;
 		};
 		let (result, answer) = match (held.form, answer) {
@@ -163,13 +188,13 @@ impl Asked {
 	/// the client answer each waiting permission request `cancelled`.
 	pub(super) fn cancel(&mut self) -> Exchanged {
 		let mut out = Exchanged::default();
-		for (key, held) in std::mem::take(&mut self.held) {
+		for held in std::mem::take(&mut self.held).into_values() {
 			let result = match held.form {
 				Form::Permission { .. } => json!({"outcome": {"outcome": "cancelled"}}),
 				Form::Question { .. } => json!({"action": "cancel"}),
 			};
 			out.lines.push(rpc::result(&held.id, result));
-			out.signals.push(settled(key, None));
+			out.signals.push(settled(held.key, None));
 		}
 		out
 	}
@@ -180,14 +205,13 @@ impl Asked {
 		let Some(id) = params.get("requestId") else {
 			return;
 		};
-		let key = id.to_string();
-		if let Some(held) = self.held.remove(&key) {
+		if let Some(held) = self.held.remove(&id.to_string()) {
 			out.lines.push(rpc::error(
 				&held.id,
 				rpc::REQUEST_CANCELLED,
 				"the agent withdrew the request",
 			));
-			out.signals.push(settled(key, None));
+			out.signals.push(settled(held.key, None));
 		}
 	}
 }
