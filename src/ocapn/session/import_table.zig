@@ -501,17 +501,16 @@ pub const ImportTable = struct {
         if (row.count == 0) self.retire(position);
     }
 
-    /// Remove a row whose count reached zero, with any identity memo on it
-    /// and every sturdyref cache row naming it. Every release path retires
-    /// here, so none can leave a swissnum short-circuiting to a position the
-    /// partner may reuse. The table is always `Session.imports`.
+    /// Remove a row whose count reached zero, with any identity memo on it,
+    /// then let the owning Session end what it kept on the position. Every
+    /// release path retires here. The table is always `Session.imports`.
     fn retire(self: *ImportTable, position: Id) void {
         std.debug.assert(self.rows.get(position.int()).?.count == 0);
         std.debug.assert(self.rows.remove(position.int()));
         // tolerant: only an identity-bearing import has a memo to drop.
         if (self.identities) |map| _ = map.remove(position.int());
         const owner: *Session = @fieldParentPtr("imports", self);
-        owner.forgetSturdyrefEnlivenmentsAt(position);
+        owner.endRetiredImport(position);
     }
 
     fn identityMap(self: *ImportTable, allocator: std.mem.Allocator) !*IdentityMap {

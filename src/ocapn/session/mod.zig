@@ -506,6 +506,7 @@ pub const Session = struct {
     pub const releaseUnsharedExport = positions.releaseUnsharedExport;
     pub const releaseImportRetain = positions.releaseImportRetain;
     pub const releaseSessionImportRetain = positions.releaseSessionImportRetain;
+    pub const endRetiredImport = positions.endRetiredImport;
 
     pub const abandonOutboundAnswer = answer_lifecycle.abandonOutbound;
     pub const claimOutboundAnswerRelease = answer_lifecycle.claimOutboundRelease;

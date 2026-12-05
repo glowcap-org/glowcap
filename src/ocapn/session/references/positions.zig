@@ -190,6 +190,18 @@ pub fn releaseSessionImportRetain(self: *Session, id: model.ImportPosition) void
     self.imports.releaseSessionHeld(id, 1);
 }
 
+/// End what the session keeps on a wire position whose import row just
+/// retired: every sturdyref cache row naming it, because the partner may
+/// reuse the position, then the promise row's shortening source authority,
+/// because a released import can never receive a relayed resolution
+/// (ADR-0039). `ImportTable.retire` calls this, so every release path ends
+/// both, whether or not it sent `op:gc-exports`.
+pub fn endRetiredImport(self: *Session, position: model.ImportPosition) void {
+    self.forgetSturdyrefEnlivenmentsAt(position);
+    if (self.shorteningIncarnationForImport(position)) |source|
+        self.releaseShorteningSourceAuthority(source);
+}
+
 /// The node-unique route under which this import incarnation was enrolled.
 pub fn foreignRouteIdFor(self: *const Session, position: model.ImportPosition) ?model.CapabilityRouteId {
     return self.imports.routeIdOf(position);
