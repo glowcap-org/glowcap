@@ -48,12 +48,9 @@ pub const REQUEST_WAIT: Duration = Duration::from_secs(300);
 
 /// What a turn asks of the task that holds a thread.
 enum Command {
-	/// Start the next turn with this prompt. `begun` says whether the thread
-	/// took it.
-	Begin {
-		prompt: String,
-		begun: oneshot::Sender<bool>,
-	},
+	/// Start the next turn with this prompt. The thread says whether it took
+	/// it with [`Event::Begun`].
+	Begin { prompt: String },
 	/// Tell the turn under way.
 	Say(String),
 	/// Stop the turn's work.
@@ -72,6 +69,11 @@ enum Command {
 
 /// What the task that holds a thread tells the turn under way.
 enum Event {
+	/// The thread took the turn [`Command::Begin`] asked for, or could not.
+	/// Every event before it belongs to an earlier turn.
+	Begun {
+		taken: bool,
+	},
 	Signals(Vec<Signal>),
 	/// The turn settled. A thread that is not `ready` is closing.
 	Settled {
@@ -243,13 +245,12 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 				command = commands.recv(), if !matches!(phase, Phase::Closing { .. }) => match command {
 					None => phase = closing(&mut *thread, &mut input),
 					Some(Command::End) => break false,
-					Some(Command::Begin { prompt, begun }) => {
+					Some(Command::Begin { prompt }) => {
 						let lines = match phase {
 							Phase::Between { .. } => thread.next(&ids.mint(), &prompt),
 							Phase::Turn | Phase::Closing { .. } => None,
 						};
-						// best-effort: a turn that stopped waiting takes no answer.
-						let _ = begun.send(lines.is_some());
+						tell(Event::Begun { taken: lines.is_some() });
 						if let Some(lines) = lines {
 							write(input.as_ref(), lines);
 							phase = Phase::Turn;

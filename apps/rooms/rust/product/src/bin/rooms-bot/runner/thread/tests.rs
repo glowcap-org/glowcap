@@ -409,3 +409,31 @@ async fn the_table_closes_the_thread_whose_turn_ended_longest_ago() {
 	}
 	assert!(dirs.iter().all(|dirs| !dirs.recorded()));
 }
+
+/// Wait until the task holding `live` has told at least `count` events.
+async fn told(live: &Live, count: usize) {
+	let started = Instant::now();
+	while live.events.len() < count {
+		assert!(started.elapsed() < Duration::from_secs(2), "the thread told too little");
+		tokio::time::sleep(Duration::from_millis(10)).await;
+	}
+}
+
+#[tokio::test]
+async fn a_reopened_threads_next_turn_hears_only_its_own_answer() {
+	let dirs = Dirs::new("bot-thread-reopened");
+	let place = dirs.place();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation(&dirs, "one"), THREAD_IDLE, &place, &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	let live = opened.into_live();
+	told(&live, 2).await;
+	let (ran, live) = hear(None, LONG, async |hearing| resume(live, "two".into(), hearing).await)
+		.await
+		.expect("the thread takes the turn");
+	let answer = answer(&ran);
+	assert!(answer.ends_with(" two") && !answer.contains(" one"), "{answer}");
+	live.unwrap().close().await;
+}

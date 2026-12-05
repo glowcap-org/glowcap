@@ -24,7 +24,7 @@ pub struct Hearing<'a> {
 /// Run the conversation's next turn on a thread that ran its last. None means
 /// the thread could not take it and its process has ended, so the turn starts
 /// a new one.
-pub async fn resume(live: Live, prompt: String, hearing: Hearing<'_>) -> Option<(Ran, Option<Live>)> {
+pub async fn resume(mut live: Live, prompt: String, hearing: Hearing<'_>) -> Option<(Ran, Option<Live>)> {
 	if *hearing.shutdown.borrow() {
 		let ran = Ran {
 			finish: Finish::Cancelled,
@@ -34,9 +34,17 @@ pub async fn resume(live: Live, prompt: String, hearing: Hearing<'_>) -> Option<
 		};
 		return Some((ran, Some(live)));
 	}
-	let (begun, taken) = oneshot::channel();
-	live.send(Command::Begin { prompt, begun });
-	if !taken.await.unwrap_or(false) {
+	live.send(Command::Begin { prompt });
+	// Everything told before the thread took this turn belongs to an earlier
+	// one, such as the first turn of a thread a reopen parked.
+	let taken = loop {
+		match live.events.recv().await {
+			Some(Event::Begun { taken }) => break taken,
+			Some(_) => {}
+			None => break false,
+		}
+	};
+	if !taken {
 		live.close().await;
 		return None;
 	}
@@ -122,7 +130,7 @@ pub(super) async fn turn(
 					}
 				}
 				Some(Event::Settled { ready }) => break Stop::Settled { ready },
-				Some(Event::Uncancellable) => {}
+				Some(Event::Begun { .. } | Event::Uncancellable) => {}
 				Some(Event::Ended(ended)) => break Stop::Ended(ended),
 				None => break Stop::Ended(Ended {
 					code: None,
@@ -192,7 +200,7 @@ async fn cancelled(mut live: Live) -> Option<Live> {
 	let stopped = timeout(CANCEL_GRACE, async {
 		loop {
 			match live.events.recv().await {
-				Some(Event::Signals(_)) => {}
+				Some(Event::Begun { .. } | Event::Signals(_)) => {}
 				Some(Event::Settled { ready }) => return ready,
 				Some(Event::Uncancellable | Event::Ended(_)) | None => return false,
 			}
