@@ -41,15 +41,20 @@ fn toml_string(text: &str) -> String {
 /// What a Codex failure message means. Codex gives only text, so the kind
 /// comes from the model refusal's recorded wording, from an HTTP status the
 /// text names first as `status <number>` or `status: <number>`, which
-/// `status_kind` maps, or from Codex's usage-limit wording. Anything else is
-/// a crash, and the room and `status` read only fixed words for it. A
+/// `status_kind` maps, or from Codex's usage-limit and out-of-credits
+/// wording. Running out of credits is a usage limit, because either way
+/// the operator acts on the account and not the bot. Anything else is a
+/// crash, and the room and `status` read only fixed words for it. A
 /// signed-out Codex ends its turn with `turn.failed` and the message
 /// `unexpected status 401 Unauthorized: ...`, which the status names.
 fn kind(message: &str) -> FailureKind {
 	if message.contains(MODEL_REFUSAL) {
 		return FailureKind::Declined;
 	}
-	if message.contains("usage limit") || message.contains("usage_limit_reached") {
+	if ["usage limit", "usage_limit_reached", "out of credits"]
+		.iter()
+		.any(|words| message.contains(words))
+	{
 		return FailureKind::UsageLimit;
 	}
 	// Codex leads with the status it reports, and a body after it may say

@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a22cf9-ed7a-70d3-a937-980dee28ea3d"}
+{"type":"turn.started"}
+{"type":"error","message":"Your workspace is out of credits. Add credits to continue."}
+{"type":"turn.failed","error":{"message":"Your workspace is out of credits. Add credits to continue."}}
