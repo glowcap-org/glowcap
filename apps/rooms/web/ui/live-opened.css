@@ -319,6 +319,14 @@
 .live-scroll[data-dim] {
 	opacity: 0.6;
 }
+/* The foot says how the work stood when the record's copy stopped, so it
+   dims with the record and its ring stands still. */
+.live-record:has(> .live-scroll[data-dim]) ~ .live-status-bar {
+	opacity: 0.6;
+}
+.live-record:has(> .live-scroll[data-dim]) ~ .live-status-bar .live-progress-mark[data-progress="working"]::after {
+	animation: none;
+}
 /* What the record no longer keeps and what the share keeps back, said once
    where the record starts. */
 .live-missing {

@@ -161,6 +161,7 @@ Releases before 0.1.7 are in the
 - The setting pills in a Rooms bot session's head take a press across the page's full target height, where they took one only on their 20-pixel drawing.
 - A Rooms picture that is still being drawn is named "Loading" with its file name for a screen reader, which heard nothing about the wait before.
 - Pressing **Latest messages** in a Rooms conversation, or **Latest** in an opened bot record, moves keyboard focus to the messages or the record it scrolled, instead of dropping it to the page as the button hides.
+- A Rooms bot card or opened record whose host stopped answering shows its last known state as still: its working ring stops turning, and an opened record's status at its foot dims with the record.
 
 ## [0.1.9] - 2026-11-27
 
