@@ -437,3 +437,60 @@ async fn a_reopened_threads_next_turn_hears_only_its_own_answer() {
 	assert!(answer.ends_with(" two") && !answer.contains(" one"), "{answer}");
 	live.unwrap().close().await;
 }
+
+#[tokio::test]
+async fn a_line_said_as_the_turn_settles_starts_the_turn_that_answers_it() {
+	let dirs = Dirs::new("bot-thread-said-late");
+	let place = dirs.place();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation(&dirs, "one"), THREAD_IDLE, &place, &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	told(&opened.live, 2).await;
+	let (say, said) = mpsc::channel(1);
+	say.try_send("two".into()).unwrap();
+	let mut sink = |_| {};
+	let hearing = Hearing {
+		harness: &Agent,
+		told: Told::new(said, None),
+		deadline: LONG,
+		shutdown: &mut shutdown,
+		sink: &mut sink,
+	};
+	let (ran, live) = opened.first(hearing).await;
+	let answer = answer(&ran);
+	assert!(answer.contains(" one") && answer.contains(" two"), "{answer}");
+	live.unwrap().close().await;
+}
+
+#[tokio::test]
+async fn a_line_unanswered_at_the_deadline_is_noted() {
+	let dirs = Dirs::new("bot-thread-said-unanswered");
+	let place = dirs.place();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation(&dirs, "wait"), THREAD_IDLE, &place, &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	let (say, said) = mpsc::channel(1);
+	say.try_send("two".into()).unwrap();
+	let mut sink = |_| {};
+	let hearing = Hearing {
+		harness: &Agent,
+		told: Told::new(said, None),
+		deadline: Duration::from_millis(200),
+		shutdown: &mut shutdown,
+		sink: &mut sink,
+	};
+	let (ran, live) = opened.first(hearing).await;
+	assert_eq!(ran.finish, Finish::TimedOut);
+	assert!(
+		ran.notes
+			.iter()
+			.any(|note| note == "the harness ended before it answered everything said to it"),
+		"{:?}",
+		ran.notes
+	);
+	assert!(live.is_none());
+}

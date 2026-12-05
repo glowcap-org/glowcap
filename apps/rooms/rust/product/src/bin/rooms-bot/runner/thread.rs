@@ -78,6 +78,8 @@ enum Event {
 	/// The turn settled. A thread that is not `ready` is closing.
 	Settled {
 		ready: bool,
+		/// How many lines said to the thread it took since its turn began.
+		said: u64,
 	},
 	/// The thread has no session to cancel in.
 	Uncancellable,
@@ -213,6 +215,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	let mut stdout = BufReader::new(stdout);
 	let mut reading = Lines::default();
 	let mut phase = Phase::Turn;
+	let mut said: u64 = 0;
 	let mut notes = Vec::new();
 	let mut exit = Exit::Watching;
 	let exited = {
@@ -254,13 +257,26 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 						if let Some(lines) = lines {
 							write(input.as_ref(), lines);
 							phase = Phase::Turn;
+							said = 0;
 						}
 					}
-					Some(Command::Say(text)) => {
-						if matches!(phase, Phase::Turn) {
+					Some(Command::Say(text)) => match phase {
+						Phase::Turn => {
 							write(input.as_ref(), thread.say(&ids.mint(), &text));
+							said += 1;
 						}
-					}
+						// A line said as the last turn settled starts the turn that
+						// answers it.
+						Phase::Between { .. } => match thread.next(&ids.mint(), &text) {
+							Some(lines) => {
+								write(input.as_ref(), lines);
+								phase = Phase::Turn;
+								said += 1;
+							}
+							None => phase = closing(&mut *thread, &mut input),
+						},
+						Phase::Closing { .. } => {}
+					},
 					Some(Command::Answer((key, answer))) => {
 						if matches!(phase, Phase::Turn) {
 							let out = thread.answer(&key, answer);
@@ -286,7 +302,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 								}
 								None => tell(Event::Uncancellable),
 							}
-							if let Some(next) = settle(&mut *thread, &mut input, idle, &tell) {
+							if let Some(next) = settle(&mut *thread, &mut input, idle, said, &tell) {
 								phase = next;
 							}
 						}
@@ -303,7 +319,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 								if !signals.is_empty() {
 									tell(Event::Signals(signals));
 								}
-								if let Some(next) = settle(&mut *thread, &mut input, idle, &tell) {
+								if let Some(next) = settle(&mut *thread, &mut input, idle, said, &tell) {
 									phase = next;
 								}
 							}
@@ -340,19 +356,21 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	tell(Event::Ended(Ended { code, tail, notes }));
 }
 
-/// The phase after a turn that settled, which the turn hears, or none while
-/// it works. A thread ready for its next turn waits for it at most `idle`.
+/// The phase after a turn that settled, which the turn hears with the `said`
+/// lines the thread took, or none while it works. A thread ready for its next
+/// turn waits for it at most `idle`.
 fn settle(
 	thread: &mut dyn Thread,
 	input: &mut Option<mpsc::UnboundedSender<String>>,
 	idle: Duration,
+	said: u64,
 	tell: &dyn Fn(Event),
 ) -> Option<Phase> {
 	if !thread.settled() {
 		return None;
 	}
 	let ready = thread.ready();
-	tell(Event::Settled { ready });
+	tell(Event::Settled { ready, said });
 	Some(if ready {
 		Phase::Between {
 			until: Instant::now() + idle,

@@ -83,6 +83,10 @@ pub(super) async fn turn(
 	let mut replying = true;
 	// The requests a reader can answer, each with when its wait ends.
 	let mut waiting: Vec<(String, Instant)> = Vec::new();
+	// The lines this turn passed on, and how many of them the thread took by
+	// the last time it settled.
+	let mut sent: u64 = 0;
+	let mut taken: u64 = 0;
 	let stop = loop {
 		let wait_ends = waiting.iter().map(|(_, until)| *until).min();
 		tokio::select! {
@@ -97,7 +101,10 @@ pub(super) async fn turn(
 				}
 			}
 			text = said.recv(), if listening => match text {
-				Some(text) => live.send(Command::Say(text)),
+				Some(text) => {
+					live.send(Command::Say(text));
+					sent += 1;
+				}
 				None => listening = false,
 			},
 			reply = replied.recv(), if replying => match reply {
@@ -129,7 +136,15 @@ pub(super) async fn turn(
 						}
 					}
 				}
-				Some(Event::Settled { ready }) => break Stop::Settled { ready },
+				Some(Event::Settled { ready, said: took }) => {
+					taken = took;
+					// The thread starts its next turn with what it was told late,
+					// and that turn answers it.
+					if ready && taken < sent {
+						continue;
+					}
+					break Stop::Settled { ready };
+				}
 				Some(Event::Begun { .. } | Event::Uncancellable) => {}
 				Some(Event::Ended(ended)) => break Stop::Ended(ended),
 				None => break Stop::Ended(Ended {
@@ -141,7 +156,12 @@ pub(super) async fn turn(
 		}
 	};
 	// From here nothing more is said, and a sender learns that from its refusal.
+	// A line still queued, or said and not taken, was never answered.
+	let unsent = said.try_recv().is_ok();
 	drop(said);
+	if (unsent || taken < sent) && matches!(stop, Stop::Settled { .. } | Stop::Deadline) {
+		fold.cut_short();
+	}
 	if let Stop::Ended(ended) = &stop {
 		// The process ended with the turn unsettled, so what it said was
 		// never answered whole.
@@ -201,7 +221,7 @@ async fn cancelled(mut live: Live) -> Option<Live> {
 		loop {
 			match live.events.recv().await {
 				Some(Event::Begun { .. } | Event::Signals(_)) => {}
-				Some(Event::Settled { ready }) => return ready,
+				Some(Event::Settled { ready, .. }) => return ready,
 				Some(Event::Uncancellable | Event::Ended(_)) | None => return false,
 			}
 		}
