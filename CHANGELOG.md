@@ -193,7 +193,9 @@ Releases before 0.1.7 are in the
 - A Rooms message whose only content was a bot card for something that is gone says **This is no longer available.** instead of standing as an empty bubble.
 - A Rooms notice no longer starts over when a dialog opens or closes while it is up: it keeps its remaining time.
 - Pressing **Join** or **Retry joining** in a Rooms composer keeps the button in place, showing **Joining…**, until the room is joined. Typing then continues in the message field, where the button used to vanish and drop keyboard focus to the page.
-- Pressing a Rooms button from the keyboard, or Enter in a field that sends its form, keeps focus there while the work runs, where focus used to drop to the page.
+- Pressing a Rooms button from the keyboard, or Enter in a field, checkbox, or radio that sends its form, keeps focus there while the work runs, where focus used to drop to the page.
+- An address typed into the Rooms bot link field while a link was being added is no longer cleared. Sharing a room's archive keeps the member's name in its field until the share is done, so the confirmation names the member the field shows.
+- The **Here** or **Away** menu on a Rooms room card shows a change still on its way, as the top bar's menu does, where it looked settled before.
 
 ## [0.1.9] - 2026-11-27
 
