@@ -165,7 +165,11 @@ Deno.test("cold managed result adoption survives a lost acknowledgement and late
 				}),
 			},
 		);
-	await completeResult(session, recovered()).catch(() => {});
+	const lost = await completeResult(session, recovered()).then(() => null, (error: unknown) => error);
+	assert(
+		lost instanceof Error && lost.message.includes(managedSessionText.resultAcquisition),
+		`the lost acknowledgement was not answered as a result to recover: ${lost}`,
+	);
 	assert(adopted, "the first adoption committed before its acknowledgement was lost");
 	assertEquals(current.intent.conversations.length, 1);
 	current.intent.standing = "later change";
