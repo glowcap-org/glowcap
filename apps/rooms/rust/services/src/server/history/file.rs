@@ -270,7 +270,7 @@ impl Backend {
 		room: &str,
 		line: &KeptLine,
 		threads: Option<&Threads>,
-		evicted: Option<&str>,
+		evicted: &[String],
 	) -> Result<(), Error> {
 		let count = self.grown.get(room).copied().unwrap_or(0) + 1;
 		if let Some(threads) = threads {
@@ -311,7 +311,7 @@ impl Backend {
 			file.sync_all()?;
 			self.grown.insert(room.into(), count);
 		}
-		if let Some(evicted) = evicted {
+		for evicted in evicted {
 			self.replace(evicted, [].iter(), 1, &Threads::default())?;
 		}
 		Ok(())
@@ -354,7 +354,7 @@ impl Backend {
 				threads,
 				evicted,
 			} => self
-				.append(&room, &line, threads.as_ref(), evicted.as_deref())
+				.append(&room, &line, threads.as_ref(), &evicted)
 				.map_err(|e| ("keep a line", e)),
 			Persist::Replace {
 				room,

@@ -63,7 +63,7 @@ fn a_room_keeps_its_last_lines_and_persists_each_append() {
 			room: "Garden".into(),
 			line: Arc::new(line("alice", "hi", 1)),
 			threads: None,
-			evicted: None
+			evicted: vec![]
 		}
 	);
 	for n in 0..LINES_KEPT {
@@ -158,7 +158,7 @@ fn the_server_evicts_the_oldest_room_whole_at_its_edges() {
 			room: "newest".into(),
 			line: Arc::new(line("a", "x", 1000)),
 			threads: None,
-			evicted: Some("r000".into())
+			evicted: vec!["r000".into()]
 		}
 	);
 	assert_eq!(index.rooms(), ROOMS_KEPT);
@@ -177,6 +177,53 @@ fn the_server_evicts_the_oldest_room_whole_at_its_edges() {
 	}
 	assert!(index.lines() <= LINES_KEPT_TOTAL);
 	assert_eq!(index.read("room0", 1, None).count(), 0, "the oldest room left whole");
+}
+
+#[test]
+fn a_line_past_the_ceiling_evicts_until_both_limits_hold() {
+	let mut index = Index::default();
+	// Rooms kept only for an open thread: their opener was withdrawn, so
+	// letting one go frees no line.
+	let quiet = 8;
+	for n in 0..quiet {
+		let opener = KeptLine {
+			place: Place::Opens(ThreadWord::from_bits(n)),
+			..line("a", "opens", n as u64)
+		};
+		let token = index
+			.record(&format!("quiet{n}"), Arc::new(opener), &Threads::default())
+			.unwrap()
+			.token;
+		index.forget(&format!("quiet{n}"), token).unwrap();
+	}
+	assert_eq!((index.rooms(), index.lines()), (quiet as usize, 0));
+	let mut at = 100;
+	for n in 0..LINES_KEPT_TOTAL {
+		index
+			.record(
+				&format!("busy{}", n / LINES_KEPT),
+				kept("a", "x", at),
+				&Threads::default(),
+			)
+			.unwrap();
+		at += 1;
+	}
+	assert_eq!(index.lines(), LINES_KEPT_TOTAL);
+	let Persist::Append { evicted, .. } = index
+		.record("late", kept("a", "x", at), &Threads::default())
+		.unwrap()
+		.persist
+	else {
+		panic!("a recorded line appends");
+	};
+	assert!(
+		index.lines() <= LINES_KEPT_TOTAL,
+		"the index holds {} lines past its ceiling of {LINES_KEPT_TOTAL}",
+		index.lines()
+	);
+	let mut expected: Vec<String> = (0..quiet).map(|n| format!("quiet{n}")).collect();
+	expected.push("busy0".into());
+	assert_eq!(evicted, expected, "least recently used first, quiet rooms included");
 }
 
 #[test]

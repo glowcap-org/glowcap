@@ -33,8 +33,8 @@ fn a_withdrawn_newest_line_stays_spent_across_a_restart() {
 	let temp = Scratch::create("history");
 	let path = temp.join(file_name("general"));
 	let (mut backend, _index) = restore_blocking(temp.to_path_buf()).unwrap();
-	backend.append("general", &kept_as(1, "one"), None, None).unwrap();
-	backend.append("general", &kept_as(2, "two"), None, None).unwrap();
+	backend.append("general", &kept_as(1, "one"), None, &[]).unwrap();
+	backend.append("general", &kept_as(2, "two"), None, &[]).unwrap();
 	// The newest line is withdrawn, so the file keeps the mark above it.
 	backend
 		.replace("general", [kept_as(1, "one")].iter(), 3, &Threads::default())
@@ -80,10 +80,10 @@ fn open_threads_survive_a_restart_by_replay_and_by_header() {
 	let temp = Scratch::create("history");
 	let (mut backend, _index) = restore_blocking(temp.to_path_buf()).unwrap();
 	backend
-		.append("general", &placed(1, &format!("opens:{word}")), None, None)
+		.append("general", &placed(1, &format!("opens:{word}")), None, &[])
 		.unwrap();
 	backend
-		.append("general", &placed(2, &format!("in:{word}")), None, None)
+		.append("general", &placed(2, &format!("in:{word}")), None, &[])
 		.unwrap();
 	drop(backend);
 	let (mut backend, index) = restore_blocking(temp.to_path_buf()).unwrap();
@@ -173,8 +173,8 @@ fn a_second_server_on_the_same_history_directory_is_refused() {
 fn a_new_room_file_is_created_and_appended_to() {
 	let temp = Scratch::create("history");
 	let (mut backend, _index) = restore_blocking(temp.to_path_buf()).unwrap();
-	backend.append("general", &kept_as(1, "first"), None, None).unwrap();
-	backend.append("general", &kept_as(2, "second"), None, None).unwrap();
+	backend.append("general", &kept_as(1, "first"), None, &[]).unwrap();
+	backend.append("general", &kept_as(2, "second"), None, &[]).unwrap();
 	let text = fs::read_to_string(temp.join(file_name("general"))).unwrap();
 	assert_eq!(text.lines().count(), 2);
 	assert_eq!(backend.grown["general"], 2);
@@ -198,7 +198,7 @@ fn an_unterminated_tail_is_repaired_before_the_next_append() {
 		assert_eq!(index.read("general", 10, None).count(), retained);
 		assert_eq!(index.read("general", 10, None).last().unwrap().id.get(), next - 1);
 		backend
-			.append("general", &kept_as(next, "following"), None, None)
+			.append("general", &kept_as(next, "following"), None, &[])
 			.unwrap();
 		drop(backend);
 		let (_backend, index) = restore_blocking(temp.to_path_buf()).unwrap();
@@ -260,7 +260,7 @@ fn retention_can_be_disabled_without_reusing_reserved_numbers() {
 	let first = mark(&reservation);
 
 	let (mut backend, _) = restore_blocking(temp.to_path_buf()).unwrap();
-	backend.append("general", &kept_as(first, "kept"), None, None).unwrap();
+	backend.append("general", &kept_as(first, "kept"), None, &[]).unwrap();
 	let second = mark(&reservation);
 	assert!(second > first);
 	drop(backend);

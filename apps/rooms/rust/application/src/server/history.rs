@@ -43,16 +43,11 @@ pub const COMPACT_AT: usize = LINES_KEPT * 2;
 /// [COMPACT_AT]th row compacts it instead, so the file holds at most one row
 /// fewer, after one header row.
 pub const FILE_BYTES: usize = (COMPACT_AT - 1) * MAX_ROW_BYTES + MAX_HEADER_BYTES;
-/// The most lines the index holds. A line that passes a ceiling evicts one
-/// room, and a room kept only for an open thread or a spent id leaves with
-/// no line, so the count passes [LINES_KEPT_TOTAL] by at most one line for
-/// each room the index holds.
-const LINES_HELD: usize = LINES_KEPT_TOTAL + ROOMS_KEPT;
 /// The most room files that can hold more than [LINES_KEPT] rows at once.
 /// Rows that leave a room's window stay in its file until compaction only
 /// while the index holds [LINES_KEPT] of the room's lines. Every other
 /// change rewrites the file to the index's tail or deletes it.
-const LARGE_FILES: usize = LINES_HELD / LINES_KEPT;
+const LARGE_FILES: usize = LINES_KEPT_TOTAL / LINES_KEPT;
 /// The pre-read ceiling for the whole history directory:
 /// - `LARGE_FILES` files at [FILE_BYTES] each. A large file holds
 ///   [COMPACT_AT] - 1 rows for [LINES_KEPT] lines, so the directory is
@@ -62,7 +57,7 @@ const LARGE_FILES: usize = LINES_HELD / LINES_KEPT;
 ///   (the surplus [ROOM_FILES] admits), at [FILE_BYTES].
 /// - A header row in every file.
 pub const DISK_BYTES: usize =
-	(LARGE_FILES + 1) * FILE_BYTES + (LINES_HELD % LINES_KEPT) * MAX_ROW_BYTES + ROOM_FILES * MAX_HEADER_BYTES;
+	(LARGE_FILES + 1) * FILE_BYTES + (LINES_KEPT_TOTAL % LINES_KEPT) * MAX_ROW_BYTES + ROOM_FILES * MAX_HEADER_BYTES;
 /// Append and whole-room deletion are two filesystem operations, so a crash
 /// may leave one surplus room standing. Startup admits exactly that one.
 pub const ROOM_FILES: usize = ROOMS_KEPT + 1;
@@ -188,14 +183,14 @@ pub struct Recorded {
 /// row with a fresh one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Persist {
-	/// One more row for `room`, and the room whose whole tail left the index
-	/// to make space, whose file is then deleted.
+	/// One more row for `room`, and the rooms whose whole tails left the index
+	/// to make space, whose files are then deleted.
 	Append {
 		room: String,
 		line: Arc<KeptLine>,
 		/// The post's open threads when the live room outlasted its old file.
 		threads: Option<Threads>,
-		evicted: Option<String>,
+		evicted: Vec<String>,
 	},
 	/// The kept tail changed shape: persist it as it now stands, with the
 	/// room's `next` id when that is above the tail's last id plus one, so a
@@ -279,11 +274,8 @@ impl Index {
 				threads,
 			},
 		);
-		while self.rooms.len() > ROOMS_KEPT || self.lines > LINES_KEPT_TOTAL {
-			if let Some(evicted) = self.evict_oldest() {
-				self.evicted_at_restore.push(evicted);
-			}
-		}
+		let evicted = self.evict_past_limits();
+		self.evicted_at_restore.extend(evicted);
 		Ok(())
 	}
 	/// Rooms whose files a restore evicted, once.
@@ -332,11 +324,7 @@ impl Index {
 		} else {
 			None
 		};
-		let evicted = if self.rooms.len() > ROOMS_KEPT || self.lines > LINES_KEPT_TOTAL {
-			self.evict_oldest()
-		} else {
-			None
-		};
+		let evicted = self.evict_past_limits();
 		Ok(Recorded {
 			token,
 			retired,
@@ -439,22 +427,31 @@ impl Index {
 	pub fn lines(&self) -> usize {
 		self.lines
 	}
-	fn evict_oldest(&mut self) -> Option<String> {
-		let oldest = self
-			.rooms
-			.values()
-			.min_by(|a, b| {
+	/// Let rooms go whole, the one whose last line is oldest first, until both
+	/// server limits hold. A room with no rows sorts oldest and frees no line,
+	/// so one eviction may not be enough.
+	fn evict_past_limits(&mut self) -> Vec<String> {
+		let mut evicted = Vec::new();
+		// Each pass removes one room, and with no rooms both limits hold, so
+		// the loop ends within as many passes as the index holds rooms.
+		while self.rooms.len() > ROOMS_KEPT || self.lines > LINES_KEPT_TOTAL {
+			let Some(oldest) = self.rooms.values().min_by(|a, b| {
 				let (a_at, b_at) = (
 					a.rows.last().map_or(0, |row| row.line.at),
 					b.rows.last().map_or(0, |row| row.line.at),
 				);
 				a_at.cmp(&b_at).then_with(|| a.name.cmp(&b.name))
-			})?
-			.name
-			.clone();
-		let removed = self.rooms.remove(&fold(&oldest))?;
-		self.lines -= removed.rows.len();
-		Some(oldest)
+			}) else {
+				break;
+			};
+			let oldest = oldest.name.clone();
+			let Some(removed) = self.rooms.remove(&fold(&oldest)) else {
+				break;
+			};
+			self.lines -= removed.rows.len();
+			evicted.push(oldest);
+		}
+		evicted
 	}
 }
 
