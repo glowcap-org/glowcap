@@ -124,6 +124,10 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			return fix_reply(env, id, (content, parts, cause), stop).await;
 		}
 		if called_off {
+			// The saved stop owes every command the turn started an ask to
+			// stop, which the reader's call may have failed to make. An error
+			// tries this step again.
+			crate::bot::background::stop_turn(env.store.root(), id, crate::bot::reminders::now())?;
 			let parts = answer_parts(env, id, reply::NO_REPLY)?;
 			return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 		}

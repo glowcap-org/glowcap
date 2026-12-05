@@ -181,7 +181,12 @@ points! {
 		/// A session that starts again for a setting change, which waits
 		/// after its process starts for longer than a test's reopen wait.
 		SlowReopen = "slow-reopen",
+		/// The ledger write of a reader's stop, which fails as a failing disk
+		/// does, so the stop commits nothing.
 		StopWrite = "stop-write",
+		/// The commands table write that asks a stopped turn's commands to
+		/// stop, which fails as a failing disk does.
+		StopCommands = "stop-commands",
 		/// A verb's budget, spent as it dials the session.
 		SpentAttach = "spent-attach",
 		/// A verb's budget, spent as it reaches the conversation `--dm` names.

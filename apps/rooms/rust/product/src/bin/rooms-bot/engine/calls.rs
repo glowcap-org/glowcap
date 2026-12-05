@@ -69,28 +69,39 @@ fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<(), &'static
 	if call.verb.as_str() != transcript::STOP || !call.body.is_empty() {
 		return Err(NO_SUCH_CALL);
 	}
-	// The stop is saved before any command is asked to stop, because that
-	// ask cannot be taken back. An idle turn already ended, so only its
-	// commands stop. A saved stop whose commands could not be asked is
-	// refused, and the reader's next stop asks them again.
+	// The ledger write commits a running turn's stop, and everything after
+	// follows it: the stop is saved before any command is asked to stop,
+	// because that ask cannot be taken back. Once saved, the turn is stopped
+	// whatever the ask answers, and a failed ask is owed by the think that
+	// acts on the saved stop. An idle turn already ended, so the ledger
+	// saves nothing and only its commands stop: a failed ask there commits
+	// nothing, is refused, and the reader's next stop asks again.
 	feed.call_off(|turn| {
 		let saved = if fault::fails(Fail::StopWrite) {
 			Err(Error::Storage(StorageError::Io(std::io::Error::from_raw_os_error(5))))
 		} else {
 			env.ledger.borrow_mut().call_off(env.store, turn)
 		};
-		saved.map_err(|error| {
+		let saved = saved.map_err(|error| {
 			env.store
 				.log(&format!("turn {}: the stop could not be saved: {error}", turn.0));
 			NOT_STOPPED
 		})?;
-		background::stop_turn(env.store.root(), turn, now()).map_err(|error| {
-			env.store.log(&format!(
-				"turn {}: its commands could not be asked to stop: {error}",
-				turn.0
-			));
-			NOT_STOPPED
-		})
+		match background::stop_turn(env.store.root(), turn, now()) {
+			Ok(()) => Ok(()),
+			Err(error) => {
+				let owed = if saved {
+					", which the stopped turn asks again"
+				} else {
+					""
+				};
+				env.store.log(&format!(
+					"turn {}: its commands could not be asked to stop{owed}: {error}",
+					turn.0
+				));
+				if saved { Ok(()) } else { Err(NOT_STOPPED) }
+			}
+		}
 	})
 }
 

@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Serve with the permission a background command needs.
-fn serve_full(world: &World) -> Bot {
+pub(super) fn serve_full(world: &World) -> Bot {
 	world
 		.rig
 		.serve_linked(&world.fixture.peers[0].link, json!({"permission": ["full"]}))
@@ -85,7 +85,7 @@ fn direct(world: &World, actions: &[Value]) -> String {
 	})
 }
 
-fn background(id: &str, command: &str) -> Value {
+pub(super) fn background(id: &str, command: &str) -> Value {
 	action("background", json!({"id": [id], "command": [command]}), &[])
 }
 
@@ -340,56 +340,6 @@ fn an_idle_turns_stop_stops_every_command_it_left_running() {
 				break;
 			}
 		}
-		turn.release().await.unwrap();
-		operator.release().await.unwrap();
-		drop(view);
-		page.close(PendingWork::Cancel).await.unwrap();
-		world.stopped(bot);
-	});
-	world.finish();
-}
-
-/// A stop whose ledger write fails is refused before it asks any command to
-/// stop, so the turn's commands keep running and the reader may try again.
-#[test]
-fn a_stop_that_cannot_be_saved_leaves_the_turns_commands_running() {
-	let world = World::new("bot-background-stop-unsaved");
-	run_within(Duration::from_secs(90), async {
-		let bot = world.rig.serve_linked_at(
-			&world.fixture.peers[0].link,
-			json!({"permission": ["full"]}),
-			Some("stop-write"),
-		);
-		let held = json!({"after": "go"});
-		world.dm(&format!("act:{}", json!([background("watch", "sleep 300"), held])));
-		let table = world.rig.dir.join("background/commands.json");
-		let state = || -> Value {
-			let table: Value = serde_json::from_slice(&std::fs::read(&table).unwrap_or_default()).unwrap_or_default();
-			table["rows"][0]["state"].clone()
-		};
-		eventually("the command to run", || {
-			(state()["running"] != Value::Null).then_some(())
-		});
-		let page = host().await;
-		let view = attach(&page, &world.fixture.peers[1].link).await;
-		let (operator, operating, selected) = operated(&view, &world).await;
-		let turn = view.live_child(&operating, selected, true).await.unwrap();
-		let (stop, stamp) = loop {
-			let copy = turn.read().await.unwrap().and_then(|read| read.copy.zip(read.current));
-			let Some((copy, current)) = copy else { continue };
-			let shown = serde_json::from_slice::<Transcript>(&copy.state).unwrap();
-			if let Some(stop) = shown.head().stop.as_ref() {
-				break (stop.reference, current);
-			}
-		};
-		let answer = turn.call(stamp, stop, Word::new(transcript::STOP).unwrap(), b"").await;
-		assert!(format!("{answer:?}").contains("could not be stopped"), "{answer:?}");
-		assert_eq!(state(), json!({"running": {"stop": false}}));
-		let workdir = eventually("the action's output", || {
-			let mut dirs = std::fs::read_dir(world.rig.dir.join("work")).ok()?;
-			dirs.find_map(|entry| Some(entry.ok()?.path()).filter(|dir| dir.join("act-0.out").exists()))
-		});
-		std::fs::write(workdir.join("go"), "").unwrap();
 		turn.release().await.unwrap();
 		operator.release().await.unwrap();
 		drop(view);

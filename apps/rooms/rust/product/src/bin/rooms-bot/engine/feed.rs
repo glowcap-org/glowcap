@@ -207,8 +207,10 @@ impl Feed {
 	}
 
 	/// A reader called the turn off by its stop control. `commands` first
-	/// asks every command the turn started to stop, and a refusal there
-	/// changes nothing. While the turn works, the run in flight ends too and
+	/// commits the stop: Ok once it is committed, after which the feed reads
+	/// stopped whatever is still owed, and a refusal when nothing was
+	/// committed, which changes nothing. While the turn works, the run in
+	/// flight ends too and
 	/// no other starts. Either way the record closes as stopped, once an idle
 	/// turn's last command ends. A turn called off already is called off
 	/// still, and an idle one asks again for whatever is left. A turn whose

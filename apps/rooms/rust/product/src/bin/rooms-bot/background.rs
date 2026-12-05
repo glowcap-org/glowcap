@@ -371,6 +371,11 @@ pub fn stop(root: &Path, scope: &Scope, id: &str, at: u64) -> Result<Value, Erro
 /// Ask the serving bot to end every command turn `turn` asked for, as
 /// [`stop`] ends one, because a reader stopped the turn.
 pub fn stop_turn(root: &Path, turn: TurnId, at: u64) -> Result<(), Error> {
+	if super::fault::fails(super::fault::Fail::StopCommands) {
+		return Err(Error::Storage(storage::StorageError::Io(
+			std::io::Error::from_raw_os_error(5),
+		)));
+	}
 	Commands::edit(root, |table| {
 		let mut changed = false;
 		for row in table.rows.iter_mut().filter(|row| row.turn == turn) {
