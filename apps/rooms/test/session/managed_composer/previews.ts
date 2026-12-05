@@ -316,6 +316,20 @@ Deno.test("a request that never answers fails at its deadline, and a retry start
 		assertEquals(f.title(), "New");
 	}));
 
+Deno.test("a clock that runs its deadline at once settles the preview failed", () =>
+	previewing(async (f) => {
+		const immediate = draftPreviewRequests(f.page.projection, {
+			after(_ms, run) {
+				run();
+				return () => {};
+			},
+		});
+		immediate.load(f.key, f.id, SERVICE);
+		await settle();
+		assertEquals(f.preview()?.state, "failed");
+		assert(f.request(0).signal.aborted, "the instant deadline left its request running");
+	}));
+
 Deno.test("no deadline outlives its request", () =>
 	previewing(async (f) => {
 		const { clock, load } = f;

@@ -70,24 +70,19 @@ export function draftPreviewRequests(projection: PageProjection, clock: AfterClo
 			const { url, attempt } = started;
 			const name = slot(key, id, attempt);
 			const abort = new AbortController();
-			const expired = () => {
-				abort.abort();
-				answered({ state: "failed", failure: previewFailure(abort.signal.reason) });
-			};
-			const request: Held = {
-				key,
-				id,
-				attempt,
-				service,
-				abort,
-				cancel: clock.after(PREVIEW_DEADLINE_MS, expired),
-			};
-			held.set(name, request);
+			// The deadline is armed last, so a clock that runs it at once finds every name it reads.
+			let disarm = () => {};
+			const request: Held = { key, id, attempt, service, abort, cancel: () => disarm() };
 			const answered = (outcome: Parameters<typeof store.settleDraftPreview>[4]) => {
 				if (held.get(name) !== request) return;
 				release(name, request);
 				store.settleDraftPreview(projection, key, id, attempt, outcome);
 			};
+			held.set(name, request);
+			disarm = clock.after(PREVIEW_DEADLINE_MS, () => {
+				abort.abort();
+				answered({ state: "failed", failure: previewFailure(abort.signal.reason) });
+			});
 			void fetchPreview(service, url, abort.signal, attempt > 0).then(
 				(metadata) => answered({ state: "ready", metadata }),
 				(error: unknown) => answered({ state: "failed", failure: previewFailure(error) }),
