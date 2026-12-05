@@ -149,12 +149,12 @@ fn writeMessage(
             try writePositiveInt(sink, resolve.answer.int());
             switch (resolve.resolution) {
                 .fulfill => |*arg| {
-                    try openRecord(sink, "resolve:fulfill");
+                    try openRecord(sink, ops.resolve_fulfill);
                     try writeFulfillment(allocator, sink, arg);
                     try endRecord(sink);
                 },
                 .@"break" => |err| {
-                    try openRecord(sink, "resolve:break");
+                    try openRecord(sink, ops.resolve_break);
                     try writeError(sink, .{ .message = err.message });
                     try endRecord(sink);
                 },
@@ -302,11 +302,11 @@ inline fn writeArgument(allocator: std.mem.Allocator, sink: anytype, arg: anytyp
         .float64 => |value| try writeFloat64(sink, value),
         .boolean => |value| try writeBool(sink, value),
         .void => {
-            try openRecord(sink, "void");
+            try openRecord(sink, ops.void_record);
             try endRecord(sink);
         },
         .keyword => |keyword| {
-            try openRecord(sink, "kw");
+            try openRecord(sink, ops.keyword_record);
             try writeSymbol(sink, keyword);
             try endRecord(sink);
         },
@@ -407,19 +407,19 @@ pub fn writePayloadReference(allocator: std.mem.Allocator, sink: anytype, refere
         .near => |near| {
             try beginRecord(sink);
             switch (near.kind) {
-                .object => try writeLabel(sink, "desc:import-object"),
-                .promise => try writeLabel(sink, "desc:import-promise"),
+                .object => try writeLabel(sink, ops.desc_import_object),
+                .promise => try writeLabel(sink, ops.desc_import_promise),
             }
             try writePositiveInt(sink, near.export_position.int());
             try endRecord(sink);
         },
         .far => |far| {
-            try openRecord(sink, "desc:export");
+            try openRecord(sink, ops.desc_export);
             try writePositiveInt(sink, far.import_position.int());
             try endRecord(sink);
         },
         .promise => |promise| {
-            try openRecord(sink, "desc:answer");
+            try openRecord(sink, ops.desc_answer);
             try writePositiveInt(sink, promise.answer_position.int());
             try endRecord(sink);
         },
@@ -431,7 +431,7 @@ pub fn writePayloadReference(allocator: std.mem.Allocator, sink: anytype, refere
         // target* never reaches here: `writeTargetReference` refuses it first.
         .sturdy => |source| {
             const sturdy = try view.borrowSturdy(source);
-            try openRecord(sink, "ocapn-sturdyref");
+            try openRecord(sink, ops.sturdyref);
             try signing.writePeerLocatorRecord(sink, allocator, sturdy.peer);
             try writeBytes(sink, sturdy.swissnum);
             try endRecord(sink);

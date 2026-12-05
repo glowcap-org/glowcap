@@ -34,7 +34,7 @@ fn finishSignedHandoff(bytes: []const u8, cursor: *usize, envelope_start: usize)
     if (syntax.readKnownLabel(bytes, cursor, ops.handoff_give))
         return .{ .give = try finishSignedGive(bytes, cursor, envelope_start) };
 
-    if (syntax.readKnownLabel(bytes, cursor, "desc:handoff-receive")) {
+    if (syntax.readKnownLabel(bytes, cursor, ops.handoff_receive)) {
         var receive = try readBorrowedReceivePayload(bytes, cursor);
         try syntax.readByte(bytes, cursor, '>');
         const sig = try syntax.readSignatureView(bytes, cursor);
