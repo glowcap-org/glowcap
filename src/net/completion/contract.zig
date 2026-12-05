@@ -142,7 +142,7 @@ pub const CloseReport = struct {
 /// Platform backends start at depth zero. Synthetic fds use successively
 /// longer negative prefixes (`10`, `110`, ...), while user data and recv tokens
 /// claim one high bit per layer. OS fds stay non-negative and Loop user data
-/// stays below bit 35 (`max_conns < maxInt(u32)`), so neither can collide.
+/// stays below bit 35 (`max_conns <= maxInt(u32)`), so neither can collide.
 pub fn AdapterNamespace(comptime Platform: type) type {
     if (!@hasDecl(Platform, "adapter_depth"))
         @compileError(@typeName(Platform) ++ " must declare `pub const adapter_depth = 0` before it can be wrapped by a completion adapter");

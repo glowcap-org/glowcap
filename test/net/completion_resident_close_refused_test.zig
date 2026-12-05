@@ -19,6 +19,7 @@ const Epoll = net.epoll_white_box.TestBackend;
 const EpollResident = net.completion_resident.Resident(Epoll, net.tcp.CompletionPolicy(Epoll));
 
 const HeldPlatform = @import("../support/held_platform.zig").HeldPlatform;
+const FullListener = @import("../support/full_listener.zig").FullListener;
 const Held = external.CompletionBackend(HeldPlatform);
 const HeldResident = net.completion_resident.Resident(Held, external.ResidentPolicy(Held, external.PlatformRefused(HeldPlatform)));
 
@@ -158,37 +159,6 @@ test "close refused: the drain retires a healthy connection beside a stranded on
     try std.testing.expect(stranded.stranded);
     try rig.expectStranded(&stranded.inflight);
 }
-
-/// A loopback listener whose accept queue is full: with a backlog of zero
-/// the kernel queues one connection and drops every later handshake, so a
-/// dial to it stays connecting.
-const FullListener = struct {
-    listener: i32,
-    filler: i32,
-    port: u16,
-
-    fn open() !FullListener {
-        const listener: i32 = @intCast(linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0));
-        errdefer _ = linux.close(listener);
-        var address: linux.sockaddr.in = .{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f000001) };
-        var len: linux.socklen_t = @sizeOf(linux.sockaddr.in);
-        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.bind(listener, @ptrCast(&address), len)));
-        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.listen(listener, 0)));
-        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.getsockname(listener, @ptrCast(&address), &len)));
-
-        const filler: i32 = @intCast(linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.NONBLOCK | linux.SOCK.CLOEXEC, 0));
-        errdefer _ = linux.close(filler);
-        _ = linux.connect(filler, @ptrCast(&address), len); // tolerant: the poll below reads the outcome
-        var poll_fds = [_]linux.pollfd{.{ .fd = filler, .events = linux.POLL.OUT, .revents = 0 }};
-        if (linux.poll(&poll_fds, 1, 2_000) != 1) return error.FillerNeverConnected;
-        return .{ .listener = listener, .filler = filler, .port = std.mem.bigToNative(u16, address.port) };
-    }
-
-    fn close(self: FullListener) void {
-        _ = linux.close(self.filler);
-        _ = linux.close(self.listener);
-    }
-};
 
 test "close refused: the drain returns the cause of a connect epoll dropped with the descriptor" {
     if (builtin.target.os.tag != .linux) return error.SkipZigTest;
