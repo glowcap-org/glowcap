@@ -102,7 +102,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
-- `glowcap_tcp_netlayer_shutdown` on another thread no longer frees a TCP dial that is still starting, which could crash the process. The dial is canceled once its task exists, and a start the system refuses returns its error.
+- Closing a TCP or onion netlayer while the driver still had a dial in flight could crash the process when the driver later finished or canceled that dial. The shutdown now cancels the dial's task and leaves the attempt to the driver: finishing it returns the dial's own failure, or `ConnectionLost` (`GLOWCAP_ERR_IO`) when the shutdown cut it short.
 - `net.TcpLoop` and the other completion loops refuse a `max_conns` of `maxInt(u32)` or more with `error.MaxConnsExceedsLinkWidth` instead of stopping the process.
 - A settle posted to a `SettleMailbox` whose resolver ran out of memory no longer ends every session of its Host. The settle stays in the mailbox, later settles wait behind it, and the runtime applies it once memory returns.
 - A dial whose first start fails with a transient fault now retries on the dial-retry policy, as a later attempt does, and the `DialOutcomeObserver` hears that attempt. Before, it failed at once and the observer heard nothing.

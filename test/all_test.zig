@@ -572,6 +572,7 @@ comptime {
         _ = @import("c_abi/relay_provider/readiness_test.zig");
         _ = @import("c_abi/relay_provider/reactor_failure_test.zig");
         _ = @import("c_abi/tcp_provider_options_test.zig");
+        _ = @import("c_abi/tcp_provider_shutdown_test.zig");
         _ = @import("c_abi/tcp_profiles_test.zig");
         if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
             _ = @import("c_abi/driver_loop/close_test.zig");
