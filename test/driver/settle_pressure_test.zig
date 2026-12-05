@@ -6,7 +6,8 @@
 //!
 //! The resolvers are local deferred answers on the runtime's own core, and the
 //! shortage is a `FailingOnce` on the runtime's allocator, so the refusal lands
-//! inside the resolver verb and nowhere else.
+//! inside the resolver verb and nowhere else. Time is a `SteppedClock` the test
+//! advances to the retry deadline.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -16,6 +17,7 @@ const driver_core = driver.core;
 const HostRuntime = driver.HostRuntime;
 const harness = @import("host_runtime_step/harness.zig");
 const FailingOnce = @import("../support/failing_once.zig").FailingOnce;
+const SteppedClock = @import("../support/stepped_clock.zig").SteppedClock;
 
 const a = std.testing.allocator;
 
@@ -33,8 +35,11 @@ const Deferring = struct {
     }
 };
 
+const retry_ms = HostRuntime.testing.memory_retry_ms;
+
 const Rig = struct {
     failing: FailingOnce,
+    clock: SteppedClock,
     runtime: HostRuntime,
     mailbox: *driver.SettleMailbox,
     calls: usize = 0,
@@ -44,8 +49,13 @@ const Rig = struct {
 
     /// A runtime whose core holds `count` deferred local answers.
     fn init(self: *Rig, count: usize) !void {
-        self.* = .{ .failing = FailingOnce.init(a, std.math.maxInt(usize)), .runtime = undefined, .mailbox = undefined };
-        self.runtime = try HostRuntime.init(self.failing.allocator(), std.testing.io, .{}, .ephemeral, harness.steppedQuiet());
+        self.* = .{
+            .failing = FailingOnce.init(a, std.math.maxInt(usize)),
+            .clock = SteppedClock.init(std.testing.io, 0, std.time.ns_per_us),
+            .runtime = undefined,
+            .mailbox = undefined,
+        };
+        self.runtime = try HostRuntime.init(self.failing.allocator(), self.clock.io(), .{}, .ephemeral, harness.steppedQuiet());
         errdefer self.runtime.deinit();
         self.mailbox = try self.runtime.settleMailbox();
         const host = self.runtime.core;
@@ -99,6 +109,7 @@ test "a settle out of memory stays in the mailbox as debt and applies once when 
     try std.testing.expect(runtime.core.memory_retry_due_ms != null);
     try std.testing.expect(!rig.ready(0));
 
+    rig.clock.advanceMs(retry_ms);
     var steps: usize = 0;
     while (!rig.ready(0)) : (steps += 1) {
         if (steps == 8) return error.SettleNeverApplied;
@@ -109,6 +120,30 @@ test "a settle out of memory stays in the mailbox as debt and applies once when 
     try std.testing.expectEqual(@as(usize, 0), runtime.core.resolver_index.count());
     _ = try runtime.stepAny(0);
     try std.testing.expect(rig.ready(0));
+}
+
+test "a retained settle is not applied again before the retry deadline, and is applied at it" {
+    var rig: Rig = undefined;
+    try rig.init(1);
+    defer rig.deinit();
+    const runtime = &rig.runtime;
+    try rig.post(0);
+
+    rig.starve(false);
+    try HostRuntime.testing.applySettleMailbox(runtime);
+    try std.testing.expect(rig.failing.induced);
+    try std.testing.expectEqual(@as(usize, 1), rig.mailbox.count);
+
+    // Memory is back, so any verb call now would apply the row.
+    for (0..4) |_| _ = try runtime.stepAny(0);
+    try std.testing.expectEqual(@as(usize, 1), rig.mailbox.count);
+    try std.testing.expect(runtime.core.memory_retry_due_ms != null);
+
+    rig.clock.advanceMs(retry_ms);
+    _ = try runtime.stepAny(0);
+    try std.testing.expectEqual(@as(usize, 0), rig.mailbox.count);
+    try std.testing.expectEqual(@as(usize, 0), runtime.core.resolver_index.count());
+    try std.testing.expect(runtime.terminalFailure() == null);
 }
 
 test "a settle out of memory holds its place: no later row applies ahead of it, and a full ring refuses the poster" {
