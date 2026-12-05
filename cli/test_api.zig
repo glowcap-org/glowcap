@@ -34,6 +34,7 @@ pub const repl_links = @import("repl/links.zig");
 pub const repl_ecs = @import("repl/ecs/mod.zig");
 pub const repl_exec = @import("repl/exec.zig");
 const repl_history = @import("repl/history.zig");
+const mcp_tests = @import("mcp/mod.zig");
 const ocapn_partner_failure = @import("ocapn/partner_failure.zig");
 const installation_manifest = @import("installation/manifest.zig");
 pub const repl_await_queue = @import("repl/await_queue.zig");
@@ -53,6 +54,7 @@ comptime {
     _ = repl_select;
     _ = repl_ecs;
     _ = installation_manifest;
+    _ = mcp_tests;
     _ = ocapn_partner_failure;
     _ = ocapn_listen_background;
     // CLI tests cover registry and orchestration without opening iroh. Link the
