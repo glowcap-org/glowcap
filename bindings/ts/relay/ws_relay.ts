@@ -184,8 +184,9 @@ export async function webSocketRelay(
 		throw refusal;
 	}
 	const { source, sink, close, cancel } = io;
+	let limits: Readonly<RelayConfig>;
 	try {
-		checkRelayConfig(config);
+		limits = checkRelayConfig(config);
 	} catch (refusal) {
 		await retainCleanupFailures(refusal, [cancel, () => close(1011, RELAY_MISCONFIGURED)]);
 		throw refusal;
@@ -202,7 +203,7 @@ export async function webSocketRelay(
 			await retainCleanupFailures(err, [cancel, () => close(1011, dialFailReason)]);
 			throw new RelayDialFailed(dialFailReason, err);
 		}
-		await relayBytes(source, sink, channel, config, () => close());
+		await relayBytes(source, sink, channel, limits, () => close());
 	} finally {
 		options?.signal?.removeEventListener("abort", stop);
 	}

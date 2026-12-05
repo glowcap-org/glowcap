@@ -6,7 +6,7 @@ import {
 	webSocketRelay,
 } from "../ws_relay.ts";
 import { Rendezvous } from "../rendezvous.ts";
-import { relayBytes } from "../relay.ts";
+import { relayBytes, type RelayChannel, type RelayConfig } from "../relay.ts";
 import { isKeyDesignator, secondaryFailures } from "@glowcap/runtime";
 import { assertEquals, assertIncludes } from "../../test/assert.ts";
 
@@ -510,4 +510,25 @@ Deno.test("webSocketChannel throws on a refused option and leaves the socket unt
 	assertEquals(ws.onclose, null);
 	assertEquals(ws.onerror, null);
 	assertEquals(ws.closeCode, undefined);
+});
+
+Deno.test("webSocketRelay runs the session on the limits it checked before the dial", async () => {
+	const ws = new FakeWebSocket();
+	const config: RelayConfig = { idleTimeoutMs: 0, maxBytesPerSession: 0 };
+	let finishDial!: (channel: RelayChannel) => void;
+	let farClosed = 0;
+	const relayed = webSocketRelay(
+		ws as unknown as WebSocket,
+		() => new Promise<RelayChannel>((resolve) => finishDial = resolve),
+		"dial failed",
+		config,
+	);
+	config.idleTimeoutMs = -1;
+	finishDial({
+		read: () => Promise.resolve(null),
+		write: () => Promise.resolve(),
+		close: () => (farClosed++, Promise.resolve()),
+	});
+	await relayed;
+	assertEquals(farClosed, 1);
 });

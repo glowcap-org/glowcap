@@ -148,3 +148,29 @@ Deno.test("relayBytes reads its limits once, so a mutated config changes nothing
 	assertEquals(outcome, "settled");
 	assertEquals(sourceClosed, true);
 });
+
+Deno.test("relayBytes closes both legs when reading its config throws", async () => {
+	const unreadable = new Error("idleTimeoutMs getter threw");
+	const config: RelayConfig = {
+		get idleTimeoutMs(): number {
+			throw unreadable;
+		},
+		maxBytesPerSession: 0,
+	};
+	let channelClosed = 0;
+	let sourceClosed = 0;
+	const rejection = await relayBytes(
+		{ read: () => Promise.resolve(null) },
+		{ write: () => Promise.resolve() },
+		{
+			read: () => Promise.resolve(null),
+			write: () => Promise.resolve(),
+			close: () => (channelClosed++, Promise.resolve()),
+		},
+		config,
+		() => (sourceClosed++, Promise.resolve()),
+	).catch((error) => error);
+	assertEquals(rejection, unreadable);
+	assertEquals(channelClosed, 1);
+	assertEquals(sourceClosed, 1);
+});

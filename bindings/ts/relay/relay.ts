@@ -13,7 +13,7 @@
 // kernel write. A sink that cannot block (a fire-and-forget send) has no
 // backpressure and must be bounded some other way.
 
-import { retainSecondaryFailure } from "@glowcap/runtime/transport";
+import { FirstFailure } from "@glowcap/runtime/cleanup";
 import type { Timer } from "@glowcap/runtime/transport";
 import { BINDING_RELAY_IDLE_TIMEOUT_MAX_MS } from "@glowcap/abi";
 
@@ -57,9 +57,10 @@ function shown(value: unknown): string {
 	return String(value);
 }
 
-/** Refuse a config whose limits cannot mean what they say: a `RangeError`
- * naming the option and the value, before any session work starts. */
-export function checkRelayConfig(config: RelayConfig): void {
+/** Read a config's limits once and refuse any that cannot mean what they say:
+ * a `RangeError` naming the option and the value, before any session work
+ * starts. Returns the limits it checked, so a session runs on exactly them. */
+export function checkRelayConfig(config: RelayConfig): Readonly<RelayConfig> {
 	const ms = config.idleTimeoutMs;
 	if (!Number.isInteger(ms) || ms < 0 || ms > BINDING_RELAY_IDLE_TIMEOUT_MAX_MS) {
 		throw new RangeError(
@@ -73,6 +74,7 @@ export function checkRelayConfig(config: RelayConfig): void {
 			`maxBytesPerSession=${shown(cap)} is not accepted: use 0 for unlimited or a whole number of bytes`,
 		);
 	}
+	return Object.freeze({ idleTimeoutMs: ms, maxBytesPerSession: cap });
 }
 
 /**
@@ -87,8 +89,9 @@ export function checkRelayConfig(config: RelayConfig): void {
  * the caller does not need to close anything again after this settles. EOF,
  * the byte cap, and the idle timeout resolve normally; an I/O or teardown
  * failure rejects with the exact first cause after both legs have stopped.
- * A refused config rejects with its `RangeError` after the same teardown, and
- * the limits are read once, so changing `config` afterward changes nothing.
+ * A config that `checkRelayConfig` refuses, or that cannot be read, rejects
+ * with that error after the same teardown. The limits are read once, so
+ * changing `config` afterward changes nothing.
  */
 export async function relayBytes(
 	source: ByteSource,
@@ -100,11 +103,7 @@ export async function relayBytes(
 	let bytesTransferred = 0;
 	let timeoutHandle: Timer | null = null;
 	let teardownBarrier: Promise<void> | null = null;
-	const failures: unknown[] = [];
-
-	const retainFailure = (error: unknown) => {
-		failures.push(error);
-	};
+	const failures = new FirstFailure();
 
 	const teardown = (): Promise<void> => {
 		if (teardownBarrier != null) return teardownBarrier;
@@ -119,32 +118,20 @@ export async function relayBytes(
 			// Record in stable owner order even when the physical closes complete in
 			// the opposite order. The operation failure, if any, was retained before
 			// teardown started and therefore remains primary.
-			for (const outcome of outcomes) {
-				if (outcome.status === "rejected") retainFailure(outcome.reason);
-			}
+			failures.addRejections(outcomes);
 		})();
 		return teardownBarrier;
 	};
 
-	const settleFailures = () => {
-		if (failures.length === 0) return;
-		let failure = failures[0];
-		for (const secondary of failures.slice(1)) {
-			failure = retainSecondaryFailure(failure, secondary);
-		}
-		throw failure;
-	};
-
-	const limits: RelayConfig = {
-		idleTimeoutMs: config.idleTimeoutMs,
-		maxBytesPerSession: config.maxBytesPerSession,
-	};
+	let limits: Readonly<RelayConfig>;
 	try {
-		checkRelayConfig(limits);
+		limits = checkRelayConfig(config);
 	} catch (refusal) {
-		retainFailure(refusal);
+		failures.add(refusal);
 		await teardown();
-		settleFailures();
+		// The refusal is the first failure, so a teardown failure is already
+		// retained on it.
+		throw refusal;
 	}
 
 	// An inactivity timeout, not a lifetime cap: any chunk in either direction
@@ -173,7 +160,7 @@ export async function relayBytes(
 			// Teardown interrupts the sibling's pending read/write. Its
 			// resulting transport rejection is cancellation evidence, not a second
 			// session failure; only an error observed before teardown owns the result.
-			if (teardownBarrier == null) retainFailure(error);
+			if (teardownBarrier == null) failures.add(error);
 		}
 	})();
 
@@ -188,7 +175,7 @@ export async function relayBytes(
 				await sink.write(chunk);
 			}
 		} catch (error) {
-			if (teardownBarrier == null) retainFailure(error);
+			if (teardownBarrier == null) failures.add(error);
 		}
 	})();
 
@@ -199,5 +186,5 @@ export async function relayBytes(
 		await teardown();
 		await Promise.allSettled([legA, legB]);
 	}
-	settleFailures();
+	failures.throwIfAny();
 }
