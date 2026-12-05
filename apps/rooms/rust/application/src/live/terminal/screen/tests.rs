@@ -162,6 +162,24 @@ fn a_full_screen_program_leaves_the_main_screen_as_it_was() {
 }
 
 #[test]
+fn a_pending_wrap_lasts_while_wrapping_is_off() {
+	assert_eq!(text(&screen(4, 2, b"abcd\x1b[?7l\x1b[?7hX")), ["abcd", "X"]);
+	// A cursor kept with its row full comes back full, and wrapping turned
+	// off after it in the same sequence leaves that alone.
+	assert_eq!(text(&screen(4, 2, b"abcd\x1b7\x1b[?1048;7l\x1b[?7hX")), ["abcd", "X"]);
+}
+
+#[test]
+fn the_modes_of_one_sequence_apply_in_its_order() {
+	// The main screen comes back while wrapping is on, so its full row stays full.
+	let leave_first = screen(4, 2, b"abcd\x1b[?1049h\x1b[?1049;7l\x1b[?7hX");
+	assert_eq!(text(&leave_first), ["abcd", "X"]);
+	// Wrapping is off when it comes back, so the row is no longer full.
+	let wraps_first = screen(4, 2, b"abcd\x1b[?1049h\x1b[?7;1049l\x1b[?7hX");
+	assert_eq!(text(&wraps_first), ["abcX", ""]);
+}
+
+#[test]
 fn nothing_a_command_writes_reaches_past_the_grid() {
 	let quiet = screen(20, 2, b"ab");
 	// A status query, a device query, a title, a clipboard write, a device

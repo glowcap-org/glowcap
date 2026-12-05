@@ -11,8 +11,8 @@
 //! cells.
 //!
 //! A screen has one size for its life. A terminal draws its held bytes again
-//! at its current size. Its modes are a `Modes`, which only `Modes::act`
-//! changes; the screen moves the cells and positions.
+//! at its current size. Its modes are a `Modes`, which only `Modes::set`
+//! writes; the screen moves the cells and positions.
 use super::{
 	Refusal, Size,
 	modes::{self, Modes, Set},
@@ -170,12 +170,12 @@ impl Screen {
 	}
 
 	fn act(&mut self, action: Action) {
-		let mut shown = self.alternate();
-		self.modes.act(&action);
 		let mut set = false;
 		modes::each(&action, |change| {
 			set = true;
-			self.follow(change, &mut shown);
+			let shown = self.alternate();
+			self.modes.set(change);
+			self.follow(change, shown);
 		});
 		if set {
 			return;
@@ -288,14 +288,11 @@ impl Screen {
 		self.wrap_next = kept.wrap_next && self.modes.wraps();
 	}
 
-	/// Move the cells and positions a mode change moves, after `Modes::act`
-	/// changed the modes. `shown` is whether the alternate screen shows.
-	fn follow(&mut self, change: Set<'_>, shown: &mut bool) {
+	/// Move the cells and positions a mode change moves, after `Modes::set`
+	/// applied it. `shown` is whether the alternate screen showed before it.
+	fn follow(&mut self, change: Set<'_>, shown: bool) {
 		match change {
-			Set::Alternate(on) if on != *shown => {
-				*shown = on;
-				self.show_alternate(on);
-			}
+			Set::Alternate(on) if on != shown => self.show_alternate(on),
 			Set::Kept(true) => self.kept = self.here(),
 			Set::Kept(false) => self.back(self.kept),
 			Set::Region(_) => self.go(0, 0),

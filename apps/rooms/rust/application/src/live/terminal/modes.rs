@@ -3,8 +3,10 @@
 //! cursor sits), and the modes, which are everything else that decides what
 //! later bytes do. A trim loses the cells and the positions and keeps every
 //! mode. `Modes` is that third part whole: a screen holds it as its only copy,
-//! and `Modes::act` is the one function that changes it, for a screen and for
-//! a trim's checkpoint alike.
+//! and `Modes::set` is the one function that writes it, one change at a time
+//! in the order the bytes give them. A screen calls it for each change before
+//! it moves what that change moves, and a trim's checkpoint calls it through
+//! `Modes::act`.
 use super::{
 	MAX_ROWS,
 	parse::{Action, Params},
@@ -13,6 +15,7 @@ use super::{
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// One mode change an action asks for.
+#[derive(Clone, Copy)]
 pub(super) enum Set<'a> {
 	Wraps(bool),
 	Cursor(bool),
@@ -150,9 +153,13 @@ impl Modes {
 		if top < last { (top - 1, last - 1) } else { whole }
 	}
 
-	/// Follow every mode change of one action.
+	/// Follow every mode change of one action, in order.
 	pub(super) fn act(&mut self, action: &Action) {
-		each(action, |change| match change {
+		each(action, |change| self.set(change));
+	}
+	/// Apply one mode change. Nothing else writes a mode.
+	pub(super) fn set(&mut self, change: Set<'_>) {
+		match change {
 			Set::Wraps(on) => self.wraps = on,
 			Set::Cursor(on) => self.cursor = on,
 			Set::Alternate(true) => {
@@ -172,7 +179,7 @@ impl Modes {
 			Set::Style(params) => self.style.select(params),
 			Set::Region(params) => self.region = Region::asked(params),
 			Set::Reset => *self = Self::default(),
-		});
+		}
 	}
 }
 
