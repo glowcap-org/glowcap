@@ -315,11 +315,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.public
 			.get(&state::folded(name))
 			.is_some_and(|key| Some(key) != own_key.as_ref());
-		let recorded = authority
-			.managed_room_id_for_name(name)
-			.is_some_and(|id| own.is_none_or(|own| state::folded(id) != state::folded(own)));
-		let durable = authority.room_link_active(name) && authority.managed_room(name).is_none();
-		live || recorded || durable
+		live || authority.public_name_taken(name, own)
 	}
 	/// A fresh registration id for a public-room generation, drawn by the
 	/// adapter. The policy checks it names nothing live.

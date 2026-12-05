@@ -285,8 +285,12 @@ impl Authority {
 					.map(|room| (room.name.as_str(), room.id.as_str())),
 			)
 	}
-	pub fn public_name_taken(&self, name: &str) -> bool {
-		self.managed_room_id_for_name(name).is_some()
+	/// Whether a listed `name` meets a managed room's recorded name or a
+	/// durable room link. `own` is a managed room's recovery key, whose own
+	/// recorded name never collides with it.
+	pub fn public_name_taken(&self, name: &str, own: Option<&str>) -> bool {
+		self.managed_room_id_for_name(name)
+			.is_some_and(|id| own.is_none_or(|own| fold(id) != fold(own)))
 			|| (self.room_link_active(name) && self.managed_room(name).is_none())
 	}
 	pub fn room_link_active(&self, name: &str) -> bool {
