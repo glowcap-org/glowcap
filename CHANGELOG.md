@@ -83,6 +83,7 @@ Releases before 0.1.7 are in the
 - TypeScript WebSocket and WebRTC channels admit at most 256 queued messages per direction. Callers can await writes to stay within the limit. The WebSocket adapter closes a refused text message with application code 4003 and a full inbound queue with 4009.
 - Custom byte-channel connectors must pass the pending dial to session establishment so an enliven can join its handshake. Python and Racket connector callbacks now receive a fifth argument, the pending dial or an empty value on an explicit connect. Forward it as `pending_dial=` in Python or `#:pending-dial` in Racket.
   Rust connectors should establish the channel with `DialOrigin::dial_channel` and use `..` when matching the introducer on `DialOrigin::Pending`. TypeScript connectors pass `request.pendingDial` to `Session.establishDialedLocator`. C embedders use `glowcap_host_session_open_pending_dial` with the action's ticket and route index.
+- `glowcap_host_session_open_pending_dial` on a Host that is closing or closed returns `GLOWCAP_ERR_CLOSED`. Before, it returned `GLOWCAP_ERR_INVALID_ARGUMENT`, the same as a stale route. A connector that retries on an invalid argument should treat closed as final.
 
 ### Removed
 
