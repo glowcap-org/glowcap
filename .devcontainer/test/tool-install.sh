@@ -7,7 +7,7 @@
 # wiring and cannot establish that a seed bump is installable.
 # Called by .github/workflows/agent-tools.yml, separately from product checks.
 #
-#   tool-install.sh <tool>...     (claude codex cursor-agent opencode)
+#   tool-install.sh <tool>...     (claude codex cursor-agent opencode pi)
 #
 # It never touches the shared cache (temporary root), never reads or writes
 # real credentials (isolated configuration directories), and never sends a
@@ -19,7 +19,7 @@ set -uo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [[ $# -eq 0 ]]; then
-    echo "usage: tool-install.sh <tool>... (e.g. claude codex cursor-agent opencode)" >&2
+    echo "usage: tool-install.sh <tool>... (e.g. claude codex cursor-agent opencode pi)" >&2
     exit 64
 fi
 
@@ -68,6 +68,7 @@ run_name() {
         GLOWCAP_TOOLS_CACHE_ROOT="${cache_root}" \
         CLAUDE_CONFIG_DIR="${state}/claude" \
         CODEX_HOME="${state}/codex" \
+        PI_CODING_AGENT_DIR="${state}/pi" \
         CURSOR_CONFIG_DIR="${state}/cursor" \
         CURSOR_DATA_DIR="${state}/cursor" \
         XDG_CONFIG_HOME="${state}/xdg-config" \

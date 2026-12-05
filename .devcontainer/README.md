@@ -256,7 +256,7 @@ Cargo is configured for build speed:
 
 ## Managed tools: the AI harnesses
 
-`claude`, `codex`, `opencode`, and the Cursor agent CLI (`agent` and
+`claude`, `codex`, `opencode`, `pi`, and the Cursor agent CLI (`agent` and
 `cursor-agent`) are not in the image, and neither is Playwright's browser set.
 A harness's first use installs the checkout's seed, the version `pins.sh`
 names, into the shared cache at `~/.cache/glowcap/installed/<platform>/<tool>`.

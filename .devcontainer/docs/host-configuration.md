@@ -21,6 +21,7 @@ directories into every worktree:
 | opencode | `~/.local/share/opencode` | Login and user data |
 | opencode | `~/.config/opencode` | Providers and default model |
 | Codex | `~/.codex` | Login, configuration, skills, and sessions |
+| Pi | `~/.pi` | Login, models, extensions, skills, and sessions |
 | Agent resources | `~/.config/agents` | User-level resources for `.agents/` |
 | Serena | `~/.serena` | User-level configuration |
 
@@ -78,9 +79,9 @@ keep its token in a desktop keyring instead of `~/.config/gh/hosts.yml`. Run
 file-backed login is then shared by every worktree.
 
 Claude Code credentials live in `~/.claude/.credentials.json`, opencode uses
-`~/.local/share/opencode/auth.json`, Codex uses `~/.codex/auth.json`, and the
-Cursor agent CLI on Linux keeps tokens in `~/.config/cursor/auth.json` (or takes
-`CURSOR_API_KEY` from the environment). Their host binds include each file. The
+`~/.local/share/opencode/auth.json`, Codex uses `~/.codex/auth.json`, Pi uses
+`~/.pi/agent/auth.json`, and the Cursor agent CLI on Linux keeps tokens in
+`~/.config/cursor/auth.json` (or takes `CURSOR_API_KEY` from the environment). Their host binds include each file. The
 `gh` binary and agent CLIs come from the image, and the [README](../README.md)
 covers signing in to Cursor from a container with no browser.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The managed-tool dispatcher. The image links every managed command name
-# (claude, codex, opencode, agent, cursor-agent) to this file; the invoked
+# (claude, codex, opencode, agent, cursor-agent, pi) to this file; the invoked
 # name selects the tool. Resolve this script through its own real path,
 # the links dangle during the image build and resolve once the workspace
 # bind lands, exactly like the repo-root glowcap shim.

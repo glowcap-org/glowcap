@@ -75,6 +75,7 @@ glowcap_devcontainer_host_state_rows() {
     printf '%s\n' \
         .claude:/home/vscode/.claude \
         .codex:/home/vscode/.codex \
+        .pi:/home/vscode/.pi \
         .cursor:/home/vscode/.cursor \
         .config/cursor:/home/vscode/.config/cursor \
         .config/gh:/home/vscode/.config/gh \

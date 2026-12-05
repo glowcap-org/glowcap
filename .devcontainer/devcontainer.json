@@ -49,6 +49,7 @@
     // of ~/.config. hooks/initialize.sh creates every source before Docker sees it.
     "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind",
     "source=${localEnv:HOME}/.codex,target=/home/vscode/.codex,type=bind",
+    "source=${localEnv:HOME}/.pi,target=/home/vscode/.pi,type=bind",
     "source=${localEnv:HOME}/.cursor,target=/home/vscode/.cursor,type=bind",
     "source=${localEnv:HOME}/.config/cursor,target=/home/vscode/.config/cursor,type=bind",
     "source=${localEnv:HOME}/.config/gh,target=/home/vscode/.config/gh,type=bind",
