@@ -15,6 +15,7 @@ const model = glowcap.ocapn.model;
 const crypto = glowcap.foundation.crypto;
 const net = glowcap.net;
 const Fixture = fx.Fixture;
+const residents = @import("../host_runtime_multiplexed/residents.zig");
 
 /// `peer` with one alternative route, written into `entries`.
 fn withAlternative(peer: model.PeerLocator, entries: *[1]model.HintEntry, alternative: []const u8) model.PeerLocator {
@@ -272,6 +273,32 @@ test "blocking enliven reports a known transport no provider serves, and retries
     try std.testing.expectEqual(@as(usize, 0), f.runtime.core.pending_enliven_count);
     try std.testing.expectEqual(@as(usize, 0), f.runtime.pending_opens.items.len);
     try std.testing.expectEqual(@as(usize, 0), f.runtime.open_admissions);
+}
+
+test "blocking enliven reports a custom route-bundle transport from its dial, and leaves nothing pending" {
+    var f: Fixture = undefined;
+    try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{});
+    defer f.stop();
+    var bundle = try residents.AcceptOwnershipResident.init();
+    defer bundle.deinit();
+    _ = try f.runtime.addResident(
+        .{ .symbol = "x-route-bundle", .designator_scheme = .key, .dial_shape = .route_bundle },
+        bundle.multiplexedResident(),
+    );
+    const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x5f))).publicKey().toDesignator();
+    const next_vow = f.runtime.core.vow_ids.next;
+    // The decision commits a dial, and the session open refuses a route
+    // bundle that reached it unexpanded.
+    try std.testing.expectError(error.UnknownTransport, f.runtime.enliven(.{
+        .peer = .hintless("x-route-bundle", &key),
+        .swissnum = "echo",
+    }));
+    try std.testing.expectEqual(next_vow + 1, f.runtime.core.vow_ids.next);
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.node.pendingDialCount());
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.pending_opens.items.len);
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.open_admissions);
+    try std.testing.expectEqual(@as(usize, 0), bundle.dial_starts);
 }
 
 test "blocking enliven reports a full pending-open table, and retries nothing" {
