@@ -65,6 +65,7 @@ import { settingsConnectionTab } from "../../../lib/text/settings.ts";
 import { settingsSessionTab } from "../../../lib/text/session_settings.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Choice, Choices } from "../Choices.tsx";
+import { useAsyncAction } from "../async_action.ts";
 
 const Holdings = lazy(loadSettingsHoldings);
 const SessionSettings = lazy(loadSettingsSession);
@@ -92,12 +93,6 @@ interface SettingsProps {
 
 /** Which press is choosing home: the select, or the server's own directory. */
 export type HomeChoosing = "select" | "served";
-
-/** What a home choice asked from `from` runs as, or null while `choosing` is
- * in flight, so one choice runs at a time whichever control asks. */
-export function homeChoiceFrom(choosing: HomeChoosing | null, from: HomeChoosing): HomeChoosing | null {
-	return choosing == null ? from : null;
-}
 
 /** The radios, in the order they are drawn, the default first. */
 const DM_CHOICES: readonly { value: DmMode; label: string; said: string }[] = [
@@ -182,16 +177,19 @@ function SettingsDialog(
 	const served = roomLoc == null ? null : session.directoryId(roomLoc);
 	const servedHome = served !== null && served !== homeDirectory && dirs.has(served) ? served : null;
 	const [homeError, setHomeError] = useState("");
-	const [homeBusy, setHomeBusy] = useState<HomeChoosing | null>(null);
-	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) => {
-		const choosing = homeChoiceFrom(homeBusy, from);
-		if (choosing == null) return;
-		setHomeBusy(choosing);
-		void session.chooseHomeDirectory(id).then((why) => {
-			setHomeError(why);
-			setHomeBusy(null);
-		});
-	};
+	// One choice runs at a time whichever control asks: a second press, even in
+	// the same turn, joins the one running.
+	const [homeFrom, setHomeFrom] = useState<HomeChoosing>("select");
+	const home = useAsyncAction(
+		async (signal, id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) => {
+			setHomeFrom(from);
+			const why = await session.chooseHomeDirectory(id);
+			if (!signal.aborted) setHomeError(why);
+		},
+	);
+	const homeBusy = home.busy ? homeFrom : null;
+	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) =>
+		void home.run(id, from);
 	const [dmBusy, setDmBusy] = useState(false);
 	const dmSaving = useRef(false);
 	useModalDialog(
@@ -332,7 +330,7 @@ function SettingsDialog(
 											id="homeDirectory"
 											label={settingsHomeChoice}
 											hint={dirs.size === 0 ? settingsHomeHintEmpty : settingsHomeHint}
-											said={homeError}
+											said={home.why !== "" ? home.why : homeError}
 										>
 											{(wiring) => (
 												<span className="select-wrap">

@@ -18,7 +18,6 @@ import { Textarea } from "../web/ui/Textarea.tsx";
 import { Checkbox } from "../web/ui/Checkbox.tsx";
 import { Choice } from "../web/ui/Choices.tsx";
 import { EntryAct } from "../web/ui/EntryAct.tsx";
-import { homeChoiceFrom } from "../web/ui/settings/Settings.tsx";
 import { attributes, pressState } from "./support/markup.ts";
 
 function action(work: (signal: AbortSignal) => Promise<unknown>) {
@@ -334,14 +333,21 @@ Deno.test("a pressed act in a well keeps the keyboard while its work runs, and a
 	assertEquals(pressState(drawn(false, false), "act"), "offered");
 });
 
-Deno.test("home is chosen one press at a time, whichever control asks", () => {
-	assertEquals(homeChoiceFrom(null, "served"), "served");
-	assertEquals(homeChoiceFrom(null, "select"), "select");
-	for (const choosing of ["select", "served"] as const) {
-		for (const from of ["select", "served"] as const) {
-			assertEquals(homeChoiceFrom(choosing, from), null, `${from} waits while ${choosing} is choosing`);
-		}
-	}
+Deno.test("a press from another control in the same turn is the press already running", async () => {
+	// The home choice's shape: two controls ask one action, each naming itself.
+	const done = deferred<void>();
+	const asked: string[] = [];
+	const run = new ActionRun<[string]>(() => (_signal, from) => {
+		asked.push(from);
+		return done.promise;
+	}, () => {});
+	const first = run.run("select");
+	assertEquals(run.run("served") === first, true, "the second control's press joins the first");
+	assertEquals(asked, ["select"]);
+	done.resolve();
+	await first;
+	await run.run("served");
+	assertEquals(asked, ["select", "served"], "a press after the first lands runs on its own");
 });
 
 Deno.test("a field in flight keeps its resting look and only a disabled one looks refused", async () => {
