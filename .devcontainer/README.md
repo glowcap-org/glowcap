@@ -390,6 +390,24 @@ cannot reuse an archive written in another version’s format. Pin updates move
 the image and editor paths together. Rebuild and recreate the container to use
 the new path. Existing caches remain available to older worktrees.
 
+Nothing collects `zig-local` or Cargo's `incremental` directories, so a
+worktree's volume only grows. `glowcap-dev bash .devcontainer/bin/cache.sh size`
+prints its total and three largest parts. `cache.sh prune` removes `zig-local`
+and every Cargo `incremental` directory and reports what it freed. Both verbs
+exit 1 when the volume is absent.
+
+`prune` runs as a command of the build lease, so a build that starts meanwhile
+is refused and a held lease refuses `prune` (exit 75). Services take no lease
+but hold a shared lock on `.local/glowcap-service.lock` (override with
+`GLOWCAP_SERVICE_LOCK_FILE`) while they run, naming each step in that file.
+`prune` takes the lock exclusively, so it refuses with exit 75 while a service
+of this worktree (`rooms-dev`, `site-serve`) runs: stop it, then retry. A
+service started during a prune waits for it. The next build recompiles.
+
+The build front reads the volume's free space before taking the lease and,
+under 20 GiB (`FREE_FLOOR_BYTES` in `bin/build-lease`), exits 74 with the free
+space and the prune command, so a full disk is not mistaken for a busy lease.
+
 | Path | Owner | What |
 | --- | --- | --- |
 | `tool/zig/<pinned-version>` | `ZIG_GLOBAL_CACHE_DIR` | Zig compiler / global cache, separate for each compiler version |

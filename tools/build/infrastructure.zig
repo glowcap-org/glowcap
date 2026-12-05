@@ -21,7 +21,10 @@ pub fn register(b: *std.Build) void {
     // and exits 0 (see the file's header).
     const tool_runtime_behaviour = execution.addSystemCommand(b, .{ .deterministic = 30 }, &.{ "bash", ".devcontainer/test/tool-runtime.sh" });
     tool_runtime_behaviour.has_side_effects = true;
+    const cache_behaviour = execution.addSystemCommand(b, .{ .deterministic = 30 }, &.{ "bash", ".devcontainer/test/cache.sh" });
+    cache_behaviour.has_side_effects = true;
     devcontainer_behaviour.step.dependOn(&build_front_behaviour.step);
+    infrastructure_check_step.dependOn(&cache_behaviour.step);
     infrastructure_check_step.dependOn(&devcontainer_behaviour.step);
     infrastructure_check_step.dependOn(&tool_runtime_behaviour.step);
     const worktree_integration_contracts = execution.addSystemCommand(b, .{ .deterministic = 30 }, &.{ "bash", "tools/check/worktree-integration-test.sh" });
