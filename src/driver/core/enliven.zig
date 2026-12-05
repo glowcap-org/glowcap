@@ -150,7 +150,6 @@ pub const select = @import("enliven/select.zig");
 pub const Blocked = select.Blocked;
 pub const PreparedEnliven = select.PreparedEnliven;
 pub const prepareEnlivenCapability = select.prepareEnlivenCapability;
-pub const enlivenBlockerCleared = select.enlivenBlockerCleared;
 pub const concreteEnlivenSession = select.concreteEnlivenSession;
 
 /// Parse and select-or-dial a canonical persistent sturdyref URI. Durable

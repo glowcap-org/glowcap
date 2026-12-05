@@ -1,7 +1,6 @@
 //! Host-wide publication and select-or-dial capability enlivenment.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const model = @import("model");
 const engine = @import("engine");
 const driver_core = @import("driver_core");
@@ -38,10 +37,12 @@ pub fn unpublish(self: *HostRuntime, name: []const u8) !void {
 /// `Options.settle`, including any connect and handshake it waits on.
 ///
 /// A decision blocked by another plan's pending dial for the same peer, or by
-/// a session still handshaking or finishing, waits for exactly that blocker
-/// and decides again. Every other refusal returns at once with nothing
-/// committed. A timeout detaches this wait while a shared dial and its other
-/// waiters remain live.
+/// a session still handshaking or finishing, waits until a new decision would
+/// differ and then takes it. The wait re-decides at each of the pump's probe
+/// checks, twice per wake, and a decision that would stage a dial allocates
+/// its plan each time, bounded by the deadline. Every other refusal returns at
+/// once with nothing committed. A timeout detaches this wait and leaves any
+/// dial it started, or waited on, live.
 ///
 /// `SessionAwaitingDispatch` means the selected session's accept owner must
 /// publish its roots and call `attendSession` before the caller retries.
@@ -71,11 +72,10 @@ pub fn enliven(self: *HostRuntime, sturdy: model.SturdyRef) !driver_core.Capabil
     };
 }
 
-/// Decide, wait out a blocker until `deadline`, and decide again, until the
-/// decision commits. No decision outlives the pump: its blocker is copied
-/// out and the decision released before the Host runs.
+/// Decide, wait until a new decision would differ from a blocked one, and
+/// decide again, until the decision commits. No decision outlives the pump:
+/// its blocker is copied out and the decision released before the Host runs.
 fn admitEnliven(self: *HostRuntime, sturdy: model.SturdyRef, deadline: ?i64) !*driver_core.Host.Enliven {
-    var cleared: ?Blocker = null;
     while (true) {
         try runtime.Internal.admitApplicationOperation(self);
         const blocker = blocked: {
@@ -90,16 +90,8 @@ fn admitEnliven(self: *HostRuntime, sturdy: model.SturdyRef, deadline: ?i64) !*d
                 return decision.commit();
             };
         };
-        // A blocker clears only when the facts it names change, so the next
-        // decision cannot name it again.
-        if (cleared) |previous| {
-            const repeated = std.meta.eql(previous, blocker);
-            if (comptime builtin.optimize == .debug) std.debug.assert(!repeated);
-            if (repeated) return blocker.refusal();
-        }
-        var probe = BlockedProbe{ .runtime = self, .blocker = blocker };
+        var probe = BlockedProbe{ .runtime = self, .sturdy = sturdy, .blocker = blocker };
         try runtime.Internal.pumpUntilProbe(self, &probe, deadline);
-        cleared = blocker;
     }
 }
 
@@ -108,14 +100,21 @@ fn unattendedWire(self: *const HostRuntime, peer: engine.PeerHandle) bool {
     return !wire.closed and !wire.attended;
 }
 
-/// Waits until a decision's blocker clears. It owns no wire, so only the
-/// deadline or a runtime failure ends the wait early.
+/// Waits until the decision for `sturdy` differs from the blocked one it
+/// replaces. The decision is its own authority: a new blocker, no blocker, or
+/// a refusal each ends the wait, and the caller's next decision takes it. The
+/// probe owns no wire, so only the deadline or a runtime failure ends the
+/// wait otherwise.
 const BlockedProbe = struct {
     runtime: *HostRuntime,
+    sturdy: model.SturdyRef,
     blocker: Blocker,
 
     pub fn done(self: *const BlockedProbe) bool {
-        return self.runtime.core.enlivenBlockerCleared(self.blocker);
+        var decision = self.runtime.core.prepareEnlivenCapability(self.runtime.allocator, self.sturdy) catch return true;
+        defer decision.deinit();
+        const blocker = decision.blocker() orelse return true;
+        return !std.meta.eql(blocker, self.blocker);
     }
 
     pub fn peer(_: *const BlockedProbe) ?engine.PeerHandle {

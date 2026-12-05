@@ -538,7 +538,6 @@ pub const Host = struct {
     pub const prepareEnlivenCapability = enliven_mod.prepareEnlivenCapability;
     pub const PreparedEnliven = enliven_mod.PreparedEnliven;
     pub const EnlivenBlocker = enliven_mod.Blocked;
-    pub const enlivenBlockerCleared = enliven_mod.enlivenBlockerCleared;
     pub const authenticatedSessionForKey = enliven_mod.authenticatedSessionForKey;
     pub const enlivenUri = enliven_mod.enlivenUri;
     pub const enlivenUriForVersion = enliven_mod.enlivenUriForVersion;

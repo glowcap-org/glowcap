@@ -43,7 +43,7 @@ pub const Blocked = union(enum) {
     }
 
     /// The refusal a caller that does not wait receives. It commits nothing.
-    pub fn refusal(self: Blocked) error{ ConflictingDialPlan, HandshakeIncomplete } {
+    fn refusal(self: Blocked) error{ ConflictingDialPlan, HandshakeIncomplete } {
         return switch (self) {
             .dial => error.ConflictingDialPlan,
             .session => error.HandshakeIncomplete,
@@ -119,19 +119,6 @@ pub const PreparedEnliven = struct {
 /// `.checked`. The caller's allocator owns the observation a commit creates.
 pub fn prepareEnlivenCapability(self: *Host, allocator: std.mem.Allocator, sturdyref: model.SturdyRef) !PreparedEnliven {
     return prepare(self, allocator, sturdyref, .application);
-}
-
-/// Whether the facts `blocker` waited on have changed, so a new decision can
-/// differ: the dial stopped serving its identity, or the session left the
-/// phase or open state it was seen in.
-pub fn enlivenBlockerCleared(self: *const Host, blocker: Blocked) bool {
-    return switch (blocker) {
-        .dial => |ticket| !self.node.dialServesIdentity(ticket),
-        .session => |seen| {
-            const session = self.sessions.get(seen.peer) orelse return true;
-            return session.lifecyclePhase() != seen.phase or session.sessionOpen() != seen.open;
-        },
-    };
 }
 
 /// Select a live address channel or a channel that proves the named key.

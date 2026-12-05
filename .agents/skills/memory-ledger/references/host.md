@@ -22,6 +22,10 @@ custody costs.
     pending dial answers, it owns the dial plan it rendered (five allocations
     for a one-path tcp plan) and `deinit` frees it. No decision outlives a
     pump: a blocked one copies out its `Blocked` value, which owns nothing.
+  - A blocked `HostRuntime.enliven` re-decides at each of the pump's probe
+    checks, twice per wake, until the decision differs or the deadline
+    passes. Each re-decision that would stage a dial renders and frees its
+    plan.
   - Cancellation releases observation storage without copying a result or
     allocating a GC carrier.
 

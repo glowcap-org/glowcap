@@ -1,6 +1,7 @@
 //! A select-or-dial decision that conflicts with the pending dial for its
-//! identity names that dial as its blocker and commits nothing. The blocker
-//! clears when the dial succeeds, is cancelled, or exhausts its routes.
+//! identity names that dial as its blocker and commits nothing. Once the
+//! dial succeeds, is cancelled, or exhausts its routes, the next decision
+//! differs.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -58,7 +59,11 @@ test "core host: a conflicting plan names the dial it waits on" {
             try std.testing.expectEqual(@as(usize, 1), client.node.pendingDialCount());
             break :blocker blocker;
         };
-        try std.testing.expect(!client.enlivenBlockerCleared(blocker));
+        {
+            var again = try client.prepareEnlivenCapability(allocator, second_ref);
+            defer again.deinit();
+            try std.testing.expectEqual(blocker, again.blocker().?);
+        }
 
         switch (ending) {
             .success => {
@@ -77,7 +82,20 @@ test "core host: a conflicting plan names the dial it waits on" {
                 try client.dialFailed(ticket, retry.route_index, .peer_unreachable, "second");
             },
         }
-        try std.testing.expect(client.enlivenBlockerCleared(blocker));
+        if (client.prepareEnlivenCapability(allocator, second_ref)) |decided| {
+            var after = decided;
+            defer after.deinit();
+            try std.testing.expect(after.blocker() == null);
+            // The reached exporter serves the second plan; an exhausted dial
+            // leaves it to stage a dial of its own.
+            if (ending == .success)
+                try std.testing.expectEqual(opened.?.session, after.selectedSession().?)
+            else
+                try std.testing.expect(after.selectedSession() == null);
+        } else |err| {
+            try std.testing.expectEqual(Ending.cancel, ending);
+            try std.testing.expectEqual(error.HostClosing, err);
+        }
         while (try client.nextAction()) |_| {}
     }
 }
