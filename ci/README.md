@@ -57,7 +57,7 @@ current pull request validation. Phase evidence is named by attempt.
 | Python or Racket bindings | Development baseline plus bindings, interoperability, and transports |
 | Conformance fixtures | Development baseline plus interoperability and transports |
 | Shared protocol, runtime, C ABI, Rust, TypeScript, or applications | All development groups |
-| Build, CI, fuzz tests, or unclassified files | Full validation |
+| Build, CI, a layer's `fuzz_test.zig`, or unclassified files | Full validation |
 
 The [input graph](inputs.py) links changed paths to their consumers. Changes
 confined to the Rooms and site inputs run both focused phases. Broad changes
