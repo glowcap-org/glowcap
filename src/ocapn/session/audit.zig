@@ -36,6 +36,9 @@ pub const Violation = error{
     IdentityWithoutImport,
     /// An import identity has lifted more retains than its row holds.
     LiftedRetainsExceedCount,
+    /// A sturdyref cache entry names an import other than the bootstrap
+    /// import with no live row, or a row not `named_by_sturdyref_cache`.
+    SturdyrefCacheNamesUnmarkedImport,
     /// A local promise projection names an export that is not its projection.
     ProjectionWithoutExport,
     /// The registry lists a different number of projections than the export
@@ -60,6 +63,7 @@ pub const Violation = error{
 /// The first bookkeeping fact of `self` that disagrees with its rows.
 pub fn check(self: *const Session) Violation!void {
     try auditImports(self);
+    try auditSturdyrefCache(self);
     try auditLocalPromises(self);
     try auditAnswerPayloads(self);
 }
@@ -84,6 +88,17 @@ fn auditImports(self: *const Session) Violation!void {
         if (entry.key_ptr.* == session.bootstrap_position) continue;
         const row = self.imports.rows.get(entry.key_ptr.*) orelse return error.IdentityWithoutImport;
         if (entry.value_ptr.lifted_retains > row.count) return error.LiftedRetainsExceedCount;
+    }
+}
+
+/// Retiring an import sweeps the sturdyref cache only for a row the cache
+/// marked, so every entry names the bootstrap import or a marked live row.
+fn auditSturdyrefCache(self: *const Session) Violation!void {
+    for (self.sturdyref_cache.items) |entry| {
+        const position = entry.far.import_position.int();
+        if (position == session.bootstrap_position) continue;
+        const row = self.imports.rows.get(position) orelse return error.SturdyrefCacheNamesUnmarkedImport;
+        if (!row.stored.named_by_sturdyref_cache) return error.SturdyrefCacheNamesUnmarkedImport;
     }
 }
 

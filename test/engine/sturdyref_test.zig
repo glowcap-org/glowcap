@@ -144,6 +144,21 @@ test "sturdyref cache keeps an enlivenment of the partner's bootstrap object" {
     try std.testing.expectEqual(session.bootstrap_position, s.sturdyrefCacheLookup("root").?.far.import_position.int());
 }
 
+test "the audit refuses a sturdyref cache entry naming an unmarked import" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+
+    try s.registerImport(.from(7));
+    try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(7), .kind = .object });
+    try session.audit.check(&s);
+
+    const stored = &s.imports.rows.getPtr(7).?.stored;
+    stored.named_by_sturdyref_cache = false;
+    try std.testing.expectError(error.SturdyrefCacheNamesUnmarkedImport, session.audit.check(&s));
+    // Restored so the teardown audit sees a whole session.
+    stored.named_by_sturdyref_cache = true;
+}
+
 test "in-flight enliven dedup tracks and clears the outstanding answer" {
     const allocator = std.testing.allocator;
     var s = session.Session.init(allocator);

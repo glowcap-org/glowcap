@@ -160,15 +160,6 @@ pub fn forgetSturdyrefEnlivenmentsAt(self: *Session, position: model.ImportPosit
     }
 }
 
-/// Whether any resolved cache row names `position`, by the same linear walk
-/// the sweep takes.
-pub fn sturdyrefCacheNames(self: *const Session, position: model.ImportPosition) bool {
-    for (self.sturdyref_cache.items) |entry| {
-        if (entry.far.import_position == position) return true;
-    }
-    return false;
-}
-
 /// Mark the import a cache entry is about to name, so its retirement sweeps
 /// the cache. The caller holds that import. The bootstrap import has no row
 /// and never retires, so it needs no mark.

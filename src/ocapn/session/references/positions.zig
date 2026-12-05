@@ -10,7 +10,6 @@
 //! authority additionally owns the existing preallocated import-release batch.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const model = @import("model");
 
 const session = @import("../mod.zig");
@@ -197,14 +196,9 @@ pub fn releaseSessionImportRetain(self: *Session, id: model.ImportPosition) void
 /// because a released import can never receive a relayed resolution
 /// (ADR-0039). `ImportTable.retire` calls this, so every release path ends
 /// both, whether or not it sent `op:gc-exports`. The cache sweep runs only
-/// when the row was `named_by_sturdyref_cache`, and a safe build checks that
-/// no entry names an unmarked row.
+/// when the row was `named_by_sturdyref_cache`.
 pub fn endRetiredImport(self: *Session, position: model.ImportPosition, named_by_sturdyref_cache: bool) void {
-    if (named_by_sturdyref_cache) {
-        self.forgetSturdyrefEnlivenmentsAt(position);
-    } else if (comptime builtin.optimize.runtimeSafety()) {
-        std.debug.assert(!self.sturdyrefCacheNames(position));
-    }
+    if (named_by_sturdyref_cache) self.forgetSturdyrefEnlivenmentsAt(position);
     if (self.shorteningIncarnationForImport(position)) |source|
         self.releaseShorteningSourceAuthority(source);
 }
