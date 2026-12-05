@@ -325,3 +325,19 @@ Deno.test("home is chosen one press at a time, whichever control asks", () => {
 		}
 	}
 });
+
+Deno.test("a field in flight keeps its resting look and only a disabled one looks refused", async () => {
+	const css = await Deno.readTextFile(new URL("../web/ui/forms.css", import.meta.url));
+	const rule = (selector: string) => {
+		const at = css.indexOf(`\n${selector} {\n`);
+		assert(at >= 0 && css.indexOf(`\n${selector} {\n`, at + 1) < 0, `one rule for ${selector}`);
+		return css.slice(at, css.indexOf("\n}", at));
+	};
+	const refused = rule(".card-plane .field:disabled");
+	assert(refused.includes("opacity") && refused.includes("cursor: not-allowed"), "a disabled field looks refused");
+	assertEquals(rule('.card-plane .field[aria-disabled="true"]').trim().split("\n").slice(1), ["\tcursor: progress;"]);
+	assert(
+		!css.includes('.field:is(:disabled, [aria-disabled="true"])'),
+		"the refused look leaves a field in flight alone",
+	);
+});
