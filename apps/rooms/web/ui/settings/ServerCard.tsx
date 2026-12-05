@@ -94,7 +94,10 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 		void probeOutcome(server.base).then((outcome) => {
 			if (!current) return;
 			if (outcome.kind === "said") setCause(outcome.said);
-			else setProbeRefused(outcome.why);
+			else {
+				setCause(null);
+				setProbeRefused(outcome.why);
+			}
 		});
 		return () => {
 			current = false;
