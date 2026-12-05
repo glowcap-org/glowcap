@@ -5,6 +5,7 @@
 //! in the goblins family module.
 
 const std = @import("std");
+const cargo = @import("cargo.zig");
 const commands = @import("commands.zig");
 const goblins_build = @import("goblins.zig");
 const execution = @import("execution.zig");
@@ -48,6 +49,24 @@ const WebrtcSteps = struct {
     offerer_step: *std.Build.Step,
 };
 
+/// A Cargo row keeps its deterministic deadline for the executable alone: Cargo
+/// builds and takes its locks outside it, and its target runner starts the
+/// executable before the row's `--` and program arguments.
+fn addClientRun(b: *std.Build, client: BindingClientRow) *std.Build.Step.Run {
+    const deadline = switch (client.posture) {
+        .deterministic => |seconds| seconds,
+        else => return addInstalledSystemRun(b, client.posture, client.argv),
+    };
+    if (!std.mem.eql(u8, client.argv[0], "cargo")) return addInstalledSystemRun(b, client.posture, client.argv);
+    const split = for (client.argv, 0..) |arg, index| {
+        if (std.mem.eql(u8, arg, "--")) break index;
+    } else client.argv.len;
+    const run = commands.addInstalledSystemRun(b, .child_bounded, client.argv[0..split]);
+    cargo.addTargetRunner(run, .{ .deadline = deadline, .quiet_success = true });
+    run.addArgs(client.argv[split..]);
+    return run;
+}
+
 /// Register a `bindings-*` aggregate and every per-binding step under it.
 fn addBindingFamily(
     b: *std.Build,
@@ -58,7 +77,7 @@ fn addBindingFamily(
 ) *std.Build.Step {
     const aggregate = b.step(family.aggregate_name, family.aggregate_desc);
     for (family.rows) |client| {
-        const run = addInstalledSystemRun(b, client.posture, client.argv);
+        const run = addClientRun(b, client);
         if (family.needs_iroh_abi) run.step.dependOn(iroh_abi_step);
         if (family.spawns_goblins_vat) run.step.dependOn(goblins_build.goblinsPeerModules(b));
         if (family.needs_webrtc_peers) {
