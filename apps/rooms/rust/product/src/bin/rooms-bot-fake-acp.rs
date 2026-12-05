@@ -43,6 +43,9 @@
 //! with that error code, as an adapter does when its agent will not start.
 //! `session/cancel` ends a waiting prompt as cancelled and appends a line to
 //! `cancelled.log`, and `session/close` appends the session to `closed.log`.
+//! A `hold-close` file leaves `session/close` unanswered, so the bot closes
+//! the process by its grace. A `hold-resume` file leaves `session/resume`
+//! unanswered and writes `resume-held`, so the session never opens.
 //!
 //! A new or resumed session reports one setting, `model`, whose choices are `small`
 //! and `large`, a `review` command, and its context use. A setting change is
@@ -207,6 +210,9 @@ impl Agent {
 					Err(_) => error(&id, "no such session"),
 				}
 			}
+			Some("session/resume") if self.dir.join("hold-resume").exists() => {
+				write(&self.dir.join("resume-held"), "");
+			}
 			Some("session/resume") => {
 				self.session = params["sessionId"].as_str().unwrap_or_default().to_owned();
 				write(&self.dir.join("opened.txt"), &format!("resume {}", self.session));
@@ -245,7 +251,9 @@ impl Agent {
 			}
 			Some("session/close") => {
 				append(&self.dir.join("closed.log"), &self.session);
-				answer(&id, json!({}));
+				if !self.dir.join("hold-close").exists() {
+					answer(&id, json!({}));
+				}
 			}
 			_ => {}
 		}

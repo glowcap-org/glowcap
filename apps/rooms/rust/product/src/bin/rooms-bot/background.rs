@@ -10,14 +10,18 @@
 //! a bot whose operator set `full` permission starts one, because the command
 //! runs with the bot's own rights and outside any harness's sandbox.
 //!
-//! The bot keeps the latest bytes each command wrote in a file beside the
-//! table, which is how the command's agent reads its output.
+//! The bot keeps a copy of each command's terminal, and the latest of what it
+//! draws in a file beside the table, which is how the command's agent reads
+//! its output.
 pub mod process;
 
 use super::{error::Error, ledger::TurnId, request, rooms::Scope, table::Table};
 use rooms_application::{
 	archive::MAX_CONVERSATION_BYTES,
-	live::terminal::{self, MAX_COMMAND_BYTES, MAX_WRITE_BYTES, Screen, Size},
+	live::{
+		Live,
+		terminal::{self, Change, MAX_COMMAND_BYTES, Screen, Terminal},
+	},
 };
 use rooms_platform::storage::{self, atomic};
 use serde::{Deserialize, Serialize};
@@ -38,8 +42,8 @@ const MAX_ROW_BYTES: usize =
 	6 * (MAX_COMMAND_BYTES + MAX_DIRECTORY_BYTES + MAX_REASON_BYTES + MAX_CONVERSATION_BYTES) + 1024;
 /// How long an ended command's row and output stay readable, in seconds.
 const KEPT_SECS: u64 = 60 * 60;
-/// The most bytes of a command's latest output the bot keeps for its agent.
-const MAX_TAIL_BYTES: usize = 32 * 1024;
+/// The most bytes of drawn output the agent reads of one command.
+const MAX_SHOWN_BYTES: usize = 32 * 1024;
 
 /// How a command ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -367,6 +371,11 @@ pub fn stop(root: &Path, scope: &Scope, id: &str, at: u64) -> Result<Value, Erro
 /// Ask the serving bot to end every command turn `turn` asked for, as
 /// [`stop`] ends one, because a reader stopped the turn.
 pub fn stop_turn(root: &Path, turn: TurnId, at: u64) -> Result<(), Error> {
+	if super::fault::fails(super::fault::Fail::StopCommands) {
+		return Err(Error::Storage(storage::StorageError::Io(
+			std::io::Error::from_raw_os_error(5),
+		)));
+	}
 	Commands::edit(root, |table| {
 		let mut changed = false;
 		for row in table.rows.iter_mut().filter(|row| row.turn == turn) {
@@ -434,28 +443,30 @@ fn tail_name(number: u64) -> String {
 	format!("{number}.tail")
 }
 
-/// The latest bytes a command wrote, kept so its agent can read them.
-#[derive(Default)]
+/// A copy of a command's terminal, kept so its agent can read what it draws.
 pub struct Tail {
-	bytes: Vec<u8>,
-	/// Whether the bytes changed since they were last saved.
+	terminal: Terminal,
+	/// Whether the terminal changed since it was last saved.
 	unsaved: bool,
 }
 
 impl Tail {
-	/// Take what the command just wrote. Past the bound the oldest half
-	/// goes, up to the end of a line when one ends there.
-	pub fn push(&mut self, bytes: &[u8]) {
-		self.bytes.extend_from_slice(bytes);
-		if self.bytes.len() > MAX_TAIL_BYTES {
-			let least = self.bytes.len() - MAX_TAIL_BYTES / 2;
-			let cut = self.bytes[least..]
-				.iter()
-				.position(|byte| *byte == b'\n')
-				.map_or(least, |at| least + at + 1);
-			self.bytes.drain(..cut);
+	pub fn new(terminal: Terminal) -> Self {
+		Self {
+			terminal,
+			unsaved: false,
 		}
+	}
+
+	/// Take what the command just wrote, trimming the oldest bytes as the
+	/// reader's terminal does.
+	pub fn push(&mut self, write: &Change) -> Result<(), terminal::Refusal> {
+		for trim in self.terminal.fit(write)? {
+			self.terminal.apply(trim)?;
+		}
+		self.terminal.apply(write.clone())?;
 		self.unsaved = true;
+		Ok(())
 	}
 
 	/// Whether the bytes changed since they were last saved.
@@ -463,29 +474,22 @@ impl Tail {
 		self.unsaved
 	}
 
-	/// Write the bytes where the command's agent reads them, when they
-	/// changed since the last write. A write that fails is not tried again
-	/// until the command prints more.
+	/// Write the latest of what the terminal draws where the command's agent
+	/// reads it, when it changed since the last write. A write that fails is
+	/// not tried again until the command prints more.
 	pub fn save(&mut self, root: &Path, number: u64) -> Result<(), Error> {
 		if std::mem::take(&mut self.unsaved) {
-			atomic::replace_at(
-				&root.join(Commands::DIRECTORY),
-				&tail_name(number),
-				[self.bytes.as_slice()],
-			)?;
+			let text = shown(&self.terminal.screen());
+			atomic::replace_at(&root.join(Commands::DIRECTORY), &tail_name(number), [text.as_bytes()])?;
 		}
 		Ok(())
 	}
 }
 
-/// What the command numbered `number` printed last, as a terminal of the
-/// size it runs in shows it: its escape sequences are applied, not shown.
-fn output(root: &Path, number: u64) -> Result<String, Error> {
-	let Some(bytes) = storage::read(&tail_path(root, number), MAX_TAIL_BYTES + MAX_WRITE_BYTES)? else {
-		return Ok(String::new());
-	};
-	let mut screen = Screen::new(Size::DEFAULT).map_err(|refusal| Error::state(Commands::FILE, refusal))?;
-	screen.feed(&bytes);
+/// The latest of what `screen` draws, as a terminal of its size shows it:
+/// escape sequences are applied, not shown. Past [`MAX_SHOWN_BYTES`] the
+/// oldest text goes, up to the end of a line when one ends near the cut.
+fn shown(screen: &Screen) -> String {
 	let mut text = String::new();
 	for row in screen.history().chain(screen.rows()) {
 		text.push_str(&row.text());
@@ -494,7 +498,27 @@ fn output(root: &Path, number: u64) -> Result<String, Error> {
 		}
 	}
 	text.truncate(text.trim_end().len());
-	Ok(text)
+	if text.len() > MAX_SHOWN_BYTES {
+		let mut least = text.len() - MAX_SHOWN_BYTES;
+		while !text.is_char_boundary(least) {
+			least += 1;
+		}
+		let reach = &text.as_bytes()[least..text.len().min(least + MAX_SHOWN_BYTES / 2)];
+		let cut = reach
+			.iter()
+			.position(|byte| *byte == b'\n')
+			.map_or(least, |at| least + at + 1);
+		text.drain(..cut);
+	}
+	text
+}
+
+/// What the command numbered `number` drew last, as its tail saved it.
+fn output(root: &Path, number: u64) -> Result<String, Error> {
+	let Some(bytes) = storage::read(&tail_path(root, number), MAX_SHOWN_BYTES)? else {
+		return Ok(String::new());
+	};
+	Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use crate::bot::{
 	rooms::{Handle, Rooms},
 	runner::{
 		Place,
-		thread::{self, Watch},
+		thread::{self, Unkept, Watch},
 	},
 };
 use std::time::Duration;
@@ -34,9 +34,10 @@ pub enum Reopened {
 }
 
 /// A session's process started again: the process, its view, the object it
-/// reports into, and the instructions it opened with.
-pub struct Started {
-	opened: thread::Opened,
+/// reports into, and the instructions it opened with. The process is let go
+/// of when this drops unparked.
+pub struct Started<'a> {
+	process: Unkept<'a>,
 	pub watch: Watch,
 	shown: Option<Handle>,
 	system: String,
@@ -46,7 +47,7 @@ pub struct Started {
 /// conversation of `origin`, and show it in the session's object. Its
 /// [`Watch`] takes the change, and [`park`] keeps the process for the
 /// conversation's next turn.
-pub async fn reopen<R: Rooms>(env: &Env<'_, R>, origin: &Origin, stem: &str) -> Result<Started, Reopened> {
+pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &str) -> Result<Started<'a>, Reopened> {
 	let conversation = &origin.conversation;
 	let name = env.harness.name();
 	let session = env.harness_sessions.borrow().get(name, conversation).map(str::to_owned);
@@ -105,26 +106,24 @@ pub async fn reopen<R: Rooms>(env: &Env<'_, R>, origin: &Origin, stem: &str) -> 
 		Err(error) => return Err(failed(error)),
 	};
 	let watch = opened.watch();
-	let shown = shown_threads::show(env, watch.clone(), origin.clone(), stem).await;
-	Ok(Started {
-		opened,
+	// From here a cancelled reopen lets the process go, and the stem reads
+	// closing until it has.
+	let mut started = Started {
+		process: Unkept::new(&env.threads, stem, conversation.clone(), opened.into_live()),
 		watch,
-		shown,
+		shown: None,
 		system,
-	})
+	};
+	crate::bot::fault::slow_reopen().await;
+	started.shown = shown_threads::show(env, started.watch.clone(), origin.clone(), stem).await;
+	Ok(started)
 }
 
-/// Keep the process `started` for the next turn of `stem`, which closes on
-/// the idle bound as a process a turn left does.
-pub fn park<R: Rooms>(env: &Env<'_, R>, started: Started, stem: &str, origin: &Origin) {
+/// Keep the process `started` for its conversation's next turn, which
+/// closes on the idle bound as a process a turn left does.
+pub fn park(started: Started<'_>) {
 	let Started {
-		opened, shown, system, ..
+		process, shown, system, ..
 	} = started;
-	env.threads.borrow_mut().put(
-		stem.to_owned(),
-		origin.conversation.clone(),
-		system,
-		opened.into_live(),
-		shown,
-	);
+	process.park(system, shown);
 }

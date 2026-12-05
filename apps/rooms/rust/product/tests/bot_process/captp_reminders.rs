@@ -471,3 +471,38 @@ fn quota_deferral_survives_restart_without_rewriting_the_clock_or_blocking_text_
 	assert_eq!(world.count("room", "[Check-in] limited review"), 1);
 	world.finish();
 }
+
+/// A check-in for a conversation whose agent thread waits for its next turn
+/// closes that thread first, because a check-in runs tool-free and never on
+/// the session, and the next turn resumes the stored session.
+#[test]
+fn a_check_in_beside_a_waiting_thread_runs_and_the_next_turn_resumes_the_session() {
+	let world = World::new("bot-check-in-parked");
+	let bot = world.serve();
+	let task = action(
+		"schedule",
+		json!({"id": ["soon"], "in": ["2s"], "task": ["reply:checked"]}),
+		&[],
+	);
+	world.dm(&format!("act:{}", json!([task])));
+	world.await_line("direct", "exit=0");
+	world.await_line("direct", "[Check-in] checked");
+	world.dm_again("reply:again");
+	world.await_line("direct", "again");
+	let log = world.rig.log();
+	assert!(!log.contains("harness group record"), "{log}");
+	// The conversation's one working directory the agent opened sessions in.
+	let opens = std::fs::read_dir(world.rig.dir.join("work"))
+		.unwrap()
+		.find_map(|entry| std::fs::read_to_string(entry.unwrap().path().join("opens.log")).ok())
+		.unwrap();
+	let opens: Vec<&str> = opens.lines().collect();
+	let session = opens[0].strip_prefix("new ").unwrap();
+	assert_eq!(
+		opens,
+		[format!("new {session}"), format!("resume {session}")],
+		"{opens:?}"
+	);
+	world.stopped(bot);
+	world.finish();
+}

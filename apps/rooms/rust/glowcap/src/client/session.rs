@@ -220,7 +220,7 @@ fn revision(reply: &Argument) -> Result<u64, Error> {
 	Value(reply)
 		.integer()
 		.and_then(|n| u64::try_from(n).ok())
-		.filter(|n| *n < (1 << 53))
+		.filter(|n| *n <= rooms_application::fields::MAX_SAFE_INTEGER)
 		.ok_or(Error::Reply("the Rooms session answered an invalid revision"))
 }
 

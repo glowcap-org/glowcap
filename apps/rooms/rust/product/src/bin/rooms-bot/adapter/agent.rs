@@ -8,6 +8,7 @@
 //! start.
 use super::plug::{Event, Open, Out, Plug, Start, Stop};
 use crate::bot::harness::{
+	Skipped,
 	acp::rpc::{self, Message, Refusal},
 	lines::{self, str_at},
 };
@@ -125,6 +126,15 @@ impl<P: Plug> Agent<P> {
 		let out = self.plug.read(line);
 		self.absorb(out, &mut turned);
 		turned
+	}
+
+	/// A line the harness wrote too long to read, or `None` when the plug
+	/// cannot go on without it.
+	pub fn skipped(&mut self, skipped: &Skipped) -> Option<Turned> {
+		let out = self.plug.skipped(skipped)?;
+		let mut turned = Turned::default();
+		self.absorb(out, &mut turned);
+		Some(turned)
 	}
 
 	/// The harness exited. What waits on it fails with the reason the plug

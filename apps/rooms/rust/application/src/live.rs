@@ -19,7 +19,8 @@ pub mod following;
 pub mod hosted;
 pub mod hosting;
 pub mod kind;
-pub mod laws;
+#[cfg(test)]
+pub(crate) mod laws;
 pub mod plain;
 pub mod share;
 pub mod source;

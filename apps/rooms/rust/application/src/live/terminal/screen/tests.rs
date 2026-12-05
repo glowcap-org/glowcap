@@ -5,7 +5,7 @@ use crate::live::{
 	laws::Dice,
 	terminal::{Cell, MAX_COLUMNS, MAX_ROWS, MAX_WRITE_BYTES},
 };
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{string::String, vec::Vec};
 
 fn size(columns: u16, rows: u16) -> Size {
 	Size { columns, rows }
@@ -193,21 +193,8 @@ fn nothing_a_command_writes_reaches_past_the_grid() {
 }
 
 #[test]
-fn a_new_size_keeps_what_fits() {
-	let mut seen = screen(6, 4, "abcdef\r\n123\u{4e16}\r\nx".as_bytes());
-	seen.resize(size(4, 2)).unwrap();
-	// The wide character lost a cell, so it went whole.
-	assert_eq!(text(&seen), ["123", "x"]);
-	assert_eq!(seen.history().map(line).collect::<Vec<_>>(), ["abcdef"]);
-	assert_eq!(at(&seen), (1, 1));
-	seen.resize(size(8, 4)).unwrap();
-	assert_eq!(text(&seen), ["123", "x", "", ""]);
-	assert_eq!(seen.resize(size(0, 4)), Err(Refusal::Size));
+fn a_screen_refuses_a_size_wider_than_a_row_gets() {
 	assert_eq!(Screen::new(size(MAX_COLUMNS + 1, 4)).unwrap_err(), Refusal::Size);
-	// Blank rows under the cursor go before any text does.
-	let mut seen = screen(6, 4, b"a\r\nb");
-	seen.resize(size(6, 2)).unwrap();
-	assert_eq!((text(&seen), seen.history().len()), (vec!["a".into(), "b".into()], 0));
 }
 
 #[test]
@@ -406,7 +393,7 @@ fn an_erase_leaves_the_background_in_use_and_holds_no_cells_for_it() {
 }
 
 #[test]
-fn a_reset_and_a_new_size_keep_what_the_main_screen_held() {
+fn a_reset_keeps_what_scrolled_away() {
 	// A reset forgets what the command set and keeps what scrolled away.
 	let mut seen = screen(4, 2, b"\x1b[31ma\r\nb\r\nc\x1b[2;2r\x1bc");
 	assert_eq!(text(&seen), ["", ""]);
@@ -416,18 +403,6 @@ fn a_reset_and_a_new_size_keep_what_the_main_screen_held() {
 	assert_eq!(seen.history().map(line).collect::<Vec<_>>(), ["a", "x"]);
 	assert_eq!(seen.rows()[0].cells()[0].style, Style::default());
 	sound(&seen);
-	// A full-screen program is showing when the size changes. The main
-	// screen's rows that no longer fit go to the history, and it comes back
-	// at the new size.
-	let mut seen = screen(4, 3, b"1\r\n2\r\n3456\x1b[?1049h\x1b[Halt");
-	seen.resize(size(3, 2)).unwrap();
-	sound(&seen);
-	assert_eq!(text(&seen), ["alt", ""]);
-	assert_eq!(seen.history().map(line).collect::<Vec<_>>(), ["1"]);
-	seen.feed(b"\x1b[?1049l");
-	sound(&seen);
-	assert_eq!(text(&seen), ["2", "345"]);
-	assert_eq!(at(&seen), (1, 2));
 }
 
 #[test]
@@ -514,12 +489,6 @@ fn a_screen_stays_sound_under_bytes_nobody_chose() {
 			history += usize::from(whole.history().len() > 0);
 			wide += usize::from(cells().any(Cell::is_tail));
 			styled += usize::from(cells().any(|cell| cell.style != Style::default()));
-			if dice.one_in(6) {
-				let next = size(1 + dice.below(40) as u16, 1 + dice.below(12) as u16);
-				whole.resize(next).unwrap();
-				pieces.resize(next).unwrap();
-				sound(&whole);
-			}
 		}
 	}
 	let reached = [alternate, history, wide, styled];

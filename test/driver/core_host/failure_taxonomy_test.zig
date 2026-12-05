@@ -73,3 +73,27 @@ test "a public Host verb returns an exact error set" {
     inline for (open) |name| std.debug.print("Host verb returns anyerror: {s}\n", .{name});
     try std.testing.expectEqual(@as(usize, 0), open.len);
 }
+
+/// The three dial report verbs behind `glowcap_host_dialed`,
+/// `glowcap_host_dial_failed` and `glowcap_host_dial_cancelled`.
+const dial_report_verbs = [_][]const u8{ "exporterDialed", "dialFailed", "dialFailedWithZigError", "dialCancelled" };
+
+// Every binding retries a dial report while the C verb returns
+// `GLOWCAP_ERR_INTERNAL`, because only an allocation refusal reaches that
+// code and it leaves the report uncommitted. A second error classified
+// `.internal` would make those loops spin on a refusal that never clears.
+test "an internal dial report failure is only an allocation refusal" {
+    @setEvalBranchQuota(10_000_000);
+    inline for (dial_report_verbs) |verb| {
+        const R = @typeInfo(@TypeOf(@field(Host, verb))).@"fn".return_type.?;
+        const set = comptime @typeInfo(@typeInfo(R).error_union.error_set).error_set.error_names orelse
+            @compileError(verb ++ " returns anyerror, so its internal failures cannot be enumerated");
+        inline for (set) |name| {
+            const err: anyerror = @field(anyerror, name);
+            if (HostFailure.classify(err) == .internal and err != error.OutOfMemory) {
+                std.debug.print("dial report verb {s} can return internal error {s}\n", .{ verb, name });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+}

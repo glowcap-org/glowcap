@@ -156,6 +156,10 @@ pub enum Phase {
 		#[serde(flatten)]
 		runs: Runs,
 		note: Option<String>,
+		/// A reader stopped the turn. It answers with no reply and never runs
+		/// again.
+		#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+		called_off: bool,
 	},
 	/// The reply is fixed and its lines go out in order. `sent` lines are
 	/// settled. `attempt` is where the next line's send stands.

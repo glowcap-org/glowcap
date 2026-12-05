@@ -315,6 +315,7 @@ mod tests {
 			Error::from_code(sys::ERR_BUFFER_TOO_SMALL).kind(),
 			ErrorKind::BufferTooSmall
 		);
+		assert_eq!(Error::from_code(sys::WOULD_BLOCK).kind(), ErrorKind::WouldBlock);
 		// A code outside every known family falls through to Other, carrying the
 		// raw value so a consumer can still read it.
 		let unrecognized = -999;
