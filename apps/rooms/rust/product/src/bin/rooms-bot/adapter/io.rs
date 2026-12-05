@@ -10,6 +10,7 @@ use super::{
 use crate::bot::{
 	Error,
 	harness::acp::rpc::{self, Refusal},
+	runner::MAX_LINE_BYTES,
 };
 use std::{
 	io::{self, BufRead, BufReader, Read, Write},
@@ -32,6 +33,8 @@ enum Input {
 	Err(String),
 	OutClosed,
 	ErrClosed,
+	/// The harness wrote a line to its standard output over the frame limit.
+	OutOverlong,
 	Failed(Error),
 }
 
@@ -57,6 +60,7 @@ pub fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 			Input::Client,
 			Input::ClientClosed,
 			"reading the ACP client",
+			Overlong::EndsAdapter,
 		)
 	});
 	let mut harness: Option<Harness> = None;
@@ -87,6 +91,15 @@ pub fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 				continue;
 			}
 			Input::Out(line) => agent.harness(&line),
+			Input::OutOverlong => {
+				let Some(ended) = harness.take() else {
+					continue;
+				};
+				kill(ended);
+				let detail =
+					format!("the harness wrote a line longer than the {MAX_LINE_BYTES} bytes the adapter reads");
+				agent.failed(Refusal::new(rpc::INTERNAL_ERROR, detail))
+			}
 			Input::Err(line) => {
 				eprintln!("{line}");
 				if let Some(harness) = &mut harness {
@@ -170,6 +183,7 @@ fn apply<P: Plug>(
 							Input::Out,
 							Input::OutClosed,
 							"reading harness stdout",
+							Overlong::EndsHarness,
 						)
 					});
 					std::thread::spawn(move || {
@@ -179,6 +193,7 @@ fn apply<P: Plug>(
 							Input::Err,
 							Input::ErrClosed,
 							"reading harness stderr",
+							Overlong::Skipped,
 						)
 					});
 				}
@@ -208,7 +223,7 @@ fn apply<P: Plug>(
 	if let Some(input) = harness.as_ref().and_then(|harness| harness.input.as_ref()) {
 		for line in lines {
 			let context = Error::io("writing harness input");
-			if line.len() > crate::bot::runner::MAX_LINE_BYTES {
+			if line.len() > MAX_LINE_BYTES {
 				return Err(context(io::Error::new(
 					io::ErrorKind::InvalidData,
 					"command exceeds the harness frame limit",
@@ -280,16 +295,33 @@ fn wait_for_exit(child: &mut Child, deadline: Instant) -> io::Result<std::proces
 	}
 }
 
-/// Forward bounded frames. A framing failure ends the adapter even when the
-/// sender never finishes the line, so neither side waits for a lost request.
+/// What `forward` does with a line over the frame limit.
+#[derive(Clone, Copy)]
+enum Overlong {
+	/// Fail the read, which ends the adapter.
+	EndsAdapter,
+	/// Report the line and stop reading. The harness is gone for it.
+	EndsHarness,
+	/// Skip the line without holding it, and pass a note of its length on
+	/// as a line of the stream.
+	Skipped,
+}
+
+/// Forward bounded frames. A client line over the frame limit ends the
+/// adapter, so no client request goes unanswered. That failure comes even when
+/// the sender never finishes the line. A harness standard output line over it
+/// ends the harness, because standard output carries the protocol's state and
+/// the lost line may be the one a prompt, a setting change, or an open waits
+/// on. A harness standard error line over it is skipped with a note, because
+/// standard error carries only diagnostics.
 fn forward(
 	mut from: impl BufRead,
 	to: &SyncSender<Input>,
 	line: fn(String) -> Input,
 	closed: Input,
 	context: &'static str,
+	overlong: Overlong,
 ) {
-	use crate::bot::runner::MAX_LINE_BYTES;
 	loop {
 		let mut bytes = Vec::new();
 		let read = (&mut from)
@@ -297,6 +329,28 @@ fn forward(
 			.read_until(b'\n', &mut bytes);
 		let input = match read {
 			Ok(0) => closed,
+			Ok(n) if n > MAX_LINE_BYTES && matches!(overlong, Overlong::EndsHarness) => Input::OutOverlong,
+			Ok(n) if n > MAX_LINE_BYTES && matches!(overlong, Overlong::Skipped) => {
+				// The rest of the line is read and dropped without holding it.
+				let rest = if bytes.last() == Some(&b'\n') {
+					Ok(0)
+				} else {
+					from.skip_until(b'\n')
+				};
+				match rest {
+					Ok(rest) => {
+						let note = format!(
+							"(a line of {} bytes, longer than the adapter reads, was skipped)",
+							n + rest
+						);
+						if to.send(line(note)).is_err() {
+							return;
+						}
+						continue;
+					}
+					Err(error) => Input::Failed(Error::io(context)(error)),
+				}
+			}
 			Ok(n) if n > MAX_LINE_BYTES => Input::Failed(Error::io(context)(io::Error::new(
 				io::ErrorKind::InvalidData,
 				format!("line exceeds the {MAX_LINE_BYTES}-byte frame limit"),

@@ -285,6 +285,64 @@ fn the_adapter_accepts_a_full_frame_and_refuses_one_more_byte_before_eof() {
 	);
 }
 
+/// A harness stdout line over the frame limit may be the line a prompt waits
+/// on, so the harness is gone for that reason: the prompt and every later one
+/// are refused with it, and the adapter keeps serving its client.
+#[test]
+fn a_harness_stdout_line_over_the_frame_limit_ends_the_harness_with_its_cause() {
+	let oversized =
+		r#"printf '{"type":"tool_execution_end","pad":"'; head -c 5000000 /dev/zero | tr '\0' x; echo '"}'"#;
+	let sent = r#"		echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"prompt\""#;
+	let script = PI.replace(sent, &format!("\t\t{oversized}\n{sent}"));
+	assert_ne!(script, PI);
+	let mut adapter = Adapter::with_program("bot-adapter-long-stdout", false, &script);
+	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
+	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
+	adapter.request(2, "session/prompt", prompt.clone());
+	let answered = adapter.until(2).pop().unwrap();
+	let message = answered["error"]["message"].as_str().unwrap_or_default();
+	assert!(
+		message.contains("longer than the") && message.contains("bytes the adapter reads"),
+		"{answered}"
+	);
+	adapter.request(3, "session/prompt", prompt);
+	let refused = adapter.until(3).pop().unwrap();
+	assert_eq!(refused["error"]["message"], answered["error"]["message"], "{refused}");
+	assert!(adapter.child.try_wait().unwrap().is_none(), "the adapter ended");
+	let (status, stderr) = adapter.end();
+	assert!(status.success(), "{stderr}");
+}
+
+/// A harness stderr line over the frame limit carries only diagnostics, so
+/// it is skipped, noted on the adapter's standard error, and the prompt ends.
+#[test]
+fn a_harness_stderr_line_over_the_frame_limit_is_skipped_and_noted() {
+	let oversized = r#"head -c 5000000 /dev/zero | tr '\0' x >&2; echo >&2"#;
+	let sent = r#"		echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"prompt\""#;
+	let script = PI.replace(sent, &format!("\t\t{oversized}\n{sent}"));
+	assert_ne!(script, PI);
+	let mut adapter = Adapter::with_program("bot-adapter-long-stderr", false, &script);
+	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
+	adapter.request(
+		2,
+		"session/prompt",
+		json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]}),
+	);
+	let updates = adapter.updates_until(|update| update["sessionUpdate"] == "usage_update");
+	assert!(
+		updates
+			.iter()
+			.any(|update| update["sessionUpdate"] == "agent_message_chunk" && update["content"]["text"] == "pong"),
+		"{updates:?}"
+	);
+	let (status, stderr) = adapter.end();
+	assert!(status.success(), "{stderr}");
+	assert!(
+		stderr.contains("bytes, longer than the adapter reads, was skipped)"),
+		"{stderr}"
+	);
+}
+
 #[test]
 fn a_client_line_that_is_not_json_gets_a_parse_error_and_the_adapter_keeps_serving() {
 	let mut adapter = Adapter::start("bot-adapter-unreadable", false);
