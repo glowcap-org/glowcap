@@ -6,6 +6,7 @@ import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";
 import { readAnnounced } from "../support/announce.ts";
 import { reapOwned, spawnOwned } from "../support/children.ts";
+import { namedRoomRow } from "../support/conversation_row.ts";
 import { joinAs } from "../support/join.ts";
 import { ROOT, SERVER, SESSION } from "../support/paths.ts";
 import { roomPortOf } from "../support/rooms_server.ts";
@@ -71,6 +72,43 @@ async function startBot(state: string, linkPath: string) {
 	});
 	await readAnnounced(bot, { token: "ROOMS-BOT-SERVING", who: "agent bot" });
 	return bot;
+}
+
+async function joinHostedReader(
+	browser: Browser,
+	port: number,
+	roomPort: number,
+	workspace: string,
+	relayPort: number,
+) {
+	const peer = startSessionPeer(workspace, [
+		"--transport=tcp",
+		"--port=" + relayPort,
+		"--dial-transports=tcp",
+		"--local-control",
+	], {
+		GLOWCAP_ROOMS_SESSION_RELAY_URL: "ws://127.0.0.1:" + port + "/relay",
+	});
+	const link = await readAnnounced(peer, { token: "ROOMS-SESSION-LISTENING", who: "reader workspace" });
+	await control(workspace, "join", {
+		locator: ["127.0.0.1:" + roomPort],
+		room: [room],
+		nick: ["asker"],
+		"exact-nick": ["true"],
+	});
+	const reader = await browser.newPage();
+	reader.on("pageerror", (error) => console.error("[hosted asker page error]", error.message));
+	await reader.goto("http://127.0.0.1:" + port);
+	await reader.fill("#sessionSetupCapability", link);
+	await Promise.all([reader.waitForNavigation(), reader.click("#sessionAttach")]);
+	await namedRoomRow(reader, room).click();
+	await reader.locator("#line:not([disabled])").waitFor();
+	await reader.click("#settingsBtn");
+	await reader.click("#sessionTab");
+	await reader.locator('#keepHistoryToggle[aria-checked="true"]').click();
+	await reader.locator('#keepHistoryToggle[aria-checked="false"]').waitFor();
+	await reader.keyboard.press("Escape");
+	return reader;
 }
 
 async function proveBotExit(
@@ -151,6 +189,9 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 	const state = await Deno.makeTempDir({ prefix: "rooms-agent-session-" });
 	const sessionPort = nonEphemeralPort();
 	const session = state + "/session";
+	const hosted = scenario === "conversations";
+	const readerPort = hosted ? nonEphemeralPort() : null;
+	const workspace = state + "/reader";
 	let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 	try {
 		await Deno.mkdir(state + "/directory");
@@ -159,7 +200,8 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 			args: ["--transport=tcp", "0", idleReseat ? String(nonEphemeralPort()) : "0"],
 			cwd: ROOT,
 			env: {
-				GLOWCAP_RELAY_TCP_PEERS: "127.0.0.1:" + sessionPort,
+				GLOWCAP_RELAY_TCP_PEERS: (readerPort == null ? [sessionPort] : [sessionPort, readerPort])
+					.map((peer) => "127.0.0.1:" + peer).join(","),
 				GLOWCAP_ROOMS_STATE: state + "/directory",
 				GLOWCAP_ROOMS_HISTORY: idleReseat ? "1" : "0",
 			},
@@ -177,7 +219,9 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 		await readAnnounced(peer, { token: "ROOMS-SESSION-LISTENING", who: "bot session" });
 
 		browser = await chromium.launch({ args: ["--no-sandbox"] });
-		const reader = await joinAs(browser, port, "asker", { room });
+		const reader = readerPort == null
+			? await joinAs(browser, port, "asker", { room })
+			: await joinHostedReader(browser, port, roomPort, workspace, readerPort);
 		await control(session, "join", {
 			locator: ["127.0.0.1:" + roomPort],
 			room: [room],
@@ -205,9 +249,21 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 		await composer.press("Enter");
 		await sessionDialog.getByRole("button", { name: /ask-color:.*opens the full record/i }).click();
 		const answer = reader.getByRole("button", { name: "blue", exact: true });
+		const pending = reader.getByRole("button", { name: /scout.*opens the full record to answer/i });
+		if (hosted) {
+			await answer.waitFor();
+			const before = await botRoom(workspace);
+			await reader.reload();
+			await pending.click();
+			const after = await botRoom(workspace);
+			if (before.seat == null || before.seat !== after.seat) {
+				throw new Error("reload replaced the reader's room seat");
+			}
+		}
 		await answer.click();
 		await reader.getByText("accept blue", { exact: true }).last().waitFor();
 		await reader.keyboard.press("Escape");
+		if (hosted) await chip.press("Enter");
 		await composer.waitFor();
 		const answerNotice = sessionDialog.getByText("asker sent an answer", { exact: true });
 		await answerNotice.waitFor();
@@ -242,9 +298,14 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 			}
 			console.log("The idle bot publishes the same agent session after its room membership is replaced.");
 		} else {
+			await composer.fill("ask-name:");
+			await composer.press("Enter");
+			await sessionDialog.getByRole("button", { name: /ask-name:.*opens the full record/i }).click();
+			await reader.getByRole("dialog").last().getByRole("textbox").waitFor();
 			await reader.reload();
-			await chip.press("Enter");
-			await composer.waitFor();
+			await pending.click();
+			await reader.getByRole("dialog").last().getByRole("button", { name: /^Stop:/ }).click();
+			await reader.getByRole("dialog").last().getByText("Stopped", { exact: true }).waitFor();
 
 			const cold = await joinAs(browser, port, "late-reader", { room });
 			cold.setDefaultTimeout(15_000);
@@ -273,11 +334,14 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 
 			await cold.keyboard.press("Escape");
 			await coldDialog.waitFor({ state: "hidden" });
-			await openDmTo(cold, "scout");
-			await say(cold, "steps:starting from a direct conversation");
-			await cold.getByText("starting from a direct conversation", { exact: true }).waitFor();
-			await coldChip.press("Enter");
-			const directDialog = cold.getByRole("dialog", { name: "scout", exact: true });
+			await reader.keyboard.press("Escape");
+			if (await sessionDialog.isVisible()) await reader.keyboard.press("Escape");
+			await sessionDialog.waitFor({ state: "hidden" });
+			await openDmTo(reader, "scout");
+			await say(reader, "steps:starting from a direct conversation");
+			await reader.getByText("starting from a direct conversation", { exact: true }).waitFor();
+			await chip.press("Enter");
+			const directDialog = reader.getByRole("dialog", { name: "scout", exact: true });
 			const directComposer = directDialog.getByRole("combobox");
 			await directComposer.waitFor();
 			await directDialog.getByRole("button", {
@@ -291,14 +355,23 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 				name: /starting from the session.*opens the full record/i,
 			}).waitFor();
 			await directDialog.getByText("Asked in this session", { exact: true }).waitFor();
-			await cold.reload();
-			await coldChip.press("Enter");
+			await directComposer.fill("ask-color:");
+			await directComposer.press("Enter");
+			await directDialog.getByRole("button", { name: /ask-color:.*opens the full record/i }).click();
+			const directAnswer = reader.getByRole("button", { name: "red", exact: true });
+			await directAnswer.waitFor();
+			await reader.reload();
+			await reader.getByRole("button", { name: /scout.*opens the full record to answer/i }).click();
+			await directAnswer.click();
+			await reader.getByText("accept red", { exact: true }).last().waitFor();
+			await reader.keyboard.press("Escape");
+			await chip.press("Enter");
 			await directDialog.getByText("Asked in your conversation", { exact: true }).waitFor();
-			await directDialog.getByText("Asked in this session", { exact: true }).waitFor();
-			await cold.keyboard.press("Escape");
+			await directDialog.getByText("Asked in this session", { exact: true }).nth(1).waitFor();
+			await reader.keyboard.press("Escape");
 			await directDialog.waitFor({ state: "hidden" });
-			await confirmTitleLeave(cold);
-			await cold.locator('#dmList .dm-open:has-text("scout")').waitFor({ state: "detached" });
+			await confirmTitleLeave(reader);
+			await reader.locator('#dmList .dm-open:has-text("scout")').waitFor({ state: "detached" });
 
 			console.log("Agent sessions open in a room and a direct conversation. The room session answers and stops.");
 		}

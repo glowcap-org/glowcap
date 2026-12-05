@@ -12,6 +12,7 @@ import {
 	liveSessionTitle,
 	liveWaitingOnAskers,
 	liveWaitingOnOperator,
+	liveWaitingOnOriginalAsker,
 	liveWaitingOnYou,
 } from "../../lib/text/live.ts";
 import { liveSessionOpenName } from "../../lib/text/session_chips.ts";
@@ -58,7 +59,7 @@ Deno.test("an open question waits for its asker's answer, and names its askers t
 	assertEquals(waits, { question: true, control: false, askers: ["ann"], roomAskers: [ANN] });
 	assertEquals(waitingSaid(waits, room("ann")), liveWaitingOnYou, "the asker answers it");
 	assertEquals(waitingSaid(waits, room("Ann")), liveWaitingOnYou, "the same room seat can answer");
-	assertEquals(waitingSaid(waits, { ...room("ann"), seatAuthor: "b".repeat(32) }), liveWaitingOnAskers(["ann"]));
+	assertEquals(waitingSaid(waits, { ...room("ann"), seatAuthor: "b".repeat(32) }), liveWaitingOnOriginalAsker);
 	assertEquals(waitingSaid(waits, room("bo")), liveWaitingOnAskers(["ann"]), "another member reads who answers");
 	assertEquals(
 		waitingSaid(waits, { poster: "builder", room: null, reader: "bo" }),

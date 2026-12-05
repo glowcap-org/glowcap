@@ -13,19 +13,17 @@
 use crate::{
 	fields::SafeInteger,
 	live::{
-		Control, Depth, Follow, Linked, Live, Numbers,
+		Control, Depth, Follow, Live, Numbers,
 		plain::{self, JSON_COST, MAX_TITLE_BYTES, NotPlain},
-		transcript,
 	},
-	room::{
-		inbox::same_nick,
-		line_ref::{self, LineRef},
-		place::ThreadWord,
-	},
-	word::{MAX_WORD_BYTES, Word},
+	room::place::ThreadWord,
+	word::Word,
 };
 use alloc::{collections::BTreeSet, string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
+
+mod turn;
+pub use turn::{Asked, MAX_LINES, Turn};
 
 #[cfg(test)]
 mod tests;
@@ -49,8 +47,6 @@ pub const MAX_DESCRIPTION_BYTES: usize = 256;
 pub const MAX_HINT_BYTES: usize = 128;
 /// The most turns a thread lists. A newer turn pushes out the oldest.
 pub const MAX_TURNS: usize = 16;
-/// The most lines one line turn names as its askers.
-pub const MAX_LINES: usize = 8;
 /// The bytes each value around the names takes: quotes, keys, and numbers.
 const FRAME_BYTES: usize = 64;
 /// The bytes of a room thread's word.
@@ -58,13 +54,12 @@ const WORD_BYTES: usize = 32;
 const CHOICE_BYTES: usize = JSON_COST * 3 * MAX_NAME_BYTES + FRAME_BYTES;
 const SETTING_BYTES: usize = JSON_COST * 3 * MAX_NAME_BYTES + MAX_CHOICES * CHOICE_BYTES + FRAME_BYTES;
 const COMMAND_BYTES: usize = JSON_COST * (MAX_NAME_BYTES + MAX_DESCRIPTION_BYTES + MAX_HINT_BYTES) + FRAME_BYTES;
-const TURN_BYTES: usize = JSON_COST * MAX_WORD_BYTES + (MAX_LINES + 1) * line_ref::MAX_JSON_BYTES + 3 * FRAME_BYTES;
 /// The most bytes one send of a thread takes: a whole snapshot with every
 /// bound full. A change is one part of it, which is less.
 const MAX_SENT_BYTES: usize = JSON_COST * MAX_TITLE_BYTES
 	+ MAX_SETTINGS * SETTING_BYTES
 	+ MAX_COMMANDS * COMMAND_BYTES
-	+ MAX_TURNS * TURN_BYTES
+	+ MAX_TURNS * turn::MAX_JSON_BYTES
 	+ JSON_COST * WORD_BYTES
 	+ 6 * FRAME_BYTES;
 
@@ -90,6 +85,8 @@ pub enum Refusal {
 	/// A turn links no transcript, or one the thread already lists, or names
 	/// one line twice or more lines than a turn holds.
 	Turn,
+	/// A turn's act link is malformed or has no posted line.
+	ActLink,
 }
 impl From<NotPlain> for Refusal {
 	fn from(not: NotPlain) -> Self {
@@ -111,6 +108,7 @@ impl core::fmt::Display for Refusal {
 			Self::Control => "a thread control needs its own number and an open thread",
 			Self::Word => "a thread's word is 32 lowercase hex characters",
 			Self::Turn => "a thread lists each turn's transcript once",
+			Self::ActLink => "a turn's act link must name the public share on its posted line",
 		})
 	}
 }
@@ -129,46 +127,6 @@ pub enum Status {
 	Open,
 	Closed,
 	Lost,
-}
-
-/// Where the ask that began a turn came from.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Asked {
-	/// Lines in the conversation, in the order they were said. A direct
-	/// conversation's line is named by the number its author keeps it under,
-	/// so a direct line from a peer that numbers none is left out.
-	Lines { lines: Vec<LineRef> },
-	/// A check-in the bot's schedule began.
-	Schedule,
-}
-
-impl Asked {
-	/// The members whose lines asked the turn, each once and in the order
-	/// they first spoke.
-	pub fn askers(&self) -> Vec<&str> {
-		let Self::Lines { lines } = self else {
-			return Vec::new();
-		};
-		let mut askers: Vec<&str> = Vec::new();
-		for line in lines {
-			if !askers.iter().any(|seen| same_nick(seen, line.from())) {
-				askers.push(line.from());
-			}
-		}
-		askers
-	}
-}
-
-/// One turn a thread lists: the link to its transcript, where its ask came
-/// from, and the line the agent posted to link the turn when it posted one.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Turn {
-	pub transcript: Linked,
-	pub asked: Asked,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub line: Option<LineRef>,
 }
 
 /// One setting the harness offers, such as the model.
@@ -378,22 +336,10 @@ impl Thread {
 		let listed = before
 			.iter()
 			.any(|other| other.transcript.reference == turn.transcript.reference);
-		if turn.transcript.kind.as_str() != transcript::KIND || listed {
+		if listed {
 			return Err(Refusal::Turn);
 		}
-		let Asked::Lines { lines } = &turn.asked else {
-			return Ok(());
-		};
-		if lines.len() > MAX_LINES {
-			return Err(Refusal::Size);
-		}
-		for (at, line) in lines.iter().enumerate() {
-			let said = |other: &LineRef| other.id() == line.id() && same_nick(other.from(), line.from());
-			if lines[..at].iter().any(said) {
-				return Err(Refusal::Turn);
-			}
-		}
-		Ok(())
+		turn.check()
 	}
 
 	/// Everything a change must meet. A thread needs no room for one, since

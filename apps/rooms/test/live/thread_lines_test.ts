@@ -504,12 +504,19 @@ function actPress(
 Deno.test("the turn chosen in a session resolves its own public transcript line", () => {
 	const history = [
 		line(43, "builder", "Older turn", { links: [[TRANSCRIPT_KIND, "older"]] }),
-		line(50, "builder", "Newer turn", { links: [[TRANSCRIPT_KIND, "newer"]] }),
-		line(51, "lookalike", "Other line", { lineId: 50, links: [[TRANSCRIPT_KIND, "other"]] }),
+		line(50, "builder", "Newer turn", { number: 7, links: [[TRANSCRIPT_KIND, "newer"]] }),
+		line(51, "lookalike", "Other line", { number: 7, links: [[TRANSCRIPT_KIND, "other"]] }),
 	];
 	assertEquals(turnLink(history, { id: 50, from: "builder", at: 50 }, true), "newer");
 	assertEquals(turnLink(history, { id: 99, from: "builder", at: 50 }, true), undefined);
 	assertEquals(turnLink(history, { id: 50, from: "builder", at: 50 }, false), undefined);
+	assertEquals(turnLink(history, { id: 7, from: "builder", at: 50 }, false), "newer");
+	const ref = { id: 50, from: "builder", at: 50 };
+	assertEquals(turnLink([], ref, true, "newer"), "newer");
+	assertEquals(turnLink(history, ref, true, "other"), undefined);
+	const withdrawn = line(50, "builder", "Newer turn", { withdrawn: true });
+	assertEquals(turnLink([...history, withdrawn], ref, true, "newer"), undefined);
+	assertEquals(turnLink(history, { ...ref, from: "lookalike" }, true, "other"), undefined);
 });
 
 Deno.test("a turn's asker holds its stop while it runs, and a turn that ended holds none", () => {

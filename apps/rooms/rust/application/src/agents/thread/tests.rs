@@ -1,8 +1,13 @@
 //! The thread kind's rules and its laws under generated changes.
 use super::*;
-use crate::live::{
-	fixtures::{self, controls},
-	laws::{self, Dice},
+use crate::{
+	live::{
+		Linked,
+		fixtures::{self, controls},
+		laws::{self, Dice},
+		transcript,
+	},
+	room::{line_ref::LineRef, subject::MAX_LINK},
 };
 use alloc::{format, vec, vec::Vec};
 
@@ -37,6 +42,7 @@ fn turn(reference: u32) -> Turn {
 		},
 		asked: Asked::Lines { lines: Vec::new() },
 		line: None,
+		act_link: None,
 	}
 }
 
@@ -216,6 +222,7 @@ fn a_thread_lists_its_turns_newest_last_and_lets_the_oldest_go() {
 		},
 		asked: Asked::Lines { lines: Vec::new() },
 		line: None,
+		act_link: None,
 	};
 	for change in [Change::Turn(turn(100)), Change::Turn(terminal)] {
 		assert_eq!(thread.clone().apply(change.clone()), Err(Refusal::Turn), "{change:?}");
@@ -335,6 +342,7 @@ fn a_line_turn_names_no_line_twice_and_no_line_a_nick_refuses() {
 	let widest = Turn {
 		asked: lines(MAX_LINES),
 		line: Some(said(9, &"\u{4e2d}".repeat(crate::room::inbox::MAX_NICK))),
+		act_link: Some(format!("ocapn://{}", "x".repeat(MAX_LINK - "ocapn://".len()))),
 		..turn(7)
 	};
 	assert_eq!(thread().apply(Change::Turn(widest)), Ok(()));
@@ -351,6 +359,29 @@ fn a_turn_names_the_line_its_agent_posted_when_it_posted_one() {
 	assert_eq!(serde_json::from_str::<Turn>(json).unwrap(), posted);
 	let without = serde_json::to_string(&turn(7)).unwrap();
 	assert!(!without.contains("line\":{\"id"), "{without}");
+}
+
+#[test]
+fn an_act_link_names_only_a_turn_with_a_posted_line() {
+	let act_link = Some("ocapn://sample.tcp-testing-only/s/turn".into());
+	assert_eq!(
+		thread().apply(Change::Turn(Turn {
+			act_link: act_link.clone(),
+			..turn(7)
+		})),
+		Err(Refusal::ActLink)
+	);
+	let posted = Turn {
+		line: Some(said(12, "bot")),
+		act_link,
+		..turn(7)
+	};
+	assert_eq!(thread().apply(Change::Turn(posted.clone())), Ok(()));
+	let malformed = Turn {
+		act_link: Some("https://example.com".into()),
+		..posted
+	};
+	assert_eq!(thread().apply(Change::Turn(malformed)), Err(Refusal::ActLink));
 }
 
 #[test]

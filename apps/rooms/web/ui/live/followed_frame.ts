@@ -31,7 +31,7 @@ export function useFollowedFrame<Reading extends LiveLineReading>(
 		const selected = copy?.children;
 		return under == null || selected == null ? null : {
 			...under,
-			open: (opened, opener, line) => under.open({ ...opened, selected }, opener, line),
+			open: (opened, opener, turn, publicWatch) => under.open({ ...opened, selected }, opener, turn, publicWatch),
 		};
 	}, [under, copy]);
 	const frame = useMemo(() => frameOf(kind, followed, call, beneath), [kind, followed, call, beneath]);

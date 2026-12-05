@@ -5,7 +5,8 @@
 // this one. This module and the kinds it draws load as their own chunk when a
 // reader first reaches for a line (`chunks.ts`).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { LineRef } from "../../../lib/live/line_ref.ts";
+import type { TurnPlace } from "../../../lib/live/thread.ts";
+import { useRoomsProjection } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
 import type { Opened, Wanted } from "../session/managed/following.ts";
 import { useFollowedFrame } from "./followed_frame.ts";
@@ -14,7 +15,7 @@ import type { LiveKind, LiveUnder } from "./kind.ts";
 import { LiveOpenedView, openedHead } from "./LiveOpenedView.tsx";
 import { OpenedCard } from "./OpenedCard.tsx";
 import { openedKind } from "./opened_kinds.ts";
-import { LivePlaceProvider, useTurnPlace } from "./place.ts";
+import { LivePlaceProvider, turnLink, useLivePlace, useTurnPlace } from "./place.ts";
 
 /** `whole` is the object `word` names, followed at the whole depth. */
 export function LiveOpened(
@@ -29,12 +30,33 @@ function OpenedView(
 ) {
 	// The object last opened beneath this one stays chosen while its view
 	// closes, so the view keeps what it drew until it is gone.
-	const [beneath, setBeneath] = useState<{ opened: Opened; open: boolean; turnLine?: LineRef | null } | null>(null);
+	const [beneath, setBeneath] = useState<
+		{
+			opened: Opened;
+			open: boolean;
+			turn?: TurnPlace | null;
+			publicTurn?: string;
+		} | null
+	>(null);
 	const openFrom = useOpenModal();
+	const projection = useRoomsProjection();
+	const place = useLivePlace();
+	const conversation = place?.conv;
+	const room = place?.room != null;
+	const standing = place?.thread !== undefined;
 	const openBeneath = useCallback(
-		(opened: Opened, opener: HTMLElement, turnLine?: LineRef | null) =>
-			openFrom(opener, () => setBeneath({ opened, open: true, turnLine })),
-		[openFrom],
+		(opened: Opened, opener: HTMLElement, turn?: TurnPlace | null, publicWatch?: boolean) => {
+			const publicTurn = publicWatch === true && turn?.line != null && conversation != null
+				? turnLink(
+					projection.get().histories.get(conversation) ?? [],
+					turn.line,
+					room,
+					standing ? turn.actLink : undefined,
+				)
+				: undefined;
+			openFrom(opener, () => setBeneath({ opened, open: true, turn, publicTurn }));
+		},
+		[openFrom, projection, conversation, room, standing],
 	);
 	// Closing this view closes the one beneath it, so reopening this one shows
 	// it alone.
@@ -66,7 +88,8 @@ function OpenedView(
 				<Beneath
 					whole={whole}
 					opened={beneath.opened}
-					turnLine={beneath.turnLine}
+					turn={beneath.turn}
+					publicTurn={beneath.publicTurn}
 					open={open && beneath.open}
 					onClose={() => setBeneath({ ...beneath, open: false })}
 				/>
@@ -95,23 +118,31 @@ function useStanding(parent: Wanted, opened: Opened, on: boolean): Frame | null 
 }
 
 function Beneath(
-	{ whole, opened, turnLine, open, onClose }: {
+	{ whole, opened, turn, publicTurn, open, onClose }: {
 		whole: Wanted;
 		opened: Opened;
-		turnLine?: LineRef | null;
+		turn?: TurnPlace | null;
+		publicTurn?: string;
 		open: boolean;
 		onClose: () => void;
 	},
 ) {
 	const { kind: word } = opened;
 	const wanted = useMemo<Wanted>(
-		() => ({ ...whole, under: [...whole.under, opened] }),
-		[whole, opened],
+		() =>
+			publicTurn == null
+				? { ...whole, under: [...whole.under, opened] }
+				: { link: publicTurn, kind: word, depth: "whole", under: [] },
+		[whole, opened, word, publicTurn],
 	);
 	const view = <LiveOpened word={word} whole={wanted} open={open} onClose={onClose} />;
-	return turnLine === undefined ? view : <UnderTurn line={turnLine}>{view}</UnderTurn>;
+	return turn === undefined ? view : <UnderTurn turn={turn} watchedLink={publicTurn}>{view}</UnderTurn>;
 }
 
-function UnderTurn({ line, children }: { line: LineRef | null; children: ReturnType<typeof LiveOpened> }) {
-	return <LivePlaceProvider value={useTurnPlace(line)}>{children}</LivePlaceProvider>;
+function UnderTurn({ turn, watchedLink, children }: {
+	turn: TurnPlace | null;
+	watchedLink?: string;
+	children: ReturnType<typeof LiveOpened>;
+}) {
+	return <LivePlaceProvider value={useTurnPlace(turn, watchedLink)}>{children}</LivePlaceProvider>;
 }

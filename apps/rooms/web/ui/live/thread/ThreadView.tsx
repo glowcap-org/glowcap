@@ -96,7 +96,8 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 	const retained = under != null && visible.length > 0 && (
 		<LinkedTurns
 			heading={liveThreadTurns}
-			turns={visible.map(({ transcript }) => transcript)}
+			turns={visible.map((turn) => ({ ...turn.transcript, place: turn }))}
+			publicWatch={value.control == null}
 			under={under}
 		/>
 	);

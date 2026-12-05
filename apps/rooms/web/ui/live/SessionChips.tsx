@@ -42,8 +42,7 @@ import {
 	useState,
 } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
-import type { LineRef } from "../../../lib/live/line_ref.ts";
-import type { ThreadContext } from "../../../lib/live/thread.ts";
+import type { ThreadContext, TurnPlace } from "../../../lib/live/thread.ts";
 import {
 	liveContextUsed,
 	liveOpenedFallback,
@@ -63,7 +62,7 @@ import {
 import { loadLiveOpened } from "../chunks.ts";
 import { useChipEntrances } from "./chip_entrance.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { useConversationPosting } from "../hooks.ts";
+import { useConversationPosting, useRoomsProjection } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../Menu.tsx";
 import { useOpenModal } from "../modal.ts";
@@ -77,7 +76,7 @@ import { LiveChip, LiveChipFace } from "./LiveChip.tsx";
 import { LiveNote } from "./LiveNote.tsx";
 import { ProgressMark } from "./Marks.tsx";
 import { OpenedCard } from "./OpenedCard.tsx";
-import { LivePlaceProvider, useLinePlace, usePublicTurnPlace } from "./place.ts";
+import { LivePlaceProvider, turnLink, useLinePlace, usePublicTurnPlace } from "./place.ts";
 import { contextFigure, contextPercent } from "./thread/context.ts";
 import { waitingSaid, waitsOnReader } from "./transcript/waiting.ts";
 
@@ -225,8 +224,9 @@ const SessionChip = memo(function SessionChip(
 	},
 ) {
 	const session = useSessionReading(link, conversation, poster, word, transcriptLine);
+	const projection = useRoomsProjection();
 	const linePlace = useLinePlace(poster, conversation, link);
-	const place = useMemo(() => word == null ? linePlace : { ...linePlace, thread: word }, [linePlace, word]);
+	const place = useMemo(() => word === undefined ? linePlace : { ...linePlace, thread: word }, [linePlace, word]);
 	const wanted = session.wanted;
 	const showing = session.thread?.status === "open" ? session : null;
 	const newest = showing?.newest ?? null;
@@ -250,21 +250,47 @@ const SessionChip = memo(function SessionChip(
 		() => wanted == null ? null : word === undefined ? selectedFrom(wanted, session.turnChildren) : wanted,
 		[wanted, word, session.turnChildren?.generation, session.turnChildren?.token],
 	);
-	const answeringLine = showing?.thread?.turns.at(-1)?.line ?? null;
+	const answeringTurn = showing?.thread?.turns.at(-1) ?? null;
+	const holdsControl = showing?.thread?.control != null;
+	const room = place.room != null;
 	const onOpen = useCallback((opener: HTMLElement) => {
 		if (answering != null || openingSession == null) {
-			const whole = answering ?? sessionWanted(link, null).turn;
+			const publicTurn = !holdsControl && answeringTurn?.line != null
+				? turnLink(
+					projection.get().histories.get(conversation) ?? [],
+					answeringTurn.line,
+					room,
+					word === undefined ? undefined : answeringTurn.actLink,
+				)
+				: undefined;
+			const whole = answering == null
+				? sessionWanted(link, null).turn
+				: publicTurn == null
+				? answering
+				: sessionWanted(publicTurn, null).turn;
 			select(opener, {
 				kind: "turn",
 				whole,
 				poster,
 				thread: word,
-				line: answering == null ? null : answeringLine,
+				turn: answering == null ? null : answeringTurn,
 			});
 		} else {
-			select(opener, { kind: "session", whole: openingSession, poster, thread: word, line: null });
+			select(opener, { kind: "session", whole: openingSession, poster, thread: word, turn: null });
 		}
-	}, [select, openingSession, answering, answeringLine, link, poster, word]);
+	}, [
+		select,
+		openingSession,
+		answering,
+		answeringTurn,
+		holdsControl,
+		projection,
+		conversation,
+		room,
+		link,
+		poster,
+		word,
+	]);
 	const context = showing?.thread?.context ?? null;
 	const live = showing != null;
 	const standing = useMemo(() => live ? { progress, said, asks, context, waitsOn } : null, [
@@ -296,7 +322,7 @@ interface SelectedRecord {
 	whole: Wanted;
 	poster: string;
 	thread?: string | null;
-	line: LineRef | null;
+	turn: TurnPlace | null;
 }
 
 /** An opened record belongs to the reader. Its exact watch remains selected
@@ -307,11 +333,14 @@ function SelectedSession({ record, conversation, open, close }: {
 	open: boolean;
 	close: () => void;
 }) {
-	const { kind, whole, poster, thread, line } = record;
+	const { kind, whole, poster, thread, turn } = record;
 	const linePlace = useLinePlace(poster, conversation, whole.link);
-	const place = thread == null ? linePlace : { ...linePlace, thread };
-	const nested = usePublicTurnPlace(place, line);
-	const selectedPlace = kind === "turn" && whole.under.length !== 0 ? nested : { ...place, line: whole.link };
+	const place = thread === undefined ? linePlace : { ...linePlace, thread };
+	const publicTurn = turn != null && whole.under.length === 0 ? whole.link : undefined;
+	const turnPlace = usePublicTurnPlace(place, turn, publicTurn);
+	const selectedPlace = kind === "turn" && (turn != null || whole.under.length !== 0)
+		? turnPlace
+		: { ...place, line: whole.link };
 	return (
 		<LivePlaceProvider value={selectedPlace}>
 			<HeldView

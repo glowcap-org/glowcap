@@ -475,6 +475,11 @@ execution costs.
     method declarations into the existing continuation, so each publish or
     withdrawal rechecks the initiating access and seat. Facade retirement
     releases the continuation and its held seat.
+- **Turn act links**. `Turn::act_link` holds the public transcript link once
+  per listed turn with a posted agent line. `MAX_LINK` bounds the string and
+  `MAX_TURNS` bounds the list. A whole thread follow carries the link, so
+  Answer and Stop work when the browser has no copy of that line. Brief
+  follows omit the turn list. The thread drops the link when it evicts the turn.
 - **Direct session prompt origin**. `tail::direct` writes one fixed place tag
   and value for a DM sent from the session composer. The receiver bounds
   those two fields in `direct::MAX_ARGUMENTS`. The retained line keeps its

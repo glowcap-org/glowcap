@@ -352,7 +352,7 @@ pub(super) async fn name_word<R: Rooms>(env: &Env<'_, R>, handle: Handle, conver
 pub async fn turn<R: Rooms>(
 	env: &Env<'_, R>,
 	handle: Handle,
-	transcript: Handle,
+	feed: &super::feed::Feed,
 	(asked, line): (thread::Asked, Option<LineRef>),
 ) {
 	let reference = {
@@ -372,9 +372,10 @@ pub async fn turn<R: Rooms>(
 	let change = Change::Turn(thread::Turn {
 		transcript: Linked { kind, reference },
 		asked,
+		act_link: line.as_ref().map(|_| feed.link().link().to_owned()),
 		line,
 	});
-	let linked = within(HOSTING_DEADLINE, env.rooms.link(handle, reference, transcript)).await;
+	let linked = within(HOSTING_DEADLINE, env.rooms.link(handle, reference, feed.handle())).await;
 	let listed = match linked {
 		Ok(()) => within(HOSTING_DEADLINE, env.rooms.change::<Thread>(handle, &change)).await,
 		Err(error) => Err(error),

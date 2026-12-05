@@ -18,6 +18,7 @@ import {
 	THREAD_STATUS_WORDS,
 } from "../application_data.ts";
 import { WORD } from "../room/thread_line.ts";
+import { subjectLinkShaped } from "../room/subject.ts";
 import { type LineRef, LineRefSchema } from "./line_ref.ts";
 import { ControlSchema, LinkedSchema, parseState, text } from "./share.ts";
 
@@ -59,8 +60,13 @@ const AskedSchema = z.union([
  * word, the members whose lines asked it in the order they first spoke, and
  * the agent's own line that links it when it posted one. */
 const TurnSchema = z.pipe(
-	z.strictObject({ transcript: LinkedSchema, asked: AskedSchema, line: z.optional(LineRefSchema) }),
-	z.transform(({ transcript, asked, line }): Turn => {
+	z.strictObject({
+		transcript: LinkedSchema,
+		asked: AskedSchema,
+		line: z.optional(LineRefSchema),
+		act_link: z.optional(z.custom<string>((link) => typeof link === "string" && subjectLinkShaped(link))),
+	}).check(z.refine((turn) => turn.act_link == null || turn.line != null)),
+	z.transform(({ transcript, asked, line, act_link }): Turn => {
 		const lines = typeof asked === "string" ? [] : asked.lines.lines;
 		return {
 			transcript,
@@ -68,6 +74,7 @@ const TurnSchema = z.pipe(
 			asks: lines,
 			askers: [...new Set(lines.map((ask) => ask.from))],
 			line,
+			actLink: act_link,
 		};
 	}),
 );
@@ -79,7 +86,11 @@ type Turn = {
 	/** The senders of the lines, each once, in the order they first spoke. */
 	askers: readonly string[];
 	line: LineRef | undefined;
+	actLink: string | undefined;
 };
+
+/** The turn's published line and the exact public share it carried. */
+export type TurnPlace = Pick<Turn, "line" | "actLink">;
 
 /** A thread's state. */
 export const ThreadSchema = z.strictObject({
