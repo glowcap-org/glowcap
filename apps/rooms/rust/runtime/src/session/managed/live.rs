@@ -43,11 +43,9 @@ use glowcap::{Argument, Host, Ref, Resolver, Session};
 use rooms_application::{
 	failure::FailureCode,
 	live::{
-		Depth, FollowerId,
 		hosting::{self, Effects, Hosting, ObjectId, Reach, Refusal, ShareLifetime},
 		source::MAX_IN_FLIGHT,
 	},
-	word::Word,
 };
 use rooms_glowcap::{
 	client::{Deadline, Tasks},
@@ -60,17 +58,14 @@ use std::{
 	marker::PhantomData,
 	rc::{Rc, Weak},
 };
-use tokio::sync::oneshot;
 
 mod access;
 mod actors;
 mod effects;
+mod job;
 use access::Found;
 pub(super) use access::PERMISSION;
-
-/// The most requests waiting for the owner. Past it a request is refused
-/// in its own turn.
-const MAX_ASKED: usize = 64;
+use job::{Job, MAX_ASKED};
 
 /// What the table reaches its rows by in this session.
 struct Handles<P>(PhantomData<P>);
@@ -150,72 +145,6 @@ impl<P: Tasks> Clone for Inbox<P> {
 			to: self.to.clone(),
 			taking: self.taking.clone(),
 			ended: self.ended.clone(),
-		}
-	}
-}
-
-/// One thing for the owner to do, in the order it was asked. `from` is the
-/// connection a request arrived over, and one from this host has none.
-enum Job {
-	Process {
-		desk: u64,
-		from: Option<Session>,
-		verb: &'static str,
-		args: Vec<Argument>,
-		answer: Resolver,
-	},
-	Follow {
-		reach: Reach,
-		depth: Depth,
-		inbox: Ref,
-		from: Option<Session>,
-		answer: Resolver,
-	},
-	Call {
-		reach: Reach,
-		verb: Word,
-		body: Vec<u8>,
-		answer: Resolver,
-	},
-	/// A reader asked to stop, or its connection ended and nobody waits
-	/// for an answer.
-	Unfollow {
-		reach: Reach,
-		inbox: Ref,
-		answer: Option<Resolver>,
-	},
-	/// A reader took a send, or could not be reached.
-	Settled {
-		object: ObjectId,
-		follower: FollowerId,
-		delivered: bool,
-	},
-	/// The connection of the process at this desk ended.
-	Gone {
-		desk: u64,
-	},
-	Lifetime {
-		lifetime: ShareLifetime,
-		answer: Resolver,
-	},
-	Expire,
-	/// The session changed. Every place's access is read, and the answer is
-	/// the first that could not be.
-	Review {
-		answer: oneshot::Sender<Result<(), String>>,
-	},
-}
-impl Job {
-	/// The answer a caller waits on for this job. A review's sweep is
-	/// answered where the review is applied.
-	fn answer(self) -> Option<Resolver> {
-		match self {
-			Self::Lifetime { answer, .. }
-			| Self::Process { answer, .. }
-			| Self::Follow { answer, .. }
-			| Self::Call { answer, .. } => Some(answer),
-			Self::Unfollow { answer, .. } => answer,
-			Self::Settled { .. } | Self::Gone { .. } | Self::Expire | Self::Review { .. } => None,
 		}
 	}
 }
