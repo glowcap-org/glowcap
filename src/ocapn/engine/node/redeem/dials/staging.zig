@@ -173,11 +173,11 @@ pub fn existingConcreteRoute(self: *Node, locator: model.PeerLocator) error{OutO
 pub fn recordDialOpening(self: *Node, route: dials.OpeningRoute, peer: PeerHandle) void {
     const row = self.redeems.dials.pending.getPtr(route.ticket).?;
     std.debug.assert(row.* == .dialing and !row.dialing.cancel_requested and
-        route.index < row.dialing.plan.paths.len and row.dialing.attempts.acceptsCompletion(route.index));
-    const opening = &row.dialing.opening_sessions[route.index];
+        route.index < row.dialing.plan.paths.len);
+    const dialing = &row.dialing;
     // Admission allows replacement once the old peer handle has retired.
-    if (opening.*) |previous| std.debug.assert(!self.peers.contains(previous));
-    opening.* = peer;
+    if (dialing.openings.record(dialing.attempts, route.index, peer)) |previous|
+        std.debug.assert(!self.peers.contains(previous));
 }
 
 /// Query the issued routes of one ticket for its tentative target sessions.
@@ -195,14 +195,14 @@ pub fn openingPeersForTarget(
         .retiring => return matches,
     };
     if (entry.cancel_requested) return matches;
-    const paths = entry.plan.paths;
+    // At most one match per opening slot, and `matches` has one seat per slot.
     var match_count: usize = 0;
-    for (entry.opening_sessions[0..paths.len], paths, 0..) |opening, path, index| {
-        const peer = opening orelse continue;
-        if (!entry.attempts.acceptsCompletion(index)) continue;
+    for (entry.openings.slots) |slot| {
+        if (slot.route >= entry.plan.paths.len or !entry.attempts.acceptsCompletion(slot.route)) continue;
+        const path = entry.plan.paths[slot.route];
         if (!std.mem.eql(u8, path.transport, locator.transport) or
             !std.mem.eql(u8, path.designator, locator.designator)) continue;
-        matches[match_count] = peer;
+        matches[match_count] = slot.peer;
         match_count += 1;
     }
     return matches;

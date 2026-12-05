@@ -292,3 +292,43 @@ test "core host: a bare keyed sturdyref matches the channel-proved key, whatever
         }),
     );
 }
+
+test "core host: a later identity route takes the opening seat a failed route held" {
+    const allocator = std.testing.allocator;
+    var host = test_host.init(allocator, @as([32]u8, @splat(0x74)), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+
+    try host.setAdvertisedLocator(tcpLocator("127.0.0.1:7602"));
+    const key = keyedDesignator(@as([32]u8, @splat(0x75)));
+    const id_locator = try allocator.print(
+        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.iroh",
+        .{ key[0..], key[0..], key[0..], key[0..] },
+    );
+    defer allocator.free(id_locator);
+
+    // Two identity routes race. The third waits for one of them to fail.
+    const ticket = (try host.node.stageDial(id_locator)).pending;
+    try std.testing.expectEqual(@as(usize, 0), host.node.nextAction().?.dial.route_index);
+    try std.testing.expectEqual(@as(usize, 1), host.node.nextAction().?.dial.route_index);
+    const first = (try host.openPendingDial(ticket, 0)) orelse return error.MissingPendingDial;
+    defer host.releaseSession(first) catch |err| std.debug.panic("release first: {s}", .{@errorName(err)});
+    const second = (try host.openPendingDial(ticket, 1)) orelse return error.MissingPendingDial;
+    defer host.releaseSession(second) catch |err| std.debug.panic("release second: {s}", .{@errorName(err)});
+
+    try host.dialFailed(ticket, 0, .peer_unreachable, "first route unavailable");
+    const retry = while (try host.nextAction()) |action| switch (action) {
+        .dial => |dial| break dial,
+        else => {},
+    } else return error.MissingPendingDial;
+    try std.testing.expectEqual(@as(usize, 2), retry.route_index);
+    const third = (try host.openPendingDial(ticket, 2)) orelse return error.MissingPendingDial;
+    defer host.releaseSession(third) catch |err| std.debug.panic("release third: {s}", .{@errorName(err)});
+
+    // The failed route reports nothing. Each running route keeps its own
+    // session, and neither opens twice.
+    try std.testing.expect(host.pendingDial(ticket, 0) == null);
+    try std.testing.expectEqual(second.peer_handle, host.pendingDial(ticket, 1).?.opening_peer.?);
+    try std.testing.expectEqual(third.peer_handle, host.pendingDial(ticket, 2).?.opening_peer.?);
+    try std.testing.expect((try host.openPendingDial(ticket, 1)) == null);
+    try std.testing.expect((try host.openPendingDial(ticket, 2)) == null);
+}

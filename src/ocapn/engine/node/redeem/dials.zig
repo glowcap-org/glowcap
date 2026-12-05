@@ -10,6 +10,7 @@ const actions = @import("../actions.zig");
 const redeem = @import("../redeem.zig");
 const plan = @import("plan.zig");
 const attempts = @import("dials/attempts.zig");
+const Openings = @import("dials/openings.zig").Openings;
 const withdrawals = @import("withdrawals.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 
@@ -58,9 +59,9 @@ pub const Dialing = struct {
     /// is encoded only if that session still needs discovered route advice.
     exporter_locator: ?model.PeerLocator = null,
     attempts: attempts.State = .{},
-    /// One tentative session per issued route. A peer handle names its
-    /// generation, and the association retires with the pending dial.
-    opening_sessions: [model.route_bundle.max_route_list_count]?PeerHandle = @splat(null),
+    /// One tentative session per outstanding route, retired with the
+    /// pending dial.
+    openings: Openings = .{},
     /// A non-redeem owner joined or originated this dial.
     application_owned: bool = false,
     /// Host closure sealed this row against later delivery.
@@ -127,7 +128,7 @@ fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime 
         .introducer = if (entry.waiters.items.len == 0) null else redeem.recipientPeer(entry.waiters.items[0].dest),
         .demanded_partner_key = demandedPartnerKeyForPath(self, entry.plan, route_index),
         .authenticated_partner_required = identity_required,
-        .opening_peer = entry.opening_sessions[route_index],
+        .opening_peer = entry.openings.peer(route_index),
     };
 }
 
@@ -604,7 +605,8 @@ pub fn failed(self: *Node, pending: PendingId, route_index: usize, failure: Rout
     return .{ .exhausted = cause };
 }
 
-/// Evict every canonical identity row naming a dead exporter session.
+/// Mark a closing session's cached exporter rows stale. `cachedExporter`
+/// drops each on its next lookup.
 pub fn retireExporterSelection(self: *Node, peer_handle: PeerHandle) void {
     const slot = self.peers.getPtr(peer_handle) orelse unreachable;
     slot.exporter_selection_retired = true;
@@ -621,6 +623,7 @@ pub fn cachedExporter(self: *Node, identity: []const u8) ?PeerHandle {
     return null;
 }
 
+/// Evict every canonical identity row naming a dead exporter session.
 pub fn evictExporterCache(self: *Node, peer_handle: PeerHandle) void {
     var it = self.redeems.dials.exporters.iterator();
     while (it.next()) |entry| {
