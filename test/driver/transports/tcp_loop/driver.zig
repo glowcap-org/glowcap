@@ -183,8 +183,7 @@ pub fn main(init: std.process.Init) !void {
         try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(5), .real);
     }
     // The second step counted after every client holds began after they all
-    // held and found nothing to service in its 10 ms wait, so the serving
-    // thread has been quiet for that long: read the heap then.
+    // held and found nothing to service: read the heap then.
     const parked_from = parked.load(.acquire);
     const parked_deadline = harness.deadlineAfter(io, 15_000);
     var never_parked = false;
