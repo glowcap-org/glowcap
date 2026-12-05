@@ -26,7 +26,11 @@ use crate::bot::harness::{
 use paths::Dirs;
 use records::{Dialog, UnderWay};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, ffi::OsString, path::PathBuf};
+use std::{
+	collections::{BTreeMap, VecDeque},
+	ffi::OsString,
+	path::PathBuf,
+};
 use steers::Steers;
 
 /// What every run turns off.
@@ -59,6 +63,9 @@ pub struct Pi {
 	/// The setting changes Pi has not answered, by the id each was sent
 	/// with.
 	sets: BTreeMap<String, (u64, Change)>,
+	/// The model changes Pi took whose new thinking levels it has not
+	/// listed, by token, oldest first. Each settles with those levels.
+	awaiting_levels: VecDeque<u64>,
 	/// The dialogs the client has not answered, by Pi's id.
 	dialogs: BTreeMap<String, Dialog>,
 	/// The message and the thought being written, by the id the plug gave.
@@ -103,6 +110,7 @@ impl Pi {
 			settings: Settings::default(),
 			steers: Steers::default(),
 			sets: BTreeMap::new(),
+			awaiting_levels: VecDeque::new(),
 			dialogs: BTreeMap::new(),
 			message: None,
 			thought: None,
@@ -148,12 +156,17 @@ impl Pi {
 				match change {
 					Change::Model => {
 						self.settings.model = model(Some(&data));
-						// The thinking levels a model offers are its own.
+						// The thinking levels a model offers are its own, so the
+						// change settles once Pi lists the new model's.
+						self.settings.levels = None;
 						out.lines.push(command("levels", "get_available_thinking_levels"));
+						self.awaiting_levels.push_back(token);
 					}
-					Change::Thinking(level) => self.settings.thinking = Some(level),
+					Change::Thinking(level) => {
+						self.settings.thinking = Some(level);
+						out.events.push(Event::Settled(token, Ok(self.options())));
+					}
 				}
-				out.events.push(Event::Settled(token, Ok(self.options())));
 				out
 			}
 			(_, Some(refusal)) if !self.open && ["state", "models", "levels"].contains(&id.as_str()) => {
@@ -179,12 +192,17 @@ impl Pi {
 				self.settings.models = Some(models.collect());
 				self.opened()
 			}
+			// A model whose levels Pi will not list offers none.
+			("get_available_thinking_levels", Some(_)) if self.open => {
+				self.settings.levels = Some(Vec::new());
+				self.levels_listed()
+			}
 			("get_available_thinking_levels", None) => {
 				let levels = data.get("levels").and_then(Value::as_array).into_iter().flatten();
 				let levels = levels.filter_map(|level| level.as_str().map(str::to_owned));
 				self.settings.levels = Some(levels.collect());
 				if self.open {
-					return Out::events([Event::Options(self.options())]);
+					return self.levels_listed();
 				}
 				self.opened()
 			}
@@ -192,6 +210,16 @@ impl Pi {
 			("get_session_stats", None) => Out::events(records::usage(&data).map(Event::Update)),
 			_ => Out::default(),
 		}
+	}
+
+	/// The session's levels changed: the model change that waits for them
+	/// settles with them, and otherwise the options are reported.
+	fn levels_listed(&mut self) -> Out {
+		let options = self.options();
+		Out::events([match self.awaiting_levels.pop_front() {
+			Some(token) => Event::Settled(token, Ok(options)),
+			None => Event::Options(options),
+		}])
 	}
 
 	/// The session opens once Pi has said what it is.
@@ -439,7 +467,14 @@ impl Plug for Pi {
 				(line, Change::Model)
 			}
 			"thought_level" => {
-				let levels = self.settings.levels.as_deref().unwrap_or_default();
+				// The new model's levels are unlisted until Pi answers, so no
+				// level can be named or refused yet.
+				let Some(levels) = self.settings.levels.as_deref() else {
+					return Err(Refusal::new(
+						rpc::INVALID_REQUEST,
+						"Pi is still listing the thinking levels of the model it changed to",
+					));
+				};
 				if !levels.iter().any(|level| level == value) {
 					return Err(refused("thinking level"));
 				}

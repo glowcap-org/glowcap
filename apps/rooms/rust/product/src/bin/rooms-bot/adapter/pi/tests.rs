@@ -254,13 +254,17 @@ fn a_setting_changes_when_pi_confirms_it() {
 	assert!(out.events.is_empty());
 	let model = json!({"provider": "example", "id": "deep", "name": "Deep"});
 	let out = read(&mut pi, answered("set-7", "set_model", model));
+	assert!(out.events.is_empty(), "the change settles with the new model's levels");
+	assert!(out.lines[0].contains("get_available_thinking_levels"));
+	let levels = json!({"levels": ["off", "max"]});
+	let out = read(&mut pi, answered("levels", "get_available_thinking_levels", levels));
 	let [Event::Settled(7, Ok(options))] = &out.events[..] else {
 		panic!("{:?}", out.events);
 	};
 	assert_eq!(options[0]["currentValue"], "example/deep");
-	assert!(out.lines[0].contains("get_available_thinking_levels"));
+	assert_eq!(options[1]["options"][1]["value"], "max");
 
-	pi.set(8, "thought_level", &json!("high")).unwrap();
+	pi.set(8, "thought_level", &json!("max")).unwrap();
 	let refused =
 		json!({"id": "set-8", "type": "response", "command": "set_thinking_level", "success": false, "error": "no"});
 	let out = read(&mut pi, refused);
@@ -274,12 +278,49 @@ fn a_setting_changes_when_pi_confirms_it() {
 	for (config, value) in [
 		("model", "example/nope"),
 		("model", "deep"),
-		("thought_level", "max"),
+		("thought_level", "high"),
 		("colour", "red"),
 	] {
 		let refused = pi.set(9, config, &json!(value)).unwrap_err();
 		assert_eq!(refused.code, rpc::INVALID_PARAMS, "{config}={value}");
 	}
+}
+
+/// Between Pi's answer to a model change and its list of the new model's
+/// levels, a thinking level is not refused as unknown but as not yet listed.
+#[test]
+fn a_thinking_level_asked_while_a_model_change_settles_is_refused_as_not_yet_listed() {
+	let mut pi = pi(Extensions::None);
+	opened(&mut pi);
+	pi.set(7, "model", &json!("example/deep")).unwrap();
+	let model = json!({"provider": "example", "id": "deep", "name": "Deep"});
+	read(&mut pi, answered("set-7", "set_model", model));
+	let refused = pi.set(8, "thought_level", &json!("max")).unwrap_err();
+	assert_eq!(refused.code, rpc::INVALID_REQUEST);
+	assert!(refused.message.contains("still listing"), "{}", refused.message);
+	let levels = json!({"levels": ["off", "max"]});
+	read(&mut pi, answered("levels", "get_available_thinking_levels", levels));
+	let out = pi.set(8, "thought_level", &json!("max")).unwrap();
+	assert!(out.lines[0].contains("set_thinking_level"), "{:?}", out.lines);
+}
+
+/// A model whose thinking levels Pi will not list has none to offer, and the
+/// change still settles.
+#[test]
+fn a_model_change_settles_without_levels_when_pi_refuses_them() {
+	let mut pi = pi(Extensions::None);
+	opened(&mut pi);
+	pi.set(7, "model", &json!("example/deep")).unwrap();
+	let model = json!({"provider": "example", "id": "deep", "name": "Deep"});
+	read(&mut pi, answered("set-7", "set_model", model));
+	let refused = json!({"id": "levels", "type": "response", "command": "get_available_thinking_levels", "success": false, "error": "no"});
+	let out = read(&mut pi, refused);
+	let [Event::Settled(7, Ok(options))] = &out.events[..] else {
+		panic!("{:?}", out.events);
+	};
+	assert_eq!(options.as_array().unwrap().len(), 1, "the old model's levels are gone");
+	let refused = pi.set(8, "thought_level", &json!("high")).unwrap_err();
+	assert_eq!(refused.code, rpc::INVALID_PARAMS);
 }
 
 /// Recorded with a second prompt sent while the first one's command ran.

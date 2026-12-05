@@ -51,7 +51,7 @@ impl Record {
 		}
 	}
 
-	pub(super) fn end(&mut self, key: &str, failed: bool, result: String, at: u64) {
+	pub(super) fn end(&mut self, key: &str, failed: bool, result: String, cut: bool, at: u64) {
 		self.end_run(at);
 		let status = if failed { Status::Failed } else { Status::Done };
 		let Some(place) = self.keys.iter().rposition(|(held, _)| held == key) else {
@@ -67,10 +67,11 @@ impl Record {
 				}
 			}
 			Slot::Agent { id, number } => {
-				self.finish(number, failed, &result, at);
+				self.finish(number, failed, &result, cut, at);
 				self.settle(id, status, at);
 			}
 			Slot::Open(id) => {
+				let diff = matches!(self.body(id), Some(Body::Diff { .. }));
 				let text = match self.body(id) {
 					Some(Body::Diff { .. }) if failed => Some(text::note(&result)),
 					Some(Body::Diff { .. }) => None,
@@ -78,14 +79,21 @@ impl Record {
 					Some(Body::Exchange { .. }) => Some(result),
 					_ => Some(format!("\n\n{result}")),
 				};
-				if let Some(text) = text.filter(|text| !text.is_empty()) {
-					match self.send(Change::Append { id, text }) {
-						Ok(()) => {}
-						Err(Refusal::Size) => {
-							self.apply(Change::Trim { id });
-						}
-						Err(refusal) => self.unplaced.refuse(refusal),
+				// A cut result is part of an output, and an edit's diff is whole.
+				let partial = cut && !diff;
+				let refused = text
+					.filter(|text| !partial && !text.is_empty())
+					.and_then(|text| self.send(Change::Append { id, text }).err());
+				let trim = match refused {
+					Some(Refusal::Size) => true,
+					Some(refusal) => {
+						self.unplaced.refuse(refusal);
+						false
 					}
+					None => partial,
+				};
+				if trim {
+					self.apply(Change::Trim { id });
 				}
 				self.settle(id, status, at);
 			}

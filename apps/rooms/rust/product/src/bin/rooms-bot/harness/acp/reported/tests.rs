@@ -134,6 +134,57 @@ fn a_session_reports_its_settings_and_takes_a_change() {
 	let waiting: Vec<_> = (0..=MAX_CHANGING).map(|_| run.client.set(&think)).collect();
 	assert!(waiting[..MAX_CHANGING].iter().all(Option::is_some));
 	assert_eq!(waiting[MAX_CHANGING], None);
+
+	let first = waiting[0].as_ref().map(|(request, _)| *request).unwrap();
+	let withdrawn: Value = serde_json::from_str(&run.client.withdraw_set(first).unwrap()).unwrap();
+	assert_eq!(withdrawn["method"], "$/cancel_request");
+	assert_eq!(withdrawn["params"], json!({"requestId": first}));
+	assert_eq!(run.client.withdraw_set(first), None, "a change is withdrawn once");
+	assert!(
+		run.client.set(&think).is_some(),
+		"a change nobody waits for no longer holds a place"
+	);
+	let (signals, _) = run.respond(first, json!({"configOptions": options("haiku")}));
+	assert_eq!(
+		signals,
+		[Signal::Thread(settings("haiku"))],
+		"a late answer still shows what the adapter made, and settles no one"
+	);
+}
+
+/// The client remembers no more than [`MAX_CHANGING`] withdrawn changes, and
+/// the answer to one it forgot is an answer to nothing the run waits on.
+#[test]
+fn a_late_answer_to_a_forgotten_setting_change_is_ignored() {
+	let initialized = json!({"protocolVersion": 2, "info": {"name": "agent", "version": "1"},
+		"capabilities": {"session": {"systemPrompt": {}}}});
+	let mut run = opened(initialized);
+	let think = Set {
+		id: "think".into(),
+		value: SetValue::Toggle(true),
+	};
+	let lapsed: Vec<u64> = (0..=MAX_CHANGING)
+		.map(|_| {
+			let (request, _) = run.client.set(&think).expect("a withdrawn change holds no place");
+			assert!(run.client.withdraw_set(request).is_some());
+			request
+		})
+		.collect();
+	let (signals, lines) = run.respond(lapsed[0], json!({"configOptions": options("haiku")}));
+	assert_eq!((signals, lines), (Vec::new(), Vec::new()));
+	let (signals, _) = run.respond(lapsed[1], json!({"configOptions": options("haiku")}));
+	assert_eq!(
+		signals,
+		[Signal::Thread(settings("haiku"))],
+		"the change after the forgotten one is still remembered"
+	);
+	let (request, _) = run.client.set(&think).expect("the session still takes a change");
+	let (signals, _) = run.respond(request, json!({"configOptions": options("opus")}));
+	let made = Signal::SetAnswer {
+		request,
+		outcome: Ok(()),
+	};
+	assert_eq!(signals, [Signal::Thread(settings("opus")), made]);
 }
 
 #[test]

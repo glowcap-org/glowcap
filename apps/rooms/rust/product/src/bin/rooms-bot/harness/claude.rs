@@ -196,6 +196,7 @@ fn ended(block: &Value) -> Act {
 		key: key.to_owned(),
 		failed: block.get("is_error").and_then(Value::as_bool) == Some(true),
 		result: report(&result).unwrap_or(result),
+		cut: false,
 	}
 }
 

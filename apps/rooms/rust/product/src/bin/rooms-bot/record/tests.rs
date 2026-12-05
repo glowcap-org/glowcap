@@ -84,6 +84,17 @@ fn end(key: &str, failed: bool, result: &str) -> Act {
 		key: key.into(),
 		failed,
 		result: result.into(),
+		cut: false,
+	}
+}
+
+/// An end whose harness kept less than the tool wrote.
+fn cut_end(key: &str, failed: bool, result: &str) -> Act {
+	Act::End {
+		key: key.into(),
+		failed,
+		result: result.into(),
+		cut: true,
 	}
 }
 

@@ -37,8 +37,16 @@ pub enum Act {
 	Reasoning(String),
 	/// A tool use began. Its end carries the same `key`.
 	Begin { key: String, tool: Tool },
-	/// A tool use ended, with the text it returned.
-	End { key: String, failed: bool, result: String },
+	/// A tool use ended, with the text it returned. `cut` says the harness
+	/// kept less than the tool wrote, so `result` is not the whole output and
+	/// the transcript shows the tool's body as trimmed. An edit keeps its
+	/// diff, which is whole.
+	End {
+		key: String,
+		failed: bool,
+		result: String,
+		cut: bool,
+	},
 	/// The agent's checklist as it now stands. When a tool use wrote it,
 	/// `key` names that use, whose end holds nothing a reader needs, so the
 	/// record pairs it and shows only the checklist.

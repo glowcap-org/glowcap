@@ -88,22 +88,34 @@ fn a_tool_call_ends_where_its_status_says_it_finished_with_its_text() {
 				{"type": "diff", "changes": [{"operation": "modify", "path": "/w/a.rs"}]},
 				{"type": "content", "content": {"type": "text", "text": "b"}}]})
 	};
-	assert_eq!(ended(&update("in_progress")), None);
+	assert_eq!(ended(&update("in_progress"), false), None);
 	assert_eq!(
-		ended(&update("completed")),
+		ended(&update("completed"), false),
 		Some(Act::End {
 			key: "t".into(),
 			failed: false,
-			result: "a\nb".into()
+			result: "a\nb".into(),
+			cut: false
 		})
+	);
+	assert_eq!(
+		ended(&update("completed"), true),
+		Some(Act::End {
+			key: "t".into(),
+			failed: false,
+			result: "a\nb".into(),
+			cut: true
+		}),
+		"a cut call ends cut"
 	);
 	for status in ["failed", "cancelled"] {
 		assert_eq!(
-			ended(&update(status)),
+			ended(&update(status), false),
 			Some(Act::End {
 				key: "t".into(),
 				failed: true,
-				result: "a\nb".into()
+				result: "a\nb".into(),
+				cut: false
 			}),
 			"{status}"
 		);

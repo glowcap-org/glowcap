@@ -38,7 +38,9 @@
 //! prompt as cancelled. Every answer is appended to `answers.log`.
 //!
 //! A `refuse-resume` file in the working directory makes `session/resume`
-//! answer with an error, as an adapter does for a session it cannot find.
+//! answer with an error. An empty file answers as an adapter does for a
+//! session it cannot find (`-32002`), and a file holding a number answers
+//! with that error code, as an adapter does when its agent will not start.
 //! `session/cancel` ends a waiting prompt as cancelled and appends a line to
 //! `cancelled.log`, and `session/close` appends the session to `closed.log`.
 //!
@@ -199,8 +201,11 @@ impl Agent {
 					_ => error(&id, "no such value"),
 				}
 			}
-			Some("session/resume") if self.dir.join("refuse-resume").exists() => {
-				error(&id, "no such session");
+			Some("session/resume") if let Ok(refusal) = std::fs::read_to_string(self.dir.join("refuse-resume")) => {
+				match refusal.trim().parse::<i64>() {
+					Ok(code) => error_with(&id, code, "the adapter could not start its agent"),
+					Err(_) => error(&id, "no such session"),
+				}
 			}
 			Some("session/resume") => {
 				self.session = params["sessionId"].as_str().unwrap_or_default().to_owned();

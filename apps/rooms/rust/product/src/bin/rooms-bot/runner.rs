@@ -82,7 +82,8 @@ pub enum Heard {
 	/// The process ran and said nothing but failures. An agent does this with
 	/// a session it cannot find.
 	Silent,
-	/// The agent named its session, or began work, so a resume reached it.
+	/// The run named the session to resume next time, or began work, so the
+	/// stored session stands.
 	Engaged,
 }
 

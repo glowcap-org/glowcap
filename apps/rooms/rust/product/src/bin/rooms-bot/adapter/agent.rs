@@ -108,11 +108,13 @@ impl<P: Plug> Agent<P> {
 					self.absorb(out, &mut turned);
 				}
 			}
-			// A client's `$/cancel_request` withdrawing a prompt is not acted
-			// on, which the protocol allows: a plug hands each prompt to its
-			// harness at once, and no harness takes back one prompt alone, so
-			// the prompt is answered as the harness settles it.
-			Some(Message::Notification { .. } | Message::Unread(_)) | None => {}
+			// A client's `$/cancel_request` withdrawing a prompt or a setting
+			// change is not acted on, which the protocol allows: a plug hands
+			// each prompt to its harness at once and no harness takes back one
+			// prompt alone, and Pi takes no setting change back, so the
+			// request is answered as the harness settles it.
+			Some(Message::Notification { .. } | Message::Unread(_)) => {}
+			None => turned.client.extend(rpc::unreadable(line)),
 		}
 		turned
 	}
