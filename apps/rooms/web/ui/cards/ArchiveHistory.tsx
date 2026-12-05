@@ -373,6 +373,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 								{...suggest.caret}
 								placeholder={members[0] ?? "alice"}
 								value={peer}
+								busy={working}
 								onChange={(event) => {
 									setPeer(event.currentTarget.value);
 									suggest.typed();
