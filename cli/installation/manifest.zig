@@ -66,24 +66,19 @@ pub fn digestFile(io: Io, dir: Io.Dir, path: []const u8) ![32]u8 {
     const stat = try file.stat(io);
     if (stat.kind != .file) return error.InvalidProductMember;
     var storage: digest_state.Storage = undefined;
-    glowcap_install_digest_begin(&storage);
+    digest_state.glowcap_install_digest_begin(&storage);
     var buffer: [64 * 1024]u8 = undefined;
     var offset: u64 = 0;
     while (true) {
         const n = try file.readPositional(io, &.{&buffer}, offset);
         if (n == 0) break;
-        glowcap_install_digest_update(&storage, &buffer, n);
+        digest_state.glowcap_install_digest_update(&storage, &buffer, n);
         offset += n;
     }
     var digest: [Sha256.digest_length]u8 = undefined;
-    glowcap_install_digest_end(&storage, &digest);
+    digest_state.glowcap_install_digest_end(&storage, &digest);
     return digest;
 }
-
-/// The object `digest.zig` owns the hash state, and only `Storage` bytes and file bytes cross to it.
-extern fn glowcap_install_digest_begin(storage: *digest_state.Storage) void;
-extern fn glowcap_install_digest_update(storage: *digest_state.Storage, bytes: [*]const u8, len: usize) void;
-extern fn glowcap_install_digest_end(storage: *digest_state.Storage, out: *[Sha256.digest_length]u8) void;
 
 pub fn verify(io: Io, dir: Io.Dir, entry: Entry) !void {
     const stat = try dir.statFile(io, entry.path, .{ .follow_symlinks = false });
