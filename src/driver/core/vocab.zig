@@ -263,11 +263,12 @@ pub const PartnerIdentity = struct {
 /// It answers "what proved this name", never "who is this". An unauthenticated
 /// partner still has a session key and may still have signed a location.
 ///
-/// `engine.DurableProvenance` is the one definition and
-/// `engine.Peer.partnerDurableProvenance` the one derivation, because the
-/// verdict is reached at the pre-open chokepoint from the evidence one session
-/// holds. This alias is how the byte-fed tier and the C ABI name it without
-/// reaching into the engine.
+/// `engine.DurableProvenance` is the one definition, and
+/// `engine.Peer.partnerDurableProvenance` derives it from the evidence one
+/// session holds. It names the evidence class. `engine.Peer.provesDurableKey`
+/// is the gate, which also requires partner verification. This alias is how
+/// the byte-fed tier and the C ABI name the class without reaching into the
+/// engine.
 pub const DurableProvenance = engine.DurableProvenance;
 
 /// The serve core's handle to an eventual result: `actors.Vow`,

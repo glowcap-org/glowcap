@@ -207,7 +207,8 @@ fn prepareDial(
         .application => try self.core.openDialedLocator(locator),
         .pending_dial => blk: {
             const redeem = outcome.redeem;
-            break :blk try self.core.openPendingDial(redeem.ticket, redeem.route_index) orelse {
+            const opened = try self.core.openPendingDial(redeem.ticket, redeem.route_index);
+            break :blk opened orelse {
                 self.allocator.destroy(row);
                 admission.release();
                 return null;

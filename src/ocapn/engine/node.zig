@@ -62,6 +62,7 @@ const redeem = @import("node/redeem.zig");
 const redeem_dials = @import("node/redeem/dials.zig");
 const redeem_dial_admission = @import("node/redeem/dials/admission.zig");
 const dial_staging = @import("node/redeem/dials/staging.zig");
+const redeem_exporter_cache = @import("node/redeem/dials/exporter_cache.zig");
 const redeem_withdrawals = @import("node/redeem/withdrawals.zig");
 
 const crypto = foundation.crypto;
@@ -555,14 +556,13 @@ pub const Node = struct {
     pub const ExporterCompletion = redeem_dials.ExporterCompletion;
     pub const exporterCompleted = redeem_dials.exporterCompleted;
     pub const exporterApplicationOwned = redeem_dials.exporterApplicationOwned;
-    pub const retireExporterSelection = redeem_dials.retireExporterSelection;
+    pub const evictExporterCache = redeem_exporter_cache.evictPeer;
     pub const claimExporterRetirement = redeem_dials.claimExporterRetirement;
     pub const dialFailed = redeem_dials.failed;
     pub const RedeemOutcome = redeem_withdrawals.Outcome;
     pub const claimResolve = redeem_withdrawals.claim;
 
     pub const setExporterLocation = gift_recipe.set;
-    pub const replaceDiscoveredExporterLocation = gift_recipe.replaceDiscovered;
     pub const prepareDiscoveredExporterLocation = gift_recipe.prepareDiscovered;
     pub const installDiscoveredExporterLocation = gift_recipe.installDiscovered;
 
@@ -613,7 +613,6 @@ pub const Internal = struct {
     pub const peerAt = Node.peer;
     pub const retireInlinePassableRecipientBatchesForPeer = passable_batches.retireRecipient;
     pub const markGifterHandoffsChanged = handoff_waiters.markGifterClosed;
-    pub const evictExporterCache = redeem_dials.evictExporterCache;
     pub const failWithdrawsForPeer = redeem_withdrawals.failForPeer;
     pub const failInlinePassableBatchesForHome = passable_batches.failForHome;
     pub const sweepPromiseProxiesForPeer = proxy_settlement.sweepForPeer;

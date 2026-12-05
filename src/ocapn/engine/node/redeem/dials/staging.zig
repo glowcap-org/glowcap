@@ -13,6 +13,7 @@ const actions = @import("../../actions.zig");
 const dials = @import("../dials.zig");
 const plan = @import("../plan.zig");
 const attempts = @import("attempts.zig");
+const exporter_cache = @import("exporter_cache.zig");
 
 const Node = node_mod.Node;
 const PeerHandle = @import("../../../peer_handle.zig").PeerHandle;
@@ -53,7 +54,7 @@ pub const PreparedStage = struct {
         const node = self.node;
         const committed: Stage = switch (self.state) {
             .open => |open| commit_open: {
-                if (dials.cachedExporter(node, open.identity) != open.peer)
+                if (exporter_cache.get(node, open.identity) != open.peer)
                     return error.ConflictingDialPlan;
                 node.exporterApplicationOwned(open.peer);
                 node.allocator.free(open.identity);
@@ -95,7 +96,7 @@ pub const PreparedStage = struct {
 /// The open exporter or pending dial that already serves the canonical key.
 fn existingFor(self: *Node, identity: []const u8) ?Stage {
     const state = &self.redeems.dials;
-    if (dials.cachedExporter(self, identity)) |exporter_peer| return .{ .open = exporter_peer };
+    if (exporter_cache.get(self, identity)) |exporter_peer| return .{ .open = exporter_peer };
     if (state.by_identity.get(identity)) |pending_id| return .{ .pending = pending_id };
     return null;
 }
@@ -173,11 +174,11 @@ pub fn existingConcreteRoute(self: *Node, locator: model.PeerLocator) error{OutO
 pub fn recordDialOpening(self: *Node, route: dials.OpeningRoute, peer: PeerHandle) void {
     const row = self.redeems.dials.pending.getPtr(route.ticket).?;
     std.debug.assert(row.* == .dialing and !row.dialing.cancel_requested and
-        route.index < row.dialing.plan.paths.len and row.dialing.attempts.acceptsCompletion(route.index));
-    const opening = &row.dialing.opening_sessions[route.index];
+        route.index < row.dialing.plan.paths.len);
+    const dialing = &row.dialing;
     // Admission allows replacement once the old peer handle has retired.
-    if (opening.*) |previous| std.debug.assert(!self.peers.contains(previous));
-    opening.* = peer;
+    if (dialing.openings.record(dialing.attempts, route.index, peer)) |previous|
+        std.debug.assert(!self.peers.contains(previous));
 }
 
 /// Query the issued routes of one ticket for its tentative target sessions.
@@ -195,14 +196,14 @@ pub fn openingPeersForTarget(
         .retiring => return matches,
     };
     if (entry.cancel_requested) return matches;
-    const paths = entry.plan.paths;
+    // At most one match per opening slot, and `matches` has one seat per slot.
     var match_count: usize = 0;
-    for (entry.opening_sessions[0..paths.len], paths, 0..) |opening, path, index| {
-        const peer = opening orelse continue;
-        if (!entry.attempts.acceptsCompletion(index)) continue;
+    for (entry.openings.slots) |slot| {
+        if (slot.route >= entry.plan.paths.len or !entry.attempts.acceptsCompletion(slot.route)) continue;
+        const path = entry.plan.paths[slot.route];
         if (!std.mem.eql(u8, path.transport, locator.transport) or
             !std.mem.eql(u8, path.designator, locator.designator)) continue;
-        matches[match_count] = peer;
+        matches[match_count] = slot.peer;
         match_count += 1;
     }
     return matches;

@@ -148,7 +148,10 @@ pub fn glowcap_host_session_open_dialed_locator(
     return GLOWCAP_OK;
 }
 
-/// Mint the session for one DIAL action the embedder took.
+/// Mint the session for one DIAL action the embedder took. A terminating or
+/// closed Host returns `GLOWCAP_ERR_CLOSED`. An inactive route or a route with
+/// a retained opening session returns `GLOWCAP_ERR_INVALID_ARGUMENT`. Neither
+/// writes `out_session`.
 pub fn glowcap_host_session_open_pending_dial(
     host: ?*GlowcapHost,
     ticket: u64,

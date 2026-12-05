@@ -120,10 +120,10 @@ const registered = [_]Table{
         .epoch = "Replacement atomically swaps the owned snapshot for that transport, removal deletes it, and the complete registry dies with the Node.",
     },
     .{
-        .file = "ocapn/engine/node/redeem/dials.zig",
-        .name = "exporters",
+        .file = "ocapn/engine/node/redeem/dials/exporter_cache.zig",
+        .name = "Map",
         .owner = "Canonical exporter locator bytes, which name a peer rather than a slot in any conversation.",
-        .epoch = "Rows naming a dead session are evicted at removePeer, so a later give dials fresh rather than failing against a gone one.",
+        .epoch = "A session's rows are evicted together when it starts terminating, retires as an exporter, or is removed, so a later give dials fresh rather than failing against a gone one.",
     },
     .{
         .file = "ocapn/engine/node/redeem/dials.zig",

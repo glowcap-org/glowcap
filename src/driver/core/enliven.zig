@@ -17,6 +17,7 @@ const host_mod = @import("host.zig");
 const host_action = @import("host/action.zig");
 const host_pump = @import("host/pump.zig");
 const session_directory = @import("sessions/directory.zig");
+const sparse_index = @import("sparse_index.zig");
 const vows_mod = @import("vows.zig");
 
 const Host = host_mod.Host;
@@ -48,20 +49,38 @@ pub const PendingEnliven = struct {
     recipient: Recipient = .action,
 };
 
-/// Keep the first waiter inline so a dial with one waiter needs no list.
+/// One parked waiter's heap node. The Host allocates it when the waiter parks
+/// and frees it when the waiter is served, released, or broken. Its address
+/// is the waiter's handle: the vow index and an observation name it directly.
+pub const ParkedEnliven = struct {
+    row: PendingEnliven,
+    /// The group that holds this node, so a release can retire it.
+    ticket: engine.Node.PendingId,
+    link: std.DoublyLinkedList.Node = .{},
+
+    fn of(link: *std.DoublyLinkedList.Node) *ParkedEnliven {
+        return @alignCast(@fieldParentPtr("link", link));
+    }
+};
+
+/// The waiters one dial ticket serves, in arrival order. The list holds only
+/// waiting nodes, so its memory follows the live waiters.
 pub const PendingEnlivenGroup = struct {
-    first: PendingEnliven,
-    rest: std.ArrayList(PendingEnliven) = .empty,
-    cursor: usize = 0,
+    waiters: std.DoublyLinkedList = .{},
     selected: ?engine.PeerHandle = null,
     next: ?engine.Node.PendingId = null,
 
-    pub fn len(self: *const PendingEnlivenGroup) usize {
-        return 1 + self.rest.items.len;
+    pub fn head(self: *const PendingEnlivenGroup) ?*ParkedEnliven {
+        return if (self.waiters.first) |link| ParkedEnliven.of(link) else null;
     }
 
-    pub fn at(self: *const PendingEnlivenGroup, index: usize) PendingEnliven {
-        return if (index == 0) self.first else self.rest.items[index - 1];
+    pub fn popHead(self: *PendingEnlivenGroup) ?*ParkedEnliven {
+        return if (self.waiters.popFirst()) |link| ParkedEnliven.of(link) else null;
+    }
+
+    /// Whether every waiter left, so the group retires.
+    pub fn drained(self: *const PendingEnlivenGroup) bool {
+        return self.waiters.first == null;
     }
 };
 
@@ -141,8 +160,7 @@ pub fn concreteEnlivenSession(self: *Host, peer: model.PeerLocator) HostError!?*
     if ((try self.designatorScheme(peer.transport)) != .key) return dialed;
     if (dialed) |session| {
         const partner = session.served.port.peer;
-        if (session.sessionOpen() and partner.verify_partner_handshake and
-            partner.partnerDurableProvenance(peer.designator) == .authenticated_transport)
+        if (session.sessionOpen() and partner.provesDurableKey(peer.designator))
             return session;
     }
     const key = foundation.crypto.PeerKey.fromDesignator(peer.designator) orelse return dialed;
@@ -215,12 +233,10 @@ fn selectOrDial(self: *Host, sturdyref: model.SturdyRef, recipient: Recipient, a
             // Park under a pre-minted id. The sturdyref stays complete:
             // route-bundle validation is part of the later peer check, while
             // the dial's selected concrete path lives in the staged parts.
-            const existing_group = if (target == .pending) self.pending_enlivens.getPtr(target.pending) else null;
-            if (existing_group) |group| {
-                try group.rest.ensureUnusedCapacity(self.allocator, 1);
-            } else {
-                try self.pending_enlivens.ensureUnusedCapacity(self.allocator, 1);
-            }
+            const joins_group = target == .pending and self.pending_enlivens.contains(target.pending);
+            if (!joins_group) try self.pending_enlivens.ensureUnusedCapacity(self.allocator, 1);
+            const node = try self.allocator.create(ParkedEnliven);
+            errdefer self.allocator.destroy(node);
             const id = try vows_mod.peekVowId(self);
             if (recipient == .action) try self.pending_enliven_vows.ensureUnusedCapacity(self.allocator, 1);
             // One completion slot per parked enliven, reserved now, so the
@@ -233,21 +249,23 @@ fn selectOrDial(self: *Host, sturdyref: model.SturdyRef, recipient: Recipient, a
             errdefer self.allocator.free(swissnum);
             const ticket = (try prepared.commit()).pending;
             self.vow_ids.commit(id);
-            const parked: PendingEnliven = .{
-                .vow_id = id,
-                .recipient = recipient,
-                .sturdyref = .{
-                    .peer = peer,
-                    .swissnum = swissnum,
+            node.* = .{
+                .ticket = ticket,
+                .row = .{
+                    .vow_id = id,
+                    .recipient = recipient,
+                    .sturdyref = .{
+                        .peer = peer,
+                        .swissnum = swissnum,
+                    },
                 },
             };
-            if (self.pending_enlivens.getPtr(ticket)) |group|
-                group.rest.appendAssumeCapacity(parked)
-            else
-                self.pending_enlivens.putAssumeCapacity(ticket, .{ .first = parked });
-            if (recipient == .action) self.pending_enliven_vows.putAssumeCapacityNoClobber(id, ticket);
+            const group = self.pending_enlivens.getOrPutAssumeCapacity(ticket);
+            if (!group.found_existing) group.value_ptr.* = .{};
+            group.value_ptr.waiters.append(&node.link);
+            if (recipient == .action) self.pending_enliven_vows.putAssumeCapacityNoClobber(id, node);
             self.pending_enliven_count += 1;
-            recipient.park(id, ticket);
+            recipient.park(node);
             return id;
         },
     }
@@ -282,48 +300,37 @@ pub fn enlivenUriForVersion(
 pub const authenticatedSessionForKey = identity.authenticatedSessionForKey;
 const hostAcceptsRouteVocabulary = identity.hostAcceptsRouteVocabulary;
 
-/// Remove one observer's parked row without canceling its Host-owned dial.
-pub fn cancelParkedObservation(host: *Host, observer: *Enliven, id: u64, ticket: engine.Node.PendingId) void {
-    const parked = removeParkedEnliven(host, id, ticket) orelse unreachable;
-    std.debug.assert(parked.recipient == .observed and parked.recipient.observed == observer);
-    freeParkedEnliven(host, parked);
+/// Remove one observer's parked node without canceling its Host-owned dial.
+pub fn cancelParkedObservation(host: *Host, observer: *Enliven, node: *ParkedEnliven) void {
+    std.debug.assert(node.row.recipient == .observed and node.row.recipient.observed == observer);
+    removeParkedEnliven(host, node);
 }
 
 /// Release the public waiter before it acquires a session. The shared dial
 /// still belongs to the Host and can serve any remaining waiters.
 pub fn releaseParkedVow(host: *Host, id: u64) void {
-    const ticket = host.pending_enliven_vows.get(id) orelse return;
-    const parked = removeParkedEnliven(host, id, ticket) orelse unreachable;
-    freeParkedEnliven(host, parked);
+    removeParkedEnliven(host, host.pending_enliven_vows.get(id) orelse return);
 }
 
-fn removeParkedEnliven(host: *Host, id: u64, ticket: engine.Node.PendingId) ?PendingEnliven {
+/// Unlink and free one waiting node, retiring a group it leaves empty.
+fn removeParkedEnliven(host: *Host, node: *ParkedEnliven) void {
+    const ticket = node.ticket;
     const group = host.pending_enlivens.getPtr(ticket) orelse unreachable;
-    for (group.cursor..group.len()) |index| {
-        const parked = group.at(index);
-        if (parked.vow_id != id) continue;
-        if (index == 0) {
-            if (group.rest.items.len == 0) {
-                group.cursor = 1;
-            } else {
-                group.first = group.rest.orderedRemove(0);
-            }
-        } else {
-            _ = group.rest.orderedRemove(index - 1);
-        }
-        if (group.cursor == group.len()) parking.removeGroup(host, ticket);
-        return parked;
-    }
-    return null;
+    group.waiters.remove(&node.link);
+    freeParkedEnliven(host, node);
+    if (group.drained()) parking.removeGroup(host, ticket);
 }
 
-pub fn freeParkedEnliven(self: *Host, parked: PendingEnliven) void {
+/// Free a node already unlinked from its group.
+pub fn freeParkedEnliven(self: *Host, node: *ParkedEnliven) void {
+    const parked = node.row;
     if (parked.recipient == .action) {
         std.debug.assert(self.pending_enliven_vows.remove(parked.vow_id));
-        if (self.pending_enliven_vows.count() == 0) self.pending_enliven_vows.clearAndFree(self.allocator);
+        if (self.pending_enliven_vows.count() == 0) sparse_index.settleEmptied(&self.pending_enliven_vows, self.allocator);
     }
     self.pending_enliven_count -= 1;
     model.uri.freeSturdyref(self.allocator, parked.sturdyref);
+    self.allocator.destroy(node);
 }
 
 /// Settle a parked enliven's vow broken. The message must be host-owned by the
@@ -390,10 +397,7 @@ pub fn continueParkedEnliven(
 /// strand an outcome under allocator pressure.
 pub fn cancelParkedEnlivens(self: *Host, reason: []const u8) void {
     var groups = self.pending_enlivens.valueIterator();
-    while (groups.next()) |group| {
-        parking.breakGroup(self, group, .closed, engine.Broken.unnamed(reason), null);
-        group.rest.deinit(self.allocator);
-    }
+    while (groups.next()) |group| parking.breakGroup(self, group, .closed, engine.Broken.unnamed(reason), null);
     self.pending_enlivens.clearRetainingCapacity();
     var peers = self.pending_enliven_sessions.keyIterator();
     while (peers.next()) |peer| self.sessions.get(peer.*).?.flow.enliven = .idle;
@@ -403,8 +407,7 @@ pub fn cancelParkedEnlivens(self: *Host, reason: []const u8) void {
 pub fn deinitParkedEnlivens(self: *Host) void {
     var groups = self.pending_enlivens.valueIterator();
     while (groups.next()) |group| {
-        for (group.cursor..group.len()) |index| freeParkedEnliven(self, group.at(index));
-        group.rest.deinit(self.allocator);
+        while (group.popHead()) |node| freeParkedEnliven(self, node);
     }
     self.pending_enlivens.deinit(self.allocator);
     self.pending_enliven_sessions.deinit(self.allocator);

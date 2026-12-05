@@ -36,8 +36,7 @@ fn verifyRoute(
 ) HostError!void {
     if (view.demanded_partner_key) |key| {
         const designator = key.toDesignator();
-        if (session.served.port.peer.partnerDurableProvenance(designator[0..]) == .authenticated_transport)
-            return;
+        if (session.served.port.peer.provesDurableKey(designator[0..])) return;
         if (view.authenticated_partner_required)
             return error.PeerIdentityUnverified;
     }

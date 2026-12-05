@@ -380,6 +380,35 @@ test "a sink callback cannot re-enter the public drain and consume the outer act
     }
 }
 
+test "an unhandled-failure observer cannot re-enter the runtime" {
+    const Probe = struct {
+        runtime: *driver.HostRuntime = undefined,
+        reentry: ?anyerror = null,
+        reports: usize = 0,
+
+        fn report(ctx: *anyopaque, failure: driver.OperationFailure) void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            std.debug.assert(failure.chain.cause == error.ConnectionRefused);
+            self.reports += 1;
+            self.runtime.refuseReentry() catch |err| {
+                self.reentry = err;
+            };
+        }
+    };
+    var probe: Probe = .{};
+    var options = @import("harness.zig").steppedQuiet();
+    options.unhandled_failure = .{ .ctx = &probe, .report = Probe.report };
+    var runtime = try driver.HostRuntime.init(std.testing.allocator, std.testing.io, .{}, .ephemeral, options);
+    defer runtime.deinit();
+    probe.runtime = &runtime;
+
+    runtime.reportUnhandledFailure(.fromError(error.ConnectionRefused));
+    try std.testing.expectEqual(@as(usize, 1), probe.reports);
+    try std.testing.expectEqual(@as(?anyerror, error.ReenteredHost), probe.reentry);
+    // The guard is released once the observer returns.
+    try runtime.refuseReentry();
+}
+
 test "a retained attempt leaves the runtime quiescent and the deadline on the core" {
     const rig = try buildRig();
     defer rig.destroy();

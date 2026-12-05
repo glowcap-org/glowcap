@@ -275,13 +275,13 @@ test "verified enliven route replaces stale discovered give advice exactly" {
     const exporter = try node.registerPeer(.{});
     const first = try model.uri.parsePeer(allocator, "ocapn://127.0.0.1%3A7101.tcp");
     defer model.freePeerLocator(allocator, first);
-    try node.replaceDiscoveredExporterLocation(exporter, first);
+    node.installDiscoveredExporterLocation(exporter, try node.prepareDiscoveredExporterLocation(exporter, first));
 
     const later = try model.uri.parsePeer(allocator, "ocapn://127.0.0.1%3A7102.tcp");
     defer model.freePeerLocator(allocator, later);
     const canonical_later = try engine.encodePeerLocatorRecord(allocator, later);
     defer allocator.free(canonical_later);
-    try node.replaceDiscoveredExporterLocation(exporter, later);
+    node.installDiscoveredExporterLocation(exporter, try node.prepareDiscoveredExporterLocation(exporter, later));
 
     try std.testing.expectEqualSlices(
         u8,
@@ -300,14 +300,14 @@ test "verified enliven route keeps prior advice when replacement allocation fail
     const exporter = try node.registerPeer(.{});
     const first = try model.uri.parsePeer(allocator, "ocapn://127.0.0.1%3A7101.tcp");
     defer model.freePeerLocator(allocator, first);
-    try node.replaceDiscoveredExporterLocation(exporter, first);
+    node.installDiscoveredExporterLocation(exporter, try node.prepareDiscoveredExporterLocation(exporter, first));
     const preserved = try allocator.dupe(u8, node.gifts.recipe.by_exporter.get(exporter).?.discovered.?);
     defer allocator.free(preserved);
 
     const later = try model.uri.parsePeer(allocator, "ocapn://127.0.0.1%3A7102.tcp");
     defer model.freePeerLocator(allocator, later);
     failing.fail_index = failing.alloc_index;
-    try std.testing.expectError(error.OutOfMemory, node.replaceDiscoveredExporterLocation(exporter, later));
+    try std.testing.expectError(error.OutOfMemory, node.prepareDiscoveredExporterLocation(exporter, later));
     try std.testing.expectEqualSlices(
         u8,
         preserved,

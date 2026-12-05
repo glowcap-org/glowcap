@@ -14,6 +14,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const host_pump = @import("../host/pump.zig");
 const crossed_hellos = @import("../crossed_hellos.zig");
+const sparse_index = @import("../sparse_index.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -120,8 +121,7 @@ pub fn refuseDuplicateDialForDemand(
     const existing = try liveSessionForDial(self, transport, partner_designator) orelse return;
     const demanded = demanded_partner_key orelse return HostError.SessionPairExists;
     const demanded_designator = demanded.toDesignator();
-    if (existing.served.port.peer.partnerDurableProvenance(demanded_designator[0..]) != .authenticated_transport)
-        return;
+    if (!existing.served.port.peer.provesDurableKey(demanded_designator[0..])) return;
     return error.SessionPairExists;
 }
 
@@ -256,9 +256,8 @@ pub fn indexPartnerKey(self: *Host, session: *HostSession, key: [crypto.peer_key
 /// per-connection footprint budget intact.
 fn durablePeerName(session: *const HostSession) ?[]const u8 {
     const peer = session.served.port.peer;
-    if (!peer.verify_partner_handshake) return null;
     const designator = peer.session_state.partnerDesignator() orelse return null;
-    if (Host.durableProvenance(peer, designator) == .unauthenticated) return null;
+    if (!peer.provesDurableKey(designator)) return null;
     return designator;
 }
 
@@ -268,9 +267,7 @@ fn durablePeerName(session: *const HostSession) ?[]const u8 {
 /// post-apply teardown can pass the session's own retained bytes. Both
 /// reach the identical row because a session's claim is written once.
 pub fn durablePeerKeyFor(session: *const HostSession, designator: []const u8) ?[crypto.peer_key_bytes]u8 {
-    const peer = session.served.port.peer;
-    if (!peer.verify_partner_handshake) return null;
-    if (Host.durableProvenance(peer, designator) == .unauthenticated) return null;
+    if (!session.served.port.peer.provesDurableKey(designator)) return null;
     const key = crypto.PeerKey.fromDesignator(designator) orelse return null;
     return key.bytes;
 }
@@ -314,6 +311,8 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
         const dial_target = target(session.transport, session.role.dialed);
         const entry = self.dial_targets.heads.getEntry(dial_target) orelse return;
         const peer = session.peer_handle;
+        const predecessors = &self.dial_targets.predecessors;
+        const links_before = predecessors.count();
         const head = entry.value_ptr.*;
         if (head == peer) {
             if (self.dial_targets.predecessors.fetchRemove(peer)) |link| {
@@ -340,7 +339,7 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
                 break;
             }
         }
-        if (self.dial_targets.predecessors.count() == 0) self.dial_targets.predecessors.clearAndFree(self.allocator);
+        if (links_before != 0 and predecessors.count() == 0) sparse_index.settleEmptied(predecessors, self.allocator);
     }
 }
 
@@ -384,9 +383,7 @@ pub fn authenticatedShadowedDial(self: *const Host, peer: model.PeerLocator) ?*H
     _ = dials.next(); // The caller already considered the newest dial.
     while (dials.next()) |candidate| {
         if (candidate.lifecyclePhase() != .active or !candidate.sessionOpen()) continue;
-        const partner = candidate.served.port.peer;
-        if (partner.verify_partner_handshake and
-            partner.partnerDurableProvenance(peer.designator) == .authenticated_transport) return candidate;
+        if (candidate.served.port.peer.provesDurableKey(peer.designator)) return candidate;
     }
     return null;
 }

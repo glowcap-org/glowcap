@@ -51,8 +51,11 @@ pub const State = struct {
         return batch;
     }
 
+    /// At most `parallel_identity_limit` routes are outstanding (scheduled
+    /// and not failed) at once, which sizes `openings.Openings`.
     pub fn markScheduled(self: *State, index: usize) void {
         self.scheduled |= bit(index);
+        std.debug.assert(@popCount(self.scheduled & ~self.failed) <= parallel_identity_limit);
     }
 
     /// Whether `begin` would admit this route, without beginning it.

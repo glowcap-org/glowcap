@@ -221,8 +221,8 @@ pub const Host = struct {
     /// drains actions. The sturdyref is owned here because it must outlive the
     /// call that asked. Each ticket group settles only its own callers.
     pending_enlivens: enliven_mod.PendingEnlivenMap = .empty,
-    /// Route public vow release to its ticket group.
-    pending_enliven_vows: std.AutoHashMapUnmanaged(u64, engine.Node.PendingId) = .empty,
+    /// Route public vow release to its parked row.
+    pending_enliven_vows: std.AutoHashMapUnmanaged(u64, *enliven_mod.ParkedEnliven) = .empty,
     pending_enliven_sessions: enliven_mod.parking.SessionMap = .empty,
     enliven_groups: @import("enliven/group.zig").Map = .empty,
     /// Total parked rows. The map's own count is ticket groups. Keeping this
@@ -497,7 +497,6 @@ pub const Host = struct {
     pub const removeDurable = publish_mod.removeDurable;
     pub const DurableRetirement = publish_mod.DurableRetirement;
     pub const fenceDurableRetirement = publish_mod.fenceDurableRetirement;
-    pub const durableProvenance = publish_mod.durableProvenance;
     pub const publishedPosition = publish_mod.publishedPosition;
     pub const publishedCapability = publish_mod.publishedCapability;
 
