@@ -276,6 +276,11 @@ async fn inspect() {
 		"the owner dropped the conversation"
 	);
 	*current_intent.borrow_mut() = self::intent();
+	// The status the caller published stands while it reads again: the refused
+	// read shows meanwhile, and the retry puts the caller's own back.
+	worker
+		.ready
+		.send_replace(Some(Err(crate::Error::busy("the caller's own status"))));
 	refusing.set(true);
 	let published = worker.ready.subscribe();
 	{
@@ -288,14 +293,19 @@ async fn inspect() {
 			"a failed owner read was taken for an answer"
 		);
 		assert!(
-			matches!(&*published.borrow(), Some(Err(_))),
-			"the failed read was dropped"
+			matches!(&*published.borrow(), Some(Err(error)) if error.to_string().contains("the owner refused the read")),
+			"the failed read was dropped: {:?}",
+			published.borrow()
 		);
 		refusing.set(false);
 		_retry.send_modify(|count| *count += 1);
 		assert!(holding.await.unwrap(), "the retry read the owner again");
 	}
-	assert!(matches!(&*published.borrow(), Some(Ok(()))));
+	assert!(
+		matches!(&*published.borrow(), Some(Err(error)) if error.to_string().contains("the caller's own status")),
+		"the retry replaced the caller's status: {:?}",
+		published.borrow()
+	);
 	worker.installed = false;
 	refusing.set(true);
 	assert!(

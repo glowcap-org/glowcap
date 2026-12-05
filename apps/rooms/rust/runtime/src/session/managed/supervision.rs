@@ -511,11 +511,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			match read {
 				Ok(snapshot) => return Ok(self.selected.matches(&snapshot.intent)),
 				Err(failure) => {
-					self.ready.send_replace(Some(Err(failure.into())));
-					if !self.retry_wait().await? {
+					if !self.read_failed(failure.into()).await? {
 						return Ok(false);
 					}
-					self.ready.send_replace(self.live.then_some(Ok(())));
 				}
 			}
 		}

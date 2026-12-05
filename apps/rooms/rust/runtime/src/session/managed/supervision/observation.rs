@@ -91,14 +91,23 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					));
 				}
 				Err(failure) => {
-					self.ready.send_replace(Some(Err(failure)));
-					if !self.retry_wait().await? {
+					if !self.read_failed(failure).await? {
 						return Ok(false);
 					}
-					self.ready.send_replace(self.live.then_some(Ok(())));
 				}
 			}
 		}
+	}
+	/// Publish a failed read and wait for the retry. The status published
+	/// before it returns with the retry, so the caller's own state stands
+	/// while it reads again. False when the worker is stopping.
+	pub(super) async fn read_failed(&mut self, failure: Error) -> Result<bool> {
+		let before = self.ready.send_replace(Some(Err(failure)));
+		if !self.retry_wait().await? {
+			return Ok(false);
+		}
+		self.ready.send_replace(before);
+		Ok(true)
 	}
 	pub(super) async fn retry_wait(&mut self) -> Result<bool> {
 		tokio::select! {
