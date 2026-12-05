@@ -1,6 +1,7 @@
 //! The Pi plug against Pi's own records: what it starts, what it asks first,
 //! and how each recording reads in the profile's terms.
 use super::*;
+use crate::bot::harness::Scanner;
 use serde_json::json;
 use std::path::Path;
 
@@ -507,6 +508,37 @@ fn a_failed_model_call_is_read_from_its_message() {
 		matches!(&settled(&mut pi)[..], [Event::Idle(Stop::EndTurn)]),
 		"an agent_end alone reports no failure"
 	);
+}
+
+/// A record too long to read goes on when the plug needs only its top
+/// level: a tool's end, cut, and a record the plug does not read. One whose
+/// body the plug needs, or with no type, cannot.
+#[test]
+fn a_record_too_long_to_read_goes_on_only_when_its_top_level_is_enough() {
+	let skipped = |line: Value| {
+		let mut scanner = Scanner::default();
+		scanner.feed(line.to_string().as_bytes());
+		scanner.finish()
+	};
+	let mut pi = pi(Extensions::None);
+	opened(&mut pi);
+	let start =
+		json!({"type": "tool_execution_start", "toolCallId": "k", "toolName": "bash", "args": {"command": "ls"}});
+	read(&mut pi, start);
+	let end = json!({"type": "tool_execution_end", "toolCallId": "k", "isError": true, "result": {}});
+	let out = pi.skipped(&skipped(end)).expect("a tool's end goes on");
+	let reported = updates(&out.events);
+	assert_eq!(reported[0]["status"], "failed", "{reported:?}");
+	assert_eq!(reported[0]["content"][0]["content"]["text"], records::CUT);
+	let ended = json!({"type": "agent_end", "messages": [], "willRetry": false});
+	assert!(pi.skipped(&skipped(ended)).is_some_and(|out| out.events.is_empty()));
+	assert!(
+		pi.skipped(&skipped(json!({"type": "message_end", "message": {}})))
+			.is_some()
+	);
+	assert!(pi.skipped(&skipped(json!({"type": "response", "id": "x"}))).is_none());
+	assert!(pi.skipped(&skipped(json!({"type": "tool_execution_end"}))).is_none());
+	assert!(pi.skipped(&skipped(json!({"id": "x"}))).is_none());
 }
 
 /// The user message Pi inserts a steer as.

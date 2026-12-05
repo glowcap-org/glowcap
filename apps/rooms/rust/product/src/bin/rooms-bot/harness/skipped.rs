@@ -22,6 +22,11 @@ impl Skipped {
 			.find(|(key, _)| key == name)
 			.map(|(_, value)| value.as_str())
 	}
+
+	/// The top-level member `name` when it is a string.
+	pub fn text(&self, name: &str) -> Option<String> {
+		serde_json::from_str(self.member(name)?).ok()
+	}
 }
 
 /// Where the scanner stands in the line.
@@ -285,5 +290,12 @@ mod tests {
 	#[test]
 	fn the_first_of_two_members_with_one_name_is_kept() {
 		assert_eq!(scan(br#"{"id":1,"id":2}"#).member("id"), Some("1"));
+	}
+
+	#[test]
+	fn a_string_member_reads_as_its_text() {
+		let skipped = scan(br#"{"type":"a\"b","id":7}"#);
+		assert_eq!(skipped.text("type").as_deref(), Some("a\"b"));
+		assert_eq!(skipped.text("id"), None);
 	}
 }

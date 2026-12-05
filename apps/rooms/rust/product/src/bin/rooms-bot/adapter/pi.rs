@@ -19,12 +19,12 @@ pub use records::{ended, exited as exit_refusal, failure};
 
 use super::plug::{Event, Open, Out, Plug, Start, Stop};
 use crate::bot::harness::{
-	Extensions, Permission,
+	Extensions, Permission, Skipped,
 	acp::rpc::{self, Refusal},
 	lines::{self, resumable, str_at},
 };
 use paths::Dirs;
-use records::{Dialog, UnderWay};
+use records::{Dialog, Record, UnderWay};
 use serde_json::{Value, json};
 use std::{
 	collections::{BTreeMap, VecDeque},
@@ -290,6 +290,12 @@ impl Pi {
 		Value::Array(options)
 	}
 
+	/// A message began or ended, so the next delta names a new one.
+	fn ended_message(&mut self) {
+		self.message = None;
+		self.thought = None;
+	}
+
 	/// A delta of the message or the thought being written, which the plug
 	/// names when it begins.
 	fn chunk(&mut self, kind: &str, delta: &str) -> Out {
@@ -370,28 +376,29 @@ impl Plug for Pi {
 		let Some(line) = lines::parse(text) else {
 			return Out::default();
 		};
-		match str_at(&line, "/type") {
-			Some("response") => self.response(&line),
-			Some("extension_ui_request") => self.requested(&line),
-			Some("agent_start") => {
+		let Some(record) = str_at(&line, "/type").and_then(Record::named) else {
+			return Out::default();
+		};
+		match record {
+			Record::Response => self.response(&line),
+			Record::Dialog => self.requested(&line),
+			Record::AgentStart => {
 				self.steers.began();
 				self.failed = None;
 				Out::events([Event::Working])
 			}
-			Some("message_start") => {
-				self.message = None;
-				self.thought = None;
+			Record::MessageStart => {
+				self.ended_message();
 				self.steers.inserted(&line)
 			}
-			Some("message_end") => {
-				self.message = None;
-				self.thought = None;
+			Record::MessageEnd => {
+				self.ended_message();
 				if let Some(refusal) = records::failed(&line) {
 					self.failed = Some(refusal);
 				}
 				Out::default()
 			}
-			Some("message_update") => {
+			Record::MessageUpdate => {
 				let Some(delta) = str_at(&line, "/assistantMessageEvent/delta") else {
 					return Out::default();
 				};
@@ -401,7 +408,7 @@ impl Plug for Pi {
 					_ => Out::default(),
 				}
 			}
-			Some("tool_execution_start") => {
+			Record::ToolStart => {
 				let Some(began) = records::began(&line, &self.dirs) else {
 					return Out::default();
 				};
@@ -410,28 +417,53 @@ impl Plug for Pi {
 				}
 				Out::events(began.updates.into_iter().map(Event::Update))
 			}
-			Some("tool_execution_end") => {
+			Record::ToolEnd => {
 				let under_way = str_at(&line, "/toolCallId")
 					.and_then(|key| self.under_way.remove(key))
 					.unwrap_or_default();
 				let updates = records::finished(&line, &under_way).unwrap_or_default();
 				Out::events(updates.into_iter().map(Event::Update))
 			}
-			Some("auto_retry_end") if line.get("success").and_then(Value::as_bool) == Some(false) => {
+			Record::RetryEnd if line.get("success").and_then(Value::as_bool) == Some(false) => {
 				let error = str_at(&line, "/finalError").unwrap_or("the model call failed");
 				self.failed = Some(records::failure(error));
 				Out::default()
 			}
-			Some("agent_settled") => self.settled(&line),
-			Some("queue_update") => {
+			Record::RetryEnd => Out::default(),
+			Record::Settled => self.settled(&line),
+			Record::Queue => {
 				self.steers.listed(&line);
 				Out::default()
 			}
-			Some("thinking_level_changed") => {
+			Record::ThinkingLevel => {
 				self.settings.thinking = str_at(&line, "/level").map(str::to_owned);
 				Out::events([Event::Options(self.options())])
 			}
-			_ => Out::default(),
+		}
+	}
+
+	/// A record too long to read whole. A tool's end goes on with its output
+	/// cut, and a message's bounds go on with their resets: a message that
+	/// long is a tool result's, because an assistant message is bounded by
+	/// what a model writes. Every other record the plug reads needs its whole
+	/// line, and one it does not read says nothing it needs.
+	fn skipped(&mut self, skipped: &Skipped) -> Option<Out> {
+		let Some(record) = Record::named(&skipped.text("type")?) else {
+			return Some(Out::default());
+		};
+		match record {
+			Record::ToolEnd => {
+				let key = skipped.text("toolCallId")?;
+				let under_way = self.under_way.remove(&key).unwrap_or_default();
+				let failed = skipped.member("isError") == Some("true");
+				let updates = records::cut(&key, failed, &under_way);
+				Some(Out::events(updates.into_iter().map(Event::Update)))
+			}
+			Record::MessageStart | Record::MessageEnd => {
+				self.ended_message();
+				Some(Out::default())
+			}
+			_ => None,
 		}
 	}
 
