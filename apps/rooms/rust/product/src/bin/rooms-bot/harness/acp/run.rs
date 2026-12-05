@@ -239,13 +239,13 @@ fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &
 	client.asked().request(id, method, params, out);
 }
 
-/// What the client does with one line of the adapter's. A request the
-/// adapter makes is answered or held by its asked requests, and a
-/// notification the protocol defines no use of for the client is kept as the
-/// adapter wrote it.
-pub(super) fn read(client: &mut Client, line: &str) -> Exchanged {
+/// What the client does with one line of the adapter's, which it parsed as
+/// `parsed`. A request the adapter makes is answered or held by its asked
+/// requests, and a notification the protocol defines no use of for the
+/// client is kept as the adapter wrote it.
+pub(super) fn read(client: &mut Client, line: &str, parsed: Option<Value>) -> Exchanged {
 	let mut out = Exchanged::default();
-	match rpc::parse(line) {
+	match parsed.and_then(rpc::message) {
 		Some(Message::Response { id, outcome }) => client.respond(id, outcome, &mut out),
 		Some(Message::Request { id, method, params }) => request(client, &id, &method, &params, &mut out),
 		// The request it could not read is one the run still waits on.

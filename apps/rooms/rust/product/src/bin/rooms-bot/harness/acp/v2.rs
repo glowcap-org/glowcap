@@ -320,10 +320,12 @@ impl Thread for Client {
 	/// An edit that waits for its diff begins before anything else the
 	/// adapter wrote after it.
 	fn read(&mut self, line: &str) -> Exchanged {
-		let before = lines::parse(line)
-			.map(|message| self.work.before(&message))
+		let parsed = lines::parse(line);
+		let before = parsed
+			.as_ref()
+			.map(|message| self.work.before(message))
 			.unwrap_or_default();
-		let mut out = run::read(self, line);
+		let mut out = run::read(self, line, parsed);
 		out.signals.splice(0..0, before);
 		out
 	}

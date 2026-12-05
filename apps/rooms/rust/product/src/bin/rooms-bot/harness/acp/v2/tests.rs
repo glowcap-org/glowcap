@@ -530,6 +530,32 @@ fn a_permission_request_is_answered_and_an_unread_line_fails_a_run_that_waits() 
 	);
 }
 
+/// A line that is not a JSON object is answered as an unreadable request,
+/// and one that is no message the client knows is answered by its id.
+#[test]
+fn a_malformed_line_is_answered_as_unreadable() {
+	let mut run = working(false);
+	for (line, id, code) in [
+		("{not json", Value::Null, -32700),
+		("[1, 2]", Value::Null, -32600),
+		(r#"{"jsonrpc": "2.0", "id": "x", "params": {}}"#, json!("x"), -32600),
+	] {
+		let out = run.client.read(line);
+		assert!(out.signals.is_empty(), "{line}: {:?}", out.signals);
+		let answers: Vec<Value> = out
+			.lines
+			.iter()
+			.map(|line| serde_json::from_str(line).unwrap())
+			.collect();
+		assert_eq!(answers.len(), 1, "{line}");
+		assert_eq!(
+			(&answers[0]["id"], &answers[0]["error"]["code"]),
+			(&id, &json!(code)),
+			"{line}"
+		);
+	}
+}
+
 #[test]
 fn a_subagent_session_says_nothing_about_the_run() {
 	let mut run = working(false);
