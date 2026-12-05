@@ -105,7 +105,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
-- A link preview in the Rooms composer no longer stays on loading when the page it describes takes longer than a moment to answer.
+- A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, or in a thread.
 - Closing a TCP or onion netlayer while the driver still had a dial in flight could crash the process when the driver later finished or canceled that dial. The shutdown now cancels the dial's task and leaves the attempt to the driver: finishing it returns the dial's own failure, or `ConnectionLost` (`GLOWCAP_ERR_IO`) when the shutdown cut it short.
 - `net.TcpLoop`, `net.OnionLoop`, `net.KeyedRelayLoop`, and a `net.completion.Loop` over any other backend refuse a `max_conns` above `maxInt(u32)` with `error.MaxConnsExceedsLinkWidth`.
 - Releasing a transport stack whose close submission the backend refused (out of memory on epoll or kqueue) still closes its other connections, then reports that cause as soon as only the refused one is left. Before, the release waited out its drain bound and reported `TimedOut`. On io_uring, whose operations still complete after such a close, the release succeeds.
