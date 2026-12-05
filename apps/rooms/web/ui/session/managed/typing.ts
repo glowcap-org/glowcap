@@ -9,6 +9,7 @@
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { connectionLost } from "../../../../lib/text/failure.ts";
 import type { RoomsManagedTyping } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
+import type { LinkClock } from "./link.ts";
 import { type LinkPort, type Stamp, stampOf } from "./link_port.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
@@ -29,6 +30,7 @@ function refusedKey(id: string, selected: string): string {
 export class ManagedTyping {
 	readonly #session: ManagedRoomsSession;
 	readonly #port: LinkPort;
+	readonly #clock: Pick<LinkClock, "after">;
 	/** The latest level each conversation still has to hear, oldest first. */
 	readonly #desired = new Map<string, Level>();
 	/** The level each conversation's composer asked for last, until the
@@ -41,9 +43,10 @@ export class ManagedTyping {
 	#running: Promise<void> | null = null;
 	#stopped = false;
 	#failed: string | null = null;
-	constructor(session: ManagedRoomsSession, link: LinkPort) {
+	constructor(session: ManagedRoomsSession, link: LinkPort, clock: Pick<LinkClock, "after">) {
 		this.#session = session;
 		this.#port = link;
+		this.#clock = clock;
 	}
 	/** Handles held over the link: the open sender, if any. */
 	get resources(): number {
@@ -168,7 +171,7 @@ export class ManagedTyping {
 					if (!this.#lineOut.has(desired.id) && this.#asked.get(desired.id) === desired) {
 						this.#desired.set(desired.id, desired);
 					}
-					if (this.#desired.size > 0) await new Promise((resume) => setTimeout(resume, delay));
+					if (this.#desired.size > 0) await new Promise<void>((resume) => this.#clock.after(delay, resume));
 					continue;
 				}
 				this.#failed = refusedKey(desired.id, desired.selected);

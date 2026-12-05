@@ -2,10 +2,7 @@
 //! The directory identity captured here is checked again before every retry.
 use super::{Checkpoint, fields::*, model::*};
 use crate::room::policy::RoomPolicy;
-use alloc::{
-	string::{String, ToString},
-	vec::Vec,
-};
+use alloc::{string::String, vec::Vec};
 use serde::Serialize;
 mod direct;
 mod sharing;
@@ -84,64 +81,5 @@ impl Checkpoint {
 			.iter()
 			.find(|directory| directory.id.text().as_str() == Some(id))
 			.ok_or("The room's directory is no longer in this session")
-	}
-}
-
-pub fn private_name_available(
-	snapshot: &crate::session::snapshot::Snapshot,
-	directory: &str,
-	name: &str,
-) -> Result<(), Invalid> {
-	let folded = crate::text::DocumentText::from(name).lowercase();
-	if snapshot
-		.directory_views
-		.as_slice()
-		.iter()
-		.filter(|view| view.directory_id.text().as_str() == Some(directory))
-		.flat_map(|view| view.rooms.as_slice())
-		.any(|room| room.name.text().lowercase() == folded)
-	{
-		return Err(Invalid::NameLive { name: name.into() });
-	}
-	Ok(())
-}
-
-/// Why a private room cannot be opened under a name. `Display` is the exact
-/// line the member reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Invalid {
-	/// A room with this name is already live in the directory.
-	NameLive { name: String },
-}
-
-impl core::fmt::Display for Invalid {
-	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-		match self {
-			Self::NameLive { name } => write!(
-				f,
-				"#{name} is already live here. Turn off Private to open it, or choose another name for a new private room."
-			),
-		}
-	}
-}
-
-impl core::error::Error for Invalid {}
-
-impl From<Invalid> for String {
-	fn from(invalid: Invalid) -> Self {
-		invalid.to_string()
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn every_invalid_variant_displays_its_operator_line() {
-		assert_eq!(
-			Invalid::NameLive { name: "x".into() }.to_string(),
-			"#x is already live here. Turn off Private to open it, or choose another name for a new private room."
-		);
 	}
 }

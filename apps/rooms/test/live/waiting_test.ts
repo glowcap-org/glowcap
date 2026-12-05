@@ -104,3 +104,13 @@ Deno.test("a waiting chip speaks whom it waits for in place of the bare wait", (
 	]);
 	assert(html.includes(`aria-label="${spoken}"`), html);
 });
+
+Deno.test("two asks from one member in different spellings name one asker", () => {
+	const base = withoutControl(sample());
+	const asking = base.entries.find((entry) => entry.said != null);
+	if (asking?.said == null) throw new Error("the sample has an entry a member said");
+	const again = { ...asking, id: asking.id + 1000, said: { ...asking.said, from: asking.said.from.toUpperCase() } };
+	const waits = waitsOf({ ...base, entries: [...base.entries, again] });
+	assertEquals(waits?.askers, ["ann"], "one asker, in the spelling first heard");
+	assertEquals(waitingSaid(waits, room("bo")), liveWaitingOnAskers(["ann"]));
+});

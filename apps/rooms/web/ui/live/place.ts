@@ -4,6 +4,7 @@
 // rather than by what it holds, reads it there.
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { sameName } from "../../../lib/limits.ts";
 import { isRoomAuthor } from "../../../lib/room/author.ts";
 import type { LineRef } from "../../../lib/live/line_ref.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
@@ -130,13 +131,12 @@ export function useLivePlace(): LivePlace | null {
 /** Resolve the exact public watch. A known line or withdrawal is authoritative.
  * A standing session supplies the posted link when this page has no line. */
 export function turnLink(history: readonly Item[], ref: LineRef, room: boolean, retained?: string): string | undefined {
-	const from = ref.from.toLowerCase();
 	const item = history.findLast((item) =>
 		item.kind === "chat" &&
-		(room ? item.lineId === ref.id : item.number === ref.id && item.from.toLowerCase() === from)
+		(room ? item.lineId === ref.id : item.number === ref.id && sameName(item.from, ref.from))
 	);
 	if (item == null) return retained;
-	if (item.kind !== "chat" || item.withdrawn || item.from.toLowerCase() !== from) return undefined;
+	if (item.kind !== "chat" || item.withdrawn || !sameName(item.from, ref.from)) return undefined;
 	const posted = item.links?.find(([kind]) => kind === TRANSCRIPT_KIND)?.[1];
 	return retained == null || retained === posted ? posted : undefined;
 }

@@ -216,6 +216,10 @@ fn main() -> Result<(), String> {
 		("MAX_LIFETIME_SESSION_GRANTS", grants::MAX_LIFETIME_GRANTS),
 		("MAX_SESSION_GRANT_LABEL", grants::MAX_GRANT_LABEL_UNITS),
 		("MAX_SESSION_GRANT_NOTE", grants::MAX_GRANT_NOTE_UNITS),
+		(
+			"MAX_ACCESS_LABEL_BYTES",
+			rooms_application::content::session::MAX_ACCESS_LABEL_BYTES,
+		),
 		("MAX_ACTIVE_ARCHIVE_SHARES", archive::shares::MAX_ACTIVE),
 		("MAX_LIFETIME_ARCHIVE_SHARES", archive::shares::MAX_LIFETIME),
 		("MAX_ARCHIVE_READ", archive::MAX_READ),

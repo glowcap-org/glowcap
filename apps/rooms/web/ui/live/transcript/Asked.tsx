@@ -13,6 +13,7 @@ import { Avatar } from "../../Avatar.tsx";
 import { LineRow } from "../../panes/LineRow.tsx";
 import { RichText } from "../../panes/RichText.tsx";
 import { fmtTime } from "../../text.ts";
+import { sameName } from "../../../../lib/limits.ts";
 import { type LivePlace, useLivePlace } from "../place.ts";
 
 /** How an ask stands for the reader at `place`, given who said the line it
@@ -28,8 +29,9 @@ export function askedAs(place: LivePlace | null, said: LineRef | null): { mine: 
 		const mine = said?.author != null && place.seatAuthor === said.author;
 		return { mine, who: mine ? null : who };
 	}
-	const reader = place.reader.toLowerCase();
-	const mine = who == null ? reader !== "" && reader !== place.poster.toLowerCase() : who.toLowerCase() === reader;
+	const mine = who == null
+		? place.reader !== "" && !sameName(place.reader, place.poster)
+		: sameName(who, place.reader);
 	return { mine, who: mine ? null : who };
 }
 

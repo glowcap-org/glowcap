@@ -50,6 +50,15 @@ fn intent() -> workspace::Intent {
 	intent
 }
 
+/// What `Membership::retry` does to a worker: a status that is not ready
+/// becomes pending, then the retry is raised.
+fn membership_retry(ready: &watch::Sender<Option<Result<()>>>, retry: &watch::Sender<u64>) {
+	if !matches!(&*ready.borrow(), Some(Ok(()))) {
+		ready.send_replace(None);
+	}
+	retry.send_modify(|generation| *generation = generation.wrapping_add(1));
+}
+
 #[tokio::test]
 async fn unchanged_standing_and_admission_retries_preserve_selection_and_cancellation() {
 	rooms_testing::local_set::run(inspect()).await;
@@ -58,11 +67,16 @@ async fn inspect() {
 	let host = glowcap::Host::from_seed([221; 32]).unwrap();
 	let reads = Rc::new(Cell::new(0));
 	let current_intent = Rc::new(std::cell::RefCell::new(intent()));
+	let refusing = Rc::new(Cell::new(false));
 	let source = host
 		.spawn({
 			let reads = reads.clone();
 			let current_intent = current_intent.clone();
+			let refusing = refusing.clone();
 			move |verb, args| {
+				if refusing.get() {
+					return Err("the owner refused the read".into());
+				}
 				match verb {
 					Some("snapshot") => assert!(args.is_empty()),
 					Some("continue-workspace") => {
@@ -259,6 +273,87 @@ async fn inspect() {
 		assert!(waiting.await.unwrap().is_none());
 		assert_eq!(attempts.get(), 2, "cancellation dispatched a later attempt");
 	}
+	// A read that fails is no answer about the selection: it is published,
+	// and the retry reads again.
+	_stop.send_replace(false);
+	worker.stopping.borrow_and_update();
+	*current_intent.borrow_mut() = self::intent();
+	assert!(worker.selection_holds().await.unwrap());
+	current_intent.borrow_mut().conversations = Default::default();
+	assert!(
+		!worker.selection_holds().await.unwrap(),
+		"the owner dropped the conversation"
+	);
+	*current_intent.borrow_mut() = self::intent();
+	// A worker that was ready is ready again at the retry. One that was pending
+	// or failed stays pending, as `Membership::retry` left it.
+	for (earlier, ready_again) in [
+		(Some(Err(crate::Error::busy("the caller's own failure"))), false),
+		(Some(Ok(())), true),
+	] {
+		worker.ready.send_replace(earlier);
+		refusing.set(true);
+		let published = worker.ready.subscribe();
+		let ready = worker.ready.clone();
+		{
+			let holding = worker.selection_holds();
+			tokio::pin!(holding);
+			assert!(
+				core::future::poll_fn(|cx| core::task::Poll::Ready(holding.as_mut().poll(cx)))
+					.await
+					.is_pending(),
+				"a failed owner read was taken for an answer"
+			);
+			assert!(
+				matches!(&*published.borrow(), Some(Err(error)) if error.to_string().contains("the owner refused the read")),
+				"the failed read was dropped: {:?}",
+				published.borrow()
+			);
+			refusing.set(false);
+			membership_retry(&ready, &_retry);
+			assert!(holding.await.unwrap(), "the retry read the owner again");
+		}
+		assert!(
+			if ready_again {
+				matches!(&*published.borrow(), Some(Ok(())))
+			} else {
+				published.borrow().is_none()
+			},
+			"the retry left {:?}, ready again is {ready_again}",
+			published.borrow()
+		);
+	}
+	// A retry that follows a failed read of the access goes on, as one that
+	// arrives while the worker waits does, without another workspace change.
+	refusing.set(true);
+	owner.state.changes.execution_changed();
+	let ready = worker.ready.clone();
+	{
+		let changed = worker.changed();
+		tokio::pin!(changed);
+		assert!(
+			core::future::poll_fn(|cx| core::task::Poll::Ready(changed.as_mut().poll(cx)))
+				.await
+				.is_pending(),
+			"a failed access read was taken for an answer"
+		);
+		refusing.set(false);
+		membership_retry(&ready, &_retry);
+		assert!(
+			tokio::time::timeout(std::time::Duration::from_secs(5), changed)
+				.await
+				.expect("the retry after a failed read did nothing")
+				.unwrap(),
+			"the retry did not go on"
+		);
+	}
+	worker.installed = false;
+	refusing.set(true);
+	assert!(
+		worker.selection_holds().await.unwrap(),
+		"an uninstalled worker holds nothing to compare"
+	);
+	refusing.set(false);
 	drop((worker, owner, source));
 	host.close(glowcap::PendingWork::Cancel).await.unwrap();
 }

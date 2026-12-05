@@ -1,4 +1,4 @@
-//! Native IndexedDB indices own lookup and ordering. Each mutation of records,
+//! The browser's IndexedDB indices own lookup and ordering. Each mutation of records,
 //! attachment positions, byte accounting and revision is one transaction.
 use super::{Database, Error, Operation};
 use rooms_application::archive::{Filter, Record, index::Page};

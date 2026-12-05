@@ -19,6 +19,17 @@ impl Options {
 	pub fn values(&self, key: &str) -> Vec<String> {
 		self.named.get(key).cloned().unwrap_or_default()
 	}
+	/// Every `--id` as an event number. `read` has already refused a verb whose
+	/// ids are not numbers, so a command of such a verb reads them here.
+	pub fn event_ids(&self) -> Result<Vec<u64>, Failure> {
+		self.values("id")
+			.iter()
+			.map(|id| {
+				id.parse()
+					.map_err(|_| Failure::invalid("--id needs an unsigned integer"))
+			})
+			.collect()
+	}
 	pub fn number(&self, key: &str, default: u64) -> Result<u64, Failure> {
 		self.get(key)
 			.map(|v| {
@@ -41,10 +52,7 @@ impl Options {
 		}
 		// An event's id is a number. An access's id is the text its list shows.
 		if !options.verb.starts_with("access-") {
-			for id in options.values("id") {
-				id.parse::<u64>()
-					.map_err(|_| Failure::invalid("--id needs an unsigned integer"))?;
-			}
+			options.event_ids()?;
 		}
 		if matches!(options.verb.as_str(), "reply" | "leave") {
 			let count = ["id", "room", "dm", "conversation"]
