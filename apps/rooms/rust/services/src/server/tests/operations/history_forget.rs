@@ -233,6 +233,10 @@ async fn forget_reaches_rooms_only_history_holds_after_a_factory_reset() {
 					.contains("This server owns no room named \"Garden\""),
 				"an erased file is forgotten once"
 			);
+			// Room names count UTF-16 units: 33 astral characters are 66.
+			let astral = "\u{1F600}".repeat(rooms_application::server::document::MAX_DURABLE_ROOM);
+			let refusal = peer.forget_refused(&astral).await;
+			assert!(refusal.contains("room-too-long"), "{refusal}");
 			peer.stop().await;
 			// The private room's creator reopens it with none of its old lines.
 			let peer = Peer::start(&root, true).await;

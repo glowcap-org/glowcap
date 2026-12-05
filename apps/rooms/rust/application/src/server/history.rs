@@ -141,12 +141,19 @@ impl core::fmt::Display for Error {
 }
 impl core::error::Error for Error {}
 
+/// Whether `room` is a name a room's history can be kept under: 1 to
+/// [MAX_DURABLE_ROOM] UTF-16 units, the bound every durable name meets.
+#[must_use]
+pub fn admits_room(room: &str) -> bool {
+	(1..=MAX_DURABLE_ROOM).contains(&room.encode_utf16().take(MAX_DURABLE_ROOM + 1).count())
+}
+
 fn validate_room(room: &str) -> Result<(), Error> {
-	let units = room.encode_utf16().take(MAX_DURABLE_ROOM + 1).count();
-	if units == 0 || units > MAX_DURABLE_ROOM {
-		return Err(Error::RoomName);
+	if admits_room(room) {
+		Ok(())
+	} else {
+		Err(Error::RoomName)
 	}
-	Ok(())
 }
 
 /// Refuse persisted or newly admitted state that no room could have produced.

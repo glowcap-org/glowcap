@@ -16,6 +16,7 @@ use rooms_application::{
 	room::stewardship::Kind,
 	server::{
 		document::MAX_DURABLE_ROOM,
+		history::admits_room,
 		operations::{
 			faces,
 			journal::Journal,
@@ -286,7 +287,7 @@ fn forget(state: &State, name: String) -> Result<Argument, String> {
 /// server holds a link or record under, matched the way links fold names.
 /// The room list reads the same set, so every row it shows can be acted on.
 fn owned_room(state: &State, asked: &str) -> Result<String, String> {
-	if asked.chars().count() > MAX_DURABLE_ROOM {
+	if !admits_room(asked) {
 		return Err(FailureCode::RoomTooLong.line(format_args!("A room name is 1 to {MAX_DURABLE_ROOM} characters.")));
 	}
 	faces::owned_name(&state.rooms, &state.authority, asked)
@@ -298,7 +299,7 @@ fn owned_room(state: &State, asked: &str) -> Result<String, String> {
 /// them. With retention off, the kept file is all that remembers them.
 fn forgettable_room(state: &State, asked: &str) -> Result<String, String> {
 	owned_room(state, asked).or_else(|refused| {
-		if asked.chars().count() > MAX_DURABLE_ROOM {
+		if !admits_room(asked) {
 			return Err(refused);
 		}
 		let key = rooms::durable_key(asked);
