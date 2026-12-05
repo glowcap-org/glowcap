@@ -2,6 +2,7 @@
 const std = @import("std");
 const Io = std.Io;
 const Sha256 = std.crypto.hash.sha2.Sha256;
+const digest_state = @import("digest_state.zig");
 
 pub const filename = "share/glowcap/installation.manifest";
 const max_path_len = 4096;
@@ -64,23 +65,25 @@ pub fn digestFile(io: Io, dir: Io.Dir, path: []const u8) ![32]u8 {
     defer file.close(io);
     const stat = try file.stat(io);
     if (stat.kind != .file) return error.InvalidProductMember;
-    var hash = Sha256.init(.{});
+    var storage: digest_state.Storage = undefined;
+    glowcap_install_digest_begin(&storage);
     var buffer: [64 * 1024]u8 = undefined;
     var offset: u64 = 0;
     while (true) {
         const n = try file.readPositional(io, &.{&buffer}, offset);
         if (n == 0) break;
-        glowcap_install_digest_update(&hash, &buffer, n);
+        glowcap_install_digest_update(&storage, &buffer, n);
         offset += n;
     }
-    var digest: [32]u8 = undefined;
-    hash.final(&digest);
+    var digest: [Sha256.digest_length]u8 = undefined;
+    glowcap_install_digest_end(&storage, &digest);
     return digest;
 }
 
-/// `digest.zig`, an object the build links in ReleaseSafe: Debug `std.crypto`
-/// is a tenth as fast, and verifying a product is most of an install.
-extern fn glowcap_install_digest_update(state: *Sha256, bytes: [*]const u8, len: usize) void;
+/// The object `digest.zig` owns the hash state, and only `Storage` bytes and file bytes cross to it.
+extern fn glowcap_install_digest_begin(storage: *digest_state.Storage) void;
+extern fn glowcap_install_digest_update(storage: *digest_state.Storage, bytes: [*]const u8, len: usize) void;
+extern fn glowcap_install_digest_end(storage: *digest_state.Storage, out: *[Sha256.digest_length]u8) void;
 
 pub fn verify(io: Io, dir: Io.Dir, entry: Entry) !void {
     const stat = try dir.statFile(io, entry.path, .{ .follow_symlinks = false });
