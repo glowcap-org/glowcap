@@ -583,6 +583,14 @@ fn an_unknown_state_keeps_the_last_state_known() {
 	assert!(!run.client.settled());
 }
 
+#[test]
+fn an_update_without_a_session_id_changes_nothing() {
+	let (mut run, _) = Run::open(setup());
+	let (signals, _) = run.read(json!({"jsonrpc": "2.0", "method": "session/update",
+		"params": {"update": {"sessionUpdate": "usage_update", "used": 1, "size": 2}}}));
+	assert_eq!(signals, [], "no session is open, so an update naming none is nobody's");
+}
+
 mod model;
 mod thread;
 mod work;

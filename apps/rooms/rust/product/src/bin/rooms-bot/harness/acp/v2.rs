@@ -459,8 +459,9 @@ impl Client {
 		let Some(update) = params.get("update") else {
 			return;
 		};
-		if lines::str_at(params, "/sessionId") != self.session() {
-			return;
+		match (lines::str_at(params, "/sessionId"), self.session()) {
+			(Some(named), Some(open)) if named == open => {}
+			_ => return,
 		}
 		if let Some(change) = reported::update(params) {
 			return out.signals.push(Signal::Thread(change));
