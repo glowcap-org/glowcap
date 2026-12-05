@@ -72,8 +72,9 @@ pub const HostError = error{
     /// `partnerIdentity` was asked for an identity the partner has not sent
     /// yet: its `op:start-session` has not arrived with a key. Select-or-dial
     /// enlivenment returns it while a dialed session to the peer is still
-    /// handshaking and no pending dial serves the locator, or while the cached
-    /// exporter for the peer is finishing.
+    /// handshaking and no pending dial serves the locator, while the cached
+    /// exporter for the peer is finishing, `cancel_pending`, or active but not
+    /// open, or while another finishing session reaches the peer.
     HandshakeIncomplete,
     /// `partnerIdentity` was asked on a session opened with
     /// `Options.verify_partner` off. Nothing about the partner was proved, so

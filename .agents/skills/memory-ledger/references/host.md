@@ -18,9 +18,11 @@ custody costs.
     carries one recipient union and owns its sturdyref copy until the row
     retires.
   - The decision, a `PreparedEnliven` (`enliven/select.zig`), allocates
-    nothing when it selects a live session. When the exporter cache or a
-    pending dial answers, it owns the dial plan it rendered (five allocations
-    for a one-path tcp plan) and `deinit` frees it. No decision outlives a
+    nothing when it selects a live session. It renders a dial plan (five
+    allocations for a one-path tcp plan) to consult the exporter cache and the
+    pending dials. `decide` frees the plan when the cache answers and
+    `preparePending` frees it at once when a pending dial does, so only a
+    fresh dial keeps its plan until commit or `deinit`. No decision outlives a
     pump: a blocked one copies out its `Blocked` value, which owns nothing.
   - A blocked `HostRuntime.enliven` re-decides at each of the pump's probe
     checks, twice per wake, until the decision differs or the deadline

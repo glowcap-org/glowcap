@@ -256,9 +256,8 @@ fn park(self: *Host, prepared: *PreparedStage, sturdyref: model.SturdyRef, recip
     errdefer self.allocator.destroy(node);
     const id = try vows_mod.peekVowId(self);
     if (recipient == .action) try self.pending_enliven_vows.ensureUnusedCapacity(self.allocator, 1);
-    // One completion slot per parked enliven, reserved now, so the
-    // continuation's settle can never fail to land.
-    // This parked enliven's own settle, plus the dial action.
+    // Two action slots: this waiter's own settle, so it can never fail to
+    // land, and the dial action.
     try self.reserveActions(2);
     const peer = try model.clonePeerLocator(self.allocator, sturdyref.peer);
     errdefer model.freePeerLocator(self.allocator, peer);
