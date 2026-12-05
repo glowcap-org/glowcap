@@ -79,7 +79,7 @@ export function draftPreviewRequests(projection: PageProjection, clock = timers)
 			const name = slot(key, id, attempt);
 			const abort = new AbortController();
 			const expired = () => {
-				abort.abort(new DOMException("the Rooms server did not answer the preview request", "TimeoutError"));
+				abort.abort();
 				answered({ state: "failed", failure: previewFailure(abort.signal.reason) });
 			};
 			const request: Held = {
