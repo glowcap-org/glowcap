@@ -48,9 +48,12 @@ impl Changing {
 		Some((id, line))
 	}
 
-	/// The line that withdraws the change `id` for a caller that stopped
-	/// waiting, or none when it is not waiting. The adapter may still answer
-	/// it, so the id is remembered, as many as [`MAX_CHANGING`] of them.
+	/// The line that tells the adapter a caller stopped waiting for the change
+	/// `id`, or none when it is not waiting. The caller's place is free at
+	/// once, and the notice is advisory: the adapter may answer the change
+	/// anyway, and the settings that answer names still apply. The id is
+	/// remembered, as many as [`MAX_CHANGING`] of them, so that answer is
+	/// read.
 	pub(super) fn withdraw(&mut self, id: u64) -> Option<String> {
 		if !self.waiting.remove(&id) {
 			return None;
