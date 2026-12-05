@@ -6,7 +6,7 @@ import asyncio
 import socket
 
 from glowcap import GlowcapError, Host, Locator, PendingWork, Runtime, Symbol, tcp
-from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_TIMEOUT, TRANSPORT_TCP
+from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_TIMEOUT, TRANSPORT_TCP, WOULD_BLOCK
 
 
 async def _session_wire_failure_is_exact_and_retired() -> None:
@@ -500,3 +500,53 @@ async def _observe_session_retirement_without_serve_or_close() -> None:
     assert late_error is close_error, "a late observer must share the terminal result"
     await server_session.close()
     await asyncio.gather(client_host.close(), server_host.close())
+
+
+async def _host_enliven_refuses_with_would_block_while_the_peer_handshakes() -> None:
+    """``Host.enliven`` calls ``glowcap_host_enliven``, which refuses while the
+    peer's explicit handshake is in flight and mints no vow for the refusal."""
+    from glowcap._session import Session
+
+    class SilentChannel:
+        designator_scheme = DESIGNATOR_SCHEME_ADDRESS
+
+        def __init__(self) -> None:
+            self.reading = asyncio.Event()
+            self.closed = asyncio.Event()
+
+        async def read(self) -> bytes | None:
+            self.reading.set()
+            await self.closed.wait()
+            return None
+
+        async def write(self, data: bytes) -> None:
+            pass
+
+        def close(self) -> None:
+            self.closed.set()
+
+        async def wait_closed(self) -> None:
+            await self.closed.wait()
+
+    host = Host()
+    channel = SilentChannel()
+    designator = tcp.address_designator("127.0.0.1", 1)
+    dial = asyncio.create_task(
+        Session.establish_dialed_locator(
+            host, Locator(TRANSPORT_TCP, designator, {}, "boolean-false"), channel, verified_channel_key=None
+        )
+    )
+    try:
+        await asyncio.wait_for(channel.reading.wait(), timeout=2)
+        assert not host._vows._rows
+        try:
+            await host.enliven("ocapn://127.0.0.1%3A1.tcp/s/Z3JlZXRlcg")
+        except GlowcapError as error:
+            assert error.code == WOULD_BLOCK, error
+        else:
+            raise AssertionError("a handshaking peer must refuse enliven")
+        assert not host._vows._rows, "the refused enliven kept a vow"
+    finally:
+        channel.close()
+        await asyncio.gather(dial, return_exceptions=True)
+        await host.close()

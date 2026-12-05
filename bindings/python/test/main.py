@@ -518,6 +518,9 @@ def main() -> int:
     runtime.run_managed(lifecycle._host_close_shuts_a_still_open_listener())
     print("python test OK: Host.close completes over an open listener and ends its accept stream")
 
+    runtime.run_managed(lifecycle._host_enliven_refuses_with_would_block_while_the_peer_handshakes())
+    print("python test OK: Host.enliven refuses with would-block while the peer handshakes")
+
     runtime.run_managed(verbs._structured_args_round_trip())
     print("python test OK: a Set round-trips as a Set, a nested capability stays sendable, a break is typed")
 
