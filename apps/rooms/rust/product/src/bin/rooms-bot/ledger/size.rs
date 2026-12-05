@@ -140,6 +140,7 @@ fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 					progress: Progress::CutOff,
 				},
 				note: Some(widest(MAX_NOTE_BYTES)),
+				called_off: true,
 			},
 		);
 	}

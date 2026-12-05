@@ -73,7 +73,17 @@ fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<(), &'static
 				turn.0
 			));
 			NOT_STOPPED
-		})
+		})?;
+		// An idle turn already ended, so only its commands stop.
+		env.ledger
+			.borrow_mut()
+			.call_off(env.store, turn)
+			.map(drop)
+			.map_err(|error| {
+				env.store
+					.log(&format!("turn {}: the stop could not be saved: {error}", turn.0));
+				NOT_STOPPED
+			})
 	})
 }
 

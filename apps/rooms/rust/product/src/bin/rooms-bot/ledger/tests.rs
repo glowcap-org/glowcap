@@ -529,3 +529,19 @@ fn a_line_turn_names_each_line_that_asked_it_in_the_order_they_were_said() {
 		}
 	);
 }
+
+#[test]
+fn a_stop_survives_a_reload_and_a_finished_turn_refuses_it() {
+	let (_dir, store, mut ledger) = fresh("bot-ledger-called-off");
+	let id = ledger.begin(&store, asked(&[5])).unwrap();
+	ledger.start_run(&store, id, 0).unwrap();
+	assert!(!ledger.called_off(id));
+	assert!(ledger.call_off(&store, id).unwrap());
+	let mut reloaded = Ledger::load(&store).unwrap().unwrap();
+	assert!(reloaded.called_off(id), "the stop is durable");
+	reloaded
+		.answer(&store, id, Content::Answer, vec![part("a", "")])
+		.unwrap();
+	assert!(!reloaded.call_off(&store, id).unwrap(), "a sending turn is not running");
+	assert!(!reloaded.called_off(id));
+}
