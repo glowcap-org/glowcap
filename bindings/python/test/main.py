@@ -44,6 +44,7 @@ from glowcap.inproc import InprocNetlayer
 from glowcap.tcp import TcpNetlayer
 from scenarios import (
     allocator_failures,
+    connectors,
     conversation,
     driver_release,
     failures,
@@ -138,8 +139,8 @@ def main() -> int:
     runtime.run_managed(runtime._cancelled_dial_does_not_report_failure())
     runtime.run_managed(runtime._cancelled_connector_dependency_settles_its_dial())
     runtime.run_managed(runtime._cancelled_connector_dependency_settles_its_dial(cancel_worker=True))
-    runtime.run_managed(runtime._closing_host_finishes_after_its_dial_is_cancelled())
-    runtime._connector_realizer_arity_is_checked_at_construction()
+    runtime.run_managed(connectors._closing_host_finishes_after_its_dial_is_cancelled())
+    connectors._connector_realizer_arity_is_checked_at_construction()
     runtime.run_managed(runtime._unrenderable_connector_failure_settles_its_dial())
     runtime.run_managed(allocator_failures._refused_success_report_rechecks_the_established_dial())
     runtime.run_managed(allocator_failures._refused_success_report_rechecks_the_established_dial(retire=True))
