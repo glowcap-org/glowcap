@@ -302,10 +302,10 @@ pub const Limits = struct {
     max_session_ms: i64 = default_max_session_ms,
 
     /// The instant the wait for the next message must end: the earlier of the
-    /// idle cap from the last answer and the session cap from the start, or
-    /// null when both are off.
-    fn deadline(self: Limits, started_ms: i64, last_answer_ms: i64) ?i64 {
-        const idle: ?i64 = if (self.idle_ms != 0) last_answer_ms +| self.idle_ms else null;
+    /// idle cap from the last message handled and the session cap from the
+    /// start, or null when both are off.
+    fn deadline(self: Limits, started_ms: i64, last_handled_ms: i64) ?i64 {
+        const idle: ?i64 = if (self.idle_ms != 0) last_handled_ms +| self.idle_ms else null;
         const session: ?i64 = if (self.max_session_ms != 0) started_ms +| self.max_session_ms else null;
         const first = idle orelse return session;
         return @min(first, session orelse first);
@@ -371,14 +371,15 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
 
 /// Answer each message from `lines` with `answerer.answer(ctx, body)` until
 /// the input ends, a stop signal arrives, or a cap fires. The caps are read
-/// before each wait, so the idle cap counts from the last answer written and
-/// never includes time inside a call. A stop or the session cap ends the loop
+/// before each wait, so the idle cap counts from when the last message was
+/// handled, a notification or a refused message included, and never includes
+/// time inside a call. A stop or the session cap ends the loop
 /// without reading further, so requests already buffered are not answered then.
 pub fn serveLines(ctx: *Ctx, lines: *stdin_lines.Lines, limits: Limits, answerer: anytype) !void {
     const started_ms = clock.nowMs();
-    var last_answer_ms = started_ms;
+    var last_handled_ms = started_ms;
     while (!signals.stopRequested()) {
-        const deadline = limits.deadline(started_ms, last_answer_ms);
+        const deadline = limits.deadline(started_ms, last_handled_ms);
         if (deadline) |at| if (clock.nowMs() >= at) return limits.sayFired(ctx.io, started_ms, clock.nowMs());
         const next = lines.next(ctx.gpa, deadline) catch |err| switch (err) {
             error.MessageTooLong => {
@@ -387,7 +388,7 @@ pub fn serveLines(ctx: *Ctx, lines: *stdin_lines.Lines, limits: Limits, answerer
                 // JSON-RPC 2.0 says to answer with a null id in exactly that
                 // case.
                 try writeError(ctx.io, ctx.gpa, "null", -32600, "request exceeds the maximum message size");
-                last_answer_ms = clock.nowMs();
+                last_handled_ms = clock.nowMs();
                 continue;
             },
             else => return err,
@@ -399,7 +400,7 @@ pub fn serveLines(ctx: *Ctx, lines: *stdin_lines.Lines, limits: Limits, answerer
         };
         defer ctx.gpa.free(body);
         try answerer.answer(ctx, body);
-        last_answer_ms = clock.nowMs();
+        last_handled_ms = clock.nowMs();
     }
 }
 

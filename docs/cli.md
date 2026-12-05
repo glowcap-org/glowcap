@@ -239,7 +239,8 @@ prepares the product on first use. The configuration lives in
   directory, so an agent gets its own identity unless `GLOWCAP_STATE` points
   it somewhere else.
 - `--idle-ms` and `--max-session-ms` end the server between messages, so a
-  tool call in flight ends by its own deadline first.
+  tool call in flight ends by its own deadline first. Idle time counts from
+  the last message the server handled.
 - `listen` is an MCP tool in the `default` and `full` catalogs.
 - The tool schemas are generated from the CapTP command registry
   (`--repl` stays command-line only). `call`, `tell`, and `fetch` take named
