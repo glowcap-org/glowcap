@@ -326,7 +326,7 @@ or any process that registered its identity at a relay instead.
   `GLOWCAP_RENDEZVOUS` supplies one for a bare locator.
 - The route may be `ws` or `wss`. WSS trusts the platform's root certificates
   by default. For a private deployment, set `GLOWCAP_RELAY_CA_FILE` to a PEM
-  bundle of roots. The CLI reads it once at startup.
+  bundle of roots. The CLI reads it when a relay dial or listen starts.
 - `keyed-relay` carries cleartext CapTP frames and does not prove who
   answered. Use `noise-relay` to seal the path, which browsers accept too
   ([known limitations](boundaries.md#browser-reachability)).

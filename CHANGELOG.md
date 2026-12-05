@@ -105,6 +105,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- `glowcap help` and the CLI guide say `GLOWCAP_RELAY_CA_FILE` is read when a relay dial or listen starts, which is when the CLI reads it.
 - `glowcap install` refusals name the file or directory at fault and the next step, and an empty `HOME` without `--prefix` now says to pass `--prefix`. They used to print only an error name, or nothing.
 - The CLI's `greeter` and `echo` built-ins release each capability a call hands them. A listener no longer keeps every capability a partner sends them alive until the session ends.
 - `glowcap ocapn listen` refuses `--bind` with `--rendezvous`, and `--rendezvous-relay` without `--rendezvous`, instead of ignoring one of the flags.
