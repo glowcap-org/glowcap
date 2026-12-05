@@ -1,17 +1,18 @@
 ---
 type: living
-description: Measured allocation and traversal counts for Rooms host routes, projection and admission.
+description: Measured costs for Rooms host routes, browser loading and projection, live followers and work admission.
 sources:
   - resource: /bench/host_locator_bench.zig
   - resource: /apps/rooms/tools/projection_bench.ts
+  - resource: /apps/rooms/test/browser_bundle_test.ts
   - resource: /apps/rooms/rust/
 ---
 
 # Rooms session cost measurements
 
-Measured on 2026-10-09, using the pinned
-development container. Most tables are allocation and traversal counts, not network latency or
-user-visible response time. The work admission section reports timings.
+Measurements use the pinned development container. The December 4, 2026 measurements
+used Linux AArch64.
+The host route and membership measurements date to October 9, 2026.
 
 ## Host route ownership
 
@@ -46,13 +47,19 @@ changes run through that same scenario.
 
 `zig build bench-rooms-projection` counts visits through the production UI
 projection. Each conversation displays 64 lines and retains custody of 32.
-The benchmark also checks exact held and unheld display state.
+The December 4 run matched the “after” counts in the table and verified
+which displayed lines the session held.
 
 | Conversations | Conversation visits before → after | Line ID reads before → after |
 | ---: | ---: | ---: |
 | 16 | 288 → 16 | 24,832 → 512 |
 | 64 | 4,224 → 64 | 99,328 → 2,048 |
 | 256 | 66,048 → 256 | 397,312 → 8,192 |
+
+With custody unchanged, the pass wrote no conversation histories at any of the
+three sizes. With custody reversed on every displayed line, it wrote 16, 64
+and 256 histories respectively, one per conversation. Visits and ID reads were
+the same in both cases.
 
 One temporary map borrows presented conversations through the projection pass.
 One scalar set indexes each conversation's held line IDs. Archive-share state
@@ -66,32 +73,66 @@ event. Production browser journeys exercise both line routes and other authority
 handles. Outgoing reference collection returns its final vector directly. This is a
 simpler ownership expression and saves no allocation.
 
+## Browser download sizes
+
+The configured Vite build at `46f896695` (Git tree `d97ddf0d2`) produced
+generation `source-a4a5b172131c`.
+Boot includes `page.js` and its static JavaScript imports. Returning adds the
+established session shell and counts shared imports once. The page fetches its
+Rust application Wasm separately. HTML, styles, fonts and deferred JavaScript
+are outside these totals.
+
+| Responses | Identity bytes served | Bytes served with gzip accepted |
+| --- | ---: | ---: |
+| Boot JavaScript | 708,414 | 225,135 |
+| Returning JavaScript, including boot | 1,061,137 | 345,852 |
+| Application Wasm | 11,475,445 | 2,983,788 |
+
+These are sums of HTTP `Content-Length` from a local `rooms-web --prepared` with
+default browser admission. To repeat, build with `zig build -Doptimize=ReleaseFast rooms-web-prepare`,
+serve `zig-out/rooms-web/current`, and request each file in the graph with
+`HEAD` and `Accept-Encoding: identity` or `gzip`. The served `page.js`
+includes the name of the Wasm file and the browser admission settings.
+
+The bundle budget test walks the same static imports. It compresses each prepared
+chunk with Deno before the server adds its page settings. This measured
+226,902 gzip bytes for boot and 348,474 for returning with Vite. The Deno
+bundle measured 234,158 and 360,799 respectively.
+[Bundle budget test](../../apps/rooms/test/browser_bundle_test.ts)
+
 ## Live follower views
 
-Measured on 2026-12-03 in the pinned development container. The
-`live_fanout` example opens one whole terminal follow with 64 KiB of output.
-It applies 48 resize revisions and reads each revision once per view through
-`Following::view`. Both builds returned the same byte counts.
+At `cd0969895`, the `live_fanout` example opens one whole terminal follow
+with 65,504 bytes of output. It applies 48 resize revisions and reads each revision through
+`Following::view` once per view. Each read returns 87,493 state bytes in its
+own vector.
 
-| Views | Reply bytes across the run | Uncached instructions | Shared encoding instructions |
-| ---: | ---: | ---: | ---: |
-| 1 | 4,199,664 | 94,092,909 | 94,090,970 |
-| 8 | 33,597,312 | 715,851,376 | 98,545,372 |
-| 32 | 134,389,248 | 2,847,593,661 | 111,844,846 |
+| Views | Total state bytes returned | Uncached instructions | Shared encoding instructions | Shared cache bytes after final read |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,199,664 | 94,090,627 | 94,088,563 | 0 |
+| 8 | 33,597,312 | 715,849,094 | 98,542,965 | 174,978 |
+| 32 | 134,389,248 | 2,847,591,392 | 111,842,439 | 174,978 |
 
-Callgrind includes the same setup in both builds. For the comparison, the
-uncached build returned `held.reading.copy().state()` directly from
-`Following::encode_view`. At 32 views, the shared encoding skips 96% of
-executed instructions. The one-view path still encodes into the response
-vector. These measurements count local instructions and reply bytes.
+Callgrind 3.24.0 counted the entire process, including setup, in both Cargo
+release builds with rustc 1.100.1. The uncached control changed only
+`Following::encode_view` to return `held.reading.copy().state()`. Sharing the
+encoding cut instructions by 96.1% at 32 views. With one view the response
+takes the freshly encoded vector directly.
 
-Build the example with the development wrapper, then run the binary under
-Callgrind with view counts of 1, 8 and 32.
+For retained capacity, a separate debug build stopped at the example's final
+print after all response vectors had dropped. `Following::encoded_bytes` counts
+the allocated capacity of cached vectors, including their spare capacity.
+The terminal state itself and the rest of the follower table own additional
+memory.
+
+Run the example in the development container.
 
 ```sh
 cargo build --locked --manifest-path apps/rooms/rust/Cargo.toml --release \
   -p rooms-application --example live_fanout
-valgrind --tool=callgrind /path/to/live_fanout 32 48
+for views in 1 8 32; do
+  valgrind --tool=callgrind apps/rooms/rust/target/release/examples/live_fanout "$views" 48
+done
 ```
 
 ## Reproduce
