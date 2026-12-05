@@ -98,7 +98,23 @@ try {
 				const card = ((await tab.innerText("dialog.modal").catch(() => "")) ?? "").replace(/\s+/g, " ");
 				fail(`${when}: the room drew a manager capability it could not use: ${card.slice(0, 320)}`);
 			});
+		// The notice stays the same element as the card closes under it, so it
+		// keeps its time and does not enter again.
+		await tab.evaluate(() => {
+			const slot = document.querySelector('dialog.modal[open] #toasts .toast[data-kind="success"]')?.closest(
+				".toast-slot",
+			);
+			if (slot != null) Reflect.set(slot, "proofMark", true);
+		});
 		await tab.click("#convcardClose");
+		await tab.waitForFunction(() => document.getElementById("toasts")?.closest("dialog") == null, undefined, {
+			timeout: 10_000,
+		}).catch(() => fail(`${when}: the notices stayed in the closed card`));
+		const kept = await tab.evaluate(() => {
+			const slot = document.querySelector('#toasts .toast[data-kind="success"]')?.closest(".toast-slot");
+			return slot != null && Reflect.get(slot, "proofMark") === true;
+		});
+		if (!kept) fail(`${when}: the notice was drawn again as the card closed, so it started over`);
 	};
 
 	// Calibration. This page just minted this manager, so the act must carry. A
