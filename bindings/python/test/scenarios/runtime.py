@@ -192,6 +192,26 @@ async def _cancelled_connector_dependency_settles_its_dial(cancel_worker: bool =
         await host.close()
 
 
+async def _closing_host_finishes_after_its_dial_is_cancelled() -> None:
+    """Host close cancels the one pending dial. The cancel acknowledgement is
+    the last close-relevant event, so the close completes with no verb after it."""
+    host = Host()
+    locator = Locator(TRANSPORT_TCP, "127.0.0.1:9012", {})
+    started = asyncio.Event()
+
+    async def connect(_host, _locator, _budget, _introducer, _attempt):
+        started.set()
+        await asyncio.Event().wait()
+
+    host.install_connectors((Connector((TRANSPORT_TCP,), connect),))
+    fetch = asyncio.create_task(host.fetch_at(locator, "svc"))
+    await started.wait()
+    async with asyncio.timeout(4):
+        await host.close(pending=PendingWork.CANCEL)
+    assert host.released
+    assert isinstance(next(iter(await asyncio.gather(fetch, return_exceptions=True))), BaseException)
+
+
 async def _unrenderable_connector_failure_settles_its_dial() -> None:
     from glowcap import _dial as dial_module
 
