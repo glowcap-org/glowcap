@@ -459,8 +459,14 @@ impl Plug for Pi {
 				let updates = records::cut(&key, failed, &under_way);
 				Some(Out::events(updates.into_iter().map(Event::Update)))
 			}
-			Record::MessageStart | Record::MessageEnd => {
-				// No steer is skipped: classify bounds its text to 8 KiB and 8 files, under 128 KiB JSON-escaped twice.
+			Record::MessageStart => {
+				// Never a steer: classify bounds a steer's text to 8 KiB and 8
+				// files, under 128 KiB JSON-escaped twice.
+				self.ended_message();
+				self.steers.skipped_start();
+				Some(Out::default())
+			}
+			Record::MessageEnd => {
 				self.ended_message();
 				Some(Out::default())
 			}
