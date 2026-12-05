@@ -7,14 +7,16 @@
 //! root, where a condition around the wiring may select it per build option, as
 //! the test layers do.
 //!
-//! A file declares a test when it holds a top-level `test` declaration whose
-//! body is more than wiring, so a block that only wires other files is not a
-//! test of its own. Any other statement, including a discard of a call's
-//! result, makes the block a test. A wiring statement is `_ = @import("path.zig");`, or
-//! `_ = name;` for a top-level `const name = @import("path.zig")` of the same
-//! file. The condition of an `if` is not evaluated. A discard in a loop, a
-//! `switch` prong, an inner block, a function, or a container wires nothing,
-//! and neither does an import by module name.
+//! A file declares a test when it holds a `test` declaration at any depth,
+//! inside a container or a struct a function returns. Whether a generic
+//! container is ever instantiated is the file's own business and outside this
+//! rule. A top-level block whose body is only wiring is not a test of its own,
+//! and any other statement, including a discard of a call's result, makes it
+//! one. A wiring statement is `_ = @import("path.zig");`, or `_ = name;` for a
+//! top-level `const name = @import("path.zig")` of the same file. The condition
+//! of an `if` is not evaluated. A discard in a loop, a `switch` prong, an inner
+//! block, a function, or a container wires nothing, and neither does an import
+//! by module name.
 //!
 //! The checks' own modules under `tools/check/source_check/` run through the
 //! `inline for` over `checks` in `tools/check/source_check.zig`, which this rule
@@ -132,16 +134,26 @@ fn parse(arena: std.mem.Allocator, source: [:0]const u8) !?Ast {
     return if (tree.errors.len == 0) tree else null;
 }
 
-/// A cheap filter before parsing: a top-level `test` starts a line.
+/// A cheap filter before parsing: a `test` at any depth starts a line after
+/// its indentation. It may admit a file with none, never miss one with a test.
 fn opensTestAtLineStart(source: []const u8) bool {
-    return std.mem.startsWith(u8, source, "test") or std.mem.find(u8, source, "\ntest") != null;
+    var lines = std.mem.splitScalar(u8, source, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), "test")) return true;
+    }
+    return false;
 }
 
-/// True when `tree` holds a top-level `test` declaration whose body does more
-/// than wire an import.
+/// True when `tree` holds a `test` declaration at any depth. A top-level one
+/// whose body only wires imports is not a test of its own, and a nested one
+/// always is.
 fn declaresTest(tree: *const Ast) bool {
-    for (tree.rootDecls()) |decl| {
+    const top_level = tree.rootDecls();
+    var index: u32 = 0;
+    while (index < tree.nodes.len) : (index += 1) {
+        const decl: Ast.Node.Index = @fromBackingInt(@intCast(index));
         if (tree.nodeTag(decl) != .test_decl) continue;
+        if (std.mem.findScalar(Ast.Node.Index, top_level, decl) == null) return true;
         var buffer: [2]Ast.Node.Index = undefined;
         const statements = tree.blockStatements(&buffer, tree.nodeData(decl).opt_token_and_node[1]) orelse return true;
         for (statements) |statement| if (wiredPath(tree, statement) == null) return true;
@@ -341,6 +353,16 @@ test "a test that discards a call's result is a test, and an import discard is n
         .{ "c/field.zig", "test {\n    _ = @import(\"a.zig\").Sub;\n}\n" },
         .{ "c/wiring.zig", "const a = @import(\"a.zig\");\ntest {\n    _ = a;\n    _ = @import(\"b.zig\");\n}\n" },
     }, &.{}, &.{ "c/call.zig", "c/field.zig", "c/value.zig" });
+}
+
+test "a test inside a function-returned struct is held to a root" {
+    const generic = "fn Tests(comptime B: type) type {\n    return struct {\n        test \"t\" {\n            try @import(\"std\").testing.expect(B == u8);\n        }\n    };\n}\n";
+    try expectDark(&.{
+        .{ "g/root.zig", "test {\n    _ = @import(\"reached.zig\");\n}\n" },
+        .{ "g/reached.zig", generic },
+        .{ "g/dark.zig", generic },
+        .{ "g/wiring.zig", "const S = struct {\n    test {\n        _ = @import(\"x.zig\");\n    }\n};\n" },
+    }, &.{"g/root.zig"}, &.{ "g/dark.zig", "g/wiring.zig" });
 }
 
 test "the remedy names only roots that can import the file, or none" {
