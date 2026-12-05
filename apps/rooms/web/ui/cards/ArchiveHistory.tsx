@@ -325,6 +325,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 		offers: members,
 		value: peer,
 		sigil: "@",
+		held: working,
 		onTake: (name) => {
 			setPeer(name);
 			peerField.current?.focus();
