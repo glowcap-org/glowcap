@@ -232,3 +232,32 @@ test "a wait inside a turn spins and refreshes the open turn clock" {
 test "a wait inside a turn with no budget keeps the turn open on a fresh reading" {
     try waitInsideTurn(0);
 }
+
+/// One probe pass on a runtime with an open turn, returning how many clock
+/// readings it took. Each reading moves the stepped clock one millisecond.
+fn probePassReadings(arm_retry: bool) !struct { readings: i64, turn_moved: bool } {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    var clock = SteppedClock.init(threaded.io(), 0, std.time.ns_per_ms);
+    var runtime = try driver.HostRuntime.init(std.testing.allocator, clock.io(), .{}, .ephemeral, opts);
+    defer runtime.deinit();
+
+    runtime.readTurnClock();
+    const seed = runtime.turn_ms.?;
+    if (arm_retry) runtime.core.memory_retry_due_ms = seed + 1_000;
+    const before = clock.peekMs();
+    try driver.HostRuntime.testing.progressProbeWork(&runtime, .turn);
+    return .{ .readings = clock.peekMs() - before, .turn_moved = runtime.turn_ms.? != seed };
+}
+
+test "a probe pass with no deadline armed keeps the turn's reading" {
+    const pass = try probePassReadings(false);
+    try std.testing.expectEqual(@as(i64, 0), pass.readings);
+    try std.testing.expect(!pass.turn_moved);
+}
+
+test "a probe pass with a retry armed takes a fresh reading" {
+    const pass = try probePassReadings(true);
+    try std.testing.expect(pass.readings > 0);
+    try std.testing.expect(pass.turn_moved);
+}

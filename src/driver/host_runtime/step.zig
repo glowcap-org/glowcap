@@ -191,6 +191,10 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
 
 /// Deliver work that became due during a blocking turn before the probe can
 /// return its own timeout. A new memory refusal keeps its own retry turn.
+/// With no deadline armed after the attempt, the pass returns on the turn's
+/// existing reading, so a probe deadline that passes during the attempt is
+/// seen at the next wait, which the kernel ends at once at that absolute
+/// deadline.
 pub fn progressProbeWork(self: *HostRuntime, intent: actions.FlushIntent) !void {
     while (self.terminal_failure == null) {
         try progressDueCloses(self);
@@ -200,6 +204,7 @@ pub fn progressProbeWork(self: *HostRuntime, intent: actions.FlushIntent) !void 
         const memory_retry = self.core.memory_retry_due_ms;
         const resident_retry = self.resident_retry_due_ms;
         _ = try Internal.attempt(self, .operational, intent);
+        if (!passDeadlineArmed(self)) return;
         self.readTurnClock();
         const open_deadline = if (self.pending_opens.items.len != 0) blk: {
             const next = try opens.sweepPendingOpens(self, true);
@@ -219,6 +224,20 @@ pub fn progressProbeWork(self: *HostRuntime, intent: actions.FlushIntent) !void 
         if (crossedRetry(resident_retry, self.resident_retry_due_ms, attempt_ms, now)) continue;
         return;
     }
+}
+
+/// Whether any deadline the checks above evaluate is armed: a carrier close,
+/// a pending open or listener, a Host or session close, or a memory or
+/// resident retry. The open and listener checks read due times their sweeps
+/// return after a fresh reading, so this lists armed state beside the checks
+/// rather than sharing one list with them.
+fn passDeadlineArmed(self: *const HostRuntime) bool {
+    return self.nearest_carrier_close_ms != null or
+        self.pending_opens.items.len != 0 or
+        self.pending_listeners.items.len != 0 or
+        self.core.nearestCloseDeadline() != null or
+        self.core.memory_retry_due_ms != null or
+        self.resident_retry_due_ms != null;
 }
 
 fn progressCloses(self: *HostRuntime) !void {
