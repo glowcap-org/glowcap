@@ -73,6 +73,7 @@ class ReportTest(unittest.TestCase):
             ("source", "Source checks"),
             ("rooms-process", "Rooms process checks"),
             ("site-content", "Site content checks"),
+            ("focused", "Focused checks"),
         ):
             with self.subTest(scope=scope):
                 needs = {
@@ -100,7 +101,15 @@ class ReportTest(unittest.TestCase):
                 self.assertIn(f"| linux | {status} |", summary)
 
     def test_malformed_optional_details_cannot_invalidate_a_pass(self):
-        for job in ({"conclusion": "failure"}, {"started_at": "invalid date", "completed_at": "invalid date"}):
+        invalid_time = {
+            "name": "finished build",
+            "html_url": "https://github.com/owner/project/actions/runs/123/job/456",
+            "conclusion": "success",
+            "runner_id": 42,
+            "started_at": "invalid date",
+            "completed_at": "invalid date",
+        }
+        for job in ({"conclusion": "failure"}, invalid_time):
             with self.subTest(job=job):
                 result, summary, _ = report_run(PASS, jobs=[job])
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -114,6 +123,8 @@ class ReportTest(unittest.TestCase):
                 "name": "linux (runtime) / test (runtime)",
                 "conclusion": "failure",
                 "html_url": job_url,
+                "runner_id": 42,
+                "created_at": "2026-10-30T11:55:00Z",
                 "started_at": "2026-10-30T12:00:00Z",
                 "completed_at": "2026-10-30T12:02:00Z",
             },
@@ -123,6 +134,42 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("[linux (runtime) / test (runtime)](" + job_url + "): failure", summary)
         self.assertIn(" | 120 |", summary)
+        self.assertIn("Completed jobs used 2.0 runner-minutes in total.", summary)
+        self.assertIn("Observed queues totaled 5.0 minutes from job creation to runner start.", summary)
+        self.assertIn("Jobs with measured runner time spanned 7.0 minutes in this attempt.", summary)
         self.assertEqual(
             call, ["api", "--paginate", "--slurp", "repos/owner/project/actions/runs/123/attempts/2/jobs?per_page=100"]
         )
+
+    def test_unassigned_cancellation_and_bad_timestamps_leave_the_verdict_and_valid_data(self):
+        jobs = [
+            None,
+            {
+                "name": "unassigned build",
+                "html_url": "https://github.com/owner/project/actions/runs/123/job/456",
+                "conclusion": "cancelled",
+                "runner_id": 0,
+                "created_at": "2026-12-04T16:37:09Z",
+                "started_at": "2026-12-04T16:37:09Z",
+                "completed_at": "2026-12-04T17:23:09Z",
+            },
+            {
+                "name": "assigned build",
+                "html_url": "https://github.com/owner/project/actions/runs/123/job/457",
+                "conclusion": "success",
+                "runner_id": 42,
+                "created_at": 42,
+                "started_at": "2026-12-04T16:41:00Z",
+                "completed_at": "2026-12-04T16:43:00Z",
+            },
+        ]
+        result, summary, _ = report_run(PASS, jobs=jobs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Full validation passed", summary)
+        self.assertIn(
+            "[unassigned build](https://github.com/owner/project/actions/runs/123/job/456): cancelled", summary
+        )
+        self.assertIn("Jobs cancelled before runner assignment totaled 1.", summary)
+        self.assertIn("Job details unavailable for malformed records.", summary)
+        self.assertIn("Completed jobs used 2.0 runner-minutes in total.", summary)
+        self.assertIn("| [assigned build](https://github.com/owner/project/actions/runs/123/job/457) | 120 |", summary)

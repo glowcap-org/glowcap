@@ -58,10 +58,9 @@ def long(command):
     return ("long", command)
 
 
-# Every `zig build` proof below shares the Rooms browser application and the
-# Loam browser consumer, cargo and Wasm builds.
-BROWSER_BUILDS = (
-    build("zig build loam-browser-build rooms-web-build"),
+# The Rooms browser phases share the application and its process peers.
+ROOMS_BROWSER_BUILDS = (
+    build("zig build rooms-web-build"),
     build("zig build rooms-archive-build rooms-session-build iroh-abi"),
 )
 SITE_CHECK_STEPS = "site-render-check site-tabs-check"
@@ -218,7 +217,8 @@ GROUPS = (
         shards=1,
         phases={
             "browser": [
-                *BROWSER_BUILDS,
+                *ROOMS_BROWSER_BUILDS,
+                build("zig build loam-browser-build"),
                 gate("zig build loam-browser-test"),
                 gate("zig build rooms-rust-browser-test"),
                 gate("zig build ocapnviz-live-browser"),
@@ -229,7 +229,7 @@ GROUPS = (
                 gate(f"zig build {SITE_CHECK_STEPS}"),
             ],
             "browser-journeys": [
-                *BROWSER_BUILDS,
+                *ROOMS_BROWSER_BUILDS,
                 gate("zig build rooms-browser-test"),
                 gate("zig build rooms-managed-rooms-browser-test"),
                 gate("zig build rooms-managed-sharing-browser-test"),
@@ -245,7 +245,7 @@ GROUPS = (
             # shard's headroom warning fires, add a shard here.
             **{
                 f"browser-proofs-{shard}": [
-                    *BROWSER_BUILDS,
+                    *ROOMS_BROWSER_BUILDS,
                     gate(f"zig build rooms-web-proofs -Drooms-web-proof-shard={shard}/4"),
                 ]
                 for shard in (1, 2, 3, 4)

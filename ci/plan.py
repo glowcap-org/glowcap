@@ -15,48 +15,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from groups import FOCUSED_PHASES, GROUP_NAMES, GROUPS, NIGHTLY
+from inputs import DOMAINS, PHASE_GROUP, ROOMS_PROCESS, SITE_CONTENT, SOURCE, UNCLASSIFIED, changed_domains
 
 FULL = "full"
 DEVELOPMENT = "development"
 DRAFT = "draft"
-SOURCE = "source"
-ROOMS_PROCESS = "rooms-process"
-SITE_CONTENT = "site-content"
-SOURCE_PHASES = {"source": ("source",)}
-FOCUSED = {
-    DRAFT: SOURCE_PHASES,
-    SOURCE: SOURCE_PHASES,
-    ROOMS_PROCESS: SOURCE_PHASES | {"runtime": (ROOMS_PROCESS,)},
-    SITE_CONTENT: SOURCE_PHASES | {"browser": (SITE_CONTENT,)},
-}
-LINUX_ONLY = frozenset(FOCUSED)
-PROSE_FILES = {"AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "README.md"}
-PROSE_DIRECTORIES = (".agents/", "bench/", "docs/")
-# The Rooms bot's tests read the guide to check rights and stored failure names.
-ROOMS_BOT_GUIDE = "docs/rooms/bot.md"
-ROOMS_PROCESS_TESTS = ("apps/rooms/rust/product/tests/bot_process", "apps/rooms/rust/product/tests/session_process")
+FOCUSED = "focused"
+LINUX_ONLY = frozenset((DRAFT, SOURCE, ROOMS_PROCESS, SITE_CONTENT, FOCUSED))
+BASELINE = {"source", "core", "runtime", "tls", "shipped"}
 
 
-def is_prose(path):
-    return path != ROOMS_BOT_GUIDE and (
-        path in PROSE_FILES or (path.startswith(PROSE_DIRECTORIES) and path.endswith(".md"))
-    )
-
-
-def is_rooms_process_input(path):
-    return path == ROOMS_BOT_GUIDE or any(
-        path == stem + ".rs" or path.startswith(stem + "/") for stem in ROOMS_PROCESS_TESTS
-    )
-
-
-def is_site_content(path):
-    return path.startswith("site/content/") and path.endswith(".smd")
-
-
-def select(event_name, ref, event, paths):
-    """Return group names and the validation scope that owns their result.
-
-    Bounded mutation fuzzing runs only in full validation."""
+def coverage(event_name, ref, event, paths):
+    """Return the broad groups, focused phase IDs, and validation scope."""
     pull = event.get("pull_request", {})
     base = pull.get("base", {}).get("ref")
     # Dev supplies the exact commit's promotion evidence, which main reuses
@@ -68,41 +38,31 @@ def select(event_name, ref, event, paths):
         or base == "main"
         or paths is None
     ):
-        return list(GROUP_NAMES), FULL
-    if event_name == "pull_request":
-        # Drafts get source feedback while ready PRs get the product runners.
+        return GROUP_NAMES, (), FULL
+    if event_name == "pull_request" and pull.get("draft") is True and base:
         # Ready for review drives an independent validation run.
-        if pull.get("draft") is True and base:
-            return list(FOCUSED[DRAFT]), DRAFT
-        changed = [path for path in paths if not is_prose(path)]
-        if not changed:
-            return list(FOCUSED[SOURCE]), SOURCE
-        if all(is_rooms_process_input(path) for path in changed):
-            return list(FOCUSED[ROOMS_PROCESS]), ROOMS_PROCESS
-        if all(is_site_content(path) for path in changed):
-            return list(FOCUSED[SITE_CONTENT]), SITE_CONTENT
-    selected = {"source", "core", "runtime", "tls", "shipped"}
-    for path in paths:
-        if is_site_content(path):
-            selected.add("browser")
-        if path.endswith((".md", ".smd")):
-            continue
-        if path.endswith("/fuzz_test.zig"):
-            return list(GROUP_NAMES), FULL
-        if path.startswith(("src/loam/", "test/loam/")):
-            selected.add("browser")
-        elif path.startswith(("bindings/python/", "bindings/racket/")):
-            selected.update(("bindings", "interop", "transports"))
-        elif path.startswith("conformance/"):
-            selected.update(("interop", "transports"))
-        elif path.startswith(("src/", "test/", "apps/", "bindings/")):
-            selected.update(GROUP_NAMES)
-        else:
-            # Build graph, CI, dependencies, and unclassified paths reach
-            # everything, the fuzz search included.
-            return list(GROUP_NAMES), FULL
-    ordered = [name for name in GROUP_NAMES if name in selected and name != "fuzz"]
-    return ordered, DEVELOPMENT
+        return (), (SOURCE,), DRAFT
+
+    inputs = changed_domains(paths)
+    if UNCLASSIFIED in inputs:
+        return GROUP_NAMES, (), FULL
+    domains = [domain for domain in DOMAINS if domain.name in inputs and domain.name != SOURCE]
+    selected_phases = tuple(dict.fromkeys(phase for domain in domains for phase in domain.phases))
+    if event_name == "pull_request" and all(domain.phases for domain in domains):
+        scope = next(iter(selected_phases), SOURCE)
+        if len(selected_phases) > 1 or scope not in LINUX_ONLY:
+            scope = FOCUSED
+        return (), (SOURCE, *selected_phases), scope
+
+    selected = BASELINE | {name for domain in domains for name in domain.groups}
+    selected.update(PHASE_GROUP[name] for name in selected_phases)
+    return tuple(name for name in GROUP_NAMES if name in selected and name != "fuzz"), (), DEVELOPMENT
+
+
+def select(event_name, ref, event, paths):
+    """Return the group names and validation scope from the plan."""
+    broad, focused, scope = coverage(event_name, ref, event, paths)
+    return list(broad) + list(dict.fromkeys(PHASE_GROUP[name] for name in focused)), scope
 
 
 def phases(group, event_name, paths):
@@ -120,10 +80,12 @@ def phases(group, event_name, paths):
 
 def plan(event_name, ref, event, paths):
     """Return check.yml's matrix rows and validation scope."""
-    selected, scope = select(event_name, ref, event, paths)
-    if scope in LINUX_ONLY:
-        focused = [{"name": name, "phases": list(names), "shards": []} for name, names in FOCUSED[scope].items()]
-        return focused, scope
+    selected, focused, scope = coverage(event_name, ref, event, paths)
+    if focused:
+        by_group: dict[str, list[str]] = {}
+        for name in focused:
+            by_group.setdefault(PHASE_GROUP[name], []).append(name)
+        return [{"name": name, "phases": names, "shards": []} for name, names in by_group.items()], scope
     groups = [
         {"name": group.name, "phases": phases(group, event_name, paths), "shards": list(range(1, group.shards + 1))}
         for group in GROUPS
@@ -132,7 +94,7 @@ def plan(event_name, ref, event, paths):
     return groups, scope
 
 
-def changed_paths(event, cwd):
+def changed_paths(event, cwd, *, head="HEAD"):
     # A follow-up cancels the prior PR run, so it must cover the whole PR.
     if "pull_request" in event:
         base = event["pull_request"].get("base", {}).get("sha", "")
@@ -142,7 +104,7 @@ def changed_paths(event, cwd):
         return None
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"],
+            ["git", "diff", "--name-only", "--no-renames", "-z", base, head, "--"],
             cwd=cwd,
             capture_output=True,
             check=True,
@@ -158,11 +120,14 @@ def changed_paths(event, cwd):
 def main():
     root = Path(__file__).resolve().parents[1]
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    groups, scope = plan(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], event, changed_paths(event, root))
+    paths = changed_paths(event, root)
+    groups, scope = plan(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], event, paths)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write(f"groups={json.dumps(groups)}\nscope={scope}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         summary.write(f"Validation: **{scope}**\n\n")
+        if paths:
+            summary.write(f"Changed inputs: {', '.join(sorted(changed_domains(paths)))}\n\n")
         summary.write("| Group | Build jobs | Test phases |\n| --- | ---: | --- |\n")
         for group in groups:
             summary.write(f"| {group['name']} | {len(group['shards'])} | {', '.join(group['phases'])} |\n")

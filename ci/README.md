@@ -57,6 +57,12 @@ current pull request validation. Phase evidence is named by attempt.
 | Shared protocol, runtime, C ABI, Rust, TypeScript, or applications | All development groups |
 | Build, CI, fuzz tests, or unclassified files | Full validation |
 
+The [input graph](inputs.py) links changed paths to their consumers. Changes
+confined to the Rooms and site inputs run both focused phases. Broad changes
+run the owning groups, and an unclassified input requires full validation.
+A guide read by the install or version tests also selects infrastructure.
+The plan summary shows the matched input domains.
+
 The development baseline covers source, core, runtime, TLS, and shipped
 checks. macOS runs for development and full validation. The source, Rooms
 process, and site content routes run on Linux. The Rooms bot tests read the
@@ -80,7 +86,10 @@ minutes. A failed job does not cancel
 its siblings, a failed build still hands its tests what it compiled, and a
 failed test does not stop its phase, so one run reports every failing test. A
 build that runs out of time ends its phase, because every later gate needs it.
-The aggregate requires the planned jobs to pass and links any failures.
+The aggregate requires the planned jobs to pass and links any failures. For
+jobs that acquired a runner, it reports completed runner-minutes, time from
+job creation to runner start, and elapsed span in the current attempt. It
+counts cancellations before runner assignment separately.
 
 The runtime job first runs `zig build runtime-toolchain-check`, which checks
 declarations and installed tools. Runtime and TLS each run on one test runner,
@@ -114,6 +123,42 @@ clone that fails waits and tries twice more.
 The Bend proofs run when their sources, build steps, devcontainer or CI
 wiring change, and on nightly and requested checks. The test guide gives the
 command. [Bend proofs](../test/README.md#bend-proofs)
+
+## Replaying browser priority
+
+Capture recent `dev` browser matrices with an authenticated GitHub CLI from
+this checkout, then replay the local JSON:
+
+```sh
+mkdir -p zig-out/scratch
+python3 ci/browser_history.py --limit 30 > zig-out/scratch/browser-history.json
+glowcap-dev python3 ci/replay.py zig-out/scratch/browser-history.json --slots 2
+```
+
+The export uses completed first attempts with a passing shared build and every
+browser test phase observed. Use the same phase definitions across a sample
+when estimating timing. Each run has its
+GitHub run ID (`id`), creation and last phase completion (`start` and `end`
+in ISO format with a timezone), and a `phases` object keyed by the six browser
+phase names. Each phase has `seconds` of runner time and a `result` of `pass`,
+`actionable`, or `unknown`. Mark a failure `actionable` when its logs or a fix
+establish the cause, and set `confirmed_at` to when that evidence became
+available. Use `unknown` for unclassified failures and timeouts.
+
+The replay compares phase inventory order with estimated failures per runner
+hour. It learns from runs that had already finished when the next run was
+created. It starts each matrix at one eligibility barrier and reports
+simulated time to the first actionable failure and to completion, plus total
+runner-seconds. `--slots` models capacity available to these test jobs. The
+replay leaves GitHub job order and check requirements alone.
+
+Each run may include `domains`, the input domain names shown by the planner.
+Add `--jev-cache zig-out/scratch/jev` to compare the historical order with
+cached Jev relevance scores. With `--jev-live` and `TYPESAFE_API_KEY`, cache
+misses send the fixed domain labels and phase descriptions to TypeSafe using
+`jev-1.14.0`. Scores break ties within the historical priority buckets. An
+unavailable answer uses the historical order. Keep reports on the same
+history and slot count so the three orders have identical proof coverage.
 
 ## Files
 
