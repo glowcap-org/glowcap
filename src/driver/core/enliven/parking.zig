@@ -5,6 +5,7 @@ const enliven = @import("../enliven.zig");
 const host = @import("../host.zig");
 const action = @import("../host/action.zig");
 const pump = @import("../host/pump.zig");
+const sparse_index = @import("../sparse_index.zig");
 
 const Ticket = engine.Node.PendingId;
 const Queue = struct { head: Ticket, tail: Ticket };
@@ -63,6 +64,8 @@ pub fn removeGroup(self: *host.Host, ticket: Ticket) void {
             queue.head = next;
         } else {
             std.debug.assert(self.pending_enliven_sessions.remove(peer));
+            if (self.pending_enliven_sessions.count() == 0)
+                sparse_index.settleEmptied(&self.pending_enliven_sessions, self.allocator);
             if (self.sessions.get(peer)) |session| {
                 session.flow.enliven = .idle;
                 if (session.lifecyclePhase() == .finishing) pump.markDirty(self, peer);

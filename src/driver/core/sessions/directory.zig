@@ -14,6 +14,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const host_pump = @import("../host/pump.zig");
 const crossed_hellos = @import("../crossed_hellos.zig");
+const sparse_index = @import("../sparse_index.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -314,6 +315,8 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
         const dial_target = target(session.transport, session.role.dialed);
         const entry = self.dial_targets.heads.getEntry(dial_target) orelse return;
         const peer = session.peer_handle;
+        const predecessors = &self.dial_targets.predecessors;
+        const links_before = predecessors.count();
         const head = entry.value_ptr.*;
         if (head == peer) {
             if (self.dial_targets.predecessors.fetchRemove(peer)) |link| {
@@ -340,7 +343,7 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
                 break;
             }
         }
-        if (self.dial_targets.predecessors.count() == 0) self.dial_targets.predecessors.clearAndFree(self.allocator);
+        if (links_before != 0 and predecessors.count() == 0) sparse_index.settleEmptied(predecessors, self.allocator);
     }
 }
 

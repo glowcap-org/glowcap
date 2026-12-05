@@ -38,6 +38,7 @@ test "core host: opening dial: retiring either overlap preserves the other targe
         const survivor = if (retire_newest) first.session else second.session;
         try std.testing.expectEqual(survivor, client.dialedSessionFor(iroh, &server_key).?);
         try std.testing.expectEqual(@as(usize, 0), client.dial_targets.predecessors.count());
+        try std.testing.expect(client.dial_targets.predecessors.capacity() > 0);
     }
 }
 
@@ -312,6 +313,24 @@ test "core host: opening dial: releasing the first waiter preserves the remainin
         try std.testing.expectEqual(expected, action.failed.vow_id);
     }
     try std.testing.expect((try client.nextAction()) == null);
+}
+
+test "core host: opening dial: settled waiters keep their vow index warm only within its steady bound" {
+    var client = fixtures.newHost(std.testing.allocator, 0x7e);
+    defer client.deinit();
+    for ([_]usize{ 3, 300 }) |waiters| {
+        const first = try fixtures.stageDial(&client, harness.tcpSturdyref(address, "a"));
+        for (1..waiters) |_| _ = try client.enlivenSelectOrDial(harness.tcpSturdyref(address, "a"));
+        try std.testing.expectEqual(waiters, client.pending_enliven_vows.count());
+        try client.dialFailed(first.ticket, 0, .peer_unreachable, "gone");
+        while (try client.nextAction()) |_| {}
+        try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_vows.count());
+        // A few waiters leave one warm allocation. A burst returns its peak.
+        if (waiters == 3)
+            try std.testing.expect(client.pending_enliven_vows.capacity() > 0)
+        else
+            try std.testing.expectEqual(@as(u32, 0), client.pending_enliven_vows.capacity());
+    }
 }
 
 test "core host: opening dial: detached callers leave cancellation capacity for their routes" {

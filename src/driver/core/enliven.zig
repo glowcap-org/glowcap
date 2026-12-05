@@ -17,6 +17,7 @@ const host_mod = @import("host.zig");
 const host_action = @import("host/action.zig");
 const host_pump = @import("host/pump.zig");
 const session_directory = @import("sessions/directory.zig");
+const sparse_index = @import("sparse_index.zig");
 const vows_mod = @import("vows.zig");
 
 const Host = host_mod.Host;
@@ -320,7 +321,7 @@ fn removeParkedEnliven(host: *Host, id: u64, ticket: engine.Node.PendingId) ?Pen
 pub fn freeParkedEnliven(self: *Host, parked: PendingEnliven) void {
     if (parked.recipient == .action) {
         std.debug.assert(self.pending_enliven_vows.remove(parked.vow_id));
-        if (self.pending_enliven_vows.count() == 0) self.pending_enliven_vows.clearAndFree(self.allocator);
+        if (self.pending_enliven_vows.count() == 0) sparse_index.settleEmptied(&self.pending_enliven_vows, self.allocator);
     }
     self.pending_enliven_count -= 1;
     model.uri.freeSturdyref(self.allocator, parked.sturdyref);

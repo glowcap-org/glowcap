@@ -10,31 +10,41 @@ custody costs.
   - `enliven/group.zig` reserves one group, member, vow and answer-release
     carrier before admission. Followers keep their member and vow and retire the
     unused group reservation.
-  - One Host-wide pending index adds no session storage, and the Host footprint
-    test in `test/driver/core_host/admission_test.zig` pins its bytes.
   - The group owns the sole wire listener and GC carrier through the last
     observer or public pipeline handle. Each result owns its own retain. A
     temporary capability retain protects shared projection through the callback
     turn.
-  - `HostRuntime.enliven` consumes the owned result directly, removing its
-    cache-completion parking state. A parked row carries one recipient union,
-    and its locator bytes retain their existing Host owner.
-  - `pending_enliven_sessions` indexes adopted ticket groups by session.
-    The map grows only when a session first acquires parked rows. Its
-    packed flow state wakes the work on outbound drain without a per-frame
-    map probe or growth in the session shell.
-  - `Host.pending_enliven_vows` holds one index seat per public waiter until
-    it moves to a session or retires. Releasing an unknown vow costs one
-    index probe. Owned observations carry their ticket inline, and backing
-    storage retires with the last public waiter.
+  - `HostRuntime.enliven` consumes the owned result directly. A parked row
+    carries one recipient union and owns its sturdyref copy until the row
+    retires.
   - Cancellation releases observation storage without copying a result or
     allocating a GC carrier.
 
+- **Parked select-or-dial waiters**: `PendingEnlivenGroup`. One row per issued
+  dial ticket in `Host.pending_enlivens` holds the first waiter inline, later
+  waiters in one list, a cursor past the waiters already served, the selected
+  session, and a link to that session's next ticket. Admission reserves every
+  seat before the Node commits the dial.
+  - `pending_enliven_sessions` holds one head and tail ticket per session with
+    adopted waiters, so an outbound drain wakes its own waiters without a
+    Host-wide scan. The session's packed flow state carries the wake without a
+    per-frame map probe or growth in the session shell. `parking.advance`
+    serves the queue in adoption order until the outbound waterline refuses one.
+  - `Host.pending_enliven_vows` maps each public waiter's vow to its ticket
+    until the waiter reaches a session or retires, so releasing an unknown vow
+    costs one index probe. Owned observations carry their ticket inline.
+  - Both indexes are Host-wide and sparse, adding no session storage. The Host
+    footprint test in `test/driver/core_host/admission_test.zig` pins their
+    headers. When its last row leaves, an index keeps backing within
+    `sparse_index.steady_index_bytes` and frees a burst's peak. Host close
+    keeps the session index's backing until `deinit`.
+
 - **Simultaneous dials to one target**: `sessions.mint` reserves one sparse link
   between the newer dial and its predecessor. `Host.dial_targets` adds one map
-  header per Host and no link to a unique session. It frees the links' backing
-  after the last overlap ends. `CrossedHellos.registerOutbound` retains the
-  compared session's handle until its handshake leaves the tiebreak.
+  header per Host and no link to a unique session. When the last overlap ends,
+  the links' backing follows the same `sparse_index.steady_index_bytes` bound.
+  `CrossedHellos.registerOutbound` retains the compared session's handle until
+  its handshake leaves the tiebreak.
 
 - **Selected TypeScript reply tracking**: [withGc](../../../../bindings/ts/runtime/promise.ts)
   selects the existing Host vow row before observation: one lookup, no payload
