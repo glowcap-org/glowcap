@@ -18,7 +18,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // have painted what this reads. Blocking it is what makes the assertion about
 // the guess instead of about the application agreeing with itself later.
 //
-//   deno run -A apps/rooms/test/web/boot_theme_test.ts
+//   zig build rooms-web-boot-theme
 
 /// <reference lib="dom" />
 

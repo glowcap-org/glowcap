@@ -45,7 +45,7 @@ export async function run(managed: Runtime): Promise<void> {
 	}
 
 	// The in-process transport is its own composable module
-	// (`./transport/inproc.ts`, riding libglowcap_net_transport_inproc): the
+	// (`../../inproc/mod.ts`, riding libglowcap_net_transport_inproc): the
 	// socket-free sibling of TCP, two peers in one process wired by pipes. Bind a
 	// listener on a string designator, dial it, accept, and shuttle one whole
 	// frame, no kernel transport and no fd.
