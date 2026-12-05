@@ -176,8 +176,9 @@ The Rooms page loads earlier lines from the workspace's archive.
 **Limits.** One room keeps at most <!-- value rust/application/src/server/history.rs LINES_KEPT -->500<!-- /value --> lines. The whole server keeps at
 most <!-- value rust/application/src/server/history.rs LINES_KEPT_TOTAL -->4,096<!-- /value --> lines across
 <!-- value rust/application/src/server/history.rs ROOMS_KEPT -->256<!-- /value --> rooms. A room past its limit loses its oldest line. Past
-either server limit, the server drops the whole history of the least recently
-active room. On disk, kept history takes at most about 1.0 GiB.
+the room limit, the server drops the whole history of the least recently
+active room. Past only the line limit, it drops the whole history of the least
+recently active room that still holds a line. On disk, kept history takes at most about 1.0 GiB.
 
 **Where history is stored.** Kept lines live in one JSONL file per room
 under `history/`. A server with no state directory keeps them in memory.
