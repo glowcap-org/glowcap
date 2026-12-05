@@ -50,6 +50,15 @@ fn intent() -> workspace::Intent {
 	intent
 }
 
+/// What `Membership::retry` does to a worker: a status that is not ready
+/// becomes pending, then the retry is raised.
+fn membership_retry(ready: &watch::Sender<Option<Result<()>>>, retry: &watch::Sender<u64>) {
+	if !matches!(&*ready.borrow(), Some(Ok(()))) {
+		ready.send_replace(None);
+	}
+	retry.send_modify(|generation| *generation = generation.wrapping_add(1));
+}
+
 #[tokio::test]
 async fn unchanged_standing_and_admission_retries_preserve_selection_and_cancellation() {
 	rooms_testing::local_set::run(inspect()).await;
@@ -276,36 +285,44 @@ async fn inspect() {
 		"the owner dropped the conversation"
 	);
 	*current_intent.borrow_mut() = self::intent();
-	// The status the caller published stands while it reads again: the refused
-	// read shows meanwhile, and the retry puts the caller's own back.
-	worker
-		.ready
-		.send_replace(Some(Err(crate::Error::busy("the caller's own status"))));
-	refusing.set(true);
-	let published = worker.ready.subscribe();
-	{
-		let holding = worker.selection_holds();
-		tokio::pin!(holding);
+	// A worker that was ready is ready again at the retry. One that was pending
+	// or failed stays pending, as `Membership::retry` left it.
+	for (earlier, ready_again) in [
+		(Some(Err(crate::Error::busy("the caller's own failure"))), false),
+		(Some(Ok(())), true),
+	] {
+		worker.ready.send_replace(earlier);
+		refusing.set(true);
+		let published = worker.ready.subscribe();
+		let ready = worker.ready.clone();
+		{
+			let holding = worker.selection_holds();
+			tokio::pin!(holding);
+			assert!(
+				core::future::poll_fn(|cx| core::task::Poll::Ready(holding.as_mut().poll(cx)))
+					.await
+					.is_pending(),
+				"a failed owner read was taken for an answer"
+			);
+			assert!(
+				matches!(&*published.borrow(), Some(Err(error)) if error.to_string().contains("the owner refused the read")),
+				"the failed read was dropped: {:?}",
+				published.borrow()
+			);
+			refusing.set(false);
+			membership_retry(&ready, &_retry);
+			assert!(holding.await.unwrap(), "the retry read the owner again");
+		}
 		assert!(
-			core::future::poll_fn(|cx| core::task::Poll::Ready(holding.as_mut().poll(cx)))
-				.await
-				.is_pending(),
-			"a failed owner read was taken for an answer"
-		);
-		assert!(
-			matches!(&*published.borrow(), Some(Err(error)) if error.to_string().contains("the owner refused the read")),
-			"the failed read was dropped: {:?}",
+			if ready_again {
+				matches!(&*published.borrow(), Some(Ok(())))
+			} else {
+				published.borrow().is_none()
+			},
+			"the retry left {:?}, ready again is {ready_again}",
 			published.borrow()
 		);
-		refusing.set(false);
-		_retry.send_modify(|count| *count += 1);
-		assert!(holding.await.unwrap(), "the retry read the owner again");
 	}
-	assert!(
-		matches!(&*published.borrow(), Some(Err(error)) if error.to_string().contains("the caller's own status")),
-		"the retry replaced the caller's status: {:?}",
-		published.borrow()
-	);
 	worker.installed = false;
 	refusing.set(true);
 	assert!(

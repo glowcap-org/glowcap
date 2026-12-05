@@ -98,15 +98,18 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			}
 		}
 	}
-	/// Publish a failed read and wait for the retry. The status published
-	/// before it returns with the retry, so the caller's own state stands
-	/// while it reads again. False when the worker is stopping.
+	/// Publish a failed read and wait for the retry. A worker that was ready
+	/// is ready again at the retry. One that was pending or failed stays
+	/// pending, as the retry left it, until its caller publishes what the
+	/// next attempt led to. False when the worker is stopping.
 	pub(super) async fn read_failed(&mut self, failure: Error) -> Result<bool> {
 		let before = self.ready.send_replace(Some(Err(failure)));
 		if !self.retry_wait().await? {
 			return Ok(false);
 		}
-		self.ready.send_replace(before);
+		if matches!(before, Some(Ok(()))) {
+			self.ready.send_replace(before);
+		}
 		Ok(true)
 	}
 	pub(super) async fn retry_wait(&mut self) -> Result<bool> {
