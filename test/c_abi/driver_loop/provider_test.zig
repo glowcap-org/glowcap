@@ -68,11 +68,14 @@ const callbackRetirementBehavior = typed_resident.callbackRetirementBehavior;
 const reentrantSessionReleaseBehavior = typed_resident.reentrantSessionReleaseBehavior;
 
 test "provider dial admission pressure retains would-block classification through C" {
+    // Would-block is transient. A handshake deadline shorter than the retry
+    // interval leaves no room to park, so attempt 1 is the dial's verdict.
     var resident = AsyncFailureResident{ .wake = try glowcap.net.wake_channel.WakeChannel.open() };
     defer resident.wake.deinit();
-    const owned_loop = try newLoop(0x57);
+    const owned_loop = try harness.newEmptyLoopWithOptions(0x57, &driver_options_1s);
     defer owned_loop.deinit();
     const loop = owned_loop.raw;
+    try installTcp(loop);
     var table = resident.table();
     table.start_connect = struct {
         fn refuse(_: ?*anyopaque, _: u64, _: ?*const cdrv.GlowcapLocatorView, _: ?*const cdrv.GlowcapTransportOperationOptions, _: ?*const cdrv.GlowcapDialOrigin, failure: ?*cdrv.GlowcapProviderFailure) callconv(.c) i32 {
