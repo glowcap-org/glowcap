@@ -22,7 +22,6 @@
 
 const std = @import("std");
 const Ast = std.zig.Ast;
-const appendViolation = @import("violation_log.zig").appendViolation;
 const source_tree = @import("source_tree.zig");
 const zig_syntax = @import("zig_syntax.zig");
 
@@ -61,7 +60,7 @@ pub fn holdTestReach(
         try source_tree.visitSourceFiles(io, gpa, root, violations, "test reach", tree, &source_tree.isZigPath, Collect{ .arena = arena, .sources = &sources }, Collect.visit);
     }
     for (test_roots) |path| {
-        if (!sources.contains(path)) try appendViolation(gpa, violations, "{s}: the build passes it as a test root, but it is not a first-party Zig file in the checked trees", .{path});
+        if (!sources.contains(path)) try violations.append(gpa, try describeUnwalked(gpa, path));
     }
 
     var findings: std.ArrayList(Finding) = .empty;
@@ -235,6 +234,15 @@ fn describe(gpa: std.mem.Allocator, path: []const u8, root_paths: []const []cons
     );
 }
 
+/// The violation for a test root the walk did not collect. The build is right to
+/// compile it, so the remedy is in the walk.
+fn describeUnwalked(gpa: std.mem.Allocator, path: []const u8) ![]const u8 {
+    return gpa.print(
+        "{s}: the build compiles tests rooted at this path, but the test reach check does not walk its tree. Add the tree to `trees` in tools/check/source_check/test_reach.zig.",
+        .{path},
+    );
+}
+
 fn probe(arena: std.mem.Allocator, files: []const [2][]const u8, root_paths: []const []const u8) ![]const []const u8 {
     var sources: Sources = .empty;
     for (files) |file| try sources.put(arena, file[0], try arena.dupeSentinel(u8, file[1], 0));
@@ -348,4 +356,14 @@ test "the remedy names only roots that can import the file, or none" {
     try std.testing.expect(std.mem.find(u8, homeless, "no test root can import") != null);
     try std.testing.expect(std.mem.find(u8, homeless, ".zig,") == null);
     try std.testing.expect(std.mem.find(u8, homeless, "tools/") == null);
+}
+
+test "a root outside the walked trees blames the walk, not the build" {
+    const gpa = std.testing.allocator;
+    const message = try describeUnwalked(gpa, "extra/all_test.zig");
+    defer gpa.free(message);
+    try std.testing.expect(std.mem.startsWith(u8, message, "extra/all_test.zig: the build compiles tests rooted at this path"));
+    try std.testing.expect(std.mem.find(u8, message, "does not walk its tree") != null);
+    try std.testing.expect(std.mem.find(u8, message, "`trees` in tools/check/source_check/test_reach.zig") != null);
+    try std.testing.expect(std.mem.find(u8, message, "not a first-party") == null);
 }
