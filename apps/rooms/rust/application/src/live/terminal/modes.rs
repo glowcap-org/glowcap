@@ -12,7 +12,7 @@ use super::{
 	parse::{Action, Params},
 	row::Style,
 };
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 /// One mode change an action asks for.
 #[derive(Clone, Copy)]
@@ -104,7 +104,17 @@ pub(super) struct Modes {
 	/// The style a kept cursor writes in.
 	kept: Style,
 	/// The main screen's style, set aside while the alternate screen shows.
+	#[serde(
+		default,
+		deserialize_with = "crate::fields::present",
+		skip_serializing_if = "Option::is_none"
+	)]
 	main: Option<Style>,
+	#[serde(
+		default,
+		deserialize_with = "crate::fields::present",
+		skip_serializing_if = "Option::is_none"
+	)]
 	region: Option<Region>,
 }
 impl Default for Modes {
@@ -181,16 +191,4 @@ impl Modes {
 			Set::Reset => *self = Self::default(),
 		}
 	}
-}
-
-/// Read a state's modes. A state leaves out the modes of a fresh screen, so
-/// one that carries them is refused.
-pub(super) fn carried<'de, D: Deserializer<'de>>(from: D) -> Result<Modes, D::Error> {
-	let modes = Modes::deserialize(from)?;
-	if modes.ground() {
-		return Err(serde::de::Error::custom(
-			"a state leaves out the modes of a fresh screen",
-		));
-	}
-	Ok(modes)
 }

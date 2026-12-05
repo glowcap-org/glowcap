@@ -375,12 +375,25 @@ fn a_region_kept_across_a_trim_fits_a_later_size() {
 }
 
 #[test]
-fn a_state_never_carries_the_modes_of_a_fresh_screen() {
+fn a_state_spells_out_only_what_differs_from_a_fresh_terminal() {
 	let tty = trimmed(Size::DEFAULT, b"\x1b[1m", b"x");
-	let mut held = serde_json::to_value(&tty).unwrap();
+	let held = serde_json::to_value(&tty).unwrap();
 	assert!(held.get("modes").is_some());
-	held["modes"] = serde_json::to_value(Modes::default()).unwrap();
-	assert!(serde_json::from_value::<Tty>(held).is_err());
+	// The encoder leaves out a fresh lexer and modes nobody set.
+	assert_eq!(held.get("prefix"), None);
+	assert_eq!((held["modes"].get("main"), held["modes"].get("region")), (None, None));
+	assert_eq!(serde_json::from_value::<Tty>(held.clone()).unwrap(), tty);
+	// The decoder refuses each of them spelled out.
+	let spelled = |at: &[&str], value: serde_json::Value| {
+		let mut state = held.clone();
+		let (last, path) = at.split_last().unwrap();
+		path.iter().fold(&mut state, |into, key| &mut into[*key])[*last] = value;
+		serde_json::from_value::<Tty>(state).is_err()
+	};
+	assert!(spelled(&["modes"], serde_json::to_value(Modes::default()).unwrap()));
+	assert!(spelled(&["prefix"], serde_json::to_value(Parser::default()).unwrap()));
+	assert!(spelled(&["modes", "main"], serde_json::Value::Null));
+	assert!(spelled(&["modes", "region"], serde_json::Value::Null));
 }
 
 #[test]

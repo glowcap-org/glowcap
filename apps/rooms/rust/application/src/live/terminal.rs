@@ -20,7 +20,7 @@ use crate::live::{
 use alloc::{string::String, vec::Vec};
 use modes::Modes;
 use parse::Parser;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 mod modes;
 mod parse;
@@ -189,11 +189,24 @@ pub struct Terminal {
 	status: Status,
 	control: Option<Control>,
 	output: Output,
-	#[serde(default, skip_serializing_if = "Parser::ground")]
+	/// The lexer where the trimmed bytes left it.
+	#[serde(default, skip_serializing_if = "Parser::ground", deserialize_with = "carried")]
 	prefix: Parser,
 	/// What the trimmed bytes left set, which a screen starts from.
-	#[serde(default, skip_serializing_if = "Modes::ground", deserialize_with = "modes::carried")]
+	#[serde(default, skip_serializing_if = "Modes::ground", deserialize_with = "carried")]
 	modes: Modes,
+}
+
+/// Read a field a state leaves out when it is what a fresh terminal holds,
+/// so a state that spells that out is refused.
+fn carried<'de, T: Deserialize<'de> + Default + PartialEq, D: Deserializer<'de>>(from: D) -> Result<T, D::Error> {
+	let value = T::deserialize(from)?;
+	if value == T::default() {
+		return Err(serde::de::Error::custom(
+			"a state leaves out what a fresh terminal holds",
+		));
+	}
+	Ok(value)
 }
 
 /// One change to a terminal.
