@@ -1,5 +1,6 @@
 //! Stdio MCP front: curated tools from the CapTP registry (ADR-0032).
 const std = @import("std");
+const builtin = @import("builtin");
 const build_options = @import("build_options");
 const Ctx = @import("../ctx.zig").Ctx;
 const exit_codes = @import("../exit_codes.zig");
@@ -16,9 +17,22 @@ const McpCatalog = registry.McpCatalog;
 
 /// MCP stdio transport: one JSON-RPC message per line (newline-delimited).
 /// Cursor/Claude speak NDJSON. LSP-style length headers leave them stalled.
+/// `argv.writeStdout` owns the choice between stdout and the test capture.
 fn writeMessage(io: std.Io, body: []const u8) !void {
-    try std.Io.File.stdout().writeStreamingAll(io, body);
-    try std.Io.File.stdout().writeStreamingAll(io, "\n");
+    try argv.writeStdout(io, body);
+    try argv.writeStdout(io, "\n");
+}
+
+/// The descriptor a test feeds the server's messages through. In a test
+/// build the Zig test protocol owns the process stdin, so a test that runs
+/// `glowcap mcp` sets this first.
+pub const test_stdin = if (builtin.is_test) struct {
+    pub var fd: ?std.posix.fd_t = null;
+} else struct {};
+
+fn stdinFd() std.posix.fd_t {
+    if (builtin.is_test) return test_stdin.fd orelse @panic("set mcp.test_stdin.fd before running glowcap mcp in a test");
+    return std.posix.STDIN_FILENO;
 }
 
 fn catalogFromArg(s: []const u8) ?McpCatalog {
@@ -379,7 +393,7 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
         };
     }
     var read_buf: [65536]u8 = undefined;
-    var lines: stdin_lines.Lines = .{ .fd = std.posix.STDIN_FILENO, .buf = &read_buf };
+    var lines: stdin_lines.Lines = .{ .fd = stdinFd(), .buf = &read_buf };
     var answerer: CatalogAnswerer = .{ .catalog = catalog };
     serveLines(ctx, &lines, limits, &answerer) catch |err| {
         if (ctx.closeOwned(.cancel)) |failure| ctx.logCloseFailure("mcp close", failure);
