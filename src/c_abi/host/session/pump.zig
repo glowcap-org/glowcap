@@ -34,7 +34,7 @@ const GLOWCAP_ERR_WOULD_BLOCK = shared.GLOWCAP_ERR_WOULD_BLOCK;
 /// it. `GLOWCAP_ERR_INTERNAL` with no last-abort is allocation failure before
 /// frame admission, so the same borrowed frame remains retryable. A frame's
 /// `bytes`, like the byte and packet feeds' `bytes`, may be NULL when its
-/// length is zero, which is the empty input; NULL under a nonzero length is
+/// length is zero, which is the empty input. NULL under a nonzero length is
 /// refused `GLOWCAP_ERR_NULL_POINTER`.
 pub fn glowcap_host_session_feed(raw: ?*GlowcapHostSession, frame_in: ?*const GlowcapFrame) callconv(.c) i32 {
     shared.lastErrorClear();
