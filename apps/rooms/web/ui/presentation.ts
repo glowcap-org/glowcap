@@ -128,7 +128,8 @@ const BARRED_FIELD: FieldProps = Object.freeze({ disabled: true });
  * field. A field in flight is read-only and never disabled, so it keeps the
  * keyboard and its text, and Enter in it reaches the form's busy submit, which
  * refuses it. An idle field takes the caller's `disabled` and leaves its
- * `readOnly` alone. Every answer is shared. */
+ * `readOnly` alone. Busy wins over `disabled`, so a caller gives `busy` only
+ * to a control the person could otherwise use. Every answer is shared. */
 export function busyField(busy: boolean, disabled: boolean | undefined): FieldProps {
 	return busy ? BUSY_FIELD : disabled === true ? BARRED_FIELD : OPEN_FIELD;
 }
@@ -147,7 +148,9 @@ const BUSY_CHANGE: ChangeProps<{ preventDefault(): void }> = Object.freeze({
 /** The change props of a mark whose form is `busy`, as `busyPress` gives a
  * press. A busy mark keeps the keyboard, wears `aria-disabled`, and refuses the
  * change, so the mark goes back. Enter in it reaches the form's busy submit.
- * An idle mark gets the caller's `disabled` and its own `onChange`. */
+ * An idle mark gets the caller's `disabled` and its own `onChange`. Busy wins
+ * over `disabled`, so a caller gives `busy` only to a control the person could
+ * otherwise use. */
 export function busyChange<E extends { preventDefault(): void }>(
 	busy: boolean,
 	disabled: boolean | undefined,

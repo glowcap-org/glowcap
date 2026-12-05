@@ -56,34 +56,38 @@ export function CeilingQuestion({ label, noneSaid, answer, permissions, availabl
 		<div className="question">
 			<p className="group-label" id={labelId}>{label}</p>
 			<Choices labelledBy={labelId}>
-				{answers.map((row) => (
-					<div className="choice-row" key={row.mode}>
-						<Choice
-							name={labelId}
-							checked={answer.mode === row.mode}
-							busy={busy}
-							disabled={row.mode === "none" ? disabled : closed}
-							onChange={() => onChange({ ...answer, mode: row.mode })}
-						>
-							<strong>{row.name}</strong>
-							{row.said}
-							{(row.mode === "within" || row.mode === "all") && available != null && (
-								<em className="choice-aside">{allows(row.mode)}</em>
+				{answers.map((row) => {
+					// Only "not allowed" stands when no limit can be passed on.
+					const barred = row.mode !== "none" && available == null;
+					return (
+						<div className="choice-row" key={row.mode}>
+							<Choice
+								name={labelId}
+								checked={answer.mode === row.mode}
+								busy={busy && !barred}
+								disabled={row.mode === "none" ? disabled : closed}
+								onChange={() => onChange({ ...answer, mode: row.mode })}
+							>
+								<strong>{row.name}</strong>
+								{row.said}
+								{(row.mode === "within" || row.mode === "all") && available != null && (
+									<em className="choice-aside">{allows(row.mode)}</em>
+								)}
+							</Choice>
+							{row.mode === "custom" && answer.mode === "custom" && (
+								<div className="ceiling-picker">
+									<PermissionFields
+										value={answer.custom}
+										ceiling={available ?? []}
+										busy={busy && !barred}
+										disabled={closed}
+										onChange={(custom) => onChange({ ...answer, custom })}
+									/>
+								</div>
 							)}
-						</Choice>
-						{row.mode === "custom" && answer.mode === "custom" && (
-							<div className="ceiling-picker">
-								<PermissionFields
-									value={answer.custom}
-									ceiling={available ?? []}
-									busy={busy}
-									disabled={closed}
-									onChange={(custom) => onChange({ ...answer, custom })}
-								/>
-							</div>
-						)}
-					</div>
-				))}
+						</div>
+					);
+				})}
 			</Choices>
 		</div>
 	);

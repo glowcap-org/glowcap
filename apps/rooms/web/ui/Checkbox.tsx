@@ -14,8 +14,9 @@ import { busyChange } from "./presentation.ts";
 
 type CheckboxProps = Omit<ComponentPropsWithRef<"input">, "type" | "children"> & {
 	/** The checkbox's form is in flight. Enter in a checkbox sends its form, so
-	 * a busy one keeps the keyboard and refuses the change (`busyChange`).
-	 * Separate from `disabled`, which applies only while it is not busy. */
+	 * a busy one keeps the keyboard and refuses the change (`busyChange`). Busy
+	 * wins over `disabled`, so a caller gives `busy` only to a control the
+	 * person could otherwise use. */
 	busy?: boolean;
 };
 

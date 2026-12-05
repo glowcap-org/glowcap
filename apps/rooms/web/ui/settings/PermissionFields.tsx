@@ -97,17 +97,20 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 		!groups.some((group) => fieldsOf(group).includes(permission))
 	);
 	const refusal = permissionRefusal(value);
-	const checkRow = (permission: RoomsPermission) => (
-		<label className="check-row" key={permission}>
-			<Checkbox
-				checked={value.includes(permission)}
-				busy={busy}
-				disabled={disabled || (!ceiling.includes(permission) && !value.includes(permission))}
-				onChange={() => toggle(permission)}
-			/>
-			<span>{nameOf(permission)}</span>
-		</label>
-	);
+	const checkRow = (permission: RoomsPermission) => {
+		const barred = !ceiling.includes(permission) && !value.includes(permission);
+		return (
+			<label className="check-row" key={permission}>
+				<Checkbox
+					checked={value.includes(permission)}
+					busy={busy && !barred}
+					disabled={disabled || barred}
+					onChange={() => toggle(permission)}
+				/>
+				<span>{nameOf(permission)}</span>
+			</label>
+		);
+	};
 	return (
 		<>
 			<div className="permission-groups">
@@ -136,13 +139,14 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 								{candidates.map((preset) => {
 									const { name, values } = preset;
 									const unavailable = values.filter((permission) => !ceiling.includes(permission));
+									const barred = unavailable.length > 0;
 									return (
 										<div className="choice-row" key={name}>
 											<Choice
 												name={labelId}
 												checked={!customizing && match?.name === name}
-												busy={busy}
-												disabled={disabled || unavailable.length > 0}
+												busy={busy && !barred}
+												disabled={disabled || barred}
 												onChange={() => {
 													setCustom((prior) => ({ ...prior, [group]: false }));
 													onChange([
@@ -153,12 +157,10 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 											>
 												<strong>{preset.label}</strong>
 												{preset.description}
-												{unavailable.length > 0 && (
+												{barred && (
 													<em className="choice-aside" data-tone="warn">
 														{unavailablePermissions(
-															unavailable.map((permission) =>
-																nameOf(permission)
-															),
+															unavailable.map((permission) => nameOf(permission)),
 														)}
 													</em>
 												)}

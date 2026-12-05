@@ -7,7 +7,9 @@ import { classNames } from "./classes.ts";
 import { busyField } from "./presentation.ts";
 
 type TextareaProps = ComponentPropsWithRef<"textarea"> & {
-	/** The field's form is in flight, as `Input` takes it (`busyField`). */
+	/** The field's form is in flight, as `Input` takes it (`busyField`). Busy
+	 * wins over `disabled`, so a caller gives `busy` only to a control the
+	 * person could otherwise use. */
 	busy?: boolean;
 };
 
