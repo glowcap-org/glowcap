@@ -64,8 +64,19 @@ function idleTimeoutMsFromEnv(): number {
 	}
 	return ms;
 }
+// Run as a program, a refusal is one line on stderr and exit 1, as in the other
+// relays. An importing module still gets the thrown error.
+function relayIdleTimeoutMs(): number {
+	try {
+		return idleTimeoutMsFromEnv();
+	} catch (error) {
+		if (!import.meta.main || !(error instanceof Error)) throw error;
+		console.error(`relay: ${error.message}`);
+		Deno.exit(1);
+	}
+}
 const relayConfig: RelayConfig = {
-	idleTimeoutMs: idleTimeoutMsFromEnv(),
+	idleTimeoutMs: relayIdleTimeoutMs(),
 	maxBytesPerSession: BINDING_RELAY_MAX_BYTES_PER_SESSION,
 };
 

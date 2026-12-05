@@ -54,7 +54,7 @@ def idle_timeout_s_from_env() -> float:
     value = os.environ.get("GLOWCAP_RELAY_IDLE_MS", "")
     if value == "":
         return DEFAULT_IDLE_TIMEOUT_S
-    ms = int(value) if value.isascii() and value.isdigit() else 0
+    ms = int(value) if len(value) <= 10 and value.isascii() and value.isdigit() else 0
     if not 1 <= ms <= _abi.BINDING_RELAY_IDLE_TIMEOUT_MAX_MS:
         raise ValueError(
             f'GLOWCAP_RELAY_IDLE_MS="{value}" is not accepted: use a whole number of milliseconds '
