@@ -111,6 +111,13 @@ function tag(html: string, id: string): string {
 	return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at));
 }
 
+/** The attributes on the opening tag of the element `id` names in `html`. */
+function attributes(html: string, id: string): Map<string, string> {
+	return new Map(
+		[...tag(html, id).matchAll(/\s([\w-]+)(?:="([^"]*)")?/g)].map((match) => [match[1], match[2] ?? ""]),
+	);
+}
+
 Deno.test("a reconnect pressed in the composer waits in the banner too, and its refusal is said in both", async () => {
 	let settle: (said: string) => void = () => {};
 	const session = fakeHandle<RoomsSessionController>({
@@ -188,16 +195,22 @@ Deno.test("a room's join pressed in the composer stays there, busy, until the jo
 	assertEquals(followStartedJoin(pressed, "#other", true, false), null, "another room's join was not pressed here");
 	// A room that joins before its join is seen under way leaves no press behind.
 	assertEquals(followStartedJoin(pressed, "#general", false, true), null, "a joined room drops the press");
-	const field = { current: null };
-	const html = renderToStaticMarkup(
-		h(JoinPress, {
-			busy: true,
-			disabled: true,
-			started: true,
-			field,
-			onPress: () => {},
-			children: composerJoining,
-		}),
-	);
-	assert(html.includes('id="roomReconnect"') && html.includes("disabled") && html.includes(composerJoining), html);
+	const press = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			h(JoinPress, {
+				busy,
+				disabled,
+				started: true,
+				field: { current: null },
+				onPress: () => {},
+				children: composerJoining,
+			}),
+		);
+	const waiting = press(true, true);
+	const held = attributes(waiting, "roomReconnect");
+	assertEquals(held.get("type"), "button", waiting);
+	assertEquals(held.get("disabled"), "", `the press waits for its join: ${waiting}`);
+	assert(waiting.includes(composerJoining), waiting);
+	const offered = press(false, false);
+	assert(!attributes(offered, "roomReconnect").has("disabled"), `a press at rest is offered: ${offered}`);
 });
