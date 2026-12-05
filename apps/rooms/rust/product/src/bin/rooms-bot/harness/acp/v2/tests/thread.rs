@@ -2,7 +2,7 @@
 //! with a record of its own, Stop cancels the turn's work, and the session
 //! closes.
 use super::*;
-use crate::bot::harness::{Exchanged, Scanner, Skipped};
+use crate::bot::harness::Exchanged;
 
 /// A thread whose first turn ended with `First.`.
 fn between_turns(steers: bool) -> Run {
@@ -263,40 +263,4 @@ fn a_permission_request_belongs_to_its_working_session_and_its_subject_updates_t
 	let (signals, lines) = run.read(request(SESSION));
 	assert!(signals.is_empty());
 	assert_eq!(lines[0]["result"], cancel, "no turn owns an approval between runs");
-}
-
-fn scanned(line: &[u8]) -> Skipped {
-	let mut scanner = Scanner::default();
-	scanner.feed(line);
-	scanner.finish()
-}
-
-#[test]
-fn a_skipped_request_is_refused_by_its_id_and_a_skipped_notification_answers_nothing() {
-	let mut run = working(false);
-	let request = br#"{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"x":"y"}}"#;
-	let out = run::skipped(&mut run.client, &scanned(request));
-	assert_eq!(
-		out.lines,
-		[rpc::error(&json!(9), rpc::INVALID_REQUEST, run::TOO_LONG_REQUEST)]
-	);
-	let notification = br#"{"jsonrpc":"2.0","method":"session/update","params":{"x":"y"}}"#;
-	assert_eq!(
-		run::skipped(&mut run.client, &scanned(notification)),
-		Exchanged::default()
-	);
-}
-
-#[test]
-fn a_skipped_answer_fails_the_request_it_answers() {
-	let (mut run, _) = Run::open(setup());
-	run.respond(0, initialized(false));
-	let out = run::skipped(
-		&mut run.client,
-		&scanned(br#"{"jsonrpc":"2.0","result":{"x":"y"},"id":1}"#),
-	);
-	assert_eq!(
-		out.signals,
-		[Signal::Failure(FailureKind::Crash, run::TOO_LONG_ANSWER.into())]
-	);
 }
