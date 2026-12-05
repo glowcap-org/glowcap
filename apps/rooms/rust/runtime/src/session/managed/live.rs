@@ -171,7 +171,7 @@ pub(super) struct Owner<P: Tasks + Deadline + Clone + 'static> {
 	/// The desks no access was answered, and how many were ever made.
 	spare: RefCell<Vec<Desk>>,
 	desks: Cell<u64>,
-	/// When the table next has something to withdraw, and the wait for it.
+	/// When the table next has something to expire, and the wait for it.
 	expiry: RefCell<Option<(u64, P::Task)>>,
 	/// What asks for a review each time the session changes, from the first
 	/// place on, or why that could not start, as last reported.
@@ -405,7 +405,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				body,
 				mut answer,
 			} => match admit(&mut table, reach, out) {
-				Ok(()) => match table.call(reach, verb, body, answer) {
+				Ok(()) => match table.call(reach, verb, body, answer, self.platform.monotonic_millis()) {
 					Ok(_) => self.hand(&mut table, reach.object, out),
 					Err((why, mut answer)) => self.answer(&mut answer, Err(why.into())),
 				},
@@ -569,8 +569,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		}
 	}
 
-	/// Wait for the table's next withdrawal of a closed object. A queued
-	/// job may still change when that is, and an `Expire` may already wait
+	/// Wait for the table's next expiry: a closed object to withdraw or a
+	/// call to refuse. A queued job may still change when that is, and an `Expire` may already wait
 	/// among them, so the owner arms only with nothing queued.
 	fn arm(&self) {
 		if !self.asked.borrow().is_empty() {

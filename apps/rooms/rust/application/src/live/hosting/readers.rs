@@ -143,13 +143,15 @@ impl<H: Handles> Hosting<H> {
 	/// Call the control a reach leads to. The call waits for the object's
 	/// process, which alone says what the verb means, and `answer` comes
 	/// back from `settle` or in a later change's refusals. A call the table
-	/// refuses hands its answer straight back with why.
+	/// refuses hands its answer straight back with why. `now` is when it was
+	/// asked, which its bound counts from.
 	pub fn call(
 		&mut self,
 		reach: Reach,
 		verb: Word,
 		body: Vec<u8>,
 		answer: H::Answer,
+		now: u64,
 	) -> Result<CallId, (Refusal, H::Answer)> {
 		let id = CallId(self.mint());
 		match self.callable(&reach, body.len()) {
@@ -162,7 +164,7 @@ impl<H: Handles> Hosting<H> {
 					verb,
 					body,
 				};
-				calls.push(call, answer);
+				calls.push(call, answer, now);
 				Ok(id)
 			}
 			Err(why) => Err((why, answer)),

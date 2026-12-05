@@ -234,3 +234,19 @@ fn open_descendants_cannot_push_residency_past_the_object_limit() {
 	assert_eq!(table.objects.len(), MAX_RESIDENT - MAX_DEPTH + 2);
 	assert!(roots.iter().all(|id| table.kind(*id).is_some()));
 }
+
+#[test]
+fn a_call_no_one_settles_is_refused_once_no_caller_waits() {
+	let (mut table, process, object, operating) = hosted();
+	following(&mut table, link(operating, object), 1).unwrap();
+	let called = stop(&mut table, operating, object, 7).unwrap();
+	assert_eq!(table.next_expiry(), Some(MAX_CALL_MS));
+	assert_eq!(table.calls(process, MAX_CALLS).unwrap().len(), 1);
+	let mut out = Out::default();
+	table.expire(MAX_CALL_MS - 1, &mut out);
+	assert!(out.is_empty());
+	table.expire(MAX_CALL_MS, &mut out);
+	assert_eq!(ended(&out), (&[][..], &[][..], &[(7, Refusal::Unsettled)][..]));
+	assert_eq!(table.settle(process, called, Ok(b"")).err(), Some(Refusal::Call));
+	assert_eq!(table.next_expiry(), None);
+}

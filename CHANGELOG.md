@@ -126,6 +126,7 @@ Releases before 0.1.7 are in the
 - A Rooms bot that starts again and opens a live object before its session has seen the old process leave now hosts it. Before, that open was refused.
 - A Rooms bot keeps feeding a terminal or transcript that many readers follow. Before, readers taking its updates at once could refuse its next update and end its feed for good.
 - A Rooms bot that shares a terminal or transcript again under the same name keeps its link leading to the new share. Before, a failure to publish the new share left readers told of a newer share that nothing held.
+- A reader's call to a Rooms bot's terminal or transcript that the bot never settles is refused after 15 seconds and frees its place. Before, 32 such calls refused every later call until the bot reconnected.
 
 ## [0.1.9] - 2026-11-27
 

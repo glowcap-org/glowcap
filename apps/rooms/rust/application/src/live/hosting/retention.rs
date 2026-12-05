@@ -31,7 +31,8 @@ impl<H: Handles> Hosting<H> {
 		}
 	}
 
-	/// Withdraw each unneeded object closed for `KEEP_MS`.
+	/// Withdraw each unneeded object closed for `KEEP_MS`, and refuse each
+	/// call unsettled for `MAX_CALL_MS`.
 	pub fn expire(&mut self, now: u64, out: &mut Effects<H>) {
 		let protected = self.protected(None);
 		while let Some((closed_at, id)) = self.evictable(&protected).min() {
@@ -40,13 +41,17 @@ impl<H: Handles> Hosting<H> {
 			}
 			self.remove(id, out);
 		}
+		for place in self.processes.values_mut() {
+			place.calls.expire(now, &mut out.refused);
+		}
 	}
 
-	/// When `expire` next has something to withdraw.
+	/// When `expire` next has something to do.
 	pub fn next_expiry(&self) -> Option<u64> {
-		self.evictable(&self.protected(None))
-			.min()
-			.map(|(closed_at, _)| closed_at.saturating_add(KEEP_MS))
+		let closed = self.evictable(&self.protected(None)).min();
+		let withdrawn = closed.map(|(closed_at, _)| closed_at.saturating_add(KEEP_MS));
+		let called = self.processes.values().filter_map(|place| place.calls.due()).min();
+		withdrawn.into_iter().chain(called).min()
 	}
 
 	fn protected(&self, extra: Option<ObjectId>) -> BTreeSet<ObjectId> {

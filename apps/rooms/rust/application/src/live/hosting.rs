@@ -55,7 +55,7 @@ mod tests;
 pub use answers::{Access, Delivery, Effects, Reach, Refusal};
 use bindings::Bindings;
 use calls::Calls;
-pub use calls::{Call, MAX_CALL_BYTES, MAX_CALLS};
+pub use calls::{Call, MAX_CALL_BYTES, MAX_CALL_MS, MAX_CALLS};
 pub use lifetime::ShareLifetime;
 
 /// The most places one session gives processes, one under an access.
