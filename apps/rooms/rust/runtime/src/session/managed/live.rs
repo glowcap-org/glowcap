@@ -290,30 +290,29 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		deferred.ok_or_else(|| "a session answers what is asked of a live object".into())
 	}
 	/// Queue a job, and start applying the queue unless that already runs.
-	/// A turn checks `room` for its asker first, so readers have at most
-	/// `MAX_READERS_ASKED` jobs queued, and one connection `MAX_ASKED`. A
-	/// desk asks only while it has a place, and at most `MAX_PROCESSES`
-	/// have one at once, so the places that stand have at most
-	/// `MAX_PROCESSES * MAX_ASKED` jobs queued. A place given up or gone
-	/// leaves what it queued to be refused when it is applied. A request
-	/// reaches a turn only if it fits the Host's ingress chunk,
-	/// `QueueLimits.max_chunk_bytes` in `src/actors/vat/ingress.zig`,
-	/// whatever transport it came over, so those places' jobs carry at most
-	/// `MAX_PROCESSES * MAX_ASKED` times it. A lifetime is
-	/// waited on only while it is its share's current one, and only an open
-	/// object's shares have one, so at most
-	/// `hosting::MAX_OPEN * hosting::MAX_SHARES * MAX_ASKED` waits are queued.
+	/// A turn checks `room` for its asker first, so each asker has at most
+	/// `MAX_ASKED` jobs queued. Readers together have at most
+	/// `MAX_READERS_ASKED`, desks together `MAX_DESKS_ASKED`, and lifetimes
+	/// together `MAX_LIFETIMES_ASKED`. A place given up or gone leaves what
+	/// it queued to be refused when it is applied, and those jobs count
+	/// against the desks' total until then. A request reaches a turn only if
+	/// it fits the Host's ingress chunk, `QueueLimits.max_chunk_bytes` in
+	/// `src/actors/vat/ingress.zig`, whatever transport it came over, so the
+	/// desks' jobs carry at most `MAX_DESKS_ASKED` times it.
 	///
 	/// What the owner queues for itself counts against no asker, and is at
 	/// most
-	/// `(hosting::MAX_FOLLOWS + MAX_READERS_ASKED) * (MAX_IN_FLIGHT + 1) + MAX_PROCESSES + 1`.
+	/// `(hosting::MAX_FOLLOWS + MAX_READERS_ASKED) * (MAX_IN_FLIGHT + 1) + MAX_PROCESSES + MAX_DESKS_ASKED + 1`.
 	/// Every one of these jobs still queued was queued after the oldest of
 	/// them, so a follower it names held a place then or was admitted by one
 	/// of the at most `MAX_READERS_ASKED` follows queued ahead of it. Each
 	/// follower queues a settle for each of its `MAX_IN_FLIGHT` sends the
 	/// table has not yet settled, and one unfollow when its connection ends.
-	/// Each place's process queues one `Gone`, and one `Review` waits at a
-	/// time, because its one sweep waits for the answer. A job that
+	/// A `Gone` is queued when an attached process's connection ends. At
+	/// most `MAX_PROCESSES` places stand until their `Gone` is applied, and
+	/// each attach applied after that end queues one more, so at most
+	/// `MAX_PROCESSES + MAX_DESKS_ASKED` wait. One `Review` waits at a time,
+	/// because its one sweep waits for the answer. A job that
 	/// arrives after the session stopped hosting is refused.
 	fn push(&self, job: Job) {
 		if self.closed.get() {

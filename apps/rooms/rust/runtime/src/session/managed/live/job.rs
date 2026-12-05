@@ -18,6 +18,14 @@ pub(super) const MAX_ASKED: usize = 64;
 /// session gives a follow, asked again at once, is the largest burst honest
 /// readers make.
 pub(super) const MAX_READERS_ASKED: usize = hosting::MAX_FOLLOWS;
+/// The most requests every desk together has waiting: `MAX_ASKED` at each
+/// of the `MAX_PROCESSES` places a session gives, the most its processes
+/// ask at once.
+pub(super) const MAX_DESKS_ASKED: usize = hosting::MAX_PROCESSES * MAX_ASKED;
+/// The most waits every share lifetime together has queued: `MAX_ASKED` on
+/// the lifetime of each share of each open object, as many lifetimes as are
+/// current at once.
+pub(super) const MAX_LIFETIMES_ASKED: usize = hosting::MAX_OPEN * hosting::MAX_SHARES * MAX_ASKED;
 
 /// How a reader settled a send: it took it, it could not be reached, or
 /// its bound passed first.
@@ -29,13 +37,13 @@ pub(super) enum Taken {
 }
 
 /// Who queued a job from a turn. `C` is the connection a reader asked
-/// over.
+/// over, and `L` the share lifetime a wait names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Asker<C> {
+pub(super) enum Asker<C, L = ShareLifetime> {
 	/// The process at this desk.
 	Desk(u64),
 	/// Whoever waits for this share lifetime to end.
-	Lifetime(ShareLifetime),
+	Lifetime(L),
 	/// Anyone holding a link or a reference a send carried, by the
 	/// connection it asked over, or none from this host.
 	Reader(Option<C>),
@@ -51,18 +59,30 @@ impl PartialEq for Connection<'_> {
 	}
 }
 
-/// Whether `asker` may queue one more job behind `queued`.
-pub(super) fn room<C: PartialEq>(
-	queued: impl Iterator<Item = Option<Asker<C>>>,
-	asker: &Asker<C>,
+impl<C, L> Asker<C, L> {
+	/// The most jobs every asker of this kind together has queued.
+	const fn total(&self) -> usize {
+		match self {
+			Self::Desk(_) => MAX_DESKS_ASKED,
+			Self::Lifetime(_) => MAX_LIFETIMES_ASKED,
+			Self::Reader(_) => MAX_READERS_ASKED,
+		}
+	}
+}
+
+/// Whether `asker` may queue one more job behind `queued`: it has fewer
+/// than `MAX_ASKED`, and its kind fewer than its total.
+pub(super) fn room<C: PartialEq, L: PartialEq>(
+	queued: impl Iterator<Item = Option<Asker<C, L>>>,
+	asker: &Asker<C, L>,
 ) -> Result<(), Refusal> {
-	let (mut same, mut readers) = (0, 0);
+	let kind = core::mem::discriminant(asker);
+	let (mut same, mut kin) = (0, 0);
 	for queued in queued.flatten() {
-		readers += usize::from(matches!(queued, Asker::Reader(_)));
+		kin += usize::from(core::mem::discriminant(&queued) == kind);
 		same += usize::from(queued == *asker);
 	}
-	let reads = matches!(asker, Asker::Reader(_));
-	if same >= MAX_ASKED || reads && readers >= MAX_READERS_ASKED {
+	if same >= MAX_ASKED || kin >= asker.total() {
 		return Err(Refusal::Full);
 	}
 	Ok(())
@@ -154,9 +174,17 @@ impl Job {
 mod tests {
 	use super::*;
 
+	/// An asker whose connections and lifetimes are numbers.
+	type Asked = Asker<u8, u32>;
+
 	/// A reader on connection `on`, or on this host.
-	fn reader(on: Option<u8>) -> Option<Asker<u8>> {
+	fn reader(on: Option<u8>) -> Option<Asked> {
 		Some(Asker::Reader(on))
+	}
+
+	/// `MAX_ASKED` jobs from each of `count` askers `of` makes.
+	fn full(count: usize, of: impl Fn(u32) -> Asked + Clone) -> impl Iterator<Item = Option<Asked>> + Clone {
+		(0..u32::try_from(count).unwrap()).flat_map(move |each| core::iter::repeat_n(Some(of(each)), MAX_ASKED))
 	}
 
 	#[test]
@@ -166,7 +194,7 @@ mod tests {
 		let full = || full().chain(owners());
 		assert_eq!(room(full(), &Asker::Reader(Some(0))), Err(Refusal::Full));
 		assert_eq!(room(full(), &Asker::Desk(0)), Ok(()));
-		let desk = || core::iter::repeat_n(Some(Asker::<u8>::Desk(0)), MAX_ASKED);
+		let desk = || core::iter::repeat_n(Some(Asked::Desk(0)), MAX_ASKED);
 		assert_eq!(room(desk(), &Asker::Desk(0)), Err(Refusal::Full));
 		assert_eq!(room(desk(), &Asker::Desk(1)), Ok(()));
 	}
@@ -189,5 +217,32 @@ mod tests {
 		assert_eq!(room(crowd(), &fresh), Err(Refusal::Full));
 		assert_eq!(room(crowd().skip(1), &fresh), Ok(()));
 		assert_eq!(room(crowd(), &Asker::Desk(0)), Ok(()));
+		assert_eq!(room(crowd(), &Asker::Lifetime(0)), Ok(()));
+	}
+
+	#[test]
+	fn every_desk_together_is_refused_past_its_bound() {
+		let desks = full(hosting::MAX_PROCESSES, |desk| Asker::Desk(desk.into()));
+		let another = Asker::Desk(u64::MAX);
+		assert_eq!(room(desks.clone(), &another), Err(Refusal::Full));
+		assert_eq!(room(desks.skip(1), &another), Ok(()));
+	}
+
+	#[test]
+	fn every_lifetime_together_is_refused_past_its_bound() {
+		let lifetimes = full(MAX_LIFETIMES_ASKED / MAX_ASKED, Asker::Lifetime);
+		let another = Asker::Lifetime(u32::MAX);
+		assert_eq!(room(lifetimes.clone(), &another), Err(Refusal::Full));
+		assert_eq!(room(lifetimes.skip(1), &another), Ok(()));
+	}
+
+	#[test]
+	fn one_kind_at_its_total_leaves_room_for_the_others() {
+		let desks = full(hosting::MAX_PROCESSES, |desk| Asker::Desk(desk.into()));
+		assert_eq!(room(desks.clone(), &Asker::Reader(None)), Ok(()));
+		assert_eq!(room(desks, &Asker::Lifetime(0)), Ok(()));
+		let lifetimes = full(MAX_LIFETIMES_ASKED / MAX_ASKED, Asker::Lifetime);
+		assert_eq!(room(lifetimes.clone(), &Asker::Reader(None)), Ok(()));
+		assert_eq!(room(lifetimes, &Asker::Desk(0)), Ok(()));
 	}
 }
