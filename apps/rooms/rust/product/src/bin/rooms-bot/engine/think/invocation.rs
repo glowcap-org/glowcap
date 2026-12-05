@@ -147,9 +147,16 @@ async fn invoke_with<R: Rooms>(
 			shutdown: &mut *stop,
 			sink: &mut sink,
 		};
-		if let Some((ran, kept)) = thread::resume(live, prompt, hearing).await {
-			park(env, inputs, kept, shown);
-			return Ok(ran);
+		match thread::resume(live, prompt, hearing).await {
+			Ok((ran, kept)) => {
+				park(env, inputs, kept, shown);
+				return Ok(ran);
+			}
+			Err(notes) => {
+				for note in notes {
+					env.store.log(&format!("turn {}: {note}", inputs.id.0));
+				}
+			}
 		}
 		env.store.log(&format!(
 			"turn {}: the conversation's waiting agent could not take the turn, so a new one starts",

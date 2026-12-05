@@ -21,10 +21,10 @@ pub struct Hearing<'a> {
 	pub sink: &'a mut dyn FnMut(Step),
 }
 
-/// Run the conversation's next turn on a thread that ran its last. None means
-/// the thread could not take it and its process has ended, so the turn starts
-/// a new one.
-pub async fn resume(mut live: Live, prompt: String, hearing: Hearing<'_>) -> Option<(Ran, Option<Live>)> {
+/// Run the conversation's next turn on a thread that ran its last. An error
+/// means the thread could not take it and its process has ended, so the turn
+/// starts a new one, and holds what the bot logs of that end.
+pub async fn resume(mut live: Live, prompt: String, hearing: Hearing<'_>) -> Result<(Ran, Option<Live>), Vec<String>> {
 	if *hearing.shutdown.borrow() {
 		let ran = Ran {
 			finish: Finish::Cancelled,
@@ -32,27 +32,40 @@ pub async fn resume(mut live: Live, prompt: String, hearing: Hearing<'_>) -> Opt
 			session: None,
 			notes: Vec::new(),
 		};
-		return Some((ran, Some(live)));
+		return Ok((ran, Some(live)));
 	}
 	live.send(Command::Begin { prompt });
 	// Everything told before the thread took this turn belongs to an earlier
-	// one, such as the first turn of a thread a reopen parked.
+	// one, such as the first turn of a thread a reopen parked. A process that
+	// ended meanwhile is logged as a turn's exit is.
+	let mut ended = None;
 	let taken = loop {
 		match live.events.recv().await {
 			Some(Event::Begun { taken }) => break taken,
+			Some(Event::Ended(exit)) => ended = Some(exit),
 			Some(_) => {}
 			None => break false,
 		}
 	};
 	if !taken {
 		live.close().await;
-		return None;
+		return Err(ended.map_or_else(Vec::new, |ended| exited(hearing.harness, ended)));
 	}
 	// The thread's session already holds the conversation, so a failure of
 	// this turn never proves it unusable.
 	let mut fold = Fold::new(hearing.harness.text_is_delta());
 	fold.engaged = true;
-	Some(turn(live, fold, None, hearing).await)
+	Ok(turn(live, fold, None, hearing).await)
+}
+
+/// What the bot logs of a waiting process that ended before it took a turn:
+/// its exit as the harness classifies it, then what the holding task noted.
+fn exited(harness: &dyn Harness, ended: Ended) -> Vec<String> {
+	let how = match harness.exit(ended.code, &ended.tail) {
+		Some((_, detail)) => format!("the waiting agent ended before it took the turn: {detail}"),
+		None => "the waiting agent ended before it took the turn".to_owned(),
+	};
+	std::iter::once(how).chain(ended.notes).collect()
 }
 
 /// Hear one turn on a live thread to its end, and hand the thread back when

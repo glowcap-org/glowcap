@@ -341,7 +341,33 @@ async fn a_thread_idle_past_its_bound_closes_and_takes_no_next_turn() {
 		tokio::time::sleep(Duration::from_millis(20)).await;
 	}
 	let next = hear(None, LONG, async |hearing| resume(live, "two".into(), hearing).await).await;
-	assert!(next.is_none(), "a closed thread took the next turn");
+	assert!(next.is_err(), "a closed thread took the next turn");
+}
+
+/// A waiting process that ends before it takes the next turn is reported as
+/// a turn's exit is, and the turn starts a new process.
+#[tokio::test]
+async fn a_waiting_process_that_ends_before_the_next_turn_reports_its_exit() {
+	let dirs = Dirs::new("bot-thread-ended-waiting");
+	let (ran, live) = first(&dirs, "one").await;
+	let (pid, _) = answer(&ran).split_once(' ').unwrap();
+	let live = live.expect("the thread waits for its next turn");
+	let killed = std::process::Command::new("kill")
+		.args(["-KILL", pid])
+		.status()
+		.unwrap();
+	assert!(killed.success());
+	let started = Instant::now();
+	while dirs.recorded() {
+		assert!(started.elapsed() < LONG, "the killed process was not reaped");
+		tokio::time::sleep(Duration::from_millis(20)).await;
+	}
+	let next = hear(None, LONG, async |hearing| resume(live, "two".into(), hearing).await).await;
+	let notes = next.err().expect("an ended process took the next turn");
+	assert!(
+		notes[0].starts_with("the waiting agent ended before it took the turn"),
+		"{notes:?}"
+	);
 }
 
 #[tokio::test]
