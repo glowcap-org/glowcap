@@ -3,6 +3,7 @@ use super::{custody, workspace};
 use crate::{
 	fields::{List, Text},
 	files::FileDescription,
+	room::place::Place,
 };
 use alloc::{string::String, vec, vec::Vec};
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,20 @@ impl Description {
 	}
 }
 impl Intent {
+	fn placement(&self) -> Result<Place> {
+		Place::heard((!self.place.is_empty()).then_some(self.place.as_str()))
+			.map_err(|_| refuse("invalid upload place"))
+	}
+
+	/// Read a direct upload's placement before admitting or delivering it.
+	pub fn direct_place(&self) -> Result<Place> {
+		let place = self.placement()?;
+		if !place.in_direct() {
+			return Err(refuse("a direct conversation has no room thread"));
+		}
+		Ok(place)
+	}
+
 	fn validate(&self) -> Result<()> {
 		if !crate::session::state::OperationId::accepts_utf16(self.operation.encode_utf16())
 			|| crate::session::state::SafeInteger::<false>::new(self.base).is_none()
@@ -106,9 +121,7 @@ impl Intent {
 				return Err(refuse("invalid normalized file description"));
 			}
 		}
-		if !self.place.is_empty() && crate::room::place::Place::decode(&self.place).is_err() {
-			return Err(refuse("invalid upload place"));
-		}
+		self.placement()?;
 		let previews = crate::open_graph::Selection::decode(&self.caption, &self.previews)
 			.map_err(|_| refuse("invalid upload previews"))?;
 		if previews.encode() != self.previews {
@@ -149,15 +162,17 @@ impl Intent {
 				room.files.map(|key| key.retag()),
 				room.lines.as_slice(),
 			),
-			workspace::Conversation::Direct(_) if !crate::room::place::Place::heard(Some(&self.place)).in_direct() => {
-				return Err(refuse("a direct conversation has no room thread"));
+			workspace::Conversation::Direct(direct) => {
+				self.direct_place()?;
+				if direct.closed {
+					return Err(refuse("direct conversation is closed"));
+				}
+				(
+					custody::Role::DirectAccess,
+					direct.access.map(|key| key.retag()),
+					direct.lines.as_slice(),
+				)
 			}
-			workspace::Conversation::Direct(direct) if !direct.closed => (
-				custody::Role::DirectAccess,
-				direct.access.map(|key| key.retag()),
-				direct.lines.as_slice(),
-			),
-			_ => return Err(refuse("direct conversation is closed")),
 		};
 		let key = key.ok_or_else(|| refuse("original file delivery facet is absent"))?;
 		let mut coordinates = vec![custody::Coordinate { role, key }];
@@ -183,4 +198,33 @@ pub struct Outcome {
 	pub history: Option<super::results::History>,
 	pub files_complete: bool,
 	pub failure: Option<Text<4096>>,
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_direct_upload_distinguishes_a_missing_place_from_a_bad_one() {
+		let mut intent = Intent {
+			upload: Kind::Post,
+			operation: String::new(),
+			base: 0,
+			conversation: String::new(),
+			caption: String::new(),
+			previews: String::new(),
+			place: String::new(),
+			keep: List::default(),
+			files: List::default(),
+		};
+		assert_eq!(intent.direct_place().unwrap(), Place::Main);
+		intent.place = Place::DirectSession.encode().unwrap();
+		assert_eq!(intent.direct_place().unwrap(), Place::DirectSession);
+		intent.place = Place::In(crate::room::place::ThreadWord::from_bits(1))
+			.encode()
+			.unwrap();
+		assert!(intent.direct_place().is_err());
+		intent.place = "in:short".into();
+		assert!(intent.direct_place().is_err());
+	}
 }
