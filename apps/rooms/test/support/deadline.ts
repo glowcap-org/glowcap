@@ -10,14 +10,17 @@ import { fail } from "./fail.ts";
 
 /** The environment variable through which the build step names its wrapper. */
 const WRAPPER_SECONDS_ENV = "GLOWCAP_PROOF_WRAPPER_SECONDS";
-/** The wrapper's seconds for a proof run without it. */
-export const DEFAULT_WRAPPER_SECONDS = 180;
 /** Time the scenario keeps after its deadline to report and clean up. */
-export const WRAPPER_MARGIN_SECONDS = 30;
+const WRAPPER_MARGIN_SECONDS = 30;
 
 /** The scenario's seconds: the wrapper's, less the margin the wrapper leaves. */
 export function scenarioSeconds(wrapper: string | undefined): number {
-	const seconds = wrapper === undefined || wrapper === "" ? DEFAULT_WRAPPER_SECONDS : Number(wrapper);
+	if (wrapper === undefined || wrapper === "") {
+		throw new Error(
+			`${WRAPPER_SECONDS_ENV} is not set: run this proof through its \`zig build rooms-web-*\` step, which owns its deadline`,
+		);
+	}
+	const seconds = Number(wrapper);
 	if (!Number.isInteger(seconds) || seconds <= WRAPPER_MARGIN_SECONDS) {
 		throw new Error(
 			`${WRAPPER_SECONDS_ENV} must be a whole number above ${WRAPPER_MARGIN_SECONDS}, not ${wrapper}`,

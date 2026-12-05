@@ -2,7 +2,7 @@
 // seconds. The proof reads them and keeps thirty seconds below, so no proof
 // names its own total.
 
-import { DEFAULT_WRAPPER_SECONDS, scenarioSeconds, WRAPPER_MARGIN_SECONDS } from "./support/deadline.ts";
+import { scenarioSeconds } from "./support/deadline.ts";
 import { assertEquals } from "./assert.ts";
 
 Deno.test("the scenario keeps the wrapper's seconds less its margin", () => {
@@ -11,9 +11,16 @@ Deno.test("the scenario keeps the wrapper's seconds less its margin", () => {
 	assertEquals(scenarioSeconds("31"), 1);
 });
 
-Deno.test("a proof run without the wrapper keeps the stated default", () => {
-	assertEquals(scenarioSeconds(undefined), DEFAULT_WRAPPER_SECONDS - WRAPPER_MARGIN_SECONDS);
-	assertEquals(scenarioSeconds(""), DEFAULT_WRAPPER_SECONDS - WRAPPER_MARGIN_SECONDS);
+Deno.test("a proof run without the build step is refused, naming the step", () => {
+	for (const absent of [undefined, ""]) {
+		let refusal = "";
+		try {
+			scenarioSeconds(absent);
+		} catch (error) {
+			refusal = String(error);
+		}
+		assertEquals(refusal.includes("zig build rooms-web-"), true, `the absence was accepted or unnamed: ${refusal}`);
+	}
 });
 
 Deno.test("a wrapper the margin would swallow is refused, not clamped", () => {
