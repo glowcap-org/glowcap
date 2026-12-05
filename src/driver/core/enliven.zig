@@ -142,8 +142,7 @@ pub fn concreteEnlivenSession(self: *Host, peer: model.PeerLocator) HostError!?*
     if ((try self.designatorScheme(peer.transport)) != .key) return dialed;
     if (dialed) |session| {
         const partner = session.served.port.peer;
-        if (session.sessionOpen() and partner.verify_partner_handshake and
-            partner.partnerDurableProvenance(peer.designator) == .authenticated_transport)
+        if (session.sessionOpen() and partner.provesDurableKey(peer.designator))
             return session;
     }
     const key = foundation.crypto.PeerKey.fromDesignator(peer.designator) orelse return dialed;

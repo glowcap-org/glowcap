@@ -379,7 +379,7 @@ pub fn exporterCompleted(
     const demanded_partner_key = demandedPartnerKeyForPath(self, pending_view.plan, route_index);
     const authenticated_identity = if (demanded_partner_key) |demanded| authenticated: {
         const designator = demanded.toDesignator();
-        break :authenticated exporter.partnerDurableProvenance(&designator) == .authenticated_transport;
+        break :authenticated exporter.provesDurableKey(&designator);
     } else false;
     if (pending_view.plan.pathRequiresIdentity(route_index) and !authenticated_identity)
         return error.PeerIdentityMismatch;

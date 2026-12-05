@@ -42,7 +42,7 @@ pub fn matchSturdyrefPeer(
         // advertise another of the peer's transports, so it decides nothing
         // here beyond telling an unproved claim of this key from another peer.
         const peer = session.served.port.peer;
-        if (peer.partnerDurableProvenance(locator.designator) == .authenticated_transport) return .verified;
+        if (peer.provesDurableKey(locator.designator)) return .verified;
         if (!std.mem.eql(u8, locator.designator, identity.designator)) return error.PeerIdentityMismatch;
         return error.PeerIdentityUnverified;
     }
@@ -77,8 +77,7 @@ pub fn matchSelectedExporter(self: *Host, session: *HostSession, sturdyref: mode
 fn matchIdSturdyrefPeer(session: *HostSession, key: crypto.PeerKey) !PeerProvenance {
     const designator = key.toDesignator();
     const partner = session.served.port.peer;
-    if (!partner.verify_partner_handshake or partner.partnerDurableProvenance(designator[0..]) != .authenticated_transport)
-        return error.PeerIdentityUnverified;
+    if (!partner.provesDurableKey(designator[0..])) return error.PeerIdentityUnverified;
     return .verified;
 }
 
@@ -90,7 +89,6 @@ pub fn authenticatedSessionForKey(self: *const Host, key: foundation.crypto.Peer
     const session = self.sessions.get(self.peer_by_durable.get(key.bytes) orelse return null) orelse return null;
     if (session.lifecyclePhase() != .active) return null;
     const designator = key.toDesignator();
-    if (session.served.port.peer.partnerDurableProvenance(designator[0..]) != .authenticated_transport)
-        return null;
+    if (!session.served.port.peer.provesDurableKey(designator[0..])) return null;
     return session;
 }
