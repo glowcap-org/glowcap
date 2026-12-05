@@ -7,7 +7,14 @@
 import "../support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TERMINAL_KIND } from "../../lib/application_data.ts";
+import * as z from "zod/mini";
+import {
+	TERMINAL_KIND,
+	TERMINAL_LINES_WORD,
+	TERMINAL_MAX_COLUMNS,
+	TERMINAL_MAX_HISTORY_ROWS,
+	TERMINAL_MAX_ROWS,
+} from "../../lib/application_data.ts";
 import {
 	TERMINAL_CLEARED_WHOLE,
 	TERMINAL_EXITED_BRIEF,
@@ -34,6 +41,7 @@ import {
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
+import { DrawingSchema, readTerminal } from "../../web/ui/live/terminal/drawing.ts";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import type { Followed } from "../../web/ui/session/managed/following.ts";
@@ -156,4 +164,23 @@ Deno.test("a state the terminal kind does not hold reads as nothing", () => {
 	for (const state of ["{", "{}", JSON.stringify({ title: "x" })]) {
 		assertEquals(kind.read(state, null, null), null, state);
 	}
+});
+
+Deno.test("a drawing holds the lines, runs and text the Rust drawing can emit and no more", () => {
+	const drawn = readTerminal(TERMINAL_RUNNING_WHOLE);
+	ok(drawn != null && typeof drawn.output === "object", "the sample draws rows");
+	const blank = { runs: [], rest: null };
+	const withLines = (lines: unknown[]) => ({
+		...drawn,
+		output: { [TERMINAL_LINES_WORD]: { gone: 0, printed: true, lines } },
+	});
+	const accepted = (value: unknown) => z.safeParse(DrawingSchema, value).success;
+	const most = TERMINAL_MAX_HISTORY_ROWS + TERMINAL_MAX_ROWS;
+	ok(accepted(withLines(Array(most).fill(blank))), "the most lines Rust draws are read");
+	ok(!accepted(withLines(Array(most + 1).fill(blank))), "one line more is refused");
+	const run = (text: string) => ({ text, ink: null, paper: null, marks: [] });
+	ok(accepted(withLines([{ runs: [run("x".repeat(2 * TERMINAL_MAX_COLUMNS))], rest: null }])));
+	ok(!accepted(withLines([{ runs: [run("x".repeat(2 * TERMINAL_MAX_COLUMNS + 1))], rest: null }])));
+	ok(accepted(withLines([{ runs: Array(TERMINAL_MAX_COLUMNS).fill(run("x")), rest: null }])));
+	ok(!accepted(withLines([{ runs: Array(TERMINAL_MAX_COLUMNS + 1).fill(run("x")), rest: null }])));
 });

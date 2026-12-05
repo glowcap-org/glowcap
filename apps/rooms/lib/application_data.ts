@@ -244,6 +244,9 @@ export const TERMINAL_STATUS_WORDS = [
 	"lost",
 ] as const;
 export const TERMINAL_EXITED_WORD = "exited";
+export const TERMINAL_MAX_ROWS = 120;
+export const TERMINAL_MAX_COLUMNS = 320;
+export const TERMINAL_MAX_HISTORY_ROWS = 4096;
 export const TERMINAL_MARKS = [
 	"bold",
 	"dim",

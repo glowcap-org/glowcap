@@ -5,7 +5,7 @@ use rooms_application::{
 	live::{
 		Control, Controls, Depth, Detail, Follow, Held, Live, Share,
 		terminal::{
-			self, Change, Size, Status, Terminal,
+			self, Change, MAX_COLUMNS, MAX_HISTORY_ROWS, MAX_ROWS, Size, Status, Terminal,
 			drawing::{Drawn, Mark, Paint},
 		},
 	},
@@ -48,6 +48,13 @@ pub fn words(text: &mut String) -> Result<(), String> {
 		"export const TERMINAL_EXITED_WORD = {};",
 		json!(word_of(Status::Exited(0))?)
 	);
+	for (name, value) in [
+		("TERMINAL_MAX_ROWS", usize::from(MAX_ROWS)),
+		("TERMINAL_MAX_COLUMNS", usize::from(MAX_COLUMNS)),
+		("TERMINAL_MAX_HISTORY_ROWS", MAX_HISTORY_ROWS),
+	] {
+		let _ = writeln!(text, "export const {name} = {value};");
+	}
 	tuple(text, "TERMINAL_MARKS", words_of(Mark::ALL)?);
 	tuple(text, "TERMINAL_PAINT_WORDS", words_of([Paint::Ink, Paint::Paper])?);
 	let _ = writeln!(
