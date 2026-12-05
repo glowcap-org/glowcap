@@ -8,7 +8,14 @@
 // `RelayChannel`, so a held registered socket (the cold-dial rendezvous,
 // ADR-0034) can be the far side of another socket's relay.
 
-import { type ByteSink, type ByteSource, relayBytes, type RelayChannel, type RelayConfig } from "./relay.ts";
+import {
+	type ByteSink,
+	type ByteSource,
+	checkRelayConfig,
+	relayBytes,
+	type RelayChannel,
+	type RelayConfig,
+} from "./relay.ts";
 import type { Timer } from "@glowcap/runtime/transport";
 import {
 	type WebSocketByteChannel,
@@ -163,6 +170,7 @@ export async function webSocketRelay(
 	config: RelayConfig,
 	options?: WebSocketRelayOptions,
 ): Promise<void> {
+	checkRelayConfig(config);
 	const { source, sink, close, cancel } = wsByteIo(socket, options);
 	const stop = () => void close(1001, "relay stopped");
 	if (options?.signal?.aborted) stop();

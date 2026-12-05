@@ -8,6 +8,7 @@ import {
 import { Rendezvous } from "../rendezvous.ts";
 import { relayBytes } from "../relay.ts";
 import { isKeyDesignator, secondaryFailures } from "@glowcap/runtime";
+import { BINDING_RELAY_IDLE_TIMEOUT_MAX_MS } from "@glowcap/abi";
 import { assertEquals } from "../../test/assert.ts";
 
 function assertIncludes(actual: string, expected: string): void {
@@ -470,4 +471,31 @@ Deno.test("relayFailureLogger widens a continuing outage and keeps unexpected fa
 	assertEquals(lines.length, 4);
 	log(dial);
 	assertEquals(lines.length, 5);
+});
+
+Deno.test("relayBytes refuses an idle timeout that is not 0 or whole milliseconds in range", async () => {
+	let touched = false;
+	const source = { read: () => (touched = true, Promise.resolve(null)) };
+	const sink = { write: () => (touched = true, Promise.resolve()) };
+	const channel = {
+		read: () => (touched = true, Promise.resolve(null)),
+		write: () => (touched = true, Promise.resolve()),
+		close: () => Promise.resolve(),
+	};
+	const refused = [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY, BINDING_RELAY_IDLE_TIMEOUT_MAX_MS + 1];
+	for (const idleTimeoutMs of refused) {
+		let thrown: unknown = null;
+		try {
+			await relayBytes(source, sink, channel, { idleTimeoutMs, maxBytesPerSession: 0 }, () => Promise.resolve());
+		} catch (error) {
+			thrown = error;
+		}
+		if (!(thrown instanceof RangeError)) throw new Error(`idleTimeoutMs ${idleTimeoutMs} was not refused`);
+		assertIncludes(thrown.message, "idleTimeoutMs");
+		assertIncludes(thrown.message, String(idleTimeoutMs));
+	}
+	assertEquals(touched, false);
+	for (const idleTimeoutMs of [0, 1, BINDING_RELAY_IDLE_TIMEOUT_MAX_MS]) {
+		await relayBytes(source, sink, channel, { idleTimeoutMs, maxBytesPerSession: 0 }, () => Promise.resolve());
+	}
 });

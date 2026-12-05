@@ -15,6 +15,7 @@
 
 import { retainSecondaryFailure } from "@glowcap/runtime/transport";
 import type { Timer } from "@glowcap/runtime/transport";
+import { BINDING_RELAY_IDLE_TIMEOUT_MAX_MS } from "@glowcap/abi";
 
 /** A byte source: yields chunks to relay. `read` resolves null on EOF. */
 export interface ByteSource {
@@ -37,12 +38,25 @@ export interface RelayChannel {
 
 /** Per-session relay limits. */
 export interface RelayConfig {
-	/** Idle timeout in milliseconds; 0 disables it. */
+	/** Idle timeout in whole milliseconds, 1 through `BINDING_RELAY_IDLE_TIMEOUT_MAX_MS`;
+	 * 0 disables it. `checkRelayConfig` refuses anything else. */
 	idleTimeoutMs: number;
 	/** Maximum bytes relayed per session (both directions); 0 is unlimited.
 	 * Instantaneous memory is bounded by the sink's backpressure, so this is a
 	 * runaway/abuse backstop over the session's life, not a memory bound. */
 	maxBytesPerSession: number;
+}
+
+/** Refuse a config whose idle timeout cannot mean what it says: a `RangeError`
+ * naming the option and the value, before any session work starts. */
+export function checkRelayConfig(config: RelayConfig): void {
+	const ms = config.idleTimeoutMs;
+	if (!Number.isInteger(ms) || ms < 0 || ms > BINDING_RELAY_IDLE_TIMEOUT_MAX_MS) {
+		throw new RangeError(
+			`idleTimeoutMs=${ms} is not accepted: use 0 to disable it or a whole number of milliseconds ` +
+				`from 1 through ${BINDING_RELAY_IDLE_TIMEOUT_MAX_MS}`,
+		);
+	}
 }
 
 /**
@@ -65,6 +79,7 @@ export async function relayBytes(
 	config: RelayConfig,
 	closeSource: () => Promise<void>,
 ): Promise<void> {
+	checkRelayConfig(config);
 	let bytesTransferred = 0;
 	let timeoutHandle: Timer | null = null;
 	let teardownBarrier: Promise<void> | null = null;
