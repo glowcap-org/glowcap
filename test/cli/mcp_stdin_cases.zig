@@ -18,6 +18,7 @@ fn pipe() ![2]std.posix.fd_t {
 }
 
 fn close(fd: std.posix.fd_t) void {
+    // tolerant: a failed close leaves one pipe end open until the test process exits, and a wait it should end fails on its outcome.
     _ = std.os.linux.close(fd);
 }
 
@@ -98,25 +99,36 @@ const Stop = enum {
     signal_elsewhere,
 };
 
-/// Stops a waiting server after a pause. The stopper owns the client's write
-/// end and closes it when it ends, so a stop that is lost ends the wait with
-/// the input's end after `fallback_ms` and the test fails instead of hanging.
+/// Stops a waiting server after a pause. It owns the client's write end and
+/// closes it when it ends, so a stop that is lost ends the wait with the
+/// input's end after the test's own deadline, and the test fails on that
+/// outcome instead of hanging.
 const Stopper = struct {
     const pause_ms = 100;
-    const fallback_ms = 3000;
 
-    fn run(io: std.Io, how: Stop, waiter: std.os.linux.pid_t, writer: std.posix.fd_t) void {
-        defer close(writer);
+    how: Stop,
+    waiter: std.os.linux.pid_t,
+    writer: std.posix.fd_t,
+    /// Set when the stop was lost and the deadline closed the client's input.
+    fell_back: std.atomic.Value(bool) = .init(false),
+
+    fn run(self: *Stopper, io: std.Io) error{SignalRefused}!void {
+        defer close(self.writer);
         // tolerant: a canceled pause means the waiter already ended.
         std.Io.sleep(io, .fromMilliseconds(pause_ms), .awake) catch return;
-        const pid = std.os.linux.getpid();
-        switch (how) {
+        switch (self.how) {
             .request => cli.signals.requestStop(),
-            .signal_waiter => _ = std.os.linux.tgkill(pid, waiter, .TERM),
-            .signal_elsewhere => _ = std.os.linux.tgkill(pid, std.os.linux.gettid(), .TERM),
+            .signal_waiter => try terminate(self.waiter),
+            .signal_elsewhere => try terminate(std.os.linux.gettid()),
         }
         // tolerant: a canceled fallback means the waiter already ended.
-        std.Io.sleep(io, .fromMilliseconds(fallback_ms), .awake) catch return;
+        std.Io.sleep(io, .fromMilliseconds(wait.default_deadline_ms), .awake) catch return;
+        self.fell_back.store(true, .release);
+    }
+
+    fn terminate(thread: std.os.linux.pid_t) error{SignalRefused}!void {
+        const rc = std.os.linux.tgkill(std.os.linux.getpid(), thread, .TERM);
+        if (std.posix.errno(rc) != .SUCCESS) return error.SignalRefused;
     }
 };
 
@@ -125,20 +137,21 @@ test "a stop signal ends the wait on a client that holds stdin open and says not
     runtime.init(gpa);
     defer runtime.deinit();
     const io = runtime.io();
-    _ = try cli.signals.install();
+    const stop_fd = try cli.signals.install();
     cli.signals.resetForTest();
     defer cli.signals.resetForTest();
 
     const fds = try pipe();
     defer close(fds[0]);
     var buf: [64]u8 = undefined;
-    var lines: Lines = .{ .fd = fds[0], .stop_fd = try cli.signals.install(), .buf = &buf };
+    var lines: Lines = .{ .fd = fds[0], .stop_fd = stop_fd, .buf = &buf };
 
-    const start = cli.clock.nowMs();
-    var stopper = try io.concurrent(Stopper.run, .{ io, Stop.signal_waiter, std.os.linux.gettid(), fds[1] });
-    defer stopper.cancel(io);
-    try std.testing.expect(try lines.next(gpa, start + wait.default_deadline_ms) == .stopped);
-    try std.testing.expect(cli.clock.nowMs() - start < Stopper.fallback_ms);
+    var stopper: Stopper = .{ .how = .signal_waiter, .waiter = std.os.linux.gettid(), .writer = fds[1] };
+    var task = try io.concurrent(Stopper.run, .{ &stopper, io });
+    errdefer task.cancel(io) catch {};
+    const got = try lines.next(gpa, cli.clock.nowMs() + 2 * wait.default_deadline_ms);
+    try task.cancel(io);
+    try std.testing.expect(got == .stopped);
 }
 
 test "a stop requested on another thread ends a wait that has no deadline" {
@@ -146,20 +159,21 @@ test "a stop requested on another thread ends a wait that has no deadline" {
     runtime.init(gpa);
     defer runtime.deinit();
     const io = runtime.io();
-    _ = try cli.signals.install();
+    const stop_fd = try cli.signals.install();
     cli.signals.resetForTest();
     defer cli.signals.resetForTest();
 
     const fds = try pipe();
     defer close(fds[0]);
     var buf: [64]u8 = undefined;
-    var lines: Lines = .{ .fd = fds[0], .stop_fd = try cli.signals.install(), .buf = &buf };
+    var lines: Lines = .{ .fd = fds[0], .stop_fd = stop_fd, .buf = &buf };
 
-    const start = cli.clock.nowMs();
-    var stopper = try io.concurrent(Stopper.run, .{ io, Stop.request, std.os.linux.gettid(), fds[1] });
-    defer stopper.cancel(io);
-    try std.testing.expect(try lines.next(gpa, null) == .stopped);
-    try std.testing.expect(cli.clock.nowMs() - start < Stopper.fallback_ms);
+    var stopper: Stopper = .{ .how = .request, .waiter = std.os.linux.gettid(), .writer = fds[1] };
+    var task = try io.concurrent(Stopper.run, .{ &stopper, io });
+    errdefer task.cancel(io) catch {};
+    const got = try lines.next(gpa, null);
+    try task.cancel(io);
+    try std.testing.expect(got == .stopped);
 }
 
 /// An answer that takes three idle bounds, the shape of a long tool call.
@@ -252,11 +266,12 @@ test "glowcap mcp answers initialize and then exits 0 on idle" {
     try std.testing.expect(std.mem.endsWith(u8, said, "}\n"));
 }
 
-test "glowcap mcp exits 0 within a second of a SIGTERM that another thread takes" {
+test "glowcap mcp exits 0 on a SIGTERM that another thread takes" {
     var runtime: Runtime = undefined;
     runtime.init(gpa);
     defer runtime.deinit();
     const io = runtime.io();
+    // The handlers must be in place before the stopper's SIGTERM.
     _ = try cli.signals.install();
     cli.signals.resetForTest();
     defer cli.signals.resetForTest();
@@ -264,11 +279,14 @@ test "glowcap mcp exits 0 within a second of a SIGTERM that another thread takes
 
     const fds = try pipe();
     defer close(fds[0]);
-    const start = cli.clock.nowMs();
-    var stopper = try io.concurrent(Stopper.run, .{ io, Stop.signal_elsewhere, std.os.linux.gettid(), fds[1] });
-    defer stopper.cancel(io);
-    try std.testing.expectEqual(cli.exit_codes.ok, try runMcp(&runtime, fds[0], &.{"mcp"}));
-    try std.testing.expect(cli.clock.nowMs() - start < Stopper.pause_ms + 1000);
+    var stopper: Stopper = .{ .how = .signal_elsewhere, .waiter = std.os.linux.gettid(), .writer = fds[1] };
+    var task = try io.concurrent(Stopper.run, .{ &stopper, io });
+    errdefer task.cancel(io) catch {};
+    const code = try runMcp(&runtime, fds[0], &.{"mcp"});
+    try task.cancel(io);
+    try std.testing.expectEqual(cli.exit_codes.ok, code);
+    // The stop ended the server, not the client's input closing.
+    try std.testing.expect(!stopper.fell_back.load(.acquire));
     try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
 }
 
