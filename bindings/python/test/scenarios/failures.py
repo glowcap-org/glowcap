@@ -405,7 +405,8 @@ async def _iroh_cancel_failure_never_skips_cleanup() -> None:
         _iroh_async.IrohNetlayer = original
         os.close(read_end)
         os.close(write_end)
-    assert DialNetlayer.last.cancelled == [1], DialNetlayer.last.cancelled
+    # The owner's close() cancels the still-registered dial once more; it cannot raise.
+    assert set(DialNetlayer.last.cancelled) == {1}, DialNetlayer.last.cancelled
     assert DialNetlayer.last.closed, "a failed cancel left the netlayer open"
 
 
