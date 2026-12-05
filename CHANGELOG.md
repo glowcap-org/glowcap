@@ -107,6 +107,10 @@ Releases before 0.1.7 are in the
 - A Rooms bot at its hourly limit tells the requester when to ask again. Restarting preserves the limit and the notice. Operators can inspect skips and delivery in `bot status`.
 - The Rooms loading indicator stays centered through Attach and returns keyboard focus to the button if the link is refused. Settings asks before a reload would discard a picked file or a pending draft.
 - To reset one workspace, open it and choose **Settings** → **Session** → **Export or reset…**. The setup screen’s **Delete browser data…** applies to all Rooms workspaces in that browser profile.
+- A Rooms bot keeps an ACP session when the agent refuses to resume it for a passing reason, such as an adapter that would not start. The turn fails with that reason and the next message continues the session. Before, the bot began a new session and the conversation lost its history.
+- A late answer to a question or an approval from an ACP run that failed or was withdrawn no longer settles a later request. A permission request raised inside a subagent the agent announced waits in the turn's card instead of being cancelled.
+- A Rooms bot session's settings no longer lock after eight changes the agent never answered. After a Pi model change the session offers the new model's thinking levels, or none when Pi will not list them.
+- A Pi agent line over 4 MiB fails the turn and says so, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 
 ## [0.1.9] - 2026-11-27
 
