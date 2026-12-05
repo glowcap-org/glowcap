@@ -125,8 +125,9 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 		}
 		if called_off {
 			// The saved stop owes every command the turn started an ask to
-			// stop, which the reader's call may have failed to make. An error
-			// tries this step again.
+			// stop, which the reader's call may have failed to make. A
+			// transient error tries this step again, and any other fails the
+			// turn as it would anywhere in the step.
 			crate::bot::background::stop_turn(env.store.root(), id, crate::bot::reminders::now())?;
 			let parts = answer_parts(env, id, reply::NO_REPLY)?;
 			return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
