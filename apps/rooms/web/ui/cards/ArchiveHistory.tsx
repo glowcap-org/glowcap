@@ -279,7 +279,6 @@ export function DmArchiveHistory(
 						id="convcardShareArchive"
 						busy={working}
 						busyLabel={archiveHanding}
-						disabled={working}
 						onClick={() => void hand()}
 					>
 						{archiveHand}
@@ -464,7 +463,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 					<Button
 						id="convcardShareArchive"
 						busy={working}
-						disabled={working || peer.trim() === ""}
+						disabled={peer.trim() === ""}
 						onClick={() => void hand()}
 					>
 						{archiveHand}

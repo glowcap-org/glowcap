@@ -168,7 +168,7 @@ export function SessionIssueModal(
 							<div className="actions">
 								<Button
 									busy={busy}
-									disabled={busy || waiting}
+									disabled={waiting}
 									aria-describedby={waiting ? WAITING : undefined}
 									onClick={() => void submit()}
 								>
@@ -322,7 +322,6 @@ export function SessionIssueModal(
 							key="review"
 							size="large"
 							busy={busy}
-							disabled={busy}
 							onClick={() => void act(gestures.review)}
 						>
 							{text.reviewIssuer}
@@ -334,7 +333,7 @@ export function SessionIssueModal(
 							key="recover"
 							size="large"
 							busy={busy}
-							disabled={busy || waiting}
+							disabled={waiting}
 							aria-describedby={waiting ? WAITING : undefined}
 							onClick={() => void submit()}
 						>
@@ -349,9 +348,8 @@ export function SessionIssueModal(
 							form="sessionIssueForm"
 							size="large"
 							busy={busy}
-							disabled={busy || waiting || permissionRefusal(shown.permissions) !== "" ||
-								!accessLabelFits(shown.label) || !Number.isInteger(shown.depth) ||
-								shown.depth < 0}
+							disabled={waiting || permissionRefusal(shown.permissions) !== "" ||
+								!accessLabelFits(shown.label) || !Number.isInteger(shown.depth) || shown.depth < 0}
 							aria-describedby={waiting ? WAITING : undefined}
 						>
 							{text.create}

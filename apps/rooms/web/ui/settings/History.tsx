@@ -149,7 +149,6 @@ export function HistorySettings(
 						<Button
 							id="historyReadAgain"
 							busy={busy}
-							disabled={busy}
 							onClick={() => void retry()}
 						>
 							{historyReadAgain}
@@ -205,7 +204,6 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 							type="button"
 							variant="quiet"
 							busy={busy}
-							disabled={busy}
 							onClick={() => void useOwn()}
 						>
 							{historyUseSessionArchive}
@@ -314,7 +312,7 @@ function ArchivePeerModal(
 				</Field>
 				<p className="hint">{historyPeerSessionRetains}</p>
 				<div className="actions" data-fill>
-					<Button type="submit" size="large" busy={busy} disabled={busy || link.trim() === ""}>
+					<Button type="submit" size="large" busy={busy} disabled={link.trim() === ""}>
 						{historyPeerCommit}
 					</Button>
 				</div>

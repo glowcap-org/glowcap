@@ -105,11 +105,10 @@ export function useComposerReconnect(
 	};
 	return (
 		<JoinPress
-			busy={recovering || joiningNow}
 			// The request is taken before the room's membership changes, so a
-			// join pressed here holds the press until the room joins.
-			disabled={recovering || startedHere || room.membership === "joining"}
-			started={startedHere}
+			// join pressed here stays busy until the room joins.
+			busy={recovering || startedHere || joiningNow}
+			disabled={directoryAway}
 			field={field}
 			onPress={recover}
 		>
@@ -126,31 +125,22 @@ export function useComposerReconnect(
 	);
 }
 
-/** The press itself. A busy press is disabled, which takes the keyboard off
- * it, so a press started here hands the keyboard on from the page as well as
- * from itself when it goes. */
+/** The press itself. A busy press keeps the keyboard, so when it goes with
+ * the keyboard on it, the keyboard moves on to `field`. */
 export function JoinPress(
-	{ busy, disabled, started, field, onPress, children }: {
+	{ busy, disabled, field, onPress, children }: {
 		busy: boolean;
 		disabled: boolean;
-		/** Whether this composer's press started the join under way. */
-		started: boolean;
 		field: RefObject<HTMLElement | null>;
 		onPress: () => void;
 		children: ReactNode;
 	},
 ) {
 	const button = useRef<HTMLButtonElement>(null);
-	const held = useRef(started);
-	useLayoutEffect(() => {
-		held.current = started;
-	}, [started]);
 	useLayoutEffect(() => {
 		const element = button.current;
 		return () => {
-			const focused = document.activeElement;
-			if (focused !== element && !(held.current && focused === document.body)) return;
-			field.current?.focus({ preventScroll: true });
+			if (element != null && document.activeElement === element) field.current?.focus({ preventScroll: true });
 		};
 	}, [field]);
 	return (

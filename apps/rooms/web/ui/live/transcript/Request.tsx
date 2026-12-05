@@ -5,15 +5,14 @@
 //
 // A pressed choice holds every act of the request until the followed copy
 // shows the request's control changed, or the call is refused: the call
-// returning only says the bot took it. When the request settles and its
-// choices go, the keyboard stays in the record. A refused choice takes the
-// keyboard back.
+// returning only says the bot took it. A pressed choice keeps the keyboard
+// while it is held, and when the request settles and its choices go, the
+// keyboard stays in the record.
 import {
 	createContext,
 	type FormEvent,
 	type ReactNode,
 	useContext,
-	useEffect,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -118,7 +117,6 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 					choices={request.choices}
 					labelledBy={prompted(request, entry) ? promptId : null}
 					pressed={pressed}
-					refused={refused && held?.entry === entry.id ? held.at : null}
 					busy={busy}
 					onPress={(at) => {
 						setHeld({ entry: entry.id, control: reference, at });
@@ -137,47 +135,29 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 }
 
 /** The request's choices, named by its question where the request draws
- * one. The pressed choice says it is busy while it is held. When the choices
- * go with the focus among them, or with focus fallen to the page from the
- * choice a press disabled, the record's region takes it, as the typing
- * field's does (`TerminalOpened.tsx`). */
+ * one. The pressed choice is busy while it is held, and the others are
+ * disabled. When the choices go with the focus among them, the record's
+ * region takes it, as the typing field's does (`TerminalOpened.tsx`). */
 function Choices(
-	{ choices, labelledBy, pressed, refused, busy, onPress, children }: {
+	{ choices, labelledBy, pressed, busy, onPress, children }: {
 		choices: readonly string[];
 		/** The id of the drawn question, or null when the step's name says it. */
 		labelledBy: string | null;
 		/** The choice held, or null. */
 		pressed: number | null;
-		/** The choice whose call was refused, or null. */
-		refused: number | null;
 		busy: boolean;
 		onPress: (at: number) => void;
 		children: ReactNode;
 	},
 ) {
 	const group = useRef<HTMLDivElement>(null);
-	const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-	const holding = useRef(false);
-	holding.current = pressed != null;
 	useLayoutEffect(() => {
 		const element = group.current;
 		return () => {
-			const focused = document.activeElement;
-			if (element == null) return;
-			if (!element.contains(focused) && !(holding.current && focused === document.body)) return;
+			if (element == null || !element.contains(document.activeElement)) return;
 			element.closest<HTMLElement>(".live-scroll")?.focus({ preventScroll: true });
 		};
 	}, []);
-	useEffect(() => {
-		if (refused == null) return;
-		const frame = requestAnimationFrame(() => {
-			const focused = document.activeElement;
-			if (focused !== document.body && !group.current?.contains(focused)) return;
-			const target = buttons.current[refused];
-			if (target?.isConnected === true && !target.disabled) target.focus();
-		});
-		return () => cancelAnimationFrame(frame);
-	}, [refused]);
 	return (
 		<div
 			ref={group}
@@ -189,13 +169,10 @@ function Choices(
 			{choices.map((choice, at) => (
 				<Button
 					key={at}
-					ref={(button) => {
-						buttons.current[at] = button;
-					}}
 					variant="quiet"
 					size="small"
 					busy={pressed === at}
-					disabled={busy}
+					disabled={busy && pressed !== at}
 					onClick={() => onPress(at)}
 				>
 					{choice}

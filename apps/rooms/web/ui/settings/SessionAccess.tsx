@@ -335,7 +335,7 @@ function HoldControlModal({ open, onClose }: { open: boolean; onClose(): void })
 					)}
 				</Field>
 				<div className="actions" data-fill>
-					<Button type="submit" size="large" busy={busy} disabled={busy || uri.trim() === ""}>
+					<Button type="submit" size="large" busy={busy} disabled={uri.trim() === ""}>
 						{text.holdControl}
 					</Button>
 				</div>

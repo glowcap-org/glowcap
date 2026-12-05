@@ -168,7 +168,7 @@ export function CapabilitySetForm() {
 						id="opsCapabilitySetSave"
 						type="submit"
 						busy={model.busy}
-						disabled={!actionable || model.busy}
+						disabled={!actionable}
 					>
 						{model.retryPending ? capabilitySetRetry : capabilitySetSave}
 					</Button>

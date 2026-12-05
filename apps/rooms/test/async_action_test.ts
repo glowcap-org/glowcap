@@ -1,8 +1,14 @@
 // A control's asynchronous work runs once per press, reports its refusal, and
-// says nothing after the reader stops it or the control goes away.
+// says nothing after the reader stops it or the control goes away. While it
+// runs, the control keeps the keyboard and refuses the press.
 import { assertEquals } from "./assert.ts";
 import { deferred } from "./support/managed_viewer.ts";
 import { ActionRun } from "../web/ui/async_action.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Button } from "../web/ui/Button.tsx";
+import { Switch } from "../web/ui/Switch.tsx";
+import { pressState } from "./support/markup.ts";
 
 function action(work: (signal: AbortSignal) => Promise<unknown>) {
 	let changes = 0;
@@ -90,7 +96,7 @@ Deno.test("a synchronous throw is a refusal, not an escaped exception", async ()
 	assertEquals(run.why.includes("no held control"), true);
 });
 
-import { PRESENTATION, PresentationRun, watchVisibility } from "../web/ui/presentation.ts";
+import { busyPress, PRESENTATION, PresentationRun, watchVisibility } from "../web/ui/presentation.ts";
 
 for (const delay of [PRESENTATION.busy, PRESENTATION.sending, PRESENTATION.connection]) {
 	Deno.test(`progress appears at ${delay}ms and retired timers cannot paint a later run`, () => {
@@ -170,4 +176,43 @@ Deno.test("only a pending wait listens for the tab becoming visible", () => {
 	assertEquals(removed, 1);
 	target.dispatchEvent(new Event("visibilitychange"));
 	assertEquals(woken, 1);
+});
+
+Deno.test("a busy control refuses its press and keeps it from submitting", () => {
+	let pressed = 0;
+	let prevented = 0;
+	const event = { preventDefault: () => prevented++ };
+	const onClick = () => pressed++;
+	const busy = busyPress(true, false, onClick);
+	assertEquals([busy.disabled, busy["aria-disabled"]], [false, true]);
+	busy.onClick(event);
+	assertEquals([pressed, prevented], [0, 1], "a busy press does nothing, not even its default");
+	const refused = busyPress(true, true, onClick);
+	assertEquals([refused.disabled, refused["aria-disabled"]], [true, undefined], "refused is not busy");
+	const resting = busyPress(false, false, onClick);
+	assertEquals(resting["aria-disabled"], undefined);
+	resting.onClick(event);
+	assertEquals([pressed, prevented], [1, 1], "a resting press reaches the caller with its default");
+});
+
+Deno.test("a busy button or switch keeps the keyboard, and a disabled one does not", () => {
+	const drawn = (control: "button" | "switch", busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			control === "button"
+				? createElement(Button, { id: "pressed", busy, disabled }, "Save")
+				: createElement(Switch, { id: "pressed", checked: false, label: "Save", busy, disabled }),
+		);
+	for (const control of ["button", "switch"] as const) {
+		assertEquals(
+			pressState(drawn(control, true, false), "pressed"),
+			"busy",
+			`a busy ${control} is refused, not disabled`,
+		);
+		assertEquals(
+			pressState(drawn(control, true, true), "pressed"),
+			"disabled",
+			`a disabled ${control} stays disabled`,
+		);
+		assertEquals(pressState(drawn(control, false, false), "pressed"), "offered", `a ${control} at rest is offered`);
+	}
 });

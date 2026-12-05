@@ -1,5 +1,5 @@
 import { classNames } from "./classes.ts";
-import { ControlProgress, useProgress } from "./presentation.ts";
+import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 // The one rooms control whose meaning is carried by an interface icon.
 //
 // Callers choose three independent facts: size is touch/layout geometry,
@@ -33,8 +33,9 @@ export type IconButtonProps =
 		/** A short count attached to the icon: the figure, or the element that
 		 * draws it. Never arbitrary button content. */
 		badge?: ReactNode;
-		/** The action is in flight. The glyph gives way to the shared progress
-		 * ring and the control cannot be pressed a second time. */
+		/** The action is in flight. The control keeps the keyboard and refuses
+		 * a second press (`busyPress`), and the glyph gives way to the shared
+		 * progress ring once it shows. */
 		busy?: boolean;
 	};
 
@@ -58,6 +59,7 @@ export function IconButton({
 	title,
 	type = "button",
 	disabled,
+	onClick,
 	...button
 }: IconButtonProps) {
 	const classes = classNames("icon-button", className);
@@ -66,6 +68,7 @@ export function IconButton({
 		<>
 			<button
 				{...button}
+				{...busyPress(busy, disabled, onClick)}
 				type={type}
 				className={classes}
 				data-size={size}
@@ -73,7 +76,6 @@ export function IconButton({
 				data-tone={tone}
 				data-shape={shape}
 				data-busy={progress || undefined}
-				disabled={disabled || busy}
 				aria-label={label}
 				title={title ?? label}
 			>

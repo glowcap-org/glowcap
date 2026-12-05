@@ -206,7 +206,6 @@ export function PeeringPane(
 															variant="quiet"
 															busy={row.phase === "revoking" ||
 																revoking.has(String(row.id))}
-															disabled={revoking.has(String(row.id))}
 															onClick={() => revoke(row.id)}
 														>
 															Revoke

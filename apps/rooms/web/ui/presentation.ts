@@ -91,8 +91,24 @@ export function useProgress(pending: boolean, delay: number = PRESENTATION.busy,
 	return pending && run.visible(identity, delay);
 }
 
+/** The press props of a control whose own work is `busy`. A busy control
+ * stays where the keyboard is and refuses the press: it says so with
+ * `aria-disabled`, and its click is dropped with its default, so a busy submit
+ * does not submit. Only the caller's `disabled` takes the control out of
+ * reach, and the browser then fires no click at all. */
+export function busyPress<E extends { preventDefault(): void }>(
+	busy: boolean,
+	disabled: boolean | undefined,
+	onClick: ((event: E) => void) | undefined,
+): { disabled: boolean | undefined; "aria-disabled"?: true; onClick: (event: E) => void } {
+	if (busy && disabled !== true) {
+		return { disabled, "aria-disabled": true, onClick: (event) => event.preventDefault() };
+	}
+	return { disabled, onClick: (event) => onClick?.(event) };
+}
+
 // A mounted, quiet live region announces a delayed wait once. It is outside
-// the disabled control, whose accessible name continues to name its action.
+// the busy control, whose accessible name continues to name its action.
 function controlText(node: ReactNode): string {
 	return Children.toArray(node).map((child): string => {
 		if (typeof child === "string" || typeof child === "number") return String(child);

@@ -103,7 +103,7 @@ export function RowClose(
 				tone={oneWay ? "danger" : "neutral"}
 				title={title}
 				busy={closing.busy}
-				disabled={disabled || closing.busy}
+				disabled={disabled}
 				onClick={(e) => {
 					e.stopPropagation();
 					void closing.run();

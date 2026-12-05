@@ -310,7 +310,7 @@ function AttachModal(
 						type="submit"
 						size="large"
 						busy={busy}
-						disabled={busy || link.trim() === ""}
+						disabled={link.trim() === ""}
 					>
 						{sessionAttachCommit}
 					</Button>

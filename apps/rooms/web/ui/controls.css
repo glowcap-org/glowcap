@@ -98,30 +98,30 @@
 	/* Paper hover is ink on a cream wash. Inverse and on-accent sit on dark
 	   or amber. That wash would paint them the colour of the plate and they
 	   would vanish. Their own rules below keep a wash that still contrasts. */
-	.icon-button:hover:not(:disabled):not([data-tone="inverse"]):not([data-tone="on-accent"]) {
+	.icon-button:hover:not(:disabled, [aria-disabled="true"]):not([data-tone="inverse"]):not([data-tone="on-accent"]) {
 		background: var(--hover);
 		color: var(--ink);
 	}
-	.icon-button[data-tone="accent"]:hover:not(:disabled) {
+	.icon-button[data-tone="accent"]:hover:not(:disabled, [aria-disabled="true"]) {
 		background: color-mix(in srgb, var(--accent) 14%, transparent);
 		border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 		color: var(--accent-ink);
 	}
-	.icon-button[data-tone="teal"]:hover:not(:disabled) {
+	.icon-button[data-tone="teal"]:hover:not(:disabled, [aria-disabled="true"]) {
 		background: color-mix(in srgb, var(--teal) 14%, transparent);
 		border-color: color-mix(in srgb, var(--teal) 40%, transparent);
 		color: var(--teal-ink);
 	}
-	.icon-button[data-tone="danger"]:hover:not(:disabled) {
+	.icon-button[data-tone="danger"]:hover:not(:disabled, [aria-disabled="true"]) {
 		background: color-mix(in srgb, var(--danger) 14%, transparent);
 		color: var(--danger);
 	}
-	.icon-button[data-tone="inverse"]:hover:not(:disabled) {
+	.icon-button[data-tone="inverse"]:hover:not(:disabled, [aria-disabled="true"]) {
 		background: rgba(255, 255, 255, 0.16);
 		border-color: color-mix(in srgb, #fff 50%, transparent);
 		color: #fff;
 	}
-	.icon-button[data-tone="on-accent"]:hover:not(:disabled) {
+	.icon-button[data-tone="on-accent"]:hover:not(:disabled, [aria-disabled="true"]) {
 		background: var(--mine-action-hover);
 		color: var(--on-accent);
 	}
@@ -135,7 +135,7 @@
 	background: color-mix(in srgb, #000 45%, transparent);
 }
 @media (hover: hover) {
-	.icon-button[data-variant="solid"][data-tone="accent"]:hover:not(:disabled) {
+	.icon-button[data-variant="solid"][data-tone="accent"]:hover:not(:disabled, [aria-disabled="true"]) {
 		filter: brightness(1.05);
 		transform: translateY(-1px);
 	}
@@ -159,7 +159,7 @@
    washing, because the chip is the state and a lighter film over it would read
    as the state weakening. */
 @media (hover: hover) {
-	.icon-button[aria-pressed="true"]:not([data-variant="solid"]):hover:not(:disabled) {
+	.icon-button[aria-pressed="true"]:not([data-variant="solid"]):hover:not(:disabled, [aria-disabled="true"]) {
 		background: color-mix(in srgb, var(--accent) 34%, transparent);
 		border-color: var(--accent);
 		color: var(--accent-ink);
@@ -173,7 +173,7 @@
    accent lift above. A button being pressed is under the pointer by definition,
    so the two always meet, and the press is the one that should win: the control
    goes down under the finger rather than staying lifted. */
-.icon-button[data-variant][data-tone]:active:not(:disabled) {
+.icon-button[data-variant][data-tone]:active:not(:disabled, [aria-disabled="true"]) {
 	transform: scale(.93);
 }
 .icon-button:disabled {

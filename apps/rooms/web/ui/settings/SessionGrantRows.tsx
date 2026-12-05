@@ -228,7 +228,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 									key={ended ? "remove" : "ask"}
 									variant="quiet"
 									busy={remove.busy}
-									disabled={running != null || remove.busy || !offers.remove}
+									disabled={running != null || !offers.remove}
 									aria-describedby={removal != null ? "sessionGrantRemoval" : undefined}
 									onClick={() => ended ? remove.run() : setAsking(true)}
 								>
@@ -280,7 +280,6 @@ export function DescendantsSection({ descendants, inspect }: {
 						<Button
 							variant="quiet"
 							busy={inspect.busy}
-							disabled={inspect.busy}
 							onClick={() => inspect.run(more)}
 						>
 							{text.more}
@@ -293,7 +292,6 @@ export function DescendantsSection({ descendants, inspect }: {
 						<Button
 							variant="quiet"
 							busy={inspect.busy}
-							disabled={inspect.busy}
 							onClick={() => inspect.run()}
 						>
 							{sessionTryNow}
