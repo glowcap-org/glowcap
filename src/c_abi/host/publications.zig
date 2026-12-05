@@ -69,17 +69,20 @@ pub fn publishDurable(
     const out = out_swiss orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     const entropy_bytes = shared.sliceFromC(entropy, entropy_len) catch |err|
         return shared.marshalErrorToCode(err);
+    if (hosted_behavior.preflightHostedTransfer(inst)) |code| return code;
+    // The bridge takes ctx here: every later refusal discards it, running free once.
+    const hosted = hosted_behavior.hostedBridge(inst.allocator, selected_behavior, ctx, free) catch |err|
+        return host_error.errToCode(err);
     if (entropy_bytes.len != engine.durable_swiss_entropy_len) {
+        hosted.discard();
         shared.setLastError("host: durable entropy must be exactly {d} bytes", .{engine.durable_swiss_entropy_len});
         return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     }
     if (swiss_cap < engine.durable_swiss_len) {
+        hosted.discard();
         shared.setLastError("host: durable swiss buffer needs {d} bytes", .{engine.durable_swiss_len});
         return shared.GLOWCAP_ERR_BUFFER_TOO_SMALL;
     }
-    if (hosted_behavior.preflightHostedTransfer(inst)) |code| return code;
-    const hosted = hosted_behavior.hostedBridge(inst.allocator, selected_behavior, ctx, free) catch |err|
-        return host_error.errToCode(err);
     var entropy_fixed: [engine.durable_swiss_entropy_len]u8 = undefined;
     @memcpy(&entropy_fixed, entropy_bytes);
     const minted = inst.core.publishHostedDurable(entropy_fixed, hosted) catch |err|

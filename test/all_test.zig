@@ -544,6 +544,7 @@ comptime {
         _ = @import("c_abi/host/values_test.zig");
         _ = @import("c_abi/host/turn_test.zig");
         _ = @import("c_abi/host/local_delivery_test.zig");
+        _ = @import("c_abi/host/ctx_transfer_test.zig");
         _ = @import("c_abi/host/invocation_test.zig");
         _ = @import("c_abi/host/dial_plan_test.zig");
         _ = @import("c_abi/host/pending_dial_test.zig");
