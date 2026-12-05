@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 from collections.abc import Callable
+from functools import partial
 
 from ._abi_value import _DEFAULT_CODEC
 from ._constants import ERR_CLOSED as _ERR_CLOSED
@@ -17,7 +18,7 @@ from ._constants_gen import IROH_EV_CLOSED as _IROH_EV_CLOSED
 from ._constants_gen import IROH_EV_CONNECT as _IROH_EV_CONNECT
 from ._constants_gen import IROH_EV_READABLE as _IROH_EV_READABLE
 from ._constants_gen import IROH_EV_WRITABLE as _IROH_EV_WRITABLE
-from ._errors import GlowcapError, _retain_cleanup_failure
+from ._errors import GlowcapError, _retain_cleanup_failure, _run_every_step
 from ._ffi_iroh import _IrohReadyEvent
 from ._host import Host
 from ._iroh_endpoint import IrohConfig, IrohConnection, IrohNetlayer, Reachability, adopt_loop_provider
@@ -171,32 +172,46 @@ class _IrohLoop:
         self._failure = failure
         self._closed = True
         cancel_failure: BaseException | None = None
+        raised: Exception | None = None
+
+        def cancel(request_id: int) -> None:
+            nonlocal cancel_failure
+            try:
+                self._netlayer.cancel_connect(request_id)
+            except Exception as error:
+                # Every dial is still settled and the rest of the close still
+                # runs; the first failed cancel is the loop's failure.
+                if cancel_failure is None:
+                    cancel_failure = error
+
+        steps: list[Callable[[], object]] = []
+        if self._aio_loop is not None and self._fd >= 0:
+            steps.append(self._remove_reader)
+        for w in list(self._conns.values()):
+            steps.append(partial(self._wake_closed, w, failure))
+            steps.append(w.conn.close)
+        steps.append(self._conns.clear)
+        steps.extend(partial(cancel, request_id) for request_id in list(self._dials))
         try:
-            if self._aio_loop is not None and self._fd >= 0:
-                self._aio_loop.remove_reader(self._fd)
-                self._fd = -1
-            for w in list(self._conns.values()):
-                self._wake_closed(w, failure)
-                w.conn.close()
-            self._conns.clear()
-            for request_id in list(self._dials):
-                try:
-                    self._netlayer.cancel_connect(request_id)
-                except Exception as error:
-                    # Every dial is still settled and the rest of the close still
-                    # runs; the first failed cancel is the loop's failure.
-                    # A failure passed to close() wins over this one: the first cause is kept.
-                    if cancel_failure is None:
-                        cancel_failure = error
+            _run_every_step(steps)
+        except Exception as error:
+            raised = error
+            raise
         finally:
-            # An interrupt anywhere above still propagates, after every dial is
-            # settled and none stays registered.
+            # An interrupt anywhere above still propagates, after every step ran,
+            # every dial is settled and none stays registered.
             for fut in self._dials.values():
                 if not fut.done():
                     fut.set_exception(failure or GlowcapError(_ERR_CLOSED, "iroh loop closed"))
             self._dials.clear()
+            # A failure passed to close() wins; else the first one the close met.
             if self._failure is None:
-                self._failure = cancel_failure
+                self._failure = raised or cancel_failure
+
+    def _remove_reader(self) -> None:
+        fd, self._fd = self._fd, -1
+        assert self._aio_loop is not None
+        self._aio_loop.remove_reader(fd)
 
     def _wake_closed(self, w: _ConnWaiters, failure: BaseException | None = None) -> None:
         w.closed = True
@@ -343,21 +358,13 @@ class _IrohTransport:
         # readiness-fd reader and waking every waiter) before releasing the
         # netlayer, so no callback still touches the endpoint when it is freed.
         # Each step runs even when an earlier one failed, and the first failure
-        # is the one raised.
-        steps: list[Callable[[], object]] = [lambda: self._loop.unregister(self._conn), self._conn.close]
+        # is the one raised with the later ones retained on it.
+        steps: list[Callable[[], object]] = [partial(self._loop.unregister, self._conn), self._conn.close]
         if self._owns_loop:
             steps.append(self._loop.close)
             if self._owned_netlayer is not None:
                 steps.append(self._owned_netlayer._start_close_task)
-        first: BaseException | None = None
-        for step in steps:
-            try:
-                step()
-            except BaseException as error:
-                if first is None:
-                    first = error
-        if first is not None:
-            raise first
+        _run_every_step(steps)
 
     async def wait_closed(self) -> None:
         """Join an owned endpoint release started by synchronous ``close``."""

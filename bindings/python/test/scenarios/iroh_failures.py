@@ -325,3 +325,92 @@ async def _iroh_transport_wait_closed_joins_after_a_failed_close() -> None:
     else:
         raise AssertionError("wait_closed swallowed a failed close")
     assert netlayer.joined, "a failed close skipped the netlayer join"
+
+
+async def _iroh_loop_close_runs_every_step_after_a_failure() -> None:
+    from glowcap.iroh import _IrohLoop
+
+    first_failure = RuntimeError("first connection close refused")
+    second_failure = RuntimeError("second connection close refused")
+
+    class Netlayer:
+        def cancel_connect(self, _request_id):
+            return None
+
+    class Connection:
+        def __init__(self, key, failure=None):
+            self._key = key
+            self.failure = failure
+            self.closed = False
+
+        def key(self):
+            return self._key
+
+        def close(self):
+            self.closed = True
+            if self.failure is not None:
+                raise self.failure
+
+    loop = _IrohLoop(Netlayer())
+    first = Connection(1, first_failure)
+    second = Connection(2, second_failure)
+    loop.register(first)
+    loop.register(second)
+    woken = loop.wait_readable(second)
+    dial = asyncio.get_running_loop().create_future()
+    loop._dials[11] = dial
+    try:
+        loop.close()
+    except RuntimeError as observed:
+        assert observed is first_failure, "close raised something other than its first failure"
+        assert observed.secondary == (second_failure,), observed.secondary
+    else:
+        raise AssertionError("a failed connection close was swallowed")
+    assert second.closed, "a failed connection close skipped the next connection"
+    assert woken.done() and woken.result() is False, "a failed connection close left a waiter parked"
+    assert not loop._conns, "a failed connection close left connections registered"
+    assert dial.done() and not loop._dials, "a failed connection close left a dial unsettled"
+    assert loop.failure is first_failure, "the loop did not latch its first failure"
+    try:
+        await loop.wait_readable(first)
+    except RuntimeError as observed:
+        assert observed is first_failure
+    else:
+        raise AssertionError("a later wait on a failed-closed loop did not raise")
+    dial.exception()
+
+
+async def _iroh_transport_close_runs_every_step_in_order_after_an_interrupt() -> None:
+    from glowcap._iroh_async import _IrohLoop, _IrohTransport
+
+    order = []
+    later_failure = RuntimeError("netlayer release refused")
+
+    class Netlayer:
+        def _start_close_task(self):
+            order.append("release")
+            raise later_failure
+
+    class Connection:
+        def key(self):
+            return 7
+
+        def close(self):
+            order.append("connection")
+            raise KeyboardInterrupt
+
+    class Loop(_IrohLoop):
+        def unregister(self, _conn):
+            order.append("unregister")
+
+        def close(self, failure=None):
+            order.append("loop")
+
+    transport = _IrohTransport(Connection(), Loop(object()), Netlayer(), owns_loop=True)
+    try:
+        transport.close()
+    except KeyboardInterrupt as observed:
+        assert observed.secondary == (later_failure,), observed.secondary
+    else:
+        raise AssertionError("the interrupt did not reach the caller of close()")
+    assert order == ["unregister", "connection", "loop", "release"], order
