@@ -44,8 +44,10 @@ for root in "${cache}" "${other}"; do
     kib_file "${root}/cargo/bbbb/release/deps/lib" 100
 done
 
+service_lock="${scratch}/service.lock"
 run() {
-    GLOWCAP_CACHE_DIR="${cache}" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" "$@"
+    GLOWCAP_CACHE_DIR="${cache}" GLOWCAP_BUILD_LEASE_FILE="${lease}" GLOWCAP_SERVICE_LOCK_FILE="${service_lock}" \
+        bash "${cache_script}" "$@"
 }
 
 # size: the total and the three largest parts, largest first.
@@ -95,6 +97,28 @@ kill "${holder_pid}"
 wait "${holder_pid}" 2>/dev/null || true
 holder_pid=""
 
+# prune refuses while a service holds the shared service lock, removes nothing,
+# and says what the lock file names.
+printf 'pid: 1 command: zig build rooms-dev\n' >"${service_lock}"
+python3 - "${service_lock}" <<'PY' &
+import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR)
+fcntl.flock(fd, fcntl.LOCK_SH)
+time.sleep(60)
+PY
+holder_pid=$!
+sleep 0.5
+status=0
+refusal="$(run prune 2>&1)" || status=$?
+[[ ${status} -eq 75 ]] || fail "prune under a running service exited ${status}, want 75: ${refusal}"
+[[ ${refusal} == *"another service owns this worktree"* && ${refusal} == *"zig build rooms-dev"* &&
+    ${refusal} == *"stop it, then retry"* ]] || fail "prune refusal does not name the service: ${refusal}"
+[[ -e ${cache}/zig-local/o/object ]] || fail "prune removed files under a running service"
+kill "${holder_pid}"
+wait "${holder_pid}" 2>/dev/null || true
+holder_pid=""
+
+# A service lock file nobody holds is not a running service.
 # prune removes exactly zig-local and the Cargo incremental directories. It
 # runs under a free-space reading below the floor, which a build would not.
 output="$(GLOWCAP_CACHE_FREE_BYTES=1048576 run prune)"

@@ -572,3 +572,49 @@ else
 fi
 [[ ${lease_status} -eq 2 ]]
 grep -F "command required" "${lease_output}" >/dev/null
+
+# A supervised service holds the shared service lock while it runs, names its
+# step in the lock file, and releases the lock when it ends. A lock file that
+# cannot be opened is reported and does not stop the service.
+python3 - "${container_dir}/bin/service-group.py" "${scratch}/service.lock" "${scratch}/service-lock-file-is-a-directory" <<'PY'
+import fcntl, os, subprocess, sys, time
+
+wrapper, lock, unusable = sys.argv[1:4]
+
+
+def held(path):
+    fd = os.open(path, os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+env = {**os.environ, "GLOWCAP_SERVICE_LOCK_FILE": lock}
+service = subprocess.Popen([sys.executable, wrapper, "sleep", "2"], env=env)
+deadline = time.monotonic() + 10
+while not (os.path.exists(lock) and os.path.getsize(lock)):
+    if time.monotonic() > deadline:
+        sys.exit("test/build-front: a service never recorded its lock")
+    time.sleep(0.02)
+if not held(lock):
+    sys.exit("test/build-front: a running service did not hold the service lock")
+if "sleep 2" not in open(lock).read():
+    sys.exit("test/build-front: the service lock file does not name its command")
+service.wait(timeout=20)
+if held(lock):
+    sys.exit("test/build-front: the service lock outlived its service")
+
+os.mkdir(unusable)
+result = subprocess.run(
+    [sys.executable, wrapper, "true"],
+    env={**os.environ, "GLOWCAP_SERVICE_LOCK_FILE": unusable},
+    capture_output=True,
+    text=True,
+)
+if result.returncode != 0 or "cannot hold the service lock" not in result.stderr:
+    sys.exit(f"test/build-front: an unusable service lock stopped the service: {result.returncode} {result.stderr}")
+PY

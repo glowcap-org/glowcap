@@ -14,6 +14,9 @@ the reading, for tests.
 A leading `--ignore-free-space-floor` skips that check, for the command that
 frees the space (`cache.sh prune`), which the floor would otherwise refuse. It
 is valid only before a command: alone it fails with "command required".
+A leading `--lock-subject NAME` names what the lock's other holder is in the
+messages (default `build`), for a lock file that guards something other than
+builds: `cache.sh prune` takes the services' lock file this way.
 
 Exit codes of its own: 2 unusable lease file, timeout or arguments, 74 cache
 volume under its floor, 75 another build owns the lease.
@@ -41,6 +44,7 @@ from typing import NoReturn
 
 NAME = "glowcap-build-lease"
 IGNORE_FLOOR_OPTION = "--ignore-free-space-floor"
+SUBJECT_OPTION = "--lock-subject"
 # Free space the cache volume must keep before a build starts.
 FREE_FLOOR_BYTES = 20 * 1024**3
 PRUNE_COMMAND = (
@@ -112,20 +116,20 @@ def try_lock(fd: int) -> bool:
     return True
 
 
-def report_owner(fd: int) -> None:
-    print(f"{NAME}: another build owns this worktree", file=sys.stderr)
+def report_owner(fd: int, subject: str) -> None:
+    print(f"{NAME}: another {subject} owns this worktree", file=sys.stderr)
     owner = os.pread(fd, 64 * 1024, 0).decode(errors="replace").rstrip()
     if owner:
         for line in owner.splitlines():
             print(f"  {line}", file=sys.stderr)
 
 
-def acquire(fd: int, timeout: float, raw_timeout: str) -> None:
+def acquire(fd: int, timeout: float, raw_timeout: str, subject: str) -> None:
     if try_lock(fd):
         return
-    report_owner(fd)
+    report_owner(fd, subject)
     if timeout == 0:
-        fail("inspect that build, then retry when its boundary is free", 75)
+        fail(f"inspect that {subject}, then retry when its boundary is free", 75)
 
     print(f"{NAME}: waiting up to {raw_timeout}s", file=sys.stderr)
     deadline = time.monotonic() + timeout
@@ -133,8 +137,8 @@ def acquire(fd: int, timeout: float, raw_timeout: str) -> None:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             fail(
-                "the other build still owns the lease after "
-                f"{raw_timeout}s; inspect that build before retrying",
+                f"the other {subject} still owns the lease after "
+                f"{raw_timeout}s; inspect that {subject} before retrying",
                 75,
             )
         time.sleep(min(remaining, 0.05))
@@ -178,9 +182,17 @@ def forward_signals(child: subprocess.Popen[bytes]) -> None:
 
 
 def main(argv: list[str]) -> int:
-    ignore_floor = bool(argv) and argv[0] == IGNORE_FLOOR_OPTION
-    if ignore_floor:
-        argv = argv[1:]
+    ignore_floor = False
+    subject = "build"
+    while argv and argv[0].startswith("--"):
+        if argv[0] == IGNORE_FLOOR_OPTION:
+            ignore_floor = True
+            argv = argv[1:]
+        elif argv[0] == SUBJECT_OPTION and len(argv) > 1:
+            subject = argv[1]
+            argv = argv[2:]
+        else:
+            fail(f"unknown or incomplete option {argv[0]}", 2)
     if not argv:
         fail("command required", 2)
 
@@ -196,7 +208,7 @@ def main(argv: list[str]) -> int:
         os.makedirs(parent, exist_ok=True)
         # Non-inheritable (PEP 446): the lock lives and dies with this process.
         fd = os.open(lease_file, os.O_RDWR | os.O_CREAT, 0o600)
-        acquire(fd, timeout, raw_timeout)
+        acquire(fd, timeout, raw_timeout, subject)
     except OSError as error:
         fail(f"cannot acquire {lease_file}: {error}", 2)
 
