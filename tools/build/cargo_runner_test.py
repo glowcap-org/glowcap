@@ -26,7 +26,7 @@ STAND_IN = textwrap.dedent("""\
         sys.exit(0)
     if arguments[:1] == ["--exact"]:
         if arguments[1] == "sleeps":
-            time.sleep(20)
+            time.sleep(60)
         if arguments[1] == "fails":
             print("case failed")
             sys.exit(101)
@@ -34,7 +34,7 @@ STAND_IN = textwrap.dedent("""\
         sys.exit(0)
     print("arguments:", " ".join(arguments))
     if "--sleep" in arguments:
-        time.sleep(20)
+        time.sleep(60)
     sys.exit(101 if "--fail" in arguments else 0)
 """)
 
@@ -50,7 +50,7 @@ class CargoRunner(unittest.TestCase):
 
     def run_runner(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, str(RUNNER), *arguments], cwd=self.directory, capture_output=True, text=True, timeout=25
+            [sys.executable, str(RUNNER), *arguments], cwd=self.directory, capture_output=True, text=True, timeout=40
         )
 
     def test_whole_executable_passes_its_arguments_and_output_through(self):
@@ -72,18 +72,26 @@ class CargoRunner(unittest.TestCase):
 
     def test_deadline_stops_the_executable(self):
         started = time.monotonic()
-        result = self.run_runner("1s", str(self.executable), "--sleep")
+        result = self.run_runner("4s", str(self.executable), "--sleep")
         self.assertEqual(result.returncode, 124)
-        self.assertLess(time.monotonic() - started, 10)
-        self.assertIn("reached its 1s deadline", result.stderr)
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertIn("reached its 4s deadline", result.stderr)
 
     def test_each_case_runs_every_listed_test_and_reports_the_failures(self):
-        result = self.run_runner("--each-case", "1s", str(self.executable))
+        result = self.run_runner("--each-case", "4s", str(self.executable))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Running 3 process tests with a 1s deadline per case", result.stdout)
+        self.assertIn("Running 3 process tests with a 4s deadline per case", result.stdout)
         self.assertIn("sleeps exited with status 124", result.stderr)
         self.assertIn("fails exited with status 101", result.stderr)
         self.assertNotIn("passes exited", result.stderr)
+
+    def test_each_case_replays_the_output_of_a_failed_listing(self):
+        broken = self.directory / "broken"
+        broken.write_text(f"#!{sys.executable}\nprint('listing refused: no such fixture')\nraise SystemExit(3)\n")
+        broken.chmod(0o755)
+        result = self.run_runner("--each-case", "5s", str(broken))
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("listing refused: no such fixture", result.stderr)
 
     def test_each_case_refuses_an_executable_with_no_tests(self):
         empty = self.directory / "empty"

@@ -70,6 +70,7 @@ def main(argv: list[str]) -> int:
 def run_each_case(timer: list[str], deadline: str, binary: str) -> int:
     listing = subprocess.run([*timer, deadline, binary, "--list", "--format=terse"], stdout=subprocess.PIPE, text=True)
     if listing.returncode:
+        sys.stderr.write(listing.stdout)
         return listing.returncode
     cases = [line.removesuffix(": test") for line in listing.stdout.splitlines() if line.endswith(": test")]
     if not cases:
