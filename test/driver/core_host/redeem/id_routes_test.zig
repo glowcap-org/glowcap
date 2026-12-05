@@ -117,7 +117,7 @@ test "core host: pending id enliven reuses an authenticated via session" {
     try std.testing.expect(settled);
 }
 
-test "core host: id enliven reuses an authenticated baseline session but not a finishing one" {
+test "core host: id enliven reuses an authenticated baseline session and refuses while a finishing one proves the key" {
     const allocator = std.testing.allocator;
     const client_seed = @as([32]u8, @splat(0x71));
     const server_seed = @as([32]u8, @splat(0x72));
@@ -164,14 +164,20 @@ test "core host: id enliven reuses an authenticated baseline session but not a f
     _ = try fetched.require();
     try std.testing.expectEqual(@as(usize, 0), dials.items.len);
 
+    // The via route's dial would be refused beside the finishing session
+    // that proves the key, so the decision names it and a caller that does
+    // not wait is refused with nothing staged.
     try client.beginSessionClose(dialed, .{ .finish = .unbounded }, 0);
-    _ = try client.enlivenSelectOrDial(sturdyref);
-    var saw_dial = false;
-    while (try client.nextAction()) |action| switch (action) {
-        .dial => saw_dial = true,
-        else => {},
-    };
-    try std.testing.expect(saw_dial);
+    {
+        var decision = try client.prepareEnlivenCapability(allocator, sturdyref);
+        defer decision.deinit();
+        const blocker = decision.blocker() orelse return error.MissingBlocker;
+        try std.testing.expectEqual(dialed.peer_handle, blocker.session.peer);
+        try std.testing.expect(blocker.session.phase == .finishing);
+    }
+    try std.testing.expectError(error.HandshakeIncomplete, client.enlivenSelectOrDial(sturdyref));
+    try std.testing.expectEqual(@as(usize, 0), client.node.pendingDialCount());
+    while (try client.nextAction()) |action| try std.testing.expect(action != .dial);
 }
 
 test "core host: failed select-or-dial admission publishes no Node dial" {

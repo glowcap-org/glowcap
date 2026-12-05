@@ -135,25 +135,26 @@ test "openDialedOverPending requires an issued route and honors it during finish
     var pinned = engine.Peer.initNegotiating(allocator);
     defer pinned.deinit();
     const peer = model.PeerLocator.hintless("tcp", "127.0.0.1:7003");
-    _ = try host.enlivenSelectOrDial(.{ .peer = peer, .swissnum = "treasure" });
-    const route = (try host.node.existingConcreteRoute(peer)) orelse return error.MissingPendingDial;
-    if (host.openDialedOverPending(&pinned, route.pending, 0)) |session| {
+    const vow = try host.enlivenSelectOrDial(.{ .peer = peer, .swissnum = "treasure" });
+    // The parked waiter names its ticket while the dial action stays queued.
+    const ticket = (host.pending_enliven_vows.get(vow) orelse return error.MissingPendingDial).ticket;
+    if (host.openDialedOverPending(&pinned, ticket, 0)) |session| {
         try host.releaseSession(session);
         return error.UnissuedDialOpened;
     } else |err| try std.testing.expectEqual(error.HandshakeIncomplete, err);
 
     const action = (try host.nextAction()) orelse return error.MissingPendingDial;
-    try std.testing.expectEqual(route.pending, action.dial.ticket);
+    try std.testing.expectEqual(ticket, action.dial.ticket);
     host.beginClose(.{ .finish = .unbounded }, 0);
-    const session = try host.openDialedOverPending(&pinned, route.pending, 0);
+    const session = try host.openDialedOverPending(&pinned, ticket, 0);
     defer host.releaseSession(session) catch |err|
         std.debug.panic("test session cleanup failed: {s}", .{@errorName(err)});
     try std.testing.expect(session.served.port.peer == &pinned);
-    try std.testing.expectEqual(session.peer_handle, host.node.openingPeersForTarget(route.pending, peer)[0].?);
+    try std.testing.expectEqual(session.peer_handle, host.node.openingPeersForTarget(ticket, peer)[0].?);
     var hello = (try session.takeOutbound()) orelse return error.MissingHello;
     defer hello.deinit();
     const other = model.PeerLocator.hintless("tcp", "127.0.0.1:7004");
-    try std.testing.expect(host.node.openingPeersForTarget(route.pending, other)[0] == null);
+    try std.testing.expect(host.node.openingPeersForTarget(ticket, other)[0] == null);
 }
 
 test "openDialedOver retains onion profile knowledge through adoption" {

@@ -101,10 +101,7 @@ fn awaitResidentConnect(
     var wait = resident_state.DialWait{};
     try self.pending_resident_dials.put(self.allocator, key, &wait);
     defer std.debug.assert(self.pending_resident_dials.remove(key));
-    const deadline_ms: ?i64 = switch (budget) {
-        .unbounded => null,
-        .ms => |v| self.nowMs() + v,
-    };
+    const deadline_ms = self.budgetDeadline(budget);
     while (true) {
         try Internal.applySettleMailbox(self);
         _ = try Internal.attempt(self, .operational, .turn);

@@ -16,6 +16,7 @@ const attempts = @import("attempts.zig");
 const exporter_cache = @import("exporter_cache.zig");
 
 const Node = node_mod.Node;
+const PeerKey = @import("foundation").crypto.PeerKey;
 const PeerHandle = @import("../../../peer_handle.zig").PeerHandle;
 const id_route = session.id_route;
 
@@ -27,7 +28,19 @@ pub const Stage = union(enum) {
 const Preview = union(enum) {
     open: PeerHandle,
     pending: dials.PendingId,
+    /// The pending dial that serves this identity under another plan.
+    conflict: dials.PendingId,
     fresh,
+};
+
+/// A route a fresh dial opens first, with the partner key it demands there:
+/// the pair a session open checks against live sessions to that partner.
+pub const OpeningRoute = struct {
+    locator: model.PeerLocator,
+    demand: ?PeerKey,
+
+    /// The most routes a fresh dial opens at once.
+    pub const limit = attempts.parallel_identity_limit;
 };
 
 /// A plan may outlive its preparation call. Keep its allocator and the
@@ -37,6 +50,9 @@ pub const PreparedStage = struct {
     state: union(enum) {
         open: struct { peer: PeerHandle, identity: []u8 },
         existing: dials.PendingId,
+        /// Commit refuses `ConflictingDialPlan` while this dial serves the
+        /// identity. Nothing is held.
+        conflict: dials.PendingId,
         fresh: plan.Owned,
         consumed,
     },
@@ -45,9 +61,25 @@ pub const PreparedStage = struct {
         return switch (self.state) {
             .open => |open| .{ .open = open.peer },
             .existing => |pending_id| .{ .pending = pending_id },
+            .conflict => |pending_id| .{ .conflict = pending_id },
             .fresh => .fresh,
             .consumed => unreachable,
         };
+    }
+
+    /// The routes a fresh dial would open before any of them fails, written
+    /// into `out`. Every other state opens no route.
+    pub fn openingRoutes(self: *const PreparedStage, out: *[OpeningRoute.limit]OpeningRoute) []const OpeningRoute {
+        const fresh = switch (self.state) {
+            .fresh => |fresh| fresh,
+            .open, .existing, .conflict, .consumed => return out[0..0],
+        };
+        const batch = attempts.State.initial(fresh);
+        for (batch.slice(), 0..) |path_index, slot| out[slot] = .{
+            .locator = fresh.paths[path_index],
+            .demand = dials.demandedPartnerKeyForPath(self.node, fresh, path_index),
+        };
+        return out[0..batch.len];
     }
 
     pub fn commit(self: *PreparedStage) !Stage {
@@ -66,6 +98,7 @@ pub const PreparedStage = struct {
                 row.dialing.application_owned = true;
                 break :commit_existing .{ .pending = pending_id };
             },
+            .conflict => return error.ConflictingDialPlan,
             .fresh => |fresh| commit_fresh: {
                 if (existingFor(node, fresh.identity) != null) return error.ConflictingDialPlan;
                 const state = &node.redeems.dials;
@@ -87,7 +120,7 @@ pub const PreparedStage = struct {
         switch (self.state) {
             .open => |open| self.node.allocator.free(open.identity),
             .fresh => |*fresh| fresh.deinit(self.node.allocator),
-            .existing, .consumed => {},
+            .existing, .conflict, .consumed => {},
         }
         self.state = .consumed;
     }
@@ -106,10 +139,11 @@ fn prepareOpen(self: *Node, peer: PeerHandle, identity: []u8) PreparedStage {
 }
 
 /// Compare the caller's complete route plan and consume it on every outcome.
-fn preparePending(self: *Node, pending: dials.PendingId, staged: plan.Owned) !PreparedStage {
+/// A different plan names the pending dial it conflicts with.
+fn preparePending(self: *Node, pending: dials.PendingId, staged: plan.Owned) PreparedStage {
     defer staged.deinit(self.allocator);
     const entry = &self.redeems.dials.pending.getPtr(pending).?.dialing;
-    if (!model.route_bundle.samePaths(entry.plan, staged)) return error.ConflictingDialPlan;
+    if (!model.route_bundle.samePaths(entry.plan, staged)) return .{ .node = self, .state = .{ .conflict = pending } };
     return .{ .node = self, .state = .{ .existing = pending } };
 }
 
@@ -155,20 +189,7 @@ pub fn prepareExistingDialLocator(self: *Node, locator: model.PeerLocator) !?Pre
     };
     if (existing == .open) return prepareOpen(self, existing.open, identity);
     defer self.allocator.free(identity);
-    return try preparePending(self, existing.pending, try plan.fromLocator(self.allocator, locator));
-}
-
-/// Read the cached exporter or pending dial for this concrete locator.
-pub fn existingConcreteRoute(self: *Node, locator: model.PeerLocator) error{OutOfMemory}!?Stage {
-    const state = &self.redeems.dials;
-    if (state.exporters.count() == 0 and state.by_identity.count() == 0) return null;
-    const identity = plan.identityForLocator(self.allocator, locator) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        // A fresh runtime dial owns validation of an unmatched locator.
-        error.UnparseableExporterLocator, error.UnsupportedId => return null,
-    };
-    defer self.allocator.free(identity);
-    return existingFor(self, identity);
+    return preparePending(self, existing.pending, try plan.fromLocator(self.allocator, locator));
 }
 
 pub fn recordDialOpening(self: *Node, route: dials.OpeningRoute, peer: PeerHandle) void {
