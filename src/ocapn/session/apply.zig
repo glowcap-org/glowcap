@@ -393,11 +393,6 @@ fn retireReleasedImports(self: *Session, positions: []const u64) void {
     for (positions) |pos| {
         const import_id = model.ImportPosition.from(pos);
         if (self.imports.contains(import_id)) continue;
-        // A sturdyref cache row is useful only while its import row keeps
-        // that wire position's meaning alive. Once the count reaches zero the
-        // partner may reuse the position, so every swissnum that named it
-        // must enliven afresh.
-        self.forgetSturdyrefEnlivenmentsAt(import_id);
         if (self.shorteningIncarnationForImport(import_id)) |source|
             self.releaseShorteningSourceAuthority(source);
     }

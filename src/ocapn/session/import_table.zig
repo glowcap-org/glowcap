@@ -59,6 +59,7 @@ const std = @import("std");
 const foundation = @import("foundation");
 const model = @import("model");
 const ImportRelease = @import("import_release_outbox.zig").Batch;
+const Session = @import("mod.zig").Session;
 
 /// One live import position. `count` is every wire retain the partner's
 /// mentions granted. `session_held` is how many of those the session keeps
@@ -500,12 +501,17 @@ pub const ImportTable = struct {
         if (row.count == 0) self.retire(position);
     }
 
-    /// Remove a row whose count reached zero, with any identity memo on it.
+    /// Remove a row whose count reached zero, with any identity memo on it
+    /// and every sturdyref cache row naming it. Every release path retires
+    /// here, so none can leave a swissnum short-circuiting to a position the
+    /// partner may reuse. The table is always `Session.imports`.
     fn retire(self: *ImportTable, position: Id) void {
         std.debug.assert(self.rows.get(position.int()).?.count == 0);
         std.debug.assert(self.rows.remove(position.int()));
         // tolerant: only an identity-bearing import has a memo to drop.
         if (self.identities) |map| _ = map.remove(position.int());
+        const owner: *Session = @fieldParentPtr("imports", self);
+        owner.forgetSturdyrefEnlivenmentsAt(position);
     }
 
     fn identityMap(self: *ImportTable, allocator: std.mem.Allocator) !*IdentityMap {

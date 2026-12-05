@@ -87,6 +87,19 @@ test "sturdyref cache forgets every swissnum when its import is fully released" 
     try std.testing.expectEqual(@as(u64, 7), s.sturdyrefCacheLookup("new").?.far.import_position.int());
 }
 
+test "sturdyref cache forgets a swissnum whose import retires without a wire release" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+
+    // A listener's retain torn down with no `op:gc-exports` retires the row
+    // as surely as a wire release, and the position is the partner's again.
+    try s.retainImportForSession(.from(9));
+    try s.cacheSturdyrefEnlivenment("listener", .{ .import_position = .from(9), .kind = .object });
+    s.releaseSessionImportRetain(.from(9));
+    try std.testing.expect(!s.holdsImport(.from(9)));
+    try std.testing.expect(s.sturdyrefCacheLookup("listener") == null);
+}
+
 test "in-flight enliven dedup tracks and clears the outstanding answer" {
     const allocator = std.testing.allocator;
     var s = session.Session.init(allocator);
