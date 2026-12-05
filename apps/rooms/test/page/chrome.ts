@@ -210,16 +210,18 @@ export async function runChrome(
 	// The wash eases in and out, so a ground is read once the row's transition
 	// has run. One read as the pointer arrives is still the ground it is leaving.
 	const ground = async (row: string) => {
-		const rested = await tab.waitForFunction(
+		await tab.waitForFunction(
 			(r) => {
 				const el = document.querySelector(r);
-				if (el === null) return { ground: null };
-				return el.getAnimations().length === 0 && { ground: getComputedStyle(el).backgroundColor };
+				return el === null || el.getAnimations().length === 0;
 			},
 			row,
 			{ timeout: 5_000 },
 		).catch(() => fail(`${row} never came to rest, so its ground cannot be read`));
-		return (await rested.jsonValue()).ground;
+		return tab.evaluate((r) => {
+			const el = document.querySelector(r);
+			return el === null ? null : getComputedStyle(el).backgroundColor;
+		}, row);
 	};
 	const lights = async (row: string) => {
 		// Somewhere neutral first, so the row is not already under the pointer from
