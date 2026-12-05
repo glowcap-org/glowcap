@@ -218,3 +218,44 @@ test "TCP provider connect on a shut-down netlayer refuses CLOSED" {
     try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, failure.result);
     try std.testing.expect(attempt == null);
 }
+
+fn listenAt(table: *const c.GlowcapStreamTransport, designator: []const u8, out: *c.GlowcapListenResult, failure: ?*c.GlowcapProviderFailure) i32 {
+    return table.listen.?(table.ctx, designator.ptr, designator.len, null, 0, null, out, failure);
+}
+
+test "TCP provider listen on a shut-down netlayer refuses CLOSED before binding" {
+    const config: tcp.GlowcapTcpConfig = .{ .stream = enabled_stream, .profiles = tcp.GLOWCAP_TCP_PROFILES_ALL };
+    var live: ?*tcp.GlowcapTcpNetlayer = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, tcp.glowcap_tcp_netlayer_new(&config, &live));
+    defer tcp.glowcap_tcp_netlayer_release(live);
+    var sealed: ?*tcp.GlowcapTcpNetlayer = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, tcp.glowcap_tcp_netlayer_new(&config, &sealed));
+    defer tcp.glowcap_tcp_netlayer_release(sealed);
+    var live_provider: c.GlowcapTransportProvider = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, tcp.glowcap_tcp_transport_provider(live, &live_provider));
+    const live_table = plainTable(live_provider);
+    var sealed_provider: c.GlowcapTransportProvider = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, tcp.glowcap_tcp_transport_provider(sealed, &sealed_provider));
+    const sealed_table = plainTable(sealed_provider);
+    tcp.glowcap_tcp_netlayer_shutdown(sealed);
+
+    // Take a free port, then let it go so the refused listen can name it.
+    var first: c.GlowcapListenResult = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, listenAt(live_table, "127.0.0.1:0", &first, null));
+    var port = LocatorCapture{};
+    try std.testing.expectEqual(c.GLOWCAP_OK, live_table.listener_locator.?(first.listener, &port, LocatorCapture.sink, null));
+    try std.testing.expectEqual(c.GLOWCAP_OK, live_table.listener_close.?(live_table.ctx, first.listener, null));
+
+    const sentinel: ?*anyopaque = @ptrFromInt(@alignOf(usize));
+    var refused: c.GlowcapListenResult = .{ .state = 0, .listener = sentinel, .attempt = null, .readiness_fd = 77 };
+    var failure = c.transport_provider.emptyProviderFailure();
+    try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, listenAt(sealed_table, port.slice(), &refused, &failure));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, failure.result);
+    try std.testing.expectEqual(sentinel, refused.listener);
+    try std.testing.expectEqual(@as(i32, 77), refused.readiness_fd);
+
+    // No socket of the refused call holds the port: a live listen binds it.
+    var again: c.GlowcapListenResult = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, listenAt(live_table, port.slice(), &again, null));
+    try std.testing.expectEqual(c.GLOWCAP_OK, live_table.listener_close.?(live_table.ctx, again.listener, null));
+}

@@ -103,7 +103,7 @@ Releases before 0.1.7 are in the
 ### Fixed
 
 - `glowcap_tcp_connect` returns `GLOWCAP_ERR_CLOSED` when `glowcap_tcp_netlayer_shutdown` seals the netlayer during the call, as it does after shutdown. Before, that refusal read as `GLOWCAP_ERR_IO`.
-- `glowcap_onion_connect` and `glowcap_onion_listen` return `GLOWCAP_ERR_CLOSED` when `glowcap_onion_netlayer_shutdown` seals the netlayer during the call. The TCP and onion transport providers report a connect or listen on a shut-down netlayer as `GLOWCAP_ERR_CLOSED` too. Before, each read as `GLOWCAP_ERR_IO`.
+- `glowcap_onion_connect` and `glowcap_onion_listen` return `GLOWCAP_ERR_CLOSED` when `glowcap_onion_netlayer_shutdown` seals the netlayer during the call. The TCP and onion transport providers report a connect or listen on a shut-down netlayer as `GLOWCAP_ERR_CLOSED` too. Before, each read as `GLOWCAP_ERR_IO`, except the TCP provider's listen, which bound a listener anyway.
 - `glowcap_host_session_feed` hands a frame with NULL `bytes` and zero length to the codec, as it does a zero-length frame with a pointer. The codec refuses it `GLOWCAP_ERR_CODEC` and the session aborts. Before, the call refused `GLOWCAP_ERR_NULL_POINTER` and left the session open.
 - A refused `glowcap_host_dialed` leaves `*out_adopted` as you set it. Before, it wrote zero before checking its arguments.
 - A refused `glowcap_host_session_open_dialed_locator` or `glowcap_host_session_open_accepted` removes the advertised locator and selection it added, so a retry starts from the state you left. Before, the refused open kept them.
