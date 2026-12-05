@@ -240,8 +240,9 @@ export function Composer(
 
 	// The second pass belongs to the conversation that took focus. Leaving it
 	// takes the pass back, so it cannot push the next conversation to its end.
+	// It is a layout effect so the cancel lands before the new conversation paints.
 	const settle = useRef(new PendingPass(afterDelay(KEYBOARD_SETTLE_MS)));
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const pass = settle.current;
 		return () => pass.cancel();
 	}, [conv?.key]);
