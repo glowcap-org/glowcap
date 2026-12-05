@@ -39,7 +39,7 @@ pub const KIND: &str = "transcript";
 /// entry, a settled one first, and the transcript counts what it forgot.
 pub const MAX_ENTRIES: usize = 256;
 /// The largest millisecond value the browser reads without rounding.
-const MAX_MOMENT: u64 = (1 << 53) - 1;
+const MAX_MOMENT: u64 = crate::fields::MAX_SAFE_INTEGER;
 /// A turn may combine this many asks. Its distinct room askers stay visible
 /// in the head even when the entries that began it are evicted.
 pub const MAX_ROOM_ASKERS: usize = 8;

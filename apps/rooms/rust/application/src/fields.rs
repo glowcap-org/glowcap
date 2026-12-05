@@ -286,12 +286,15 @@ impl<T> Nullable<T> {
 		}
 	}
 }
+/// The largest integer a browser reads exactly.
+pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct SafeInteger<const POSITIVE: bool = false>(u64);
 impl<const POSITIVE: bool> SafeInteger<POSITIVE> {
 	const fn accepts(value: u64) -> bool {
-		value < (1u64 << 53) && (!POSITIVE || value > 0)
+		value <= MAX_SAFE_INTEGER && (!POSITIVE || value > 0)
 	}
 	pub fn new(value: u64) -> Option<Self> {
 		Self::accepts(value).then_some(Self(value))

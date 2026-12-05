@@ -58,7 +58,7 @@ const MAX_SENT_BYTES: usize =
 	MAX_BYTES.div_ceil(3) * 4 + JSON_COST * (MAX_TITLE_BYTES + MAX_COMMAND_BYTES) + FRAME_BYTES;
 const FRAME_BYTES: usize = 768;
 /// Largest discarded byte count representable exactly in a browser.
-const MAX_GONE: u64 = (1 << 53) - 1;
+const MAX_GONE: u64 = crate::fields::MAX_SAFE_INTEGER;
 /// The fewest bytes the source trims when it needs room. Trimming moves
 /// every byte it keeps, so it happens once for many writes.
 pub const TRIM_BYTES: usize = MAX_BYTES / 8;
