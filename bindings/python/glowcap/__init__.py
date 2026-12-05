@@ -218,8 +218,6 @@ __all__ = [
     "HINT_ALT_LOCATORS",
     "HINT_DIRECT_ADDRESSES",
     "HINT_VIA",
-    # Library version the binding was built against, local-turn budget values,
-    # and the bits of a failure event's truncated fields
     # Status codes a failed call carries as `GlowcapError.code`
     "OK",
     "WOULD_BLOCK",
@@ -237,6 +235,8 @@ __all__ = [
     "ERR_NOT_FOUND",
     "ERR_BUFFER_TOO_SMALL",
     "ERR_TIMEOUT",
+    # Library version the binding was built against, local-turn budget values,
+    # and the bits of a failure event's truncated fields
     "VERSION_MAJOR",
     "VERSION_MINOR",
     "VERSION_PATCH",
