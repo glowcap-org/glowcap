@@ -1,0 +1,174 @@
+//! What the signals of one run add up to, and how the run ended. The fold
+//! holds every bound on what a harness says: the size of an answer, the size
+//! and form of a session id, and the size of a failure's detail.
+use super::{Finish, MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES};
+use crate::bot::harness::{Act, FailureKind, Harness, Signal, Step};
+
+/// Whether a session id is one the bot stores and hands back on a command line.
+pub(super) fn plausible_session(id: &str) -> bool {
+	!id.is_empty()
+		&& id.len() <= MAX_SESSION_ID_BYTES
+		&& !id.starts_with('-')
+		&& id.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+/// `text` cut on a character boundary to at most `limit` bytes.
+fn cut_to(text: &mut String, limit: usize) -> bool {
+	if text.len() <= limit {
+		return false;
+	}
+	text.truncate(text.floor_char_boundary(limit));
+	true
+}
+
+/// What the signals of one run add up to.
+pub(super) struct Fold {
+	/// Whether the agent named its session or took a step of its own. A failure
+	/// is neither, and nor is a line of the harness no step fits.
+	pub(super) engaged: bool,
+	delta: bool,
+	pub(super) session: Option<String>,
+	text: String,
+	pub(super) answer: Option<String>,
+	failure: Option<(FailureKind, String)>,
+	/// A failure followed an answer. The words said after that answer are
+	/// unanswered, so the turn fails whatever the harness answers next.
+	withdrawn: bool,
+	pub(super) notes: Vec<String>,
+}
+
+impl Fold {
+	/// Nothing yet, for a harness whose text arrives in pieces when `delta`.
+	pub(super) fn new(delta: bool) -> Self {
+		Self {
+			engaged: false,
+			delta,
+			session: None,
+			text: String::new(),
+			answer: None,
+			failure: None,
+			withdrawn: false,
+			notes: Vec::new(),
+		}
+	}
+
+	pub(super) fn note(&mut self, note: &str) {
+		if !self.notes.iter().any(|kept| kept == note) {
+			self.notes.push(note.to_owned());
+		}
+	}
+
+	/// `text` cut to `room` bytes, noting the cut once.
+	fn bounded(&mut self, mut text: String, room: usize) -> String {
+		if cut_to(&mut text, room) {
+			self.note("the harness's answer was cut to the size a reply can post");
+		}
+		text
+	}
+
+	/// The run ended with something said to the harness unanswered, so what
+	/// it answered before then is not the turn's answer.
+	pub(super) fn cut_short(&mut self) {
+		self.answer = None;
+		self.text.clear();
+		self.note("the harness ended before it answered everything said to it");
+	}
+
+	pub(super) fn apply(&mut self, signal: &Signal) {
+		self.engaged |= match signal {
+			Signal::Failure(..)
+			| Signal::Taken(_)
+			| Signal::Answered(_)
+			| Signal::Thread(_)
+			| Signal::SetAnswer { .. } => false,
+			Signal::Session(id) => plausible_session(id),
+			Signal::Step(Step {
+				act: Act::Raw { .. }, ..
+			}) => false,
+			Signal::Step(_) | Signal::Final(_) => true,
+		};
+		match signal {
+			Signal::Session(id) if plausible_session(id) => self.session = Some(id.clone()),
+			Signal::Session(_) => self.note("the harness named a session id the bot does not accept"),
+			// A subagent's prose is its own and never the turn's answer.
+			Signal::Step(Step {
+				within: None,
+				act: Act::Prose(text),
+			}) if self.delta => {
+				let text = self.bounded(text.clone(), MAX_ANSWER_BYTES.saturating_sub(self.text.len()));
+				self.text.push_str(&text);
+			}
+			Signal::Step(Step {
+				within: None,
+				act: Act::Prose(text),
+			}) => self.text = self.bounded(text.clone(), MAX_ANSWER_BYTES),
+			Signal::Step(_) | Signal::Taken(_) | Signal::Answered(_) | Signal::Thread(_) | Signal::SetAnswer { .. } => {
+			}
+			Signal::Final(_) if self.withdrawn => {}
+			Signal::Final(answer) => {
+				// A harness that answers again, after a message said late, adds
+				// to its answer after a blank line.
+				let mut whole = self.answer.take().unwrap_or_default();
+				let gap = if whole.is_empty() || answer.is_empty() {
+					""
+				} else {
+					"\n\n"
+				};
+				let more = self.bounded(format!("{gap}{answer}"), MAX_ANSWER_BYTES.saturating_sub(whole.len()));
+				whole.push_str(&more);
+				self.answer = Some(whole);
+			}
+			Signal::Failure(kind, detail) => {
+				// An answer covers only what was said before it, so a failure
+				// after it leaves later words unanswered and fails the turn with
+				// that failure.
+				if self.answer.take().is_some() {
+					self.withdrawn = true;
+					self.failure = None;
+				}
+				let mut detail = detail.clone();
+				cut_to(&mut detail, STDERR_TAIL_BYTES);
+				self.failure.get_or_insert((*kind, detail));
+			}
+		}
+	}
+}
+
+/// A harness asked to resume one session that reports another has started a
+/// new conversation and dropped the old context. The answer is not used.
+fn lost_session(asked: Option<&str>, reported: Option<&str>) -> Option<Finish> {
+	match (asked, reported) {
+		(Some(asked), Some(reported)) if asked != reported => Some(Finish::LostSession(format!(
+			"asked to resume session {asked} but the harness continued {reported}"
+		))),
+		_ => None,
+	}
+}
+
+/// How a run that read its last line ended, from what it said and how it exited.
+pub(super) fn decide(harness: &dyn Harness, fold: Fold, code: Option<i32>, tail: &str, asked: Option<&str>) -> Finish {
+	if let Some(lost) = lost_session(asked, fold.session.as_deref()) {
+		return lost;
+	}
+	if let Some(answer) = fold.answer {
+		return Finish::Answered(answer);
+	}
+	if let Some((kind, detail)) = fold.failure {
+		return Finish::Failed(kind, detail);
+	}
+	if let Some((kind, detail)) = harness.exit(code, tail) {
+		return Finish::Failed(kind, detail);
+	}
+	if code == Some(0) && !fold.text.trim().is_empty() {
+		return Finish::Answered(fold.text);
+	}
+	let detail = match code {
+		Some(0) => "the harness ended without an answer".to_owned(),
+		Some(code) => format!("the agent exited with status {code} and no answer"),
+		None => "the agent was ended by a signal and gave no answer".to_owned(),
+	};
+	Finish::Failed(FailureKind::Crash, detail)
+}
+
+#[cfg(test)]
+mod tests;

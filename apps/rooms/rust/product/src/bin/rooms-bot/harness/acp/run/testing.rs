@@ -1,0 +1,91 @@
+//! What the client's tests share: a run driven through its exchange, one
+//! adapter line at a time, and what the lines are about.
+use super::{super::v2::Client, Setup};
+use crate::bot::harness::{Signal, Thread};
+use serde_json::{Value, json};
+
+/// The session an adapter opens.
+pub(in crate::bot::harness::acp) const SESSION: &str = "0b6c2b0e-8a8e-4b8e-9f3a-1c2d3e4f5a6b";
+/// The session a stored thread names.
+pub(in crate::bot::harness::acp) const OLD: &str = "9f0e1d2c-3b4a-4c5d-8e6f-7a8b9c0d1e2f";
+
+/// A fresh run's setup, with a system prompt and no model.
+pub(in crate::bot::harness::acp) fn setup() -> Setup {
+	Setup {
+		cwd: "/w".into(),
+		resume: None,
+		system: "Be brief.".into(),
+		model: None,
+		permission: crate::bot::harness::Permission::Full,
+		steers_busy: false,
+	}
+}
+
+/// A run under test.
+pub(in crate::bot::harness::acp) struct Run {
+	pub(in crate::bot::harness::acp) client: Client,
+	/// The session the run's updates name: the one it resumes, or the one a
+	/// new session opens.
+	session: String,
+}
+
+impl Run {
+	/// A run opened with the prompt `hello`, and the one line that opens it.
+	pub(in crate::bot::harness::acp) fn open(setup: Setup) -> (Self, Value) {
+		let session = setup.resume.clone().unwrap_or_else(|| SESSION.to_owned());
+		let mut client = Client::new(setup);
+		let lines = client.open("m1", "hello");
+		let [line] = lines.as_slice() else {
+			panic!("one line opens a run: {lines:?}");
+		};
+		(Self { client, session }, parsed(line))
+	}
+
+	/// What the client does with one line of the adapter's.
+	pub(in crate::bot::harness::acp) fn read(&mut self, line: Value) -> (Vec<Signal>, Vec<Value>) {
+		let out = self.client.read(&line.to_string());
+		(out.signals, out.lines.iter().map(|line| parsed(line)).collect())
+	}
+
+	/// What the client does with the adapter's answer to request `id`.
+	pub(in crate::bot::harness::acp) fn respond(&mut self, id: u64, result: Value) -> (Vec<Signal>, Vec<Value>) {
+		self.read(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+	}
+
+	/// What the client does with the adapter's error for request `id`.
+	pub(in crate::bot::harness::acp) fn refuse(
+		&mut self,
+		id: u64,
+		code: i64,
+		message: &str,
+	) -> (Vec<Signal>, Vec<Value>) {
+		self.read(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}))
+	}
+
+	/// What the client does with one `session/update` of the session.
+	pub(in crate::bot::harness::acp) fn update(&mut self, update: Value) -> (Vec<Signal>, Vec<Value>) {
+		let session = self.session.clone();
+		self.update_in(&session, update)
+	}
+
+	/// What the client does with one `session/update` of `session`.
+	pub(in crate::bot::harness::acp) fn update_in(
+		&mut self,
+		session: &str,
+		update: Value,
+	) -> (Vec<Signal>, Vec<Value>) {
+		self.read(json!({"jsonrpc": "2.0", "method": "session/update",
+			"params": {"sessionId": session, "update": update}}))
+	}
+
+	/// The lines the client writes when told `text`.
+	pub(in crate::bot::harness::acp) fn say(&mut self, text: &str) -> Vec<Value> {
+		self.client.say("m2", text).iter().map(|line| parsed(line)).collect()
+	}
+}
+
+/// One line the client wrote, which ends its line.
+pub(in crate::bot::harness::acp) fn parsed(line: &str) -> Value {
+	assert!(line.ends_with('\n'), "{line:?}");
+	serde_json::from_str(line).unwrap()
+}

@@ -1,5 +1,8 @@
 use super::*;
-use crate::bot::harness::lines::{replay, words};
+use crate::bot::harness::lines::{prose, replay, words};
+
+mod messages;
+mod subagents;
 
 const FIRST: &str = include_str!("../../../../../tests/bot_harness/claude/first.jsonl");
 const RESUME: &str = include_str!("../../../../../tests/bot_harness/claude/resume.jsonl");
@@ -27,11 +30,14 @@ fn turn(session: Option<&'static str>, model: Option<&'static str>, permission: 
 		state: Path::new("/w/bot/harness/claude/c1"),
 		model,
 		permission,
+		extensions: crate::bot::harness::Extensions::None,
 	})
 }
 
-const BASE: [&str; 11] = [
+const BASE: [&str; 13] = [
 	"-p",
+	"--input-format",
+	"stream-json",
 	"--output-format",
 	"stream-json",
 	"--verbose",
@@ -90,9 +96,15 @@ fn a_first_safe_turn_scopes_every_tool_to_the_working_directory() {
 			"Bash(/opt/glowcap/bin/glowcap apps rooms bot cancel-reminder *)",
 			"Bash(/opt/glowcap/bin/glowcap apps rooms bot schedule)",
 			"Bash(/opt/glowcap/bin/glowcap apps rooms bot schedule *)",
+			"Bash(/opt/glowcap/bin/glowcap apps rooms bot background)",
+			"Bash(/opt/glowcap/bin/glowcap apps rooms bot background *)",
+			"Bash(/opt/glowcap/bin/glowcap apps rooms bot backgrounds)",
+			"Bash(/opt/glowcap/bin/glowcap apps rooms bot backgrounds *)",
+			"Bash(/opt/glowcap/bin/glowcap apps rooms bot stop-background)",
+			"Bash(/opt/glowcap/bin/glowcap apps rooms bot stop-background *)",
 		])
 	);
-	assert_eq!(invocation.stdin.as_deref(), Some("hello"));
+	assert!(matches!(&invocation.stdin, Stdin::Exchange { prompt, .. } if prompt == "hello"));
 	assert_eq!(invocation.resume, None);
 	assert_eq!(
 		invocation.env,
@@ -244,8 +256,20 @@ fn a_safe_run_writes_its_home_and_nothing_outside_it_or_its_working_directory() 
 	assert_eq!(denials.as_array().map(Vec::len), Some(1), "{denials}");
 	assert_eq!(denials[0]["tool_input"]["file_path"], "<OUTSIDE>/x.txt");
 	let signals = replay(&claude(), HOME);
-	assert!(signals.contains(&Signal::Activity), "{signals:?}");
-	assert!(matches!(signals.last(), Some(Signal::Final(_))));
+	assert!(began(&signals), "{signals:?}");
+	assert!(matches!(signals[..], [.., Signal::Final(_), Signal::Answered(None)]));
+}
+
+fn began(signals: &[Signal]) -> bool {
+	signals.iter().any(|signal| {
+		matches!(
+			signal,
+			Signal::Step(Step {
+				act: Act::Begin { .. },
+				..
+			})
+		)
+	})
 }
 
 #[test]
@@ -255,25 +279,35 @@ fn a_turn_names_its_session_then_its_text_then_the_answer() {
 		replay(&claude(), FIRST),
 		vec![
 			Signal::Session(SESSION.into()),
-			Signal::Text(said.clone()),
-			Signal::Final(said)
+			prose(&said),
+			Signal::Final(said),
+			Signal::Answered(None)
 		]
 	);
 	assert_eq!(
 		replay(&claude(), RESUME),
 		vec![
 			Signal::Session(SESSION.into()),
-			Signal::Text("heliotrope".into()),
-			Signal::Final("heliotrope".into())
+			prose("heliotrope"),
+			Signal::Final("heliotrope".into()),
+			Signal::Answered(None)
 		]
 	);
 }
 
 #[test]
-fn a_denied_tool_is_activity_and_the_turn_still_answers() {
+fn a_denied_tool_is_a_tool_use_and_the_turn_still_answers() {
 	let signals = replay(&claude(), DENIED);
-	assert_eq!(signals[1], Signal::Activity);
-	assert!(matches!(signals.last(), Some(Signal::Final(text)) if text.starts_with("I couldn't run")));
+	assert_eq!(
+		signals[1],
+		Signal::Step(Step::of(Act::Begin {
+			key: "toolu_01X1wGgakVkQ7hvrNjMSjzbA".into(),
+			tool: Tool::Run { command: "ls /".into() }
+		}))
+	);
+	assert!(
+		matches!(&signals[..], [.., Signal::Final(text), Signal::Answered(None)] if text.starts_with("I couldn't run"))
+	);
 	assert!(!signals.iter().any(|signal| matches!(signal, Signal::Failure(..))));
 }
 
@@ -288,8 +322,10 @@ fn a_safe_run_cannot_write_the_project_settings_a_later_run_would_read() {
 	let at = |flag: &str| args.iter().position(|arg| arg == flag).unwrap();
 	assert_eq!(args[at("--setting-sources") + 1], "user");
 	let signals = replay(&claude(), DENIED_SETTINGS);
-	assert!(signals.contains(&Signal::Activity), "{signals:?}");
-	assert!(matches!(signals.last(), Some(Signal::Final(text)) if text.starts_with("It didn't work")));
+	assert!(began(&signals), "{signals:?}");
+	assert!(
+		matches!(&signals[..], [.., Signal::Final(text), Signal::Answered(None)] if text.starts_with("It didn't work"))
+	);
 }
 
 #[test]
@@ -312,10 +348,13 @@ fn a_success_subtype_with_is_error_is_a_failure() {
 fn a_resume_of_an_unknown_session_is_a_crash_with_the_reason() {
 	assert_eq!(
 		replay(&claude(), FAIL_RESUME),
-		vec![Signal::Failure(
-			FailureKind::Crash,
-			"No conversation found with session ID: 11111111-2222-4333-8444-555555555555".into()
-		)]
+		vec![
+			Signal::Failure(
+				FailureKind::Crash,
+				"No conversation found with session ID: 11111111-2222-4333-8444-555555555555".into()
+			),
+			Signal::Answered(None)
+		]
 	);
 }
 
@@ -324,12 +363,15 @@ fn a_result_alone_decides_when_the_error_line_is_missing() {
 	let line = r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"limit"}"#;
 	assert_eq!(
 		claude().read(line),
-		vec![Signal::Failure(FailureKind::UsageLimit, "limit".into())]
+		vec![
+			Signal::Failure(FailureKind::UsageLimit, "limit".into()),
+			Signal::Answered(None)
+		]
 	);
 	let line = r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}"#;
 	assert!(matches!(
 		claude().read(line)[..],
-		[Signal::Failure(FailureKind::SignIn, _)]
+		[Signal::Failure(FailureKind::SignIn, _), Signal::Answered(None)]
 	));
 }
 
@@ -339,14 +381,26 @@ fn unknown_and_malformed_lines_yield_nothing() {
 		"",
 		"not json",
 		"[]",
-		r#"{"type":"stream_event"}"#,
 		r#"{"type":"assistant"}"#,
-		r#"{"type":"result"}"#,
 		r#"{"type":"system","subtype":"init","session_id":"; rm -rf"}"#,
 		r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}"#,
+		r#"{"type":"command_lifecycle","command_uuid":"11111111-2222-4333-8444-555555555555","state":"queued"}"#,
+		r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#,
+		r#"{"type":"system","subtype":"task_notification","status":"completed","output_file":""}"#,
+		r#"{"type":"system","subtype":"task_notification","status":"completed"}"#,
 	] {
 		assert!(claude().read(line).is_empty(), "{line}");
 	}
+}
+
+#[test]
+fn a_line_of_an_unknown_type_is_shown_raw_and_never_dropped() {
+	let line = r#"{"type":"stream_event"}"#;
+	let raw = Act::Raw {
+		name: "stream_event".into(),
+		line: line.into(),
+	};
+	assert_eq!(claude().read(line), vec![Signal::Step(Step::of(raw))]);
 }
 
 #[test]
@@ -369,4 +423,214 @@ fn a_failure_with_no_recorded_shape_is_a_crash() {
 	assert_eq!(kind(Some("some_new_error"), None), FailureKind::Crash);
 	assert_eq!(kind(None, None), FailureKind::Crash);
 	assert_eq!(kind(None, Some(401)), FailureKind::SignIn);
+}
+
+fn steps(line: &str) -> Vec<Step> {
+	claude()
+		.read(line)
+		.into_iter()
+		.map(|signal| match signal {
+			Signal::Step(step) => step,
+			other => panic!("not a step: {other:?}"),
+		})
+		.collect()
+}
+
+fn tool_use(name: &str, input: &str) -> Vec<Step> {
+	let line = format!(
+		r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"{name}","input":{input}}}]}}}}"#
+	);
+	steps(&line)
+}
+
+#[test]
+fn tool_names_map_to_the_kinds_a_reader_tells_apart() {
+	let begin = |steps: Vec<Step>| match steps.into_iter().next().map(|step| step.act) {
+		Some(Act::Begin { tool, .. }) => tool,
+		other => panic!("{other:?}"),
+	};
+	assert_eq!(
+		begin(tool_use("Read", r#"{"file_path":"/a"}"#)),
+		Tool::Read { path: "/a".into() }
+	);
+	assert_eq!(
+		begin(tool_use(
+			"Edit",
+			r#"{"file_path":"/a","old_string":"x","new_string":"y"}"#
+		)),
+		Tool::Edit {
+			path: "/a".into(),
+			edit: Edit::Replace {
+				old: "x".into(),
+				new: "y".into()
+			}
+		}
+	);
+	assert_eq!(
+		begin(tool_use("Write", r#"{"file_path":"/a","content":"c"}"#)),
+		Tool::Edit {
+			path: "/a".into(),
+			edit: Edit::Write { content: "c".into() }
+		}
+	);
+	assert_eq!(
+		begin(tool_use("Grep", r#"{"pattern":"p"}"#)),
+		Tool::Search { pattern: "p".into() }
+	);
+	assert_eq!(
+		begin(tool_use("Glob", r#"{"pattern":"*.rs"}"#)),
+		Tool::Search { pattern: "*.rs".into() }
+	);
+	assert_eq!(
+		begin(tool_use("Bash", r#"{"command":"ls"}"#)),
+		Tool::Run { command: "ls".into() }
+	);
+	assert_eq!(
+		begin(tool_use("WebFetch", r#"{"url":"https://example.com"}"#)),
+		Tool::Fetch {
+			target: "https://example.com".into()
+		}
+	);
+	assert_eq!(
+		begin(tool_use("WebSearch", r#"{"query":"q"}"#)),
+		Tool::Fetch { target: "q".into() }
+	);
+	assert_eq!(
+		begin(tool_use("Agent", r#"{"prompt":"p"}"#)),
+		Tool::Agent {
+			name: None,
+			summary: None,
+			task: "p".into(),
+			steps_named: true
+		}
+	);
+	assert_eq!(
+		begin(tool_use(
+			"Agent",
+			r#"{"description":"d","subagent_type":"scout","prompt":"p"}"#
+		)),
+		Tool::Agent {
+			name: Some("scout".into()),
+			summary: Some("d".into()),
+			task: "p".into(),
+			steps_named: true
+		}
+	);
+	assert_eq!(
+		begin(tool_use("Agent", r#"{"prompt":"p","run_in_background":true}"#)),
+		Tool::Agent {
+			name: None,
+			summary: None,
+			task: "p".into(),
+			steps_named: false
+		},
+		"a subagent in the background ends its tool use as it starts"
+	);
+	assert_eq!(
+		begin(tool_use("Read", "{}")),
+		Tool::Other {
+			name: "Read".into(),
+			input: "{}".into()
+		}
+	);
+}
+
+/// The shape of a `TodoWrite` input is the harness's documented one. No recording
+/// holds it, because the harness version these recordings came from offers no
+/// such tool.
+#[test]
+fn a_checklist_tool_use_is_the_agents_plan() {
+	let steps = tool_use(
+		"TodoWrite",
+		r#"{"todos":[{"content":"a","status":"completed","activeForm":"A"},{"content":"b","status":"in_progress"},{"content":"c","status":"pending"}]}"#,
+	);
+	let items = vec![
+		Item {
+			text: "a".into(),
+			state: ItemState::Done,
+		},
+		Item {
+			text: "b".into(),
+			state: ItemState::Active,
+		},
+		Item {
+			text: "c".into(),
+			state: ItemState::Pending,
+		},
+	];
+	assert_eq!(
+		steps,
+		vec![Step::of(Act::Plan {
+			key: Some("t1".into()),
+			items
+		})]
+	);
+	let odd = tool_use("TodoWrite", r#"{"todos":[{"content":"a","status":"someday"}]}"#);
+	assert!(matches!(
+		&odd[..],
+		[Step {
+			act: Act::Begin {
+				tool: Tool::Other { .. },
+				..
+			},
+			..
+		}]
+	));
+}
+
+#[test]
+fn reasoning_is_a_step_and_an_empty_one_is_not() {
+	let thinking = |text: &str| {
+		format!(
+			r#"{{"type":"assistant","message":{{"content":[{{"type":"thinking","thinking":"{text}","signature":"s"}}]}}}}"#
+		)
+	};
+	assert_eq!(steps(&thinking("hmm")), vec![Step::of(Act::Reasoning("hmm".into()))]);
+	assert!(steps(&thinking("")).is_empty());
+}
+
+#[test]
+fn a_tool_result_ends_its_tool_use_with_the_text_it_returned() {
+	let line = |content: &str, error: &str| {
+		format!(
+			r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t1","content":{content}{error}}}]}}}}"#
+		)
+	};
+	let end = |failed, result: &str| {
+		Step::of(Act::End {
+			key: "t1".into(),
+			failed,
+			result: result.into(),
+		})
+	};
+	assert_eq!(steps(&line(r#""ok""#, "")), vec![end(false, "ok")]);
+	assert_eq!(steps(&line(r#""no""#, r#","is_error":true"#)), vec![end(true, "no")]);
+	assert_eq!(
+		steps(&line(
+			r#"[{"type":"text","text":"a"},{"type":"image"},{"type":"text","text":"b"}]"#,
+			""
+		)),
+		vec![end(false, "a\nb")]
+	);
+}
+
+#[test]
+fn bookkeeping_lines_yield_nothing_and_a_block_of_an_unknown_kind_is_raw() {
+	for line in [
+		r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":5}"#,
+		r#"{"type":"system","subtype":"task_started","tool_use_id":"t"}"#,
+		r#"{"type":"system","subtype":"task_progress","tool_use_id":"t"}"#,
+		r#"{"type":"system","subtype":"task_updated","patch":{"status":"completed"}}"#,
+		r#"{"type":"user","parent_tool_use_id":"t","message":{"content":[{"type":"text","text":"the prompt"}]}}"#,
+	] {
+		assert!(claude().read(line).is_empty(), "{line}");
+	}
+	let unknown = r#"{"type":"system","subtype":"task_notification","status":"completed","output_file":"/tmp/out"}"#;
+	let raw = Act::Raw {
+		name: "system task_notification".into(),
+		line: unknown.into(),
+	};
+	assert_eq!(claude().read(unknown), vec![Signal::Step(Step::of(raw))]);
+	let block = r#"{"type":"assistant","message":{"content":[{"type":"server_tool_use"}]}}"#;
+	assert!(matches!(&steps(block)[..], [Step { act: Act::Raw { name, .. }, .. }] if name == "server_tool_use"));
 }

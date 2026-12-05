@@ -60,6 +60,8 @@ pub const RECEIPT_LEFT: &str = "the session would not take back the receipt of o
 pub const NOT_KEPT: &str = "the session would not keep it";
 /// Ends the line for a line nobody can confirm.
 pub const MOVED_ON: &str = "Moving on without sending it again";
+/// Says a turn's agent line was settled with no number to rewrite.
+pub const AGENT_LINE_LEFT: &str = "the turn goes on without an agent line";
 /// The error for a call the session left unanswered past its deadline.
 pub const UNANSWERED: &str = "the session did not answer in time";
 /// Marks a note a look could not settle and left unsettled.
@@ -113,12 +115,6 @@ pub const ASK_REFUSED_FAULT: &str = "a fault made the ask refuse for good";
 pub const ASK_REFUSED: &str = "the session refused to say whose receipt a sent line or open is";
 /// Ends that error with the way on.
 pub const START_AGAIN: &str = "then start the bot again";
-/// The line the bot posts when `/reset` is the whole of what it was asked.
-pub const RESET_CONFIRMED: &str = "Started a new conversation. I no longer remember what was said here before.";
-/// Says the bot could not show its typing notice.
-pub const COULD_NOT_SHOW_TYPING: &str = "could not show typing";
-/// Says the bot could not take its typing notice down.
-pub const COULD_NOT_STOP_TYPING: &str = "could not stop showing typing";
 /// Says a conversation has no uncertain `--dm` open to look at again.
 pub const NO_UNCERTAIN_OPEN: &str = "has no uncertain --dm open";
 /// Says the log could not be written before a `--dm` open.

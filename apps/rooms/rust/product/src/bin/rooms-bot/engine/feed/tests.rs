@@ -1,0 +1,183 @@
+//! When a feed's turn is called off and when its feed closes, without a
+//! session.
+use super::*;
+use crate::bot::{config::Config, engine::Step as Next, error::Error, harness::Asking, record::Places};
+use rooms_application::live::Controls;
+use rooms_application::live::hosting::ObjectId;
+use rooms_testing::scratch::Scratch;
+
+/// A stop whose commands are asked to stop.
+fn stops(_: TurnId) -> Result<(), &'static str> {
+	Ok(())
+}
+
+fn feeding(root: &Scratch) -> Feed {
+	let places = Places {
+		workdir: "/work".into(),
+		home: "/bot".into(),
+	};
+	Feed {
+		inner: RefCell::new(Inner {
+			record: Record::new("Turn", "claude", ("Say hi", None), places, Vec::new()).unwrap(),
+			state: Lifecycle::Feeding { end: None },
+			queue: VecDeque::new(),
+			opened: Vec::new(),
+		}),
+		handle: Handle {
+			connection: 0,
+			object: ObjectId(1),
+		},
+		link: crate::bot::rooms::LineLink::new("transcript", "ocapn://abc.tcp-testing-only/s/one").unwrap(),
+		id: TurnId(1),
+		conversation: ConversationId::new("test-conversation"),
+		kind: crate::bot::rooms::Kind::Direct,
+		askers: Vec::new(),
+		log: Log::in_directory(root),
+		began: Instant::now(),
+		delta: false,
+		news: Notify::new(),
+		over: Cell::new(false),
+		called_off: watch::channel(false).0,
+		answering: Answering {
+			questions: true,
+			approvals: false,
+		},
+		replied: broadcast::Sender::new(REPLIES),
+	}
+}
+
+#[test]
+fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
+	use crate::bot::harness::{Act, Ask};
+	use rooms_application::live::transcript::{Answer, Body, Content};
+	let root = Scratch::create("bot-feed-answer");
+	let feed = feeding(&root);
+	feed.step(Step::of(Act::Ask {
+		key: "7".into(),
+		ask: Ask {
+			asking: Asking::Question,
+			prompt: "Which?".into(),
+			choices: vec!["One".into(), "Two".into()],
+			free_text: false,
+		},
+	}));
+	let control = {
+		let inner = feed.inner.borrow();
+		let entry = inner.record.transcript().entries().last().unwrap();
+		match &entry.content {
+			Content::Body(Body::Request(request)) => request.control.clone().unwrap().reference,
+			other => panic!("not a request: {other:?}"),
+		}
+	};
+	let pick = |choice| Answer {
+		choice: Some(choice),
+		text: String::new(),
+	};
+	assert_eq!(
+		feed.answer(control, Reply::Answer(pick(1))),
+		Err(SETTLED),
+		"nothing waits on it"
+	);
+	let (answering, mut replied) = feed.answers();
+	assert!(answering.questions && !answering.approvals);
+	assert_eq!(feed.answer(control, Reply::Answer(pick(2))), Err(NOT_OFFERED));
+	assert_eq!(feed.answer(control, Reply::Answer(pick(1))), Ok(()));
+	assert_eq!(replied.try_recv().unwrap(), ("7".to_owned(), Some(pick(1))));
+	assert_eq!(
+		feed.answer(control, Reply::Decline),
+		Err(SETTLED),
+		"a request takes one answer"
+	);
+	assert!(replied.try_recv().is_err());
+	feed.step(Step::of(Act::Settled {
+		key: "7".into(),
+		answer: Some(pick(1)),
+	}));
+	assert_eq!(feed.answer(control, Reply::Decline), Err(SETTLED));
+}
+
+#[test]
+fn a_turn_is_called_off_once_and_a_turn_whose_ending_is_known_refuses() {
+	let root = Scratch::create("bot-feed-call-off");
+	let feed = feeding(&root);
+	let told = feed.called_off();
+	assert_eq!(
+		feed.call_off(|_| Err("the commands stayed")),
+		Err("the commands stayed")
+	);
+	assert!(!*told.borrow(), "a stop whose commands refuse changes nothing");
+	assert_eq!(feed.call_off(stops), Ok(()));
+	assert!(*told.borrow(), "the run is told");
+	assert_eq!(feed.call_off(stops), Ok(()), "called off already is called off still");
+	let state = &feed.inner.borrow().state;
+	assert!(matches!(
+		state,
+		Lifecycle::Feeding {
+			end: Some(Ending::Stopped)
+		}
+	));
+	let answering = feeding(&root);
+	answering.answered();
+	assert_eq!(answering.call_off(stops), Err(ENDED));
+	assert!(!*answering.called_off().borrow(), "a refused call changes nothing");
+}
+
+#[test]
+fn an_idle_turns_stop_asks_its_commands_to_stop_each_time_and_closes_it_stopped() {
+	let root = Scratch::create("bot-feed-idle-stop");
+	let feed = feeding(&root);
+	feed.answered();
+	{
+		let inner = &mut *feed.inner.borrow_mut();
+		inner.record.idle(0);
+		inner.state = Lifecycle::Idle { end: None };
+		assert!(inner.record.stops(STOP), "the idle turn holds its stop again");
+	}
+	let asked = Cell::new(0);
+	let commands = |turn: TurnId| {
+		assert_eq!(turn, TurnId(1));
+		asked.set(asked.get() + 1);
+		Ok(())
+	};
+	assert_eq!(feed.call_off(commands), Ok(()));
+	assert_eq!(feed.call_off(commands), Ok(()));
+	assert_eq!(asked.get(), 2, "a second stop asks again for what is left");
+	assert!(!*feed.called_off().borrow(), "no run is told, because none runs");
+	assert!(matches!(
+		feed.inner.borrow().state,
+		Lifecycle::Idle {
+			end: Some(Ending::Stopped)
+		}
+	));
+}
+
+#[test]
+fn a_turns_future_closes_its_feed_when_the_turn_is_over_and_only_then() {
+	let failed = || Err(Error::Config("the turn failed".into()));
+	assert!(ends_with(&Ok(Next::Finished), true));
+	assert!(!ends_with(&Ok(Next::Stopped), true), "a stopped turn resumes");
+	assert!(!ends_with(&Ok(Next::Deliver), true), "delivery follows");
+	assert!(!ends_with(&failed(), true), "a failed stage is tried again");
+	assert!(
+		ends_with(&failed(), false),
+		"a turn that left the ledger is never run again"
+	);
+}
+
+#[test]
+fn every_link_the_bot_posts_watches_at_the_watch_detail_and_holds_no_control() {
+	use rooms_application::live::Detail;
+	let config = Config {
+		harness: "claude".into(),
+		model: None,
+		permission: crate::bot::harness::Permission::Safe,
+		extensions: crate::bot::harness::Extensions::None,
+		watch_detail: Detail::Full,
+		deadline_secs: 60,
+		glowcap: "/bin/true".into(),
+		conversation_limit: 5,
+		instructions: None,
+	};
+	let posted = shown(&config);
+	assert_eq!((posted.detail, posted.controls), (Detail::Full, Controls::none()));
+}

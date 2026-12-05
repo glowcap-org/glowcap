@@ -148,10 +148,6 @@ pub fn forget(root: &Path, conversation: &str) -> Result<(), Error> {
 	clear(root, |scope| scope.conversation() == conversation)
 }
 
-pub fn reset(root: &Path, held: &Scope) -> Result<(), Error> {
-	clear(root, |scope| scope == held)
-}
-
 fn clear(root: &Path, remove: impl Fn(&Scope) -> bool) -> Result<(), Error> {
 	if !present(root) {
 		return Ok(());
@@ -172,7 +168,8 @@ pub async fn say(
 ) -> Result<rooms_services::session::attached::Sent, rooms_services::session::attached::Error> {
 	use rooms_application::content::session::workspace::Conversation;
 	if turn.conversation == conversation {
-		return live.view.say(operation, conversation, text).await;
+		let said = rooms_services::session::attached::Said::from(text).placed(turn.place.0);
+		return live.view.say(operation, conversation, said).await;
 	}
 	let before = live.view.snapshot().await?;
 	let from_room = before.intent.conversations.as_slice().iter().any(
@@ -258,7 +255,5 @@ mod tests {
 		claim(&dir, "first", TurnId(1)).unwrap();
 		assert!(latest(&dir, &scope, Seq(8), TurnId(2)).unwrap().is_none());
 		assert!(latest(&dir, &scope, Seq(8), TurnId(1)).unwrap().is_some());
-		reset(&dir, &scope).unwrap();
-		assert!(latest(&dir, &scope, Seq(9), TurnId(1)).unwrap().is_none());
 	}
 }

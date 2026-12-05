@@ -1,0 +1,13 @@
+{"type":"command_lifecycle","command_uuid":"aaaaaaaa-1111-4111-8111-111111111111","state":"queued","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c"}
+{"type":"command_lifecycle","command_uuid":"aaaaaaaa-1111-4111-8111-111111111111","state":"started","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c"}
+{"type":"system","subtype":"init","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c","cwd":"<WORKDIR>","model":"claude-fable-5-2","permissionMode":"bypassPermissions"}
+{"type":"assistant","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_01FB8Bvp2SkikagBzC53sYCA","name":"Bash","input":{"command":"sleep 4","description":"Wait four seconds"}}]}}
+{"type":"command_lifecycle","command_uuid":"bbbbbbbb-2222-4222-8222-222222222222","state":"queued","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c"}
+{"type":"system","subtype":"task_started","task_id":"bzp3fv3et","tool_use_id":"toolu_01FB8Bvp2SkikagBzC53sYCA","description":"Wait four seconds","is_backgrounded":false,"task_type":"local_bash","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c"}
+{"type":"system","subtype":"task_notification","task_id":"bzp3fv3et","tool_use_id":"toolu_01FB8Bvp2SkikagBzC53sYCA","status":"completed","output_file":"","summary":"Wait four seconds","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c"}
+{"type":"user","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c","message":{"role":"user","content":[{"tool_use_id":"toolu_01FB8Bvp2SkikagBzC53sYCA","type":"tool_result","content":"(Bash completed with no output)","is_error":false}]}}
+{"type":"command_lifecycle","command_uuid":"bbbbbbbb-2222-4222-8222-222222222222","state":"started","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c"}
+{"type":"assistant","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c","message":{"role":"assistant","content":[{"type":"text","text":"finished steered"}]}}
+{"type":"command_lifecycle","command_uuid":"bbbbbbbb-2222-4222-8222-222222222222","state":"completed","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c"}
+{"type":"result","subtype":"success","is_error":false,"api_error_status":null,"terminal_reason":"completed","result":"finished steered","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c","permission_denials":[],"user_message_uuids":["aaaaaaaa-1111-4111-8111-111111111111","bbbbbbbb-2222-4222-8222-222222222222"]}
+{"type":"command_lifecycle","command_uuid":"aaaaaaaa-1111-4111-8111-111111111111","state":"completed","session_id":"976724d5-c5b0-4a74-89ab-5810a8fdf94c"}

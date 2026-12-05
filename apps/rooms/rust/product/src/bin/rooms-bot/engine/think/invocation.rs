@@ -1,5 +1,9 @@
-//! Prepare and run one fresh or resumed harness invocation for a turn.
+//! Prepare and run one fresh or resumed harness invocation for a turn, or
+//! the turn on the conversation's waiting thread.
+use super::feed::Feed;
 use super::*;
+use crate::bot::{harness::Stdin, ledger::AgentLine, rooms::Handle, runner::thread};
+use rooms_application::room::line_ref::LineRef;
 
 /// Everything one invocation needs, so a failed resume can run again fresh.
 struct Inputs<'a> {
@@ -10,6 +14,10 @@ struct Inputs<'a> {
 	prompt: &'a dyn Fn(bool) -> Result<String, Error>,
 	system: &'a str,
 	place: Place<'a>,
+	/// Where the lines the turn sends belong.
+	sends: crate::bot::rooms::Spot,
+	/// Where the turn runs, which a thread it opens is shown as running in.
+	origin: &'a super::super::shown_threads::Origin,
 	state: &'a std::path::Path,
 	home: &'a std::path::Path,
 	/// When the reply's deadline passes.
@@ -22,6 +30,113 @@ async fn invoke<R: Rooms>(
 	session: Option<&str>,
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<Ran, Error> {
+	let left = inputs.ends.saturating_duration_since(Instant::now());
+	let turn_file = env.store.turn_file(inputs.place.record)?;
+	act::turn_file::Current::new(inputs.id, inputs.sends, left).write(&turn_file)?;
+	let ran = invoke_with(env, inputs, session, (&turn_file, left), stop).await;
+	if let Err(error) = act::turn_file::clear(&turn_file) {
+		// tolerant: a verb run before the next turn then acts for this one, and
+		// the ledger refuses it as a turn no longer running.
+		env.store
+			.log(&format!("turn {}: removing the turn file failed: {error}", inputs.id.0));
+	}
+	ran
+}
+
+/// Run the turn on the conversation's waiting thread, or on a new harness
+/// process.
+async fn invoke_with<R: Rooms>(
+	env: &Env<'_, R>,
+	inputs: &Inputs<'_>,
+	session: Option<&str>,
+	(turn_file, left): (&std::path::Path, Duration),
+	stop: &mut watch::Receiver<bool>,
+) -> Result<Ran, Error> {
+	let feed = env.feed(inputs.id);
+	let mut sink = |step| {
+		if let Some(feed) = &feed {
+			feed.step(step);
+		}
+	};
+	// A scheduled check-in is nobody's asking, so nothing is said to it.
+	let told = || {
+		let (open, said) = match inputs.scheduled {
+			Some(_) => (None, tokio::sync::mpsc::channel(1).1),
+			None => {
+				let (open, said) = env.steers.open(inputs.conversation, inputs.id, feed.clone());
+				(Some(open), said)
+			}
+		};
+		let told = Told::new(said, feed.as_ref().map(|feed| feed.called_off()));
+		let told = match &feed {
+			Some(feed) => {
+				let (answering, replied) = feed.answers();
+				told.answered(replied, answering, thread::REQUEST_WAIT)
+			}
+			None => told,
+		};
+		(open, told)
+	};
+	let stem = inputs.place.record;
+	let parked = match inputs.scheduled {
+		Some(_) => None,
+		None => env.threads.borrow_mut().take(stem),
+	};
+	let parked = match parked {
+		// The session holds the instructions it opened with, so new ones need
+		// a session opened again.
+		Some(parked) if parked.system != inputs.system => {
+			parked.live.close().await;
+			env.store.log(&format!(
+				"turn {}: the instructions changed, so the conversation's agent starts again",
+				inputs.id.0
+			));
+			None
+		}
+		parked => parked,
+	};
+	let mut left = left;
+	// The object this turn is already listed in, when a waiting thread's
+	// process could not take it.
+	let mut linked = None;
+	if let Some(thread::Parked { live, shown, .. }) = parked {
+		let prompt = match (inputs.prompt)(true) {
+			Ok(prompt) => prompt,
+			Err(error) => {
+				park(env, inputs, Some(live), shown);
+				return Err(error);
+			}
+		};
+		let (_open, told) = told();
+		if let Some(handle) = shown {
+			super::super::shown_threads::name_word(env, handle, inputs.conversation).await;
+			super::super::shown_threads::publish_direct(env, handle).await;
+			left = inputs.ends.saturating_duration_since(Instant::now());
+		}
+		if let (Some(feed), Some(shown)) = (&feed, shown) {
+			link_thread(env, inputs, feed, shown).await;
+			linked = Some(shown);
+			left = inputs.ends.saturating_duration_since(Instant::now());
+		}
+		log_start(env, inputs, left);
+		let hearing = thread::Hearing {
+			harness: env.harness,
+			told,
+			deadline: left,
+			shutdown: &mut *stop,
+			sink: &mut sink,
+		};
+		if let Some((ran, kept)) = thread::resume(live, prompt, hearing).await {
+			park(env, inputs, kept, shown);
+			return Ok(ran);
+		}
+		env.store.log(&format!(
+			"turn {}: the conversation's waiting agent could not take the turn, so a new one starts",
+			inputs.id.0
+		));
+		// Its process took time to close.
+		left = inputs.ends.saturating_duration_since(Instant::now());
+	}
 	let prompt = (inputs.prompt)(session.is_some())?;
 	let turn = Turn {
 		prompt: &prompt,
@@ -32,36 +147,113 @@ async fn invoke<R: Rooms>(
 		state: inputs.state,
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,
+		extensions: env.config.extensions,
 	};
 	let mut invocation = match inputs.scheduled {
 		Some(adapter) => adapter.scheduled_invocation(&turn),
 		None => env.harness.invocation(&turn),
 	};
-	let left = inputs.ends.saturating_duration_since(Instant::now());
-	// tolerant: a clock before the epoch leaves the deadline unannounced, and
-	// a verb then waits its shortest time.
-	let ends = std::time::SystemTime::now()
-		.checked_add(left)
-		.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
-	invocation
-		.env
-		.extend(ends.map(|ends| (act::TURN_ENDS.into(), ends.as_millis().to_string().into())));
 	invocation.env.extend([
 		(act::TURN_BOT.into(), env.store.root().into()),
 		(act::TURN_CONVERSATION.into(), inputs.conversation.as_str().into()),
-		(act::TURN_ID.into(), inputs.id.0.to_string().into()),
+		(act::TURN_FILE.into(), turn_file.into()),
 		(home::TURN_HOME.into(), inputs.home.into()),
 	]);
+	log_start(env, inputs, left);
+	let (_open, told) = told();
+	if matches!(invocation.stdin, Stdin::Thread { .. }) {
+		let opened = match thread::open(invocation, crate::bot::fault::thread_idle(), &inputs.place, &mut *stop)? {
+			Ok(opened) => opened,
+			Err(ran) => return Ok(ran),
+		};
+		let shown =
+			super::super::shown_threads::show(env, opened.watch(), inputs.origin.clone(), inputs.place.record).await;
+		if let (Some(feed), Some(shown)) = (&feed, shown.filter(|shown| linked != Some(*shown))) {
+			link_thread(env, inputs, feed, shown).await;
+		}
+		// Showing and linking the thread took time.
+		left = inputs.ends.saturating_duration_since(Instant::now());
+		let hearing = thread::Hearing {
+			harness: env.harness,
+			told,
+			deadline: left,
+			shutdown: &mut *stop,
+			sink: &mut sink,
+		};
+		let (ran, kept) = opened.first(hearing).await;
+		park(env, inputs, kept, shown);
+		return Ok(ran);
+	}
+	runner::run(env.harness, invocation, told, &inputs.place, left, stop, &mut sink).await
+}
+
+/// Link the turn and the thread it runs on, shown as `shown`, both ways: the
+/// transcript's head names the thread, and the thread lists the turn.
+async fn link_thread<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>, feed: &Feed, shown: Handle) {
+	let asked = env.ledger.borrow().asked(inputs.id);
+	let line = agent_line(env, inputs).await;
+	feed.thread(env.rooms, shown).await;
+	let posted = line.is_some();
+	super::super::shown_threads::turn(env, shown, feed.handle(), (asked, line)).await;
+	if posted && inputs.origin.kind == crate::bot::rooms::Kind::Room {
+		super::super::shown_threads::publish(env, shown, inputs.conversation).await;
+	}
+}
+
+/// The agent's own line that links the turn, named by this member's
+/// nickname in its conversation, the number the session kept it under (the
+/// room's line id, or the author's number in a direct conversation), and the
+/// bot's clock. The line posts before the agent starts, within the opening's
+/// bound. A turn whose line has not posted by then, or posted with no number,
+/// names none, because a recorded turn never changes.
+async fn agent_line<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>) -> Option<LineRef> {
+	let AgentLine::Posted { line, .. } = env.ledger.borrow().agent_line(inputs.id)?.clone() else {
+		return None;
+	};
+	let nick = match env.rooms.own_nick(inputs.conversation).await {
+		Ok(Some(nick)) => nick,
+		Ok(None) => return None,
+		Err(error) => {
+			// tolerant: the turn lists with no agent line, as one that has not posted.
+			env.store.log(&format!(
+				"turn {}: the agent line's sender is unknown: {}",
+				inputs.id.0, error.message
+			));
+			return None;
+		}
+	};
+	let at = u64::try_from(crate::bot::stamp::since_epoch().as_millis()).ok()?;
+	LineRef::new(line, nick, at).ok()
+}
+
+fn log_start<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>, left: Duration) {
 	env.store.log(&format!(
 		"turn {}: the agent starts with {} ms of the reply's deadline left",
 		inputs.id.0,
 		left.as_millis()
 	));
-	runner::run(env.harness, invocation, &inputs.place, left, stop).await
+}
+
+/// Keep a thread that can take its conversation's next turn.
+fn park<R: Rooms>(
+	env: &Env<'_, R>,
+	inputs: &Inputs<'_>,
+	kept: Option<thread::Live>,
+	shown: Option<crate::bot::rooms::Handle>,
+) {
+	if let Some(live) = kept {
+		env.threads.borrow_mut().put(
+			inputs.place.record.to_owned(),
+			inputs.conversation.clone(),
+			inputs.system.to_owned(),
+			live,
+			shown,
+		);
+	}
 }
 
 /// Record run number `spent` as started on disk, then run the harness once,
-/// showing the bot typing meanwhile. The runner fails only when the harness
+/// feeding the turn's agent line meanwhile when it has one. The runner fails only when the harness
 /// was not given its prompt, so the record is then put back to `before`.
 async fn run_once<R: Rooms>(
 	env: &Env<'_, R>,
@@ -72,10 +264,9 @@ async fn run_once<R: Rooms>(
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<Ran, Error> {
 	env.ledger.borrow_mut().start_run(env.store, id, spent)?;
-	let scheduled = env.ledger.borrow().scheduled(id).is_some();
-	let invoked = tokio::select! {
-		invoked = invoke(env, inputs, session, stop) => invoked,
-		never = typing(env, inputs.conversation, id), if !scheduled => match never {},
+	let invoked = match env.feed(id) {
+		Some(feed) => feed.pump(env.rooms, invoke(env, inputs, session, stop)).await,
+		None => invoke(env, inputs, session, stop).await,
 	};
 	if invoked.is_err()
 		&& let Err(undo) = env.ledger.borrow_mut().unstart_run(env.store, id, before)
@@ -116,23 +307,20 @@ pub(super) async fn attempt<R: Rooms>(
 	} else {
 		None
 	};
-	let stem = store::data_stem(conversation, env.ledger.borrow().scope(id));
+	let data_scope = env.ledger.borrow().scope(id).cloned();
+	let stem = store::data_stem(conversation, data_scope.as_ref());
 	let workdir = env.store.workdir(&stem)?;
 	let groups = env.store.groups()?;
 	let state = env.store.harness_state(name, &stem);
-	let record = store::file_stem(conversation);
+	// A thread of one conversation scope waits beside the turns of another,
+	// so each scope's harness has a group record of its own.
+	let record = stem.clone();
 	let ring = if scheduled.is_some() {
 		context::check_in(env.store, &stem)?
 	} else {
 		context::lines(env.store, &stem)?
 	};
-	// A `/reset` line has done its work before the run and is not asked.
-	let triggers: Vec<_> = asked
-		.triggers
-		.iter()
-		.filter(|trigger| !reset::asks(asked.kind, &trigger.text))
-		.cloned()
-		.collect();
+	let triggers = asked.triggers.clone();
 	let fetched = tokio::select! {
 		biased;
 		() = stopping(stop) => return Ok(Run::NotStarted),
@@ -152,6 +340,15 @@ pub(super) async fn attempt<R: Rooms>(
 	let turn_prompt = |history: bool| {
 		if let Some(scheduled) = env.ledger.borrow().scheduled(id) {
 			return Ok(prompt::check_in(&ring, &scheduled.task));
+		}
+		// A line that opens with a command the agent offers is asked as
+		// written, so the agent runs its command. It is a turn of its own.
+		if let [trigger] = triggers.as_slice()
+			&& trigger
+				.command()
+				.is_some_and(|name| env.shown_threads.offers(&stem, name))
+		{
+			return Ok(trigger.text.clone());
 		}
 		let acted = opens::action::earlier(env.store.root(), id)?;
 		let earlier = interrupted || !acted.is_empty();
@@ -222,6 +419,15 @@ pub(super) async fn attempt<R: Rooms>(
 			groups: &groups,
 			record: &record,
 		},
+		sends: asked
+			.triggers
+			.first()
+			.map_or_else(Default::default, |trigger| trigger.thread),
+		origin: &super::super::shown_threads::Origin {
+			conversation: conversation.clone(),
+			kind: asked.kind,
+			direct_scope: env.ledger.borrow().scope(id).cloned(),
+		},
 		state: &state,
 		home: &home,
 		ends,
@@ -230,7 +436,7 @@ pub(super) async fn attempt<R: Rooms>(
 		actions::open(env.store.root(), conversation, id)?;
 		let sessions = env.harness_sessions.borrow();
 		let held = env.ledger.borrow();
-		let current = held.private_speech(id).map(|speech| &speech.scope);
+		let current = held.scope(id);
 		if sessions.scope(name, conversation) != current {
 			None
 		} else {
@@ -245,7 +451,7 @@ pub(super) async fn attempt<R: Rooms>(
 		env.store.log(&format!("{tag}: {note}"));
 	}
 	if scheduled.is_none() {
-		keep_session(env, id, &tag, conversation, &ran, fresh);
+		keep_session(env, (id, inputs.place.record), &tag, conversation, &ran, fresh);
 	}
 	Ok(run_of(env, &tag, ran.finish))
 }
@@ -293,7 +499,7 @@ async fn run_resuming<R: Rooms>(
 /// only a fresh run got past, so it is never given to the harness again.
 fn keep_session<R: Rooms>(
 	env: &Env<'_, R>,
-	id: TurnId,
+	(id, stem): (TurnId, &str),
 	tag: &str,
 	conversation: &ConversationId,
 	ran: &Ran,
@@ -307,9 +513,12 @@ fn keep_session<R: Rooms>(
 			name,
 			conversation,
 			session,
-			env.ledger.borrow().private_speech(id).map(|speech| &speech.scope),
+			env.ledger.borrow().scope(id),
 		),
-		_ if lost || fresh => env.harness_sessions.borrow_mut().forget(env.store, name, conversation),
+		_ if lost || fresh => {
+			env.shown_threads.forget(stem);
+			env.harness_sessions.borrow_mut().forget(env.store, name, conversation)
+		}
 		_ => Ok(()),
 	};
 	if let Err(error) = kept {

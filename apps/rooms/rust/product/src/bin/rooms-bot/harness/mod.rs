@@ -7,14 +7,19 @@ mod codex;
 #[cfg(any(test, feature = "test-support"))]
 mod fake;
 pub(crate) mod lines;
+mod messages;
 mod pi;
+mod step;
 
+pub use messages::Messages;
+use rooms_application::live::transcript::Answer;
 use serde::{Deserialize, Serialize};
 use std::{
 	ffi::OsString,
 	fmt,
 	path::{Path, PathBuf},
 };
+pub use step::{Act, Ask, Asking, Edit, Step, Tool};
 
 /// What a harness may touch. `Safe` lets it read and write inside its working
 /// directory and its home, and run the bot's own glowcap actions, and an adapter that cannot
@@ -88,6 +93,7 @@ pub struct Turn<'a> {
 	pub state: &'a Path,
 	pub model: Option<&'a str>,
 	pub permission: Permission,
+	pub extensions: Extensions,
 }
 
 /// Directory work a harness needs before it starts. The runner does it, so an
@@ -102,14 +108,100 @@ pub enum Prepare {
 	File { at: PathBuf, contents: String },
 }
 
+/// The conversation one run holds with a harness whose input stays open
+/// while it works. The runner names each message, writes the lines the
+/// exchange returns, and ends the input once the exchange is settled and
+/// nothing waits to be said. An exchange does no I/O, so it is tested from
+/// recorded output with no process.
+pub trait Exchange: Send {
+	/// The lines that start the harness's input, with the prompt named `id`.
+	fn open(&mut self, id: &str, prompt: &str) -> Vec<String>;
+	/// The lines that tell the working harness `text`, named `id`.
+	fn say(&mut self, id: &str, text: &str) -> Vec<String>;
+	/// Read one line of the harness's output.
+	fn read(&mut self, harness: &dyn Harness, line: &str) -> Vec<Signal>;
+	/// Whether the harness has answered everything said and nothing is held.
+	/// The run has no answer until it is.
+	fn settled(&self) -> bool;
+}
+
+/// The conversation a harness holds with the bot over one process, across
+/// turns. The thread's driver names each message, writes the lines the thread
+/// returns, and reads every line the process writes through it, between turns
+/// too. A turn ends once the thread settles. A failure that says nothing
+/// against the process ends only its turn, and the session stays open for the
+/// next. Any other failure ends the thread, and the next turn starts a new
+/// process. A thread does no I/O, so it is tested from recorded output with
+/// no process.
+pub trait Thread: Send {
+	/// The lines that start the process's input, with the first turn's prompt
+	/// named `id`.
+	fn open(&mut self, id: &str, prompt: &str) -> Vec<String>;
+	/// The lines that start the next turn with `prompt`, named `id`, or none
+	/// when the thread is not [`Thread::ready`].
+	fn next(&mut self, id: &str, prompt: &str) -> Option<Vec<String>>;
+	/// The lines that tell the turn under way `text`, named `id`. A thread
+	/// that cannot write it yet holds it and writes it from [`Thread::read`].
+	fn say(&mut self, id: &str, text: &str) -> Vec<String>;
+	/// Read one line of the process's output.
+	fn read(&mut self, line: &str) -> Exchanged;
+	/// Whether the turn has answered everything said and nothing is held.
+	/// The turn has no answer until it is.
+	fn settled(&self) -> bool;
+	/// The lines that stop the turn's work and drop what waits to be said,
+	/// with the requests the turn's harness made settled undecided. The turn
+	/// settles once the harness has stopped. None means the thread has no
+	/// session to cancel in, so only ending the process stops it.
+	fn cancel(&mut self) -> Option<Exchanged>;
+	/// Settle the request `key` names, which an [`Act::Ask`] named, with
+	/// `answer`, or decline it with none. A request that already settled
+	/// takes nothing.
+	fn answer(&mut self, key: &str, answer: Option<Answer>) -> Exchanged;
+	/// The lines that close the session before the input ends. The thread
+	/// settles once the harness answers them, and at once when it has no
+	/// session to close.
+	fn close(&mut self) -> Vec<String>;
+	/// Whether the session is open and no turn is under way, so the next
+	/// turn can start.
+	fn ready(&self) -> bool;
+	/// The line that changes one of the session's settings, between turns or
+	/// during one, with the id the harness answers it under, or none when the
+	/// session cannot take the change now. The answer comes back as a
+	/// [`Signal::SetAnswer`], after the [`Signal::Thread`] that shows a change
+	/// the harness made.
+	fn set(&mut self, set: &rooms_application::agents::thread::Set) -> Option<(u64, String)>;
+}
+
+/// What one line of output means, and the lines to write in answer.
+#[derive(Debug, Default, PartialEq)]
+pub struct Exchanged {
+	pub signals: Vec<Signal>,
+	pub lines: Vec<String>,
+}
+
+/// What a harness reads on standard input.
+pub enum Stdin {
+	/// The prompt, then the end of input.
+	Prompt(String),
+	/// The prompt as the first message of an exchange, whose input stays open
+	/// so more can be said while the harness works.
+	Exchange {
+		prompt: String,
+		exchange: Box<dyn Exchange>,
+	},
+	/// The prompt as the first turn of a thread, whose process stays to take
+	/// the conversation's later turns.
+	Thread { prompt: String, thread: Box<dyn Thread> },
+}
+
 /// What the runner starts for one turn: the program, its arguments and
-/// environment, the text it reads on standard input, and the work to finish
+/// environment, what it reads on standard input, and the work to finish
 /// first.
 pub struct Invocation {
 	pub program: OsString,
 	pub args: Vec<OsString>,
 	pub env: Vec<(OsString, OsString)>,
-	pub stdin: Option<String>,
+	pub stdin: Stdin,
 	/// Work to finish before the process starts.
 	pub prepare: Vec<Prepare>,
 	/// The harness session this run asks to continue. A harness that reports a
@@ -191,13 +283,27 @@ impl FailureKind {
 pub enum Signal {
 	/// The session id to resume next time.
 	Session(String),
-	/// The agent used a tool, so it is at work on the turn.
-	Activity,
-	/// Assistant text so far, or a delta when [`Harness::text_is_delta`].
-	Text(String),
-	/// The turn's final answer.
+	/// What the agent did, which also shows that it is at work on the turn.
+	Step(Step),
+	/// An answer. A harness that answers again, because more was said to it
+	/// as it finished, gives its answers in order.
 	Final(String),
 	Failure(FailureKind, String),
+	/// The harness took the message with this name.
+	Taken(String),
+	/// The harness finished answering, with an answer or a failure. It names
+	/// the messages it answered, or names none when it answered every
+	/// message it took.
+	Answered(Option<Vec<String>>),
+	/// What the harness reports of its thread rather than of the turn: its
+	/// settings, its commands, or how much of its context it uses.
+	Thread(rooms_application::agents::thread::Change),
+	/// The harness's answer to the setting change asked under `request`: it
+	/// made the change, or refused it in its own words.
+	SetAnswer {
+		request: u64,
+		outcome: Result<(), String>,
+	},
 }
 
 /// A tool-free, fresh invocation. A harness implements this capability only
@@ -222,10 +328,22 @@ pub trait Harness {
 	fn supports(&self, _permission: Permission, _home: &Path) -> Result<(), String> {
 		Ok(())
 	}
+	/// Refuse a choice of extensions this adapter cannot give, with the
+	/// reason an operator needs. `serve` asks before any turn runs. An adapter
+	/// runs its agent as it ships unless it says here that it loads more.
+	fn loads(&self, extensions: Extensions) -> Result<(), String> {
+		match extensions {
+			Extensions::None => Ok(()),
+			Extensions::Installed => Err("the bot runs this agent only as it ships".into()),
+		}
+	}
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation;
-	/// Unknown lines yield nothing.
+	/// Classify one stdout line. A line that is no event of the harness yields
+	/// nothing, and so does one an adapter documents as carrying nothing a
+	/// reader needs.
 	fn read(&self, line: &str) -> Vec<Signal>;
-	/// Whether [`Signal::Text`] carries a delta to append or the text so far.
+	/// Whether [`Act::Prose`] and [`Act::Reasoning`] carry a delta to append or
+	/// a whole message, which replaces the one before as the text so far.
 	fn text_is_delta(&self) -> bool {
 		false
 	}
@@ -253,10 +371,23 @@ const ADAPTERS: &[Adapter] = &[
 		name: "pi",
 		build: |_| Box::new(pi::Pi),
 	},
+	Adapter {
+		name: acp::CLAUDE.name,
+		build: |_| Box::new(acp::CLAUDE),
+	},
+	Adapter {
+		name: acp::CODEX.name,
+		build: |_| Box::new(acp::CODEX),
+	},
 	#[cfg(any(test, feature = "test-support"))]
 	Adapter {
 		name: "fake",
 		build: |_| Box::new(fake::Fake),
+	},
+	#[cfg(any(test, feature = "test-support"))]
+	Adapter {
+		name: acp::FAKE.name,
+		build: |_| Box::new(acp::FAKE),
 	},
 ];
 
@@ -403,6 +534,13 @@ mod tests {
 		for kind in every_kind() {
 			let name = serde_json::to_string(&kind).unwrap().replace('"', "");
 			assert!(guide.contains(&format!("`{name}`")), "the guide does not name `{name}`");
+		}
+	}
+
+	#[test]
+	fn every_adapter_answers_to_the_name_its_row_gives_it() {
+		for adapter in ADAPTERS {
+			assert_eq!((adapter.build)(Path::new("/bin/glowcap")).name(), adapter.name);
 		}
 	}
 

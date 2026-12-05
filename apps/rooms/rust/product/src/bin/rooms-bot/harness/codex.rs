@@ -3,7 +3,7 @@
 //! the operator's configuration, instruction files, hooks, and MCP servers.
 //! The prompt travels on stdin.
 use super::{
-	FailureKind, Harness, Invocation, Permission, Prepare, Signal, Turn,
+	Act, FailureKind, Harness, Invocation, Permission, Prepare, Signal, Stdin, Step, Tool, Turn,
 	lines::{self, exit_detail, resumable, session, str_at},
 };
 use std::{ffi::OsString, path::PathBuf};
@@ -36,6 +36,45 @@ impl Codex {
 fn toml_string(text: &str) -> String {
 	// JSON escapes everything TOML requires except DEL.
 	serde_json::Value::from(text).to_string().replace('\u{7f}', "\\u007f")
+}
+
+/// The script a command runs, as a reader asked for it. Codex runs each
+/// command as `<shell> -lc <script>`, quoted for a POSIX shell, so a command
+/// in that form shows its script, and any other shows whole.
+fn script(command: &str) -> String {
+	unwrapped(command).unwrap_or_else(|| command.to_owned())
+}
+
+fn unwrapped(command: &str) -> Option<String> {
+	let (shell, rest) = command.split_once(' ')?;
+	let name = shell.rsplit('/').next()?;
+	if !matches!(name, "sh" | "bash" | "zsh" | "dash" | "ksh") {
+		return None;
+	}
+	unquoted(rest.strip_prefix("-lc ").or_else(|| rest.strip_prefix("-c "))?)
+}
+
+/// One shell word as quoting for a POSIX shell writes it: single-quoted runs,
+/// the quote between them as `\'` or `"'"`, and characters no shell reads
+/// specially. Anything else is a word this does not read.
+fn unquoted(word: &str) -> Option<String> {
+	let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+	let mut script = String::with_capacity(word.len());
+	let mut rest = word;
+	while let Some(c) = rest.chars().next() {
+		if let Some(quoted) = rest.strip_prefix('\'') {
+			let (run, after) = quoted.split_once('\'')?;
+			script.push_str(run);
+			rest = after;
+		} else if let Some(after) = rest.strip_prefix("\\'").or_else(|| rest.strip_prefix("\"'\"")) {
+			script.push('\'');
+			rest = after;
+		} else {
+			rest = rest.strip_prefix(c).filter(|_| plain(c))?;
+			script.push(c);
+		}
+	}
+	Some(script)
 }
 
 /// What a Codex failure message means. Codex gives only text, so the kind
@@ -133,29 +172,48 @@ impl Harness for Codex {
 			program: self.program(),
 			args,
 			env: vec![("CODEX_HOME".into(), home.into())],
-			stdin: Some(turn.prompt.to_owned()),
+			stdin: Stdin::Prompt(turn.prompt.to_owned()),
 			prepare,
 			resume,
 		}
 	}
 
 	/// Messages arrive whole and nothing marks the last one as final, so each
-	/// is `Text` that replaces the one before. A clean exit promotes the last to
-	/// the answer. A failure line outranks any text. Resuming an unknown but
+	/// is prose that replaces the one before. A clean exit promotes the last to
+	/// the answer. A command is a run from its start to its end, which fails
+	/// unless it exited 0 and holds what it printed. Every other line yields
+	/// nothing, and a failure line outranks any text. Resuming an unknown but
 	/// well-formed id starts a new thread, so the thread id is always reported
 	/// for the runner to compare with the requested one.
-	fn read(&self, line: &str) -> Vec<Signal> {
-		let Some(line) = lines::parse(line) else {
+	fn read(&self, text: &str) -> Vec<Signal> {
+		let Some(line) = lines::parse(text) else {
 			return Vec::new();
 		};
 		match str_at(&line, "/type") {
 			Some("thread.started") => session(str_at(&line, "/thread_id")).into_iter().collect(),
-			Some("item.started") if str_at(&line, "/item/type") == Some("command_execution") => {
-				vec![Signal::Activity]
+			Some(at @ ("item.started" | "item.completed"))
+				if str_at(&line, "/item/type") == Some("command_execution") =>
+			{
+				let key = str_at(&line, "/item/id").map(str::to_owned);
+				let act = match (at, key, str_at(&line, "/item/command")) {
+					("item.started", Some(key), Some(command)) => Act::Begin {
+						key,
+						tool: Tool::Run {
+							command: script(command),
+						},
+					},
+					("item.completed", Some(key), _) => Act::End {
+						key,
+						failed: line.pointer("/item/exit_code").and_then(serde_json::Value::as_i64) != Some(0),
+						result: str_at(&line, "/item/aggregated_output").unwrap_or_default().to_owned(),
+					},
+					_ => lines::raw(&line, text.to_owned()),
+				};
+				vec![Signal::Step(Step::of(act))]
 			}
 			Some("item.completed") if str_at(&line, "/item/type") == Some("agent_message") => {
 				str_at(&line, "/item/text")
-					.map(|text| Signal::Text(text.to_owned()))
+					.map(|message| Signal::Step(Step::of(Act::Prose(message.to_owned()))))
 					.into_iter()
 					.collect()
 			}

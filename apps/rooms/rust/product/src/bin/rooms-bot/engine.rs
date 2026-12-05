@@ -13,19 +13,28 @@
 //! turn that is thinking, and each goes back to the front of its conversation
 //! to run again once the access works. A revoked access is final for its link:
 //! the loop stops as it does for a signal and returns [`Error::Access`].
+mod acts;
+mod background;
 mod backoff;
+pub mod calls;
 mod checkins;
+mod declare;
 mod deliver;
 mod env;
+mod feed;
 mod head;
 mod intake;
 mod lanes;
+mod operator;
 mod private;
 mod reaching;
 mod read;
-mod reset;
+mod reopen;
 mod settle_old;
+mod shown_threads;
+mod steer;
 mod think;
+mod wake;
 
 use super::{
 	classify::Seq,
@@ -38,16 +47,20 @@ use super::{
 	store::Store,
 	words,
 };
+pub use background::run as run_background;
 pub use backoff::Backoff;
+pub use declare::declare;
 pub use deliver::{receipt, settle_replaced};
 pub use env::{Core, Env, Publishing};
 pub(crate) use env::{access_of, ends_serving};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 pub use head::head;
 use lanes::{Lanes, Left};
+pub use operator::close as close_operator;
 use reaching::{Reached, Reaching};
 use read::{ReadPace, read_backoff};
 pub use settle_old::settle_old_lines;
+pub use shown_threads::run as run_shown_threads;
 use std::{
 	collections::{BTreeMap, BTreeSet, btree_map::Entry},
 	future::{Future, pending},
@@ -58,6 +71,7 @@ use tokio::{
 	sync::watch,
 	time::{Instant, sleep, sleep_until, timeout},
 };
+use wake::Woke;
 
 /// Turns running the harness at once across conversations.
 pub const MAX_TURNS: usize = 2;
@@ -220,6 +234,9 @@ impl<'a, R: Rooms> Loop<'a, R> {
 			} else {
 				Ok(Step::Stopped)
 			};
+			if feed::ends_with(&step, env.ledger.borrow().phase(id).is_some()) {
+				feed::finish(env, id).await;
+			}
 			Ended {
 				id,
 				conversation,
@@ -234,6 +251,20 @@ impl<'a, R: Rooms> Loop<'a, R> {
 	fn halt_thinking(&mut self) {
 		let (next, _) = watch::channel(false);
 		std::mem::replace(&mut self.halt, next).send_replace(true);
+	}
+
+	/// Note that `heard` were heard, and let the conversations kept longest
+	/// go past the bound. A conversation in use is never let go: one with an
+	/// open turn, one whose turns wait for room, and one whose thread's
+	/// process works in its directory.
+	fn hear(&self, ledger: &Ledger, heard: &BTreeSet<ConversationId>) -> Result<(), Error> {
+		let env = self.env;
+		let mut open = ledger.open_conversations();
+		open.extend(self.lanes.waiting_conversations().cloned());
+		open.extend(env.threads.borrow().conversations().cloned());
+		env.conversations
+			.borrow_mut()
+			.heard(env.store, &mut env.harness_sessions.borrow_mut(), &open, heard)
 	}
 
 	/// Whether a turn may think now: the link is reached and the access is
@@ -372,30 +403,30 @@ impl<'a, R: Rooms> Loop<'a, R> {
 		self.held = Some((Instant::now() + backoff.next(), backoff));
 	}
 
+	/// Hold the lines read, start what can start, and move the cursor.
+	async fn admit_and_start(&mut self) -> Result<(), Error> {
+		intake::admit(self).await?;
+		self.start_sends();
+		self.start_turns();
+		self.advance()
+	}
+
 	/// Hold what was read in turns, start what can start, and move the cursor.
 	/// Returns an error only for a failure that waiting cannot clear.
-	fn settle(&mut self) -> Result<(), Error> {
+	async fn settle(&mut self) -> Result<(), Error> {
 		if self.held.as_ref().is_some_and(|(until, _)| Instant::now() < *until) {
 			return Ok(());
 		}
-		let settled = intake::admit(self)
-			.and_then(|()| {
-				self.start_sends();
-				self.start_turns();
-				self.advance()
-			})
-			.and_then(|()| {
+		let settled = self.admit_and_start().await;
+		let settled = match settled {
+			Ok(()) if self.lanes.oldest_waiting().is_some() && self.env.ledger.borrow().has_room() => {
 				// The cursor update dropped finished rows that kept the oldest
 				// unheld trigger out, so it gets its turn now and not at the
 				// next read.
-				if self.lanes.oldest_waiting().is_none() || !self.env.ledger.borrow().has_room() {
-					return Ok(());
-				}
-				intake::admit(self)?;
-				self.start_sends();
-				self.start_turns();
-				self.advance()
-			});
+				self.admit_and_start().await
+			}
+			settled => settled,
+		};
 		match settled {
 			Ok(()) => {
 				if self.held.take().is_some() {
@@ -446,16 +477,6 @@ fn resume<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 	Ok(())
 }
 
-enum Woke {
-	CheckIn(super::reminders::CheckIn),
-	Stop,
-	Turn(Ended),
-	/// The access stopped serving, so what is thinking ends.
-	Halted,
-	Read(Result<super::rooms::Batch, RoomsError>),
-	Held,
-}
-
 /// What reading the session carries between reads: the link's storing, the
 /// waits, and what the last read said.
 struct Reads<F> {
@@ -486,7 +507,7 @@ pub async fn serve<'a, R: Rooms>(
 		reached,
 	};
 	let outcome = loop {
-		if let Err(error) = state.settle() {
+		if let Err(error) = state.settle().await {
 			break Err(error);
 		}
 		if let Err(error) = state.revoked(&reads.reaching) {
@@ -546,37 +567,6 @@ impl<'a, R: Rooms> Loop<'a, R> {
 		let cause = "this access was revoked".to_owned();
 		self.env.store.log(&format!("serving: {cause}"));
 		Err(Error::access_ended(reaching.stage(self.env), cause))
-	}
-
-	/// Wait for the next thing the loop acts on, and say how many access
-	/// changes had happened when a read in it began, so a read that began
-	/// before a send found the access stopped does not open it again.
-	async fn wake(
-		&mut self,
-		shutdown: &mut watch::Receiver<bool>,
-		checkins: &mut tokio::sync::mpsc::Receiver<super::reminders::CheckIn>,
-		pace: &ReadPace,
-	) -> (Woke, u64) {
-		let env = self.env;
-		let reading = read::wanted(self.lanes.waiting(), env.facts.borrow().access, self.held.is_some());
-		let after = self.read.cursor.clone();
-		let began = env.access_changes.get();
-		let held_until = self.held.as_ref().map(|(until, _)| *until);
-		let woke = tokio::select! {
-			biased;
-			() = stopping(shutdown) => Woke::Stop,
-			() = env.halted.notified() => Woke::Halted,
-			Some(check) = checkins.recv() => Woke::CheckIn(check),
-			Some(ended) = self.turns.next(), if !self.turns.is_empty() => Woke::Turn(ended),
-			() = sleep_until(held_until.unwrap_or_else(Instant::now)), if held_until.is_some() => Woke::Held,
-			read = async {
-				sleep_until(pace.read_at).await;
-				timeout(READ_DEADLINE, env.rooms.events(&after, if pace.failing { Wait::Poll } else { Wait::Hold })).await
-			}, if reading => Woke::Read(read.unwrap_or_else(|_| {
-				Err(RoomsError::new(RoomsErrorKind::Unreachable, "a read of events did not finish in time"))
-			})),
-		};
-		(woke, began)
 	}
 
 	/// Act on what a read answered. A read that succeeded stores the link

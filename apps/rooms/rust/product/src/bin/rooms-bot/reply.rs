@@ -7,8 +7,15 @@ use rooms_application::room::line::MAX_LINE_BYTES;
 
 /// The most lines one answer is posted as.
 pub const MAX_PARTS: usize = 8;
-/// A complete final answer with this text finishes the turn without posting.
+/// A final answer that ends with this text finishes the turn without posting.
 pub const NO_REPLY: &str = "[[no reply]]";
+
+/// What an answer says before the no-reply mark that ends it, or `None` when
+/// the mark does not end it. Only the end counts, so an answer that quotes the
+/// mark before more text posts whole.
+pub fn before_no_reply(answer: &str) -> Option<&str> {
+	answer.trim_end().strip_suffix(NO_REPLY)
+}
 
 /// The longest front of `text` that is at most `limit` bytes and ends on a
 /// character boundary.
@@ -91,6 +98,17 @@ mod tests {
 				.collect::<String>(),
 			answer
 		);
+	}
+
+	#[test]
+	fn only_an_answer_that_ends_with_the_mark_declines() {
+		assert_eq!(before_no_reply("[[no reply]]\n"), Some(""));
+		assert_eq!(
+			before_no_reply("Nobody asked me.\n\n[[no reply]]"),
+			Some("Nobody asked me.\n\n")
+		);
+		assert_eq!(before_no_reply("It says [[no reply]] here"), None);
+		assert_eq!(before_no_reply("[[no reply]] but"), None);
 	}
 
 	#[test]

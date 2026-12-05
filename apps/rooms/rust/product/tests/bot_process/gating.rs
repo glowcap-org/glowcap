@@ -1,8 +1,8 @@
 //! What starts or shapes a turn, against the stand-in session. The access the
-//! session reports, `/reset`, and the hourly limit decide whether a turn
+//! session reports and the hourly limit decide whether a turn
 //! starts. The operator's instructions, the action bound, and the agent's
 //! commands outside a turn shape it.
-use super::rig::{Rig, eventually, gone, recorded_pid, runs};
+use super::rig::{Rig, cancels, eventually, prompts, runs};
 use super::words;
 use serde_json::json;
 use std::time::Duration;
@@ -13,14 +13,13 @@ fn a_turn_thinking_when_access_stops_is_ended_and_runs_again_once_access_returns
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "wait-file:after the pause");
 	let workdir = rig.workdir("c1");
-	let first = eventually("the agent to start", || {
-		workdir
-			.join("harness.pid")
-			.exists()
-			.then(|| recorded_pid(&workdir, "harness.pid"))
+	eventually("the agent to take the prompt", || {
+		workdir.join("waiting.marker").exists().then_some(())
 	});
 	rig.events_fault(Some("paused"));
-	eventually("the agent to be ended", || gone(first).then_some(()));
+	eventually("the agent's prompt to be cancelled", || {
+		(cancels(&workdir) == 1).then_some(())
+	});
 	eventually("the turn to be halted", || {
 		rig.log().contains(words::HALTED).then_some(())
 	});
@@ -31,12 +30,13 @@ fn a_turn_thinking_when_access_stops_is_ended_and_runs_again_once_access_returns
 	rig.wait_for_cursor(1);
 	assert!(bot.stop().success(), "the bot exited with a failure");
 	assert_eq!(rig.texts(), ["after the pause"]);
-	assert_eq!(runs(&workdir), 2);
+	assert_eq!(prompts(&workdir), 2);
+	assert_eq!(runs(&workdir), 1, "the halt ended the thread's process");
 	assert_eq!(rig.status()["status"]["turns_finished"], 1);
 }
 
 /// A halt whose cut-off cannot be written still ends the turn's thinking. The
-/// agent does not start again while the access is paused, and a run cut off
+/// agent is not prompted again while the access is paused, and a run cut off
 /// spends no try, so two such halts, past the bound of two tries, still end
 /// in the agent's answer.
 #[test]
@@ -45,22 +45,22 @@ fn a_halt_whose_cut_off_write_fails_waits_for_the_access_and_spends_no_try() {
 	let bot = rig.serve(json!({}), Some("cut-off-write@*"));
 	rig.direct(1, "c1", "wait-file:after the pause");
 	let workdir = rig.workdir("c1");
-	let mut ended = None;
 	for halt in 1..=2 {
-		let pid = eventually("the agent to start", || {
-			let pid = workdir
-				.join("harness.pid")
-				.exists()
-				.then(|| recorded_pid(&workdir, "harness.pid"))?;
-			(Some(pid) != ended).then_some(pid)
+		eventually("the agent to take the prompt", || {
+			(prompts(&workdir) == halt).then_some(())
 		});
 		rig.events_fault(Some("paused"));
-		eventually("the agent to be ended", || gone(pid).then_some(()));
+		eventually("the agent's prompt to be cancelled", || {
+			(cancels(&workdir) == halt).then_some(())
+		});
 		eventually("the turn to be halted", || {
 			(rig.log().matches(words::HALTED).count() == halt).then_some(())
 		});
-		assert_eq!(runs(&workdir), halt, "the agent started while the access was paused");
-		ended = Some(pid);
+		assert_eq!(
+			prompts(&workdir),
+			halt,
+			"the agent was prompted while the access was paused"
+		);
 		if halt == 1 {
 			// Time passes in the halt, so a deadline the halt kept would
 			// show as less than a whole one when the agent starts again. The
@@ -77,7 +77,7 @@ fn a_halt_whose_cut_off_write_fails_waits_for_the_access_and_spends_no_try() {
 	rig.wait_for_cursor(1);
 	assert!(bot.stop().success(), "the bot exited with a failure");
 	assert_eq!(rig.texts(), ["after the pause"]);
-	assert_eq!(runs(&workdir), 3);
+	assert_eq!(prompts(&workdir), 3);
 	// A halt gives the run after it a whole deadline, even when the halt
 	// could not record its cut-off, so no run started with time taken by
 	// the halts before it.
@@ -159,17 +159,16 @@ fn a_send_that_finds_the_access_paused_ends_the_turns_thinking() {
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "wait-file:after the pause");
 	let workdir = rig.workdir("c1");
-	let first = eventually("the agent to start", || {
-		workdir
-			.join("harness.pid")
-			.exists()
-			.then(|| recorded_pid(&workdir, "harness.pid"))
+	eventually("the agent to take the prompt", || {
+		workdir.join("waiting.marker").exists().then_some(())
 	});
 	// Only the other conversation's send finds the pause, and the stand-in then
 	// fails reads as paused until the test resumes the access.
 	rig.send_faults(&["paused"]);
 	rig.direct(2, "c2", "reply:sent after the pause");
-	eventually("the agent to be ended", || gone(first).then_some(()));
+	eventually("the agent's prompt to be cancelled", || {
+		(cancels(&workdir) == 1).then_some(())
+	});
 	eventually("the turn to be halted", || {
 		rig.log().contains(words::HALTED).then_some(())
 	});
@@ -181,34 +180,7 @@ fn a_send_that_finds_the_access_paused_ends_the_turns_thinking() {
 	let mut answered = rig.texts();
 	answered.sort();
 	assert_eq!(answered, ["after the pause", "sent after the pause"]);
-	assert_eq!(runs(&workdir), 2);
-}
-
-#[test]
-fn reset_starts_a_new_agent_conversation_and_says_so() {
-	let rig = Rig::new("bot-reset");
-	let bot = rig.serve(json!({}), None);
-	rig.direct(1, "c1", "reply:first");
-	rig.wait_for_cursor(1);
-	let sessions = || -> serde_json::Value {
-		serde_json::from_slice(&std::fs::read(rig.dir.join("sessions.json")).unwrap()).unwrap()
-	};
-	assert!(sessions()["fake"]["c1"].is_string());
-	rig.direct(2, "c1", "/reset");
-	rig.wait_for_cursor(2);
-	assert!(sessions()["fake"]["c1"].is_null(), "{}", sessions());
-	rig.direct(3, "c1", "reply:after");
-	rig.wait_for_cursor(3);
-	assert!(bot.stop().success(), "the bot exited with a failure");
-	let settings = std::fs::read_to_string(rig.workdir("c1").join("settings.txt")).unwrap();
-	assert!(
-		!settings.contains("--resume"),
-		"the turn after a reset resumed: {settings}"
-	);
-	let sent = rig.texts();
-	assert_eq!(sent.len(), 3);
-	assert!(sent[1].starts_with(words::RESET_CONFIRMED), "{sent:?}");
-	assert_eq!(runs(&rig.workdir("c1")), 2, "the reset ran the agent");
+	assert_eq!(prompts(&workdir), 2);
 }
 
 /// Kill the bot after the first refusal posted but before it learned the
@@ -309,7 +281,7 @@ fn a_refused_or_unconfirmable_notice_never_claims_a_post_or_starts_another_turn(
 #[test]
 fn a_scheduled_turn_and_a_message_share_the_conversations_paid_allowance() {
 	use super::captp::{World, action};
-	let world = World::new("bot-scheduled-allowance");
+	let world = World::driven("bot-scheduled-allowance");
 	let bot = world
 		.rig
 		.serve_linked(&world.fixture.peers[0].link, json!({"conversation-limit": ["2"]}));
@@ -392,7 +364,7 @@ fn serve_no_instructions_drops_the_stored_instructions_file() {
 /// The stand-in holds no session link, so each verb that takes a place then
 /// fails to attach, which is enough to count places.
 #[test]
-fn a_turn_acts_at_most_a_fixed_number_of_times_and_shows_typing_while_it_thinks() {
+fn a_turn_acts_at_most_a_fixed_number_of_times() {
 	let rig = Rig::new("bot-actions");
 	let bot = rig.serve(json!({}), None);
 	let say = json!({"verb": "say", "state": "", "named": {"text": ["again"]}, "arguments": []});
@@ -416,20 +388,6 @@ fn a_turn_acts_at_most_a_fixed_number_of_times_and_shows_typing_while_it_thinks(
 			.unwrap_or_default()
 			.contains(words::NO_SESSION_LINK),
 		"the last place was refused too: {attached}"
-	);
-	// The bot showed itself typing while the agent ran, and stopped once the
-	// turn stopped thinking.
-	let typing = std::fs::read_to_string(rig.rooms.join("typing.jsonl")).unwrap_or_default();
-	let levels: Vec<serde_json::Value> = typing.lines().map(|row| serde_json::from_str(row).unwrap()).collect();
-	assert_eq!(
-		levels.first(),
-		Some(&json!({"conversation": "c1", "on": true})),
-		"{typing}"
-	);
-	assert_eq!(
-		levels.last(),
-		Some(&json!({"conversation": "c1", "on": false})),
-		"{typing}"
 	);
 	// The turn is over, so its budget is closed.
 	let (refused, ok) = rig.run_turn("c1", "say", json!({"text": ["late"]}), &[]);

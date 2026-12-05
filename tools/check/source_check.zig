@@ -37,6 +37,7 @@ const checks = .{
     @import("source_check/docs/claim_parity.zig"),
     @import("source_check/docs/snippets.zig"),
     @import("source_check/docs/ocapn_conformance.zig"),
+    @import("source_check/docs/acp_conformance.zig"),
     @import("source_check/docs/temporary.zig"),
     @import("source_check/docs/public_paths.zig"),
     @import("source_check/docs/section_refs.zig"),

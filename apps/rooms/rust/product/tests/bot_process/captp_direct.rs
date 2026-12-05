@@ -7,7 +7,7 @@
 //! not redirect it.
 use super::captp::{FRIEND, World, action};
 use super::captp_crashes::answered;
-use super::rig::eventually;
+use super::rig::{HARNESS, continued, eventually};
 use super::session_rig::{call, run_within};
 use super::words;
 use rooms_application::content::session::custody::MAX_EFFECTS;
@@ -73,21 +73,17 @@ fn a_replaced_grant_does_not_resume_the_provider_or_read_the_private_question() 
 		let conversation = output(&world, 0)["conversation"].as_str().unwrap().to_owned();
 		world.dm_again("the second");
 		world.await_line("direct", "zig");
-		assert!(
-			std::fs::read_to_string(prompt_work(&world, "the second").join("settings.txt"))
-				.unwrap()
-				.contains("--resume")
-		);
+		assert!(continued(&prompt_work(&world, "the second")));
 		assert_eq!(turn(&world, &[say(FRIEND, "Would you prefer lime or mint?")]), "exit=0");
 		world.stopped(bot);
 		let saved: Value =
 			serde_json::from_slice(&std::fs::read(world.rig.dir.join("sessions.json")).unwrap()).unwrap();
 		assert!(
-			saved["fake"][&conversation]["id"]
+			saved[HARNESS][&conversation]["id"]
 				.as_str()
 				.is_some_and(|id| id.starts_with("fa4e0000-"))
 		);
-		assert_eq!(saved["fake"][&conversation]["scope"]["conversation"], conversation);
+		assert_eq!(saved[HARNESS][&conversation]["scope"]["conversation"], conversation);
 		let bot = world.rig.serve_replacing(&second.link);
 		let reply = call(
 			world.friend(),
@@ -99,11 +95,7 @@ fn a_replaced_grant_does_not_resume_the_provider_or_read_the_private_question() 
 		let work = prompt_work(&world, "the second again");
 		let prompt = std::fs::read_to_string(work.join("prompt.txt")).unwrap();
 		assert!(!prompt.contains("lime or mint?") && !prompt.contains("rust or zig?"));
-		assert!(
-			!std::fs::read_to_string(work.join("settings.txt"))
-				.unwrap()
-				.contains("--resume")
-		);
+		assert!(!continued(&work));
 		world.stopped(bot);
 		grants.revoke(&first.name).await.unwrap();
 		issuer.close(glowcap::PendingWork::Cancel).await.unwrap();
@@ -140,7 +132,12 @@ fn ordinary_private_work_and_a_running_answer_stay_with_their_original_opening()
 	world.await_line("direct", "ordinary private first");
 	let work = prompt_work(&world, "reply:ordinary private first");
 	std::fs::write(work.join("private-customer-note.txt"), "first opening only").unwrap();
-	let adapter = world.rig.dir.join("harness/fake").join(work.file_name().unwrap());
+	let adapter = world
+		.rig
+		.dir
+		.join("harness")
+		.join(HARNESS)
+		.join(work.file_name().unwrap());
 	std::fs::create_dir_all(&adapter).unwrap();
 	std::fs::write(adapter.join("previous-provider.txt"), "first opening only").unwrap();
 	let action_text = format!(
@@ -166,13 +163,14 @@ fn ordinary_private_work_and_a_running_answer_stay_with_their_original_opening()
 	world.dm_again("the second");
 	world.await_line("direct", "no prior private choice");
 	let next = prompt_work(&world, "the second");
-	assert!(
-		!std::fs::read_to_string(next.join("settings.txt"))
-			.unwrap()
-			.contains("--resume")
-	);
+	assert!(!continued(&next));
 	assert!(!next.join("private-customer-note.txt").exists());
-	let new_adapter = world.rig.dir.join("harness/fake").join(next.file_name().unwrap());
+	let new_adapter = world
+		.rig
+		.dir
+		.join("harness")
+		.join(HARNESS)
+		.join(next.file_name().unwrap());
 	assert_ne!(work, next);
 	assert!(!new_adapter.join("previous-provider.txt").exists());
 	assert!(work.join("private-customer-note.txt").exists());
@@ -254,8 +252,7 @@ fn opens(world: &World) -> usize {
 }
 
 /// The bot serves through a collaborator link its owner issued, so it is not
-/// the access that joined the room. It shows typing there while the agent
-/// runs, opens one direct conversation for its first private answer, answers
+/// the access that joined the room. It opens one direct conversation for its first private answer, answers
 /// the member's reply there once, and reuses the conversation for its next
 /// private answer, whatever case the nickname is written in. When the member
 /// closes their side, the bot's side closes too, and when they write again
@@ -337,10 +334,6 @@ fn a_member_answered_privately_from_a_room_gets_one_direct_conversation() {
 	);
 	let log = world.rig.log();
 	assert_eq!(opens(&world), 1, "{log}");
-	assert!(
-		!log.contains(words::COULD_NOT_SHOW_TYPING) && !log.contains(words::COULD_NOT_STOP_TYPING),
-		"a typing notice failed: {log}"
-	);
 	world.stopped(bot);
 	assert_eq!(world.count("direct", "answered privately"), 1);
 	assert_eq!(world.count("direct", "again privately"), 1);
@@ -497,5 +490,36 @@ fn a_closed_direct_conversation_is_reopened_and_an_unknown_member_is_refused() {
 	world.stopped(bot);
 	assert_eq!(world.count("direct", "after reopening"), 1);
 	assert_eq!(world.count("direct", "never posted"), 0);
+	world.finish();
+}
+
+/// The agent line a turn posts links its transcript and has no words. A
+/// second reader sees it said with a link and no text, then said again under
+/// the same id with the answer, and never edited.
+#[test]
+fn a_second_reader_sees_the_agent_line_said_without_words_then_said_with_the_answer() {
+	let world = World::new("bot-live-agent-line-said");
+	let bot = world.serve();
+	world.dm("reply:the answer");
+	answered(&world, "the answer");
+	world.stopped(bot);
+	let events = world.events();
+	let agent = events
+		.iter()
+		.find(|line| line.kind == "direct" && line.text.is_empty() && line.files == 0)
+		.and_then(|line| line.line.clone())
+		.expect("no wordless line reached the second reader");
+	let ours: Vec<_> = events
+		.iter()
+		.filter(|line| line.line.as_ref().is_some_and(|(id, _)| *id == agent.0))
+		.map(|line| (line.line.as_ref().unwrap().1.as_str(), line.text.as_str()))
+		.collect();
+	assert_eq!(ours.first(), Some(&("said", "")), "{ours:?}");
+	assert!(
+		ours.iter()
+			.any(|(change, text)| *change == "said" && *text == "the answer"),
+		"the answer was not said under the line's id: {ours:?}"
+	);
+	assert!(ours.iter().all(|(change, _)| *change != "edited"), "{ours:?}");
 	world.finish();
 }

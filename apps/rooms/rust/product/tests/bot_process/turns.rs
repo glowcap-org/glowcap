@@ -1,5 +1,5 @@
 //! Ordinary turns, what does not trigger one, and what the bot refuses.
-use super::rig::{Rig, eventually, runs};
+use super::rig::{HARNESS, Rig, continued, eventually, prompts, runs};
 use super::session_rig::LinkSecret;
 use super::words;
 use serde_json::json;
@@ -16,7 +16,7 @@ fn a_direct_message_gets_one_reply_and_the_next_turn_resumes_the_harness_session
 
 	let status = rig.status();
 	assert_eq!(status["running"], true);
-	assert_eq!(status["status"]["harness"], "fake");
+	assert_eq!(status["status"]["harness"], HARNESS);
 	assert_eq!(status["status"]["access"], "active");
 	assert_eq!(status["status"]["turns_finished"], 1);
 
@@ -32,11 +32,8 @@ fn a_direct_message_gets_one_reply_and_the_next_turn_resumes_the_harness_session
 		"the prompt names a bot directory: {settings}"
 	);
 	assert!(settings.contains(r#"conversation id "c1""#), "{settings}");
-	assert!(settings.contains("--permission safe"));
-	assert!(
-		!settings.contains("--resume"),
-		"a first turn resumed a session: {settings}"
-	);
+	assert_eq!(status["status"]["permission"], "safe");
+	assert!(!continued(&workdir), "a first turn continued a session");
 	let prompt = std::fs::read_to_string(workdir.join("prompt.txt")).unwrap();
 	assert!(
 		prompt.contains(r#"{"line":"l1","text":"please reply:hello there"}"#),
@@ -44,15 +41,17 @@ fn a_direct_message_gets_one_reply_and_the_next_turn_resumes_the_harness_session
 	);
 	let sessions: serde_json::Value =
 		serde_json::from_slice(&std::fs::read(rig.dir.join("sessions.json")).unwrap()).unwrap();
-	let session = sessions["fake"]["c1"].as_str().unwrap().to_owned();
+	let session = sessions[HARNESS]["c1"].as_str().unwrap().to_owned();
 	assert!(session.starts_with("fa4e0000-"), "{sessions}");
 
 	// The second turn hands the harness the session the first one reported.
 	rig.direct(2, "c1", "reply:again");
 	rig.wait_for_replies(2);
 	rig.wait_for_cursor(2);
-	let settings = std::fs::read_to_string(workdir.join("settings.txt")).unwrap();
-	assert!(settings.contains(&format!("--resume {session}")), "{settings}");
+	assert!(continued(&workdir), "the second turn opened a session of its own");
+	let sessions: serde_json::Value =
+		serde_json::from_slice(&std::fs::read(rig.dir.join("sessions.json")).unwrap()).unwrap();
+	assert_eq!(sessions[HARNESS]["c1"], session.as_str(), "{sessions}");
 	assert!(bot.stop().success(), "the bot exited with a failure");
 	assert_eq!(rig.sent().len(), 2, "a trigger was answered more than once");
 }
@@ -70,33 +69,11 @@ fn a_silent_final_answer_finishes_its_dm_once_across_restart() {
 	assert!(rig.log().lines().any(|line| line.ends_with(": no reply")));
 
 	let second = rig.serve(json!({}), None);
-	rig.direct(2, "c1", "reply:the marker is [[no reply]]");
+	rig.direct(2, "c1", "reply:the marker [[no reply]] goes last");
 	rig.wait_for_cursor(2);
 	assert!(second.stop().success());
-	assert_eq!(rig.texts(), ["the marker is [[no reply]]"]);
+	assert_eq!(rig.texts(), ["the marker [[no reply]] goes last"]);
 	assert_eq!(runs(&rig.workdir("c1")), 2);
-}
-
-#[test]
-fn a_silent_final_answer_preserves_a_batched_reset_confirmation() {
-	let rig = Rig::new("bot-no-reply-reset");
-	let bot = rig.serve(json!({}), None);
-	rig.direct(1, "c1", "wait-file:first");
-	let workdir = rig.workdir("c1");
-	eventually("the first turn to start", || {
-		workdir.join("waiting.marker").exists().then_some(())
-	});
-	rig.direct(2, "c1", "/reset");
-	rig.direct(3, "c1", "reply:[[no reply]]");
-	eventually("both triggers to be saved in the next turn", || {
-		let ledger = rig.ledger();
-		let triggers = ledger["turns"][1]["asked"]["triggers"].as_array()?;
-		(triggers.len() == 2).then_some(())
-	});
-	std::fs::write(workdir.join("release"), "").unwrap();
-	rig.wait_for_cursor(3);
-	assert!(bot.stop().success());
-	assert_eq!(rig.texts(), ["first", words::RESET_CONFIRMED]);
 }
 
 #[test]
@@ -106,7 +83,7 @@ fn a_blank_final_answer_still_retries_and_reports_failure() {
 	rig.direct(1, "c1", "reply: ");
 	rig.wait_for_cursor(1);
 	assert!(bot.stop().success());
-	assert_eq!(runs(&rig.workdir("c1")), 2);
+	assert_eq!(prompts(&rig.workdir("c1")), 2);
 	assert_eq!(rig.texts().len(), 1);
 	assert!(rig.texts()[0].contains("the agent stopped unexpectedly"));
 }
@@ -178,9 +155,12 @@ fn a_room_line_that_does_not_mention_the_bot_is_remembered_and_never_answered() 
 	);
 }
 
+/// A harness of a run for each turn answers lines that arrive while it
+/// works in the turn after, so this runs the stand-in harness. An ACP agent
+/// takes them into the turn it is working on (`acp.rs`).
 #[test]
 fn triggers_that_arrive_during_a_turn_are_answered_together_by_one_reply() {
-	let rig = Rig::new("bot-batch");
+	let rig = Rig::driven("bot-batch");
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "wait-file:first");
 	let workdir = rig.workdir("c1");
@@ -250,7 +230,7 @@ fn ready_succeeds_only_while_a_serve_holds_the_directory() {
 fn a_setting_variable_reaches_serve() {
 	let rig = Rig::new("bot-variables");
 	let env = [("GLOWCAP_ROOMS_BOT_DEADLINE", "0")];
-	let (refused, ok) = rig.run_env("serve", json!({"rooms-dir": [rig.rooms], "harness": ["fake"]}), &env);
+	let (refused, ok) = rig.run_env("serve", json!({"rooms-dir": [rig.rooms], "harness": [HARNESS]}), &env);
 	assert!(!ok && refused["error"]["class"] == "config", "{refused}");
 	assert!(
 		refused["error"]["message"].as_str().unwrap().contains("--deadline"),

@@ -1,7 +1,7 @@
 //! The bot against a real session whose access or process changes under it:
 //! access paused and resumed or revoked, and the session stopped and started.
 use super::captp::{DWELL, World};
-use super::rig::eventually;
+use super::rig::{HARNESS, eventually};
 use super::session_rig::run_within;
 use serde_json::json;
 use std::time::Duration;
@@ -12,24 +12,25 @@ fn paused_access_keeps_the_message_until_it_resumes() {
 	run_within(Duration::from_secs(60), async {
 		let (issuer, grants, terms) = world.issuer().await;
 		let issued = grants.issue("the bot", &terms).await.unwrap();
-		let bot = world.rig.serve_linked(&issued.link, json!({"model": ["test-model"]}));
+		let bot = world.rig.serve_linked(&issued.link, json!({"model": ["small"]}));
 		assert_eq!(
 			world.rig.status()["agent"],
 			json!({
-				"harness": "fake", "model": "test-model", "permission": "safe",
+				"harness": HARNESS, "model": "small", "permission": "safe", "extensions": "installed",
+				"watch_detail": "outline",
 				"conversation_work_root": world.rig.dir.join("work"),
 			})
 		);
 
 		let config = world.rig.dir.join("config.json");
 		let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
-		saved["model"] = json!("next-model");
+		saved["model"] = json!("large");
 		saved["permission"] = json!("full");
 		std::fs::write(config, serde_json::to_vec(&saved).unwrap()).unwrap();
 		let report = world.rig.status();
-		assert_eq!(report["agent"]["model"], "next-model");
+		assert_eq!(report["agent"]["model"], "large");
 		assert_eq!(report["agent"]["permission"], "full");
-		assert_eq!(report["status"]["model"], "test-model");
+		assert_eq!(report["status"]["model"], "small");
 		assert_eq!(report["status"]["permission"], "safe");
 
 		world.dm("reply:first");

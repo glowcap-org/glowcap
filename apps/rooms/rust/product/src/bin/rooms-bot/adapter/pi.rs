@@ -15,6 +15,7 @@ mod paths;
 mod records;
 mod steers;
 
+pub use records::{ended, exited as exit_refusal, failure};
 
 use super::plug::{Event, Open, Out, Plug, Start, Stop};
 use crate::bot::harness::{

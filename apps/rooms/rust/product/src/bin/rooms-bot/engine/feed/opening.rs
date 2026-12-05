@@ -1,0 +1,240 @@
+//! Opening a turn's feed: the record hosted, the agent line that links it
+//! posted and settled, and the share that line gives. A failure on the way
+//! leaves nothing hosted, and the turn runs as an ordinary one.
+use super::{Asker, Feed, HOSTING_DEADLINE, Inner, Lifecycle, OPENING_BOUND, REPLIES, Slot};
+use crate::bot::{
+	config::Config,
+	engine::{
+		Env,
+		deliver::{settle_agent_line, within},
+		operator,
+	},
+	error::Error,
+	fault::{self, Fail},
+	ledger::{Asked, TurnId},
+	record::{Places, Record},
+	rooms::{Handle, Kind, LineLink, LineLinks, Place, Rooms, Share, Spot},
+	runner::Answering,
+	store, thread_words,
+};
+use rooms_application::{live::Controls, room::line_ref::LineRef};
+use rooms_platform::storage::StorageError;
+use std::{
+	cell::{Cell, RefCell},
+	collections::VecDeque,
+	rc::Rc,
+};
+use tokio::{
+	sync::{Notify, broadcast, watch},
+	time::Instant,
+};
+
+/// Open the feed of turn `id` once, before its first run: host its record,
+/// post the agent line that links it, and give the line a moment to settle.
+/// Only a turn a person began by a line has one. A turn
+/// that already has an agent line has hosted its transcript in a run of this
+/// process or an earlier one, so nothing is hosted again. A failure here is
+/// logged with its cause and the turn runs as an ordinary one.
+pub async fn open<R: Rooms>(
+	env: &Env<'_, R>,
+	id: TurnId,
+	asked: &Asked,
+	stop: &mut tokio::sync::watch::Receiver<bool>,
+) {
+	if env.feeds.borrow().contains_key(&id) {
+		return;
+	}
+	let ledger_has_line = env.ledger.borrow().agent_line(id).is_some();
+	let scheduled = env.ledger.borrow().scheduled(id).is_some();
+	if scheduled || ledger_has_line {
+		env.feeds.borrow_mut().insert(id, Slot::Without);
+		return;
+	}
+	let slot = match begin(env, id, asked).await {
+		Ok(feed) => Slot::Feed(Rc::new(feed)),
+		Err(cause) => {
+			env.store.log(&format!(
+				"turn {}: the turn shows no transcript, and goes on: {cause}",
+				id.0
+			));
+			Slot::Without
+		}
+	};
+	let fed = matches!(slot, Slot::Feed(_));
+	env.feeds.borrow_mut().insert(id, slot);
+	if !fed {
+		return;
+	}
+	if let Err(error) = settle_agent_line(env, id, stop, Some(OPENING_BOUND)).await {
+		// tolerant: the line settles in delivery, and a storage failure here
+		// meets the turn's own writes next.
+		env.store
+			.log(&format!("turn {}: settling the agent line: {error}", id.0));
+	}
+}
+
+/// Host the record and post the line linking it, and give the feed. The
+/// failure is the cause to log.
+async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<Feed, String> {
+	let said: Vec<&str> = asked.triggers.iter().map(|trigger| trigger.text.as_str()).collect();
+	let said = said.join("\n\n");
+	let stem = store::data_stem(&asked.conversation, env.ledger.borrow().scope(id));
+	let places = Places {
+		workdir: env.store.workdir(&stem).map_err(|error| error.to_string())?,
+		home: crate::bot::home::path(env.store.root()),
+	};
+	let producer = env.harness.name();
+	// A turn's lines each open an entry of their own, so each is drawn by the
+	// member who said it.
+	let mut asks: Vec<(&str, Option<LineRef>)> = asked
+		.triggers
+		.iter()
+		.map(|trigger| (trigger.text.as_str(), trigger.said.clone()))
+		.collect();
+	let first = if asks.is_empty() {
+		(said.as_str(), None)
+	} else {
+		asks.remove(0)
+	};
+	let mut room_askers = Vec::new();
+	for author in asked.triggers.iter().filter_map(|trigger| trigger.asker().author) {
+		if !room_askers.contains(&author) {
+			room_askers.push(author);
+		}
+	}
+	let question_askers =
+		(!asked.triggers.is_empty() && asked.kind == crate::bot::rooms::Kind::Direct) || !room_askers.is_empty();
+	let mut record = Record::new(&Record::titled(&said), producer, first, places, room_askers)
+		.map_err(|refusal| format!("the record was refused: {refusal:?}"))?;
+	for (text, line) in asks {
+		record.asked(text, line, 0);
+	}
+	// The host opens from the whole state, which already holds the asking, so
+	// the changes that made it are not sent again.
+	drop(record.take());
+	let share = shown(env.config);
+	// Local work that can fail comes first, so a failure leaves nothing hosted.
+	let operation = crate::bot::identity::new_action(env.store.root()).map_err(|error| error.to_string())?;
+	let hosted = within(HOSTING_DEADLINE, env.rooms.host(record.transcript(), &share))
+		.await
+		.map_err(|error| error.message)?;
+	env.minted.record(hosted.link.link(), &asked.conversation);
+	post(env, (id, asked), operation, hosted.handle, hosted.link.clone()).await?;
+	let listed = operator::list(env, id, hosted.handle).await;
+	let feed = Feed {
+		inner: RefCell::new(Inner {
+			record,
+			state: Lifecycle::Feeding { end: None },
+			queue: VecDeque::new(),
+			opened: Vec::new(),
+		}),
+		handle: hosted.handle,
+		link: hosted.link,
+		conversation: asked.conversation.clone(),
+		kind: asked.kind,
+		askers: asked
+			.triggers
+			.iter()
+			.map(|trigger| Asker {
+				scope: trigger.scope.clone(),
+				from: if asked.kind == crate::bot::rooms::Kind::Direct {
+					trigger.from.clone()
+				} else {
+					None
+				},
+				author: trigger.asker().author,
+			})
+			.collect(),
+		id,
+		log: env.store.logger(),
+		began: Instant::now(),
+		delta: env.harness.text_is_delta(),
+		news: Notify::new(),
+		over: Cell::new(false),
+		called_off: watch::Sender::new(false),
+		answering: Answering {
+			// The askers answer a question by an act of their own, and the
+			// operator answers anything through its reference.
+			questions: listed || question_askers,
+			approvals: listed,
+		},
+		replied: broadcast::Sender::new(REPLIES),
+	};
+	Ok(feed)
+}
+
+/// Keep the agent line linking the record hosted as `handle` in the ledger
+/// for delivery to post. A failure withdraws the record and is the cause to
+/// log.
+async fn post<R: Rooms>(
+	env: &Env<'_, R>,
+	(id, asked): (TurnId, &Asked),
+	operation: String,
+	handle: Handle,
+	link: LineLink,
+) -> Result<(), String> {
+	let links = match LineLinks::new([link]) {
+		Ok(links) => links,
+		Err(invalid) => {
+			withdraw(env, id, handle).await;
+			return Err(invalid.to_string());
+		}
+	};
+	let written = if fault::fails(Fail::AgentLineWrite) {
+		Err(Error::Storage(StorageError::Io(std::io::Error::from_raw_os_error(5))))
+	} else {
+		agent_place(env, asked).and_then(|place| {
+			env.ledger
+				.borrow_mut()
+				.begin_agent_line(env.store, id, operation, links, place)
+		})
+	};
+	if let Err(error) = written {
+		withdraw(env, id, handle).await;
+		return Err(error.to_string());
+	}
+	Ok(())
+}
+
+/// Where the turn's agent line belongs. A turn asked from the bot's thread
+/// answers in it. In a room, an agent line that answers the main stream opens
+/// the conversation's thread under the word the bot keeps for it, minted with
+/// the first such line. The room takes an opener of a thread it holds and
+/// keeps it open, and an opener of one it let go opens it again, so the thread
+/// the session names is open after each answer in the main stream. A direct
+/// conversation is its own thread.
+fn agent_place<R: Rooms>(env: &Env<'_, R>, asked: &Asked) -> Result<Spot, Error> {
+	if asked.kind != Kind::Room {
+		return Ok(Spot::default());
+	}
+	if let Some(trigger) = asked.triggers.first().filter(|trigger| !trigger.thread.is_main()) {
+		return Ok(trigger.thread);
+	}
+	let word = env
+		.thread_words()
+		.keep(env.store, &asked.conversation, thread_words::mint)?;
+	Ok(Spot(Place::Opens(word)))
+}
+
+/// The share every link the bot posts gives: the work at the operator's
+/// watch detail, and no control. A reader stops the turn, answers it, or
+/// changes a setting by an act in the conversation, which names its sender.
+pub(in crate::bot::engine) fn shown(config: &Config) -> Share {
+	Share {
+		detail: config.watch_detail,
+		controls: Controls::none(),
+	}
+}
+
+/// Withdraw the object hosted for turn `id`, which no agent line links, so a
+/// failed opening leaves nothing hosted.
+async fn withdraw<R: Rooms>(env: &Env<'_, R>, id: TurnId, handle: Handle) {
+	if let Err(error) = within(HOSTING_DEADLINE, env.rooms.withdraw(handle)).await {
+		// tolerant: the object lasts only as the connection does, and nothing
+		// links it.
+		env.store.log(&format!(
+			"turn {}: withdrawing the transcript no line links: {}",
+			id.0, error.message
+		));
+	}
+}

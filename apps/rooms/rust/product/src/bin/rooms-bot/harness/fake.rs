@@ -2,7 +2,7 @@
 //! which obeys directives in its prompt. Only a build with the `test-support`
 //! feature, or a test build, has it.
 use super::{
-	FailureKind, Harness, Invocation, Signal, Turn,
+	Act, FailureKind, Harness, Invocation, Signal, Stdin, Step, Tool, Turn,
 	lines::{resumable, session},
 };
 use serde_json::Value;
@@ -10,11 +10,12 @@ use serde_json::Value;
 /// The scripted adapter.
 pub struct Fake;
 
-fn companion() -> std::ffi::OsString {
+/// The stand-in program `name`, built beside this executable.
+pub fn companion(name: &str) -> std::ffi::OsString {
 	std::env::current_exe()
 		.ok()
-		.and_then(|exe| exe.parent().map(|dir| dir.join("rooms-bot-fake-harness")))
-		.map_or_else(|| "rooms-bot-fake-harness".into(), Into::into)
+		.and_then(|exe| exe.parent().map(|dir| dir.join(name)))
+		.map_or_else(|| name.into(), Into::into)
 }
 
 impl super::ScheduledHarness for Fake {
@@ -31,7 +32,7 @@ impl Harness for Fake {
 		"fake"
 	}
 	fn program(&self) -> std::ffi::OsString {
-		companion()
+		companion("rooms-bot-fake-harness")
 	}
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
 		let mut args = Vec::new();
@@ -52,7 +53,7 @@ impl Harness for Fake {
 			program: self.program(),
 			args,
 			env: vec![("GLOWCAP_ROOMS_BOT_WORKDIR".into(), turn.workdir.into())],
-			stdin: Some(turn.prompt.to_owned()),
+			stdin: Stdin::Prompt(turn.prompt.to_owned()),
 			prepare: Vec::new(),
 			resume,
 		}
@@ -63,11 +64,37 @@ impl Harness for Fake {
 		};
 		let text = |key: &str| fields.get(key).and_then(Value::as_str).map(str::to_owned);
 		let mut signals: Vec<_> = session(text("session").as_deref()).into_iter().collect();
-		if text("activity").is_some() {
-			signals.push(Signal::Activity);
+		let within = text("within");
+		let mut step = |act| signals.push(Signal::Step(Step::of(act).within(within.as_deref())));
+		if let Some(task) = text("handed") {
+			step(Act::Begin {
+				key: text("key").unwrap_or_default(),
+				tool: Tool::Agent {
+					name: text("agent"),
+					summary: None,
+					task,
+					steps_named: true,
+				},
+			});
+		}
+		if let Some(activity) = text("activity") {
+			step(Act::Begin {
+				key: activity.clone(),
+				tool: Tool::Other {
+					name: activity,
+					input: String::new(),
+				},
+			});
+		}
+		if let Some(key) = text("ended") {
+			step(Act::End {
+				key,
+				failed: false,
+				result: text("result").unwrap_or_default(),
+			});
 		}
 		if let Some(partial) = text("text") {
-			signals.push(Signal::Text(partial));
+			step(Act::Prose(partial));
 		}
 		if let Some(answer) = text("final") {
 			signals.push(Signal::Final(answer));
@@ -127,6 +154,7 @@ mod tests {
 			state: std::path::Path::new("/w/bot/harness/fake/c1"),
 			model: None,
 			permission: super::super::Permission::Full,
+			extensions: super::super::Extensions::None,
 		});
 		assert!(!invocation.args.iter().any(|arg| arg == "--resume"));
 		assert_eq!(invocation.resume, None);

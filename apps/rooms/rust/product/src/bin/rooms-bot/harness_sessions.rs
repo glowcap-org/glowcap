@@ -1,13 +1,16 @@
-//! Which harness session continues each conversation, kept per harness so a
-//! change of `--harness` never hands one harness another's session id. The
-//! conversations it holds are the ones [`super::conversations`] keeps.
-use super::{error::Error, rooms::ConversationId, store::Store};
+//! Which harness session continues each conversation, kept under the name of
+//! the harness that made it so a change of `--harness` never hands one harness
+//! another's session id. A bot runs one harness, so remembering a session
+//! forgets every other harness's, and a bot changed back to an earlier harness
+//! starts its conversations over. The conversations it holds are the ones
+//! [`super::conversations`] keeps.
+use super::{error::Error, rooms::ConversationId, store::Store, thread_words::ThreadWords};
 use std::collections::BTreeMap;
 
 const FILE: &str = "sessions.json";
-/// The largest session map the bot writes or reads: every harness's session
-/// for every kept conversation, at the widest conversation ids and session
-/// ids. A test fills every bound to prove it.
+/// The largest session map the bot writes or reads: one harness's session
+/// for every kept conversation, at the widest harness name, conversation ids,
+/// and session ids. A test fills every bound to prove it.
 const MAX_STORE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -18,11 +21,14 @@ enum Saved {
 }
 
 #[derive(Clone, Default)]
-pub struct HarnessSessions(BTreeMap<String, BTreeMap<ConversationId, Saved>>);
+pub struct HarnessSessions(BTreeMap<String, BTreeMap<ConversationId, Saved>>, pub ThreadWords);
 
 impl HarnessSessions {
 	pub fn load(store: &Store) -> Result<Self, Error> {
-		Ok(Self(store.read_bounded(FILE, MAX_STORE_BYTES)?.unwrap_or_default()))
+		Ok(Self(
+			store.read_bounded(FILE, MAX_STORE_BYTES)?.unwrap_or_default(),
+			ThreadWords::load(store)?,
+		))
 	}
 
 	pub fn get(&self, harness: &str, conversation: &ConversationId) -> Option<&str> {
@@ -74,6 +80,7 @@ impl HarnessSessions {
 			return Ok(());
 		}
 		self.commit(store, |next| {
+			next.0.retain(|name, _| name == harness);
 			next.0.entry(harness.to_owned()).or_default().insert(
 				conversation.clone(),
 				match scope {
@@ -99,8 +106,10 @@ impl HarnessSessions {
 		})
 	}
 
-	/// Forget every harness's session of each conversation in `gone`.
+	/// Forget every harness's session of each conversation in `gone`, and the
+	/// thread it kept.
 	pub fn forget_all(&mut self, store: &Store, gone: &[ConversationId]) -> Result<(), Error> {
+		self.1.remove(store, gone)?;
 		let holds =
 			|map: &BTreeMap<ConversationId, Saved>| gone.iter().any(|conversation| map.contains_key(conversation));
 		if !self.0.values().any(holds) {
@@ -120,6 +129,19 @@ impl HarnessSessions {
 mod tests {
 	use super::*;
 	use rooms_testing::scratch::Scratch;
+
+	#[test]
+	fn remembering_a_session_forgets_every_other_harnesss() {
+		let dir = Scratch::create("bot-sessions-one-harness");
+		let store = Store::open(&dir).unwrap();
+		let (first, second) = (ConversationId::new("c1"), ConversationId::new("c2"));
+		let mut sessions = HarnessSessions::load(&store).unwrap();
+		sessions.remember(&store, "claude", &first, "s1").unwrap();
+		sessions.remember(&store, "pi", &second, "s2").unwrap();
+		let again = HarnessSessions::load(&store).unwrap();
+		assert_eq!(again.get("claude", &first), None);
+		assert_eq!(again.get("pi", &second), Some("s2"));
+	}
 
 	#[test]
 	fn sessions_are_kept_per_harness_and_survive_a_reload() {
@@ -157,10 +179,11 @@ mod tests {
 	}
 
 	#[test]
-	fn every_harness_at_every_kept_conversation_stays_under_the_size_it_reads_back() {
+	fn the_widest_harness_at_every_kept_conversation_stays_under_the_size_it_reads_back() {
 		use rooms_application::content::session::workspace::MAX_ID_UNITS;
 		let mut sessions = HarnessSessions::default();
-		for harness in crate::bot::harness::names() {
+		let widest = crate::bot::harness::names().max_by_key(|name| name.len());
+		if let Some(harness) = widest {
 			let map = sessions.0.entry(harness.into()).or_default();
 			for n in 0..crate::bot::conversations::MAX_CONVERSATIONS {
 				let id = format!("{n:04}{}", "\u{1}".repeat(MAX_ID_UNITS - 4));

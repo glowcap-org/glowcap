@@ -2,12 +2,13 @@
 //! bot directory stored, so a later `serve` with no flags reuses them.
 use super::{
 	error::Error,
-	harness::{self, Permission},
+	harness::{self, Extensions, Permission},
 	home,
 	link::Link,
 	request::Request,
 	store::{self, Store},
 };
+use rooms_application::live::Detail;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,10 @@ pub struct Config {
 	pub harness: String,
 	pub model: Option<String>,
 	pub permission: Permission,
+	/// What the agent loads of what its operator installed in it.
+	pub extensions: Extensions,
+	/// What the transcript every reader of an agent line follows holds.
+	pub watch_detail: Detail,
 	pub deadline_secs: u64,
 	/// The absolute path of the `glowcap` executable the harness is told to use.
 	pub glowcap: PathBuf,
@@ -48,11 +53,17 @@ struct Stored {
 	unread: std::collections::BTreeMap<String, Value>,
 }
 
+/// The settings a document stored by an earlier bot may lack, each with the
+/// value `serve` stores when the operator names no choice.
+const ADDED: [(&str, &str); 2] = [("watch_detail", "\"outline\""), ("extensions", "\"none\"")];
+
 /// The flags `serve` reads that belong to the configuration.
-pub const FLAGS: [&str; 7] = [
+pub const FLAGS: [&str; 9] = [
 	"harness",
 	"model",
 	"permission",
+	"extensions",
+	"watch-detail",
 	"deadline",
 	"glowcap",
 	"conversation-limit",
@@ -110,19 +121,39 @@ impl Config {
 		store.read::<Value>(FILE)?.map(Self::decode).transpose()
 	}
 
-	/// The settings a stored document holds. A field this bot does not read
-	/// is refused with every such field named, so one edit settles it.
-	fn decode(document: Value) -> Result<Self, Error> {
+	/// The settings a stored document holds. A document that lacks a setting
+	/// in [`ADDED`] or holds a field this bot does not read is refused with
+	/// every line to add and every field to delete, so one edit settles all.
+	fn decode(mut document: Value) -> Result<Self, Error> {
+		let mut lacking: Vec<String> = Vec::new();
+		if let Some(fields) = document.as_object_mut() {
+			for (name, value) in ADDED {
+				if !fields.contains_key(name) {
+					lacking.push(format!("\"{name}\": {value}"));
+					let value = serde_json::from_str(value).map_err(|error| Error::unreadable(FILE, error))?;
+					fields.insert(name.to_owned(), value);
+				}
+			}
+		}
 		let Stored { config, unread } =
 			serde_json::from_value(document).map_err(|error| Error::unreadable(FILE, error))?;
-		if unread.is_empty() {
+		if lacking.is_empty() && unread.is_empty() {
 			return Ok(config);
 		}
-		let names: Vec<&str> = unread.keys().map(String::as_str).collect();
+		let mut edits = Vec::new();
+		if !lacking.is_empty() {
+			edits.push(format!(
+				"add {}, each the setting's default, which the bot guide names the other choices of",
+				lacking.join(" and ")
+			));
+		}
+		if !unread.is_empty() {
+			let names: Vec<&str> = unread.keys().map(String::as_str).collect();
+			edits.push(format!("delete {}, which this bot does not read", names.join(" and ")));
+		}
 		Err(Error::Config(format!(
-			"{FILE} in the bot directory holds {}, which this bot does not read. Delete {} from {FILE} and run serve again",
-			names.join(", "),
-			if names.len() == 1 { "that field" } else { "those fields" },
+			"{FILE} in the bot directory does not hold the settings this bot reads. In {FILE}, {}, then run serve again",
+			edits.join(", and ")
 		)))
 	}
 
@@ -153,6 +184,11 @@ impl Config {
 			(None, None) => return Err(Error::Config("--harness is required the first time".into())),
 		};
 		let permission = Self::permission(stored.as_ref(), request)?;
+		let watch_detail = Self::detail(
+			request,
+			"watch-detail",
+			stored.as_ref().map(|stored| stored.watch_detail),
+		)?;
 		let deadline_secs = match request.single("deadline")? {
 			Some(text) => ranged(text, MAX_DEADLINE_SECS)
 				.ok_or_else(|| Error::Config(format!("--deadline must be 1 to {MAX_DEADLINE_SECS} seconds")))?,
@@ -160,10 +196,18 @@ impl Config {
 				.as_ref()
 				.map_or(DEFAULT_DEADLINE_SECS, |stored| stored.deadline_secs),
 		};
+		let extensions = match request.single("extensions")? {
+			Some(name) => {
+				Extensions::parse(name).ok_or_else(|| Error::Config("--extensions must be none or installed".into()))?
+			}
+			None => stored
+				.as_ref()
+				.map_or_else(Extensions::default, |stored| stored.extensions),
+		};
 		let glowcap = Self::glowcap(stored.as_ref(), request)?;
 		executable(&glowcap)?;
-		harness::lookup(&harness, &glowcap)
-			.map_err(|error| Error::Config(error.to_string()))?
+		let adapter = harness::lookup(&harness, &glowcap).map_err(|error| Error::Config(error.to_string()))?;
+		adapter
 			.supports(permission, &home::path(&store::directory(&request.state)?))
 			.map_err(|reason| {
 				Error::Config(format!(
@@ -171,6 +215,12 @@ impl Config {
 					permission.as_str()
 				))
 			})?;
+		adapter.loads(extensions).map_err(|reason| {
+			Error::Config(format!(
+				"--harness {harness} cannot run with --extensions {}: {reason}",
+				extensions.as_str()
+			))
+		})?;
 		let instructions_path = Self::instructions_path(stored.as_ref(), request)?;
 		if let Some(path) = &instructions_path {
 			instructions(path)?;
@@ -182,6 +232,8 @@ impl Config {
 				.map(str::to_owned)
 				.or_else(|| stored.as_ref().and_then(|stored| stored.model.clone())),
 			permission,
+			extensions,
+			watch_detail,
 			deadline_secs,
 			glowcap,
 			conversation_limit: match request.single("conversation-limit")? {
@@ -193,6 +245,14 @@ impl Config {
 			},
 			instructions: instructions_path,
 		})
+	}
+
+	/// The detail the request's `flag` names, else the stored one, else outline.
+	fn detail(request: &Request, flag: &str, stored: Option<Detail>) -> Result<Detail, Error> {
+		match request.single(flag)? {
+			Some(name) => Detail::named(name).ok_or_else(|| Error::Config(format!("--{flag} must be outline or full"))),
+			None => Ok(stored.unwrap_or_default()),
+		}
 	}
 
 	/// The permission the request names, else the stored one. Only the flag
@@ -245,304 +305,4 @@ impl Config {
 }
 
 #[cfg(test)]
-mod tests {
-	use super::*;
-	use rooms_testing::scratch::Scratch;
-	use std::os::unix::fs::PermissionsExt;
-
-	#[test]
-	fn a_bounded_number_is_whole_and_in_range() {
-		assert_eq!(ranged("1", MAX_LIMIT), Some(1));
-		assert_eq!(ranged("0", MAX_LIMIT), None);
-		assert_eq!(ranged("100001", MAX_LIMIT), None);
-		assert_eq!(ranged("-1", MAX_DEADLINE_SECS), None);
-		assert_eq!(ranged("1.5", MAX_DEADLINE_SECS), None);
-		assert_eq!(ranged("86400", MAX_DEADLINE_SECS), Some(86_400));
-		assert_eq!(ranged("86401", MAX_DEADLINE_SECS), None);
-	}
-
-	#[test]
-	fn the_help_states_the_defaults_and_bounds() {
-		let help = include_str!("../../../../../../../cli/app/rooms/bot_commands.zig");
-		for said in [
-			format!("({DEFAULT_DEADLINE_SECS} unless set)"),
-			format!("({DEFAULT_CONVERSATION_LIMIT} unless set)"),
-			format!(
-				"up to {},{:03} bytes",
-				MAX_INSTRUCTIONS_BYTES / 1000,
-				MAX_INSTRUCTIONS_BYTES % 1000
-			),
-		] {
-			assert!(help.contains(&said), "the CLI help does not say `{said}`");
-		}
-		assert!(
-			help.contains("from 1 up to a day"),
-			"the CLI help does not say the deadline's bound"
-		);
-	}
-
-	/// A directory holding an executable `glowcap` stand-in, and its path.
-	fn glowcap() -> (Scratch, String) {
-		let dir = Scratch::create("bot-config");
-		let path = dir.join("glowcap");
-		std::fs::write(&path, "#!/bin/sh\n").unwrap();
-		std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-		let text = path.to_str().unwrap().to_owned();
-		(dir, text)
-	}
-
-	fn request(named: &str) -> Request {
-		Request::parse(&format!(
-			r#"{{"verb":"serve","state":"/w","named":{named},"arguments":[]}}"#
-		))
-		.unwrap()
-	}
-
-	fn stored(glowcap: &str) -> Config {
-		Config {
-			harness: "fake".into(),
-			model: Some("m1".into()),
-			permission: Permission::Full,
-			deadline_secs: 30,
-			glowcap: glowcap.into(),
-			conversation_limit: DEFAULT_CONVERSATION_LIMIT,
-			instructions: None,
-		}
-	}
-
-	#[test]
-	fn the_first_serve_names_a_harness_and_the_glowcap_path() {
-		let (_dir, path) = glowcap();
-		assert!(Config::resolve(None, &request("{}")).is_err());
-		assert!(Config::resolve(None, &request(r#"{"harness":["fake"]}"#)).is_ok() == installed_glowcap().is_some());
-		let first = Config::resolve(
-			None,
-			&request(&format!(r#"{{"harness":["fake"],"glowcap":["{path}"]}}"#)),
-		)
-		.unwrap();
-		assert_eq!(first.permission, Permission::Safe);
-		assert_eq!(first.deadline_secs, DEFAULT_DEADLINE_SECS);
-	}
-
-	#[test]
-	fn a_glowcap_path_that_is_not_an_executable_file_is_refused() {
-		let (dir, path) = glowcap();
-		let plain = dir.join("plain");
-		std::fs::write(&plain, "").unwrap();
-		std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
-		let folder = dir.join("folder");
-		std::fs::create_dir(&folder).unwrap();
-		for refused in [dir.join("missing"), plain, folder, dir.to_path_buf()] {
-			let flags = format!(r#"{{"harness":["fake"],"glowcap":["{}"]}}"#, refused.display());
-			assert!(
-				matches!(Config::resolve(None, &request(&flags)), Err(Error::Config(_))),
-				"{}",
-				refused.display()
-			);
-		}
-		// A stored path that stopped being one is refused as well.
-		std::fs::remove_file(&path).unwrap();
-		assert!(matches!(
-			Config::resolve(Some(stored(&path)), &request("{}")),
-			Err(Error::Config(_))
-		));
-	}
-
-	#[test]
-	fn a_serve_without_flags_reuses_the_stored_settings() {
-		let (_dir, path) = glowcap();
-		assert_eq!(
-			Config::resolve(Some(stored(&path)), &request("{}")).unwrap(),
-			stored(&path)
-		);
-		let changed = Config::resolve(
-			Some(stored(&path)),
-			&request(r#"{"deadline":["60"],"permission":["safe"]}"#),
-		)
-		.unwrap();
-		assert_eq!((changed.deadline_secs, changed.permission), (60, Permission::Safe));
-		assert_eq!(changed.model.as_deref(), Some("m1"));
-	}
-
-	#[test]
-	fn a_harness_that_cannot_enforce_safe_is_refused_by_name_before_any_turn() {
-		let (_dir, path) = glowcap();
-		let Err(Error::Config(reason)) = Config::resolve(
-			None,
-			&request(&format!(
-				r#"{{"harness":["pi"],"permission":["safe"],"glowcap":["{path}"]}}"#
-			)),
-		) else {
-			panic!("pi accepted --permission safe");
-		};
-		assert!(
-			reason.contains("--harness pi") && reason.contains("--permission safe"),
-			"{reason}"
-		);
-		let full = request(&format!(
-			r#"{{"harness":["pi"],"permission":["full"],"glowcap":["{path}"]}}"#
-		));
-		assert!(Config::resolve(None, &full).is_ok());
-		// A stored safe configuration is refused the same way when the harness changes.
-		let stored = Config {
-			permission: Permission::Safe,
-			..stored(&path)
-		};
-		assert!(Config::resolve(Some(stored), &request(r#"{"harness":["pi"]}"#)).is_err());
-	}
-
-	#[test]
-	fn bad_values_are_refused_by_name() {
-		let (_dir, path) = glowcap();
-		for flags in [
-			r#"{"deadline":["0"]}"#,
-			r#"{"deadline":["soon"]}"#,
-			r#"{"permission":["root"]}"#,
-			r#"{"harness":["nope"]}"#,
-		] {
-			assert!(
-				matches!(
-					Config::resolve(Some(stored(&path)), &request(flags)),
-					Err(Error::Config(_))
-				),
-				"{flags}"
-			);
-		}
-	}
-
-	/// The deployment example is the one other place that names the settings'
-	/// variables, and the installed tree its check (`bot_example.py`) reads
-	/// holds no Rust source, so the example is held to `FLAGS` here, and a
-	/// default it quotes is held to the constant.
-	#[test]
-	fn the_deployment_example_names_only_variables_serve_reads() {
-		let example = include_str!("../../../../../web/deploy/docker-compose.override.yml.example");
-		let read: Vec<String> = variable_flags()
-			.iter()
-			.map(|flag| format!("GLOWCAP_ROOMS_BOT_{}", flag.to_uppercase().replace('-', "_")))
-			.collect();
-		let mut named = 0;
-		for word in example.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
-			if word.starts_with("GLOWCAP_ROOMS_BOT_") {
-				named += 1;
-				assert!(
-					read.iter().any(|name| name == word),
-					"{word} is not a setting serve reads"
-				);
-			}
-		}
-		assert!(named > 0, "the example names no setting");
-		let quoted = example
-			.lines()
-			.find_map(|line| line.split_once("GLOWCAP_ROOMS_BOT_CONVERSATION_LIMIT: "))
-			.map(|(_, value)| value.trim_matches('"'));
-		assert_eq!(
-			quoted,
-			Some(DEFAULT_CONVERSATION_LIMIT.to_string().as_str()),
-			"the example quotes a conversation limit other than the default"
-		);
-	}
-
-	#[test]
-	fn a_variable_never_raises_a_safe_bot_to_full_and_the_flag_does() {
-		let (_dir, path) = glowcap();
-		let safe = Config {
-			permission: Permission::Safe,
-			..stored(&path)
-		};
-		let env = |name: &str| (name == "GLOWCAP_ROOMS_BOT_PERMISSION").then(|| "full".to_owned());
-		let by_variable = request("{}").with_environment(&FLAGS, env);
-		let Err(Error::Config(reason)) = Config::resolve(Some(safe.clone()), &by_variable) else {
-			panic!("a variable raised a safe bot to full");
-		};
-		assert!(reason.contains("--permission full"), "{reason}");
-		let by_flag = request(r#"{"permission":["full"]}"#).with_environment(&FLAGS, env);
-		assert_eq!(
-			Config::resolve(Some(safe), &by_flag).unwrap().permission,
-			Permission::Full
-		);
-		// A first serve, with nothing stored, takes the variable.
-		let first = request(&format!(r#"{{"harness":["fake"],"glowcap":["{path}"]}}"#)).with_environment(&FLAGS, env);
-		assert_eq!(Config::resolve(None, &first).unwrap().permission, Permission::Full);
-	}
-
-	#[test]
-	fn the_flag_that_drops_instructions_wins_over_the_variable_that_names_them() {
-		let (_dir, path) = glowcap();
-		let env = |name: &str| (name == "GLOWCAP_ROOMS_BOT_INSTRUCTIONS").then(|| "/not/read".to_owned());
-		let dropped = request(r#"{"no-instructions":["true"]}"#).with_environment(&FLAGS, env);
-		assert_eq!(
-			Config::resolve(Some(stored(&path)), &dropped).unwrap().instructions,
-			None
-		);
-		let named = request(r#"{"no-instructions":["true"],"instructions":["/not/read"]}"#);
-		assert!(matches!(
-			Config::resolve(Some(stored(&path)), &named),
-			Err(Error::Usage(_))
-		));
-	}
-
-	#[test]
-	fn a_stored_document_with_fields_this_bot_does_not_read_names_every_one() {
-		let (_dir, path) = glowcap();
-		let document = serde_json::to_value(stored(&path)).unwrap();
-		assert_eq!(Config::decode(document.clone()).unwrap(), stored(&path));
-		let mut extra = document;
-		extra["unread_b"] = serde_json::json!(["a"]);
-		extra["unread_a"] = serde_json::json!(3);
-		let Err(Error::Config(reason)) = Config::decode(extra) else {
-			panic!("fields this bot does not read were accepted");
-		};
-		assert_eq!(
-			reason,
-			"config.json in the bot directory holds unread_a, unread_b, which this bot does not read. Delete those \
-			 fields from config.json and run serve again"
-		);
-	}
-
-	#[test]
-	fn the_conversation_limit_is_stored_and_a_value_out_of_range_is_refused() {
-		let (_dir, path) = glowcap();
-		let set = Config::resolve(Some(stored(&path)), &request(r#"{"conversation-limit":["5"]}"#)).unwrap();
-		assert_eq!(set.conversation_limit, 5);
-		assert_eq!(Config::resolve(Some(set.clone()), &request("{}")).unwrap(), set);
-		for flags in [r#"{"conversation-limit":["0"]}"#, r#"{"conversation-limit":["many"]}"#] {
-			assert!(
-				matches!(
-					Config::resolve(Some(stored(&path)), &request(flags)),
-					Err(Error::Config(_))
-				),
-				"{flags}"
-			);
-		}
-	}
-
-	#[test]
-	fn an_instructions_file_must_be_readable_text_within_the_bound() {
-		let (dir, path) = glowcap();
-		let file = dir.join("instructions.md");
-		let with = |file: &Path| request(&format!(r#"{{"instructions":["{}"]}}"#, file.display()));
-		assert!(
-			Config::resolve(Some(stored(&path)), &with(&file)).is_err(),
-			"a missing file"
-		);
-		std::fs::write(&file, "x".repeat(MAX_INSTRUCTIONS_BYTES + 1)).unwrap();
-		assert!(
-			Config::resolve(Some(stored(&path)), &with(&file)).is_err(),
-			"a file past the bound"
-		);
-		std::fs::write(&file, "Answer in French.").unwrap();
-		let set = Config::resolve(Some(stored(&path)), &with(&file)).unwrap();
-		assert_eq!(set.instructions.as_deref(), Some(file.as_path()));
-		assert_eq!(instructions(&file).unwrap(), "Answer in French.");
-		let kept = Config::resolve(Some(set.clone()), &request("{}")).unwrap();
-		assert_eq!(kept.instructions.as_deref(), Some(file.as_path()));
-		let cleared = Config::resolve(Some(set.clone()), &request(r#"{"no-instructions":["true"]}"#)).unwrap();
-		assert_eq!(cleared.instructions, None);
-		let both = format!(
-			r#"{{"no-instructions":["true"],"instructions":["{}"]}}"#,
-			file.display()
-		);
-		assert!(Config::resolve(Some(set), &request(&both)).is_err());
-	}
-}
+mod tests;

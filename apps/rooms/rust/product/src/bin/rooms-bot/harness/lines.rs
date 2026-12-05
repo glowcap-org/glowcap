@@ -1,5 +1,6 @@
 //! Reading helpers the adapters share: one JSON object per line, UUID checks
-//! for session ids, and the one-line cut of an agent's error output.
+//! for session ids, the hunks of a unified diff, and the one-line cut of an
+//! agent's error output.
 use super::{FailureKind, Signal};
 use serde_json::Value;
 
@@ -9,6 +10,18 @@ const LINE_CHARS: usize = 80;
 /// The JSON object a line holds. Anything else is not a harness event.
 pub fn parse(line: &str) -> Option<Value> {
 	serde_json::from_str::<Value>(line).ok().filter(Value::is_object)
+}
+
+/// A raw step for `text`, which is the line or the part of one that `value`
+/// holds. Its name is the `type` the harness wrote and the `subtype` after it,
+/// when it wrote them.
+pub fn raw(value: &Value, text: String) -> super::Act {
+	let name = [str_at(value, "/type"), str_at(value, "/subtype")]
+		.into_iter()
+		.flatten()
+		.collect::<Vec<_>>()
+		.join(" ");
+	super::Act::Raw { name, line: text }
 }
 
 /// One JSON value as a line of a harness's input.
@@ -90,12 +103,7 @@ fn shorten(text: &str) -> String {
 /// What an HTTP status in a provider error means for the turn. Other
 /// statuses carry no fixed meaning, so they stay unclassified.
 pub fn status_kind(status: u64) -> Option<FailureKind> {
-	match status {
-		401 | 403 => Some(FailureKind::SignIn),
-		429 => Some(FailureKind::UsageLimit),
-		500..=599 => Some(FailureKind::Outage),
-		_ => None,
-	}
+	super::acp::provider_refusal(status, "").map(|refusal| super::acp::refusal_kind(&refusal))
 }
 
 /// The line a failed exit reports. A signal explains itself, so stderr is not
@@ -123,6 +131,11 @@ pub fn words(invocation: &super::Invocation) -> Vec<String> {
 		.iter()
 		.map(|arg| arg.to_string_lossy().into_owned())
 		.collect()
+}
+
+#[cfg(test)]
+pub fn prose(text: &str) -> Signal {
+	Signal::Step(super::Step::of(super::Act::Prose(text.to_owned())))
 }
 
 #[cfg(test)]

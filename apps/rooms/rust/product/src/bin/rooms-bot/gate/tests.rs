@@ -3,11 +3,13 @@ use crate::bot::rooms::Cursor;
 
 pub(super) fn event(n: u64) -> Trigger {
 	Trigger {
+		thread: Default::default(),
 		opening_until: None,
 		scope: None,
 		seq: Seq(n),
 		event: Cursor::new(format!("e{n}")).unwrap(),
 		line: String::new(),
+		said: None,
 		text: String::new(),
 		from: None,
 		files: vec![],

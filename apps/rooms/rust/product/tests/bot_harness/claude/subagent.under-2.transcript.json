@@ -1,0 +1,63 @@
+{
+  "head": {
+    "title": "general-purpose: Read hello.txt",
+    "producer": "general-purpose",
+    "progress": {
+      "closed": "done"
+    },
+    "stop": null,
+    "within": null
+  },
+  "entries": [
+    {
+      "id": 0,
+      "label": "asked",
+      "voice": "person",
+      "title": "Read the file <WORKDIR>/hello.txt and reply with its exact contents.",
+      "status": "done",
+      "outlined": false,
+      "began": 15000,
+      "ended": 15000,
+      "content": {
+        "body": {
+          "text": "Read the file <WORKDIR>/hello.txt and reply with its exact contents."
+        }
+      }
+    },
+    {
+      "id": 1,
+      "label": "read",
+      "voice": "producer",
+      "title": "hello.txt",
+      "status": "done",
+      "outlined": false,
+      "began": 19000,
+      "ended": 20000,
+      "content": {
+        "body": {
+          "exchange": {
+            "input": "<WORKDIR>/hello.txt",
+            "output": "1\thello\n2\t"
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "label": "said",
+      "voice": "producer",
+      "title": "hello",
+      "status": "done",
+      "outlined": true,
+      "began": 23000,
+      "ended": 23000,
+      "content": {
+        "body": {
+          "text": "hello"
+        }
+      }
+    }
+  ],
+  "gone": 0,
+  "next": 3
+}

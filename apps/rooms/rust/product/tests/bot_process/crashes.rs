@@ -54,18 +54,26 @@ fn a_crashing_harness_is_retried_then_reported_once_and_the_bot_carries_on() {
 	assert!(bot.stop().success(), "the bot exited with a failure");
 	assert_eq!(rig.sent().len(), 3, "a trigger was answered more than once");
 	assert_eq!(runs(&rig.workdir("c1")), 2, "crash-once should run twice");
-	// The agent named its session before it crashed, so the second try resumes
-	// that session and the next turn resumes it again. The failed turn starts
-	// the agent twice, the number its failure line says.
-	let c2 = resumes(&rig.workdir("c2"));
-	assert_eq!(c2.len(), 3, "a crashed turn or the one after it ran too often: {c2:?}");
-	assert_eq!(c2[0], "-");
-	assert!(c2[1] != "-" && c2[1] == c2[2], "a crash dropped the session: {c2:?}");
+	// The agent opened its session before it crashed, so the second try
+	// resumes that session and the next turn resumes it again. The failed
+	// turn starts the agent twice, the number its failure line says.
+	let opens = std::fs::read_to_string(rig.workdir("c2").join("opens.log")).unwrap();
+	let opens: Vec<&str> = opens.lines().collect();
+	assert_eq!(
+		opens.len(),
+		3,
+		"a crashed turn or the one after it ran too often: {opens:?}"
+	);
+	let session = opens[0].strip_prefix("new ").unwrap();
+	assert!(
+		opens[1..].iter().all(|open| *open == format!("resume {session}")),
+		"a crash dropped the session: {opens:?}"
+	);
 }
 
 #[test]
 fn an_agent_that_never_finds_the_session_starts_a_new_one_within_the_turns_tries() {
-	let rig = Rig::new("bot-lost-session");
+	let rig = Rig::driven("bot-lost-session");
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "reply:first");
 	rig.wait_for_replies(1);
@@ -102,7 +110,7 @@ fn an_agent_that_never_finds_the_session_starts_a_new_one_within_the_turns_tries
 
 #[test]
 fn a_failure_line_never_carries_the_agents_words_and_the_log_does() {
-	let rig = Rig::new("bot-failure-cause");
+	let rig = Rig::driven("bot-failure-cause");
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "fail:rate 429: slow down, see /home/ann/.bot/session.link now");
 	let sent = rig.wait_for_replies(1);
@@ -153,7 +161,7 @@ fn an_unanswered_turn_shows_in_status_until_the_next_answer_and_a_sign_in_refusa
 
 #[test]
 fn an_endpoint_outage_is_retried_and_reported_as_an_outage() {
-	let rig = Rig::new("bot-outage");
+	let rig = Rig::driven("bot-outage");
 	let bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "fail:outage 503 unavailable");
 	let sent = rig.wait_for_replies(1);
@@ -174,7 +182,7 @@ fn an_endpoint_outage_is_retried_and_reported_as_an_outage() {
 /// a bot restarted before the last try still says why it gave up.
 #[test]
 fn a_restart_between_tries_keeps_the_kind_of_the_failure_that_spent_one() {
-	let rig = Rig::new("bot-kind-restart");
+	let rig = Rig::driven("bot-kind-restart");
 	let mut bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "outage-then-wait:never");
 	let workdir = rig.workdir("c1");
@@ -223,7 +231,7 @@ fn a_failed_write_of_the_answer_is_retried_without_running_the_harness_again() {
 
 #[test]
 fn a_failed_write_of_a_give_up_line_is_retried_without_running_the_harness_again() {
-	let rig = Rig::new("bot-give-up-write");
+	let rig = Rig::driven("bot-give-up-write");
 	let bot = rig.serve(json!({}), Some("answer-write"));
 	rig.direct(1, "c1", "fail:outage 503 unavailable");
 	let sent = rig.wait_for_replies(1);
@@ -263,7 +271,7 @@ fn a_reply_whose_write_fails_for_good_never_runs_the_harness_again() {
 
 #[test]
 fn a_hung_harness_is_killed_with_everything_it_started() {
-	let rig = Rig::new("bot-hang");
+	let rig = Rig::driven("bot-hang");
 	let bot = rig.serve(json!({"deadline": ["2"]}), None);
 	rig.direct(1, "c1", "hang");
 	let sent = rig.wait_for_replies(1);
@@ -288,9 +296,11 @@ fn a_hung_harness_is_killed_with_everything_it_started() {
 	assert_eq!(rig.sent().len(), 1, "a trigger was answered more than once");
 }
 
+/// An ACP agent ends at the end of its input, which a killed bot closes,
+/// so this runs the stand-in harness, which runs on for the restart to end.
 #[test]
 fn a_bot_killed_while_the_harness_runs_finishes_the_turn_after_restart() {
-	let rig = Rig::new("bot-killed-running");
+	let rig = Rig::driven("bot-killed-running");
 	let mut bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "slow-once:done at last");
 	let workdir = rig.workdir("c1");
@@ -383,9 +393,12 @@ fn sigterm_during_a_turn_ends_the_harness_and_the_restart_answers_once() {
 	assert_eq!(rig.sent().len(), 1, "a trigger was answered more than once");
 }
 
+/// Only a harness with a run for each turn leaves a turn waiting behind
+/// another in its conversation, so this runs the stand-in harness. An ACP agent takes
+/// such a line into the turn it is working on (`acp.rs`).
 #[test]
 fn turns_that_finish_out_of_order_are_each_answered_once_across_a_restart() {
-	let rig = Rig::new("bot-out-of-order");
+	let rig = Rig::driven("bot-out-of-order");
 	let mut bot = rig.serve(json!({}), None);
 	rig.direct(1, "c1", "wait-file:slow one");
 	let slow = rig.workdir("c1");
@@ -429,7 +442,7 @@ fn turns_that_finish_out_of_order_are_each_answered_once_across_a_restart() {
 
 #[test]
 fn a_new_session_after_a_silent_resume_gets_only_what_is_left_of_the_reply_deadline() {
-	let rig = Rig::new("bot-deadline-shared");
+	let rig = Rig::driven("bot-deadline-shared");
 	let bot = rig.serve(json!({"deadline": ["4"]}), None);
 	rig.direct(1, "c1", "reply:first");
 	rig.wait_for_replies(1);

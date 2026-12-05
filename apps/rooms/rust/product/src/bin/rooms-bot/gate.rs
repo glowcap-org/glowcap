@@ -2,7 +2,6 @@
 //! before the turn ledger acts on it. Admission visits events in order and
 //! makes each ledger change durable before the next decision replaces it.
 mod scheduled;
-pub use scheduled::ScheduledDecision;
 
 use super::{
 	classify::{Seq, Trigger},
@@ -207,6 +206,14 @@ pub fn observed(store: &Store, conversation: &ConversationId, event: &Cursor, ou
 	Ok(())
 }
 
+/// What charging a start to a conversation's allowance decided: the start
+/// goes ahead, or the allowance is spent until `until`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Charge {
+	Start,
+	RetryAt { until: u64, limit: u32 },
+}
+
 pub struct Gate {
 	limit: u32,
 	next_prune: u64,
@@ -230,6 +237,29 @@ impl Gate {
 		let decision = record.decide(event, time, self.limit);
 		store.write_in(DIRECTORY, &name, &record)?;
 		Ok(decision)
+	}
+
+	/// Spend one start of `record`'s hour at `time`, marked by `mark`, and
+	/// write it, or give when the hour has room again and write nothing.
+	fn spend(
+		&self,
+		store: &Store,
+		name: &str,
+		mut record: Record,
+		time: Duration,
+		mark: impl FnOnce(&mut Record),
+	) -> Result<Charge, Error> {
+		if let Some(until) = record.retry_at(time.as_secs(), self.limit) {
+			return Ok(Charge::RetryAt {
+				until,
+				limit: self.limit,
+			});
+		}
+		mark(&mut record);
+		record.charge(time);
+		record.limit = self.limit;
+		store.write_in(DIRECTORY, name, &record)?;
+		Ok(Charge::Start)
 	}
 
 	fn prune(&mut self, store: &Store, cursor: Seq, now: u64) -> Result<(), Error> {

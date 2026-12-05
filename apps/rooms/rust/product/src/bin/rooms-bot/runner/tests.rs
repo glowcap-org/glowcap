@@ -1,8 +1,10 @@
 use super::*;
-use crate::bot::harness::Turn;
+use crate::bot::harness::{Act, Stdin, Turn};
 use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
 use rooms_testing::scratch::Scratch;
 use std::time::Instant as StdInstant;
+
+mod said;
 
 /// Runs a shell script. Lines `F:<text>` are final answers, `T:<text>` text.
 struct Script(&'static str);
@@ -19,7 +21,7 @@ impl Harness for Script {
 			program: "/bin/sh".into(),
 			args: vec!["-c".into(), self.0.into()],
 			env: Vec::new(),
-			stdin: None,
+			stdin: Stdin::Prompt(String::new()),
 			prepare: Vec::new(),
 			resume: None,
 		}
@@ -28,7 +30,7 @@ impl Harness for Script {
 		match line.split_once(':') {
 			Some(("S", id)) => vec![Signal::Session(id.into())],
 			Some(("F", text)) => vec![Signal::Final(text.into())],
-			Some(("T", text)) => vec![Signal::Text(text.into())],
+			Some(("T", text)) => vec![Signal::Step(Step::of(Act::Prose(text.into())))],
 			Some(("E", text)) => vec![Signal::Failure(FailureKind::Crash, text.into())],
 			_ => Vec::new(),
 		}
@@ -60,11 +62,24 @@ impl Dirs {
 	}
 }
 
+/// Nothing is said to the harness.
+fn silent() -> Told {
+	Told::new(mpsc::channel(1).1, None)
+}
+
 async fn run_with(harness: &dyn Harness, invocation: Invocation, dirs: &Dirs, deadline: Duration) -> Ran {
 	let (_keep, mut shutdown) = watch::channel(false);
-	run(harness, invocation, &dirs.place(), deadline, &mut shutdown)
-		.await
-		.unwrap()
+	run(
+		harness,
+		invocation,
+		silent(),
+		&dirs.place(),
+		deadline,
+		&mut shutdown,
+		&mut |_| {},
+	)
+	.await
+	.unwrap()
 }
 
 async fn run_script(script: &'static str, deadline: Duration) -> (Ran, Dirs) {
@@ -85,6 +100,7 @@ fn dummy_turn(dir: &Path) -> Turn<'_> {
 		state: dir,
 		model: None,
 		permission: crate::bot::harness::Permission::Safe,
+		extensions: crate::bot::harness::Extensions::None,
 	}
 }
 
@@ -161,13 +177,13 @@ os.execv(sys.argv[1], sys.argv[1:])"#,
 		..dirs.place()
 	};
 	let harness = Script("while [ ! -f release ]; do sleep 0.1; done; exit 23");
-	let mut invocation = harness.invocation(&dummy_turn(&dirs.work));
+	let invocation = harness.invocation(&dummy_turn(&dirs.work));
 	let (_keep, mut shutdown) = watch::channel(false);
 	let Launched {
 		mut watched,
 		mut child_signal,
 		..
-	} = launch(&mut invocation, &place, &shutdown).unwrap().unwrap();
+	} = launch(invocation, silent().said, &place, &shutdown).unwrap().unwrap();
 	let group = &mut watched.group;
 	// A sibling's exit wakes our subscription while our own harness is still running.
 	assert!(std::process::Command::new("true").status().unwrap().success());
@@ -196,25 +212,33 @@ os.execv(sys.argv[1], sys.argv[1:])"#,
 	let record = groups.join(place.record);
 	let retained = std::fs::read(&record).unwrap();
 	let next = Script("echo T:recovered");
-	let mut invocation = next.invocation(&dummy_turn(&dirs.work));
-	let Err(refused) = launch(&mut invocation, &place, &shutdown) else {
+	let invocation = || next.invocation(&dummy_turn(&dirs.work));
+	let Err(refused) = launch(invocation(), silent().said, &place, &shutdown) else {
 		panic!("another harness started over an unconfirmed group");
 	};
 	assert!(refused.to_string().contains("restart the bot"), "{refused}");
 	assert_eq!(std::fs::read(&record).unwrap(), retained);
 	group::reap_all(&store).unwrap();
-	let ran = run(&next, invocation, &place, Duration::from_secs(5), &mut shutdown)
-		.await
-		.unwrap();
+	let ran = run(
+		&next,
+		invocation(),
+		silent(),
+		&place,
+		Duration::from_secs(5),
+		&mut shutdown,
+		&mut |_| {},
+	)
+	.await
+	.unwrap();
 	assert_eq!(ran.finish, Finish::Answered("recovered".into()));
 	assert!(ran.notes.is_empty(), "{:?}", ran.notes);
 	assert!(!record.exists());
-	let mut invocation = Script("exit 0").invocation(&dummy_turn(&dirs.work));
+	let invocation = Script("exit 0").invocation(&dummy_turn(&dirs.work));
 	let Launched {
 		mut watched,
 		mut child_signal,
 		..
-	} = launch(&mut invocation, &place, &shutdown).unwrap().unwrap();
+	} = launch(invocation, silent().said, &place, &shutdown).unwrap().unwrap();
 	timeout(Duration::from_secs(5), watched.group.exited(&mut child_signal))
 		.await
 		.unwrap()
@@ -343,7 +367,16 @@ async fn a_dropped_run_ends_its_group() {
 	let invocation = harness.invocation(&dummy_turn(&dirs.work));
 	let (_keep, mut shutdown) = watch::channel(false);
 	let place = dirs.place();
-	let running = run(&harness, invocation, &place, Duration::from_secs(60), &mut shutdown);
+	let mut drop_steps = |_| {};
+	let running = run(
+		&harness,
+		invocation,
+		silent(),
+		&place,
+		Duration::from_secs(60),
+		&mut shutdown,
+		&mut drop_steps,
+	);
 	// Abandon the run once its child is running, not after a guessed delay.
 	let started = async {
 		pid_written(&dirs.work.join("child.pid")).await;
@@ -375,14 +408,45 @@ async fn shutdown_cancels_and_ends_the_group() {
 	let ran = run(
 		&harness,
 		invocation,
+		silent(),
 		&dirs.place(),
 		Duration::from_secs(30),
 		&mut shutdown,
+		&mut |_| {},
 	)
 	.await
 	.unwrap();
 	let _stop = ending.await.unwrap();
 	assert_eq!(ran.finish, Finish::Cancelled);
+	assert!(gone(read_pid(&dirs.work.join("child.pid"))));
+}
+
+#[tokio::test]
+async fn a_turn_called_off_ends_the_group_whatever_the_harness_answered() {
+	let dirs = Dirs::new("bot-runner-called-off");
+	let (_keep, mut shutdown) = watch::channel(false);
+	let (call_off, called_off) = watch::channel(false);
+	let harness = Script("echo F:done; sleep 300 & echo $! > child.pid; wait");
+	let invocation = harness.invocation(&dummy_turn(&dirs.work));
+	let child = dirs.work.join("child.pid");
+	let calling = tokio::spawn(async move {
+		pid_written(&child).await;
+		call_off.send_replace(true);
+		call_off
+	});
+	let ran = run(
+		&harness,
+		invocation,
+		Told::new(mpsc::channel(1).1, Some(called_off)),
+		&dirs.place(),
+		Duration::from_secs(30),
+		&mut shutdown,
+		&mut |_| {},
+	)
+	.await
+	.unwrap();
+	let _call_off = calling.await.unwrap();
+	assert_eq!(ran.finish, Finish::CalledOff);
 	assert!(gone(read_pid(&dirs.work.join("child.pid"))));
 }
 
@@ -413,14 +477,14 @@ async fn answer_text_and_session_ids_are_bounded_by_the_runner() {
 					"i=0; while [ $i -lt 400 ]; do echo T; i=$((i+1)); done; echo S".into(),
 				],
 				env: Vec::new(),
-				stdin: None,
+				stdin: Stdin::Prompt(String::new()),
 				prepare: Vec::new(),
 				resume: None,
 			}
 		}
 		fn read(&self, line: &str) -> Vec<Signal> {
 			match line {
-				"T" => vec![Signal::Text("é".repeat(1000))],
+				"T" => vec![Signal::Step(Step::of(Act::Prose("é".repeat(1000))))],
 				"S" => vec![Signal::Session("-x".repeat(100))],
 				_ => Vec::new(),
 			}
@@ -440,9 +504,6 @@ async fn answer_text_and_session_ids_are_bounded_by_the_runner() {
 	};
 	assert!(text.len() <= MAX_ANSWER_BYTES && text.len() > MAX_ANSWER_BYTES - 4);
 	assert_eq!(ran.session, None, "an implausible session id was kept");
-	assert!(plausible_session("019a4b2c-77d0-7c52-a0d3-3f1bb0e1c9a7"));
-	assert!(!plausible_session(&"a".repeat(MAX_SESSION_ID_BYTES + 1)));
-	assert!(!plausible_session("a b") && !plausible_session("") && !plausible_session("--flag"));
 }
 
 #[tokio::test]
@@ -460,7 +521,7 @@ async fn a_program_that_cannot_start_is_a_crash_not_an_error() {
 				program: "/nonexistent/harness".into(),
 				args: Vec::new(),
 				env: Vec::new(),
-				stdin: None,
+				stdin: Stdin::Prompt(String::new()),
 				prepare: Vec::new(),
 				resume: None,
 			}
@@ -531,4 +592,29 @@ fn preparation_creates_directories_and_replaces_a_stale_link() {
 	prepare(&[link(&target)]).unwrap();
 	assert_eq!(std::fs::read_link(&at).unwrap(), target);
 	assert!(prepare(&[link(&dir.join("absent"))]).is_err());
+}
+
+#[tokio::test]
+async fn every_step_the_harness_takes_reaches_the_sink_in_order_by_value() {
+	let dirs = Dirs::new("bot-runner-sink");
+	let harness = Script("echo T:one; echo T:two; echo F:two");
+	let invocation = harness.invocation(&dummy_turn(&dirs.work));
+	let (_keep, mut shutdown) = watch::channel(false);
+	let mut seen = Vec::new();
+	let ran = run(
+		&harness,
+		invocation,
+		silent(),
+		&dirs.place(),
+		Duration::from_secs(20),
+		&mut shutdown,
+		&mut |step| seen.push(step),
+	)
+	.await
+	.unwrap();
+	assert_eq!(
+		seen,
+		[Step::of(Act::Prose("one".into())), Step::of(Act::Prose("two".into()))]
+	);
+	assert_eq!(ran.finish, Finish::Answered("two".into()));
 }

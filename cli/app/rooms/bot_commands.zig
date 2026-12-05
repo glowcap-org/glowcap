@@ -41,11 +41,13 @@ const schedule = [_]Flag{
 pub const commands = [_]types.Command{
     .{ .name = "serve", .short_help = "Keep a coding agent present in Rooms, answering in the foreground until stopped", .flags = &.{
         dir,
-        setting("link", "LINK", "Where the session link is, needed the first time: - reads it from standard input, or give the path of a file holding it. Pipe it from glowcap apps rooms session access issue --dir <session directory> --label bot --rights collaborator"),
+        setting("link", "LINK", "Where the session link is, needed the first time: - reads it from standard input, or give the path of a file holding it. Pipe it from glowcap apps rooms session access issue --dir <session directory> --label bot --rights collaborator --allow readFile"),
         .{ .long = "replace-link", .help = "Replace the stored link with --link. The new link is stored only after the session answers it, and serve exits with a failure if it refuses it. The old access stays active until you revoke it. A link to a different session is refused, so serve another session from a new --dir" },
-        setting("harness", "HARNESS", "The coding agent to run, installed and signed in on this machine: claude, codex, or pi (required the first time)"),
+        setting("harness", "HARNESS", "The coding agent to run, installed and signed in on this machine: claude, codex, or pi, or the ACP adapter claude-acp or codex-acp on PATH (required the first time)"),
         setting("model", "MODEL", "The model the agent uses (the agent's own default when left out)"),
-        setting("permission", "PERMISSION", "What the agent may do: safe keeps it to its own working directory and the bot's actions, full lets it do anything you can (safe unless set, and codex and pi need full)"),
+        setting("permission", "PERMISSION", "What the agent may do: safe keeps it to its own working directory and the bot's actions, full lets it do anything you can (safe unless set, and codex, pi, and every ACP adapter need full)"),
+        setting("extensions", "EXTENSIONS", "What the agent loads of what you installed in it yourself, such as extensions, skills, and MCP servers: none runs the agent as it ships, installed loads them (none unless set, claude and codex take only none, and an ACP adapter takes only installed)"),
+        setting("watch-detail", "WATCH_DETAIL", "What each turn's card shows every reader: outline shows what the agent did one title to a step, full adds each step's commands, diffs, and results (outline unless set)"),
         setting("deadline", "DEADLINE", "Seconds one reply may take before it is stopped, from 1 up to a day (600 unless set)"),
         setting("glowcap", "GLOWCAP", "Path of the glowcap program the agent runs, when this one was not installed as a package"),
         setting("conversation-limit", "CONVERSATION_LIMIT", "Messages in one conversation the bot answers in an hour (60 unless set)"),
@@ -77,5 +79,11 @@ pub const commands = [_]types.Command{
     .{ .name = "schedule", .short_help = "Run an agent turn in this conversation when due, using the model budget", .flags = &(schedule ++ [_]Flag{value("task", "What the agent should do when the turn starts")}), .run = during_turn("schedule") },
     .{ .name = "reminders", .short_help = "List reminders and scheduled tasks for this conversation", .flags = &schedule_control, .run = front("rooms-bot", null, "reminders") },
     .{ .name = "cancel-reminder", .short_help = "Cancel a reminder or scheduled task in this conversation", .flags = &(schedule_control ++ [_]Flag{value("id", "The schedule to cancel")}), .run = front("rooms-bot", null, "cancel-reminder") },
+    .{ .name = "background", .short_help = "During a turn, start a shell command that keeps running after the turn and shows in its conversation", .flags = &.{
+        value("id", "A name for this command in the current conversation"),
+        value("command", "The shell command to run, in the directory the agent calls from"),
+    }, .run = during_turn("background") },
+    .{ .name = "backgrounds", .short_help = "During a turn, list this conversation’s background commands, or read one", .flags = &.{value("id", "The command to read, with the latest of what it printed")}, .run = during_turn("backgrounds") },
+    .{ .name = "stop-background", .short_help = "During a turn, stop a background command in this conversation", .flags = &.{value("id", "The command to stop")}, .run = during_turn("stop-background") },
     .{ .name = "actions", .short_help = "During a turn, list the bot's actions and their outcomes from its own record", .run = during_turn("actions") },
 };

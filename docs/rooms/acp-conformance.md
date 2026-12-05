@@ -1,0 +1,121 @@
+---
+type: living
+description: The Agent Client Protocol messages a Rooms bot speaks to a harness's adapter, with adoption states and evidence.
+sources:
+  - resource: /conformance/acp/
+  - resource: /tools/check/source_check/docs/acp_conformance.zig
+---
+
+# ACP conformance manifest
+
+A Rooms bot reaches a coding harness through the harness's
+[Agent Client Protocol](https://agentclientprotocol.com) (ACP) adapter, as
+[ADR-0078](../decisions/adr/ADR-0078-agent-threads.md) decides. This page
+records, for every message the pinned protocol defines, whether the bot
+speaks it, leaves it out, or has the work ahead of it. The pin is the
+copy of the protocol's schemas and proposals under `conformance/acp`, whose
+README names the commit each file came from.
+
+Every row's profile is **`next`**: ACP version 2, which the protocol
+publishes as a beta, with the proposals listed below that the protocol has
+not accepted yet.
+
+- **State** is one of:
+  - **adopted**: the bot speaks the message as the pinned text defines it,
+    Evidence lists the build steps that exercise it, and Decision is `none`.
+  - **deferred**: the bot leaves the message out on purpose. Decision names
+    the file that owns the reason and when to reconsider it.
+  - **pending**: implementation or proof remains. Decision names the file
+    that owns the work.
+- **Evidence** is `none` for deferred and pending rows.
+- **Text** is the first 12 lowercase hex characters of a SHA-256 over the
+  item's schema definitions and every definition they refer to, in name
+  order. A method's definitions are the ones whose `x-method` names it. An
+  update's text starts from its variant of `SessionUpdate`. A proposal's
+  text is its copied file. Text `removed` keeps the row of an item the pin
+  no longer has.
+
+`source-check` holds the tables complete against the pin in both
+directions and holds every Text to the pinned text. A green check proves
+the accounting is complete, not that the bot behaves as a row says.
+
+## Updating the pin
+
+1. Copy the version 2 schema from a newer tagged release of the protocol's
+   repository and update its commit in the README.
+2. Run `zig build source-check`. Each row whose text moved names itself.
+3. Read each named item's change in the pinned schema and its protocol
+   page, change the bot or the row's state, and update its Text.
+
+A proposal's file is replaced when its pull request changes, and its row is
+reviewed the same way. A proposal the protocol accepts leaves this table
+once the pin holds it, and its schema rows take over.
+
+What an adapter does beyond the pinned text has no rows, such as Claude
+Code's and Codex's adapters steering a prompt sent while the agent works
+though they advertise no prompt delivery. The
+[agent threads plan](../planning/rooms-agent-threads.md) owns what the bot
+relies on.
+
+## Methods
+
+| Method | Profile | State | Evidence | Decision | Text |
+| --- | --- | --- | --- | --- | --- |
+| `initialize` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 5a885e807686 |
+| `auth/login` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 4d3a2bf1d0a1 |
+| `session/new` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | aeb0860547e5 |
+| `session/set_config_option` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | 79a153177ea3 |
+| `session/prompt` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 53655421b557 |
+| `session/cancel` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/thread.rs` | none | 78d14fcfbe2a |
+| `session/list` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 0a2da3c08990 |
+| `session/delete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | e16cfb4ec5c3 |
+| `session/resume` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 402be2cfcf69 |
+| `session/close` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/thread.rs` | none | f34d10b9da9d |
+| `tool_call/cancel` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 91409f0a1b34 |
+| `terminal/cancel` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | e3c086aeefff |
+| `auth/logout` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | f4c41f9dc00b |
+| `session/request_permission` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/ceiling/tests.rs` | none | 6fcf3548c77f |
+| `session/update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 6028c9d3e8bf |
+| `elicitation/create` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs` | none | f57e3e74cc2b |
+| `elicitation/complete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 8743d02611cc |
+| `$/cancel_request` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/asked/tests.rs`, `apps/rooms/rust/product/tests/bot_process/asking.rs` | none | e23e9ea2d50b |
+
+## Session updates
+
+In version 2, one variant names no `sessionUpdate` value. It holds both an
+adapter's own updates and variants a later version adds. It has no row of
+its own, and the `session/update` row's text covers it.
+
+| Update | Profile | State | Evidence | Decision | Text |
+| --- | --- | --- | --- | --- | --- |
+| `user_message_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | e8ac6a3ad2b8 |
+| `user_message` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 68c0a2d73978 |
+| `agent_message_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 5bd6ea8b57e5 |
+| `agent_message` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | f571e17dd881 |
+| `agent_thought_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 2e71207bd52c |
+| `agent_thought` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | c6a2574a3501 |
+| `state_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 10dfd827fc95 |
+| `tool_call_content_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | fa58f779abce |
+| `tool_call_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 937b625b569c |
+| `terminal_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | cf39f02ef877 |
+| `terminal_output_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 4a97e1bdab34 |
+| `plan_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/updates/tests.rs` | none | dc5f6ea2053a |
+| `plan_removed` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 00ac4e831dc5 |
+| `available_commands_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | b15d200417f8 |
+| `config_option_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | 509d5dba6a06 |
+| `session_info_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | d6d697323e1f |
+| `usage_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | 909023059503 |
+| `notice` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/updates/tests.rs` | none | c556ba5ac05f |
+| `compaction_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 16b9c572d8b5 |
+| `compaction_summary_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | b339b0238c3b |
+| `replay_complete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 40e20a2a28b9 |
+| `subagent_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/work.rs` | none | b8a26d60d142 |
+| `session_message` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 7f532b41213f |
+| `session_message_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 791d24230c4d |
+
+## Proposals
+
+| Proposal | Profile | State | Evidence | Decision | Text |
+| --- | --- | --- | --- | --- | --- |
+| [`error-classification`](https://github.com/agentclientprotocol/agent-client-protocol/pull/2755) | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/tests.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/adapter/pi/records/tests.rs` | none | 9ff869f20ab6 |
+| [`prompt-delivery`](https://github.com/agentclientprotocol/agent-client-protocol/pull/1261) | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests.rs` | none | 6b8e92983359 |

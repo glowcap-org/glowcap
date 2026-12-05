@@ -98,6 +98,9 @@ pub(super) enum Mode {
 	Deliver,
 	/// Settle a line already sent and stop before sending another.
 	SettleSent,
+	/// Send a turn's agent line and settle it, only while the access is
+	/// active, and stop once it is settled.
+	AgentLine,
 }
 
 impl Mode {
@@ -107,7 +110,7 @@ impl Mode {
 	/// its calls.
 	pub(super) fn access_wait(self, slow: &mut Backoff) -> Option<Duration> {
 		match self {
-			Self::Deliver => None,
+			Self::Deliver | Self::AgentLine => None,
 			Self::SettleSent => Some(slow.next()),
 		}
 	}

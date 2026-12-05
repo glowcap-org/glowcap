@@ -1,0 +1,93 @@
+{
+  "head": {
+    "title": "Turn",
+    "producer": "pi",
+    "progress": {
+      "closed": "done"
+    },
+    "stop": null,
+    "within": null
+  },
+  "entries": [
+    {
+      "id": 0,
+      "label": "asked",
+      "voice": "person",
+      "title": "Wait four seconds, then say finished.",
+      "status": "done",
+      "outlined": false,
+      "began": 0,
+      "ended": 0,
+      "content": {
+        "body": {
+          "text": "Wait four seconds, then say finished."
+        }
+      }
+    },
+    {
+      "id": 1,
+      "label": "thought",
+      "voice": "producer",
+      "title": "The user wants me to run a shell command that sleeps for 4 seconds, then reply with just the word \"finished\".",
+      "status": "done",
+      "outlined": false,
+      "began": 5000,
+      "ended": 16000,
+      "content": {
+        "body": {
+          "text": "The user wants me to run a shell command that sleeps for 4 seconds, then reply with just the word \"finished\".\n"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "label": "run",
+      "voice": "producer",
+      "title": "sleep 4",
+      "status": "done",
+      "outlined": false,
+      "began": 16000,
+      "ended": 19000,
+      "content": {
+        "body": {
+          "exchange": {
+            "input": "sleep 4",
+            "output": "(no output)"
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "label": "thought",
+      "voice": "producer",
+      "title": "The user wants me to execute a sleep command (which I already did) and then reply with the word \"finished\" and also \"steered\". Let me just provide both words as requested.",
+      "status": "done",
+      "outlined": false,
+      "began": 23000,
+      "ended": 39000,
+      "content": {
+        "body": {
+          "text": "The user wants me to execute a sleep command (which I already did) and then reply with the word \"finished\" and also \"steered\". Let me just provide both words as requested.\n"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "label": "said",
+      "voice": "producer",
+      "title": "finished",
+      "status": "done",
+      "outlined": true,
+      "began": 39000,
+      "ended": 1000000,
+      "content": {
+        "body": {
+          "text": "\n\nfinished\nsteered"
+        }
+      }
+    }
+  ],
+  "gone": 0,
+  "next": 5
+}

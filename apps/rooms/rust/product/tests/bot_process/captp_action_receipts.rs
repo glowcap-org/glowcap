@@ -2,9 +2,10 @@
 //! verb returns. The bot serves on a collaborator access an operator issues.
 //! The view fault `post-unconfirmed` makes a `say` that committed read as
 //! pending, so the verb leaves it to the serving loop. The session fault
-//! `expire-first-line-observation` pauses the first line's executor after the
-//! session restarts, so the `say` reads unknown and the verb gives its receipt
-//! back. Either way no receipt keeps a place, and a restart finds nothing.
+//! `expire-line-observation@2` pauses the executor of the second line posted
+//! after the session restarts, which is the `say` because the turn's agent
+//! line is the first, so the `say` reads unknown and the verb gives its
+//! receipt back. Either way no receipt keeps a place, and a restart finds nothing.
 //! The view fault `post-lost` loses a committed `say`'s answer, and the
 //! verb's look reports it committed.
 use super::captp::{World, action};
@@ -21,15 +22,21 @@ use std::time::Duration;
 /// The names in `turn-actions/` whose claims may still hold a place: those
 /// with no outcome, or one the loop is still settling. A claim with an
 /// outcome stays as the record of its turn, which a rerun of the turn is told.
+/// A name the bot renames away between the listing and the read holds
+/// nothing by then.
 pub(super) fn notes(world: &World) -> Vec<String> {
 	std::fs::read_dir(world.rig.dir.join("turn-actions")).map_or_else(
 		|_| Vec::new(),
 		|entries| {
 			entries
 				.map(|entry| entry.unwrap())
-				.filter(|entry| {
-					let claim: Value = serde_json::from_slice(&std::fs::read(entry.path()).unwrap()).unwrap();
-					claim["outcome"].is_null() || claim["outcome"] == "cut"
+				.filter(|entry| match std::fs::read(entry.path()) {
+					Ok(bytes) => {
+						let claim: Value = serde_json::from_slice(&bytes).unwrap();
+						claim["outcome"].is_null() || claim["outcome"] == "cut"
+					}
+					Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+					Err(error) => panic!("reading a claim: {error}"),
 				})
 				.map(|entry| entry.file_name().into_string().unwrap())
 				.collect()
@@ -169,7 +176,7 @@ fn a_pending_action_is_kept_by_the_serving_loop_after_a_restart() {
 fn an_unknown_action_is_given_back_by_its_verb() {
 	let mut world = World::new("bot-live-action-unknown");
 	run_within(Duration::from_secs(120), async {
-		let (issuer, grants, bot) = paused(&mut world, "expire-first-line-observation", None).await;
+		let (issuer, grants, bot) = paused(&mut world, "expire-line-observation@2", None).await;
 		assert_eq!(turn(&world, &[say("said unknown")]), "exit=0");
 		let said = output(&world, 0);
 		assert_eq!(said["status"], "unknown", "the fault never fired: {said}");

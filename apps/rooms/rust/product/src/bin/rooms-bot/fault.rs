@@ -4,7 +4,10 @@
 //! [`Kill`] point makes the bot kill itself with SIGKILL the first time it
 //! reaches the point, and `<point>@<n>` kills it the n-th time. A [`Fail`]
 //! point makes that one step fail and the bot goes on, and `<point>@*` makes it
-//! fail every time. The two kinds are separate types, so a kill point cannot
+//! fail every time. A point of a line's delivery means a reply line, and
+//! `agent-line:<point>` means the agent line, so a count on a point counts
+//! reply lines alone whether or not the turn has an agent line. The two kinds
+//! are separate types, so a kill point cannot
 //! be passed where a failing step is wanted. A name that is no point stops
 //! the process at its first read. A build without the feature
 //! contains no trace of this.
@@ -16,13 +19,30 @@
 //! not belong in one.
 
 use super::error::Error;
+use super::ledger::Slot;
+use super::runner::thread::THREAD_IDLE;
+use std::time::Duration;
+
+/// How long a thread waits between turns before its process closes. A build
+/// with the `test-support` feature reads a shorter bound, in milliseconds,
+/// from `GLOWCAP_ROOMS_BOT_THREAD_IDLE_MS`, so a process test sees an idle
+/// close without waiting out the bound.
+pub fn thread_idle() -> Duration {
+	#[cfg(feature = "test-support")]
+	if let Some(millis) = std::env::var(IDLE_VARIABLE).ok().and_then(|value| value.parse().ok()) {
+		return Duration::from_millis(millis);
+	}
+	THREAD_IDLE
+}
 
 /// The variables this build reads besides the settings: none in a release
 /// build, which has no fault switch.
 #[cfg(feature = "test-support")]
 const FAULT_VARIABLE: &str = "GLOWCAP_ROOMS_BOT_FAULT";
 #[cfg(feature = "test-support")]
-pub const VARIABLES: &[&str] = &[FAULT_VARIABLE];
+const IDLE_VARIABLE: &str = "GLOWCAP_ROOMS_BOT_THREAD_IDLE_MS";
+#[cfg(feature = "test-support")]
+pub const VARIABLES: &[&str] = &[FAULT_VARIABLE, IDLE_VARIABLE];
 #[cfg(not(feature = "test-support"))]
 pub const VARIABLES: &[&str] = &[];
 
@@ -47,11 +67,12 @@ macro_rules! points {
 				}
 			}
 
-			/// Whether the variable arms this point at this count.
-			fn armed(self) -> bool {
+			/// Whether the variable arms this point at this count, reached
+			/// for the line `scope` names or for none.
+			fn armed(self, scope: Option<&str>) -> bool {
 				static COUNTS: [std::sync::atomic::AtomicU32; <$kind>::ALL.len()] =
 					[const { std::sync::atomic::AtomicU32::new(0) }; <$kind>::ALL.len()];
-				armed(self.name(), &COUNTS[self as usize])
+				armed(scope, self.name(), &COUNTS[self as usize])
 			}
 		}
 	};
@@ -89,6 +110,9 @@ points! {
 		/// The ledger write that fixes a reply, which fails with a refused
 		/// permission, as waiting does not clear.
 		AnswerRefused = "answer-refused",
+		/// The ledger write that records a turn's agent line, which fails as a
+		/// disk error does after its transcript is hosted.
+		AgentLineWrite = "agent-line-write",
 		/// The ledger write that records a run that ended in a retry, which
 		/// fails as a disk error does, so the turn thinks again after a wait.
 		RetryWrite = "retry-write",
@@ -136,6 +160,10 @@ points! {
 		/// The list of the receipts this access holds, which answers
 		/// unreachable.
 		HeldList = "held-list",
+		/// The hosting of a background command's terminal, which waits first
+		/// as hosting on a distant session does, so a proof sees a turn that
+		/// asked the command wait for its terminal.
+		SlowCommand = "slow-command",
 		/// A verb's budget, spent as it dials the session.
 		SpentAttach = "spent-attach",
 		/// A verb's budget, spent as it reaches the conversation `--dm` names.
@@ -148,14 +176,43 @@ points! {
 	}
 }
 
-/// Whether the variable arms the point named `name`, counting this reach in
-/// `reached`.
+/// The scope that arms a point for the agent line.
 #[cfg(feature = "test-support")]
-fn armed(name: &str, reached: &std::sync::atomic::AtomicU32) -> bool {
+const AGENT_LINE: &str = "agent-line";
+
+/// The scope a point of `slot`'s delivery is reached in.
+#[cfg(feature = "test-support")]
+fn scope(slot: Slot) -> Option<&'static str> {
+	match slot {
+		Slot::Agent => Some(AGENT_LINE),
+		Slot::Reply => None,
+	}
+}
+
+/// What the variable's value arms: the scope when it names one, the point,
+/// and which reach of it, the first when it names none.
+#[cfg(feature = "test-support")]
+fn parse(armed: &str) -> (Option<&str>, &str, &str) {
+	let (scope, point) = match armed.split_once(':') {
+		Some((scope, point)) => (Some(scope), point),
+		None => (None, armed),
+	};
+	let (name, nth) = point.split_once('@').unwrap_or((point, "1"));
+	(scope, name, nth)
+}
+
+/// Whether the variable arms the point named `name` reached in `scope`,
+/// counting this reach in `reached`. A reach in another scope is not counted.
+#[cfg(feature = "test-support")]
+fn armed(scope: Option<&str>, name: &str, reached: &std::sync::atomic::AtomicU32) -> bool {
 	let Ok(armed) = std::env::var(FAULT_VARIABLE) else {
 		return false;
 	};
-	let (armed_name, nth) = armed.split_once('@').unwrap_or((armed.as_str(), "1"));
+	let (armed_scope, armed_name, nth) = parse(&armed);
+	assert!(
+		armed_scope.is_none_or(|scope| scope == AGENT_LINE),
+		"{FAULT_VARIABLE} names the scope {armed_scope:?}, and the only one is {AGENT_LINE}"
+	);
 	// A name that is no point would arm nothing and let the test pass, so it
 	// stops the process at the first read.
 	let known = Kill::ALL
@@ -167,27 +224,52 @@ fn armed(name: &str, reached: &std::sync::atomic::AtomicU32) -> bool {
 		"{FAULT_VARIABLE} names {armed_name:?}, which is no fault point: {}",
 		known.collect::<Vec<_>>().join(", ")
 	);
+	if armed_scope != scope {
+		return false;
+	}
 	let reached = reached
 		.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 		.saturating_add(1);
 	armed_name == name && (nth == "*" || nth.parse::<u32>().is_ok_and(|nth| nth == reached))
 }
 
+/// End the process, running no cleanup.
+#[cfg(feature = "test-support")]
+fn end() -> ! {
+	// best-effort: a signal that cannot be delivered to ourselves leaves
+	// abort as the only way to stop without running any cleanup.
+	let _ = nix::sys::signal::raise(nix::sys::signal::Signal::SIGKILL);
+	std::process::abort();
+}
+
 /// End the process at `point` when it is armed.
 #[cfg(feature = "test-support")]
 pub fn hit(point: Kill) {
-	if point.armed() {
-		// best-effort: a signal that cannot be delivered to ourselves leaves
-		// abort as the only way to stop without running any cleanup.
-		let _ = nix::sys::signal::raise(nix::sys::signal::Signal::SIGKILL);
-		std::process::abort();
+	if point.armed(None) {
+		end();
+	}
+}
+
+/// End the process at `point` of the delivery of `slot`'s line when it is
+/// armed for that line.
+#[cfg(feature = "test-support")]
+pub fn hit_on(slot: Slot, point: Kill) {
+	if point.armed(scope(slot)) {
+		end();
 	}
 }
 
 /// Whether `point` is armed, so its step fails.
 #[cfg(feature = "test-support")]
 pub fn fails(point: Fail) -> bool {
-	point.armed()
+	point.armed(None)
+}
+
+/// Whether `point` is armed for `slot`'s line, so that step of its delivery
+/// fails.
+#[cfg(feature = "test-support")]
+pub fn fails_on(slot: Slot, point: Fail) -> bool {
+	point.armed(scope(slot))
 }
 
 /// How long a hold waits for the proof's signal before it gives up, so a
@@ -248,6 +330,18 @@ pub async fn held_note(root: &std::path::Path) {
 #[cfg(not(feature = "test-support"))]
 pub async fn held_note(_root: &std::path::Path) {}
 
+/// Wait before a background command's terminal is hosted, when armed, for
+/// longer than a turn takes to end once it is answered.
+#[cfg(feature = "test-support")]
+pub async fn slow_command() {
+	if fails(Fail::SlowCommand) {
+		tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+	}
+}
+
+#[cfg(not(feature = "test-support"))]
+pub async fn slow_command() {}
+
 /// Hold a reply's next try, when armed, until a proof writes `retry-go` in
 /// `root`, and leave `retry-held` there to say it holds. Whether it held, so
 /// the caller tries at once and not after its backoff. A stop ends the hold.
@@ -280,7 +374,15 @@ pub fn hold(_root: &std::path::Path) -> std::io::Result<()> {
 pub fn hit(_point: Kill) {}
 
 #[cfg(not(feature = "test-support"))]
+pub fn hit_on(_slot: Slot, _point: Kill) {}
+
+#[cfg(not(feature = "test-support"))]
 pub fn fails(_point: Fail) -> bool {
+	false
+}
+
+#[cfg(not(feature = "test-support"))]
+pub fn fails_on(_slot: Slot, _point: Fail) -> bool {
 	false
 }
 
@@ -303,7 +405,15 @@ pub fn link_write() -> Result<(), Error> {
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
-	use super::{Fail, Kill};
+	use super::{AGENT_LINE, Fail, Kill, parse};
+
+	#[test]
+	fn a_value_names_its_scope_its_point_and_its_reach() {
+		assert_eq!(parse("after-send"), (None, "after-send", "1"));
+		assert_eq!(parse("after-send@2"), (None, "after-send", "2"));
+		assert_eq!(parse("agent-line:after-send"), (Some(AGENT_LINE), "after-send", "1"));
+		assert_eq!(parse("agent-line:late-send@*"), (Some(AGENT_LINE), "late-send", "*"));
+	}
 
 	#[test]
 	fn no_name_arms_two_points() {

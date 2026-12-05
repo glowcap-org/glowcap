@@ -1,6 +1,6 @@
 //! A turn schedules work in its own conversation. An operator can inspect or
 //! cancel it with the same live grant and conversation custody keys.
-use super::{Budget, Step, Turn, Verb, failure, with_bot_view, with_view};
+use super::{Budget, Turn, Verb, held, required, with_bot_view, with_view};
 use crate::bot::{
 	config::Config,
 	error::Error,
@@ -49,23 +49,6 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 		}
 	})
 	.await
-}
-
-fn required<'a>(request: &'a Request, flag: &str) -> Result<&'a str, Error> {
-	request
-		.single(flag)?
-		.filter(|v| !v.is_empty())
-		.ok_or_else(|| Error::Usage(format!("--{flag} is required")))
-}
-
-async fn held(live: &super::Live, conversation: &str, budget: Budget) -> Result<Scope, Error> {
-	let snapshot = budget
-		.within(Step::Call, live.view.posting_snapshot())
-		.await
-		.ok_or_else(failure::nothing_sent)?
-		.map_err(|cause| failure::call(&cause))?;
-	Scope::held(&live.grant, conversation, &snapshot)
-		.ok_or_else(|| Error::Usage("this conversation holds no active posting route".into()))
 }
 
 fn control(
@@ -127,6 +110,8 @@ mod tests {
 			harness: "codex".into(),
 			model: None,
 			permission: Permission::Full,
+			extensions: crate::bot::harness::Extensions::None,
+			watch_detail: rooms_application::live::Detail::Outline,
 			deadline_secs: 60,
 			glowcap: "/bin/true".into(),
 			conversation_limit: 5,
@@ -144,12 +129,15 @@ mod tests {
 				seq: Seq(1),
 				event: Cursor::new("1").unwrap(),
 				line: "one".into(),
+				said: None,
 				from: Some("someone".into()),
 				text: "schedule a task".into(),
 				files: vec![],
+				thread: Default::default(),
 			}],
 		};
 		let turn = Turn {
+			place: Default::default(),
 			private_scope: None,
 			id: ledger.begin(&store, asked).unwrap(),
 			bot: store.root().into(),

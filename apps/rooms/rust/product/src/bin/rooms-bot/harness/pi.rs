@@ -1,34 +1,22 @@
-//! Pi, driven as `pi --mode json -p`. Every run turns off extensions, skills,
-//! prompt templates, context files, and MCP, and keeps the sign-in. The prompt
-//! travels on stdin. Pi has no sandbox, so a safe run is refused.
+//! Pi. A turn runs through the bot's own adapter with its Pi plug, which
+//! runs `pi --mode rpc` and speaks the bot's ACP profile, so a turn's thread
+//! is read as any adapter's is. A scheduled check-in runs `pi --mode json -p`
+//! with no tools, extensions, or session, and this reads its stream. Pi has
+//! no sandbox, so a safe run is refused.
 use super::{
-	FailureKind, Harness, Invocation, Permission, Prepare, Signal, Turn,
-	lines::{self, exit_detail, resumable, session, status_kind, str_at},
+	Act, Extensions, FailureKind, Harness, Invocation, Permission, Signal, Stdin, Step, Turn, acp,
+	lines::{self, str_at},
 };
+use crate::bot::adapter::pi::{self as plug, ended, exit_refusal, failure};
 use serde_json::Value;
 use std::ffi::OsString;
 
-/// The Pi adapter.
+/// The Pi harness.
 pub struct Pi;
 
-/// What a provider error message means. Pi reports `<status>: <body>` for
-/// provider errors, and the expired sign-in text is recorded. A usage limit
-/// has not been recorded, so it is recognized only by a 429 status.
-fn kind(message: &str) -> FailureKind {
-	let status = message
-		.split_once(':')
-		.and_then(|(status, _)| status.trim().parse::<u64>().ok());
-	if let Some(kind) = status.and_then(status_kind) {
-		return kind;
-	}
-	if message.contains("OAuth refresh failed") {
-		return FailureKind::SignIn;
-	}
-	FailureKind::Crash
-}
-
-fn failure(message: &str) -> Signal {
-	Signal::Failure(kind(message), message.to_owned())
+/// A failure Pi reported, as the run's failure.
+fn failed(refusal: &acp::rpc::Refusal) -> Signal {
+	Signal::Failure(acp::refusal_kind(refusal), refusal.message.clone())
 }
 
 /// The text blocks of one assistant message, joined.
@@ -42,25 +30,6 @@ fn answer(message: &Value) -> String {
 	texts.collect::<String>().trim().to_owned()
 }
 
-/// A run ends at `agent_end` only when `willRetry` is false. The last
-/// assistant message then says whether the model call failed.
-fn ended(line: &Value) -> Vec<Signal> {
-	if line.get("willRetry").and_then(Value::as_bool) == Some(true) {
-		return Vec::new();
-	}
-	let last = line
-		.get("messages")
-		.and_then(Value::as_array)
-		.and_then(|messages| messages.iter().rev().find(|m| str_at(m, "/role") == Some("assistant")));
-	match last {
-		Some(message) if str_at(message, "/stopReason") == Some("error") => {
-			let reason = str_at(message, "/errorMessage").unwrap_or("the model call failed");
-			vec![failure(reason)]
-		}
-		_ => Vec::new(),
-	}
-}
-
 impl super::ScheduledHarness for Pi {
 	fn scheduled_invocation(&self, turn: &Turn<'_>) -> Invocation {
 		let mut args: Vec<OsString> = [
@@ -71,26 +40,22 @@ impl super::ScheduledHarness for Pi {
 			"--no-tools",
 			"--exclude-tools",
 			"*",
-			"--no-extensions",
-			"--no-mcp",
-			"--no-skills",
-			"--no-prompt-templates",
-			"--no-context-files",
 			"--no-themes",
-			"--no-approve",
 			"--system-prompt",
 			turn.system,
 		]
 		.map(OsString::from)
 		.into();
+		args.extend(plug::ALWAYS.map(OsString::from));
+		args.extend(plug::NOTHING_INSTALLED.map(OsString::from));
 		if let Some(model) = turn.model {
 			args.extend(["--model".into(), model.into()]);
 		}
 		Invocation {
-			program: self.program(),
+			program: "pi".into(),
 			args,
 			env: vec![],
-			stdin: Some(turn.prompt.into()),
+			stdin: Stdin::Prompt(turn.prompt.into()),
 			prepare: vec![],
 			resume: None,
 		}
@@ -105,78 +70,50 @@ impl Harness for Pi {
 		"pi"
 	}
 
+	/// What a check-in runs, and what a turn's adapter runs.
 	fn program(&self) -> OsString {
 		"pi".into()
 	}
 
-	fn supports(&self, permission: Permission, _home: &std::path::Path) -> Result<(), String> {
-		match permission {
-			Permission::Full => Ok(()),
-			Permission::Safe => Err(
-				"Pi has no sandbox or approval mode, so it cannot be held to its working directory. \
-				 Use --permission full, in a container or as a separate user if the machine matters"
-					.into(),
-			),
-		}
+	fn supports(&self, permission: Permission, home: &std::path::Path) -> Result<(), String> {
+		acp::text_home(home)?;
+		plug::Pi::supports(permission).map_err(str::to_owned)
 	}
 
-	/// The same arguments serve both permissions because `supports` refuses a
-	/// safe run before any turn starts. The session directory is private to the
-	/// conversation, and the first turn lets Pi choose the session id.
+	/// The plug turns off what its operator installed when the run loads
+	/// nothing.
+	fn loads(&self, _extensions: Extensions) -> Result<(), String> {
+		Ok(())
+	}
+
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		let sessions = turn.state.to_path_buf();
-		let resume = resumable(turn.session);
-		let mut args: Vec<OsString> = ["--mode", "json", "-p", "--session-dir"].map(OsString::from).into();
-		args.push(sessions.clone().into());
-		if let Some(session) = &resume {
-			args.extend(["--session".into(), session.into()]);
-		}
-		if let Some(model) = turn.model {
-			args.extend(["--model".into(), model.into()]);
-		}
-		args.extend(["--append-system-prompt".into(), turn.system.into()]);
-		args.extend(
-			[
-				"--no-extensions",
-				"--no-skills",
-				"--no-prompt-templates",
-				"--no-context-files",
-				"--no-mcp",
-			]
-			.map(OsString::from),
-		);
-		Invocation {
-			program: self.program(),
-			args,
-			env: Vec::new(),
-			stdin: Some(turn.prompt.to_owned()),
-			prepare: vec![Prepare::Dir(sessions)],
-			resume,
-		}
+		acp::own("pi", turn)
 	}
 
 	fn text_is_delta(&self) -> bool {
 		true
 	}
 
-	/// Text is read as deltas, and the answer is the text of the assistant
-	/// message that stopped normally. The exit status is 0 even when the model
-	/// call failed, so failures come from the stream: the last `agent_end`, or
-	/// a retry that gave up. A run is over at `agent_settled`, and the lines
-	/// between a failed `agent_end` and its retry are not failures.
-	fn read(&self, line: &str) -> Vec<Signal> {
-		let Some(line) = lines::parse(line) else {
+	/// A check-in's stream: prose and reasoning as deltas, and an answer as
+	/// the text of an assistant message that stopped normally. The exit status
+	/// is 0 even when the model call failed, so failures come from the stream:
+	/// the last `agent_end`, or a retry that gave up. At `agent_settled` Pi
+	/// has finished. A turn's lines are read by its thread, and every other
+	/// line carries nothing a check-in needs.
+	fn read(&self, text: &str) -> Vec<Signal> {
+		let Some(line) = lines::parse(text) else {
 			return Vec::new();
 		};
 		match str_at(&line, "/type") {
-			Some("session") => session(str_at(&line, "/id")).into_iter().collect(),
-			Some("message_update") if str_at(&line, "/assistantMessageEvent/type") == Some("text_delta") => {
-				str_at(&line, "/assistantMessageEvent/delta")
-					.map(|delta| Signal::Text(delta.to_owned()))
-					.into_iter()
-					.collect()
+			Some("message_update") => {
+				let delta = str_at(&line, "/assistantMessageEvent/delta").map(str::to_owned);
+				let act = match str_at(&line, "/assistantMessageEvent/type") {
+					Some("text_delta") => delta.map(Act::Prose),
+					Some("thinking_delta") => delta.map(Act::Reasoning),
+					_ => None,
+				};
+				act.map(|act| Signal::Step(Step::of(act))).into_iter().collect()
 			}
-			Some("tool_execution_start") => vec![Signal::Activity],
 			Some("message_end")
 				if str_at(&line, "/message/role") == Some("assistant")
 					&& str_at(&line, "/message/stopReason") == Some("stop") =>
@@ -186,36 +123,29 @@ impl Harness for Pi {
 					.into_iter()
 					.collect()
 			}
-			Some("agent_end") => ended(&line),
+			Some("agent_end") => ended(&line).map(|refusal| failed(&refusal)).into_iter().collect(),
 			Some("auto_retry_end") if line.get("success").and_then(Value::as_bool) == Some(false) => {
-				vec![failure(str_at(&line, "/finalError").unwrap_or("the model call failed"))]
+				vec![failed(&failure(
+					str_at(&line, "/finalError").unwrap_or("the model call failed"),
+				))]
 			}
-			Some("agent_settled") if line.get("aborted").and_then(Value::as_bool) == Some(true) => {
-				vec![Signal::Failure(FailureKind::Crash, "the run was aborted".into())]
+			Some("agent_settled") => {
+				let aborted = line.get("aborted").and_then(Value::as_bool) == Some(true);
+				let failure = aborted.then(|| Signal::Failure(FailureKind::Crash, "the run was aborted".into()));
+				failure.into_iter().chain([Signal::Answered(None)]).collect()
 			}
 			_ => Vec::new(),
 		}
 	}
 
-	/// A missing key and an unknown model or provider exit 1 with the reason on
-	/// stderr. An unknown session is a crash, so a run that never reached its
-	/// session starts a fresh one, as the other harnesses' lost sessions do. A
-	/// signal or any other status is a crash.
+	/// Why a check-in's Pi, or a turn's adapter, exited. The adapter passes
+	/// Pi's standard error through, so both read Pi's reasons.
 	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
 		if code == Some(0) {
 			return None;
 		}
-		let refused = ["Model \"", "Unknown provider"]
-			.iter()
-			.any(|text| stderr_tail.contains(text));
-		let kind = if stderr_tail.contains("No API key found") {
-			FailureKind::SignIn
-		} else if refused {
-			FailureKind::Declined
-		} else {
-			FailureKind::Crash
-		};
-		Some((kind, exit_detail(code, stderr_tail)))
+		let refusal = exit_refusal(code, stderr_tail);
+		Some((acp::refusal_kind(&refusal), refusal.message))
 	}
 }
 

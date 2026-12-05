@@ -38,6 +38,7 @@ bash conformance/bootstrap-submodules.sh
 | [`spritely-goblins/`](spritely-goblins/)                   | Goblins source (submodule), used for wire-shape lookup, not compiled here.                                                 | none                                                                |
 | [`ocapn-spec/`](ocapn-spec/)                               | OCapN spec (submodule), kept for citations.                                                                                   | none                                                                |
 | [`syrup/`](syrup/)                                         | Syrup spec (submodule), kept for citations.                                                                                   | none                                                                |
+| [`acp/`](acp/)                                             | Agent Client Protocol schemas and proposals, copied at pinned commits, which the [ACP manifest](../docs/rooms/acp-conformance.md) holds a Rooms bot to. | `zig build source-check`                                            |
 
 [`../docs/community-review.md`](../docs/community-review.md) maps what these
 build checks prove against what live Goblins interop proves.

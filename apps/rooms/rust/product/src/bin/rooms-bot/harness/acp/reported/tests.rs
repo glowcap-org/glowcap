@@ -1,0 +1,147 @@
+//! What a session reports of its thread, and how a reader's setting goes to
+//! the adapter and comes back.
+use super::*;
+use crate::bot::harness::{
+	Thread,
+	acp::run::testing::{Run, SESSION, setup},
+};
+
+/// A model choice in groups and a toggle.
+fn options(model: &str) -> Value {
+	json!([
+		{"configId": "model", "name": "Model", "type": "select", "currentValue": model, "options": [
+			{"group": "fast", "name": "Fast", "options": [{"value": "haiku", "name": "Haiku"}]},
+			{"group": "deep", "name": "Deep", "options": [{"value": "opus", "name": "Opus"}]},
+		]},
+		{"configId": "think", "name": "Thinking", "type": "boolean", "currentValue": false},
+		{"configId": "odd", "name": "Odd", "type": "slider", "currentValue": 3},
+		{"name": "No id", "type": "boolean", "currentValue": true},
+	])
+}
+
+fn settings(model: &str) -> Change {
+	let choice = |value: &str, name: &str, group: &str| Choice {
+		value: value.into(),
+		name: name.into(),
+		group: Some(group.into()),
+	};
+	Change::Settings(vec![
+		Setting {
+			id: "model".into(),
+			name: "Model".into(),
+			value: SettingValue::Choice {
+				current: model.into(),
+				choices: vec![choice("haiku", "Haiku", "Fast"), choice("opus", "Opus", "Deep")],
+			},
+		},
+		Setting {
+			id: "think".into(),
+			name: "Thinking".into(),
+			value: SettingValue::Toggle(false),
+		},
+	])
+}
+
+#[test]
+fn a_session_reports_settings_commands_and_context_and_skips_what_it_cannot_read() {
+	let update = json!({"update": {"sessionUpdate": "config_option_update", "configOptions": options("opus")}});
+	assert_eq!(super::update(&update), Some(settings("opus")));
+	let commands = json!({"update": {"sessionUpdate": "available_commands_update", "availableCommands": [
+		{"name": "review", "description": "Review the diff", "input": {"hint": "path"}},
+		{"type": "command", "name": "plan", "description": "Plan first"},
+		{"type": "skill", "name": "later", "description": "A kind this bot does not know"},
+		{"name": "bare"},
+	]}});
+	let offered = |name: &str, description: &str, hint: Option<&str>| Command {
+		name: name.into(),
+		description: description.into(),
+		hint: hint.map(str::to_owned),
+	};
+	assert_eq!(
+		super::update(&commands),
+		Some(Change::Commands(vec![
+			offered("review", "Review the diff", Some("path")),
+			offered("plan", "Plan first", None),
+		]))
+	);
+	let usage = json!({"update": {"sessionUpdate": "usage_update", "used": 1200, "size": 200_000,
+		"cost": {"amount": 0.1, "currency": "USD"}}});
+	assert_eq!(
+		super::update(&usage),
+		Some(Change::Context(Context {
+			used: 1200,
+			size: 200_000
+		}))
+	);
+	for turn in ["agent_message_chunk", "session_info_update", "current_mode_update"] {
+		assert_eq!(super::update(&json!({"update": {"sessionUpdate": turn}})), None);
+	}
+	let partial = json!({"update": {"sessionUpdate": "usage_update", "used": 1}});
+	assert_eq!(super::update(&partial), None);
+}
+
+/// Open a run whose session reports its settings, and check the report.
+fn opened(initialized: Value) -> Run {
+	let (mut run, _) = Run::open(setup());
+	run.respond(0, initialized);
+	let (signals, _) = run.respond(1, json!({"sessionId": SESSION, "configOptions": options("opus")}));
+	assert!(signals.contains(&Signal::Thread(settings("opus"))), "{signals:?}");
+	run
+}
+
+/// A reader's change goes out tagged with its kind, a changed setting comes
+/// back whole before its answer, a refusal answers in the adapter's words,
+/// and no more than [`MAX_CHANGING`] wait.
+#[test]
+fn a_session_reports_its_settings_and_takes_a_change() {
+	let initialized = json!({"protocolVersion": 2, "info": {"name": "agent", "version": "1"},
+		"capabilities": {"session": {"systemPrompt": {}}}});
+	let mut run = opened(initialized);
+	let haiku = Set {
+		id: "model".into(),
+		value: SetValue::Choice("haiku".into()),
+	};
+	let (request, line) = run.client.set(&haiku).expect("an open session takes a change");
+	let asked: Value = serde_json::from_str(&line).unwrap();
+	assert_eq!(asked["method"], "session/set_config_option");
+	assert_eq!(
+		asked["params"],
+		json!({"sessionId": SESSION, "configId": "model", "value": "haiku", "type": "id"})
+	);
+	assert_eq!(asked["id"].as_u64(), Some(request));
+	let (signals, _) = run.respond(request, json!({"configOptions": options("haiku")}));
+	let made = Signal::SetAnswer {
+		request,
+		outcome: Ok(()),
+	};
+	assert_eq!(signals, [Signal::Thread(settings("haiku")), made]);
+
+	let think = Set {
+		id: "think".into(),
+		value: SetValue::Toggle(true),
+	};
+	let (request, line) = run.client.set(&think).expect("an open session takes a change");
+	let asked: Value = serde_json::from_str(&line).unwrap();
+	assert_eq!(asked["params"]["type"], "boolean");
+	assert_eq!(asked["params"]["value"], true);
+	let (signals, _) = run.refuse(request, -32602, "no such value");
+	let refused = Signal::SetAnswer {
+		request,
+		outcome: Err("no such value".into()),
+	};
+	assert_eq!(signals, [refused]);
+
+	let waiting: Vec<_> = (0..=MAX_CHANGING).map(|_| run.client.set(&think)).collect();
+	assert!(waiting[..MAX_CHANGING].iter().all(Option::is_some));
+	assert_eq!(waiting[MAX_CHANGING], None);
+}
+
+#[test]
+fn a_session_that_is_not_open_takes_no_change() {
+	let (mut run, _) = Run::open(setup());
+	let set = Set {
+		id: "model".into(),
+		value: SetValue::Choice("haiku".into()),
+	};
+	assert_eq!(run.client.set(&set), None);
+}

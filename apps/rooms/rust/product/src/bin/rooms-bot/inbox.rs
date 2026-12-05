@@ -121,6 +121,16 @@ pub fn fetch_ends(ends: Instant) -> Instant {
 	now + ends.saturating_duration_since(now) / 2
 }
 
+/// Where a fetch saves: how far the turn's inbox is already filled.
+#[derive(Clone, Copy)]
+struct Filled {
+	/// The files the turn's inbox already holds, so a name's index goes on
+	/// after them.
+	files: usize,
+	/// The bytes they hold.
+	bytes: usize,
+}
+
 /// Save the attachments of `triggers`, one outcome per file in trigger order.
 /// The Rooms implementation bounds each fetch by its own deadline, and every
 /// fetch together ends by `ends`: a file not saved by then is skipped, and
@@ -133,12 +143,85 @@ pub async fn fetch<R: Rooms>(
 	triggers: &[Trigger],
 	ends: Instant,
 ) -> Vec<Vec<Fetched>> {
-	let mut total = 0_usize;
-	let mut number = 0_usize;
 	let inbox = triggers
 		.iter()
 		.any(|trigger| !trigger.files.is_empty())
 		.then(|| fresh_inbox(workdir, turn));
+	save(
+		(rooms, store),
+		(workdir, turn),
+		triggers,
+		inbox,
+		(Filled { files: 0, bytes: 0 }, ends),
+	)
+	.await
+}
+
+/// Save the attachments of `triggers` beside what the working turn's inbox
+/// already holds, which stays: the turn's harness may be reading it. The
+/// turn's directory is made when it is not there, and a file the harness
+/// left at its path is refused, as [`fresh_inbox`] refuses it.
+pub async fn fetch_more<R: Rooms>(
+	(rooms, store): (&R, &Store),
+	workdir: &Path,
+	turn: TurnId,
+	triggers: &[Trigger],
+	ends: Instant,
+) -> Vec<Vec<Fetched>> {
+	let inbox = triggers
+		.iter()
+		.any(|trigger| !trigger.files.is_empty())
+		.then(|| kept_inbox(workdir, turn));
+	let filled = match &inbox {
+		Some(Ok(filled)) => *filled,
+		_ => Filled { files: 0, bytes: 0 },
+	};
+	let inbox = inbox.map(|made| made.map(|_| ()));
+	save((rooms, store), (workdir, turn), triggers, inbox, (filled, ends)).await
+}
+
+/// The turn's inbox as it stands, made when it is not there, and how full it
+/// is.
+fn kept_inbox(workdir: &Path, turn: TurnId) -> Result<Filled, String> {
+	let shared = workdir.join(DIRECTORY);
+	match std::fs::create_dir(&shared) {
+		Ok(()) => {}
+		Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+		Err(error) => return Err(format!("the inbox directory could not be made: {error}")),
+	}
+	let own = own_inbox(workdir)?
+		.ok_or_else(|| refused(&shared))?
+		.join(turn.0.to_string());
+	match std::fs::symlink_metadata(&own) {
+		Ok(metadata) if metadata.is_dir() => {}
+		Ok(_) => return Err(refused(&own)),
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+			std::fs::create_dir(&own).map_err(|error| format!("the inbox directory could not be made: {error}"))?;
+		}
+		Err(error) => return Err(format!("the inbox directory could not be read: {error}")),
+	}
+	let mut filled = Filled { files: 0, bytes: 0 };
+	let held = std::fs::read_dir(&own).map_err(|error| format!("the inbox directory could not be read: {error}"))?;
+	for entry in held {
+		let size = entry
+			.and_then(|entry| entry.metadata())
+			.map_err(|error| format!("the inbox directory could not be read: {error}"))?
+			.len();
+		filled.files += 1;
+		filled.bytes = filled.bytes.saturating_add(usize::try_from(size).unwrap_or(usize::MAX));
+	}
+	Ok(filled)
+}
+
+async fn save<R: Rooms>(
+	(rooms, store): (&R, &Store),
+	(workdir, turn): (&Path, TurnId),
+	triggers: &[Trigger],
+	inbox: Option<Result<(), String>>,
+	(filled, ends): (Filled, Instant),
+) -> Vec<Vec<Fetched>> {
+	let mut total = filled.bytes;
+	let mut number = filled.files;
 	let mut outcomes = Vec::new();
 	for trigger in triggers {
 		let mut row = Vec::new();
@@ -305,11 +388,13 @@ mod tests {
 			height: 0,
 		};
 		let trigger = Trigger {
+			thread: Default::default(),
 			opening_until: None,
 			scope: None,
 			seq: Seq(1),
 			event: Cursor::start(),
 			line: "l".into(),
+			said: None,
 			from: None,
 			text: "x".into(),
 			files: vec![file(0), file(1)],

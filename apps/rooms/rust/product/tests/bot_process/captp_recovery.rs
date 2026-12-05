@@ -59,30 +59,55 @@ fn a_send_that_never_left_is_reissued_once_after_other_commands_move_the_workspa
 	world.finish();
 }
 
-#[test]
-fn a_session_restarted_under_a_sent_line_settles_it_from_the_durable_receipt() {
-	let mut world = World::new("bot-live-session-restart");
-	killed_at(&world, "after-send", "across the restart");
+/// Restart the session under the line the bot was killed after sending at
+/// `point`, serve again, and answer the bot's log once the next message is
+/// answered. The durable receipt settles the send, so the line is never sent
+/// again and its receipt is not left held.
+fn restarted_under_a_line_sent_at(label: &str, point: &str, text: &str) -> (World, String) {
+	let mut world = World::new(label);
+	killed_at(&world, point, text);
 	world.fixture.peers[0].restart();
 	let bot = world.serve();
-	answered(&world, "across the restart");
 	world.dm_again("reply:after the session restarted");
 	answered(&world, "after the session restarted");
 	world.stopped(bot);
 	still_open(&world);
 	assert_eq!(world.count("direct", "after the session restarted"), 1);
-	// The receipt outlived the restart and settled the send. The line's
-	// authority did not, so the receipt is released instead of kept.
-	assert_eq!(world.count("direct", "across the restart"), 1, "{:?}", world.seen());
 	let log = world.rig.log();
 	assert!(
 		!log.contains(words::NO_RECEIPT),
 		"the restarted session lost a committed receipt: {log}"
 	);
-	assert!(log.contains(words::NOT_KEPT), "{log}");
 	assert!(
 		!log.contains(words::RECEIPT_LEFT),
 		"the receipt was not released: {log}"
 	);
+	(world, log)
+}
+
+/// The answer is a rewrite of the turn's agent line. Its receipt outlives the
+/// restart and settles it, and a rewrite hands back no line authority, so the
+/// receipt is kept.
+#[test]
+fn a_session_restarted_under_a_sent_answer_settles_it_from_the_durable_receipt() {
+	let text = "across the restart";
+	let (world, log) = restarted_under_a_line_sent_at("bot-live-session-restart", "after-send", text);
+	assert_eq!(world.count("direct", text), 1, "{:?}", world.seen());
+	assert!(!log.contains(words::NOT_KEPT), "{log}");
+	world.finish();
+}
+
+/// The agent line is a new line. Its receipt outlives the restart and settles
+/// it. The line's authority does not, so the receipt is released instead of
+/// kept, and the turn goes on without an agent line.
+#[test]
+fn a_session_restarted_under_a_sent_agent_line_releases_the_receipt_it_cannot_keep() {
+	let (world, log) = restarted_under_a_line_sent_at(
+		"bot-live-session-restart-agent-line",
+		"agent-line:after-send",
+		"asked before the restart",
+	);
+	assert!(log.contains(words::NOT_KEPT), "{log}");
+	assert!(log.contains(words::AGENT_LINE_LEFT), "{log}");
 	world.finish();
 }

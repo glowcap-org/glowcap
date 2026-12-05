@@ -7,7 +7,9 @@ use crate::bot::{
 };
 
 pub(super) fn prepare<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<bool, Error> {
-	if asked.kind != crate::bot::rooms::Kind::Direct || env.ledger.borrow().scheduled(id).is_some() {
+	// A scheduled turn answers nobody's private line.
+	let unasked = env.ledger.borrow().scheduled(id).is_some();
+	if asked.kind != crate::bot::rooms::Kind::Direct || unasked {
 		return Ok(true);
 	}
 	if let Some(known) = env.ledger.borrow().private_speech(id) {
@@ -31,12 +33,7 @@ pub(super) fn prepare<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> 
 	{
 		return Ok(false);
 	}
-	let previous = if super::reset::last(asked).is_some() {
-		direct_context::reset(env.store.root(), scope)?;
-		None
-	} else {
-		direct_context::latest(env.store.root(), scope, first.seq, id)?
-	};
+	let previous = direct_context::latest(env.store.root(), scope, first.seq, id)?;
 	let speech = previous.unwrap_or_else(|| Speech::bound(scope.clone()));
 	let operation = speech.operation.clone();
 	env.ledger.borrow_mut().bind_private(env.store, id, speech)?;

@@ -432,12 +432,35 @@ async fn serve<R: Rooms>(
 		}
 		Ok(())
 	});
-	// The opens' owner and the replaced lines' keeper run beside the loop and
-	// end with it.
-	tokio::select! {
-		biased;
-		served = served => served,
-		never = opens::settle(&env) => match never {},
-		never = engine::settle_replaced(&env, mine) => match never {},
-	}
+	// The opens' owner, the replaced lines' keeper, and the word to each room
+	// that this member is a bot run beside the loop and end with it. The shown
+	// threads end after their processes do.
+	let (closed, ended) = tokio::sync::oneshot::channel::<()>();
+	let serving = async {
+		let served = tokio::select! {
+			biased;
+			served = served => served,
+			never = opens::settle(&env) => match never {},
+			never = engine::calls::answer(&env) => match never {},
+			never = engine::run_background(&env) => match never {},
+			never = engine::settle_replaced(&env, mine) => match never {},
+			never = engine::declare(&env) => match never {},
+		};
+		// Each waiting thread closes its session, and its process ends within
+		// its exit grace.
+		let closing = env.threads.borrow_mut().close_all();
+		for task in closing {
+			// tolerant: a task that panicked dropped its process, which ended its group.
+			let _ = task.await;
+		}
+		drop(closed);
+		served
+	};
+	let ended = async {
+		// tolerant: the sender is only ever dropped, which is the signal.
+		let _ = ended.await;
+	};
+	let served = tokio::join!(serving, engine::run_shown_threads(&env, ended)).0;
+	engine::close_operator(&env).await;
+	served
 }

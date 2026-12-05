@@ -5,6 +5,7 @@
 mod act;
 mod actions;
 mod adapter;
+mod background;
 mod classify;
 mod config;
 mod context;
@@ -24,6 +25,7 @@ mod ledger;
 mod link;
 mod opens;
 mod prompt;
+mod record;
 mod reminders;
 mod reply;
 mod request;
@@ -33,6 +35,8 @@ mod serve;
 mod stamp;
 mod status;
 mod store;
+mod table;
+mod thread_words;
 mod words;
 
 pub use error::Error;
@@ -71,7 +75,8 @@ pub fn failure_line(error: &Error) -> Value {
 	rooms_services::session::control::Failure::new(class, retry, error).response()
 }
 
-/// Run a Rooms bot control request or its standalone ACP adapter.
+/// Run `rooms-bot control <json>`, or the bot's ACP adapter as
+/// `rooms-bot adapter <plug> [options]`.
 pub async fn run(args: Vec<String>) -> Result<(), Error> {
 	let body = match args.as_slice() {
 		[verb, body] if verb == "control" => body,

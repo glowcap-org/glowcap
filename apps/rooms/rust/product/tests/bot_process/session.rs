@@ -1,6 +1,6 @@
 //! A session that is unreachable, pauses, refuses or revokes the bot's
 //! access, or reports events it lost or could not present.
-use super::rig::{Rig, eventually, gone, recorded_pid};
+use super::rig::{HARNESS, Rig, eventually, gone, recorded_pid};
 use super::words;
 use serde_json::{Value, json};
 
@@ -145,7 +145,7 @@ fn a_missing_config_never_discards_a_ledger_with_a_reply_still_to_send() {
 	assert!(!bot.process.wait().success(), "the bot was not killed before its send");
 	std::fs::remove_file(rig.dir.join("config.json")).unwrap();
 	let ledger = std::fs::read(rig.dir.join("turns.json")).unwrap();
-	let named = json!({"rooms-dir": [rig.rooms], "harness": ["fake"], "glowcap": [rig.glowcap()]});
+	let named = json!({"rooms-dir": [rig.rooms], "harness": [HARNESS], "extensions": ["installed"], "glowcap": [rig.glowcap()]});
 	let (said, ok) = rig.run("serve", named);
 	assert!(!ok, "a bot with no settings and a reply owed started over");
 	assert!(said.to_string().contains("config.json"), "{said}");
@@ -161,7 +161,7 @@ fn a_first_start_that_has_not_reached_its_session_shows_as_running() {
 	let mut waiting = rig.serve_unreached();
 	eventually("status to show a serve that has not reached its session", || {
 		let (status, ok) = rig.run("status", json!({}));
-		(ok && status["running"] == true && status["status"]["harness"] == "fake").then(|| {
+		(ok && status["running"] == true && status["status"]["harness"] == HARNESS).then(|| {
 			assert_eq!(status["configured"], false);
 			assert!(status["agent"].is_null());
 			assert_eq!(status["status"]["permission"], "safe");

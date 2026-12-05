@@ -52,8 +52,9 @@ fn an_open_lost_before_it_was_sent_is_dropped_at_the_next_start_and_the_next_one
 	let notes = || std::fs::read_dir(world.rig.dir.join("opens")).unwrap().count();
 	assert_eq!(notes(), 1, "the lost open left no note");
 	let bot = world.serve_at(None);
+	// The bot drops the note, then says so.
 	eventually("the note the session holds nothing for to go", || {
-		(notes() == 0).then_some(())
+		(notes() == 0 && world.rig.log().contains(words::HOLDS_NOTHING)).then_some(())
 	});
 	let status = world.rig.status();
 	assert_eq!(status["status"]["unsettled_opens"], 0, "{status}");

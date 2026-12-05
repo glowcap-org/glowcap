@@ -1,29 +1,30 @@
 use super::*;
 use crate::bot::{
-	classify::{MAX_LABEL_BYTES, MAX_NAME_BYTES, Trigger},
-	rooms::{Attachment, Base, Kind},
+	classify::Trigger,
+	rooms::{Base, Does, Kind},
 };
-use rooms_application::room::line::{MAX_LINE_BYTES, MAX_MESSAGE_FILES};
 use rooms_testing::scratch::Scratch;
 
-fn event(seq: u64) -> Cursor {
+pub(super) fn event(seq: u64) -> Cursor {
 	Cursor::new(format!("e{seq:x}")).unwrap()
 }
 
 fn trigger(seq: u64) -> Trigger {
 	Trigger {
+		thread: Default::default(),
 		opening_until: None,
 		scope: None,
 		seq: Seq(seq),
 		event: event(seq),
 		line: format!("l{seq}"),
+		said: None,
 		from: None,
 		text: format!("line {seq}"),
 		files: Vec::new(),
 	}
 }
 
-fn asked(seqs: &[u64]) -> Asked {
+pub(super) fn asked(seqs: &[u64]) -> Asked {
 	Asked {
 		conversation: ConversationId::new("c1"),
 		kind: Kind::Direct,
@@ -31,14 +32,14 @@ fn asked(seqs: &[u64]) -> Asked {
 	}
 }
 
-fn part(operation: &str, text: &str) -> Part {
+pub(super) fn part(operation: &str, text: &str) -> Part {
 	Part {
 		operation: operation.into(),
 		text: text.into(),
 	}
 }
 
-fn fresh(label: &str) -> (Scratch, Store, Ledger) {
+pub(super) fn fresh(label: &str) -> (Scratch, Store, Ledger) {
 	let dir = Scratch::create(label);
 	let store = Store::open(&dir).unwrap();
 	let ledger = Ledger::start(&store, Cursor::start()).unwrap();
@@ -87,7 +88,7 @@ fn a_turn_walks_from_running_through_each_line_to_done() {
 	ledger
 		.attempt(&store, id, Attempt::Committed { base: Base(3) })
 		.unwrap();
-	ledger.part_sent(&store, id).unwrap();
+	ledger.part_sent(&store, id, None).unwrap();
 	let Some(Phase::Sending { sent, attempt, .. }) = ledger.phase(id) else {
 		panic!("the turn is not sending");
 	};
@@ -98,9 +99,9 @@ fn a_turn_walks_from_running_through_each_line_to_done() {
 	);
 	ledger.attempt(&store, id, sent_at(5)).unwrap();
 	ledger.reissue(&store, id, "c".into()).unwrap();
-	ledger.part_sent(&store, id).unwrap();
+	ledger.part_sent(&store, id, None).unwrap();
 	assert!(
-		ledger.part_sent(&store, id).is_err(),
+		ledger.part_sent(&store, id, None).is_err(),
 		"a reply sends no line past its last"
 	);
 	ledger.done(&store, id).unwrap();
@@ -135,7 +136,7 @@ fn a_line_settled_without_being_kept_is_never_sent_again() {
 		ledger.phase(id).cloned(),
 		"the owed release did not survive a restart"
 	);
-	ledger.part_sent(&store, id).unwrap();
+	ledger.part_sent(&store, id, None).unwrap();
 }
 
 #[test]
@@ -150,7 +151,7 @@ fn a_refused_line_is_replaced_by_one_failure_line_after_the_sent_ones() {
 			vec![part("a", "1"), part("b", "2"), part("c", "3")],
 		)
 		.unwrap();
-	ledger.part_sent(&store, id).unwrap();
+	ledger.part_sent(&store, id, None).unwrap();
 	ledger.fail_rest(&store, id, part("f", "failed")).unwrap();
 	let Some(Phase::Sending {
 		parts, content, sent, ..
@@ -365,154 +366,21 @@ fn a_turn_takes_later_triggers_only_until_its_harness_starts() {
 	assert!(!ledger.covers(&event(4)));
 }
 
-/// Every text at its bound, made of control characters, which JSON writes at
-/// six bytes each.
-fn widest(bytes: usize) -> String {
-	"\u{1}".repeat(bytes)
-}
-
-fn widest_trigger(seq: u64) -> Trigger {
-	let file = Attachment {
-		token: widest(MAX_NAME_BYTES),
-		index: usize::MAX,
-		name: widest(MAX_LABEL_BYTES),
-		mime: widest(MAX_LABEL_BYTES),
-		size: usize::MAX,
-		width: u32::MAX,
-		height: u32::MAX,
-	};
-	Trigger {
-		opening_until: None,
-		scope: None,
-		seq: Seq(u64::MAX - seq),
-		event: Cursor::new(widest(Cursor::MAX_BYTES)).unwrap(),
-		line: widest(MAX_NAME_BYTES),
-		from: Some(widest(rooms_application::room::inbox::MAX_NICK)),
-		text: widest(MAX_LINE_BYTES),
-		files: vec![file; MAX_MESSAGE_FILES],
-	}
-}
-
-#[test]
-fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
-	let scratch = rooms_testing::scratch::Scratch::create("bot-ledger-size");
-	let store = Store::open(&scratch).unwrap();
-	crate::bot::identity::seed(&store).unwrap();
-	let key = crate::bot::identity::action_key(store.root()).unwrap();
-	let mut ledger = Ledger {
-		private: BTreeMap::new(),
-		notices: 0,
-		scheduled: BTreeMap::new(),
-		cursor: Cursor::new(widest(Cursor::MAX_BYTES)).unwrap(),
-		cursor_seq: Seq(u64::MAX),
-		next_turn: TurnId(u64::MAX),
-		rows: BTreeMap::new(),
-		replaced: (0..MAX_REPLACED)
-			.map(|_| Replaced {
-				operation: key.mint().unwrap(),
-				base: Base(u64::MAX),
-				conversation: ConversationId::new(widest(rooms_application::content::session::workspace::MAX_ID_UNITS)),
-				text: widest(MAX_LINE_BYTES),
-			})
-			.collect(),
-		left: (0..MAX_REPLACED).map(|_| key.mint().unwrap()).collect(),
-		replaced_actions: (0..MAX_REPLACED).map(|_| key.mint().unwrap()).collect(),
-		unlisted: Some(Unlisted::Paused),
-		unsettled: false,
-	};
-	for id in 0..MAX_OPEN as u64 {
-		let scope: crate::bot::rooms::Scope = serde_json::from_value(serde_json::json!({
-			"kind":"direct","grant":"f".repeat(64),"target":"e".repeat(64),
-			"conversation":widest(rooms_application::content::session::workspace::MAX_ID_UNITS)
-		}))
-		.unwrap();
-		let triggers = (0..MAX_TRIGGERS as u64)
-			.map(|seq| Trigger {
-				opening_until: Some(u64::MAX),
-				scope: Some(scope.clone()),
-				..widest_trigger(seq)
-			})
-			.collect();
-		ledger.private.insert(
-			TurnId(u64::MAX - id),
-			crate::bot::direct_context::Speech {
-				text: format!("{} [cut]", widest(crate::bot::context::MAX_TEXT_BYTES)),
-				scope,
-				operation: Some(key.mint().unwrap()),
-			},
-		);
-		ledger.rows.insert(
-			TurnId(u64::MAX - id),
-			Phase::Running {
-				asked: Asked {
-					conversation: ConversationId::new(widest(
-						rooms_application::content::session::workspace::MAX_ID_UNITS,
-					)),
-					kind: Kind::Direct,
-					triggers,
-				},
-				runs: Runs {
-					spent: u32::MAX,
-					progress: Progress::CutOff,
-				},
-				note: Some(widest(MAX_NOTE_BYTES)),
-			},
-		);
-	}
-	for id in 0..(MAX_ROWS - MAX_OPEN) as u64 {
-		ledger.rows.insert(
-			TurnId(id),
-			Phase::Done {
-				covered: Covered {
-					opening_until: Some(u64::MAX),
-					events: vec![Cursor::new(widest(Cursor::MAX_BYTES)).unwrap(); MAX_TRIGGERS],
-					last: Seq(u64::MAX),
-				},
-			},
-		);
-	}
-	let running = ledger.encode().unwrap().len();
-	assert!(running <= MAX_LEDGER_BYTES, "{running} bytes");
-	// A sending row holds its lines in place of its triggers. Check that shape too.
-	let parts = (0..crate::bot::reply::MAX_PARTS)
-		.map(|_| part(&key.mint().unwrap(), &widest(MAX_LINE_BYTES)))
-		.collect::<Vec<_>>();
-	for phase in ledger.rows.values_mut().filter(|phase| phase.is_open()) {
-		*phase = Phase::Sending {
-			conversation: ConversationId::new(widest(rooms_application::content::session::workspace::MAX_ID_UNITS)),
-			covered: Covered {
-				opening_until: Some(u64::MAX),
-				events: vec![Cursor::new(widest(Cursor::MAX_BYTES)).unwrap(); MAX_TRIGGERS],
-				last: Seq(u64::MAX),
-			},
-			content: Content::Answer,
-			parts: parts.clone(),
-			sent: usize::MAX,
-			attempt: Attempt::Sent {
-				base: Base(u64::MAX),
-				after: Cursor::new(widest(Cursor::MAX_BYTES)).unwrap(),
-				looks: u32::MAX,
-			},
-		};
-	}
-	let sending = ledger.encode().unwrap().len();
-	assert!(sending <= MAX_LEDGER_BYTES, "{sending} bytes");
-}
-
 /// A turn with `count` lines, each sent and committed at base 1.
-fn sending(store: &Store, ledger: &mut Ledger, count: usize) -> TurnId {
+pub(super) fn sending(store: &Store, ledger: &mut Ledger, count: usize) -> TurnId {
 	let id = ledger.begin(store, asked(&[1])).unwrap();
 	let parts = (0..count).map(|line| part(&format!("op{line}"), "text")).collect();
 	ledger.answer(store, id, Content::Answer, parts).unwrap();
 	id
 }
 
-fn replaced(operation: &str) -> Replaced {
+pub(super) fn replaced(operation: &str) -> Replaced {
 	Replaced {
 		operation: operation.into(),
 		base: Base(1),
 		conversation: ConversationId::new("c1"),
 		text: "text".into(),
+		does: Does::plain(),
 	}
 }
 
@@ -606,6 +474,7 @@ fn a_scheduled_occurrence_survives_lost_acknowledgement_and_never_covers_a_messa
 	};
 	let request = BTreeSet::from(["first".to_owned()]);
 	let first = ledger.begin_scheduled(&store, scheduled("first"), &request).unwrap();
+	assert_eq!(ledger.asked(first), rooms_application::agents::thread::Asked::Schedule);
 	assert_eq!(ledger.room_in(first), 0);
 	assert!(!ledger.covers(&event(1)));
 	assert!(Ledger::scheduled_turn_in(store.root(), first, "another").is_err());
@@ -633,4 +502,30 @@ fn a_scheduled_occurrence_survives_lost_acknowledgement_and_never_covers_a_messa
 	let incoming = ledger.begin(&store, asked(&[1])).unwrap();
 	assert_eq!(Ledger::scheduled_turn_in(store.root(), incoming, "c1").unwrap(), None);
 	assert_eq!(ledger.cursor_seq(), Seq(0));
+}
+
+#[test]
+fn a_line_turn_names_each_line_that_asked_it_in_the_order_they_were_said() {
+	use rooms_application::{agents::thread, room::line_ref::LineRef};
+	let (_dir, store, mut ledger) = fresh("bot-ledger-askers");
+	let mut lines = asked(&[1, 2, 3, 4]);
+	for (at, (trigger, from)) in lines
+		.triggers
+		.iter_mut()
+		.zip([Some("ann"), None, Some("Bo"), Some("ANN")])
+		.enumerate()
+	{
+		trigger.from = from.map(Into::into);
+		// The second line carries no reference, as an unnumbered direct line.
+		trigger.said = from.and_then(|from| LineRef::new(at as u64 + 10, from, 500 + at as u64).ok());
+	}
+	let id = ledger.begin(&store, lines).unwrap();
+	let said = |id, from, at| LineRef::new(id, from, at).unwrap();
+	let asked = ledger.asked(id);
+	assert_eq!(
+		asked,
+		thread::Asked::Lines {
+			lines: vec![said(10, "ann", 500), said(12, "Bo", 502), said(13, "ANN", 503)]
+		}
+	);
 }

@@ -1,0 +1,78 @@
+{
+  "head": {
+    "title": "Turn",
+    "producer": "codex",
+    "progress": {
+      "closed": "done"
+    },
+    "stop": null,
+    "within": null
+  },
+  "entries": [
+    {
+      "id": 0,
+      "label": "asked",
+      "voice": "person",
+      "title": "Write hello to a file, read it back, and say done.",
+      "status": "done",
+      "outlined": false,
+      "began": 0,
+      "ended": 0,
+      "content": {
+        "body": {
+          "text": "Write hello to a file, read it back, and say done."
+        }
+      }
+    },
+    {
+      "id": 1,
+      "label": "said",
+      "voice": "producer",
+      "title": "I’ll run that command in the workspace.",
+      "status": "done",
+      "outlined": true,
+      "began": 3000,
+      "ended": 3000,
+      "content": {
+        "body": {
+          "text": "I’ll run that command in the workspace."
+        }
+      }
+    },
+    {
+      "id": 2,
+      "label": "run",
+      "voice": "producer",
+      "title": "echo hello > inside.txt && cat inside.txt",
+      "status": "done",
+      "outlined": false,
+      "began": 4000,
+      "ended": 5000,
+      "content": {
+        "body": {
+          "exchange": {
+            "input": "echo hello > inside.txt && cat inside.txt",
+            "output": "hello\n"
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "label": "said",
+      "voice": "producer",
+      "title": "done",
+      "status": "done",
+      "outlined": true,
+      "began": 6000,
+      "ended": 6000,
+      "content": {
+        "body": {
+          "text": "done"
+        }
+      }
+    }
+  ],
+  "gone": 0,
+  "next": 4
+}

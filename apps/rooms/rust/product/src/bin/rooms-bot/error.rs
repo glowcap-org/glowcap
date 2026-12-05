@@ -21,7 +21,7 @@ pub const START_FRESH: &str = "stop the bot, move everything in the bot director
 
 /// The flags that make an access for a bot. The CLI help and the guide say
 /// them too, and a test holds the three together.
-const ISSUE_RIGHTS: &str = "--label bot --rights collaborator";
+const ISSUE_RIGHTS: &str = "--label bot --rights collaborator --allow readFile";
 
 /// The command that gives the bot a new access and serves it, as written for a
 /// host install. Under Compose the deploy README's bot section has the form.

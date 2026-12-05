@@ -1,0 +1,130 @@
+//! Start the process of a session the bot closed on its idle bound, so a
+//! change of settings no turn asked reaches the agent. The process resumes
+//! the stored session with no prompt, reports into the session's standing
+//! object, and waits parked for the conversation's next turn like one a turn
+//! left.
+use super::{
+	Env,
+	shown_threads::{self, Origin},
+};
+use crate::bot::{
+	act,
+	error::Error,
+	harness::{Stdin, Turn},
+	home, prompt,
+	rooms::{Handle, Rooms},
+	runner::{
+		Place,
+		thread::{self, Watch},
+	},
+};
+use std::time::Duration;
+use tokio::sync::watch;
+
+/// How long a session that starts again has to open before the change that
+/// started it is refused.
+pub const REOPEN_WAIT: Duration = Duration::from_secs(20);
+
+/// Why a session could not start again.
+pub enum Reopened {
+	/// The bot holds no session to resume, or its harness holds no thread.
+	Gone,
+	/// The process did not start, or the session did not open.
+	Failed(String),
+}
+
+/// A session's process started again: the process, its view, the object it
+/// reports into, and the instructions it opened with.
+pub struct Started {
+	opened: thread::Opened,
+	pub watch: Watch,
+	shown: Option<Handle>,
+	system: String,
+}
+
+/// Start the process of the session whose records `stem` names, in the
+/// conversation of `origin`, and show it in the session's object. Its
+/// [`Watch`] takes the change, and [`park`] keeps the process for the
+/// conversation's next turn.
+pub async fn reopen<R: Rooms>(env: &Env<'_, R>, origin: &Origin, stem: &str) -> Result<Started, Reopened> {
+	let conversation = &origin.conversation;
+	let name = env.harness.name();
+	let session = env.harness_sessions.borrow().get(name, conversation).map(str::to_owned);
+	let Some(session) = session else {
+		return Err(Reopened::Gone);
+	};
+	let failed = |error: Error| Reopened::Failed(error.to_string());
+	let workdir = env.store.workdir(stem).map_err(failed)?;
+	let groups = env.store.groups().map_err(failed)?;
+	let state = env.store.harness_state(name, stem);
+	let turn_file = env.store.turn_file(stem).map_err(failed)?;
+	let home = home::path(env.store.root());
+	let instructions = match &env.config.instructions {
+		Some(path) => Some(crate::bot::config::instructions(path).map_err(failed)?),
+		None => None,
+	};
+	let system = prompt::system(&prompt::Facts {
+		config: env.config,
+		home: &home,
+		conversation,
+		kind: origin.kind,
+		scheduled_check_ins: env.harness.scheduled().is_some(),
+		instructions: instructions.as_deref(),
+	});
+	let mut invocation = env.harness.invocation(&Turn {
+		prompt: "",
+		system: &system,
+		session: Some(&session),
+		workdir: &workdir,
+		home: &home,
+		state: &state,
+		model: env.config.model.as_deref(),
+		permission: env.config.permission,
+		extensions: env.config.extensions,
+	});
+	if !matches!(invocation.stdin, Stdin::Thread { .. }) {
+		return Err(Reopened::Gone);
+	}
+	invocation.env.extend([
+		(act::TURN_BOT.into(), env.store.root().into()),
+		(act::TURN_CONVERSATION.into(), conversation.as_str().into()),
+		(act::TURN_FILE.into(), turn_file.into()),
+		(home::TURN_HOME.into(), home.clone().into()),
+	]);
+	let place = Place {
+		workdir: &workdir,
+		groups: &groups,
+		record: stem,
+	};
+	// No turn is under way to stop it: the bot's stop closes it as a parked
+	// thread.
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = match thread::open(invocation, crate::bot::fault::thread_idle(), &place, &mut shutdown) {
+		Ok(Ok(opened)) => opened,
+		Ok(Err(_)) => return Err(Reopened::Failed("the agent did not start".into())),
+		Err(error) => return Err(failed(error)),
+	};
+	let watch = opened.watch();
+	let shown = shown_threads::show(env, watch.clone(), origin.clone(), stem).await;
+	Ok(Started {
+		opened,
+		watch,
+		shown,
+		system,
+	})
+}
+
+/// Keep the process `started` for the next turn of `stem`, which closes on
+/// the idle bound as a process a turn left does.
+pub fn park<R: Rooms>(env: &Env<'_, R>, started: Started, stem: &str, origin: &Origin) {
+	let Started {
+		opened, shown, system, ..
+	} = started;
+	env.threads.borrow_mut().put(
+		stem.to_owned(),
+		origin.conversation.clone(),
+		system,
+		opened.into_live(),
+		shown,
+	);
+}

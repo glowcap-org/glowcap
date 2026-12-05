@@ -3,8 +3,12 @@
 //! for the session. Every trigger must end with exactly one reply line, whatever
 //! the bot or harness does in between.
 #![cfg(test)]
+#[path = "bot_process/acp.rs"]
+mod acp;
 #[path = "bot_process/adapter.rs"]
 mod adapter;
+#[path = "bot_process/asking.rs"]
+mod asking;
 #[path = "bot_process/captp.rs"]
 mod captp;
 #[path = "bot_process/captp_access.rs"]
@@ -15,6 +19,8 @@ mod captp_action_receipts;
 mod captp_actions;
 #[path = "bot_process/captp_ask.rs"]
 mod captp_ask;
+#[path = "bot_process/captp_background.rs"]
+mod captp_background;
 #[path = "bot_process/captp_budget.rs"]
 mod captp_budget;
 #[path = "bot_process/captp_conflict.rs"]
@@ -61,10 +67,16 @@ mod captp_route;
 mod captp_send_wait;
 #[path = "bot_process/captp_session.rs"]
 mod captp_session;
+#[path = "bot_process/captp_subagent.rs"]
+mod captp_subagent;
 #[path = "bot_process/control.rs"]
 mod control;
 #[path = "bot_process/crashes.rs"]
 mod crashes;
+#[path = "bot_process/feed.rs"]
+mod feed;
+#[path = "bot_process/feed_subagents.rs"]
+mod feed_subagents;
 #[path = "bot_process/gating.rs"]
 mod gating;
 #[path = "bot_process/home.rs"]
@@ -77,6 +89,10 @@ mod leaks;
 mod lease;
 #[path = "bot_process/opens.rs"]
 mod opens;
+#[path = "bot_process/operator.rs"]
+mod operator;
+#[path = "bot_process/provenance.rs"]
+mod provenance;
 #[path = "bot_process/rig.rs"]
 mod rig;
 #[path = "bot_process/sending.rs"]
@@ -87,6 +103,18 @@ mod session;
 mod session_rig;
 #[path = "bot_process/start.rs"]
 mod start;
+#[path = "bot_process/thread_acts.rs"]
+mod thread_acts;
+#[path = "bot_process/thread_files.rs"]
+mod thread_files;
+#[path = "bot_process/thread_gone.rs"]
+mod thread_gone;
+#[path = "bot_process/thread_lines.rs"]
+mod thread_lines;
+#[path = "bot_process/thread_send.rs"]
+mod thread_send;
+#[path = "bot_process/thread_session.rs"]
+mod thread_session;
 #[path = "bot_process/turns.rs"]
 mod turns;
 #[path = "bot_process/waiting.rs"]

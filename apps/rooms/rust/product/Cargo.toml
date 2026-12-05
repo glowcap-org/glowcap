@@ -20,6 +20,10 @@ test-support = ["rooms-services/test-support"]
 name = "rooms-bot-fake-harness"
 required-features = ["test-support"]
 
+[[bin]]
+name = "rooms-bot-fake-acp"
+required-features = ["test-support"]
+
 [[test]]
 name = "bot_process"
 required-features = ["test-support"]
@@ -45,7 +49,7 @@ hyper-util.workspace = true
 http-body-util.workspace = true
 futures-util = { workspace = true, features = ["async-await", "std"] }
 rustix.workspace = true
-nix = { workspace = true, features = ["process", "dir"] }
+nix = { workspace = true, features = ["process", "dir", "term"] }
 sha2.workspace = true
 hmac.workspace = true
 

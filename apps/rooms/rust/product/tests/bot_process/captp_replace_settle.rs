@@ -125,7 +125,9 @@ fn a_replacement_stopped_before_its_link_is_saved_leaves_the_old_link_and_comple
 		);
 		let plain = world.serve_at(None);
 		super::rig::eventually("the old access to drop the notes the session holds nothing for", || {
-			(std::fs::read_dir(&opens).unwrap().count() == 0).then_some(())
+			// The bot drops each note, then says so.
+			let said = world.rig.log().matches(words::HOLDS_NOTHING).count();
+			(std::fs::read_dir(&opens).unwrap().count() == 0 && said >= 2).then_some(())
 		});
 		let log = world.rig.log();
 		assert_eq!(log.matches(words::HOLDS_NOTHING).count(), 2, "{log}");

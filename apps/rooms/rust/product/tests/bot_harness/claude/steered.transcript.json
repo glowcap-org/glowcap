@@ -1,0 +1,63 @@
+{
+  "head": {
+    "title": "Turn",
+    "producer": "claude",
+    "progress": {
+      "closed": "done"
+    },
+    "stop": null,
+    "within": null
+  },
+  "entries": [
+    {
+      "id": 0,
+      "label": "asked",
+      "voice": "person",
+      "title": "Wait four seconds, then say finished.",
+      "status": "done",
+      "outlined": false,
+      "began": 0,
+      "ended": 0,
+      "content": {
+        "body": {
+          "text": "Wait four seconds, then say finished."
+        }
+      }
+    },
+    {
+      "id": 1,
+      "label": "run",
+      "voice": "producer",
+      "title": "sleep 4",
+      "status": "done",
+      "outlined": false,
+      "began": 4000,
+      "ended": 8000,
+      "content": {
+        "body": {
+          "exchange": {
+            "input": "sleep 4",
+            "output": "(Bash completed with no output)"
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "label": "said",
+      "voice": "producer",
+      "title": "finished steered",
+      "status": "done",
+      "outlined": true,
+      "began": 10000,
+      "ended": 10000,
+      "content": {
+        "body": {
+          "text": "finished steered"
+        }
+      }
+    }
+  ],
+  "gone": 0,
+  "next": 3
+}

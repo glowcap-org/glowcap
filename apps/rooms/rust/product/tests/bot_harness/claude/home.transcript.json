@@ -1,0 +1,99 @@
+{
+  "head": {
+    "title": "Turn",
+    "producer": "claude",
+    "progress": {
+      "closed": "done"
+    },
+    "stop": null,
+    "within": null
+  },
+  "entries": [
+    {
+      "id": 0,
+      "label": "asked",
+      "voice": "person",
+      "title": "Write a note in the home and one outside it.",
+      "status": "done",
+      "outlined": false,
+      "began": 0,
+      "ended": 0,
+      "content": {
+        "body": {
+          "text": "Write a note in the home and one outside it."
+        }
+      }
+    },
+    {
+      "id": 1,
+      "label": "edit",
+      "voice": "producer",
+      "title": "~/memory/probe.md",
+      "status": "done",
+      "outlined": false,
+      "began": 2000,
+      "ended": 3000,
+      "content": {
+        "body": {
+          "diff": {
+            "path": "<HOME>/memory/probe.md",
+            "patch": "+probe summary\n"
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "label": "edit",
+      "voice": "producer",
+      "title": "<OUTSIDE>/x.txt",
+      "status": "failed",
+      "outlined": false,
+      "began": 4000,
+      "ended": 5000,
+      "content": {
+        "body": {
+          "diff": {
+            "path": "<OUTSIDE>/x.txt",
+            "patch": "+x\n\\ Permission to use Write has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.\n"
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "label": "read",
+      "voice": "producer",
+      "title": "~/memory/probe.md",
+      "status": "done",
+      "outlined": false,
+      "began": 6000,
+      "ended": 7000,
+      "content": {
+        "body": {
+          "exchange": {
+            "input": "<HOME>/memory/probe.md",
+            "output": "1\tprobe summary\n2\t"
+          }
+        }
+      }
+    },
+    {
+      "id": 4,
+      "label": "said",
+      "voice": "producer",
+      "title": "Steps 1 and 3 worked; step 2 was denied by the permission mode (Write not allowed), so I did not try a workaround.",
+      "status": "done",
+      "outlined": true,
+      "began": 8000,
+      "ended": 8000,
+      "content": {
+        "body": {
+          "text": "Steps 1 and 3 worked; step 2 was denied by the permission mode (Write not allowed), so I did not try a workaround."
+        }
+      }
+    }
+  ],
+  "gone": 0,
+  "next": 5
+}

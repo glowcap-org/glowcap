@@ -2,8 +2,11 @@
 //! another member's session, all over loopback CapTP. Each test proves one
 //! thing a person at the other member's side can see.
 use super::rig::{Bot, Rig, WAIT, eventually};
-use super::session_rig::{Fixture, attach, call, free_port, host, run_within, try_call};
-use rooms_application::content::session::{Preset, Terms};
+use super::session_rig::{Fixture, attach, call, free_port, host, pending_events, run_within, try_call};
+use rooms_application::{
+	content::session::{Preset, Terms},
+	room::place::Place,
+};
 use rooms_platform::HostPlatform;
 use rooms_services::session::attached::{EffectStatus, Grants, Outgoing};
 use serde_json::{Value, json};
@@ -42,6 +45,8 @@ pub(super) struct Seen {
 	pub(super) kind: String,
 	pub(super) text: String,
 	pub(super) files: usize,
+	/// The place part of the line: empty in the main stream.
+	pub(super) place: String,
 	/// The line number and what happened to it.
 	pub(super) line: Option<(u64, String)>,
 }
@@ -58,11 +63,26 @@ impl World {
 	}
 
 	pub(super) fn new(label: &str) -> Self {
-		let fixture = Fixture::start_on(label, &[BOT, FRIEND], ROOM, &[free_port(), 0]);
-		Self {
-			fixture,
-			rig: Rig::new(label),
-		}
+		Self::with_rig(Rig::new(label), label)
+	}
+
+	/// A world whose bot runs the stand-in harness ([`Rig::driven`]).
+	pub(super) fn driven(label: &str) -> Self {
+		Self::with_rig(Rig::driven(label), label)
+	}
+
+	/// A world whose room server and sessions take `options` as well.
+	pub(super) fn serving(label: &str, options: &[&str]) -> Self {
+		Self::with_rig_serving(Rig::new(label), label, options)
+	}
+
+	fn with_rig(rig: Rig, label: &str) -> Self {
+		Self::with_rig_serving(rig, label, &[])
+	}
+
+	fn with_rig_serving(rig: Rig, label: &str, options: &[&str]) -> Self {
+		let fixture = Fixture::start_serving(label, &[BOT, FRIEND], ROOM, &[free_port(), 0], options);
+		Self { fixture, rig }
 	}
 
 	/// A restarted listener serves control calls before its directory has
@@ -130,16 +150,36 @@ impl World {
 		assert_eq!(sent["status"], "committed", "{sent}");
 	}
 
+	/// What the other member holds now: each numbered line once, as its
+	/// latest event left it, in the order its first event arrived, and every
+	/// event that numbers no line. A line a turn posts without words and then
+	/// says is one line, as a reader of the room holds it. [`World::events`]
+	/// lists every event instead.
 	pub(super) fn seen(&self) -> Vec<Seen> {
-		let batch = call(self.friend(), "tick", json!({"wait": ["0"]}));
-		batch["pending"]
-			.as_array()
-			.unwrap()
+		let mut held: Vec<Seen> = Vec::new();
+		for event in self.events() {
+			let place = event.line.as_ref().and_then(|(id, _)| {
+				held.iter()
+					.position(|line| line.kind == event.kind && line.line.as_ref().is_some_and(|(held, _)| held == id))
+			});
+			match place {
+				Some(place) => held[place] = event,
+				None => held.push(event),
+			}
+		}
+		held
+	}
+
+	/// Every event the other member's session has received, in order, read a
+	/// page at a time.
+	pub(super) fn events(&self) -> Vec<Seen> {
+		pending_events(self.friend())
 			.iter()
 			.map(|event| Seen {
 				kind: event["event"]["target"]["kind"].as_str().unwrap_or_default().into(),
 				text: event["event"]["notice"]["text"].as_str().unwrap_or_default().into(),
 				files: event["files"].as_array().map_or(0, Vec::len),
+				place: event["event"]["notice"]["place"].as_str().unwrap_or_default().into(),
 				line: event["event"]["notice"]["marker"]["id"]
 					.as_u64()
 					.zip(event["event"]["notice"]["marker"]["change"].as_str())
@@ -275,7 +315,7 @@ fn a_file_posted_to_the_bot_reaches_the_harness_with_the_same_bytes_and_is_clean
 			.send_files(
 				"bot-files-1",
 				&direct,
-				rooms_application::room::place::Place::Main,
+				Place::Main,
 				"describe-files",
 				&[Outgoing::open(&sent).unwrap()],
 				15_000,

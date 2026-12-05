@@ -1,8 +1,9 @@
 //! A request whose executor the real session pauses, because its observation
-//! expired. The session fault `expire-first-line-observation` or
-//! `expire-first-open-observation` makes the first request of that kind after
-//! the session restarts expire its observation at once, so the bot's receipt
-//! reads unknown. The bot gives it back, the session retires the paused
+//! expired. The session fault `expire-line-observation`,
+//! `expire-edit-observation`, or `expire-open-observation` makes the first
+//! request of that kind after the session restarts expire its observation at
+//! once, so the bot's receipt reads unknown. The first line a turn posts is
+//! its agent line, and its answer is an edit of that line. The bot gives it back, the session retires the paused
 //! executor with the receipt, and the receipt's place is free again. Each
 //! proof serves the bot on the collaborator access an operator issues.
 use super::captp::{BOT, FRIEND, World};
@@ -18,8 +19,9 @@ use rooms_services::session::attached::Grants;
 use serde_json::json;
 use std::time::Duration;
 
-const LINE: &str = "expire-first-line-observation";
-const OPEN: &str = "expire-first-open-observation";
+const LINE: &str = "expire-line-observation";
+const EDIT: &str = "expire-edit-observation";
+const OPEN: &str = "expire-open-observation";
 
 /// Issue the bot a collaborator access, restart its session armed with
 /// `fault`, and serve the bot on that access. Answers the grants of a host
@@ -166,7 +168,7 @@ fn a_replaced_line_whose_executor_is_paused_is_given_back_and_its_record_goes() 
 		let first = grants.issue("the first", &terms).await.unwrap();
 		let second = grants.issue("the second", &terms).await.unwrap();
 		issuer.close(PendingWork::Cancel).await.unwrap();
-		world.restart_in_room(LINE);
+		world.restart_in_room(EDIT);
 		prepare_private_reply(&world);
 		let (issuer, grants, _) = world.issuer().await;
 		let mut bot = world.rig.serve_linked_at(&first.link, json!({}), Some("after-send"));
@@ -212,7 +214,7 @@ fn a_revoked_accesss_paused_line_is_settled_by_its_echo_alone() {
 		let first = grants.issue("the first", &terms).await.unwrap();
 		let second = grants.issue("the second", &terms).await.unwrap();
 		issuer.close(PendingWork::Cancel).await.unwrap();
-		world.restart_in_room(LINE);
+		world.restart_in_room(EDIT);
 		prepare_private_reply(&world);
 		let (issuer, grants, _) = world.issuer().await;
 		let mut bot = world.rig.serve_linked_at(&first.link, json!({}), Some("after-send"));
