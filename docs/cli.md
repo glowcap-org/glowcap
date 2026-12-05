@@ -298,6 +298,9 @@ A script picks its identity with `GLOWCAP_STATE`, `GLOWCAP_IDENTITY`, or
 they refuse `--json`, `--plain`, and `--identity`. `ocapn info` prints the
 session summary: `front` (`argv`, `repl`, or `mcp`), the state path, and the
 partner's `abort_kind` and `abort` reason when one was retained.
+`info` and `identity` only read: with no identity yet, `info` reports
+`identity` as none (`null` in JSON) and `identity` refuses, and neither creates
+the state directory, its lock, or a seed.
 
 A broken call prints `{"ok":false,"broken":"<text>","cause":{...}}`. The text
 is for a person, and a partner can write any text there. `cause` says who

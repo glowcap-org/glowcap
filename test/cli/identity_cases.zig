@@ -112,3 +112,50 @@ test "an empty identity names its path and the way to make a new one" {
     try std.testing.expect(std.mem.find(u8, said, id_path) != null);
     try std.testing.expect(std.mem.find(u8, said, "glowcap init") != null);
 }
+
+fn isEmptyDir(io: Io, path: []const u8) !bool {
+    var dir = try Io.Dir.cwd().openDir(io, path, .{ .iterate = true });
+    defer dir.close(io);
+    var it = dir.iterate();
+    return (try it.next(io)) == null;
+}
+
+test "info and identity on an empty state path create nothing" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    var scratch: Scratch = .{ .io = io };
+    try scratch.init(io, "identity-read-only");
+    defer scratch.deinit();
+    var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const id_path = try scratch.join(&id_buf, "state/identity");
+
+    // `identity` refuses with the way to make one.
+    {
+        var c: cli.ctx.Ctx = .{ .io = io, .gpa = gpa, .environ = &runtime.environ };
+        defer c.deinit();
+        cli.log.test_capture.reset();
+        const code = try cli.cmd.dispatch(&cli.tree.root, &c, &.{ "--identity", id_path, "identity" });
+        try std.testing.expectEqual(cli.exit_codes.identity, code);
+        try std.testing.expect(std.mem.find(u8, cli.log.test_capture.captured(), "glowcap init") != null);
+    }
+    try std.testing.expect(try isEmptyDir(io, scratch.path));
+
+    // `info` says there is none, in both shapes, and keeps its other fields.
+    for ([_][]const u8{ "--json", "--plain" }) |shape| {
+        var c: cli.ctx.Ctx = .{ .io = io, .gpa = gpa, .environ = &runtime.environ };
+        defer c.deinit();
+        cli.argv.test_stdout_capture.reset();
+        const code = try cli.cmd.dispatch(&cli.tree.root, &c, &.{ "--identity", id_path, shape, "ocapn", "info" });
+        try std.testing.expectEqual(cli.exit_codes.ok, code);
+        const out = cli.argv.test_stdout_capture.captured();
+        const none = if (c.json == .json) "\"identity\":null" else "identity: none";
+        try std.testing.expect(std.mem.find(u8, out, none) != null);
+        try std.testing.expect(std.mem.find(u8, out, "front") != null);
+        try std.testing.expect(std.mem.find(u8, out, id_path) != null);
+        if (c.json != .json) try std.testing.expect(std.mem.find(u8, out, "glowcap init") != null);
+    }
+    try std.testing.expect(try isEmptyDir(io, scratch.path));
+}

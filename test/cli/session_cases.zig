@@ -306,7 +306,7 @@ test "loose identity seeds do not share a /tmp state lock" {
     try std.testing.expectError(error.Busy, cli.state_lock.tryAcquireForIdentity(io, a_path));
 }
 
-test "info succeeds under state-dir lock with preset identity path" {
+test "info with a preset identity path reports none without locking or minting" {
     const gpa = std.testing.allocator;
     var runtime: Runtime = undefined;
     runtime.init(gpa);
@@ -330,7 +330,7 @@ test "info succeeds under state-dir lock with preset identity path" {
     defer c.deinit();
     @memcpy(c.identity_path_buf[0..id_path.len], id_path);
     c.identity_path = c.identity_path_buf[0..id_path.len];
-    c.secret = null; // force ensureSecret → lock + mint
+    c.secret = null; // no identity yet: info must neither lock nor mint one
     c.json = .json;
 
     c.sink = .{ .buffer = &capture };
@@ -339,10 +339,11 @@ test "info succeeds under state-dir lock with preset identity path" {
     defer parsed.deinit();
     const code = try cli.ocapn.cmdInfo(&c, &parsed);
     try std.testing.expectEqual(cli.exit_codes.ok, code);
-    try std.testing.expect(c.state_guard != null);
-    try std.testing.expect(std.mem.find(u8, capture.items, "\"ok\":true") != null);
+    try std.testing.expect(c.state_guard == null);
+    try std.testing.expect(std.mem.find(u8, capture.items, "\"ok\":true,\"identity\":null") != null);
     try std.testing.expect(std.mem.find(u8, capture.items, "\"front\":\"argv\"") != null);
     try std.testing.expect(std.mem.find(u8, capture.items, "\"path\":") != null);
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, id_path, .{}));
 }
 
 test "mcp lifecycle defaults are finite" {
@@ -385,17 +386,10 @@ test "an unwritable state directory is refused as an identity problem, not a dia
 
     var c = makeCtx(io, gpa, &runtime.environ);
     defer c.deinit();
-    @memcpy(c.identity_path_buf[0..id_path.len], id_path);
-    c.identity_path = c.identity_path_buf[0..id_path.len];
-    c.secret = null;
-
-    var parsed = cli.cmd_types.Parsed{ .gpa = gpa };
-    defer parsed.deinit();
-    const code = try cli.ocapn.cmdInfo(&c, &parsed);
-    try std.testing.expect(code != cli.exit_codes.ok);
-    // Anything but the dial code: this is not a network failure and reporting
-    // it as one is what sent the reader in the wrong direction.
-    try std.testing.expect(code != cli.exit_codes.dial);
+    const code = try cli.cmd.dispatch(&cli.tree.root, &c, &.{ "--identity", id_path, "init" });
+    // Not the dial code: this is not a network failure, and reporting it as
+    // one is what sent the reader in the wrong direction.
+    try std.testing.expectEqual(cli.exit_codes.identity, code);
 }
 
 test "listen --rendezvous reaches the background front, not just argv" {

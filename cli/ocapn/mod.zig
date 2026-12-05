@@ -464,8 +464,9 @@ pub fn cmdClose(ctx: *Ctx, parsed: *Parsed) !u8 {
 
 pub fn cmdInfo(ctx: *Ctx, parsed: *Parsed) !u8 {
     _ = parsed;
-    const secret = ctx.ensureSecret() catch |err| return ctx_mod.identityExit(err);
-    const designator = secret.publicKey().toDesignator();
+    // Read-only: an absent identity is reported, never minted.
+    const secret = ctx.peekSecret() catch |err| return ctx_mod.identityExit(err);
+    const designator = if (secret) |s| s.publicKey().toDesignator() else null;
     const active_session = ctx.activeSession();
     const abort = if (active_session) |s| s.partnerAbort() else null;
     const front = switch (ctx.front) {
@@ -477,7 +478,7 @@ pub fn cmdInfo(ctx: *Ctx, parsed: *Parsed) !u8 {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(ctx.gpa);
         try out.appendSlice(ctx.gpa, "{\"ok\":true,\"identity\":");
-        try argv.writeJsonString(&out, ctx.gpa, designator[0..]);
+        if (designator) |d| try argv.writeJsonString(&out, ctx.gpa, d[0..]) else try out.appendSlice(ctx.gpa, "null");
         try out.print(ctx.gpa, ",\"session\":{s}", .{if (active_session != null) "true" else "false"});
         if (ctx.sessionCleanupPending()) try out.appendSlice(ctx.gpa, ",\"session_cleanup_pending\":true");
         try out.appendSlice(ctx.gpa, ",\"front\":");
@@ -514,7 +515,10 @@ pub fn cmdInfo(ctx: *Ctx, parsed: *Parsed) !u8 {
         try out.appendSlice(ctx.gpa, "}\n");
         try ctx.writeResult(out.items);
     } else {
-        try printOut(ctx, "identity: {s}\n", .{designator[0..]});
+        if (designator) |d|
+            try printOut(ctx, "identity: {s}\n", .{d[0..]})
+        else
+            try printOut(ctx, "identity: none. Run `glowcap init` to make one\n", .{});
         const session_status: []const u8 = if (active_session != null)
             "open"
         else if (ctx.sessionCleanupPending())

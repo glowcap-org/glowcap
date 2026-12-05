@@ -120,13 +120,22 @@ pub const Ctx = struct {
         return s;
     }
 
-    /// The existing identity under the state lock. None is refused.
-    pub fn loadSecret(self: *Ctx) IdentityError!crypto.SecretKey {
+    /// The existing identity, or null when there is none. It creates no
+    /// directory, lock, or seed, and takes no lock: a seed only ever appears
+    /// whole (mint links a finished file into place), so a read cannot tear.
+    /// The result is not kept, so a later `ensureSecret` still takes the lock.
+    pub fn peekSecret(self: *Ctx) IdentityError!?crypto.SecretKey {
         if (self.secret) |s| return s;
-        try self.ensureStateLock();
-        const s = identity_mod.load(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
-        self.secret = s;
-        return s;
+        try self.resolveIdentityPath();
+        return identity_mod.load(self.io, self.identity_path) catch |err| switch (err) {
+            error.IdentityMissing => null,
+            else => return self.refuseSecret(err),
+        };
+    }
+
+    /// The existing identity, read as `peekSecret` reads it. None is refused.
+    pub fn loadSecret(self: *Ctx) IdentityError!crypto.SecretKey {
+        return try self.peekSecret() orelse self.refuseSecret(error.IdentityMissing);
     }
 
     /// Host identity from the product identity file, shared by dial and listen.
