@@ -40,6 +40,20 @@ export type ProbeOutcome =
 	| { readonly kind: "said"; readonly said: ServerProbe }
 	| { readonly kind: "refused"; readonly why: string };
 
+/** What the Server field holds after a test: the latest test only. A server
+ * that said something keeps it and drops any earlier refusal, and a probe that
+ * failed outright drops any earlier answer, so Save never follows a pass the
+ * latest test withdrew. */
+export function testSettled(base: string, outcome: ProbeOutcome): TestSettled {
+	return outcome.kind === "said"
+		? { probe: { base, said: outcome.said }, why: "" }
+		: { probe: null, why: outcome.why };
+}
+export interface TestSettled {
+	readonly probe: { readonly base: string; readonly said: ServerProbe } | null;
+	readonly why: string;
+}
+
 /** Run `probe` on `base`, answering a rejection as its refusal text. */
 export async function probeOutcome(base: string, probe = probeServer): Promise<ProbeOutcome> {
 	try {

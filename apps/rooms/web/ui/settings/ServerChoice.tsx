@@ -26,7 +26,7 @@ import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { Input } from "../Input.tsx";
 import { chooseServer, chosenServer, serverBase } from "../server_choice.ts";
-import { probeOutcome, type ServerProbe } from "../server_probe.ts";
+import { probeOutcome, type ServerProbe, testSettled } from "../server_probe.ts";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { pageBase, servedByRooms } from "../page_base.ts";
@@ -62,8 +62,9 @@ export function ServerChoice(
 		}
 		setTesting(true);
 		const outcome = await probeOutcome(testBase);
-		if (outcome.kind === "said") setProbe({ base: testBase, said: outcome.said });
-		else setWhy(outcome.why);
+		const settled = testSettled(testBase, outcome);
+		setProbe(settled.probe);
+		setWhy(settled.why);
 		setTesting(false);
 	};
 	// A result belongs to the address it tested, so typing past it clears it.

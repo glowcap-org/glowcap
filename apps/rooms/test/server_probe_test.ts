@@ -1,6 +1,12 @@
 // Server locator reads across Wasm and the permission advice layered over failed reads.
 import { assertEquals } from "./assert.ts";
-import { locateRoomsServer, probeOutcome, probeServer, type ServerLocatorReply } from "../web/ui/server_probe.ts";
+import {
+	locateRoomsServer,
+	probeOutcome,
+	probeServer,
+	type ServerLocatorReply,
+	testSettled,
+} from "../web/ui/server_probe.ts";
 import type { LocalNetworkPermission } from "../web/ui/local_network.ts";
 import { initializeApplication } from "./support/application.ts";
 
@@ -88,4 +94,14 @@ Deno.test("a probe that rejects is answered as its refusal, and one that answers
 		kind: "said",
 		said: { kind: "elsewhere" },
 	});
+});
+
+Deno.test("the field follows the latest test: a failure withdraws the pass and a pass the error", () => {
+	const base = "https://rooms.example/";
+	const passed = testSettled(base, { kind: "said", said: { kind: "answers", directory: "ocapn://dir.iroh" } });
+	assertEquals(passed.probe?.said.kind, "answers");
+	assertEquals(passed.why, "");
+	const failed = testSettled(base, { kind: "refused", why: "the read broke" });
+	assertEquals(failed, { probe: null, why: "the read broke" });
+	assertEquals(testSettled(base, { kind: "said", said: { kind: "answers", directory: "ocapn://dir.iroh" } }).why, "");
 });
