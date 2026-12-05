@@ -332,9 +332,6 @@ impl Terminal {
 	/// `TRIM_BYTES` so the next writes need none, and it ends after a line
 	/// when one ends within reach.
 	fn fit_change(&self, change: &Change) -> Result<Vec<Change>, Refusal> {
-		if self.closed() {
-			return Err(Refusal::Ended);
-		}
 		self.need(change)?;
 		let Change::Write(bytes) = change else {
 			return Ok(Vec::new());
