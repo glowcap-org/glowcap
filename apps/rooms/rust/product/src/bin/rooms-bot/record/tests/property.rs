@@ -95,6 +95,7 @@ impl Rng {
 				key: self.key(),
 				failed: self.below(2) == 0,
 				result: self.text(),
+				cut: false,
 			},
 			5 => {
 				let count = if self.below(8) == 0 { 70 } else { self.below(5) };

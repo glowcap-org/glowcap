@@ -206,6 +206,7 @@ impl Harness for Codex {
 						key,
 						failed: line.pointer("/item/exit_code").and_then(serde_json::Value::as_i64) != Some(0),
 						result: str_at(&line, "/item/aggregated_output").unwrap_or_default().to_owned(),
+						cut: false,
 					},
 					_ => lines::raw(&line, text.to_owned()),
 				};

@@ -130,7 +130,8 @@ fn a_command_is_a_run_of_its_script_that_ends_with_what_it_printed() {
 			Signal::Step(Step::of(Act::End {
 				key: "item_1".into(),
 				failed: false,
-				result: "hello\n".into()
+				result: "hello\n".into(),
+				cut: false
 			})),
 		]
 	);

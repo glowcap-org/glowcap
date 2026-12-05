@@ -19,8 +19,9 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
 /// The most bytes of content chunks a tool call holds. One transcript body
-/// holds no more than [`MAX_BODY_BYTES`], so a call's end can show no more
-/// than that of what its content added, and a longer output is not kept.
+/// holds no more than [`MAX_BODY_BYTES`], so a call keeps no more of its
+/// content than that. A chunk past it is dropped, and the call ends cut, so
+/// the transcript shows its body as trimmed.
 const MAX_CALL_CONTENT_BYTES: usize = MAX_BODY_BYTES;
 
 /// The most subagents a session announces that the work remembers.
@@ -63,9 +64,11 @@ struct Call {
 	/// Its fields, as a `tool_call_update` names them, always an object. An
 	/// ended call keeps none: it stays only so a late update is recognized.
 	fields: Value,
-	/// The bytes of content chunks the call holds. A chunk that would pass
-	/// [`MAX_CALL_CONTENT_BYTES`] is dropped, and so is every one after it.
+	/// The bytes of content chunks the call holds, which never pass
+	/// [`MAX_CALL_CONTENT_BYTES`].
 	content_bytes: usize,
+	/// Whether a chunk was dropped, so the call ends trimmed.
+	cut: bool,
 	/// Whether the call's beginning was read.
 	begun: bool,
 	/// Whether the call's end was read.
@@ -272,11 +275,14 @@ impl Work {
 			let Some(fields) = call.fields.as_object_mut() else {
 				return;
 			};
+			if call.cut {
+				return;
+			}
 			let size = content.to_string().len();
 			if call.content_bytes.saturating_add(size) > MAX_CALL_CONTENT_BYTES {
-				// tolerant: a call's shown content is capped, and the transcript
-				// shows no more of a longer output than its body holds.
-				call.content_bytes = usize::MAX;
+				// tolerant: a call's content is capped, and a longer output ends
+				// as a trimmed body.
+				call.cut = true;
 				return;
 			}
 			call.content_bytes += size;
@@ -304,6 +310,7 @@ impl Work {
 		let call = self.calls.entry(id.to_owned()).or_insert_with(|| Call {
 			fields: Value::Object(Map::from_iter([("toolCallId".to_owned(), Value::from(id))])),
 			content_bytes: 0,
+			cut: false,
 			begun: false,
 			ended: false,
 		});
@@ -311,7 +318,7 @@ impl Work {
 			return Vec::new();
 		}
 		change(call);
-		let end = updates::ended(&call.fields);
+		let end = updates::ended(&call.fields, call.cut);
 		let waits = !call.begun && end.is_none() && awaits_diff(&call.fields);
 		let mut signals = Vec::new();
 		if waits {

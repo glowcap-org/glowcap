@@ -601,6 +601,7 @@ fn a_tool_result_ends_its_tool_use_with_the_text_it_returned() {
 			key: "t1".into(),
 			failed,
 			result: result.into(),
+			cut: false,
 		})
 	};
 	assert_eq!(steps(&line(r#""ok""#, "")), vec![end(false, "ok")]);

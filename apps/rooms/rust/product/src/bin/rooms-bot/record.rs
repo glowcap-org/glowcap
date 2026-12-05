@@ -240,7 +240,12 @@ impl Record {
 			Act::Prose(text) => self.prose(Label::Said, within, text, delta, at),
 			Act::Reasoning(text) => self.prose(Label::Thought, within, text, delta, at),
 			Act::Begin { key, tool } => self.begin(key, tool, at),
-			Act::End { key, failed, result } => self.end(&key, failed, result, at),
+			Act::End {
+				key,
+				failed,
+				result,
+				cut,
+			} => self.end(&key, failed, result, cut, at),
 			Act::Plan { key, items } => self.checklist(key, items, within.is_none(), at),
 			Act::Raw { name, line } => {
 				let title = if name.is_empty() { line.clone() } else { name };

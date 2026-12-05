@@ -12,7 +12,7 @@ use super::{Label, Out, Record, Unplaced, opening, text, tools::MAX_KEY_BYTES};
 use crate::bot::harness::{Act, Step};
 use rooms_application::live::{
 	Held, Linked,
-	transcript::{Body, Ending, EntryId, Status},
+	transcript::{Body, Change, Ending, EntryId, Status},
 };
 
 /// The most subagents a record follows in transcripts of their own at once.
@@ -112,8 +112,9 @@ impl Record {
 	}
 
 	/// Close the transcript of the subagent at `number`, whose tool use ended
-	/// with `result`.
-	pub(super) fn finish(&mut self, number: Held, failed: bool, result: &str, at: u64) {
+	/// with `result`. A `cut` result is part of an answer, so an answer said
+	/// from it shows as trimmed.
+	pub(super) fn finish(&mut self, number: Held, failed: bool, result: &str, cut: bool, at: u64) {
 		let Some(running) = self.role.running() else { return };
 		let Some(place) = running.iter().position(|subagent| subagent.number == number) else {
 			return;
@@ -130,7 +131,7 @@ impl Record {
 			let record = &mut subagent.record;
 			record.end_run(at);
 			let title = text::title(result).text;
-			record.open(
+			let said = record.open(
 				Label::Said,
 				title,
 				Body::Text(result.to_owned()),
@@ -138,6 +139,9 @@ impl Record {
 				true,
 				at,
 			);
+			if let Some(id) = said.filter(|id| cut && record.body(*id).is_some()) {
+				record.apply(Change::Trim { id });
+			}
 		}
 		subagent
 			.record

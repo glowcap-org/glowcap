@@ -46,7 +46,8 @@ fn a_tool_call_begins_at_its_first_update_and_ends_once_with_all_its_content() {
 		[Signal::Step(Step::of(Act::End {
 			key: "t1".into(),
 			failed: false,
-			result: "a.txt".into()
+			result: "a.txt".into(),
+			cut: false
 		}))]
 	);
 	let (signals, _) = run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed"}));
@@ -141,22 +142,26 @@ fn content_past_the_cap_is_dropped_and_an_ended_call_takes_none() {
 	for _ in 0..fits + 20 {
 		run.update(json!({"sessionUpdate": "tool_call_content_chunk", "toolCallId": "t1", "content": chunk}));
 	}
+	let small = json!({"type": "content", "content": {"type": "text", "text": "Z"}});
+	run.update(json!({"sessionUpdate": "tool_call_content_chunk", "toolCallId": "t1", "content": small}));
 	let (signals, _) = run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1",
 		"status": "completed"}));
 	let [
 		Signal::Step(Step {
-			act: Act::End { result, .. },
+			act: Act::End { result, cut, .. },
 			..
 		}),
 	] = &signals[..]
 	else {
 		panic!("not one end: {signals:?}");
 	};
+	assert!(cut, "a call that dropped a chunk ends cut");
 	assert_eq!(
 		result.matches('x').count(),
 		fits * 1000,
 		"the chunks past what one body holds are not kept"
 	);
+	assert!(!result.contains('Z'), "a chunk after the cut changes nothing");
 	let (signals, _) = run.update(json!({"sessionUpdate": "tool_call_content_chunk", "toolCallId": "t1",
 		"content": chunk}));
 	assert_eq!(signals, [], "an ended call takes no more content");
