@@ -190,7 +190,7 @@ pub enum Progress {
 	/// The producer finished its own work, and work it started and an
 	/// entry links still runs. Nothing more reaches the producer, the stop
 	/// ends that work, and the transcript closes once that work ends. It
-	/// moves only to closed.
+	/// stays idle or closes.
 	Idle,
 	Closed(Ending),
 }

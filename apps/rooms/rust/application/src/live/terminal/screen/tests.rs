@@ -190,6 +190,10 @@ fn nothing_a_command_writes_reaches_past_the_grid() {
 	seen.feed(&[b'x'; 4096]);
 	seen.feed(b"\x07cd");
 	assert_eq!(text(&seen), ["abcd", ""]);
+}
+
+#[test]
+fn a_screen_refuses_a_size_wider_than_a_row_gets() {
 	assert_eq!(Screen::new(size(MAX_COLUMNS + 1, 4)).unwrap_err(), Refusal::Size);
 }
 
