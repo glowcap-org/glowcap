@@ -173,7 +173,7 @@ history and slot count so the three orders have identical proof coverage.
 | [`report.py`](report.py) | The one required result, from every job's outcome | Host, `gates` job |
 | [`image.py`](image.py) | The toolchain image: reclaim runner disk, resolve or build the image, start it | Host, through the composite actions in [`.github/actions/`](../.github/actions/) |
 | [`submodules.py`](submodules.py) | The pinned conformance submodules: the cache name their pins make, and a checkout that retries a failed clone | Host, after each checkout that needs them |
-| [`evidence.py`](evidence.py) | The record a run leaves: commit, pins, host, each gate's exit and duration | Inside the devcontainer |
+| [`evidence.py`](evidence.py) | The record a run leaves: commit, pins, host, each gate's exit and duration | Imported by `gates.py` |
 | [`require_main_check.py`](require_main_check.py) | Whether a commit is on `main` with a successful full `check` run, and with `--tip` whether it is still `main`'s tip | Host, pages and release jobs, and the release tag front |
 | [`github_release.py`](github_release.py) | The GitHub release: the tree's, a tag's, or the newest release's version, then assemble the archives, verify attestations, fill the draft, publish | Host, release, publish, and validate-release jobs |
 | [`release_build.py`](release_build.py) | One release host's archives built on the runner: the browser compiler, the C SDK and product archives, the browser bundle | Host, release `archives` job |

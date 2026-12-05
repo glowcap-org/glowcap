@@ -36,9 +36,9 @@ checkout, or symlink it onto the host `PATH` under a name other than
 
 ```sh
 bash .devcontainer/bin/enter.sh                          # tmux: glowcap-dev-main
-bash .devcontainer/bin/enter.sh --session review         # tmux: glowcap-dev-main-review
+bash .devcontainer/bin/enter.sh --session review         # tmux: glowcap-dev-main_review
 bash .devcontainer/bin/enter.sh tree1                    # tmux: glowcap-dev-tree1
-bash .devcontainer/bin/enter.sh tree1 --session review   # tmux: glowcap-dev-tree1-review
+bash .devcontainer/bin/enter.sh tree1 --session review   # tmux: glowcap-dev-tree1_review
 bash .devcontainer/bin/enter.sh tree1 --session review --rebuild
 
 ln -s "$(pwd)/.devcontainer/bin/enter.sh" ~/.local/bin/glowcap-dev-enter
@@ -52,7 +52,7 @@ keeps the tooling it was built with.
 
 `--session NAME` opens another tmux session on the same container. The default
 session is `glowcap-dev-<worktree>`, and a named one is
-`glowcap-dev-<worktree>-<name>`. Each session has its own shell, and all of a
+`glowcap-dev-<worktree>_<name>`. Each session has its own shell, and all of a
 worktree's sessions share its processes and filesystem. A name starts with a
 lowercase letter, ends with a lowercase letter or digit, uses lowercase
 letters, digits, and hyphens, and is at most 24 characters. Reusing a name
@@ -70,12 +70,12 @@ session, one column per worktree. With no arguments, every worktree Git
 registers becomes a column, and naming worktrees narrows the grid.
 `--rebuild`, `--no-cache`, `--session`, `--cc`, and `--no-cc` work as in
 `bin/enter.sh`, with sessions named `glowcap-dev-grid` or
-`glowcap-dev-grid-<name>`. Percentage splits need tmux 3.1 or newer.
+`glowcap-dev-grid_<name>`. Percentage splits need tmux 3.1 or newer.
 
 ```sh
 bash .devcontainer/bin/enter-grid.sh                  # tmux: glowcap-dev-grid
 bash .devcontainer/bin/enter-grid.sh main tree2       # only these columns
-bash .devcontainer/bin/enter-grid.sh --session review # tmux: glowcap-dev-grid-review
+bash .devcontainer/bin/enter-grid.sh --session review # tmux: glowcap-dev-grid_review
 ```
 
 Each worktree configures its column through the ignored
@@ -150,8 +150,8 @@ remove the file, and run the command again.
 
 Opening the checkout above creates `glowcap-dev-tree1`, though its branch is
 `failure-sweep`. Startup refuses a linked-worktree directory whose name does
-not match. Names start with a letter, use lowercase letters and digits, and
-are at most 12 characters. They are host-global Docker names, so two clones
+not match. Names start with a letter, use lowercase letters, digits, and
+hyphens, end with a letter or digit, and are at most 12 characters. They are host-global Docker names, so two clones
 can run together only when their worktree names differ, and startup refuses a
 duplicate container name.
 

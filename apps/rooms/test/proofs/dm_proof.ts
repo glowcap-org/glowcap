@@ -12,7 +12,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives and
 // the iroh sidecar (`cargo`), and a Playwright Chromium. Run:
-//   deno run --allow-all apps/rooms/test/web/dm_test.ts
+//   zig build rooms-web-dm
 
 import { chromium } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";

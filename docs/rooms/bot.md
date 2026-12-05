@@ -43,7 +43,7 @@ The access link is a secret, because whoever holds it holds the access. `issue` 
 
 Run `serve` again with a corrected link. The access `issue` made still exists, so revoke it with `session access list` and `revoke` when you give up on it.
 
-`serve` stays in the foreground and prints `ROOMS-BOT-SERVING claude` once the session has answered it. It starts at the newest activity, so lines written before the bot existed are never answered. It tells every room its session holds that this member is a bot, so each room's member list marks it **Bot**, and a room it joins later hears it within 15 seconds. The access needs only the right to post for that, and a member type you chose for a room yourself stays as you set it. Stop it with Ctrl-C. The next `serve` for the same directory needs only `--dir`, because the settings and the link are stored.
+`serve` stays in the foreground and prints `ROOMS-BOT-SERVING claude` once the session has answered it. It starts at the newest activity, so lines written before the bot existed are never answered. It tells every room its session holds that this member is a bot, so each room's member list marks it **Bot**, and a room it joins later hears it within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine/declare.rs LOOK seconds -->15 seconds<!-- /value -->. The access needs only the right to post for that, and a member type you chose for a room yourself stays as you set it. Stop it with Ctrl-C. The next `serve` for the same directory needs only `--dir`, because the settings and the link are stored.
 
 ## Talking to it
 
@@ -113,7 +113,7 @@ Ask “In ten minutes, review the notes in this conversation and summarize the o
 
 Codex supports timed text reminders. Its CLI does not offer the tool-free mode used for scheduled tasks.
 
-For a recurring check-in, give it an end, such as “Every hour, three times.” A repeating schedule uses a fixed interval of at least one minute. All occurrences must fit within 30 days.
+For a recurring check-in, give it an end, such as “Every hour, three times.” A repeating schedule uses a fixed interval of at least <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/reminders/schedule.rs MIN_REPEAT_SECONDS seconds -->60 seconds<!-- /value -->. All occurrences must fit within 30 days.
 
 Ask “What’s scheduled here?” to see this conversation’s reminders and tasks, or “Cancel the build reminder” to cancel one. Schedules survive a bot restart. The bot needs to be running with access to the original conversation to deliver. After downtime it skips missed intervals.
 

@@ -390,7 +390,7 @@ const onion_ffi_preamble =
     \\//
     \\// Internal: the FFI mirror of `libglowcap_net_transport_onion`'s C ABI.
     \\//
-    \\// Nothing here is public; `transport/onion.ts` is the ergonomic surface over
+    \\// Nothing here is public; `onion/mod.ts` is the ergonomic surface over
     \\// it. This loader opens *only* the onion archive, so importing that module
     \\// never pulls in the TCP, inproc, or iroh archives. The onion family is
     \\// symbol-disjoint from the core and shares the frame/context types by layout;
@@ -418,7 +418,7 @@ const relay_ffi_preamble =
     \\// The archive owns one provider package for keyed-relay and noise-relay;
     \\// profile policy remains in the driver.
     \\//
-    \\// Nothing here is public; `transport/relay.ts` is the ergonomic surface.
+    \\// Nothing here is public; `relay/relay.ts` is the ergonomic surface.
     \\
     \\import { lazySymbols, libPath } from "@glowcap/runtime/ffi";
     \\import { RELAY_ARCHIVE_FINGERPRINT } from "@glowcap/abi";

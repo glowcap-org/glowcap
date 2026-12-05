@@ -122,9 +122,9 @@ impl Reminder {
 	fn valid(&self) -> bool {
 		let count = self.repeat.map_or(1, |r| r.count);
 		let hex = |s: &str, n| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
-		self.repeat
-			.is_none_or(|r| (60..=HORIZON).contains(&r.every_seconds) && (2..=32).contains(&r.count))
-			&& (1..=count).contains(&self.occurrence)
+		self.repeat.is_none_or(|r| {
+			(schedule::MIN_REPEAT_SECONDS..=HORIZON).contains(&r.every_seconds) && (2..=32).contains(&r.count)
+		}) && (1..=count).contains(&self.occurrence)
 			&& self.delivered <= self.occurrence
 			&& self.admitted <= self.occurrence
 			&& self.skipped <= self.occurrence

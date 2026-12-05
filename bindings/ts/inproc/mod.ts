@@ -2,7 +2,7 @@
 // It is glowcap's in-process transport, a companion to the core `./mod.ts`
 // module.
 //
-// This is the socket-free sibling of `./tcp.ts`: two peers in one process wired
+// This is the socket-free sibling of `../tcp/mod.ts`: two peers in one process wired
 // by in-process pipes and no kernel transport. The C listener adds a wake
 // descriptor for reactor integration; no application bytes flow through it. It rides its
 // own archive (`libglowcap_net_transport_inproc`) and shares the frame/context
