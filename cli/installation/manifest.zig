@@ -66,17 +66,17 @@ pub fn digestFile(io: Io, dir: Io.Dir, path: []const u8) ![32]u8 {
     const stat = try file.stat(io);
     if (stat.kind != .file) return error.InvalidProductMember;
     var storage: digest_state.Storage = undefined;
-    digest_state.glowcap_install_digest_begin(&storage);
+    digest_state.cli_install_digest_begin(&storage);
     var buffer: [64 * 1024]u8 = undefined;
     var offset: u64 = 0;
     while (true) {
         const n = try file.readPositional(io, &.{&buffer}, offset);
         if (n == 0) break;
-        digest_state.glowcap_install_digest_update(&storage, &buffer, n);
+        digest_state.cli_install_digest_update(&storage, &buffer, n);
         offset += n;
     }
     var digest: [Sha256.digest_length]u8 = undefined;
-    digest_state.glowcap_install_digest_end(&storage, &digest);
+    digest_state.cli_install_digest_end(&storage, &digest);
     return digest;
 }
 

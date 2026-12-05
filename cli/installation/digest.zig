@@ -13,7 +13,7 @@ comptime {
 
 comptime {
     for (.{ "begin", "update", "end" }) |name| {
-        const symbol = "glowcap_install_digest_" ++ name;
+        const symbol = "cli_install_digest_" ++ name;
         if (@TypeOf(@field(@This(), symbol)) != @TypeOf(@field(digest_state, symbol)))
             @compileError(symbol ++ " must have the type digest_state.zig declares, which owns the signature");
     }
@@ -23,14 +23,14 @@ fn hasher(storage: *Storage) *Sha256 {
     return @ptrCast(storage);
 }
 
-export fn glowcap_install_digest_begin(storage: *Storage) void {
+export fn cli_install_digest_begin(storage: *Storage) void {
     hasher(storage).* = Sha256.init(.{});
 }
 
-export fn glowcap_install_digest_update(storage: *Storage, bytes: [*]const u8, len: usize) void {
+export fn cli_install_digest_update(storage: *Storage, bytes: [*]const u8, len: usize) void {
     hasher(storage).update(bytes[0..len]);
 }
 
-export fn glowcap_install_digest_end(storage: *Storage, out: *[32]u8) void {
+export fn cli_install_digest_end(storage: *Storage, out: *[32]u8) void {
     hasher(storage).final(out);
 }
