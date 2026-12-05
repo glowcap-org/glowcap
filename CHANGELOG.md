@@ -166,7 +166,7 @@ Releases before 0.1.7 are in the
 - In the Rooms menu of agent sessions, a session whose bot lost contact reads **Lost contact** instead of looking like one Rooms has not followed yet, and opens its record.
 - A Rooms message whose only content was a bot card for something that is gone says **This is no longer available.** instead of standing as an empty bubble.
 - A Rooms notice no longer starts over when a dialog opens or closes while it is up: it keeps its remaining time, and a pointer or focus holding it.
-- Pressing **Join** or **Retry joining** in a Rooms composer keeps the button in place, showing **Joining…**, until the room is joined, and typing can continue in the message field once it is, instead of the button vanishing and keyboard focus dropping to the page.
+- Pressing **Join** or **Retry joining** in a Rooms composer keeps the button in place, showing **Joining…**, until the room is joined. Typing then continues in the message field, where the button used to vanish and drop keyboard focus to the page.
 
 ## [0.1.9] - 2026-11-27
 
