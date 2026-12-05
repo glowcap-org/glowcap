@@ -26,3 +26,11 @@ pub fn messageOp(comptime kind: std.meta.Tag(model.Message)) []const u8 {
         .start_session => "op:start-session",
     };
 }
+
+/// The record labels the encoder, decoder, signer, and meter share beyond the
+/// message ops, so no half repeats a spelling.
+pub const deliver_only = "op:deliver-only";
+pub const sig_envelope = "desc:sig-envelope";
+pub const handoff_give = "desc:handoff-give";
+pub const ocapn_peer = "ocapn-peer";
+pub const user_record = "user-record";

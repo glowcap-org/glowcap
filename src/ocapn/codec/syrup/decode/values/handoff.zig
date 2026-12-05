@@ -5,6 +5,7 @@ const std = @import("std");
 const model = @import("model");
 
 const errors = @import("../../errors.zig");
+const ops = @import("../../ops.zig");
 const syntax = @import("../syntax.zig");
 const locators = @import("../locator.zig");
 
@@ -13,7 +14,7 @@ const Error = errors.Error;
 fn readBorrowedSignedHandoff(bytes: []const u8, cursor: *usize) Error!model.view.Handoff {
     const envelope_start = cursor.*;
     try syntax.readByte(bytes, cursor, '<');
-    try syntax.expectSymbol(bytes, cursor, "desc:sig-envelope");
+    try syntax.expectSymbol(bytes, cursor, ops.sig_envelope);
     return finishSignedHandoff(bytes, cursor, envelope_start);
 }
 
@@ -30,7 +31,7 @@ pub fn projectSignedHandoff(ctx: model.view.LazyHandoff.Ctx) model.view.ProjectE
 /// consumed. `envelope_start` lets a give borrow its whole signed byte span.
 fn finishSignedHandoff(bytes: []const u8, cursor: *usize, envelope_start: usize) Error!model.view.Handoff {
     try syntax.readByte(bytes, cursor, '<');
-    if (syntax.readKnownLabel(bytes, cursor, "desc:handoff-give"))
+    if (syntax.readKnownLabel(bytes, cursor, ops.handoff_give))
         return .{ .give = try finishSignedGive(bytes, cursor, envelope_start) };
 
     if (syntax.readKnownLabel(bytes, cursor, "desc:handoff-receive")) {
@@ -85,9 +86,9 @@ fn readBorrowedReceivePayload(bytes: []const u8, cursor: *usize) Error!model.vie
     // recurse as deep as the bytes nest.
     const envelope_start = cursor.*;
     try syntax.readByte(bytes, cursor, '<');
-    try syntax.expectSymbol(bytes, cursor, "desc:sig-envelope");
+    try syntax.expectSymbol(bytes, cursor, ops.sig_envelope);
     try syntax.readByte(bytes, cursor, '<');
-    if (!syntax.readKnownLabel(bytes, cursor, "desc:handoff-give")) return Error.MalformedFrame;
+    if (!syntax.readKnownLabel(bytes, cursor, ops.handoff_give)) return Error.MalformedFrame;
     const signed_give = try finishSignedGive(bytes, cursor, envelope_start);
     return .{
         .receiving_session = receiving_session,
@@ -104,10 +105,10 @@ fn readBorrowedReceivePayload(bytes: []const u8, cursor: *usize) Error!model.vie
 pub fn signedGivePayload(raw_signed: []const u8) Error![]const u8 {
     var cursor: usize = 0;
     try syntax.readByte(raw_signed, &cursor, '<');
-    try syntax.expectSymbol(raw_signed, &cursor, "desc:sig-envelope");
+    try syntax.expectSymbol(raw_signed, &cursor, ops.sig_envelope);
     const payload_start = cursor;
     try syntax.readByte(raw_signed, &cursor, '<');
-    try syntax.expectSymbol(raw_signed, &cursor, "desc:handoff-give");
+    try syntax.expectSymbol(raw_signed, &cursor, ops.handoff_give);
     _ = try readBorrowedGivePayload(raw_signed, &cursor);
     try syntax.readByte(raw_signed, &cursor, '>');
     const payload_end = cursor;

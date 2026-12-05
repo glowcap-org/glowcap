@@ -19,6 +19,7 @@ const render = @import("render.zig");
 const scalar = @import("scalar.zig");
 
 const errors = @import("errors.zig");
+const ops = @import("ops.zig");
 const WalkError = errors.WalkError;
 
 /// The bytes a value encodes to outside its children, its struct keys, and
@@ -47,7 +48,7 @@ pub inline fn shallowOf(comptime tag: anytype, payload: anytype) usize {
         .boolean => size(scalar.writeBool, .{payload.*}),
         .void => size(scalar.openRecord, .{"void"}) + 1,
         .@"error" => size(scalar.openRecord, .{"error"}) + size(scalar.writeText, .{ payload.message, '"' }) + 1,
-        .tagged => size(scalar.openRecord, .{"user-record"}) + size(scalar.writeText, .{ payload.tag, '\'' }) + "[]>".len,
+        .tagged => size(scalar.openRecord, .{ops.user_record}) + size(scalar.writeText, .{ payload.tag, '\'' }) + "[]>".len,
         // Two delimiters each; a struct's keys are `key`, between its values.
         .list, .set, .@"struct" => 2,
         // Lowered after the walk and sized by `mention` at encode.

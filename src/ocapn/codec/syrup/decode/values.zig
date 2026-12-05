@@ -10,6 +10,7 @@ const model = @import("model");
 const codec_order = @import("codec_order");
 
 const errors = @import("../errors.zig");
+const ops = @import("../ops.zig");
 const syntax = @import("syntax.zig");
 const locators = @import("locator.zig");
 const handoff = @import("values/handoff.zig");
@@ -193,7 +194,7 @@ fn readNeutralRecord(slab: ?*model.view.ValueSlab, bytes: []const u8, cursor: *u
             if (std.mem.eql(u8, tag, "desc:answer")) {
                 return .{ .reference = neutralReference(try finishReference(.desc_answer, bytes, cursor)) };
             }
-            if (std.mem.eql(u8, tag, "user-record")) {
+            if (std.mem.eql(u8, tag, ops.user_record)) {
                 const record_tag = try syntax.readSymbol(bytes, cursor);
                 const value = try readDelimited(slab, bytes, cursor, depth + 1, '[', ']', false);
                 try syntax.readByte(bytes, cursor, '>');
@@ -208,7 +209,7 @@ fn readNeutralRecord(slab: ?*model.view.ValueSlab, bytes: []const u8, cursor: *u
             try syntax.readByte(bytes, cursor, '>');
             return .{ .reference = .{ .sturdy = .fromBacking(.{ .bytes = fields.body }, projectSturdyRef) } };
         },
-        "desc:sig-envelope".len => if (std.mem.eql(u8, tag, "desc:sig-envelope")) {
+        ops.sig_envelope.len => if (std.mem.eql(u8, tag, ops.sig_envelope)) {
             _ = try sliceRecordFieldsNeutral(bytes, cursor, depth + 1);
             try syntax.readByte(bytes, cursor, '>');
             return .{ .handoff = .fromBacking(.{ .bytes = bytes[record_start..cursor.*] }, handoff.projectSignedHandoff) };

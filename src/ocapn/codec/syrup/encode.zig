@@ -117,7 +117,7 @@ fn writeMessage(
         .deliver => |*deliver| {
             const next = profile == .next;
             const only = next and deliver.answer == null and deliver.resolve_me_desc == null;
-            if (only) try openRecord(sink, "op:deliver-only") else try openRecord(sink, ops.messageOp(.deliver));
+            if (only) try openRecord(sink, ops.deliver_only) else try openRecord(sink, ops.messageOp(.deliver));
             try writeTargetReference(allocator, sink, &deliver.target);
             try writeDeliverArguments(allocator, sink, deliver.args);
             if (only) {
@@ -332,7 +332,7 @@ fn writeArgumentOutOfLine(allocator: std.mem.Allocator, sink: anytype, arg: anyt
             try sink.append('}');
         },
         .tagged => |tagged| {
-            try openRecord(sink, "user-record");
+            try openRecord(sink, ops.user_record);
             try writeSymbol(sink, tagged.tag);
             try writeArgumentList(allocator, sink, tagged.value);
             try endRecord(sink);
