@@ -88,8 +88,8 @@ help_output="$(cd / && "${scratch}/host/glowcap" --help)"
 [[ "${help_output}" == *"--session review"* ]]
 
 [[ "$(glowcap_devcontainer_tmux_session_name main)" == glowcap-dev-main ]]
-[[ "$(glowcap_devcontainer_tmux_session_name main review)" == glowcap-dev-main-review ]]
-[[ "$(glowcap_devcontainer_tmux_session_name tree1 investigation-2)" == glowcap-dev-tree1-investigation-2 ]]
+[[ "$(glowcap_devcontainer_tmux_session_name main review)" == glowcap-dev-main_review ]]
+[[ "$(glowcap_devcontainer_tmux_session_name tree1 investigation-2)" == glowcap-dev-tree1_investigation-2 ]]
 glowcap_devcontainer_validate_session_designator review
 glowcap_devcontainer_validate_session_designator investigation-2
 glowcap_devcontainer_validate_session_designator abcdefghijklmnopqrstuvwx
@@ -109,6 +109,8 @@ fi
 glowcap_devcontainer_validate_worktree_name strike-core
 glowcap_devcontainer_validate_worktree_name a-b-c
 [[ "$(glowcap_devcontainer_tmux_session_name strike-core)" == glowcap-dev-strike-core ]]
+[[ "$(glowcap_devcontainer_tmux_session_name tree1-review)" != "$(glowcap_devcontainer_tmux_session_name tree1 review)" ]]
+[[ "$(glowcap_devcontainer_tmux_session_name a b-c)" != "$(glowcap_devcontainer_tmux_session_name a-b c)" ]]
 for invalid_worktree in Strike strike_core strike.core -core strike- 1core abcdefghijklm; do
     if glowcap_devcontainer_validate_worktree_name "${invalid_worktree}" >/dev/null 2>&1; then
         echo "test/host-invariants: accepted invalid worktree name: ${invalid_worktree}" >&2
@@ -141,7 +143,7 @@ TERM_PROGRAM=iTerm.app glowcap_devcontainer_client_is_iterm2
 TERM_PROGRAM='' LC_TERMINAL=iTerm2 glowcap_devcontainer_client_is_iterm2
 grid_help_output="$(bash "${dir}/bin/enter-grid.sh" --help)"
 [[ "${grid_help_output}" == *"columns: every registered worktree"* ]]
-[[ "${grid_help_output}" == *"tmux: glowcap-dev-grid-review"* ]]
+[[ "${grid_help_output}" == *"tmux: glowcap-dev-grid_review"* ]]
 
 # The container half of the pane runtime sources the worktree's panes.sh in
 # an initialized interactive shell: top-level lines run in every pane, and the

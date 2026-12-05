@@ -69,15 +69,17 @@ glowcap_devcontainer_validate_session_designator() {
     fi
 }
 
-# The default preserves the container-shaped session name used by
-# existing launchers. An explicit designator creates another tmux session while
-# retaining the worktree container as the shared execution identity.
+# The default preserves the container-shaped session name used by existing
+# launchers. An explicit designator creates another tmux session while
+# retaining the worktree container as the shared execution identity; the
+# separator is an underscore because a worktree name may hold a hyphen, which
+# would let worktree tree1-review and tree1 with designator review collide.
 glowcap_devcontainer_tmux_session_name() {
     local worktree="$1" designator="${2:-}"
     glowcap_devcontainer_validate_worktree_name "${worktree}" "worktree name" || return
     if [[ -n "${designator}" ]]; then
         glowcap_devcontainer_validate_session_designator "${designator}" || return
-        printf 'glowcap-dev-%s-%s\n' "${worktree}" "${designator}"
+        printf 'glowcap-dev-%s_%s\n' "${worktree}" "${designator}"
     else
         printf 'glowcap-dev-%s\n' "${worktree}"
     fi
