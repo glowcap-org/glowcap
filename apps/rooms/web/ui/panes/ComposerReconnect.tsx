@@ -36,14 +36,15 @@ export interface StartedJoin {
 
 /** `started` as the composer now shows `room`, whose join is under way when
  * `joiningNow`: held until the join has been seen to run and end, and dropped
- * for another room. */
+ * once the room is `joined` or for another room. */
 export function followStartedJoin(
 	started: StartedJoin | null,
 	room: string | null,
 	joiningNow: boolean,
+	joined: boolean,
 ): StartedJoin | null {
 	if (started == null) return null;
-	if (started.room !== room) return null;
+	if (started.room !== room || joined) return null;
 	if (joiningNow) return started.seen ? started : { room: started.room, seen: true };
 	return started.seen ? null : started;
 }
@@ -72,10 +73,11 @@ export function useComposerReconnect(
 	const joiningNow = room != null && roomJoiningNow(room, dirs);
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
 	const startedHere = started != null && started.room === room?.key;
+	const joined = room?.membership === "joined";
 	useLayoutEffect(() => {
-		const next = followStartedJoin(started, room?.key ?? null, joiningNow);
+		const next = followStartedJoin(started, room?.key ?? null, joiningNow, joined);
 		if (next !== started) setStarted(next);
-	}, [started, room?.key, joiningNow]);
+	}, [started, room?.key, joiningNow, joined]);
 	if (
 		room == null || room.membership === "joined" || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
@@ -104,7 +106,9 @@ export function useComposerReconnect(
 	return (
 		<JoinPress
 			busy={recovering || joiningNow}
-			disabled={recovering || room.membership === "joining"}
+			// The request is taken before the room's membership changes, so a
+			// join pressed here holds the press until the room joins.
+			disabled={recovering || startedHere || room.membership === "joining"}
 			started={startedHere}
 			field={field}
 			onPress={recover}

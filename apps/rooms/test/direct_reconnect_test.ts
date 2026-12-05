@@ -181,11 +181,13 @@ Deno.test("a room's join pressed in the composer stays there, busy, until the jo
 	assert(joinPressShown(true, false, true), "a join pressed here keeps its press");
 	// The press is held until its join is seen to run and to end.
 	const pressed = { room: "#general", seen: false };
-	assertEquals(followStartedJoin(pressed, "#general", false), pressed);
-	const running = followStartedJoin(pressed, "#general", true);
+	assertEquals(followStartedJoin(pressed, "#general", false, false), pressed);
+	const running = followStartedJoin(pressed, "#general", true, false);
 	assertEquals(running, { room: "#general", seen: true });
-	assertEquals(followStartedJoin(running, "#general", false), null);
-	assertEquals(followStartedJoin(pressed, "#other", true), null, "another room's join was not pressed here");
+	assertEquals(followStartedJoin(running, "#general", false, false), null);
+	assertEquals(followStartedJoin(pressed, "#other", true, false), null, "another room's join was not pressed here");
+	// A room that joins before its join is seen under way leaves no press behind.
+	assertEquals(followStartedJoin(pressed, "#general", false, true), null, "a joined room drops the press");
 	const field = { current: null };
 	const html = renderToStaticMarkup(
 		h(JoinPress, {
