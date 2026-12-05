@@ -60,8 +60,8 @@ test "core host: opening dial: a concrete enliven finds its ticket beneath anoth
     _ = (try client.openPendingDial(concrete.ticket, 0)) orelse return error.MissingPendingDial;
     _ = (try client.openPendingDial(identity.ticket, 0)) orelse return error.MissingPendingDial;
     _ = try client.enlivenSelectOrDial(.{ .peer = locator, .swissnum = "third" });
-    try std.testing.expectEqual(@as(usize, 2), client.pending_enlivens.get(concrete.ticket).?.len());
-    try std.testing.expectEqual(@as(usize, 1), client.pending_enlivens.get(identity.ticket).?.len());
+    try std.testing.expectEqual(@as(usize, 2), client.pending_enlivens.get(concrete.ticket).?.waiters.len());
+    try std.testing.expectEqual(@as(usize, 1), client.pending_enlivens.get(identity.ticket).?.waiters.len());
     while (try client.nextAction()) |action| if (action == .dial) return error.UnexpectedDial;
 }
 
@@ -381,4 +381,81 @@ test "core host: opening an issued route encodes its hello without driving other
     defer hello.deinit();
     const queued = client.node.peekAction() orelse return error.MissingPendingDial;
     try std.testing.expectEqual(unrelated.pending, queued.dial.pending);
+}
+
+test "core host: opening dial: releasing waiters in arrival or reverse order keeps the rest in order" {
+    const orders = [_][3]usize{ .{ 0, 1, 3 }, .{ 3, 1, 0 } };
+    for (orders) |released| {
+        var client = fixtures.newHost(std.testing.allocator, 0x78);
+        defer client.deinit();
+        const ref = harness.tcpSturdyref(address, "a");
+        const first = try fixtures.stageDial(&client, ref);
+        var vows: [5]u64 = undefined;
+        vows[0] = first.vow;
+        for (vows[1..]) |*vow| vow.* = try client.enlivenSelectOrDial(ref);
+
+        for (released) |index| try client.vowRelease(vows[index]);
+        try std.testing.expectEqual(@as(usize, 2), client.pending_enliven_count);
+        try client.dialFailed(first.ticket, 0, .peer_unreachable, "gone");
+        for ([_]u64{ vows[2], vows[4] }) |expected| {
+            const action = (try client.nextAction()) orelse return error.MissingFailure;
+            try std.testing.expect(action == .failed);
+            try std.testing.expectEqual(expected, action.failed.vow_id);
+        }
+        try std.testing.expect((try client.nextAction()) == null);
+    }
+}
+
+test "core host: opening dial: releasing every waiter of a selected dial retires its group and indexes" {
+    const allocator = std.testing.allocator;
+    var client = fixtures.newHost(allocator, 0x79);
+    defer client.deinit();
+    var server = fixtures.newHost(allocator, 0x7a);
+    defer server.deinit();
+    var dials: std.ArrayList(harness.ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const ref = harness.tcpSturdyref(address, "one");
+    const accepted = try harness.publishAndOpenAccepted(&server, tcp, address, &.{});
+    const first = try fixtures.openDial(&client, tcp, ref);
+    var vows: [4]u64 = undefined;
+    vows[0] = first.vow;
+    for (vows[1..]) |*vow| vow.* = try client.enlivenSelectOrDial(ref);
+    const pair = harness.Pair{ .ah = &client, .a = first.session, .bh = &server, .b = accepted };
+    try harness.pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
+
+    // A full outbound queue keeps every waiter parked on the selected session.
+    const other_name: [1500]u8 = @splat('x');
+    _ = try client.fetch(first.session, &other_name);
+    const bytes = first.session.served.queuedOutboundBytes();
+    first.session.outbound_high_water_bytes = bytes;
+    first.session.served.port.peer.outbound_budget = bytes;
+    try std.testing.expect(try client.exporterDialed(first.ticket, 0, first.session));
+    try std.testing.expectEqual(@as(usize, 4), client.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 1), client.pending_enliven_sessions.count());
+
+    for ([_]usize{ 2, 0, 3 }) |index| try client.vowRelease(vows[index]);
+    try std.testing.expectEqual(@as(usize, 1), client.pending_enlivens.count());
+    try client.vowRelease(vows[1]);
+    try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 0), client.pending_enlivens.count());
+    try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_vows.count());
+    try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_sessions.count());
+    try std.testing.expect(first.session.flow.enliven == .idle);
+}
+
+test "core host: opening dial: parking and releasing a waiter again and again leaves no storage behind" {
+    var counting = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var client = fixtures.newHost(counting.allocator(), 0x7b);
+    defer client.deinit();
+    const ref = harness.tcpSturdyref(address, "a");
+    // This waiter stays, so the dial and its group live through every cycle.
+    _ = try fixtures.stageDial(&client, ref);
+    var live: usize = undefined;
+    for (0..64) |cycle| {
+        try client.vowRelease(try client.enlivenSelectOrDial(ref));
+        const held = counting.allocated_bytes - counting.freed_bytes;
+        if (cycle == 0) live = held else try std.testing.expectEqual(live, held);
+    }
+    try std.testing.expectEqual(@as(usize, 1), client.pending_enliven_count);
 }

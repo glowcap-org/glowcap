@@ -21,18 +21,23 @@ custody costs.
     allocating a GC carrier.
 
 - **Parked select-or-dial waiters**: `PendingEnlivenGroup`. One row per issued
-  dial ticket in `Host.pending_enlivens` holds the first waiter inline, later
-  waiters in one list, a cursor past the waiters already served, the selected
-  session, and a link to that session's next ticket. Admission reserves every
-  seat before the Node commits the dial.
+  dial ticket in `Host.pending_enlivens` holds an intrusive list of waiting
+  nodes in arrival order, the selected session, and a link to that session's
+  next ticket. Admission reserves every seat before the Node commits the dial.
+  - Each parked enliven costs one Host allocation, a `ParkedEnliven` node: the
+    waiter's row, its ticket, and the list link. Admission allocates it before
+    the commit point. Host owns it until the waiter is served, released, or
+    broken, and that path unlinks and frees it, so the list's memory follows
+    the live waiters. The group retires with its last node.
   - `pending_enliven_sessions` holds one head and tail ticket per session with
     adopted waiters, so an outbound drain wakes its own waiters without a
     Host-wide scan. The session's packed flow state carries the wake without a
     per-frame map probe or growth in the session shell. `parking.advance`
     serves the queue in adoption order until the outbound waterline refuses one.
-  - `Host.pending_enliven_vows` maps each public waiter's vow to its ticket
-    until the waiter reaches a session or retires, so releasing an unknown vow
-    costs one index probe. Owned observations carry their ticket inline.
+  - `Host.pending_enliven_vows` maps each public waiter's vow to its node
+    pointer until the waiter reaches a session or retires, so releasing an
+    unknown vow costs one index probe. An owned observation's `.dialing` state
+    holds its node pointer.
   - Both indexes are Host-wide and sparse, adding no session storage. The Host
     footprint test in `test/driver/core_host/admission_test.zig` pins their
     headers. When its last row leaves, an index keeps backing within
