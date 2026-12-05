@@ -511,6 +511,7 @@ fn a_closed_transcript_drops_its_controls_and_takes_no_change() {
 		.apply(Change::Progress(Progress::Closed(Ending::Lost)))
 		.unwrap();
 	assert_eq!(transcript.head().stop, None);
+	let closed = transcript.clone();
 	for change in [
 		Change::Title("again".into()),
 		Change::Progress(Progress::Working),
@@ -525,6 +526,10 @@ fn a_closed_transcript_drops_its_controls_and_takes_no_change() {
 	] {
 		assert_eq!(transcript.apply(change), Err(Refusal::Closed));
 	}
+	assert_eq!(
+		transcript, closed,
+		"a refused change leaves the closed transcript as it was"
+	);
 }
 
 #[test]
