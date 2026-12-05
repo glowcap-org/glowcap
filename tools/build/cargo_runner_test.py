@@ -5,7 +5,9 @@ runs the runner from a scratch working directory, as Cargo does from a crate
 root, and reads only its exit status and output.
 """
 
+import importlib.util
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,7 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RUNNER = Path(__file__).resolve().parent / "cargo_runner.py"
 
@@ -37,6 +40,27 @@ STAND_IN = textwrap.dedent("""\
         time.sleep(60)
     sys.exit(101 if "--fail" in arguments else 0)
 """)
+
+# Eight cases, each of which records its process id and then waits.
+HANGING = textwrap.dedent("""\
+    import os, signal, sys, time
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    arguments = sys.argv[1:]
+    if arguments == ["--list", "--format=terse"]:
+        for number in range(8):
+            print(f"case{number}: test")
+        sys.exit(0)
+    open(f"pid-{arguments[1]}", "w").write(str(os.getpid()))
+    time.sleep(60)
+""")
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 class CargoRunner(unittest.TestCase):
@@ -117,6 +141,82 @@ class CargoRunner(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("usage: cargo_runner.py", result.stderr)
                 self.assertFalse(os.path.exists(marker))
+
+
+class CargoRunnerCases(unittest.TestCase):
+    """`--each-case` leaves no case running once the runner stops."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.directory = Path(scratch.name)
+        self.executable = self.directory / "hanging"
+        self.executable.write_text(f"#!{sys.executable}\n{HANGING}")
+        self.executable.chmod(0o755)
+
+    def started(self) -> dict[str, int]:
+        """The process id each case that has begun recorded."""
+        found: dict[str, int] = {}
+        for record in self.directory.glob("pid-*"):
+            text = record.read_text()
+            if text:
+                found[record.name] = int(text)
+        return found
+
+    def wait_for_started(self, count: int) -> None:
+        deadline = time.monotonic() + 20
+        while len(self.started()) < count:
+            self.assertLess(time.monotonic(), deadline, "the cases never started")
+            time.sleep(0.05)
+
+    def assert_no_case_survives(self, pids: dict[str, int]) -> None:
+        deadline = time.monotonic() + 15
+        while any(alive(pid) for pid in pids.values()):
+            self.assertLess(time.monotonic(), deadline, f"a case outlived the runner: {pids}")
+            time.sleep(0.05)
+        time.sleep(0.5)
+        self.assertEqual(set(self.started()), set(pids), "a queued case started after the stop")
+
+    def test_a_signal_stops_every_running_case_and_starts_no_other(self):
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(signal=sig.name):
+                for record in self.directory.glob("pid-*"):
+                    record.unlink()
+                runner = subprocess.Popen(
+                    [sys.executable, str(RUNNER), "--each-case", "30s", str(self.executable)], cwd=self.directory
+                )
+                self.addCleanup(runner.kill)
+                self.wait_for_started(min(4, len(os.sched_getaffinity(0))))
+                pids = self.started()
+                runner.send_signal(sig)
+                self.assertEqual(runner.wait(timeout=20), 128 + sig)
+                self.assert_no_case_survives(pids)
+
+    def test_a_case_that_cannot_be_supervised_stops_the_others(self):
+        spec = importlib.util.spec_from_file_location("cargo_runner", RUNNER)
+        assert spec is not None and spec.loader is not None
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        real = subprocess.Popen
+        starts = []
+
+        def refuse_the_third(argv, *arguments, **options):
+            if "--exact" in argv:
+                starts.append(argv[-1])
+                if len(starts) == 3:
+                    raise OSError("refused")
+            return real(argv, *arguments, **options)
+
+        with mock.patch.object(subprocess, "Popen", refuse_the_third):
+            previous = os.getcwd()
+            os.chdir(self.directory)
+            try:
+                code = runner.run_each_case([sys.executable, str(runner.SUPERVISOR)], "30s", str(self.executable))
+            finally:
+                os.chdir(previous)
+        self.assertEqual(code, 1)
+        self.assert_no_case_survives(self.started())
+        self.assertLess(len(self.started()), 8)
 
 
 if __name__ == "__main__":

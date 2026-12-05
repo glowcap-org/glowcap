@@ -17,17 +17,23 @@ By default the executable runs once with the libtest arguments, and its output
 passes through, or with `--quiet-success` is replayed only on failure.
 `--each-case` lists the executable's tests and runs each as `--exact <case>`
 in its own process and deadline, four at a time, replaying output only on
-failure; it takes no libtest arguments.
+failure; it takes no libtest arguments. A case the runner cannot start or
+supervise, or an interrupt or termination of the runner, starts no further
+case and signals every running one, which its supervisor then stops, so no
+case outlives the runner.
 
 Exit status: the executable's, run-with-timeout's 124 when a deadline fires,
-1 when `--each-case` lists no tests, and 2 for a malformed argument list,
-before anything runs. Nothing is retried.
+1 when `--each-case` lists no tests or cannot supervise a case, 128 plus the
+signal after an interrupt or termination, and 2 for a malformed argument
+list, before anything runs. Nothing is retried.
 """
 
 import os
 import re
+import signal
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -79,15 +85,65 @@ def run_each_case(timer: list[str], deadline: str, binary: str) -> int:
 
     print(f"Running {len(cases)} process tests with a {deadline} deadline per case", flush=True)
 
-    def run(case: str) -> int:
-        result = subprocess.run([*timer, "--quiet-success", deadline, binary, "--exact", case])
-        if result.returncode:
-            print(f"{case} exited with status {result.returncode}", file=sys.stderr)
-        return result.returncode
+    stopping = threading.Event()
+    running: set[subprocess.Popen[bytes]] = set()
+    guard = threading.Lock()
+    interrupted: list[int] = []
+    unsupervised: list[str] = []
 
+    def stop(sig: int = signal.SIGTERM) -> None:
+        """Start no further case and pass `sig` to every running supervisor,
+        which relays it to its case and escalates to a kill."""
+        with guard:
+            stopping.set()
+            for supervisor in running:
+                try:
+                    supervisor.send_signal(sig)
+                except ProcessLookupError:
+                    pass  # tolerant: the supervisor already exited, its case with it
+
+    def run(case: str) -> int:
+        with guard:
+            if stopping.is_set():
+                return 0
+            try:
+                supervisor = subprocess.Popen([*timer, "--quiet-success", deadline, binary, "--exact", case])
+            except OSError as error:
+                unsupervised.append(f"{case}: {error}")
+                failed = True
+            else:
+                running.add(supervisor)
+                failed = False
+        if failed:
+            stop()
+            return 1
+        code = supervisor.wait()
+        with guard:
+            running.discard(supervisor)
+        if code and not stopping.is_set():
+            print(f"{case} exited with status {code}", file=sys.stderr)
+        return code
+
+    def interrupt(sig: int, _frame: object) -> None:
+        interrupted.append(sig)
+        stop(sig)
+
+    relayed = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    previous = {sig: signal.signal(sig, interrupt) for sig in relayed}
     cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
-    with ThreadPoolExecutor(max_workers=min(4, cpus)) as workers:
-        return next((code for code in workers.map(run, cases) if code), 0)
+    try:
+        with ThreadPoolExecutor(max_workers=min(4, cpus)) as workers:
+            codes = list(workers.map(run, cases))
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+    if interrupted:
+        return 128 + interrupted[0]
+    for failure in unsupervised:
+        print(f"cargo_runner.py: cannot supervise {failure}", file=sys.stderr)
+    if unsupervised:
+        return 1
+    return next((code for code in codes if code), 0)
 
 
 if __name__ == "__main__":
