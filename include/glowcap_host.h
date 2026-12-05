@@ -788,9 +788,9 @@ int32_t glowcap_host_session_enliven(GlowcapHostSession *session, const uint8_t 
    route exhaustion with glowcap_host_dial_failed breaks the waiting vows.
    If a concrete locator has a dialed session that is still handshaking,
    the Host can join a matching dial only if that dial opened the session.
-   Without such a dial or an open exporter, the call returns GLOWCAP_ERR_WOULD_BLOCK. A conflicting staged dial plan returns the same
-   code. Both refusals commit nothing and clear when the handshake or dial
-   ends. The host vow id lands in *out_vow and its outcome arrives as that
+   Without such a dial or an open exporter, the call returns GLOWCAP_ERR_WOULD_BLOCK. A conflicting staged dial plan or a
+   finishing open exporter returns the same code. Each refusal commits nothing
+   and clears when the handshake, dial, or finishing session ends. The host vow id lands in *out_vow and its outcome arrives as that
    vow's SETTLE or FAIL action. A staged dial surfaces as a
    GLOWCAP_HOST_ACTION_DIAL: borrow it with glowcap_host_pending_dial and
    answer it with glowcap_host_dialed / glowcap_host_dial_failed as for a

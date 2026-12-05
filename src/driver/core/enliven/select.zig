@@ -43,7 +43,7 @@ pub const Blocked = union(enum) {
     }
 
     /// The refusal a caller that does not wait receives. It commits nothing.
-    fn refusal(self: Blocked) error{ ConflictingDialPlan, HandshakeIncomplete } {
+    pub fn refusal(self: Blocked) error{ ConflictingDialPlan, HandshakeIncomplete } {
         return switch (self) {
             .dial => error.ConflictingDialPlan,
             .session => error.HandshakeIncomplete,

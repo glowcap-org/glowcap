@@ -44,6 +44,9 @@ test "blocking enliven joins an issued dial through a successful fetch and call"
             try std.testing.expectError(error.WaitTimedOut, runtime.enliven(sturdy));
             try std.testing.expect(first.result() == .pending);
             try std.testing.expectEqual(@as(usize, 1), runtime.core.pending_enliven_count);
+            // The timed-out wait leaves the shared dial and its open in place.
+            try std.testing.expectEqual(@as(usize, 1), runtime.pending_opens.items.len);
+            try std.testing.expectEqual(@as(usize, 1), runtime.core.node.pendingDialCount());
             runtime.opts.settle = settle;
         }
         var done = std.atomic.Value(bool).init(false);

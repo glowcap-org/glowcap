@@ -1,6 +1,7 @@
 //! Host-wide publication and select-or-dial capability enlivenment.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const model = @import("model");
 const engine = @import("engine");
 const driver_core = @import("driver_core");
@@ -8,6 +9,7 @@ const driver_core = @import("driver_core");
 const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
+const Blocker = driver_core.Host.EnlivenBlocker;
 
 /// Spawn `initial` once in the Host Vat and bind `name` as a Host-wide alias.
 /// Fetching the name lazily projects that actor onto the requesting Port.
@@ -30,10 +32,17 @@ pub fn unpublish(self: *HostRuntime, name: []const u8) !void {
     return self.core.unpublish(name);
 }
 
-/// Resolve the sturdyref's peer to its live session or dial it, then enliven
-/// under the same complete-peer check every enliven path shares.
-/// An issued dial is joined under `Options.settle`. A timeout detaches this
-/// wait while the shared dial and its other waiters remain live.
+/// Enliven `sturdy` through the core's select-or-dial decision: this Host's
+/// own publication, a live session to its peer, or a dial the Host stages and
+/// shares with every waiter for that peer. The whole call is bounded by
+/// `Options.settle`, including any connect and handshake it waits on.
+///
+/// A decision blocked by another plan's pending dial for the same peer, or by
+/// a session still handshaking or finishing, waits for exactly that blocker
+/// and decides again. Every other refusal returns at once with nothing
+/// committed. A timeout detaches this wait while a shared dial and its other
+/// waiters remain live.
+///
 /// `SessionAwaitingDispatch` means the selected session's accept owner must
 /// publish its roots and call `attendSession` before the caller retries.
 /// A session known to be unattended is refused before admitting the fetch.
@@ -42,12 +51,14 @@ pub fn enliven(self: *HostRuntime, sturdy: model.SturdyRef) !driver_core.Capabil
     self.enterDriver();
     defer self.leaveDriver();
     try self.refuseReentry();
-    try runtime.Internal.admitApplicationOperation(self);
-    try prepareEnlivenPeer(self, sturdy.peer);
-    const operation = try self.core.enlivenCapability(self.allocator, sturdy);
+    // Whether a provider serves the transport is a registry fact the
+    // decision does not read, so it refuses here with nothing committed.
+    _ = try self.core.transportProfile(sturdy.peer.transport);
+    const deadline = self.budgetDeadline(self.opts.settle);
+    const operation = try admitEnliven(self, sturdy, deadline);
     defer operation.deinit();
     var probe = EnlivenProbe{ .runtime = self, .operation = operation };
-    try runtime.Internal.pumpUntilProbe(self, &probe, self.budgetDeadline(self.opts.settle));
+    try runtime.Internal.pumpUntilProbe(self, &probe, deadline);
     return switch (operation.result()) {
         .ready => try operation.take(),
         .failed => |failed| failed.zig_dial_error orelse switch (failed.kind) {
@@ -60,38 +71,61 @@ pub fn enliven(self: *HostRuntime, sturdy: model.SturdyRef) !driver_core.Capabil
     };
 }
 
-fn prepareEnlivenPeer(self: *HostRuntime, peer: model.PeerLocator) !void {
-    const profile = try self.core.transportProfile(peer.transport);
-    if (profile.dial_shape == .route_bundle)
-        return driver_core.Error.UnknownTransport;
-    if (profile.designator_scheme == .key) {
-        const own_designator = self.core.node.publicKey().toDesignator();
-        if (std.mem.eql(u8, peer.designator, &own_designator)) return;
+/// Decide, wait out a blocker until `deadline`, and decide again, until the
+/// decision commits. No decision outlives the pump: its blocker is copied
+/// out and the decision released before the Host runs.
+fn admitEnliven(self: *HostRuntime, sturdy: model.SturdyRef, deadline: ?i64) !*driver_core.Host.Enliven {
+    var cleared: ?Blocker = null;
+    while (true) {
+        try runtime.Internal.admitApplicationOperation(self);
+        const blocker = blocked: {
+            var decision = try self.core.prepareEnlivenCapability(self.allocator, sturdy);
+            defer decision.deinit();
+            break :blocked decision.blocker() orelse {
+                if (decision.selectedSession()) |session| {
+                    // The accept owner starts dispatch after publishing its
+                    // local roots.
+                    if (unattendedWire(self, session.peer_handle)) return error.SessionAwaitingDispatch;
+                }
+                return decision.commit();
+            };
+        };
+        // A blocker clears only when the facts it names change, so the next
+        // decision cannot name it again.
+        if (cleared) |previous| {
+            const repeated = std.meta.eql(previous, blocker);
+            if (comptime builtin.optimize == .debug) std.debug.assert(!repeated);
+            if (repeated) return blocker.refusal();
+        }
+        var probe = BlockedProbe{ .runtime = self, .blocker = blocker };
+        try runtime.Internal.pumpUntilProbe(self, &probe, deadline);
+        cleared = blocker;
     }
-    const direct = try self.core.concreteEnlivenSession(peer);
-    if (direct) |session| if (session.sessionOpen())
-        return requireAttended(self, session.peer_handle);
-    // A cached exporter can retain a shell after its transport has closed.
-    // Only a live exporter or a pending dial can serve this call.
-    if (try self.core.node.existingConcreteRoute(peer)) |route| switch (route) {
-        .pending => return,
-        .open => |handle| if (self.core.sessionForPeer(handle)) |session| {
-            if (session.lifecyclePhase() == .active and session.sessionOpen())
-                return requireAttended(self, handle);
-        },
-    };
-    if (direct == null) _ = try self.connectLocator(peer, .inherit);
-}
-
-fn requireAttended(self: *const HostRuntime, peer: engine.PeerHandle) !void {
-    // The accept owner starts dispatch after publishing its local roots.
-    if (unattendedWire(self, peer)) return error.SessionAwaitingDispatch;
 }
 
 fn unattendedWire(self: *const HostRuntime, peer: engine.PeerHandle) bool {
     const wire = self.wires.get(peer) orelse return false;
     return !wire.closed and !wire.attended;
 }
+
+/// Waits until a decision's blocker clears. It owns no wire, so only the
+/// deadline or a runtime failure ends the wait early.
+const BlockedProbe = struct {
+    runtime: *HostRuntime,
+    blocker: Blocker,
+
+    pub fn done(self: *const BlockedProbe) bool {
+        return self.runtime.core.enlivenBlockerCleared(self.blocker);
+    }
+
+    pub fn peer(_: *const BlockedProbe) ?engine.PeerHandle {
+        return null;
+    }
+
+    pub fn resumeSkip(_: *BlockedProbe) ?*driver_core.HostSession {
+        return null;
+    }
+};
 
 const EnlivenProbe = struct {
     runtime: *HostRuntime,
