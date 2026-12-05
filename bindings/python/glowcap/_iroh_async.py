@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+from collections.abc import Callable
 
 from ._abi_value import _DEFAULT_CODEC
 from ._constants import ERR_CLOSED as _ERR_CLOSED
@@ -343,7 +344,7 @@ class _IrohTransport:
         # netlayer, so no callback still touches the endpoint when it is freed.
         # Each step runs even when an earlier one failed, and the first failure
         # is the one raised.
-        steps = [lambda: self._loop.unregister(self._conn), self._conn.close]
+        steps: list[Callable[[], object]] = [lambda: self._loop.unregister(self._conn), self._conn.close]
         if self._owns_loop:
             steps.append(self._loop.close)
             if self._owned_netlayer is not None:
