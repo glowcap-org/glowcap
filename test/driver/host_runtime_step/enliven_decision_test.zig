@@ -208,6 +208,36 @@ test "blocking enliven dials an id sturdyref" {
     try std.testing.expectEqual(@as(usize, 1), s.runtime.wires.count());
     try std.testing.expectEqual(@as(usize, 0), s.runtime.core.node.pendingDialCount());
     try std.testing.expectEqual(@as(usize, 0), s.runtime.core.pending_enliven_count);
+    try s.ping(.hintless(model.transport.noise_tcp, &key), capability);
+}
+
+test "blocking enliven resolves an id sturdyref naming this Host locally" {
+    const allocator = std.testing.allocator;
+    var opts = harness.opts;
+    opts.captp_version = .next;
+    opts.features = model.FeatureSet.full().forCaptpVersion(.next);
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    var runtime = try driver.HostRuntime.init(allocator, threaded.io(), .{ .symbols = &.{.noise_tcp} }, .ephemeral, opts);
+    defer runtime.deinit();
+    try runtime.publish("echo", Echo.Echo, .{});
+    const key = runtime.core.node.publicKey().toDesignator();
+    var direct: [1]model.HintEntry = undefined;
+    const route = try model.uri.writePeer(allocator, .{
+        .transport = model.transport.noise_tcp,
+        .designator = &key,
+        .hints = model.Hints.forDirectAddresses("127.0.0.1:1", &direct),
+    });
+    defer allocator.free(route);
+    const via = [_]model.HintEntry{.{ .name = model.transport.hint_via, .value = .{ .string = route } }};
+    const own: model.PeerLocator = .{ .transport = model.transport.id, .designator = &key, .hints = .{ .entries = &via } };
+
+    const capability = try runtime.enliven(.{ .peer = own, .swissnum = "echo" });
+    defer runtime.core.releaseCapability(capability, 1) catch unreachable;
+    try std.testing.expect(runtime.core.capabilities.resolve(capability).? == .local);
+    try std.testing.expectEqual(@as(usize, 0), runtime.wires.count());
+    try std.testing.expectEqual(@as(usize, 0), runtime.pending_opens.items.len);
+    try std.testing.expectEqual(@as(usize, 0), runtime.core.node.pendingDialCount());
 }
 
 test "blocking enliven refuses an id sturdyref without route vocabulary" {

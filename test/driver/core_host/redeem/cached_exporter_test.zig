@@ -35,7 +35,7 @@ test "core host: a finishing cached exporter blocks the enliven decision" {
     try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_count);
 }
 
-test "core host: selecting a cached exporter allocates only the plan it renders" {
+test "core host: a decision allocates nothing to select a live session and frees the plan it renders for a finishing exporter" {
     var counting = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     const allocator = counting.allocator();
     var client = fixtures.newHost(allocator, 0x78);
