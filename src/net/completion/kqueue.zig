@@ -442,11 +442,7 @@ pub const Backend = struct {
     }
 
     pub fn listenerAddress(_: *Backend, fd: Fd) !ListenerAddress {
-        const address = try socket_tcp.boundIp4(tcp_os, fd);
-        return .{
-            .bytes = address.bytes,
-            .port = address.port,
-        };
+        return socket_tcp.boundIp4(tcp_os, fd);
     }
 
     pub fn listenerPort(address: ListenerAddress) ?u16 {
