@@ -16,11 +16,12 @@ const scanned_trees = [_][]const u8{ "src", "cli", "apps", "examples", "tools", 
 /// The markers that open a justification comment.
 const markers = [_][]const u8{ "best-effort:", "tolerant:" };
 
-/// The TypeScript discard forms: a rejection handler with an empty body, and
-/// an empty `catch` block.
+/// The TypeScript discard forms: a rejection handler with an empty body, as
+/// `.catch` or as the second argument of `.then`, and an empty `catch` block.
 const ts_discard_forms = [_][]const u8{
     ".catch(() => " ++ "{})",
     "catch " ++ "{}",
+    ", () => " ++ "{})",
 };
 
 pub const Language = enum { zig, typescript };
@@ -555,6 +556,8 @@ test "discarded errors: the TypeScript forms fail with no marker and pass with o
     try expectFlagged("try { f(); } catch {}", .typescript, &.{1});
     try expectFlagged("p.catch(() => {}); // tolerant: the caller awaits the same promise.", .typescript, &.{});
     try expectFlagged("const s = `.catch(() => {})`;", .typescript, &.{});
+    try expectFlagged("promise.then(() => {}, () => {});", .typescript, &.{1});
+    try expectFlagged("promise.then(() => {}, () => {}); // tolerant: the owner holds this promise.", .typescript, &.{});
 }
 
 test "discarded errors: the bindings and site trees are scanned, and their product TypeScript is held to the marker" {
