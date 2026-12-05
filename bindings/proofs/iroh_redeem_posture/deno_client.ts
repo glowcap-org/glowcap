@@ -44,6 +44,21 @@ parseOptionalPortArg("deno-iroh-redeem-posture");
 const watchdog = setTimeout(() => fail("deno-iroh-redeem-posture", "timed out after 90s"), 90_000);
 Deno.unrefTimer(watchdog);
 
+// A serve loop ends normally when its connection closes; one that fails ends
+// the proof at once with that failure as the cause. Each wait the proof makes
+// on a served session races these rejections. Once the verdict is in, teardown
+// closes the sessions and their loops may end however they like.
+let verdictIn = false;
+function servingFailure(side: string, serving: Promise<void>): Promise<never> {
+	return new Promise<never>((_, reject) => {
+		serving.then(() => {}, (cause: unknown) => {
+			if (!verdictIn) {
+				reject(new Error(`deno-iroh-redeem-posture FAILED: the ${side} serve loop failed`, { cause }));
+			}
+		});
+	});
+}
+
 // ── Exporter: a Host-published greeter on its own local-discovery endpoint ─────
 const exporter = await listen({ reachability: Reachability.LocalDiscovery });
 exporter.host.publish("greeter", (verb, args) => {
@@ -62,8 +77,8 @@ const gifterRuntime = await Runtime.open({
 	adoptHost: gifter.host,
 });
 const toExporter = await gifterRuntime.connect(locator(exporterId));
-toExporter.serve().catch(() => {});
-const greeterRef = await toExporter.fetch("greeter");
+const exporterFailure = servingFailure("exporter-side", toExporter.serve());
+const greeterRef = await Promise.race([toExporter.fetch("greeter"), exporterFailure]);
 // Record the exporter's location by node id alone: no direct-addresses. This
 // is what forces the recipient down the configured-posture redeem path instead
 // of a Direct dial.
@@ -87,9 +102,9 @@ const recipientRuntime = await Runtime.open({
 	providers: [provider({ reachability: Reachability.LocalDiscovery })],
 });
 const recipient = await recipientRuntime.connect(locator(gifterId));
-recipient.serve().catch(() => {});
-const introducer = await recipient.fetch("introducer");
-const granted = await recipient.send(introducer, "get-greeter", []);
+const recipientFailure = servingFailure("recipient-side", recipient.serve());
+const introducer = await Promise.race([recipient.fetch("introducer"), recipientFailure]);
+const granted = await Promise.race([recipient.send(introducer, "get-greeter", []), recipientFailure, exporterFailure]);
 if (!(granted instanceof Ref)) {
 	fail(
 		"deno-iroh-redeem-posture",
@@ -101,7 +116,7 @@ console.log(
 		"configured LocalDiscovery posture, got the greeter as an ordinary ref",
 );
 
-const reply = await recipient.send(granted, "greet", [NAME]);
+const reply = await Promise.race([recipient.send(granted, "greet", [NAME]), recipientFailure, exporterFailure]);
 if (typeof reply !== "string" || !reply.includes(NAME)) {
 	fail(
 		"deno-iroh-redeem-posture",
@@ -114,6 +129,8 @@ console.log(
 	"deno-iroh-redeem-posture OK: a hint-less iroh give was redeemed by id through " +
 		"the recipient's configured LocalDiscovery posture (default Discovery would need the network)",
 );
+
+verdictIn = true;
 
 // Teardown: dialing connections first (the recipient's close also tears down
 // the node-dialed exporter connection its redeem opened), then the servers,

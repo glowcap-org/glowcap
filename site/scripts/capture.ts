@@ -73,6 +73,7 @@ export async function settle(page: Page, theme: "dark" | "light" = "dark"): Prom
 		Promise.all(
 			document.getAnimations()
 				.filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+				// tolerant: a cancelled animation rejects `finished`, and cancelled is finished for a capture.
 				.map((animation) => animation.finished.catch(() => {})),
 		)
 	);

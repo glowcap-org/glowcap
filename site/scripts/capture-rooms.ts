@@ -192,8 +192,14 @@ const web = spawnWeb({
 let printed = "";
 for (const stream of [web.stdout, web.stderr]) {
 	(async () => {
-		for await (const chunk of stream.pipeThrough(new TextDecoderStream())) printed += chunk;
-	})().catch(() => {});
+		try {
+			for await (const chunk of stream.pipeThrough(new TextDecoderStream())) printed += chunk;
+		} catch (error) {
+			printed += `\ncapture-rooms: reading the web peer's output failed: ${
+				error instanceof Error ? error.message : String(error)
+			}\n`;
+		}
+	})();
 }
 await awaitLocator(http, "the web peer");
 const roomPort = await roomPortOf(http);
