@@ -200,3 +200,90 @@ async fn a_finished_run_leaves_the_backlog_for_the_close() {
 	assert!(feed.feeding(), "the feed sent a change after the run ended");
 	assert!(feed.next().is_some());
 }
+
+/// A feed whose transcript a stand-in session under `root` hosts, with the
+/// stand-in and its directory. The next call that reads `faults` fails.
+#[cfg(feature = "test-support")]
+async fn hosted_feed(root: &Scratch, faults: &str) -> (Feed, crate::bot::rooms::files::Files, std::path::PathBuf) {
+	use crate::bot::rooms::files::Files;
+	let feed = feeding(root);
+	let session = root.join("session");
+	std::fs::create_dir_all(&session).unwrap();
+	std::fs::write(session.join("hosting"), "").unwrap();
+	let files = Files::open(&session);
+	drop(feed.inner.borrow_mut().record.take());
+	let share = crate::bot::rooms::Share {
+		detail: rooms_application::live::Detail::Full,
+		controls: Controls::none(),
+	};
+	let hosted = files
+		.host(feed.inner.borrow().record.transcript(), &share)
+		.await
+		.unwrap();
+	assert!(feed.feeds(hosted.handle));
+	std::fs::write(session.join(faults), "unreachable\n").unwrap();
+	(feed, files, session)
+}
+
+/// The transcript the stand-in at `session` holds as its first object.
+#[cfg(feature = "test-support")]
+fn turns_transcript(session: &std::path::Path) -> Transcript {
+	serde_json::from_slice(&std::fs::read(session.join("hosted-1.json")).unwrap()).unwrap()
+}
+
+/// A subagent the run handed a task to, whose transcript the close cannot
+/// open, ends the turn's lost: no entry links it and no change reaches it.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_subagent_that_cannot_open_in_the_close_ends_the_turn_lost() {
+	use crate::bot::harness::{Act, Tool};
+	let root = Scratch::create("bot-feed-close-open-fails");
+	let (feed, files, session) = hosted_feed(&root, "open-under-faults").await;
+	let task = Tool::Agent {
+		name: Some("scout".into()),
+		summary: Some("Find the loop".into()),
+		task: "Find the retry loop.".into(),
+		steps_named: true,
+	};
+	feed.step(Step::of(Act::Begin {
+		key: "a".into(),
+		tool: task,
+	}));
+	feed.step(Step::of(Act::Prose("peeking".into())).within(Some("a")));
+	feed.pump(&files, async {}).await;
+	feed.close(&files).await;
+	let transcript = turns_transcript(&session);
+	assert_eq!(transcript.head().progress, Progress::Closed(Ending::Lost));
+	assert!(
+		transcript
+			.entries()
+			.iter()
+			.all(|entry| entry.label.as_str() != "subagent"),
+		"no entry links a subagent that never opened"
+	);
+	let calls = std::fs::read_to_string(session.join("calls.jsonl")).unwrap();
+	let changed: Vec<u64> = calls
+		.lines()
+		.map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+		.filter(|call| call["call"] == "change")
+		.map(|call| call["base"].as_u64().unwrap())
+		.collect();
+	assert_eq!(changed, [1], "only the turn's close as lost changes anything");
+}
+
+/// A step the run left pending that the session refuses in the close ends
+/// the turn's transcript lost.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_step_that_fails_in_the_close_ends_the_turn_lost() {
+	use crate::bot::harness::Act;
+	let root = Scratch::create("bot-feed-close-change-fails");
+	let (feed, files, session) = hosted_feed(&root, "change-faults").await;
+	feed.step(Step::of(Act::Prose("the answer".into())));
+	feed.pump(&files, async {}).await;
+	feed.close(&files).await;
+	assert_eq!(
+		turns_transcript(&session).head().progress,
+		Progress::Closed(Ending::Lost)
+	);
+}
