@@ -1,6 +1,6 @@
 //! The SHA-256 of a product file, behind three functions that pass only bytes. The build
-//! compiles this object in ReleaseSafe whatever the CLI's mode, because `std.crypto` inside a
-//! Debug CLI hashes a product at a tenth of that rate.
+//! compiles this object in ReleaseSafe whatever the CLI's mode, because `std.crypto` in a
+//! Debug CLI is far slower and verifying a product is most of an install.
 const std = @import("std");
 const Sha256 = std.crypto.hash.sha2.Sha256;
 const digest_state = @import("digest_state.zig");

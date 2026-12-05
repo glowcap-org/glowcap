@@ -3,7 +3,7 @@
 
 const std = @import("std");
 
-/// Link the SHA-256 update step into `consumer`, built ReleaseSafe whatever the
+/// Link the SHA-256 hash into `consumer`, built ReleaseSafe whatever the
 /// consumer's own mode. A module's mode does not reach `std`, so only an object
 /// of its own compiles `std.crypto` optimized. It reads untrusted product bytes,
 /// so keeping the safety checks costs nothing against Debug.
