@@ -305,6 +305,22 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	pub fn public_name_taken(&self, name: &str) -> bool {
 		self.public.contains_key(&state::folded(name))
 	}
+	/// Whether listing a room as `name` meets another room this server answers
+	/// for: a live listed room, a managed room's recorded name, or a durable
+	/// room link. `own` is a managed room's recovery key, whose own name and
+	/// live room never collide with it.
+	pub fn listed_name_taken(&self, name: &str, own: Option<&str>, authority: &super::links::Authority) -> bool {
+		let own_key = own.map(RoomKey::managed);
+		let live = self
+			.public
+			.get(&state::folded(name))
+			.is_some_and(|key| Some(key) != own_key.as_ref());
+		let recorded = authority
+			.managed_room_id_for_name(name)
+			.is_some_and(|id| own.is_none_or(|own| state::folded(id) != state::folded(own)));
+		let durable = authority.room_link_active(name) && authority.managed_room(name).is_none();
+		live || recorded || durable
+	}
 	/// A fresh registration id for a public-room generation, drawn by the
 	/// adapter. The policy checks it names nothing live.
 	pub fn entry_id_known(&self, id: &Id) -> bool {

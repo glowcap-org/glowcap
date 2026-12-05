@@ -465,18 +465,12 @@ fn set_policy(seat: Seat, id: String, name: String, policy: RoomPolicy, generati
 			if state.authority.managed_room(&held_id).is_none() {
 				return Err("this manager has no room access policy".into());
 			}
-			let claimed = state.authority.managed_room_id_for_name(&held_name);
-			let own_name = state
-				.rooms
-				.room_name(&rooms_application::server::rooms::RoomKey::managed(&held_id))
-				.is_some_and(|current| current.to_lowercase() == held_name.to_lowercase());
 			if policy.is_listed()
-				&& (claimed.is_some_and(|claimed| claimed.to_lowercase() != held_id.to_lowercase())
-					|| (state.authority.room_link_active(&held_name)
-						&& state.authority.managed_room(&held_name).is_none())
+				&& (state
+					.rooms
+					.listed_name_taken(&held_name, Some(&held_id), &state.authority)
 					|| state.irc.holds_name(&held_name)
-					|| state.foreign.holds_name(&held_name)
-					|| (!own_name && state.rooms.public_name_taken(&held_name)))
+					|| state.foreign.holds_name(&held_name))
 			{
 				return Err(FailureCode::RoomExists.line(format_args!("room \"{held_name}\" already exists")));
 			}
