@@ -12,7 +12,8 @@ Run every gate from the repository root through the front, as in
 worktree's devcontainer, applies the per-test deadline,
 and holds one build lease per worktree. When a contender exits 75, inspect the
 owner it names before changing code. Set `GLOWCAP_BUILD_LEASE_TIMEOUT` only
-when waiting is the work.
+when waiting is the work. Exit 74: cache volume under its floor
+([notes](../../.devcontainer/README.md#persistent-paths)).
 
 The aggregate gates and what each covers are listed under [Everyday steps and
 checks](../../docs/build-steps.md#everyday-steps-and-checks). Choose evidence

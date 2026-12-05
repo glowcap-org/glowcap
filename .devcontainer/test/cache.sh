@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Black-box .devcontainer/bin/cache.sh for `zig build infrastructure-check`.
+#
+# This test takes no arguments or configuration. Every cache is a directory
+# made under mktemp -d, so no real volume is read or removed. It emits only
+# failures and removes its processes and files on exit.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cache_script="${repo_root}/.devcontainer/bin/cache.sh"
+unset GLOWCAP_CACHE_DIR ZIG_LOCAL_CACHE_DIR GLOWCAP_BUILD_LEASE_FILE GLOWCAP_BUILD_LEASE_TIMEOUT
+
+scratch="$(mktemp -d)"
+scratch="$(cd "${scratch}" && pwd -P)"
+holder_pid=""
+cleanup() {
+    if [[ -n "${holder_pid}" ]]; then
+        kill "${holder_pid}" 2>/dev/null || true
+        wait "${holder_pid}" 2>/dev/null || true
+    fi
+    rm -rf -- "${scratch}"
+}
+trap cleanup EXIT
+
+fail() {
+    echo "test/cache: $*" >&2
+    exit 1
+}
+
+kib_file() {
+    head -c "$(($2 * 1024))" /dev/zero >"$1"
+}
+
+cache="${scratch}/glowcap-dev-tree1-zig-work"
+other="${scratch}/glowcap-dev-tree2-zig-work"
+lease="${scratch}/build.lock"
+for root in "${cache}" "${other}"; do
+    mkdir -p "${root}/zig-local/o" "${root}/zig-pkg" "${root}/cargo/aaaa/release/incremental/crate" \
+        "${root}/cargo/aaaa/debug/incremental/crate" "${root}/cargo/bbbb/release/deps"
+    kib_file "${root}/zig-local/o/object" 900
+    kib_file "${root}/zig-pkg/package" 50
+    kib_file "${root}/cargo/aaaa/release/incremental/crate/state" 400
+    kib_file "${root}/cargo/aaaa/debug/incremental/crate/state" 200
+    kib_file "${root}/cargo/bbbb/release/deps/lib" 100
+done
+
+run() {
+    GLOWCAP_CACHE_DIR="${cache}" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" "$@"
+}
+
+# size: the total and the three largest parts, largest first.
+output="$(run size)"
+parts="$(printf '%s\n' "${output}" | grep -c '^part ')"
+[[ ${parts} -eq 3 ]] || fail "size listed ${parts} parts, want 3: ${output}"
+printf '%s\n' "${output}" | grep -q "^total " || fail "size printed no total: ${output}"
+first="$(printf '%s\n' "${output}" | grep '^part ' | head -n 1)"
+[[ ${first} == *"${cache}/zig-local" ]] || fail "largest part is not zig-local: ${first}"
+if printf '%s\n' "${output}" | grep -q "${cache}/zig-pkg"; then
+    fail "size listed a fourth part: ${output}"
+fi
+
+# Usage and a missing volume are refused before any effect.
+status=0
+bash "${cache_script}" >/dev/null 2>&1 || status=$?
+[[ ${status} -eq 2 ]] || fail "no verb exited ${status}, want 2"
+status=0
+bash "${cache_script}" burn >/dev/null 2>&1 || status=$?
+[[ ${status} -eq 2 ]] || fail "unknown verb exited ${status}, want 2"
+status=0
+GLOWCAP_CACHE_DIR="${scratch}/missing" bash "${cache_script}" size >/dev/null 2>&1 || status=$?
+[[ ${status} -eq 1 ]] || fail "size of a missing volume exited ${status}, want 1"
+
+# prune refuses while a build holds the lease, and removes nothing.
+python3 - "${lease}" <<'PY' &
+import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+os.write(fd, b"held\n")
+time.sleep(60)
+PY
+holder_pid=$!
+for _ in {1..200}; do
+    [[ -s ${lease} ]] && break
+    sleep 0.01
+done
+[[ -s ${lease} ]] || fail "the lease holder never started"
+status=0
+refusal="$(run prune 2>&1)" || status=$?
+[[ ${status} -eq 75 ]] || fail "prune under a held lease exited ${status}, want 75: ${refusal}"
+[[ ${refusal} == *"a build holds the lease"* ]] || fail "prune refusal does not name the lease: ${refusal}"
+[[ -e ${cache}/zig-local/o/object && -e ${cache}/cargo/aaaa/release/incremental/crate/state ]] ||
+    fail "prune removed files while the lease was held"
+kill "${holder_pid}"
+wait "${holder_pid}" 2>/dev/null || true
+holder_pid=""
+
+# prune removes exactly zig-local and the Cargo incremental directories.
+output="$(run prune)"
+for gone in "${cache}/zig-local" "${cache}/cargo/aaaa/release/incremental" "${cache}/cargo/aaaa/debug/incremental"; do
+    [[ ! -e ${gone} ]] || fail "prune left ${gone}"
+    [[ ${output} == *"${gone}"* ]] || fail "prune did not report ${gone}: ${output}"
+done
+for kept in "${cache}/zig-pkg/package" "${cache}/cargo/bbbb/release/deps/lib" "${cache}/cargo/aaaa/release"; do
+    [[ -e ${kept} ]] || fail "prune removed ${kept}"
+done
+[[ ${output} =~ freed\ [0-9.]+\ MiB ]] || fail "prune reported the wrong total: ${output}"
+
+# Another worktree's volume is not touched.
+[[ -e ${other}/zig-local/o/object && -e ${other}/cargo/aaaa/release/incremental/crate/state ]] ||
+    fail "prune reached another worktree's volume"
+
+# A second prune finds nothing and succeeds.
+output="$(run prune)"
+[[ ${output} == *"freed 0 KiB"* ]] || fail "a second prune freed something: ${output}"
+
+# A relative cache root is refused.
+status=0
+GLOWCAP_CACHE_DIR="relative/cache" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" prune >/dev/null 2>&1 || status=$?
+[[ ${status} -eq 2 ]] || fail "prune of a relative root exited ${status}, want 2"

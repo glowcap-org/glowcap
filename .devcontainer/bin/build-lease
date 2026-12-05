@@ -5,6 +5,13 @@ Arguments are the command to execute. GLOWCAP_BUILD_LEASE_FILE selects the
 lock file and GLOWCAP_BUILD_LEASE_TIMEOUT selects how many seconds contention
 may wait. The default is to report the owner immediately and exit 75.
 
+Before taking the lease it reads the free space of the worktree's cache volume
+(GLOWCAP_CACHE_DIR, else the parent of ZIG_LOCAL_CACHE_DIR; no check outside a
+devcontainer). Under FREE_FLOOR_BYTES it exits 74 and names the prune command,
+so a full disk never reads as a busy lease. GLOWCAP_CACHE_FREE_BYTES replaces
+the reading, for tests. Exit codes of its own: 2 unusable lease file or
+timeout, 74 cache volume under its floor, 75 another build owns the lease.
+
 This process holds the lock for exactly as long as the command runs as its
 child. The lock descriptor is not inheritable, so nothing the build spawns
 can keep the lease alive after the build is gone: a bench server or client
@@ -27,6 +34,11 @@ from typing import NoReturn
 
 
 NAME = "glowcap-build-lease"
+# Free space the cache volume must keep before a build starts.
+FREE_FLOOR_BYTES = 20 * 1024**3
+PRUNE_COMMAND = (
+    ".agents/skills/work/bin/glowcap-dev bash .devcontainer/bin/cache.sh prune"
+)
 
 
 def fail(message: str, status: int) -> NoReturn:
@@ -50,6 +62,37 @@ def parse_timeout(raw: str) -> float:
             2,
         )
     return timeout
+
+
+def cache_dir() -> str | None:
+    explicit = os.environ.get("GLOWCAP_CACHE_DIR")
+    if explicit:
+        return explicit
+    local = os.environ.get("ZIG_LOCAL_CACHE_DIR")
+    return os.path.dirname(local.rstrip("/")) if local else None
+
+
+def check_free_space() -> None:
+    """Refuse to start a build on a cache volume with too little room."""
+    directory = cache_dir()
+    fake = os.environ.get("GLOWCAP_CACHE_FREE_BYTES")
+    if directory is None or (fake is None and not os.path.isdir(directory)):
+        return
+    try:
+        if fake is not None:
+            free = int(fake)
+        else:
+            stat = os.statvfs(directory)
+            free = stat.f_bavail * stat.f_frsize
+    except (OSError, ValueError) as error:
+        fail(f"cannot read free space of {directory}: {error}", 2)
+    if free < FREE_FLOOR_BYTES:
+        fail(
+            f"only {free / 1024**3:.1f} GiB free on {directory} (floor "
+            f"{FREE_FLOOR_BYTES // 1024**3} GiB); free space with "
+            f"`{PRUNE_COMMAND}`, then retry",
+            74,
+        )
 
 
 def try_lock(fd: int) -> bool:
@@ -136,6 +179,7 @@ def main(argv: list[str]) -> int:
     )
     raw_timeout = os.environ.get("GLOWCAP_BUILD_LEASE_TIMEOUT", "0")
     timeout = parse_timeout(raw_timeout)
+    check_free_space()
     parent = os.path.dirname(os.path.abspath(lease_file))
     try:
         os.makedirs(parent, exist_ok=True)

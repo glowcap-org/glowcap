@@ -522,3 +522,38 @@ else
 fi
 [[ ${lease_status} -eq 126 ]]
 grep -F "command is not executable" "${lease_output}" >/dev/null
+
+# A cache volume under its floor refuses before the lease, with its own status
+# and the prune command, and never reads as a busy lease. A reading above the
+# floor starts the build.
+cache_dir="${scratch}/cache-volume"
+mkdir "${cache_dir}"
+lease_status=0
+if GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+    GLOWCAP_CACHE_FREE_BYTES=$((3 * 1024 * 1024 * 1024)) \
+    "${lease_runner}" true >"${lease_output}" 2>&1; then
+    echo "test/build-front: build lease started on a cache volume under its floor" >&2
+    exit 1
+else
+    lease_status=$?
+fi
+[[ ${lease_status} -eq 74 ]]
+grep -F "only 3.0 GiB free on ${cache_dir} (floor 20 GiB)" "${lease_output}" >/dev/null
+grep -F "glowcap-dev bash .devcontainer/bin/cache.sh prune" "${lease_output}" >/dev/null
+if grep -F "another build owns" "${lease_output}" >/dev/null; then
+    echo "test/build-front: a full cache volume read as a busy lease" >&2
+    exit 1
+fi
+GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+    GLOWCAP_CACHE_FREE_BYTES=$((21 * 1024 * 1024 * 1024)) "${lease_runner}" true
+
+# A lease file that cannot be opened reports its own error, not a busy lease.
+lease_status=0
+if GLOWCAP_BUILD_LEASE_FILE="${lease_noexec}/build.lock" "${lease_runner}" true >"${lease_output}" 2>&1; then
+    echo "test/build-front: build lease accepted an unusable lease file" >&2
+    exit 1
+else
+    lease_status=$?
+fi
+[[ ${lease_status} -eq 2 ]]
+grep -F "cannot acquire" "${lease_output}" >/dev/null
