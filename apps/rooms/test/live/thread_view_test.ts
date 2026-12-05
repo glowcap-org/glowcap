@@ -517,3 +517,9 @@ Deno.test("a thread lists a member who asked in two spellings once, as first hea
 	assertEquals(respelled === THREAD_OPEN_WATCHES, false, "the sample holds the line the test respells");
 	assertEquals(parseThread(respelled)?.turns[0]?.askers, ["ann"]);
 });
+
+Deno.test('a bare "lines" word is refused, as Rust refuses it', () => {
+	const bare = THREAD_OPEN_WATCHES.replace('"asked":"schedule"', '"asked":"lines"');
+	assertEquals(bare === THREAD_OPEN_WATCHES, false, "the sample holds the word the test replaces");
+	assertEquals(parseThread(bare), null);
+});

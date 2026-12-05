@@ -49,9 +49,10 @@ const CommandSchema = z.strictObject({
 });
 
 /** Where the ask that began a turn came from: a word, or the lines in the
- * conversation that asked it, in the order they were said. */
+ * conversation that asked it, in the order they were said. `lines` names the
+ * tagged form and is never a bare word, as Rust's `Asked::Lines` decodes. */
 const AskedSchema = z.union([
-	z.enum(THREAD_ASKED_WORDS),
+	z.enum(THREAD_ASKED_WORDS).check(z.refine((word) => word !== "lines")),
 	z.strictObject({
 		lines: z.strictObject({ lines: z.array(LineRefSchema).check(z.maxLength(THREAD_MAX_LINES)) }),
 	}),
