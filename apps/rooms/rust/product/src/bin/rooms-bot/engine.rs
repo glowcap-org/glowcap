@@ -29,7 +29,7 @@ mod operator;
 mod private;
 mod reaching;
 mod read;
-mod reopen;
+pub(in crate::bot) mod reopen;
 mod settle_old;
 mod shown_threads;
 mod steer;

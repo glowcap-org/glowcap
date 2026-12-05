@@ -136,14 +136,21 @@ impl Threads {
 				break;
 			};
 			if let Some(parked) = self.parked.remove(&oldest) {
-				self.closing.push(Closing {
-					stem: oldest,
-					conversation: parked.conversation,
-					ended: parked.live.ended.clone(),
-					task: parked.live.release(),
-				});
+				self.let_go(oldest, parked.conversation, parked.live);
 			}
 		}
+	}
+
+	/// Let go of `live`, the process of `stem`: it closes on its own, and
+	/// the stem reads closing until it has. Every process the bot lets go of
+	/// without waiting for it comes here.
+	fn let_go(&mut self, stem: String, conversation: ConversationId, live: Live) {
+		self.closing.push(Closing {
+			stem,
+			conversation,
+			ended: live.ended.clone(),
+			task: live.release(),
+		});
 	}
 
 	/// The conversations whose threads still run, which must keep their
@@ -190,6 +197,48 @@ impl Drop for Opening<'_> {
 	fn drop(&mut self) {
 		self.threads.borrow_mut().opening.remove(&self.stem);
 		self.done.notify_waiters();
+	}
+}
+
+/// A process started for a stem that nothing keeps yet. Dropped, by a
+/// return or by a timeout that cancels its holder, it is let go of as a
+/// thread past the bound is, so a turn for the stem waits until it is gone.
+pub struct Unkept<'a> {
+	threads: &'a RefCell<Threads>,
+	stem: String,
+	conversation: ConversationId,
+	live: Option<Live>,
+}
+
+impl<'a> Unkept<'a> {
+	pub fn new(threads: &'a RefCell<Threads>, stem: &str, conversation: ConversationId, live: Live) -> Self {
+		Self {
+			threads,
+			stem: stem.to_owned(),
+			conversation,
+			live: Some(live),
+		}
+	}
+
+	/// Keep the process for the stem's next turn, as [`Threads::put`] does,
+	/// with the system prompt its session opened with.
+	pub fn park(mut self, system: String, shown: Option<Handle>) {
+		if let Some(live) = self.live.take() {
+			let stem = std::mem::take(&mut self.stem);
+			let conversation = self.conversation.clone();
+			self.threads.borrow_mut().put(stem, conversation, system, live, shown);
+		}
+	}
+}
+
+impl Drop for Unkept<'_> {
+	fn drop(&mut self) {
+		if let Some(live) = self.live.take() {
+			let conversation = self.conversation.clone();
+			self.threads
+				.borrow_mut()
+				.let_go(std::mem::take(&mut self.stem), conversation, live);
+		}
 	}
 }
 

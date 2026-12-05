@@ -40,6 +40,9 @@ pub struct Rig {
 	/// How long a waiting agent thread may idle before the bot closes it, in
 	/// milliseconds, when a test shortens the bound.
 	pub idle_ms: std::cell::Cell<Option<u64>>,
+	/// How long a session that starts again for a setting change has to
+	/// open, in milliseconds, when not the bot's own bound.
+	pub reopen_ms: std::cell::Cell<Option<u64>>,
 	/// The flags the first start names the agent with.
 	agent: [(&'static str, &'static str); 2],
 }
@@ -143,6 +146,7 @@ impl Rig {
 			rooms,
 			secrets: RefCell::default(),
 			idle_ms: std::cell::Cell::default(),
+			reopen_ms: std::cell::Cell::default(),
 			agent,
 		}
 	}
@@ -398,6 +402,9 @@ impl Rig {
 		}
 		if let Some(idle) = self.idle_ms.get() {
 			command.env("GLOWCAP_ROOMS_BOT_THREAD_IDLE_MS", idle.to_string());
+		}
+		if let Some(reopen) = self.reopen_ms.get() {
+			command.env("GLOWCAP_ROOMS_BOT_REOPEN_WAIT_MS", reopen.to_string());
 		}
 		if stdin.is_some() {
 			command.stdin(Stdio::piped());

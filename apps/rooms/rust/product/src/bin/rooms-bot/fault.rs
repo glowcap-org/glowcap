@@ -20,7 +20,7 @@
 
 use super::error::Error;
 use super::ledger::Slot;
-use super::runner::thread::THREAD_IDLE;
+use super::{engine::reopen::REOPEN_WAIT, runner::thread::THREAD_IDLE};
 use std::time::Duration;
 
 /// How long a thread waits between turns before its process closes. A build
@@ -35,6 +35,18 @@ pub fn thread_idle() -> Duration {
 	THREAD_IDLE
 }
 
+/// How long a session that starts again for a setting change has to open. A
+/// build with the `test-support` feature reads a shorter bound, in
+/// milliseconds, from `GLOWCAP_ROOMS_BOT_REOPEN_WAIT_MS`, so a process test
+/// sees a reopen time out without waiting out the bound.
+pub fn reopen_wait() -> Duration {
+	#[cfg(feature = "test-support")]
+	if let Some(millis) = std::env::var(REOPEN_VARIABLE).ok().and_then(|value| value.parse().ok()) {
+		return Duration::from_millis(millis);
+	}
+	REOPEN_WAIT
+}
+
 /// The variables this build reads besides the settings: none in a release
 /// build, which has no fault switch.
 #[cfg(feature = "test-support")]
@@ -42,7 +54,9 @@ const FAULT_VARIABLE: &str = "GLOWCAP_ROOMS_BOT_FAULT";
 #[cfg(feature = "test-support")]
 const IDLE_VARIABLE: &str = "GLOWCAP_ROOMS_BOT_THREAD_IDLE_MS";
 #[cfg(feature = "test-support")]
-pub const VARIABLES: &[&str] = &[FAULT_VARIABLE, IDLE_VARIABLE];
+const REOPEN_VARIABLE: &str = "GLOWCAP_ROOMS_BOT_REOPEN_WAIT_MS";
+#[cfg(feature = "test-support")]
+pub const VARIABLES: &[&str] = &[FAULT_VARIABLE, IDLE_VARIABLE, REOPEN_VARIABLE];
 #[cfg(not(feature = "test-support"))]
 pub const VARIABLES: &[&str] = &[];
 
@@ -164,6 +178,9 @@ points! {
 		/// as hosting on a distant session does, so a proof sees a turn that
 		/// asked the command wait for its terminal.
 		SlowCommand = "slow-command",
+		/// A session that starts again for a setting change, which waits
+		/// after its process starts for longer than a test's reopen wait.
+		SlowReopen = "slow-reopen",
 		/// A verb's budget, spent as it dials the session.
 		SpentAttach = "spent-attach",
 		/// A verb's budget, spent as it reaches the conversation `--dm` names.
@@ -341,6 +358,19 @@ pub async fn slow_command() {
 
 #[cfg(not(feature = "test-support"))]
 pub async fn slow_command() {}
+
+/// Wait after a reopened session's process starts, when armed, for longer
+/// than the reopen wait a proof sets, so the wait ends with the process
+/// started.
+#[cfg(feature = "test-support")]
+pub async fn slow_reopen() {
+	if fails(Fail::SlowReopen) {
+		tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+	}
+}
+
+#[cfg(not(feature = "test-support"))]
+pub async fn slow_reopen() {}
 
 /// Hold a reply's next try, when armed, until a proof writes `retry-go` in
 /// `root`, and leave `retry-held` there to say it holds. Whether it held, so
