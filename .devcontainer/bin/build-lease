@@ -9,8 +9,14 @@ Before taking the lease it reads the free space of the worktree's cache volume
 (GLOWCAP_CACHE_DIR, else the parent of ZIG_LOCAL_CACHE_DIR; no check outside a
 devcontainer). Under FREE_FLOOR_BYTES it exits 74 and names the prune command,
 so a full disk never reads as a busy lease. GLOWCAP_CACHE_FREE_BYTES replaces
-the reading, for tests. Exit codes of its own: 2 unusable lease file or
-timeout, 74 cache volume under its floor, 75 another build owns the lease.
+the reading, for tests.
+
+A leading `--ignore-free-space-floor` skips that check, for the command that
+frees the space (`cache.sh prune`), which the floor would otherwise refuse. It
+is valid only before a command: alone it fails with "command required".
+
+Exit codes of its own: 2 unusable lease file, timeout or arguments, 74 cache
+volume under its floor, 75 another build owns the lease.
 
 This process holds the lock for exactly as long as the command runs as its
 child. The lock descriptor is not inheritable, so nothing the build spawns
@@ -34,6 +40,7 @@ from typing import NoReturn
 
 
 NAME = "glowcap-build-lease"
+IGNORE_FLOOR_OPTION = "--ignore-free-space-floor"
 # Free space the cache volume must keep before a build starts.
 FREE_FLOOR_BYTES = 20 * 1024**3
 PRUNE_COMMAND = (
@@ -171,6 +178,9 @@ def forward_signals(child: subprocess.Popen[bytes]) -> None:
 
 
 def main(argv: list[str]) -> int:
+    ignore_floor = bool(argv) and argv[0] == IGNORE_FLOOR_OPTION
+    if ignore_floor:
+        argv = argv[1:]
     if not argv:
         fail("command required", 2)
 
@@ -179,7 +189,8 @@ def main(argv: list[str]) -> int:
     )
     raw_timeout = os.environ.get("GLOWCAP_BUILD_LEASE_TIMEOUT", "0")
     timeout = parse_timeout(raw_timeout)
-    check_free_space()
+    if not ignore_floor:
+        check_free_space()
     parent = os.path.dirname(os.path.abspath(lease_file))
     try:
         os.makedirs(parent, exist_ok=True)

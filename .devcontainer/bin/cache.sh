@@ -7,18 +7,20 @@
 # Caller: a person or agent in the worktree root, through the devcontainer
 # front: `.agents/skills/work/bin/glowcap-dev bash .devcontainer/bin/cache.sh size`.
 # The build front's disk-floor refusal (exit 74) names the prune command.
+# `prune` removes as a command of `build-lease` with its free-space floor
+# skipped, so the one lease implementation holds the lock for the whole removal.
 #
 # The volume is `glowcap-dev-<worktree>-zig-work`, mounted in this worktree's
 # container only, so no other worktree's cache is reachable. Environment:
 # GLOWCAP_CACHE_DIR selects another cache root (tests), GLOWCAP_BUILD_LEASE_FILE
 # the lease file (default .local/glowcap-build.lock under the current
-# directory). Exit codes: 0 done, 1 a removal failed, 2 invalid usage,
-# 75 a build holds the lease. Needs bash 3.2, python3, and POSIX du and find.
+# directory). Exit codes: 0 done, 1 no cache volume or a removal failed,
+# 2 invalid usage, 75 a build holds the lease. Needs bash 3.2, python3 (for
+# build-lease), and POSIX du and find.
 set -euo pipefail
 
 cache_root=${GLOWCAP_CACHE_DIR:-${ZIG_LOCAL_CACHE_DIR:+${ZIG_LOCAL_CACHE_DIR%/zig-local}}}
 cache_root=${cache_root:-/home/vscode/.cache/glowcap-dev-zig-work}
-lease_file=${GLOWCAP_BUILD_LEASE_FILE:-.local/glowcap-build.lock}
 
 usage() {
     echo "usage: cache.sh size | prune" >&2
@@ -57,11 +59,15 @@ incremental_dirs() {
     fi
 }
 
-size() {
+require_volume() {
     if [[ ! -d ${cache_root} ]]; then
         echo "cache.sh: no cache volume at ${cache_root}; run it through glowcap-dev inside this worktree's devcontainer" >&2
         exit 1
     fi
+}
+
+size() {
+    require_volume
     echo "total  $(human "$(kib "${cache_root}")")  ${cache_root}"
     local part
     while IFS= read -r part; do
@@ -69,19 +75,6 @@ size() {
     done < <(parts) | sort -rn | head -n 3 | while IFS=$'\t' read -r size path; do
         echo "part   $(human "${size}")  ${path}"
     done
-}
-
-lease_held() {
-    [[ -e ${lease_file} ]] || return 1
-    python3 - "${lease_file}" <<'PY'
-import fcntl, os, sys
-fd = os.open(sys.argv[1], os.O_RDWR)
-try:
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except OSError:
-    sys.exit(0)
-sys.exit(1)
-PY
 }
 
 remove() {
@@ -96,15 +89,8 @@ remove() {
     echo "removed $(human "${before}")  ${path}"
 }
 
-prune() {
-    if lease_held; then
-        echo "cache.sh: a build holds the lease (${lease_file}); inspect its owner there, then retry when it ends" >&2
-        exit 75
-    fi
-    case ${cache_root} in
-        /?*) ;;
-        *) echo "cache.sh: the cache root must be an absolute path, not '${cache_root}'" >&2; exit 2 ;;
-    esac
+# The removal, run by build-lease while it holds the lease.
+remove_all() {
     local freed=0 failed=0 path
     # Collect first: removal changes what find would report.
     local targets=()
@@ -119,9 +105,21 @@ prune() {
     exit "${failed}"
 }
 
+prune() {
+    case ${cache_root} in
+        /?*) ;;
+        *) echo "cache.sh: the cache root must be an absolute path, not '${cache_root}'" >&2; exit 2 ;;
+    esac
+    require_volume
+    local lease
+    lease="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/build-lease"
+    exec python3 "${lease}" --ignore-free-space-floor bash "${BASH_SOURCE[0]}" --remove-all
+}
+
 [[ $# -eq 1 ]] || usage
 case $1 in
     size) size ;;
     prune) prune ;;
+    --remove-all) remove_all ;;
     *) usage ;;
 esac

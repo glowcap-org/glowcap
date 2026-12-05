@@ -87,15 +87,17 @@ done
 status=0
 refusal="$(run prune 2>&1)" || status=$?
 [[ ${status} -eq 75 ]] || fail "prune under a held lease exited ${status}, want 75: ${refusal}"
-[[ ${refusal} == *"a build holds the lease"* ]] || fail "prune refusal does not name the lease: ${refusal}"
+[[ ${refusal} == *"another build owns this worktree"* && ${refusal} == *"held"* ]] ||
+    fail "prune refusal does not show the lease owner: ${refusal}"
 [[ -e ${cache}/zig-local/o/object && -e ${cache}/cargo/aaaa/release/incremental/crate/state ]] ||
     fail "prune removed files while the lease was held"
 kill "${holder_pid}"
 wait "${holder_pid}" 2>/dev/null || true
 holder_pid=""
 
-# prune removes exactly zig-local and the Cargo incremental directories.
-output="$(run prune)"
+# prune removes exactly zig-local and the Cargo incremental directories. It
+# runs under a free-space reading below the floor, which a build would not.
+output="$(GLOWCAP_CACHE_FREE_BYTES=1048576 run prune)"
 for gone in "${cache}/zig-local" "${cache}/cargo/aaaa/release/incremental" "${cache}/cargo/aaaa/debug/incremental"; do
     [[ ! -e ${gone} ]] || fail "prune left ${gone}"
     [[ ${output} == *"${gone}"* ]] || fail "prune did not report ${gone}: ${output}"
@@ -117,3 +119,38 @@ output="$(run prune)"
 status=0
 GLOWCAP_CACHE_DIR="relative/cache" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" prune >/dev/null 2>&1 || status=$?
 [[ ${status} -eq 2 ]] || fail "prune of a relative root exited ${status}, want 2"
+
+# A missing cache root is refused by both verbs, with no removal.
+for verb in size prune; do
+    status=0
+    GLOWCAP_CACHE_DIR="${scratch}/missing" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
+    [[ ${status} -eq 1 ]] || fail "${verb} of a missing volume exited ${status}, want 1"
+done
+
+# A build that starts while prune removes is refused: prune holds the lease for
+# the whole removal. A stand-in rm announces the removal and waits for release.
+mkdir -p "${scratch}/slow/zig-local" "${scratch}/shim"
+slow="${scratch}/slow"
+real_rm="$(command -v rm)"
+printf '%s\n' '#!/usr/bin/env bash' \
+    "touch \"${scratch}/removing\"" \
+    "while [[ ! -e \"${scratch}/release\" ]]; do sleep 0.01; done" \
+    "exec \"${real_rm}\" \"\$@\"" >"${scratch}/shim/rm"
+chmod +x "${scratch}/shim/rm"
+PATH="${scratch}/shim:${PATH}" GLOWCAP_CACHE_DIR="${slow}" GLOWCAP_BUILD_LEASE_FILE="${lease}" \
+    bash "${cache_script}" prune >"${scratch}/prune-output" 2>&1 &
+holder_pid=$!
+for _ in {1..300}; do
+    [[ -e ${scratch}/removing ]] && break
+    sleep 0.01
+done
+[[ -e ${scratch}/removing ]] || fail "prune never began removing"
+status=0
+GLOWCAP_BUILD_LEASE_FILE="${lease}" python3 "${repo_root}/.devcontainer/bin/build-lease" true >/dev/null 2>&1 || status=$?
+[[ ${status} -eq 75 ]] || fail "a build started during prune and exited ${status}, want 75"
+: >"${scratch}/release"
+wait "${holder_pid}" || fail "prune failed: $(cat "${scratch}/prune-output")"
+holder_pid=""
+[[ ! -e ${slow}/zig-local ]] || fail "the held prune did not finish its removal"
+GLOWCAP_BUILD_LEASE_FILE="${lease}" python3 "${repo_root}/.devcontainer/bin/build-lease" true ||
+    fail "prune left the lease held"

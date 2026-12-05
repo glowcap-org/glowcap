@@ -392,9 +392,15 @@ the new path. Existing caches remain available to older worktrees.
 
 Nothing collects `zig-local` or Cargo's `incremental` directories, so a
 worktree's volume only grows. `glowcap-dev bash .devcontainer/bin/cache.sh size`
-prints its total and three largest parts. `cache.sh prune` refuses while a build
-holds the lease (exit 75), then removes `zig-local` and every Cargo
-`incremental` directory and reports what it freed. The next build recompiles.
+prints its total and three largest parts. `cache.sh prune` removes `zig-local`
+and every Cargo `incremental` directory and reports what it freed. Both verbs
+exit 1 when the volume is absent.
+
+`prune` runs as a command of the build lease, so a build that starts meanwhile
+is refused and a held lease refuses `prune` (exit 75). Services take no lease
+and rebuild from `zig-local`, so stop a running one (`rooms-dev`, `site-serve`)
+before pruning. The next build recompiles.
+
 The build front reads the volume's free space before taking the lease and,
 under 20 GiB (`FREE_FLOOR_BYTES` in `bin/build-lease`), exits 74 with the free
 space and the prune command, so a full disk is not mistaken for a busy lease.

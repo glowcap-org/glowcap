@@ -557,3 +557,18 @@ else
 fi
 [[ ${lease_status} -eq 2 ]]
 grep -F "cannot acquire" "${lease_output}" >/dev/null
+
+# The one command that frees space may start under the floor, and the option
+# means nothing without a command.
+GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+    GLOWCAP_CACHE_FREE_BYTES=$((3 * 1024 * 1024 * 1024)) \
+    "${lease_runner}" --ignore-free-space-floor true
+lease_status=0
+if GLOWCAP_BUILD_LEASE_FILE="${lease_file}" "${lease_runner}" --ignore-free-space-floor >"${lease_output}" 2>&1; then
+    echo "test/build-front: the floor option was accepted without a command" >&2
+    exit 1
+else
+    lease_status=$?
+fi
+[[ ${lease_status} -eq 2 ]]
+grep -F "command required" "${lease_output}" >/dev/null
