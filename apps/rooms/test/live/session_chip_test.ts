@@ -11,6 +11,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import {
+	liveBotStatusWords,
 	liveContextShort,
 	liveContextUsed,
 	liveProgressWords,
@@ -30,7 +31,9 @@ import { chipEntrances } from "../../web/ui/live/chip_entrance.ts";
 
 const store = await import("../../web/ui/store.ts");
 const { FOLLOWED_SESSIONS, followedPosters } = await import("../../web/ui/live/SessionChips.tsx");
-const { MoreSessions, SessionChipView, sessionRank } = await import("../../web/ui/live/SessionStanding.tsx");
+const { LOST, MoreSessions, SessionChipView, sessionRank, SessionRowFace, sessionRowName } = await import(
+	"../../web/ui/live/SessionStanding.tsx"
+);
 const { namedSession, sessionWanted } = await import("../../web/ui/live/session_thread.ts");
 const { newestTurns } = await import("../../web/ui/live/ConversationSessions.tsx");
 const { modalCoordinator } = await import("../../web/ui/modal.ts");
@@ -184,6 +187,18 @@ Deno.test("the count says more beside chips, and counts every session when it st
 		"and wears the session's mark",
 	);
 	assert(alone.includes('aria-haspopup="menu"') && alone.includes('aria-expanded="false"'), alone);
+});
+
+Deno.test("the menu lists a session that lost contact as lost, apart from one the page never followed", () => {
+	const row = (standing: Standing | null) =>
+		renderToStaticMarkup(createElement(SessionRowFace, { poster: "editor", standing, mobile: false }));
+	const lost = row(LOST);
+	assert(lost.includes(`<span class="live-chip-said">${liveBotStatusWords.lost}</span>`), lost);
+	assert(!lost.includes("data-unknown"), lost);
+	assert(sessionRowName("editor", "#general", LOST).includes(liveBotStatusWords.lost), "its name says so too");
+	const unknown = row(null);
+	assert(unknown.includes("data-unknown") && !unknown.includes(liveBotStatusWords.lost), unknown);
+	assert(!sessionRowName("editor", "#general", null).includes(liveBotStatusWords.lost), "a session never followed");
 });
 
 Deno.test("a card that leaves while open hands its opener to the card drawn in its place, and only that commit's", async () => {

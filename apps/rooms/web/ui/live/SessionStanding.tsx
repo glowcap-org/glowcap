@@ -4,7 +4,13 @@
 // and its row say the same things the same way: the session's mark, its
 // bot's name, how its newest turn stands, and how full its context is.
 import type { ThreadContext } from "../../../lib/live/thread.ts";
-import { liveContextUsed, liveProgressWords, liveSessionsMoreName, liveSessionTitle } from "../../../lib/text/live.ts";
+import {
+	liveBotStatusWords,
+	liveContextUsed,
+	liveProgressWords,
+	liveSessionsMoreName,
+	liveSessionTitle,
+} from "../../../lib/text/live.ts";
 import {
 	liveSessionAnswerName,
 	liveSessionOpenName,
@@ -21,10 +27,13 @@ import { contextFigure, contextPercent } from "./thread/context.ts";
  * session is ready for its next ask. `said` names the step at work or the
  * request it waits on. `asks` marks a request this reader can answer, and
  * `waitsOn` says whom a waiting turn waits for. `stale` marks the last state
- * known of a turn whose follow stopped, which the chip draws dimmed. */
+ * known of a turn whose follow stopped, which the chip draws dimmed, and
+ * `lost` a session that lost contact, which the room draws no chip for and
+ * the menu lists as lost. */
 export interface SessionStanding {
 	readonly progress: "working" | "waiting" | null;
 	readonly stale?: boolean;
+	readonly lost?: boolean;
 	readonly said: string | null;
 	readonly asks: boolean;
 	readonly context: ThreadContext | null;
@@ -78,7 +87,7 @@ function sessionSpoken(poster: string, room: string | null, standing: SessionSta
 		...(progress == null
 			? []
 			: [progress === "waiting" ? standing.waitsOn ?? liveProgressWords.waiting : liveProgressWords[progress]]),
-		...(said == null || progress == null || said === liveProgressWords[progress] ? [] : [said]),
+		...(said == null || (progress != null && said === liveProgressWords[progress]) ? [] : [said]),
 		...(percent == null ? [] : [liveContextUsed(percent)]),
 	]);
 }
@@ -120,12 +129,53 @@ export interface SessionReport {
 
 export function sameStanding(a: SessionStanding, b: SessionStanding): boolean {
 	return a.progress === b.progress && a.said === b.said && a.asks === b.asks && a.waitsOn === b.waitsOn &&
-		a.stale === b.stale &&
+		a.stale === b.stale && a.lost === b.lost &&
 		a.context?.used === b.context?.used && a.context?.size === b.context?.size;
 }
 
 /** How a session the page does not follow yet is drawn: by name alone. */
 const UNKNOWN: SessionStanding = { progress: null, said: null, asks: false, context: null };
+
+/** How a followed session that lost contact stands: in the menu, by its name
+ * and that it lost contact, apart from one the page never followed. */
+export const LOST: SessionStanding = {
+	progress: null,
+	said: liveBotStatusWords.lost,
+	asks: false,
+	context: null,
+	lost: true,
+};
+
+/** The name a menu row says for a session, followed (`standing`) or not. */
+export function sessionRowName(poster: string, room: string | null, standing: SessionStanding | null): string {
+	return standing == null
+		? liveSessionOpenName([liveSessionTitle(poster, room)])
+		: sessionSpoken(poster, room, standing);
+}
+
+/** What a menu row draws of a session, followed (`standing`) or not. */
+export function SessionRowFace(
+	{ poster, standing, mobile }: { poster: string; standing: SessionStanding | null; mobile: boolean },
+) {
+	const figure = mobile ? null : contextFigure(standing?.context ?? null)?.figure ?? null;
+	return (
+		<span
+			className="live-session-row"
+			data-progress={standing?.progress ?? undefined}
+			data-asks={standing?.asks === true ? "" : undefined}
+			data-dim={standing?.stale === true ? "" : undefined}
+			data-unknown={standing == null ? "" : undefined}
+		>
+			<SessionFace
+				standing={standing ?? UNKNOWN}
+				poster={poster}
+				said={standing == null ? null : saidShown(standing)}
+			>
+				{figure}
+			</SessionFace>
+		</span>
+	);
+}
 
 export interface Listed {
 	readonly id?: string;
@@ -179,32 +229,15 @@ export function MoreSessions(
 					<MenuList className="line-menu above live-sessions-menu" label={liveSessionsAll}>
 						{listed.map((item, at) => {
 							const standing = item.report?.standing ?? null;
-							const figure = mobile ? null : contextFigure(standing?.context ?? null)?.figure ?? null;
 							return (
 								<MenuRow
 									key={item.id ?? item.poster}
 									className="line-menu-row"
 									first={at === 0}
-									label={standing == null
-										? liveSessionOpenName([liveSessionTitle(item.poster, room)])
-										: sessionSpoken(item.poster, room, standing)}
+									label={sessionRowName(item.poster, room, standing)}
 									onPick={() => pick(item)}
 								>
-									<span
-										className="live-session-row"
-										data-progress={standing?.progress ?? undefined}
-										data-asks={standing?.asks === true ? "" : undefined}
-										data-dim={standing?.stale === true ? "" : undefined}
-										data-unknown={standing == null ? "" : undefined}
-									>
-										<SessionFace
-											standing={standing ?? UNKNOWN}
-											poster={item.poster}
-											said={standing == null ? null : saidShown(standing)}
-										>
-											{figure}
-										</SessionFace>
-									</span>
+									<SessionRowFace poster={item.poster} standing={standing} mobile={mobile} />
 								</MenuRow>
 							);
 						})}

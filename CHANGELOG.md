@@ -163,6 +163,7 @@ Releases before 0.1.7 are in the
 - Pressing **Latest messages** in a Rooms conversation, or **Latest** in an opened bot record, moves keyboard focus to the messages or the record it scrolled, instead of dropping it to the page as the button hides.
 - A Rooms bot card or opened record whose host stopped answering shows its last known state as still: its working ring stops turning, and an opened record's status at its foot dims with the record.
 - A Rooms session chip, and its row in the sessions menu, dims and stops its ring when the newest turn's host stops answering, as that turn's card does, instead of showing it still at work.
+- In the Rooms menu of agent sessions, a session whose bot lost contact reads **Lost contact** instead of looking like one Rooms has not followed yet, and opens its record.
 
 ## [0.1.9] - 2026-11-27
 

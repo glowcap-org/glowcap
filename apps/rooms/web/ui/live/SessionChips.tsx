@@ -31,7 +31,8 @@
 // follows it whole, since only a whole copy holds the request and the lines
 // that asked the turn, which say whether this reader may answer it
 // (`transcript/waiting.ts`). Each follow is shared with any view that wants
-// the same object. A session that ended or went away draws no chip.
+// the same object. A session that ended or went away draws no chip, and the
+// menu lists one that lost contact as lost.
 import {
 	lazy,
 	memo,
@@ -63,6 +64,7 @@ import { OpenedCard } from "./OpenedCard.tsx";
 import { LivePlaceProvider, turnLink, useLinePlace, usePublicTurnPlace } from "./place.ts";
 import {
 	type Listed,
+	LOST,
 	MoreSessions,
 	sameStanding,
 	SessionChipView,
@@ -186,9 +188,11 @@ const SessionChip = memo(function SessionChip(
 	]);
 	const context = showing?.thread?.context ?? null;
 	const live = showing != null;
+	const lost = session.thread?.status === "lost";
 	const stale = showing?.stale === true;
-	const standing = useMemo(() => live ? { progress, stale, said, asks, context, waitsOn } : null, [
+	const standing = useMemo(() => live ? { progress, stale, said, asks, context, waitsOn } : lost ? LOST : null, [
 		live,
+		lost,
 		stale,
 		progress,
 		said,
@@ -366,11 +370,16 @@ export function SessionChips(
 		const held = reports.get(poster);
 		return held != null && held.link === links.get(poster)?.link ? held : null;
 	};
-	const chips = followed.flatMap((poster) => {
+	// A session that lost contact draws no chip, and the menu lists it as lost.
+	const chipReport = (poster: string): SessionReport | null => {
 		const held = standingReport(poster);
+		return held == null || held.standing.lost === true ? null : held;
+	};
+	const chips = followed.flatMap((poster) => {
+		const held = chipReport(poster);
 		return held == null ? [] : [{ id: poster, poster: links.get(poster)?.poster ?? poster, report: held }];
 	}).sort((a, b) => sessionRank(a.report.standing) - sessionRank(b.report.standing));
-	const unlisted = posters.filter((poster) => !followed.includes(poster) || standingReport(poster) == null);
+	const unlisted = posters.filter((poster) => !followed.includes(poster) || chipReport(poster) == null);
 	const order = chips.map(({ id }) => id).join("\n");
 	const [row, setRow] = useState<HTMLDivElement | null>(null);
 	const hidden = useHiddenChips(row, order);
@@ -379,7 +388,7 @@ export function SessionChips(
 	const more = hidden + unlisted.length;
 	const listed: Listed[] = [
 		...chips,
-		...unlisted.map((id) => ({ id, poster: links.get(id)?.poster ?? id, report: null })),
+		...unlisted.map((id) => ({ id, poster: links.get(id)?.poster ?? id, report: standingReport(id) })),
 	];
 	const follow = useCallback((poster: string, from: HTMLElement) => {
 		setPicked((was) => [poster, ...was.filter((other) => other !== poster)]);
