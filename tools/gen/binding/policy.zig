@@ -19,7 +19,7 @@ pub const secondary_failure_cap: Policy = .{ .value = 64, .doc = "Exact cleanup 
 
 pub const relay_idle_timeout_ms: Policy = .{ .value = 60 * 1000, .doc = "Reference relay idle timeout in milliseconds. Tests override it through GLOWCAP_RELAY_IDLE_MS." };
 
-pub const relay_idle_timeout_max_ms: Policy = .{ .value = 2147483647, .doc = "Longest reference relay idle timeout in milliseconds, the widest delay a timer takes in the Deno, Python, Rust, and Racket runtimes." };
+pub const relay_idle_timeout_max_ms: Policy = .{ .value = 2147483647, .doc = "Longest reference relay idle timeout in milliseconds, the widest delay a JavaScript timer takes, held by all four relays so they accept the same values." };
 
 pub const relay_max_bytes_per_session: Policy = .{ .value = 1024 * 1024 * 1024, .doc = "Bytes relayed over one reference-relay session before the runaway backstop fires." };
 
