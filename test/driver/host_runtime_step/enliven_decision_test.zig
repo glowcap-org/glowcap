@@ -1,6 +1,6 @@
 //! Blocking enlivenment follows the core's select-or-dial decision. A
 //! decision blocked by another plan's dial or by a finishing exporter waits
-//! for exactly that blocker and decides again, and `settle` bounds the whole
+//! until a new decision differs and takes it, and `settle` bounds the whole
 //! call, including the dial it starts.
 
 const std = @import("std");
