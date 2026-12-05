@@ -10,6 +10,7 @@ async fn an_issue_in_progress_holds_access_commands_and_leaves_the_feed_availabl
 		id: "bot".into(),
 		label: "reader".into(),
 		rights: "observer".into(),
+		allow: Vec::new(),
 	};
 	let issuing = issue.access_turn(&access).await.unwrap();
 	for body in [

@@ -15,6 +15,8 @@ macro_rules! permissions {
 			pub const fn key(self) -> u64 { self as u64 }
 			pub const fn from_key(key: u64) -> Option<Self> { match key { $($key => Some(Self::$name),)* _ => None } }
 			pub const fn name(self) -> &'static str { match self { $(Self::$name => $wire,)* } }
+			/// The permission whose wire name is `name`, matched exactly.
+			pub fn from_name(name: &str) -> Option<Self> { match name { $($wire => Some(Self::$name),)* _ => None } }
 			pub const fn prerequisite(self) -> Option<Self> { match self { $(Self::$name => $needs,)* } }
 		}
 	};

@@ -237,14 +237,17 @@ Powers fixed when a grant is issued cannot be added later.
 
 `glowcap apps rooms session access` gives a person at a terminal the same
 controls. `issue` creates an access with observer, collaborator, or
-administrator rights and prints its link once. `list`, `pause`, `resume`,
+administrator rights and prints its link once. Repeat `--allow` to add
+`readFile`, `history`, or `readArchive`.
+`list`, `pause`, `resume`,
 `revoke`, and `forget` act on an access by the id `list` shows. The running
-session holds each access's control, and a browser attached to the session
-holds only the controls it was given.
+session holds each access's control. An attached browser holds the controls
+it was given.
 
 If issuance stops before its control is saved, `list` shows the id as unfinished.
-Retry `issue --id` with the original label and rights, or use `forget` to drop
-the reservation. Resolve it before issuing a new access from the terminal.
+Retry `issue --id` with the original label, rights, and `--allow` permissions.
+Use `forget` to drop the reservation. Resolve it before issuing a new access
+from the terminal.
 
 Another holder of the session's management link can issue independently. If it
 has used the reserved position for a different request or the original receipt

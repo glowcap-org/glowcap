@@ -13,6 +13,7 @@ enum Action {
 		id: Option<String>,
 		label: String,
 		rights: String,
+		allow: Vec<String>,
 	},
 	List,
 	Change {
@@ -26,7 +27,7 @@ enum Action {
 impl Action {
 	fn read(options: &Options) -> Result<Self, Failure> {
 		let allowed: &[&str] = match options.verb.as_str() {
-			"access-issue" => &["id", "label", "rights"],
+			"access-issue" => &["id", "label", "rights", "allow"],
 			"access-list" => &[],
 			"access-pause" | "access-resume" | "access-revoke" | "access-forget" | "access-share-management" => &["id"],
 			_ => return Err(Failure::invalid("unknown access command")),
@@ -56,7 +57,8 @@ impl Action {
 		match options.verb.as_str() {
 			"access-issue" => {
 				let rights_name = single("rights")?;
-				rights(&rights_name).map_err(Failure::invalid)?;
+				let allow = options.values("allow");
+				rights(&rights_name, &allow).map_err(Failure::invalid)?;
 				let id = match options.values("id").as_slice() {
 					[] => None,
 					_ => Some(single("id")?),
@@ -65,6 +67,7 @@ impl Action {
 					id,
 					label: single("label")?,
 					rights: rights_name,
+					allow,
 				})
 			}
 			"access-list" => Ok(Self::List),
@@ -78,12 +81,17 @@ impl Action {
 
 	fn body(self) -> Result<Value, Failure> {
 		Ok(match self {
-			Self::Issue { id, label, rights } => {
+			Self::Issue {
+				id,
+				label,
+				rights,
+				allow,
+			} => {
 				let id = match id {
 					Some(id) => id,
 					None => operation()?,
 				};
-				json!({"verb": "access-issue", "id": id, "label": label, "rights": rights})
+				json!({"verb": "access-issue", "id": id, "label": label, "rights": rights, "allow": allow})
 			}
 			Self::List => json!({"verb": "access-list"}),
 			Self::Change { id, change } => json!({"verb": "access-change", "id": id, "change": change}),
@@ -107,19 +115,67 @@ mod tests {
 		serde_json::from_value(json!({"verb": verb, "state": "/s", "named": named, "arguments": []})).unwrap()
 	}
 
+	fn allow(names: &[&str]) -> Vec<String> {
+		names.iter().map(|name| (*name).to_owned()).collect()
+	}
+
 	#[test]
 	fn rights_names_map_to_the_application_presets_and_nothing_else() {
-		let observer = rights("observer").unwrap();
+		let observer = rights("observer", &[]).unwrap();
 		assert_eq!(observer.permissions(), [Permission::ObserveWorkspace]);
-		let collaborator = rights("collaborator").unwrap();
+		let collaborator = rights("collaborator", &[]).unwrap();
 		assert!(collaborator.permissions().contains(&Permission::InteractWorkspace));
 		assert!(!collaborator.permissions().contains(&Permission::ManageCustody));
-		let administrator = rights("administrator").unwrap();
+		assert!(!collaborator.permissions().contains(&Permission::ReadFile));
+		let administrator = rights("administrator", &[]).unwrap();
 		assert!(administrator.permissions().contains(&Permission::InteractWorkspace));
 		assert!(administrator.permissions().contains(&Permission::ManageCustody));
 		for refused in ["Observer", "admin", "none", "", "observer,collaborator", " observer"] {
-			assert!(rights(refused).is_err(), "{refused:?}");
+			assert!(rights(refused, &[]).is_err(), "{refused:?}");
 		}
+	}
+
+	#[test]
+	fn allow_adds_each_toggle_no_preset_decides_by_its_wire_name() {
+		let bot = rights("collaborator", &allow(&["readFile"])).unwrap();
+		assert_eq!(
+			bot.permissions(),
+			[
+				Permission::ReadFile,
+				Permission::ObserveWorkspace,
+				Permission::InteractWorkspace
+			]
+		);
+		let every = rights("observer", &allow(&["history", "readFile", "readArchive"])).unwrap();
+		for toggle in [Permission::History, Permission::ReadFile, Permission::ReadArchive] {
+			assert!(every.permissions().contains(&toggle), "{toggle:?}");
+		}
+		let administrator = rights("administrator", &allow(&["readArchive"])).unwrap();
+		assert!(administrator.permissions().contains(&Permission::ManageCustody));
+		assert!(administrator.permissions().contains(&Permission::ReadArchive));
+	}
+
+	#[test]
+	fn allow_refuses_a_name_it_does_not_take_and_names_the_ones_it_does() {
+		// Unknown, a different form, not supported by the session, decided by
+		// a preset's group, and empty.
+		for refused in [
+			"readfile",
+			"ReadFile",
+			"files",
+			"post",
+			"interactWorkspace",
+			"manageCustody",
+			"",
+		] {
+			let said = rights("collaborator", &allow(&[refused])).unwrap_err();
+			assert_eq!(
+				said, "--allow takes one of history, readFile, readArchive",
+				"{refused:?}"
+			);
+		}
+		let twice = rights("collaborator", &allow(&["readFile", "history", "readFile"])).unwrap_err();
+		assert_eq!(twice, "--allow names readFile more than once");
 	}
 
 	#[test]
@@ -131,7 +187,15 @@ mod tests {
 		.and_then(Action::body)
 		.unwrap();
 		assert_eq!(issue["rights"], "observer");
+		assert_eq!(issue["allow"], json!([]));
 		assert_eq!(issue["id"].as_str().map(str::len), Some(32));
+		let bot = Action::read(&request(
+			"access-issue",
+			json!({"label": ["bot"], "rights": ["collaborator"], "allow": ["readFile"]}),
+		))
+		.and_then(Action::body)
+		.unwrap();
+		assert_eq!(bot["allow"], json!(["readFile"]));
 		let again = Action::read(&request(
 			"access-issue",
 			json!({"id": ["a1"], "label": ["bot"], "rights": ["observer"]}),
@@ -153,6 +217,11 @@ mod tests {
 			("access-issue", json!({"label": [""], "rights": ["observer"]})),
 			("access-issue", json!({"label": ["a", "b"], "rights": ["observer"]})),
 			("access-issue", json!({"label": ["a"], "rights": ["owner"]})),
+			(
+				"access-issue",
+				json!({"label": ["a"], "rights": ["collaborator"], "allow": ["post"]}),
+			),
+			("access-list", json!({"allow": ["readFile"]})),
 			(
 				"access-issue",
 				json!({"id": [""], "label": ["a"], "rights": ["observer"]}),

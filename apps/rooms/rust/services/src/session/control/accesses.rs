@@ -10,12 +10,13 @@
 //! then issues there, then saves the control into that row. Issuing again at
 //! a used place with the same request returns the same access, so an issue
 //! the session stopped in the middle of is finished by issuing again with the
-//! same id, label, and rights, and no issued access is ever left without the
-//! row that can end it.
+//! same id, label, rights, and allowed permissions. Every issued access keeps
+//! the row that can end it.
 use super::{Application, Failure, peer_failure};
 use crate::session::attached::{self, Error, Grant, GrantId, Lifecycle, State};
+use rooms_application::content::permissions::Permission;
 use rooms_application::content::session::{
-	Preset, Terms,
+	Group, Preset, SUPPORTED, Terms,
 	custody::{Coordinate, FieldKey, Role, SessionControl},
 	workspace::{self, Entry, Issue},
 };
@@ -33,9 +34,11 @@ use serde_json::{Value, json};
 /// between the read and the commit.
 const SAVE_ATTEMPTS: usize = 3;
 
-/// The rights an access can be issued with. An administrator also takes part,
-/// so it holds the collaborator's rights and the custody rights on top.
-pub fn rights(name: &str) -> Result<Terms, String> {
+/// The rights an access can be issued with, plus each permission `allow`
+/// names. An administrator also takes part, so it holds the collaborator's
+/// rights and the custody rights on top. `allow` takes only the permissions
+/// no preset decides (`allowable`), each once, by its wire name.
+pub fn rights(name: &str, allow: &[String]) -> Result<Terms, String> {
 	let collaborator = || Terms::new(Preset::Collaborator.values());
 	let terms = match name {
 		"observer" => Terms::new(Preset::Observer.values()),
@@ -43,15 +46,43 @@ pub fn rights(name: &str) -> Result<Terms, String> {
 		"administrator" => collaborator().and_then(|terms| terms.apply(Preset::Administrator)),
 		_ => return Err("--rights must be observer, collaborator, or administrator".into()),
 	};
-	terms.map_err(|error| error.to_string())
+	let mut values = terms.map_err(|error| error.to_string())?.permissions().to_vec();
+	for (index, name) in allow.iter().enumerate() {
+		let permission = Permission::from_name(name)
+			.filter(|permission| allowable().any(|allowed| allowed == *permission))
+			.ok_or_else(|| {
+				let names: Vec<_> = allowable().map(Permission::name).collect();
+				format!("--allow takes one of {}", names.join(", "))
+			})?;
+		if allow[..index].contains(name) {
+			return Err(format!("--allow names {name} more than once"));
+		}
+		values.push(permission);
+	}
+	Terms::new(&values).map_err(|error| error.to_string())
+}
+
+/// The permissions `--allow` adds: every one the session supports that no
+/// preset's group decides.
+fn allowable() -> impl Iterator<Item = Permission> {
+	SUPPORTED
+		.iter()
+		.copied()
+		.filter(|permission| Group::ALL.iter().all(|group| !group.fields().contains(permission)))
 }
 
 /// Issue an access and keep its control under row `id`. A fresh grant starts
 /// paused. A replay may recover a grant another holder already uses, so the
 /// session changes its lifecycle only after saving its control.
-pub(super) async fn issue(app: &Application, id: &str, label: &str, rights_name: &str) -> Result<Value, Failure> {
+pub(super) async fn issue(
+	app: &Application,
+	id: &str,
+	label: &str,
+	rights_name: &str,
+	allow: &[String],
+) -> Result<Value, Failure> {
 	let row = row_id(id)?;
-	let terms = rights(rights_name).map_err(Failure::invalid)?;
+	let terms = rights(rights_name, allow).map_err(Failure::invalid)?;
 	attached::validate_label(label).map_err(failure)?;
 	let at = reserve(app, &row).await?;
 	end_issue_at(SessionFault::AfterIssueReservation);
@@ -110,7 +141,7 @@ fn unfinished_issue(id: &str, error: Error) -> Failure {
 			"conflict",
 			Retry::AfterRequestChange,
 			format!(
-				"a different request used the issue position for {id}. Retry with the original label and rights, or forget {id} and issue again"
+				"a different request used the issue position for {id}. Retry with the original label, rights, and --allow permissions, or forget {id} and issue again"
 			),
 		),
 		Error::Peer(ClientError::Binding(ref cause))
@@ -127,7 +158,7 @@ fn unfinished_issue(id: &str, error: Error) -> Failure {
 		other => {
 			let error = failure(other);
 			let message = format!(
-				"{error}. The issue under {id} did not finish. Retry with the same id, label, and rights, or forget the unfinished issue"
+				"{error}. The issue under {id} did not finish. Retry with the same id, label, rights, and --allow permissions, or forget the unfinished issue"
 			);
 			error.explained(message)
 		}
@@ -268,8 +299,7 @@ pub(super) async fn list(app: &Application) -> Result<Value, Failure> {
 }
 
 /// What a row whose issue did not finish says about itself in the list.
-const UNFINISHED_NOTE: &str =
-	"The issue under this id did not finish. Retry with the same id, label, and rights, or forget the unfinished issue";
+const UNFINISHED_NOTE: &str = "The issue under this id did not finish. Retry with the same id, label, rights, and --allow permissions, or forget the unfinished issue";
 
 /// What forgetting a row whose issue did not finish says about an access the
 /// issue may have made.

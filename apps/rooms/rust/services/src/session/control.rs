@@ -65,7 +65,7 @@ request::request! {
 		DirectoryRead => "directory-read" { id: String, peer: Option<String>, #[serde(default)] name: Option<String> },
 		Resume => "resume" {},
 		Stop => "stop" {},
-		AccessIssue => "access-issue" { id: String, label: String, rights: String },
+		AccessIssue => "access-issue" { id: String, label: String, rights: String, #[serde(default)] allow: Vec<String> },
 		AccessList => "access-list" {},
 		AccessChange => "access-change" { id: String, change: crate::session::attached::Lifecycle },
 		AccessForget => "access-forget" { id: String },
@@ -367,7 +367,12 @@ impl Control {
 				Ok(json!({"ok": true, "observing": true, "notice": "listening resumed; directory snapshots requested"}))
 			}
 			RequestBody::Stop {} => Ok(json!({"ok": true})),
-			RequestBody::AccessIssue { id, label, rights } => accesses::issue(app, &id, &label, &rights).await,
+			RequestBody::AccessIssue {
+				id,
+				label,
+				rights,
+				allow,
+			} => accesses::issue(app, &id, &label, &rights, &allow).await,
 			RequestBody::AccessList {} => accesses::list(app).await,
 			RequestBody::AccessChange { id, change } => accesses::change(app, &id, change).await,
 			RequestBody::AccessForget { id } => accesses::forget(app, &id).await,
