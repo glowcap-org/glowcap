@@ -520,9 +520,10 @@ export function utf8Fits(text: string, maxBytes: number): boolean {
 export const MAX_ACCESS_LABEL_BYTES = APPLICATION_DATA.MAX_ACCESS_LABEL_BYTES;
 
 /** Whether the session process will take `label` as an access label, which it
- * counts in UTF-8 bytes as Rust's `access_label_fits` does. */
+ * counts in UTF-8 bytes as Rust's `access_label_fits` does, and the browser
+ * control refuses text with a lone surrogate. */
 export function accessLabelFits(label: string): boolean {
-	return utf8Fits(label, MAX_ACCESS_LABEL_BYTES);
+	return label.isWellFormed() && utf8Fits(label, MAX_ACCESS_LABEL_BYTES);
 }
 
 /** How long the directory holds an introduction for the member's inbox. */

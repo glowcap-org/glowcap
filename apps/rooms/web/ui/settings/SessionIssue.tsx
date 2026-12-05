@@ -1,6 +1,6 @@
 // Issuing new workspace access under one held control, on a card of its own.
 // The control is the row the reader pressed, so the card never asks which.
-import { issueLead, managedAccessText as text } from "../../../lib/text/managed_access.ts";
+import { accessLabelSaid, issueLead, managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import { useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { canTryNow, controlName, type DescribedControl, OWN_CONTROL } from "../session/managed/held_control.ts";
@@ -190,7 +190,11 @@ export function SessionIssueModal(
 						<div className="group well">
 							<ul className="entries option-rows">
 								<li className="entry">
-									<Field id="sessionAccessLabel" label={text.label}>
+									<Field
+										id="sessionAccessLabel"
+										label={text.label}
+										said={accessLabelSaid(shown.label)}
+									>
 										{(wiring) => (
 											<Input
 												id={wiring.id}

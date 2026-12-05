@@ -2,6 +2,7 @@
 import type { FailureWords } from "./failure.ts";
 import type { RoomsErrorCode } from "../error_codes.ts";
 import { sessionTryNow } from "./page.ts";
+import { accessLabelFits } from "../limits.ts";
 export const managedAccessText = {
 	"title": "Session access",
 	"heldTitle": "Access",
@@ -93,6 +94,7 @@ export const managedAccessText = {
 	"endedSaid": "It no longer works. Removing it only tidies your list.",
 	"descendantsTitle": "Created from this access",
 	"loadingDescendants": "Reading…",
+	"labelTooLong": "That label is too long.",
 	"labelPlaceholder": "Who or what it's for, like Sam's laptop",
 	"issueActiveSaid": "Works as soon as it is created. Turn it off to create it paused.",
 	"issuePausedSaid": "Created paused. Turn it on from its card when you're ready.",
@@ -212,3 +214,6 @@ export const statusTag: Record<"active" | "paused" | "revoked" | "uninspected", 
 export const currentPermissions = (permissions: readonly string[]): string =>
 	`Current permissions: ${permissions.join(", ") || "none"}.`;
 export const currentLabel = (label: string): string => `Current name: ${label || managedAccessText.unlabelled}.`;
+
+/** What a field says of an access label the session would refuse, or nothing. */
+export const accessLabelSaid = (label: string): string => accessLabelFits(label) ? "" : managedAccessText.labelTooLong;

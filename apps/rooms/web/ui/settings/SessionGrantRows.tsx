@@ -1,7 +1,12 @@
 // The rows of a held control's Manage card. Each reads what the card offers
 // and the edit's answer from `access_card.ts`, and presses through the card.
 import type { ReactNode } from "react";
-import { currentLabel, currentPermissions, managedAccessText as text } from "../../../lib/text/managed_access.ts";
+import {
+	accessLabelSaid,
+	currentLabel,
+	currentPermissions,
+	managedAccessText as text,
+} from "../../../lib/text/managed_access.ts";
 import type { CardOffers } from "../session/managed/access_card.ts";
 import { grantIdentity, type GrantView, usableGrants } from "../session/managed/access_powers.ts";
 import type { EditIntent } from "../session/managed/edit_state.ts";
@@ -85,7 +90,7 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 						save();
 					}}
 				>
-					<Field id="sessionGrantLabel" label={text.label}>
+					<Field id="sessionGrantLabel" label={text.label} said={accessLabelSaid(label)}>
 						{(wiring) => (
 							<Input
 								id={wiring.id}
