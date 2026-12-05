@@ -168,19 +168,17 @@ function relay(socket: WebSocket, query: URLSearchParams): void {
 			socket.close(1008, "invalid rendezvous designator");
 			return;
 		}
-		// Take only after the upgrade succeeded: `take` removes the registration,
-		// and a refusal that consumed it would strand the registered peer's held
-		// socket (nothing closes it, so its accept parks and the pool never
-		// replenishes).
-		const held = rendezvous.take(rendezvous_id);
-		if (held === undefined) {
-			socket.close(1011, "rendezvous: peer not registered");
-			return;
-		}
+		// The dial takes the held socket: `take` removes the registration, so
+		// nothing takes it before the relay is ready to own it. `webSocketRelay`
+		// calls the dial in this same turn once its checks pass.
 		runRelay(
 			socket,
-			() => Promise.resolve(held),
-			"rendezvous: registered peer went away",
+			() => {
+				const held = rendezvous.take(rendezvous_id);
+				if (held === undefined) throw new Error("no socket is held for this designator");
+				return Promise.resolve(held);
+			},
+			"rendezvous: peer not registered",
 		);
 		return;
 	}
