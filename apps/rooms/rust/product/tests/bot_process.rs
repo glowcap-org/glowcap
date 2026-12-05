@@ -81,6 +81,9 @@ mod feed_subagents;
 mod gating;
 #[path = "bot_process/home.rs"]
 mod home;
+#[cfg(target_os = "linux")]
+#[path = "bot_process/install.rs"]
+mod install;
 #[path = "bot_process/kills.rs"]
 mod kills;
 #[path = "bot_process/leaks.rs"]

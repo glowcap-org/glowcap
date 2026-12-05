@@ -86,7 +86,7 @@ pub fn instructions(path: &Path) -> Result<String, Error> {
 }
 
 /// `<prefix>/bin/glowcap`, found from this executable in `<prefix>/libexec`.
-fn installed_glowcap() -> Option<PathBuf> {
+pub(super) fn installed_glowcap() -> Option<PathBuf> {
 	let exe = std::env::current_exe().ok()?;
 	let candidate = exe.parent()?.parent()?.join("bin").join("glowcap");
 	candidate.is_file().then_some(candidate)

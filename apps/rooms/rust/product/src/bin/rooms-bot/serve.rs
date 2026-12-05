@@ -26,6 +26,68 @@ use super::{
 };
 use tokio::{signal::unix, sync::watch};
 
+pub(super) const LOGIN_FLAG: &str = "login-service";
+/// systemd may report a failed service without attempting to restart it.
+pub(super) const TERMINAL_EXIT: i32 = 78;
+
+#[derive(Clone, Copy)]
+pub(super) enum Mode {
+	Foreground,
+	Login,
+}
+
+impl Mode {
+	pub(super) fn read(request: &Request) -> Result<Self, Error> {
+		match request.single(LOGIN_FLAG)? {
+			None => Ok(Self::Foreground),
+			Some("true") => {
+				request.only(&[LOGIN_FLAG])?;
+				Ok(Self::Login)
+			}
+			Some(_) => Err(Error::Usage("--login-service is a switch".into())),
+		}
+	}
+
+	pub(super) fn failure(self, dir: &std::path::Path, error: Error) -> super::Exit {
+		let Self::Login = self else {
+			return error.into();
+		};
+		let status = login_status(&error);
+		// The manager sees the exit status. The bounded bot log retains the
+		// reason, including when launchd would otherwise discard stderr.
+		super::store::Log::in_directory(dir).line(&format!("login service stopped: {error}"));
+		super::Exit { error, status }
+	}
+}
+
+fn login_status(error: &Error) -> i32 {
+	use super::rooms::RoomsErrorKind;
+	let restart = error.is_transient()
+		|| matches!(error, Error::Rooms(cause) if matches!(cause.kind,
+			RoomsErrorKind::Unreachable | RoomsErrorKind::Paused | RoomsErrorKind::Uncertain));
+	if restart {
+		1
+	} else if cfg!(target_os = "macos") {
+		// launchd's KeepAlive can distinguish only success and failure.
+		0
+	} else {
+		TERMINAL_EXIT
+	}
+}
+
+#[cfg(test)]
+#[test]
+fn a_supervisor_restarts_transport_failures_but_not_revoked_access() {
+	use super::rooms::{RoomsError, RoomsErrorKind};
+	let disconnected = Error::Rooms(RoomsError::new(RoomsErrorKind::Unreachable, "exporter offline"));
+	let revoked = Error::access_ended(LinkStage::Stored, "revoked".into());
+	assert_eq!(login_status(&disconnected), 1);
+	assert_eq!(
+		login_status(&revoked),
+		if cfg!(target_os = "macos") { 0 } else { TERMINAL_EXIT }
+	);
+}
+
 /// Flags `serve` reads, and the stand-in's when the build has one.
 fn flags() -> Vec<&'static str> {
 	let mut flags = config::variable_flags();
@@ -52,22 +114,37 @@ fn stop_signal() -> Result<watch::Receiver<bool>, Error> {
 	Ok(stopping)
 }
 
-pub async fn run(request: &Request) -> Result<(), Error> {
+pub(super) async fn run(request: &Request, mode: Mode) -> Result<(), Error> {
 	// The handler is installed before the store lease is taken, so a stop sent
 	// to a process the status shows as running is always handled. A stop that
 	// arrives while the serve is still starting is read when the loop begins.
 	let shutdown = stop_signal()?;
-	request.only(&flags())?;
-	// The settings are also variables, so a container's `environment:` can
-	// carry what its `command:` would. A variable never replaces a flag.
-	let settings = config::variable_flags();
-	let variables: Vec<_> = std::env::vars_os().collect();
-	Request::refuse_unreadable_variables(&variables)?;
-	let names = variables
-		.iter()
-		.filter_map(|(name, _)| name.to_str().map(str::to_owned));
-	Request::refuse_unknown_variables(names, &settings, fault::VARIABLES)?;
-	let request = &request.with_environment(&settings, |name| std::env::var(name).ok());
+	let from_environment;
+	let request = match mode {
+		Mode::Foreground => {
+			request.only(&flags())?;
+			// A container may supply serve settings through its environment.
+			let settings = config::variable_flags();
+			let variables: Vec<_> = std::env::vars_os().collect();
+			Request::refuse_unreadable_variables(&variables)?;
+			let names = variables
+				.iter()
+				.filter_map(|(name, _)| name.to_str().map(str::to_owned));
+			Request::refuse_unknown_variables(names, &settings, fault::VARIABLES)?;
+			from_environment = request.with_environment(&settings, |name| std::env::var(name).ok());
+			&from_environment
+		}
+		Mode::Login => {
+			// Do not read operator overrides inherited from the login manager.
+			// The installed service was prepared for the directory's saved bot.
+			if !request.state.is_dir() {
+				return Err(Error::Config(
+					"the login service's configured bot directory is missing".into(),
+				));
+			}
+			request
+		}
+	};
 	let directory = stand_in::directory(request)?;
 	let prepared = prepare(
 		request,
