@@ -152,7 +152,7 @@ fn replaced_connection_cannot_mark_its_successor_offline() {
 			"new-seat",
 			None,
 			&mut world.directory,
-			|a, b| (a, b) == (2, 3),
+			|connection| matches!(connection, 2 | 3).then_some("one peer"),
 			&world.authority,
 			None,
 		)

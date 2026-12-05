@@ -17,6 +17,7 @@ use alloc::{format, vec};
 use support::*;
 
 mod attachments;
+mod authors;
 mod file_clock;
 mod gate;
 mod line_ids;
@@ -130,7 +131,7 @@ fn a_name_is_one_persons_and_a_reconnect_replaces_quietly() {
 			"s",
 			None,
 			&mut world.directory,
-			same,
+			unproved,
 			&world.authority,
 			None,
 		)
@@ -167,7 +168,7 @@ fn a_name_is_one_persons_and_a_reconnect_replaces_quietly() {
 			"s",
 			None,
 			&mut world.directory,
-			same,
+			unproved,
 			&world.authority,
 			None,
 		)
@@ -185,7 +186,7 @@ fn a_name_is_one_persons_and_a_reconnect_replaces_quietly() {
 			"s2",
 			None,
 			&mut world.directory,
-			|a, b| (a, b) == (1, 4),
+			|connection| matches!(connection, 1 | 4).then_some("alice's peer"),
 			&world.authority,
 			None,
 		)
@@ -453,7 +454,7 @@ fn invitations_admit_one_claimant_and_end_with_their_minter() {
 			"s",
 			None,
 			&mut world.directory,
-			same,
+			unproved,
 			&world.authority,
 			None,
 		)
@@ -598,7 +599,7 @@ fn durable_entrances_rebuild_a_room_and_follow_its_authority() {
 			"s",
 			None,
 			&mut world.directory,
-			same,
+			unproved,
 			&world.authority,
 			Some(fresh(9)),
 		)

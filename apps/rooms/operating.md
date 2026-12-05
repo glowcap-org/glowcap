@@ -99,6 +99,8 @@ Each `--listen=<transport>[,<name>=<value>...]` opens a listener beside the
 every listener is open. Its `/locator` then names the directory by its key
 with every listener listed, so a browser that can open one of them itself,
 such as `noise-relay`, reaches the directory with no Rooms server chosen.
+Through a `noise-relay` listener a page also proves its own key, so a room
+knows the member again after a reload ([a page the server forwards](limitations.md#a-page-the-server-forwards)).
 
 The shared session takes the same choices under `--session-`:
 `--session-transport` picks its listener, and any other `rooms-session`

@@ -100,7 +100,7 @@ export function liveDuration(ms: number): string | null {
 /** How a turn that waits on a question or an approval stands for the reader
  * who can answer it. */
 export const liveWaitingOnYou = "Waiting for your answer";
-/** The asker used this nickname from a different room seat. */
+/** The reader holds the asker's nickname and is not the member who asked. */
 export const liveWaitingOnOriginalAsker = "The original asker or the bot operator can answer";
 /** How a turn waiting on an approval stands for a reader whose copy cannot
  * answer it: only the bot's operator approves. */

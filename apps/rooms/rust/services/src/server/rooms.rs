@@ -276,7 +276,7 @@ fn subscribe(
 		),
 		rooms_application::room::policy::MembershipKind::Observer => (None, None),
 	};
-	let (rooms, policy, authority, same) = state.seating();
+	let (rooms, policy, authority, claimant) = state.seating();
 	let seated = rooms
 		.subscribe(
 			connection,
@@ -287,7 +287,7 @@ fn subscribe(
 			seat.clone(),
 			subject.clone(),
 			policy,
-			same,
+			claimant,
 			authority,
 			fresh,
 		)

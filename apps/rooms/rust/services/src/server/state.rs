@@ -282,20 +282,18 @@ impl State {
 			.map(|(connection, _)| *connection)
 	}
 	/// What a seating changes and reads, borrowed apart so nothing is
-	/// copied, and whether two connections are one proved peer.
-	pub fn seating(
-		&mut self,
+	/// copied, and the durable identity each connection proved.
+	pub fn seating<'a>(
+		&'a mut self,
 	) -> (
-		&mut Rooms<u64, Ref>,
-		&mut Policy,
-		&Authority,
-		impl Fn(u64, u64) -> bool + '_,
+		&'a mut Rooms<u64, Ref>,
+		&'a mut Policy,
+		&'a Authority,
+		impl Fn(u64) -> Option<&'a str> + 'a,
 	) {
 		let connections = &self.connections;
-		let claimant = move |id: u64| connections.get(&id).and_then(|held| held.claimant.as_ref());
-		let same =
-			move |a, b| a == b || matches!((claimant(a), claimant(b)), (Some(left), Some(right)) if left == right);
-		(&mut self.rooms, &mut self.policy, &self.authority, same)
+		let claimant = move |id: u64| connections.get(&id).and_then(|held| held.claimant.as_deref());
+		(&mut self.rooms, &mut self.policy, &self.authority, claimant)
 	}
 	/// Every accepted session as the inventories read it: a closing session
 	/// says so in place of its transport.

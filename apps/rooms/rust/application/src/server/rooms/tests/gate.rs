@@ -63,7 +63,7 @@ fn an_open_rooms_participant_entrance_closes_when_the_room_turns_moderated() {
 				"s",
 				None,
 				&mut world.directory,
-				same,
+				unproved,
 				&world.authority,
 				Some(fresh(9)),
 			)
