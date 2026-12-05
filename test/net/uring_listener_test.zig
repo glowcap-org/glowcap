@@ -11,6 +11,7 @@ const completion = net.completion;
 const Backend = net.uring_white_box.TestBackend;
 const white_box = net.uring_white_box;
 const probe = @import("../support/uring_probe.zig");
+const wait = @import("../support/wait.zig");
 const tcp = net.tcp;
 const fixtures = @import("../support/completion_loop_fixtures.zig");
 
@@ -543,13 +544,43 @@ fn connectOutside(port: u16) !i32 {
     return fd;
 }
 
-fn dialLater(port: u16) void {
-    _ = linux.nanosleep(&.{ .sec = 0, .nsec = 150 * std.time.ns_per_ms }, null);
-    // best-effort: a failed dial leaves the test's own wait to time out and fail.
-    const fd = connectOutside(port) catch return;
-    _ = linux.nanosleep(&.{ .sec = 0, .nsec = 50 * std.time.ns_per_ms }, null);
-    _ = linux.close(fd);
-}
+/// A delayed dial from outside the backend. The backend exposes no "poller has
+/// parked" signal, so the delay stays a sleep. A refused connect is published
+/// and retried until the test finishes or the shared deadline passes, so a
+/// transient refusal cannot leave the unlimited `poll` waiting forever, and
+/// the test still fails on it.
+const Dial = struct {
+    port: u16,
+    failed: std.atomic.Value(bool) = .init(false),
+    done: std.atomic.Value(bool) = .init(false),
+    thread: std.Thread = undefined,
+
+    fn start(self: *Dial) !void {
+        self.thread = try std.Thread.spawn(.{}, run, .{self});
+    }
+
+    fn run(self: *Dial) void {
+        _ = linux.nanosleep(&.{ .sec = 0, .nsec = 150 * std.time.ns_per_ms }, null);
+        var waited_ms: u64 = 0;
+        while (!self.done.load(.acquire) and waited_ms < wait.default_deadline_ms) : (waited_ms += 50) {
+            if (connectOutside(self.port)) |fd| {
+                _ = linux.nanosleep(&.{ .sec = 0, .nsec = 50 * std.time.ns_per_ms }, null);
+                _ = linux.close(fd);
+                return;
+            } else |_| {
+                self.failed.store(true, .release);
+                _ = linux.nanosleep(&.{ .sec = 0, .nsec = 50 * std.time.ns_per_ms }, null);
+            }
+        }
+    }
+
+    /// Stop the dialer and report any refusal it met.
+    fn finish(self: *Dial) !void {
+        self.done.store(true, .release);
+        self.thread.join();
+        if (self.failed.load(.acquire)) return error.DialRefused;
+    }
+};
 
 test "io_uring listener set: a wait without a limit that reaps only the watch waits on" {
     const f = try Fixture.init();
@@ -571,10 +602,14 @@ test "io_uring listener set: a wait without a limit that reaps only the watch wa
     try f.accepted.append(std.testing.allocator, one[0].result);
     // The next wait reaps only that report, which is no completion, and waits
     // on for the one that follows.
-    const dialer = try std.Thread.spawn(.{}, dialLater, .{second.port});
-    defer dialer.join();
+    var dial: Dial = .{ .port = second.port };
+    try dial.start();
+    var dial_finished = false;
+    defer if (!dial_finished) dial.finish() catch {}; // tolerant: a refusal here only repeats the failure the poll or assertion reports.
     try std.testing.expectEqual(@as(usize, 1), try f.backend.poll(&one, -1));
     try std.testing.expectEqual(@as(u64, 31), one[0].user_data);
+    dial_finished = true;
+    try dial.finish();
 }
 
 test "io_uring listener set: a wait parks on a watch the turn before it queued again" {
@@ -587,9 +622,13 @@ test "io_uring listener set: a wait parks on a watch the turn before it queued a
     // The first turn reaps only the cancelled watch and queues it again. The
     // wait submits it before it parks, or no connection could end the wait.
     try probe.cancelWatch(&f.backend);
-    const dialer = try std.Thread.spawn(.{}, dialLater, .{f.port});
-    defer dialer.join();
+    var dial: Dial = .{ .port = f.port };
+    try dial.start();
+    var dial_finished = false;
+    defer if (!dial_finished) dial.finish() catch {}; // tolerant: a refusal here only repeats the failure the poll or assertion reports.
     try std.testing.expectEqual(@as(usize, 1), try f.backend.poll(&one, -1));
     try std.testing.expectEqual(@as(u64, 7), one[0].user_data);
     try f.accepted.append(std.testing.allocator, one[0].result);
+    dial_finished = true;
+    try dial.finish();
 }
