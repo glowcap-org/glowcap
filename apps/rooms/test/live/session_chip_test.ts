@@ -433,7 +433,7 @@ Deno.test("a session's view is the conversation pane in a dialog: its ground, gu
 		),
 		"a phone shows the context's figure alone and leaves what it measures to a screen reader",
 	);
-	const asked = rule(opened, '.live-entry[data-form="asked"] > .row');
+	const asked = rule(source("live-steps.css"), '.live-entry[data-form="asked"] > .row');
 	assert(asked.includes("padding-inline: 0"), "a record's ask takes the record's edge, as a session's does");
 });
 

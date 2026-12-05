@@ -368,7 +368,7 @@ Deno.test("a step's row and a line's card wash under a pointer only, and answer 
 	const read = (path: string) => Deno.readTextFileSync(new URL(`../../web/ui/${path}`, import.meta.url));
 	for (
 		const [sheet, hover, press] of [
-			["live-opened.css", "button.live-entry-head:hover", "button.live-entry-head:active::before {"],
+			["live-steps.css", "button.live-entry-head:hover", "button.live-entry-head:active::before {"],
 			["live.css", ".live-open:hover", ".live-open:active {"],
 		]
 	) {
