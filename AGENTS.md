@@ -22,7 +22,7 @@ Run every gate through
 
 | Task | Load first | Gate |
 | --- | --- | --- |
-| Quick fix in one layer | the rule that loads with the file | `zig build test` or narrower |
+| Quick fix in one layer | the rule that loads with the file | `zig build test` or narrower, plus `wasm-host` when a `src/` type or signature changed |
 | Substantial feature, refactor, sweep, or release check | [work skill](.agents/skills/work/SKILL.md) | `zig build check`, plus `runtime-check` when process behavior changed |
 | Red gate, flake, or bug hunt | [debugging skill](.agents/skills/debugging/SKILL.md) | reproduce alone, then the narrowest failing step |
 | Protocol semantics or layer boundary | [architecture](.agents/rules/architecture.md) + [tests](.agents/rules/tests.md) | `zig build oracle-check`, then `ocapn-conformance` and `goblins-interop`; `check-external` adds every Rooms browser proof |
