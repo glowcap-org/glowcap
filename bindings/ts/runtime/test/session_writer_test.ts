@@ -457,3 +457,55 @@ Deno.test("a close listener failure cannot interrupt Host teardown", async () =>
 		await Promise.all(serving);
 	}
 });
+
+/** Two sessions over one pipe pair; the accepted side's channel close is the
+ * given one. The dialer closes, so the core ends the accepted side on the
+ * partner's abort and nothing the accepted application did. */
+async function serveUntilPartnerAborts(
+	closeAccepted: (close: () => void) => void | Promise<void>,
+): Promise<{ readonly outcome: PromiseSettledResult<void> }> {
+	const exporter = new Host();
+	const dialer = new Host();
+	try {
+		const [dialSide, acceptSide] = channelPair(4096);
+		const inner = acceptSide.close;
+		acceptSide.close = () => closeAccepted(inner);
+		const designator = "127.0.0.1:9011";
+		const [accepted, dialed] = await Promise.all([
+			Session.establishAccepted(exporter, {
+				transport: "tcp",
+				designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
+				serverDesignator: designator,
+				channel: acceptSide,
+				verifiedChannelKey: null,
+			}, 5_000),
+			Session.establishDialedLocator(dialer, bareLocator("tcp", designator), dialSide, 5_000, null),
+		]);
+		const acceptedServing = accepted.serve();
+		const dialedServing = dialed.serve();
+		await dialed.close();
+		const [outcome] = await within(
+			Promise.allSettled([acceptedServing, dialedServing]),
+			5_000,
+			"both serve loops end",
+		);
+		return { outcome };
+	} finally {
+		await dialer.close().catch(() => {});
+		await exporter.close().catch(() => {});
+	}
+}
+
+Deno.test("serve reports a transport close that fails after the core closed the session", async () => {
+	const failure = new Error("close sentinel");
+	const { outcome } = await serveUntilPartnerAborts((close) => {
+		close();
+		throw failure;
+	});
+	assert(outcome.status === "rejected" && outcome.reason === failure, "serve resolved over a failed transport close");
+});
+
+Deno.test("serve resolves when the transport close succeeds after the core closed the session", async () => {
+	const { outcome } = await serveUntilPartnerAborts((close) => close());
+	assert(outcome.status === "fulfilled", "serve rejected over a clean transport close");
+});
