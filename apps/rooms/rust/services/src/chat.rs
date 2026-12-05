@@ -229,8 +229,8 @@ pub async fn run(locator: &str, room: &str, nick: &str) -> Result<(), String> {
 }
 
 async fn session(locator: &str, room: &str, nick: &str) -> Result<(), String> {
-	if let Some(error) = rooms_application::room::inbox::nick_refusal(nick) {
-		return Err(error);
+	if let Some(invalid) = rooms_application::room::inbox::nick_refusal(nick) {
+		return Err(invalid.into());
 	}
 	let locator = rooms_glowcap::routes::locator(locator).ok_or("invalid Rooms directory locator")?;
 	let providers = match locator.transport.as_str() {

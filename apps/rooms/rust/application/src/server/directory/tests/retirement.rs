@@ -16,8 +16,7 @@ fn retirement_releases_exact_custody_once_and_preserves_replacements() {
 	assert_eq!(member_event(&retired.events[0]), Some((false, "Alice", 0)));
 	assert!(dir.retire_registration(&id(1)).events.is_empty());
 	assert!(dir.retire_registration(&id(1)).releases.is_empty());
-	dir.register(1, request("Alice", "replacement-inbox"), id(3), 0)
-		.unwrap();
+	dir.register(1, request("Alice", "replacement-inbox"), id(3)).unwrap();
 	let repeated = dir.retire_registration(&id(1));
 	assert!(repeated.events.is_empty() && repeated.releases.is_empty());
 	assert_eq!(dir.member_registration("Alice").unwrap(), id(3));

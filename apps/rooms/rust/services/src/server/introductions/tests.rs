@@ -21,7 +21,6 @@ fn register(policy: &mut Policy, inbox: &Ref, connection: u64, generation: u64) 
 				claimant: None,
 			},
 			id(generation),
-			0,
 		)
 		.unwrap();
 }

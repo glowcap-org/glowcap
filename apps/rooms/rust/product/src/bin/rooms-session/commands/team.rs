@@ -167,7 +167,7 @@ mod tests {
 		start.named.insert("locator".into(), vec!["unused".into()]);
 		for (nick, reason) in [
 			("aLiCe", "duplicate roster nickname: aLiCe".to_owned()),
-			("HERE", nick_refusal("HERE").unwrap()),
+			("HERE", nick_refusal("HERE").unwrap().to_string()),
 		] {
 			start.named.insert("member".into(), vec![nick.into()]);
 			assert_eq!(run(&start).await.unwrap_err().message, reason);

@@ -3,17 +3,64 @@
 //! file name a room's name encodes to. The row is the only form a history
 //! directory holds, so it is portable between deployments.
 use super::{Error, KeptLine, LINE_VERSION, validate_fields};
-use crate::room::{
-	act::Act,
-	message::LineId,
-	place::{Place, ThreadWord},
-	threads::Threads,
+use crate::{
+	open_graph::selection_wire,
+	room::{
+		act::{self, Act},
+		inbox::MAX_NICK,
+		line::MAX_LINE_BYTES,
+		links,
+		message::LineId,
+		place::{self, Place, ThreadWord, WORD_CHARS},
+		threads::{MAX_OPEN, Threads},
+	},
 };
 use alloc::{
 	borrow::Cow,
+	format,
 	string::{String, ToString},
 	vec::Vec,
 };
+
+/// The digits of the widest number a row or header writes: an id, an `at`,
+/// or a header's `next`, each at most one past [LineId::MAX].
+const NUMBER_DIGITS: usize = (LineId::MAX + 1).ilog10() as usize + 1;
+const VERSION_DIGITS: usize = LINE_VERSION.ilog10() as usize + 1;
+
+/// The widest row a room file holds, its newline included: the keys and
+/// punctuation of a row that writes every key, and each value at its widest
+/// as JSON writes it.
+/// - `id` and `at`: `NUMBER_DIGITS` each.
+/// - `from`: [MAX_NICK] UTF-16 units, each at most six bytes, a control
+///   character JSON writes as `\u00XX`.
+/// - `text`: [MAX_LINE_BYTES] bytes, each at most six for the same reason.
+/// - `previews`, `links`, `place`, `act`: each value's own wire bound.
+///
+/// A preview's URL also appears in the text, so no row reaches both the
+/// text and the preview bounds. Adding them keeps the sum a plain expression
+/// that holds whatever form URL normalization gives a preview.
+pub const MAX_ROW_BYTES: usize = ROW_PUNCTUATION.len()
+	+ VERSION_DIGITS
+	+ 2 * NUMBER_DIGITS
+	+ 6 * MAX_NICK
+	+ 6 * MAX_LINE_BYTES
+	+ selection_wire::MAX_ENCODED_BYTES
+	+ links::MAX_ENCODED_BYTES
+	+ place::MAX_ENCODED_BYTES
+	+ act::MAX_ENCODED_BYTES
+	+ 1;
+const ROW_PUNCTUATION: &str = r#"{"version":,"id":,"from":"","text":"","previews":,"links":,"place":"","act":,"at":}"#;
+
+/// The widest header row, its newline included: `next`, and [MAX_OPEN]
+/// threads, each its word and the id of its newest line.
+pub const MAX_HEADER_BYTES: usize = HEADER_PUNCTUATION.len()
+	+ VERSION_DIGITS
+	+ NUMBER_DIGITS
+	+ MAX_OPEN * (THREAD_PUNCTUATION.len() + WORD_CHARS + NUMBER_DIGITS)
+	+ 1;
+const HEADER_PUNCTUATION: &str = r#"{"version":,"next":,"threads":[]}"#;
+/// One thread's brackets, quotes, and the comma before the next one.
+const THREAD_PUNCTUATION: &str = r#"["",],"#;
 
 /// One persisted row in the room-history store's JSON form. The `previews`
 /// key is written only when a preview was chosen, the `links` key only when
@@ -181,11 +228,29 @@ pub fn decode_line(row: &str) -> Result<KeptLine, Error> {
 	})
 }
 
-/// The file a room's history lives in, `<name>.jsonl` with the name encoded
-/// the way JavaScript's `encodeURIComponent` encodes it, so a directory of
-/// files remains portable across server deployments.
+/// The most bytes one file name may hold.
+pub const FILE_NAME_BYTES: usize = 255;
+/// The most bytes a writer adds to a room file's name: a rewrite stages it as
+/// `.<name>.tmp-<pid>-<n>`, with a `u32` pid and a `u64` counter.
+pub const STAGED_NAME_BYTES: usize = ".".len() + ".tmp-".len() + 10 + "-".len() + 20;
+const FILE_SUFFIX: &str = ".jsonl";
+/// Opens a long name. The percent form never writes it.
+const LONG_NAME: char = '=';
+
+/// The file a room's history lives in. A room's key is written the way
+/// JavaScript's `encodeURIComponent` writes it, then `.jsonl`, whenever that
+/// name and [STAGED_NAME_BYTES] fit [FILE_NAME_BYTES]. A key too long for that
+/// is written as `=`, its bytes in lowercase hex, then `.jsonl`.
 pub fn file_name(room: &str) -> String {
-	let mut out = String::with_capacity(room.len() + 6);
+	let percent = percent_name(room);
+	if percent.len() + STAGED_NAME_BYTES <= FILE_NAME_BYTES {
+		return percent;
+	}
+	format!("{LONG_NAME}{}{FILE_SUFFIX}", crate::fields::lower_hex(room.as_bytes()))
+}
+
+fn percent_name(room: &str) -> String {
+	let mut out = String::with_capacity(room.len() + FILE_SUFFIX.len());
 	for byte in room.bytes() {
 		match byte {
 			b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
@@ -199,28 +264,39 @@ pub fn file_name(room: &str) -> String {
 			}
 		}
 	}
-	out.push_str(".jsonl");
+	out.push_str(FILE_SUFFIX);
 	out
 }
 
 /// The room a file name stands for, when the name is exactly what
 /// `file_name` writes for it.
 pub fn room_of_file(name: &str) -> Option<String> {
-	let encoded = name.strip_suffix(".jsonl")?;
-	let bytes = encoded.as_bytes();
-	let mut out = Vec::with_capacity(bytes.len());
-	let mut at = 0;
-	while at < bytes.len() {
-		if bytes[at] == b'%' {
-			let digit = |byte: u8| (byte as char).to_digit(16).map(|d| d as u8);
-			let (high, low) = (digit(*bytes.get(at + 1)?)?, digit(*bytes.get(at + 2)?)?);
-			out.push(high << 4 | low);
-			at += 3;
-		} else {
-			out.push(bytes[at]);
-			at += 1;
+	let encoded = name.strip_suffix(FILE_SUFFIX)?;
+	let digit = |byte: u8| (byte as char).to_digit(16).map(|d| d as u8);
+	let out = if let Some(hex) = encoded.strip_prefix(LONG_NAME) {
+		hex.as_bytes()
+			.chunks(2)
+			.map(|pair| match pair {
+				[high, low] => Some(digit(*high)? << 4 | digit(*low)?),
+				_ => None,
+			})
+			.collect::<Option<Vec<u8>>>()?
+	} else {
+		let bytes = encoded.as_bytes();
+		let mut out = Vec::with_capacity(bytes.len());
+		let mut at = 0;
+		while at < bytes.len() {
+			if bytes[at] == b'%' {
+				let (high, low) = (digit(*bytes.get(at + 1)?)?, digit(*bytes.get(at + 2)?)?);
+				out.push(high << 4 | low);
+				at += 3;
+			} else {
+				out.push(bytes[at]);
+				at += 1;
+			}
 		}
-	}
+		out
+	};
 	let room = String::from_utf8(out).ok()?;
 	(file_name(&room) == name).then_some(room)
 }

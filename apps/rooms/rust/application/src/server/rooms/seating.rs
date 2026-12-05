@@ -59,8 +59,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				},
 			)));
 		}
-		if let Some(unnameable) = nick_refusal(nick) {
-			return Err(refuse(Refusal::coded(FailureCode::NickTooLong, unnameable)));
+		if let Some(invalid) = nick_refusal(nick) {
+			return Err(refuse(invalid.into()));
 		}
 		let created = if !self.rooms.contains_key(&entrance.room) {
 			let Some(durable) = entrance.durable.as_deref() else {
@@ -185,6 +185,22 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				),
 			)));
 		};
+		// Everything that can refuse is taken before an old seat leaves, so a
+		// refusal changes nothing. Leaving ends what the old seat let in, which
+		// can be the very invitation admitting this claim.
+		let files = match self.files.member(&room.files) {
+			Ok(files) => files,
+			Err(error) => return Err(refuse(Refusal::plain(error))),
+		};
+		if let Gate::Invitation(key) = &entrance.gate {
+			// The gate was open a moment ago, so its row should still be live.
+			let Some(row) = self.invitations.get_mut(key) else {
+				return Err(refuse(Refusal::plain("this invitation is no longer open")));
+			};
+			if let Err(reason) = row.admission.admit() {
+				return Err(refuse(Refusal::plain(reason)));
+			}
+		}
 		let mut effects = Effects::default();
 		// A proved reconnect may arrive before the replaced transport's terminal
 		// edge. Its claim distinguishes a replacement from a collision, so the
@@ -199,17 +215,6 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let Some(room) = self.rooms.get_mut(&entrance.room) else {
 			return Err(refuse(closed()));
 		};
-		let files = match self.files.member(&room.files) {
-			Ok(files) => files,
-			Err(error) => return Err(refuse(Refusal::plain(error))),
-		};
-		if let Gate::Invitation(key) = &entrance.gate {
-			// The gate was open a moment ago, so its row should still be live.
-			let Some(row) = self.invitations.get_mut(key) else {
-				return Err(refuse(Refusal::plain("this invitation is no longer open")));
-			};
-			row.admission.admit().map_err(|reason| refuse(Refusal::plain(reason)))?;
-		}
 		let proved = claimant(connection).map(|designator| authority.proved_peer(designator));
 		let author = crate::room::author::Author::seated(room.entry_id.as_str(), proved, nick, key.0);
 		room.members.push(Member {

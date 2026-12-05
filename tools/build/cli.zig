@@ -4,6 +4,7 @@ const std = @import("std");
 const commands = @import("commands.zig");
 const iroh_build = @import("iroh.zig");
 const execution = @import("execution.zig");
+const install_digest = @import("install_digest.zig");
 
 pub const Inputs = struct {
     target: std.Build.ResolvedTarget,
@@ -141,6 +142,7 @@ fn cliModule(
         root,
     );
     module.addImport("relay_tls", relay_tls);
+    install_digest.addTo(b, module, in.target);
     module.addImport("vaxis", vaxis);
     module.addOptions("build_options", options);
     if (link_iroh) iroh_build.linkIrohSidecar(b, module, in.target, in.iroh_sidecar_archive);
@@ -161,6 +163,7 @@ fn testApiModule(
     });
     module.addImport("glowcap", in.glowcap);
     module.addImport("relay_tls", in.check_relay);
+    install_digest.addTo(b, module, in.target);
     module.addImport("vaxis", vaxis);
     module.addImport("iroh", in.iroh);
     module.addImport("iroh_sidecar_stub", iroh_stub);
