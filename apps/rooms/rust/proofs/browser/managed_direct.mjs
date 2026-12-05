@@ -36,8 +36,44 @@ export async function managedDirect(
 	await peerNotice((event) =>
 		event.target.id === peerDirect.id && event.notice.kind === "typing" && event.notice.on === false
 	);
-	const peerPost = await peerCommand("direct-post", "say", peerDirect.id, "A direct message through Loam");
+	// A well-formed link with an unsupported transport stops as undialed.
+	// Ill-formed follow requests are refused before starting a follow.
+	const unsupported = "ocapn://abc.tcp-testing-only/s/nothing";
+	for (
+		const [kind, link, depth] of [["Bad Kind", unsupported, "brief"], ["transcript", "http://x/s/y", "brief"], [
+			"transcript",
+			unsupported,
+			"deep",
+		]]
+	) {
+		if (!await workspace.liveFollowing(kind, link, depth, [], false).then(() => false, () => true)) {
+			throw new Error(`a follow of ${kind} ${link} ${depth} was not refused`);
+		}
+	}
+	const follow = await workspace.liveFollowing("transcript", unsupported, "brief", [], false);
+	const view = await bounded(follow.read(), "the follow of an unsupported transport did not answer");
+	if (view == null || view.stopped !== "undialed" || view.copy != null) {
+		throw new Error(`an unsupported transport did not stop as undialed without a copy: ${JSON.stringify(view)}`);
+	}
+	// The session owns the hold: it refuses a read after a release, and a second
+	// release changes nothing.
+	await follow.release();
+	if (!await follow.read().then(() => false, () => true)) throw new Error("a released follow answered a read");
+	await follow.release();
+	// The line links a live object. Its links stay on it through an edit and a
+	// refile, in each event and each archive, until it is withdrawn.
+	const links = [["transcript", "ocapn://abc.tcp-testing-only/s/direct"]];
+	const linked = (found) => JSON.stringify(found ?? []) === JSON.stringify(links);
+	const peerPost = await peerCommand(
+		"direct-post",
+		"say",
+		peerDirect.id,
+		"A direct message through Loam",
+		"[]",
+		JSON.stringify(links),
+	);
 	const directLine = await message("A direct message through Loam");
+	if (!linked(directLine.notice.links)) throw new Error("the direct line arrived without its links");
 	if (!directLine.notice.marker || !peerPost.result.line || !peerPost.result.id) {
 		throw new Error("the direct post did not return its sender identity and real line actor");
 	}
@@ -74,6 +110,9 @@ export async function managedDirect(
 								"outgoing recording lost its admitted sender or conversation",
 							);
 						}
+						if (linked(row.links) !== (state !== "withdrawn")) {
+							throw new Error("outgoing recording does not hold the line's links while it stands");
+						}
 						return row;
 					}
 					await new Promise((resolve) => setTimeout(resolve, 10));
@@ -94,7 +133,26 @@ export async function managedDirect(
 	) {
 		throw new Error("direct edit lost its original archive coordinates");
 	}
+	if (!linked(directEdit.notice.links)) throw new Error("a direct edit took the line's links");
 	await senderArchived("A direct edit through Loam", "edited");
+	const receiverHistory = await workspace.deviceHistory(false);
+	held.push(receiverHistory);
+	await bounded(
+		(async () => {
+			for (;;) {
+				const page = await receiverHistory.read(archiveFilter, "0", 100);
+				const row = page.records.find(({ record }) =>
+					record.kind === "line" && record.text === "A direct edit through Loam"
+				)?.record;
+				if (row) {
+					if (!linked(row.links)) throw new Error("the receiver's recording lost the line's links");
+					return;
+				}
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			}
+		})(),
+		"receiver archive commitment",
+	);
 	const sentBytes = new TextEncoder().encode("Exact outgoing direct bytes");
 	const refile = await peerSession.prepareUpload(
 		"sender-refile",
@@ -124,7 +182,9 @@ export async function managedDirect(
 		if (status !== "pending") throw new Error(`direct refile receipt: ${status}`);
 		senderCursor = (await peerObservation.receive(senderCursor)).cursor;
 	}
-	await message("A direct refile through Loam");
+	if (!linked((await message("A direct refile through Loam")).notice.links)) {
+		throw new Error("a direct refile took the line's links");
+	}
 	const sentRecord = await senderArchived("A direct refile through Loam", "edited", 1);
 	const sentBlob = await senderHistory.attachment(JSON.stringify(sentRecord), 0);
 	held.push(sentBlob);
@@ -139,6 +199,7 @@ export async function managedDirect(
 	if (JSON.stringify(directWithdrawal.notice.history) !== JSON.stringify(directLine.notice.history)) {
 		throw new Error("direct withdrawal lost its original archive coordinates");
 	}
+	if (directWithdrawal.notice.links.length !== 0) throw new Error("a withdrawn direct line kept its links");
 	await senderArchived("", "withdrawn");
 	const directReply = await workspace.prepareCommand("direct-reply", (await workspace.snapshot()).revision, "say", [
 		"direct",

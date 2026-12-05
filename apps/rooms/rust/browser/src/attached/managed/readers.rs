@@ -70,7 +70,7 @@ impl RoomsManagedWorkspace {
 			let lines = workspace.history(seat).await.map_err(RuntimeError::from)?;
 			let output = js_sys::Array::new();
 			for line in lines {
-				output.push(&json(&serde_json::json!({"from": line.from, "text": line.text, "at": line.at, "previewUrls": line.previews.urls()}).to_string())?);
+				output.push(&json(&serde_json::json!({"id": line.id.get(), "from": line.from, "text": line.text, "at": line.at, "previewUrls": line.previews.urls(), "links": line.links, "place": line.place.encode(), "act": line.act}).to_string())?);
 			}
 			Ok(output.into())
 		})

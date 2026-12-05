@@ -18,7 +18,7 @@ use std::{
 	process::{Command, Stdio},
 };
 
-fn canonical_typescript(text: String) -> Result<String, String> {
+pub fn canonical_typescript(text: String) -> Result<String, String> {
 	// Formatting participates in generation and comparison. Manual formatting
 	// of the generated mirror must not make --check disagree with its owner.
 	let mut formatter = Command::new("deno")

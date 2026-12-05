@@ -99,6 +99,7 @@ export const MAX_LINE_LINKS = 4;
 export const MAX_LINE_LINKS_BYTES = 8258;
 export const MAX_LINE_ACT_BODY_BYTES = 1024;
 export const MAX_WORD_BYTES = 16;
+export const MAX_CALL_BYTES = 4096;
 export const MAX_GATEWAY_NAME = 128;
 export const TRANSFER_STALL_MS = 60000;
 export const TRACE_REFUSED_CLOSE_CODE = 4403;
@@ -170,3 +171,119 @@ export const COMMAND_EFFECT_OPS = [
 	"kick",
 ] as const;
 export type CommandEffectOp = (typeof COMMAND_EFFECT_OPS)[number];
+export const TRANSCRIPT_KIND = "transcript";
+export const TRANSCRIPT_STOP_VERB = "stop";
+export const TRANSCRIPT_ANSWER_VERB = "answer";
+export const TRANSCRIPT_DECLINE_VERB = "decline";
+export const TRANSCRIPT_MAX_ENTRIES = 256;
+export const TRANSCRIPT_MAX_ROOM_ASKERS = 8;
+export const TRANSCRIPT_MAX_BODY_BYTES = 32768;
+export const TRANSCRIPT_MAX_TITLE_BYTES = 200;
+export const TRANSCRIPT_MAX_PRODUCER_BYTES = 64;
+export const TRANSCRIPT_MAX_PATH_BYTES = 4096;
+export const TRANSCRIPT_MAX_ITEMS = 64;
+export const TRANSCRIPT_MAX_CHOICES = 8;
+export const TRANSCRIPT_MAX_ANSWER_BYTES = 2048;
+export const FOLLOW_DEPTHS = [
+	"brief",
+	"whole",
+] as const;
+export const FOLLOW_STOPS = [
+	"closed",
+	"gone",
+	"unreachable",
+	"refused",
+	"undialed",
+	"opening",
+	"paused",
+	"retired",
+] as const;
+export const FOLLOW_REMEMBERED_STOPS = [
+	"closed",
+	"gone",
+] as const;
+export const FOLLOW_PASSING_STOPS = [
+	"unreachable",
+	"refused",
+	"opening",
+] as const;
+export const ENTRY_STATUSES = [
+	"pending",
+	"active",
+	"done",
+	"failed",
+	"declined",
+] as const;
+export const ENTRY_VOICES = [
+	"producer",
+	"person",
+] as const;
+export const ITEM_STATES = [
+	"pending",
+	"active",
+	"done",
+] as const;
+export const PROGRESS_OPEN_WORDS = [
+	"working",
+	"waiting",
+	"idle",
+] as const;
+export const PROGRESS_CLOSED_WORD = "closed";
+export const ENDING_WORDS = [
+	"done",
+	"stopped",
+	"failed",
+	"lost",
+] as const;
+export const TERMINAL_KIND = "terminal";
+export const TERMINAL_STOP_VERB = "stop";
+export const TERMINAL_INPUT_VERB = "input";
+export const TERMINAL_STATUS_WORDS = [
+	"running",
+	"stopped",
+	"lost",
+] as const;
+export const TERMINAL_EXITED_WORD = "exited";
+export const TERMINAL_MARKS = [
+	"bold",
+	"dim",
+	"italic",
+	"underline",
+	"struck",
+] as const;
+export const TERMINAL_PAINT_WORDS = [
+	"ink",
+	"paper",
+] as const;
+export const TERMINAL_PALETTE_WORD = "palette";
+export const TERMINAL_RGB_WORD = "rgb";
+export const TERMINAL_LINES_WORD = "lines";
+export const TERMINAL_WITHHELD_WORD = "withheld";
+export const THREAD_KIND = "thread";
+export const THREAD_SET_VERB = "set";
+export const THREAD_MAX_HARNESS_BYTES = 200;
+export const THREAD_MAX_SETTINGS = 8;
+export const THREAD_MAX_CHOICES = 64;
+export const THREAD_MAX_COMMANDS = 256;
+export const THREAD_MAX_TURNS = 16;
+export const THREAD_MAX_LINES = 8;
+export const THREAD_MAX_NAME_BYTES = 64;
+export const THREAD_MAX_DESCRIPTION_BYTES = 256;
+export const THREAD_MAX_HINT_BYTES = 128;
+export const THREAD_STATUS_WORDS = [
+	"open",
+	"closed",
+	"lost",
+] as const;
+export const THREAD_ASKED_WORDS = [
+	"lines",
+	"schedule",
+] as const;
+export const BOT_KIND = "bot";
+export const BOT_MAX_NAME_BYTES = 200;
+export const BOT_MAX_TURNS = 16;
+export const BOT_STATUS_WORDS = [
+	"open",
+	"closed",
+	"lost",
+] as const;

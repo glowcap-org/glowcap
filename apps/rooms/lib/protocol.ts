@@ -172,7 +172,8 @@ export { EDIT, WITHDRAW } from "./protocol_data.ts";
  *
  * `edit` is text-only, so a caption change leaves the files alone. `refile`
  * is the only verb that changes the set. Refiling a line down to no files and
- * no caption withdraws it, because an empty line is nothing. */
+ * no caption withdraws it, because an empty line is nothing. A line that
+ * carries links is not empty, and only `withdraw` takes it back. */
 export { REFILE } from "./protocol_data.ts";
 
 /** The tags a room puts at the third argument of a line it sends. The note
@@ -188,16 +189,19 @@ export { EDITED, HISTORY, WITHDRAWN } from "./protocol_data.ts";
  * receiving connection, so retaining a file does not require downloading it
  * again. A client that predates this skips the tag and keeps showing the
  * files it already had, which is stale but never wrong. */
-export { LEAVE, LINE_BYTES, OFFLINE, REFILED, SUBJECT, TYPING } from "./protocol_data.ts";
+export { LINE_BYTES, REFILED, SUBJECT } from "./protocol_data.ts";
 export {
 	AWAY,
 	CARRIES,
+	LEAVE,
+	OFFLINE,
 	PROFILE,
 	PROFILES,
 	ROOM_FEATURES,
 	ROOM_MEMBERS,
 	type RoomFeature,
 	SET_PROFILE,
+	TYPING,
 } from "./protocol_presence.ts";
 
 /* A client that received `retained` may send `postRetained(text, previews,
@@ -319,6 +323,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 //
 //   `"line"`, id            an ordinary line, and the id this room knows it by
 //   `"line"`, id, …files    a line carrying that id and a run of file records
+//                           (sent again under its id when a line posted with links alone gets words)
 //   `"edited"`, id          that line now reads as this notify's text
 //   `"refiled"`, id, …files that line's files are now exactly this run
 //   `"withdrawn"`, id       that line is taken back
@@ -332,6 +337,18 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 //   `"subject"`, text, link? what the room is about (empty: taken down)
 //   `"line-bytes"`, n       the longest line this room will carry
 //
+// After its files, a line carries up to five tagged values, in this order. A reader takes the ones it knows and draws the line
+// either way.
+//
+//   `"link-previews-v1"`, selection  the previews its poster chose, as a JSON list of URLs
+//   `"line-links-v1"`, links         the links the line carries, as a JSON list of [kind, link] pairs
+//   `"operation"`, id                the operation this line answers, on its poster's connection
+//   `"line-place-v1"`, place         `opens:<word>` or `in:<word>`, a thread's word being 32 lowercase hex characters
+//   `"line-act-v1"`, act             an act in a thread, as the JSON list [link, verb, body in hex], the verb one of stop, answer, set
+//
+// A poster sends a line's links, place, and act as those same tags and values after the arguments of any post verb that
+// takes a preview selection. The room keeps them exactly or refuses the post, repeats links on an edit, and ends each history
+// row with the links, id, place, and act. `history` takes an optional thread word, and a room answers that thread's lines.
 // An id names a line within one live room generation. Current subscribers use
 // it to apply edits and withdrawals, and when retention is enabled the room uses
 // the same id to update or remove its kept copy before answering later history
@@ -618,14 +635,6 @@ export { MEMBER_REGISTRATION } from "./protocol_data.ts";
  * additive `notify` tails, so a baseline Rooms client that accepts
  * `notify(from, text, . rest)` stays compatible while a newer client can act on
  * the structured fact:
- *
- * `notify("room", "", "typing", nick, on)`: `nick` is the member who started or
- * stopped typing and `on` is a boolean. It carries no line text and is never
- * stored.
- *
- * `notify("room", text, "offline", ...names)` marks known members offline.
- * A native room advertising `presence-moments` sends blank text for the
- * roster snapshot at arrival and display text for a live disconnect.
  *
  * `notify("room", reason, "membershipEnded")` says this inbox's membership is
  * over. The reason remains useful line text to an older client.

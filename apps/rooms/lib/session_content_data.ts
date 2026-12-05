@@ -183,6 +183,7 @@ export const SESSION_CONTENT = {
 			"directoryName",
 			"directoryInbox",
 			"sourceBlob",
+			"botOperator",
 		],
 		operationsInterfaces: ["listeners", "diagnostics", "trace", "peering", "ircGateway", "ircConnection"],
 		localCommands: [
@@ -202,6 +203,7 @@ export const SESSION_CONTENT = {
 			"setDirectoryStanding",
 			"setRoomStanding",
 			"setRoomProfile",
+			"declareBot",
 			"setRoomAudience",
 			"setEffectiveStanding",
 			"dropRoomModerator",
@@ -351,6 +353,7 @@ export const SESSION_COMMAND_REQUIREMENTS = {
 	"setDirectoryStanding": { "conditional": [], "targets": [], "workspace": ["interactWorkspace"] },
 	"setRoomStanding": { "conditional": [], "targets": [], "workspace": ["interactWorkspace"] },
 	"setRoomProfile": { "conditional": [], "targets": [], "workspace": ["replaceWorkspace"] },
+	"declareBot": { "conditional": [], "targets": [], "workspace": ["interactWorkspace"] },
 	"setRoomAudience": { "conditional": [], "targets": [], "workspace": ["interactWorkspace"] },
 	"setEffectiveStanding": { "conditional": [], "targets": [], "workspace": ["interactWorkspace"] },
 	"dropRoomModerator": { "conditional": [], "targets": [], "workspace": ["interactWorkspace", "manageCustody"] },
@@ -406,7 +409,7 @@ export const SESSION_COMMAND_REQUIREMENTS = {
 	"revokeIssuedArchiveShare": { "conditional": [], "targets": ["archiveRevoke"], "workspace": ["interactWorkspace"] },
 	"setRoomSubject": { "conditional": [], "targets": ["roomSubject"], "workspace": ["interactWorkspace"] },
 	"setRoomAway": { "conditional": [], "targets": ["membershipPresence"], "workspace": ["interactWorkspace"] },
-	"applyRoomProfile": { "conditional": [], "targets": ["membershipPresence"], "workspace": ["replaceWorkspace"] },
+	"applyRoomProfile": { "conditional": [], "targets": ["membershipPresence"], "workspace": ["interactWorkspace"] },
 	"retireRoomMembership": {
 		"conditional": [],
 		"targets": ["membershipRetirement"],
