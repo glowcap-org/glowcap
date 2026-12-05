@@ -142,10 +142,10 @@ Releases before 0.1.7 are in the
 - A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.
 - On a phone, focusing the Rooms composer and then switching conversations no longer sends the new conversation to its end over the place you had left it.
 - A Rooms direct conversation whose session cannot be read now says so in the operations page's diagnostics and waits longer between tries, up to a minute, instead of retrying every five seconds without a word.
-- A Rooms membership that cannot read its workspace while it checks that it is still wanted now shows that failure and reads again on retry. It used to carry on as if nothing had changed.
+- Joining a room or a directory whose saved state Rooms cannot read now shows that failure and reads again when you retry. It used to carry on as if nothing had changed.
 - A Rooms bot's thread and its waiting status name one member once when their name was spelled two ways, as in "Waiting for ann to answer" instead of "ann or Ann".
-- A Rooms access label is limited to 120 bytes everywhere you set it, as the session counts it. Renaming an access no longer takes a label of up to 120 UTF-16 units that the session then refuses, and the field no longer cuts off what you type.
-- When testing a Rooms server fails outright, the Server field says why and Test is available again. Before, the button stayed busy, and the Settings card said nothing.
+- A Rooms access label has one length limit everywhere you set it. Renaming an access no longer takes a long label in a non-Latin script that the session then refuses, and the field says when a label is too long instead of cutting off what you type.
+- When testing a Rooms server fails outright, the Server field says why and Test is available again. Before, the button stayed busy. The Settings card now says why its own check failed, where it showed only that the server was away.
 
 ## [0.1.9] - 2026-11-27
 
