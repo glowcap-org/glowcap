@@ -1,10 +1,8 @@
 # Every check of a commit. ci/README.md is the map: plan selects the groups,
 # one job prepares the toolchain image, each group compiles once and tests in
 # parallel (check-group.yml), macOS and the workflow audit run beside them,
-# and `gates` is the one required result. Pull requests into dev run the
-# groups their paths reach. Everything else runs full validation, and only a
-# full run reports `gates`, which the main ruleset reads from the dev push
-# run whose success starts promote.yml.
+# and the aggregate reports the plan's scope. The main ruleset requires
+# `gates` from full validation on the dev push that starts promotion.
 name: check
 
 on:
@@ -13,6 +11,7 @@ on:
   push:
     branches: [dev]
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -25,7 +24,9 @@ on:
         options: [check, fuzz]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.inputs.suite || 'check' }}
+  # Metadata edits and PR reruns have their own keys. A rerun of an older
+  # event must not cancel validation of the current decision to review a PR.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.inputs.suite || 'check' }}${{ (github.event.action == 'edited' && !github.event.changes.base || github.event_name == 'pull_request' && github.run_attempt != '1') && github.run_id || '' }}
   # A dev push run finishes when a newer push arrives, because its success is
   # what moves main. The newest waiting push runs next. Any other event's newer
   # run replaces the one in progress.
@@ -38,14 +39,15 @@ permissions:
 jobs:
   plan:
     if: &check-suite >-
-      github.event_name == 'push' || github.event_name == 'pull_request' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)) ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.suite == 'check')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       groups: ${{ steps.select.outputs.groups }}
-      full: ${{ steps.select.outputs.full }}
+      scope: ${{ steps.select.outputs.scope }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,14 +131,16 @@ jobs:
           fail-on-severity: low
           comment-summary-in-pr: never
 
-  # The one required result. It runs whatever happened above, and
-  # ci/report.py fails it unless every dependency succeeded.
+  # Always report the selected validation, including any failed prerequisites.
   gates:
-    name: ${{ needs.plan.outputs.full == 'true' && 'gates' || 'dev-gates' }}
+    name: >-
+      ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-edit' ||
+      needs.plan.outputs.scope == 'full' && 'gates' || needs.plan.outputs.scope == 'draft' && 'draft-checks' || 'dev-gates' }}
     needs: [plan, image, linux, macos-runtime, workflows, dependencies]
     if: >-
       always() && (
-      github.event_name == 'push' || github.event_name == 'pull_request' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)) ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.suite == 'check'))
     runs-on: ubuntu-24.04
@@ -215,7 +219,9 @@ jobs:
           if-no-files-found: error
 
   macos-runtime:
-    if: *check-suite
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-edit-macos' || 'macos-runtime' }}
+    needs: plan
+    if: needs.plan.outputs.scope == 'full' || needs.plan.outputs.scope == 'development'
     runs-on: macos-15
     timeout-minutes: 30
     steps:

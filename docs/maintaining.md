@@ -224,7 +224,8 @@ each gate ended ([`ci/evidence.py`](../ci/evidence.py)). A full local run
 writes `zig-out/evidence/<commit>.json` and, on a clean checkout, attaches a
 Git note under `refs/notes/evidence`. A phase run writes
 `zig-out/evidence/<phase>/<commit>.json` without attaching a note. CI uploads
-these records as `evidence-<commit>-<phase>` artifacts on success and failure.
+these records as `evidence-<commit>-<phase>-<attempt>` artifacts on success and
+failure.
 To publish notes from a full local run, use
 `git push origin refs/notes/evidence`.
 

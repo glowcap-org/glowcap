@@ -1,11 +1,9 @@
 """Finish check.yml with one qualification result and linked job diagnostics.
 
-Actions' needs results decide success: every job the aggregate needs must
-have succeeded, and check.yml's `needs` list is the one place that names
-those jobs. Job details only enrich the summary: an unavailable read API
-cannot hide a failed dependency or invalidate a pass. The workflow supplies
-VALIDATION_NEEDS, the Actions run identity and its read-only token. No
-repository or registry state is changed.
+Actions' needs results decide success. Every dependency must succeed, with
+one planned exception for the omitted macOS job in a Linux-only run.
+Job details only enrich the summary. The workflow supplies VALIDATION_NEEDS,
+the Actions run identity and its read-only token.
 """
 
 import json
@@ -15,9 +13,26 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from plan import DEVELOPMENT, DRAFT, FULL, LINUX_ONLY, SOURCE
+
+LABELS = {FULL: "Full validation", DEVELOPMENT: "Selected checks", DRAFT: "Draft checks", SOURCE: "Source checks"}
+
+
+def scope_of(needs):
+    return needs.get("plan", {}).get("outputs", {}).get("scope")
+
+
+def mismatches(needs):
+    linux_only = scope_of(needs) in LINUX_ONLY
+    for name, need in needs.items():
+        result = need.get("result", "missing")
+        expected = "skipped" if linux_only and name == "macos-runtime" else "success"
+        if result != expected:
+            yield name, result, expected
+
 
 def qualification(needs):
-    return bool(needs) and all(need.get("result") == "success" for need in needs.values())
+    return scope_of(needs) in LABELS and not any(mismatches(needs))
 
 
 def cell(value):
@@ -26,8 +41,8 @@ def cell(value):
 
 def render(needs, jobs, warning=None):
     passed = qualification(needs)
-    scope = "Full validation" if needs.get("plan", {}).get("outputs", {}).get("full") == "true" else "Selected checks"
-    lines = [f"## {scope} {'passed' if passed else 'failed'}", "", "| Dependency | Result |", "| --- | --- |"]
+    label = LABELS.get(scope_of(needs), "Validation")
+    lines = [f"## {label} {'passed' if passed else 'failed'}", "", "| Dependency | Result |", "| --- | --- |"]
     for name, need in needs.items():
         lines.append(f"| {name} | {cell(need.get('result', 'missing'))} |")
     failed = [job for job in jobs if job.get("conclusion") in ("failure", "cancelled", "timed_out")]
@@ -80,11 +95,10 @@ def main():
         output.write(summary)
     print(summary)
     if not qualification(needs):
-        for name, need in needs.items():
-            if need.get("result") != "success":
-                print(
-                    f"::error::Validation dependency {name} ended as {need.get('result', 'missing')}", file=sys.stderr
-                )
+        if scope_of(needs) not in LABELS:
+            print("::error::The plan did not provide a recognized validation scope", file=sys.stderr)
+        for name, result, expected in mismatches(needs):
+            print(f"::error::Validation dependency {name} ended as {result}. Expected {expected}.", file=sys.stderr)
         return 1
     return 0
 

@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from workflows import jobs, on_path, run, selected, step, stub, text, workflow
+from workflows import jobs, on_path, run, selected, step, stub, text, value, workflow
 
 CHECK = ".github/workflows/check.yml"
 PROMOTE = ".github/workflows/promote.yml"
@@ -49,16 +49,15 @@ class ProtectionTest(unittest.TestCase):
             checks = rules["required_status_checks"]
             self.assertTrue(checks["strict_required_status_checks_policy"])
             found = jobs(CHECK)
+            full = {"needs": {"plan": {"outputs": {"scope": "full"}}}}
             for check in checks["required_status_checks"]:
                 self.assertGreater(check["integration_id"], 0)
                 self.assertIn(check["context"], found)
-                self.assertTrue(selected(found[check["context"]].get("if"), push_to_dev))
+                self.assertTrue(selected(found[check["context"]].get("if"), push_to_dev, context=full))
             self.assertEqual(
                 {check["context"] for check in checks["required_status_checks"]}, {"gates", "macos-runtime"}
             )
-            self.assertEqual(
-                found["gates"]["name"], "${{ needs.plan.outputs.full == 'true' && 'gates' || 'dev-gates' }}"
-            )
+            self.assertEqual(value(found["gates"]["name"], context=full), "gates")
         # Only the repository's administrator creates a release tag, and once
         # pushed it names a signed commit that can neither move nor disappear,
         # for the administrator too: the immutability ruleset has no bypass.

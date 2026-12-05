@@ -10,7 +10,7 @@ stays in its workflow, where its step deadline lives.
 
 | Trigger | Workflow | Runs |
 | --- | --- | --- |
-| Push to `dev`, pull request, nightly, manual `suite=check` | [check.yml](../.github/workflows/check.yml) | [`plan.py`](plan.py) selects groups, [devcontainer-image.yml](../.github/workflows/devcontainer-image.yml) prepares the toolchain image once, [check-group.yml](../.github/workflows/check-group.yml) runs each group, macOS and the workflow audit run beside them, and [`report.py`](report.py) requires every result as `gates` |
+| Push to `dev`, pull request, nightly, manual `suite=check` | [check.yml](../.github/workflows/check.yml) | [`plan.py`](plan.py) selects coverage, [devcontainer-image.yml](../.github/workflows/devcontainer-image.yml) prepares the toolchain image, [check-group.yml](../.github/workflows/check-group.yml) runs each selected group, and [`report.py`](report.py) reports the result |
 | Nightly, manual `suite=fuzz` | check.yml | `zig build fuzz -Dfuzz-runs=250K`, keeping a finding as an artifact |
 | `check` succeeded on a `dev` push | [promote.yml](../.github/workflows/promote.yml) | Fast-forwards `main` to that commit as the promotion app |
 | Push to `main`, manual | [pages.yml](../.github/workflows/pages.yml) | Requires the commit's `check` run and that it is still `main`'s tip, builds and deploys the site |
@@ -25,28 +25,40 @@ stays in its workflow, where its step deadline lives.
 
 - A **gate** is one command judged by its exit code.
 - A **phase** is the gates one test job runs in order.
-- A **group** is the phases that share one compiled state. Its build jobs
-  each compile one **shard** of what the phases run and hand the compiled
-  state to one test job per phase.
+- A **group** is the phases that can share one compiled state. Groups with
+  build jobs compile a **shard** in each job and hand the combined state to
+  their test jobs. A group with zero shards builds on its test runners.
 - **Full validation** runs every group and reports `gates`, which the main
-  ruleset requires. A pull request into `dev` runs the groups its changed
-  paths reach and reports `dev-gates`.
+  ruleset requires. Ready pull requests with narrower validation report
+  `dev-gates`.
 
 ## How a run is built
 
-For a pull request into `dev`, [`plan.py`](plan.py) adds the groups its
-changed paths reach. Each follow-up compares the full pull request with its
-base, so a documentation edit keeps the checks that earlier code changes
-require:
+[`plan.py`](plan.py) selects checks from the difference between a pull
+request's base and the tree GitHub tests. A follow-up prose edit keeps the
+coverage selected by earlier code changes in the same pull request.
 
-| Changed files | Additional Linux groups |
+Draft pull requests get source checks and report `draft-checks`. Mark a pull
+request ready for review to run its selected checks, or return it to draft to
+free the product runners. The workflow also audits workflows and reviews
+dependencies on both routes.
+Changing a pull request's base starts a new validation run. Re-running a
+previous check uses its original revision and base and runs independently of
+current pull request validation. Phase evidence is named by attempt.
+
+| Changed files in a ready pull request | Linux checks |
 | --- | --- |
-| Documentation | None |
-| Loam | Browser |
-| Python or Racket bindings | Bindings, interoperability, and transports |
-| Conformance fixtures | Interoperability and transports |
-| Shared protocol, runtime, C ABI, Rust, TypeScript, or applications | All |
-| Build, CI, fuzz tests, or unclassified files | All, with full validation |
+| Prose under `.agents/`, `docs/`, or `bench/`, and the root guides and changelog | Source |
+| Loam | Development baseline plus browser |
+| Python or Racket bindings | Development baseline plus bindings, interoperability, and transports |
+| Conformance fixtures | Development baseline plus interoperability and transports |
+| Shared protocol, runtime, C ABI, Rust, TypeScript, or applications | All development groups |
+| Build, CI, fuzz tests, or unclassified files | Full validation |
+
+The development baseline covers source, core, runtime, TLS, and shipped
+checks. macOS runs for development and full validation. Source checks run
+on Linux. The Rooms bot guide gets product checks because the bot tests read
+it to verify rights and stored failure names.
 
 Missing comparison history selects full validation, and a rename counts both
 paths. Pushes to `dev`, pull requests into `main`, nightly runs, and manual
@@ -61,12 +73,12 @@ owners or its paths are unknown. Nightly and manual runs include them.
 
 A group's build jobs each compile one shard of what its phases run and hand
 the compiled state to one test job per phase, which run side by side. Source
-and infrastructure checks compile only their checkers, so they report within minutes. A failed job does not cancel
+and infrastructure checks compile only their checkers, so they report within
+minutes. A failed job does not cancel
 its siblings, a failed build still hands its tests what it compiled, and a
 failed test does not stop its phase, so one run reports every failing test. A
 build that runs out of time ends its phase, because every later gate needs it.
-The aggregate check requires every selected group and macOS to pass, and its
-summary links each failing job.
+The aggregate requires the planned jobs to pass and links any failures.
 
 Runtime build and test jobs first run `zig build runtime-toolchain-check`,
 which checks declarations and installed tools. A failed prerequisite stops
