@@ -15,7 +15,7 @@ const expectFixtureBytes = harness.expectFixtureBytes;
 const repeatedByte = harness.repeatedByte;
 const hexToOwned = harness.hexToOwned;
 
-test "Syrup encoder matches core Goblins operation fixtures" {
+test "Syrup encoder matches the core operation oracle corpus" {
     const allocator = std.testing.allocator;
 
     {

@@ -100,7 +100,7 @@ const foreignLocator = `127.0.0.1:${foreignRoomPort}`;
 const deadPort = nonEphemeralPort();
 
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	// A relay dials iroh anywhere and cleartext TCP only where it is told, so
 	// the two addresses this scenario's links name are named here. Production

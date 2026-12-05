@@ -8,16 +8,12 @@ Delete this plan when its last step lands and its
 
 A coding agent shows its work as it happens: its prose, its reasoning, each
 tool it uses, its plan, its subagents, its running commands, and the
-questions it asks. A Rooms bot runs the same agent and shows a typing notice
-and then finished lines. Nobody can say more to it, stop it, or answer it
-while it works.
-
-This plan makes the bot's line in a conversation show all of that as it
-happens. The line streams the answer and what the agent is doing now. A
-reader opens it into a modal that holds the whole record, and a subagent or
-a running command opens from there into a modal of its own. Whoever asked
-can say more, stop the work, or answer a question, and the operator decides
-an approval.
+questions it asks. A Rooms bot runs the same agent, and its line in a
+conversation shows all of that as it happens. The line streams the answer and
+what the agent is doing now. A reader opens it into a modal that holds the
+whole record, and a subagent or a running command opens from there into a
+modal of its own. Whoever asked can say more, stop the work, or answer a
+question, and the operator decides an approval.
 
 Rooms gets this without learning what an agent is. What it learns is how a
 line can point at something that changes, and how every reader keeps an
@@ -26,10 +22,6 @@ another, and the next kind of live thing needs no change to the room, the
 session, or the page's shared parts.
 
 ## Where things stand
-
-The bot reads its harness a line at a time and keeps the final text. The
-room, the session, and the page have no notion of a line that changes after
-it is posted, beyond a poster rewriting its own text.
 
 The part with no I/O exists and is proved: the contract a kind implements,
 the source that holds an object's state, the copy a reader holds, the
@@ -226,61 +218,21 @@ follows includes that control.
 
 ## Steps
 
-Each step is one commit with its own test. The first three involve no agent.
+Each step is one commit with its own test, and none waits on another.
 
-1. **Following.** A session follows the links of the lines its page shows,
-   within a budget, and keeps each copy apart from the conversation's lines.
-   A browser session and a process session each follow a transcript, reload,
-   and resume from a snapshot. A slow follower gets one fresh snapshot and
-   slows nobody.
-2. **A member's lines.** What a member tells the work is a line in the
-   agent's thread, and a stop, an answer, or a setting change is an act
-   there ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
-3. **The page.** The line view draws a transcript inside its line in a
-   bounded region, repainting that line alone. The opened view draws it
-   whole in a modal that stacks. Each form has one drawing, and a control
-   appears only when the copy holds it. The terminal's component follows.
-4. **The bot's turn.** The bot opens a transcript for each turn, posts the
-   agent line with its link, and rewrites the line with the answer. One
-   harness codec turns sessions recorded from the real harness into the
-   expected changes, and one live run matches its recording's shape.
-5. **Steering and deciding.** Steering is a line, stop and an answer to a
-   question are acts or the operator's controls, and an approval is the
-   operator's control. The operator's `safe` or `full` choice bounds what
-   an approval offers. The thread kind carries the harness's model, mode,
-   context use, and commands.
-6. **The other harnesses.** A codec each for the remaining harnesses the
-   bot runs, each proved against recorded sessions.
-7. **Disclosure and the old path.** The operator sets the detail of the
-   watch share for each bot. The typing notice and the bot's
-   in-band commands go, and the [bot guide](../rooms/bot.md) and the Rooms
-   inventory describe what replaced them.
-
-## Parallel work
-
-The steps split into three lanes once step 1 lands.
-
-- **Rooms core.** Steps 1 and 2: the portable kinds, the room, the
-  encoding, and the session. It owns the application's live objects, the
-  room's line and what it carries, the protocol generator's input, and the
-  session's hosting and following.
-- **Page.** Step 3, after step 1. It owns the page's components, its store,
-  and its text catalog.
-- **Bot.** Steps 4 through 7. It owns the bot's harness
-  code, its turn engine, and the bot guide.
-
-The protocol generator's output is regenerated after a sync and never merged
-by hand. The roadmap item and this plan are edited by whichever lane lands a
-step.
-
-## Questions for you
-
-- **Which harness first.** Step 4 needs one. Claude Code is the default
-  choice, because its event stream and its input stream are both documented
-  and the bot already runs it.
-- **The held release.** Steps 4 through 7 replace the bot behavior the
-  held 0.1.10 release would publish. Whether that release goes out before
-  them is yours to say.
+1. **A browser reload.** A browser session follows a transcript, reloads,
+   and resumes from a snapshot. A process session's restart is proved, and
+   the browser proof covers following, reading, and letting go.
+2. **A live run against its recording.** One live run of each harness
+   matches the shape of its recorded session, so a harness that changed its
+   output fails a check before a reader sees it. The codec reads the
+   recordings, and nothing compares them with a live run.
+3. **What Codex does not show.** Codex's reasoning, file changes, and other
+   tools become steps once a recorded session holds them. Recorded sessions
+   for the Agent Client Protocol adapters are step 1 of the
+   [agent threads plan](rooms-agent-threads.md).
+4. **A command's size and end.** A running command's terminal takes a new
+   size, and the agent is woken when a command it left running ends.
 
 ## Where the code is
 

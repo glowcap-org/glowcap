@@ -11,6 +11,7 @@ const completion = net.completion;
 const Backend = net.uring_white_box.TestBackend;
 const white_box = net.uring_white_box;
 const probe = @import("../support/uring_probe.zig");
+const outside = @import("../support/outside_dial.zig");
 const tcp = net.tcp;
 const fixtures = @import("../support/completion_loop_fixtures.zig");
 
@@ -531,27 +532,7 @@ test "io_uring listener set: closeAndDrain that meets the cause first is retried
     try std.testing.expectEqual(@as(usize, 0), probe.innerOperations(&loop.backend));
 }
 
-/// A blocking loopback connect from outside the backend, so the ring posts no
-/// completion of its own for it. Returns the connected descriptor.
-fn connectOutside(port: u16) !i32 {
-    const rc = linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0);
-    if (linux.errno(rc) != .SUCCESS) return error.SocketFailed;
-    const fd: i32 = @intCast(rc);
-    errdefer _ = linux.close(fd);
-    var addr: linux.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = std.mem.nativeToBig(u32, 0x7f000001) };
-    if (linux.errno(linux.connect(fd, @ptrCast(&addr), @sizeOf(linux.sockaddr.in))) != .SUCCESS) return error.ConnectFailed;
-    return fd;
-}
-
-fn dialLater(port: u16) void {
-    _ = linux.nanosleep(&.{ .sec = 0, .nsec = 150 * std.time.ns_per_ms }, null);
-    // best-effort: a failed dial leaves the test's own wait to time out and fail.
-    const fd = connectOutside(port) catch return;
-    _ = linux.nanosleep(&.{ .sec = 0, .nsec = 50 * std.time.ns_per_ms }, null);
-    _ = linux.close(fd);
-}
-
-test "io_uring listener set: a wait without a limit that reaps only the watch waits on" {
+test "io_uring listener set: a bounded wait that reaps only the watch waits on" {
     const f = try Fixture.init();
     defer f.deinit();
     const second = try Raw.open();
@@ -562,7 +543,7 @@ test "io_uring listener set: a wait without a limit that reaps only the watch wa
     // A connection arrives, and the ring posts the watch's report of it. A
     // delegated submit then makes the listeners go first, so their turn
     // takes the accept and leaves that report unreaped.
-    const client = try connectOutside(f.port);
+    const client = try outside.connect(f.port);
     defer _ = linux.close(client);
     try awaitRing(f, 1);
     try f.backend.submitPoll(31, second.fd, .listener);
@@ -571,10 +552,12 @@ test "io_uring listener set: a wait without a limit that reaps only the watch wa
     try f.accepted.append(std.testing.allocator, one[0].result);
     // The next wait reaps only that report, which is no completion, and waits
     // on for the one that follows.
-    const dialer = try std.Thread.spawn(.{}, dialLater, .{second.port});
-    defer dialer.join();
-    try std.testing.expectEqual(@as(usize, 1), try f.backend.poll(&one, -1));
+    var dial: outside.Dial = .{ .port = second.port };
+    try dial.start();
+    defer dial.finish() catch {}; // tolerant: a refusal here only repeats the failure the poll or assertion reports.
+    try dial.reap(&f.backend, &one);
     try std.testing.expectEqual(@as(u64, 31), one[0].user_data);
+    try dial.finish();
 }
 
 test "io_uring listener set: a wait parks on a watch the turn before it queued again" {
@@ -587,9 +570,11 @@ test "io_uring listener set: a wait parks on a watch the turn before it queued a
     // The first turn reaps only the cancelled watch and queues it again. The
     // wait submits it before it parks, or no connection could end the wait.
     try probe.cancelWatch(&f.backend);
-    const dialer = try std.Thread.spawn(.{}, dialLater, .{f.port});
-    defer dialer.join();
-    try std.testing.expectEqual(@as(usize, 1), try f.backend.poll(&one, -1));
+    var dial: outside.Dial = .{ .port = f.port };
+    try dial.start();
+    defer dial.finish() catch {}; // tolerant: a refusal here only repeats the failure the poll or assertion reports.
+    try dial.reap(&f.backend, &one);
     try std.testing.expectEqual(@as(u64, 7), one[0].user_data);
     try f.accepted.append(std.testing.allocator, one[0].result);
+    try dial.finish();
 }

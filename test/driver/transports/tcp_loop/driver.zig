@@ -131,8 +131,8 @@ fn clientOnce(io: std.Io, allocator: std.mem.Allocator, address: std.Io.net.IpAd
 
 /// Accept every connection and serve them all from this one thread until the
 /// main thread has joined both waves.
-fn serve(server: *driver.Server, done: *std.atomic.Value(bool)) anyerror!void {
-    if (try harness.serveAccepted(server, done, conns_per_wave * waves) != conns_per_wave * waves) return error.MissingAccepts;
+fn serve(server: *driver.Server, done: *std.atomic.Value(bool), parked: *std.atomic.Value(u64)) anyerror!void {
+    if (try harness.serveAcceptedParking(server, done, conns_per_wave * waves, parked) != conns_per_wave * waves) return error.MissingAccepts;
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -156,7 +156,8 @@ pub fn main(init: std.process.Init) !void {
     const address = try tcp.parseDesignator(try server.localDesignator(&designator_buf));
 
     var done = std.atomic.Value(bool).init(false);
-    var serving = try io.concurrent(serve, .{ server, &done });
+    var parked = std.atomic.Value(u64).init(0);
+    var serving = try io.concurrent(serve, .{ server, &done, &parked });
     var serving_joined = false;
     errdefer if (!serving_joined) {
         done.store(true, .release);
@@ -181,13 +182,23 @@ pub fn main(init: std.process.Init) !void {
         }
         try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(5), .real);
     }
-    // A beat for the serving thread to go quiescent (parked on readiness)
-    // before the heap is read.
-    try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(100), .real);
+    // The second step counted after every client holds began after they all
+    // held and found nothing to service: read the heap then.
+    const parked_from = parked.load(.acquire);
+    const parked_deadline = harness.deadlineAfter(io, 15_000);
+    var never_parked = false;
+    while (parked.load(.acquire) < parked_from + 2) {
+        if (harness.expired(io, parked_deadline)) {
+            // Release the holders so the joins below report the real failure.
+            never_parked = true;
+            break;
+        }
+        try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(5), .real);
+    }
     const warmed: i64 = counting.live.load(.acquire);
     barrier.measured.store(true, .release);
 
-    var first_err: ?anyerror = null;
+    var first_err: ?anyerror = if (never_parked) error.ServerNeverParked else null;
     for (&futures) |*f| f.await(io) catch |err| {
         if (first_err == null) first_err = err;
     };

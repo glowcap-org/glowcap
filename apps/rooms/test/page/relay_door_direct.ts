@@ -27,7 +27,7 @@ const ASK_MARGIN_MS = 10_000;
 
 export async function run(browser: Browser): Promise<void> {
 	const front = spawnWeb({
-		args: ["--transport=tcp", "0", "0", "--listen=noise-relay"],
+		args: ["--transport=tcp", "0", "--listen=noise-relay"],
 		cwd: ROOT,
 		stdout: "piped",
 		stderr: "inherit",

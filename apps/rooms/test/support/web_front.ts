@@ -4,11 +4,15 @@ import { ROOT, SERVER, WEB } from "./paths.ts";
 import { Announcements, asPort, exitedBeforeAnnouncing } from "./announce.ts";
 import { spawnOwned } from "./children.ts";
 
-export function spawnWeb(options: Deno.CommandOptions = {}): Deno.ChildProcess {
+/** Starts the web front on HTTP port `http`: 0 unless the caller must know the
+ * port before the front announces it, so a proof never contends for the default
+ * 8080. The helper passes the HTTP port itself: a caller's `args` hold the
+ * flags and, when it names one, the room port as the only positional. */
+export function spawnWeb(options: Deno.CommandOptions = {}, http = 0): Deno.ChildProcess {
 	const assets = Deno.realPathSync(`${ROOT}zig-out/rooms-web/current`);
 	return spawnOwned(WEB, {
 		...options,
-		args: ["--prepared", `--assets=${assets}`, `--server=${SERVER}`, ...options.args ?? []],
+		args: ["--prepared", `--assets=${assets}`, `--server=${SERVER}`, String(http), ...options.args ?? []],
 	});
 }
 
@@ -26,7 +30,7 @@ export function webAnnouncements(proc: Deno.ChildProcess): Announcements {
 	return made;
 }
 
-/** The HTTP port a front started with port 0 bound, read from its announcement. */
+/** The HTTP port the front bound, read from its announcement. */
 export async function webPort(proc: Deno.ChildProcess, lines = webAnnouncements(proc)): Promise<number> {
 	let port: string;
 	try {
