@@ -71,6 +71,20 @@ impl Peer {
 		));
 	}
 
+	async fn forget_refused(&self, name: &str) -> String {
+		let op = self.session.fetch(&self.running.capabilities[0].swiss).await.unwrap();
+		refused(&self.session, &op, "forgetRoom", &[name.into()]).await
+	}
+
+	/// The factory reset: every authority row goes, kept lines stay.
+	async fn reset(&self) {
+		let op = self.session.fetch(&self.running.capabilities[0].swiss).await.unwrap();
+		self.session
+			.send(&op, "resetOperatorScope", &["all".into()])
+			.await
+			.unwrap();
+	}
+
 	async fn stop(self) {
 		self.session.close(PendingWork::Cancel).await.unwrap();
 		self.running.stop.send(()).unwrap();
@@ -135,13 +149,21 @@ async fn forget_erases_kept_lines_before_reply_with_history_on_or_off() {
 #[tokio::test]
 async fn startup_finishes_a_committed_forget_before_or_after_unlink() {
 	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
-		for already_unlinked in [false, true] {
+		// After a factory reset only history names the room, so the commit
+		// carries the authority unchanged, as the Forget turn does.
+		for (already_unlinked, reset) in [(false, false), (true, false), (false, true), (true, true)] {
 			let root = Scratch::create("replay-forget");
 			let a = RecoveryKey::from_entropy([27; 16]);
 			let b = RecoveryKey::from_entropy([28; 16]);
-			seed(&root, &a, &b).await.stop().await;
+			let peer = seed(&root, &a, &b).await;
+			if reset {
+				peer.reset().await;
+			}
+			peer.stop().await;
 			let mut state = document::open(Some(root.to_path_buf())).await.unwrap();
-			let next = state.authority.with_room_forgotten(a.as_str()).unwrap().unwrap();
+			let next = state.authority.with_room_forgotten(a.as_str()).unwrap();
+			assert_eq!(next.is_none(), reset);
+			let next = next.unwrap_or_else(|| state.authority.clone());
 			state.install_forget(next, a.as_str().to_owned()).await.unwrap();
 			drop(state);
 			if already_unlinked {
@@ -154,8 +176,52 @@ async fn startup_finishes_a_committed_forget_before_or_after_unlink() {
 			assert!(room_history(&root, &b).is_file());
 			assert!(read_document(&root).pending_history_delete.is_none());
 			peer.stop().await;
-			assert_restored(&root, &a).await;
+			if !reset {
+				assert_restored(&root, &a).await;
+			}
 		}
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn forget_reaches_rooms_only_history_holds_after_a_factory_reset() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		let root = Scratch::create("forget-after-reset");
+		let key = RecoveryKey::from_entropy([47; 16]);
+		let public = root.join("history").join(file_name("#garden"));
+		let private = room_history(&root, &key);
+		let peer = Peer::start(&root, true).await;
+		let (garden, _garden_messages) = peer.seat(peer.directory.open("Garden").await.unwrap()).await;
+		assert!(garden.say("garden's kept line").await.unwrap().is_some());
+		let (shed, _shed_messages) = peer
+			.seat(peer.directory.open_private("Shed", &key).await.unwrap())
+			.await;
+		assert!(shed.say("shed's kept line").await.unwrap().is_some());
+		drop((garden, shed));
+		peer.reset().await;
+		peer.stop().await;
+		assert!(public.is_file() && private.is_file(), "a factory reset keeps history");
+
+		// After a restart no room is live and the authority names none.
+		let peer = Peer::start(&root, true).await;
+		peer.forget("Garden").await;
+		assert!(!public.exists(), "Forget erased the public room's kept lines");
+		peer.forget(key.as_str()).await;
+		assert!(!private.exists(), "Forget erased the private room's kept lines");
+		assert!(read_document(&root).pending_history_delete.is_none());
+		assert!(
+			peer.forget_refused("Nowhere")
+				.await
+				.contains("This server owns no room named \"Nowhere\"")
+		);
+		// The private room's creator reopens it with none of its old lines.
+		let (shed, _shed_messages) = peer
+			.seat(peer.directory.open_private("Shed", &key).await.unwrap())
+			.await;
+		assert!(shed.history().await.unwrap().is_empty());
+		drop(shed);
+		peer.stop().await;
 	})
 	.await;
 }

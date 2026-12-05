@@ -125,6 +125,7 @@ Releases before 0.1.7 are in the
 - A Pi agent line over 4 MiB fails the turn and says so, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 - A Rooms server with history on starts after keeping its widest lines. Before, a history directory full of the longest lines of escaped characters could pass the size the server checks at startup, and the server then refused to start.
 - A Rooms server that cannot restore a room's history file names that file and says to move only it aside. The room starts over and its line numbers continue above every earlier line. Before, the message named the room and no remedy.
+- **Forget room** on the Rooms Operations page removes the kept messages of a room that only history still holds, such as one a factory reset left. Before, it answered that the server owns no such room, and a private room's old messages came back when its creator reopened it.
 
 ## [0.1.9] - 2026-11-27
 

@@ -133,7 +133,7 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 					return Err(FailureCode::NotSteward
 						.line("An IRC room is run by its bridge. Remove the bridge to forget it."));
 				}
-				let name = owned_room(&state, &name)?;
+				let name = forgettable_room(&state, &name)?;
 				forget(&state, name)
 			}
 			verbs::GIVE_MANAGER => {
@@ -291,6 +291,19 @@ fn owned_room(state: &State, asked: &str) -> Result<String, String> {
 	}
 	faces::owned_name(&state.rooms, &state.authority, asked)
 		.ok_or_else(|| FailureCode::NoSuchRoom.line(format_args!("This server owns no room named \"{asked}\".")))
+}
+
+/// The durable name Forget acts on: an owned room's, or a name whose kept
+/// lines are all this server still holds of it, as a factory reset leaves
+/// them.
+fn forgettable_room(state: &State, asked: &str) -> Result<String, String> {
+	owned_room(state, asked).or_else(|refused| {
+		state
+			.rooms
+			.holds_history(&rooms::durable_key(asked))
+			.then(|| asked.to_owned())
+			.ok_or(refused)
+	})
 }
 
 /// The row `name` answers after a change, listed or not: revoking the last

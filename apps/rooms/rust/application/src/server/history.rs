@@ -428,6 +428,11 @@ impl Index {
 	pub(super) fn next_line(&self, room: &str) -> u64 {
 		self.rooms.get(&fold(room)).map_or(1, |kept| kept.next)
 	}
+	/// Whether the index keeps anything of a room: lines, open threads, or a
+	/// spent id.
+	pub(super) fn holds(&self, room: &str) -> bool {
+		self.rooms.contains_key(&fold(room))
+	}
 	pub fn rooms(&self) -> usize {
 		self.rooms.len()
 	}
