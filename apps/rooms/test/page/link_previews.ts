@@ -66,6 +66,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 	const page = await join(browser, httpPort);
 	let retryRequests = 0;
 	let retryRefreshed = false;
+	let longRequests = 0;
 	let releaseLong = () => {};
 	const longHeld = new Promise<void>((release) => releaseLong = release);
 	try {
@@ -96,6 +97,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 				retryRefreshed = new URL(route.request().url()).searchParams.get("refresh") === "1";
 				await answer(route, metadata(target, { title: "A Quick Guide to Medium" }));
 			} else if (target === LONG_HOST) {
+				longRequests++;
 				await longHeld;
 				await answer(route, metadata(target, { title: "A host longer than its card" }));
 			} else if (target === BROKEN_IMAGE) {
@@ -175,6 +177,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		releaseLong();
 		const long = page.locator(".draft-link-previews .link-preview-card.ready");
 		await long.waitFor({ timeout: 10_000 });
+		if (longRequests !== 1) fail(`the loading card restarted the preview request: ${longRequests} requests`);
 		const cut = await long.locator(".link-preview-copy small bdi").evaluate((host) => {
 			const line = host.parentElement;
 			if (line == null) return null;
@@ -234,6 +237,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		);
 		if (wrapperDisplay !== "none") fail("a refused delivered preview reserved an empty line in the message");
 	} finally {
+		releaseLong();
 		await page.context().close();
 	}
 }
