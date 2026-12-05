@@ -14,7 +14,7 @@
 // act said, the original defect, exactly, fails five of these. Letting an
 // override outlive the act it was made under fails the sixth. What is not
 // covered here is which act each surface files, because that is a question
-// about the surfaces: `web/routes_test.ts` drives it through a real page.
+// about the surfaces: `routes_test.ts` drives it through a real page.
 //
 // Run: `deno test --allow-read apps/rooms/test/intent_test.ts`.
 

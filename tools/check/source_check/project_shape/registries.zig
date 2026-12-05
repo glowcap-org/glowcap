@@ -194,6 +194,7 @@ const generated_state = [_][]const u8{
     "bench/interface/target/",
     "site/assets/rooms/",
     "site/assets/ocapnviz/",
+    "apps/ocapnviz/dist/",
 };
 
 /// The table entry a repository-relative path names or sits under, if any.
@@ -205,6 +206,25 @@ pub fn generatedStateHolding(path: []const u8) ?[]const u8 {
         if (std.mem.eql(u8, path, entry[0 .. entry.len - 1])) return entry;
     }
     return null;
+}
+
+/// Whether `name` is a table entry made of that one directory name, which
+/// generated state is at any depth: a build in a nested package writes its own
+/// `zig-out/`.
+pub fn generatedStateNamedAnywhere(name: []const u8) bool {
+    for (generated_state) |entry| {
+        const bare = std.mem.trimEnd(u8, entry, "/");
+        if (std.mem.findScalar(u8, bare, '/') == null and std.mem.eql(u8, bare, name)) return true;
+    }
+    return false;
+}
+
+test "a single-name entry is generated at any depth and a path entry is not" {
+    try std.testing.expect(generatedStateNamedAnywhere("zig-out"));
+    try std.testing.expect(generatedStateNamedAnywhere(".local"));
+    try std.testing.expect(!generatedStateNamedAnywhere("node_modules"));
+    try std.testing.expect(!generatedStateNamedAnywhere("rooms"));
+    try std.testing.expect(!generatedStateNamedAnywhere("zig-out-notes"));
 }
 
 test "a path under a generated directory, and the directory itself, belong to its entry" {

@@ -236,6 +236,7 @@ pub const Backend = struct {
     pub const submitSend = ConnectionOps.submitSend;
 
     pub const closeFd = LifecycleOps.closeFd;
+    pub const closeCompletesArmed = LifecycleOps.closeCompletesArmed;
     pub const shutdownFd = LifecycleOps.shutdownFd;
     pub const submitClose = LifecycleOps.submitClose;
 

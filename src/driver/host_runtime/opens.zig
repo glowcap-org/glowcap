@@ -160,7 +160,8 @@ const PreparedDial = struct {
 /// borrowed for the call. Nothing of it is retained. An error is a refusal
 /// before the row owns anything, and commits no verdict: a redeem route stays
 /// undecided. Once `dispatchDial` runs the row owns the dial and its result,
-/// including an immediate provider failure, which it queues for the reporter.
+/// including an immediate provider failure, which the dial-retry policy
+/// parks for another attempt or queues for the reporter.
 pub fn stageDial(
     self: *HostRuntime,
     locator: model.PeerLocator,
@@ -229,7 +230,8 @@ fn prepareDial(
 }
 
 /// Start the provider connect for a prepared dial and publish its row. No
-/// step here can fail: a provider refusal is the row's own verdict.
+/// step here can fail: a provider refusal is one attempt outcome on the
+/// dial-retry policy, as a failed finish is.
 fn dispatchDial(
     self: *HostRuntime,
     prepared: PreparedDial,
@@ -248,7 +250,7 @@ fn dispatchDial(
                 .dial_locator = prepared.dial_locator,
             };
             self.pending_opens.appendAssumeCapacity(row);
-            verdicts.failPendingDial(self, row, failure);
+            _ = retryOrFailResidentDial(self, row, prepared.resident_index, failure); // the row holds the verdict either way
             return;
         },
     };

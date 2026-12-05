@@ -320,6 +320,12 @@ pub fn CompletionBackend(comptime Platform: type) type {
             self.ready.appendReserved(.{ .user_data = user_data, .result = 0 });
         }
 
+        /// An owned row's pending operations go with it.
+        pub fn closeCompletesArmed(self: *const Self, fd: Fd) bool {
+            if (!Namespace.ownsFd(fd)) return self.platform.closeCompletesArmed(fd);
+            return false;
+        }
+
         pub fn closeFd(self: *Self, fd: Fd) void {
             if (!Namespace.ownsFd(fd)) return self.platform.closeFd(fd);
             if (fd == listen_fd) return self.stopListening();

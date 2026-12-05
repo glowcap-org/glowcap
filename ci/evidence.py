@@ -1,28 +1,22 @@
-#!/usr/bin/env python3
-"""Write the evidence record for one run of the CI gate sequence.
+"""Build and write the evidence record for one run of the CI gate sequence.
 
-Caller: `ci/gates.py`, when a run ends, after it has entered the
+Imported by `ci/gates.py`, when a run ends, after it has entered the
 repository root. The record says what ran, on what, and how it ended.
 
-    --gates <tsv>      one row per gate: exit, seconds, command, tab-separated
-    --started <iso>    when the sequence began, UTC
-    --outcome <word>   passed or failed
-    --out <dir>        where the record lands (default zig-out/evidence)
-    --note             also attach the record to HEAD under refs/notes/evidence
-                       when the checkout is clean
+`record(gates, started, outcome)` builds it from the run's gate rows (command,
+exit, seconds), `write(out, body)` lands it, and `attach_note(path, commit)`
+attaches it to a commit under refs/notes/evidence.
 
 The record is `<out>/<commit>.json`, or `<commit>-dirty.json` when the
-working tree the gates ran on differs from the commit's tree, and its path is
-printed. `tree` is the hash of that working tree (tracked and unignored
-files), so a record names what was checked, never only what was committed. A malformed row or a missing
-input exits 2 and writes nothing. A git or filesystem refusal before the
-record is written exits 1. A note refusal after it exits 3, naming the
-record that was written.
+working tree the gates ran on differs from the commit's tree. `tree` is the
+hash of that working tree (tracked and unignored files), so a record names
+what was checked, never only what was committed. A git or filesystem refusal
+before the record is written exits 1. A note refusal after it exits 3, naming
+the record that was written. Each refusal is a `SystemExit` the caller reports.
 """
 
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import hashlib
 import json
@@ -69,34 +63,6 @@ def attach_note(path: Path, commit: str) -> None:
         fail(f"record written at {path}; note not attached: git notes gave no answer within 60 s", 3)
     if result.returncode != 0:
         fail(f"record written at {path}; note not attached: {result.stderr.strip()}", 3)
-
-
-def parse_gates(path: Path) -> list[dict[str, Any]]:
-    try:
-        text = path.read_text()
-    except OSError as error:
-        fail(f"cannot read the gate rows: {error}", 2)
-    gates: list[dict[str, Any]] = []
-    for number, line in enumerate(text.splitlines(), 1):
-        if not line:
-            continue
-        parts = line.split("\t", 2)
-        if len(parts) != 3:
-            fail(f"gate row {number} does not have three fields", 2)
-        exit_text, seconds_text, command = parts
-        try:
-            gates.append({"command": command, "exit": int(exit_text), "seconds": int(seconds_text)})
-        except ValueError:
-            fail(f"gate row {number} has a non-integer exit or duration", 2)
-    return gates
-
-
-def parse_started(raw: str) -> str:
-    try:
-        dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    except ValueError:
-        fail(f"--started must be an ISO 8601 instant, not {raw!r}", 2)
-    return raw
 
 
 def utc_now() -> str:
@@ -186,25 +152,3 @@ def write(out: Path, body: dict[str, Any]) -> Path:
     except OSError as error:
         fail(f"cannot write {path}: {error}", 1)
     return path
-
-
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog=NAME, description=__doc__.splitlines()[0])
-    parser.add_argument("--gates", required=True, type=Path)
-    parser.add_argument("--started", required=True, type=parse_started)
-    parser.add_argument("--outcome", required=True, choices=("passed", "failed"))
-    parser.add_argument("--out", type=Path, default=Path("zig-out/evidence"))
-    parser.add_argument("--note", action="store_true")
-    args = parser.parse_args(argv)
-
-    gates = parse_gates(args.gates)
-    body = record(gates, args.started, args.outcome)
-    path = write(args.out, body)
-    if args.note and not body["dirty"]:
-        attach_note(path, body["commit"])
-    print(path)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))

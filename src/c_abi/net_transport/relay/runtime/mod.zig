@@ -177,6 +177,12 @@ const MultiplexedRuntime = struct {
         }
 
         self.tasks.shutdown();
+        // The driver names a dial only by request id, so this runtime holds
+        // every dial still in `jobs`: release each, and the worker retires it
+        // once its task joins.
+        self.mutex.lock();
+        for (self.jobs.items) |job| _ = self.tasks.cancel(&job.operation);
+        self.mutex.unlock();
         self.tasks.join();
 
         self.mutex.lock();

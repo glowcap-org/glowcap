@@ -6,11 +6,10 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # lib/launcher.sh sources lib/mod.sh, so this covers both surfaces under test.
 # shellcheck source=../lib/launcher.sh
 source "${dir}/lib/launcher.sh"
-# shellcheck source=../lib/playwright.sh
-source "${dir}/lib/playwright.sh"
 
 bash "${dir}/test/zig-cache-version.sh"
 bash "${dir}/test/fetch-retry.sh"
+bash "${dir}/test/playwright.sh"
 
 # These tests build checkouts of their own and configure them. Run inside a
 # devcontainer, the surrounding checkout's identity is exported into this
@@ -69,48 +68,6 @@ trap cleanup EXIT
     grep -Fq "must target the same Zig generation" "${scratch}/generation-error"
 )
 
-# Playwright's Linux archives use different inner names on x86_64 and arm64.
-# The image verifier must find one full browser and one headless shell on both,
-# and must not accept a partial installation merely because one binary exists.
-for playwright_layout in arm64 x86_64; do
-    playwright_root="${scratch}/playwright-${playwright_layout}"
-    if [[ "${playwright_layout}" == arm64 ]]; then
-        chromium_rel="chromium-1234/chrome-linux-arm64/chrome"
-        headless_rel="chromium_headless_shell-1234/chrome-headless-shell-linux-arm64/chrome-headless-shell"
-    else
-        chromium_rel="chromium-1234/chrome-linux64/chrome"
-        headless_rel="chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell"
-    fi
-    mkdir -p "${playwright_root}/${chromium_rel%/*}" "${playwright_root}/${headless_rel%/*}"
-    touch "${playwright_root}/${chromium_rel}" "${playwright_root}/${headless_rel}"
-    if ! glowcap_playwright_binaries "${playwright_root}"; then
-        echo "test/host-invariants: Playwright resolver missed the ${playwright_layout} browser layout" >&2
-        exit 1
-    fi
-    [[ "${playwright_bins[0]}" == "${playwright_root}/${chromium_rel}" ]]
-    [[ "${playwright_bins[1]}" == "${playwright_root}/${headless_rel}" ]]
-    rm "${playwright_root}/${headless_rel}"
-    if glowcap_playwright_binaries "${playwright_root}"; then
-        echo "test/host-invariants: Playwright resolver accepted a missing headless shell" >&2
-        exit 1
-    fi
-done
-
-# A pin bump that leaves the previous build number behind is ambiguous, not
-# satisfied twice: the resolver refuses a store holding two full browsers.
-playwright_root="${scratch}/playwright-stale"
-mkdir -p "${playwright_root}/chromium-1111/chrome-linux64" \
-    "${playwright_root}/chromium-2222/chrome-linux64" \
-    "${playwright_root}/chromium_headless_shell-2222/chrome-headless-shell-linux64"
-touch "${playwright_root}/chromium-1111/chrome-linux64/chrome" \
-    "${playwright_root}/chromium-2222/chrome-linux64/chrome" \
-    "${playwright_root}/chromium_headless_shell-2222/chrome-headless-shell-linux64/chrome-headless-shell"
-if glowcap_playwright_binaries "${playwright_root}"; then
-    echo "test/host-invariants: Playwright resolver accepted two full browsers" >&2
-    exit 1
-fi
-unset playwright_layout playwright_root chromium_rel headless_rel playwright_bins
-
 expect_launcher_error() {
     local launcher="$1" expected="$2" output
     shift 2
@@ -131,8 +88,8 @@ help_output="$(cd / && "${scratch}/host/glowcap" --help)"
 [[ "${help_output}" == *"--session review"* ]]
 
 [[ "$(glowcap_devcontainer_tmux_session_name main)" == glowcap-dev-main ]]
-[[ "$(glowcap_devcontainer_tmux_session_name main review)" == glowcap-dev-main-review ]]
-[[ "$(glowcap_devcontainer_tmux_session_name tree1 investigation-2)" == glowcap-dev-tree1-investigation-2 ]]
+[[ "$(glowcap_devcontainer_tmux_session_name main review)" == glowcap-dev-main_review ]]
+[[ "$(glowcap_devcontainer_tmux_session_name tree1 investigation-2)" == glowcap-dev-tree1_investigation-2 ]]
 glowcap_devcontainer_validate_session_designator review
 glowcap_devcontainer_validate_session_designator investigation-2
 glowcap_devcontainer_validate_session_designator abcdefghijklmnopqrstuvwx
@@ -147,6 +104,20 @@ if glowcap_devcontainer_validate_session_designator abcdefghijklmnopqrstuvwxy >/
     exit 1
 fi
 
+# Docker carries a hyphen in container, image, volume, and network names, so a
+# worktree directory such as strike-core is a legal name.
+glowcap_devcontainer_validate_worktree_name strike-core
+glowcap_devcontainer_validate_worktree_name a-b-c
+[[ "$(glowcap_devcontainer_tmux_session_name strike-core)" == glowcap-dev-strike-core ]]
+[[ "$(glowcap_devcontainer_tmux_session_name tree1-review)" != "$(glowcap_devcontainer_tmux_session_name tree1 review)" ]]
+[[ "$(glowcap_devcontainer_tmux_session_name a b-c)" != "$(glowcap_devcontainer_tmux_session_name a-b c)" ]]
+for invalid_worktree in Strike strike_core strike.core -core strike- 1core abcdefghijklm; do
+    if glowcap_devcontainer_validate_worktree_name "${invalid_worktree}" >/dev/null 2>&1; then
+        echo "test/host-invariants: accepted invalid worktree name: ${invalid_worktree}" >&2
+        exit 1
+    fi
+done
+
 expect_launcher_error enter.sh "mutually exclusive" --rebuild --no-cache
 expect_launcher_error enter.sh "--session requires a designator" --session
 expect_launcher_error enter.sh "--session requires a designator" --session=
@@ -158,7 +129,7 @@ expect_launcher_error enter-grid.sh "--session requires a designator" --session
 expect_launcher_error enter-grid.sh "specify --session at most once" --session review --session other
 expect_launcher_error enter-grid.sh "must start with a lowercase letter" --session Review
 expect_launcher_error enter-grid.sh "listed more than once" main tree1 main
-expect_launcher_error enter-grid.sh "may contain only lowercase letters and digits" "tree_1"
+expect_launcher_error enter-grid.sh "may contain only lowercase letters, digits, and hyphens" "tree_1"
 expect_launcher_error enter.sh "--cc and --no-cc are mutually exclusive" --cc --no-cc
 expect_launcher_error enter-grid.sh "--cc and --no-cc are mutually exclusive" --no-cc --cc
 
@@ -172,7 +143,7 @@ TERM_PROGRAM=iTerm.app glowcap_devcontainer_client_is_iterm2
 TERM_PROGRAM='' LC_TERMINAL=iTerm2 glowcap_devcontainer_client_is_iterm2
 grid_help_output="$(bash "${dir}/bin/enter-grid.sh" --help)"
 [[ "${grid_help_output}" == *"columns: every registered worktree"* ]]
-[[ "${grid_help_output}" == *"tmux: glowcap-dev-grid-review"* ]]
+[[ "${grid_help_output}" == *"tmux: glowcap-dev-grid_review"* ]]
 
 # The container half of the pane runtime sources the worktree's panes.sh in
 # an initialized interactive shell: top-level lines run in every pane, and the
