@@ -224,3 +224,46 @@ test "join after every holder released returns with nothing active" {
     try std.testing.expectEqual(@as(usize, 0), net.operation_owner.white_box.active(&owner));
     try std.testing.expectEqual(@as(usize, 2), net.operation_owner.white_box.retired(&owner));
 }
+
+/// Holds the worker between its drain and its exit decision until the test
+/// thread has released an operation and requested `join`: the order the relay
+/// runtime's `deinit` takes.
+const ReleaseAndJoinAfterDrain = struct {
+    owner: *net.OperationOwner,
+    drained: std.atomic.Value(bool) = .init(false),
+
+    fn run(raw: *anyopaque) void {
+        const self: *ReleaseAndJoinAfterDrain = @ptrCast(@alignCast(raw));
+        self.drained.store(true, .release);
+        while (!net.operation_owner.white_box.joinRequested(self.owner)) std.atomic.spinLoopHint();
+    }
+
+    fn hasDrained(self: *ReleaseAndJoinAfterDrain) bool {
+        return self.drained.load(.acquire);
+    }
+};
+
+test "a release between the worker's drain and join is retired before the worker exits" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    var owner: net.OperationOwner = undefined;
+    try owner.init(io);
+    defer owner.join();
+
+    var held: Counted = .{ .io = io, .sleep_s = 30 };
+    try held.start(&owner);
+    errdefer _ = owner.cancel(&held.operation);
+    var hook: ReleaseAndJoinAfterDrain = .{ .owner = &owner };
+    net.operation_owner.white_box.onNextDrained(&owner, .{ .ctx = &hook, .run = ReleaseAndJoinAfterDrain.run });
+    owner.shutdown();
+    try wait.until(io, wait.default_deadline_ms, &hook, ReleaseAndJoinAfterDrain.hasDrained);
+    try std.testing.expect(joined(&held.operation));
+
+    try std.testing.expect(owner.cancel(&held.operation));
+    owner.join();
+    try std.testing.expectEqual(@as(u32, 1), held.retired.load(.acquire));
+    try std.testing.expectEqual(@as(usize, 0), net.operation_owner.white_box.active(&owner));
+}

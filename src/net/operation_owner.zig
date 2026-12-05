@@ -45,6 +45,7 @@ pub const OperationOwner = struct {
     queued_tail: ?*CancelableOperation = null,
     test_state: if (builtin.is_test) struct {
         on_registered: ?white_box.Hook = null,
+        on_drained: ?white_box.Hook = null,
         retired: std.atomic.Value(usize) = .init(0),
         passes: std.atomic.Value(usize) = .init(0),
     } else struct {} = .{},
@@ -171,9 +172,18 @@ pub const OperationOwner = struct {
                 self.sweep();
                 swept = true;
             }
+            // Read before the drain: `join` comes after every release, so
+            // when this read sees it, the drain below sees every release.
+            const joining = self.join_requested.load(.acquire);
             self.drainOperationQueue();
-            if (comptime builtin.is_test) _ = self.test_state.passes.fetchAdd(1, .acq_rel);
-            if (!self.join_requested.load(.acquire)) continue;
+            if (comptime builtin.is_test) {
+                _ = self.test_state.passes.fetchAdd(1, .acq_rel);
+                if (self.test_state.on_drained) |hook| {
+                    self.test_state.on_drained = null;
+                    hook.run(hook.ctx);
+                }
+            }
+            if (!joining) continue;
 
             self.operation_mutex.lock();
             const active = self.active_operations;
@@ -317,6 +327,17 @@ pub const white_box = if (builtin.is_test) struct {
     /// `startCancelable` registers its operation and before its task starts.
     pub fn onNextRegistered(owner: *OperationOwner, hook: Hook) void {
         owner.test_state.on_registered = hook;
+    }
+
+    /// Run `hook` once, on the worker, after its next drain and before it
+    /// decides whether to exit.
+    pub fn onNextDrained(owner: *OperationOwner, hook: Hook) void {
+        owner.test_state.on_drained = hook;
+    }
+
+    /// Whether `join` has been requested.
+    pub fn joinRequested(owner: *const OperationOwner) bool {
+        return owner.join_requested.load(.acquire);
     }
 
     /// Operations the owner has retired.
