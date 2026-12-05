@@ -2,17 +2,20 @@
 // inbox. Keep one read in flight for the displayed route.
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
-import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { useRoomsState } from "../hooks.ts";
+import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { noteTrouble } from "../store.ts";
+import { managedSessionText as managedText } from "../../../lib/text/managed_session.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { conversationById } from "../session/managed/conversation_lookup.ts";
 import { coordinate } from "../session/managed/model.ts";
 import type { ManagedRoomsSession } from "../session/managed/session.ts";
 import type { Wanted } from "../session/managed/following.ts";
+import { later } from "../session/managed/following.ts";
+import { pollDirectThread } from "./direct_poll.ts";
 import { useFollowing } from "./session_thread.ts";
 
 const noSubscribe = () => () => {};
-const AGAIN_MS = 5000;
 
 function selectedDirect(session: ManagedRoomsSession | null, conversation: string | undefined) {
 	const row = conversationById(session?.current, conversation);
@@ -31,6 +34,7 @@ function routeOf(session: ManagedRoomsSession | null, conversation: string | und
 export function useDirectSession(conversation: string | undefined): { route: string; link: string | null } | null {
 	const managed = useManagedSessionOrNull();
 	const visible = useRoomsState((state) => state.visible);
+	const projection = useRoomsProjection();
 	const generationOf = () => managed?.link?.generation ?? 0;
 	const generation = useSyncExternalStore(managed?.subscribe ?? noSubscribe, generationOf, generationOf);
 	const currentRoute = () => routeOf(managed, conversation);
@@ -42,35 +46,33 @@ export function useDirectSession(conversation: string | undefined): { route: str
 	useEffect(() => {
 		if (!visible || managed == null || route == null || conversation == null) return;
 		let current = true;
-		let timer: ReturnType<typeof setTimeout> | undefined;
 		const selected = () => current && generationOf() === generation && routeOf(managed, conversation) === route;
 		const load = async () => {
-			try {
-				const link = await managed.reads.runWhenReady({ route, generation }, () => {
-					const row = selectedDirect(managed, conversation);
-					if (!selected() || row?.access == null) return Promise.reject(new LocalRefusal("session-unread"));
-					const access = coordinate("directAccess", row.access);
-					return managed.request((workspace) => workspace.directThreadPublication(access));
-				});
-				if (selected()) {
-					setRead((was) =>
-						was?.conversation === conversation && was.route === route && was.generation === generation &&
-							was.link === link
-							? was
-							: { conversation, route, generation, link }
-					);
-				}
-			} catch {
-				// A missed answer leaves the last read for the same route usable.
-			}
-			if (selected()) timer = setTimeout(() => void load(), AGAIN_MS);
+			const link = await managed.reads.runWhenReady({ route, generation }, () => {
+				const row = selectedDirect(managed, conversation);
+				if (!selected() || row?.access == null) return Promise.reject(new LocalRefusal("session-unread"));
+				const access = coordinate("directAccess", row.access);
+				return managed.request((workspace) => workspace.directThreadPublication(access));
+			});
+			// A failed read leaves the last read for the same route usable.
+			if (!selected()) return;
+			setRead((was) =>
+				was?.conversation === conversation && was.route === route && was.generation === generation &&
+					was.link === link
+					? was
+					: { conversation, route, generation, link }
+			);
 		};
-		void load();
+		const stop = pollDirectThread(
+			load,
+			later,
+			(error) => noteTrouble(projection, managedText.directSession, refusalText(error)),
+		);
 		return () => {
 			current = false;
-			clearTimeout(timer);
+			stop();
 		};
-	}, [managed, conversation, route, generation, visible]);
+	}, [managed, conversation, route, generation, visible, projection]);
 
 	const accepted = read != null && read.conversation === conversation && read.route === route &&
 			read.generation === generation

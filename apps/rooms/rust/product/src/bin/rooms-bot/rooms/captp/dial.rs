@@ -83,8 +83,9 @@ impl Live {
 							connection,
 							object: call.object,
 						};
-						// tolerant: a call that finds the queue full goes unanswered,
-						// and the session refuses it to its caller after its wait.
+						// tolerant: a call that finds the queue full goes unanswered.
+						// The session refuses it to its caller once it has waited
+						// MAX_CALL_MS unsettled.
 						let _ = calls.try_send(Called { handle, call });
 						Ok(glowcap::Argument::Void)
 					})

@@ -45,6 +45,16 @@ pub fn netlayerFailureCode(err: anyerror) i32 {
     };
 }
 
+/// Project a netlayer I/O task that did not start: a sealing netlayer
+/// (`Closing`) is `GLOWCAP_ERR_CLOSED`, as a call after shutdown is, and I/O
+/// the netlayer cannot schedule is `GLOWCAP_ERR_IO`.
+pub fn taskStartCode(err: error{ Closing, ConcurrencyUnavailable }) i32 {
+    return switch (err) {
+        error.Closing => GLOWCAP_ERR_CLOSED,
+        error.ConcurrencyUnavailable => GLOWCAP_ERR_IO,
+    };
+}
+
 /// The peer closed the stream gracefully on a frame boundary (clean EOF).
 pub const GLOWCAP_ERR_CLOSED: i32 = -7;
 /// An underlying socket read/write failed. The archive's last-error surface

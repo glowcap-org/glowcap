@@ -84,6 +84,7 @@ export const MAX_ACTIVE_SESSION_GRANTS = 32;
 export const MAX_LIFETIME_SESSION_GRANTS = 256;
 export const MAX_SESSION_GRANT_LABEL = 80;
 export const MAX_SESSION_GRANT_NOTE = 200;
+export const MAX_ACCESS_LABEL_BYTES = 120;
 export const MAX_ACTIVE_ARCHIVE_SHARES = 32;
 export const MAX_LIFETIME_ARCHIVE_SHARES = 256;
 export const MAX_ARCHIVE_READ = 128;
@@ -244,6 +245,9 @@ export const TERMINAL_STATUS_WORDS = [
 	"lost",
 ] as const;
 export const TERMINAL_EXITED_WORD = "exited";
+export const TERMINAL_MAX_ROWS = 120;
+export const TERMINAL_MAX_COLUMNS = 320;
+export const TERMINAL_MAX_HISTORY_ROWS = 4096;
 export const TERMINAL_MARKS = [
 	"bold",
 	"dim",
@@ -275,9 +279,11 @@ export const THREAD_STATUS_WORDS = [
 	"closed",
 	"lost",
 ] as const;
-export const THREAD_ASKED_WORDS = [
-	"lines",
+export const THREAD_ASKED_BARE_WORDS = [
 	"schedule",
+] as const;
+export const THREAD_ASKED_TAGGED_WORDS = [
+	"lines",
 ] as const;
 export const BOT_KIND = "bot";
 export const BOT_MAX_NAME_BYTES = 200;

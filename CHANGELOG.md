@@ -111,6 +111,13 @@ Releases before 0.1.7 are in the
 - Rooms tells you a name isn't allowed when you pick an empty name, "room", a name that addresses everyone, or one with control or text-direction characters. Before, every refused name read "That name is too long." A refused name that is not too long now carries the failure code `nick-not-allowed`.
 - A Rooms member who reconnects and joins through an invitation they made takes their seat again. Before, the join was refused as "no longer open" after their earlier seat had already left the room.
 - A listed managed Rooms room opens again under its own recovery key. Before, its own recorded name made the reopen fail with "already exists".
+- `glowcap_tcp_connect` returns `GLOWCAP_ERR_CLOSED` when `glowcap_tcp_netlayer_shutdown` seals the netlayer during the call, as it does after shutdown. Before, that refusal read as `GLOWCAP_ERR_IO`.
+- `glowcap_onion_connect` and `glowcap_onion_listen` return `GLOWCAP_ERR_CLOSED` when `glowcap_onion_netlayer_shutdown` seals the netlayer during the call. The TCP and onion transport providers report a connect or listen on a shut-down netlayer as `GLOWCAP_ERR_CLOSED` too. Before, each read as `GLOWCAP_ERR_IO`, except the TCP provider's listen, which bound a listener anyway.
+- `glowcap_host_session_feed` hands a frame with NULL `bytes` and zero length to the codec, as it does a zero-length frame with a pointer. The codec refuses it `GLOWCAP_ERR_CODEC` and the session aborts. Before, the call refused `GLOWCAP_ERR_NULL_POINTER` and left the session open.
+- A refused `glowcap_host_dialed` leaves `*out_adopted` as you set it. Before, it wrote zero before checking its arguments.
+- A refused `glowcap_host_session_open_dialed_locator` or `glowcap_host_session_open_accepted` removes the advertised locator and selection it added, so a retry starts from the state you left. Before, the refused open kept them.
+- A refused `glowcap_driver_dial` leaves the advertised locators and selection as they were. Before, a dial refused for a transport no provider serves, or for allocation, kept the dial default it had added.
+- `glowcap_host_publish_durable` runs `free` once when it refuses the entropy length or the output capacity, as `glowcap_host_publish` does for its refusals. Before, those two refusals left `ctx` with the caller.
 - Closing a TCP or onion netlayer while the driver still had a dial in flight could crash the process when the driver later finished or canceled that dial. The shutdown now cancels the dial's task and leaves the attempt to the driver: finishing it returns the dial's own failure, or `ConnectionLost` (`GLOWCAP_ERR_IO`) when the shutdown cut it short.
 - `net.TcpLoop`, `net.OnionLoop`, `net.KeyedRelayLoop`, and a `net.completion.Loop` over any other backend refuse a `max_conns` above `maxInt(u32)` with `error.MaxConnsExceedsLinkWidth`.
 - Releasing a transport stack whose close submission the backend refused (out of memory on epoll or kqueue) still closes its other connections, then reports that cause as soon as only the refused one is left. Before, the release waited out its drain bound and reported `TimedOut`. On io_uring, whose operations still complete after such a close, the release succeeds.
@@ -140,6 +147,11 @@ Releases before 0.1.7 are in the
 - A Rooms terminal keeps a full-screen program on its alternate screen, with its style and whether the cursor shows, after the oldest output is trimmed. Update the bot and the session together: an older reader refuses a terminal that carries these modes.
 - A Pi agent line over 4 MiB that the bot needs whole fails the turn and names the record, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 - A Rooms bot that starts again and opens a live object before its session has seen the old process leave now hosts it. Before, that open was refused.
+- A Rooms bot keeps feeding a terminal or transcript that many readers follow, and one connection's waiting requests leave room for every other reader. Before, readers taking its updates at once could refuse its next update and end its feed for good, and one link holder's requests could refuse every other reader.
+- A Rooms bot that shares a terminal or transcript again under the same name keeps its link leading to the new share. Before, a failure to publish the new share left readers told of a newer share that nothing held.
+- A reader's call to a Rooms bot's terminal or transcript that the bot never settles is refused after 15 seconds and frees its place. Before, 32 such calls refused every later call until the bot reconnected.
+- A Rooms bot's terminal or transcript lets a reader go when it has not taken an update within 15 seconds, and tells it why, and one connection holds at most 64 of a session's follows. Before, a link holder that never took its updates could fill every follow the session had until it disconnected.
+- When a Rooms session needs room for a live object, it withdraws a closed one from the process that keeps the most. Before, one process opening and closing many objects withdrew every other process's closed objects and let their readers go.
 - When a setting change starts a Rooms bot's closed agent session again, the next message gets the agent's answer to it, not the answer the restart left unread.
 - A line said to a Rooms bot's ACP agent just as its work ends starts more work that answers it. A turn that ends before the agent reads a line said to it says so instead of posting an answer that leaves the line out.
 - A question or an approval an ACP agent asks between a Rooms bot's turns is declined, so the agent does not wait on it and the next turn does not wait to its deadline behind it.
@@ -152,6 +164,12 @@ Releases before 0.1.7 are in the
 - A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
 - A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
 - A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.
+- On a phone, focusing the Rooms composer and then switching conversations no longer sends the new conversation to its end over the place you had left it.
+- A Rooms direct conversation whose session cannot be read now says so in the operations page's diagnostics and waits longer between tries, up to a minute, instead of retrying every five seconds without a word.
+- Joining a room or a directory whose saved state Rooms cannot read now shows that failure and reads again when you retry. It used to carry on as if nothing had changed.
+- A Rooms bot's thread and its waiting status name one member once when their name was spelled two ways, as in "Waiting for ann to answer" instead of "ann or Ann".
+- A Rooms access label has one length limit everywhere you set it. Renaming an access no longer takes a long label in a non-Latin script that the session then refuses, and the field says when a label is too long instead of cutting off what you type.
+- When testing a Rooms server fails outright, the Server field says why and Test is available again. Before, the button stayed busy. The Settings card now says why its own check failed, where it showed only that the server was away.
 
 ## [0.1.9] - 2026-11-27
 

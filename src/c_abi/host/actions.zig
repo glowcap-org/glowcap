@@ -207,7 +207,6 @@ pub fn dialed(
 ) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     const adopted_slot = out_adopted orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    adopted_slot.* = 0;
     if (!instance.embedderOwnsDrive(inst, "dialed")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     const session = instance.sessionFrom(raw) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (instance.instOf(session.host) != inst) {

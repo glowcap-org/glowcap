@@ -254,6 +254,9 @@ impl Posted {
 			Some(failure) => match rooms_application::fields::Text::new(failure.into()) {
 				Some(text) => {
 					self.outcome.failure = Some(text);
+					// tolerant: `Read` built `standing` from this same outcome shape with
+					// a different failure text, so this can only fail where that did not;
+					// the stand-in is the same incomplete outcome in its fixed words.
 					serde_json::to_string(&self.outcome).unwrap_or(self.standing)
 				}
 				None => self.standing,

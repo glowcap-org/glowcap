@@ -5,7 +5,8 @@
 // this reads the shape and each field's bound and leaves the rest to it.
 import * as z from "zod/mini";
 import {
-	THREAD_ASKED_WORDS,
+	THREAD_ASKED_BARE_WORDS,
+	THREAD_ASKED_TAGGED_WORDS,
 	THREAD_MAX_CHOICES,
 	THREAD_MAX_COMMANDS,
 	THREAD_MAX_DESCRIPTION_BYTES,
@@ -17,6 +18,7 @@ import {
 	THREAD_MAX_TURNS,
 	THREAD_STATUS_WORDS,
 } from "../application_data.ts";
+import { distinctNames } from "../limits.ts";
 import { WORD } from "../room/thread_line.ts";
 import { subjectLinkShaped } from "../room/subject.ts";
 import { type LineRef, LineRefSchema } from "./line_ref.ts";
@@ -47,12 +49,17 @@ const CommandSchema = z.strictObject({
 	hint: z.optional(text(THREAD_MAX_HINT_BYTES)),
 });
 
-/** Where the ask that began a turn came from: a word, or the lines in the
- * conversation that asked it, in the order they were said. */
+/** The words the kind tags with a payload. The schema below builds the one
+ * payload it knows, so a list that names another word stops this compiling. */
+const [LINES] = THREAD_ASKED_TAGGED_WORDS satisfies readonly ["lines"];
+
+/** Where the ask that began a turn came from: a bare word, or the lines in the
+ * conversation that asked it, in the order they were said. A tagged word is
+ * never a bare word, as Rust's `Asked::Lines` decodes. */
 const AskedSchema = z.union([
-	z.enum(THREAD_ASKED_WORDS),
+	z.enum(THREAD_ASKED_BARE_WORDS),
 	z.strictObject({
-		lines: z.strictObject({ lines: z.array(LineRefSchema).check(z.maxLength(THREAD_MAX_LINES)) }),
+		[LINES]: z.strictObject({ lines: z.array(LineRefSchema).check(z.maxLength(THREAD_MAX_LINES)) }),
 	}),
 ]);
 
@@ -70,9 +77,9 @@ const TurnSchema = z.pipe(
 		const lines = typeof asked === "string" ? [] : asked.lines.lines;
 		return {
 			transcript,
-			asked: typeof asked === "string" ? asked : "lines",
+			asked: typeof asked === "string" ? asked : LINES,
 			asks: lines,
-			askers: [...new Set(lines.map((ask) => ask.from))],
+			askers: distinctNames(lines.map((ask) => ask.from)),
 			line,
 			actLink: act_link,
 		};
@@ -80,7 +87,7 @@ const TurnSchema = z.pipe(
 );
 type Turn = {
 	transcript: z.infer<typeof LinkedSchema>;
-	asked: (typeof THREAD_ASKED_WORDS)[number];
+	asked: (typeof THREAD_ASKED_BARE_WORDS)[number] | (typeof THREAD_ASKED_TAGGED_WORDS)[number];
 	/** The lines that asked it, in the order they were said. */
 	asks: readonly LineRef[];
 	/** The senders of the lines, each once, in the order they first spoke. */

@@ -34,6 +34,13 @@ interface ViewControl {
 	open(opener: HTMLElement): void;
 }
 
+/** How much of a file has arrived, as a whole percent: 0 before any transfer
+ * reports or for an empty file. */
+function fetchedPercent(file: AttachmentView): number {
+	const got = file.got;
+	return got == null || file.size <= 0 ? 0 : Math.round((got / file.size) * 100);
+}
+
 function tileClass(layout: MediaLayout): string {
 	if (layout === "natural") return "";
 	return ` image-tile image-${layout}`;
@@ -90,7 +97,7 @@ function TransferStatus(
 ) {
 	if (file.error !== undefined) return <Said as="span" className="sub" kind="failure">{file.error}</Said>;
 	if (file.got !== undefined) {
-		const pct = file.size > 0 ? Math.round((file.got / file.size) * 100) : 0;
+		const pct = fetchedPercent(file);
 		return (
 			<span
 				className="sub"
@@ -124,7 +131,7 @@ function MediaPlaceholder(
 	const session = useRoomsSession();
 	const kind = kindOf(file.mime);
 	const loading = file.got !== undefined;
-	const pct = loading && file.size > 0 ? Math.round((file.got! / file.size) * 100) : 0;
+	const pct = fetchedPercent(file);
 	const coming = loading || file.preview === "pending" ||
 		(kind === "image" && file.size <= AUTO_IMAGE_BYTES && file.error === undefined);
 	const failed = file.error !== undefined;
@@ -191,7 +198,7 @@ function AttachedMedia(
 	},
 ) {
 	const loading = file.got !== undefined;
-	const pct = loading && file.size > 0 ? Math.round((file.got! / file.size) * 100) : 0;
+	const pct = fetchedPercent(file);
 
 	if (file.url === undefined) {
 		return <MediaPlaceholder file={file} id={id} convKey={convKey} layout={layout} />;

@@ -116,14 +116,8 @@ async fn execute(options: &Options) -> Result<Value, Failure> {
 			let text = options
 				.get("text")
 				.ok_or_else(|| Failure::invalid("reply needs --text"))?;
-			// Refuse an unreadable event number before the reply is sent.
-			let acknowledged = options
-				.get("id")
-				.map(|id| {
-					id.parse::<u64>()
-						.map_err(|_| Failure::invalid("--id needs an unsigned integer"))
-				})
-				.transpose()?;
+			// `Options::read` refused an unreadable event number before this point.
+			let acknowledged = options.event_ids()?.first().copied();
 			let sent = command(options, "say", vec![target, text.into()]).await?;
 			if let Some(id) = acknowledged
 				&& let Err(error) = request(&options.state, json!({"verb":"ack", "ids":[id]})).await
@@ -137,12 +131,7 @@ async fn execute(options: &Options) -> Result<Value, Failure> {
 		}
 		"leave" => command(options, "leaveConversation", vec![workspace::target(options).await?]).await,
 		"dismiss" => {
-			let ids = options
-				.values("id")
-				.iter()
-				.map(|id| id.parse::<u64>())
-				.collect::<Result<Vec<_>, _>>()
-				.map_err(|_| Failure::invalid("--id needs an unsigned integer"))?;
+			let ids = options.event_ids()?;
 			request(&options.state, json!({"verb":"ack", "ids":ids})).await
 		}
 		"resume" => request(&options.state, json!({"verb":"resume"})).await,

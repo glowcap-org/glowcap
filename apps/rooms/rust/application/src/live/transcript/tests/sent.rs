@@ -209,3 +209,14 @@ fn a_send_names_each_reference_once_in_rising_order() {
 	});
 	assert_eq!(step.held(), [Held(8)]);
 }
+
+#[test]
+fn the_widest_change_fits_its_bound() {
+	let entry = Entry {
+		id: EntryId(u32::MAX - 1),
+		..spoken(Body::Text("\u{1}".repeat(MAX_BODY_BYTES)), Status::Declined)
+	};
+	let widest = Change::Open(Box::new(entry));
+	built([widest.clone()]);
+	laws::change_bound::<Tx>(&widest);
+}

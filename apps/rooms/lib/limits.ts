@@ -103,6 +103,20 @@ export function attachmentRefusal(name: string, mime: string, size: number): str
 	return null;
 }
 
+/** Whether two nicknames are one name. Mirrors `same_nick` in
+ * `rust/application/src/room/inbox.rs`: names with one lowercase form are one
+ * name, so a member whose seat changed spelling is still one member. */
+export function sameName(left: string, right: string): boolean {
+	return left.toLowerCase() === right.toLowerCase();
+}
+
+/** The names without a repeat, each in the spelling it was first heard in. */
+export function distinctNames(names: Iterable<string>): string[] {
+	const heard: string[] = [];
+	for (const name of names) if (!heard.some((held) => sameName(held, name))) heard.push(name);
+	return heard;
+}
+
 /** Why this app will not answer to `nick`, or null when it will.
  *
  * A room grants a name, the directory registers one, and a member offers an
@@ -500,6 +514,16 @@ export const MAX_SIGNAL_ID = APPLICATION_DATA.MAX_SIGNAL_ID;
 
 export function utf8Fits(text: string, maxBytes: number): boolean {
 	return utf8ByteLengthUpTo(text, maxBytes) <= maxBytes;
+}
+
+/** The longest label an issued access carries, in UTF-8 bytes. */
+export const MAX_ACCESS_LABEL_BYTES = APPLICATION_DATA.MAX_ACCESS_LABEL_BYTES;
+
+/** Whether the session process will take `label` as an access label, which it
+ * counts in UTF-8 bytes as Rust's `access_label_fits` does, and the browser
+ * control refuses text with a lone surrogate. */
+export function accessLabelFits(label: string): boolean {
+	return label.isWellFormed() && utf8Fits(label, MAX_ACCESS_LABEL_BYTES);
 }
 
 /** How long the directory holds an introduction for the member's inbox. */

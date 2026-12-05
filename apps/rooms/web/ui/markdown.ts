@@ -112,6 +112,8 @@ export function readRichText(text: string): readonly RichTextPart[] {
 	try {
 		reading = applicationProjection(richTextOf(text), RichTextSchema, "rich text");
 	} catch {
+		// tolerant: a refused reading costs the line its formatting only. The
+		// exact source stays readable, and its document says it is degraded.
 		return [literal(text)];
 	}
 	readings.set(text, reading);

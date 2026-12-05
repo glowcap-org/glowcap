@@ -11,6 +11,7 @@ const model = @import("model");
 const engine = @import("engine");
 
 const host_mod = @import("../host.zig");
+const dial_plan = @import("../dial_plan.zig");
 const sessions = @import("../sessions.zig");
 const vocab = @import("../vocab.zig");
 const admission = @import("admission.zig");
@@ -111,6 +112,58 @@ pub fn ensureDialAdvertisedLocator(self: *Host, transport: []const u8) !void {
     }, false);
     try self.node.ensureAdvertisedLocator(complete);
 }
+
+/// Ensure an accepted session will have an acceptable location without
+/// displacing deployment policy. Resolves what this accept would sign
+/// (`dial_plan.planAccept`), completes it, and retains it, selecting it only
+/// when nothing is selected yet. An explicitly set advertised locator (a
+/// rendezvous route carrying its relay hint, a published address) is the
+/// deployment's claim of reachability. An accept that overwrote it with the
+/// listener-derived fallback would strip the hints a handoff recipient needs
+/// to dial this peer back.
+pub fn ensureAcceptAdvertisedLocator(
+    self: *Host,
+    scheme: model.transport.DesignatorScheme,
+    server_designator: []const u8,
+    accepted_local_addr: []const u8,
+    transport: []const u8,
+) !void {
+    if ((try self.transportProfile(transport)).dial_shape == .route_bundle)
+        return error.UnknownTransport;
+    const plan = dial_plan.planAccept(scheme, server_designator, accepted_local_addr);
+    var hint_buf: [1]model.HintEntry = undefined;
+    const candidate: model.PeerLocator = .{
+        .transport = transport,
+        .designator = plan.designator,
+        .hints = model.Hints.forDirectAddresses(plan.direct_addresses_hint, &hint_buf),
+    };
+    var hint_storage: engine.Peer.HelloHints = .{};
+    defer hint_storage.deinit(self.allocator);
+    const complete = try borrowPreparedAdvertisedLocator(self, candidate, &hint_storage);
+    try self.node.ensureAdvertisedLocator(complete);
+}
+
+/// What an open's locator default can add to the advertised catalog: the
+/// route for its transport and, when none was selected, the selection.
+pub const AdvertisedBaseline = struct {
+    transport: []const u8,
+    had_transport: bool,
+    had_selection: bool,
+
+    pub fn capture(self: *const Host, transport: []const u8) AdvertisedBaseline {
+        return .{
+            .transport = transport,
+            .had_transport = self.advertisedLocator(transport) != null,
+            .had_selection = self.acceptableLocator() != null,
+        };
+    }
+
+    /// Take back what the default added after a refused open.
+    pub fn restore(baseline: AdvertisedBaseline, self: *Host) void {
+        if (!baseline.had_transport) self.node.removeAdvertisedLocator(baseline.transport);
+        if (!baseline.had_selection) self.node.clearAdvertisedSelection();
+    }
+};
 
 /// Stop retaining a locator for `transport`. If it was selected, the node
 /// has no acceptable location until one is explicitly set or ensured.

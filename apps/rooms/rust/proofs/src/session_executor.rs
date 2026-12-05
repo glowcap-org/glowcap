@@ -47,6 +47,7 @@ mod live_calling;
 mod live_following;
 mod live_hosting;
 mod live_results;
+mod live_settles;
 mod local_commands;
 mod management;
 #[cfg(all(test, not(target_arch = "wasm32")))]

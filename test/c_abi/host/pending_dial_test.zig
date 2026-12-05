@@ -1,5 +1,6 @@
-//! `glowcap_host_session_open_pending_dial` refusals: each names its cause in
-//! the return code and leaves `out_session` as the caller set it.
+//! `glowcap_host_session_open_pending_dial` and `glowcap_host_dialed`
+//! refusals: each names its cause in the return code and leaves its out slot
+//! as the caller set it.
 
 const std = @import("std");
 const c = @import("c_abi");
@@ -74,4 +75,29 @@ test "open_pending_dial refuses a second session for one route" {
     var second: ?*cd.GlowcapHostSession = untouched;
     try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_session_open_pending_dial(host, dial.ticket, dial.route_index, &second));
     try std.testing.expectEqual(@as(?*cd.GlowcapHostSession, untouched), second);
+}
+
+test "dialed refusals leave out_adopted as the caller set it" {
+    const host = try newHost(0x77);
+    defer _ = cd.glowcap_host_release(host);
+    const other = try newHost(0x78);
+    defer _ = cd.glowcap_host_release(other);
+    const dial = try issueDial(host, "ocapn://127.0.0.1%3A7335.tcp/s/d2lkZ2V0");
+
+    var session: ?*cd.GlowcapHostSession = null;
+    try expectOk(cd.glowcap_host_session_open_pending_dial(host, dial.ticket, dial.route_index, &session));
+    defer _ = cd.glowcap_host_session_release(session);
+    var foreign: ?*cd.GlowcapHostSession = null;
+    try expectOk(harness.openAccepted(other, "tcp", 3, &foreign));
+    defer _ = cd.glowcap_host_session_release(foreign);
+
+    const unset: u8 = 0xa5;
+    var adopted: u8 = unset;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_dialed(host, dial.ticket, dial.route_index, null, &adopted));
+    try std.testing.expectEqual(unset, adopted);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_dialed(host, dial.ticket, dial.route_index, foreign, &adopted));
+    try std.testing.expectEqual(unset, adopted);
+    // The route's own session before its handshake completes.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_dialed(host, dial.ticket, dial.route_index, session, &adopted));
+    try std.testing.expectEqual(unset, adopted);
 }

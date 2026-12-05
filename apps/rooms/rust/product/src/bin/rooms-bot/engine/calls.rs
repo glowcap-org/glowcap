@@ -145,8 +145,8 @@ pub async fn answer<R: Rooms>(env: &Env<'_, R>) -> Infallible {
 /// Tell the session what a reader's call came to.
 async fn settle<R: Rooms>(env: &Env<'_, R>, called: &Called, outcome: Result<(), &'static str>) {
 	if let Err(error) = within(HOSTING_DEADLINE, env.rooms.settle(called, outcome)).await {
-		// tolerant: the session refuses a call nobody answered once its
-		// wait ends, and what the call did to the turn stands.
+		// tolerant: the session refuses a call nobody settled once
+		// MAX_CALL_MS passes, and what the call did to the turn stands.
 		env.store
 			.log(&format!("a reader's call went unanswered: {}", error.message));
 	}
