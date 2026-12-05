@@ -163,6 +163,27 @@ if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 129:
 PY
 grep -F "kill -TERM" "${terminal_log}" >/dev/null
 
+# Ctrl-C stops a service's command, and its front returns that status only
+# once a process the command left behind in its group has ended too.
+python3 - "${container_dir}/bin/service-group.py" "${scratch}/service-stopped" <<'PY'
+import os, signal, subprocess, sys, time
+
+wrapper, marker = sys.argv[1], sys.argv[2]
+script = f"(trap '' INT; sleep 1; : > '{marker}') & sleep 30"
+front = subprocess.Popen([sys.executable, wrapper, "sh", "-c", script], start_new_session=True)
+time.sleep(0.5)
+os.killpg(front.pid, signal.SIGINT)
+try:
+    status = front.wait(timeout=20)
+except subprocess.TimeoutExpired:
+    os.killpg(front.pid, signal.SIGKILL)
+    sys.exit("test/build-front: a service front did not return after its group stopped")
+if status != 130:
+    sys.exit(f"test/build-front: an interrupted service front returned {status}, not 130")
+if not os.path.exists(marker):
+    sys.exit("test/build-front: a service front returned while its group was still stopping")
+PY
+
 build_exec="$(cd / && PATH="${scratch}/bin:${PATH}" GLOWCAP_DEV_CONTAINER=test-container "${front}" zig build test)"
 [[ "${build_exec}" == *"/workspaces/glowcap/.devcontainer/bin/build-lease zig build --test-timeout 30s test"* ]]
 [[ "${build_exec}" == *"exec -i "* && "${build_exec}" == *"--user vscode"* ]]
