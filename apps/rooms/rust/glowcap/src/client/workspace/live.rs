@@ -69,6 +69,52 @@ impl<D: Deadline> Hosting<D> {
 		let read = live::read_shared(&answer).map(|(share, name)| (share, name.to_owned()));
 		read.map_err(|invalid| loam::refusal(invalid.to_string()).into())
 	}
+	/// Observe this share while its object can still serve the room. A new observation
+	/// replaces the previous one, including a wait left behind by an earlier seat.
+	pub async fn share_lifetime(&self, share: ShareId) -> Result<Ref, Error> {
+		use std::{
+			cell::RefCell,
+			future::poll_fn,
+			rc::Rc,
+			task::{Poll, Waker},
+		};
+		// The desk hands the observation directly to this one-use inbox. A
+		// publication can then wait for hours without reserving a managed
+		// workspace operation for the duration of that wait.
+		let received = Rc::new(RefCell::new((None::<Ref>, None::<Waker>)));
+		let mut recipient = Some(Rc::downgrade(&received));
+		let inbox = self.caller.host().spawn(move |verb, args| {
+			let (Some(live::TAKE_LIFETIME), [Argument::Reference(reference)]) = (verb, args) else {
+				return Err("a share lifetime inbox takes one observation".into());
+			};
+			let slot = recipient
+				.take()
+				.and_then(|slot| slot.upgrade())
+				.ok_or("share lifetime inbox closed")?;
+			let (held, waiting) = &mut *slot.borrow_mut();
+			*held = Some(reference.clone());
+			if let Some(waiting) = waiting.take() {
+				waiting.wake();
+			}
+			Ok(Argument::Void)
+		})?;
+		if self.ask(&FromProcess::ShareLifetime { share, inbox: &inbox }).await? != Argument::Void {
+			return Err(loam::refusal("invalid share lifetime acknowledgment").into());
+		}
+		let take = poll_fn(|context| {
+			let (held, waiting) = &mut *received.borrow_mut();
+			if let Some(reference) = held.take() {
+				return Poll::Ready(reference);
+			}
+			*waiting = Some(context.waker().clone());
+			Poll::Pending
+		});
+		self.caller
+			.platform()
+			.within(rooms_application::room::authority::REQUEST_TIMEOUT_MS, take)
+			.await
+			.ok_or(Error::Timeout("the session did not hand over the share lifetime"))
+	}
 	pub async fn unshare(&self, share: ShareId) -> Result<(), Error> {
 		self.ask(&FromProcess::Unshare { share }).await.map(drop)
 	}

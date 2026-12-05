@@ -1,8 +1,9 @@
 // An agent session through the shipped browser page and a real bot attached
 // to a real Rooms session. Only the agent adapter is scripted.
-import { chromium } from "playwright";
+import { type Browser, chromium, errors, type Page } from "playwright";
+import { liveSessionsLabel, liveThreadStatusWords } from "../../lib/text/live.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
-import { confirmTitleLeave, openDmTo, say } from "../page/harness.ts";
+import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";
 import { readAnnounced } from "../support/announce.ts";
 import { reapOwned, spawnOwned } from "../support/children.ts";
 import { joinAs } from "../support/join.ts";
@@ -53,7 +54,100 @@ async function waitForNewSeat(session: string, before: Awaited<ReturnType<typeof
 	throw new Error("the bot's room membership did not reseat");
 }
 
-async function prove(idleReseat: boolean) {
+async function startBot(state: string, linkPath: string) {
+	const bot = spawnOwned(devBot, {
+		args: [
+			"control",
+			JSON.stringify({
+				verb: "serve",
+				state: state + "/bot",
+				named: { link: [linkPath], harness: ["fake-acp"], permission: ["full"], extensions: ["installed"] },
+				arguments: [],
+			}),
+		],
+		cwd: ROOT,
+		stdout: "piped",
+		stderr: "inherit",
+	});
+	await readAnnounced(bot, { token: "ROOMS-BOT-SERVING", who: "agent bot" });
+	return bot;
+}
+
+async function proveBotExit(
+	reader: Page,
+	bot: Deno.ChildProcess,
+	browser: Browser,
+	port: number,
+	state: string,
+	linkPath: string,
+	session: string,
+) {
+	const roomChip = (page: Page) => page.getByRole("button", { name: /scout.*opens the session/i });
+	const roomDialog = (page: Page) => page.getByRole("dialog", { name: /^scout in /i });
+	const before = await botRoom(session);
+	if (before.seat == null) throw new Error("the bot needs a live seat before its process exits");
+	const checkSeat = async () => {
+		const current = await botRoom(session);
+		if (current.id !== before.id || current.seat !== before.seat) throw new Error("the bot's room seat changed");
+	};
+	const dialog = roomDialog(reader);
+	await dialog.getByRole("combobox").waitFor();
+	await markKept(reader);
+	bot.kill("SIGKILL");
+	if ((await bot.status).signal !== "SIGKILL") throw new Error("the bot did not exit by SIGKILL");
+	await dialog.getByText(liveThreadStatusWords.lost).waitFor();
+	await dialog.getByRole("button", { name: /starting from the room.*opens the full record/i }).waitFor();
+	await dialog.getByRole("combobox").waitFor({ state: "hidden" });
+	await checkSeat();
+
+	// The native dialog makes the room inert. Its session listing must leave
+	// the DOM while the reader can still read the now historical record.
+	const sessions = reader.getByRole("group", { name: liveSessionsLabel, includeHidden: true });
+	const failures: string[] = [];
+	try {
+		await sessions.waitFor({ state: "detached", timeout: 5_000 });
+	} catch (error) {
+		if (!(error instanceof errors.TimeoutError)) throw error;
+		failures.push("The room still offers an agent session after its bot exited.");
+	}
+	await dialog.getByText(liveThreadStatusWords.lost).waitFor();
+	await reader.keyboard.press("Escape");
+	await dialog.waitFor({ state: "hidden" });
+	if (!(await reader.locator("#line").evaluate((field) => document.activeElement === field))) {
+		failures.push("Closing the historical record did not return focus to the room composer.");
+	}
+
+	await startBot(state, linkPath);
+	await say(reader, "@scout steps:back after restart");
+	await reader.getByText("back after restart", { exact: true }).waitFor();
+	await checkSeat();
+
+	// A fresh reader proves the replacement is published and readable before
+	// the original reader is asked to follow it through the same page.
+	const fresh = await joinAs(browser, port, "fresh", { room });
+	fresh.setDefaultTimeout(15_000);
+	await roomChip(fresh).press("Enter");
+	const record = { name: /back after restart/i };
+	await roomDialog(fresh).getByRole("button", record).waitFor();
+	await roomDialog(fresh).getByRole("combobox").waitFor();
+	try {
+		await roomChip(reader).press("Enter");
+		await dialog.getByRole("button", record).waitFor();
+		const composer = dialog.getByRole("combobox");
+		await composer.fill("steps:from the recovered session");
+		await composer.press("Enter");
+		await dialog.getByRole("button", { name: /from the recovered session.*opens the full record/i }).waitFor();
+	} catch (error) {
+		if (!(error instanceof errors.TimeoutError)) throw error;
+		failures.push("Only the fresh reader could use the replacement agent session: " + error.message);
+	}
+	if (!(await keptItself(reader))) throw new Error("the original reader reloaded during recovery");
+	if (failures.length > 0) throw new Error(failures.join("\n"));
+	console.log("A hard bot exit withdraws its session, and the replacement works from the same page and room seat.");
+}
+
+async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
+	const idleReseat = scenario === "reseat";
 	const state = await Deno.makeTempDir({ prefix: "rooms-agent-session-" });
 	const sessionPort = nonEphemeralPort();
 	const session = state + "/session";
@@ -94,21 +188,7 @@ async function prove(idleReseat: boolean) {
 		const linkPath = state + "/bot-link";
 		await Deno.writeTextFile(linkPath, link, { mode: 0o600 });
 		reader.setDefaultTimeout(15_000);
-		const bot = spawnOwned(devBot, {
-			args: [
-				"control",
-				JSON.stringify({
-					verb: "serve",
-					state: state + "/bot",
-					named: { link: [linkPath], harness: ["fake-acp"], permission: ["full"], extensions: ["installed"] },
-					arguments: [],
-				}),
-			],
-			cwd: ROOT,
-			stdout: "piped",
-			stderr: "inherit",
-		});
-		await readAnnounced(bot, { token: "ROOMS-BOT-SERVING", who: "agent bot" });
+		const bot = await startBot(state, linkPath);
 
 		await reader.locator('#members li:has-text("scout")').waitFor();
 		await say(reader, "@scout steps:starting from the room");
@@ -117,6 +197,10 @@ async function prove(idleReseat: boolean) {
 		await chip.press("Enter");
 		const sessionDialog = reader.getByRole("dialog", { name: /^scout in /i });
 		const composer = sessionDialog.getByRole("combobox");
+		if (scenario === "bot-exit") {
+			await proveBotExit(reader, bot, browser, port, state, linkPath, session);
+			return;
+		}
 		await composer.fill("ask-color:");
 		await composer.press("Enter");
 		await sessionDialog.getByRole("button", { name: /ask-color:.*opens the full record/i }).click();
@@ -225,5 +309,6 @@ async function prove(idleReseat: boolean) {
 	}
 }
 
-await prove(false);
-await prove(true);
+await prove("conversations");
+await prove("reseat");
+await prove("bot-exit");

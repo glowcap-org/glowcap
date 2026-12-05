@@ -1,5 +1,5 @@
 //! Standing links in a room's open threads. A reader reaches them through
-//! its seat, independently of the lifetime of any message or linked object.
+//! its seat, while the hosted object remains live, independently of its opening line.
 use super::{Effects, MembershipKey, Notice, Refusal, RoomKey, Rooms};
 use crate::{
 	failure::FailureCode,
@@ -7,7 +7,7 @@ use crate::{
 		author::Author,
 		links::LineLink,
 		place::ThreadWord,
-		threads::{PublicationKey, PublishRefusal},
+		threads::{PublicationIncarnation, PublicationKey, PublishRefusal},
 	},
 };
 
@@ -40,14 +40,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}))
 	}
 
-	/// Publish, replace, or withdraw a link through the exact authorized seat.
+	/// Publish or replace a link through the exact authorized seat.
 	/// The link is opaque to the room, and readers get precisely this link.
-	pub fn publish_thread(
+	pub fn publish_thread<M: Send + Sync + 'static>(
 		&mut self,
 		key: &RoomKey,
 		seat: MembershipKey,
 		publication: &PublicationKey,
-		link: Option<LineLink>,
+		link: LineLink,
+		start: impl FnOnce(PublicationIncarnation) -> M,
 	) -> Result<Effects<C, R>, Refusal> {
 		self.require_participant(key, seat)?;
 		let author = self.membership_author(key, seat)?;
@@ -57,7 +58,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.ok_or_else(|| Refusal::coded(FailureCode::NotRoomMember, "this room membership has ended"))?;
 		let changed = room
 			.threads
-			.publish(publication, author, link)
+			.publish(publication, author, link, start)
 			.map_err(|why| match why {
 				PublishRefusal::NotOpen => {
 					Refusal::coded(FailureCode::ThreadNotOpen, "that thread is not open in this room")
@@ -69,5 +70,24 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			self.broadcast(key, &mut effects, Notice::ThreadPublicationsChanged, None);
 		}
 		Ok(effects)
+	}
+
+	/// End only the publication whose monitor completed. A later publication
+	/// through the same seat has its own incarnation.
+	pub fn end_thread_publication(
+		&mut self,
+		key: &RoomKey,
+		word: ThreadWord,
+		incarnation: &PublicationIncarnation,
+	) -> Effects<C, R> {
+		let mut effects = Effects::default();
+		if self
+			.rooms
+			.get_mut(key)
+			.is_some_and(|room| room.threads.end_publication(word, incarnation))
+		{
+			self.broadcast(key, &mut effects, Notice::ThreadPublicationsChanged, None);
+		}
+		effects
 	}
 }

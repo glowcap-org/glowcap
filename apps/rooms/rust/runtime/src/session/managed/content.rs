@@ -289,7 +289,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			| protocol::WITHDRAW
 			| protocol::TYPING
 			| rooms_application::room::threads::PUBLISH
-			| rooms_application::room::threads::WITHDRAW
 			| rooms_application::signaling::OFFER_INBOX
 			| rooms_application::signaling::OFFER
 			| rooms_application::signaling::ANSWER

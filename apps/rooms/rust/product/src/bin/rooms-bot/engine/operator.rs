@@ -166,7 +166,8 @@ async fn open<R: Rooms>(env: &Env<'_, R>) -> Result<Shown, String> {
 		.await
 		.map_err(|error| error.message)?;
 	let written = match within(HOSTING_DEADLINE, env.rooms.share::<Bot>(handle, &share, Some(&secret))).await {
-		Ok(link) => {
+		Ok(shared) => {
+			let link = shared.link;
 			env.private_links.borrow_mut().insert(link.link().to_owned());
 			env.store
 				.write_bytes(LINK, format!("{}\n", link.link()).as_bytes())

@@ -36,6 +36,15 @@ execution costs.
   incoming-DM accounting owner. It allocates nothing and retains no caller keys.
   Full tables can use this allowance without evicting debt or bypassing existing
   subject and ancestor cleanup limits.
+- **Room standing watches**. `Hosting::share_lifetime` retains one private
+  observation ID and at most one deferred answer per hosted share, within
+  the existing share bounds. Its one-use inbox lives only across acquisition.
+
+  Each standing room slot owns one reference-counted monitor and one
+  outstanding wait, bounded by `MAX_OPEN` per room. Removing the row aborts
+  its wait. The reply's weak identity prevents an ended observation from
+  withdrawing its replacement. The bot keeps one mutex-backed watch per
+  advertised object to share an in-flight publish with concurrent retries.
 - **Direct standing-watch publication**. `direct_thread::Publication`
   retains one bounded watch URI and its exact route coordinate per direct
   worker. Replacement or withdrawal releases the old text. A browser read

@@ -36,12 +36,13 @@ impl<H: Handles> Hosting<H> {
 		}
 		let released = replaced.and_then(|share| {
 			self.end(|through, _| through == share, &Refusal::Replaced, out);
-			self.shares.remove(&share).map(|shared| shared.link)
+			self.remove_share(share, out)
 		});
 		let id = ShareId(self.mint());
 		let reach = Reach::root(id, object);
 		Ok(link(reach, released).map(|link| {
 			let shared = Shared {
+				lifetime: None,
 				object,
 				shown,
 				named,
@@ -72,8 +73,9 @@ impl<H: Handles> Hosting<H> {
 		let object = self.shares.get(&share).ok_or(Refusal::Share)?.object;
 		self.owned(process, object)?;
 		self.end(|through, _| through == share, &Refusal::Share, out);
-		out.withdrawn
-			.extend(self.shares.remove(&share).map(|shared| shared.link));
+		if let Some(link) = self.remove_share(share, out) {
+			out.withdrawn.push(link);
+		}
 		Ok(())
 	}
 }

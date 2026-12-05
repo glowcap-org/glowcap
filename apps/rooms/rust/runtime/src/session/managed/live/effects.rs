@@ -19,6 +19,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				sends,
 				dropped,
 				withdrawn,
+				ended,
 				refused,
 			} = std::mem::take(&mut out);
 			for (object, send) in sends {
@@ -33,6 +34,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				if let Err(error) = self.host.remove_durable(&name) {
 					self.report("withdraw a live object's link", &error);
 				}
+			}
+			for mut answer in ended {
+				self.answer(&mut answer, Ok(glowcap::Argument::Void));
 			}
 			for (mut answer, why) in refused {
 				self.answer(&mut answer, Err(why.into()));

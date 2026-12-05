@@ -1,6 +1,6 @@
 //! Standing thread publications use the same current attachment and exact room
 //! seat as the bot's ordinary conversation calls.
-use super::{Ask, Attached, ConversationId, HOSTING_ENDED, Handle, LineLink, RoomsError, RoomsErrorKind};
+use super::{Ask, Attached, ConversationId, HOSTING_ENDED, Handle, RoomWatch, RoomsError, RoomsErrorKind};
 use rooms_application::{
 	content::session::{
 		custody::{FieldKey, RoomSeat},
@@ -66,17 +66,37 @@ pub(super) async fn publish(
 	handle: Handle,
 	conversation: &ConversationId,
 	key: &PublicationKey,
-	link: Option<&LineLink>,
+	watch: &mut RoomWatch,
 ) -> Result<(), RoomsError> {
 	let live = attached.live().await?;
 	if live.number != handle.connection {
 		return Err(RoomsError::new(RoomsErrorKind::Refused, HOSTING_ENDED));
 	}
+	let seat = attached
+		.answered(
+			&live,
+			Ask::Send,
+			live.view.thread_publication_seat(conversation.as_str()).await,
+			|seat| seat,
+		)
+		.await?;
+	let lifetime = match &watch.observation {
+		Some((prior, lifetime)) if *prior == seat => lifetime,
+		_ => {
+			let id = watch.shared.id;
+			let lifetime = attached
+				.hosting(Some(handle), async |_, hosting| hosting.share_lifetime(id).await)
+				.await?;
+			&watch.observation.insert((seat, lifetime)).1
+		}
+	};
 	attached
 		.answered(
 			&live,
 			Ask::Send,
-			live.view.publish_thread(conversation.as_str(), key, link).await,
+			live.view
+				.publish_thread(conversation.as_str(), seat, key, &watch.shared.link, lifetime)
+				.await,
 			|()| (),
 		)
 		.await

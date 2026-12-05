@@ -67,7 +67,7 @@ import { useConversationPosting } from "../hooks.ts";
 import { Icon } from "../icons.tsx";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../Menu.tsx";
 import { useOpenModal } from "../modal.ts";
-import { selectedFrom, type Wanted } from "../session/managed/following.ts";
+import { keyOf, selectedFrom, type Wanted } from "../session/managed/following.ts";
 import { sessionWanted } from "./session_thread.ts";
 import { useSessionReading } from "./session_reading.ts";
 import type { StandingSession } from "./ConversationSessions.tsx";
@@ -195,6 +195,7 @@ export function followedPosters(posters: readonly string[], picked: readonly str
 
 /** What a followed session says up to the row: how it stands, and how to open it. */
 interface SessionReport {
+	readonly link: string;
 	readonly standing: SessionStanding;
 	readonly open: (opener: HTMLElement) => void;
 }
@@ -210,7 +211,7 @@ function sameStanding(a: SessionStanding, b: SessionStanding): boolean {
  * opens even if the session ended, so its view says so, and `opened` says it
  * did. */
 const SessionChip = memo(function SessionChip(
-	{ id, poster, link, word, conversation, canPost, opening, opened, report }: {
+	{ id, poster, link, word, conversation, canPost, opening, opened, report, select }: {
 		id: string;
 		poster: string;
 		link: string;
@@ -220,19 +221,12 @@ const SessionChip = memo(function SessionChip(
 		opening: HTMLElement | null;
 		opened: () => void;
 		report: (poster: string, report: SessionReport | null) => void;
+		select: (opener: HTMLElement, record: SelectedRecord) => void;
 	},
 ) {
 	const session = useSessionReading(link, conversation, poster, word, transcriptLine);
 	const linePlace = useLinePlace(poster, conversation, link);
 	const place = useMemo(() => word == null ? linePlace : { ...linePlace, thread: word }, [linePlace, word]);
-	const [open, setOpen] = useState<"session" | "turn" | null>(null);
-	// What the reader opened: the session, or the turn that waited on them.
-	// Each view stays mounted once opened, so a session that ends while the
-	// reader has it open says so in its own view.
-	const [held, setHeld] = useState<HeldSession>(NOTHING_HELD);
-	const nestedPlace = usePublicTurnPlace(place, held.turn?.line ?? null);
-	const close = useCallback(() => setOpen(null), []);
-	const openFrom = useOpenModal();
 	const wanted = session.wanted;
 	const showing = session.thread?.status === "open" ? session : null;
 	const newest = showing?.newest ?? null;
@@ -257,17 +251,20 @@ const SessionChip = memo(function SessionChip(
 		[wanted, word, session.turnChildren?.generation, session.turnChildren?.token],
 	);
 	const answeringLine = showing?.thread?.turns.at(-1)?.line ?? null;
-	const onOpen = useCallback((opener: HTMLElement) =>
-		openFrom(opener, () => {
-			if (answering != null || openingSession == null) {
-				const turn = answering ?? sessionWanted(link, null).turn;
-				setHeld((was) => ({ ...was, turn: { whole: turn, line: answering == null ? null : answeringLine } }));
-				setOpen("turn");
-			} else {
-				setHeld((was) => ({ ...was, session: openingSession }));
-				setOpen("session");
-			}
-		}), [openFrom, openingSession, answering, answeringLine, link]);
+	const onOpen = useCallback((opener: HTMLElement) => {
+		if (answering != null || openingSession == null) {
+			const whole = answering ?? sessionWanted(link, null).turn;
+			select(opener, {
+				kind: "turn",
+				whole,
+				poster,
+				thread: word,
+				line: answering == null ? null : answeringLine,
+			});
+		} else {
+			select(opener, { kind: "session", whole: openingSession, poster, thread: word, line: null });
+		}
+	}, [select, openingSession, answering, answeringLine, link, poster, word]);
 	const context = showing?.thread?.context ?? null;
 	const live = showing != null;
 	const standing = useMemo(() => live ? { progress, said, asks, context, waitsOn } : null, [
@@ -278,9 +275,10 @@ const SessionChip = memo(function SessionChip(
 		context,
 		waitsOn,
 	]);
-	useEffect(() => report(id, standing == null ? null : { standing, open: onOpen }), [
+	useEffect(() => report(id, standing == null ? null : { link, standing, open: onOpen }), [
 		report,
 		id,
+		link,
 		standing,
 		onOpen,
 	]);
@@ -290,43 +288,42 @@ const SessionChip = memo(function SessionChip(
 		opened();
 		onOpen(opening);
 	}, [opening, opened, onOpen, wanted, session.turnPending]);
-	if (held.session == null && held.turn == null) return null;
-	return (
-		<>
-			{held.session != null && (
-				<LivePlaceProvider value={{ ...place, line: held.session.link }}>
-					<HeldView
-						word={THREAD_KIND}
-						kind={SESSION}
-						whole={held.session}
-						open={open === "session"}
-						onClose={close}
-					/>
-				</LivePlaceProvider>
-			)}
-			{held.turn != null && (
-				<LivePlaceProvider
-					value={held.turn.whole.under.length === 0 ? { ...place, line: held.turn.whole.link } : nestedPlace}
-				>
-					<HeldView
-						word={TRANSCRIPT_KIND}
-						kind={TURN}
-						whole={held.turn.whole}
-						open={open === "turn"}
-						onClose={close}
-					/>
-				</LivePlaceProvider>
-			)}
-		</>
-	);
+	return null;
 });
 
-interface HeldSession {
-	session: Wanted | null;
-	turn: { whole: Wanted; line: LineRef | null } | null;
+interface SelectedRecord {
+	kind: "session" | "turn";
+	whole: Wanted;
+	poster: string;
+	thread?: string | null;
+	line: LineRef | null;
 }
 
-const NOTHING_HELD: HeldSession = { session: null, turn: null };
+/** An opened record belongs to the reader. Its exact watch remains selected
+ * even when the room withdraws its listing or publishes a new session. */
+function SelectedSession({ record, conversation, open, close }: {
+	record: SelectedRecord;
+	conversation: string;
+	open: boolean;
+	close: () => void;
+}) {
+	const { kind, whole, poster, thread, line } = record;
+	const linePlace = useLinePlace(poster, conversation, whole.link);
+	const place = thread == null ? linePlace : { ...linePlace, thread };
+	const nested = usePublicTurnPlace(place, line);
+	const selectedPlace = kind === "turn" && whole.under.length !== 0 ? nested : { ...place, line: whole.link };
+	return (
+		<LivePlaceProvider value={selectedPlace}>
+			<HeldView
+				word={kind === "turn" ? TRANSCRIPT_KIND : THREAD_KIND}
+				kind={kind === "turn" ? TURN : SESSION}
+				whole={whole}
+				open={open}
+				onClose={close}
+			/>
+		</LivePlaceProvider>
+	);
+}
 
 /** A view a chip opened, which loads with the line's opened views. */
 function HeldView(
@@ -483,6 +480,16 @@ export function SessionChips(
 	},
 ) {
 	const canPost = useConversationPosting(conversation);
+	const [selected, setSelected] = useState<SelectedRecord | null>(null);
+	const [recordOpen, setRecordOpen] = useState(false);
+	const openFrom = useOpenModal();
+	const select = useCallback((opener: HTMLElement, record: SelectedRecord) => {
+		openFrom(opener, () => {
+			setSelected(record);
+			setRecordOpen(true);
+		});
+	}, [openFrom]);
+	const close = useCallback(() => setRecordOpen(false), []);
 	const links = useMemo(() => {
 		const sources = new Map<string, { poster: string; link: string; word?: string | null }>();
 		if (standing != null) {
@@ -508,9 +515,8 @@ export function SessionChips(
 		setReports((was) => {
 			const held = was.get(poster);
 			if (
-				next == null
-					? held == null
-					: held != null && held.open === next.open && sameStanding(held.standing, next.standing)
+				next == null ? held == null : held != null && held.link === next.link && held.open === next.open &&
+					sameStanding(held.standing, next.standing)
 			) {
 				return was;
 			}
@@ -520,11 +526,17 @@ export function SessionChips(
 			return changed;
 		}), []);
 	const opened = useCallback(() => setOpening(null), []);
-	const chips = followed.flatMap((poster) => {
+	// A standing word can name a replacement watch in the same refresh.
+	// Draw only reports from the link the room currently advertises.
+	const standingReport = (poster: string): SessionReport | null => {
 		const held = reports.get(poster);
+		return held != null && held.link === links.get(poster)?.link ? held : null;
+	};
+	const chips = followed.flatMap((poster) => {
+		const held = standingReport(poster);
 		return held == null ? [] : [{ id: poster, poster: links.get(poster)?.poster ?? poster, report: held }];
 	}).sort((a, b) => sessionRank(a.report.standing) - sessionRank(b.report.standing));
-	const unlisted = posters.filter((poster) => !followed.includes(poster) || reports.get(poster) == null);
+	const unlisted = posters.filter((poster) => !followed.includes(poster) || standingReport(poster) == null);
 	const order = chips.map(({ id }) => id).join("\n");
 	const [row, setRow] = useState<HTMLDivElement | null>(null);
 	const hidden = useHiddenChips(row, order);
@@ -573,6 +585,15 @@ export function SessionChips(
 	return (
 		<>
 			{drawn}
+			{selected != null && (
+				<SelectedSession
+					key={keyOf(selected.whole)}
+					record={selected}
+					conversation={conversation}
+					open={recordOpen}
+					close={close}
+				/>
+			)}
 			{followed.map((poster) => (
 				<SessionChip
 					key={poster}
@@ -585,6 +606,7 @@ export function SessionChips(
 					opening={opening?.poster === poster ? opening.from : null}
 					opened={opened}
 					report={report}
+					select={select}
 				/>
 			))}
 		</>

@@ -2,6 +2,8 @@
 //! membership. No nickname, account, or calling-session lookup authorizes an
 //! act. The seat is minted before its membership is filed, so it answers
 //! nothing until the policy has named it.
+mod publications;
+
 use super::{
 	invitations,
 	rooms::{managed_identity, room_durable_name},
@@ -16,9 +18,7 @@ use rooms_application::{
 		authority::{MANAGED_IDENTITY, ROOM_IDENTITY},
 		history::{VERB as HISTORY, row},
 		invitation::MINT,
-		links::LineLink,
 		membership::{AWAY, LEAVE, TYPING},
-		place::ThreadWord,
 		policy::MembershipKind,
 		post, threads,
 	},
@@ -71,11 +71,17 @@ pub(super) fn seat(
 ) -> impl FnMut(Option<&str>, &[Argument]) -> Result<Argument, String> {
 	move |verb, args| {
 		let verb = verb.ok_or("direct invocation is not supported")?;
-		let (membership, session) = admitted(&membership, "room membership", verb, args)?;
+		// The lifetime is the one capability accepted by publishThread. Its
+		// other arguments and every other seat verb retain their data-only shape.
+		let data = match (verb, args) {
+			(threads::PUBLISH, [data @ .., Argument::Reference(_)]) if data.len() == 3 => data,
+			_ => args,
+		};
+		let (membership, session) = admitted(&membership, "room membership", verb, data)?;
 		let mut state = shared.borrow_mut();
 		let connection = state.admit(session.borrowed());
 		let posting = post::LINE.shape(verb);
-		if matches!(verb, LEAVE | threads::WITHDRAW) {
+		if verb == LEAVE {
 			state.admit_work(connection, rooms_application::admission::Class::Cleanup, 1)?;
 		} else if posting.is_none() {
 			state.ingress(connection)?;
@@ -147,57 +153,8 @@ pub(super) fn seat(
 				.map_err(refusal)?
 				.to_string()
 				.into()),
-			threads::PUBLICATIONS => {
-				let after = match (text(0), args.len()) {
-					(_, 0) => None,
-					(Some(word), 1) => {
-						Some(ThreadWord::new(word).map_err(|_| "threadPublications takes a thread word")?)
-					}
-					_ => return Err("threadPublications takes at most a thread word".into()),
-				};
-				state.admit_work(connection, rooms_application::admission::Class::Read, 1)?;
-				let mut rows: Vec<_> = state
-					.rooms
-					.thread_publications(&room, membership)
-					.map_err(refusal)?
-					.filter(|row| after.is_none_or(|after| row.word > after))
-					.collect();
-				rows.sort_unstable_by_key(|row| row.word);
-				Ok(Argument::List(
-					rows.into_iter()
-						.take(threads::PUBLICATION_PAGE)
-						.map(|row| {
-							Argument::List(vec![
-								row.word.to_string().into(),
-								row.author.to_string().into(),
-								row.nick.into(),
-								row.link.kind().as_str().into(),
-								row.link.link().into(),
-							])
-						})
-						.collect(),
-				))
-			}
-			threads::PUBLISH | threads::WITHDRAW => {
-				let (key, link) = match (verb, text(0), text(1), text(2), args.len()) {
-					(threads::PUBLISH, Some(key), Some(kind), Some(link), 3) => {
-						(key, Some(LineLink::new(kind, link).map_err(String::from)?))
-					}
-					(threads::WITHDRAW, Some(key), _, _, 1) => (key, None),
-					(threads::PUBLISH, ..) => return Err("publishThread takes a publication key, kind and link".into()),
-					_ => return Err("withdrawThreadPublication takes one publication key".into()),
-				};
-				let key = threads::PublicationKey::parse(key).ok_or("invalid thread publication key")?;
-				if verb == threads::PUBLISH {
-					state.admit_transient(connection, &room)?;
-				}
-				let effects = state
-					.rooms
-					.publish_thread(&room, membership, &key, link)
-					.map_err(refusal)?;
-				state.apply_rooms(effects);
-				Ok(Argument::Void)
-			}
+			threads::PUBLICATIONS => publications::read(&mut state, &room, membership, connection, args),
+			threads::PUBLISH => publications::publish(&shared, &mut state, &room, membership, connection, args),
 
 			MINT => {
 				let (Some(kind), 1) = (text(0).and_then(MembershipKind::parse), args.len()) else {

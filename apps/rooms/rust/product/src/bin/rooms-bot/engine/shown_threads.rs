@@ -34,13 +34,15 @@ use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::{
 	agents::thread::{self, Change, Set, Status, Thread},
 	live::{Control, Held, Linked, Live, transcript},
-	room::{line_ref::LineRef, threads::PublicationKey},
+	room::line_ref::LineRef,
 	word::Word,
 };
 use std::cell::RefCell;
 mod direct;
+mod publication;
 pub(super) use direct::publish_direct;
 use direct::withdraw_direct;
+pub(super) use publication::publish;
 use tokio::{
 	sync::{Notify, watch},
 	time::timeout,
@@ -82,7 +84,7 @@ struct One {
 	/// is on its way.
 	thread: Thread,
 	watch: Watch,
-	publication: Option<(PublicationKey, LineLink)>,
+	publication: Option<publication::Watch>,
 	direct_watch: Option<LineLink>,
 	direct_published: bool,
 	origin: Origin,
@@ -342,59 +344,6 @@ pub(super) async fn name_word<R: Rooms>(env: &Env<'_, R>, handle: Handle, conver
 	}
 }
 
-/// Publish a room session's standalone watch link once a turn has posted
-/// through its open thread. Republishing the same link rebinds its current
-/// seat after the room reconnects.
-pub(super) async fn publish<R: Rooms>(env: &Env<'_, R>, handle: Handle, conversation: &ConversationId) {
-	use sha2::{Digest, Sha256};
-	let publication = env.thread_words().publication(conversation);
-	let Some(key) = publication else { return };
-	let kept = env.shown_threads.held.borrow().iter().find_map(|one| {
-		(one.handle == handle && one.thread.word().is_some())
-			.then(|| one.publication.as_ref().map(|(_, link)| link.clone()))
-	});
-	let Some(kept) = kept else { return };
-	let link = match kept {
-		Some(link) => link,
-		None => {
-			let mut hash = Sha256::new();
-			hash.update(b"rooms-bot-standing-watch-v1");
-			hash.update(key.encode().as_bytes());
-			let name = hash.finalize().into();
-			let watch = super::feed::shown(env.config);
-			let link = match within(HOSTING_DEADLINE, env.rooms.share::<Thread>(handle, &watch, Some(&name))).await {
-				Ok(link) => link,
-				Err(error) => {
-					env.store.log(&format!(
-						"the agent session could not make a watch link: {}",
-						error.message
-					));
-					return;
-				}
-			};
-			let mut held = env.shown_threads.held.borrow_mut();
-			let Some(one) = held.iter_mut().find(|one| one.handle == handle) else {
-				return;
-			};
-			one.publication = Some((key.clone(), link.clone()));
-			link
-		}
-	};
-	match within(
-		HOSTING_DEADLINE,
-		env.rooms.publish_thread(handle, conversation, &key, Some(&link)),
-	)
-	.await
-	{
-		Ok(()) if !env.minted.names(link.link(), conversation) => env.minted.record(link.link(), conversation),
-		Ok(()) => {}
-		Err(error) => env.store.log(&format!(
-			"the room could not publish its agent session: {}",
-			error.message
-		)),
-	}
-}
-
 /// List the turn whose transcript is `transcript` in the thread shown as
 /// `handle`, after the turns it ran before, so a reader of the thread reaches
 /// each, with where its ask came from. The link lands before the thread
@@ -466,7 +415,6 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 		);
 		let retired = std::mem::take(&mut *env.shown_threads.retiring.borrow_mut());
 		for one in retired {
-			withdraw_publication(env, &one).await;
 			withdraw_direct(env, &one).await;
 			close(env, one.handle).await;
 		}
@@ -568,7 +516,6 @@ async fn send<R: Rooms>(env: &Env<'_, R>, handle: Handle, seen: &Reported, lates
 
 async fn withdraw<R: Rooms>(env: &Env<'_, R>, handle: Handle) {
 	if let Some(one) = env.shown_threads.remove(handle) {
-		withdraw_publication(env, &one).await;
 		withdraw_direct(env, &one).await;
 	}
 	if let Err(error) = within(HOSTING_DEADLINE, env.rooms.withdraw(handle)).await {
@@ -576,22 +523,6 @@ async fn withdraw<R: Rooms>(env: &Env<'_, R>, handle: Handle) {
 		// links it again.
 		env.store.log(&format!(
 			"the agent's session could not be withdrawn: {}",
-			error.message
-		));
-	}
-}
-
-async fn withdraw_publication<R: Rooms>(env: &Env<'_, R>, one: &One) {
-	if let Some((key, _)) = &one.publication
-		&& let Err(error) = within(
-			HOSTING_DEADLINE,
-			env.rooms
-				.publish_thread(one.handle, &one.origin.conversation, key, None),
-		)
-		.await
-	{
-		env.store.log(&format!(
-			"the room could not withdraw its agent session: {}",
 			error.message
 		));
 	}

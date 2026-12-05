@@ -91,3 +91,72 @@ fn a_named_share_that_could_not_be_linked_leaves_its_name_free() {
 	let (_, released) = named(&mut table, process, object, 9, &mut Out::default()).unwrap();
 	assert_eq!(released, None);
 }
+
+#[test]
+fn only_the_current_observation_waits_and_a_lost_object_keeps_its_share() {
+	let (mut table, process, object, share) = hosted();
+	let mut out = Out::default();
+	let issue = Ok::<_, ()>;
+	let old = table.share_lifetime(process, share, issue, &mut out).unwrap().unwrap();
+	table.observe_lifetime(old, 1, &mut out);
+	assert!(out.is_empty());
+	assert_eq!(
+		table.share_lifetime(process, share, |_| Err::<(), _>(()), &mut out),
+		Ok(Err(()))
+	);
+	assert!(out.is_empty());
+	let current = table.share_lifetime(process, share, issue, &mut out).unwrap().unwrap();
+	assert_eq!(out.ended, [1]);
+	table.observe_lifetime(current, 2, &mut out);
+	table.observe_lifetime(old, 3, &mut out);
+	table.observe_lifetime(current, 4, &mut out);
+	assert_eq!(out.ended, [1, 3, 2]);
+	table.gone(process, 10, &mut out);
+	assert_eq!(out.ended, [1, 3, 2, 4]);
+	assert!(out.withdrawn.is_empty());
+	assert!(following(&mut table, link(share, object), 10).is_ok());
+	table.observe_lifetime(current, 5, &mut out);
+	assert_eq!(out.ended, [1, 3, 2, 4, 5]);
+}
+
+#[test]
+fn unsharing_or_replacing_a_name_ends_the_wait_for_that_share() {
+	let (mut table, process, object, _) = hosted();
+	let mut out = Out::default();
+	let (first, _) = named(&mut table, process, object, 9, &mut out).unwrap();
+	let wait = |table: &mut Table, share, answer, out: &mut Out| {
+		let lifetime = table.share_lifetime(process, share, Ok::<_, ()>, out).unwrap().unwrap();
+		table.observe_lifetime(lifetime, answer, out);
+	};
+	wait(&mut table, first, 1, &mut out);
+	let (next, _) = named(&mut table, process, object, 9, &mut out).unwrap();
+	assert_eq!(out.ended, [1]);
+	wait(&mut table, next, 2, &mut out);
+	table.unshare(process, next, &mut out).unwrap();
+	assert_eq!(out.ended, [1, 2]);
+}
+
+#[test]
+fn only_an_owned_open_object_can_supply_a_publication_lifetime() {
+	let (mut table, process, object, share) = hosted();
+	let other = attached(&mut table, 9);
+	let mut out = Out::default();
+	assert_eq!(
+		table.share_lifetime(other, share, Ok::<_, ()>, &mut out),
+		Err(Refusal::Object)
+	);
+	let lifetime = table
+		.share_lifetime(process, share, Ok::<_, ()>, &mut out)
+		.unwrap()
+		.unwrap();
+	table.observe_lifetime(lifetime, 1, &mut out);
+	table
+		.change(process, object, &change(&Change::End(Status::Lost)), 19, &mut out)
+		.unwrap();
+	assert_eq!(out.ended, [1]);
+	assert!(out.withdrawn.is_empty());
+	assert_eq!(
+		table.share_lifetime(process, share, Ok::<_, ()>, &mut out),
+		Err(Refusal::Gone)
+	);
+}

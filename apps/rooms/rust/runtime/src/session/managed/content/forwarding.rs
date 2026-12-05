@@ -11,7 +11,6 @@ impl<P: Tasks + Deadline + Clone + 'static> loam::ForwardAdmission for SessionCo
 		let class = match input.method {
 			"leave"
 			| "withdraw"
-			| rooms_application::room::threads::WITHDRAW
 			| "discard"
 			| "revoke"
 			| rooms_application::signaling::DONE

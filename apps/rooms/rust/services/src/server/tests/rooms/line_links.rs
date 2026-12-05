@@ -87,7 +87,7 @@ async fn a_linked_line_is_heard_kept_and_read_back_after_a_restart() {
 async fn a_standing_thread_link_can_be_read_without_its_opening_line() {
 	use rooms_application::room::{
 		place::Place,
-		threads::{PUBLICATIONS, PUBLISH, PublicationKey, WITHDRAW},
+		threads::{PUBLICATIONS, PUBLISH, PublicationKey},
 	};
 	rooms_testing::local_set::run_within(Duration::from_secs(45), async {
 		let temp = Scratch::create("standing-thread");
@@ -119,30 +119,47 @@ async fn a_standing_thread_link_can_be_read_without_its_opening_line() {
 		next_said(&mut owner_lines).await;
 		let watch = "ocapn://abc.tcp-testing-only/s/thread-watch";
 		let owner_seat = raw_seat(&owner, owner_room.reference(), "Owner").await;
+		let (first, first_called) = lifetime(&owner);
 		owner
 			.session()
 			.send(
 				&owner_seat,
 				PUBLISH,
-				&[key.encode().into(), "thread".into(), watch.into()],
+				&[key.encode().into(), "thread".into(), watch.into(), first.clone().into()],
 			)
 			.await
 			.unwrap();
+		let mut first_answer = first_called.await.unwrap();
+		owner
+			.session()
+			.send(
+				&owner_seat,
+				PUBLISH,
+				&[key.encode().into(), "thread".into(), watch.into(), first.into()],
+			)
+			.await
+			.unwrap();
+
 		for index in 0..2_000 {
 			let text = format!("room history after the opening line {index}");
 			let arguments = [text.into()];
 			loop {
 				match owner.session().send(&owner_seat, "post", &arguments).await {
 					Ok(_) => break,
-					Err(error)
-						if binding_failure(&error).is_some_and(|failure| {
-							failure.code == FailureCode::AdmissionBusy
-								&& failure.detail == "the history writer queue is full"
-						}) =>
-					{
-						tokio::time::sleep(Duration::from_millis(1)).await
+					Err(error) => {
+						let delay = binding_failure(&error)
+							.and_then(|failure| {
+								if failure.code == FailureCode::AdmissionBusy
+									&& failure.detail == "the history writer queue is full"
+								{
+									Some(1)
+								} else {
+									failure.retry_advice().map(|advice| advice.retry_ms)
+								}
+							})
+							.unwrap_or_else(|| panic!("posting history line {index}: {error}"));
+						tokio::time::sleep(Duration::from_millis(delay)).await;
 					}
-					Err(error) => panic!("posting history line {index}: {error}"),
 				}
 			}
 		}
@@ -169,24 +186,47 @@ async fn a_standing_thread_link_can_be_read_without_its_opening_line() {
 		assert_eq!(fields[2].as_str(), Some("Owner"));
 		assert_eq!(fields[3].as_str(), Some("thread"));
 		assert_eq!(fields[4].as_str(), Some(watch));
+		let (other, _) = lifetime(&reader);
 		assert!(
 			reader
 				.session()
-				.send(&reader_seat, WITHDRAW, &[key.encode().into()])
+				.send(
+					&reader_seat,
+					PUBLISH,
+					&[key.encode().into(), "thread".into(), watch.into(), other.into()]
+				)
 				.await
 				.is_err()
 		);
+
+		// The old remote answer may still complete after the room has
+		// replaced the standing link on the same seat.
+		let successor = "ocapn://abc.tcp-testing-only/s/successor";
+		let (second, second_called) = lifetime(&owner);
+		owner
+			.session()
+			.send(
+				&owner_seat,
+				PUBLISH,
+				&[key.encode().into(), "thread".into(), successor.into(), second.into()],
+			)
+			.await
+			.unwrap();
+		let mut second_answer = second_called.await.unwrap();
+		first_answer.fulfill(&glowcap::Argument::Void).unwrap();
+		assert_eq!(read().await.as_list().unwrap().len(), 1);
 
 		let first_author = fields[1].as_str().unwrap();
 		owner.session().send(&owner_seat, "leave", &[]).await.unwrap();
 		assert!(read().await.as_list().unwrap().is_empty());
 		let replacement_seat = raw_seat(&owner, owner_room.reference(), "Owner").await;
+		let (rebound, rebound_called) = lifetime(&owner);
 		owner
 			.session()
 			.send(
 				&replacement_seat,
 				PUBLISH,
-				&[key.encode().into(), "thread".into(), watch.into()],
+				&[key.encode().into(), "thread".into(), successor.into(), rebound.into()],
 			)
 			.await
 			.unwrap();
@@ -196,14 +236,15 @@ async fn a_standing_thread_link_can_be_read_without_its_opening_line() {
 		};
 		let fields = publication.as_list().unwrap();
 		assert_ne!(fields[1].as_str(), Some(first_author));
-		assert_eq!(fields[4].as_str(), Some(watch));
-		assert!(
-			owner
-				.session()
-				.send(&owner_seat, WITHDRAW, &[key.encode().into()])
-				.await
-				.is_err()
-		);
+		assert_eq!(fields[4].as_str(), Some(successor));
+		let mut rebound_answer = rebound_called.await.unwrap();
+		second_answer.break_with("old seat ended").unwrap();
+		assert_eq!(read().await.as_list().unwrap().len(), 1);
+		rebound_answer.break_with("current object closed").unwrap();
+		while !read().await.as_list().unwrap().is_empty() {
+			tokio::task::yield_now().await;
+		}
+
 		for client in [&owner, &reader] {
 			closing_tolerated(client.session().close(PendingWork::Cancel).await);
 		}
@@ -226,18 +267,37 @@ async fn a_standing_thread_link_can_be_read_without_its_opening_line() {
 		let directory = Directory::fetch(resumed.clone()).await.unwrap();
 		let entrance = directory.open("Garden").await.unwrap();
 		let seat = raw_seat(&resumed, &entrance, "Owner").await;
+		let (current_lifetime, called) = lifetime(&resumed);
 		let current = resumed.session().send(&seat, PUBLICATIONS, &[]).await.unwrap();
 		assert!(current.as_list().unwrap().is_empty());
 		resumed
 			.session()
-			.send(&seat, PUBLISH, &[key.encode().into(), "thread".into(), watch.into()])
+			.send(
+				&seat,
+				PUBLISH,
+				&[
+					key.encode().into(),
+					"thread".into(),
+					watch.into(),
+					current_lifetime.clone().into(),
+				],
+			)
 			.await
 			.unwrap();
 		let current = resumed.session().send(&seat, PUBLICATIONS, &[]).await.unwrap();
 		assert_eq!(current.as_list().unwrap().len(), 1);
 		let error = resumed
 			.session()
-			.send(&seat, PUBLISH, &[key.encode().into(), "thread".into(), watch.into()])
+			.send(
+				&seat,
+				PUBLISH,
+				&[
+					key.encode().into(),
+					"thread".into(),
+					watch.into(),
+					current_lifetime.into(),
+				],
+			)
 			.await
 			.unwrap_err();
 		let advice = binding_failure(&error).unwrap().retry_advice().unwrap();
@@ -249,13 +309,18 @@ async fn a_standing_thread_link_can_be_read_without_its_opening_line() {
 				.await
 				.is_err()
 		);
-		resumed
+		called.await.unwrap().fulfill(&glowcap::Argument::Void).unwrap();
+		while !resumed
 			.session()
-			.send(&seat, WITHDRAW, &[key.encode().into()])
+			.send(&seat, PUBLICATIONS, &[])
 			.await
-			.unwrap();
-		let current = resumed.session().send(&seat, PUBLICATIONS, &[]).await.unwrap();
-		assert!(current.as_list().unwrap().is_empty());
+			.unwrap()
+			.as_list()
+			.unwrap()
+			.is_empty()
+		{
+			tokio::task::yield_now().await;
+		}
 
 		closing_tolerated(resumed.session().close(PendingWork::Cancel).await);
 		restarted.stop.send(()).unwrap();
@@ -280,4 +345,21 @@ async fn raw_seat(client: &Client<HostPlatform>, entrance: &glowcap::Ref, nick: 
 		.await
 		.unwrap();
 	glowcap::Ref::try_from(&result.as_list().unwrap()[0]).unwrap()
+}
+
+/// A publisher holds the answer to the one lifetime call admitted for this object.
+fn lifetime(client: &Client<HostPlatform>) -> (glowcap::Ref, tokio::sync::oneshot::Receiver<glowcap::Resolver>) {
+	let host = client.session().host();
+	let (send, called) = tokio::sync::oneshot::channel();
+	let mut send = Some(send);
+	let reference = client
+		.session()
+		.spawn_owned(move |verb, args| {
+			assert_eq!(verb, Some(rooms_application::room::threads::LIFETIME_ENDED));
+			assert!(args.is_empty());
+			assert!(send.take().unwrap().send(host.defer_turn().unwrap()).is_ok());
+			Ok(glowcap::Argument::Void)
+		})
+		.unwrap();
+	(reference, called)
 }

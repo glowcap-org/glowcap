@@ -77,3 +77,23 @@ pub(super) fn reader<P: Tasks + Deadline + Clone + 'static>(
 		Ok(Argument::Void)
 	}
 }
+
+/// A private observation for one publication. The owner settles its one
+/// accepted wait when its exact share stops serving the room.
+pub(super) fn lifetime<P: Tasks + Deadline + Clone + 'static>(
+	owner: Weak<Owner<P>>,
+	lifetime: super::ShareLifetime,
+) -> impl FnMut(Option<&str>, &[Argument]) -> Turn {
+	move |verb, args| {
+		if verb != Some(rooms_application::room::threads::LIFETIME_ENDED) || !args.is_empty() {
+			return Err("a share lifetime only accepts a wait with no arguments".into());
+		}
+		let Some(owner) = owner.upgrade() else {
+			return Ok(Argument::Void);
+		};
+		owner.room()?;
+		let answer = owner.answering()?;
+		owner.push(Job::Lifetime { lifetime, answer });
+		Ok(Argument::Void)
+	}
+}

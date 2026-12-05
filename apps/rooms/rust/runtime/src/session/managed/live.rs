@@ -44,7 +44,7 @@ use rooms_application::{
 	failure::FailureCode,
 	live::{
 		Depth, FollowerId,
-		hosting::{self, Effects, Hosting, ObjectId, Reach, Refusal},
+		hosting::{self, Effects, Hosting, ObjectId, Reach, Refusal, ShareLifetime},
 		source::MAX_IN_FLIGHT,
 	},
 	word::Word,
@@ -194,6 +194,10 @@ enum Job {
 	Gone {
 		desk: u64,
 	},
+	Lifetime {
+		lifetime: ShareLifetime,
+		answer: Resolver,
+	},
 	Expire,
 	/// The session changed. Every place's access is read, and the answer is
 	/// the first that could not be.
@@ -206,7 +210,10 @@ impl Job {
 	/// answered where the review is applied.
 	fn answer(self) -> Option<Resolver> {
 		match self {
-			Self::Process { answer, .. } | Self::Follow { answer, .. } | Self::Call { answer, .. } => Some(answer),
+			Self::Lifetime { answer, .. }
+			| Self::Process { answer, .. }
+			| Self::Follow { answer, .. }
+			| Self::Call { answer, .. } => Some(answer),
 			Self::Unfollow { answer, .. } => answer,
 			Self::Settled { .. } | Self::Gone { .. } | Self::Expire | Self::Review { .. } => None,
 		}
@@ -419,6 +426,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			None => Ok(()),
 		};
 		match job {
+			Job::Lifetime { lifetime, answer } => table.observe_lifetime(lifetime, answer, out),
 			Job::Process {
 				desk,
 				from,
@@ -551,6 +559,19 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				)?;
 				let share = linked.map_err(|error| error.to_string())?;
 				return Ok(wire::shared(share, name));
+			}
+			FromProcess::ShareLifetime { share, inbox } => {
+				let handed = table.share_lifetime(
+					process,
+					share,
+					|lifetime| {
+						let actor = self.host.spawn(actors::lifetime(self.this.clone(), lifetime))?;
+						self.host
+							.tell(inbox, wire::TAKE_LIFETIME, &[Argument::Reference(actor)])
+					},
+					out,
+				)?;
+				handed.map_err(|error| error.to_string())?;
 			}
 			FromProcess::Unshare { share } => table.unshare(process, share, out)?,
 			FromProcess::Settle { call, outcome } => {

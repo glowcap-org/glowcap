@@ -54,6 +54,8 @@ const CHANGE: &str = "change";
 const WITHDRAW: &str = "withdraw";
 const LINK: &str = "link";
 const SHARE: &str = "share";
+pub const TAKE_LIFETIME: &str = "take-share-lifetime";
+const SHARE_LIFETIME: &str = "share-lifetime";
 const UNSHARE: &str = "unshare";
 /// How long the secret that names a share is.
 pub const NAME_BYTES: usize = 32;
@@ -137,6 +139,11 @@ pub enum FromProcess<'a> {
 		shown: Share,
 		named: Option<&'a [u8; NAME_BYTES]>,
 	},
+	/// Observe the lifetime of a standing publication of this share.
+	ShareLifetime {
+		share: ShareId,
+		inbox: &'a Ref,
+	},
 	Unshare {
 		share: ShareId,
 	},
@@ -149,7 +156,18 @@ pub enum FromProcess<'a> {
 
 impl<'a> FromProcess<'a> {
 	/// Every verb a process says, for the session to admit.
-	pub const VERBS: [&'static str; 9] = [ATTACH, OPEN, CHANGE, WITHDRAW, LINK, SHARE, UNSHARE, SETTLE, REFUSE];
+	pub const VERBS: [&'static str; 10] = [
+		ATTACH,
+		OPEN,
+		CHANGE,
+		WITHDRAW,
+		LINK,
+		SHARE,
+		SHARE_LIFETIME,
+		UNSHARE,
+		SETTLE,
+		REFUSE,
+	];
 
 	/// The verb a process said, as this module names it.
 	pub fn verb(said: Option<&str>) -> Result<&'static str, Invalid> {
@@ -190,6 +208,10 @@ impl<'a> FromProcess<'a> {
 				let words = shown.controls.words().iter();
 				args.extend(words.map(|word| Argument::String(word.as_str().into())));
 				SHARE
+			}
+			Self::ShareLifetime { share, inbox } => {
+				args.extend([number(share.0), Argument::Reference((*inbox).clone())]);
+				SHARE_LIFETIME
 			}
 			Self::Unshare { share } => {
 				args.push(number(share.0));
@@ -257,6 +279,10 @@ impl<'a> FromProcess<'a> {
 					named,
 				}
 			}
+			(SHARE_LIFETIME, [share, Argument::Reference(inbox)]) => Self::ShareLifetime {
+				inbox,
+				share: ShareId(read_number(share)?),
+			},
 			(UNSHARE, [share]) => Self::Unshare {
 				share: ShareId(read_number(share)?),
 			},

@@ -527,8 +527,13 @@ impl Rooms for Files {
 		handle: Handle,
 		share: &Share,
 		named: Option<&super::ShareName>,
-	) -> Result<LineLink, RoomsError> {
-		self.share_object::<K>(handle, share, named).await
+	) -> Result<super::Shared, RoomsError> {
+		self.share_object::<K>(handle, share, named)
+			.await
+			.map(|link| super::Shared {
+				id: rooms_application::live::hosting::ShareId(handle.object.0),
+				link,
+			})
 	}
 	async fn withdraw(&self, handle: Handle) -> Result<(), RoomsError> {
 		self.withdraw_object(handle)
