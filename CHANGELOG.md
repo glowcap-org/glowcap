@@ -142,6 +142,7 @@ Releases before 0.1.7 are in the
 - A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.
 - On a phone, focusing the Rooms composer and then switching conversations no longer sends the new conversation to its end over the place you had left it.
 - A Rooms direct conversation whose session cannot be read now says so in the operations page's diagnostics and waits longer between tries, up to a minute, instead of retrying every five seconds without a word.
+- A Rooms membership that cannot read its workspace while it checks that it is still wanted now shows that failure and reads again on retry. It used to carry on as if nothing had changed.
 - A Rooms bot's thread and its waiting status name one member once when their name was spelled two ways, as in "Waiting for ann to answer" instead of "ann or Ann".
 - A Rooms access label is limited to 120 bytes everywhere you set it, as the session counts it. Renaming an access no longer takes a label of up to 120 UTF-16 units that the session then refuses, and the field no longer cuts off what you type.
 - When testing a Rooms server fails outright, the Server field says why and Test is available again. Before, the button stayed busy, and the Settings card said nothing.
