@@ -33,13 +33,10 @@ class InputDomain:
 # Specific consumers precede directory-wide rules. The Rooms tests read the
 # bot guide to verify public rights and persisted failure names.
 DOMAINS = (
-    InputDomain(ROOMS_PROCESS, phases=(ROOMS_PROCESS,), paths=(ROOMS_BOT_GUIDE,)),
-    # The test sources are Rust, so the runtime phase's clippy and rustfmt
-    # gates (rooms-rust-lint) judge them beside the process proofs.
     InputDomain(
-        "rooms-process-tests",
-        phases=(ROOMS_PROCESS, "runtime"),
-        paths=tuple(stem + ".rs" for stem in ROOMS_PROCESS_TESTS),
+        ROOMS_PROCESS,
+        phases=(ROOMS_PROCESS,),
+        paths=(ROOMS_BOT_GUIDE, *(stem + ".rs" for stem in ROOMS_PROCESS_TESTS)),
         directories=tuple(stem + "/" for stem in ROOMS_PROCESS_TESTS),
     ),
     # Infrastructure tests read the README and CLI page install commands and

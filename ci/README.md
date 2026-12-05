@@ -51,8 +51,7 @@ current pull request validation. Phase evidence is named by attempt.
 | --- | --- |
 | Prose under `.agents/`, `docs/`, or `bench/`, and the root guides | Source |
 | The changelog, the maintainer guide, or the build step pages | Source and infrastructure |
-| Rooms bot guide | Source and `rooms-peers-test` |
-| Bot process tests or session process tests | Source, `rooms-peers-test`, and the runtime phase that lints them |
+| Rooms bot guide, bot process tests, or session process tests | Source and `rooms-peers-test` with the Rooms Rust lint |
 | Site content under `site/content/` | Source, site rendering, and site tabs |
 | Loam | Development baseline plus browser |
 | Python or Racket bindings | Development baseline plus bindings, interoperability, and transports |
