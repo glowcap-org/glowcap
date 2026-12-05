@@ -168,13 +168,14 @@ pub const OperationOwner = struct {
         var swept = false;
         while (true) {
             self.cancel_ready.waitUncancelable(self.io);
+            // Read first. `join` seals admission before it stores this, so a
+            // pass that sees it also sees the seal below and sweeps. `join`
+            // also comes after every release, so the drain below sees them all.
+            const joining = self.join_requested.load(.acquire);
             if (!swept and self.admission.load(.acquire) & closing_bit != 0) {
                 self.sweep();
                 swept = true;
             }
-            // Read before the drain: `join` comes after every release, so
-            // when this read sees it, the drain below sees every release.
-            const joining = self.join_requested.load(.acquire);
             self.drainOperationQueue();
             if (comptime builtin.is_test) {
                 _ = self.test_state.passes.fetchAdd(1, .acq_rel);
@@ -189,6 +190,7 @@ pub const OperationOwner = struct {
             const active = self.active_operations;
             self.operation_mutex.unlock();
             std.debug.assert(active == null); // every holder released before `join`
+            std.debug.assert(swept); // `join` sealed admission before asking for this exit
             return;
         }
     }
