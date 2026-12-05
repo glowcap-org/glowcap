@@ -207,7 +207,14 @@ fn prepareDial(
         .application => try self.core.openDialedLocator(locator),
         .pending_dial => blk: {
             const redeem = outcome.redeem;
-            break :blk try self.core.openPendingDial(redeem.ticket, redeem.route_index) orelse {
+            // tolerant: a closing Host queues this route's cancellation
+            // itself, so its refusal leaves nothing to answer, as a route
+            // that stopped running.
+            const opened = self.core.openPendingDial(redeem.ticket, redeem.route_index) catch |err| switch (err) {
+                error.HostClosing => null,
+                else => return err,
+            };
+            break :blk opened orelse {
                 self.allocator.destroy(row);
                 admission.release();
                 return null;

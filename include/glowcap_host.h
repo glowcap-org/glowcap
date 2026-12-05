@@ -441,8 +441,9 @@ int32_t glowcap_host_set_ingress_limits(GlowcapHost *host, uint32_t max_pending_
 int32_t glowcap_host_session_open_dialed_locator(GlowcapHost *host, const GlowcapLocatorView *locator, GlowcapHostSession **out_session);
 /* Mint the dialing half for a running DIAL action after opening its byte channel.
    The ticket and route associate the session with that action while it handshakes.
-   An inactive route or a route with a retained opening session returns
-   GLOWCAP_ERR_INVALID_ARGUMENT without producing a session.
+   A terminating or closed host returns GLOWCAP_ERR_CLOSED. An inactive route or a
+   route with a retained opening session returns GLOWCAP_ERR_INVALID_ARGUMENT.
+   Neither refusal writes *out_session.
    On success drive the handshake, then report glowcap_host_dialed. Release the
    session with glowcap_host_session_release. */
 int32_t glowcap_host_session_open_pending_dial(GlowcapHost *host, uint64_t ticket, size_t route_index, GlowcapHostSession **out_session);
