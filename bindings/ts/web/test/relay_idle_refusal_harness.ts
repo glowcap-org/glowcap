@@ -13,10 +13,11 @@ import { kill, parseHarnessArgs, RELAY_START_MS, ROOT } from "./relay_harness_co
 
 const VARIABLE = "GLOWCAP_RELAY_IDLE_MS";
 // Not digits only (text, a point, a sign), below the range, one past the widest
-// timer delay, and a digit string far past it. The idle proof's accepted case,
-// 500 written with leading zeros past ten characters, holds all four relays to
-// the same digits-then-range rule.
-const REFUSED = ["abc", "1.5", "0", "-5", "2147483648", "99999999999999999999999"];
+// timer delay, a digit string far past it, and 5000 nines, longer than Python's
+// integer string limit. Each refusal names the variable. The idle proof's
+// accepted case, 500 behind 4400 zeros, holds all four relays to the same
+// digits-then-range rule.
+const REFUSED = ["abc", "1.5", "0", "-5", "2147483648", "99999999999999999999999", "9".repeat(5000)];
 
 const inv = parseHarnessArgs(Deno.args);
 
