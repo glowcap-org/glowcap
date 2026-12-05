@@ -79,17 +79,24 @@ async fn invoke_with<R: Rooms>(
 	};
 	let stem = inputs.place.record;
 	// A closing or starting process holds the conversation's record, and a
-	// second one would collide with it.
-	tokio::select! {
-		() = super::super::stopping(&mut *stop) => {
-			return Ok(Ran {
-				finish: Finish::Cancelled,
-				heard: Heard::NeverRan,
-				session: None,
-				notes: Vec::new(),
-			});
+	// second one would collide with it. A check-in runs tool-free and fresh,
+	// never on the conversation's session, so a thread waiting there closes
+	// first, and the next turn resumes the stored session.
+	loop {
+		tokio::select! {
+			() = super::super::stopping(&mut *stop) => {
+				return Ok(Ran {
+					finish: Finish::Cancelled,
+					heard: Heard::NeverRan,
+					session: None,
+					notes: Vec::new(),
+				});
+			}
+			() = thread::vacated(&env.threads, stem) => {}
 		}
-		() = thread::vacated(&env.threads, stem) => {}
+		if inputs.scheduled.is_none() || !env.threads.borrow_mut().let_go_parked(stem) {
+			break;
+		}
 	}
 	let _opening = thread::Threads::opening(&env.threads, stem);
 	let parked = match inputs.scheduled {

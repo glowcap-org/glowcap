@@ -141,6 +141,16 @@ impl Threads {
 		}
 	}
 
+	/// Let go of the thread parked for `stem`, so it closes as a thread past
+	/// the bound does. Whether one was parked.
+	pub fn let_go_parked(&mut self, stem: &str) -> bool {
+		let Some(parked) = self.parked.remove(stem) else {
+			return false;
+		};
+		self.let_go(stem.to_owned(), parked.conversation, parked.live);
+		true
+	}
+
 	/// Let go of `live`, the process of `stem`: it closes on its own, and
 	/// the stem reads closing until it has. Every process the bot lets go of
 	/// without waiting for it comes here.
