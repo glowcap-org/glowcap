@@ -82,6 +82,42 @@ impl Reading {
 	}
 }
 
+/// Create private directories and persist their entries up to the first
+/// existing ancestor. Existing directory permissions are preserved.
+pub fn create_directory(path: &Path) -> io::Result<()> {
+	let path = std::path::absolute(path)?;
+	let mut missing = Vec::new();
+	let mut ancestor = path.as_path();
+	loop {
+		match fs::metadata(ancestor) {
+			Ok(_) => break,
+			Err(e) if e.kind() == io::ErrorKind::NotFound => {
+				missing.push(ancestor.to_owned());
+				ancestor = ancestor.parent().ok_or(e)?;
+			}
+			Err(e) => return Err(e),
+		}
+	}
+	let mut builder = fs::DirBuilder::new();
+	builder.recursive(true);
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::DirBuilderExt;
+		builder.mode(0o700);
+	}
+	builder.create(&path)?;
+	// A synced document is not durable if its newly created parent can
+	// disappear on restart. Persist each new directory entry up to the first
+	// existing ancestor before allowing document replacement.
+	for created in &missing {
+		File::open(created)?.sync_all()?;
+	}
+	if !missing.is_empty() {
+		File::open(ancestor)?.sync_all()?;
+	}
+	Ok(())
+}
+
 impl Directory {
 	pub fn open(path: PathBuf, lock_name: &str) -> Result<Self, StorageError> {
 		Self::open_within(path, lock_name, Duration::ZERO)
@@ -94,36 +130,7 @@ impl Directory {
 	/// another with no gap for the whole bound keep it out, and a reader holds
 	/// for one small read.
 	pub fn open_within(path: PathBuf, lock_name: &str, wait: Duration) -> Result<Self, StorageError> {
-		let path = std::path::absolute(path)?;
-		let mut missing = Vec::new();
-		let mut ancestor = path.as_path();
-		loop {
-			match fs::metadata(ancestor) {
-				Ok(_) => break,
-				Err(e) if e.kind() == io::ErrorKind::NotFound => {
-					missing.push(ancestor.to_owned());
-					ancestor = ancestor.parent().ok_or(e)?;
-				}
-				Err(e) => return Err(e.into()),
-			}
-		}
-		let mut builder = fs::DirBuilder::new();
-		builder.recursive(true);
-		#[cfg(unix)]
-		{
-			use std::os::unix::fs::DirBuilderExt;
-			builder.mode(0o700);
-		}
-		builder.create(&path)?;
-		// A synced document is not durable if its newly created parent can
-		// disappear on restart. Persist each new directory entry up to the first
-		// existing ancestor before allowing document replacement.
-		for created in &missing {
-			File::open(created)?.sync_all()?;
-		}
-		if !missing.is_empty() {
-			File::open(ancestor)?.sync_all()?;
-		}
+		create_directory(&path)?;
 		let path = fs::canonicalize(path)?;
 		#[cfg(unix)]
 		{

@@ -423,6 +423,9 @@ pub fn glowcap_host_resolver_abandon(
 }
 
 /// Enliven a sturdyref now or stage its dial. Settlement returns as an action.
+/// `GLOWCAP_ERR_WOULD_BLOCK` means another plan's staged dial serves the same
+/// peer or a session reaching the peer is still handshaking, finishing, or
+/// cancelling.
 pub fn glowcap_host_enliven(
     host: ?*GlowcapHost,
     sturdyref_uri: ?[*]const u8,

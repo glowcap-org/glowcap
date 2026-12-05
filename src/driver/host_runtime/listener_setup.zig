@@ -153,10 +153,7 @@ fn cancelListenerObserver(self: *HostRuntime, observer_ctx: *anyopaque) void {
 }
 
 fn listenerSetupDeadline(self: *const HostRuntime) ?i64 {
-    return switch (self.opts.listener_setup) {
-        .unbounded => null,
-        .ms => |v| self.nowMs() + v,
-    };
+    return self.budgetDeadline(self.opts.listener_setup);
 }
 
 /// Cancel one admitted listener setup. Active listeners are owned by the

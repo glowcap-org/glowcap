@@ -91,7 +91,9 @@ test "blocking enliven uses a live authenticated accepted session" {
 
 test "blocking enliven checks attendance before using an authenticated exporter on another transport" {
     const Rig = @import("pressure_rig.zig").Rig;
-    for ([_]bool{ false, true }) |attended| {
+    // The partner's key names it over iroh directly, and as an id sturdyref
+    // whose route goes over iroh.
+    for ([_]bool{ false, true }) |by_id| for ([_]bool{ false, true }) |attended| {
         const rig = try Rig.build(std.testing.allocator, .{
             .fetches = 0,
             .attended = attended,
@@ -100,7 +102,18 @@ test "blocking enliven checks attendance before using an authenticated exporter 
         });
         defer rig.destroy();
         const designator = rig.partner.host.node.publicKey().toDesignator();
-        const peer = model.PeerLocator.hintless(model.transport.iroh, &designator);
+        const route = try std.testing.allocator.print("ocapn://{s}.iroh", .{designator[0..]});
+        defer std.testing.allocator.free(route);
+        const via = [_]model.HintEntry{.{ .name = model.transport.hint_via, .value = .{ .string = route } }};
+        const peer: model.PeerLocator = if (by_id) .{
+            .transport = model.transport.id,
+            .designator = &designator,
+            .hints = .{ .entries = &via },
+        } else .hintless(model.transport.iroh, &designator);
+        if (by_id) {
+            rig.runtime.core.opts.captp_version = .next;
+            rig.runtime.core.opts.features = model.FeatureSet.full().forCaptpVersion(.next);
+        }
         try std.testing.expect(!std.mem.eql(u8, peer.transport, rig.session.transport));
         const next_vow = rig.runtime.core.vow_ids.next;
         const writes = rig.resident.write_attempts;
@@ -117,7 +130,7 @@ test "blocking enliven checks attendance before using an authenticated exporter 
             try std.testing.expectEqual(next_vow, rig.runtime.core.vow_ids.next);
             try std.testing.expectEqual(writes, rig.resident.write_attempts);
         }
-    }
+    };
 }
 
 test "a native pending dial can open during finish without a retained locator" {
@@ -132,20 +145,6 @@ test "a native pending dial can open during finish without a retained locator" {
     try std.testing.expectEqual(@as(usize, 1), f.resident.dial_starts);
     try std.testing.expectEqual(@as(usize, 1), f.runtime.pending_opens.items.len);
     try std.testing.expect(f.runtime.pending_opens.items[0].stage == .resident_dial);
-}
-
-test "blocking enliven refuses an identity route bundle" {
-    var f: Fixture = undefined;
-    try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{ .max_attempts = 1 });
-    defer f.stop();
-    const designator = f.runtime.core.node.secretKey().publicKey().toDesignator();
-    f.runtime.opts.settle = .{ .ms = 0 };
-
-    try std.testing.expectError(driver_core.Error.UnknownTransport, f.runtime.enliven(.{
-        .peer = .hintless(model.transport.id, &designator),
-        .swissnum = "local-publication",
-    }));
-    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.pending_enliven_count);
 }
 
 test "a pending dial through a listener-only resident leaves the advertised location unset" {
@@ -198,6 +197,27 @@ test "blocking enliven refuses to join an opening dial after runtime retirement"
     try std.testing.expectEqual(@as(usize, 1), f.runtime.core.pending_enliven_count);
 }
 
+test "blocking enliven refuses malformed route advice before dialing" {
+    var f: Fixture = undefined;
+    try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{ .max_attempts = 1 });
+    defer f.stop();
+    const hints = [_]model.HintEntry{.{
+        .name = model.transport.hint_alt_locators,
+        .value = .{ .string = "unusable fallback advice" },
+    }};
+    var peer = Fixture.locator();
+    peer.hints = .{ .entries = &hints };
+    const next_vow = f.runtime.core.vow_ids.next;
+
+    try std.testing.expectError(error.UnparseableExporterLocator, f.runtime.enliven(.{
+        .peer = peer,
+        .swissnum = "another-publication",
+    }));
+    try std.testing.expectEqual(@as(usize, 0), f.resident.dial_starts);
+    try std.testing.expectEqual(next_vow, f.runtime.core.vow_ids.next);
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.node.pendingDialCount());
+}
+
 test "blocking enliven ignores an unrelated opening dial" {
     var f: Fixture = undefined;
     try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{ .max_attempts = 1 });
@@ -205,19 +225,26 @@ test "blocking enliven ignores an unrelated opening dial" {
     try f.enlivenOther();
     refuseDial(&f.resident);
 
+    const alternative = try model.uri.writePeer(std.testing.allocator, .{
+        .transport = transport,
+        .designator = "alt.test:1",
+        .hints = model.Hints.emptyFalse(),
+    });
+    defer std.testing.allocator.free(alternative);
     const hints = [_]model.HintEntry{.{
         .name = model.transport.hint_alt_locators,
-        .value = .{ .string = "unusable fallback advice" },
+        .value = .{ .string = alternative },
     }};
     var peer = Fixture.locator();
     peer.hints = .{ .entries = &hints };
-    // The provider consumes the direct locator without expanding its hints.
+    // The other peer's one route and this plan's two are each dialed and
+    // refused, and this call reports its own plan's refusal.
     try std.testing.expectError(error.ConnectionRefused, f.runtime.enliven(.{
         .peer = peer,
         .swissnum = "another-publication",
     }));
-    try std.testing.expectEqual(@as(usize, 1), f.resident.dial_starts);
-    try std.testing.expectEqual(@as(usize, 1), f.runtime.core.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 3), f.resident.dial_starts);
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.node.pendingDialCount());
 }
 
 test "an open the provider refuses inside Exec.dial drains once, from the loop already running" {

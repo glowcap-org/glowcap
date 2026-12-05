@@ -205,7 +205,7 @@ fn prepareDial(
     };
     const session = switch (authority) {
         .application => try self.core.openDialedLocator(locator),
-        .pending_dial => blk: {
+        .redeem_dial, .application_dial => blk: {
             const redeem = outcome.redeem;
             const opened = try self.core.openPendingDial(redeem.ticket, redeem.route_index);
             break :blk opened orelse {
@@ -278,10 +278,7 @@ fn pendingDialOrigin(self: *HostRuntime, ticket: u64, route_index: usize) !net.D
 pub const discardPendingOpen = verdicts.discardPendingOpen;
 
 pub fn handshakeDeadline(self: *const HostRuntime) ?i64 {
-    return switch (self.opts.handshake) {
-        .unbounded => null,
-        .ms => |v| self.nowMs() + v,
-    };
+    return self.budgetDeadline(self.opts.handshake);
 }
 
 /// Cancel every accepted connection still handshaking for `tag`. A

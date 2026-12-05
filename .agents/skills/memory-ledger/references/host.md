@@ -17,13 +17,25 @@ custody costs.
   - `HostRuntime.enliven` consumes the owned result directly. A parked row
     carries one recipient union and owns its sturdyref copy until the row
     retires.
+  - The decision, a `PreparedEnliven` (`enliven/select.zig`), allocates
+    nothing when it selects a live session. It renders a dial plan (five
+    allocations for a one-path tcp plan) to consult the exporter cache and the
+    pending dials. `decide` frees the plan when the cache answers and
+    `preparePending` frees it at once when a pending dial does, so only a
+    fresh dial keeps its plan until commit or `deinit`. No decision outlives a
+    pump: a blocked one copies out its `Blocked` value, which owns nothing.
+  - A blocked `HostRuntime.enliven` re-decides at each of the pump's probe
+    checks, twice per wake, until the decision differs or the deadline
+    passes. Each re-decision that consults the exporter cache or the pending
+    dials renders a dial plan and frees it, a blocked one included.
   - Cancellation releases observation storage without copying a result or
     allocating a GC carrier.
 
 - **Parked select-or-dial waiters**: `PendingEnlivenGroup`. One row per issued
   dial ticket in `Host.pending_enlivens` holds an intrusive list of waiting
   nodes in arrival order, the selected session, and a link to that session's
-  next ticket. Admission reserves every seat before the Node commits the dial.
+  next ticket. `PreparedEnliven.commit` reserves every seat in `select.park`
+  before the Node commits the dial.
   - Each parked enliven costs one Host allocation, a `ParkedEnliven` node: the
     waiter's row, its ticket, and the list link. Admission allocates it before
     the commit point. Host owns it until the waiter is served, released, or

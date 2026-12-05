@@ -50,7 +50,7 @@ pub fn pumpUntilFlag(self: *HostRuntime, session: *driver_core.HostSession, flag
     const handle = session.peer_handle;
     if (!self.sessionEventIsLive(handle, session)) return driver_core.Error.SessionNotOwned;
     var probe = FlagProbe{ .runtime = self, .handle = handle, .flag = flag };
-    try Internal.pumpUntilProbe(self, &probe, budget);
+    try Internal.pumpUntilProbe(self, &probe, self.budgetDeadline(budget));
 }
 
 /// One bounded pump step for a view's `stepReadable`/`serve` loops: drain

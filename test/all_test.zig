@@ -226,6 +226,7 @@ comptime {
         _ = @import("engine/node/dial/allocation_test.zig");
         _ = @import("engine/node/dial/id_route_test.zig");
         _ = @import("engine/node/dial/exporter_cache_test.zig");
+        _ = @import("engine/node/dial/conflict_test.zig");
         _ = @import("engine/node/withdraw_test.zig");
         _ = @import("engine/node/enroll_test.zig");
         _ = @import("engine/node/relay_test.zig");
@@ -261,6 +262,7 @@ comptime {
             _ = @import("driver/host_runtime_step/deferred_release_claim_test.zig");
         _ = @import("driver/host_runtime_step/refused_partner_release_test.zig");
         _ = @import("driver/host_runtime_step/staged_dial_test.zig");
+        _ = @import("driver/host_runtime_step/dial_admission_test.zig");
         _ = @import("driver/host_runtime_step/held_input_test.zig");
         _ = @import("driver/host_runtime_step/wake_test.zig");
         _ = @import("driver/host_runtime_step/outbound_pressure_test.zig");
@@ -273,6 +275,9 @@ comptime {
         _ = @import("driver/host_runtime_step/core_retry_callers_test.zig");
         _ = @import("driver/host_runtime_step/core_retry_open_test.zig");
         _ = @import("driver/host_runtime_step/enliven_test.zig");
+        _ = @import("driver/host_runtime_step/enliven_decision_test.zig");
+        _ = @import("driver/host_runtime_step/enliven_rewake_test.zig");
+        _ = @import("driver/host_runtime_step/enliven_deadline_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_edges_test.zig");
         _ = @import("driver/host_runtime_step/redeem_report_faces_test.zig");
@@ -334,6 +339,10 @@ comptime {
         _ = @import("driver/core_host/redeem/id_routes_test.zig");
         _ = @import("driver/core_host/redeem/opening_dial_test.zig");
         _ = @import("driver/core_host/redeem/opening_dial_pressure_test.zig");
+        _ = @import("driver/core_host/redeem/cached_exporter_test.zig");
+        _ = @import("driver/core_host/redeem/conflicting_plan_test.zig");
+        _ = @import("driver/core_host/redeem/finishing_session_test.zig");
+        _ = @import("driver/core_host/redeem/address_hello_test.zig");
         _ = @import("driver/core_host/redeem/route_completion_test.zig");
         _ = @import("driver/core_host/redeem/withdraw_test.zig");
         _ = @import("driver/core_host/redeem/batch_failure_test.zig");

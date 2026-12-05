@@ -33,7 +33,7 @@ pub fn pumpHandshake(self: *HostRuntime, session: *driver_core.HostSession, budg
     const handle = session.peer_handle;
     if (!self.sessionEventIsLive(handle, session)) return Error.SessionNotOwned;
     var probe = SessionOpenProbe{ .runtime = self, .handle = handle };
-    pumpUntilProbe(self, &probe, budget) catch |err| switch (err) {
+    pumpUntilProbe(self, &probe, self.budgetDeadline(budget)) catch |err| switch (err) {
         Error.WaitTimedOut => return Error.HandshakeTimedOut,
         else => |e| return e,
     };
@@ -315,16 +315,12 @@ fn openPending(self: *const HostRuntime, session: *const driver_core.HostSession
 }
 
 /// The blocking pump: drain actions, check `probe.done()`, wait for any
-/// live wire's readable progress under what remains of `budget`, read and
-/// feed, repeat. `Error.WaitTimedOut` on deadline. `Error.ConnectionClosed`
-/// when the probe's own session closes first.
-pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, budget: Budget) !void {
+/// live wire's readable progress until `deadline_ms` (null waits without
+/// bound), read and feed, repeat. `Error.WaitTimedOut` on deadline.
+/// `Error.ConnectionClosed` when the probe's own session closes first.
+pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, deadline_ms: ?i64) !void {
     self.readTurnClock();
     defer self.turn_ms = null;
-    const deadline_ms: ?i64 = switch (budget) {
-        .unbounded => null,
-        .ms => |v| self.nowMs() + v,
-    };
     while (true) {
         try step.progressDueCloses(self);
         if (self.terminal_failure) |failure| return failure.chain.cause;
