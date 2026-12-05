@@ -396,6 +396,25 @@ fn openIdDial(
     return .{ .ticket = ticket, .session = dialed };
 }
 
+test "core host: an id dial's open session without channel proof is refused as unverified" {
+    const allocator = std.testing.allocator;
+    const client_seed = @as([32]u8, @splat(0x7c));
+    const server_seed = @as([32]u8, @splat(0x7d));
+    var client = test_host.init(allocator, client_seed, nextRouteOptions());
+    defer client.deinit();
+    var server = test_host.init(allocator, server_seed, nextRouteOptions());
+    defer server.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const opened = try openIdDial(allocator, &client, &server, &keyedDesignator(client_seed), &keyedDesignator(server_seed), false, &dials);
+    try std.testing.expectError(
+        driver.core.HostError.PeerIdentityUnverified,
+        client.exporterDialed(opened.ticket, 0, opened.session),
+    );
+    try std.testing.expect(client.pendingDial(opened.ticket, 0) != null);
+}
+
 test "core host: partner verification off proves no durable key, even over a proved channel" {
     const allocator = std.testing.allocator;
     const client_seed = @as([32]u8, @splat(0x7e));

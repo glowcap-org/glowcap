@@ -563,7 +563,6 @@ pub const Node = struct {
     pub const claimResolve = redeem_withdrawals.claim;
 
     pub const setExporterLocation = gift_recipe.set;
-    pub const replaceDiscoveredExporterLocation = gift_recipe.replaceDiscovered;
     pub const prepareDiscoveredExporterLocation = gift_recipe.prepareDiscovered;
     pub const installDiscoveredExporterLocation = gift_recipe.installDiscovered;
 
