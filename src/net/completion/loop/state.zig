@@ -205,7 +205,7 @@ pub fn Types(comptime Backend: type) type {
             /// throttle holding every connection behind one slow reader. Every
             /// `closeConn` walking it makes `closeAndDrain` quadratic, the
             /// shape `teardown` refuses two hundred lines below.
-            /// Construction refuses a `max_conns` of `maxInt(u32)` or more.
+            /// Construction refuses a `max_conns` above `maxInt(u32)`.
             next_link: u32 = 0,
             prev_link: u32 = 0,
         };

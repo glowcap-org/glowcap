@@ -604,7 +604,7 @@ test "completion loop: listener sets SO_REUSEADDR without SO_REUSEPORT" {
 test "completion loop: a connection count past the link width is refused, and the width itself is not" {
     if (!(builtin.target.os.tag == .linux or builtin.target.os.tag.isDarwin())) return error.SkipZigTest;
     const allocator = std.testing.allocator;
-    const widest = std.math.maxInt(u32) - 1;
+    const widest = std.math.maxInt(u32);
 
     var refused = std.testing.FailingAllocator.init(allocator, .{});
     const past = try glowcap.net.Backend.init(allocator, 8, 2, frame_cap);

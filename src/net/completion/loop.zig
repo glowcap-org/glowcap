@@ -283,9 +283,9 @@ pub fn Loop(comptime Backend: type, comptime DialResolver: type) type {
         ) !Self {
             var backend_mut = backend;
             errdefer backend_mut.deinit();
-            // The intrusive links are `u32` with `conns.len` as their end;
-            // see `Conn.next_link`.
-            if (options.max_conns >= std.math.maxInt(u32)) return error.MaxConnsExceedsLinkWidth;
+            // The intrusive links are `u32` with `conns.len` as their end, so
+            // `maxInt(u32)` slots still fit; see `Conn.next_link`.
+            if (options.max_conns > std.math.maxInt(u32)) return error.MaxConnsExceedsLinkWidth;
 
             // A loop only listens when asked to: a dialer-only loop must not
             // expose a socket that accepts strangers under its identity.
