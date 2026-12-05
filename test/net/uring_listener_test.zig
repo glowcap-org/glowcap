@@ -11,7 +11,7 @@ const completion = net.completion;
 const Backend = net.uring_white_box.TestBackend;
 const white_box = net.uring_white_box;
 const probe = @import("../support/uring_probe.zig");
-const wait = @import("../support/wait.zig");
+const outside = @import("../support/outside_dial.zig");
 const tcp = net.tcp;
 const fixtures = @import("../support/completion_loop_fixtures.zig");
 
@@ -532,84 +532,6 @@ test "io_uring listener set: closeAndDrain that meets the cause first is retried
     try std.testing.expectEqual(@as(usize, 0), probe.innerOperations(&loop.backend));
 }
 
-/// A blocking loopback connect from outside the backend, so the ring posts no
-/// completion of its own for it. Returns the connected descriptor.
-fn connectOutside(port: u16) !i32 {
-    const rc = linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0);
-    if (linux.errno(rc) != .SUCCESS) return error.SocketFailed;
-    const fd: i32 = @intCast(rc);
-    errdefer _ = linux.close(fd);
-    var addr: linux.sockaddr.in = .{ .port = std.mem.nativeToBig(u16, port), .addr = std.mem.nativeToBig(u32, 0x7f000001) };
-    if (linux.errno(linux.connect(fd, @ptrCast(&addr), @sizeOf(linux.sockaddr.in))) != .SUCCESS) return error.ConnectFailed;
-    return fd;
-}
-
-/// The longest the dialer can run past `wait.default_deadline_ms`: its opening
-/// delay plus one blocking connect after the last sleep.
-const dial_overrun_ms: i32 = 1_000;
-
-/// How long a test waits on the backend for the dial's completion.
-const dial_wait_ms: i32 = wait.accept_deadline_ms + dial_overrun_ms;
-
-/// A delayed dial from outside the backend. The backend exposes no "poller has
-/// parked" signal, so the delay is a sleep: it waits for the test thread to
-/// reach its `poll`. A refused connect is recorded by cause and retried until
-/// the test finishes or the shared deadline passes. The test's `poll` takes
-/// `dial_wait_ms`, so a dialer that never connects ends the wait too, and
-/// `finish` then names the cause.
-const Dial = struct {
-    const Cause = enum(u8) { none, socket_failed, connect_failed };
-
-    port: u16,
-    cause: std.atomic.Value(Cause) = .init(.none),
-    done: std.atomic.Value(bool) = .init(false),
-    thread: std.Thread = undefined,
-    joined: bool = false,
-
-    fn start(self: *Dial) !void {
-        self.thread = try std.Thread.spawn(.{}, run, .{self});
-    }
-
-    fn run(self: *Dial) void {
-        _ = linux.nanosleep(&.{ .sec = 0, .nsec = 150 * std.time.ns_per_ms }, null);
-        var waited_ms: u64 = 0;
-        while (!self.done.load(.acquire) and waited_ms < wait.default_deadline_ms) : (waited_ms += 50) {
-            if (connectOutside(self.port)) |fd| {
-                _ = linux.nanosleep(&.{ .sec = 0, .nsec = 50 * std.time.ns_per_ms }, null);
-                _ = linux.close(fd);
-                return;
-            } else |err| {
-                self.cause.store(switch (err) {
-                    error.SocketFailed => .socket_failed,
-                    error.ConnectFailed => .connect_failed,
-                }, .release);
-                _ = linux.nanosleep(&.{ .sec = 0, .nsec = 50 * std.time.ns_per_ms }, null);
-            }
-        }
-    }
-
-    /// Stop the dialer and report the cause of any refusal it met.
-    fn finish(self: *Dial) !void {
-        self.done.store(true, .release);
-        if (!self.joined) self.thread.join();
-        self.joined = true;
-        switch (self.cause.load(.acquire)) {
-            .none => {},
-            .socket_failed => return error.DialSocketFailed,
-            .connect_failed => return error.DialConnectFailed,
-        }
-    }
-
-    /// One bounded wait for the dial's completion. An empty wait stops the
-    /// dialer first, so the failure is its recorded cause.
-    fn reap(self: *Dial, backend: anytype, out: []completion.Completion) !void {
-        const n = try backend.poll(out, dial_wait_ms);
-        if (n == 1) return;
-        try self.finish();
-        return error.DialNeverCompleted;
-    }
-};
-
 test "io_uring listener set: a bounded wait that reaps only the watch waits on" {
     const f = try Fixture.init();
     defer f.deinit();
@@ -621,7 +543,7 @@ test "io_uring listener set: a bounded wait that reaps only the watch waits on" 
     // A connection arrives, and the ring posts the watch's report of it. A
     // delegated submit then makes the listeners go first, so their turn
     // takes the accept and leaves that report unreaped.
-    const client = try connectOutside(f.port);
+    const client = try outside.connect(f.port);
     defer _ = linux.close(client);
     try awaitRing(f, 1);
     try f.backend.submitPoll(31, second.fd, .listener);
@@ -630,7 +552,7 @@ test "io_uring listener set: a bounded wait that reaps only the watch waits on" 
     try f.accepted.append(std.testing.allocator, one[0].result);
     // The next wait reaps only that report, which is no completion, and waits
     // on for the one that follows.
-    var dial: Dial = .{ .port = second.port };
+    var dial: outside.Dial = .{ .port = second.port };
     try dial.start();
     defer dial.finish() catch {}; // tolerant: a refusal here only repeats the failure the poll or assertion reports.
     try dial.reap(&f.backend, &one);
@@ -648,7 +570,7 @@ test "io_uring listener set: a wait parks on a watch the turn before it queued a
     // The first turn reaps only the cancelled watch and queues it again. The
     // wait submits it before it parks, or no connection could end the wait.
     try probe.cancelWatch(&f.backend);
-    var dial: Dial = .{ .port = f.port };
+    var dial: outside.Dial = .{ .port = f.port };
     try dial.start();
     defer dial.finish() catch {}; // tolerant: a refusal here only repeats the failure the poll or assertion reports.
     try dial.reap(&f.backend, &one);
