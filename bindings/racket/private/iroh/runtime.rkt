@@ -205,7 +205,7 @@
       (release-conn-once! w))
     (hash-clear! (iroh-loop-conns lp))
     (for ([(request-id w) (in-hash (iroh-loop-dials lp))])
-      (with-handlers ([exn?
+      (with-handlers ([exn:fail?
                        (lambda (error)
                          (box-cas-strong! (iroh-loop-failure lp) #f error))])
         (iroh-netlayer-cancel-connect (iroh-loop-netlayer lp) request-id))
