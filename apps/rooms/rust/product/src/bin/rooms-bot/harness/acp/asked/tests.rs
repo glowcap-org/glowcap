@@ -58,7 +58,7 @@ fn a_question_with_choices_is_held_and_answered_with_the_chosen_value() {
 	let [Act::Ask { key, ask }] = &acts(out)[..] else {
 		panic!("not one ask");
 	};
-	assert_eq!(key, "5");
+	assert_eq!(key, "0", "the first request held takes the first key");
 	assert_eq!(
 		(ask.asking, ask.prompt.as_str(), &ask.choices[..], ask.free_text),
 		(
@@ -68,7 +68,7 @@ fn a_question_with_choices_is_held_and_answered_with_the_chosen_value() {
 			false
 		)
 	);
-	let out = asked.answer("5", Some(pick(1)));
+	let out = asked.answer("0", Some(pick(1)));
 	assert_eq!(
 		parsed(&out),
 		[json!({"jsonrpc": "2.0", "id": 5, "result": {"action": "accept", "content": {"branch": "dev"}}})]
@@ -76,12 +76,12 @@ fn a_question_with_choices_is_held_and_answered_with_the_chosen_value() {
 	assert_eq!(
 		acts(out),
 		[Act::Settled {
-			key: "5".into(),
+			key: "0".into(),
 			answer: Some(pick(1))
 		}]
 	);
 	assert_eq!(
-		asked.answer("5", Some(pick(0))),
+		asked.answer("0", Some(pick(0))),
 		Exchanged::default(),
 		"it settles once"
 	);
@@ -102,18 +102,18 @@ fn a_free_text_question_takes_what_was_written_and_an_empty_answer_declines() {
 		choice: None,
 		text: "Spring".into(),
 	};
-	let out = asked.answer("1", Some(written.clone()));
+	let out = asked.answer("0", Some(written.clone()));
 	assert_eq!(
 		parsed(&out)[0]["result"],
 		json!({"action": "accept", "content": {"name": "Spring"}})
 	);
 	request(&mut asked, 2, "elicitation/create", params);
-	let out = asked.answer("2", Some(Answer::default()));
+	let out = asked.answer("1", Some(Answer::default()));
 	assert_eq!(parsed(&out)[0]["result"], json!({"action": "decline"}));
 	assert_eq!(
 		acts(out),
 		[Act::Settled {
-			key: "2".into(),
+			key: "1".into(),
 			answer: None
 		}]
 	);
@@ -154,13 +154,13 @@ fn an_open_approval_answers_with_the_chosen_option_and_a_refused_one_is_never_as
 		(ask.asking, &ask.choices[..]),
 		(Asking::Approval, &["Allow".to_owned(), "Reject".to_owned()][..])
 	);
-	let out = asked.answer("9", Some(pick(0)));
+	let out = asked.answer("0", Some(pick(0)));
 	assert_eq!(
 		parsed(&out)[0]["result"],
 		json!({"outcome": {"outcome": "selected", "optionId": "yes"}})
 	);
 	request(&mut asked, 10, "session/request_permission", params);
-	let out = asked.answer("10", Some(pick(7)));
+	let out = asked.answer("1", Some(pick(7)));
 	assert_eq!(
 		parsed(&out)[0]["result"],
 		json!({"outcome": {"outcome": "selected", "optionId": "no"}})
@@ -168,7 +168,7 @@ fn an_open_approval_answers_with_the_chosen_option_and_a_refused_one_is_never_as
 	assert_eq!(
 		acts(out),
 		[Act::Settled {
-			key: "10".into(),
+			key: "1".into(),
 			answer: None
 		}]
 	);
@@ -214,7 +214,7 @@ fn a_cancelled_turn_settles_every_held_request_and_a_withdrawn_one_is_refused() 
 	assert_eq!(
 		acts(out),
 		[Act::Settled {
-			key: "3".into(),
+			key: "2".into(),
 			answer: None
 		}]
 	);
@@ -253,13 +253,13 @@ fn a_full_request_table_declines_only_the_new_question_and_accepts_another_after
 }
 
 #[test]
-fn the_adapter_identifiers_retained_for_an_answer_fit_one_body_at_the_boundary() {
+fn the_key_and_identifiers_retained_for_an_answer_fit_one_body_at_the_boundary() {
 	let mut asked = asked(Permission::Safe);
 	let id = json!("question");
 	let mut params = choosing();
 	let field = "branch";
 	// The two choices below carry one nonempty value in total.
-	let fits = MAX_BODY_BYTES - id.to_string().len() - field.len();
+	let fits = MAX_BODY_BYTES - "0".len() - field.len();
 	for size in [fits, fits + 1] {
 		params["requestedSchema"]["properties"][field]["oneOf"] =
 			json!([{"title": "A", "const": "a".repeat(size)}, {"title": "B", "const": ""}]);
@@ -268,7 +268,7 @@ fn the_adapter_identifiers_retained_for_an_answer_fit_one_body_at_the_boundary()
 		if size == fits {
 			assert_eq!(out.signals.len(), 1);
 			assert_eq!(
-				parsed(&asked.answer(&id.to_string(), Some(pick(1))))[0]["result"]["action"],
+				parsed(&asked.answer("0", Some(pick(1))))[0]["result"]["action"],
 				"accept"
 			);
 		} else {
@@ -280,4 +280,33 @@ fn the_adapter_identifiers_retained_for_an_answer_fit_one_body_at_the_boundary()
 	assert_eq!(parsed(&out)[0]["id"], Value::Null);
 	assert_eq!(parsed(&out)[0]["error"]["code"], rpc::INVALID_REQUEST);
 	assert!(asked.held.is_empty());
+}
+
+#[test]
+fn a_reused_id_gets_a_new_key_and_the_old_key_answers_nothing() {
+	let mut asked = asked(Permission::Full);
+	let [Act::Ask { key: first, .. }] = &acts(request(&mut asked, 5, "elicitation/create", choosing()))[..] else {
+		panic!("not one ask");
+	};
+	let first = first.clone();
+	let mut out = Exchanged::default();
+	asked.withdrawn(&json!({"requestId": 5}), &mut out);
+	assert_eq!(parsed(&out)[0]["error"]["code"], json!(rpc::REQUEST_CANCELLED));
+
+	let [Act::Ask { key: second, .. }] = &acts(request(&mut asked, 5, "elicitation/create", choosing()))[..] else {
+		panic!("not one ask");
+	};
+	let second = second.clone();
+	assert_ne!(
+		first, second,
+		"the adapter reused the id, and the bot did not reuse the key"
+	);
+	assert_eq!(
+		asked.answer(&first, Some(pick(0))),
+		Exchanged::default(),
+		"a late answer to the withdrawn request settles nothing"
+	);
+	let out = asked.answer(&second, Some(pick(0)));
+	assert_eq!(parsed(&out)[0]["id"], json!(5));
+	assert_eq!(parsed(&out)[0]["result"]["action"], "accept");
 }
