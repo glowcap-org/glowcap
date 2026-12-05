@@ -5,7 +5,8 @@ import {
 	probeOutcome,
 	probeServer,
 	type ServerLocatorReply,
-	testSettled,
+	type Tested,
+	testShown,
 } from "../web/ui/server_probe.ts";
 import type { LocalNetworkPermission } from "../web/ui/local_network.ts";
 import { initializeApplication } from "./support/application.ts";
@@ -96,12 +97,20 @@ Deno.test("a probe that rejects is answered as its refusal, and one that answers
 	});
 });
 
-Deno.test("the field follows the latest test: a failure withdraws the pass and a pass the error", () => {
-	const base = "https://rooms.example/";
-	const passed = testSettled(base, { kind: "said", said: { kind: "answers", directory: "ocapn://dir.iroh" } });
-	assertEquals(passed.probe?.said.kind, "answers");
-	assertEquals(passed.why, "");
-	const failed = testSettled(base, { kind: "refused", why: "the read broke" });
-	assertEquals(failed, { probe: null, why: "the read broke" });
-	assertEquals(testSettled(base, { kind: "said", said: { kind: "answers", directory: "ocapn://dir.iroh" } }).why, "");
+Deno.test("a test result shows on the address it tested, and a failure withdraws an earlier pass", () => {
+	const here = "https://rooms.example/";
+	const there = "https://other.example/";
+	const pass: Tested = {
+		base: here,
+		outcome: { kind: "said", said: { kind: "answers", directory: "ocapn://dir.iroh" } },
+	};
+	const refusal: Tested = { base: here, outcome: { kind: "refused", why: "the read broke" } };
+	assertEquals(testShown(pass, here).said?.kind, "answers");
+	assertEquals(testShown(pass, here).why, "");
+	assertEquals(testShown(pass, there), { said: null, why: "" });
+	assertEquals(testShown(refusal, here), { said: null, why: "the read broke" });
+	assertEquals(testShown(refusal, there), { said: null, why: "" });
+	assertEquals(testShown(null, here), { said: null, why: "" });
+	// The latest test is the only one held: a refusal after a pass leaves no `said`.
+	assertEquals(testShown(refusal, here).said, null);
 });
