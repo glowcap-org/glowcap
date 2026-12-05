@@ -80,6 +80,13 @@ function line(followed: Followed | null, onRetry = noop, hasText = true): string
 		.replaceAll("&#x27;", "'");
 }
 
+/** A card's live words as a reader is told of them: whole, after the work's
+ * name, while the opener is described by the words alone. */
+function told(title: string, words: string): string {
+	return `class="live-progress" aria-live="polite" aria-atomic="true"><span class="unseen">${title}</span>` +
+		`<span id="${WORDS}">${words}</span></span>`;
+}
+
 /** Components that hold state, so their output cannot be read by calling them. */
 const HOLDS_STATE: ReadonlySet<string> = new Set(["Button", "TranscriptLine"]);
 
@@ -150,7 +157,7 @@ Deno.test("a followed transcript is one button named by its title and what it op
 	// waiting turn may be that it waits for them.
 	const opener = `aria-label="${liveOpenName(briefSample.head.title)}" aria-describedby="${WORDS}"`;
 	ok(html.includes(opener), html);
-	ok(html.includes(`id="${WORDS}" aria-live="polite">${liveProgressWords.waiting}<`), html);
+	ok(html.includes(`<span id="${WORDS}">${liveProgressWords.waiting}<`), html);
 	ok(html.includes('class="live-open"'), html);
 	ok(!html.includes("live-retry"), "a live copy offers no retry");
 });
@@ -302,9 +309,9 @@ Deno.test("only the progress words are live, and each status says itself by name
 		ok(card.startsWith('<div class="live-card"') && card.includes('aria-live="off"'), card);
 	}
 	assertEquals(count(html, 'aria-live="polite"'), 1);
-	ok(html.includes(`class="live-progress" id="${WORDS}" aria-live="polite">${liveProgressWords.waiting}<`), html);
+	ok(html.includes(told(briefSample.head.title, liveProgressWords.waiting)), html);
 	const named = line(following(withEntries(briefSample, [])));
-	ok(named.includes(`class="live-progress" id="${WORDS}" aria-live="polite">${liveProgressWords.waiting}<`), named);
+	ok(named.includes(told(briefSample.head.title, liveProgressWords.waiting)), named);
 	const record = opened(following(wholeSample));
 	for (const { status } of wholeSample.entries) {
 		ok(record.includes(`aria-label="${liveStatusWords[status]}"`), status);
@@ -318,7 +325,7 @@ Deno.test("an idle transcript names the work, says it runs in the background, an
 	const html = line(idle);
 	const stop = `aria-label="${liveStopName(briefSample.head.title)}"`;
 	ok(html.includes(stop) && opened(idle).includes(stop), "the stop ends what the turn left running");
-	ok(html.includes(`class="live-progress" id="${WORDS}" aria-live="polite">${liveProgressWords.idle}<`), html);
+	ok(html.includes(told(briefSample.head.title, liveProgressWords.idle)), html);
 	ok(
 		html.includes('class="live-progress-mark live-stop" data-progress="idle"'),
 		"the owner's mark is the still stop",
@@ -337,7 +344,7 @@ Deno.test("a closed transcript names the work and says how it ended", () => {
 	for (const ending of ENDING_WORDS) {
 		const html = line(following(standing(briefSample, { closed: ending })));
 		ok(
-			html.includes(`class="live-progress" id="${WORDS}" aria-live="polite">${liveProgressWords[ending]}<`),
+			html.includes(told(briefSample.head.title, liveProgressWords[ending])),
 			ending,
 		);
 		ok(!html.includes("live-step") && !html.includes("earlier"), ending);
@@ -533,7 +540,7 @@ function after(html: string, from: string): string {
 Deno.test("how work stands is one unit, the mark, the words, then the time, in a card and at the foot", () => {
 	const working = following(standing(briefSample, "working"));
 	const stop = 'class="live-progress-mark live-stop"';
-	const words = `aria-live="polite">${liveProgressWords.working}</span>`;
+	const words = `>${liveProgressWords.working}</span></span>`;
 	const inOrder = (html: string, parts: readonly string[]) => {
 		const unit = after(html, 'class="live-work"');
 		const at = parts.map((part) => unit.indexOf(part));
@@ -543,7 +550,10 @@ Deno.test("how work stands is one unit, the mark, the words, then the time, in a
 	inOrder(card, [stop, "live-step", words]);
 	ok(after(card, 'class="live-work"').includes('data-progress="working"><button type="button"'), "the mark leads");
 	const watching = line(following(standing(briefSample, "working"), "1", false));
-	ok(watching.includes(words) && !watching.includes("unseen"), "a reader who only watches sees the same words");
+	ok(
+		watching.includes(words) && count(watching, 'class="unseen"') === 1,
+		"a reader who only watches sees the same words, told after the work's name",
+	);
 	ok(!watching.includes(stop), "and holds no stop");
 	inOrder(opened(working), [stop, words]);
 	const ended = following(standing(wholeSample, { closed: "done" }));

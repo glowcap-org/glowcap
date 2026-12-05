@@ -92,7 +92,12 @@ Deno.test("a command's line names it and how it stands, and only a running one i
 	) {
 		const html = line(state);
 		ok(html.includes('<span class="live-command">tests</span>'), html);
-		ok(html.includes(`aria-live="polite">${word}<`), html);
+		ok(
+			html.includes(
+				`aria-live="polite" aria-atomic="true"><span class="unseen">tests</span><span id="words">${word}<`,
+			),
+			html,
+		);
 		ok(html.includes(`data-progress="${mark}"`), html);
 		assertEquals(
 			count(html, 'class="live-progress-mark live-stop"'),

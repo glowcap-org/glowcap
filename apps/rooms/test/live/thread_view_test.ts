@@ -288,7 +288,11 @@ Deno.test("a session's view names its harness and settings beside its title, and
 	assert(!threadFoot(THREAD_STARTING).includes("live-context"), "no context before the agent says");
 	const ended = threadFoot(THREAD_CLOSED);
 	assert(ended.includes(liveThreadStatusWords.closed), ended);
-	assert(ended.includes(`aria-live="polite">${liveThreadStatusWords.closed}<`), "the session's own end is told");
+	assert(
+		ended.includes('aria-live="polite" aria-atomic="true"><span class="unseen">') &&
+			ended.includes(`<span>${liveThreadStatusWords.closed}</span></span>`),
+		"the session's own end is told, after its name",
+	);
 });
 
 Deno.test("a session whose newest turn waits on this reader opens that turn from its foot", () => {
@@ -330,7 +334,7 @@ Deno.test("a session whose newest turn waits on this reader opens that turn from
 	assert(!other.includes("live-answer"), "a reader the turn does not wait on has nothing to answer");
 	// The turn's own card tells a reader of the wait, so the foot that stands
 	// as that turn does keeps its words quiet.
-	assert(asker.includes(`aria-live="off">${liveWaitingOnYou}<`), asker);
+	assert(asker.includes(`aria-live="off" aria-atomic="true"><span>${liveWaitingOnYou}<`), asker);
 });
 
 Deno.test("a reader whose share operates changes each setting through its control, and a copy outside a line offers none", () => {
