@@ -177,7 +177,7 @@ pub fn registerSteps(ctx: StepsContext) StepsRegistration {
     const iroh_sidecar_test = addRootedSystemCommand(b, .child_bounded, &.{
         "cargo", "test", "--locked", "--release", "--manifest-path", "transports/iroh/Cargo.toml", "--tests",
     });
-    cargo.addTestRunner(iroh_sidecar_test, .{ .deadline = 30, .quiet_success = true });
+    cargo.addTargetRunner(iroh_sidecar_test, .{ .deadline = 30, .quiet_success = true });
     // Rustdoc compiles each documentation test when it runs it, so the doc
     // tests run under the build budget after the timed executables.
     const iroh_sidecar_doc_test = addRootedSystemCommand(b, .build_tool, &.{

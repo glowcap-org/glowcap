@@ -46,7 +46,7 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     // Keep archive freshness without rebuilding the full default installation.
     for (zig_archives) |archive| compile.step.dependOn(archive);
     // Each run below starts its test executables through Cargo's target
-    // runner (`cargo.addTestRunner`), so a 30-second deadline times one
+    // runner (`cargo.addTargetRunner`), so a 30-second deadline times one
     // executable from its own start. Cargo's freshness check and any wait on a
     // lock another Cargo step in this workspace holds come before it.
     // Libtest's `--quiet` stays out of the whole-executable runs, so the log
@@ -65,7 +65,7 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
             const maximum = commands.addRootedSystemCommand(b, .child_bounded, &.{
                 "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--lib",
             });
-            cargo.addTestRunner(maximum, .{ .deadline = 30 });
+            cargo.addTargetRunner(maximum, .{ .deadline = 30 });
             maximum.addArgs(&.{ "--", "--exact", maximum_foreign_prefix ++ scenario ++ "_on_" ++ engine });
             // An exact selector must execute its witness, including after a
             // rename. The executable that holds the test prints it.
@@ -79,7 +79,7 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     const workspace_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{
         "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--tests",
     });
-    cargo.addTestRunner(workspace_tests, .{ .deadline = 30, .quiet_success = true });
+    cargo.addTargetRunner(workspace_tests, .{ .deadline = 30, .quiet_success = true });
     workspace_tests.addArgs(&.{ "--", "--skip", maximum_foreign_prefix, "--skip", "session_executor::" });
     workspace_tests.step.dependOn(maximum_step);
     // Rustdoc compiles each documentation test when it runs it, so no deadline
@@ -96,7 +96,7 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     const executor_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{
         "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--lib",
     });
-    cargo.addTestRunner(executor_tests, .{ .deadline = 30, .quiet_success = true });
+    cargo.addTargetRunner(executor_tests, .{ .deadline = 30, .quiet_success = true });
     executor_tests.addArgs(&.{ "--", "session_executor::" });
     executor_tests.step.dependOn(&workspace_tests.step);
     doc_tests.step.dependOn(&compile.step);

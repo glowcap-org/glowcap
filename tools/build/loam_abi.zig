@@ -83,7 +83,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     const standalone = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--no-run", "--manifest-path", "bindings/rust/Cargo.toml", "--no-default-features", "--features", "loam" });
     const lint = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "clippy", "--manifest-path", "bindings/rust/Cargo.toml", "--all-targets", "--features", "loam", "--", "-D", "warnings" });
     const rust = commands.addRootedSystemCommand(b, .child_bounded, &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam", "--tests", "loam::" });
-    cargo.addTestRunner(rust, .{ .deadline = 15, .quiet_success = true });
+    cargo.addTargetRunner(rust, .{ .deadline = 15, .quiet_success = true });
     // Rustdoc compiles each documentation test when it runs it, so the doc
     // tests run under the build budget after the timed executables.
     const rust_docs = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam", "--doc", "loam::" });

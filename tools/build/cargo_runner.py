@@ -1,8 +1,8 @@
-"""Cargo target runner that holds each test executable to its own deadline.
+"""Cargo target runner that holds each executable Cargo runs to its own deadline.
 
 Callers: the Rooms test steps in tools/build/rooms/, through
-`cargo.addTestRunner` in tools/build/cargo.zig. Cargo invokes this file as
-`target.'cfg(all())'.runner`, appending the test executable and its libtest
+`cargo.addTargetRunner` in tools/build/cargo.zig. Cargo invokes this file as
+`target.'cfg(all())'.runner`, appending the executable and its
 arguments after the options the step chose:
 
     cargo_runner.py [--each-case] [--quiet-success] <deadline> <executable> [libtest arguments...]

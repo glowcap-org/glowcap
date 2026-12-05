@@ -35,7 +35,7 @@ pub fn register(
         Binary.web.addTestEnv(run);
         Binary.server.addTestEnv(run);
         run.addArgs(args);
-        cargo.addTestRunner(run, .{ .deadline = 30, .quiet_success = true });
+        cargo.addTargetRunner(run, .{ .deadline = 30, .quiet_success = true });
         if (tor) run.addArgs(&.{ "--", "--ignored" });
         run.step.dependOn(&compile.step);
         run.step.dependOn(browser_prepare);

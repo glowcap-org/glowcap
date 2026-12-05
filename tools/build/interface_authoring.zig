@@ -13,7 +13,7 @@ pub fn register(b: *std.Build, checker: *std.Build.Step.Compile, interface_test:
     // The crate is a binary, so its tests are executables Cargo's runner times
     // and it holds no documentation tests.
     const unit_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{ "cargo", "test", "--locked", "--release", "--manifest-path", manifest });
-    cargo.addTestRunner(unit_tests, .{ .deadline = 30, .quiet_success = true });
+    cargo.addTargetRunner(unit_tests, .{ .deadline = 30, .quiet_success = true });
     unit_tests.step.dependOn(&compile.step);
     interface_test.dependOn(&unit_tests.step);
     const compiler = commands.addRootedSystemCommand(b, .build_tool, &.{ "capnp", "--version" });

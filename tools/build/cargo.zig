@@ -1,5 +1,5 @@
-//! Cargo crates in the Zig build graph: the formatting check, the timed test
-//! runner, the sidecar staticlib build, the link recipe that joins it to a Zig
+//! Cargo crates in the Zig build graph: the formatting check, the timed
+//! target runner, the sidecar staticlib build, the link recipe that joins it to a Zig
 //! module, and the sidecar-runtime crate's test step.
 
 const std = @import("std");
@@ -15,8 +15,8 @@ pub fn rustFmtCheck(b: *std.Build, manifest: []const u8) *std.Build.Step.Run {
     return commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "fmt", "--all", "--check", "--manifest-path", manifest });
 }
 
-/// How `tools/build/cargo_runner.py` runs each test executable Cargo starts.
-pub const TestRunner = struct {
+/// How `tools/build/cargo_runner.py` runs each executable Cargo runs.
+pub const TargetRunner = struct {
     /// Seconds each executable may run, or with `each_case` each of its tests.
     deadline: u8,
     /// List the executable's tests and run each in its own process.
@@ -25,13 +25,13 @@ pub const TestRunner = struct {
     quiet_success: bool = false,
 };
 
-/// Make the `cargo test` that `run` holds start every test executable through
+/// Make the `cargo` command that `run` holds start every executable through
 /// `tools/build/cargo_runner.py`, which bounds it by `runner.deadline` from
 /// its own start. Cargo's freshness check, a rebuild, and a wait on a lock
 /// another Cargo command holds on the same build directory or package cache
 /// all come first, outside that deadline, so `run` is `child_bounded`. Add
 /// this before the run's `--` and libtest arguments.
-pub fn addTestRunner(run: *std.Build.Step.Run, runner: TestRunner) void {
+pub fn addTargetRunner(run: *std.Build.Step.Run, runner: TargetRunner) void {
     const b = run.step.owner;
     execution.checkDeterministicDeadline(runner.deadline);
     const script = b.root.joinString(b.allocator, "tools/build/cargo_runner.py") catch @panic("OOM");
@@ -120,7 +120,7 @@ pub fn registerSidecarRuntime(b: *std.Build) void {
     const test_run = commands.addRootedSystemCommand(b, .child_bounded, &.{
         "cargo", "test", "--locked", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml", "--tests",
     });
-    addTestRunner(test_run, .{ .deadline = 30, .quiet_success = true });
+    addTargetRunner(test_run, .{ .deadline = 30, .quiet_success = true });
     // Rustdoc compiles each documentation test when it runs it, so the doc
     // tests run under the build budget after the timed executables.
     const doc_run = commands.addRootedSystemCommand(b, .build_tool, &.{

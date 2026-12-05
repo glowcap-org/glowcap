@@ -25,7 +25,7 @@ pub const suites = [_]struct {
         .description = "Run the Rust binding's tests against the installed C ABI archives (needs cargo)",
         .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "async", "--tests" },
         .needs_iroh_abi = false,
-        // Cargo's test runner times each executable (`cargo.addTestRunner`).
+        // Cargo's test runner times each executable (`cargo.addTargetRunner`).
         .posture = .child_bounded,
     },
     .{
@@ -106,7 +106,7 @@ pub fn register(
     rust_binding_lint_step.dependOn(&rust_binding_lint.step);
     const rust_suite = suite_runs[suiteIndex("rust-test")];
     rust_suite.step.dependOn(&rust_binding_lint.step);
-    cargo.addTestRunner(rust_suite, .{ .deadline = 5, .quiet_success = true });
+    cargo.addTargetRunner(rust_suite, .{ .deadline = 5, .quiet_success = true });
     // Rustdoc compiles each documentation test when it runs it, so the doc
     // tests run under the build budget after the timed executables.
     const rust_docs = addRootedSystemCommand(b, .build_tool, &.{

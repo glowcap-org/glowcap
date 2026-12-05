@@ -448,8 +448,8 @@ fn boundedCommand(
 }
 
 /// Refuse a deterministic deadline outside the project's 1..30 seconds, for a
-/// deadline this module applies and for one a test runner applies per test
-/// executable (`cargo.addTestRunner`).
+/// deadline this module applies and for one a target runner applies per
+/// executable (`cargo.addTargetRunner`).
 pub fn checkDeterministicDeadline(seconds: u8) void {
     if (seconds == 0 or seconds > 30) {
         @panic("deterministic process deadline must be 1..30 seconds");

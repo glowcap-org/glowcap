@@ -194,7 +194,7 @@ pub fn register(ctx: Context) Registered {
     const webrtc_sidecar_test = commands.addRootedSystemCommand(b, .child_bounded, &.{
         "cargo", "test", "--release", "--manifest-path", "transports/webrtc/Cargo.toml", "--tests",
     });
-    cargo.addTestRunner(webrtc_sidecar_test, .{ .deadline = 30, .quiet_success = true });
+    cargo.addTargetRunner(webrtc_sidecar_test, .{ .deadline = 30, .quiet_success = true });
     // Rustdoc compiles each documentation test when it runs it, so the doc
     // tests run under the build budget after the timed executables.
     const webrtc_sidecar_doc_test = commands.addRootedSystemCommand(b, .build_tool, &.{
