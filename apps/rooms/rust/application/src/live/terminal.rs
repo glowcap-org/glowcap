@@ -193,8 +193,6 @@ pub enum Change {
 	Write(#[serde(with = "crate::base64::as_text")] Vec<u8>),
 	/// The source gave up this many of the oldest bytes.
 	Trim(u32),
-	/// The size every held byte is drawn at from now on. Nothing reflows: a
-	/// reader draws the bytes again at this size.
 	Resize(Size),
 	/// The reference that types into the command and stops it, or nothing
 	/// when the command takes neither.
