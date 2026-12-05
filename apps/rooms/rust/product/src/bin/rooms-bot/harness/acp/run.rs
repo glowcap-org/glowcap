@@ -261,7 +261,7 @@ pub(super) fn read(client: &mut Client, line: &str) -> Exchanged {
 			name: method,
 			line: line.to_owned(),
 		}))),
-		None => {}
+		None => out.lines.extend(rpc::unreadable(line)),
 	}
 	// A request still held once the run has no prompt under way waits for a
 	// turn that is over, so it is cancelled as Stop would.

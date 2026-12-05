@@ -4,6 +4,8 @@
 use crate::bot::harness::lines::line;
 use serde_json::{Value, json};
 
+/// The line is not JSON.
+pub const PARSE_ERROR: i64 = -32700;
 /// The adapter does not offer the method.
 pub const METHOD_NOT_FOUND: i64 = -32601;
 /// The adapter refused a request's params as they were sent.
@@ -111,6 +113,26 @@ pub fn refusal(error: &Value) -> Refusal {
 	}
 }
 
+/// What the line that [`parse`] read no message from is answered with, or
+/// none for a response, which is never answered. A line that is not JSON is a
+/// parse error, and any other line that is no request or notification is an
+/// invalid request, which names the line's id when it holds a readable one.
+pub fn unreadable(line: &str) -> Option<String> {
+	let Ok(message) = serde_json::from_str::<Value>(line) else {
+		return Some(error(&Value::Null, PARSE_ERROR, "the line is not JSON"));
+	};
+	let id = match message.as_object() {
+		Some(object) if object.contains_key("result") || object.contains_key("error") => return None,
+		Some(object) => object
+			.get("id")
+			.filter(|id| id.is_string() || id.is_i64() || id.is_u64())
+			.cloned()
+			.unwrap_or(Value::Null),
+		None => Value::Null,
+	};
+	Some(error(&id, INVALID_REQUEST, "the line is not a JSON-RPC message"))
+}
+
 /// The bot's request `id`.
 pub fn request(id: u64, method: &str, params: Value) -> String {
 	line(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
@@ -191,6 +213,25 @@ mod tests {
 		assert_eq!(parse(r#"{"jsonrpc":"2.0","id":null,"result":null}"#), None);
 		assert_eq!(parse("Loading..."), None);
 		assert_eq!(parse("[1]"), None);
+	}
+
+	#[test]
+	fn a_line_that_is_no_message_is_answered_by_what_is_wrong_with_it_and_a_response_never_is() {
+		let answered = |line: &str| {
+			unreadable(line).map(|answer| {
+				let answer: Value = serde_json::from_str(&answer).unwrap();
+				(answer["error"]["code"].as_i64().unwrap(), answer["id"].clone())
+			})
+		};
+		assert_eq!(answered("{"), Some((PARSE_ERROR, Value::Null)));
+		assert_eq!(answered("not json"), Some((PARSE_ERROR, Value::Null)));
+		assert_eq!(answered("[]"), Some((INVALID_REQUEST, Value::Null)));
+		assert_eq!(answered("3"), Some((INVALID_REQUEST, Value::Null)));
+		assert_eq!(answered(r#"{"id":"a"}"#), Some((INVALID_REQUEST, json!("a"))));
+		assert_eq!(answered(r#"{"id":4,"method":7}"#), Some((INVALID_REQUEST, json!(4))));
+		assert_eq!(answered(r#"{"id":{"a":1}}"#), Some((INVALID_REQUEST, Value::Null)));
+		assert_eq!(answered(r#"{"id":3,"result":1}"#), None);
+		assert_eq!(answered(r#"{"id":"x","error":{"code":1,"message":"m"}}"#), None);
 	}
 
 	#[test]

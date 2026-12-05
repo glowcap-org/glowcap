@@ -112,7 +112,8 @@ impl<P: Plug> Agent<P> {
 			// on, which the protocol allows: a plug hands each prompt to its
 			// harness at once, and no harness takes back one prompt alone, so
 			// the prompt is answered as the harness settles it.
-			Some(Message::Notification { .. } | Message::Unread(_)) | None => {}
+			Some(Message::Notification { .. } | Message::Unread(_)) => {}
+			None => turned.client.extend(rpc::unreadable(line)),
 		}
 		turned
 	}

@@ -286,6 +286,22 @@ fn the_adapter_accepts_a_full_frame_and_refuses_one_more_byte_before_eof() {
 }
 
 #[test]
+fn a_client_line_that_is_not_json_gets_a_parse_error_and_the_adapter_keeps_serving() {
+	let mut adapter = Adapter::start("bot-adapter-unreadable", false);
+	adapter.input.as_mut().unwrap().write_all(b"not json\n").unwrap();
+	let answer = adapter
+		.output
+		.recv_timeout(Duration::from_secs(5))
+		.expect("a line the adapter cannot read is answered");
+	assert_eq!(answer["id"], Value::Null, "{answer}");
+	assert_eq!(answer["error"]["code"], -32700, "{answer}");
+	adapter.request(0, "initialize", json!({"protocolVersion": 2, "capabilities": {}}));
+	assert_eq!(adapter.until(0)[0]["result"]["protocolVersion"], 2);
+	let (status, stderr) = adapter.end();
+	assert!(status.success(), "{stderr}");
+}
+
+#[test]
 fn a_harness_that_closes_its_pipes_and_outlives_eof_is_reaped_at_the_deadline() {
 	let script = format!("{PI}\nexec >/dev/null 2>&1\nexec sleep 12\n");
 	let mut adapter = Adapter::with_program("bot-adapter-exit-deadline", false, &script);
