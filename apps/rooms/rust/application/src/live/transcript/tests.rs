@@ -547,6 +547,10 @@ fn an_idle_transcript_keeps_only_its_stop_and_still_closes() {
 	] {
 		assert_eq!(transcript.apply(change), Err(Refusal::Idle));
 	}
+	for progress in [Progress::Working, Progress::Waiting] {
+		assert_eq!(transcript.apply(Change::Progress(progress)), Err(Refusal::Idle));
+	}
+	transcript.apply(Change::Progress(Progress::Idle)).unwrap();
 	transcript.apply(entry(2, "said", text("still running"))).unwrap();
 	transcript.apply(Change::Stop(None)).unwrap();
 	transcript.apply(Change::Stop(control("steer", 2))).unwrap();
