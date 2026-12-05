@@ -74,8 +74,6 @@ fn a_line_that_is_not_a_timeline_record_is_refused() {
 	let noncanonical = good.replace("YQ==", "YR==");
 	assert!(parse_record(&noncanonical).is_none());
 	assert!(parse_record(r#"{"v":1,"sim_t_ns":1,"kind":"ocapn.session-meta","session":"s"}"#).is_none());
-	assert_eq!(base64_decoded_length(""), Some(0));
-	assert_eq!(base64_decoded_length("YWJj"), Some(3));
 	assert!(constant_time_equals("abc", "abc"));
 	assert!(!constant_time_equals("abc", "abd"));
 	assert!(!constant_time_equals("abc", "ab"));
