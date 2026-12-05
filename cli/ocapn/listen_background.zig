@@ -173,12 +173,16 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
     }
 
-    const choice = listen_target.choose(
+    var choice = listen_target.choose(
         ctx,
         parsed.flagString("bind"),
         parsed.flagString("rendezvous"),
         parsed.flagString("rendezvous-relay"),
-    ) catch return exit_codes.usage;
+    ) catch |err| switch (err) {
+        error.Usage => return exit_codes.usage,
+        error.OutOfMemory => return err,
+    };
+    defer choice.deinit(ctx.gpa);
     const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
     // The handle is allocated before the server because it owns the relay
@@ -195,7 +199,7 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         }
         ctx.gpa.destroy(handle);
     };
-    const target = listen_target.build(ctx, choice, &handle.relay) catch |err| switch (err) {
+    const target = listen_target.build(ctx, &choice, &handle.relay) catch |err| switch (err) {
         error.Usage => return exit_codes.usage,
         error.OutOfMemory => return err,
         else => return exit_codes.dial,

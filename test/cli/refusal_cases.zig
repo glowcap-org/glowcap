@@ -206,6 +206,34 @@ test "a refusal that needs only the arguments makes no state directory" {
         }
     }
 
+    // An address `--bind` cannot listen on is refused by its flag.
+    for ([_]Verb{ .listen_argv, .listen_mcp }) |verb| {
+        try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, verb, &.{.{ "bind", "localhost-port-9" }}));
+        try expectSaid(&.{ "--bind", "localhost-port-9" });
+        try expectNoState(io, state);
+    }
+
+    // A relay listener's trust file is read before the identity: one that
+    // is not named, not there, or empty is refused by its variable.
+    var missing_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const missing = try scratch.join(&missing_buf, "missing.pem");
+    var empty_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const empty = try scratch.join(&empty_buf, "empty.pem");
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = empty, .data = "" });
+    const relay: []const [2][]const u8 = &.{
+        .{ "rendezvous", "ws://127.0.0.1:1/register" },
+        .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" },
+    };
+    for ([_][]const u8{ "", missing, empty }) |trust_file| {
+        try runtime.environ.put("GLOWCAP_RELAY_CA_FILE", trust_file);
+        for ([_]Verb{ .listen_argv, .listen_mcp }) |verb| {
+            try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, verb, relay));
+            try expectSaid(&.{"GLOWCAP_RELAY_CA_FILE"});
+            try expectNoState(io, state);
+        }
+    }
+    _ = runtime.environ.swapRemove("GLOWCAP_RELAY_CA_FILE");
+
     try runtime.environ.put("GLOWCAP_RENDEZVOUS", "http://relay.example/relay");
     try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, .probe, &.{}));
     try expectNoState(io, state);

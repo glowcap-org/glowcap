@@ -85,8 +85,11 @@ pub fn dialUriWithOpts(ctx: *Ctx, uri: []const u8, opts: driver.SessionOptions) 
     var created_relay = false;
     if (ctx.environ.get("GLOWCAP_RENDEZVOUS")) |url| {
         if (ctx.rendezvous_provider == null) {
+            try relay_runtime.checkUrls(ctx, url, "GLOWCAP_RENDEZVOUS", null);
+            var trust = try relay_runtime.readTrust(ctx);
+            defer trust.deinit(ctx.gpa);
             ctx.rendezvous_provider = @as(relay_runtime.Provider, undefined);
-            relay_runtime.init(ctx, &ctx.rendezvous_provider.?, url, "GLOWCAP_RENDEZVOUS", null) catch |err| {
+            relay_runtime.init(ctx, &ctx.rendezvous_provider.?, url, null, trust) catch |err| {
                 ctx.rendezvous_provider = null;
                 return err;
             };

@@ -40,36 +40,72 @@ pub const Provider = struct {
 };
 pub const FailureChain = glowcap.foundation.FailureChain;
 
-/// `relay_source` names where `relay_url` came from (a flag or
-/// `GLOWCAP_RENDEZVOUS`) so a refusal says what to change. `register_url`
-/// always comes from `--rendezvous`.
+/// The roots a relay's TLS runtime trusts: the system's, or the PEM bytes the
+/// file `GLOWCAP_RELAY_CA_FILE` names, owned until `deinit`.
+pub const Trust = union(enum) {
+    system,
+    pem: []u8,
+
+    fn tls(self: Trust) relay_tls.Trust {
+        return switch (self) {
+            .system => .system,
+            .pem => |bytes| .{ .copied_pem = bytes },
+        };
+    }
+
+    /// Free the PEM bytes. Idempotent.
+    pub fn deinit(self: *Trust, gpa: std.mem.Allocator) void {
+        switch (self.*) {
+            .system => {},
+            .pem => |bytes| gpa.free(bytes),
+        }
+        self.* = .system;
+    }
+};
+
+/// Read the trust `GLOWCAP_RELAY_CA_FILE` names, or the system's when it is
+/// unset. A variable that names no file, a file that cannot be read, and an
+/// empty file are refused, each said once with its next action. It makes
+/// nothing, so a caller reads it before any effect.
+pub fn readTrust(ctx: *Ctx) error{ RelayTrustReadFailed, OutOfMemory }!Trust {
+    const path = ctx.environ.get("GLOWCAP_RELAY_CA_FILE") orelse return .system;
+    const unset = "or unset it to use the system roots";
+    if (path.len == 0) {
+        ctx.logErr("GLOWCAP_RELAY_CA_FILE is set but names no file. Set it to a PEM file of root certificates, " ++ unset, .{});
+        return error.RelayTrustReadFailed;
+    }
+    const pem = std.Io.Dir.cwd().readFileAlloc(
+        ctx.io,
+        path,
+        ctx.gpa,
+        .limited(relay_tls.max_trust_bytes),
+    ) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            ctx.logErr("cannot read GLOWCAP_RELAY_CA_FILE {s}: {s}. Point it at a readable PEM file, " ++ unset, .{ path, @errorName(err) });
+            return error.RelayTrustReadFailed;
+        },
+    };
+    if (pem.len == 0) {
+        ctx.gpa.free(pem);
+        ctx.logErr("GLOWCAP_RELAY_CA_FILE {s} is an empty file. Point it at a PEM file of root certificates, " ++ unset, .{path});
+        return error.RelayTrustReadFailed;
+    }
+    return .{ .pem = pem };
+}
+
+/// Make the relay TLS runtime over `trust`, which stays the caller's. The
+/// caller has checked the URLs with `checkUrls` and read `trust` with
+/// `readTrust`, so nothing here checks them again. `register_url` always
+/// comes from `--rendezvous`.
 pub fn init(
     ctx: *Ctx,
     provider: *Provider,
     relay_url: []const u8,
-    relay_source: []const u8,
     register_url: ?[]const u8,
+    trust: Trust,
 ) !void {
-    try checkUrls(ctx, relay_url, relay_source, register_url);
-    var trust_pem: ?[]u8 = null;
-    defer if (trust_pem) |pem| ctx.gpa.free(pem);
-    const trust: relay_tls.Trust = if (ctx.environ.get("GLOWCAP_RELAY_CA_FILE")) |path| copied: {
-        if (path.len == 0) {
-            ctx.logErr("GLOWCAP_RELAY_CA_FILE names no file", .{});
-            return error.RelayTrustReadFailed;
-        }
-        trust_pem = std.Io.Dir.cwd().readFileAlloc(
-            ctx.io,
-            path,
-            ctx.gpa,
-            .limited(relay_tls.max_trust_bytes),
-        ) catch |err| {
-            ctx.logErr("cannot read relay CA file {s}: {s}", .{ path, @errorName(err) });
-            return error.RelayTrustReadFailed;
-        };
-        break :copied .{ .copied_pem = trust_pem.? };
-    } else .system;
-    switch (relay_tls.initTlsOwner(ctx.io, ctx.gpa, trust)) {
+    switch (relay_tls.initTlsOwner(ctx.io, ctx.gpa, trust.tls())) {
         .ready => |ready| provider.* = .{ .relay_url = relay_url, .register_url = register_url, .tls = ready.owner },
         .failed => |failure| {
             const chain = failure.chain();
@@ -87,7 +123,9 @@ pub fn init(
 }
 
 /// Refuse relay URLs that cannot be served, saying which one is at fault.
-/// It reads only its arguments, so a caller checks before any effect.
+/// `relay_source` names where `relay_url` came from (a flag or
+/// `GLOWCAP_RENDEZVOUS`) so a refusal says what to change. It reads only its
+/// arguments, so a caller checks before any effect.
 pub fn checkUrls(ctx: *Ctx, relay_url: []const u8, relay_source: []const u8, register_url: ?[]const u8) error{InvalidRendezvousUrl}!void {
     glowcap.net.relay.validateConfigurationUrls(relay_url, register_url orelse "") catch {
         refuseUrls(ctx, relay_url, relay_source, register_url);

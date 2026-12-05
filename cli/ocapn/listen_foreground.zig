@@ -31,20 +31,27 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     if (publish_name) |name| {
         if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
     }
-    const choice = listen_target.choose(
+    var choice = listen_target.choose(
         ctx,
         parsed.flagString("bind"),
         parsed.flagString("rendezvous"),
         parsed.flagString("rendezvous-relay"),
-    ) catch return exit_codes.usage;
+    ) catch |err| switch (err) {
+        error.Usage => return exit_codes.usage,
+        error.OutOfMemory => return err,
+    };
+    defer choice.deinit(ctx.gpa);
     const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
     var relay: ?relay_runtime.Provider = null;
-    const target = listen_target.build(ctx, choice, &relay) catch |err| switch (err) {
+    const target = listen_target.build(ctx, &choice, &relay) catch |err| switch (err) {
         error.Usage => return exit_codes.usage,
         error.OutOfMemory => return err,
         else => return exit_codes.dial,
     };
+    // The TLS runtime holds its own copy of the trust, so the read bytes go
+    // now rather than at the end of a listen that may run for days.
+    choice.deinit(ctx.gpa);
 
     var server = driver.listen(
         ctx.gpa,
