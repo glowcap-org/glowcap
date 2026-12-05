@@ -40,10 +40,14 @@ pub const Provider = struct {
 };
 pub const FailureChain = glowcap.foundation.FailureChain;
 
+/// `relay_source` names where `relay_url` came from (a flag or
+/// `GLOWCAP_RENDEZVOUS`) so a refusal says what to change. `register_url`
+/// always comes from `--rendezvous`.
 pub fn init(
     ctx: *Ctx,
     provider: *Provider,
     relay_url: []const u8,
+    relay_source: []const u8,
     register_url: ?[]const u8,
 ) !void {
     var trust_pem: ?[]u8 = null;
@@ -64,8 +68,10 @@ pub fn init(
         };
         break :copied .{ .copied_pem = trust_pem.? };
     } else .system;
-    glowcap.net.relay.validateConfigurationUrls(relay_url, register_url orelse "") catch
+    glowcap.net.relay.validateConfigurationUrls(relay_url, register_url orelse "") catch {
+        refuseUrls(ctx, relay_url, relay_source, register_url);
         return error.InvalidRendezvousUrl;
+    };
     switch (relay_tls.initTlsOwner(ctx.io, ctx.gpa, trust)) {
         .ready => |ready| provider.* = .{ .relay_url = relay_url, .register_url = register_url, .tls = ready.owner },
         .failed => |failure| {
@@ -81,6 +87,21 @@ pub fn init(
             };
         },
     }
+}
+
+/// Name which relay URL is at fault, and how, for a refused configuration.
+fn refuseUrls(ctx: *Ctx, relay_url: []const u8, relay_source: []const u8, register_url: ?[]const u8) void {
+    const RelayUrl = glowcap.net.relay.RelayUrl;
+    _ = RelayUrl.parse(relay_url) catch {
+        ctx.logErr("{s} is not a ws:// or wss:// relay URL: {s}. Set it to the relay's ws:// or wss:// address", .{ relay_source, relay_url });
+        return;
+    };
+    const register = register_url orelse "";
+    _ = RelayUrl.parse(register) catch {
+        ctx.logErr("--rendezvous is not a ws:// or wss:// relay URL: {s}. Set it to the relay's ws:// or wss:// registration address", .{register});
+        return;
+    };
+    ctx.logErr("--rendezvous {s} and {s} {s} name different relays. Give both the same relay's host and port", .{ register, relay_source, relay_url });
 }
 
 /// Join the provider's retryable owner barrier. A returned failure means the

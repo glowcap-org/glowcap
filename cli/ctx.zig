@@ -25,6 +25,19 @@ pub const Sink = union(enum) {
     buffer: *std.ArrayList(u8),
 };
 
+/// What the identity steps return. Every refusal but allocation and
+/// cancellation has already been said, with its next action, by `Ctx`.
+pub const IdentityError = error{ Busy, IdentityRefused, OutOfMemory, Canceled };
+
+/// The exit for an identity refusal (`glowcap help` lists the codes).
+pub fn identityExit(err: IdentityError) u8 {
+    return switch (err) {
+        error.Busy => exit_codes.busy,
+        error.IdentityRefused => exit_codes.identity,
+        error.OutOfMemory, error.Canceled => exit_codes.internal,
+    };
+}
+
 pub const Ctx = struct {
     io: Io,
     gpa: std.mem.Allocator,
@@ -70,29 +83,72 @@ pub const Ctx = struct {
         return if (self.front == .mcp) .mcp_local else .product;
     }
 
-    pub fn resolveIdentityPath(self: *Ctx) !void {
-        self.identity_path = try xdg.defaultIdentityPath(&self.identity_path_buf, self.environ, self.statePosture());
+    /// The identity path from `--identity`, `GLOWCAP_IDENTITY`, or the state
+    /// directory. Idempotent.
+    pub fn resolveIdentityPath(self: *Ctx) IdentityError!void {
+        if (self.identity_path.len > 0) return;
+        self.identity_path = xdg.defaultIdentityPath(&self.identity_path_buf, self.environ, self.statePosture()) catch |err| {
+            self.logErr("cannot form the identity path from GLOWCAP_STATE, GLOWCAP_IDENTITY, or HOME: {s}. Set GLOWCAP_STATE to a shorter path", .{@errorName(err)});
+            return error.IdentityRefused;
+        };
     }
 
     /// Acquire the product identity/state lock once (non-blocking). Idempotent.
-    pub fn ensureStateLock(self: *Ctx) !void {
+    pub fn ensureStateLock(self: *Ctx) IdentityError!void {
         if (self.state_guard != null) return;
-        if (self.identity_path.len == 0) try self.resolveIdentityPath();
-        self.state_guard = try state_lock.tryAcquireForIdentity(self.io, self.identity_path);
+        try self.resolveIdentityPath();
+        self.state_guard = state_lock.tryAcquireForIdentity(self.io, self.identity_path) catch |err| {
+            var buf: [512]u8 = undefined;
+            return self.refuseIdentity(err, state_lock.describeLockFailure(&buf, err, self.identity_path));
+        };
     }
 
-    pub fn ensureSecret(self: *Ctx) !crypto.SecretKey {
+    /// The process identity under the state lock, minted on first use.
+    pub fn ensureSecret(self: *Ctx) IdentityError!crypto.SecretKey {
         if (self.secret) |s| return s;
         try self.ensureStateLock();
-        if (self.identity_path.len == 0) try self.resolveIdentityPath();
-        const s = try identity_mod.loadOrMint(self.io, self.identity_path);
+        const s = identity_mod.loadOrMint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
+        self.secret = s;
+        return s;
+    }
+
+    /// A new identity under the state lock. An existing one is refused.
+    pub fn mintSecret(self: *Ctx) IdentityError!crypto.SecretKey {
+        try self.ensureStateLock();
+        const s = identity_mod.mint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
+        self.secret = s;
+        return s;
+    }
+
+    /// The existing identity under the state lock. None is refused.
+    pub fn loadSecret(self: *Ctx) IdentityError!crypto.SecretKey {
+        if (self.secret) |s| return s;
+        try self.ensureStateLock();
+        const s = identity_mod.load(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
         self.secret = s;
         return s;
     }
 
     /// Host identity from the product identity file, shared by dial and listen.
-    pub fn identity(self: *Ctx) !glowcap.driver.Identity {
+    pub fn identity(self: *Ctx) IdentityError!glowcap.driver.Identity {
         return .{ .keyed = try self.ensureSecret() };
+    }
+
+    fn refuseSecret(self: *Ctx, err: anyerror) IdentityError {
+        var buf: [512]u8 = undefined;
+        return self.refuseIdentity(err, identity_mod.describeFailure(&buf, err, self.identity_path));
+    }
+
+    /// Say `message` once and narrow `err` to what a verb needs to choose its
+    /// exit: a held lock, or any other refusal already explained.
+    fn refuseIdentity(self: *Ctx, err: anyerror, message: []const u8) IdentityError {
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Canceled => return error.Canceled,
+            else => {},
+        }
+        self.logErr("{s}", .{message});
+        return if (err == error.Busy) error.Busy else error.IdentityRefused;
     }
 
     pub fn writeResult(self: *Ctx, bytes: []const u8) !void {

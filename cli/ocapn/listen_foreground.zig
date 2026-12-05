@@ -5,7 +5,8 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const Ctx = @import("../ctx.zig").Ctx;
+const ctx_mod = @import("../ctx.zig");
+const Ctx = ctx_mod.Ctx;
 const argv = @import("../argv.zig");
 const exit_codes = @import("../exit_codes.zig");
 const signals = @import("../operability/signals.zig");
@@ -26,7 +27,7 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     const bind = parsed.flagString("bind") orelse "127.0.0.1:0";
     const publish_name = parsed.flagString("publish");
     const once = parsed.flagBool("once");
-    const accept_id = try ctx.identity();
+    const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
     var relay: ?relay_runtime.Provider = null;
     const target = listen_target.select(

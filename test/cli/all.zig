@@ -7,6 +7,7 @@ comptime {
     _ = @import("captp_cases.zig");
     _ = @import("listen_failure_cases.zig");
     _ = @import("identity_cases.zig");
+    _ = @import("refusal_cases.zig");
     _ = @import("cmd_cases.zig");
     _ = @import("ergonomics_cases.zig");
     _ = @import("repl_cases.zig");

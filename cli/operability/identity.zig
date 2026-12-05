@@ -1,7 +1,6 @@
 //! Host identity seed files for the glowcap CLI.
 const std = @import("std");
 const glowcap = @import("glowcap");
-const exit_codes = @import("../exit_codes.zig");
 const log = @import("log.zig");
 const path_io = @import("path_io.zig");
 
@@ -23,10 +22,7 @@ pub fn mint(io: Io, path: []const u8) !crypto.SecretKey {
 
 pub fn load(io: Io, path: []const u8) !crypto.SecretKey {
     const file = Io.Dir.cwd().openFile(io, path, .{}) catch |e| switch (e) {
-        error.FileNotFound => {
-            log.err(io, "identity file not found: {s} (run `glowcap init`)", .{path});
-            return error.IdentityMissing;
-        },
+        error.FileNotFound => return error.IdentityMissing,
         else => return e,
     };
     defer file.close(io);
@@ -35,11 +31,7 @@ pub fn load(io: Io, path: []const u8) !crypto.SecretKey {
     var seed: [seed_bytes]u8 = undefined;
     defer std.crypto.secureZero(u8, &seed);
     const got = if (stat.size == seed_bytes) try file.readPositionalAll(io, &seed, 0) else 0;
-    if (got != seed_bytes) {
-        // A partial seed cannot be repaired, so a new identity is the remedy.
-        log.err(io, "identity file {s} is {d} bytes, not {d}. Remove it and run `glowcap init` to make a new identity", .{ path, stat.size, seed_bytes });
-        return error.IdentityCorrupt;
-    }
+    if (got != seed_bytes) return error.IdentityCorrupt;
     return crypto.SecretKey.fromSeed(seed);
 }
 
@@ -47,10 +39,7 @@ pub fn load(io: Io, path: []const u8) !crypto.SecretKey {
 /// saying so once. A seed that cannot be restricted is refused.
 fn keepPrivate(io: Io, file: Io.File, stat: Io.File.Stat, path: []const u8) !void {
     if (stat.permissions.toMode() & 0o077 == 0) return;
-    file.setPermissions(io, path_io.private_file) catch |err| {
-        log.err(io, "identity file {s} is readable or writable by others and could not be restricted ({s}). Run `chmod 600 {s}`", .{ path, @errorName(err), path });
-        return error.IdentityExposed;
-    };
+    file.setPermissions(io, path_io.private_file) catch return error.IdentityExposed;
     log.info(io, "identity file {s} was readable or writable by others; restricted it to its owner", .{path});
 }
 
@@ -64,24 +53,18 @@ pub fn loadOrMint(io: Io, path: []const u8) !crypto.SecretKey {
     };
 }
 
-pub fn mapLoadError(err: anyerror) u8 {
+/// Say what a refused load or mint means and the one thing that clears it.
+/// The state owner (`Ctx`) is the only caller, so each refusal is said once.
+pub fn describeFailure(buf: []u8, err: anyerror, path: []const u8) []const u8 {
     return switch (err) {
-        error.IdentityMissing, error.IdentityCorrupt, error.IdentityExposed, error.EntropyFailed => exit_codes.identity,
-        else => exit_codes.internal,
+        error.IdentityMissing => log.renderBounded(buf, "no identity at {s}. Run `glowcap init` to make one", .{path}),
+        // A partial seed cannot be repaired, so a new identity is the remedy.
+        error.IdentityCorrupt => log.renderBounded(buf, "identity file {s} is not a {d}-byte seed. Remove it and run `glowcap init` to make a new identity", .{ path, seed_bytes }),
+        error.IdentityExposed => log.renderBounded(buf, "identity file {s} is readable or writable by others and could not be restricted to you. Run `chmod 600 {s}`", .{ path, path }),
+        error.PathAlreadyExists => log.renderBounded(buf, "identity already exists at {s}. Use it, or set GLOWCAP_STATE to another directory for a new one", .{path}),
+        error.EntropyFailed => log.renderBounded(buf, "the system gave no random bytes for a new identity at {s}. Try again", .{path}),
+        // Usually a state directory nobody can write. Saying so keeps the
+        // reader from looking at the network for a permissions problem.
+        else => log.renderBounded(buf, "cannot load or create the identity at {s}: {s}. Make its directory writable by you, or set GLOWCAP_STATE to a directory you own", .{ path, @errorName(err) }),
     };
-}
-
-/// Refuse a failed load-or-mint, saying which file and why.
-///
-/// The missing and corrupt cases have already printed something useful by the
-/// time they get here. Everything else is a filesystem refusal, usually a state
-/// directory nobody can write. A bare code with no message, or the dial mapper's
-/// report of it as a *dial* failure, would send the reader looking at the
-/// network for a permissions problem.
-pub fn refuseSecret(io: Io, err: anyerror, path: []const u8) u8 {
-    switch (err) {
-        error.IdentityMissing, error.IdentityCorrupt, error.IdentityExposed, error.EntropyFailed => {},
-        else => log.err(io, "cannot load or create the identity at {s}: {s}", .{ path, @errorName(err) }),
-    }
-    return mapLoadError(err);
 }

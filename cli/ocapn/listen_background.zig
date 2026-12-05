@@ -179,7 +179,7 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         }
     }
 
-    const accept_id = try ctx.identity();
+    const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
     // The handle is allocated before the server because it owns the relay
     // TLS runtime the server's relay backend leases.

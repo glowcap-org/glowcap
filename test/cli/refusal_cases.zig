@@ -1,0 +1,140 @@
+//! What `probe` and `listen` say when the state lock, the identity, or the
+//! relay configuration refuses before any network work: one owner reports
+//! the cause and one next action, and the verb exits with the documented code.
+const std = @import("std");
+const Runtime = @import("runtime_fixture.zig").Runtime;
+const cli = @import("cli");
+const Scratch = @import("state_fixture.zig").Scratch;
+
+const Ctx = cli.ctx.Ctx;
+const Io = std.Io;
+
+const tcp_locator = "ocapn://127.0.0.1%3A1.tcp";
+
+const Verb = enum { probe, listen_argv, listen_mcp };
+const verbs = [_]Verb{ .probe, .listen_argv, .listen_mcp };
+
+/// `identity_path` borrows the context's own buffer, so it is set in place.
+fn initCtx(c: *Ctx, runtime: *Runtime, gpa: std.mem.Allocator, id_path: []const u8) void {
+    c.* = .{ .io = runtime.io(), .gpa = gpa, .environ = &runtime.environ, .json = .json };
+    @memcpy(c.identity_path_buf[0..id_path.len], id_path);
+    c.identity_path = c.identity_path_buf[0..id_path.len];
+}
+
+/// Run `verb` with `flags` on a fresh context and return its exit code and
+/// what it said on stderr.
+fn run(
+    runtime: *Runtime,
+    gpa: std.mem.Allocator,
+    id_path: []const u8,
+    verb: Verb,
+    flags: []const [2][]const u8,
+) !u8 {
+    var capture: std.ArrayList(u8) = .empty;
+    defer capture.deinit(gpa);
+    var c: Ctx = undefined;
+    initCtx(&c, runtime, gpa, id_path);
+    defer c.deinit();
+    var parsed = cli.cmd_types.Parsed{ .gpa = gpa };
+    defer parsed.deinit();
+    for (flags) |flag| try parsed.setString(flag[0], flag[1]);
+    cli.log.test_capture.reset();
+    switch (verb) {
+        .probe => {
+            parsed.positionals = &.{tcp_locator};
+            return cli.ocapn.cmdProbe(&c, &parsed);
+        },
+        .listen_argv => return cli.ocapn.cmdListen(&c, &parsed),
+        .listen_mcp => {
+            c.front = .mcp;
+            c.sink = .{ .buffer = &capture };
+            const code = try cli.ocapn.cmdListen(&c, &parsed);
+            try std.testing.expect(c.background_listener == null);
+            return code;
+        },
+    }
+}
+
+fn expectExit(expected: u8, code: u8) !void {
+    if (code == expected) return;
+    std.debug.print("exit {d}, want {d}, said:\n{s}\n", .{ code, expected, cli.log.test_capture.captured() });
+    return error.TestUnexpectedExit;
+}
+
+fn expectSaid(needles: []const []const u8) !void {
+    const said = cli.log.test_capture.captured();
+    for (needles) |needle| {
+        if (std.mem.find(u8, said, needle) == null) {
+            std.debug.print("missing \"{s}\" in:\n{s}\n", .{ needle, said });
+            return error.TestExpectedMessage;
+        }
+    }
+}
+
+test "a held state lock names itself and exits busy on probe and listen" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    var scratch: Scratch = .{ .io = io };
+    try scratch.init(io, "refuse-busy");
+    defer scratch.deinit();
+    var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const id_path = try scratch.join(&id_buf, "identity");
+
+    var held = try cli.state_lock.tryAcquireForIdentity(io, id_path);
+    defer held.deinit();
+    for (verbs) |verb| {
+        try expectExit(cli.exit_codes.busy, try run(&runtime, gpa, id_path, verb, &.{}));
+        try expectSaid(&.{ "locked by another glowcap process", "GLOWCAP_STATE" });
+    }
+}
+
+test "an unwritable state directory names its path and exits identity on probe and listen" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    var scratch: Scratch = .{ .io = io };
+    try scratch.init(io, "refuse-unwritable");
+    defer scratch.deinit();
+    var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const id_path = try scratch.join(&id_buf, "sub/identity");
+    if (!scratch.chmod(0o500)) return error.SkipZigTest;
+
+    for (verbs) |verb| {
+        try expectExit(cli.exit_codes.identity, try run(&runtime, gpa, id_path, verb, &.{}));
+        try expectSaid(&.{ id_path, "AccessDenied", "GLOWCAP_STATE" });
+    }
+}
+
+test "a bad relay configuration names its source and fault and exits usage on probe and listen" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    var scratch: Scratch = .{ .io = io };
+    try scratch.init(io, "refuse-relay");
+    defer scratch.deinit();
+    var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const id_path = try scratch.join(&id_buf, "identity");
+
+    try runtime.environ.put("GLOWCAP_RENDEZVOUS", "http://relay.example/relay");
+    try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, .probe, &.{}));
+    try expectSaid(&.{ "GLOWCAP_RENDEZVOUS", "http://relay.example/relay", "ws:// or wss://" });
+    _ = runtime.environ.swapRemove("GLOWCAP_RENDEZVOUS");
+
+    // Registration and dialing must reach one relay: different hosts parse
+    // but cannot be served.
+    const split: []const [2][]const u8 = &.{
+        .{ "rendezvous", "ws://127.0.0.1:1/register" },
+        .{ "rendezvous-relay", "ws://127.0.0.2:1/relay" },
+    };
+    for ([_]Verb{ .listen_argv, .listen_mcp }) |verb| {
+        try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, verb, split));
+        try expectSaid(&.{ "--rendezvous", "--rendezvous-relay", "same relay" });
+    }
+}

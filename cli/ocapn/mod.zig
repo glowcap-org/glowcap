@@ -1,7 +1,8 @@
 //! Progressive CapTP surface for the glowcap CLI (everyday tier).
 const std = @import("std");
 const glowcap = @import("glowcap");
-const Ctx = @import("../ctx.zig").Ctx;
+const ctx_mod = @import("../ctx.zig");
+const Ctx = ctx_mod.Ctx;
 const argv = @import("../argv.zig");
 const exit_codes = @import("../exit_codes.zig");
 const Parsed = @import("../cmd/types.zig").Parsed;
@@ -20,8 +21,8 @@ pub const builtin_names = @import("builtins.zig").names;
 
 pub fn mapDialErr(err: anyerror) u8 {
     return switch (err) {
-        error.IdentityMissing, error.IdentityCorrupt, error.IdentityExposed => exit_codes.identity,
-        error.Usage => exit_codes.usage,
+        error.IdentityRefused => exit_codes.identity,
+        error.Usage, error.InvalidRendezvousUrl => exit_codes.usage,
         error.HandshakeTimedOut, error.WaitTimedOut, error.CloseTimedOut => exit_codes.timeout,
         error.Busy => exit_codes.busy,
         error.CleanupPending => exit_codes.busy,
@@ -84,7 +85,7 @@ pub fn dialUriWithOpts(ctx: *Ctx, uri: []const u8, opts: driver.SessionOptions) 
     if (ctx.environ.get("GLOWCAP_RENDEZVOUS")) |url| {
         if (ctx.rendezvous_provider == null) {
             ctx.rendezvous_provider = @as(relay_runtime.Provider, undefined);
-            relay_runtime.init(ctx, &ctx.rendezvous_provider.?, url, null) catch |err| {
+            relay_runtime.init(ctx, &ctx.rendezvous_provider.?, url, "GLOWCAP_RENDEZVOUS", null) catch |err| {
                 ctx.rendezvous_provider = null;
                 return err;
             };
@@ -466,8 +467,7 @@ pub fn cmdClose(ctx: *Ctx, parsed: *Parsed) !u8 {
 
 pub fn cmdInfo(ctx: *Ctx, parsed: *Parsed) !u8 {
     _ = parsed;
-    const secret = ctx.ensureSecret() catch |err|
-        return @import("../operability/identity.zig").refuseSecret(ctx.io, err, ctx.identity_path);
+    const secret = ctx.ensureSecret() catch |err| return ctx_mod.identityExit(err);
     const designator = secret.publicKey().toDesignator();
     const active_session = ctx.activeSession();
     const abort = if (active_session) |s| s.partnerAbort() else null;

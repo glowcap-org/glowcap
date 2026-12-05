@@ -3,32 +3,9 @@
 const std = @import("std");
 const Runtime = @import("runtime_fixture.zig").Runtime;
 const cli = @import("cli");
+const Scratch = @import("state_fixture.zig").Scratch;
 
 const Io = std.Io;
-
-/// A fresh directory under /tmp for one case, removed again by `deinit`.
-const Scratch = struct {
-    io: Io,
-    buf: [Io.Dir.max_path_bytes]u8 = undefined,
-    path: []const u8 = "",
-
-    fn init(self: *Scratch, io: Io, comptime name: []const u8) !void {
-        self.io = io;
-        self.path = try std.mem.print(&self.buf, "/tmp/glowcap-cli-" ++ name ++ "-{d}", .{std.os.linux.getpid()});
-        // tolerant: a missing directory, or a stale one a prior run left, is all that is lost, and each case starts from what remains.
-        Io.Dir.cwd().deleteTree(io, self.path) catch {};
-        try Io.Dir.cwd().createDirPath(io, self.path);
-    }
-
-    fn deinit(self: *Scratch) void {
-        // tolerant: a leftover directory in /tmp is all that is lost, and the next run clears it first.
-        Io.Dir.cwd().deleteTree(self.io, self.path) catch {};
-    }
-
-    fn join(self: *const Scratch, buf: []u8, leaf: []const u8) ![]const u8 {
-        return std.mem.print(buf, "{s}/{s}", .{ self.path, leaf });
-    }
-};
 
 fn modeOf(io: Io, path: []const u8) !std.posix.mode_t {
     const stat = try Io.Dir.cwd().statFile(io, path, .{});
@@ -121,9 +98,16 @@ test "an empty identity names its path and the way to make a new one" {
     const id_path = try scratch.join(&id_buf, "identity");
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = id_path, .data = "", .flags = .{ .permissions = .fromMode(0o600) } });
 
-    cli.log.test_capture.reset();
     try std.testing.expectError(error.IdentityCorrupt, cli.identity.load(io, id_path));
-    try std.testing.expectEqual(cli.exit_codes.identity, cli.identity.mapLoadError(error.IdentityCorrupt));
+    // The state owner says it, once, and the verb exits as an identity problem.
+    var c: cli.ctx.Ctx = .{ .io = io, .gpa = gpa, .environ = &runtime.environ };
+    defer c.deinit();
+    @memcpy(c.identity_path_buf[0..id_path.len], id_path);
+    c.identity_path = c.identity_path_buf[0..id_path.len];
+    cli.log.test_capture.reset();
+    const refused = c.loadSecret();
+    try std.testing.expectError(error.IdentityRefused, refused);
+    try std.testing.expectEqual(cli.exit_codes.identity, cli.ctx.identityExit(error.IdentityRefused));
     const said = cli.log.test_capture.captured();
     try std.testing.expect(std.mem.find(u8, said, id_path) != null);
     try std.testing.expect(std.mem.find(u8, said, "glowcap init") != null);

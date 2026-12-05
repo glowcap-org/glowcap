@@ -4,10 +4,10 @@ const std = @import("std");
 const types = @import("types.zig");
 const cmd = @import("mod.zig");
 const completion_mod = @import("completion.zig");
-const Ctx = @import("../ctx.zig").Ctx;
+const ctx_mod = @import("../ctx.zig");
+const Ctx = ctx_mod.Ctx;
 const exit_codes = @import("../exit_codes.zig");
 const argv = @import("../argv.zig");
-const identity_mod = @import("../operability/identity.zig");
 const log = @import("../operability/log.zig");
 const registry = @import("../registry.zig");
 const repl = @import("../repl/mod.zig");
@@ -60,20 +60,7 @@ const app_children = [_]Command{
 
 fn runInit(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
     _ = parsed;
-    if (ctx.identity_path.len == 0) try ctx.resolveIdentityPath();
-    ctx.ensureStateLock() catch |err| {
-        return @import("../operability/state_lock.zig").refuseLockFailure(ctx.io, err, ctx.identity_path);
-    };
-    const secret = identity_mod.mint(ctx.io, ctx.identity_path) catch |err| switch (err) {
-        error.PathAlreadyExists => {
-            log.err(ctx.io, "identity already exists at {s}", .{ctx.identity_path});
-            return exit_codes.identity;
-        },
-        else => {
-            log.err(ctx.io, "init failed: {s}", .{@errorName(err)});
-            return identity_mod.mapLoadError(err);
-        },
-    };
+    const secret = ctx.mintSecret() catch |err| return ctx_mod.identityExit(err);
     const designator = secret.publicKey().toDesignator();
     if (ctx.json == .json) {
         var out: std.ArrayList(u8) = .empty;
@@ -94,13 +81,7 @@ fn runInit(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
 
 fn runIdentity(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
     _ = parsed;
-    if (ctx.identity_path.len == 0) try ctx.resolveIdentityPath();
-    ctx.ensureStateLock() catch |err| {
-        return @import("../operability/state_lock.zig").refuseLockFailure(ctx.io, err, ctx.identity_path);
-    };
-    const secret = identity_mod.load(ctx.io, ctx.identity_path) catch |err| {
-        return identity_mod.mapLoadError(err);
-    };
+    const secret = ctx.loadSecret() catch |err| return ctx_mod.identityExit(err);
     const designator = secret.publicKey().toDesignator();
     if (ctx.json == .json) {
         var out: std.ArrayList(u8) = .empty;
