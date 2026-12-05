@@ -216,10 +216,8 @@ async fn hosted_feed(root: &Scratch) -> (Feed, crate::bot::rooms::files::Files, 
 		detail: rooms_application::live::Detail::Full,
 		controls: Controls::none(),
 	};
-	let hosted = files
-		.host(feed.inner.borrow().record.transcript(), &share)
-		.await
-		.unwrap();
+	let transcript = feed.inner.borrow().record.transcript().clone();
+	let hosted = files.host(&transcript, &share).await.unwrap();
 	assert!(feed.feeds(hosted.handle));
 	(feed, files, session)
 }
