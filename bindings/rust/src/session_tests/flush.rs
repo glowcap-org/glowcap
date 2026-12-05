@@ -563,10 +563,10 @@ async fn a_pipe_smaller_than_a_frame_carries_both_directions_at_once() {
 		.await;
 }
 
-/// `Host::enliven` calls `glowcap_host_enliven`, which refuses while the
-/// peer's explicit handshake is in flight and mints no vow for the refusal.
+/// `Host::enliven`, `enliven_for_version` and `fetch_at` call C verbs that
+/// refuse while the peer's explicit handshake is in flight and mint no vow.
 #[tokio::test]
-async fn host_enliven_refuses_with_would_block_while_the_peer_handshakes() {
+async fn host_verbs_refuse_with_would_block_while_the_peer_handshakes() {
 	LocalSet::new()
 		.run_until(async {
 			let host = Host::new_host();
@@ -579,12 +579,17 @@ async fn host_enliven_refuses_with_would_block_while_the_peer_handshakes() {
 			})
 			.await;
 			assert_eq!(host.shared().vow_row_count(), 0);
-			let refusal = host
-				.enliven("ocapn://127.0.0.1%3A1.tcp/s/Z3JlZXRlcg")
-				.await
-				.expect_err("a handshaking peer must refuse enliven");
-			assert_eq!(refusal.kind(), ErrorKind::WouldBlock, "{refusal}");
-			assert_eq!(host.shared().vow_row_count(), 0, "the refused enliven kept a vow");
+			let sturdyref = "ocapn://127.0.0.1%3A1.tcp/s/Z3JlZXRlcg";
+			let refusals = [
+				host.enliven(sturdyref).await,
+				host.enliven_for_version(sturdyref, crate::CaptpVersion::V1_0).await,
+				host.fetch_at(&locator, "greeter").await,
+			];
+			for refusal in refusals {
+				let refusal = refusal.expect_err("a handshaking peer must refuse the Host verb");
+				assert_eq!(refusal.kind(), ErrorKind::WouldBlock, "{refusal}");
+			}
+			assert_eq!(host.shared().vow_row_count(), 0, "a refused Host verb kept a vow");
 			drop(opening);
 			tokio::time::timeout(Duration::from_secs(1), host.close(crate::PendingWork::Cancel))
 				.await
