@@ -120,6 +120,7 @@ Releases before 0.1.7 are in the
 - A Pi turn whose run record passes 4 MiB, as one that read images can, ends normally with its answer. A tool's output that long ends its call with a note in place of the output.
 - A message to a Rooms bot conversation whose agent process is still closing, or starting again for a setting change, waits for that process and gets its answer, instead of "something went wrong on my side". A second setting change for a session starting again waits for the first.
 - A Rooms bot turn a reader stopped stays stopped when the bot restarts before its agent has ended, instead of running the agent again.
+- A Rooms bot's answer posts as soon as its agent ends, without waiting for the turn's transcript to catch up. The transcript's last steps follow the answer, and it closes complete and in order.
 
 ## [0.1.9] - 2026-11-27
 

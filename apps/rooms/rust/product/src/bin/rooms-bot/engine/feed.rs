@@ -6,8 +6,9 @@
 //!
 //! A turn never fails, waits, or answers late for its record. Every call is
 //! bounded, a failed call stops the feed once and the turn goes on, and no
-//! send is cancelled in flight: the pump is joined with the run, and a run
-//! that ends waits only for the call the pump has open.
+//! send is cancelled in flight: the pump is joined with the run, a run that
+//! ends waits only for the call the pump has open, and what is still queued
+//! goes with the close after the answer.
 //!
 //! A failed call is not tried again. The session may have applied it before
 //! it failed, and a change sent twice is a second change, so the host's copy
@@ -460,7 +461,8 @@ impl Feed {
 	}
 
 	async fn drain<R: Rooms>(&self, rooms: &R) {
-		loop {
+		// What is left when the run ends goes with the close, after the answer.
+		while !self.over.get() && self.feeding() {
 			match self.next() {
 				Some(change) => {
 					if let Err(error) = self.send(rooms, &change).await {
@@ -468,7 +470,6 @@ impl Feed {
 						return;
 					}
 				}
-				None if self.over.get() || !self.feeding() => return,
 				None => self.news.notified().await,
 			}
 		}
