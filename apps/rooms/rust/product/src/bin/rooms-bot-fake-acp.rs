@@ -201,8 +201,7 @@ impl Agent {
 					_ => error(&id, "no such value"),
 				}
 			}
-			Some("session/resume") if self.dir.join("refuse-resume").exists() => {
-				let refusal = std::fs::read_to_string(self.dir.join("refuse-resume")).unwrap_or_default();
+			Some("session/resume") if let Ok(refusal) = std::fs::read_to_string(self.dir.join("refuse-resume")) => {
 				match refusal.trim().parse::<i64>() {
 					Ok(code) => error_with(&id, code, "the adapter could not start its agent"),
 					Err(_) => error(&id, "no such session"),
