@@ -443,3 +443,44 @@ async fn a_second_close_sends_nothing() {
 	feed.close(&files).await;
 	assert_eq!(taken(&session), calls);
 }
+
+/// A subagent whose close succeeded gets no lost close when the turn's own
+/// close then fails: the turn alone is followed by one close as lost.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_closed_subagent_gets_no_lost_close_when_the_turns_close_fails() {
+	use crate::bot::harness::{Act, Tool};
+	let root = Scratch::create("bot-feed-close-subagent-closed");
+	let (feed, files, session) = hosted_feed(&root).await;
+	feed.step(Step::of(Act::Begin {
+		key: "a".into(),
+		tool: Tool::Agent {
+			name: Some("scout".into()),
+			summary: Some("Find the loop".into()),
+			task: "Find the retry loop.".into(),
+			steps_named: true,
+		},
+	}));
+	assert!(feed.flush(&files).await, "the subagent opened");
+	feed.step(Step::of(Act::End {
+		key: "a".into(),
+		failed: false,
+		result: "Found it.".into(),
+		cut: false,
+	}));
+	assert!(feed.flush(&files).await, "the subagent closed");
+	std::fs::write(session.join("change-faults"), "unreachable\n").unwrap();
+	feed.close(&files).await;
+	let closes = |object| -> Vec<String> {
+		taken(&session)
+			.into_iter()
+			.filter(|(call, base, text)| call == "change" && *base == object && text.starts_with(r#"{"progress""#))
+			.map(|(_, _, text)| text)
+			.collect()
+	};
+	assert_eq!(closes(2), [r#"{"progress":{"closed":"done"}}"#]);
+	assert_eq!(
+		closes(1),
+		[r#"{"progress":{"closed":"done"}}"#, r#"{"progress":{"closed":"lost"}}"#]
+	);
+}
