@@ -105,6 +105,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- The CLI's `greeter` and `echo` built-ins release each capability a call hands them. A listener no longer keeps every capability a partner sends them alive until the session ends.
 - `glowcap ocapn listen` refuses `--bind` with `--rendezvous`, and `--rendezvous-relay` without `--rendezvous`, instead of ignoring one of the flags.
 - `glowcap ocapn listen --publish` with a name it cannot publish now exits 2 before it binds, instead of printing a locator and failing when a partner connects.
 - When `glowcap ocapn` `call`, `tell`, `fetch`, `probe`, `dial`, or `listen` cannot take the state lock, read or create the identity, or use the relay URLs it was given, it now says why and what to do. It used to exit with no message or report a dial failure. A held lock still exits 7, an identity or state directory problem exits 3, and a bad `GLOWCAP_RENDEZVOUS`, `--rendezvous`, or `--rendezvous-relay` exits 2.

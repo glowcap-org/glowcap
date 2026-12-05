@@ -28,6 +28,9 @@ pub const demo_verbs = [_]DemoVerb{
 
 const Greeter = struct {
     pub fn handle(self: *Greeter, ht: *driver.HostTurn, selector: ?[]const u8, args: driver.Args) !driver.Value {
+        // The greeter keeps no argument, so it releases every capability it
+        // was handed, refused or answered.
+        defer ht.releaseArguments(args);
         const verb = selector orelse return error.NoSuchMethod;
         _ = self;
         if ((try args.len()) != 1) return error.BadInvocation;
@@ -95,10 +98,12 @@ fn formatSay(arena: std.mem.Allocator, msg: []const u8, figure: []const u8) ![]c
 
 const Echo = struct {
     pub fn handle(self: *Echo, ht: *driver.HostTurn, selector: ?[]const u8, args: driver.Args) !driver.Value {
+        // Returning an argument needs no observation of its own: the Host
+        // keeps the arguments alive until the reply is consumed.
+        defer ht.releaseArguments(args);
         const verb = selector orelse return error.NoSuchMethod;
         const arg_values = try args.values();
         _ = self;
-        _ = ht;
         if (!std.mem.eql(u8, verb, "echo")) return error.NoSuchMethod;
         if (arg_values.len != 1) return error.BadInvocation;
         return arg_values[0];
