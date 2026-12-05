@@ -174,6 +174,14 @@ else:
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
         self.assertEqual(sum(any("/actions/workflows/" in a for a in c) for c in self.api_calls), 2)
 
+    def test_a_window_that_could_not_close_is_refused_before_any_read(self):
+        for window in ("nan", "inf", "-1"):
+            with self.subTest(settle=window):
+                refused, _ = self.evidence([], settle=window)
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn("finite number of seconds", refused.stderr)
+                self.assertEqual(self.api_calls, [])
+
     def test_manual_recovery_requires_both_successful_gate_jobs(self):
         run = dict(
             RUN,

@@ -19,6 +19,7 @@ once.
 
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -57,12 +58,20 @@ def lookup(endpoint, key, kind, *fields):
     return 0, value
 
 
+def seconds(text):
+    """A window the loop can close: `nan` and `inf` would never reach zero."""
+    value = float(text)
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("must be a finite number of seconds, zero or more")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tip", action="store_true", help="also require COMMIT to be main's tip")
     parser.add_argument(
         "--settle",
-        type=float,
+        type=seconds,
         default=SETTLE_SECONDS,
         help=f"seconds to keep reading after the first answer lists no finished validating run (default {SETTLE_SECONDS})",
     )
