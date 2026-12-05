@@ -81,7 +81,7 @@ impl<P: Tasks> hosting::Handles for Handles<P> {
 	type Attached = Asking<P>;
 	type Inbox = Inbox<P>;
 	type Answer = Resolver;
-	/// The name a share's link is published under.
+	/// A share's durable publication.
 	type Link = Published;
 	type Reference = Ref;
 	/// The entropy a named share's link is published under.
@@ -590,8 +590,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 	}
 
 	/// Wait for the table's next expiry: a closed object to withdraw or a
-	/// call to refuse. A queued job may still change when that is, and an `Expire` may already wait
-	/// among them, so the owner arms only with nothing queued.
+	/// call to refuse. A queued job may still change when that is, and an
+	/// `Expire` may already wait among them, so the owner arms only with
+	/// nothing queued.
 	fn arm(&self) {
 		if !self.asked.borrow().is_empty() {
 			return;
