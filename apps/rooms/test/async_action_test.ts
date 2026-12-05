@@ -1,6 +1,7 @@
 // A control's asynchronous work runs once per press, reports its refusal, and
 // says nothing after the reader stops it or the control goes away. While it
 // runs, the control keeps the keyboard and refuses the press.
+import "./support/match_media.ts";
 import { assert, assertEquals } from "./assert.ts";
 import { deferred } from "./support/managed_viewer.ts";
 import { ActionRun } from "../web/ui/async_action.ts";
@@ -15,6 +16,8 @@ import { openRoomPolicy } from "../web/ui/room_policy.ts";
 import { Input } from "../web/ui/Input.tsx";
 import { Textarea } from "../web/ui/Textarea.tsx";
 import { Checkbox } from "../web/ui/Checkbox.tsx";
+import { EntryAct } from "../web/ui/EntryAct.tsx";
+import { homeChoiceFrom } from "../web/ui/settings/Settings.tsx";
 import { attributes, pressState } from "./support/markup.ts";
 
 function action(work: (signal: AbortSignal) => Promise<unknown>) {
@@ -300,4 +303,25 @@ Deno.test("a busy checkbox refuses its change and keeps the keyboard, and an idl
 	assertEquals(pressState(drawn(true, true), "mark"), "busy", "a busy checkbox given its form's flag is in flight");
 	assertEquals(pressState(drawn(false, true), "mark"), "disabled");
 	assertEquals(pressState(drawn(false, false), "mark"), "offered");
+});
+
+Deno.test("a pressed act in a well keeps the keyboard while its work runs, and another act's work bars it", () => {
+	const drawn = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			createElement(EntryAct, { name: "Server", id: "act", act: "Use", busy, disabled, onClick: () => {} }),
+		);
+	assertEquals(pressState(drawn(true, false), "act"), "busy");
+	assertEquals(pressState(drawn(true, true), "act"), "busy", "a busy act given another's flag is still in flight");
+	assertEquals(pressState(drawn(false, true), "act"), "disabled");
+	assertEquals(pressState(drawn(false, false), "act"), "offered");
+});
+
+Deno.test("home is chosen one press at a time, whichever control asks", () => {
+	assertEquals(homeChoiceFrom(null, "served"), "served");
+	assertEquals(homeChoiceFrom(null, "select"), "select");
+	for (const choosing of ["select", "served"] as const) {
+		for (const from of ["select", "served"] as const) {
+			assertEquals(homeChoiceFrom(choosing, from), null, `${from} waits while ${choosing} is choosing`);
+		}
+	}
 });

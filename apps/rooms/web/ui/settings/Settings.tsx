@@ -90,6 +90,15 @@ interface SettingsProps {
 	retain?: boolean;
 }
 
+/** Which press is choosing home: the select, or the server's own directory. */
+export type HomeChoosing = "select" | "served";
+
+/** What a home choice asked from `from` runs as, or null while `choosing` is
+ * in flight, so one choice runs at a time whichever control asks. */
+export function homeChoiceFrom(choosing: HomeChoosing | null, from: HomeChoosing): HomeChoosing | null {
+	return choosing == null ? from : null;
+}
+
 /** The radios, in the order they are drawn, the default first. */
 const DM_CHOICES: readonly { value: DmMode; label: string; said: string }[] = [
 	{ value: "fastest", label: settingsDmFastestLabel, said: settingsDmFastestSaid },
@@ -173,10 +182,11 @@ function SettingsDialog(
 	const served = roomLoc == null ? null : session.directoryId(roomLoc);
 	const servedHome = served !== null && served !== homeDirectory && dirs.has(served) ? served : null;
 	const [homeError, setHomeError] = useState("");
-	// Which press is choosing home: the select, or the server's own directory.
-	const [homeBusy, setHomeBusy] = useState<"select" | "served" | null>(null);
-	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: "select" | "served") => {
-		setHomeBusy(from);
+	const [homeBusy, setHomeBusy] = useState<HomeChoosing | null>(null);
+	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) => {
+		const choosing = homeChoiceFrom(homeBusy, from);
+		if (choosing == null) return;
+		setHomeBusy(choosing);
 		void session.chooseHomeDirectory(id).then((why) => {
 			setHomeError(why);
 			setHomeBusy(null);
@@ -337,7 +347,6 @@ function SettingsDialog(
 														disabled={homeBusy === "served" ||
 															(homeBusy == null && dirs.size === 0)}
 														onChange={(event) => {
-															if (homeBusy != null) return;
 															const chosen = event.target.value;
 															chooseHome(chosen === "" ? null : dirId(chosen), "select");
 														}}
@@ -368,6 +377,8 @@ function SettingsDialog(
 														variant={homeAway || homeDirectory === null
 															? "primary"
 															: "quiet"}
+														busy={homeBusy === "served"}
+														disabled={homeBusy === "select"}
 														onClick={() => chooseHome(servedHome, "served")}
 													/>
 												)}
