@@ -65,7 +65,7 @@ mod effects;
 mod job;
 use access::Found;
 pub(super) use access::PERMISSION;
-use job::{Asker, Job};
+use job::{Asker, Job, Taken};
 
 /// A share's durable publication: the name its link shows, and the reach
 /// its actor serves, which a later share by the same name takes over.
@@ -142,16 +142,17 @@ struct Inbox<P: Tasks> {
 	/// The waits for it to take its sends, as many as the table leaves one
 	/// follower unsettled. They end with the follow.
 	taking: Rc<deferred::Waits<P>>,
-	/// The wait for its connection to end, which lets the follow go. A
-	/// reader in this host has none. It ends with the follow.
-	ended: Option<Rc<P::Task>>,
+	/// The connection it was asked over, and the wait for that to end, which
+	/// lets the follow go. A reader in this host has neither. Both end with
+	/// the follow.
+	over: Option<(Session, Rc<P::Task>)>,
 }
 impl<P: Tasks> Clone for Inbox<P> {
 	fn clone(&self) -> Self {
 		Self {
 			to: self.to.clone(),
 			taking: self.taking.clone(),
-			ended: self.ended.clone(),
+			over: self.over.as_ref().map(|(over, ended)| (over.borrowed(), ended.clone())),
 		}
 	}
 }
@@ -386,15 +387,22 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				mut answer,
 			} => {
 				let followed = admit(&mut table, reach, out).and_then(|()| {
+					let same = |held: &Inbox<P>| match (&held.over, &from) {
+						(Some((over, _)), Some(from)) => over.same_connection(from),
+						_ => false,
+					};
 					let follower = || {
 						let to = inbox.clone();
 						let answer = None;
 						let left = move || Job::Unfollow { reach, inbox, answer };
-						let ended = from.map(|connection| Rc::new(self.ended(connection, left)));
+						let over = from.as_ref().map(|connection| {
+							let ended = self.ended(connection.borrowed(), left);
+							(connection.borrowed(), Rc::new(ended))
+						});
 						let taking = deferred::Waits::new(MAX_IN_FLIGHT.into());
-						Inbox { to, taking, ended }
+						Inbox { to, taking, over }
 					};
-					let (_, kind) = table.follow(reach, depth, follower, out)?;
+					let (_, kind) = table.follow(reach, depth, same, follower, out)?;
 					Ok(Argument::String(kind.into()))
 				});
 				self.answer(&mut answer, followed);
@@ -420,10 +428,22 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			Job::Settled {
 				object,
 				follower,
-				delivered: true,
+				taken: Taken::Yes,
 			} => table.settled(object, follower, out),
-			// A reader that did not take a send cannot be told its follow ended.
-			Job::Settled { object, follower, .. } => drop(table.let_go(object, follower)),
+			// A reader that could not be reached cannot be told its follow ended.
+			Job::Settled {
+				object,
+				follower,
+				taken: Taken::Unreached,
+			} => drop(table.let_go(object, follower)),
+			Job::Settled {
+				object,
+				follower,
+				taken: Taken::Late,
+			} => {
+				let inbox = table.let_go(object, follower);
+				out.dropped.extend(inbox.map(|inbox| (inbox, Refusal::Slow)));
+			}
 			Job::Gone { desk } => {
 				if let Some((process, _)) = table.which(|held| held.desk.id == desk) {
 					table.gone(process, self.platform.monotonic_millis(), out);

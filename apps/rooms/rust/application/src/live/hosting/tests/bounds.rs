@@ -172,7 +172,7 @@ fn a_session_and_each_share_admit_a_bounded_count_of_follows() {
 	let spare = reaches.split_off(MAX_FOLLOWS.div_ceil(MAX_SHARE_FOLLOWS))[0];
 	let mut out = Out::default();
 	let mut follow = |table: &mut Table, reach: Reach, inbox: u32| {
-		let followed = table.follow(reach, Depth::Brief, || inbox, &mut out);
+		let followed = table.follow(reach, Depth::Brief, |_| false, || inbox, &mut out);
 		followed.map(|_| ())
 	};
 	// One share holds a bounded count whoever follows through it, while
@@ -249,4 +249,20 @@ fn a_call_no_one_settles_is_refused_once_no_caller_waits() {
 	assert_eq!(ended(&out), (&[][..], &[][..], &[(7, Refusal::Unsettled)][..]));
 	assert_eq!(table.settle(process, called, Ok(b"")).err(), Some(Refusal::Call));
 	assert_eq!(table.next_expiry(), None);
+}
+
+#[test]
+fn one_connection_holds_a_bounded_part_of_a_share() {
+	let (mut table, _, object, operating) = hosted();
+	let reach = link(operating, object);
+	let mut out = Out::default();
+	let first = |held: &u32| *held / 10_000 == 1;
+	for i in 0..MAX_CONNECTION_FOLLOWS {
+		let inbox = 10_000 + u32::try_from(i).unwrap();
+		table.follow(reach, Depth::Brief, first, || inbox, &mut out).unwrap();
+	}
+	let again = table.follow(reach, Depth::Brief, first, || 19_999, &mut out);
+	assert_eq!(again.err(), Some(Refusal::Full), "one connection holds no more");
+	let second = |held: &u32| *held / 10_000 == 2;
+	assert!(table.follow(reach, Depth::Brief, second, || 20_000, &mut out).is_ok());
 }

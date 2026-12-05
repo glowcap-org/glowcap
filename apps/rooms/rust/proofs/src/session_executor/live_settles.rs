@@ -7,7 +7,7 @@ use super::{
 };
 use rooms_application::live::{
 	Controls, Depth, Detail, Share,
-	hosting::MAX_SHARE_FOLLOWS,
+	hosting::{MAX_CONNECTION_FOLLOWS, MAX_SHARE_FOLLOWS},
 	terminal::{Change, Size, Terminal},
 };
 use rooms_glowcap::client::workspace::Workspace;
@@ -36,22 +36,27 @@ pub(super) async fn run() {
 				};
 				let (_, name) = hosting.share(object, watched, None).await.unwrap();
 
-				// One reader follows as often as the share admits and holds
-				// every send it is given unanswered.
-				let crowd = Host::from_seed([146; 32]).unwrap();
-				let (came, met) = results::connect(&crowd, &host, &locator, gate::Gate::default()).await;
-				let link = crowd.enliven(&stage.link(&name)).await.unwrap();
+				// Readers follow as often as the share admits, each connection
+				// as often as it may, and hold every send they are given
+				// unanswered.
 				let held = Rc::new(RefCell::new(Vec::new()));
-				let (holding, deferring) = (held.clone(), crowd.clone());
-				let inbox = crowd
-					.spawn(move |_, _| {
-						let answer = deferring.defer_turn_if_answer().map_err(|error| error.to_string())?;
-						holding.borrow_mut().extend(answer);
-						Ok(Argument::Void)
-					})
-					.unwrap();
-				for _ in 0..MAX_SHARE_FOLLOWS {
-					follow(&crowd, &link, Depth::Brief, &inbox).await.unwrap();
+				let mut crowds = Vec::new();
+				for seed in (146..).take(MAX_SHARE_FOLLOWS / MAX_CONNECTION_FOLLOWS) {
+					let crowd = Host::from_seed([seed; 32]).unwrap();
+					let (came, met) = results::connect(&crowd, &host, &locator, gate::Gate::default()).await;
+					let link = crowd.enliven(&stage.link(&name)).await.unwrap();
+					let (holding, deferring) = (held.clone(), crowd.clone());
+					let inbox = crowd
+						.spawn(move |_, _| {
+							let answer = deferring.defer_turn_if_answer().map_err(|error| error.to_string())?;
+							holding.borrow_mut().extend(answer);
+							Ok(Argument::Void)
+						})
+						.unwrap();
+					for _ in 0..MAX_CONNECTION_FOLLOWS {
+						follow(&crowd, &link, Depth::Brief, &inbox).await.unwrap();
+					}
+					crowds.push((crowd, came, met, link, inbox));
 				}
 				until(|| held.borrow().len() == MAX_SHARE_FOLLOWS).await;
 				for _ in 0..16 {
@@ -66,7 +71,9 @@ pub(super) async fn run() {
 				}
 				// A verb the link does not know is refused before it is
 				// queued, and is answered after every settle on its connection.
-				assert!(crowd.send(&link, "unheard", &[]).await.is_err());
+				for (crowd, _, _, link, _) in &crowds {
+					assert!(crowd.send(link, "unheard", &[]).await.is_err());
+				}
 				for _ in 0..16 {
 					environment::yield_turn().await;
 				}
@@ -92,10 +99,13 @@ pub(super) async fn run() {
 					changed.await.unwrap();
 				}
 
-				drop((hosting, workspace, process, inbox, link, source, control));
-				came.close(PendingWork::Cancel).await.unwrap();
-				met.close(PendingWork::Cancel).await.unwrap();
-				crowd.close(PendingWork::Cancel).await.unwrap();
+				drop((hosting, workspace, process, source, control));
+				for (crowd, came, met, link, inbox) in crowds {
+					drop((link, inbox));
+					came.close(PendingWork::Cancel).await.unwrap();
+					met.close(PendingWork::Cancel).await.unwrap();
+					crowd.close(PendingWork::Cancel).await.unwrap();
+				}
 				stage.owner.close().await.unwrap();
 				stage.close().await;
 			})

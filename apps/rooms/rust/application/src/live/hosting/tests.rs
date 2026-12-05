@@ -91,7 +91,7 @@ fn linked(table: &Table, share: ShareId, object: ObjectId) -> Reach {
 /// and the first send, not yet delivered.
 fn follows(table: &mut Table, reach: Reach, inbox: u32) -> Result<(FollowerId, ObjectId, Outgoing), Refusal> {
 	let mut out = Out::default();
-	let (id, kind) = table.follow(reach, Depth::Whole, || inbox, &mut out)?;
+	let (id, kind) = table.follow(reach, Depth::Whole, |_| false, || inbox, &mut out)?;
 	let (object, first) = out.sends.pop().unwrap();
 	assert_eq!(table.kind(object), Some(kind));
 	assert!(out.is_empty());

@@ -15,6 +15,15 @@ use tokio::sync::oneshot;
 /// against none of them.
 pub(super) const MAX_ASKED: usize = 64;
 
+/// How a reader settled a send: it took it, it could not be reached, or
+/// its bound passed first.
+#[derive(Debug)]
+pub(super) enum Taken {
+	Yes,
+	Unreached,
+	Late,
+}
+
 /// Who queued a job from a turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Asker {
@@ -64,11 +73,11 @@ pub(super) enum Job {
 		inbox: Ref,
 		answer: Option<Resolver>,
 	},
-	/// A reader took a send, or could not be reached.
+	/// A reader took a send, could not be reached, or let its bound pass.
 	Settled {
 		object: ObjectId,
 		follower: FollowerId,
-		delivered: bool,
+		taken: Taken,
 	},
 	/// The connection of the process at this desk ended.
 	Gone {

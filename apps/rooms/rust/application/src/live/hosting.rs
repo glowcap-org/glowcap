@@ -77,6 +77,10 @@ pub const MAX_FOLLOWS: usize = 1024;
 /// however many connections. A session is full when as many shares as one
 /// object may have are each followed that far.
 pub const MAX_SHARE_FOLLOWS: usize = MAX_FOLLOWS / MAX_SHARES;
+/// The most follows one connection holds, as many as one session follows
+/// for all its views. A session that follows within its own bound never
+/// meets it.
+pub const MAX_CONNECTION_FOLLOWS: usize = crate::live::following::MAX_FOLLOWS;
 /// How deep objects open under one another, the first counted.
 pub const MAX_DEPTH: usize = 8;
 /// The most references one share keeps for one object. Reaching it forgets

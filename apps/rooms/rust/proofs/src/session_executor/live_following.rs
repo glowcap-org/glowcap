@@ -354,15 +354,21 @@ pub(super) async fn run() {
 				paused.leave().await;
 
 				// A host that answers and refuses is told apart from one that
-				// cannot be reached. The command has every follower it may have,
-				// so its host refuses the session's next follow of it.
+				// cannot be reached. The command's share has every follower it
+				// may have, over as many connections as that takes, so its host
+				// refuses the session's next follow of it.
+				let throng = Host::from_seed([154; 32]).unwrap();
+				let (gathered, joined) = results::connect(&throng, host, &hosting.locator, gate::Gate::default()).await;
+				let throng_link = throng.enliven(&command_link).await.unwrap();
 				let mut crowd = Vec::new();
-				while crowd.len() <= MAX_FOLLOWERS {
-					let (inbox, ..) = counting_inbox(&slow);
-					if ask(&slow, &slow_link, Depth::Whole, &inbox).await.is_err() {
-						break;
+				for (from, link) in [(&slow, &slow_link), (&throng, &throng_link)] {
+					while crowd.len() <= MAX_FOLLOWERS {
+						let (inbox, ..) = counting_inbox(from);
+						if ask(from, link, Depth::Whole, &inbox).await.is_err() {
+							break;
+						}
+						crowd.push(inbox);
 					}
-					crowd.push(inbox);
 				}
 				assert!(
 					crowd.len() < MAX_FOLLOWERS,
@@ -384,7 +390,10 @@ pub(super) async fn run() {
 					trouble.borrow()[1..],
 					["follow a live object", "reach a followed live object's host"]
 				);
-				drop(crowd);
+				drop((crowd, throng_link));
+				gathered.close(PendingWork::Cancel).await.unwrap();
+				joined.close(PendingWork::Cancel).await.unwrap();
+				throng.close(PendingWork::Cancel).await.unwrap();
 
 				// The connection a follow came over ends. The copy stays, and
 				// the view reads that its host cannot be reached. The command
