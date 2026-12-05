@@ -11,8 +11,10 @@ export const AGAIN_MOST_MS = 60_000;
  * Reads now, and again after each read settles. A success waits `AGAIN_MS`. A
  * failure is reported and doubles the wait up to `AGAIN_MOST_MS`, and the next
  * success returns it. `session-unread` is the answer when the route or
- * generation changed under the read, so it is neither reported nor waited out.
- * The returned function stops the loop.
+ * generation changed under the read, and also while the link is away past its
+ * recovery bound. Neither is reported or waited out here: the link's own
+ * status shows an outage, and the wait on `ready` bounds the rate. The
+ * returned function stops the loop.
  */
 export function pollDirectThread(
 	read: () => Promise<void>,
