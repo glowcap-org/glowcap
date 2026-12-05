@@ -4,7 +4,13 @@
 
 import type { ComponentPropsWithRef } from "react";
 import { classNames } from "./classes.ts";
+import { busyField } from "./presentation.ts";
 
-export function Textarea({ className, ...textarea }: ComponentPropsWithRef<"textarea">) {
-	return <textarea {...textarea} className={classNames("field", className)} />;
+type TextareaProps = ComponentPropsWithRef<"textarea"> & {
+	/** The field's form is in flight, as `Input` takes it (`busyField`). */
+	busy?: boolean;
+};
+
+export function Textarea({ className, busy = false, disabled, ...textarea }: TextareaProps) {
+	return <textarea {...textarea} {...busyField(busy, disabled)} className={classNames("field", className)} />;
 }

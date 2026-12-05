@@ -6,7 +6,15 @@
 
 import type { ComponentPropsWithRef } from "react";
 import { classNames } from "./classes.ts";
+import { busyField } from "./presentation.ts";
 
-export function Input({ className, ...input }: ComponentPropsWithRef<"input">) {
-	return <input {...input} className={classNames("field", className)} />;
+type InputProps = ComponentPropsWithRef<"input"> & {
+	/** The field's form is in flight: the field holds its text and keeps the
+	 * keyboard (`busyField`). Separate from `disabled`, which applies only while
+	 * the field is not busy. */
+	busy?: boolean;
+};
+
+export function Input({ className, busy = false, disabled, ...input }: InputProps) {
+	return <input {...input} {...busyField(busy, disabled)} className={classNames("field", className)} />;
 }

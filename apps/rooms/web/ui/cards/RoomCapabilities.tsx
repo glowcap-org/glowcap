@@ -221,8 +221,8 @@ export function RoomCapabilities(
 											placeholder={sturdyrefPlaceholder}
 											aria-describedby={wiring.describedBy}
 											aria-invalid={wiring.invalid}
-											readOnly={takingManager === "take"}
-											disabled={!available || (authorityWorking && takingManager !== "take")}
+											busy={takingManager === "take"}
+											disabled={!available || authorityWorking}
 										/>
 									)}
 								</Field>
@@ -490,8 +490,8 @@ export function RoomCapabilities(
 									placeholder={sturdyrefPlaceholder}
 									aria-describedby={wiring.describedBy}
 									aria-invalid={wiring.invalid}
-									readOnly={taking === "form"}
-									disabled={!available || (authorityWorking && taking !== "form")}
+									busy={taking === "form"}
+									disabled={!available || authorityWorking}
 								/>
 							)}
 						</Field>

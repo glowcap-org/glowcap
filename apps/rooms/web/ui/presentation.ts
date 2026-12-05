@@ -116,6 +116,46 @@ export function busyPress<E extends { preventDefault(): void }>(
 	return busy ? BUSY_PRESS : { disabled, onClick };
 }
 
+interface FieldProps {
+	disabled: boolean;
+	readOnly?: true;
+}
+const BUSY_FIELD: FieldProps = Object.freeze({ disabled: false, readOnly: true });
+const OPEN_FIELD: FieldProps = Object.freeze({ disabled: false });
+const BARRED_FIELD: FieldProps = Object.freeze({ disabled: true });
+
+/** The props of a text field whose form is `busy`, to spread last on the
+ * field. A field in flight is read-only and never disabled, so it keeps the
+ * keyboard and its text, and Enter in it reaches the form's busy submit, which
+ * refuses it. An idle field takes the caller's `disabled` and leaves its
+ * `readOnly` alone. Every answer is shared. */
+export function busyField(busy: boolean, disabled: boolean | undefined): FieldProps {
+	return busy ? BUSY_FIELD : disabled === true ? BARRED_FIELD : OPEN_FIELD;
+}
+
+interface ChangeProps<E> {
+	disabled: boolean | undefined;
+	"aria-disabled"?: true;
+	onChange: ((event: E) => void) | undefined;
+}
+const BUSY_CHANGE: ChangeProps<{ preventDefault(): void }> = Object.freeze({
+	disabled: false,
+	"aria-disabled": true,
+	onChange: (event: { preventDefault(): void }) => event.preventDefault(),
+});
+
+/** The change props of a mark whose form is `busy`, as `busyPress` gives a
+ * press. A busy mark keeps the keyboard, wears `aria-disabled`, and refuses the
+ * change, so the mark goes back. Enter in it reaches the form's busy submit.
+ * An idle mark gets the caller's `disabled` and its own `onChange`. */
+export function busyChange<E extends { preventDefault(): void }>(
+	busy: boolean,
+	disabled: boolean | undefined,
+	onChange: ((event: E) => void) | undefined,
+): ChangeProps<E> {
+	return busy ? BUSY_CHANGE : { disabled, onChange };
+}
+
 // A mounted, quiet live region announces a delayed wait once. It is outside
 // the busy control, whose accessible name continues to name its action.
 function controlText(node: ReactNode): string {

@@ -46,7 +46,8 @@ function LeafField(
 		value: string;
 		off: boolean;
 		/** The form's submit is in flight: the field keeps the keyboard and
-		 * holds its text, because Enter in it is the submit. */
+		 * holds its text, because Enter in it is the submit. `off` applies only
+		 * while it is not. */
 		held: boolean;
 		/** Draw only the control, its label carried by the row it sits in. For a
 		 * one-line form (a lease's channel beside its Join) a stacked label would
@@ -65,7 +66,7 @@ function LeafField(
 			type={secret ? "password" : "text"}
 			value={value}
 			placeholder={field.placeholder}
-			readOnly={held}
+			busy={held}
 			disabled={off}
 			{...identifierField}
 			aria-label={bare ? field.label : undefined}
@@ -196,7 +197,6 @@ export function BridgeFormView(
 
 	const primary = form.actions.find((action) => action.tone === "primary");
 	const submitting = working !== null && working === primary?.id;
-	const fieldOff = !connected || (working !== null && !submitting);
 	// The declaration decides whether an act runs now or opens its second step;
 	// the tone only picks the button, so Enter on a confirmed primary confirms.
 	const press = (action: BridgeAction) => {
@@ -209,6 +209,7 @@ export function BridgeFormView(
 				<Checkbox
 					id={`${idPrefix}-${field.id}`}
 					checked={toggles.has(field.id)}
+					busy={submitting}
 					disabled={off}
 					onChange={(event) => {
 						const on = event.target.checked;
@@ -228,7 +229,7 @@ export function BridgeFormView(
 					idPrefix={idPrefix}
 					field={leaf}
 					value={values[leaf.id] ?? ""}
-					off={fieldOff}
+					off={off}
 					held={submitting}
 					onChange={(value) => setValues((current) => ({ ...current, [leaf.id]: value }))}
 				/>
@@ -241,7 +242,7 @@ export function BridgeFormView(
 			idPrefix={idPrefix}
 			field={field}
 			value={values[field.id] ?? ""}
-			off={fieldOff}
+			off={off}
 			held={submitting}
 			bare={layout === "row"}
 			onChange={(value) => setValues((current) => ({ ...current, [field.id]: value }))}

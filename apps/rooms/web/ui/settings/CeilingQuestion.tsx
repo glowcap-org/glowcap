@@ -27,7 +27,7 @@ export function ceilingOf(
 	return chosen.filter((permission) => available.includes(permission));
 }
 
-export function CeilingQuestion({ label, noneSaid, answer, permissions, available, disabled, onChange }: {
+export function CeilingQuestion({ label, noneSaid, answer, permissions, available, busy = false, disabled, onChange }: {
 	label: string;
 	/** What "not allowed" withholds, in this question's terms. */
 	noneSaid: string;
@@ -36,6 +36,8 @@ export function CeilingQuestion({ label, noneSaid, answer, permissions, availabl
 	permissions: readonly RoomsPermission[];
 	/** The issuing control's limit for this power, or undefined when it has none to pass on. */
 	available: readonly RoomsPermission[] | undefined;
+	/** The form this question sends is in flight, as `PermissionFields` takes it. */
+	busy?: boolean;
 	disabled: boolean;
 	onChange(answer: CeilingAnswer): void;
 }) {
@@ -73,6 +75,7 @@ export function CeilingQuestion({ label, noneSaid, answer, permissions, availabl
 								<PermissionFields
 									value={answer.custom}
 									ceiling={available ?? []}
+									busy={busy}
 									disabled={closed}
 									onChange={(custom) => onChange({ ...answer, custom })}
 								/>

@@ -221,8 +221,8 @@ export function Written(
 			<Input
 				aria-label={liveAnswerField}
 				value={text}
-				readOnly={sending}
-				disabled={busy && !sending}
+				busy={sending}
+				disabled={busy}
 				onChange={(event) => setText(event.target.value)}
 			/>
 			<Button variant="quiet" type="submit" busy={sending} disabled={busy || text.trim() === ""}>

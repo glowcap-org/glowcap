@@ -12,7 +12,10 @@ import { IconButton } from "../web/ui/IconButton.tsx";
 import { StandingMenu } from "../web/ui/Standing.tsx";
 import { RoomAccessControl } from "../web/ui/cards/RoomAccess.tsx";
 import { openRoomPolicy } from "../web/ui/room_policy.ts";
-import { pressState } from "./support/markup.ts";
+import { Input } from "../web/ui/Input.tsx";
+import { Textarea } from "../web/ui/Textarea.tsx";
+import { Checkbox } from "../web/ui/Checkbox.tsx";
+import { attributes, pressState } from "./support/markup.ts";
 
 function action(work: (signal: AbortSignal) => Promise<unknown>) {
 	let changes = 0;
@@ -100,7 +103,14 @@ Deno.test("a synchronous throw is a refusal, not an escaped exception", async ()
 	assertEquals(run.why.includes("no held control"), true);
 });
 
-import { busyPress, PRESENTATION, PresentationRun, watchVisibility } from "../web/ui/presentation.ts";
+import {
+	busyChange,
+	busyField,
+	busyPress,
+	PRESENTATION,
+	PresentationRun,
+	watchVisibility,
+} from "../web/ui/presentation.ts";
 
 for (const delay of [PRESENTATION.busy, PRESENTATION.sending, PRESENTATION.connection]) {
 	Deno.test(`progress appears at ${delay}ms and retired timers cannot paint a later run`, () => {
@@ -248,4 +258,46 @@ Deno.test("a room's access change keeps the keyboard while it runs, though its c
 	assertEquals(pressState(drawn(true, true), "convcardRoomPolicy"), "busy", "the pressed change stays in reach");
 	assertEquals(pressState(drawn(false, true), "convcardRoomPolicy"), "disabled", "another act's work bars it");
 	assertEquals(pressState(drawn(false, false), "convcardRoomPolicy"), "offered");
+});
+
+Deno.test("a field whose form is in flight holds its text and keeps the keyboard, and an idle one takes its caller's bar", () => {
+	const busy = busyField(true, false);
+	assert(busy === busyField(true, true), "every busy field is one shared answer");
+	assertEquals([busy.readOnly, busy.disabled], [true, false]);
+	assertEquals(busyField(false, true), { disabled: true }, "an idle field keeps its caller's bar");
+	assertEquals(busyField(false, undefined), { disabled: false });
+	assert(!("readOnly" in busyField(false, false)), "an idle field leaves its caller's read-only alone");
+});
+
+Deno.test("a busy text field is read-only, never disabled, and says nothing new", () => {
+	const drawn = (element: ReturnType<typeof createElement>) => attributes(renderToStaticMarkup(element), "field");
+	for (
+		const [what, field] of [
+			["Input busy", drawn(createElement(Input, { id: "field", busy: true }))],
+			["Input busy disabled", drawn(createElement(Input, { id: "field", busy: true, disabled: true }))],
+			["Textarea busy", drawn(createElement(Textarea, { id: "field", busy: true }))],
+		] as const
+	) {
+		assert(field.has("readonly") && !field.has("disabled"), `${what} holds its text and keeps the keyboard`);
+		assert(!field.has("aria-busy") && !field.has("aria-disabled"), `${what} announces nothing it did not before`);
+	}
+	const barred = drawn(createElement(Input, { id: "field", disabled: true }));
+	assert(barred.has("disabled") && !barred.has("readonly"), "an idle disabled field stays disabled");
+	assert(drawn(createElement(Input, { id: "field", readOnly: true })).has("readonly"), "a caller's read-only stands");
+});
+
+Deno.test("a busy checkbox refuses its change and keeps the keyboard, and an idle one hands over the caller's own", () => {
+	let changed = 0;
+	let prevented = 0;
+	const onChange = () => changed++;
+	const busy = busyChange(true, false, onChange);
+	assert(busy === busyChange(true, true, undefined), "every busy change is one shared answer");
+	busy.onChange?.({ preventDefault: () => prevented++ });
+	assertEquals([changed, prevented], [0, 1], "a busy change does nothing, and the mark goes back");
+	assert(busyChange(false, false, onChange).onChange === onChange, "an idle change is the caller's own handler");
+	const drawn = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(createElement(Checkbox, { id: "mark", busy, disabled, onChange }));
+	assertEquals(pressState(drawn(true, true), "mark"), "busy", "a busy checkbox given its form's flag is in flight");
+	assertEquals(pressState(drawn(false, true), "mark"), "disabled");
+	assertEquals(pressState(drawn(false, false), "mark"), "offered");
 });

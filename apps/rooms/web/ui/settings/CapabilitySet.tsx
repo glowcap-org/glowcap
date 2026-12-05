@@ -92,7 +92,8 @@ export function CapabilitySetForm() {
 							className="capability-set-text"
 							rows={6}
 							value={text}
-							disabled={model.busy || !model.loaded}
+							busy={model.busy}
+							disabled={!model.loaded}
 							aria-labelledby="opsCapabilitySetLabel"
 							aria-invalid={model.errors.length > 0 || undefined}
 							onChange={(event) => {

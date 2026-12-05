@@ -81,9 +81,11 @@ export function permissionRefusal(values: readonly RoomsPermission[]): string {
 	return "";
 }
 
-export function PermissionFields({ value, ceiling, disabled = false, onChange }: {
+export function PermissionFields({ value, ceiling, busy = false, disabled = false, onChange }: {
 	value: readonly RoomsPermission[];
 	ceiling: readonly RoomsPermission[];
+	/** The form these fields send is in flight (`Checkbox`'s `busy`). */
+	busy?: boolean;
 	disabled?: boolean;
 	onChange(value: RoomsPermission[]): void;
 }) {
@@ -99,6 +101,7 @@ export function PermissionFields({ value, ceiling, disabled = false, onChange }:
 		<label className="check-row" key={permission}>
 			<Checkbox
 				checked={value.includes(permission)}
+				busy={busy}
 				disabled={disabled || (!ceiling.includes(permission) && !value.includes(permission))}
 				onChange={() => toggle(permission)}
 			/>

@@ -199,8 +199,8 @@ export function SessionIssueModal(
 											<Input
 												id={wiring.id}
 												value={shown.label}
-												readOnly={busy}
-												disabled={locked && !busy}
+												busy={busy}
+												disabled={locked}
 												placeholder={text.labelPlaceholder}
 												onChange={(event) => setLabel(event.currentTarget.value)}
 											/>
@@ -232,6 +232,7 @@ export function SessionIssueModal(
 							<PermissionFields
 								value={shown.permissions}
 								ceiling={source.state.powers.issueCeiling?.permissions ?? []}
+								busy={busy}
 								disabled={locked}
 								onChange={setPermissions}
 							/>
@@ -257,6 +258,7 @@ export function SessionIssueModal(
 												min={0}
 												max={65535}
 												value={shown.depth}
+												busy={busy}
 												disabled={locked}
 												aria-describedby="sessionDelegationDepthHint"
 												onChange={(event) => setDepth(event.currentTarget.valueAsNumber)}
@@ -273,6 +275,7 @@ export function SessionIssueModal(
 											answer={shown.ceilings.editCeiling}
 											permissions={shown.permissions}
 											available={editableUnder(source.state.powers)}
+											busy={busy}
 											disabled={locked}
 											onChange={(answer) => setCeilings({ ...ceilings, editCeiling: answer })}
 										/>
@@ -282,6 +285,7 @@ export function SessionIssueModal(
 											answer={shown.ceilings.issueCeiling}
 											permissions={shown.permissions}
 											available={source.state.powers.issueCeiling?.permissions}
+											busy={busy}
 											disabled={locked}
 											onChange={(answer) => setCeilings({ ...ceilings, issueCeiling: answer })}
 										/>

@@ -96,8 +96,8 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 								id={wiring.id}
 								value={label}
 								placeholder={control.id === OWN_CONTROL ? text.ownControl : text.labelPlaceholder}
-								readOnly={running === "label"}
-								disabled={!editable || (locked && running !== "label")}
+								busy={running === "label"}
+								disabled={!editable || locked}
 								onChange={(event) => setLabel(event.currentTarget.value)}
 							/>
 						)}

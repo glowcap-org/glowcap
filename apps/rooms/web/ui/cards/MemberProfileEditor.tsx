@@ -97,7 +97,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 							id={id}
 							value={about}
 							maxLength={MAX_PROFILE_ABOUT}
-							readOnly={saving}
+							busy={saving}
 							onChange={(event) => setAbout(event.currentTarget.value)}
 						/>
 					)}
