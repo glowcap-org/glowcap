@@ -42,6 +42,7 @@ import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { DrawingSchema, readTerminal } from "../../web/ui/live/terminal/drawing.ts";
+import { terminalRows } from "../../web/ui/live/terminal/TerminalOpened.tsx";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import type { Followed } from "../../web/ui/session/managed/following.ts";
@@ -120,7 +121,10 @@ Deno.test("an opened command shows its rows as its terminal draws them", () => {
 	ok(html.includes("test result: "), html);
 	// The command stands under its name, apart from what it printed.
 	ok(html.includes('<div class="live-detail"><span class="clamp">cargo test --workspace</span></div>'), html);
-	ok(html.includes('data-typing=""><span class="live-terminal-row">   Compiling rooms'), html);
+	ok(
+		html.includes('data-typing="" aria-relevant="additions"><span class="live-terminal-row">   Compiling rooms'),
+		html,
+	);
 	// Every row the screen drew, blank ones between included, and none past
 	// the last one that shows.
 	assertEquals(count(html, 'class="live-terminal-row"'), 10);
@@ -129,6 +133,17 @@ Deno.test("an opened command shows its rows as its terminal draws them", () => {
 	ok(html.includes('data-marks="dim">0.41s</span>'), html);
 	ok(!html.includes("\x1b"), "no escape sequence reaches the page");
 	ok(!html.includes(liveOutputGone), html);
+});
+
+Deno.test("a row keeps its key when the oldest rows are trimmed, so a repaint adds only the new row", () => {
+	const row = (text: string) => ({ runs: [{ text, ink: null, paper: null, marks: [] }], rest: null });
+	const keys = (texts: readonly string[], gone: number) =>
+		terminalRows(texts.map(row), gone).map((element) => element.key);
+	assertEquals(keys(["a", "b", "c"], 0), ["0", "1", "2"]);
+	// "a" is trimmed and "d" printed: "b" and "c" keep their keys.
+	assertEquals(keys(["b", "c", "d"], 1), ["1", "2", "3"]);
+	// A reader typing is told of rows added, not of rows that leave.
+	ok(opened(TERMINAL_RUNNING_WHOLE).includes('<pre class="live-terminal" data-typing="" aria-relevant="additions">'));
 });
 
 Deno.test("an opened command that printed nothing says whether it may yet", () => {

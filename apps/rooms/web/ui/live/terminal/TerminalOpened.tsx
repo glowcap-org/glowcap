@@ -75,6 +75,14 @@ function Row({ line }: { line: TerminalLine }) {
 	);
 }
 
+/** The rows a drawing holds, each keyed by its place among every row the
+ * command printed: `gone` rows before the first. Once the oldest rows are
+ * trimmed, a repaint keeps the node of every row still shown and adds only the
+ * new one, so a reader typing hears that row and not the rest again. */
+export function terminalRows(lines: readonly TerminalLine[], gone: number) {
+	return lines.map((line, at) => <Row key={gone + at} line={line} />);
+}
+
 /** What stands in for rows a drawing has none of. */
 function blank(printed: boolean, running: boolean): string {
 	if (printed) return liveOutputCleared;
@@ -148,8 +156,9 @@ export function TerminalBody({ value, call }: LiveDrawn<TerminalDrawing>) {
 	const [heard, setHeard] = useState(false);
 	const drawn = value.output === TERMINAL_WITHHELD_WORD ? null : value.output[TERMINAL_LINES_WORD];
 	const lines = drawn?.lines;
+	const first = drawn?.gone ?? 0;
 	// A call re-renders the body, and the rows stay as they were.
-	const rows = useMemo(() => lines?.map((line, at) => <Row key={at} line={line} />), [lines]);
+	const rows = useMemo(() => lines == null ? undefined : terminalRows(lines, first), [lines, first]);
 	if (drawn == null) return <p className="live-missing">{liveOutputWithheld}</p>;
 	const { gone, printed } = drawn;
 	const notes = [
@@ -164,6 +173,7 @@ export function TerminalBody({ value, call }: LiveDrawn<TerminalDrawing>) {
 					className="live-terminal"
 					data-typing={type == null ? undefined : ""}
 					aria-live={type != null && heard ? "polite" : undefined}
+					aria-relevant="additions"
 					onClick={type == null ? undefined : () => {
 						// A click types there, and a selection stays to be copied.
 						if (document.getSelection()?.isCollapsed === false) return;
