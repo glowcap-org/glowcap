@@ -45,28 +45,14 @@ pub fn addTargetRunner(run: *std.Build.Step.Run, runner: TargetRunner) void {
     execution.confineIrcToLoopback(run);
 }
 
-/// A crate's timed test executables and its doc tests.
-pub const TimedTests = struct {
-    /// `cargo test --tests` under the target runner.
-    run: *std.Build.Step.Run,
-    /// `cargo test --doc` under the build budget, after `run`.
-    docs: *std.Build.Step.Run,
-};
-
-/// Split a crate's `cargo test` into the two halves a deadline can time.
-/// `arguments` follow `cargo test` in both, and a test filter goes to each
-/// returned run. Rustdoc compiles each documentation test when it runs it, so
-/// the doc tests run under the build budget after the timed executables.
-pub fn addTimedTests(b: *std.Build, arguments: []const []const u8, runner: TargetRunner) TimedTests {
+/// A crate's `cargo test` under the target runner. Cargo hands the runner every
+/// executable it starts, doc tests included, so one run times them all. A test
+/// filter or other `cargo test` argument goes in `arguments`.
+pub fn addTimedTest(b: *std.Build, arguments: []const []const u8, runner: TargetRunner) *std.Build.Step.Run {
     const run = commands.addRootedSystemCommand(b, .child_bounded, &.{ "cargo", "test" });
     run.addArgs(arguments);
-    run.addArg("--tests");
     addTargetRunner(run, runner);
-    const docs = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test" });
-    docs.addArgs(arguments);
-    docs.addArg("--doc");
-    docs.step.dependOn(&run.step);
-    return .{ .run = run, .docs = docs };
+    return run;
 }
 
 const RustSidecar = struct {
@@ -141,10 +127,10 @@ pub fn linkRustSidecar(
 /// sibling of `check` like `iroh-sidecar-test` and `webrtc-sidecar-test`.
 /// `--locked` makes its committed lockfile authoritative.
 pub fn registerSidecarRuntime(b: *std.Build) void {
-    const tests = addTimedTests(b, &.{ "--locked", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml" }, .{ .deadline = 30, .quiet_success = true });
+    const tests = addTimedTest(b, &.{ "--locked", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml" }, .{ .deadline = 30, .quiet_success = true });
     const test_compile = commands.addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--locked", "--no-run", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml",
     });
-    tests.run.step.dependOn(&test_compile.step);
-    b.step("sidecar-runtime-test", "Run the Rust unit tests of the runtime plumbing both transport sidecars share: private-runtime calls from inside an ambient runtime and the task barrier (needs cargo)").dependOn(&tests.docs.step);
+    tests.step.dependOn(&test_compile.step);
+    b.step("sidecar-runtime-test", "Run the Rust unit tests of the runtime plumbing both transport sidecars share: private-runtime calls from inside an ambient runtime and the task barrier (needs cargo)").dependOn(&tests.step);
 }

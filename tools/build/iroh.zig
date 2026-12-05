@@ -174,13 +174,13 @@ pub fn registerSteps(ctx: StepsContext) StepsRegistration {
     // The sidecar's own Rust unit tests, chief among them the positive-fire proof
     // that a caller-set connect timeout trips fast against a bound-but-silent UDP
     // black hole. Needs cargo, so it is a sibling step like `iroh-sidecar-build`.
-    const iroh_sidecar_tests = cargo.addTimedTests(b, &.{ "--locked", "--release", "--manifest-path", "transports/iroh/Cargo.toml" }, .{ .deadline = 30, .quiet_success = true });
+    const iroh_sidecar_test = cargo.addTimedTest(b, &.{ "--locked", "--release", "--manifest-path", "transports/iroh/Cargo.toml" }, .{ .deadline = 30, .quiet_success = true });
     const iroh_sidecar_test_compile = addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--locked", "--no-run", "--release", "--manifest-path", "transports/iroh/Cargo.toml",
     });
-    iroh_sidecar_tests.run.step.dependOn(&iroh_sidecar_test_compile.step);
+    iroh_sidecar_test.step.dependOn(&iroh_sidecar_test_compile.step);
     const iroh_sidecar_test_step = b.step("iroh-sidecar-test", "Run the iroh sidecar Rust unit tests, including the connect-timeout positive-fire proof (needs cargo)");
-    iroh_sidecar_test_step.dependOn(&iroh_sidecar_tests.docs.step);
+    iroh_sidecar_test_step.dependOn(&iroh_sidecar_test.step);
 
     // The resident compiles as its own module over the same layer-module
     // instances, *outside* the `glowcap` root namespace: its externs resolve

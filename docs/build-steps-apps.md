@@ -49,7 +49,7 @@ zig build rooms-browser-metadata-check              # Verify browser metadata ag
 zig build rooms-browser-test                        # Prove production Rooms Wasm startup in Deno and Chromium
 zig build rooms-rust-test                           # Run portable Rooms application and Rust/Zig static linking contracts on the host (needs cargo); part of runtime-check
 zig build bench-rooms-admission                     # Measure admission cost and enforce zero steady policy allocations; part of rooms-rust-test
-zig build rooms-session-foreign-test                # Run maximum foreign session admission, capacity refusal and cold-source replacement traces (needs cargo); part of rooms-rust-test, runtime-check-build
+zig build rooms-session-foreign-test                # Run maximum foreign session admission, capacity refusal and cold-source replacement traces (needs cargo); part of rooms-rust-test
 zig build rooms-rust-lint                           # Lint the Rooms Rust workspace with clippy, warnings denied (needs cargo); part of runtime-check-build
 zig build rooms-rust-fmt-check                      # Check the Rooms Rust workspace's rustfmt formatting (needs cargo); part of bindings-fmt-check, rooms-rust-test, runtime-check-build
 zig build rooms-rust-browser-test                   # Run the shared Rooms Rust contracts in Deno and Chromium (needs the Wasm Rust target); part of check-external

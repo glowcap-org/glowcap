@@ -82,21 +82,19 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     const compile = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--no-run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam" });
     const standalone = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--no-run", "--manifest-path", "bindings/rust/Cargo.toml", "--no-default-features", "--features", "loam" });
     const lint = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "clippy", "--manifest-path", "bindings/rust/Cargo.toml", "--all-targets", "--features", "loam", "--", "-D", "warnings" });
-    const tests = cargo.addTimedTests(b, &.{ "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam" }, .{ .deadline = 15, .quiet_success = true });
-    const rust = tests.run;
-    const rust_docs = tests.docs;
-    for ([_]*std.Build.Step.Run{ rust, rust_docs }) |command| command.addArg("loam::");
+    const rust = cargo.addTimedTest(b, &.{ "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam" }, .{ .deadline = 15, .quiet_success = true });
+    rust.addArg("loam::");
     compile.step.dependOn(b.getInstallStep());
     lint.step.dependOn(b.getInstallStep());
     standalone.step.dependOn(b.getInstallStep());
     rust.step.dependOn(&compile.step);
     rust.step.dependOn(&lint.step);
     rust.step.dependOn(&standalone.step);
-    for ([_]*std.Build.Step.Run{ compile, standalone, lint, rust, rust_docs }) |command| {
+    for ([_]*std.Build.Step.Run{ compile, standalone, lint, rust }) |command| {
         commands.setLibDir(command, .host);
     }
     const rust_step = b.step("loam-rust-test", "Prove Loam create/share/edit/restart/reopen and ownership through Rust (needs cargo)");
-    rust_step.dependOn(&rust_docs.step);
+    rust_step.dependOn(&rust.step);
     rust_step.dependOn(&cargo.rustFmtCheck(b, "bindings/rust/Cargo.toml").step);
     gates.runtime_gate.add(rust_step);
     @import("loam_browser.zig").register(b, gates);

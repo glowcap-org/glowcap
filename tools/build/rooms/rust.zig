@@ -77,19 +77,11 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     }
     maximum_step.dependOn(previous);
     const workspace_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{
-        "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--tests",
+        "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml",
     });
     cargo.addTargetRunner(workspace_tests, .{ .deadline = 30, .quiet_success = true });
     workspace_tests.addArgs(&.{ "--", "--skip", maximum_foreign_prefix, "--skip", "session_executor::" });
     workspace_tests.step.dependOn(maximum_step);
-    // Rustdoc compiles each documentation test when it runs it, so no deadline
-    // can time the test alone. The workspace's doc tests run as their own
-    // Cargo step under the build budget, and only the deadline of the gate that
-    // runs this step (`ci/gates.py`) bounds a hang.
-    const doc_tests = commands.addRootedSystemCommand(b, .build_tool, &.{
-        "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--doc",
-    });
-    execution.confineIrcToLoopback(doc_tests);
     // Executor scenarios own their executables' deadlines separately from the
     // other workspace tests. Every run selects the same Cargo workspace,
     // preserving feature unification and the complete test set.
@@ -99,8 +91,6 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     cargo.addTargetRunner(executor_tests, .{ .deadline = 30, .quiet_success = true });
     executor_tests.addArgs(&.{ "--", "session_executor::" });
     executor_tests.step.dependOn(&workspace_tests.step);
-    doc_tests.step.dependOn(&compile.step);
-    doc_tests.step.dependOn(&executor_tests.step);
     // Where the test executables find glowcap's installed shared libraries at
     // load time, the way `rust-test` already binds its own.
     //
@@ -110,10 +100,9 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     // no transport and needs nothing; the same tests under the workspace run
     // need `libglowcap_net_transport_iroh`, and without this resolved they fail
     // to start rather than to assert, a loader error with no test name in it.
-    for ([_]*std.Build.Step.Run{ compile, workspace_tests, doc_tests, executor_tests }) |run| setLibraryEnvironment(run);
+    for ([_]*std.Build.Step.Run{ compile, workspace_tests, executor_tests }) |run| setLibraryEnvironment(run);
     const rust_test_step = b.step("rooms-rust-test", "Run portable Rooms application and Rust/Zig static linking contracts on the host (needs cargo)");
     rust_test_step.dependOn(&executor_tests.step);
-    rust_test_step.dependOn(&doc_tests.step);
     // The one rustfmt check of the Rooms workspace: `rooms-rust-test` and
     // `bindings-fmt-check` both depend on it.
     const fmt_check_step = b.step("rooms-rust-fmt-check", "Check the Rooms Rust workspace's rustfmt formatting (needs cargo)");

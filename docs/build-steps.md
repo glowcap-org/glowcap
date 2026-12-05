@@ -65,7 +65,7 @@ zig build loam-core-wasm-check              # Compile portable Loam record and t
 zig build loam-abi-test                     # Check Loam C ownership and atomic resource creation through atomic storage; part of check
 zig build loam-browser-build                # Build the Loam Rust browser consumer and check its compiled Wasm contract (needs cargo + wasm-bindgen); part of loam-browser-test
 zig build loam-browser-test                 # Prove Loam atomic browser storage, ownership, cancellation, sharing and cold restoration after page reload (needs deno + Playwright); part of check-external
-zig build loam-rust-test                    # Prove Loam create/share/edit/restart/reopen and ownership through Rust (needs cargo); part of runtime-check-build
+zig build loam-rust-test                    # Prove Loam create/share/edit/restart/reopen and ownership through Rust (needs cargo); part of runtime-check
 zig build loam-lmdb-test                    # Exercise Loam atomicity, bounded reads, and LMDB reopen recovery; part of check
 zig build loam-sqlite-test                  # Run the durable Loam suite over SQLite and prove each commit refusal changed nothing; part of check
 zig build loam-actors-crash-test            # Kill a CapTP actor turn around commit and restore callable cyclic capabilities, on every disk engine; part of runtime-check
@@ -300,8 +300,8 @@ consumable and decide no Zig semantics.
 ```sh
 zig build bindings               # Run every binding's test suite and verify the published examples (rust, deno, bun, python, racket)
 zig build bindings-package-check # Build and exercise detached Rust, Python and Racket packages and dry-run JSR publication (needs cargo, uv, racket and deno)
-zig build rust-test              # Run the Rust binding's tests against the installed C ABI archives (needs cargo); part of bindings
-zig build rust-binding-lint      # Lint the Rust binding library, tests, and examples with Clippy (needs cargo); part of bindings-onion, rust-lint, rust-test
+zig build rust-test              # Run the Rust binding's tests against the installed C ABI archives (needs cargo); part of bindings, bindings-onion
+zig build rust-binding-lint      # Lint the Rust binding library, tests, and examples with Clippy (needs cargo); part of rust-lint, rust-test
 zig build deno-test              # Run the TypeScript binding's test suite on Deno against the installed C ABI archives (needs deno); part of bindings
 zig build bun-test               # Run the TypeScript binding's test suite on Bun, the same binding as Deno (needs bun); part of bindings
 zig build python-test            # Run the Python binding's test suite and unit tests against the installed C ABI archives (needs python3); part of bindings, bindings-onion
