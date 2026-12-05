@@ -139,6 +139,24 @@ pub(super) async fn until(mut met: impl FnMut() -> bool) {
 		environment::yield_turn().await;
 	}
 }
+/// What `asked` is answered within a bounded number of turns, as a request
+/// the session refuses in its own turn is while it applies nothing.
+pub(super) async fn answered<T>(asked: impl IntoFuture<Output = T>) -> T {
+	let mut asked = std::pin::pin!(asked.into_future());
+	let answer = within_turns(&mut asked).await;
+	answer.expect("a request waited for a session that applies nothing")
+}
+/// What `asked` is answered within as many turns as `answered` waits, or
+/// nothing while it still waits.
+pub(super) async fn within_turns<F: Future + Unpin>(asked: &mut F) -> Option<F::Output> {
+	for _ in 0..200 {
+		tokio::select! { biased;
+			answer = &mut *asked => return Some(answer),
+			() = environment::yield_turn() => {}
+		}
+	}
+	None
+}
 pub(super) async fn follow(reader: &Host, link: &Ref, depth: Depth, inbox: &Ref) -> Result<Argument> {
 	let (verb, args) = FromReader::Follow { depth, inbox }.write();
 	reader.send(link, verb, &args).await
@@ -478,6 +496,14 @@ pub(super) async fn run() {
 					given_up.to_string().contains(&Refusal::Process.to_string()),
 					"{given_up}"
 				);
+				// Its desk is refused in its own turn and queues nothing, so it
+				// is answered while the session applies nothing.
+				platform.suspended.set(true);
+				for _ in 0..3 {
+					let refused = answered(host.send(&desk, attach, &inbox)).await.unwrap_err();
+					assert!(refused.to_string().contains(&Refusal::Process.to_string()), "{refused}");
+				}
+				platform.suspended.set(false);
 				let returned = Workspace::local(host.clone(), platform.clone(), first.clone());
 				let returned = returned.live_hosting(&unearned).await.unwrap();
 				returned.open(&opened, None).await.unwrap();

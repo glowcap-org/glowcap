@@ -3,8 +3,8 @@
 //! A process may name a share. A later share by the same name, from the same
 //! process or from one that took its place after it went away, replaces it:
 //! whoever followed through it is let go, and the new share takes over the
-//! same link. Nothing is published again. A name a process still attached holds is refused to
-//! another, so two running processes never take one link from each other.
+//! same link. A name a process still attached holds is refused to another,
+//! so two running processes never take one link from each other.
 use super::{Effects, Handles, Hosting, MAX_SHARES, ObjectId, ProcessId, Reach, Refusal, ShareId, Shared};
 use crate::live::Share;
 

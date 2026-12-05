@@ -1,17 +1,19 @@
 //! Every follower a share admits settles its send at once, and the process
 //! that hosts the object still changes it: what a session queues for itself
-//! takes no room a process or a reader asks in.
+//! takes no room a process or a reader asks in. Waits on one share lifetime
+//! take room only from that lifetime.
 use super::{
-	live_hosting::{Stage, follow, until},
+	live_hosting::{Stage, answered, follow, until, within_turns},
 	*,
 };
+use futures_util::FutureExt;
 use rooms_application::live::{
 	Controls, Depth, Detail, Share,
-	hosting::{MAX_CONNECTION_FOLLOWS, MAX_SHARE_FOLLOWS},
+	hosting::{MAX_CONNECTION_FOLLOWS, MAX_SHARE_FOLLOWS, Refusal},
 	terminal::{Change, Size, Terminal},
 };
 use rooms_glowcap::client::workspace::Workspace;
-use std::cell::RefCell;
+use std::{cell::RefCell, pin::pin};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
@@ -34,7 +36,7 @@ pub(super) async fn run() {
 					detail: Detail::Outline,
 					controls: Controls::new([]).unwrap(),
 				};
-				let (_, name) = hosting.share(object, watched, None).await.unwrap();
+				let (shared, name) = hosting.share(object, watched.clone(), None).await.unwrap();
 
 				// Readers follow as often as the share admits, each connection
 				// as often as it may, and hold every send they are given
@@ -83,21 +85,47 @@ pub(super) async fn run() {
 				// again is a refusal.
 				{
 					let more = Change::Write(b"more\n".to_vec());
-					let changed = hosting.change::<Terminal>(object, &more);
-					tokio::pin!(changed);
-					let mut early = None;
-					for _ in 0..200 {
-						tokio::select! { biased;
-							outcome = &mut changed => { early = Some(outcome); break; }
-							() = environment::yield_turn() => {}
-						}
-					}
-					if let Some(refused) = early {
+					let mut changed = pin!(hosting.change::<Terminal>(object, &more));
+					if let Some(refused) = within_turns(&mut changed).await {
 						panic!("a change was answered while the session applied nothing: {refused:?}");
 					}
 					platform.suspended.set(false);
 					changed.await.unwrap();
 				}
+
+				// One lifetime's waits as many as it may queue leave room for
+				// another lifetime's. A lifetime no longer its share's current
+				// one is answered at once, as ended.
+				let (other, _) = hosting.share(object, watched, None).await.unwrap();
+				let one = hosting.share_lifetime(shared).await.unwrap();
+				let two = hosting.share_lifetime(other).await.unwrap();
+				let ended = rooms_application::room::threads::LIFETIME_ENDED;
+				platform.suspended.set(true);
+				let mut waits: Vec<_> = (0..256)
+					.map(|_| Box::pin(host.send(&one, ended, &[]).into_future()))
+					.collect();
+				let mut last = Box::pin(host.send(&one, ended, &[]).into_future());
+				let refused = answered(&mut last).await.unwrap_err().to_string();
+				assert!(refused.contains(&Refusal::Full.to_string()), "{refused}");
+				let queued = waits
+					.iter_mut()
+					.map(|wait| wait.now_or_never())
+					.filter(Option::is_none)
+					.count();
+				assert!(
+					(1..256).contains(&queued),
+					"{queued} of 256 waits on one lifetime queued"
+				);
+				let mut another = pin!(host.send(&two, ended, &[]).into_future());
+				if let Some(answer) = within_turns(&mut another).await {
+					panic!("a wait on another lifetime was answered: {answer:?}");
+				}
+				platform.suspended.set(false);
+				let replaced = hosting.share_lifetime(shared).await.unwrap();
+				platform.suspended.set(true);
+				answered(host.send(&one, ended, &[])).await.unwrap();
+				platform.suspended.set(false);
+				drop((waits, replaced, one, two));
 
 				drop((hosting, workspace, process, source, control));
 				for (crowd, came, met, link, inbox) in crowds {

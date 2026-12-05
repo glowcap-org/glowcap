@@ -62,10 +62,11 @@ use std::{
 mod access;
 mod actors;
 mod effects;
+mod expiry;
 mod job;
 use access::Found;
 pub(super) use access::PERMISSION;
-use job::{Asker, Job, Taken};
+use job::{Asker, Connection, Job, Taken};
 
 /// A share's durable publication: the name its link shows, and the reach
 /// its actor serves, which a later share by the same name takes over.
@@ -268,10 +269,17 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		}
 	}
 
-	/// Whether a turn may queue one more request for `asker`.
-	fn room(&self, asker: Asker) -> Result<(), Refusal> {
+	/// Whether a turn may queue one more request for `asker`. A desk with
+	/// no place is refused as applying its request would refuse it.
+	fn room(&self, asker: &Asker<Connection<'_>>) -> Result<(), Refusal> {
 		if self.closed.get() {
 			return Err(Refusal::Closed);
+		}
+		if let Asker::Desk(desk) = *asker {
+			// Desk ids only rise and a place given up or gone never returns,
+			// so a desk with no place now never has one again.
+			let table = self.table.borrow();
+			table.which(|held| held.desk.id == desk).ok_or(Refusal::Process)?;
 		}
 		job::room(self.asked.borrow().iter().map(Job::asker), asker)
 	}
@@ -282,17 +290,30 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		deferred.ok_or_else(|| "a session answers what is asked of a live object".into())
 	}
 	/// Queue a job, and start applying the queue unless that already runs.
-	/// A turn checks `room` for its asker first. What the owner queues for
-	/// itself counts against no asker, and is at most
-	/// `(MAX_FOLLOWS + MAX_ASKED) * (MAX_IN_FLIGHT + 1) + MAX_PROCESSES + 2`.
+	/// A turn checks `room` for its asker first, so readers have at most
+	/// `MAX_READERS_ASKED` jobs queued, and one connection `MAX_ASKED`. A
+	/// desk asks only while it has a place, and at most `MAX_PROCESSES`
+	/// have one at once, so the places that stand have at most
+	/// `MAX_PROCESSES * MAX_ASKED` jobs queued. A place given up or gone
+	/// leaves what it queued to be refused when it is applied. A request
+	/// reaches a turn only if it fits the Host's ingress chunk,
+	/// `QueueLimits.max_chunk_bytes` in `src/actors/vat/ingress.zig`,
+	/// whatever transport it came over, so those places' jobs carry at most
+	/// `MAX_PROCESSES * MAX_ASKED` times it. A lifetime is
+	/// waited on only while it is its share's current one, and only an open
+	/// object's shares have one, so at most
+	/// `hosting::MAX_OPEN * hosting::MAX_SHARES * MAX_ASKED` waits are queued.
+	///
+	/// What the owner queues for itself counts against no asker, and is at
+	/// most
+	/// `(hosting::MAX_FOLLOWS + MAX_READERS_ASKED) * (MAX_IN_FLIGHT + 1) + MAX_PROCESSES + 1`.
 	/// Every one of these jobs still queued was queued after the oldest of
 	/// them, so a follower it names held a place then or was admitted by one
-	/// of the at most `MAX_ASKED` follows queued ahead of it. Each follower
-	/// queues a settle for each of its `MAX_IN_FLIGHT` sends the table has
-	/// not yet settled, and one unfollow when its connection ends. Each
-	/// place's process queues one `Gone`. One `Expire` waits at a time,
-	/// because the owner arms its timer only with nothing queued, and one
-	/// `Review`, because its one sweep waits for the answer. A job that
+	/// of the at most `MAX_READERS_ASKED` follows queued ahead of it. Each
+	/// follower queues a settle for each of its `MAX_IN_FLIGHT` sends the
+	/// table has not yet settled, and one unfollow when its connection ends.
+	/// Each place's process queues one `Gone`, and one `Review` waits at a
+	/// time, because its one sweep waits for the answer. A job that
 	/// arrives after the session stopped hosting is refused.
 	fn push(&self, job: Job) {
 		if self.closed.get() {
@@ -318,14 +339,16 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		}
 	}
 
-	/// Apply the queue until it is empty. A job stays queued while the
-	/// accesses it turns on are read, so stopping then refuses it with the
-	/// rest. The owner is not held across a read.
+	/// Apply the queue until it is empty, and what the table has due each
+	/// time round, so nothing due waits for the queue to empty. A job stays
+	/// queued while the accesses it turns on are read, so stopping then
+	/// refuses it with the rest. The owner is not held across a read.
 	async fn drain(this: Weak<Self>) {
 		loop {
 			let Some(owner) = this.upgrade() else {
 				return;
 			};
+			owner.expire();
 			if owner.asked.borrow().is_empty() {
 				return owner.rest();
 			}
@@ -348,7 +371,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		}
 	}
 	/// Keep a desk for each access that may yet host, watch the accesses
-	/// that have a place, and wait for the table's next withdrawal. The
+	/// that have a place, and wait for the table's next expiry. The
 	/// owner does this with nothing left to apply, and after a turn gave an
 	/// access a place.
 	fn rest(&self) {
@@ -394,7 +417,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 					let follower = || {
 						let to = inbox.clone();
 						let answer = None;
-						let left = move || Job::Unfollow { reach, inbox, answer };
+						let left = move || Job::Unfollow {
+							reach,
+							inbox,
+							from: None,
+							answer,
+						};
 						let over = from.as_ref().map(|connection| {
 							let ended = self.ended(connection.borrowed(), left);
 							(connection.borrowed(), Rc::new(ended))
@@ -412,6 +440,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				verb,
 				body,
 				mut answer,
+				..
 			} => match admit(&mut table, reach, out) {
 				Ok(()) => match table.call(reach, verb, body, answer, self.platform.monotonic_millis()) {
 					Ok(_) => self.hand(&mut table, reach.object, out),
@@ -419,7 +448,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				},
 				Err(why) => self.answer(&mut answer, Err(why)),
 			},
-			Job::Unfollow { reach, inbox, answer } => {
+			Job::Unfollow {
+				reach, inbox, answer, ..
+			} => {
 				let went = table.unfollow(reach, |held| held.to == inbox);
 				if let Some(mut answer) = answer {
 					self.answer(&mut answer, Ok(Argument::Boolean(went)));
@@ -448,10 +479,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				if let Some((process, _)) = table.which(|held| held.desk.id == desk) {
 					table.gone(process, self.platform.monotonic_millis(), out);
 				}
-			}
-			Job::Expire => {
-				drop(self.expiry.borrow_mut().take());
-				table.expire(self.platform.monotonic_millis(), out);
 			}
 			Job::Review { answer } => {
 				let mut failed = None;
@@ -587,31 +614,5 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				table.unsent(process, call.id, out);
 			}
 		}
-	}
-
-	/// Wait for the table's next expiry: a closed object to withdraw or a
-	/// call to refuse. A queued job may still change when that is, and an
-	/// `Expire` may already wait among them, so the owner arms only with
-	/// nothing queued.
-	fn arm(&self) {
-		if !self.asked.borrow().is_empty() {
-			return;
-		}
-		let next = self.table.borrow().next_expiry();
-		let mut expiry = self.expiry.borrow_mut();
-		if expiry.as_ref().map(|(at, _)| *at) == next {
-			return;
-		}
-		*expiry = next.map(|at| {
-			let wait = at.saturating_sub(self.platform.monotonic_millis());
-			let (this, platform) = (self.this.clone(), self.platform.clone());
-			let waiting = self.platform.spawn(async move {
-				platform.within(wait, std::future::pending::<()>()).await;
-				if let Some(owner) = this.upgrade() {
-					owner.push(Job::Expire);
-				}
-			});
-			(at, waiting)
-		});
 	}
 }

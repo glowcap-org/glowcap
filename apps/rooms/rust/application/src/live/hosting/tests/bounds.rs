@@ -284,3 +284,35 @@ fn a_process_that_keeps_more_pays_for_its_own_room() {
 	assert_eq!(table.kind(kept), Some("terminal"));
 	assert!(table.objects.len() <= MAX_RESIDENT);
 }
+
+#[test]
+fn room_to_open_comes_from_the_process_that_keeps_the_most() {
+	let mut table: Table = Hosting::new(KINDS.to_vec());
+	let steady = attached(&mut table, 1);
+	let kept = open(&mut table, steady, None);
+	let share = share_of(&mut table, steady, kept, &[]).unwrap();
+	end(&mut table, steady, kept, 0);
+	following(&mut table, link(share, kept), 30).unwrap();
+	let busy = attached(&mut table, 2);
+	let oldest = open(&mut table, busy, None);
+	end(&mut table, busy, oldest, 1);
+	for at in 2..MAX_KEPT as u64 {
+		let id = open(&mut table, busy, None);
+		end(&mut table, busy, id, at);
+	}
+	// Closed parents of open objects are kept too, so the table fills
+	// while fewer than `MAX_OPEN` are open.
+	while table.objects.len() < MAX_RESIDENT {
+		let parent = open(&mut table, busy, None);
+		open(&mut table, busy, Some((parent, Held(0))));
+		end(&mut table, busy, parent, MAX_KEPT as u64);
+	}
+	assert!(table.open_count() < MAX_OPEN);
+	let mut out = Out::default();
+	table
+		.open(steady, "terminal", &state(), None, MAX_KEPT as u64, &mut out)
+		.unwrap();
+	assert!(out.dropped.is_empty(), "a follower of another process was let go");
+	assert_eq!((table.kind(kept), table.kind(oldest)), (Some("terminal"), None));
+	assert_eq!(table.objects.len(), MAX_RESIDENT);
+}

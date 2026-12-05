@@ -36,6 +36,13 @@ impl<H: Handles> Hosting<H> {
 		}))
 	}
 
+	/// Whether `lifetime` is its share's current observation. One that is
+	/// not never is again.
+	pub fn observes(&self, lifetime: ShareLifetime) -> bool {
+		let held = self.shares.get(&lifetime.share).and_then(|held| held.lifetime.as_ref());
+		held.is_some_and(|held| held.number == lifetime.number)
+	}
+
 	/// Keep the latest wait for this observation. Its recipient can replace
 	/// a wait it canceled locally. A retired observation settles immediately.
 	pub fn observe_lifetime(&mut self, lifetime: ShareLifetime, answer: H::Answer, out: &mut Effects<H>) {

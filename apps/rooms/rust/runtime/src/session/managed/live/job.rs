@@ -3,17 +3,21 @@ use glowcap::{Argument, Ref, Resolver, Session};
 use rooms_application::{
 	live::{
 		Depth, FollowerId,
-		hosting::{ObjectId, Reach, Refusal, ShareLifetime},
+		hosting::{self, ObjectId, Reach, Refusal, ShareLifetime},
 	},
 	word::Word,
 };
 use tokio::sync::oneshot;
 
-/// The most requests one asker has waiting for the owner: each desk, the
-/// lifetime waits together, and every reader together. Past it a request
-/// is refused in its own turn. What the owner queues for itself counts
-/// against none of them.
+/// The most requests one asker has waiting for the owner: each desk, each
+/// share lifetime, and each connection a reader asks over, with this host's
+/// readers as one. Past it a request is refused in its own
+/// turn. What the owner queues for itself counts against none of them.
 pub(super) const MAX_ASKED: usize = 64;
+/// The most requests every reader together has waiting. Every place a
+/// session gives a follow, asked again at once, is the largest burst honest
+/// readers make.
+pub(super) const MAX_READERS_ASKED: usize = hosting::MAX_FOLLOWS;
 
 /// How a reader settled a send: it took it, it could not be reached, or
 /// its bound passed first.
@@ -24,20 +28,41 @@ pub(super) enum Taken {
 	Late,
 }
 
-/// Who queued a job from a turn.
+/// Who queued a job from a turn. `C` is the connection a reader asked
+/// over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Asker {
+pub(super) enum Asker<C> {
 	/// The process at this desk.
 	Desk(u64),
-	/// A process waiting for a share's lifetime to end.
-	Lifetime,
-	/// Anyone holding a link or a reference a send carried.
-	Reader,
+	/// Whoever waits for this share lifetime to end.
+	Lifetime(ShareLifetime),
+	/// Anyone holding a link or a reference a send carried, by the
+	/// connection it asked over, or none from this host.
+	Reader(Option<C>),
+}
+
+/// The connection a reader asked over, the same as another only when it
+/// is the same connection.
+#[derive(Clone, Copy)]
+pub(super) struct Connection<'a>(pub(super) &'a Session);
+impl PartialEq for Connection<'_> {
+	fn eq(&self, other: &Self) -> bool {
+		self.0.same_connection(other.0)
+	}
 }
 
 /// Whether `asker` may queue one more job behind `queued`.
-pub(super) fn room(queued: impl Iterator<Item = Option<Asker>>, asker: Asker) -> Result<(), Refusal> {
-	if queued.filter(|queued| *queued == Some(asker)).count() >= MAX_ASKED {
+pub(super) fn room<C: PartialEq>(
+	queued: impl Iterator<Item = Option<Asker<C>>>,
+	asker: &Asker<C>,
+) -> Result<(), Refusal> {
+	let (mut same, mut readers) = (0, 0);
+	for queued in queued.flatten() {
+		readers += usize::from(matches!(queued, Asker::Reader(_)));
+		same += usize::from(queued == *asker);
+	}
+	let reads = matches!(asker, Asker::Reader(_));
+	if same >= MAX_ASKED || reads && readers >= MAX_READERS_ASKED {
 		return Err(Refusal::Full);
 	}
 	Ok(())
@@ -64,6 +89,7 @@ pub(super) enum Job {
 		reach: Reach,
 		verb: Word,
 		body: Vec<u8>,
+		from: Option<Session>,
 		answer: Resolver,
 	},
 	/// A reader asked to stop, or its connection ended and nobody waits
@@ -71,6 +97,7 @@ pub(super) enum Job {
 	Unfollow {
 		reach: Reach,
 		inbox: Ref,
+		from: Option<Session>,
 		answer: Option<Resolver>,
 	},
 	/// A reader took a send, could not be reached, or let its bound pass.
@@ -87,7 +114,6 @@ pub(super) enum Job {
 		lifetime: ShareLifetime,
 		answer: Resolver,
 	},
-	Expire,
 	/// The session changed. Every place's access is read, and the answer is
 	/// the first that could not be.
 	Review {
@@ -96,16 +122,18 @@ pub(super) enum Job {
 }
 impl Job {
 	/// Who asked for this job, or none when the owner queued it.
-	pub(super) fn asker(&self) -> Option<Asker> {
+	pub(super) fn asker(&self) -> Option<Asker<Connection<'_>>> {
 		match self {
 			Self::Process { desk, .. } => Some(Asker::Desk(*desk)),
-			Self::Lifetime { .. } => Some(Asker::Lifetime),
-			Self::Follow { .. } | Self::Call { .. } | Self::Unfollow { answer: Some(_), .. } => Some(Asker::Reader),
-			Self::Unfollow { answer: None, .. }
-			| Self::Settled { .. }
-			| Self::Gone { .. }
-			| Self::Expire
-			| Self::Review { .. } => None,
+			Self::Lifetime { lifetime, .. } => Some(Asker::Lifetime(*lifetime)),
+			Self::Follow { from, .. }
+			| Self::Call { from, .. }
+			| Self::Unfollow {
+				answer: Some(_), from, ..
+			} => Some(Asker::Reader(from.as_ref().map(Connection))),
+			Self::Unfollow { answer: None, .. } | Self::Settled { .. } | Self::Gone { .. } | Self::Review { .. } => {
+				None
+			}
 		}
 	}
 	/// The answer a caller waits on for this job. A review's sweep is
@@ -117,7 +145,7 @@ impl Job {
 			| Self::Follow { answer, .. }
 			| Self::Call { answer, .. } => Some(answer),
 			Self::Unfollow { answer, .. } => answer,
-			Self::Settled { .. } | Self::Gone { .. } | Self::Expire | Self::Review { .. } => None,
+			Self::Settled { .. } | Self::Gone { .. } | Self::Review { .. } => None,
 		}
 	}
 }
@@ -126,15 +154,40 @@ impl Job {
 mod tests {
 	use super::*;
 
+	/// A reader on connection `on`, or on this host.
+	fn reader(on: Option<u8>) -> Option<Asker<u8>> {
+		Some(Asker::Reader(on))
+	}
+
 	#[test]
-	fn a_full_reader_queue_leaves_room_for_each_desk() {
-		let readers = || core::iter::repeat_n(Some(Asker::Reader), MAX_ASKED);
+	fn a_full_connection_leaves_room_for_each_desk_and_the_owner_takes_none() {
+		let full = || core::iter::repeat_n(reader(Some(0)), MAX_ASKED);
 		let owners = || core::iter::repeat_n(None, 4 * MAX_ASKED);
-		assert_eq!(room(readers().chain(owners()), Asker::Reader), Err(Refusal::Full));
-		assert_eq!(room(readers().chain(owners()), Asker::Desk(0)), Ok(()));
-		assert_eq!(room(readers().chain(owners()), Asker::Lifetime), Ok(()));
-		let desk = || core::iter::repeat_n(Some(Asker::Desk(0)), MAX_ASKED);
-		assert_eq!(room(desk(), Asker::Desk(0)), Err(Refusal::Full));
-		assert_eq!(room(desk(), Asker::Desk(1)), Ok(()));
+		let full = || full().chain(owners());
+		assert_eq!(room(full(), &Asker::Reader(Some(0))), Err(Refusal::Full));
+		assert_eq!(room(full(), &Asker::Desk(0)), Ok(()));
+		let desk = || core::iter::repeat_n(Some(Asker::<u8>::Desk(0)), MAX_ASKED);
+		assert_eq!(room(desk(), &Asker::Desk(0)), Err(Refusal::Full));
+		assert_eq!(room(desk(), &Asker::Desk(1)), Ok(()));
+	}
+
+	#[test]
+	fn one_connection_full_leaves_room_for_another() {
+		let full = || core::iter::repeat_n(reader(Some(0)), MAX_ASKED);
+		assert_eq!(room(full(), &Asker::Reader(Some(1))), Ok(()));
+		assert_eq!(room(full(), &Asker::Reader(None)), Ok(()));
+		let here = core::iter::repeat_n(reader(None), MAX_ASKED);
+		assert_eq!(room(here, &Asker::Reader(None)), Err(Refusal::Full));
+	}
+
+	#[test]
+	fn every_reader_together_is_refused_past_its_bound() {
+		let connections = MAX_READERS_ASKED / MAX_ASKED;
+		let on = |connection| core::iter::repeat_n(reader(Some(connection)), MAX_ASKED);
+		let crowd = || (0..connections).flat_map(|connection| on(u8::try_from(connection).unwrap()));
+		let fresh = Asker::Reader(Some(u8::MAX));
+		assert_eq!(room(crowd(), &fresh), Err(Refusal::Full));
+		assert_eq!(room(crowd().skip(1), &fresh), Ok(()));
+		assert_eq!(room(crowd(), &Asker::Desk(0)), Ok(()));
 	}
 }
