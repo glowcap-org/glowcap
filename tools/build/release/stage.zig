@@ -2,6 +2,7 @@
 const std = @import("std");
 const commands = @import("../commands.zig");
 const execution = @import("../execution.zig");
+const install_digest = @import("../install_digest.zig");
 const transaction = @import("transaction.zig");
 
 pub const Manifest = struct {
@@ -33,11 +34,13 @@ fn productManifestModule(b: *std.Build) *std.Build.Module {
         .target = b.graph.host,
         .optimize = .debug,
     });
-    module.addImport("installation_manifest", b.createModule(.{
+    const manifest = b.createModule(.{
         .root_source_file = b.path("cli/installation/manifest.zig"),
         .target = b.graph.host,
         .optimize = .debug,
-    }));
+    });
+    install_digest.addTo(b, manifest, b.graph.host);
+    module.addImport("installation_manifest", manifest);
     return module;
 }
 
