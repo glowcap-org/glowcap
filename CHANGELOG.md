@@ -126,6 +126,7 @@ Releases before 0.1.7 are in the
 - A Rooms bot keeps an ACP session when the agent refuses to resume it for a passing reason, such as an adapter that would not start. The turn fails with that reason and the next message continues the session. Before, the bot began a new session and the conversation lost its history.
 - A late answer to a question or an approval from an ACP run that failed or was withdrawn no longer settles a later request. A permission request raised inside a subagent the agent announced waits in the turn's card instead of being cancelled.
 - A Rooms bot session's settings no longer lock after eight changes the agent never answered. After a Pi model change the session offers the new model's thinking levels, or none when Pi will not list them.
+- A Rooms terminal keeps a full-screen program on its alternate screen, with its style and whether the cursor shows, after the oldest output is trimmed. Update the bot and the session together: an older reader refuses a terminal that carries these modes.
 - A Pi agent line over 4 MiB that the bot needs whole fails the turn and names the record, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 - A Rooms bot that starts again and opens a live object before its session has seen the old process leave now hosts it. Before, that open was refused.
 - When a setting change starts a Rooms bot's closed agent session again, the next message gets the agent's answer to it, not the answer the restart left unread.
