@@ -17,6 +17,7 @@ import {
 	THREAD_MAX_TURNS,
 	THREAD_STATUS_WORDS,
 } from "../application_data.ts";
+import { distinctNames } from "../limits.ts";
 import { WORD } from "../room/thread_line.ts";
 import { subjectLinkShaped } from "../room/subject.ts";
 import { type LineRef, LineRefSchema } from "./line_ref.ts";
@@ -72,7 +73,7 @@ const TurnSchema = z.pipe(
 			transcript,
 			asked: typeof asked === "string" ? asked : "lines",
 			asks: lines,
-			askers: [...new Set(lines.map((ask) => ask.from))],
+			askers: distinctNames(lines.map((ask) => ask.from)),
 			line,
 			actLink: act_link,
 		};

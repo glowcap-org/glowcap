@@ -4,6 +4,7 @@
 // never by the link this page follows it through. A reader whose copy holds
 // the object's own control calls that instead (`control.tsx`).
 import { createContext, useContext } from "react";
+import { distinctNames } from "../../../lib/limits.ts";
 import type { Transcript } from "../../../lib/live/transcript.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
 import { useAsyncAction } from "../async_action.ts";
@@ -18,7 +19,7 @@ export const ActAvailable = createContext(true);
 
 /** The members whose lines asked the turn `transcript` records. */
 export function askersOf(transcript: Transcript): string[] {
-	return [...new Set(transcript.entries.flatMap((entry) => entry.said == null ? [] : [entry.said.from]))];
+	return distinctNames(transcript.entries.flatMap((entry) => entry.said == null ? [] : [entry.said.from]));
 }
 
 /** A room asks through its exact posting seat. A direct conversation

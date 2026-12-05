@@ -511,3 +511,9 @@ Deno.test("what a person asked opens a record as the line they said: the reader'
 		"a share that keeps the body back still shows the words asked, which are the entry's title",
 	);
 });
+
+Deno.test("a thread lists a member who asked in two spellings once, as first heard", () => {
+	const respelled = THREAD_OPEN_WATCHES.replace('{"id":42,"from":"bo","at":42}', '{"id":42,"from":"ANN","at":42}');
+	assertEquals(respelled === THREAD_OPEN_WATCHES, false, "the sample holds the line the test respells");
+	assertEquals(parseThread(respelled)?.turns[0]?.askers, ["ann"]);
+});

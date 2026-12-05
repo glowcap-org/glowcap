@@ -103,6 +103,20 @@ export function attachmentRefusal(name: string, mime: string, size: number): str
 	return null;
 }
 
+/** Whether two nicknames are one name. Mirrors `same_nick` in
+ * `rust/application/src/room/inbox.rs`: names with one lowercase form are one
+ * name, so a member whose seat changed spelling is still one member. */
+export function sameName(left: string, right: string): boolean {
+	return left.toLowerCase() === right.toLowerCase();
+}
+
+/** The names without a repeat, each in the spelling it was first heard in. */
+export function distinctNames(names: Iterable<string>): string[] {
+	const heard: string[] = [];
+	for (const name of names) if (!heard.some((held) => sameName(held, name))) heard.push(name);
+	return heard;
+}
+
 /** Why this app will not answer to `nick`, or null when it will.
  *
  * A room grants a name, the directory registers one, and a member offers an

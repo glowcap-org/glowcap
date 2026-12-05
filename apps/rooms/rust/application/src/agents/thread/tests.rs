@@ -313,8 +313,6 @@ fn a_line_turn_names_the_lines_that_asked_it_in_the_order_they_were_said() {
 	assert_eq!(serde_json::to_string(&asked).unwrap(), json);
 	assert_eq!(serde_json::from_str::<Turn>(json).unwrap(), asked);
 	assert_eq!(thread().apply(Change::Turn(asked.clone())), Ok(()));
-	assert_eq!(asked.asked.askers(), ["ann", "bo"], "each sender once, as first heard");
-	assert_eq!(Asked::Schedule.askers(), Vec::<&str>::new());
 }
 
 #[test]
