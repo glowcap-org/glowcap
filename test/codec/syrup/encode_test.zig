@@ -79,7 +79,7 @@ test "Syrup start-session carries hint entries canonically and signs over the sa
     try std.testing.expectEqualSlices(u8, expected_signed, signed);
 }
 
-test "op:abort encodes to the Goblins-aligned Syrup byte shape" {
+test "op:abort encodes to the oracle corpus Syrup byte shape" {
     const allocator = std.testing.allocator;
     const message = model.Message{
         .abort = .{ .kind = .other, .message = "shutting down" },
@@ -467,7 +467,7 @@ test "Syrup encodes bare primitives byte-for-byte against the upstream Syrup-enc
     }
 }
 
-test "Syrup typed abort encode matches Goblins prefix fixture" {
+test "Syrup typed abort encode matches the oracle corpus prefix" {
     const allocator = std.testing.allocator;
     const message = model.Message{
         .abort = .{ .kind = .version_mismatch, .message = "peer requested 2.0" },
