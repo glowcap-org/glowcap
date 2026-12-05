@@ -16,6 +16,7 @@ import { openRoomPolicy } from "../web/ui/room_policy.ts";
 import { Input } from "../web/ui/Input.tsx";
 import { Textarea } from "../web/ui/Textarea.tsx";
 import { Checkbox } from "../web/ui/Checkbox.tsx";
+import { Choice } from "../web/ui/Choices.tsx";
 import { EntryAct } from "../web/ui/EntryAct.tsx";
 import { homeChoiceFrom } from "../web/ui/settings/Settings.tsx";
 import { attributes, pressState } from "./support/markup.ts";
@@ -303,6 +304,23 @@ Deno.test("a busy checkbox refuses its change and keeps the keyboard, and an idl
 	assertEquals(pressState(drawn(true, true), "mark"), "busy", "a busy checkbox given its form's flag is in flight");
 	assertEquals(pressState(drawn(false, true), "mark"), "disabled");
 	assertEquals(pressState(drawn(false, false), "mark"), "offered");
+});
+
+Deno.test("a busy answer in a form keeps the keyboard as a busy checkbox does", () => {
+	const drawn = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			createElement(Choice, {
+				id: "answer",
+				name: "question",
+				busy,
+				disabled,
+				onChange: () => {},
+				children: "Answer",
+			}),
+		);
+	assertEquals(pressState(drawn(true, true), "answer"), "busy", "a busy answer given its form's flag is in flight");
+	assertEquals(pressState(drawn(false, true), "answer"), "disabled");
+	assertEquals(pressState(drawn(false, false), "answer"), "offered");
 });
 
 Deno.test("a pressed act in a well keeps the keyboard while its work runs, and another act's work bars it", () => {

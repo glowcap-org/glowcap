@@ -141,6 +141,7 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 											<Choice
 												name={labelId}
 												checked={!customizing && match?.name === name}
+												busy={busy}
 												disabled={disabled || unavailable.length > 0}
 												onChange={() => {
 													setCustom((prior) => ({ ...prior, [group]: false }));
@@ -169,6 +170,7 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 									<Choice
 										name={labelId}
 										checked={customizing}
+										busy={busy}
 										disabled={disabled}
 										onChange={() => setCustom((prior) => ({ ...prior, [group]: true }))}
 									>

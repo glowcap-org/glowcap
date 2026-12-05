@@ -61,6 +61,7 @@ export function CeilingQuestion({ label, noneSaid, answer, permissions, availabl
 						<Choice
 							name={labelId}
 							checked={answer.mode === row.mode}
+							busy={busy}
 							disabled={row.mode === "none" ? disabled : closed}
 							onChange={() => onChange({ ...answer, mode: row.mode })}
 						>
