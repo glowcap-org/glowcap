@@ -20,7 +20,7 @@ pub const builtin_names = @import("builtins.zig").names;
 
 pub fn mapDialErr(err: anyerror) u8 {
     return switch (err) {
-        error.IdentityMissing, error.IdentityCorrupt => exit_codes.identity,
+        error.IdentityMissing, error.IdentityCorrupt, error.IdentityExposed => exit_codes.identity,
         error.Usage => exit_codes.usage,
         error.HandshakeTimedOut, error.WaitTimedOut, error.CloseTimedOut => exit_codes.timeout,
         error.Busy => exit_codes.busy,

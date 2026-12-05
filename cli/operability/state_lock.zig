@@ -59,17 +59,18 @@ pub fn tryAcquireShared(io: Io, state_dir: []const u8) !Guard {
 }
 
 fn tryAcquireDirectory(io: Io, state_dir: []const u8, mode: Io.File.Lock) !Guard {
-    try path_io.ensureDirPath(io, state_dir);
+    try path_io.ensureDirPath(io, state_dir, .default_dir);
     var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try lockPath(&path_buf, state_dir);
     return tryAcquirePath(io, path, mode);
 }
 
-/// Non-blocking exclusive acquire for the identity at `identity_path`.
+/// Non-blocking exclusive acquire for the identity at `identity_path`. A
+/// missing state directory is created owner-only, as is every lock file.
 pub fn tryAcquireForIdentity(io: Io, identity_path: []const u8) !Guard {
     var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try lockPathForIdentity(&path_buf, identity_path);
-    try path_io.ensureParentDir(io, path);
+    try path_io.ensureParentDir(io, path, path_io.private_dir);
     return tryAcquirePath(io, path, .exclusive);
 }
 
@@ -77,6 +78,7 @@ fn tryAcquirePath(io: Io, path: []const u8, mode: Io.File.Lock) !Guard {
     const file = Io.Dir.cwd().createFile(io, path, .{
         .read = true,
         .truncate = false,
+        .permissions = path_io.private_file,
         .lock = mode,
         .lock_nonblocking = true,
     }) catch |err| switch (err) {

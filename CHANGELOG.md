@@ -13,6 +13,7 @@ Releases before 0.1.7 are in the
 
 ### Security
 
+- `glowcap init` and the first dial or listen now write the identity seed readable only by you, whole or not at all, in a state directory only you can open, and the lock beside it is yours alone. A seed that others could read is restricted to you the next time it loads, with one line saying so. An empty or truncated seed names its path and says to remove it and run `glowcap init`.
 - The Rooms directory and session run with read-only root filesystems, drop all Linux capabilities, and prevent privilege gains on exec. Upgrade the host CLI and run `deployment up` to apply the managed Compose settings. If your override defines a bot session, apply the same settings to that session from the [member template](apps/rooms/web/deploy/member.compose.yml).
 
 ### Added

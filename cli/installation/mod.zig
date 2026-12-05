@@ -52,7 +52,7 @@ pub fn install(io: Io, gpa: std.mem.Allocator, source: []const u8, destination: 
     const entries = try manifest.parse(gpa, bytes);
     const id = manifest.identity(bytes);
     const generation = try std.Io.Dir.path.join(gpa, &.{ managed, &id });
-    try paths.ensureDirPath(io, managed);
+    try paths.ensureDirPath(io, managed, .default_dir);
     var lock = try @import("../operability/state_lock.zig").tryAcquire(io, managed);
     defer lock.deinit();
     try refuseForeignLink(io, link);
@@ -77,7 +77,7 @@ pub fn install(io: Io, gpa: std.mem.Allocator, source: []const u8, destination: 
         },
         else => return err,
     }
-    try paths.ensureParentDir(io, link);
+    try paths.ensureParentDir(io, link, .default_dir);
     try refuseForeignLink(io, link);
     const target = try gpa.print("../lib/glowcap/{s}/bin/glowcap", .{id});
     var random: [16]u8 = undefined;
