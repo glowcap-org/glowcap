@@ -216,8 +216,8 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     // The host execution adapters and the directory signaling adapter live in
     // rooms-platform. Their client contracts run in this focused step, because
     // a services filter would silently select no tests.
-    // Compile without a deadline first, as for the other units, so the timed
-    // run measures the tests rather than a rebuild after a binding change.
+    // Compile first, as for the other units, so a rebuild after a binding
+    // change lands in the gate's compile half.
     const platform_unit_args: []const []const u8 = &.{ "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "-p", "rooms-platform", "--lib" };
     const compile_platform = commands.addRootedSystemCommand(b, .build_tool, &.{"env"});
     commands.addLibDirArg(compile_platform, .host);
@@ -225,10 +225,15 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     compile_platform.addArgs(&.{ "--quiet", "--no-run" });
     compile_platform.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
     compile_platform.step.dependOn(&compile_units.step);
-    const platform_unit = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{"env"});
+    // Each unit run below starts its test executable through Cargo's target
+    // runner, so the 30-second deadline times the executable alone.
+    const unit_runner: cargo.TestRunner = .{ .deadline = 30, .quiet_success = true };
+    const platform_unit = commands.addRootedSystemCommand(b, .child_bounded, &.{"env"});
     commands.addLoaderPathArg(platform_unit);
     commands.addLibDirArg(platform_unit, .host);
     platform_unit.addArgs(platform_unit_args);
+    platform_unit.addArg("--quiet");
+    cargo.addTestRunner(platform_unit, unit_runner);
     platform_unit.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
     platform_unit.addArgs(&.{ "--", "execution::", "signaling::" });
     platform_unit.step.dependOn(&compile_platform.step);
@@ -241,28 +246,31 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     };
     var previous_unit: *std.Build.Step = &platform_unit.step;
     for (unit_filters) |filter| {
-        const unit = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{"env"});
+        const unit = commands.addRootedSystemCommand(b, .child_bounded, &.{"env"});
         commands.addLoaderPathArg(unit);
         commands.addLibDirArg(unit, .host);
         unit.addArgs(service_unit_args);
+        unit.addArg("--quiet");
+        cargo.addTestRunner(unit, unit_runner);
         unit.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
         unit.addArgs(filter);
         unit.step.dependOn(previous_unit);
         previous_unit = &unit.step;
     }
 
-    // Cargo launches the session and bot process suites through its target runner,
-    // so each real process journey gets its own deadline and Cargo's environment.
-    const Run = struct { targets: []const []const u8, posture: execution.Posture = .{ .deterministic = 30 } };
+    // Cargo launches every process suite through its target runner, so each
+    // test executable, or in the session and bot suites each real process
+    // journey, gets its own deadline and Cargo's environment.
+    const Run = struct { targets: []const []const u8, runner: cargo.TestRunner = unit_runner };
     const process_runs = [_]Run{
         .{ .targets = &.{ "--test", "archive_process", "--test", "server_process", "--test", "chat_process", "--bin", "rooms-session" } },
         .{ .targets = &.{ "--bin", "rooms-bot" } },
-        .{ .targets = &.{ "--test", "session_process", "--test", "bot_process" }, .posture = .child_bounded },
+        .{ .targets = &.{ "--test", "session_process", "--test", "bot_process" }, .runner = .{ .deadline = 30, .each_case = true } },
     };
     const test_step = b.step("rooms-peers-test", "Prove the archive peer, session peer, bot, and Rooms server's identity, transport, restart and shutdown (needs cargo)");
     var previous_process: *std.Build.Step = previous_unit;
     for (process_runs) |suite| {
-        const process_run = commands.addRootedSystemCommand(b, suite.posture, &.{"env"});
+        const process_run = commands.addRootedSystemCommand(b, .child_bounded, &.{"env"});
         commands.addLoaderPathArg(process_run);
         commands.addLibDirArg(process_run, .host);
         Binary.archive.addTestEnv(process_run);
@@ -271,7 +279,9 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
         Binary.chat.addTestEnv(process_run);
         process_run.addArgs(&.{ "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "-p", "rooms-product", "--features", "test-support" });
         process_run.addArgs(suite.targets);
-        if (suite.posture == .child_bounded) cargo.addTestRunner(process_run, .{ .deadline = 30, .each_case = true });
+        // A quiet run is quiet in Cargo's own status lines too.
+        if (suite.runner.quiet_success) process_run.addArg("--quiet");
+        cargo.addTestRunner(process_run, suite.runner);
         process_run.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
         process_run.step.dependOn(previous_process);
         process_run.step.dependOn(&install.step);
