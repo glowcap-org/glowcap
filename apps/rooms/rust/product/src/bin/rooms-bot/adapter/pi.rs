@@ -460,6 +460,7 @@ impl Plug for Pi {
 				Some(Out::events(updates.into_iter().map(Event::Update)))
 			}
 			Record::MessageStart | Record::MessageEnd => {
+				// No steer is skipped: classify bounds its text to 8 KiB and 8 files, under 128 KiB JSON-escaped twice.
 				self.ended_message();
 				Some(Out::default())
 			}
