@@ -29,9 +29,8 @@ import { withoutPointerHover } from "../support/pointer_hover.ts";
 import { chipEntrances } from "../../web/ui/live/chip_entrance.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { FOLLOWED_SESSIONS, followedPosters, MoreSessions, SessionChipView, sessionRank } = await import(
-	"../../web/ui/live/SessionChips.tsx"
-);
+const { FOLLOWED_SESSIONS, followedPosters } = await import("../../web/ui/live/SessionChips.tsx");
+const { MoreSessions, SessionChipView, sessionRank } = await import("../../web/ui/live/SessionStanding.tsx");
 const { namedSession, sessionWanted } = await import("../../web/ui/live/session_thread.ts");
 const { newestTurns } = await import("../../web/ui/live/ConversationSessions.tsx");
 const { modalCoordinator } = await import("../../web/ui/modal.ts");
