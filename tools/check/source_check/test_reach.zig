@@ -1,14 +1,18 @@
 //! Inline tests run only when the build compiles their file for tests. The
 //! build passes the root file of every test compilation it registers as a
 //! `--test-root`. A file is reached when it is such a root, or when a reached
-//! file discards its import directly in a top-level `test` or `comptime` block.
-//! Every first-party Zig file that declares a test must be reached.
+//! file discards its import in a top-level `test` or `comptime` block, directly
+//! or under an `if`. Every first-party Zig file that declares a test must be
+//! reached. The check therefore holds that each such file is wired from a test
+//! root, where a condition around the wiring may select it per build option, as
+//! the test layers do.
 //!
 //! A file declares a test when it holds a top-level `test` declaration whose
 //! body is more than discards, so a block that only wires other files is not a
 //! test of its own. A wiring statement is `_ = @import("path.zig");`, or
 //! `_ = name;` for a top-level `const name = @import("path.zig")` of the same
-//! file. A discard nested in a conditional, loop, or inner block wires nothing,
+//! file. The condition of an `if` is not evaluated. A discard in a loop, a
+//! `switch` prong, an inner block, a function, or a container wires nothing,
 //! and neither does an import by module name.
 //!
 //! The checks' own modules under `tools/check/source_check/` run through the
@@ -145,8 +149,8 @@ fn declaresTest(tree: *const Ast) bool {
     return false;
 }
 
-/// Append the `.zig` paths `tree` discards directly in a top-level `test` or
-/// `comptime` block.
+/// Append the `.zig` paths `tree` discards in a top-level `test` or `comptime`
+/// block, directly or under an `if`.
 fn appendWired(arena: std.mem.Allocator, tree: *const Ast, out: *std.ArrayList([]const u8)) !void {
     for (tree.rootDecls()) |decl| {
         const body = switch (tree.nodeTag(decl)) {
@@ -156,12 +160,27 @@ fn appendWired(arena: std.mem.Allocator, tree: *const Ast, out: *std.ArrayList([
         };
         var buffer: [2]Ast.Node.Index = undefined;
         const statements = tree.blockStatements(&buffer, body) orelse continue;
-        for (statements) |statement| {
-            const operand = discarded(tree, statement) orelse continue;
-            const path = zig_syntax.importedFile(tree, operand) orelse importedByName(tree, operand) orelse continue;
-            try out.append(arena, path);
-        }
+        for (statements) |statement| try appendStatement(arena, tree, statement, out);
     }
+}
+
+/// Append the path `statement` discards, or the paths each branch of an `if`
+/// statement discards. Any other statement wires nothing.
+fn appendStatement(arena: std.mem.Allocator, tree: *const Ast, statement: Ast.Node.Index, out: *std.ArrayList([]const u8)) std.mem.Allocator.Error!void {
+    if (discarded(tree, statement)) |operand| {
+        const path = zig_syntax.importedFile(tree, operand) orelse importedByName(tree, operand) orelse return;
+        return out.append(arena, path);
+    }
+    const branch = tree.fullIf(statement) orelse return;
+    try appendBranch(arena, tree, branch.ast.then_expr, out);
+    if (branch.ast.else_expr.unwrap()) |otherwise| try appendBranch(arena, tree, otherwise, out);
+}
+
+/// A branch is a block of statements or one statement.
+fn appendBranch(arena: std.mem.Allocator, tree: *const Ast, branch: Ast.Node.Index, out: *std.ArrayList([]const u8)) std.mem.Allocator.Error!void {
+    var buffer: [2]Ast.Node.Index = undefined;
+    const statements = tree.blockStatements(&buffer, branch) orelse return appendStatement(arena, tree, branch, out);
+    for (statements) |statement| try appendStatement(arena, tree, statement, out);
 }
 
 /// The operand of the statement `_ = operand;`, or null for another statement.
@@ -262,13 +281,34 @@ test "a test on the first line and a typed import are read" {
     }, &.{"f/root.zig"}, &.{"f/first.zig"});
 }
 
-test "a nested discard, a commented-out discard, and a module import wire nothing" {
+test "a discard under an if wires its file in either branch and at any depth" {
+    const leaf = "test {\n    try @import(\"std\").testing.expect(true);\n}\n";
     try expectDark(&.{
-        .{ "n/root.zig", "const off = @import(\"off.zig\");\nconst module = @import(\"module\");\ncomptime {\n    if (true) {\n        _ = @import(\"nested.zig\");\n    }\n}\ntest {\n    // _ = off;\n    // _ = @import(\"off.zig\");\n    _ = module;\n    _ = @import(\"module\");\n}\n" },
-        .{ "n/nested.zig", "test \"n\" {\n    try @import(\"std\").testing.expect(true);\n}\n" },
+        .{ "i/root.zig", "const other = @import(\"other.zig\");\ncomptime {\n    if (a) {\n        _ = @import(\"then.zig\");\n    } else {\n        _ = other;\n    }\n    if (a) {\n        if (b) _ = @import(\"deep.zig\") else _ = @import(\"single.zig\");\n    }\n}\n" },
+        .{ "i/then.zig", leaf },
+        .{ "i/other.zig", leaf },
+        .{ "i/deep.zig", leaf },
+        .{ "i/single.zig", leaf },
+        .{ "i/dark.zig", leaf },
+    }, &.{"i/root.zig"}, &.{"i/dark.zig"});
+}
+
+test "a discard in a loop, a switch prong, or an inner block wires nothing" {
+    const leaf = "test {\n    try @import(\"std\").testing.expect(true);\n}\n";
+    try expectDark(&.{
+        .{ "l/root.zig", "const looped = @import(\"looped.zig\");\ncomptime {\n    inline for (.{1}) |_| {\n        _ = looped;\n    }\n    switch (a) {\n        else => _ = @import(\"pronged.zig\"),\n    }\n    {\n        _ = @import(\"inner.zig\");\n    }\n}\n" },
+        .{ "l/looped.zig", leaf },
+        .{ "l/pronged.zig", leaf },
+        .{ "l/inner.zig", leaf },
+    }, &.{"l/root.zig"}, &.{ "l/inner.zig", "l/looped.zig", "l/pronged.zig" });
+}
+
+test "a commented-out discard and a module import wire nothing" {
+    try expectDark(&.{
+        .{ "n/root.zig", "const off = @import(\"off.zig\");\nconst module = @import(\"module\");\ntest {\n    // _ = off;\n    // _ = @import(\"off.zig\");\n    _ = module;\n    _ = @import(\"module\");\n}\n" },
         .{ "n/off.zig", "test \"o\" {\n    try @import(\"std\").testing.expect(true);\n}\n" },
         .{ "n/module.zig", "test \"m\" {\n    try @import(\"std\").testing.expect(true);\n}\n" },
-    }, &.{"n/root.zig"}, &.{ "n/module.zig", "n/nested.zig", "n/off.zig" });
+    }, &.{"n/root.zig"}, &.{ "n/module.zig", "n/off.zig" });
 }
 
 test "a block of discards alone declares no test" {
