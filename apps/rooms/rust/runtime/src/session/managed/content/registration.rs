@@ -50,6 +50,7 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 			("check-discovery", Retry::ReadOnly),
 			("discovery-selected", Retry::ReadOnly),
 			("typing-sender", Retry::ReadOnly),
+			(rooms_glowcap::live::HOSTING, Retry::ReadOnly),
 			("signaling-route", Retry::ReadOnly),
 			("signaling-selected", Retry::ReadOnly),
 			("import", Retry::Idempotent),

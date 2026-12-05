@@ -17,6 +17,7 @@ pub(crate) mod fixtures;
 pub mod followed;
 pub mod following;
 pub mod hosted;
+pub mod hosting;
 pub mod kind;
 pub mod laws;
 pub mod plain;
@@ -29,7 +30,7 @@ pub mod transcript;
 pub mod wire;
 
 pub use copy::{Copied, Retired};
-pub use share::{Control, Controls, Depth, Detail, Follow, Held, Linked, Numbers, Share};
+pub use share::{Control, Controls, Depth, Detail, Follow, Held, Linked, Numbers, Share, ShownReference};
 pub use source::{Crowded, Delivery, FollowerId, Source};
 pub use wire::Sent;
 
@@ -84,6 +85,16 @@ pub trait Live: Clone + PartialEq + core::fmt::Debug + Serialize + DeserializeOw
 	/// The declared kind for a number that links another live object.
 	fn child_kind(&self, _number: Held) -> Option<&crate::word::Word> {
 		None
+	}
+	/// Locate a reference visible at whole depth, without copying the state.
+	fn shown_reference(&self, _share: &Share, _number: Held) -> Option<ShownReference<'_>> {
+		None
+	}
+	/// Whether a change can alter the set of visible bindings. Kinds may
+	/// skip revalidation only when both the change and any retention it
+	/// needs preserve those bindings.
+	fn changes_references(_change: &Self::Change) -> bool {
+		true
 	}
 	/// Add the number of each reference `change` names.
 	fn change_held(change: &Self::Change, out: &mut Numbers);

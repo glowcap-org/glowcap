@@ -79,6 +79,29 @@ impl Live for Transcript {
 	fn child_kind(&self, number: crate::live::Held) -> Option<&crate::word::Word> {
 		Transcript::child_kind(self, number)
 	}
+	fn shown_reference(
+		&self,
+		share: &crate::live::Share,
+		number: crate::live::Held,
+	) -> Option<crate::live::ShownReference<'_>> {
+		Transcript::shown_reference(self, share, number)
+	}
+	fn changes_references(change: &Change) -> bool {
+		match change {
+			// Opening can forget an older child, even if the new entry holds no reference.
+			Change::Stop(_) | Change::Within(_) | Change::Open(_) | Change::Settle { .. } | Change::Forget { .. } => {
+				true
+			}
+			Change::Progress(progress) => progress.unheard().is_some(),
+			Change::Rewrite { body, .. } => body.holds_control(),
+			// Source trimming leaves children and unanswered requests intact.
+			Change::Title(_)
+			| Change::Append { .. }
+			| Change::Retitle { .. }
+			| Change::Move { .. }
+			| Change::Trim { .. } => false,
+		}
+	}
 	fn change_held(change: &Change, out: &mut Numbers) {
 		change.held(out);
 	}

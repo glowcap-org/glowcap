@@ -108,6 +108,7 @@ export const SESSION_STATE_UNREADABLE = "session-state-unreadable";
 export const ACTIVITY_CURSOR_STALE = "activity-cursor-stale";
 export const LIVE_OBJECT_PAUSED = "live-object-paused";
 export const LIVE_OBJECT_GONE = "live-object-gone";
+export const LIVE_CONTROL_REFUSED = "live-control-refused";
 export const LINK_PREVIEW_INVALID_URL = "link-preview-invalid-url";
 export const LINK_PREVIEW_ADDRESS_BLOCKED = "link-preview-address-blocked";
 export const LINK_PREVIEW_DNS_FAILED = "link-preview-dns-failed";
@@ -486,6 +487,13 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "This is no longer shared.",
 		action: "Ask whoever shared it to share it again.",
+	},
+	"live-control-refused": {
+		subject: "live-object",
+		retry: "after-state-change",
+		reach: false,
+		summary: "Whoever shares this turned that down.",
+		action: null,
 	},
 	"link-preview-invalid-url": {
 		subject: "link-preview",

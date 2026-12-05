@@ -1,0 +1,79 @@
+//! The actors a process and a reader ask through. A turn reads what was
+//! asked and queues it with the connection it arrived over. It changes
+//! nothing itself.
+use super::{Job, Owner};
+use glowcap::Argument;
+use rooms_application::live::hosting::{Call, Reach, Refusal};
+use rooms_glowcap::{
+	client::{Deadline, Tasks},
+	live::{FromProcess, FromReader},
+};
+use std::rc::Weak;
+
+type Turn = Result<Argument, String>;
+
+/// A desk: the actor the process under one access asks at. The session
+/// answers that access a view of it that admits each call under the access.
+pub(super) fn process<P: Tasks + Deadline + Clone + 'static>(
+	owner: Weak<Owner<P>>,
+	desk: u64,
+) -> impl FnMut(Option<&str>, &[Argument]) -> Turn {
+	move |verb, args| {
+		let owner = owner.upgrade().ok_or(Refusal::Closed)?;
+		let verb = FromProcess::verb(verb)?;
+		owner.room()?;
+		let from = glowcap::current_session().map_err(|error| error.to_string())?;
+		let (answer, args) = (owner.answering()?, args.to_vec());
+		owner.push(Job::Process {
+			desk,
+			from,
+			verb,
+			args,
+			answer,
+		});
+		Ok(Argument::Void)
+	}
+}
+
+/// What a share's link names, and what a reference beside a send is: an
+/// actor that holds one reach and asks the table for nothing past it.
+pub(super) fn reader<P: Tasks + Deadline + Clone + 'static>(
+	owner: Weak<Owner<P>>,
+	reach: Reach,
+) -> impl FnMut(Option<&str>, &[Argument]) -> Turn {
+	move |verb, args| {
+		let owner = owner.upgrade().ok_or(Refusal::Closed)?;
+		let asked = FromReader::read(verb, args)?;
+		owner.room()?;
+		let job = match asked {
+			FromReader::Follow { depth, inbox } => {
+				let from = glowcap::current_session().map_err(|error| error.to_string())?;
+				let (inbox, answer) = (inbox.clone(), owner.answering()?);
+				Job::Follow {
+					reach,
+					depth,
+					inbox,
+					from,
+					answer,
+				}
+			}
+			FromReader::Unfollow { inbox } => {
+				let (inbox, answer) = (inbox.clone(), Some(owner.answering()?));
+				Job::Unfollow { reach, inbox, answer }
+			}
+			FromReader::Call { verb, body } => {
+				// Refused here, before the body is copied to wait in the queue.
+				Call::fits(body.len())?;
+				let (body, answer) = (body.to_vec(), owner.answering()?);
+				Job::Call {
+					reach,
+					verb,
+					body,
+					answer,
+				}
+			}
+		};
+		owner.push(job);
+		Ok(Argument::Void)
+	}
+}

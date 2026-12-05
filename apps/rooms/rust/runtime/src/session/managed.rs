@@ -40,11 +40,13 @@ mod retained;
 pub use retained::Custody;
 mod revoked_receipts;
 mod supervision;
+mod sweeper;
 mod watching;
 pub use profile::{production_limits, reader_limits, storage_limits};
 pub use supervision::{DirectoryRegistrations, Membership};
 pub use watching::WorkspaceActivity;
 mod introductions;
+mod live;
 mod records;
 mod refusals;
 mod results;
@@ -92,6 +94,7 @@ struct State<P: Tasks + Deadline + Clone + 'static> {
 	next_line: Cell<u64>,
 	activity: Rc<Activity<P>>,
 	effect_reader: RefCell<Option<Ref>>,
+	live: RefCell<Option<Rc<live::Owner<P>>>>,
 	recording: RefCell<Option<Rc<dyn recording::Sink>>>,
 	credentials: RefCell<Option<Rc<bridge::credentials::Credentials>>>,
 	credential_retention: RefCell<Option<Rc<bridge::retention::Owner<P>>>>,
@@ -162,6 +165,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 				admission: RefCell::new(admission::Admission::default()),
 				activity: Rc::new(Activity::new(host, platform.clone())),
 				effect_reader: RefCell::new(None),
+				live: RefCell::new(None),
 				recording: RefCell::new(None),
 				credentials: RefCell::new(None),
 				credential_retention: RefCell::new(None),
@@ -237,6 +241,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			.activity
 			.reader(&self.state.writer.host, self.state.platform.clone())?;
 		content::receipt_observation::initialize(&self.state)?;
+		let mut live = self.state.live.borrow_mut();
+		if live.is_none() {
+			*live = Some(live::Owner::start(&self.state)?);
+		}
 		Ok(())
 	}
 	/// Derive public use and independently held management. The private root is
@@ -317,7 +325,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 	pub async fn close(&self) -> core::result::Result<(), crate::Error> {
 		self.state.closing.set(true);
 		// Closing blocks a new subscription, so no sweeper starts after this.
-		self.state.changes.close_sweeper().await?;
+		self.state.changes.close_receipts().await?;
 		let drained = async {
 			loop {
 				let changed = self.state.changed.notified();
@@ -338,6 +346,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 				.within(20_000, drained)
 				.await
 				.ok_or_else(|| glowcap::loam::refusal("direct transition admission remains pending; retry close"))??;
+		}
+		if let Some(live) = self.state.live.borrow().as_ref() {
+			live.close();
 		}
 		let recording = self.state.recording.borrow().clone();
 		if let Some(recording) = recording {

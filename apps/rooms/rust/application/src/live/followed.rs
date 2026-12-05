@@ -288,6 +288,11 @@ impl<R> Reading<R> {
 	pub fn copy(&self) -> &dyn Followed {
 		&*self.copy
 	}
+	/// The control this copy names by `number`.
+	pub fn control_reference(&self, number: Held) -> Option<&R> {
+		self.binding(number, Role::Control).map(|(_, reference)| reference)
+	}
+
 	/// The current binding of a number, with its own issuance identity.
 	pub(super) fn binding(&self, number: Held, role: Role) -> Option<(u64, &R)> {
 		let at = self

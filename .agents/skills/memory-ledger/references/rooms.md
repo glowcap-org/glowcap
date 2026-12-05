@@ -17,6 +17,11 @@ execution costs.
   A new revision, loss of the copy, or release to fewer than two views frees
   the entry. Each response owns its output vector. One view or a full cache
   encodes directly.
+- **Issued live references**. `Hosting::issue` retains one reference per
+  visible binding and share, reused by its followers. `MAX_REFERENCES` bounds
+  the entries per object and share, and `MAX_RESIDENT` and `MAX_SHARES` bound
+  the owners. Removing the binding or ending its share releases its entry.
+  The child slot index has one entry per owned child or explicit link.
 - **Work admission rows**: `admission::Registry` retains fixed Copy keys and
   one fixed bucket row per subject under its configured cap. BTreeMap nodes
   allocate only for newly retained subjects. Lookup, atomic debit, refusal and

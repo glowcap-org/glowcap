@@ -1,0 +1,109 @@
+//! What the session does after a change to the table.
+use super::{Job, Out, Owner, deferred};
+use glowcap::loam;
+use rooms_application::live::{
+	hosted::Outgoing,
+	hosting::{Delivery, Effects, ObjectId, Refusal},
+	wire::pages,
+};
+use rooms_glowcap::{
+	client::{Deadline, Tasks},
+	live::{self as wire, Page},
+};
+
+impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
+	/// Do everything a change answered, and everything doing it answers.
+	pub(super) fn apply(&self, mut out: Out<P>) {
+		while !out.is_empty() {
+			let Effects {
+				sends,
+				dropped,
+				withdrawn,
+				refused,
+			} = std::mem::take(&mut out);
+			for (object, send) in sends {
+				self.send(object, &send, &mut out);
+			}
+			for (inbox, why) in dropped {
+				if let Err(error) = self.host.tell(&inbox.to, wire::ENDED, &wire::ended(&why.to_string())) {
+					self.report("tell a live object's reader its follow ended", &error);
+				}
+			}
+			for name in withdrawn {
+				if let Err(error) = self.host.remove_durable(&name) {
+					self.report("withdraw a live object's link", &error);
+				}
+			}
+			for (mut answer, why) in refused {
+				self.answer(&mut answer, Err(why.into()));
+			}
+		}
+	}
+	/// Send one send to each follower it is owed to. Its pages are written
+	/// once. A follower with more sends unsettled than the table leaves one
+	/// is let go and told. One that cannot be sent to is let go and cannot
+	/// be told, and why is reported.
+	fn send(&self, object: ObjectId, send: &Outgoing, out: &mut Out<P>) {
+		let mint = |reach| match self.host.spawn(super::actors::reader(self.this.clone(), reach)) {
+			Ok(reference) => Some(reference),
+			Err(error) => {
+				self.report("make a live object's reference", &error);
+				None
+			}
+		};
+		let deliveries = self.table.borrow_mut().deliver(object, send, mint, out);
+		let mut written: Vec<Page> = pages(&send.bytes).map(|(page, last)| Page::new(page, last)).collect();
+		for delivery in deliveries {
+			let follower = delivery.follower;
+			let Some(permit) = delivery.inbox.taking.permit() else {
+				self.report(
+					"wait for a live object's reader",
+					&loam::refusal(Refusal::Full.to_string()),
+				);
+				let inbox = self.table.borrow_mut().let_go(object, follower);
+				out.dropped.extend(inbox.map(|inbox| (inbox, Refusal::Full)));
+				continue;
+			};
+			if let Err(error) = self.deliver(object, &mut written, delivery, permit) {
+				self.report("send to a live object's reader", &error);
+				drop(self.table.borrow_mut().let_go(object, follower));
+			}
+		}
+	}
+	/// Send the pages to one follower and wait for it to take the last.
+	fn deliver(
+		&self,
+		object: ObjectId,
+		written: &mut [Page],
+		delivery: Delivery<super::Handles<P>>,
+		permit: deferred::Permit<P>,
+	) -> glowcap::Result<()> {
+		let Delivery {
+			follower,
+			inbox,
+			beside,
+		} = delivery;
+		let (last, before) = written
+			.split_last_mut()
+			.ok_or_else(|| loam::refusal("a send to a live object's reader has no pages"))?;
+		for page in before {
+			self.host.tell(&inbox.to, wire::SEND, page.beside(&[]))?;
+		}
+		let taken = self.host.send(&inbox.to, wire::SEND, last.beside(&beside));
+		let this = self.this.clone();
+		permit.run(&self.platform, async move {
+			let result = taken.await;
+			if let Some(owner) = this.upgrade() {
+				if let Err(error) = &result {
+					owner.report("settle a live object's send to its reader", error);
+				}
+				owner.push(Job::Settled {
+					object,
+					follower,
+					delivered: result.is_ok(),
+				});
+			}
+		});
+		Ok(())
+	}
+}

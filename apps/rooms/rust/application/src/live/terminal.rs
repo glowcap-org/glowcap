@@ -13,7 +13,7 @@
 
 pub mod drawing;
 use crate::live::{
-	Control, Follow, Live, Numbers,
+	Control, Follow, Held, Live, Numbers, Share, ShownReference,
 	plain::{self, JSON_COST, MAX_TITLE_BYTES, NotPlain},
 };
 use alloc::{string::String, vec::Vec};
@@ -382,6 +382,14 @@ impl Live for Terminal {
 	fn held(&self, out: &mut Numbers) {
 		out.controls
 			.extend(self.control.as_ref().map(|control| control.reference));
+	}
+	fn shown_reference(&self, share: &Share, number: Held) -> Option<ShownReference<'_>> {
+		let control = self.control.as_ref()?;
+		(control.reference == number && share.controls.includes(&control.word))
+			.then_some(ShownReference::Control(&control.word))
+	}
+	fn changes_references(change: &Change) -> bool {
+		matches!(change, Change::Control(_) | Change::End(_))
 	}
 	fn change_held(change: &Change, out: &mut Numbers) {
 		if let Change::Control(Some(control)) = change {
