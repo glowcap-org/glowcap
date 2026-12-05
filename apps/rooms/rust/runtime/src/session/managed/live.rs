@@ -65,7 +65,7 @@ mod effects;
 mod job;
 use access::Found;
 pub(super) use access::PERMISSION;
-use job::{Job, MAX_ASKED};
+use job::{Asker, Job};
 
 /// What the table reaches its rows by in this session.
 struct Handles<P>(PhantomData<P>);
@@ -260,15 +260,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		}
 	}
 
-	/// Whether a turn may queue one more request.
-	fn room(&self) -> Result<(), Refusal> {
+	/// Whether a turn may queue one more request for `asker`.
+	fn room(&self, asker: Asker) -> Result<(), Refusal> {
 		if self.closed.get() {
 			return Err(Refusal::Closed);
 		}
-		if self.asked.borrow().len() >= MAX_ASKED {
-			return Err(Refusal::Full);
-		}
-		Ok(())
+		job::room(self.asked.borrow().iter().map(Job::asker), asker)
 	}
 	/// Where this turn's answer goes once the owner has it. Every request
 	/// is answered, so one sent without waiting for an answer is refused.
@@ -277,9 +274,17 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		deferred.ok_or_else(|| "a session answers what is asked of a live object".into())
 	}
 	/// Queue a job, and start applying the queue unless that already runs.
-	/// A turn checks `room` first. What the owner queues for itself is
-	/// bounded by its waits, its processes, and its followers, and it
-	/// queues one review at a time. A job that
+	/// A turn checks `room` for its asker first. What the owner queues for
+	/// itself counts against no asker, and is at most
+	/// `(MAX_FOLLOWS + MAX_ASKED) * (MAX_IN_FLIGHT + 1) + MAX_PROCESSES + 2`.
+	/// Every one of these jobs still queued was queued after the oldest of
+	/// them, so a follower it names held a place then or was admitted by one
+	/// of the at most `MAX_ASKED` follows queued ahead of it. Each follower
+	/// queues a settle for each of its `MAX_IN_FLIGHT` sends the table has
+	/// not yet settled, and one unfollow when its connection ends. Each
+	/// place's process queues one `Gone`. One `Expire` waits at a time,
+	/// because the owner arms its timer only with nothing queued, and one
+	/// `Review`, because its one sweep waits for the answer. A job that
 	/// arrives after the session stopped hosting is refused.
 	fn push(&self, job: Job) {
 		if self.closed.get() {
@@ -554,8 +559,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		}
 	}
 
-	/// Wait for the table's next withdrawal of a closed object.
+	/// Wait for the table's next withdrawal of a closed object. A queued
+	/// job may still change when that is, and an `Expire` may already wait
+	/// among them, so the owner arms only with nothing queued.
 	fn arm(&self) {
+		if !self.asked.borrow().is_empty() {
+			return;
+		}
 		let next = self.table.borrow().next_expiry();
 		let mut expiry = self.expiry.borrow_mut();
 		if expiry.as_ref().map(|(at, _)| *at) == next {
