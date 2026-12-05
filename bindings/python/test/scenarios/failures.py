@@ -440,6 +440,77 @@ async def _iroh_interrupted_close_settles_every_dial() -> None:
     second.exception()
 
 
+async def _iroh_interrupt_in_a_connection_close_settles_every_dial() -> None:
+    from glowcap.iroh import _IrohLoop
+
+    class Netlayer:
+        def cancel_connect(self, _request_id):
+            return None
+
+    class Connection:
+        def key(self):
+            return 7
+
+        def close(self):
+            raise KeyboardInterrupt
+
+    loop = _IrohLoop(Netlayer())
+    loop.register(Connection())
+    first = asyncio.get_running_loop().create_future()
+    second = asyncio.get_running_loop().create_future()
+    loop._dials[11] = first
+    loop._dials[12] = second
+    try:
+        loop.close()
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("the interrupt did not reach the caller of close()")
+    assert first.done() and second.done(), "an interrupt in a connection close left a dial unsettled"
+    assert not loop._dials, "an interrupt in a connection close left a dial registered"
+    first.exception()
+    second.exception()
+
+
+async def _iroh_transport_close_releases_the_netlayer_after_a_failure() -> None:
+    from glowcap._iroh_async import _IrohLoop, _IrohTransport
+
+    first_failure = RuntimeError("connection close refused")
+    second_failure = RuntimeError("loop close refused")
+
+    class Netlayer:
+        released = 0
+
+        def _start_close_task(self):
+            self.released += 1
+
+    class Connection:
+        def key(self):
+            return 7
+
+        def close(self):
+            raise first_failure
+
+    class Loop(_IrohLoop):
+        closed_calls = 0
+
+        def close(self, failure=None):
+            self.closed_calls += 1
+            raise second_failure
+
+    netlayer = Netlayer()
+    loop = Loop(object())
+    transport = _IrohTransport(Connection(), loop, netlayer, owns_loop=True)
+    try:
+        transport.close()
+    except RuntimeError as observed:
+        assert observed is first_failure, "close raised something other than its first failure"
+    else:
+        raise AssertionError("a failed close was swallowed")
+    assert loop.closed_calls == 1, "a failed connection close skipped closing the loop"
+    assert netlayer.released == 1, "a failed close left the netlayer unreleased"
+
+
 async def _local_tell_failure_belongs_to_host() -> None:
     from glowcap._trampoline import _BehaviorEntry, _tell_local
 

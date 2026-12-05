@@ -169,15 +169,15 @@ class _IrohLoop:
             return
         self._failure = failure
         self._closed = True
-        if self._aio_loop is not None and self._fd >= 0:
-            self._aio_loop.remove_reader(self._fd)
-            self._fd = -1
-        for w in list(self._conns.values()):
-            self._wake_closed(w, failure)
-            w.conn.close()
-        self._conns.clear()
         cancel_failure: BaseException | None = None
         try:
+            if self._aio_loop is not None and self._fd >= 0:
+                self._aio_loop.remove_reader(self._fd)
+                self._fd = -1
+            for w in list(self._conns.values()):
+                self._wake_closed(w, failure)
+                w.conn.close()
+            self._conns.clear()
             for request_id in list(self._dials):
                 try:
                     self._netlayer.cancel_connect(request_id)
@@ -188,8 +188,8 @@ class _IrohLoop:
                     if cancel_failure is None:
                         cancel_failure = error
         finally:
-            # An interrupt raised by a cancel still propagates, after every dial
-            # is settled and none stays registered.
+            # An interrupt anywhere above still propagates, after every dial is
+            # settled and none stays registered.
             for fut in self._dials.values():
                 if not fut.done():
                     fut.set_exception(failure or GlowcapError(_ERR_CLOSED, "iroh loop closed"))
@@ -337,17 +337,26 @@ class _IrohTransport:
         self._closed = True
         # Drop the routing entry first so no further readiness record resolves
         # a waiter on this connection, then free the sidecar connection (no
-        # call parks on it, so the release cannot race a read).
-        self._loop.unregister(self._conn)
-        self._conn.close()
+        # call parks on it, so the release cannot race a read). The dialing
+        # transport owns the loop and netlayer: close the loop (removing the
+        # readiness-fd reader and waking every waiter) before releasing the
+        # netlayer, so no callback still touches the endpoint when it is freed.
+        # Each step runs even when an earlier one failed, and the first failure
+        # is the one raised.
+        steps = [lambda: self._loop.unregister(self._conn), self._conn.close]
         if self._owns_loop:
-            # The dialing transport owns the loop and netlayer: close the loop
-            # (removing the readiness-fd reader and waking every waiter) before
-            # releasing the netlayer, so no callback still touches the endpoint
-            # when it is freed.
-            self._loop.close()
+            steps.append(self._loop.close)
             if self._owned_netlayer is not None:
-                self._owned_netlayer._start_close_task()
+                steps.append(self._owned_netlayer._start_close_task)
+        first: BaseException | None = None
+        for step in steps:
+            try:
+                step()
+            except BaseException as error:
+                if first is None:
+                    first = error
+        if first is not None:
+            raise first
 
     async def wait_closed(self) -> None:
         """Join an owned endpoint release started by synchronous ``close``."""
