@@ -98,9 +98,8 @@ pub enum ErrorKind {
 	Broken,
 	/// A named lookup found nothing (`GLOWCAP_ERR_NOT_FOUND`).
 	NotFound,
-	/// The Host refused a call that waits on a peer still handshaking
-	/// (`GLOWCAP_ERR_WOULD_BLOCK`), as `Host::enliven` and `Host::fetch_at` do.
-	/// Nothing was committed, so retry once the handshake settles.
+	/// The call would have had to wait (`GLOWCAP_ERR_WOULD_BLOCK`). Nothing was
+	/// committed, so retry after progress.
 	WouldBlock,
 	/// A caller-provided output buffer was too small
 	/// (`GLOWCAP_ERR_BUFFER_TOO_SMALL`).
