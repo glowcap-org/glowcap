@@ -70,6 +70,7 @@ const checks = .{
     @import("source_check/rooms_scenes.zig"),
     @import("source_check/runtime_paths.zig"),
     @import("source_check/test_wiring.zig"),
+    @import("source_check/inline_tests.zig"),
     entry_wiring,
     @import("source_check/ui.zig"),
     @import("source_check/css_wellformed.zig"),
