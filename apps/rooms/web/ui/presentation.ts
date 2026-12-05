@@ -91,20 +91,29 @@ export function useProgress(pending: boolean, delay: number = PRESENTATION.busy,
 	return pending && run.visible(identity, delay);
 }
 
-/** The press props of a control whose own work is `busy`. A busy control is
- * in flight whatever else is true, so it is never DOM-disabled: it stays where
- * the keyboard is, says it refuses the press with `aria-disabled`, and drops
- * the click with its default, so a busy submit does not submit. A caller may
- * pass a group's in-flight flag as `disabled` to every control of the group,
- * the pressed one included. The caller's `disabled` takes a control out of
- * reach only while it is not busy, and the browser then fires no click. */
+interface PressProps<E> {
+	disabled: boolean | undefined;
+	"aria-disabled"?: true;
+	onClick: ((event: E) => void) | undefined;
+}
+const BUSY_PRESS: PressProps<{ preventDefault(): void }> = Object.freeze({
+	disabled: false,
+	"aria-disabled": true,
+	onClick: (event: { preventDefault(): void }) => event.preventDefault(),
+});
+
+/** The press props of a control whose own work is `busy`, to spread last on
+ * the control. A busy control is in flight whatever `disabled` says: it keeps
+ * the keyboard, wears `aria-disabled`, and drops the click with its default, so
+ * a busy submit does not submit. Every busy control shares one answer. An idle
+ * control gets the caller's `disabled` and its own `onClick`, so a group's
+ * in-flight flag bars every control of the group but the pressed one. */
 export function busyPress<E extends { preventDefault(): void }>(
 	busy: boolean,
 	disabled: boolean | undefined,
 	onClick: ((event: E) => void) | undefined,
-): { disabled: boolean | undefined; "aria-disabled"?: true; onClick: (event: E) => void } {
-	if (busy) return { disabled: false, "aria-disabled": true, onClick: (event) => event.preventDefault() };
-	return { disabled, onClick: (event) => onClick?.(event) };
+): PressProps<E> {
+	return busy ? BUSY_PRESS : { disabled, onClick };
 }
 
 // A mounted, quiet live region announces a delayed wait once. It is outside
