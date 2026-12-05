@@ -17,12 +17,15 @@ use super::{
 };
 use crate::bot::{
 	background,
+	error::Error,
+	fault::{self, Fail},
 	record::STOP,
 	reminders::now,
 	rooms::{Called, Rooms},
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::live::transcript;
+use rooms_platform::storage::StorageError;
 use std::convert::Infallible;
 
 /// Refuses a call that is not one the object's control takes.
@@ -66,24 +69,28 @@ fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<(), &'static
 	if call.verb.as_str() != transcript::STOP || !call.body.is_empty() {
 		return Err(NO_SUCH_CALL);
 	}
+	// The stop is saved before any command is asked to stop, because that
+	// ask cannot be taken back. An idle turn already ended, so only its
+	// commands stop. A saved stop whose commands could not be asked is
+	// refused, and the reader's next stop asks them again.
 	feed.call_off(|turn| {
+		let saved = if fault::fails(Fail::StopWrite) {
+			Err(Error::Storage(StorageError::Io(std::io::Error::from_raw_os_error(5))))
+		} else {
+			env.ledger.borrow_mut().call_off(env.store, turn)
+		};
+		saved.map_err(|error| {
+			env.store
+				.log(&format!("turn {}: the stop could not be saved: {error}", turn.0));
+			NOT_STOPPED
+		})?;
 		background::stop_turn(env.store.root(), turn, now()).map_err(|error| {
 			env.store.log(&format!(
 				"turn {}: its commands could not be asked to stop: {error}",
 				turn.0
 			));
 			NOT_STOPPED
-		})?;
-		// An idle turn already ended, so only its commands stop.
-		env.ledger
-			.borrow_mut()
-			.call_off(env.store, turn)
-			.map(drop)
-			.map_err(|error| {
-				env.store
-					.log(&format!("turn {}: the stop could not be saved: {error}", turn.0));
-				NOT_STOPPED
-			})
+		})
 	})
 }
 

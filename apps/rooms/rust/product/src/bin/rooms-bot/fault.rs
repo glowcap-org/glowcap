@@ -181,6 +181,7 @@ points! {
 		/// A session that starts again for a setting change, which waits
 		/// after its process starts for longer than a test's reopen wait.
 		SlowReopen = "slow-reopen",
+		StopWrite = "stop-write",
 		/// A verb's budget, spent as it dials the session.
 		SpentAttach = "spent-attach",
 		/// A verb's budget, spent as it reaches the conversation `--dm` names.
