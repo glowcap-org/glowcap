@@ -8,8 +8,9 @@
 //! the test layers do.
 //!
 //! A file declares a test when it holds a top-level `test` declaration whose
-//! body is more than discards, so a block that only wires other files is not a
-//! test of its own. A wiring statement is `_ = @import("path.zig");`, or
+//! body is more than wiring, so a block that only wires other files is not a
+//! test of its own. Any other statement, including a discard of a call's
+//! result, makes the block a test. A wiring statement is `_ = @import("path.zig");`, or
 //! `_ = name;` for a top-level `const name = @import("path.zig")` of the same
 //! file. The condition of an `if` is not evaluated. A discard in a loop, a
 //! `switch` prong, an inner block, a function, or a container wires nothing,
@@ -138,13 +139,13 @@ fn opensTestAtLineStart(source: []const u8) bool {
 }
 
 /// True when `tree` holds a top-level `test` declaration whose body does more
-/// than discard.
+/// than wire an import.
 fn declaresTest(tree: *const Ast) bool {
     for (tree.rootDecls()) |decl| {
         if (tree.nodeTag(decl) != .test_decl) continue;
         var buffer: [2]Ast.Node.Index = undefined;
         const statements = tree.blockStatements(&buffer, tree.nodeData(decl).opt_token_and_node[1]) orelse return true;
-        for (statements) |statement| if (discarded(tree, statement) == null) return true;
+        for (statements) |statement| if (wiredPath(tree, statement) == null) return true;
     }
     return false;
 }
@@ -167,8 +168,8 @@ fn appendWired(arena: std.mem.Allocator, tree: *const Ast, out: *std.ArrayList([
 /// Append the path `statement` discards, or the paths each branch of an `if`
 /// statement discards. Any other statement wires nothing.
 fn appendStatement(arena: std.mem.Allocator, tree: *const Ast, statement: Ast.Node.Index, out: *std.ArrayList([]const u8)) std.mem.Allocator.Error!void {
-    if (discarded(tree, statement)) |operand| {
-        const path = zig_syntax.importedFile(tree, operand) orelse importedByName(tree, operand) orelse return;
+    if (discarded(tree, statement) != null) {
+        const path = wiredPath(tree, statement) orelse return;
         return out.append(arena, path);
     }
     const branch = tree.fullIf(statement) orelse return;
@@ -181,6 +182,13 @@ fn appendBranch(arena: std.mem.Allocator, tree: *const Ast, branch: Ast.Node.Ind
     var buffer: [2]Ast.Node.Index = undefined;
     const statements = tree.blockStatements(&buffer, branch) orelse return appendStatement(arena, tree, branch, out);
     for (statements) |statement| try appendStatement(arena, tree, statement, out);
+}
+
+/// The `.zig` path `statement` wires, or null unless it discards an
+/// `@import("….zig")` or a top-level `const` bound to one.
+fn wiredPath(tree: *const Ast, statement: Ast.Node.Index) ?[]const u8 {
+    const operand = discarded(tree, statement) orelse return null;
+    return zig_syntax.importedFile(tree, operand) orelse importedByName(tree, operand);
 }
 
 /// The operand of the statement `_ = operand;`, or null for another statement.
@@ -311,11 +319,20 @@ test "a commented-out discard and a module import wire nothing" {
     }, &.{"n/root.zig"}, &.{ "n/module.zig", "n/off.zig" });
 }
 
-test "a block of discards alone declares no test" {
+test "a block of import discards alone declares no test" {
     try expectDark(&.{
         .{ "w/wiring.zig", "test {\n    _ = @import(\"x.zig\");\n}\ncomptime {\n    _ = 1;\n}\n" },
         .{ "w/real.zig", "test {\n    _ = @import(\"x.zig\");\n}\ntest \"real\" {\n    try @import(\"std\").testing.expect(true);\n}\n" },
     }, &.{}, &.{"w/real.zig"});
+}
+
+test "a test that discards a call's result is a test, and an import discard is not" {
+    try expectDark(&.{
+        .{ "c/call.zig", "test {\n    _ = try parse(1);\n}\n" },
+        .{ "c/value.zig", "const x = 1;\ntest {\n    _ = x;\n}\n" },
+        .{ "c/field.zig", "test {\n    _ = @import(\"a.zig\").Sub;\n}\n" },
+        .{ "c/wiring.zig", "const a = @import(\"a.zig\");\ntest {\n    _ = a;\n    _ = @import(\"b.zig\");\n}\n" },
+    }, &.{}, &.{ "c/call.zig", "c/field.zig", "c/value.zig" });
 }
 
 test "the remedy names only roots that can import the file, or none" {
