@@ -9,6 +9,7 @@ const signals = @import("../operability/signals.zig");
 const clock = @import("../operability/clock.zig");
 const argv = @import("../argv.zig");
 const schema = @import("schema.zig");
+const stdin_lines = @import("stdin_lines.zig");
 const Parsed = @import("../cmd/types.zig").Parsed;
 
 const McpCatalog = registry.McpCatalog;
@@ -18,30 +19,6 @@ const McpCatalog = registry.McpCatalog;
 fn writeMessage(io: std.Io, body: []const u8) !void {
     try std.Io.File.stdout().writeStreamingAll(io, body);
     try std.Io.File.stdout().writeStreamingAll(io, "\n");
-}
-
-/// One JSON-RPC message, or null at end of stream.
-///
-/// A line longer than the read buffer raises `MessageTooLong` rather than
-/// killing the server. The rest of that line is discarded first, so the next
-/// read starts at a message boundary instead of part-way through the one we
-/// refused. The caller answers with an invalid-request error and carries on.
-fn readMessage(gpa: std.mem.Allocator, reader: anytype) !?[]u8 {
-    while (true) {
-        const line = reader.interface.takeDelimiterInclusive('\n') catch |err| switch (err) {
-            error.EndOfStream => return null,
-            error.StreamTooLong => {
-                // best-effort: a stream that cannot even skip the oversized
-                // line surfaces its failure on the next read.
-                _ = reader.interface.discardDelimiterInclusive('\n') catch {};
-                return error.MessageTooLong;
-            },
-            else => return err,
-        };
-        const trimmed = std.mem.trim(u8, line, " \t\r\n");
-        if (trimmed.len == 0) continue;
-        return try gpa.dupe(u8, trimmed);
-    }
 }
 
 fn catalogFromArg(s: []const u8) ?McpCatalog {
@@ -297,29 +274,20 @@ fn writeError(io: std.Io, gpa: std.mem.Allocator, id_json: []const u8, code: i32
     try writeMessage(io, body.items);
 }
 
-fn closeStdin(io: *std.Io) void {
-    std.Io.File.stdin().close(io.*);
-}
-
 /// Default MCP idle (no message) and max session lifetimes. Zero disables a cap.
 /// Millisecond spans share `clock.nowMs`'s `i64` so every comparison in
 /// `CapsWatch` is plain signed arithmetic against one clock type.
 pub const default_idle_ms: i64 = 30 * 60 * 1000;
 pub const default_max_session_ms: i64 = 8 * 60 * 60 * 1000;
 
+/// Requests a stop when a cap is reached. The stdin reader sees the stop
+/// within one poll, so this closes nothing the reader holds.
 const CapsWatch = struct {
     io: std.Io,
-    io_box: *std.Io,
     last_activity_ms: *std.atomic.Value(i64),
     started_ms: i64,
     idle_ms: i64,
     max_session_ms: i64,
-    closed: std.atomic.Value(bool) = .init(false),
-
-    fn closeOnce(self: *CapsWatch) void {
-        if (self.closed.swap(true, .acq_rel)) return;
-        closeStdin(self.io_box);
-    }
 
     pub fn run(self: *CapsWatch) void {
         while (!signals.stopRequested()) {
@@ -327,7 +295,6 @@ const CapsWatch = struct {
             if (self.max_session_ms != 0 and now - self.started_ms >= self.max_session_ms) {
                 log.info(self.io, "mcp max session reached, draining", .{});
                 signals.requestStop();
-                self.closeOnce();
                 return;
             }
             if (self.idle_ms != 0) {
@@ -338,14 +305,12 @@ const CapsWatch = struct {
                 if (now - last >= self.idle_ms) {
                     log.info(self.io, "mcp idle timeout, draining", .{});
                     signals.requestStop();
-                    self.closeOnce();
                     return;
                 }
             }
             // tolerant: a refused sleep is this task's cancel request. Nothing is lost: the watch ends as it does on a stop.
-            std.Io.sleep(self.io, std.Io.Duration.fromMilliseconds(100), .real) catch break;
+            std.Io.sleep(self.io, std.Io.Duration.fromMilliseconds(100), .real) catch return;
         }
-        self.closeOnce();
     }
 };
 
@@ -392,12 +357,10 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
 
 fn serveMcp(ctx: *Ctx, catalog: McpCatalog, idle_ms: i64, max_session_ms: i64) !u8 {
     signals.install();
-    var io_box = ctx.io;
     var last_activity = std.atomic.Value(i64).init(clock.nowMs());
     const started_ms = last_activity.load(.unordered);
     var caps = CapsWatch{
         .io = ctx.io,
-        .io_box = &io_box,
         .last_activity_ms = &last_activity,
         .started_ms = started_ms,
         .idle_ms = idle_ms,
@@ -417,10 +380,10 @@ fn serveMcp(ctx: *Ctx, catalog: McpCatalog, idle_ms: i64, max_session_ms: i64) !
     }
 
     var read_buf: [65536]u8 = undefined;
-    var reader = std.Io.File.stdin().reader(ctx.io, &read_buf);
+    var lines: stdin_lines.Lines = .{ .fd = std.posix.STDIN_FILENO, .buf = &read_buf };
 
     while (!signals.stopRequested()) {
-        const body = readMessage(ctx.gpa, &reader) catch |err| {
+        const body = lines.next(ctx.gpa) catch |err| {
             if (signals.stopRequested()) break;
             if (err == error.MessageTooLong) {
                 // Refuse the one message, keep the session. The id is

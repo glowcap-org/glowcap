@@ -10,6 +10,7 @@ comptime {
     _ = @import("refusal_cases.zig");
     _ = @import("builtin_cases.zig");
     _ = @import("install_cases.zig");
+    _ = @import("mcp_stdin_cases.zig");
     _ = @import("cmd_cases.zig");
     _ = @import("ergonomics_cases.zig");
     _ = @import("repl_cases.zig");
