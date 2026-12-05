@@ -229,6 +229,11 @@ fn kept_inbox(workdir: &Path, turn: TurnId) -> Result<Filled, String> {
 	Ok(filled)
 }
 
+/// Why a file past what the turn's files may hold is not saved.
+fn past_turn_cap() -> String {
+	format!("this message's files together pass the {TURN_CAP} byte limit")
+}
+
 async fn save<R: Rooms>(
 	(rooms, store): (&R, &Store),
 	(workdir, turn): (&Path, TurnId),
@@ -242,15 +247,18 @@ async fn save<R: Rooms>(
 	for trigger in triggers {
 		let mut row = Vec::new();
 		for file in &trigger.files {
-			number += 1;
+			// A saved name may hold the highest index, which leaves no number.
+			let Some(next) = number.checked_add(1) else {
+				row.push(Fetched::Skipped(past_turn_cap()));
+				continue;
+			};
+			number = next;
 			if file.size > FILE_CAP {
 				row.push(Fetched::Skipped(format!("it is larger than the {FILE_CAP} byte limit")));
 				continue;
 			}
 			if total.saturating_add(file.size) > TURN_CAP {
-				row.push(Fetched::Skipped(format!(
-					"this message's files together pass the {TURN_CAP} byte limit"
-				)));
+				row.push(Fetched::Skipped(past_turn_cap()));
 				continue;
 			}
 			let relative = turn_dir(turn).join(format!("{number}-{}", sanitize(&file.name)));
@@ -506,6 +514,22 @@ mod tests {
 		big.set_len(TURN_CAP as u64).unwrap();
 		let saved = fetch_more(at, &work, TurnId(1), &[second], ends).await;
 		assert_eq!(saved, [[Fetched::Saved("inbox/1/2-image.png".into())]]);
+	}
+
+	/// A saved name at the highest index leaves no number for the next file,
+	/// which is refused as the turn's files past their limit.
+	#[cfg(feature = "test-support")]
+	#[tokio::test]
+	async fn a_file_after_the_highest_possible_index_is_refused() {
+		use crate::bot::rooms::files::Files;
+		let (scratch, store, [first, second, _]) = pictures("bot-inbox-last-index");
+		let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
+		let ends = Instant::now() + std::time::Duration::from_secs(30);
+		let at = (&rooms, &store);
+		fetch(at, &work, TurnId(1), &[first], ends).await;
+		std::fs::write(work.join(format!("inbox/1/{}-last", usize::MAX)), "").unwrap();
+		let saved = fetch_more(at, &work, TurnId(1), &[second], ends).await;
+		assert_eq!(saved, [[Fetched::Skipped(past_turn_cap())]]);
 	}
 
 	#[test]
