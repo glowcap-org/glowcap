@@ -9,6 +9,7 @@ const node_mod = @import("../../node.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 const gift_tickets = @import("../handoffs/gifts/tickets.zig");
 const routes = @import("routes.zig");
+const exporter_cache = @import("../redeem/dials/exporter_cache.zig");
 
 const Node = node_mod.Node;
 const Internal = node_mod.Internal;
@@ -31,8 +32,9 @@ pub const Slot = struct {
     ownership: Ownership,
     /// Opened only to redeem a handoff and not yet selected by an application.
     provisional_exporter: bool = false,
-    /// The session owner ended routing before releasing this retained shell.
-    exporter_selection_retired: bool = false,
+    /// Head of this session's exporter-cache rows, chained through
+    /// `exporter_cache.Row.next`. Borrows the cache's key bytes.
+    cached_identity: ?[]const u8 = null,
 };
 
 /// Register one Node-owned, heap-pinned negotiating peer.
@@ -114,7 +116,7 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     }
     gift_recipe.removeForPeer(self, peer_handle);
 
-    Internal.evictExporterCache(self, peer_handle);
+    exporter_cache.evictChain(self, removed.cached_identity);
     Internal.failWithdrawsForPeer(self, peer_handle);
     // Home-owned staged Passable work must fail while its foreign routes still
     // identify the exact projections and escrows that need retirement.

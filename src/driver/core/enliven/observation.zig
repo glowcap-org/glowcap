@@ -20,7 +20,7 @@ pub const Enliven = struct {
     allocator: std.mem.Allocator,
     state: union(enum) {
         starting,
-        dialing: struct { id: u64, ticket: engine.Node.PendingId },
+        dialing: *@import("../enliven.zig").ParkedEnliven,
         lookup: u64,
         fetching: struct { id: u64, peer: engine.PeerHandle, provenance: host_mod.PeerProvenance, observer: actors.Listener },
         ready: struct { capability: capability.Ref, provenance: host_mod.PeerProvenance, peer: ?engine.PeerHandle = null },
@@ -62,7 +62,7 @@ pub const Enliven = struct {
     /// A pending dial and a local lookup have no fetch session.
     pub fn fetchPeer(self: *const Enliven) ?engine.PeerHandle {
         return switch (self.state) {
-            .dialing => |pending| if (self.host.pending_enlivens.getPtr(pending.ticket)) |group| group.selected else null,
+            .dialing => |node| if (self.host.pending_enlivens.getPtr(node.ticket)) |group| group.selected else null,
             .fetching => |fetching| fetching.peer,
             .ready => |ready| ready.peer,
             else => null,
@@ -98,7 +98,7 @@ pub const Enliven = struct {
                 const lookup = self.host.publication_lookup orelse unreachable;
                 lookup.cancel(lookup.context, .{ .origin = .{ .local = id } });
             },
-            .dialing => |dialing| @import("../enliven.zig").cancelParkedObservation(self.host, self, dialing.id, dialing.ticket),
+            .dialing => |parked| @import("../enliven.zig").cancelParkedObservation(self.host, self, parked),
             .fetching => |fetching| release.cancelObserved(self.host, fetching.id, fetching.observer),
             .ready => |ready| self.host.releaseCapabilityTerminal(ready.capability, null),
             .failed, .taken => {},
@@ -177,8 +177,8 @@ pub const Recipient = union(enum) {
         }
     }
 
-    pub fn park(self: Recipient, id: u64, ticket: engine.Node.PendingId) void {
-        if (self == .observed) self.observed.state = .{ .dialing = .{ .id = id, .ticket = ticket } };
+    pub fn park(self: Recipient, node: *@import("../enliven.zig").ParkedEnliven) void {
+        if (self == .observed) self.observed.state = .{ .dialing = node };
     }
 
     pub fn observe(self: Recipient, host: *Host, session: *HostSession, row: *settlement.VowRow, provenance: host_mod.PeerProvenance) !void {

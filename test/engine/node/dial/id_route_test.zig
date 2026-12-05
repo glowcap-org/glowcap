@@ -405,3 +405,21 @@ test "id route bundles refuse routes that prove a different key" {
     try std.testing.expectEqual(@as(usize, 0), node.pendingDialCount());
     try std.testing.expect(node.nextAction() == null);
 }
+
+test "an exporter session with partner verification off cannot complete an identity route" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x43)));
+    defer node.deinit();
+
+    const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x44))).publicKey().toDesignator();
+    const id_locator = try allocator.print("ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh", .{ key[0..], key[0..] });
+    defer allocator.free(id_locator);
+    const ticket = (try node.stageDial(id_locator)).pending;
+    try std.testing.expectEqual(ticket, node.nextAction().?.dial.pending);
+
+    const exporter = try node.registerPeer(.{ .verify_partner_handshake = false });
+    node.peer(exporter).?.bindVerifiedChannelKey(crypto.PeerKey.fromDesignator(&key).?);
+    try std.testing.expectError(error.PeerIdentityMismatch, node.exporterDialed(ticket, 0, exporter));
+    try std.testing.expect(node.pendingDial(ticket, 0) != null);
+    try std.testing.expectEqual(@as(usize, 0), node.redeems.dials.exporters.count());
+}

@@ -65,14 +65,17 @@ pub fn openDialedLocator(self: *Host, locator: model.PeerLocator) !*HostSession 
 
 /// Realize one dial effect the core admitted before its current close barrier.
 /// The ticket, not an adapter-side lifecycle exception, is the authority that
-/// permits minting its session while Host finish is sealed.
+/// permits minting its session while Host finish is sealed. A terminating or
+/// closed Host refuses with `HostClosing`, because its close already cancels
+/// every route. Null means the route is not running or already has its
+/// opening session.
 pub fn openPendingDial(self: *Host, ticket: engine.Node.PendingId, route_index: usize) !?*HostSession {
     return openPendingDialFrom(self, .mint, ticket, route_index);
 }
 
 fn openPendingDialFrom(self: *Host, source: PeerSource, ticket: engine.Node.PendingId, route_index: usize) !?*HostSession {
     try self.refuseReentry();
-    if (!self.lifecyclePhase().serving()) return null;
+    if (!self.lifecyclePhase().serving()) return error.HostClosing;
     const view = self.node.pendingDialForOpen(ticket, route_index) orelse return null;
     const locator = view.locator;
     const had_selection = self.acceptableLocator() != null;

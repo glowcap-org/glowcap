@@ -167,9 +167,10 @@ pub const DurablePin = peer_identity.DurablePin;
 /// What authenticated the durable identity a partner advertised (ADR-0028).
 /// Derived from the evidence one session holds, never from its
 /// transport symbol: same transport name, different code realizing the
-/// connection, different answer. `Peer.partnerDurableProvenance` is the one
-/// derivation. `driver_core.vocab.DurableProvenance` aliases this type so the
-/// byte-fed tier, the trace, and the C ABI all read one verdict.
+/// connection, different answer. `Peer.partnerDurableProvenance` derives this
+/// evidence class, and `Peer.provesDurableKey` gates identity on it and on
+/// partner verification. `driver_core.vocab.DurableProvenance` aliases this
+/// type so the byte-fed tier, the trace, and the C ABI report one class.
 pub const DurableProvenance = peer_identity.DurableProvenance;
 
 pub const EngineError = @import("peer/errors.zig").Error;
@@ -294,6 +295,7 @@ pub const Peer = struct {
     pub const demandedPartnerKey = peer_identity.demandedPartnerKey;
     pub const verifiedChannelKey = peer_identity.verifiedChannelKey;
     pub const partnerDurableProvenance = peer_identity.partnerDurableProvenance;
+    pub const provesDurableKey = peer_identity.provesDurableKey;
 
     pub const PendingReservation = peer_outbound.PendingReservation;
     pub const InlinePassableStagingReservation = peer_outbound.InlinePassableStagingReservation;

@@ -116,11 +116,6 @@ pub fn installDiscovered(self: *Node, peer_handle: PeerHandle, owned: []u8) void
     self.gifts.recipe.by_exporter.putAssumeCapacity(peer_handle, .{ .discovered = owned });
 }
 
-pub fn replaceDiscovered(self: *Node, peer_handle: PeerHandle, location: model.PeerLocator) !void {
-    const owned = try prepareDiscovered(self, peer_handle, location);
-    installDiscovered(self, peer_handle, owned);
-}
-
 pub fn get(self: *const Node, peer_handle: PeerHandle) []const u8 {
     const locations = self.gifts.recipe.by_exporter.get(peer_handle) orelse return "";
     return locations.effective();

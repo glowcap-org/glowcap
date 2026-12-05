@@ -5,14 +5,15 @@ const enliven = @import("../enliven.zig");
 const host = @import("../host.zig");
 const action = @import("../host/action.zig");
 const pump = @import("../host/pump.zig");
+const sparse_index = @import("../sparse_index.zig");
 
 const Ticket = engine.Node.PendingId;
 const Queue = struct { head: Ticket, tail: Ticket };
 pub const SessionMap = std.AutoHashMapUnmanaged(engine.PeerHandle, Queue);
 
 /// Reserve the sparse peer-to-ticket index before Node consumes the dial.
-/// The ticket retains the existing waiter storage. A per-peer head/tail
-/// index lets an outbound drain wake its own waiters without a host-wide scan.
+/// A per-peer head/tail index lets an outbound drain wake its own waiters
+/// without a host-wide scan.
 /// Only sessions with adopted waiters have entries, and Host owns the map.
 pub fn reserve(self: *host.Host, ticket: Ticket, peer: engine.PeerHandle) !void {
     if (self.pending_enlivens.contains(ticket) and !self.pending_enliven_sessions.contains(peer))
@@ -33,26 +34,29 @@ pub fn select(self: *host.Host, ticket: Ticket, peer: engine.PeerHandle) void {
     }
 }
 
+/// Continue the session's parked enlivens in adoption order until its outbound
+/// waterline refuses one or none remain. A refused row waits for the next
+/// outbound drain.
 pub fn advance(self: *host.Host, session: *host.HostSession) void {
     const peer = session.peer_handle;
     std.debug.assert(session.flow.enliven == .ready);
-    const queue = self.pending_enliven_sessions.get(peer).?;
-    const group = self.pending_enlivens.getPtr(queue.head).?;
-    const parked = group.at(group.cursor);
-    if (!enliven.continueParkedEnliven(self, session, parked)) {
-        session.flow.enliven = .pressured;
-        parked.recipient.park(parked.vow_id, queue.head);
-        return;
+    while (self.pending_enliven_sessions.get(peer)) |queue| {
+        const group = self.pending_enlivens.getPtr(queue.head).?;
+        const node = group.head().?;
+        if (!enliven.continueParkedEnliven(self, session, node.row)) {
+            session.flow.enliven = .pressured;
+            node.row.recipient.park(node);
+            return;
+        }
+        group.waiters.remove(&node.link);
+        enliven.freeParkedEnliven(self, node);
+        if (group.drained()) removeGroup(self, queue.head);
     }
-    enliven.freeParkedEnliven(self, parked);
-    group.cursor += 1;
-    if (group.cursor == group.len()) removeGroup(self, queue.head);
-    if (session.flow.enliven == .ready) pump.markDirty(self, peer);
 }
 
 pub fn removeGroup(self: *host.Host, ticket: Ticket) void {
-    var group = self.pending_enlivens.fetchRemove(ticket).?.value;
-    defer group.rest.deinit(self.allocator);
+    const group = self.pending_enlivens.fetchRemove(ticket).?.value;
+    std.debug.assert(group.drained());
     const peer = group.selected orelse return;
     const queue = self.pending_enliven_sessions.getPtr(peer).?;
     if (queue.head == ticket) {
@@ -60,6 +64,8 @@ pub fn removeGroup(self: *host.Host, ticket: Ticket) void {
             queue.head = next;
         } else {
             std.debug.assert(self.pending_enliven_sessions.remove(peer));
+            if (self.pending_enliven_sessions.count() == 0)
+                sparse_index.settleEmptied(&self.pending_enliven_sessions, self.allocator);
             if (self.sessions.get(peer)) |session| {
                 session.flow.enliven = .idle;
                 if (session.lifecyclePhase() == .finishing) pump.markDirty(self, peer);
@@ -80,11 +86,14 @@ pub fn removeGroup(self: *host.Host, ticket: Ticket) void {
     }
 }
 
-pub fn breakGroup(self: *host.Host, group: *const enliven.PendingEnlivenGroup, failure: action.VowFailure, reason: engine.Broken, zig_dial_error: ?anyerror) void {
-    for (group.cursor..group.len()) |index| {
-        const parked = group.at(index);
-        enliven.failParkedEnliven(self, parked, group.selected, failure, reason, zig_dial_error);
-        enliven.freeParkedEnliven(self, parked);
+/// Settle and free every waiter, leaving the group drained for its caller to
+/// retire. Failing a waiter runs no embedder code (an observation records its
+/// failure and a public vow queues an action), so nothing unlinks a node while
+/// this pops them.
+pub fn breakGroup(self: *host.Host, group: *enliven.PendingEnlivenGroup, failure: action.VowFailure, reason: engine.Broken, zig_dial_error: ?anyerror) void {
+    while (group.popHead()) |node| {
+        enliven.failParkedEnliven(self, node.row, group.selected, failure, reason, zig_dial_error);
+        enliven.freeParkedEnliven(self, node);
     }
 }
 

@@ -292,3 +292,147 @@ test "core host: a bare keyed sturdyref matches the channel-proved key, whatever
         }),
     );
 }
+
+test "core host: a later identity route takes the opening seat a failed route held" {
+    const allocator = std.testing.allocator;
+    var host = test_host.init(allocator, @as([32]u8, @splat(0x74)), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+
+    try host.setAdvertisedLocator(tcpLocator("127.0.0.1:7602"));
+    const key = keyedDesignator(@as([32]u8, @splat(0x75)));
+    const id_locator = try allocator.print(
+        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.iroh",
+        .{ key[0..], key[0..], key[0..], key[0..] },
+    );
+    defer allocator.free(id_locator);
+
+    // Two identity routes race. The third waits for one of them to fail.
+    const ticket = (try host.node.stageDial(id_locator)).pending;
+    try std.testing.expectEqual(@as(usize, 0), host.node.nextAction().?.dial.route_index);
+    try std.testing.expectEqual(@as(usize, 1), host.node.nextAction().?.dial.route_index);
+    const first = (try host.openPendingDial(ticket, 0)) orelse return error.MissingPendingDial;
+    defer host.releaseSession(first) catch |err| std.debug.panic("release first: {s}", .{@errorName(err)});
+    const second = (try host.openPendingDial(ticket, 1)) orelse return error.MissingPendingDial;
+    defer host.releaseSession(second) catch |err| std.debug.panic("release second: {s}", .{@errorName(err)});
+
+    try host.dialFailed(ticket, 0, .peer_unreachable, "first route unavailable");
+    const retry = while (try host.nextAction()) |action| switch (action) {
+        .dial => |dial| break dial,
+        else => {},
+    } else return error.MissingPendingDial;
+    try std.testing.expectEqual(@as(usize, 2), retry.route_index);
+    const third = (try host.openPendingDial(ticket, 2)) orelse return error.MissingPendingDial;
+    defer host.releaseSession(third) catch |err| std.debug.panic("release third: {s}", .{@errorName(err)});
+
+    // The failed route reports nothing. Each running route keeps its own
+    // session, and neither opens twice.
+    try std.testing.expect(host.pendingDial(ticket, 0) == null);
+    try std.testing.expectEqual(second.peer_handle, host.pendingDial(ticket, 1).?.opening_peer.?);
+    try std.testing.expectEqual(third.peer_handle, host.pendingDial(ticket, 2).?.opening_peer.?);
+    try std.testing.expect((try host.openPendingDial(ticket, 1)) == null);
+    try std.testing.expect((try host.openPendingDial(ticket, 2)) == null);
+}
+
+test "core host: a cancelled exporter session leaves the identity cache before its release" {
+    const allocator = std.testing.allocator;
+    var client = test_host.init(allocator, @as([32]u8, @splat(0x7a)), Host.Options.init(.unchecked, frame_cap));
+    defer client.deinit();
+    var server = test_host.init(allocator, @as([32]u8, @splat(0x7b)), Host.Options.init(.unchecked, frame_cap));
+    defer server.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+    const pair = try openPair(allocator, &client, &server, "127.0.0.1:7611", &dials);
+
+    // The staged dial selects the open session and caches it for its identity.
+    _ = try client.node.stageDial("ocapn://127.0.0.1%3A7611.tcp");
+    while (try client.nextAction()) |_| {}
+    try std.testing.expectEqual(@as(usize, 1), client.node.redeems.dials.exporters.count());
+
+    try client.beginSessionClose(pair.a, .cancel, 0);
+    var saw_close = false;
+    while (try client.nextAction()) |action| switch (action) {
+        .flush => while (try pair.a.takeOutbound()) |frame_value| {
+            var frame = frame_value;
+            frame.deinit();
+        },
+        .close => {
+            try std.testing.expect(pair.a.isTerminating());
+            try std.testing.expectEqual(@as(usize, 0), client.node.redeems.dials.exporters.count());
+            try client.releaseSession(pair.a);
+            saw_close = true;
+        },
+        else => {},
+    };
+    try std.testing.expect(saw_close);
+}
+
+/// Open the client's id dial over its iroh route to `server` and drive the
+/// handshake open. `bind_channel` installs both realizers' channel proofs.
+fn openIdDial(
+    allocator: std.mem.Allocator,
+    client: *Host,
+    server: *Host,
+    client_key: []const u8,
+    server_key: []const u8,
+    bind_channel: bool,
+    dials: *std.ArrayList(ParkedDial),
+) !struct { ticket: glowcap.ocapn.engine.Node.PendingId, session: *driver.core.HostSession } {
+    const iroh: model.PeerLocator = .{ .transport = model.transport.iroh, .designator = server_key, .hints = model.Hints.emptyFalse() };
+    try server.setAdvertisedLocator(iroh);
+    try client.ensureAdvertisedLocator(model.transport.iroh);
+    const id_locator = try allocator.print("ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh", .{ server_key, server_key });
+    defer allocator.free(id_locator);
+    const ticket = (try client.node.stageDial(id_locator)).pending;
+    try std.testing.expectEqual(ticket, client.node.nextAction().?.dial.pending);
+    const dialed = (try client.openPendingDial(ticket, 0)) orelse return error.MissingPendingDial;
+    const accepted = try server.openAcceptedAdvertised(model.transport.iroh);
+    if (bind_channel) {
+        try client.bindVerifiedChannelKey(dialed, server_key);
+        try server.bindVerifiedChannelKey(accepted, client_key);
+    }
+    const pair = Pair{ .ah = client, .a = dialed, .bh = server, .b = accepted };
+    try pumpToQuiescence(allocator, &.{ client, server }, &.{pair}, dials);
+    try std.testing.expect(dialed.sessionOpen());
+    return .{ .ticket = ticket, .session = dialed };
+}
+
+test "core host: an id dial's open session without channel proof is refused as unverified" {
+    const allocator = std.testing.allocator;
+    const client_seed = @as([32]u8, @splat(0x7c));
+    const server_seed = @as([32]u8, @splat(0x7d));
+    var client = test_host.init(allocator, client_seed, nextRouteOptions());
+    defer client.deinit();
+    var server = test_host.init(allocator, server_seed, nextRouteOptions());
+    defer server.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const opened = try openIdDial(allocator, &client, &server, &keyedDesignator(client_seed), &keyedDesignator(server_seed), false, &dials);
+    try std.testing.expectError(
+        driver.core.HostError.PeerIdentityUnverified,
+        client.exporterDialed(opened.ticket, 0, opened.session),
+    );
+    try std.testing.expect(client.pendingDial(opened.ticket, 0) != null);
+}
+
+test "core host: partner verification off proves no durable key, even over a proved channel" {
+    const allocator = std.testing.allocator;
+    const client_seed = @as([32]u8, @splat(0x7e));
+    const server_seed = @as([32]u8, @splat(0x7f));
+    var client_options = nextRouteOptions();
+    client_options.verify_partner = false;
+    var client = test_host.init(allocator, client_seed, client_options);
+    defer client.deinit();
+    var server = test_host.init(allocator, server_seed, nextRouteOptions());
+    defer server.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const opened = try openIdDial(allocator, &client, &server, &keyedDesignator(client_seed), &keyedDesignator(server_seed), true, &dials);
+    try std.testing.expectError(
+        driver.core.HostError.PeerIdentityUnverified,
+        client.exporterDialed(opened.ticket, 0, opened.session),
+    );
+    try std.testing.expect(client.pendingDial(opened.ticket, 0) != null);
+    try std.testing.expectEqual(@as(usize, 0), client.node.redeems.dials.exporters.count());
+}

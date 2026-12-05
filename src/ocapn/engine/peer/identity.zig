@@ -73,3 +73,12 @@ pub fn partnerDurableProvenance(self: *const Peer, designator: []const u8) Durab
     }
     return .unauthenticated;
 }
+
+/// Whether this session proves its partner holds the durable key `designator`
+/// names: partner verification is on and the byte channel's verified far end
+/// is that key. A session with verification off proves nothing about its
+/// partner, whatever its channel evidence.
+pub fn provesDurableKey(self: *const Peer, designator: []const u8) bool {
+    return self.verify_partner_handshake and
+        partnerDurableProvenance(self, designator) == .authenticated_transport;
+}

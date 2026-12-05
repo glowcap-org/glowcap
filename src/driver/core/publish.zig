@@ -334,10 +334,11 @@ fn removeDurableRow(self: *Host, swiss: []const u8) error{ UnknownPublication, N
     self.vat.releaseActor(localActorId(removed.value.actor) catch unreachable);
 }
 
-/// What authenticated the durable identity a partner advertised (ADR-0028).
-/// A thin alias over the engine's own derivation, so the byte-fed tier, the
-/// live trace, and every C consumer read the one verdict the pre-open
-/// chokepoint already reached.
+/// The evidence class behind the durable identity a partner advertised
+/// (ADR-0028). A thin alias over the engine's derivation, so the byte-fed
+/// tier, the live trace, and every C consumer report the same class. An
+/// identity gate reads `engine.Peer.provesDurableKey`, which also requires
+/// partner verification.
 /// `pub` for the Host-core siblings, not for embedders. Host-core internal.
 pub fn durableProvenance(
     peer: *const engine.Peer,
