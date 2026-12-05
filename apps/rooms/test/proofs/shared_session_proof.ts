@@ -8,6 +8,7 @@ import type { Argument } from "@glowcap/runtime";
 // Two production pages consume one managed process workspace. Setup selects a
 // strong use field; reload and process restart must recover that exact owner.
 import { chromium, type Page } from "playwright";
+import { scenarioDeadline } from "../support/deadline.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT, SESSION } from "../support/paths.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
@@ -65,7 +66,9 @@ const httpPort = await webPort(front);
 const roomPort = await roomPortOf(httpPort);
 const ingress = loginRelay(httpPort);
 let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
-const deadline = setTimeout(() => fail("managed shared-page scenario timed out after 180s"), 180_000);
+// The step's wrapper deadline sits just above this one, so the scenario reports
+// where it stood before the wrapper ends it without a word.
+const deadline = scenarioDeadline("managed shared-page", 300);
 function start() {
 	return startSessionPeer(state, [
 		"--transport=tcp",
@@ -138,8 +141,10 @@ try {
 		await control("join", { locator: [`127.0.0.1:${roomPort}`], nick: ["durable-member"], room: [room] });
 	}
 	browser = await chromium.launch({ args: ["--no-sandbox"] });
+	deadline.at("opening the workspace cold");
 	await proveWorkspaceInventory(browser, httpPort);
 	await proveColdWorkspace(browser, httpPort);
+	deadline.at("attaching two pages to the session");
 	const firstContext = await browser.newContext();
 	const secondContext = await browser.newContext();
 	let first = await firstContext.newPage();
@@ -192,8 +197,10 @@ try {
 	);
 	await say(second, "One managed member, two views");
 	for (const page of [first, second]) await bubble(page, "One managed member, two views");
+	deadline.at("showing a room's presence and audience");
 	await proveRoomPresence(browser, httpPort, [first, second]);
 	await proveRoomAudience(browser, httpPort, first, second);
+	deadline.at("sharing files");
 	await proveSharedImage(first, second, png).catch(async (error) => {
 		console.error("SHARED-FILE-FAILURE", error);
 		try {
@@ -224,6 +231,7 @@ try {
 	await second.waitForSelector("#line:not([disabled])");
 	await bubble(second, "One managed member, two views");
 	// A use endpoint does not turn its public inventory into management.
+	deadline.at("reading where the session works and what it holds");
 	await first.click("#settingsBtn");
 	await first.click("#sessionTab");
 	await proveSharedSessionMoveLayout(first);
@@ -235,6 +243,7 @@ try {
 	await first.locator(".session-access-modal").getByRole("button", { name: "Close", exact: true }).click();
 	await first.click("#settingsClose");
 	const runtime = await openRoomsRuntime({ cleartext: [tcp.plain] });
+	deadline.at("sharing a room link and recovering a directory");
 	const directory = await Directory.connect(`127.0.0.1:${roomPort}`, (address) => dial(address, runtime));
 	try {
 		await proveSharedRoomLink(directory, [first, second]);
@@ -256,6 +265,7 @@ try {
 		undefined,
 		{ timeout: 30_000 },
 	);
+	deadline.at("restarting the session process");
 	// The actual session process restores its graph, publications and receipts.
 	// Each page keeps its place and its draft, says it is reconnecting for as
 	// long as the session is gone, and dials the restarted session by itself.
@@ -340,6 +350,7 @@ try {
 	}
 	await say(first, "After managed process restart");
 	await bubble(second, "After managed process restart");
+	deadline.at("working offline and settling a draft conflict");
 	await proveSharedSessionOffline(second, secondContext, secondWire, "Typed while this device had no network", first);
 	await proveSharedDraftConflict(second, secondContext, secondWire, first, async (text) => {
 		const { workspace } = await control("status", {});
@@ -357,6 +368,7 @@ try {
 	try {
 		const session = await dial(`127.0.0.1:${sessionPort}`, reader);
 		const workspace = await session.enliven(link);
+		deadline.at("recovering a half-open session");
 		await proveSharedSessionHalfOpen(
 			second,
 			secondWire,
@@ -368,6 +380,7 @@ try {
 	} finally {
 		await reader.close();
 	}
+	deadline.at("rotating a room's authority");
 	await proveSharedRoomAuthorityRotation(first, async () => {
 		const status = await control("status", {});
 		console.error("ROOM-AUTHORITY-STATE", JSON.stringify(status));
@@ -406,8 +419,10 @@ try {
 	if (refusal.status !== 302) fail(`login ingress did not refuse the unauthenticated upgrade: ${refusal.status}`);
 	await refusal.body?.cancel();
 	const refusedBeforeDm = ingress.refused;
+	deadline.at("a direct conversation with a browser peer");
 	await proveSharedMixedDirect(browser, httpPort, [first, second], png, ingress.origin);
 	if (ingress.refused !== refusedBeforeDm) fail("the shared DM tried the login-protected public relay");
+	deadline.at("editing access and replacing the session");
 	await proveManagedAccessEditor(
 		browser,
 		first,
@@ -432,7 +447,7 @@ try {
 		"Managed process startup, two production pages, shared drafts, files, cold restart and reset recovery passed.",
 	);
 } finally {
-	clearTimeout(deadline);
+	deadline.clear();
 	await browser?.close();
 	await ingress.close();
 	await reapOwned();

@@ -64,6 +64,14 @@ async function layout(page: Page): Promise<MoveLayout | null> {
 }
 
 export async function proveSharedSessionMoveLayout(page: Page): Promise<void> {
+	// The Session tab draws the list after the click that opens it returns.
+	await page.waitForFunction(
+		() => document.querySelectorAll(".session-moves .entries > .entry").length === 3,
+		undefined,
+		{ timeout: 10_000 },
+	).catch(async () =>
+		fail(`Where this browser works never listed three destinations: ${JSON.stringify(await layout(page))}`)
+	);
 	const wide = await layout(page);
 	if (
 		wide == null || wide.rows.length !== 3 ||
