@@ -46,13 +46,10 @@ pub const SharedRuntime = struct {
         if (self.leases != 0) return false;
         const allocator = self.allocator;
         if (self.runtime.deinitOutcome()) |failure| {
-            if (self.runtime.opts.unhandled_failure) |observer| {
-                observer.report(observer.ctx, failure);
-            } else {
-                // best-effort: no caller is left to take the failure, so it is
-                // dropped. A caller that wants it closes through
-                // `Session.close` or sets the `unhandled_failure` observer.
-            }
+            // best-effort: no caller is left to take the failure, so without
+            // an `unhandled_failure` observer it is dropped. A caller that
+            // wants it closes through `Session.close` or sets the observer.
+            if (self.runtime.opts.unhandled_failure) |observer| observer.report(observer.ctx, failure);
         }
         allocator.destroy(self);
         return true;
