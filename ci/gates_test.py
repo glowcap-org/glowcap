@@ -165,7 +165,8 @@ class RunnerTest(unittest.TestCase):
             with self.subTest(phase=phase):
                 self.assertEqual(recorder.run("run", phase), 0)
                 self.assertEqual([argv for argv, _ in recorder.calls], [expected(command) for _, command in gates])
-                combined.extend(recorder.calls)
+                if phase not in GROUPS.FOCUSED_PHASES:
+                    combined.extend(recorder.calls)
                 self.assertEqual(recorder.out, ROOT / "zig-out/evidence" / phase)
                 self.assertEqual(recorder.written()["outcome"], "passed")
                 self.assertEqual(
@@ -174,7 +175,9 @@ class RunnerTest(unittest.TestCase):
                 )
                 self.assertFalse(recorder.noted)
         self.assertEqual(recorder.run("run"), 0)
-        self.assertEqual(recorder.calls, combined, "a full run is every phase in order")
+        self.assertEqual(
+            recorder.calls, combined, "a full run uses the owning aggregates instead of focused substitutes"
+        )
         self.assertEqual(recorder.out, ROOT / "zig-out/evidence")
         self.assertTrue(recorder.noted, "a clean full run attaches its record to HEAD")
         dirty = Recorder(dirty=True)

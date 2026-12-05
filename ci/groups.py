@@ -64,6 +64,7 @@ BROWSER_BUILDS = (
     build("zig build loam-browser-build rooms-web-build"),
     build("zig build rooms-archive-build rooms-session-build iroh-abi"),
 )
+SITE_CHECK_STEPS = "site-render-check site-tabs-check"
 
 GROUPS = (
     # The source contracts compile only their checkers, so they report within
@@ -122,7 +123,11 @@ GROUPS = (
                 prerequisite("zig build runtime-toolchain-check -Doptimize=safe"),
                 build("zig build runtime-check-build -Doptimize=safe"),
                 long("zig build runtime-check -Doptimize=safe"),
-            ]
+            ],
+            "rooms-process": [
+                build("zig build rooms-peers-test -Dcompile-only -Doptimize=safe"),
+                long("zig build rooms-peers-test -Doptimize=safe"),
+            ],
         },
     ),
     # The optional Mbed TLS relay is absent from the base library graph, so
@@ -217,7 +222,11 @@ GROUPS = (
                 gate("zig build loam-browser-test"),
                 gate("zig build rooms-rust-browser-test"),
                 gate("zig build ocapnviz-live-browser"),
-                gate("zig build site-render-check site-tabs-check"),
+                gate(f"zig build {SITE_CHECK_STEPS}"),
+            ],
+            "site-content": [
+                build(f"zig build {SITE_CHECK_STEPS} -Dcompile-only"),
+                gate(f"zig build {SITE_CHECK_STEPS}"),
             ],
             "browser-journeys": [
                 *BROWSER_BUILDS,
@@ -320,6 +329,8 @@ GROUP_NAMES = tuple(group.name for group in GROUPS)
 # Every phase belongs to exactly one group.
 PHASES = {phase: gates for group in GROUPS for phase, gates in group.phases.items()}
 assert len(PHASES) == sum(len(group.phases) for group in GROUPS), "a phase name is in two groups"
+# Selected by a narrower plan. Full validation runs the owning aggregate.
+FOCUSED_PHASES = {"rooms-process", "site-content"}
 # Heavy phases a scheduled or dispatched run always includes. Any other run
 # includes one only when a changed path starts with one of its owners, the
 # sources whose change the phase alone proves. The Goblins matrix is the one
