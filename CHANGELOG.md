@@ -116,6 +116,7 @@ Releases before 0.1.7 are in the
 - When a setting change starts a Rooms bot's closed agent session again, the next message gets the agent's answer to it, not the answer the restart left unread.
 - A line said to a Rooms bot's ACP agent just as its work ends starts more work that answers it. A turn that ends before the agent reads a line said to it says so instead of posting an answer that leaves the line out.
 - A question or an approval an ACP agent asks between a Rooms bot's turns is declined, so the agent does not wait on it and the next turn does not wait to its deadline behind it.
+- A request an ACP agent sends a Rooms bot in a line over 4 MiB, such as an approval that holds a large file's diff, is refused and the turn goes on, instead of waiting to its deadline. An answer that long fails the request it answers.
 
 ## [0.1.9] - 2026-11-27
 

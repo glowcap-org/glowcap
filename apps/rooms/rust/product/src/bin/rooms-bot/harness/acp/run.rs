@@ -5,7 +5,7 @@ use super::{
 	rpc::{self, Message, Refusal},
 	v2::Client,
 };
-use crate::bot::harness::{Act, Exchanged, FailureKind, Permission, Signal, Step, Thread, lines};
+use crate::bot::harness::{Act, Exchanged, FailureKind, Permission, Signal, Skipped, Step, Thread, lines};
 use serde_json::{Value, json};
 
 /// What a run asks of its adapter, from the turn.
@@ -266,13 +266,44 @@ pub(super) fn read(client: &mut Client, line: &str) -> Exchanged {
 		}))),
 		None => out.lines.extend(rpc::unreadable(line)),
 	}
-	// A request still held once the run has no prompt under way waits for a
-	// turn that is over, so it is cancelled as Stop would.
+	settle_held(client, &mut out);
+	out
+}
+
+/// A request still held once the run has no prompt under way waits for a
+/// turn that is over, so it is cancelled as Stop would.
+fn settle_held(client: &mut Client, out: &mut Exchanged) {
 	if client.settled() {
 		let cancelled = client.asked().cancel();
 		out.lines.extend(cancelled.lines);
 		out.signals.extend(cancelled.signals);
 	}
+}
+
+/// The refusal of a request of the adapter's too long to read.
+pub(super) const TOO_LONG_REQUEST: &str = "the request is longer than the bot reads";
+/// The failure of the bot's request whose answer is too long to read.
+pub(super) const TOO_LONG_ANSWER: &str = "the adapter's answer is longer than the bot reads";
+
+/// What the client does with a line of the adapter's too long to read. A
+/// request is refused by its id, and an answer to the bot's request fails
+/// that request. Anything else is lost, and the run's end notes it.
+pub(super) fn skipped(client: &mut Client, skipped: &Skipped) -> Exchanged {
+	let mut out = Exchanged::default();
+	match (skipped.member("id"), skipped.member("method")) {
+		(Some(id), Some(_)) => {
+			if let Ok(id) = serde_json::from_str::<Value>(id) {
+				out.lines.push(rpc::error(&id, rpc::INVALID_REQUEST, TOO_LONG_REQUEST));
+			}
+		}
+		(Some(id), None) => {
+			if let Ok(id) = id.parse::<u64>() {
+				client.respond(id, Err(Refusal::new(rpc::INTERNAL_ERROR, TOO_LONG_ANSWER)), &mut out);
+			}
+		}
+		(None, _) => {}
+	}
+	settle_held(client, &mut out);
 	out
 }
 

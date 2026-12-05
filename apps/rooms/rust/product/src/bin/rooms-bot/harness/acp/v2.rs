@@ -19,7 +19,7 @@ use super::{
 	rpc::{self, Refusal},
 	run::{self, Requests, Setup},
 };
-use crate::bot::harness::{Exchanged, FailureKind, Signal, Thread, lines};
+use crate::bot::harness::{Exchanged, FailureKind, Signal, Skipped, Thread, lines};
 use open::Open;
 use rooms_application::live::transcript::Answer;
 use serde_json::{Value, json};
@@ -326,6 +326,10 @@ impl Thread for Client {
 		let mut out = run::read(self, line);
 		out.signals.splice(0..0, before);
 		out
+	}
+
+	fn skipped(&mut self, skipped: &Skipped) -> Exchanged {
+		run::skipped(self, skipped)
 	}
 
 	fn settled(&self) -> bool {

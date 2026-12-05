@@ -4,7 +4,7 @@
 //! its bound, or the table's bound.
 use super::*;
 use crate::bot::{
-	harness::{Ask, Asking, Exchanged, FailureKind, Prepare},
+	harness::{Ask, Asking, Exchanged, FailureKind, Prepare, Skipped},
 	rooms::ConversationId,
 	runner::Answering,
 };
@@ -16,7 +16,8 @@ use rooms_testing::scratch::Scratch;
 /// takes `S:<n>` by reporting that it uses `n` of its context, then `A`. On
 /// `P:ask` it asks a question with `Q` and answers with what `R:` gives it.
 /// On `P:own` it answers, then asks a request of its own with `O`. Each `R:`
-/// it takes is appended to `answers`.
+/// it takes is appended to `answers`. On `P:big` it asks request 7 in a line
+/// longer than the runner reads.
 const AGENT: &str = r#"while read -r line; do
 case "$line" in
 S:*) echo "U:${line#S:}"; echo A ;;
@@ -25,6 +26,7 @@ P:ask) echo Q ;;
 R:*) echo "${line#R:}" >> answers; echo "F:$$ ${line#R:}" ;;
 P:die) echo boom >&2; exit 3 ;;
 P:own) echo "F:$$ own"; echo O ;;
+P:big) printf '{"id":7,"method":"ask","params":"'; head -c 4194400 /dev/zero | tr '\0' x; printf '"}\n' ;;
 P:*) echo "F:$$ ${line#P:}" ;;
 C) echo cancelled ;;
 X) echo closed ;;
@@ -93,6 +95,12 @@ impl Thread for Lines {
 			_ => {}
 		}
 		out
+	}
+	fn skipped(&mut self, skipped: &Skipped) -> Exchanged {
+		Exchanged {
+			lines: vec![format!("R:skipped {}\n", skipped.member("id").unwrap_or("none"))],
+			..Exchanged::default()
+		}
 	}
 	fn settled(&self) -> bool {
 		matches!(self.0, Stage::Idle | Stage::Done)
@@ -515,5 +523,22 @@ async fn a_request_made_between_turns_is_declined() {
 		);
 		tokio::time::sleep(Duration::from_millis(10)).await;
 	}
+	live.unwrap().close().await;
+}
+
+#[tokio::test]
+async fn an_oversized_request_is_answered_and_the_turn_goes_on() {
+	let dirs = Dirs::new("bot-thread-oversized");
+	let place = dirs.place();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation(&dirs, "big"), THREAD_IDLE, &place, &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	let (ran, live) = hear(None, Duration::from_secs(10), async |hearing| {
+		opened.first(hearing).await
+	})
+	.await;
+	assert!(answer(&ran).ends_with(" skipped 7"), "{:?}", ran.finish);
 	live.unwrap().close().await;
 }

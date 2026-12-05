@@ -14,7 +14,7 @@
 //! more than [`MAX_LIVE_THREADS`]. It ends at once, without closing, when a
 //! turn cannot stop it any other way.
 use super::{
-	EXIT_GRACE, Finish, Heard, LONG_LINE, Lines, Place, Ran, Replied, Spawned, Told, Watched,
+	EXIT_GRACE, Finish, Heard, LONG_LINE, Lines, Place, Ran, Read, Replied, Spawned, Told, Watched,
 	fold::{Fold, decide},
 	input::{Ids, writer},
 	reap, spawn,
@@ -329,40 +329,41 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 						}
 					}
 				},
-				read = reading.next(&mut stdout) => match read {
-					Ok(Some(text)) => {
-						let out = thread.read(&text);
-						write(input.as_ref(), out.lines);
-						// Between turns, only what the harness reports of its thread
-						// counts, and a request no turn hears is declined.
-						let signals = kept.keep(out.signals);
-						match phase {
-							Phase::Turn => {
-								if !signals.is_empty() {
-									tell(Event::Signals(signals));
-								}
-								if let Some(next) = settle(&mut *thread, &mut input, idle, said, &tell) {
-									phase = next;
-								}
+				read = reading.next(&mut stdout) => {
+					let out = match read {
+						Ok(Read::Line(text)) => thread.read(&text),
+						Ok(Read::Skipped(skipped)) => thread.skipped(&skipped),
+						Ok(Read::End) => break true,
+						Err(error) => {
+							notes.push(format!("reading the harness's output failed: {error}"));
+							break false;
+						}
+					};
+					write(input.as_ref(), out.lines);
+					// Between turns, only what the harness reports of its thread
+					// counts, and a request no turn hears is declined.
+					let signals = kept.keep(out.signals);
+					match phase {
+						Phase::Turn => {
+							if !signals.is_empty() {
+								tell(Event::Signals(signals));
 							}
-							Phase::Between { .. } => {
-								decline_unheard(&mut *thread, &mut kept, input.as_ref(), signals);
-								if !thread.ready() {
-									phase = closing(&mut *thread, &mut input);
-								}
-							}
-							Phase::Closing { .. } => {
-								decline_unheard(&mut *thread, &mut kept, input.as_ref(), signals);
-								if thread.settled() {
-									input = None;
-								}
+							if let Some(next) = settle(&mut *thread, &mut input, idle, said, &tell) {
+								phase = next;
 							}
 						}
-					}
-					Ok(None) => break true,
-					Err(error) => {
-						notes.push(format!("reading the harness's output failed: {error}"));
-						break false;
+						Phase::Between { .. } => {
+							decline_unheard(&mut *thread, &mut kept, input.as_ref(), signals);
+							if !thread.ready() {
+								phase = closing(&mut *thread, &mut input);
+							}
+						}
+						Phase::Closing { .. } => {
+							decline_unheard(&mut *thread, &mut kept, input.as_ref(), signals);
+							if thread.settled() {
+								input = None;
+							}
+						}
 					}
 				},
 			}
@@ -376,7 +377,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		exited
 	};
 	drop(input);
-	if reading.skipped > 0 || reading.skipping {
+	if reading.skipped_any() {
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
