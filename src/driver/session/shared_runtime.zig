@@ -1,8 +1,9 @@
 //! Heap-stable HostRuntime lease shared by a Server and yielded Sessions.
 //!
 //! The listener begins with one lease and every accepted Session owns another.
-//! The last explicit release returns the runtime teardown result. Implicit and
-//! deferred release retain an otherwise callerless failure at the runtime.
+//! The last explicit release returns the runtime teardown result. At the last
+//! lease, implicit and deferred release hand that failure to
+//! `opts.unhandled_failure`, and drop it when no observer is set.
 
 const std = @import("std");
 
@@ -45,7 +46,13 @@ pub const SharedRuntime = struct {
         if (self.leases != 0) return false;
         const allocator = self.allocator;
         if (self.runtime.deinitOutcome()) |failure| {
-            if (self.runtime.opts.unhandled_failure) |observer| observer.report(observer.ctx, failure);
+            if (self.runtime.opts.unhandled_failure) |observer| {
+                observer.report(observer.ctx, failure);
+            } else {
+                // best-effort: no caller is left to take the failure, so it is
+                // dropped. A caller that wants it closes through
+                // `Session.close` or sets the `unhandled_failure` observer.
+            }
         }
         allocator.destroy(self);
         return true;
