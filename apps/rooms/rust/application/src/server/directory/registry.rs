@@ -231,13 +231,7 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 	fn own(&self, connection: C) -> Option<&Registration<C, R>> {
 		self.by_connection.get(&connection).and_then(|key| self.rows.get(key))
 	}
-	pub fn register(
-		&mut self,
-		connection: C,
-		request: Register<R>,
-		id: Id,
-		_now: u64,
-	) -> Result<Withdrawn<C, R>, Refusal> {
+	pub fn register(&mut self, connection: C, request: Register<R>, id: Id) -> Result<Withdrawn<C, R>, Refusal> {
 		let mut request = request;
 		if request.allocation == NicknameAllocation::Automatic {
 			request.nick = self.available_nick(&request.nick, connection, request.claimant.as_deref())?;

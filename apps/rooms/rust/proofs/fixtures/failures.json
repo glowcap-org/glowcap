@@ -8,6 +8,7 @@
     "listener-serving",
     "listener-transport-held",
     "listener-unsupported",
+    "nick-not-allowed",
     "nick-taken",
     "nick-too-long",
     "no-room-managers",
