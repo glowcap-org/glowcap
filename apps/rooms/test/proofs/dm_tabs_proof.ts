@@ -146,7 +146,7 @@ const deadline = setTimeout(() => fail("web-dm-tabs scenario timed out after 180
 
 // The Rooms web service serves the page and runs the room + relay over plain TCP.
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",
