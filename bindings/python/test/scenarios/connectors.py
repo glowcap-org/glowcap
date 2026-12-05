@@ -11,8 +11,8 @@ from glowcap._transport import Connector
 
 
 async def _closing_host_finishes_after_its_dial_is_cancelled() -> None:
-    """Host close cancels the one pending dial. The cancel acknowledgement is
-    the last close-relevant event, so the close completes with no verb after it."""
+    """Host close cancels the one pending dial, and the close completes with no
+    verb after the acknowledgement: the close driver wakes on it and drains."""
     host = Host()
     locator = Locator(TRANSPORT_TCP, "127.0.0.1:9012", {})
     started = asyncio.Event()

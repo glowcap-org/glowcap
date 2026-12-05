@@ -236,8 +236,6 @@ class _ProgressMixin(HostMixinBase):
                 _check_host(_host.glowcap_host_dial_cancelled(self._raw, ticket, route_index))
                 # Retiring a pending dial is close-relevant pending work.
                 self.signal_close_activity()
-                # The acknowledgement can stage close actions that need a drain.
-                self.schedule_kick()
         finally:
             self._cancelling_dials.discard(key)
 

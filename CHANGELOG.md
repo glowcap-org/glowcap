@@ -104,7 +104,6 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
-- In the Python binding, acknowledging a cancelled dial schedules an action drain, as the Rust binding does, so the close actions that acknowledgement stages are not left waiting for another verb.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the connector's future can call `dial_channel` after the Host's retirement of the dial's channel has already read the close outcome. That call returns the closed error where it could have panicked.
 - A Rooms member whose connection proves their key can still answer and stop the turns they asked a bot after a reload or a reconnect, while the room stays open. A different member who takes their nickname can do neither. A page that a Rooms server forwards is still a new member after a reload ([a page the server forwards](apps/rooms/limitations.md#a-page-the-server-forwards)). The fix is in the Rooms directory.
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.
