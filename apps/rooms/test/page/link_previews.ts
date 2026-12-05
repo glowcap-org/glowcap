@@ -66,6 +66,8 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 	const page = await join(browser, httpPort);
 	let retryRequests = 0;
 	let retryRefreshed = false;
+	let releaseLong = () => {};
+	const longHeld = new Promise<void>((release) => releaseLong = release);
 	try {
 		await page.route("**/link-preview/image?*", async (route) => {
 			const target = new URL(route.request().url()).searchParams.get("url");
@@ -94,6 +96,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 				retryRefreshed = new URL(route.request().url()).searchParams.get("refresh") === "1";
 				await answer(route, metadata(target, { title: "A Quick Guide to Medium" }));
 			} else if (target === LONG_HOST) {
+				await longHeld;
 				await answer(route, metadata(target, { title: "A host longer than its card" }));
 			} else if (target === BROKEN_IMAGE) {
 				await answer(
@@ -165,8 +168,11 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		}
 
 		// A host longer than its card keeps its end, where the name that owns it
-		// is written, and marks the cut where it starts.
+		// is written, and marks the cut where it starts. A preview that outlasts
+		// the loading delay shows loading, then the card.
 		await page.fill("#line", LONG_HOST);
+		await page.locator(".draft-link-previews .link-preview-card.loading").waitFor({ timeout: 10_000 });
+		releaseLong();
 		const long = page.locator(".draft-link-previews .link-preview-card.ready");
 		await long.waitFor({ timeout: 10_000 });
 		const cut = await long.locator(".link-preview-copy small bdi").evaluate((host) => {
