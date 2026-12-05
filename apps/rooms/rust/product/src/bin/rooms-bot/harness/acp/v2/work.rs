@@ -205,6 +205,11 @@ impl Work {
 		}
 	}
 
+	/// Whether `session` is a subagent the parent announced.
+	pub(super) fn knows(&self, session: &str) -> bool {
+		self.subagents.contains_key(session)
+	}
+
 	/// A subagent announced, or its description patched: a field the update
 	/// carries replaces the held one, and `null` clears it. Its state is the
 	/// child's own, which a turn's record does not hold.

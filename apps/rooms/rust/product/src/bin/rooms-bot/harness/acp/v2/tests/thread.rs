@@ -221,6 +221,27 @@ fn a_question_left_waiting_when_the_work_ends_or_asked_between_turns_is_cancelle
 }
 
 #[test]
+fn a_subagent_session_the_parent_announced_may_ask_and_any_other_is_cancelled() {
+	let request = |session: &str| {
+		json!({"jsonrpc":"2.0", "id":"permission", "method":"session/request_permission",
+		"params":{"sessionId":session, "title":"Approve this read?", "subject":{"type":"tool_call",
+		"toolCall":{"toolCallId":"read1","kind":"read","title":"Read fixture"}}, "options":[
+		{"optionId":"yes","kind":"allow_once","name":"Allow"}]}})
+	};
+	let mut run = working(false);
+	run.update(json!({"sessionUpdate": "subagent_update", "sessionId": "c1", "title": "scout"}));
+	let (signals, lines) = run.read(request("c1"));
+	assert!(
+		signals.is_empty(),
+		"a child's tool call is not the parent's work: {signals:?}"
+	);
+	assert_eq!(lines[0]["result"]["outcome"]["outcome"], "selected");
+	assert_eq!(lines[0]["result"]["outcome"]["optionId"], "yes");
+	let (_, lines) = run.read(request("c9"));
+	assert_eq!(lines[0]["result"]["outcome"]["outcome"], "cancelled");
+}
+
+#[test]
 fn a_permission_request_belongs_to_its_working_session_and_its_subject_updates_the_tool_once() {
 	let request = |session: &str| {
 		json!({"jsonrpc":"2.0", "id":"permission", "method":"session/request_permission",

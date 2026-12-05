@@ -501,6 +501,13 @@ impl Client {
 		self.stage = Stage::Done;
 	}
 
+	/// Whether `session` is the open session or a subagent it announced. A
+	/// subagent's own subagents are announced on its session, whose updates
+	/// are not read, so they stay unknown.
+	pub(super) fn owns(&self, session: &str) -> bool {
+		self.session() == Some(session) || self.work.knows(session)
+	}
+
 	/// Apply the permission subject as the tool update the protocol defines.
 	pub(super) fn permission_tool(&mut self, tool: &Value) -> Vec<Signal> {
 		self.work.call(tool)
