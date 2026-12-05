@@ -84,6 +84,7 @@ Releases before 0.1.7 are in the
 - TypeScript WebSocket and WebRTC channels admit at most 256 queued messages per direction. Callers can await writes to stay within the limit. The WebSocket adapter closes a refused text message with application code 4003 and a full inbound queue with 4009.
 - `HostRuntime.enliven` takes the core's select-or-dial decision, the one `Host.enlivenCapability` takes, and waits on it.
   - An id sturdyref enlivens through it, over an authenticated session to its key or a dial along its `via` routes. It refused with `UnknownTransport` before.
+  - An id sturdyref on a Host without route vocabulary, or a malformed one, returns `PeerIdentityMismatch`, as `Host.enlivenCapability` does. It returned `UnknownTransport` before.
   - When another plan's dial to the same peer is pending, or a session to the peer is still handshaking or finishing, the call waits until a new decision would differ and takes it. That dial or session settling ends the wait, and so does another session to the peer opening. It refused with `ConflictingDialPlan`, `HandshakeIncomplete`, or `SessionPairExists` before.
   - The dial it starts follows the sturdyref's alternative-locator hints and the runtime's `dial_retry`. A malformed hint refuses with `UnparseableExporterLocator` before anything dials.
   - A known transport that no provider serves returns `UnknownTransport` from the dial the call commits. It refused before committing anything.
