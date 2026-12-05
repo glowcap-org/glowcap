@@ -55,9 +55,15 @@ async def _join_retirement(work: Awaitable[None]) -> None:
 
 
 async def _rollback_failed_transport(primary: BaseException, transport) -> None:
-    """Join connector rollback and attach it to the failed establishment."""
+    """Join connector rollback and attach it to the failed establishment.
+
+    The close request and the join each run whatever the other did, so a
+    failed close never leaves the transport's release running unjoined."""
     try:
         transport.close()
+    except BaseException as cleanup_error:
+        _retain_cleanup_failure(primary, cleanup_error)
+    try:
         wait_closed = getattr(transport, "wait_closed", None)
         if wait_closed is not None:
             await _join_retirement(_await_maybe(wait_closed()))

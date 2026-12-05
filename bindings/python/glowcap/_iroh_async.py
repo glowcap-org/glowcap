@@ -17,7 +17,7 @@ from ._constants_gen import IROH_EV_CLOSED as _IROH_EV_CLOSED
 from ._constants_gen import IROH_EV_CONNECT as _IROH_EV_CONNECT
 from ._constants_gen import IROH_EV_READABLE as _IROH_EV_READABLE
 from ._constants_gen import IROH_EV_WRITABLE as _IROH_EV_WRITABLE
-from ._errors import GlowcapError
+from ._errors import GlowcapError, _retain_cleanup_failure
 from ._ffi_iroh import _IrohReadyEvent
 from ._host import Host
 from ._iroh_endpoint import IrohConfig, IrohConnection, IrohNetlayer, Reachability, adopt_loop_provider
@@ -361,12 +361,30 @@ class _IrohTransport:
 
     async def wait_closed(self) -> None:
         """Join an owned endpoint release started by synchronous ``close``."""
-        if not self._closed:
-            self.close()
+        first: BaseException | None = None
+
+        def fail(error: BaseException) -> None:
+            nonlocal first
+            if first is None:
+                first = error
+            elif error is not first:
+                _retain_cleanup_failure(first, error)
+
+        try:
+            if not self._closed:
+                self.close()
+        except BaseException as error:
+            fail(error)
+        # A failed close still started the release; the join runs regardless.
         if self._owned_netlayer is not None:
-            await self._owned_netlayer.close()
+            try:
+                await self._owned_netlayer.close()
+            except BaseException as error:
+                fail(error)
         if self._loop.failure is not None:
-            raise self._loop.failure
+            fail(self._loop.failure)
+        if first is not None:
+            raise first
 
 
 async def _open_byte_channel(

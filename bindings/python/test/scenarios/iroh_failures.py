@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 
 from glowcap import GlowcapError
+from glowcap._constants import ERR_CLOSED as _ERR_CLOSED
 
 
 async def _iroh_readiness_failure_settles_waiters_exactly() -> None:
@@ -242,3 +243,85 @@ async def _iroh_transport_close_releases_the_netlayer_after_a_failure() -> None:
         raise AssertionError("a failed close was swallowed")
     assert loop.closed_calls == 1, "a failed connection close skipped closing the loop"
     assert netlayer.released == 1, "a failed close left the netlayer unreleased"
+
+
+async def _iroh_failed_dial_rollback_joins_the_netlayer_release() -> None:
+    from glowcap._iroh_async import _IrohLoop, _IrohTransport
+    from glowcap._transport import _rollback_failed_transport
+
+    close_failure = RuntimeError("connection close refused")
+
+    class Netlayer:
+        released = False
+        joined = False
+        task = None
+
+        def _start_close_task(self):
+            async def release():
+                await asyncio.sleep(0.01)
+                self.released = True
+
+            if self.task is None:
+                self.task = asyncio.get_running_loop().create_task(release())
+            return self.task
+
+        async def close(self):
+            await self._start_close_task()
+            self.joined = True
+
+    class Connection:
+        def key(self):
+            return 7
+
+        def close(self):
+            raise close_failure
+
+    class Loop(_IrohLoop):
+        def close(self, failure=None):
+            return None
+
+    netlayer = Netlayer()
+    transport = _IrohTransport(Connection(), Loop(object()), netlayer, owns_loop=True)
+    primary = GlowcapError(_ERR_CLOSED, "establishment failed")
+    await _rollback_failed_transport(primary, transport)
+    assert netlayer.joined and netlayer.released, "rollback rejected before the netlayer release finished"
+    assert primary.secondary == (close_failure,), primary.secondary
+
+
+async def _iroh_transport_wait_closed_joins_after_a_failed_close() -> None:
+    from glowcap._iroh_async import _IrohLoop, _IrohTransport
+
+    close_failure = RuntimeError("connection close refused")
+    join_failure = RuntimeError("netlayer release refused")
+
+    class Netlayer:
+        joined = False
+
+        def _start_close_task(self):
+            return None
+
+        async def close(self):
+            self.joined = True
+            raise join_failure
+
+    class Connection:
+        def key(self):
+            return 7
+
+        def close(self):
+            raise close_failure
+
+    class Loop(_IrohLoop):
+        def close(self, failure=None):
+            return None
+
+    netlayer = Netlayer()
+    transport = _IrohTransport(Connection(), Loop(object()), netlayer, owns_loop=True)
+    try:
+        await transport.wait_closed()
+    except RuntimeError as observed:
+        assert observed is close_failure, "wait_closed raised something other than the first failure"
+        assert observed.secondary == (join_failure,), observed.secondary
+    else:
+        raise AssertionError("wait_closed swallowed a failed close")
+    assert netlayer.joined, "a failed close skipped the netlayer join"
