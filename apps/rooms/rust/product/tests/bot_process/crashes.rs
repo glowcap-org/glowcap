@@ -1,4 +1,5 @@
 //! Agent failures, and stops during a turn.
+use super::feed::{hosting, lines};
 use super::rig::{Rig, eventually, gone, recorded_pid, runs};
 use super::words;
 use serde_json::json;
@@ -495,4 +496,27 @@ fn a_turn_sent_back_to_think_by_a_failed_write_keeps_its_replys_deadline() {
 		left[1] + 1000 <= left[0],
 		"the second run had a deadline of its own: {log}"
 	);
+}
+
+/// A reader's stop is saved before the reader hears it, so a bot that stops
+/// before the run has ended answers the turn with no reply when it starts
+/// again, and never runs the agent for it a second time.
+#[test]
+fn a_turn_stopped_before_a_restart_is_not_run_again() {
+	let rig = hosting("bot-stop-restart");
+	let mut bot = rig.serve(json!({}), None);
+	rig.direct(1, "c1", "hang");
+	let workdir = rig.workdir("c1");
+	eventually("the agent to start", || {
+		workdir.join("harness.pid").exists().then_some(())
+	});
+	std::fs::write(rig.rooms.join("control-calls"), "1 1 stop\n").unwrap();
+	eventually("the stop", || rig.log().contains("a reader stopped it").then_some(()));
+	bot.kill();
+	bot.process.wait();
+	let bot = rig.serve(json!({}), None);
+	rig.wait_for_cursor(1);
+	assert!(bot.stop().success(), "the bot exited with a failure");
+	assert_eq!(runs(&workdir), 1, "the stopped turn ran again");
+	assert_eq!(lines(&rig), [""], "the stopped turn said nothing");
 }

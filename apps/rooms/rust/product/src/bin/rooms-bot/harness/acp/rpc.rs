@@ -80,7 +80,12 @@ impl Refusal {
 /// The message a line holds. A line that is not a JSON-RPC message, and a
 /// response to an id the bot never used, hold none.
 pub fn parse(line: &str) -> Option<Message> {
-	let Value::Object(mut message) = serde_json::from_str::<Value>(line).ok()? else {
+	message(serde_json::from_str(line).ok()?)
+}
+
+/// The message a line already parsed as `value` holds, as [`parse`] reads it.
+pub fn message(value: Value) -> Option<Message> {
+	let Value::Object(mut message) = value else {
 		return None;
 	};
 	let params = message.remove("params").unwrap_or(Value::Null);

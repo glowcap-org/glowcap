@@ -285,16 +285,31 @@ fn the_adapter_accepts_a_full_frame_and_refuses_one_more_byte_before_eof() {
 	);
 }
 
+/// A shell line that writes a `head`, five million bytes, and a `tail`.
+fn oversized(head: &str, tail: &str) -> String {
+	format!("printf '%s' '{head}'; head -c 5000000 /dev/zero | tr '\\0' x; echo '{tail}'")
+}
+
+/// `PI` with `line` written in place of `at`, or before it when `before`.
+fn writing(at: &str, line: &str, before: bool) -> String {
+	let with = if before {
+		format!("\t\t{line}\n{at}")
+	} else {
+		format!("\t\t{line}")
+	};
+	let script = PI.replace(at, &with);
+	assert_ne!(script, PI);
+	script
+}
+
 /// A harness stdout line over the frame limit may be the line a prompt waits
-/// on, so the harness is gone for that reason: the prompt and every later one
-/// are refused with it, and the adapter keeps serving its client.
+/// on, so when the plug needs its body the harness is gone for that reason:
+/// the prompt and every later one are refused with it, and the adapter keeps
+/// serving its client.
 #[test]
 fn a_harness_stdout_line_over_the_frame_limit_ends_the_harness_with_its_cause() {
-	let oversized =
-		r#"printf '{"type":"tool_execution_end","pad":"'; head -c 5000000 /dev/zero | tr '\0' x; echo '"}'"#;
 	let sent = r#"		echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"prompt\""#;
-	let script = PI.replace(sent, &format!("\t\t{oversized}\n{sent}"));
-	assert_ne!(script, PI);
+	let script = writing(sent, &oversized(r#"{"type":"response","pad":""#, r#""}"#), true);
 	let mut adapter = Adapter::with_program("bot-adapter-long-stdout", false, &script);
 	assert_eq!(adapter.open()["result"]["sessionId"], SESSION);
 	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
@@ -302,7 +317,7 @@ fn a_harness_stdout_line_over_the_frame_limit_ends_the_harness_with_its_cause() 
 	let answered = adapter.until(2).pop().unwrap();
 	let message = answered["error"]["message"].as_str().unwrap_or_default();
 	assert!(
-		message.contains("longer than the") && message.contains("bytes the adapter reads"),
+		message.contains(r#"a "response" line longer than the"#) && message.contains("bytes the adapter reads"),
 		"{answered}"
 	);
 	adapter.request(3, "session/prompt", prompt);
@@ -311,6 +326,68 @@ fn a_harness_stdout_line_over_the_frame_limit_ends_the_harness_with_its_cause() 
 	assert!(adapter.child.try_wait().unwrap().is_none(), "the adapter ended");
 	let (status, stderr) = adapter.end();
 	assert!(status.success(), "{stderr}");
+}
+
+/// A Pi run's last record holds every message the run added, which passes
+/// the frame limit when a tool read an image. The plug reads nothing from
+/// it, so the prompt ends with its answer.
+#[test]
+fn a_run_record_over_the_frame_limit_ends_the_prompt_normally() {
+	let ended =
+		r#"		echo '{"type":"agent_end","willRetry":false,"messages":[{"role":"assistant","stopReason":"stop"}]}'"#;
+	let script = writing(
+		ended,
+		&oversized(
+			r#"{"type":"agent_end","willRetry":false,"messages":[{"role":"toolResult","content":""#,
+			r#""}]}"#,
+		),
+		false,
+	);
+	let mut adapter = Adapter::with_program("bot-adapter-long-run-record", false, &script);
+	adapter.open();
+	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
+	adapter.request(2, "session/prompt", prompt);
+	assert_eq!(adapter.until(2).pop().unwrap()["result"]["messageId"], "u1");
+	let updates = adapter.updates_until(|update| update["sessionUpdate"] == "usage_update");
+	assert!(
+		updates.contains(&json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})),
+		"{updates:?}"
+	);
+}
+
+/// A tool's end over the frame limit ends its call with a note in place of
+/// its output, and the prompt goes on to its end.
+#[test]
+fn a_tool_end_over_the_frame_limit_ends_its_call_cut() {
+	let begun = r#"		echo '{"type":"agent_start"}'"#;
+	let started =
+		r#"echo '{"type":"tool_execution_start","toolCallId":"t1","toolName":"bash","args":{"command":"ls"}}'"#;
+	let end = oversized(
+		r#"{"type":"tool_execution_end","result":{"content":[{"type":"text","text":""#,
+		r#""}]},"toolCallId":"t1","isError":false}"#,
+	);
+	let script = writing(
+		begun,
+		&format!("echo '{{\"type\":\"agent_start\"}}'\n\t\t{started}\n\t\t{end}"),
+		false,
+	);
+	let mut adapter = Adapter::with_program("bot-adapter-long-tool-end", false, &script);
+	adapter.open();
+	let prompt = json!({"sessionId": SESSION, "prompt": [{"type": "text", "text": "say pong"}]});
+	adapter.request(2, "session/prompt", prompt);
+	adapter.until(2);
+	let updates = adapter.updates_until(|update| update["sessionUpdate"] == "usage_update");
+	let ended = updates
+		.iter()
+		.find(|update| update["sessionUpdate"] == "tool_call_update" && update["status"] == "completed")
+		.unwrap_or_else(|| panic!("{updates:?}"));
+	assert_eq!(ended["toolCallId"], "t1");
+	let text = ended["content"][0]["content"]["text"].as_str().unwrap_or_default();
+	assert!(text.contains("longer than the adapter reads"), "{ended}");
+	assert!(
+		updates.contains(&json!({"sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn"})),
+		"{updates:?}"
+	);
 }
 
 /// A harness stderr line over the frame limit carries only diagnostics, so

@@ -109,18 +109,28 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 	let mut unsaved = env.unsaved.borrow_mut().remove(&id);
 	loop {
 		let phase = env.ledger.borrow().phase(id).cloned();
-		let (asked, stored_spent, note, progress) = match phase {
+		let (asked, stored_spent, note, progress, called_off) = match phase {
 			Some(Phase::Running {
 				asked,
 				runs: Runs { spent, progress },
 				note,
-			}) => (asked, spent, note, progress),
+				called_off,
+			}) => (asked, spent, note, progress, called_off),
 			Some(Phase::Sending { .. }) => return Ok(Step::Deliver),
 			Some(Phase::Done { .. }) => return Ok(Step::Finished),
 			None => return Err(Ledger::invariant("a turn left the ledger while it ran")),
 		};
 		if let Some(Unsaved { content, parts, cause }) = unsaved.take() {
 			return fix_reply(env, id, (content, parts, cause), stop).await;
+		}
+		if called_off {
+			// The saved stop owes every command the turn started an ask to
+			// stop, which the reader's call may have failed to make. A
+			// transient error tries this step again, and any other fails the
+			// turn as it would anywhere in the step.
+			crate::bot::background::stop_turn(env.store.root(), id, crate::bot::reminders::now())?;
+			let parts = answer_parts(env, id, reply::NO_REPLY)?;
+			return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 		}
 		// A run still in flight at startup ended with the bot that ran it, and
 		// it counts, since the harness may be what ended the bot.
@@ -158,9 +168,10 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			progress,
 		};
 		feed::open(env, id, &asked, stop).await;
-		let run = match env.feed(id) {
-			Some(feed) if *feed.called_off().borrow() => Run::CalledOff,
-			_ => invocation::attempt(env, id, &asked, (spent, before), ends, stop).await?,
+		let run = if env.ledger.borrow().called_off(id) {
+			Run::CalledOff
+		} else {
+			invocation::attempt(env, id, &asked, (spent, before), ends, stop).await?
 		};
 		match run {
 			Run::Answer(text) => {
@@ -197,10 +208,8 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			Run::GiveUp(cause) => {
 				return fail_turn(env, id, &cause.room.clone(), Some(cause), stop).await;
 			}
-			Run::CalledOff => {
-				let parts = answer_parts(env, id, reply::NO_REPLY)?;
-				return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
-			}
+			// The ledger holds the stop, so the loop's top answers it.
+			Run::CalledOff => continue,
 			Run::NotStarted => return Ok(Step::Stopped),
 			Run::Stopped => {
 				// The bot's own stop is not a failed run, so it spends none,
