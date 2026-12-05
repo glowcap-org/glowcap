@@ -52,9 +52,6 @@ pub fn enliven(self: *HostRuntime, sturdy: model.SturdyRef) !driver_core.Capabil
     self.enterDriver();
     defer self.leaveDriver();
     try self.refuseReentry();
-    // Whether a provider serves the transport is a registry fact the
-    // decision does not read, so it refuses here with nothing committed.
-    _ = try self.core.transportProfile(sturdy.peer.transport);
     const deadline = self.budgetDeadline(self.opts.settle);
     const operation = try admitEnliven(self, sturdy, deadline);
     defer operation.deinit();
