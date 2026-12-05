@@ -23,17 +23,17 @@ pub fn pendingOpenSlotAvailable(self: *const HostRuntime) bool {
 pub fn acquireOpenAdmission(self: *HostRuntime, authority: OpenAdmissionAuthority) AdmissionError!OpenAdmission {
     switch (authority) {
         .application => try checkRuntimeApplicationAdmission(self),
-        .pending_dial => if (self.terminal_failure != null) return error.ProviderContract,
+        .redeem_dial, .application_dial => if (self.terminal_failure != null) return error.ProviderContract,
     }
     if (!pendingOpenSlotAvailable(self)) return Error.PendingOpenLimitReached;
-    if (authority == .pending_dial and self.redeem_dial_admissions >= self.max_pending_redeem_dials)
+    if (authority == .redeem_dial and self.redeem_dial_admissions >= self.max_pending_redeem_dials)
         return Error.PendingOpenLimitReached;
     const pending_work = switch (authority) {
         .application => try self.core.admitPendingWork(),
-        .pending_dial => null,
+        .redeem_dial, .application_dial => null,
     };
     self.open_admissions += 1;
-    if (authority == .pending_dial) self.redeem_dial_admissions += 1;
+    if (authority == .redeem_dial) self.redeem_dial_admissions += 1;
     return .{ .runtime = self, .pending_work = pending_work, .authority = authority };
 }
 

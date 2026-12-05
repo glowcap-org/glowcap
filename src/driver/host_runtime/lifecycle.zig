@@ -142,7 +142,13 @@ pub const ListenerObserver = struct {
 
 /// Which Host half an externally established channel supplies.
 pub const ExternalAdoptionRole = enum { dialed, accepted };
-pub const OpenAdmissionAuthority = enum { application, pending_dial };
+/// Whose share of `max_pending_opens` pays for an open. `application` is a
+/// caller's own connect or adoption. `redeem_dial` is a Node dial ticket a
+/// partner's give induced, held to `max_pending_redeem_dials` as well.
+/// `application_dial` is a Node dial ticket an application originated or
+/// joined, charged to the general pool alone. Both ticket authorities open
+/// during finish, because the ticket already admitted the work.
+pub const OpenAdmissionAuthority = enum { application, redeem_dial, application_dial };
 pub const ExternalEffectMode = enum { operational, cleanup_only };
 
 pub const StepGoal = union(enum) {

@@ -35,6 +35,9 @@ pub const PendingDialView = struct {
     demanded_partner_key: ?crypto.PeerKey = null,
     authenticated_partner_required: bool = false,
     opening_peer: ?PeerHandle = null,
+    /// An application originated or joined this dial, so its routes are the
+    /// application's own opens rather than work a partner's give induced.
+    application_owned: bool = false,
 };
 pub const ExporterCompletion = enum { dialed, selected };
 pub const Failure = union(enum) { retry, waiting, exhausted: BreakCause, stale };
@@ -129,6 +132,7 @@ fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime 
         .demanded_partner_key = demandedPartnerKeyForPath(self, entry.plan, route_index),
         .authenticated_partner_required = identity_required,
         .opening_peer = entry.openings.peer(route_index),
+        .application_owned = entry.application_owned,
     };
 }
 

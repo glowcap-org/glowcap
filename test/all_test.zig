@@ -262,6 +262,7 @@ comptime {
             _ = @import("driver/host_runtime_step/deferred_release_claim_test.zig");
         _ = @import("driver/host_runtime_step/refused_partner_release_test.zig");
         _ = @import("driver/host_runtime_step/staged_dial_test.zig");
+        _ = @import("driver/host_runtime_step/dial_admission_test.zig");
         _ = @import("driver/host_runtime_step/held_input_test.zig");
         _ = @import("driver/host_runtime_step/wake_test.zig");
         _ = @import("driver/host_runtime_step/outbound_pressure_test.zig");

@@ -12,6 +12,7 @@ const runtime = @import("../host_runtime.zig");
 const HostRuntime = runtime.HostRuntime;
 const Internal = runtime.Internal;
 const ExternalEffectMode = lifecycle.ExternalEffectMode;
+const OpenAdmissionAuthority = lifecycle.OpenAdmissionAuthority;
 const Wire = HostRuntime.Wire;
 
 /// Write what the core queued for `wire`: the retained frame first,
@@ -337,15 +338,18 @@ const Exec = struct {
 /// ready failed report on that row rather than reporting here. A staging error
 /// before any row exists reports `dialFailed` here, inside the drain already
 /// running this action, and a memory refusal commits nothing. Staging never
-/// drains.
+/// drains. Each route attempt is charged by the dial's owner at the time it
+/// runs: an application's dial to the general pool, a partner's to the
+/// redeem share.
 fn answerDial(self: *HostRuntime, ticket: engine.Node.PendingId, route_index: usize) !void {
     const pending = self.core.pendingDial(ticket, route_index) orelse return;
+    const authority: OpenAdmissionAuthority = if (pending.application_owned) .application_dial else .redeem_dial;
     // The pending row owns every locator slice until the ticket settles;
     // stageDial borrows the complete active route for this call.
     Internal.stageDial(self, pending.locator, .inherit, .{ .redeem = .{
         .ticket = ticket,
         .route_index = route_index,
-    } }, .pending_dial) catch |err| {
+    } }, authority) catch |err| {
         // A refusal before the row owns the dial commits no verdict: the
         // core action's retry owner re-runs it once memory is due.
         if (err == error.OutOfMemory) return err;

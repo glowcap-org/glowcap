@@ -19,7 +19,7 @@ pub const OpenAdmission = struct {
     pub fn release(self: *OpenAdmission) void {
         std.debug.assert(self.runtime.open_admissions != 0);
         self.runtime.open_admissions -= 1;
-        if (self.authority == .pending_dial) {
+        if (self.authority == .redeem_dial) {
             std.debug.assert(self.runtime.redeem_dial_admissions != 0);
             self.runtime.redeem_dial_admissions -= 1;
         }

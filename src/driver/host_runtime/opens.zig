@@ -205,7 +205,7 @@ fn prepareDial(
     };
     const session = switch (authority) {
         .application => try self.core.openDialedLocator(locator),
-        .pending_dial => blk: {
+        .redeem_dial, .application_dial => blk: {
             const redeem = outcome.redeem;
             const opened = try self.core.openPendingDial(redeem.ticket, redeem.route_index);
             break :blk opened orelse {
