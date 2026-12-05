@@ -39,6 +39,7 @@ import {
 	BINDING_RELAY_MAX_BYTES_PER_SESSION,
 } from "@glowcap/abi";
 import { isKeyDesignator } from "@glowcap/runtime/transport";
+import { checkRelayConfig } from "./relay.ts";
 
 // Liveness is the idle timeout; the per-session byte total is a runaway backstop
 // over the session's life, not a memory bound (instantaneous memory is bounded
@@ -79,6 +80,8 @@ const relayConfig: RelayConfig = {
 	idleTimeoutMs: relayIdleTimeoutMs(),
 	maxBytesPerSession: BINDING_RELAY_MAX_BYTES_PER_SESSION,
 };
+// One check where the server is given its config, before it accepts a socket.
+checkRelayConfig(relayConfig);
 
 // The cold-dial rendezvous table (ADR-0034): identity → held inbound sockets.
 // Admission counts held sockets, not identities: both the relay-wide descriptor

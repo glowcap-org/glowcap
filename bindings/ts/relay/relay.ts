@@ -36,25 +36,41 @@ export interface RelayChannel {
 	close(): Promise<void>;
 }
 
-/** Per-session relay limits. */
+/** Per-session relay limits. `relayBytes`, `webSocketRelay`, and the reference
+ * relay program refuse a config that fails `checkRelayConfig`. */
 export interface RelayConfig {
 	/** Idle timeout in whole milliseconds, 1 through `BINDING_RELAY_IDLE_TIMEOUT_MAX_MS`;
 	 * 0 disables it. `checkRelayConfig` refuses anything else. */
 	idleTimeoutMs: number;
-	/** Maximum bytes relayed per session (both directions); 0 is unlimited.
-	 * Instantaneous memory is bounded by the sink's backpressure, so this is a
-	 * runaway/abuse backstop over the session's life, not a memory bound. */
+	/** Maximum bytes relayed per session (both directions), a whole number from
+	 * 0 (unlimited). Instantaneous memory is bounded by the sink's backpressure,
+	 * so this is a runaway/abuse backstop over the session's life, not a memory bound. */
 	maxBytesPerSession: number;
 }
 
-/** Refuse a config whose idle timeout cannot mean what it says: a `RangeError`
+// A value as the refusal shows it: a string quoted so it cannot read as a
+// number, and nothing whose own conversion could throw.
+function shown(value: unknown): string {
+	if (typeof value === "string") return JSON.stringify(value);
+	if (typeof value === "symbol") return value.toString();
+	if (typeof value === "object" && value !== null || typeof value === "function") return typeof value;
+	return String(value);
+}
+
+/** Refuse a config whose limits cannot mean what they say: a `RangeError`
  * naming the option and the value, before any session work starts. */
 export function checkRelayConfig(config: RelayConfig): void {
 	const ms = config.idleTimeoutMs;
 	if (!Number.isInteger(ms) || ms < 0 || ms > BINDING_RELAY_IDLE_TIMEOUT_MAX_MS) {
 		throw new RangeError(
-			`idleTimeoutMs=${ms} is not accepted: use 0 to disable it or a whole number of milliseconds ` +
+			`idleTimeoutMs=${shown(ms)} is not accepted: use 0 to disable it or a whole number of milliseconds ` +
 				`from 1 through ${BINDING_RELAY_IDLE_TIMEOUT_MAX_MS}`,
+		);
+	}
+	const cap = config.maxBytesPerSession;
+	if (!Number.isInteger(cap) || cap < 0) {
+		throw new RangeError(
+			`maxBytesPerSession=${shown(cap)} is not accepted: use 0 for unlimited or a whole number of bytes`,
 		);
 	}
 }
@@ -71,6 +87,8 @@ export function checkRelayConfig(config: RelayConfig): void {
  * the caller does not need to close anything again after this settles. EOF,
  * the byte cap, and the idle timeout resolve normally; an I/O or teardown
  * failure rejects with the exact first cause after both legs have stopped.
+ * A refused config rejects with its `RangeError` after the same teardown, and
+ * the limits are read once, so changing `config` afterward changes nothing.
  */
 export async function relayBytes(
 	source: ByteSource,
@@ -79,7 +97,6 @@ export async function relayBytes(
 	config: RelayConfig,
 	closeSource: () => Promise<void>,
 ): Promise<void> {
-	checkRelayConfig(config);
 	let bytesTransferred = 0;
 	let timeoutHandle: Timer | null = null;
 	let teardownBarrier: Promise<void> | null = null;
@@ -109,17 +126,38 @@ export async function relayBytes(
 		return teardownBarrier;
 	};
 
+	const settleFailures = () => {
+		if (failures.length === 0) return;
+		let failure = failures[0];
+		for (const secondary of failures.slice(1)) {
+			failure = retainSecondaryFailure(failure, secondary);
+		}
+		throw failure;
+	};
+
+	const limits: RelayConfig = {
+		idleTimeoutMs: config.idleTimeoutMs,
+		maxBytesPerSession: config.maxBytesPerSession,
+	};
+	try {
+		checkRelayConfig(limits);
+	} catch (refusal) {
+		retainFailure(refusal);
+		await teardown();
+		settleFailures();
+	}
+
 	// An inactivity timeout, not a lifetime cap: any chunk in either direction
 	// re-arms it. Firing tears both legs down through the shared teardown.
 	const resetIdleTimeout = () => {
 		if (timeoutHandle !== null) clearTimeout(timeoutHandle);
-		if (config.idleTimeoutMs > 0) {
-			timeoutHandle = setTimeout(() => void teardown(), config.idleTimeoutMs);
+		if (limits.idleTimeoutMs > 0) {
+			timeoutHandle = setTimeout(() => void teardown(), limits.idleTimeoutMs);
 		}
 	};
 	resetIdleTimeout();
 
-	const overCap = () => config.maxBytesPerSession > 0 && bytesTransferred > config.maxBytesPerSession;
+	const overCap = () => limits.maxBytesPerSession > 0 && bytesTransferred > limits.maxBytesPerSession;
 
 	const legA = (async () => {
 		try {
@@ -161,11 +199,5 @@ export async function relayBytes(
 		await teardown();
 		await Promise.allSettled([legA, legB]);
 	}
-	if (failures.length > 0) {
-		let failure = failures[0];
-		for (const secondary of failures.slice(1)) {
-			failure = retainSecondaryFailure(failure, secondary);
-		}
-		throw failure;
-	}
+	settleFailures();
 }

@@ -160,8 +160,9 @@ function wsByteIo(socket: WebSocket, options?: WebSocketRelayOptions): WsByteIo 
  * a handler attached after the dial resolved would drop them. The inbound
  * stream buffers those chunks until the channel is ready. On a dial failure the
  * socket closes with 1011 so the browser learns the relay leg failed, not the
- * session. Capacity admission and the far-side allow-list are the caller's job;
- * this is the pump alone.
+ * session. A config `checkRelayConfig` refuses closes the socket with 1011 the
+ * same way, never dials, and rejects with the `RangeError`. Capacity admission
+ * and the far-side allow-list are the caller's job; this is the pump alone.
  */
 export async function webSocketRelay(
 	socket: WebSocket,
@@ -170,8 +171,13 @@ export async function webSocketRelay(
 	config: RelayConfig,
 	options?: WebSocketRelayOptions,
 ): Promise<void> {
-	checkRelayConfig(config);
 	const { source, sink, close, cancel } = wsByteIo(socket, options);
+	try {
+		checkRelayConfig(config);
+	} catch (refusal) {
+		await retainCleanupFailures(refusal, [cancel, () => close(1011, "relay misconfigured")]);
+		throw refusal;
+	}
 	const stop = () => void close(1001, "relay stopped");
 	if (options?.signal?.aborted) stop();
 	else options?.signal?.addEventListener("abort", stop, { once: true });
