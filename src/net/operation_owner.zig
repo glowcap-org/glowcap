@@ -12,6 +12,7 @@
 //! touch the parent or its `std.Io` backend.
 
 const std = @import("std");
+const builtin = @import("builtin");
 
 const Io = std.Io;
 const SpinLock = @import("sync.zig").SpinLock;
@@ -24,10 +25,10 @@ pub const OperationOwner = struct {
     group: Io.Group = .init,
     /// High bit seals admission. Low bits count callers between admission and
     /// `Group.concurrent`. Shutdown sets the high bit without waiting. The
-    /// cancellation worker repeatedly cancels registered operations while the
+    /// cancellation worker repeatedly sweeps registered operations while the
     /// low bits drain, so a racing start is either included or refused, never
-    /// stranded. Canceling first is required because `Group.concurrent`
-    /// may run a blocking operation inline under resource pressure.
+    /// stranded. An operation still starting keeps its request for
+    /// `startCancelable`, which queues it before releasing admission.
     admission: std.atomic.Value(usize) = .init(0),
     cancel_thread: ?std.Thread = null,
     cancel_ready: Io.Semaphore = .{ .permits = 0 },
@@ -35,6 +36,9 @@ pub const OperationOwner = struct {
     active_operations: ?*CancelableOperation = null,
     queued_head: ?*CancelableOperation = null,
     queued_tail: ?*CancelableOperation = null,
+    test_state: if (builtin.is_test) struct {
+        on_registered: ?white_box.Hook = null,
+    } else struct {} = .{},
 
     /// Initialize at the owner's final address. Reserving the cancellation
     /// worker here makes `shutdown` infallibly nonblocking later. Callers must
@@ -73,21 +77,42 @@ pub const OperationOwner = struct {
         try self.acquireAdmission();
         defer self.releaseAdmission();
 
+        // Invariant: an operation is `starting` from registration until
+        // `Group.concurrent` returns, and nothing retires a starting
+        // operation. A reap or cancel in that window, the shutdown sweep's
+        // included, is recorded and left here: a started task is queued for
+        // it, and a refused start returns with no retirement.
         operation.* = .{
             .owner = self,
             .context = context,
             .retire_fn = retire,
+            .starting = true,
         };
         self.operation_mutex.lock();
         operation.active_next = self.active_operations;
         self.active_operations = operation;
         self.operation_mutex.unlock();
+        if (comptime builtin.is_test) {
+            if (self.test_state.on_registered) |hook| {
+                self.test_state.on_registered = null;
+                hook.run(hook.ctx);
+            }
+        }
 
-        operation.group.concurrent(self.io, function, args) catch |err| {
-            self.removeActiveOperation(operation);
+        const started = operation.group.concurrent(self.io, function, args);
+        self.operation_mutex.lock();
+        operation.starting = false;
+        if (started) |_| {
+            const requested = operation.queued;
+            if (requested) self.appendQueuedLocked(operation);
+            self.operation_mutex.unlock();
+            if (requested) self.cancel_ready.post(self.io);
+        } else |err| {
+            self.unlinkActiveLocked(operation);
+            self.operation_mutex.unlock();
             operation.* = undefined;
             return err;
-        };
+        }
     }
 
     /// Queue normal retirement. False means no new queue entry was created:
@@ -137,18 +162,15 @@ pub const OperationOwner = struct {
             self.drainOperationQueue();
             if (!closing) continue;
 
-            // Cancel first, then wait out admission. Under resource pressure
-            // `Group.concurrent` runs a blocking operation inline, so an
-            // admission window lasts as long as its operation and only the
-            // sweep above can end it: waiting for the window before issuing
-            // the cancels deadlocked on exactly the caller the wait was for.
-            // The remaining spin covers one racer's acquire-to-register
-            // moment, and each pass re-sweeps so a registration that landed
-            // after the previous sweep is taken rather than waited on.
+            // Cancel what has started, then wait out admission. The spin
+            // covers one racer's acquire-to-start moment (`Group.concurrent`
+            // assigns a unit of concurrency or refuses; it never runs the
+            // task inline), and each pass re-sweeps so a registration that
+            // landed after the previous sweep is taken rather than waited on.
             while (self.admission.load(.acquire) & admission_mask != 0) {
                 self.queueAllActiveForCancellation();
                 self.drainOperationQueue();
-                // This is the acquire-to-register window only. A CPU hint is
+                // This is the acquire-to-start window only. A CPU hint is
                 // infallible and avoids turning scheduler refusal into an
                 // unreportable cancellation-worker failure.
                 std.atomic.spinLoopHint();
@@ -185,13 +207,9 @@ pub const OperationOwner = struct {
             self.operation_mutex.unlock();
             return false;
         }
-        operation.queued = true;
-        operation.disposition = disposition;
-        operation.queue_next = null;
-        if (self.queued_tail) |tail| tail.queue_next = operation else self.queued_head = operation;
-        self.queued_tail = operation;
+        const linked = self.requestRetirementLocked(operation, disposition);
         self.operation_mutex.unlock();
-        self.cancel_ready.post(self.io);
+        if (linked) self.cancel_ready.post(self.io);
         return true;
     }
 
@@ -200,13 +218,26 @@ pub const OperationOwner = struct {
         var current = self.active_operations;
         while (current) |operation| : (current = operation.active_next) {
             if (operation.queued) continue;
-            operation.queued = true;
-            operation.disposition = .cancel;
-            operation.queue_next = null;
-            if (self.queued_tail) |tail| tail.queue_next = operation else self.queued_head = operation;
-            self.queued_tail = operation;
+            _ = self.requestRetirementLocked(operation, .cancel); // a starting operation is queued by its start
         }
         self.operation_mutex.unlock();
+    }
+
+    /// Record the one retirement request for an unqueued operation. A starting
+    /// operation keeps the request for `startCancelable` to queue or drop.
+    /// True means it was queued now and the worker needs a post.
+    fn requestRetirementLocked(self: *OperationOwner, operation: *CancelableOperation, disposition: CancelableOperation.Disposition) bool {
+        operation.queued = true;
+        operation.disposition = disposition;
+        if (operation.starting) return false;
+        self.appendQueuedLocked(operation);
+        return true;
+    }
+
+    fn appendQueuedLocked(self: *OperationOwner, operation: *CancelableOperation) void {
+        operation.queue_next = null;
+        if (self.queued_tail) |tail| tail.queue_next = operation else self.queued_head = operation;
+        self.queued_tail = operation;
     }
 
     fn drainOperationQueue(self: *OperationOwner) void {
@@ -241,6 +272,12 @@ pub const OperationOwner = struct {
     fn removeActiveOperation(self: *OperationOwner, operation: *CancelableOperation) void {
         self.operation_mutex.lock();
         defer self.operation_mutex.unlock();
+        self.unlinkActiveLocked(operation);
+    }
+
+    /// Every registered operation stays linked until its start is refused or
+    /// the worker retires it, and each happens once.
+    fn unlinkActiveLocked(self: *OperationOwner, operation: *CancelableOperation) void {
         var link = &self.active_operations;
         while (link.*) |candidate| {
             if (candidate == operation) {
@@ -253,6 +290,20 @@ pub const OperationOwner = struct {
     }
 };
 
+/// Test-build seam: run a hook once, on the starting thread, after the next
+/// `startCancelable` registers its operation and before the task starts.
+/// Absent from every non-test build.
+pub const white_box = if (builtin.is_test) struct {
+    pub const Hook = struct {
+        ctx: *anyopaque,
+        run: *const fn (*anyopaque) void,
+    };
+
+    pub fn onNextRegistered(owner: *OperationOwner, hook: Hook) void {
+        owner.test_state.on_registered = hook;
+    }
+} else struct {};
+
 /// Intrusive task ownership embedded in an attempt. It adds no heap allocation.
 /// The provider's one `OperationOwner` worker reaps or cancels it.
 pub const CancelableOperation = struct {
@@ -263,6 +314,8 @@ pub const CancelableOperation = struct {
     active_next: ?*CancelableOperation = null,
     queue_next: ?*CancelableOperation = null,
     queued: bool = false,
+    /// Registered and not yet past `Group.concurrent`; see `startCancelable`.
+    starting: bool = false,
     disposition: Disposition = .reap,
 
     const Disposition = enum { reap, cancel };
