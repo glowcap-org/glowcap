@@ -55,6 +55,9 @@ impl Session {
 	/// Admit a channel already opened for the complete locator. The core owns
 	/// framing and peer validation. `verified_channel_key` is a realizer's
 	/// authenticated proof, never an unchecked hint from the locator.
+	///
+	/// This opens an explicit dial. A connector answering a DIAL action uses
+	/// [`DialOrigin::dial_channel`](crate::DialOrigin::dial_channel) instead.
 	pub async fn dial_channel(
 		host: &Host,
 		locator: &Locator,

@@ -39,6 +39,20 @@ fn a_run_that_will_retry_has_not_failed() {
 }
 
 #[test]
+fn only_an_assistant_message_that_ended_in_error_failed() {
+	let line = |role: &str, stop: &str| {
+		serde_json::json!({"type": "message_end",
+			"message": {"role": role, "stopReason": stop, "errorMessage": "500: x"}})
+	};
+	assert_eq!(
+		failed(&line("assistant", "error")).and_then(|refusal| refusal.kind),
+		Some("provider_error".into())
+	);
+	assert_eq!(failed(&line("assistant", "stop")), None);
+	assert_eq!(failed(&line("toolResult", "error")), None);
+}
+
+#[test]
 fn an_exit_names_a_missing_key_and_an_unknown_model() {
 	assert_eq!(exited(Some(1), "No API key found for openai.").code, rpc::AUTH_REQUIRED);
 	let unknown = exited(Some(1), "Error: Model \"nope\" not found.");

@@ -622,4 +622,5 @@ fn an_update_without_a_session_id_changes_nothing() {
 
 mod model;
 mod thread;
+mod unread;
 mod work;

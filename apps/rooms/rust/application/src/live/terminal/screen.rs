@@ -9,6 +9,9 @@
 //! byte costs is bounded by the grid. An erased row holds no cells, so
 //! erasing the screen or scrolling blank rows in costs its rows and not its
 //! cells.
+//!
+//! A screen has one size for its life. A terminal draws its held bytes again
+//! at its current size.
 use super::{
 	Refusal, Size,
 	parse::{Action, Params, Parser},
@@ -41,15 +44,6 @@ struct Kept {
 	row: u16,
 	style: Style,
 	wrap_next: bool,
-}
-
-impl Kept {
-	/// Follow a resize that took `over` rows from the top.
-	fn fit(&mut self, size: Size, over: usize) {
-		self.row = self.row.saturating_sub(over as u16).min(size.rows - 1);
-		self.column = self.column.min(size.columns - 1);
-		self.wrap_next = false;
-	}
 }
 
 /// The main screen, set aside while the alternate one shows.
@@ -141,41 +135,6 @@ impl Screen {
 			parser.advance(*byte, &mut |action| self.act(action));
 		}
 		self.parser = parser;
-	}
-
-	/// Take a new size. Rows that no longer fit leave from the top into the
-	/// history, and cells that no longer fit are cut. Nothing reflows.
-	pub fn resize(&mut self, size: Size) -> Result<(), Refusal> {
-		size.check()?;
-		let (rows, columns) = (usize::from(size.rows), usize::from(size.columns));
-		// Blank rows below the cursor go first, then rows from the top.
-		while self.rows.len() > rows && self.rows.len() - 1 > usize::from(self.row) {
-			if self.rows.last().is_some_and(|row| !row.cells().is_empty()) {
-				break;
-			}
-			self.rows.pop();
-		}
-		let over = self.rows.len().saturating_sub(rows);
-		let mut left: Vec<Row> = self.rows.drain(..over).collect();
-		self.row = self.row.saturating_sub(over as u16).min(size.rows - 1);
-		self.rows.resize(rows, Row::default());
-		if let Some(main) = &mut self.main {
-			let over = main.rows.len().saturating_sub(rows);
-			left = main.rows.drain(..over).collect();
-			main.rows.resize(rows, Row::default());
-			main.at.fit(size, over);
-		}
-		left.into_iter().for_each(|row| self.remember(row));
-		let grids = self.main.iter_mut().map(|main| &mut main.rows);
-		for row in grids.chain([&mut self.rows]).flatten() {
-			row.cut(columns);
-		}
-		self.size = size;
-		self.column = self.column.min(size.columns - 1);
-		self.kept.fit(size, over);
-		self.wrap_next = false;
-		(self.top, self.bottom) = (0, size.rows - 1);
-		Ok(())
 	}
 
 	fn columns(&self) -> usize {

@@ -522,3 +522,119 @@ else
 fi
 [[ ${lease_status} -eq 126 ]]
 grep -F "command is not executable" "${lease_output}" >/dev/null
+
+# A cache volume under its floor refuses before the lease, with its own status
+# and the prune command, and never reads as a busy lease. A reading above the
+# floor starts the build.
+cache_dir="${scratch}/cache-volume"
+mkdir "${cache_dir}"
+lease_status=0
+if GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+    GLOWCAP_CACHE_FREE_BYTES=$((3 * 1024 * 1024 * 1024)) \
+    "${lease_runner}" true >"${lease_output}" 2>&1; then
+    echo "test/build-front: build lease started on a cache volume under its floor" >&2
+    exit 1
+else
+    lease_status=$?
+fi
+[[ ${lease_status} -eq 74 ]]
+grep -F "only 3.0 GiB free on ${cache_dir} (floor 20 GiB)" "${lease_output}" >/dev/null
+grep -F "glowcap-dev bash .devcontainer/bin/cache.sh prune" "${lease_output}" >/dev/null
+if grep -F "another build owns" "${lease_output}" >/dev/null; then
+    echo "test/build-front: a full cache volume read as a busy lease" >&2
+    exit 1
+fi
+GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+    GLOWCAP_CACHE_FREE_BYTES=$((21 * 1024 * 1024 * 1024)) "${lease_runner}" true
+
+# A lease file that cannot be opened reports its own error, not a busy lease.
+lease_status=0
+if GLOWCAP_BUILD_LEASE_FILE="${lease_noexec}/build.lock" "${lease_runner}" true >"${lease_output}" 2>&1; then
+    echo "test/build-front: build lease accepted an unusable lease file" >&2
+    exit 1
+else
+    lease_status=$?
+fi
+[[ ${lease_status} -eq 2 ]]
+grep -F "cannot acquire" "${lease_output}" >/dev/null
+
+# The one command that frees space may start under the floor, and the option
+# means nothing without a command.
+GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+    GLOWCAP_CACHE_FREE_BYTES=$((3 * 1024 * 1024 * 1024)) \
+    "${lease_runner}" --ignore-free-space-floor true
+lease_status=0
+if GLOWCAP_BUILD_LEASE_FILE="${lease_file}" "${lease_runner}" --ignore-free-space-floor >"${lease_output}" 2>&1; then
+    echo "test/build-front: the floor option was accepted without a command" >&2
+    exit 1
+else
+    lease_status=$?
+fi
+[[ ${lease_status} -eq 2 ]]
+grep -F "command required" "${lease_output}" >/dev/null
+
+# A supervised service holds the shared service lock while it runs, names its
+# step in the lock file, and releases the lock when it ends. A lock file that
+# cannot be opened is reported and does not stop the service.
+python3 - "${container_dir}/bin/service-group.py" "${scratch}/service.lock" "${scratch}/service-lock-file-is-a-directory" <<'PY'
+import fcntl, os, subprocess, sys, time
+
+wrapper, lock, unusable = sys.argv[1:4]
+
+
+def held(path):
+    fd = os.open(path, os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+env = {**os.environ, "GLOWCAP_SERVICE_LOCK_FILE": lock}
+service = subprocess.Popen([sys.executable, wrapper, "sleep", "2"], env=env)
+deadline = time.monotonic() + 10
+while not (os.path.exists(lock) and os.path.getsize(lock)):
+    if time.monotonic() > deadline:
+        sys.exit("test/build-front: a service never recorded its lock")
+    time.sleep(0.02)
+if not held(lock):
+    sys.exit("test/build-front: a running service did not hold the service lock")
+if "sleep 2" not in open(lock).read():
+    sys.exit("test/build-front: the service lock file does not name its command")
+service.wait(timeout=20)
+if held(lock):
+    sys.exit("test/build-front: the service lock outlived its service")
+
+os.mkdir(unusable)
+result = subprocess.run(
+    [sys.executable, wrapper, "true"],
+    env={**os.environ, "GLOWCAP_SERVICE_LOCK_FILE": unusable},
+    capture_output=True,
+    text=True,
+)
+if result.returncode != 0 or "cannot hold the service lock" not in result.stderr:
+    sys.exit(f"test/build-front: an unusable service lock stopped the service: {result.returncode} {result.stderr}")
+
+# A service that starts while a prune holds the lock waits for it, says so,
+# and prints the lock file's path when asked.
+prune = os.open(lock, os.O_RDWR)
+fcntl.flock(prune, fcntl.LOCK_EX)
+started = os.path.join(os.path.dirname(lock), "service-started")
+service = subprocess.Popen(
+    [sys.executable, wrapper, "touch", started], env=env, stderr=subprocess.PIPE, text=True
+)
+line = service.stderr.readline()
+if "waiting for a cache prune" not in line:
+    sys.exit(f"test/build-front: a service starting under a prune did not say it waits: {line}")
+if os.path.exists(started):
+    sys.exit("test/build-front: a service started while a prune held its lock")
+os.close(prune)
+if service.wait(timeout=20) != 0 or not os.path.exists(started):
+    sys.exit("test/build-front: a service did not start after the prune released its lock")
+named = subprocess.run([sys.executable, wrapper, "--lock-file"], env=env, capture_output=True, text=True)
+if named.returncode != 0 or named.stdout.strip() != lock:
+    sys.exit(f"test/build-front: --lock-file printed {named.stdout!r}, want {lock}")
+PY

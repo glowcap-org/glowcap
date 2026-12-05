@@ -14,7 +14,7 @@
 //! more than [`MAX_LIVE_THREADS`]. It ends at once, without closing, when a
 //! turn cannot stop it any other way.
 use super::{
-	EXIT_GRACE, Finish, Heard, LONG_LINE, Lines, Place, Ran, Replied, Spawned, Told, Watched,
+	EXIT_GRACE, Finish, Heard, LONG_LINE, Lines, Place, Ran, Read, Replied, Spawned, Told, Watched,
 	fold::{Fold, decide},
 	input::{Ids, writer},
 	reap, spawn,
@@ -48,12 +48,9 @@ pub const REQUEST_WAIT: Duration = Duration::from_secs(300);
 
 /// What a turn asks of the task that holds a thread.
 enum Command {
-	/// Start the next turn with this prompt. `begun` says whether the thread
-	/// took it.
-	Begin {
-		prompt: String,
-		begun: oneshot::Sender<bool>,
-	},
+	/// Start the next turn with this prompt. The thread says whether it took
+	/// it with [`Event::Begun`].
+	Begin { prompt: String },
 	/// Tell the turn under way.
 	Say(String),
 	/// Stop the turn's work.
@@ -72,10 +69,17 @@ enum Command {
 
 /// What the task that holds a thread tells the turn under way.
 enum Event {
+	/// The thread took the turn [`Command::Begin`] asked for, or could not.
+	/// Every event before it belongs to an earlier turn.
+	Begun {
+		taken: bool,
+	},
 	Signals(Vec<Signal>),
 	/// The turn settled. A thread that is not `ready` is closing.
 	Settled {
 		ready: bool,
+		/// How many lines said to the thread it took since its turn began.
+		said: u64,
 	},
 	/// The thread has no session to cancel in.
 	Uncancellable,
@@ -96,6 +100,9 @@ pub struct Live {
 	events: mpsc::UnboundedReceiver<Event>,
 	reported: watch::Receiver<Reported>,
 	task: JoinHandle<()>,
+	/// Closes when the task holding the process ends, so a waiter learns the
+	/// process is gone.
+	ended: watch::Receiver<()>,
 }
 
 impl Live {
@@ -112,9 +119,10 @@ impl Live {
 			events,
 			reported,
 			task,
+			ended,
 		} = self;
 		// The task closes once the commands end.
-		drop((commands, events, reported));
+		drop((commands, events, reported, ended));
 		// tolerant: a task that panicked dropped its process, which ended its group.
 		let _ = task.await;
 	}
@@ -165,6 +173,8 @@ struct Held {
 	reported: watch::Sender<Reported>,
 	/// How long the thread may wait for its next turn.
 	idle: Duration,
+	/// Dropped when the task ends, which closes every waiter's receiver.
+	ended: watch::Sender<()>,
 }
 
 fn write(input: Option<&mpsc::UnboundedSender<String>>, lines: Vec<String>) {
@@ -189,9 +199,31 @@ fn closing(thread: &mut dyn Thread, input: &mut Option<mpsc::UnboundedSender<Str
 	}
 }
 
+/// Decline each request in `signals`, which no turn hears, so the harness
+/// does not wait on it. What declining reports of the thread is kept and the
+/// rest dropped.
+fn decline_unheard(
+	thread: &mut dyn Thread,
+	kept: &mut reported::Kept,
+	input: Option<&mpsc::UnboundedSender<String>>,
+	signals: Vec<Signal>,
+) {
+	for signal in signals {
+		if let Signal::Step(step) = signal
+			&& let Act::Ask { key, .. } = step.act
+		{
+			let out = thread.answer(&key, None);
+			write(input, out.lines);
+			// tolerant: no turn hears what the decline itself reports.
+			drop(kept.keep(out.signals));
+		}
+	}
+}
+
 /// The task that holds one process until it ends.
 async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events: mpsc::UnboundedSender<Event>) {
 	let Held {
+		ended: _ended,
 		mut thread,
 		mut ids,
 		stdout,
@@ -211,6 +243,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	let mut stdout = BufReader::new(stdout);
 	let mut reading = Lines::default();
 	let mut phase = Phase::Turn;
+	let mut said: u64 = 0;
 	let mut notes = Vec::new();
 	let mut exit = Exit::Watching;
 	let exited = {
@@ -243,23 +276,35 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 				command = commands.recv(), if !matches!(phase, Phase::Closing { .. }) => match command {
 					None => phase = closing(&mut *thread, &mut input),
 					Some(Command::End) => break false,
-					Some(Command::Begin { prompt, begun }) => {
+					Some(Command::Begin { prompt }) => {
 						let lines = match phase {
 							Phase::Between { .. } => thread.next(&ids.mint(), &prompt),
 							Phase::Turn | Phase::Closing { .. } => None,
 						};
-						// best-effort: a turn that stopped waiting takes no answer.
-						let _ = begun.send(lines.is_some());
+						tell(Event::Begun { taken: lines.is_some() });
 						if let Some(lines) = lines {
 							write(input.as_ref(), lines);
 							phase = Phase::Turn;
+							said = 0;
 						}
 					}
-					Some(Command::Say(text)) => {
-						if matches!(phase, Phase::Turn) {
+					Some(Command::Say(text)) => match phase {
+						Phase::Turn => {
 							write(input.as_ref(), thread.say(&ids.mint(), &text));
+							said += 1;
 						}
-					}
+						// A line said as the last turn settled starts the turn that
+						// answers it.
+						Phase::Between { .. } => match thread.next(&ids.mint(), &text) {
+							Some(lines) => {
+								write(input.as_ref(), lines);
+								phase = Phase::Turn;
+								said += 1;
+							}
+							None => phase = closing(&mut *thread, &mut input),
+						},
+						Phase::Closing { .. } => {}
+					},
 					Some(Command::Answer((key, answer))) => {
 						if matches!(phase, Phase::Turn) {
 							let out = thread.answer(&key, answer);
@@ -285,40 +330,47 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 								}
 								None => tell(Event::Uncancellable),
 							}
-							if let Some(next) = settle(&mut *thread, &mut input, idle, &tell) {
+							if let Some(next) = settle(&mut *thread, &mut input, idle, said, &tell) {
 								phase = next;
 							}
 						}
 					}
 				},
-				read = reading.next(&mut stdout) => match read {
-					Ok(Some(text)) => {
-						let out = thread.read(&text);
-						write(input.as_ref(), out.lines);
-						// Between turns, only what the harness reports of its thread counts.
-						let signals = kept.keep(out.signals);
-						match phase {
-							Phase::Turn => {
-								if !signals.is_empty() {
-									tell(Event::Signals(signals));
-								}
-								if let Some(next) = settle(&mut *thread, &mut input, idle, &tell) {
-									phase = next;
-								}
+				read = reading.next(&mut stdout) => {
+					let out = match read {
+						Ok(Read::Line(text)) => thread.read(&text),
+						Ok(Read::Skipped(skipped)) => thread.skipped(&skipped),
+						Ok(Read::End) => break true,
+						Err(error) => {
+							notes.push(format!("reading the harness's output failed: {error}"));
+							break false;
+						}
+					};
+					write(input.as_ref(), out.lines);
+					// Between turns, only what the harness reports of its thread
+					// counts, and a request no turn hears is declined.
+					let signals = kept.keep(out.signals);
+					match phase {
+						Phase::Turn => {
+							if !signals.is_empty() {
+								tell(Event::Signals(signals));
 							}
-							Phase::Between { .. } if !thread.ready() => phase = closing(&mut *thread, &mut input),
-							Phase::Between { .. } => {}
-							Phase::Closing { .. } => {
-								if thread.settled() {
-									input = None;
-								}
+							if let Some(next) = settle(&mut *thread, &mut input, idle, said, &tell) {
+								phase = next;
 							}
 						}
-					}
-					Ok(None) => break true,
-					Err(error) => {
-						notes.push(format!("reading the harness's output failed: {error}"));
-						break false;
+						Phase::Between { .. } => {
+							decline_unheard(&mut *thread, &mut kept, input.as_ref(), signals);
+							if !thread.ready() {
+								phase = closing(&mut *thread, &mut input);
+							}
+						}
+						Phase::Closing { .. } => {
+							decline_unheard(&mut *thread, &mut kept, input.as_ref(), signals);
+							if thread.settled() {
+								input = None;
+							}
+						}
 					}
 				},
 			}
@@ -332,26 +384,28 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		exited
 	};
 	drop(input);
-	if reading.skipped > 0 || reading.skipping {
+	if reading.skipped_any() {
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
 	tell(Event::Ended(Ended { code, tail, notes }));
 }
 
-/// The phase after a turn that settled, which the turn hears, or none while
-/// it works. A thread ready for its next turn waits for it at most `idle`.
+/// The phase after a turn that settled, which the turn hears with the `said`
+/// lines the thread took, or none while it works. A thread ready for its next
+/// turn waits for it at most `idle`.
 fn settle(
 	thread: &mut dyn Thread,
 	input: &mut Option<mpsc::UnboundedSender<String>>,
 	idle: Duration,
+	said: u64,
 	tell: &dyn Fn(Event),
 ) -> Option<Phase> {
 	if !thread.settled() {
 		return None;
 	}
 	let ready = thread.ready();
-	tell(Event::Settled { ready });
+	tell(Event::Settled { ready, said });
 	Some(if ready {
 		Phase::Between {
 			until: Instant::now() + idle,
@@ -359,25 +413,6 @@ fn settle(
 	} else {
 		closing(thread, input)
 	})
-}
-
-/// How a turn on a thread stopped.
-enum Stop {
-	Settled { ready: bool },
-	Ended(Ended),
-	Shutdown,
-	CalledOff,
-	Deadline,
-}
-
-/// What one turn on a thread hears from outside and where its steps go, as
-/// [`super::run`] takes them.
-pub struct Hearing<'a> {
-	pub harness: &'a dyn Harness,
-	pub told: Told,
-	pub deadline: Duration,
-	pub shutdown: &'a mut watch::Receiver<bool>,
-	pub sink: &'a mut dyn FnMut(Step),
 }
 
 /// A harness that holds a thread, started and not yet through its first
@@ -403,7 +438,7 @@ impl Opened {
 	/// when it can take the conversation's next turn.
 	pub async fn first(self, hearing: Hearing<'_>) -> (Ran, Option<Live>) {
 		let fold = Fold::new(hearing.harness.text_is_delta());
-		turn(self.live, fold, self.asked, hearing).await
+		turn::turn(self.live, fold, self.asked, hearing).await
 	}
 }
 
@@ -436,6 +471,7 @@ pub fn open(
 	let (commands, commanded) = mpsc::unbounded_channel();
 	let (told_turn, events) = mpsc::unbounded_channel();
 	let (reports, reported) = watch::channel(Reported::default());
+	let (ended_tx, ended) = watch::channel(());
 	let held = Held {
 		thread,
 		ids,
@@ -445,201 +481,24 @@ pub fn open(
 		watched,
 		reported: reports,
 		idle,
+		ended: ended_tx,
 	};
 	let live = Live {
 		commands,
 		events,
 		reported,
 		task: tokio::spawn(hold(held, commanded, told_turn)),
+		ended,
 	};
 	Ok(Ok(Opened { live, asked }))
 }
 
-/// Run the conversation's next turn on a thread that ran its last. None means
-/// the thread could not take it and its process has ended, so the turn starts
-/// a new one.
-pub async fn resume(live: Live, prompt: String, hearing: Hearing<'_>) -> Option<(Ran, Option<Live>)> {
-	if *hearing.shutdown.borrow() {
-		let ran = Ran {
-			finish: Finish::Cancelled,
-			heard: Heard::NeverRan,
-			session: None,
-			notes: Vec::new(),
-		};
-		return Some((ran, Some(live)));
-	}
-	let (begun, taken) = oneshot::channel();
-	live.send(Command::Begin { prompt, begun });
-	if !taken.await.unwrap_or(false) {
-		live.close().await;
-		return None;
-	}
-	// The thread's session already holds the conversation, so a failure of
-	// this turn never proves it unusable.
-	let mut fold = Fold::new(hearing.harness.text_is_delta());
-	fold.engaged = true;
-	Some(turn(live, fold, None, hearing).await)
-}
-
-/// Hear one turn on a live thread to its end, and hand the thread back when
-/// it can take the next. `asked` is the session the turn's process was asked
-/// to resume.
-async fn turn(mut live: Live, mut fold: Fold, asked: Option<String>, hearing: Hearing<'_>) -> (Ran, Option<Live>) {
-	let Hearing {
-		harness,
-		told,
-		deadline,
-		shutdown,
-		sink,
-	} = hearing;
-	let Told {
-		mut said,
-		mut called_off,
-		mut replied,
-		answering,
-		wait,
-	} = told;
-	let ends = Instant::now() + deadline;
-	let mut listening = true;
-	let mut replying = true;
-	// The requests a reader can answer, each with when its wait ends.
-	let mut waiting: Vec<(String, Instant)> = Vec::new();
-	let stop = loop {
-		let wait_ends = waiting.iter().map(|(_, until)| *until).min();
-		tokio::select! {
-			biased;
-			() = stopping(shutdown) => break Stop::Shutdown,
-			() = stopping(&mut called_off) => break Stop::CalledOff,
-			() = sleep_until(ends) => break Stop::Deadline,
-			() = sleep_until(wait_ends.unwrap_or(ends)), if wait_ends.is_some() => {
-				let now = Instant::now();
-				for (key, _) in waiting.extract_if(.., |(_, until)| *until <= now) {
-					live.send(Command::Answer((key, None)));
-				}
-			}
-			text = said.recv(), if listening => match text {
-				Some(text) => live.send(Command::Say(text)),
-				None => listening = false,
-			},
-			reply = replied.recv(), if replying => match reply {
-				Ok((key, answer)) => {
-					if let Some(place) = waiting.iter().position(|(waits, _)| *waits == key) {
-						waiting.remove(place);
-						live.send(Command::Answer((key, answer)));
-					}
-				}
-				// tolerant: an answer the run fell behind on leaves its
-				// request to be declined when its wait ends.
-				Err(RecvError::Lagged(_)) => {}
-				Err(RecvError::Closed) => replying = false,
-			},
-			event = live.events.recv() => match event {
-				Some(Event::Signals(signals)) => {
-					for signal in signals {
-						fold.apply(&signal);
-						if let Signal::Step(step) = signal {
-							match &step.act {
-								Act::Ask { key, ask } if answering.waits(ask.asking) => {
-									waiting.push((key.clone(), Instant::now() + wait));
-								}
-								Act::Ask { key, .. } => live.send(Command::Answer((key.clone(), None))),
-								Act::Settled { key, .. } => waiting.retain(|(waits, _)| waits != key),
-								_ => {}
-							}
-							sink(step);
-						}
-					}
-				}
-				Some(Event::Settled { ready }) => break Stop::Settled { ready },
-				Some(Event::Uncancellable) => {}
-				Some(Event::Ended(ended)) => break Stop::Ended(ended),
-				None => break Stop::Ended(Ended {
-					code: None,
-					tail: String::new(),
-					notes: vec!["the task holding the harness ended without a word".into()],
-				}),
-			},
-		}
-	};
-	// From here nothing more is said, and a sender learns that from its refusal.
-	drop(said);
-	if let Stop::Ended(ended) = &stop {
-		// The process ended with the turn unsettled, so what it said was
-		// never answered whole.
-		fold.cut_short();
-		for note in &ended.notes {
-			fold.note(note);
-		}
-	}
-	let heard = if fold.engaged { Heard::Engaged } else { Heard::Silent };
-	let session = fold.session.clone();
-	let notes = fold.notes.clone();
-	let asked = asked.as_deref();
-	let (finish, kept) = match stop {
-		// A halt ends the turn's thinking, so the agent stops its work too
-		// and takes the turn again from the start once the access returns.
-		Stop::Shutdown => (Finish::Cancelled, cancelled(live).await),
-		Stop::CalledOff => (Finish::CalledOff, cancelled(live).await),
-		Stop::Deadline => {
-			live.end().await;
-			let finish = match fold.answer {
-				Some(_) => decide(harness, fold, None, "", asked),
-				None => Finish::TimedOut,
-			};
-			(finish, None)
-		}
-		Stop::Settled { ready } => {
-			// A settled turn said everything in its signals, so it reads as an
-			// exit with nothing more to say.
-			let finish = decide(harness, fold, Some(0), "", asked);
-			if ready {
-				(finish, Some(live))
-			} else {
-				live.close().await;
-				(finish, None)
-			}
-		}
-		Stop::Ended(ended) => {
-			live.close().await;
-			(decide(harness, fold, ended.code, &ended.tail, asked), None)
-		}
-	};
-	let ran = Ran {
-		finish,
-		heard,
-		session,
-		notes,
-	};
-	(ran, kept)
-}
-
-/// Cancel the work of a turn called off or halted, and hand the thread back
-/// when the harness stopped within [`CANCEL_GRACE`] and can take the next
-/// turn. Otherwise the process ends.
-async fn cancelled(mut live: Live) -> Option<Live> {
-	live.send(Command::Cancel);
-	let stopped = timeout(CANCEL_GRACE, async {
-		loop {
-			match live.events.recv().await {
-				Some(Event::Signals(_)) => {}
-				Some(Event::Settled { ready }) => return ready,
-				Some(Event::Uncancellable | Event::Ended(_)) | None => return false,
-			}
-		}
-	})
-	.await
-	.unwrap_or(false);
-	if stopped {
-		return Some(live);
-	}
-	live.end().await;
-	None
-}
-
 mod parked;
 mod reported;
-pub use parked::{Parked, Threads};
+mod turn;
+pub use parked::{Parked, Threads, Unkept, vacated};
 pub use reported::{Reported, Unset, Watch};
+pub use turn::{Hearing, resume};
 
 #[cfg(test)]
 mod tests;

@@ -193,6 +193,8 @@ pub enum Change {
 	Write(#[serde(with = "crate::base64::as_text")] Vec<u8>),
 	/// The source gave up this many of the oldest bytes.
 	Trim(u32),
+	/// The size every held byte is drawn at from now on. Nothing reflows: a
+	/// reader draws the bytes again at this size.
 	Resize(Size),
 	/// The reference that types into the command and stops it, or nothing
 	/// when the command takes neither.
@@ -244,6 +246,13 @@ impl Terminal {
 			Output::Kept { bytes, .. } => bytes,
 			Output::Withheld => &[],
 		}
+	}
+	/// The screen the bytes held draw, read from the lexer state at their
+	/// start.
+	pub fn screen(&self) -> Screen {
+		let mut screen = Screen::after_trim(self.size, self.prefix.clone());
+		screen.feed(self.bytes());
+		screen
 	}
 	/// How many bytes were written before the first one held.
 	pub fn gone(&self) -> u64 {

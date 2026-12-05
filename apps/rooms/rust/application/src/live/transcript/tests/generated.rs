@@ -168,6 +168,7 @@ impl Maker {
 			97..99 => Change::Stop(self.control()),
 			_ => Change::Progress(match self.dice.below(60) {
 				0 => Progress::Closed(Ending::Stopped),
+				1 => Progress::Idle,
 				n if n % 2 == 0 => Progress::Waiting,
 				_ => Progress::Working,
 			}),

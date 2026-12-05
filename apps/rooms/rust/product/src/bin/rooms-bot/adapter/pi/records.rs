@@ -13,6 +13,47 @@ use crate::bot::harness::{
 };
 use serde_json::{Value, json};
 
+/// The records the plug reads, by their `type`. Pi writes others, which
+/// carry nothing a client shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Record {
+	Response,
+	Dialog,
+	AgentStart,
+	MessageStart,
+	MessageEnd,
+	MessageUpdate,
+	ToolStart,
+	ToolEnd,
+	RetryEnd,
+	Settled,
+	Queue,
+	ThinkingLevel,
+}
+
+impl Record {
+	pub fn named(kind: &str) -> Option<Self> {
+		Some(match kind {
+			"response" => Self::Response,
+			"extension_ui_request" => Self::Dialog,
+			"agent_start" => Self::AgentStart,
+			"message_start" => Self::MessageStart,
+			"message_end" => Self::MessageEnd,
+			"message_update" => Self::MessageUpdate,
+			"tool_execution_start" => Self::ToolStart,
+			"tool_execution_end" => Self::ToolEnd,
+			"auto_retry_end" => Self::RetryEnd,
+			"agent_settled" => Self::Settled,
+			"queue_update" => Self::Queue,
+			"thinking_level_changed" => Self::ThinkingLevel,
+			_ => return None,
+		})
+	}
+}
+
+/// What a tool use too long to read returned.
+pub const CUT: &str = "(the tool's output was longer than the adapter reads)";
+
 /// How Pi says it holds no credential for the model's provider.
 const NO_KEY: &str = "No API key found";
 
@@ -33,9 +74,9 @@ pub fn failure(message: &str) -> Refusal {
 	Refusal::new(rpc::INTERNAL_ERROR, message)
 }
 
-/// The failure an `agent_end` reports. A run ends there only when
-/// `willRetry` is false, and its last assistant message then says whether
-/// the model call failed.
+/// The failure an `agent_end` reports, for a reader that keeps no state
+/// between records. A run ends there only when `willRetry` is false, and its
+/// last assistant message then says whether the model call failed.
 pub fn ended(line: &Value) -> Option<Refusal> {
 	if line.get("willRetry").and_then(Value::as_bool) == Some(true) {
 		return None;
@@ -47,6 +88,16 @@ pub fn ended(line: &Value) -> Option<Refusal> {
 		.find(|message| str_at(message, "/role") == Some("assistant"))?;
 	(str_at(last, "/stopReason") == Some("error"))
 		.then(|| failure(str_at(last, "/errorMessage").unwrap_or("the model call failed")))
+}
+
+/// The failure a `message_end` reports: an assistant message that ended in
+/// `error` is a model call that failed. Pi ends every run that fails this
+/// way with that message, before `agent_end`, and a retry begins with
+/// `agent_start`.
+pub fn failed(line: &Value) -> Option<Refusal> {
+	let message = line.get("message")?;
+	(str_at(message, "/role") == Some("assistant") && str_at(message, "/stopReason") == Some("error"))
+		.then(|| failure(str_at(message, "/errorMessage").unwrap_or("the model call failed")))
 }
 
 /// Why Pi exited. A missing key and an unknown model or provider exit 1 with
@@ -195,6 +246,14 @@ pub fn finished(line: &Value, under_way: &UnderWay) -> Option<Vec<Value>> {
 	updates.push(json!({"sessionUpdate": "tool_call_update", "toolCallId": key,
 		"status": if failed { "failed" } else { "completed" }, "content": content}));
 	Some(updates)
+}
+
+/// A tool use ended in a record too long to read: it returned [`CUT`],
+/// and an edit carries no diff.
+pub fn cut(key: &str, failed: bool, under_way: &UnderWay) -> Vec<Value> {
+	let line = json!({"toolCallId": key, "isError": failed,
+		"result": {"content": [{"type": "text", "text": CUT}]}});
+	finished(&line, under_way).unwrap_or_default()
 }
 
 /// The diff of a finished edit of `path`, from the patch Pi made of it:

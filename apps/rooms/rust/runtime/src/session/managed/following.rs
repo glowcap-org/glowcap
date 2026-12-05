@@ -374,7 +374,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 fn ungranted(kind: ErrorKind, cause: BreakCause, line: Option<&str>) -> Failed<'_> {
 	match (cause.origin, cause.reason) {
 		_ if line.is_some() => Failed::Refused(line),
-		_ if kind == ErrorKind::Other(loam::WOULD_BLOCK) => Failed::Opening,
+		_ if kind == ErrorKind::WouldBlock => Failed::Opening,
 		(BreakOrigin::Partner, _) => Failed::Refused(None),
 		(BreakOrigin::Local, BreakReason::TransportUnavailable) => Failed::Undialed,
 		_ => Failed::Unreached,
@@ -417,7 +417,7 @@ mod tests {
 	fn an_ask_its_host_did_not_grant_is_told_apart_by_the_bindings_kind_and_cause() {
 		// A would-block committed nothing. The view asks again, and is never
 		// told that its host cannot be reached.
-		let blocked = ErrorKind::Other(loam::WOULD_BLOCK);
+		let blocked = ErrorKind::WouldBlock;
 		assert_eq!(ungranted(blocked, BreakCause::default(), None), Failed::Opening);
 		// A host that answered has refused, in its line when it gave one.
 		let line = Some("this session is hosting as much as it can");
