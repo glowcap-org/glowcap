@@ -122,6 +122,17 @@ class Connector:
         object.__setattr__(self, "transports", symbols)
         if not callable(self.realize):
             raise TypeError("connector realizer must be callable")
+        try:
+            signature = inspect.signature(self.realize)
+        except ValueError:
+            return  # a callable with no inspectable signature is checked at its first dial
+        try:
+            signature.bind(*(None,) * 5)
+        except TypeError:
+            raise TypeError(
+                "connector realizer must accept five positional arguments: "
+                "host, locator, handshake_timeout_ms, introducer, pending_dial"
+            ) from None
 
     def handles(self, transport: str) -> bool:
         return transport in self.transports

@@ -58,6 +58,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
 - A turn in a Rooms bot session carries the link its line shared, so a page that reloads a hosted workspace still answers and stops a pending turn when the room no longer replays that line. A page or session of an earlier release refuses a turn that carries the link. Upgrade the Rooms directory, session, bots, and page together.
 - Rooms servers with a state directory reserve line numbers before startup, even with history off. Keep `history/line-numbers` with the state directory in backups. If your server kept history before it reserved line numbers, stop it and move the old `history/` directory aside before upgrading.
 

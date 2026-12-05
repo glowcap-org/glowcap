@@ -212,6 +212,33 @@ async def _closing_host_finishes_after_its_dial_is_cancelled() -> None:
     assert isinstance(next(iter(await asyncio.gather(fetch, return_exceptions=True))), BaseException)
 
 
+def _connector_realizer_arity_is_checked_at_construction() -> None:
+    """A realizer that cannot take the five dial arguments is refused when the
+    Connector is built, not at its first dial."""
+
+    async def four(_host, _locator, _timeout, _introducer):
+        raise AssertionError("never dialed")
+
+    async def six(_host, _locator, _timeout, _introducer, _pending_dial, _extra):
+        raise AssertionError("never dialed")
+
+    async def variadic(*_args):
+        raise AssertionError("never dialed")
+
+    async def defaulted(_host, _locator, _timeout, _introducer, _pending_dial=None):
+        raise AssertionError("never dialed")
+
+    for refused in (four, six):
+        try:
+            Connector((TRANSPORT_TCP,), refused)
+        except TypeError as error:
+            assert "five positional arguments" in str(error), error
+        else:
+            raise AssertionError(f"{refused.__name__} must be refused at construction")
+    for accepted in (variadic, defaulted):
+        Connector((TRANSPORT_TCP,), accepted)
+
+
 async def _unrenderable_connector_failure_settles_its_dial() -> None:
     from glowcap import _dial as dial_module
 
