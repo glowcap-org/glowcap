@@ -22,7 +22,8 @@ export type Frame<Reading extends LiveLineReading = LiveReading> =
 	}
 	/** Only words: why there is nothing to draw, and whether asking again may help. */
 	| { readonly form: "note"; readonly note: string; readonly retry: boolean }
-	/** The object is gone. A line draws nothing, and an opened view says so. */
+	/** The object is gone. A line with words of its own draws nothing, and
+	 * one without, like an opened view, says so. */
 	| { readonly form: "gone" };
 
 const UNREADABLE: Extract<Frame, { form: "note" }> = { form: "note", note: managedText.followUnreadable, retry: false };

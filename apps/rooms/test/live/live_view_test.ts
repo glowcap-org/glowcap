@@ -216,12 +216,17 @@ Deno.test("pressing the owner's mark calls the stop control by its number with t
 	assertEquals(held.press.why, "");
 });
 
-Deno.test("a closed object still draws, and a gone one draws nothing", () => {
+Deno.test("a closed object still draws, and a gone one draws nothing beside the line's own words", () => {
 	const ended = standing(briefSample, { closed: "done" });
 	ok(line(stopped(ended, "closed")).includes(liveProgressWords.done));
 	assertEquals(line(stopped(ended, "gone")), "");
 	assertEquals(line(stopped(null, "gone")), "");
 	ok(opened(stopped(null, "gone")).includes(liveGone));
+});
+
+Deno.test("a gone object in a line with no words of its own says it is gone in the card's place", () => {
+	const html = line(stopped(null, "gone"), noop, false);
+	ok(html.includes(`<div class="live-card" data-form="note"><div class="live-note"><span>${liveGone}</span>`), html);
 });
 
 Deno.test("a stop the session may undo keeps the dimmed copy and offers to ask again", () => {
