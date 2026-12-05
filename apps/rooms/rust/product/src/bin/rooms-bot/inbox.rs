@@ -21,6 +21,9 @@ use tokio::time::{Instant, timeout_at};
 /// fetches may spend has passed.
 const OUT_OF_TIME: &str = "fetching the message's files used up the time they may take of the reply's deadline";
 
+/// Why a file is not saved when a saved name already holds the highest index.
+const NO_INDEX_LEFT: &str = "the turn's inbox holds a file at the highest index, which leaves no number for this one";
+
 /// The most bytes one saved file may hold. It is the most one file carries.
 pub const FILE_CAP: usize = MAX_FILE_BYTES;
 /// The most bytes one turn saves in all, the most the receiving budget holds.
@@ -249,7 +252,7 @@ async fn save<R: Rooms>(
 		for file in &trigger.files {
 			// A saved name may hold the highest index, which leaves no number.
 			let Some(next) = number.checked_add(1) else {
-				row.push(Fetched::Skipped(past_turn_cap()));
+				row.push(Fetched::Skipped(NO_INDEX_LEFT.to_owned()));
 				continue;
 			};
 			number = next;
@@ -517,7 +520,7 @@ mod tests {
 	}
 
 	/// A saved name at the highest index leaves no number for the next file,
-	/// which is refused as the turn's files past their limit.
+	/// which is refused for that.
 	#[cfg(feature = "test-support")]
 	#[tokio::test]
 	async fn a_file_after_the_highest_possible_index_is_refused() {
@@ -529,7 +532,8 @@ mod tests {
 		fetch(at, &work, TurnId(1), &[first], ends).await;
 		std::fs::write(work.join(format!("inbox/1/{}-last", usize::MAX)), "").unwrap();
 		let saved = fetch_more(at, &work, TurnId(1), &[second], ends).await;
-		assert_eq!(saved, [[Fetched::Skipped(past_turn_cap())]]);
+		let refused = "the turn's inbox holds a file at the highest index, which leaves no number for this one";
+		assert_eq!(saved, [[Fetched::Skipped(refused.into())]]);
 	}
 
 	#[test]
