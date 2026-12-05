@@ -446,7 +446,7 @@ fn boundedCommand(
     checkDeterministicDeadline(seconds);
     for (argv) |arg| {
         if (std.mem.eql(u8, std.Io.Dir.path.basename(arg), "cargo")) {
-            @panic("a deterministic deadline times an executable, and cargo runs under a build budget through cargo.addTargetRunner");
+            @panic("a deterministic deadline times an executable, and a cargo run times each executable it starts through cargo.addTargetRunner");
         }
     }
     return wrappedCommand(b, argv, seconds, .{ .quiet_success = true });

@@ -134,6 +134,12 @@ class CargoRunner(unittest.TestCase):
         self.assertIn("1 ignored, not run: skipped", result.stdout)
         self.assertIn("1 passed, 0 failed, 1 ignored", result.stdout)
 
+    def test_a_deadline_under_quiet_success_replays_the_stopped_output(self):
+        result = self.run_runner("--quiet-success", "3s", str(self.executable), "--sleep")
+        self.assertEqual(result.returncode, 124)
+        self.assertIn("arguments: --sleep", result.stderr)
+        self.assertIn("reached its 3s deadline", result.stderr)
+
     def test_each_case_replays_the_output_of_a_failed_listing(self):
         broken = self.directory / "broken"
         broken.write_text(f"#!{sys.executable}\nprint('listing refused: no such fixture')\nraise SystemExit(3)\n")

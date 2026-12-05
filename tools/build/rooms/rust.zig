@@ -36,8 +36,8 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     projection_cost.step.dependOn(application.production);
     b.step("bench-rooms-projection", "Count conversation and line-custody visits in the production Rooms projection").dependOn(&projection_cost.step);
     application.startup.step.dependOn(peers);
-    // The build budget for every test run below: the same workspace selection
-    // builds every test executable, so feature unification across the members
+    // Compile every test executable the runs below start. The same workspace
+    // selection builds them all, so feature unification across the members
     // matches the runs.
     const compile = commands.addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--quiet", "--locked", "--no-run", "--manifest-path", "apps/rooms/rust/Cargo.toml",
@@ -49,8 +49,6 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     // runner (`cargo.addTargetRunner`), so a 30-second deadline times one
     // executable from its own start. Cargo's freshness check and any wait on a
     // lock another Cargo step in this workspace holds come before it.
-    // Libtest's `--quiet` stays out of the whole-executable runs, so the log
-    // of a deadline or a failure lists every test that finished.
     const maximum_foreign_prefix = "session_foreign::maximum_session_foreign_";
     const maximum_step = b.step("rooms-session-foreign-test", "Run maximum foreign session admission, capacity refusal and cold-source replacement traces (needs cargo)");
     // Chain the maximum-population traces so they do not contend with one
