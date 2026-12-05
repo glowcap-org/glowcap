@@ -72,13 +72,18 @@ const process_calls = [_]struct {
     marker: []const u8,
     posture_arg: usize,
     zig_test: bool = false,
+    /// The argument holding a compiled artifact, which may not be a Zig test.
+    artifact_arg: ?usize = null,
 }{
     .{ .marker = "execution.addZigTest(", .posture_arg = 2, .zig_test = true },
-    .{ .marker = "execution.addArtifact(", .posture_arg = 1 },
+    .{ .marker = "execution.addArtifact(", .posture_arg = 1, .artifact_arg = 2 },
+    .{ .marker = "execution.addLiveRun(", .posture_arg = 1, .artifact_arg = 2 },
     .{ .marker = "execution.addSystemCommand(", .posture_arg = 1 },
     .{ .marker = "commands.addRootedSystemCommand(", .posture_arg = 1 },
     .{ .marker = "commands.addInstalledSystemRun(", .posture_arg = 1 },
+    .{ .marker = "commands.addSystemCommandIn(", .posture_arg = 1 },
     .{ .marker = "addRootedSystemCommand(", .posture_arg = 1 },
+    .{ .marker = "addSystemCommandIn(", .posture_arg = 1 },
     .{ .marker = "addInstalledSystemRun(", .posture_arg = 1 },
 };
 
@@ -129,8 +134,8 @@ fn checkBuildFile(
                 continue;
             };
             try validateExecutionPosture(gpa, violations, path, posture, spec.zig_test);
-            if (std.mem.eql(u8, spec.marker, "execution.addArtifact(")) {
-                const artifact = syntax.nthTopLevelArg(code[open + 1 .. close], 2) orelse continue;
+            if (spec.artifact_arg) |artifact_arg| {
+                const artifact = syntax.nthTopLevelArg(code[open + 1 .. close], artifact_arg) orelse continue;
                 const trimmed = std.mem.trim(u8, artifact, " \t\r\n");
                 if (std.mem.find(u8, trimmed, "b.addTest") != null or text_match.inSet(test_names.items, trimmed)) {
                     try appendViolation(gpa, violations, "{s}: Zig test artifact `{s}` must run through `execution.addZigTest`, preserving standard-runner filters, leak reporting, and subprocess deadlines", .{ path, trimmed });
@@ -148,7 +153,9 @@ fn precedingIdentifier(code: []const u8, dot_at: usize) []const u8 {
 
 fn isFunctionDeclaration(code: []const u8, call_at: usize) bool {
     const start = if (std.mem.findScalarLast(u8, code[0..call_at], '\n')) |newline| newline + 1 else 0;
-    return std.mem.find(u8, code[start..call_at], "fn ") != null;
+    var line = std.mem.trimStart(u8, code[start..call_at], " \t");
+    inline for (.{ "pub ", "inline " }) |prefix| line = if (std.mem.startsWith(u8, line, prefix)) line[prefix.len..] else line;
+    return std.mem.startsWith(u8, line, "fn ");
 }
 
 /// `row.field`: one identifier read from another. A table row states its own
@@ -383,4 +390,19 @@ test "a deadline is a literal or one field a row declares, never an expression" 
 
 test "a call after an earlier function in the file is still read" {
     try expectBuildViolation("fn first() void {}\nconst run = execution.addSystemCommand(b, .{ .deterministic = 31 }, argv);\n", "must be 1..30s");
+}
+
+test "a live run and a command in a directory carry the same posture rules" {
+    try expectBuildViolation("const run = execution.addLiveRun(b, some_runtime_value, exe);", "unknown or invalid execution posture");
+    try expectBuildViolation(
+        "const tests = b.addTest(.{}); const run = execution.addLiveRun(b, .{ .deterministic = 30 }, tests);",
+        "must run through `execution.addZigTest`",
+    );
+    try expectBuildViolation("const run = commands.addSystemCommandIn(b, some_runtime_value, cwd, argv);", "unknown or invalid execution posture");
+    try expectBuildClean("const run = execution.addLiveRun(b, .{ .deterministic = 30 }, exe);");
+}
+
+test "a call assigned to a name ending in fn is read" {
+    try expectBuildViolation("const spawn_fn = commands.addRootedSystemCommand(b, some_runtime_value, argv);", "unknown or invalid execution posture");
+    try expectBuildClean("pub inline fn wrap() void {\n    const run = commands.addRootedSystemCommand(b, .{ .deterministic = probe.deadline }, argv);\n}\n");
 }
