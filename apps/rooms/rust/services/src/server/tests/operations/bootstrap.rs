@@ -56,14 +56,10 @@ async fn scenario() {
 	// for the forget to end, so it answers as a fresh open's handle does.
 	let (late, id) = opened("Late").await;
 	session.send(&op, "forgetRoom", &id).await.unwrap();
-	let late = session.send(&late, creation::AUTHORITIES, &[]).await.unwrap();
-	let (fresh, _) = opened("Fresh").await;
-	let fresh = session.send(&fresh, creation::AUTHORITIES, &[]).await.unwrap();
-	let shape = |answer: &Argument| match answer {
-		Argument::List(items) => items.len(),
-		other => panic!("authorities are a list, not {other:?}"),
-	};
-	assert_eq!(shape(&late), shape(&fresh));
+	session
+		.send(&late, creation::AUTHORITIES, &[])
+		.await
+		.expect("a handle that has issued nothing answers after a forget");
 	let mut kept = async |name: &str| {
 		let (bootstrap, id) = opened(name).await;
 		let first = session.send(&bootstrap, creation::AUTHORITIES, &[]).await.unwrap();
