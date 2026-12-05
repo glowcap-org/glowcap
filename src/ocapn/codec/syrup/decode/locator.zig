@@ -9,6 +9,7 @@ const model = @import("model");
 const codec_order = @import("codec_order");
 
 const errors = @import("../errors.zig");
+const ops = @import("../ops.zig");
 const syntax = @import("syntax.zig");
 const values = @import("values.zig");
 
@@ -19,7 +20,7 @@ const Error = errors.Error;
 /// domain for start-session.
 pub fn readPeerLocatorView(bytes: []const u8, cursor: *usize) Error!model.view.PeerLocator {
     try syntax.readByte(bytes, cursor, '<');
-    try syntax.expectSymbol(bytes, cursor, "ocapn-peer");
+    try syntax.expectSymbol(bytes, cursor, ops.ocapn_peer);
     const transport = try syntax.readSymbol(bytes, cursor);
     const designator = try syntax.readString(bytes, cursor);
     const hints = try readHintsView(bytes, cursor);

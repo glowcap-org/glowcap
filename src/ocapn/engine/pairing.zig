@@ -21,6 +21,7 @@
 //! than generating keys, keeping the engine core free of randomness (I/O).
 
 const std = @import("std");
+const builtin = @import("builtin");
 
 const codec = @import("codec");
 const foundation = @import("foundation");
@@ -137,6 +138,14 @@ fn pairedWithOffers(
     };
     return pairedNegotiated(allocator, negotiated);
 }
+
+/// White-box access for pairing tests, empty in production builds so the
+/// private offer pairing never becomes library API.
+pub const testing = if (builtin.is_test) struct {
+    pub const pairedWithOffers = pairing_with_offers;
+} else struct {};
+
+const pairing_with_offers = pairedWithOffers;
 
 fn offersShareCaptpVersion(local: engine.negotiation.Offer, remote: engine.negotiation.Offer) bool {
     for (local.captp_versions) |lp| {

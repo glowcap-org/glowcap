@@ -15,8 +15,7 @@ const handshake = @import("../../support/handshake.zig");
 
 const crypto = foundation.crypto;
 
-const pairing_support = @import("harness.zig");
-const pairedWithOffers = pairing_support.pairedWithOffers;
+const pairedWithOffers = pairing.testing.pairedWithOffers;
 
 test "pairedWithOffers rejects offers that share no codec" {
     const allocator = std.testing.allocator;
@@ -66,6 +65,7 @@ test "pairedWithOffers carries the negotiated profile onto both sessions" {
         try std.testing.expectEqual(model.CaptpVersion.next, peer.session_state.captp_version);
         try std.testing.expectEqual(model.CodecId.syrup, peer.session_state.codec);
         try std.testing.expectEqual(session.State.open, peer.session_state.state);
+        try std.testing.expect(!peer.session_state.needsV1_0Translation());
     }
 }
 

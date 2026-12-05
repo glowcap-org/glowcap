@@ -86,7 +86,7 @@ fn decodeBodyAt(d: Decode, bytes: []const u8, cursor: *usize, body: *model.view.
     // `ops.messageOp` and `decoderFor` both switching over
     // `std.meta.Tag(model.Message)` and on the order naming every kind: a new
     // kind cannot compile without a wire op, a decoder, and a place in line.
-    if (syntax.readKnownLabel(bytes, cursor, "op:deliver-only")) {
+    if (syntax.readKnownLabel(bytes, cursor, ops.deliver_only)) {
         if (d.profile != .next) return Error.UnsupportedMessage;
         const target = try values.readReference(bytes, cursor);
         const args = try values.readArgumentList(d.slab, bytes, cursor);

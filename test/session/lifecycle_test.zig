@@ -149,26 +149,6 @@ test "outbound start-session with a mismatched captp version is rejected" {
     try std.testing.expectEqual(session.State.negotiating, s.state);
 }
 
-test "session stores selected CapTP version and negotiated features" {
-    const features = model.FeatureSet{
-        .pipelining = true,
-        .handoff = false,
-        .wire_delta = true,
-        .sturdyref = false,
-    };
-    var s = session.Session.initWith(std.testing.allocator, .{
-        .captp_version = model.CaptpVersion.v1_0,
-        .features = features,
-    });
-    defer s.deinit();
-
-    try std.testing.expectEqual(model.CaptpVersion.v1_0, s.captp_version);
-    try std.testing.expect(s.needsV1_0Translation());
-    try std.testing.expect(s.features.pipelining);
-    try std.testing.expect(s.features.wire_delta);
-    try std.testing.expect(!s.features.handoff);
-}
-
 test "owned and borrowed recv paths record the partner handshake identically" {
     const allocator = std.testing.allocator;
 

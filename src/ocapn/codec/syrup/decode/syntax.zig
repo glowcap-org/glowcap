@@ -10,6 +10,7 @@ const model = @import("model");
 const decimal = @import("foundation").decimal;
 const limits = @import("codec_limits");
 const errors = @import("../errors.zig");
+const ops = @import("../ops.zig");
 const foundation = @import("foundation");
 
 const Error = errors.Error;
@@ -184,19 +185,19 @@ pub fn readPositionList(bytes: []const u8, cursor: *usize) Error!Sliced {
 /// algorithm, exactly the mis-decode ADR-0001's symmetric refusal forbids.
 pub fn readPeerKeyQ(bytes: []const u8, cursor: *usize) Error![]const u8 {
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "public-key");
+    try expectSymbol(bytes, cursor, ops.public_key);
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "ecc");
+    try expectSymbol(bytes, cursor, ops.ecc);
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "curve");
-    try expectSymbol(bytes, cursor, "Ed25519");
+    try expectSymbol(bytes, cursor, ops.curve);
+    try expectSymbol(bytes, cursor, ops.ed25519);
     try readByte(bytes, cursor, ']');
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "flags");
-    try expectSymbol(bytes, cursor, "eddsa");
+    try expectSymbol(bytes, cursor, ops.flags);
+    try expectSymbol(bytes, cursor, ops.eddsa);
     try readByte(bytes, cursor, ']');
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "q");
+    try expectSymbol(bytes, cursor, ops.key_q);
     const q = try readBytes(bytes, cursor);
     try readByte(bytes, cursor, ']');
     try readByte(bytes, cursor, ']');
@@ -221,15 +222,15 @@ pub fn expectSymbol(bytes: []const u8, cursor: *usize, comptime expected: []cons
 /// `r`/`s` bytes verified as Ed25519 anyway.
 pub fn readSignatureView(bytes: []const u8, cursor: *usize) Error!SignatureView {
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "sig-val");
+    try expectSymbol(bytes, cursor, ops.sig_val);
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "eddsa");
+    try expectSymbol(bytes, cursor, ops.eddsa);
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "r");
+    try expectSymbol(bytes, cursor, ops.sig_r);
     const r = try readBytes(bytes, cursor);
     try readByte(bytes, cursor, ']');
     try readByte(bytes, cursor, '[');
-    try expectSymbol(bytes, cursor, "s");
+    try expectSymbol(bytes, cursor, ops.sig_s);
     const s = try readBytes(bytes, cursor);
     try readByte(bytes, cursor, ']');
     try readByte(bytes, cursor, ']');

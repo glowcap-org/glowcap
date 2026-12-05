@@ -15,6 +15,7 @@ const canonical_collection = @import("canonical_collection.zig");
 const render = @import("render.zig");
 const scalar = @import("scalar.zig");
 const errors = @import("errors.zig");
+const ops = @import("ops.zig");
 
 const view = model.view;
 
@@ -41,7 +42,7 @@ pub fn writeSignedGive(allocator: std.mem.Allocator, sink: anytype, give: view.H
         try sink.appendSlice(raw);
         return;
     }
-    try openRecord(sink, "desc:sig-envelope");
+    try openRecord(sink, ops.sig_envelope);
     try writeHandoffGiveRecord(sink, allocator, give);
     try writeSignature(sink, give.signature);
     try endRecord(sink);
@@ -52,7 +53,7 @@ pub fn writeSignedReceive(
     sink: anytype,
     receive: view.HandoffReceive,
 ) WalkError!void {
-    try openRecord(sink, "desc:sig-envelope");
+    try openRecord(sink, ops.sig_envelope);
     try writeHandoffReceiveRecord(sink, allocator, receive);
     try writeSignature(sink, receive.signature);
     try endRecord(sink);
@@ -84,7 +85,7 @@ pub fn writeHandoffGiveRecord(
     allocator: std.mem.Allocator,
     give: view.HandoffGive,
 ) WalkError!void {
-    try openRecord(sink, "desc:handoff-give");
+    try openRecord(sink, ops.handoff_give);
     try writePeerKey(sink, give.recipient_key);
     try writePeerLocatorRecord(sink, allocator, give.exporter);
     try writeBytes(sink, give.gifter_exporter_session);
@@ -103,7 +104,7 @@ pub fn writeHandoffGiveRecordRawLocation(
     gifter_side: []const u8,
     gift_id: []const u8,
 ) !void {
-    try openRecord(sink, "desc:handoff-give");
+    try openRecord(sink, ops.handoff_give);
     try writePeerKey(sink, recipient_key);
     try sink.appendSlice(exporter_location_raw);
     try writeBytes(sink, gifter_exporter_session);
@@ -117,7 +118,7 @@ pub fn writeHandoffReceiveRecord(
     allocator: std.mem.Allocator,
     receive: view.HandoffReceive,
 ) WalkError!void {
-    try openRecord(sink, "desc:handoff-receive");
+    try openRecord(sink, ops.handoff_receive);
     try writeBytes(sink, receive.receiving_session);
     try writeBytes(sink, receive.receiving_side);
     try writePositiveInt(sink, receive.handoff_count);
@@ -131,7 +132,7 @@ pub fn writeSigEnvelope(
     signed_record: []const u8,
     signature: []const u8,
 ) !void {
-    try openRecord(sink, "desc:sig-envelope");
+    try openRecord(sink, ops.sig_envelope);
     try sink.appendSlice(signed_record);
     try writeSignature(sink, .{ .raw = signature });
     try endRecord(sink);
@@ -139,19 +140,19 @@ pub fn writeSigEnvelope(
 
 pub fn writePeerKey(sink: anytype, q: []const u8) !void {
     try beginList(sink);
-    try writeLabel(sink, "public-key");
+    try writeLabel(sink, ops.public_key);
     try beginList(sink);
-    try writeLabel(sink, "ecc");
+    try writeLabel(sink, ops.ecc);
     try beginList(sink);
-    try writeLabel(sink, "curve");
-    try writeLabel(sink, "Ed25519");
+    try writeLabel(sink, ops.curve);
+    try writeLabel(sink, ops.ed25519);
     try endList(sink);
     try beginList(sink);
-    try writeLabel(sink, "flags");
-    try writeLabel(sink, "eddsa");
+    try writeLabel(sink, ops.flags);
+    try writeLabel(sink, ops.eddsa);
     try endList(sink);
     try beginList(sink);
-    try writeLabel(sink, "q");
+    try writeLabel(sink, ops.key_q);
     try writeBytes(sink, q);
     try endList(sink);
     try endList(sink);
@@ -172,15 +173,15 @@ pub fn writeSignature(sink: anytype, sig: view.Signature) !void {
         },
     };
     try beginList(sink);
-    try writeLabel(sink, "sig-val");
+    try writeLabel(sink, ops.sig_val);
     try beginList(sink);
-    try writeLabel(sink, "eddsa");
+    try writeLabel(sink, ops.eddsa);
     try beginList(sink);
-    try writeLabel(sink, "r");
+    try writeLabel(sink, ops.sig_r);
     try writeBytes(sink, r);
     try endList(sink);
     try beginList(sink);
-    try writeLabel(sink, "s");
+    try writeLabel(sink, ops.sig_s);
     try writeBytes(sink, s);
     try endList(sink);
     try endList(sink);
@@ -191,7 +192,7 @@ pub fn writeSignature(sink: anytype, sig: view.Signature) !void {
 /// spellings (`#f` or `{}`) the locator remembers, because a signature over
 /// one spelling does not verify over the other.
 fn writeEmptyHintLocator(sink: anytype, location: view.PeerLocator, wire_form: model.Hints.WireForm) !void {
-    try openRecord(sink, "ocapn-peer");
+    try openRecord(sink, ops.ocapn_peer);
     try writeSymbol(sink, location.transport);
     try writeString(sink, location.designator);
     if (wire_form == .boolean_false) {
@@ -238,7 +239,7 @@ fn writeHintedLocator(
 ) WalkError!void {
     model.validateHints(hints) catch return Error.UnsupportedArgument;
     if (hints.entries.len == 0) return writeEmptyHintLocator(sink, location, hints.wire_form);
-    try openRecord(sink, "ocapn-peer");
+    try openRecord(sink, ops.ocapn_peer);
     try writeSymbol(sink, location.transport);
     try writeString(sink, location.designator);
     try writeHintDict(allocator, sink, hints.entries);
