@@ -50,6 +50,7 @@ from scenarios import (
     failures,
     host_actors,
     host_lifecycle,
+    iroh_failures,
     lifecycle,
     reference_ownership,
     runtime,
@@ -124,15 +125,15 @@ def main() -> int:
     print("python test OK: WebSocket close retains its exact async failure")
     asyncio.run(failures._host_owns_async_behavior_settlement_failure())
     print("python test OK: Host shutdown owns async behavior settlement failure")
-    asyncio.run(failures._iroh_readiness_failure_settles_waiters_exactly())
+    asyncio.run(iroh_failures._iroh_readiness_failure_settles_waiters_exactly())
     print("python test OK: iroh readiness faults settle every waiter exactly")
-    asyncio.run(failures._iroh_cancel_failure_never_skips_cleanup())
+    asyncio.run(iroh_failures._iroh_cancel_failure_never_skips_cleanup())
     print("python test OK: a failed iroh cancel never skips the close and reaches the dial's caller")
-    asyncio.run(failures._iroh_interrupted_close_settles_every_dial())
+    asyncio.run(iroh_failures._iroh_interrupted_close_settles_every_dial())
     print("python test OK: an interrupted iroh close still settles every dial")
-    asyncio.run(failures._iroh_interrupt_in_a_connection_close_settles_every_dial())
+    asyncio.run(iroh_failures._iroh_interrupt_in_a_connection_close_settles_every_dial())
     print("python test OK: an interrupt in an iroh connection close still settles every dial")
-    asyncio.run(failures._iroh_transport_close_releases_the_netlayer_after_a_failure())
+    asyncio.run(iroh_failures._iroh_transport_close_releases_the_netlayer_after_a_failure())
     print("python test OK: a failed iroh transport close still releases the netlayer and keeps its first failure")
     asyncio.run(failures._local_tell_failure_belongs_to_host())
     print("python test OK: local tell failure enters its Host diagnostic seam")
