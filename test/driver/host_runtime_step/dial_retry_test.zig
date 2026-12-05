@@ -1,9 +1,9 @@
 //! The runtime's dial-retry seam (ADR-0030 policy, ADR-0018 execution): a
 //! transient resident dial fault parks its row for the interval and
-//! re-issues the same session, a re-issue that faults at start is one more
-//! attempt on the same policy, a permanent fault fails at once, the attempt
-//! budget exhausts, and a handshake deadline shorter than one interval
-//! refuses the retry without waiting. A busy-poll window ends at the
+//! re-issues the same session, a start that faults, first or re-issued, is
+//! one more attempt on the same policy, a permanent fault fails at once, the
+//! attempt budget exhausts, and a handshake deadline shorter than one
+//! interval refuses the retry without waiting. A busy-poll window ends at the
 //! retry's due like a park would (ADR-0060).
 
 const std = @import("std");
@@ -274,6 +274,67 @@ test "a re-issued dial that faults at start parks again on the same policy" {
     try std.testing.expectEqual(@as(u32, 2), log.attempts[1]);
     try std.testing.expectEqual(driver.DialOutcome.ok, log.kinds[2]);
     try std.testing.expectEqual(@as(u32, 3), log.attempts[2]);
+}
+
+test "a first dial that faults at start retries on the same policy and is reported" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    var server = try driver.listen(
+        allocator,
+        io,
+        .{ .symbols = &.{.tcp} },
+        model.transport.tcp,
+        .{ .designator = "127.0.0.1:0" },
+        .ephemeral,
+        harness.opts,
+    );
+    defer server.deinit();
+    var addr_buf: [64]u8 = undefined;
+    const designator = try allocator.dupe(u8, try server.localDesignator(&addr_buf));
+    defer allocator.free(designator);
+
+    var fake = try FakeResident.init(allocator);
+    defer fake.deinit();
+    // The first start faults transiently, the re-issue connects.
+    fake.fail_start_on_call = 1;
+    var log: OutcomeLog = .{};
+    var client = try retryClient(allocator, io, &fake, retryOptions(
+        &log,
+        .{ .max_attempts = 5, .retry_interval_ms = retry_interval_ms },
+    ));
+    defer client.deinit();
+    var recorder = DialRecorder{};
+
+    try client.startDial(.{
+        .transport = model.transport.tcp,
+        .designator = designator,
+        .hints = model.Hints.emptyFalse(),
+    }, .inherit, 8, .{
+        .ctx = &recorder,
+        .opened = DialRecorder.opened,
+        .failed = DialRecorder.failed,
+    });
+
+    var served: ?*driver.Session = null;
+    defer if (served) |s| s.deinit();
+    var rounds: usize = 0;
+    while (recorder.opened_session == null and recorder.failed_err == null and rounds < 2_000) : (rounds += 1) {
+        _ = try client.stepAny(retry_interval_ms * 3);
+        try stepServer(server, &served);
+    }
+    try std.testing.expectEqual(@as(?anyerror, null), recorder.failed_err);
+    const opened = recorder.opened_session orelse return error.DialNeverOpened;
+    try std.testing.expectEqual(@as(u32, 2), fake.start_calls);
+    try client.releaseWire(opened);
+
+    try std.testing.expectEqual(@as(u32, 2), log.len);
+    try std.testing.expectEqual(driver.DialOutcome.transient_retry, log.kinds[0]);
+    try std.testing.expectEqual(@as(u32, 1), log.attempts[0]);
+    try std.testing.expectEqual(driver.DialOutcome.ok, log.kinds[1]);
+    try std.testing.expectEqual(@as(u32, 2), log.attempts[1]);
 }
 
 test "a permanent resident dial fault fails at once without a retry" {
