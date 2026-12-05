@@ -45,6 +45,12 @@ const SAID = {
 	retired: { note: liveUnread, retry: false },
 } satisfies Partial<Record<StopWord, Said>>;
 
+/** Whether `followed` stopped at a copy for a cause that may leave it out of
+ * date, which every view draws dimmed: the stops a reader is told of. */
+export function staleStop(followed: Followed | null): boolean {
+	return followed?.phase === "stopped" && followed.stopped in SAID;
+}
+
 /** A copy the follow stopped at, with what its stop says when the copy may
  * be out of date. What was opened beneath it may still run, so it is still
  * reached. */

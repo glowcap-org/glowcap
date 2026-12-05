@@ -86,6 +86,20 @@ Deno.test("a working chip names the step at work, and a waiting one the request,
 	assert(unnamed.includes(`aria-label="${once}"`), "a wait with no named request says so once");
 });
 
+Deno.test("a chip whose newest turn's copy stopped where it may be out of date draws its last state dimmed", async () => {
+	const { staleStop } = await import("../../web/ui/live/frame.ts");
+	const copy = { revision: "1", state: "{}" };
+	assert(staleStop({ phase: "stopped", stopped: "unreachable", copy }), "an unanswered host leaves the copy stale");
+	assert(!staleStop({ phase: "stopped", stopped: "closed", copy }), "an ended turn reads as it ended");
+	assert(!staleStop({ phase: "following", copy, calls: false }), "a followed copy is current");
+	const dim = chip({ progress: "working", stale: true, said: "cargo test", asks: false, context });
+	assert(dim.includes('class="live-chip" data-progress="working" data-dim=""'), dim);
+	assert(
+		!chip({ progress: "working", said: "cargo test", asks: false, context }).includes("data-dim"),
+		"a current chip",
+	);
+});
+
 Deno.test("a chip whose turn waits on the reader says so and opens that turn's record, and others read whom it waits for", () => {
 	const mine = chip({ progress: "waiting", said: "Which color?", asks: true, context, waitsOn: liveWaitingOnYou });
 	assert(mine.includes(`<span class="live-chip-said">${liveWaitingOnYou}</span>`), mine);

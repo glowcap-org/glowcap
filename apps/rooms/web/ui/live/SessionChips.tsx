@@ -95,9 +95,11 @@ const TURN: LiveLineKind = transcriptLine ?? SESSION;
 /** How a session stands, as its chip draws it. `progress` is null while the
  * session is ready for its next ask. `said` names the step at work or the
  * request it waits on. `asks` marks a request this reader can answer, and
- * `waitsOn` says whom a waiting turn waits for. */
+ * `waitsOn` says whom a waiting turn waits for. `stale` marks the last state
+ * known of a turn whose follow stopped, which the chip draws dimmed. */
 export interface SessionStanding {
 	readonly progress: "working" | "waiting" | null;
+	readonly stale?: boolean;
 	readonly said: string | null;
 	readonly asks: boolean;
 	readonly context: ThreadContext | null;
@@ -120,7 +122,13 @@ export function SessionChipView(
 	const { progress, asks, context } = standing;
 	const figure = contextFigure(context);
 	return (
-		<LiveChip progress={progress} asks={asks} label={sessionSpoken(poster, room, standing)} onOpen={onOpen}>
+		<LiveChip
+			progress={progress}
+			asks={asks}
+			dim={standing.stale === true}
+			label={sessionSpoken(poster, room, standing)}
+			onOpen={onOpen}
+		>
 			<SessionFace standing={standing} poster={poster} said={mobile || brief ? null : saidShown(standing)}>
 				{mobile ? null : figure?.figure ?? null}
 			</SessionFace>
@@ -201,6 +209,7 @@ interface SessionReport {
 
 function sameStanding(a: SessionStanding, b: SessionStanding): boolean {
 	return a.progress === b.progress && a.said === b.said && a.asks === b.asks && a.waitsOn === b.waitsOn &&
+		a.stale === b.stale &&
 		a.context?.used === b.context?.used && a.context?.size === b.context?.size;
 }
 
@@ -293,8 +302,10 @@ const SessionChip = memo(function SessionChip(
 	]);
 	const context = showing?.thread?.context ?? null;
 	const live = showing != null;
-	const standing = useMemo(() => live ? { progress, said, asks, context, waitsOn } : null, [
+	const stale = showing?.stale === true;
+	const standing = useMemo(() => live ? { progress, stale, said, asks, context, waitsOn } : null, [
 		live,
+		stale,
 		progress,
 		said,
 		asks,
@@ -476,6 +487,7 @@ export function MoreSessions(
 										className="live-session-row"
 										data-progress={standing?.progress ?? undefined}
 										data-asks={standing?.asks === true ? "" : undefined}
+										data-dim={standing?.stale === true ? "" : undefined}
 										data-unknown={standing == null ? "" : undefined}
 									>
 										<SessionFace

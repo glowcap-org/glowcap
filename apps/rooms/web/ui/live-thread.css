@@ -45,6 +45,12 @@
 	outline: var(--focus-ring);
 	outline-offset: var(--focus-gap);
 }
+/* A chip whose newest turn's copy stopped shows the last state known, dimmed
+   as that turn's card is, and its ring stands still (live.css). */
+.live-chip[data-dim] > :not(.clamp-chevron),
+.live-session-row[data-dim] {
+	opacity: 0.6;
+}
 .live-chip-mark {
 	display: inline-flex;
 	flex: none;
