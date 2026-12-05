@@ -173,6 +173,28 @@ async fn inspect() {
 	);
 	assert!(worker.apply_preferences("inspection", None).await.unwrap());
 	assert_eq!(reads.get(), 1, "startup without a snapshot reads once");
+	// An observer seat may not say it is away, so a standing it inherits
+	// stays in intent and reaches no command.
+	let mut observer = retirement::Owner::new(host.clone());
+	observer.profile = Some((profile::Seat::new(key()), worker.inbox.origin().clone()));
+	worker.retirement = Some(Rc::new(observer));
+	worker.preferences.away = String::new();
+	let observed = worker.apply_preferences(
+		"inspection",
+		Some(Snapshot {
+			revision: 1,
+			intent: intent.clone(),
+		}),
+	);
+	assert!(
+		tokio::time::timeout(std::time::Duration::from_secs(5), observed)
+			.await
+			.expect("an observer's standing dispatched a command")
+			.unwrap()
+	);
+	assert!(worker.preferences.pending.is_none());
+	worker.retirement = None;
+	worker.preferences.away = "away".into();
 	let mut retired = intent;
 	retired.conversations = Default::default();
 	assert!(

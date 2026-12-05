@@ -453,14 +453,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	}
 
 	pub fn away_needed(&self, room: &RoomKey, membership: MembershipKey, why: &str) -> Result<bool, Refusal> {
-		let member = seated(&self.rooms, room, membership)?;
+		let member = participant(&self.rooms, room, membership)?;
 		if why.encode_utf16().count() > MAX_AWAY {
 			return Err(Refusal::plain("away reason exceeds its limit"));
 		}
 		Ok(member.away != why)
 	}
 	pub fn away(&mut self, room: &RoomKey, membership: MembershipKey, why: &str) -> Result<Effects<C, R>, Refusal> {
-		seated(&self.rooms, room, membership)?;
+		participant(&self.rooms, room, membership)?;
 		if why.encode_utf16().count() > MAX_AWAY {
 			return Err(Refusal::plain(format!(
 				"an away reason may be at most {MAX_AWAY} characters"

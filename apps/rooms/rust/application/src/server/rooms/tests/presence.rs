@@ -234,6 +234,33 @@ fn typing_renews_a_bounded_lease_and_unchanged_away_is_coalesced() {
 }
 
 #[test]
+fn an_observer_cannot_say_it_is_away() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "Hall", RoomPolicy::Moderated);
+	world.join(1, &entrance, "Alice");
+	let watching = world.rooms.enter("Hall", &world.authority).unwrap();
+	assert_eq!(watching.kind, MembershipKind::Observer);
+	let observer = world.join(2, &watching, "Bob").membership;
+	for why in ["back at five", ""] {
+		assert_eq!(
+			world.rooms.away_needed(&entrance.room, observer, why).unwrap_err().code,
+			Some(FailureCode::ReadOnlyMembership)
+		);
+		assert_eq!(
+			world.rooms.away(&entrance.room, observer, why).unwrap_err().code,
+			Some(FailureCode::ReadOnlyMembership)
+		);
+	}
+	assert!(
+		world.rooms.rooms[&entrance.room]
+			.member(observer)
+			.unwrap()
+			.away
+			.is_empty()
+	);
+}
+
+#[test]
 fn a_posted_line_ends_its_authors_typing_without_a_notice() {
 	let mut world = World::new(false);
 	let entrance = world.open(1, "Garden", RoomPolicy::Open);

@@ -15,6 +15,14 @@ pub struct Refusal {
 	pub detail: String,
 }
 
+/// A refused name, coded by `InvalidNick::code` wherever a server path
+/// hands one out.
+impl From<crate::room::inbox::InvalidNick> for Refusal {
+	fn from(invalid: crate::room::inbox::InvalidNick) -> Self {
+		Self::coded(invalid.code(), invalid.to_string())
+	}
+}
+
 impl Refusal {
 	pub fn coded(code: FailureCode, detail: impl Into<String>) -> Self {
 		Self {
@@ -22,14 +30,14 @@ impl Refusal {
 			detail: detail.into(),
 		}
 	}
-	/// A refusal read as text. The detail is formatted here, so a policy
-	/// hands an error value straight through. Formatting an already owned
-	/// `String` copies it once, on a refusal path only.
 	/// A listener transport this build cannot realize, or an option it cannot
 	/// honor: the one refusal the operations pane draws as a disabled seat.
 	pub fn unsupported(detail: impl Into<String>) -> Self {
 		Self::coded(FailureCode::ListenerUnsupported, detail)
 	}
+	/// A refusal read as text. The detail is formatted here, so a policy
+	/// hands an error value straight through. Formatting an already owned
+	/// `String` copies it once, on a refusal path only.
 	pub fn plain(detail: impl fmt::Display) -> Self {
 		Self {
 			code: None,
