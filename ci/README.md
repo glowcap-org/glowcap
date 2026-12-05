@@ -80,9 +80,11 @@ failed test does not stop its phase, so one run reports every failing test. A
 build that runs out of time ends its phase, because every later gate needs it.
 The aggregate requires the planned jobs to pass and links any failures.
 
-Runtime build and test jobs first run `zig build runtime-toolchain-check`,
-which checks declarations and installed tools. A failed prerequisite stops
-later commands in that job.
+The runtime job first runs `zig build runtime-toolchain-check`, which checks
+declarations and installed tools. Runtime and TLS each run on one test runner,
+where their compiled files are already available. These jobs restore dependency
+downloads and compile locally. The shared compiled-state cache belongs to
+groups with separate build jobs.
 
 A deadline holds on the slowest machine that runs it: a hosted runner compiles
 cold, an order of magnitude slower than a warm workstation. Tests that use
@@ -92,10 +94,10 @@ Every Linux job runs in the same immutable toolchain image, which the
 [image workflow](../.github/workflows/devcontainer-image.yml) resolves or
 builds once per run. Only trusted `dev` and `main` runs publish an image, and a
 pull request with new image inputs hands its build to its jobs as a run-scoped
-artifact. Dependency downloads are cached between runs. A pull request restores
-Zig and Cargo compile state from a previous build. The build stamps checked-out
-source later than the restored Cargo outputs and hands that time to its test
-jobs. Registry dependencies keep their compiled artifacts. Pushes,
+artifact. Dependency downloads are cached between runs. On a pull request,
+groups with separate build jobs also restore Zig and Cargo compile state. A
+build stamps checked-out source later than its restored Cargo outputs and hands
+that time to its test jobs. Registry dependencies keep their compiled artifacts. Pushes,
 nightly runs, and manual checks build cold and save state for later reviews,
 so the push that validates `main` reuses nothing compiled. State past a size
 limit is dropped, and a job frees the hosted runner's unused SDKs only when it

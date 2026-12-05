@@ -1,8 +1,9 @@
 //! What a session's receipts decide about a line sent again, and who frees a
 //! receipt nobody kept, against real session processes.
-use super::receipts_late::{post_when_paced, second_client, wait_for_room_seat};
+use super::receipts_late::{post_when_paced, second_client};
 use super::session_rig::{
 	Fixture, attach, call, call_when_paced, free_places, free_port, host, run_within, wait_for_return_route,
+	wait_for_room_seat,
 };
 use super::*;
 use glowcap::PendingWork;

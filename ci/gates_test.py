@@ -137,6 +137,9 @@ class InventoryTest(unittest.TestCase):
         shards = {group.name: group.shards for group in GROUPS.GROUPS}
         self.assertEqual(shards["source"], 0)
         self.assertEqual(shards["fuzz"], 0)
+        self.assertEqual(shards["runtime"], 0)
+        self.assertEqual(shards["tls"], 0)
+        self.assertEqual(GROUPS.PHASES["tls"], [("build", "zig build mbedtls-build")])
         self.assertEqual(tuple(GROUPS.PHASES)[:2], ("source", "infrastructure"))
 
     def test_shipped_partitions_cover_every_layer_once(self):

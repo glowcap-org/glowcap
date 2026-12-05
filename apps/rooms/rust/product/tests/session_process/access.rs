@@ -3,7 +3,9 @@
 //! with the printed link, so the proof reaches what the access allows. The
 //! session keeps each control in its workspace rows, so an access is managed
 //! by the id the list shows, with nothing kept from the issue's output.
-use super::session_rig::{Fixture, LinkSecret, attach, call, free_port, host, run_within, text_arrived};
+use super::session_rig::{
+	Fixture, LinkSecret, attach, call, free_port, host, run_within, text_arrived, wait_for_room_seat,
+};
 use glowcap::PendingWork;
 use rooms_application::content::session::{Preset, Terms};
 use rooms_platform::HostPlatform;
@@ -315,6 +317,7 @@ fn an_issue_the_session_stopped_in_the_middle_of_is_finished_by_issuing_again() 
 		let holder = host().await;
 		let view = attach(&holder, &link).await;
 		let room = fixture.room_id(0);
+		wait_for_room_seat(&view, &room).await;
 		let said = view.say("unfinished-say", &room, "finished at last").await.unwrap();
 		assert_eq!(said.status, EffectStatus::Committed);
 		text_arrived(&fixture.peers[1].state, "finished at last");
