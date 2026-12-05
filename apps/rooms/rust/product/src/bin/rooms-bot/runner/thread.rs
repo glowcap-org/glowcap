@@ -271,7 +271,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 						}
 					}
 					Some(Command::Set { set, settled }) => {
-						write(input.as_ref(), kept.ask(thread.set(&set), settled).into_iter().collect());
+						write(input.as_ref(), kept.set(&mut *thread, &set, settled));
 					}
 					Some(Command::Cancel) => {
 						if matches!(phase, Phase::Turn) {

@@ -170,6 +170,11 @@ pub trait Thread: Send {
 	/// [`Signal::SetAnswer`], after the [`Signal::Thread`] that shows a change
 	/// the harness made.
 	fn set(&mut self, set: &rooms_application::agents::thread::Set) -> Option<(u64, String)>;
+	/// The line that withdraws the change the harness answers under `request`,
+	/// for a caller that stopped waiting for it, or none when that change is
+	/// not waiting. The harness may still answer it, and the thread still
+	/// shows what the answer made.
+	fn withdraw_set(&mut self, request: u64) -> Option<String>;
 }
 
 /// What one line of output means, and the lines to write in answer.

@@ -134,6 +134,22 @@ fn a_session_reports_its_settings_and_takes_a_change() {
 	let waiting: Vec<_> = (0..=MAX_CHANGING).map(|_| run.client.set(&think)).collect();
 	assert!(waiting[..MAX_CHANGING].iter().all(Option::is_some));
 	assert_eq!(waiting[MAX_CHANGING], None);
+
+	let first = waiting[0].as_ref().map(|(request, _)| *request).unwrap();
+	let withdrawn: Value = serde_json::from_str(&run.client.withdraw_set(first).unwrap()).unwrap();
+	assert_eq!(withdrawn["method"], "$/cancel_request");
+	assert_eq!(withdrawn["params"], json!({"requestId": first}));
+	assert_eq!(run.client.withdraw_set(first), None, "a change is withdrawn once");
+	assert!(
+		run.client.set(&think).is_some(),
+		"a change nobody waits for no longer holds a place"
+	);
+	let (signals, _) = run.respond(first, json!({"configOptions": options("haiku")}));
+	assert_eq!(
+		signals,
+		[Signal::Thread(settings("haiku"))],
+		"a late answer still shows what the adapter made, and settles no one"
+	);
 }
 
 #[test]

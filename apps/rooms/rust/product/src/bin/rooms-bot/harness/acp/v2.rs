@@ -395,6 +395,10 @@ impl Thread for Client {
 		};
 		self.changing.ask(&mut self.requests, &session, set)
 	}
+
+	fn withdraw_set(&mut self, request: u64) -> Option<String> {
+		self.changing.withdraw(request)
+	}
 }
 
 /// What [`run::read`] calls as it reads the adapter's lines.

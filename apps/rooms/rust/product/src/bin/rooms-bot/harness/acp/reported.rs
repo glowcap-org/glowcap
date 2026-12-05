@@ -8,30 +8,34 @@
 //! the change leaves the settings as they were.
 use super::{
 	super::{Signal, lines::str_at},
-	rpc::Refusal,
+	rpc::{self, Refusal},
 	run::Requests,
 };
 use rooms_application::agents::thread::{
 	Change, Choice, Command, Context, Set, SetValue, Setting, Value as SettingValue,
 };
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 /// The most setting changes that wait for the adapter's answer. A change past
 /// it is refused before it is asked.
 const MAX_CHANGING: usize = 8;
 
-/// The setting changes asked of the adapter that wait for its answer, by
-/// request id.
+/// The setting changes asked of the adapter, by request id: those that wait
+/// for its answer, and the last few the caller stopped waiting for, which the
+/// adapter may still answer.
 #[derive(Default)]
-pub(super) struct Changing(BTreeSet<u64>);
+pub(super) struct Changing {
+	waiting: BTreeSet<u64>,
+	withdrawn: VecDeque<u64>,
+}
 
 impl Changing {
 	/// The line that asks the adapter to change a setting of `session`, with
 	/// its request id, or none while [`MAX_CHANGING`] wait. The change is
 	/// tagged with its kind.
 	pub(super) fn ask(&mut self, requests: &mut Requests, session: &str, set: &Set) -> Option<(u64, String)> {
-		if self.0.len() == MAX_CHANGING {
+		if self.waiting.len() == MAX_CHANGING {
 			return None;
 		}
 		let (tag, value) = match &set.value {
@@ -40,18 +44,39 @@ impl Changing {
 		};
 		let params = json!({"sessionId": session, "configId": set.id, "value": value, "type": tag});
 		let (id, line) = requests.line("session/set_config_option", params);
-		self.0.insert(id);
+		self.waiting.insert(id);
 		Some((id, line))
+	}
+
+	/// The line that withdraws the change `id` for a caller that stopped
+	/// waiting, or none when it is not waiting. The adapter may still answer
+	/// it, so the id is remembered, as many as [`MAX_CHANGING`] of them.
+	pub(super) fn withdraw(&mut self, id: u64) -> Option<String> {
+		if !self.waiting.remove(&id) {
+			return None;
+		}
+		self.withdrawn.push_back(id);
+		if self.withdrawn.len() > MAX_CHANGING {
+			self.withdrawn.pop_front();
+		}
+		Some(rpc::notification("$/cancel_request", json!({"requestId": id})))
 	}
 
 	/// Whether `id` answers a change: the settings a made change names, then
 	/// the answer itself.
 	pub(super) fn answered(&mut self, id: u64, outcome: &Result<Value, Refusal>) -> Option<Vec<Signal>> {
-		if !self.0.remove(&id) {
+		let waited = self.waiting.remove(&id);
+		let withdrawn = self.withdrawn.iter().position(|withdrawn| *withdrawn == id);
+		if !waited && withdrawn.is_none() {
 			return None;
 		}
 		let settings = outcome.as_ref().ok().and_then(settings);
 		let mut signals: Vec<_> = settings.into_iter().map(Signal::Thread).collect();
+		if let Some(at) = withdrawn {
+			// Nobody waits for the answer to a withdrawn change.
+			self.withdrawn.remove(at);
+			return Some(signals);
+		}
 		signals.push(Signal::SetAnswer {
 			request: id,
 			outcome: outcome.as_ref().map(|_| ()).map_err(|refusal| refusal.message.clone()),
