@@ -233,6 +233,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/dm_inbox_test.ts",
         "apps/rooms/test/upload_stop_test.ts",
         "apps/rooms/test/async_action_test.ts",
+        "apps/rooms/test/markup_test.ts",
         "apps/rooms/test/ice_test.ts",
         "apps/rooms/test/listener_wire_test.ts",
         "apps/rooms/test/redeem_routes_test.ts",
