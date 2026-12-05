@@ -166,19 +166,6 @@ pub fn prepareExistingDialLocator(self: *Node, locator: model.PeerLocator) !?Pre
     return preparePending(self, existing.pending, try plan.fromLocator(self.allocator, locator));
 }
 
-/// Read the cached exporter or pending dial for this concrete locator.
-pub fn existingConcreteRoute(self: *Node, locator: model.PeerLocator) error{OutOfMemory}!?Stage {
-    const state = &self.redeems.dials;
-    if (state.exporters.count() == 0 and state.by_identity.count() == 0) return null;
-    const identity = plan.identityForLocator(self.allocator, locator) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        // A fresh runtime dial owns validation of an unmatched locator.
-        error.UnparseableExporterLocator, error.UnsupportedId => return null,
-    };
-    defer self.allocator.free(identity);
-    return existingFor(self, identity);
-}
-
 pub fn recordDialOpening(self: *Node, route: dials.OpeningRoute, peer: PeerHandle) void {
     const row = self.redeems.dials.pending.getPtr(route.ticket).?;
     std.debug.assert(row.* == .dialing and !row.dialing.cancel_requested and

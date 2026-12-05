@@ -515,7 +515,6 @@ pub const Node = struct {
     pub const pendingDialCount = redeem_dials.count;
     pub const dialServesIdentity = redeem_dials.servesIdentity;
     pub const pendingDialCancellationCapacity = redeem_dials.cancellationCapacity;
-    pub const existingConcreteRoute = dial_staging.existingConcreteRoute;
     pub const recordDialOpening = dial_staging.recordDialOpening;
     pub const openingPeersForTarget = dial_staging.openingPeersForTarget;
     pub const hasInFlightDialEffect = redeem_dials.hasInFlightDialEffect;
