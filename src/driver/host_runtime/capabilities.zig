@@ -47,7 +47,7 @@ pub fn enliven(self: *HostRuntime, sturdy: model.SturdyRef) !driver_core.Capabil
     const operation = try self.core.enlivenCapability(self.allocator, sturdy);
     defer operation.deinit();
     var probe = EnlivenProbe{ .runtime = self, .operation = operation };
-    try runtime.Internal.pumpUntilProbe(self, &probe, self.opts.settle);
+    try runtime.Internal.pumpUntilProbe(self, &probe, self.budgetDeadline(self.opts.settle));
     return switch (operation.result()) {
         .ready => try operation.take(),
         .failed => |failed| failed.zig_dial_error orelse switch (failed.kind) {
