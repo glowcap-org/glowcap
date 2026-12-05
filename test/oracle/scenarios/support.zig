@@ -7,20 +7,13 @@ const engine = @import("engine");
 const appendTraceLine = @import("trace.zig").appendLine;
 const agreement = @import("agreement.zig");
 
-/// Whether a scenario is meant to leave its session open.
-pub const Ends = enum { open, closed };
-
 /// Hold one session of a scenario to `agreement` once its trace is written.
 /// The traffic the trace leaves queued, such as the releases a settlement
-/// produces, is shuttled first and stays out of the trace. A scenario that
-/// ends closed by design has nothing left to agree about, and each caller says
-/// which it is: an `.open` scenario whose session closed fails, because
-/// agreement would otherwise pass for exactly the run that went wrong.
-pub fn expectAgreement(p1: *engine.Peer, p2: *engine.Peer, ends: Ends) !void {
-    if (!p1.sessionIsOpen() or !p2.sessionIsOpen()) {
-        if (ends == .open) return error.SessionClosed;
-        return;
-    }
+/// produces, is shuttled first and stays out of the trace. A session that
+/// closed fails: agreement would otherwise pass for exactly the run that went
+/// wrong.
+pub fn expectAgreement(p1: *engine.Peer, p2: *engine.Peer) !void {
+    if (!p1.sessionIsOpen() or !p2.sessionIsOpen()) return error.SessionClosed;
     if (try engine.pairing.shuttleUntilQuiescent(p1, p2) != .quiescent) return error.ScenarioDidNotQuiesce;
     if (!agreement.atRest(p1) or !agreement.atRest(p2)) return error.ScenarioNotAtRest;
     try agreement.check(p1, p2);

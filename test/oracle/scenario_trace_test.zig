@@ -20,13 +20,12 @@ test "stage0 abort scenario matches oracle trace" {
     try std.testing.expectEqualStrings(expected, actual);
 }
 
-test "agreement refuses a session that closed when the scenario ends open" {
+test "agreement refuses a session that closed" {
     var pair = try glowcap.ocapn.engine.pairing.paired(std.testing.allocator);
     defer pair.deinit();
     pair.p1.failClosed(error.MalformedFrame);
 
-    try std.testing.expectError(error.SessionClosed, scenarios.support.expectAgreement(&pair.p1, &pair.p2, .open));
-    try scenarios.support.expectAgreement(&pair.p1, &pair.p2, .closed);
+    try std.testing.expectError(error.SessionClosed, scenarios.support.expectAgreement(&pair.p1, &pair.p2));
 }
 
 test "driven runner transfers outbound frame between peers" {
