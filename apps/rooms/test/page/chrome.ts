@@ -207,18 +207,26 @@ export async function runChrome(
 	// button and this reads the row around it, a proof still agreeing with a
 	// design it had stopped describing. The row is the button, so there is
 	// no gap between them for that to hide in.
-	const ground = (row: string) =>
-		tab.evaluate((r) => {
-			const el = document.querySelector(r);
-			return el === null ? null : getComputedStyle(el).backgroundColor;
-		}, row);
+	// The wash eases in and out, so a ground is read once the row's transition
+	// has run. One read as the pointer arrives is still the ground it is leaving.
+	const ground = async (row: string) => {
+		const rested = await tab.waitForFunction(
+			(r) => {
+				const el = document.querySelector(r);
+				if (el === null) return { ground: null };
+				return el.getAnimations().length === 0 && { ground: getComputedStyle(el).backgroundColor };
+			},
+			row,
+			{ timeout: 5_000 },
+		).catch(() => fail(`${row} never came to rest, so its ground cannot be read`));
+		return (await rested.jsonValue()).ground;
+	};
 	const lights = async (row: string) => {
-		const before = await ground(row);
-		if (before === null) fail(`no ${row} to ask whether it answers the pointer`);
 		// Somewhere neutral first, so the row is not already under the pointer from
 		// whatever was measured before it.
 		await tab.mouse.move(0, 0);
 		const cold = await ground(row);
+		if (cold === null) fail(`no ${row} to ask whether it answers the pointer`);
 		await tab.hover(row);
 		return cold !== await ground(row);
 	};
