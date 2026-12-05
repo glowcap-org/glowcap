@@ -16,8 +16,9 @@ const model = glowcap.ocapn.model;
 
 /// Built-in demo actors (`greeter`, `echo`) live in `builtins.zig`. The public
 /// entry point stays on this flat `ocapn` surface.
-pub const publishBuiltin = @import("builtins.zig").publishBuiltin;
-pub const builtin_names = @import("builtins.zig").names;
+const builtins = @import("builtins.zig");
+pub const publishBuiltin = builtins.publishBuiltin;
+pub const builtin_names = builtins.names;
 
 pub fn mapDialErr(err: anyerror) u8 {
     return switch (err) {
@@ -440,13 +441,8 @@ pub fn cmdPublish(ctx: *Ctx, parsed: *Parsed) !u8 {
         return exit_codes.usage;
     };
     const name = if (parsed.positionals.len > 0) parsed.positionals[0] else "greeter";
-    publishBuiltin(session, name) catch |err| switch (err) {
-        error.UnknownBuiltin => {
-            ctx.logErr("unknown publish {s} (want greeter or echo)", .{name});
-            return exit_codes.usage;
-        },
-        else => return err,
-    };
+    if (builtins.refuseUnknown(ctx, "publish", name)) return exit_codes.usage;
+    try publishBuiltin(session, name);
     if (ctx.json == .json) {
         try ctx.writeResult("{\"ok\":true}\n");
     } else {

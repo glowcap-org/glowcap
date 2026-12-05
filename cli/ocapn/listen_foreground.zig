@@ -27,6 +27,9 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     const bind = parsed.flagString("bind") orelse "127.0.0.1:0";
     const publish_name = parsed.flagString("publish");
     const once = parsed.flagBool("once");
+    if (publish_name) |name| {
+        if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
+    }
     const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
     var relay: ?relay_runtime.Provider = null;
@@ -117,13 +120,7 @@ fn acceptLoop(ctx: *Ctx, server: *driver.Server, publish_name: ?[]const u8, once
         };
         defer session.deinit();
         if (publish_name) |name| {
-            builtins.publishBuiltin(session, name) catch |err| switch (err) {
-                error.UnknownBuiltin => {
-                    ctx.logErr("unknown --publish {s} (want greeter or echo)", .{name});
-                    return exit_codes.usage;
-                },
-                else => return err,
-            };
+            try builtins.publishBuiltin(session, name);
             ctx.logInfo("published {s}", .{name});
         }
         const failure = try serveUntilStop(session);

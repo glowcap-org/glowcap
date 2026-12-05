@@ -20,6 +20,7 @@ const cmd_types = @import("../cmd/types.zig");
 const argv = @import("../argv.zig");
 const exit_codes = @import("../exit_codes.zig");
 const ocapn = @import("mod.zig");
+const builtins = @import("builtins.zig");
 const relay_runtime = @import("relay_runtime.zig");
 const signals = @import("../operability/signals.zig");
 
@@ -169,14 +170,7 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
     const publish_name = parsed.flagString("publish");
     const once = parsed.flagBool("once");
     if (publish_name) |name| {
-        var known = false;
-        for (ocapn.builtin_names) |builtin_name| {
-            if (std.mem.eql(u8, builtin_name, name)) known = true;
-        }
-        if (!known) {
-            ctx.logErr("unknown --publish {s} (want greeter or echo)", .{name});
-            return exit_codes.usage;
-        }
+        if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
     }
 
     const accept_id = ctx.identity() catch |err| return ctx_mod.identityExit(err);

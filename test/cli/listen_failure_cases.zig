@@ -1,13 +1,15 @@
 //! A one-partner `listen` reports how its one session ended: the argv front
 //! exits with a failed session's code, and the MCP front names its cause in
 //! `listener_stopped`. Those partners send a frame past the listener's cap.
-//! A client that exits before dialing still joins its listening fixture.
+//! A client that exits before dialing still joins its listening fixture, and
+//! a name nothing publishes is refused before the listener binds.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
 const Runtime = @import("runtime_fixture.zig").Runtime;
 const cli = @import("cli");
 const listen_fixture = @import("listen_fixture.zig");
+const wait = @import("support_wait");
 
 const Ctx = cli.ctx.Ctx;
 const makeCtx = listen_fixture.makeCtx;
@@ -135,4 +137,54 @@ fn leaveBeforeDial(args: *ListenArgs) !void {
     defer listen_fixture.stopAndJoin(&future, io);
     _ = try waitListenLocator(args.ctx);
     return error.ClientSetupFailed;
+}
+
+const RefusedListen = struct {
+    args: ListenArgs,
+    done: std.atomic.Value(bool) = .init(false),
+
+    fn run(self: *RefusedListen) !u8 {
+        defer self.done.store(true, .release);
+        return runListen(&self.args);
+    }
+};
+
+test "an unknown --publish name is refused before the foreground listener binds" {
+    // The background front already refuses it before binding. The argv front
+    // used to bind, print a locator, and refuse only when a partner arrived.
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+
+    cli.signals.resetForTest();
+    defer cli.signals.resetForTest();
+
+    var host_capture: std.ArrayList(u8) = .empty;
+    defer host_capture.deinit(gpa);
+    var host = makeCtx(io, gpa, &runtime.environ, 33);
+    defer host.deinit();
+    host.sink = .{ .buffer = &host_capture };
+
+    var listen_parsed = cli.cmd_types.Parsed{ .gpa = gpa };
+    defer listen_parsed.deinit();
+    try listen_parsed.setString("publish", "greter");
+    try listen_parsed.setString("bind", "127.0.0.1:0");
+
+    cli.log.test_capture.reset();
+    var refused = RefusedListen{ .args = .{ .ctx = &host, .parsed = &listen_parsed } };
+    var host_future = try io.concurrent(RefusedListen.run, .{&refused});
+    defer listen_fixture.stopAndJoin(&host_future, io);
+
+    const deadline = wait.deadlineAfter(io, wait.default_deadline_ms);
+    while (!refused.done.load(.acquire)) {
+        try std.testing.expect(host.publishedLocator() == null);
+        if (wait.expired(io, deadline)) return error.WaitTimedOut;
+        try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(2), .real);
+    }
+    try std.testing.expectEqual(cli.exit_codes.usage, try host_future.await(io));
+    try std.testing.expect(host.publishedLocator() == null);
+    try std.testing.expect(std.mem.find(u8, host_capture.items, "locator") == null);
+    try std.testing.expect(std.mem.find(u8, cli.log.test_capture.captured(), "unknown --publish greter (want greeter or echo)") != null);
 }
