@@ -501,10 +501,12 @@ Deno.test("a chip the row reaches is filled in, and a bot's first chip while the
 Deno.test("a chip and a setting wash under a pointer only, and answer a press", () => {
 	const thread = source("live-thread.css");
 	const touch = withoutPointerHover(thread);
-	for (const control of [".live-chip", ".live-setting"]) {
+	// A pending setting answers neither the pointer nor a press.
+	for (const control of [".live-chip", '.live-setting:not([aria-disabled="true"])']) {
 		assert(thread.includes(`${control}:hover {`), `${control} washes under a pointer`);
 		assert(!touch.includes(`${control}:hover`), `${control} keeps no wash after a tap`);
 		assert(touch.includes(`${control}:active {`), `${control} answers a press`);
 	}
+	assert(!/\.live-setting:(hover|active)/.test(thread), "a pending setting is not washed");
 	assert(!thread.includes(".15s"), "and changes at the page's pace");
 });

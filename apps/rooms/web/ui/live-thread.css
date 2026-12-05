@@ -261,12 +261,12 @@
 	border-width: 1.5px;
 }
 @media (hover: hover) {
-	.live-setting:hover {
+	.live-setting:not([aria-disabled="true"]):hover {
 		border-color: var(--field-rule);
 		background: var(--hover);
 	}
 }
-.live-setting:active {
+.live-setting:not([aria-disabled="true"]):active {
 	border-color: var(--field-rule);
 	background: var(--hover);
 }
