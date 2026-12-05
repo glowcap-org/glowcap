@@ -47,6 +47,8 @@ pub const Ctx = struct {
     json: JsonMode = .human,
     identity_path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined,
     identity_path: []const u8 = "",
+    /// The process identity once loaded. `deinit` wipes it, and the steps
+    /// below keep no named copy of it in a local.
     secret: ?crypto.SecretKey = null,
     /// Live session for REPL / MCP multi-command context.
     /// The dial transports a retained session keeps reaching through. The
@@ -105,19 +107,18 @@ pub const Ctx = struct {
 
     /// The process identity under the state lock, minted on first use.
     pub fn ensureSecret(self: *Ctx) IdentityError!crypto.SecretKey {
-        if (self.secret) |s| return s;
-        try self.ensureStateLock();
-        const s = identity_mod.loadOrMint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
-        self.secret = s;
-        return s;
+        if (self.secret == null) {
+            try self.ensureStateLock();
+            self.secret = identity_mod.loadOrMint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
+        }
+        return self.secret.?;
     }
 
     /// A new identity under the state lock. An existing one is refused.
     pub fn mintSecret(self: *Ctx) IdentityError!crypto.SecretKey {
         try self.ensureStateLock();
-        const s = identity_mod.mint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
-        self.secret = s;
-        return s;
+        self.secret = identity_mod.mint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
+        return self.secret.?;
     }
 
     /// The existing identity, or null when there is none. It creates no
@@ -125,7 +126,7 @@ pub const Ctx = struct {
     /// whole (mint links a finished file into place), so a read cannot tear.
     /// The result is not kept, so a later `ensureSecret` still takes the lock.
     pub fn peekSecret(self: *Ctx) IdentityError!?crypto.SecretKey {
-        if (self.secret) |s| return s;
+        if (self.secret != null) return self.secret;
         try self.resolveIdentityPath();
         return identity_mod.load(self.io, self.identity_path) catch |err| switch (err) {
             error.IdentityMissing => null,
@@ -388,5 +389,8 @@ pub const Ctx = struct {
             g.deinit();
             self.state_guard = null;
         }
+        // Wipe the copy this context holds for the life of the process.
+        if (self.secret) |*s| std.crypto.secureZero(u8, std.mem.asBytes(s));
+        self.secret = null;
     }
 };

@@ -3,6 +3,7 @@
 const std = @import("std");
 const Runtime = @import("runtime_fixture.zig").Runtime;
 const cli = @import("cli");
+const glowcap = @import("glowcap");
 const Scratch = @import("state_fixture.zig").Scratch;
 
 const Io = std.Io;
@@ -82,6 +83,23 @@ test "an identity readable by others is tightened to its owner on load" {
     const said = cli.log.test_capture.captured();
     try std.testing.expect(std.mem.find(u8, said, id_path) != null);
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, said, "\n"));
+}
+
+test "the context wipes the secret it holds when it ends" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const seed: [cli.identity.seed_bytes]u8 = @splat(9);
+    var c: cli.ctx.Ctx = .{
+        .io = runtime.io(),
+        .gpa = gpa,
+        .environ = &runtime.environ,
+        .secret = glowcap.foundation.crypto.SecretKey.fromSeed(seed),
+    };
+    c.deinit();
+    try std.testing.expect(c.secret == null);
+    try std.testing.expect(std.mem.find(u8, std.mem.asBytes(&c.secret), &seed) == null);
 }
 
 test "a seed that cannot be made private names its path and the mode to give it" {
