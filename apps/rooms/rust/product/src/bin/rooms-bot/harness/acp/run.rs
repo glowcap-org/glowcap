@@ -127,6 +127,9 @@ pub(crate) fn refusal_kind(refusal: &Refusal) -> FailureKind {
 		return FailureKind::SignIn;
 	}
 	match refusal.kind.as_deref() {
+		// A rate limit and a used-up allowance both ask the person to wait, and
+		// `retryable` alone never permits an automatic retry (error
+		// classification proposal, Client rules).
 		Some("usage_limit" | "rate_limited" | "budget_exceeded") => return FailureKind::UsageLimit,
 		Some("overloaded" | "connection" | "provider_error") => return FailureKind::Outage,
 		Some("invalid_request" | "policy" | "context_window_exceeded") => return FailureKind::Declined,
