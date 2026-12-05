@@ -50,7 +50,7 @@ import { CopyField } from "../Copy.tsx";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { chooseServer, serverName } from "../server_choice.ts";
-import { probeServer, type ServerProbe } from "../server_probe.ts";
+import { probeOutcome, type ServerProbe } from "../server_probe.ts";
 import { useRoomsState } from "../hooks.ts";
 import { servedByRooms } from "../page_base.ts";
 import { Confirm } from "../Confirm.tsx";
@@ -82,14 +82,19 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	const away = relayAway(relay);
 	// While registration is closed, check what the browser can read.
 	const [cause, setCause] = useState<ServerProbe | null>(null);
+	// A probe that failed outright says so where the card says the server is away.
+	const [probeRefused, setProbeRefused] = useState("");
 	useEffect(() => {
+		setProbeRefused("");
 		if (!away || server == null) {
 			setCause(null);
 			return;
 		}
 		let current = true;
-		void probeServer(server.base).then((probe) => {
-			if (current) setCause(probe);
+		void probeOutcome(server.base).then((outcome) => {
+			if (!current) return;
+			if (outcome.kind === "said") setCause(outcome.said);
+			else setProbeRefused(outcome.why);
 		});
 		return () => {
 			current = false;
@@ -149,7 +154,9 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 				)}
 				{away && server != null && (
 					<Said id="relayAway" kind="warning">
-						{cause?.kind === "unavailable"
+						{probeRefused !== ""
+							? probeRefused
+							: cause?.kind === "unavailable"
 							? serverReplyUnavailable(location.origin)
 							: cause?.kind === "blocked"
 							? serverAwayBlocked(cause.permission)

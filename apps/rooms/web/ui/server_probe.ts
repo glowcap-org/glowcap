@@ -1,5 +1,6 @@
 // Live locator reads and browser permission guidance for the selected Rooms server.
 import * as z from "zod/mini";
+import { refusalText } from "../../lib/text/failure.ts";
 import { applicationModule, applicationProjection } from "./application.ts";
 import { localNetworkBlock, type LocalNetworkRefusal } from "./local_network.ts";
 
@@ -31,4 +32,19 @@ export async function probeServer(
 	if (reply.kind !== "unavailable" && reply.kind !== "timedOut") return reply;
 	const permission = await blocked(new URL(base));
 	return permission === "prompt" || permission === "denied" ? { kind: "blocked", permission } : reply;
+}
+
+/** What a probe leads to: what the server said, or the refusal text of a probe
+ * that failed outright, so a caller that waits on it is never left waiting. */
+export type ProbeOutcome =
+	| { readonly kind: "said"; readonly said: ServerProbe }
+	| { readonly kind: "refused"; readonly why: string };
+
+/** Run `probe` on `base`, answering a rejection as its refusal text. */
+export async function probeOutcome(base: string, probe = probeServer): Promise<ProbeOutcome> {
+	try {
+		return { kind: "said", said: await probe(base) };
+	} catch (error) {
+		return { kind: "refused", why: refusalText(error) };
+	}
 }

@@ -1,6 +1,6 @@
 // Server locator reads across Wasm and the permission advice layered over failed reads.
 import { assertEquals } from "./assert.ts";
-import { locateRoomsServer, probeServer, type ServerLocatorReply } from "../web/ui/server_probe.ts";
+import { locateRoomsServer, probeOutcome, probeServer, type ServerLocatorReply } from "../web/ui/server_probe.ts";
 import type { LocalNetworkPermission } from "../web/ui/local_network.ts";
 import { initializeApplication } from "./support/application.ts";
 
@@ -78,4 +78,14 @@ Deno.test("a timed-out server check still checks local-network permission", asyn
 	for (const permission of ["granted", null] as const) {
 		assertEquals(await probeServer(base, timedOut, () => Promise.resolve(permission)), { kind: "timedOut" });
 	}
+});
+
+Deno.test("a probe that rejects is answered as its refusal, and one that answers is passed on", async () => {
+	const refused = await probeOutcome("https://rooms.example/", () => Promise.reject(new Error("the read broke")));
+	assertEquals(refused.kind, "refused");
+	if (refused.kind === "refused") assertEquals(refused.why.length > 0, true);
+	assertEquals(await probeOutcome("https://rooms.example/", () => Promise.resolve({ kind: "elsewhere" })), {
+		kind: "said",
+		said: { kind: "elsewhere" },
+	});
 });
