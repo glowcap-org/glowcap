@@ -228,6 +228,8 @@ function LogPane(
 			id={id}
 			className={className}
 			ref={ref}
+			// The way back to the latest hands the keyboard here once it hides.
+			tabIndex={-1}
 			aria-live="polite"
 			aria-label={messagesLabel}
 			hidden={hidden}

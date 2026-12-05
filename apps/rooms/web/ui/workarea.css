@@ -96,6 +96,16 @@
 /* Pin messages to the bottom (just above the composer) when a conversation is
    short, on both desktop and mobile. When it overflows there is no free space so
    it scrolls normally. */
+/* The log takes focus from the way back to the latest, which hides under
+   the keyboard that pressed it, and from a click in it. Only a keyboard sees
+   a ring there. */
+#log:focus {
+	outline: none;
+}
+#log:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-inset);
+}
 #log > :first-child {
 	margin-top: auto;
 }

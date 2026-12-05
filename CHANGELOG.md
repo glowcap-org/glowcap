@@ -160,6 +160,7 @@ Releases before 0.1.7 are in the
 - Dim text in a Rooms terminal keeps at least 4.5:1 contrast in its default color on both light and dark themes, where it fell to 3.5:1 or less on the light theme.
 - The setting pills in a Rooms bot session's head take a press across the page's full target height, where they took one only on their 20-pixel drawing.
 - A Rooms picture that is still being drawn is named "Loading" with its file name for a screen reader, which heard nothing about the wait before.
+- Pressing **Jump to the latest** in a Rooms conversation or an opened bot record moves keyboard focus to the messages or the record it scrolled, instead of dropping it to the page as the button hides.
 
 ## [0.1.9] - 2026-11-27
 

@@ -76,6 +76,7 @@ export function LiveOpenedView({ frame, onRetry }: { frame: Frame; onRetry: () =
 							label={liveLatest}
 							name={liveJumpToLatest}
 							show={behind}
+							stream={ref}
 							onJump={toEnd}
 						/>
 						{reading.opened.compose}
