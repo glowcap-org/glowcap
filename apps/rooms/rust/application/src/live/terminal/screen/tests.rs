@@ -3,7 +3,7 @@
 use super::*;
 use crate::live::{
 	laws::Dice,
-	terminal::{Cell, MAX_COLUMNS, MAX_ROWS, MAX_WRITE_BYTES},
+	terminal::{Cell, MAX_COLUMNS, MAX_ROWS, MAX_WRITE_BYTES, Style},
 };
 use alloc::{string::String, vec::Vec};
 
@@ -427,11 +427,15 @@ fn sound(screen: &Screen) {
 		inside(screen.kept.row, screen.kept.column),
 		"a kept cursor left {size:?}"
 	);
-	assert!(screen.top <= screen.bottom && screen.bottom < size.rows);
+	let (top, bottom) = screen.region();
+	assert!(top <= bottom && bottom < size.rows);
 	let mut grids = alloc::vec![&screen.rows];
-	if let Some(main) = &screen.main {
+	let main = &screen.main;
+	if screen.alternate() {
 		assert!(inside(main.at.row, main.at.column), "the main cursor left {size:?}");
 		grids.push(&main.rows);
+	} else {
+		assert_eq!(*main, Main::default(), "the main screen shows and is set aside");
 	}
 	for grid in grids {
 		assert_eq!(grid.len(), usize::from(size.rows));

@@ -55,10 +55,15 @@ pub const MAX_ROWS: u16 = 120;
 /// The longest command a terminal names.
 pub const MAX_COMMAND_BYTES: usize = 4096;
 /// The most bytes one send of a terminal takes: a whole snapshot, with its
-/// bytes as base64, its title and command with every character a quote, and
-/// the names and numbers around them. A step is one write, which is less.
+/// bytes as base64, its title and command with every character a quote, its
+/// modes at their longest, and the names and numbers around them. A step is
+/// one write, which is less.
 const MAX_SENT_BYTES: usize =
-	MAX_BYTES.div_ceil(3) * 4 + JSON_COST * (MAX_TITLE_BYTES + MAX_COMMAND_BYTES) + FRAME_BYTES;
+	MAX_BYTES.div_ceil(3) * 4 + JSON_COST * (MAX_TITLE_BYTES + MAX_COMMAND_BYTES) + MAX_MODES_BYTES + FRAME_BYTES;
+/// The longest a screen's modes encode: every mode away from its ground,
+/// each style with both colors as red, green, and blue and every mark, and
+/// a scroll region with both rows.
+const MAX_MODES_BYTES: usize = 338;
 const FRAME_BYTES: usize = 768;
 /// Largest discarded byte count representable exactly in a browser.
 const MAX_GONE: u64 = (1 << 53) - 1;
@@ -187,7 +192,7 @@ pub struct Terminal {
 	#[serde(default, skip_serializing_if = "Parser::ground")]
 	prefix: Parser,
 	/// What the trimmed bytes left set, which a screen starts from.
-	#[serde(default, skip_serializing_if = "Modes::ground")]
+	#[serde(default, skip_serializing_if = "Modes::ground", deserialize_with = "modes::carried")]
 	modes: Modes,
 }
 
