@@ -39,10 +39,12 @@ pub fn unpublish(self: *HostRuntime, name: []const u8) !void {
 /// A decision blocked by another plan's pending dial for the same peer, or by
 /// a session still handshaking or finishing, waits until a new decision would
 /// differ and then takes it. The wait re-decides at each of the pump's probe
-/// checks, twice per wake, and a decision that would stage a dial allocates
-/// its plan each time, bounded by the deadline. Every other refusal returns at
-/// once with nothing committed. A timeout detaches this wait and leaves any
-/// dial it started, or waited on, live.
+/// checks, twice per wake, until the deadline. Each re-decision that consults
+/// the exporter cache or the pending dials renders a dial plan and frees it, a
+/// blocked one included. Every other refusal returns at once with nothing
+/// committed. A known transport that no provider serves is not refused: the
+/// decision commits a dial that fails with `UnknownTransport`. A timeout
+/// detaches this wait and leaves any dial it started, or waited on, live.
 ///
 /// `SessionAwaitingDispatch` means the selected session's accept owner must
 /// publish its roots and call `attendSession` before the caller retries.

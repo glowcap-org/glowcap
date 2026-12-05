@@ -1,8 +1,8 @@
 //! The select-or-dial decision (ADR-0007), prepared without effects and then
 //! committed. Preparation chooses where a sturdyref's fetch runs: this Host's
 //! own publications, a live session, or a staged dial. When a dial or session
-//! already in flight must settle first, it names that blocker instead, and a
-//! caller can wait for exactly it before deciding again.
+//! already in flight must change first, it names that blocker instead. A
+//! caller that waits decides again until the decision differs.
 
 const std = @import("std");
 

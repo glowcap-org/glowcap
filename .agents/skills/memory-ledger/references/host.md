@@ -26,8 +26,8 @@ custody costs.
     pump: a blocked one copies out its `Blocked` value, which owns nothing.
   - A blocked `HostRuntime.enliven` re-decides at each of the pump's probe
     checks, twice per wake, until the decision differs or the deadline
-    passes. Each re-decision that would stage a dial renders and frees its
-    plan.
+    passes. Each re-decision that consults the exporter cache or the pending
+    dials renders a dial plan and frees it, a blocked one included.
   - Cancellation releases observation storage without copying a result or
     allocating a GC carrier.
 
