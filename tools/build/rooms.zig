@@ -560,7 +560,9 @@ fn webProofRun(ctx: Context, proof: WebProof, archive_install: *std.Build.Step, 
         rooms_peers.Binary.server.addEnv(run);
         run.step.dependOn(peers.web_build);
     }
-    run.addArgs(&.{ "deno", "run", "--config=apps/rooms/deno.json", "--allow-all", proof.source });
+    // `--check` type-checks the entry and its imports, as `deno task static`
+    // does in CI, so a type error fails where the proof runs.
+    run.addArgs(&.{ "deno", "run", "--check", "--config=apps/rooms/deno.json", "--allow-all", proof.source });
     // Each proof binds free loopback ports, owns its process group and
     // temporary state, so the family runs concurrently up to `-j`, apart
     // from a proof that `measures_time`.
