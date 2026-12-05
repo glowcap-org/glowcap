@@ -13,6 +13,7 @@ import {
 	type Wanted,
 } from "../../web/ui/session/managed/following.ts";
 import type { RoomsManagedFollow, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
+import { settle } from "../support/wait.ts";
 
 interface View {
 	readonly stopped: string | null;
@@ -69,7 +70,6 @@ class FakeFollow {
 	}
 }
 
-const settle = () => new Promise((resume) => setTimeout(resume, 0));
 const wanted: Wanted = { kind: "transcript", link: "ocapn://x.tcp-testing-only/s/one", depth: "brief", under: [] };
 
 /** A store over a fake link, the follows it opened, and the frames it was asked for. */
@@ -262,7 +262,6 @@ Deno.test("any other stop shows the copy its session kept and waits for a retry"
 		follows[0]?.answer(stop(word, kept));
 		await settle();
 		assertEquals(store.read(wanted), { phase: "stopped", stopped: word, copy: stoppedCopy(kept) });
-		await new Promise((resume) => setTimeout(resume, 20));
 		assertEquals(follows.length, 1, "nothing asks again before a retry or a wait");
 		assertEquals(
 			laters.length,

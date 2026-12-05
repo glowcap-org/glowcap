@@ -43,8 +43,7 @@ use fault::ViewFault;
 pub use fault::{forfeit_reached, meet_before_keeping_direct};
 pub use files::Outgoing;
 pub use grant::{
-	Grant, GrantId, Grants, Issued, Lifecycle, MAX_LABEL_BYTES, State, change, describe, inventory, issue_at,
-	issue_under, place,
+	Grant, GrantId, Grants, Issued, Lifecycle, State, change, describe, inventory, issue_at, issue_under, place,
 };
 pub(crate) use grant::{failed, validate_label};
 use keep::Effect;

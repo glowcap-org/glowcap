@@ -66,6 +66,7 @@ import {
 import type { RoomsPageContext } from "./page.ts";
 import { routerBasename } from "./page_base.ts";
 import { crashReload, crashSessionKept, crashTitle } from "../../lib/text/page.ts";
+import { sameName } from "../../lib/limits.ts";
 import { serverAskFor, serverNeedHome } from "../../lib/text/session.ts";
 
 let routingPage: RoomsPageContext | null = null;
@@ -284,7 +285,7 @@ function DmRoute() {
 		// back off the address would take them off the conversation they opened,
 		// and the mirror writes this address whenever a line with them is shown.
 		const standing = state.activeKey === null ? null : state.convs.get(state.activeKey) ?? null;
-		if (standing?.type === "dm" && standing.id.toLowerCase() === nick.toLowerCase()) {
+		if (standing?.type === "dm" && sameName(standing.id, nick)) {
 			arrival.mark();
 			return;
 		}
@@ -293,7 +294,7 @@ function DmRoute() {
 		// conversations, and the address can only name the person as granted
 		// now.
 		const open = [...state.convs.values()]
-			.filter((conv): conv is DmConv => conv.type === "dm" && conv.id.toLowerCase() === nick.toLowerCase())
+			.filter((conv): conv is DmConv => conv.type === "dm" && sameName(conv.id, nick))
 			.at(-1);
 		if (open !== undefined) {
 			store.showConv(routing().projection, open.key);

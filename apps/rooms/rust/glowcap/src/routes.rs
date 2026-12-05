@@ -5,8 +5,6 @@ use glowcap::{
 	TRANSPORT_TCP, TRANSPORT_WEBRTC,
 };
 
-pub mod joining;
-
 /// Route inspection keeps the binding's detailed diagnostic off every success
 /// stack frame. Invalid input is ordinary absence. Exceptional ABI/resource
 /// failures pay one allocation to retain that diagnostic intact.

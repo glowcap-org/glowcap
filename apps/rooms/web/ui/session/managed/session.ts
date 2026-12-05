@@ -160,7 +160,7 @@ export class ManagedRoomsSession {
 			() => this.#changes.changed(),
 			(error) => report("conversation opening", error),
 		);
-		this.typing = new ManagedTyping(this, this.#port);
+		this.typing = new ManagedTyping(this, this.#port, clock);
 		this.following = new ManagedFollowing(this.#port, () => this.permits("interactWorkspace"));
 		this.selection = new ManagedSelection(application, custody, (task) => this.#inFlight.track(task));
 		this.#report = report;

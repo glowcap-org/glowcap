@@ -4,7 +4,7 @@
 // every character a name could carry.
 
 import { assertEquals } from "@std/assert";
-import { nickRefusal } from "../lib/limits.ts";
+import { distinctNames, nickRefusal, sameName } from "../lib/limits.ts";
 import { nickRefusal as applicationRefusal } from "../web/ui/limits.ts";
 import { initializeApplication } from "./support/application.ts";
 
@@ -27,4 +27,11 @@ Deno.test("both name rules answer whole names alike", () => {
 	for (const name of names) {
 		assertEquals(nickRefusal(name), applicationRefusal(name), JSON.stringify(name));
 	}
+});
+
+Deno.test("two names are one name when their lowercase forms are", () => {
+	assertEquals(sameName("ann", "Ann"), true);
+	assertEquals(sameName("ANN", "ann"), true);
+	assertEquals(sameName("ann", "bo"), false);
+	assertEquals(distinctNames(["ann", "bo", "ANN", "Bo", "cy"]), ["ann", "bo", "cy"]);
 });

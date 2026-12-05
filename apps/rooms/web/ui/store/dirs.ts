@@ -8,6 +8,7 @@
 
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publications.ts";
+import { sameName } from "../../../lib/limits.ts";
 import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../limits.ts";
 import type { PageProjection } from "./projection.ts";
 
@@ -90,7 +91,7 @@ export function setDirSession(projection: PageProjection, dir: DirId, session: S
  * there is then no "you" to compare to. */
 export function isSelf(projection: PageProjection, dir: DirId, name: string): boolean {
 	const nick = projection.get().dirs.get(dir)?.nick ?? "";
-	return nick !== "" && name.toLowerCase() === nick.toLowerCase();
+	return nick !== "" && sameName(name, nick);
 }
 
 function liveRoomKey(name: string): string {
