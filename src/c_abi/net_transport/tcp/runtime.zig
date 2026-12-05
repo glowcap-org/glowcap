@@ -316,7 +316,7 @@ fn providerStartConnect(
         ProviderDialAttempt.retire,
     ) catch |err| {
         attempt.destroy();
-        return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
+        return c.transport_provider.failProvider(out_failure, c.taskStartCode(err), err);
     };
     slot.* = attempt;
     fd_slot.* = attempt.completion.readinessFd();

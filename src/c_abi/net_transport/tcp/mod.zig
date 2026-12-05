@@ -311,16 +311,7 @@ fn tcpConnect(
     };
     nl.tasks.start(ConnectJob.run, .{&job}) catch |err| {
         abortConn(payload);
-        switch (err) {
-            error.Closing => {
-                setLastError("connect: TCP netlayer is closing", .{});
-                return GLOWCAP_ERR_CLOSED;
-            },
-            error.ConcurrencyUnavailable => {
-                setLastError("connect: TCP netlayer cannot schedule I/O", .{});
-                return GLOWCAP_ERR_IO;
-            },
-        }
+        return c.failTaskStart("connect: TCP netlayer", err);
     };
     job.done.wait(nl.io());
     if (job.err) |err| {

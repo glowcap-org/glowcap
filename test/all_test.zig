@@ -567,6 +567,7 @@ comptime {
         _ = @import("c_abi/onion_loopback/provider_test.zig");
         _ = @import("c_abi/onion_loopback/conversation_test.zig");
         _ = @import("c_abi/onion_loopback/refusal_test.zig");
+        _ = @import("c_abi/onion_loopback/closing_test.zig");
         _ = @import("c_abi/relay_provider_test.zig");
         _ = @import("c_abi/relay_provider/buffered_accept_test.zig");
         _ = @import("c_abi/relay_provider/readiness_test.zig");

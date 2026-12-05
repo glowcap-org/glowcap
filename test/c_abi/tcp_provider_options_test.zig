@@ -185,3 +185,36 @@ test "TCP provider listen reports its exact operation-local failure" {
     try std.testing.expectEqualStrings("InvalidAddress", failure.primary_name.?[0..failure.primary_name_len]);
     try std.testing.expectEqual(@as(u32, 0), failure.secondary_count);
 }
+
+test "TCP provider connect on a shut-down netlayer refuses CLOSED" {
+    const config: tcp.GlowcapTcpConfig = .{ .stream = enabled_stream, .profiles = tcp.GLOWCAP_TCP_PROFILES_ALL };
+    var netlayer: ?*tcp.GlowcapTcpNetlayer = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, tcp.glowcap_tcp_netlayer_new(&config, &netlayer));
+    defer tcp.glowcap_tcp_netlayer_release(netlayer);
+    var provider: c.GlowcapTransportProvider = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, tcp.glowcap_tcp_transport_provider(netlayer, &provider));
+    const table = plainTable(provider);
+    tcp.glowcap_tcp_netlayer_shutdown(netlayer);
+
+    const designator = "127.0.0.1:1";
+    const locator: c.GlowcapLocatorView = .{
+        .abi_version = c.GLOWCAP_LOCATOR_VIEW_ABI_VERSION,
+        .struct_size = @sizeOf(c.GlowcapLocatorView),
+        .transport = "tcp".ptr,
+        .transport_len = "tcp".len,
+        .designator = designator.ptr,
+        .designator_len = designator.len,
+        .hints = null,
+        .hint_count = 0,
+        .hint_wire_form = c.locator.GLOWCAP_HINTS_MAP,
+    };
+    var attempt: ?*anyopaque = null;
+    var completion_fd: i32 = -1;
+    var failure = std.mem.zeroes(c.GlowcapProviderFailure);
+    try std.testing.expectEqual(
+        c.GLOWCAP_ERR_CLOSED,
+        table.start_connect.?(table.ctx, &locator, null, &attempt, &completion_fd, &failure),
+    );
+    try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, failure.result);
+    try std.testing.expect(attempt == null);
+}

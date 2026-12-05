@@ -99,33 +99,7 @@ test "TCP blocking calls have one optional diagnostic contract" {
     try std.testing.expectEqual(@as(usize, 0), ct.glowcap_tcp_last_error(null, 0));
 }
 
-/// A host allocator that seals a TCP netlayer from inside its next
-/// allocation: a connect's first allocation falls after its admission and
-/// before its I/O task starts, so the seal lands in exactly that window.
-const SealingHost = struct {
-    counting: CountingHost = .{},
-    seal: ?*ct.GlowcapTcpNetlayer = null,
-
-    fn spec(self: *SealingHost) c.GlowcapAllocator {
-        return .{ .alloc = alloc, .free = free, .user_data = self };
-    }
-
-    fn alloc(user_data: ?*anyopaque, size: usize, alignment: usize) callconv(.c) ?*anyopaque {
-        const self: *SealingHost = @ptrCast(@alignCast(user_data.?));
-        if (self.seal) |netlayer| {
-            self.seal = null;
-            ct.glowcap_tcp_netlayer_shutdown(netlayer);
-        }
-        const inner = self.counting.spec();
-        return inner.alloc.?(inner.user_data, size, alignment);
-    }
-
-    fn free(user_data: ?*anyopaque, ptr: ?*anyopaque, size: usize, alignment: usize) callconv(.c) void {
-        const self: *SealingHost = @ptrCast(@alignCast(user_data.?));
-        const inner = self.counting.spec();
-        inner.free.?(inner.user_data, ptr, size, alignment);
-    }
-};
+const SealingHost = @import("../support/c_abi_counting_alloc.zig").SealingHost(ct.GlowcapTcpNetlayer, ct.glowcap_tcp_netlayer_shutdown);
 
 test "a TCP connect admitted before its netlayer seals refuses CLOSED" {
     var host = SealingHost{};

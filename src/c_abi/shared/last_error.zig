@@ -58,6 +58,16 @@ pub fn failInternal(comptime operation: []const u8, cause: anyerror) i32 {
     return result.GLOWCAP_ERR_INTERNAL;
 }
 
+/// Refuse a blocking verb whose I/O task did not start, naming the cause
+/// after `subject` (for example "connect: TCP netlayer").
+pub fn failTaskStart(comptime subject: []const u8, err: error{ Closing, ConcurrencyUnavailable }) i32 {
+    switch (err) {
+        error.Closing => set(subject ++ " is closing", .{}),
+        error.ConcurrencyUnavailable => set(subject ++ " cannot schedule I/O", .{}),
+    }
+    return result.taskStartCode(err);
+}
+
 pub fn failIo(comptime operation: []const u8, cause: anyerror) i32 {
     set(operation ++ ": {s}", .{@errorName(cause)});
     return result.GLOWCAP_ERR_IO;
