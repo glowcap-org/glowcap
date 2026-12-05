@@ -122,7 +122,7 @@ Deno.test("an opened command shows its rows as its terminal draws them", () => {
 	// The command stands under its name, apart from what it printed.
 	ok(html.includes('<div class="live-detail"><span class="clamp">cargo test --workspace</span></div>'), html);
 	ok(
-		html.includes('data-typing="" aria-relevant="additions"><span class="live-terminal-row">   Compiling rooms'),
+		html.includes('data-typing=""><span class="live-terminal-row">   Compiling rooms'),
 		html,
 	);
 	// Every row the screen drew, blank ones between included, and none past
@@ -142,8 +142,6 @@ Deno.test("a row keeps its key when the oldest rows are trimmed, so a repaint ad
 	assertEquals(keys(["a", "b", "c"], 0), ["0", "1", "2"]);
 	// "a" is trimmed and "d" printed: "b" and "c" keep their keys.
 	assertEquals(keys(["b", "c", "d"], 1), ["1", "2", "3"]);
-	// A reader typing is told of rows added, not of rows that leave.
-	ok(opened(TERMINAL_RUNNING_WHOLE).includes('<pre class="live-terminal" data-typing="" aria-relevant="additions">'));
 });
 
 Deno.test("an opened command that printed nothing says whether it may yet", () => {

@@ -83,7 +83,8 @@ function Row({ line }: { line: TerminalLine }) {
 /** The rows a drawing holds, each keyed by its place among every row the
  * command printed: `gone` rows before the first. Once the oldest rows are
  * trimmed, a repaint keeps the node of every row still shown and adds only the
- * new one, so a reader typing hears that row and not the rest again. */
+ * new one. A reader typing hears the new row or the text typed into a row, and
+ * not every row again. */
 export function terminalRows(lines: readonly TerminalLine[], gone: number) {
 	return lines.map((line, at) => <Row key={gone + at} line={line} />);
 }
@@ -178,7 +179,6 @@ export function TerminalBody({ value, call }: LiveDrawn<TerminalDrawing>) {
 					className="live-terminal"
 					data-typing={type == null ? undefined : ""}
 					aria-live={type != null && heard ? "polite" : undefined}
-					aria-relevant="additions"
 					onClick={type == null ? undefined : () => {
 						// A click types there, and a selection stays to be copied.
 						if (document.getSelection()?.isCollapsed === false) return;
