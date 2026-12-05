@@ -322,7 +322,7 @@ async fn start<'a, R: Rooms>(
 		output,
 		stop,
 		typed: queue.open(input),
-		tail: Tail::default(),
+		tail: Tail::new(state),
 		save_at: Instant::now(),
 		following: true,
 	}))
@@ -520,11 +520,18 @@ impl<R: Rooms> Shown<'_, R> {
 		if !self.tail.unsaved() {
 			self.save_at = Instant::now() + SAVE_AFTER;
 		}
-		self.tail.push(bytes);
+		let change = Change::Write(bytes.to_vec());
+		if let Err(refusal) = self.tail.push(&change) {
+			// tolerant: the agent's copy misses this write, and the reader's
+			// terminal still takes it.
+			self.env.store.log(&format!(
+				"keeping the output of background command {}: {refusal}",
+				self.number
+			));
+		}
 		if !self.following {
 			return;
 		}
-		let change = Change::Write(bytes.to_vec());
 		if let Err(error) = within(
 			HOSTING_DEADLINE,
 			self.env.rooms.change::<Terminal>(self.handle, &change),
