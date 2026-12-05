@@ -105,6 +105,11 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- Closing a TCP or onion netlayer while the driver still had a dial in flight could crash the process when the driver later finished or canceled that dial. The shutdown now cancels the dial's task and leaves the attempt to the driver: finishing it returns the dial's own failure, or `ConnectionLost` (`GLOWCAP_ERR_IO`) when the shutdown cut it short.
+- `net.TcpLoop`, `net.OnionLoop`, `net.KeyedRelayLoop`, and a `net.completion.Loop` over any other backend refuse a `max_conns` above `maxInt(u32)` with `error.MaxConnsExceedsLinkWidth`.
+- Releasing a transport stack whose close submission the backend refused (out of memory on epoll or kqueue) still closes its other connections, then reports that cause as soon as only the refused one is left. Before, the release waited out its drain bound and reported `TimedOut`. On io_uring, whose operations still complete after such a close, the release succeeds.
+- A settle posted to a `SettleMailbox` whose resolver ran out of memory no longer ends every session of its Host. The settle stays in the mailbox, later settles wait behind it, and the runtime applies it once memory returns.
+- A dial whose first start fails with a transient fault now retries on the dial-retry policy, as a later attempt does, and the `DialOutcomeObserver` hears that attempt. Before, it failed at once and the observer heard nothing.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel. The call now returns the mint refusal alone.
 - A Rooms member whose connection proves their key can still answer and stop the turns they asked a bot after a reload or a reconnect, while the room stays open. A different member who takes their nickname can do neither. A page that a Rooms server forwards is still a new member after a reload ([a page the server forwards](apps/rooms/limitations.md#a-page-the-server-forwards)). The fix is in the Rooms directory.
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.

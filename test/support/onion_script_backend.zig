@@ -172,6 +172,11 @@ pub const ScriptBackend = struct {
             try self.ready.append(self.allocator, close);
     }
 
+    /// A scripted close completes nothing.
+    pub fn closeCompletesArmed(_: *const @This(), _: Fd) bool {
+        return false;
+    }
+
     pub fn closeFd(self: *ScriptBackend, fd: Fd) void {
         self.closed_fds.append(self.allocator, fd) catch unreachable;
     }

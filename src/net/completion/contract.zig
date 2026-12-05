@@ -34,6 +34,10 @@
 //!   * `listenerAddress(self, fd)`: the address of the listener on `fd`.
 //!   * `listenerPort(address)`: the port of an address, or null when it has none.
 //!   * `closeFd(self, fd)`: close a handle directly.
+//!   * `closeCompletesArmed(self, fd)`: whether operations still armed on `fd`
+//!     complete after `closeFd(fd)`. True only where an operation holds the
+//!     handle past the descriptor's close. False where they go with it and
+//!     complete nowhere.
 //!   * `submitAccept(self, user_data, listen_fd)`: success reports the accepted
 //!     handle in `Completion.accepted_fd`, or in `result` for an ordinary
 //!     non-negative OS handle. Failure reports a negative result and no handle.
@@ -138,7 +142,7 @@ pub const CloseReport = struct {
 /// Platform backends start at depth zero. Synthetic fds use successively
 /// longer negative prefixes (`10`, `110`, ...), while user data and recv tokens
 /// claim one high bit per layer. OS fds stay non-negative and Loop user data
-/// stays below bit 35 (`max_conns < maxInt(u32)`), so neither can collide.
+/// stays below bit 35 (`max_conns <= maxInt(u32)`), so neither can collide.
 pub fn AdapterNamespace(comptime Platform: type) type {
     if (!@hasDecl(Platform, "adapter_depth"))
         @compileError(@typeName(Platform) ++ " must declare `pub const adapter_depth = 0` before it can be wrapped by a completion adapter");
@@ -300,6 +304,7 @@ pub fn validateBackend(comptime Backend: type) void {
         "listenerAddress",
         "listenerPort",
         "closeFd",
+        "closeCompletesArmed",
         "startDial",
         "shutdownFd",
         "wireFraming",

@@ -237,6 +237,7 @@ comptime {
         _ = @import("driver/promise_argument_test.zig");
         _ = @import("driver/vow_capability_test.zig");
         _ = @import("driver/off_turn_settle_test.zig");
+        _ = @import("driver/settle_pressure_test.zig");
         if (@import("builtin").target.os.tag == .linux) {
             _ = @import("driver/host_runtime_multiplexed/lifecycle_test.zig");
             _ = @import("driver/host_runtime_multiplexed/park_test.zig");
@@ -402,6 +403,7 @@ comptime {
         _ = @import("net/completion_resident_listener_test.zig");
         _ = @import("net/completion_resident_rearm_test.zig");
         _ = @import("net/completion_resident_watch_test.zig");
+        _ = @import("net/completion_resident_close_refused_test.zig");
         _ = @import("net/fuzz_test.zig");
         _ = @import("net/connection_test.zig");
         _ = @import("net/completion_contract_test.zig");
@@ -570,6 +572,7 @@ comptime {
         _ = @import("c_abi/relay_provider/readiness_test.zig");
         _ = @import("c_abi/relay_provider/reactor_failure_test.zig");
         _ = @import("c_abi/tcp_provider_options_test.zig");
+        _ = @import("c_abi/tcp_provider_shutdown_test.zig");
         _ = @import("c_abi/tcp_profiles_test.zig");
         if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
             _ = @import("c_abi/driver_loop/close_test.zig");
