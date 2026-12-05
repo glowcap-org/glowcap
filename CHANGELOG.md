@@ -98,6 +98,7 @@ Releases before 0.1.7 are in the
 - Custom byte-channel connectors must pass the pending dial to session establishment so an enliven can join its handshake. Python and Racket connector callbacks now receive a fifth argument, the pending dial or an empty value on an explicit connect. Forward it as `pending_dial=` in Python or `#:pending-dial` in Racket.
   Rust connectors should establish the channel with `DialOrigin::dial_channel` and use `..` when matching the introducer on `DialOrigin::Pending`. TypeScript connectors pass `request.pendingDial` to `Session.establishDialedLocator`. C embedders use `glowcap_host_session_open_pending_dial` with the action's ticket and route index.
 - `glowcap_host_session_open_pending_dial` on a Host that is closing or closed returns `GLOWCAP_ERR_CLOSED`. Before, it returned `GLOWCAP_ERR_INVALID_ARGUMENT`, the same as a stale route.
+- Installing or updating with a development build of the CLI verifies its files about 8 times faster.
 
 ### Removed
 

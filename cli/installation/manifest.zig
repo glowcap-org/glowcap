@@ -70,13 +70,17 @@ pub fn digestFile(io: Io, dir: Io.Dir, path: []const u8) ![32]u8 {
     while (true) {
         const n = try file.readPositional(io, &.{&buffer}, offset);
         if (n == 0) break;
-        hash.update(buffer[0..n]);
+        glowcap_install_digest_update(&hash, &buffer, n);
         offset += n;
     }
     var digest: [32]u8 = undefined;
     hash.final(&digest);
     return digest;
 }
+
+/// `digest.zig`, an object the build links in ReleaseSafe: Debug `std.crypto`
+/// is a tenth as fast, and verifying a product is most of an install.
+extern fn glowcap_install_digest_update(state: *Sha256, bytes: [*]const u8, len: usize) void;
 
 pub fn verify(io: Io, dir: Io.Dir, entry: Entry) !void {
     const stat = try dir.statFile(io, entry.path, .{ .follow_symlinks = false });
