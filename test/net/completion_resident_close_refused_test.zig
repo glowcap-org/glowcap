@@ -2,8 +2,8 @@
 //! descriptor then closes at once, and the backend says whether the
 //! operations still armed on it complete (`closeCompletesArmed`). On epoll
 //! they go with the descriptor, so the row counting them never retires: the
-//! resident latches the cause, and its drain returns that cause at once
-//! instead of waiting out its bound. On io_uring a ring receive holds its
+//! resident latches the cause, and its drain retires every other row and
+//! returns that cause instead of waiting out its bound. On io_uring a ring receive holds its
 //! socket past the close and completes, so the drain settles and nothing is
 //! reported.
 
@@ -22,35 +22,70 @@ const HeldPlatform = @import("../support/held_platform.zig").HeldPlatform;
 const Held = external.CompletionBackend(HeldPlatform);
 const HeldResident = net.completion_resident.Resident(Held, external.ResidentPolicy(Held, external.PlatformRefused(HeldPlatform)));
 
-/// A bound the drain would spend in full if it waited on a stranded row.
-const drain_bound_ms = 5_000;
+/// Longer than the build runner's 30 s per-test timeout: a drain that waited
+/// on a stranded row until this bound would fail the test.
+const drain_bound_ms = 60_000;
+
+/// Refuses the next allocation once armed, then allocates again: epoll
+/// refuses a close when it cannot reserve the close's completions.
+const RefuseOnce = struct {
+    armed: bool = false,
+    refused: bool = false,
+
+    fn allocator(self: *RefuseOnce) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret: usize) ?[*]u8 {
+        const self: *RefuseOnce = @ptrCast(@alignCast(ctx));
+        if (self.armed) {
+            self.armed = false;
+            self.refused = true;
+            return null;
+        }
+        return std.testing.allocator.rawAlloc(len, alignment, ret);
+    }
+
+    /// An armed refusal also refuses growth in place, so it lands on the
+    /// next allocation.
+    fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret: usize) bool {
+        const self: *RefuseOnce = @ptrCast(@alignCast(ctx));
+        return !self.armed and std.testing.allocator.rawResize(memory, alignment, new_len, ret);
+    }
+
+    fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret: usize) ?[*]u8 {
+        const self: *RefuseOnce = @ptrCast(@alignCast(ctx));
+        if (self.armed) return null;
+        return std.testing.allocator.rawRemap(memory, alignment, new_len, ret);
+    }
+
+    fn free(_: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret: usize) void {
+        std.testing.allocator.rawFree(memory, alignment, ret);
+    }
+};
 
 const EpollRig = struct {
-    failing: std.testing.FailingAllocator,
+    refusing: RefuseOnce,
     resident: EpollResident,
 
     fn init(self: *EpollRig) !void {
-        self.failing = .init(std.testing.allocator, .{});
-        self.resident = try EpollResident.init(std.testing.allocator, try Epoll.init(self.failing.allocator(), 64, 8, 4096), .{});
+        self.refusing = .{};
+        self.resident = try EpollResident.init(std.testing.allocator, try Epoll.init(self.refusing.allocator(), 64, 8, 4096), .{});
     }
 
     fn refuseNext(self: *EpollRig) void {
-        self.failing.fail_index = self.failing.alloc_index;
+        self.refusing.armed = true;
     }
 
     /// Expect the drain to return the refusal at once, then release the rig:
     /// the operation the backend dropped never completes, so the test clears
     /// the count it holds.
     fn expectStranded(self: *EpollRig, inflight: *u8) !void {
-        const started = std.Io.Clock.now(.real, std.testing.io);
         try std.testing.expectError(error.OutOfMemory, self.resident.closeAndDrain(drain_bound_ms));
-        const elapsed = started.durationTo(std.Io.Clock.now(.real, std.testing.io));
-        try std.testing.expect(elapsed.nanoseconds < std.Io.Duration.fromSeconds(1).nanoseconds);
-        try std.testing.expect(self.failing.has_induced_failure);
+        try std.testing.expect(self.refusing.refused);
         try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), self.resident.failure);
         try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), self.resident.stranded);
 
-        self.failing.fail_index = std.math.maxInt(usize);
         inflight.* = 0;
         try self.resident.closeAndDrain(20);
         self.resident.deinit();
@@ -98,6 +133,30 @@ test "close refused: a connection close that epoll strands fails, and the drain 
         else => return error.TestExpectedFailure,
     }
     try rig.expectStranded(&row.inflight);
+}
+
+test "close refused: the drain retires a healthy connection beside a stranded one, then returns the cause" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var rig: EpollRig = undefined;
+    try rig.init();
+    const first = try socketPair();
+    defer _ = linux.close(first[1]);
+    const second = try socketPair();
+    defer _ = linux.close(second[1]);
+
+    _ = try rig.resident.adopt(first[0]);
+    _ = try rig.resident.adopt(second[0]);
+    rig.resident.resident().beforeWait(.park);
+
+    // The drain's first close submission is refused. The second allocates
+    // and completes.
+    rig.refuseNext();
+    try std.testing.expectError(error.OutOfMemory, rig.resident.closeAndDrain(drain_bound_ms));
+    try std.testing.expectEqual(@as(usize, 1), rig.resident.conns.count());
+    var rows = rig.resident.conns.valueIterator();
+    const stranded = rows.next().?;
+    try std.testing.expect(stranded.stranded);
+    try rig.expectStranded(&stranded.inflight);
 }
 
 /// A loopback listener whose accept queue is full: with a backlog of zero

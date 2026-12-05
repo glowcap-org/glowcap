@@ -141,7 +141,7 @@ pub fn Machine(comptime Self: type) type {
                 // A refused submission changed nothing, so a seat's handle
                 // is still owned.
                 if (awaited) fresh = takeFreshWrite(self, id, conn);
-                closeRefused(self, conn.fd, conn.inflight, err);
+                closeRefused(self, conn, err);
                 outcome = .{ .failed = .init(err) };
             }
             Completions.retireIfQuiet(self, id, conn);
@@ -154,12 +154,14 @@ pub fn Machine(comptime Self: type) type {
         /// retires them as before and nothing is reported. Where they go with
         /// the descriptor (every other backend), a row still counting them
         /// never retires: the resident is the smallest scope that can report
-        /// that, so it latches the cause and marks itself stranded, and its
-        /// owner keeps it allocated.
-        fn closeRefused(self: *Self, fd: Self.Fd, inflight: u8, err: anyerror) void {
-            const completes = self.backend.closeCompletesArmed(fd);
-            self.backend.closeFd(fd);
-            if (inflight == 0 or completes) return;
+        /// that, so it latches the cause and marks the row and itself
+        /// stranded, and its owner keeps it allocated. `row` is a `Conn` or a
+        /// `Dial`.
+        fn closeRefused(self: *Self, row: anytype, err: anyerror) void {
+            const completes = self.backend.closeCompletesArmed(row.fd);
+            self.backend.closeFd(row.fd);
+            if (row.inflight == 0 or completes) return;
+            row.stranded = true;
             Completions.latch(self, err);
             if (self.stranded == null) self.stranded = err;
         }
@@ -201,20 +203,27 @@ pub fn Machine(comptime Self: type) type {
 
         /// Close everything still open and wait, up to `timeout_ms` of quiet
         /// polls, for the backend to retire every owed operation. A stranded
-        /// resident returns its cause at once: nothing it waits on can come.
+        /// resident drains its other rows the same way and returns its cause
+        /// as soon as only stranded rows owe: nothing they wait on can come.
         /// On any error the resident still lends its staging, so its owner
         /// keeps it allocated.
         pub fn closeAndDrain(self: *Self, timeout_ms: u32) !void {
             try closeOpen(self);
             var out: [64]completion.Completion = undefined;
             var waited_ms: u32 = 0;
-            while (owesCompletions(self)) {
-                if (self.stranded) |err| return err;
-                if (waited_ms >= timeout_ms) return error.TimedOut;
-                const n = try self.backend.poll(&out, 10);
-                if (n == 0) waited_ms += 10;
-                for (out[0..n]) |comp| Completions.dispatch(self, comp);
-            }
+            while (true) switch (owed(self)) {
+                .nothing => break,
+                .stranded => {
+                    retireQuiet(self);
+                    return self.stranded.?;
+                },
+                .completions => {
+                    if (waited_ms >= timeout_ms) return self.stranded orelse error.TimedOut;
+                    const n = try self.backend.poll(&out, 10);
+                    if (n == 0) waited_ms += 10;
+                    for (out[0..n]) |comp| Completions.dispatch(self, comp);
+                },
+            };
             retireQuiet(self);
             // Every dial is settled with its descriptor closed.
             self.dials.clearRetainingCapacity();
@@ -251,7 +260,7 @@ pub fn Machine(comptime Self: type) type {
                 if (self.backend.submitClose(userData(.close, entry.key_ptr.*), conn.fd)) {
                     conn.inflight += 1;
                 } else |err| {
-                    closeRefused(self, conn.fd, conn.inflight, err);
+                    closeRefused(self, conn, err);
                 }
             }
             var dials = self.dials.iterator();
@@ -266,7 +275,7 @@ pub fn Machine(comptime Self: type) type {
                         if (self.backend.submitClose(userData(.dial_close, entry.key_ptr.*), dial.fd)) {
                             dial.inflight += 1;
                         } else |err| {
-                            closeRefused(self, dial.fd, dial.inflight, err);
+                            closeRefused(self, dial, err);
                         }
                     },
                     .connected, .failed => {
@@ -278,13 +287,24 @@ pub fn Machine(comptime Self: type) type {
             }
         }
 
-        fn owesCompletions(self: *const Self) bool {
-            if (self.closing_listeners != 0 or self.listen_waits != 0) return true;
+        /// What the drain still waits on: `completions` while any row that
+        /// can complete owes one, `stranded` when only stranded rows owe.
+        fn owed(self: *const Self) enum { nothing, stranded, completions } {
+            if (self.closing_listeners != 0 or self.listen_waits != 0) return .completions;
+            var stranded = false;
             var conns = self.conns.valueIterator();
-            while (conns.next()) |conn| if (conn.inflight != 0) return true;
+            while (conns.next()) |conn| {
+                if (conn.inflight == 0) continue;
+                if (!conn.stranded) return .completions;
+                stranded = true;
+            }
             var dials = self.dials.valueIterator();
-            while (dials.next()) |dial| if (dial.inflight != 0) return true;
-            return false;
+            while (dials.next()) |dial| {
+                if (dial.inflight == 0) continue;
+                if (!dial.stranded) return .completions;
+                stranded = true;
+            }
+            return if (stranded) .stranded else .nothing;
         }
 
         /// Rows whose descriptor closed without an owed completion.
