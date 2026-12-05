@@ -1,0 +1,2 @@
+{"type":"response","command":"get_state","success":true,"data":{"sessionId":"01a228ee-b820-75c9-8e14-3091fc235024","isStreaming":false,"messageCount":0}}
+{"id":"aaaaaaaa-1111-4111-8111-111111111111","type":"response","command":"prompt","success":false,"error":"No API key found for anthropic.\n\nUse /login to log into a provider via OAuth or API key. See:\n  <PI>/docs/providers.md\n  <PI>/docs/models.md"}

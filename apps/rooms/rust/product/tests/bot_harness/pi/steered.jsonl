@@ -1,0 +1,44 @@
+{"type":"response","command":"get_state","success":true,"data":{"sessionId":"01a228ee-a0cd-77d6-898a-c0fdec6f5c4b","isStreaming":false,"messageCount":0}}
+{"id":"aaaaaaaa-1111-4111-8111-111111111111","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"The"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" user wants me to"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" run a shell"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" command that"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" sleeps for"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" 4 seconds,"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" then reply with just"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" the"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" word \"finished\"."}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"\n"}}
+{"type":"message_end","message":{"role":"assistant","provider":"example","model":"example-model","stopReason":"toolUse","content":[{"type":"thinking","thinking":"The user wants me to run a shell command that sleeps for 4 s"},{"type":"toolCall","id":"chatcmpl-tool-97281b0c63f8bd3f","name":"bash","arguments":{"command":"sleep 4","timeout":10}}]}}
+{"type":"tool_execution_start","toolCallId":"chatcmpl-tool-97281b0c63f8bd3f","toolName":"bash","args":{"command":"sleep 4","timeout":10}}
+{"type":"queue_update","steering":["Also add the word: steered"],"followUp":[]}
+{"id":"bbbbbbbb-2222-4222-8222-222222222222","type":"response","command":"prompt","success":true,"data":{"disposition":"queued"}}
+{"type":"tool_execution_end","toolCallId":"chatcmpl-tool-97281b0c63f8bd3f","toolName":"bash","result":{"content":[{"type":"text","text":"(no output)"}],"structuredContent":{"output":"","truncated":false,"exit_code":0,"wall_time_seconds":4}},"isError":false}
+{"type":"turn_end"}
+{"type":"turn_start"}
+{"type":"queue_update","steering":[],"followUp":[]}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"The"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" user wants me to"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" execute"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" a"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" sleep command ("}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"which I already"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" did)"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" and then reply with"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" the"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" word \"finished\""}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" and also \""}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"steered\". Let"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" me just"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" provide both"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":" words as requested."}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"\n"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"\n\nfinished"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"\nsteered"}}
+{"type":"message_end","message":{"role":"assistant","provider":"example","model":"example-model","stopReason":"stop","content":[{"type":"thinking","thinking":"The user wants me to execute a sleep command (which I alread"},{"type":"text","text":"\n\nfinished\nsteered"}]}}
+{"type":"turn_end"}
+{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}],"willRetry":false}
+{"type":"agent_settled","aborted":false}

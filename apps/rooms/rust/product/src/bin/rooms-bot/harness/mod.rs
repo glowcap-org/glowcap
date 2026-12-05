@@ -1,11 +1,12 @@
 //! A coding harness as the bot sees it: an argument builder and a line
 //! parser. The turn runner owns the process, the deadline, and the kill, so
 //! an adapter is testable from recorded output with no process.
+pub(crate) mod acp;
 mod claude;
 mod codex;
 #[cfg(any(test, feature = "test-support"))]
 mod fake;
-mod lines;
+pub(crate) mod lines;
 mod pi;
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,34 @@ impl Permission {
 			"full" => Some(Self::Full),
 			_ => None,
 		}
+	}
+}
+
+/// What a harness loads of what its operator installed in it, whatever the
+/// agent calls those: extensions, skills, plugins, hooks, MCP servers. `None`
+/// runs the agent as it ships, with its sign-in and its model. `Installed` is
+/// an operator choice, and an adapter that cannot load them refuses it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Extensions {
+	#[default]
+	None,
+	Installed,
+}
+
+impl Extensions {
+	/// The name `--extensions` takes and `status` shows.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::None => "none",
+			Self::Installed => "installed",
+		}
+	}
+	/// The choice `--extensions` names, or none.
+	pub fn parse(name: &str) -> Option<Self> {
+		[Self::None, Self::Installed]
+			.into_iter()
+			.find(|extensions| extensions.as_str() == name)
 	}
 }
 

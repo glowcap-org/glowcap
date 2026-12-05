@@ -1,0 +1,9 @@
+{"type":"extension_ui_request","id":"96f25193-bdc1-4b06-9df2-4b4ed5583f5c","method":"notify","message":"Checking before the change","notifyType":"info"}
+{"type":"extension_ui_request","id":"a3bd8c9e-3163-43e1-9e13-fd51278532f0","method":"confirm","title":"Allow this command?","message":"git push origin example"}
+{"type":"response","command":"get_state","success":true,"data":{"model":{"id":"unknown","name":"unknown","api":"unknown","provider":"unknown","baseUrl":"","reasoning":false,"input":[],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":0,"maxTokens":0},"thinkingLevel":"off","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"/tmp/piprobe/harness/pi/c1/2026-11-29T22-07-28-335Z_01a22959-4e4f-7227-81a0-0953b3113939.jsonl","sessionId":"01a22959-4e4f-7227-81a0-0953b3113939","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}
+{"type":"extension_ui_request","id":"adbbda63-eb6b-40a9-8eac-84c8f41d52a7","method":"notify","message":"confirm=false","notifyType":"info"}
+{"type":"extension_ui_request","id":"94a972f6-16e7-4596-b740-ec8ead605483","method":"select","title":"Which branch?","options":["main","dev"]}
+{"type":"extension_ui_request","id":"ccbee4c8-dcd7-4b7c-89e6-31a56e3908d8","method":"notify","message":"select=undefined","notifyType":"info"}
+{"type":"extension_ui_request","id":"b3a6dee3-4377-4fed-88f1-a092df14eb11","method":"input","title":"Name the tag","placeholder":"v1.0.0"}
+{"type":"extension_ui_request","id":"0e0f3b6d-216b-44e2-8151-f65fb9cbd1ff","method":"notify","message":"input=undefined","notifyType":"info"}
+{"id":"m1","type":"response","command":"prompt","success":true,"data":{"disposition":"handled"}}

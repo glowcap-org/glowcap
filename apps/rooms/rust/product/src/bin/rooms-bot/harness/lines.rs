@@ -11,9 +11,46 @@ pub fn parse(line: &str) -> Option<Value> {
 	serde_json::from_str::<Value>(line).ok().filter(Value::is_object)
 }
 
+/// One JSON value as a line of a harness's input.
+pub fn line(value: &Value) -> String {
+	let mut line = value.to_string();
+	line.push('\n');
+	line
+}
+
+/// What a tool returned: a text, or the text blocks of a list, one per line.
+/// Other blocks carry nothing a transcript draws.
+pub fn returned(content: Option<&Value>) -> String {
+	match content {
+		Some(Value::String(text)) => text.clone(),
+		Some(Value::Array(blocks)) => texts(blocks),
+		_ => String::new(),
+	}
+}
+
+/// The text blocks among `blocks`, one per line.
+pub fn texts<'a>(blocks: impl IntoIterator<Item = &'a Value>) -> String {
+	blocks
+		.into_iter()
+		.filter(|block| str_at(block, "/type") == Some("text"))
+		.filter_map(|block| str_at(block, "/text"))
+		.collect::<Vec<_>>()
+		.join("\n")
+}
+
 /// The string at a JSON pointer such as `/message/role`.
 pub fn str_at<'a>(value: &'a Value, pointer: &str) -> Option<&'a str> {
 	value.pointer(pointer).and_then(Value::as_str)
+}
+
+/// The hunks of a unified diff, from its first `@@` line on, without the
+/// headers before it. A patch with no hunk has none.
+pub fn hunks(patch: &str) -> Option<&str> {
+	if patch.starts_with("@@") {
+		return Some(patch);
+	}
+	let (at, _) = patch.match_indices("\n@@").next()?;
+	patch.get(at + 1..)
 }
 
 /// Whether a harness session id has the 8-4-4-4-12 hexadecimal form every

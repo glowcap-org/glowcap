@@ -10,13 +10,19 @@ async fn main() {
 		.skip(1)
 		.map(|arg| arg.into_string())
 		.collect::<Result<Vec<_>, _>>();
+	let adapter = args
+		.as_deref()
+		.is_ok_and(|args| args.first().is_some_and(|verb| verb == "adapter"));
 	let result = match args {
 		// glowcap's Runtime spawns local tasks, so the bot runs inside a LocalSet.
 		Ok(args) => tokio::task::LocalSet::new().run_until(bot::run(args)).await,
 		Err(_) => Err(bot::Error::Usage("bot options must be Unicode".into())),
 	};
 	if let Err(error) = result {
-		println!("{}", bot::failure_line(&error));
+		// The adapter reserves stdout for ACP messages. Its process failure goes to stderr.
+		if !adapter {
+			println!("{}", bot::failure_line(&error));
+		}
 		eprintln!("rooms bot: {error}");
 		std::process::exit(1);
 	}

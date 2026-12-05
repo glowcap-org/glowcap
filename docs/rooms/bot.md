@@ -255,6 +255,12 @@ The shell limit matches only how a command starts, so what else the command may 
 
 `--instructions <file>` adds your own instructions to the bot's, such as a language to answer in or a topic to stay on. The bot reads the file for every reply, so an edit applies to the next one. The file holds UTF-8 text of at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_INSTRUCTIONS_BYTES -->16,384<!-- /value --> bytes. If it cannot be read when a reply starts, the bot answers with a line that says so. `--no-instructions` drops the stored file.
 
+### Using Pi from an ACP client
+
+An editor or another Agent Client Protocol (ACP) v2 client can start `rooms-bot adapter pi --sessions <directory> --permission full`. Use the `rooms-bot` executable in the installation's `libexec` directory. The client exchanges JSON-RPC messages with it on standard input and output. The adapter starts `pi` on its `PATH` and keeps Pi's sessions in the directory you supply.
+
+Pi runs with the permissions of the adapter's operating system user. The adapter disables installed extensions, skills and MCP servers by default. Pass `--extensions installed` to load them.
+
 ## Settings as variables
 
 Every `serve` setting except `--replace-link` and `--no-instructions` is stored in the bot directory, so later runs keep it until you pass a new value. Each of those is also read from a variable named `GLOWCAP_ROOMS_BOT_` and the flag's name in capitals with dashes as underscores. `--conversation-limit` is `GLOWCAP_ROOMS_BOT_CONVERSATION_LIMIT`. A flag wins over its variable. `GLOWCAP_ROOMS_BOT_LINK` names the file or `-` that holds the link, never the link itself.
