@@ -141,16 +141,21 @@ pub fn Machine(comptime Self: type) type {
                 // A refused submission changed nothing, so a seat's handle
                 // is still owned.
                 if (awaited) fresh = takeFreshWrite(self, id, conn);
-                self.backend.closeFd(conn.fd);
+                closeRefused(self, conn.fd, conn.inflight, err);
                 outcome = .{ .failed = .init(err) };
-                // The descriptor is closed and its armed operations complete
-                // nowhere, so a row still counting them can never retire.
-                // The resident is the smallest scope that can report that,
-                // and its owner retires it.
-                if (conn.inflight != 0) Completions.latch(self, err);
             }
             Completions.retireIfQuiet(self, id, conn);
             return withFresh(fresh, outcome);
+        }
+
+        /// The backend refused a close submission, so the descriptor closes
+        /// here. On a backend whose close drops the armed operations with it
+        /// (epoll), they complete nowhere, and a row still counting them can
+        /// never retire. The resident is the smallest scope that can report
+        /// that, and its owner retires it.
+        fn closeRefused(self: *Self, fd: Self.Fd, inflight: u8, err: anyerror) void {
+            self.backend.closeFd(fd);
+            if (inflight != 0) Completions.latch(self, err);
         }
 
         /// A write failure the close was first to see: one that arose after
@@ -233,10 +238,10 @@ pub fn Machine(comptime Self: type) type {
                 self.backend.shutdownFd(conn.fd);
                 if (self.backend.submitClose(userData(.close, entry.key_ptr.*), conn.fd)) {
                     conn.inflight += 1;
-                } else |_| {
-                    // tolerant: the descriptor closes here instead, and its
-                    // owed operations still retire through the drain.
-                    self.backend.closeFd(conn.fd);
+                } else |err| {
+                    // Operations still owed then hold the drain to its
+                    // bound, with the cause latched.
+                    closeRefused(self, conn.fd, conn.inflight, err);
                 }
             }
             var dials = self.dials.iterator();
@@ -250,10 +255,10 @@ pub fn Machine(comptime Self: type) type {
                         self.backend.shutdownFd(dial.fd);
                         if (self.backend.submitClose(userData(.dial_close, entry.key_ptr.*), dial.fd)) {
                             dial.inflight += 1;
-                        } else |_| {
-                            // tolerant: the descriptor closes here instead, and
-                            // its connect still retires through the drain.
-                            self.backend.closeFd(dial.fd);
+                        } else |err| {
+                            // As for a connection: a queued connect the
+                            // backend dropped with the descriptor never retires.
+                            closeRefused(self, dial.fd, dial.inflight, err);
                         }
                     },
                     .connected, .failed => {

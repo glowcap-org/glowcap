@@ -402,6 +402,7 @@ comptime {
         _ = @import("net/completion_resident_listener_test.zig");
         _ = @import("net/completion_resident_rearm_test.zig");
         _ = @import("net/completion_resident_watch_test.zig");
+        _ = @import("net/completion_resident_close_refused_test.zig");
         _ = @import("net/fuzz_test.zig");
         _ = @import("net/connection_test.zig");
         _ = @import("net/completion_contract_test.zig");
