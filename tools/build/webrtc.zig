@@ -191,15 +191,22 @@ pub fn register(ctx: Context) Registered {
     // bound: a far peer that sends faster than the resident reads has to wait
     // for room rather than grow the buffer without limit. Needs cargo, so it
     // is a sibling step like the iroh sidecar's.
-    const webrtc_sidecar_test = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
-        "cargo", "test", "--release", "--manifest-path", "transports/webrtc/Cargo.toml",
+    const webrtc_sidecar_test = commands.addRootedSystemCommand(b, .child_bounded, &.{
+        "cargo", "test", "--release", "--manifest-path", "transports/webrtc/Cargo.toml", "--tests",
     });
+    cargo.addTestRunner(webrtc_sidecar_test, .{ .deadline = 30, .quiet_success = true });
+    // Rustdoc compiles each documentation test when it runs it, so the doc
+    // tests run under the build budget after the timed executables.
+    const webrtc_sidecar_doc_test = commands.addRootedSystemCommand(b, .build_tool, &.{
+        "cargo", "test", "--release", "--manifest-path", "transports/webrtc/Cargo.toml", "--doc",
+    });
+    webrtc_sidecar_doc_test.step.dependOn(&webrtc_sidecar_test.step);
     const webrtc_sidecar_test_compile = commands.addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--no-run", "--release", "--manifest-path", "transports/webrtc/Cargo.toml",
     });
     webrtc_sidecar_test.step.dependOn(&webrtc_sidecar_test_compile.step);
     const webrtc_sidecar_test_step = b.step("webrtc-sidecar-test", "Run the WebRTC sidecar Rust unit tests, including the inbound backpressure proof (needs cargo)");
-    webrtc_sidecar_test_step.dependOn(&webrtc_sidecar_test.step);
+    webrtc_sidecar_test_step.dependOn(&webrtc_sidecar_doc_test.step);
 
     // The target directory is a build output, as for the iroh sidecar: every
     // linker and the browser proof depend on the archive and probe by path, in

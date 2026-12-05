@@ -23,9 +23,10 @@ pub const suites = [_]struct {
     .{
         .step_name = "rust-test",
         .description = "Run the Rust binding's tests against the installed C ABI archives (needs cargo)",
-        .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "async" },
+        .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "async", "--tests" },
         .needs_iroh_abi = false,
-        .posture = .{ .deterministic = 5 },
+        // Cargo's test runner times each executable (`cargo.addTestRunner`).
+        .posture = .child_bounded,
     },
     .{
         .step_name = "deno-test",
@@ -105,6 +106,14 @@ pub fn register(
     rust_binding_lint_step.dependOn(&rust_binding_lint.step);
     const rust_suite = suite_runs[suiteIndex("rust-test")];
     rust_suite.step.dependOn(&rust_binding_lint.step);
+    cargo.addTestRunner(rust_suite, .{ .deadline = 5, .quiet_success = true });
+    // Rustdoc compiles each documentation test when it runs it, so the doc
+    // tests run under the build budget after the timed executables.
+    const rust_docs = addRootedSystemCommand(b, .build_tool, &.{
+        "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "async", "--doc",
+    });
+    rust_docs.step.dependOn(&rust_suite.step);
+    b.top_level_steps.get("rust-test").?.step.dependOn(&rust_docs.step);
     const python_wheel_check = addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
         "python3", "bindings/python/test/artifact.py",
     });
@@ -116,11 +125,13 @@ pub fn register(
     // Pin every runtime to these installed archives. Otherwise a language's
     // ordinary cold-cache resolver may select an older versioned package first.
     for (suite_runs) |run| commands.setLibDir(run, .host);
+    commands.setLibDir(rust_docs, .host);
     commands.setLibDir(rust_binding_lint, .host);
     // The macOS Rust test executable resolves glowcap's installed dylibs at
     // load time. Bind both Cargo's resolver and the test process to the archives
     // this step installed. The suite's compile prep shares its environment.
     commands.setLoaderPath(rust_suite);
+    commands.setLoaderPath(rust_docs);
     commands.setLoaderPath(rust_binding_lint);
     const python_unit_tests = [_][]const u8{
         "bindings/python/test/lib_resolve_test.py",
@@ -234,6 +245,7 @@ pub fn register(
 
     const bindings_step = b.step("bindings", "Run every binding's test suite and verify the published examples (rust, deno, bun, python, racket)");
     for (suite_runs) |run| bindings_step.dependOn(&run.step);
+    bindings_step.dependOn(&rust_docs.step);
     bindings_step.dependOn(site_reg.python_examples_check);
     bindings_step.dependOn(site_reg.rust_examples_check);
     bindings_step.dependOn(site_reg.racket_examples_check);
