@@ -516,9 +516,6 @@ impl Feed {
 	/// sends nothing more. Nothing here delays the turn beyond the calls'
 	/// bound.
 	async fn close<R: Rooms>(&self, rooms: &R) {
-		if matches!(self.inner.borrow().state, Lifecycle::Closed) {
-			return;
-		}
 		if self.feeding() {
 			let at = self.at();
 			self.inner.borrow_mut().record.release_held(at);
