@@ -43,11 +43,7 @@ pub const repl_flash = @import("repl/flash.zig");
 const iroh_sidecar_stub = @import("iroh_sidecar_stub");
 
 comptime {
-    // The `cli/` sources carry unit tests, and Zig only collects tests from
-    // files it actually analyzes. A `pub const` nothing references is not
-    // analyzed, so its tests are in no binary: a test asserting `false` inside
-    // `cli/repl/` would pass. Naming the files that carry tests puts them in
-    // one. `zig build cli-test` roots this file for that.
+    // Zig collects a file's tests only when the build analyzes the file, so a test file is named here.
     _ = repl_blocks;
     _ = repl_history;
     _ = repl_links;
