@@ -5,7 +5,7 @@
 # directory: `chrome-linux64/` and `chrome-headless-shell-linux64/` on x86_64,
 # `chrome-linux-arm64/` and `chrome-headless-shell-linux-arm64/` on arm64.
 # Those names are the pinned Playwright's to choose, so a PLAYWRIGHT_VERSION
-# bump that renames them is finished here, in one place, and test/host-invariants.sh
+# bump that renames them is finished here, in one place, and test/playwright.sh
 # holds both layouts. The image verifier, the browser-proof preflight, and that
 # test all resolve through this one function so they cannot disagree about
 # what an installed browser looks like.

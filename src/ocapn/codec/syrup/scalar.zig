@@ -5,6 +5,7 @@ const std = @import("std");
 
 const model = @import("model");
 const errors = @import("errors.zig");
+const ops = @import("ops.zig");
 const foundation = @import("foundation");
 
 const Error = errors.Error;
@@ -146,7 +147,7 @@ pub fn writeDigits(sink: anytype, big: model.BigInteger) !void {
 }
 
 pub fn writeError(sink: anytype, err: model.BreakReason) !void {
-    try openRecord(sink, "error");
+    try openRecord(sink, ops.error_record);
     try writeString(sink, err.message);
     try endRecord(sink);
 }

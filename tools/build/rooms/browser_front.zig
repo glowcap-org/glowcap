@@ -28,7 +28,21 @@ pub const Context = struct {
     pin_port: ?u16,
 };
 
-const Transport = enum { tcp, @"keyed-tcp", @"noise-tcp", iroh, @"keyed-relay", @"noise-relay", onion };
+const Transport = enum {
+    tcp,
+    @"keyed-tcp",
+    @"noise-tcp",
+    iroh,
+    @"keyed-relay",
+    @"noise-relay",
+    onion,
+
+    /// A front serves until stopped, and an onion service also reaches the
+    /// real Tor network.
+    fn posture(transport: Transport) execution.Posture {
+        return if (transport == .onion) .real_internet else .service;
+    }
+};
 
 const Launch = struct {
     /// A state directory for the room server, or the front's temporary one.
@@ -148,7 +162,7 @@ pub fn register(ctx: Context) Registered {
 
 fn addLaunch(ctx: Context, transport: Transport, launch: Launch) *std.Build.Step.Run {
     const b = ctx.b;
-    const run = commands.addInstalledSystemRun(b, postureFor(transport), &.{"env"});
+    const run = commands.addInstalledSystemRun(b, transport.posture(), &.{"env"});
     addEnvironment(run, b, transport, launch);
     if (launch.development != null) {
         run.addArgs(&.{ "deno", "run", "-A", "--config=apps/rooms/deno.json", "apps/rooms/web/dev.ts" });
@@ -191,8 +205,4 @@ fn addDependencies(run: *std.Build.Step.Run, ctx: Context, transport: Transport)
         },
         .onion => {},
     }
-}
-
-fn postureFor(transport: Transport) execution.Posture {
-    return if (transport == .onion) .real_internet else .service;
 }

@@ -163,6 +163,12 @@ pub const Backend = union(Selection) {
 
     pub const listenerPort = uring.Backend.listenerPort;
 
+    pub fn closeCompletesArmed(self: *const Backend, fd: Fd) bool {
+        return switch (self.*) {
+            inline else => |*backend| backend.closeCompletesArmed(fd),
+        };
+    }
+
     pub fn closeFd(self: *Backend, fd: Fd) void {
         switch (self.*) {
             inline else => |*backend| backend.closeFd(fd),

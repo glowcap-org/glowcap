@@ -78,7 +78,7 @@ import { UI_BUILD } from "../../lib/application_data.ts";
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 
 const web = spawnWeb({
-	args: ["--transport=iroh", "0"],
+	args: ["--transport=iroh"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",

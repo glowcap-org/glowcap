@@ -1,9 +1,11 @@
 //! A terminal's cells: a character, how it is drawn, and the row it sits in.
 use super::{parse::Params, width};
 use alloc::{string::String, vec::Vec};
+use serde::{Deserialize, Serialize};
 
 /// A color a command chose, or the reader's own default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Color {
 	#[default]
 	Default,
@@ -13,7 +15,8 @@ pub enum Color {
 }
 
 /// How a cell is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Style {
 	pub foreground: Color,
 	pub background: Color,
@@ -32,6 +35,10 @@ impl Style {
 	/// Whether the style carries `mark`, one of the constants above.
 	pub fn has(self, mark: u8) -> bool {
 		self.marks & mark != 0
+	}
+	/// Whether it carries only the marks above.
+	pub(super) fn valid(self) -> bool {
+		self.marks < 1 << 7
 	}
 	fn mark(&mut self, mark: u8, on: bool) {
 		self.marks = if on { self.marks | mark } else { self.marks & !mark };

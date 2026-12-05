@@ -31,10 +31,15 @@ source "${root}/.devcontainer/lib/playwright.sh"
 # Only Playwright can say which directory a given version looks in, so ask it
 # rather than restating the build-number mapping here. Resolution runs through
 # the root import map, the same specifier the proofs load.
+# A resolver that fails with deno present is the answer, and its own message
+# says why: the weaker presence check below is only for a host without deno.
 expected=""
 if command -v deno >/dev/null 2>&1; then
-    expected="$(cd "${root}" && deno run --quiet --allow-all --config deno.json \
-        tools/check/playwright-executable-path.ts 2>/dev/null || true)"
+    if ! expected="$(cd "${root}" && deno run --quiet --allow-all --config deno.json \
+        tools/check/playwright-executable-path.ts)"; then
+        echo "playwright-preflight: deno could not resolve the pinned Playwright's Chromium path (see above)." >&2
+        exit 1
+    fi
 fi
 
 shopt -s nullglob

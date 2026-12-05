@@ -6,7 +6,7 @@
 //
 // Internal: the FFI mirror of `libglowcap_net_transport_onion`'s C ABI.
 //
-// Nothing here is public; `transport/onion.ts` is the ergonomic surface over
+// Nothing here is public; `onion/mod.ts` is the ergonomic surface over
 // it. This loader opens *only* the onion archive, so importing that module
 // never pulls in the TCP, inproc, or iroh archives. The onion family is
 // symbol-disjoint from the core and shares the frame/context types by layout;

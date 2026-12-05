@@ -8,11 +8,15 @@ const std = @import("std");
 
 /// Retain Zig code tokens at their original offsets while blanking strings,
 /// character literals, and documentation comments. Ordinary comments are
-/// already skipped by the tokenizer.
+/// already skipped by the tokenizer. Line breaks stay everywhere, so a check
+/// that asks about "the line" a call sits on reads that line and no other.
 pub fn codeOnly(gpa: std.mem.Allocator, source: []const u8) ![]u8 {
     const code = try gpa.alloc(u8, source.len);
     errdefer gpa.free(code);
     @memset(code, ' ');
+    for (source, 0..) |byte, at| {
+        if (byte == '\n') code[at] = '\n';
+    }
     const terminated = try gpa.dupeSentinel(u8, source, 0);
     defer gpa.free(terminated);
     var tokenizer = std.zig.Tokenizer.init(terminated);

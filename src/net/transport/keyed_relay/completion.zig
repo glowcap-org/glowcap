@@ -447,6 +447,12 @@ pub fn CompletionBackend(comptime Platform: type) type {
             return self.platform.wireFraming(fd);
         }
 
+        /// An owned registration, dial, or row's pending operations go with it.
+        pub fn closeCompletesArmed(self: *const Self, fd: Fd) bool {
+            if (fd == Registration.listen_fd or idFromFd(fd) != null) return false;
+            return self.platform.closeCompletesArmed(fd);
+        }
+
         pub fn closeFd(self: *Self, fd: Fd) void {
             if (fd == Registration.listen_fd) return Registration.release(self);
             if (idFromFd(fd)) |id| if (self.pending_dials.get(id)) |pending| {

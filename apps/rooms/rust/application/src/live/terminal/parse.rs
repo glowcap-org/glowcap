@@ -7,6 +7,7 @@
 //! and dropped whole. The reader keeps a fixed amount of state however long
 //! a sequence runs.
 
+use super::modes::Modes;
 use serde::{Deserialize, Serialize};
 
 /// The most numbers one sequence carries. A sequence with more keeps these
@@ -101,10 +102,11 @@ pub(super) struct Parser {
 }
 
 impl Parser {
-	/// Advance just the lexer when the source drops old bytes.
-	pub(super) fn discard(&mut self, bytes: &[u8]) {
+	/// Advance the lexer, and the modes the bytes set, when the source drops
+	/// old bytes.
+	pub(super) fn discard(&mut self, bytes: &[u8], modes: &mut Modes) {
 		for byte in bytes {
-			self.advance(*byte, &mut |_| {});
+			self.advance(*byte, &mut |action| modes.act(&action));
 		}
 		*self = self.checkpoint();
 	}

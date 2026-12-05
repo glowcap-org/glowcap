@@ -28,7 +28,7 @@ import { fail } from "../support/fail.ts";
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",

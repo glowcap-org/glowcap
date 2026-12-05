@@ -17,7 +17,6 @@ const front = spawnWeb({
 		"--admission-rates=message=256/512",
 		"--browser-admission-rates=message=256/512",
 		"0",
-		"0",
 	],
 	cwd: ROOT,
 	stdout: "piped",

@@ -66,6 +66,9 @@ impl When {
 	}
 }
 
+/// The shortest cadence a repeating reminder may have, in seconds.
+pub(super) const MIN_REPEAT_SECONDS: u64 = 60;
+
 /// A bounded number of slots at a fixed cadence, including the first slot.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repeat {
@@ -78,7 +81,7 @@ impl Repeat {
 		match (every, count) {
 			(None, None) => Ok(None),
 			(Some(every), Some(count)) => {
-				if let When::After(every_seconds @ 60..) = When::parse(Some(every), None)?
+				if let When::After(every_seconds @ MIN_REPEAT_SECONDS..) = When::parse(Some(every), None)?
 					&& count.bytes().all(|b| b.is_ascii_digit())
 					&& let Ok(count @ 2..=32) = count.parse::<u32>()
 				{

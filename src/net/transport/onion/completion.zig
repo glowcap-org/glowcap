@@ -302,6 +302,12 @@ pub fn CompletionBackend(comptime Inner: type) type {
             try self.inner.submitClose(user_data, fd);
         }
 
+        /// An owned listener or row's pending operations go with it.
+        pub fn closeCompletesArmed(self: *const Self, fd: Fd) bool {
+            if (Listener.owns(self, fd) or Identity.idFromFd(fd) != null) return false;
+            return self.inner.closeCompletesArmed(fd);
+        }
+
         pub fn closeFd(self: *Self, fd: Fd) void {
             if (Listener.owns(self, fd)) return Listener.close(self, fd);
             if (Identity.idFromFd(fd)) |id| {

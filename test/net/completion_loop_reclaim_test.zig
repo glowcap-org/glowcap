@@ -74,6 +74,11 @@ const DeadPeerBackend = struct {
         return self.setup_failure;
     }
 
+    /// A scripted close completes nothing.
+    pub fn closeCompletesArmed(_: *const @This(), _: Fd) bool {
+        return false;
+    }
+
     pub fn closeFd(self: *@This(), fd: Fd) void {
         if (fd == ok_fd) self.refused_accept_closes += 1;
         if (self.close_counter) |count| count.* += 1;

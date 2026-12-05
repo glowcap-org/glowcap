@@ -592,6 +592,19 @@ fn onWriteErr(payload: *TcpConnPayload, err: anyerror) void {
     }
 }
 
+/// Test-build seam: the netlayer's operation owner counts, so a test can see
+/// whether a provider attempt retired while the driver still held it. Absent
+/// from every non-test build.
+pub const white_box = if (@import("builtin").is_test) struct {
+    pub fn retired(netlayer: ?*GlowcapTcpNetlayer) usize {
+        return net.operation_owner.white_box.retired(&netlayerFromOpaque(netlayer).?.tasks);
+    }
+
+    pub fn passes(netlayer: ?*GlowcapTcpNetlayer) usize {
+        return net.operation_owner.white_box.passes(&netlayerFromOpaque(netlayer).?.tasks);
+    }
+} else struct {};
+
 fn netlayerFromOpaque(netlayer: ?*GlowcapTcpNetlayer) ?*TcpNetlayerPayload {
     const ptr = netlayer orelse return null;
     return @ptrCast(@alignCast(ptr));

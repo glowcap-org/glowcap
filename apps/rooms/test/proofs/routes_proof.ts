@@ -73,7 +73,7 @@ async function showing(tab: Page): Promise<string> {
 const deadline = setTimeout(() => fail("web-routes scenario timed out after 180s"), 180_000);
 
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",

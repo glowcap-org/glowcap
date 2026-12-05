@@ -268,12 +268,14 @@ pub fn check(
         // and breaks every other build. Only a platform-gated completion
         // backend (or its shared socket helpers) may name its own OS.
         // `net/completion/uring.zig` (with `uring_kernel.zig`) and
-        // `net/completion/epoll.zig` are imported behind an `os.tag == .linux`
+        // `net/completion/epoll.zig` (with `epoll_readiness.zig`) are imported
+        // behind an `os.tag == .linux`
         // check. `socket_tcp.zig` is their shared
         // helper.
         // A new platform backend allowlists itself here in the same change
         // that gates its import.
         const platform_gated = std.mem.endsWith(u8, file_path, "net/completion/epoll.zig") or
+            std.mem.endsWith(u8, file_path, "net/completion/epoll_readiness.zig") or
             std.mem.endsWith(u8, file_path, "net/completion/uring.zig") or
             std.mem.endsWith(u8, file_path, "net/completion/uring_kernel.zig") or
             std.mem.endsWith(u8, file_path, "net/completion/socket_tcp.zig") or

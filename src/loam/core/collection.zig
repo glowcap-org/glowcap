@@ -3,22 +3,27 @@
 const std = @import("std");
 const records = @import("loam_records");
 
+/// The cursor is an object row key, so it is as wide as `ObjectId.key`.
+const cursor_bytes = records.ObjectId.key_bytes;
+
 pub const Progress = struct {
     phase: Phase = .idle,
-    cursor: [33]u8 = @splat(0),
+    cursor: [cursor_bytes]u8 = @splat(0),
     head: u64 = 0,
     tail: u64 = 0,
     reclaimed_objects: u64 = 0,
     reclaimed_bytes: u64 = 0,
     pub const Phase = enum(u8) { idle, clearing, roots, trace, sweep, finishing };
-    pub const encoded_size = 66;
+    /// The phase byte, the cursor key, and the four u64 counters.
+    pub const encoded_size = 1 + cursor_bytes + 4 * @sizeOf(u64);
+    const counters_start = 1 + cursor_bytes;
 
     pub fn encode(self: Progress) [encoded_size]u8 {
         var out: [encoded_size]u8 = undefined;
         out[0] = @backingInt(self.phase);
-        @memcpy(out[1..34], &self.cursor);
+        @memcpy(out[1..counters_start], &self.cursor);
         for ([_]u64{ self.head, self.tail, self.reclaimed_objects, self.reclaimed_bytes }, 0..) |v, i|
-            std.mem.writeInt(u64, out[34 + i * 8 ..][0..8], v, .big);
+            std.mem.writeInt(u64, out[counters_start + i * 8 ..][0..8], v, .big);
         return out;
     }
 
@@ -26,11 +31,11 @@ pub const Progress = struct {
         const phase = std.enums.fromInt(Phase, bytes[0]) orelse return error.Corrupt;
         const result: Progress = .{
             .phase = phase,
-            .cursor = bytes[1..34].*,
-            .head = std.mem.readInt(u64, bytes[34..42], .big),
-            .tail = std.mem.readInt(u64, bytes[42..50], .big),
-            .reclaimed_objects = std.mem.readInt(u64, bytes[50..58], .big),
-            .reclaimed_bytes = std.mem.readInt(u64, bytes[58..66], .big),
+            .cursor = bytes[1..counters_start].*,
+            .head = std.mem.readInt(u64, bytes[counters_start + 0 ..][0..8], .big),
+            .tail = std.mem.readInt(u64, bytes[counters_start + 8 ..][0..8], .big),
+            .reclaimed_objects = std.mem.readInt(u64, bytes[counters_start + 16 ..][0..8], .big),
+            .reclaimed_bytes = std.mem.readInt(u64, bytes[counters_start + 24 ..][0..8], .big),
         };
         if (result.head > result.tail) return error.Corrupt;
         return result;
@@ -80,13 +85,15 @@ pub const Resume = struct {
     }
 };
 
-/// The longest physical key is a mark row: the two-byte mark prefix and a
-/// 33-byte object key. An engine sizes key buffers with it.
-pub const max_key_bytes: usize = 35;
+/// The longest physical key is a mark row: the two-byte mark prefix and an
+/// object key. An engine sizes key buffers with it.
+pub const max_key_bytes: usize = "gm".len + records.ObjectId.key_bytes;
 
+// `mark` builds this key from `ObjectId.key`, so the buffer bound holds the key
+// it really writes.
 comptime {
     const object_key = @typeInfo(@TypeOf(records.ObjectId.key)).@"fn".return_type.?;
-    std.debug.assert("gm".len + @sizeOf(object_key) == max_key_bytes);
+    std.debug.assert("gm".len + @typeInfo(object_key).array.len == max_key_bytes);
 }
 
 pub fn mark(progress: *Progress, kv: anytype, id: records.ObjectId) !void {

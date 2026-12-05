@@ -3,7 +3,7 @@
 use super::*;
 use crate::live::{
 	laws::Dice,
-	terminal::{Cell, MAX_COLUMNS, MAX_ROWS, MAX_WRITE_BYTES},
+	terminal::{Cell, MAX_COLUMNS, MAX_ROWS, MAX_WRITE_BYTES, Style},
 };
 use alloc::{string::String, vec::Vec};
 
@@ -159,6 +159,24 @@ fn a_full_screen_program_leaves_the_main_screen_as_it_was() {
 	assert!(!seen.cursor().visible);
 	seen.feed(b"\x1bc");
 	assert!(seen.cursor().visible && text(&seen) == ["", ""]);
+}
+
+#[test]
+fn a_pending_wrap_lasts_while_wrapping_is_off() {
+	assert_eq!(text(&screen(4, 2, b"abcd\x1b[?7l\x1b[?7hX")), ["abcd", "X"]);
+	// A cursor kept with its row full comes back full, and wrapping turned
+	// off after it in the same sequence leaves that alone.
+	assert_eq!(text(&screen(4, 2, b"abcd\x1b7\x1b[?1048;7l\x1b[?7hX")), ["abcd", "X"]);
+}
+
+#[test]
+fn the_modes_of_one_sequence_apply_in_its_order() {
+	// The main screen comes back while wrapping is on, so its full row stays full.
+	let leave_first = screen(4, 2, b"abcd\x1b[?1049h\x1b[?1049;7l\x1b[?7hX");
+	assert_eq!(text(&leave_first), ["abcd", "X"]);
+	// Wrapping is off when it comes back, so the row is no longer full.
+	let wraps_first = screen(4, 2, b"abcd\x1b[?1049h\x1b[?7;1049l\x1b[?7hX");
+	assert_eq!(text(&wraps_first), ["abcX", ""]);
 }
 
 #[test]
@@ -427,11 +445,15 @@ fn sound(screen: &Screen) {
 		inside(screen.kept.row, screen.kept.column),
 		"a kept cursor left {size:?}"
 	);
-	assert!(screen.top <= screen.bottom && screen.bottom < size.rows);
+	let (top, bottom) = screen.region();
+	assert!(top <= bottom && bottom < size.rows);
 	let mut grids = alloc::vec![&screen.rows];
-	if let Some(main) = &screen.main {
+	let main = &screen.main;
+	if screen.alternate() {
 		assert!(inside(main.at.row, main.at.column), "the main cursor left {size:?}");
 		grids.push(&main.rows);
+	} else {
+		assert_eq!(*main, Main::default(), "the main screen shows and is set aside");
 	}
 	for grid in grids {
 		assert_eq!(grid.len(), usize::from(size.rows));

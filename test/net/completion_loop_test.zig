@@ -600,3 +600,26 @@ test "completion loop: listener sets SO_REUSEADDR without SO_REUSEPORT" {
         try std.testing.expectEqual(@as(c_int, 0), value);
     }
 }
+
+test "completion loop: a connection count past the link width is refused, and the width itself is not" {
+    if (!(builtin.target.os.tag == .linux or builtin.target.os.tag.isDarwin())) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+    const widest = std.math.maxInt(u32);
+
+    var refused = std.testing.FailingAllocator.init(allocator, .{});
+    const past = try glowcap.net.Backend.init(allocator, 8, 2, frame_cap);
+    try std.testing.expectError(
+        error.MaxConnsExceedsLinkWidth,
+        Loop.initWithBackend(refused.allocator(), past, makeServerPeer, null, .{ .max_conns = widest + 1 }),
+    );
+    try std.testing.expectEqual(@as(usize, 0), refused.alloc_index);
+
+    // The widest count passes the bound and meets the slot reservation,
+    // which this allocator refuses rather than committing gigabytes.
+    var memory = std.testing.FailingAllocator.init(allocator, .{ .fail_index = 0 });
+    const at = try glowcap.net.Backend.init(allocator, 8, 2, frame_cap);
+    try std.testing.expectError(
+        error.OutOfMemory,
+        Loop.initWithBackend(memory.allocator(), at, makeServerPeer, null, .{ .max_conns = widest }),
+    );
+}

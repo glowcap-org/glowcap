@@ -80,7 +80,7 @@ const deadline = setTimeout(() => fail("web-dm-trace scenario timed out after 15
 // environment to the child and answers `/trace` with the port, which is how each
 // tab finds it without being told.
 const web = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	env: { GLOWCAP_ROOMS_CAPABILITIES: "trace", GLOWCAP_ROOMS_TRACE_PORT: "0" },
 	stdout: "piped",

@@ -41,7 +41,7 @@ import { ROOT } from "../support/paths.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",

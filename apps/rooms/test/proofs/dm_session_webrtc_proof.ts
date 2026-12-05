@@ -120,7 +120,7 @@ const sessionPort = sturdyrefPort(
 	await readAnnounced(peer, { token: "ROOMS-SESSION-LISTENING", who: "session process" }),
 );
 const web = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	env: {
 		GLOWCAP_ROOMS_CAPABILITIES: "trace",
