@@ -5,7 +5,8 @@
 //! resident latches the cause, and its drain retires every other row and
 //! returns that cause instead of waiting out its bound. On io_uring a ring receive holds its
 //! socket past the close and completes, so the drain settles and nothing is
-//! reported.
+//! reported. The inproc adapter's rows behave as epoll's do: an armed receive
+//! goes with the row.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -22,6 +23,10 @@ const HeldPlatform = @import("../support/held_platform.zig").HeldPlatform;
 const FullListener = @import("../support/full_listener.zig").FullListener;
 const Held = external.CompletionBackend(HeldPlatform);
 const HeldResident = net.completion_resident.Resident(Held, external.ResidentPolicy(Held, external.PlatformRefused(HeldPlatform)));
+
+const inproc = net.inproc_completion;
+const Inproc = inproc.CompletionBackend(net.Backend);
+const InprocResident = net.completion_resident.Resident(Inproc, inproc.ResidentPolicy(Inproc, net.tcp.CompletionPolicy(net.Backend)));
 
 /// Longer than the build runner's 30 s per-test timeout: a drain that waited
 /// on a stranded row until this bound would fail the test.
@@ -178,6 +183,43 @@ test "close refused: the drain returns the cause of a connect epoll dropped with
 
     rig.refuseNext();
     try rig.expectStranded(&dial.inflight);
+}
+
+test "close refused: the drain returns the cause of a receive the inproc adapter dropped with its row" {
+    if (!(builtin.target.os.tag == .linux or builtin.target.os.tag.isDarwin())) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+    var exchange = inproc.Exchange.init(allocator);
+    defer exchange.deinit();
+    var server = try Inproc.init(allocator, .{ .exchange = &exchange }, 32, 4, 64);
+    defer server.deinit();
+    try server.submitAccept(1, try server.openListener(.{ .inproc = "alpha" }));
+
+    var refusing: RefuseOnce = .{};
+    var resident = try InprocResident.init(allocator, try Inproc.init(refusing.allocator(), .{ .exchange = &exchange }, 32, 4, 64), .{});
+    const fd = try resident.backend.startDial(2, .{ .inproc = "alpha" });
+    var out: [4]net.completion.Completion = undefined;
+    try std.testing.expectEqual(@as(usize, 1), try resident.backend.poll(&out, 1_000));
+    try std.testing.expectEqual(@as(u64, 2), out[0].user_data);
+
+    const id = try resident.adopt(fd);
+    resident.resident().beforeWait(.park);
+    const row = resident.conns.getPtr(id).?;
+    try std.testing.expectEqual(@as(u8, 1), row.inflight);
+
+    // Hold every spare seat, so the close's reservation must grow. It
+    // cannot, and the row closes at once with its receive still armed.
+    const ready = &resident.backend.ready;
+    const spare = ready.items.capacity - ready.items.items.len - ready.reserved;
+    try ready.reserve(allocator, spare);
+    refusing.armed = true;
+    try std.testing.expectError(error.OutOfMemory, resident.closeAndDrain(drain_bound_ms));
+    try std.testing.expect(refusing.refused);
+    try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), resident.stranded);
+
+    ready.release(spare);
+    row.inflight = 0;
+    try resident.closeAndDrain(20);
+    resident.deinit();
 }
 
 test "close refused: a receive io_uring still completes settles the drain with no failure" {
