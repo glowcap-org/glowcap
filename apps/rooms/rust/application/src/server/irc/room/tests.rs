@@ -279,3 +279,35 @@ fn the_channels_subject_reaches_every_arrival_and_clears_when_the_channel_has_no
 		["\u{2}ship\u{2} day"]
 	);
 }
+
+#[test]
+fn an_observer_cannot_say_it_is_away_in_a_bridge_room() {
+	let mut room = room();
+	room.subscribe(1, "watcher", "inbox", MembershipKind::Observer, "", 1, &no_view)
+		.unwrap();
+	room.subscribe(2, "reader", "other", MembershipKind::Participant, "", 1, &no_view)
+		.unwrap();
+	for why in ["back at five", ""] {
+		let refused = room.away(1, why).unwrap_err();
+		assert_eq!(refused.code, Some(FailureCode::ReadOnlyMembership), "{why:?}");
+	}
+	assert_eq!(
+		room.prepare_post(1, "hi").unwrap_err().code,
+		Some(FailureCode::ReadOnlyMembership)
+	);
+	let effects = room.away(2, "lunch").unwrap();
+	assert!(matches!(&tells(&effects, 1)[0], Notice::Away { why, .. } if why == "lunch"));
+}
+
+#[test]
+fn a_bridge_room_codes_a_refused_name_as_the_directory_does() {
+	let room = room();
+	for (nick, code) in [
+		("room", FailureCode::NickNotAllowed),
+		("", FailureCode::NickNotAllowed),
+		("Eve\u{202e}", FailureCode::NickNotAllowed),
+		(&*"n".repeat(crate::room::inbox::MAX_NICK + 1), FailureCode::NickTooLong),
+	] {
+		assert_eq!(room.admit_reader(1, nick).unwrap_err().code, Some(code), "{nick:?}");
+	}
+}

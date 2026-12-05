@@ -4,10 +4,10 @@ use super::*;
 fn signaling_pair(dir: &mut Dir) {
 	let mut alice = request("Alice", "a-inbox");
 	alice.host_key = Some("da".into());
-	dir.register(1, alice, id(1), 0).expect("registers");
+	dir.register(1, alice, id(1)).expect("registers");
 	let mut bob = request("Bob", "b-inbox");
 	bob.host_key = Some("db".into());
-	dir.register(2, bob, id(2), 0).expect("registers");
+	dir.register(2, bob, id(2)).expect("registers");
 }
 
 #[test]
@@ -114,13 +114,13 @@ fn a_flood_of_offers_past_the_ceiling_displaces_its_own_exchanges() {
 	let bystander = dir.signal_offer(1, "db", "reply", 0).expect("offers");
 	let mut flooder = request("Mallory", "m-inbox");
 	flooder.host_key = Some("dm".into());
-	dir.register(3, flooder, id(3), 0).expect("registers");
+	dir.register(3, flooder, id(3)).expect("registers");
 	let mut first = None;
 	for n in 0..=MAX_SIGNAL_EXCHANGES as u32 {
 		let key = format!("d{n}");
 		let mut target = request(&format!("m{n}"), "inbox");
 		target.host_key = Some(key.clone());
-		dir.register(100 + n, target, id(100 + n), 0).expect("registers");
+		dir.register(100 + n, target, id(100 + n)).expect("registers");
 		dir.offer_signaling(100 + n, "signaling").expect("offers");
 		let offered = dir.signal_offer(3, &key, "r", 0).expect("offers");
 		let first = first.get_or_insert(offered.id.clone());
@@ -186,7 +186,7 @@ fn a_registration_leaving_drops_the_exchanges_aimed_at_it() {
 	// The target re-registers: the exchange aimed at its old row is told.
 	let mut bob = request("Bob", "b-inbox-2");
 	bob.host_key = Some("db".into());
-	let effects = dir.register(2, bob, id(3), 0).expect("re-registers");
+	let effects = dir.register(2, bob, id(3)).expect("re-registers");
 	assert_eq!(effects.dropped.len(), 1);
 	assert_eq!(effects.dropped[0].originator, 1);
 	assert_eq!(
@@ -202,7 +202,7 @@ fn a_registration_leaving_drops_the_exchanges_aimed_at_it() {
 	// The originator closing tells nobody: it is gone.
 	let mut bob = request("Bob", "b-inbox-3");
 	bob.host_key = Some("db".into());
-	dir.register(2, bob, id(4), 0).expect("registers");
+	dir.register(2, bob, id(4)).expect("registers");
 	dir.offer_signaling(2, "b-signaling-3").expect("offers");
 	dir.signal_offer(1, "db", "reply-3", 0).expect("offers");
 	let effects = dir.connection_closed(1);

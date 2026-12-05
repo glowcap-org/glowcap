@@ -13,6 +13,8 @@ Releases before 0.1.7 are in the
 
 ### Security
 
+- Once a managed Rooms room's creation handle has issued its links, revoking the room's manager or room link, or forgetting the room, ends the handle.
+- A Rooms observer can no longer say it is away, which showed the whole room a reason of its choosing. The room, and a room bridged from IRC, refuses the observer's away, and a standing you set for every room leaves the rooms you only watch alone.
 - The Rooms directory and session run with read-only root filesystems, drop all Linux capabilities, and prevent privilege gains on exec. Upgrade the host CLI and run `deployment up` to apply the managed Compose settings. If your override defines a bot session, apply the same settings to that session from the [member template](apps/rooms/web/deploy/member.compose.yml).
 
 ### Added
@@ -98,6 +100,7 @@ Releases before 0.1.7 are in the
 - Custom byte-channel connectors must pass the pending dial to session establishment so an enliven can join its handshake. Python and Racket connector callbacks now receive a fifth argument, the pending dial or an empty value on an explicit connect. Forward it as `pending_dial=` in Python or `#:pending-dial` in Racket.
   Rust connectors should establish the channel with `DialOrigin::dial_channel` and use `..` when matching the introducer on `DialOrigin::Pending`. TypeScript connectors pass `request.pendingDial` to `Session.establishDialedLocator`. C embedders use `glowcap_host_session_open_pending_dial` with the action's ticket and route index.
 - `glowcap_host_session_open_pending_dial` on a Host that is closing or closed returns `GLOWCAP_ERR_CLOSED`. Before, it returned `GLOWCAP_ERR_INVALID_ARGUMENT`, the same as a stale route.
+- Installing or updating with a development build of the CLI verifies its files about 8 times faster.
 
 ### Removed
 
@@ -105,6 +108,17 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- Taking down a Rooms listener declared with `--listen` no longer rewrites `operations.json` or forgets a listener kept there for the same transport.
+- Rooms tells you a name isn't allowed when you pick an empty name, "room", a name that addresses everyone, or one with control or text-direction characters. Before, every refused name read "That name is too long." A refused name that is not too long now carries the failure code `nick-not-allowed`.
+- A Rooms member who reconnects and joins through an invitation they made takes their seat again. Before, the join was refused as "no longer open" after their earlier seat had already left the room.
+- A listed managed Rooms room opens again under its own recovery key. Before, its own recorded name made the reopen fail with "already exists".
+- `glowcap_tcp_connect` returns `GLOWCAP_ERR_CLOSED` when `glowcap_tcp_netlayer_shutdown` seals the netlayer during the call, as it does after shutdown. Before, that refusal read as `GLOWCAP_ERR_IO`.
+- `glowcap_onion_connect` and `glowcap_onion_listen` return `GLOWCAP_ERR_CLOSED` when `glowcap_onion_netlayer_shutdown` seals the netlayer during the call. The TCP and onion transport providers report a connect or listen on a shut-down netlayer as `GLOWCAP_ERR_CLOSED` too. Before, each read as `GLOWCAP_ERR_IO`, except the TCP provider's listen, which bound a listener anyway.
+- `glowcap_host_session_feed` hands a frame with NULL `bytes` and zero length to the codec, as it does a zero-length frame with a pointer. The codec refuses it `GLOWCAP_ERR_CODEC` and the session aborts. Before, the call refused `GLOWCAP_ERR_NULL_POINTER` and left the session open.
+- A refused `glowcap_host_dialed` leaves `*out_adopted` as you set it. Before, it wrote zero before checking its arguments.
+- A refused `glowcap_host_session_open_dialed_locator` or `glowcap_host_session_open_accepted` removes the advertised locator and selection it added, so a retry starts from the state you left. Before, the refused open kept them.
+- A refused `glowcap_driver_dial` leaves the advertised locators and selection as they were. Before, a dial refused for a transport no provider serves, or for allocation, kept the dial default it had added.
+- `glowcap_host_publish_durable` runs `free` once when it refuses the entropy length or the output capacity, as `glowcap_host_publish` does for its refusals. Before, those two refusals left `ctx` with the caller.
 - Closing a TCP or onion netlayer while the driver still had a dial in flight could crash the process when the driver later finished or canceled that dial. The shutdown now cancels the dial's task and leaves the attempt to the driver: finishing it returns the dial's own failure, or `ConnectionLost` (`GLOWCAP_ERR_IO`) when the shutdown cut it short.
 - `net.TcpLoop`, `net.OnionLoop`, `net.KeyedRelayLoop`, and a `net.completion.Loop` over any other backend refuse a `max_conns` above `maxInt(u32)` with `error.MaxConnsExceedsLinkWidth`.
 - Releasing a transport stack whose close submission the backend refused (out of memory on epoll or kqueue) still closes its other connections, then reports that cause as soon as only the refused one is left. Before, the release waited out its drain bound and reported `TimedOut`. On io_uring, whose operations still complete after such a close, the release succeeds.
@@ -131,9 +145,21 @@ Releases before 0.1.7 are in the
 - A Rooms bot keeps an ACP session when the agent refuses to resume it for a passing reason, such as an adapter that would not start. The turn fails with that reason and the next message continues the session. Before, the bot began a new session and the conversation lost its history.
 - A late answer to a question or an approval from an ACP run that failed or was withdrawn no longer settles a later request. A permission request raised inside a subagent the agent announced waits in the turn's card instead of being cancelled.
 - A Rooms bot session's settings no longer lock after eight changes the agent never answered. After a Pi model change the session offers the new model's thinking levels, or none when Pi will not list them.
+- A Pi agent line over 4 MiB fails the turn and says so, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
+- A Rooms server with history on starts after keeping its widest lines. Before, a history directory full of the longest lines of escaped characters could pass the size the server checks at startup, and the server then refused to start.
+- A Rooms server that cannot restore a room's history file names that file and says to move only it aside. The room starts over and its line numbers continue above every earlier line. Before, the message named the room and no remedy.
+- **Forget room** on the Rooms Operations page removes the kept messages of a room that only history still holds, such as one a factory reset left. Before, it answered that the server owns no such room, and a private room's old messages came back when its creator reopened it.
+- A Rooms server with history on keeps at most 4,096 lines across all rooms, as documented, and no longer lets go of a room kept only for an open thread to make space for lines. Before, such rooms could let it keep more lines, and were the first to lose their threads.
+- **Forget room** also reaches a room only its kept history file remembers while the server runs with history off.
+- A Rooms server with history on keeps the lines of a room whose name is long in multi-byte characters. Before, the first line in such a room stopped the server with "File name too long". A history file an earlier build named in more than 218 bytes stops startup with its path: stop the server and move that file out of the history directory. Its lines are not carried over.
 - A Rooms terminal keeps a full-screen program on its alternate screen, with its style and whether the cursor shows, after the oldest output is trimmed. Update the bot and the session together: an older reader refuses a terminal that carries these modes.
 - A Pi agent line over 4 MiB that the bot needs whole fails the turn and names the record, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 - A Rooms bot that starts again and opens a live object before its session has seen the old process leave now hosts it. Before, that open was refused.
+- A Rooms bot keeps feeding a terminal or transcript that many readers follow, and one connection's waiting requests leave room for every other reader. Before, readers taking its updates at once could refuse its next update and end its feed for good, and one link holder's requests could refuse every other reader.
+- A Rooms bot that shares a terminal or transcript again under the same name keeps its link leading to the new share. Before, a failure to publish the new share left readers told of a newer share that nothing held.
+- A reader's call to a Rooms bot's terminal or transcript that the bot never settles is refused after 15 seconds and frees its place. Before, 32 such calls refused every later call until the bot reconnected.
+- A Rooms bot's terminal or transcript lets a reader go when it has not taken an update within 15 seconds, and tells it why, and one connection holds at most 64 of a session's follows. Before, a link holder that never took its updates could fill every follow the session had until it disconnected.
+- When a Rooms session needs room for a live object, it withdraws a closed one from the process that keeps the most. Before, one process opening and closing many objects withdrew every other process's closed objects and let their readers go.
 - When a setting change starts a Rooms bot's closed agent session again, the next message gets the agent's answer to it, not the answer the restart left unread.
 - A line said to a Rooms bot's ACP agent just as its work ends starts more work that answers it. A turn that ends before the agent reads a line said to it says so instead of posting an answer that leaves the line out.
 - A question or an approval an ACP agent asks between a Rooms bot's turns is declined, so the agent does not wait on it and the next turn does not wait to its deadline behind it.

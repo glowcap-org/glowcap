@@ -41,6 +41,10 @@ pub enum Refusal {
 	Replaced,
 	/// A process still running holds a share by that name.
 	Named,
+	/// The process did not settle the call before its bound.
+	Unsettled,
+	/// A reader did not take a send within its bound.
+	Slow,
 	Hosted(Refused),
 }
 impl Refusal {
@@ -73,6 +77,8 @@ impl core::fmt::Display for Refusal {
 			Self::Closed => "this session has stopped hosting live objects",
 			Self::Replaced => "a newer share took this link",
 			Self::Named => "a running process holds a share by that name",
+			Self::Unsettled => "the process did not settle this call in time",
+			Self::Slow => "a reader did not take a send in time",
 			Self::Hosted(refused) => return refused.fmt(f),
 		};
 		match self.code() {

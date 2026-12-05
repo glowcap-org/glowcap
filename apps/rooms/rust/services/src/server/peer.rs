@@ -446,6 +446,9 @@ async fn assemble(
 		report,
 		config.admission,
 	)));
+	if !config.history {
+		state.borrow_mut().idle_history = config.history_directory();
+	}
 	State::share(&state);
 	// The boot capabilities publish before the listener opens, so a reused
 	// swiss never has a window answering `unknown swissnum`.

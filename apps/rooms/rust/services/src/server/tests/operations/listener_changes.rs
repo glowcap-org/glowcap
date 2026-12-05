@@ -1,7 +1,7 @@
 //! Concurrent calls and a refused write exercise the actual operator path.
 use super::{Asked, int, list, pair, rows, runtime, seat, start_with, tcp};
 use glowcap::{Argument, ConnectOptions, PendingWork, TRANSPORT_KEYED_RELAY, TRANSPORT_KEYED_TCP, TRANSPORT_NOISE_TCP};
-use rooms_application::server::operations::document::Document;
+use rooms_application::server::operations::{document::Document, listeners::Ask};
 use rooms_testing::scratch::Scratch;
 use std::time::Duration;
 
@@ -95,6 +95,64 @@ async fn listener_changes_serialize_and_failed_forgetting_preserves_intent() {
 			),
 			0
 		);
+		session.close(PendingWork::Cancel).await.unwrap();
+		running.stop.send(()).unwrap();
+		running.task.await.unwrap().unwrap();
+		runtime.close(PendingWork::Cancel).await.unwrap();
+	})
+	.await;
+}
+
+/// A listener the command line declared keeps no intent, so taking it down
+/// writes nothing, and the intent an earlier `up` kept for the same transport
+/// stays for the next start.
+#[tokio::test]
+async fn taking_down_a_declared_listener_keeps_the_kept_intent() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		let temp = Scratch::create("server");
+		let state = temp.join("state");
+		let asked = Asked::parse("admin-listeners").unwrap();
+		let read = || std::fs::read_to_string(state.join("operations.json")).unwrap();
+		let runtime = runtime().await;
+		let running = start_with(state.clone(), tcp(), asked).await;
+		let session = runtime
+			.connect(
+				&glowcap::parse_locator(&running.location).unwrap(),
+				ConnectOptions::default(),
+			)
+			.await
+			.unwrap();
+		let admin = session.fetch(&running.capabilities[0].swiss).await.unwrap();
+		session
+			.send(&admin, "up", &[Argument::from(TRANSPORT_KEYED_TCP)])
+			.await
+			.unwrap();
+		session.close(PendingWork::Cancel).await.unwrap();
+		running.stop.send(()).unwrap();
+		running.task.await.unwrap().unwrap();
+		let kept = read();
+		assert!(kept.contains(TRANSPORT_KEYED_TCP), "{kept}");
+
+		let mut declared = super::super::config(
+			state.clone(),
+			tcp(),
+			asked,
+			rooms_application::admission::Settings::defaults(8192, 1),
+		);
+		declared.listen = vec![Ask::parse(TRANSPORT_KEYED_TCP).unwrap()];
+		let running = super::super::start_config(declared).await;
+		let session = runtime
+			.connect(
+				&glowcap::parse_locator(&running.location).unwrap(),
+				ConnectOptions::default(),
+			)
+			.await
+			.unwrap();
+		let admin = session.fetch(&running.capabilities[0].swiss).await.unwrap();
+		let id = int(seat(&list(&session, &admin).await, TRANSPORT_KEYED_TCP), 6);
+		assert_ne!(id, 0, "the declared keyed-tcp listener is up");
+		session.send(&admin, "down", &[Argument::Integer(id)]).await.unwrap();
+		assert_eq!(read(), kept, "a declared listener's down writes nothing");
 		session.close(PendingWork::Cancel).await.unwrap();
 		running.stop.send(()).unwrap();
 		running.task.await.unwrap().unwrap();

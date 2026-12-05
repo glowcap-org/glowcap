@@ -13,6 +13,8 @@ use alloc::{
 mod invalid;
 pub use invalid::Invalid;
 
+/// The most characters an IRC nickname may hold, announced as `NICKLEN`.
+pub const NICK_MAX: usize = 28;
 const SASL_ACCOUNT_BYTES: usize = 64;
 const SASL_PASSWORD_BYTES: usize = 256;
 const SASL_CHUNK: usize = 400;
@@ -38,7 +40,7 @@ pub fn validate_nick(nick: &str) -> Result<(), Invalid> {
 	let mut chars = nick.chars();
 	let ok = match chars.next() {
 		Some(first) if nick_start(first) => {
-			nick.chars().count() <= 28 && chars.all(|c| nick_start(c) || c.is_ascii_digit() || c == '-')
+			nick.chars().count() <= NICK_MAX && chars.all(|c| nick_start(c) || c.is_ascii_digit() || c == '-')
 		}
 		_ => false,
 	};

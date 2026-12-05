@@ -235,6 +235,15 @@ fn a_copy_keeps_its_bounds_whatever_its_host_sends() {
 
 #[test]
 fn a_terminal_at_every_bound_fits_one_send() {
+	// The widest checkpoint output can start in: a sequence behind a marker
+	// with every number it keeps at its bound, each joined to the one
+	// before it.
+	let mut prefix = Parser::default();
+	let number = alloc::format!("{}:", parse::MAX_PARAM);
+	prefix.discard(
+		alloc::format!("\x1b[?{}", number.repeat(parse::MAX_PARAMS)).as_bytes(),
+		&mut Modes::default(),
+	);
 	// Every mode away from its ground, the widest colors, and a region with
 	// both of its rows.
 	let style = r#"{"foreground":{"rgb":[255,255,255]},"background":{"rgb":[255,255,255]},"marks":127}"#;
@@ -245,7 +254,7 @@ fn a_terminal_at_every_bound_fits_one_send() {
 	assert!(modes.valid());
 	assert_eq!(serde_json::to_vec(&modes).unwrap().len(), MAX_MODES_BYTES);
 	let widest = Tty {
-		prefix: Parser::default(),
+		prefix,
 		modes,
 		title: "\"".repeat(MAX_TITLE_BYTES),
 		command: "\"".repeat(MAX_COMMAND_BYTES),
@@ -492,4 +501,11 @@ fn a_source_cannot_start_from_a_withheld_terminal() {
 	let held = terminal.shown(&fixtures::follow(Detail::Full, &[], Depth::Brief));
 	assert!(held.check().is_ok());
 	assert!(matches!(Source::new(held), Err(Refusal::Withheld)));
+}
+
+#[test]
+fn the_widest_change_fits_its_bound() {
+	let widest = Change::Write(vec![0xff; MAX_WRITE_BYTES]);
+	terminal().apply(widest.clone()).unwrap();
+	laws::change_bound::<Tty>(&widest);
 }

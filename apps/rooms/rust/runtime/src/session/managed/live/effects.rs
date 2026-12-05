@@ -1,10 +1,13 @@
 //! What the session does after a change to the table.
-use super::{Job, Out, Owner, deferred};
+use super::{Job, Out, Owner, deferred, job::Taken};
 use glowcap::loam;
-use rooms_application::live::{
-	hosted::Outgoing,
-	hosting::{Delivery, Effects, ObjectId, Refusal},
-	wire::pages,
+use rooms_application::{
+	live::{
+		hosted::Outgoing,
+		hosting::{Delivery, Effects, ObjectId, Refusal},
+		wire::pages,
+	},
+	room::authority::REQUEST_TIMEOUT_MS,
 };
 use rooms_glowcap::{
 	client::{Deadline, Tasks},
@@ -30,8 +33,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 					self.report("tell a live object's reader its follow ended", &error);
 				}
 			}
-			for name in withdrawn {
-				if let Err(error) = self.host.remove_durable(&name) {
+			for link in withdrawn {
+				if let Err(error) = self.host.remove_durable(&link.name) {
 					self.report("withdraw a live object's link", &error);
 				}
 			}
@@ -44,11 +47,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		}
 	}
 	/// Send one send to each follower it is owed to. Its pages are written
-	/// once. A follower with more sends unsettled than the table leaves one
-	/// is let go and told. One that cannot be sent to is let go and cannot
+	/// once. A wait ends before its settle reaches the table, so a follower
+	/// the table sends to has a free one. One that has none is let go and
+	/// told. One that cannot be sent to is let go and cannot
 	/// be told, and why is reported.
 	fn send(&self, object: ObjectId, send: &Outgoing, out: &mut Out<P>) {
-		let mint = |reach| match self.host.spawn(super::actors::reader(self.this.clone(), reach)) {
+		let mint = |reach| match self.host.spawn(super::actors::reader(self.this.clone(), move || reach)) {
 			Ok(reference) => Some(reference),
 			Err(error) => {
 				self.report("make a live object's reference", &error);
@@ -74,7 +78,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			}
 		}
 	}
-	/// Send the pages to one follower and wait for it to take the last.
+	/// Send the pages to one follower and wait one request bound for it to
+	/// take the last. One that takes longer is let go and told.
 	fn deliver(
 		&self,
 		object: ObjectId,
@@ -94,17 +99,26 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			self.host.tell(&inbox.to, wire::SEND, page.beside(&[]))?;
 		}
 		let taken = self.host.send(&inbox.to, wire::SEND, last.beside(&beside));
-		let this = self.this.clone();
+		let (this, platform) = (self.this.clone(), self.platform.clone());
 		permit.run(&self.platform, async move {
-			let result = taken.await;
-			if let Some(owner) = this.upgrade() {
-				if let Err(error) = &result {
-					owner.report("settle a live object's send to its reader", error);
+			let reporter = this.clone();
+			let taking = async move {
+				match taken.await {
+					Ok(_) => Taken::Yes,
+					Err(error) => {
+						if let Some(owner) = reporter.upgrade() {
+							owner.report("settle a live object's send to its reader", &error);
+						}
+						Taken::Unreached
+					}
 				}
+			};
+			let taken = platform.within(REQUEST_TIMEOUT_MS, taking).await.unwrap_or(Taken::Late);
+			if let Some(owner) = this.upgrade() {
 				owner.push(Job::Settled {
 					object,
 					follower,
-					delivered: result.is_ok(),
+					taken,
 				});
 			}
 		});

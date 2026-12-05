@@ -4,6 +4,7 @@
 //! diagnostic snapshot, and the swiss numbers a state directory keeps. The
 //! operator, peering, and timeline scenarios sit beside this one.
 mod authority;
+mod bootstrap;
 mod history_forget;
 mod irc;
 mod listener_changes;

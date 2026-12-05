@@ -34,6 +34,7 @@ pub const repl_links = @import("repl/links.zig");
 pub const repl_ecs = @import("repl/ecs/mod.zig");
 pub const repl_exec = @import("repl/exec.zig");
 const repl_history = @import("repl/history.zig");
+const installation_manifest = @import("installation/manifest.zig");
 pub const repl_await_queue = @import("repl/await_queue.zig");
 pub const repl_select = @import("repl/select.zig");
 pub const repl_flash = @import("repl/flash.zig");
@@ -50,6 +51,7 @@ comptime {
     _ = repl_links;
     _ = repl_select;
     _ = repl_ecs;
+    _ = installation_manifest;
     // CLI tests cover registry and orchestration without opening iroh. Link the
     // trap-on-use sidecar test double so this hermetic root needs no Cargo
     // cache; any accidental live iroh call fails at its exact boundary.

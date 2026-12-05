@@ -64,6 +64,9 @@ const MAX_SENT_BYTES: usize =
 /// each style with both colors as red, green, and blue and every mark, and
 /// a scroll region with both rows.
 const MAX_MODES_BYTES: usize = 338;
+/// The most bytes one change takes: the longest write as base64, with the
+/// names and numbers around it, which every other change fits within.
+const MAX_CHANGE_BYTES: usize = MAX_WRITE_BYTES.div_ceil(3) * 4 + FRAME_BYTES;
 const FRAME_BYTES: usize = 768;
 /// Largest discarded byte count representable exactly in a browser.
 const MAX_GONE: u64 = crate::fields::MAX_SAFE_INTEGER;
@@ -392,6 +395,7 @@ impl Terminal {
 impl Live for Terminal {
 	const KIND: &'static str = KIND;
 	const MAX_SENT_BYTES: usize = MAX_SENT_BYTES;
+	const MAX_CHANGE_BYTES: usize = MAX_CHANGE_BYTES;
 	type Change = Change;
 	type Refusal = Refusal;
 

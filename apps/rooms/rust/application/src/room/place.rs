@@ -20,6 +20,8 @@ pub const WORD_CHARS: usize = 32;
 const OPENS: &str = "opens:";
 const IN: &str = "in:";
 const DIRECT_SESSION: &str = "direct-session";
+/// The longest value `Place::encode` writes: a thread opener's.
+pub const MAX_ENCODED_BYTES: usize = OPENS.len() + WORD_CHARS;
 
 /// Why a place was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

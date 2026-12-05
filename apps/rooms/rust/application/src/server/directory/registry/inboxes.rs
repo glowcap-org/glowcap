@@ -91,8 +91,8 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 		for_id: &str,
 		opening: &str,
 	) -> Result<InboxOffer<C>, Refusal> {
-		if let Some(refusal) = nick_refusal(for_nick) {
-			return Err(Refusal::coded(FailureCode::NickTooLong, refusal));
+		if let Some(invalid) = nick_refusal(for_nick) {
+			return Err(invalid.into());
 		}
 		// A registration ID is the directory's own value, never a person's
 		// choice, so a malformed one is a caller defect with no code.

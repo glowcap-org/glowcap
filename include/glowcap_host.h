@@ -430,7 +430,8 @@ int32_t glowcap_host_set_ingress_limits(GlowcapHost *host, uint32_t max_pending_
    spent them realizing the channel. Use glowcap_host_session_open_pending_dial
    when answering a DIAL action. The host retains its own dial default for the locator's transport
    first, never displacing an advertised locator the embedder explicitly selected,
-   so a bare client host dials without publishing anything. A sealed session
+   so a bare client host dials without publishing anything. A refused open
+   removes the route and selection that default added. A sealed session
    derives its Noise ephemeral from the Host's unique per-session seed under a
    separate KDF domain, so callers do not branch on transport policy or supply
    per-open entropy. The keyed op:start-session is signed under the host identity
@@ -455,7 +456,8 @@ int32_t glowcap_host_session_open_pending_dial(GlowcapHost *host, uint64_t ticke
    this accept would sign without displacing an acceptable location the embedder
    already selected: an explicit glowcap_host_set_advertised_locator is deployment
    policy and wins, and the accept-derived locator becomes the selection only when
-   there is none. The session signs the selected snapshot even when it names
+   there is none. A refused open removes the route and selection it added. The
+   session signs the selected snapshot even when it names
    another transport. Sealed-channel entropy follows the dialed half's Host-owned
    derivation. Host-wide aliases remain lazily discoverable, with the same flush
    and release contract as the dialed half. */
@@ -604,7 +606,11 @@ int32_t glowcap_host_session_trace_id(GlowcapHostSession *session, uint64_t *out
    glowcap_host_session_last_abort succeeds, the frame was consumed and the
    session is closing; drain its typed op:abort and release it. GLOWCAP_ERR_INTERNAL
    with no last-abort is allocation failure before frame admission, so the same
-   borrowed frame remains retryable. */
+   borrowed frame remains retryable. A session that is closing or failed
+   refuses each later frame with GLOWCAP_ERR_SESSION. A
+   zero-length frame, with NULL bytes or not, is no codec frame: it returns
+   GLOWCAP_ERR_CODEC and aborts the session, as an empty message-framed packet
+   does. NULL bytes under a nonzero length is refused GLOWCAP_ERR_NULL_POINTER. */
 int32_t glowcap_host_session_feed(GlowcapHostSession *session, const GlowcapFrame *frame_in);
 /* Feed a byte-stream chunk you read from your own transport (borrowed for the
    call). The library owns outer framing and the tail: each bare codec frame is
@@ -685,7 +691,8 @@ int32_t glowcap_host_pump_drain(GlowcapHost *host, const GlowcapHostPumpHooks *h
    handshake returns GLOWCAP_ERR_WOULD_BLOCK. *out_adopted is one when this route
    won the logical dial and zero when another route already won or the attempt was
    not running; the executor must close and release an unadopted session. A non-OK
-   return consumes neither attempt nor session. */
+   return consumes neither attempt nor session and leaves *out_adopted as the
+   caller set it. */
 int32_t glowcap_host_dialed(GlowcapHost *host, uint64_t ticket, size_t route_index, GlowcapHostSession *session, uint8_t *out_adopted);
 /* Report one DIAL attempt's failure. failure must be a GLOWCAP_ROUTE_FAILURE_* constant. Unknown values are refused.
    Only a route with no configured transport may use TRANSPORT_UNAVAILABLE. Strong identity
@@ -749,7 +756,9 @@ int32_t glowcap_host_unpublish(GlowcapHost *host, const uint8_t *name, size_t na
    random bytes (the embedder owns the entropy boundary, as for gift ids). The minted
    swiss is written into out_swiss (swiss_cap of at least GLOWCAP_HOST_DURABLE_SWISS_LEN, or
    BUFFER_TOO_SMALL and nothing published) and the written length is returned.
-   ctx/free follow glowcap_host_publish's ownership exactly. The core stores no
+   ctx/free follow glowcap_host_publish's ownership exactly: null-pointer
+   and reentry refusals leave ctx yours; after admission free runs exactly once,
+   including on the entropy-length and BUFFER_TOO_SMALL refusals. The core stores no
    registry across processes: preserve the entropy and republish the actor with
    the same bytes at startup to reproduce the sturdyref; losing either makes the
    old name miss, fail-closed. */

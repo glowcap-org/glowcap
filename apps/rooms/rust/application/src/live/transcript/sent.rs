@@ -1,7 +1,8 @@
 //! A transcript as it travels: the most bytes one send takes, and the
 //! references a state and a change name.
 use super::{
-	Body, Change, Content, Entry, MAX_BYTES, MAX_ENTRIES, MAX_ITEMS, MAX_PRODUCER_BYTES, MAX_TITLE_BYTES, Transcript,
+	Body, Change, Content, Entry, MAX_BODY_BYTES, MAX_BYTES, MAX_ENTRIES, MAX_ITEMS, MAX_PRODUCER_BYTES,
+	MAX_TITLE_BYTES, Transcript,
 };
 use crate::live::{Control, Numbers, plain::JSON_COST as LINE_COST};
 
@@ -22,6 +23,10 @@ pub(super) const MAX_SENT_BYTES: usize = BODY_COST * MAX_BYTES
 	+ MAX_ENTRIES * (LINE_COST * MAX_TITLE_BYTES + ENTRY_FRAME_BYTES)
 	+ LINE_COST * (MAX_TITLE_BYTES + MAX_PRODUCER_BYTES)
 	+ HEAD_FRAME_BYTES;
+
+/// The most bytes one change takes: one entry with every bound full, its
+/// body all control characters, which every other change fits within.
+pub(super) const MAX_CHANGE_BYTES: usize = BODY_COST * MAX_BODY_BYTES + LINE_COST * MAX_TITLE_BYTES + ENTRY_FRAME_BYTES;
 
 /// The reference a head's stop names.
 fn stop(stop: &Option<Control>, out: &mut Numbers) {
