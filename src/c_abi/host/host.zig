@@ -490,7 +490,8 @@ pub fn retryBorrowedAction(host: ?*GlowcapHost) bool {
 /// to an open session. The node adopts it for every give waiting on the ticket.
 /// The bounded Host pump advances resulting work before return, with pressure
 /// retained for the next action drain. A stale or non-running attempt is a
-/// no-op success with `out_adopted` set to zero.
+/// no-op success with `out_adopted` set to zero. A refused call leaves
+/// `*out_adopted` as the caller set it.
 pub fn glowcap_host_dialed(
     host: ?*GlowcapHost,
     ticket: u64,

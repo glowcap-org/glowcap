@@ -105,6 +105,13 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- `glowcap_tcp_connect` returns `GLOWCAP_ERR_CLOSED` when `glowcap_tcp_netlayer_shutdown` seals the netlayer during the call, as it does after shutdown. Before, that refusal read as `GLOWCAP_ERR_IO`.
+- `glowcap_onion_connect` and `glowcap_onion_listen` return `GLOWCAP_ERR_CLOSED` when `glowcap_onion_netlayer_shutdown` seals the netlayer during the call. The TCP and onion transport providers report a connect or listen on a shut-down netlayer as `GLOWCAP_ERR_CLOSED` too. Before, each read as `GLOWCAP_ERR_IO`, except the TCP provider's listen, which bound a listener anyway.
+- `glowcap_host_session_feed` hands a frame with NULL `bytes` and zero length to the codec, as it does a zero-length frame with a pointer. The codec refuses it `GLOWCAP_ERR_CODEC` and the session aborts. Before, the call refused `GLOWCAP_ERR_NULL_POINTER` and left the session open.
+- A refused `glowcap_host_dialed` leaves `*out_adopted` as you set it. Before, it wrote zero before checking its arguments.
+- A refused `glowcap_host_session_open_dialed_locator` or `glowcap_host_session_open_accepted` removes the advertised locator and selection it added, so a retry starts from the state you left. Before, the refused open kept them.
+- A refused `glowcap_driver_dial` leaves the advertised locators and selection as they were. Before, a dial refused for a transport no provider serves, or for allocation, kept the dial default it had added.
+- `glowcap_host_publish_durable` runs `free` once when it refuses the entropy length or the output capacity, as `glowcap_host_publish` does for its refusals. Before, those two refusals left `ctx` with the caller.
 - Closing a TCP or onion netlayer while the driver still had a dial in flight could crash the process when the driver later finished or canceled that dial. The shutdown now cancels the dial's task and leaves the attempt to the driver: finishing it returns the dial's own failure, or `ConnectionLost` (`GLOWCAP_ERR_IO`) when the shutdown cut it short.
 - `net.TcpLoop`, `net.OnionLoop`, `net.KeyedRelayLoop`, and a `net.completion.Loop` over any other backend refuse a `max_conns` above `maxInt(u32)` with `error.MaxConnsExceedsLinkWidth`.
 - Releasing a transport stack whose close submission the backend refused (out of memory on epoll or kqueue) still closes its other connections, then reports that cause as soon as only the refused one is left. Before, the release waited out its drain bound and reported `TimedOut`. On io_uring, whose operations still complete after such a close, the release succeeds.

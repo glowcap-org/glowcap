@@ -123,6 +123,8 @@ pub const GlowcapContext = shared.GlowcapContext;
 /// A byte-fed multi-session CapTP host: one identity, one routing/redeem
 /// authority, many sessions. Created with `glowcap_host_new`. Released with
 /// `glowcap_host_release`.
+pub const GlowcapHost = opaque {};
+
 /// The structs the wasm32 layout descriptor reports and the TypeScript
 /// `WASM_LAYOUT_STRUCTS` manifest names, in one canonical order.
 /// This table is the single authority both consumers read: the wasm
@@ -163,8 +165,6 @@ pub const wasm_layout_manifest = [_]WasmLayoutSpec{
     .{ .prefix = "FAILURE_REPORT", .T = shared.GlowcapFailureReport },
     .{ .prefix = "FAILURE_EVENT", .T = shared.GlowcapFailureEvent },
 };
-
-pub const GlowcapHost = opaque {};
 
 pub const GlowcapCloseOptions = shared.GlowcapCloseOptions;
 /// Current layout version for `GlowcapSessionLimitOptions`.
