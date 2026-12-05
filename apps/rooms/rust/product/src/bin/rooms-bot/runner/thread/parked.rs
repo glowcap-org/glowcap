@@ -152,8 +152,11 @@ impl Threads {
 	}
 
 	/// Let go of `live`, the process of `stem`: it closes on its own, and
-	/// the stem reads closing until it has. Every process the bot lets go of
-	/// without waiting for it comes here.
+	/// the stem reads closing until it has. A parked thread past the bound,
+	/// one a check-in sets aside, and a reopened process nothing kept
+	/// ([`Unkept`]) come here. A turn cancelled with its process, as the
+	/// bot's stop grace cancels one, drops its [`Live`] instead, which closes
+	/// the process as this does but leaves the stem unmarked.
 	fn let_go(&mut self, stem: String, conversation: ConversationId, live: Live) {
 		self.closing.push(Closing {
 			stem,
