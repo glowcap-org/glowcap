@@ -82,18 +82,23 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     const compile = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--no-run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam" });
     const standalone = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--no-run", "--manifest-path", "bindings/rust/Cargo.toml", "--no-default-features", "--features", "loam" });
     const lint = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "clippy", "--manifest-path", "bindings/rust/Cargo.toml", "--all-targets", "--features", "loam", "--", "-D", "warnings" });
-    const rust = commands.addRootedSystemCommand(b, .{ .deterministic = 15 }, &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam", "loam::" });
+    const rust = commands.addRootedSystemCommand(b, .child_bounded, &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam", "--tests", "loam::" });
+    cargo.addTestRunner(rust, .{ .deadline = 15, .quiet_success = true });
+    // Rustdoc compiles each documentation test when it runs it, so the doc
+    // tests run under the build budget after the timed executables.
+    const rust_docs = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam", "--doc", "loam::" });
+    rust_docs.step.dependOn(&rust.step);
     compile.step.dependOn(b.getInstallStep());
     lint.step.dependOn(b.getInstallStep());
     standalone.step.dependOn(b.getInstallStep());
     rust.step.dependOn(&compile.step);
     rust.step.dependOn(&lint.step);
     rust.step.dependOn(&standalone.step);
-    for ([_]*std.Build.Step.Run{ compile, standalone, lint, rust }) |command| {
+    for ([_]*std.Build.Step.Run{ compile, standalone, lint, rust, rust_docs }) |command| {
         commands.setLibDir(command, .host);
     }
     const rust_step = b.step("loam-rust-test", "Prove Loam create/share/edit/restart/reopen and ownership through Rust (needs cargo)");
-    rust_step.dependOn(&rust.step);
+    rust_step.dependOn(&rust_docs.step);
     rust_step.dependOn(&cargo.rustFmtCheck(b, "bindings/rust/Cargo.toml").step);
     gates.runtime_gate.add(rust_step);
     @import("loam_browser.zig").register(b, gates);

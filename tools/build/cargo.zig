@@ -117,12 +117,19 @@ pub fn linkRustSidecar(
 /// sibling of `check` like `iroh-sidecar-test` and `webrtc-sidecar-test`.
 /// `--locked` makes its committed lockfile authoritative.
 pub fn registerSidecarRuntime(b: *std.Build) void {
-    const test_run = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
-        "cargo", "test", "--locked", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml",
+    const test_run = commands.addRootedSystemCommand(b, .child_bounded, &.{
+        "cargo", "test", "--locked", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml", "--tests",
     });
+    addTestRunner(test_run, .{ .deadline = 30, .quiet_success = true });
+    // Rustdoc compiles each documentation test when it runs it, so the doc
+    // tests run under the build budget after the timed executables.
+    const doc_run = commands.addRootedSystemCommand(b, .build_tool, &.{
+        "cargo", "test", "--locked", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml", "--doc",
+    });
+    doc_run.step.dependOn(&test_run.step);
     const test_compile = commands.addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--locked", "--no-run", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml",
     });
     test_run.step.dependOn(&test_compile.step);
-    b.step("sidecar-runtime-test", "Run the Rust unit tests of the runtime plumbing both transport sidecars share: private-runtime calls from inside an ambient runtime and the task barrier (needs cargo)").dependOn(&test_run.step);
+    b.step("sidecar-runtime-test", "Run the Rust unit tests of the runtime plumbing both transport sidecars share: private-runtime calls from inside an ambient runtime and the task barrier (needs cargo)").dependOn(&doc_run.step);
 }
