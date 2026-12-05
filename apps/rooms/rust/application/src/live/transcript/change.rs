@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 pub enum Change {
 	Title(String),
 	/// Closing is the last change to the head. It drops every control, the
-	/// head's and each waiting request's, and a closed transcript takes only
-	/// trimming and forgetting.
+	/// head's and each waiting request's, and a closed transcript takes no
+	/// further change.
 	Progress(Progress),
 	/// The control that stops the work, or none.
 	Stop(Option<Control>),
@@ -87,8 +87,7 @@ impl Transcript {
 
 	/// Check `change` against everything but room, and say what room it needs.
 	fn need(&self, change: &Change) -> Result<Need, Refusal> {
-		let retention = matches!(change, Change::Trim { .. } | Change::Forget { .. });
-		if self.closed() && !retention {
+		if self.closed() {
 			return Err(Refusal::Closed);
 		}
 		let mut need = Need::default();

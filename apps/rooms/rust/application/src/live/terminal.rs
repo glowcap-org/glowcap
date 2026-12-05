@@ -197,7 +197,8 @@ pub enum Change {
 	/// The reference that types into the command and stops it, or nothing
 	/// when the command takes neither.
 	Control(Option<Control>),
-	/// The command ended. Its control goes with it.
+	/// The command ended. Its control goes with it, and an ended terminal
+	/// takes no further change.
 	End(Status),
 }
 
@@ -282,11 +283,11 @@ impl Terminal {
 		let withheld = self.output == Output::Withheld;
 		match change {
 			Change::Write(_) | Change::Trim(_) if withheld => Err(Refusal::Withheld),
+			_ if !running => Err(Refusal::Ended),
 			Change::Trim(count) => {
 				let fits = *count > 0 && *count as usize <= self.bytes().len();
 				if fits { Ok(()) } else { Err(Refusal::Trim) }
 			}
-			_ if !running => Err(Refusal::Ended),
 			Change::Write(bytes) => {
 				let fits = !bytes.is_empty() && bytes.len() <= MAX_WRITE_BYTES;
 				if fits { Ok(()) } else { Err(Refusal::Size) }

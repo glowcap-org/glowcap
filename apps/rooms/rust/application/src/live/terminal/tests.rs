@@ -38,13 +38,11 @@ fn a_terminal_keeps_what_the_command_wrote_and_how_it_ended() {
 		Change::Resize(Size::DEFAULT),
 		Change::Control(control(2)),
 		Change::End(Status::Lost),
+		Change::Trim(1),
 	] {
+		assert_eq!(tty.fit(&change), Err(Refusal::Ended));
 		assert_eq!(tty.clone().apply(change), Err(Refusal::Ended));
 	}
-	// A producer keeps its published final bytes. A stored copy can still
-	// replay a trim written under the previous retention rule.
-	assert_eq!(tty.fit(&Change::Trim(1)), Err(Refusal::Ended));
-	tty.apply(Change::Trim(1)).unwrap();
 }
 
 #[test]

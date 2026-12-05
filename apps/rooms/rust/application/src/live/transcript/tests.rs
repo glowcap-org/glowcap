@@ -505,7 +505,7 @@ fn a_transcript_at_its_count_forgets_its_oldest_settled_entry() {
 }
 
 #[test]
-fn a_closed_transcript_drops_its_controls_and_takes_only_retention() {
+fn a_closed_transcript_drops_its_controls_and_takes_no_change() {
 	let mut transcript = built([entry(0, "said", text("done")), entry(1, "said", text(""))]);
 	transcript
 		.apply(Change::Progress(Progress::Closed(Ending::Lost)))
@@ -520,12 +520,11 @@ fn a_closed_transcript_drops_its_controls_and_takes_only_retention() {
 			id: EntryId(0),
 			text: "x".into(),
 		},
+		Change::Trim { id: EntryId(1) },
+		Change::Forget { id: EntryId(0) },
 	] {
 		assert_eq!(transcript.apply(change), Err(Refusal::Closed));
 	}
-	transcript.apply(Change::Trim { id: EntryId(1) }).unwrap();
-	transcript.apply(Change::Forget { id: EntryId(0) }).unwrap();
-	assert_eq!(transcript.bytes(), 0);
 }
 
 #[test]
