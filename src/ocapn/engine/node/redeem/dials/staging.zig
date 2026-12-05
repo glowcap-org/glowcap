@@ -27,6 +27,8 @@ pub const Stage = union(enum) {
 const Preview = union(enum) {
     open: PeerHandle,
     pending: dials.PendingId,
+    /// The pending dial that serves this identity under another plan.
+    conflict: dials.PendingId,
     fresh,
 };
 
@@ -37,6 +39,9 @@ pub const PreparedStage = struct {
     state: union(enum) {
         open: struct { peer: PeerHandle, identity: []u8 },
         existing: dials.PendingId,
+        /// Commit refuses `ConflictingDialPlan` while this dial serves the
+        /// identity. Nothing is held.
+        conflict: dials.PendingId,
         fresh: plan.Owned,
         consumed,
     },
@@ -45,6 +50,7 @@ pub const PreparedStage = struct {
         return switch (self.state) {
             .open => |open| .{ .open = open.peer },
             .existing => |pending_id| .{ .pending = pending_id },
+            .conflict => |pending_id| .{ .conflict = pending_id },
             .fresh => .fresh,
             .consumed => unreachable,
         };
@@ -66,6 +72,7 @@ pub const PreparedStage = struct {
                 row.dialing.application_owned = true;
                 break :commit_existing .{ .pending = pending_id };
             },
+            .conflict => return error.ConflictingDialPlan,
             .fresh => |fresh| commit_fresh: {
                 if (existingFor(node, fresh.identity) != null) return error.ConflictingDialPlan;
                 const state = &node.redeems.dials;
@@ -87,7 +94,7 @@ pub const PreparedStage = struct {
         switch (self.state) {
             .open => |open| self.node.allocator.free(open.identity),
             .fresh => |*fresh| fresh.deinit(self.node.allocator),
-            .existing, .consumed => {},
+            .existing, .conflict, .consumed => {},
         }
         self.state = .consumed;
     }
@@ -106,10 +113,11 @@ fn prepareOpen(self: *Node, peer: PeerHandle, identity: []u8) PreparedStage {
 }
 
 /// Compare the caller's complete route plan and consume it on every outcome.
-fn preparePending(self: *Node, pending: dials.PendingId, staged: plan.Owned) !PreparedStage {
+/// A different plan names the pending dial it conflicts with.
+fn preparePending(self: *Node, pending: dials.PendingId, staged: plan.Owned) PreparedStage {
     defer staged.deinit(self.allocator);
     const entry = &self.redeems.dials.pending.getPtr(pending).?.dialing;
-    if (!model.route_bundle.samePaths(entry.plan, staged)) return error.ConflictingDialPlan;
+    if (!model.route_bundle.samePaths(entry.plan, staged)) return .{ .node = self, .state = .{ .conflict = pending } };
     return .{ .node = self, .state = .{ .existing = pending } };
 }
 
@@ -155,7 +163,7 @@ pub fn prepareExistingDialLocator(self: *Node, locator: model.PeerLocator) !?Pre
     };
     if (existing == .open) return prepareOpen(self, existing.open, identity);
     defer self.allocator.free(identity);
-    return try preparePending(self, existing.pending, try plan.fromLocator(self.allocator, locator));
+    return preparePending(self, existing.pending, try plan.fromLocator(self.allocator, locator));
 }
 
 /// Read the cached exporter or pending dial for this concrete locator.

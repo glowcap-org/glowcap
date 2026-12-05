@@ -146,6 +146,18 @@ pub fn pendingDialForOpen(self: *const Node, pending: PendingId, route_index: us
     return view;
 }
 
+/// Whether `pending` is still the dial that serves its identity. Success,
+/// cancellation, exhaustion, and retirement each drop the identity index
+/// entry, so this turns false at once even while losing routes settle.
+pub fn servesIdentity(self: *const Node, pending: PendingId) bool {
+    const state = &self.redeems.dials;
+    const row = state.pending.getPtr(pending) orelse return false;
+    return switch (row.*) {
+        .dialing => |*dialing| state.by_identity.get(dialing.plan.identity) == pending,
+        .retiring => false,
+    };
+}
+
 /// Commit delivery of one dial effect to an external executor.
 pub fn beginEffect(self: *Node, pending: PendingId, route_index: usize) bool {
     if (!effectBeginnable(self, pending, route_index)) return false;

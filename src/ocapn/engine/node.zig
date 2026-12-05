@@ -513,6 +513,7 @@ pub const Node = struct {
     pub const rollbackDialEffect = redeem_dials.rollbackEffect;
     pub const requestDialCancellations = redeem_dials.requestCancellations;
     pub const pendingDialCount = redeem_dials.count;
+    pub const dialServesIdentity = redeem_dials.servesIdentity;
     pub const pendingDialCancellationCapacity = redeem_dials.cancellationCapacity;
     pub const existingConcreteRoute = dial_staging.existingConcreteRoute;
     pub const recordDialOpening = dial_staging.recordDialOpening;

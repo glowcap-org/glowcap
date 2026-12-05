@@ -216,6 +216,7 @@ fn selectOrDial(self: *Host, sturdyref: model.SturdyRef, recipient: Recipient, a
                 },
                 .pending => |ticket| if (!session_directory.dialOwnsOpening(self, ticket, sturdyref.peer))
                     return error.HandshakeIncomplete,
+                .conflict => return error.ConflictingDialPlan,
                 .fresh => unreachable,
             }
             break :concrete existing;
@@ -229,6 +230,7 @@ fn selectOrDial(self: *Host, sturdyref: model.SturdyRef, recipient: Recipient, a
             const session = self.sessions.get(peer_handle) orelse return HostError.SessionCondemned;
             return (try withRecipient(self, session, sturdyref, .selected_exporter, recipient, admission)).vow_id;
         },
+        .conflict => return error.ConflictingDialPlan,
         .pending, .fresh => {
             // Park under a pre-minted id. The sturdyref stays complete:
             // route-bundle validation is part of the later peer check, while
