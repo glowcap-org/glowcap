@@ -119,3 +119,23 @@ test "generation rejects symlink product members" {
     try tmp.dir.symLink(io, "regular", "linked", .{});
     try std.testing.expectError(error.InvalidProductMember, generate(io, std.testing.allocator, tmp.dir));
 }
+
+test "digestFile matches known answers across one read and many" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "abc", .data = "abc" });
+    const abc = try manifest.digestFile(io, tmp.dir, "abc");
+    try std.testing.expectEqualStrings(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        &std.fmt.bytesToHex(abc, .lower),
+    );
+
+    const long = try std.testing.allocator.alloc(u8, 200_000);
+    defer std.testing.allocator.free(long);
+    @memset(long, 'a');
+    try tmp.dir.writeFile(io, .{ .sub_path = "long", .data = long });
+    var expected: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(long, &expected, .{});
+    try std.testing.expectEqual(expected, try manifest.digestFile(io, tmp.dir, "long"));
+}
