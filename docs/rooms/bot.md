@@ -327,11 +327,11 @@ A variable never raises a bot stored as `safe` to `full`. `serve` refuses `GLOWC
 
 ## Keeping it running
 
-A Rooms deployment under Docker Compose keeps each bot running as a named member. [Run named bots together](../../apps/rooms/web/deploy/members.md) shows how. On Linux with systemd, you can also run a bot as a service under your own login.
+A Rooms deployment under Docker Compose keeps each bot running as a named member. [Run named bots together](../../apps/rooms/web/deploy/members.md) shows how. On Linux with systemd and on macOS, you can also run a bot as a service under your own login.
 
 1. Complete [First run](#first-run) using the bot directory you intend to keep. Once the bot is serving, stop it with Ctrl-C.
-2. Run `glowcap apps rooms bot install --dir "$HOME/.rooms/helper-bot"`. The result names the service file and gives you the `start` and `stop` commands. Run `start` to start the service and enable it for future logins.
-3. Use `bot status` with the same directory to check the bot. If it cannot start, use the `inspect` command from the install result. Startup failures also appear in the bot directory’s `bot.log`.
+2. Run `glowcap apps rooms bot install --dir "$HOME/.rooms/helper-bot"`. The result names the service file and gives you the `start` and `stop` commands. On Linux, run `start` to start and enable the service. On macOS, run it from a graphical login to start now, or let the LaunchAgent load at the next graphical login.
+3. Use `bot status` with the same directory to check the bot. If it cannot start, use the `inspect` command from the install result and read `bot.log` in the bot directory.
 
 Install saves the current executable search path in the service. If this includes directories relative to your shell, use `--path` to give an absolute path list. Include the directories for the agent and any interpreter it uses. The agent must be signed in under your account. The service uses the saved Rooms bot settings regardless of `GLOWCAP_ROOMS_BOT_*` variables in its login environment. If the configuration or access needs your attention, the service stops until you fix the cause and start it again.
 
@@ -344,7 +344,9 @@ service. Run `bot serve` from the new release with the same directory and
 then install and start the service with the new release before removing the
 old one.
 
-If you want the service to run before you log in and stay running after logout, `loginctl enable-linger` enables this for your account. Keep the Rooms session available through its own supervisor or start it separately. Uninstalling one bot leaves the account setting in place for other services.
+On macOS, `stop` unloads the job for the current graphical login. Remove the service file to keep it from loading again at the next login. If `inspect` shows the job is still registered after a terminal failure, fix the cause and run `stop` before `start`.
+
+On Linux, if you want the service to run before you log in and stay running after logout, `loginctl enable-linger` enables this for your account. Keep the Rooms session available through its own supervisor or start it separately. Uninstalling one bot leaves the account setting in place for other services.
 
 Another supervisor can run `glowcap apps rooms bot serve --dir <bot directory>` once the first run has stored the settings and session link.
 

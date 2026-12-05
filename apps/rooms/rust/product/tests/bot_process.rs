@@ -81,7 +81,7 @@ mod feed_subagents;
 mod gating;
 #[path = "bot_process/home.rs"]
 mod home;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "bot_process/install.rs"]
 mod install;
 #[path = "bot_process/kills.rs"]

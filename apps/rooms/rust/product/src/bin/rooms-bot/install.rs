@@ -2,6 +2,7 @@
 //! the manager's start and stop commands. The bot's normal state stays with
 //! serve, which reads the same saved settings and session link on every start.
 mod files;
+mod launchd;
 mod ownership;
 mod systemd;
 
@@ -63,7 +64,7 @@ fn bot_directory(dir: &Path) -> Result<PathBuf, Error> {
 	}
 }
 
-fn service_name(dir: &Path) -> String {
+fn bot_name(dir: &Path) -> String {
 	let mut stem = String::new();
 	if let Some(name) = dir.file_name() {
 		for c in name.to_string_lossy().chars() {
@@ -81,22 +82,93 @@ fn service_name(dir: &Path) -> String {
 	let stem = if stem.is_empty() { "bot" } else { stem };
 	let fingerprint = Sha256::digest(dir.as_os_str().as_bytes());
 	let hash = rooms_application::fields::lower_hex(&fingerprint[..12]);
-	format!("glowcap-rooms-bot-{stem}-{hash}")
+	format!("{stem}-{hash}")
+}
+
+#[derive(Clone, Copy)]
+enum Manager {
+	Systemd,
+	Launchd,
+}
+
+impl Manager {
+	fn current() -> Result<Self, Error> {
+		match std::env::consts::OS {
+			"linux" => Ok(Self::Systemd),
+			"macos" => Ok(Self::Launchd),
+			_ => Err(Error::Usage(
+				"login service installation requires Linux with systemd or macOS".into(),
+			)),
+		}
+	}
+
+	fn directory(self) -> Result<PathBuf, Error> {
+		let home = std::env::var_os("HOME");
+		match self {
+			Self::Systemd => systemd::directory(home.as_deref(), std::env::var_os("XDG_CONFIG_HOME").as_deref()),
+			Self::Launchd => launchd::directory(home.as_deref()),
+		}
+	}
+
+	fn name(self, dir: &Path) -> (String, String) {
+		let name = bot_name(dir);
+		match self {
+			Self::Systemd => {
+				let id = format!("glowcap-rooms-bot-{name}.service");
+				(id.clone(), id)
+			}
+			Self::Launchd => {
+				let id = format!("org.glowcap.rooms-bot.{name}");
+				let file = format!("{id}.plist");
+				(id, file)
+			}
+		}
+	}
+
+	fn render(self, target: &Target, launcher: &str, path: &str) -> Result<String, Error> {
+		match self {
+			Self::Systemd => systemd::render(&target.id, launcher, &target.bot, path),
+			Self::Launchd => Ok(launchd::render(&target.id, launcher, &target.bot, path)),
+		}
+	}
+
+	fn owned(self, id: &str, bytes: &[u8]) -> bool {
+		match self {
+			Self::Systemd => systemd::owned(id, bytes),
+			Self::Launchd => launchd::owned(id, bytes),
+		}
+	}
+
+	fn controls(self, target: &Target) -> (String, String, String) {
+		match self {
+			Self::Systemd => (
+				systemd::start(&target.file),
+				systemd::stop(&target.id),
+				systemd::logs(&target.id),
+			),
+			Self::Launchd => (
+				launchd::start(&target.file),
+				launchd::stop(&target.id),
+				launchd::status(&target.id),
+			),
+		}
+	}
 }
 
 struct Target {
+	manager: Manager,
 	bot: String,
 	id: String,
 	file: String,
 }
 
 impl Target {
-	fn new(dir: &Path, service_dir: &Path) -> Result<Self, Error> {
+	fn new(manager: Manager, dir: &Path, service_dir: &Path) -> Result<Self, Error> {
 		let dir = bot_directory(dir)?;
 		let bot = text(&dir, "bot directory")?;
-		let id = format!("{}.service", service_name(&dir));
-		let file = text(&service_dir.join(&id), "service file")?;
-		Ok(Self { bot, id, file })
+		let (id, file) = manager.name(&dir);
+		let file = text(&service_dir.join(file), "service file")?;
+		Ok(Self { manager, bot, id, file })
 	}
 
 	fn file(&self) -> &Path {
@@ -115,16 +187,8 @@ fn service_path(requested: Option<&str>, inherited: &OsStr) -> Result<String, Er
 }
 
 pub(super) fn run(request: &Request) -> Result<Value, Error> {
-	if !cfg!(target_os = "linux") {
-		return Err(Error::Usage(
-			"login service installation requires Linux with systemd".into(),
-		));
-	}
-	let service_dir = systemd::directory(
-		std::env::var_os("HOME").as_deref(),
-		std::env::var_os("XDG_CONFIG_HOME").as_deref(),
-	)?;
-	let target = Target::new(&request.state, &service_dir)?;
+	let manager = Manager::current()?;
+	let target = Target::new(manager, &request.state, &manager.directory()?)?;
 	if request.verb == "uninstall" {
 		request.only(&[])?;
 		return uninstall(&target);
@@ -161,17 +225,16 @@ fn install(
 	let agent =
 		harness::lookup(&settings.harness, &settings.glowcap).map_err(|error| Error::Config(error.to_string()))?;
 	harness::present(&*agent, Some(OsStr::new(&path))).map_err(Error::Config)?;
-	let unit = systemd::render(&target.id, &launcher, &target.bot, &path)?;
-	let start = systemd::start(&target.file);
-	let stop = systemd::stop(&target.id);
+	let unit = target.manager.render(target, &launcher, &path)?;
+	let (start, stop, inspect) = target.manager.controls(target);
 	let mut result = json!({
 		"ok": true, "file": target.file, "service": target.id, "dir": target.bot,
-		"written": false, "start": start, "stop": stop, "inspect": systemd::logs(&target.id)
+		"written": false, "start": start, "stop": stop, "inspect": inspect
 	});
 	let directory = files::prepare(target.file(), unit.len())?;
 	match files::existing(target.file())? {
 		Some(existing) if existing == unit.as_bytes() => files::settle(&directory)?,
-		Some(existing) if systemd::owned(&target.id, &existing) => {
+		Some(existing) if target.manager.owned(&target.id, &existing) => {
 			return Err(Error::Usage(format!(
 				"the service settings changed. Run {stop}, then glowcap apps rooms bot uninstall --dir {} before installing again",
 				shell(&target.bot)
@@ -195,7 +258,9 @@ fn uninstall(target: &Target) -> Result<Value, Error> {
 	let Some(directory) = files::lock_existing(target.file())? else {
 		return Ok(result);
 	};
-	let removed = files::remove(&directory, target.file(), |bytes| systemd::owned(&target.id, bytes))?;
+	let removed = files::remove(&directory, target.file(), |bytes| {
+		target.manager.owned(&target.id, bytes)
+	})?;
 	result["removed"] = Value::Bool(removed);
 	Ok(result)
 }
