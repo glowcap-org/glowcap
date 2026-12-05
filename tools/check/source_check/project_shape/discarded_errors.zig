@@ -11,7 +11,7 @@ const appendViolation = violation_log.appendViolation;
 
 /// The first-party trees the check reads. `test` is whole because a test that
 /// discards a failed step passes without running the step it claims to check.
-const scanned_trees = [_][]const u8{ "src", "cli", "apps", "examples", "tools", "interop", "test", "bench", "conformance" };
+const scanned_trees = [_][]const u8{ "src", "cli", "apps", "examples", "tools", "interop", "test", "bench", "conformance", "bindings", "site" };
 
 /// The markers that open a justification comment.
 const markers = [_][]const u8{ "best-effort:", "tolerant:" };
@@ -555,4 +555,15 @@ test "discarded errors: the TypeScript forms fail with no marker and pass with o
     try expectFlagged("try { f(); } catch {}", .typescript, &.{1});
     try expectFlagged("p.catch(() => {}); // tolerant: the caller awaits the same promise.", .typescript, &.{});
     try expectFlagged("const s = `.catch(() => {})`;", .typescript, &.{});
+}
+
+test "discarded errors: the bindings and site trees are scanned, and their product TypeScript is held to the marker" {
+    for ([_][]const u8{ "bindings", "site" }) |wanted| {
+        for (scanned_trees) |tree| {
+            if (std.mem.eql(u8, tree, wanted)) break;
+        } else return error.TreeNotScanned;
+    }
+    try std.testing.expect(keepDiscardScanned("bindings/ts/runtime/session/state.ts"));
+    try std.testing.expect(keepDiscardScanned("site/scripts/capture.ts"));
+    try expectFlagged("this.#closed.catch(() => {});", .typescript, &.{1});
 }
