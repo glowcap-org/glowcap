@@ -446,6 +446,59 @@ fn refused_publication_attaches_panicking_actor_cell_drop() {
 }
 
 #[test]
+fn refused_publication_after_transfer_reports_panicking_actor_cell_drop() {
+	struct PanicOnDrop;
+	impl Drop for PanicOnDrop {
+		fn drop(&mut self) {
+			panic!("transferred actor cell destructor panic");
+		}
+	}
+
+	let host = Host::new_host();
+	let guard = PanicOnDrop;
+	let cell = host.shared.actor_cell(outcome_behavior(move |_verb, _args| {
+		let _keep_captured = &guard;
+		Ok(Argument::Void)
+	}));
+	let entropy = [0u8; Host::DURABLE_ENTROPY_BYTES - 1];
+	let mut swiss = [0u8; crate::abi_constants_gen::HOST_DURABLE_SWISS_LEN];
+	// SAFETY: `register_actor_cell` is called directly with `cell`, the fresh unregistered `ActorCell` that
+	// `actor_cell` just boxed, so nothing else holds it; the closure makes the one `glowcap_host_publish_durable` call
+	// on `host.shared.raw`, the live handle of the `Host` this test owns. `entropy` is one byte short, a refusal after
+	// the host took ctx, so the host runs `ctx_free` before returning and `register_actor_cell` reclaims nothing;
+	// `swiss` is a local buffer that outlives the call, and `trampoline` and `ctx_free` are the binding's callbacks for
+	// an `ActorCell`.
+	let error = unsafe {
+		register_actor_cell(
+			cell,
+			|| {
+				ffi::glowcap_host_publish_durable(
+					host.shared.raw.get(),
+					entropy.as_ptr(),
+					entropy.len(),
+					trampoline,
+					cell.cast(),
+					ctx_free,
+					swiss.as_mut_ptr(),
+					swiss.len(),
+				)
+			},
+			|code| code > 0,
+		)
+	}
+	.unwrap_err();
+
+	assert_eq!(error.code(), sys::ERR_INVALID_ARGUMENT);
+	// The host freed the cell, so its drop failure is the Host's, not the refusal's.
+	assert_eq!(error.secondary_error_count(), 0);
+	assert!(host.take_failures().unwrap().iter().any(|failure| {
+		failure.operation == "actor-cell.drop" && failure.primary_message == "transferred actor cell destructor panic"
+	}));
+	host.publish("still-live", || Box::new(|_verb, _args| Ok(Argument::Void)))
+		.unwrap();
+}
+
+#[test]
 fn close_waits_for_an_admitted_action_drain_before_ffi_release() {
 	let runtime = tokio::runtime::Builder::new_current_thread()
 		.enable_all()
