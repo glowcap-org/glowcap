@@ -46,7 +46,7 @@ pub const Waiter = struct {
     give: []u8,
 };
 
-fn demandedPartnerKeyForPath(self: *const Node, staged: plan.Owned, path_index: usize) ?crypto.PeerKey {
+pub fn demandedPartnerKeyForPath(self: *const Node, staged: plan.Owned, path_index: usize) ?crypto.PeerKey {
     if (staged.pathRequiresIdentity(path_index))
         return plan.demandedPartnerKey(staged);
     if (path_index != 0 or staged.source == .id) return null;

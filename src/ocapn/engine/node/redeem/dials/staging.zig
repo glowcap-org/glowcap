@@ -16,6 +16,7 @@ const attempts = @import("attempts.zig");
 const exporter_cache = @import("exporter_cache.zig");
 
 const Node = node_mod.Node;
+const PeerKey = @import("foundation").crypto.PeerKey;
 const PeerHandle = @import("../../../peer_handle.zig").PeerHandle;
 const id_route = session.id_route;
 
@@ -30,6 +31,16 @@ const Preview = union(enum) {
     /// The pending dial that serves this identity under another plan.
     conflict: dials.PendingId,
     fresh,
+};
+
+/// A route a fresh dial opens first, with the partner key it demands there:
+/// the pair a session open checks against live sessions to that partner.
+pub const OpeningRoute = struct {
+    locator: model.PeerLocator,
+    demand: ?PeerKey,
+
+    /// The most routes a fresh dial opens at once.
+    pub const limit = attempts.parallel_identity_limit;
 };
 
 /// A plan may outlive its preparation call. Keep its allocator and the
@@ -54,6 +65,21 @@ pub const PreparedStage = struct {
             .fresh => .fresh,
             .consumed => unreachable,
         };
+    }
+
+    /// The routes a fresh dial would open before any of them fails, written
+    /// into `out`. Every other state opens no route.
+    pub fn openingRoutes(self: *const PreparedStage, out: *[OpeningRoute.limit]OpeningRoute) []const OpeningRoute {
+        const fresh = switch (self.state) {
+            .fresh => |fresh| fresh,
+            .open, .existing, .conflict, .consumed => return out[0..0],
+        };
+        const batch = attempts.State.initial(fresh);
+        for (batch.slice(), 0..) |path_index, slot| out[slot] = .{
+            .locator = fresh.paths[path_index],
+            .demand = dials.demandedPartnerKeyForPath(self.node, fresh, path_index),
+        };
+        return out[0..batch.len];
     }
 
     pub fn commit(self: *PreparedStage) !Stage {

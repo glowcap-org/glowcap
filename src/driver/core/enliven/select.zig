@@ -230,8 +230,32 @@ fn decide(self: *Host, sturdyref: model.SturdyRef) !@FieldType(PreparedEnliven, 
             prepared.deinit();
             return .{ .blocked = .{ .dial = ticket } };
         },
-        .pending, .fresh => return .{ .stage = prepared },
+        .pending => return .{ .stage = prepared },
+        .fresh => {
+            errdefer prepared.deinit();
+            // A session open refuses a route beside a live session that
+            // already reaches its partner, a finishing one included.
+            if (try sessionRefusingFreshDial(self, &prepared)) |live| {
+                prepared.deinit();
+                return .{ .blocked = .on(live) };
+            }
+            return .{ .stage = prepared };
+        },
     }
+}
+
+/// The live session beside which a session open would refuse one of the
+/// routes this fresh dial opens first, or null when none would.
+fn sessionRefusingFreshDial(self: *Host, prepared: *const PreparedStage) HostError!?*HostSession {
+    var routes: [engine.Node.DialOpeningRoute.limit]engine.Node.DialOpeningRoute = undefined;
+    for (prepared.openingRoutes(&routes)) |route| {
+        const peer = route.locator;
+        session_directory.refuseDuplicateDialForDemand(self, peer.transport, peer.designator, route.demand) catch |err| switch (err) {
+            error.SessionPairExists => return session_directory.liveSessionForDial(self, peer.transport, peer.designator),
+            else => |e| return e,
+        };
+    }
+    return null;
 }
 
 /// Park under a pre-minted id. The sturdyref stays complete: route-bundle
