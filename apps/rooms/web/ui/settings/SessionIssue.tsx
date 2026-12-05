@@ -20,6 +20,7 @@ import { closeFinishes, pressRefused, shareGestures } from "../session/managed/a
 import type { PressRefusal } from "../session/managed/press_answer.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { Input } from "../Input.tsx";
+import { accessLabelFits } from "../../../lib/limits.ts";
 
 /** You keep the control issuance returns, so by default it can change the new
  * access as far as yours could, and issue nothing beneath it. */
@@ -345,7 +346,7 @@ export function SessionIssueModal(
 							size="large"
 							busy={busy}
 							disabled={busy || waiting || permissionRefusal(shown.permissions) !== "" ||
-								new TextEncoder().encode(shown.label).length > 120 || !Number.isInteger(shown.depth) ||
+								!accessLabelFits(shown.label) || !Number.isInteger(shown.depth) ||
 								shown.depth < 0}
 							aria-describedby={waiting ? WAITING : undefined}
 						>

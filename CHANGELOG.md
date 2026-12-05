@@ -143,6 +143,7 @@ Releases before 0.1.7 are in the
 - On a phone, focusing the Rooms composer and then switching conversations no longer sends the new conversation to its end over the place you had left it.
 - A Rooms direct conversation whose session cannot be read now says so in the operations page's diagnostics and waits longer between tries, up to a minute, instead of retrying every five seconds without a word.
 - A Rooms bot's thread and its waiting status name one member once when their name was spelled two ways, as in "Waiting for ann to answer" instead of "ann or Ann".
+- A Rooms access label is limited to 120 bytes everywhere you set it, as the session counts it. Renaming an access no longer takes a label of up to 120 UTF-16 units that the session then refuses, and the field no longer cuts off what you type.
 
 ## [0.1.9] - 2026-11-27
 

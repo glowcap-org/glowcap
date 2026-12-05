@@ -7,6 +7,7 @@ import { grantIdentity, type GrantView, usableGrants } from "../session/managed/
 import type { EditIntent } from "../session/managed/edit_state.ts";
 import { type DescribedControl, knownLabel, knownPermissions, OWN_CONTROL } from "../session/managed/held_control.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { accessLabelFits } from "../../../lib/limits.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -89,7 +90,6 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 							<Input
 								id={wiring.id}
 								value={label}
-								maxLength={120}
 								placeholder={control.id === OWN_CONTROL ? text.ownControl : text.labelPlaceholder}
 								disabled={locked || !editable}
 								onChange={(event) => setLabel(event.currentTarget.value)}
@@ -101,7 +101,7 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 						variant="quiet"
 						size="large"
 						busy={running === "label"}
-						disabled={locked || !editable || label === knownLabel(control)}
+						disabled={locked || !editable || label === knownLabel(control) || !accessLabelFits(label)}
 					>
 						{text.saveLabel}
 					</Button>

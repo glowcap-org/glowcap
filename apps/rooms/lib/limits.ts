@@ -516,6 +516,15 @@ export function utf8Fits(text: string, maxBytes: number): boolean {
 	return utf8ByteLengthUpTo(text, maxBytes) <= maxBytes;
 }
 
+/** The longest label an issued access carries, in UTF-8 bytes. */
+export const MAX_ACCESS_LABEL_BYTES = APPLICATION_DATA.MAX_ACCESS_LABEL_BYTES;
+
+/** Whether the session process will take `label` as an access label, which it
+ * counts in UTF-8 bytes as Rust's `access_label_fits` does. */
+export function accessLabelFits(label: string): boolean {
+	return utf8Fits(label, MAX_ACCESS_LABEL_BYTES);
+}
+
 /** How long the directory holds an introduction for the member's inbox. */
 export const INTRODUCTION_WAIT_MS = APPLICATION_DATA.INTRODUCTION_WAIT_MS;
 /** What a client allows one introduction: the directory's wait, then
