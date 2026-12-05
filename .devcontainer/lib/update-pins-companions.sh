@@ -51,8 +51,7 @@ glowcap_pins_companions() {
             ;;
         claude)
             printf '%s\t%s\t%s\n' \
-                apps/rooms/web/deploy/bot.Dockerfile.example "@anthropic-ai/claude-code@${old}" "@anthropic-ai/claude-code@${new}" \
-                apps/rooms/web/deploy/docker-compose.override.yml.example "@anthropic-ai/claude-code@${old}" "@anthropic-ai/claude-code@${new}"
+                apps/rooms/web/deploy/bot.Dockerfile.example "@anthropic-ai/claude-code@${old}" "@anthropic-ai/claude-code@${new}"
             ;;
         python)
             printf '%s\t%s\t%s\n' \

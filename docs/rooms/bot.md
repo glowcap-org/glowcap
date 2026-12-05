@@ -278,7 +278,7 @@ A variable never raises a bot stored as `safe` to `full`. `serve` refuses `GLOWC
 
 ## Keeping it running
 
-A Rooms deployment under Docker Compose keeps a bot running as one of its services. [Run a bot](../../apps/rooms/web/deploy/README.md#run-a-bot) shows how. Any other supervisor, such as a systemd unit, can run `glowcap apps rooms bot serve --dir <bot directory>` once a first `serve` has stored the settings and the link.
+A Rooms deployment under Docker Compose keeps each bot running as a named member. [Run named bots together](../../apps/rooms/web/deploy/members.md) shows how. Any other supervisor, such as a systemd unit, can run `glowcap apps rooms bot serve --dir <bot directory>` once a first `serve` has stored the settings and the link.
 
 ## Looking after it
 

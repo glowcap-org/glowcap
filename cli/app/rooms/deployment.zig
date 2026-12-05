@@ -206,6 +206,7 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     else
         "/dev/null";
     try environ.put("GLOWCAP_ROOMS_SESSION_ENV_FILE", session_env);
+    try environ.put("GLOWCAP_ROOMS_AGENT_IMAGE", members.agent_image);
     if (comptime verb == .bots) return members.perform(state, docker, parsed, verb.bots);
     if (comptime verb == .backup_plan) return @import("deployment/backup.zig").plan(state, docker, parsed);
     // Preflight includes the operator override before any stop or deletion.

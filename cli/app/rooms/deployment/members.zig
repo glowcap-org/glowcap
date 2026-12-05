@@ -6,7 +6,15 @@ const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
 const Parsed = @import("../../../cmd/types.zig").Parsed;
 const log = @import("../../../operability/log.zig");
+const operations = @import("operations.zig");
 const stdout = @import("../../../argv.zig").writeStdout;
+
+/// The image every member's agent runs unless the member's own override names
+/// another. `bots up` builds it from the deployment's `bot-image/Dockerfile`
+/// on the image `up` selected, so a member follows the deployment's version
+/// at its next start. Compose reads the name as `GLOWCAP_ROOMS_AGENT_IMAGE`.
+pub const agent_image = "glowcap-rooms-member-bot";
+const agent_context = "bot-image";
 
 pub const Verb = enum {
     init,
@@ -40,12 +48,43 @@ pub fn perform(state: Config, docker: Docker, parsed: *Parsed, verb: Verb) !void
     for (rooms) |room| if (room.len == 0) return error.EmptyRoomName;
     const locator = parsed.flagString("locator");
     if (locator) |url| if (url.len == 0) return error.EmptyLocator;
+    if (verb == .init or verb == .up) {
+        for (names) |nick| try checkSaved(state, nick);
+        try agentDockerfile(state);
+    }
+    if (verb == .up) try buildAgent(state, docker);
     for (names) |nick| {
         handle(state, docker, nick, verb, rooms, locator, if (verb == .session) parsed.positionals[1..] else &.{}) catch |err| {
             log.err(state.io, "bot {s}: {s} failed ({s}). Previously processed members keep their state", .{ nick, @tagName(verb), @errorName(err) });
             return err;
         };
     }
+}
+
+/// The operator's copy of the agents' Dockerfile, made once from the installed
+/// example and never rewritten, as the override is. Its build arguments choose
+/// the agent, so the operator edits them here.
+fn agentDockerfile(state: Config) !void {
+    const dockerfile = agent_context ++ "/Dockerfile";
+    if (try state.exists(dockerfile)) return;
+    const context = try state.dir.createDirPathOpen(state.io, agent_context, .{});
+    context.close(state.io);
+    state.write(dockerfile, try state.template("bot.Dockerfile.example"), false) catch |err| switch (err) {
+        // tolerant: a concurrent `bots init` made the same copy first.
+        error.PathAlreadyExists => {},
+        else => return err,
+    };
+}
+
+/// One build per `bots up`, before any member starts. Docker's layer cache
+/// makes an unchanged Dockerfile on an unchanged selection a few seconds.
+fn buildAgent(state: Config, docker: Docker) !void {
+    try operations.tagSelected(docker);
+    const context = try std.Io.Dir.path.join(state.gpa, &.{ state.path, agent_context });
+    docker.run(&.{ "build", "--tag", agent_image, context }, 1800) catch |err| {
+        log.err(state.io, "could not build the agents' image from {s}/Dockerfile. No member was started", .{context});
+        return err;
+    };
 }
 
 fn alphabetical(_: void, a: []const u8, b: []const u8) bool {
@@ -201,12 +240,28 @@ fn isHex(bytes: []const u8) bool {
     return true;
 }
 
-fn prepare(member: Config) !void {
-    const has_project = try member.exists("project-id");
-    if (!has_project and try member.exists("bot-link")) {
+/// A saved link belongs to the project that issued it, so a member holding a
+/// link without its project id is refused before any member or image is touched.
+fn checkProject(member: Config) !void {
+    if (!try member.exists("project-id") and try member.exists("bot-link")) {
         log.err(member.io, "restore the member's saved project-id before starting its session. The bot link belongs to the original project", .{});
         return error.BotProjectMissing;
     }
+}
+
+fn checkSaved(state: Config, nick: []const u8) !void {
+    const path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, "bots", nick });
+    const dir = std.Io.Dir.cwd().openDir(state.io, path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    defer dir.close(state.io);
+    try checkProject(.{ .io = state.io, .gpa = state.gpa, .dir = dir, .path = path, .templates = state.templates });
+}
+
+fn prepare(member: Config) !void {
+    try checkProject(member);
+    const has_project = try member.exists("project-id");
     const home = try member.dir.createDirPathOpen(member.io, "agent-home", .{ .permissions = .fromMode(0o700) });
     home.close(member.io);
     const instructions = try member.dir.createDirPathOpen(member.io, "instructions", .{ .permissions = .fromMode(0o700) });
@@ -274,7 +329,7 @@ fn provision(member: Config, compose: Compose, nick: []const u8, rooms: []const 
         }
     }
     if (!has_link) {
-        const link = compose.session(&.{ "access", "issue", "--dir=/session-state", "--label=bot", "--id=deployment-bot", "--rights=collaborator" }, 55) catch |err| {
+        const link = compose.session(&.{ "access", "issue", "--dir=/session-state", "--label=bot", "--id=deployment-bot", "--rights=collaborator", "--allow=readFile" }, 55) catch |err| {
             log.err(member.io, "inspect the saved grant with deployment bots session {s} -- access list. See Recover a missing member link in the deployment guide", .{nick});
             return err;
         };

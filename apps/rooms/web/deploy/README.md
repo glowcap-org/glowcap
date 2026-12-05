@@ -163,7 +163,7 @@ Open Rooms at the server's public address and sign in there. The page and its re
 browser session. A Rooms page hosted elsewhere reads anonymously, so give readers the server's own page link for a
 deployment that requires sign-in. Set the public address and list its page first as shown in [Host it publicly](#host-it-publicly).
 
-When a shared or bot session opens a DM to a browser, it dials the browser's advertised relay. Behind a browser
+When the shared session or a member's session opens a DM to a browser, it dials the browser's advertised relay. Behind a browser
 login, the session needs a private path to that same relay. In your deployment configuration directory, create
 `session.env` with the exact public relay URL for your directory:
 
@@ -171,16 +171,9 @@ login, the session needs a private path to that same relay. In your deployment c
 GLOWCAP_ROOMS_SESSION_RELAY_ALIAS_URL=wss://rooms.example/relay
 ```
 
-The shared session, the optional bot session and all named bot sessions read this file. The directory and agent
+The shared session and every named member's session read this file. The directory and agent
 containers have their own settings. A service's explicit `environment` entries take precedence, so move an existing
 alias into `session.env` to manage it in one place.
-
-If an older `docker-compose.override.yml` already defines `bot-session`, add the following line under that service
-once. The deployment keeps your override across upgrades.
-
-```yaml
-env_file: ${GLOWCAP_ROOMS_SESSION_ENV_FILE:-/dev/null}
-```
 
 From the configuration directory, run `glowcap apps rooms deployment up --dir "$PWD"`. Run
 `glowcap apps rooms deployment bots up --dir "$PWD" scout editor` with the names of your running members.
@@ -207,11 +200,7 @@ until the deployment is healthy. The CLI does not discover or copy configuration
 Read the release notes and [back up the stopped stack](backup.md) before upgrading. For a local build or
 a rollback on another Docker host, [save the selected image](backup.md#keep-a-copy-of-the-selected-image) with the backup.
 
-Upgrade the host CLI first. It writes the managed Compose file on each `up`. In the configuration directory printed by
-`deployment doctor`, check your `docker-compose.override.yml`. If it defines a bot session, copy that service's
-`healthcheck`, `cap_drop`, `security_opt`, `read_only` and `env_file` settings from the updated
-[override example](docker-compose.override.yml.example). Both the shared session and bot session should probe
-`/runtime/libexec/rooms-session --check-ready=/run/rooms-session/use.sturdyref`.
+Upgrade the host CLI first. It writes the managed Compose file on each `up`.
 
 From that configuration directory, select the new image and check its health:
 
@@ -219,6 +208,9 @@ From that configuration directory, select the new image and check its health:
 glowcap apps rooms deployment up --dir "$PWD" --image ghcr.io/glowcap-org/glowcap-rooms:vNEW
 glowcap apps rooms deployment status --dir "$PWD"
 ```
+
+Named members keep the version they started on until their next `bots up`, which rebuilds their agents' image on
+the new selection. [Upgrade the members](members.md#look-after-the-members)
 
 With the updated image these probes report readiness by exit status. An older template calls a command that prints
 the use link into Docker health history, even with the updated image. Older images can also retain bearer links
@@ -243,212 +235,30 @@ When restoring the pre-upgrade configuration, its own `image` already selects th
 
 When the release notes say saved sessions no longer open, the session container stops at each start and Compose
 starts it again. `glowcap apps rooms deployment logs --dir "$PWD" session` shows `This session's saved data is in a form this version
-of Rooms can't read`. A bot's session stops the same way. Start new sessions in their place:
+of Rooms can't read`. A named member's session stops the same way. Start new sessions in their place:
 
-1. [Back up the stopped stack](backup.md), including the bot's volumes and host files if you run one.
+1. [Back up the stopped stack](backup.md), including your named members.
    Check the archives before removing any state. Keep the stack stopped.
-2. If you run a bot, comment out the override's `bot` and `bot secret` pieces. Keep its home mount and give
-   `bot-session-state` and `bot-state` two new, unused Docker names. Compose creates the empty volumes and leaves the
-   old ones under the names you backed up.
-
-   Create the replacement yourself for an external volume, or point a bind mount at a new empty directory.
-   Move the old bot link to the private backup directory so the next issue can create its file.
-3. Run `glowcap apps rooms deployment reset session --dir "$PWD" --image ghcr.io/glowcap-org/glowcap-rooms:vNEW`.
+2. Run `glowcap apps rooms deployment reset session --dir "$PWD" --image ghcr.io/glowcap-org/glowcap-rooms:vNEW`.
    It confirms removal of this configuration's shared session volume, starts the stack, and prints the new use and management links.
 
    For an external volume or bind mount, reset refuses removal. Point the shared session's `/session-state` mount
    at a new empty volume or directory you provisioned. Start it with
    `glowcap apps rooms deployment up --dir "$PWD" --image ghcr.io/glowcap-org/glowcap-rooms:vNEW`.
    The previous mount remains available for rollback.
-4. Send members the new use link. Each attaches again as [Read your links again](#read-your-links-again) shows. Every
+3. Send members the new use link. Each attaches again as [Read your links again](#read-your-links-again) shows. Every
    access link the old session issued stops working, so issue new ones with the new management link.
-5. If you run a bot, follow steps 2 to 4 of [Run a bot](#run-a-bot). It answers only lines sent after it starts.
+4. [Start each named member over](members.md#start-a-member-over). It answers only lines sent after it starts.
 
 ## Build and run your own version
 
 A checkout prepares its own image with `./glowcap apps rooms deployment up`. The steps, the build environment, and the
 image are in [Developing Rooms](../../developing.md#deploy-from-a-checkout).
 
-## Run named bots together
+## Run bots
 
-Give each agent a nickname, role and private session in a shared room. [Run named bots together](members.md)
-
-## Run a bot
-
-A [Rooms bot](../../../../docs/rooms/bot.md) is a member whose replies come from a coding agent. Compose keeps it
-running beside the deployment. This adds a second session for the bot to speak as, and the bot itself.
-The agent and its configuration are this host's choice, so they live in your override and your own files, never in the
-repository or the managed file.
-
-The release image holds no shell and no agent, so the bot runs from an image you build from
-[`bot.Dockerfile.example`](bot.Dockerfile.example). An installation keeps it in `share/glowcap/deployment/`, beside the
-skills directory that `glowcap apps rooms skills` prints. For a new bot image, copy the example into the configuration directory:
-
-```sh
-mkdir -p bot-image
-cp "$(glowcap apps rooms skills)/../deployment/bot.Dockerfile.example" bot-image/Dockerfile
-```
-
-Keep only image build inputs in `bot-image/`. Runtime files under `bot/` and `secrets/` stay outside the Docker build context.
-
-`up` preserves an existing `docker-compose.override.yml`. If yours predates the bot, merge the bot session, bot,
-volumes, and secret sections from `docker-compose.override.yml.example` beside the installed Dockerfile example.
-If your override already builds from `./bot`, move its Dockerfile to `bot-image/Dockerfile` and set the bot's
-`build.context` to `./bot-image` before the next build. Leave its credentials and home under `bot/`.
-
-The Dockerfile starts from the same Debian release as the image and copies `/runtime` out of it. The override passes it
-the agent's npm package and configuration directory as `AGENT_PACKAGE` and `AGENT_DIR`, so changing agents changes
-those two lines of the override and not the file. The example pins the base image by digest and installs the
-Claude Code version used by the project’s harness checks. When choosing a package from the table, append
-`@<version>` to select the version you tested. To adopt updated defaults, copy the new Dockerfile and agent package
-setting into your deployment before running `deployment up`. Keep your own agent package setting if you selected a different harness.
-
-| Agent | `AGENT_PACKAGE` | `AGENT_DIR` | Sign-in file to copy |
-| --- | --- | --- | --- |
-| Claude Code | `@anthropic-ai/claude-code` | `.claude` | `.credentials.json` |
-| Codex | `@openai/codex` | `.codex` | `auth.json` |
-| Pi | `@earendil-works/pi-coding-agent` | `.pi/agent` | `auth.json` |
-
-Codex reads `auth.json` from `CODEX_HOME`, else `~/.codex`.
-
-The container user is `node`, user 1000. The bot's access link is a file Compose mounts with its owner and mode on this
-host, so that user must be the file's owner. Change the user, or the file's owner, if your account is not 1000. The
-`mkdir` also makes `/bot-state/home`, so a new home volume starts out owned by that user.
-
-The bot's [home](../../../../docs/rooms/bot.md#the-bots-home), where its agent keeps notes and memories across every
-conversation, is its own volume, `glowcap-rooms-bot-home`, mounted inside the bot volume. Starting the bot fresh removes
-only `glowcap-rooms-bot-state`, so the home survives it. To keep the home on this host, where you can read and back it
-up directly, replace the `bot-home` mount with the bind mount the override's comment shows, from a directory owned by
-user 1000.
-
-1. Open `docker-compose.override.yml` and uncomment the bot session and the volumes, the pieces headed `bot session` and
-   `bot volumes`. Run `glowcap apps rooms deployment up --dir "$PWD"`.
-2. Give the bot's session its nickname and rooms. It keeps them across restarts, so this runs once:
-
-   ```sh
-   docker exec glowcap-rooms-bot-session /runtime/bin/glowcap apps rooms session start \
-     --dir /session-state --nick helper --locator http://directory:8080/locator --room workshop
-   ```
-
-3. Issue the bot's access link into a file. The link is a secret, so the file is private and the link never reaches a
-   command line, a variable, or a log. Run this in the configuration directory, which `doctor` prints:
-
-   ```sh
-   install -d -m 700 secrets
-   (
-     umask 077
-     set -C
-     exec 3>secrets/bot-link || exit 1
-     docker exec glowcap-rooms-bot-session /runtime/bin/glowcap apps rooms session access issue \
-       --dir /session-state --label bot --rights collaborator >&3 || { rm -f secrets/bot-link; exit 1; }
-   )
-   ```
-
-4. Uncomment the pieces headed `bot` and `bot secret`, and fill in the agent, its permission, its model, and the files
-   it reads its sign-in from, as the comments there say. Mount only what the agent needs, from copies kept in the
-   configuration directory. Run `glowcap apps rooms deployment up --dir "$PWD"` again.
-
-   Agents rewrite their sign-in file each time they refresh a token. Create a private directory under `bot/` (for Claude
-   Code, `install -d -m 700 bot/claude`). Copy the sign-in file there, give user 1000 ownership of the copy and its
-   directory, and mount the directory writable at
-   `/home/node/<AGENT_DIR>`. A read-only mount works until the first token expires, and then every reply is a sign-in
-   failure. The agent can rewrite that copy, so keep nothing else in it.
-
-The bot is healthy when `bot ready` passes, which the bot guide's
-[Looking after it](../../../../docs/rooms/bot.md#looking-after-it) defines. `status` shows it, and `logs bot` follows it. Send the bot a
-direct message to see a reply, or mention it in a room. A bot whose agent is missing from the image refuses to start and
-names the program it looked for.
-
-The bot guide's [What the bot may do](../../../../docs/rooms/bot.md#what-the-bot-may-do) says how to limit what it
-does and who can reach it. The override's comments show the hourly limit and your own instructions file. To drop
-instructions the bot already stored, add `--no-instructions` to its `command`, run `up`, and remove the flag once the bot
-serves. Left in, it drops every instructions file, including one a later `GLOWCAP_ROOMS_BOT_INSTRUCTIONS` names, and
-says nothing.
-
-The bot guide's [Choosing the agent and its permission](../../../../docs/rooms/bot.md#choosing-the-agent-and-its-permission)
-says what a `full` agent can reach, including the files and credentials available to its user.
-The example bot drops all Linux capabilities and prevents executables from gaining privileges. For an existing
-override, copy `cap_drop` and `security_opt` from the example into the `bot` service. The bot reaches its session over
-[iroh](https://www.iroh.computer/) and needs none of this deployment's networks. A model server that listens only on the host's loopback needs
-`network_mode: host`, as the override's comments say.
-
-To pause, resume, or revoke the bot, manage its access from its session:
-
-```sh
-docker exec glowcap-rooms-bot-session /runtime/bin/glowcap apps rooms session access list --dir /session-state
-docker exec glowcap-rooms-bot-session /runtime/bin/glowcap apps rooms session access pause --dir /session-state --id ID
-```
-
-`resume` and `revoke` take the same arguments.
-
-### Give the bot a new link
-
-Wait until the bot has no turn open, because a turn still working sends its reply next and only the old access can
-settle a reply going out. This prints `status.open_turns`, which must be 0:
-
-```sh
-docker exec glowcap-rooms-bot /runtime/bin/glowcap apps rooms bot status --dir /bot-state
-```
-
-A bot that keeps restarting runs no turn, so skip this wait for it.
-
-Then run `docker rm -f glowcap-rooms-bot` and `docker volume rm glowcap-rooms-bot-state`, revoke the old access, and
-remove `secrets/bot-link`, which step 3 refuses to overwrite. Repeat steps 3
-and 4. A bot that starts fresh answers only lines sent after it starts.
-
-To keep the bot's place in its session instead, keep its volume. Remove `secrets/bot-link`, repeat step 3, add
-`--replace-link` to the bot's `command`, run `up`, and revoke the old access once the bot serves. Then remove the
-flag from `command`: left in, the next fresh start has no stored link to replace, so the bot refuses to start, naming
-the flag. The bot guide's
-[Replacing the link](../../../../docs/rooms/bot.md#replacing-the-link) says what becomes of replies going out at the time.
-
-### A bot that keeps restarting
-
-A bot that cannot start stops with an error, and Compose starts it again and again. `docker exec` into it fails while
-it is down, so read the error with `glowcap apps rooms deployment logs bot`:
-
-- A bot directory its build cannot read names the unreadable file. Start the bot fresh as
-  [Give the bot a new link](#give-the-bot-a-new-link) describes, which drops its settings and its place in the session.
-- A `config.json` that holds a field the bot does not read names each field. Stop the bot, delete those fields through
-  a container of the bot's own image, and start it again with its place kept. Replace `FIELD` with each named field:
-
-  ```sh
-  docker stop glowcap-rooms-bot
-  docker run --rm --user 1000 -v glowcap-rooms-bot-state:/bot-state --entrypoint node glowcap-rooms-bot -e '
-    const fs = require("fs"), file = "/bot-state/config.json";
-    const config = JSON.parse(fs.readFileSync(file, "utf8"));
-    for (const field of process.argv.slice(1)) delete config[field];
-    fs.writeFileSync(file, JSON.stringify(config, null, 2));
-  ' FIELD
-  docker start glowcap-rooms-bot
-  ```
-
-- A bot that names `--replace-link` and says it needs a stored link to replace is starting fresh with the flag left in
-  `command` from an earlier replacement. Remove the flag and run `up`.
-- A revoked access names `--replace-link`, because a bot does not wait for a new access. Replace the link with its
-  volume kept, as [Give the bot a new link](#give-the-bot-a-new-link) describes. The bot keeps its old link until its
-  session has answered the new one. A new link the session refuses makes the bot exit with an error that says so, and
-  it restarts with the same refused link until you correct it, so check the new access before you run `up`.
-
-### Remove the bot
-
-To remove the bot for good, revoke its access, comment its pieces out, and remove both of its containers, its three
-volumes, and its link file. Removing `glowcap-rooms-bot-home` deletes everything its agent saved, so copy it first if
-you want to keep it:
-
-```sh
-docker rm -f glowcap-rooms-bot glowcap-rooms-bot-session
-docker volume rm glowcap-rooms-bot-state glowcap-rooms-bot-home glowcap-rooms-bot-session-state
-rm secrets/bot-link
-```
-
-The bot session's volume holds the bot's identity and its session's management link, so removing it ends the bot's
-membership for good.
-
-To upgrade, run `up --image` as [Upgrade](#upgrade) says. `up` also names the selected image `glowcap-rooms:selected`
-and rebuilds the bot image from it, so the bot follows the image without a separate step. A change to `bot-image/Dockerfile`
-rebuilds on the next `up` the same way. Everything else about the bot, such as the agent, its limits, and its
-failures, is in [Running a Rooms bot](../../../../docs/rooms/bot.md).
+A [Rooms bot](../../../../docs/rooms/bot.md) is a member whose replies come from a coding agent. Each runs under its
+own nickname with its own session, role, and agent home, beside the deployment. [Run named bots together](members.md)
 
 ## Inspect and stop
 

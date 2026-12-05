@@ -1,5 +1,6 @@
 # One Compose project per nickname. The deployment CLI supplies its private
-# project directory and the immutable Rooms image selected on this host.
+# project directory, the immutable Rooms image selected on this host, and the
+# agents' image `bots up` builds from the deployment's bot-image/Dockerfile.
 services:
   member-session:
     labels: {org.glowcap.rooms.member: "true"}
@@ -32,7 +33,7 @@ services:
 
   bot:
     labels: {org.glowcap.rooms.member: "true"}
-    image: glowcap-rooms-member-bot
+    image: ${GLOWCAP_ROOMS_AGENT_IMAGE:?}
     pull_policy: never
     entrypoint: ["/runtime/bin/glowcap", "apps", "rooms", "bot", "serve"]
     command: ["--dir=/bot-state"]

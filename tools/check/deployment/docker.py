@@ -70,7 +70,10 @@ if a[:1] == ['compose'] and a[-3:] == ['config', '--format', 'json']:
     print(json.dumps(model))
 if a[:2] == ['volume', 'rm'] and os.environ.get('FAIL_VOLUME') == a[-1]:
     sys.exit(9)
-if a[:1] == ['build']:
+if a[:2] == ['build', '--tag']:
+    assert a[2] == 'glowcap-rooms-member-bot' and (pathlib.Path(a[-1]) / 'Dockerfile').is_file(), a
+    if os.environ.get('FAIL_AGENT_BUILD'): sys.exit(9)
+elif a[:1] == ['build']:
     if os.environ.get('FAIL_BUILD'):
         os.write(1, b'build failure on stdout\\n')
         os.write(2, b'build failure on stderr\\n')
