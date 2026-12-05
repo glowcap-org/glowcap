@@ -19,6 +19,7 @@ import type {
 	RoomsManagedWorkspace,
 } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
+import { LocalRefusal } from "../../lib/text/failure.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { fakeHandle } from "../support/managed_link.ts";
@@ -164,7 +165,11 @@ Deno.test("cold managed result adoption survives a lost acknowledgement and late
 				}),
 			},
 		);
-	await completeResult(session, recovered()).catch(() => {});
+	const lost = await completeResult(session, recovered()).then(() => null, (error: unknown) => error);
+	assert(
+		lost instanceof Error && lost.message.includes(managedSessionText.resultAcquisition),
+		`the lost acknowledgement was not answered as a result to recover: ${lost}`,
+	);
 	assert(adopted, "the first adoption committed before its acknowledgement was lost");
 	assertEquals(current.intent.conversations.length, 1);
 	current.intent.standing = "later change";
@@ -361,13 +366,16 @@ Deno.test("managed workspace selection rejects a different gesture while origina
 	});
 	const session = new ManagedRoomsSession(application, custody, custody, () => {});
 	const first = session.selectWorkspace("original");
-	let refused = false;
+	let refusal: unknown = null;
 	try {
 		await session.selectWorkspace("replacement");
-	} catch {
-		refused = true;
+	} catch (error) {
+		refusal = error;
 	}
-	assert(refused, "a replacement cannot borrow the first gesture's success");
+	assert(
+		LocalRefusal.is(refusal, "session-switch-in-progress"),
+		"a replacement cannot borrow the first gesture's success",
+	);
 	attaching.resolve(fakeHandle<RoomsManagedWorkspace>({ free() {} }));
 	await first;
 	assertEquals(preparations, 1);

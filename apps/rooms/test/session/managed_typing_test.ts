@@ -7,42 +7,56 @@ import { RoomsError } from "../../lib/error_codes.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, viewer } from "../support/managed_viewer.ts";
 import { initializeApplication } from "../support/application.ts";
-import { closed } from "../support/managed_link.ts";
+import { closed, FakeClock } from "../support/managed_link.ts";
+import { settle } from "../support/wait.ts";
 
 await initializeApplication();
 
-function sender(answers: Array<Error | null>) {
+function sender(answers: Array<Error | null>, clock?: FakeClock) {
 	const sent: boolean[] = [];
-	const session = viewer({
-		typingSender: () =>
-			Promise.resolve({
-				set: (on: boolean) => {
-					sent.push(on);
-					const refusal = answers.shift() ?? null;
-					return refusal == null ? Promise.resolve() : Promise.reject(refusal);
-				},
-				free() {},
-			}),
-	});
+	const session = viewer(
+		{
+			typingSender: () =>
+				Promise.resolve({
+					set: (on: boolean) => {
+						sent.push(on);
+						const refusal = answers.shift() ?? null;
+						return refusal == null ? Promise.resolve() : Promise.reject(refusal);
+					},
+					free() {},
+				}),
+		},
+		undefined,
+		undefined,
+		undefined,
+		clock,
+	);
 	return { session, sent };
 }
 
 Deno.test("a rate-limited typing flag is sent again after the stated delay", async () => {
+	const clock = new FakeClock();
 	const { session, sent } = sender([
 		new RoomsError("rate-limited", "retry-after-ms=5; scope=room-transient; owner=directory"),
-	]);
-	await session.typing.set("room", "seat", true);
+	], clock);
+	const start = session.typing.set("room", "seat", true);
+	await settle();
+	assertEquals([sent, clock.next], [[true], 5], "the flag waits out the stated delay");
+	clock.advance(5);
+	await start;
 	assertEquals(sent, [true, true]);
 	await session.typing.close();
 });
 
 Deno.test("a flag that changed during the delay sends only the latest level", async () => {
+	const clock = new FakeClock();
 	const { session, sent } = sender([
 		new RoomsError("rate-limited", "retry-after-ms=20; scope=room-transient; owner=directory"),
-	]);
+	], clock);
 	const first = session.typing.set("room", "seat", true);
-	await new Promise((resume) => setTimeout(resume, 1));
+	await settle();
 	void session.typing.set("room", "seat", false);
+	clock.advance(20);
 	await first;
 	assertEquals(sent, [true, false]);
 	await session.typing.close();
@@ -132,25 +146,31 @@ Deno.test("a line that leaves while the typing sender is opening holds that leve
 });
 
 Deno.test("a start the room asks to hear later while its line is out waits for the line", async () => {
+	const clock = new FakeClock();
 	const sent: boolean[] = [];
 	const answered = Promise.withResolvers<void>();
-	const session = viewer({
-		typingSender: () =>
-			Promise.resolve({
-				set: (on: boolean) => {
-					sent.push(on);
-					return sent.length === 1 ? answered.promise : Promise.resolve();
-				},
-				free() {},
-			}),
-	});
+	const session = viewer(
+		{
+			typingSender: () =>
+				Promise.resolve({
+					set: (on: boolean) => {
+						sent.push(on);
+						return sent.length === 1 ? answered.promise : Promise.resolve();
+					},
+					free() {},
+				}),
+		},
+		undefined,
+		undefined,
+		undefined,
+		clock,
+	);
 	const start = session.typing.set("room", "seat", true);
-	await new Promise((resume) => setTimeout(resume, 1));
+	await settle();
 	session.typing.lineLeft("room");
 	answered.reject(new RoomsError("rate-limited", "retry-after-ms=5; scope=room-transient; owner=directory"));
 	await start;
-	await new Promise((resume) => setTimeout(resume, 20));
-	assertEquals(sent, [true], "the delay passed with the line still out");
+	assertEquals([sent, clock.waiting], [[true], 0], "no delay waits on a start the line holds");
 	await session.typing.lineSettled("room", true);
 	assertEquals(sent, [true, true], "the member is still typing, and nobody heard the first start");
 	await session.typing.close();
@@ -166,41 +186,49 @@ Deno.test("a stop that arrives while the typing sender is opening replaces the s
 });
 
 Deno.test("a start waiting out the room's delay is not sent to a conversation that is gone", async () => {
+	const clock = new FakeClock();
 	const { session, sent } = sender([
 		new RoomsError("rate-limited", "retry-after-ms=200; scope=room-transient; owner=directory"),
-	]);
+	], clock);
 	const start = session.typing.set("room", "seat", true);
-	await new Promise((resume) => setTimeout(resume, 1));
+	await settle();
 	session.typing.forget("room");
+	clock.advance(200);
 	await start;
 	assertEquals(sent, [true]);
 	await session.typing.close();
 });
 
 Deno.test("nothing on its way reaches a conversation that is gone", async () => {
+	const clock = new FakeClock();
 	const sent: boolean[] = [];
 	const answered = Promise.withResolvers<void>();
-	const session = viewer({
-		typingSender: () =>
-			Promise.resolve({
-				set: (on: boolean) => {
-					sent.push(on);
-					return answered.promise;
-				},
-				free() {},
-			}),
-	});
+	const session = viewer(
+		{
+			typingSender: () =>
+				Promise.resolve({
+					set: (on: boolean) => {
+						sent.push(on);
+						return answered.promise;
+					},
+					free() {},
+				}),
+		},
+		undefined,
+		undefined,
+		undefined,
+		clock,
+	);
 	const unopened = session.typing.set("room", "seat", true);
 	session.typing.forget("room");
 	await unopened;
 	assertEquals(sent, [], "its sender was still opening");
 	const start = session.typing.set("room", "seat", true);
-	await new Promise((resume) => setTimeout(resume, 1));
+	await settle();
 	session.typing.forget("room");
 	answered.reject(new RoomsError("rate-limited", "retry-after-ms=5; scope=room-transient; owner=directory"));
 	await start;
-	await new Promise((resume) => setTimeout(resume, 20));
-	assertEquals(sent, [true], "the room asked to hear again a start nobody is owed");
+	assertEquals([sent, clock.waiting], [[true], 0], "the room asked to hear again a start nobody is owed");
 	await session.typing.close();
 });
 
@@ -229,7 +257,7 @@ Deno.test("a start still on its way when its draft leaves is ended by the line",
 			}),
 	});
 	const start = session.typing.set("room", "seat", true);
-	await new Promise((resume) => setTimeout(resume, 1));
+	await settle();
 	session.typing.lineLeft("room");
 	void session.typing.set("room", "seat", false);
 	void session.typing.lineSettled("room", true);
@@ -254,7 +282,7 @@ Deno.test("a start the room refuses while a line is out reports its refusal and 
 			}),
 	});
 	const start = session.typing.set("room", "seat", true);
-	await new Promise((resume) => setTimeout(resume, 1));
+	await settle();
 	session.typing.lineLeft("room");
 	void session.typing.set("room", "seat", false);
 	answered.reject(new RoomsError("no-such-room", "the room is gone"));
@@ -293,7 +321,7 @@ Deno.test("a stop owed to one conversation is sent before a start in another", a
 			}),
 	});
 	const start = session.typing.set("left", "seat", true);
-	await new Promise((resume) => setTimeout(resume, 1));
+	await settle();
 	void session.typing.set("left", "seat", false);
 	void session.typing.set("joined", "seat", true);
 	arrived.resolve();
@@ -312,13 +340,15 @@ Deno.test("a line leaving one conversation keeps the stop owed to another", asyn
 });
 
 Deno.test("a start the room asked to hear later is dropped once its draft left as a line", async () => {
+	const clock = new FakeClock();
 	const { session, sent } = sender([
 		new RoomsError("rate-limited", "retry-after-ms=20; scope=room-transient; owner=directory"),
-	]);
+	], clock);
 	const first = session.typing.set("room", "seat", true);
-	await new Promise((resume) => setTimeout(resume, 1));
+	await settle();
 	session.typing.lineLeft("room");
 	void session.typing.set("room", "seat", false);
+	clock.advance(20);
 	await first;
 	await session.typing.lineSettled("room", true);
 	assertEquals(sent, [true]);

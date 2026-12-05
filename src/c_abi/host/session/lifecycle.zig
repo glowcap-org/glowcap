@@ -117,7 +117,7 @@ pub fn glowcap_host_session_lifecycle_state(raw: ?*GlowcapHostSession, out_state
 /// The host retains its own dial default for the locator's
 /// transport first, never displacing an advertised locator the embedder
 /// explicitly selected, so a bare client host dials without publishing
-/// anything.
+/// anything. A refused open removes the route and selection that default added.
 /// The keyed `op:start-session` is signed under the host identity and encoded
 /// before this returns, so drain `take_outbound` (a FLUSH action is queued) and
 /// drive the handshake byte-fed. Host-wide aliases remain lazily discoverable
@@ -142,8 +142,7 @@ pub fn glowcap_host_session_open_dialed_locator(
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     };
     defer borrowed.deinit(inst.allocator);
-    inst.core.ensureAdvertisedLocator(borrowed.value.transport) catch |err| return errToCode(err);
-    const session = inst.core.openDialedLocator(borrowed.value) catch |err| return errToCode(err);
+    const session = inst.core.openDialedEnsuringLocator(borrowed.value) catch |err| return errToCode(err);
     slot.* = @ptrCast(session);
     return GLOWCAP_OK;
 }
@@ -178,6 +177,7 @@ pub fn glowcap_host_session_open_pending_dial(
 /// acceptable location the embedder already selected: an explicit
 /// `glowcap_host_set_advertised_locator` is deployment policy and wins, and
 /// the accept-derived locator becomes the selection only when there is none.
+/// A refused open removes the route and selection it added.
 /// The session signs the selected snapshot even when it names another
 /// transport. Sealed-channel entropy follows the dialed half's Host-owned
 /// derivation.
@@ -207,8 +207,7 @@ pub fn glowcap_host_session_open_accepted(
             return GLOWCAP_ERR_INVALID_ARGUMENT;
         },
     };
-    inst.core.ensureAcceptAdvertisedLocator(scheme, sd, la, transport_bytes) catch |err| return errToCode(err);
-    const session = inst.core.openAcceptedAdvertised(transport_bytes) catch |err| return errToCode(err);
+    const session = inst.core.openAcceptedEnsuringLocator(scheme, sd, la, transport_bytes) catch |err| return errToCode(err);
     slot.* = @ptrCast(session);
     return GLOWCAP_OK;
 }

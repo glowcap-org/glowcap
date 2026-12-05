@@ -82,7 +82,7 @@ export type LaterScheduler = (run: () => void, ms: number) => () => void;
 export const REACH_AGAIN_FIRST_MS = 1_000;
 export const REACH_AGAIN_MOST_MS = 30_000;
 
-function later(run: () => void, ms: number): () => void {
+export function later(run: () => void, ms: number): () => void {
 	const timer = setTimeout(run, ms);
 	return () => clearTimeout(timer);
 }

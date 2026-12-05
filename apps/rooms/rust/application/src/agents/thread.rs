@@ -62,6 +62,13 @@ const MAX_SENT_BYTES: usize = JSON_COST * MAX_TITLE_BYTES
 	+ MAX_TURNS * turn::MAX_JSON_BYTES
 	+ JSON_COST * WORD_BYTES
 	+ 6 * FRAME_BYTES;
+/// The most bytes one change takes. A change carries one of these parts,
+/// so none passes them together.
+const MAX_CHANGE_BYTES: usize = MAX_SETTINGS * SETTING_BYTES
+	+ MAX_COMMANDS * COMMAND_BYTES
+	+ turn::MAX_JSON_BYTES
+	+ JSON_COST * WORD_BYTES
+	+ FRAME_BYTES;
 
 /// Why a thread refuses a change or a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -497,6 +504,7 @@ impl Command {
 impl Live for Thread {
 	const KIND: &'static str = KIND;
 	const MAX_SENT_BYTES: usize = MAX_SENT_BYTES;
+	const MAX_CHANGE_BYTES: usize = MAX_CHANGE_BYTES;
 	type Change = Change;
 	type Refusal = Refusal;
 

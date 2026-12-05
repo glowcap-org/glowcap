@@ -546,9 +546,11 @@ comptime {
         _ = @import("c_abi/host/values_test.zig");
         _ = @import("c_abi/host/turn_test.zig");
         _ = @import("c_abi/host/local_delivery_test.zig");
+        _ = @import("c_abi/host/ctx_transfer_test.zig");
         _ = @import("c_abi/host/invocation_test.zig");
         _ = @import("c_abi/host/dial_plan_test.zig");
         _ = @import("c_abi/host/pending_dial_test.zig");
+        _ = @import("c_abi/host/open_rollback_test.zig");
         _ = @import("c_abi/host/handoff_test.zig");
         _ = @import("c_abi/host/stream_test.zig");
         _ = @import("c_abi/host/frame_admission_test.zig");
@@ -567,6 +569,7 @@ comptime {
         _ = @import("c_abi/onion_loopback/provider_test.zig");
         _ = @import("c_abi/onion_loopback/conversation_test.zig");
         _ = @import("c_abi/onion_loopback/refusal_test.zig");
+        _ = @import("c_abi/onion_loopback/closing_test.zig");
         _ = @import("c_abi/relay_provider_test.zig");
         _ = @import("c_abi/relay_provider/buffered_accept_test.zig");
         _ = @import("c_abi/relay_provider/readiness_test.zig");
@@ -577,6 +580,7 @@ comptime {
         if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
             _ = @import("c_abi/driver_loop/close_test.zig");
         _ = @import("c_abi/driver_loop/adopt_test.zig");
+        _ = @import("c_abi/driver_loop/dial_rollback_test.zig");
         _ = @import("c_abi/driver_loop/provider_test.zig");
         _ = @import("c_abi/driver_loop/provider_composition_test.zig");
         _ = @import("c_abi/driver_loop/provider_failure_test.zig");

@@ -33,7 +33,7 @@ pub fn register(
     // walkthrough; `many_sessions_one_loop` serves many sessions from one
     // Server thread.
     // `store` examples also import Loam's default disk engine, SQLite, and
-    // own a fresh store directory per run.
+    // take a temporary store directory that is new on every run.
     const zig_examples = [_]struct { name: []const u8, path: []const u8, store: bool = false, first: bool = false }{
         .{ .name = "glowcap-ex-01-connect-and-serve", .path = "examples/zig/01_connect_and_serve.zig", .first = true },
         .{ .name = "glowcap-ex-02-introduce-and-redeem", .path = "examples/zig/02_introduce_and_redeem.zig" },
@@ -53,7 +53,7 @@ pub fn register(
             exe.root_module.link_libc = true;
         }
         const run = execution.addArtifact(b, .{ .deterministic = 30 }, exe);
-        if (ex.store) _ = run.addOutputDirectoryArg2("store", .{});
+        if (ex.store) run.addDirectoryArg2(b.addTempFiles().getDirectory(), .{});
         examples_step.dependOn(&run.step);
         // The quick start reruns the same executable with its output shown, so
         // `examples` keeps its quiet, cached run.

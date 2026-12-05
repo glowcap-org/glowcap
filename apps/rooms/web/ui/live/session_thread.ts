@@ -8,6 +8,7 @@ import { parseTranscript, type Transcript } from "../../../lib/live/transcript.t
 import { useFollowedBy } from "../hooks.ts";
 import { copyOf, type DisplayStamp, type Followed, type Wanted } from "../session/managed/following.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
+import { sameName } from "../../../lib/limits.ts";
 import type { PageProjection } from "../store/projection.ts";
 
 const noHistorySubscription = () => () => {};
@@ -96,9 +97,8 @@ export function useThread(
 		if (!turnPending || previous == null) return false;
 		if (previous.link === link) return true;
 		if (chip == null) return false;
-		const poster = chip.poster.toLowerCase();
 		return chip.projection.api.getState().histories.get(chip.conversation)?.some((item) =>
-			item.kind === "chat" && !item.withdrawn && item.from.toLowerCase() === poster &&
+			item.kind === "chat" && !item.withdrawn && sameName(item.from, chip.poster) &&
 			item.links?.some(([kind, address]) => kind === TRANSCRIPT_KIND && address === previous.link)
 		) ?? false;
 	};

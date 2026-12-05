@@ -7,7 +7,7 @@ use rooms_application::{
 	live::{
 		Control, Controls, Depth, Detail, Held, Share,
 		followed::{Reading, Took},
-		hosting::{Call, MAX_CALL_BYTES, MAX_PROCESSES, MAX_SHARE_FOLLOWS, Refusal},
+		hosting::{Call, MAX_CALL_BYTES, MAX_CONNECTION_FOLLOWS, MAX_PROCESSES, MAX_SHARE_FOLLOWS, Refusal},
 		kind::Kind,
 		terminal::{self, Change, Size, Terminal},
 	},
@@ -138,6 +138,24 @@ pub(super) async fn until(mut met: impl FnMut() -> bool) {
 	while !met() {
 		environment::yield_turn().await;
 	}
+}
+/// What `asked` is answered within a bounded number of turns, as a request
+/// the session refuses in its own turn is while it applies nothing.
+pub(super) async fn answered<T>(asked: impl IntoFuture<Output = T>) -> T {
+	let mut asked = std::pin::pin!(asked.into_future());
+	let answer = within_turns(&mut asked).await;
+	answer.expect("a request waited for a session that applies nothing")
+}
+/// What `asked` is answered within as many turns as `answered` waits, or
+/// nothing while it still waits.
+pub(super) async fn within_turns<F: Future + Unpin>(asked: &mut F) -> Option<F::Output> {
+	for _ in 0..200 {
+		tokio::select! { biased;
+			answer = &mut *asked => return Some(answer),
+			() = environment::yield_turn() => {}
+		}
+	}
+	None
 }
 pub(super) async fn follow(reader: &Host, link: &Ref, depth: Depth, inbox: &Ref) -> Result<Argument> {
 	let (verb, args) = FromReader::Follow { depth, inbox }.write();
@@ -363,6 +381,36 @@ pub(super) async fn run() {
 					"a share that only watches is sent no control"
 				);
 
+				// A reader that never takes a send is let go once a request's
+				// bound passes, and told why.
+				let parked = Rc::new(RefCell::new(Vec::new()));
+				let told = Rc::new(RefCell::new(None::<String>));
+				let slow = {
+					let (host, parked, told) = (reader.clone(), parked.clone(), told.clone());
+					reader
+						.spawn(move |verb, args| {
+							if verb == Some(wire::ENDED) {
+								if let Some(Argument::String(line)) = args.first() {
+									*told.borrow_mut() = Some(line.clone());
+								}
+							} else if let Some(answer) = host.defer_turn_if_answer().unwrap() {
+								parked.borrow_mut().push(answer);
+							}
+							Ok(Argument::Void)
+						})
+						.unwrap()
+				};
+				follow(&reader, &kept_link, Depth::Brief, &slow).await.unwrap();
+				until(|| !parked.borrow().is_empty()).await;
+				platform.only.set(Some("live::job::Taken"));
+				platform.expired.set(true);
+				until(|| told.borrow().is_some()).await;
+				platform.expired.set(false);
+				platform.only.set(None);
+				let line = told.borrow().clone().unwrap();
+				assert!(line.contains(&Refusal::Slow.to_string()), "{line}");
+				drop((parked, slow));
+
 				// One share holds a bounded part of the follows a session
 				// admits, and the reader holds one of them.
 				let crowd = Host::from_seed([143; 32]).unwrap();
@@ -375,17 +423,21 @@ pub(super) async fn run() {
 					Ok(Argument::Void)
 				});
 				let many = many.unwrap();
-				for _ in 1..MAX_SHARE_FOLLOWS {
+				for _ in 0..MAX_CONNECTION_FOLLOWS {
 					follow(&crowd, &crowded, Depth::Brief, &many).await.unwrap();
 				}
+				// One connection holds a bounded part of a share.
 				let bounded = follow(&crowd, &crowded, Depth::Brief, &many).await.unwrap_err();
 				assert!(bounded.to_string().contains(&Refusal::Full.to_string()), "{bounded}");
-				// Another connection gains the share nothing, and another
-				// share of the object is followed on.
+				// Another connection follows the rest of the share, and no
+				// more, and another share of the object is followed on.
 				let throng = Host::from_seed([144; 32]).unwrap();
 				let (gathered, joined) = results::connect(&throng, &host, &locator, gate::Gate::default()).await;
 				let late_link = throng.enliven(&uri).await.unwrap();
 				let spare = throng.spawn(|_, _| Ok(Argument::Void)).unwrap();
+				for _ in 0..MAX_SHARE_FOLLOWS - 1 - MAX_CONNECTION_FOLLOWS {
+					follow(&throng, &late_link, Depth::Brief, &spare).await.unwrap();
+				}
 				let thronged = follow(&throng, &late_link, Depth::Brief, &spare).await.unwrap_err();
 				assert!(thronged.to_string().contains(&Refusal::Full.to_string()), "{thronged}");
 				let (_, aside) = lasting.share(kept, watched.clone(), None).await.unwrap();
@@ -395,7 +447,7 @@ pub(super) async fn run() {
 				follow(&reader, &aside, Depth::Brief, &sink).await.unwrap();
 				// The crowd takes every send, and is answered once more after
 				// them, before its connection ends.
-				until(|| took.get() == MAX_SHARE_FOLLOWS - 1).await;
+				until(|| took.get() == MAX_CONNECTION_FOLLOWS).await;
 				let apart = crowd.spawn(|_, _| Ok(Argument::Void)).unwrap();
 				let (leave, leaving) = FromReader::Unfollow { inbox: &apart }.write();
 				assert_eq!(
@@ -444,6 +496,14 @@ pub(super) async fn run() {
 					given_up.to_string().contains(&Refusal::Process.to_string()),
 					"{given_up}"
 				);
+				// Its desk is refused in its own turn and queues nothing, so it
+				// is answered while the session applies nothing.
+				platform.suspended.set(true);
+				for _ in 0..3 {
+					let refused = answered(host.send(&desk, attach, &inbox)).await.unwrap_err();
+					assert!(refused.to_string().contains(&Refusal::Process.to_string()), "{refused}");
+				}
+				platform.suspended.set(false);
 				let returned = Workspace::local(host.clone(), platform.clone(), first.clone());
 				let returned = returned.live_hosting(&unearned).await.unwrap();
 				returned.open(&opened, None).await.unwrap();

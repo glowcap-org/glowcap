@@ -32,13 +32,13 @@ Deno.test("the capability bundle controls and text edit one canonical draft", ()
 	assertEquals(incomplete.get("operator"), "");
 	assertEquals(opsBundleReady(incomplete), false);
 	const unfinished = new Map([["operator" as const, "value with spaces"]]);
-	let refused = false;
+	let said = "";
 	try {
 		formatOpsBundle(unfinished);
-	} catch {
-		refused = true;
+	} catch (error) {
+		said = error instanceof Error ? error.message : String(error);
 	}
-	assertEquals(refused, true);
+	assertEquals(said, "Enter the complete capability URI printed by the server.");
 	assertEquals(opsBundleReady(unfinished), false);
 });
 

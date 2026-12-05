@@ -499,3 +499,49 @@ pub fn openPair(
     try std.testing.expect(cd.glowcap_host_session_is_open(accepted) != 0);
     return pair;
 }
+
+/// The advertised `tcp` designator and the selected transport, copied out of
+/// the core Host, for tests that hold a call to leaving both as they were.
+pub const Advertised = struct {
+    tcp: Copy,
+    selected: Copy,
+
+    /// An owned copy, so a comparison never reads a row the call removed.
+    pub const Copy = struct {
+        bytes: [256]u8 = undefined,
+        len: ?usize = null,
+
+        pub fn of(value: ?[]const u8) !Copy {
+            var copy: Copy = .{};
+            const bytes = value orelse return copy;
+            if (bytes.len > copy.bytes.len) return error.NoSpaceLeft;
+            @memcpy(copy.bytes[0..bytes.len], bytes);
+            copy.len = bytes.len;
+            return copy;
+        }
+
+        pub fn slice(self: *const Copy) ?[]const u8 {
+            return self.bytes[0..(self.len orelse return null)];
+        }
+
+        fn expectEqual(expected: *const Copy, actual: *const Copy) !void {
+            try std.testing.expectEqual(expected.len == null, actual.len == null);
+            if (expected.slice()) |bytes| try std.testing.expectEqualStrings(bytes, actual.slice().?);
+        }
+    };
+
+    pub fn read(raw: ?*cd.GlowcapHost) !Advertised {
+        var borrow = try cd.embedding.borrowForAttachment(raw);
+        defer borrow.release();
+        const host = borrow.core();
+        return .{
+            .tcp = try .of(if (host.advertisedLocator("tcp")) |locator| locator.designator else null),
+            .selected = try .of(if (host.acceptableLocator()) |locator| locator.transport else null),
+        };
+    }
+
+    pub fn expectEqual(expected: *const Advertised, actual: *const Advertised) !void {
+        try expected.tcp.expectEqual(&actual.tcp);
+        try expected.selected.expectEqual(&actual.selected);
+    }
+};

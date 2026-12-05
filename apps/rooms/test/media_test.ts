@@ -11,6 +11,7 @@ import { blobType, fetchesOnArrival, fileSize, kindOf, pictureOf, presentedKind 
 import { attachmentRefusal, readAttachmentsExact } from "../lib/attachment.ts";
 import { AUTO_IMAGE_BYTES, MAX_ATTACHMENT_BYTES, MAX_MESSAGE_FILES } from "../lib/limits.ts";
 import { Ref } from "@glowcap/runtime";
+import { assertThrows } from "@std/assert";
 import { assertEquals } from "./assert.ts";
 
 Deno.test("a media type picks how the file is met", () => {
@@ -132,47 +133,28 @@ Deno.test("nothing is fetched on its own from a member the reader has silenced",
 	assertEquals(fetchesOnArrival({ mime: "image/png", size: 1024 }, true), false);
 });
 
-Deno.test("mutation attachment parsing refuses incomplete and over-cap suffixes", () => {
+Deno.test("mutation attachment parsing refuses incomplete, trailing and over-cap suffixes, and takes a whole one", () => {
 	const blob = Object.create(Ref.prototype) as Ref;
-	assertEquals(
-		(() => {
-			try {
-				readAttachmentsExact([
-					"operation",
-					0n,
-					"room",
-					"caption",
-					"file",
-					"notes.txt",
-					"text/plain",
-					1n,
-					blob,
-					0n,
-					0n,
-					"trailing",
-				]);
-				return false;
-			} catch {
-				return true;
-			}
-		})(),
-		true,
+	const head = ["operation", 0n];
+	const file = ["file", "notes.txt", "text/plain", 1n, blob, 0n, 0n];
+	assertEquals(readAttachmentsExact([...head, ...file]).map((attached) => attached.name), ["notes.txt"]);
+	assertThrows(
+		() => readAttachmentsExact([...head, ...file, "trailing"]),
+		Error,
+		"do not form complete file records",
 	);
-	assertEquals(
-		(() => {
-			try {
-				readAttachmentsExact([
-					"operation",
-					0n,
-					"room",
-					"caption",
-					...Array.from({ length: (MAX_MESSAGE_FILES + 1) * 7 }, () => "file"),
-				]);
-				return false;
-			} catch {
-				return true;
-			}
-		})(),
-		true,
+	assertThrows(
+		() => readAttachmentsExact([...head, ...file, "trailing", ...file.slice(1)]),
+		Error,
+		"malformed file record",
+	);
+	assertThrows(
+		() =>
+			readAttachmentsExact([
+				...head,
+				...Array.from({ length: (MAX_MESSAGE_FILES + 1) * 7 }, () => "file"),
+			]),
+		Error,
+		`at most ${MAX_MESSAGE_FILES} files`,
 	);
 });

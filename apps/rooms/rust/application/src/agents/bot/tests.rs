@@ -93,3 +93,10 @@ fn a_copy_keeps_its_bounds_whatever_its_host_sends() {
 	let total: laws::Tally = runs.sum();
 	assert!(total.accepted > 100 && total.refused > 100, "{total:?}");
 }
+
+#[test]
+fn the_widest_change_fits_its_bound() {
+	let widest = Change::Turn(turn(u32::MAX));
+	bot().apply(widest.clone()).unwrap();
+	laws::change_bound::<Bot>(&widest);
+}

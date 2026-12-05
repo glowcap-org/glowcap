@@ -29,23 +29,6 @@ pub enum Asked {
 	Schedule,
 }
 
-impl Asked {
-	/// The members whose lines asked the turn, each once and in the order
-	/// they first spoke.
-	pub fn askers(&self) -> Vec<&str> {
-		let Self::Lines { lines } = self else {
-			return Vec::new();
-		};
-		let mut askers: Vec<&str> = Vec::new();
-		for line in lines {
-			if !askers.iter().any(|seen| same_nick(seen, line.from())) {
-				askers.push(line.from());
-			}
-		}
-		askers
-	}
-}
-
 /// One turn a thread lists: the link to its transcript, where its ask came
 /// from, and the line the agent posted to link the turn when it posted one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -23,6 +23,8 @@ impl Live for Tape {
 	const KIND: &'static str = "tape";
 	/// A snapshot of a full tape with the longest numbers.
 	const MAX_SENT_BYTES: usize = 96;
+	/// A push of the longest number.
+	const MAX_CHANGE_BYTES: usize = 16;
 	type Change = Mark;
 	type Refusal = &'static str;
 

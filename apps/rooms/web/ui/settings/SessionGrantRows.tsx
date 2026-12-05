@@ -1,12 +1,18 @@
 // The rows of a held control's Manage card. Each reads what the card offers
 // and the edit's answer from `access_card.ts`, and presses through the card.
 import type { ReactNode } from "react";
-import { currentLabel, currentPermissions, managedAccessText as text } from "../../../lib/text/managed_access.ts";
+import {
+	accessLabelSaid,
+	currentLabel,
+	currentPermissions,
+	managedAccessText as text,
+} from "../../../lib/text/managed_access.ts";
 import type { CardOffers } from "../session/managed/access_card.ts";
 import { grantIdentity, type GrantView, usableGrants } from "../session/managed/access_powers.ts";
 import type { EditIntent } from "../session/managed/edit_state.ts";
 import { type DescribedControl, knownLabel, knownPermissions, OWN_CONTROL } from "../session/managed/held_control.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { accessLabelFits } from "../../../lib/limits.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -84,12 +90,11 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 						save();
 					}}
 				>
-					<Field id="sessionGrantLabel" label={text.label}>
+					<Field id="sessionGrantLabel" label={text.label} said={accessLabelSaid(label)}>
 						{(wiring) => (
 							<Input
 								id={wiring.id}
 								value={label}
-								maxLength={120}
 								placeholder={control.id === OWN_CONTROL ? text.ownControl : text.labelPlaceholder}
 								disabled={locked || !editable}
 								onChange={(event) => setLabel(event.currentTarget.value)}
@@ -101,7 +106,7 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 						variant="quiet"
 						size="large"
 						busy={running === "label"}
-						disabled={locked || !editable || label === knownLabel(control)}
+						disabled={locked || !editable || label === knownLabel(control) || !accessLabelFits(label)}
 					>
 						{text.saveLabel}
 					</Button>

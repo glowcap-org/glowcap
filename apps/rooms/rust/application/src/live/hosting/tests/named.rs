@@ -2,8 +2,8 @@
 //! replaces it, and a name a running process holds is refused to another.
 use super::*;
 
-/// Share `object` by `name`, and hand back the share and the link the new
-/// one was handed to release.
+/// Share `object` by `name`, and hand back the share and the link it took
+/// over.
 fn named(
 	table: &mut Table,
 	process: ProcessId,
@@ -11,19 +11,17 @@ fn named(
 	name: u8,
 	out: &mut Out,
 ) -> Result<(ShareId, Option<ShareId>), Refusal> {
-	let mut released = None;
+	let mut rebound = None;
 	let shared = table.share(
 		process,
 		object,
 		follow(&["operate"]).share,
 		Some(name),
-		|reach, old| {
-			released = old;
-			Ok::<_, ()>(reach.share)
-		},
+		|reach| Ok::<_, ()>(reach.share),
+		|_, old| rebound = Some(*old),
 		out,
 	)?;
-	Ok((shared.unwrap(), released))
+	Ok((shared.unwrap(), rebound))
 }
 
 #[test]
@@ -32,18 +30,18 @@ fn a_named_share_replaces_the_one_before_it_and_lets_its_readers_go() {
 	let process = attached(&mut table, 1);
 	let object = open(&mut table, process, None);
 	let mut out = Out::default();
-	let (first, released) = named(&mut table, process, object, 9, &mut out).unwrap();
-	assert_eq!(released, None);
+	let (first, rebound) = named(&mut table, process, object, 9, &mut out).unwrap();
+	assert_eq!(rebound, None);
 	following(&mut table, link(first, object), 30).unwrap();
-	let (second, released) = named(&mut table, process, object, 9, &mut out).unwrap();
-	assert_eq!(released, Some(first), "the new share is handed the old link to release");
+	let (second, rebound) = named(&mut table, process, object, 9, &mut out).unwrap();
+	assert_eq!(rebound, Some(first), "the new share takes over the old link");
 	assert_ne!(second, first);
 	assert_eq!(ended(&out), (&[(30, Refusal::Replaced)][..], &[][..], &[][..]));
 	assert_eq!(follows(&mut table, link(first, object), 31).err(), Some(Refusal::Share));
 	following(&mut table, link(second, object), 31).unwrap();
 	// Another name is another link.
-	let (other, released) = named(&mut table, process, object, 8, &mut Out::default()).unwrap();
-	assert_eq!((released, other == second), (None, false));
+	let (other, rebound) = named(&mut table, process, object, 8, &mut Out::default()).unwrap();
+	assert_eq!((rebound, other == second), (None, false));
 }
 
 #[test]
@@ -63,33 +61,39 @@ fn a_process_that_took_a_gone_ones_place_takes_its_named_share() {
 	let after = attached(&mut table, 1);
 	let again = open(&mut table, after, None);
 	let mut out = Out::default();
-	let (second, released) = named(&mut table, after, again, 9, &mut out).unwrap();
-	assert_eq!(released, Some(first));
+	let (second, rebound) = named(&mut table, after, again, 9, &mut out).unwrap();
+	assert_eq!(rebound, Some(first));
 	assert_eq!(ended(&out).0, &[(30, Refusal::Replaced)][..]);
 	following(&mut table, link(second, again), 31).unwrap();
 }
 
 #[test]
-fn a_named_share_that_could_not_be_linked_leaves_its_name_free() {
+fn a_named_share_takes_over_its_link_without_linking_again() {
 	let mut table = Hosting::new(KINDS.to_vec());
 	let process = attached(&mut table, 1);
 	let object = open(&mut table, process, None);
 	let (first, _) = named(&mut table, process, object, 9, &mut Out::default()).unwrap();
-	let failed = table.share(
+	following(&mut table, link(first, object), 30).unwrap();
+	let mut out = Out::default();
+	let mut rebound = None;
+	let replaced = table.share(
 		process,
 		object,
 		follow(&[]).share,
 		Some(9),
-		|_, old| Err(old),
-		&mut Out::default(),
+		|_| Err("no link"),
+		|reach, old| rebound = Some((reach.share, *old)),
+		&mut out,
 	);
+	let second = replaced.unwrap().unwrap();
 	assert_eq!(
-		failed,
-		Ok(Err(Some(first))),
-		"the old link was handed over before the new one failed"
+		rebound,
+		Some((second, first)),
+		"the old link now leads to the new share"
 	);
-	let (_, released) = named(&mut table, process, object, 9, &mut Out::default()).unwrap();
-	assert_eq!(released, None);
+	assert_eq!(ended(&out), (&[(30, Refusal::Replaced)][..], &[][..], &[][..]));
+	table.unshare(process, second, &mut out).unwrap();
+	assert_eq!(out.withdrawn, [first], "the one link goes with the share that holds it");
 }
 
 #[test]

@@ -7,6 +7,7 @@ export const managedSessionText = {
 	followParentChanged: "The parent view changed. Open this item again from that view.",
 	followUnreadable: "This page cannot read the live update its session sent.",
 	directRoute: "Direct message path",
+	directSession: "Direct message session",
 	workspaceHistory: "Session history",
 	workspaceConflict: "The session changed. Check what is selected, then do it again.",
 	acquisitionConflict: "The session changed before access was saved. Check what is selected, then try again.",

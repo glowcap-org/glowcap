@@ -74,13 +74,13 @@ fn a_share_forgets_the_references_for_numbers_it_no_longer_shows() {
 		assert_eq!(deliver(&mut table, &send), at + 2);
 		assert_eq!(table.references[&object].len(), 1);
 		assert_eq!(
-			table.call(former, word("stop"), Vec::new(), 3),
+			table.call(former, word("stop"), Vec::new(), 3, 0),
 			Err((Refusal::Object, 3))
 		);
 	}
 	let current = number(&table, share, object);
 	assert_ne!(former, current);
-	assert!(table.call(current, word("stop"), Vec::new(), 4).is_ok());
+	assert!(table.call(current, word("stop"), Vec::new(), 4, 0).is_ok());
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn a_share_reaches_what_was_opened_under_its_object_and_nothing_beside_it() {
 	let lower = linked(&table, share, child);
 	// Its kind says a number names another object, so it is no control,
 	// with nothing opened under it or with something.
-	let call = |table: &mut Table, reach| table.call(reach, word("stop"), Vec::new(), 2);
+	let call = |table: &mut Table, reach| table.call(reach, word("stop"), Vec::new(), 2, 0);
 	assert_eq!(call(&mut table, lower), Err((Refusal::Object, 2)));
 	assert_eq!(call(&mut table, under), Err((Refusal::Object, 2)));
 	let lowest = following(&mut table, lower, 1).unwrap();
@@ -167,7 +167,7 @@ fn a_number_names_a_control_or_a_child_in_each_revision() {
 	following(&mut table, link(steering, parent), 1).unwrap();
 	let issued = table.reference_at(steering, parent, Held(2));
 	assert_eq!(following(&mut table, issued, 1), Err(Refusal::Object));
-	assert!(table.call(issued, word("stop"), Vec::new(), 3).is_ok());
+	assert!(table.call(issued, word("stop"), Vec::new(), 3, 0).is_ok());
 }
 
 #[test]
@@ -187,14 +187,14 @@ fn a_control_is_called_only_through_a_share_a_send_showed_it_through() {
 	assert_eq!(stop(&mut table, operating, object, 3), Err(Refusal::Object));
 	let unissued = table.reference_at(operating, object, Held(100));
 	assert_eq!(
-		table.call(unissued, word("stop"), Vec::new(), 4),
+		table.call(unissued, word("stop"), Vec::new(), 4, 0),
 		Err((Refusal::Object, 4))
 	);
 	for (at, send) in &out.sends {
 		table.deliver(*at, send, Some, &mut Out::default());
 	}
 	let fresh = table.reference_at(operating, object, Held(100));
-	assert!(table.call(fresh, word("stop"), Vec::new(), 4).is_ok());
+	assert!(table.call(fresh, word("stop"), Vec::new(), 4, 0).is_ok());
 	// The old number named again, as a control this share does not show.
 	apply(&mut table, process, object, 0, &Change::Control(control("steer", 4)));
 	assert_eq!(stop(&mut table, operating, object, 5), Err(Refusal::Object));

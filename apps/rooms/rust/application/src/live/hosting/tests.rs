@@ -69,7 +69,8 @@ fn share_of(table: &mut Table, process: ProcessId, object: ObjectId, words: &[&s
 		object,
 		follow(words).share,
 		None,
-		|reach, _| Ok::<_, ()>(reach.share),
+		|reach| Ok::<_, ()>(reach.share),
+		|_, _| {},
 		&mut Out::default(),
 	);
 	linked.map(Result::unwrap)
@@ -90,7 +91,7 @@ fn linked(table: &Table, share: ShareId, object: ObjectId) -> Reach {
 /// and the first send, not yet delivered.
 fn follows(table: &mut Table, reach: Reach, inbox: u32) -> Result<(FollowerId, ObjectId, Outgoing), Refusal> {
 	let mut out = Out::default();
-	let (id, kind) = table.follow(reach, Depth::Whole, || inbox, &mut out)?;
+	let (id, kind) = table.follow(reach, Depth::Whole, |_| false, || inbox, &mut out)?;
 	let (object, first) = out.sends.pop().unwrap();
 	assert_eq!(table.kind(object), Some(kind));
 	assert!(out.is_empty());
@@ -134,7 +135,7 @@ fn end(table: &mut Table, process: ProcessId, object: ObjectId, now: u64) -> Out
 }
 /// Call the terminal's control with the outcome going to `answer`.
 fn stop(table: &mut Table, share: ShareId, object: ObjectId, answer: u32) -> Result<CallId, Refusal> {
-	let called = table.call(number(table, share, object), word("stop"), Vec::new(), answer);
+	let called = table.call(number(table, share, object), word("stop"), Vec::new(), answer, 0);
 	called.map_err(|(why, back)| {
 		assert_eq!(back, answer);
 		why
@@ -281,7 +282,7 @@ fn a_call_waits_for_its_process_to_take_it_and_settle_it() {
 	following(&mut table, link(share, object), 1).unwrap();
 	let body = b"\"ls\\n\"".to_vec();
 	let first = table
-		.call(number(&table, share, object), word("write"), body.clone(), 1)
+		.call(number(&table, share, object), word("write"), body.clone(), 1, 0)
 		.unwrap();
 	let second = stop(&mut table, share, object, 2).unwrap();
 	let taken = Call {
@@ -305,7 +306,7 @@ fn a_call_waits_for_its_process_to_take_it_and_settle_it() {
 	assert_eq!(table.calls(process, 8).unwrap(), []);
 
 	let long = vec![b' '; MAX_CALL_BYTES + 1];
-	let refused = table.call(number(&table, share, object), word("write"), long, 3);
+	let refused = table.call(number(&table, share, object), word("write"), long, 3, 0);
 	assert_eq!(refused, Err((Refusal::Size, 3)));
 	for _ in 0..MAX_CALLS {
 		stop(&mut table, share, object, 4).unwrap();

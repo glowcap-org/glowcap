@@ -26,7 +26,7 @@ import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { Input } from "../Input.tsx";
 import { chooseServer, chosenServer, serverBase } from "../server_choice.ts";
-import { probeServer, type ServerProbe } from "../server_probe.ts";
+import { probeOutcome, type Tested, testShown } from "../server_probe.ts";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { pageBase, servedByRooms } from "../page_base.ts";
@@ -49,7 +49,7 @@ export function ServerChoice(
 	const [typed, setTyped] = useState(saved ?? "");
 	const [why, setWhy] = useState("");
 	const [served] = useState(servedByRooms);
-	const [probe, setProbe] = useState<{ base: string; said: ServerProbe } | null>(null);
+	const [tested, setTested] = useState<Tested | null>(null);
 	const [testing, setTesting] = useState(false);
 	const read = serverBase(typed);
 	const changed = "base" in read ? read.base !== saved : true;
@@ -61,12 +61,14 @@ export function ServerChoice(
 			return;
 		}
 		setTesting(true);
-		const said = await probeServer(testBase);
-		setProbe({ base: testBase, said });
+		setWhy("");
+		const outcome = await probeOutcome(testBase);
+		setTested({ base: testBase, outcome });
 		setTesting(false);
 	};
 	// A result belongs to the address it tested, so typing past it clears it.
-	const result = probe != null && probe.base === testBase ? probe.said : null;
+	const shown = testShown(tested, testBase);
+	const result = shown.said;
 	// Only a server that answered is kept.
 	// Choosing none, on a page with no server of its own, has nothing to ask.
 	const proven = testBase == null || result?.kind === "answers";
@@ -102,7 +104,7 @@ export function ServerChoice(
 					id="serverAddress"
 					label={serverAddressName}
 					hint={settingsServerHint(served)}
-					said={why}
+					said={why !== "" ? why : shown.why}
 				>
 					{(wiring) => (
 						<Input
