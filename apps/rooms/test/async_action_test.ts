@@ -8,6 +8,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../web/ui/Button.tsx";
 import { Switch } from "../web/ui/Switch.tsx";
+import { RoomAccessControl } from "../web/ui/cards/RoomAccess.tsx";
+import { openRoomPolicy } from "../web/ui/room_policy.ts";
 import { pressState } from "./support/markup.ts";
 
 function action(work: (signal: AbortSignal) => Promise<unknown>) {
@@ -187,15 +189,21 @@ Deno.test("a busy control refuses its press and keeps it from submitting", () =>
 	assertEquals([busy.disabled, busy["aria-disabled"]], [false, true]);
 	busy.onClick(event);
 	assertEquals([pressed, prevented], [0, 1], "a busy press does nothing, not even its default");
-	const refused = busyPress(true, true, onClick);
-	assertEquals([refused.disabled, refused["aria-disabled"]], [true, undefined], "refused is not busy");
+	const grouped = busyPress(true, true, onClick);
+	assertEquals(
+		[grouped.disabled, grouped["aria-disabled"]],
+		[false, true],
+		"a busy control is in flight, whatever its group's flag says",
+	);
+	const barred = busyPress(false, true, onClick);
+	assertEquals([barred.disabled, barred["aria-disabled"]], [true, undefined], "barred is not busy");
 	const resting = busyPress(false, false, onClick);
 	assertEquals(resting["aria-disabled"], undefined);
 	resting.onClick(event);
 	assertEquals([pressed, prevented], [1, 1], "a resting press reaches the caller with its default");
 });
 
-Deno.test("a busy button or switch keeps the keyboard, and a disabled one does not", () => {
+Deno.test("a busy button or switch keeps the keyboard even when disabled, and an idle disabled one does not", () => {
 	const drawn = (control: "button" | "switch", busy: boolean, disabled: boolean) =>
 		renderToStaticMarkup(
 			control === "button"
@@ -210,9 +218,26 @@ Deno.test("a busy button or switch keeps the keyboard, and a disabled one does n
 		);
 		assertEquals(
 			pressState(drawn(control, true, true), "pressed"),
+			"busy",
+			`a busy ${control} given its group's flag is still in flight`,
+		);
+		assertEquals(
+			pressState(drawn(control, false, true), "pressed"),
 			"disabled",
-			`a disabled ${control} stays disabled`,
+			`an idle disabled ${control} stays disabled`,
 		);
 		assertEquals(pressState(drawn(control, false, false), "pressed"), "offered", `a ${control} at rest is offered`);
 	}
+});
+
+Deno.test("a room's access change keeps the keyboard while it runs, though its card's work holds the rest", () => {
+	// The shape the room capabilities card hands it: `disabled` is the card's
+	// in-flight flag, which counts this change's own work too.
+	const drawn = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			createElement(RoomAccessControl, { policy: openRoomPolicy(), busy, disabled, onChange: () => {} }),
+		);
+	assertEquals(pressState(drawn(true, true), "convcardRoomPolicy"), "busy", "the pressed change stays in reach");
+	assertEquals(pressState(drawn(false, true), "convcardRoomPolicy"), "disabled", "another act's work bars it");
+	assertEquals(pressState(drawn(false, false), "convcardRoomPolicy"), "offered");
 });

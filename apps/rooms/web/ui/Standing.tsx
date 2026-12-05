@@ -12,7 +12,7 @@
 // facts and only one of them survives you stepping out.
 
 import { useAsyncAction } from "./async_action.ts";
-import { ControlProgress, useProgress } from "./presentation.ts";
+import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 import { Said } from "./Said.tsx";
 import { type ReactNode, useState } from "react";
 import { MAX_AWAY, PLAIN_AWAY } from "./limits.ts";
@@ -34,7 +34,21 @@ function standingSaid(standing: string): string {
 }
 
 export function StandingMenu(
-	{ own, effective, follows, about, onSay, actions = [], disabled = false, up, id, face, faceClass, label }: {
+	{
+		own,
+		effective,
+		follows,
+		about,
+		onSay,
+		actions = [],
+		disabled = false,
+		pending = false,
+		up,
+		id,
+		face,
+		faceClass,
+		label,
+	}: {
 		/** This level's own word, or null while it follows the next one out. */
 		own: string | null;
 		/** What is in force here, once the levels have been read. */
@@ -52,6 +66,9 @@ export function StandingMenu(
 		actions?: readonly { label: string; disabled?: boolean; onPick(): void }[];
 		/** Draw the standing as a fact without offering mutation. */
 		disabled?: boolean;
+		/** A change to this standing is still in flight where it is kept, so
+		 * the trigger is busy as it is while its own press runs. */
+		pending?: boolean;
 		/** Whether the menu opens upward, for a control near the foot of the
 		 * page. */
 		up?: boolean;
@@ -72,7 +89,8 @@ export function StandingMenu(
 	const action = useAsyncAction(async (_signal, next: string | null) => {
 		await onSay(next);
 	});
-	const progress = useProgress(action.busy);
+	const busy = action.busy || pending;
+	const progress = useProgress(busy);
 	const away = effective !== "";
 	const said = standingSaid(effective);
 	const pick = (next: string | null) => {
@@ -88,12 +106,9 @@ export function StandingMenu(
 				className={face !== undefined ? faceClass : away ? "standing-said away" : "standing-said"}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				disabled={disabled || action.busy}
+				{...busyPress(busy, disabled, () => setOpen((was) => !was))}
 				data-busy={progress || undefined}
 				aria-label={label ?? standingLabel(about, said.toLowerCase())}
-				onClick={() => {
-					if (!disabled) setOpen((was) => !was);
-				}}
 			>
 				{face ?? (
 					<>
@@ -104,7 +119,7 @@ export function StandingMenu(
 			</button>
 			<ControlProgress active={progress} label={label ?? standingLabel(about, said.toLowerCase())} />
 			{action.why !== "" && <Said kind="failure">{action.why}</Said>}
-			{open && !disabled && !action.busy && (
+			{open && !disabled && !busy && (
 				<MenuLayer holder={holder} layer={layer} className={face !== undefined ? "at-foot" : undefined}>
 					<MenuList className={up ? "line-menu standing-menu above" : "line-menu standing-menu"}>
 						{follows !== undefined && (

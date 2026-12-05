@@ -16,7 +16,8 @@ type SwitchProps = Omit<ComponentPropsWithRef<"button">, "aria-checked" | "role"
 	/** The press's verb is in flight: the switch keeps the keyboard and
 	 * refuses the press until the answer lands (`busyPress`), and the thumb
 	 * pulses once progress shows. Separate from `disabled`, which says the
-	 * press is not on offer at all. */
+	 * press is not on offer at all and applies only while the switch is not
+	 * busy. */
 	busy?: boolean;
 };
 

@@ -4,7 +4,7 @@
 import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
 import { joinRefusalKeys } from "../admission_feedback.ts";
 import { Said } from "../Said.tsx";
-import { PRESENTATION, useProgress } from "../presentation.ts";
+import { busyPress, PRESENTATION, useProgress } from "../presentation.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { type Invitation, membersHere, type RoomConv } from "../conversation.ts";
 import { roomJoiningOn } from "../store/rooms.ts";
@@ -303,10 +303,7 @@ export function InviteRow(
 					? rowTakingInvitation(invite.from, invite.label, onDir)
 					: rowTakeInvitation(invite.from, invite.label, onDir)}
 				data-busy={progress || undefined}
-				disabled={taking || !canInteract}
-				onClick={() => {
-					void take.run();
-				}}
+				{...busyPress(taking, !canInteract, () => void take.run())}
 			>
 				<span className="hash" aria-hidden="true">
 					<Icon name="lock" size={13} />

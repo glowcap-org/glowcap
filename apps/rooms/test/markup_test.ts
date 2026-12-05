@@ -17,6 +17,7 @@ Deno.test("a valueless attribute and an empty one both read as present", () => {
 	assertEquals([drawn.get("disabled"), drawn.get("readonly"), drawn.get("value")], ["", "", ""]);
 	assertEquals(pressState(`<button id="go" disabled="">Go</button>`, "go"), "disabled");
 	assertEquals(pressState(`<button id="go" disabled>Go</button>`, "go"), "disabled");
+	assertEquals(tagAttributes(`<input readOnly="">`).has("readonly"), true, "a name reads as HTML reads it");
 });
 
 Deno.test("attribute order does not change what is read", () => {

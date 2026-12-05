@@ -191,7 +191,7 @@ Deno.test("a room's join pressed in the composer stays there, busy, until the jo
 	assertEquals(pressState(waiting, "roomReconnect"), "busy", `the press waits for its join: ${waiting}`);
 	assert(waiting.includes(composerJoining), waiting);
 	assertEquals(
-		pressState(press(true, true), "roomReconnect"),
+		pressState(press(false, true), "roomReconnect"),
 		"disabled",
 		"a directory away leaves nothing to press",
 	);

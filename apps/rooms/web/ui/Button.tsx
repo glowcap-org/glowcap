@@ -56,10 +56,11 @@ export type ButtonProps = ComponentPropsWithRef<"button"> & {
 	/** Span the whole line: a card's own commitment, or the act under a field
 	 * on a phone. Placement, so the caller says it. */
 	block?: boolean;
-	/** The action is in flight. The button keeps the keyboard and refuses the
-	 * press (`busyPress`), and once its progress shows it reads as waiting
-	 * rather than barred. `aria-busy` means a subtree being rewritten, so it
-	 * is not used here. */
+	/** The action is in flight, whatever `disabled` says. The button keeps the
+	 * keyboard and refuses the press (`busyPress`), and once its progress shows
+	 * it reads as waiting rather than barred. `disabled` bars it only while it
+	 * is not busy. `aria-busy` means a subtree being rewritten, so it is not
+	 * used here. */
 	busy?: boolean;
 	busyLabel?: React.ReactNode;
 	busyDelay?: number;

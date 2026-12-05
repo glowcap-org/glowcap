@@ -13,7 +13,8 @@ function openingTag(html: string, marker: string): string {
 
 /** The attributes of an opening tag, read one at a time. A quoted value is
  * skipped whole, so a word inside it is never read as an attribute. A
- * valueless attribute reads as "". */
+ * valueless attribute reads as "", and a name reads in lower case, as HTML
+ * reads it (React writes `readOnly`). */
 export function tagAttributes(tag: string): Map<string, string> {
 	const read = new Map<string, string>();
 	const name = /[^\s"'<>/=]+/y;
@@ -46,7 +47,7 @@ export function tagAttributes(tag: string): Map<string, string> {
 				at += value.length;
 			}
 		}
-		read.set(named[0], value);
+		read.set(named[0].toLowerCase(), value);
 	}
 }
 

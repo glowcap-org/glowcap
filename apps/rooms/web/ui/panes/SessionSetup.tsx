@@ -259,7 +259,8 @@ export function SessionSetup(
 										id={wiring.id}
 										value={capability}
 										{...addressField}
-										disabled={busy != null}
+										readOnly={busy === "attach"}
+										disabled={busy != null && busy !== "attach"}
 										aria-describedby={wiring.describedBy}
 										aria-invalid={wiring.invalid}
 										onChange={(event) => {

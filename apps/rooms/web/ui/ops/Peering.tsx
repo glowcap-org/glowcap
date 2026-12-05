@@ -156,7 +156,7 @@ export function PeeringPane(
 										type="text"
 										enterKeyHint="go"
 										value={name}
-										disabled={publishing}
+										readOnly={publishing}
 										onChange={(event) => setNamed(event.target.value)}
 										{...identifierField}
 										placeholder={peeringAsPlaceholder}

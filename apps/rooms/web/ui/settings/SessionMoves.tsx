@@ -293,7 +293,7 @@ function AttachModal(
 							id={wiring.id}
 							{...addressField}
 							value={link}
-							disabled={busy}
+							readOnly={busy}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							onChange={(event) => {

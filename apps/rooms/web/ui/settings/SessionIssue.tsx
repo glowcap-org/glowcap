@@ -199,7 +199,8 @@ export function SessionIssueModal(
 											<Input
 												id={wiring.id}
 												value={shown.label}
-												disabled={locked}
+												readOnly={busy}
+												disabled={locked && !busy}
 												placeholder={text.labelPlaceholder}
 												onChange={(event) => setLabel(event.currentTarget.value)}
 											/>

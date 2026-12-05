@@ -173,12 +173,13 @@ function SettingsDialog(
 	const served = roomLoc == null ? null : session.directoryId(roomLoc);
 	const servedHome = served !== null && served !== homeDirectory && dirs.has(served) ? served : null;
 	const [homeError, setHomeError] = useState("");
-	const [homeBusy, setHomeBusy] = useState(false);
-	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0]) => {
-		setHomeBusy(true);
+	// Which press is choosing home: the select, or the server's own directory.
+	const [homeBusy, setHomeBusy] = useState<"select" | "served" | null>(null);
+	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: "select" | "served") => {
+		setHomeBusy(from);
 		void session.chooseHomeDirectory(id).then((why) => {
 			setHomeError(why);
-			setHomeBusy(false);
+			setHomeBusy(null);
 		});
 	};
 	const [dmBusy, setDmBusy] = useState(false);
@@ -330,10 +331,15 @@ function SettingsDialog(
 														aria-describedby={wiring.describedBy}
 														aria-invalid={wiring.invalid}
 														value={homeDirectory ?? ""}
-														disabled={homeBusy || dirs.size === 0}
+														// A home being chosen keeps the keyboard and
+														// refuses another choice until it lands.
+														aria-disabled={homeBusy === "select" || undefined}
+														disabled={homeBusy === "served" ||
+															(homeBusy == null && dirs.size === 0)}
 														onChange={(event) => {
+															if (homeBusy != null) return;
 															const chosen = event.target.value;
-															chooseHome(chosen === "" ? null : dirId(chosen));
+															chooseHome(chosen === "" ? null : dirId(chosen), "select");
 														}}
 													>
 														<option value="">{settingsHomeNone}</option>
@@ -362,7 +368,7 @@ function SettingsDialog(
 														variant={homeAway || homeDirectory === null
 															? "primary"
 															: "quiet"}
-														onClick={() => chooseHome(servedHome)}
+														onClick={() => chooseHome(servedHome, "served")}
 													/>
 												)}
 												{dir !== null && (

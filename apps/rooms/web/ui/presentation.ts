@@ -91,19 +91,19 @@ export function useProgress(pending: boolean, delay: number = PRESENTATION.busy,
 	return pending && run.visible(identity, delay);
 }
 
-/** The press props of a control whose own work is `busy`. A busy control
- * stays where the keyboard is and refuses the press: it says so with
- * `aria-disabled`, and its click is dropped with its default, so a busy submit
- * does not submit. Only the caller's `disabled` takes the control out of
- * reach, and the browser then fires no click at all. */
+/** The press props of a control whose own work is `busy`. A busy control is
+ * in flight whatever else is true, so it is never DOM-disabled: it stays where
+ * the keyboard is, says it refuses the press with `aria-disabled`, and drops
+ * the click with its default, so a busy submit does not submit. A caller may
+ * pass a group's in-flight flag as `disabled` to every control of the group,
+ * the pressed one included. The caller's `disabled` takes a control out of
+ * reach only while it is not busy, and the browser then fires no click. */
 export function busyPress<E extends { preventDefault(): void }>(
 	busy: boolean,
 	disabled: boolean | undefined,
 	onClick: ((event: E) => void) | undefined,
 ): { disabled: boolean | undefined; "aria-disabled"?: true; onClick: (event: E) => void } {
-	if (busy && disabled !== true) {
-		return { disabled, "aria-disabled": true, onClick: (event) => event.preventDefault() };
-	}
+	if (busy) return { disabled: false, "aria-disabled": true, onClick: (event) => event.preventDefault() };
 	return { disabled, onClick: (event) => onClick?.(event) };
 }
 

@@ -97,10 +97,14 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	const refused = answer.why !== "";
 	const pressed = heldChoice(held, entry.id, reference, refused);
 	const busy = answer.busy || decline?.busy === true || pressed != null;
+	// The answer's call runs for a pressed choice or for what was written, and
+	// a held choice names which one it was.
+	const writing = answer.busy && pressed == null;
 	const declining = decline != null && (
 		<Button
 			variant="link"
 			className="live-act"
+			busy={decline.busy}
 			disabled={busy}
 			onClick={() => void decline.run("")}
 		>
@@ -126,7 +130,7 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 					{!request.free_text && declining}
 				</Choices>
 			)}
-			{request.free_text && <Written answer={answer} busy={busy} />}
+			{request.free_text && <Written answer={answer} sending={writing} busy={busy} />}
 			{(request.free_text || request.choices.length === 0) && <div className="live-request-acts">{declining}
 			</div>}
 			<ControlRefused press={answer.why === "" ? decline : answer} />
@@ -201,8 +205,12 @@ function Prompt({ request, entry, id }: { request: TranscriptRequest; entry: Tra
 	);
 }
 
-/** The field a free-text request is answered in. */
-function Written({ answer, busy }: { answer: ControlPress; busy: boolean }) {
+/** The field a free-text request is answered in. While what was written is
+ * `sending`, the field keeps the keyboard and holds its text, because Enter in
+ * it is the submit. Another act of the request, `busy`, takes it out of reach. */
+export function Written(
+	{ answer, sending, busy }: { answer: Pick<ControlPress, "run">; sending: boolean; busy: boolean },
+) {
 	const [text, setText] = useState("");
 	const send = (event: FormEvent) => {
 		event.preventDefault();
@@ -213,10 +221,11 @@ function Written({ answer, busy }: { answer: ControlPress; busy: boolean }) {
 			<Input
 				aria-label={liveAnswerField}
 				value={text}
-				disabled={busy}
+				readOnly={sending}
+				disabled={busy && !sending}
 				onChange={(event) => setText(event.target.value)}
 			/>
-			<Button variant="quiet" type="submit" busy={answer.busy} disabled={busy || text.trim() === ""}>
+			<Button variant="quiet" type="submit" busy={sending} disabled={busy || text.trim() === ""}>
 				{liveAnswerSend}
 			</Button>
 		</form>

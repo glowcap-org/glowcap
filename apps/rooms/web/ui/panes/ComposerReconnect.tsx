@@ -106,8 +106,9 @@ export function useComposerReconnect(
 	return (
 		<JoinPress
 			// The request is taken before the room's membership changes, so a
-			// join pressed here stays busy until the room joins.
-			busy={recovering || startedHere || joiningNow}
+			// join pressed here stays busy until the room joins. Waiting on a
+			// directory that is away is not in flight, so that press is disabled.
+			busy={!directoryAway && (recovering || startedHere || joiningNow)}
 			disabled={directoryAway}
 			field={field}
 			onPress={recover}

@@ -53,7 +53,7 @@
 	border-color: var(--accent);
 	box-shadow: var(--ring);
 }
-.card-plane .field:disabled {
+.card-plane .field:is(:disabled, [aria-disabled="true"]) {
 	opacity: .55;
 	cursor: not-allowed;
 }

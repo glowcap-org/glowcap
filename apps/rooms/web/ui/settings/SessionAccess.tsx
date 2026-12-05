@@ -323,7 +323,7 @@ function HoldControlModal({ open, onClose }: { open: boolean; onClose(): void })
 							id={wiring.id}
 							{...addressField}
 							value={uri}
-							disabled={busy}
+							readOnly={busy}
 							placeholder={sturdyrefPlaceholder}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}

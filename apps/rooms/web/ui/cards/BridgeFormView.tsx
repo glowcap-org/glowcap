@@ -40,11 +40,14 @@ function prefixed(prefix: string | undefined, input: ReactNode): ReactNode {
 }
 
 function LeafField(
-	{ idPrefix, field, value, off, bare = false, onChange }: {
+	{ idPrefix, field, value, off, held, bare = false, onChange }: {
 		idPrefix: string;
 		field: BridgeTextField | BridgeSecretField;
 		value: string;
 		off: boolean;
+		/** The form's submit is in flight: the field keeps the keyboard and
+		 * holds its text, because Enter in it is the submit. */
+		held: boolean;
 		/** Draw only the control, its label carried by the row it sits in. For a
 		 * one-line form (a lease's channel beside its Join) a stacked label would
 		 * be a second line the row exists to avoid. */
@@ -62,6 +65,7 @@ function LeafField(
 			type={secret ? "password" : "text"}
 			value={value}
 			placeholder={field.placeholder}
+			readOnly={held}
 			disabled={off}
 			{...identifierField}
 			aria-label={bare ? field.label : undefined}
@@ -191,6 +195,8 @@ export function BridgeFormView(
 	};
 
 	const primary = form.actions.find((action) => action.tone === "primary");
+	const submitting = working !== null && working === primary?.id;
+	const fieldOff = !connected || (working !== null && !submitting);
 	// The declaration decides whether an act runs now or opens its second step;
 	// the tone only picks the button, so Enter on a confirmed primary confirms.
 	const press = (action: BridgeAction) => {
@@ -222,7 +228,8 @@ export function BridgeFormView(
 					idPrefix={idPrefix}
 					field={leaf}
 					value={values[leaf.id] ?? ""}
-					off={off}
+					off={fieldOff}
+					held={submitting}
 					onChange={(value) => setValues((current) => ({ ...current, [leaf.id]: value }))}
 				/>
 			))}
@@ -234,7 +241,8 @@ export function BridgeFormView(
 			idPrefix={idPrefix}
 			field={field}
 			value={values[field.id] ?? ""}
-			off={off}
+			off={fieldOff}
+			held={submitting}
 			bare={layout === "row"}
 			onChange={(value) => setValues((current) => ({ ...current, [field.id]: value }))}
 		/>

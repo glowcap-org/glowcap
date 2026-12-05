@@ -300,7 +300,7 @@ function ArchivePeerModal(
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							value={link}
-							disabled={busy}
+							readOnly={busy}
 							onChange={(event) => {
 								setLink(event.currentTarget.value);
 								setWhy("");

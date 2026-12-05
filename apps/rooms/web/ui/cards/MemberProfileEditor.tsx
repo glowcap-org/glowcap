@@ -72,7 +72,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 				void save();
 			}}
 		>
-			<fieldset disabled={saving}>
+			<fieldset>
 				<legend>{memberProfileText.title(room)}</legend>
 				<p className="hint">{memberProfileText.scope}</p>
 				<Field id="roomProfileKind" label={memberProfileText.type}>
@@ -81,6 +81,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 							id={id}
 							ref={kindSelect}
 							value={kind}
+							disabled={saving}
 							onChange={(event) => setKind(ProfileKindSchema.parse(event.currentTarget.value))}
 						>
 							<option value="">{memberProfileText.undeclared}</option>
@@ -96,13 +97,14 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 							id={id}
 							value={about}
 							maxLength={MAX_PROFILE_ABOUT}
+							readOnly={saving}
 							onChange={(event) => setAbout(event.currentTarget.value)}
 						/>
 					)}
 				</Field>
 				{error && <Said kind="failure">{error}</Said>}
 				<div className="actions">
-					<Button variant="quiet" onClick={() => setEditing(false)} type="button">
+					<Button variant="quiet" disabled={saving} onClick={() => setEditing(false)} type="button">
 						{memberProfileText.cancel}
 					</Button>
 					<Button variant="primary" type="submit" busy={saving} busyLabel={memberProfileText.saving}>
