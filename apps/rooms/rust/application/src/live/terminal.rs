@@ -56,6 +56,9 @@ pub const MAX_COMMAND_BYTES: usize = 4096;
 /// the names and numbers around them. A step is one write, which is less.
 const MAX_SENT_BYTES: usize =
 	MAX_BYTES.div_ceil(3) * 4 + JSON_COST * (MAX_TITLE_BYTES + MAX_COMMAND_BYTES) + FRAME_BYTES;
+/// The most bytes one change takes: the longest write as base64, with the
+/// names and numbers around it, which every other change fits within.
+const MAX_CHANGE_BYTES: usize = MAX_WRITE_BYTES.div_ceil(3) * 4 + FRAME_BYTES;
 const FRAME_BYTES: usize = 768;
 /// Largest discarded byte count representable exactly in a browser.
 const MAX_GONE: u64 = (1 << 53) - 1;
@@ -357,6 +360,7 @@ impl Terminal {
 impl Live for Terminal {
 	const KIND: &'static str = KIND;
 	const MAX_SENT_BYTES: usize = MAX_SENT_BYTES;
+	const MAX_CHANGE_BYTES: usize = MAX_CHANGE_BYTES;
 	type Change = Change;
 	type Refusal = Refusal;
 

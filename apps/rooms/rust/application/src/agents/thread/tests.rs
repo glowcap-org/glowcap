@@ -422,3 +422,15 @@ fn a_line_names_the_agents_command_it_opens_with() {
 		"a name longer than a thread holds is no command"
 	);
 }
+
+#[test]
+fn the_widest_change_fits_its_bound() {
+	let command = |at: usize| Command {
+		name: format!("{at:03}{}", "\"".repeat(MAX_NAME_BYTES - 3)),
+		description: "\"".repeat(MAX_DESCRIPTION_BYTES),
+		hint: Some("\"".repeat(MAX_HINT_BYTES)),
+	};
+	let widest = Change::Commands((0..MAX_COMMANDS).map(command).collect());
+	thread().apply(widest.clone()).unwrap();
+	laws::change_bound::<Thread>(&widest);
+}

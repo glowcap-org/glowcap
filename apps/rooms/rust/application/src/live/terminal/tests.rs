@@ -251,3 +251,10 @@ fn a_source_cannot_start_from_a_withheld_terminal() {
 	assert!(held.check().is_ok());
 	assert!(matches!(Source::new(held), Err(Refusal::Withheld)));
 }
+
+#[test]
+fn the_widest_change_fits_its_bound() {
+	let widest = Change::Write(vec![0xff; MAX_WRITE_BYTES]);
+	terminal().apply(widest.clone()).unwrap();
+	laws::change_bound::<Tty>(&widest);
+}
