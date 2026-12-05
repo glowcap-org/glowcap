@@ -40,6 +40,7 @@ import { CompletionList, ComposerScope, EmojiTray } from "../composer/pops.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { kindOf } from "../media.ts";
 import { FileChip, KEYBOARD_SETTLE_MS, useTypingSignal } from "../composer/bits.tsx";
+import { afterDelay, PendingPass } from "./pending_pass.ts";
 import { ComposerEditContext } from "../composer/ComposerContext.tsx";
 import { SavedMentions } from "../composer/SavedMentions.tsx";
 import { ComposerStatus } from "../composer/status.tsx";
@@ -237,6 +238,14 @@ export function Composer(
 		dispatch({ kind: "recalled", line: null });
 	}, [conv?.key]);
 
+	// The second pass belongs to the conversation that took focus. Leaving it
+	// takes the pass back, so it cannot push the next conversation to its end.
+	const settle = useRef(new PendingPass(afterDelay(KEYBOARD_SETTLE_MS)));
+	useEffect(() => {
+		const pass = settle.current;
+		return () => pass.cancel();
+	}, [conv?.key]);
+
 	// Pressing Edit hands the words over; this hands the caret over with them, at
 	// the end of what is being rewritten. Without it the field fills up while the
 	// focus stays on the mark that was pressed, and that mark is gone the moment
@@ -426,7 +435,7 @@ export function Composer(
 								// to. Two passes ride out the animation without a magic delay.
 								if (!mobile) return;
 								keepLatestInView(true);
-								setTimeout(() => keepLatestInView(true), KEYBOARD_SETTLE_MS);
+								settle.current.start(() => keepLatestInView(true));
 							}}
 							onKeyDown={(e) => {
 								// Bold, italic, code, and struck out by chord, on whatever is

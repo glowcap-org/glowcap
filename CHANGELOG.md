@@ -140,6 +140,7 @@ Releases before 0.1.7 are in the
 - A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
 - A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
 - A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.
+- On a phone, focusing the Rooms composer and then switching conversations no longer sends the new conversation to its end over the place you had left it.
 
 ## [0.1.9] - 2026-11-27
 
