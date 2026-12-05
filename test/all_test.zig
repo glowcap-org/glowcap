@@ -237,6 +237,7 @@ comptime {
         _ = @import("driver/promise_argument_test.zig");
         _ = @import("driver/vow_capability_test.zig");
         _ = @import("driver/off_turn_settle_test.zig");
+        _ = @import("driver/settle_pressure_test.zig");
         if (@import("builtin").target.os.tag == .linux) {
             _ = @import("driver/host_runtime_multiplexed/lifecycle_test.zig");
             _ = @import("driver/host_runtime_multiplexed/park_test.zig");

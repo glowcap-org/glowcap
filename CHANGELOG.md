@@ -104,6 +104,7 @@ Releases before 0.1.7 are in the
 
 - `glowcap_tcp_netlayer_shutdown` on another thread no longer frees a TCP dial that is still starting, which could crash the process. The dial is canceled once its task exists, and a start the system refuses returns its error.
 - `net.TcpLoop` and the other completion loops refuse a `max_conns` of `maxInt(u32)` or more with `error.MaxConnsExceedsLinkWidth` instead of stopping the process.
+- A settle posted to a `SettleMailbox` whose resolver ran out of memory no longer ends every session of its Host. The settle stays in the mailbox, later settles wait behind it, and the runtime applies it once memory returns.
 - A dial whose first start fails with a transient fault now retries on the dial-retry policy, as a later attempt does, and the `DialOutcomeObserver` hears that attempt. Before, it failed at once and the observer heard nothing.
 - A Rooms member whose connection proves their key can still answer and stop the turns they asked a bot after a reload or a reconnect, while the room stays open. A different member who takes their nickname can do neither. A page that a Rooms server forwards is still a new member after a reload ([a page the server forwards](apps/rooms/limitations.md#a-page-the-server-forwards)). The fix is in the Rooms directory.
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.

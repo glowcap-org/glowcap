@@ -64,6 +64,17 @@ pub const slot_payload_bytes = 512;
 /// unapplied settles sizes it explicitly.
 pub const default_slots = 16;
 
+/// What `apply` does with a settle its resolver verb refused for lack of
+/// memory.
+pub const Pressure = enum {
+    /// Keep the row at the head and return `OutOfMemory`: an operational
+    /// owner retries it when memory returns.
+    retain,
+    /// Consume it like every other refusal: an owner past its terminal
+    /// failure arms no retry, so a retained row would wait on nothing.
+    consume,
+};
+
 const Slot = struct {
     resolver_id: u64,
     resolution: Resolution,
@@ -187,12 +198,20 @@ pub const SettleMailbox = struct {
     /// on the thread that owns `host`.
     ///
     /// `AlreadySettled` means the resolver was already consumed and nothing
-    /// is owed. Every other refusal is returned after all admitted rows are
-    /// consumed, so the owner can terminalize without stranding later rows.
+    /// is owed. `OutOfMemory` under `.retain` stops at its row: the verb
+    /// committed nothing and left the resolver live, so the row stays at the
+    /// head, no later row applies ahead of it, and `apply` returns
+    /// `OutOfMemory` for the owner to retry once memory returns. The retained
+    /// row keeps its slot, so a full ring refuses a later post with
+    /// `MailboxFull` in the poster's own call. Every other refusal, and
+    /// `OutOfMemory` under `.consume`, consumes its row and is returned after
+    /// all admitted rows, so the owner can terminalize without stranding
+    /// later rows. The two rules differ because pressure clears with time and
+    /// the other refusals never do.
     /// The lock brackets only the ring bookkeeping. The resolver verb runs
     /// unlocked while the entry's slot stays reserved, so a concurrent post
     /// can fill every other slot but never the one being applied.
-    pub fn apply(self: *SettleMailbox, io: Io, host: *driver_core.Host) !void {
+    pub fn apply(self: *SettleMailbox, io: Io, host: *driver_core.Host, pressure: Pressure) !void {
         var first_failure: ?anyerror = null;
         while (true) {
             self.lock.lockUncancelable(io);
@@ -211,6 +230,12 @@ pub const SettleMailbox = struct {
             outcome catch |err| switch (err) {
                 // Already consumed: nothing was owed.
                 error.AlreadySettled => {},
+                error.OutOfMemory => switch (pressure) {
+                    .retain => return error.OutOfMemory,
+                    .consume => if (first_failure == null) {
+                        first_failure = err;
+                    },
+                },
                 else => if (first_failure == null) {
                     first_failure = err;
                 },

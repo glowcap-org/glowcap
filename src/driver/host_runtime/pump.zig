@@ -435,18 +435,33 @@ pub fn applySettleMailbox(self: *HostRuntime) !void {
     try applySettleMailboxWith(self, .operational);
 }
 
+/// Operational, a settle refused for lack of memory stays at the mailbox head
+/// as memory debt: the step's wait wakes at the retry deadline and the loop
+/// top applies it again. Cleanup-only consumes it with the other refusals,
+/// because a terminal runtime arms no deadline (`noteMemoryDebt`) and its
+/// park (`step.waitForTerminalSignal`) would never wake for the row while a
+/// finishing session waits on that resolver. Any other failure is terminal.
 pub fn applySettleMailboxWith(self: *HostRuntime, effect_mode: ExternalEffectMode) !void {
     const mb = self.mailbox orelse return;
+    const pressure: settle_mailbox.Pressure = switch (effect_mode) {
+        .operational => .retain,
+        .cleanup_only => .consume,
+    };
     var first_failure: ?anyerror = null;
+    var retained = false;
     mb.drainWake() catch |err| {
         first_failure = err;
     };
-    mb.apply(self.io, self.core) catch |err| {
-        if (first_failure == null) first_failure = err;
+    mb.apply(self.io, self.core, pressure) catch |err| {
+        if (err == error.OutOfMemory and pressure == .retain) {
+            retained = true;
+        } else if (first_failure == null) first_failure = err;
     };
     _ = Internal.attempt(self, effect_mode, .turn) catch |err| {
         if (first_failure == null) first_failure = err;
     };
+    // After `attempt`, which clears the deadline on a complete drain.
+    if (retained) Internal.noteMemoryDebt(self);
     if (first_failure) |err| {
         if (err == error.Canceled) return err;
         self.noteTerminalFailure(err);
