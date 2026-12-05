@@ -32,18 +32,21 @@ const GLOWCAP_ERR_WOULD_BLOCK = shared.GLOWCAP_ERR_WOULD_BLOCK;
 /// `_INTERNAL`). When `glowcap_host_session_last_abort` succeeds, the frame was
 /// consumed and the session is closing. Drain its typed `op:abort` and release
 /// it. `GLOWCAP_ERR_INTERNAL` with no last-abort is allocation failure before
-/// frame admission, so the same borrowed frame remains retryable.
+/// frame admission, so the same borrowed frame remains retryable. A frame's
+/// `bytes`, like the byte and packet feeds' `bytes`, may be NULL when its
+/// length is zero, which is the empty input; NULL under a nonzero length is
+/// refused `GLOWCAP_ERR_NULL_POINTER`.
 pub fn glowcap_host_session_feed(raw: ?*GlowcapHostSession, frame_in: ?*const GlowcapFrame) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
     if (!instance.embedderOwnsDrive(instOf(session.host), "session_feed")) return GLOWCAP_ERR_INVALID_ARGUMENT;
     const borrowed = frame_in orelse return GLOWCAP_ERR_NULL_POINTER;
-    const bytes_ptr = borrowed.bytes orelse return GLOWCAP_ERR_NULL_POINTER;
+    const bytes = shared.sliceFromC(borrowed.bytes, borrowed.len) catch |err| return shared.marshalErrorToCode(err);
     const shape = shared.frameShapeFromC(borrowed.shape) orelse {
         shared.setLastError("host: session_feed frame shape is not a GLOWCAP_FRAME_* value", .{});
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     };
-    session.host.feed(session, .{ .bytes = bytes_ptr[0..borrowed.len], .shape = shape }) catch |err| {
+    session.host.feed(session, .{ .bytes = bytes, .shape = shape }) catch |err| {
         return errToCode(err);
     };
     return GLOWCAP_OK;
@@ -67,10 +70,7 @@ pub fn glowcap_host_session_feed_bytes(
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
     if (!instance.embedderOwnsDrive(instOf(session.host), "session_feed_bytes")) return GLOWCAP_ERR_INVALID_ARGUMENT;
-    const chunk: []const u8 = if (len == 0) &.{} else blk: {
-        const buf = bytes orelse return GLOWCAP_ERR_NULL_POINTER;
-        break :blk buf[0..len];
-    };
+    const chunk = shared.sliceFromC(bytes, len) catch |err| return shared.marshalErrorToCode(err);
     session.host.feedBytes(session, chunk) catch |err| return errToCode(err);
     return GLOWCAP_OK;
 }
@@ -87,10 +87,7 @@ pub fn glowcap_host_session_feed_packet(
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
     if (!instance.embedderOwnsDrive(instOf(session.host), "session_feed_packet")) return GLOWCAP_ERR_INVALID_ARGUMENT;
-    const packet: []const u8 = if (len == 0) &.{} else blk: {
-        const buf = bytes orelse return GLOWCAP_ERR_NULL_POINTER;
-        break :blk buf[0..len];
-    };
+    const packet = shared.sliceFromC(bytes, len) catch |err| return shared.marshalErrorToCode(err);
     session.host.feedTransportPacket(session, packet) catch |err| return errToCode(err);
     return GLOWCAP_OK;
 }

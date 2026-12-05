@@ -102,6 +102,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- `glowcap_host_session_feed` takes a frame with NULL `bytes` and zero length as the empty frame, as `glowcap_host_session_feed_bytes` and `glowcap_host_session_feed_packet` take NULL and zero. Before, it refused `GLOWCAP_ERR_NULL_POINTER`.
 - A refused `glowcap_host_dialed` leaves `*out_adopted` as you set it. Before, it wrote zero before checking its arguments.
 - A refused `glowcap_host_session_open_dialed_locator` or `glowcap_host_session_open_accepted` removes the advertised locator and selection it added, so a retry starts from the state you left. Before, the refused open kept them.
 - `glowcap_host_publish_durable` runs `free` once when it refuses the entropy length or the output capacity, as `glowcap_host_publish` does for its refusals. Before, those two refusals left `ctx` with the caller.

@@ -29,3 +29,21 @@ test "libglowcap_host: whole-frame feed refuses an over-cap hello and retains th
     try std.testing.expect(abort_info.has_kind != 0);
     try std.testing.expectEqualStrings("ResourceExhausted", abort_info.kind_name.?[0..abort_info.kind_name_len]);
 }
+
+test "libglowcap_host: whole-frame feed reads a null zero-length frame as the empty frame" {
+    const raw = try harness.newHost(0x93);
+    defer _ = host.glowcap_host_release(raw);
+    var with_null: ?*host.GlowcapHostSession = null;
+    try harness.expectOk(harness.openAccepted(raw, "tcp", 3, &with_null));
+    var with_pointer: ?*host.GlowcapHostSession = null;
+    try harness.expectOk(harness.openAccepted(raw, "tcp", 3, &with_pointer));
+    var storage: [1]u8 = .{0};
+    const null_empty: c.GlowcapFrame = .{ .bytes = null, .len = 0, .shape = c.GLOWCAP_FRAME_SHAPE_BYTE };
+    const pointer_empty: c.GlowcapFrame = .{ .bytes = &storage, .len = 0, .shape = c.GLOWCAP_FRAME_SHAPE_BYTE };
+    const null_long: c.GlowcapFrame = .{ .bytes = null, .len = 1, .shape = c.GLOWCAP_FRAME_SHAPE_BYTE };
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, host.glowcap_host_session_feed(with_null, &null_long));
+    try std.testing.expectEqual(
+        host.glowcap_host_session_feed(with_pointer, &pointer_empty),
+        host.glowcap_host_session_feed(with_null, &null_empty),
+    );
+}
