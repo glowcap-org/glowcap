@@ -1,7 +1,7 @@
 //! The MCP server's stdin reader and its serve loop: whole lines, a refused
 //! oversized line, a wait that ends on its deadline, on input, or on a stop
-//! signal, a long call that keeps its session, and `glowcap mcp` exiting on
-//! idle.
+//! from a signal or another thread, a long call that keeps its session, and
+//! `glowcap mcp` exiting on idle and on a stop.
 const std = @import("std");
 const cli = @import("cli");
 const wait = @import("support_wait");
@@ -37,6 +37,7 @@ fn expectLine(want: []const u8, got: cli.mcp_stdin_lines.Next) !void {
 }
 
 test "lines arrive whole, blank lines are skipped, and an oversized one is refused" {
+    cli.signals.resetForTest();
     const fds = try pipe();
     defer close(fds[0]);
     var buf: [16]u8 = undefined;
@@ -85,13 +86,36 @@ test "a line that arrives before the deadline is returned" {
     try expectLine("{\"id\":1}", try lines.next(gpa, cli.clock.nowMs() + wait.default_deadline_ms));
 }
 
-/// Deliver SIGTERM to the thread `tid` after a pause, the way a stop reaches
-/// a server waiting on its client.
-const Terminator = struct {
-    fn run(io: std.Io, tid: std.os.linux.pid_t) void {
-        // tolerant: a refused sleep only signals sooner.
-        std.Io.sleep(io, .fromMilliseconds(100), .awake) catch {};
-        _ = std.os.linux.tgkill(std.os.linux.getpid(), tid, .TERM);
+/// How `Stopper` stops the server waiting on its client.
+const Stop = enum {
+    /// `signals.requestStop` on the stopper's thread.
+    request,
+    /// SIGTERM to the thread waiting on the client.
+    signal_waiter,
+    /// SIGTERM to the stopper's own thread, so the waiting thread is never
+    /// interrupted.
+    signal_elsewhere,
+};
+
+/// Stops a waiting server after a pause. The stopper owns the client's write
+/// end and closes it when it ends, so a stop that is lost ends the wait with
+/// the input's end after `fallback_ms` and the test fails instead of hanging.
+const Stopper = struct {
+    const pause_ms = 100;
+    const fallback_ms = 3000;
+
+    fn run(io: std.Io, how: Stop, waiter: std.os.linux.pid_t, writer: std.posix.fd_t) void {
+        defer close(writer);
+        // tolerant: a canceled pause means the waiter already ended.
+        std.Io.sleep(io, .fromMilliseconds(pause_ms), .awake) catch return;
+        const pid = std.os.linux.getpid();
+        switch (how) {
+            .request => cli.signals.requestStop(),
+            .signal_waiter => _ = std.os.linux.tgkill(pid, waiter, .TERM),
+            .signal_elsewhere => _ = std.os.linux.tgkill(pid, std.os.linux.gettid(), .TERM),
+        }
+        // tolerant: a canceled fallback means the waiter already ended.
+        std.Io.sleep(io, .fromMilliseconds(fallback_ms), .awake) catch return;
     }
 };
 
@@ -100,22 +124,41 @@ test "a stop signal ends the wait on a client that holds stdin open and says not
     runtime.init(gpa);
     defer runtime.deinit();
     const io = runtime.io();
-    cli.signals.install();
+    try cli.signals.install();
     cli.signals.resetForTest();
     defer cli.signals.resetForTest();
 
     const fds = try pipe();
     defer close(fds[0]);
-    defer close(fds[1]);
     var buf: [64]u8 = undefined;
     var lines: Lines = .{ .fd = fds[0], .buf = &buf };
 
-    // The deadline only bounds a lost signal: the stop must end the wait first.
-    const bound = wait.deadlineAfter(io, wait.default_deadline_ms);
-    var terminator = try io.concurrent(Terminator.run, .{ io, std.os.linux.gettid() });
-    defer terminator.await(io);
-    try std.testing.expect(try lines.next(gpa, cli.clock.nowMs() + wait.default_deadline_ms) == .stopped);
-    try std.testing.expect(!wait.expired(io, bound));
+    const start = cli.clock.nowMs();
+    var stopper = try io.concurrent(Stopper.run, .{ io, Stop.signal_waiter, std.os.linux.gettid(), fds[1] });
+    defer stopper.cancel(io);
+    try std.testing.expect(try lines.next(gpa, start + wait.default_deadline_ms) == .stopped);
+    try std.testing.expect(cli.clock.nowMs() - start < Stopper.fallback_ms);
+}
+
+test "a stop requested on another thread ends a wait that has no deadline" {
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    try cli.signals.install();
+    cli.signals.resetForTest();
+    defer cli.signals.resetForTest();
+
+    const fds = try pipe();
+    defer close(fds[0]);
+    var buf: [64]u8 = undefined;
+    var lines: Lines = .{ .fd = fds[0], .buf = &buf };
+
+    const start = cli.clock.nowMs();
+    var stopper = try io.concurrent(Stopper.run, .{ io, Stop.request, std.os.linux.gettid(), fds[1] });
+    defer stopper.cancel(io);
+    try std.testing.expect(try lines.next(gpa, null) == .stopped);
+    try std.testing.expect(cli.clock.nowMs() - start < Stopper.fallback_ms);
 }
 
 /// An answer that takes three idle bounds, the shape of a long tool call.
@@ -159,19 +202,21 @@ test "a call that outlasts the idle bound keeps the session for the next request
     try std.testing.expect(!wait.expired(io, deadline));
 }
 
-/// Run `glowcap mcp --idle-ms 100` on `stdin` to its exit, bounded by the
-/// default test deadline.
-fn runMcpToIdleExit(runtime: *Runtime, stdin: std.posix.fd_t) !void {
+/// Run `glowcap` with `args` on `stdin` to its exit, bounded by the default
+/// test deadline, and return its exit code.
+fn runMcp(runtime: *Runtime, stdin: std.posix.fd_t, args: []const []const u8) !u8 {
     const io = runtime.io();
     cli.mcp.test_stdin.fd = stdin;
     defer cli.mcp.test_stdin.fd = null;
     var c: cli.ctx.Ctx = .{ .io = io, .gpa = gpa, .environ = &runtime.environ };
     defer c.deinit();
     const deadline = wait.deadlineAfter(io, wait.default_deadline_ms);
-    const code = try cli.cmd.dispatch(&cli.tree.root, &c, &.{ "mcp", "--idle-ms", "100" });
-    try std.testing.expectEqual(cli.exit_codes.ok, code);
+    const code = try cli.cmd.dispatch(&cli.tree.root, &c, args);
     try std.testing.expect(!wait.expired(io, deadline));
+    return code;
 }
+
+const idle_exit = [_][]const u8{ "mcp", "--idle-ms", "100" };
 
 test "glowcap mcp exits 0 on idle while its client holds stdin open and says nothing" {
     var runtime: Runtime = undefined;
@@ -184,7 +229,7 @@ test "glowcap mcp exits 0 on idle while its client holds stdin open and says not
     const fds = try pipe();
     defer close(fds[0]);
     defer close(fds[1]);
-    try runMcpToIdleExit(&runtime, fds[0]);
+    try std.testing.expectEqual(cli.exit_codes.ok, try runMcp(&runtime, fds[0], &idle_exit));
     try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
 }
 
@@ -200,8 +245,28 @@ test "glowcap mcp answers initialize and then exits 0 on idle" {
     defer close(fds[0]);
     defer close(fds[1]);
     try send(fds[1], "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}\n");
-    try runMcpToIdleExit(&runtime, fds[0]);
+    try std.testing.expectEqual(cli.exit_codes.ok, try runMcp(&runtime, fds[0], &idle_exit));
     const said = cli.argv.test_stdout_capture.captured();
     try std.testing.expect(std.mem.startsWith(u8, said, "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"protocolVersion\":\"2025-06-18\""));
     try std.testing.expect(std.mem.endsWith(u8, said, "}\n"));
+}
+
+test "glowcap mcp exits 0 within a second of a SIGTERM that another thread takes" {
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    try cli.signals.install();
+    cli.signals.resetForTest();
+    defer cli.signals.resetForTest();
+    cli.argv.test_stdout_capture.reset();
+
+    const fds = try pipe();
+    defer close(fds[0]);
+    const start = cli.clock.nowMs();
+    var stopper = try io.concurrent(Stopper.run, .{ io, Stop.signal_elsewhere, std.os.linux.gettid(), fds[1] });
+    defer stopper.cancel(io);
+    try std.testing.expectEqual(cli.exit_codes.ok, try runMcp(&runtime, fds[0], &.{"mcp"}));
+    try std.testing.expect(cli.clock.nowMs() - start < Stopper.pause_ms + 1000);
+    try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
 }

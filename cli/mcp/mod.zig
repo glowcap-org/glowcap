@@ -373,7 +373,7 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
 /// never includes time inside a call. A stop or the session cap ends the loop
 /// without reading further, so requests already buffered are not answered then.
 pub fn serveLines(ctx: *Ctx, lines: *stdin_lines.Lines, limits: Limits, answerer: anytype) !void {
-    signals.install();
+    try signals.install();
     const started_ms = clock.nowMs();
     var last_answer_ms = started_ms;
     while (!signals.stopRequested()) {

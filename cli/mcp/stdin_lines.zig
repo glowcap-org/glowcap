@@ -1,6 +1,6 @@
 //! Newline-delimited messages from a descriptor. A wait for the next message
-//! sleeps once in the kernel until the descriptor is readable or hung up, the
-//! caller's deadline passes, or a signal arrives. It never wakes on a timer
+//! sleeps in the kernel until the descriptor is readable or hung up, the
+//! caller's deadline passes, or a stop is requested. It never wakes on a timer
 //! of its own, and no other thread ever closes the descriptor this one reads.
 const std = @import("std");
 const signals = @import("../operability/signals.zig");
@@ -16,7 +16,7 @@ pub const Next = union(enum) {
     end,
     /// The deadline passed before a line arrived.
     deadline,
-    /// A stop was requested, by a signal or before the wait began.
+    /// A stop was requested, by a signal or by any thread.
     stopped,
 };
 
@@ -70,29 +70,23 @@ pub const Lines = struct {
         }
     }
 
-    /// Wait once in the kernel for the descriptor, the deadline, or a signal.
-    /// `std.posix.poll` restarts on `EINTR`, so a signal would never end its
-    /// wait. `ppoll` returns `SignalInterrupt` instead, and the stop latch the
-    /// handler set is read again before waiting for the time left.
+    /// Wait in the kernel for the descriptor, the deadline, or a stop, which
+    /// makes `signals.stopFd` readable. Before `signals.install` there is no
+    /// stop pipe, and poll ignores the negative descriptor in its place.
     fn waitReadable(self: *const Lines, deadline_ms: ?i64) !Wake {
-        var fds = [_]posix.pollfd{.{ .fd = self.fd, .events = posix.POLL.IN, .revents = 0 }};
+        var fds = [_]posix.pollfd{
+            .{ .fd = self.fd, .events = posix.POLL.IN, .revents = 0 },
+            .{ .fd = signals.stopFd() orelse -1, .events = posix.POLL.IN, .revents = 0 },
+        };
         while (true) {
-            if (signals.stopRequested()) return .stopped;
-            var left: posix.timespec = undefined;
-            const timeout: ?*const posix.timespec = if (deadline_ms) |deadline| timeout: {
+            const timeout: i32 = if (deadline_ms) |deadline| timeout: {
                 const ms = deadline - clock.nowMs();
                 if (ms <= 0) return .deadline;
-                left = .{
-                    .sec = @intCast(@divTrunc(ms, std.time.ms_per_s)),
-                    .nsec = @intCast(@rem(ms, std.time.ms_per_s) * std.time.ns_per_ms),
-                };
-                break :timeout &left;
-            } else null;
-            const ready = posix.ppoll(&fds, timeout, null) catch |err| switch (err) {
-                error.SignalInterrupt => continue,
-                else => return err,
-            };
-            if (ready != 0) return .readable;
+                break :timeout @intCast(@min(ms, std.math.maxInt(i32)));
+            } else -1;
+            if (try posix.poll(&fds, timeout) == 0) continue;
+            if (fds[1].revents != 0) return .stopped;
+            return .readable;
         }
     }
 };

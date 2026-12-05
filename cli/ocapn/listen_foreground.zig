@@ -81,7 +81,7 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
 
     // Poll the listen seat so SIGINT/SIGTERM can exit without closing the
     // listen FD from another thread (Zig Threaded Io panics on that BADF).
-    signals.install();
+    try signals.install();
 
     // `--publish` / `--once` accept one partner then exit; until then this
     // process is idle on accept. Say so on stderr so a quiet

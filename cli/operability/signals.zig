@@ -1,46 +1,127 @@
 //! SIGINT/SIGTERM drain for CLI services and finite product operations.
 //!
-//! Handlers only set a flag (async-signal-safe). Long waits must poll the flag
-//! (chunked sleep, `waitAcceptable`, `stepReadable`). Zig's threaded Io retries
-//! on EINTR and treats accept-after-close `BADF` as a programmer panic, so a
-//! stop path must not close a listen FD another thread is blocked in `accept` on.
+//! A stop sets a latch and writes one byte to the stop pipe, whose read end
+//! stays readable from then on. A wait that must end on a stop polls that end
+//! beside its own descriptor (`stopFd`), so a stop from any thread or signal
+//! ends it. Other long waits read the latch every `poll_ms` (chunked sleep,
+//! `waitAcceptable`, `stepReadable`). Zig's threaded Io retries on EINTR and
+//! treats accept-after-close `BADF` as a programmer panic, so a stop path must
+//! not close a listen FD another thread is blocked in `accept` on.
 const std = @import("std");
+const builtin = @import("builtin");
+
+const posix = std.posix;
 
 /// Poll cadence for stop watches and interruptible serve/accept loops.
 pub const poll_ms: i32 = 50;
 
-var g_stop = std.atomic.Value(bool).init(false);
-var g_installed = std.atomic.Value(bool).init(false);
+pub const InstallError = error{ ProcessFdQuotaExceeded, SystemFdQuotaExceeded } || posix.UnexpectedError;
 
-fn handleStop(_: std.posix.SIG) callconv(.c) void {
-    g_stop.store(true, .release);
+var g_stop = std.atomic.Value(bool).init(false);
+/// The stop pipe's ends, or -1 before `install`. Both stay open for the life
+/// of the process.
+var g_stop_read = std.atomic.Value(posix.fd_t).init(-1);
+var g_stop_write = std.atomic.Value(posix.fd_t).init(-1);
+
+fn handleStop(_: posix.SIG) callconv(.c) void {
+    // errno belongs to the code the signal interrupted, and the write may set it.
+    const saved = if (builtin.link_libc) std.c._errno().* else {};
+    defer if (builtin.link_libc) {
+        std.c._errno().* = saved;
+    };
+    requestStop();
 }
 
-/// Install process-wide SIGINT/SIGTERM handlers once. Idempotent.
-pub fn install() void {
-    if (g_installed.swap(true, .acq_rel)) return;
-    const act = std.posix.Sigaction{
+/// Open the stop pipe and install process-wide SIGINT/SIGTERM handlers once.
+/// Idempotent. Call it before a wait that polls `stopFd`.
+pub fn install() InstallError!void {
+    if (g_stop_read.load(.seq_cst) != -1) return;
+    const ends = try openStopPipe();
+    if (g_stop_read.cmpxchgStrong(-1, ends[0], .seq_cst, .seq_cst) != null) {
+        // Another thread installed first, and stops reach its pipe.
+        for (ends) |fd| closeFd(fd);
+        return;
+    }
+    g_stop_write.store(ends[1], .seq_cst);
+    const act = posix.Sigaction{
         .handler = .{ .handler = handleStop },
-        .mask = std.posix.sigemptyset(),
+        .mask = posix.sigemptyset(),
         .flags = 0,
     };
-    std.posix.sigaction(std.posix.SIG.INT, &act, null);
-    std.posix.sigaction(std.posix.SIG.TERM, &act, null);
+    posix.sigaction(posix.SIG.INT, &act, null);
+    posix.sigaction(posix.SIG.TERM, &act, null);
+    // A stop requested before the write end was published wrote no byte.
+    if (g_stop.load(.seq_cst)) wake(ends[1]);
 }
 
 pub fn stopRequested() bool {
-    return g_stop.load(.acquire);
+    return g_stop.load(.seq_cst);
 }
 
+/// Set the stop latch and make the stop pipe readable. Async-signal-safe.
 pub fn requestStop() void {
-    g_stop.store(true, .release);
+    g_stop.store(true, .seq_cst);
+    const fd = g_stop_write.load(.seq_cst);
+    if (fd != -1) wake(fd);
+}
+
+/// The stop pipe's read end, readable from the first stop on, or null before
+/// `install`. Poll it, and never read it.
+pub fn stopFd() ?posix.fd_t {
+    const fd = g_stop_read.load(.seq_cst);
+    return if (fd == -1) null else fd;
+}
+
+fn wake(fd: posix.fd_t) void {
+    const byte = [1]u8{1};
+    switch (posix.errno(posix.system.write(fd, &byte, byte.len))) {
+        .SUCCESS => {},
+        // tolerant: a full pipe already holds a byte, so the read end is readable and no stop is lost.
+        .AGAIN => {},
+        // The process holds both ends open for its whole life.
+        else => unreachable,
+    }
+}
+
+fn openStopPipe() InstallError![2]posix.fd_t {
+    var ends: [2]posix.fd_t = undefined;
+    // Darwin has no pipe2, so its ends take close-on-exec right after.
+    const has_pipe2 = builtin.target.os.tag == .linux;
+    const rc = if (has_pipe2) posix.system.pipe2(&ends, .{ .CLOEXEC = true }) else posix.system.pipe(&ends);
+    switch (posix.errno(rc)) {
+        .SUCCESS => {},
+        .MFILE => return error.ProcessFdQuotaExceeded,
+        .NFILE => return error.SystemFdQuotaExceeded,
+        else => |err| return posix.unexpectedErrno(err),
+    }
+    errdefer for (ends) |fd| closeFd(fd);
+    if (!has_pipe2) for (ends) |fd| try setFdFlags(fd, posix.F.SETFD, posix.FD_CLOEXEC);
+    // A fresh pipe has no other status flags to keep.
+    try setFdFlags(ends[1], posix.F.SETFL, @bitCast(posix.O{ .NONBLOCK = true }));
+    return ends;
+}
+
+fn setFdFlags(fd: posix.fd_t, cmd: i32, flags: u32) InstallError!void {
+    const rc = if (builtin.link_libc)
+        std.c.fcntl(fd, cmd, @as(c_int, @bitCast(flags)))
+    else
+        std.os.linux.fcntl(fd, cmd, flags);
+    switch (posix.errno(rc)) {
+        .SUCCESS => {},
+        else => |err| return posix.unexpectedErrno(err),
+    }
+}
+
+fn closeFd(fd: posix.fd_t) void {
+    // best-effort: a pipe end that was never published holds no data, and a failed close loses one descriptor.
+    _ = posix.system.close(fd);
 }
 
 /// Drain a finite operation on INT/TERM. The operation owns its cleanup and
 /// returns only caller-scoped data. Cancellation waits for that cleanup and
 /// observes the operation's actual result, including completion racing a signal.
 pub fn interruptible(comptime Payload: type, io: std.Io, comptime operation: anytype, args: std.meta.ArgsTuple(@TypeOf(operation))) anyerror!Payload {
-    install();
+    try install();
     const Event = union(enum) { finished: anyerror!Payload, stopped: std.Io.Cancelable!void };
     var buffer: [2]Event = undefined;
     var select = std.Io.Select(Event).init(io, &buffer);
@@ -64,7 +145,17 @@ fn waitForStop(io: std.Io) std.Io.Cancelable!void {
     while (!stopRequested()) try std.Io.sleep(io, .fromMilliseconds(poll_ms), .awake);
 }
 
-/// Test-only: clear the stop latch so hermetic cases can re-arm.
+/// Test-only: clear the stop latch and empty the stop pipe so hermetic cases
+/// can re-arm. A failure to empty the pipe ends the test run.
 pub fn resetForTest() void {
-    g_stop.store(false, .release);
+    g_stop.store(false, .seq_cst);
+    const fd = g_stop_read.load(.seq_cst);
+    if (fd == -1) return;
+    var fds = [_]posix.pollfd{.{ .fd = fd, .events = posix.POLL.IN, .revents = 0 }};
+    var buf: [64]u8 = undefined;
+    while (true) {
+        const ready = posix.poll(&fds, 0) catch |err| std.debug.panic("stop pipe poll: {t}", .{err});
+        if (ready == 0) return;
+        _ = posix.read(fd, &buf) catch |err| std.debug.panic("stop pipe read: {t}", .{err});
+    }
 }
