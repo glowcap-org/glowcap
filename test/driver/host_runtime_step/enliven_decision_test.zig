@@ -229,6 +229,38 @@ test "blocking enliven refuses an id sturdyref without route vocabulary" {
     try std.testing.expectEqual(@as(usize, 0), f.resident.dial_starts);
 }
 
+test "blocking enliven reports a known transport no provider serves, and retries nothing" {
+    var f: Fixture = undefined;
+    try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{});
+    defer f.stop();
+    // tcp is a known transport, but this runtime serves only the fixture's.
+    try std.testing.expectError(error.UnknownTransport, f.runtime.enliven(.{
+        .peer = .hintless(model.transport.tcp, "127.0.0.1:1"),
+        .swissnum = "echo",
+    }));
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.node.pendingDialCount());
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.pending_opens.items.len);
+    try std.testing.expectEqual(@as(usize, 0), f.resident.dial_starts);
+}
+
+test "blocking enliven reports a full pending-open table, and retries nothing" {
+    var f: Fixture = undefined;
+    try f.startUsing(std.testing.allocator, .{ .blocking = true }, .{ .ms = 10_000 }, .{});
+    defer f.stop();
+    f.resident.hold_connect = true;
+    f.runtime.opts.max_pending_opens = 1;
+    try f.startDial();
+    try std.testing.expectEqual(@as(usize, 1), f.resident.dial_starts);
+    var peer = Fixture.locator();
+    peer.designator = "other.test:1";
+    try std.testing.expectError(error.PendingOpenLimitReached, f.runtime.enliven(.{ .peer = peer, .swissnum = "echo" }));
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.node.pendingDialCount());
+    try std.testing.expectEqual(@as(usize, 0), f.runtime.core.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 1), f.runtime.pending_opens.items.len);
+    try std.testing.expectEqual(@as(usize, 1), f.resident.dial_starts);
+}
+
 test "blocking enliven waits for a finishing cached exporter, then dials fresh" {
     var s: Served = undefined;
     try s.start(.tcp, model.transport.tcp, .ephemeral, harness.opts);
