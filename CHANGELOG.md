@@ -159,6 +159,7 @@ Releases before 0.1.7 are in the
 - An opened Rooms bot session or record that loses its host says so to a screen reader. Its cards in the conversation stay quiet, so a host going away is not told once per card.
 - Dim text in a Rooms terminal keeps at least 4.5:1 contrast in its default color on both light and dark themes, where it fell to 3.5:1 or less on the light theme.
 - The setting pills in a Rooms bot session's head take a press across the page's full target height, where they took one only on their 20-pixel drawing.
+- A Rooms picture that is still being drawn is named "Loading" with its file name for a screen reader, which heard nothing about the wait before.
 
 ## [0.1.9] - 2026-11-27
 
