@@ -87,12 +87,13 @@ pub const Resume = struct {
 
 /// The longest physical key is a mark row: the two-byte mark prefix and an
 /// object key. An engine sizes key buffers with it.
-pub const max_key_bytes: usize = "gm".len + cursor_bytes;
+pub const max_key_bytes: usize = "gm".len + records.ObjectId.key_bytes;
 
+// `mark` builds this key from `ObjectId.key`, so the buffer bound holds the key
+// it really writes.
 comptime {
     const object_key = @typeInfo(@TypeOf(records.ObjectId.key)).@"fn".return_type.?;
-    // The cursor holds one object key and the counters follow it.
-    std.debug.assert(@TypeOf(@as(Progress, .{}).cursor) == object_key);
+    std.debug.assert("gm".len + @typeInfo(object_key).array.len == max_key_bytes);
 }
 
 pub fn mark(progress: *Progress, kv: anytype, id: records.ObjectId) !void {
