@@ -497,7 +497,6 @@ pub const Host = struct {
     pub const removeDurable = publish_mod.removeDurable;
     pub const DurableRetirement = publish_mod.DurableRetirement;
     pub const fenceDurableRetirement = publish_mod.fenceDurableRetirement;
-    pub const durableProvenance = publish_mod.durableProvenance;
     pub const publishedPosition = publish_mod.publishedPosition;
     pub const publishedCapability = publish_mod.publishedCapability;
 
