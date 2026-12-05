@@ -115,7 +115,13 @@ class _IrohLoop:
         try:
             return await fut
         except asyncio.CancelledError:
-            self._netlayer.cancel_connect(request_id)
+            try:
+                self._netlayer.cancel_connect(request_id)
+            except BaseException as error:
+                # The caller still sees its cancellation. The endpoint that
+                # refused the cancel is unusable, so the loop closes with the
+                # cancel's own failure for its owner to read.
+                self.close(error)
             raise
 
     def unregister(self, conn: IrohConnection) -> None:
@@ -175,11 +181,20 @@ class _IrohLoop:
             self._wake_closed(w, failure)
             w.conn.close()
         self._conns.clear()
+        cancel_failure: BaseException | None = None
         for request_id, fut in list(self._dials.items()):
-            self._netlayer.cancel_connect(request_id)
+            try:
+                self._netlayer.cancel_connect(request_id)
+            except BaseException as error:
+                # Every dial is still settled and the rest of the close still
+                # runs; the first failed cancel is the loop's failure.
+                if cancel_failure is None:
+                    cancel_failure = error
             if not fut.done():
                 fut.set_exception(failure or GlowcapError(_ERR_CLOSED, "iroh loop closed"))
         self._dials.clear()
+        if self._failure is None:
+            self._failure = cancel_failure
 
     def _wake_closed(self, w: _ConnWaiters, failure: BaseException | None = None) -> None:
         w.closed = True

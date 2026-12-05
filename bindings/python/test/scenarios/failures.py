@@ -321,6 +321,68 @@ async def _iroh_readiness_failure_settles_waiters_exactly() -> None:
         raise AssertionError("future iroh waiter observed a clean close")
 
 
+async def _iroh_cancel_failure_never_skips_cleanup() -> None:
+    from glowcap.iroh import _IrohLoop
+
+    refusal = RuntimeError("iroh cancel_connect refused")
+
+    class Netlayer:
+        def __init__(self):
+            self.cancelled = []
+
+        def start_connect(self, _request_id, _node_id, _hints):
+            return None
+
+        def cancel_connect(self, request_id):
+            self.cancelled.append(request_id)
+            raise refusal
+
+    class Connection:
+        closed = False
+
+        def key(self):
+            return 7
+
+        def close(self):
+            self.closed = True
+
+    # Closing: every dial is still cancelled and settled, every connection is
+    # still released, and the first failed cancel becomes the loop's failure.
+    netlayer = Netlayer()
+    loop = _IrohLoop(netlayer)
+    connection = Connection()
+    loop.register(connection)
+    first = asyncio.get_running_loop().create_future()
+    second = asyncio.get_running_loop().create_future()
+    loop._dials[11] = first
+    loop._dials[12] = second
+    loop.close()
+    assert connection.closed, "a failed cancel skipped releasing a connection"
+    assert netlayer.cancelled == [11, 12], netlayer.cancelled
+    assert not loop._dials, "a failed cancel left a dial registered"
+    for dial in (first, second):
+        assert isinstance(dial.exception(), GlowcapError), "a failed cancel left a dial unsettled"
+    assert loop.failure is refusal, "the failed cancel did not become the loop failure"
+
+    # Cancelling a dial: the caller still sees its cancellation, and the loop
+    # closes with the cancel's own failure.
+    netlayer = Netlayer()
+    loop = _IrohLoop(netlayer)
+    connection = Connection()
+    loop.register(connection)
+    task = asyncio.ensure_future(loop.dial("node", ""))
+    await asyncio.sleep(0)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    else:
+        raise AssertionError("a failed cancel replaced the dial's cancellation")
+    assert connection.closed, "a failed cancel skipped closing the loop"
+    assert loop.failure is refusal, "the failed cancel did not become the loop failure"
+
+
 async def _local_tell_failure_belongs_to_host() -> None:
     from glowcap._trampoline import _BehaviorEntry, _tell_local
 
