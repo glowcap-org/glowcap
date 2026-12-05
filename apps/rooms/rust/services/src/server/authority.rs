@@ -157,12 +157,15 @@ impl State {
 }
 
 /// `roomAuthorities` on a manager bootstrap: the room link and the manager,
-/// issued once and answered again on every ask.
+/// issued once and answered again while the record they were issued under
+/// stands. A revoked manager or room link, or a forgotten room, ends it.
 pub(super) fn bootstrap(
 	shared: Shared,
 	name: String,
 	managed: Option<(String, RoomPolicy)>,
 ) -> impl FnMut(Option<&str>, &[Argument]) -> Result<Argument, String> {
+	// The manager and room link generations the first answer issued.
+	let issued = std::rc::Rc::new(std::cell::Cell::new(None));
 	move |verb, args| {
 		let verb = verb.ok_or("direct invocation is not supported")?;
 		if args.iter().any(|arg| Value(arg).contains_capability()) {
@@ -181,10 +184,14 @@ pub(super) fn bootstrap(
 		};
 		let (name, managed) = (name.clone(), managed.clone());
 		let (held, registration) = (name.clone(), managed.clone());
+		let (checked, recorded) = (issued.clone(), issued.clone());
 		submit(
 			seat,
 			rooms_application::protocol_data::ROOM_AUTHORITIES,
 			move |state| {
+				if let Some(generations) = checked.get() {
+					require_issued(state, &held, generations)?;
+				}
 				let registration = registration
 					.as_ref()
 					.map(|(name, policy)| Registration { name, policy: *policy });
@@ -193,6 +200,10 @@ pub(super) fn bootstrap(
 			move |state, caller| {
 				let room = state.publish_room(&name)?;
 				let manager = state.publish_manager(&name)?;
+				recorded.set(Some((
+					state.authority.manager_generation(&name),
+					state.authority.room_link_generation(&name),
+				)));
 				Ok(Argument::List(vec![
 					state.link_for(&room, Some(caller)).map_err(|e| e.to_string())?.into(),
 					state
@@ -376,6 +387,15 @@ fn manager(
 
 fn require_manager(state: &State, room: &str, generation: u64) -> Result<(), AuthorityRefusal> {
 	if !state.authority.manager_generation_is_current(room, generation) {
+		return Err(AuthorityRefusal::ManagerRevoked);
+	}
+	Ok(())
+}
+/// A bootstrap answers again only while the manager and room link it issued
+/// are current and the managed record they belong to stands.
+fn require_issued(state: &State, room: &str, (manager, link): (u64, u64)) -> Result<(), AuthorityRefusal> {
+	require_manager(state, room, manager)?;
+	if !state.authority.room_link_generation_is_current(room, link) || state.authority.managed_room(room).is_none() {
 		return Err(AuthorityRefusal::ManagerRevoked);
 	}
 	Ok(())

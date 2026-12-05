@@ -13,6 +13,7 @@ Releases before 0.1.7 are in the
 
 ### Security
 
+- A managed Rooms room's creation handle stops answering once the operator revokes the room's manager or room link or forgets the room. It used to issue a fresh manager link, link the room again, or recreate a forgotten room for whoever still held it.
 - A Rooms observer can no longer say it is away, which showed the whole room a reason of its choosing. The room refuses the observer's away, and a standing you set for every room leaves the rooms you only watch alone.
 - The Rooms directory and session run with read-only root filesystems, drop all Linux capabilities, and prevent privilege gains on exec. Upgrade the host CLI and run `deployment up` to apply the managed Compose settings. If your override defines a bot session, apply the same settings to that session from the [member template](apps/rooms/web/deploy/member.compose.yml).
 
