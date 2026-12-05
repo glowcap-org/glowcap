@@ -336,10 +336,16 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
     var catalog: McpCatalog = .default;
     var limits: Limits = .{};
     if (ctx.environ.get("GLOWCAP_MCP_IDLE_MS")) |v| {
-        if (parseMs(v)) |n| limits.idle_ms = n;
+        limits.idle_ms = parseMs(v) orelse {
+            log.err(ctx.io, "invalid GLOWCAP_MCP_IDLE_MS {s}. Set it to a whole number of milliseconds, 0 to disable, or unset it", .{v});
+            return exit_codes.usage;
+        };
     }
     if (ctx.environ.get("GLOWCAP_MCP_MAX_SESSION_MS")) |v| {
-        if (parseMs(v)) |n| limits.max_session_ms = n;
+        limits.max_session_ms = parseMs(v) orelse {
+            log.err(ctx.io, "invalid GLOWCAP_MCP_MAX_SESSION_MS {s}. Set it to a whole number of milliseconds, 0 to disable, or unset it", .{v});
+            return exit_codes.usage;
+        };
     }
     if (parsed.flagString("tools")) |v| {
         catalog = catalogFromArg(v) orelse {

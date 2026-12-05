@@ -272,6 +272,32 @@ test "glowcap mcp exits 0 within a second of a SIGTERM that another thread takes
     try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
 }
 
+test "glowcap mcp refuses a cap in the environment that does not parse before it reads a message" {
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    cli.signals.resetForTest();
+    defer cli.signals.resetForTest();
+
+    for ([_][]const u8{ "GLOWCAP_MCP_IDLE_MS", "GLOWCAP_MCP_MAX_SESSION_MS" }) |name| {
+        try runtime.environ.put(name, "soon");
+        defer _ = runtime.environ.swapRemove(name);
+        cli.log.test_capture.reset();
+        cli.argv.test_stdout_capture.reset();
+        // A client that asks once and hangs up, so a server that ignored the
+        // value answers and exits instead of refusing.
+        const fds = try pipe();
+        defer close(fds[0]);
+        try send(fds[1], "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n");
+        close(fds[1]);
+        try std.testing.expectEqual(cli.exit_codes.usage, try runMcp(&runtime, fds[0], &.{"mcp"}));
+        const said = cli.log.test_capture.captured();
+        try std.testing.expect(std.mem.find(u8, said, name) != null);
+        try std.testing.expect(std.mem.find(u8, said, "soon") != null);
+        try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
+    }
+}
+
 test "glowcap mcp at its open-file limit refuses its stop before it reads a message" {
     var runtime: Runtime = undefined;
     runtime.init(gpa);
