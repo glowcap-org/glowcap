@@ -40,8 +40,8 @@ function PreviewImage({ service, image }: { service: string; image: OpenGraphMet
 }
 
 /** One fetch attempt lives outside the card presentation. Keeping this child
- * mounted across offered -> fetching avoids cancelling the effect because of
- * its own state transition. Removing or settling the card unmounts it and
+ * mounted across offered -> fetching and the loading card appearing avoids
+ * cancelling the effect because of its own state transitions. Removing or settling the card unmounts it and
  * cancels only the exact attempt it started. */
 function PreviewEffect(
 	{ service, conversation, preview }: { service: string; conversation: string; preview: DraftPreview },
@@ -128,19 +128,17 @@ function PreviewCard(
 			onClick={() => browser.removePreview(conversation, preview.id)}
 		/>
 	);
+	let card = null;
 	if (preview.state === "ready") {
-		return (
+		card = (
 			<article className="link-preview-card ready">
-				{effect}
 				{remove}
 				<PreviewLink service={service} url={preview.url} metadata={preview.metadata} />
 			</article>
 		);
-	}
-	if (preview.state === "failed") {
-		return (
+	} else if (preview.state === "failed") {
+		card = (
 			<article className="link-preview-card failed">
-				{effect}
 				{remove}
 				<div className="link-preview-failure">
 					<strong>{preview.failure.summary}</strong>
@@ -157,14 +155,19 @@ function PreviewCard(
 				)}
 			</article>
 		);
+	} else if (waiting) {
+		card = (
+			<article className="link-preview-card loading" aria-live="polite">
+				{remove}
+				<span>{linkPreviewLoading}</span>
+			</article>
+		);
 	}
-	if (!waiting) return effect;
 	return (
-		<article className="link-preview-card loading" aria-live="polite">
+		<>
 			{effect}
-			{remove}
-			<span>{linkPreviewLoading}</span>
-		</article>
+			{card}
+		</>
 	);
 }
 

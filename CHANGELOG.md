@@ -105,6 +105,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A link preview in the Rooms composer no longer stays on loading when the page it describes takes longer than a moment to answer.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel. The call now returns the mint refusal alone.
 - A Rooms member whose connection proves their key can still answer and stop the turns they asked a bot after a reload or a reconnect, while the room stays open. A different member who takes their nickname can do neither. A page that a Rooms server forwards is still a new member after a reload ([a page the server forwards](apps/rooms/limitations.md#a-page-the-server-forwards)). The fix is in the Rooms directory.
 - After a Rooms restart, a member whose upload was in flight can upload again. Before, every later upload failed with `LiveReferenceExpired`. The earlier upload reads as unknown, because nobody saw whether it arrived.
