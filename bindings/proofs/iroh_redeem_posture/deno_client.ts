@@ -135,8 +135,8 @@ verdictIn = true;
 // Teardown: dialing connections first (the recipient's close also tears down
 // the node-dialed exporter connection its redeem opened), then the servers,
 // whose close releases every accepted connection still borrowing their loop.
-recipient.close();
-toExporter.close();
+await recipient.close();
+await toExporter.close();
 await recipientRuntime.close();
 await gifterRuntime.close();
 exporter.close();
