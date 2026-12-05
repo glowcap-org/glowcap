@@ -99,22 +99,49 @@ try {
 				fail(`${when}: the room drew a manager capability it could not use: ${card.slice(0, 320)}`);
 			});
 		// The notice stays the same element as the card closes under it, so it
-		// keeps its time and does not enter again.
+		// keeps its time, and its entrance runs on from where it was instead of
+		// playing again. The verdict is read in the first frame the stack is out
+		// of the card, while an entrance played again would still run. The mark
+		// waits for the notice to have entered, so no motion starts after it.
+		await tab.waitForSelector(
+			'dialog.modal[open] #toasts .toast-slot:not(.is-entering) .toast[data-kind="success"]',
+		);
 		await tab.evaluate(() => {
 			const slot = document.querySelector('dialog.modal[open] #toasts .toast[data-kind="success"]')?.closest(
 				".toast-slot",
 			);
-			if (slot != null) Reflect.set(slot, "proofMark", true);
+			if (slot == null) return;
+			Reflect.set(slot, "proofMark", true);
+			Reflect.set(slot, "proofAnimations", slot.getAnimations({ subtree: true }));
 		});
 		await tab.click("#convcardClose");
-		await tab.waitForFunction(() => document.getElementById("toasts")?.closest("dialog") == null, undefined, {
-			timeout: 10_000,
-		}).catch(() => fail(`${when}: the notices stayed in the closed card`));
-		const kept = await tab.evaluate(() => {
-			const slot = document.querySelector('#toasts .toast[data-kind="success"]')?.closest(".toast-slot");
-			return slot != null && Reflect.get(slot, "proofMark") === true;
-		});
-		if (!kept) fail(`${when}: the notice was drawn again as the card closed, so it started over`);
+		const verdict = await tab.waitForFunction(
+			() => {
+				const stack = document.getElementById("toasts");
+				if (stack == null || stack.closest("dialog") != null) return false;
+				const slot = stack.querySelector('.toast[data-kind="success"]')?.closest(".toast-slot");
+				if (slot == null || Reflect.get(slot, "proofMark") !== true) return "drawn again";
+				const before: unknown = Reflect.get(slot, "proofAnimations");
+				const running = slot.getAnimations({ subtree: true });
+				const again = running.filter((animation) => !Array.isArray(before) || !before.includes(animation));
+				return again.length === 0
+					? "kept"
+					: again.map((animation) =>
+						animation instanceof CSSAnimation
+							? animation.animationName
+							: animation instanceof CSSTransition
+							? animation.transitionProperty
+							: "an animation"
+					).join(", ");
+			},
+			undefined,
+			{ timeout: 10_000 },
+		).then((answer) => answer.jsonValue())
+			.catch(() => fail(`${when}: the notices stayed in the closed card`));
+		if (verdict === "drawn again") {
+			fail(`${when}: the notice was drawn again as the card closed, so it started over`);
+		}
+		if (verdict !== "kept") fail(`${when}: the notice moved again as the card closed: ${verdict}`);
 	};
 
 	// Calibration. This page just minted this manager, so the act must carry. A

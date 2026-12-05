@@ -13,7 +13,9 @@
 // already in the top layer and in the tree that still accepts input. The
 // stack keeps one place in React's tree for its whole life, and only the
 // element that holds it moves between the dialog and the page, so a notice
-// up when a dialog opens or closes keeps its time and any hold on it.
+// up when a dialog opens or closes keeps its time. Where the browser moves an
+// element without removing it, the notice also keeps its focus, its hover,
+// and its entrance where it was.
 
 import * as store from "./store.ts";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -96,6 +98,23 @@ function stackHost(): HTMLDivElement {
 	return host;
 }
 
+/** An element that moves a child in without removing it, which keeps the
+ * child's focus, hover, and running animations. */
+interface MovingParent extends Element {
+	moveBefore(node: Node, child: Node | null): void;
+}
+
+function movesChildren(parent: Element): parent is MovingParent {
+	return typeof Reflect.get(parent, "moveBefore") === "function";
+}
+
+/** Put `host` at the end of `parent`, moving it where the browser can and
+ * removing and inserting it where it cannot. */
+function moveInto(parent: Element, host: HTMLElement): void {
+	if (host.isConnected && parent.isConnected && movesChildren(parent)) parent.moveBefore(host, null);
+	else parent.append(host);
+}
+
 export const Toasts = memo(function Toasts({ toasts }: { toasts: readonly ToastNotice[] }) {
 	const projection = useRoomsProjection();
 	const modal = useTopModalLayer();
@@ -137,8 +156,11 @@ export const Toasts = memo(function Toasts({ toasts }: { toasts: readonly ToastN
 	const anchor = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => {
 		if (host == null) return;
-		(modal ?? anchor.current)?.append(host);
 		return () => host.remove();
+	}, [host]);
+	useLayoutEffect(() => {
+		const parent = modal ?? anchor.current;
+		if (host != null && parent != null && host.parentNode !== parent) moveInto(parent, host);
 	}, [host, modal]);
 
 	const stack = (
