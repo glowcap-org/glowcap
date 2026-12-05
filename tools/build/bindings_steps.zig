@@ -361,8 +361,11 @@ pub fn registerChecks(
         const write = addRootedSystemCommand(b, .build_tool, &.{ "cargo", "fmt", "--all", "--manifest-path", manifest });
         write.has_side_effects = true;
         bindings_fmt_step.dependOn(&write.step);
-        const check = cargo.rustFmtCheck(b, manifest);
-        bindings_fmt_check_step.dependOn(&check.step);
+        if (std.mem.eql(u8, manifest, "apps/rooms/rust/Cargo.toml")) {
+            bindings_fmt_check_step.dependOn(&b.top_level_steps.get("rooms-rust-fmt-check").?.step);
+        } else {
+            bindings_fmt_check_step.dependOn(&cargo.rustFmtCheck(b, manifest).step);
+        }
         // Rooms has its own feature-complete workspace lint step, the binding
         // has the async whole-target leg registered above, and the Loam browser
         // proof compiles only for wasm32, so `loam-browser-build` lints it for

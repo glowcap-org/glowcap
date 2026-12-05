@@ -130,6 +130,7 @@ class PlanTest(unittest.TestCase):
             for phase, found in commands.items()
             if any("rooms-rust-lint" in command or "runtime-check-build" in command for command in found)
         }
+        self.assertTrue(any("rooms-rust-fmt-check" in command for command in commands["rooms-process"]))
         sources = sorted(
             path.relative_to(ROOT).as_posix()
             for path in (ROOT / "apps/rooms/rust").rglob("*.rs")
