@@ -48,7 +48,7 @@ test "adoption manifest rejects unreviewed draft and suite changes" {
 
     const cases = [_]struct { from: []const u8, to: []const u8, diagnostic: []const u8 }{
         .{ .from = "both | adopted", .to = "both | typo", .diagnostic = "must be adopted, deferred, or pending" },
-        .{ .from = "both | adopted", .to = "unknown | adopted", .diagnostic = "expected 1.0, next, or both" },
+        .{ .from = "both | adopted", .to = "unknown | adopted", .diagnostic = "expected one of: 1.0, next, both" },
         .{ .from = "both | adopted | `zig build test`", .to = "both | adopted | none", .diagnostic = "needs executable evidence" },
         .{ .from = "next | pending | none", .to = "next | pending | `zig build test`", .diagnostic = "cannot claim adoption evidence" },
         .{ .from = "next | pending | none | `docs/decision.md`", .to = "next | deferred | none | none", .diagnostic = "needs a repository decision path" },
@@ -78,6 +78,12 @@ test "adoption manifest rejects unreviewed draft and suite changes" {
     const separate = try std.mem.replaceOwned(u8, arena, manifest, suite_row, try std.mem.concat(arena, u8, &.{ baseline_only, next_only }));
     try writeTestFile(io, tmp.dir, manifest_path, separate);
     try expectManifestResult(io, tmp.dir, null);
+    // A draft section has one row whatever its profile.
+    const draft_next = try std.mem.replaceOwned(u8, arena, draft_row, "| both |", "| next |");
+    const split = try std.mem.replaceOwned(u8, arena, manifest, draft_row, try std.mem.concat(arena, u8, &.{ try std.mem.replaceOwned(u8, arena, draft_row, "| both |", "| 1.0 |"), draft_next }));
+    try writeTestFile(io, tmp.dir, manifest_path, split);
+    try expectManifestResult(io, tmp.dir, "section row `");
+    try writeTestFile(io, tmp.dir, manifest_path, separate);
     const plan = try @import("ocapn_conformance.zig").nextSuitePlan(io, arena, tmp.dir);
     try std.testing.expectEqual(@as(usize, 1), plan.len);
     try std.testing.expectEqualStrings("utils/captp.py", plan[0].name);
