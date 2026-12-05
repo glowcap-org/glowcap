@@ -1,6 +1,6 @@
-//! Cargo crates in the Zig build graph: the formatting check, the sidecar
-//! staticlib build, the link recipe that joins it to a Zig module, and the
-//! sidecar-runtime crate's test step.
+//! Cargo crates in the Zig build graph: the formatting check, the timed test
+//! runner, the sidecar staticlib build, the link recipe that joins it to a Zig
+//! module, and the sidecar-runtime crate's test step.
 
 const std = @import("std");
 const archives = @import("archives.zig");
@@ -13,6 +13,36 @@ const execution = @import("execution.zig");
 /// `--all` reaches every member of a workspace manifest.
 pub fn rustFmtCheck(b: *std.Build, manifest: []const u8) *std.Build.Step.Run {
     return commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "fmt", "--all", "--check", "--manifest-path", manifest });
+}
+
+/// How `tools/build/cargo_runner.py` runs each test executable Cargo starts.
+pub const TestRunner = struct {
+    /// Seconds each executable may run, or with `each_case` each of its tests.
+    deadline: u8,
+    /// List the executable's tests and run each in its own process.
+    each_case: bool = false,
+    /// Replay an executable's output only when it fails.
+    quiet_success: bool = false,
+};
+
+/// Make the `cargo test` that `run` holds start every test executable through
+/// `tools/build/cargo_runner.py`, which bounds it by `runner.deadline` from
+/// its own start. Cargo's freshness check, a rebuild, and a wait on a lock
+/// another Cargo command holds on the same build directory or package cache
+/// all come first, outside that deadline, so `run` is `child_bounded`. Add
+/// this before the run's `--` and libtest arguments.
+pub fn addTestRunner(run: *std.Build.Step.Run, runner: TestRunner) void {
+    const b = run.step.owner;
+    execution.checkDeterministicDeadline(runner.deadline);
+    const script = b.root.joinString(b.allocator, "tools/build/cargo_runner.py") catch @panic("OOM");
+    const quoted = std.json.Stringify.valueAlloc(b.allocator, script, .{}) catch @panic("OOM");
+    run.addArgs(&.{ "--config", b.fmt("target.'cfg(all())'.runner = ['python3', {s}{s}{s}, '{d}s']", .{
+        quoted,
+        if (runner.each_case) ", '--each-case'" else "",
+        if (runner.quiet_success) ", '--quiet-success'" else "",
+        runner.deadline,
+    }) });
+    execution.confineIrcToLoopback(run);
 }
 
 const RustSidecar = struct {

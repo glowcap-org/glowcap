@@ -36,18 +36,23 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     projection_cost.step.dependOn(application.production);
     b.step("bench-rooms-projection", "Count conversation and line-custody visits in the production Rooms projection").dependOn(&projection_cost.step);
     application.startup.step.dependOn(peers);
+    // The build budget for every test run below: the same workspace selection
+    // builds every test executable, so feature unification across the members
+    // matches the runs.
     const compile = commands.addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--quiet", "--locked", "--no-run", "--manifest-path", "apps/rooms/rust/Cargo.toml",
     });
     // Native proofs do not consume shared core libraries, headers or the CLI.
     // Keep archive freshness without rebuilding the full default installation.
-    // The runs below therefore stay on `execution.addSystemCommand`: the rooted
-    // form would add a `cargo test --no-run` prep that waits on the install.
     for (zig_archives) |archive| compile.step.dependOn(archive);
+    // Each run below starts its test executables through Cargo's target
+    // runner (`cargo.addTestRunner`), so a 30-second deadline times one
+    // executable from its own start. Cargo's freshness check and any wait on a
+    // lock another Cargo step in this workspace holds come before it.
     const maximum_foreign_prefix = "session_foreign::maximum_session_foreign_";
     const maximum_step = b.step("rooms-session-foreign-test", "Run maximum foreign session admission, capacity refusal and cold-source replacement traces (needs cargo)");
-    // Each independent scenario owns a 30-second process budget. Chain them
-    // so these maximum-population traces do not contend with one another.
+    // Chain the maximum-population traces so they do not contend with one
+    // another.
     var previous: *std.Build.Step = &compile.step;
     inline for (.{
         "admission_preserves_every_exact_identity",
@@ -55,43 +60,56 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
         "replacement_and_cold_copy_preserve_receipt_replay",
     }) |scenario| {
         inline for (.{ "sqlite", "lmdb" }) |engine| {
-            const maximum = execution.addSystemCommand(b, .{ .deterministic = 30 }, &.{
-                "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--lib", "--", "--exact", maximum_foreign_prefix ++ scenario ++ "_on_" ++ engine,
+            const maximum = commands.addRootedSystemCommand(b, .child_bounded, &.{
+                "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--lib",
             });
-            // An exact selector must execute its witness, including after a rename.
+            cargo.addTestRunner(maximum, .{ .deadline = 30 });
+            maximum.addArgs(&.{ "--", "--exact", maximum_foreign_prefix ++ scenario ++ "_on_" ++ engine });
+            // An exact selector must execute its witness, including after a
+            // rename. The executable that holds the test prints it.
             execution.expectStdOutMatch(maximum, "test result: ok. 1 passed;");
-            maximum.setCwd(b.path("."));
             maximum.step.dependOn(previous);
             setLibraryEnvironment(maximum);
             previous = &maximum.step;
         }
     }
     maximum_step.dependOn(previous);
-    const workspace_tests = execution.addSystemCommand(b, .{ .deterministic = 30 }, &.{
-        "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--", "--skip", maximum_foreign_prefix, "--skip", "session_executor::",
+    const workspace_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{
+        "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--tests",
     });
-    workspace_tests.setCwd(b.path("."));
+    cargo.addTestRunner(workspace_tests, .{ .deadline = 30, .quiet_success = true });
+    workspace_tests.addArgs(&.{ "--", "--skip", maximum_foreign_prefix, "--skip", "session_executor::" });
     workspace_tests.step.dependOn(maximum_step);
-    // Executor scenarios own their process window separately from the other
-    // workspace and documentation tests. Both commands select the same Cargo
-    // workspace, preserving feature unification and the complete test set.
-    const executor_tests = execution.addSystemCommand(b, .{ .deterministic = 30 }, &.{
-        "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--lib", "--", "session_executor::",
+    // Rustdoc compiles each documentation test when it runs it, so no deadline
+    // can time the test alone. The workspace's doc tests run as their own
+    // Cargo step under the build budget.
+    const doc_tests = commands.addRootedSystemCommand(b, .build_tool, &.{
+        "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--doc",
     });
-    executor_tests.setCwd(b.path("."));
+    execution.confineIrcToLoopback(doc_tests);
+    doc_tests.step.dependOn(&compile.step);
+    // Executor scenarios own their executables' deadlines separately from the
+    // other workspace tests. Every run selects the same Cargo workspace,
+    // preserving feature unification and the complete test set.
+    const executor_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{
+        "cargo", "test", "--quiet", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "--lib",
+    });
+    cargo.addTestRunner(executor_tests, .{ .deadline = 30, .quiet_success = true });
+    executor_tests.addArgs(&.{ "--", "session_executor::" });
     executor_tests.step.dependOn(&workspace_tests.step);
     // Where the test executables find glowcap's installed shared libraries at
     // load time, the way `rust-test` already binds its own.
     //
-    // Both proof runs select this workspace, so Cargo unifies features across
+    // Every proof run selects this workspace, so Cargo unifies features across
     // its members and the crates that link a transport hand that link to every
     // test binary built beside them. `-p rooms-glowcap --lib` on its own enables
     // no transport and needs nothing; the same tests under the workspace run
     // need `libglowcap_net_transport_iroh`, and without this resolved they fail
     // to start rather than to assert, a loader error with no test name in it.
-    for ([_]*std.Build.Step.Run{ compile, workspace_tests, executor_tests }) |run| setLibraryEnvironment(run);
+    for ([_]*std.Build.Step.Run{ compile, workspace_tests, doc_tests, executor_tests }) |run| setLibraryEnvironment(run);
     const rust_test_step = b.step("rooms-rust-test", "Run portable Rooms application and Rust/Zig static linking contracts on the host (needs cargo)");
     rust_test_step.dependOn(&executor_tests.step);
+    rust_test_step.dependOn(&doc_tests.step);
     // The one rustfmt check of the Rooms workspace: `rooms-rust-test` and
     // `bindings-fmt-check` both depend on it.
     const fmt_check_step = b.step("rooms-rust-fmt-check", "Check the Rooms Rust workspace's rustfmt formatting (needs cargo)");

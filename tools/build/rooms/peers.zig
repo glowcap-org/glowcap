@@ -2,6 +2,7 @@
 //! `rooms-server`: their build, install, run steps, and the identity,
 //! transport, restart, and shutdown proofs that ride `runtime-check`.
 const std = @import("std");
+const cargo = @import("../cargo.zig");
 const commands = @import("../commands.zig");
 const execution = @import("../execution.zig");
 
@@ -252,14 +253,11 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
 
     // Cargo launches the session and bot process suites through its target runner,
     // so each real process journey gets its own deadline and Cargo's environment.
-    const runner = b.root.joinString(b.allocator, "tools/build/rooms/process_cases.py") catch @panic("OOM");
-    const quoted_runner = std.json.Stringify.valueAlloc(b.allocator, runner, .{}) catch @panic("OOM");
-    const case_runner = b.fmt("target.'cfg(all())'.runner = ['python3', {s}]", .{quoted_runner});
     const Run = struct { targets: []const []const u8, posture: execution.Posture = .{ .deterministic = 30 } };
     const process_runs = [_]Run{
         .{ .targets = &.{ "--test", "archive_process", "--test", "server_process", "--test", "chat_process", "--bin", "rooms-session" } },
         .{ .targets = &.{ "--bin", "rooms-bot" } },
-        .{ .targets = &.{ "--test", "session_process", "--test", "bot_process", "--config", case_runner }, .posture = .child_bounded },
+        .{ .targets = &.{ "--test", "session_process", "--test", "bot_process" }, .posture = .child_bounded },
     };
     const test_step = b.step("rooms-peers-test", "Prove the archive peer, session peer, bot, and Rooms server's identity, transport, restart and shutdown (needs cargo)");
     var previous_process: *std.Build.Step = previous_unit;
@@ -273,6 +271,7 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
         Binary.chat.addTestEnv(process_run);
         process_run.addArgs(&.{ "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "-p", "rooms-product", "--features", "test-support" });
         process_run.addArgs(suite.targets);
+        if (suite.posture == .child_bounded) cargo.addTestRunner(process_run, .{ .deadline = 30, .each_case = true });
         process_run.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
         process_run.step.dependOn(previous_process);
         process_run.step.dependOn(&install.step);
