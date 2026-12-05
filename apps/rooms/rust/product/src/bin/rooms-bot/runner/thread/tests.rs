@@ -424,6 +424,36 @@ async fn the_table_closes_the_thread_whose_turn_ended_longest_ago() {
 	assert!(dirs.iter().all(|dirs| !dirs.recorded()));
 }
 
+/// A thread let go of past the bound holds its stem until it has closed, so
+/// a turn for its conversation waits instead of starting a second process.
+#[tokio::test]
+async fn an_evicted_thread_holds_its_stem_until_it_closes() {
+	let dirs: Vec<Dirs> = (0..=MAX_LIVE_THREADS)
+		.map(|n| Dirs::new(&format!("bot-thread-evicted-{n}")))
+		.collect();
+	let threads = std::cell::RefCell::new(Threads::default());
+	for (n, dirs) in dirs.iter().enumerate() {
+		let (_, live) = first(dirs, "one").await;
+		let conversation = ConversationId::new(format!("c{n}"));
+		threads
+			.borrow_mut()
+			.put(format!("s{n}"), conversation, String::new(), live.unwrap(), None);
+	}
+	let Holder::Closing(mut ended) = threads.borrow().holder("s0") else {
+		panic!("the evicted thread holds its stem while it closes");
+	};
+	let closed = async { while ended.changed().await.is_ok() {} };
+	tokio::time::timeout(Duration::from_secs(5), closed)
+		.await
+		.expect("the evicted thread closes");
+	assert!(matches!(threads.borrow().holder("s0"), Holder::Vacant));
+	assert!(matches!(threads.borrow().holder("s1"), Holder::Parked));
+	let tasks = threads.borrow_mut().close_all();
+	for task in tasks {
+		task.await.unwrap();
+	}
+}
+
 /// Wait until the task holding `live` has told at least `count` events.
 async fn told(live: &Live, count: usize) {
 	let started = Instant::now();

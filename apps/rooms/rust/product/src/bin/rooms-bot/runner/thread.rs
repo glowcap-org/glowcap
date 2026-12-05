@@ -100,6 +100,9 @@ pub struct Live {
 	events: mpsc::UnboundedReceiver<Event>,
 	reported: watch::Receiver<Reported>,
 	task: JoinHandle<()>,
+	/// Closes when the task holding the process ends, so a waiter learns the
+	/// process is gone.
+	ended: watch::Receiver<()>,
 }
 
 impl Live {
@@ -116,9 +119,10 @@ impl Live {
 			events,
 			reported,
 			task,
+			ended,
 		} = self;
 		// The task closes once the commands end.
-		drop((commands, events, reported));
+		drop((commands, events, reported, ended));
 		// tolerant: a task that panicked dropped its process, which ended its group.
 		let _ = task.await;
 	}
@@ -169,6 +173,8 @@ struct Held {
 	reported: watch::Sender<Reported>,
 	/// How long the thread may wait for its next turn.
 	idle: Duration,
+	/// Dropped when the task ends, which closes every waiter's receiver.
+	ended: watch::Sender<()>,
 }
 
 fn write(input: Option<&mpsc::UnboundedSender<String>>, lines: Vec<String>) {
@@ -217,6 +223,7 @@ fn decline_unheard(
 /// The task that holds one process until it ends.
 async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events: mpsc::UnboundedSender<Event>) {
 	let Held {
+		ended: _ended,
 		mut thread,
 		mut ids,
 		stdout,
@@ -464,6 +471,7 @@ pub fn open(
 	let (commands, commanded) = mpsc::unbounded_channel();
 	let (told_turn, events) = mpsc::unbounded_channel();
 	let (reports, reported) = watch::channel(Reported::default());
+	let (ended_tx, ended) = watch::channel(());
 	let held = Held {
 		thread,
 		ids,
@@ -473,12 +481,14 @@ pub fn open(
 		watched,
 		reported: reports,
 		idle,
+		ended: ended_tx,
 	};
 	let live = Live {
 		commands,
 		events,
 		reported,
 		task: tokio::spawn(hold(held, commanded, told_turn)),
+		ended,
 	};
 	Ok(Ok(Opened { live, asked }))
 }
@@ -486,7 +496,7 @@ pub fn open(
 mod parked;
 mod reported;
 mod turn;
-pub use parked::{Parked, Threads};
+pub use parked::{Holder, Opening, Parked, Threads, vacated};
 pub use reported::{Reported, Unset, Watch};
 pub use turn::{Hearing, resume};
 

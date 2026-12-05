@@ -173,3 +173,30 @@ fn a_setting_without_an_answer_is_never_sent_to_a_reopened_process() {
 	assert!(rig.log().contains(unknown));
 	assert!(bot.stop().success());
 }
+
+/// A conversation whose process the bound let go of waits for that process
+/// to close before its next turn starts another, instead of failing on the
+/// record the closing process still holds.
+#[test]
+fn a_message_to_an_evicted_conversation_waits_for_its_process_to_close() {
+	let rig = Rig::new("bot-thread-evicted");
+	let bot = rig.serve(acp(), None);
+	for n in 1..=4 {
+		rig.direct(n, &format!("c{n}"), "reply:one");
+		rig.wait_for_replies(usize::try_from(n).unwrap());
+		rig.wait_for_cursor(n);
+	}
+	std::fs::write(rig.workdir("c1").join("hold-close"), []).unwrap();
+	rig.direct(5, "c5", "reply:five");
+	rig.wait_for_replies(5);
+	rig.direct(6, "c1", "reply:again");
+	let sent = rig.wait_for_replies(6);
+	assert_eq!(sent[5]["text"], "again", "{sent:?}");
+	rig.wait_for_cursor(6);
+	let log = rig.log();
+	assert!(
+		!log.contains("something went wrong") && !log.contains("harness group record"),
+		"{log}"
+	);
+	assert!(bot.stop().success(), "the bot exited with a failure");
+}

@@ -78,6 +78,20 @@ async fn invoke_with<R: Rooms>(
 		(open, told)
 	};
 	let stem = inputs.place.record;
+	// A closing or starting process holds the conversation's record, and a
+	// second one would collide with it.
+	tokio::select! {
+		() = super::super::stopping(&mut *stop) => {
+			return Ok(Ran {
+				finish: Finish::Cancelled,
+				heard: Heard::NeverRan,
+				session: None,
+				notes: Vec::new(),
+			});
+		}
+		() = thread::vacated(&env.threads, stem) => {}
+	}
+	let _opening = thread::Threads::opening(&env.threads, stem);
 	let parked = match inputs.scheduled {
 		Some(_) => None,
 		None => env.threads.borrow_mut().take(stem),

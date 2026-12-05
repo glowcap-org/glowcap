@@ -28,7 +28,7 @@ use super::{
 use crate::bot::{
 	record::OPERATE,
 	rooms::{Called, ConversationId, Handle, Kind, LineLink, Rooms, Scope},
-	runner::thread::{Reported, Unset, Watch},
+	runner::thread::{Reported, Threads, Unset, Watch, vacated},
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::{
@@ -217,6 +217,15 @@ async fn change_parked<R: Rooms>(
 	set: Set,
 	(origin, stem): (&Origin, &str),
 ) -> Result<(), &'static str> {
+	if timeout(REOPEN_WAIT, vacated(&env.threads, stem)).await.is_err() {
+		return Err(UNANSWERED);
+	}
+	// A thread parked meanwhile takes the change itself.
+	let watch = env.threads.borrow().watch(stem);
+	if let Some(watch) = watch {
+		return answer(env, timeout(HOSTING_DEADLINE, watch.set(set)).await);
+	}
+	let _opening = Threads::opening(&env.threads, stem);
 	let started = match timeout(REOPEN_WAIT, reopen(env, origin, stem)).await {
 		Ok(Ok(started)) => started,
 		Ok(Err(Reopened::Gone)) => return Err(NOT_RESUMED),
@@ -233,12 +242,8 @@ async fn change_parked<R: Rooms>(
 		return Err(UNANSWERED);
 	}
 	let answered = timeout(HOSTING_DEADLINE, started.watch.set(set)).await;
-	// A turn that started meanwhile holds the session's process, and this one
-	// closes with its watch.
 	let result = answer(env, answered);
-	if !env.threads.borrow().holds(stem) {
-		park(env, started, stem, origin);
-	}
+	park(env, started, stem, origin);
 	result
 }
 
