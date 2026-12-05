@@ -58,7 +58,7 @@ const MAX_SENT_BYTES: usize =
 	MAX_BYTES.div_ceil(3) * 4 + JSON_COST * (MAX_TITLE_BYTES + MAX_COMMAND_BYTES) + FRAME_BYTES;
 const FRAME_BYTES: usize = 768;
 /// Largest discarded byte count representable exactly in a browser.
-const MAX_GONE: u64 = (1 << 53) - 1;
+const MAX_GONE: u64 = crate::fields::MAX_SAFE_INTEGER;
 /// The fewest bytes the source trims when it needs room. Trimming moves
 /// every byte it keeps, so it happens once for many writes.
 pub const TRIM_BYTES: usize = MAX_BYTES / 8;
@@ -199,7 +199,8 @@ pub enum Change {
 	/// The reference that types into the command and stops it, or nothing
 	/// when the command takes neither.
 	Control(Option<Control>),
-	/// The command ended. Its control goes with it.
+	/// The command ended. Its control goes with it, and an ended terminal
+	/// takes no further change.
 	End(Status),
 }
 
@@ -291,11 +292,11 @@ impl Terminal {
 		let withheld = self.output == Output::Withheld;
 		match change {
 			Change::Write(_) | Change::Trim(_) if withheld => Err(Refusal::Withheld),
+			_ if !running => Err(Refusal::Ended),
 			Change::Trim(count) => {
 				let fits = *count > 0 && *count as usize <= self.bytes().len();
 				if fits { Ok(()) } else { Err(Refusal::Trim) }
 			}
-			_ if !running => Err(Refusal::Ended),
 			Change::Write(bytes) => {
 				let fits = !bytes.is_empty() && bytes.len() <= MAX_WRITE_BYTES;
 				if fits { Ok(()) } else { Err(Refusal::Size) }
@@ -340,9 +341,6 @@ impl Terminal {
 	/// `TRIM_BYTES` so the next writes need none, and it ends after a line
 	/// when one ends within reach.
 	fn fit_change(&self, change: &Change) -> Result<Vec<Change>, Refusal> {
-		if self.closed() {
-			return Err(Refusal::Ended);
-		}
 		self.need(change)?;
 		let Change::Write(bytes) = change else {
 			return Ok(Vec::new());

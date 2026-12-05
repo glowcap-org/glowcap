@@ -11,9 +11,10 @@
 //! that object shows itself as the share shows it, so the link is no content
 //! of this one. Full shows every body to a follower at whole depth. Brief depth
 //! is the head, the last entry marked as outline, and the newest entry, as
-//! the outline shows them. Those are what a line draws: what the work last
-//! said to every reader and the step it is on. So every reader of a line gets
-//! the same small send whatever its share.
+//! the outline shows them. Those are what a brief draws: what the work last
+//! said to every reader and the step it is on. Every share shows the same
+//! entries and bodies at brief depth, and a control only when the share names
+//! its word.
 use crate::live::{
 	Control, Follow, Linked,
 	plain::{self, MAX_TITLE_BYTES, NotPlain},
@@ -39,7 +40,7 @@ pub const KIND: &str = "transcript";
 /// entry, a settled one first, and the transcript counts what it forgot.
 pub const MAX_ENTRIES: usize = 256;
 /// The largest millisecond value the browser reads without rounding.
-const MAX_MOMENT: u64 = (1 << 53) - 1;
+const MAX_MOMENT: u64 = crate::fields::MAX_SAFE_INTEGER;
 /// A turn may combine this many asks. Its distinct room askers stay visible
 /// in the head even when the entries that began it are evicted.
 pub const MAX_ROOM_ASKERS: usize = 8;
