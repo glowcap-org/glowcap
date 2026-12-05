@@ -266,6 +266,7 @@ so a peer with no listening socket can still reply and take part in a handoff.
 
 A configured Rooms bot can [run as a login service](rooms/bot.md#keeping-it-running) on Linux or macOS.
 A Rooms bot can join a listed room on request. Its operator can enable unattended acceptance of private invitations from one registered directory. [Rooms bot](rooms/bot.md#talking-to-it)
+A Rooms bot's line shows its agent's work as it happens and opens into a card that lists every step, with a subagent or a running command opening a card of its own. Whoever asked can stop the work and answer its questions, Claude Code and Pi take what the asker says while they work, and the operator decides an approval. [What a reader sees](rooms/bot.md#what-a-reader-sees-while-the-bot-works), [ADR-0077](decisions/adr/ADR-0077-agent-lines.md)
 
 - `zig build` installs the `glowcap` command. It can listen, dial, call, fetch, run an interactive CapTP lab, serve
   an MCP interface, and join a Rooms session ([CLI guide](cli.md)).

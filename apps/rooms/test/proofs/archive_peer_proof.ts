@@ -139,7 +139,7 @@ const deadline = setTimeout(() => fail("archive browser proof timed out after 12
 const state = await Deno.makeTempDir();
 const archive = startArchivePeer(state, ["--reachability=direct"], "inherit");
 const front = spawnWeb({
-	args: ["--transport=tcp", "0", "0"],
+	args: ["--transport=tcp", "0"],
 	cwd: ROOT,
 	stdout: "piped",
 	stderr: "inherit",

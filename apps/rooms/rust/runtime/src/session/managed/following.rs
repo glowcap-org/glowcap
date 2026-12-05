@@ -157,6 +157,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			let Some(owner) = this.upgrade() else {
 				return;
 			};
+			// Nothing from here to the end awaits, so a leave that finds this
+			// task's permit taken pushed its hold before this take. An await
+			// after the take would leave a hold pushed during it unended until
+			// the next leave.
 			let left = std::mem::take(&mut *owner.left.borrow_mut());
 			for held in left {
 				if let Err(error) = held.end() {

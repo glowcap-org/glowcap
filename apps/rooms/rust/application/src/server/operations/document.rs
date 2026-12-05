@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 /// The most IRC rows of one kind the document keeps.
 const MAX_IRC_ROWS: usize = super::MAX_OPERATIONS_ROWS;
-const MAX_GENERATION: u64 = (1 << 53) - 1;
+const MAX_GENERATION: u64 = crate::fields::MAX_SAFE_INTEGER;
 
 pub const FILE: &str = "operations.json";
 pub const VERSION: u64 = 1;

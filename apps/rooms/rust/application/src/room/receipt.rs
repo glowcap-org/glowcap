@@ -13,7 +13,7 @@ pub const POST_FILES: &str = "postFilesRetained";
 pub const ATTACH: &str = "attachRetained";
 pub const TAG: &str = "receipt";
 pub const REJECTED: &str = "receiptRejected";
-pub const MAX_REQUEST: u64 = (1 << 53) - 1;
+pub const MAX_REQUEST: u64 = crate::fields::MAX_SAFE_INTEGER;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

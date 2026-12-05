@@ -133,6 +133,7 @@ Releases before 0.1.7 are in the
 - A Rooms server with history on keeps at most 4,096 lines across all rooms, as documented, and no longer lets go of a room kept only for an open thread to make space for lines. Before, such rooms could let it keep more lines, and were the first to lose their threads.
 - **Forget room** also reaches a room only its kept history file remembers while the server runs with history off.
 - A Rooms server with history on keeps the lines of a room whose name is long in multi-byte characters. Before, the first line in such a room stopped the server with "File name too long". A history file an earlier build named in more than 218 bytes stops startup with its path: stop the server and move that file out of the history directory. Its lines are not carried over.
+- A Rooms terminal keeps a full-screen program on its alternate screen, with its style and whether the cursor shows, after the oldest output is trimmed. Update the bot and the session together: an older reader refuses a terminal that carries these modes.
 - A Pi agent line over 4 MiB that the bot needs whole fails the turn and names the record, and the next message continues the session. A tool call whose output passed what a transcript holds shows as trimmed.
 - A Rooms bot that starts again and opens a live object before its session has seen the old process leave now hosts it. Before, that open was refused.
 - When a setting change starts a Rooms bot's closed agent session again, the next message gets the agent's answer to it, not the answer the restart left unread.

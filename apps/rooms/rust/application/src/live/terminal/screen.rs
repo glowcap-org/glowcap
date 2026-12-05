@@ -11,11 +11,13 @@
 //! cells.
 //!
 //! A screen has one size for its life. A terminal draws its held bytes again
-//! at its current size.
+//! at its current size. Its modes are a `Modes`, which only `Modes::set`
+//! writes; the screen moves the cells and positions.
 use super::{
 	Refusal, Size,
+	modes::{self, Modes, Set},
 	parse::{Action, Params, Parser},
-	row::{Color, Row, Style},
+	row::{Color, Row},
 	width,
 };
 use alloc::{collections::VecDeque, vec::Vec};
@@ -36,18 +38,18 @@ pub struct Cursor {
 	pub visible: bool,
 }
 
-/// A cursor a command asked to keep: where it is, the style it writes in,
-/// and whether its row is full.
+/// A cursor a command asked to keep: where it is, and whether its row is
+/// full. The style it writes in is a mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Kept {
 	column: u16,
 	row: u16,
-	style: Style,
 	wrap_next: bool,
 }
 
-/// The main screen, set aside while the alternate one shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The main screen's rows and cursor, set aside while the alternate screen
+/// shows. It holds nothing while the main screen shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Main {
 	rows: Vec<Row>,
 	at: Kept,
@@ -58,21 +60,15 @@ pub struct Screen {
 	size: Size,
 	parser: Parser,
 	rows: Vec<Row>,
-	/// Present while the alternate screen shows.
-	main: Option<Main>,
+	main: Main,
 	history: VecDeque<Row>,
 	history_cells: usize,
 	column: u16,
 	row: u16,
 	/// The last column is written and the next character starts a new row.
 	wrap_next: bool,
-	style: Style,
 	kept: Kept,
-	/// The first and last rows of the region that scrolls.
-	top: u16,
-	bottom: u16,
-	wraps: bool,
-	cursor_visible: bool,
+	modes: Modes,
 }
 
 impl Screen {
@@ -82,26 +78,30 @@ impl Screen {
 	}
 	/// A screen nothing was written to, at a size already checked.
 	pub(super) fn empty(size: Size) -> Self {
-		Self::after_trim(size, Parser::default())
+		Self::after_trim(size, Parser::default(), Modes::default())
 	}
 
-	pub(super) fn after_trim(size: Size, parser: Parser) -> Self {
+	/// A screen that starts from what a trim keeps. A screen's state is its
+	/// cells, its positions, and its modes, and a trim loses the cells and the
+	/// positions and keeps every mode. So every grid starts blank, every cursor
+	/// at the top left, and the lexer and the modes are the ones given.
+	pub(super) fn after_trim(size: Size, parser: Parser, modes: Modes) -> Self {
+		let blank = || alloc::vec![Row::default(); usize::from(size.rows)];
 		Self {
 			size,
 			parser,
-			rows: alloc::vec![Row::default(); usize::from(size.rows)],
-			main: None,
+			rows: blank(),
+			main: Main {
+				rows: if modes.alternate() { blank() } else { Vec::new() },
+				at: Kept::default(),
+			},
 			history: VecDeque::new(),
 			history_cells: 0,
 			column: 0,
 			row: 0,
 			wrap_next: false,
-			style: Style::default(),
 			kept: Kept::default(),
-			top: 0,
-			bottom: size.rows - 1,
-			wraps: true,
-			cursor_visible: true,
+			modes,
 		}
 	}
 
@@ -120,12 +120,16 @@ impl Screen {
 		Cursor {
 			column: self.column,
 			row: self.row,
-			visible: self.cursor_visible,
+			visible: self.modes.cursor(),
 		}
 	}
 	/// Whether a full-screen program has the screen, which has no history.
 	pub fn alternate(&self) -> bool {
-		self.main.is_some()
+		self.modes.alternate()
+	}
+	#[cfg(test)]
+	pub(super) fn modes(&self) -> &Modes {
+		&self.modes
 	}
 
 	/// Read more of the command's output.
@@ -145,7 +149,11 @@ impl Screen {
 	}
 	/// The background an erase leaves: the one in use.
 	fn ground(&self) -> Color {
-		self.style.background
+		self.modes.style().background
+	}
+	/// The first and last rows of the region that scrolls.
+	fn region(&self) -> (u16, u16) {
+		self.modes.region(self.size.rows)
 	}
 
 	/// Keep a row that left the top of the main screen, within the bounds.
@@ -162,6 +170,16 @@ impl Screen {
 	}
 
 	fn act(&mut self, action: Action) {
+		let mut set = false;
+		modes::each(&action, |change| {
+			set = true;
+			let shown = self.alternate();
+			self.modes.set(change);
+			self.follow(change, shown);
+		});
+		if set {
+			return;
+		}
 		match action {
 			Action::Print(ch) => self.print(ch),
 			Action::Control(0x08) => self.go(self.row, self.column.saturating_sub(1)),
@@ -169,26 +187,14 @@ impl Screen {
 			Action::Control(0x0A..=0x0C) => self.line_feed(),
 			Action::Control(0x0D) => self.go(self.row, 0),
 			Action::Control(_) => {}
-			Action::Escape(b'7') => self.keep(),
-			Action::Escape(b'8') => self.restore(),
 			Action::Escape(b'D') => self.line_feed(),
 			Action::Escape(b'E') => {
 				self.go(self.row, 0);
 				self.line_feed();
 			}
 			Action::Escape(b'M') => self.reverse_line_feed(),
-			Action::Escape(b'c') => self.reset(),
 			Action::Escape(_) => {}
 			Action::Sequence { marker: 0, params, end } => self.sequence(&params, end),
-			Action::Sequence {
-				marker: b'?',
-				params,
-				end: end @ (b'h' | b'l'),
-			} => {
-				for at in 0..params.len() {
-					self.mode(params.or(at, 0), end == b'h');
-				}
-			}
 			Action::Sequence { .. } => {}
 		}
 	}
@@ -202,8 +208,9 @@ impl Screen {
 		if span > columns {
 			return;
 		}
+		let wraps = self.modes.wraps();
 		if self.wrap_next || usize::from(self.column) + span > columns {
-			if self.wraps {
+			if wraps {
 				self.line().wrap();
 				self.column = 0;
 				self.line_feed();
@@ -211,9 +218,9 @@ impl Screen {
 				self.column = (columns - span) as u16;
 			}
 		}
-		let (at, style) = (usize::from(self.column), self.style);
+		let (at, style) = (usize::from(self.column), self.modes.style());
 		self.line().put(at, ch, style, wide);
-		self.wrap_next = self.wraps && at + span >= columns;
+		self.wrap_next = wraps && at + span >= columns;
 		self.column = (at + span).min(columns - 1) as u16;
 	}
 
@@ -226,7 +233,7 @@ impl Screen {
 
 	fn line_feed(&mut self) {
 		self.wrap_next = false;
-		if self.row == self.bottom {
+		if self.row == self.region().1 {
 			self.scroll(1, true);
 		} else if self.row + 1 < self.size.rows {
 			self.row += 1;
@@ -234,7 +241,7 @@ impl Screen {
 	}
 	fn reverse_line_feed(&mut self) {
 		self.wrap_next = false;
-		if self.row == self.top {
+		if self.row == self.region().0 {
 			self.scroll(1, false);
 		} else {
 			self.row = self.row.saturating_sub(1);
@@ -244,14 +251,15 @@ impl Screen {
 	/// Scroll the region. Text that scrolls off the top of the main screen is
 	/// kept in the history.
 	fn scroll(&mut self, count: u16, up: bool) {
-		let keeps = up && self.top == 0 && self.main.is_none();
-		self.shift(self.top, count, up, keeps);
+		let top = self.region().0;
+		let keeps = up && top == 0 && !self.alternate();
+		self.shift(top, count, up, keeps);
 	}
 
 	/// Move the rows from `from` to the bottom of the region `count` rows up
 	/// or down, leaving blank rows where they were.
 	fn shift(&mut self, from: u16, count: u16, up: bool, keeps: bool) {
-		let (from, bottom) = (usize::from(from), usize::from(self.bottom));
+		let (from, bottom) = (usize::from(from), usize::from(self.region().1));
 		let count = usize::from(count).min(bottom + 1 - from);
 		let blank = Row::erased(self.ground());
 		if up {
@@ -272,57 +280,50 @@ impl Screen {
 		Kept {
 			column: self.column,
 			row: self.row,
-			style: self.style,
 			wrap_next: self.wrap_next,
 		}
 	}
 	fn back(&mut self, kept: Kept) {
-		self.style = kept.style;
 		self.go(kept.row, kept.column);
-		self.wrap_next = kept.wrap_next && self.wraps;
-	}
-	fn keep(&mut self) {
-		self.kept = self.here();
-	}
-	fn restore(&mut self) {
-		self.back(self.kept);
+		self.wrap_next = kept.wrap_next && self.modes.wraps();
 	}
 
-	/// Forget everything a command set. The history stays.
+	/// Move the cells and positions a mode change moves, after `Modes::set`
+	/// applied it. `shown` is whether the alternate screen showed before it.
+	fn follow(&mut self, change: Set<'_>, shown: bool) {
+		match change {
+			Set::Alternate(on) if on != shown => self.show_alternate(on),
+			Set::Kept(true) => self.kept = self.here(),
+			Set::Kept(false) => self.back(self.kept),
+			Set::Region(_) => self.go(0, 0),
+			Set::Reset => self.reset(),
+			Set::Alternate(_) | Set::Wraps(_) | Set::Cursor(_) | Set::Style(_) => {}
+		}
+	}
+
+	/// Forget every cell and position. The history stays.
 	fn reset(&mut self) {
 		*self = Self {
 			history: core::mem::take(&mut self.history),
 			history_cells: self.history_cells,
-			..Self::empty(self.size)
+			..Self::after_trim(self.size, core::mem::take(&mut self.parser), self.modes)
 		};
 	}
 
-	fn mode(&mut self, mode: u16, on: bool) {
-		match mode {
-			7 => self.wraps = on,
-			25 => self.cursor_visible = on,
-			47 | 1047 | 1049 => self.show_alternate(on),
-			1048 if on => self.keep(),
-			1048 => self.restore(),
-			_ => {}
-		}
-	}
-
+	/// Set the main screen aside, or bring it back.
 	fn show_alternate(&mut self, on: bool) {
-		if on && self.main.is_none() {
+		if on {
 			let rows = alloc::vec![Row::default(); self.rows.len()];
-			self.main = Some(Main {
+			self.main = Main {
 				rows: core::mem::replace(&mut self.rows, rows),
 				at: self.here(),
-			});
+			};
 			self.go(0, 0);
-		} else if !on && let Some(main) = self.main.take() {
+		} else {
+			let main = core::mem::take(&mut self.main);
 			self.rows = main.rows;
 			self.back(main.at);
-		} else {
-			return;
 		}
-		(self.top, self.bottom) = (0, self.size.rows - 1);
 	}
 
 	fn sequence(&mut self, params: &Params, end: u8) {
@@ -330,11 +331,13 @@ impl Screen {
 		let (rows, columns) = (self.size.rows, self.size.columns);
 		match end {
 			b'A' => {
-				let stop = if self.row >= self.top { self.top } else { 0 };
+				let top = self.region().0;
+				let stop = if self.row >= top { top } else { 0 };
 				self.go(self.row.saturating_sub(count).max(stop), self.column);
 			}
 			b'B' | b'e' => {
-				let stop = if self.row <= self.bottom { self.bottom } else { rows - 1 };
+				let bottom = self.region().1;
+				let stop = if self.row <= bottom { bottom } else { rows - 1 };
 				self.go(self.row.saturating_add(count).min(stop), self.column);
 			}
 			b'C' | b'a' => self.go(self.row, self.column.saturating_add(count)),
@@ -347,7 +350,8 @@ impl Screen {
 			b'J' => self.erase_rows(params.or(0, 0)),
 			b'K' => self.erase_cells(params.or(0, 0)),
 			b'L' | b'M' => {
-				if (self.top..=self.bottom).contains(&self.row) {
+				let (top, bottom) = self.region();
+				if (top..=bottom).contains(&self.row) {
 					self.shift(self.row, count, end == b'M', false);
 					self.go(self.row, 0);
 				}
@@ -364,14 +368,6 @@ impl Screen {
 				}
 				self.wrap_next = false;
 			}
-			b'm' => self.style.select(params),
-			b'r' => {
-				let (top, bottom) = (count - 1, params.or(1, rows).min(rows) - 1);
-				(self.top, self.bottom) = if top < bottom { (top, bottom) } else { (0, rows - 1) };
-				self.go(0, 0);
-			}
-			b's' => self.keep(),
-			b'u' => self.restore(),
 			_ => {}
 		}
 	}

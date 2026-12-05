@@ -1,7 +1,8 @@
 //! The terminal kind: one command's output as bytes, with a size and an end.
 //!
 //! The source keeps the bytes exactly as the command wrote them. When it
-//! trims the start, it keeps the lexer state at the new start. A reader
+//! trims the start, it keeps the lexer state at the new start and the modes
+//! the trimmed bytes left set, such as a full-screen program's screen. A reader
 //! turns the bytes it holds into a grid with `Screen`. The bytes are what a
 //! terminal receives, so a line ends with a carriage return and a line feed.
 //!
@@ -17,9 +18,11 @@ use crate::live::{
 	plain::{self, JSON_COST, MAX_TITLE_BYTES, NotPlain},
 };
 use alloc::{string::String, vec::Vec};
+use modes::Modes;
 use parse::Parser;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
+mod modes;
 mod parse;
 mod row;
 mod screen;
@@ -52,13 +55,18 @@ pub const MAX_ROWS: u16 = 120;
 /// The longest command a terminal names.
 pub const MAX_COMMAND_BYTES: usize = 4096;
 /// The most bytes one send of a terminal takes: a whole snapshot, with its
-/// bytes as base64, its title and command with every character a quote, and
-/// the names and numbers around them. A step is one write, which is less.
+/// bytes as base64, its title and command with every character a quote, its
+/// modes at their longest, and the names and numbers around them. A step is
+/// one write, which is less.
 const MAX_SENT_BYTES: usize =
-	MAX_BYTES.div_ceil(3) * 4 + JSON_COST * (MAX_TITLE_BYTES + MAX_COMMAND_BYTES) + FRAME_BYTES;
+	MAX_BYTES.div_ceil(3) * 4 + JSON_COST * (MAX_TITLE_BYTES + MAX_COMMAND_BYTES) + MAX_MODES_BYTES + FRAME_BYTES;
+/// The longest a screen's modes encode: every mode away from its ground,
+/// each style with both colors as red, green, and blue and every mark, and
+/// a scroll region with both rows.
+const MAX_MODES_BYTES: usize = 338;
 const FRAME_BYTES: usize = 768;
 /// Largest discarded byte count representable exactly in a browser.
-const MAX_GONE: u64 = (1 << 53) - 1;
+const MAX_GONE: u64 = crate::fields::MAX_SAFE_INTEGER;
 /// The fewest bytes the source trims when it needs room. Trimming moves
 /// every byte it keeps, so it happens once for many writes.
 pub const TRIM_BYTES: usize = MAX_BYTES / 8;
@@ -181,8 +189,24 @@ pub struct Terminal {
 	status: Status,
 	control: Option<Control>,
 	output: Output,
-	#[serde(default, skip_serializing_if = "Parser::ground")]
+	/// The lexer where the trimmed bytes left it.
+	#[serde(default, skip_serializing_if = "Parser::ground", deserialize_with = "carried")]
 	prefix: Parser,
+	/// What the trimmed bytes left set, which a screen starts from.
+	#[serde(default, skip_serializing_if = "Modes::ground", deserialize_with = "carried")]
+	modes: Modes,
+}
+
+/// Read a field a state leaves out when it is what a fresh terminal holds,
+/// so a state that spells that out is refused.
+fn carried<'de, T: Deserialize<'de> + Default + PartialEq, D: Deserializer<'de>>(from: D) -> Result<T, D::Error> {
+	let value = T::deserialize(from)?;
+	if value == T::default() {
+		return Err(serde::de::Error::custom(
+			"a state leaves out what a fresh terminal holds",
+		));
+	}
+	Ok(value)
 }
 
 /// One change to a terminal.
@@ -199,7 +223,8 @@ pub enum Change {
 	/// The reference that types into the command and stops it, or nothing
 	/// when the command takes neither.
 	Control(Option<Control>),
-	/// The command ended. Its control goes with it.
+	/// The command ended. Its control goes with it, and an ended terminal
+	/// takes no further change.
 	End(Status),
 }
 
@@ -213,6 +238,7 @@ impl Terminal {
 			status: Status::Running,
 			control,
 			prefix: Parser::default(),
+			modes: Modes::default(),
 			output: Output::Kept {
 				gone: 0,
 				bytes: Vec::new(),
@@ -250,7 +276,7 @@ impl Terminal {
 	/// The screen the bytes held draw, read from the lexer state at their
 	/// start.
 	pub fn screen(&self) -> Screen {
-		let mut screen = Screen::after_trim(self.size, self.prefix.clone());
+		let mut screen = Screen::after_trim(self.size, self.prefix.clone(), self.modes);
 		screen.feed(self.bytes());
 		screen
 	}
@@ -268,7 +294,10 @@ impl Terminal {
 		if self.bytes().len() > MAX_BYTES || self.gone() > MAX_GONE {
 			return Err(Refusal::Size);
 		}
-		if !self.prefix.valid_prefix() || (self.gone() == 0 && !self.prefix.ground()) {
+		if !self.prefix.valid_prefix()
+			|| !self.modes.valid()
+			|| (self.gone() == 0 && !(self.prefix.ground() && self.modes.ground()))
+		{
 			return Err(Refusal::Prefix);
 		}
 		if self.status != Status::Running && self.control.is_some() {
@@ -291,11 +320,11 @@ impl Terminal {
 		let withheld = self.output == Output::Withheld;
 		match change {
 			Change::Write(_) | Change::Trim(_) if withheld => Err(Refusal::Withheld),
+			_ if !running => Err(Refusal::Ended),
 			Change::Trim(count) => {
 				let fits = *count > 0 && *count as usize <= self.bytes().len();
 				if fits { Ok(()) } else { Err(Refusal::Trim) }
 			}
-			_ if !running => Err(Refusal::Ended),
 			Change::Write(bytes) => {
 				let fits = !bytes.is_empty() && bytes.len() <= MAX_WRITE_BYTES;
 				if fits { Ok(()) } else { Err(Refusal::Size) }
@@ -322,7 +351,7 @@ impl Terminal {
 					return Err(Refusal::Withheld);
 				};
 				let cut = count as usize;
-				self.prefix.discard(&bytes[..cut]);
+				self.prefix.discard(&bytes[..cut], &mut self.modes);
 				bytes.drain(..cut);
 				*gone = gone.saturating_add(u64::from(count)).min(MAX_GONE);
 			}
@@ -340,9 +369,6 @@ impl Terminal {
 	/// `TRIM_BYTES` so the next writes need none, and it ends after a line
 	/// when one ends within reach.
 	fn fit_change(&self, change: &Change) -> Result<Vec<Change>, Refusal> {
-		if self.closed() {
-			return Err(Refusal::Ended);
-		}
 		self.need(change)?;
 		let Change::Write(bytes) = change else {
 			return Ok(Vec::new());
@@ -418,6 +444,7 @@ impl Live for Terminal {
 			} else {
 				Parser::default()
 			},
+			modes: if follow.whole() { self.modes } else { Modes::default() },
 			output: if follow.whole() {
 				self.output.clone()
 			} else {

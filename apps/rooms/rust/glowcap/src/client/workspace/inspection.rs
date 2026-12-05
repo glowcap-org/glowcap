@@ -176,7 +176,10 @@ impl<D: Deadline> OperationsReader<D> {
 		kind: Option<ReferenceKind>,
 	) -> Result<view::Page, Error> {
 		view::validate_query("selected", query).map_err(|e| loam::refusal(e.to_string()))?;
-		if self.kind.is_some() || (kind.is_some() && category != Category::References) || cursor >= 1 << 53 {
+		if self.kind.is_some()
+			|| (kind.is_some() && category != Category::References)
+			|| cursor > rooms_application::fields::MAX_SAFE_INTEGER
+		{
 			return Err(loam::refusal("invalid operator page selection").into());
 		}
 		let mut args = vec![

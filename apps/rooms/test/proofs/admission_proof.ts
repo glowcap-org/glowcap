@@ -19,7 +19,6 @@ const front = spawnWeb({
 		"--http-admission-rates=preview=1/1",
 		"--http-admission-aggregate-scale=1",
 		"0",
-		"0",
 	],
 	cwd: ROOT,
 	stdout: "piped",
