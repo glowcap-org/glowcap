@@ -48,16 +48,20 @@ pub const FILE_BYTES: usize = (COMPACT_AT - 1) * MAX_ROW_BYTES + MAX_HEADER_BYTE
 /// while the index holds [LINES_KEPT] of the room's lines. Every other
 /// change rewrites the file to the index's tail or deletes it.
 const LARGE_FILES: usize = LINES_KEPT_TOTAL / LINES_KEPT;
-/// The pre-read ceiling for the whole history directory:
+/// The pre-read ceiling for the whole history directory. Its largest state
+/// is an append's crash window: the line is on disk and the rooms it evicted
+/// are not yet deleted, so the directory holds every file the index held
+/// within both limits, plus that one row, perhaps in a new room's file:
 /// - `LARGE_FILES` files at [FILE_BYTES] each. A large file holds
 ///   [COMPACT_AT] - 1 rows for [LINES_KEPT] lines, so the directory is
-///   largest when as many files as the index allows are large.
-/// - The lines those leave, one row each, in the other files.
-/// - The evicted room's file an append's crash window leaves beside them
-///   (the surplus [ROOM_FILES] admits), at [FILE_BYTES].
-/// - A header row in every file.
+///   largest when as many files as the index allows are large. A row
+///   appended to one keeps it within [FILE_BYTES].
+/// - The lines those leave, one row each, in the other files, and the
+///   appended row.
+/// - A header row in every file, the surplus one [ROOM_FILES] admits
+///   included.
 pub const DISK_BYTES: usize =
-	(LARGE_FILES + 1) * FILE_BYTES + (LINES_KEPT_TOTAL % LINES_KEPT) * MAX_ROW_BYTES + ROOM_FILES * MAX_HEADER_BYTES;
+	LARGE_FILES * FILE_BYTES + (LINES_KEPT_TOTAL % LINES_KEPT + 1) * MAX_ROW_BYTES + ROOM_FILES * MAX_HEADER_BYTES;
 /// Append and whole-room deletion are two filesystem operations, so a crash
 /// may leave one surplus room standing. Startup admits exactly that one.
 pub const ROOM_FILES: usize = ROOMS_KEPT + 1;
