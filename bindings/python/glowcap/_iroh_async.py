@@ -177,20 +177,25 @@ class _IrohLoop:
             w.conn.close()
         self._conns.clear()
         cancel_failure: BaseException | None = None
-        for request_id, fut in list(self._dials.items()):
-            try:
-                self._netlayer.cancel_connect(request_id)
-            except Exception as error:
-                # Every dial is still settled and the rest of the close still
-                # runs; the first failed cancel is the loop's failure.
-                # A failure passed to close() wins over this one: the first cause is kept.
-                if cancel_failure is None:
-                    cancel_failure = error
-            if not fut.done():
-                fut.set_exception(failure or GlowcapError(_ERR_CLOSED, "iroh loop closed"))
-        self._dials.clear()
-        if self._failure is None:
-            self._failure = cancel_failure
+        try:
+            for request_id in list(self._dials):
+                try:
+                    self._netlayer.cancel_connect(request_id)
+                except Exception as error:
+                    # Every dial is still settled and the rest of the close still
+                    # runs; the first failed cancel is the loop's failure.
+                    # A failure passed to close() wins over this one: the first cause is kept.
+                    if cancel_failure is None:
+                        cancel_failure = error
+        finally:
+            # An interrupt raised by a cancel still propagates, after every dial
+            # is settled and none stays registered.
+            for fut in self._dials.values():
+                if not fut.done():
+                    fut.set_exception(failure or GlowcapError(_ERR_CLOSED, "iroh loop closed"))
+            self._dials.clear()
+            if self._failure is None:
+                self._failure = cancel_failure
 
     def _wake_closed(self, w: _ConnWaiters, failure: BaseException | None = None) -> None:
         w.closed = True

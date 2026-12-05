@@ -127,6 +127,8 @@ def main() -> int:
     asyncio.run(failures._iroh_readiness_failure_settles_waiters_exactly())
     print("python test OK: iroh readiness faults settle every waiter exactly")
     asyncio.run(failures._iroh_cancel_failure_never_skips_cleanup())
+    asyncio.run(failures._iroh_interrupted_close_settles_every_dial())
+    print("python test OK: an interrupted iroh close still settles every dial")
     print("python test OK: a failed iroh cancel never skips the close and reaches the dial's caller")
     asyncio.run(failures._local_tell_failure_belongs_to_host())
     print("python test OK: local tell failure enters its Host diagnostic seam")

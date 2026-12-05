@@ -410,6 +410,36 @@ async def _iroh_cancel_failure_never_skips_cleanup() -> None:
     assert DialNetlayer.last.closed, "a failed cancel left the netlayer open"
 
 
+async def _iroh_interrupted_close_settles_every_dial() -> None:
+    from glowcap.iroh import _IrohLoop
+
+    class Netlayer:
+        def __init__(self):
+            self.cancelled = []
+
+        def cancel_connect(self, request_id):
+            self.cancelled.append(request_id)
+            if len(self.cancelled) == 1:
+                raise KeyboardInterrupt
+
+    netlayer = Netlayer()
+    loop = _IrohLoop(netlayer)
+    first = asyncio.get_running_loop().create_future()
+    second = asyncio.get_running_loop().create_future()
+    loop._dials[11] = first
+    loop._dials[12] = second
+    try:
+        loop.close()
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("the interrupt did not reach the caller of close()")
+    assert first.done() and second.done(), "an interrupted close left a dial unsettled"
+    assert not loop._dials, "an interrupted close left a dial registered"
+    first.exception()
+    second.exception()
+
+
 async def _local_tell_failure_belongs_to_host() -> None:
     from glowcap._trampoline import _BehaviorEntry, _tell_local
 
