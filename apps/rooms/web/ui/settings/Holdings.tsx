@@ -16,6 +16,7 @@ import type { RoomConv } from "../conversation.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
 import { ArchiveHolding } from "./History.tsx";
 import { IssuedArchiveShares } from "./ArchiveShares.tsx";
+import { BotOperator } from "./BotOperator.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import {
 	holdingsCopyAttached,
@@ -173,6 +174,7 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 
 			<ArchiveHolding archiveTarget={archiveTarget} />
 			<IssuedArchiveShares archiveTarget={archiveTarget} />
+			<BotOperator />
 
 			<h3 className="well-title overline" id="opsLegend">{holdingsOpsTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="opsLegend">
