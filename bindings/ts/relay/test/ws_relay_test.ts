@@ -532,3 +532,23 @@ Deno.test("webSocketRelay runs the session on the limits it checked before the d
 	await relayed;
 	assertEquals(farClosed, 1);
 });
+
+Deno.test("webSocketRelay keeps a failed close behind the option refusal", async () => {
+	const closeFailure = new Error("socket close refused");
+	class RefusingClose extends FakeWebSocket {
+		override close(): void {
+			throw closeFailure;
+		}
+	}
+	let dialed = false;
+	const rejection = await webSocketRelay(
+		new RefusingClose() as unknown as WebSocket,
+		() => (dialed = true, Promise.reject(new Error("never dialed"))),
+		"dial failed",
+		{ idleTimeoutMs: 0, maxBytesPerSession: 0 },
+		{ inboundHighWaterBytes: 0 },
+	).catch((error) => error);
+	if (!(rejection instanceof RangeError)) throw new Error(`refusal rejected as ${String(rejection)}`);
+	assertEquals(secondaryFailures(rejection)[0], closeFailure);
+	assertEquals(dialed, false);
+});

@@ -165,7 +165,7 @@ function wsByteIo(socket: WebSocket, options?: WebSocketRelayOptions): WsByteIo 
  * socket closes with 1011 so the browser learns the relay leg failed, not the
  * session. A config `checkRelayConfig` refuses, or an option the adapter
  * refuses, closes the socket with 1011 the same way, never dials, and rejects
- * with the `RangeError`. Capacity admission
+ * with that refusal. Capacity admission
  * and the far-side allow-list are the caller's job; this is the pump alone.
  */
 export async function webSocketRelay(
@@ -180,7 +180,7 @@ export async function webSocketRelay(
 		io = wsByteIo(socket, options);
 	} catch (refusal) {
 		// Nothing is attached to the socket yet, so closing it is the whole release.
-		socket.close(1011, RELAY_MISCONFIGURED);
+		await retainCleanupFailures(refusal, [() => socket.close(1011, RELAY_MISCONFIGURED)]);
 		throw refusal;
 	}
 	const { source, sink, close, cancel } = io;
