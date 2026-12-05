@@ -32,7 +32,8 @@ import type { LiveCall, LiveKind, LiveUnder } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { openedClass } from "../../web/ui/live/OpenedCard.tsx";
 import { LiveOpenedView, openedHead } from "../../web/ui/live/LiveOpenedView.tsx";
-import { setBody } from "../../web/ui/live/thread/Settings.tsx";
+import { setBody, Setting } from "../../web/ui/live/thread/Settings.tsx";
+import { ActionRun } from "../../web/ui/async_action.ts";
 import { askedTurn } from "../../web/ui/live/act.ts";
 import { askedAs } from "../../web/ui/live/transcript/Asked.tsx";
 import { offered, standingRow, SuggestRow, takesRow } from "../../web/ui/Suggest.tsx";
@@ -351,6 +352,19 @@ Deno.test("a reader whose share operates changes each setting through its contro
 		const offered = settingsOf(state, true);
 		assert(!offered.includes('aria-haspopup="menu"') && !offered.includes('role="switch"'), offered);
 		assert(offered.includes("Opus"), offered);
+	}
+});
+
+Deno.test("a setting whose change is pending refuses a press and keeps the keyboard on it", () => {
+	const settings = parseThread(THREAD_OPEN_OPERATES)?.settings ?? [];
+	const press = new ActionRun<[body: string]>(() => () => new Promise(() => {}), noop);
+	void press.run(setBody("model", "sonnet"));
+	assert(press.busy, "the change is pending");
+	const drawn = settings.map((setting) => renderToStaticMarkup(createElement(Setting, { setting, press })));
+	assert(drawn.length === 2, "the sample holds a choice and a toggle");
+	for (const html of drawn) {
+		// A disabled control would drop the focus of the reader who pressed it.
+		assert(html.includes('aria-disabled="true"') && !html.includes('disabled=""'), html);
 	}
 });
 

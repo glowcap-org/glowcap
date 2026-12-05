@@ -154,6 +154,7 @@ Releases before 0.1.7 are in the
 - When testing a Rooms server fails outright, the Server field says why and Test is available again. Before, the button stayed busy. The Settings card now says why its own check failed, where it showed only that the server was away.
 - When a Rooms card's work changes how it stands, a screen reader hears the work's name with the new words, instead of a bare "Done" or "Failed with exit code 1".
 - While you type into a Rooms terminal that has trimmed its oldest output, a screen reader hears only the new row, instead of the whole screen again.
+- Choosing a Rooms bot session's setting with the keyboard leaves focus on that setting while the change is pending, instead of dropping it to the page.
 
 ## [0.1.9] - 2026-11-27
 
