@@ -45,13 +45,14 @@ class EvidenceTest(unittest.TestCase):
         relation="identical",
         late=0,
         settle=0,
+        slow=0,
     ):
         with tempfile.TemporaryDirectory() as temporary:
             stub(
                 temporary,
                 "gh",
                 """#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 with open(os.environ['EVIDENCE_CALL'], 'a') as output:
     output.write(json.dumps(sys.argv[1:]) + '\\n')
 if int(os.environ['EVIDENCE_STATUS']):
@@ -68,6 +69,7 @@ if any('/jobs?' in argument for argument in sys.argv):
 else:
     with open(os.environ['EVIDENCE_CALL']) as calls:
         reads = sum('/actions/workflows/' in line for line in calls)
+    time.sleep(float(os.environ['EVIDENCE_SLOW']))
     listed = reads > int(os.environ['EVIDENCE_LATE'])
     print(os.environ['EVIDENCE_RESPONSE'] if listed else json.dumps({'workflow_runs': []}))
 """,
@@ -81,6 +83,7 @@ else:
                 EVIDENCE_CURRENT=current,
                 EVIDENCE_RELATION=relation,
                 EVIDENCE_LATE=str(late),
+                EVIDENCE_SLOW=str(slow),
                 DEPLOY_SHA=commit,
                 GITHUB_SHA=commit,
                 GH_TOKEN="test-token",
@@ -158,6 +161,11 @@ else:
             1,
             "a listed run that did not validate the commit is an answer, not a delay",
         )
+
+    def test_a_read_slower_than_the_window_is_still_read_again(self):
+        accepted, _ = self.evidence([RUN], late=1, settle=0.1, slow=0.3)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertEqual(sum(any("/actions/workflows/" in a for a in c) for c in self.api_calls), 2)
         scheduled, _ = self.evidence([dict(RUN, event="schedule")], settle=0.2)
         self.assertEqual(scheduled.returncode, 1, scheduled.stderr)
         self.assertEqual(

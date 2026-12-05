@@ -12,8 +12,9 @@ retain their status. No publication occurs.
 
 Promote moves main the moment that run completes, and GitHub can list the
 finished run some seconds later. While no finished push or manual run of the
-commit is listed, the lookup is read again for up to --settle seconds. A
-listed one that did not validate the commit is refused at once.
+commit is listed, the lookup is read again for up to --settle seconds after
+its first answer. A listed one that did not validate the commit is refused at
+once.
 """
 
 import argparse
@@ -63,7 +64,7 @@ def main():
         "--settle",
         type=float,
         default=SETTLE_SECONDS,
-        help=f"seconds to keep reading while no finished validating run is listed (default {SETTLE_SECONDS})",
+        help=f"seconds to keep reading after the first answer lists no finished validating run (default {SETTLE_SECONDS})",
     )
     parser.add_argument("commit")
     args = parser.parse_args()
@@ -95,7 +96,7 @@ def main():
             file=sys.stderr,
         )
         return 1
-    deadline = time.monotonic() + args.settle
+    deadline = None
     while True:
         status, listed, url = validating_run(repository, args.commit)
         if status:
@@ -103,6 +104,9 @@ def main():
         if url:
             print(url)
             return 0
+        # The window opens at the first answer, so a slow read cannot use it up.
+        if deadline is None:
+            deadline = time.monotonic() + args.settle
         remaining = deadline - time.monotonic()
         if listed or remaining <= 0:
             break
