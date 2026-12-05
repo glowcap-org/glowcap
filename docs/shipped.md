@@ -264,7 +264,7 @@ so a peer with no listening socket can still reply and take part in a handoff.
 
 ## Tools and applications
 
-A configured Rooms bot can [run as a login service](rooms/bot.md#keeping-it-running) on Linux.
+A configured Rooms bot can [run as a login service](rooms/bot.md#keeping-it-running) on Linux or macOS.
 A Rooms bot can join a listed room on request. Its operator can enable unattended acceptance of private invitations from one registered directory. [Rooms bot](rooms/bot.md#talking-to-it)
 
 - `zig build` installs the `glowcap` command. It can listen, dial, call, fetch, run an interactive CapTP lab, serve

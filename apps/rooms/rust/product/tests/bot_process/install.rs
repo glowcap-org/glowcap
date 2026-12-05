@@ -48,6 +48,39 @@ fn a_configured_bot_installs_beside_its_package_launcher() {
 	assert!(ok, "{installed}");
 	let file = Path::new(installed["file"].as_str().unwrap());
 	assert!(file.starts_with(&home));
+	if cfg!(target_os = "macos") {
+		let conversion = Command::new("/usr/bin/plutil")
+			.args(["-convert", "json", "-o", "-", "--"])
+			.arg(file)
+			.output()
+			.unwrap();
+		assert!(
+			conversion.status.success(),
+			"{}",
+			String::from_utf8_lossy(&conversion.stderr)
+		);
+		let plist: Value = serde_json::from_slice(&conversion.stdout).unwrap();
+		let label = installed["service"].as_str().unwrap();
+		assert_eq!(plist["Label"], label);
+		assert_eq!(file, home.join("Library/LaunchAgents").join(format!("{label}.plist")));
+		assert_eq!(
+			plist["ProgramArguments"],
+			json!([
+				launcher,
+				"apps",
+				"rooms",
+				"bot",
+				"serve",
+				"--login-service",
+				"--dir",
+				installed["dir"]
+			])
+		);
+		assert_eq!(plist["EnvironmentVariables"], json!({"PATH":"/usr/bin:/bin"}));
+		assert_eq!(plist["KeepAlive"], json!({"SuccessfulExit": false}));
+		assert_eq!(installed["stop"], format!("launchctl bootout gui/$(id -u)/{label}"));
+		assert_eq!(installed["inspect"], format!("launchctl print gui/$(id -u)/{label}"));
+	}
 	let unit = fs::read_to_string(file).unwrap();
 	assert!(unit.contains(launcher.to_str().unwrap()), "{unit}");
 	assert!(!unit.contains(rig.glowcap().to_str().unwrap()), "{unit}");
