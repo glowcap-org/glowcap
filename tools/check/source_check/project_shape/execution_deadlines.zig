@@ -6,6 +6,7 @@
 //! declaration-to-classification completeness for the standard gate suites.
 
 const std = @import("std");
+const source_tree = @import("../source_tree.zig");
 const text_match = @import("../text_match.zig");
 const violation_log = @import("../violation_log.zig");
 const syntax = @import("execution_deadlines/syntax.zig");
@@ -34,17 +35,31 @@ pub fn check(
     defer gpa.free(root_source);
     try checkBuildFile(gpa, violations, "build.zig", root_source);
 
-    var dir = root.openDir(io, "tools/build", .{ .iterate = true }) catch |err| {
-        try appendViolation(gpa, violations, "tools/build: failed to inventory execution postures with {s}", .{@errorName(err)});
+    try checkBuildTree(io, gpa, root, violations);
+}
+
+fn keepZigSource(path: []const u8) bool {
+    return std.mem.endsWith(u8, path, ".zig");
+}
+
+/// Every Zig file beneath `tools/build`, subdirectories included: the build
+/// graph's subject folders construct processes the same way the top level does.
+fn checkBuildTree(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    root: std.Io.Dir,
+    violations: *std.ArrayList([]const u8),
+) !void {
+    const files = (try source_tree.collectSourceFiles(io, gpa, root, "tools/build", keepZigSource)) orelse {
+        try appendViolation(gpa, violations, "tools/build: failed to inventory execution postures: not a directory", .{});
         return;
     };
-    defer dir.close(io);
-    var it = dir.iterate();
-    while (try it.next(io)) |entry| {
-        if (entry.kind == .directory or !std.mem.endsWith(u8, entry.name, ".zig")) continue;
-        const path = try gpa.print("tools/build/{s}", .{entry.name});
-        defer gpa.free(path);
-        const source = dir.readFileAlloc(io, entry.name, gpa, .limited(1 << 21)) catch |err| {
+    defer {
+        for (files) |path| gpa.free(path);
+        gpa.free(files);
+    }
+    for (files) |path| {
+        const source = root.readFileAlloc(io, path, gpa, .limited(1 << 21)) catch |err| {
             try appendViolation(gpa, violations, "{s}: failed to read execution postures with {s}", .{ path, @errorName(err) });
             continue;
         };
@@ -136,6 +151,19 @@ fn isFunctionDeclaration(code: []const u8, call_at: usize) bool {
     return std.mem.find(u8, code[start..call_at], "fn ") != null;
 }
 
+/// `row.field`: one identifier read from another. A table row states its own
+/// deadline, and `tools/build/execution.zig` refuses a value outside the
+/// posture's bound while the graph is configured, so the value is bounded
+/// without being a literal at the call. Any expression, call, or longer path
+/// is not this shape.
+fn isRowFieldRead(text: []const u8) bool {
+    const owner = syntax.leadingIdentifier(text) orelse return false;
+    if (owner.len + 1 >= text.len or text[owner.len] != '.') return false;
+    const field = text[owner.len + 1 ..];
+    const name = syntax.leadingIdentifier(field) orelse return false;
+    return name.len == field.len;
+}
+
 fn validateExecutionPosture(
     gpa: std.mem.Allocator,
     violations: *std.ArrayList([]const u8),
@@ -155,8 +183,9 @@ fn validateExecutionPosture(
             return;
         }
         const number = value[prefix.len .. value.len - 1];
+        if (isRowFieldRead(number)) return;
         const seconds = std.fmt.parseInt(u16, number, 10) catch {
-            try appendViolation(gpa, violations, "{s}: deterministic execution deadline must be a literal integer from 1 through 30", .{path});
+            try appendViolation(gpa, violations, "{s}: deterministic execution deadline must be a literal integer from 1 through 30, or one field a row declares (`row.deadline`)", .{path});
             return;
         };
         if (seconds == 0 or seconds > 30) {
@@ -193,8 +222,9 @@ fn validateExecutionPosture(
     const browser_prefix = ".{.browser_proof=";
     if (!zig_test and std.mem.startsWith(u8, value, browser_prefix) and std.mem.endsWith(u8, value, "}")) {
         const number = value[browser_prefix.len .. value.len - 1];
+        if (isRowFieldRead(number)) return;
         const seconds = std.fmt.parseInt(u16, number, 10) catch {
-            try appendViolation(gpa, violations, "{s}: browser-proof execution deadline must be a literal integer from 31 through 900", .{path});
+            try appendViolation(gpa, violations, "{s}: browser-proof execution deadline must be a literal integer from 31 through 900, or one field a row declares (`row.deadline`)", .{path});
             return;
         };
         if (seconds <= 30 or seconds > 900) {
@@ -208,10 +238,13 @@ fn validateExecutionPosture(
         std.mem.eql(u8, value, ".child_bounded") or
         std.mem.eql(u8, value, ".real_internet") or
         std.mem.eql(u8, value, ".service"))) return;
-    if (!zig_test and std.mem.endsWith(u8, value, ".posture")) {
-        const owner = value[0 .. value.len - ".posture".len];
-        if (syntax.leadingIdentifier(owner)) |identifier| {
-            if (identifier.len == owner.len) return;
+    if (!zig_test) {
+        for ([_][]const u8{ ".posture", ".posture()" }) |suffix| {
+            if (!std.mem.endsWith(u8, value, suffix)) continue;
+            const owner = value[0 .. value.len - suffix.len];
+            if (syntax.leadingIdentifier(owner)) |identifier| {
+                if (identifier.len == owner.len) return;
+            }
         }
     }
     if (std.mem.eql(u8, path, "tools/build/commands.zig") and std.mem.eql(u8, value, "posture")) return;
@@ -318,4 +351,36 @@ test "comments and strings cannot fabricate raw global process construction" {
         \\const quoted = "renamed.addSystemCommand(argv)";
         \\const run = execution.addArtifact(b, .{ .deterministic = 4 }, exe);
     );
+}
+
+test "a build subdirectory is walked and its raw process construction is refused" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "tools/build/nested");
+    try tmp.dir.writeFile(io, .{ .sub_path = "tools/build/nested/plant.zig", .data = "const run = bb.addRunArtifact(exe);\n" });
+    var violations: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (violations.items) |item| gpa.free(item);
+        violations.deinit(gpa);
+    }
+    try checkBuildTree(io, gpa, tmp.dir, &violations);
+    try std.testing.expectEqual(@as(usize, 1), violations.items.len);
+    try std.testing.expect(std.mem.startsWith(u8, violations.items[0], "tools/build/nested/plant.zig: raw `bb.addRunArtifact`"));
+}
+
+test "a deadline is a literal or one field a row declares, never an expression" {
+    try expectBuildClean("fn f() void {\n    const run = execution.addSystemCommand(b, .{ .deterministic = probe.deadline }, argv);\n}\n");
+    try expectBuildClean("const run = execution.addSystemCommand(b, .{ .browser_proof = proof.deadline }, argv);");
+    try expectBuildClean("const run = execution.addSystemCommand(b, transport.posture(), argv);");
+    try expectBuildViolation("const run = execution.addSystemCommand(b, .{ .deterministic = probe.deadline + 40 }, argv);", "one field a row declares");
+    try expectBuildViolation("const run = execution.addSystemCommand(b, .{ .deterministic = std.math.maxInt(u8) }, argv);", "one field a row declares");
+    try expectBuildViolation("const run = execution.addSystemCommand(b, .{ .browser_proof = pick(proof) }, argv);", "one field a row declares");
+    try expectBuildViolation("const run = execution.addSystemCommand(b, postureFor(transport), argv);", "unknown or invalid execution posture");
+    try expectBuildViolation("const run = execution.addSystemCommand(b, if (slow) .child_bounded else .{ .deterministic = 30 }, argv);", "unknown or invalid execution posture");
+}
+
+test "a call after an earlier function in the file is still read" {
+    try expectBuildViolation("fn first() void {}\nconst run = execution.addSystemCommand(b, .{ .deterministic = 31 }, argv);\n", "must be 1..30s");
 }
