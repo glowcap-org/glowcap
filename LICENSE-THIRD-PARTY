@@ -213,6 +213,13 @@ The four Git submodules under `conformance/*/upstream` are Apache-2.0
 repositories referenced at pinned commits. Their contents are not
 redistributed as part of glowcap's source archive.
 
+## `conformance/acp/`
+
+These files are the Agent Client Protocol's schemas and proposal texts,
+copied unchanged from its repository, which is licensed under Apache-2.0.
+`conformance/acp/README.md` names the commit each file was copied from. The
+complete Apache-2.0 terms are available in `LICENSE-APACHE`.
+
 ## LMDB
 
 Loam's optional LMDB backend compiles LMDB 1.0.2 from the OpenLDAP project,
