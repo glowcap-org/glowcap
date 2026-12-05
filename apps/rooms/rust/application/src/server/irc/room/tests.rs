@@ -298,3 +298,16 @@ fn an_observer_cannot_say_it_is_away_in_a_bridge_room() {
 	let effects = room.away(2, "lunch").unwrap();
 	assert!(matches!(&tells(&effects, 1)[0], Notice::Away { why, .. } if why == "lunch"));
 }
+
+#[test]
+fn a_bridge_room_codes_a_refused_name_as_the_directory_does() {
+	let room = room();
+	for (nick, code) in [
+		("room", FailureCode::NickNotAllowed),
+		("", FailureCode::NickNotAllowed),
+		("Eve\u{202e}", FailureCode::NickNotAllowed),
+		(&*"n".repeat(crate::room::inbox::MAX_NICK + 1), FailureCode::NickTooLong),
+	] {
+		assert_eq!(room.admit_reader(1, nick).unwrap_err().code, Some(code), "{nick:?}");
+	}
+}

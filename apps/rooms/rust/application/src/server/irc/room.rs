@@ -242,8 +242,8 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	}
 	/// Check admission before an adapter replaces an existing membership.
 	pub fn admit_reader(&self, connection: C, nick: &str) -> Result<(), Refusal> {
-		if let Some(refused) = nick_refusal(nick) {
-			return Err(Refusal::plain(refused));
+		if let Some(invalid) = nick_refusal(nick) {
+			return Err(invalid.into());
 		}
 		if let Some(reserved) = prefix_refusal(nick) {
 			return Err(Refusal::plain(reserved));
