@@ -302,6 +302,10 @@ partner's `abort_kind` and `abort` reason when one was retained.
 `identity` as none (`null` in JSON) and `identity` refuses, and neither creates
 the state directory, its lock, or a seed.
 
+The identity file is a 32-byte seed that only you can read. glowcap refuses
+a file of any other size, and one that others can read and it cannot
+restrict, so give the file mode 0600.
+
 A broken call prints `{"ok":false,"broken":"<text>","cause":{...}}`. The text
 is for a person, and a partner can write any text there. `cause` says who
 established the break (`origin` is `local`, `partner`, or `unspecified`), its

@@ -84,6 +84,14 @@ test "an identity readable by others is tightened to its owner on load" {
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, said, "\n"));
 }
 
+test "a seed that cannot be made private names its path and the mode to give it" {
+    var buf: [512]u8 = undefined;
+    const path = "/mnt/ro/glowcap/identity";
+    const said = cli.identity.describeFailure(&buf, error.IdentityExposed, path);
+    try std.testing.expect(std.mem.find(u8, said, path) != null);
+    try std.testing.expect(std.mem.find(u8, said, "0600") != null);
+}
+
 test "an empty identity names its path and the way to make a new one" {
     const gpa = std.testing.allocator;
     var runtime: Runtime = undefined;

@@ -60,7 +60,7 @@ pub fn describeFailure(buf: []u8, err: anyerror, path: []const u8) []const u8 {
         error.IdentityMissing => log.renderBounded(buf, "no identity at {s}. Run `glowcap init` to make one", .{path}),
         // A partial seed cannot be repaired, so a new identity is the remedy.
         error.IdentityCorrupt => log.renderBounded(buf, "identity file {s} is not a {d}-byte seed. Remove it and run `glowcap init` to make a new identity", .{ path, seed_bytes }),
-        error.IdentityExposed => log.renderBounded(buf, "identity file {s} is readable or writable by others and could not be restricted to you. Run `chmod 600 {s}`", .{ path, path }),
+        error.IdentityExposed => log.renderBounded(buf, "identity file {s} is readable or writable by others and could not be restricted to you. Give it mode 0600 with `chmod 600 {s}`, or mount it that way", .{ path, path }),
         error.PathAlreadyExists => log.renderBounded(buf, "identity already exists at {s}. Use it, or set GLOWCAP_STATE to another directory for a new one", .{path}),
         error.EntropyFailed => log.renderBounded(buf, "the system gave no random bytes for a new identity at {s}. Try again", .{path}),
         // Usually a state directory nobody can write. Saying so keeps the
