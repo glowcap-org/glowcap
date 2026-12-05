@@ -92,7 +92,11 @@ pub fn register(b: *std.Build, check_step: *std.Build.Step, runtime_gate: *execu
     for ([_]*std.Build.Step.Run{ compile, workspace_tests, executor_tests }) |run| setLibraryEnvironment(run);
     const rust_test_step = b.step("rooms-rust-test", "Run portable Rooms application and Rust/Zig static linking contracts on the host (needs cargo)");
     rust_test_step.dependOn(&executor_tests.step);
-    rust_test_step.dependOn(&cargo.rustFmtCheck(b, "apps/rooms/rust/Cargo.toml").step);
+    // The one rustfmt check of the Rooms workspace: `rooms-rust-test` and
+    // `bindings-fmt-check` both depend on it.
+    const fmt_check_step = b.step("rooms-rust-fmt-check", "Check the Rooms Rust workspace's rustfmt formatting (needs cargo)");
+    fmt_check_step.dependOn(&cargo.rustFmtCheck(b, "apps/rooms/rust/Cargo.toml").step);
+    rust_test_step.dependOn(fmt_check_step);
     const admission_cost = commands.addRootedSystemCommand(b, .benchmark, &.{
         "cargo", "run",                   "--quiet",   "--locked",       "--release", "--manifest-path", "apps/rooms/rust/Cargo.toml",
         "-p",    "rooms-contract-proofs", "--example", "admission_cost",

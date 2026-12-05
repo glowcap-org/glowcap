@@ -21,12 +21,49 @@ impl<D: Deadline + Clone> Workspace<D> {
 	/// `live::CALL`. The hosting lasts as the access and this connection to
 	/// the session do.
 	pub async fn live_hosting(&self, inbox: &Ref) -> Result<Hosting<D>, Error> {
-		let hosting = Hosting {
-			caller: self.caller.clone(),
-			reference: self.reader(live::HOSTING, &[]).await?,
+		let desk = self.live_desk().await?;
+		self.live_hosting_at(desk, inbox).await
+	}
+	/// The desk where the process under this access attaches.
+	pub async fn live_desk(&self) -> Result<Ref, Error> {
+		self.reader(live::HOSTING, &[]).await
+	}
+	/// Attach at `desk`. The desk can be retired between the ask and the
+	/// attach, and the client cannot see that from the refusal, so when the
+	/// session refuses the attach it asks for the desk once more and attaches
+	/// there. The second answer is final.
+	pub async fn live_hosting_at(&self, desk: Ref, inbox: &Ref) -> Result<Hosting<D>, Error> {
+		let attach = async |reference: Ref| {
+			let hosting = Hosting {
+				caller: self.caller.clone(),
+				reference,
+			};
+			hosting.ask(&FromProcess::Attach { inbox }).await?;
+			Ok(hosting)
 		};
-		hosting.ask(&FromProcess::Attach { inbox }).await?;
-		Ok(hosting)
+		let refused = match attach(desk).await {
+			// A break the session sent with its reason is its refusal. A
+			// lost connection or a missed deadline is not.
+			Err(Error::Binding(cause)) if cause.application_message().is_some() => Error::Binding(cause),
+			attached => return attached,
+		};
+		attach_once_more(refused, || self.live_desk(), attach).await
+	}
+}
+
+/// After the session refused an attach, ask for the desk once more and
+/// attach at what it answers. A refused attach commits nothing, so one at a
+/// place that still stands is refused again and changes nothing.
+async fn attach_once_more<R, T>(
+	refused: Error,
+	ask: impl AsyncFnOnce() -> Result<R, Error>,
+	attach: impl AsyncFnOnce(R) -> Result<T, Error>,
+) -> Result<T, Error> {
+	match ask().await {
+		Ok(desk) => attach(desk).await,
+		// tolerant: the attach's refusal names why hosting failed, and a
+		// second ask that fails names only the retry.
+		Err(_) => Err(refused),
 	}
 }
 impl<D: Deadline> Hosting<D> {
@@ -194,5 +231,47 @@ impl<D: Deadline> Follow<D> {
 			})
 			.await?;
 		live::read_outcome(answer).map_err(|invalid| loam::refusal(invalid.to_string()).into())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::{
+		cell::Cell,
+		pin::pin,
+		task::{Context, Poll, Waker},
+	};
+
+	/// After a refused attach, ask for the desk once more with the session
+	/// answering `again`, attach with it answering `at`, and count each ask
+	/// and attach.
+	fn after_refusal(again: Result<u8, &str>, at: Result<(), &str>) -> (Result<u8, String>, usize, usize) {
+		let (asks, attaches) = (Cell::new(0), Cell::new(0));
+		let ask = async || {
+			asks.set(asks.get() + 1);
+			again.map_err(|why| loam::refusal(why).into())
+		};
+		let attach = async |desk: u8| {
+			attaches.set(attaches.get() + 1);
+			at.map(|()| desk).map_err(|why| loam::refusal(why).into())
+		};
+		let refused = loam::refusal("first").into();
+		let again = pin!(attach_once_more(refused, ask, attach));
+		let Poll::Ready(again) = again.poll(&mut Context::from_waker(Waker::noop())) else {
+			panic!("answers that are ready at once settle at once");
+		};
+		(again.map_err(|error| error.to_string()), asks.get(), attaches.get())
+	}
+
+	#[test]
+	fn a_refused_attach_asks_once_more_and_attaches_once_more() {
+		let said = |why: &str| Err(loam::refusal(why).to_string());
+		// The desk was retired: the process attaches at the one answered now.
+		assert_eq!(after_refusal(Ok(2), Ok(())), (Ok(2), 1, 1));
+		// The place stands, so the session's latest refusal is the answer.
+		assert_eq!(after_refusal(Ok(1), Err("second")), (said("second"), 1, 1));
+		// A second ask that fails leaves the first refusal as the cause.
+		assert_eq!(after_refusal(Err("lost"), Ok(())), (said("first"), 1, 0));
 	}
 }
