@@ -26,7 +26,10 @@ export async function busyToggleKeepsKeyboard(tab: Page): Promise<void> {
 	await tab.keyboard.press("Enter");
 	await tab.waitForSelector(`#notifyToggle[aria-label="${notifyChanging}"]`, { timeout: 5_000 })
 		.catch(() => fail("the notification toggle did not wait on its permission"));
-	const keyboard = await tab.evaluate(() => document.activeElement?.id ?? document.activeElement?.tagName);
+	const keyboard = await tab.evaluate(() => {
+		const active = document.activeElement;
+		return active == null ? "nothing" : active.id === "" ? active.tagName : active.id;
+	});
 	if (keyboard !== "notifyToggle") fail(`a busy notification toggle dropped the keyboard to ${keyboard}`);
 	await tab.evaluate(() => {
 		const answer: unknown = Reflect.get(window, "__roomsNotifyAnswer");
