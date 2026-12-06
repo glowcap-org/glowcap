@@ -20,13 +20,13 @@ in its own process and deadline, at most four at a time and fewer on a host
 whose runner may use fewer cpus (`default_workers`), replaying output only on
 failure; it takes no libtest arguments, and it reports `#[ignore]` tests as
 ignored without running them. A case the runner cannot start or
-supervise, or an interrupt or termination of the runner, starts no further
-case and signals every running one, which its supervisor then stops, so no
-case outlives the runner.
+supervise, or an interrupt, termination or hangup of the runner, starts no
+further case and signals every running one, which its supervisor then stops,
+so no case outlives a runner that a signal it handles stops.
 
 Exit status: the executable's, run-with-timeout's 124 when a deadline fires,
 1 when `--each-case` lists no tests at all or cannot supervise a case, 128 plus the
-signal after an interrupt or termination, and 2 for a malformed argument
+signal after an interrupt, termination or hangup, and 2 for a malformed argument
 list, before anything runs. Nothing is retried.
 """
 
@@ -111,6 +111,7 @@ def run_each_case(timer: list[str], deadline: str, binary: str, workers: int | N
                 supervisor = subprocess.Popen(argv, text=True, **options)  # type: ignore[call-overload]
             except OSError as error:
                 unsupervised.append(f"{label}: {error}")
+                stopping.set()  # before the guard opens, so no sibling starts in the gap
                 supervisor = None
             else:
                 running.add(supervisor)
@@ -147,9 +148,18 @@ def run_each_case(timer: list[str], deadline: str, binary: str, workers: int | N
             print(f"{case} exited with status {code}", file=sys.stderr)
         return code
 
+    # A handler runs on the main thread, which may hold `guard` in `launch`, so
+    # it only records the signal and wakes the watcher, which stops the cases.
+    caught = threading.Event()
+
     def interrupt(sig: int, _frame: object) -> None:
         interrupted.append(sig)
-        stop(sig)
+        caught.set()
+
+    def watch() -> None:
+        caught.wait()
+        if interrupted:
+            stop(interrupted[0])
 
     def settled() -> int | None:
         """The exit status of a stopped runner, or None while it goes on."""
@@ -160,6 +170,8 @@ def run_each_case(timer: list[str], deadline: str, binary: str, workers: int | N
         return 1 if unsupervised else None
 
     previous = {sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
     try:
         code, listed = list_cases()
         if stopped := settled():
@@ -181,12 +193,11 @@ def run_each_case(timer: list[str], deadline: str, binary: str, workers: int | N
         print(f"Running {len(cases)} process tests with a {deadline} deadline per case", flush=True)
         if ignored:
             print(f"{len(ignored)} ignored, not run: {', '.join(ignored)}", flush=True)
-        if not cases:
-            print(f"0 passed, 0 failed, {len(ignored)} ignored", flush=True)
-            return 0
         with ThreadPoolExecutor(max_workers=width) as pool:
             codes = list(pool.map(run, cases))
     finally:
+        caught.set()
+        watcher.join()
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     if stopped := settled():

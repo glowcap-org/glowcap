@@ -257,12 +257,17 @@ class CargoRunnerCases(unittest.TestCase):
         runner = load_runner()
         real = subprocess.Popen
         starts = []
+        supervisors = []
 
         def refuse_the_third(argv, *arguments, **options):
             if "--exact" in argv:
                 starts.append(argv[-1])
                 if len(starts) == 3:
+                    # The refusal arrives while the first two cases run.
+                    self.wait_for_started(2)
                     raise OSError("refused")
+                supervisors.append(real(argv, *arguments, **options))
+                return supervisors[-1]
             return real(argv, *arguments, **options)
 
         with mock.patch.object(subprocess, "Popen", refuse_the_third):
@@ -276,6 +281,37 @@ class CargoRunnerCases(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_no_case_survives(self.started())
         self.assertLess(len(self.started()), 8)
+        # The stop's SIGTERM ended the started cases, not their 30 second deadline.
+        self.assertEqual(len(supervisors), 2)
+        self.assertEqual([supervisor.returncode for supervisor in supervisors], [128 + signal.SIGTERM] * 2)
+
+    def test_a_signal_that_lands_while_the_guard_is_held_stops_the_runner(self):
+        runner = load_runner()
+        real = subprocess.Popen
+        sent: list[bool] = []
+
+        def signal_inside_launch(argv, *arguments, **options):
+            # `launch` holds the runner's lock around this call, on the main thread.
+            if not sent:
+                sent.append(True)
+                os.kill(os.getpid(), signal.SIGTERM)
+            return real(argv, *arguments, **options)
+
+        def give_up(*_):
+            raise AssertionError("the handler waited on a lock its own thread held")
+
+        previous_alarm = signal.signal(signal.SIGALRM, give_up)
+        previous_directory = os.getcwd()
+        signal.setitimer(signal.ITIMER_REAL, 10)
+        try:
+            with mock.patch.object(subprocess, "Popen", signal_inside_launch):
+                os.chdir(self.directory)
+                code = runner.run_each_case([sys.executable, str(runner.SUPERVISOR)], "30s", str(self.executable), 4)
+        finally:
+            os.chdir(previous_directory)
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous_alarm)
+        self.assertEqual(code, 128 + signal.SIGTERM)
 
     def test_a_signal_during_the_listing_stops_it_without_a_traceback(self):
         slow = self.directory / "slow-listing"
