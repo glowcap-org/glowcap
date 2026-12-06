@@ -15,9 +15,9 @@ use rooms_application::live::transcript::Ending;
 
 impl Feed {
 	/// Hold the turn open as idle, because a command it left running still
-	/// runs, and send what is pending. Whether it did: a turn that failed or
-	/// was stopped closes with that ending instead, and so does one whose feed
-	/// stopped or that cannot be made idle.
+	/// runs, and send what is pending by the pump's rule. Whether it did: a
+	/// turn that failed or was stopped closes with that ending instead, and
+	/// one whose feed stopped, before or here, closes as lost.
 	async fn idle<R: Rooms>(&self, rooms: &R) -> bool {
 		{
 			let at = self.at();
@@ -36,17 +36,7 @@ impl Feed {
 			queue.extend(record.take());
 			*state = Lifecycle::Idle { end: None };
 		}
-		while let Some(change) = self.next() {
-			if let Err(error) = self.send(rooms, &change).await {
-				self.log.line(&format!(
-					"turn {}: the transcript could not be made idle, and it closes: {error}",
-					self.id.0
-				));
-				self.inner.borrow_mut().state = Lifecycle::Stopped { cause: error };
-				return false;
-			}
-		}
-		true
+		self.flush(rooms).await
 	}
 
 	fn is_idle(&self) -> bool {

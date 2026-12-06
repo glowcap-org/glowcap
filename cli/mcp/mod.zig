@@ -573,6 +573,6 @@ test "mcp finalization returns a close failure" {
     var ctx = Ctx{ .io = threaded.io(), .gpa = gpa, .environ = &environ };
     defer ctx.deinit();
 
-    ctx.reportUnhandledFailure(.fromError(error.ConnectionLost));
+    Ctx.reportUnhandledFailure(&ctx, .fromError(error.ConnectionLost));
     try std.testing.expectEqual(exit_codes.dial, finishMcp(&ctx, exit_codes.ok));
 }

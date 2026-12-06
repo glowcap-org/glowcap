@@ -42,6 +42,8 @@ pub const Context = struct {
 pub const Registered = struct {
     check_step: *std.Build.Step,
     source_check_step: *std.Build.Step,
+    /// The source-check run, which takes the test roots once the graph is whole.
+    source_check_run: *std.Build.Step.Run,
     runtime_gate: *execution.RuntimeGate,
     test_filter: ?[]const u8,
     /// The wasm module's install step. Every serve path and browser proof
@@ -362,7 +364,7 @@ pub fn register(ctx: Context) Registered {
     arch_check_step.dependOn(arch_check_step_inner);
     check_step.dependOn(arch_check_step);
 
-    const source_check_step_inner = source_check.create(b);
+    const source_check_run = source_check.create(b);
 
     // Unit tests for the source gate's own parsers (link/command/Mermaid logic)
     // live in `tools/check/source_check.zig`. The file is a build-time import, so its
@@ -377,7 +379,7 @@ pub fn register(ctx: Context) Registered {
     const run_source_check_tests = execution.addZigTest(b, source_check_tests, .unit_test);
 
     const source_check_step = b.step("source-check", "Enforce formatting and cross-file source, generated, documentation, and scaffolding contracts");
-    source_check_step.dependOn(source_check_step_inner);
+    source_check_step.dependOn(&source_check_run.step);
     source_check_step.dependOn(&run_source_check_tests.step);
     agent_index_build.register(b, source_check_step);
     dependencies_build.register(b, source_check_step);
@@ -467,6 +469,7 @@ pub fn register(ctx: Context) Registered {
     return .{
         .check_step = check_step,
         .source_check_step = source_check_step,
+        .source_check_run = source_check_run,
         .runtime_gate = runtime_gate,
         .test_filter = test_filter,
         .wasm_install = wasm.install,

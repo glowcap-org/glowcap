@@ -389,8 +389,7 @@
 	border-inline-start: 2px solid color-mix(in srgb, var(--danger) 65%, var(--rule));
 	/* It settles into place from a little above rather than appearing between
 	   two frames, so a reader sees where the question came from: the act they
-	   just pressed. Short and decelerating, the way something arriving moves.
-	   The page's reduced-motion rule takes the travel and keeps the fade. */
+	   just pressed. Short and decelerating, the way something arriving moves. */
 	animation: confirm-settle var(--motion-travel) var(--ease-travel) backwards;
 }
 @keyframes confirm-settle {

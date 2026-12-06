@@ -3,6 +3,11 @@
    inert. Geometry is the same either way: pinned to the top edge, each notice
    taking its own width. */
 
+/* What holds the stack, in the page or in the open dialog, and where it
+   stands in the page, draws no box of its own. */
+.toasts-host {
+	display: contents;
+}
 .toasts {
 	position: fixed;
 	/* Inset plus padding, not inset alone: this box is transformed to centre

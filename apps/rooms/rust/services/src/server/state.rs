@@ -135,9 +135,7 @@ impl State {
 	/// Live, durable and in-flight host names share the same exclusion
 	/// boundary for foreign and IRC publication.
 	pub fn rooms_name_taken(&self, name: &str) -> bool {
-		self.rooms.public_name_taken(name)
-			|| self.authority.public_name_taken(name)
-			|| self.authority_writer.holds_name(name)
+		self.rooms.listed_name_taken(name, None, &self.authority) || self.authority_writer.holds_name(name)
 	}
 	#[allow(clippy::too_many_arguments)]
 	pub fn new(

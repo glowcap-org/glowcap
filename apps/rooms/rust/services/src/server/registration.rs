@@ -284,10 +284,9 @@ fn file(
 			})
 			.map_err(|e| e.to_string())?
 	};
-	let now = held.now();
 	let effects = held
 		.policy
-		.register(connection, request, id.clone(), now)
+		.register(connection, request, id.clone())
 		.map_err(|refusal| refusal.reason())?;
 	let granted = held
 		.policy

@@ -25,3 +25,29 @@ fn a_room_name_is_refused_empty_too_long_or_with_hidden_characters() {
 		);
 	}
 }
+
+#[test]
+fn a_name_that_is_not_allowed_is_not_called_too_long() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	let refused = world
+		.rooms
+		.subscribe(
+			1,
+			&entrance,
+			"everyone",
+			"inbox",
+			None,
+			"seat",
+			None,
+			&mut world.directory,
+			|_| None,
+			&world.authority,
+			None,
+		)
+		.unwrap_err();
+	assert_eq!(
+		refused.refusal.reason(),
+		"nick-not-allowed: the name \"everyone\" addresses everyone in a room"
+	);
+}

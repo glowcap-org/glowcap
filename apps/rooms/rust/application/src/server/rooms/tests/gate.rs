@@ -139,3 +139,44 @@ fn an_entrance_from_before_a_forget_means_what_the_room_offers_now() {
 		assert_eq!(world.rooms.offered(&entrance, &world.authority), offered, "{again:?}");
 	}
 }
+
+/// A proved peer that minted an invitation and claims it again from a new
+/// connection takes its seat through it. Leaving the old seat ends what that
+/// seat let in, so the claim is admitted before the old seat goes.
+#[test]
+fn a_reconnecting_minter_is_seated_by_its_own_invitation() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "Garden", RoomPolicy::Private);
+	let ada = world.join(1, &entrance, "Ada").membership;
+	let minted = world
+		.rooms
+		.mint_invitation(&entrance.room, ada, MembershipKind::Participant)
+		.unwrap();
+	let claimed = world
+		.rooms
+		.claim_invitation(minted, "0123456789abcdef0123456789abcdef")
+		.unwrap();
+	let seated = world
+		.rooms
+		.subscribe(
+			2,
+			&claimed,
+			"Ada",
+			"new-inbox",
+			None,
+			"new-seat",
+			None,
+			&mut world.directory,
+			|connection| matches!(connection, 1 | 2).then_some("one peer"),
+			&world.authority,
+			None,
+		)
+		.map_err(|refused| refused.refusal)
+		.expect("the minter's own invitation seats its reconnect");
+	assert!(
+		world.rooms.membership_kind(&entrance.room, ada).is_err(),
+		"the old seat went"
+	);
+	assert!(world.rooms.membership_kind(&entrance.room, seated.membership).is_ok());
+	assert_eq!(world.rooms.member_count(&entrance.room), 1);
+}
