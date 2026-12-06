@@ -357,10 +357,12 @@ pub fn breakProjection(self: *Host, recipient: *HostSession, projection: Row.Pro
     host_pump.markDirty(self, projection.peer_handle);
 }
 
-/// End the newest projection, whose recipient refused its settlement with an
-/// error outside the retry set. The projection leaves the row first. A target
+/// End the newest projection, whose recipient refused its settlement for
+/// good: an error outside the retry set, or any error in a terminal break,
+/// which has no later pump. The projection leaves the row first. A target
 /// that is gone has nobody left to tell. Otherwise the recipient still waits
-/// and can never hear, so its session ends with the cause. Ending a session
+/// and can never hear, so its session ends with the cause, as resource
+/// exhaustion when the cause is pressure. Ending a session
 /// fires listeners that may grow or rehash the rows, so the row is fetched
 /// again, null once it is gone.
 pub fn endProjection(self: *Host, id: capability.PromiseId, row: *Row, recipient: *HostSession, err: anyerror) ?*Row {
