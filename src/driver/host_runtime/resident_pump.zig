@@ -269,12 +269,15 @@ fn startAcceptedConn(
 /// that opens the session (`stopAtOpen`) and before a read the session cannot
 /// take (`holdRead`). The unread input stays in the resident, which is the
 /// flow control the partner sees, and `read_deferred` brings the sweep back
-/// to it. Returns the bytes fed.
+/// to it. Every way a read leaves input held (a deferred read, parked bytes,
+/// a core tail) happens inside this call, so its return lists the wire for
+/// the sweep (`held_input.listHeldInput`). Returns the bytes fed.
 pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
     const rl = &wire.link;
     const resident = self.residents.items[rl.index].resident;
     var total: usize = 0;
     rl.read_deferred = false;
+    defer Internal.listHeldInput(self, wire);
     if (resident.vtable.borrowed_read) |borrowed| {
         while (true) {
             if (holdRead(self, wire)) return total;

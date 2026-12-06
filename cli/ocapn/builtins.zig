@@ -5,6 +5,7 @@
 //! file next door stays about dial, session options, and exit codes.
 const std = @import("std");
 const glowcap = @import("glowcap");
+const Ctx = @import("../ctx.zig").Ctx;
 
 const driver = glowcap.driver;
 
@@ -27,6 +28,9 @@ pub const demo_verbs = [_]DemoVerb{
 
 const Greeter = struct {
     pub fn handle(self: *Greeter, ht: *driver.HostTurn, selector: ?[]const u8, args: driver.Args) !driver.Value {
+        // The greeter keeps no argument, so it releases every capability it
+        // was handed, refused or answered.
+        defer ht.releaseArguments(args);
         const verb = selector orelse return error.NoSuchMethod;
         _ = self;
         if ((try args.len()) != 1) return error.BadInvocation;
@@ -94,10 +98,12 @@ fn formatSay(arena: std.mem.Allocator, msg: []const u8, figure: []const u8) ![]c
 
 const Echo = struct {
     pub fn handle(self: *Echo, ht: *driver.HostTurn, selector: ?[]const u8, args: driver.Args) !driver.Value {
+        // Returning an argument needs no observation of its own: the Host
+        // keeps the arguments alive until the reply is consumed.
+        defer ht.releaseArguments(args);
         const verb = selector orelse return error.NoSuchMethod;
         const arg_values = try args.values();
         _ = self;
-        _ = ht;
         if (!std.mem.eql(u8, verb, "echo")) return error.NoSuchMethod;
         if (arg_values.len != 1) return error.BadInvocation;
         return arg_values[0];
@@ -108,6 +114,23 @@ const Echo = struct {
 /// completion consumes this list. The dispatch below stays an if-chain because
 /// each name binds a distinct actor type.
 pub const names = [_][]const u8{ "greeter", "echo" };
+
+/// Whether `name` is a built-in. When it is not, say so through `ctx` with
+/// the names that are, as `flag` (the flag or verb that carried it) names it.
+/// Listeners check before binding, so a typo never prints a locator.
+pub fn refuseUnknown(ctx: *Ctx, comptime flag: []const u8, name: []const u8) bool {
+    for (names) |builtin_name| {
+        if (std.mem.eql(u8, builtin_name, name)) return false;
+    }
+    ctx.logErr("unknown " ++ flag ++ " {s} (want " ++ names_list ++ ")", .{name});
+    return true;
+}
+
+const names_list = blk: {
+    var out: []const u8 = names[0];
+    for (names[1 .. names.len - 1]) |name| out = out ++ ", " ++ name;
+    break :blk out ++ " or " ++ names[names.len - 1];
+};
 
 /// Publish a named built-in on `session` (`greeter` or `echo`).
 pub fn publishBuiltin(session: anytype, name: []const u8) !void {

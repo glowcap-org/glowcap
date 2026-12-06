@@ -174,9 +174,7 @@ pub fn registerSteps(ctx: StepsContext) StepsRegistration {
     // The sidecar's own Rust unit tests, chief among them the positive-fire proof
     // that a caller-set connect timeout trips fast against a bound-but-silent UDP
     // black hole. Needs cargo, so it is a sibling step like `iroh-sidecar-build`.
-    const iroh_sidecar_test = addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
-        "cargo", "test", "--locked", "--release", "--manifest-path", "transports/iroh/Cargo.toml",
-    });
+    const iroh_sidecar_test = cargo.addTimedTest(b, &.{ "--locked", "--release", "--manifest-path", "transports/iroh/Cargo.toml" }, .{ .deadline = 30, .quiet_success = true });
     const iroh_sidecar_test_compile = addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--locked", "--no-run", "--release", "--manifest-path", "transports/iroh/Cargo.toml",
     });
