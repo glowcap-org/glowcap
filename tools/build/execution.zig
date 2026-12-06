@@ -73,7 +73,7 @@ pub fn addZigTest(
     switch (posture) {
         .unit_test => {
             const run = b.addRunArtifact(compile);
-            run.setEnvironmentVariable("GLOWCAP_TEST_IRC_LOOPBACK_ONLY", "1");
+            confineIrcToLoopback(run);
             return run;
         },
         .memcheck => |seconds| {
@@ -443,10 +443,30 @@ fn boundedCommand(
     argv: []const []const u8,
     seconds: u8,
 ) *std.Build.Step.Run {
+    checkDeterministicDeadline(seconds);
+    for (argv) |arg| {
+        if (std.mem.eql(u8, std.Io.Dir.path.basename(arg), "cargo")) {
+            @panic("a deterministic deadline times an executable, and a cargo run times each executable it starts through cargo.addTargetRunner");
+        }
+    }
+    return wrappedCommand(b, argv, seconds, .{ .quiet_success = true });
+}
+
+/// Refuse a deterministic deadline outside the project's 1..30 seconds, for a
+/// deadline this module applies and for one a target runner applies per
+/// executable (`cargo.addTargetRunner`).
+pub fn checkDeterministicDeadline(seconds: u8) void {
     if (seconds == 0 or seconds > 30) {
         @panic("deterministic process deadline must be 1..30 seconds");
     }
-    return wrappedCommand(b, argv, seconds, .{ .quiet_success = true });
+}
+
+/// Mark a test or proof process. Its descendants may exercise IRC, but the
+/// transport rejects anything except an explicit loopback host before DNS
+/// while this sentinel is present. Intentional public-network work must use
+/// the separately inventoried real_internet posture.
+pub fn confineIrcToLoopback(run: *std.Build.Step.Run) void {
+    run.setEnvironmentVariable("GLOWCAP_TEST_IRC_LOOPBACK_ONLY", "1");
 }
 
 fn browserBoundedCommand(
@@ -495,12 +515,7 @@ fn wrappedCommand(
     });
     if (wrap.quiet_success) run.addArg("--quiet-success");
     run.addArg(b.fmt("{d}s", .{seconds}));
-    // Every bounded command is a test or browser proof. Its descendants may
-    // exercise IRC, but the transport rejects anything except an explicit
-    // loopback host before DNS while this sentinel is present. Intentional
-    // public-network work must use the separately inventoried real_internet
-    // posture.
-    run.setEnvironmentVariable("GLOWCAP_TEST_IRC_LOOPBACK_ONLY", "1");
+    confineIrcToLoopback(run);
     run.addArgs(argv);
     return run;
 }

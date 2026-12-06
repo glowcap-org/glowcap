@@ -82,16 +82,13 @@ export function SessionMoves(
 	const requestReload = useRequestReload();
 	const [open, setOpen] = useState(false);
 	const [asking, setAsking] = useState<"leave" | "local-copy" | "share" | null>(null);
-	const [leaveError, setLeaveError] = useState("");
 	// Each answer moves the whole browser, so one runs at a time and its
 	// question stays up, busy, until the move lands or says why it did not.
 	const move = useAsyncAction(async (_signal, act: () => Promise<string>) => {
-		setLeaveError("");
 		const why = await act();
-		setLeaveError(why);
 		if (why === "") setAsking(null);
+		return why;
 	});
-	const said = leaveError || move.why;
 	const sharedSession = sessionKind === "attached" || sessionKind === "hosted";
 	const hosting = sessionKind === "hosted";
 	return (
@@ -183,7 +180,7 @@ export function SessionMoves(
 							</EntryActs>
 						</>
 					)}
-				{said !== "" && <Said kind="failure">{said}</Said>}
+				{move.why !== "" && <Said kind="failure">{move.why}</Said>}
 			</div>
 			<AttachModal
 				open={open}
@@ -293,7 +290,7 @@ function AttachModal(
 							id={wiring.id}
 							{...addressField}
 							value={link}
-							disabled={busy}
+							busy={busy}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							onChange={(event) => {
@@ -310,7 +307,7 @@ function AttachModal(
 						type="submit"
 						size="large"
 						busy={busy}
-						disabled={busy || link.trim() === ""}
+						disabled={link.trim() === ""}
 					>
 						{sessionAttachCommit}
 					</Button>

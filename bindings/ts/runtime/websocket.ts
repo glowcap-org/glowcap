@@ -12,6 +12,7 @@ import type { Timer } from "./timer.ts";
 import { recordProcessBindingFailure } from "./context.ts";
 import { retainSecondaryFailure } from "./errors.ts";
 import { cancellationError } from "./internal/cancellation.ts";
+import { settled } from "./settled.ts";
 import {
 	BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES,
 	BINDING_WEBSOCKET_CLOSE_TIMEOUT_MS,
@@ -174,9 +175,8 @@ export function webSocketChannel(
 		rejectClose = reject;
 	});
 	// An unsolicited transport failure can precede the Session's retirement
-	// call. Mark this exact promise handled without replacing it; close() still
-	// returns it to the lifecycle owner for authoritative observation.
-	void closeBarrier.catch(() => {});
+	// call; close() returns this exact promise to the lifecycle owner.
+	void settled(closeBarrier);
 	const retainCloseFailure = (error: unknown): void => {
 		if (closeSettled) {
 			recordProcessBindingFailure("websocket.close.late-settlement", error);

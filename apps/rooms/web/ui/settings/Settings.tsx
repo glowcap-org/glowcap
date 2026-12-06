@@ -65,6 +65,7 @@ import { settingsConnectionTab } from "../../../lib/text/settings.ts";
 import { settingsSessionTab } from "../../../lib/text/session_settings.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Choice, Choices } from "../Choices.tsx";
+import { useAsyncAction } from "../async_action.ts";
 
 const Holdings = lazy(loadSettingsHoldings);
 const SessionSettings = lazy(loadSettingsSession);
@@ -89,6 +90,9 @@ interface SettingsProps {
 	/** Keep the tree while another native dialog has the top layer. */
 	retain?: boolean;
 }
+
+/** Which press is choosing home: the select, or the server's own directory. */
+type HomeChoosing = "select" | "served";
 
 /** The radios, in the order they are drawn, the default first. */
 const DM_CHOICES: readonly { value: DmMode; label: string; said: string }[] = [
@@ -172,15 +176,18 @@ function SettingsDialog(
 	const roomLoc = useRoomsState((state) => state.server?.directory ?? null);
 	const served = roomLoc == null ? null : session.directoryId(roomLoc);
 	const servedHome = served !== null && served !== homeDirectory && dirs.has(served) ? served : null;
-	const [homeError, setHomeError] = useState("");
-	const [homeBusy, setHomeBusy] = useState(false);
-	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0]) => {
-		setHomeBusy(true);
-		void session.chooseHomeDirectory(id).then((why) => {
-			setHomeError(why);
-			setHomeBusy(false);
-		});
-	};
+	// One choice runs at a time whichever control asks: a second press, even in
+	// the same turn, joins the one running.
+	const [homeFrom, setHomeFrom] = useState<HomeChoosing>("select");
+	const home = useAsyncAction(
+		(_signal, id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) => {
+			setHomeFrom(from);
+			return session.chooseHomeDirectory(id);
+		},
+	);
+	const homeBusy = home.busy ? homeFrom : null;
+	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) =>
+		void home.run(id, from);
 	const [dmBusy, setDmBusy] = useState(false);
 	const dmSaving = useRef(false);
 	useModalDialog(
@@ -321,7 +328,7 @@ function SettingsDialog(
 											id="homeDirectory"
 											label={settingsHomeChoice}
 											hint={dirs.size === 0 ? settingsHomeHintEmpty : settingsHomeHint}
-											said={homeError}
+											said={home.why}
 										>
 											{(wiring) => (
 												<span className="select-wrap">
@@ -330,10 +337,14 @@ function SettingsDialog(
 														aria-describedby={wiring.describedBy}
 														aria-invalid={wiring.invalid}
 														value={homeDirectory ?? ""}
-														disabled={homeBusy || dirs.size === 0}
+														// A home being chosen keeps the keyboard and
+														// refuses another choice until it lands.
+														aria-disabled={homeBusy === "select" || undefined}
+														disabled={homeBusy === "served" ||
+															(homeBusy == null && dirs.size === 0)}
 														onChange={(event) => {
 															const chosen = event.target.value;
-															chooseHome(chosen === "" ? null : dirId(chosen));
+															chooseHome(chosen === "" ? null : dirId(chosen), "select");
 														}}
 													>
 														<option value="">{settingsHomeNone}</option>
@@ -362,7 +373,9 @@ function SettingsDialog(
 														variant={homeAway || homeDirectory === null
 															? "primary"
 															: "quiet"}
-														onClick={() => chooseHome(servedHome)}
+														busy={homeBusy === "served"}
+														disabled={homeBusy === "select"}
+														onClick={() => chooseHome(servedHome, "served")}
 													/>
 												)}
 												{dir !== null && (
@@ -400,6 +413,7 @@ function SettingsDialog(
 															name="dm"
 															value={choice.value}
 															checked={dm === choice.value}
+															busy={dmBusy}
 															onChange={() => setDm(choice.value)}
 														>
 															<strong>

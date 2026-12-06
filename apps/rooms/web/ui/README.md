@@ -306,9 +306,10 @@ preference:
 
 Logging to the console a failure the reader should see hides it.
 
-Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A screen that
-awaits a verb shows that string, as `actionRefusal` in `error_text.ts` does, because the controller renders the failure
-and the screen never sees the error. `zig build rooms-web-page` proves a change to the attach path.
+Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A press's
+work returns that string, and `useAsyncAction` holds it as the press's `why`, because the controller renders the failure
+and the screen never sees the error. A screen that awaits a verb outside a press settles it with `actionRefusal` in
+`error_text.ts`. `zig build rooms-web-page` proves a change to the attach path.
 
 A success is also shown where the action happened:
 

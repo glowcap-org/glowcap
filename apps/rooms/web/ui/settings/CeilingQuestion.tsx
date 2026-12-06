@@ -27,7 +27,7 @@ export function ceilingOf(
 	return chosen.filter((permission) => available.includes(permission));
 }
 
-export function CeilingQuestion({ label, noneSaid, answer, permissions, available, disabled, onChange }: {
+export function CeilingQuestion({ label, noneSaid, answer, permissions, available, busy = false, disabled, onChange }: {
 	label: string;
 	/** What "not allowed" withholds, in this question's terms. */
 	noneSaid: string;
@@ -36,6 +36,8 @@ export function CeilingQuestion({ label, noneSaid, answer, permissions, availabl
 	permissions: readonly RoomsPermission[];
 	/** The issuing control's limit for this power, or undefined when it has none to pass on. */
 	available: readonly RoomsPermission[] | undefined;
+	/** The form this question sends is in flight, as `PermissionFields` takes it. */
+	busy?: boolean;
 	disabled: boolean;
 	onChange(answer: CeilingAnswer): void;
 }) {
@@ -54,32 +56,38 @@ export function CeilingQuestion({ label, noneSaid, answer, permissions, availabl
 		<div className="question">
 			<p className="group-label" id={labelId}>{label}</p>
 			<Choices labelledBy={labelId}>
-				{answers.map((row) => (
-					<div className="choice-row" key={row.mode}>
-						<Choice
-							name={labelId}
-							checked={answer.mode === row.mode}
-							disabled={row.mode === "none" ? disabled : closed}
-							onChange={() => onChange({ ...answer, mode: row.mode })}
-						>
-							<strong>{row.name}</strong>
-							{row.said}
-							{(row.mode === "within" || row.mode === "all") && available != null && (
-								<em className="choice-aside">{allows(row.mode)}</em>
+				{answers.map((row) => {
+					// Only "not allowed" stands when no limit can be passed on.
+					const barred = row.mode !== "none" && available == null;
+					return (
+						<div className="choice-row" key={row.mode}>
+							<Choice
+								name={labelId}
+								checked={answer.mode === row.mode}
+								busy={busy && !barred}
+								disabled={row.mode === "none" ? disabled : closed}
+								onChange={() => onChange({ ...answer, mode: row.mode })}
+							>
+								<strong>{row.name}</strong>
+								{row.said}
+								{(row.mode === "within" || row.mode === "all") && available != null && (
+									<em className="choice-aside">{allows(row.mode)}</em>
+								)}
+							</Choice>
+							{row.mode === "custom" && answer.mode === "custom" && (
+								<div className="ceiling-picker">
+									<PermissionFields
+										value={answer.custom}
+										ceiling={available ?? []}
+										busy={busy && !barred}
+										disabled={closed}
+										onChange={(custom) => onChange({ ...answer, custom })}
+									/>
+								</div>
 							)}
-						</Choice>
-						{row.mode === "custom" && answer.mode === "custom" && (
-							<div className="ceiling-picker">
-								<PermissionFields
-									value={answer.custom}
-									ceiling={available ?? []}
-									disabled={closed}
-									onChange={(custom) => onChange({ ...answer, custom })}
-								/>
-							</div>
-						)}
-					</div>
-				))}
+						</div>
+					);
+				})}
 			</Choices>
 		</div>
 	);

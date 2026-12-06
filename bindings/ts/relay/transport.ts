@@ -161,8 +161,8 @@ export function connector(): Connector {
 		);
 		const cancel = (): void => {
 			// The enclosing refused connect awaits this exact idempotent barrier and
-			// attaches its failure to that primary. This guard only prevents the DOM
-			// event callback from creating an unhandled rejection first.
+			// attaches its failure to that primary.
+			// best-effort: that connect reads the same barrier, so only the abort listener's copy is dropped.
 			void channel.close().catch(() => {});
 		};
 		request.signal?.addEventListener("abort", cancel, { once: true });

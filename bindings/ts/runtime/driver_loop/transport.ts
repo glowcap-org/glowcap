@@ -23,6 +23,7 @@ export class LoopTransport implements LoopChannel {
 		// A session may close after its event is committed but before the
 		// application adopts and serves it. Keep the rejection observable later
 		// without making that ownership window an unhandled rejection.
+		// best-effort: a close failure nobody waits for is dropped; `waitClosed` returns this same promise.
 		void this.#closed.catch(() => {});
 	}
 

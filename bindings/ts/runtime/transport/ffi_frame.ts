@@ -6,6 +6,7 @@ import {
 	FRAME_SIZE,
 } from "../internal/constants.ts";
 import { ffi } from "../internal/ffi/runtime.ts";
+import { settled } from "../settled.ts";
 
 /** One FFI frame descriptor and its view, filled in place for each write.
  * A queue owns one because its writes run one at a time: the descriptor a
@@ -91,7 +92,7 @@ export class AsyncFfiWriteQueue {
 			this.#pendingWrites--;
 			this.#pendingBytes -= owned.byteLength;
 		});
-		this.#tail = completed.then(() => {}, () => {});
+		this.#tail = settled(completed);
 		return completed;
 	}
 }

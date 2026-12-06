@@ -81,9 +81,11 @@ export function permissionRefusal(values: readonly RoomsPermission[]): string {
 	return "";
 }
 
-export function PermissionFields({ value, ceiling, disabled = false, onChange }: {
+export function PermissionFields({ value, ceiling, busy = false, disabled = false, onChange }: {
 	value: readonly RoomsPermission[];
 	ceiling: readonly RoomsPermission[];
+	/** The form these fields send is in flight (`Checkbox`'s `busy`). */
+	busy?: boolean;
 	disabled?: boolean;
 	onChange(value: RoomsPermission[]): void;
 }) {
@@ -95,16 +97,20 @@ export function PermissionFields({ value, ceiling, disabled = false, onChange }:
 		!groups.some((group) => fieldsOf(group).includes(permission))
 	);
 	const refusal = permissionRefusal(value);
-	const checkRow = (permission: RoomsPermission) => (
-		<label className="check-row" key={permission}>
-			<Checkbox
-				checked={value.includes(permission)}
-				disabled={disabled || (!ceiling.includes(permission) && !value.includes(permission))}
-				onChange={() => toggle(permission)}
-			/>
-			<span>{nameOf(permission)}</span>
-		</label>
-	);
+	const checkRow = (permission: RoomsPermission) => {
+		const barred = !ceiling.includes(permission) && !value.includes(permission);
+		return (
+			<label className="check-row" key={permission}>
+				<Checkbox
+					checked={value.includes(permission)}
+					busy={busy && !barred}
+					disabled={disabled || barred}
+					onChange={() => toggle(permission)}
+				/>
+				<span>{nameOf(permission)}</span>
+			</label>
+		);
+	};
 	return (
 		<>
 			<div className="permission-groups">
@@ -133,12 +139,14 @@ export function PermissionFields({ value, ceiling, disabled = false, onChange }:
 								{candidates.map((preset) => {
 									const { name, values } = preset;
 									const unavailable = values.filter((permission) => !ceiling.includes(permission));
+									const barred = unavailable.length > 0;
 									return (
 										<div className="choice-row" key={name}>
 											<Choice
 												name={labelId}
 												checked={!customizing && match?.name === name}
-												disabled={disabled || unavailable.length > 0}
+												busy={busy && !barred}
+												disabled={disabled || barred}
 												onChange={() => {
 													setCustom((prior) => ({ ...prior, [group]: false }));
 													onChange([
@@ -149,12 +157,10 @@ export function PermissionFields({ value, ceiling, disabled = false, onChange }:
 											>
 												<strong>{preset.label}</strong>
 												{preset.description}
-												{unavailable.length > 0 && (
+												{barred && (
 													<em className="choice-aside" data-tone="warn">
 														{unavailablePermissions(
-															unavailable.map((permission) =>
-																nameOf(permission)
-															),
+															unavailable.map((permission) => nameOf(permission)),
 														)}
 													</em>
 												)}
@@ -166,6 +172,7 @@ export function PermissionFields({ value, ceiling, disabled = false, onChange }:
 									<Choice
 										name={labelId}
 										checked={customizing}
+										busy={busy}
 										disabled={disabled}
 										onChange={() => setCustom((prior) => ({ ...prior, [group]: true }))}
 									>

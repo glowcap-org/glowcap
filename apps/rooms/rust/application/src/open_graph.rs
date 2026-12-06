@@ -17,6 +17,9 @@ pub use metadata::{
 
 pub const MAX_PREVIEWS: usize = 5;
 pub const MAX_URL_BYTES: usize = 2_048;
+/// The longest a Rooms server works on one preview request before it answers:
+/// fetching a page's metadata, its oEmbed lookup included, or one image.
+pub const FETCH_TIMEOUT_MS: u64 = 10_000;
 pub const WIRE_TAG: &str = "link-previews-v1";
 pub const WIRE_FIELDS: usize = 2;
 /// The room says whether these verbs are worth sending through what it

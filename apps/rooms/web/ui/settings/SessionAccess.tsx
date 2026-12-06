@@ -323,7 +323,7 @@ function HoldControlModal({ open, onClose }: { open: boolean; onClose(): void })
 							id={wiring.id}
 							{...addressField}
 							value={uri}
-							disabled={busy}
+							busy={busy}
 							placeholder={sturdyrefPlaceholder}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
@@ -335,7 +335,7 @@ function HoldControlModal({ open, onClose }: { open: boolean; onClose(): void })
 					)}
 				</Field>
 				<div className="actions" data-fill>
-					<Button type="submit" size="large" busy={busy} disabled={busy || uri.trim() === ""}>
+					<Button type="submit" size="large" busy={busy} disabled={uri.trim() === ""}>
 						{text.holdControl}
 					</Button>
 				</div>

@@ -5,6 +5,7 @@
  * and an abandoned parallel import are not this page's opening. A required
  * load is the one that can stamp the opening screen lost. */
 export function prefetch(load: () => Promise<unknown>): void {
+	// tolerant: a failed prefetch loses only the head start; the load that needs the module reports its own failure.
 	void load().then(() => {}, () => {});
 }
 
