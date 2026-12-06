@@ -1,7 +1,8 @@
 //! The withdraw that arrives before its deposit: it parks and settles once
 //! the gift lands, one wake scans nothing unrelated, a marked group leaves
-//! its mark when it settles, and parked ids share the session frame-byte cap. The verification and admission-bound half
-//! lives in `parked_admission_test.zig`.
+//! its mark when it settles, and parked ids share the session frame-byte cap.
+//! The verification and admission-bound half lives in
+//! `parked_admission_test.zig`.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -307,12 +308,12 @@ test "a marked group that settles leaves the marks with its group, and a later m
     exporter.noteHandoffChange(waiting);
     exporter.noteHandoffChange(deposited);
     exporter.noteHandoffChange(deposited);
-    try std.testing.expectEqual(@as(usize, 2), exporter.handoff_changes.marked.items.len);
+    try std.testing.expectEqual(@as(usize, 2), exporter.handoff_changes.count());
     const calls_before = resolver_fixture.resolve_calls;
     while ((try exporter.step()) != .idle) {}
     try std.testing.expectEqual(calls_before + 2, resolver_fixture.resolve_calls);
     try std.testing.expectEqual(@as(usize, 1), exporter.pendingWithdrawCount());
-    try std.testing.expectEqual(@as(usize, 0), exporter.handoff_changes.marked.items.len);
+    try std.testing.expectEqual(@as(usize, 0), exporter.handoff_changes.count());
     var settlement = exporter.takeOutbound() orelse return error.MissingSettlement;
     settlement.deinit();
     while (exporter.takeOutbound()) |frame_value| {
@@ -322,7 +323,7 @@ test "a marked group that settles leaves the marks with its group, and a later m
 
     // A mark for the group that no longer exists has nothing to retry.
     exporter.noteHandoffChange(deposited);
-    try std.testing.expectEqual(@as(usize, 0), exporter.handoff_changes.marked.items.len);
+    try std.testing.expectEqual(@as(usize, 0), exporter.handoff_changes.count());
     while ((try exporter.step()) != .idle) {}
     try std.testing.expectEqual(calls_before + 2, resolver_fixture.resolve_calls);
     try std.testing.expect(exporter.takeOutbound() == null);

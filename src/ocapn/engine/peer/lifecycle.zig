@@ -11,6 +11,7 @@ const session = @import("session");
 
 const bootstrap = @import("../bootstrap.zig");
 const engine = @import("../mod.zig");
+const handoffs = @import("handoffs.zig");
 
 const Peer = engine.Peer;
 
@@ -144,12 +145,10 @@ pub fn detachNodeServices(self: *Peer) void {
     const services = self.node_services orelse return;
     var dependencies = self.pending_withdraws.keyIterator();
     while (dependencies.next()) |dependency| services.pendingWithdrawRemoved(dependency.*);
-    // The groups stay parked for the standalone scan, which retries every
-    // group and reads no mark. Their seats stay reserved.
-    for (self.handoff_changes.marked.items) |dependency| {
-        self.pending_withdraws.getPtr(dependency).?.changed_index = engine.node_services.HandoffChanges.unmarked;
+    // The groups stay parked for the standalone scan, which reads no mark.
+    while (self.handoff_changes.any()) |dependency| {
+        handoffs.unmarkGroup(self, self.pending_withdraws.getPtr(dependency).?, dependency);
     }
-    self.handoff_changes.marked.clearRetainingCapacity();
     retireGiftRegistry(self);
     self.node_services = null;
 }

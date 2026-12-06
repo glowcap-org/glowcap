@@ -164,7 +164,7 @@ fn settlePendingWithdrawGroup(
     empty_group.rows.deinit(self.allocator);
 }
 
-fn unmarkGroup(
+pub fn unmarkGroup(
     self: *Peer,
     group: *PendingWithdrawGroup,
     dependency: node_services.HandoffDependency,

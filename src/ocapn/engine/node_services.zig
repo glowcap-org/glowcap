@@ -98,6 +98,11 @@ pub const HandoffChanges = struct {
         return .{ .dependency = self.marked.items[freed], .seat = freed };
     }
 
+    /// How many groups are marked.
+    pub fn count(self: *const HandoffChanges) usize {
+        return self.marked.items.len;
+    }
+
     /// Any one marked dependency, without unmarking it.
     pub fn any(self: *const HandoffChanges) ?HandoffDependency {
         return self.marked.last();
