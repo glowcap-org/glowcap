@@ -92,7 +92,7 @@ interface SettingsProps {
 }
 
 /** Which press is choosing home: the select, or the server's own directory. */
-export type HomeChoosing = "select" | "served";
+type HomeChoosing = "select" | "served";
 
 /** The radios, in the order they are drawn, the default first. */
 const DM_CHOICES: readonly { value: DmMode; label: string; said: string }[] = [
