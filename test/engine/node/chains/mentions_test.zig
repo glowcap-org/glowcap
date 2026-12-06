@@ -1,0 +1,105 @@
+//! A proxy fire whose resolution mentions a promise of the same home. A home
+//! that mentions a promise it already settled gets the ordinary admission of
+//! that mention, in each profile.
+
+const std = @import("std");
+const glowcap = @import("glowcap");
+
+const model = glowcap.ocapn.model;
+const engine = glowcap.ocapn.engine;
+const crypto = glowcap.foundation.crypto;
+const Node = engine.Node;
+
+const harness = @import("../harness.zig");
+const projection_support = @import("../../../support/projection.zig");
+const proxy_support = @import("proxy_support.zig");
+const homeKey = proxy_support.homeKey;
+const project = proxy_support.project;
+const fire = proxy_support.fire;
+
+/// One recipient's relayed answer, by its session and the export it holds.
+const Relayed = struct {
+    peer: engine.PeerHandle,
+    answer: model.ExportPosition,
+
+    fn of(recipient: proxy_support.Recipient) Relayed {
+        return .{ .peer = recipient.peer, .answer = recipient.export_position };
+    }
+};
+
+/// Fire `listener` with a list that names the home's promise at `wire_pos`.
+fn fireNaming(node: *Node, home: engine.PeerHandle, listener: u64, wire_pos: u64) !bool {
+    const promise = try node.enrollForeign(home, model.FarRef.promise(wire_pos));
+    const mention = try std.testing.allocator.alloc(model.Argument, 1);
+    mention[0] = .{ .reference = promise };
+    const wire = [_]model.Argument{.{ .reference = .{ .near = model.NearRef.promise(wire_pos) } }};
+    return fire(node, home, listener, .{ .list = &wire }, .{ .fulfill = .{ .list = mention } });
+}
+
+/// Each relayed answer after a fire whose value names the home's promise at
+/// `wire_pos`, already settled. In v1_0 each answer holds a fresh promise,
+/// and their one new proxy sends the home a listen. A next home already took
+/// that promise's one settling listen, so admission refuses and each breaks.
+fn expectMentionAdmitted(node: *Node, home: engine.PeerHandle, wire_pos: u64, relayed: []const Relayed) !void {
+    const home_peer = node.peer(home).?;
+    const profile = home_peer.session_state.captp_version;
+    for (relayed) |each| {
+        const recipient = node.peer(each.peer).?;
+        try std.testing.expect(recipient.sessionIsOpen());
+        const resolution = projection_support.resolution(&recipient.session_state, each.answer).?;
+        switch (profile) {
+            .v1_0 => {
+                try std.testing.expectEqual(@as(usize, 1), resolution.fulfill.list.len);
+                try std.testing.expect(resolution.fulfill.list[0] == .reference);
+            },
+            .next => try std.testing.expectEqualStrings("relayed promise could not be settled", resolution.@"break".message),
+        }
+    }
+    try std.testing.expect(home_peer.sessionIsOpen());
+    switch (profile) {
+        .v1_0 => {
+            try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+            const proxy = node.promise_proxies.getPtr(homeKey(home, wire_pos)).?;
+            try std.testing.expectEqual(relayed.len, proxy.recipients.items.len);
+            _ = try proxy_support.settlingListen(home_peer, wire_pos);
+        },
+        .next => {
+            try std.testing.expectEqual(@as(usize, 0), node.promise_proxies.count());
+            try std.testing.expectEqual(engine.StepOutcome.idle, try home_peer.step());
+            try std.testing.expect(home_peer.takeOutbound() == null);
+        },
+    }
+}
+
+/// A home settles its promise 4, then settles its promise 5 with a value that
+/// mentions 4, relayed to another recipient.
+fn expectLaterMention(profile: model.CaptpVersion) !void {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xd5)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{ .captp_version = profile });
+    const first = try node.registerPeer(.{});
+    const second = try node.registerPeer(.{});
+    var counterparts: [3]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ home, first, second }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xd6 + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    const settled = try project(&node, home, first, 4);
+    const carrier = try project(&node, home, second, 5);
+    const relayed = [_]Relayed{.of(node.promise_proxies.getPtr(homeKey(home, 5)).?.recipients.items[0])};
+    const value = try allocator.dupe(u8, "settled");
+    try std.testing.expect(try fire(&node, home, settled, .{ .bytes = "settled" }, .{ .fulfill = .{ .bytes = value } }));
+    try std.testing.expect(try fireNaming(&node, home, carrier, 4));
+    try expectMentionAdmitted(&node, home, 4, &relayed);
+}
+
+test "a later mention of a settled promise parks a new proxy in v1_0" {
+    try expectLaterMention(.v1_0);
+}
+
+test "a later mention of a settled promise breaks its recipient in next, which listens once" {
+    try expectLaterMention(.next);
+}

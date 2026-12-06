@@ -13,53 +13,13 @@ const Node = engine.Node;
 
 const harness = @import("../harness.zig");
 const support = @import("support.zig");
+const proxy_support = @import("proxy_support.zig");
 const expectChainIsFilter = support.expectChainIsFilter;
-const HomeKey = @FieldType(@FieldType(Node, "promise_proxies").KV, "key");
-
-fn homeKey(home: engine.PeerHandle, wire_pos: ?u64) HomeKey {
-    return .{ .home = home, .wire_pos = wire_pos.? };
-}
-
-const Proxy = @FieldType(@FieldType(Node, "promise_proxies").KV, "value");
-const Recipient = @typeInfo(@FieldType(@FieldType(Proxy, "recipients"), "items")).pointer.child;
-
-/// Walk `peer`'s recipient chain and require it to hold exactly the
-/// recipients that are `peer`, across every proxy.
-fn recipientChain(node: *Node, peer: engine.PeerHandle) !usize {
-    const Context = struct {
-        node: *Node,
-        peer: engine.PeerHandle,
-
-        pub fn links(self: @This(), key: anytype) ?*const @FieldType(Recipient, "chain") {
-            const proxy = self.node.promise_proxies.getPtr(key.proxy) orelse return null;
-            if (key.index >= proxy.recipients.items.len) return null;
-            const recipient = &proxy.recipients.items[key.index];
-            return if (recipient.peer == self.peer) &recipient.chain else null;
-        }
-    };
-    const length = try support.walk(node, peer, "proxy_recipients", Context{ .node = node, .peer = peer });
-    var named: usize = 0;
-    var proxies = node.promise_proxies.valueIterator();
-    while (proxies.next()) |proxy| for (proxy.recipients.items) |recipient| {
-        if (recipient.peer == peer) named += 1;
-    };
-    try std.testing.expectEqual(named, length);
-    return length;
-}
-
-/// Project the promise at `wire_pos` on `home` to `recipient` through the
-/// proxy an earlier `project` opened.
-/// The one proxy row `node` holds.
-fn onlyProxy(node: *Node) *Proxy {
-    std.debug.assert(node.promise_proxies.count() == 1);
-    var proxies = node.promise_proxies.valueIterator();
-    return proxies.next().?;
-}
-
-fn join(node: *Node, home: engine.PeerHandle, recipient: engine.PeerHandle, wire_pos: u64) !void {
-    const route = try node.enrollForeign(home, model.FarRef.promise(wire_pos));
-    _ = (try node.proxyForeignPromiseFulfill(recipient, route.routed.id)).?;
-}
+const homeKey = proxy_support.homeKey;
+const recipientChain = proxy_support.recipientChain;
+const onlyProxy = proxy_support.onlyProxy;
+const join = proxy_support.join;
+const project = proxy_support.project;
 
 fn homedOn(key: anytype, _: anytype, peer: engine.PeerHandle) bool {
     return key.home == peer;
@@ -67,20 +27,6 @@ fn homedOn(key: anytype, _: anytype, peer: engine.PeerHandle) bool {
 
 fn proxyChain(node: *Node, home: engine.PeerHandle) !usize {
     return expectChainIsFilter(node, home, "proxy_homes", &node.promise_proxies, homeKey, homedOn);
-}
-
-/// Project the promise at `wire_pos` on `home` to `recipient` and return the
-/// home listener the new proxy subscribed.
-fn project(node: *Node, home: engine.PeerHandle, recipient: engine.PeerHandle, wire_pos: u64) !u64 {
-    try node.peer(home).?.session_state.registerImport(.from(wire_pos));
-    const route = try node.enrollForeign(home, model.FarRef.promise(wire_pos));
-    _ = (try node.proxyForeignPromiseFulfill(recipient, route.routed.id)).?;
-    try std.testing.expectEqual(engine.StepOutcome.progress, try node.peer(home).?.step());
-    var frame = node.peer(home).?.takeOutbound().?;
-    defer frame.deinit();
-    const body = try codec.syrup.decodeBody(frame.view());
-    try std.testing.expectEqual(home, node.nextAction().?.flush);
-    return body.listen.listener.far.import_position.int();
 }
 
 test "a home's close retires only its proxies and each removal closes its gap" {
