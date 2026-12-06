@@ -183,6 +183,7 @@ function SettingsDialog(
 	const home = useAsyncAction(
 		async (signal, id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) => {
 			setHomeFrom(from);
+			setHomeError("");
 			const why = await session.chooseHomeDirectory(id);
 			if (!signal.aborted) setHomeError(why);
 		},
