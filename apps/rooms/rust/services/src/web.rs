@@ -226,6 +226,7 @@ async fn serve(
 			server_args,
 			room,
 			handed,
+			&stop,
 			directory_stop.clone(),
 			report.clone(),
 		),

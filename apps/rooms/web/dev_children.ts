@@ -22,8 +22,8 @@ async function signal(
 	}
 }
 
-/** Stop `child` and wait for it, killing it once `graceMs` passes. A child
- * that had to be killed is reported as a failure naming it. */
+/** Stop `child` and wait for it, killing it once `graceMs` passes. Preserve
+ * an application failure even if the child reported it while stopping. */
 export async function retire(
 	child: Deno.ChildProcess,
 	status: Promise<Deno.CommandStatus>,
@@ -33,13 +33,17 @@ export async function retire(
 	await signal(child, status, "SIGTERM");
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const ended = await Promise.race([
-		status.then(() => true),
-		new Promise<false>((resolve) => {
-			timer = setTimeout(() => resolve(false), graceMs);
+		status,
+		new Promise<null>((resolve) => {
+			timer = setTimeout(() => resolve(null), graceMs);
 		}),
 	]);
 	if (timer != null) clearTimeout(timer);
-	if (ended) return;
+	if (ended != null) {
+		// A child can let SIGTERM end its process rather than handling it.
+		if (ended.success || ended.signal === "SIGTERM") return;
+		throw new Error(`${name} exited during shutdown (${ended.signal ?? ended.code})`);
+	}
 	await signal(child, status, "SIGKILL");
 	const forced = await status;
 	throw new Error(`${name} ignored SIGTERM and was killed (${forced.code})`);

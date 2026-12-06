@@ -290,6 +290,13 @@ export function devBotCrowdServing(count: number): string {
 	return `${where}. One line wakes several, as in "@${first} @${DEV_BOT_NICK}2 steps:done"`;
 }
 
+function reportFailure(error: unknown): void {
+	console.error(`rooms-dev: ${errorMessage(error)}`);
+	if (error instanceof AggregateError) {
+		for (const cause of error.errors) reportFailure(cause);
+	}
+}
+
 if (import.meta.main) {
 	// Own terminal signals before the first child can start, and keep owning
 	// them until retirement finishes, including repeated interrupts.
@@ -303,7 +310,7 @@ if (import.meta.main) {
 	try {
 		await run(parseDevelopmentLaunch(Deno.args), quit, stopped.promise);
 	} catch (error) {
-		console.error(`rooms-dev: ${errorMessage(error)}`);
+		reportFailure(error);
 		Deno.exitCode = 1;
 	} finally {
 		for (const signal of handledSignals) Deno.removeSignalListener(signal, stop);

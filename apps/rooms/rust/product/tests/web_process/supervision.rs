@@ -212,3 +212,47 @@ assert http.getresponse().status in (200, 204)
 	.await
 	.expect("ordered web shutdown deadline");
 }
+
+#[tokio::test]
+async fn malformed_directory_readiness_retires_the_shared_session_before_the_directory() {
+	use super::startup::Fixture;
+	tokio::time::timeout(Duration::from_secs(15), async {
+		let fixture = Fixture::new();
+		let script = fixture.script(
+			"directory",
+			r#"import os, pathlib, signal
+signal.alarm(10)
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+root = pathlib.Path(os.environ['GLOWCAP_ROOMS_TEST_FIXTURE'])
+links = [root / 'session' / name for name in ['use.sturdyref', 'management.sturdyref']]
+assert all(link.is_file() for link in links)
+print('ROOMS-SERVER-READY {', flush=True)
+signal.sigwait({signal.SIGTERM})
+(root / 'session-at-directory-stop').write_text('live' if any(link.exists() for link in links) else 'retired')
+"#,
+		);
+		let mut options = Web::options(0);
+		options.insert("server", script.display().to_string());
+		let mut command = Web::endpoint_command_with(options);
+		fixture.env(&mut command);
+		command
+			.arg("--no-browser-assets")
+			.arg("--session-transport=tcp")
+			.arg(format!("--session-state={}", fixture.0.join("session").display()))
+			.stderr(Stdio::piped());
+		let output = command.output().await.unwrap();
+		assert!(!output.status.success());
+		let diagnostic = String::from_utf8(output.stderr).unwrap();
+		assert!(
+			diagnostic.contains("server readiness record is malformed"),
+			"{diagnostic}"
+		);
+		assert!(!String::from_utf8(output.stdout).unwrap().contains("rooms: ready"));
+		assert_eq!(
+			std::fs::read_to_string(fixture.0.join("session-at-directory-stop")).unwrap(),
+			"retired"
+		);
+	})
+	.await
+	.expect("failed directory startup shutdown deadline");
+}
