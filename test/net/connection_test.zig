@@ -6,6 +6,8 @@
 
 const std = @import("std");
 const handshake = @import("../support/handshake.zig");
+const peer_fixture = @import("../support/peer_fixture.zig");
+const pressure = @import("../support/pressure.zig");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
@@ -375,6 +377,67 @@ test "encodeAndFlush reports a refused projected-abort write without losing its 
     const cause = peer.lastAbort().?;
     try std.testing.expectEqual(engine.abort_projection.Domain.session, cause.domain);
     try std.testing.expectEqualStrings("DuplicateStartSession", cause.error_name);
+}
+
+/// The body of the next outer-framed frame in `bytes`, advancing past it.
+fn nextBody(peer: *engine.Peer, bytes: *[]const u8) !model.view.Body {
+    const outer = net.outerPrefix(bytes.*, peer.limits().max_frame_bytes).decoded;
+    const body = try glowcap.ocapn.codec.syrup.decodeBodyForProfile(
+        peer.session_state.captp_version,
+        .{ .bytes = outer.body, .shape = .byte },
+    );
+    bytes.* = bytes.*[outer.consumed..];
+    return body;
+}
+
+test "a flush relieves the outbound pressure its own step reports" {
+    const Fixture = struct {
+        fn close(_: *anyopaque) void {}
+        fn socket(_: *anyopaque) ?std.Io.net.Socket.Handle {
+            return null;
+        }
+    };
+    const allocator = std.testing.allocator;
+    var fixture = Fixture{};
+    var peer = peer_fixture.openPeer(allocator);
+    defer peer.deinit();
+    try pressure.deferSettlement(&peer, "first");
+
+    var reader = std.Io.Reader.fixed("");
+    var storage: [8192]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&storage);
+    var conn = net.Connection.init(undefined, &peer, &reader, &writer, .{
+        .ctx = &fixture,
+        .close_fn = Fixture.close,
+        .socket_handle_fn = Fixture.socket,
+    });
+    defer conn.deinit();
+
+    try conn.flush();
+    try std.testing.expect(peer.lastAbort() == null);
+    try std.testing.expectEqual(@as(usize, 0), peer.session_state.local_promises.?.deferred.items.len);
+
+    // Both queued sends, then the settlement and the release of its listener.
+    var written: []const u8 = writer.buffered();
+    for (0..2) |_| {
+        const send = try nextBody(&peer, &written);
+        try std.testing.expectEqual(@as(u64, 5), send.deliver.target.near.export_position.int());
+    }
+    const fire = try nextBody(&peer, &written);
+    try std.testing.expectEqual(@as(u64, 9), fire.deliver.target.near.export_position.int());
+    try std.testing.expectEqualStrings("first", (try fire.deliver.args.at(1)).bytes);
+    const release = try nextBody(&peer, &written);
+    try std.testing.expect(release == .gc_export);
+    try std.testing.expectEqual(@as(usize, 0), written.len);
+
+    // The session still serves a later send.
+    const before = writer.buffered().len;
+    try peer.sendBorrowed(pressure.filler(5));
+    try conn.flush();
+    written = writer.buffered()[before..];
+    const later = try nextBody(&peer, &written);
+    try std.testing.expectEqual(@as(u64, 5), later.deliver.target.near.export_position.int());
+    try std.testing.expect(peer.lastAbort() == null);
 }
 
 test "a connection-owned transport failure is claimed exactly once" {

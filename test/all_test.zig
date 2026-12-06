@@ -186,6 +186,7 @@ comptime {
         _ = @import("engine/peer/listener_discard_test.zig");
         _ = @import("engine/peer/listen_failure_test.zig");
         _ = @import("engine/relay_resolution_test.zig");
+        _ = @import("engine/deferred_settlement_test.zig");
         _ = @import("engine/listen_on_far_test.zig");
         _ = @import("engine/resolver_export_test.zig");
         _ = @import("engine/alloc_budget_test.zig");

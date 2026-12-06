@@ -572,11 +572,24 @@ pub fn classifyApplyError(err: anyerror) PumpError {
 /// pump surface. A refused terminal-frame write returns `AbortFlushFailed`,
 /// with the original cause still readable through `Peer.lastAbort`. A drain
 /// failure on the success path is ordinary `ConnectionLost`.
+///
+/// Outbound pressure with no abort projected is this pump's to relieve: the
+/// step has encoded what it can, so the frames are written and the step runs
+/// again. A pass that writes nothing leaves the pressure for the classification
+/// below, since nothing here relieves it.
 fn encodeAndFlush(peer: *engine.Peer, w: *std.Io.Writer) PumpError!usize {
-    peer.stepToIdle() catch |err| {
-        return flushProjectedAbort(peer, w, err);
-    };
-    return drainOutbound(peer, w) catch return error.ConnectionLost;
+    var total: usize = 0;
+    while (true) {
+        peer.stepToIdle() catch |err| {
+            if (err == error.OutboundBackpressure and peer.lastAbort() == null) {
+                const wrote = drainOutbound(peer, w) catch return error.ConnectionLost;
+                total += wrote;
+                if (wrote > 0) continue;
+            }
+            return flushProjectedAbort(peer, w, err);
+        };
+        return total + (drainOutbound(peer, w) catch return error.ConnectionLost);
+    }
 }
 
 fn flushProjectedAbort(peer: *engine.Peer, w: *std.Io.Writer, primary: anyerror) PumpError {

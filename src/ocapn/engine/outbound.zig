@@ -420,11 +420,13 @@ pub fn retryDeferredSettlement(self: *Peer) !bool {
         .payload = payload,
         .reservation_charge = @sizeOf(Outbound),
     } };
-    // The carrier holds the payload from here to its drain, as a settlement
-    // queued without pressure would.
-    try self.session_state.retainAnswerPayload(payload);
-    const reservation = self.reservePending(item) catch |err| {
-        self.session_state.releaseAnswerPayload(payload);
+    // The waterline refuses before the payload is touched, so a retry that
+    // waits on pressure costs only the budget check. The carrier then holds the
+    // payload from here to its drain, as a settlement queued without
+    // pressure would.
+    const reservation = try self.reservePending(item);
+    self.session_state.retainAnswerPayload(payload) catch |err| {
+        self.cancelPendingReservation(reservation);
         return err;
     };
     self.session_state.clearDeferredLocalPromiseSettlement(projection.export_position);

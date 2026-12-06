@@ -46,36 +46,43 @@ pub fn feedOwned(self: *Peer, frame: foundation.Frame) !void {
 /// group the Host marked, dispatch one inbound frame, or encode one pending
 /// outbound carrier. A next-profile operation and mandatory listener publish
 /// atomically as one item.
+///
+/// A retry that outbound pressure refuses leaves its row waiting and does not
+/// end the step. While it waits, the step dispatches no inbound frame and
+/// holds no answer release, and it encodes a pending carrier so the transport
+/// can drain what holds the waterline. The step returns
+/// `OutboundBackpressure` only when it did nothing else.
 pub fn step(self: *Peer) !events.StepOutcome {
-    if (outbound.retryDeferredSettlement(self) catch |err| {
-        failures.projectDeferredStepFailure(self, err);
-        return err;
-    }) return .progress;
+    var head: HeadRetries = .{};
+    if (outbound.retryDeferredSettlement(self) catch |err| try head.refused(self, err)) return .progress;
 
     // Node scheduling targets this receiver after a sibling gift changes. The
     // empty path costs one count read; pressure leaves the parked row retryable.
     handoffs.settlePendingWithdraws(self) catch |err| {
-        failures.projectDeferredStepFailure(self, err);
-        return err;
+        _ = try head.refused(self, err);
     };
 
     // One ordinary unit per step. This arm alone owns inbound error projection.
     // Deferred and outbound work retain their carriers on pressure, so their
-    // phase boundary projects only real protocol failures.
-    if (self.inbound.pop(self.allocator)) |frame| {
-        try inbound.dispatchOwnedFrame(self, frame);
-        return .progress;
+    // phase boundary projects only real protocol failures. A dispatched frame
+    // can add sends, so it waits while a retry waits on pressure.
+    if (!head.pressed) {
+        if (self.inbound.pop(self.allocator)) |frame| {
+            try inbound.dispatchOwnedFrame(self, frame);
+            return .progress;
+        }
     }
     // A carrier still in Node staging holds every later one behind it; its
     // batch flushes this Peer when it fills or removes the row. A closed
     // session discards rows instead, so it never waits.
-    if (self.blockedOnStaging() and !self.sessionIsClosed()) return .idle;
+    if (self.blockedOnStaging() and !self.sessionIsClosed()) return head.idle();
     // An answer release has no deadline of its own, since nobody waits on it.
     // So it waits for the next message and leaves in the same frame, which
     // saves one kernel send per call. When the embedder is about to park, it
     // calls `flushAnswerReleases` and the releases go alone, so a quiet
-    // session still sends them (ADR-0060).
-    if (outbound_drain.holdsAnswerReleases(self) and !self.session_state.hasImportRelease()) return .idle;
+    // session still sends them (ADR-0060). A retry waiting on pressure is
+    // waiting on them, so they go now.
+    if (!head.pressed and outbound_drain.holdsAnswerReleases(self) and !self.session_state.hasImportRelease()) return .idle;
     if (self.pending_send.peek() != null) {
         outbound_drain.stepPending(self) catch |err| {
             failures.projectDeferredStepFailure(self, err);
@@ -84,8 +91,34 @@ pub fn step(self: *Peer) !events.StepOutcome {
         return .progress;
     }
     if (try remote_forward.drainImportRelease(self)) return .progress;
-    return .idle;
+    return head.idle();
 }
+
+/// What the retries at the head of `step` met. Outbound pressure clears
+/// once the transport drains, so a refused retry is remembered and the step
+/// goes on to the work that relieves it.
+const HeadRetries = struct {
+    pressed: bool = false,
+
+    /// Take a head retry's refusal. Pressure leaves the retry's row where it
+    /// waits. Any other failure projects at this phase boundary and returns.
+    fn refused(self: *HeadRetries, peer: *Peer, err: anytype) @TypeOf(err)!bool {
+        switch (err) {
+            error.OutboundBackpressure => self.pressed = true,
+            else => {
+                failures.projectDeferredStepFailure(peer, err);
+                return err;
+            },
+        }
+        return false;
+    }
+
+    /// The outcome of a step that did nothing: the pressure a retry still
+    /// waits on, or idle.
+    fn idle(self: HeadRetries) error{OutboundBackpressure}!events.StepOutcome {
+        return if (self.pressed) error.OutboundBackpressure else .idle;
+    }
+};
 
 /// Encode the answer releases `step` holds at the queue tail, for an embedder
 /// about to park with nothing of its own for them to ride. True when a run
