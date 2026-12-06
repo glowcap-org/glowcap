@@ -25,7 +25,8 @@ pub const suites = [_]struct {
         .description = "Run the Rust binding's tests against the installed C ABI archives (needs cargo)",
         .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "async" },
         .needs_iroh_abi = false,
-        .posture = .{ .deterministic = 5 },
+        // Cargo's test runner times each executable (`cargo.addTargetRunner`).
+        .posture = .child_bounded,
     },
     .{
         .step_name = "deno-test",
@@ -105,6 +106,7 @@ pub fn register(
     rust_binding_lint_step.dependOn(&rust_binding_lint.step);
     const rust_suite = suite_runs[suiteIndex("rust-test")];
     rust_suite.step.dependOn(&rust_binding_lint.step);
+    cargo.addTargetRunner(rust_suite, .{ .deadline = 5, .quiet_success = true });
     const python_wheel_check = addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
         "python3", "bindings/python/test/artifact.py",
     });

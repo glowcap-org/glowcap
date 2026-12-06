@@ -20,7 +20,7 @@ pub const iroh_loop_clients = [_]BindingClientRow{
     .{
         .step_name = "rust-iroh-driver-provider",
         .description = "Live ADR-0024 Rust parity: the byte-fed iroh surface serves while the driver archive dials the same endpoint through the C multiplexed-transport table (needs cargo)",
-        .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "iroh", "iroh_provider_dials_live", "--", "--ignored", "--nocapture" },
+        .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "iroh", "--tests", "iroh_provider_dials_live", "--", "--ignored", "--nocapture" },
         .posture = .{ .deterministic = 30 },
     },
     .{

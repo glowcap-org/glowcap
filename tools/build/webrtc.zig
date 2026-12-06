@@ -191,9 +191,7 @@ pub fn register(ctx: Context) Registered {
     // bound: a far peer that sends faster than the resident reads has to wait
     // for room rather than grow the buffer without limit. Needs cargo, so it
     // is a sibling step like the iroh sidecar's.
-    const webrtc_sidecar_test = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
-        "cargo", "test", "--release", "--manifest-path", "transports/webrtc/Cargo.toml",
-    });
+    const webrtc_sidecar_test = cargo.addTimedTest(b, &.{ "--release", "--manifest-path", "transports/webrtc/Cargo.toml" }, .{ .deadline = 30, .quiet_success = true });
     const webrtc_sidecar_test_compile = commands.addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--no-run", "--release", "--manifest-path", "transports/webrtc/Cargo.toml",
     });
