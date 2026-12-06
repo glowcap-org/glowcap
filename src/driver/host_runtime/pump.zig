@@ -538,11 +538,11 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
     var limit = requested;
     var timed_resident: ?usize = null;
     // The one reading the bounds, the park, and the descriptor wait measure
-    // from, taken after the last flush. Between it and the wait only the
-    // residents' `waitBoundMs` queries run, which neither block nor call
-    // embedder code, and a park the resident declines retires it. A poll takes
-    // it only to refresh a busy-polling turn, and every other wait takes it,
-    // so a deadline always has it.
+    // from, taken after the last flush. What runs between it and the wait
+    // (deadline and `waitBoundMs` queries, row list, wake descriptor reads)
+    // neither blocks nor calls embedder code, and a declined park retires it.
+    // A poll takes it only to refresh a busy-polling turn, and every other
+    // wait takes it, so a deadline always has it.
     var sampled_ms: ?i64 = null;
     if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) sampled_ms = sampleWaitTime(self);
     if (limit != .poll) {

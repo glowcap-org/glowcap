@@ -264,18 +264,25 @@ test "a probe pass with a retry armed takes a fresh reading" {
 
 const timed_wait_ms = 5;
 
-/// One timed wait inside an open turn with nothing ready, returning how many
-/// clock readings it took and the bound the resident parked for. Each reading
-/// moves the stepped clock one millisecond. A parking resident takes the wait
-/// in its own queue, and any other waits on its readiness descriptor.
-fn timedWaitReadings(parking: bool) !struct { readings: i64, park_timeout_ms: ?i32 } {
+/// How the resident meets a timed wait: `none` never parks, so the wait polls
+/// its readiness descriptor, `accepted` parks in its own queue, and `declined`
+/// declines the park after spending more than the whole wait.
+const Parking = enum { none, accepted, declined };
+
+/// One timed wait of `wait_ms` inside an open turn with nothing ready,
+/// returning how many clock readings it took, the bound the resident parked
+/// for, and the wall time it spent. Each reading moves the stepped clock one
+/// millisecond. The readings leave out the time a declined park spent.
+fn timedWaitReadings(parking: Parking, wait_ms: i32) !struct { readings: i64, park_timeout_ms: ?i32, wall_ms: i64 } {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     var clock = SteppedClock.init(threaded.io(), 0, std.time.ns_per_ms);
 
     var resident = try AcceptOwnershipResident.init();
     defer resident.deinit();
-    resident.parking = parking;
+    resident.parking = parking != .none;
+    const spent_ms: i64 = if (parking == .declined) 2 * @as(i64, wait_ms) else 0;
+    if (parking == .declined) resident.declined_park = .{ .clock = &clock, .spent_ms = spent_ms };
 
     var runtime = try driver.HostRuntime.init(std.testing.allocator, clock.io(), .{}, .ephemeral, opts);
     defer runtime.deinit();
@@ -286,15 +293,20 @@ fn timedWaitReadings(parking: bool) !struct { readings: i64, park_timeout_ms: ?i
 
     runtime.readTurnClock();
     const before = clock.peekMs();
-    try std.testing.expectEqual(@as(?usize, null), try driver.HostRuntime.testing.waitAnySource(&runtime, timed_wait_ms, true));
-    return .{ .readings = clock.peekMs() - before, .park_timeout_ms = resident.park_timeout_ms };
+    const started = net.clock.nowMonotonicMs();
+    try std.testing.expectEqual(@as(?usize, null), try driver.HostRuntime.testing.waitAnySource(&runtime, wait_ms, true));
+    return .{
+        .readings = clock.peekMs() - before - spent_ms,
+        .park_timeout_ms = resident.park_timeout_ms,
+        .wall_ms = net.clock.nowMonotonicMs() - started,
+    };
 }
 
 // Two readings: one turns the caller's duration into its deadline, and one
 // after the flush before the park bounds the pending deadlines, the residents,
 // and the park itself.
 test "a timed park reads the clock once after the flush before it" {
-    const wait = try timedWaitReadings(true);
+    const wait = try timedWaitReadings(.accepted, timed_wait_ms);
     try std.testing.expectEqual(@as(i64, 2), wait.readings);
     // The deadline sits one reading after the duration's, so the park runs
     // what is left of it at the second reading.
@@ -302,7 +314,17 @@ test "a timed park reads the clock once after the flush before it" {
 }
 
 test "a timed descriptor wait reads the clock once after the flush before it" {
-    const wait = try timedWaitReadings(false);
+    const wait = try timedWaitReadings(.none, timed_wait_ms);
     try std.testing.expectEqual(@as(i64, 2), wait.readings);
     try std.testing.expectEqual(@as(?i32, null), wait.park_timeout_ms);
+}
+
+test "a declined park leaves the descriptor wait its own reading" {
+    // The declined park spends the whole wait on the stepped clock. A wait
+    // that measured from the reading before the park would poll the
+    // descriptor for the rest of these seconds of wall time.
+    const wait = try timedWaitReadings(.declined, 5_000);
+    try std.testing.expectEqual(@as(?i32, 4_999), wait.park_timeout_ms);
+    try std.testing.expectEqual(@as(i64, 3), wait.readings);
+    try std.testing.expect(wait.wall_ms < 1_000);
 }
