@@ -174,6 +174,10 @@ fn a_room_turn_names_the_agent_line_that_links_it() {
 fn names_the_agent_line(rig: &Rig, line: &Value) {
 	assert_eq!(line["from"], "bot");
 	assert!(line["at"].as_u64().is_some_and(|at| at > 0), "{line}");
-	let row = rig.rows("lines.jsonl").swap_remove(0);
+	let row = rig
+		.rows("lines.jsonl")
+		.into_iter()
+		.next()
+		.expect("the stand-in logged no line in lines.jsonl");
 	assert_eq!(line["id"], row["number"]);
 }
