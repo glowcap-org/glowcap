@@ -66,13 +66,23 @@ pub const RelayStream = struct {
     remaining: u64,
     /// Whether a non-final binary message is waiting for continuation frames.
     fragmented: bool,
-    /// The receive half reached a close frame or a clean frame-boundary EOF.
-    read_closed: bool,
-    close_sent: bool,
+    /// How the receive half ended: not yet, at a frame boundary with no
+    /// Close, or with the partner's Close.
+    receive: Receive,
+    /// This endpoint's Close: not staged, its bytes still in the source's
+    /// pending buffer, or no longer there because they were written or dropped.
+    local_close: LocalClose,
+    /// The failed write of our Close while the close is undecided: dropped
+    /// where the partner's Close is read, and the first failure when the
+    /// close ends any other way, `destroy` included.
+    lost_close: ?foundation.FailureChain = null,
     failure: ?foundation.FailureChain,
     /// Mask keys per outbound frame. Seeded once from the host entropy. RFC
     /// 6455 wants masks an intermediary cannot predict, not a secret.
     mask_rng: std.Random.DefaultCsprng,
+
+    pub const Receive = enum { open, ended, partner_closed };
+    pub const LocalClose = enum { none, pending, done };
 
     /// Pin a stream over a connected socket. The WebSocket upgrade has not run
     /// yet. `upgrade` drives it. On error the caller still owns the carrier
@@ -88,8 +98,9 @@ pub const RelayStream = struct {
         rs.allocator = allocator;
         rs.remaining = 0;
         rs.fragmented = false;
-        rs.read_closed = false;
-        rs.close_sent = false;
+        rs.receive = .open;
+        rs.local_close = .none;
+        rs.lost_close = null;
         rs.failure = null;
         rs.mask_rng = std.Random.DefaultCsprng.init(mask_seed);
         rs.source = source;
@@ -110,8 +121,9 @@ pub const RelayStream = struct {
         moved.allocator = allocator;
         moved.remaining = rs.remaining;
         moved.fragmented = rs.fragmented;
-        moved.read_closed = rs.read_closed;
-        moved.close_sent = rs.close_sent;
+        moved.receive = rs.receive;
+        moved.local_close = rs.local_close;
+        moved.lost_close = rs.lost_close;
         moved.failure = rs.failure;
         moved.mask_rng = rs.mask_rng;
 
@@ -139,7 +151,7 @@ pub const RelayStream = struct {
         // buffered ping is answered with one flushed pong, the one write this
         // probe makes.
         const buffered = probeParked(rs) catch |err| {
-            rs.noteFailure(err);
+            rs.noteFrameFailure(err);
             return error.ConnectionLost;
         };
         if (buffered == .closed) return error.ConnectionLost;
@@ -172,6 +184,7 @@ pub const RelayStream = struct {
 
     fn close(ctx: *anyopaque) void {
         const rs: *RelayStream = @ptrCast(@alignCast(ctx));
+        // tolerant: the erased close has no result channel, so a failure the owner did not take through takeFailure first is lost with the stream.
         _ = rs.destroy();
     }
 
@@ -185,6 +198,7 @@ pub const RelayStream = struct {
         // protocol operation and belongs to an active, bounded I/O owner; a
         // destructor cannot perform network I/O without making every unwind
         // path capable of parking its caller.
+        close_machine.failLostCloseFirst(rs);
         const allocator = rs.allocator;
         var carrier = rs.carrier;
         if (rs.source.deinitOutcome()) |failure| {
@@ -215,7 +229,10 @@ pub const RelayStream = struct {
         }
     }
 
+    /// The stream's one door for handing its failure out. A lost Close of ours
+    /// comes first, so every taker sees it.
     pub fn takeFailure(rs: *RelayStream) ?foundation.FailureChain {
+        close_machine.failLostCloseFirst(rs);
         const failure = rs.failure;
         rs.failure = null;
         return failure;
@@ -227,7 +244,7 @@ pub const RelayStream = struct {
     }
 
     fn readFailed(rs: *RelayStream, cause: anyerror) error{ReadFailed} {
-        if (cause != error.ReadFailed or rs.failure == null) rs.noteFailure(cause);
+        rs.noteFrameFailure(cause);
         return error.ReadFailed;
     }
 
@@ -237,7 +254,7 @@ pub const RelayStream = struct {
     pub fn readSome(rs: *RelayStream, dest: []u8) Io.Reader.Error!usize {
         var written: usize = 0;
         while (written < dest.len) {
-            if (rs.read_closed) return if (written > 0) written else error.EndOfStream;
+            if (rs.receive != .open) return if (written > 0) written else error.EndOfStream;
             if (rs.remaining > 0) {
                 const r = rs.source.reader;
                 if (r.bufferedLen() == 0) {
@@ -279,7 +296,8 @@ pub const RelayStream = struct {
                     .idle => return written,
                 }
             }
-            const arrived = rs.nextDataFrame() catch |err| return rs.readFailed(err);
+            // tolerant: nextDataFrame noted its cause on this stream.
+            const arrived = rs.nextDataFrame() catch return error.ReadFailed;
             if (!arrived) return if (written > 0) written else error.EndOfStream;
         }
         return written;
@@ -301,7 +319,7 @@ pub const RelayStream = struct {
             // turn back, and `hasBufferedReadWork` brings the caller back
             // for what is still buffered.
             if (frames == max_frames_per_read) return if (written > 0) written else error.WouldBlock;
-            if (rs.read_closed) return if (written > 0) written else error.EndOfStream;
+            if (rs.receive != .open) return if (written > 0) written else error.EndOfStream;
             if (rs.remaining > 0) {
                 const r = rs.source.reader;
                 if (r.bufferedLen() == 0) {
@@ -336,7 +354,7 @@ pub const RelayStream = struct {
                 }) {
                     .closed => {
                         if (buffered.len != 0) return rs.readFailed(error.Truncated);
-                        rs.read_closed = true;
+                        rs.receive = .ended;
                         return error.EndOfStream;
                     },
                     .would_block => return error.WouldBlock,
@@ -385,7 +403,7 @@ pub const RelayStream = struct {
                 // drops the socket without a close frame).
                 r.fillMore() catch |err| switch (err) {
                     error.EndOfStream => {
-                        rs.read_closed = true;
+                        rs.receive = .ended;
                         return false;
                     },
                     error.ReadFailed => {
@@ -415,9 +433,12 @@ pub const RelayStream = struct {
         }
     }
 
-    pub fn noteFrameFailure(rs: *RelayStream, cause: FrameError) void {
-        if (cause == error.ReadFailed and rs.failure == null)
-            rs.noteSourceFailure(cause);
+    /// Note a frame loop's failure. A `ReadFailed` takes the source's
+    /// failure when the stream holds none, and any other cause is noted as
+    /// itself.
+    pub fn noteFrameFailure(rs: *RelayStream, cause: anyerror) void {
+        if (cause != error.ReadFailed) return rs.noteFailure(cause);
+        if (rs.failure == null) rs.noteSourceFailure(cause);
     }
 
     /// What one consumed frame means to the caller's loop.
@@ -467,48 +488,58 @@ pub const RelayStream = struct {
             },
             .ping => {
                 rs.writeFrame(.pong, body) catch return FrameError.ReadFailed;
-                if (control_write == .blocking) rs.source.writer.flush() catch |err| {
-                    rs.noteSourceFailure(err);
-                    return FrameError.ReadFailed;
-                };
+                if (control_write == .blocking) rs.flush() catch return FrameError.ReadFailed;
                 return .handled;
             },
             .pong => return .handled,
             .close => {
-                if (!rs.close_sent) {
-                    rs.writeFrame(.close, body) catch return FrameError.ReadFailed;
-                    if (control_write == .blocking) rs.source.writer.flush() catch |err| {
-                        rs.noteSourceFailure(err);
-                        return FrameError.ReadFailed;
-                    };
+                // The partner's Close ends the stream, so its echo is a courtesy.
+                rs.receive = .partner_closed;
+                // tolerant: after the partner's Close our lost Close was a courtesy whose loss changes no outcome.
+                rs.lost_close = null;
+                if (rs.local_close == .none) {
+                    close_machine.stageEcho(rs, body) catch return FrameError.ReadFailed;
+                    if (control_write == .blocking) rs.flush() catch return FrameError.ReadFailed;
                 }
-                rs.read_closed = true;
                 return .closed;
             },
         }
     }
 
+    /// Frame application bytes behind the admission every write door shares.
+    /// It refuses a data frame once the receive half has ended or this
+    /// endpoint has staged its Close, with `Closed` noted.
+    pub fn writeData(rs: *RelayStream, bytes: []const u8) Io.Writer.Error!void {
+        try close_machine.admitData(rs);
+        return rs.writeFrame(.binary, bytes);
+    }
+
     /// One masked client frame: header, then the payload XOR-copied into the
     /// socket writer's buffer, the single copy masking requires.
     pub fn writeFrame(rs: *RelayStream, opcode: OutgoingOpcode, bytes: []const u8) Io.Writer.Error!void {
+        rs.stageFrame(opcode, bytes) catch |err| {
+            if (err == error.WriteFailed) rs.noteSourceFailure(err) else rs.noteFailure(err);
+            return error.WriteFailed;
+        };
+    }
+
+    /// Frame `bytes` into the source's writer. A source failure stays noted on
+    /// the source for the caller to take or drop.
+    pub fn stageFrame(
+        rs: *RelayStream,
+        opcode: OutgoingOpcode,
+        bytes: []const u8,
+    ) error{ ControlPayloadTooLarge, PayloadTooLarge, WriteFailed }!void {
+        close_machine.observeCloseLeft(rs);
         const w = rs.source.writer;
         var mask: [4]u8 = undefined;
         rs.mask_rng.random().bytes(&mask);
         var header: [max_header_len]u8 = undefined;
-        const encoded = writeFrameHeader(&header, opcode, bytes.len, mask) catch |err| {
-            rs.noteFailure(err);
-            return error.WriteFailed;
-        };
-        w.writeAll(encoded) catch |err| {
-            rs.noteSourceFailure(err);
-            return error.WriteFailed;
-        };
+        const encoded = try writeFrameHeader(&header, opcode, bytes.len, mask);
+        w.writeAll(encoded) catch return error.WriteFailed;
         var i: usize = 0;
         while (i < bytes.len) {
-            const chunk = w.writableSliceGreedy(1) catch |err| {
-                rs.noteSourceFailure(err);
-                return error.WriteFailed;
-            };
+            const chunk = w.writableSliceGreedy(1) catch return error.WriteFailed;
             const n = @min(chunk.len, bytes.len - i);
             for (chunk[0..n], bytes[i..][0..n]) |*out, in| {
                 out.* = in ^ mask[i % 4];
@@ -516,11 +547,13 @@ pub const RelayStream = struct {
             }
             w.advance(n);
         }
-        if (opcode == .close) rs.close_sent = true;
+        if (opcode == .close) rs.local_close = .pending;
     }
 
     pub fn tryWriteSome(rs: *RelayStream, bytes: []const u8) isize {
         if (bytes.len == 0) return 0;
+        // tolerant: admitData noted `Closed` on this stream for takeFailure, and -1 is the carrier's dead-channel return.
+        close_machine.admitData(rs) catch return -1;
         const flushed = rs.tryFlushPending();
         if (flushed < 0) return flushed;
         if (rs.source.writer.end != 0) return multiplexed_resident.would_block;
@@ -536,17 +569,15 @@ pub const RelayStream = struct {
         return @intCast(consumed);
     }
 
+    /// `close.zig` decides whose a hard failure is.
     pub fn tryFlushPending(rs: *RelayStream) isize {
-        const result = rs.source.tryFlush();
-        if (result < 0 and result != multiplexed_resident.would_block)
-            rs.noteSourceFailure(error.WriteFailed);
-        return result;
+        return close_machine.tryFlush(rs);
     }
 
+    /// Flush, blocking. `close.zig` decides whose a hard failure is.
     pub fn flush(rs: *RelayStream) Io.Writer.Error!void {
-        rs.source.writer.flush() catch |err| {
-            rs.noteSourceFailure(err);
-            return error.WriteFailed;
+        rs.source.writer.flush() catch {
+            if (close_machine.ownsFailedFlush(rs)) return error.WriteFailed;
         };
     }
 
@@ -556,7 +587,7 @@ pub const RelayStream = struct {
 
     /// Whether a nonblocking read can advance without another socket edge.
     pub fn hasBufferedReadWork(rs: *const RelayStream) bool {
-        if (rs.read_closed) return true;
+        if (rs.receive != .open) return true;
         const buffered = rs.source.reader.buffered();
         if (rs.remaining != 0) return buffered.len != 0;
         // Partial headers and control payloads need a new carrier edge.
@@ -565,31 +596,9 @@ pub const RelayStream = struct {
         return buffered.len >= parsed.header_len + protocol.controlPayloadLen(parsed.frame);
     }
 
-    /// Advance the explicit close transaction without parking the provider
-    /// reactor. Application writes reserve enough buffer for this one control
-    /// frame, so staging the close cannot flush or allocate.
+    /// Advance the close transaction `close.zig` owns.
     pub fn tryClose(rs: *RelayStream) CloseProgress {
-        // tolerant: writeFrame records its cause on the stream before returning.
-        if (!rs.close_sent) rs.writeFrame(.close, &.{}) catch return .failed;
-        const flushed = rs.tryFlushPending();
-        if (flushed == multiplexed_resident.would_block) return .wait_write;
-        if (flushed < 0) return .failed;
-        if (rs.hasPendingWrite()) return .wait_write;
-
-        if (!rs.read_closed) switch (close_machine.drainAfterLocalClose(rs)) {
-            .closed => {},
-            .wait_read => return .wait_read,
-            .wait_write => return .wait_write,
-            .failed => return .failed,
-        };
-        return switch (rs.source.tryShutdown() catch |err| {
-            rs.noteSourceFailure(err);
-            return .failed;
-        }) {
-            .complete => .complete,
-            .wait_read => .wait_read,
-            .wait_write => .wait_write,
-        };
+        return close_machine.tryClose(rs);
     }
 
     pub fn readinessFd(rs: *const RelayStream) Io.net.Socket.Handle {
@@ -604,8 +613,9 @@ const ParkVerdict = enum { idle, data_pending, closed };
 /// header (or a control frame whose payload has not fully arrived) stays
 /// buffered as `idle`. The socket poll fires again when the rest lands. A data
 /// frame header hands its payload count to the connection-facing reader.
+/// Its caller notes a failure through `noteFrameFailure`.
 fn probeParked(rs: *RelayStream) FrameError!ParkVerdict {
-    if (rs.read_closed) return .closed;
+    if (rs.receive != .open) return .closed;
     if (rs.remaining > 0) return .data_pending;
     const r = rs.source.reader;
     while (true) {
@@ -622,10 +632,7 @@ fn probeParked(rs: *RelayStream) FrameError!ParkVerdict {
         r.toss(parsed.header_len);
         const body_len = protocol.controlPayloadLen(parsed.frame);
         const body = r.buffered()[0..body_len];
-        const step = rs.applyFrame(parsed.frame, body, .blocking) catch |err| {
-            rs.noteFrameFailure(err);
-            return err;
-        };
+        const step = try rs.applyFrame(parsed.frame, body, .blocking);
         r.toss(body_len);
         switch (step) {
             .data => return .data_pending,

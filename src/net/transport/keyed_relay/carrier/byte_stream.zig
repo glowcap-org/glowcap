@@ -29,6 +29,7 @@ pub const Stream = struct {
         try_fill: *const fn (*anyopaque) error{ReadFailed}!Fill,
         try_flush: *const fn (*anyopaque) isize,
         has_pending_write: *const fn (*anyopaque) bool,
+        drop_pending_write: *const fn (*anyopaque) void,
         try_shutdown: *const fn (*anyopaque) error{ ReadFailed, WriteFailed }!Shutdown,
         take_failure: *const fn (*anyopaque) ?foundation.FailureChain,
         deinit_outcome: *const fn (*anyopaque) ?foundation.FailureChain,
@@ -48,6 +49,11 @@ pub const Stream = struct {
 
     pub fn hasPendingWrite(self: Stream) bool {
         return self.vtable.has_pending_write(self.ctx);
+    }
+
+    /// Discard every byte staged for the wire and not yet sent.
+    pub fn dropPendingWrite(self: Stream) void {
+        self.vtable.drop_pending_write(self.ctx);
     }
 
     pub fn tryShutdown(self: Stream) error{ ReadFailed, WriteFailed }!Shutdown {
@@ -114,7 +120,7 @@ const Clear = struct {
         self.reader.interface.fillMore() catch |err| switch (err) {
             error.EndOfStream => return .closed,
             error.ReadFailed => {
-                self.note(self.reader.err orelse err);
+                if (self.reader.err == null) self.note(err) else self.harvest(&self.reader.err);
                 return error.ReadFailed;
             },
         };
@@ -146,6 +152,11 @@ const Clear = struct {
         return self.writer.interface.end != 0;
     }
 
+    fn dropPendingWrite(raw: *anyopaque) void {
+        const self: *Clear = @ptrCast(@alignCast(raw));
+        self.writer.interface.end = 0;
+    }
+
     fn tryShutdown(_: *anyopaque) error{ ReadFailed, WriteFailed }!Shutdown {
         return .complete;
     }
@@ -162,10 +173,17 @@ const Clear = struct {
         return failure;
     }
 
+    /// Note an interface error and clear it, so each one is reported once. The
+    /// std reader and writer only set these fields and never read them.
+    fn harvest(self: *Clear, slot: anytype) void {
+        if (slot.*) |cause| self.note(cause);
+        slot.* = null;
+    }
+
     fn takeFailure(self: *Clear) ?foundation.FailureChain {
-        if (self.reader.err) |cause| self.note(cause);
-        if (self.writer.err) |cause| self.note(cause);
-        if (self.writer.write_file_err) |cause| self.note(cause);
+        self.harvest(&self.reader.err);
+        self.harvest(&self.writer.err);
+        self.harvest(&self.writer.write_file_err);
         const failure = self.failure;
         self.failure = null;
         return failure;
@@ -182,6 +200,7 @@ const clear_vtable: Stream.VTable = .{
     .try_fill = Clear.tryFill,
     .try_flush = Clear.tryFlush,
     .has_pending_write = Clear.hasPendingWrite,
+    .drop_pending_write = Clear.dropPendingWrite,
     .try_shutdown = Clear.tryShutdown,
     .take_failure = Clear.takeFailureErased,
     .deinit_outcome = Clear.deinitOutcome,
@@ -207,6 +226,7 @@ const secure_vtable: Stream.VTable = .{
     .try_fill = secureTryFill,
     .try_flush = secureTryFlush,
     .has_pending_write = secureHasPendingWrite,
+    .drop_pending_write = secureDropPendingWrite,
     .try_shutdown = secureTryShutdown,
     .take_failure = secureTakeFailure,
     .deinit_outcome = secureDeinitOutcome,
@@ -246,6 +266,11 @@ fn secureTryFlush(raw: *anyopaque) isize {
 fn secureHasPendingWrite(raw: *anyopaque) bool {
     const secure: *tls_stream.Stream = @ptrCast(@alignCast(raw));
     return secure.hasPendingWrite();
+}
+
+fn secureDropPendingWrite(raw: *anyopaque) void {
+    const secure: *tls_stream.Stream = @ptrCast(@alignCast(raw));
+    secure.dropPendingWrite();
 }
 
 fn secureTryShutdown(raw: *anyopaque) error{ ReadFailed, WriteFailed }!Shutdown {

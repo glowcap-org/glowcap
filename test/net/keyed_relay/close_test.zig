@@ -1,12 +1,12 @@
-//! Terminal close ownership for the completion-backed relay carrier.
-//!
-//! These scenarios pin the distinction between retiring the wrapped
-//! descriptor and truthfully settling the synthetic close barrier.
+//! The relay close: the drain over a fake stream, the close handshake on a
+//! real stream over a scripted carrier, and the completion carrier's barrier.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
 const admission = @import("../../support/keyed_relay_admission.zig");
+const fixture = @import("../../support/relay_stream.zig");
 
+const foundation = glowcap.foundation;
 const net = glowcap.net;
 const keyed_relay = net.relay;
 const admissionBackend = admission.admissionBackend;
@@ -34,22 +34,38 @@ const FakeSource = struct {
     reader: *FakeReader,
     pending_write: bool = false,
     flush_result: isize = 0,
+    fill: Fill = .would_block,
 
     const Fill = enum { progress, would_block, closed };
 
-    pub fn tryFill(_: *FakeSource) error{ReadFailed}!Fill {
-        return .would_block;
+    pub fn tryFill(self: *FakeSource) error{ReadFailed}!Fill {
+        return self.fill;
+    }
+
+    pub fn dropPendingWrite(self: *FakeSource) void {
+        self.pending_write = false;
     }
 
     pub fn hasPendingWrite(self: *const FakeSource) bool {
         return self.pending_write;
+    }
+
+    pub fn tryFlush(self: *FakeSource) isize {
+        return self.flush_result;
+    }
+
+    pub fn takeFailure(_: *FakeSource) ?foundation.FailureChain {
+        return null;
     }
 };
 
 const FakeStream = struct {
     source: FakeSource,
     remaining: u64 = 0,
-    read_closed: bool = false,
+    receive: keyed_relay.white_box.Stream.Receive = .open,
+    /// The drain runs once our Close has left.
+    local_close: keyed_relay.white_box.Stream.LocalClose = .done,
+    lost_close: ?foundation.FailureChain = null,
     failure: ?anyerror = null,
 
     const Step = enum { data, handled, closed };
@@ -78,15 +94,11 @@ const FakeStream = struct {
             },
             .pong => .handled,
             .close => closed: {
-                self.read_closed = true;
+                self.receive = .partner_closed;
                 break :closed .closed;
             },
             else => unreachable,
         };
-    }
-
-    pub fn tryFlushPending(self: *FakeStream) isize {
-        return self.source.flush_result;
     }
 };
 
@@ -114,6 +126,299 @@ test "keyed-relay close requests write readiness for a blocked pong" {
     try std.testing.expectEqual(.wait_write, keyed_relay.white_box.drainAfterLocalClose(&stream));
     try std.testing.expect(stream.source.pending_write);
     try std.testing.expectEqual(@as(?anyerror, null), stream.failure);
+}
+
+test "keyed-relay close ignores a reply that cannot be written when the peer close follows" {
+    const wire = [_]u8{ 0x89, 0, 0x88, 0 };
+    var reader: FakeReader = .{ .bytes = &wire };
+    var stream: FakeStream = .{ .source = .{ .reader = &reader, .flush_result = -1 } };
+
+    try std.testing.expectEqual(.closed, keyed_relay.white_box.drainAfterLocalClose(&stream));
+    try std.testing.expectEqual(@as(?anyerror, null), stream.failure);
+    try std.testing.expect(!stream.source.pending_write);
+}
+
+test "keyed-relay close ignores a lost reply when the stream ends at a frame boundary" {
+    const wire = [_]u8{ 0x89, 0 };
+    var reader: FakeReader = .{ .bytes = &wire };
+    var stream: FakeStream = .{ .source = .{ .reader = &reader, .flush_result = -1, .fill = .closed } };
+
+    try std.testing.expectEqual(.ended, keyed_relay.white_box.drainAfterLocalClose(&stream));
+    try std.testing.expectEqual(@as(?anyerror, null), stream.failure);
+    try std.testing.expect(!stream.source.pending_write);
+}
+
+test "keyed-relay close reports truncation, not the lost reply, when the stream ends inside a frame" {
+    const wire = [_]u8{ 0x89, 0, 0x82, 5, 'a' };
+    var reader: FakeReader = .{ .bytes = &wire };
+    var stream: FakeStream = .{ .source = .{ .reader = &reader, .flush_result = -1, .fill = .closed } };
+
+    try std.testing.expectEqual(.failed, keyed_relay.white_box.drainAfterLocalClose(&stream));
+    try std.testing.expectEqual(@as(?anyerror, error.Truncated), stream.failure);
+}
+
+test "keyed-relay close drops every lost reply before the peer close" {
+    const wire = [_]u8{ 0x89, 0, 0x89, 0, 0x88, 0 };
+    var reader: FakeReader = .{ .bytes = &wire };
+    var stream: FakeStream = .{ .source = .{ .reader = &reader, .flush_result = -1 } };
+
+    try std.testing.expectEqual(.closed, keyed_relay.white_box.drainAfterLocalClose(&stream));
+    try std.testing.expectEqual(wire.len, reader.pos);
+    try std.testing.expectEqual(@as(?anyerror, null), stream.failure);
+    try std.testing.expect(!stream.source.pending_write);
+}
+
+test "keyed-relay read ends the stream cleanly when the echo of the partner's close cannot be written" {
+    var buffer: [64]u8 = undefined;
+    var carrier: fixture.Backpressure = .{ .writer = fixture.Backpressure.failingWriter(&buffer) };
+    carrier.reader = .fixed(&.{ 0x88, 0 });
+    var stream: fixture.Stream = undefined;
+    fixture.initStream(&stream, &carrier);
+
+    try std.testing.expectEqual(false, try stream.nextDataFrame());
+    try std.testing.expectEqual(.partner_closed, stream.receive);
+    try std.testing.expectEqual(.done, stream.local_close);
+    try std.testing.expect(stream.lost_close == null);
+    try std.testing.expect(stream.failure == null);
+}
+
+test "keyed-relay read ends the stream cleanly when the echo of the partner's close cannot be staged" {
+    var buffer: [2]u8 = undefined;
+    var carrier: fixture.Backpressure = .{ .writer = fixture.Backpressure.failingWriter(&buffer) };
+    carrier.reader = .fixed(&.{ 0x88, 0 });
+    var stream: fixture.Stream = undefined;
+    fixture.initStream(&stream, &carrier);
+
+    try std.testing.expectEqual(false, try stream.nextDataFrame());
+    try std.testing.expectEqual(.done, stream.local_close);
+    try std.testing.expect(stream.lost_close == null);
+    try std.testing.expect(stream.failure == null);
+    try std.testing.expect(!stream.hasPendingWrite());
+    try std.testing.expectEqual(.complete, stream.tryClose());
+    try std.testing.expect(stream.failure == null);
+}
+
+test "keyed-relay blocking flush drops the echo of the partner's close it cannot write" {
+    var buffer: [64]u8 = undefined;
+    var carrier: fixture.Backpressure = .{ .writer = fixture.Backpressure.failingWriter(&buffer) };
+    carrier.reader = .fixed(&.{ 0x88, 0 });
+    var stream: fixture.Stream = undefined;
+    fixture.initStream(&stream, &carrier);
+    var dest: [8]u8 = undefined;
+
+    try std.testing.expectError(error.EndOfStream, stream.tryReadSome(&dest));
+    try std.testing.expect(stream.hasPendingWrite());
+    try stream.flush();
+    try std.testing.expect(!stream.hasPendingWrite());
+    try std.testing.expect(stream.failure == null);
+}
+
+const partner_close = [_]u8{ 0x88, 0 };
+
+fn closeStream(carrier: *fixture.Backpressure, stream: *fixture.Stream, buffer: *[64]u8, wire: []const u8) void {
+    carrier.writer = .fixed(buffer);
+    carrier.reader = .fixed(wire);
+    fixture.initStream(stream, carrier);
+}
+
+test "keyed-relay staged echo of the partner's close that fails to flush later is not the stream's failure" {
+    var carrier: fixture.Backpressure = .{ .writer = undefined, .fail_write = true };
+    var stream: fixture.Stream = undefined;
+    var buffer: [64]u8 = undefined;
+    closeStream(&carrier, &stream, &buffer, &partner_close);
+    var dest: [8]u8 = undefined;
+
+    try std.testing.expectError(error.EndOfStream, stream.tryReadSome(&dest));
+    try std.testing.expect(stream.hasPendingWrite());
+    try std.testing.expect(stream.tryFlushPending() >= 0);
+    try std.testing.expect(!stream.hasPendingWrite());
+    try std.testing.expect(stream.failure == null);
+    try std.testing.expect(carrier.noted == null);
+    try std.testing.expectEqual(.done, stream.local_close);
+    try std.testing.expect(stream.lost_close == null);
+    try std.testing.expectEqual(.complete, stream.tryClose());
+    try std.testing.expect(stream.failure == null);
+}
+
+test "keyed-relay close completes when the partner's close was read and our close cannot be written" {
+    var carrier: fixture.Backpressure = .{ .writer = undefined, .fail_write = true };
+    var stream: fixture.Stream = undefined;
+    var buffer: [64]u8 = undefined;
+    closeStream(&carrier, &stream, &buffer, &partner_close);
+    var dest: [8]u8 = undefined;
+
+    try std.testing.expectError(error.EndOfStream, stream.tryReadSome(&dest));
+    try std.testing.expectEqual(.complete, stream.tryClose());
+    try std.testing.expect(stream.failure == null);
+    try std.testing.expect(!stream.hasPendingWrite());
+}
+
+test "keyed-relay close fails with the write when the stream ended without a close and ours cannot be written" {
+    var carrier: fixture.Backpressure = .{ .writer = undefined, .fail_write = true, .ended = true };
+    var stream: fixture.Stream = undefined;
+    var buffer: [64]u8 = undefined;
+    closeStream(&carrier, &stream, &buffer, &.{});
+    var dest: [8]u8 = undefined;
+
+    try std.testing.expectError(error.EndOfStream, stream.tryReadSome(&dest));
+    try std.testing.expectEqual(.failed, stream.tryClose());
+    try std.testing.expectEqual(error.SendFailed, stream.failure.?.cause);
+}
+
+test "keyed-relay close completes when the stream ended without a close and ours is written" {
+    var carrier: fixture.Backpressure = .{ .writer = undefined, .blocked = false, .ended = true };
+    var stream: fixture.Stream = undefined;
+    var buffer: [64]u8 = undefined;
+    closeStream(&carrier, &stream, &buffer, &.{});
+    var dest: [8]u8 = undefined;
+
+    try std.testing.expectError(error.EndOfStream, stream.tryReadSome(&dest));
+    try std.testing.expectEqual(.complete, stream.tryClose());
+    try std.testing.expect(stream.failure == null);
+    try std.testing.expectEqual(@as(u8, 0x88), carrier.sent[0]);
+}
+
+test "keyed-relay close completes when the partner's close follows our close that cannot be written" {
+    var carrier: fixture.Backpressure = .{ .writer = undefined, .fail_write = true };
+    var stream: fixture.Stream = undefined;
+    var buffer: [64]u8 = undefined;
+    closeStream(&carrier, &stream, &buffer, &partner_close);
+
+    try std.testing.expectEqual(.complete, stream.tryClose());
+    try std.testing.expect(stream.failure == null);
+    try std.testing.expect(stream.lost_close == null);
+}
+
+test "keyed-relay close fails with the write when the stream ends without the partner's close" {
+    var carrier: fixture.Backpressure = .{ .writer = undefined, .fail_write = true, .ended = true };
+    var stream: fixture.Stream = undefined;
+    var buffer: [64]u8 = undefined;
+    closeStream(&carrier, &stream, &buffer, &.{});
+
+    try std.testing.expectEqual(.failed, stream.tryClose());
+    try std.testing.expectEqual(error.SendFailed, stream.failure.?.cause);
+    try std.testing.expect(stream.lost_close == null);
+}
+
+const AfterLostReply = enum { partner_close, end_of_stream, read_failure };
+
+/// Our Close leaves, the drain answers a ping, the pong would block, and on
+/// the next entry its send fails. That lost pong is a reply, not our Close.
+fn closeAfterLostReply(ending: AfterLostReply) !?glowcap.foundation.FailureChain {
+    var buffer: [64]u8 = undefined;
+    var carrier: fixture.Backpressure = .{
+        .writer = .fixed(&buffer),
+        .sends = &.{ .sent, .blocked, .failed },
+        .ended = ending == .end_of_stream,
+        .fills = switch (ending) {
+            .partner_close => &.{.{ .bytes = &partner_close }},
+            .end_of_stream => &.{},
+            .read_failure => &.{.{ .fail = error.ConnectionResetByPeer }},
+        },
+    };
+    carrier.script(&.{ 0x89, 0 });
+    var stream: fixture.Stream = undefined;
+    fixture.initStream(&stream, &carrier);
+
+    try std.testing.expectEqual(.wait_write, stream.tryClose());
+    try std.testing.expectEqual(@as(usize, 6), carrier.sent_len);
+    const verdict = stream.tryClose();
+    try std.testing.expectEqual(@as(@TypeOf(verdict), if (ending == .read_failure) .failed else .complete), verdict);
+    try std.testing.expect(!stream.hasPendingWrite());
+    return stream.failure;
+}
+
+test "keyed-relay close after a lost reply completes on the partner's close" {
+    try std.testing.expect(try closeAfterLostReply(.partner_close) == null);
+}
+
+test "keyed-relay close after a lost reply completes when the stream ends at a frame boundary" {
+    try std.testing.expect(try closeAfterLostReply(.end_of_stream) == null);
+}
+
+test "keyed-relay close after a lost reply fails with the read, naming no write" {
+    const failure = (try closeAfterLostReply(.read_failure)).?;
+    try std.testing.expectEqual(error.ConnectionResetByPeer, failure.cause);
+    try std.testing.expectEqual(@as(u16, 0), failure.secondary_count);
+}
+
+const DrainFailure = enum { read_failure, truncation };
+
+/// Our Close cannot be written, then the drain fails one way. The lost write
+/// is the close's first failure and the drain's failure follows it.
+fn closeLostThenDrainFails(failure: DrainFailure) !foundation.FailureChain {
+    var buffer: [64]u8 = undefined;
+    var carrier: fixture.Backpressure = .{
+        .writer = .fixed(&buffer),
+        .fail_write = true,
+        .ended = failure == .truncation,
+        .fills = switch (failure) {
+            .read_failure => &.{.{ .fail = error.ConnectionResetByPeer }},
+            .truncation => &.{},
+        },
+    };
+    carrier.script(switch (failure) {
+        .read_failure => &.{},
+        .truncation => &.{ 0x82, 5, 'a' },
+    });
+    var stream: fixture.Stream = undefined;
+    fixture.initStream(&stream, &carrier);
+
+    try std.testing.expectEqual(.failed, stream.tryClose());
+    try std.testing.expectEqual(.done, stream.local_close);
+    try std.testing.expect(stream.lost_close == null);
+    return stream.failure.?;
+}
+
+test "keyed-relay close fails with the lost write first when the drain read fails" {
+    const failure = try closeLostThenDrainFails(.read_failure);
+    try std.testing.expectEqual(error.SendFailed, failure.cause);
+    try std.testing.expectEqual(error.ConnectionResetByPeer, failure.secondary_cause.?);
+    try std.testing.expectEqual(@as(u16, 1), failure.secondary_count);
+}
+
+test "keyed-relay close fails with the lost write first when the drain finds the stream truncated" {
+    const failure = try closeLostThenDrainFails(.truncation);
+    try std.testing.expectEqual(error.SendFailed, failure.cause);
+    try std.testing.expectEqual(error.Truncated, failure.secondary_cause.?);
+    try std.testing.expectEqual(@as(u16, 1), failure.secondary_count);
+}
+
+test "keyed-relay close names the protocol cause of a malformed header met in the drain" {
+    var buffer: [64]u8 = undefined;
+    var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .blocked = false };
+    carrier.script(&.{ 0xc2, 0 });
+    var stream: fixture.Stream = undefined;
+    fixture.initStream(&stream, &carrier);
+
+    try std.testing.expectEqual(.failed, stream.tryClose());
+    const failure = stream.failure orelse return error.TestExpectedProtocolCause;
+    try std.testing.expectEqual(error.ProtocolViolation, failure.cause);
+    try std.testing.expectEqual(@as(u16, 0), failure.secondary_count);
+}
+
+test "keyed-relay close keeps an untaken read failure first when our close cannot be written" {
+    var carrier: fixture.Backpressure = .{ .writer = undefined, .fail_write = true, .ended = true };
+    var stream: fixture.Stream = undefined;
+    var buffer: [64]u8 = undefined;
+    closeStream(&carrier, &stream, &buffer, &.{ 0x82, 5 });
+    var dest: [8]u8 = undefined;
+
+    try std.testing.expectError(error.ReadFailed, stream.tryReadSome(&dest));
+    try std.testing.expectEqual(.failed, stream.tryClose());
+    try std.testing.expectEqual(error.Truncated, stream.failure.?.cause);
+    try std.testing.expectEqual(error.SendFailed, stream.failure.?.secondary_cause.?);
+}
+
+test "keyed-relay close completes when the transport goodbye fails after the partner's close" {
+    var carrier: fixture.Backpressure = .{ .writer = undefined, .blocked = false, .fail_shutdown = true };
+    var stream: fixture.Stream = undefined;
+    var buffer: [64]u8 = undefined;
+    closeStream(&carrier, &stream, &buffer, &partner_close);
+
+    try std.testing.expectEqual(.complete, stream.tryClose());
+    try std.testing.expect(stream.failure == null);
+    try std.testing.expect(carrier.noted == null);
 }
 
 test "keyed-relay partial application send gives way to one close frame" {
