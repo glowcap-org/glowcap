@@ -41,6 +41,21 @@ pub const Slot = struct {
     chains: Chains = .{},
 };
 
+/// The per-session membership footprint ceiling, paid once per live session
+/// beside `engine.Peer`. Its bytes buy the peer pointer, the withdraw count,
+/// the ownership and provisional flags, the exporter-cache head, and the
+/// `Chains` heads that let a close drain only this session's rows. A larger
+/// slot raises the footprint of every live session, so raise the budget
+/// deliberately and justify the bytes.
+pub const slot_struct_budget_bytes = 128;
+comptime {
+    if (@sizeOf(Slot) > slot_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
+        "membership.Slot is {d} bytes, over the {d}-byte per-session membership budget. " ++
+            "A larger slot raises the footprint of every live session. Raise the budget deliberately and justify the bytes.",
+        .{ @sizeOf(Slot), slot_struct_budget_bytes },
+    ));
+}
+
 /// Heads of this session's rows in the Node tables that name it, each a
 /// `row_chain` through those rows. A close drains each chain.
 pub const Chains = struct {
