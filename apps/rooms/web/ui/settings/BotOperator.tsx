@@ -70,13 +70,13 @@ export function BotOperator() {
 	// The act under way: adding the pasted link, or forgetting a row.
 	const [busy, setBusy] = useState<string | null>(null);
 	const [why, setWhy] = useState("");
-	const act = async (what: string, work: () => Promise<void>, done: () => void) => {
+	const act = async (what: string, work: () => Promise<void>, done?: () => void) => {
 		if (busy != null) return;
 		setBusy(what);
 		setWhy("");
 		try {
 			await work();
-			done();
+			done?.();
 		} catch (error) {
 			setWhy(refusalText(error));
 		} finally {
@@ -97,7 +97,7 @@ export function BotOperator() {
 									key={bot.id}
 									id={bot.id}
 									busy={busy === bot.id}
-									onForget={(id) => void act(id, () => forgetBot(session, id), () => {})}
+									onForget={(id) => void act(id, () => forgetBot(session, id))}
 								/>
 							))}
 						</ul>
@@ -117,6 +117,7 @@ export function BotOperator() {
 								value={typed}
 								placeholder={sturdyrefPlaceholder}
 								aria-describedby={wiring.describedBy}
+								busy={busy === ""}
 								onChange={(event) => setTyped(event.currentTarget.value)}
 							/>
 						)}

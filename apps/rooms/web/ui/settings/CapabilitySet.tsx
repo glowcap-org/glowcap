@@ -92,7 +92,8 @@ export function CapabilitySetForm() {
 							className="capability-set-text"
 							rows={6}
 							value={text}
-							disabled={model.busy || !model.loaded}
+							busy={model.busy}
+							disabled={!model.loaded}
 							aria-labelledby="opsCapabilitySetLabel"
 							aria-invalid={model.errors.length > 0 || undefined}
 							onChange={(event) => {
@@ -168,7 +169,7 @@ export function CapabilitySetForm() {
 						id="opsCapabilitySetSave"
 						type="submit"
 						busy={model.busy}
-						disabled={!actionable || model.busy}
+						disabled={!actionable}
 					>
 						{model.retryPending ? capabilitySetRetry : capabilitySetSave}
 					</Button>

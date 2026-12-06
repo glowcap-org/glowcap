@@ -57,6 +57,11 @@
 	opacity: .55;
 	cursor: not-allowed;
 }
+/* A field that wears aria-disabled is in flight, not refused: it keeps its
+   resting look and says it is waiting. */
+.card-plane .field[aria-disabled="true"] {
+	cursor: progress;
+}
 .card-plane .field[aria-invalid="true"] {
 	border-color: color-mix(in srgb, var(--danger) 55%, var(--field-rule));
 }

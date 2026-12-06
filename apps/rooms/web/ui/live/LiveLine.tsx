@@ -54,6 +54,7 @@ function Followed(
 	// once a reach for the card has loaded it.
 	const [held, setHeld] = useState(false);
 	const onReach = useCallback(() => {
+		// tolerant: a failed reach leaves the opened view unheld; opening the card holds it, and its error boundary reports the failure.
 		void loadLiveOpened().then(() => setHeld(true), () => {});
 	}, []);
 	const openFrom = useOpenModal();

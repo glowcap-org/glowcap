@@ -119,7 +119,7 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 					<Button
 						variant="quiet"
 						busy={share.busy}
-						disabled={share.busy || giveUp.busy}
+						disabled={giveUp.busy}
 						// A control link that leads here works through this browser's
 						// Rooms server, so the server comes first.
 						onClick={() => {
@@ -132,7 +132,7 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 						<Button
 							variant="quiet"
 							busy={giveUp.busy}
-							disabled={share.busy || giveUp.busy}
+							disabled={share.busy}
 							onClick={() => void giveUp.run()}
 						>
 							{text.giveUpControl}

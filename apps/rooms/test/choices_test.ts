@@ -12,6 +12,7 @@ import { Choice, Choices } from "../web/ui/Choices.tsx";
 import { CeilingQuestion, NO_CEILING } from "../web/ui/settings/CeilingQuestion.tsx";
 import { PermissionFields, permissionSummary } from "../web/ui/settings/PermissionFields.tsx";
 import { assertEquals } from "./assert.ts";
+import { pressStateOf, tagAttributes } from "./support/markup.ts";
 
 interface Radio {
 	readonly label: string;
@@ -170,4 +171,42 @@ Deno.test("a preset beyond the ceiling is offered but closed, and custom stays o
 		const empty = own.find((preset) => preset.values.length === 0);
 		assertEquals(chosen(radios), [empty?.label ?? text.custom], `group ${group}`);
 	}
+});
+
+/** Every mark in `markup` (checkbox or radio) in order, named by its words, with
+ * whether it takes a change: `offered`, `busy` while its form sends, or
+ * `disabled`. */
+function marks(markup: string): { label: string; state: ReturnType<typeof pressStateOf> }[] {
+	return [...markup.matchAll(/(<input[^>]*>)<span>(?:<strong>)?([^<]*)/g)].map((mark) => ({
+		label: mark[2],
+		state: pressStateOf(tagAttributes(mark[1])),
+	}));
+}
+const statesOf = (drawn: ReturnType<typeof marks>, label: string) =>
+	drawn.filter((mark) => mark.label === label).map((mark) => mark.state);
+
+Deno.test("a mark beyond the ceiling stays barred while its form sends, and an allowed one is held", () => {
+	const drawn = marks(
+		render(createElement(PermissionFields, { value: [], ceiling: ["history"], busy: true, onChange: ignore })),
+	);
+	assertEquals(statesOf(drawn, text.history), ["busy"], "an allowed checkbox is held");
+	assertEquals(statesOf(drawn, text.readFile), ["disabled"], "a checkbox beyond the ceiling stays barred");
+	for (const preset of Object.values(SESSION_CONTENT.presets)) {
+		assertEquals(statesOf(drawn, preset.label), [preset.values.length > 0 ? "disabled" : "busy"], preset.label);
+	}
+	assertEquals(statesOf(drawn, text.custom), ["busy", "busy"], "custom is always in reach, so it is held");
+});
+
+Deno.test("a ceiling row that cannot be passed on stays barred while its form sends", () => {
+	const drawn = marks(render(createElement(CeilingQuestion, {
+		label: "Manage",
+		noneSaid: "nothing",
+		answer: NO_CEILING,
+		permissions: everyPermission,
+		available: undefined,
+		busy: true,
+		disabled: false,
+		onChange: ignore,
+	})));
+	assertEquals(drawn.map((mark) => mark.state), ["busy", "disabled", "disabled", "disabled"]);
 });

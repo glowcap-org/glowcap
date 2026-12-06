@@ -72,7 +72,7 @@ export function RoomAccessControl({ policy, busy, disabled, said, onChange }: {
 						id="convcardRoomPolicy"
 						variant="quiet"
 						busy={busy}
-						disabled={disabled || busy}
+						disabled={disabled}
 						onClick={() => onChange(nextRoomPreset(preset))}
 					>
 						{accessChange}

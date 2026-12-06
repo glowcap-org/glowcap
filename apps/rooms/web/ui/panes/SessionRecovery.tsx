@@ -244,7 +244,6 @@ export function SessionRecoveryModal(
 								<Button
 									variant="quiet"
 									busy={session.updatesRetrying}
-									disabled={session.updatesRetrying}
 									onClick={() => session.retryUpdates()}
 								>
 									{recoveryRetryUpdates}

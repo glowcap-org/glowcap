@@ -8,6 +8,7 @@ import { RoomsError, roomsErrorIn, SESSION_UNREACHABLE, structuredFailure } from
 import { ROOMS_FAILURES } from "../../../../lib/failure_data.ts";
 import { connectionLost } from "../../../../lib/text/failure.ts";
 import { invariant } from "../../../../lib/invariant.ts";
+import { type AfterClock, realTimers } from "../../after_clock.ts";
 import { FIRST_LINK, type Stamp } from "./link_port.ts";
 
 export const BACKOFF_FIRST_MS = 1_000;
@@ -68,19 +69,14 @@ function dialVerdict(cause: unknown): "wait" | "answered" | "inside" {
 }
 
 /** Time and chance, injected so tests drive them. */
-export interface LinkClock {
+export interface LinkClock extends AfterClock {
 	now(): number;
-	/** Run `run` once after `ms` and return the cancel. */
-	after(ms: number, run: () => void): () => void;
 	random(): number;
 }
 
 export const realClock: LinkClock = {
 	now: () => Date.now(),
-	after(ms, run) {
-		const id = setTimeout(run, ms);
-		return () => clearTimeout(id);
-	},
+	after: realTimers.after,
 	random: () => Math.random(),
 };
 

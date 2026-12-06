@@ -156,7 +156,7 @@ export function PeeringPane(
 										type="text"
 										enterKeyHint="go"
 										value={name}
-										disabled={publishing}
+										busy={publishing}
 										onChange={(event) => setNamed(event.target.value)}
 										{...identifierField}
 										placeholder={peeringAsPlaceholder}
@@ -206,7 +206,6 @@ export function PeeringPane(
 															variant="quiet"
 															busy={row.phase === "revoking" ||
 																revoking.has(String(row.id))}
-															disabled={revoking.has(String(row.id))}
 															onClick={() => revoke(row.id)}
 														>
 															Revoke
