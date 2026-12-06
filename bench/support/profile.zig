@@ -5,6 +5,12 @@
 const std = @import("std");
 const callgrind = std.valgrind.callgrind;
 
+/// Whether this run is a profile: the build carries client requests and the
+/// process runs under valgrind.
+pub fn active() bool {
+    return std.valgrind.runningOnValgrind() != 0;
+}
+
 /// Start collecting. Instrumentation stays off between phases, so setup and
 /// teardown run at the uninstrumented speed.
 pub fn begin() void {

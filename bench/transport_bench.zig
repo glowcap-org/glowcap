@@ -79,14 +79,17 @@ const max_idle: usize = 1023;
 const serve_cap: usize = @max(loop_conns, 1 + max_idle);
 
 /// The server thread's share of a profiled call row. Callgrind collects per
-/// thread, so once its phase begins `clientMeasure` asks the server to
-/// collect too, and `serve` turns its own thread to match. A turn made before
-/// `profile.begin` starts instrumentation does not survive it. The part then
-/// holds the server's work from its turn to the phase's end, plus the
-/// client's short wait for that turn.
+/// thread, so under a profile `clientMeasure` asks the server to collect once
+/// its phase begins and to stop before it ends, and `serve` turns its own
+/// thread to match. A turn made before `profile.begin` starts instrumentation
+/// does not survive it. The part holds the server's work between its turns,
+/// plus the client's short waits for them. `withServer` starts each row with
+/// a fresh one.
 const ServerCollect = struct {
     want: std.atomic.Value(bool) = .init(false),
     have: std.atomic.Value(bool) = .init(false),
+    /// `serve` returned, so no turn will come.
+    ended: std.atomic.Value(bool) = .init(false),
 
     /// Server thread: turn this thread's collection to what the client asked.
     fn follow(self: *ServerCollect) void {
@@ -96,10 +99,19 @@ const ServerCollect = struct {
         self.have.store(want, .release);
     }
 
-    /// Client thread: ask for `on` and wait until the server has turned.
+    /// Client thread, under a profile only: ask for `on` and wait until the
+    /// server has turned, at most the settle bound. A server that has ended
+    /// refuses with `error.ServerEnded`, and `withServer` reports the
+    /// server's own error.
     fn request(self: *ServerCollect, io: std.Io, on: bool) !void {
+        if (!profile.active()) return;
         self.want.store(on, .release);
-        while (self.have.load(.acquire) != on) try std.Io.sleep(io, .fromMilliseconds(1), .awake);
+        const deadline = nowNs(io) + @as(i128, opts.settle.ms) * std.time.ns_per_ms;
+        while (self.have.load(.acquire) != on) {
+            if (self.ended.load(.acquire)) return error.ServerEnded;
+            if (nowNs(io) >= deadline) return error.ServerCollectionTurnTimedOut;
+            try std.Io.sleep(io, .fromMilliseconds(1), .awake);
+        }
     }
 };
 var server_collect: ServerCollect = .{};
@@ -115,6 +127,7 @@ fn serve(server: *driver.Server, done: *std.atomic.Value(bool)) anyerror!void {
     var sessions: [serve_cap]*driver.Session = undefined;
     var accepted: usize = 0;
     defer for (sessions[0..accepted]) |session| session.deinit();
+    defer server_collect.ended.store(true, .release);
     while (!done.load(.acquire)) {
         server_collect.follow();
         // The accept wait is a host-wide step: every attended session is
@@ -203,8 +216,8 @@ fn clientMeasure(
         if (!call_shapes.expected(call, read)) return error.WrongReply;
         sample.* = @intCast(t1 - t0);
     }
-    profile.end(phase);
     try server_collect.request(io, false);
+    profile.end(phase);
 }
 
 /// Session-open client: `samples.len` times, connect to the listening server,
@@ -267,12 +280,15 @@ fn callRows(io: std.Io, allocator: std.mem.Allocator, server: *driver.Server, tr
 /// Serve one Server on its own thread while `measure` runs, then join it.
 fn withServer(io: std.Io, server: *driver.Server, measure: anytype, measure_args: anytype) !void {
     var done = std.atomic.Value(bool).init(false);
+    server_collect = .{};
     var serving = try io.concurrent(serve, .{ server, &done });
     const measured = @call(.auto, measure, measure_args);
     done.store(true, .release);
     const served = serving.await(io);
-    try measured;
+    // `serve` returns before `done` only with its own error, which caused
+    // whatever the client saw.
     try served;
+    try measured;
 }
 
 /// Like `withServer`, with the churn loop that retires old sessions.
