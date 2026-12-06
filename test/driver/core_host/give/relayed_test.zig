@@ -1,6 +1,7 @@
 //! Relayed promise settlement: projecting a nested capability tree through
 //! an introducing-session proxy commits the recipient store without a Vat
-//! actor on the home promise.
+//! actor on the home promise, and a settlement that names its own promise
+//! reaches every recipient.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -142,6 +143,81 @@ fn runRelayedPromiseProjection(codec_id: model.CodecId) !void {
     try std.testing.expect(projected_promise == .reference);
     try std.testing.expect(projected_promise.reference == .near);
     try std.testing.expectEqual(.promise, projected_promise.reference.near.kind);
+}
+
+test "core host: a relayed promise settled with a value that names itself reaches both recipients" {
+    const allocator = std.testing.allocator;
+    const options = Host.Options.init(.unchecked, frame_cap);
+    var relay = test_host.init(allocator, @as([32]u8, @splat(0x84)), options);
+    defer relay.deinit();
+    var home = test_host.init(allocator, @as([32]u8, @splat(0x85)), options);
+    defer home.deinit();
+    var first = test_host.init(allocator, @as([32]u8, @splat(0x86)), options);
+    defer first.deinit();
+    var second = test_host.init(allocator, @as([32]u8, @splat(0x87)), options);
+    defer second.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const home_pair = try openPair(allocator, &relay, &home, "127.0.0.1:7183", &dials);
+    const recipient_pairs = [_]Pair{
+        try openPair(allocator, &relay, &first, "127.0.0.1:7184", &dials),
+        try openPair(allocator, &relay, &second, "127.0.0.1:7185", &dials),
+    };
+
+    // The relay gives one promise imported from the home to two recipients,
+    // which fills the one proxy's recipient list.
+    const source_export = try home_pair.b.served.port.peer.session_state.allocatePromiseExport();
+    try home_pair.a.served.port.peer.session_state.registerImport(.from(source_export.int()));
+    const source_token = try relay.node.enrollForeign(home_pair.a.peer_handle, model.FarRef.promise(source_export.int()));
+    var recipient_exports: [2]model.ExportPosition = undefined;
+    for (&recipient_exports, recipient_pairs) |*recipient_export, pair| {
+        const projected = (try relay.node.proxyForeignPromiseFulfill(pair.a.peer_handle, source_token.routed.id)).?;
+        recipient_export.* = projected.near.export_position;
+        // Hold the projection as the partner would once its message is sent.
+        pair.a.served.port.peer.session_state.exports.retain(recipient_export.*);
+    }
+    var proxies = relay.node.promise_proxies.valueIterator();
+    const proxy = proxies.next().?;
+    try std.testing.expectEqual(proxy.recipients.capacity, proxy.recipients.items.len);
+
+    while (try relay.nextAction()) |_| {}
+    var listen_frame = (try home_pair.a.takeOutbound()) orelse return error.MissingListen;
+    defer listen_frame.deinit();
+    const listen = (try glowcap.ocapn.codec.dispatch.decodeBodyForProfile(
+        home_pair.a.served.port.peer.session_state.codec,
+        home_pair.a.served.port.peer.session_state.captp_version,
+        listen_frame.view(),
+    )).listen;
+    const listener_position = listen.listener.far.import_position;
+    try home_pair.b.served.port.peer.session_state.registerImport(listener_position);
+
+    // The home settles its promise with a list that names that promise.
+    const resolver_args = [_]model.Argument{
+        .{ .symbol = "fulfill" },
+        .{ .list = &.{.{ .reference = .{ .near = model.NearRef.promise(source_export.int()) } }} },
+    };
+    try home_pair.b.served.port.peer.sendBorrowed(.{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(listener_position.int()) },
+        .args = &resolver_args,
+        .resolve_me_desc = null,
+    } });
+    try home_pair.b.served.port.peer.stepToIdle();
+    try std.testing.expect(try shuttle(home_pair));
+    while (try drainActions(allocator, &.{ &relay, &home, &first, &second }, &dials)) {}
+
+    // Each recipient holds a fresh promise for the mention, whose one new
+    // proxy listens to the home again.
+    try std.testing.expect(!relay.node.isProxyHomeListener(home_pair.a.peer_handle, listener_position.int()));
+    for (recipient_exports, recipient_pairs) |recipient_export, pair| {
+        const settled = projection_support.resolution(&pair.a.served.port.peer.session_state, recipient_export) orelse
+            return error.MissingRelayedSettlement;
+        const mention = settled.fulfill.list[0];
+        try std.testing.expectEqual(.promise, mention.reference.near.kind);
+    }
+    try std.testing.expectEqual(@as(usize, 1), relay.node.promise_proxies.count());
+    proxies = relay.node.promise_proxies.valueIterator();
+    try std.testing.expectEqual(@as(usize, 2), proxies.next().?.recipients.items.len);
 }
 
 const PipelineTrace = struct {

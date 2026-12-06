@@ -110,7 +110,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
-- A promise proxy's fire no longer reads freed memory when its resolution mentions the same promise and the relay adds a recipient to the list it is walking: the fired proxy leaves the Node's index first, so the mention gets a new proxy.
+- A partner whose promise a Host relayed to other sessions could crash that Host by resolving the promise with a value that mentions it.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - A link preview whose request the Rooms server never answers now fails and offers **Retry** instead of loading for good.
