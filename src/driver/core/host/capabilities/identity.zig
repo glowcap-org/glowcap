@@ -314,11 +314,6 @@ pub fn undoCapabilityLift(self: *Host, lifted: CapabilityLift) void {
     retireLiftClaim(self, lifted, target);
 }
 
-/// Discard one wire reference occurrence that a failed application projection
-/// never exposed. A successful lift is immediately rolled back through exact
-/// GC. If even the lift cannot allocate enough bookkeeping to name what must
-/// be released, condemn the source session so it cannot accumulate more
-/// invisible imports before teardown.
 /// The owned form of a borrowed reference the lift can act on. A sturdyref or
 /// a broken reference names no wire position and is never a callable target,
 /// so neither needs the allocation its owned form would.
@@ -332,6 +327,9 @@ pub fn callableReference(reference: model.view.Reference) error{UncallableTarget
     };
 }
 
+/// Discard one wire reference occurrence that a failed application projection
+/// never exposed. A successful lift is immediately rolled back through exact
+/// GC. A refused lift goes to `refuseCapabilityObservation`.
 pub fn discardCapabilityObservation(self: *Host, session: *HostSession, reference: model.view.Reference) void {
     // A void verb: with the owner asserted here, the verbs below cannot
     // refuse `WrongThread`, so their catch arms judge pressure alone.
@@ -343,21 +341,25 @@ pub fn discardCapabilityObservation(self: *Host, session: *HostSession, referenc
     // back and the session open.
     // tolerant: a sturdyref or a broken reference holds no import to give back.
     const owned = callableReference(reference) catch return;
-    const lifted = liftCapabilityTracked(self, session, owned) catch |err| switch (err) {
-        error.UncallableTarget, error.NoSuchActor => return,
-        // The partner named a held position under the other kind: its
-        // violation, not this side's pressure.
-        error.ImportKindConflict => {
-            host_pump.condemnAndClose(self, session, .protocol_error, "import named under a conflicting kind");
-            return;
-        },
-        else => {
-            host_pump.condemnAndClose(self, session, .resource_exhausted, "failed capability projection cleanup");
-            return;
-        },
-    };
+    const lifted = liftCapabilityTracked(self, session, owned) catch |err|
+        return refuseCapabilityObservation(self, session, err);
     commitCapabilityLift(self, lifted);
     rollbackCapabilityLift(self, lifted);
+}
+
+/// Give back an occurrence whose lift refused with `err`. A shape that names
+/// no import holds nothing. Any other refusal leaves the import the occurrence
+/// retained, and a redeemed route that names it, with no Host row to release
+/// them. Condemn `session` so it cannot accumulate more invisible imports, and
+/// its teardown releases both.
+pub fn refuseCapabilityObservation(self: *Host, session: *HostSession, err: anyerror) void {
+    switch (err) {
+        error.UncallableTarget, error.NoSuchActor => {},
+        // The partner named a held position under the other kind: its
+        // violation, not this side's pressure.
+        error.ImportKindConflict => host_pump.condemnAndClose(self, session, .protocol_error, "import named under a conflicting kind"),
+        else => host_pump.condemnAndClose(self, session, .resource_exhausted, "failed capability projection cleanup"),
+    }
 }
 
 /// Mint and reserve the Host identity for one fresh local actor. Host-core

@@ -194,7 +194,8 @@ fn settledPending(self: *Host, row: *const Row) void {
 /// outbound pressure stops the settle is reported with its projection still
 /// owed, so the drain parks the action on that recipient. A route or session
 /// that is gone, and every other refusal of the lift, such as a condemned
-/// exporter session, never clears, so the promise breaks with its name.
+/// exporter session, never clears, so the promise breaks with its name. A
+/// refusal on a live exporter also condemns it (`liftRoute`).
 pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.CapabilityRouteId) !host_pump.ActionOutcome {
     const row = self.capability_promises.getPtr(id) orelse return .done;
     const lifted = switch (row.state) {
@@ -218,7 +219,13 @@ pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.Capability
 fn liftRoute(self: *Host, route_id: model.CapabilityRouteId) !Host.CapabilityLift {
     const route = self.node.routeCapability(route_id) orelse return error.UnknownCapability;
     const session = self.sessions.get(route.peer_handle) orelse return error.UnknownCapability;
-    return self.liftCapabilityTracked(session, .{ .routed = .{ .id = route_id } });
+    return self.liftCapabilityTracked(session, .{ .routed = .{ .id = route_id } }) catch |err| {
+        // The route and the import behind it stay held, with no Host row to
+        // release them. The exporter's teardown does.
+        if (err == error.ImportKindConflict or err == error.ForeignArgument)
+            identity.refuseCapabilityObservation(self, session, err);
+        return err;
+    };
 }
 
 /// Finish a promise whose settled capability is lifted and held in its
