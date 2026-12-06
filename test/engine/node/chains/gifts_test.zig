@@ -1,7 +1,7 @@
-//! Gift tickets and inline batches chained per recipient session: a
-//! recipient's close retires only its own batches and tickets, each single
-//! removal closes its gap, and a failed batch cancels exactly its tickets.
-//! The first ticket published is a chain's tail and the last is its head.
+//! Inline batches chained per recipient session: a recipient's close retires
+//! only its own batches and their tickets, each single removal closes its gap,
+//! and a failed batch cancels exactly its tickets. The first batch published
+//! is a chain's tail and the last is its head.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -15,10 +15,6 @@ const expectChainIsFilter = @import("support.zig").expectChainIsFilter;
 
 fn namesRecipient(_: anytype, row: anytype, peer: engine.PeerHandle) bool {
     return row.recipient_peer == peer;
-}
-
-fn ticketChain(node: *Node, recipient: engine.PeerHandle) !usize {
-    return expectChainIsFilter(&node.gifts.tickets.by_ticket, node.peers.getPtr(recipient).?.chains.gift_tickets, recipient, namesRecipient);
 }
 
 fn batchChain(node: *Node, recipient: engine.PeerHandle) !usize {
@@ -43,7 +39,7 @@ fn exporterGift(node: *Node, exporter: engine.PeerHandle) !model.Reference {
     return node.enrollForeign(exporter, model.FarRef.object(4));
 }
 
-test "a recipient's close retires only its tickets and keeps another recipient's chain" {
+test "a recipient's close retires only its batches and keeps another recipient's chain" {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe1)));
     defer node.deinit();
@@ -57,8 +53,7 @@ test "a recipient's close retires only its tickets and keeps another recipient's
         _ = try stageGifts(&node, closing, 60 + i, gift, tickets[0..2]);
         _ = try stageGifts(&node, staying, 70 + i, gift, tickets[0..1]);
     }
-    try std.testing.expectEqual(@as(usize, 6), try ticketChain(&node, closing));
-    try std.testing.expectEqual(@as(usize, 3), try ticketChain(&node, staying));
+    try std.testing.expectEqual(@as(usize, 9), node.pendingGiftEffects());
     try std.testing.expectEqual(@as(usize, 3), try batchChain(&node, closing));
     try std.testing.expectEqual(@as(usize, 3), try batchChain(&node, staying));
 
@@ -68,11 +63,10 @@ test "a recipient's close retires only its tickets and keeps another recipient's
     try std.testing.expectEqual(@as(usize, 3), node.inline_passable_batches.rows.count());
     node.removePeer(closing);
     try std.testing.expectEqual(@as(usize, 3), node.pendingGiftEffects());
-    try std.testing.expectEqual(@as(usize, 3), try ticketChain(&node, staying));
     try std.testing.expectEqual(@as(usize, 3), try batchChain(&node, staying));
     // A second removal finds nothing left to drain.
     node.removePeer(closing);
-    try std.testing.expectEqual(@as(usize, 3), try ticketChain(&node, staying));
+    try std.testing.expectEqual(@as(usize, 3), try batchChain(&node, staying));
 }
 
 test "a failed batch cancels exactly its own tickets" {
@@ -97,13 +91,12 @@ test "a failed batch cancels exactly its own tickets" {
     _ = node.giftIdFailed(failing[1]);
     for (failing) |ticket| try std.testing.expect(!node.hasPendingGift(ticket));
     for (before ++ after ++ elsewhere) |ticket| try std.testing.expect(node.hasPendingGift(ticket));
-    try std.testing.expectEqual(@as(usize, 4), try ticketChain(&node, recipient));
-    try std.testing.expectEqual(@as(usize, 2), try ticketChain(&node, other));
+    try std.testing.expectEqual(@as(usize, 6), node.pendingGiftEffects());
     try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, other));
 }
 
-test "each ticket removal unlinks the head, a middle row, and the tail" {
+test "each batch removal unlinks the head, a middle row, and the tail" {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe3)));
     defer node.deinit();
@@ -113,17 +106,13 @@ test "each ticket removal unlinks the head, a middle row, and the tail" {
     const gift = try exporterGift(&node, exporter);
     var tickets: [3]u64 = undefined;
     for (&tickets, 0..) |*ticket, i| _ = try stageGifts(&node, recipient, 65 + i, gift, @as(*[1]u64, ticket));
-    try std.testing.expectEqual(@as(usize, 3), try ticketChain(&node, recipient));
 
-    // The first ticket published is the tail and the last is the head.
+    try std.testing.expectEqual(@as(usize, 3), try batchChain(&node, recipient));
     _ = node.giftIdFailed(tickets[1]);
-    try std.testing.expectEqual(@as(usize, 2), try ticketChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
     _ = node.giftIdFailed(tickets[0]);
-    try std.testing.expectEqual(@as(usize, 1), try ticketChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
     _ = node.giftIdFailed(tickets[2]);
-    try std.testing.expectEqual(@as(usize, 0), try ticketChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 0), try batchChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
 }

@@ -8,7 +8,6 @@ const engine = @import("../../mod.zig");
 const export_ranges = @import("../../export_ranges.zig");
 const node_mod = @import("../../node.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
-const gift_tickets = @import("../handoffs/gifts/tickets.zig");
 const routes = @import("routes.zig");
 const exporter_cache = @import("../redeem/dials/exporter_cache.zig");
 const withdrawals = @import("../redeem/withdrawals.zig");
@@ -49,8 +48,6 @@ pub const Chains = struct {
     redeemed_routes: ?model.CapabilityRouteId = null,
     /// Foreign-import routes whose home is this session.
     foreign_routes: ?model.CapabilityRouteId = null,
-    /// Gift tickets whose recipient is this session.
-    gift_tickets: ?u64 = null,
     /// Inline Passable batches whose recipient is this session.
     recipient_batches: ?passable.BatchId = null,
     /// Pending withdrawals this session's exporter will answer.
@@ -149,9 +146,6 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     // Home-owned staged Passable work must fail while its foreign routes still
     // identify the exact projections and escrows that need retirement.
     Internal.failInlinePassableBatchesForHome(self, peer_handle);
-
-    // A claimed gift whose recipient died has no settlement destination.
-    gift_tickets.retireRecipient(self, &removed.chains.gift_tickets, peer_handle);
 
     routes.removeForPeer(&self.redeemed, &removed.chains.redeemed_routes, peer_handle);
     routes.removeForPeer(&self.foreign_imports, &removed.chains.foreign_routes, peer_handle);

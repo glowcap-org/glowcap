@@ -169,7 +169,7 @@ pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
     while (Chain.pop(rows, head)) |removed| {
         const batch_id = removed.key;
         var batch = removed.value;
-        gift_tickets.cancelBatch(self, batch_id, peer_handle, batch.first_ticket, batch.gifts.len);
+        gift_tickets.cancelBatch(self, batch_id, batch.first_ticket, batch.gifts.len);
         if (self.peer(peer_handle)) |recipient| {
             // tolerant: a closed session may already have discarded the row,
             // and a retiring recipient steps nothing more.
@@ -309,7 +309,7 @@ fn breakEscrowed(self: *Node, batch: *Batch) bool {
 
 fn takeForTerminal(self: *Node, batch_id: passable.BatchId) ?Batch {
     var batch = removeRow(self, batch_id) orelse return null;
-    gift_tickets.cancelBatch(self, batch_id, batch.recipient_peer, batch.first_ticket, batch.gifts.len);
+    gift_tickets.cancelBatch(self, batch_id, batch.first_ticket, batch.gifts.len);
     spendTerminalReservations(self, &batch);
     return batch;
 }
