@@ -135,27 +135,6 @@ test "a deferred settlement behind many projections is retried one carrier per s
     try session.audit.check(&peer.session_state);
 }
 
-test "deferring a settlement after the registry grew allocates nothing" {
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-    var peer = peer_fixture.openPeer(failing.allocator());
-    defer peer.deinit();
-
-    var projections: [5]session.Session.LocalPromiseProjection = undefined;
-    for (&projections) |*projection| projection.* = try allocateHeldProjection(&peer);
-    failing.fail_index = failing.alloc_index;
-    for (projections[1..4]) |projection| peer.session_state.deferLocalPromiseSettlement(projection.answer_target);
-    const registry = peer.session_state.local_promises.?;
-    try std.testing.expectEqual(@as(usize, 3), registry.deferred.items.len);
-    try session.audit.check(&peer.session_state);
-    var index: usize = 4;
-    while (index > 1) : (index -= 1) {
-        const owed = peer.session_state.deferredLocalPromiseSettlement().?;
-        try std.testing.expectEqual(projections[index - 1].export_position, owed.export_position);
-        peer.session_state.clearDeferredLocalPromiseSettlement(owed.export_position);
-    }
-    try std.testing.expect(peer.session_state.deferredLocalPromiseSettlement() == null);
-}
-
 fn expectRegistryIndexes(peer: *engine.Peer) !void {
     const registry = peer.session_state.local_promises.?;
     for (registry.projections.items, 0..) |position, index| {

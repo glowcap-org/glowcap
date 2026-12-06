@@ -29,8 +29,10 @@ pub const Registry = struct {
     projections: std.ArrayList(model.ExportPosition) = .empty,
     /// The positions of the projections whose stored settlement still owes its
     /// carrier, in deferral order. Each carries `settlement_deferred` while it
-    /// is listed. `allocate` reserves a slot per projection, so a deferral
-    /// appends without allocating, and the Peer's step retries the last one.
+    /// is listed. The capacity is at least the number of projections, since
+    /// `allocate` reserves a slot for each and a deferred position is always a
+    /// projection, so a deferral appends without allocating. The Peer's step
+    /// retries the last one.
     deferred: std.ArrayList(model.ExportPosition) = .empty,
     /// Collections since the last trace, the pacing the collector reads.
     collects_since_trace: u32 = 0,
