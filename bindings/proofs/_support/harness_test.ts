@@ -283,3 +283,26 @@ Deno.test("a failing output pump fails the proof with the children joined", asyn
 	if (survived) Deno.kill(victim.pid, "SIGKILL");
 	expect(!survived, `child ${victim.pid} survived a pump failure`);
 });
+
+Deno.test("the deadline arms only when every cargo child has shown a sign of life", async () => {
+	const quick = await fakeCargo("echo up; sleep 5");
+	const slow = await fakeCargo("sleep 1; echo up; sleep 5");
+	let waitedForTheSecond = false;
+	let secondShowed = false;
+	const failure = await expectFailure(() =>
+		runProof(options, async (processes) => {
+			const first = processes.start(quick, {}, { who: "first cargo" });
+			const second = processes.start(slow, {}, { who: "second cargo" });
+			await first.ready();
+			// Longer than the deadline: the second child is still waiting on its Cargo.
+			await new Promise((resolve) => setTimeout(resolve, 600));
+			waitedForTheSecond = true;
+			await second.ready();
+			secondShowed = true;
+			await new Promise<never>(() => {});
+		})
+	);
+	expect(waitedForTheSecond, "the first child's sign of life armed the deadline while the second waited");
+	expect(secondShowed, "the second child never showed a sign of life");
+	expect(failure instanceof ProofTimeout, `the second child's sign of life did not arm the deadline: ${failure}`);
+});

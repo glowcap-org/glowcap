@@ -12,9 +12,10 @@
 //
 // A child that starts through `cargo` (`start`) suspends the deadline until
 // its first sign of life, because Cargo waits on a lock another compile holds,
-// as it does for the compile itself. The target runner's deadline bounds the
-// executable meanwhile. The deadline runs again from the sign of life, or from
-// the end of the child's stdout if it prints none.
+// as it does for the compile itself. Meanwhile the wrapper's fallback deadline
+// bounds the child's whole tree, and the target runner's deadline bounds the
+// test executable that Cargo starts. The deadline runs again once every such
+// child has shown its sign of life, or its stdout has ended without one.
 //
 // Progress lines are held and printed when the proof fails or a SIGINT or
 // SIGTERM stops it, so a passing proof prints nothing.
@@ -91,6 +92,7 @@ export class ProofProcesses {
 	readonly #statuses = new WeakMap<Deno.ChildProcess, Promise<Deno.CommandStatus>>();
 	#closed = false;
 	#join: Promise<void> | undefined;
+	#waiting = 0;
 	#deadline: ReturnType<typeof setTimeout> | undefined;
 	#deadlineMs = 0;
 	#fail: ((failure: ProofFailure) => void) | undefined;
@@ -151,8 +153,9 @@ export class ProofProcesses {
 
 	/**
 	 * Start a child and watch its stdout. A `cargo` child suspends the deadline
-	 * until its first line, or the first line that starts with `readyPrefix`, or
-	 * its stdout ends. `ready()` resolves with the text after the prefix (or the line),
+	 * until its sign of life: its first line, or with `readyPrefix` set only a
+	 * line that starts with it, or the end of its stdout. The deadline arms when
+	 * no `cargo` child is still waiting. `ready()` resolves with the text after the prefix (or the line),
 	 * and throws `ProofFailure` if the child exited before printing it. `lines`
 	 * settles when the child's stdout ends and never rejects: a pump failure
 	 * fails the proof.
@@ -160,14 +163,17 @@ export class ProofProcesses {
 	start(command: string, options: ChildOptions, watch: WatchOptions): WatchedChild {
 		const suspends = command.split("/").pop() === "cargo";
 		const child = this.spawn(command, { ...options, stdout: "piped" });
-		if (suspends) this.#suspend();
+		if (suspends) {
+			this.#waiting++;
+			this.#suspend();
+		}
 		let settle: (tail: string | null) => void = () => {};
 		const first = new Promise<string | null>((resolve) => settle = resolve);
 		let live = false;
 		const signOfLife = (tail: string | null): void => {
 			if (live) return;
 			live = true;
-			if (suspends) this.#arm();
+			if (suspends && --this.#waiting === 0) this.#arm();
 			settle(tail);
 		};
 		const { who, readyPrefix, onLine } = watch;
