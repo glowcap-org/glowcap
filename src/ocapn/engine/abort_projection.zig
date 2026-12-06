@@ -20,7 +20,7 @@ pub const InboundAbort = struct {
     /// Typed `op:abort` reason kind to emit on the wire.
     kind: model.AbortKind,
     /// Static diagnostic embedded in the outbound abort.
-    message: []const u8,
+    message: [:0]const u8,
 };
 
 /// The wire-meaning domain of a dispatch error, the codec-vs-session split a C

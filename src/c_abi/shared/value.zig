@@ -173,8 +173,9 @@ pub const GlowcapLastAbort = extern struct {
 /// Project an `engine.AbortInfo` into the C `GlowcapLastAbort`. Every view
 /// written is process-static.
 pub fn lastAbortToC(info: engine.AbortInfo) GlowcapLastAbort {
-    const abort_delivery_error_name = if (info.abort_delivery_error) |err| @errorName(err) else null;
-    const secondary_error_name = if (info.secondary_error) |err| @errorName(err) else null;
+    const abort_delivery_error_name = info.abort_delivery_error_name.name();
+    const secondary_error_name = info.secondary_error_name.name();
+    const message = info.messageText();
     return .{
         .domain = switch (info.domain) {
             .codec => GLOWCAP_ABORT_DOMAIN_CODEC,
@@ -184,8 +185,8 @@ pub fn lastAbortToC(info: engine.AbortInfo) GlowcapLastAbort {
         .has_kind = if (info.kind != null) 1 else 0,
         .kind_name = if (info.kind) |k| k.wireName().ptr else null,
         .kind_name_len = if (info.kind) |k| k.wireName().len else 0,
-        .message = info.message.ptr,
-        .message_len = info.message.len,
+        .message = message.ptr,
+        .message_len = message.len,
         .error_name = info.error_name.ptr,
         .error_name_len = info.error_name.len,
         .abort_delivery_error_name = if (abort_delivery_error_name) |name| name.ptr else null,

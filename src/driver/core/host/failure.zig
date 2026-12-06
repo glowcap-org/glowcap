@@ -64,6 +64,7 @@ pub const HostFailure = struct {
             error.EventServeOutOfMemory,
             error.StreamTailOutOfMemory,
             error.PreparedSettlementConsumed,
+            error.UnknownLookupRefusal,
         } },
         .{ .kind = .not_found, .causes = &.{
             error.CapabilityRouteUnavailable,

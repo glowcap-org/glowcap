@@ -11,6 +11,7 @@ extern fn glowcap_test_archive_enliven(host: *Host) ?*glowcap.driver.core.Host.E
 extern fn glowcap_test_archive_call(host: *Host, session: *glowcap.driver.core.HostSession, target: *const glowcap.driver.core.Capability) ?*glowcap.driver.core.Host.Call;
 extern fn glowcap_test_archive_send(host: *Host, target: *const glowcap.driver.core.Capability) u64;
 extern fn glowcap_test_archive_forward(turn: *glowcap.actors.Turn, vow: *const glowcap.actors.Vow) bool;
+extern fn glowcap_test_archive_refusing_lookup(outside: bool) *const Host.PublicationLookup;
 
 test "core host: pending forwarding from independently compiled archives retires at teardown" {
     for ([_]enum { local, far }{ .local, .far }) |location| {
@@ -99,6 +100,63 @@ test "core host: owned observations cancel across independently compiled archive
     try client.vat.drive();
     try std.testing.expectEqual(@as(usize, 1), calls);
     try std.testing.expectEqual(@as(usize, 0), client.pending_operations);
+}
+
+test "core host: a lookup refusal another archive numbers keeps its name" {
+    for ([_]bool{ false, true }) |outside| {
+        var client = test_host.init(a, @splat(0x51), Host.Options.init(.unchecked, h.frame_cap));
+        defer client.deinit();
+        var server = test_host.init(a, @splat(0x52), Host.Options.init(.unchecked, h.frame_cap));
+        defer server.deinit();
+        var dials: std.ArrayList(h.ParkedDial) = .empty;
+        defer dials.deinit(a);
+        const lookup = glowcap_test_archive_refusing_lookup(outside);
+        try server.setPublicationLookup(lookup);
+        defer server.clearPublicationLookup(lookup) catch unreachable;
+
+        // Served over the wire, the partner's break text is the name the
+        // provider refused with, even one the lookup's set does not hold.
+        const pair = try h.openPair(a, &client, &server, "127.0.0.1:7912", &dials);
+        const fetched = try client.enlivenCapability(a, h.tcpSturdyref("127.0.0.1:7912", "stored"));
+        defer fetched.deinit();
+        try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
+        try std.testing.expectEqualStrings(if (outside) "ArchiveOnlyRefusal" else "FetchCapacity", fetched.result().failed.message);
+
+        // Served here for the Host's own name, the refusal is this archive's
+        // member of the lookup's set.
+        const designator = server.node.publicKey().toDesignator();
+        try std.testing.expectError(if (outside) error.UnknownLookupRefusal else error.FetchCapacity, server.enlivenCapability(a, .{
+            .peer = .{ .transport = "webrtc", .designator = &designator },
+            .swissnum = "stored",
+        }));
+    }
+}
+
+const LocalRefusal = struct {
+    fn idle(_: *anyopaque) bool {
+        return true;
+    }
+
+    fn start(_: *anyopaque, _: []const u8, _: Host.PublicationFetch) Host.PublicationLookup.Admission {
+        return .refuse(error.LookupCapacity);
+    }
+
+    fn cancel(_: *anyopaque, _: Host.PublicationLookup.Cancellation) void {}
+};
+
+test "core host: a lookup refusal this archive numbers reaches a local enliven as the error itself" {
+    var host = test_host.init(a, @splat(0x53), Host.Options.init(.unchecked, h.frame_cap));
+    defer host.deinit();
+    var context: u8 = 0;
+    const lookup: Host.PublicationLookup = .{ .context = &context, .idle = LocalRefusal.idle, .start = LocalRefusal.start, .cancel = LocalRefusal.cancel };
+    try host.setPublicationLookup(&lookup);
+    defer host.clearPublicationLookup(&lookup) catch unreachable;
+
+    const designator = host.node.publicKey().toDesignator();
+    try std.testing.expectError(error.LookupCapacity, host.enlivenCapability(a, .{
+        .peer = .{ .transport = "webrtc", .designator = &designator },
+        .swissnum = "stored",
+    }));
 }
 
 test "core host: own key enliven uses exact local publication without a session or dial" {

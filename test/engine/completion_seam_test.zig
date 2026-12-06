@@ -327,5 +327,5 @@ test "whole-frame ingress refuses before copying even under allocation pressure"
     // authoritative and the session closes even without an outbound frame.
     try std.testing.expect(peer.sessionIsClosed());
     try std.testing.expectEqualStrings("FrameTooLarge", peer.lastAbort().?.error_name);
-    try std.testing.expectEqual(error.OutOfMemory, peer.lastAbort().?.abort_delivery_error.?);
+    try std.testing.expectEqualStrings("OutOfMemory", peer.lastAbort().?.abort_delivery_error_name.name().?);
 }

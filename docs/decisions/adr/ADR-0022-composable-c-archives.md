@@ -22,6 +22,8 @@ Each archive family has an explicit header and ownership contract. The shared Ho
 
 An embedding that owns I/O can feed the Host and drain data actions. The driver adds transport execution as a separately linked choice. No private Zig implementation archive is promoted into an extra public C contract solely to share internal code.
 
+Each archive is its own Zig compilation and numbers its error values itself. State that one archive writes and another reads therefore carries a failure by its name, never as an error value, and the type of that state refuses an error value at compile time. A session's abort record keeps its two later failure names this way.
+
 Fallible release functions return ownership and failure in one signed word.
 A negative result retains ownership and preserves the ordinary error code.
 Zero consumes successfully. A positive result consumes with the negated error
