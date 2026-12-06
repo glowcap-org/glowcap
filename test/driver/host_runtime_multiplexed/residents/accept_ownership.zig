@@ -74,6 +74,9 @@ pub const AcceptOwnershipResident = struct {
     /// When set, the first read hands over these bytes instead.
     read_once: ?[]const u8 = null,
     read_calls: usize = 0,
+    /// When set, every write lands here, so a raw partner can read the
+    /// runtime's hello. A refused append fails the write.
+    written: ?*std.ArrayList(u8) = null,
     /// A close that stays pending until the test clears this: a carrier the
     /// resident completes on its own terms, with no abort to cut it short.
     close_pending: bool = false,
@@ -441,7 +444,9 @@ pub const AcceptOwnershipResident = struct {
         return @intCast(n);
     }
 
-    fn tryWrite(_: *anyopaque, _: usize, bytes: []const u8) isize {
+    fn tryWrite(ctx: *anyopaque, _: usize, bytes: []const u8) isize {
+        const out = of(ctx).written orelse return @intCast(bytes.len);
+        out.appendSlice(std.testing.allocator, bytes) catch return -1;
         return @intCast(bytes.len);
     }
 

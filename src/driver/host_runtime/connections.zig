@@ -76,7 +76,8 @@ fn startWire(self: *HostRuntime, session: *driver_core.HostSession, own: ?*drive
         Internal.closeWire(self, wire, err);
         return;
     };
-    // The read lists the wire if it leaves input held (`readAndFeed`).
+    // The read lists the wire if it leaves input the sweep can move
+    // (`readAndFeed`).
     if (!wire.closed) _ = try Internal.feedReadable(self, wire, own);
 }
 

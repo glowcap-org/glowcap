@@ -150,9 +150,9 @@ pub const Wire = struct {
     };
 };
 
-/// The wires that may hold input no readiness source reports
-/// (`held_input.holdsInput`), linked through each wire's own `held_prev` and
-/// `held_next`, so listing allocates nothing. The list holds the newest
+/// The wires whose held input the sweep can move now (`held_input.listable`),
+/// linked through each wire's own `held_prev` and `held_next`, so listing
+/// allocates nothing. The list holds the newest
 /// listing first, and the walk's order is no contract any caller relies on.
 pub const HeldWires = struct {
     first: ?*Wire = null,

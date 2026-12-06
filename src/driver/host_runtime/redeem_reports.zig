@@ -19,6 +19,7 @@ const host_runtime = @import("../host_runtime.zig");
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 
 const HostRuntime = host_runtime.HostRuntime;
+const Internal = host_runtime.Internal;
 const Error = driver_core.Error;
 const PendingOpen = pending.Open;
 
@@ -131,7 +132,10 @@ fn reportOpened(self: *HostRuntime, row: *PendingOpen, redeem: anytype, session:
             self.noteTerminalFailure(err);
             return .kept;
         };
+        return finish(self, row);
     }
+    const peer_handle = session.peer_handle;
+    defer Internal.listOpened(self, peer_handle);
     return finish(self, row);
 }
 

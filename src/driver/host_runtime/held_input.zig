@@ -1,12 +1,13 @@
 //! Input a wire holds that no readiness source reports: parked bytes, a read
 //! left in the resident, and a tail the core can resume. This file owns which
-//! wires hold it (`HostRuntime.held_wires`), the attend and replay that
-//! deliver parked input, the sweep that moves it, and the park bound that
-//! polls while the sweep has work.
+//! wires the sweep can move now (`HostRuntime.held_wires`), the attend and
+//! replay that deliver parked input, the sweep that moves it, and the park
+//! bound that polls while the sweep has work.
 
 const std = @import("std");
 const builtin = @import("builtin");
 
+const engine = @import("engine");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
@@ -149,8 +150,9 @@ fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !void
 /// The two `feedReadable` calls pass no owner and never fail, because that
 /// function turns every failure into `.closed`.
 /// The sweep walks only the listed wires (`HostRuntime.held_wires`), and a
-/// visited wire that is closed or holds nothing leaves the list. A sweep that
-/// ends early leaves the wires behind it listed for the next.
+/// visited wire it can no longer move (`listable`) leaves the list until an
+/// event lists it again. A sweep that ends early leaves the wires behind it
+/// listed for the next.
 ///
 /// A wire that leaves `wires` during a visit leaves the list in `dropWire`,
 /// and the walk (`HeldWires.walk`) goes on past it. A visit reads its own
@@ -178,8 +180,8 @@ const Sweep = struct {
         return visitHeld(sweep.runtime, wire, sweep.skip);
     }
 
-    pub fn keeps(_: Sweep, wire: *const Wire) bool {
-        return listable(wire);
+    pub fn keeps(sweep: Sweep, wire: *const Wire) bool {
+        return listable(sweep.runtime, wire);
     }
 };
 
@@ -206,28 +208,34 @@ fn visitHeld(self: *HostRuntime, wire: *Wire, skip: ?*driver_core.HostSession) !
     return true;
 }
 
-/// List `wire` if it is live and holds input (`listable`). Every site where a
-/// wire can come to hold input calls this before control returns to a pump.
+/// List `wire` if the sweep can move its input now (`listable`). Every event
+/// that can make a wire movable calls this for that wire before control
+/// returns to a pump: the read that leaves input held (`readAndFeed`), which
+/// also carries the resident's closed edge, the attend, the write that sends
+/// a refused frame or drains the waterline (`writeOutbound`), and the commit
+/// of the wire's open (`listOpened`).
 pub fn listHeldInput(self: *HostRuntime, wire: *Wire) void {
-    if (listable(wire)) self.held_wires.add(wire);
+    if (self.held_wires.contains(wire)) return;
+    if (listable(self, wire)) self.held_wires.add(wire);
 }
 
-/// Whether `wire` belongs on the held-input list: it is live and holds input
-/// (`holdsInput`).
-fn listable(wire: *const Wire) bool {
-    return !wire.closed and holdsInput(wire);
+/// List the wire of a session whose pending open just committed, so the
+/// input the open held (`openPending`) moves. The open's observer may have
+/// released the session, so its wire is found by `peer_handle`.
+pub fn listOpened(self: *HostRuntime, peer_handle: engine.PeerHandle) void {
+    const wire = self.wires.get(peer_handle) orelse return;
+    listHeldInput(self, wire);
 }
 
-/// Whether the next sweep has work on `wire` that no readiness source
-/// reports: the sweep holds input for it (`sweepHolds`) and no writable
-/// event is owed (`writableOwed`). With nothing held, the wire's own events
-/// bring whatever remains. With a writable event owed, that event wakes the
-/// embedder when the window opens, so polling for it would only spin. Held
+/// Whether `wire` belongs on the held-input list: the next sweep can act on
+/// it now. The sweep holds work for it (`sweepHolds`) and no writable event
+/// is owed (`writableOwed`). With a writable event owed, the write that
+/// event runs lists the wire again, so polling for it would only spin. Held
 /// input with no event owed is work the sweep acts on: it offers the queue,
-/// then moves the input, closes the wire, or skips it while it is still
+/// then moves the input, closes the wire, or leaves it while it is still
 /// pressured, and the drain after it writes what the offer could not.
-fn sweepCanMove(self: *const HostRuntime, wire: *const Wire) bool {
-    return sweepHolds(self, wire) and !writableOwed(wire);
+pub fn listable(self: *const HostRuntime, wire: *const Wire) bool {
+    return !writableOwed(wire) and sweepHolds(self, wire);
 }
 
 /// Whether the resident owes `wire` a writable event whose drain re-arms the
@@ -260,8 +268,9 @@ pub fn holdsInput(wire: *const Wire) bool {
 /// dispatches nothing, so its only work is the read's end it owes
 /// (`endOwed`), which the sweep reads and parks without feeding the core.
 fn sweepHolds(self: *const HostRuntime, wire: *const Wire) bool {
-    if (wire.closed or openPending(self, wire.session)) return false;
-    return if (wire.attended) holdsInput(wire) else endOwed(wire);
+    if (wire.closed) return false;
+    const holds = if (wire.attended) holdsInput(wire) else endOwed(wire);
+    return holds and !openPending(self, wire.session);
 }
 
 /// Whether the next sweep would act on some wire other than `skip`'s: input
@@ -269,39 +278,37 @@ fn sweepHolds(self: *const HostRuntime, wire: *const Wire) bool {
 /// wait that parks with such work left strands it, so `stepSession`,
 /// `stepAnyOwned` and `pumpUntilProbe` read this after the drain and poll
 /// instead. `awaitResidentConnect` waits on one connect and does not. The
-/// walk reads only the listed wires (`HostRuntime.held_wires`).
+/// list holds only wires the sweep can move (`listable`), so this reads the
+/// list alone. A wire that became stuck after its listing costs one poll,
+/// and its visit unlists it.
 pub fn sweepWorkRemains(self: *const HostRuntime, skip: ?*const driver_core.HostSession) bool {
-    var cursor = self.held_wires.first;
-    while (cursor) |wire| : (cursor = wire.held_next) {
-        if (wire.session == skip) continue;
-        if (sweepCanMove(self, wire)) return true;
-    }
-    return false;
+    const first = self.held_wires.first orelse return false;
+    return first.session != skip or first.held_next != null;
 }
 
 /// The longest a wait may park: zero while the sweep has work for a wire
 /// other than `skip`'s, because no source reports that work, else `timeout_ms`.
 /// A zero timeout is already a poll. Debug builds walk every wire to check
-/// that each live wire holding input is listed (`expectHeldListed`).
+/// that each wire the sweep can move is listed (`expectHeldListed`).
 pub fn parkBoundMs(self: *const HostRuntime, timeout_ms: i32, skip: ?*const driver_core.HostSession) i32 {
     if (timeout_ms == 0) return 0;
     if (comptime builtin.optimize == .debug) expectHeldListed(self);
     return if (sweepWorkRemains(self, skip)) 0 else timeout_ms;
 }
 
-/// The list's one invariant, checked in Debug builds only: a live wire that
-/// holds input is listed, so a wire left off the list has no work for the
+/// The list's one invariant, checked in Debug builds only: a wire the sweep
+/// can move is listed, so a wire left off the list has no work for the
 /// sweep. A missed enter site trips this in any test that reaches it.
 fn expectHeldListed(self: *const HostRuntime) void {
     var it = self.wires.valueIterator();
     while (it.next()) |wire| {
         if (self.held_wires.contains(wire.*)) continue;
-        std.debug.assert(!listable(wire.*));
+        std.debug.assert(!listable(self, wire.*));
     }
 }
 
-/// Bounded by `Options.max_pending_opens`, and reached only for a session
-/// holding deferred or resumable input.
+/// Bounded by `Options.max_pending_opens`, and reached only for a wire that
+/// holds work the sweep could otherwise move: at a listing or a visit.
 fn openPending(self: *const HostRuntime, session: *const driver_core.HostSession) bool {
     for (self.pending_opens.items) |row| if (row.stage.session() == session) return true;
     return false;

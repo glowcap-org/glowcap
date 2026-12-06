@@ -436,9 +436,14 @@ fn reportAcceptOpened(self: *HostRuntime, observation: SessionAcceptObservation,
 
 /// Settle one completed session open and queue its consequences without
 /// draining them. A redeem row becomes a ready opened report that keeps the
-/// session, the wire and the close cause until the reporter commits it.
+/// session, the wire and the close cause until the reporter commits it. Any
+/// other row commits here, which lists the wire if it holds input the open
+/// held (`held_input.listOpened`).
 fn completePendingOpen(self: *HostRuntime, row: *PendingOpen) void {
     const hs = row.stage.handshake;
+    const peer_handle = hs.session.peer_handle;
+    const commits = row.outcome != .redeem;
+    defer if (commits) Internal.listOpened(self, peer_handle);
     switch (row.outcome) {
         .redeem => row.stage = .{ .opened_report = .{
             .session = hs.session,

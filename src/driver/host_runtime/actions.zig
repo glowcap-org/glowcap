@@ -22,7 +22,15 @@ const Wire = HostRuntime.Wire;
 /// reordered.
 /// The core owns whether the prefix is present, so this I/O tier never
 /// interprets transport names or channel state.
+/// Every drain of the core's queue runs here, and so does the write a
+/// writable event owes, so a write that leaves the wire's held input movable
+/// lists it (`held_input.listHeldInput`).
 pub fn writeOutbound(self: *HostRuntime, wire: *Wire) !void {
+    try writeQueued(self, wire);
+    Internal.listHeldInput(self, wire);
+}
+
+fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
     const rl = &wire.link;
     const resident = self.residents.items[rl.index].resident;
     // One batch per drain: the resident sends what this drain staged at once.

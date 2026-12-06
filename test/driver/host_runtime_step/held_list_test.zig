@@ -1,8 +1,9 @@
-//! The runtime lists the wires that may hold input (`HostRuntime.held_wires`),
-//! and the sweep and the park bound walk only those. Each way a wire comes to
-//! hold input lists it, the sweep that moves the input unlists it, and an
-//! idle wire is never listed. The walk itself stays sound when a visit
-//! unlists, frees, or lists other wires.
+//! The runtime lists the wires whose held input the sweep can move now
+//! (`HostRuntime.held_wires`), and the sweep and the park bound walk only
+//! those. A wire that holds input it cannot move stays off the list, and the
+//! event that makes it movable lists it: the open's commit, the attend, the
+//! write that drains the waterline, and the read. The walk itself stays sound
+//! when a visit unlists, frees, or lists other wires.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -14,6 +15,7 @@ const Wire = driver.HostRuntime.Wire;
 const pressure_rig = @import("pressure_rig.zig");
 const Rig = pressure_rig.Rig;
 const Sibling = @import("sibling.zig").Sibling;
+const RedeemRig = @import("redeem_rig.zig").Rig;
 const max_rounds = pressure_rig.max_rounds;
 
 fn listedCount(list: *const HeldWires) usize {
@@ -27,7 +29,19 @@ fn rigWire(rig: *Rig) *Wire {
     return rig.runtime.wires.get(rig.session.peer_handle).?;
 }
 
-test "an idle wire stays off the list while a sibling's held read is the one listed" {
+/// Fill the rig's waterline behind a closed window and offer one more fetch,
+/// which the read holds while the refused write's event is owed.
+fn holdBehindRefusedWrite(rig: *Rig) !*Wire {
+    _ = try rig.fillToWaterline();
+    rig.offerNext();
+    _ = try rig.step();
+    const wire = rigWire(rig);
+    try std.testing.expect(wire.link.read_deferred and wire.link.pending != null);
+    try std.testing.expect(rig.session.outboundPressured());
+    return wire;
+}
+
+test "a read held behind a refused write stays off the list, and so does an idle sibling" {
     const rig = try Rig.create(std.testing.allocator, 60);
     const sibling = try Sibling.attach(rig, true);
     defer {
@@ -43,86 +57,176 @@ test "an idle wire stays off the list while a sibling's held read is the one lis
         _ = try sibling.step();
     } else return error.NeverSettled;
 
-    // The rig's read waits behind a refused write at the waterline.
-    _ = try rig.fillToWaterline();
-    rig.offerNext();
-    _ = try rig.step();
-    const busy = rigWire(rig);
-    try std.testing.expect(busy.link.read_deferred);
+    const busy = try holdBehindRefusedWrite(rig);
     for (0..5) |_| {
         _ = try rig.stepQuiet();
         _ = try sibling.step();
         try std.testing.expect(!held.contains(idle));
-        try std.testing.expect(held.contains(busy));
-        try std.testing.expectEqual(@as(usize, 1), listedCount(held));
+        try std.testing.expect(!held.contains(busy));
     }
+    try std.testing.expect(busy.link.read_deferred);
+    try std.testing.expectEqual(@as(usize, 0), listedCount(held));
 }
 
-test "a read that stops at the open lists the wire, and the sweep that finishes it unlists it" {
-    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 4, .opens_on_read = true });
-    defer rig.destroy();
-    // The hello and the front of one frame arrive together. The open pauses
-    // the read.
-    const cut = rig.hello[0].len + 5;
-    rig.burst = .{rig.opening.items[0..cut]};
-    rig.resident.offer(&rig.burst);
-    _ = try rig.step();
-    const session = rig.observed.session orelse return error.NeverOpened;
-    const wire = rig.runtime.wires.get(session.peer_handle).?;
-    try std.testing.expect(wire.link.read_deferred);
-    try std.testing.expect(rig.runtime.held_wires.contains(wire));
-
-    // The sweep finishes the read. The five bytes left in the core's tail
-    // are no frame a resume can move, so the wire holds nothing.
-    _ = try rig.stepQuiet();
-    try std.testing.expect(!wire.link.read_deferred);
-    try std.testing.expect(!session.inboundResumable());
-    try std.testing.expect(!rig.runtime.held_wires.contains(wire));
-}
-
-test "a read held at the waterline lists the wire until the drain lets the read finish" {
+test "the write that drains the waterline lists the held read, and the next step reads it" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
-    _ = try rig.fillToWaterline();
-    rig.offerNext();
-    _ = try rig.step();
-    const wire = rigWire(rig);
-    try std.testing.expect(wire.link.read_deferred);
-    try std.testing.expect(rig.runtime.held_wires.contains(wire));
-
-    rig.resident.write_open = true;
-    for (0..max_rounds) |_| {
-        _ = try rig.step();
-        if (!wire.link.read_deferred and rig.resident.inbound.len == 0) break;
-    } else return error.NeverDrained;
+    const held = &rig.runtime.held_wires;
+    const wire = try holdBehindRefusedWrite(rig);
     _ = try rig.stepQuiet();
-    try std.testing.expect(!rig.runtime.held_wires.contains(wire));
+    try std.testing.expect(!held.contains(wire));
+
+    // The writable event sends the refused write and the queue behind it.
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(wire.link.pending == null and !rig.session.outboundPressured());
+    try std.testing.expect(wire.link.read_deferred and rig.resident.inbound.len != 0);
+    try std.testing.expect(held.contains(wire));
+
+    _ = try rig.stepQuiet();
+    try std.testing.expect(!wire.link.read_deferred);
+    try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
+    try std.testing.expect(!held.contains(wire));
 }
 
-test "parked input lists an unattended wire until the attended replay moves it all" {
-    const rig = try Rig.createWith(std.testing.allocator, 5, false, pressure_rig.waterline);
-    defer rig.destroy();
-    try rig.park(5);
-    const wire = rigWire(rig);
-    try std.testing.expect(rig.runtime.held_wires.contains(wire));
+/// The rig's wire, found before its open commits, when `observed.session`
+/// is still unset: the one that is not the sibling's.
+fn openingWire(rig: *Rig, sibling: *Sibling) !*Wire {
+    var wires = rig.runtime.wires.valueIterator();
+    while (wires.next()) |entry| {
+        if (entry.*.session != sibling.session) return entry.*;
+    }
+    return error.NoOpeningWire;
+}
 
+test "a read that stops at an open still pending stays off the list until the open commits" {
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 4, .opens_on_read = true });
+    const sibling = try Sibling.attach(rig, true);
+    defer {
+        rig.destroy();
+        sibling.destroy();
+    }
+    const held = &rig.runtime.held_wires;
+    // The hello and every fetch arrive as one read, which stops at the open.
+    // `stepSession` advances pending opens before its read and not after,
+    // so the open still owns the session when the step returns.
+    rig.resident.offer(&rig.burst);
+    _ = try rig.resident.wake.nudge();
+    _ = try rig.runtime.stepSession(sibling.session, 0);
+    const wire = try openingWire(rig, sibling);
+    try std.testing.expect(rig.observed.session == null);
+    try std.testing.expect(wire.link.read_deferred and wire.session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+
+    // The next step commits the open, which lists the wire.
+    _ = try rig.runtime.stepSession(sibling.session, 0);
+    const session = rig.observed.session orelse return error.NeverOpened;
+    try std.testing.expectEqual(wire.session, session);
+    try std.testing.expect(held.contains(wire));
+
+    rig.session = session;
+    _ = try rig.stepQuiet();
+    try std.testing.expect(!wire.link.read_deferred and !session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+    try rig.expectAnswersInOrder();
+}
+
+test "a redeem whose opening read left a fetch in the tail stays off the list until its report commits the open" {
+    var rig: RedeemRig = undefined;
+    try rig.init(.{ .ms = 10_000 });
+    defer rig.deinit();
+    var written: std.ArrayList(u8) = .empty;
+    defer written.deinit(std.testing.allocator);
+    rig.f.resident.written = &written;
+    try rig.connect();
+    // The partner opens on the runtime's hello and sends a fetch behind its
+    // own, so the read that opens the redeem leaves the fetch in the tail.
+    try rig.partner.inbox.appendSlice(std.testing.allocator, written.items);
+    try rig.partner.feedInbox();
+    try std.testing.expect(rig.partner.session.sessionOpen());
+    _ = try rig.partner.host.fetch(rig.partner.session, "treasure");
+    try rig.partner.takeWire(&rig.hello);
+    rig.holdDeadline();
+    try rig.deliverHello();
+    try rig.step();
+    try std.testing.expect(rig.stage() == .opened_report);
+    const session = rig.f.runtime.pending_opens.items[0].stage.opened_report.session;
+    const wire = rig.f.runtime.wires.get(session.peer_handle).?;
+    const held = &rig.f.runtime.held_wires;
+    try std.testing.expect(session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+
+    // The due report commits the open, which lists the wire.
+    rig.becomeDue();
+    try rig.step();
+    try std.testing.expectEqual(@as(usize, 0), rig.rows());
+    try std.testing.expect(held.contains(wire));
+
+    written.clearRetainingCapacity();
+    try rig.step();
+    try std.testing.expect(!session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+    try rig.partner.inbox.appendSlice(std.testing.allocator, written.items);
+    try rig.partner.feedInbox();
+}
+
+test "parked input stays off the list until the attend, and the next step moves what the replay left" {
+    const fetches = 60;
+    const rig = try Rig.createWith(std.testing.allocator, fetches, false, pressure_rig.waterline);
+    defer rig.destroy();
+    const held = &rig.runtime.held_wires;
+    try rig.park(fetches);
+    const wire = rigWire(rig);
+    _ = try rig.stepQuiet();
+    try std.testing.expect(wire.link.parked.items.len != 0);
+    try std.testing.expect(!held.contains(wire));
+
+    // The replay feeds the parked input until the waterline, and the core
+    // keeps the rest in its tail.
     try rig.runtime.attendSession(rig.session);
+    try std.testing.expect(rig.session.outboundPressured() and rig.session.inboundResumable());
+    try std.testing.expect(held.contains(wire));
+    const tail = rig.session.feed_tail.len;
+    _ = try rig.stepQuiet();
+    try std.testing.expect(rig.session.feed_tail.len < tail);
+
     for (0..max_rounds) |_| {
-        _ = try rig.step();
-        if (wire.link.parked.items.len == 0 and !rig.session.inboundResumable() and !wire.link.read_deferred) break;
+        if (!rig.session.inboundResumable()) break;
+        _ = try rig.stepQuiet();
     } else return error.NeverDrained;
+    try std.testing.expect(!held.contains(wire));
+    try rig.expectAnswersInOrder();
+}
+
+test "a read held behind a refused write stays off the list, and the closed edge moves every held request" {
+    const fetches = 60;
+    const rig = try Rig.create(std.testing.allocator, fetches);
+    defer rig.destroy();
+    const wire = try holdBehindRefusedWrite(rig);
     _ = try rig.stepQuiet();
     try std.testing.expect(!rig.runtime.held_wires.contains(wire));
-    try rig.expectAnswersInOrder();
+
+    // The window reopens with no writable record, and the partner's clean end
+    // arrives as readable and closed. After the edge no writable event is
+    // owed, so the read offers the window its queue and reads on.
+    rig.resident.write_open = true;
+    rig.resident.want_write = false;
+    rig.resident.read_result = 0;
+    rig.resident.signal_closed = true;
+    rig.resident.offer(rig.packets.items[rig.next - 1 ..]);
+    rig.next = fetches;
+    for (0..max_rounds) |_| {
+        _ = try rig.step();
+        if (rig.observed.close_events != 0) break;
+    } else return error.NeverClosed;
+    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+    try std.testing.expectEqual(fetches, rig.observed.close_inbound_answers);
 }
 
 test "a wire its own visit closes leaves the list" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
-    _ = try rig.fillToWaterline();
-    rig.offerNext();
-    _ = try rig.step();
-    const wire = rigWire(rig);
+    const wire = try holdBehindRefusedWrite(rig);
     // The writable event sends the refused write and leaves the deferred
     // read, so the sweep visits the wire and offers its queue to a window
     // that fails.
@@ -268,4 +372,8 @@ test "a visit that frees the next wire sends the walk past it" {
 
 test "a visit that frees its own wire and the next sends the walk past both" {
     try expectWalkPast(&.{ 1, 2 }, true, &.{ 0, 1, 3 }, 2);
+}
+
+test "a visit that frees a wire the walk already visited leaves the walk whole" {
+    try expectWalkPast(&.{0}, true, &.{ 0, 1, 2, 3 }, 3);
 }
