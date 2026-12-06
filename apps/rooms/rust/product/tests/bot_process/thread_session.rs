@@ -4,7 +4,7 @@
 //! when the bot stops. The object names the room thread word it answers in,
 //! and a resumed session reports its settings as a new one does.
 use super::feed::{hosted, hosting};
-use super::rig::{Rig, eventually};
+use super::rig::{Rig, eventually, logged_lines};
 use super::thread_acts::act;
 use super::thread_lines::{acp, link, opened};
 use serde_json::Value;
@@ -48,11 +48,7 @@ fn an_idle_close_leaves_the_session_standing_and_the_next_turn_reports_into_it()
 	assert!(!withdrawn(&rig, thread));
 	rig.direct(2, "c1", "reply:two");
 	rig.wait_for_cursor(2);
-	assert_eq!(
-		read(workdir.join("runs.log")).lines().count(),
-		2,
-		"no process started again"
-	);
+	assert_eq!(logged_lines(&workdir, "runs.log").len(), 2, "no process started again");
 	assert_eq!(threads(&rig), [thread], "the next process showed another object");
 	let state = hosted(&rig, thread);
 	assert_eq!(state["status"], "open");
@@ -143,11 +139,7 @@ fn a_setting_changed_on_a_parked_session_starts_its_process_and_applies() {
 		Some(hosted(&rig, thread)).filter(|state| state["settings"][0]["value"]["choice"]["current"] == "large")
 	});
 	assert_eq!(state["status"], "open");
-	assert_eq!(
-		read(workdir.join("runs.log")).lines().count(),
-		2,
-		"no process started again"
-	);
+	assert_eq!(logged_lines(&workdir, "runs.log").len(), 2, "no process started again");
 	assert_eq!(state["turns"].as_array().unwrap().len(), 1, "the change ran a turn");
 	assert_eq!(threads(&rig), [thread], "the process showed another object");
 	assert!(bot.stop().success(), "the bot exited with a failure");
@@ -167,10 +159,10 @@ fn a_setting_without_an_answer_is_never_sent_to_a_reopened_process() {
 	act(&rig, 2, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
 	let unknown = "The agent did not confirm whether the setting changed.";
 	eventually("the setting outcome or a duplicate send", || {
-		(rig.log().contains(unknown) || read(workdir.join("set.log")).lines().count() > 1).then_some(())
+		(rig.log().contains(unknown) || logged_lines(&workdir, "set.log").len() > 1).then_some(())
 	});
 	assert_eq!(read(workdir.join("set.log")), "model \"large\"\n");
-	assert_eq!(read(workdir.join("runs.log")).lines().count(), 1);
+	assert_eq!(logged_lines(&workdir, "runs.log").len(), 1);
 	assert!(rig.log().contains(unknown));
 	assert!(bot.stop().success());
 }
@@ -204,7 +196,7 @@ fn a_message_to_an_evicted_conversation_waits_for_its_process_to_close() {
 
 /// Whether `workdir`'s process log shows `count` starts.
 fn started(workdir: &std::path::Path, count: usize) -> Option<()> {
-	(read(workdir.join("runs.log")).lines().count() == count).then_some(())
+	(logged_lines(workdir, "runs.log").len() == count).then_some(())
 }
 
 /// A room thread whose idle process closed, with a session that reopens on
@@ -238,7 +230,7 @@ fn the_next_turn_waits_for_the_process_let_go(rig: &Rig, workdir: &std::path::Pa
 		!log.contains("something went wrong") && !log.contains("harness group record"),
 		"{log}"
 	);
-	assert_eq!(read(workdir.join("runs.log")).lines().count(), 3);
+	assert_eq!(logged_lines(workdir, "runs.log").len(), 3);
 	assert!(bot.stop().success(), "the bot exited with a failure");
 }
 

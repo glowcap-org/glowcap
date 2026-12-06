@@ -4,6 +4,7 @@
 use super::{Rig, eventually, texts};
 use serde_json::{Value, json};
 use std::io::Write;
+use std::path::Path;
 
 impl Rig {
 	/// Append one event row, as the session would deliver it.
@@ -31,11 +32,10 @@ impl Rig {
 	/// The rows the stand-in has written whole to its log `name`, and none
 	/// before it writes the first.
 	pub fn rows(&self, name: &str) -> Vec<Value> {
-		match std::fs::read_to_string(self.rooms.join(name)) {
-			Ok(text) => whole_rows(&text),
-			Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-			Err(error) => panic!("reading the stand-in's {name}: {error}"),
-		}
+		logged_lines(&self.rooms, name)
+			.iter()
+			.map(|line| serde_json::from_str(line).unwrap())
+			.collect()
 	}
 
 	/// Every line the bot has sent, in order.
@@ -153,21 +153,44 @@ impl Rig {
 
 	/// How many reads the `events-fault` failed.
 	pub fn failed_reads(&self) -> usize {
-		std::fs::read_to_string(self.rooms.join("failed-reads")).map_or(0, |text| text.lines().count())
+		logged_lines(&self.rooms, "failed-reads").len()
 	}
 }
 
-/// The rows of a log the bot appends to while a test reads it. The bot writes
-/// each row in one write, but the kernel copies a write that crosses a page
-/// into the file a page at a time, so a read can end inside a row. A last line
-/// with no newline is left for the next read.
-fn whole_rows(text: &str) -> Vec<Value> {
-	let whole = text.rsplit_once('\n').map_or("", |(whole, _)| whole);
-	whole.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+/// The lines of `name` in `dir` that a writer has finished, and none while
+/// the file does not exist. A process still appending to the file can be
+/// mid-line at any read, so a test reads a log it does not own only here.
+pub fn logged_lines(dir: &Path, name: &str) -> Vec<String> {
+	match std::fs::read(dir.join(name)) {
+		Ok(bytes) => whole_lines(&String::from_utf8_lossy(&bytes))
+			.into_iter()
+			.map(str::to_owned)
+			.collect(),
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+		Err(error) => panic!("reading the stand-in's {name}: {error}"),
+	}
+}
+
+/// The lines of `text` up to its last newline. The stand-in writes each line
+/// in one write, but the kernel copies a write that crosses a page into the
+/// file a page at a time, so a read can end inside a line. A last line with no
+/// newline is left for the next read.
+fn whole_lines(text: &str) -> Vec<&str> {
+	text.rsplit_once('\n')
+		.map_or(Vec::new(), |(whole, _)| whole.split('\n').collect())
 }
 
 #[test]
-fn a_row_the_bot_has_not_finished_is_left_for_the_next_read() {
-	let rows = whole_rows("{\"call\":\"send\"}\n{\"call\":\"ke");
-	assert_eq!(rows, [json!({"call": "send"})]);
+fn a_line_the_writer_has_not_finished_is_left_for_the_next_read() {
+	let cases: [(&str, &[&str]); 6] = [
+		("", &[]),
+		("one", &[]),
+		("one\n", &["one"]),
+		("one\ntwo\n", &["one", "two"]),
+		("one\ntw", &["one"]),
+		("\n", &[""]),
+	];
+	for (text, whole) in cases {
+		assert_eq!(whole_lines(text), whole, "{text:?}");
+	}
 }
