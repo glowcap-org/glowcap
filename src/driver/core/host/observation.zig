@@ -139,8 +139,7 @@ fn observeCapability(
 ) !CapabilityResolution {
     try self.claimOwner();
     try self.admitApplicationOperation();
-    // A chain past the bound reads as broken. A settle never makes one from
-    // its tail, so only a chain grown from its head end can get here.
+    // A chain past the bound reads as broken (`chainEnd` says how one grows).
     const current = (capability_promise.chainEnd(self, target) orelse return error.PromiseBroken).ref;
     const resolved_target = try self.capabilities.liveTarget(current);
     if (resolved_target == .deferred) {

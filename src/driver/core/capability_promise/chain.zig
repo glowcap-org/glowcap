@@ -22,6 +22,11 @@ pub const ChainEnd = struct { ref: capability.Ref, hops: usize };
 /// or a capability that no longer resolves. Null when the chain is longer
 /// than `max_resolution_chain`, the bound the engine holds a stored
 /// resolution chain to. This is the one walk over fulfilled rows.
+///
+/// A settle never makes a chain past the bound (`chainRefusal`), but a chain
+/// can still grow behind the walk's start: a row that settles to a pending
+/// row, which later settles onward, lengthens the chain from its head end. A
+/// walk from that head can then pass the bound.
 pub fn chainEnd(self: *const Host, ref: capability.Ref) ?ChainEnd {
     var current = ref;
     var hops: usize = 0;
@@ -54,8 +59,7 @@ pub fn chainRefusal(self: *const Host, id: capability.PromiseId, ref: capability
 /// state.
 pub fn resolvedRef(self: *Host, id: capability.PromiseId) !capability.Ref {
     const row = self.capability_promises.get(id) orelse return error.UnknownCapability;
-    // A chain past the bound reads as broken. A settle never makes one from
-    // its tail, so only a chain grown from its head end can get here.
+    // A chain past the bound reads as broken (`chainEnd` says how one grows).
     const end = chainEnd(self, try settledRef(row.state)) orelse return error.PromiseBroken;
     const target = try self.capabilities.liveTarget(end.ref);
     if (target != .deferred) return end.ref;

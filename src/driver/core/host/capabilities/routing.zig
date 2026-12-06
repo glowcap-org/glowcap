@@ -32,8 +32,7 @@ pub const ApplicationTarget = struct { ref: capability.Ref, session: ?*HostSessi
 /// connection, never `UnknownCapability`.
 pub fn applicationTarget(self: *Host, ref: capability.Ref) !ApplicationTarget {
     try self.claimOwner();
-    // A chain past the bound reads as broken. A settle never makes one from
-    // its tail, so only a chain grown from its head end can get here.
+    // A chain past the bound reads as broken (`chainEnd` says how one grows).
     const current = (capability_promise.chainEnd(self, ref) orelse return error.PromiseBroken).ref;
     return switch (try self.capabilities.liveTarget(current)) {
         .local => .{ .ref = current, .session = null },
