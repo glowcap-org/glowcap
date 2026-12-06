@@ -5,7 +5,8 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const Ctx = @import("../ctx.zig").Ctx;
+const ctx_mod = @import("../ctx.zig");
+const Ctx = ctx_mod.Ctx;
 const argv = @import("../argv.zig");
 const exit_codes = @import("../exit_codes.zig");
 const signals = @import("../operability/signals.zig");
@@ -23,23 +24,36 @@ const model = glowcap.ocapn.model;
 const FailureChain = glowcap.foundation.FailureChain;
 
 pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
-    const bind = parsed.flagString("bind") orelse "127.0.0.1:0";
+    // The accept loop reads the stop latch, so the descriptor is not kept.
+    _ = ctx.installStop() catch |err| return ctx_mod.stopExit(err);
     const publish_name = parsed.flagString("publish");
     const once = parsed.flagBool("once");
-    const accept_id = try ctx.identity();
-
-    var relay: ?relay_runtime.Provider = null;
-    const target = listen_target.select(
+    if (publish_name) |name| {
+        if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
+    }
+    var choice = listen_target.choose(
         ctx,
-        bind,
+        parsed.flagString("bind"),
         parsed.flagString("rendezvous"),
         parsed.flagString("rendezvous-relay"),
-        &relay,
     ) catch |err| switch (err) {
+        error.Usage => return exit_codes.usage,
+        error.OutOfMemory => return err,
+    };
+    defer choice.deinit(ctx.gpa);
+
+    // Built before the identity, so a trust file the TLS runtime refuses
+    // makes no state.
+    var relay: ?relay_runtime.Provider = null;
+    const target = listen_target.build(ctx, &choice, &relay) catch |err| switch (err) {
         error.Usage => return exit_codes.usage,
         error.OutOfMemory => return err,
         else => return exit_codes.dial,
     };
+    // The TLS runtime holds its own copy of the trust, so the read bytes go
+    // now rather than at the end of a listen that may run for days.
+    choice.deinit(ctx.gpa);
+    const accept_key = ctx.identity() catch |err| return finishListen(ctx, null, &relay, ctx_mod.identityExit(err));
 
     var server = driver.listen(
         ctx.gpa,
@@ -47,7 +61,7 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
         target.transports,
         target.transport,
         .{ .designator = target.designator },
-        accept_id,
+        .{ .keyed = accept_key.* },
         session_opts.sessionOptsReporting(ctx),
     ) catch |err| {
         ctx.logErr("listen: {s}", .{@errorName(err)});
@@ -76,10 +90,6 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
         try ctx.writeResult(line);
     }
 
-    // Poll the listen seat so SIGINT/SIGTERM can exit without closing the
-    // listen FD from another thread (Zig Threaded Io panics on that BADF).
-    signals.install();
-
     // `--publish` / `--once` accept one partner then exit; until then this
     // process is idle on accept. Say so on stderr so a quiet
     // wait is not mistaken for a hang (stdout already carried the locator).
@@ -96,6 +106,9 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     return finishListen(ctx, server, &relay, loop_code);
 }
 
+/// Accept until a stop, or after one partner for `--once` and `--publish`.
+/// Polling the latch lets a stop end the loop without closing the listen FD
+/// from another thread (Zig Threaded Io panics on that BADF).
 fn acceptLoop(ctx: *Ctx, server: *driver.Server, publish_name: ?[]const u8, once: bool) !u8 {
     while (!signals.stopRequested()) {
         const ready = server.waitAcceptable(signals.poll_ms) catch |err| {
@@ -116,13 +129,7 @@ fn acceptLoop(ctx: *Ctx, server: *driver.Server, publish_name: ?[]const u8, once
         };
         defer session.deinit();
         if (publish_name) |name| {
-            builtins.publishBuiltin(session, name) catch |err| switch (err) {
-                error.UnknownBuiltin => {
-                    ctx.logErr("unknown --publish {s} (want greeter or echo)", .{name});
-                    return exit_codes.usage;
-                },
-                else => return err,
-            };
+            try builtins.publishBuiltin(session, name);
             ctx.logInfo("published {s}", .{name});
         }
         const failure = try serveUntilStop(session);

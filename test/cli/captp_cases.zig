@@ -6,6 +6,7 @@ const std = @import("std");
 const Runtime = @import("runtime_fixture.zig").Runtime;
 const cli = @import("cli");
 const glowcap = @import("glowcap");
+const wait = @import("support_wait");
 
 const Ctx = cli.ctx.Ctx;
 const listen_fixture = @import("listen_fixture.zig");
@@ -244,11 +245,15 @@ fn drainCaptpQueue(
     progress: *cli.repl_teach.Progress,
     complete_state: *cli.repl_complete.State,
 ) !void {
-    var spins: usize = 0;
-    while (queue.busy() and spins < 1_000) : (spins += 1) {
+    // A tick polls without blocking, so a count of ticks is no deadline: a
+    // loaded host can spend it before the partner's reply is scheduled.
+    const deadline = wait.deadlineAfter(ctx.io, wait.default_deadline_ms);
+    while (queue.busy()) {
         _ = try queue.tick(ctx, store, progress, complete_state);
+        if (!queue.busy()) break;
+        if (wait.expired(ctx.io, deadline)) return error.WaitTimedOut;
+        try std.Io.sleep(ctx.io, std.Io.Duration.fromMilliseconds(1), .real);
     }
-    try std.testing.expect(!queue.busy());
 }
 
 fn expectConnectionDeath(store: *const cli.repl_blocks.Store) !void {
