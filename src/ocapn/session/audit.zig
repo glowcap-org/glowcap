@@ -47,9 +47,20 @@ pub const Violation = error{
     /// The registry lists a different number of projections than the export
     /// table carries.
     ProjectionsMiscounted,
-    /// `local_promise.Registry.deferred` differs from the projections that owe
-    /// their settlement carrier.
+    /// A projection's `registry_index` names another position in
+    /// `local_promise.Registry.projections` than its own.
+    ProjectionIndexMismatch,
+    /// `local_promise.Registry.deferred` has room for fewer positions than the
+    /// registry has projections, so a deferral could allocate.
+    DeferredCapacityShort,
+    /// The length of `local_promise.Registry.deferred` differs from the
+    /// projections that owe their settlement carrier.
     DeferredSettlementsMiscounted,
+    /// A position in `local_promise.Registry.deferred` is not a projection
+    /// carrying `settlement_deferred`.
+    DeferredPositionNotFlagged,
+    /// A position appears twice in `local_promise.Registry.deferred`.
+    DeferredPositionRepeated,
     /// More reachable answer payloads watch a Host promise than
     /// `InboundAnswerTable.host_promises` counts.
     HostPromisesUndercounted,
@@ -114,13 +125,24 @@ fn auditLocalPromises(self: *const Session) Violation!void {
         return;
     };
     if (registry.projections.items.len != exported) return error.ProjectionsMiscounted;
-    var deferred: u32 = 0;
-    for (registry.projections.items) |position| {
+    if (registry.deferred.capacity < registry.projections.items.len) return error.DeferredCapacityShort;
+    var deferred: usize = 0;
+    for (registry.projections.items, 0..) |position, index| {
         const purpose = self.exports.purpose(position) orelse return error.ProjectionWithoutExport;
         if (purpose != .local_promise_answer) return error.ProjectionWithoutExport;
+        if (purpose.local_promise_answer.registry_index != index) return error.ProjectionIndexMismatch;
         if (purpose.local_promise_answer.settlement_deferred) deferred += 1;
     }
-    if (deferred != registry.deferred) return error.DeferredSettlementsMiscounted;
+    if (deferred != registry.deferred.items.len) return error.DeferredSettlementsMiscounted;
+    for (registry.deferred.items, 0..) |position, index| {
+        const purpose = self.exports.purpose(position) orelse return error.DeferredPositionNotFlagged;
+        if (purpose != .local_promise_answer or !purpose.local_promise_answer.settlement_deferred) {
+            return error.DeferredPositionNotFlagged;
+        }
+        for (registry.deferred.items[0..index]) |earlier| {
+            if (earlier == position) return error.DeferredPositionRepeated;
+        }
+    }
 }
 
 /// What the payloads the session can reach hold against its counters. A

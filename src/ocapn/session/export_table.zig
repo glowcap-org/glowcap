@@ -126,6 +126,19 @@ pub const ExportTable = struct {
         return position.int() >= self.base and position.int() - self.base < self.span;
     }
 
+    /// The slab index of a position this session mints or admits: the 32-bit
+    /// name a row keeps for another export row.
+    pub fn slabIndex(self: *const ExportTable, position: Id) u32 {
+        std.debug.assert(self.inRange(position));
+        // `span` is a u32, so an in-range offset fits.
+        return @intCast(position.int() - self.base);
+    }
+
+    /// The position at slab index `index`, the inverse of `slabIndex`.
+    pub fn positionAt(self: *const ExportTable, index: u32) Id {
+        return .from(self.base + index);
+    }
+
     /// One past the last position this session may mint or admit.
     pub fn end(self: *const ExportTable) u64 {
         return self.base +| self.span;
@@ -133,12 +146,12 @@ pub const ExportTable = struct {
 
     /// The position the next `allocate` hands out.
     pub fn nextPosition(self: *const ExportTable) Id {
-        return .from(self.base + self.rows.nextIndex());
+        return self.positionAt(self.rows.nextIndex());
     }
 
     fn indexOf(self: *const ExportTable, position: Id) ?u32 {
         if (!self.inRange(position)) return null;
-        return std.math.cast(u32, position.int() - self.base);
+        return self.slabIndex(position);
     }
 
     pub fn iterator(self: *const ExportTable) Iterator {
@@ -270,7 +283,7 @@ pub const ExportTable = struct {
             const row = self.rows.getPtr(index).?;
             const actor = &row.purpose.projected_actor;
             self.unqueueActor(index, row);
-            if (row.count == 1 and actor.local_owners == 0) return .from(self.base + index);
+            if (row.count == 1 and actor.local_owners == 0) return self.positionAt(index);
         }
         return null;
     }
@@ -343,8 +356,7 @@ pub const ExportTable = struct {
     /// below it free, as `registerCell` does.
     pub fn ensureRegisterCapacity(self: *ExportTable, allocator: std.mem.Allocator, position: Id) std.mem.Allocator.Error!void {
         if (position.int() == bootstrap_position) return;
-        std.debug.assert(self.inRange(position));
-        try self.rows.ensureIndex(allocator, @intCast(position.int() - self.base));
+        try self.rows.ensureIndex(allocator, self.slabIndex(position));
     }
 
     /// `registerCell` after `ensureRegisterCapacity` covered `position`.
@@ -356,9 +368,7 @@ pub const ExportTable = struct {
             self.bootstrap = true;
             return;
         }
-        std.debug.assert(self.inRange(position));
-        // `span` is a u32, so an in-range offset fits.
-        const index: u32 = @intCast(position.int() - self.base);
+        const index = self.slabIndex(position);
         if (self.rows.contains(index)) return;
         std.debug.assert(self.rows.installable(index));
         self.rows.installAtAssumeCapacity(index, .{ .count = 1, .binding = slot_ops.bindingOf(cell) });
@@ -369,7 +379,7 @@ pub const ExportTable = struct {
     pub fn allocate(self: *ExportTable, allocator: std.mem.Allocator, kind: model.RefKind, mentions: u64) AllocateError!Id {
         const index = self.rows.nextIndex();
         if (index >= self.span) return error.ExportRangeExhausted;
-        const position: Id = .from(self.base + index);
+        const position = self.positionAt(index);
         const binding: slot_ops.Binding = switch (kind) {
             .object => .value,
             .promise => .unresolved,

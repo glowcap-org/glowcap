@@ -114,11 +114,11 @@ fn findUnfinished(owner: *const session.Session) ?Finding {
         }
     }
     const registry = owner.local_promises orelse return null;
-    if (registry.deferred == 0) return null;
+    if (registry.deferred.items.len == 0) return null;
     return .{
         .kind = error.SettlementOwedAtRest,
         .position = 0,
-        .holder_count = registry.deferred,
+        .holder_count = registry.deferred.items.len,
         .granter_count = 0,
         .holder_is_p1 = undefined,
     };

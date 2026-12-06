@@ -18,6 +18,7 @@ const model = @import("model");
 const session = @import("mod.zig");
 const answers = @import("answers/store.zig");
 const local_promise = @import("local_promise.zig");
+const position_slab = @import("position_slab.zig");
 const LocalPromiseAnswer = @import("promises/records.zig").LocalPromiseAnswer;
 
 /// Collections a session performs between traces at the least, so a small
@@ -40,8 +41,9 @@ fn traceInterval(owner: *const session.Session, registry: *const local_promise.R
 
 const Trace = struct {
     owner: *session.Session,
-    /// The mark list's head. `.from(0)` is the empty list, as on `gc_next`.
-    head: model.ExportPosition = .from(0),
+    /// The mark list's head, a slab index. `position_slab.none` is the empty
+    /// list, as on `gc_next`.
+    head: u32 = position_slab.none,
 
     fn markExport(self: *Trace, position: model.ExportPosition) void {
         const purpose = self.owner.exports.purposePtr(position) orelse return;
@@ -50,7 +52,7 @@ const Trace = struct {
         if (projection.gc_mark) return;
         projection.gc_mark = true;
         projection.gc_next = self.head;
-        self.head = position;
+        self.head = self.owner.exports.slabIndex(position);
     }
 
     fn markTarget(self: *Trace, target: answers.AnswerTarget) void {
@@ -92,12 +94,12 @@ const Trace = struct {
     }
 
     fn drain(self: *Trace) void {
-        while (self.head.int() != 0) {
-            const position = self.head;
+        while (self.head != position_slab.none) {
+            const position = self.owner.exports.positionAt(self.head);
             const purpose = self.owner.exports.purposePtr(position) orelse unreachable;
             const projection = &purpose.local_promise_answer;
             self.head = projection.gc_next;
-            projection.gc_next = .from(0);
+            projection.gc_next = position_slab.none;
             const row = self.owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
             if (row.payload) |value| self.payload(value);
         }
@@ -163,7 +165,7 @@ fn trace(owner: *session.Session, registry: *local_promise.Registry) void {
     for (registry.projections.items) |position| {
         const projection = projectionAt(owner, position);
         projection.gc_mark = false;
-        projection.gc_next = .from(0);
+        projection.gc_next = position_slab.none;
         if (!selfRooted(owner, position, projection)) candidate = true;
     }
     if (!candidate) return;
@@ -190,6 +192,7 @@ fn trace(owner: *session.Session, registry: *local_promise.Registry) void {
         const projection = projectionAt(owner, position).*;
         if (projection.gc_mark) {
             registry.projections.items[kept] = position;
+            projectionAt(owner, position).registry_index = @intCast(kept);
             kept += 1;
             continue;
         }
