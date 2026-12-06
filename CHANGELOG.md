@@ -60,6 +60,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- A Rooms bot starts its agent on a message sooner. Its line in the conversation posts while the bot lists the work for its operator, and an agent that waits from earlier work gets the message before the bot shows the work in the agent's thread.
 - The Rust binding's `ErrorKind` has a `WouldBlock` variant for `GLOWCAP_ERR_WOULD_BLOCK`. Match `ErrorKind::WouldBlock` where code matched `ErrorKind::Other(WOULD_BLOCK)`, because that code no longer reaches `Other`.
 - A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
 - A turn in a Rooms bot session carries the link its line shared, so a page that reloads a hosted workspace still answers and stops a pending turn when the room no longer replays that line. A page or session of an earlier release refuses a turn that carries the link. Upgrade the Rooms directory, session, bots, and page together.
@@ -109,7 +110,9 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
+- A link preview whose request the Rooms server never answers now fails and offers **Retry** instead of loading for good.
 - Taking down a Rooms listener declared with `--listen` no longer rewrites `operations.json` or forgets a listener kept there for the same transport.
 - Rooms tells you a name isn't allowed when you pick an empty name, "room", a name that addresses everyone, or one with control or text-direction characters. Before, every refused name read "That name is too long." A refused name that is not too long now carries the failure code `nick-not-allowed`.
 - A Rooms member who reconnects and joins through an invitation they made takes their seat again. Before, the join was refused as "no longer open" after their earlier seat had already left the room.
@@ -175,6 +178,7 @@ Releases before 0.1.7 are in the
 - A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
 - A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
 - A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.
+- In the TypeScript runtime, `session.serve()` now fails with the transport's close failure when the peer ended the session and closing the transport then failed. Before, it resolved as if the close had worked, and nothing reported the failure unless the application also called `session.close()`.
 - On a phone, focusing the Rooms composer and then switching conversations no longer sends the new conversation to its end over the place you had left it.
 - A Rooms direct conversation whose session cannot be read now says so in the operations page's diagnostics and waits longer between tries, up to a minute, instead of retrying every five seconds without a word.
 - Joining a room or a directory whose saved state Rooms cannot read now shows that failure and reads again when you retry. It used to carry on as if nothing had changed.
@@ -184,7 +188,7 @@ Releases before 0.1.7 are in the
 - When a Rooms card's work changes how it stands, a screen reader hears the work's name with the new words, instead of a bare "Done" or "Failed with exit code 1".
 - While you type into a Rooms terminal that has trimmed its oldest output, a screen reader hears only what changed, instead of the whole screen again.
 - Choosing a Rooms bot session's setting with the keyboard leaves focus on that setting while the change is pending, instead of dropping it to the page.
-- Answering a Rooms bot's question with a choice marks that choice busy and keeps every choice held until the bot settles the question, so a second press cannot send another answer. When the question settles, focus stays in the record, and a refused answer returns focus to the choice. A screen reader hears the question as the name of its choices, where it heard only "Choices".
+- Answering a Rooms bot's question with a choice marks that choice busy and keeps every choice held until the bot settles the question, so a second press cannot send another answer. When the question settles, focus stays in the record. A screen reader hears the question as the name of its choices, where it heard only "Choices".
 - An opened Rooms bot session or record that loses its host says so to a screen reader. Its cards in the conversation stay quiet, so a host going away is not told once per card.
 - Dim text in a Rooms terminal keeps at least 4.5:1 contrast in its default color on both light and dark themes, where it fell to 3.5:1 or less on the light theme.
 - The setting pills in a Rooms bot session's head take a press across the page's full target height, where they took one only on their 20-pixel drawing.
@@ -197,6 +201,9 @@ Releases before 0.1.7 are in the
 - A Rooms notice no longer starts over when a dialog opens or closes while it is up: it keeps its remaining time.
 - Pressing **Join** or **Retry joining** in a Rooms composer keeps the button in place, showing **Joining…**, until the room is joined. Typing then continues in the message field, where the button used to vanish and drop keyboard focus to the page.
 - Closing a Host that is driven by steps with two or more sessions open no longer reads memory it has freed.
+- Pressing a Rooms button from the keyboard, or Enter in a field, checkbox, or radio that sends its form, keeps focus there while the work runs, where focus used to drop to the page.
+- An address typed into the Rooms bot link field while a link was being added is no longer cleared. Sharing a room's archive keeps the member's name in its field until the share is done, so the confirmation names the member the field shows.
+- The **Here** or **Away** menu on a Rooms room card shows a change still on its way, as the top bar's menu does, where it looked settled before.
 
 ## [0.1.9] - 2026-11-27
 

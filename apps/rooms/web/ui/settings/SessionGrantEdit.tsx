@@ -271,6 +271,7 @@ export function SessionGrantEditModal({ control, open, onClose }: {
 						<PermissionFields
 							value={permissions}
 							ceiling={powers.editCeiling?.permissions ?? []}
+							busy={running === "policy"}
 							disabled={locked || powers.editCeiling == null}
 							onChange={setPermissions}
 						/>

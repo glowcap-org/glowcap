@@ -293,7 +293,7 @@ function AttachModal(
 							id={wiring.id}
 							{...addressField}
 							value={link}
-							disabled={busy}
+							busy={busy}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							onChange={(event) => {
@@ -310,7 +310,7 @@ function AttachModal(
 						type="submit"
 						size="large"
 						busy={busy}
-						disabled={busy || link.trim() === ""}
+						disabled={link.trim() === ""}
 					>
 						{sessionAttachCommit}
 					</Button>

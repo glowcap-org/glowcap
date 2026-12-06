@@ -21,6 +21,7 @@ import { type CloseOptions, encodeCloseOptions, lifecycleClosed, monotonicNowMs 
 import { Session } from "../session.ts";
 import { traceDetachHost, traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
+import { settled } from "../settled.ts";
 import { releaseHostState, retireHostFinalizerState, unregisterHostFinalizer } from "./finalizer.ts";
 import { HostState } from "./state.ts";
 
@@ -180,7 +181,7 @@ export abstract class HostLifecycle extends HostState {
 			this.signalCloseActivity();
 			const begin = () => this._doClose();
 			this._releasePromise = insideTurn() ? Promise.resolve().then(begin) : begin();
-			void this._releasePromise.catch(() => {});
+			void settled(this._releasePromise);
 		} else if (this._raw !== NULL) {
 			// A repeated close escalates the pending-work policy while the close
 			// driver may already be parked; wake it so it re-reads progress.

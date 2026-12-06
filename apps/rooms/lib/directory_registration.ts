@@ -120,6 +120,7 @@ export class DirectoryRegistration {
 			() => {
 				this.#registering = false;
 				if (this.#nameCapability === nameCapability && prior != null) {
+					// tolerant: a prior registration that failed holds nothing to release, and its own caller read that failure.
 					void prior.then(this.#releaseLocal, () => {});
 				}
 			},

@@ -1,4 +1,4 @@
-use super::{Directory, StorageError};
+use super::{Directory, StorageError, sync};
 use rooms_application::documents::WriteFailure;
 use std::{
 	cell::Cell,
@@ -40,7 +40,7 @@ pub fn replace<'a>(
 	name: &str,
 	chunks: impl IntoIterator<Item = &'a [u8]>,
 ) -> Result<(), WriteFailure<StorageError>> {
-	replace_with_sync(directory, name, chunks, || directory.directory.sync_all())
+	replace_with_sync(directory, name, chunks, || sync(&directory.directory))
 }
 
 /// Replace a file in a directory this process does not hold a lease on, such
@@ -52,7 +52,7 @@ pub fn replace_at<'a>(
 	chunks: impl IntoIterator<Item = &'a [u8]>,
 ) -> Result<(), WriteFailure<StorageError>> {
 	let handle = File::open(directory).map_err(|e| WriteFailure::Unchanged(e.into()))?;
-	replace_in(directory, name, chunks, None, || handle.sync_all())
+	replace_in(directory, name, chunks, None, || sync(&handle))
 }
 
 pub fn replace_with_sync<'a>(
@@ -91,7 +91,7 @@ fn replace_in<'a>(
 		for bytes in chunks {
 			file.write_all(bytes)?;
 		}
-		file.sync_all()?;
+		sync(&file)?;
 		if held.is_some() {
 			file.lock()?;
 		}
@@ -133,6 +133,6 @@ pub fn append(directory: &Directory, name: &str, bytes: &[u8]) -> Result<(), Wri
 		.open(directory.path.join(name))
 		.map_err(|e| WriteFailure::Unchanged(e.into()))?;
 	file.write_all(bytes)
-		.and_then(|_| file.sync_all())
+		.and_then(|_| sync(&file))
 		.map_err(|e| WriteFailure::Indeterminate(e.into()))
 }

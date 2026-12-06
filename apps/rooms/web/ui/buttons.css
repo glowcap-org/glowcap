@@ -90,8 +90,8 @@
 .button[data-variant="danger"]:focus-visible {
 	outline-color: var(--danger);
 }
-.button[data-variant="primary"]:hover:not(:disabled),
-.button[data-variant="danger"]:hover:not(:disabled) {
+.button[data-variant="primary"]:hover:not(:disabled, [aria-disabled="true"]),
+.button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"]) {
 	filter: brightness(1.05);
 }
 .button[data-variant="quiet"] {
@@ -99,7 +99,7 @@
 	color: var(--ink-soft);
 	background: transparent;
 }
-.button[data-variant="quiet"]:hover:not(:disabled) {
+.button[data-variant="quiet"]:hover:not(:disabled, [aria-disabled="true"]) {
 	border-color: color-mix(in srgb, var(--teal) 48%, var(--rule));
 	color: var(--teal-ink);
 	background: color-mix(in srgb, var(--teal) 7%, transparent);
@@ -195,7 +195,7 @@
 		var(--motion-state) ease;
 }
 @media (hover: hover) {
-	.button[data-variant="link"]:hover:not(:disabled) {
+	.button[data-variant="link"]:hover:not(:disabled, [aria-disabled="true"]) {
 		color: color-mix(in srgb, var(--teal-ink) 70%, var(--ink));
 	}
 	/* A ground as well as ink, and only for the caption, because that one is not
@@ -208,7 +208,7 @@
 	   directory the room is on, or to the card where another one is named. Two
 	   grounds nested is normally a muddle. Two grounds saying two different things
 	   is the row telling a reader it has two targets in it. */
-	.button[data-variant="caption"]:hover:not(:disabled) {
+	.button[data-variant="caption"]:hover:not(:disabled, [aria-disabled="true"]) {
 		border-color: color-mix(in srgb, var(--dir-mark, var(--teal)) 40%, var(--rule));
 		background: color-mix(in srgb, var(--dir-mark, var(--teal)) 14%, var(--caption-plate));
 	}
@@ -218,13 +218,13 @@
    the wash: this text is small, and a tint under it at rest strength left the
    directory colours sitting on 4.5 to 1 exactly, which is a line to stand clear
    of rather than to land on. */
-.button[data-variant="caption"]:hover:not(:disabled) .rwhere-said,
-.button[data-variant="caption"]:active:not(:disabled) .rwhere-said {
+.button[data-variant="caption"]:hover:not(:disabled, [aria-disabled="true"]) .rwhere-said,
+.button[data-variant="caption"]:active:not(:disabled, [aria-disabled="true"]) .rwhere-said {
 	opacity: 1;
 }
 /* Answered on a press as well, because a finger never hovers. Same colour, so
    the two pointers learn one thing rather than each their own. */
-.button[data-variant="caption"]:active:not(:disabled) {
+.button[data-variant="caption"]:active:not(:disabled, [aria-disabled="true"]) {
 	border-color: color-mix(in srgb, var(--dir-mark, var(--teal)) 40%, var(--rule));
 	background: color-mix(in srgb, var(--dir-mark, var(--teal)) 14%, var(--caption-plate));
 }
@@ -267,7 +267,7 @@
 		margin-block: -7px;
 	}
 }
-.button:active:not(:disabled) {
+.button:active:not(:disabled, [aria-disabled="true"]) {
 	transform: translateY(1px);
 }
 /* Refused and in flight read differently. A refused button is barred and

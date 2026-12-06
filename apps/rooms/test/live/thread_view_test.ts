@@ -36,7 +36,7 @@ import { setBody, Setting } from "../../web/ui/live/thread/Settings.tsx";
 import { ActionRun } from "../../web/ui/async_action.ts";
 import { askedTurn } from "../../web/ui/live/act.ts";
 import { askedAs } from "../../web/ui/live/transcript/Asked.tsx";
-import { offered, standingRow, SuggestRow, takesRow } from "../../web/ui/Suggest.tsx";
+import { offered, standingRow, SuggestRow, takesRow, useSuggest } from "../../web/ui/Suggest.tsx";
 import { contextPercent } from "../../web/ui/live/thread/context.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, standing, wholeSample, withHead } from "../../web/ui/live/sample.ts";
@@ -429,6 +429,39 @@ Deno.test("a command list stands on its first row, and Enter or Tab takes it, as
 	assert(takesRow("Tab", false, true), "Tab takes a command");
 	assert(!takesRow("Tab", true, true), "Shift+Tab leaves the field");
 	assert(!takesRow("Tab", false, false), "Tab leaves a name field");
+});
+
+/** A field finishing "al" from two names, driven within one static render:
+ * each press is a render-phase update, so the hook draws again after it. The
+ * reader focuses the field, walks to the first row, and presses Enter. */
+function suggestPresses(held: boolean): { taken: string[]; markup: string } {
+	const taken: string[] = [];
+	const presses = ["focus", "ArrowDown", "Enter"];
+	const key = (name: string) => ({ key: name, shiftKey: false, preventDefault: noop, stopPropagation: noop });
+	function Field() {
+		const suggest = useSuggest({
+			id: "peer",
+			label: "Share with",
+			offers: ["alice", "albert"],
+			value: "al",
+			sigil: "@",
+			held,
+			onTake: (name) => taken.push(name),
+		});
+		const press = presses.shift();
+		if (press === "focus") suggest.caret.onFocus();
+		else if (press != null) suggest.keyDown(key(press));
+		return createElement("div", null, suggest.list);
+	}
+	return { taken, markup: renderToStaticMarkup(createElement(Field)) };
+}
+
+Deno.test("a field its form holds offers no names and takes none", () => {
+	const open = suggestPresses(false);
+	assertEquals(open.taken, ["albert"], "an open field takes the row walked to");
+	const held = suggestPresses(true);
+	assertEquals(held.taken, [], "a held field takes nothing");
+	assert(!held.markup.includes('role="listbox"'), "a held field shows no list");
 });
 
 Deno.test("a room turn keeps its asker's seat even after its original entry is gone", () => {

@@ -304,7 +304,8 @@ function TopbarPane(
 					follows={follows}
 					about={roomCalled(conv.id, conv.held)}
 					onSay={(said) => session.setRoomStanding(conv.key, said)}
-					disabled={!canInteract || (conv.type === "room" && conv.standingPending)}
+					pending={conv.type === "room" && conv.standingPending}
+					disabled={!canInteract}
 				/>
 			)}
 			{

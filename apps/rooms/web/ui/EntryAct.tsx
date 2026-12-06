@@ -9,11 +9,14 @@ import type { MouseEvent, ReactNode } from "react";
 import { Button, type ButtonVariant } from "./Button.tsx";
 
 export function EntryAct(
-	{ name, id, act, variant = "quiet", onClick }: {
+	{ name, id, act, variant = "quiet", busy = false, disabled = false, onClick }: {
 		name: string;
 		id: string;
 		act: string;
 		variant?: ButtonVariant;
+		/** The act's work is in flight, as `Button` takes it. */
+		busy?: boolean;
+		disabled?: boolean;
 		onClick(event: MouseEvent<HTMLButtonElement>): void;
 	},
 ) {
@@ -22,7 +25,7 @@ export function EntryAct(
 			<div className="entry-head" data-one-line>
 				<span className="entry-name">{name}</span>
 				<div className="actions">
-					<Button id={id} type="button" variant={variant} onClick={onClick}>
+					<Button id={id} type="button" variant={variant} busy={busy} disabled={disabled} onClick={onClick}>
 						{act}
 					</Button>
 				</div>

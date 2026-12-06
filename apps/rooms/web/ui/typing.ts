@@ -6,22 +6,11 @@
 // connection) so nothing here trusts the far side to end what it started, and
 // every flag carries its own expiry.
 
+import { type AfterClock, realTimers } from "./after_clock.ts";
 import * as store from "./store.ts";
 import { type Conv, conversationCarries, silencedFrom } from "./conversation.ts";
 import { TYPING_CLEAR_MS, TYPING_IDLE_MS, TYPING_RENEW_MS } from "./limits.ts";
 import type { RoomsPageContext } from "./page.ts";
-
-/** The clock a typing signal waits on. `after` answers the way to call it off. */
-interface TypingClock {
-	after(ms: number, run: () => void): () => void;
-}
-
-const timers: TypingClock = {
-	after(ms, run) {
-		const timer = setTimeout(run, ms);
-		return () => clearTimeout(timer);
-	},
-};
 
 /** One composer's typing level, as one conversation hears it.
  *
@@ -34,12 +23,12 @@ const timers: TypingClock = {
  * keystrokes fall. */
 class TypingSignal {
 	readonly #send: (on: boolean) => void;
-	readonly #clock: TypingClock;
+	readonly #clock: AfterClock;
 	#on = false;
 	#idle: (() => void) | null = null;
 	#renewal: (() => void) | null = null;
 
-	constructor(send: (on: boolean) => void, clock: TypingClock) {
+	constructor(send: (on: boolean) => void, clock: AfterClock) {
 		this.#send = send;
 		this.#clock = clock;
 	}
@@ -82,11 +71,11 @@ export function composerSpeaks(
  * screen when it is sent. */
 export class ComposerTyping {
 	readonly #send: (conversation: string, on: boolean) => void;
-	readonly #clock: TypingClock;
+	readonly #clock: AfterClock;
 	#conversation: string | null = null;
 	#signal: TypingSignal | null = null;
 
-	constructor(send: (conversation: string, on: boolean) => void, clock: TypingClock = timers) {
+	constructor(send: (conversation: string, on: boolean) => void, clock: AfterClock = realTimers) {
 		this.#send = send;
 		this.#clock = clock;
 	}

@@ -26,6 +26,7 @@ import { L } from "../internal/layout.ts";
 import { ab } from "../internal/seam.ts";
 import { traceDrainHost } from "../trace.ts";
 import { enterDeliver, exitDeliver, insideTurn } from "../trampoline.ts";
+import { settled } from "../settled.ts";
 import { duplicateReadinessDescriptor, joinParker } from "./parker.ts";
 
 import { DriverLoopLifecycle } from "./lifecycle.ts";
@@ -130,9 +131,9 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 			if (this._scheduledStep === scheduled) this._scheduledStep = null;
 		});
 		this._scheduledStep = scheduled;
-		// Most scheduling sites are background wakes. The explicit barrier below
-		// observes the same promise when a caller owns the outcome.
-		void scheduled.catch(() => {});
+		// Most scheduling sites are background wakes. `settleStep` below joins
+		// the same promise when a caller owns the outcome.
+		void settled(scheduled);
 	}
 
 	/** Join the deferred step, event dispatch, and trace drain scheduled by a
