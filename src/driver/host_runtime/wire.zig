@@ -156,6 +156,11 @@ pub const Wire = struct {
 /// listing first, and the walk's order is no contract any caller relies on.
 pub const HeldWires = struct {
     first: ?*Wire = null,
+    /// The walk's position: the wire it visits next, and the wire whose visit
+    /// is running until `remove` unlinks it. `remove` keeps both true.
+    walk_next: ?*Wire = null,
+    visiting: ?*Wire = null,
+    walking: bool = false,
 
     pub fn contains(self: *const HeldWires, wire: *const Wire) bool {
         return wire.held_prev != null or self.first == wire;
@@ -169,9 +174,12 @@ pub const HeldWires = struct {
         self.first = wire;
     }
 
-    /// Unlink `wire`. An unlisted wire is left as it is.
+    /// Unlink `wire`. An unlisted wire is left as it is. A walk in progress
+    /// moves past it.
     pub fn remove(self: *HeldWires, wire: *Wire) void {
         if (!self.contains(wire)) return;
+        if (self.walk_next == wire) self.walk_next = wire.held_next;
+        if (self.visiting == wire) self.visiting = null;
         if (wire.held_prev) |previous|
             previous.held_next = wire.held_next
         else
@@ -183,19 +191,29 @@ pub const HeldWires = struct {
 
     /// Visit each listed wire once, front to back, and answer whether any
     /// visit acted. `sweep.visit(wire)` answers whether it acted, and
-    /// `sweep.keeps(wire)` whether the wire stays listed after its visit.
-    /// The cursor reads a wire's next link only once its visit returns, so a
-    /// visit may unlink or free any other wire through `remove`. A wire a
-    /// visit lists enters at the front, where the next walk finds it. A
-    /// visit must leave its own wire allocated. A visit's error ends the
-    /// walk and leaves the wires from that one on listed.
+    /// `sweep.keeps(wire)` whether a wire still listed after its visit stays.
+    /// A visit may unlink any wire through `remove`, its own included, and
+    /// free what it unlinked: the walk goes on to the next listed wire. A
+    /// wire a visit lists enters at the front, where the next walk finds it.
+    /// One walk runs at a time. A visit's error ends the walk and leaves the
+    /// wires from that one on listed.
     pub fn walk(self: *HeldWires, sweep: anytype) !bool {
+        std.debug.assert(!self.walking);
+        self.walking = true;
+        defer {
+            self.walking = false;
+            self.walk_next = null;
+            self.visiting = null;
+        }
         var acted = false;
-        var cursor = self.first;
-        while (cursor) |wire| {
+        self.walk_next = self.first;
+        while (self.walk_next) |wire| {
+            self.walk_next = wire.held_next;
+            self.visiting = wire;
             if (try sweep.visit(wire)) acted = true;
-            cursor = wire.held_next;
-            if (!sweep.keeps(wire)) self.remove(wire);
+            const visited = self.visiting orelse continue;
+            self.visiting = null;
+            if (!sweep.keeps(visited)) self.remove(visited);
         }
         return acted;
     }

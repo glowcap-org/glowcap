@@ -206,3 +206,66 @@ const Recorder = struct {
         return true;
     }
 };
+
+/// A visitor that records each visit and, when it visits `at`, unlinks each
+/// wire in `frees` as `dropWire` does. With `poison`, it then overwrites each
+/// unlinked wire as a free would, so a later read of its links is caught.
+const Freeing = struct {
+    list: *HeldWires,
+    at: *const Wire,
+    frees: []const *Wire,
+    poison: bool,
+    visited: *std.ArrayList(*const Wire),
+
+    pub fn visit(self: Freeing, wire: *Wire) !bool {
+        try self.visited.append(std.testing.allocator, wire);
+        if (wire != self.at) return true;
+        for (self.frees) |freed| {
+            self.list.remove(freed);
+            if (self.poison) freed.* = undefined;
+        }
+        return true;
+    }
+
+    pub fn keeps(_: Freeing, _: *const Wire) bool {
+        return true;
+    }
+};
+
+/// Walk the list `a, b, c, d` with a visit at `b` that unlinks `frees`, and
+/// expect the visits in `order` and `listed` wires left on the list.
+fn expectWalkPast(frees: []const usize, poison: bool, order: []const usize, listed: usize) !void {
+    var wires = [_]Wire{ bareWire(0), bareWire(1), bareWire(2), bareWire(3) };
+    var list: HeldWires = .{};
+    var i: usize = wires.len;
+    while (i > 0) {
+        i -= 1;
+        list.add(&wires[i]);
+    }
+    var freed: [2]*Wire = undefined;
+    for (frees, 0..) |index, slot| freed[slot] = &wires[index];
+    var visited: std.ArrayList(*const Wire) = .empty;
+    defer visited.deinit(std.testing.allocator);
+    const freeing: Freeing = .{ .list = &list, .at = &wires[1], .frees = freed[0..frees.len], .poison = poison, .visited = &visited };
+
+    try std.testing.expect(try list.walk(freeing));
+    try std.testing.expectEqual(order.len, visited.items.len);
+    for (order, visited.items) |index, wire| try std.testing.expectEqual(@as(*const Wire, &wires[index]), wire);
+    try std.testing.expectEqual(listed, listedCount(&list));
+}
+
+test "a visit that unlinks its own wire lets the walk go on to the rest" {
+    try expectWalkPast(&.{1}, false, &.{ 0, 1, 2, 3 }, 3);
+}
+
+test "a visit that frees its own wire lets the walk go on to the rest" {
+    try expectWalkPast(&.{1}, true, &.{ 0, 1, 2, 3 }, 3);
+}
+
+test "a visit that frees the next wire sends the walk past it" {
+    try expectWalkPast(&.{2}, true, &.{ 0, 1, 3 }, 3);
+}
+
+test "a visit that frees its own wire and the next sends the walk past both" {
+    try expectWalkPast(&.{ 1, 2 }, true, &.{ 0, 1, 3 }, 2);
+}

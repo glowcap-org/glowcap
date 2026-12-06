@@ -152,11 +152,9 @@ fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !void
 /// visited wire that is closed or holds nothing leaves the list. A sweep that
 /// ends early leaves the wires behind it listed for the next.
 ///
-/// The walk (`HeldWires.walk`) stays sound while a visit closes, frees, or
-/// lists wires. A visit acts only on a wire whose open has committed
-/// (`sweepHolds`), and the drains a visit runs retire only sessions a pending
-/// open owns, so the visited wire outlives its visit. Any other wire that
-/// leaves `wires` during the visit leaves the list in `dropWire`.
+/// A wire that leaves `wires` during a visit, the visited one included,
+/// leaves the list in `dropWire`, and the walk (`HeldWires.walk`) goes on
+/// past it.
 ///
 /// The pause at the open exists so the embedder can finish post-open setup
 /// (publish, spawn) before the partner's coalesced first frames dispatch, so
