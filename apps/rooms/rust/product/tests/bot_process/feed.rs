@@ -16,11 +16,17 @@ pub(super) fn hosts(rig: Rig) -> Rig {
 	rig
 }
 
+/// Every call the stand-in session logged.
+pub(super) fn all_calls(rig: &Rig) -> Vec<Value> {
+	let text = std::fs::read_to_string(rig.rooms.join("calls.jsonl")).unwrap_or_default();
+	text.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+}
+
 /// The calls the stand-in session logged, but for those about the objects
 /// the bot keeps beside every turn's transcript: the operator's reference and
 /// the conversation's thread.
 pub(super) fn calls(rig: &Rig) -> Vec<Value> {
-	let all = rig.calls();
+	let all = all_calls(rig);
 	let kept: Vec<Value> = all
 		.iter()
 		.filter(|call| call["call"] == "open" && matches!(call["text"].as_str(), Some("bot" | "thread")))
@@ -80,9 +86,10 @@ pub(super) fn entry_titles(transcript: &Value) -> Vec<String> {
 
 /// The text each numbered line holds now, after its rewrites.
 pub(super) fn lines(rig: &Rig) -> Vec<String> {
+	let text = std::fs::read_to_string(rig.rooms.join("lines.jsonl")).unwrap_or_default();
 	// A line's number is the stand-in's, which need not be its place.
 	let mut held: Vec<(u64, String)> = Vec::new();
-	for row in rig.rows("lines.jsonl") {
+	for row in text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()) {
 		let text = row["text"].as_str().unwrap().to_owned();
 		match row["rewrote"].as_u64() {
 			Some(number) => held.iter_mut().find(|(held, _)| *held == number).unwrap().1 = text,

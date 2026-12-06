@@ -3,8 +3,8 @@
 //! process, the process closes its session when the bot lets it go, and
 //! words said while it works are steered into the turn instead of waiting
 //! for one of their own.
-use super::feed::{hosted, hosting, lines, transcripts};
-use super::rig::{HARNESS, Rig, eventually, logged_lines};
+use super::feed::{all_calls, hosted, hosting, lines, transcripts};
+use super::rig::{HARNESS, Rig, eventually};
 use super::words;
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ fn read(path: std::path::PathBuf) -> String {
 /// The object a call `name` logged with `text`, once it is there.
 fn object(rig: &Rig, name: &str, text: &str) -> u64 {
 	eventually(name, || {
-		let calls = rig.calls();
+		let calls = all_calls(rig);
 		let call = calls.iter().find(|call| call["call"] == name && call["text"] == text)?;
 		call["base"].as_u64()
 	})
@@ -69,7 +69,7 @@ fn a_thread_reports_its_agent_and_takes_a_setting() {
 	assert_eq!(said["context"], json!({"used": 250, "size": 1000}));
 	let control = said["control"]["reference"].as_u64().unwrap();
 	let settled = || -> Vec<Value> {
-		rig.calls()
+		all_calls(&rig)
 			.into_iter()
 			.filter(|call| call["call"] == "settle")
 			.collect()
@@ -98,8 +98,7 @@ fn a_thread_reports_its_agent_and_takes_a_setting() {
 		"only an offered value reaches the adapter"
 	);
 	assert!(bot.stop().success());
-	let ended: Vec<_> = rig
-		.calls()
+	let ended: Vec<_> = all_calls(&rig)
 		.into_iter()
 		.filter(|call| call["base"] == thread && matches!(call["call"].as_str(), Some("change" | "withdraw")))
 		.map(|call| format!("{} {}", call["call"].as_str().unwrap(), call["text"].as_str().unwrap()))
@@ -131,7 +130,7 @@ fn the_next_acp_turn_runs_on_the_same_process_which_closes_with_the_bot() {
 	assert_eq!(rig.wait_for_replies(2)[1]["text"], "again");
 	rig.wait_for_cursor(2);
 	assert_eq!(
-		logged_lines(&workdir, "runs.log").len(),
+		read(workdir.join("runs.log")).lines().count(),
 		1,
 		"the turn started a process"
 	);
@@ -159,13 +158,13 @@ fn new_instructions_start_the_waiting_agent_again() {
 	let session = session(&rig, "c1");
 	rig.direct(2, "c1", "reply:two");
 	rig.wait_for_cursor(2);
-	assert_eq!(logged_lines(&workdir, "runs.log").len(), 1);
+	assert_eq!(read(workdir.join("runs.log")).lines().count(), 1);
 	std::fs::write(&file, "Answer in French.").unwrap();
 	rig.direct(3, "c1", "reply:three");
 	assert_eq!(rig.wait_for_replies(3)[2]["text"], "three");
 	rig.wait_for_cursor(3);
 	assert_eq!(read(workdir.join("closed.log")), format!("{session}\n"));
-	assert_eq!(logged_lines(&workdir, "runs.log").len(), 2);
+	assert_eq!(read(workdir.join("runs.log")).lines().count(), 2);
 	assert_eq!(read(workdir.join("opened.txt")), format!("resume {session}"));
 	assert!(bot.stop().success(), "the bot exited with a failure");
 }
@@ -181,12 +180,12 @@ fn stop_cancels_an_acp_turn_and_the_next_turn_takes_its_process() {
 	});
 	std::fs::write(rig.rooms.join("control-calls"), "1 1 stop\n").unwrap();
 	rig.wait_for_cursor(1);
-	assert_eq!(logged_lines(&workdir, "cancelled.log").len(), 1);
+	assert_eq!(read(workdir.join("cancelled.log")).lines().count(), 1);
 	rig.direct(2, "c1", "reply:after");
 	rig.wait_for_cursor(2);
 	assert_eq!(lines(&rig), ["", "after"], "the stopped turn said nothing");
 	assert_eq!(
-		logged_lines(&workdir, "runs.log").len(),
+		read(workdir.join("runs.log")).lines().count(),
 		1,
 		"the stop ended the process"
 	);
@@ -213,7 +212,7 @@ fn past_the_bound_the_thread_waiting_longest_closes_and_its_next_turn_resumes() 
 	assert_eq!(read(rig.workdir("c1").join("closed.log")), "");
 	rig.direct(bound + 2, "c0", "reply:back");
 	rig.wait_for_cursor(bound + 2);
-	assert_eq!(logged_lines(&workdir, "runs.log").len(), 2);
+	assert_eq!(read(workdir.join("runs.log")).lines().count(), 2);
 	assert_eq!(read(workdir.join("opened.txt")), format!("resume {session}"));
 	assert!(bot.stop().success(), "the bot exited with a failure");
 }
@@ -240,7 +239,7 @@ fn a_refused_resume_starts_a_new_session_and_a_crash_or_a_sign_in_fails_the_turn
 		)
 	);
 	rig.wait_for_cursor(2);
-	assert_eq!(logged_lines(&workdir, "runs.log").len(), 2);
+	assert_eq!(read(workdir.join("runs.log")).lines().count(), 2);
 	assert_eq!(read(workdir.join("opened.txt")), format!("resume {session}"));
 
 	std::fs::write(workdir.join("refuse-resume"), "").unwrap();
@@ -248,8 +247,12 @@ fn a_refused_resume_starts_a_new_session_and_a_crash_or_a_sign_in_fails_the_turn
 	assert_eq!(rig.wait_for_replies(3)[2]["text"], "fresh");
 	rig.wait_for_cursor(3);
 	assert_eq!(read(workdir.join("opened.txt")), "new");
-	let runs = logged_lines(&workdir, "runs.log");
-	assert_eq!(runs.len(), 4, "the refused resume was tried once more fresh: {runs:?}");
+	let runs = read(workdir.join("runs.log"));
+	assert_eq!(
+		runs.lines().count(),
+		4,
+		"the refused resume was tried once more fresh: {runs}"
+	);
 
 	// Version 1 refuses the prompt's request, and version 2, which answered
 	// the request when it took the prompt, refuses it before taking it.
@@ -266,7 +269,7 @@ fn a_refused_resume_starts_a_new_session_and_a_crash_or_a_sign_in_fails_the_turn
 	// session. The crash ends the live process, the second try's resume is
 	// refused, and the next turn resumes the same session again.
 	let kept = self::session(&rig, "c1");
-	let tried = logged_lines(&workdir, "runs.log").len();
+	let tried = read(workdir.join("runs.log")).lines().count();
 	std::fs::write(workdir.join("refuse-resume"), "-32603").unwrap();
 	rig.direct(5, "c1", "crash");
 	let sent = rig.wait_for_replies(5);
@@ -278,7 +281,7 @@ fn a_refused_resume_starts_a_new_session_and_a_crash_or_a_sign_in_fails_the_turn
 		)
 	);
 	rig.wait_for_cursor(5);
-	assert_eq!(logged_lines(&workdir, "runs.log").len(), tried + 1);
+	assert_eq!(read(workdir.join("runs.log")).lines().count(), tried + 1);
 	std::fs::remove_file(workdir.join("refuse-resume")).unwrap();
 	rig.direct(6, "c1", "reply:back");
 	assert_eq!(rig.wait_for_replies(6)[5]["text"], "back");
@@ -307,8 +310,8 @@ fn words_said_while_an_acp_agent_works_are_steered_into_its_turn() {
 	rig.wait_for_cursor(2);
 	assert!(bot.stop().success(), "the bot exited with a failure");
 	assert_eq!(rig.sent().len(), 1, "a steered line got a reply of its own");
-	let runs = logged_lines(&workdir, "runs.log");
-	assert_eq!(runs.len(), 1, "{runs:?}");
+	let runs = std::fs::read_to_string(workdir.join("runs.log")).unwrap();
+	assert_eq!(runs.lines().count(), 1, "{runs}");
 }
 
 /// The stand-in's `tour:` turn, which development deployments show, records

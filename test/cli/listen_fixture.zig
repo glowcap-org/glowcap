@@ -5,7 +5,6 @@
 const std = @import("std");
 const cli = @import("cli");
 const glowcap = @import("glowcap");
-const wait = @import("support_wait");
 
 const Ctx = cli.ctx.Ctx;
 
@@ -42,13 +41,11 @@ pub fn stopAndJoin(host_future: anytype, io: std.Io) void {
     _ = host_future.await(io) catch {};
 }
 
-/// Bounded by wall time, not loop turns: a loaded host stretches or shrinks a
-/// yield, so a turn count is no deadline at all.
 pub fn waitListenLocator(host: *Ctx) ![]const u8 {
-    const deadline = wait.deadlineAfter(host.io, wait.default_deadline_ms);
-    while (true) {
+    var spins: usize = 0;
+    while (true) : (spins += 1) {
         if (host.publishedLocator()) |loc| return loc;
-        if (wait.expired(host.io, deadline)) return error.ListenLocatorTimeout;
-        try std.Io.sleep(host.io, std.Io.Duration.fromMilliseconds(2), .real);
+        if (spins > 50_000) return error.ListenLocatorTimeout;
+        std.Thread.yield() catch {};
     }
 }

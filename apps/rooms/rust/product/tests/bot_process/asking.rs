@@ -5,7 +5,7 @@
 //! opens as an entry whose control its answerer calls, the turn says it waits
 //! while one is open, and Stop cancels it with the turn.
 use super::feed::{calls, hosted, hosting, lines, progress, transcripts};
-use super::rig::{HARNESS, Rig, eventually, logged_lines};
+use super::rig::{HARNESS, Rig, eventually};
 use serde_json::{Value, json};
 
 fn serving(permission: &str) -> Value {
@@ -13,7 +13,8 @@ fn serving(permission: &str) -> Value {
 }
 
 fn answers(rig: &Rig, conversation: &str) -> Vec<String> {
-	logged_lines(&rig.workdir(conversation), "answers.log")
+	let text = std::fs::read_to_string(rig.workdir(conversation).join("answers.log")).unwrap_or_default();
+	text.lines().map(str::to_owned).collect()
 }
 
 /// What the stand-in session logged of each call a reader made.

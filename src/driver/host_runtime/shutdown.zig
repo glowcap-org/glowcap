@@ -329,9 +329,6 @@ fn deinitImpl(self: *HostRuntime, cancel_core: bool) void {
             self.claimed_session_handles -= 1;
         }
         Internal.forceWireCarrierClose(self, wire);
-        // A later wire's close reads the list (`nudgeIfWorkRemains`), so a
-        // freed wire must not stay on it.
-        self.held_wires.remove(wire);
         Internal.freeWire(self, wire);
         if (Internal.releaseCoreSession(self, session)) |failure| Internal.noteTerminalFailureChain(self, failure);
     }

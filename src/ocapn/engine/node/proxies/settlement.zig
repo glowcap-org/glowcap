@@ -215,39 +215,36 @@ pub fn consumeProjectedListenerFire(
     );
 }
 
-/// Logical session close is the proxy authority boundary. A home closure
-/// spends every recipient's terminal escrow before removing the topology, for
-/// each proxy on its chain. A recipient closure retires only that
-/// recipient and its reserved action, which takes a walk over every proxy.
-/// `removePeer` repeats this operation safely if an embedder skips close.
+/// Logical session close is the proxy authority boundary. A recipient closure
+/// retires each of that session's recipients and its reserved action, the
+/// chain its membership slot heads, and removes a proxy left with none. A home
+/// closure then spends every recipient's terminal escrow before removing the
+/// topology, for each proxy on its chain. Recipients drain first, so no
+/// closing recipient is broken through its own home's close. `removePeer`
+/// repeats this operation safely if an embedder skips close.
 pub fn sweepForPeer(self: *Node, peer_handle: PeerHandle) void {
-    const head = &membership.chainsOf(self, peer_handle).proxy_homes;
-    while (head.*) |key| {
+    const recipients = &membership.chainsOf(self, peer_handle).proxy_recipients;
+    while (!topology.RecipientChain.isNone(recipients.*)) {
+        const key = recipients.*;
+        const proxy = self.promise_proxies.getPtr(key.proxy) orelse unreachable;
+        var retired = topology.removeRecipient(self, key.proxy, proxy, key.index);
+        topology.retireEscrow(self, &retired);
+        if (proxy.recipients.items.len == 0) topology.remove(self, key.proxy);
+    }
+    topology.Chain.assertDrained(&self.promise_proxies, peer_handle, holdsRecipient);
+
+    const homes = &membership.chainsOf(self, peer_handle).proxy_homes;
+    while (homes.*) |wire_pos| {
+        const key: topology.HomeKey = .{ .home = peer_handle, .wire_pos = wire_pos };
         breakRecipients(self, self.promise_proxies.getPtr(key) orelse unreachable);
-        var proxy = (topology.Chain.pop(&self.promise_proxies, head) orelse unreachable).value;
-        topology.deinitProxy(self, key, &proxy);
+        topology.remove(self, key);
     }
     topology.Chain.assertDrained(&self.promise_proxies, peer_handle, homedOn);
+}
 
-    var it = self.promise_proxies.iterator();
-    while (it.next()) |entry| {
-        var i: usize = 0;
-        while (i < entry.value_ptr.recipients.items.len) {
-            if (entry.value_ptr.recipients.items[i].peer != peer_handle) {
-                i += 1;
-                continue;
-            }
-            var retired = entry.value_ptr.recipients.swapRemove(i);
-            topology.retireEscrow(self, &retired);
-        }
-        if (entry.value_ptr.recipients.items.len != 0) continue;
-
-        const key = entry.key_ptr.*;
-        var proxy = entry.value_ptr.*;
-        self.promise_proxies.removeByPtr(entry.key_ptr);
-        topology.unlink(self, key, proxy.chain);
-        topology.deinitProxy(self, key, &proxy);
-    }
+fn holdsRecipient(_: topology.HomeKey, proxy: *const topology.Proxy, peer_handle: PeerHandle) bool {
+    for (proxy.recipients.items) |recipient| if (recipient.peer == peer_handle) return true;
+    return false;
 }
 
 fn homedOn(key: topology.HomeKey, _: *const topology.Proxy, peer_handle: PeerHandle) bool {

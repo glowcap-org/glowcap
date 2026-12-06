@@ -98,7 +98,7 @@ pub fn ensureDialAdvertisedLocator(self: *Host, transport: []const u8) !void {
     var key_designator: [crypto.PeerKey.designator_len]u8 = undefined;
     const designator = switch (try designatorScheme(self, transport)) {
         .key => blk: {
-            key_designator = self.node.publicKey().toDesignator();
+            key_designator = self.node.secretKey().publicKey().toDesignator();
             break :blk key_designator[0..];
         },
         .address => vocab.unreachable_client_designator,

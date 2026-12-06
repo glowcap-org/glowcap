@@ -95,12 +95,8 @@ pub fn freeWire(self: *HostRuntime, wire: *Wire) void {
     self.allocator.destroy(wire);
 }
 
-/// Take a wire out of `wires`, the one place a wire leaves it before
-/// teardown, so it leaves the held-input list here too.
 pub fn dropWire(self: *HostRuntime, peer_handle: engine.PeerHandle) void {
-    const wire = self.wires.fetchRemove(peer_handle) orelse return;
-    self.held_wires.remove(wire);
-    retireConsumedWire(self, wire);
+    if (self.wires.fetchRemove(peer_handle)) |wire| retireConsumedWire(self, wire);
 }
 
 /// A session released before its carrier completed reports no close: give the

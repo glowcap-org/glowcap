@@ -29,7 +29,6 @@ pub fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
 
 #[path = "rig/stand_in.rs"]
 mod stand_in;
-pub use stand_in::logged_lines;
 
 pub struct Rig {
 	_temp: Scratch,
@@ -606,19 +605,19 @@ pub fn gone(pid: i32) -> bool {
 
 /// How many times a stand-in agent started in a conversation's directory.
 pub fn runs(workdir: &std::path::Path) -> usize {
-	logged_lines(workdir, "runs.log").len()
+	std::fs::read_to_string(workdir.join("runs.log")).map_or(0, |log| log.lines().count())
 }
 
 /// How many prompts the stand-in ACP agent took in a conversation's
 /// directory, over every process it ran there.
 pub fn prompts(workdir: &std::path::Path) -> usize {
-	logged_lines(workdir, "prompts.log").len()
+	std::fs::read_to_string(workdir.join("prompts.log")).map_or(0, |log| log.lines().count())
 }
 
 /// How many prompts the stand-in ACP agent ended as cancelled in a
 /// conversation's directory.
 pub fn cancels(workdir: &std::path::Path) -> usize {
-	logged_lines(workdir, "cancelled.log").len()
+	std::fs::read_to_string(workdir.join("cancelled.log")).map_or(0, |log| log.lines().count())
 }
 
 /// The text of each of `sent`, the lines the session accepted.

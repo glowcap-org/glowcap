@@ -27,48 +27,6 @@ pub fn Harness(comptime Backend: type) type {
                     _ = try park(self.resident, 10);
                 }
             }
-            /// What ended an `awaitOrPartner`: the awaited record, or a wake
-            /// that gave `partner` a turn.
-            pub const Woke = enum { record, partner };
-            /// `await`, for a wait while `partner` still owes work only its own
-            /// turn can do, such as staged bytes a readiness backend sends when
-            /// polled. Each wake is one `poll` on both readiness descriptors,
-            /// within the hang bound. A wake for the partner gives it the turn
-            /// a parked runtime gives it and returns `.partner`, so the caller
-            /// acts on whatever that turn changed. The partner's records stay
-            /// in its own `seen`.
-            pub fn awaitOrPartner(self: *Events, partner: *Events, subject: usize, events: u32) !Woke {
-                const deadline = net.clock.nowMonotonicMs() + wait_budget_ms;
-                while (true) {
-                    if (try self.take(subject, events)) return .record;
-                    const left = deadline - net.clock.nowMonotonicMs();
-                    if (left <= 0) return error.RecordNeverArrived;
-                    self.resident.beforeWait(.park);
-                    partner.resident.beforeWait(.park);
-                    if (partner.resident.readyPending()) {
-                        try partner.turn();
-                        return .partner;
-                    }
-                    if (self.resident.readyPending()) continue;
-                    var fds = [_]std.posix.pollfd{
-                        .{ .fd = self.resident.readinessFd(), .events = std.posix.POLL.IN, .revents = 0 },
-                        .{ .fd = partner.resident.readinessFd(), .events = std.posix.POLL.IN, .revents = 0 },
-                    };
-                    _ = try std.posix.poll(&fds, @intCast(left));
-                    if (fds[1].revents != 0) {
-                        try partner.turn();
-                        return .partner;
-                    }
-                }
-            }
-            /// The turn a parked runtime gives a resident that woke: hand its
-            /// staged work to the kernel and service what it reaped, keeping
-            /// every record.
-            fn turn(self: *Events) !void {
-                self.resident.beforeWait(.park);
-                var out: [16]er.ReadyEvent = undefined;
-                for (try self.resident.drainReady(&out)) |event| try self.seen.append(std.testing.allocator, event);
-            }
             /// Drain the records ready now and claim one naming `subject` with any of
             /// `events`, without waiting.
             pub fn take(self: *Events, subject: usize, events: u32) !bool {

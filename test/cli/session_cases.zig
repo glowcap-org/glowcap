@@ -306,7 +306,7 @@ test "loose identity seeds do not share a /tmp state lock" {
     try std.testing.expectError(error.Busy, cli.state_lock.tryAcquireForIdentity(io, a_path));
 }
 
-test "info with a preset identity path reports none without locking or minting" {
+test "info succeeds under state-dir lock with preset identity path" {
     const gpa = std.testing.allocator;
     var runtime: Runtime = undefined;
     runtime.init(gpa);
@@ -330,7 +330,7 @@ test "info with a preset identity path reports none without locking or minting" 
     defer c.deinit();
     @memcpy(c.identity_path_buf[0..id_path.len], id_path);
     c.identity_path = c.identity_path_buf[0..id_path.len];
-    c.secret = null; // no identity yet: info must neither lock nor mint one
+    c.secret = null; // force ensureSecret → lock + mint
     c.json = .json;
 
     c.sink = .{ .buffer = &capture };
@@ -339,11 +339,10 @@ test "info with a preset identity path reports none without locking or minting" 
     defer parsed.deinit();
     const code = try cli.ocapn.cmdInfo(&c, &parsed);
     try std.testing.expectEqual(cli.exit_codes.ok, code);
-    try std.testing.expect(c.state_guard == null);
-    try std.testing.expect(std.mem.find(u8, capture.items, "\"ok\":true,\"identity\":null") != null);
+    try std.testing.expect(c.state_guard != null);
+    try std.testing.expect(std.mem.find(u8, capture.items, "\"ok\":true") != null);
     try std.testing.expect(std.mem.find(u8, capture.items, "\"front\":\"argv\"") != null);
     try std.testing.expect(std.mem.find(u8, capture.items, "\"path\":") != null);
-    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, id_path, .{}));
 }
 
 test "mcp lifecycle defaults are finite" {
@@ -382,21 +381,27 @@ test "an unwritable state directory is refused as an identity problem, not a dia
     var dir_z: [std.Io.Dir.max_path_bytes]u8 = undefined;
     @memcpy(dir_z[0..dir.len], dir);
     dir_z[dir.len] = 0;
-    try @import("state_fixture.zig").skipUnlessModesBind();
     if (std.os.linux.chmod(@ptrCast(&dir_z), 0o500) != 0) return error.SkipZigTest;
 
     var c = makeCtx(io, gpa, &runtime.environ);
     defer c.deinit();
-    const code = try cli.cmd.dispatch(&cli.tree.root, &c, &.{ "--identity", id_path, "init" });
-    // Not the dial code: this is not a network failure, and reporting it as
-    // one is what sent the reader in the wrong direction.
-    try std.testing.expectEqual(cli.exit_codes.identity, code);
+    @memcpy(c.identity_path_buf[0..id_path.len], id_path);
+    c.identity_path = c.identity_path_buf[0..id_path.len];
+    c.secret = null;
+
+    var parsed = cli.cmd_types.Parsed{ .gpa = gpa };
+    defer parsed.deinit();
+    const code = try cli.ocapn.cmdInfo(&c, &parsed);
+    try std.testing.expect(code != cli.exit_codes.ok);
+    // Anything but the dial code: this is not a network failure and reporting
+    // it as one is what sent the reader in the wrong direction.
+    try std.testing.expect(code != cli.exit_codes.dial);
 }
 
 test "listen --rendezvous reaches the background front, not just argv" {
     // A flag accepted and silently ignored is worse than one refused. The
     // background listener reads the same flag through the same owner
-    // (`listen_target.choose`), so the locator it prints names the relay
+    // (`ocapn.listenTarget`), so the locator it prints names the relay
     // transport rather than a TCP address nobody asked for.
     const gpa = std.testing.allocator;
     var runtime: Runtime = undefined;

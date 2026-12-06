@@ -9,6 +9,7 @@ const std = @import("std");
 const model = @import("model");
 const session = @import("session");
 const PeerHandle = @import("../peer_handle.zig").PeerHandle;
+const row_chain = @import("peers/row_chain.zig");
 
 pub const AnswerSettlement = struct {
     target: session.AnswerTarget,
@@ -90,7 +91,33 @@ pub fn answerProducedBy(message: model.Message) ?model.AnswerPosition {
     };
 }
 
-pub const BatchId = enum(u64) { _ };
+pub const BatchId = enum(u64) {
+    _,
+
+    /// The id no batch holds: staging refuses once the next id reaches it.
+    pub const none: BatchId = @fromBackingInt(@intCast(std.math.maxInt(u64)));
+};
+
+/// One gift or promise of a batch, by its position: the gifts first, then the
+/// promises. Its home session's chain threads it.
+pub const Occurrence = struct {
+    batch: BatchId,
+    index: u32,
+
+    /// No occurrence holds this index: staging refuses a batch of
+    /// `maxInt(u32)` projections.
+    pub const none: Occurrence = .{ .batch = .none, .index = std.math.maxInt(u32) };
+};
+
+pub const gift_struct_budget_bytes = 168;
+pub const promise_struct_budget_bytes = 160;
+comptime {
+    row_chain.holdSize(Gift, gift_struct_budget_bytes);
+    row_chain.holdSize(PromiseProjection, promise_struct_budget_bytes);
+}
+
+pub const HomeLinks = row_chain.Links(Occurrence);
+pub const HomeChain = row_chain.Chain(Occurrence, .none);
 
 pub const Gift = struct {
     route_id: model.CapabilityRouteId,
@@ -106,6 +133,8 @@ pub const Gift = struct {
     gift_id: [model.handoff_gift_id_bytes]u8 = undefined,
     handoff: ?*model.Handoff = null,
     inserted_handoff: ?*model.Handoff = null,
+    /// This gift's place on its home's chain while its batch row is published.
+    home_chain: HomeLinks = HomeChain.unlinked,
 };
 
 pub const PromiseProjection = struct {
@@ -118,4 +147,7 @@ pub const PromiseProjection = struct {
     capability_lease: ?u64 = null,
     projected: ?model.Reference = null,
     inserted: bool = false,
+    /// This promise's place on its home's chain while its batch row is
+    /// published.
+    home_chain: HomeLinks = HomeChain.unlinked,
 };

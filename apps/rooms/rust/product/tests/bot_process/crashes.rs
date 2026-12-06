@@ -1,14 +1,15 @@
 //! Agent failures, and stops during a turn.
 use super::feed::{hosting, lines};
-use super::rig::{Rig, eventually, gone, logged_lines, recorded_pid, runs};
+use super::rig::{Rig, eventually, gone, recorded_pid, runs};
 use super::words;
 use serde_json::json;
 use std::path::Path;
 
 /// The session each run of the fake harness was asked to resume, `-` for none.
 fn resumes(workdir: &Path) -> Vec<String> {
-	logged_lines(workdir, "runs.log")
-		.iter()
+	std::fs::read_to_string(workdir.join("runs.log"))
+		.unwrap_or_default()
+		.lines()
 		.filter_map(|line| line.rsplit_once("resume=").map(|(_, id)| id.to_owned()))
 		.collect()
 }
@@ -57,7 +58,8 @@ fn a_crashing_harness_is_retried_then_reported_once_and_the_bot_carries_on() {
 	// The agent opened its session before it crashed, so the second try
 	// resumes that session and the next turn resumes it again. The failed
 	// turn starts the agent twice, the number its failure line says.
-	let opens = logged_lines(&rig.workdir("c2"), "opens.log");
+	let opens = std::fs::read_to_string(rig.workdir("c2").join("opens.log")).unwrap();
+	let opens: Vec<&str> = opens.lines().collect();
 	assert_eq!(
 		opens.len(),
 		3,

@@ -20,9 +20,7 @@ const cmd_types = @import("../cmd/types.zig");
 const argv = @import("../argv.zig");
 const exit_codes = @import("../exit_codes.zig");
 const ocapn = @import("mod.zig");
-const builtins = @import("builtins.zig");
 const relay_runtime = @import("relay_runtime.zig");
-const listen_target = @import("listen_target.zig");
 const signals = @import("../operability/signals.zig");
 
 const driver = glowcap.driver;
@@ -44,7 +42,7 @@ pub const Handle = struct {
     gpa: std.mem.Allocator,
     /// The listening transport's residents. They live here rather than on
     /// `start`'s frame because the server borrows one for the accept thread's
-    /// whole life. Which one is chosen is `listen_target.choose`'s decision.
+    /// whole life. Which one is chosen is `ocapn.listenTarget`'s decision.
     relay: ?relay_runtime.Provider = null,
     server: *driver.Server,
     thread: std.Thread = undefined,
@@ -167,22 +165,21 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         ctx.logErr("a listener is already running (see `info`). `close` it first", .{});
         return exit_codes.usage;
     }
+    const bind = parsed.flagString("bind") orelse "127.0.0.1:0";
     const publish_name = parsed.flagString("publish");
     const once = parsed.flagBool("once");
     if (publish_name) |name| {
-        if (builtins.refuseUnknown(ctx, "--publish", name)) return exit_codes.usage;
+        var known = false;
+        for (ocapn.builtin_names) |builtin_name| {
+            if (std.mem.eql(u8, builtin_name, name)) known = true;
+        }
+        if (!known) {
+            ctx.logErr("unknown --publish {s} (want greeter or echo)", .{name});
+            return exit_codes.usage;
+        }
     }
 
-    var choice = listen_target.choose(
-        ctx,
-        parsed.flagString("bind"),
-        parsed.flagString("rendezvous"),
-        parsed.flagString("rendezvous-relay"),
-    ) catch |err| switch (err) {
-        error.Usage => return exit_codes.usage,
-        error.OutOfMemory => return err,
-    };
-    defer choice.deinit(ctx.gpa);
+    const accept_id = try ctx.identity();
 
     // The handle is allocated before the server because it owns the relay
     // TLS runtime the server's relay backend leases.
@@ -198,15 +195,18 @@ pub fn start(ctx: *Ctx, parsed: *cmd_types.Parsed) !u8 {
         }
         ctx.gpa.destroy(handle);
     };
-    // Built before the identity, so a trust file the TLS runtime refuses
-    // makes no state.
-    const target = listen_target.build(ctx, &choice, &handle.relay) catch |err| switch (err) {
+    const target = ocapn.listenTarget(
+        ctx,
+        bind,
+        parsed.flagString("rendezvous"),
+        parsed.flagString("rendezvous-relay"),
+        &handle.relay,
+    ) catch |err| switch (err) {
         error.Usage => return exit_codes.usage,
         error.OutOfMemory => return err,
         else => return exit_codes.dial,
     };
-    const accept_key = ctx.identity() catch |err| return ctx_mod.identityExit(err);
-    var server = driver.listen(ctx.gpa, ctx.io, target.transports, target.transport, .{ .designator = target.designator }, .{ .keyed = accept_key.* }, session_opts.sessionOptsReporting(ctx)) catch |err| {
+    var server = driver.listen(ctx.gpa, ctx.io, target.transports, target.transport, .{ .designator = target.designator }, accept_id, session_opts.sessionOptsReporting(ctx)) catch |err| {
         ctx.logErr("listen: {s}", .{@errorName(err)});
         return exit_codes.dial;
     };

@@ -2,8 +2,7 @@
 //! The host owns Docker. The running image contains only product dependencies.
 const std = @import("std");
 const types = @import("../../cmd/types.zig");
-const ctx_mod = @import("../../ctx.zig");
-const Ctx = ctx_mod.Ctx;
+const Ctx = @import("../../ctx.zig").Ctx;
 const installation = @import("../../operability/installation.zig");
 const log = @import("../../operability/log.zig");
 const version = @import("build_options");
@@ -77,8 +76,6 @@ const Verb = union(enum) {
 fn run(comptime verb: Verb) *const fn (*Ctx, *types.Parsed) anyerror!u8 {
     return struct {
         fn execute(ctx: *Ctx, parsed: *types.Parsed) anyerror!u8 {
-            // `interruptible` waits on the stop latch, so the descriptor is not kept.
-            _ = ctx.installStop() catch |err| return ctx_mod.stopExit(err);
             @import("../../operability/signals.zig").interruptible(void, ctx.io, work, .{ ctx, parsed }) catch |err| {
                 log.err(ctx.io, "deployment {s} failed: {s}", .{ @tagName(verb), @errorName(err) });
                 return 1;

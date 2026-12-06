@@ -1,6 +1,6 @@
-//! Promise proxies chained per home session: a home's close retires only its
-//! own proxies, and a fire or a recipient's close that removes one proxy
-//! closes its gap on another home's chain.
+//! Promise proxies chained per home session, and their recipients chained per
+//! recipient session: a close retires only its own proxies and recipients,
+//! and every removal, swap, and merge leaves every other chain resolvable.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -12,14 +12,61 @@ const crypto = glowcap.foundation.crypto;
 const Node = engine.Node;
 
 const harness = @import("../harness.zig");
-const expectChainIsFilter = @import("support.zig").expectChainIsFilter;
+const support = @import("support.zig");
+const expectChainIsFilter = support.expectChainIsFilter;
+const HomeKey = @FieldType(@FieldType(Node, "promise_proxies").KV, "key");
+
+fn homeKey(home: engine.PeerHandle, wire_pos: ?u64) HomeKey {
+    return .{ .home = home, .wire_pos = wire_pos.? };
+}
+
+const Proxy = @FieldType(@FieldType(Node, "promise_proxies").KV, "value");
+const Recipient = @typeInfo(@FieldType(@FieldType(Proxy, "recipients"), "items")).pointer.child;
+
+/// Walk `peer`'s recipient chain and require it to hold exactly the
+/// recipients that are `peer`, across every proxy.
+fn recipientChain(node: *Node, peer: engine.PeerHandle) !usize {
+    const Context = struct {
+        node: *Node,
+        peer: engine.PeerHandle,
+
+        pub fn links(self: @This(), key: anytype) ?*const @FieldType(Recipient, "chain") {
+            const proxy = self.node.promise_proxies.getPtr(key.proxy) orelse return null;
+            if (key.index >= proxy.recipients.items.len) return null;
+            const recipient = &proxy.recipients.items[key.index];
+            return if (recipient.peer == self.peer) &recipient.chain else null;
+        }
+    };
+    const length = try support.walk(node, peer, "proxy_recipients", Context{ .node = node, .peer = peer });
+    var named: usize = 0;
+    var proxies = node.promise_proxies.valueIterator();
+    while (proxies.next()) |proxy| for (proxy.recipients.items) |recipient| {
+        if (recipient.peer == peer) named += 1;
+    };
+    try std.testing.expectEqual(named, length);
+    return length;
+}
+
+/// Project the promise at `wire_pos` on `home` to `recipient` through the
+/// proxy an earlier `project` opened.
+/// The one proxy row `node` holds.
+fn onlyProxy(node: *Node) *Proxy {
+    std.debug.assert(node.promise_proxies.count() == 1);
+    var proxies = node.promise_proxies.valueIterator();
+    return proxies.next().?;
+}
+
+fn join(node: *Node, home: engine.PeerHandle, recipient: engine.PeerHandle, wire_pos: u64) !void {
+    const route = try node.enrollForeign(home, model.FarRef.promise(wire_pos));
+    _ = (try node.proxyForeignPromiseFulfill(recipient, route.routed.id)).?;
+}
 
 fn homedOn(key: anytype, _: anytype, peer: engine.PeerHandle) bool {
     return key.home == peer;
 }
 
 fn proxyChain(node: *Node, home: engine.PeerHandle) !usize {
-    return expectChainIsFilter(&node.promise_proxies, node.peers.getPtr(home).?.chains.proxy_homes, home, homedOn);
+    return expectChainIsFilter(node, home, "proxy_homes", &node.promise_proxies, homeKey, homedOn);
 }
 
 /// Project the promise at `wire_pos` on `home` to `recipient` and return the
@@ -194,4 +241,187 @@ test "a retracted window withdraws its proxy from the middle of its home's chain
     sender.retractProvisional(&context, Ignore.retracted);
     try std.testing.expectEqual(@as(usize, 2), node.promise_proxies.count());
     try std.testing.expectEqual(@as(usize, 2), try proxyChain(&node, home));
+}
+
+test "a recipient's close removes exactly its recipients and the proxy with its last" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xc1)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{});
+    const first = try node.registerPeer(.{});
+    const twice = try node.registerPeer(.{});
+    const last = try node.registerPeer(.{});
+    var counterpart = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(home).?, @as([crypto.seed_bytes]u8, @splat(0xc2)));
+    defer counterpart.deinit();
+
+    // The list is first, twice, last, twice: closing `twice` pops the tail,
+    // then swaps `last` into the gap it leaves in the middle.
+    _ = try project(&node, home, first, 4);
+    for ([_]engine.PeerHandle{ twice, last, twice }) |recipient| try join(&node, home, recipient, 4);
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 2), try recipientChain(&node, twice));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, last));
+
+    node.peer(twice).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 0), try recipientChain(&node, twice));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, last));
+    node.removePeer(twice);
+
+    node.peer(first).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, last));
+    node.peer(last).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 0), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 0), try recipientChain(&node, last));
+    try std.testing.expectEqual(@as(usize, 0), try proxyChain(&node, home));
+}
+
+test "a fire ends every recipient and leaves every chain without them" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xc3)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{});
+    const recipient = try node.registerPeer(.{});
+    const other = try node.registerPeer(.{});
+    var counterpart = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(home).?, @as([crypto.seed_bytes]u8, @splat(0xc4)));
+    defer counterpart.deinit();
+
+    // The staying proxy's recipients thread both chains past the fired one's.
+    const fired = try project(&node, home, recipient, 4);
+    _ = try project(&node, home, other, 5);
+    try join(&node, home, other, 4);
+    try join(&node, home, recipient, 5);
+    try join(&node, home, recipient, 4);
+    try std.testing.expectEqual(@as(usize, 3), try recipientChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 2), try recipientChain(&node, other));
+
+    try std.testing.expect(node.breakProxyListenerFire(home, fired));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, other));
+}
+
+test "a withdraw from the middle of a list re-keys the recipient its swap moves" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xc5)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{});
+    const sender = try node.registerPeer(.{});
+    const before = try node.registerPeer(.{});
+    const after = try node.registerPeer(.{});
+    var counterparts: [2]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ home, sender }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xc6 + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    try node.peer(home).?.session_state.registerImport(.from(4));
+    const promise = try node.enrollForeign(home, model.FarRef.promise(4));
+    _ = (try node.proxyForeignPromiseFulfill(before, promise.routed.id)).?;
+    const peer = node.peer(sender).?;
+    try peer.session_state.registerImport(.from(2));
+    peer.openProvisional();
+    try peer.sendBorrowed(.{ .deliver = .{ .target = .{ .far = model.FarRef.object(2) }, .args = &.{.{ .reference = promise }} } });
+    _ = (try node.proxyForeignPromiseFulfill(after, promise.routed.id)).?;
+    try std.testing.expectEqual(@as(usize, 3), onlyProxy(&node).recipients.items.len);
+
+    const Ignore = struct {
+        fn retracted(_: *anyopaque, _: engine.OutboundAnswerTarget) void {}
+    };
+    var context: u8 = 0;
+    peer.retractProvisional(&context, Ignore.retracted);
+    const proxy = onlyProxy(&node);
+    try std.testing.expectEqual(@as(usize, 2), proxy.recipients.items.len);
+    try std.testing.expectEqual(after, proxy.recipients.items[1].peer);
+    try std.testing.expectEqual(@as(usize, 0), try recipientChain(&node, sender));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, before));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, after));
+}
+
+test "a shortening merge re-keys every moved recipient onto its target" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xc8)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{ .captp_version = .next });
+    const one = try node.registerPeer(.{});
+    const two = try node.registerPeer(.{});
+    var counterpart = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(home).?, @as([crypto.seed_bytes]u8, @splat(0xc9)));
+    defer counterpart.deinit();
+    const home_peer = node.peer(home).?;
+
+    // The source holds one, two and the target holds two, so each chain
+    // threads both rows before the merge.
+    const source: u64 = 4;
+    const target: u64 = 6;
+    var source_shortening: model.ExportPosition = undefined;
+    for ([_]u64{ target, source }) |position| {
+        try home_peer.session_state.registerImport(.from(position));
+        if (position == source) source_shortening = home_peer.session_state.exports.nextPosition();
+        try engine.listen.ensureShorteningListener(home_peer, .from(position));
+    }
+    try join(&node, home, two, target);
+    try join(&node, home, one, source);
+    try join(&node, home, two, source);
+    while ((try home_peer.step()) != .idle) {}
+    while (home_peer.takeOutbound()) |frame| {
+        var taken = frame;
+        taken.deinit();
+    }
+    try std.testing.expectEqual(@as(usize, 2), try recipientChain(&node, two));
+
+    const shortening_args = [_]model.Argument{
+        .{ .symbol = "fulfill" },
+        .{ .reference = .{ .near = model.NearRef.promise(target) } },
+    };
+    var shortening = try codec.syrup.encodeMessageForProfile(allocator, .next, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(source_shortening.int()) },
+        .args = &shortening_args,
+    } });
+    defer shortening.deinit();
+    try home_peer.recvBorrowed(shortening.view());
+    while ((try home_peer.step()) != .idle) {}
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 3), onlyProxy(&node).recipients.items.len);
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, one));
+    try std.testing.expectEqual(@as(usize, 2), try recipientChain(&node, two));
+}
+
+test "a close of a session that is both a home and a recipient drains both chains" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xca)));
+    defer node.deinit();
+
+    // A session is never a recipient of its own proxy (`foreignPromiseFulfill`
+    // and the Passable walk keep a same-session promise local), so `both`
+    // homes one proxy and receives another.
+    const both = try node.registerPeer(.{});
+    const home = try node.registerPeer(.{});
+    const recipient = try node.registerPeer(.{});
+    var counterparts: [2]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ both, home }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xcb + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    _ = try project(&node, both, recipient, 4);
+    _ = try project(&node, home, both, 4);
+    try join(&node, home, recipient, 4);
+    try join(&node, both, home, 4);
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, both));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, home));
+
+    node.peer(both).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 0), try recipientChain(&node, both));
+    try std.testing.expectEqual(@as(usize, 0), try proxyChain(&node, both));
+    try std.testing.expectEqual(@as(usize, 0), try recipientChain(&node, home));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, recipient));
+    node.removePeer(both);
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 1), try proxyChain(&node, home));
 }

@@ -1,9 +1,7 @@
 //! Stdio MCP front: curated tools from the CapTP registry (ADR-0032).
 const std = @import("std");
-const builtin = @import("builtin");
 const build_options = @import("build_options");
-const ctx_mod = @import("../ctx.zig");
-const Ctx = ctx_mod.Ctx;
+const Ctx = @import("../ctx.zig").Ctx;
 const exit_codes = @import("../exit_codes.zig");
 const log = @import("../operability/log.zig");
 const registry = @import("../registry.zig");
@@ -11,29 +9,39 @@ const signals = @import("../operability/signals.zig");
 const clock = @import("../operability/clock.zig");
 const argv = @import("../argv.zig");
 const schema = @import("schema.zig");
-const stdin_lines = @import("stdin_lines.zig");
 const Parsed = @import("../cmd/types.zig").Parsed;
 
 const McpCatalog = registry.McpCatalog;
 
 /// MCP stdio transport: one JSON-RPC message per line (newline-delimited).
 /// Cursor/Claude speak NDJSON. LSP-style length headers leave them stalled.
-/// `argv.writeStdout` owns the choice between stdout and the test capture.
 fn writeMessage(io: std.Io, body: []const u8) !void {
-    try argv.writeStdout(io, body);
-    try argv.writeStdout(io, "\n");
+    try std.Io.File.stdout().writeStreamingAll(io, body);
+    try std.Io.File.stdout().writeStreamingAll(io, "\n");
 }
 
-/// The descriptor a test feeds the server's messages through. In a test
-/// build the Zig test protocol owns the process stdin, so a test that runs
-/// `glowcap mcp` sets this first.
-pub const test_stdin = if (builtin.is_test) struct {
-    pub var fd: ?std.posix.fd_t = null;
-} else struct {};
-
-fn stdinFd() std.posix.fd_t {
-    if (builtin.is_test) return test_stdin.fd orelse @panic("set mcp.test_stdin.fd before running glowcap mcp in a test");
-    return std.posix.STDIN_FILENO;
+/// One JSON-RPC message, or null at end of stream.
+///
+/// A line longer than the read buffer raises `MessageTooLong` rather than
+/// killing the server. The rest of that line is discarded first, so the next
+/// read starts at a message boundary instead of part-way through the one we
+/// refused. The caller answers with an invalid-request error and carries on.
+fn readMessage(gpa: std.mem.Allocator, reader: anytype) !?[]u8 {
+    while (true) {
+        const line = reader.interface.takeDelimiterInclusive('\n') catch |err| switch (err) {
+            error.EndOfStream => return null,
+            error.StreamTooLong => {
+                // best-effort: a stream that cannot even skip the oversized
+                // line surfaces its failure on the next read.
+                _ = reader.interface.discardDelimiterInclusive('\n') catch {};
+                return error.MessageTooLong;
+            },
+            else => return err,
+        };
+        const trimmed = std.mem.trim(u8, line, " \t\r\n");
+        if (trimmed.len == 0) continue;
+        return try gpa.dupe(u8, trimmed);
+    }
 }
 
 fn catalogFromArg(s: []const u8) ?McpCatalog {
@@ -289,35 +297,55 @@ fn writeError(io: std.Io, gpa: std.mem.Allocator, id_json: []const u8, code: i32
     try writeMessage(io, body.items);
 }
 
+fn closeStdin(io: *std.Io) void {
+    std.Io.File.stdin().close(io.*);
+}
+
 /// Default MCP idle (no message) and max session lifetimes. Zero disables a cap.
 /// Millisecond spans share `clock.nowMs`'s `i64` so every comparison in
-/// `Limits` is plain signed arithmetic against one clock type.
+/// `CapsWatch` is plain signed arithmetic against one clock type.
 pub const default_idle_ms: i64 = 30 * 60 * 1000;
 pub const default_max_session_ms: i64 = 8 * 60 * 60 * 1000;
 
-/// The two caps that end a session. Zero disables a cap. They are checked
-/// between messages, so a tool call in flight ends by its own deadline.
-pub const Limits = struct {
-    idle_ms: i64 = default_idle_ms,
-    max_session_ms: i64 = default_max_session_ms,
+const CapsWatch = struct {
+    io: std.Io,
+    io_box: *std.Io,
+    last_activity_ms: *std.atomic.Value(i64),
+    started_ms: i64,
+    idle_ms: i64,
+    max_session_ms: i64,
+    closed: std.atomic.Value(bool) = .init(false),
 
-    /// The instant the wait for the next message must end: the earlier of the
-    /// idle cap from the last message handled and the session cap from the
-    /// start, or null when both are off.
-    fn deadline(self: Limits, started_ms: i64, last_handled_ms: i64) ?i64 {
-        const idle: ?i64 = if (self.idle_ms != 0) last_handled_ms +| self.idle_ms else null;
-        const session: ?i64 = if (self.max_session_ms != 0) started_ms +| self.max_session_ms else null;
-        const first = idle orelse return session;
-        return @min(first, session orelse first);
+    fn closeOnce(self: *CapsWatch) void {
+        if (self.closed.swap(true, .acq_rel)) return;
+        closeStdin(self.io_box);
     }
 
-    /// Say which cap ended the session at `now`.
-    fn sayFired(self: Limits, io: std.Io, started_ms: i64, now: i64) void {
-        if (self.max_session_ms != 0 and now - started_ms >= self.max_session_ms) {
-            log.info(io, "mcp max session reached, draining", .{});
-        } else {
-            log.info(io, "mcp idle timeout, draining", .{});
+    pub fn run(self: *CapsWatch) void {
+        while (!signals.stopRequested()) {
+            const now = clock.nowMs();
+            if (self.max_session_ms != 0 and now - self.started_ms >= self.max_session_ms) {
+                log.info(self.io, "mcp max session reached, draining", .{});
+                signals.requestStop();
+                self.closeOnce();
+                return;
+            }
+            if (self.idle_ms != 0) {
+                // The activity thread may stamp a reading newer than `now`
+                // between our two loads; the signed difference goes negative
+                // then, which reads as fresh activity, not idleness.
+                const last = self.last_activity_ms.load(.acquire);
+                if (now - last >= self.idle_ms) {
+                    log.info(self.io, "mcp idle timeout, draining", .{});
+                    signals.requestStop();
+                    self.closeOnce();
+                    return;
+                }
+            }
+            // tolerant: a refused sleep is this task's cancel request. Nothing is lost: the watch ends as it does on a stop.
+            std.Io.sleep(self.io, std.Io.Duration.fromMilliseconds(100), .real) catch break;
         }
+        self.closeOnce();
     }
 };
 
@@ -329,23 +357,17 @@ fn parseMs(s: []const u8) ?i64 {
 
 /// Command-tree entry for `glowcap mcp …`.
 pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
-    const stop_fd = ctx.installStop() catch |err| return ctx_mod.stopExit(err);
     ctx.front = .mcp;
     // Same CapTP body shape as argv `--json` so agents parse one contract.
     ctx.json = .json;
     var catalog: McpCatalog = .default;
-    var limits: Limits = .{};
+    var idle_ms: i64 = default_idle_ms;
+    var max_session_ms: i64 = default_max_session_ms;
     if (ctx.environ.get("GLOWCAP_MCP_IDLE_MS")) |v| {
-        limits.idle_ms = parseMs(v) orelse {
-            log.err(ctx.io, "invalid GLOWCAP_MCP_IDLE_MS {s}. Set it to a whole number of milliseconds, 0 to disable, or unset it", .{v});
-            return exit_codes.usage;
-        };
+        if (parseMs(v)) |n| idle_ms = n;
     }
     if (ctx.environ.get("GLOWCAP_MCP_MAX_SESSION_MS")) |v| {
-        limits.max_session_ms = parseMs(v) orelse {
-            log.err(ctx.io, "invalid GLOWCAP_MCP_MAX_SESSION_MS {s}. Set it to a whole number of milliseconds, 0 to disable, or unset it", .{v});
-            return exit_codes.usage;
-        };
+        if (parseMs(v)) |n| max_session_ms = n;
     }
     if (parsed.flagString("tools")) |v| {
         catalog = catalogFromArg(v) orelse {
@@ -354,99 +376,105 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
         };
     }
     if (parsed.flagString("idle-ms")) |v| {
-        limits.idle_ms = parseMs(v) orelse {
+        idle_ms = parseMs(v) orelse {
             log.err(ctx.io, "invalid --idle-ms {s}", .{v});
             return exit_codes.usage;
         };
     }
     if (parsed.flagString("max-session-ms")) |v| {
-        limits.max_session_ms = parseMs(v) orelse {
+        max_session_ms = parseMs(v) orelse {
             log.err(ctx.io, "invalid --max-session-ms {s}", .{v});
             return exit_codes.usage;
         };
     }
-    var read_buf: [65536]u8 = undefined;
-    var lines: stdin_lines.Lines = .{ .fd = stdinFd(), .stop_fd = stop_fd, .buf = &read_buf };
-    var answerer: CatalogAnswerer = .{ .catalog = catalog };
-    serveLines(ctx, &lines, limits, &answerer) catch |err| {
-        if (ctx.closeOwned(.cancel)) |failure| ctx.logCloseFailure("mcp close", failure);
-        return err;
-    };
-    return finishMcp(ctx, exit_codes.ok);
+    return serveMcp(ctx, catalog, idle_ms, max_session_ms);
 }
 
-/// Answer each message from `lines` with `answerer.answer(ctx, body)` until
-/// the input ends, a stop signal arrives, or a cap fires. The caps are read
-/// before each wait, so the idle cap counts from when the last message was
-/// handled and never includes time inside a call. A stop or the session cap ends the loop
-/// without reading further, so requests already buffered are not answered then.
-pub fn serveLines(ctx: *Ctx, lines: *stdin_lines.Lines, limits: Limits, answerer: anytype) !void {
-    const started_ms = clock.nowMs();
-    var last_handled_ms = started_ms;
+fn serveMcp(ctx: *Ctx, catalog: McpCatalog, idle_ms: i64, max_session_ms: i64) !u8 {
+    signals.install();
+    var io_box = ctx.io;
+    var last_activity = std.atomic.Value(i64).init(clock.nowMs());
+    const started_ms = last_activity.load(.unordered);
+    var caps = CapsWatch{
+        .io = ctx.io,
+        .io_box = &io_box,
+        .last_activity_ms = &last_activity,
+        .started_ms = started_ms,
+        .idle_ms = idle_ms,
+        .max_session_ms = max_session_ms,
+    };
+    var caps_future = try ctx.io.concurrent(CapsWatch.run, .{&caps});
+    const code: u8 = exit_codes.ok;
+    var stopped = false;
+    defer {
+        if (!stopped) {
+            signals.requestStop();
+            caps_future.await(ctx.io);
+            if (ctx.closeOwned(.cancel)) |failure| {
+                ctx.logCloseFailure("mcp close", failure);
+            }
+        }
+    }
+
+    var read_buf: [65536]u8 = undefined;
+    var reader = std.Io.File.stdin().reader(ctx.io, &read_buf);
+
     while (!signals.stopRequested()) {
-        const deadline = limits.deadline(started_ms, last_handled_ms);
-        if (deadline) |at| if (clock.nowMs() >= at) return limits.sayFired(ctx.io, started_ms, clock.nowMs());
-        const next = lines.next(ctx.gpa, deadline) catch |err| switch (err) {
-            error.MessageTooLong => {
+        const body = readMessage(ctx.gpa, &reader) catch |err| {
+            if (signals.stopRequested()) break;
+            if (err == error.MessageTooLong) {
                 // Refuse the one message, keep the session. The id is
                 // unknowable here because the line was never parsed, and
                 // JSON-RPC 2.0 says to answer with a null id in exactly that
                 // case.
                 try writeError(ctx.io, ctx.gpa, "null", -32600, "request exceeds the maximum message size");
-                last_handled_ms = clock.nowMs();
                 continue;
-            },
-            else => return err,
-        };
-        const body = switch (next) {
-            .line => |line| line,
-            .end, .stopped => return,
-            .deadline => return limits.sayFired(ctx.io, started_ms, clock.nowMs()),
-        };
+            }
+            return err;
+        } orelse break;
         defer ctx.gpa.free(body);
-        try answerer.answer(ctx, body);
-        last_handled_ms = clock.nowMs();
-    }
-}
+        last_activity.store(clock.nowMs(), .release);
 
-/// Answers each message from the tools in one catalog.
-const CatalogAnswerer = struct {
-    catalog: McpCatalog,
-
-    fn answer(self: *const CatalogAnswerer, ctx: *Ctx, body: []const u8) !void {
         const msg = std.json.parseFromSlice(std.json.Value, ctx.gpa, body, .{}) catch {
             try writeError(ctx.io, ctx.gpa, "null", -32700, "parse error");
-            return;
+            continue;
         };
         defer msg.deinit();
         const root = msg.value;
 
         // Everything below needs an id to answer with, and a well-formed
-        // method to answer about. A request that has one but not the other
-        // is told what is wrong, so the client never waits on a reply that is
-        // not coming.
+        // method to answer about. A request that has one but not the other used
+        // to fall out of the loop in silence, and the client waited on a reply
+        // that was never coming. Say what is wrong instead.
         const maybe_id = try idToJson(ctx.gpa, jsonGet(root, "id"));
         defer if (maybe_id) |owned| ctx.gpa.free(owned);
 
-        const method_val = jsonGet(root, "method") orelse
-            return refuseMalformedRequest(ctx, maybe_id, "request has no \"method\"");
-        const method = switch (method_val) {
-            .string => |m| m,
-            else => return refuseMalformedRequest(ctx, maybe_id, "\"method\" must be a string"),
+        const method = method: {
+            const method_val = jsonGet(root, "method") orelse {
+                try refuseMalformedRequest(ctx, maybe_id, "request has no \"method\"");
+                continue;
+            };
+            switch (method_val) {
+                .string => |s| break :method s,
+                else => {
+                    try refuseMalformedRequest(ctx, maybe_id, "\"method\" must be a string");
+                    continue;
+                },
+            }
         };
         // No `id` means a notification, and JSON-RPC 2.0 forbids answering
         // one. Everything below writes a reply, so there is nothing here a
         // notification could ask for.
-        const id_json = maybe_id orelse return;
+        const id_json = maybe_id orelse continue;
 
         if (std.mem.eql(u8, method, "initialize")) {
             try handleInitialize(ctx.io, ctx.gpa, id_json, root);
         } else if (std.mem.eql(u8, method, "notifications/initialized") or std.mem.eql(u8, method, "initialized")) {
             // no-op
         } else if (std.mem.eql(u8, method, "tools/list")) {
-            try handleToolsList(ctx.io, ctx.gpa, id_json, self.catalog);
+            try handleToolsList(ctx.io, ctx.gpa, id_json, catalog);
         } else if (std.mem.eql(u8, method, "tools/call")) {
-            try handleToolsCall(ctx, id_json, root, self.catalog);
+            try handleToolsCall(ctx, id_json, root, catalog);
         } else if (std.mem.eql(u8, method, "ping")) {
             var resp: std.ArrayList(u8) = .empty;
             defer resp.deinit(ctx.gpa);
@@ -456,7 +484,11 @@ const CatalogAnswerer = struct {
             try writeError(ctx.io, ctx.gpa, id_json, -32601, "method not found");
         }
     }
-};
+    signals.requestStop();
+    caps_future.await(ctx.io);
+    stopped = true;
+    return finishMcp(ctx, code);
+}
 
 fn finishMcp(ctx: *Ctx, code: u8) u8 {
     if (ctx.closeOwned(.cancel)) |failure| {

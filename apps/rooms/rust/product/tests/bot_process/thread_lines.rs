@@ -20,8 +20,9 @@ pub(super) fn said_in(rig: &Rig, at: u64, from: &str, text: &str, word: &str) {
 
 /// Every line the stand-in session holds, with its rewrites applied.
 pub(super) fn book(rig: &Rig) -> Vec<Value> {
+	let text = std::fs::read_to_string(rig.rooms.join("lines.jsonl")).unwrap_or_default();
 	let mut held: Vec<Value> = Vec::new();
-	for row in rig.rows("lines.jsonl") {
+	for row in text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()) {
 		match row["rewrote"].as_u64() {
 			Some(number) => {
 				if let Some(line) = held.iter_mut().find(|line| line["number"] == number) {

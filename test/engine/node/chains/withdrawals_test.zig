@@ -9,26 +9,31 @@ const crypto = glowcap.foundation.crypto;
 const Node = engine.Node;
 
 const harness = @import("../harness.zig");
-const expectChainIsFilter = @import("support.zig").expectChainIsFilter;
+const support = @import("support.zig");
+const expectChainIsFilter = support.expectChainIsFilter;
 
 const Rows = @FieldType(@FieldType(@FieldType(Node, "redeems"), "withdrawals"), "rows");
 const Key = @FieldType(Rows.KV, "key");
+
+fn exporterKey(exporter: engine.PeerHandle, answer: u64) Key {
+    return .{ .peer_handle = exporter, .answer = answer };
+}
 
 fn namesExporter(key: Key, _: anytype, peer: engine.PeerHandle) bool {
     return key.peer_handle == peer;
 }
 
 fn withdrawChain(node: *Node, exporter: engine.PeerHandle) !usize {
-    return expectChainIsFilter(&node.redeems.withdrawals.rows, node.peers.getPtr(exporter).?.chains.withdrawals, exporter, namesExporter);
+    return expectChainIsFilter(node, exporter, "withdrawals", &node.redeems.withdrawals.rows, exporterKey, namesExporter);
 }
 
 /// The chain's keys from head to tail.
 fn chainKeys(node: *Node, exporter: engine.PeerHandle, out: []Key) []Key {
-    var cursor = node.peers.getPtr(exporter).?.chains.withdrawals;
+    var cursor = support.headOf(node, exporter, "withdrawals");
     var len: usize = 0;
-    while (cursor) |key| : (len += 1) {
-        out[len] = key;
-        cursor = node.redeems.withdrawals.rows.getPtr(key).?.chain.next;
+    while (cursor != support.emptyHead("withdrawals")) : (len += 1) {
+        out[len] = exporterKey(exporter, cursor);
+        cursor = node.redeems.withdrawals.rows.getPtr(out[len]).?.chain.next;
     }
     return out[0..len];
 }

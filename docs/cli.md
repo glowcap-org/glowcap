@@ -238,9 +238,6 @@ prepares the product on first use. The configuration lives in
 - MCP state defaults to `.local/glowcap-mcp-state` under the working
   directory, so an agent gets its own identity unless `GLOWCAP_STATE` points
   it somewhere else.
-- `--idle-ms` and `--max-session-ms` end the server between messages, so a
-  tool call in flight ends by its own deadline first. Idle time counts from
-  the last message the server handled.
 - `listen` is an MCP tool in the `default` and `full` catalogs.
 - The tool schemas are generated from the CapTP command registry
   (`--repl` stays command-line only). `call`, `tell`, and `fetch` take named
@@ -296,18 +293,9 @@ eval "$(glowcap completion bash)"   # or zsh | fish
 ```
 
 A script picks its identity with `GLOWCAP_STATE`, `GLOWCAP_IDENTITY`, or
-`--identity`, and should pass `--json` on every `ocapn` verb and on `version`.
-`help`, `completion`, and `griddle` have one output shape and no identity, so
-they refuse `--json`, `--plain`, and `--identity`. `ocapn info` prints the
+`--identity`, and should pass `--json` on every verb. `ocapn info` prints the
 session summary: `front` (`argv`, `repl`, or `mcp`), the state path, and the
 partner's `abort_kind` and `abort` reason when one was retained.
-`info` and `identity` only read: with no identity yet, `info` reports
-`identity` as none (`null` in JSON) and `identity` refuses, and neither creates
-the state directory, its lock, or a seed.
-
-The identity file is a 32-byte seed that only you can read. glowcap refuses
-a file of any other size, and one that others can read and it cannot
-restrict, so give the file mode 0600.
 
 A broken call prints `{"ok":false,"broken":"<text>","cause":{...}}`. The text
 is for a person, and a partner can write any text there. `cause` says who
@@ -333,7 +321,7 @@ or any process that registered its identity at a relay instead.
   `GLOWCAP_RENDEZVOUS` supplies one for a bare locator.
 - The route may be `ws` or `wss`. WSS trusts the platform's root certificates
   by default. For a private deployment, set `GLOWCAP_RELAY_CA_FILE` to a PEM
-  bundle of roots. The CLI reads it when a relay dial or listen starts.
+  bundle of roots. The CLI reads it once at startup.
 - `keyed-relay` carries cleartext CapTP frames and does not prove who
   answered. Use `noise-relay` to seal the path, which browsers accept too
   ([known limitations](boundaries.md#browser-reachability)).

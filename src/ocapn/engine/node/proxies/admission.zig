@@ -81,7 +81,7 @@ const PreparedRecipient = struct {
     fn commit(self: *PreparedRecipient, node: *Node) void {
         // `Prepared.commit` commits the home before its recipients.
         const proxy = node.promise_proxies.getPtr(self.home_key) orelse unreachable;
-        proxy.recipients.appendAssumeCapacity(.{
+        topology.appendRecipient(node, self.home_key, proxy, .{
             .peer = self.peer,
             .export_position = self.projection.export_position,
             .target = self.projection.answer_target,
@@ -167,7 +167,8 @@ pub fn withdraw(self: *Node, receipt: Receipt) void {
         if (recipient.peer == receipt.peer and std.meta.eql(recipient.target, receipt.target))
             break i;
     } else unreachable;
-    var removed = proxy.recipients.orderedRemove(index);
+    // Nothing reads recipient order, so a swap keeps the removal constant.
+    var removed = topology.removeRecipient(self, receipt.home_key, proxy, @intCast(index));
     topology.retireEscrow(self, &removed);
     // A settled projection belongs to its settlement: the carrier drain or
     // the partner's release collects it. Only the pending projection this

@@ -315,7 +315,6 @@ pub const Host = struct {
     pub const closeOutcome = host_close.closeOutcome;
     pub const beginSessionClose = host_close.beginSessionClose;
     pub const closeWaitMs = host_close.closeWaitMs;
-    pub const nearestCloseDeadline = host_close.nearestCloseDeadline;
     pub const progressSessionCloses = host_close.progressSessionCloses;
     pub const sessionCloseOutcome = host_close.sessionCloseOutcome;
     pub const sessionCloseActionDelivered = host_close.sessionCloseActionDelivered;

@@ -1,6 +1,6 @@
 //! A turn names the lines that asked it, and the transcript it hosts names the
 //! line each of its person entries came from, as the session numbered them.
-use super::feed::{hosted, hosting, hosts, transcripts};
+use super::feed::{all_calls, hosted, hosting, hosts, transcripts};
 use super::rig::{HARNESS, Rig, eventually};
 use rooms_application::room::author::Author;
 use serde_json::{Value, json};
@@ -48,7 +48,7 @@ fn room_from(rig: &Rig, at: u64, sender: &str, text: &str) {
 /// The object a call `name` logged with `text`, once it is there.
 fn object(rig: &Rig, name: &str, text: &str) -> u64 {
 	eventually(name, || {
-		let calls = rig.calls();
+		let calls = all_calls(rig);
 		let call = calls.iter().find(|call| call["call"] == name && call["text"] == text)?;
 		call["base"].as_u64()
 	})
@@ -174,10 +174,13 @@ fn a_room_turn_names_the_agent_line_that_links_it() {
 fn names_the_agent_line(rig: &Rig, line: &Value) {
 	assert_eq!(line["from"], "bot");
 	assert!(line["at"].as_u64().is_some_and(|at| at > 0), "{line}");
-	let row = rig
-		.rows("lines.jsonl")
-		.into_iter()
-		.next()
-		.expect("the stand-in logged no line in lines.jsonl");
+	let row: Value = serde_json::from_str(
+		std::fs::read_to_string(rig.rooms.join("lines.jsonl"))
+			.unwrap()
+			.lines()
+			.next()
+			.unwrap(),
+	)
+	.unwrap();
 	assert_eq!(line["id"], row["number"]);
 }

@@ -24,9 +24,7 @@ pub fn nextSessionSeed(self: *Host) [crypto.seed_bytes]u8 {
     var counter_bytes: [8]u8 = undefined;
     std.mem.writeInt(u64, &counter_bytes, self.session_seed_counter, .little);
     var out: [crypto.seed_bytes]u8 = undefined;
-    defer std.crypto.secureZero(u8, &out);
     var hasher = std.crypto.hash.Blake3.initKdf(session_seed_domain, .{});
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&hasher));
     hasher.update(&self.session_seed_root);
     hasher.update(&counter_bytes);
     hasher.final(&out);
@@ -39,7 +37,6 @@ pub fn nextSessionSeed(self: *Host) [crypto.seed_bytes]u8 {
 pub fn wireHashSalt(session_seed: [crypto.seed_bytes]u8) u64 {
     var out: [8]u8 = undefined;
     var hasher = std.crypto.hash.Blake3.initKdf("glowcap wire hash salt v1", .{});
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&hasher));
     hasher.update(&session_seed);
     hasher.final(&out);
     return std.mem.readInt(u64, &out, .little);
@@ -50,9 +47,7 @@ pub fn wireHashSalt(session_seed: [crypto.seed_bytes]u8) u64 {
 /// handshake. The caller wipes it once the channel holds its keys.
 pub fn noiseEphemeralSeed(session_seed: [crypto.seed_bytes]u8) [crypto.seed_bytes]u8 {
     var out: [crypto.seed_bytes]u8 = undefined;
-    defer std.crypto.secureZero(u8, &out);
     var hasher = std.crypto.hash.Blake3.initKdf("glowcap noise ephemeral v1", .{});
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&hasher));
     hasher.update(&session_seed);
     hasher.final(&out);
     return out;

@@ -39,7 +39,7 @@ pub const Store = struct {
         // directory from an `openDir` that failed for some other reason, and it
         // re-verifies when another creator wins the race between the probe and
         // the create.
-        path_io.ensureDirPath(io, dir, .default_dir) catch return Error.MakePathFailed;
+        path_io.ensureDirPath(io, dir) catch return Error.MakePathFailed;
         return .{
             .allocator = allocator,
             .io = io,

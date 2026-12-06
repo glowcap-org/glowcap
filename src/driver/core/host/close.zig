@@ -241,22 +241,16 @@ pub fn removeSessionCloseTiming(self: *Host, peer_handle: engine.PeerHandle) voi
     removedDeadline(self, removed.value);
 }
 
-/// The nearest finite Host or session close deadline, or null when no timer
-/// can advance close.
-pub fn nearestCloseDeadline(self: *const Host) ?i64 {
-    var nearest = closeDeadline(self);
-    if (nextSessionCloseDeadline(self)) |deadline| {
-        if (nearest == null or deadline < nearest.?) nearest = deadline;
-    }
-    return nearest;
-}
-
 /// Milliseconds until the nearest finite Host or session close deadline. `-1`
 /// means no timer can advance close. Zero means progress is due now. Keeping
 /// the selection and clamp here lets every adapter project the same close
 /// policy without reconstructing it from separate observations.
 pub fn closeWaitMs(self: *const Host, now_ms: i64) i64 {
-    const deadline = nearestCloseDeadline(self) orelse return -1;
+    var nearest = closeDeadline(self);
+    if (nextSessionCloseDeadline(self)) |deadline| {
+        if (nearest == null or deadline < nearest.?) nearest = deadline;
+    }
+    const deadline = nearest orelse return -1;
     if (deadline <= now_ms) return 0;
     return std.math.sub(i64, deadline, now_ms) catch std.math.maxInt(i64);
 }

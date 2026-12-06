@@ -109,14 +109,13 @@ pub fn hostNewIn(
         else => local_turn_budget,
     };
     opts.release_on_drop = release_on_drop != 0;
-    // The Host keeps its own copies, so these stack copies are wiped as
-    // this call returns.
-    var identity_seed = seed_nn[0..crypto.seed_bytes].*;
-    defer std.crypto.secureZero(u8, &identity_seed);
-    var session_root = seed_nn[crypto.seed_bytes..session_root_len].*;
-    defer std.crypto.secureZero(u8, &session_root);
-    opts.capability_id_issuer = capability_ids.issuer(identity_seed);
-    const core = Host.init(alloc, identity_seed, session_root, opts) catch |err| {
+    opts.capability_id_issuer = capability_ids.issuer(seed_nn[0..crypto.seed_bytes].*);
+    const core = Host.init(
+        alloc,
+        seed_nn[0..crypto.seed_bytes].*,
+        seed_nn[crypto.seed_bytes..session_root_len].*,
+        opts,
+    ) catch |err| {
         alloc.destroy(inst);
         return errToCode(err);
     };

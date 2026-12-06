@@ -572,7 +572,7 @@ fn append(path: &Path, line: &str) {
 		.create(true)
 		.append(true)
 		.open(path)
-		.and_then(|mut file| file.write_all(format!("{line}\n").as_bytes()));
+		.and_then(|mut file| writeln!(file, "{line}"));
 	if let Err(error) = written {
 		eprintln!("fake acp: appending to {}: {error}", path.display());
 		std::process::exit(2);

@@ -5,7 +5,6 @@ const identity_mod = @import("operability/identity.zig");
 const state_lock = @import("operability/state_lock.zig");
 const xdg = @import("operability/xdg.zig");
 const relay_runtime = @import("ocapn/relay_runtime.zig");
-const signals = @import("operability/signals.zig");
 
 const crypto = glowcap.foundation.crypto;
 const FailureChain = glowcap.foundation.FailureChain;
@@ -26,30 +25,6 @@ pub const Sink = union(enum) {
     buffer: *std.ArrayList(u8),
 };
 
-/// What the identity steps return. Every refusal but allocation and
-/// cancellation has already been said, with its next action, by `Ctx`.
-pub const IdentityError = error{ Busy, IdentityRefused, OutOfMemory, Canceled };
-
-/// The exit for an identity refusal (`glowcap help` lists the codes).
-pub fn identityExit(err: IdentityError) u8 {
-    return switch (err) {
-        error.Busy => exit_codes.busy,
-        error.IdentityRefused => exit_codes.identity,
-        error.OutOfMemory, error.Canceled => exit_codes.internal,
-    };
-}
-
-/// What `Ctx.installStop` returns once it has said why and what to do.
-pub const StopError = error{StopRefused};
-
-/// The exit for a refused stop. No code names a local resource limit, so it
-/// is the internal one.
-pub fn stopExit(err: StopError) u8 {
-    return switch (err) {
-        error.StopRefused => exit_codes.internal,
-    };
-}
-
 pub const Ctx = struct {
     io: Io,
     gpa: std.mem.Allocator,
@@ -59,9 +34,6 @@ pub const Ctx = struct {
     json: JsonMode = .human,
     identity_path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined,
     identity_path: []const u8 = "",
-    /// The process identity once loaded. `deinit` wipes it. `identity` and
-    /// `mintSecret` lend it by pointer, a driver call takes its own copy, and
-    /// the public-key steps wipe the copy they read.
     secret: ?crypto.SecretKey = null,
     /// Live session for REPL / MCP multi-command context.
     /// The dial transports a retained session keeps reaching through. The
@@ -98,96 +70,29 @@ pub const Ctx = struct {
         return if (self.front == .mcp) .mcp_local else .product;
     }
 
-    /// The identity path from `--identity`, `GLOWCAP_IDENTITY`, or the state
-    /// directory. Idempotent.
-    pub fn resolveIdentityPath(self: *Ctx) IdentityError!void {
-        if (self.identity_path.len > 0) return;
-        self.identity_path = xdg.defaultIdentityPath(&self.identity_path_buf, self.environ, self.statePosture()) catch |err| {
-            self.logErr("cannot form the identity path from GLOWCAP_STATE, GLOWCAP_IDENTITY, or HOME: {s}. Set GLOWCAP_STATE to a shorter path", .{@errorName(err)});
-            return error.IdentityRefused;
-        };
+    pub fn resolveIdentityPath(self: *Ctx) !void {
+        self.identity_path = try xdg.defaultIdentityPath(&self.identity_path_buf, self.environ, self.statePosture());
     }
 
     /// Acquire the product identity/state lock once (non-blocking). Idempotent.
-    pub fn ensureStateLock(self: *Ctx) IdentityError!void {
+    pub fn ensureStateLock(self: *Ctx) !void {
         if (self.state_guard != null) return;
-        try self.resolveIdentityPath();
-        self.state_guard = state_lock.tryAcquireForIdentity(self.io, self.identity_path) catch |err| {
-            var buf: [512]u8 = undefined;
-            return self.refuseIdentity(err, state_lock.describeLockFailure(&buf, err, self.identity_path));
-        };
+        if (self.identity_path.len == 0) try self.resolveIdentityPath();
+        self.state_guard = try state_lock.tryAcquireForIdentity(self.io, self.identity_path);
     }
 
-    /// The Host identity key under the state lock, minted on first use and
-    /// shared by dial and listen. It points at the context's secret, and a
-    /// caller dereferences it only in the driver call that takes its own copy.
-    pub fn identity(self: *Ctx) IdentityError!*const crypto.SecretKey {
-        if (self.secret == null) {
-            try self.ensureStateLock();
-            self.secret = identity_mod.loadOrMint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
-        }
-        return &self.secret.?;
-    }
-
-    /// A new identity under the state lock, lent as `identity` lends it. An
-    /// existing one is refused.
-    pub fn mintSecret(self: *Ctx) IdentityError!*const crypto.SecretKey {
+    pub fn ensureSecret(self: *Ctx) !crypto.SecretKey {
+        if (self.secret) |s| return s;
         try self.ensureStateLock();
-        self.secret = identity_mod.mint(self.io, self.identity_path) catch |err| return self.refuseSecret(err);
-        return &self.secret.?;
+        if (self.identity_path.len == 0) try self.resolveIdentityPath();
+        const s = try identity_mod.loadOrMint(self.io, self.identity_path);
+        self.secret = s;
+        return s;
     }
 
-    /// The existing identity's public key, or null when there is none. It
-    /// creates no directory, lock, or seed, and takes no lock: a seed only
-    /// ever appears whole (mint links a finished file into place), so a read
-    /// cannot tear. The secret it reads is wiped, not kept, so a later
-    /// `identity` still takes the lock.
-    pub fn peekPublicKey(self: *Ctx) IdentityError!?crypto.PeerKey {
-        if (self.secret) |*held| return held.publicKey();
-        try self.resolveIdentityPath();
-        var loaded = identity_mod.load(self.io, self.identity_path) catch |err| switch (err) {
-            error.IdentityMissing => return null,
-            else => return self.refuseSecret(err),
-        };
-        defer std.crypto.secureZero(u8, std.mem.asBytes(&loaded));
-        return loaded.publicKey();
-    }
-
-    /// The existing identity's public key, read as `peekPublicKey` reads it.
-    /// None is refused.
-    pub fn loadPublicKey(self: *Ctx) IdentityError!crypto.PeerKey {
-        return try self.peekPublicKey() orelse self.refuseSecret(error.IdentityMissing);
-    }
-
-    fn refuseSecret(self: *Ctx, err: anyerror) IdentityError {
-        var buf: [512]u8 = undefined;
-        return self.refuseIdentity(err, identity_mod.describeFailure(&buf, err, self.identity_path));
-    }
-
-    /// Say `message` once and narrow `err` to what a verb needs to choose its
-    /// exit: a held lock, or any other refusal already explained.
-    fn refuseIdentity(self: *Ctx, err: anyerror, message: []const u8) IdentityError {
-        switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Canceled => return error.Canceled,
-            else => {},
-        }
-        self.logErr("{s}", .{message});
-        return if (err == error.Busy) error.Busy else error.IdentityRefused;
-    }
-
-    /// Install the process stop and return the stop pipe's read end. A verb
-    /// that drains on a stop calls this before any state, thread, child, or
-    /// output. A refusal is said once, with its next action.
-    pub fn installStop(self: *Ctx) StopError!std.posix.fd_t {
-        return signals.install() catch |err| {
-            switch (err) {
-                error.ProcessFdQuotaExceeded => self.logErr("cannot open a descriptor for the stop signal: this process is at its open-file limit. Raise the limit (ulimit -n) and run again", .{}),
-                error.SystemFdQuotaExceeded => self.logErr("cannot open a descriptor for the stop signal: the system is at its open-file limit. Close files elsewhere or raise the system limit, then run again", .{}),
-                error.Unexpected => self.logErr("cannot open a pipe for the stop signal: the system refused it. Run again", .{}),
-            }
-            return error.StopRefused;
-        };
+    /// Host identity from the product identity file, shared by dial and listen.
+    pub fn identity(self: *Ctx) !glowcap.driver.Identity {
+        return .{ .keyed = try self.ensureSecret() };
     }
 
     pub fn writeResult(self: *Ctx, bytes: []const u8) !void {
@@ -418,8 +323,5 @@ pub const Ctx = struct {
             g.deinit();
             self.state_guard = null;
         }
-        // Wipe the copy this context holds for the life of the process.
-        if (self.secret) |*s| std.crypto.secureZero(u8, std.mem.asBytes(s));
-        self.secret = null;
     }
 };

@@ -87,7 +87,7 @@ fn drawBorderTitle(win: Window, title: []const u8, style: vaxis.Style) void {
 
 pub fn drawStatus(win: Window, ctx: *Ctx, frame: std.mem.Allocator, panel_label: []const u8) void {
     fillRowBg(win, 0, theme.styleStatusBar());
-    const id: []const u8 = if (ctx.secret) |*secret| blk: {
+    const id: []const u8 = if (ctx.secret) |secret| blk: {
         const d = secret.publicKey().toDesignator();
         break :blk d[0..@min(12, d.len)];
     } else "-";

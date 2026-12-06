@@ -6,7 +6,6 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const residents = @import("../residents.zig");
-const SteppedClock = @import("../../../support/stepped_clock.zig").SteppedClock;
 
 const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
@@ -100,11 +99,6 @@ pub const AcceptOwnershipResident = struct {
     parking: bool = false,
     park_calls: usize = 0,
     park_timeout_ms: ?i32 = null,
-    /// A parking resident that declines each park after moving this clock,
-    /// as a park that spent time before giving up would.
-    declined_park: ?DeclinedPark = null,
-
-    pub const DeclinedPark = struct { clock: *const SteppedClock, spent_ms: i64 };
 
     pub const transport = "x-accept-ownership";
     pub const alternate_transport = "x-accept-ownership-alt";
@@ -160,9 +154,7 @@ pub const AcceptOwnershipResident = struct {
         const self = of(ctx);
         self.park_calls += 1;
         self.park_timeout_ms = timeout_ms;
-        const declined = self.declined_park orelse return .timeout;
-        declined.clock.advanceMs(declined.spent_ms);
-        return .unavailable;
+        return .timeout;
     }
 
     fn watch(_: *anyopaque, _: i32) error{OutOfMemory}!void {}

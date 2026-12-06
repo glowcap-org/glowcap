@@ -26,14 +26,10 @@ pub fn issuer(seed: [crypto.seed_bytes]u8) driver_core.CapabilityIdIssuer {
 }
 
 fn deriveKey(seed: [crypto.seed_bytes]u8) [16]u8 {
-    // The hasher buffers the seed's tail and the digest holds the key, so
-    // both are wiped as the key leaves.
     var hasher = std.crypto.hash.sha2.Sha256.init(.{});
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&hasher));
     hasher.update("glowcap opaque capability id permutation\x00");
     hasher.update(&seed);
     var digest: [32]u8 = undefined;
-    defer std.crypto.secureZero(u8, &digest);
     hasher.final(&digest);
     return digest[0..16].*;
 }

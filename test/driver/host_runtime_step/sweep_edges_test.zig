@@ -114,8 +114,8 @@ test "the park bound leaves the session a pump is itself opening to that pump" {
     // left out of that poll.
     const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
     wire.link.read_deferred = true;
-    // The listing the read that deferred would have made.
-    rig.runtime.held_wires.add(wire);
+    // The hint a sweep that saw the wire would have set.
+    rig.runtime.held_input_possible = true;
     const bound = driver.HostRuntime.testing.parkBoundMs;
     try std.testing.expectEqual(@as(i32, 0), bound(&rig.runtime, 500, null));
     try std.testing.expectEqual(@as(i32, 500), bound(&rig.runtime, 500, rig.session));
@@ -233,16 +233,15 @@ test "a failed offer inside the read closes the attended wire once and the read 
     try expectClosedOnceAndQuiet(rig, base + 1);
 }
 
-test "attending a wire whose replay leaves a resumable tail lists the wire" {
+test "attending a wire whose replay leaves a resumable tail raises the held-input hint" {
     const rig = try Rig.createWith(std.testing.allocator, 60, false, waterline);
     defer rig.destroy();
     try rig.park(60);
-    const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
-    // The state is constructed: the read that parked listed the wire, and
-    // only the attend's own listing is under test.
-    rig.runtime.held_wires.remove(wire);
+    // The state is constructed: the sweep that precedes a wait has run and
+    // found nothing, and the embedder attends from a callback in the window.
+    rig.runtime.held_input_possible = false;
     try rig.runtime.attendSession(rig.session);
     // The replay's feed reached the waterline and kept the rest in the tail.
     try std.testing.expect(rig.session.inboundResumable());
-    try std.testing.expect(rig.runtime.held_wires.contains(wire));
+    try std.testing.expect(rig.runtime.held_input_possible);
 }

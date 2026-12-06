@@ -4,8 +4,6 @@
 //! admitted and their owned form transferred into that Host, and the pure
 //! durable-seed helper constructs keyed locator designators.
 
-const std = @import("std");
-
 const foundation = @import("foundation");
 const model = @import("model");
 
@@ -38,11 +36,8 @@ pub fn glowcap_host_designator_from_seed(
         return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     }
     var seed_arr: [foundation.crypto.seed_bytes]u8 = undefined;
-    defer std.crypto.secureZero(u8, &seed_arr);
     @memcpy(&seed_arr, seed_bytes);
-    var secret = foundation.crypto.SecretKey.fromSeed(seed_arr);
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
-    const designator = secret.publicKey().toDesignator();
+    const designator = foundation.crypto.SecretKey.fromSeed(seed_arr).publicKey().toDesignator();
     @memcpy(out_buf[0..designator.len], &designator);
     return shared.GLOWCAP_OK;
 }

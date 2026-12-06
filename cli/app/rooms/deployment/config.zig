@@ -3,7 +3,6 @@
 //! override is never overwritten by an update.
 const std = @import("std");
 const log = @import("../../../operability/log.zig");
-const path_io = @import("../../../operability/path_io.zig");
 const Io = std.Io;
 
 pub const Config = struct {
@@ -30,7 +29,11 @@ pub const Config = struct {
     }
 
     pub fn write(self: Config, name: []const u8, bytes: []const u8, replace: bool) !void {
-        try path_io.writePrivateFile(self.io, self.dir, name, bytes, replace);
+        var file = try self.dir.createFileAtomic(self.io, name, .{ .permissions = .fromMode(0o600), .replace = replace });
+        defer file.deinit(self.io);
+        try file.file.writeStreamingAll(self.io, bytes);
+        try file.file.sync(self.io);
+        if (replace) try file.replace(self.io) else try file.link(self.io);
     }
 
     /// Persist names published inside a directory. Opening a read handle here

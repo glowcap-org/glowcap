@@ -4,10 +4,10 @@ const std = @import("std");
 const types = @import("types.zig");
 const cmd = @import("mod.zig");
 const completion_mod = @import("completion.zig");
-const ctx_mod = @import("../ctx.zig");
-const Ctx = ctx_mod.Ctx;
+const Ctx = @import("../ctx.zig").Ctx;
 const exit_codes = @import("../exit_codes.zig");
 const argv = @import("../argv.zig");
+const identity_mod = @import("../operability/identity.zig");
 const log = @import("../operability/log.zig");
 const registry = @import("../registry.zig");
 const repl = @import("../repl/mod.zig");
@@ -22,16 +22,11 @@ const Parsed = types.Parsed;
 
 const build_options = @import("build_options");
 
-const json_flag: Flag = .{ .long = "json", .help = "Emit JSON on stdout", .persistent = true };
-const plain_flag: Flag = .{ .long = "plain", .help = "Emit human text on stdout (default)", .persistent = true };
 const root_flags = [_]Flag{
-    json_flag,
-    plain_flag,
+    .{ .long = "json", .help = "Emit JSON on stdout", .persistent = true },
+    .{ .long = "plain", .help = "Emit human text on stdout (default)", .persistent = true },
     .{ .long = "identity", .help = "Path to CapTP identity seed", .kind = .string_flag, .persistent = true },
 };
-/// `version` can say itself in JSON but has no identity, so it starts its
-/// own scope with the output flags alone.
-const version_flags = [_]Flag{ json_flag, plain_flag };
 
 /// CapTP leaves: projection of `registry.commands` (sole verb table).
 const ocapn_children = blk: {
@@ -50,7 +45,7 @@ const ocapn_children = blk: {
 
 const mcp_flags = [_]Flag{
     .{ .long = "tools", .help = "MCP catalog: default|full|readonly", .kind = .string_flag },
-    .{ .long = "idle-ms", .help = std.fmt.comptimePrint("Close this many milliseconds after the last message (default {d}, 0 disables, or GLOWCAP_MCP_IDLE_MS)", .{mcp.default_idle_ms}), .kind = .string_flag },
+    .{ .long = "idle-ms", .help = std.fmt.comptimePrint("Close after this many idle milliseconds (default {d}, 0 disables, or GLOWCAP_MCP_IDLE_MS)", .{mcp.default_idle_ms}), .kind = .string_flag },
     .{ .long = "max-session-ms", .help = std.fmt.comptimePrint("Close after this many milliseconds in total (default {d}, 0 disables, or GLOWCAP_MCP_MAX_SESSION_MS)", .{mcp.default_max_session_ms}), .kind = .string_flag },
 };
 
@@ -65,8 +60,21 @@ const app_children = [_]Command{
 
 fn runInit(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
     _ = parsed;
-    const key = ctx.mintSecret() catch |err| return ctx_mod.identityExit(err);
-    const designator = key.publicKey().toDesignator();
+    if (ctx.identity_path.len == 0) try ctx.resolveIdentityPath();
+    ctx.ensureStateLock() catch |err| {
+        return @import("../operability/state_lock.zig").refuseLockFailure(ctx.io, err, ctx.identity_path);
+    };
+    const secret = identity_mod.mint(ctx.io, ctx.identity_path) catch |err| switch (err) {
+        error.PathAlreadyExists => {
+            log.err(ctx.io, "identity already exists at {s}", .{ctx.identity_path});
+            return exit_codes.identity;
+        },
+        else => {
+            log.err(ctx.io, "init failed: {s}", .{@errorName(err)});
+            return identity_mod.mapLoadError(err);
+        },
+    };
+    const designator = secret.publicKey().toDesignator();
     if (ctx.json == .json) {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(ctx.gpa);
@@ -86,8 +94,14 @@ fn runInit(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
 
 fn runIdentity(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
     _ = parsed;
-    const public_key = ctx.loadPublicKey() catch |err| return ctx_mod.identityExit(err);
-    const designator = public_key.toDesignator();
+    if (ctx.identity_path.len == 0) try ctx.resolveIdentityPath();
+    ctx.ensureStateLock() catch |err| {
+        return @import("../operability/state_lock.zig").refuseLockFailure(ctx.io, err, ctx.identity_path);
+    };
+    const secret = identity_mod.load(ctx.io, ctx.identity_path) catch |err| {
+        return identity_mod.mapLoadError(err);
+    };
+    const designator = secret.publicKey().toDesignator();
     if (ctx.json == .json) {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(ctx.gpa);
@@ -107,16 +121,12 @@ fn runIdentity(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
 fn runVersion(ctx: *Ctx, parsed: *Parsed) anyerror!u8 {
     _ = parsed;
     var buf: [256]u8 = undefined;
-    const version = .{
+    const msg = try std.mem.print(&buf, "glowcap {d}.{d}.{d}\ncaptp-profile {s}\n", .{
         build_options.version_major,
         build_options.version_minor,
         build_options.version_patch,
         build_options.captp_profile,
-    };
-    const msg = switch (ctx.json) {
-        .human => try std.mem.print(&buf, "glowcap {d}.{d}.{d}\ncaptp-profile {s}\n", version),
-        .json => try std.mem.print(&buf, "{{\"ok\":true,\"version\":\"{d}.{d}.{d}\",\"captp_profile\":\"{s}\"}}\n", version),
-    };
+    });
     try argv.writeStdout(ctx.io, msg);
     return exit_codes.ok;
 }
@@ -184,7 +194,6 @@ const root_children = [_]Command{
     .{
         .name = "completion",
         .short_help = "Print shell completion script",
-        .inherit_flags = false,
         .positionals = &[_]Positional{.{ .name = "shell", .help = "bash | zsh | fish" }},
         .run = runCompletion,
     },
@@ -192,14 +201,11 @@ const root_children = [_]Command{
         .name = "version",
         .short_help = "Print glowcap version",
         .aliases = &[_][]const u8{ "--version", "-V" },
-        .inherit_flags = false,
-        .flags = &version_flags,
         .run = runVersion,
     },
     .{
         .name = "help",
         .short_help = "Help for a command (or root)",
-        .inherit_flags = false,
         .positionals = &[_]Positional{.{ .name = "topic", .help = "command path", .required = false, .variadic = true }},
         .run = runHelp,
     },

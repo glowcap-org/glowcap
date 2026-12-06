@@ -494,9 +494,9 @@ fn a_check_in_beside_a_waiting_thread_runs_and_the_next_turn_resumes_the_session
 	// The conversation's one working directory the agent opened sessions in.
 	let opens = std::fs::read_dir(world.rig.dir.join("work"))
 		.unwrap()
-		.map(|entry| super::rig::logged_lines(&entry.unwrap().path(), "opens.log"))
-		.find(|opens| !opens.is_empty())
+		.find_map(|entry| std::fs::read_to_string(entry.unwrap().path().join("opens.log")).ok())
 		.unwrap();
+	let opens: Vec<&str> = opens.lines().collect();
 	let session = opens[0].strip_prefix("new ").unwrap();
 	assert_eq!(
 		opens,

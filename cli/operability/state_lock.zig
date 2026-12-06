@@ -6,6 +6,7 @@
 //! `<path>.lock` beside the file instead. Released on process exit (and
 //! explicitly on `Guard.deinit`).
 const std = @import("std");
+const exit_codes = @import("../exit_codes.zig");
 const log = @import("log.zig");
 const path_io = @import("path_io.zig");
 
@@ -58,18 +59,17 @@ pub fn tryAcquireShared(io: Io, state_dir: []const u8) !Guard {
 }
 
 fn tryAcquireDirectory(io: Io, state_dir: []const u8, mode: Io.File.Lock) !Guard {
-    try path_io.ensureDirPath(io, state_dir, .default_dir);
+    try path_io.ensureDirPath(io, state_dir);
     var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try lockPath(&path_buf, state_dir);
     return tryAcquirePath(io, path, mode);
 }
 
-/// Non-blocking exclusive acquire for the identity at `identity_path`. A
-/// missing state directory is created owner-only, as is every lock file.
+/// Non-blocking exclusive acquire for the identity at `identity_path`.
 pub fn tryAcquireForIdentity(io: Io, identity_path: []const u8) !Guard {
     var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try lockPathForIdentity(&path_buf, identity_path);
-    try path_io.ensureParentDir(io, path, path_io.private_dir);
+    try path_io.ensureParentDir(io, path);
     return tryAcquirePath(io, path, .exclusive);
 }
 
@@ -77,7 +77,6 @@ fn tryAcquirePath(io: Io, path: []const u8, mode: Io.File.Lock) !Guard {
     const file = Io.Dir.cwd().createFile(io, path, .{
         .read = true,
         .truncate = false,
-        .permissions = path_io.private_file,
         .lock = mode,
         .lock_nonblocking = true,
     }) catch |err| switch (err) {
@@ -87,10 +86,17 @@ fn tryAcquirePath(io: Io, path: []const u8, mode: Io.File.Lock) !Guard {
     return .{ .io = io, .file = file };
 }
 
-/// Say why the state lock for `identity_path` was refused and the one thing
-/// that clears it. Another glowcap holding it is the expected case. Anything
-/// else is almost always a state directory this user cannot write.
-pub fn describeLockFailure(buf: []u8, err: anyerror, identity_path: []const u8) []const u8 {
-    if (err == error.Busy) return log.renderBounded(buf, "identity {s} is locked by another glowcap process. Wait for it to finish, or set GLOWCAP_STATE to another directory", .{identity_path});
-    return log.renderBounded(buf, "cannot lock the state directory of identity {s}: {s}. Make {s} writable by you, or set GLOWCAP_STATE to a directory you own", .{ identity_path, @errorName(err), stateDirOfIdentity(identity_path) });
+/// Refuse a failed state-lock acquire, saying what went wrong.
+///
+/// Another glowcap holding the lock is the expected case and reads as such.
+/// Anything else is almost always the state directory being unwritable, and
+/// a silent exit would hide it: `init` is the first command in the quickstart,
+/// so a bare exit code and no output leaves a new user with nothing to go on.
+pub fn refuseLockFailure(io: Io, err: anyerror, identity_path: []const u8) u8 {
+    if (err == error.Busy) {
+        log.err(io, "identity is locked by another glowcap process. Wait for it to finish, or use a different GLOWCAP_STATE", .{});
+        return exit_codes.busy;
+    }
+    log.err(io, "cannot lock the state directory for identity {s}: {s}", .{ identity_path, @errorName(err) });
+    return exit_codes.internal;
 }

@@ -39,7 +39,6 @@ const iroh = @import("iroh");
 
 const affinity = @import("support/affinity.zig");
 const profile = @import("support/profile.zig");
-const call_shapes = @import("transport/call_shapes.zig");
 
 const model = glowcap.ocapn.model;
 const crypto = glowcap.foundation.crypto;
@@ -47,6 +46,7 @@ const driver = glowcap.driver;
 const net = glowcap.net;
 
 const frame_cap: usize = 4096;
+const greeting = "hello over the wire";
 
 /// Finite waits for every dial and settle: a partner that wedges fails the
 /// bench loudly instead of parking it, which is the cli rule's posture for
@@ -60,6 +60,69 @@ var opts: driver.SessionOptions = .{
     .settle = .{ .ms = 60_000 },
 };
 
+/// The call shapes. `greet` and `report` are the two `bench/capnp/echo.capnp`
+/// declares for the comparison harnesses. `greet` is the smallest message that
+/// is still a call. `report` is one application batch: a source name, eight
+/// tags, sixty-four integer readings, and a timestamp, answered with a count
+/// and a sum the server computes by reading every reading. `blob` is a call
+/// with no arguments whose reply is one `blob_bytes` byte string, the cost of
+/// a large reply settling a far vow. Its frame outgrows the default
+/// `--frame-cap`, so it runs only when `--row=blob` names it, with a cap
+/// large enough.
+const Call = enum { greet, report, blob };
+
+const blob_bytes = 16 * 1024;
+var blob_payload: [blob_bytes]u8 = undefined;
+
+const report_source = "sensor-17/humidity";
+const report_tags = [_]driver.Value{
+    .{ .string = "site:lab-3" },   .{ .string = "rack:b2" },
+    .{ .string = "unit:percent" }, .{ .string = "model:sht45" },
+    .{ .string = "fw:2.4.1" },     .{ .string = "owner:facilities" },
+    .{ .string = "tier:gold" },    .{ .string = "region:us-west" },
+};
+var report_samples: []const i64 = &.{};
+var report_args = [_]driver.Value{
+    .{ .string = report_source },
+    .{ .list = &report_tags },
+    .{ .integers = &.{} },
+    .{ .integer = 1_760_400_000 },
+};
+var report_sum: i64 = 0;
+const max_readings = 16_384;
+
+/// The published actor: `greet` answers a static greeting so the timed loop
+/// measures the transport and the protocol turn alone, and `report` sums the
+/// readings it was sent, the same work the comparison servers do.
+const Greeter = struct {
+    pub fn handle(_: *Greeter, ht: *driver.HostTurn, selector: ?[]const u8, args: driver.Args) !driver.Value {
+        defer ht.releaseArguments(args);
+        const verb = selector orelse return error.NoSuchMethod;
+        if (std.mem.eql(u8, verb, "greet")) return .{ .string = greeting };
+        if (std.mem.eql(u8, verb, "report")) return reportReply(ht, args);
+        if (std.mem.eql(u8, verb, "blob")) return .{ .bytes = &blob_payload };
+        return error.NoSuchMethod;
+    }
+};
+
+/// `report(source, tags, samples, at)` answers `{count, sum}` over `samples`.
+/// The samples are read where the frame holds them (a word run on the
+/// Cap'n Proto codec), and the reply lives in the turn arena, which outlives
+/// the borrowed reply.
+fn reportReply(ht: *driver.HostTurn, args: driver.Args) !driver.Value {
+    if ((try args.len()) != 4) return error.BadArguments;
+    const samples = try args.integers(2);
+    const count = samples.len;
+    var sum: i64 = 0;
+    for (samples) |sample| {
+        sum = std.math.add(i64, sum, sample) catch return error.BadArguments;
+    }
+    const entries = try ht.turn.arena.alloc(driver.Value.StructEntry, 2);
+    entries[0] = .{ .key = "count", .value = .{ .integer = @intCast(count) } };
+    entries[1] = .{ .key = "sum", .value = .{ .integer = sum } };
+    return .{ .@"struct" = entries };
+}
+
 /// The cores `--pin=` named, or null to let the scheduler place the threads.
 var pin: ?affinity.Pair = null;
 
@@ -68,63 +131,7 @@ var pin: ?affinity.Pair = null;
 const Row = enum { all, greet, report, blob, @"session-open" };
 var row: Row = .all;
 
-/// `--idle=<n>` opens `n` more sessions to the server before a call row and
-/// leaves them silent while the row runs, so the row shows what a server
-/// pays per round trip for sessions it serves that send nothing.
-var idle: usize = 0;
-const max_idle: usize = 1023;
-
-/// The most sessions `serve` holds at once: the throughput run's clients, or
-/// the measured session beside every idle one.
-const serve_cap: usize = @max(loop_conns, 1 + max_idle);
-
-/// How many partners `serve` accepts before it only steps. It is
-/// `loop_conns` at `--idle=0`, so a call row's server waits in the accept
-/// branch for its whole run and the throughput row moves to `stepAny` after
-/// its last client, as they did before `--idle`.
-fn acceptBound() usize {
-    return @max(loop_conns, 1 + idle);
-}
-
-/// The server thread's share of a profiled call row. Callgrind collects per
-/// thread, so under a profile `clientMeasure` asks the server to collect once
-/// its phase begins and to stop before it ends, and `serve` turns its own
-/// thread to match. A turn made before `profile.begin` starts instrumentation
-/// does not survive it. The part holds the server's work between its turns,
-/// plus the client's short waits for them. `withServer` starts each row with
-/// a fresh one.
-const ServerCollect = struct {
-    want: std.atomic.Value(bool) = .init(false),
-    have: std.atomic.Value(bool) = .init(false),
-    /// `serve` returned, so no turn will come.
-    ended: std.atomic.Value(bool) = .init(false),
-
-    /// Server thread: turn this thread's collection to what the client asked.
-    fn follow(self: *ServerCollect) void {
-        const want = self.want.load(.acquire);
-        if (want == self.have.load(.monotonic)) return;
-        profile.toggleThread();
-        self.have.store(want, .release);
-    }
-
-    /// Client thread, under a profile only: ask for `on` and wait until the
-    /// server has turned, at most the settle bound. A server that has ended
-    /// refuses with `error.ServerEnded`, and `withServer` reports the
-    /// server's own error.
-    fn request(self: *ServerCollect, io: std.Io, on: bool) !void {
-        if (!profile.active()) return;
-        self.want.store(on, .release);
-        const deadline = nowNs(io) + @as(i128, opts.settle.ms) * std.time.ns_per_ms;
-        while (self.have.load(.acquire) != on) {
-            if (self.ended.load(.acquire)) return error.ServerEnded;
-            if (nowNs(io) >= deadline) return error.ServerCollectionTurnTimedOut;
-            try std.Io.sleep(io, .fromMilliseconds(1), .awake);
-        }
-    }
-};
-var server_collect: ServerCollect = .{};
-
-fn rowWanted(call: call_shapes.Call) bool {
+fn rowWanted(call: Call) bool {
     if (call == .blob) return row == .blob;
     return row == .all or std.mem.eql(u8, @tagName(row), @tagName(call));
 }
@@ -132,15 +139,13 @@ fn rowWanted(call: call_shapes.Call) bool {
 /// Server half: accept every partner, attend it, and serve until `done`.
 fn serve(server: *driver.Server, done: *std.atomic.Value(bool)) anyerror!void {
     if (pin) |cores| try affinity.pinThread(cores[1]);
-    var sessions: [serve_cap]*driver.Session = undefined;
+    var sessions: [loop_conns]*driver.Session = undefined;
     var accepted: usize = 0;
     defer for (sessions[0..accepted]) |session| session.deinit();
-    defer server_collect.ended.store(true, .release);
     while (!done.load(.acquire)) {
-        server_collect.follow();
         // The accept wait is a host-wide step: every attended session is
         // served inside it, so one wait a turn covers admission and traffic.
-        if (accepted < acceptBound()) {
+        if (accepted < sessions.len) {
             if (try server.waitAcceptable(10)) {
                 sessions[accepted] = try server.accept();
                 accepted += 1;
@@ -176,26 +181,18 @@ fn serveChurn(server: *driver.Server, done: *std.atomic.Value(bool)) anyerror!vo
     }
 }
 
-/// Client half: open the `idle` silent sessions, connect, fetch the greeter
-/// once, warm the path, then time `samples.len` sequential `call`s into
-/// `samples` (nanoseconds each).
+/// Client half: connect, fetch the greeter once, warm the path, then time
+/// `samples.len` sequential `call`s into `samples` (nanoseconds each).
 fn clientMeasure(
     io: std.Io,
     allocator: std.mem.Allocator,
     transports: driver.Transports,
     locator: model.PeerLocator,
     name: []const u8,
-    call: call_shapes.Call,
+    call: Call,
     warmup: usize,
     samples: []u64,
 ) !void {
-    const silent = try allocator.alloc(*driver.Session, idle);
-    defer allocator.free(silent);
-    var opened: usize = 0;
-    defer for (silent[0..opened]) |held| held.deinit();
-    while (opened < idle) : (opened += 1) {
-        silent[opened] = try driver.connect(allocator, io, transports, locator, .ephemeral, opts);
-    }
     const session = try driver.connect(allocator, io, transports, locator, .ephemeral, opts);
     defer session.deinit();
     const greeter = try session.fetch("greeter");
@@ -206,7 +203,7 @@ fn clientMeasure(
 
     for (0..warmup) |_| {
         _ = arena_state.reset(.retain_capacity);
-        if (!call_shapes.expected(call, call_shapes.readReply(call, try call_shapes.callOnce(session, greeter, call, arena)))) return error.WrongReply;
+        if (!expected(call, readReply(call, try callOnce(session, greeter, call, arena)))) return error.WrongReply;
     }
 
     // The reply's fields are read inside the window and compared after it,
@@ -215,17 +212,46 @@ fn clientMeasure(
     var phase_buf: [32]u8 = undefined;
     const phase = try std.mem.printSentinel(&phase_buf, "{s}-{s}", .{ name, @tagName(call) }, 0);
     profile.begin();
-    try server_collect.request(io, true);
     for (samples) |*sample| {
         _ = arena_state.reset(.retain_capacity);
         const t0 = nowNs(io);
-        const read = call_shapes.readReply(call, try call_shapes.callOnce(session, greeter, call, arena));
+        const read = readReply(call, try callOnce(session, greeter, call, arena));
         const t1 = nowNs(io);
-        if (!call_shapes.expected(call, read)) return error.WrongReply;
+        if (!expected(call, read)) return error.WrongReply;
         sample.* = @intCast(t1 - t0);
     }
-    try server_collect.request(io, false);
     profile.end(phase);
+}
+
+/// What the client reads from a reply: the greeting, or the report's count
+/// and sum. A missing or mistyped field reads as its zero value, which
+/// `expected` refuses.
+const Read = struct { text: []const u8 = "", count: i64 = 0, sum: i64 = 0 };
+
+fn readReply(call: Call, reply: driver.Value) Read {
+    switch (call) {
+        .greet => return .{ .text = if (reply == .string) reply.string else "" },
+        .blob => return .{ .text = if (reply == .bytes) reply.bytes else "" },
+        .report => {
+            var read: Read = .{};
+            if (reply != .@"struct") return read;
+            for (reply.@"struct") |entry| {
+                if (entry.value != .integer) continue;
+                if (std.mem.eql(u8, entry.key, "count")) read.count = entry.value.integer;
+                if (std.mem.eql(u8, entry.key, "sum")) read.sum = entry.value.integer;
+            }
+            return read;
+        },
+    }
+}
+
+fn expected(call: Call, read: Read) bool {
+    return switch (call) {
+        .greet => std.mem.eql(u8, read.text, greeting),
+        .blob => read.text.len == blob_bytes and std.mem.eql(u8, read.text[0..8], blob_payload[0..8]) and
+            std.mem.eql(u8, read.text[blob_bytes - 8 ..], blob_payload[blob_bytes - 8 ..]),
+        .report => read.count == report_samples.len and read.sum == report_sum,
+    };
 }
 
 /// Session-open client: `samples.len` times, connect to the listening server,
@@ -257,6 +283,20 @@ fn openMeasure(
     profile.end(phase);
 }
 
+/// One call of the named shape, returning the fulfilled value. A broken
+/// reply is a void value, which `expected` refuses.
+fn callOnce(session: *driver.Session, greeter: driver.Capability, call: Call, arena: std.mem.Allocator) !driver.Value {
+    const outcome = switch (call) {
+        .greet => try session.call(greeter, "greet", &.{.{ .string = "world" }}, arena),
+        .report => try session.call(greeter, "report", &report_args, arena),
+        .blob => try session.call(greeter, "blob", &.{}, arena),
+    };
+    return switch (outcome) {
+        .fulfilled => |value| value,
+        .broken => .void,
+    };
+}
+
 /// Sort `samples` in place and print one structured `roundtrip` line: the median
 /// and 99th-percentile latency, the mean, and the reciprocal-of-mean throughput.
 fn report(transport: []const u8, call: []const u8, warmup: usize, samples: []u64) void {
@@ -269,15 +309,15 @@ fn report(transport: []const u8, call: []const u8, warmup: usize, samples: []u64
     const p99 = percentile.of(u64, samples, 0.99);
     const rps: f64 = if (mean_ns > 0) 1_000_000_000.0 / mean_ns else 0;
     std.debug.print(
-        "roundtrip transport={s} codec={s} call={s} calls={d} warmup={d} p50_ns={d} p99_ns={d} mean_ns={d:.0} rps={d:.0} mode={s} busy_poll_us={d} pin={s} readings={d} frame_cap={d} idle={d}\n",
-        .{ transport, @tagName(opts.codec), call, n, warmup, p50, p99, mean_ns, rps, @tagName(builtin.optimize), opts.busy_poll_ns / std.time.ns_per_us, if (pin != null) "yes" else "no", if (std.mem.eql(u8, call, "report")) call_shapes.readings() else 0, opts.frame_cap, if (std.mem.eql(u8, call, "session-open")) 0 else idle },
+        "roundtrip transport={s} codec={s} call={s} calls={d} warmup={d} p50_ns={d} p99_ns={d} mean_ns={d:.0} rps={d:.0} mode={s} busy_poll_us={d} pin={s} readings={d} frame_cap={d}\n",
+        .{ transport, @tagName(opts.codec), call, n, warmup, p50, p99, mean_ns, rps, @tagName(builtin.optimize), opts.busy_poll_ns / std.time.ns_per_us, if (pin != null) "yes" else "no", if (std.mem.eql(u8, call, "report")) report_samples.len else 0, opts.frame_cap },
     );
 }
 
 /// The call rows `--row=` admits for one transport, `greet`, `report`, then
 /// `blob`, each served and timed on its own.
 fn callRows(io: std.Io, allocator: std.mem.Allocator, server: *driver.Server, transports: driver.Transports, locator: model.PeerLocator, name: []const u8, warmup: usize, samples: []u64) !void {
-    inline for (.{ call_shapes.Call.greet, call_shapes.Call.report, call_shapes.Call.blob }) |call| {
+    inline for (.{ Call.greet, Call.report, Call.blob }) |call| {
         if (rowWanted(call)) {
             try withServer(io, server, clientMeasure, .{ io, allocator, transports, locator, name, call, warmup, samples });
             report(name, @tagName(call), warmup, samples);
@@ -288,15 +328,12 @@ fn callRows(io: std.Io, allocator: std.mem.Allocator, server: *driver.Server, tr
 /// Serve one Server on its own thread while `measure` runs, then join it.
 fn withServer(io: std.Io, server: *driver.Server, measure: anytype, measure_args: anytype) !void {
     var done = std.atomic.Value(bool).init(false);
-    server_collect = .{};
     var serving = try io.concurrent(serve, .{ server, &done });
     const measured = @call(.auto, measure, measure_args);
     done.store(true, .release);
     const served = serving.await(io);
-    // `serve` returns before `done` only with its own error, which caused
-    // whatever the client saw.
-    try served;
     try measured;
+    try served;
 }
 
 /// Like `withServer`, with the churn loop that retires old sessions.
@@ -316,7 +353,7 @@ fn benchTcp(io: std.Io, allocator: std.mem.Allocator, warmup: usize, samples: []
     const transports: driver.Transports = .{ .symbols = &.{.tcp} };
     var server = try driver.listen(allocator, io, transports, model.transport.tcp, .{ .designator = "127.0.0.1:0" }, .ephemeral, opts);
     defer server.deinit();
-    try server.publish("greeter", call_shapes.Greeter, .{});
+    try server.publish("greeter", Greeter, .{});
     const locator = try model.clonePeerLocator(allocator, try server.advertisedLocator());
     defer model.freePeerLocator(allocator, locator);
     try callRows(io, allocator, server, transports, locator, "tcp", warmup, samples);
@@ -335,7 +372,7 @@ fn benchNoiseTcp(io: std.Io, allocator: std.mem.Allocator, warmup: usize, sample
     const server_secret = try driver.drawSessionSecret(io);
     var server = try driver.listen(allocator, io, transports, model.transport.noise_tcp, .{ .designator = "127.0.0.1:0" }, .{ .keyed = server_secret }, opts);
     defer server.deinit();
-    try server.publish("greeter", call_shapes.Greeter, .{});
+    try server.publish("greeter", Greeter, .{});
     const advertised = try server.advertisedLocator();
     const hint = net.netlayer.directAddrHint(advertised.hints) orelse return error.MissingBoundAddress;
     var entries: [1]model.HintEntry = undefined;
@@ -361,7 +398,7 @@ fn benchInproc(io: std.Io, allocator: std.mem.Allocator, warmup: usize, samples:
     const transports: driver.Transports = .{ .symbols = &.{.inproc}, .inproc = &exchange };
     var server = try driver.listen(allocator, io, transports, model.transport.inproc, .{ .designator = "greeter" }, .ephemeral, opts);
     defer server.deinit();
-    try server.publish("greeter", call_shapes.Greeter, .{});
+    try server.publish("greeter", Greeter, .{});
     const locator = try model.clonePeerLocator(allocator, try server.advertisedLocator());
     defer model.freePeerLocator(allocator, locator);
     try callRows(io, allocator, server, transports, locator, "inproc", warmup, samples);
@@ -397,7 +434,7 @@ const Endpoint = struct {
             .keyed = crypto.SecretKey.fromSeed(seed),
         }, opts);
         errdefer server.deinit();
-        try server.publish("greeter", call_shapes.Greeter, .{});
+        try server.publish("greeter", Greeter, .{});
         return server;
     }
 
@@ -471,7 +508,7 @@ fn loopClient(
 
     for (0..warmup) |_| {
         _ = arena_state.reset(.retain_capacity);
-        if (!call_shapes.expected(.greet, call_shapes.readReply(.greet, try call_shapes.callOnce(session, greeter, .greet, arena)))) return error.WrongReply;
+        if (!expected(.greet, readReply(.greet, try callOnce(session, greeter, .greet, arena)))) return error.WrongReply;
     }
 
     _ = sync.ready.fetchAdd(1, .acq_rel);
@@ -479,7 +516,7 @@ fn loopClient(
 
     for (0..calls) |_| {
         _ = arena_state.reset(.retain_capacity);
-        if (!call_shapes.expected(.greet, call_shapes.readReply(.greet, try call_shapes.callOnce(session, greeter, .greet, arena)))) return error.WrongReply;
+        if (!expected(.greet, readReply(.greet, try callOnce(session, greeter, .greet, arena)))) return error.WrongReply;
     }
 }
 
@@ -556,24 +593,27 @@ pub fn main(init: std.process.Init) !void {
             opts.frame_cap = try std.fmt.parseInt(usize, arg["--frame-cap=".len..], 10);
         } else if (std.mem.startsWith(u8, arg, "--readings=")) {
             readings = try std.fmt.parseInt(usize, arg["--readings=".len..], 10);
-            if (readings > call_shapes.max_readings) return error.TooManyReadings;
+            if (readings > max_readings) return error.TooManyReadings;
         } else if (std.mem.startsWith(u8, arg, "--codec=")) {
             opts.codec = std.meta.stringToEnum(model.CodecId, arg["--codec=".len..]) orelse return error.UnknownCodec;
         } else if (std.mem.startsWith(u8, arg, "--busy-poll-us=")) {
             const us = try std.fmt.parseInt(u64, arg["--busy-poll-us=".len..], 10);
             opts.busy_poll_ns = us * std.time.ns_per_us;
-        } else if (std.mem.startsWith(u8, arg, "--idle=")) {
-            idle = try std.fmt.parseInt(usize, arg["--idle=".len..], 10);
-            if (idle > max_idle) return error.TooManyIdleSessions;
         } else if (std.mem.startsWith(u8, arg, "--pin=")) {
             pin = try affinity.parsePair(arg["--pin=".len..]);
         } else {
             return error.UnknownArgument;
         }
     }
+    for (&blob_payload, 0..) |*byte, i| byte.* = @truncate(i *% 31 +% 7);
     const values = try allocator.alloc(i64, readings);
     defer allocator.free(values);
-    call_shapes.prepare(values);
+    for (values, 0..) |*value, i| {
+        value.* = @intCast(100_000 + (i * 7919) % 900_000);
+        report_sum += value.*;
+    }
+    report_samples = values;
+    report_args[2] = .{ .integers = values };
     if (pin) |cores| try affinity.pinThread(cores[0]);
 
     const calls: usize = if (smoke) 200 else 3000;

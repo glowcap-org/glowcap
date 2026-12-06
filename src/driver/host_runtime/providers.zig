@@ -48,19 +48,19 @@ pub fn init(
         return Error.InvalidBufferConfiguration;
     const max_pending_redeem_dials = try opts.redeemDialShare();
     if (opts.busy_poll_ns > HostRuntime.max_busy_poll_ns) return Error.BusyPollWindowTooLong;
-    // The Host keeps its own copies, so these stack copies are wiped as
-    // `init` returns.
-    var seed: [foundation.crypto.seed_bytes]u8 = undefined;
-    defer std.crypto.secureZero(u8, &seed);
-    switch (identity) {
-        .keyed => |secret| seed = secret.seed(),
-        .ephemeral => io.randomSecure(&seed) catch return Error.HandshakeEntropyFailed,
-    }
+    const seed: [foundation.crypto.seed_bytes]u8 = switch (identity) {
+        .keyed => |secret| secret.seed(),
+        .ephemeral => blk: {
+            var value: [foundation.crypto.seed_bytes]u8 = undefined;
+            io.randomSecure(&value) catch return Error.HandshakeEntropyFailed;
+            break :blk value;
+        },
+    };
     // Session signing roots belong at this I/O entropy boundary; the sans-io
     // core draws none and a restarted Host must not recreate handoff names.
     var session_root: [foundation.crypto.seed_bytes]u8 = undefined;
-    defer std.crypto.secureZero(u8, &session_root);
     io.randomSecure(&session_root) catch return Error.HandshakeEntropyFailed;
+    const core = try allocator.create(driver_core.Host);
     var core_opts = driver_core.Host.Options{
         .codec = opts.codec,
         .captp_version = opts.captp_version,
@@ -68,13 +68,7 @@ pub fn init(
         .thread_policy = @import("../mod.zig").checked_threads,
     };
     core_opts.limits.max_frame_bytes = opts.frame_cap;
-    const core = try allocator.create(driver_core.Host);
-    {
-        // Only a refused Host frees the allocation here: once `result` holds
-        // it, `result.deinit` destroys it.
-        errdefer allocator.destroy(core);
-        core.* = try driver_core.Host.init(allocator, seed, session_root, core_opts);
-    }
+    core.* = try driver_core.Host.init(allocator, seed, session_root, core_opts);
     var result = HostRuntime{
         .allocator = allocator,
         .io = io,
