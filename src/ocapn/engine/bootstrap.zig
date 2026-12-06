@@ -36,7 +36,9 @@ pub const FetchOutcome = union(enum) {
     found: model.ExportPosition,
     missing,
     deferred,
-    refused: anyerror,
+    /// The refusal's name, static text in the archive that refused. It is
+    /// the partner's break text.
+    refused: [:0]const u8,
 };
 
 /// A recognized inbound `deposit-gift` bootstrap call.
@@ -165,7 +167,7 @@ pub fn resolveForSwissnum(
         // Named: one owned diagnostic on refusal. Successful fetch is POD;
         // the ordinary settlement queue consumes either resolution.
         .missing => .{ .@"break" = .{ .message = try session.allocator.dupe(u8, unknown_swissnum_reason) } },
-        .refused => |err| .{ .@"break" = .{ .message = try session.allocator.dupe(u8, @errorName(err)) } },
+        .refused => |name| .{ .@"break" = .{ .message = try session.allocator.dupe(u8, name) } },
     };
 }
 

@@ -26,7 +26,7 @@ test "failure-chain projection keeps boundary identity and saturates consequence
 
     const retained = peer.lastAbort().?;
     try std.testing.expectEqualStrings("tls.verify.hostname", retained.error_name);
-    try std.testing.expectEqual(error.SocketCloseFailed, retained.secondary_error.?);
+    try std.testing.expectEqualStrings("SocketCloseFailed", retained.secondary_error_name.name().?);
     try std.testing.expectEqual(std.math.maxInt(u8), retained.secondary_error_count);
 }
 
@@ -115,7 +115,7 @@ test "a closing projected abort still closes when the abort frame cannot allocat
     try std.testing.expect(peer.takeOutbound() == null);
     const cause = peer.lastAbort().?;
     try std.testing.expectEqual(model.AbortKind.malformed_frame, cause.kind.?);
-    try std.testing.expectEqual(error.OutOfMemory, cause.abort_delivery_error.?);
+    try std.testing.expectEqualStrings("OutOfMemory", cause.abort_delivery_error_name.name().?);
 }
 
 test "a malformed inbound frame emits a malformed-frame abort and closes" {
@@ -138,7 +138,7 @@ test "a malformed inbound frame emits a malformed-frame abort and closes" {
     try std.testing.expectEqual(engine.abort_projection.Domain.codec, cause.domain);
     try std.testing.expectEqual(model.AbortKind.malformed_frame, cause.kind.?);
     try std.testing.expectEqualStrings("MalformedFrame", cause.error_name);
-    try std.testing.expect(cause.abort_delivery_error == null);
+    try std.testing.expect(cause.abort_delivery_error_name.name() == null);
 
     var abort_frame = pair.p1.takeOutbound().?;
     defer abort_frame.deinit();

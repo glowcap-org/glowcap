@@ -79,13 +79,13 @@ pub const Discovery = struct {
         const entropy = driver.Host.DurableSwiss.parse(name) orelse return .unhandled;
         const waiter = for (self.waiters) |*slot| {
             if (slot.* == null) break slot;
-        } else return .{ .refused = error.FetchCapacity };
+        } else return .refuse(error.FetchCapacity);
         const origin = fetch.origin();
         var held: usize = 0;
         for (self.waiters) |slot| if (slot) |waiting| {
             if (std.meta.eql(waiting.fetch.origin(), origin)) held += 1;
         };
-        if (held >= self.max_fetches_per_origin) return .{ .refused = error.FetchCapacity };
+        if (held >= self.max_fetches_per_origin) return .refuse(error.FetchCapacity);
         const index = for (self.groups, 0..) |group, i| {
             // The name a peer fetched decides which group it joins. Constant
             // time, like the publication table, so a near miss costs the same.
@@ -93,8 +93,8 @@ pub const Discovery = struct {
         } else blk: {
             const i = for (self.groups, 0..) |group, i| {
                 if (group == null) break i;
-            } else return .{ .refused = error.LookupCapacity };
-            const lifetime = self.owner.host.admitPendingWork() catch |err| return .{ .refused = err };
+            } else return .refuse(error.LookupCapacity);
+            const lifetime = self.owner.host.admitPendingWork() catch |err| return .refuse(err);
             self.groups[i] = .{ .entropy = entropy, .lifetime = lifetime };
             break :blk i;
         };

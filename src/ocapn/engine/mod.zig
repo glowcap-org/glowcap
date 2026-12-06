@@ -222,7 +222,7 @@ pub const Peer = struct {
         node_services.HandoffDependency,
         peer_handoffs.PendingWithdrawGroup,
     ) = .empty,
-    pending_withdraw_count: usize = 0,
+    pending_withdraw_count: u32 = 0,
     /// Variable bytes retained by parked receives. The fixed certificate subset
     /// lives inline. Only exact gift ids count here, and their aggregate may not
     /// exceed this session's already-configured frame cap.
@@ -435,8 +435,9 @@ pub const Peer = struct {
 ///
 /// A struct over this ceiling is a design event, not a build failure to route
 /// around. A new field raises the budget only with its bytes justified in the
-/// decision record that owns it (for example ADR-0026, ADR-0028, ADR-0037).
-pub const peer_session_struct_budget_bytes = 1224;
+/// decision record that owns it (for example ADR-0022, ADR-0026, ADR-0028,
+/// ADR-0037).
+pub const peer_session_struct_budget_bytes = 1232;
 comptime {
     if (@sizeOf(Peer) > peer_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
         "engine.Peer is {d} bytes, over the {d}-byte per-session struct budget. " ++

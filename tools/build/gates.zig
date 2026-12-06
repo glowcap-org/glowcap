@@ -184,6 +184,7 @@ pub fn register(ctx: Context) Registered {
     });
     foreign_host_mod.addImport("driver_core", host_mods[layerIndex("driver_core")]);
     foreign_host_mod.addImport("actors", host_mods[layerIndex("actors")]);
+    foreign_host_mod.addImport("engine", host_mods[layerIndex("engine")]);
     const foreign_host = b.addLibrary(.{
         .name = "glowcap-test-foreign-host",
         .linkage = .static,

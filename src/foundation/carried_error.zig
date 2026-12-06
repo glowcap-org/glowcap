@@ -34,6 +34,17 @@ pub const CarriedError = struct {
         return @errorFromInt(self.ordinal);
     }
 
+    /// The member of `Set` this error is in the reader's compilation, or null
+    /// when `Set` has none. It reads the ordinal when this compilation
+    /// carried the error and compares the name only when another did.
+    pub fn memberOf(self: CarriedError, comptime Set: type) ?Set {
+        const err = self.local() orelse return self.within(Set);
+        inline for (@typeInfo(Set).error_set.error_names.?) |listed| {
+            if (err == @field(Set, listed)) return @field(Set, listed);
+        }
+        return null;
+    }
+
     /// The member of `Set` with this name, or null when `Set` has none. It
     /// compares text, so a reader calls it only on a failure path and only
     /// after `local` returned null.
@@ -43,6 +54,23 @@ pub const CarriedError = struct {
             if (std.mem.eql(u8, member, wanted)) return @field(Set, member);
         }
         return null;
+    }
+};
+
+/// The name of one error, or none, for a record that names a failure and
+/// never decides on it. `@errorName` text is static in the archive that named
+/// it, so one pointer holds it for as long as that archive stays loaded.
+pub const ErrorName = struct {
+    text: ?[*:0]const u8 = null,
+
+    pub const none: ErrorName = .{};
+
+    pub fn of(err: anyerror) ErrorName {
+        return .{ .text = @errorName(err).ptr };
+    }
+
+    pub fn name(self: ErrorName) ?[:0]const u8 {
+        return if (self.text) |text| std.mem.span(text) else null;
     }
 };
 

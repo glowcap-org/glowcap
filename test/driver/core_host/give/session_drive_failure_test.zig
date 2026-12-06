@@ -55,7 +55,7 @@ fn expectCauseOnce(session: *const driver.core.HostSession, cause_name: []const 
     const cause = session.lastAbort() orelse return error.NoCauseRecorded;
     try std.testing.expectEqualStrings(cause_name, cause.error_name);
     try std.testing.expectEqual(kind, cause.kind);
-    try std.testing.expectEqual(@as(?anyerror, null), cause.secondary_error);
+    try std.testing.expect(cause.secondary_error_name.text == null);
     try std.testing.expectEqual(@as(u8, 0), cause.secondary_error_count);
 }
 

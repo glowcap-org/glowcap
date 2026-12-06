@@ -10,8 +10,9 @@
 //! around each frame, and `failure_chain` is the plain first-and-consequence
 //! failure record a cleanup path retains. `error_sets` spells an exact error
 //! set where Zig cannot infer one, `CarriedError` carries an error between
-//! separately compiled archives, and `id_issuer` spends an in-memory id only
-//! when the operation it names commits. Nothing down here knows a thing about the
+//! separately compiled archives, `ErrorName` keeps only its name, and
+//! `id_issuer` spends an in-memory id only when the operation it names
+//! commits. Nothing down here knows a thing about the
 //! message model above it.
 
 pub const id = @import("id.zig");
@@ -39,6 +40,7 @@ pub const FrameView = frame.FrameView;
 pub const Spill = spill.Spill;
 pub const FailureChain = failure_chain.FailureChain;
 pub const CarriedError = @import("carried_error.zig").CarriedError;
+pub const ErrorName = @import("carried_error.zig").ErrorName;
 pub const refuseErrorValues = @import("carried_error.zig").refuseErrorValues;
 pub const FailureClassification = failure_chain.Classification;
 pub const latchFailure = failure_chain.latch;

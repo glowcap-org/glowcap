@@ -108,13 +108,26 @@ test "peer failure diagnostics retain first and secondary cleanup failures" {
 
     const info = peer.lastAbort().?;
     try std.testing.expectEqualStrings("IngressCancelFailed", info.error_name);
-    try std.testing.expectEqual(error.VerbTailFailed, info.secondary_error.?);
+    try std.testing.expectEqualStrings("VerbTailFailed", info.secondary_error_name.name().?);
     try std.testing.expectEqual(@as(u8, 2), info.secondary_error_count);
 
     for (0..300) |_| peer.recordSecondaryFailure(error.ExcessCleanupFailure);
     const saturated = peer.lastAbort().?;
-    try std.testing.expectEqual(error.VerbTailFailed, saturated.secondary_error.?);
+    try std.testing.expectEqualStrings("VerbTailFailed", saturated.secondary_error_name.name().?);
     try std.testing.expectEqual(std.math.maxInt(u8), saturated.secondary_error_count);
+}
+
+extern fn glowcap_test_archive_record_failures(peer: *engine.Peer) void;
+
+test "peer failure names another archive records read the same here" {
+    var peer = engine.Peer.init(std.testing.allocator);
+    defer peer.deinit();
+
+    glowcap_test_archive_record_failures(&peer);
+    const info = peer.lastAbort().?;
+    try std.testing.expectEqualStrings("ArchiveOnlyPrimary", info.error_name);
+    try std.testing.expectEqualStrings("ArchiveOnlyDelivery", info.abort_delivery_error_name.name().?);
+    try std.testing.expectEqualStrings("ArchiveOnlyCleanup", info.secondary_error_name.name().?);
 }
 
 test "abort delivery failure without a recorded origin becomes primary" {
@@ -124,7 +137,7 @@ test "abort delivery failure without a recorded origin becomes primary" {
     peer.recordAbortDeliveryFailure(error.AbortWriteFailed);
     const info = peer.lastAbort().?;
     try std.testing.expectEqualStrings("AbortWriteFailed", info.error_name);
-    try std.testing.expect(info.abort_delivery_error == null);
+    try std.testing.expect(info.abort_delivery_error_name.name() == null);
 }
 
 test "Host action failure detail carries allocation ownership in its tag" {

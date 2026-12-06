@@ -2,6 +2,7 @@
 //! The Host borrows the provider until unregister, which must precede Host
 //! destruction. The provider owns bounded pending requests and external work.
 const engine = @import("engine");
+const foundation = @import("foundation");
 const model = @import("model");
 const unknown_swissnum = engine.bootstrap.unknown_swissnum_reason;
 const Host = @import("host.zig").Host;
@@ -13,8 +14,25 @@ const Recipient = @import("enliven/observation.zig").Recipient;
 pub const Lookup = struct {
     /// Why a provider refused a request: its own lookup or fetch capacity is
     /// spent, or the Host refused the work admission it asked for.
-    pub const Refusal = error{ LookupCapacity, FetchCapacity } || host_errors.HostError;
-    pub const Admission = union(enum) { accepted, unhandled, refused: Refusal };
+    /// `UnknownLookupRefusal` stands for a refusal another archive named
+    /// outside this set.
+    pub const Refusal = error{ LookupCapacity, FetchCapacity, UnknownLookupRefusal } || host_errors.HostError;
+    /// The provider may be another archive, whose error numbering differs
+    /// from the serving archive's, so a refusal is carried by name.
+    pub const Admission = union(enum) {
+        accepted,
+        unhandled,
+        refused: foundation.CarriedError,
+
+        /// Refuse with `err`, carried as the provider's compilation numbers it.
+        pub fn refuse(err: Refusal) Admission {
+            return .{ .refused = .of(err) };
+        }
+
+        comptime {
+            foundation.refuseErrorValues(Admission);
+        }
+    };
     pub const Cancellation = union(enum) { origin: Fetch.Origin, local_shutdown: []const u8 };
     context: *anyopaque,
     /// Consult the provider's authoritative work custody before unregister.
@@ -139,12 +157,14 @@ pub fn resolveFetch(context: ?*anyopaque, scope: engine.PeerHandle, request: eng
         return .{ .found = (try session.served.port.projectActor(&host.vat, row.actor)).export_position };
     }
     const lookup = host.publication_lookup orelse return .missing;
-    host.admitApplicationOperation() catch |err| return .{ .refused = err };
-    host.admitSessionOperation(session) catch |err| return .{ .refused = err };
+    host.admitApplicationOperation() catch |err| return .{ .refused = @errorName(err) };
+    host.admitSessionOperation(session) catch |err| return .{ .refused = @errorName(err) };
     const fetch: Fetch = .{ .host = host, .destination = .{ .wire = .{ .peer = scope, .answer = request.answer } } };
     switch (lookup.start(lookup.context, request.swissnum, fetch)) {
         .unhandled => return .missing,
-        .refused => |err| return .{ .refused = err },
+        // The partner reads the name the provider refused with, even one
+        // this archive's set does not hold.
+        .refused => |carried| return .{ .refused = carried.name() },
         .accepted => {},
     }
     host.beginSessionOperation(session);
@@ -191,10 +211,15 @@ pub fn resolveLocal(host: *Host, name: []const u8, recipient: Recipient, admissi
             host.vow_ids.commit(id);
             recipient.failedLocal(host, id, .broken, engine.Broken.publicationAbsent(unknown_swissnum));
         },
-        .refused => |err| {
+        .refused => |carried| {
             lifetime.complete();
-            return err;
+            return refusal(carried);
         },
     }
     return id;
+}
+
+/// A provider's refusal as this compilation numbers it.
+fn refusal(carried: foundation.CarriedError) Lookup.Refusal {
+    return carried.memberOf(Lookup.Refusal) orelse error.UnknownLookupRefusal;
 }
