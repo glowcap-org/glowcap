@@ -141,7 +141,7 @@ zig build bench-set-uniqueness -Doptimize=fast # borrowed set validation and col
 zig build bench-rooms-projection      # Count conversation and line-custody visits in the production Rooms projection
 zig build bench-codec                 # Run codec/dispatch throughput benchmark
 zig build bench-dispatch-scaling      # Measure inbound dispatch ns/turn across N peers (cold-cache regime) with p50/p99
-zig build bench-promise-projection    # Measure a projected promise passed back to the Host and its session's close beside 1 and 4,096 other promise rows
+zig build bench-promise-projection    # Measure the feed of a deliver frame that passes a projected promise back, and its session's close, beside 1 and 4,096 other promise rows
 zig build bench-stream-drain          # Measure the connection drain over a pipelined stream cut into chunks: ns per frame, aligned against 4 KiB and 64 KiB cuts, with the spill's peak buffer
 zig build bench-outbound              # Measure the outbound engine path (send/step/takeOutbound) and the op:gc-answers release storm
 zig build bench-peer-scaling          # Measure per-session memory and live authenticated socket scale

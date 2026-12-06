@@ -1,10 +1,12 @@
-//! Run `zig build bench-promise-projection` to measure two Host events whose
-//! cost should not grow with the Host's other promises: a partner passing back
-//! a promise the Host projected to it, and the close of the session that holds
-//! that projection. Each runs beside 1 and then 4,096 other promise rows,
-//! which a second session lifted from its own pending answers.
-//! `zig build profile-promise-projection` attributes each phase under
-//! callgrind. `--smoke` runs small counts.
+//! Run `zig build bench-promise-projection` to measure two Host events beside
+//! 1 and then 4,096 other promise rows, which a second session lifted from its
+//! own pending answers. `pass-back` times the feed of the deliver frames in
+//! which a partner passes back a promise the Host projected to it, including
+//! the lift and the reader's turn. That phase finds the promise from the
+//! projection's own answer, so it does not walk the Host's other promises.
+//! `close` times the release of the session that holds the projection, which
+//! still visits every promise row. `zig build profile-promise-projection`
+//! attributes each phase under callgrind. `--smoke` runs small counts.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const profile = @import("support/profile.zig");
@@ -174,7 +176,7 @@ fn options() Host.Options {
     return .{ .thread_policy = .unchecked, .verify_partner = false };
 }
 
-const Row = struct { others: usize, lift_ns: f64, close_ns: f64 };
+const Row = struct { others: usize, pass_back_ns: f64, close_ns: f64 };
 
 /// Stand up the measured Host with `others` lifted promises from one client
 /// and one projected promise toward the other, then pass the projection back
@@ -235,12 +237,12 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
     }
 
     var phase: [32]u8 = undefined;
-    const lift_phase = try phaseName(&phase, "lift", others);
+    const pass_back_phase = try phaseName(&phase, "pass-back", others);
     profile.begin();
-    const lift_start = nowNs(io);
+    const pass_back_start = nowNs(io);
     for (frames.items) |*frame| try host.feed(holder.served, frame.view());
-    const lift_elapsed = nowNs(io) - lift_start;
-    profile.end(lift_phase);
+    const pass_back_elapsed = nowNs(io) - pass_back_start;
+    profile.end(pass_back_phase);
     // Every pass lifted as the owner, so no pass added a row.
     if (host.capability_promises.count() != others + 1) return error.PassMadeRow;
     try holder.shuttle(&host);
@@ -254,7 +256,7 @@ fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Ro
 
     return .{
         .others = others,
-        .lift_ns = @as(f64, @floatFromInt(lift_elapsed)) / @as(f64, @floatFromInt(passes)),
+        .pass_back_ns = @as(f64, @floatFromInt(pass_back_elapsed)) / @as(f64, @floatFromInt(passes)),
         .close_ns = @floatFromInt(close_elapsed),
     };
 }
@@ -279,6 +281,6 @@ pub fn main(init: std.process.Init) !void {
     const passes: usize = if (smoke) 8 else 256;
     for (counts) |others| {
         const row = try measure(io, gpa, others, passes);
-        std.debug.print("promise_projection others={d} passes={d} lift_ns={d:.1} close_ns={d:.1}\n", .{ row.others, passes, row.lift_ns, row.close_ns });
+        std.debug.print("promise_projection others={d} passes={d} pass_back_ns={d:.1} close_ns={d:.1}\n", .{ row.others, passes, row.pass_back_ns, row.close_ns });
     }
 }
