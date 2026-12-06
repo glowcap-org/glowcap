@@ -2,8 +2,8 @@
 //!
 //! Closing the gifter session destroys deposited gifts, a failure
 //! listener can keep a redeem-opened exporter, an early withdraw
-//! waits for a distinct deposit or breaks on gifter close, two gifts
-//! that change before their recipient session steps both settle or break, a
+//! waits for a distinct deposit or breaks on gifter close, several gifts
+//! that change before their recipient session steps all settle or break, a
 //! condemned introducer leaves a pending dial's origin empty, and a
 //! live exporter session is reused instead of dialing a duplicate.
 
@@ -274,11 +274,11 @@ test "core host: closing the gifter session wakes and breaks an early withdraw" 
     try runEarlyWithdrawComposition(.close);
 }
 
-/// Two early withdraws on one recipient session wait on two gifts from one
-/// gifter. Both gifts change in one Host verb while a sibling session with
-/// runnable turns sits ahead in the dirty queue, so the Host names both gifts
+/// Early withdraws on one recipient session wait on `count` gifts from one
+/// gifter. Every gift changes in one Host verb while a sibling session with
+/// runnable turns sits ahead in the dirty queue, so the Host names every gift
 /// to the recipient session before that session steps.
-fn runTwoEarlyWithdraws(outcome: EarlyWithdrawOutcome) !void {
+fn runEarlyWithdraws(comptime count: usize, outcome: EarlyWithdrawOutcome) !void {
     const allocator = std.testing.allocator;
     var exporter = test_host.init(allocator, @as([32]u8, @splat(0x0e)), Host.Options.init(.unchecked, frame_cap));
     defer exporter.deinit();
@@ -303,16 +303,17 @@ fn runTwoEarlyWithdraws(outcome: EarlyWithdrawOutcome) !void {
     try recipient.vowOn(try recipient.fetch(r_to_g.a, "introducer"), .{ .ctx = &introducer, .func = CapturedRef.record });
     try pumpToQuiescence(allocator, &.{ &gifter, &recipient }, &.{r_to_g}, &dials);
 
-    var redeemed: [2]CapturedRef = .{ .{}, .{} };
+    var redeemed: [count]CapturedRef = @splat(.{});
     for (&redeemed) |*captured| {
         const introduction = try recipient.send(r_to_g.a, try introducer.require(), .{ .verb = "introduce", .args = &.{} });
         try recipient.vowOn(introduction, .{ .ctx = captured, .func = CapturedRef.record });
     }
 
-    // The gifter originates both legs of both introductions. Both deposits
+    // The gifter originates both legs of every introduction. Every deposit
     // stay queued on g_to_e while the recipient withdraws first.
     try std.testing.expect(try shuttle(r_to_g));
-    const gift_ids = [2][32]u8{ @splat(0x7a), @splat(0x7b) };
+    var gift_ids: [count][32]u8 = undefined;
+    for (&gift_ids, 0..) |*gift_id, i| gift_id.* = @splat(@intCast(0x7a + i));
     var provided: usize = 0;
     while (try gifter.nextAction()) |action| switch (action) {
         .flush => {},
@@ -339,8 +340,8 @@ fn runTwoEarlyWithdraws(outcome: EarlyWithdrawOutcome) !void {
     try pumpToQuiescence(allocator, &.{ &exporter, &recipient }, &.{r_to_e}, &dials);
     _ = try recipient.exporterDialed(parked.ticket, 0, dialed);
     try pumpToQuiescence(allocator, &.{ &exporter, &recipient }, &.{r_to_e}, &dials);
-    try std.testing.expectEqual(@as(usize, 2), accepted.served.port.peer.pendingWithdrawCount());
-    try std.testing.expectEqual(@as(usize, 2), exporter.node.handoffWaiterCount(g_to_e.b.peer_handle));
+    try std.testing.expectEqual(@as(usize, count), accepted.served.port.peer.pendingWithdrawCount());
+    try std.testing.expectEqual(@as(usize, count), exporter.node.handoffWaiterCount(g_to_e.b.peer_handle));
 
     // The sibling session runs one turn per step and re-queues behind the
     // recipient session, so it holds a dirty seat ahead of it at every turn.
@@ -352,7 +353,7 @@ fn runTwoEarlyWithdraws(outcome: EarlyWithdrawOutcome) !void {
 
     switch (outcome) {
         .deposit => {
-            // Both deposits arrive in one chunk, so one feed marks both gifts.
+            // Every deposit arrives in one chunk, so one feed marks every gift.
             _ = try gifter.flushHeldReleases();
             var stream: std.ArrayList(u8) = .empty;
             defer stream.deinit(allocator);
@@ -397,11 +398,15 @@ fn runTwoEarlyWithdraws(outcome: EarlyWithdrawOutcome) !void {
 }
 
 test "core host: two gifts that change before the recipient session steps both settle" {
-    try runTwoEarlyWithdraws(.deposit);
+    try runEarlyWithdraws(2, .deposit);
+}
+
+test "core host: three gifts that change before the recipient session steps all settle" {
+    try runEarlyWithdraws(3, .deposit);
 }
 
 test "core host: a gifter close that marks two parked gifts at once breaks both" {
-    try runTwoEarlyWithdraws(.close);
+    try runEarlyWithdraws(2, .close);
 }
 
 test "core host: a condemned introducer leaves a pending dial's origin empty" {

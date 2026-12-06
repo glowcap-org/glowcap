@@ -349,6 +349,7 @@ pub const Peer = struct {
     pub const parkPendingWithdraw = peer_handoffs.parkPendingWithdraw;
     pub const peerHandleScope = peer_handoffs.peerHandleScope;
     pub const noteHandoffChange = peer_handoffs.noteHandoffChange;
+    pub const unmarkHandoffGroup = peer_handoffs.unmarkGroup;
 
     // ── The keyed hello (`hello.zig`) ────────────────────────────────────────
     // `op:start-session` assembly: hint stamping, transport canonicalization,
