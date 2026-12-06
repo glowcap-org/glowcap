@@ -1,0 +1,74 @@
+//! The chain of settled promises: a promise fulfilled to another promise's
+//! capability, which may itself be fulfilled onward. One walk follows it,
+//! bounded by `max_resolution_chain`, and a settle that would close a loop or
+//! pass the bound is refused here.
+
+const engine = @import("engine");
+
+const capability = @import("../capability.zig");
+const host_mod = @import("../host.zig");
+const promise_row = @import("row.zig");
+
+const Host = host_mod.Host;
+const Row = promise_row.Row;
+
+/// Where a capability's chain of settled promises ends: the first
+/// capability that is not a promise fulfilled to another one, and the
+/// promise rows followed to reach it.
+pub const ChainEnd = struct { ref: capability.Ref, hops: usize };
+
+/// Follow `ref` through promises fulfilled to other capabilities. The chain
+/// ends at a non-promise target, a promise in any other state, a missing row,
+/// or a capability that no longer resolves. Null when the chain is longer
+/// than `max_resolution_chain`, the bound the engine holds a stored
+/// resolution chain to. This is the one walk over fulfilled rows.
+pub fn chainEnd(self: *const Host, ref: capability.Ref) ?ChainEnd {
+    var current = ref;
+    var hops: usize = 0;
+    while (true) {
+        const target = self.capabilities.resolve(current) orelse break;
+        if (target != .deferred) break;
+        const row = self.capability_promises.getPtr(target.deferred) orelse break;
+        if (row.state != .fulfilled) break;
+        if (hops == self.opts.limits.max_resolution_chain) return null;
+        hops += 1;
+        current = row.state.fulfilled;
+    }
+    return .{ .ref = current, .hops = hops };
+}
+
+/// Why `id` may not settle to `ref`: the chain from `ref` comes back to `id`,
+/// a loop nothing outside it settles, or one more hop would carry it past
+/// `max_resolution_chain`. Every settle to a capability passes here first, so
+/// no fulfilled row joins a cycle or an over-long chain from its tail.
+pub fn chainRefusal(self: *const Host, id: capability.PromiseId, ref: capability.Ref) ?[]const u8 {
+    const end = chainEnd(self, ref) orelse return engine.resolution_chain.chain_limit_message;
+    if (self.capabilities.resolve(end.ref)) |target| if (target == .deferred and target.deferred == id)
+        return engine.resolution_chain.cycle_message;
+    if (end.hops >= self.opts.limits.max_resolution_chain) return engine.resolution_chain.chain_limit_message;
+    return null;
+}
+
+/// The capability a promise settled to, at the end of its chain of settled
+/// promises. A chain that ends at an unsettled promise reports that one's
+/// state.
+pub fn resolvedRef(self: *Host, id: capability.PromiseId) !capability.Ref {
+    const row = self.capability_promises.get(id) orelse return error.UnknownCapability;
+    // A chain past the bound reads as broken. A settle never makes one from
+    // its tail, so only a chain grown from its head end can get here.
+    const end = chainEnd(self, try settledRef(row.state)) orelse return error.PromiseBroken;
+    const target = try self.capabilities.liveTarget(end.ref);
+    if (target != .deferred) return end.ref;
+    const last = self.capability_promises.get(target.deferred) orelse return error.UnknownCapability;
+    return settledRef(last.state);
+}
+
+fn settledRef(state: Row.State) !capability.Ref {
+    return switch (state) {
+        .pending, .settling, .settling_data => error.PromisePending,
+        .breaking, .broken => error.PromiseBroken,
+        // Data is not a target. The listen path reads it.
+        .fulfilled_data => error.UncallableTarget,
+        .fulfilled => |ref| ref,
+    };
+}
