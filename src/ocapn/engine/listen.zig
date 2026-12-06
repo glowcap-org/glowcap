@@ -51,7 +51,7 @@ pub fn listenOnFar(peer: *Peer, target: model.Reference) !session.OutboundAnswer
 
     // The adopting path sends nothing, so nothing downstream refuses a session
     // that is not open. This check refuses it as `send` does.
-    try peer.session_state.admitsOpen();
+    try peer.session_state.admitOpen();
 
     const settling_target = peer.session_state.promiseWirePosition(far.import_position);
     if (is_next_promise and peer.session_state.promiseSettlingListenerUnconsumed(settling_target)) {

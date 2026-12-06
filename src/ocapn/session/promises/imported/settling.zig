@@ -60,8 +60,7 @@ pub fn claimSettlingListener(
 }
 
 /// Write a claimed listener's purpose from its entry's consumers. Every
-/// change to the consumers ends here. A body that ends the claim writes the
-/// listener's last purpose itself.
+/// change to the consumers that leaves the listener claimed ends here.
 /// An application answer takes the callback, and a Node beside it hears the
 /// same callback through the Host's interception of that answer. A Node alone
 /// takes `.node_settling`. With no consumer the listener is a pending retired

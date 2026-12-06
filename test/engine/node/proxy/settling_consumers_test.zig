@@ -282,7 +282,7 @@ test "a listen that would adopt a listener on a closed session is refused and ch
     try std.testing.expect(state.promiseSettlingListenerUnconsumed(state.promiseWirePosition(.from(settled_pos))));
 }
 
-test "a relay refused after it adopted a listener leaves it armed and a later relay adopts it" {
+test "a relay refused for memory leaves the listener armed, and a later relay adopts it" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     const allocator = failing.allocator();
     var fixture: Fixture = undefined;
