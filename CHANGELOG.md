@@ -113,6 +113,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- An answer from a partner that resolves to a promise this Host passed to it now settles to that promise, or breaks with that promise's own reason, where before it became a second promise with its own lifted-answer slot. A message that passes such a promise back no longer costs more as the Host holds more promises.
 - `glowcap mcp` exits when its idle or session cap fires, or on a stop signal, even while a client holds stdin open and sends nothing. It used to log that it was draining and then wait for the client to close stdin. The caps are read between messages, so a tool call in flight is never cut short, and idle time counts from the last message the server handled.
 - `glowcap mcp` refuses a `GLOWCAP_MCP_IDLE_MS` or `GLOWCAP_MCP_MAX_SESSION_MS` that is not a whole number of milliseconds, naming the variable and its value, and exits 2 before it reads a message, as it refuses `--idle-ms` and `--max-session-ms`. It used to ignore the value and keep the default cap. A value that was ignored now stops the server at start, so fix or unset it in the MCP client configuration.
 - `glowcap ocapn listen`, `glowcap mcp`, `glowcap install`, and `glowcap apps rooms deployment` at the process's open-file limit now say they cannot open a descriptor for the stop signal and to raise the limit. They exit 1 before they make any state or print a locator. `listen` used to print its locator and then fail with `unexpected error`.
