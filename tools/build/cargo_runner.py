@@ -24,7 +24,7 @@ case and signals every running one, which its supervisor then stops, so no
 case outlives the runner.
 
 Exit status: the executable's, run-with-timeout's 124 when a deadline fires,
-1 when `--each-case` lists no tests to run or cannot supervise a case, 128 plus the
+1 when `--each-case` lists no tests at all or cannot supervise a case, 128 plus the
 signal after an interrupt or termination, and 2 for a malformed argument
 list, before anything runs. Nothing is retried.
 """
@@ -95,14 +95,17 @@ def run_each_case(timer: list[str], deadline: str, binary: str) -> int:
     code, ignored = list_cases(timer, deadline, binary, "--ignored")
     if code:
         return code
-    cases = [case for case in listed if case not in ignored]
-    if not cases:
+    if not listed:
         print(f"{binary} listed no test cases", file=sys.stderr)
         return 1
+    cases = [case for case in listed if case not in ignored]
 
     print(f"Running {len(cases)} process tests with a {deadline} deadline per case", flush=True)
     if ignored:
         print(f"{len(ignored)} ignored, not run: {', '.join(ignored)}", flush=True)
+    if not cases:
+        print(f"0 passed, 0 failed, {len(ignored)} ignored", flush=True)
+        return 0
 
     stopping = threading.Event()
     running: set[subprocess.Popen[bytes]] = set()

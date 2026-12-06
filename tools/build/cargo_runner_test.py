@@ -134,6 +134,17 @@ class CargoRunner(unittest.TestCase):
         self.assertIn("1 ignored, not run: skipped", result.stdout)
         self.assertIn("1 passed, 0 failed, 1 ignored", result.stdout)
 
+    def test_each_case_with_only_ignored_cases_runs_none_and_passes(self):
+        ignoring = self.directory / "all-ignored"
+        ignoring.write_text(
+            f"#!{sys.executable}\nimport sys\nprint('skipped: test')\nsys.exit(0 if sys.argv[1] == '--list' else 1)\n"
+        )
+        ignoring.chmod(0o755)
+        result = self.run_runner("--each-case", "5s", str(ignoring))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1 ignored, not run: skipped", result.stdout)
+        self.assertIn("0 passed, 0 failed, 1 ignored", result.stdout)
+
     def test_a_deadline_under_quiet_success_replays_the_stopped_output(self):
         result = self.run_runner("--quiet-success", "3s", str(self.executable), "--sleep")
         self.assertEqual(result.returncode, 124)
