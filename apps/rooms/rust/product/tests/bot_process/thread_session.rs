@@ -3,7 +3,7 @@
 //! object open, the next turn's process reports into it, and it ends only
 //! when the bot stops. The object names the room thread word it answers in,
 //! and a resumed session reports its settings as a new one does.
-use super::feed::{all_calls, hosted, hosting};
+use super::feed::{hosted, hosting};
 use super::rig::{Rig, eventually};
 use super::thread_acts::act;
 use super::thread_lines::{acp, link, opened};
@@ -15,7 +15,7 @@ fn read(path: std::path::PathBuf) -> String {
 
 /// The objects the session hosted as threads, in the order hosted.
 fn threads(rig: &Rig) -> Vec<u64> {
-	all_calls(rig)
+	rig.calls()
 		.iter()
 		.filter(|call| call["call"] == "open" && call["text"] == "thread")
 		.filter_map(|call| call["base"].as_u64())
@@ -23,7 +23,7 @@ fn threads(rig: &Rig) -> Vec<u64> {
 }
 
 fn withdrawn(rig: &Rig, n: u64) -> bool {
-	all_calls(rig)
+	rig.calls()
 		.iter()
 		.any(|call| call["call"] == "withdraw" && call["base"] == n)
 }
@@ -58,7 +58,8 @@ fn an_idle_close_leaves_the_session_standing_and_the_next_turn_reports_into_it()
 	assert_eq!(state["status"], "open");
 	assert_eq!(state["turns"].as_array().unwrap().len(), 2, "{state}");
 	assert!(bot.stop().success(), "the bot exited with a failure");
-	let ends = all_calls(&rig)
+	let ends = rig
+		.calls()
 		.iter()
 		.filter(|call| call["call"] == "change" && call["base"] == thread)
 		.filter(|call| call["text"].as_str().is_some_and(|text| text.contains("closed")))

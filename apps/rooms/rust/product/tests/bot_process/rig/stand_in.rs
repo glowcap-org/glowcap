@@ -28,12 +28,19 @@ impl Rig {
 		);
 	}
 
+	/// The rows the stand-in has written whole to its log `name`, and none
+	/// before it writes the first.
+	pub fn rows(&self, name: &str) -> Vec<Value> {
+		match std::fs::read_to_string(self.rooms.join(name)) {
+			Ok(text) => whole_rows(&text),
+			Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+			Err(error) => panic!("reading the stand-in's {name}: {error}"),
+		}
+	}
+
 	/// Every line the bot has sent, in order.
 	pub fn sent(&self) -> Vec<Value> {
-		let Ok(text) = std::fs::read_to_string(self.rooms.join("outbox.jsonl")) else {
-			return Vec::new();
-		};
-		text.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+		self.rows("outbox.jsonl")
 	}
 
 	/// The text of every line sent so far.
@@ -65,10 +72,7 @@ impl Rig {
 
 	/// Every send, observe, keep, and release call the bot made, in order.
 	pub fn calls(&self) -> Vec<Value> {
-		let Ok(text) = std::fs::read_to_string(self.rooms.join("calls.jsonl")) else {
-			return Vec::new();
-		};
-		text.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+		self.rows("calls.jsonl")
 	}
 
 	/// The operations of the calls named `call`, in order.
@@ -151,4 +155,19 @@ impl Rig {
 	pub fn failed_reads(&self) -> usize {
 		std::fs::read_to_string(self.rooms.join("failed-reads")).map_or(0, |text| text.lines().count())
 	}
+}
+
+/// The rows of a log the bot appends to while a test reads it. The bot writes
+/// each row in one write, but the kernel copies a write that crosses a page
+/// into the file a page at a time, so a read can end inside a row. A last line
+/// with no newline is left for the next read.
+fn whole_rows(text: &str) -> Vec<Value> {
+	let whole = text.rsplit_once('\n').map_or("", |(whole, _)| whole);
+	whole.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+}
+
+#[test]
+fn a_row_the_bot_has_not_finished_is_left_for_the_next_read() {
+	let rows = whole_rows("{\"call\":\"send\"}\n{\"call\":\"ke");
+	assert_eq!(rows, [json!({"call": "send"})]);
 }

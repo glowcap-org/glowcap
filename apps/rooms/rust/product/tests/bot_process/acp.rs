@@ -3,7 +3,7 @@
 //! process, the process closes its session when the bot lets it go, and
 //! words said while it works are steered into the turn instead of waiting
 //! for one of their own.
-use super::feed::{all_calls, hosted, hosting, lines, transcripts};
+use super::feed::{hosted, hosting, lines, transcripts};
 use super::rig::{HARNESS, Rig, eventually};
 use super::words;
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ fn read(path: std::path::PathBuf) -> String {
 /// The object a call `name` logged with `text`, once it is there.
 fn object(rig: &Rig, name: &str, text: &str) -> u64 {
 	eventually(name, || {
-		let calls = all_calls(rig);
+		let calls = rig.calls();
 		let call = calls.iter().find(|call| call["call"] == name && call["text"] == text)?;
 		call["base"].as_u64()
 	})
@@ -69,7 +69,7 @@ fn a_thread_reports_its_agent_and_takes_a_setting() {
 	assert_eq!(said["context"], json!({"used": 250, "size": 1000}));
 	let control = said["control"]["reference"].as_u64().unwrap();
 	let settled = || -> Vec<Value> {
-		all_calls(&rig)
+		rig.calls()
 			.into_iter()
 			.filter(|call| call["call"] == "settle")
 			.collect()
@@ -98,7 +98,8 @@ fn a_thread_reports_its_agent_and_takes_a_setting() {
 		"only an offered value reaches the adapter"
 	);
 	assert!(bot.stop().success());
-	let ended: Vec<_> = all_calls(&rig)
+	let ended: Vec<_> = rig
+		.calls()
 		.into_iter()
 		.filter(|call| call["base"] == thread && matches!(call["call"].as_str(), Some("change" | "withdraw")))
 		.map(|call| format!("{} {}", call["call"].as_str().unwrap(), call["text"].as_str().unwrap()))
