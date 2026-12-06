@@ -117,7 +117,7 @@ pub fn settlePendingWithdraws(self: *Peer) !void {
     if (self.node_services != null) {
         while (self.handoff_changes.any()) |dependency| {
             try settlePendingWithdrawGroup(self, dependency);
-            if (self.pending_withdraws.getPtr(dependency)) |group| unmarkGroup(self, group);
+            if (self.pending_withdraws.getPtr(dependency)) |group| unmarkGroup(self, group, dependency);
         }
         return;
     }
@@ -157,14 +157,18 @@ fn settlePendingWithdrawGroup(
     }
     if (group.rows.items.len != 0) return;
 
-    unmarkGroup(self, group);
+    unmarkGroup(self, group, dependency);
     if (self.node_services) |services| services.pendingWithdrawRemoved(dependency);
     const removed = self.pending_withdraws.fetchRemove(dependency).?;
     var empty_group = removed.value;
     empty_group.rows.deinit(self.allocator);
 }
 
-fn unmarkGroup(self: *Peer, group: *PendingWithdrawGroup) void {
-    const moved = self.handoff_changes.unmark(&group.changed_index) orelse return;
+fn unmarkGroup(
+    self: *Peer,
+    group: *PendingWithdrawGroup,
+    dependency: node_services.HandoffDependency,
+) void {
+    const moved = self.handoff_changes.unmark(&group.changed_index, dependency) orelse return;
     self.pending_withdraws.getPtr(moved.dependency).?.changed_index = moved.seat;
 }

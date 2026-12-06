@@ -89,7 +89,7 @@ pub fn remove(self: *Node, receiver: PeerHandle, dependency: HandoffDependency) 
     const waiters = gifter.gifts.getPtr(dependency.gift_tag) orelse return;
     std.debug.assert(waiters.receivers.remove(receiver));
     if (waiters.receivers.count() != 0) return;
-    unmark(self, &waiters.changed_index);
+    unmark(self, &waiters.changed_index, dependency);
     waiters.receivers.deinit(self.allocator);
     std.debug.assert(gifter.gifts.remove(dependency.gift_tag));
     self.handoff_group_count -= 1;
@@ -150,11 +150,11 @@ pub fn iterate(self: *Node, dependency: HandoffDependency) Iterator {
 
 pub fn consume(self: *Node, dependency: HandoffDependency) void {
     const waiters = group(self, dependency) orelse return;
-    unmark(self, &waiters.changed_index);
+    unmark(self, &waiters.changed_index, dependency);
 }
 
-fn unmark(self: *Node, seat: *usize) void {
-    const moved = self.handoff_changes.unmark(seat) orelse return;
+fn unmark(self: *Node, seat: *usize, dependency: HandoffDependency) void {
+    const moved = self.handoff_changes.unmark(seat, dependency) orelse return;
     group(self, moved.dependency).?.changed_index = moved.seat;
 }
 

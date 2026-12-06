@@ -87,20 +87,20 @@ pub const HandoffChanges = struct {
         self.marked.appendAssumeCapacity(dependency);
     }
 
-    /// Unmark the group whose seat index is `seat`. Returns the group moved
-    /// into the freed seat, whose owner must store `Moved.seat`.
-    pub fn unmark(self: *HandoffChanges, seat: *usize) ?Moved {
+    /// Unmark the group of `dependency`, whose seat index is `seat`. Returns
+    /// the group moved into the freed seat, whose owner must store `Moved.seat`.
+    pub fn unmark(self: *HandoffChanges, seat: *usize, dependency: HandoffDependency) ?Moved {
         if (seat.* == unmarked) return null;
         const freed = seat.*;
         seat.* = unmarked;
-        _ = self.marked.swapRemove(freed);
+        std.debug.assert(std.meta.eql(self.marked.swapRemove(freed), dependency));
         if (freed == self.marked.items.len) return null;
         return .{ .dependency = self.marked.items[freed], .seat = freed };
     }
 
     /// Any one marked dependency, without unmarking it.
     pub fn any(self: *const HandoffChanges) ?HandoffDependency {
-        return self.marked.getLastOrNull();
+        return self.marked.last();
     }
 };
 
