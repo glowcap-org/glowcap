@@ -325,11 +325,15 @@ impl Plan {
 	}
 	pub fn output(&self, code: i32) -> Result<JsValue> {
 		let output = Array::new();
-		if code == crate::sys::WOULD_BLOCK {
-			let pending = self
-				.pending
-				.as_ref()
-				.ok_or_else(|| invalid("planner suspended without a pending request"))?;
+		// A suspension names the row or walk this pass asked for. A `WOULD_BLOCK`
+		// with nothing pending is the library's own refusal, such as a full
+		// resident cache, and reads as that error.
+		let pending = if code == crate::sys::WOULD_BLOCK {
+			self.pending.as_ref()
+		} else {
+			None
+		};
+		if let Some(pending) = pending {
 			let mut statistics = self.statistics.borrow_mut();
 			match pending {
 				Pending::Row(key) => {

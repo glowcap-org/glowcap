@@ -118,6 +118,7 @@ pub fn glowcap_loam_work_finish(raw: ?*c.GlowcapLoamWork, outcome: u32) callconv
 /// Restore only from a validated snapshot owned by this adapter. The caller
 /// retains the returned occurrence until its read transaction has completed.
 /// Refuses with StaleCompletion while a commit is in flight, before reading any row.
+/// WOULD_BLOCK means a row is missing, or the resident cache has no free slot until a lease or a read in flight is released.
 pub fn glowcap_loam_restore_plan(raw: ?*c.GlowcapLoamAttachment, object: ?*const c.GlowcapLoamObject, callback: ?execution.GlowcapLoamKvFn, context: ?*anyopaque, out_ref: ?*shared.GlowcapReference) callconv(.c) i32 {
     shared.lastErrorClear();
     const owner = attached.attachment(raw) catch |err| return refusal.code(err);

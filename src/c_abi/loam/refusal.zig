@@ -53,7 +53,9 @@ fn failureCode(failure: Failure) i32 {
 fn otherCode(err: anyerror) ?i32 {
     return switch (err) {
         error.NullPointer => shared.GLOWCAP_ERR_NULL_POINTER,
-        // Each clears with time: a read lands, a holder releases, or startup finishes.
+        // Each clears at its own event: another process releases the directory,
+        // the adapter loads the row, the read lands, a lease or read in flight
+        // is released (the caller's own leases can fill the cache), or startup finishes.
         error.CustodyUnavailable, error.RecordUnloaded, error.PendingRead, error.ResidentCapacity, error.StartupPending => shared.GLOWCAP_ERR_WOULD_BLOCK,
         error.OpenOutcomeUnknown => shared.GLOWCAP_ERR_IO,
         error.FileNotFound => shared.GLOWCAP_ERR_NOT_FOUND,
