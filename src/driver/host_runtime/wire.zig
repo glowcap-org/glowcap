@@ -150,8 +150,10 @@ pub const Wire = struct {
     };
 };
 
-/// The wires whose held input the sweep can move now (`held_input.listable`),
-/// linked through each wire's own `held_prev` and `held_next`, so listing
+/// The wires the sweep visits: those holding a deferred read, parked bytes, or
+/// input the core can resume that can move (`held_input.listable`), and a wire
+/// whose relief latch was refused for memory, which the sweep closes.
+/// Wires link through each wire's own `held_prev` and `held_next`, so listing
 /// allocates nothing. The list holds the newest
 /// listing first, and the walk's order is no contract any caller relies on.
 pub const HeldWires = struct {

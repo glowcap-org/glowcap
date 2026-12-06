@@ -247,11 +247,10 @@ pub const HostRuntime = struct {
     /// stages another open during the sweep. Admission lives separately
     /// because blocking opens consume the same bound without owning a row.
     pending_opens: std.ArrayList(*PendingOpen) = .empty,
-    /// The wires whose held input the sweep can move now: a deferred read,
-    /// parked bytes, or input the core can resume (`held_input.listable`).
+    /// The wires the sweep visits (`HeldWires`).
     /// The sweep (`resumeFeedTails`) and the park bound read only these. A
     /// wire enters at an event that makes it movable (`held_input.placeHeld`).
-    /// It leaves when the sweep finds it no longer movable, when it closes
+    /// It leaves when the sweep finds it not movable, when it closes
     /// (`closeWire`), and when `dropWire` takes it out of `wires`.
     held_wires: HeldWires = .{},
     /// Listener construction that waits on provider progress. Completed

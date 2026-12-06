@@ -1,6 +1,6 @@
 //! Input a wire holds that no readiness source reports: parked bytes, a read
 //! left in the resident, and a tail the core can resume. This file owns which
-//! wires the sweep can move now (`HostRuntime.held_wires`), the attend and
+//! wires the sweep visits (`HostRuntime.held_wires`), the attend and
 //! replay that deliver parked input, the sweep that moves it, and the park
 //! bound that polls while the sweep has work.
 
@@ -149,8 +149,8 @@ pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !
 /// The two `feedReadable` calls pass no owner and never fail, because that
 /// function turns every failure into `.closed`.
 /// The sweep walks only the listed wires (`HostRuntime.held_wires`), and
-/// each visited wire's place is decided again (`placeHeld`): a wire it can no
-/// longer move leaves the list until an event lists it again. A latch that
+/// each visited wire's place is decided again (`placeHeld`): a wire that is
+/// not movable leaves the list until an event lists it again. A latch that
 /// cannot reserve its seat closes that wire for `OutOfMemory`. A sweep that
 /// ends early leaves the wires behind it listed for the next.
 ///
@@ -220,7 +220,7 @@ fn visitHeld(self: *HostRuntime, wire: *Wire, skip: ?*driver_core.HostSession) !
 /// `.flush`, including the one a relieved pressure latch queues.
 /// The commit of the wire's open places it (`listOpened`).
 /// A latch that cannot reserve its seat lists the wire, because this has no
-/// result channel, and the sweep's visit meets the failure where it can
+/// result channel, and the sweep's `keeps` meets the failure where it can
 /// close the wire.
 pub fn listHeldInput(self: *HostRuntime, wire: *Wire) void {
     // tolerant: the sweep's decision meets the latch's failure and closes the wire.
@@ -242,7 +242,10 @@ pub fn listOpened(self: *HostRuntime, peer_handle: engine.PeerHandle) void {
 /// wire holds input only its session's outbound pressure keeps, so this
 /// latches the session (`HostSession.refusePressured`), whose relief places
 /// the wire again. Fails with `OutOfMemory`, having latched nothing, when the
-/// Node cannot reserve the relief's seat. The only runtime caller of the latch.
+/// Node cannot reserve the relief's seat. This is the only place the runtime
+/// asks for the latch. A latch set anywhere else (core admission, `resumeFeed`,
+/// the stream feed's retry) reaches this body through its relief, whose flush
+/// writes and then places the wire.
 /// Every read and write asks, so the body is inlined to spare those paths a
 /// call returning an error union.
 inline fn placeHeld(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {

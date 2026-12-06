@@ -210,8 +210,8 @@ declaration under `src/`.
   without allocating.
   - The seat returns at the relief, at a drain that takes the Peer under its
     budget, or when the Node forgets the Peer.
-  - A session under no pressure pays the flag and no seat. The Node footprint
-    pin holds the seat counter.
+  - A session under no pressure pays the flag and no seat.
+  - Pinned by `test/driver/host_runtime_step/relief_seat_test.zig`.
 - **Guaranteed projection settlement**: `Peer.settleAnswerTargetGuaranteed`.
   Lower in place (this path bypasses `send`'s chokepoint), move into the
   answer store, fire from the store.
