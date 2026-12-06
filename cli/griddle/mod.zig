@@ -120,5 +120,8 @@ const griddle_children = [_]Command{
 pub const command: Command = .{
     .name = "griddle",
     .short_help = "Deterministic CapTP simulator and timeline family",
+    // The timeline is NDJSON whatever the generic flags say, and a simulated
+    // conversation has no identity file, so they are refused here.
+    .inherit_flags = false,
     .children = &griddle_children,
 };

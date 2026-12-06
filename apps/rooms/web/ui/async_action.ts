@@ -1,5 +1,5 @@
 // One owner for a control's asynchronous work: whether it is running, the
-// refusal it met, and the way to stop it.
+// refusal its work returned or threw, and the way to stop it.
 //
 // A press starts the work once. A second press while it runs is the same
 // press, not another request. The work receives an `AbortSignal` so a stop can
@@ -10,7 +10,9 @@
 import { useEffect, useMemo, useReducer } from "react";
 import { refusalText } from "../../lib/text/failure.ts";
 
-type ActionWork<A extends unknown[]> = (signal: AbortSignal, ...args: A) => Promise<unknown>;
+/** A press's work. A non-empty string it returns is its refusal, so a work
+ * with an outcome to give does not return it. */
+type ActionWork<A extends unknown[]> = (signal: AbortSignal, ...args: A) => Promise<string | void>;
 
 export class ActionRun<A extends unknown[]> {
 	#running: AbortController | null = null;
@@ -50,7 +52,9 @@ export class ActionRun<A extends unknown[]> {
 			begin = resolve;
 			refuse = reject;
 		}).then(
-			() => undefined,
+			(refusal: unknown) => {
+				if (typeof refusal === "string" && !controller.signal.aborted) this.#why = refusal;
+			},
 			(error: unknown) => {
 				if (!controller.signal.aborted) this.#why = refusalText(error);
 			},

@@ -1,5 +1,6 @@
 //! Compiler-request comparison and one generated Rust call against a raw peer.
 const std = @import("std");
+const cargo = @import("cargo.zig");
 const commands = @import("commands.zig");
 const execution = @import("execution.zig");
 
@@ -9,7 +10,10 @@ pub fn register(b: *std.Build, checker: *std.Build.Step.Compile, interface_test:
     const adapter = "tools/interface/authoring/capnp/target/release/interface-capnp-comparison";
     const generated = b.fmt("{s}/zig-out/interface-authoring-capnp/reader.rs", .{b.root.toString(b.allocator) catch @panic("OOM")});
     const compile = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "build", "--locked", "--release", "--manifest-path", manifest });
-    const unit_tests = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{ "cargo", "test", "--locked", "--release", "--manifest-path", manifest });
+    // The crate is a binary, so its tests are executables Cargo's runner times
+    // and it holds no documentation tests.
+    const unit_tests = commands.addRootedSystemCommand(b, .child_bounded, &.{ "cargo", "test", "--locked", "--release", "--manifest-path", manifest });
+    cargo.addTargetRunner(unit_tests, .{ .deadline = 30, .quiet_success = true });
     unit_tests.step.dependOn(&compile.step);
     interface_test.dependOn(&unit_tests.step);
     const compiler = commands.addRootedSystemCommand(b, .build_tool, &.{ "capnp", "--version" });

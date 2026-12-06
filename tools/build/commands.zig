@@ -45,7 +45,7 @@ pub fn addSystemCommandIn(
 /// authority, and the scenario never executes twice. Each prep shares the run's
 /// environment map, so a variable the caller sets on the run later reaches the
 /// prep too, and Cargo never sees a tracked variable change between them.
-fn addCompilePreps(b: *std.Build, cwd: std.Build.LazyPath, argv: []const []const u8, run: *std.Build.Step.Run) void {
+pub fn addCompilePreps(b: *std.Build, cwd: std.Build.LazyPath, argv: []const []const u8, run: *std.Build.Step.Run) void {
     var deno_test = false;
     for (1..argv.len) |at| {
         const word = argv[at - 1];

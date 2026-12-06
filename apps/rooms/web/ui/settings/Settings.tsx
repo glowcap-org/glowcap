@@ -176,16 +176,13 @@ function SettingsDialog(
 	const roomLoc = useRoomsState((state) => state.server?.directory ?? null);
 	const served = roomLoc == null ? null : session.directoryId(roomLoc);
 	const servedHome = served !== null && served !== homeDirectory && dirs.has(served) ? served : null;
-	const [homeError, setHomeError] = useState("");
 	// One choice runs at a time whichever control asks: a second press, even in
 	// the same turn, joins the one running.
 	const [homeFrom, setHomeFrom] = useState<HomeChoosing>("select");
 	const home = useAsyncAction(
-		async (signal, id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) => {
+		(_signal, id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) => {
 			setHomeFrom(from);
-			setHomeError("");
-			const why = await session.chooseHomeDirectory(id);
-			if (!signal.aborted) setHomeError(why);
+			return session.chooseHomeDirectory(id);
 		},
 	);
 	const homeBusy = home.busy ? homeFrom : null;
@@ -331,7 +328,7 @@ function SettingsDialog(
 											id="homeDirectory"
 											label={settingsHomeChoice}
 											hint={dirs.size === 0 ? settingsHomeHintEmpty : settingsHomeHint}
-											said={home.why !== "" ? home.why : homeError}
+											said={home.why}
 										>
 											{(wiring) => (
 												<span className="select-wrap">

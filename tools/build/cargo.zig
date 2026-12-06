@@ -1,6 +1,6 @@
-//! Cargo crates in the Zig build graph: the formatting check, the sidecar
-//! staticlib build, the link recipe that joins it to a Zig module, and the
-//! sidecar-runtime crate's test step.
+//! Cargo crates in the Zig build graph: the formatting check, the timed
+//! target runner, the sidecar staticlib build, the link recipe that joins it to a Zig
+//! module, and the sidecar-runtime crate's test step.
 
 const std = @import("std");
 const archives = @import("archives.zig");
@@ -13,6 +13,51 @@ const execution = @import("execution.zig");
 /// `--all` reaches every member of a workspace manifest.
 pub fn rustFmtCheck(b: *std.Build, manifest: []const u8) *std.Build.Step.Run {
     return commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "fmt", "--all", "--check", "--manifest-path", manifest });
+}
+
+/// How `tools/build/cargo_runner.py` runs each executable Cargo runs.
+pub const TargetRunner = struct {
+    /// Seconds each executable may run, or with `each_case` each of its tests.
+    deadline: u8,
+    /// List the executable's tests and run each in its own process.
+    each_case: bool = false,
+    /// Replay an executable's output only when it fails.
+    quiet_success: bool = false,
+};
+
+/// Make the `cargo` command that `run` holds start every executable through
+/// `tools/build/cargo_runner.py`, which bounds it by `runner.deadline` from
+/// its own start. Cargo's freshness check, a rebuild, and a wait on a lock
+/// another Cargo command holds on the same build directory or package cache
+/// all come first, outside that deadline, so `run` is `child_bounded`. Add
+/// this before the run's `--` and libtest arguments.
+pub fn addTargetRunner(run: *std.Build.Step.Run, runner: TargetRunner) void {
+    run.addArgs(&.{ "--config", runnerConfig(run.step.owner, runner) });
+    execution.confineIrcToLoopback(run);
+}
+
+/// The value of Cargo's `--config` argument that installs `runner` as the
+/// target runner. A program that starts Cargo itself passes it after `cargo run`.
+pub fn runnerConfig(b: *std.Build, runner: TargetRunner) []const u8 {
+    execution.checkDeterministicDeadline(runner.deadline);
+    const script = b.root.joinString(b.allocator, "tools/build/cargo_runner.py") catch @panic("OOM");
+    const quoted = std.json.Stringify.valueAlloc(b.allocator, script, .{}) catch @panic("OOM");
+    return b.fmt("target.'cfg(all())'.runner = ['python3', {s}{s}{s}, '{d}s']", .{
+        quoted,
+        if (runner.each_case) ", '--each-case'" else "",
+        if (runner.quiet_success) ", '--quiet-success'" else "",
+        runner.deadline,
+    });
+}
+
+/// A crate's `cargo test` under the target runner. Cargo hands the runner every
+/// executable it starts, doc tests included, so one run times them all. A test
+/// filter or other `cargo test` argument goes in `arguments`.
+pub fn addTimedTest(b: *std.Build, arguments: []const []const u8, runner: TargetRunner) *std.Build.Step.Run {
+    const run = commands.addRootedSystemCommand(b, .child_bounded, &.{ "cargo", "test" });
+    run.addArgs(arguments);
+    addTargetRunner(run, runner);
+    return run;
 }
 
 const RustSidecar = struct {
@@ -87,12 +132,10 @@ pub fn linkRustSidecar(
 /// sibling of `check` like `iroh-sidecar-test` and `webrtc-sidecar-test`.
 /// `--locked` makes its committed lockfile authoritative.
 pub fn registerSidecarRuntime(b: *std.Build) void {
-    const test_run = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
-        "cargo", "test", "--locked", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml",
-    });
+    const tests = addTimedTest(b, &.{ "--locked", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml" }, .{ .deadline = 30, .quiet_success = true });
     const test_compile = commands.addRootedSystemCommand(b, .build_tool, &.{
         "cargo", "test", "--locked", "--no-run", "--release", "--manifest-path", "transports/sidecar-runtime/Cargo.toml",
     });
-    test_run.step.dependOn(&test_compile.step);
-    b.step("sidecar-runtime-test", "Run the Rust unit tests of the runtime plumbing both transport sidecars share: private-runtime calls from inside an ambient runtime and the task barrier (needs cargo)").dependOn(&test_run.step);
+    tests.step.dependOn(&test_compile.step);
+    b.step("sidecar-runtime-test", "Run the Rust unit tests of the runtime plumbing both transport sidecars share: private-runtime calls from inside an ambient runtime and the task barrier (needs cargo)").dependOn(&tests.step);
 }
