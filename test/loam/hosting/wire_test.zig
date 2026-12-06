@@ -360,12 +360,12 @@ test "loam publication retirement completion survives host close admission" {
         var slots: [1]f.hosting.Worker.Slot = undefined;
         var worker: f.hosting.Worker = .init(&slots, fixture.data.backend.readerCapacity());
         const slot = (try worker.next(fixture.attached, .when_uncertain)).?;
-        if (absent) slot.result = .{ .write = .unknown } else try f.hosting.Worker.run(slot, &fixture.data.backend);
+        if (absent) slot.settle(.{ .write = .unknown }) else try f.hosting.Worker.run(slot, &fixture.data.backend);
         defer {
             // Keep a failed assertion from hiding the original completion error
             // behind fixture teardown's busy guard.
             fixture.host.lifecycle = .active;
-            if (fixture.attached.writing != null) fixture.attached.completeWrite(slot.request.write.ticket, slot.result.?.write) catch unreachable;
+            if (fixture.attached.writing != null) fixture.attached.completeWrite(slot.request.write.ticket, slot.result.?.land().write) catch unreachable;
             if (slot.active and slot.completed) worker.release(slot) catch unreachable;
             if (fixture.attached.hasPendingWork()) fixture.drain() catch unreachable;
         }

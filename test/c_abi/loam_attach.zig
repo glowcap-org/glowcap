@@ -1,7 +1,8 @@
 //! Attaching content through a C-created context. A refused attach keeps
 //! nothing, whether the allocator failed or the registration declared more
 //! methods than the C boundary copies, and the context's allocator ends
-//! balanced once everything is released.
+//! balanced once everything is released. A restore through an attachment
+//! names a full resident cache as its refusal.
 const std = @import("std");
 const c = @import("c_abi_loam");
 const shared = @import("c_abi_shared");
@@ -18,6 +19,7 @@ const Fixture = struct {
     context: ?*root.GlowcapContext = null,
     store: ?*c.GlowcapLoamStore = null,
     host: ?*h.GlowcapHost = null,
+    cache_slots: @FieldType(c.GlowcapLoamLimits, "cache_slots") = 64,
     /// What the store alone holds, before any attach.
     store_bytes: usize = 0,
 
@@ -25,7 +27,7 @@ const Fixture = struct {
         const spec = self.counter.spec();
         try std.testing.expectEqual(shared.GLOWCAP_OK, root.glowcap_context_new_with_allocator(&spec, &self.context));
         const metadata = (core.Metadata{ .store = @fromBackingInt(3), .incarnation = 1 }).encode();
-        const limits: c.GlowcapLoamLimits = .{ .resident_bytes = 4 * 1024 * 1024, .staging_bytes = 4 * 1024 * 1024, .cache_slots = 64, .max_leases = 128, .max_changes = 64, .max_references = 128, .max_operations = 32 };
+        const limits: c.GlowcapLoamLimits = .{ .resident_bytes = 4 * 1024 * 1024, .staging_bytes = 4 * 1024 * 1024, .cache_slots = self.cache_slots, .max_leases = 128, .max_changes = 64, .max_references = 128, .max_operations = 32 };
         const schemas = [_]c.GlowcapLoamSchema{.{ .id = 7, .version = 1, .max_payload = 256, .max_edges = 8 }};
         try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_new_in(self.context, &metadata, metadata.len, &schemas, schemas.len, &limits, &self.store));
         self.store_bytes = self.counter.live_bytes;
@@ -81,4 +83,37 @@ test "Loam attach refuses a registration with more methods than the C boundary c
     var said: [64]u8 = undefined;
     try std.testing.expectEqualStrings("loam: TooManyMethods", said[0..shared.lastErrorRead(&said, said.len)]);
     try std.testing.expectEqual(f.store_bytes, f.counter.live_bytes);
+}
+
+/// Rows a restore plan reads: the store's metadata, and a stand-in record
+/// the plan never decodes because residency refuses first.
+const PlanRows = struct {
+    metadata: [core.Metadata.encoded_size]u8,
+    fn get(context: ?*anyopaque, op: u32, key: ?[*]const u8, len: usize, _: ?*const c.GlowcapLoamBytes, out: ?*c.GlowcapLoamBytes) callconv(.c) i32 {
+        const self: *PlanRows = @ptrCast(@alignCast(context.?));
+        if (op != 0) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+        const row: []const u8 = if (std.mem.eql(u8, key.?[0..len], core.metadata_key)) &self.metadata else "record";
+        out.?.* = .{ .data = row.ptr, .len = row.len, .present = 1 };
+        return shared.GLOWCAP_OK;
+    }
+};
+
+test "Loam restore plan names a full resident cache while a read in flight holds the only slot" {
+    var f: Fixture = .{ .cache_slots = 1 };
+    try f.open();
+    defer f.close();
+    var attachment: ?*c.GlowcapLoamAttachment = null;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, f.attach(&one_method, &attachment));
+    defer std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_attachment_release(attachment)) catch unreachable;
+    const store = &(try c.embedding.store(f.store)).value;
+    const meta = store.metadata;
+    const held = (try store.acquire(.{ .store = meta.store, .incarnation = meta.incarnation, .sequence = 1 })).read;
+    errdefer store.completeRead(held.ticket, .{ .failed = error.Gone }) catch {};
+    var rows: PlanRows = .{ .metadata = meta.encode() };
+    const wanted: c.GlowcapLoamObject = .{ .key = (core.ObjectId{ .store = meta.store, .incarnation = meta.incarnation, .sequence = 2 }).key() };
+    var ref: shared.GlowcapReference = undefined;
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_restore_plan(attachment, &wanted, PlanRows.get, &rows, &ref));
+    var said: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("loam: ResidentCapacity", said[0..shared.lastErrorRead(&said, said.len)]);
+    try std.testing.expectError(error.Gone, store.completeRead(held.ticket, .{ .failed = error.Gone }));
 }

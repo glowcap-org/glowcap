@@ -123,7 +123,7 @@ pub const Pool = struct {
 };
 
 fn install(workload: anytype, slot: *Slot) !void {
-    const result = slot.work.result.?;
+    const result = slot.work.result.?.land();
     switch (slot.work.request) {
         .read => |request| {
             workload.reads += 1;

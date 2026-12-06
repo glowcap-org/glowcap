@@ -53,6 +53,7 @@ comptime {
         _ = @import("loam/hosting/read_scope_test.zig");
         _ = @import("loam/hosting/discovery_test.zig");
         _ = @import("loam/hosting/worker_test.zig");
+        _ = @import("loam/hosting/read_failure_test.zig");
         _ = @import("loam/access/hosting_test.zig");
         _ = @import("loam/access/registration_test.zig");
         _ = @import("loam/access/callback_context_test.zig");
@@ -128,6 +129,7 @@ comptime {
         _ = @import("foundation/inline_rows_test.zig");
         _ = @import("foundation/spill_test.zig");
         _ = @import("foundation/failure_chain_test.zig");
+        _ = @import("foundation/carried_error_test.zig");
         _ = @import("foundation/stream_framing_test.zig");
     }
     if (wanted(.codec)) {

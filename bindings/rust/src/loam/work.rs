@@ -107,8 +107,7 @@ impl Drop for Retirement {
 		if !self.completed {
 			let rc = self.complete();
 			if self.completed
-				&& rc != ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED
-				&& let Err(error) = check(rc)
+				&& let Err(error) = completion_failure(rc)
 			{
 				self.owner.host.record_background_failure(error);
 			}
@@ -185,18 +184,29 @@ async fn execute(mut custody: Custody) -> Result<()> {
 	};
 	let result = tokio::task::spawn_blocking(move || job.run()).await;
 	let code = custody.retirement.complete();
-	// Retirement::drop releases the Work and clears its diagnostic slot.
-	// Capture the error before that boundary; recovery is a retained status.
-	let completion = if code == ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED {
-		Ok(())
-	} else {
-		check(code)
-	};
+	// Retirement::drop releases the Work and clears its diagnostic slot, so
+	// the error is captured before that boundary.
+	let completion = completion_failure(code);
 	match result {
 		Ok(outcome) => outcome?,
 		Err(error) => return Err(super::invalid(&format!("storage worker failed: {error}"))),
 	}
 	completion
+}
+
+/// The Host failure a completion code leaves, or `Ok` when nothing is left
+/// for the Host.
+///
+/// The stale code covers two causes. A stale completion names work the core
+/// already retired, so there is nothing left to install. `WorkerNotRetired`
+/// shares the code and leaves the work uncompleted, so `Retirement` retries it
+/// and parks the handle for `finish_retired`. Recovery owns an uncertain
+/// store. None of these ends the drive loop.
+fn completion_failure(code: i32) -> Result<()> {
+	if code == ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION || code == ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED {
+		return Ok(());
+	}
+	check(code)
 }
 
 /// A physically retired worker still retains its owner when completion was
@@ -211,11 +221,7 @@ pub(crate) fn finish_retired(owner: &Rc<AttachmentInner>, raw: *mut ffi::Glowcap
 	if completed == 0 {
 		return false;
 	}
-	if code != crate::sys::OK
-		&& code != ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION
-		&& code != ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED
-		&& let Err(error) = check(code)
-	{
+	if let Err(error) = completion_failure(code) {
 		owner.host.record_background_failure(error);
 	}
 	// SAFETY: as the `glowcap_loam_work_complete` call above for `raw`, which `completed` shows the core took; the
@@ -231,6 +237,14 @@ pub(crate) fn finish_retired(owner: &Rc<AttachmentInner>, raw: *mut ffi::Glowcap
 mod tests {
 	use super::*;
 	use std::sync::atomic::{AtomicUsize, Ordering};
+
+	#[test]
+	fn completion_failure_leaves_only_refusals_with_no_other_owner() {
+		assert!(completion_failure(crate::sys::OK).is_ok());
+		assert!(completion_failure(ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION).is_ok());
+		assert!(completion_failure(ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED).is_ok());
+		assert!(completion_failure(ffi::GLOWCAP_LOAM_ERR_CORRUPT).is_err());
+	}
 
 	#[test]
 	fn queued_job_cancellation_retires_as_unstarted() {

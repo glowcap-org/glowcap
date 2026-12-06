@@ -473,4 +473,10 @@ pub const Store = struct {
         if (self.collector) |*work| return work;
         return null;
     }
+
+    // An engine archive's open, commit, collection, recovery, and restore
+    // write this state, and the Loam archive reads it.
+    comptime {
+        @import("foundation").refuseErrorValues(Store);
+    }
 };

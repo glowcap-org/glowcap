@@ -153,7 +153,7 @@ test "served Host reply lends containers without turn storage and near reply kee
     // call breaks with no cause.
     turn.origin = .local;
     const unlowered = adapter.handle(&turn, .{ .verb = "get", .reference_slots = 0 }).refused;
-    try std.testing.expectEqualStrings("OutOfMemory", unlowered.name);
+    try std.testing.expectEqualStrings("OutOfMemory", unlowered.carried.name());
     try std.testing.expect(!unlowered.own);
     try std.testing.expect(!unlowered.broken().cause.isApplication());
 
@@ -165,6 +165,6 @@ test "served Host reply lends containers without turn storage and near reply kee
     };
     var refusing: core.Hosting(Refuser) = .{ .inner = .{} };
     const refused = refusing.handle(&turn, .{ .verb = "get", .reference_slots = 0 }).refused;
-    try std.testing.expectEqualStrings("Revoked", refused.name);
+    try std.testing.expectEqualStrings("Revoked", refused.carried.name());
     try std.testing.expect(refused.broken().cause.isApplication());
 }

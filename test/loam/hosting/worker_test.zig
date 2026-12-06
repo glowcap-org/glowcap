@@ -210,3 +210,55 @@ test "loam worker leaves a sibling attachment's uncertain write to its owner" {
     try std.testing.expect(fixture.data.store.phase == .idle);
     try std.testing.expectEqual(@as(?i64, 4), capture.value);
 }
+
+// Stands for the engine archive's compilation, whose error numbering is not this one's.
+var engine_compilation: u8 = 0;
+
+/// A read failure as another compilation's `run` writes it: the name, and an
+/// ordinal that names `numbered_here` in this compilation.
+fn foreignReadFailure(name: [*:0]const u8, numbered_here: anyerror) Worker.Carried {
+    return .{ .read = .{ .failed = .{ .name_text = name, .compilation = &engine_compilation, .ordinal = @intFromError(numbered_here) } } };
+}
+
+test "loam worker lands another compilation's stale read by name and prepares again" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    var slots: [1]Worker.Slot = undefined;
+    var worker: Worker = .init(&slots, fixture.data.backend.readerCapacity());
+    var capture: f.Capture = .{};
+    fixture.data.store.evict();
+    try queueAdd(&fixture, &capture);
+
+    const read = (try worker.next(fixture.attached, .when_uncertain)).?;
+    try std.testing.expect(read.request == .read);
+    // The engine's StaleCompletion has the ordinal this compilation gives Busy.
+    read.result = foreignReadFailure("StaleCompletion", error.Busy);
+    try worker.complete(read, fixture.attached);
+    try worker.release(read);
+    try driveUntilQuiet(&fixture, &worker);
+    try std.testing.expectEqual(@as(?i64, 4), capture.value);
+}
+
+test "loam worker lands a carried name outside the storage contract as a storage failure" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    var slots: [1]Worker.Slot = undefined;
+    var worker: Worker = .init(&slots, fixture.data.backend.readerCapacity());
+    var capture: f.Capture = .{};
+    fixture.data.store.evict();
+    try queueAdd(&fixture, &capture);
+
+    const read = (try worker.next(fixture.attached, .when_uncertain)).?;
+    read.result = foreignReadFailure("NotAStorageError", error.StaleCompletion);
+    try worker.complete(read, fixture.attached);
+    try worker.release(read);
+    const failed = for (fixture.attached.operations) |*op| {
+        if (op.phase == .failed) break op;
+    } else return error.NoFailedOperation;
+    try std.testing.expectEqual(@as(anyerror, error.StorageFailure), failed.failure);
+    // The call that needed the record breaks with that failure.
+    try driveUntilQuiet(&fixture, &worker);
+    try std.testing.expect(capture.broken);
+}

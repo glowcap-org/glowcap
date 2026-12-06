@@ -61,7 +61,9 @@ test "Loam live release refuses whole while a failed startup's proposal waits on
     const confirm = try nextWork(attachment, .read);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_work_report_unstarted(confirm));
     var completed: u32 = 0;
-    try std.testing.expectEqual(shared.GLOWCAP_ERR_IO, c.glowcap_loam_work_complete(confirm, &completed));
+    // Startup holds the read's failure, so the completion succeeds and
+    // live_marker reports it.
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_work_complete(confirm, &completed));
     try std.testing.expectEqual(@as(u32, 1), completed);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_work_release(confirm));
     var marker: c.GlowcapLoamObject = undefined;

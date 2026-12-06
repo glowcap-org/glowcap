@@ -15,6 +15,13 @@ test {
     _ = @import("loam_volatile.zig");
 }
 
+// An engine archive's open, commit, collection, and recovery write the Store
+// owner, and the Loam archive reads it. The C ABI module graph does not import
+// foundation, so this suite holds the owner to the guard.
+comptime {
+    @import("glowcap").foundation.refuseErrorValues(c.embedding.Store);
+}
+
 test "Loam C forwarding sizing admits complete replies and zeroes refused outputs" {
     const shape: c.GlowcapLoamValueBounds = .{ .values = 2048, .struct_entries = 0, .bytes = 8 * 1024 * 1024, .capabilities = 0 };
     var reply_bytes: usize = 0;
@@ -381,6 +388,7 @@ fn checkOwnershipAndWorkers(backend: *n.GlowcapLoamLmdb, store: *c.GlowcapLoamSt
     try std.testing.expectEqual(shared.GLOWCAP_OK, complete(work));
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_STALE_COMPLETION, complete(work));
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_work_release(work));
+    try checkEngineStaleRead(owner, attachment, backend, capability);
 
     // A joined write can lose its acknowledgement. Recovery selects the same
     // batch automatically and preserves the uncertain barrier until proof.
@@ -407,6 +415,34 @@ fn checkOwnershipAndWorkers(backend: *n.GlowcapLoamLmdb, store: *c.GlowcapLoamSt
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_attachment_release(attachment));
     try std.testing.expectEqual(shared.GLOWCAP_OK, h.glowcap_host_ref_release(host, &ref, 1));
     try std.testing.expectEqual(shared.GLOWCAP_OK, h.glowcap_host_release(host));
+}
+
+/// A read the engine runs after a write moved the revision reports a stale
+/// completion. The core drops that read without a refusal, so the embedding's
+/// loop sees no failure of its own.
+fn checkEngineStaleRead(owner: *c.embedding.Attachment, attachment: ?*c.GlowcapLoamAttachment, backend: *n.GlowcapLoamLmdb, capability: anytype) !void {
+    const core_store = &owner.store.value;
+    core_store.evict();
+    try owner.value.prefetch(capability);
+    var read: ?*c.GlowcapLoamWork = null;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_next_work(attachment, 0, &read));
+    var kind: u32 = 9;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_work_kind(read, &kind));
+    try std.testing.expectEqual(@as(u32, 0), kind);
+    try core_store.begin();
+    const object = try core_store.allocateId();
+    try core_store.putCopying(.{ .id = object, .revision = 0, .schema = 7, .payload = "moves the revision", .edges = &.{} }, null);
+    _ = try owner.value.submit();
+    var write: ?*c.GlowcapLoamWork = null;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_next_work(attachment, 0, &write));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_lmdb_work_run(backend, write));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, complete(write));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_work_release(write));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_lmdb_work_run(backend, read));
+    const ran = (try c.embedding.work(read)).slot.result.?;
+    try std.testing.expectEqualStrings("StaleCompletion", ran.read.failed.name());
+    try std.testing.expectEqual(shared.GLOWCAP_OK, complete(read));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_work_release(read));
 }
 
 fn checkSaveQuota(owner: *c.embedding.Attachment, reference: shared.GlowcapReference) !void {

@@ -373,7 +373,7 @@ pub fn glowcap_loam_work_report_unknown(raw: ?*GlowcapLoamWork) callconv(.c) i32
     shared.lastErrorClear();
     const work = works.from(raw) catch |err| return refusal.code(err);
     if (work.slot.completed or work.slot.request != .write) return refusal.code(error.StaleCompletion);
-    work.slot.result = .{ .write = .unknown };
+    work.slot.settle(.{ .write = .unknown });
     return shared.GLOWCAP_OK;
 }
 
@@ -420,12 +420,12 @@ pub fn glowcap_loam_work_report_unstarted(raw: ?*GlowcapLoamWork) callconv(.c) i
     shared.lastErrorClear();
     const work = works.from(raw) catch |err| return refusal.code(err);
     if (work.slot.completed or work.slot.result != null) return refusal.code(error.StaleCompletion);
-    work.slot.result = switch (work.slot.request) {
+    work.slot.settle(switch (work.slot.request) {
         .read => .{ .read = .{ .failed = error.StorageFailure } },
         .write => .{ .write = .{ .unchanged = error.WriteNotCommitted } },
         .lookup => .{ .lookup = .{ .failed = error.StorageFailure } },
         .recover => .{ .failed = error.RecoveryRequired },
-    };
+    });
     return shared.GLOWCAP_OK;
 }
 

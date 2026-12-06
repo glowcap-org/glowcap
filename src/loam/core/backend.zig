@@ -11,6 +11,7 @@
 //! and is outside the contract. Returned rows borrow the transaction until its
 //! next operation or end. The next operation may consume those slices as inputs
 //! before retiring them.
+const std = @import("std");
 const transaction = @import("transaction.zig");
 const residency = @import("residency.zig");
 const names = @import("names.zig");
@@ -22,6 +23,67 @@ const names = @import("names.zig");
 /// A refused put or remove applied nothing and ends the transaction the
 /// same way, so a later commit can never apply part of a batch.
 pub const Commit = enum { committed, unknown };
+
+/// Every error a backend can put into a result: what the engines map their
+/// own codes to, and what the derived operations and the core's batch and
+/// name checks refuse with, including the open refusals a recovery that
+/// reopens the engine meets. A result crosses from the archive that runs it
+/// to the archive that completes it by name, and the completing archive
+/// recovers its own error from this set. An engine that produces a name
+/// outside it fails to compile at `failure`.
+pub const Failure = error{
+    Busy,
+    Closed,
+    Corrupt,
+    DanglingReference,
+    DuplicateMutation,
+    ForeignDatabase,
+    ForeignObject,
+    Gone,
+    InvalidBatch,
+    InvalidLimits,
+    InvalidRecord,
+    KeyTooLong,
+    MissingStore,
+    NameChanged,
+    NameCollision,
+    NameTooLong,
+    OutOfMemory,
+    Overflow,
+    ReaderCapacity,
+    RecordTooLarge,
+    RecoveryRequired,
+    ReopenRequired,
+    RevisionConflict,
+    Rooted,
+    StaleCompletion,
+    StaleWriter,
+    StorageCapacity,
+    StorageFailure,
+    TransactionCapacity,
+    UnsupportedSchema,
+    UnsupportedVersion,
+    ValueTooLarge,
+    WriteWouldBlock,
+};
+
+/// `err` as a member of `Failure`. A backend whose error set holds another
+/// name is a compile error here, at the engine that produced it, naming
+/// every such name.
+pub fn failure(err: anytype) Failure {
+    comptime {
+        @setEvalBranchQuota(20_000);
+        const produced = @typeInfo(@TypeOf(err)).error_set.error_names orelse @compileError("loam backend refuses with anyerror, which Failure cannot name");
+        var outside: []const u8 = "";
+        for (produced) |name| {
+            for (@typeInfo(Failure).error_set.error_names.?) |member| {
+                if (std.mem.eql(u8, name, member)) break;
+            } else outside = outside ++ " " ++ name;
+        }
+        if (outside.len != 0) @compileError("loam backend refuses outside Failure:" ++ outside);
+    }
+    return err;
+}
 
 /// The smallest capacity an engine opens with. A map or file this small
 /// holds the metadata row and a store's first records.
@@ -92,20 +154,20 @@ pub fn readRecord(txn: anytype, request: residency.Read) !residency.ReadResult {
 
 /// `engine` is a pointer to any type that passes `checkEngine`.
 pub fn read(engine: anytype, request: residency.Read) residency.ReadResult {
-    var txn = engine.beginRead() catch |err| return .{ .failed = err };
+    var txn = engine.beginRead() catch |err| return .{ .failed = failure(err) };
     defer txn.end();
-    return readRecord(&txn, request) catch |err| .{ .failed = err };
+    return readRecord(&txn, request) catch |err| .{ .failed = failure(err) };
 }
 
 /// Apply the batch in one write transaction. A failed apply aborts, and a
 /// refused commit changed nothing. Only an uncertain commit is `.unknown`.
 pub fn commit(engine: anytype, batch: transaction.Batch) transaction.Outcome {
-    var txn = engine.beginWrite() catch |err| return .{ .unchanged = err };
+    var txn = engine.beginWrite() catch |err| return .{ .unchanged = failure(err) };
     const next = batch.apply(&txn) catch |err| {
         txn.abort();
-        return .{ .unchanged = err };
+        return .{ .unchanged = failure(err) };
     };
-    const state = txn.commit() catch |err| return .{ .unchanged = err };
+    const state = txn.commit() catch |err| return .{ .unchanged = failure(err) };
     return switch (state) {
         .committed => .{ .committed = next },
         .unknown => .unknown,
@@ -113,9 +175,9 @@ pub fn commit(engine: anytype, batch: transaction.Batch) transaction.Outcome {
 }
 
 pub fn lookup(engine: anytype, request: names.Lookup) names.Result {
-    var txn = engine.beginRead() catch |err| return .{ .failed = err };
+    var txn = engine.beginRead() catch |err| return .{ .failed = failure(err) };
     defer txn.end();
-    return request.read(&txn) catch |err| .{ .failed = err };
+    return request.read(&txn) catch |err| .{ .failed = failure(err) };
 }
 
 /// The original commit worker must be joined before resolving absence.

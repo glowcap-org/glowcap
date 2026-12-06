@@ -90,8 +90,8 @@ pub fn completeRead(owner: *h.Attachment, ticket: core.Ticket, result: core.Read
         break :blk op.call.?.preparation.?.completeRead(ticket, result);
     } else owner.store.completeRead(ticket, result);
     const failure: ?anyerror = if (completion) |_| null else |err| err;
-    const discovered = if (owner.discovery) |discovery| discovery.readFinished(id, failure) else false;
-    const live_missing = if (owner.options.live_scope) |scope| scope.readFinished(ticket, failure) else false;
+    const discovery_reading = if (owner.discovery) |discovery| discovery.readFinished(id, failure) else false;
+    const live_took = if (owner.options.live_scope) |scope| scope.readFinished(ticket, failure) else false;
     if (failure) |err| {
         if (prepared) |index| {
             const op = &owner.operations[index];
@@ -99,23 +99,26 @@ pub fn completeRead(owner: *h.Attachment, ticket: core.Ticket, result: core.Read
                 drive.reprepare(owner, op);
                 return;
             }
+            // The operation owns its read's failure and settles with it.
             op.failure = err;
             op.phase = .failed;
-        } else {
-            // tolerant: a failed read-ahead leaves nothing resident, and the
-            // demand read that needs the record reports its exact failure.
-            if (err == error.StaleCompletion or reader == .ahead) return;
-            for (owner.operations) |*operation| {
-                if ((operation.phase == .waiting or operation.phase == .disclosing) and operation.entry.id.eql(id)) {
-                    operation.failure = err;
-                    operation.phase = .failed;
-                }
-            }
-            // A retained index can name a collected descriptor. Discovery
-            // owns this expected miss; no storage failure escapes its lane.
-            if (err == error.Gone and (discovered or live_missing)) return;
+            return;
         }
-        return err;
+        // tolerant: a failed read-ahead leaves nothing resident, and the
+        // demand read that needs the record reports its exact failure.
+        if (err == error.StaleCompletion or reader == .ahead) return;
+        var taken = false;
+        for (owner.operations) |*operation| {
+            if ((operation.phase == .waiting or operation.phase == .disclosing) and operation.entry.id.eql(id)) {
+                operation.failure = err;
+                operation.phase = .failed;
+                taken = true;
+            }
+        }
+        // Each operation, discovery group, or live scope that took the
+        // failure settles with it, so the completer hears of it only when
+        // none did.
+        if (!taken and !discovery_reading and !live_took) return err;
     }
 }
 

@@ -52,6 +52,8 @@ pub const Start = struct {
         }
     }
 
+    /// True when startup took this read's failure, which its waiter reads
+    /// from `failure`.
     pub fn readFinished(self: *Start, ticket: core.Ticket, failure: ?anyerror) bool {
         if (self.pending == null or !std.meta.eql(self.pending.?, ticket)) return false;
         self.pending = null;
@@ -59,7 +61,7 @@ pub const Start = struct {
             if (err == error.StaleCompletion) return false;
             self.failure = err;
             self.phase = .failed;
-            return err == error.Gone;
+            return true;
         }
         return false;
     }

@@ -190,7 +190,8 @@ test "loam managed hosting retires failed reads and partial operation allocation
         const work = (try host.attached.nextWork()).?;
         const read = work.read;
         if (host.attached.operations[0].pending_read) {
-            try std.testing.expectError(error.InjectedReadFailure, host.attached.completeRead(read.ticket, .{ .failed = error.InjectedReadFailure }));
+            try host.attached.completeRead(read.ticket, .{ .failed = error.InjectedReadFailure });
+            try std.testing.expectEqual(@as(anyerror, error.InjectedReadFailure), host.attached.operations[0].failure);
             break;
         }
         try host.attached.completeRead(read.ticket, backend.read(read));

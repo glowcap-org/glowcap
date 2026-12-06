@@ -9,7 +9,8 @@
 //! `stream_framing` is the outer length-prefix syntax a byte stream wraps
 //! around each frame, and `failure_chain` is the plain first-and-consequence
 //! failure record a cleanup path retains. `error_sets` spells an exact error
-//! set where Zig cannot infer one, and `id_issuer` spends an in-memory id only
+//! set where Zig cannot infer one, `CarriedError` carries an error between
+//! separately compiled archives, and `id_issuer` spends an in-memory id only
 //! when the operation it names commits. Nothing down here knows a thing about the
 //! message model above it.
 
@@ -37,6 +38,8 @@ pub const FrameShape = frame.FrameShape;
 pub const FrameView = frame.FrameView;
 pub const Spill = spill.Spill;
 pub const FailureChain = failure_chain.FailureChain;
+pub const CarriedError = @import("carried_error.zig").CarriedError;
+pub const refuseErrorValues = @import("carried_error.zig").refuseErrorValues;
 pub const FailureClassification = failure_chain.Classification;
 pub const latchFailure = failure_chain.latch;
 pub const PeerId = id.PeerId;

@@ -61,6 +61,8 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- The Loam C ABI returns a code of its own for seven storage refusals that returned `GLOWCAP_ERR_INVALID_ARGUMENT`. `WriteWouldBlock` and `ResidentCapacity` return `GLOWCAP_ERR_WOULD_BLOCK`, and `Overflow` returns `GLOWCAP_ERR_INTERNAL`. `StorageCapacity` and `TransactionCapacity` return `GLOWCAP_ERR_IO`, and `RevisionConflict` and `StaleWriter` return `GLOWCAP_LOAM_ERR_UNCHANGED`. Match these codes where code treated them as an invalid argument. The Rust binding no longer stops its Host when a storage completion is stale, and its browser storage reports a full resident cache as `WouldBlock` with `loam: ResidentCapacity`.
+- A storage read that fails is reported to the operation, durable-name fetch, or live startup that asked for it and no longer also stops the Host. The Loam C ABI's work completion returns OK for such a read, and returns the read's error only when nothing was waiting on it.
 - Releasing the last reference to a remote object no longer costs work that grows with the session's sturdyref cache. Before, each release that retired an import scanned every cache entry.
 - `SessionLimits.max_sturdyref_cache_entries` is a `u32`, the width the cache indexes its rows by, so pass a `u32` where you passed a `usize`.
 - Closing a session no longer reads the other sessions' routes, pending withdrawals, gift tickets, promise proxies, or batches that project through it.
@@ -118,6 +120,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A storage engine's refusal is reported under its own name and code from the C ABI. Before, a busy host could report an unrelated error, such as `DepositedGiftCapExceeded`, and stop the session.
 - In the Python binding, closing an iroh connection or cancelling a dial no longer stops at a failed `cancel_connect`: every dial still settles and every connection still closes, even when an interrupt cuts the close short. When you close a connection, the first failed cancel is the failure `wait_closed` raises. A dial you cancel raises that failure in place of the cancellation. A failed dial waits for its endpoint's release before it rejects, with any failure from closing the connection attached to its error.
 - The reference relays in Deno, Python, Rust, and Racket now refuse a `GLOWCAP_RELAY_IDLE_MS` that is not a whole number of milliseconds from 1 through 2147483647. An unset or empty variable keeps the 60 second default, and anything else stops the relay at start with a message that names the variable. Where you set 0 to turn the Deno relay's idle timeout off, set 2147483647, about 24.8 days. `RelayConfig.idleTimeoutMs` in `@glowcap/relay` takes 0 to disable the timeout or a whole number of milliseconds from 1 through that maximum, and `maxBytesPerSession` takes 0 or a whole number of bytes. To mean no cap, pass 0 where you passed `Infinity` or a negative number. `relayBytes` and `webSocketRelay` reject with a `RangeError` naming the option and the value for anything else, after they close the socket and channel they were given.
 - Releasing a promise, or a session, whose cleanup gives back a capability that lives on another session no longer runs queued Host work in the middle of that cleanup. Work that made a new promise there corrupted the promise the cleanup still held and stopped the process.

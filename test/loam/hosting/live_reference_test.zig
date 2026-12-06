@@ -480,6 +480,67 @@ test "loam live reference hosted startup fences admission through exact unknown 
     }
 }
 
+test "loam live reference a failed startup read settles startup and is not returned to the completer" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.host.releaseCapabilityTerminal(fixture.root, null);
+    try fixture.attached.destroy();
+    try fixture.scope.deinit();
+    // A cold Store holds no resident marker, so startup must read it.
+    fixture.data.store.evict();
+    fixture.attached = try f.hosting.Attachment.create(a, &fixture.host, &fixture.data.store, &behaviors, .{});
+    const lease = try records.load(&fixture.data.store, &fixture.data.backend, fixture.id);
+    fixture.root = try fixture.attached.restore(lease);
+    try fixture.data.store.release(lease);
+    fixture.scope = try f.hosting.LiveScope.init(a, &fixture.host, &fixture.data.store, 2);
+    try fixture.scope.startHosted(fixture.attached, fixture.marker);
+    try fixture.attached.advance();
+    const read = switch ((try fixture.attached.nextWork()).?) {
+        .read => |read| read,
+        else => return error.ExpectedMarkerRead,
+    };
+    try fixture.attached.completeRead(read.ticket, .{ .failed = error.InjectedReadFailure });
+    try std.testing.expectEqual(@as(anyerror, error.InjectedReadFailure), fixture.scope.result().failed);
+}
+
+test "loam live reference a pending entry's failed read reaches the completer and is read again" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const put = try fixture.put("put", 256);
+    defer put.deinit();
+    const batch = try fixture.write();
+    try fixture.attached.completeWrite(batch.ticket, fixture.data.backend.commit(batch));
+    // A cold recipe row makes the committed revision's inventory read it.
+    fixture.data.store.evict();
+    var failed: ?f.loam.core.ObjectId = null;
+    var retried = false;
+    for (0..128) |_| {
+        _ = try fixture.host.vat.driveIngressBudgeted(.local, 64);
+        try fixture.attached.advance();
+        while (try fixture.attached.nextWork()) |work| switch (work) {
+            .read => |read| {
+                const entry_read = if (fixture.scope.pending) |pending| std.meta.eql(pending.ticket, read.ticket) else false;
+                if (entry_read and failed == null) {
+                    failed = read.id;
+                    try std.testing.expectError(error.InjectedReadFailure, fixture.attached.completeRead(read.ticket, .{ .failed = error.InjectedReadFailure }));
+                    continue;
+                }
+                if (entry_read) retried = read.id.eql(failed.?);
+                try fixture.attached.completeRead(read.ticket, fixture.data.backend.read(read));
+            },
+            .lookup => return error.UnexpectedLookup,
+            .write => |next| try fixture.attached.completeWrite(next.ticket, fixture.data.backend.commit(next)),
+        };
+        if (retried) break;
+    }
+    try std.testing.expect(retried);
+    try fixture.drain();
+    try std.testing.expect(put.result() == .ready);
+    try std.testing.expectEqual(@as(u32, 1), fixture.scope.by_recipe.count());
+}
+
 test "loam live reference an ordinary committed call does not confirm hosted startup" {
     var fixture: Fixture = undefined;
     try fixture.init();
