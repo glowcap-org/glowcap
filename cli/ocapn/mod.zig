@@ -118,10 +118,11 @@ pub fn dialUriWithOpts(ctx: *Ctx, uri: []const u8, opts: driver.SessionOptions) 
         ctx.logErr("transport '{s}' is not available here. This CLI dials {s}.{s}", .{ locator.transport, list.buffered(), hint });
         return error.UnknownTransport;
     }
-    const transports: driver.Transports = .{
-        .symbols = symbols,
-        .relay = if (ctx.rendezvous_provider) |*provider| try provider.options(ctx.io) else null,
-    };
+    const relay_options = if (ctx.rendezvous_provider) |*provider| provider.options(ctx.io) catch |err| {
+        ctx.logErr("dial failed: {s}", .{@errorName(err)});
+        return err;
+    } else null;
+    const transports: driver.Transports = .{ .symbols = symbols, .relay = relay_options };
     const key = try ctx.identity();
     return driver.connect(ctx.gpa, ctx.io, transports, locator, .{ .keyed = key.* }, session_opts.withRecipient(ctx, opts)) catch |err| {
         ctx.logErr("dial failed: {s}", .{@errorName(err)});

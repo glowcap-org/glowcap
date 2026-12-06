@@ -250,15 +250,28 @@ test "a relay listen whose secure random fails releases its relay" {
         .{ "rendezvous", "ws://127.0.0.1:1/register" },
         .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" },
     };
-    // The testing allocator holds each verb to releasing what it built.
+    // The testing allocator holds each verb to releasing what it built, and
+    // each says why it exits.
     for ([_]Verb{ .listen_mcp, .listen_argv }) |verb| {
         var c: Ctx = undefined;
         initCtx(&c, &runtime, gpa, id_path);
         defer c.deinit();
         c.io = failing;
         try expectExit(cli.exit_codes.dial, try runOn(&c, gpa, verb, relay));
+        try expectSaid(&.{"listen: EntropyUnavailable"});
         try expectNoState(io, state);
     }
+
+    // A relay dial draws the same seed.
+    try runtime.environ.put("GLOWCAP_RENDEZVOUS", "ws://127.0.0.1:1/relay");
+    defer _ = runtime.environ.swapRemove("GLOWCAP_RENDEZVOUS");
+    var c: Ctx = undefined;
+    initCtx(&c, &runtime, gpa, id_path);
+    defer c.deinit();
+    c.io = failing;
+    try expectExit(cli.exit_codes.dial, try runOn(&c, gpa, .probe, &.{}));
+    try expectSaid(&.{"dial failed: EntropyUnavailable"});
+    try expectNoState(io, state);
 }
 
 test "a refusal that needs only the arguments makes no state directory" {
