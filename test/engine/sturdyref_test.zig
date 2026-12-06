@@ -374,17 +374,16 @@ test "sturdyref FIFO evicts in insertion order through dense row relocation, sta
         defer s.deinit();
         var expected: std.ArrayList(usize) = .empty;
         defer expected.deinit(std.testing.allocator);
-        var retired: std.DynamicBitSetUnmanaged = try .initEmpty(std.testing.allocator, 128);
-        defer retired.deinit(std.testing.allocator);
+        var retired: [128]bool = @splat(false);
         var names: [128][1]u8 = undefined;
         for (&names, 0..) |*name, step| {
             name.* = .{@intCast(step)};
             // A retired import's row stays in the FIFO, a miss in its slot.
             if (step != 0 and step % 3 == 0) {
                 const victim = expected.items[(step / 3) % expected.items.len];
-                if (!retired.isSet(victim)) {
+                if (!retired[victim]) {
                     try s.recordSend(.{ .gc_export = .{ .positions = &.{victim + 1}, .deltas = &.{1} } });
-                    retired.set(victim);
+                    retired[victim] = true;
                 }
             }
             if (expected.items.len == cap) _ = expected.orderedRemove(0);
@@ -396,7 +395,7 @@ test "sturdyref FIFO evicts in insertion order through dense row relocation, sta
             });
             try std.testing.expectEqual(expected.items.len, s.sturdyref_cache.items.len);
             for (names[0 .. step + 1], 0..) |*prior, value| {
-                const live = std.mem.findScalar(usize, expected.items, value) != null and !retired.isSet(value);
+                const live = std.mem.findScalar(usize, expected.items, value) != null and !retired[value];
                 const cached = s.sturdyrefCacheLookup(prior);
                 try std.testing.expectEqual(live, cached != null);
                 if (cached) |entry| try std.testing.expectEqual(value + 1, entry.far.import_position.int());
