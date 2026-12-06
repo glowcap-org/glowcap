@@ -11,6 +11,7 @@ const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 const gift_tickets = @import("../handoffs/gifts/tickets.zig");
 const routes = @import("routes.zig");
 const exporter_cache = @import("../redeem/dials/exporter_cache.zig");
+const withdrawals = @import("../redeem/withdrawals.zig");
 
 const Node = node_mod.Node;
 const Internal = node_mod.Internal;
@@ -46,6 +47,8 @@ pub const Chains = struct {
     redeemed_routes: ?model.CapabilityRouteId = null,
     /// Foreign-import routes whose home is this session.
     foreign_routes: ?model.CapabilityRouteId = null,
+    /// Pending withdrawals this session's exporter will answer.
+    withdrawals: ?withdrawals.Key = null,
 };
 
 /// The membership slot of a peer a chained Node row names. A chained row
@@ -134,7 +137,7 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     gift_recipe.removeForPeer(self, peer_handle);
 
     exporter_cache.evictChain(self, removed.cached_identity);
-    Internal.failWithdrawsForPeer(self, peer_handle);
+    Internal.failWithdrawsForPeer(self, &removed.chains.withdrawals, peer_handle);
     // Home-owned staged Passable work must fail while its foreign routes still
     // identify the exact projections and escrows that need retirement.
     Internal.failInlinePassableBatchesForHome(self, peer_handle);

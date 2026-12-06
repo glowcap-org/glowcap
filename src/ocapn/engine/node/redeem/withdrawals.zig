@@ -9,6 +9,7 @@ const actions = @import("../actions.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 const redeem = @import("../redeem.zig");
 const peer_routes = @import("../peers/routes.zig");
+const row_chain = @import("../peers/row_chain.zig");
 
 const Broken = @import("foundation").break_cause.Broken;
 const BreakCause = @import("foundation").break_cause.BreakCause;
@@ -29,7 +30,12 @@ pub const Pending = struct {
     /// while the question it answers is the one this row asked.
     row_id: u64,
     route_advice: ?*RouteAdvice = null,
+    /// This row's place on its exporter's chain.
+    chain: row_chain.Links(Key) = .{},
 };
+
+pub const Rows = std.AutoHashMapUnmanaged(Key, Pending);
+const Chain = row_chain.RowChain(Rows, "chain");
 
 pub const RouteAdvice = struct {
     location: ?[]u8 = null,
@@ -38,7 +44,7 @@ pub const RouteAdvice = struct {
 
 pub const State = struct {
     /// One row per exporter answer that must not surface to the application.
-    rows: std.AutoHashMapUnmanaged(Key, Pending) = .empty,
+    rows: Rows = .empty,
 };
 
 pub const Outcome = union(enum) {
@@ -122,10 +128,14 @@ pub fn begin(
         if (err == error.OutOfMemory) return error.OutOfMemory;
         return queueFailure(self, dest, .{ .detail = @errorName(err), .cause = (BreakCause{}).withWithdrawal() }, null);
     };
-    self.redeems.withdrawals.rows.putAssumeCapacity(
-        .{ .peer_handle = exporter_peer, .answer = withdraw_answer.position.int() },
-        .{ .dest = dest, .row_id = withdraw_answer.row_id, .route_advice = route_advice },
-    );
+    const rows = &self.redeems.withdrawals.rows;
+    const key: Key = .{ .peer_handle = exporter_peer, .answer = withdraw_answer.position.int() };
+    rows.putAssumeCapacityNoClobber(key, .{
+        .dest = dest,
+        .row_id = withdraw_answer.row_id,
+        .route_advice = route_advice,
+        .chain = Chain.link(rows, &slot.chains.withdrawals, key),
+    });
     if (route_advice) |advice| advice.pending += 1;
     std.debug.assert(slot.pending_withdraw_count < std.math.maxInt(u32));
     slot.pending_withdraw_count += 1;
@@ -179,24 +189,27 @@ pub fn claim(self: *Node, peer_handle: PeerHandle, answer: session_mod.OutboundA
     }
     releaseRouteAdvice(self, pending.route_advice);
     slot.pending_withdraw_count -= 1;
-    std.debug.assert(rows.remove(key));
+    const removed = rows.fetchRemove(key) orelse unreachable;
+    Chain.unlink(rows, &slot.chains.withdrawals, removed.value.chain);
     return true;
 }
 
-/// Fail every withdrawal whose exporter membership just disappeared. Each row
-/// already owns a terminal action seat, so teardown remains allocation-free.
-pub fn failForPeer(self: *Node, peer_handle: PeerHandle) void {
-    var it = self.redeems.withdrawals.rows.iterator();
-    while (it.next()) |entry| {
-        if (entry.key_ptr.peer_handle != peer_handle) continue;
-        const pending = entry.value_ptr.*;
+/// Fail every withdrawal whose exporter membership just disappeared, the
+/// chain `head` held in its removed slot. Each row already owns a terminal
+/// action seat, so teardown remains allocation-free.
+pub fn failForPeer(self: *Node, head: *?Key, peer_handle: PeerHandle) void {
+    const rows = &self.redeems.withdrawals.rows;
+    while (Chain.pop(rows, head)) |removed| {
+        const pending = removed.value;
         actions.pushReserved(self, .{ .fail = .{
             .dest = redeem.failureDestination(pending.dest),
             .reason = Node.FailureReason.borrowed(BreakCause.local(.closed).withWithdrawal(), exporter_closed_reason),
         } });
         releaseRouteAdvice(self, pending.route_advice);
-        // Queue the infallible consequence first, then tombstone the iterator's
-        // current row; removal cannot allocate or move the backing.
-        self.redeems.withdrawals.rows.removeByPtr(entry.key_ptr);
     }
+    Chain.assertDrained(rows, peer_handle, namesExporter);
+}
+
+fn namesExporter(key: Key, _: *const Pending, peer_handle: PeerHandle) bool {
+    return key.peer_handle == peer_handle;
 }
