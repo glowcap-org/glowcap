@@ -53,7 +53,8 @@ fn failureCode(failure: Failure) i32 {
 fn otherCode(err: anyerror) ?i32 {
     return switch (err) {
         error.NullPointer => shared.GLOWCAP_ERR_NULL_POINTER,
-        error.CustodyUnavailable, error.RecordUnloaded, error.PendingRead, error.StartupPending => shared.GLOWCAP_ERR_WOULD_BLOCK,
+        // Each clears with time: a read lands, a holder releases, or startup finishes.
+        error.CustodyUnavailable, error.RecordUnloaded, error.PendingRead, error.ResidentCapacity, error.StartupPending => shared.GLOWCAP_ERR_WOULD_BLOCK,
         error.OpenOutcomeUnknown => shared.GLOWCAP_ERR_IO,
         error.FileNotFound => shared.GLOWCAP_ERR_NOT_FOUND,
         error.OutcomeUnknown => mod.GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED,
