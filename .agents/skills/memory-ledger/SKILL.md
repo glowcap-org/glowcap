@@ -179,8 +179,9 @@ declaration under `src/`.
   `ImportRow.stored`, which the footprint pins carry. `stored` also carries
   the sturdyref cache bit, so the row stays four words.
 - **Local promise registry**: `local_promise.Registry`. One cold box per
-  session with local promise projections, plus one export position per
-  projection, freed with the last projection or at teardown. Collection checks
+  session with local promise projections, plus two export positions of
+  reserved capacity per projection (the projections list and the deferred
+  list), freed with the last projection or at teardown. Collection checks
   each projection's own roots there first and scans the answer tables only
   when some projection could be garbage, so a
   pending or wire-held projection never makes every partner release pay a
@@ -210,8 +211,9 @@ declaration under `src/`.
   - Written exactly once, so a second settlement is refused. No clone on the
     single-store path.
   - A settlement whose carrier allocator or outbound pressure refuses commits
-    the store and increments one `u32` deferred count on the Peer. Only while
-    nonzero does `step` scan local promise projections for a deferred row.
+    the store and appends the projection's position to the registry's deferred
+    list, whose slot `allocate` reserved. `step` reads the list's end and
+    scans nothing.
   - Held by behavior tests, not a budget test.
 - **Proxy fan-out**: `proxy_admission.foreignPromiseFulfill`,
   `passable_batches.stage`. One home `op:listen` is shared across recipients,

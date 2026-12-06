@@ -15,7 +15,8 @@ const Session = session.Session;
 pub const CollectionState = enum { active, deferred };
 
 /// Named cost: one cold box per Session while it has local promise
-/// projections, plus one position per projection. Null otherwise, so a
+/// projections, plus two positions of reserved capacity per projection: one
+/// in the projections list and one in the deferred list. Null otherwise, so a
 /// Session that never projects a local promise pays one pointer. The list lets
 /// collection visit projections without scanning the shared resolver map or
 /// partner-sized answer tables. Each projection spends one inbound-answer
@@ -26,10 +27,11 @@ pub const CollectionState = enum { active, deferred };
 pub const Registry = struct {
     state: CollectionState = .active,
     projections: std.ArrayList(model.ExportPosition) = .empty,
-    /// Projections whose stored settlement still owes its carrier
-    /// (`settlement_deferred`). Nonzero makes the Peer's step retry one, and
-    /// zero lets `deferredSettlement` answer without a scan.
-    deferred: u32 = 0,
+    /// The positions of the projections whose stored settlement still owes its
+    /// carrier, in deferral order. Each carries `settlement_deferred` while it
+    /// is listed. `allocate` reserves a slot per projection, so a deferral
+    /// appends without allocating, and the Peer's step retries the last one.
+    deferred: std.ArrayList(model.ExportPosition) = .empty,
     /// Collections since the last trace, the pacing the collector reads.
     collects_since_trace: u32 = 0,
 };
@@ -50,6 +52,7 @@ pub fn allocate(self: *Session) !Projection {
     errdefer if (created) destroyRegistry(self);
     const registry = self.local_promises.?;
     try registry.projections.ensureUnusedCapacity(self.allocator, 1);
+    try registry.deferred.ensureTotalCapacity(self.allocator, registry.projections.items.len + 1);
     const export_position = try self.allocatePromiseExport();
     errdefer self.releaseUnsharedExport(export_position);
     const answer = try self.allocateInboundAnswer();
@@ -186,41 +189,39 @@ pub fn deferSettlement(self: *Session, target: answers.AnswerTarget) void {
     const purpose = self.exports.purposePtr(export_position) orelse unreachable;
     std.debug.assert(!purpose.local_promise_answer.settlement_deferred);
     purpose.local_promise_answer.settlement_deferred = true;
-    self.local_promises.?.deferred += 1;
+    self.local_promises.?.deferred.appendAssumeCapacity(export_position);
 }
 
-/// One projection whose settlement carrier is still owed, or null. A deferred
-/// projection is never collected (`local_promise_gc`), so the count is exact
-/// and the scan runs only while one is owed.
+/// The projection whose settlement carrier was deferred last, or null. A
+/// deferred projection is never collected (`local_promise_gc`), so the list
+/// holds only live projections and this reads its end.
 pub fn deferredSettlement(self: *Session) ?Projection {
     const registry = self.local_promises orelse return null;
-    if (registry.deferred == 0) return null;
-    for (registry.projections.items) |position| {
-        const purpose = self.exports.purposePtr(position) orelse unreachable;
-        if (!purpose.local_promise_answer.settlement_deferred) continue;
-        const answer_name = purpose.local_promise_answer.name();
-        return .{
-            .export_position = position,
-            .answer_name = answer_name,
-            .answer_target = self.answerTargetNamed(answer_name) orelse unreachable,
-        };
-    }
-    unreachable;
+    if (registry.deferred.items.len == 0) return null;
+    const position = registry.deferred.items[registry.deferred.items.len - 1];
+    const purpose = self.exports.purposePtr(position) orelse unreachable;
+    const answer_name = purpose.local_promise_answer.name();
+    return .{
+        .export_position = position,
+        .answer_name = answer_name,
+        .answer_target = self.answerTargetNamed(answer_name) orelse unreachable,
+    };
 }
 
-/// The owed carrier for `export_position` is queued.
+/// The owed carrier for `export_position`, the one `deferredSettlement`
+/// returned, is queued.
 pub fn clearDeferredSettlement(self: *Session, export_position: model.ExportPosition) void {
     const purpose = self.exports.purposePtr(export_position) orelse unreachable;
     std.debug.assert(purpose.local_promise_answer.settlement_deferred);
     purpose.local_promise_answer.settlement_deferred = false;
     const registry = self.local_promises.?;
-    std.debug.assert(registry.deferred != 0);
-    registry.deferred -= 1;
+    std.debug.assert(registry.deferred.pop() == export_position);
 }
 
 pub fn destroyRegistry(self: *Session) void {
     const registry = self.local_promises orelse return;
     registry.projections.deinit(self.allocator);
+    registry.deferred.deinit(self.allocator);
     self.allocator.destroy(registry);
     self.local_promises = null;
 }

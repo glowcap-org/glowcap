@@ -47,8 +47,8 @@ pub const Violation = error{
     /// The registry lists a different number of projections than the export
     /// table carries.
     ProjectionsMiscounted,
-    /// `local_promise.Registry.deferred` differs from the projections that owe
-    /// their settlement carrier.
+    /// The length of `local_promise.Registry.deferred` differs from the
+    /// projections that owe their settlement carrier.
     DeferredSettlementsMiscounted,
     /// More reachable answer payloads watch a Host promise than
     /// `InboundAnswerTable.host_promises` counts.
@@ -114,13 +114,13 @@ fn auditLocalPromises(self: *const Session) Violation!void {
         return;
     };
     if (registry.projections.items.len != exported) return error.ProjectionsMiscounted;
-    var deferred: u32 = 0;
+    var deferred: usize = 0;
     for (registry.projections.items) |position| {
         const purpose = self.exports.purpose(position) orelse return error.ProjectionWithoutExport;
         if (purpose != .local_promise_answer) return error.ProjectionWithoutExport;
         if (purpose.local_promise_answer.settlement_deferred) deferred += 1;
     }
-    if (deferred != registry.deferred) return error.DeferredSettlementsMiscounted;
+    if (deferred != registry.deferred.items.len) return error.DeferredSettlementsMiscounted;
 }
 
 /// What the payloads the session can reach hold against its counters. A

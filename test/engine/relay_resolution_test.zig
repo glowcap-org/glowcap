@@ -72,19 +72,88 @@ test "a guaranteed settlement under outbound pressure stores the value and queue
         "first",
         projection_support.resolution(&peer.session_state, projection.export_position).?.fulfill.bytes,
     );
-    try std.testing.expectEqual(@as(u32, 1), peer.session_state.local_promises.?.deferred);
+    try std.testing.expectEqual(@as(usize, 1), peer.session_state.local_promises.?.deferred.items.len);
     try std.testing.expect(peer.takeOutbound() == null);
     // The deferred carrier meets the same pressure at the next step.
     try std.testing.expectError(error.OutboundBackpressure, peer.step());
-    try std.testing.expectEqual(@as(u32, 1), peer.session_state.local_promises.?.deferred);
+    try std.testing.expectEqual(@as(usize, 1), peer.session_state.local_promises.?.deferred.items.len);
 
     peer.outbound_budget = std.math.maxInt(usize);
     try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
-    try std.testing.expectEqual(@as(u32, 0), peer.session_state.local_promises.?.deferred);
+    try std.testing.expectEqual(@as(usize, 0), peer.session_state.local_promises.?.deferred.items.len);
     while ((try peer.step()) != .idle) {}
     try expectListenerFire(&peer, 9, "first");
     try expectListenerRelease(&peer, 9);
     try std.testing.expect(peer.takeOutbound() == null);
+}
+
+fn deferredFlag(peer: *engine.Peer, projection: session.Session.LocalPromiseProjection) bool {
+    return peer.session_state.exports.purposePtr(projection.export_position).?.local_promise_answer.settlement_deferred;
+}
+
+/// Settle a listener-holding projection while outbound pressure refuses its
+/// carrier, so the settlement is stored and deferred.
+fn deferUnderPressure(peer: *engine.Peer, projection: session.Session.LocalPromiseProjection, listener: u64) !void {
+    try installListener(peer, projection.answer_name, listener, .settling_only);
+    peer.outbound_budget = 1;
+    try settle(peer, projection.answer_target, .{ .fulfill = .{ .integer = 1 } });
+    peer.outbound_budget = std.math.maxInt(usize);
+}
+
+fn countListenerFires(peer: *engine.Peer) !usize {
+    var fires: usize = 0;
+    while (peer.takeOutbound()) |value| {
+        var frame = value;
+        defer frame.deinit();
+        const body = try codec.syrup.decodeBodyForProfile(peer.session_state.captp_version, frame.view());
+        if (body == .deliver) fires += 1;
+    }
+    return fires;
+}
+
+test "a deferred settlement behind many projections is retried one carrier per step" {
+    const allocator = std.testing.allocator;
+    var peer = peer_fixture.openPeer(allocator);
+    defer peer.deinit();
+
+    var projections: [40]session.Session.LocalPromiseProjection = undefined;
+    for (&projections) |*projection| projection.* = try allocateHeldProjection(&peer);
+    // Neither deferred projection is first in the registry.
+    try deferUnderPressure(&peer, projections[17], 9);
+    try deferUnderPressure(&peer, projections[29], 10);
+    const registry = peer.session_state.local_promises.?;
+    try std.testing.expectEqual(@as(usize, 2), registry.deferred.items.len);
+    try std.testing.expect(deferredFlag(&peer, projections[17]) and deferredFlag(&peer, projections[29]));
+
+    try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
+    try std.testing.expectEqual(@as(usize, 1), registry.deferred.items.len);
+    try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
+    try std.testing.expectEqual(@as(usize, 0), registry.deferred.items.len);
+    try std.testing.expect(!deferredFlag(&peer, projections[17]) and !deferredFlag(&peer, projections[29]));
+    while ((try peer.step()) != .idle) {}
+    try std.testing.expectEqual(@as(usize, 2), try countListenerFires(&peer));
+    try session.audit.check(&peer.session_state);
+}
+
+test "deferring a settlement after the registry grew allocates nothing" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var peer = peer_fixture.openPeer(failing.allocator());
+    defer peer.deinit();
+
+    var projections: [5]session.Session.LocalPromiseProjection = undefined;
+    for (&projections) |*projection| projection.* = try allocateHeldProjection(&peer);
+    failing.fail_index = failing.alloc_index;
+    for (projections[1..4]) |projection| peer.session_state.deferLocalPromiseSettlement(projection.answer_target);
+    const registry = peer.session_state.local_promises.?;
+    try std.testing.expectEqual(@as(usize, 3), registry.deferred.items.len);
+    try session.audit.check(&peer.session_state);
+    var index: usize = 4;
+    while (index > 1) : (index -= 1) {
+        const owed = peer.session_state.deferredLocalPromiseSettlement().?;
+        try std.testing.expectEqual(projections[index - 1].export_position, owed.export_position);
+        peer.session_state.clearDeferredLocalPromiseSettlement(owed.export_position);
+    }
+    try std.testing.expect(peer.session_state.deferredLocalPromiseSettlement() == null);
 }
 
 test "projection listener modes fire only their requested transition" {
