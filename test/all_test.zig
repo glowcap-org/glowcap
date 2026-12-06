@@ -248,6 +248,10 @@ comptime {
         _ = @import("driver/promise_argument_test.zig");
         _ = @import("driver/promise_owner_test.zig");
         _ = @import("driver/vow_capability_test.zig");
+        _ = @import("driver/vow_capability_chain_test.zig");
+        _ = @import("driver/held_break_test.zig");
+        _ = @import("driver/promise_cleanup_release_test.zig");
+        _ = @import("driver/promise_chain_release_test.zig");
         _ = @import("driver/off_turn_settle_test.zig");
         _ = @import("driver/settle_pressure_test.zig");
         if (@import("builtin").target.os.tag == .linux) {
@@ -330,6 +334,7 @@ comptime {
         _ = @import("driver/core_host/give/cancel_pump_test.zig");
         _ = @import("driver/core_host/give/id_exhaustion_test.zig");
         _ = @import("driver/core_host/give/pending_cap_test.zig");
+        _ = @import("driver/core_host/give/settle_route_gone_test.zig");
         _ = @import("driver/core_host/failure_taxonomy_test.zig");
         _ = @import("driver/core_host/capability_projection_test.zig");
         _ = @import("driver/core_host/routing_depth_test.zig");

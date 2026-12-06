@@ -65,7 +65,7 @@ const Group = struct {
                 }
             }
         }
-        defer if (retained) |cap| host.releaseCapabilityTerminal(cap, null);
+        defer if (retained) |cap| host.releaseCapabilityTerminalNested(cap, null);
         var cursor = self.head;
         while (cursor) |member| {
             cursor = member.next;

@@ -32,29 +32,28 @@ pub const ApplicationTarget = struct { ref: capability.Ref, session: ?*HostSessi
 /// connection, never `UnknownCapability`.
 pub fn applicationTarget(self: *Host, ref: capability.Ref) !ApplicationTarget {
     try self.claimOwner();
-    var current = ref;
-    while (true) {
-        const target = try self.capabilities.liveTarget(current);
-        switch (target) {
-            .local => return .{ .ref = current, .session = null },
-            .remote => |remote| return .{
-                .ref = current,
-                .session = self.sessions.get(remote.peer_handle) orelse return error.CapabilityClosed,
-            },
-            .deferred => |id| {
-                const promise = self.capability_promises.get(id) orelse return error.UnknownCapability;
-                switch (promise.state) {
-                    .pending, .settling, .settling_data => return .{
-                        .ref = current,
-                        .session = self.sessions.get(promise.origin.peer()) orelse return error.CapabilityClosed,
-                    },
-                    .fulfilled => |settled| current = settled,
-                    .fulfilled_data => return error.UncallableTarget,
-                    .breaking, .broken => return error.PromiseBroken,
-                }
-            },
-        }
-    }
+    // A chain past the bound reads as broken (`chainEnd` says how one grows).
+    const current = (capability_promise.chainEnd(self, ref) orelse return error.PromiseBroken).ref;
+    return switch (try self.capabilities.liveTarget(current)) {
+        .local => .{ .ref = current, .session = null },
+        .remote => |remote| .{
+            .ref = current,
+            .session = self.sessions.get(remote.peer_handle) orelse return error.CapabilityClosed,
+        },
+        .deferred => |id| {
+            const promise = self.capability_promises.get(id) orelse return error.UnknownCapability;
+            return switch (promise.state) {
+                .pending, .settling, .settling_data => .{
+                    .ref = current,
+                    .session = self.sessions.get(promise.origin.peer()) orelse return error.CapabilityClosed,
+                },
+                // The chain ends only at a row not fulfilled to a capability.
+                .fulfilled => unreachable,
+                .fulfilled_data => error.UncallableTarget,
+                .breaking, .broken => error.PromiseBroken,
+            };
+        },
+    };
 }
 
 const RouteScope = enum { host, session };

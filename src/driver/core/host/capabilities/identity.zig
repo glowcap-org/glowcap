@@ -314,11 +314,6 @@ pub fn undoCapabilityLift(self: *Host, lifted: CapabilityLift) void {
     retireLiftClaim(self, lifted, target);
 }
 
-/// Discard one wire reference occurrence that a failed application projection
-/// never exposed. A successful lift is immediately rolled back through exact
-/// GC. If even the lift cannot allocate enough bookkeeping to name what must
-/// be released, condemn the source session so it cannot accumulate more
-/// invisible imports before teardown.
 /// The owned form of a borrowed reference the lift can act on. A sturdyref or
 /// a broken reference names no wire position and is never a callable target,
 /// so neither needs the allocation its owned form would.
@@ -332,6 +327,9 @@ pub fn callableReference(reference: model.view.Reference) error{UncallableTarget
     };
 }
 
+/// Discard one wire reference occurrence that a failed application projection
+/// never exposed. A successful lift is immediately rolled back through exact
+/// GC. A refused lift goes to `refuseCapabilityObservation`.
 pub fn discardCapabilityObservation(self: *Host, session: *HostSession, reference: model.view.Reference) void {
     // A void verb: with the owner asserted here, the verbs below cannot
     // refuse `WrongThread`, so their catch arms judge pressure alone.
@@ -343,21 +341,25 @@ pub fn discardCapabilityObservation(self: *Host, session: *HostSession, referenc
     // back and the session open.
     // tolerant: a sturdyref or a broken reference holds no import to give back.
     const owned = callableReference(reference) catch return;
-    const lifted = liftCapabilityTracked(self, session, owned) catch |err| switch (err) {
-        error.UncallableTarget, error.NoSuchActor => return,
-        // The partner named a held position under the other kind: its
-        // violation, not this side's pressure.
-        error.ImportKindConflict => {
-            host_pump.condemnAndClose(self, session, .protocol_error, "import named under a conflicting kind");
-            return;
-        },
-        else => {
-            host_pump.condemnAndClose(self, session, .resource_exhausted, "failed capability projection cleanup");
-            return;
-        },
-    };
+    const lifted = liftCapabilityTracked(self, session, owned) catch |err|
+        return refuseCapabilityObservation(self, session, err);
     commitCapabilityLift(self, lifted);
     rollbackCapabilityLift(self, lifted);
+}
+
+/// Give back an occurrence whose lift refused with `err`. A shape that names
+/// no import holds nothing. Any other refusal leaves the import the occurrence
+/// retained, and a redeemed route that names it, with no Host row to release
+/// them. Condemn `session` so it cannot accumulate more invisible imports, and
+/// its teardown releases both.
+pub fn refuseCapabilityObservation(self: *Host, session: *HostSession, err: anyerror) void {
+    switch (err) {
+        error.UncallableTarget, error.NoSuchActor => {},
+        // The partner named a held position under the other kind: its
+        // violation, not this side's pressure.
+        error.ImportKindConflict => host_pump.condemnAndClose(self, session, .protocol_error, "import named under a conflicting kind"),
+        else => host_pump.condemnAndClose(self, session, .resource_exhausted, "failed capability projection cleanup"),
+    }
 }
 
 /// Mint and reserve the Host identity for one fresh local actor. Host-core
@@ -462,17 +464,62 @@ pub fn retainCapability(self: *Host, ref: capability.Ref) !capability.Ref {
 /// its retains without sending new GC traffic. If the remote home already
 /// closed, its release-only row consumes the outstanding unit as a no-op:
 /// session teardown already reclaimed the wire authority, while the application
-/// handle still deserves a deterministic terminal recipient.
+/// handle still deserves a deterministic terminal recipient. This is the verb
+/// for a caller at its own top level: its tail pumps what the release marked.
 pub fn releaseCapability(self: *Host, ref: capability.Ref, delta: u64) !void {
+    switch (try releaseRetains(self, ref, delta)) {
+        .none => {},
+        .flush => |peer_handle| host_pump.dirtyThenPump(self, peer_handle) catch {
+            // The GC message, import decrement, and Host retain release already
+            // committed. Report consumed success and surface the cleanup
+            // failure as a typed close instead of inviting retry.
+            if (self.sessions.get(peer_handle)) |session|
+                host_pump.condemnAndClose(self, session, .resource_exhausted, "capability release cleanup failed");
+        },
+        .cleanup => |id| {
+            capability_promise.abandon(self, id);
+            host_pump.finishCommittedVerb(self, "capability release cleanup failed");
+        },
+    }
+}
+
+/// `releaseCapability` for cleanup inside the Host, which may hold a row or
+/// operation pointer across it: under a verb's tail, in the pump, or in a
+/// deferred release run. It never pumps. A GC message it owes is written into
+/// the home session's outbound queue, and the session is marked dirty with its
+/// flush wake queued. The enclosing verb's tail or pump pass sends the rest.
+/// After a run at the top level (`releaseAtTopLevel`), the embedder's next
+/// verb tail or action drain does.
+pub fn releaseCapabilityNested(self: *Host, ref: capability.Ref, delta: u64) !void {
+    switch (try releaseRetains(self, ref, delta)) {
+        .none => {},
+        .flush => |peer_handle| host_pump.markDirty(self, peer_handle),
+        .cleanup => |id| capability_promise.abandon(self, id),
+    }
+}
+
+/// What a release body leaves for its caller's tail to send.
+const Owed = union(enum) {
+    none,
+    /// The release encoded a GC message on this session.
+    flush: engine.PeerHandle,
+    /// The release retired this promise's last retain. The caller retires its
+    /// row (`capability_promise.abandon`), which marks the sessions it owes dirty.
+    cleanup: capability.PromiseId,
+};
+
+/// The body of both releases: every step through the registry release and the
+/// retired target's handling.
+fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
     try self.claimOwner();
     const retains = self.capabilities.retainCount(ref) orelse return error.UnknownCapability;
     if (delta > retains) return error.ReleaseExceedsRetains;
-    if (delta == 0) return;
+    if (delta == 0) return .none;
 
     const target = self.capabilities.resolve(ref) orelse {
         const retired = try self.capabilities.release(ref, delta);
         std.debug.assert(retired == null);
-        return;
+        return .none;
     };
 
     var flush_peer: ?engine.PeerHandle = null;
@@ -519,55 +566,80 @@ pub fn releaseCapability(self: *Host, ref: capability.Ref, delta: u64) !void {
         },
         // A retired local slot releases the actor root it held (ADR-0014).
         .local => self.vat.releaseActor(target.local),
-        .deferred => |id| capability_promise.abandon(self, id),
+        .deferred => |id| return .{ .cleanup = id },
     };
-    if (flush_peer) |peer_handle| {
-        host_pump.dirtyThenPump(self, peer_handle) catch {
-            // The GC message, import decrement, and Host retain release already
-            // committed. Report consumed success and surface the cleanup
-            // failure as a typed close instead of inviting retry.
-            if (self.sessions.get(peer_handle)) |session|
-                host_pump.condemnAndClose(self, session, .resource_exhausted, "capability release cleanup failed");
-        };
-    }
+    return if (flush_peer) |peer_handle| .{ .flush = peer_handle } else .none;
 }
 
 /// Consume a cleanup retain after its initiating operation can no longer return
 /// an error. A live remote home is condemned if ordinary GC publication fails.
 /// A dead home is skipped. Registry/Vat ownership is then retired exactly once
-/// so terminal cleanup never parks forever.
+/// so terminal cleanup never parks forever. This is the verb for a caller at
+/// its own top level, such as Loam hosting or an application handle's owner.
 pub fn releaseCapabilityTerminal(
     self: *Host,
     ref: capability.Ref,
     closing_peer: ?engine.PeerHandle,
 ) void {
-    // A void verb: with the owner asserted here, `releaseCapability` cannot
-    // refuse `WrongThread`, so the catch below judges pressure alone.
+    // With the owner asserted here, `releaseCapability` cannot refuse
+    // `WrongThread`, so the catch judges pressure alone.
     self.assertOwner();
-    releaseCapability(self, ref, 1) catch {
-        const target = self.capabilities.resolve(ref) orelse return;
-        if (target == .remote) {
-            const is_closing = if (closing_peer) |peer_handle|
-                peer_handle == target.remote.peer_handle
-            else
-                false;
-            if (!is_closing) if (self.sessions.get(target.remote.peer_handle)) |home|
-                host_pump.condemnAndClose(
-                    self,
-                    home,
-                    .resource_exhausted,
-                    "failed terminal capability cleanup",
-                );
-        }
-        const retired = self.capabilities.release(ref, 1) catch unreachable;
-        if (retired != null) switch (target) {
-            .local => self.vat.releaseActor(target.local),
-            .remote => if (self.sessions.get(target.remote.peer_handle)) |home|
-                home.served.port.peer.session_state.forgetHostCapability(
-                    target.remote.far.import_position,
-                    ref.raw(),
-                ),
-            .deferred => |id| capability_promise.abandon(self, id),
-        };
-    };
+    releaseCapability(self, ref, 1) catch if (retireFailedRelease(self, ref, closing_peer)) |id|
+        capability_promise.abandon(self, id);
+}
+
+/// `releaseCapabilityTerminal` for cleanup inside the Host, which may hold a
+/// row or operation pointer across it: under a verb's tail, in the pump, or in
+/// a deferred release run. It sends as `releaseCapabilityNested` does.
+pub fn releaseCapabilityTerminalNested(
+    self: *Host,
+    ref: capability.Ref,
+    closing_peer: ?engine.PeerHandle,
+) void {
+    if (releaseLink(self, ref, closing_peer)) |id| capability_promise.abandon(self, id);
+}
+
+/// `releaseCapabilityTerminalNested` that returns a promise the release
+/// retires instead of retiring its row, for the loop in
+/// `capability_promise.abandon` that releases a chain one row at a time.
+pub fn releaseLink(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerHandle) ?capability.PromiseId {
+    self.assertOwner();
+    const owed = releaseRetains(self, ref, 1) catch return retireFailedRelease(self, ref, closing_peer);
+    switch (owed) {
+        .none => {},
+        .flush => |peer_handle| host_pump.markDirty(self, peer_handle),
+        .cleanup => |id| return id,
+    }
+    return null;
+}
+
+/// The registry half of a terminal release whose GC publication failed. A
+/// promise it retires is returned for the caller to retire.
+fn retireFailedRelease(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerHandle) ?capability.PromiseId {
+    const target = self.capabilities.resolve(ref) orelse return null;
+    if (target == .remote) {
+        const is_closing = if (closing_peer) |peer_handle|
+            peer_handle == target.remote.peer_handle
+        else
+            false;
+        if (!is_closing) if (self.sessions.get(target.remote.peer_handle)) |home|
+            host_pump.condemnAndClose(
+                self,
+                home,
+                .resource_exhausted,
+                "failed terminal capability cleanup",
+            );
+    }
+    const retired = self.capabilities.release(ref, 1) catch unreachable;
+    if (retired == null) return null;
+    switch (target) {
+        .local => self.vat.releaseActor(target.local),
+        .remote => if (self.sessions.get(target.remote.peer_handle)) |home|
+            home.served.port.peer.session_state.forgetHostCapability(
+                target.remote.far.import_position,
+                ref.raw(),
+            ),
+        .deferred => |id| return id,
+    }
+    return null;
 }

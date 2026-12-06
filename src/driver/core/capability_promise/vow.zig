@@ -60,7 +60,7 @@ pub fn vowCapability(self: *Host, vow_id: u64) !capability.Ref {
 pub fn stage(self: *Host, id: capability.PromiseId, session: *HostSession, resolution: actors.Resolution) void {
     const state: Row.State = switch (resolution) {
         .fulfilled => |argument| switch (argument) {
-            .reference => |*reference| liftedState(self, id, session, reference),
+            .reference => |*reference| liftedState(self, session, reference),
             else => if (promise_answer.ownData(self, session, argument, .partner)) |data|
                 .{ .settling_data = data }
             else |err|
@@ -82,7 +82,7 @@ pub fn stageHeld(self: *Host, id: capability.PromiseId, row: *const vow_settleme
         .none => unreachable,
         .failed => |failed| .{ .breaking = Row.Failure.init(.{ .detail = failed.message.bytes(), .cause = failed.cause }) },
         .fulfilled => |fulfilled| switch (fulfilled.value) {
-            .capability => |ref| retainedState(self, id, ref),
+            .capability => |ref| retainedState(self, ref),
             else => if (promise_answer.cloneData(self, fulfilled.value)) |data|
                 .{ .settling_data = data }
             else |err|
@@ -110,29 +110,23 @@ fn publishStaged(self: *Host, id: capability.PromiseId, state: Row.State) void {
 
 /// The capability a held completion names, retained for the promise. A row
 /// an embedder drained holds no retain of its own, so one the application
-/// released is gone and breaks the promise. A reference to the promise's own
-/// projection breaks as a resolution cycle does.
-fn retainedState(self: *Host, id: capability.PromiseId, ref: capability.Ref) Row.State {
+/// released is gone and breaks the promise. A reference back to the promise
+/// itself breaks at the settle, in `capability_promise.fulfillLifted`.
+fn retainedState(self: *Host, ref: capability.Ref) Row.State {
     const target = self.capabilities.resolve(ref) orelse
         return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(error.UnknownCapability))) };
-    if (target == .deferred and target.deferred == id)
-        return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(engine.resolution_chain.cycle_message)) };
     const retained = self.capabilities.retain(self.allocator, target) catch |err|
         return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) };
     return .{ .settling = .{ .ref = retained, .claimed_wire_retain = false } };
 }
 
 /// The capability a vow settled to, held until the pump finishes the
-/// promise. A reference to the promise's own projection would settle it to
-/// itself, a loop nothing outside it settles, so it breaks as a resolution
-/// cycle does, with the lift undone.
-fn liftedState(self: *Host, id: capability.PromiseId, session: *HostSession, reference: *const model.Reference) Row.State {
+/// promise. A reference that leads back to the promise, such as its own
+/// projection, breaks at the settle as a resolution cycle, with the lift
+/// undone (`capability_promise.fulfillLifted`).
+fn liftedState(self: *Host, session: *HostSession, reference: *const model.Reference) Row.State {
     const lifted = capability_lift.liftReference(self, session, .fromOwned(reference), .partner) catch |err|
         return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) };
-    if (self.capabilities.resolve(lifted.ref)) |target| if (target == .deferred and target.deferred == id) {
-        self.rollbackCapabilityLift(lifted);
-        return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(engine.resolution_chain.cycle_message)) };
-    };
     self.commitCapabilityLift(lifted);
     return .{ .settling = lifted };
 }
@@ -145,11 +139,7 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     switch (row.state) {
         .settling => |lifted| return capability_promise.fulfillLifted(self, id, lifted),
         .settling_data => return promise_answer.finishData(self, id),
-        .breaking => |held| {
-            // The break replaces the row's copy, so the reason leaves it first.
-            const failure = held;
-            return capability_promise.breakPromise(self, id, failure.broken());
-        },
+        .breaking => return capability_promise.resumeBreak(self, id),
         // The vow publishes only after staging.
         .pending => unreachable,
         .fulfilled, .fulfilled_data, .broken => return .done,

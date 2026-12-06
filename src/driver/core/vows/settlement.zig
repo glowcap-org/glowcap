@@ -150,7 +150,7 @@ pub const PendingCancel = union(enum) {
     }
 
     /// A queued producer cancels by releasing the capabilities it retained, so
-    /// its set is `releaseCapability`'s. That function's inferred set cannot be
+    /// its set is `releaseCapabilityNested`'s. That function's inferred set cannot be
     /// named here without a dependency loop through this type, so it is
     /// spelled from its steps. An implementor that raises anything else fails
     /// to compile.

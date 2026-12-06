@@ -355,3 +355,36 @@ test "a projection rolled back after it was prepared leaves nothing owed and a l
     try o.expectNothingOwed();
     try o.f.expectServing();
 }
+
+test "sends queued on a promise that settles to a pending promise follow it, cancelled or broken" {
+    var o: Owner = undefined;
+    try o.init();
+    defer o.deinit();
+    const first = try o.chained();
+    defer o.f.acceptor.releaseCapabilityTerminal(first.cap, null);
+
+    // Two sends wait in the first promise's row. Its settlement moves both to
+    // the owner. One is cancelled there, and the owner's break retires the
+    // other, so each vow names the row that holds its send.
+    const cancelled = try o.f.acceptor.sendValues(o.f.pair.b, first.cap, "greet", &.{}, o.arena.allocator());
+    const broken = try o.f.acceptor.sendValues(o.f.pair.b, first.cap, "greet", &.{}, o.arena.allocator());
+    try o.f.pump();
+    const moved = queuedOn(&o.f.acceptor, first.id);
+    const owned = queuedOn(&o.f.acceptor, o.id);
+    try o.f.acceptor.resolverFulfillValue(first.resolver, .{ .capability = o.cap }, o.arena.allocator());
+    try o.f.pump();
+    try std.testing.expectEqual(o.id, try o.f.settledTo(first.id));
+    try std.testing.expectEqual(owned + moved, queuedOn(&o.f.acceptor, o.id));
+
+    try o.f.acceptor.vowRelease(cancelled);
+    try std.testing.expectEqual(owned + moved - 1, queuedOn(&o.f.acceptor, o.id));
+    try o.breakOwner();
+    try o.f.acceptor.vowRelease(broken);
+    try o.f.expectServing();
+}
+
+/// The operations still queued in a promise's row.
+fn queuedOn(host: *@import("glowcap").driver.core.Host, id: u64) usize {
+    const row = host.capability_promises.get(@fromBackingInt(id)) orelse return 0;
+    return row.operations.items.len - row.operation_head;
+}

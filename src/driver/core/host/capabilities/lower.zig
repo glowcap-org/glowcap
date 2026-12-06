@@ -290,7 +290,7 @@ pub fn releaseValueCapabilitiesTerminalAt(
     closing_peer: ?engine.PeerHandle,
 ) void {
     for (values) |*value| switch (value.*) {
-        .capability => |ref| identity.releaseCapabilityTerminal(self, ref, closing_peer),
+        .capability => |ref| identity.releaseCapabilityTerminalNested(self, ref, closing_peer),
         .list, .set => |items| releaseValueCapabilitiesTerminalAt(self, items, closing_peer),
         .tagged => |tagged| releaseValueCapabilitiesTerminalAt(self, tagged.value, closing_peer),
         .@"struct" => |entries| for (entries) |entry|
@@ -423,8 +423,11 @@ fn lowerTargetTracked(
             const row = self.capability_promises.get(id) orelse return error.UnknownCapability;
             switch (row.state) {
                 .fulfilled => |resolved| {
-                    const resolved_target = self.capabilities.resolve(resolved) orelse return error.UnknownCapability;
-                    break :blk try lowerTargetTracked(self, session, resolved, resolved_target);
+                    // A chain past the bound reads as broken (`chainEnd` says
+                    // how one grows).
+                    const end = capability_promise.chainEnd(self, resolved) orelse return error.PromiseBroken;
+                    const end_target = self.capabilities.resolve(end.ref) orelse return error.UnknownCapability;
+                    break :blk try lowerTargetTracked(self, session, end.ref, end_target);
                 },
                 // Data is a value, not a target. `lowerValueInner` lowers it
                 // in place of the capability.

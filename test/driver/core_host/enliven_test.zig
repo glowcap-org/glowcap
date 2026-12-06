@@ -415,6 +415,31 @@ test "core host: releasing cached owned enliven preserves a transferred public c
     try client.vowRelease(public);
 }
 
+test "core host: a top-level enliven release queues its GC message with no pump after it" {
+    var client = test_host.init(a, @splat(0x5a), Host.Options.init(.unchecked, h.frame_cap));
+    defer client.deinit();
+    var server = test_host.init(a, @splat(0x5b), Host.Options.init(.unchecked, h.frame_cap));
+    defer server.deinit();
+    var dials: std.ArrayList(h.ParkedDial) = .empty;
+    defer dials.deinit(a);
+    const pair = try h.openPair(a, &client, &server, "127.0.0.1:7913", &dials);
+    _ = try pair.b.served.publish(&server.vat, "widget", h.Widget, .{});
+    const observed = try client.enlivenCapability(a, h.tcpSturdyref("127.0.0.1:7913", "widget"));
+    try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
+    const target = observed.result().ready.capability;
+    try std.testing.expectEqual(@as(?u64, 1), client.capabilities.retainCount(target));
+    try std.testing.expectEqual(@as(usize, 0), pair.a.served.queuedOutboundBytes());
+    try std.testing.expect(client.actions.peek() == null);
+
+    // The enliven holds the only handle, so its release is the last one.
+    observed.deinit();
+    try std.testing.expect(client.capabilities.resolve(target) == null);
+    try std.testing.expect(pair.a.served.queuedOutboundBytes() != 0);
+    try std.testing.expect(pair.a.control.flush_pending);
+    try std.testing.expectEqual(pair.a.peer_handle, client.actions.peek().?.flush);
+    try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
+}
+
 fn identityValue(_: void, value: glowcap.driver.core.Value) !glowcap.driver.core.Value {
     return value;
 }

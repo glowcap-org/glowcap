@@ -8,11 +8,13 @@
 //! Host capability, data, or a break. The row contract shared with Host storage
 //! lives in `capability_promise/row.zig`, the answer subscription in
 //! `capability_promise/answer.zig`, the vow watcher in
-//! `capability_promise/vow.zig`, and the queued operations in
-//! `capability_promise/operations.zig`.
+//! `capability_promise/vow.zig`, the queued operations in
+//! `capability_promise/operations.zig`, and the walk over a chain of settled
+//! promises in `capability_promise/chain.zig`.
 
 const std = @import("std");
 const capability_lower = @import("host/capabilities/lower.zig");
+const identity = @import("host/capabilities/identity.zig");
 
 const actors = @import("actors");
 const engine = @import("engine");
@@ -20,6 +22,7 @@ const model = @import("model");
 const capability = @import("capability.zig");
 const value_mod = @import("value.zig");
 const promise_answer = @import("capability_promise/answer.zig");
+const promise_chain = @import("capability_promise/chain.zig");
 const promise_operations = @import("capability_promise/operations.zig");
 const promise_projection = @import("capability_promise/projection.zig");
 const promise_row = @import("capability_promise/row.zig");
@@ -43,6 +46,10 @@ pub const stageHeldSettlement = promise_vow.stageHeld;
 pub const vowPromiseAwaitsStaging = promise_vow.awaitsStaging;
 pub const listenSettled = promise_answer.listenSettled;
 pub const vowMoved = promise_vow.moved;
+pub const ChainEnd = promise_chain.ChainEnd;
+pub const chainEnd = promise_chain.chainEnd;
+const chainRefusal = promise_chain.chainRefusal;
+pub const resolvedRef = promise_chain.resolvedRef;
 pub const queueSendValues = promise_operations.queueSendValues;
 pub const queueTellValues = promise_operations.queueTellValues;
 pub const queueListen = promise_operations.queueListen;
@@ -181,29 +188,45 @@ fn settledPending(self: *Host, row: *const Row) void {
 }
 
 /// Resolve the Node's routed capability into the ordinary Host capability the
-/// promise row owns. The Node action is only consumed after this succeeds, so
-/// allocation failure leaves the exact settlement retryable. A projection
-/// recipient whose outbound pressure stops the settle is reported with its
-/// projection still owed, so the drain parks the action on that recipient.
+/// promise row owns. The Node action is only consumed after this succeeds or
+/// the promise breaks. The retry set is `retriesLater`: allocation failure
+/// leaves the exact settlement retryable, and a projection recipient whose
+/// outbound pressure stops the settle is reported with its projection still
+/// owed, so the drain parks the action on that recipient. A route or session
+/// that is gone, and every other refusal of the lift, such as a condemned
+/// exporter session, never clears, so the promise breaks with its name. An
+/// exporter that named the import under a conflicting kind is condemned too
+/// (`liftRoute`).
 pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.CapabilityRouteId) !host_pump.ActionOutcome {
     const row = self.capability_promises.getPtr(id) orelse return .done;
     const lifted = switch (row.state) {
         .pending => blk: {
-            const route = self.node.routeCapability(route_id) orelse return error.UnknownCapability;
-            const session = self.sessions.get(route.peer_handle) orelse return error.UnknownCapability;
-            const lifted = try self.liftCapabilityTracked(
-                session,
-                .{ .routed = .{ .id = route_id } },
-            );
+            const lifted = liftRoute(self, route_id) catch |err| {
+                if (retriesLater(err)) return err;
+                return breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
+            };
             row.state = .{ .settling = lifted };
             settledPending(self, row);
             self.commitCapabilityLift(lifted);
             break :blk lifted;
         },
         .settling => |prepared| prepared,
-        .settling_data, .breaking, .fulfilled, .fulfilled_data, .broken => return .done,
+        .breaking => return resumeBreak(self, id),
+        .settling_data, .fulfilled, .fulfilled_data, .broken => return .done,
     };
     return fulfillLifted(self, id, lifted);
+}
+
+fn liftRoute(self: *Host, route_id: model.CapabilityRouteId) !Host.CapabilityLift {
+    const route = self.node.routeCapability(route_id) orelse return error.UnknownCapability;
+    const session = self.sessions.get(route.peer_handle) orelse return error.UnknownCapability;
+    return self.liftCapabilityTracked(session, .{ .routed = .{ .id = route_id } }) catch |err| {
+        // The exporter's violation leaves the route and the import behind it
+        // held, with no Host row to release them. Its teardown does.
+        if (err == error.ImportKindConflict)
+            identity.refuseCapabilityObservation(self, session, err);
+        return err;
+    };
 }
 
 /// Finish a promise whose settled capability is lifted and held in its
@@ -211,6 +234,15 @@ pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.Capability
 /// row. Shared by inline-give redemption and answer settlement.
 pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.CapabilityLift) !host_pump.ActionOutcome {
     const resolved = lifted.ref;
+    if (chainRefusal(self, id, resolved)) |message| {
+        // The row stops claiming the lift before its release, which may
+        // abandon rows along the chain, and the break then sees no lift.
+        const failure = Row.Failure.init(engine.Broken.unnamed(message));
+        const row = self.capability_promises.getPtr(id) orelse return .done;
+        row.state = .{ .breaking = failure };
+        self.releaseCapabilityTerminalNested(resolved, null);
+        return breakPromise(self, id, failure.broken());
+    }
     // Operations first: a listen settled in place runs an in-process
     // listener, which may pass the promise on and owe one more projection.
     try dispatchQueuedOperations(self, id, resolved);
@@ -234,19 +266,18 @@ pub fn retriesLater(err: anyerror) bool {
 /// The data a promise settled to, through promises that settled to other
 /// promises. Null when the chain ends anywhere else.
 pub fn settledData(self: *Host, id: capability.PromiseId) ?*const value_mod.Value {
-    var current = id;
-    while (true) {
-        const row = self.capability_promises.getPtr(current) orelse return null;
-        switch (row.state) {
-            .fulfilled_data => |*data| return &data.value,
-            .fulfilled => |ref| {
-                const target = self.capabilities.resolve(ref) orelse return null;
-                if (target != .deferred) return null;
-                current = target.deferred;
-            },
-            .pending, .settling, .settling_data, .breaking, .broken => return null,
-        }
+    var row = self.capability_promises.getPtr(id) orelse return null;
+    if (row.state == .fulfilled) {
+        // A chain past the bound reads as no data, as a broken promise does.
+        const end = chainEnd(self, row.state.fulfilled) orelse return null;
+        const target = self.capabilities.resolve(end.ref) orelse return null;
+        if (target != .deferred) return null;
+        row = self.capability_promises.getPtr(target.deferred) orelse return null;
     }
+    return switch (row.state) {
+        .fulfilled_data => |*data| &data.value,
+        .pending, .settling, .settling_data, .breaking, .broken, .fulfilled => null,
+    };
 }
 
 /// The last step of a fulfillment whose projections and operations are done.
@@ -255,10 +286,12 @@ pub fn settledData(self: *Host, id: capability.PromiseId) ?*const value_mod.Valu
 pub fn completeFulfilled(self: *Host, id: capability.PromiseId, lifted: Host.CapabilityLift) host_pump.ActionOutcome {
     const completed = self.capability_promises.getPtr(id) orelse return .done;
     if (completed.abandoned) {
-        self.releaseCapabilityTerminal(lifted.ref, null);
+        // The release may condemn the target's home, whose listeners can
+        // grow this map, so the row is gone first, as in `abandon`.
         completed.projections.deinit(self.allocator);
         completed.operations.deinit(self.allocator);
         std.debug.assert(self.capability_promises.remove(id));
+        self.releaseCapabilityTerminalNested(lifted.ref, null);
         return .done;
     }
     completed.projections.deinit(self.allocator);
@@ -336,6 +369,15 @@ pub fn breakPromise(self: *Host, id: capability.PromiseId, reason: engine.Broken
     return breakPromiseImpl(self, id, reason, false);
 }
 
+/// Finish the break a row holds in its `breaking` state: one a vow staged,
+/// or one a refused settle began and a recipient's outbound pressure parked.
+pub fn resumeBreak(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
+    const row = self.capability_promises.getPtr(id) orelse return .done;
+    // The break replaces the row's copy, so the reason leaves it first.
+    const failure = row.state.breaking;
+    return breakPromise(self, id, failure.broken());
+}
+
 fn breakPromiseImpl(
     self: *Host,
     id: capability.PromiseId,
@@ -396,7 +438,7 @@ fn breakPromiseImpl(
     const abandoned = row.abandoned;
     if (abandoned) std.debug.assert(self.capability_promises.remove(id));
 
-    if (settling_ref) |ref| self.releaseCapabilityTerminal(ref, null);
+    if (settling_ref) |ref| self.releaseCapabilityTerminalNested(ref, null);
     if (settling_data) |*data| promise_answer.releaseData(self, data, null);
 
     for (operations.items[operation_head..]) |pending| {
@@ -422,9 +464,22 @@ pub fn retireProvisionalData(self: *Host, id: capability.PromiseId) void {
 
 /// Mark a promise whose application identity was rolled back or finally
 /// released. Pending Node work keeps the row only as a terminal recipient. A
-/// fulfilled row releases the capability retain it owns immediately.
+/// fulfilled row releases the capability retain it owns immediately. A chain
+/// of fulfilled rows releases one row at a time: each release that retires
+/// the next row's last retain hands that row back here, so the stack holds
+/// one frame however long the chain is.
 pub fn abandon(self: *Host, id: capability.PromiseId) void {
-    const row = self.capability_promises.getPtr(id) orelse return;
+    var next: ?capability.PromiseId = id;
+    while (next) |current| {
+        const owed = retireAbandoned(self, current) orelse return;
+        next = identity.releaseLink(self, owed, null);
+    }
+}
+
+/// Retire one abandoned row and return the capability its fulfillment still
+/// owes a release, which the caller releases once the row is gone.
+fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
+    const row = self.capability_promises.getPtr(id) orelse return null;
     var resolved: ?capability.Ref = null;
     var data: ?Row.SettledData = null;
     switch (row.state) {
@@ -438,14 +493,14 @@ pub fn abandon(self: *Host, id: capability.PromiseId) void {
                 row.projections.deinit(self.allocator);
                 row.operations.deinit(self.allocator);
                 std.debug.assert(self.capability_promises.remove(id));
-                return;
+                return null;
             }
             row.abandoned = true;
-            return;
+            return null;
         },
         .settling, .settling_data, .breaking => {
             row.abandoned = true;
-            return;
+            return null;
         },
         .fulfilled => |ref| resolved = ref,
         .fulfilled_data => |settled| data = settled,
@@ -453,7 +508,7 @@ pub fn abandon(self: *Host, id: capability.PromiseId) void {
         // pump, which removes it once the break is delivered.
         .broken => if (row.projections.items.len != 0) {
             row.abandoned = true;
-            return;
+            return null;
         },
     }
     row.projections.deinit(self.allocator);
@@ -461,8 +516,8 @@ pub fn abandon(self: *Host, id: capability.PromiseId) void {
     std.debug.assert(self.capability_promises.remove(id));
     // Terminal GC failure may condemn the home and invoke listeners that
     // grow this map. Finish retiring its row before releasing the result.
-    if (resolved) |ref| self.releaseCapabilityTerminal(ref, null);
     if (data) |*settled| promise_answer.releaseData(self, settled, null);
+    return resolved;
 }
 
 /// Retire every promise edge owned by a session before its Port is freed:
@@ -518,17 +573,6 @@ pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []co
         var pending = detached orelse break;
         retireOperationTerminal(self, &pending, engine.Broken.unnamed(reason), peer_handle);
     }
-}
-
-pub fn resolvedRef(self: *Host, id: capability.PromiseId) !capability.Ref {
-    const row = self.capability_promises.get(id) orelse return error.UnknownCapability;
-    return switch (row.state) {
-        .pending, .settling, .settling_data => error.PromisePending,
-        .breaking, .broken => error.PromiseBroken,
-        // Data is not a target. The listen path reads it.
-        .fulfilled_data => error.UncallableTarget,
-        .fulfilled => |ref| if (self.capabilities.liveTarget(ref)) |_| ref else |err| err,
-    };
 }
 
 pub fn deinit(self: *Host) void {

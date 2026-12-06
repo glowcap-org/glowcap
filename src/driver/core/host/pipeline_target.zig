@@ -25,7 +25,7 @@ const Forwarder = struct {
     }
 
     pub fn deinit(self: *Forwarder, _: std.mem.Allocator) void {
-        self.host.releaseCapabilityTerminal(self.target, null);
+        self.host.releaseCapabilityTerminalNested(self.target, null);
     }
 };
 
