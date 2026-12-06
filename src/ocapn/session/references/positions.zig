@@ -191,14 +191,11 @@ pub fn releaseSessionImportRetain(self: *Session, id: model.ImportPosition) void
 }
 
 /// End what the session keeps on a wire position whose import row just
-/// retired: every sturdyref cache row naming it, because the partner may
-/// reuse the position, then the promise row's shortening source authority,
-/// because a released import can never receive a relayed resolution
-/// (ADR-0039). `ImportTable.retire` calls this, so every release path ends
-/// both, whether or not it sent `op:gc-exports`. The cache sweep runs only
-/// when the row was `named_by_sturdyref_cache`.
-pub fn endRetiredImport(self: *Session, position: model.ImportPosition, named_by_sturdyref_cache: bool) void {
-    if (named_by_sturdyref_cache) self.forgetSturdyrefEnlivenmentsAt(position);
+/// retired: the promise row's shortening source authority, because a released
+/// import can never receive a relayed resolution (ADR-0039).
+/// `ImportTable.retire` calls this, so every release path ends it, whether or
+/// not it sent `op:gc-exports`.
+pub fn endRetiredImport(self: *Session, position: model.ImportPosition) void {
     if (self.shorteningIncarnationForImport(position)) |source|
         self.releaseShorteningSourceAuthority(source);
 }

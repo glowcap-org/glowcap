@@ -276,6 +276,9 @@ pub const Session = struct {
     /// Keys are the same owned slices the ArrayList rows hold (one owner). Kept
     /// in lockstep on insert and FIFO eviction (`sturdyref_cache.zig`).
     sturdyref_cache_index: foundation.bearer_table.Table(usize),
+    /// The last generation the sturdyref cache gave an import row, zero
+    /// before the first (`sturdyref_cache.zig`).
+    sturdyref_generation: u24 = 0,
     /// In-flight sturdyref enlivens, mapping a swissnum to its outstanding answer
     /// (ADR-0007 dedup). O(1) lookup. Rows are removed on completion, so swissnum
     /// keys are gpa-owned and freed on removal.
@@ -598,7 +601,6 @@ pub const Session = struct {
     pub const notePendingEnliven = sturdyref_cache.notePendingEnliven;
     pub const finishPendingEnliven = sturdyref_cache.finishPendingEnliven;
     pub const settlePendingEnlivenIntoCache = sturdyref_cache.settlePendingEnlivenIntoCache;
-    pub const forgetSturdyrefEnlivenmentsAt = sturdyref_cache.forgetSturdyrefEnlivenmentsAt;
 };
 
 // Wire-delta GC accounting and structural well-formedness checks (ADR-0004):

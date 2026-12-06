@@ -49,8 +49,10 @@
 //! - `ImportTable.identities` keeps a node-unique capability-route id per
 //!   import row, and drops it when the row goes, so a reused position gets a
 //!   fresh id rather than the previous object's.
-//! - `Session.sturdyref_cache` drops every row for an import when its count
-//!   reaches zero.
+//! - `Session.sturdyref_cache` stamps each entry with the generation of the
+//!   import row it names, and a lookup misses unless the live row carries the
+//!   same one. A stale entry keeps its slot until its swissnum is enlivened
+//!   again or FIFO eviction reaches it.
 //! - `engine.Node.foreign_imports` validates its route id against the id kept
 //!   on the live import row, and the Host release path retires the route. A
 //!   released or reused position therefore fails an old id closed even if a
@@ -76,12 +78,14 @@ pub const ImportRow = struct {
 
     /// Two facts in one word, so the row stays four words.
     pub const Stored = packed struct(u64) {
-        /// The stored-resolution mentions holding the row.
-        resolution_holds: u63 = 0,
-        /// The sturdyref cache wrote an entry whose far reference is this
-        /// position, so retiring the row sweeps the cache. Nothing clears it,
-        /// and a stale bit costs one sweep that finds nothing.
-        named_by_sturdyref_cache: bool = false,
+        /// The stored-resolution mentions holding the row. Each holds 16
+        /// bytes of its batch against the retained-answer budget, so 40 bits
+        /// outlast any memory.
+        resolution_holds: u40 = 0,
+        /// The generation the sturdyref cache gave this row when an entry
+        /// first named it, or zero if none has. A new row starts at zero, so
+        /// a reused position never matches an entry for the old object.
+        sturdyref_generation: u24 = 0,
     };
 };
 
@@ -489,11 +493,26 @@ pub const ImportTable = struct {
         if (row.count == 0) self.retire(position);
     }
 
-    /// Record that the sturdyref cache now names `position`. A cache entry is
-    /// written only for an import the session holds, so the row is live.
-    pub fn noteNamedBySturdyrefCache(self: *ImportTable, position: Id) void {
+    /// The generation the sturdyref cache gave the live row at `position`, or
+    /// zero when no live row there has one.
+    pub fn sturdyrefGeneration(self: *const ImportTable, position: Id) u24 {
+        const row = self.rows.get(position.int()) orelse return 0;
+        return row.stored.sturdyref_generation;
+    }
+
+    /// Give the row at `position` the sturdyref cache's `generation`. A cache
+    /// entry is written only for an import the session holds, so the row is
+    /// live.
+    pub fn nameForSturdyrefCache(self: *ImportTable, position: Id, generation: u24) void {
         const row = self.rows.getPtr(position.int()) orelse unreachable;
-        row.stored.named_by_sturdyref_cache = true;
+        row.stored.sturdyref_generation = generation;
+    }
+
+    /// Return every row to generation zero, as the sturdyref cache restarts
+    /// its count.
+    pub fn clearSturdyrefGenerations(self: *ImportTable) void {
+        var rows = self.rows.valueIterator();
+        while (rows.next()) |row| row.stored.sturdyref_generation = 0;
     }
 
     /// Undo a retain `registerImport` took in the same dispatch, before any
@@ -526,16 +545,15 @@ pub const ImportTable = struct {
     }
 
     /// Remove a row whose count reached zero, with any identity memo on it,
-    /// then let the owning Session end what it kept on the position, sweeping
-    /// the sturdyref cache only for a row the cache named. Every release path
-    /// retires here. The table is always `Session.imports`.
+    /// then let the owning Session end what it kept on the position. Every
+    /// release path retires here. The table is always `Session.imports`.
     fn retire(self: *ImportTable, position: Id) void {
         const removed = self.rows.fetchRemove(position.int()) orelse unreachable;
         std.debug.assert(removed.value.count == 0);
         // tolerant: only an identity-bearing import has a memo to drop.
         if (self.identities) |map| _ = map.remove(position.int());
         const owner: *Session = @fieldParentPtr("imports", self);
-        owner.endRetiredImport(position, removed.value.stored.named_by_sturdyref_cache);
+        owner.endRetiredImport(position);
     }
 
     fn identityMap(self: *ImportTable, allocator: std.mem.Allocator) !*IdentityMap {

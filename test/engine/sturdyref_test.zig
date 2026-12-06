@@ -58,14 +58,58 @@ test "sturdyref cache cap of zero disables caching" {
     try std.testing.expectEqual(@as(usize, 0), s.sturdyref_cache.items.len);
 }
 
-test "sturdyref cache forgets every swissnum when its import is fully released" {
-    const allocator = std.testing.allocator;
-    var s = session.Session.init(allocator);
+const ReleasePath = enum { caller_gc_export, session_gc_export, session_retain };
+
+/// Take the import at `position` as `path`'s holder would.
+fn holdImport(s: *session.Session, path: ReleasePath, position: u64) !void {
+    switch (path) {
+        .caller_gc_export => try s.registerImport(.from(position)),
+        .session_gc_export, .session_retain => try s.retainImportForSession(.from(position)),
+    }
+}
+
+/// Release the one retain `holdImport` took, retiring the row.
+fn releaseImport(s: *session.Session, path: ReleasePath, position: u64) !void {
+    switch (path) {
+        .caller_gc_export => try s.recordSend(.{ .gc_export = .{ .positions = &.{position}, .deltas = &.{1} } }),
+        .session_gc_export => s.recordSessionImportRelease(.{ .positions = &.{position}, .deltas = &.{1} }),
+        .session_retain => s.releaseSessionImportRetain(.from(position)),
+    }
+}
+
+test "a cached swissnum misses as soon as its import retires, on every release path" {
+    for (std.enums.values(ReleasePath)) |path| {
+        var s = session.Session.init(std.testing.allocator);
+        defer s.deinit();
+
+        try holdImport(&s, path, 9);
+        try s.cacheSturdyrefEnlivenment("swiss", .{ .import_position = .from(9), .kind = .object });
+        try std.testing.expect(s.sturdyrefCacheLookup("swiss") != null);
+        try releaseImport(&s, path, 9);
+        try std.testing.expect(!s.holdsImport(.from(9)));
+        try std.testing.expect(s.sturdyrefCacheLookup("swiss") == null);
+    }
+}
+
+test "a reused import position answers only the swissnum cached under it" {
+    var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
 
-    // Two wire retains keep position 7 alive across the first release. Two
-    // swissnums may legitimately have enlivened to the same object, and both
-    // must leave together when the position loses its meaning.
+    try s.registerImport(.from(7));
+    try s.cacheSturdyrefEnlivenment("first", .{ .import_position = .from(7), .kind = .object });
+    try s.recordSend(.{ .gc_export = .{ .positions = &.{7}, .deltas = &.{1} } });
+    // The partner reuses 7 for another object, and a second swissnum names it.
+    try s.registerImport(.from(7));
+    try s.cacheSturdyrefEnlivenment("second", .{ .import_position = .from(7), .kind = .object });
+    try std.testing.expect(s.sturdyrefCacheLookup("first") == null);
+    try std.testing.expectEqual(@as(u64, 7), s.sturdyrefCacheLookup("second").?.far.import_position.int());
+}
+
+test "two swissnums naming one import hit together and miss together" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+
+    // Two wire retains keep position 7 alive across the first release.
     try s.registerImport(.from(7));
     try s.registerImport(.from(7));
     try s.registerImport(.from(8));
@@ -81,38 +125,48 @@ test "sturdyref cache forgets every swissnum when its import is fully released" 
     try std.testing.expect(s.sturdyrefCacheLookup("alpha") == null);
     try std.testing.expect(s.sturdyrefCacheLookup("alias") == null);
     try std.testing.expectEqual(@as(u64, 8), s.sturdyrefCacheLookup("other").?.far.import_position.int());
-
-    // If the partner reuses 7, neither old swissnum short-circuits to the new
-    // object. A fresh enliven may cache the position under its new meaning.
-    try s.registerImport(.from(7));
-    try std.testing.expect(s.sturdyrefCacheLookup("alpha") == null);
-    try s.cacheSturdyrefEnlivenment("new", .{ .import_position = .from(7), .kind = .object });
-    try std.testing.expectEqual(@as(u64, 7), s.sturdyrefCacheLookup("new").?.far.import_position.int());
 }
 
-test "sturdyref cache forgets a swissnum whose import retires without a wire release" {
-    var s = session.Session.init(std.testing.allocator);
-    defer s.deinit();
-
-    // A listener's retain torn down with no `op:gc-exports` retires the row
-    // as surely as a wire release, and the position is the partner's again.
-    try s.retainImportForSession(.from(9));
-    try s.cacheSturdyrefEnlivenment("listener", .{ .import_position = .from(9), .kind = .object });
-    s.releaseSessionImportRetain(.from(9));
-    try std.testing.expect(!s.holdsImport(.from(9)));
-    try std.testing.expect(s.sturdyrefCacheLookup("listener") == null);
-}
-
-test "sturdyref cache forgets an overwritten swissnum when its new import retires" {
+test "enlivening a stale swissnum again overwrites its row in place" {
     var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
 
     try s.registerImport(.from(7));
-    try s.registerImport(.from(9));
     try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(7), .kind = .object });
+    try s.recordSend(.{ .gc_export = .{ .positions = &.{7}, .deltas = &.{1} } });
+    try std.testing.expectEqual(@as(usize, 1), s.sturdyref_cache.items.len);
+
+    try s.registerImport(.from(9));
     try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(9), .kind = .object });
-    try s.recordSend(.{ .gc_export = .{ .positions = &.{9}, .deltas = &.{1} } });
-    try std.testing.expect(s.sturdyrefCacheLookup("alpha") == null);
+    try std.testing.expectEqual(@as(usize, 1), s.sturdyref_cache.items.len);
+    try std.testing.expectEqual(@as(u64, 9), s.sturdyrefCacheLookup("alpha").?.far.import_position.int());
+}
+
+test "the generation count restarts with an empty cache when it runs out" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+
+    for (1..5) |position| try s.registerImport(.from(position));
+    try s.cacheSturdyrefEnlivenment("one", .{ .import_position = .from(1), .kind = .object });
+    try s.cacheSturdyrefEnlivenment("two", .{ .import_position = .from(2), .kind = .object });
+    s.sturdyref_generation = std.math.maxInt(u24) - 1;
+
+    // The last generation is issued, then the next naming restarts the count.
+    try s.cacheSturdyrefEnlivenment("three", .{ .import_position = .from(3), .kind = .object });
+    try std.testing.expectEqual(@as(u24, std.math.maxInt(u24)), s.sturdyref_generation);
+    try std.testing.expectEqual(@as(usize, 3), s.sturdyref_cache.items.len);
+    try s.cacheSturdyrefEnlivenment("four", .{ .import_position = .from(4), .kind = .object });
+    try std.testing.expectEqual(@as(u24, 1), s.sturdyref_generation);
+    try std.testing.expectEqual(@as(usize, 1), s.sturdyref_cache.items.len);
+    try std.testing.expectEqual(@as(usize, 1), s.sturdyref_cache_index.count());
+
+    for ([_][]const u8{ "one", "two", "three" }) |name| try std.testing.expect(s.sturdyrefCacheLookup(name) == null);
+    try std.testing.expectEqual(@as(u64, 4), s.sturdyrefCacheLookup("four").?.far.import_position.int());
+    // A row named before the restart takes a fresh generation when named again.
+    try s.cacheSturdyrefEnlivenment("one", .{ .import_position = .from(1), .kind = .object });
+    try std.testing.expectEqual(@as(u24, 2), s.imports.sturdyrefGeneration(.from(1)));
+    try std.testing.expectEqual(@as(u64, 1), s.sturdyrefCacheLookup("one").?.far.import_position.int());
+    try session.audit.check(&s);
 }
 
 test "retiring an import the cache does not name leaves a full cache whole" {
@@ -144,7 +198,7 @@ test "sturdyref cache keeps an enlivenment of the partner's bootstrap object" {
     try std.testing.expectEqual(session.bootstrap_position, s.sturdyrefCacheLookup("root").?.far.import_position.int());
 }
 
-test "the audit refuses a sturdyref cache entry naming an unmarked import" {
+test "the audit refuses a sturdyref cache entry with a generation not yet issued" {
     var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
 
@@ -152,11 +206,11 @@ test "the audit refuses a sturdyref cache entry naming an unmarked import" {
     try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(7), .kind = .object });
     try session.audit.check(&s);
 
-    const stored = &s.imports.rows.getPtr(7).?.stored;
-    stored.named_by_sturdyref_cache = false;
-    try std.testing.expectError(error.SturdyrefCacheNamesUnmarkedImport, session.audit.check(&s));
+    const entry = &s.sturdyref_cache.items[0];
+    entry.generation += 1;
+    try std.testing.expectError(error.SturdyrefGenerationNotIssued, session.audit.check(&s));
     // Restored so the teardown audit sees a whole session.
-    stored.named_by_sturdyref_cache = true;
+    entry.generation -= 1;
 }
 
 test "in-flight enliven dedup tracks and clears the outstanding answer" {
@@ -312,7 +366,7 @@ test "failed enliven reservations leave earlier replies settleable" {
     try std.testing.checkAllAllocationFailures(std.testing.allocator, reserveConcurrentEnlivenments, .{});
 }
 
-test "sturdyref FIFO survives arbitrary invalidation and dense row relocation" {
+test "sturdyref FIFO evicts in insertion order through dense row relocation, stale rows included" {
     for ([_]usize{ 1, 2, 3, 8, 32 }) |cap| {
         var s = session.Session.initWith(std.testing.allocator, .{
             .limits = .{ .max_sturdyref_cache_entries = cap },
@@ -320,17 +374,17 @@ test "sturdyref FIFO survives arbitrary invalidation and dense row relocation" {
         defer s.deinit();
         var expected: std.ArrayList(usize) = .empty;
         defer expected.deinit(std.testing.allocator);
+        var retired: std.DynamicBitSetUnmanaged = try .initEmpty(std.testing.allocator, 128);
+        defer retired.deinit(std.testing.allocator);
         var names: [128][1]u8 = undefined;
         for (&names, 0..) |*name, step| {
             name.* = .{@intCast(step)};
+            // A retired import's row stays in the FIFO, a miss in its slot.
             if (step != 0 and step % 3 == 0) {
-                const retired = expected.items[(step / 3) % expected.items.len];
-                s.forgetSturdyrefEnlivenmentsAt(.from(retired + 1));
-                for (expected.items, 0..) |value, i| {
-                    if (value == retired) {
-                        _ = expected.orderedRemove(i);
-                        break;
-                    }
+                const victim = expected.items[(step / 3) % expected.items.len];
+                if (!retired.isSet(victim)) {
+                    try s.recordSend(.{ .gc_export = .{ .positions = &.{victim + 1}, .deltas = &.{1} } });
+                    retired.set(victim);
                 }
             }
             if (expected.items.len == cap) _ = expected.orderedRemove(0);
@@ -340,10 +394,11 @@ test "sturdyref FIFO survives arbitrary invalidation and dense row relocation" {
                 .import_position = .from(step + 1),
                 .kind = .object,
             });
+            try std.testing.expectEqual(expected.items.len, s.sturdyref_cache.items.len);
             for (names[0 .. step + 1], 0..) |*prior, value| {
-                const retained = std.mem.findScalar(usize, expected.items, value) != null;
+                const live = std.mem.findScalar(usize, expected.items, value) != null and !retired.isSet(value);
                 const cached = s.sturdyrefCacheLookup(prior);
-                try std.testing.expectEqual(retained, cached != null);
+                try std.testing.expectEqual(live, cached != null);
                 if (cached) |entry| try std.testing.expectEqual(value + 1, entry.far.import_position.int());
             }
         }

@@ -36,9 +36,9 @@ pub const Violation = error{
     IdentityWithoutImport,
     /// An import identity has lifted more retains than its row holds.
     LiftedRetainsExceedCount,
-    /// A sturdyref cache entry names an import other than the bootstrap
-    /// import with no live row, or a row not `named_by_sturdyref_cache`.
-    SturdyrefCacheNamesUnmarkedImport,
+    /// A sturdyref cache entry records a generation past the last one the
+    /// session issued.
+    SturdyrefGenerationNotIssued,
     /// A local promise projection names an export that is not its projection.
     ProjectionWithoutExport,
     /// The registry lists a different number of projections than the export
@@ -91,14 +91,11 @@ fn auditImports(self: *const Session) Violation!void {
     }
 }
 
-/// Retiring an import sweeps the sturdyref cache only for a row the cache
-/// marked, so every entry names the bootstrap import or a marked live row.
+/// Every cache entry records a generation already issued, so one issued later
+/// cannot match it.
 fn auditSturdyrefCache(self: *const Session) Violation!void {
     for (self.sturdyref_cache.items) |entry| {
-        const position = entry.far.import_position.int();
-        if (position == session.bootstrap_position) continue;
-        const row = self.imports.rows.get(position) orelse return error.SturdyrefCacheNamesUnmarkedImport;
-        if (!row.stored.named_by_sturdyref_cache) return error.SturdyrefCacheNamesUnmarkedImport;
+        if (entry.generation > self.sturdyref_generation) return error.SturdyrefGenerationNotIssued;
     }
 }
 
