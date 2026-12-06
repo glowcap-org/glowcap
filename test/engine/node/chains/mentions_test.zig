@@ -1,6 +1,7 @@
 //! A proxy fire whose resolution mentions a promise of the same home. A home
 //! that mentions a promise it already settled gets the ordinary admission of
-//! that mention, in each profile.
+//! that mention, in each profile, and a fire that mentions its own promise
+//! gets the same.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -14,6 +15,8 @@ const harness = @import("../harness.zig");
 const projection_support = @import("../../../support/projection.zig");
 const proxy_support = @import("proxy_support.zig");
 const homeKey = proxy_support.homeKey;
+const onlyProxy = proxy_support.onlyProxy;
+const join = proxy_support.join;
 const project = proxy_support.project;
 const fire = proxy_support.fire;
 
@@ -71,26 +74,33 @@ fn expectMentionAdmitted(node: *Node, home: engine.PeerHandle, wire_pos: u64, re
     }
 }
 
+/// Register a home in `profile` and two recipients, and open each one's
+/// session with its partner in `counterparts`.
+fn openPeers(node: *Node, profile: model.CaptpVersion, counterparts: *[3]engine.Peer) ![3]engine.PeerHandle {
+    const peers = [_]engine.PeerHandle{
+        try node.registerPeer(.{ .captp_version = profile }),
+        try node.registerPeer(.{}),
+        try node.registerPeer(.{}),
+    };
+    for (counterparts, peers, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(std.testing.allocator, node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xd6 + i))));
+    }
+    return peers;
+}
+
 /// A home settles its promise 4, then settles its promise 5 with a value that
 /// mentions 4, relayed to another recipient.
 fn expectLaterMention(profile: model.CaptpVersion) !void {
-    const allocator = std.testing.allocator;
-    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xd5)));
+    var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0xd5)));
     defer node.deinit();
-
-    const home = try node.registerPeer(.{ .captp_version = profile });
-    const first = try node.registerPeer(.{});
-    const second = try node.registerPeer(.{});
     var counterparts: [3]engine.Peer = undefined;
-    for (&counterparts, [_]engine.PeerHandle{ home, first, second }, 0..) |*counterpart, peer, i| {
-        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xd6 + i))));
-    }
+    const home, const first, const second = try openPeers(&node, profile, &counterparts);
     defer for (&counterparts) |*counterpart| counterpart.deinit();
 
     const settled = try project(&node, home, first, 4);
     const carrier = try project(&node, home, second, 5);
     const relayed = [_]Relayed{.of(node.promise_proxies.getPtr(homeKey(home, 5)).?.recipients.items[0])};
-    const value = try allocator.dupe(u8, "settled");
+    const value = try std.testing.allocator.dupe(u8, "settled");
     try std.testing.expect(try fire(&node, home, settled, .{ .bytes = "settled" }, .{ .fulfill = .{ .bytes = value } }));
     try std.testing.expect(try fireNaming(&node, home, carrier, 4));
     try expectMentionAdmitted(&node, home, 4, &relayed);
@@ -102,4 +112,39 @@ test "a later mention of a settled promise parks a new proxy in v1_0" {
 
 test "a later mention of a settled promise breaks its recipient in next, which listens once" {
     try expectLaterMention(.next);
+}
+
+/// A fire whose list names its own promise, with the recipient list full, so
+/// growing that list while the fire walks it would move it.
+fn expectSelfMention(profile: model.CaptpVersion) !void {
+    var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0xd1)));
+    defer node.deinit();
+    var counterparts: [3]engine.Peer = undefined;
+    const home, const first, const second = try openPeers(&node, profile, &counterparts);
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    const listener = try project(&node, home, first, 4);
+    try join(&node, home, second, 4);
+    var turn: usize = 0;
+    while (onlyProxy(&node).recipients.items.len != onlyProxy(&node).recipients.capacity) : (turn += 1)
+        try join(&node, home, if (turn % 2 == 0) first else second, 4);
+    const recipients = onlyProxy(&node).recipients.items;
+    try std.testing.expectEqual(@as(usize, 2), recipients.len);
+    const relayed = [_]Relayed{ .of(recipients[0]), .of(recipients[1]) };
+    // The fire takes the settled proxy out before staging, so the mention
+    // finds no proxy and is admitted as a later message's would be.
+    try std.testing.expect(try fireNaming(&node, home, listener, 4));
+    try std.testing.expect(!node.isProxyHomeListener(home, listener));
+    try expectMentionAdmitted(&node, home, 4, &relayed);
+    const chained: usize = if (profile == .v1_0) 1 else 0;
+    try std.testing.expectEqual(chained, try proxy_support.recipientChain(&node, first));
+    try std.testing.expectEqual(chained, try proxy_support.recipientChain(&node, second));
+}
+
+test "a fire whose value names its own promise parks a new proxy in v1_0, as a later mention does" {
+    try expectSelfMention(.v1_0);
+}
+
+test "a fire whose value names its own promise breaks each recipient in next, as a later mention does" {
+    try expectSelfMention(.next);
 }
