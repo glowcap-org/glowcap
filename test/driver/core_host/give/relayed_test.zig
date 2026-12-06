@@ -146,6 +146,16 @@ fn runRelayedPromiseProjection(codec_id: model.CodecId) !void {
 }
 
 test "core host: a relayed promise settled with a value that names itself reaches both recipients" {
+    try runRelayedSelfSettlement(.nested);
+}
+
+test "core host: a relayed promise settled with itself breaks both recipients with the cycle reason" {
+    try runRelayedSelfSettlement(.whole);
+}
+
+/// The home settles the relayed promise with a list that names it, or with
+/// the promise itself.
+fn runRelayedSelfSettlement(comptime shape: enum { nested, whole }) !void {
     const allocator = std.testing.allocator;
     const options = Host.Options.init(.unchecked, frame_cap);
     var relay = test_host.init(allocator, @as([32]u8, @splat(0x84)), options);
@@ -192,10 +202,10 @@ test "core host: a relayed promise settled with a value that names itself reache
     const listener_position = listen.listener.far.import_position;
     try home_pair.b.served.port.peer.session_state.registerImport(listener_position);
 
-    // The home settles its promise with a list that names that promise.
+    const named = [_]model.Argument{.{ .reference = .{ .near = model.NearRef.promise(source_export.int()) } }};
     const resolver_args = [_]model.Argument{
         .{ .symbol = "fulfill" },
-        .{ .list = &.{.{ .reference = .{ .near = model.NearRef.promise(source_export.int()) } }} },
+        if (shape == .nested) .{ .list = &named } else named[0],
     };
     try home_pair.b.served.port.peer.sendBorrowed(.{ .deliver = .{
         .target = .{ .far = model.FarRef.object(listener_position.int()) },
@@ -205,10 +215,21 @@ test "core host: a relayed promise settled with a value that names itself reache
     try home_pair.b.served.port.peer.stepToIdle();
     try std.testing.expect(try shuttle(home_pair));
     while (try drainActions(allocator, &.{ &relay, &home, &first, &second }, &dials)) {}
+    try std.testing.expect(!relay.node.isProxyHomeListener(home_pair.a.peer_handle, listener_position.int()));
 
+    if (shape == .whole) {
+        // A promise settled with itself never settles, so nothing listens
+        // again and each recipient breaks.
+        for (recipient_exports, recipient_pairs) |recipient_export, pair| {
+            const settled = projection_support.resolution(&pair.a.served.port.peer.session_state, recipient_export) orelse
+                return error.MissingRelayedSettlement;
+            try std.testing.expectEqualStrings(engine.resolution_chain.cycle_message, settled.@"break".message);
+        }
+        try std.testing.expectEqual(@as(usize, 0), relay.node.promise_proxies.count());
+        return;
+    }
     // Each recipient holds a fresh promise for the mention, whose one new
     // proxy listens to the home again.
-    try std.testing.expect(!relay.node.isProxyHomeListener(home_pair.a.peer_handle, listener_position.int()));
     for (recipient_exports, recipient_pairs) |recipient_export, pair| {
         const settled = projection_support.resolution(&pair.a.served.port.peer.session_state, recipient_export) orelse
             return error.MissingRelayedSettlement;

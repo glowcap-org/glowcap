@@ -6,6 +6,7 @@ const model = @import("model");
 const actions = @import("../actions.zig");
 const node_mod = @import("../../node.zig");
 const membership = @import("../peers/membership.zig");
+const resolution_chain = @import("../../resolution_chain.zig");
 const topology = @import("topology.zig");
 
 const Node = node_mod.Node;
@@ -84,6 +85,8 @@ pub fn settleRecipient(self: *Node, recipient: *topology.Recipient, resolution: 
 pub const RelayRecipient = struct {
     node: *Node,
     recipient: *topology.Recipient,
+    /// The fired promise: its home and its current wire position there.
+    fired: topology.HomeKey,
 
     pub fn peerHandle(self: *const RelayRecipient) PeerHandle {
         return self.recipient.peer;
@@ -91,19 +94,26 @@ pub const RelayRecipient = struct {
 
     /// Materialize `resolution` into the recipient allocator, then settle it
     /// directly or transfer it into the shared bounded Passable transaction.
-    /// False means the reserved terminal break was already delivered, or the
-    /// projection is gone and the fire was moot.
+    /// A resolution that is the fired promise itself would never settle, so
+    /// the recipient breaks with the engine's cycle reason. False means the
+    /// recipient was broken, or the projection is gone and the fire was moot.
     pub fn adopt(self: *RelayRecipient, resolution: model.Resolution) bool {
         const recipient_peer = self.node.peer(self.recipient.peer) orelse {
             breakRecipient(self.node, self.recipient);
             return false;
         };
+        const cycle = namesFiredPromise(self.node, self.fired, resolution);
+        const adopted: model.Resolution = if (cycle) .{ .@"break" = .{ .message = resolution_chain.cycle_message } } else resolution;
         // best-effort: each refusal below breaks the recipient with its
         // escrow and drops the local cause, as `settleRecipient` does.
-        const owned = model.materializeResolutionForStore(recipient_peer.allocator, resolution) catch {
+        const owned = model.materializeResolutionForStore(recipient_peer.allocator, adopted) catch {
             breakRecipient(self.node, self.recipient);
             return false;
         };
+        if (cycle) {
+            settleRecipient(self.node, self.recipient, owned);
+            return false;
+        }
         const begun = recipient_peer.session_state.beginAnswerSettlement(self.recipient.target) catch |err| {
             model.freeResolution(recipient_peer.allocator, owned);
             switch (err) {
@@ -153,6 +163,18 @@ pub const RelayRecipient = struct {
     }
 };
 
+/// Whether `resolution` fulfills to the fired promise itself, by identity:
+/// a promise route to the same home at the same wire position.
+fn namesFiredPromise(self: *Node, fired: topology.HomeKey, resolution: model.Resolution) bool {
+    if (resolution != .fulfill or resolution.fulfill != .reference) return false;
+    const reference = resolution.fulfill.reference;
+    if (reference != .routed or reference.routed.kind != .promise) return false;
+    const route = Internal.foreignRoute(self, reference.routed.id) orelse return false;
+    if (route.peer_handle != fired.home or route.far.kind != .promise) return false;
+    const home = self.peer(fired.home) orelse return false;
+    return home.session_state.promiseWirePosition(route.far.import_position).int() == fired.wire_pos;
+}
+
 /// Consume one proxy-listener fire after the Host has lifted its value.
 pub fn projectListenerFire(
     self: *Node,
@@ -169,8 +191,9 @@ pub fn projectListenerFire(
     // stages, so a resolution that mentions its promise parks a new proxy
     // instead of growing this list.
     var proxy = topology.takeSettled(self, home_key) orelse return false;
+    const fired: topology.HomeKey = .{ .home = home_key.home, .wire_pos = proxy.current_wire_pos };
     for (proxy.recipients.items) |*recipient| {
-        var relay: RelayRecipient = .{ .node = self, .recipient = recipient };
+        var relay: RelayRecipient = .{ .node = self, .recipient = recipient, .fired = fired };
         project(context, &relay);
         if (recipient.failure_reason != null) breakRecipient(self, recipient);
     }

@@ -111,6 +111,7 @@ Releases before 0.1.7 are in the
 ### Fixed
 
 - A partner whose promise a Host relayed to other sessions could crash that Host by resolving the promise with a value that mentions it.
+- A promise resolved to itself through a relaying Host now breaks for the sessions it was relayed to, where before they never heard.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - A link preview whose request the Rooms server never answers now fails and offers **Retry** instead of loading for good.

@@ -1,7 +1,7 @@
 //! A proxy fire whose resolution mentions a promise of the same home. A home
 //! that mentions a promise it already settled gets the ordinary admission of
 //! that mention, in each profile, and a fire that mentions its own promise
-//! gets the same.
+//! gets the same. A fire whose whole value is its own promise is a cycle.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -45,33 +45,39 @@ fn fireNaming(node: *Node, home: engine.PeerHandle, listener: u64, wire_pos: u64
 /// that promise's one settling listen, so admission refuses and each breaks.
 fn expectMentionAdmitted(node: *Node, home: engine.PeerHandle, wire_pos: u64, relayed: []const Relayed) !void {
     const home_peer = node.peer(home).?;
-    const profile = home_peer.session_state.captp_version;
+    if (home_peer.session_state.captp_version == .next)
+        return expectBroken(node, home, relayed, escrowed_reason);
     for (relayed) |each| {
         const recipient = node.peer(each.peer).?;
         try std.testing.expect(recipient.sessionIsOpen());
         const resolution = projection_support.resolution(&recipient.session_state, each.answer).?;
-        switch (profile) {
-            .v1_0 => {
-                try std.testing.expectEqual(@as(usize, 1), resolution.fulfill.list.len);
-                try std.testing.expect(resolution.fulfill.list[0] == .reference);
-            },
-            .next => try std.testing.expectEqualStrings("relayed promise could not be settled", resolution.@"break".message),
-        }
+        try std.testing.expectEqual(@as(usize, 1), resolution.fulfill.list.len);
+        try std.testing.expect(resolution.fulfill.list[0] == .reference);
     }
     try std.testing.expect(home_peer.sessionIsOpen());
-    switch (profile) {
-        .v1_0 => {
-            try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
-            const proxy = node.promise_proxies.getPtr(homeKey(home, wire_pos)).?;
-            try std.testing.expectEqual(relayed.len, proxy.recipients.items.len);
-            _ = try proxy_support.settlingListen(home_peer, wire_pos);
-        },
-        .next => {
-            try std.testing.expectEqual(@as(usize, 0), node.promise_proxies.count());
-            try std.testing.expectEqual(engine.StepOutcome.idle, try home_peer.step());
-            try std.testing.expect(home_peer.takeOutbound() == null);
-        },
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+    const proxy = node.promise_proxies.getPtr(homeKey(home, wire_pos)).?;
+    try std.testing.expectEqual(relayed.len, proxy.recipients.items.len);
+    _ = try proxy_support.settlingListen(home_peer, wire_pos);
+}
+
+/// The break each recipient escrowed at admission.
+const escrowed_reason = "relayed promise could not be settled";
+
+/// Each relayed answer is broken with `reason`, no proxy is left, and the
+/// home, still open, has no listen to send.
+fn expectBroken(node: *Node, home: engine.PeerHandle, relayed: []const Relayed, reason: []const u8) !void {
+    for (relayed) |each| {
+        const recipient = node.peer(each.peer).?;
+        try std.testing.expect(recipient.sessionIsOpen());
+        const resolution = projection_support.resolution(&recipient.session_state, each.answer).?;
+        try std.testing.expectEqualStrings(reason, resolution.@"break".message);
     }
+    const home_peer = node.peer(home).?;
+    try std.testing.expect(home_peer.sessionIsOpen());
+    try std.testing.expectEqual(@as(usize, 0), node.promise_proxies.count());
+    try std.testing.expectEqual(engine.StepOutcome.idle, try home_peer.step());
+    try std.testing.expect(home_peer.takeOutbound() == null);
 }
 
 /// Register a home in `profile` and two recipients, and open each one's
@@ -147,4 +153,67 @@ test "a fire whose value names its own promise parks a new proxy in v1_0, as a l
 
 test "a fire whose value names its own promise breaks each recipient in next, as a later mention does" {
     try expectSelfMention(.next);
+}
+
+/// Project the home's promise 4 to two recipients and return the home
+/// listener and each recipient's relayed answer.
+fn projectToTwo(node: *Node, home: engine.PeerHandle, first: engine.PeerHandle, second: engine.PeerHandle) !struct { u64, [2]Relayed } {
+    const listener = try project(node, home, first, 4);
+    try join(node, home, second, 4);
+    const recipients = onlyProxy(node).recipients.items;
+    return .{ listener, .{ .of(recipients[0]), .of(recipients[1]) } };
+}
+
+/// The home's promise 4 as the whole value, on the wire and in Node identity.
+const Itself = struct {
+    wire: model.Argument = .{ .reference = .{ .near = model.NearRef.promise(4) } },
+    resolution: model.Resolution,
+
+    fn of(node: *Node, home: engine.PeerHandle) !Itself {
+        return .{ .resolution = .{ .fulfill = .{ .reference = try node.enrollForeign(home, model.FarRef.promise(4)) } } };
+    }
+};
+
+/// A fire whose value is its own promise, which would never settle, breaks
+/// each recipient with the engine's cycle reason.
+fn expectSelfResolution(profile: model.CaptpVersion) !void {
+    var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0xda)));
+    defer node.deinit();
+    var counterparts: [3]engine.Peer = undefined;
+    const home, const first, const second = try openPeers(&node, profile, &counterparts);
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    const listener, const relayed = try projectToTwo(&node, home, first, second);
+    const itself: Itself = try .of(&node, home);
+    try std.testing.expect(try fire(&node, home, listener, itself.wire, itself.resolution));
+    try expectBroken(&node, home, &relayed, engine.resolution_chain.cycle_message);
+    try std.testing.expectEqual(@as(usize, 0), try proxy_support.recipientChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 0), try proxy_support.recipientChain(&node, second));
+}
+
+test "a fire whose value is its own promise breaks each recipient with the cycle reason in v1_0" {
+    try expectSelfResolution(.v1_0);
+}
+
+test "a fire whose value is its own promise breaks each recipient with the cycle reason in next" {
+    try expectSelfResolution(.next);
+}
+
+test "a self-resolving fire refused memory for the cycle reason breaks each recipient with its escrow" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var node = Node.init(failing.allocator(), @as([crypto.seed_bytes]u8, @splat(0xdb)));
+    defer node.deinit();
+    defer failing.fail_index = std.math.maxInt(usize);
+    var counterparts: [3]engine.Peer = undefined;
+    const home, const first, const second = try openPeers(&node, .v1_0, &counterparts);
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    const listener, const relayed = try projectToTwo(&node, home, first, second);
+    const itself: Itself = try .of(&node, home);
+    try proxy_support.deliverFire(&node, home, listener, itself.wire);
+    failing.fail_index = failing.alloc_index;
+    try std.testing.expect(node.consumeProjectedProxyListenerFire(home, listener, itself.resolution));
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expect(failing.has_induced_failure);
+    try expectBroken(&node, home, &relayed, escrowed_reason);
 }

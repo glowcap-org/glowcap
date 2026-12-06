@@ -99,6 +99,13 @@ pub fn fire(
     resolution: model.Resolution,
 ) !bool {
     errdefer model.freeResolution(std.testing.allocator, resolution);
+    try deliverFire(node, home, listener, wire);
+    return node.consumeProjectedProxyListenerFire(home, listener, resolution);
+}
+
+/// Deliver the home's fire of `listener` to its session as the wire carries
+/// `wire`, leaving the Node to consume it.
+pub fn deliverFire(node: *Node, home: engine.PeerHandle, listener: u64, wire: model.Argument) !void {
     const home_peer = node.peer(home).?;
     const args = [_]model.Argument{ .{ .symbol = "fulfill" }, wire };
     var frame = try codec.syrup.encodeMessageForProfile(std.testing.allocator, home_peer.session_state.captp_version, .{ .deliver = .{
@@ -109,5 +116,4 @@ pub fn fire(
     try home_peer.recvBorrowed(frame.view());
     var event = home_peer.pollEvent() orelse return error.TestExpectedFireEvent;
     event.deinit();
-    return node.consumeProjectedProxyListenerFire(home, listener, resolution);
 }
