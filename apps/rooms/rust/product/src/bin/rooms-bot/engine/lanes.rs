@@ -97,9 +97,37 @@ impl Lanes {
 	pub fn resolved(&mut self, conversation: &ConversationId) {
 		if let Some(lane) = self.0.get_mut(conversation) {
 			lane.waiting.pop_front();
-			if !lane.busy && lane.turns.is_empty() && lane.waiting.is_empty() {
-				self.0.remove(conversation);
-			}
+			self.forget_idle(conversation);
+		}
+	}
+
+	/// The lane's oldest turn that has not started.
+	pub fn first_unstarted(&self, conversation: &ConversationId) -> Option<TurnId> {
+		self.0.get(conversation)?.turns.front().copied()
+	}
+
+	/// Turn `id`, the lane's oldest that has not started, left the ledger
+	/// without starting: its line moved into the working turn. Refused,
+	/// changing nothing, when `id` is not that turn.
+	pub fn left_unstarted(&mut self, conversation: &ConversationId, id: TurnId) -> bool {
+		if self.first_unstarted(conversation) != Some(id) {
+			return false;
+		}
+		if let Some(lane) = self.0.get_mut(conversation) {
+			lane.turns.pop_front();
+			self.forget_idle(conversation);
+		}
+		true
+	}
+
+	/// Drop the lane of `conversation` once it holds nothing.
+	fn forget_idle(&mut self, conversation: &ConversationId) {
+		if self
+			.0
+			.get(conversation)
+			.is_some_and(|lane| !lane.busy && lane.turns.is_empty() && lane.waiting.is_empty())
+		{
+			self.0.remove(conversation);
 		}
 	}
 

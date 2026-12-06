@@ -453,3 +453,25 @@ fn a_ledger_written_before_agent_lines_loads_and_saves_unchanged() {
 
 /// A ledger as the bot wrote it before turns had agent lines.
 const OLD_LEDGER: &str = r#"{"cursor":"","cursor_seq":0,"next_turn":1,"notices":0,"turns":[{"id":0,"phase":"sending","conversation":"c1","covered":{"events":["e1"],"last":1},"content":"answer","parts":[{"operation":"a","text":"one"},{"operation":"b","text":"two"}],"sent":1,"attempt":"unsent"}],"replaced":[{"operation":"a","base":1,"conversation":"c1","text":"text"}],"left":[],"replaced_actions":[],"unlisted":null}"#;
+
+/// A turn opens its agent line before its first run is recorded, so its row
+/// still reads as never run. Its line has been shown as the agent's, so it
+/// stays in its own turn.
+#[test]
+fn a_line_whose_turn_opened_its_agent_line_does_not_move() {
+	let (_dir, store, mut ledger) = fresh("bot-agent-unmoved");
+	let working = ledger.begin(&store, asked(&[1])).unwrap();
+	ledger.start_run(&store, working, 0).unwrap();
+	let opened = ledger.begin(&store, asked(&[2])).unwrap();
+	ledger
+		.begin_agent_line(&store, opened, "agent".into(), links(), Spot::default())
+		.unwrap();
+	assert!(!ledger.can_steer_from(opened, working, &event(2)));
+	let moved = ledger.steer_from(&store, opened, working, &event(2));
+	assert!(
+		matches!(&moved, Err(Error::State { reason, .. }) if reason == "a line moved out of a turn that has started"),
+		"{moved:?}"
+	);
+	assert!(ledger.phase(opened).is_some());
+	assert!(ledger.agent_line(opened).is_some());
+}
