@@ -381,7 +381,12 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
         .retire_exporter => |peer_handle| {
             if (!self.node.claimExporterRetirement(peer_handle)) return .done;
             const session = self.sessions.get(peer_handle) orelse return .done;
-            try retireRedeemOnlyExporter(self, session);
+            // The retirement commits before its ingress cancel, and a cancel
+            // refusal is never pressure. The session keeps the cause, and its
+            // release cancels the ingress again.
+            retireRedeemOnlyExporter(self, session) catch |err| switch (err) {
+                error.VatReleased, error.ReenteredAdmission, error.UnknownIngress, error.IngressBusy => session.served.port.peer.recordFailure(err),
+            };
         },
         .need_gift_id => |n| if (self.node.hasPendingGift(n.ticket))
             try pump_schedule.queueHostAction(self, .{ .need_gift_id = .{ .ticket = n.ticket } }),
