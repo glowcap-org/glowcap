@@ -27,6 +27,7 @@ pub mod session;
 pub mod text;
 pub mod web_build;
 pub mod web_channel;
+pub mod web_front;
 pub mod web_relay;
 pub mod word;
 

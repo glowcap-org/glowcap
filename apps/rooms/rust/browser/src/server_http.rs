@@ -7,8 +7,6 @@ use web_sys::{
 	AbortSignal, RequestCache, RequestCredentials, RequestInit, RequestMode, RequestRedirect, Response, Url,
 };
 
-const LOCATOR_TIMEOUT_MS: u32 = 5_000;
-
 #[wasm_bindgen]
 extern "C" {
 	#[wasm_bindgen(catch, js_name = fetch)]
@@ -39,7 +37,7 @@ enum LocatorReply {
 #[wasm_bindgen(js_name = locateRoomsServer)]
 pub async fn locate(base: &str) -> Result<String, JsValue> {
 	let address = Url::new_with_base("locator", base)?;
-	let signal = AbortSignal::timeout_with_u32(LOCATOR_TIMEOUT_MS);
+	let signal = AbortSignal::timeout_with_u32(rooms_application::web_front::ANSWER_TIMEOUT_MS);
 	let reply = match locator_reply(&address.href(), &signal).await {
 		Ok(reply) => reply,
 		Err(_failure) if signal.aborted() => LocatorReply::TimedOut,

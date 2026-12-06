@@ -17,7 +17,7 @@ use tokio_rustls::TlsConnector;
 
 const HTML_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 4 * 1024 * 1024;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const FETCH_TIMEOUT: Duration = Duration::from_millis(rooms_application::open_graph::FETCH_TIMEOUT_MS);
 const OEMBED_TIMEOUT: Duration = Duration::from_secs(4);
 
 #[derive(Clone)]
@@ -129,7 +129,7 @@ fn load_metadata(
 	let capacity = preview.capacity.clone();
 	async move {
 		let _slot = capacity.try_acquire_owned().map_err(|_| FailureCode::LinkPreviewBusy)?;
-		tokio::time::timeout(REQUEST_TIMEOUT, load_metadata_effect(&tls, &url))
+		tokio::time::timeout(FETCH_TIMEOUT, load_metadata_effect(&tls, &url))
 			.await
 			.map_err(|_| FailureCode::LinkPreviewTimedOut)?
 	}
@@ -163,7 +163,7 @@ fn load_image(
 	let capacity = preview.capacity.clone();
 	async move {
 		let _slot = capacity.try_acquire_owned().map_err(|_| FailureCode::LinkPreviewBusy)?;
-		let fetched = tokio::time::timeout(REQUEST_TIMEOUT, fetch::get(&tls, &url, IMAGE_LIMIT, Kind::Image))
+		let fetched = tokio::time::timeout(FETCH_TIMEOUT, fetch::get(&tls, &url, IMAGE_LIMIT, Kind::Image))
 			.await
 			.map_err(|_| FailureCode::LinkPreviewTimedOut)?
 			.map_err(failure_code)?;
