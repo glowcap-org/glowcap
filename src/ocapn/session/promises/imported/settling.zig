@@ -50,19 +50,78 @@ pub fn claimSettlingListener(
         answer_entry.settling_target = import_position;
         answer_entry.settling_index = 0;
         answer_entry.has_settling_target = true;
-    } else {
-        self.exports.setPurpose(listener_export, .{ .node_settling = .{
-            .settling_source = .{
-                .position = import_position,
-                .row_id = entry.row_id,
-            },
-        } });
     }
     entry.settling_listener_claimed = true;
     entry.settling_listener_export = listener_export;
     entry.settling_answer = answer;
     entry.settling_node_claimed = answer == null;
+    followConsumers(self, entry, import_position);
     return true;
+}
+
+/// Write a claimed listener's purpose from its entry's consumers. Every
+/// change to the consumers that leaves the listener claimed ends here.
+/// An application answer takes the callback, and a Node beside it hears the
+/// same callback through the Host's interception of that answer. A Node alone
+/// takes `.node_settling`. With no consumer the listener is a pending retired
+/// resolver that consumes one callback in flight. It leaves at once when the
+/// partner holds no mention, which can take the entry too, so a caller reads
+/// nothing of the entry afterwards.
+fn followConsumers(self: *Session, entry: *ImportedPromise, position: model.ImportPosition) void {
+    std.debug.assert(entry.settling_listener_claimed);
+    const listener = entry.settling_listener_export;
+    const source: session.PromiseIncarnation = .{ .position = position, .row_id = entry.row_id };
+    const purpose: session.ResolverPurpose = if (entry.settling_answer) |answer|
+        .{ .application_answer = answer }
+    else if (entry.settling_node_claimed)
+        .{ .node_settling = .{ .settling_source = source } }
+    else
+        .{ .retired = .{ .settling_source = source, .state = .pending } };
+    if (self.exports.purpose(listener) == null) {
+        // A Node claim names the fresh bare listener the Node allocated.
+        std.debug.assert(purpose == .node_settling);
+        self.exports.setPurpose(listener, purpose);
+    } else self.replaceResolverPurpose(listener, purpose);
+    if (purpose == .retired) self.releaseRetiredResolverIfUnmentioned(listener);
+}
+
+/// Whether `import_position`'s listener is claimed with no consumer: the
+/// partner still holds it armed, and a new consumer adopts it.
+pub fn settlingListenerUnconsumed(self: *Session, import_position: model.ImportPosition) bool {
+    const entry = findImportedPromise(self, import_position) orelse return false;
+    return entry.settling_listener_claimed and
+        entry.settling_answer == null and
+        !entry.settling_node_claimed;
+}
+
+/// Give `import_position`'s unconsumed listener to one new consumer, the
+/// Node when `answer` is null, and return it. The partner already holds that
+/// listener, so nothing reaches the wire. `answer` is a fresh listen record
+/// no export serves yet.
+pub fn adoptSettlingListener(
+    self: *Session,
+    import_position: model.ImportPosition,
+    answer: ?model.AnswerPosition,
+) model.ExportPosition {
+    std.debug.assert(settlingListenerUnconsumed(self, import_position));
+    const entry = findImportedPromise(self, import_position) orelse unreachable;
+    std.debug.assert(entry.settling_followers.items.len == 0);
+    if (answer) |application_answer| setAnswerSettlingLink(self, application_answer, import_position, 0);
+    entry.settling_answer = answer;
+    entry.settling_node_claimed = answer == null;
+    const listener = entry.settling_listener_export;
+    followConsumers(self, entry, import_position);
+    return listener;
+}
+
+/// The released answer whose row has just left was `source`'s last consumer
+/// (`unlinkSettlingAnswer`), so its listener follows an entry with none.
+pub fn followSettlingConsumers(self: *Session, source: session.PromiseIncarnation) void {
+    // `unlinkSettlingAnswer` returned this incarnation in the same release,
+    // and nothing between them touches the entry.
+    const entry = findImportedPromise(self, source.position) orelse unreachable;
+    std.debug.assert(entry.row_id == source.row_id);
+    followConsumers(self, entry, source.position);
 }
 
 pub fn abandonSettlingListener(self: *Session, import_position: model.ImportPosition) void {
@@ -117,7 +176,7 @@ pub fn discardUnconsumedSettlingListener(self: *Session, source: session.Promise
     const resolver = entry.settling_listener_export;
     // Presence and purpose are certain because `claimSettlingListener` set
     // `settling_listener_export` beside the purpose it wrote, and
-    // `retireNodeSettlingResolver` transitioned that purpose to `.retired`.
+    // `followConsumers` writes `.retired` for a claimed entry with no consumer.
     const purpose = self.exports.purpose(resolver) orelse unreachable;
     switch (purpose) {
         .retired => {},
@@ -129,22 +188,22 @@ pub fn discardUnconsumedSettlingListener(self: *Session, source: session.Promise
     self.releaseRetiredResolverIfUnmentioned(resolver);
 }
 
+/// Drop the Node consumer of `source`'s listener `resolver_export`. False
+/// when that listener is not `source`'s Node-claimed one.
 pub fn detachSettlingNodeConsumer(
     self: *Session,
     source: session.PromiseIncarnation,
     resolver_export: model.ExportPosition,
-) void {
-    const entry = findImportedPromise(self, source.position) orelse return;
+) bool {
+    const entry = findImportedPromise(self, source.position) orelse return false;
     if (entry.row_id != source.row_id or
         !entry.settling_listener_claimed or
         entry.settling_listener_export != resolver_export or
         !entry.settling_node_claimed)
-        return;
-    if (entry.settling_answer != null) {
-        entry.settling_node_claimed = false;
-        return;
-    }
-    self.retireNodeSettlingResolver(resolver_export);
+        return false;
+    entry.settling_node_claimed = false;
+    followConsumers(self, entry, source.position);
+    return true;
 }
 
 /// Borrow the additional application answers sharing `primary`'s settling
@@ -255,26 +314,14 @@ pub fn unlinkSettlingAnswer(
     if (promise.settling_followers.pop()) |promoted| {
         promise.settling_answer = promoted.position;
         setAnswerSettlingLink(self, promoted.position, target, 0);
-        self.replaceResolverPurpose(
-            promise.settling_listener_export,
-            .{ .application_answer = promoted.position },
-        );
-    } else {
-        promise.settling_answer = null;
-        if (promise.settling_node_claimed) {
-            const listener = promise.settling_listener_export;
-            self.replaceResolverPurpose(listener, .{
-                .node_settling = .{ .settling_source = .{
-                    .position = target,
-                    .row_id = promise.row_id,
-                } },
-            });
-        }
-    }
+    } else promise.settling_answer = null;
     clearAnswerSettlingLink(self, answer);
+    // With no consumer left, the listener keeps serving `answer` until its
+    // row leaves, and `retireApplicationResolver` then follows the consumers.
     if (promise.settling_answer == null and !promise.settling_node_claimed) {
         return .{ .position = target, .row_id = promise.row_id };
     }
+    followConsumers(self, promise, target);
     return null;
 }
 
@@ -329,41 +376,11 @@ pub fn commitSettlingMove(
         target_entry.settling_node_claimed = source_entry.settling_node_claimed;
         source_entry.settling_followers = .empty;
         relinkSettlingAnswers(self, target_entry, plan.target);
-        if (self.exports.purpose(target_entry.settling_listener_export)) |purpose| {
-            switch (purpose) {
-                .node_settling => self.replaceResolverPurpose(
-                    target_entry.settling_listener_export,
-                    .{ .node_settling = .{
-                        .settling_source = .{
-                            .position = plan.target,
-                            .row_id = target_entry.row_id,
-                        },
-                    } },
-                ),
-                .retired => |retired| self.replaceResolverPurpose(
-                    target_entry.settling_listener_export,
-                    .{ .retired = .{
-                        .settling_source = .{
-                            .position = plan.target,
-                            .row_id = target_entry.row_id,
-                        },
-                        .state = retired.state,
-                    } },
-                ),
-                else => {},
-            }
-        }
     } else {
         std.debug.assert(target_entry.settling_listener_claimed);
         const source_listener = source_entry.settling_listener_export;
-        if (source_entry.settling_answer) |source_answer| {
+        if (source_entry.settling_answer != null) {
             self.replaceResolverPurpose(source_listener, .{ .retired = .{ .state = .complete } });
-            if (target_entry.settling_answer == null) {
-                self.replaceResolverPurpose(
-                    target_entry.settling_listener_export,
-                    .{ .application_answer = source_answer },
-                );
-            }
         } else if (self.exports.purpose(source_listener)) |purpose| {
             switch (purpose) {
                 .node_settling, .retired => self.replaceResolverPurpose(
@@ -391,6 +408,9 @@ pub fn commitSettlingMove(
     source_entry.settling_listener_export = .from(0);
     source_entry.settling_answer = null;
     source_entry.settling_node_claimed = false;
+    // The target now holds the source's consumers, a retired listener
+    // included, which a consumer the move brings serves again.
+    followConsumers(self, target_entry, plan.target);
 }
 
 fn appendAnswersExceptPrimary(

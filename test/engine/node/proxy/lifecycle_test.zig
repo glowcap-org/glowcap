@@ -169,3 +169,40 @@ test "node teardown breaks entropy-delayed proxy work retained by a borrowed pee
     try std.testing.expect(resolution.* == .@"break");
     try std.testing.expectEqualStrings("relayed promise could not be settled", resolution.@"break".message);
 }
+
+test "a 1.0 home's released proxy leaves its listener a pending retired resolver" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x79)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{});
+    const recipient = try node.registerPeer(.{});
+    var home_counterpart = try openKeyedSessionWithCounterpart(
+        allocator,
+        &node,
+        node.peer(home).?,
+        @as([crypto.seed_bytes]u8, @splat(0x7a)),
+    );
+    defer home_counterpart.deinit();
+
+    const wire_pos: u64 = 4;
+    try node.peer(home).?.session_state.registerImport(.from(wire_pos));
+    const route = try node.enrollForeign(home, model.FarRef.promise(wire_pos));
+    _ = (try node.proxyForeignPromiseFulfill(recipient, route.routed.id)).?;
+    try std.testing.expectEqual(engine.StepOutcome.progress, try node.peer(home).?.step());
+    var frame = node.peer(home).?.takeOutbound().?;
+    defer frame.deinit();
+    const body = try codec.syrup.decodeBody(frame.view());
+    const listener: glowcap.ocapn.model.ExportPosition = .from(body.listen.listener.far.import_position.int());
+    const state = &node.peer(home).?.session_state;
+    try std.testing.expect(state.resolverPurpose(listener).? == .node_settling);
+
+    // The 1.0 profile has no settling claim to detach from, so the release
+    // retires the listener itself.
+    node.peer(recipient).?.closeSession();
+
+    try std.testing.expectEqual(
+        glowcap.ocapn.session.RetiredResolverState.pending,
+        state.retiredResolverState(listener).?,
+    );
+}

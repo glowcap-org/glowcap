@@ -102,6 +102,9 @@ pub fn releaseOutbound(self: *Session, id: model.AnswerPosition) session.Error!v
     entry.count -= 1;
     if (entry.count != 0) return;
     const resolver_export = entry.resolverExport();
+    // A claimed promise's last consumer retires its listener through this
+    // answer's resolver export, so a settling answer still holds one here.
+    std.debug.assert(settling_source == null or resolver_export != null);
     const released = store.deinitAnswerCell(self, entry);
     std.debug.assert(released.resolution == 0 and released.queued_calls == 0);
     // Both profiles settle through resolver exports. Retiring that export

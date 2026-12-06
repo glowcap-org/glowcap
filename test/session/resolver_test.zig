@@ -422,7 +422,7 @@ test "Node listener teardown releases an already returned wire mention" {
     try std.testing.expectEqual(@as(u64, 1), s.exportRefcount(listener));
 
     const source = s.shorteningIncarnationForImport(.from(5)).?;
-    s.detachPromiseSettlingNodeConsumer(source, listener);
+    try std.testing.expect(s.detachPromiseSettlingNodeConsumer(source, listener));
     try std.testing.expect(s.exportSlot(listener) == null);
     try std.testing.expect(s.retiredResolverState(listener) == null);
     try std.testing.expect(!s.promiseSettlingListenerClaimed(source));
