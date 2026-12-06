@@ -120,7 +120,7 @@ const Fixture = struct {
     }
 };
 
-/// Steps 1 to 4: relay the settled promise to R and close R, relay the second
+/// Relay the settled promise to R and close R, relay the second
 /// promise to R2, then shorten the second onto the first. Returns R2, its
 /// projection, and the settled promise's listener.
 fn shortenOntoUnconsumedListener(

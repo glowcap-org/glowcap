@@ -60,7 +60,8 @@ pub fn claimSettlingListener(
 }
 
 /// Write a claimed listener's purpose from its entry's consumers. Every
-/// change to the consumers ends here, and nothing else decides the purpose.
+/// change to the consumers ends here. A body that ends the claim writes the
+/// listener's last purpose itself.
 /// An application answer takes the callback, and a Node beside it hears the
 /// same callback through the Host's interception of that answer. A Node alone
 /// takes `.node_settling`. With no consumer the listener is a pending retired
@@ -109,8 +110,9 @@ pub fn adoptSettlingListener(
     if (answer) |application_answer| setAnswerSettlingLink(self, application_answer, import_position, 0);
     entry.settling_answer = answer;
     entry.settling_node_claimed = answer == null;
+    const listener = entry.settling_listener_export;
     followConsumers(self, entry, import_position);
-    return entry.settling_listener_export;
+    return listener;
 }
 
 /// The released answer whose row has just left was `source`'s last consumer

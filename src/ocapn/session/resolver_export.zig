@@ -280,9 +280,9 @@ pub fn retireApplicationResolver(
 ) void {
     std.debug.assert(self.exports.purpose(resolver_export).? == .application_answer);
     if (settling_source) |source| {
-        // The answer was a claimed promise's last consumer. Only the
-        // listener's callback settles that listen record, and the callback
-        // concludes the claim, so the answer left pending.
+        // The answer was a claimed promise's last consumer. The listener
+        // stays armed as a pending retired resolver, and only its callback
+        // settles the listen record.
         std.debug.assert(state == .pending);
         return self.followPromiseSettlingConsumers(source);
     }

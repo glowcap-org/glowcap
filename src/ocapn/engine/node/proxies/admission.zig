@@ -218,8 +218,8 @@ fn releaseHomeListener(home: *engine.Peer, listener: model.ExportPosition, curre
     home.session_state.releaseUnsharedExport(listener);
 }
 
-/// Give back an adopted listener: it serves no consumer again, as before
-/// the adoption.
+/// Give back an adopted listener: it ends armed with no consumer, ready for
+/// the next relay or listen.
 fn releaseAdoptedListener(home: *engine.Peer, listener: model.ExportPosition, current_wire_pos: u64) void {
     // `adoptHome` claimed this incarnation's listener in the same prepare.
     const source = home.session_state.shorteningIncarnationForImport(.from(current_wire_pos)) orelse unreachable;
