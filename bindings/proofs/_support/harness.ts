@@ -6,14 +6,15 @@
 // process-group contract is black-boxed by `zig build timeout-runner-test`.
 // `runProof` owns those wrappers, races the whole scenario against its local
 // diagnostic deadline, and joins every wrapper before it reports. A body fails
-// by throwing `ProofFailure`; only `runProofOrFail` reports and exits, after
-// the join. A timer never calls `Deno.exit` while children are live.
+// by throwing `ProofFailure`. `runProofOrFail` reports that failure and exits
+// after the join, and the SIGINT and SIGTERM listeners join and then exit with
+// the signal's code. A timer never calls `Deno.exit` while children are live.
 //
 // A child that starts through `cargo` (`start`) suspends the deadline until
 // its first sign of life, because Cargo waits on a lock another compile holds,
 // as it does for the compile itself. The target runner's deadline bounds the
-// executable meanwhile, and the deadline runs again from the sign of life or
-// from the child's exit, whichever comes first.
+// executable meanwhile. The deadline runs again from the sign of life, or from
+// the end of the child's stdout if it prints none.
 //
 // Progress lines are held and printed when the proof fails or a SIGINT or
 // SIGTERM stops it, so a passing proof prints nothing.
@@ -89,9 +90,10 @@ export class ProofProcesses {
 	readonly #active = new Set<Deno.ChildProcess>();
 	readonly #statuses = new WeakMap<Deno.ChildProcess, Promise<Deno.CommandStatus>>();
 	#closed = false;
+	#join: Promise<void> | undefined;
 	#deadline: ReturnType<typeof setTimeout> | undefined;
 	#deadlineMs = 0;
-	#expire: ((timeout: ProofTimeout) => void) | undefined;
+	#fail: ((failure: ProofFailure) => void) | undefined;
 	#message: () => string = () => "";
 
 	constructor(killGraceMs = DEFAULT_KILL_GRACE_MS) {
@@ -130,7 +132,7 @@ export class ProofProcesses {
 	#arm(): void {
 		this.#suspend();
 		if (this.#closed) return;
-		this.#deadline = setTimeout(() => this.#expire?.(new ProofTimeout(this.#message())), this.#deadlineMs);
+		this.#deadline = setTimeout(() => this.#fail?.(new ProofTimeout(this.#message())), this.#deadlineMs);
 	}
 
 	#suspend(): void {
@@ -138,10 +140,11 @@ export class ProofProcesses {
 		this.#deadline = undefined;
 	}
 
-	/** Begin the deadline: after `ms` the proof fails through `expire` with `message`. */
-	begin(ms: number, expire: (timeout: ProofTimeout) => void, message: () => string): void {
+	/** Begin the deadline: after `ms` the proof fails through `fail` with `message`.
+	 * A failure of a child's output pump ends the proof through the same path. */
+	begin(ms: number, fail: (failure: ProofFailure) => void, message: () => string): void {
 		this.#deadlineMs = ms;
-		this.#expire = expire;
+		this.#fail = fail;
 		this.#message = message;
 		this.#arm();
 	}
@@ -149,14 +152,15 @@ export class ProofProcesses {
 	/**
 	 * Start a child and watch its stdout. A `cargo` child suspends the deadline
 	 * until its first line, or the first line that starts with `readyPrefix`, or
-	 * its exit. `ready()` resolves with the text after the prefix (or the line),
+	 * its stdout ends. `ready()` resolves with the text after the prefix (or the line),
 	 * and throws `ProofFailure` if the child exited before printing it. `lines`
-	 * settles when the child's stdout ends.
+	 * settles when the child's stdout ends and never rejects: a pump failure
+	 * fails the proof.
 	 */
 	start(command: string, options: ChildOptions, watch: WatchOptions): WatchedChild {
 		const suspends = command.split("/").pop() === "cargo";
-		if (suspends) this.#suspend();
 		const child = this.spawn(command, { ...options, stdout: "piped" });
+		if (suspends) this.#suspend();
 		let settle: (tail: string | null) => void = () => {};
 		const first = new Promise<string | null>((resolve) => settle = resolve);
 		let live = false;
@@ -171,7 +175,10 @@ export class ProofProcesses {
 			if (readyPrefix == null) signOfLife(line);
 			else if (line.startsWith(readyPrefix)) signOfLife(line.slice(readyPrefix.length).trim());
 			onLine?.(line);
-		}).finally(() => signOfLife(null));
+		}).then(() => signOfLife(null), (raised) => {
+			signOfLife(null);
+			this.#fail?.(new ProofFailure(`${who} output failed: ${failureMessage(raised)}`));
+		});
 		return {
 			child,
 			lines,
@@ -201,9 +208,9 @@ export class ProofProcesses {
 		return await status;
 	}
 
-	/** Stop and join every live child tree. Safe to call more than once. */
-	async close(): Promise<void> {
-		if (this.#closed) return;
+	/** Stop and join every live child tree. Every call waits for the same join. */
+	close(): Promise<void> {
+		if (this.#join != null) return this.#join;
 		this.#closed = true;
 		this.#suspend();
 		const active = [...this.#active];
@@ -212,7 +219,8 @@ export class ProofProcesses {
 				child.kill("SIGTERM");
 			} catch { /* already gone */ }
 		}
-		await Promise.all(active.map((child) => this.status(child)));
+		this.#join = Promise.all(active.map((child) => this.status(child))).then(() => {});
+		return this.#join;
 	}
 }
 
@@ -244,8 +252,11 @@ export async function runProof<T>(
 	try {
 		return await Promise.race([body(processes), timedOut]);
 	} finally {
-		for (const remove of listeners) remove();
-		await processes.close();
+		try {
+			await processes.close();
+		} finally {
+			for (const remove of listeners) remove();
+		}
 	}
 }
 
