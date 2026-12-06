@@ -227,9 +227,9 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
 /// The answer resolved to another of the session's open questions. One that
 /// is this promise's own projection back to the partner closes a loop nothing
 /// outside it settles, so the promise breaks. A pending promise linked to it
-/// absorbs this row's work, and this row settles to it. A settled one that
-/// still owes it as a projection is what this row settles to, as a lifted
-/// capability is. Otherwise the subscription moves, with every fallible step
+/// absorbs this row's work, and this row settles to it. A broken one that
+/// still owes it as a projection breaks this row with its own reason.
+/// Otherwise the subscription moves, with every fallible step
 /// before the row changes, so a refusal leaves it subscribed where it was.
 fn moveSubscription(
     self: *Host,
@@ -243,12 +243,16 @@ fn moveSubscription(
         if (linked == id)
             return capability_promise.breakPromise(self, id, engine.Broken.unnamed(engine.resolution_chain.cycle_message));
         const linked_row = self.capability_promises.getPtr(linked) orelse unreachable;
-        if (linked_row.state.isPending()) return fulfillWithPromise(self, id, linked);
-        const lifted = try capability_promise.retainShared(self, linked);
-        const row = self.capability_promises.getPtr(id) orelse unreachable;
-        row.state = .{ .settling = lifted };
-        self.commitCapabilityLift(lifted);
-        return capability_promise.fulfillLifted(self, id, lifted);
+        switch (linked_row.state) {
+            .pending, .settling, .settling_data => return fulfillWithPromise(self, id, linked),
+            .breaking, .broken => |*held| {
+                // The break may move the map, so the reason leaves the row first.
+                const failure = held.*;
+                return capability_promise.breakPromise(self, id, failure.broken());
+            },
+            // A fulfilled promise holds no projection, so no link names it.
+            .fulfilled, .fulfilled_data => unreachable,
+        }
     };
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     const answer = &row.origin.answer;

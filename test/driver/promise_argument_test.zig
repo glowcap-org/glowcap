@@ -540,6 +540,57 @@ test "an answer that resolves to its own lifted promise breaks as a cycle" {
     try f.expectServing();
 }
 
+test "an answer that resolves to a broken promise still owing its projection breaks with that promise's reason" {
+    var f: Fixture = undefined;
+    try f.init(.{ .thread_policy = .unchecked, .verify_partner = false });
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    try f.ask(7);
+    const first = Greeter.resolver;
+    try f.ask(8);
+    const second = Greeter.resolver;
+    try f.ask(9);
+    const filler = Greeter.resolver;
+    try f.passPromise(7);
+    var first_listened: capture.CapturedRef = .{};
+    try f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &first_listened, .func = capture.CapturedRef.record });
+    Reader.keep = true;
+    try f.passPromise(8);
+    const owner = Reader.kept orelse return error.NoPromise;
+    defer f.acceptor.releaseCapabilityTerminal(owner, null);
+    var owner_listened: capture.CapturedRef = .{};
+    try f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &owner_listened, .func = capture.CapturedRef.record });
+
+    try f.acceptor.resolverBreak(second, .{ .detail = "no greeting", .cause = BreakCause{} });
+    try f.pump();
+    try std.testing.expect(owner_listened.broken);
+    try std.testing.expectEqual(@as(u32, 1), f.liftedAnswers());
+
+    // The session's queue holds a frame larger than the next and its line
+    // sits one byte above the queue, so the first answer's settlement is
+    // admitted and the owner's break toward its new projection parks.
+    const filler_text: [512]u8 = @splat('x');
+    try f.acceptor.resolverFulfill(filler, .{ .string = &filler_text });
+    const served = &f.pair.b.served;
+    served.port.peer.outbound_budget = served.queuedOutboundBytes() + 1;
+    try f.acceptor.resolverFulfillValue(first, .{ .capability = owner }, arena.allocator());
+    try std.testing.expectEqual(@as(usize, 1), f.acceptor.parked_node_actions.count());
+
+    // The first promise reached the projection the owner still owes, and
+    // broke with the owner's own reason.
+    try std.testing.expect(first_listened.broken);
+    try std.testing.expectEqualStrings(owner_listened.brokenReason(), first_listened.brokenReason());
+    try std.testing.expectEqual(owner_listened.cause, first_listened.cause);
+    try std.testing.expectEqual(@as(u32, 0), f.liftedAnswers());
+
+    served.port.peer.outbound_budget = std.math.maxInt(usize);
+    try f.pump();
+    try std.testing.expectEqual(@as(usize, 0), f.acceptor.parked_node_actions.count());
+    try f.expectServing();
+}
+
 test "a call refused after lifting an answer leaves no lifted answer behind" {
     var f: Fixture = undefined;
     try f.init(.{ .thread_policy = .unchecked, .verify_partner = false, .limits = .{ .max_lifted_answers = 1 } });
