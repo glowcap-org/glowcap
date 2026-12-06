@@ -172,9 +172,9 @@ pub const DeferredRelease = struct {
 /// This adds no tail. The Host's own runs (an enliven's and an owned call's)
 /// release through the nested forms: each GC message goes into the home
 /// session's outbound queue with that session's flush wake, and no pump runs,
-/// so a cancel allocates nothing and drives no Vat turn. Anything else a run
-/// marks, such as a retired promise's messages, waits for the embedder's next
-/// verb tail or action drain (`nextAction`, `drainActions`).
+/// so a run allocates nothing beyond that message and drives no Vat turn.
+/// Anything else a run marks, such as a retired promise's messages, waits for
+/// the embedder's next verb tail or action drain (`nextAction`, `drainActions`).
 pub fn releaseAtTopLevel(self: *Host, node: *DeferredRelease) void {
     assertOwner(self);
     if (!withinCallback(self)) return node.run(node);
