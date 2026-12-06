@@ -4,6 +4,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const test_host = @import("../../../support/core_host.zig");
+const pressure = @import("../../../support/pressure.zig");
 
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
@@ -137,10 +138,9 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
             held.deinit();
             call = null;
         } else {
-            const budget = port.peer.outbound_budget;
-            port.peer.outbound_budget = 0;
+            const held = try pressure.hold(port.peer);
             try std.testing.expectError(error.OutboundBackpressure, gifter.vowRelease(staged_vow));
-            port.peer.outbound_budget = budget;
+            held.release();
             try std.testing.expect(gifter.vows.contains(staged_vow));
             try std.testing.expect(port.peer.canObserveAnswer(wire_vow.far));
             try gifter.vowRelease(staged_vow);

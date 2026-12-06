@@ -10,6 +10,7 @@ const glowcap = @import("glowcap");
 const engine = glowcap.ocapn.engine;
 const crypto = glowcap.foundation.crypto;
 const Node = engine.Node;
+const pressure = @import("../../support/pressure.zig");
 const openKeyedSessionWithCounterpart = @import("harness.zig").openKeyedSessionWithCounterpart;
 
 /// A Node with one open session and its counterpart.
@@ -62,8 +63,7 @@ test "the latch takes one seat, and the relief gives it back with the session's 
     const node = &scene.node;
     const p = scene.peer();
     const seats = node.actions.relief_reservations;
-    p.outbound_budget = p.queuedOutboundBytes() + 64;
-    const reservation = try p.reservePendingCharged(64, false);
+    const held = try pressure.hold(p);
     try std.testing.expect(p.outboundSaturated());
 
     try p.latchOutboundRelief();
@@ -73,7 +73,7 @@ test "the latch takes one seat, and the relief gives it back with the session's 
     try std.testing.expectEqual(seats + 1, node.actions.relief_reservations);
 
     const queued = node.actions.queue.liveLen();
-    p.cancelPendingReservation(reservation);
+    held.release();
     try std.testing.expect(!p.relief_latched);
     try std.testing.expectEqual(seats, node.actions.relief_reservations);
     try std.testing.expectEqual(queued + 1, node.actions.queue.liveLen());

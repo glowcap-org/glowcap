@@ -102,7 +102,7 @@ test "a sealed session is resumable for a whole staged record and not for part o
 }
 
 /// An open pair whose acceptor holds one whole fetch frame in its tail and
-/// has queued outbound past a one-byte waterline.
+/// has queued outbound at its waterline.
 const PressuredPair = struct {
     client: Host,
     server: Host,
@@ -116,10 +116,10 @@ const PressuredPair = struct {
         errdefer self.server.deinit();
         errdefer self.dials.deinit(allocator);
         self.pair = try harness.openPair(allocator, &self.client, &self.server, "127.0.0.1:7172", &self.dials);
-        // The acceptor's own fetch leaves a frame queued, and a waterline of
-        // one byte puts it at the line.
+        // The acceptor's own fetch leaves a frame queued, and a waterline at
+        // its bytes puts it at the line.
         _ = try self.server.fetch(self.pair.b, "nothing");
-        self.pair.b.served.port.peer.outbound_budget = 1;
+        self.pair.b.served.port.peer.outbound_budget = self.pair.b.served.queuedOutboundBytes();
         try std.testing.expect(self.pair.b.outboundPressured());
         // The dialer's fetch is the whole frame the acceptor holds.
         _ = try self.client.fetch(self.pair.a, "nothing");
@@ -230,7 +230,7 @@ test "a pressured sealed session holds a staged record until the outbound drains
     try std.testing.expect(pair.b.inboundResumable());
 
     _ = try b.fetch(pair.b, "nothing");
-    pair.b.served.port.peer.outbound_budget = 1;
+    pair.b.served.port.peer.outbound_budget = pair.b.served.queuedOutboundBytes();
     try std.testing.expect(pair.b.outboundPressured());
     try std.testing.expect(pair.b.inboundResumable());
     try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
@@ -303,7 +303,7 @@ test "a pressured sealed session holding only part of a staged record resumes as
     try std.testing.expect(channel.hasStagedInbound());
     try std.testing.expect(!pair.b.inboundResumable());
     _ = try b.fetch(pair.b, "nothing");
-    pair.b.served.port.peer.outbound_budget = 1;
+    pair.b.served.port.peer.outbound_budget = pair.b.served.queuedOutboundBytes();
     try std.testing.expect(pair.b.outboundPressured());
 
     // Nothing resumable is held, so the entry check passes. Feeding the

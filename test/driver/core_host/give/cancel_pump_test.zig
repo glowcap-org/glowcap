@@ -6,6 +6,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 const h = @import("../harness.zig");
 const support = @import("../../../support/core_host.zig");
+const pressure = @import("../../../support/pressure.zig");
 const signedGive = @import("../../../engine/node/harness.zig").testGiveBytes;
 const Host = glowcap.driver.core.Host;
 const model = glowcap.ocapn.model;
@@ -51,13 +52,12 @@ test "core host: releasing a queued promise send survives its promise breaking i
             const send_vow = try host.queueSendValues(pair.a, promise, "poke", &.{.{ .capability = remote }}, arena.allocator());
             // The queued operation now owns the argument's last application retain.
             try host.releaseCapability(remote, 1);
-            const budget = watch.a.served.port.peer.outbound_budget;
-            watch.a.served.port.peer.outbound_budget = 0;
+            const held = try pressure.hold(watch.a.served.port.peer);
             try host.dialFailed(dial.ticket, dial.route_index, .peer_unreachable, "unavailable");
             const row = host.capability_promises.get(promise_id).?;
             try std.testing.expect(row.state == .pending);
             try std.testing.expectEqual(@as(usize, 1), row.operations.items.len - row.operation_head);
-            watch.a.served.port.peer.outbound_budget = budget;
+            held.release();
             while (try watch.a.takeOutbound()) |frame_value| {
                 var frame = frame_value;
                 frame.deinit();

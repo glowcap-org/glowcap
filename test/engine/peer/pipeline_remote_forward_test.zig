@@ -7,6 +7,7 @@ const model = glowcap.ocapn.model;
 const codec = glowcap.ocapn.codec;
 const session = glowcap.ocapn.session;
 const fixture = @import("../../support/peer_fixture.zig");
+const pressure = @import("../../support/pressure.zig");
 
 fn receive(peer: *engine.Peer, message: model.Message) !void {
     var frame = try codec.dispatch.encodeMessageForProfile(peer.session_state.codec, peer.allocator, peer.session_state.captp_version, message);
@@ -420,7 +421,7 @@ test "ready import releases respect pressure after already admitted work drains"
     const batch = (try releases.prepareForIntroduced(&peer.session_state, &.{.from(88)})).?;
     batch.take(&peer.session_state);
     batch.ready();
-    peer.outbound_budget = 1;
+    const held = try pressure.hold(&peer);
     // Completion of an admitted carrier must not wait behind a new producer.
     try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
     try std.testing.expectError(error.OutboundBackpressure, peer.step());
@@ -428,10 +429,10 @@ test "ready import releases respect pressure after already admitted work drains"
     try std.testing.expect(peer.session_state.import_release_outbox.?.head == batch);
     var pending = peer.takeOutbound().?;
     pending.deinit();
-    // An empty queue still refuses a release frame larger than its budget.
+    // The held reservation keeps the drained Peer at its waterline.
     try std.testing.expectError(error.OutboundBackpressure, peer.step());
     try std.testing.expect(peer.takeOutbound() == null);
-    peer.outbound_budget = std.math.maxInt(usize);
+    held.release();
     try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
     var released = peer.takeOutbound().?;
     released.deinit();

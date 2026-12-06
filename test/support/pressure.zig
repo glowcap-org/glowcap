@@ -1,10 +1,11 @@
-//! Outbound pressure fixtures: pending sends that fill a Peer's outbound
-//! budget, a settlement the partner is owed that waits behind them, and the
-//! transport's side of draining encoded frames.
+//! Outbound pressure fixtures: a held reservation that parks a Peer at its
+//! waterline, pending sends that fill its budget, a settlement the partner is
+//! owed that waits behind them, and the transport's side of draining encoded
+//! frames.
 //!
-//! Test support, not a production module. Consumers:
-//! `test/engine/relay_resolution_test.zig`,
-//! `test/engine/cross_peer/parked_marks_test.zig`, `test/net/connection_test.zig`.
+//! Test support, not a production module. A test that wants pressure holds a
+//! reservation or fills the budget, and sets no budget smaller than the
+//! carriers it then sends.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -12,6 +13,38 @@ const glowcap = @import("glowcap");
 const engine = glowcap.ocapn.engine;
 const model = glowcap.ocapn.model;
 const session = glowcap.ocapn.session;
+
+/// Bytes `hold` reserves, and the budget it sets, on a Peer whose own budget is
+/// larger. Every carrier a test sends while it holds is far smaller (the
+/// largest is a 512-byte filler argument, about 600 bytes encoded), so each
+/// fits the budget and is refused on the waterline alone.
+const hold_charge: usize = 1 << 20;
+
+/// Outbound pressure a test releases by hand.
+pub const Hold = struct {
+    peer: *engine.Peer,
+    reservation: engine.Peer.PendingReservation,
+    budget: usize,
+
+    /// Cancel the reservation and restore the budget `hold` found.
+    pub fn release(self: Hold) void {
+        self.peer.cancelPendingReservation(self.reservation);
+        self.peer.outbound_budget = self.budget;
+    }
+};
+
+/// Reserve one large charge through production admission and set the budget to
+/// that charge, so the Peer sits at its waterline however much is drained or
+/// encoded while it is held. A Host session's budget is its configured high
+/// water, so the charge never exceeds it and the budget stays what the Host set.
+/// Producers are refused until `release`.
+pub fn hold(peer: *engine.Peer) !Hold {
+    const budget = peer.outbound_budget;
+    const charge = @min(hold_charge, budget);
+    const reservation = try peer.reservePendingCharged(charge, false);
+    peer.outbound_budget = charge;
+    return .{ .peer = peer, .reservation = reservation, .budget = budget };
+}
 
 const filler_bytes: [512]u8 = @splat('f');
 
