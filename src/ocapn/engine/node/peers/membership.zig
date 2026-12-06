@@ -47,6 +47,8 @@ pub const Chains = struct {
     redeemed_routes: ?model.CapabilityRouteId = null,
     /// Foreign-import routes whose home is this session.
     foreign_routes: ?model.CapabilityRouteId = null,
+    /// Gift tickets whose recipient is this session.
+    gift_tickets: ?u64 = null,
     /// Pending withdrawals this session's exporter will answer.
     withdrawals: ?withdrawals.Key = null,
 };
@@ -143,7 +145,7 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     Internal.failInlinePassableBatchesForHome(self, peer_handle);
 
     // A claimed gift whose recipient died has no settlement destination.
-    gift_tickets.retireRecipient(self, peer_handle);
+    gift_tickets.retireRecipient(self, &removed.chains.gift_tickets, peer_handle);
 
     routes.removeForPeer(&self.redeemed, &removed.chains.redeemed_routes, peer_handle);
     routes.removeForPeer(&self.foreign_imports, &removed.chains.foreign_routes, peer_handle);

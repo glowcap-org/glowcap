@@ -234,6 +234,7 @@ fn publish(
         .failure_escrow = failure_escrow.*,
         .staging_reservation = reserved.staging_reservation,
         .gifts = reserved.gifts,
+        .first_ticket = reserved.first_ticket,
         .pipeline = reserved.pipeline,
         .promises = reserved.promises,
         .terminal_action_reservations = admission.terminal_reservations,

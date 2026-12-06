@@ -56,6 +56,9 @@ pub const Batch = struct {
     failure_escrow: ?[]u8 = null,
     staging_reservation: ?engine.Peer.InlinePassableStagingReservation,
     gifts: []passable.Gift,
+    /// The gift ticket of `gifts[0]`. Each later gift's ticket follows in
+    /// order, so the batch names every ticket it published.
+    first_ticket: u64,
     promises: []passable.PromiseProjection,
     ready: usize = 0,
     pipeline: ?*session_mod.AnswerPayload.PipelineTarget = null,
@@ -143,7 +146,7 @@ pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
         const batch_id = entry.key_ptr.*;
         var batch = entry.value_ptr.*;
         self.inline_passable_batches.rows.removeByPtr(entry.key_ptr);
-        gift_tickets.cancelBatch(self, batch_id);
+        gift_tickets.cancelBatch(self, batch_id, peer_handle, batch.first_ticket, batch.gifts.len);
         if (self.peer(peer_handle)) |recipient| {
             // tolerant: a closed session may already have discarded the row,
             // and a retiring recipient steps nothing more.
@@ -275,7 +278,7 @@ fn breakEscrowed(self: *Node, batch: *Batch) bool {
 
 fn takeForTerminal(self: *Node, batch_id: passable.BatchId) ?Batch {
     var batch = (self.inline_passable_batches.rows.fetchRemove(batch_id) orelse return null).value;
-    gift_tickets.cancelBatch(self, batch_id);
+    gift_tickets.cancelBatch(self, batch_id, batch.recipient_peer, batch.first_ticket, batch.gifts.len);
     spendTerminalReservations(self, &batch);
     return batch;
 }

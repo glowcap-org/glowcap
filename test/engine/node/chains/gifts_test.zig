@@ -1,0 +1,112 @@
+//! Gift tickets and inline batches chained per recipient session: a
+//! recipient's close retires only its own batches and tickets, each single
+//! removal closes its gap, and a failed batch cancels exactly its tickets.
+
+const std = @import("std");
+const glowcap = @import("glowcap");
+
+const model = glowcap.ocapn.model;
+const engine = glowcap.ocapn.engine;
+const crypto = glowcap.foundation.crypto;
+const Node = engine.Node;
+
+const expectChainIsFilter = @import("support.zig").expectChainIsFilter;
+
+fn namesRecipient(_: anytype, row: anytype, peer: engine.PeerHandle) bool {
+    return row.recipient_peer == peer;
+}
+
+fn ticketChain(node: *Node, recipient: engine.PeerHandle) !usize {
+    return expectChainIsFilter(&node.gifts.tickets.by_ticket, node.peers.getPtr(recipient).?.chains.gift_tickets, recipient, namesRecipient);
+}
+
+/// Fulfill a fresh served answer on `recipient` with `count` occurrences of
+/// `gift`, which stages one batch, and return its gift tickets in order.
+fn stageGifts(node: *Node, recipient: engine.PeerHandle, answer: u64, gift: model.Reference, out: []u64) ![]u64 {
+    const peer = node.peer(recipient).?;
+    try peer.session_state.installInboundAnswer(.from(answer));
+    const target = peer.session_state.answerTargetNamed(.fromWire(.from(answer))).?;
+    var gifts: [4]model.Argument = undefined;
+    for (gifts[0..out.len]) |*argument| argument.* = .{ .reference = gift };
+    try peer.sendAnswerTargetResolutionCopying(target, .{ .fulfill = .{ .list = gifts[0..out.len] } });
+    for (out) |*ticket| ticket.* = node.nextAction().?.need_gift_id.ticket;
+    return out;
+}
+
+fn exporterGift(node: *Node, exporter: engine.PeerHandle) !model.Reference {
+    try node.peer(exporter).?.session_state.registerImport(.from(4));
+    return node.enrollForeign(exporter, model.FarRef.object(4));
+}
+
+test "a recipient's close retires only its tickets and keeps another recipient's chain" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe1)));
+    defer node.deinit();
+
+    const closing = try node.registerPeer(.{});
+    const staying = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    const gift = try exporterGift(&node, exporter);
+    var tickets: [2]u64 = undefined;
+    for (0..3) |i| {
+        _ = try stageGifts(&node, closing, 60 + i, gift, tickets[0..2]);
+        _ = try stageGifts(&node, staying, 70 + i, gift, tickets[0..1]);
+    }
+    try std.testing.expectEqual(@as(usize, 6), try ticketChain(&node, closing));
+    try std.testing.expectEqual(@as(usize, 3), try ticketChain(&node, staying));
+
+    node.removePeer(closing);
+    try std.testing.expectEqual(@as(usize, 3), node.pendingGiftEffects());
+    try std.testing.expectEqual(@as(usize, 3), try ticketChain(&node, staying));
+    // A second removal finds nothing left to drain.
+    node.removePeer(closing);
+    try std.testing.expectEqual(@as(usize, 3), try ticketChain(&node, staying));
+}
+
+test "a failed batch cancels exactly its own tickets" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe2)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const other = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    const gift = try exporterGift(&node, exporter);
+    var before: [2]u64 = undefined;
+    var failing: [3]u64 = undefined;
+    var after: [2]u64 = undefined;
+    var elsewhere: [2]u64 = undefined;
+    _ = try stageGifts(&node, recipient, 61, gift, &before);
+    _ = try stageGifts(&node, recipient, 62, gift, &failing);
+    _ = try stageGifts(&node, other, 63, gift, &elsewhere);
+    _ = try stageGifts(&node, recipient, 64, gift, &after);
+
+    // Failing the middle ticket takes it, then the batch cancels the rest.
+    _ = node.giftIdFailed(failing[1]);
+    for (failing) |ticket| try std.testing.expect(!node.hasPendingGift(ticket));
+    for (before ++ after ++ elsewhere) |ticket| try std.testing.expect(node.hasPendingGift(ticket));
+    try std.testing.expectEqual(@as(usize, 4), try ticketChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 2), try ticketChain(&node, other));
+}
+
+test "each ticket removal unlinks the head, a middle row, and the tail" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe3)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    const gift = try exporterGift(&node, exporter);
+    var tickets: [3]u64 = undefined;
+    for (&tickets, 0..) |*ticket, i| _ = try stageGifts(&node, recipient, 65 + i, gift, @as(*[1]u64, ticket));
+    try std.testing.expectEqual(@as(usize, 3), try ticketChain(&node, recipient));
+
+    // The first ticket published is the tail and the last is the head.
+    _ = node.giftIdFailed(tickets[1]);
+    try std.testing.expectEqual(@as(usize, 2), try ticketChain(&node, recipient));
+    _ = node.giftIdFailed(tickets[0]);
+    try std.testing.expectEqual(@as(usize, 1), try ticketChain(&node, recipient));
+    _ = node.giftIdFailed(tickets[2]);
+    try std.testing.expectEqual(@as(usize, 0), try ticketChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
+}

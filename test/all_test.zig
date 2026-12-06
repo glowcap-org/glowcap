@@ -236,6 +236,7 @@ comptime {
         _ = @import("engine/node/relay_pipeline_test.zig");
         _ = @import("engine/node/chains/routes_test.zig");
         _ = @import("engine/node/chains/withdrawals_test.zig");
+        _ = @import("engine/node/chains/gifts_test.zig");
     }
     if (wanted(.driver)) {
         _ = @import("driver/fuzz_test.zig");
