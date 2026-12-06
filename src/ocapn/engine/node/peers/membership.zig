@@ -12,6 +12,7 @@ const gift_tickets = @import("../handoffs/gifts/tickets.zig");
 const routes = @import("routes.zig");
 const exporter_cache = @import("../redeem/dials/exporter_cache.zig");
 const withdrawals = @import("../redeem/withdrawals.zig");
+const passable = @import("../passable.zig");
 
 const Node = node_mod.Node;
 const Internal = node_mod.Internal;
@@ -49,6 +50,8 @@ pub const Chains = struct {
     foreign_routes: ?model.CapabilityRouteId = null,
     /// Gift tickets whose recipient is this session.
     gift_tickets: ?u64 = null,
+    /// Inline Passable batches whose recipient is this session.
+    recipient_batches: ?passable.BatchId = null,
     /// Pending withdrawals this session's exporter will answer.
     withdrawals: ?withdrawals.Key = null,
 };
