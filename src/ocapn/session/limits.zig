@@ -26,6 +26,7 @@ pub const SessionLimits = struct {
     /// dependent call, projection, or listener receives a terminal break.
     /// Also bounds shortening validation and rewriting. A rewrite may stop
     /// at an intermediate promise without changing the call's authority.
+    /// A Host promise chain longer than this reads as broken.
     max_resolution_chain: usize = 64,
     /// Max local deliveries surfaced from one resolution drain (engine-enforced).
     max_local_deliveries: usize = 4096,

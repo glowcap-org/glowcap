@@ -369,17 +369,19 @@ pub fn releaseSession(self: *Host, session: *HostSession) SessionReleaseError!vo
         // classification comes from core lifecycle, not adapter call order.
         host_close.markSessionTerminating(self, session, session.served.closeReason("connection released"));
         session.served.port.breakFarVows(session.served.closeReason("connection released"));
+        // The latch stays held through the whole teardown, so no nested
+        // verb pumps while a promise or vow row is held, and every release
+        // a fire queues runs at the tail below.
+        finishSessionOpen(self, session);
+        unindexSession(self, session);
+        const peer_handle = session.peer_handle;
+        _ = self.capabilities.invalidatePeer(peer_handle);
+        capability_promise.sessionReleased(self, peer_handle, session.served.closeReason("connection released"));
+        vow_release.dropSessionRows(self, session, session.served.closeReason("connection released"));
+        std.debug.assert(self.sessions.remove(peer_handle));
+        freeSessionShell(self, session);
+        self.node.removePeer(peer_handle);
     }
-
-    finishSessionOpen(self, session);
-    unindexSession(self, session);
-    const peer_handle = session.peer_handle;
-    _ = self.capabilities.invalidatePeer(peer_handle);
-    capability_promise.sessionReleased(self, peer_handle, session.served.closeReason("connection released"));
-    vow_release.dropSessionRows(self, session, session.served.closeReason("connection released"));
-    std.debug.assert(self.sessions.remove(peer_handle));
-    freeSessionShell(self, session);
-    self.node.removePeer(peer_handle);
     host_pump.finishVerb(self) catch |err| switch (err) {
         // Dirty-FIFO capacity was reserved when each shell was minted, and
         // a receiver drive that hits OOM requeues itself before returning.

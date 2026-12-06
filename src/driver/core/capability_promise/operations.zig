@@ -121,14 +121,14 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: *HostSess
     try row.operations.ensureUnusedCapacity(self.allocator, 1);
 }
 
-// Break the Host pump's recursive inferred-error dependency: releasing a
-// remote retain may itself finish committed pump work. The concrete errors
-// remain unchanged and are propagated to the Node action for retry.
+// The explicit set breaks an inferred-error dependency loop through the
+// promise rows. The errors propagate to the Node action for retry. The
+// release never pumps, so the caller's row and operation stay in place.
 pub fn releaseRetainedCapabilities(self: *Host, pending: *Row.PendingOperation) PendingCancel.CancelError!void {
     switch (pending.action) {
         .send, .tell => |*message| while (message.release_head < message.retained_capabilities.len) {
             const retained = message.retained_capabilities[message.release_head];
-            try self.releaseCapability(retained, 1);
+            try self.releaseCapabilityNested(retained, 1);
             message.release_head += 1;
         },
         .listen => {},

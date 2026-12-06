@@ -602,6 +602,7 @@ pub const Host = struct {
     pub const capabilitySession = host_capability_identity.capabilitySession;
     pub const retainCapability = host_capability_identity.retainCapability;
     pub const releaseCapability = host_capability_identity.releaseCapability;
+    pub const releaseCapabilityNested = host_capability_identity.releaseCapabilityNested;
     pub const releaseCapabilityTerminal = host_capability_identity.releaseCapabilityTerminal;
 
     // Application Value/capability lowering and its retained staging transaction.
