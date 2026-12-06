@@ -461,6 +461,7 @@ pub const groups = [_]Group{
             kp("BINDING_TRACE_PAYLOAD_CAP_BYTES", "trace_payload_cap_bytes"),
             kp("BINDING_SECONDARY_FAILURE_CAP", "secondary_failure_cap"),
             kp("BINDING_RELAY_IDLE_TIMEOUT_MS", "relay_idle_timeout_ms"),
+            kp("BINDING_RELAY_IDLE_TIMEOUT_MAX_MS", "relay_idle_timeout_max_ms"),
             kp("BINDING_RELAY_MAX_BYTES_PER_SESSION", "relay_max_bytes_per_session"),
             kp("BINDING_RELAY_READ_CHUNK_BYTES", "relay_read_chunk_bytes"),
             kp("BINDING_RELAY_TCP_DIAL_TIMEOUT_MS", "relay_tcp_dial_timeout_ms"),

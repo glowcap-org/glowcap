@@ -27,13 +27,17 @@ test "core host: a staged inline gift permits release before preparation complet
     }
 }
 
+test "core host: cancelling the Host releases the capability a staged inline gift holds" {
+    for ([_]model.CaptpVersion{ .v1_0, .next }) |profile| try stagedGiftOutcome(profile, .host_cancelled, false);
+}
+
 test "core host: a staged inline gift keeps release custody after call cancellation" {
     for ([_]model.CaptpVersion{ .v1_0, .next }) |profile| {
         for ([_]bool{ false, true }) |success| try stagedGiftOutcome(profile, .cancelled, success);
     }
 }
 
-const Owner = enum { observed, released, cancelled };
+const Owner = enum { observed, released, cancelled, host_cancelled };
 
 fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !void {
     const allocator = std.testing.allocator;
@@ -117,6 +121,16 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
     };
     try std.testing.expect(gift_ticket != null);
     try std.testing.expect((try gifter.capabilitySession(widget)) == g_to_e.a);
+
+    if (owner == .host_cancelled) {
+        // The staged batch holds the widget's last retain. Cancelling the Host
+        // retires the batch, which queues that release for the pump.
+        try std.testing.expectEqual(@as(?u64, 1), gifter.capabilities.retainCount(widget));
+        gifter.beginClose(.cancel, 0);
+        while (try gifter.nextAction()) |_| {}
+        try std.testing.expect(gifter.capabilities.retainCount(widget) == null);
+        return;
+    }
 
     if (owner != .observed) {
         if (call) |held| {

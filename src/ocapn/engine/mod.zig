@@ -227,10 +227,10 @@ pub const Peer = struct {
     /// lives inline. Only exact gift ids count here, and their aggregate may not
     /// exceed this session's already-configured frame cap.
     pending_withdraw_bytes: usize = 0,
-    /// One exact Node wake at a time. Host consumes scheduler changes one at a
-    /// time and drives this Peer before taking another, so no second queue or
-    /// allocation is needed after deposit authority commits.
-    pending_handoff_change: ?node_services.HandoffDependency = null,
+    /// The parked withdraw groups the Host said changed since this Peer last
+    /// stepped. Each group reserved its seat when parked, so a Node wake never
+    /// allocates.
+    handoff_changes: node_services.HandoffChanges = .empty,
     /// Bounds the chain of local deliveries a single resolution can trigger
     /// (a drained pipelined call resolving to a local export, whose own
     /// resolution drains more calls). Capped by `SessionLimits.max_local_deliveries`.

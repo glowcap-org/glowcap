@@ -59,6 +59,22 @@ test "the free chain hands back the most recently freed row first" {
     try std.testing.expectEqual(@as(?u32, 2), table.get(b));
 }
 
+test "a handle walk yields each live row's current handle and skips a row freed during it" {
+    const allocator = std.testing.allocator;
+    var table: handle_table.Owner(Handle, u32) = .empty;
+    defer table.deinit(allocator);
+    const a = try table.mint(allocator, 1);
+    try std.testing.expect(table.remove(a));
+    const b = try table.mint(allocator, 2);
+    const c = try table.mint(allocator, 3);
+    const d = try table.mint(allocator, 4);
+    var it = table.handleIterator();
+    try std.testing.expectEqual(b, it.next().?);
+    try std.testing.expect(table.remove(c));
+    try std.testing.expectEqual(d, it.next().?);
+    try std.testing.expect(it.next() == null);
+}
+
 test "a mirror places its own row under another table's handle" {
     const allocator = std.testing.allocator;
     var owner: handle_table.Owner(Handle, u32) = .empty;

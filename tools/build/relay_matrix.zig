@@ -11,8 +11,17 @@ const goblins_build = @import("goblins.zig");
 const addRootedSystemCommand = commands.addRootedSystemCommand;
 const addInstalledSystemRun = commands.addInstalledSystemRun;
 
+/// 500 behind 4400 zeros: past Python's integer string limit, so every relay holds to the digits-then-range rule.
+const idle_ms_zero_padded: []const u8 = blk: {
+    var buf: [4403]u8 = undefined;
+    @memset(buf[0..4400], '0');
+    @memcpy(buf[4400..], "500");
+    const padded = buf;
+    break :blk &padded;
+};
+
 /// One relay harness kind: which parameterized proof drives the relay under test.
-const RelayHarness = enum { tcp, backpressure, idle, iroh };
+const RelayHarness = enum { tcp, backpressure, idle, idle_refusal, iroh };
 
 /// The harness script, its Deno permissions, and the archives it needs, derived
 /// from the harness kind so a row states only its runtime, not its plumbing.
@@ -43,6 +52,13 @@ fn relayHarnessSpec(kind: RelayHarness) RelayHarnessSpec {
         // A silent pair whose idle timer must fire; no wasm peer.
         .idle => .{
             .script = "bindings/ts/web/test/relay_idle_harness.ts",
+            .perms = &.{ "--allow-read", "--allow-net", "--allow-run", "--allow-env" },
+            .needs_wasm = false,
+            .needs_iroh_abi = false,
+        },
+        // A relay started with a bad idle timeout must refuse it and exit; no wasm peer.
+        .idle_refusal => .{
+            .script = "bindings/ts/web/test/relay_idle_refusal_harness.ts",
             .perms = &.{ "--allow-read", "--allow-net", "--allow-run", "--allow-env" },
             .needs_wasm = false,
             .needs_iroh_abi = false,
@@ -178,12 +194,16 @@ pub fn register(
             .{ .step_name = "deno-relay-backpressure-test", .description = "Prove a stalled reader backpressures the far sender through the Deno relay (needs deno)", .harness = .backpressure, .label = "Deno", .marker = "DENO-RELAY-READY", .relay_argv = &deno_relay_tcp },
             .{ .step_name = "python-relay-backpressure-test", .description = "Prove a stalled reader backpressures the far sender through the Python relay (needs deno + uv)", .harness = .backpressure, .label = "Python", .marker = "PYTHON-RELAY-READY", .relay_argv = &python_relay, .build_dep = &python_relay_lifecycle.step },
             .{ .step_name = "rust-relay-backpressure-test", .description = "Prove a stalled reader backpressures the far sender through the Rust relay (needs deno + cargo)", .harness = .backpressure, .label = "Rust", .marker = "RUST-RELAY-READY", .relay_argv = &rust_relay, .build_dep = &rust_relay_build.step },
-            .{ .step_name = "deno-relay-idle-test", .description = "Prove the Deno relay reclaims an idle session (the bounded-resources clause) (needs deno)", .harness = .idle, .label = "Deno", .marker = "DENO-RELAY-READY", .relay_argv = &deno_relay_tcp, .relay_env = &.{.{ "GLOWCAP_RELAY_IDLE_MS", "500" }} },
-            .{ .step_name = "python-relay-idle-test", .description = "Prove the Python relay reclaims an idle session (the bounded-resources clause) (needs deno + uv)", .harness = .idle, .label = "Python", .marker = "PYTHON-RELAY-READY", .relay_argv = &python_relay, .relay_env = &.{.{ "GLOWCAP_RELAY_IDLE_MS", "500" }}, .build_dep = &python_relay_lifecycle.step },
-            .{ .step_name = "rust-relay-idle-test", .description = "Prove the Rust relay reclaims an idle session (the bounded-resources clause) (needs deno + cargo)", .harness = .idle, .label = "Rust", .marker = "RUST-RELAY-READY", .relay_argv = &rust_relay, .build_dep = &rust_relay_build.step, .relay_env = &.{.{ "GLOWCAP_RELAY_IDLE_MS", "500" }} },
+            .{ .step_name = "deno-relay-idle-test", .description = "Prove the Deno relay reclaims an idle session (the bounded-resources clause) (needs deno)", .harness = .idle, .label = "Deno", .marker = "DENO-RELAY-READY", .relay_argv = &deno_relay_tcp, .relay_env = &.{.{ "GLOWCAP_RELAY_IDLE_MS", idle_ms_zero_padded }} },
+            .{ .step_name = "python-relay-idle-test", .description = "Prove the Python relay reclaims an idle session (the bounded-resources clause) (needs deno + uv)", .harness = .idle, .label = "Python", .marker = "PYTHON-RELAY-READY", .relay_argv = &python_relay, .relay_env = &.{.{ "GLOWCAP_RELAY_IDLE_MS", idle_ms_zero_padded }}, .build_dep = &python_relay_lifecycle.step },
+            .{ .step_name = "rust-relay-idle-test", .description = "Prove the Rust relay reclaims an idle session (the bounded-resources clause) (needs deno + cargo)", .harness = .idle, .label = "Rust", .marker = "RUST-RELAY-READY", .relay_argv = &rust_relay, .build_dep = &rust_relay_build.step, .relay_env = &.{.{ "GLOWCAP_RELAY_IDLE_MS", idle_ms_zero_padded }} },
             .{ .step_name = "racket-relay-test", .description = "Prove a browser peer holds a keyed session through the Racket relay (net/rfc6455) (needs deno + racket)", .harness = .tcp, .label = "Racket", .marker = "RACKET-RELAY-READY", .relay_argv = &racket_relay },
             .{ .step_name = "racket-relay-backpressure-test", .description = "Prove a stalled reader backpressures the far sender through the Racket relay (needs deno + racket)", .harness = .backpressure, .label = "Racket", .marker = "RACKET-RELAY-READY", .relay_argv = &racket_relay },
-            .{ .step_name = "racket-relay-idle-test", .description = "Prove the Racket relay reclaims an idle session (the bounded-resources clause) (needs deno + racket)", .harness = .idle, .label = "Racket", .marker = "RACKET-RELAY-READY", .relay_argv = &racket_relay, .relay_env = &.{.{ "GLOWCAP_RELAY_IDLE_MS", "500" }} },
+            .{ .step_name = "racket-relay-idle-test", .description = "Prove the Racket relay reclaims an idle session (the bounded-resources clause) (needs deno + racket)", .harness = .idle, .label = "Racket", .marker = "RACKET-RELAY-READY", .relay_argv = &racket_relay, .relay_env = &.{.{ "GLOWCAP_RELAY_IDLE_MS", idle_ms_zero_padded }} },
+            .{ .step_name = "deno-relay-idle-refusal-test", .description = "Prove the Deno relay refuses a bad GLOWCAP_RELAY_IDLE_MS at start (needs deno)", .harness = .idle_refusal, .label = "Deno", .marker = "DENO-RELAY-READY", .relay_argv = &deno_relay_tcp },
+            .{ .step_name = "python-relay-idle-refusal-test", .description = "Prove the Python relay refuses a bad GLOWCAP_RELAY_IDLE_MS at start (needs deno + uv)", .harness = .idle_refusal, .label = "Python", .marker = "PYTHON-RELAY-READY", .relay_argv = &python_relay, .build_dep = &python_relay_lifecycle.step },
+            .{ .step_name = "rust-relay-idle-refusal-test", .description = "Prove the Rust relay refuses a bad GLOWCAP_RELAY_IDLE_MS at start (needs deno + cargo)", .harness = .idle_refusal, .label = "Rust", .marker = "RUST-RELAY-READY", .relay_argv = &rust_relay, .build_dep = &rust_relay_build.step },
+            .{ .step_name = "racket-relay-idle-refusal-test", .description = "Prove the Racket relay refuses a bad GLOWCAP_RELAY_IDLE_MS at start (needs deno + racket)", .harness = .idle_refusal, .label = "Racket", .marker = "RACKET-RELAY-READY", .relay_argv = &racket_relay },
         },
     }, wasm_driver_install_step, iroh_abi_step);
 

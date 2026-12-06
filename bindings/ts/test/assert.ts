@@ -75,3 +75,9 @@ export function deferred(): { promise: Promise<void>; resolve: () => void } {
 	});
 	return { promise, resolve };
 }
+
+export function assertIncludes(actual: string, expected: string): void {
+	if (!actual.includes(expected)) {
+		throw new Error(`expected "${actual}" to include "${expected}"`);
+	}
+}

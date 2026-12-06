@@ -33,27 +33,55 @@ import {
 	Rendezvous,
 	webSocketRelay,
 } from "./mod.ts";
-import { BINDING_RELAY_IDLE_TIMEOUT_MS, BINDING_RELAY_MAX_BYTES_PER_SESSION } from "@glowcap/abi";
+import {
+	BINDING_RELAY_IDLE_TIMEOUT_MAX_MS,
+	BINDING_RELAY_IDLE_TIMEOUT_MS,
+	BINDING_RELAY_MAX_BYTES_PER_SESSION,
+} from "@glowcap/abi";
 import { isKeyDesignator } from "@glowcap/runtime/transport";
+import { checkRelayConfig } from "./relay.ts";
 
 // Liveness is the idle timeout; the per-session byte total is a runaway backstop
 // over the session's life, not a memory bound (instantaneous memory is bounded
 // by the backpressure on both legs). Defaults come from generated binding policy.
 // The conformance idle-timeout proof sets `GLOWCAP_RELAY_IDLE_MS` low; a
-// production run leaves it unset and gets the 60s default.
+// production run leaves it unset and gets the 60s default. A value that is not
+// a whole number of milliseconds in range stops the relay before it listens.
 function idleTimeoutMsFromEnv(): number {
+	let override: string | undefined;
 	try {
-		const override = Deno.env.get("GLOWCAP_RELAY_IDLE_MS");
-		if (override) return Number(override);
+		override = Deno.env.get("GLOWCAP_RELAY_IDLE_MS");
 	} catch {
-		// no --allow-env; fall through to the default
+		// tolerant: without --allow-env the variable cannot be read, so the relay keeps the default.
+		return BINDING_RELAY_IDLE_TIMEOUT_MS;
 	}
-	return BINDING_RELAY_IDLE_TIMEOUT_MS;
+	if (override == null || override === "") return BINDING_RELAY_IDLE_TIMEOUT_MS;
+	const ms = /^[0-9]+$/.test(override) ? Number(override) : 0;
+	if (ms < 1 || ms > BINDING_RELAY_IDLE_TIMEOUT_MAX_MS) {
+		throw new Error(
+			`GLOWCAP_RELAY_IDLE_MS="${override}" is not accepted: use a whole number of milliseconds ` +
+				`from 1 through ${BINDING_RELAY_IDLE_TIMEOUT_MAX_MS}`,
+		);
+	}
+	return ms;
+}
+// Run as a program, a refusal is one line on stderr and exit 1, as in the other
+// relays. An importing module still gets the thrown error.
+function relayIdleTimeoutMs(): number {
+	try {
+		return idleTimeoutMsFromEnv();
+	} catch (error) {
+		if (!import.meta.main || !(error instanceof Error)) throw error;
+		console.error(`relay: ${error.message}`);
+		Deno.exit(1);
+	}
 }
 const relayConfig: RelayConfig = {
-	idleTimeoutMs: idleTimeoutMsFromEnv(),
+	idleTimeoutMs: relayIdleTimeoutMs(),
 	maxBytesPerSession: BINDING_RELAY_MAX_BYTES_PER_SESSION,
 };
+// One check where the server is given its config, before it accepts a socket.
+checkRelayConfig(relayConfig);
 
 // The cold-dial rendezvous table (ADR-0034): identity → held inbound sockets.
 // Admission counts held sockets, not identities: both the relay-wide descriptor
@@ -140,19 +168,17 @@ function relay(socket: WebSocket, query: URLSearchParams): void {
 			socket.close(1008, "invalid rendezvous designator");
 			return;
 		}
-		// Take only after the upgrade succeeded: `take` removes the registration,
-		// and a refusal that consumed it would strand the registered peer's held
-		// socket (nothing closes it, so its accept parks and the pool never
-		// replenishes).
-		const held = rendezvous.take(rendezvous_id);
-		if (held === undefined) {
-			socket.close(1011, "rendezvous: peer not registered");
-			return;
-		}
+		// The dial takes the held socket: `take` removes the registration, so
+		// nothing takes it before the relay is ready to own it. `webSocketRelay`
+		// calls the dial in this same turn once its checks pass.
 		runRelay(
 			socket,
-			() => Promise.resolve(held),
-			"rendezvous: registered peer went away",
+			() => {
+				const held = rendezvous.take(rendezvous_id);
+				if (held === undefined) throw new Error("no socket is held for this designator");
+				return Promise.resolve(held);
+			},
+			"rendezvous: peer not registered",
 		);
 		return;
 	}

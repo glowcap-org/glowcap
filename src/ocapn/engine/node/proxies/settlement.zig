@@ -6,6 +6,7 @@ const model = @import("model");
 const actions = @import("../actions.zig");
 const node_mod = @import("../../node.zig");
 const membership = @import("../peers/membership.zig");
+const resolution_chain = @import("../../resolution_chain.zig");
 const topology = @import("topology.zig");
 
 const Node = node_mod.Node;
@@ -33,11 +34,14 @@ pub fn claimProjectedListenerFire(
     return true;
 }
 
-/// Settle every live recipient of a consumed proxy fire with the break
-/// escrowed when that recipient was admitted. No allocation is permitted
-/// here: after the home fire is consumed there is no event to retry.
-fn breakRecipients(self: *Node, row: *topology.Proxy) void {
-    for (row.recipients.items) |*recipient| breakRecipient(self, recipient);
+/// Settle every recipient of a proxy already taken out of every index and
+/// chain with the break escrowed when that recipient was admitted, then free
+/// it. A break can close a recipient's session, whose sweep then finds none
+/// of these rows. No allocation is permitted here: there is no event to retry.
+fn breakTaken(self: *Node, taken: topology.Proxy) void {
+    var proxy = taken;
+    for (proxy.recipients.items) |*recipient| breakRecipient(self, recipient);
+    topology.deinitStorage(self, &proxy);
 }
 
 /// Settle a recipient's projection with the break escrowed at admission.
@@ -84,6 +88,8 @@ pub fn settleRecipient(self: *Node, recipient: *topology.Recipient, resolution: 
 pub const RelayRecipient = struct {
     node: *Node,
     recipient: *topology.Recipient,
+    /// The fired promise: its home and its current wire position there.
+    fired: topology.HomeKey,
 
     pub fn peerHandle(self: *const RelayRecipient) PeerHandle {
         return self.recipient.peer;
@@ -91,19 +97,26 @@ pub const RelayRecipient = struct {
 
     /// Materialize `resolution` into the recipient allocator, then settle it
     /// directly or transfer it into the shared bounded Passable transaction.
-    /// False means the reserved terminal break was already delivered, or the
-    /// projection is gone and the fire was moot.
+    /// A resolution that is the fired promise itself would never settle, so
+    /// the recipient breaks with the engine's cycle reason. False means the
+    /// recipient was broken, or the projection is gone and the fire was moot.
     pub fn adopt(self: *RelayRecipient, resolution: model.Resolution) bool {
         const recipient_peer = self.node.peer(self.recipient.peer) orelse {
             breakRecipient(self.node, self.recipient);
             return false;
         };
+        const cycle = namesFiredPromise(self.node, self.fired, resolution);
+        const adopted: model.Resolution = if (cycle) .{ .@"break" = .{ .message = resolution_chain.cycle_message } } else resolution;
         // best-effort: each refusal below breaks the recipient with its
         // escrow and drops the local cause, as `settleRecipient` does.
-        const owned = model.materializeResolutionForStore(recipient_peer.allocator, resolution) catch {
+        const owned = model.materializeResolutionForStore(recipient_peer.allocator, adopted) catch {
             breakRecipient(self.node, self.recipient);
             return false;
         };
+        if (cycle) {
+            settleRecipient(self.node, self.recipient, owned);
+            return false;
+        }
         const begun = recipient_peer.session_state.beginAnswerSettlement(self.recipient.target) catch |err| {
             model.freeResolution(recipient_peer.allocator, owned);
             switch (err) {
@@ -153,6 +166,18 @@ pub const RelayRecipient = struct {
     }
 };
 
+/// Whether `resolution` fulfills to the fired promise itself, by identity:
+/// a promise route to the same home at the same wire position.
+fn namesFiredPromise(self: *Node, fired: topology.HomeKey, resolution: model.Resolution) bool {
+    if (resolution != .fulfill or resolution.fulfill != .reference) return false;
+    const reference = resolution.fulfill.reference;
+    if (reference != .routed or reference.routed.kind != .promise) return false;
+    const route = Internal.foreignRoute(self, reference.routed.id) orelse return false;
+    if (route.peer_handle != fired.home or route.far.kind != .promise) return false;
+    const home = self.peer(fired.home) orelse return false;
+    return home.session_state.promiseWirePosition(route.far.import_position).int() == fired.wire_pos;
+}
+
 /// Consume one proxy-listener fire after the Host has lifted its value.
 pub fn projectListenerFire(
     self: *Node,
@@ -165,13 +190,17 @@ pub fn projectListenerFire(
         .home = home_peer,
         .listener_export = listener_export,
     }) orelse return false;
-    const row = self.promise_proxies.getPtr(home_key) orelse return false;
-    for (row.recipients.items) |*recipient| {
-        var relay: RelayRecipient = .{ .node = self, .recipient = recipient };
+    // A fired proxy is settled: it leaves every index before any recipient
+    // stages, so a resolution that mentions its promise parks a new proxy
+    // instead of growing this list.
+    var proxy = topology.takeSettled(self, home_key) orelse return false;
+    const fired: topology.HomeKey = .{ .home = home_key.home, .wire_pos = proxy.current_wire_pos };
+    for (proxy.recipients.items) |*recipient| {
+        var relay: RelayRecipient = .{ .node = self, .recipient = recipient, .fired = fired };
         project(context, &relay);
         if (recipient.failure_reason != null) breakRecipient(self, recipient);
     }
-    topology.remove(self, home_key);
+    topology.deinitStorage(self, &proxy);
     return true;
 }
 
@@ -183,9 +212,7 @@ pub fn breakListenerFire(self: *Node, home_peer: PeerHandle, listener_export: u6
         .home = home_peer,
         .listener_export = listener_export,
     }) orelse return false;
-    const row = self.promise_proxies.getPtr(home_key) orelse return false;
-    breakRecipients(self, row);
-    topology.remove(self, home_key);
+    breakTaken(self, topology.takeSettled(self, home_key) orelse return false);
     return true;
 }
 
@@ -215,58 +242,64 @@ pub fn consumeProjectedListenerFire(
     );
 }
 
-/// Logical session close is the proxy authority boundary. A home closure
-/// spends every recipient's terminal escrow before removing the topology, for
-/// each proxy on its chain. A recipient closure retires only that
-/// recipient and its reserved action, which takes a walk over every proxy.
+/// Logical session close is the proxy authority boundary. A recipient closure
+/// retires each of that session's recipients and its reserved action, the
+/// chain its membership slot heads, and removes a proxy left with none. A home
+/// closure then takes each proxy on its chain out of every index before
+/// spending its recipients' terminal escrow. Admission never makes a session a
+/// recipient of its own promise, so the two drains touch different rows.
 /// `removePeer` repeats this operation safely if an embedder skips close.
 pub fn sweepForPeer(self: *Node, peer_handle: PeerHandle) void {
-    const head = &membership.chainsOf(self, peer_handle).proxy_homes;
-    while (head.*) |key| {
-        breakRecipients(self, self.promise_proxies.getPtr(key) orelse unreachable);
-        var proxy = (topology.Chain.pop(&self.promise_proxies, head) orelse unreachable).value;
-        topology.deinitProxy(self, key, &proxy);
+    const recipients = &membership.chainsOf(self, peer_handle).proxy_recipients;
+    while (!topology.RecipientChain.isNone(recipients.*)) {
+        const key = recipients.*;
+        const proxy = self.promise_proxies.getPtr(key.proxy) orelse unreachable;
+        var retired = topology.removeRecipient(self, key.proxy, proxy, key.index);
+        topology.retireEscrow(self, &retired);
+        if (proxy.recipients.items.len == 0) topology.remove(self, key.proxy);
     }
-    topology.Chain.assertDrained(&self.promise_proxies, peer_handle, homedOn);
-
-    var it = self.promise_proxies.iterator();
-    while (it.next()) |entry| {
-        var i: usize = 0;
-        while (i < entry.value_ptr.recipients.items.len) {
-            if (entry.value_ptr.recipients.items[i].peer != peer_handle) {
-                i += 1;
-                continue;
-            }
-            var retired = entry.value_ptr.recipients.swapRemove(i);
-            topology.retireEscrow(self, &retired);
-        }
-        if (entry.value_ptr.recipients.items.len != 0) continue;
-
-        const key = entry.key_ptr.*;
-        var proxy = entry.value_ptr.*;
-        self.promise_proxies.removeByPtr(entry.key_ptr);
-        topology.unlink(self, key, proxy.chain);
-        topology.deinitProxy(self, key, &proxy);
-    }
+    topology.Chain.assertDrained(&self.promise_proxies, peer_handle, holdsRecipient);
+    breakHomedOn(self, peer_handle);
 }
 
-fn homedOn(key: topology.HomeKey, _: *const topology.Proxy, peer_handle: PeerHandle) bool {
+/// Take each proxy on a home's chain out of every index, then break its
+/// recipients.
+fn breakHomedOn(self: *Node, home: PeerHandle) void {
+    const homes = &membership.chainsOf(self, home).proxy_homes;
+    while (homes.*) |wire_pos|
+        breakTaken(self, topology.takeSettled(self, .{ .home = home, .wire_pos = wire_pos }) orelse unreachable);
+    topology.Chain.assertDrained(&self.promise_proxies, home, homedOn);
+}
+
+// The Debug walks behind `assertDrained` visit every proxy, so each also
+// holds that a committed proxy keeps at least one recipient: every site that
+// takes a committed proxy's last recipient removes the proxy.
+fn holdsRecipient(_: topology.HomeKey, proxy: *const topology.Proxy, peer_handle: PeerHandle) bool {
+    std.debug.assert(proxy.provisional or proxy.recipients.items.len != 0);
+    for (proxy.recipients.items) |recipient| if (recipient.peer == peer_handle) return true;
+    return false;
+}
+
+fn homedOn(key: topology.HomeKey, proxy: *const topology.Proxy, peer_handle: PeerHandle) bool {
+    std.debug.assert(proxy.provisional or proxy.recipients.items.len != 0);
     return key.home == peer_handle;
 }
 
-/// Node destruction breaks committed proxies while borrowed peers and their
-/// stores are still live, then retires the topology. Node-owned peers are
+/// Node destruction takes each committed proxy out and breaks its recipients
+/// while borrowed peers and their stores are still live. Node-owned peers are
 /// subsequently destroyed. Borrowed peers retain the terminal settlement.
+/// Each proxy is on its home's chain, and its home is a member: `insert`
+/// links it there. A home leaves the member table before `removePeer` sweeps
+/// it, and its chain is empty before `removePeer` returns.
+pub fn breakAll(self: *Node) void {
+    var members = self.peers.handleIterator();
+    while (members.next()) |home| breakHomedOn(self, home);
+    std.debug.assert(self.promise_proxies.count() == 0);
+}
+
+/// Free the proxy tables `breakAll` emptied.
 pub fn deinitAll(self: *Node) void {
-    while (self.promise_proxies.count() != 0) {
-        var it = self.promise_proxies.iterator();
-        const entry = it.next().?;
-        const key = entry.key_ptr.*;
-        var proxy = entry.value_ptr.*;
-        breakRecipients(self, entry.value_ptr);
-        self.promise_proxies.removeByPtr(entry.key_ptr);
-        topology.deinitProxy(self, key, &proxy);
-    }
+    std.debug.assert(self.promise_proxies.count() == 0);
     actions.assertNoProxyReservations(self);
     self.promise_proxies.deinit(self.allocator);
     self.proxy_by_listener.deinit(self.allocator);

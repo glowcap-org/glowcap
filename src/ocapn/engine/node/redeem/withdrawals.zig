@@ -31,12 +31,25 @@ pub const Pending = struct {
     /// while the question it answers is the one this row asked.
     row_id: u64,
     route_advice: ?*RouteAdvice = null,
-    /// This row's place on its exporter's chain.
-    chain: row_chain.Links(Key) = .{},
+    /// This row's place on its exporter's chain, by answer position.
+    chain: row_chain.Links(u64) = Chain.unlinked,
 };
 
+pub const pending_struct_budget_bytes = 64;
+comptime {
+    row_chain.holdSize(Pending, pending_struct_budget_bytes);
+}
+
+/// The answer position no withdrawal holds: an outbound answer position is a
+/// `u32` slab index, and the slab refuses to grow to `maxInt(u32)` slots.
+pub const no_answer: u64 = std.math.maxInt(u64);
+
+fn exporterKey(exporter: PeerHandle, answer: u64) Key {
+    return .{ .peer_handle = exporter, .answer = answer };
+}
+
 pub const Rows = std.AutoHashMapUnmanaged(Key, Pending);
-const Chain = row_chain.RowChain(Rows, "chain");
+const Chain = row_chain.RowChain(Rows, "chain", u64, no_answer, exporterKey);
 
 pub const RouteAdvice = struct {
     location: ?[]u8 = null,
@@ -137,7 +150,7 @@ pub fn begin(
         .dest = dest,
         .row_id = withdraw_answer.row_id,
         .route_advice = route_advice,
-        .chain = Chain.link(rows, &membership.chainsOf(self, exporter_peer).withdrawals, key),
+        .chain = Chain.link(rows, exporter_peer, &membership.chainsOf(self, exporter_peer).withdrawals, key.answer),
     });
     if (route_advice) |advice| advice.pending += 1;
     std.debug.assert(slot.pending_withdraw_count < std.math.maxInt(u32));
@@ -193,7 +206,7 @@ pub fn claim(self: *Node, peer_handle: PeerHandle, answer: session_mod.OutboundA
     releaseRouteAdvice(self, pending.route_advice);
     slot.pending_withdraw_count -= 1;
     const removed = rows.fetchRemove(key) orelse unreachable;
-    Chain.unlink(rows, &membership.chainsOf(self, peer_handle).withdrawals, removed.value.chain);
+    Chain.unlink(rows, peer_handle, &membership.chainsOf(self, peer_handle).withdrawals, removed.value.chain);
     return true;
 }
 
@@ -203,7 +216,7 @@ pub fn claim(self: *Node, peer_handle: PeerHandle, answer: session_mod.OutboundA
 pub fn failForPeer(self: *Node, peer_handle: PeerHandle) void {
     const rows = &self.redeems.withdrawals.rows;
     const head = &membership.chainsOf(self, peer_handle).withdrawals;
-    while (Chain.pop(rows, head)) |removed| {
+    while (Chain.pop(rows, peer_handle, head)) |removed| {
         const pending = removed.value;
         actions.pushReserved(self, .{ .fail = .{
             .dest = redeem.failureDestination(pending.dest),

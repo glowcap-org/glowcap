@@ -31,6 +31,8 @@ pub const Recipient = struct {
     /// Once the home fire is consumed, allocator pressure must not leave the
     /// projected promise pending forever.
     failure_reason: ?[]u8,
+    /// This recipient's place on its session's chain.
+    chain: RecipientLinks = RecipientChain.unlinked,
 
     pub fn releaseFailure(self: *Recipient, allocator: std.mem.Allocator) void {
         if (self.failure_reason) |reason| allocator.free(reason);
@@ -58,6 +60,46 @@ pub const HomeKey = struct {
     }
 };
 
+/// One recipient, by its proxy row and its index in that row's list. Its
+/// session's chain threads it.
+pub const RecipientKey = struct {
+    proxy: HomeKey,
+    index: u32,
+
+    /// No recipient holds this index: a list holds at most `max_recipients`.
+    pub const none: RecipientKey = .{ .proxy = .{ .home = .from(0), .wire_pos = 0 }, .index = std.math.maxInt(u32) };
+};
+
+comptime {
+    std.debug.assert(max_recipients < std.math.maxInt(u32));
+}
+
+pub const recipient_struct_budget_bytes = 104;
+pub const proxy_struct_budget_bytes = 88;
+comptime {
+    row_chain.holdSize(Recipient, recipient_struct_budget_bytes);
+    row_chain.holdSize(Proxy, proxy_struct_budget_bytes);
+}
+
+pub const RecipientLinks = row_chain.Links(RecipientKey);
+pub const RecipientChain = row_chain.Chain(RecipientKey, .none);
+
+/// The recipients on session chains: those of the proxy rows in
+/// `promise_proxies`, and those of `outside`, one row just removed whose
+/// recipients are being unlinked.
+const Recipients = struct {
+    proxies: *Proxies,
+    outside_key: HomeKey = RecipientKey.none.proxy,
+    outside: ?*const Proxy = null,
+
+    pub fn links(self: Recipients, key: RecipientKey) *RecipientLinks {
+        if (self.outside) |proxy| if (std.meta.eql(key.proxy, self.outside_key))
+            return &proxy.recipients.items[key.index].chain;
+        // Every key on a chain names a recipient of a published row.
+        return &(self.proxies.getPtr(key.proxy) orelse unreachable).recipients.items[key.index].chain;
+    }
+};
+
 /// Home-session listener export that receives the home `op:listen` fire.
 pub const ListenerKey = struct {
     home: PeerHandle,
@@ -80,8 +122,10 @@ pub const Proxy = struct {
     /// recipient has been kept yet. Its home listen is still queued, so
     /// retracting the window's last recipient withdraws the whole proxy.
     provisional: bool = false,
-    /// This proxy's place on its home session's chain.
-    chain: row_chain.Links(HomeKey) = .{},
+    /// This proxy's place on its home session's chain, by wire position.
+    /// A partner chooses the position, so any `u64` may name a proxy and the
+    /// links stay optional.
+    chain: row_chain.Links(?u64) = Chain.unlinked,
 
     pub fn deinit(self: *Proxy, allocator: std.mem.Allocator) void {
         for (self.recipients.items) |*recipient| recipient.releaseFailure(allocator);
@@ -92,26 +136,78 @@ pub const Proxy = struct {
 pub const Proxies = foundation.identity_hash.MapOf(.wire, HomeKey, Proxy);
 pub const ByListener = foundation.identity_hash.MapOf(.wire, ListenerKey, HomeKey);
 pub const BySource = foundation.identity_hash.MapOf(.wire, HomeKey, HomeKey);
-pub const Chain = row_chain.RowChain(Proxies, "chain");
+fn homeKey(home: PeerHandle, wire_pos: ?u64) HomeKey {
+    return .{ .home = home, .wire_pos = wire_pos.? };
+}
 
-/// Publish a committed proxy into reserved capacity, linked on its home's
-/// chain. The home is a member.
+pub const Chain = row_chain.RowChain(Proxies, "chain", ?u64, null, homeKey);
+
+/// Publish a committed proxy, still without recipients, into reserved
+/// capacity, linked on its home's chain. The home is a member.
 pub fn insert(self: *Node, key: HomeKey, proxy: Proxy) void {
+    std.debug.assert(proxy.recipients.items.len == 0);
     var row = proxy;
-    row.chain = Chain.link(&self.promise_proxies, &membership.chainsOf(self, key.home).proxy_homes, key);
+    row.chain = Chain.link(&self.promise_proxies, key.home, &membership.chainsOf(self, key.home).proxy_homes, key.wire_pos);
     self.promise_proxies.putAssumeCapacityNoClobber(key, row);
 }
 
-/// Remove one proxy row and close the gap on its home's chain.
+/// Remove one proxy row, close the gap on its home's chain, and take each
+/// recipient it still holds off its session's chain.
 pub fn take(self: *Node, key: HomeKey) ?Proxy {
     const removed = self.promise_proxies.fetchRemove(key) orelse return null;
-    unlink(self, key, removed.value.chain);
+    Chain.unlink(&self.promise_proxies, key.home, &membership.chainsOf(self, key.home).proxy_homes, removed.value.chain);
+    const recipients: Recipients = .{ .proxies = &self.promise_proxies, .outside_key = key, .outside = &removed.value };
+    // Each read follows the unlink before it, which may have rewritten this
+    // row's own links.
+    for (removed.value.recipients.items) |recipient|
+        RecipientChain.unlink(recipients, &membership.chainsOf(self, recipient.peer).proxy_recipients, recipient.chain);
     return removed.value;
 }
 
-/// Close the gap a proxy row just removed from `promise_proxies` leaves.
-pub fn unlink(self: *Node, key: HomeKey, links: row_chain.Links(HomeKey)) void {
-    Chain.unlink(&self.promise_proxies, &membership.chainsOf(self, key.home).proxy_homes, links);
+/// Append a recipient to the published proxy row `key` names, into capacity
+/// admission reserved, linked on its session's chain. That session is a
+/// member.
+pub fn appendRecipient(self: *Node, key: HomeKey, proxy: *Proxy, recipient: Recipient) void {
+    var row = recipient;
+    row.chain = RecipientChain.link(
+        Recipients{ .proxies = &self.promise_proxies },
+        &membership.chainsOf(self, recipient.peer).proxy_recipients,
+        .{ .proxy = key, .index = @intCast(proxy.recipients.items.len) },
+    );
+    proxy.recipients.appendAssumeCapacity(row);
+}
+
+/// Remove the recipient at `index` of the published proxy row `key` names,
+/// by swap, and return it. Closes its gap on its session's chain, then
+/// re-keys the recipient the swap moves. Costs at most four lookups.
+pub fn removeRecipient(self: *Node, key: HomeKey, proxy: *Proxy, index: u32) Recipient {
+    const recipients: Recipients = .{ .proxies = &self.promise_proxies };
+    const leaving = &proxy.recipients.items[index];
+    RecipientChain.unlink(recipients, &membership.chainsOf(self, leaving.peer).proxy_recipients, leaving.chain);
+    const removed = proxy.recipients.swapRemove(index);
+    if (index < proxy.recipients.items.len) {
+        const moved = proxy.recipients.items[index];
+        RecipientChain.rekey(recipients, &membership.chainsOf(self, moved.peer).proxy_recipients, moved.chain, .{
+            .proxy = key,
+            .index = index,
+        });
+    }
+    return removed;
+}
+
+/// Move every recipient of `source` onto the end of `target`, in order, into
+/// capacity `prepareShortening` reserved. Both rows stay published and each
+/// recipient is re-keyed as it lands, so every key on a chain names a live
+/// recipient at each lookup.
+fn moveRecipients(self: *Node, source: *Proxy, target_key: HomeKey, target: *Proxy) void {
+    const recipients: Recipients = .{ .proxies = &self.promise_proxies };
+    for (source.recipients.items) |recipient| {
+        const at: RecipientKey = .{ .proxy = target_key, .index = @intCast(target.recipients.items.len) };
+        target.recipients.appendAssumeCapacity(recipient);
+        RecipientChain.rekey(recipients, &membership.chainsOf(self, recipient.peer).proxy_recipients, recipient.chain, at);
+    }
+    // The recipients and their escrows now live in `target`.
+    source.recipients.items.len = 0;
 }
 
 pub fn prepareShortening(self: *Node, home: PeerHandle, source: u64, target: u64) !void {
@@ -140,13 +236,14 @@ pub fn commitShortening(
     const source_root = self.proxy_by_source.get(source_key) orelse unreachable;
     if (self.proxy_by_source.get(target_key)) |target_root| {
         if (std.meta.eql(target_root, source_root)) return;
+        moveRecipients(
+            self,
+            self.promise_proxies.getPtr(source_root).?,
+            target_root,
+            self.promise_proxies.getPtr(target_root).?,
+        );
+        // Only the source list's backing allocation is left for deinit.
         var source_proxy = take(self, source_root).?;
-        const target_proxy = self.promise_proxies.getPtr(target_root).?;
-        target_proxy.recipients.appendSliceAssumeCapacity(source_proxy.recipients.items);
-        // Recipient rows own their terminal escrows. The append above is a
-        // move into capacity reserved by `prepareShortening`; leave only the
-        // source list's backing allocation for deinit.
-        source_proxy.recipients.items.len = 0;
         std.debug.assert(self.proxy_by_source.remove(source_key));
         std.debug.assert(self.proxy_by_listener.remove(.{
             .home = home,
@@ -178,7 +275,24 @@ pub fn remove(self: *Node, key: HomeKey) void {
     deinitProxy(self, key, &proxy);
 }
 
+/// Take a settling proxy out of every index and release its home listener:
+/// that listener fired, or its home or the Node is going away. Nothing can
+/// find it while the caller walks its recipients, so no admission grows the
+/// list and no session's close removes from it. The caller then frees it
+/// with `deinitStorage`.
+pub fn takeSettled(self: *Node, key: HomeKey) ?Proxy {
+    var proxy = take(self, key) orelse return null;
+    releaseHome(self, key, &proxy);
+    return proxy;
+}
+
 pub fn deinitProxy(self: *Node, key: HomeKey, proxy: *Proxy) void {
+    releaseHome(self, key, proxy);
+    deinitStorage(self, proxy);
+}
+
+/// Release a removed proxy's home listener and drop it from both indexes.
+fn releaseHome(self: *Node, key: HomeKey, proxy: *Proxy) void {
     if (self.peer(key.home)) |home_peer| {
         const listener = model.ExportPosition.from(proxy.listener_export);
         if (home_peer.session_state.captp_version == .next) {
@@ -188,7 +302,6 @@ pub fn deinitProxy(self: *Node, key: HomeKey, proxy: *Proxy) void {
         home_peer.session_state.retireNodeSettlingResolver(listener);
     }
     unindexProxy(self, key.home, proxy);
-    deinitStorage(self, proxy);
 }
 
 pub fn deinitStorage(self: *Node, proxy: *Proxy) void {

@@ -162,6 +162,28 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
             }
         };
 
+        /// Walk the handle of every live row. A walk may change what each row
+        /// holds but must not grow the row array: neither `mint` nor a
+        /// mirror's `reserve` may run inside it.
+        pub fn handleIterator(self: *const Self) HandleIterator {
+            return .{ .rows = self.rows.items };
+        }
+
+        pub const HandleIterator = struct {
+            rows: []Row,
+            at: usize = 0,
+
+            pub fn next(self: *HandleIterator) ?H {
+                while (self.at < self.rows.len) {
+                    const at = self.at;
+                    self.at += 1;
+                    const row = &self.rows[at];
+                    if (row.value != null) return build(H, @intCast(at), row.generation);
+                }
+                return null;
+            }
+        };
+
         /// Whether every index is spent, the precondition `mint` asserts.
         pub fn full(self: *const Self) bool {
             comptime std.debug.assert(role == .owner);

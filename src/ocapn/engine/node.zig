@@ -288,14 +288,16 @@ pub const Node = struct {
     /// redeemed table). Borrowed peers survive with their Node-dependent session
     /// authority already retired and their services pointer severed.
     pub fn deinit(self: *Node) void {
-        // Batches charge recipient Peers and may own a consumed proxy fire, so
-        // retire them while every borrowed recipient store is still reachable.
-        passable_batches.deinitAll(self);
-
-        // Spend every committed recipient's terminal escrow while borrowed
-        // Peer stores are still reachable. Node-owned peers are destroyed
-        // immediately afterward; borrowed peers retain the correlated break.
+        // Spend every committed recipient's terminal escrow, then retire every
+        // batch, which charges recipient Peers and may own a consumed proxy
+        // fire, while borrowed Peer stores are still reachable. A refused break
+        // closes its session inside either walk, and that close sweeps both
+        // tables, so both drain before either is freed. Node-owned peers are
+        // destroyed immediately afterward. Borrowed peers retain the break.
+        proxy_settlement.breakAll(self);
+        passable_batches.retireAll(self);
         proxy_settlement.deinitAll(self);
+        passable_batches.deinitAll(self);
 
         var peer_it = self.peers.valueIterator();
         while (peer_it.next()) |s| {
@@ -527,9 +529,10 @@ pub const Node = struct {
 
     /// Terminal owner cancellation spends every entropy request before an
     /// embedder can turn it into new handoff work. Queued ticket actions become
-    /// stale no-ops. Failure storage and scheduler reservations retire here.
+    /// stale no-ops: the pump drops one whose ticket is gone. Failure storage
+    /// and scheduler reservations retire here.
     pub fn cancelPendingGifts(self: *Node) void {
-        passable_batches.cancelAll(self);
+        passable_batches.retireAll(self);
         gift_tickets.cancelAll(self);
     }
 

@@ -1,5 +1,25 @@
 //! Layouts shared by the portable Loam archive and its storage companion.
+const std = @import("std");
 const shared = @import("c_abi_shared");
+const core = @import("loam_core");
+const access = @import("loam_access");
+const hosting = @import("loam_hosting");
+
+/// The default of one field of `T`. `hosting.Options` and `access.hosting.Service`
+/// each have fields with no default (allocator, store, capabilities), so neither
+/// can be written as `.{}` the way `store_defaults` is.
+fn fieldDefault(comptime T: type, comptime name: []const u8) usize {
+    const info = @typeInfo(T).@"struct";
+    inline for (info.field_names, info.field_types, info.field_attrs) |field, Field, attrs| {
+        if (comptime std.mem.eql(u8, field, name)) return attrs.defaultValue(Field).?;
+    }
+    @compileError(@typeName(T) ++ " has no field " ++ name);
+}
+fn hostingDefault(comptime name: []const u8) usize {
+    return fieldDefault(hosting.Options, name);
+}
+const store_defaults: core.Store.Limits = .{};
+const capability_defaults: access.storage.Capabilities.Limits = .{};
 pub const GlowcapLoamStore = opaque {};
 pub const GlowcapLoamAttachment = opaque {};
 pub const GlowcapLoamCall = opaque {};
@@ -41,38 +61,39 @@ pub const GlowcapLoamInvocationBounds = extern struct {
     dependent: u32,
 };
 pub const GlowcapLoamLimits = extern struct {
-    resident_bytes: usize,
-    staging_bytes: usize,
-    cache_slots: usize,
+    resident_bytes: usize = store_defaults.resident_bytes,
+    staging_bytes: usize = store_defaults.staging_bytes,
+    cache_slots: usize = store_defaults.cache_slots,
     /// Records a walk may read before it needs them. Each holds a cache slot
     /// until demand pins it, so cache_slots covers demand plus this depth.
     /// Zero reads nothing ahead.
-    read_ahead: usize = 8,
-    max_leases: usize,
-    max_changes: usize,
+    read_ahead: usize = store_defaults.read_ahead,
+    max_leases: usize = store_defaults.max_leases,
+    max_changes: usize = store_defaults.max_changes,
     /// Live attachment endpoints. Independent of Store retention tokens.
-    max_references: usize,
-    max_operations: usize,
-    call_bytes: usize = 64 * 1024,
-    pending_bytes: usize = 4 * 1024 * 1024,
+    max_references: usize = capability_defaults.max_references,
+    max_operations: usize = capability_defaults.max_operations,
+    call_bytes: usize = hostingDefault("call_bytes"),
+    pending_bytes: usize = hostingDefault("pending_bytes"),
+    /// The C layout owns this number: the hosting option has no default (null takes the Vat queue allowance).
     ingress_bytes: usize = 1024 * 1024,
     /// Pinned managed records per operation. Directory faults borrow another
     /// lease, and the capability descriptor borrows one more.
-    record_capacity: usize = 8,
+    record_capacity: usize = fieldDefault(access.hosting.Service, "record_capacity"),
     /// Live save proofs in this attachment, including completed call-owned
     /// proofs retained through transaction outcome.
-    max_reference_saves: usize = 64,
+    max_reference_saves: usize = hostingDefault("max_reference_saves"),
     /// Maximum encoded physical record, including its envelope and checksum.
-    record_bytes: usize = 64 * 1024,
+    record_bytes: usize = store_defaults.records.max_record_bytes,
     /// Live Store roots, including restored recipes held through settlement.
-    max_retentions: usize = 128,
+    max_retentions: usize = store_defaults.max_retentions,
     /// Live receipt continuations, independent of pending call admission.
-    max_continuations: usize = 64,
+    max_continuations: usize = hostingDefault("max_continuations"),
     /// Complete immutable intent and exact-target custody per continuation.
-    continuation_bytes: usize = 64 * 1024,
-    max_continuation_targets: usize = 32,
+    continuation_bytes: usize = hostingDefault("continuation_bytes"),
+    max_continuation_targets: usize = hostingDefault("max_continuation_targets"),
     /// Fixed owning reply allowance for each forwarded target execution.
-    forward_reply_bytes: usize = 16 * 1024,
+    forward_reply_bytes: usize = hostingDefault("forward_reply_bytes"),
 };
 pub const GlowcapLoamBound = extern struct { key: u64, value: u64 };
 pub const GlowcapLoamConstraint = extern struct { key: u64, operator: u32 };

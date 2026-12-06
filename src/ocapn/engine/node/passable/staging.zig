@@ -120,7 +120,8 @@ fn admit(
     const counts = try walk.count(self, recipient_peer, payload, inventory);
     const projection_count = counts.total();
     if (projection_count == 0) return null;
-    if (projection_count > recipient.limits().queue_cap or counts.objects > std.math.maxInt(u32))
+    // An occurrence's `u32` index stays below `passable.Occurrence.none`.
+    if (projection_count > recipient.limits().queue_cap or projection_count >= std.math.maxInt(u32))
         return error.QueueCapExceeded;
     const rows = &self.inline_passable_batches;
     const current_occurrences = rows.occurrences_by_recipient.get(recipient_peer) orelse 0;
@@ -129,6 +130,7 @@ fn admit(
     if (next_occurrences > recipient.limits().queue_cap or
         rows.rows.count() >= recipient.limits().queue_cap)
         return error.QueueCapExceeded;
+    // The last id is `passable.BatchId.none`, which no batch holds.
     if (rows.next_id == std.math.maxInt(u64)) return error.CapabilitySpaceExhausted;
     try rows.rows.ensureUnusedCapacity(self.allocator, 1);
     try gift_tickets.ensureUnusedCapacity(self, @intCast(counts.objects));

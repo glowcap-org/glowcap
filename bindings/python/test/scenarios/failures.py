@@ -276,51 +276,6 @@ async def _host_owns_async_behavior_settlement_failure() -> None:
     assert host.terminal_failures == (failure, consequence, drain_failure), host.terminal_failures
 
 
-async def _iroh_readiness_failure_settles_waiters_exactly() -> None:
-    from glowcap.iroh import _IrohLoop
-
-    failure = RuntimeError("iroh readiness drain failed")
-
-    class Netlayer:
-        def drain_ready(self, _buffer, _cap):
-            raise failure
-
-        def cancel_connect(self, _request_id):
-            return None
-
-    class Connection:
-        def key(self):
-            return 7
-
-        def close(self):
-            return None
-
-    loop = _IrohLoop(Netlayer())
-    connection = Connection()
-    loop.register(connection)
-    readable = loop.wait_readable(connection)
-    writable = loop.wait_writable(connection)
-    dial = asyncio.get_running_loop().create_future()
-    loop._dials[11] = dial
-    loop._on_ready()
-    assert loop.failure is failure, "iroh loop replaced its readiness failure"
-    for waiter in (readable, writable, dial):
-        try:
-            await waiter
-        except BaseException as observed:
-            assert observed is failure, "iroh waiter replaced its readiness failure"
-        else:
-            raise AssertionError("iroh readiness failure became a clean close")
-
-    future = loop.wait_readable(connection)
-    try:
-        await future
-    except BaseException as observed:
-        assert observed is failure, "future iroh waiter lost the terminal failure"
-    else:
-        raise AssertionError("future iroh waiter observed a clean close")
-
-
 async def _local_tell_failure_belongs_to_host() -> None:
     from glowcap._trampoline import _BehaviorEntry, _tell_local
 

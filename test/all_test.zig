@@ -212,6 +212,7 @@ comptime {
         _ = @import("engine/cross_peer/withdraw_test.zig");
         _ = @import("engine/cross_peer/parked_test.zig");
         _ = @import("engine/cross_peer/parked_admission_test.zig");
+        _ = @import("engine/cross_peer/parked_marks_test.zig");
         _ = @import("engine/cross_peer/capnp_test.zig");
         _ = @import("engine/pairing/handshake_test.zig");
         _ = @import("engine/pairing/route_vocabulary_test.zig");
@@ -241,6 +242,7 @@ comptime {
         _ = @import("engine/node/chains/withdrawals_test.zig");
         _ = @import("engine/node/chains/gifts_test.zig");
         _ = @import("engine/node/chains/proxies_test.zig");
+        _ = @import("engine/node/chains/mentions_test.zig");
     }
     if (wanted(.driver)) {
         _ = @import("driver/fuzz_test.zig");
