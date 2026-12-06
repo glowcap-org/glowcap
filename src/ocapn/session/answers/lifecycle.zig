@@ -102,6 +102,9 @@ pub fn releaseOutbound(self: *Session, id: model.AnswerPosition) session.Error!v
     entry.count -= 1;
     if (entry.count != 0) return;
     const resolver_export = entry.resolverExport();
+    // The last consumer's listener follows through its answer's resolver
+    // export, which any earlier purpose write would have cleared from the row.
+    std.debug.assert(settling_source == null or resolver_export != null);
     const released = store.deinitAnswerCell(self, entry);
     std.debug.assert(released.resolution == 0 and released.queued_calls == 0);
     // Both profiles settle through resolver exports. Retiring that export
