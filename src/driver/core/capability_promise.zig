@@ -211,6 +211,15 @@ pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.Capability
 /// row. Shared by inline-give redemption and answer settlement.
 pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.CapabilityLift) !host_pump.ActionOutcome {
     const resolved = lifted.ref;
+    if (chainRefusal(self, id, resolved)) |message| {
+        // The row stops claiming the lift before its release, which may
+        // abandon rows along the chain, and the break then sees no lift.
+        const failure = Row.Failure.init(engine.Broken.unnamed(message));
+        const row = self.capability_promises.getPtr(id) orelse return .done;
+        row.state = .{ .breaking = failure };
+        self.releaseCapabilityTerminal(resolved, null);
+        return breakPromise(self, id, failure.broken());
+    }
     // Operations first: a listen settled in place runs an in-process
     // listener, which may pass the promise on and owe one more projection.
     try dispatchQueuedOperations(self, id, resolved);
@@ -231,22 +240,58 @@ pub fn retriesLater(err: anyerror) bool {
     return err == error.OutOfMemory or err == error.OutboundBackpressure;
 }
 
+/// Where a capability's chain of settled promises ends: the first
+/// capability that is not a promise fulfilled to another one, and the
+/// promise rows followed to reach it.
+pub const ChainEnd = struct { ref: capability.Ref, hops: usize };
+
+/// Follow `ref` through promises fulfilled to other capabilities. The chain
+/// ends at a non-promise target, a promise in any other state, a missing row,
+/// or a capability that no longer resolves. Null when the chain is longer
+/// than `max_resolution_chain`, the bound the engine holds a stored
+/// resolution chain to. This is the one walk over fulfilled rows.
+pub fn chainEnd(self: *const Host, ref: capability.Ref) ?ChainEnd {
+    var current = ref;
+    var hops: usize = 0;
+    while (true) {
+        const target = self.capabilities.resolve(current) orelse break;
+        if (target != .deferred) break;
+        const row = self.capability_promises.getPtr(target.deferred) orelse break;
+        if (row.state != .fulfilled) break;
+        if (hops == self.opts.limits.max_resolution_chain) return null;
+        hops += 1;
+        current = row.state.fulfilled;
+    }
+    return .{ .ref = current, .hops = hops };
+}
+
+/// Why `id` may not settle to `ref`: the chain from `ref` comes back to `id`,
+/// a loop nothing outside it settles, or one more hop would carry it past
+/// `max_resolution_chain`. Every settle to a capability passes here first, so
+/// no fulfilled row joins a cycle or an over-long chain from its tail.
+fn chainRefusal(self: *const Host, id: capability.PromiseId, ref: capability.Ref) ?[]const u8 {
+    const end = chainEnd(self, ref) orelse return engine.resolution_chain.chain_limit_message;
+    if (self.capabilities.resolve(end.ref)) |target| if (target == .deferred and target.deferred == id)
+        return engine.resolution_chain.cycle_message;
+    if (end.hops >= self.opts.limits.max_resolution_chain) return engine.resolution_chain.chain_limit_message;
+    return null;
+}
+
 /// The data a promise settled to, through promises that settled to other
 /// promises. Null when the chain ends anywhere else.
 pub fn settledData(self: *Host, id: capability.PromiseId) ?*const value_mod.Value {
-    var current = id;
-    while (true) {
-        const row = self.capability_promises.getPtr(current) orelse return null;
-        switch (row.state) {
-            .fulfilled_data => |*data| return &data.value,
-            .fulfilled => |ref| {
-                const target = self.capabilities.resolve(ref) orelse return null;
-                if (target != .deferred) return null;
-                current = target.deferred;
-            },
-            .pending, .settling, .settling_data, .breaking, .broken => return null,
-        }
+    var row = self.capability_promises.getPtr(id) orelse return null;
+    if (row.state == .fulfilled) {
+        // A chain past the bound reads as no data, as a broken promise does.
+        const end = chainEnd(self, row.state.fulfilled) orelse return null;
+        const target = self.capabilities.resolve(end.ref) orelse return null;
+        if (target != .deferred) return null;
+        row = self.capability_promises.getPtr(target.deferred) orelse return null;
     }
+    return switch (row.state) {
+        .fulfilled_data => |*data| &data.value,
+        .pending, .settling, .settling_data, .breaking, .broken, .fulfilled => null,
+    };
 }
 
 /// The last step of a fulfillment whose projections and operations are done.
@@ -520,14 +565,27 @@ pub fn sessionReleased(self: *Host, peer_handle: engine.PeerHandle, reason: []co
     }
 }
 
+/// The capability a promise settled to, at the end of its chain of settled
+/// promises. A chain that ends at an unsettled promise reports that one's
+/// state.
 pub fn resolvedRef(self: *Host, id: capability.PromiseId) !capability.Ref {
     const row = self.capability_promises.get(id) orelse return error.UnknownCapability;
-    return switch (row.state) {
+    // A chain past the bound reads as broken. A settle never makes one from
+    // its tail, so only a chain grown from its head end can get here.
+    const end = chainEnd(self, try settledRef(row.state)) orelse return error.PromiseBroken;
+    const target = try self.capabilities.liveTarget(end.ref);
+    if (target != .deferred) return end.ref;
+    const last = self.capability_promises.get(target.deferred) orelse return error.UnknownCapability;
+    return settledRef(last.state);
+}
+
+fn settledRef(state: Row.State) !capability.Ref {
+    return switch (state) {
         .pending, .settling, .settling_data => error.PromisePending,
         .breaking, .broken => error.PromiseBroken,
         // Data is not a target. The listen path reads it.
         .fulfilled_data => error.UncallableTarget,
-        .fulfilled => |ref| if (self.capabilities.liveTarget(ref)) |_| ref else |err| err,
+        .fulfilled => |ref| ref,
     };
 }
 

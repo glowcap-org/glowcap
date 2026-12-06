@@ -423,8 +423,12 @@ fn lowerTargetTracked(
             const row = self.capability_promises.get(id) orelse return error.UnknownCapability;
             switch (row.state) {
                 .fulfilled => |resolved| {
-                    const resolved_target = self.capabilities.resolve(resolved) orelse return error.UnknownCapability;
-                    break :blk try lowerTargetTracked(self, session, resolved, resolved_target);
+                    // A chain past the bound reads as broken. A settle never
+                    // makes one from its tail, so only a chain grown from its
+                    // head end can get here.
+                    const end = capability_promise.chainEnd(self, resolved) orelse return error.PromiseBroken;
+                    const end_target = self.capabilities.resolve(end.ref) orelse return error.UnknownCapability;
+                    break :blk try lowerTargetTracked(self, session, end.ref, end_target);
                 },
                 // Data is a value, not a target. `lowerValueInner` lowers it
                 // in place of the capability.

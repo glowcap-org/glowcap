@@ -139,28 +139,22 @@ fn observeCapability(
 ) !CapabilityResolution {
     try self.claimOwner();
     try self.admitApplicationOperation();
-    var current = target;
-    var resolved_target = try self.capabilities.liveTarget(current);
-    while (resolved_target == .deferred) {
+    // A chain past the bound reads as broken. A settle never makes one from
+    // its tail, so only a chain grown from its head end can get here.
+    const current = (capability_promise.chainEnd(self, target) orelse return error.PromiseBroken).ref;
+    const resolved_target = try self.capabilities.liveTarget(current);
+    if (resolved_target == .deferred) {
         const promise = self.capability_promises.get(resolved_target.deferred) orelse
             return error.UnknownCapability;
-        switch (promise.state) {
-            .pending, .settling, .settling_data => {
-                const id = try capability_promise.queueListen(self, resolved_target.deferred, session);
-                if (drive_now) host_pump.finishCommittedWork(self, session);
-                return .{ .pending = id };
-            },
-            .fulfilled => |resolved| {
-                current = resolved;
-                resolved_target = try self.capabilities.liveTarget(current);
-            },
+        const id = switch (promise.state) {
+            .pending, .settling, .settling_data => try capability_promise.queueListen(self, resolved_target.deferred, session),
+            // The chain ends only at a row not fulfilled to a capability.
+            .fulfilled => unreachable,
             // Late observation preserves the same outcome as a queued listen.
-            .fulfilled_data, .breaking, .broken => {
-                const id = try capability_promise.listenSettled(self, resolved_target.deferred, session);
-                if (drive_now) host_pump.finishCommittedWork(self, session);
-                return .{ .pending = id };
-            },
-        }
+            .fulfilled_data, .breaking, .broken => try capability_promise.listenSettled(self, resolved_target.deferred, session),
+        };
+        if (drive_now) host_pump.finishCommittedWork(self, session);
+        return .{ .pending = id };
     }
     const routed = try self.routeCapability(session, current, .any_target);
     if (accept_objects and (routed.target == .local or routed.target.far.kind == .object)) {
