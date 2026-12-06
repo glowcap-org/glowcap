@@ -284,6 +284,7 @@ fn a_line_with_files_steers_once_its_files_are_saved() {
 	)
 	.unwrap();
 	assert!(heard.try_recv().unwrap().contains("inbox/1/1-a"));
+	assert!(!at.steers.keeps(&at.room, Seq(2)), "the told line's files stayed kept");
 	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
 	assert_eq!(at.ledger.open(), [at.id]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), None);
@@ -308,6 +309,10 @@ fn a_line_whose_move_is_not_written_keeps_its_waiting_turn() {
 	displaced.restore();
 	assert!(matches!(failed, Err(Error::Storage(_))), "{failed:?}");
 	assert!(heard.try_recv().is_err());
+	assert!(
+		!at.steers.keeps(&at.room, Seq(2)),
+		"an unmoved line's files stayed kept"
+	);
 	assert_eq!(triggers(&at.ledger, at.id), [1]);
 	assert_eq!(triggers(&at.ledger, wanted.waiting), [2]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), Some(wanted.waiting));
@@ -333,6 +338,7 @@ fn files_saved_for_an_ended_run_move_nothing_into_the_next() {
 	)
 	.unwrap();
 	assert!(heard.try_recv().is_err());
+	assert!(!at.steers.keeps(&at.room, Seq(2)), "an ended run's files were kept");
 	assert_eq!(triggers(&at.ledger, at.id), [1]);
 	assert_eq!(triggers(&at.ledger, first.waiting), [2]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), Some(first.waiting));

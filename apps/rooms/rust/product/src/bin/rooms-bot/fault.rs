@@ -127,6 +127,12 @@ points! {
 		/// The ledger write that records a turn's agent line, which fails as a
 		/// disk error does after its transcript is hosted.
 		AgentLineWrite = "agent-line-write",
+		/// The ledger write that moves a steering line into the working turn,
+		/// which fails as a disk error does, so the loop waits.
+		SteerWrite = "steer-write",
+		/// The same write, failing with a refused permission, which waiting
+		/// does not clear.
+		SteerRefused = "steer-refused",
 		/// The ledger write that records a run that ended in a retry, which
 		/// fails as a disk error does, so the turn thinks again after a wait.
 		RetryWrite = "retry-write",

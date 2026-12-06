@@ -15,8 +15,13 @@ fn read(path: &Path) -> String {
 /// A direct conversation `c1` whose turn works until `release`, with the next
 /// fetches of a file answered as `faults` say (`fetch-faults` in the stand-in).
 fn working(label: &str, faults: &[&str]) -> (Rig, Bot, PathBuf) {
+	working_at(label, faults, None)
+}
+
+/// [`working`], with the bot armed at `fault`.
+fn working_at(label: &str, faults: &[&str], fault: Option<&str>) -> (Rig, Bot, PathBuf) {
 	let rig = hosting(label);
-	let bot = rig.serve(acp(), None);
+	let bot = rig.serve(acp(), fault);
 	rig.direct(1, "c1", "wait-file:read it");
 	let workdir = rig.workdir("c1");
 	eventually("the turn to start", || {
@@ -213,4 +218,44 @@ fn a_second_line_read_during_the_download_is_heard_after_the_first() {
 		asked.contains("and then this") && !asked.contains("see this"),
 		"{asked}"
 	);
+}
+
+/// The move's ledger write fails as a disk error does: the loop waits, the
+/// files are let go, and the line keeps its waiting turn, which asks it once
+/// the working turn is done.
+#[test]
+fn a_line_whose_move_is_not_written_takes_its_own_turn() {
+	let (rig, bot, workdir) = working_at("bot-steer-files-unwritten", &["wait"], Some("steer-write"));
+	filed(&rig, 2, "see this");
+	let waiting = waiting_turn(&rig, 2);
+	std::fs::write(rig.rooms.join("fetch-go"), "").unwrap();
+	eventually("the loop to wait after the failed move", || {
+		rig.log().contains("os error 5").then_some(())
+	});
+	let ids: Vec<_> = holding(&rig, 2).iter().map(|row| row["id"].as_u64()).collect();
+	assert_eq!(ids, [Some(waiting)], "the line left its waiting turn");
+	std::fs::write(workdir.join("release"), "").unwrap();
+	let prompts = workdir.join("prompts.log");
+	eventually("the line's own run", || {
+		(read(&prompts).lines().count() == 2).then_some(())
+	});
+	rig.wait_for_cursor(2);
+	assert!(bot.stop().success());
+	assert!(read(&workdir.join("steered.txt")).is_empty());
+	let asked = read(&workdir.join("prompt.txt"));
+	assert!(asked.contains("see this"), "{asked}");
+	assert_eq!(lines(&rig).len(), 2);
+}
+
+/// The move's ledger write is refused, which waiting does not clear, so the
+/// bot stops serving with the failure.
+#[test]
+fn a_move_whose_write_is_refused_ends_serving() {
+	let (rig, mut bot, workdir) = working_at("bot-steer-files-refused", &["wait"], Some("steer-refused"));
+	filed(&rig, 2, "see this");
+	waiting_turn(&rig, 2);
+	std::fs::write(rig.rooms.join("fetch-go"), "").unwrap();
+	assert!(!bot.process.wait().success(), "the bot served on");
+	assert!(rig.output().contains("os error 13"), "{}", rig.output());
+	assert!(read(&workdir.join("steered.txt")).is_empty());
 }

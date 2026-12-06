@@ -86,3 +86,62 @@ fn a_steering_line_with_files_waits_unheld_at_a_full_ledger() {
 	assert_eq!(triggers(&at.ledger, wanted.waiting), [2]);
 	assert_eq!(at.lanes.waiting(), 0);
 }
+
+/// Files land for a run that still takes input, but its turn can take no
+/// more lines: they are let go, and the line keeps its waiting turn.
+#[test]
+fn files_for_a_turn_that_cannot_take_the_line_are_let_go() {
+	let mut at = working("bot-intake-files-refused");
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	at.lanes.queue(&at.room, filed(2, "@bot this one"));
+	let wanted = only(held!(at).unwrap());
+	at.ledger.retry(&at.store, at.id, "tried".into()).unwrap();
+	join(
+		&mut at.lanes,
+		&mut at.ledger,
+		&at.store,
+		&at.steers,
+		landed(&wanted, saved()),
+	)
+	.unwrap();
+	assert!(heard.try_recv().is_err());
+	assert!(
+		!at.steers.keeps(&at.room, Seq(2)),
+		"the refused line's files stayed kept"
+	);
+	assert_eq!(triggers(&at.ledger, at.id), [1]);
+	assert_eq!(triggers(&at.ledger, wanted.waiting), [2]);
+	assert_eq!(at.lanes.first_unstarted(&at.room), Some(wanted.waiting));
+}
+
+/// An older turn that has not started is at the lane's front, as a halted
+/// turn is, so the line would jump it: it does not move, its files are let
+/// go, and it runs as its own turn after the older one.
+#[test]
+fn a_line_behind_an_older_unstarted_turn_keeps_its_own() {
+	let mut at = working("bot-intake-files-behind");
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	at.lanes.queue(&at.room, filed(2, "@bot this one"));
+	let wanted = only(held!(at).unwrap());
+	at.lanes.halted(&at.room, at.id);
+	join(
+		&mut at.lanes,
+		&mut at.ledger,
+		&at.store,
+		&at.steers,
+		landed(&wanted, saved()),
+	)
+	.unwrap();
+	assert!(heard.try_recv().is_err());
+	assert!(
+		!at.steers.keeps(&at.room, Seq(2)),
+		"the unmoved line's files stayed kept"
+	);
+	assert_eq!(triggers(&at.ledger, at.id), [1]);
+	assert_eq!(triggers(&at.ledger, wanted.waiting), [2]);
+	assert_eq!(at.lanes.next(), Some((at.room.clone(), at.id)));
+	at.lanes.started(&at.room);
+	at.ledger.done(&at.store, at.id).unwrap();
+	at.lanes.release(&at.room);
+	assert_eq!(at.lanes.next(), Some((at.room.clone(), wanted.waiting)));
+}

@@ -14,12 +14,14 @@ use super::feed::Feed;
 use crate::bot::{
 	classify::{Seq, Trigger},
 	error::Error,
+	fault::{self, Fail},
 	inbox::Fetched,
 	ledger::{Ledger, MAX_TRIGGERS, TurnId},
 	prompt,
 	rooms::ConversationId,
 	store::Store,
 };
+use rooms_platform::storage::StorageError;
 use std::{
 	cell::{Cell, RefCell},
 	collections::BTreeMap,
@@ -130,6 +132,15 @@ impl Steers {
 		}
 	}
 
+	/// Whether files saved for line `seq` of `conversation` are kept.
+	#[cfg(test)]
+	pub fn keeps(&self, conversation: &ConversationId, seq: Seq) -> bool {
+		self.open
+			.borrow()
+			.get(conversation)
+			.is_some_and(|steer| steer.saved.contains_key(&seq))
+	}
+
 	/// Line `seq` of `conversation` left its lane without being told, so the
 	/// files saved for it are let go.
 	pub fn left(&self, conversation: &ConversationId, seq: Seq) {
@@ -182,9 +193,21 @@ impl Steers {
 		trigger: &Trigger,
 	) -> Result<bool, Error> {
 		let told = match self.open.borrow_mut().get_mut(conversation) {
-			Some(steer) if steer.run == run && ledger.can_steer_from(waiting, steer.turn, &trigger.event) => {
-				steer.told(trigger, |turn| ledger.steer_from(store, waiting, turn, &trigger.event))
-			}
+			Some(steer) if steer.run == run && ledger.can_steer_from(waiting, steer.turn, &trigger.event) => steer
+				.told(trigger, |turn| {
+					let failed = |code| {
+						Err(Error::Storage(StorageError::Io(std::io::Error::from_raw_os_error(
+							code,
+						))))
+					};
+					if fault::fails(Fail::SteerWrite) {
+						return failed(5);
+					}
+					if fault::fails(Fail::SteerRefused) {
+						return failed(13);
+					}
+					ledger.steer_from(store, waiting, turn, &trigger.event)
+				}),
 			_ => Ok(None),
 		};
 		if !matches!(told, Ok(Some(_))) {
