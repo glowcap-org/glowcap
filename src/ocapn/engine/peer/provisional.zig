@@ -11,6 +11,9 @@
 //! window's rows, which keeps every other row in order, and undoes exactly
 //! that. A row that a step emitted before the outcome has left the Peer and
 //! stays sent.
+//!
+//! The window's close tells the Node, which keeps or withdraws the proxy
+//! recipients its sends committed (`admission.windowClosed`).
 
 const std = @import("std");
 const model = @import("model");

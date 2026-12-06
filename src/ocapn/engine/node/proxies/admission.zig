@@ -10,6 +10,8 @@ const actions = @import("../actions.zig");
 const node_mod = @import("../../node.zig");
 const passable = @import("../passable.zig");
 const topology = @import("topology.zig");
+const membership = @import("../peers/membership.zig");
+const node_services = @import("../../node_services.zig");
 
 const Node = node_mod.Node;
 const Internal = node_mod.Internal;
@@ -90,7 +92,7 @@ const PreparedRecipient = struct {
         self.* = undefined;
     }
 
-    fn commit(self: *PreparedRecipient, node: *Node) void {
+    fn commit(self: *PreparedRecipient, node: *Node, window: topology.WindowStanding) void {
         // `Prepared.commit` commits the home before its recipients.
         const proxy = node.promise_proxies.getPtr(self.home_key) orelse unreachable;
         topology.appendRecipient(node, self.home_key, proxy, .{
@@ -98,7 +100,7 @@ const PreparedRecipient = struct {
             .export_position = self.projection.export_position,
             .target = self.projection.answer_target,
             .failure_reason = self.failure_reason,
-        });
+        }, window);
         self.committed = true;
     }
 };
@@ -125,86 +127,101 @@ pub const Prepared = struct {
         self.commitAs(node, false);
     }
 
-    /// Commit for a send inside an open provisional window (ADR-0058), and
-    /// append one receipt per recipient so the window's outcome can keep or
-    /// withdraw it. `receipts` has room for every recipient.
-    pub fn commitProvisional(
-        self: *Prepared,
-        node: *Node,
-        receipts: *std.ArrayList(Receipt),
-    ) void {
+    /// Commit for a send inside an open provisional window (ADR-0058). Each
+    /// recipient row is retractable, so the window's outcome can keep or
+    /// withdraw it.
+    pub fn commitProvisional(self: *Prepared, node: *Node) void {
         self.commitAs(node, true);
-        for (self.recipients.items) |recipient| receipts.appendAssumeCapacity(.{
-            .home_key = recipient.home_key,
-            .peer = recipient.peer,
-            .export_position = recipient.projection.export_position,
-            .target = recipient.projection.answer_target,
-        });
     }
 
     fn commitAs(self: *Prepared, node: *Node, provisional: bool) void {
         var groups = self.groups.valueIterator();
         while (groups.next()) |group| if (group.prepared_home) |*home|
             home.commit(node, provisional);
-        for (self.recipients.items) |*recipient| recipient.commit(node);
+        // `prepare` projects every recipient onto its one recipient session,
+        // so the batch shares one window state.
+        if (self.recipients.items.len != 0) {
+            const window = topology.windowFor(node, self.recipients.items[0].peer, provisional);
+            for (self.recipients.items) |*recipient| {
+                std.debug.assert(recipient.peer == self.recipients.items[0].peer);
+                recipient.commit(node, window);
+            }
+        }
         actions.commitProxyReservations(node, self.recipients.items.len);
         self.committed = true;
     }
 };
 
-/// One recipient a provisional send added to a promise proxy.
-pub const Receipt = struct {
-    home_key: topology.HomeKey,
-    peer: PeerHandle,
-    export_position: model.ExportPosition,
-    target: session_mod.AnswerTarget,
-};
-
-/// The window that made the send committed: the recipient stays, and so does
-/// a home that send created.
-pub fn keep(self: *Node, receipt: Receipt) void {
-    const proxy = self.promise_proxies.getPtr(receipt.home_key) orelse return;
-    proxy.provisional = false;
-}
-
-/// The window that made the send was retracted. Its carrier is already gone
-/// from the recipient Peer, which released the carrier's export retain, so
-/// only the rows the commit created remain: the recipient's promise
-/// projection, unless that release already collected it, its proxy entry,
-/// and, when the window created the proxy and no recipient is left, the home
-/// listener and its queued listen.
-pub fn withdraw(self: *Node, receipt: Receipt) void {
-    const proxy = self.promise_proxies.getPtr(receipt.home_key) orelse unreachable;
-    const index = for (proxy.recipients.items, 0..) |recipient, i| {
-        if (recipient.peer == receipt.peer and std.meta.eql(recipient.target, receipt.target))
-            break i;
-    } else unreachable;
-    // Nothing reads recipient order, so a swap keeps the removal constant.
-    var removed = topology.removeRecipient(self, receipt.home_key, proxy, @intCast(index));
-    topology.retireEscrow(self, &removed);
-    // A settled projection belongs to its settlement: the carrier drain or
-    // the partner's release collects it. Only the pending projection this
-    // receipt admitted, still under the admitted stamp, is abandoned here.
-    if (self.peer(receipt.peer)) |recipient| {
-        const state = &recipient.session_state;
-        if (state.answerTargetNamed(receipt.target.name)) |live| {
-            if (std.meta.eql(live, receipt.target) and state.peekResolutionNamed(receipt.target.name) == null)
-                state.abandonLocalPromiseProjection(receipt.export_position);
+/// A provisional window on `peer_handle` closed, after the Peer retracted or
+/// kept its carriers. Linking put every recipient committed while the window
+/// was open at the head of this session's chain, each saying so on its own
+/// row. The walk starts at the head and ends at the first recipient outside
+/// the window. A retractable recipient is kept or withdrawn, newest first. A
+/// kept or staying recipient ends outside the window, and a withdrawn one is
+/// gone.
+pub fn windowClosed(self: *Node, peer_handle: PeerHandle, outcome: node_services.ProvisionalClose) void {
+    // The window closes through this session's services, so it is a member.
+    var cursor = membership.chainsOf(self, peer_handle).proxy_recipients;
+    while (!topology.RecipientChain.isNone(cursor)) {
+        const key = cursor;
+        // Every key on a chain names a recipient of a published row.
+        const proxy = self.promise_proxies.getPtr(key.proxy) orelse unreachable;
+        const recipient = &proxy.recipients.items[key.index];
+        cursor = recipient.chain.next;
+        switch (recipient.window) {
+            .outside => return,
+            .stays => recipient.window = .outside,
+            .retractable => switch (outcome) {
+                .keep => {
+                    recipient.window = .outside;
+                    proxy.provisional = false;
+                },
+                .retract => cursor = withdraw(self, key, proxy, cursor),
+            },
         }
     }
-    if (proxy.recipients.items.len != 0) return;
+}
+
+/// The window that committed the retractable recipient `key` names was retracted.
+/// Its carrier is already gone from the recipient Peer, which released the
+/// carrier's export retain, so only the rows the commit created remain: the
+/// recipient's promise projection, unless that release already collected it,
+/// its proxy entry, and, when the window created the proxy and no recipient
+/// is left, the home listener and its queued listen. Returns the key of the
+/// recipient that follows on the chain once this one is gone.
+fn withdraw(self: *Node, key: topology.RecipientKey, proxy: *topology.Proxy, next: topology.RecipientKey) topology.RecipientKey {
+    // Nothing reads recipient order, so a swap keeps the removal constant.
+    var removed = topology.removeRecipient(self, key.proxy, proxy, key.index);
+    topology.retireEscrow(self, &removed);
+    // The swap re-keyed the proxy's last recipient to the freed index. When
+    // that recipient is the next on the chain, its key is now `key`.
+    const moved: topology.RecipientKey = .{ .proxy = key.proxy, .index = @intCast(proxy.recipients.items.len) };
+    const following = if (std.meta.eql(next, moved)) key else next;
+    // A settled projection belongs to its settlement: the carrier drain or
+    // the partner's release collects it. Only the pending projection this
+    // recipient admitted, still under the admitted stamp, is abandoned here.
+    const state = &(self.peer(removed.peer) orelse unreachable).session_state;
+    if (state.answerTargetNamed(removed.target.name)) |live| {
+        if (std.meta.eql(live, removed.target) and state.peekResolutionNamed(removed.target.name) == null)
+            state.abandonLocalPromiseProjection(removed.export_position);
+    }
+    if (proxy.recipients.items.len != 0) return following;
     // A committed proxy left with no recipient settles nobody: it leaves as a
     // recipient's close removes one.
-    if (!proxy.provisional) return topology.remove(self, receipt.home_key);
+    if (!proxy.provisional) {
+        topology.remove(self, key.proxy);
+        return following;
+    }
 
-    var withdrawn = topology.take(self, receipt.home_key) orelse unreachable;
-    topology.unindexProxy(self, receipt.home_key.home, &withdrawn);
-    if (self.peer(receipt.home_key.home)) |home| {
+    var withdrawn = topology.take(self, key.proxy) orelse unreachable;
+    topology.unindexProxy(self, key.proxy.home, &withdrawn);
+    if (self.peer(key.proxy.home)) |home| {
         const listener = model.ExportPosition.from(withdrawn.listener_export);
         home.withdrawQueuedListen(listener);
         releaseHomeListener(home, listener, withdrawn.current_wire_pos);
     }
     withdrawn.deinit(self.allocator);
+    return following;
 }
 
 /// Give back a home listener that never fired: its settling claim or

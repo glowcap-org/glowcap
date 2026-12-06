@@ -393,10 +393,11 @@ declaration under `src/`.
   and proxy recipients so a close visits only its own. On a 64-bit target the
   links add 16 bytes to a route row (40), a pending withdrawal (64), and an
   inline Passable batch (304), 32 to each batch gift (168), batch promise
-  (160), and promise proxy (88), and 48 to each proxy recipient (104), each
-  held by `row_chain.holdSize`. The seven heads in `Chains` take 88 of the
-  slot's 120 bytes (`slot_struct_budget_bytes`), and `Node.removing` adds one
-  pointer. Linking, unlinking, re-keying, and draining allocate nothing.
+  (160), and promise proxy (88), and 48 to each proxy recipient (112, with
+  its window state), each held by `row_chain.holdSize`. The seven heads in
+  `Chains` take 88 of the slot's 120 bytes (`slot_struct_budget_bytes`), and
+  `Node.removing` adds one pointer. Linking, unlinking, re-keying, and
+  draining allocate nothing.
 - **Deposit-gift tree**: `handoff_gifter.prepareDepositGiftInBatch`, over
   `model.cloneMessage`. One owned deliver per handoff deposit, built from the
   borrowed gift id and reference, because lowering and shortening rewrite its

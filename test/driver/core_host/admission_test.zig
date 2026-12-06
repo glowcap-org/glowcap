@@ -97,10 +97,10 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // 16-byte arena state to the last completion; sessions stay unchanged.
     // ADR-0058 adds 32 to the Host's Vat: the list of ingresses with sends
     // staged by the running turn, and that turn's failure. Staging sits on the
-    // Vat so sessions pay nothing for it. ADR-0058 adds 104 more: the Vat's
-    // list of layers waiting on that turn's outcome, the Host's lowering
-    // receipts held until it, and the Node's batches staged for it. A
-    // session's Peer gains one flag and stays within its struct budget.
+    // Vat so sessions pay nothing for it. ADR-0058 adds 72 more: the Vat's
+    // list of layers waiting on that turn's outcome and the Host's lowering
+    // receipts held until it. A session's Peer gains one flag and stays within
+    // its struct budget.
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
     // A public local completion has no peer. Its diagnostic presence tag
     // adds one word to each action seat and the Host's last-action storage.
@@ -138,7 +138,7 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // Its backing exists only when dials overlap at a concrete target.
     // The Node's pointer to the session `removePeer` is removing adds one word.
     // The Node's relief seat count adds one word.
-    try std.testing.expectEqual(@as(usize, 2976), @sizeOf(Host));
+    try std.testing.expectEqual(@as(usize, 2944), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }
