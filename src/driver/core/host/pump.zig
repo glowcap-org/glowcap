@@ -51,6 +51,7 @@ pub fn finishVerb(self: *Host) !void {
         if (self.deferred_releases == null) break;
     }
     capability_promise.checkProjectionLinks(self);
+    @import("../vows/session_rows.zig").checkLists(self);
 }
 
 /// The tail of a verb whose effect already committed, so a failure is no

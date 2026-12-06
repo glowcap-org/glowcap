@@ -109,8 +109,8 @@ pub fn release(self: *Host, vow_id: u64) !void {
     // A row settled by its fire has a completion queued for the drain, or
     // drained already. A row this release cancels has neither.
     const fired = row.settled;
-    if (row.owner == .owning) {
-        if (row.owner.owning.destination != .public) return error.SessionlessVow;
+    if (row.role == .owning) {
+        if (row.role.owning.destination != .public) return error.SessionlessVow;
         @import("../host/local_completion.zig").releasePending(self, row);
         return;
     }
@@ -191,28 +191,19 @@ fn retireReleased(self: *Host, row: *VowRow, fired: bool) void {
     settlement.retireRow(self, row);
 }
 
-/// Retire every vow edge owned by `session` before its Port is freed. Resolver
-/// rows are sessionless storage but can carry one deferred answer for this
-/// session. Ordinary rows cancel their exact producer before destruction.
+/// Retire every vow edge owned by `session` before its Port is freed. Each
+/// list drains from its head, and each turn retires the head, so a callback
+/// that retires another row of the list leaves the drain correct. Held
+/// operations go first: a resolver row owes this session a deferred answer,
+/// and a wire-answer row still finds its source session at retire. Ordinary
+/// rows then cancel their exact producer before destruction.
 pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) void {
     const peer_handle = session.peer_handle;
-    var doomed: [64]u64 = undefined;
-
-    while (true) {
-        var n: usize = 0;
-        var resolvers = self.resolver_index.iterator();
-        while (resolvers.next()) |entry| {
-            const row = self.vows.get(entry.value_ptr.vow_id) orelse unreachable;
-            if (row.forwardedPeer() != peer_handle) continue;
-            doomed[n] = entry.key_ptr.*;
-            n += 1;
-            if (n == doomed.len) break;
-        }
-        if (n == 0) break;
-        for (doomed[0..n]) |resolver_id| {
-            const entry = self.resolver_index.get(resolver_id) orelse unreachable;
-            const row = self.vows.get(entry.vow_id) orelse unreachable;
-            std.debug.assert(row.forwardedPeer() == peer_handle);
+    while (session.vow_rows.held) |row| switch (row.role) {
+        .local_resolver, .wire_resolver => |held| {
+            std.debug.assert(held.peer == peer_handle);
+            const entry = self.resolver_index.get(held.resolver) orelse unreachable;
+            std.debug.assert(entry.vow_id == row.id);
             self.vat.breakVow(entry.vat_resolver, Broken.unnamed(reason)) catch |err| switch (err) {
                 // The reason could not be copied into the settle arena. The
                 // vow still breaks, under a reason that needs no allocation.
@@ -221,45 +212,44 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
                 // top level, outside any turn or callback.
                 else => unreachable,
             };
+            // The break reaches the deferred answer's listeners, never this row.
+            std.debug.assert(session.vow_rows.held == row);
             settlement.markRowSettled(self, row);
-            std.debug.assert(self.resolver_index.remove(resolver_id));
+            std.debug.assert(self.resolver_index.remove(held.resolver));
             settlement.retireRow(self, row);
             self.finishSessionOperation(session);
-        }
-    }
+        },
+        .wire_forward => |forward| {
+            std.debug.assert(forward.source == peer_handle);
+            retireWireAnswer(self, row, reason);
+        },
+        else => unreachable,
+    };
 
-    while (true) {
-        var n: usize = 0;
-        var it = self.vows.iterator();
-        while (it.next()) |entry| {
-            const row = entry.value_ptr.*;
-            const row_peer = row.peer() orelse continue;
-            if (row_peer != peer_handle and !(row.forwarded == .wire_answer and row.forwarded.wire_answer == peer_handle)) continue;
-            doomed[n] = entry.key_ptr.*;
-            n += 1;
-            if (n == doomed.len) break;
+    while (session.vow_rows.owned) |row| {
+        if (row.role == .wire_forward) {
+            retireWireAnswer(self, row, reason);
+            continue;
         }
-        if (n == 0) return;
-        for (doomed[0..n]) |id| {
-            const row = self.vows.get(id) orelse unreachable;
-            if (row.forwarded == .wire_answer) {
-                const producer = self.sessionForPeer(row.peer().?) orelse unreachable;
-                const listener = row.inner.?;
-                // Either end may close first. Retire the actual producer's
-                // exact listener and answer before returning the completion
-                // box, even when that producer's session stays open.
-                retireUnwatched(self, row, producer);
-                listener.func(listener.ctx, .{ .broken = Broken.unnamed(reason) });
-                continue;
-            }
-            settlement.cancelObserverRelease(row, session);
-            if (!row.settled) {
-                cancelPendingTerminal(self, row, session);
-            } else if (row.answer_release == .shared) {
-                const owned = row.pending_cancel.shared_answer;
-                owned.func(self, row.id, owned.owner);
-            }
-            settlement.retireRow(self, row);
+        settlement.cancelObserverRelease(row, session);
+        if (!row.settled) {
+            cancelPendingTerminal(self, row, session);
+        } else if (row.answer_release == .shared) {
+            const owned = row.pending_cancel.shared_answer;
+            owned.func(self, row.id, owned.owner);
         }
+        // A producer's cancel ends its own state, never this row.
+        std.debug.assert(session.vow_rows.owned == row);
+        settlement.retireRow(self, row);
     }
+}
+
+/// Either end may close first. Retire the actual producer's exact listener
+/// and answer before returning the completion box, even when that producer's
+/// session stays open.
+fn retireWireAnswer(self: *Host, row: *VowRow, reason: []const u8) void {
+    const producer = self.sessionForPeer(row.peer().?) orelse unreachable;
+    const listener = row.inner.?;
+    retireUnwatched(self, row, producer);
+    listener.func(listener.ctx, .{ .broken = Broken.unnamed(reason) });
 }

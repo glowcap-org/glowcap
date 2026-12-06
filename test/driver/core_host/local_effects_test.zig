@@ -235,7 +235,7 @@ test "core host local callback effects preserve public resolver on reply allocat
     failing.fail_index = std.math.maxInt(usize);
     // Exercise the public reply owner's transfer itself, before the resolver
     // witness below exercises queue adoption through the Host consumer.
-    const Reply = @TypeOf(host.vows.get(vow).?.owner.owning.destination.public.*);
+    const Reply = @TypeOf(host.vows.get(vow).?.role.owning.destination.public.*);
     var reply: Reply = .{ .producer = .{ .host = &host }, .id = 91 };
     reply.producer.destination = .{ .public = &reply };
     defer reply.deinit();
@@ -337,7 +337,7 @@ test "core host local callback effects warmed admission charges metadata and ove
             if (run == 2) try std.testing.expectEqual(@as(usize, if (tell) 3 else 4), counted.allocs);
             if (!tell) {
                 const row = host.vows.get(vow).?;
-                const reply = row.owner.owning.destination.public;
+                const reply = row.role.owning.destination.public;
                 if (@sizeOf(usize) == 8) try std.testing.expectEqual(@as(usize, 400), @sizeOf(@TypeOf(reply.*)));
             }
             while (try host.takeAction()) |action| {

@@ -114,18 +114,18 @@ pub fn send(host: *host_mod.Host, lease: *const host_mod.Host.PendingWorkLease, 
     // This sessionless row owes a public completion. Reserve it before the
     // queue transaction can commit; ordinary resolver rows owe no action.
     try host.reserveActions(1);
-    row.owner = .{ .owning = &self.producer };
+    row.role = .{ .owning = &self.producer };
     const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
     row.vow = try local.enqueue(host, &self.producer, target, verb, args, charge, installed);
     row.pending_cancel = .{ .row_listener = installed };
-    vows.publishRow(host, row);
+    vows.publishRow(host, row, null);
     host.vow_ids.commit(id);
     return self.id;
 }
 
 /// Detach a public observer without canceling its already-admitted target.
 pub fn releasePending(host: *host_mod.Host, row: *settlement.VowRow) void {
-    const source = row.owner.owning;
+    const source = row.role.owning;
     std.debug.assert(source.destination == .public and !row.settled);
     const listener = host.vat.takeListener(row.vow) orelse unreachable;
     const installed = row.pending_cancel.row_listener;

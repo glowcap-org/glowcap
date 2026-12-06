@@ -140,8 +140,11 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     var vow_it = self.vows.valueIterator();
     while (vow_it.next()) |row| {
         std.debug.assert(row.*.completion == .none);
-        if (row.*.owner == .owning) row.*.owner.owning.release();
-        if (row.*.forwarded == .owning) row.*.forwarded.owning.producer.release();
+        switch (row.*.role) {
+            .owning => |producer| producer.release(),
+            .owning_resolver => |resolver| resolver.producer.release(),
+            else => {},
+        }
         self.allocator.destroy(row.*);
     }
     self.vows.deinit(self.allocator);

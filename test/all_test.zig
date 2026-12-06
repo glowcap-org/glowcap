@@ -394,6 +394,7 @@ comptime {
         _ = @import("driver/core_host/answer_release_test.zig");
         _ = @import("driver/core_host/vow_test.zig");
         _ = @import("driver/core_host/vow/allocation_test.zig");
+        _ = @import("driver/core_host/vow/session_close_test.zig");
         _ = @import("driver/core_host/admission_test.zig");
         _ = @import("driver/core_host/session_cap_test.zig");
         _ = @import("driver/core_host/range_test.zig");

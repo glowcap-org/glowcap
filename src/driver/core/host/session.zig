@@ -67,6 +67,9 @@ pub const HostSession = struct {
     /// set in `indexPartnerKey` (before apply writes `partnerSessionKey`).
     /// Lets `unindexSession` stay O(1) without scanning the map.
     indexed_partner_key: ?[crypto.peer_key_bytes]u8 = null,
+    /// The heads of this session's vow-row lists (`vows/session_rows.zig`),
+    /// so its close reads its own rows and no other session's.
+    vow_rows: @import("../vows/session_rows.zig").Heads = .{},
 
     /// The unconsumed stream tail `Host.feedBytes` keeps between chunks: a
     /// partial frame straddling two reads, or the frames one read coalesced
@@ -508,8 +511,10 @@ pub fn bindVerifiedChannelKey(self: *Host, session: *HostSession, designator: []
 /// notification consumption lives on existing Session rows. The Port keeps
 /// one answer cutoff for bulk breaks. Its indexed listener map costs 16 bytes
 /// more than a hash map header and supports O(1) removal during a cancellable
-/// bulk drain. No completed-answer map is retained.
-pub const host_session_struct_budget_bytes = 528;
+/// bulk drain. No completed-answer map is retained. Two vow-row list heads
+/// cost 16 bytes, one per list, so a session's close reads its own vow rows
+/// and no other session's.
+pub const host_session_struct_budget_bytes = 536;
 comptime {
     if (@sizeOf(HostSession) > host_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
         "driver_core.HostSession is {d} bytes, over the {d}-byte per-session shell budget. " ++

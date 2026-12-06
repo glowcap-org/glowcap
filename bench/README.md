@@ -33,11 +33,11 @@ The base is extracted once under `zig-out/scratch/ab/<rev>` and reused.
 
 A `profile-<bench>` step runs the bench under callgrind. Steps exist for
 `bench-loam`, `bench-outbound`, `bench-dispatch-scaling`,
-`bench-promise-projection`, `bench-stream-drain`, `bench-transports`, and the
-paired interface bench (`profile-interface`), and each writes
-`zig-out/bench-reports/<bench>-profile.md`: for each phase the bench marks,
-the self cost per source file and per function, ranked, and the callers of the
-leaf functions at the top. Read it this way:
+`bench-promise-projection`, `bench-stream-drain`, `bench-transports`,
+`bench-vow-close`, and the paired interface bench (`profile-interface`), and
+each writes `zig-out/bench-reports/<bench>-profile.md`: for each phase the
+bench marks, the self cost per source file and per function, ranked, and the
+callers of the leaf functions at the top. Read it this way:
 
 - Instructions retired (Ir) is the unit. It does not move with load, clock,
   or cache state, so two runs of one build repeat it exactly and a before and
