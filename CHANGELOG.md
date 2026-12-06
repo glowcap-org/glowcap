@@ -60,6 +60,8 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Releasing the last reference to a remote object no longer costs work that grows with the session's sturdyref cache. Before, each release that retired an import scanned every cache entry.
+- `SessionLimits.max_sturdyref_cache_entries` is a `u32`, the width the cache indexes its rows by, so pass a `u32` where you passed a `usize`.
 - The Rust binding's `ErrorKind` has a `WouldBlock` variant for `GLOWCAP_ERR_WOULD_BLOCK`. Match `ErrorKind::WouldBlock` where code matched `ErrorKind::Other(WOULD_BLOCK)`, because that code no longer reaches `Other`.
 - A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
 - A turn in a Rooms bot session carries the link its line shared, so a page that reloads a hosted workspace still answers and stops a pending turn when the room no longer replays that line. A page or session of an earlier release refuses a turn that carries the link. Upgrade the Rooms directory, session, bots, and page together.
