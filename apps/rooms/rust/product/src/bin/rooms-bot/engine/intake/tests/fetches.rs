@@ -47,3 +47,42 @@ fn a_fetch_whose_run_ended_beside_one_for_the_next_run_holds_each_line_once() {
 	assert_eq!(at.ledger.open(), [stale.waiting]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), None);
 }
+
+/// At a full ledger a steering line with files needs a waiting turn it has
+/// no room for, so it stays unheld as any line that needs a turn does, and
+/// admission writes nothing until a turn ends. Then the line is held with
+/// its fetch.
+#[test]
+fn a_steering_line_with_files_waits_unheld_at_a_full_ledger() {
+	let mut at = working("bot-intake-files-full");
+	let (_open, _) = at.steers.open(&at.room, at.id, None);
+	let mut others = Vec::new();
+	for seq in 10.. {
+		if !at.ledger.has_room() {
+			break;
+		}
+		let asked = Asked {
+			conversation: ConversationId::new(format!("o{seq}")),
+			kind: Kind::Direct,
+			triggers: vec![queued(seq).trigger],
+		};
+		others.push(at.ledger.begin(&at.store, asked).unwrap());
+	}
+	at.lanes.queue(&at.room, filed(2, "@bot this one"));
+	let file = at.store.root().join(crate::bot::ledger::FILE);
+	let before = std::fs::read(&file).unwrap();
+	for _ in 0..2 {
+		assert!(held!(at).unwrap().is_empty(), "a line was held at a full ledger");
+		assert_eq!(at.lanes.waiting(), 1, "the line left its lane");
+		assert_eq!(
+			std::fs::read(&file).unwrap(),
+			before,
+			"admission wrote at a full ledger"
+		);
+	}
+	at.ledger.done(&at.store, others[0]).unwrap();
+	let wanted = only(held!(at).unwrap());
+	assert_eq!((wanted.turn, wanted.trigger.seq), (at.id, Seq(2)));
+	assert_eq!(triggers(&at.ledger, wanted.waiting), [2]);
+	assert_eq!(at.lanes.waiting(), 0);
+}
