@@ -7,6 +7,7 @@
 const std = @import("std");
 const model = @import("model");
 const session = @import("../../mod.zig");
+const listen_claims = @import("../../listen_claims.zig");
 
 const Session = session.Session;
 const Error = session.Error;
@@ -237,6 +238,7 @@ pub fn discardUnconsumedSettlingListener(self: *Session, source: session.Promise
     const entry = findImportedPromise(self, source.position) orelse return;
     if (entry.row_id != source.row_id or !unconsumed(entry)) return;
     endUnconsumedListener(self, entry, .arrived);
+    listen_claims.concludeSettling(&entry.sent_listen_modes);
 }
 
 /// Drop the Node consumer of `source`'s listener `resolver_export`. False
@@ -308,6 +310,7 @@ pub fn takeSettlingFollowers(
     promise.settling_followers = .empty;
     giveBackHold(self, promise);
     promise.settling_listener_export = .from(0);
+    listen_claims.concludeSettling(&promise.sent_listen_modes);
     promise.settling_answer = null;
     promise.settling_node_claimed = false;
     return followers;
@@ -453,7 +456,10 @@ pub fn commitSettlingMove(
     }
 
     giveBackHold(self, source_entry);
+    // Shortening discards the source's listen, and the target's own records
+    // the listen that moved there.
     source_entry.settling_listener_export = .from(0);
+    listen_claims.concludeSettling(&source_entry.sent_listen_modes);
     source_entry.settling_answer = null;
     source_entry.settling_node_claimed = false;
     // The target now holds the source's consumers, a retired listener

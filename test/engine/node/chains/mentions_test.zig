@@ -43,13 +43,11 @@ fn fireNaming(node: *Node, home: engine.PeerHandle, listener: u64, wire_pos: u64
 }
 
 /// Each relayed answer after a fire whose value names the home's promise at
-/// `wire_pos`, already settled. In v1_0 each answer holds a fresh promise,
-/// and their one new proxy sends the home a listen. A next home already took
-/// that promise's one settling listen, so admission refuses and each breaks.
-fn expectMentionParkedOrBroken(node: *Node, home: engine.PeerHandle, wire_pos: u64, relayed: []const Relayed) !void {
+/// `wire_pos`, already settled. Each answer holds a fresh promise, and their
+/// one new proxy sends the home a listen. The settled promise's earlier
+/// listen ended, so a next home sends this one as v1_0 does.
+fn expectMentionParked(node: *Node, home: engine.PeerHandle, wire_pos: u64, relayed: []const Relayed) !void {
     const home_peer = node.peer(home).?;
-    if (home_peer.session_state.captp_version == .next)
-        return expectBroken(node, home, relayed, escrowed_reason);
     for (relayed) |each| {
         const recipient = node.peer(each.peer).?;
         try std.testing.expect(recipient.sessionIsOpen());
@@ -117,15 +115,11 @@ fn expectLaterMention(profile: model.CaptpVersion) !void {
     const value = try std.testing.allocator.dupe(u8, "settled");
     try std.testing.expect(try fire(&node, home, settled, .{ .bytes = "settled" }, .{ .fulfill = .{ .bytes = value } }));
     try std.testing.expect(try fireNaming(&node, home, carrier, 4));
-    try expectMentionParkedOrBroken(&node, home, 4, &relayed);
+    try expectMentionParked(&node, home, 4, &relayed);
 }
 
-test "a later mention of a settled promise parks a new proxy in v1_0" {
-    try expectLaterMention(.v1_0);
-}
-
-test "a later mention of a settled promise breaks its recipient in next, which listens once" {
-    try expectLaterMention(.next);
+test "a later mention of a settled promise parks a new proxy in both profiles" {
+    for ([_]model.CaptpVersion{ .v1_0, .next }) |profile| try expectLaterMention(profile);
 }
 
 /// A fire whose list names its own promise, with the recipient list full, so
@@ -153,23 +147,19 @@ fn expectSelfMention(profile: model.CaptpVersion) !void {
     // finds no proxy and is admitted as a later message's would be.
     try std.testing.expect(try fireNaming(&node, home, listener, 4));
     try std.testing.expect(!node.isProxyHomeListener(home, listener));
-    try expectMentionParkedOrBroken(&node, home, 4, relayed);
-    // In v1_0 each relayed answer is one recipient of the new proxy.
+    try expectMentionParked(&node, home, 4, relayed);
+    // Each relayed answer is one recipient of the new proxy.
     for ([_]engine.PeerHandle{ first, second }) |peer| {
         var chained: usize = 0;
-        if (profile == .v1_0) for (relayed) |each| {
+        for (relayed) |each| {
             chained += @intFromBool(each.peer == peer);
-        };
+        }
         try std.testing.expectEqual(chained, try proxy_support.recipientChain(&node, peer));
     }
 }
 
-test "a fire whose value names its own promise parks a new proxy in v1_0, as a later mention does" {
-    try expectSelfMention(.v1_0);
-}
-
-test "a fire whose value names its own promise breaks each recipient in next, as a later mention does" {
-    try expectSelfMention(.next);
+test "a fire whose value names its own promise parks a new proxy in both profiles, as a later mention does" {
+    for ([_]model.CaptpVersion{ .v1_0, .next }) |profile| try expectSelfMention(profile);
 }
 
 /// Project the home's promise 4 to two recipients and return the home

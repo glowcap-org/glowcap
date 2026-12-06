@@ -26,6 +26,7 @@ const std = @import("std");
 
 const model = @import("model");
 const session = @import("mod.zig");
+const listen_claims = @import("listen_claims.zig");
 
 const Session = session.Session;
 
@@ -232,6 +233,7 @@ pub fn completeNodeSettlingResolverCallback(
         std.debug.assert(entry.settling_node_claimed);
         self.giveBackPromiseSettlingHold(entry);
         entry.settling_listener_export = .from(0);
+        listen_claims.concludeSettling(&entry.sent_listen_modes);
         entry.settling_node_claimed = false;
     }
     const retired: session.RetiredResolver = .{ .state = .complete };
@@ -362,4 +364,5 @@ fn clearRetiredSettlingClaim(
     std.debug.assert(entry.settling_followers.items.len == 0);
     std.debug.assert(!entry.settling_node_claimed);
     entry.settling_listener_export = .from(0);
+    listen_claims.concludeSettling(&entry.sent_listen_modes);
 }

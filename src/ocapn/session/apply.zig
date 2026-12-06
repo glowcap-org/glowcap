@@ -78,7 +78,10 @@ fn applyRecvShared(self: *Session, message: anytype, introduced: *const validate
         },
         .resolve => |resolve| {
             if (self.outbound_answers.getPtr(resolve.answer)) |cell| {
-                if (cell.status() == .pending) cell.settle(resolve.resolution);
+                if (cell.status() == .pending) {
+                    cell.settle(resolve.resolution);
+                    listen_claims.concludeSettling(&cell.sent_listen_modes);
+                }
             }
             // A canonical `op:resolve` fulfilling with a `far` reference hands
             // us a new import (the resolved capability), install the recorded
