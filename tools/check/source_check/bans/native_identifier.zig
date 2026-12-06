@@ -5,8 +5,10 @@
 //! glowcap's own codec, the Zig side, and the Rust process of Rooms, depending
 //! on the file. A new identifier under `src/`, `bindings/` and `apps/` takes
 //! the name of the thing it points at instead (`ffi`, `zig`, `host`, `own`,
-//! `glowcap`, `os`). Comments, strings, and docs are not identifiers, and
-//! `reader_voice.vague_labels` already holds them. The word list has that one
+//! `glowcap`, `os`). Under `prose_trees` the same word is refused in comments
+//! and string text too, outside backtick-quoted terms. Elsewhere comments,
+//! strings, and docs are not identifiers, and `reader_voice.vague_labels`
+//! holds the reader pages and Zig doc comments. The word list has that one
 //! owner.
 
 const std = @import("std");
@@ -17,6 +19,34 @@ const reader_voice = @import("../docs/reader_voice.zig");
 const appendViolation = violation_log.appendViolation;
 
 const trees = [_][]const u8{ "src", "bindings", "apps" };
+
+/// Trees whose comments and string text hold the word as well as their
+/// identifiers. Each other tree joins once its own comments are renamed.
+const prose_trees = [_][]const u8{"apps/rooms/rust/"};
+
+fn holdsProse(path: []const u8) bool {
+    for (prose_trees) |tree| {
+        if (std.mem.startsWith(u8, path, tree)) return true;
+    }
+    return false;
+}
+
+/// `line` with each backtick-quoted span blanked: a quoted term such as
+/// `-Dcpu=native` names something outside the sentence. An unclosed span
+/// quotes the rest of the line.
+fn unquoted(line: []const u8, buf: []u8) ?[]const u8 {
+    if (line.len > buf.len) return null;
+    const out = buf[0..line.len];
+    @memcpy(out, line);
+    var i: usize = 0;
+    while (std.mem.findScalarPos(u8, out, i, '`')) |open| {
+        const close = std.mem.findScalarPos(u8, out, open + 1, '`') orelse out.len - 1;
+        @memset(out[open .. close + 1], ' ');
+        i = close + 1;
+        if (i >= out.len) break;
+    }
+    return out;
+}
 
 /// Identifiers that carry the word because something outside the project
 /// names them: Zig's byte-order helpers, the `rustls-native-certs` crate and
@@ -199,14 +229,22 @@ fn scanSource(
 ) !void {
     const language_kind = language(path) orelse return;
     var scan: Scan = .{ .rust = std.mem.endsWith(u8, path, ".rs") };
+    const prose = holdsProse(path);
     var buf: [4096]u8 = undefined;
     var line_no: usize = 0;
     var lines = std.mem.splitScalar(u8, contents, '\n');
     while (lines.next()) |line| {
         line_no += 1;
-        const code = codeOf(line, language_kind, &scan, &buf) orelse continue;
-        const hit = firstVagueIdentifier(code, language_kind) orelse continue;
-        try appendViolation(gpa, violations, "{s}:{d}: the identifier `{s}` carries the word native, which names no one thing: say ffi, zig, host, own, glowcap, or the owner it points at", .{ path, line_no, hit });
+        if (codeOf(line, language_kind, &scan, &buf)) |code| {
+            if (firstVagueIdentifier(code, language_kind)) |hit| {
+                try appendViolation(gpa, violations, "{s}:{d}: the identifier `{s}` carries the word native, which names no one thing: say ffi, zig, host, own, glowcap, or the owner it points at", .{ path, line_no, hit });
+                continue;
+            }
+        }
+        if (!prose) continue;
+        const text = unquoted(line, &buf) orelse continue;
+        const hit = firstVagueIdentifier(text, language_kind) orelse continue;
+        try appendViolation(gpa, violations, "{s}:{d}: `{s}` in a comment or string carries the word native, which names no one thing: name the owner, mechanism, or execution environment", .{ path, line_no, hit });
     }
 }
 
@@ -263,6 +301,18 @@ test "comments, literals, and other words are not identifiers" {
     try expectViolations("apps/a.py", "x = 1  # native\n\"\"\"native\nstill native\"\"\"\ny = 2\n", 0);
     try expectViolations("apps/a.rkt", "; the native loop\n(define alternative 1)\n", 0);
     try expectViolations("src/a.zig", "    \\\\ native in a multiline string\n", 0);
+}
+
+test "the Rooms Rust tree holds the word in comments and strings too" {
+    try expectViolations("apps/rooms/rust/a.rs", "//! The native history writer.\n", 1);
+    try expectViolations("apps/rooms/rust/a.rs", "\t// A native attachment cannot send.\n", 1);
+    try expectViolations("apps/rooms/rust/a.rs", "/// Without starting native work.\n", 1);
+    try expectViolations("apps/rooms/rust/a.rs", "panic!(\"before the native promise settled\");\n", 1);
+    try expectViolations("apps/rooms/rust/a.rs", "let w = World::new(\"bot-native-invite\");\n", 1);
+    try expectViolations("apps/rooms/rust/a.rs", "/* still\n native */\n", 1);
+    try expectViolations("apps/rooms/rust/a.rs", "// Measure with `-Dcpu=native`, the alternative.\n", 0);
+    try expectViolations("apps/rooms/rust/a.rs", "// `rustls_native_certs::load_native_certs` and rustls_native_certs.\n", 0);
+    try expectViolations("apps/a.rs", "// a native attachment\nlet s = \"native\";\n", 0);
 }
 
 test "byte-order helpers and outside names stay allowed" {

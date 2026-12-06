@@ -34,6 +34,8 @@ pub const repl_links = @import("repl/links.zig");
 pub const repl_ecs = @import("repl/ecs/mod.zig");
 pub const repl_exec = @import("repl/exec.zig");
 const repl_history = @import("repl/history.zig");
+const mcp_tests = @import("mcp/mod.zig");
+const ocapn_partner_failure = @import("ocapn/partner_failure.zig");
 const installation_manifest = @import("installation/manifest.zig");
 pub const repl_await_queue = @import("repl/await_queue.zig");
 pub const repl_select = @import("repl/select.zig");
@@ -41,17 +43,16 @@ pub const repl_flash = @import("repl/flash.zig");
 const iroh_sidecar_stub = @import("iroh_sidecar_stub");
 
 comptime {
-    // The `cli/` sources carry unit tests, and Zig only collects tests from
-    // files it actually analyzes. A `pub const` nothing references is not
-    // analyzed, so its tests are in no binary: a test asserting `false` inside
-    // `cli/repl/` would pass. Naming the files that carry tests puts them in
-    // one. `zig build cli-test` roots this file for that.
+    // Zig collects a file's tests only when the build analyzes the file, so a test file is named here.
     _ = repl_blocks;
     _ = repl_history;
     _ = repl_links;
     _ = repl_select;
     _ = repl_ecs;
     _ = installation_manifest;
+    _ = mcp_tests;
+    _ = ocapn_partner_failure;
+    _ = ocapn_listen_background;
     // CLI tests cover registry and orchestration without opening iroh. Link the
     // trap-on-use sidecar test double so this hermetic root needs no Cargo
     // cache; any accidental live iroh call fails at its exact boundary.

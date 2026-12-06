@@ -75,7 +75,7 @@ A room keeps a limited number of threads open and lets the least recently used g
 
 The session stays open while the agent sits idle, and the next message, or a change to its settings, starts the agent again. A member who opens the live session later can still post in it.
 
-When the bot stops or loses its connection, the room removes its session chip. An open record still shows **Lost contact**. After the bot starts again, mention it in the room to open its next session.
+When the bot stops or loses its connection, the room removes its session chip. An open record still shows **Lost contact**, and so does the session's row in the menu of sessions, when Rooms was following it. After the bot starts again, mention it in the room to open its next session.
 
 Whoever asked the work can stop it with its progress ring and answer the agent's questions, and anyone in the session can change the agent's settings from its menu. Each of those is posted in the session for every member to read, and approvals are answered only through the operator's controls.
 

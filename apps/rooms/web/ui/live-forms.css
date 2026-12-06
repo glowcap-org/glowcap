@@ -1,6 +1,6 @@
 /* What a step holds in the opened view, drawn by the form of its body:
    prose, a change to a file, exact text, a tool use, a checklist, and a
-   request. The step around it is live-opened.css. */
+   request. The step around it is live-steps.css. */
 
 .live-aside {
 	margin: 0;
@@ -126,7 +126,7 @@
 /* A request this reader can answer wears the accent, the page's one colour
    for what asks something of you, as its session's chip does. It is a box
    like the step's others, from the label axis with its words inset as
-   theirs are (live-opened.css). */
+   theirs are (live-steps.css). */
 .live-request {
 	display: grid;
 	gap: var(--gap-tight);

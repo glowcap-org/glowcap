@@ -55,7 +55,7 @@ import { LiveOpenedView, openedHead } from "./live/LiveOpenedView.tsx";
 import { LineRow } from "./panes/LineRow.tsx";
 import { RichText } from "./panes/RichText.tsx";
 import { briefSample, following, standing, stopped, wholeSample, withProse } from "./live/sample.ts";
-import { SessionChipView, type SessionStanding } from "./live/SessionChips.tsx";
+import { SessionChipView, type SessionStanding } from "./live/SessionStanding.tsx";
 import { readTerminal } from "./live/terminal/drawing.ts";
 import { terminalStatusText } from "./live/terminal/status.ts";
 import { progressText } from "./live/transcript/progress.ts";

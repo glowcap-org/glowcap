@@ -1,4 +1,4 @@
-//! Native frame lengths account for both requests and callbacks, including
+//! Traced frame lengths account for both requests and callbacks, including
 //! method-name and correlation overhead, rather than estimating Syrup sizes.
 use super::*;
 use rooms_application::room::{inbox::metadata::Metadata, receipt};

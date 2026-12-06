@@ -14,7 +14,9 @@
 // row has no width for, and the sessions past the ones the page follows,
 // stand behind a count at the row's end, which opens a menu of every session.
 // A lone session's chip also says the step at work. With more, each chip
-// keeps its mark, name, and figure, and the menu says the rest.
+// keeps its mark, name, and figure, and the menu says the rest. This file
+// follows the sessions and lays out the row, and `SessionStanding.tsx` draws
+// a chip and a menu row.
 //
 // The row stands in the field's form, but the chips are not the form's in
 // React's tree: the composer draws what stands beside its send from outside
@@ -29,7 +31,8 @@
 // follows it whole, since only a whole copy holds the request and the lines
 // that asked the turn, which say whether this reader may answer it
 // (`transcript/waiting.ts`). Each follow is shared with any view that wants
-// the same object. A session that ended or went away draws no chip.
+// the same object. A session that ended or went away draws no chip, and the
+// menu lists one that lost contact as lost.
 import {
 	lazy,
 	memo,
@@ -42,29 +45,13 @@ import {
 	useState,
 } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
-import type { ThreadContext, TurnPlace } from "../../../lib/live/thread.ts";
-import {
-	liveContextUsed,
-	liveOpenedFallback,
-	liveOpenedPart,
-	liveProgressWords,
-	liveSessionsLabel,
-	liveSessionsMoreName,
-	liveSessionTitle,
-} from "../../../lib/text/live.ts";
+import type { TurnPlace } from "../../../lib/live/thread.ts";
+import { liveOpenedFallback, liveOpenedPart, liveProgressWords, liveSessionsLabel } from "../../../lib/text/live.ts";
 import { liveLoading } from "../../../lib/text/live_parts.ts";
-import {
-	liveSessionAnswerName,
-	liveSessionOpenName,
-	liveSessionsAll,
-	liveSessionsMore,
-} from "../../../lib/text/session_chips.ts";
 import { loadLiveOpened } from "../chunks.ts";
 import { useChipEntrances } from "./chip_entrance.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { useConversationPosting, useRoomsProjection } from "../hooks.ts";
-import { Icon } from "../icons.tsx";
-import { MenuLayer, MenuList, MenuRow, useMenu } from "../Menu.tsx";
 import { useOpenModal } from "../modal.ts";
 import { keyOf, selectedFrom, type Wanted } from "../session/managed/following.ts";
 import { sessionWanted } from "./session_thread.ts";
@@ -72,12 +59,18 @@ import { useSessionReading } from "./session_reading.ts";
 import type { StandingSession } from "./ConversationSessions.tsx";
 import type { LiveLineKind } from "./kind.ts";
 import { liveKind } from "./kinds.ts";
-import { LiveChip, LiveChipFace } from "./LiveChip.tsx";
 import { LiveNote } from "./LiveNote.tsx";
-import { ProgressMark } from "./Marks.tsx";
 import { OpenedCard } from "./OpenedCard.tsx";
 import { LivePlaceProvider, turnLink, useLinePlace, usePublicTurnPlace } from "./place.ts";
-import { contextFigure, contextPercent } from "./thread/context.ts";
+import {
+	type Listed,
+	LOST,
+	MoreSessions,
+	sameStanding,
+	SessionChipView,
+	sessionRank,
+	type SessionReport,
+} from "./SessionStanding.tsx";
 import { waitingSaid, waitsOnReader } from "./transcript/waiting.ts";
 
 const LiveOpened = lazy(loadLiveOpened);
@@ -92,92 +85,6 @@ const transcriptLine = liveKind(TRANSCRIPT_KIND);
 /** A turn's glyph while its record loads. */
 const TURN: LiveLineKind = transcriptLine ?? SESSION;
 
-/** How a session stands, as its chip draws it. `progress` is null while the
- * session is ready for its next ask. `said` names the step at work or the
- * request it waits on. `asks` marks a request this reader can answer, and
- * `waitsOn` says whom a waiting turn waits for. */
-export interface SessionStanding {
-	readonly progress: "working" | "waiting" | null;
-	readonly said: string | null;
-	readonly asks: boolean;
-	readonly context: ThreadContext | null;
-	readonly waitsOn?: string;
-}
-
-/** The chip for `poster`'s session in `room` (null in a direct message). A
- * phone draws the mark and name alone, and so does a chip among others when
- * `brief`. The accessible name keeps the rest. */
-export function SessionChipView(
-	{ poster, room, standing, mobile, brief = false, onOpen }: {
-		poster: string;
-		room: string | null;
-		standing: SessionStanding;
-		mobile: boolean;
-		brief?: boolean;
-		onOpen: (opener: HTMLElement) => void;
-	},
-) {
-	const { progress, asks, context } = standing;
-	const figure = contextFigure(context);
-	return (
-		<LiveChip progress={progress} asks={asks} label={sessionSpoken(poster, room, standing)} onOpen={onOpen}>
-			<SessionFace standing={standing} poster={poster} said={mobile || brief ? null : saidShown(standing)}>
-				{mobile ? null : figure?.figure ?? null}
-			</SessionFace>
-		</LiveChip>
-	);
-}
-
-/** The words a chip or menu row shows of how its session stands: whom a
- * waiting turn waits for, or the step at work. */
-function saidShown({ progress, said, waitsOn }: SessionStanding): string | null {
-	return progress === "waiting" ? waitsOn ?? said : said;
-}
-
-/** Everything a session's chip or menu row says it is, for a screen reader,
- * and what pressing it opens: the session, or the turn that waits on this
- * reader. */
-function sessionSpoken(poster: string, room: string | null, standing: SessionStanding): string {
-	const { progress, said, context } = standing;
-	const percent = context == null ? null : contextPercent(context);
-	return (standing.asks ? liveSessionAnswerName : liveSessionOpenName)([
-		liveSessionTitle(poster, room),
-		...(progress == null
-			? []
-			: [progress === "waiting" ? standing.waitsOn ?? liveProgressWords.waiting : liveProgressWords[progress]]),
-		...(said == null || progress == null || said === liveProgressWords[progress] ? [] : [said]),
-		...(percent == null ? [] : [liveContextUsed(percent)]),
-	]);
-}
-
-function SessionFace(
-	{ standing, poster, said, children }: {
-		standing: SessionStanding;
-		poster: string;
-		said: string | null;
-		children: string | null;
-	},
-) {
-	const { progress } = standing;
-	return (
-		<LiveChipFace
-			mark={progress == null ? <Icon name="session" size={14} /> : <ProgressMark word={progress} />}
-			name={poster}
-			said={said}
-			figure={children}
-			figureTitle={contextFigure(standing.context)?.title}
-		/>
-	);
-}
-
-/** Which comes first in the row: a session waiting on this reader, then one
- * waiting on anybody, then one at work, then a ready one. */
-export function sessionRank({ progress, asks }: Pick<SessionStanding, "progress" | "asks">): number {
-	if (asks) return 0;
-	if (progress === "waiting") return 1;
-	return progress === "working" ? 2 : 3;
-}
-
 /** How many of a conversation's sessions the page follows for their chips,
  * newest first. Each costs its session up to four follows (the turn, the
  * session, its newest turn, and that turn whole while it asks), and a session
@@ -190,18 +97,6 @@ export const FOLLOWED_SESSIONS = 8;
 export function followedPosters(posters: readonly string[], picked: readonly string[]): string[] {
 	const present = picked.filter((poster) => posters.includes(poster));
 	return [...new Set([...present, ...posters])].slice(0, FOLLOWED_SESSIONS);
-}
-
-/** What a followed session says up to the row: how it stands, and how to open it. */
-interface SessionReport {
-	readonly link: string;
-	readonly standing: SessionStanding;
-	readonly open: (opener: HTMLElement) => void;
-}
-
-function sameStanding(a: SessionStanding, b: SessionStanding): boolean {
-	return a.progress === b.progress && a.said === b.said && a.asks === b.asks && a.waitsOn === b.waitsOn &&
-		a.context?.used === b.context?.used && a.context?.size === b.context?.size;
 }
 
 /** A followed session: what it reports to the row, and its view once opened.
@@ -293,8 +188,12 @@ const SessionChip = memo(function SessionChip(
 	]);
 	const context = showing?.thread?.context ?? null;
 	const live = showing != null;
-	const standing = useMemo(() => live ? { progress, said, asks, context, waitsOn } : null, [
+	const lost = session.thread?.status === "lost";
+	const stale = showing?.stale === true;
+	const standing = useMemo(() => live ? { progress, stale, said, asks, context, waitsOn } : lost ? LOST : null, [
 		live,
+		lost,
+		stale,
 		progress,
 		said,
 		asks,
@@ -406,96 +305,6 @@ function useHiddenChips(row: HTMLElement | null, order: string): number {
 	return hidden;
 }
 
-/** How a session the page does not follow yet is drawn: by name alone. */
-const UNKNOWN: SessionStanding = { progress: null, said: null, asks: false, context: null };
-
-interface Listed {
-	readonly id?: string;
-	readonly poster: string;
-	readonly report: SessionReport | null;
-}
-
-/** The count at the row's end and the menu of every session it opens. A
- * session the page does not follow yet is listed by name, and picking it
- * follows it and opens it once it is reached. `among` says chips stand
- * before it, so it counts the sessions past them. Alone it counts them all. */
-export function MoreSessions(
-	{ count, among, asks, listed, room, mobile, onFollow }: {
-		count: number;
-		among: boolean;
-		asks: boolean;
-		listed: readonly Listed[];
-		room: string | null;
-		mobile: boolean;
-		onFollow: (poster: string, opener: HTMLElement) => void;
-	},
-) {
-	const { open, setOpen, holder, trigger, layer } = useMenu();
-	const pick = (item: Listed) => {
-		setOpen(false);
-		// The row goes with the menu, so the keyboard stays on the count, which
-		// a closed view hands it back to.
-		const opener = trigger.current;
-		if (opener == null) return;
-		opener.focus();
-		if (item.report != null) item.report.open(opener);
-		else onFollow(item.id ?? item.poster, opener);
-	};
-	return (
-		<div className="live-sessions-more" ref={holder}>
-			<button
-				type="button"
-				ref={trigger}
-				className="live-chip"
-				data-asks={asks ? "" : undefined}
-				aria-haspopup="menu"
-				aria-expanded={open}
-				aria-label={liveSessionsMoreName(count, among)}
-				onClick={() => setOpen((was) => !was)}
-			>
-				{!among && <Icon name="session" size={14} />}
-				<span className="live-chip-name">{liveSessionsMore(count, among)}</span>
-			</button>
-			{open && (
-				<MenuLayer holder={holder} layer={layer}>
-					<MenuList className="line-menu above live-sessions-menu" label={liveSessionsAll}>
-						{listed.map((item, at) => {
-							const standing = item.report?.standing ?? null;
-							const figure = mobile ? null : contextFigure(standing?.context ?? null)?.figure ?? null;
-							return (
-								<MenuRow
-									key={item.id ?? item.poster}
-									className="line-menu-row"
-									first={at === 0}
-									label={standing == null
-										? liveSessionOpenName([liveSessionTitle(item.poster, room)])
-										: sessionSpoken(item.poster, room, standing)}
-									onPick={() => pick(item)}
-								>
-									<span
-										className="live-session-row"
-										data-progress={standing?.progress ?? undefined}
-										data-asks={standing?.asks === true ? "" : undefined}
-										data-unknown={standing == null ? "" : undefined}
-									>
-										<SessionFace
-											standing={standing ?? UNKNOWN}
-											poster={item.poster}
-											said={standing == null ? null : saidShown(standing)}
-										>
-											{figure}
-										</SessionFace>
-									</span>
-								</MenuRow>
-							);
-						})}
-					</MenuList>
-				</MenuLayer>
-			)}
-		</div>
-	);
-}
-
 /** A chip for each agent session in `rows` (as `newestTurns` lists them),
  * those that need the reader first. `conversation` is the conversation's key, `room`
  * its room, or null in a direct message. */
@@ -561,11 +370,16 @@ export function SessionChips(
 		const held = reports.get(poster);
 		return held != null && held.link === links.get(poster)?.link ? held : null;
 	};
-	const chips = followed.flatMap((poster) => {
+	// A session that lost contact draws no chip, and the menu lists it as lost.
+	const chipReport = (poster: string): SessionReport | null => {
 		const held = standingReport(poster);
+		return held == null || held.standing.lost === true ? null : held;
+	};
+	const chips = followed.flatMap((poster) => {
+		const held = chipReport(poster);
 		return held == null ? [] : [{ id: poster, poster: links.get(poster)?.poster ?? poster, report: held }];
 	}).sort((a, b) => sessionRank(a.report.standing) - sessionRank(b.report.standing));
-	const unlisted = posters.filter((poster) => !followed.includes(poster) || standingReport(poster) == null);
+	const unlisted = posters.filter((poster) => !followed.includes(poster) || chipReport(poster) == null);
 	const order = chips.map(({ id }) => id).join("\n");
 	const [row, setRow] = useState<HTMLDivElement | null>(null);
 	const hidden = useHiddenChips(row, order);
@@ -574,7 +388,7 @@ export function SessionChips(
 	const more = hidden + unlisted.length;
 	const listed: Listed[] = [
 		...chips,
-		...unlisted.map((id) => ({ id, poster: links.get(id)?.poster ?? id, report: null })),
+		...unlisted.map((id) => ({ id, poster: links.get(id)?.poster ?? id, report: standingReport(id) })),
 	];
 	const follow = useCallback((poster: string, from: HTMLElement) => {
 		setPicked((was) => [poster, ...was.filter((other) => other !== poster)]);

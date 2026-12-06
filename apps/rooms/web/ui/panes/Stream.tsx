@@ -418,6 +418,7 @@ export function Stream(
 						label={latestMessages}
 						name={jumpToLatest}
 						show={showJump}
+						stream={log}
 						onJump={() => keepLatestInView(true)}
 					/>
 					<Composer

@@ -20,7 +20,11 @@ Deno.test("using the session draft starts fresh preview choices for an immediate
 		projection.set({ server: { base: "http://rooms.example/", chosen: false, directory: null } });
 		const url = "https://example.com/article";
 		store.setDraft(projection, `Local words ${url}`);
-		store.removeDraftPreview(projection, f.first.key, store.activeDraft(projection).previews[0]!.id);
+		store.removeDraftPreview(
+			projection,
+			store.draftKey(f.first.key),
+			store.activeDraft(projection).previews[0]!.id,
+		);
 		store.addDraftFiles(projection, [new File(["private"], "local.txt")]);
 		const accepted = `Session words ${url}`;
 		f.session.drafts.useSessionDraft = () => accepted;

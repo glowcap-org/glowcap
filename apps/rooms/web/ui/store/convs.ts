@@ -49,10 +49,14 @@ function directoryKey(dir: DirId): string {
 	return "directory:" + dir;
 }
 
+/** A draft's key, which only `draftKey` mints. A conversation's key alone
+ * names its main draft and not a thread's, so the preview verbs take this. */
+export type DraftKey = string & { readonly __draft: unique symbol };
+
 /** The key of the draft a composer writes: the conversation's own, or a
  * room thread's, which posts into that thread. The session keeps both. */
-export function draftKey(convKey: string, thread?: string): string {
-	return thread == null ? convKey : `${convKey}\nin:${thread}`;
+export function draftKey(convKey: string, thread?: string): DraftKey {
+	return (thread == null ? convKey : `${convKey}\nin:${thread}`) as DraftKey;
 }
 
 /** The conversation a draft key writes into. */
