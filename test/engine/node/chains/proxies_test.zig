@@ -189,6 +189,62 @@ test "a retracted window withdraws its proxy from the middle of its home's chain
     try std.testing.expectEqual(@as(usize, 2), try proxyChain(&node, home));
 }
 
+/// A home's queued row by what tells it apart: a deliver's answer or a
+/// listen's listener, offset so the two never meet.
+fn homeRowKey(row: engine.PendingOutbound) !u64 {
+    switch (row.item) {
+        .encoded => |sent| return (sent.answer orelse return error.TestUnexpectedResult).int(),
+        .message => |message| if (message == .listen and message.listen.listener == .near)
+            return (1 << 32) | message.listen.listener.near.export_position.int(),
+        else => {},
+    }
+    return error.TestUnexpectedResult;
+}
+
+test "a retracted window withdraws its listen from behind the home's older rows" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe5)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{});
+    const recipient = try node.registerPeer(.{});
+    const other = try node.registerPeer(.{});
+    var counterparts: [2]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ home, recipient }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xe6 + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    const home_peer = node.peer(home).?;
+    var promises: [2]model.Reference = undefined;
+    for (&promises, 4..) |*promise, position| {
+        try home_peer.session_state.registerImport(.from(position));
+        promise.* = try node.enrollForeign(home, model.FarRef.promise(position));
+    }
+    // A deliver and another proxy's listen are queued on the home first.
+    try home_peer.session_state.registerImport(.from(2));
+    try home_peer.sendBorrowed(.{ .deliver = .{ .target = .{ .far = model.FarRef.object(2) }, .args = &.{}, .answer = .from(30) } });
+    _ = (try node.proxyForeignPromiseFulfill(other, promises[0].routed.id)).?;
+    var before: [2]u64 = undefined;
+    try std.testing.expectEqual(before.len, home_peer.pending_send.pending().len);
+    for (&before, home_peer.pending_send.pending()) |*key, row| key.* = try homeRowKey(row);
+
+    const sender = node.peer(recipient).?;
+    try sender.session_state.registerImport(.from(2));
+    sender.openProvisional();
+    try sender.sendBorrowed(.{ .deliver = .{ .target = .{ .far = model.FarRef.object(2) }, .args = &.{.{ .reference = promises[1] }} } });
+    try std.testing.expectEqual(before.len + 1, home_peer.pending_send.pending().len);
+
+    const Ignore = struct {
+        fn retracted(_: *anyopaque, _: engine.OutboundAnswerTarget) void {}
+    };
+    var context: u8 = 0;
+    sender.retractProvisional(&context, Ignore.retracted);
+    try std.testing.expectEqual(before.len, home_peer.pending_send.pending().len);
+    for (before, home_peer.pending_send.pending()) |key, row| try std.testing.expectEqual(key, try homeRowKey(row));
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+}
+
 test "a recipient's close removes exactly its recipients and the proxy with its last" {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xc1)));
