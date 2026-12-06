@@ -366,14 +366,16 @@ fn a_run_that_takes_nothing_more_leaves_the_line_for_the_next_turn() {
 	assert_eq!(triggers(&at.ledger, waiting), [2, 3]);
 }
 
-/// A steering fetch in flight when its run ends places nothing in the inbox
-/// the next run cleared, whose own file at the same index keeps its bytes,
-/// and the line keeps its own turn, which fetches it again.
+/// A steering fetch whose run ends while its write waits between steps
+/// settles with nothing saved and leaves no file and no sibling in the inbox,
+/// and the line keeps its own turn, which fetches its files itself.
 #[cfg(feature = "test-support")]
 #[tokio::test]
-async fn a_fetch_in_flight_when_its_run_ends_places_nothing_in_the_next_runs_inbox() {
-	use crate::bot::rooms::files::Files;
-	use futures_util::FutureExt;
+async fn a_fetch_whose_run_ends_mid_write_leaves_nothing_in_the_inbox() {
+	use crate::bot::{
+		inbox::tests::{between, names},
+		rooms::files::Files,
+	};
 	use std::{rc::Rc, slice::from_ref};
 	use tokio::sync::Notify;
 	let mut at = working("bot-intake-files-in-flight");
@@ -382,62 +384,107 @@ async fn a_fetch_in_flight_when_its_run_ends_places_nothing_in_the_next_runs_inb
 	std::fs::create_dir_all(session.join("files")).unwrap();
 	std::fs::create_dir_all(&work).unwrap();
 	std::fs::write(session.join("files/t-0"), "1").unwrap();
-	std::fs::write(session.join("files/t-1"), "2").unwrap();
 	let ends = Instant::now() + Duration::from_secs(30);
-	let (late_gate, own_gate) = (Rc::new(Notify::new()), Rc::new(Notify::new()));
-	let late_rooms = Files::gated(&session, late_gate.clone());
-	let own_rooms = Files::gated(&session, own_gate.clone());
+	let rooms = Files::gated(&session, Rc::new(Notify::new()));
 	let (open, _) = at.steers.open(&at.room, at.id, None);
 	queue_filed(&mut at.lanes, &at.room);
 	let wanted = only(held!(at).unwrap());
 	let gone = at.steers.gone(&at.room, wanted.run);
-	let mut late = std::pin::pin!(until_gone(gone, async {
-		let triggers = from_ref(&wanted.trigger);
-		let fetched = inbox::fetch_more((&late_rooms, &at.store), &work, at.id, triggers, ends).await;
-		fetched.into_iter().next().unwrap_or_default()
-	}));
-	assert!(late.as_mut().now_or_never().is_none(), "the fetch was not held");
-	drop(open);
-	let (_open, _) = at.steers.open(&at.room, at.id, None);
-	let mut own_trigger = wanted.trigger.clone();
-	own_trigger.seq = Seq(3);
-	own_trigger.files[0].index = 1;
-	let mut own = std::pin::pin!(inbox::fetch(
-		(&own_rooms, &at.store),
+	let inbox = work.join(format!("inbox/{}", at.id.0));
+	let line = from_ref(&wanted.trigger);
+	let mut late = std::pin::pin!(inbox::fetch_more(
+		(&rooms, &at.store),
 		&work,
 		at.id,
-		from_ref(&own_trigger),
-		ends
+		line,
+		ends,
+		gone.wait()
 	));
-	assert!(
-		own.as_mut().now_or_never().is_none(),
-		"the next run's fetch was not held"
-	);
-	late_gate.notify_one();
-	let late = late.await;
-	own_gate.notify_one();
-	own.await;
-	let inbox = work.join(format!("inbox/{}", at.id.0));
-	assert_eq!(
-		std::fs::read_to_string(inbox.join("1-a")).unwrap(),
-		"2",
-		"the ended run's file"
-	);
-	let held: Vec<_> = std::fs::read_dir(&inbox)
-		.unwrap()
-		.map(|entry| entry.unwrap().file_name())
-		.collect();
-	assert_eq!(held, ["1-a"]);
+	between(late.as_mut(), &inbox).await;
+	drop(open);
+	let [files] = <[Vec<Fetched>; 1]>::try_from(late.await).unwrap();
+	assert!(matches!(files.as_slice(), [Fetched::Skipped(_)]), "{files:?}");
+	assert_eq!(names(&inbox), Vec::<String>::new());
 	join(
 		&mut at.lanes,
 		&mut at.ledger,
 		&at.store,
 		&at.steers,
-		landed(&wanted, late),
+		landed(&wanted, files),
 	)
 	.unwrap();
-	assert_eq!(triggers(&at.ledger, wanted.waiting), [2], "the line left its own turn");
+	assert_eq!(triggers(&at.ledger, wanted.waiting), [2], "the line kept its own turn");
 	assert_eq!(at.lanes.first_unstarted(&at.room), Some(wanted.waiting));
 }
 
 mod fetches;
+
+/// A steering fetch first polled after its run has left makes nothing, not
+/// even the turn's directory, which that turn's removal may have taken.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_fetch_first_polled_after_its_run_left_makes_no_directory() {
+	use crate::bot::rooms::files::Files;
+	use std::slice::from_ref;
+	let mut at = working("bot-intake-fetch-after-gone");
+	let root = at.store.root().to_owned();
+	let (session, work) = (root.join("session"), root.join("work"));
+	std::fs::create_dir_all(session.join("files")).unwrap();
+	std::fs::create_dir_all(&work).unwrap();
+	std::fs::write(session.join("files/t-0"), "1").unwrap();
+	let rooms = Files::open(&session);
+	let (open, _) = at.steers.open(&at.room, at.id, None);
+	queue_filed(&mut at.lanes, &at.room);
+	let wanted = only(held!(at).unwrap());
+	let gone = at.steers.gone(&at.room, wanted.run);
+	let ends = Instant::now() + Duration::from_secs(30);
+	let line = from_ref(&wanted.trigger);
+	let fetching = inbox::fetch_more((&rooms, &at.store), &work, at.id, line, ends, gone.wait());
+	drop(open);
+	let [files] = <[Vec<Fetched>; 1]>::try_from(fetching.await).unwrap();
+	assert!(
+		matches!(files.as_slice(), [Fetched::Skipped(why)] if why.contains("stopped")),
+		"{files:?}"
+	);
+	assert!(!work.join("inbox").exists(), "the fetch made a directory");
+}
+
+/// The steering fetch `admit` pushes, first polled after its run has left,
+/// saves nothing and makes no inbox.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_pushed_fetch_first_polled_after_its_run_left_makes_nothing() {
+	use futures_util::StreamExt;
+	let parts = super::super::fixture::parts("bot-intake-pushed-after-gone");
+	std::fs::create_dir_all(parts.scratch.join("session/files")).unwrap();
+	std::fs::write(parts.scratch.join("session/files/t-0"), "1").unwrap();
+	let env = parts.env();
+	let (_stop, stopped) = tokio::sync::watch::channel(false);
+	let mut state = Loop::new(&env, stopped);
+	let room = ConversationId::new("r");
+	state.lanes.queue(&room, said(1, Some("ann"), "@bot build it"));
+	admit(
+		&mut state.lanes,
+		&mut env.ledger.borrow_mut(),
+		&parts.store,
+		&env.steers,
+	);
+	let (_, id) = state.lanes.next().unwrap();
+	state.lanes.started(&room);
+	env.ledger.borrow_mut().start_run(&parts.store, id, 0).unwrap();
+	let (open, _) = env.steers.open(&room, id, None);
+	queue_filed(&mut state.lanes, &room);
+	super::admit(&mut state).unwrap();
+	assert_eq!(state.fetching.len(), 1, "no steering fetch was pushed");
+	drop(open);
+	let Some(Some(fetch)) = state.fetching.next().await else {
+		panic!("the steering fetch did not settle as a fetch");
+	};
+	assert!(
+		matches!(fetch.files.as_slice(), [Fetched::Skipped(why)] if why.contains("stopped")),
+		"{:?}",
+		fetch.files
+	);
+	let workdir = store::work_dir(parts.store.root(), &store::data_stem(&room, None));
+	assert!(!workdir.join("inbox").exists(), "the fetch made an inbox");
+}

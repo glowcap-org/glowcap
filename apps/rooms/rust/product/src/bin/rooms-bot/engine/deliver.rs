@@ -70,7 +70,6 @@ use crate::bot::{
 	error::Error,
 	fault::{self, Fail, Kill},
 	gate::{self, Notice},
-	inbox,
 	ledger::{AgentLine, Attempt, Content, Flight, Ledger, Phase, Slot, TurnId},
 	rooms::{
 		Base, ConversationId, Cursor, Echo, Outcome, Outgoing, READ_DEADLINE, Rooms, RoomsError, RoomsErrorKind,
@@ -530,10 +529,11 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 	}
 }
 
-/// Close the turn in the ledger and remove the files it saved.
+/// Close the turn in the ledger, and ask that the files it saved be removed
+/// once the writes in flight there settle, without waiting for them.
 fn finish<R: Rooms>(env: &Core<'_, R>, id: TurnId, conversation: &ConversationId) -> Result<(), Error> {
 	let stem = crate::bot::store::data_stem(conversation, env.ledger.borrow().scope(id));
 	env.ledger.borrow_mut().done(env.store, id)?;
-	inbox::remove(env.store, &stem, id);
+	env.store.remove_inbox(&stem, id);
 	Ok(())
 }

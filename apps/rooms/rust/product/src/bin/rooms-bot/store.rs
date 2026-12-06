@@ -35,17 +35,20 @@
 //! record lives only while its harness runs, and a turn file only while its
 //! turn does. [`Store::forget_conversation`] removes the context, work, and
 //! harness state of every scope.
-use super::{error::Error, rooms::ConversationId, stamp};
+use super::{error::Error, ledger::TurnId, rooms::ConversationId, stamp};
 use rooms_platform::storage::{self, Directory, Reading, StorageError, atomic};
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
-	cell::Cell,
+	cell::{Cell, RefCell},
+	collections::BTreeMap,
 	fs::{File, OpenOptions},
 	io::Write,
 	path::{Path, PathBuf},
+	rc::{Rc, Weak},
 	time::Duration,
 };
+use tokio::sync::RwLock;
 
 const LEASE: &str = "lock";
 const LOG: &str = "bot.log";
@@ -67,6 +70,11 @@ pub struct Store {
 	/// Drop the published snapshot before releasing the directory lease.
 	status: Cell<Option<File>>,
 	lease: Directory,
+	/// The lock on each turn's inbox that something holds, by turn.
+	inboxes: RefCell<BTreeMap<TurnId, Weak<RwLock<()>>>>,
+	/// The inboxes of finished turns, by stem and turn, until the serving
+	/// loop takes them to remove after their writes in flight.
+	removals: RefCell<Vec<(String, TurnId)>>,
 }
 
 /// The absolute bot directory, without holding it.
@@ -126,6 +134,8 @@ impl Store {
 			Ok(lease) => Ok(Self {
 				status: Cell::default(),
 				lease,
+				inboxes: RefCell::default(),
+				removals: RefCell::default(),
 			}),
 			Err(StorageError::InUse(path)) => Err(Error::Lease(path)),
 			Err(error) => Err(error.into()),
@@ -191,6 +201,35 @@ impl Store {
 
 	pub fn read_in<T: DeserializeOwned>(&self, subdirectory: &str, name: &str) -> Result<Option<T>, Error> {
 		read_document(&self.root().join(subdirectory), name)
+	}
+
+	/// The lock on the inbox of `turn`, one for as long as anything holds it.
+	/// A fetch holds it for reading from before its first file step until it
+	/// settles, and a clear holds it for writing, so a clear waits for the
+	/// writes in flight. The lock is fair, so a fetch that starts while a
+	/// clear waits saves into the cleared directory.
+	pub fn inbox(&self, turn: TurnId) -> Rc<RwLock<()>> {
+		let mut inboxes = self.inboxes.borrow_mut();
+		if let Some(lock) = inboxes.get(&turn).and_then(Weak::upgrade) {
+			return lock;
+		}
+		inboxes.retain(|_, lock| lock.strong_count() > 0);
+		let lock = Rc::new(RwLock::new(()));
+		inboxes.insert(turn, Rc::downgrade(&lock));
+		lock
+	}
+
+	/// Ask that the inbox of the finished turn `turn` be removed once the
+	/// writes in flight there settle, which the serving loop waits for beside
+	/// its other work ([`Store::removals`]). Asked before serving, it waits for
+	/// the loop to start.
+	pub fn remove_inbox(&self, stem: &str, turn: TurnId) {
+		self.removals.borrow_mut().push((stem.to_owned(), turn));
+	}
+
+	/// The removals asked for since the last call, by stem and turn.
+	pub fn removals(&self) -> Vec<(String, TurnId)> {
+		std::mem::take(&mut self.removals.borrow_mut())
 	}
 
 	/// The harness working directory of one conversation, created on demand.
@@ -492,6 +531,20 @@ mod tests {
 			"{kept}"
 		);
 		assert!(kept.len() < MAX_LOG_LINE_BYTES + 40);
+	}
+
+	/// A turn's lock is one lock while anything holds it, and its entry goes
+	/// at the next new lock once nothing does.
+	#[test]
+	fn a_turns_inbox_lock_leaves_the_map_once_nothing_holds_it() {
+		let dir = Scratch::create("bot-store-inbox-locks");
+		let store = Store::open(&dir).unwrap();
+		let held = store.inbox(TurnId(1));
+		assert!(Rc::ptr_eq(&held, &store.inbox(TurnId(1))));
+		drop(store.inbox(TurnId(2)));
+		let _new = store.inbox(TurnId(3));
+		let turns: Vec<_> = store.inboxes.borrow().keys().copied().collect();
+		assert_eq!(turns, [TurnId(1), TurnId(3)]);
 	}
 
 	#[test]

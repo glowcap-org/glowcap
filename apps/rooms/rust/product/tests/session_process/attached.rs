@@ -150,15 +150,26 @@ fn files_move_both_ways_by_exact_bytes_and_fetch_never_overwrites() {
 		std::fs::create_dir(&received).unwrap();
 		for (attachment, original) in event.attachments.iter().zip([&small, &large]) {
 			let destination = received.join(&attachment.name);
-			let written = two.fetch(attachment, &destination).await.unwrap();
+			let written = two
+				.fetch(attachment, &destination, std::future::pending())
+				.await
+				.unwrap();
 			assert_eq!(written, attachment.size as u64);
 			assert_eq!(std::fs::read(&destination).unwrap(), std::fs::read(original).unwrap());
 		}
 		// A second fetch refuses, keeps the first bytes, and leaves no partial.
 		let first = &event.attachments[0];
 		let existing = received.join(&first.name);
-		assert!(matches!(two.fetch(first, &existing).await, Err(Error::Exists(_))));
+		assert!(matches!(
+			two.fetch(first, &existing, std::future::pending()).await,
+			Err(Error::Exists(_))
+		));
 		assert_eq!(std::fs::read(&existing).unwrap(), std::fs::read(&small).unwrap());
+		// A stop that came first ends the fetch at its wait on the session.
+		let stopped = two
+			.fetch(first, &received.join("stopped"), std::future::ready(()))
+			.await;
+		assert!(matches!(stopped, Err(Error::Cancelled)), "{stopped:?}");
 		assert_eq!(
 			std::fs::read_dir(&received).unwrap().count(),
 			2,
@@ -182,7 +193,9 @@ fn files_move_both_ways_by_exact_bytes_and_fetch_never_overwrites() {
 		assert_eq!(sent.files, Files::Complete);
 		let event = until(&one, &mut one_cursor, with_file("from two")).await;
 		let destination = received.join("back-received.bin");
-		one.fetch(&event.attachments[0], &destination).await.unwrap();
+		one.fetch(&event.attachments[0], &destination, std::future::pending())
+			.await
+			.unwrap();
 		assert_eq!(std::fs::read(&destination).unwrap(), std::fs::read(&back).unwrap());
 		// A directory is no source, and nothing was posted for it.
 		let refused = one

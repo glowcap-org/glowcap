@@ -412,7 +412,8 @@ fn applied(cause: &ViewError) -> Applied {
 		| ViewError::Malformed(_)
 		| ViewError::Budget
 		| ViewError::Exists(_)
-		| ViewError::Io(_) => Applied::Unknown,
+		| ViewError::Io(_)
+		| ViewError::Cancelled => Applied::Unknown,
 	}
 }
 
