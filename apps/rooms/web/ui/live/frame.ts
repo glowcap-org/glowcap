@@ -22,7 +22,8 @@ export type Frame<Reading extends LiveLineReading = LiveReading> =
 	}
 	/** Only words: why there is nothing to draw, and whether asking again may help. */
 	| { readonly form: "note"; readonly note: string; readonly retry: boolean }
-	/** The object is gone. A line draws nothing, and an opened view says so. */
+	/** The object is gone. A line with words of its own draws nothing, and
+	 * one without, like an opened view, says so. */
 	| { readonly form: "gone" };
 
 const UNREADABLE: Extract<Frame, { form: "note" }> = { form: "note", note: managedText.followUnreadable, retry: false };
@@ -44,6 +45,12 @@ const SAID = {
 	undialed: { note: liveUndialed, retry: false },
 	retired: { note: liveUnread, retry: false },
 } satisfies Partial<Record<StopWord, Said>>;
+
+/** Whether `followed` stopped at a copy for a cause that may leave it out of
+ * date, which every view draws dimmed: the stops a reader is told of. */
+export function staleStop(followed: Followed | null): boolean {
+	return followed?.phase === "stopped" && followed.stopped in SAID;
+}
 
 /** A copy the follow stopped at, with what its stop says when the copy may
  * be out of date. What was opened beneath it may still run, so it is still

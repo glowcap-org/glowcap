@@ -278,6 +278,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			history.forget_room(key.as_str());
 		}
 	}
+	/// Whether history keeps anything under `key`, live room or not. A factory
+	/// reset leaves kept lines that no authority row names, and Forget reaches
+	/// them through this.
+	pub fn holds_history(&self, key: &RoomKey) -> bool {
+		self.history.as_ref().is_some_and(|history| history.holds(key.as_str()))
+	}
 	pub fn room_name(&self, key: &RoomKey) -> Option<&str> {
 		self.rooms.get(key).map(|room| room.name.as_str())
 	}
@@ -304,6 +310,18 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Whether a public name is taken by a live listed room.
 	pub fn public_name_taken(&self, name: &str) -> bool {
 		self.public.contains_key(&state::folded(name))
+	}
+	/// Whether listing a room as `name` meets another room this server answers
+	/// for: a live listed room, a managed room's recorded name, or a durable
+	/// room link. `own` is a managed room's recovery key, whose own name and
+	/// live room never collide with it.
+	pub fn listed_name_taken(&self, name: &str, own: Option<&str>, authority: &super::links::Authority) -> bool {
+		let own_key = own.map(RoomKey::managed);
+		let live = self
+			.public
+			.get(&state::folded(name))
+			.is_some_and(|key| Some(key) != own_key.as_ref());
+		live || authority.public_name_taken(name, own)
 	}
 	/// A fresh registration id for a public-room generation, drawn by the
 	/// adapter. The policy checks it names nothing live.

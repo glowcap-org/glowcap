@@ -3,7 +3,13 @@
 // press the conversation offers elsewhere, so the slot says what the page
 // already says, where a reader who meant to write is looking. A closed direct
 // line's press stands there too (`DirectReconnectPlaces.tsx`).
-import { type ReactNode, useState } from "react";
+//
+// A join the reader did not start stands there only once its progress shows,
+// so a join that ends at once does not flash a press. One they pressed here
+// stays where they pressed it until the join has run, and when it ends with
+// the room joined, the keyboard moves on to the field the send slot serves,
+// as a typing field's does when it goes (`TerminalOpened.tsx`).
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
 	composerJoin,
 	composerJoining,
@@ -20,20 +26,62 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 import { roomJoiningNow } from "../store/rooms.ts";
 import { PHASE_SAID } from "../text.ts";
 
-/** The press that stands in the send's place, or null for the send. */
+/** A join this composer's press asked for, keyed on its room, and whether the
+ * join has been seen under way. Asking settles once the request is taken,
+ * before the room is joined, so the join itself is what ends it. */
+export interface StartedJoin {
+	readonly room: string;
+	readonly seen: boolean;
+}
+
+/** `started` as the composer now shows `room`, whose join is under way when
+ * `joiningNow`: held until the join has been seen to run and end, and dropped
+ * once the room is `joined` or for another room. */
+export function followStartedJoin(
+	started: StartedJoin | null,
+	room: string | null,
+	joiningNow: boolean,
+	joined: boolean,
+): StartedJoin | null {
+	if (started == null) return null;
+	if (started.room !== room || joined) return null;
+	if (joiningNow) return started.seen ? started : { room: started.room, seen: true };
+	return started.seen ? null : started;
+}
+
+/** Whether the press stands while a join may be under way: at once for one
+ * this composer started, and for any other once its progress shows. */
+export function joinPressShown(joiningNow: boolean, progressShown: boolean, startedHere: boolean): boolean {
+	return !joiningNow || progressShown || startedHere;
+}
+
+/** The press that stands in the send's place, or null for the send. `field`
+ * is the composer's field, which the keyboard moves to once a join pressed
+ * here has joined the room. */
 export function useComposerReconnect(
 	conv: Conv | null,
 	nick: string,
 	canInteract: boolean,
+	field: RefObject<HTMLElement | null>,
 ): ReactNode {
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const [recovering, setRecovering] = useState(false);
+	const [started, setStarted] = useState<StartedJoin | null>(null);
 	const room = conv?.type === "room" ? conv : null;
 	const dirs = useRoomsState((state) => state.dirs);
 	const joiningNow = room != null && roomJoiningNow(room, dirs);
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
-	if (room == null || room.membership === "joined" || !canInteract || (joiningNow && !joiningProgress)) {
+	const startedHere = started != null && started.room === room?.key;
+	const joined = room?.membership === "joined";
+	useLayoutEffect(() => {
+		const next = followStartedJoin(started, room?.key ?? null, joiningNow, joined);
+		if (next !== started) setStarted(next);
+	}, [started, room?.key, joiningNow, joined]);
+	if (
+		room == null || room.membership === "joined" || !canInteract ||
+		!joinPressShown(joiningNow, joiningProgress, startedHere)
+	) {
 		return null;
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
@@ -46,18 +94,24 @@ export function useComposerReconnect(
 			return;
 		}
 		setRecovering(true);
+		setStarted({ room: room.key, seen: false });
 		void actionRefusal(() => session.recoverRoom(room.key)).then((refused) => {
-			if (refused !== "") browser.toast("failure", refused);
+			if (refused !== "") {
+				browser.toast("failure", refused);
+				setStarted(null);
+			}
 			setRecovering(false);
 		});
 	};
 	return (
-		<Button
-			id="roomReconnect"
-			type="button"
+		<JoinPress
 			busy={recovering || joiningNow}
-			disabled={recovering || room.membership === "joining"}
-			onClick={recover}
+			// The request is taken before the room's membership changes, so a
+			// join pressed here holds the press until the room joins.
+			disabled={recovering || startedHere || room.membership === "joining"}
+			started={startedHere}
+			field={field}
+			onPress={recover}
 		>
 			{directoryAway
 				? PHASE_SAID.disconnected
@@ -68,6 +122,40 @@ export function useComposerReconnect(
 				: nick === ""
 				? composerJoin
 				: composerRetryJoining}
+		</JoinPress>
+	);
+}
+
+/** The press itself. A busy press is disabled, which takes the keyboard off
+ * it, so a press started here hands the keyboard on from the page as well as
+ * from itself when it goes. */
+export function JoinPress(
+	{ busy, disabled, started, field, onPress, children }: {
+		busy: boolean;
+		disabled: boolean;
+		/** Whether this composer's press started the join under way. */
+		started: boolean;
+		field: RefObject<HTMLElement | null>;
+		onPress: () => void;
+		children: ReactNode;
+	},
+) {
+	const button = useRef<HTMLButtonElement>(null);
+	const held = useRef(started);
+	useLayoutEffect(() => {
+		held.current = started;
+	}, [started]);
+	useLayoutEffect(() => {
+		const element = button.current;
+		return () => {
+			const focused = document.activeElement;
+			if (focused !== element && !(held.current && focused === document.body)) return;
+			field.current?.focus({ preventScroll: true });
+		};
+	}, [field]);
+	return (
+		<Button ref={button} id="roomReconnect" type="button" busy={busy} disabled={disabled} onClick={onPress}>
+			{children}
 		</Button>
 	);
 }

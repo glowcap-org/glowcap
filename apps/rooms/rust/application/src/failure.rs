@@ -82,6 +82,7 @@ codes! {
 	WorkspaceAlreadyOpen => ("workspace-already-open", "workspace", AfterStateChange, "This workspace is already open in another tab.", Some("Close its other tab, then choose Resume workspace.")),
 	RoomRetired => ("room-retired", "room", Never, "That room is gone.", Some("A room with the same name now is a different room.")),
 	NickTooLong => ("nick-too-long", "nickname", AfterRequestChange, "That name is too long.", None),
+	NickNotAllowed => ("nick-not-allowed", "nickname", AfterRequestChange, "That name isn't allowed.", Some("Pick another.")),
 	NotYourLocator => ("not-your-locator", "directory-registration", AfterRequestChange, "That address isn't yours.", Some("Rooms only accepts an address that belongs to this connection.")),
 	BadAttachment => ("bad-attachment", "message", AfterRequestChange, "That message wasn't posted.", Some("Remove the unsupported attachment data and try again.")),
 	AttachmentRefused => ("attachment-refused", "attachment", AfterRequestChange, "That file wasn't accepted.", Some("Use a smaller file, or try again after pending uploads finish.")),

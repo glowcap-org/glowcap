@@ -87,6 +87,7 @@ export const WORKSPACE_REVISION_CHANGED = "workspace-revision-changed";
 export const WORKSPACE_ALREADY_OPEN = "workspace-already-open";
 export const ROOM_RETIRED = "room-retired";
 export const NICK_TOO_LONG = "nick-too-long";
+export const NICK_NOT_ALLOWED = "nick-not-allowed";
 export const NOT_YOUR_LOCATOR = "not-your-locator";
 export const BAD_ATTACHMENT = "bad-attachment";
 export const ATTACHMENT_REFUSED = "attachment-refused";
@@ -341,6 +342,13 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "That name is too long.",
 		action: null,
+	},
+	"nick-not-allowed": {
+		subject: "nickname",
+		retry: "after-request-change",
+		reach: false,
+		summary: "That name isn't allowed.",
+		action: "Pick another.",
 	},
 	"not-your-locator": {
 		subject: "directory-registration",

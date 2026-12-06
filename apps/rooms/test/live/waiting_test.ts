@@ -22,7 +22,7 @@ import type { LivePlace } from "../../web/ui/live/place.ts";
 import { assert, assertEquals } from "../assert.ts";
 
 const { waitingSaid, waitsOf } = await import("../../web/ui/live/transcript/waiting.ts");
-const { SessionChipView } = await import("../../web/ui/live/SessionChips.tsx");
+const { SessionChipView } = await import("../../web/ui/live/SessionStanding.tsx");
 
 const ANN = "a".repeat(32);
 

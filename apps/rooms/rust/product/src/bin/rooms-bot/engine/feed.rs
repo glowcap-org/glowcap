@@ -8,13 +8,15 @@
 //! bounded, a failed call stops the feed once and the turn goes on, and no
 //! send is cancelled in flight: the pump is joined with the run, a run that
 //! ends waits only for the call the pump has open, and what is still queued
-//! goes with the close after the answer.
+//! goes with the close after the answer, under the same rule, as do the end
+//! of the answer the record held back and the closes.
 //!
 //! A failed call is not tried again. The session may have applied it before
 //! it failed, and a change sent twice is a second change, so the host's copy
 //! and the record would part. The feed takes no more steps instead, and
 //! closes the transcript as lost at the end, so a reader sees the turn
-//! stopped being followed and never a turn still working.
+//! stopped being followed and never a turn still working or one that
+//! finished.
 use super::{Env, deliver::within};
 use crate::bot::runner::{Answering, Replied};
 use crate::bot::{
@@ -432,12 +434,13 @@ impl Feed {
 		}
 	}
 
-	/// Stop feeding, logging the cause the first time.
+	/// Stop a feed whose call failed, logging the cause the first time. A feed
+	/// that already stopped or closed stays as it is.
 	fn stop(&self, cause: &str) {
 		let mut inner = self.inner.borrow_mut();
-		if matches!(inner.state, Lifecycle::Feeding { .. }) {
+		if matches!(inner.state, Lifecycle::Feeding { .. } | Lifecycle::Idle { .. }) {
 			self.log.line(&format!(
-				"turn {}: the transcript stops following the turn, and the turn goes on: {cause}",
+				"turn {}: the transcript stops following the turn: {cause}",
 				self.id.0
 			));
 			inner.state = Lifecycle::Stopped {
@@ -467,8 +470,7 @@ impl Feed {
 		while !self.over.get() && self.feeding() {
 			match self.next() {
 				Some(change) => {
-					if let Err(error) = self.send(rooms, &change).await {
-						self.stop(&error);
+					if !self.send_or_stop(rooms, &change).await {
 						return;
 					}
 				}
@@ -477,40 +479,51 @@ impl Feed {
 		}
 	}
 
+	/// Send `out` by the one rule for a turn's steps: a call that fails stops
+	/// the feed. Whether it went.
+	async fn send_or_stop<R: Rooms>(&self, rooms: &R, out: &Out) -> bool {
+		let sent = self.send(rooms, out).await;
+		if let Err(error) = &sent {
+			self.stop(error);
+		}
+		sent.is_ok()
+	}
+
+	/// Send what is queued, and what the record holds while the feed feeds,
+	/// until the first call that fails stops the feed. Whether all of it went.
+	async fn flush<R: Rooms>(&self, rooms: &R) -> bool {
+		while let Some(change) = self.next() {
+			if !self.send_or_stop(rooms, &change).await {
+				return false;
+			}
+		}
+		true
+	}
+
 	fn feeding(&self) -> bool {
 		matches!(self.inner.borrow().state, Lifecycle::Feeding { .. })
 	}
 
-	/// Close the record with the turn's ending and send what is pending. A
-	/// feed that stopped sends the close as lost to each subagent's
-	/// transcript it opened and then to the turn's, and nothing else. A
-	/// subagent's transcript that cannot be closed does not keep the turn's
-	/// open. Nothing here delays the turn beyond the calls' bound.
+	/// Close the record by the one rule for every call: what the turn left
+	/// pending goes first, with the end of the answer the record held back,
+	/// then the record closes with the turn's ending and its closes go, the
+	/// last one included. A feed that stopped, before or here, sends only the
+	/// close as lost, to each subagent's transcript still open and then to the
+	/// turn's, and a lost close that fails is logged and not tried again. So
+	/// a stopped or failed turn also ends lost when one of its last calls
+	/// fails, a subagent's close that fails ends the turn lost, and a turn's
+	/// own close that fails is followed by one lost close. A closed feed
+	/// sends nothing more. Nothing here delays the turn beyond the calls'
+	/// bound.
 	async fn close<R: Rooms>(&self, rooms: &R) {
-		let after = {
+		if self.feeding() {
 			let at = self.at();
-			let Inner {
-				record,
-				state,
-				queue,
-				opened,
-			} = &mut *self.inner.borrow_mut();
-			match std::mem::replace(state, Lifecycle::Closed) {
-				Lifecycle::Closed => return,
-				Lifecycle::Feeding { end } | Lifecycle::Idle { end } => {
-					record.close(end.unwrap_or(Ending::Done), at);
-					queue.extend(record.take());
-					None
-				}
-				Lifecycle::Stopped { cause } => {
-					queue.clear();
-					let lost = || TranscriptChange::Progress(Progress::Closed(Ending::Lost));
-					queue.extend(opened.iter().map(|&(number, _)| Out::Under { number, change: lost() }));
-					queue.push_back(Out::Own(lost()));
-					Some(cause)
-				}
-			}
-		};
+			self.inner.borrow_mut().record.release_held(at);
+		}
+		self.flush(rooms).await;
+		if self.close_record() {
+			self.flush(rooms).await;
+		}
 		let unplaced = self.inner.borrow().record.unplaced().clone();
 		if unplaced.any() {
 			self.log.line(&format!(
@@ -518,26 +531,45 @@ impl Feed {
 				self.id.0
 			));
 		}
-		while let Some(change) = self.next() {
-			if let Err(error) = self.send(rooms, &change).await {
-				// tolerant: the transcript stays as the host last held it and
-				// ends as lost with the connection. The turn's answer stands.
-				let which = match change {
-					Out::Own(_) => "the transcript",
-					Out::Open { .. } | Out::Under { .. } => "a subagent's transcript",
-				};
-				self.log.line(&format!(
-					"turn {}: {which} could not be closed{}: {error}",
-					self.id.0,
-					after
-						.as_deref()
-						.map(|cause| format!(" after it stopped following ({cause})"))
-						.unwrap_or_default(),
-				));
-				if matches!(change, Out::Own(_)) {
-					return;
-				}
+		let (cause, opened) = {
+			let Inner { state, opened, .. } = &mut *self.inner.borrow_mut();
+			match std::mem::replace(state, Lifecycle::Closed) {
+				Lifecycle::Stopped { cause } => (cause, std::mem::take(opened)),
+				Lifecycle::Feeding { .. } | Lifecycle::Idle { .. } | Lifecycle::Closed => return,
 			}
+		};
+		for (_, handle) in opened {
+			self.close_lost(rooms, handle, "a subagent's transcript", &cause).await;
+		}
+		self.close_lost(rooms, self.handle, "the transcript", &cause).await;
+	}
+
+	/// Close the record with the turn's ending and queue what that says,
+	/// while the feed feeds or idles. Whether it did.
+	fn close_record(&self) -> bool {
+		let at = self.at();
+		let Inner {
+			record, state, queue, ..
+		} = &mut *self.inner.borrow_mut();
+		let (Lifecycle::Feeding { end } | Lifecycle::Idle { end }) = state else {
+			return false;
+		};
+		record.close(end.unwrap_or(Ending::Done), at);
+		queue.extend(record.take());
+		true
+	}
+
+	/// Close the transcript hosted as `handle`, named `which`, as lost after
+	/// the feed stopped for `cause`.
+	async fn close_lost<R: Rooms>(&self, rooms: &R, handle: Handle, which: &str, cause: &str) {
+		let lost = TranscriptChange::Progress(Progress::Closed(Ending::Lost));
+		if let Err(error) = within(HOSTING_DEADLINE, rooms.change::<Transcript>(handle, &lost)).await {
+			// tolerant: the transcript stays as the host last held it and
+			// ends as lost with the connection. The turn's answer stands.
+			self.log.line(&format!(
+				"turn {}: {which} could not be closed as lost after it stopped following ({cause}): {}",
+				self.id.0, error.message
+			));
 		}
 	}
 }

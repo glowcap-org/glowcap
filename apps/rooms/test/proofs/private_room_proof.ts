@@ -541,8 +541,8 @@ try {
 	// The join card's own way in: a reader arriving cold, at this directory or
 	// a foreign one, the branch is the same, makes a private room without first
 	// announcing themselves in a listed room. The card's lock is pressed, the
-	// join lands in a room whose intro says it is private, and the other tab's
-	// live list never shows it.
+	// join lands in a room whose intro says it is private, and the directory's
+	// listing never offers it to another tab.
 	const cold = await browser.newPage();
 	await cold.goto(`http://127.0.0.1:${httpPort}/`);
 	await establishLocalSession(cold);
@@ -568,12 +568,29 @@ try {
 		const intro = document.querySelector("#log .conv-intro p")?.textContent ?? "";
 		return intro.includes("private");
 	}, { timeout: 20_000 }).catch(() => fail("the join card's access control did not open a private room"));
-	await ada.waitForTimeout(400);
-	const listedCold = await ada.evaluate(() =>
-		[...document.querySelectorAll("#roomList .rname")].map((row) => row.textContent?.trim())
-	);
-	if (listedCold.includes("colddrop")) {
-		fail("a private room made from the join card appeared in another tab's room list");
+	// The control: a public room cole opens after colddrop. The directory tells
+	// ada's tab its changes in order, so a listing that carries the control
+	// would carry colddrop too, had colddrop been listed.
+	await makeRoom(cold, "coldafter", false);
+	const answers = (log: string) => log.split(`#${ROOM}: `).length - 1;
+	const giveUp = Date.now() + 30_000;
+	let listedCold = await said(ada);
+	while (!listedCold.includes("#coldafter: ")) {
+		if (Date.now() > giveUp) {
+			fail("a public room opened after the private one never reached the directory's listing in another tab");
+		}
+		const before = answers(listedCold);
+		await say(ada, "/list");
+		await ada.waitForFunction(
+			({ room, before }) =>
+				(document.getElementById("log")?.textContent ?? "").split(`#${room}: `).length - 1 > before,
+			{ room: ROOM, before },
+			{ timeout: 30_000 },
+		).catch(() => fail("/list never answered for the tab that made the private room"));
+		listedCold = await said(ada);
+	}
+	if (listedCold.includes("#colddrop: ")) {
+		fail("a private room made from the join card appeared in the directory's listing");
 	}
 	await cold.close();
 

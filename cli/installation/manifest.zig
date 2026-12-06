@@ -2,6 +2,7 @@
 const std = @import("std");
 const Io = std.Io;
 const Sha256 = std.crypto.hash.sha2.Sha256;
+const digest_state = @import("digest_state.zig");
 
 pub const filename = "share/glowcap/installation.manifest";
 const max_path_len = 4096;
@@ -64,17 +65,18 @@ pub fn digestFile(io: Io, dir: Io.Dir, path: []const u8) ![32]u8 {
     defer file.close(io);
     const stat = try file.stat(io);
     if (stat.kind != .file) return error.InvalidProductMember;
-    var hash = Sha256.init(.{});
+    var storage: digest_state.Storage = undefined;
+    digest_state.cli_install_digest_begin(&storage);
     var buffer: [64 * 1024]u8 = undefined;
     var offset: u64 = 0;
     while (true) {
         const n = try file.readPositional(io, &.{&buffer}, offset);
         if (n == 0) break;
-        hash.update(buffer[0..n]);
+        digest_state.cli_install_digest_update(&storage, &buffer, n);
         offset += n;
     }
-    var digest: [32]u8 = undefined;
-    hash.final(&digest);
+    var digest: [Sha256.digest_length]u8 = undefined;
+    digest_state.cli_install_digest_end(&storage, &digest);
     return digest;
 }
 
@@ -105,4 +107,24 @@ test "manifest rows reject unsafe paths and require sorted complete products" {
     try std.testing.expectError(error.InvalidManifest, formatEntry(&row, .{ .path = "../escape", .digest = digest, .executable = false }));
     try std.testing.expectError(error.InvalidManifest, parse(std.testing.allocator, "0000000000000000000000000000000000000000000000000000000000000000 x bin/glowcap\n" ++
         "0000000000000000000000000000000000000000000000000000000000000000 - README.md\n"));
+}
+
+test "digestFile matches known answers across one read and many" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "abc", .data = "abc" });
+    const abc = try digestFile(io, tmp.dir, "abc");
+    try std.testing.expectEqualStrings(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        &std.fmt.bytesToHex(abc, .lower),
+    );
+
+    const long = try std.testing.allocator.alloc(u8, 200_000);
+    defer std.testing.allocator.free(long);
+    @memset(long, 'a');
+    try tmp.dir.writeFile(io, .{ .sub_path = "long", .data = long });
+    var expected: [32]u8 = undefined;
+    Sha256.hash(long, &expected, .{});
+    try std.testing.expectEqual(expected, try digestFile(io, tmp.dir, "long"));
 }

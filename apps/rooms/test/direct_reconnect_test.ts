@@ -3,7 +3,8 @@
 // its own, so neither draws the press until that loads, and the composer's
 // send stands meanwhile. Both read one attempt, so a press in either shows as
 // waiting in both, and a refusal says why in both: the banner and the
-// composer's status line.
+// composer's status line. A room's join pressed in the composer's send slot
+// stays there, busy, until the join has run.
 import "./support/match_media.ts";
 import { createElement as h, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -110,6 +111,13 @@ function tag(html: string, id: string): string {
 	return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at));
 }
 
+/** The attributes on the opening tag of the element `id` names in `html`. */
+function attributes(html: string, id: string): Map<string, string> {
+	return new Map(
+		[...tag(html, id).matchAll(/\s([\w-]+)(?:="([^"]*)")?/g)].map((match) => [match[1], match[2] ?? ""]),
+	);
+}
+
 Deno.test("a reconnect pressed in the composer waits in the banner too, and its refusal is said in both", async () => {
 	let settle: (said: string) => void = () => {};
 	const session = fakeHandle<RoomsSessionController>({
@@ -170,4 +178,39 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 	} finally {
 		shown.close();
 	}
+});
+
+Deno.test("a room's join pressed in the composer stays there, busy, until the join has run", async () => {
+	const { followStartedJoin, joinPressShown, JoinPress } = await import("../web/ui/panes/ComposerReconnect.tsx");
+	const { composerJoining } = await import("../lib/text/controls.ts");
+	// A join this composer did not start waits for its progress to show.
+	assert(!joinPressShown(true, false, false), "a join started elsewhere does not flash a press");
+	assert(joinPressShown(true, false, true), "a join pressed here keeps its press");
+	// The press is held until its join is seen to run and to end.
+	const pressed = { room: "#general", seen: false };
+	assertEquals(followStartedJoin(pressed, "#general", false, false), pressed);
+	const running = followStartedJoin(pressed, "#general", true, false);
+	assertEquals(running, { room: "#general", seen: true });
+	assertEquals(followStartedJoin(running, "#general", false, false), null);
+	assertEquals(followStartedJoin(pressed, "#other", true, false), null, "another room's join was not pressed here");
+	// A room that joins before its join is seen under way leaves no press behind.
+	assertEquals(followStartedJoin(pressed, "#general", false, true), null, "a joined room drops the press");
+	const press = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			h(JoinPress, {
+				busy,
+				disabled,
+				started: true,
+				field: { current: null },
+				onPress: () => {},
+				children: composerJoining,
+			}),
+		);
+	const waiting = press(true, true);
+	const held = attributes(waiting, "roomReconnect");
+	assertEquals(held.get("type"), "button", waiting);
+	assertEquals(held.get("disabled"), "", `the press waits for its join: ${waiting}`);
+	assert(waiting.includes(composerJoining), waiting);
+	const offered = press(false, false);
+	assert(!attributes(offered, "roomReconnect").has("disabled"), `a press at rest is offered: ${offered}`);
 });

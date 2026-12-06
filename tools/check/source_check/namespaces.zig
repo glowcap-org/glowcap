@@ -35,7 +35,7 @@
 //! What this cannot see is a named type that is an integer alias in disguise.
 //! `bare_handle_types` lists the ones in this tree by hand for that reason, so
 //! a new alias is a name to add there rather than something the check resolves
-//! on its own. An entry may also answer "not closed", and two do. That is a
+//! on its own. An entry may also answer "not closed", and three do. That is a
 //! recorded boundary, not a pass.
 
 const std = @import("std");
@@ -93,7 +93,7 @@ const registered = [_]Table{
         .file = "ocapn/session/mod.zig",
         .name = "sturdyref_cache_index",
         .owner = "Swissnums this session enlivened; per session.",
-        .epoch = "NOT CLOSED. The cached row holds a partner-allocated import position across time without re-checking identity, so a partner that reused one would be answered for the object the number used to name. Recorded in docs/boundaries.md as a dependence on the partner allocating monotonically.",
+        .epoch = "NOT CLOSED by the key. A cached row holds a partner-allocated import position, and a lookup (engine/sturdyref.zig sturdyrefCacheHit) returns it without checking the import row, so a row that outlived its import would answer for whatever the partner reused the number for. What holds it is the release discipline: the partner can reuse a position only after an op:gc-exports, and both releases that send one (a caller's, through applySend, and the session's own, through applySessionImportRelease) run retireReleasedImports, which forgets every row naming a retired position. The other retirements sweep nothing and need not: Session.releaseImportRetain (no caller in src) and the listener-install errdefers undo a retain taken that turn, so they retire only a row that turn created, and a listener carrier discarded on a closed session leaves a row that checkEnlivenPreconditions keeps unreachable until teardown frees it.",
     },
     .{
         .file = "ocapn/session/gc.zig",

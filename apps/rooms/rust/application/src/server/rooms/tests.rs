@@ -154,7 +154,6 @@ fn a_name_is_one_persons_and_a_reconnect_replaces_quietly() {
 				claimant: None,
 			},
 			id(3),
-			0,
 		)
 		.unwrap();
 	let refused = world

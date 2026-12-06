@@ -9,6 +9,7 @@ const bans = @import("source_check/bans.zig");
 const entry_wiring = @import("source_check/entry_wiring.zig");
 const scaffolding = @import("source_check/scaffolding.zig");
 const ffi_omissions = @import("source_check/ffi_omissions.zig");
+const test_reach = @import("source_check/test_reach.zig");
 
 /// The check modules. `check()` runs every public function of a listed module
 /// whose name starts with `check`, in list order then declaration order. Each
@@ -70,6 +71,7 @@ const checks = .{
     @import("source_check/rooms_scenes.zig"),
     @import("source_check/runtime_paths.zig"),
     @import("source_check/test_wiring.zig"),
+    test_reach,
     entry_wiring,
     @import("source_check/ui.zig"),
     @import("source_check/css_wellformed.zig"),
@@ -115,8 +117,9 @@ const checks = .{
     @import("source_check/signing_domain.zig"),
 };
 
-/// Create the `source-check` build step.
-pub fn create(b: *Build) *Step {
+/// Create the `source-check` run. The build appends the test roots to it once
+/// every step is registered (`tools/build/test_roots.zig`).
+pub fn create(b: *Build) *Step.Run {
     const exe = b.addExecutable(.{
         .name = "source-check-tool",
         .root_module = b.createModule(.{
@@ -130,7 +133,7 @@ pub fn create(b: *Build) *Step {
     });
     const run = b.addRunArtifact(exe);
     run.addArg(b.root.toString(b.allocator) catch @panic("OOM"));
-    return &run.step;
+    return run;
 }
 
 /// The modules some checks read by reflection rather than by parsing their
@@ -185,6 +188,7 @@ pub fn check(
     io: std.Io,
     gpa: std.mem.Allocator,
     root: std.Io.Dir,
+    test_roots: []const []const u8,
 ) !usize {
     var violations: std.ArrayList([]const u8) = .empty;
     defer violations.deinit(gpa);
@@ -204,6 +208,7 @@ pub fn check(
     try scaffolding.expectSymlink(io, gpa, root, &violations, "apps/rooms/web/ui/mark.css", "../../../../ui/mark.css");
 
     try bans.runBans(io, gpa, root, &violations, bans.all);
+    try test_reach.holdTestReach(io, gpa, root, test_roots, &violations);
 
     try entry_wiring.runListed(checks, io, gpa, root, &violations);
 

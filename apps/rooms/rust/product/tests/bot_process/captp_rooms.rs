@@ -247,7 +247,7 @@ fn a_collaborator_joins_one_listed_room_in_one_turn_and_reuses_its_seat() {
 
 #[test]
 fn an_operator_selected_directory_accepts_an_invite_on_a_collaborators_dm_without_a_browser() {
-	let mut world = World::new("bot-native-invite");
+	let mut world = World::new("bot-invite-without-browser");
 	let room = "offered-room";
 	let friend = world.friend();
 	let state = world.fixture.peers[0].state.clone();

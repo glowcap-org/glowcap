@@ -60,7 +60,7 @@ enum Policy {
 struct Inner {
 	policy: Policy,
 	closed: watch::Sender<bool>,
-	// Bound native key generation to one directory's allowance of exchanges,
+	// Bound the browser's key generation to one directory's allowance of exchanges,
 	// including operations whose signaling observers have already gone.
 	certificates: Arc<Semaphore>,
 	current: RefCell<Option<Rc<request::Attempt>>>,
@@ -107,7 +107,7 @@ impl Source {
 			Policy::Fixed(servers) => configuration(servers),
 			Policy::Fetched(url) => configuration(self.servers(url).await?.as_ref()),
 		};
-		// Native key generation has no abort API. Closing the source or dropping
+		// The browser's key generation has no abort API. Closing the source or dropping
 		// the attempt releases its observer. Only a live caller can use the result.
 		let certificate = tokio::select! {
 			biased;
@@ -168,7 +168,7 @@ async fn certificate(capacity: &Arc<Semaphore>) -> Result<JsValue, Error> {
 	};
 	let algorithm = EcKeyGenParams::new("ECDSA", "P-256");
 	let promise = RtcPeerConnection::generate_certificate_with_object(&algorithm).map_err(refused)?;
-	// Native generation outlives a cancelled signaling attempt. The browser
+	// The browser's key generation outlives a cancelled signaling attempt. The browser
 	// promise owns its slot until settlement, independently of the observer.
 	let settled = future_to_promise(async move {
 		let result = JsFuture::from(promise).await;
