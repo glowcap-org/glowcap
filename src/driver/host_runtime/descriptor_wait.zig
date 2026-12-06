@@ -102,19 +102,22 @@ pub fn reserveQuery(self: *HostRuntime, residents: usize, listeners: usize) !voi
 /// it is in the future the poll is not issued at all, and the wait takes the
 /// cold path of selecting from the ready set (operational only) and resting to
 /// the due. At or after the due the poll runs once. It clears the due on
-/// success and arms the next on a fresh refusal. A positive bound, or a live
-/// due, reads the runtime clock once at entry, so the deadline the bound names
-/// survives a refusal, a cold query, and a rest that returns early.
-pub fn wait(self: *HostRuntime, mode: Mode, limit: Wait) Error!Result {
+/// success and arms the next on a fresh refusal. The wait measures from
+/// `sampled_ms`, the caller's reading taken after its last flush, attempt, or
+/// wait. A caller holding none passes null, and the wait then reads the clock
+/// once at entry if a deadline or a live due needs it. Either way the deadline
+/// the bound names survives a refusal, a cold query, and a rest that returns
+/// early.
+pub fn wait(self: *HostRuntime, mode: Mode, limit: Wait, sampled_ms: ?i64) Error!Result {
     const rows = self.extra_fd_scratch.items.len;
     if (rows == 0) return .timeout;
     // Admission reserved these rows (`providers.reserveWaitScratch`).
     std.debug.assert(rows <= self.poll_scratch.capacity);
     self.poll_scratch.items.len = rows;
     const armed_ms = self.descriptor_refusal_due_ms;
-    const now_ms = if (limit == .deadline or armed_ms != null) net.clock.nowMs(self.io) else 0;
+    const now_ms = sampled_ms orelse if (limit == .deadline or armed_ms != null) net.clock.nowMs(self.io) else null;
     const timeout_ms = limit.remaining(now_ms);
-    if (armed_ms) |due_ms| if (due_ms > now_ms) return cold(self, mode, limit, due_ms);
+    if (armed_ms) |due_ms| if (due_ms > now_ms.?) return cold(self, mode, limit, due_ms);
     const ready = net.waitAnyDescriptor(self.poll_scratch.items, timeout_ms, self.extra_fd_scratch.items) catch |err| switch (err) {
         error.SystemResources => {
             const due_ms = net.clock.nowMs(self.io) +| actions.memory_retry_ms;

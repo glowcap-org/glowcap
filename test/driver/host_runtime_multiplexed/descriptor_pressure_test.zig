@@ -149,9 +149,9 @@ const Rig = struct {
         return HostRuntime.testing.waitAnySource(&self.runtime, timeout_ms, true);
     }
 
-    /// Clock reads the runtime makes before the descriptor wait reads its
-    /// own, found by one unrefused positive wait (whose first read is the
-    /// wait's entry).
+    /// Clock reads the runtime makes before the reading the descriptor wait
+    /// measures from, found by one unrefused positive wait (whose last read
+    /// is that one).
     fn readsBefore(self: *Rig) !usize {
         Fake.reads = 0;
         _ = try self.waitOnce(1);
@@ -160,8 +160,8 @@ const Rig = struct {
     }
 
     /// Land a jump of `ms` on the `nth` clock read inside the next wait
-    /// (1 is the descriptor wait's entry). `before` is `readsBefore`, taken
-    /// ahead of any injection so it consumes none.
+    /// (1 is the reading the descriptor wait measures from). `before` is
+    /// `readsBefore`, taken ahead of any injection so it consumes none.
     fn jumpAt(before: usize, nth: usize, ms: i64) void {
         Fake.reads = 0;
         Fake.jump_at_read = before + nth;

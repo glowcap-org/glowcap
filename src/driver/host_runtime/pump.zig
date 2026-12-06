@@ -537,11 +537,12 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
     if (Internal.readyResident(self, start)) |index| return index;
     var limit = requested;
     var timed_resident: ?usize = null;
-    // The one reading the bounds and the park measure from, taken after the
-    // last flush. Between it and the park only the residents' `waitBoundMs`
-    // queries run, which neither block nor call embedder code. A poll takes it
-    // only to refresh a busy-polling turn, and every other wait takes it, so a
-    // deadline always has it.
+    // The one reading the bounds, the park, and the descriptor wait measure
+    // from, taken after the last flush. Between it and the wait only the
+    // residents' `waitBoundMs` queries run, which neither block nor call
+    // embedder code, and a park the resident declines retires it. A poll takes
+    // it only to refresh a busy-polling turn, and every other wait takes it,
+    // so a deadline always has it.
     var sampled_ms: ?i64 = null;
     if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) sampled_ms = sampleWaitTime(self);
     if (limit != .poll) {
@@ -569,7 +570,12 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
         const timeout_ms = limit.remaining(sampled_ms);
         if (limit == .deadline and timeout_ms == 0) break :park;
         const ended = self.residents.items[0].resident.park(timeout_ms);
-        if (ended == .unavailable) break :park;
+        if (ended == .unavailable) {
+            // A declined park may have spent time, so the descriptor wait
+            // below takes its own reading.
+            sampled_ms = null;
+            break :park;
+        }
         // A sibling's readiness ended the park through the watch on its
         // descriptor: it reaps now, as the descriptor poll would have
         // selected it.
@@ -589,7 +595,7 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
         .blocking => {},
         .stepped => |*stepped| self.extra_fd_scratch.appendAssumeCapacity(stepped.ready_set.wakeFd()),
     }
-    return switch (try descriptor_wait.wait(self, .operational, limit)) {
+    return switch (try descriptor_wait.wait(self, .operational, limit, sampled_ms)) {
         .ready => |idx| if (idx < residents) (start + idx) % residents else null,
         // A rest that ran the whole bound reached the timed resident's
         // deadline, and one the refusal's due ended says nothing about it.

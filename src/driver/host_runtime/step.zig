@@ -329,8 +329,9 @@ pub fn waitForTerminalSignal(self: *HostRuntime, timeout_ms: i32) error{ LoopTer
         return;
     }
     // Descriptor failure latched behind the primary. Only the caller's I/O
-    // sleep above can cancel this wait.
-    _ = descriptor_wait.wait(self, .terminal, limit) catch return error.LoopTerminal;
+    // sleep above can cancel this wait. The limit's reading can be a turn's,
+    // taken before the cleanup above, so the wait takes its own.
+    _ = descriptor_wait.wait(self, .terminal, limit, null) catch return error.LoopTerminal;
 }
 
 pub fn terminalCleanupPending(self: *HostRuntime) bool {

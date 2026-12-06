@@ -300,3 +300,9 @@ test "a timed park reads the clock once after the flush before it" {
     // what is left of it at the second reading.
     try std.testing.expectEqual(@as(?i32, timed_wait_ms - 1), wait.park_timeout_ms);
 }
+
+test "a timed descriptor wait reads the clock once after the flush before it" {
+    const wait = try timedWaitReadings(false);
+    try std.testing.expectEqual(@as(i64, 2), wait.readings);
+    try std.testing.expectEqual(@as(?i32, null), wait.park_timeout_ms);
+}
