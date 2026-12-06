@@ -5,31 +5,28 @@
 // state. Every child therefore runs behind `tools/run-with-timeout.py`, whose
 // process-group contract is black-boxed by `zig build timeout-runner-test`.
 // `runProof` owns those wrappers, races the whole scenario against its local
-// diagnostic deadline, and always joins every wrapper before reporting a
-// failure. A timer never calls `Deno.exit` while children are live.
+// diagnostic deadline, and joins every wrapper before it reports. A body fails
+// by throwing `ProofFailure`; only `runProofOrFail` reports and exits, after
+// the join. A timer never calls `Deno.exit` while children are live.
 //
-// The deadline is a diagnostic window, and the owner arms it only where no
-// Cargo start can sit inside it. A harness that starts `cargo run` suspends it
-// across the start (Cargo waits on a lock another compile holds, as it does
-// for the compile itself) and arms it again at the executable's first sign of
-// life. The target runner's deadline bounds the executable meanwhile.
+// A child that starts through `cargo` (`start`) suspends the deadline until
+// its first sign of life, because Cargo waits on a lock another compile holds,
+// as it does for the compile itself. The target runner's deadline bounds the
+// executable meanwhile, and the deadline runs again from the sign of life or
+// from the child's exit, whichever comes first.
 //
-// Progress lines are held and printed only when the proof fails, so a passing
-// proof is as quiet as one run behind `--quiet-success`.
-
-import { fail } from "../../ts/test/assert.ts";
+// Progress lines are held and printed when the proof fails or a SIGINT or
+// SIGTERM stops it, so a passing proof prints nothing.
 
 const held: string[] = [];
 
-/** Hold one progress line for the report of a failure. */
+/** Hold one progress line for the report of a failure or a stop. */
 export function progress(line: string): void {
 	held.push(line);
 }
 
-/** Report a failure after the held progress lines. */
-export function proofFail(message: string): never {
+function printHeld(): void {
 	for (const line of held) console.log(line);
-	fail(message);
 }
 
 const TIMEOUT_WRAPPER = new URL("../../../tools/run-with-timeout.py", import.meta.url).pathname;
@@ -51,6 +48,21 @@ export interface ProofRunOptions {
 	deadlineMs: number;
 	timeoutMessage: () => string;
 	killGraceMs?: number;
+}
+
+export interface WatchOptions {
+	/** Names the child in held progress lines and in a failure. */
+	who: string;
+	/** The stdout prefix that is the child's sign of life; any line when absent. */
+	readyPrefix?: string;
+	/** Sees every stdout line, including the sign of life. */
+	onLine?: (line: string) => void;
+}
+
+export interface WatchedChild {
+	child: Deno.ChildProcess;
+	ready: () => Promise<string>;
+	lines: Promise<void>;
 }
 
 export class ProofFailure extends Error {
@@ -78,6 +90,7 @@ export class ProofProcesses {
 	readonly #statuses = new WeakMap<Deno.ChildProcess, Promise<Deno.CommandStatus>>();
 	#closed = false;
 	#deadline: ReturnType<typeof setTimeout> | undefined;
+	#deadlineMs = 0;
 	#expire: ((timeout: ProofTimeout) => void) | undefined;
 	#message: () => string = () => "";
 
@@ -113,29 +126,67 @@ export class ProofProcesses {
 		return child;
 	}
 
-	/** Start the deadline window: the proof fails with its timeout message after `ms`. */
-	armDeadline(ms: number): void {
-		this.suspendDeadline();
+	/** Start the deadline window `runProof` configured, from now. */
+	#arm(): void {
+		this.#suspend();
 		if (this.#closed) return;
-		this.#deadline = setTimeout(() => this.#expire?.(new ProofTimeout(this.#message())), ms);
+		this.#deadline = setTimeout(() => this.#expire?.(new ProofTimeout(this.#message())), this.#deadlineMs);
 	}
 
-	/** Stop the deadline for a wait that another bound owns. */
-	suspendDeadline(): void {
-		if (this.#deadline !== undefined) clearTimeout(this.#deadline);
+	#suspend(): void {
+		if (this.#deadline != null) clearTimeout(this.#deadline);
 		this.#deadline = undefined;
 	}
 
-	/** Where an expired deadline reports, set by `runProof`. */
-	onDeadline(expire: (timeout: ProofTimeout) => void, message: () => string): void {
+	/** Begin the deadline: after `ms` the proof fails through `expire` with `message`. */
+	begin(ms: number, expire: (timeout: ProofTimeout) => void, message: () => string): void {
+		this.#deadlineMs = ms;
 		this.#expire = expire;
 		this.#message = message;
+		this.#arm();
+	}
+
+	/**
+	 * Start a child and watch its stdout. A `cargo` child suspends the deadline
+	 * until its first line, or the first line that starts with `readyPrefix`, or
+	 * its exit. `ready()` resolves with the text after the prefix (or the line),
+	 * and throws `ProofFailure` if the child exited before printing it. `lines`
+	 * settles when the child's stdout ends.
+	 */
+	start(command: string, options: ChildOptions, watch: WatchOptions): WatchedChild {
+		const suspends = command.split("/").pop() === "cargo";
+		if (suspends) this.#suspend();
+		const child = this.spawn(command, { ...options, stdout: "piped" });
+		let settle: (tail: string | null) => void = () => {};
+		const first = new Promise<string | null>((resolve) => settle = resolve);
+		let live = false;
+		const signOfLife = (tail: string | null): void => {
+			if (live) return;
+			live = true;
+			if (suspends) this.#arm();
+			settle(tail);
+		};
+		const { who, readyPrefix, onLine } = watch;
+		const lines = pumpLines(child, who, (line) => {
+			if (readyPrefix == null) signOfLife(line);
+			else if (line.startsWith(readyPrefix)) signOfLife(line.slice(readyPrefix.length).trim());
+			onLine?.(line);
+		}).finally(() => signOfLife(null));
+		return {
+			child,
+			lines,
+			ready: async () => {
+				const tail = await first;
+				if (tail == null) throw new ProofFailure(`${who} exited before printing ${readyPrefix ?? "a line"}`);
+				return tail;
+			},
+		};
 	}
 
 	/** The cached status promise whose settlement also retires ownership. */
 	status(child: Deno.ChildProcess): Promise<Deno.CommandStatus> {
 		const status = this.#statuses.get(child);
-		if (status === undefined) throw new ProofFailure("proof does not own this child");
+		if (status == null) throw new ProofFailure("proof does not own this child");
 		return status;
 	}
 
@@ -154,7 +205,7 @@ export class ProofProcesses {
 	async close(): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
-		this.suspendDeadline();
+		this.#suspend();
 		const active = [...this.#active];
 		for (const child of active) {
 			try {
@@ -165,9 +216,12 @@ export class ProofProcesses {
 	}
 }
 
+const STOP_SIGNALS = [["SIGINT", 130], ["SIGTERM", 143]] as const;
+
 /**
  * Run one complete proof under a diagnostic deadline and one process owner.
- * Reporting happens only after the owner's `finally` has joined every child.
+ * A SIGINT or SIGTERM joins every child, prints the held progress, and exits
+ * with the signal's code. Reporting a failure is the caller's, after the join.
  */
 export async function runProof<T>(
 	options: ProofRunOptions,
@@ -175,17 +229,27 @@ export async function runProof<T>(
 ): Promise<T> {
 	const processes = new ProofProcesses(options.killGraceMs);
 	const timedOut = new Promise<never>((_resolve, reject) => {
-		processes.onDeadline(reject, options.timeoutMessage);
+		processes.begin(options.deadlineMs, reject, options.timeoutMessage);
 	});
-	processes.armDeadline(options.deadlineMs);
+	const listeners = STOP_SIGNALS.map(([signal, code]) => {
+		const stop = () => {
+			processes.close().finally(() => {
+				printHeld();
+				Deno.exit(code);
+			});
+		};
+		Deno.addSignalListener(signal, stop);
+		return () => Deno.removeSignalListener(signal, stop);
+	});
 	try {
 		return await Promise.race([body(processes), timedOut]);
 	} finally {
+		for (const remove of listeners) remove();
 		await processes.close();
 	}
 }
 
-/** Run a supervised proof and report its failure after cleanup. */
+/** Run a supervised proof, and report its failure and exit once every child is joined. */
 export async function runProofOrFail<T>(
 	options: ProofRunOptions,
 	body: (processes: ProofProcesses) => Promise<T>,
@@ -193,14 +257,15 @@ export async function runProofOrFail<T>(
 	try {
 		return await runProof(options, body);
 	} catch (raised) {
-		proofFail(failureMessage(raised));
+		printHeld();
+		console.error(`FAIL: ${failureMessage(raised)}`);
+		Deno.exit(1);
 	}
 }
 
 // Read a child process's stdout line by line until a marker prefix appears,
-// echoing everything so a red run carries the child's own diagnostics, and
-// resolve the line's tail. Failure throws into `runProof`; it never exits past
-// the process owner's cleanup.
+// holding everything so a red run carries the child's own diagnostics, and
+// resolve the line's tail. Failure throws into `runProof`.
 export async function awaitMarker(
 	child: Deno.ChildProcess,
 	prefix: string,
@@ -232,7 +297,7 @@ export async function awaitMarker(
 }
 
 /** Hold a child's stdout line by line as progress, and pass each line to `onLine`. */
-export async function pumpLines(
+async function pumpLines(
 	child: Deno.ChildProcess,
 	who: string,
 	onLine: (line: string) => void = () => {},

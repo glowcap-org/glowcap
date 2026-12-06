@@ -8,7 +8,7 @@
 // Run: deno run -A bindings/proofs/keyed_relay_rendezvous/harness.ts [--wss] -- <client argv...>
 
 import { RELAY_READY_MARKER } from "@glowcap/relay";
-import { awaitMarker, progress, proofFail, pumpLines, runProofOrFail } from "../_support/harness.ts";
+import { awaitMarker, ProofFailure, runProofOrFail } from "../_support/harness.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const TLS_CERT = new URL("../../../test/net/fixtures/tls_server.pem", import.meta.url).pathname;
@@ -22,19 +22,19 @@ const installedArchiveEnv = {
 
 const sep = Deno.args.indexOf("--");
 const harnessArgs = sep === -1 ? [...Deno.args] : Deno.args.slice(0, sep);
-if (harnessArgs.some((arg) => arg !== "--wss")) {
-	proofFail(`unknown harness option: ${harnessArgs.find((arg) => arg !== "--wss")}`);
-}
 const overWss = harnessArgs.includes("--wss");
 const clientArgv = sep === -1 ? [...Deno.args] : Deno.args.slice(sep + 1);
-if (clientArgv.length === 0) proofFail("harness needs a client argv after --");
 
-const clientCode = await runProofOrFail({
-	// Covers the relay and the registered peer. It sits under the 30 seconds
-	// that stop a non-Cargo client's row, so the harness reports first.
+await runProofOrFail({
+	// Covers the whole proof but a `cargo` client's start. It sits under the 30
+	// seconds that stop a non-Cargo client's row, so the harness reports first.
 	deadlineMs: 27_000,
 	timeoutMessage: () => "keyed-relay rendezvous proof timed out after 27s",
 }, async (processes) => {
+	if (harnessArgs.some((arg) => arg !== "--wss")) {
+		throw new ProofFailure(`unknown harness option: ${harnessArgs.find((arg) => arg !== "--wss")}`);
+	}
+	if (clientArgv.length === 0) throw new ProofFailure("harness needs a client argv after --");
 	const relay = processes.spawn("deno", {
 		args: [
 			"run",
@@ -77,11 +77,8 @@ const clientCode = await runProofOrFail({
 	});
 	const locator = await awaitMarker(peer, "REGISTERED-PEER-READY", "peer");
 
-	// The client may be `cargo run`, which waits on locks like a compile. Its
-	// executable's own deadline (the target runner's) bounds what follows, and a
-	// row that runs another client is bounded by its build step.
-	processes.suspendDeadline();
-	const client = processes.spawn(clientArgv[0], {
+	// A `cargo` client suspends the deadline until its first line.
+	const client = processes.start(clientArgv[0], {
 		args: [...clientArgv.slice(1), locator],
 		cwd: ROOT,
 		env: overWss
@@ -91,12 +88,9 @@ const clientCode = await runProofOrFail({
 				GLOWCAP_PROOF_WSS_RELAY_CA_FILE: TLS_ROOT,
 			}
 			: installedArchiveEnv,
-		stdout: "piped",
 		stderr: "inherit",
-	});
-	const [status] = await Promise.all([processes.status(client), pumpLines(client, "client")]);
-	return status.code;
+	}, { who: "client" });
+	const [status] = await Promise.all([processes.status(client.child), client.lines]);
+	if (status.code !== 0) throw new ProofFailure(`client exited ${status.code}`);
 });
-if (clientCode !== 0) proofFail(`client exited ${clientCode}`);
-progress("PASS: harness relayed a green client run");
 Deno.exit(0);
