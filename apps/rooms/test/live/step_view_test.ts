@@ -17,7 +17,10 @@ import {
 } from "../../lib/text/live_opened.ts";
 import type { Transcript, TranscriptEntry } from "../../lib/live/transcript.ts";
 import { liveStepNow, stepNow } from "../../web/ui/live/transcript/TranscriptLine.tsx";
-import { heldChoice } from "../../web/ui/live/transcript/Request.tsx";
+import { heldChoice, Written } from "../../web/ui/live/transcript/Request.tsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { attributesWith, pressStateOf } from "../support/markup.ts";
 import { briefSample, following, standing, wholeSample } from "../../web/ui/live/sample.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { invariant } from "../../lib/invariant.ts";
@@ -225,6 +228,29 @@ Deno.test("a request's choices are named by its question, and a pressed one hold
 	assertEquals(heldChoice(held, asked.id, 1, true), null, "a refusal frees the choices");
 	assertEquals(heldChoice(held, asked.id + 1, 1, false), null, "a new request starts free");
 	assertEquals(heldChoice(null, asked.id, 1, false), null);
+});
+
+Deno.test("a written answer being sent keeps the keyboard in its field, and another act takes the field away", () => {
+	const drawn = (sending: boolean, busy: boolean) => {
+		const html = renderToStaticMarkup(
+			createElement(Written, { answer: { run: () => Promise.resolve() }, sending, busy }),
+		);
+		return {
+			field: attributesWith(html, `aria-label="${liveAnswerField}"`),
+			send: pressStateOf(attributesWith(html, `type="submit"`)),
+		};
+	};
+	const sending = drawn(true, true);
+	ok(
+		sending.field.has("readonly") && !sending.field.has("disabled"),
+		"Enter in the field is the submit, so it stays",
+	);
+	assertEquals(sending.send, "busy", "the send is in flight, whatever the request's other acts say");
+	const other = drawn(false, true);
+	ok(other.field.has("disabled") && !other.field.has("readonly"), "a choice or declining holds the field away");
+	assertEquals(other.send, "disabled");
+	const resting = drawn(false, false);
+	ok(!resting.field.has("disabled") && !resting.field.has("readonly"), "a waiting request takes writing");
 });
 
 Deno.test("a request that ended with no answer says how it ended and never that it waits", () => {

@@ -17,6 +17,7 @@ import {
 } from "./settings_tabs.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { helpAboutCredit } from "../../lib/text/help.ts";
+import { busyToggleKeepsKeyboard } from "./busy_keyboard.ts";
 import * as linked from "./linked.ts";
 import { proveLockupSurvivesHandoff, proveOpeningWithoutGpu, withoutOpeningGpu } from "./opening_mark.ts";
 import { proveOpeningWithoutMotion } from "./opening_motion.ts";
@@ -344,6 +345,7 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 
 	await tab.waitForSelector("#themeToggle");
 	await tab.waitForSelector("#notifyToggle");
+	await busyToggleKeepsKeyboard(tab);
 	await tab.waitForSelector("#helpBtn");
 	if (await tab.locator("#helpTab").count() !== 0) {
 		fail("Help is still a Settings tab");

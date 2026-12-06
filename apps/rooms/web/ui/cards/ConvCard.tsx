@@ -319,6 +319,7 @@ function RoomCardBody(
 							about={named}
 							up
 							onSay={(said) => session.setRoomStanding(conv.key, said)}
+							pending={conv.standingPending}
 							disabled={!canInteract}
 						/>
 					</div>

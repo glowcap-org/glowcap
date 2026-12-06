@@ -1,8 +1,24 @@
 // A control's asynchronous work runs once per press, reports its refusal, and
-// says nothing after the reader stops it or the control goes away.
-import { assertEquals } from "./assert.ts";
+// says nothing after the reader stops it or the control goes away. While it
+// runs, the control keeps the keyboard and refuses the press.
+import "./support/match_media.ts";
+import { assert, assertEquals } from "./assert.ts";
 import { deferred } from "./support/managed_viewer.ts";
 import { ActionRun } from "../web/ui/async_action.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Button } from "../web/ui/Button.tsx";
+import { Switch } from "../web/ui/Switch.tsx";
+import { IconButton } from "../web/ui/IconButton.tsx";
+import { StandingMenu } from "../web/ui/Standing.tsx";
+import { RoomAccessControl } from "../web/ui/cards/RoomAccess.tsx";
+import { openRoomPolicy } from "../web/ui/room_policy.ts";
+import { Input } from "../web/ui/Input.tsx";
+import { Textarea } from "../web/ui/Textarea.tsx";
+import { Checkbox } from "../web/ui/Checkbox.tsx";
+import { Choice } from "../web/ui/Choices.tsx";
+import { EntryAct } from "../web/ui/EntryAct.tsx";
+import { attributes, pressState } from "./support/markup.ts";
 
 function action(work: (signal: AbortSignal) => Promise<unknown>) {
 	let changes = 0;
@@ -90,7 +106,14 @@ Deno.test("a synchronous throw is a refusal, not an escaped exception", async ()
 	assertEquals(run.why.includes("no held control"), true);
 });
 
-import { PRESENTATION, PresentationRun, watchVisibility } from "../web/ui/presentation.ts";
+import {
+	busyChange,
+	busyField,
+	busyPress,
+	PRESENTATION,
+	PresentationRun,
+	watchVisibility,
+} from "../web/ui/presentation.ts";
 
 for (const delay of [PRESENTATION.busy, PRESENTATION.sending, PRESENTATION.connection]) {
 	Deno.test(`progress appears at ${delay}ms and retired timers cannot paint a later run`, () => {
@@ -170,4 +193,175 @@ Deno.test("only a pending wait listens for the tab becoming visible", () => {
 	assertEquals(removed, 1);
 	target.dispatchEvent(new Event("visibilitychange"));
 	assertEquals(woken, 1);
+});
+
+Deno.test("a busy control refuses its press and keeps it from submitting, and an idle one hands over the caller's own", () => {
+	let pressed = 0;
+	let prevented = 0;
+	const event = { preventDefault: () => prevented++ };
+	const onClick = () => pressed++;
+	const busy = busyPress(true, false, onClick);
+	assert(busy === busyPress(true, true, undefined), "every busy press is one shared answer");
+	assertEquals([busy.disabled, busy["aria-disabled"]], [false, true]);
+	busy.onClick?.(event);
+	assertEquals([pressed, prevented], [0, 1], "a busy press does nothing, not even its default");
+	const idle = busyPress(false, false, onClick);
+	assert(idle.onClick === onClick, "an idle control's press is the caller's own handler");
+	assertEquals(idle["aria-disabled"], undefined);
+	assertEquals(busyPress(false, false, undefined).onClick, undefined, "an absent handler stays absent");
+	assertEquals(busyPress(false, true, onClick).disabled, true, "an idle control keeps its caller's bar");
+});
+
+Deno.test("a busy control keeps the keyboard even when disabled, and an idle disabled one does not", () => {
+	const drawn = (control: "button" | "icon" | "switch" | "standing", busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			control === "button"
+				? createElement(Button, { id: "pressed", busy, disabled }, "Save")
+				: control === "icon"
+				? createElement(IconButton, { id: "pressed", icon: "download", label: "Save", busy, disabled })
+				: control === "switch"
+				? createElement(Switch, { id: "pressed", checked: false, label: "Save", busy, disabled })
+				: createElement(StandingMenu, {
+					id: "pressed",
+					own: null,
+					effective: "",
+					about: "you",
+					onSay: () => {},
+					pending: busy,
+					disabled,
+				}),
+		);
+	for (const control of ["button", "icon", "switch", "standing"] as const) {
+		assertEquals(
+			pressState(drawn(control, true, false), "pressed"),
+			"busy",
+			`a busy ${control} is refused, not disabled`,
+		);
+		assertEquals(
+			pressState(drawn(control, true, true), "pressed"),
+			"busy",
+			`a busy ${control} given its group's flag is still in flight`,
+		);
+		assertEquals(
+			pressState(drawn(control, false, true), "pressed"),
+			"disabled",
+			`an idle disabled ${control} stays disabled`,
+		);
+		assertEquals(pressState(drawn(control, false, false), "pressed"), "offered", `a ${control} at rest is offered`);
+	}
+});
+
+Deno.test("a room's access change keeps the keyboard while it runs, though its card's work holds the rest", () => {
+	// The shape the room capabilities card hands it: `disabled` is the card's
+	// in-flight flag, which counts this change's own work too.
+	const drawn = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			createElement(RoomAccessControl, { policy: openRoomPolicy(), busy, disabled, onChange: () => {} }),
+		);
+	assertEquals(pressState(drawn(true, true), "convcardRoomPolicy"), "busy", "the pressed change stays in reach");
+	assertEquals(pressState(drawn(false, true), "convcardRoomPolicy"), "disabled", "another act's work bars it");
+	assertEquals(pressState(drawn(false, false), "convcardRoomPolicy"), "offered");
+});
+
+Deno.test("a field whose form is in flight holds its text and keeps the keyboard, and an idle one takes its caller's bar", () => {
+	const busy = busyField(true, false);
+	assert(busy === busyField(true, true), "every busy field is one shared answer");
+	assertEquals([busy.readOnly, busy.disabled], [true, false]);
+	assertEquals(busyField(false, true), { disabled: true }, "an idle field keeps its caller's bar");
+	assertEquals(busyField(false, undefined), { disabled: false });
+	assert(!("readOnly" in busyField(false, false)), "an idle field leaves its caller's read-only alone");
+});
+
+Deno.test("a busy text field is read-only, never disabled, and says nothing new", () => {
+	const drawn = (element: ReturnType<typeof createElement>) => attributes(renderToStaticMarkup(element), "field");
+	for (
+		const [what, field] of [
+			["Input busy", drawn(createElement(Input, { id: "field", busy: true }))],
+			["Input busy disabled", drawn(createElement(Input, { id: "field", busy: true, disabled: true }))],
+			["Textarea busy", drawn(createElement(Textarea, { id: "field", busy: true }))],
+		] as const
+	) {
+		assert(field.has("readonly") && !field.has("disabled"), `${what} holds its text and keeps the keyboard`);
+		assert(!field.has("aria-busy") && !field.has("aria-disabled"), `${what} announces nothing it did not before`);
+	}
+	const barred = drawn(createElement(Input, { id: "field", disabled: true }));
+	assert(barred.has("disabled") && !barred.has("readonly"), "an idle disabled field stays disabled");
+	assert(drawn(createElement(Input, { id: "field", readOnly: true })).has("readonly"), "a caller's read-only stands");
+});
+
+Deno.test("a busy checkbox refuses its change and keeps the keyboard, and an idle one hands over the caller's own", () => {
+	let changed = 0;
+	let prevented = 0;
+	const onChange = () => changed++;
+	const busy = busyChange(true, false, onChange);
+	assert(busy === busyChange(true, true, undefined), "every busy change is one shared answer");
+	busy.onChange?.({ preventDefault: () => prevented++ });
+	assertEquals([changed, prevented], [0, 1], "a busy change does nothing, and the mark goes back");
+	assert(busyChange(false, false, onChange).onChange === onChange, "an idle change is the caller's own handler");
+	const drawn = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(createElement(Checkbox, { id: "mark", busy, disabled, onChange }));
+	assertEquals(pressState(drawn(true, true), "mark"), "busy", "a busy checkbox given its form's flag is in flight");
+	assertEquals(pressState(drawn(false, true), "mark"), "disabled");
+	assertEquals(pressState(drawn(false, false), "mark"), "offered");
+});
+
+Deno.test("a busy answer in a form keeps the keyboard as a busy checkbox does", () => {
+	const drawn = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			createElement(Choice, {
+				id: "answer",
+				name: "question",
+				busy,
+				disabled,
+				onChange: () => {},
+				children: "Answer",
+			}),
+		);
+	assertEquals(pressState(drawn(true, true), "answer"), "busy", "a busy answer given its form's flag is in flight");
+	assertEquals(pressState(drawn(false, true), "answer"), "disabled");
+	assertEquals(pressState(drawn(false, false), "answer"), "offered");
+});
+
+Deno.test("a pressed act in a well keeps the keyboard while its work runs, and another act's work bars it", () => {
+	const drawn = (busy: boolean, disabled: boolean) =>
+		renderToStaticMarkup(
+			createElement(EntryAct, { name: "Server", id: "act", act: "Use", busy, disabled, onClick: () => {} }),
+		);
+	assertEquals(pressState(drawn(true, false), "act"), "busy");
+	assertEquals(pressState(drawn(true, true), "act"), "busy", "a busy act given another's flag is still in flight");
+	assertEquals(pressState(drawn(false, true), "act"), "disabled");
+	assertEquals(pressState(drawn(false, false), "act"), "offered");
+});
+
+Deno.test("a press from another control in the same turn is the press already running", async () => {
+	// The home choice's shape: two controls ask one action, each naming itself.
+	const done = deferred<void>();
+	const asked: string[] = [];
+	const run = new ActionRun<[string]>(() => (_signal, from) => {
+		asked.push(from);
+		return done.promise;
+	}, () => {});
+	const first = run.run("select");
+	assertEquals(run.run("served") === first, true, "the second control's press joins the first");
+	assertEquals(asked, ["select"]);
+	done.resolve();
+	await first;
+	await run.run("served");
+	assertEquals(asked, ["select", "served"], "a press after the first lands runs on its own");
+});
+
+Deno.test("a field in flight keeps its resting look and only a disabled one looks refused", async () => {
+	const css = await Deno.readTextFile(new URL("../web/ui/forms.css", import.meta.url));
+	const rule = (selector: string) => {
+		const at = css.indexOf(`\n${selector} {\n`);
+		assert(at >= 0 && css.indexOf(`\n${selector} {\n`, at + 1) < 0, `one rule for ${selector}`);
+		return css.slice(at, css.indexOf("\n}", at));
+	};
+	const refused = rule(".card-plane .field:disabled");
+	assert(refused.includes("opacity") && refused.includes("cursor: not-allowed"), "a disabled field looks refused");
+	assertEquals(rule('.card-plane .field[aria-disabled="true"]').trim().split("\n").slice(1), ["\tcursor: progress;"]);
+	assert(
+		!css.includes('.field:is(:disabled, [aria-disabled="true"])'),
+		"the refused look leaves a field in flight alone",
+	);
 });

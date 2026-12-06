@@ -7,17 +7,24 @@
 // never the look.
 
 import type { ComponentPropsWithRef, ReactNode } from "react";
+import { busyChange } from "./presentation.ts";
 
 export function Choices({ labelledBy, children }: { labelledBy: string; children: ReactNode }) {
 	return <div className="choices" role="radiogroup" aria-labelledby={labelledBy}>{children}</div>;
 }
 
-type ChoiceProps = Omit<ComponentPropsWithRef<"input">, "type" | "children"> & { children: ReactNode };
+type ChoiceProps = Omit<ComponentPropsWithRef<"input">, "type" | "children"> & {
+	children: ReactNode;
+	/** The answer's form is in flight. Enter in an answer sends its form, so a
+	 * busy one keeps the keyboard and refuses the change, so the answer goes
+	 * back. `busyChange` owns how `busy` and `disabled` combine. */
+	busy?: boolean;
+};
 
-export function Choice({ children, ...input }: ChoiceProps) {
+export function Choice({ children, busy = false, disabled, onChange, ...input }: ChoiceProps) {
 	return (
 		<label className="choice">
-			<input {...input} type="radio" />
+			<input {...input} {...busyChange(busy, disabled, onChange)} type="radio" />
 			<span>{children}</span>
 		</label>
 	);

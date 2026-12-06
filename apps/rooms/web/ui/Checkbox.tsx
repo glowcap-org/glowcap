@@ -10,9 +10,22 @@
 
 import type { ComponentPropsWithRef } from "react";
 import { classNames } from "./classes.ts";
+import { busyChange } from "./presentation.ts";
 
-type CheckboxProps = Omit<ComponentPropsWithRef<"input">, "type" | "children">;
+type CheckboxProps = Omit<ComponentPropsWithRef<"input">, "type" | "children"> & {
+	/** The checkbox's form is in flight. Enter in a checkbox sends its form, so
+	 * a busy one keeps the keyboard and refuses the change, so the mark goes
+	 * back. `busyChange` owns how `busy` and `disabled` combine. */
+	busy?: boolean;
+};
 
-export function Checkbox({ className, ...input }: CheckboxProps) {
-	return <input {...input} type="checkbox" className={classNames("checkbox", className)} />;
+export function Checkbox({ className, busy = false, disabled, onChange, ...input }: CheckboxProps) {
+	return (
+		<input
+			{...input}
+			{...busyChange(busy, disabled, onChange)}
+			type="checkbox"
+			className={classNames("checkbox", className)}
+		/>
+	);
 }

@@ -6,6 +6,7 @@
 import type { Page } from "playwright";
 import { Buffer } from "node:buffer";
 import { fail } from "../support/fail.ts";
+import { takesPress } from "../support/takes_press.ts";
 import { bubbleInkContrast, openLineMenu } from "./harness.ts";
 import { png } from "./png.ts";
 import { runChrome } from "./chrome.ts";
@@ -251,10 +252,10 @@ export async function runChange(
 	await tab.click("#sendBtn");
 	await tab.waitForSelector(".row.mine .attach-file .icon-button", { timeout: 30_000 })
 		.catch(() => fail("the sender never saw its own file action"));
-	await tab.waitForFunction(() => {
+	await tab.waitForFunction((takesPress) => {
 		const action = document.querySelector(".row.mine .attach-file .icon-button");
-		return action instanceof HTMLButtonElement && !action.disabled && !action.closest(".sending");
-	}).catch(() => fail("the sender's file action never became ready"));
+		return action instanceof HTMLButtonElement && action.matches(takesPress) && !action.closest(".sending");
+	}, takesPress).catch(() => fail("the sender's file action never became ready"));
 	const originalTheme = await tab.getAttribute("html", "data-theme");
 	for (const theme of ["light", "dark"] as const) {
 		await tab.evaluate((theme) => document.documentElement.setAttribute("data-theme", theme), theme);

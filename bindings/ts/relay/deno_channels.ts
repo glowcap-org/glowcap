@@ -107,6 +107,7 @@ export async function denoTcpChannel(
 				}
 				if (primary != null) throw primary.error;
 			});
+			// best-effort: `close()` returns this same barrier to its caller, who reads the failure.
 			void closeBarrier.catch(() => {});
 			return closeBarrier;
 		},

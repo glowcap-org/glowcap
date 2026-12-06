@@ -179,6 +179,7 @@ export class Rendezvous {
 			}
 			if (failure !== null) throw failure.error;
 		})();
+		// best-effort: `close()` returns this same promise to its caller, who reads the failure.
 		void this.#closePromise.catch(() => {});
 		return this.#closePromise;
 	}

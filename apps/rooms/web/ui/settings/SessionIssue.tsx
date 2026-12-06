@@ -168,7 +168,7 @@ export function SessionIssueModal(
 							<div className="actions">
 								<Button
 									busy={busy}
-									disabled={busy || waiting}
+									disabled={waiting}
 									aria-describedby={waiting ? WAITING : undefined}
 									onClick={() => void submit()}
 								>
@@ -199,6 +199,7 @@ export function SessionIssueModal(
 											<Input
 												id={wiring.id}
 												value={shown.label}
+												busy={busy}
 												disabled={locked}
 												placeholder={text.labelPlaceholder}
 												onChange={(event) => setLabel(event.currentTarget.value)}
@@ -231,6 +232,7 @@ export function SessionIssueModal(
 							<PermissionFields
 								value={shown.permissions}
 								ceiling={source.state.powers.issueCeiling?.permissions ?? []}
+								busy={busy}
 								disabled={locked}
 								onChange={setPermissions}
 							/>
@@ -256,6 +258,7 @@ export function SessionIssueModal(
 												min={0}
 												max={65535}
 												value={shown.depth}
+												busy={busy}
 												disabled={locked}
 												aria-describedby="sessionDelegationDepthHint"
 												onChange={(event) => setDepth(event.currentTarget.valueAsNumber)}
@@ -272,6 +275,7 @@ export function SessionIssueModal(
 											answer={shown.ceilings.editCeiling}
 											permissions={shown.permissions}
 											available={editableUnder(source.state.powers)}
+											busy={busy}
 											disabled={locked}
 											onChange={(answer) => setCeilings({ ...ceilings, editCeiling: answer })}
 										/>
@@ -281,6 +285,7 @@ export function SessionIssueModal(
 											answer={shown.ceilings.issueCeiling}
 											permissions={shown.permissions}
 											available={source.state.powers.issueCeiling?.permissions}
+											busy={busy}
 											disabled={locked}
 											onChange={(answer) => setCeilings({ ...ceilings, issueCeiling: answer })}
 										/>
@@ -322,7 +327,6 @@ export function SessionIssueModal(
 							key="review"
 							size="large"
 							busy={busy}
-							disabled={busy}
 							onClick={() => void act(gestures.review)}
 						>
 							{text.reviewIssuer}
@@ -334,7 +338,7 @@ export function SessionIssueModal(
 							key="recover"
 							size="large"
 							busy={busy}
-							disabled={busy || waiting}
+							disabled={waiting}
 							aria-describedby={waiting ? WAITING : undefined}
 							onClick={() => void submit()}
 						>
@@ -349,9 +353,8 @@ export function SessionIssueModal(
 							form="sessionIssueForm"
 							size="large"
 							busy={busy}
-							disabled={busy || waiting || permissionRefusal(shown.permissions) !== "" ||
-								!accessLabelFits(shown.label) || !Number.isInteger(shown.depth) ||
-								shown.depth < 0}
+							disabled={waiting || permissionRefusal(shown.permissions) !== "" ||
+								!accessLabelFits(shown.label) || !Number.isInteger(shown.depth) || shown.depth < 0}
 							aria-describedby={waiting ? WAITING : undefined}
 						>
 							{text.create}

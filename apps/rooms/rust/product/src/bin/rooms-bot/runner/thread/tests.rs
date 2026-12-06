@@ -209,6 +209,17 @@ fn invocation(dirs: &Dirs, prompt: &str) -> Invocation {
 	})
 }
 
+/// Run the conversation's next turn on a thread that ran its last, as a turn
+/// does: give it the prompt, then hear it. An error holds what the bot logs
+/// of a thread that could not take it.
+async fn resume(live: Live, prompt: String, hearing: Hearing<'_>) -> Result<(Ran, Option<Live>), Vec<String>> {
+	match take(live, prompt, hearing.harness, &*hearing.shutdown).await {
+		Ok(taken) => Ok(taken.hear(hearing).await),
+		Err(Untaken::Stopped(stopped)) => Ok((stopped.0, Some(stopped.1))),
+		Err(Untaken::Ended(notes)) => Err(notes),
+	}
+}
+
 /// Hear a turn with nothing said and `called_off` as its Stop.
 async fn hear<T>(
 	called_off: Option<watch::Receiver<bool>>,
@@ -307,6 +318,29 @@ async fn stop_cancels_the_turn_and_keeps_the_process() {
 	})
 	.await
 	.unwrap();
+	assert_eq!(ran.finish, Finish::CalledOff);
+	let live = live.expect("the stopped thread takes the next turn");
+	let (ran, _) = hear(None, LONG, async |hearing| resume(live, "three".into(), hearing).await)
+		.await
+		.unwrap();
+	assert!(answer(&ran).ends_with(" three"));
+}
+
+/// A stop raised once the thread took the turn and before it is heard, as
+/// while the turn is shown, cancels it when it is heard.
+#[tokio::test]
+async fn a_stop_raised_before_a_taken_turn_is_heard_cancels_it() {
+	let dirs = Dirs::new("bot-thread-stop-taken");
+	let (_, live) = first(&dirs, "one").await;
+	let (call_off, called_off) = watch::channel(false);
+	let (ran, live) = hear(Some(called_off), LONG, async |hearing| {
+		let Ok(taken) = take(live.unwrap(), "wait".into(), hearing.harness, &*hearing.shutdown).await else {
+			panic!("the waiting thread did not take the turn");
+		};
+		call_off.send_replace(true);
+		taken.hear(hearing).await
+	})
+	.await;
 	assert_eq!(ran.finish, Finish::CalledOff);
 	let live = live.expect("the stopped thread takes the next turn");
 	let (ran, _) = hear(None, LONG, async |hearing| resume(live, "three".into(), hearing).await)

@@ -33,7 +33,11 @@ kib_file() {
 
 cache="${scratch}/glowcap-dev-tree1-zig-work"
 other="${scratch}/glowcap-dev-tree2-zig-work"
+# Every run below takes its locks in the scratch directory, never the
+# worktree's own, so a build or service of this worktree changes no result.
 lease="${scratch}/build.lock"
+service_lock="${scratch}/service.lock"
+export GLOWCAP_BUILD_LEASE_FILE="${lease}" GLOWCAP_SERVICE_LOCK_FILE="${service_lock}"
 for root in "${cache}" "${other}"; do
     mkdir -p "${root}/zig-local/o" "${root}/zig-pkg" "${root}/cargo/aaaa/release/incremental/crate" \
         "${root}/cargo/aaaa/debug/incremental/crate" "${root}/cargo/bbbb/release/deps"
@@ -44,10 +48,8 @@ for root in "${cache}" "${other}"; do
     kib_file "${root}/cargo/bbbb/release/deps/lib" 100
 done
 
-service_lock="${scratch}/service.lock"
 run() {
-    GLOWCAP_CACHE_DIR="${cache}" GLOWCAP_BUILD_LEASE_FILE="${lease}" GLOWCAP_SERVICE_LOCK_FILE="${service_lock}" \
-        bash "${cache_script}" "$@"
+    GLOWCAP_CACHE_DIR="${cache}" bash "${cache_script}" "$@"
 }
 
 # size: the total and the three largest parts, largest first.
@@ -147,7 +149,7 @@ output="$(run prune)"
 # A relative cache root is refused by both verbs.
 for verb in size prune; do
     status=0
-    GLOWCAP_CACHE_DIR="relative/cache" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
+    GLOWCAP_CACHE_DIR="relative/cache" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
     [[ ${status} -eq 2 ]] || fail "${verb} of a relative root exited ${status}, want 2"
 done
 
@@ -159,7 +161,7 @@ env -u GLOWCAP_CACHE_DIR -u ZIG_LOCAL_CACHE_DIR bash "${cache_script}" size >/de
 # The steps prune runs under its locks refuse a direct call and remove nothing.
 for step in --under-lease --remove-all; do
     status=0
-    GLOWCAP_CACHE_DIR="${other}" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" "${step}" >/dev/null 2>&1 || status=$?
+    GLOWCAP_CACHE_DIR="${other}" bash "${cache_script}" "${step}" >/dev/null 2>&1 || status=$?
     [[ ${status} -eq 2 ]] || fail "a direct ${step} exited ${status}, want 2"
 done
 [[ -e ${other}/zig-local/o/object && -e ${other}/cargo/aaaa/release/incremental/crate/state ]] ||
@@ -175,7 +177,7 @@ output="$(GLOWCAP_CACHE_DIR="${scratch}/partial" bash "${cache_script}" size)" |
 # A missing cache root is refused by both verbs, with no removal.
 for verb in size prune; do
     status=0
-    GLOWCAP_CACHE_DIR="${scratch}/missing" GLOWCAP_BUILD_LEASE_FILE="${lease}" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
+    GLOWCAP_CACHE_DIR="${scratch}/missing" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
     [[ ${status} -eq 1 ]] || fail "${verb} of a missing volume exited ${status}, want 1"
 done
 
@@ -189,7 +191,7 @@ printf '%s\n' '#!/usr/bin/env bash' \
     "while [[ ! -e \"${scratch}/release\" ]]; do sleep 0.01; done" \
     "exec \"${real_rm}\" \"\$@\"" >"${scratch}/shim/rm"
 chmod +x "${scratch}/shim/rm"
-PATH="${scratch}/shim:${PATH}" GLOWCAP_CACHE_DIR="${slow}" GLOWCAP_BUILD_LEASE_FILE="${lease}" \
+PATH="${scratch}/shim:${PATH}" GLOWCAP_CACHE_DIR="${slow}" \
     bash "${cache_script}" prune >"${scratch}/prune-output" 2>&1 &
 holder_pid=$!
 for _ in {1..300}; do
@@ -198,11 +200,11 @@ for _ in {1..300}; do
 done
 [[ -e ${scratch}/removing ]] || fail "prune never began removing"
 status=0
-GLOWCAP_BUILD_LEASE_FILE="${lease}" python3 "${repo_root}/.devcontainer/bin/build-lease" true >/dev/null 2>&1 || status=$?
+python3 "${repo_root}/.devcontainer/bin/build-lease" true >/dev/null 2>&1 || status=$?
 [[ ${status} -eq 75 ]] || fail "a build started during prune and exited ${status}, want 75"
 : >"${scratch}/release"
 wait "${holder_pid}" || fail "prune failed: $(cat "${scratch}/prune-output")"
 holder_pid=""
 [[ ! -e ${slow}/zig-local ]] || fail "the held prune did not finish its removal"
-GLOWCAP_BUILD_LEASE_FILE="${lease}" python3 "${repo_root}/.devcontainer/bin/build-lease" true ||
+python3 "${repo_root}/.devcontainer/bin/build-lease" true ||
     fail "prune left the lease held"

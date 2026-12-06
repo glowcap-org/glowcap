@@ -19,6 +19,7 @@
 import type { Page } from "playwright";
 import { Buffer } from "node:buffer";
 import { fail } from "../support/fail.ts";
+import { takesPress } from "../support/takes_press.ts";
 import { verifyCompleteOperationsNav } from "./operations_nav.ts";
 import { runOperatorScene } from "./operations_operator.ts";
 import { runIrcScene } from "./operations_irc.ts";
@@ -225,9 +226,11 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 	await tab.click("#opsListenersToggle");
 	await addCapability(tab, "#opsListenersToggle", listenersSwiss);
 	await tab.click("#opsCapabilitySetSave");
-	await tab.waitForFunction(() =>
-		document.querySelectorAll('.capability-set-errors .said[data-kind="failure"]').length === 1 &&
-		document.querySelector("#opsCapabilitySetSave:not([disabled])") !== null
+	await tab.waitForFunction(
+		(takesPress) =>
+			document.querySelectorAll('.capability-set-errors .said[data-kind="failure"]').length === 1 &&
+			document.querySelector(`#opsCapabilitySetSave${takesPress}`) !== null,
+		takesPress,
 	);
 	if (
 		await tab.locator("#opsBtn").count() !== 0 ||
