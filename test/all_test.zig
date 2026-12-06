@@ -338,6 +338,7 @@ comptime {
         _ = @import("driver/core_host/give/served_answer_partner_gone_test.zig");
         _ = @import("driver/core_host/give/served_answer_store_full_test.zig");
         _ = @import("driver/core_host/give/projection_ending_test.zig");
+        _ = @import("driver/core_host/give/settle_release_refused_test.zig");
         _ = @import("driver/core_host/give/dial_unknown_transport_test.zig");
         _ = @import("driver/core_host/failure_taxonomy_test.zig");
         _ = @import("driver/core_host/capability_projection_test.zig");
