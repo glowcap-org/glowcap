@@ -378,8 +378,7 @@ pub fn runParsed(ctx: *Ctx, parsed: *Parsed) !u8 {
 /// Answer each message from `lines` with `answerer.answer(ctx, body)` until
 /// the input ends, a stop signal arrives, or a cap fires. The caps are read
 /// before each wait, so the idle cap counts from when the last message was
-/// handled, a notification or a refused message included, and never includes
-/// time inside a call. A stop or the session cap ends the loop
+/// handled and never includes time inside a call. A stop or the session cap ends the loop
 /// without reading further, so requests already buffered are not answered then.
 pub fn serveLines(ctx: *Ctx, lines: *stdin_lines.Lines, limits: Limits, answerer: anytype) !void {
     const started_ms = clock.nowMs();

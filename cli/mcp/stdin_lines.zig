@@ -24,8 +24,8 @@ const Wake = enum { readable, deadline, stopped };
 
 pub const Lines = struct {
     fd: posix.fd_t,
-    /// The stop pipe's read end from `signals.install`, or a test's own pipe.
-    /// The wait ends as `stopped` once it is readable.
+    /// The stop pipe's read end from `signals.install`. The wait ends as
+    /// `stopped` once it is readable.
     stop_fd: posix.fd_t,
     buf: []u8,
     start: usize = 0,
@@ -37,7 +37,9 @@ pub const Lines = struct {
     /// is an instant on `clock.nowMs`, or null to wait without one. A line
     /// already buffered returns without waiting. A line longer than `buf` is
     /// discarded through its newline and then refused as `MessageTooLong`, so
-    /// the next call starts at a message boundary.
+    /// the next call starts at a message boundary. A buffered line returns
+    /// even after a stop, and a stop wins over input that is ready in the
+    /// same wait.
     pub fn next(self: *Lines, gpa: std.mem.Allocator, deadline_ms: ?i64) !Next {
         while (true) {
             if (std.mem.findScalar(u8, self.buf[self.start..self.end], '\n')) |i| {

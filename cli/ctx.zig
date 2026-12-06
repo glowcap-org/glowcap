@@ -59,9 +59,9 @@ pub const Ctx = struct {
     json: JsonMode = .human,
     identity_path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined,
     identity_path: []const u8 = "",
-    /// The process identity once loaded: the one copy of its secret the CLI
-    /// holds. `deinit` wipes it. `identity` and `mintSecret` lend it by
-    /// pointer, and the public-key steps wipe the copy they read.
+    /// The process identity once loaded. `deinit` wipes it. `identity` and
+    /// `mintSecret` lend it by pointer, a driver call takes its own copy, and
+    /// the public-key steps wipe the copy they read.
     secret: ?crypto.SecretKey = null,
     /// Live session for REPL / MCP multi-command context.
     /// The dial transports a retained session keeps reaching through. The
@@ -119,8 +119,8 @@ pub const Ctx = struct {
     }
 
     /// The Host identity key under the state lock, minted on first use and
-    /// shared by dial and listen. It points at the context's one copy, so a
-    /// caller dereferences it only in the driver call that takes the value.
+    /// shared by dial and listen. It points at the context's secret, and a
+    /// caller dereferences it only in the driver call that takes its own copy.
     pub fn identity(self: *Ctx) IdentityError!*const crypto.SecretKey {
         if (self.secret == null) {
             try self.ensureStateLock();
