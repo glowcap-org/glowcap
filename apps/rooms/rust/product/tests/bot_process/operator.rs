@@ -4,7 +4,7 @@
 //! The object lists each turn's transcript while the turn is open, and closes
 //! and is withdrawn when the bot stops. A restarted bot shares its new object
 //! under the same link, and deleting the secret gives a new one.
-use super::feed::{all_calls, hosting, lines, transcripts};
+use super::feed::{hosting, lines, transcripts};
 use super::rig::Rig;
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
@@ -12,7 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 /// The calls about the operator's reference each start opened, in order, as
 /// the call and what it said.
 fn about_operator(rig: &Rig) -> Vec<Vec<(String, String)>> {
-	let all = all_calls(rig);
+	let all = rig.calls();
 	let opened = all
 		.iter()
 		.filter(|call| call["call"] == "open" && call["text"] == "bot")
