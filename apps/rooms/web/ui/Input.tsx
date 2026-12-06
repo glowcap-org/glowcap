@@ -10,9 +10,8 @@ import { busyField } from "./presentation.ts";
 
 type InputProps = ComponentPropsWithRef<"input"> & {
 	/** The field's form is in flight: the field holds its text and keeps the
-	 * keyboard (`busyField`). A screen reader hears a busy field as read-only.
-	 * Busy wins over `disabled`, so a caller gives `busy` only to a control the
-	 * person could otherwise use. */
+	 * keyboard, and a screen reader hears it as read-only. `busyField` owns how
+	 * `busy` and `disabled` combine. */
 	busy?: boolean;
 };
 

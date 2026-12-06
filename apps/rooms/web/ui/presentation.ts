@@ -105,7 +105,9 @@ const BUSY_PRESS: PressProps<{ preventDefault(): void }> = Object.freeze({
 /** The press props of a control whose own work is `busy`, to spread last on
  * the control. A busy control is in flight whatever `disabled` says: it keeps
  * the keyboard, wears `aria-disabled`, and drops the click with its default, so
- * a busy submit does not submit. Every busy control shares one answer. An idle
+ * a busy submit does not submit. Busy wins over `disabled`, so a caller gives
+ * `busy` only to a control the person could otherwise use. Every busy control
+ * shares one answer. An idle
  * control gets the caller's `disabled` and its own `onClick`, so a group's
  * in-flight flag bars every control of the group but the pressed one. */
 export function busyPress<E extends { preventDefault(): void }>(
@@ -125,11 +127,11 @@ const OPEN_FIELD: FieldProps = Object.freeze({ disabled: false });
 const BARRED_FIELD: FieldProps = Object.freeze({ disabled: true });
 
 /** The props of a text field whose form is `busy`, to spread last on the
- * field. A field in flight is read-only and never disabled, so it keeps the
+ * field, as `busyPress` gives a press. A field in flight is read-only and never
+ * disabled, so it keeps the
  * keyboard and its text, and Enter in it reaches the form's busy submit, which
  * refuses it. An idle field takes the caller's `disabled` and leaves its
- * `readOnly` alone. Busy wins over `disabled`, so a caller gives `busy` only
- * to a control the person could otherwise use. Every answer is shared. */
+ * `readOnly` alone. Every answer is shared. */
 export function busyField(busy: boolean, disabled: boolean | undefined): FieldProps {
 	return busy ? BUSY_FIELD : disabled === true ? BARRED_FIELD : OPEN_FIELD;
 }
@@ -148,9 +150,7 @@ const BUSY_CHANGE: ChangeProps<{ preventDefault(): void }> = Object.freeze({
 /** The change props of a mark whose form is `busy`, as `busyPress` gives a
  * press. A busy mark keeps the keyboard, wears `aria-disabled`, and refuses the
  * change, so the mark goes back. Enter in it reaches the form's busy submit.
- * An idle mark gets the caller's `disabled` and its own `onChange`. Busy wins
- * over `disabled`, so a caller gives `busy` only to a control the person could
- * otherwise use. */
+ * An idle mark gets the caller's `disabled` and its own `onChange`. */
 export function busyChange<E extends { preventDefault(): void }>(
 	busy: boolean,
 	disabled: boolean | undefined,

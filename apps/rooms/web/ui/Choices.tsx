@@ -16,9 +16,8 @@ export function Choices({ labelledBy, children }: { labelledBy: string; children
 type ChoiceProps = Omit<ComponentPropsWithRef<"input">, "type" | "children"> & {
 	children: ReactNode;
 	/** The answer's form is in flight. Enter in an answer sends its form, so a
-	 * busy one keeps the keyboard and refuses the change (`busyChange`). Busy
-	 * wins over `disabled`, so a caller gives `busy` only to a control the
-	 * person could otherwise use. */
+	 * busy one keeps the keyboard and refuses the change, so the answer goes
+	 * back. `busyChange` owns how `busy` and `disabled` combine. */
 	busy?: boolean;
 };
 
