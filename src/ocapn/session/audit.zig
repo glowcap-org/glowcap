@@ -119,7 +119,7 @@ const PayloadSums = struct {
     queued_call_bytes: u64 = 0,
 
     fn take(self: *PayloadSums, payload: *const answers.AnswerPayload) Violation!void {
-        if (payload.host_promise != 0) {
+        if (payload.subscribedHostPromise() != null) {
             self.host_promises += 1;
         } else if (payload.host_promise_notified) return error.HostPromiseNotifiedWithoutMark;
         self.resolution_bytes += payload.resolution_charge;
