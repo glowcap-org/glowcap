@@ -325,10 +325,12 @@ test "a refusal that needs only the arguments makes no state directory" {
         .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" },
     };
     for ([_][]const u8{ "", missing, directory, empty }) |trust_file| {
+        // An empty variable has no path to name, so its refusal says so.
+        const named = if (trust_file.len == 0) "names no file" else trust_file;
         try runtime.environ.put("GLOWCAP_RELAY_CA_FILE", trust_file);
         for ([_]Verb{ .listen_argv, .listen_mcp }) |verb| {
             try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, verb, relay));
-            try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", trust_file });
+            try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", named });
             try expectNoState(io, state);
         }
     }
@@ -348,9 +350,10 @@ test "a refusal that needs only the arguments makes no state directory" {
     // A relay dial refuses the same files with the same code.
     try runtime.environ.put("GLOWCAP_RENDEZVOUS", "ws://127.0.0.1:1/relay");
     for ([_][]const u8{ "", missing, directory, empty, garbage }) |trust_file| {
+        const named = if (trust_file.len == 0) "names no file" else trust_file;
         try runtime.environ.put("GLOWCAP_RELAY_CA_FILE", trust_file);
         try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, .probe, &.{}));
-        try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", trust_file });
+        try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", named });
         try expectNoState(io, state);
     }
     _ = runtime.environ.swapRemove("GLOWCAP_RENDEZVOUS");
