@@ -34,21 +34,20 @@ pub const steady_feed_tail_bytes: usize = 4096;
 /// of making an applied frame look unconsumed.
 pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView) !void {
     try session.served.port.peer.recvBorrowed(frame);
-    session.served.driveFed(&session.host.vat) catch |err| switch (err) {
-        error.OutOfMemory, error.OutboundBackpressure => {
+    session.served.driveFed(&session.host.vat) catch |err| {
+        // tolerant: the dirty row carries the drive to a later drain.
+        if (host_pump.retriesLater(err)) {
             host_pump.markDirty(session.host, session.peer_handle);
             return;
-        },
-        error.EventServeOutOfMemory => return err,
-        else => {
-            // The frame is authoritative and cannot be replayed. Give a
-            // protocol-shaped failure its typed abort. A host-internal error
-            // has no wire projection, but still closes this consumed session.
-            session.served.port.peer.emitFailure(err);
-            if (session.served.port.peer.sessionIsOpen())
-                session.served.port.peer.closeSession();
-            return err;
-        },
+        }
+        if (err == error.EventServeOutOfMemory) return err;
+        // The frame is authoritative and cannot be replayed. Give a
+        // protocol-shaped failure its typed abort. A host-internal error
+        // has no wire projection, but still closes this consumed session.
+        session.served.port.peer.emitFailure(err);
+        if (session.served.port.peer.sessionIsOpen())
+            session.served.port.peer.closeSession();
+        return err;
     };
 }
 

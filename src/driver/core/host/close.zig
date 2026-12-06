@@ -98,15 +98,15 @@ fn startTermination(self: *Host, abort_kind: model.AbortKind, timed_out: bool) v
 }
 
 fn driveClose(self: *Host) void {
-    host_pump.finishVerb(self) catch |err| switch (err) {
-        error.OutOfMemory, error.OutboundBackpressure => return,
-        else => {
-            switch (self.lifecycle) {
-                .terminating => |*terminal| terminal.abort_kind = .other,
-                else => startTermination(self, .other, false),
-            }
-            _ = advanceCloseLifecycle(self);
-        },
+    host_pump.finishVerb(self) catch |err| {
+        // tolerant: the drain left its work parked, so a later pump or close
+        // progress continues the close.
+        if (host_pump.retriesLater(err)) return;
+        switch (self.lifecycle) {
+            .terminating => |*terminal| terminal.abort_kind = .other,
+            else => startTermination(self, .other, false),
+        }
+        _ = advanceCloseLifecycle(self);
     };
 }
 

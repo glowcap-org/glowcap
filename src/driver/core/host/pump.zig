@@ -51,11 +51,11 @@ pub fn finishVerb(self: *Host) !void {
 /// retry. Pressure leaves the dirty row and its wake for the next drain. No
 /// one session owns any other failure, so every session closes with `reason`.
 pub fn finishCommittedVerb(self: *Host, reason: []const u8) void {
-    finishVerb(self) catch |err| switch (err) {
+    finishVerb(self) catch |err| {
         // tolerant: the drain left the dirty row and its wake parked, so the
         // next drain sends what the verb marked.
-        error.OutOfMemory, error.OutboundBackpressure => {},
-        else => host_sessions.condemnRemainingSessions(self, reason),
+        if (retriesLater(err)) return;
+        host_sessions.condemnRemainingSessions(self, reason);
     };
 }
 
@@ -204,11 +204,10 @@ pub const ActionOutcome = union(enum) {
     parked_on: engine.PeerHandle,
 };
 
-/// Whether a refusal met while executing a Node action clears on a later
-/// pump. Memory pressure and a recipient's outbound pressure do, so the action
-/// stays at the queue head or parks on that recipient. Every other refusal
-/// names state only the partner or the application changes, so the arm
-/// reports it to whoever waits on the action, and the action leaves the queue.
+/// Whether a refusal clears with time: memory pressure, or a recipient's
+/// outbound pressure. A later pump or drain retries the work, so the caller
+/// keeps it where it waits. Every other refusal names state only the partner
+/// or the application changes.
 pub fn retriesLater(err: anyerror) bool {
     return err == error.OutOfMemory or err == error.OutboundBackpressure;
 }
@@ -442,12 +441,12 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
                 self.unindexSession(session);
         }
     }
-    finishDispatch(self, session) catch |err| switch (err) {
-        // `body` has committed its frame/event. Both pressure failures leave
-        // the exact dirty row and its wake parked, so they are continuation
-        // state, not a reason to replay the caller's input.
-        error.OutOfMemory, error.OutboundBackpressure => return,
-        else => return err,
+    finishDispatch(self, session) catch |err| {
+        // tolerant: `body` has committed its frame/event. Both pressure
+        // failures leave the exact dirty row and its wake parked, so they are
+        // continuation state, not a reason to replay the caller's input.
+        if (retriesLater(err)) return;
+        return err;
     };
 }
 
@@ -548,9 +547,11 @@ pub fn finishCommittedVow(self: *Host, session: *HostSession) void {
 /// Finish already-committed Host work that did not itself dirty a session
 /// (for example a sturdyref cache hit whose completion is already queued).
 pub fn finishCommittedWork(self: *Host, session: *HostSession) void {
-    finishVerb(self) catch |err| switch (err) {
-        error.OutOfMemory, error.OutboundBackpressure => {},
-        else => condemnAndClose(self, session, .other, @errorName(err)),
+    finishVerb(self) catch |err| {
+        // tolerant: the drain left the dirty row and its wake parked, so the
+        // next drain sends what the work marked.
+        if (retriesLater(err)) return;
+        condemnAndClose(self, session, .other, @errorName(err));
     };
 }
 
