@@ -298,7 +298,9 @@ pub fn resolveSessionSecret(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?c
 /// carries no such authority.
 pub fn refuseUnheldIdentity(self: *const Host, designator: []const u8) error{UnheldIdentity}!void {
     const claimed = crypto.PeerKey.fromDesignator(designator) orelse return error.UnheldIdentity;
-    const held = self.node.secretKey().publicKey();
+    var secret = self.node.secretKey();
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
+    const held = secret.publicKey();
     if (!std.mem.eql(u8, claimed.asBytes(), held.asBytes())) return error.UnheldIdentity;
 }
 
