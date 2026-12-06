@@ -98,7 +98,7 @@ pub const Chain = row_chain.RowChain(Proxies, "chain");
 /// chain. The home is a member.
 pub fn insert(self: *Node, key: HomeKey, proxy: Proxy) void {
     var row = proxy;
-    row.chain = Chain.link(&self.promise_proxies, &membership.slotOf(self, key.home).chains.proxy_homes, key);
+    row.chain = Chain.link(&self.promise_proxies, &membership.chainsOf(self, key.home).proxy_homes, key);
     self.promise_proxies.putAssumeCapacityNoClobber(key, row);
 }
 
@@ -111,7 +111,7 @@ pub fn take(self: *Node, key: HomeKey) ?Proxy {
 
 /// Close the gap a proxy row just removed from `promise_proxies` leaves.
 pub fn unlink(self: *Node, key: HomeKey, links: row_chain.Links(HomeKey)) void {
-    Chain.unlink(&self.promise_proxies, &membership.slotOf(self, key.home).chains.proxy_homes, links);
+    Chain.unlink(&self.promise_proxies, &membership.chainsOf(self, key.home).proxy_homes, links);
 }
 
 pub fn prepareShortening(self: *Node, home: PeerHandle, source: u64, target: u64) !void {

@@ -166,6 +166,9 @@ pub const Node = struct {
     /// closed. Let the same handle reach a later session and the stale route
     /// would forward a redeemed capability onto it instead.
     peers: foundation.handle_table.Owner(PeerHandle, PeerSlot) = .empty,
+    /// The session `removePeer` is removing and its chain heads, held in that
+    /// call's frame. Set only for the length of that call.
+    removing: ?*const peer_membership.Removing = null,
     /// V1 Goblins compares a receive count against state on its long-lived
     /// Gifter-Exporter coordinator, not the fresh Receiver-Exporter session
     /// named by the certificate. Automatic V1 redeems therefore issue from one
@@ -452,7 +455,7 @@ pub const Node = struct {
         handoff_waiters.markGifterClosed(self, peer_handle);
         passable_batches.retireRecipient(self, peer_handle);
         passable_batches.failForHome(self, peer_handle);
-        proxy_settlement.sweepForPeer(self, &peer_membership.slotOf(self, peer_handle).chains.proxy_homes, peer_handle);
+        proxy_settlement.sweepForPeer(self, peer_handle);
     }
 
     pub const Routed = peer_routes.Routed;

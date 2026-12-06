@@ -148,3 +148,25 @@ test "redeemed routes chain on their exporter and leave with its close" {
     node.removePeer(exporter);
     try std.testing.expectEqual(@as(usize, 0), node.redeemed.count());
 }
+
+test "a reused peer row chains only its new session's routes" {
+    // A stale handle reaching a chain is unreachable, which no test can
+    // expect, so this pins the conditions that keep it out of reach.
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xc6)));
+    defer node.deinit();
+
+    const removed = try node.registerPeer(.{});
+    for (0..3) |i| _ = try enroll(&node, removed, 60 + i);
+    node.removePeer(removed);
+    try std.testing.expect(node.removing == null);
+
+    const reused = try node.registerPeer(.{});
+    const handle_table = glowcap.foundation.handle_table;
+    try std.testing.expectEqual(handle_table.index(removed), handle_table.index(reused));
+    try std.testing.expect(node.peers.getPtr(removed) == null);
+    try std.testing.expectEqual(@as(usize, 0), try foreignChain(&node, reused));
+    _ = try enroll(&node, reused, 70);
+    try std.testing.expectEqual(@as(usize, 1), try foreignChain(&node, reused));
+    try std.testing.expectEqual(@as(usize, 1), node.foreign_imports.count());
+}

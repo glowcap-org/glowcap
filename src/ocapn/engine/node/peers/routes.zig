@@ -31,7 +31,7 @@ pub const Map = std.AutoHashMapUnmanaged(model.CapabilityRouteId, Row);
 const Chain = row_chain.RowChain(Map, "chain");
 
 /// The two route tables. Each threads its own chain per session.
-const Table = enum {
+pub const Table = enum {
     redeemed,
     foreign_imports,
 
@@ -43,7 +43,7 @@ const Table = enum {
     }
 
     fn head(table: Table, self: *Node, peer_handle: PeerHandle) *?model.CapabilityRouteId {
-        const chains = &membership.slotOf(self, peer_handle).chains;
+        const chains = membership.chainsOf(self, peer_handle);
         return switch (table) {
             .redeemed => &chains.redeemed_routes,
             .foreign_imports => &chains.foreign_routes,
@@ -52,7 +52,7 @@ const Table = enum {
 };
 
 /// Publish a fresh route into capacity the caller reserved, linked on its
-/// session's chain. The session is a member.
+/// session's chain.
 fn publish(self: *Node, table: Table, route_id: model.CapabilityRouteId, route: Route) void {
     const routes = table.map(self);
     const chain = Chain.link(routes, table.head(self, route.peer_handle), route_id);
@@ -85,9 +85,11 @@ pub const Routed = struct {
     target: model.Reference,
 };
 
-/// Remove a closing session's routes in one table, the chain `head` held
-/// in its removed membership slot, without allocating.
-pub fn removeForPeer(routes: *Map, head: *?model.CapabilityRouteId, peer_handle: PeerHandle) void {
+/// Remove a closing session's routes in one table, its chain there, without
+/// allocating.
+pub fn removeForPeer(self: *Node, table: Table, peer_handle: PeerHandle) void {
+    const routes = table.map(self);
+    const head = table.head(self, peer_handle);
     while (Chain.pop(routes, head)) |_| {}
     Chain.assertDrained(routes, peer_handle, namesPeer);
 }

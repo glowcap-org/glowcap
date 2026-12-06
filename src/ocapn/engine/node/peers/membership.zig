@@ -71,10 +71,20 @@ pub const Chains = struct {
     proxy_homes: ?topology.HomeKey = null,
 };
 
-/// The membership slot of a peer a chained Node row names. A chained row
-/// exists only while its peer is a member, because a close drains its chains.
-pub fn slotOf(self: *Node, peer_handle: PeerHandle) *Slot {
-    return self.peers.getPtr(peer_handle) orelse unreachable;
+/// The session `removePeer` is removing, whose slot has left `peers` while
+/// rows that name it remain to drain.
+pub const Removing = struct {
+    peer: PeerHandle,
+    chains: *Chains,
+};
+
+/// The chain heads of a session a chained Node row names. A chained row's
+/// session is a member, or is the one `removePeer` is removing.
+pub fn chainsOf(self: *Node, peer_handle: PeerHandle) *Chains {
+    if (self.peers.getPtr(peer_handle)) |slot| return &slot.chains;
+    const removing = self.removing orelse unreachable;
+    if (removing.peer != peer_handle) unreachable;
+    return removing.chains;
 }
 
 /// Register one Node-owned, heap-pinned negotiating peer.
@@ -133,6 +143,8 @@ pub fn registerPeerOver(self: *Node, adopted: *engine.Peer) !PeerHandle {
 /// The handle's generation is spent with the row, so a stale routed reference
 /// can only fail closed and can never acquire a later session's meaning.
 pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
+    // Nothing this call reaches removes a peer.
+    std.debug.assert(self.removing == null);
     const live = (self.peers.getPtr(peer_handle) orelse return).peer;
     // A recipient batch carries a reservation charged on this exact Peer.
     // Retire it while the Peer is still alive; exporter-side failures are
@@ -143,6 +155,9 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     // is valid. This also makes an adopted peer safe to deinit later.
     live.detachNodeServices();
     var removed = self.peers.fetchRemove(peer_handle) orelse return;
+    const removing: Removing = .{ .peer = peer_handle, .chains = &removed.chains };
+    self.removing = &removing;
+    defer self.removing = null;
     // Mark only receivers that name this exact Gifter-Exporter session after
     // liveness disappears, so their retry observes closure.
     Internal.markGifterHandoffsChanged(self, peer_handle);
@@ -157,16 +172,16 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     gift_recipe.removeForPeer(self, peer_handle);
 
     exporter_cache.evictChain(self, removed.cached_identity);
-    Internal.failWithdrawsForPeer(self, &removed.chains.withdrawals, peer_handle);
+    Internal.failWithdrawsForPeer(self, peer_handle);
     // Home-owned staged Passable work must fail while its foreign routes still
     // identify the exact projections and escrows that need retirement.
     Internal.failInlinePassableBatchesForHome(self, peer_handle);
 
-    routes.removeForPeer(&self.redeemed, &removed.chains.redeemed_routes, peer_handle);
-    routes.removeForPeer(&self.foreign_imports, &removed.chains.foreign_routes, peer_handle);
+    routes.removeForPeer(self, .redeemed, peer_handle);
+    routes.removeForPeer(self, .foreign_imports, peer_handle);
     // Proxies are last: their retirement may inspect route liveness, and no
     // later home fire may relay onto a peer or route generation now gone.
-    Internal.sweepPromiseProxiesForPeer(self, &removed.chains.proxy_homes, peer_handle);
+    Internal.sweepPromiseProxiesForPeer(self, peer_handle);
 }
 
 /// The live peer for `peer_handle`, or null after membership retirement. Presence

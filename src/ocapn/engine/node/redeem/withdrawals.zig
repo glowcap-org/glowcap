@@ -8,6 +8,7 @@ const node_mod = @import("../../node.zig");
 const actions = @import("../actions.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 const redeem = @import("../redeem.zig");
+const membership = @import("../peers/membership.zig");
 const peer_routes = @import("../peers/routes.zig");
 const row_chain = @import("../peers/row_chain.zig");
 
@@ -134,7 +135,7 @@ pub fn begin(
         .dest = dest,
         .row_id = withdraw_answer.row_id,
         .route_advice = route_advice,
-        .chain = Chain.link(rows, &slot.chains.withdrawals, key),
+        .chain = Chain.link(rows, &membership.chainsOf(self, exporter_peer).withdrawals, key),
     });
     if (route_advice) |advice| advice.pending += 1;
     std.debug.assert(slot.pending_withdraw_count < std.math.maxInt(u32));
@@ -190,15 +191,16 @@ pub fn claim(self: *Node, peer_handle: PeerHandle, answer: session_mod.OutboundA
     releaseRouteAdvice(self, pending.route_advice);
     slot.pending_withdraw_count -= 1;
     const removed = rows.fetchRemove(key) orelse unreachable;
-    Chain.unlink(rows, &slot.chains.withdrawals, removed.value.chain);
+    Chain.unlink(rows, &membership.chainsOf(self, peer_handle).withdrawals, removed.value.chain);
     return true;
 }
 
-/// Fail every withdrawal whose exporter membership just disappeared, the
-/// chain `head` held in its removed slot. Each row already owns a terminal
-/// action seat, so teardown remains allocation-free.
-pub fn failForPeer(self: *Node, head: *?Key, peer_handle: PeerHandle) void {
+/// Fail every withdrawal whose exporter membership just disappeared, its
+/// chain. Each row already owns a terminal action seat, so teardown remains
+/// allocation-free.
+pub fn failForPeer(self: *Node, peer_handle: PeerHandle) void {
     const rows = &self.redeems.withdrawals.rows;
+    const head = &membership.chainsOf(self, peer_handle).withdrawals;
     while (Chain.pop(rows, head)) |removed| {
         const pending = removed.value;
         actions.pushReserved(self, .{ .fail = .{

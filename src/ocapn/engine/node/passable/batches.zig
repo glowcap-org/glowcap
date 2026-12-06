@@ -119,7 +119,7 @@ const Chain = row_chain.RowChain(Rows, "chain");
 pub fn insertRow(self: *Node, batch_id: passable.BatchId, batch: Batch) void {
     const rows = &self.inline_passable_batches.rows;
     var row = batch;
-    row.chain = Chain.link(rows, &membership.slotOf(self, batch.recipient_peer).chains.recipient_batches, batch_id);
+    row.chain = Chain.link(rows, &membership.chainsOf(self, batch.recipient_peer).recipient_batches, batch_id);
     rows.putAssumeCapacityNoClobber(batch_id, row);
 }
 
@@ -127,7 +127,7 @@ pub fn insertRow(self: *Node, batch_id: passable.BatchId, batch: Batch) void {
 pub fn removeRow(self: *Node, batch_id: passable.BatchId) ?Batch {
     const rows = &self.inline_passable_batches.rows;
     const removed = rows.fetchRemove(batch_id) orelse return null;
-    const head = &membership.slotOf(self, removed.value.recipient_peer).chains.recipient_batches;
+    const head = &membership.chainsOf(self, removed.value.recipient_peer).recipient_batches;
     Chain.unlink(rows, head, removed.value.chain);
     return removed.value;
 }
@@ -165,7 +165,7 @@ pub fn stagedWithdrawn(self: *Node, peer_handle: PeerHandle, batch: passable.Bat
 /// chain its membership slot heads. Nothing below stages a batch row.
 pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
     const rows = &self.inline_passable_batches.rows;
-    const head = &membership.slotOf(self, peer_handle).chains.recipient_batches;
+    const head = &membership.chainsOf(self, peer_handle).recipient_batches;
     while (Chain.pop(rows, head)) |removed| {
         const batch_id = removed.key;
         var batch = removed.value;
