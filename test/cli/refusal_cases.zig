@@ -96,6 +96,22 @@ test "a held state lock names itself and exits busy on probe and listen" {
         try expectExit(cli.exit_codes.busy, try run(&runtime, gpa, id_path, verb, &.{}));
         try expectSaid(&.{ "locked by another glowcap process", "GLOWCAP_STATE" });
     }
+
+    // A relay listen builds its relay before the identity, so the refusal
+    // comes after a TLS runtime exists and must release it.
+    var trust_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const trust = try scratch.join(&trust_buf, "roots.pem");
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = trust, .data = "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n" });
+    try runtime.environ.put("GLOWCAP_RELAY_CA_FILE", trust);
+    defer _ = runtime.environ.swapRemove("GLOWCAP_RELAY_CA_FILE");
+    const relay: []const [2][]const u8 = &.{
+        .{ "rendezvous", "ws://127.0.0.1:1/register" },
+        .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" },
+    };
+    for ([_]Verb{ .listen_mcp, .listen_argv }) |verb| {
+        try expectExit(cli.exit_codes.busy, try run(&runtime, gpa, id_path, verb, relay));
+        try expectSaid(&.{ "locked by another glowcap process", "GLOWCAP_STATE" });
+    }
 }
 
 test "an unwritable state directory names its path and exits identity on probe and listen" {
