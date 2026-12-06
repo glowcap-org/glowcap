@@ -282,7 +282,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
     defer Internal.listHeldInput(self, wire);
     if (resident.vtable.borrowed_read) |borrowed| {
         while (true) {
-            if (try holdRead(self, wire)) return total;
+            if (holdRead(self, wire)) return total;
             switch (borrowed.lend(resident.ctx, rl.conn)) {
                 .would_block => return wouldBlock(wire, total),
                 .end_of_stream => return endOfRead(wire, total),
@@ -299,7 +299,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
         }
     }
     while (true) {
-        if (try holdRead(self, wire)) return total;
+        if (holdRead(self, wire)) return total;
         const scratch = self.resident_read_scratch;
         const got = resident.tryRead(rl.conn, scratch);
         if (got == net.multiplexed_resident.would_block) return wouldBlock(wire, total);
@@ -333,10 +333,10 @@ fn stopAtOpen(wire: *Wire, was_open: bool) bool {
 /// the outbound waterline (`heldForPressure`), where the core would refuse
 /// the read with a retryable `OutboundBackpressure`. The hold can close the
 /// wire, so callers read `wire.closed` after it.
-fn holdRead(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
+fn holdRead(self: *HostRuntime, wire: *Wire) bool {
     if (!wire.attended) return false;
     const parked_ahead = wire.link.parked.items.len != 0;
-    const pressured = !parked_ahead and try Internal.heldForPressure(self, wire);
+    const pressured = !parked_ahead and Internal.heldForPressure(self, wire);
     if (wire.closed) return true;
     if (!parked_ahead and !pressured) return false;
     wire.link.read_deferred = true;
@@ -383,24 +383,13 @@ fn endOfStream(wire: *Wire) error{ TruncatedFrame, EndOfStream } {
 
 /// Park `chunk` for an unattended wire, or feed it to the core, which keeps
 /// no borrow of it past the call. A chunk the core refuses closes the wire
-/// here. A chunk that cannot be parked returns its failure and `feedReadable`
+/// here (`closeWireForRefusedFeed`). A chunk that cannot be parked returns its failure and `feedReadable`
 /// closes the wire, because the bytes after it would land on a stream with a
 /// hole.
 fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !void {
     if (!wire.attended) return wire.link.park(self.allocator, wire.session.wire_framing, chunk);
     self.core.feedTransportPacket(wire.session, chunk) catch |err| {
-        const failure = net.classifyApplyError(err);
-        // A shortage of memory leaves the drain retained behind the retry
-        // deadline, so only another failure ends the feed beyond its own.
-        _ = Internal.attempt(self, .operational, .turn) catch |drain_err| {
-            Internal.closeWire(self, wire, failure);
-            return drain_err;
-        };
-        Internal.writeOutbound(self, wire) catch |write_err| {
-            Internal.closeWire(self, wire, write_err);
-            return failure;
-        };
-        Internal.closeWire(self, wire, failure);
-        return failure;
+        try Internal.closeWireForRefusedFeed(self, wire, err);
+        return net.classifyApplyError(err);
     };
 }

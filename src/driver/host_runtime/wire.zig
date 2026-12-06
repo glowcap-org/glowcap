@@ -195,8 +195,8 @@ pub const HeldWires = struct {
     /// A visit may unlink any wire through `remove`, its own included, and
     /// free what it unlinked: the walk goes on to the next listed wire. A
     /// wire a visit lists enters at the front, where the next walk finds it.
-    /// One walk runs at a time. A visit's error ends the walk and leaves the
-    /// wires from that one on listed.
+    /// One walk runs at a time. An error from a visit or a keep ends the walk
+    /// and leaves the wires after that one listed.
     pub fn walk(self: *HeldWires, sweep: anytype) !bool {
         std.debug.assert(!self.walking);
         self.walking = true;
@@ -213,7 +213,7 @@ pub const HeldWires = struct {
             if (try sweep.visit(wire)) acted = true;
             const visited = self.visiting orelse continue;
             self.visiting = null;
-            if (!sweep.keeps(visited)) self.remove(visited);
+            if (!try sweep.keeps(visited)) self.remove(visited);
         }
         return acted;
     }

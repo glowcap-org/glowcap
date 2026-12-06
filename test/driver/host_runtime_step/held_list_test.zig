@@ -265,6 +265,34 @@ test "a charge released without a write lists the held read, and the next step r
     try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
 }
 
+test "a session pressured again before its relief's flush runs latches again, and the next relief moves the read" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const held = try holdBehindReservation(rig);
+    const peer = rig.session.served.port.peer;
+    peer.cancelPendingReservation(held.reservation);
+    try std.testing.expect(!peer.relief_latched);
+
+    // A local charge takes the session back to its waterline before the
+    // relief's flush runs. That flush's write finds the wire pressured, so
+    // it latches the session instead of listing the wire.
+    var again: ?PendingReservation = try peer.reservePendingCharged(pressure_rig.waterline - rig.queued(), false);
+    defer if (again) |reservation| peer.cancelPendingReservation(reservation);
+    _ = try rig.step();
+    try std.testing.expect(rig.session.outboundPressured());
+    try std.testing.expect(peer.relief_latched);
+    try std.testing.expect(!rig.runtime.held_wires.contains(held.wire));
+
+    // The second relief is no write either, and its flush lists the wire.
+    peer.cancelPendingReservation(again.?);
+    again = null;
+    _ = try rig.step();
+    try std.testing.expect(rig.runtime.held_wires.contains(held.wire));
+    _ = try rig.step();
+    try std.testing.expect(!held.wire.link.read_deferred);
+    try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
+}
+
 test "a read held behind a staging carrier parks until the transfer releases its charge" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
@@ -418,7 +446,7 @@ const Scripted = struct {
         return true;
     }
 
-    pub fn keeps(self: Scripted, wire: *const Wire) bool {
+    pub fn keeps(self: Scripted, wire: *const Wire) !bool {
         return wire != self.closed;
     }
 };
@@ -461,7 +489,7 @@ const Recorder = struct {
         return false;
     }
 
-    pub fn keeps(_: Recorder, _: *const Wire) bool {
+    pub fn keeps(_: Recorder, _: *const Wire) !bool {
         return true;
     }
 };
@@ -486,7 +514,7 @@ const Freeing = struct {
         return true;
     }
 
-    pub fn keeps(_: Freeing, _: *const Wire) bool {
+    pub fn keeps(_: Freeing, _: *const Wire) !bool {
         return true;
     }
 };
