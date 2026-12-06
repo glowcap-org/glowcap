@@ -475,13 +475,16 @@ pub fn releaseCapability(self: *Host, ref: capability.Ref, delta: u64) !void {
             if (self.sessions.get(peer_handle)) |session|
                 host_pump.condemnAndClose(self, session, .resource_exhausted, "capability release cleanup failed");
         },
-        .cleanup => host_pump.finishVerb(self) catch |err| switch (err) {
-            // tolerant: the drain left the dirty row and its wake parked, so
-            // the next drain sends the cleanup's messages.
-            error.OutOfMemory, error.OutboundBackpressure => {},
-            // The retired row's cleanup already committed, so this is no
-            // retry. No one session owns the failure, as after an action drain.
-            else => host_sessions.condemnRemainingSessions(self, "capability release cleanup failed"),
+        .cleanup => |id| {
+            capability_promise.abandon(self, id);
+            host_pump.finishVerb(self) catch |err| switch (err) {
+                // tolerant: the drain left the dirty row and its wake parked, so
+                // the next drain sends the cleanup's messages.
+                error.OutOfMemory, error.OutboundBackpressure => {},
+                // The retired row's cleanup already committed, so this is no
+                // retry. No one session owns the failure, as after an action drain.
+                else => host_sessions.condemnRemainingSessions(self, "capability release cleanup failed"),
+            };
         },
     }
 }
@@ -492,8 +495,9 @@ pub fn releaseCapability(self: *Host, ref: capability.Ref, delta: u64) !void {
 /// so that verb's tail, the pump pass, or the next action drain sends them.
 pub fn releaseCapabilityNested(self: *Host, ref: capability.Ref, delta: u64) !void {
     switch (try releaseRetains(self, ref, delta)) {
-        .none, .cleanup => {},
+        .none => {},
         .flush => |peer_handle| host_pump.markDirty(self, peer_handle),
+        .cleanup => |id| capability_promise.abandon(self, id),
     }
 }
 
@@ -502,9 +506,10 @@ const Owed = union(enum) {
     none,
     /// The release encoded a GC message on this session.
     flush: engine.PeerHandle,
-    /// A retired promise row ran its cleanup, which marked the sessions it
-    /// owes dirty.
-    cleanup,
+    /// The release retired this promise's last retain. The caller retires
+    /// its row (`capability_promise.abandon`), whose cleanup marks the
+    /// sessions it owes dirty.
+    cleanup: capability.PromiseId,
 };
 
 /// The body of both releases: every step through the registry release and the
@@ -565,10 +570,7 @@ fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
         },
         // A retired local slot releases the actor root it held (ADR-0014).
         .local => self.vat.releaseActor(target.local),
-        .deferred => |id| {
-            capability_promise.abandon(self, id);
-            return .cleanup;
-        },
+        .deferred => |id| return .{ .cleanup = id },
     };
     return if (flush_peer) |peer_handle| .{ .flush = peer_handle } else .none;
 }
@@ -586,7 +588,8 @@ pub fn releaseCapabilityTerminal(
     // With the owner asserted here, `releaseCapability` cannot refuse
     // `WrongThread`, so the catch judges pressure alone.
     self.assertOwner();
-    releaseCapability(self, ref, 1) catch retireFailedRelease(self, ref, closing_peer);
+    releaseCapability(self, ref, 1) catch if (retireFailedRelease(self, ref, closing_peer)) |id|
+        capability_promise.abandon(self, id);
 }
 
 /// `releaseCapabilityTerminal` for cleanup inside the Host, which may hold a
@@ -598,13 +601,29 @@ pub fn releaseCapabilityTerminalNested(
     ref: capability.Ref,
     closing_peer: ?engine.PeerHandle,
 ) void {
-    self.assertOwner();
-    releaseCapabilityNested(self, ref, 1) catch retireFailedRelease(self, ref, closing_peer);
+    if (releaseLink(self, ref, closing_peer)) |id| capability_promise.abandon(self, id);
 }
 
-/// The registry half of a terminal release whose GC publication failed.
-fn retireFailedRelease(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerHandle) void {
-    const target = self.capabilities.resolve(ref) orelse return;
+/// `releaseCapabilityTerminalNested` that returns a promise the release
+/// retires instead of retiring its row, for the loop in
+/// `capability_promise.abandon` that releases a chain one row at a time.
+pub fn releaseLink(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerHandle) ?capability.PromiseId {
+    self.assertOwner();
+    const owed = releaseRetains(self, ref, 1) catch return retireFailedRelease(self, ref, closing_peer);
+    switch (owed) {
+        .none => return null,
+        .flush => |peer_handle| {
+            host_pump.markDirty(self, peer_handle);
+            return null;
+        },
+        .cleanup => |id| return id,
+    }
+}
+
+/// The registry half of a terminal release whose GC publication failed. A
+/// promise it retires is returned for the caller to retire.
+fn retireFailedRelease(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerHandle) ?capability.PromiseId {
+    const target = self.capabilities.resolve(ref) orelse return null;
     if (target == .remote) {
         const is_closing = if (closing_peer) |peer_handle|
             peer_handle == target.remote.peer_handle
@@ -619,13 +638,15 @@ fn retireFailedRelease(self: *Host, ref: capability.Ref, closing_peer: ?engine.P
             );
     }
     const retired = self.capabilities.release(ref, 1) catch unreachable;
-    if (retired != null) switch (target) {
+    if (retired == null) return null;
+    switch (target) {
         .local => self.vat.releaseActor(target.local),
         .remote => if (self.sessions.get(target.remote.peer_handle)) |home|
             home.served.port.peer.session_state.forgetHostCapability(
                 target.remote.far.import_position,
                 ref.raw(),
             ),
-        .deferred => |id| capability_promise.abandon(self, id),
-    };
+        .deferred => |id| return id,
+    }
+    return null;
 }

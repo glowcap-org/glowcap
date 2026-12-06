@@ -249,6 +249,7 @@ comptime {
         _ = @import("driver/vow_capability_chain_test.zig");
         _ = @import("driver/held_break_test.zig");
         _ = @import("driver/promise_cleanup_release_test.zig");
+        _ = @import("driver/promise_chain_release_test.zig");
         _ = @import("driver/off_turn_settle_test.zig");
         _ = @import("driver/settle_pressure_test.zig");
         if (@import("builtin").target.os.tag == .linux) {

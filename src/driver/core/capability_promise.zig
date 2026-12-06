@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const capability_lower = @import("host/capabilities/lower.zig");
+const identity = @import("host/capabilities/identity.zig");
 
 const actors = @import("actors");
 const engine = @import("engine");
@@ -486,9 +487,22 @@ pub fn retireProvisionalData(self: *Host, id: capability.PromiseId) void {
 
 /// Mark a promise whose application identity was rolled back or finally
 /// released. Pending Node work keeps the row only as a terminal recipient. A
-/// fulfilled row releases the capability retain it owns immediately.
+/// fulfilled row releases the capability retain it owns immediately. A chain
+/// of fulfilled rows releases one row at a time: each release that retires
+/// the next row's last retain hands that row back here, so the stack holds
+/// one frame however long the chain is.
 pub fn abandon(self: *Host, id: capability.PromiseId) void {
-    const row = self.capability_promises.getPtr(id) orelse return;
+    var next: ?capability.PromiseId = id;
+    while (next) |current| {
+        const owed = retireAbandoned(self, current) orelse return;
+        next = identity.releaseLink(self, owed, null);
+    }
+}
+
+/// Retire one abandoned row and return the capability its fulfillment still
+/// owes a release, which the caller releases once the row is gone.
+fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
+    const row = self.capability_promises.getPtr(id) orelse return null;
     var resolved: ?capability.Ref = null;
     var data: ?Row.SettledData = null;
     switch (row.state) {
@@ -502,14 +516,14 @@ pub fn abandon(self: *Host, id: capability.PromiseId) void {
                 row.projections.deinit(self.allocator);
                 row.operations.deinit(self.allocator);
                 std.debug.assert(self.capability_promises.remove(id));
-                return;
+                return null;
             }
             row.abandoned = true;
-            return;
+            return null;
         },
         .settling, .settling_data, .breaking => {
             row.abandoned = true;
-            return;
+            return null;
         },
         .fulfilled => |ref| resolved = ref,
         .fulfilled_data => |settled| data = settled,
@@ -517,7 +531,7 @@ pub fn abandon(self: *Host, id: capability.PromiseId) void {
         // pump, which removes it once the break is delivered.
         .broken => if (row.projections.items.len != 0) {
             row.abandoned = true;
-            return;
+            return null;
         },
     }
     row.projections.deinit(self.allocator);
@@ -525,8 +539,8 @@ pub fn abandon(self: *Host, id: capability.PromiseId) void {
     std.debug.assert(self.capability_promises.remove(id));
     // Terminal GC failure may condemn the home and invoke listeners that
     // grow this map. Finish retiring its row before releasing the result.
-    if (resolved) |ref| self.releaseCapabilityTerminalNested(ref, null);
     if (data) |*settled| promise_answer.releaseData(self, settled, null);
+    return resolved;
 }
 
 /// Retire every promise edge owned by a session before its Port is freed:
