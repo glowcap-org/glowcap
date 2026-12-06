@@ -22,6 +22,9 @@ mod declare;
 mod deliver;
 mod env;
 mod feed;
+#[cfg(test)]
+#[cfg(feature = "test-support")]
+mod fixture;
 mod head;
 mod intake;
 mod lanes;
@@ -192,7 +195,8 @@ struct Loop<'a, R: Rooms> {
 	/// [`Ledger::begin`] wrote for its line. A fetch starts only for a
 	/// conversation with an open steer and no waiting turn, which that turn
 	/// then fills. A fetch whose run has ended leaves at the next poll of
-	/// this set.
+	/// this set. With them, the removals of finished turns' inboxes, which
+	/// wait for those fetches' writes ([`Store::remove_inbox`]).
 	fetching: FuturesUnordered<intake::Fetching<'a>>,
 	/// Ends the turns that are thinking. Each halt sends on it and puts a new
 	/// channel in its place, so a turn started afterwards is not ended.
@@ -532,6 +536,7 @@ pub async fn serve<'a, R: Rooms>(
 			}
 			Woke::Held => Ok(()),
 			Woke::Fetched(fetched) => state.fetched(fetched),
+			Woke::Removed => Ok(()),
 			Woke::CheckIn(check) => checkins::accept(&mut state, check).await,
 			Woke::Read(read) => state.read_done(&mut reads, began, read),
 		};
@@ -614,23 +619,5 @@ impl<'a, R: Rooms> Loop<'a, R> {
 				Ok(())
 			}
 		}
-	}
-
-	/// End the loop: stop every stage, and wait for them so no harness
-	/// outlives the bot, but not forever. Dropping a stage ends its group,
-	/// which does not reach the agent's tool commands (`group.rs`).
-	async fn drain(&mut self, stop: &watch::Sender<bool>) {
-		stop.send_replace(true);
-		self.halt_thinking();
-		let drained = timeout(STOP_GRACE, async {
-			while let Some(ended) = self.turns.next().await {
-				self.ended(ended);
-			}
-		})
-		.await;
-		if drained.is_err() {
-			self.env.store.log("running turns did not stop in time and were ended");
-		}
-		self.publish();
 	}
 }

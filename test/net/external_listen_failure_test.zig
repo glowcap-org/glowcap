@@ -311,6 +311,42 @@ test "a refused ready-queue seat at the first accept submission leaves no seat a
     try std.testing.expect(closed);
 }
 
+test "a listener released after a refused close takes its armed accept with it" {
+    if (!(builtin.target.os.tag == .linux or builtin.target.os.tag.isDarwin())) return error.SkipZigTest;
+    var script = try newScript(undefined);
+    defer script.wake.deinit();
+    script.start = .{ .ready = script.handle() };
+    const providers = [_]external.Provider{script.provider()};
+    var backend = try newBackend(&providers);
+    defer backend.deinit();
+
+    const fd = try backend.openListener(target);
+    try backend.submitAccept(5, fd);
+
+    // The resident's `stopListen` path: the close cannot reserve its seat,
+    // so the listener is released at once with its accept still armed.
+    const spare = backend.ready.items.capacity - backend.ready.items.items.len - backend.ready.reserved;
+    try backend.ready.reserve(backend.allocator, spare);
+    const healthy = backend.allocator;
+    var failing = std.testing.FailingAllocator.init(healthy, .{ .fail_index = 0, .resize_fail_index = 0 });
+    backend.allocator = failing.allocator();
+    try std.testing.expectError(error.OutOfMemory, backend.submitClose(9, fd));
+    backend.allocator = healthy;
+    backend.closeFd(fd);
+    backend.ready.release(spare);
+
+    // The accept completes nowhere, so its seat is back, and the listener
+    // finishes closing with no completion owed.
+    try std.testing.expectEqual(@as(usize, 0), backend.ready.reserved);
+    var out: [4]net.completion.Completion = undefined;
+    var polls: usize = 0;
+    while (backend.listener != null and polls < 500) : (polls += 1) {
+        try std.testing.expectEqual(@as(usize, 0), try backend.poll(&out, 10));
+    }
+    try std.testing.expect(backend.listener == null);
+    try std.testing.expectEqual(@as(usize, 1), script.close_calls);
+}
+
 const Resident = net.completion_resident.Resident(Backend, external.ResidentPolicy(Backend, external.PlatformRefused(net.Backend)));
 
 /// One park of the resident: stage work, then wait briefly on its descriptor.

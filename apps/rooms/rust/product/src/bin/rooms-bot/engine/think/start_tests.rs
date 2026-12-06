@@ -152,9 +152,14 @@ impl Rooms for Counting {
 		self.calls.call("echoed").await;
 		self.files.echoed(line, after).await
 	}
-	async fn fetch(&self, attachment: &Attachment, destination: &Path) -> Result<u64, RoomsError> {
+	async fn fetch(
+		&self,
+		attachment: &Attachment,
+		destination: &Path,
+		stop: impl Future<Output = ()>,
+	) -> Result<u64, RoomsError> {
 		self.calls.call("fetch").await;
-		self.files.fetch(attachment, destination).await
+		self.files.fetch(attachment, destination, stop).await
 	}
 	async fn settle_open(
 		&self,

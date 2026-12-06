@@ -3,7 +3,7 @@
 //! An undeadlined `while (!flag.load) sleep(2ms)` is a silent hang: a wedged
 //! accept or a malformed give leaves the suite parked with no location and
 //! no failure. Every wait here fails loud with `error.WaitTimedOut` past a
-//! generous wall-clock deadline so a real hang surfaces in seconds, not as a
+//! generous deadline so a real hang surfaces in seconds, not as a
 //! ten-minute `/proc/wchan` investigation.
 
 const std = @import("std");
@@ -65,17 +65,18 @@ pub fn acceptableUnlessStopped(server: anytype, stop: *const std.atomic.Value(bo
     return false;
 }
 
-/// Wall-clock deadline for a pump loop that already blocks briefly on I/O:
-/// stamp once, then check `expired` between pumps.
+/// Deadline for a pump loop that already blocks briefly on I/O: stamp once,
+/// then check `expired` between pumps. It reads the monotonic clock, so a
+/// system clock step neither shortens nor stretches the wait.
 pub fn deadlineAfter(io: std.Io, deadline_ms: u64) std.Io.Clock.Timestamp {
     return std.Io.Clock.Timestamp.fromNow(io, .{
         .raw = std.Io.Duration.fromMilliseconds(@intCast(deadline_ms)),
-        .clock = .real,
+        .clock = .awake,
     });
 }
 
 pub fn expired(io: std.Io, deadline: std.Io.Clock.Timestamp) bool {
-    return std.Io.Clock.Timestamp.now(io, .real).compare(.gte, deadline);
+    return std.Io.Clock.Timestamp.now(io, .awake).compare(.gte, deadline);
 }
 
 /// Print how a task ended when it failed while the test unwinds. The test

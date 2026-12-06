@@ -311,8 +311,7 @@ const SilentEndpoint = struct {
         const stream = try self.server.accept(self.io);
         defer stream.close(self.io);
         self.accepted.store(true, .release);
-        while (!self.stop.load(.acquire))
-            try std.Io.sleep(self.io, std.Io.Duration.fromMilliseconds(2), .real);
+        try wait.untilFlag(self.io, wait.default_deadline_ms, self.stop);
     }
 };
 
