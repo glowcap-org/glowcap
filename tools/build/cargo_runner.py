@@ -13,21 +13,23 @@ loader paths before calling this, so the step that runs Cargo owns no deadline
 of its own (`child_bounded`). The deadline here starts with the executable and
 times the tests alone, through tools/run-with-timeout.py beside this file.
 
-By default the executable runs once with the libtest arguments, and its output
+By default the executable runs once with the libtest arguments. Its output
 passes through, or with `--quiet-success` is replayed only on failure.
-`--each-case` lists the executable's tests and runs each as `--exact <case>`
-in its own process and deadline, at most four at a time and fewer on a host
-whose runner may use fewer cpus (`default_workers`), replaying output only on
-failure; it takes no libtest arguments, and it reports `#[ignore]` tests as
-ignored without running them. A case the runner cannot start or
-supervise, or an interrupt, termination or hangup of the runner, starts no
-further case and signals every running one, which its supervisor then stops,
-so no case outlives a runner that a signal it handles stops.
 
-Exit status: the executable's, run-with-timeout's 124 when a deadline fires,
-1 when `--each-case` lists no tests at all or cannot supervise a case, 128 plus the
-signal after an interrupt, termination or hangup, and 2 for a malformed argument
-list, before anything runs. Nothing is retried.
+`--each-case` lists the executable's tests and runs each as `--exact <case>` in
+its own process and deadline, at most four at a time and fewer where the runner
+may use fewer cpus (`default_workers`). It takes no libtest arguments, replays a
+case's output only on failure, and reports `#[ignore]` tests as ignored.
+
+A case the runner cannot start or supervise starts no further case and signals
+every running one. So does an interrupt, termination or hangup of the runner.
+Each supervisor then stops its case, so no case outlives a runner that a signal
+it handles stops.
+
+Exit status is the executable's, or 124 when a deadline fires. It is 1 when
+`--each-case` lists no tests at all or cannot supervise a case, and 128 plus the
+signal after an interrupt, termination or hangup. A malformed argument list
+exits 2 before anything runs. Nothing is retried.
 """
 
 from __future__ import annotations

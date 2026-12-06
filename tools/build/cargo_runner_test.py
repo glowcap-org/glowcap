@@ -214,6 +214,16 @@ class CargoRunnerCases(unittest.TestCase):
         self.executable = self.directory / "hanging"
         self.executable.write_text(f"#!{sys.executable}\n{HANGING}")
         self.executable.chmod(0o755)
+        self.addCleanup(self.kill_started)
+
+    def kill_started(self) -> None:
+        """Kill the group of every case a failed test left running. A case is not this
+        test's child, so its supervisor or init reaps it and `alive` never sees a zombie."""
+        for pid in self.started().values():
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
     def started(self) -> dict[str, int]:
         """The process id each case that has begun recorded."""
@@ -235,7 +245,7 @@ class CargoRunnerCases(unittest.TestCase):
         while any(alive(pid) for pid in pids.values()):
             self.assertLess(time.monotonic(), deadline, f"a case outlived the runner: {pids}")
             time.sleep(0.05)
-        time.sleep(0.5)
+        time.sleep(0.5)  # shows that something does not happen: no queued case started
         self.assertEqual(set(self.started()), set(pids), "a queued case started after the stop")
 
     def test_a_signal_stops_every_running_case_and_starts_no_other(self):
