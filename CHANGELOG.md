@@ -112,7 +112,7 @@ Releases before 0.1.7 are in the
 
 - A partner whose promise a Host relayed to other sessions could crash that Host by resolving the promise with a value that contains the promise itself.
 - A promise resolved to itself through a relaying Host now breaks for the sessions it was relayed to, where before they never heard.
-- A Host could crash when the owner of a promise it relayed closed, or when the Host itself shut down, if a session it had relayed to was at its limit of retained answers (`max_retained_sent_answer_bytes`). That one session now closes and the rest hear the break.
+- A Host could crash when the owner of a promise it relayed closed, or when the Host itself shut down, if a session it had relayed to had reached its byte limit for retained answers (`max_retained_sent_answer_bytes`). That one session now closes and the rest hear the break.
 - A partner could crash a Host that relayed its promise by resolving it with a value that named, as a promise, an object the Host already held. The promise now breaks for the sessions it was relayed to.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
