@@ -27,7 +27,8 @@
 //! the cache never named. The second retires one a cache entry names, written
 //! while the listener is live, so the phase also pays that cache write. The
 //! third is the second on a cache 256 times larger. A retire touches no cache
-//! state, so the retire's cost is the same in all three rows.
+//! state: the first row is the retire alone, the second adds the cache write,
+//! and the third shows that neither grows with the cache.
 //!
 //! Run `zig build bench-outbound` (use `-Doptimize=fast` for absolute
 //! figures) to measure and write the report under `zig-out/bench-reports/`.

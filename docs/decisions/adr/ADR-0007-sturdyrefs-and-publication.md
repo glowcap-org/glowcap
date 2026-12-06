@@ -26,7 +26,7 @@ A durable publication survives restart through caller-retained entropy and repub
 
 A session caches settled imports and collapses concurrent fetches for one swiss name. Cache entries preserve the import kind.
 
-A cache entry is a handle to one lifetime of an import row. It records the generation the row took when an entry first named it, and a lookup hits only while the live row at that position carries the same generation. Retiring an import therefore does no cache work, and a stale entry stays until its swiss name is enlivened again or eviction reaches it. The session keeps the last generation it issued, one field in every session's inline state, and when the count runs out it empties the cache and starts again.
+A cache entry is a handle to one lifetime of an import row. It records the generation the row took when an entry first named it, and a lookup hits only while the live row at that position carries the same generation, except an entry for the partner's bootstrap object, which has no row and always hits. Retiring an import therefore does no cache work, and a stale entry stays until its swiss name is enlivened again or eviction reaches it. The session keeps the last generation it issued, one field in every session's inline state, and when the count runs out it empties the cache and starts again.
 
 Enlivenment reserves its completion recipient before cached, wire or parked resolution. Returned values and capability retains have an explicit owner, including on cancellation and failure.
 

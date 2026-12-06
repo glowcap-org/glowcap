@@ -56,7 +56,8 @@ pub fn sturdyrefCacheLookup(self: *const Session, swissnum: []const u8) ?Sturdyr
 
 /// Cache a resolved enlivenment for future repeat-enlivens (ADR-0007). Bounded
 /// by `SessionLimits.max_sturdyref_cache_entries`. Idempotent on `swissnum`
-/// (last-wins overwrite in place, no extra allocation). On overflow it evicts
+/// (a repeat overwrites its row in place without allocating, or writes nothing
+/// when naming the import restarts the generations). On overflow it evicts
 /// the oldest entry (a miss costs only a refetch). A cap of 0 disables
 /// caching. `far` is stored whole so its kind is preserved (ADR-0006). The
 /// caller holds `far`'s import, and the bootstrap import needs none.
