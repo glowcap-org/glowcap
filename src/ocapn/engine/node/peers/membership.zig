@@ -13,6 +13,7 @@ const routes = @import("routes.zig");
 const exporter_cache = @import("../redeem/dials/exporter_cache.zig");
 const withdrawals = @import("../redeem/withdrawals.zig");
 const passable = @import("../passable.zig");
+const topology = @import("../proxies/topology.zig");
 
 const Node = node_mod.Node;
 const Internal = node_mod.Internal;
@@ -54,6 +55,8 @@ pub const Chains = struct {
     recipient_batches: ?passable.BatchId = null,
     /// Pending withdrawals this session's exporter will answer.
     withdrawals: ?withdrawals.Key = null,
+    /// Promise proxies whose home is this session.
+    proxy_homes: ?topology.HomeKey = null,
 };
 
 /// The membership slot of a peer a chained Node row names. A chained row
@@ -154,7 +157,7 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     routes.removeForPeer(&self.foreign_imports, &removed.chains.foreign_routes, peer_handle);
     // Proxies are last: their retirement may inspect route liveness, and no
     // later home fire may relay onto a peer or route generation now gone.
-    Internal.sweepPromiseProxiesForPeer(self, peer_handle);
+    Internal.sweepPromiseProxiesForPeer(self, &removed.chains.proxy_homes, peer_handle);
 }
 
 /// The live peer for `peer_handle`, or null after membership retirement. Presence

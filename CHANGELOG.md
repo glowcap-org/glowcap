@@ -60,6 +60,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Closing a session no longer costs work that grows with the other sessions' pending handoffs and routes.
 - The Rust binding's `ErrorKind` has a `WouldBlock` variant for `GLOWCAP_ERR_WOULD_BLOCK`. Match `ErrorKind::WouldBlock` where code matched `ErrorKind::Other(WOULD_BLOCK)`, because that code no longer reaches `Other`.
 - A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
 - A turn in a Rooms bot session carries the link its line shared, so a page that reloads a hosted workspace still answers and stops a pending turn when the room no longer replays that line. A page or session of an earlier release refuses a turn that carries the link. Upgrade the Rooms directory, session, bots, and page together.

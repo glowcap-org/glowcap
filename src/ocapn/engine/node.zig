@@ -452,7 +452,7 @@ pub const Node = struct {
         handoff_waiters.markGifterClosed(self, peer_handle);
         passable_batches.retireRecipient(self, peer_handle);
         passable_batches.failForHome(self, peer_handle);
-        proxy_settlement.sweepForPeer(self, peer_handle);
+        proxy_settlement.sweepForPeer(self, &peer_membership.slotOf(self, peer_handle).chains.proxy_homes, peer_handle);
     }
 
     pub const Routed = peer_routes.Routed;

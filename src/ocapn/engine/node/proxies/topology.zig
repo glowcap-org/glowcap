@@ -11,6 +11,8 @@ const model = @import("model");
 const session = @import("session");
 const actions = @import("../actions.zig");
 const node_mod = @import("../../node.zig");
+const membership = @import("../peers/membership.zig");
+const row_chain = @import("../peers/row_chain.zig");
 
 const Node = node_mod.Node;
 const PeerHandle = @import("../../peer_handle.zig").PeerHandle;
@@ -78,6 +80,8 @@ pub const Proxy = struct {
     /// recipient has been kept yet. Its home listen is still queued, so
     /// retracting the window's last recipient withdraws the whole proxy.
     provisional: bool = false,
+    /// This proxy's place on its home session's chain.
+    chain: row_chain.Links(HomeKey) = .{},
 
     pub fn deinit(self: *Proxy, allocator: std.mem.Allocator) void {
         for (self.recipients.items) |*recipient| recipient.releaseFailure(allocator);
@@ -88,6 +92,27 @@ pub const Proxy = struct {
 pub const Proxies = foundation.identity_hash.MapOf(.wire, HomeKey, Proxy);
 pub const ByListener = foundation.identity_hash.MapOf(.wire, ListenerKey, HomeKey);
 pub const BySource = foundation.identity_hash.MapOf(.wire, HomeKey, HomeKey);
+pub const Chain = row_chain.RowChain(Proxies, "chain");
+
+/// Publish a committed proxy into reserved capacity, linked on its home's
+/// chain. The home is a member.
+pub fn insert(self: *Node, key: HomeKey, proxy: Proxy) void {
+    var row = proxy;
+    row.chain = Chain.link(&self.promise_proxies, &membership.slotOf(self, key.home).chains.proxy_homes, key);
+    self.promise_proxies.putAssumeCapacityNoClobber(key, row);
+}
+
+/// Remove one proxy row and close the gap on its home's chain.
+pub fn take(self: *Node, key: HomeKey) ?Proxy {
+    const removed = self.promise_proxies.fetchRemove(key) orelse return null;
+    unlink(self, key, removed.value.chain);
+    return removed.value;
+}
+
+/// Close the gap a proxy row just removed from `promise_proxies` leaves.
+pub fn unlink(self: *Node, key: HomeKey, links: row_chain.Links(HomeKey)) void {
+    Chain.unlink(&self.promise_proxies, &membership.slotOf(self, key.home).chains.proxy_homes, links);
+}
 
 pub fn prepareShortening(self: *Node, home: PeerHandle, source: u64, target: u64) !void {
     const source_root = self.proxy_by_source.get(.{ .home = home, .wire_pos = source }) orelse
@@ -115,8 +140,7 @@ pub fn commitShortening(
     const source_root = self.proxy_by_source.get(source_key) orelse unreachable;
     if (self.proxy_by_source.get(target_key)) |target_root| {
         if (std.meta.eql(target_root, source_root)) return;
-        const removed = self.promise_proxies.fetchRemove(source_root).?;
-        var source_proxy = removed.value;
+        var source_proxy = take(self, source_root).?;
         const target_proxy = self.promise_proxies.getPtr(target_root).?;
         target_proxy.recipients.appendSliceAssumeCapacity(source_proxy.recipients.items);
         // Recipient rows own their terminal escrows. The append above is a
@@ -150,10 +174,8 @@ pub fn commitShortening(
 }
 
 pub fn remove(self: *Node, key: HomeKey) void {
-    if (self.promise_proxies.fetchRemove(key)) |kv| {
-        var proxy = kv.value;
-        deinitProxy(self, key, &proxy);
-    }
+    var proxy = take(self, key) orelse return;
+    deinitProxy(self, key, &proxy);
 }
 
 pub fn deinitProxy(self: *Node, key: HomeKey, proxy: *Proxy) void {
