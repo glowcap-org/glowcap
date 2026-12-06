@@ -200,7 +200,7 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
                 .reference => |reference| switch (reference) {
                     .near, .far, .routed => {
                         const lifted = identity.liftCapabilityTracked(self, session, reference) catch |err| {
-                            if (capability_promise.retriesLater(err)) return err;
+                            if (host_pump.retriesLater(err)) return err;
                             return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
                         };
                         row.state = .{ .settling = lifted };
@@ -217,7 +217,7 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
         },
         .terminal_break => |message| return capability_promise.breakPromise(self, id, engine.Broken.unnamed(message)),
         .pending => |next| return moveSubscription(self, id, session, next) catch |err| {
-            if (capability_promise.retriesLater(err)) return err;
+            if (host_pump.retriesLater(err)) return err;
             return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
         },
     }
@@ -300,7 +300,7 @@ fn fulfillData(
     argument: model.Argument,
 ) !host_pump.ActionOutcome {
     const data = ownData(self, session, argument, .partner) catch |err| {
-        if (capability_promise.retriesLater(err)) return err;
+        if (host_pump.retriesLater(err)) return err;
         return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
     };
     const row = self.capability_promises.getPtr(id) orelse unreachable;
@@ -382,7 +382,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 // fire, so the lowering is a local borrow, as a resolver's
                 // local settlement is.
                 var prepared = self.prepareValues(source, scratch.allocator(), &.{value}) catch |err| {
-                    if (capability_promise.retriesLater(err)) return err;
+                    if (host_pump.retriesLater(err)) return err;
                     row.operation_head += 1;
                     if (self.vows.contains(vow_id)) self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(@errorName(err)) });
                     continue;
@@ -397,7 +397,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
     while (capability_promise.nextOwedProjection(self, id, row)) |owed| {
         projectData(self, owed.recipient, owed.projection, value) catch |err| {
             if (err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
-            if (capability_promise.retriesLater(err)) return err;
+            if (host_pump.retriesLater(err)) return err;
             capability_promise.breakProjection(self, owed.recipient, owed.projection, engine.Broken.unnamed(@errorName(err))) catch |break_err| {
                 if (break_err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
                 return break_err;

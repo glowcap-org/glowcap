@@ -208,7 +208,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         if (current.operation_head >= current.operations.items.len) return;
         const pending = &current.operations.items[current.operation_head];
         if (pending.stage == .queued) switch (dispatchQueued(self, current, pending, resolved) catch |err| {
-            if (capability_promise.retriesLater(err)) return err;
+            if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a
             // send to the capability itself could not. Its vow hears why.
             var owned = current.operations.items[current.operation_head];

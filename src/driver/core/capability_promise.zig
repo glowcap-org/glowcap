@@ -202,7 +202,7 @@ pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.Capability
     const lifted = switch (row.state) {
         .pending => blk: {
             const lifted = liftRoute(self, route_id) catch |err| {
-                if (retriesLater(err)) return err;
+                if (host_pump.retriesLater(err)) return err;
                 return breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
             };
             row.state = .{ .settling = lifted };
@@ -252,15 +252,6 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
     row.operation_head = 0;
     finishOrigin(self, id, row);
     return completeFulfilled(self, id, lifted);
-}
-
-/// Whether a refusal met while settling a promise clears on a later pump.
-/// Memory pressure and a recipient's outbound pressure do, so the action
-/// stays at the Node queue head. Every other refusal names state only the
-/// partner or the application changes, so the settle reports it where it
-/// belongs, as the broken promise, vow, or projection, and the queue moves on.
-pub fn retriesLater(err: anyerror) bool {
-    return err == error.OutOfMemory or err == error.OutboundBackpressure;
 }
 
 /// The data a promise settled to, through promises that settled to other
@@ -324,7 +315,7 @@ fn settleProjections(self: *Host, id: capability.PromiseId, row: *Row, resolved:
     while (nextOwedProjection(self, id, row)) |owed| {
         projectCapability(self, owed.recipient, owed.projection, resolved) catch |err| {
             if (err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
-            if (retriesLater(err)) return err;
+            if (host_pump.retriesLater(err)) return err;
             breakProjection(self, owed.recipient, owed.projection, engine.Broken.unnamed(@errorName(err))) catch |break_err| {
                 if (break_err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
                 return break_err;

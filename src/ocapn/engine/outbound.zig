@@ -380,14 +380,17 @@ pub fn settleAnswerTargetGuaranteed(
 /// break moot. Any other refusal is this peer's failure to surface.
 pub fn breakAnswerTargetGuaranteed(self: *Peer, target: session.AnswerTarget, reason: []const u8) bool {
     settleAnswerTargetGuaranteed(self, target, .{ .@"break" = .{ .message = reason } }) catch |err| {
-        switch (err) {
-            // tolerant: the projection was collected, settled, or its session closed.
-            error.InvalidReference, error.UnexpectedMessage, error.SessionClosed => {},
-            else => self.emitFailure(err),
-        }
+        // tolerant: a target that is gone has nobody left to hear the break.
+        if (!answerTargetGone(err)) self.emitFailure(err);
         return false;
     };
     return true;
+}
+
+/// Whether a settlement refusal means its answer target has nobody left to
+/// hear it: the projection was collected or settled, or its session closed.
+pub fn answerTargetGone(err: anyerror) bool {
+    return err == error.InvalidReference or err == error.UnexpectedMessage or err == error.SessionClosed;
 }
 
 fn enqueueAnswerTargetResolutionAdmitted(

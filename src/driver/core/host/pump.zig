@@ -204,6 +204,15 @@ pub const ActionOutcome = union(enum) {
     parked_on: engine.PeerHandle,
 };
 
+/// Whether a refusal met while executing a Node action clears on a later
+/// pump. Memory pressure and a recipient's outbound pressure do, so the action
+/// stays at the queue head or parks on that recipient. Every other refusal
+/// names state only the partner or the application changes, so the arm
+/// reports it to whoever waits on the action, and the action leaves the queue.
+pub fn retriesLater(err: anyerror) bool {
+    return err == error.OutOfMemory or err == error.OutboundBackpressure;
+}
+
 fn drainNodeAction(self: *Host) !bool {
     if (!self.node.hasAction()) return false;
     // Reserve the largest Host-side consequence, then execute through the
@@ -349,9 +358,16 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                     session.served.port.peer.sendAnswerTargetResolutionCopying(
                         answer.answer,
                         .{ .@"break" = .{ .message = reason.render(&buffer) } },
-                    ) catch |err| switch (err) {
-                        error.OutboundBackpressure => return .{ .parked_on = answer.recipient_peer },
-                        else => return err,
+                    ) catch |err| {
+                        if (err == error.OutboundBackpressure) return .{ .parked_on = answer.recipient_peer };
+                        if (retriesLater(err)) return err;
+                        // A question whose session closed or that no longer
+                        // holds the answer has nobody left to tell.
+                        if (engine.Peer.answerTargetGone(err)) return .done;
+                        // The partner still waits and can never hear the
+                        // break, so its session ends with the cause.
+                        condemnAndClose(self, session, .other, @errorName(err));
+                        return .done;
                     };
                     markDirty(self, answer.recipient_peer);
                 },
