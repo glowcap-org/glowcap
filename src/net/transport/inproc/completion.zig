@@ -326,11 +326,20 @@ pub fn CompletionBackend(comptime Platform: type) type {
             return false;
         }
 
+        /// Release a handle with no close submitted, as after a refused
+        /// close. Its armed operations, a listener's accept included, go
+        /// with it and complete nowhere (`closeCompletesArmed`), so the
+        /// seats they held are given back.
         pub fn closeFd(self: *Self, fd: Fd) void {
             if (!Namespace.ownsFd(fd)) return self.platform.closeFd(fd);
-            if (fd == listen_fd) return self.stopListening();
+            if (fd == listen_fd) {
+                if (self.accept_ud != null) self.ready.release(1);
+                self.accept_ud = null;
+                return self.stopListening();
+            }
             const removed = self.conns.fetchRemove(fd) orelse return;
-            std.debug.assert(removed.value.pending.read_ud == null and removed.value.pending.write_ud == null);
+            const pending = removed.value.pending;
+            self.ready.release(@as(usize, @intFromBool(pending.read_ud != null)) + @intFromBool(pending.write_ud != null));
             removed.value.end.release(self.allocator);
         }
 

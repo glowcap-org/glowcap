@@ -392,7 +392,7 @@ async fn a_held_list_that_waits_for_a_file_nobody_writes_fails() {
 	let dir = Scratch::create("bot-files-held-wait");
 	let rooms = Files::open(&dir);
 	std::fs::write(dir.join("held-answers"), "wait\n").unwrap();
-	let answer = tokio::time::timeout(HELD_WAIT * 2, rooms.held())
+	let answer = tokio::time::timeout(GO_WAIT * 2, rooms.held())
 		.await
 		.expect("the wait has a bound");
 	assert_eq!(answer.unwrap_err().kind, RoomsErrorKind::Unreachable);

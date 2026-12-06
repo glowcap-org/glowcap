@@ -205,6 +205,7 @@ comptime {
         _ = @import("engine/fetch_test.zig");
         _ = @import("engine/bootstrap_test.zig");
         _ = @import("engine/sturdyref_test.zig");
+        _ = @import("engine/sturdyref_generation_test.zig");
         _ = @import("engine/gift_registry_test.zig");
         _ = @import("engine/gift_registry_budget_test.zig");
         _ = @import("engine/cross_peer/authority_test.zig");

@@ -35,7 +35,8 @@ const SessionOpenObserver = HostRuntime.SessionOpenObserver;
 /// registers crossed hellos and encodes the signed hello), bind the
 /// transport wire, and pump the keyed handshake under the handshake
 /// budget. On any failure the wire, the shell, and the hello registration
-/// unwind together.
+/// unwind together. The route the open ensured stays, because once the open
+/// commits other sessions may already rely on it.
 pub fn connectLocator(
     self: *HostRuntime,
     locator: model.PeerLocator,

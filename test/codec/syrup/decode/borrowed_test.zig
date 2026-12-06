@@ -131,6 +131,17 @@ test "decodeBody exposes borrowed views for deliver, get, index, listen, and res
     }
 
     {
+        // Two operands, like the promise-target case: the omitted third is
+        // settling-only, whatever the target.
+        const fixture = protocol_oracle.fixtureByName("op_listen_export_target.bin").?;
+        const decoded = try syrup.decodeBody(.{ .bytes = fixture.bytes(), .shape = .byte });
+
+        try std.testing.expectEqual(@as(u64, 5), decoded.listen.target.near.export_position.int());
+        try std.testing.expectEqual(@as(u64, 9), decoded.listen.listener.far.import_position.int());
+        try std.testing.expectEqual(model.ListenMode.settling_only, decoded.listen.mode);
+    }
+
+    {
         const fixture = protocol_oracle.fixtureByName("op_resolve_break.bin").?;
         const decoded = try syrup.decodeBody(.{ .bytes = fixture.bytes(), .shape = .byte });
 

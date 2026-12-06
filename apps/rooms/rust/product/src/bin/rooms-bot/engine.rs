@@ -188,8 +188,12 @@ struct Loop<'a, R: Rooms> {
 	unsent: Vec<(TurnId, ConversationId, Stage)>,
 	/// How many turns each conversation has started this hour.
 	gate: Gate,
-	/// The fetch of one steering line's files, which admission waits behind.
-	fetching: Option<intake::Fetching<'a>>,
+	/// The fetches of steering lines' files, each beside the waiting turn
+	/// [`Ledger::begin`] wrote for its line. A fetch starts only for a
+	/// conversation with an open steer and no waiting turn, which that turn
+	/// then fills. A fetch whose run has ended leaves at the next poll of
+	/// this set.
+	fetching: FuturesUnordered<intake::Fetching<'a>>,
 	/// Ends the turns that are thinking. Each halt sends on it and puts a new
 	/// channel in its place, so a turn started afterwards is not ended.
 	halt: watch::Sender<bool>,
@@ -527,10 +531,7 @@ pub async fn serve<'a, R: Rooms>(
 				Ok(())
 			}
 			Woke::Held => Ok(()),
-			Woke::Fetched(fetched) => {
-				state.fetched(fetched);
-				Ok(())
-			}
+			Woke::Fetched(fetched) => state.fetched(fetched),
 			Woke::CheckIn(check) => checkins::accept(&mut state, check).await,
 			Woke::Read(read) => state.read_done(&mut reads, began, read),
 		};
@@ -560,7 +561,7 @@ impl<'a, R: Rooms> Loop<'a, R> {
 			held: None,
 			unsent: Vec::new(),
 			gate: Gate::new(env.config.conversation_limit),
-			fetching: None,
+			fetching: FuturesUnordered::new(),
 			halt: watch::channel(false).0,
 		}
 	}

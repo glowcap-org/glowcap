@@ -108,6 +108,8 @@ mod session;
 mod session_rig;
 #[path = "bot_process/start.rs"]
 mod start;
+#[path = "bot_process/steer_files.rs"]
+mod steer_files;
 #[path = "bot_process/thread_acts.rs"]
 mod thread_acts;
 #[path = "bot_process/thread_files.rs"]
