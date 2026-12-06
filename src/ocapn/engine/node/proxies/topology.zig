@@ -19,6 +19,18 @@ const PeerHandle = @import("../../peer_handle.zig").PeerHandle;
 
 pub const max_recipients: usize = 1_024;
 
+/// How a recipient relates to the provisional window of its session.
+pub const WindowStanding = enum(u8) {
+    /// Linked while no window was open, or its window has closed.
+    outside,
+    /// Linked in the open window by a send the window retracts if its turn
+    /// fails.
+    retractable,
+    /// Linked in the open window by a commit the window's outcome leaves
+    /// standing.
+    stays,
+};
+
 /// One recipient of an introducing-session foreign-promise proxy: the local
 /// promise projection the recipient session minted for it. `target` carries
 /// the projection's answer stamp, so a release and reuse of the export
@@ -33,6 +45,10 @@ pub const Recipient = struct {
     failure_reason: ?[]u8,
     /// This recipient's place on its session's chain.
     chain: RecipientLinks = RecipientChain.unlinked,
+    /// This recipient's relation to its session's open window, set when it
+    /// is linked. A chain links every new row at its head, so the rows of an
+    /// open window are a prefix of the chain.
+    window: WindowStanding = .outside,
 
     pub fn releaseFailure(self: *Recipient, allocator: std.mem.Allocator) void {
         if (self.failure_reason) |reason| allocator.free(reason);
@@ -74,7 +90,10 @@ comptime {
     std.debug.assert(max_recipients < std.math.maxInt(u32));
 }
 
-pub const recipient_struct_budget_bytes = 104;
+/// The 8 bytes of `window` let the row itself say whether a window's close
+/// must act on it, so no second list names a window's recipients. The state
+/// takes one byte and the rest is padding a later flag can use.
+pub const recipient_struct_budget_bytes = 112;
 pub const proxy_struct_budget_bytes = 88;
 comptime {
     row_chain.holdSize(Recipient, recipient_struct_budget_bytes);
@@ -119,8 +138,11 @@ pub const Proxy = struct {
     current_wire_pos: u64,
     recipients: std.ArrayList(Recipient) = .empty,
     /// A send inside an open provisional window created this proxy, and no
-    /// recipient has been kept yet. Its home listen is still queued, so
-    /// retracting the window's last recipient withdraws the whole proxy.
+    /// recipient that stays has been linked yet. Its home listen is still
+    /// queued, so retracting the window's last recipient withdraws the whole
+    /// proxy. A kept window clears it, and so does `appendRecipient` linking
+    /// a recipient that stays whatever a window's outcome. A retraction reads
+    /// it when it takes the row's last recipient.
     provisional: bool = false,
     /// This proxy's place on its home session's chain, by wire position.
     /// A partner chooses the position, so any `u64` may name a proxy and the
@@ -159,19 +181,46 @@ pub fn take(self: *Node, key: HomeKey) ?Proxy {
     const recipients: Recipients = .{ .proxies = &self.promise_proxies, .outside_key = key, .outside = &removed.value };
     // Each read follows the unlink before it, which may have rewritten this
     // row's own links.
-    for (removed.value.recipients.items) |recipient|
-        RecipientChain.unlink(recipients, &membership.chainsOf(self, recipient.peer).proxy_recipients, recipient.chain);
+    for (removed.value.recipients.items) |*recipient| unlinkRecipient(self, recipients, recipient);
     return removed.value;
 }
 
+/// Take a recipient off its session's chain. A session being removed drains
+/// its chain after its slot has left the membership table, and `chainsOf`
+/// resolves it there too.
+fn unlinkRecipient(self: *Node, recipients: Recipients, recipient: *const Recipient) void {
+    RecipientChain.unlink(recipients, &membership.chainsOf(self, recipient.peer).proxy_recipients, recipient.chain);
+}
+
+/// Whether the session `slot` holds has a provisional window open.
+fn windowOpen(slot: *const membership.Slot) bool {
+    return slot.peer.provisional.isOpen();
+}
+
+/// The window state a batch of recipients on `peer` links under. `retractable`
+/// is the committer's word that a failed turn withdraws them, and any other
+/// recipient linked while the session's window is open stays whatever the
+/// outcome. The session is a member.
+pub fn windowFor(self: *Node, peer: PeerHandle, retractable: bool) WindowStanding {
+    const open = windowOpen(self.peers.getPtr(peer) orelse unreachable);
+    // A turn's sends are committed while its window is open.
+    std.debug.assert(open or !retractable);
+    return if (retractable) .retractable else if (open) .stays else .outside;
+}
+
 /// Append a recipient to the published proxy row `key` names, into capacity
-/// admission reserved, linked on its session's chain. That session is a
-/// member.
-pub fn appendRecipient(self: *Node, key: HomeKey, proxy: *Proxy, recipient: Recipient) void {
+/// admission reserved, linked at the head of its session's chain under
+/// `window`, which `windowFor` chose. That session is a member. A recipient
+/// that stays whatever a window's outcome also ends the proxy's provisional
+/// hold.
+pub fn appendRecipient(self: *Node, key: HomeKey, proxy: *Proxy, recipient: Recipient, window: WindowStanding) void {
     var row = recipient;
+    const slot = self.peers.getPtr(recipient.peer) orelse unreachable;
+    row.window = window;
+    if (window != .retractable) proxy.provisional = false;
     row.chain = RecipientChain.link(
         Recipients{ .proxies = &self.promise_proxies },
-        &membership.chainsOf(self, recipient.peer).proxy_recipients,
+        &slot.chains.proxy_recipients,
         .{ .proxy = key, .index = @intCast(proxy.recipients.items.len) },
     );
     proxy.recipients.appendAssumeCapacity(row);
@@ -182,8 +231,7 @@ pub fn appendRecipient(self: *Node, key: HomeKey, proxy: *Proxy, recipient: Reci
 /// re-keys the recipient the swap moves. Costs at most four lookups.
 pub fn removeRecipient(self: *Node, key: HomeKey, proxy: *Proxy, index: u32) Recipient {
     const recipients: Recipients = .{ .proxies = &self.promise_proxies };
-    const leaving = &proxy.recipients.items[index];
-    RecipientChain.unlink(recipients, &membership.chainsOf(self, leaving.peer).proxy_recipients, leaving.chain);
+    unlinkRecipient(self, recipients, &proxy.recipients.items[index]);
     const removed = proxy.recipients.swapRemove(index);
     if (index < proxy.recipients.items.len) {
         const moved = proxy.recipients.items[index];

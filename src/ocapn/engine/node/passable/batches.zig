@@ -6,7 +6,6 @@
 //! tree passes. The batches own the transaction that applies them.
 
 const std = @import("std");
-const node_services = @import("../../node_services.zig");
 
 const model = @import("model");
 const session_mod = @import("session");
@@ -39,9 +38,6 @@ pub const Batches = struct {
     /// Future terminal action seats held by every live batch.
     action_reservations: usize = 0,
     next_id: u64 = 1,
-    /// Promise-proxy recipients committed by sends inside an open provisional
-    /// window, oldest first, kept or withdrawn with that window (ADR-0058).
-    provisional_proxies: std.ArrayList(proxy_admission.Receipt) = .empty,
 };
 
 pub const Batch = struct {
@@ -187,23 +183,6 @@ fn unlinkHomes(self: *Node, batch_id: passable.BatchId, batch: *const Batch) voi
         HomeChain.unlink(homes, &membership.chainsOf(self, promise.home).batch_homes, promise.home_chain);
 }
 
-/// A provisional window on `peer_handle` closed. Each proxy recipient its sends
-/// committed is kept or, on retraction, withdrawn newest first, after the
-/// Peer has already retracted the carriers that named them.
-pub fn provisionalClosed(self: *Node, peer_handle: PeerHandle, outcome: node_services.ProvisionalClose) void {
-    const receipts = &self.inline_passable_batches.provisional_proxies;
-    var i = receipts.items.len;
-    while (i != 0) {
-        i -= 1;
-        if (receipts.items[i].peer != peer_handle) continue;
-        const receipt = receipts.orderedRemove(i);
-        switch (outcome) {
-            .retract => proxy_admission.withdraw(self, receipt),
-            .keep => proxy_admission.keep(self, receipt),
-        }
-    }
-}
-
 /// Withdraw a provisional send and return its stamped answer to the failed
 /// turn. The Vat notifies that recipient after every participant rolls back.
 pub fn stagedWithdrawn(self: *Node, peer_handle: PeerHandle, batch: passable.BatchId) ?session_mod.OutboundAnswerTarget {
@@ -277,7 +256,6 @@ pub fn retireAll(self: *Node) void {
 pub fn deinitAll(self: *Node) void {
     std.debug.assert(self.inline_passable_batches.rows.count() == 0);
     self.inline_passable_batches.rows.deinit(self.allocator);
-    self.inline_passable_batches.provisional_proxies.deinit(self.allocator);
     std.debug.assert(self.inline_passable_batches.action_reservations == 0);
     std.debug.assert(self.inline_passable_batches.occurrences_by_recipient.count() == 0);
     self.inline_passable_batches.occurrences_by_recipient.deinit(self.allocator);
@@ -404,14 +382,9 @@ pub fn finish(self: *Node, batch_id: passable.BatchId) !void {
 
     var promises = try proxy_admission.prepare(self, batch.recipient_peer, batch.promises);
     defer promises.deinit(self);
-    // A send inside an open window keeps a receipt for every proxy recipient
-    // it commits, so a failed turn can withdraw them.
+    // A send inside an open window marks every proxy recipient it commits,
+    // so a failed turn can withdraw them.
     const provisional = recipient.stagedRowProvisional(batch_id);
-    if (provisional)
-        try self.inline_passable_batches.provisional_proxies.ensureUnusedCapacity(
-            self.allocator,
-            batch.promises.len,
-        );
     if (batch.local_custody_owned) {
         local_custody.release(&recipient.session_state, &batch.payload, batch.export_stamp);
         batch.local_custody_owned = false;
@@ -422,7 +395,7 @@ pub fn finish(self: *Node, batch_id: passable.BatchId) !void {
     try walk.replace(self, batch);
     try enqueueOutbound(recipient, batch, batch_id);
     if (provisional)
-        promises.commitProvisional(self, &self.inline_passable_batches.provisional_proxies)
+        promises.commitProvisional(self)
     else
         promises.commit(self);
     commitDeposits(&deposits);

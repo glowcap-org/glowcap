@@ -41,7 +41,40 @@ pub fn recipientChain(node: *Node, peer: engine.PeerHandle) !usize {
         if (recipient.peer == peer) named += 1;
     };
     try std.testing.expectEqual(named, length);
+    try expectWindowPrefix(node, peer);
     return length;
+}
+
+/// Whether `peer`'s provisional window is open: the one place a test reads it.
+fn windowOpen(node: *Node, peer: engine.PeerHandle) bool {
+    return node.peer(peer).?.provisional.isOpen();
+}
+
+/// Require the rows of `peer`'s open window to be a prefix of its recipient
+/// chain, and a session whose window is closed to have none.
+pub fn expectWindowPrefix(node: *Node, peer: engine.PeerHandle) !void {
+    const open = windowOpen(node, peer);
+    const none = support.emptyHead("proxy_recipients");
+    var cursor = support.headOf(node, peer, "proxy_recipients");
+    var outside = false;
+    while (!std.meta.eql(cursor, none)) {
+        const recipient = &node.promise_proxies.getPtr(cursor.proxy).?.recipients.items[cursor.index];
+        if (recipient.window == .outside) outside = true else {
+            if (!open) return error.ClosedWindowHoldsRow;
+            if (outside) return error.WindowRowBelowOutsideRow;
+        }
+        cursor = recipient.chain.next;
+    }
+}
+
+/// How many recipients of `peer` are in `state`, across every proxy.
+pub fn countWindow(node: *Node, peer: engine.PeerHandle, state: @FieldType(Recipient, "window")) u32 {
+    var count: u32 = 0;
+    var proxies = node.promise_proxies.valueIterator();
+    while (proxies.next()) |proxy| for (proxy.recipients.items) |recipient| {
+        if (recipient.peer == peer and recipient.window == state) count += 1;
+    };
+    return count;
 }
 
 /// The one proxy row `node` holds.
