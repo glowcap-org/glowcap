@@ -202,13 +202,15 @@ pub const HostSession = struct {
         self.host.resume_pump_refused = false;
         host_pump.requeueParkedNodeActions(self.host, self.peer_handle);
         const channel = self.sealed orelse {
-            const frame = self.takeCapTPOutbound() orelse return null;
+            const frame = self.served.takeOutbound() orelse return null;
+            self.wakePressuredEnliven();
             self.traceOutboundFrame(&frame);
             return frame;
         };
         if (channel.takeWire(self.host.allocator) catch return error.OutOfMemory) |wire| return wire;
         if (!channel.isOpen()) return null;
-        var frame = self.takeCapTPOutbound() orelse return null;
+        var frame = self.served.takeOutbound() orelse return null;
+        self.wakePressuredEnliven();
         self.traceOutboundFrame(&frame);
         defer frame.deinit();
         return channel.sealFrame(self.host.allocator, frame.bytes()) catch |err| {
@@ -218,13 +220,12 @@ pub const HostSession = struct {
         };
     }
 
-    fn takeCapTPOutbound(self: *HostSession) ?foundation.Frame {
-        const frame = self.served.takeOutbound() orelse return null;
-        if (self.flow.enliven == .pressured) {
-            self.flow.enliven = .ready;
-            host_pump.markDirty(self.host, self.peer_handle);
-        }
-        return frame;
+    /// A taken CapTP frame is the outbound drain a pressured enliven waits
+    /// for, so it marks the session for the pump that continues the enliven.
+    fn wakePressuredEnliven(self: *HostSession) void {
+        if (self.flow.enliven != .pressured) return;
+        self.flow.enliven = .ready;
+        host_pump.markDirty(self.host, self.peer_handle);
     }
 
     /// One transport-ready packet: `prefixBytes()` followed by the owned
