@@ -77,6 +77,11 @@ struct Document {
 	next_turn: TurnId,
 	#[serde(default)]
 	notices: u64,
+	/// Turn numbers whose lines all moved into a working turn, so no turn of
+	/// that number ran. Written only once there is one, so a ledger that
+	/// moved none reads and writes as before.
+	#[serde(default, skip_serializing_if = "is_zero")]
+	moved_out: u64,
 	turns: Vec<Row>,
 	/// The lines this access finished by their echo, which another access
 	/// holds the receipt of.
@@ -104,6 +109,7 @@ pub struct Ledger {
 	cursor_seq: Seq,
 	next_turn: TurnId,
 	notices: u64,
+	moved_out: u64,
 	rows: BTreeMap<TurnId, Phase>,
 	replaced: Vec<Replaced>,
 	left: Vec<String>,
@@ -115,6 +121,10 @@ pub struct Ledger {
 
 pub(super) fn missing() -> Error {
 	Ledger::invariant("a turn left the ledger while it ran")
+}
+
+fn is_zero(count: &u64) -> bool {
+	*count == 0
 }
 
 /// A failure note cut on a character boundary to [`MAX_NOTE_BYTES`].
@@ -188,6 +198,7 @@ impl Ledger {
 			cursor_seq: document.cursor_seq,
 			next_turn: document.next_turn,
 			notices: document.notices,
+			moved_out: document.moved_out,
 			rows,
 			replaced: document.replaced,
 			left: document.left,
@@ -222,6 +233,7 @@ impl Ledger {
 			cursor_seq: Seq(0),
 			next_turn: TurnId(0),
 			notices: 0,
+			moved_out: 0,
 			rows: BTreeMap::new(),
 			replaced: Vec::new(),
 			left: Vec::new(),
@@ -242,6 +254,7 @@ impl Ledger {
 			cursor_seq: self.cursor_seq,
 			next_turn: self.next_turn,
 			notices: self.notices,
+			moved_out: self.moved_out,
 			turns: self
 				.rows
 				.iter()
@@ -354,6 +367,7 @@ impl Ledger {
 		self.next_turn
 			.0
 			.saturating_sub(self.notices)
+			.saturating_sub(self.moved_out)
 			.saturating_sub(u64::try_from(running).unwrap_or(u64::MAX))
 	}
 
@@ -364,7 +378,8 @@ impl Ledger {
 
 	/// How many turns have finished since the bot directory was first served.
 	/// Turn numbers are never reused and the ledger keeps the next one, so
-	/// every number below it that is not open has finished, across restarts.
+	/// every number below it that is not open, a notice, or moved out has
+	/// finished, across restarts.
 	pub fn finished(&self) -> u64 {
 		let open = self
 			.rows
@@ -374,6 +389,7 @@ impl Ledger {
 		self.next_turn
 			.0
 			.saturating_sub(self.notices)
+			.saturating_sub(self.moved_out)
 			.saturating_sub(u64::try_from(open).unwrap_or(u64::MAX))
 	}
 
