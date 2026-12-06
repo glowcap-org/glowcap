@@ -198,7 +198,6 @@ test "core host: opening dial: outbound drain resumes adopted waiters" {
     _ = try client.fetch(first.session, &other_name);
     const bytes = first.session.served.queuedOutboundBytes();
     try std.testing.expect(bytes > 1000);
-    first.session.outbound_high_water_bytes = bytes;
     first.session.served.port.peer.outbound_budget = bytes;
     try std.testing.expect(try client.exporterDialed(first.ticket, 0, first.session));
     try std.testing.expectEqual(@as(usize, 3), client.pending_enliven_count);
@@ -263,7 +262,6 @@ test "core host: opening dial: backpressured waiters retain their transport clos
     const other_name: [1500]u8 = @splat('x');
     _ = try client.fetch(first.session, &other_name);
     const bytes = first.session.served.queuedOutboundBytes();
-    first.session.outbound_high_water_bytes = bytes;
     first.session.served.port.peer.outbound_budget = bytes;
     try std.testing.expect(try client.exporterDialed(first.ticket, 0, first.session));
     try std.testing.expectEqual(@as(usize, 2), client.pending_enliven_count);
@@ -428,7 +426,6 @@ test "core host: opening dial: releasing every waiter of a selected dial retires
     const other_name: [1500]u8 = @splat('x');
     _ = try client.fetch(first.session, &other_name);
     const bytes = first.session.served.queuedOutboundBytes();
-    first.session.outbound_high_water_bytes = bytes;
     first.session.served.port.peer.outbound_budget = bytes;
     try std.testing.expect(try client.exporterDialed(first.ticket, 0, first.session));
     try std.testing.expectEqual(@as(usize, 4), client.pending_enliven_count);

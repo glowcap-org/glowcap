@@ -77,8 +77,8 @@ pub const Wire = struct {
         /// reaches the end closes the wire. A read that answers would-block
         /// is that end. The runtime counts on no further event from the
         /// connection after the closed edge, so a wire still pressured after
-        /// its pending write is offered once more closes instead of holding
-        /// input (`pressuredAfterOffer`).
+        /// its queue is offered once more closes instead of holding input
+        /// (`heldForPressure`).
         resident_closed: bool = false,
 
         pub const PendingOut = struct {

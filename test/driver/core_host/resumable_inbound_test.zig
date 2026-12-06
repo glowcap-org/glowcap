@@ -119,7 +119,7 @@ const PressuredPair = struct {
         // The acceptor's own fetch leaves a frame queued, and a waterline of
         // one byte puts it at the line.
         _ = try self.server.fetch(self.pair.b, "nothing");
-        self.pair.b.outbound_high_water_bytes = 1;
+        self.pair.b.served.port.peer.outbound_budget = 1;
         try std.testing.expect(self.pair.b.outboundPressured());
         // The dialer's fetch is the whole frame the acceptor holds.
         _ = try self.client.fetch(self.pair.a, "nothing");
@@ -142,9 +142,18 @@ const PressuredPair = struct {
             var owned = frame;
             owned.deinit();
         }
-        self.pair.b.outbound_high_water_bytes = 1 << 20;
+        self.pair.b.served.port.peer.outbound_budget = 1 << 20;
     }
 };
+
+/// Queue a few of `session`'s own fetches and put its waterline one byte
+/// above them: the session is below the line, and any answer it admits
+/// crosses it. The line is the Peer's budget, which also admits producers,
+/// so a line under the answer's charge would refuse the answer instead.
+fn setWaterlineOverQueue(host: *Host, session: *driver.core.HostSession) !void {
+    for (0..4) |_| _ = try host.fetch(session, "nothing");
+    session.served.port.peer.outbound_budget = session.served.queuedOutboundBytes() + 1;
+}
 
 test "a pressured session holds a whole frame in its tail and resumes it once the outbound drains" {
     const allocator = std.testing.allocator;
@@ -221,7 +230,7 @@ test "a pressured sealed session holds a staged record until the outbound drains
     try std.testing.expect(pair.b.inboundResumable());
 
     _ = try b.fetch(pair.b, "nothing");
-    pair.b.outbound_high_water_bytes = 1;
+    pair.b.served.port.peer.outbound_budget = 1;
     try std.testing.expect(pair.b.outboundPressured());
     try std.testing.expect(pair.b.inboundResumable());
     try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
@@ -231,7 +240,7 @@ test "a pressured sealed session holds a staged record until the outbound drains
         var owned = frame;
         owned.deinit();
     }
-    pair.b.outbound_high_water_bytes = 1 << 20;
+    pair.b.served.port.peer.outbound_budget = 1 << 20;
     try std.testing.expect(!pair.b.outboundPressured());
     try std.testing.expect(pair.b.inboundResumable());
     try std.testing.expectEqual(@as(usize, 0), pair.b.served.queuedOutboundBytes());
@@ -254,7 +263,7 @@ test "a sealed session whose tail resume reaches the waterline succeeds and hold
 
     // The acceptor holds one whole fetch frame in its tail and one staged
     // record behind it. Answering the fetch brings its outbound to the
-    // one-byte waterline, which it was below on entry.
+    // waterline, which it was below on entry.
     // The frame is a plain pair's fetch, which has the same bytes once open.
     var plain: PressuredPair = .{ .client = undefined, .server = undefined };
     try plain.open(allocator);
@@ -265,7 +274,7 @@ test "a sealed session whose tail resume reaches the waterline succeeds and hold
     try pair.a.sealed.?.sealBytes(allocator, &wire, "one record");
     const channel = pair.b.sealed.?;
     try channel.park(allocator, wire.items);
-    pair.b.outbound_high_water_bytes = 1;
+    try setWaterlineOverQueue(&b, pair.b);
     try std.testing.expect(!pair.b.outboundPressured());
     try std.testing.expect(pair.b.inboundResumable());
 
@@ -294,7 +303,7 @@ test "a pressured sealed session holding only part of a staged record resumes as
     try std.testing.expect(channel.hasStagedInbound());
     try std.testing.expect(!pair.b.inboundResumable());
     _ = try b.fetch(pair.b, "nothing");
-    pair.b.outbound_high_water_bytes = 1;
+    pair.b.served.port.peer.outbound_budget = 1;
     try std.testing.expect(pair.b.outboundPressured());
 
     // Nothing resumable is held, so the entry check passes. Feeding the
@@ -334,7 +343,7 @@ test "a sealed session whose staged feed reaches the waterline leaves the whole 
     try pair.a.sealed.?.sealBytes(allocator, &wire, plaintext.items);
     const channel = pair.b.sealed.?;
     try channel.park(allocator, wire.items);
-    pair.b.outbound_high_water_bytes = 1;
+    try setWaterlineOverQueue(&b, pair.b);
     try std.testing.expect(!pair.b.outboundPressured());
     try std.testing.expectEqual(@as(usize, 0), pair.b.feed_tail.len);
 

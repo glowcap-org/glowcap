@@ -143,6 +143,10 @@ pub fn pendingWithdrawCapacity(self: *const Peer) usize {
 /// Retire Node-dependent authority before severing the borrowed service link.
 pub fn detachNodeServices(self: *Peer) void {
     const services = self.node_services orelse return;
+    if (self.relief_latched) {
+        self.relief_latched = false;
+        services.releaseRelief();
+    }
     var dependencies = self.pending_withdraws.keyIterator();
     while (dependencies.next()) |dependency| services.pendingWithdrawRemoved(dependency.*);
     // The groups stay parked for the standalone scan, which reads no mark.

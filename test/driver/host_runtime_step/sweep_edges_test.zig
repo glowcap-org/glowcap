@@ -233,16 +233,16 @@ test "a failed offer inside the read closes the attended wire once and the read 
     try expectClosedOnceAndQuiet(rig, base + 1);
 }
 
-test "attending a wire whose replay leaves a resumable tail lists the wire" {
+test "attending a wire whose replay reaches the waterline leaves its listing to the flush the replay owes" {
     const rig = try Rig.createWith(std.testing.allocator, 60, false, waterline);
     defer rig.destroy();
     try rig.park(60);
     const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
-    // The state is constructed: the read that parked listed the wire, and
-    // only the attend's own listing is under test.
-    rig.runtime.held_wires.remove(wire);
     try rig.runtime.attendSession(rig.session);
     // The replay's feed reached the waterline and kept the rest in the tail.
-    try std.testing.expect(rig.session.inboundResumable());
-    try std.testing.expect(rig.runtime.held_wires.contains(wire));
+    // A pressured session moves nothing, so the wire is not listed, and the
+    // write its queued flush owes lists it.
+    try std.testing.expect(rig.session.outboundPressured() and rig.session.inboundResumable());
+    try std.testing.expect(!rig.runtime.held_wires.contains(wire));
+    try std.testing.expect(rig.session.control.flush_action_pending);
 }

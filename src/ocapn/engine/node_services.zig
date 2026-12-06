@@ -177,6 +177,23 @@ pub const NodeServices = struct {
         self.node.publishPromiseSettled(promise);
     }
 
+    /// Reserve the action seat the relief edge of a pressure latch takes
+    /// (`Peer.latchOutboundRelief`).
+    pub fn reserveRelief(self: NodeServices) error{OutOfMemory}!void {
+        try Internal.reserveRelief(self.node);
+    }
+
+    /// The latched Peer fell under its budget. Queues its `.flush` on the
+    /// reserved seat.
+    pub fn outboundRelieved(self: NodeServices) void {
+        Internal.queueRelief(self.node, self.peer_handle);
+    }
+
+    /// The latched Peer leaves the Node. Gives its seat back.
+    pub fn releaseRelief(self: NodeServices) void {
+        Internal.releaseRelief(self.node);
+    }
+
     pub fn prepareV1EmittedHandoffCount(self: NodeServices) HandoffCountError!bootstrap.gifts.PreparedHandoffCount {
         return Internal.prepareV1HandoffCount(self.node);
     }

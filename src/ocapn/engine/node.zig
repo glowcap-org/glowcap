@@ -641,4 +641,7 @@ pub const Internal = struct {
     pub const prepareProxyPromiseShortening = proxy_topology.prepareShortening;
     pub const commitProxyPromiseShortening = proxy_topology.commitShortening;
     pub const designatorScheme = Node.designatorScheme;
+    pub const reserveRelief = node_actions.reserveRelief;
+    pub const queueRelief = node_actions.queueRelief;
+    pub const releaseRelief = node_actions.releaseRelief;
 };

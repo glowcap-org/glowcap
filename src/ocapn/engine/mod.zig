@@ -249,6 +249,10 @@ pub const Peer = struct {
     verify_partner_handshake: bool = false,
     /// A Vat turn's far sends are being held retractable (ADR-0058).
     provisional: bool = false,
+    /// The Host refused this session input for outbound pressure, and the
+    /// Node holds an action seat for the flush that reports relief
+    /// (`latchOutboundRelief`).
+    relief_latched: bool = false,
     /// What this session knows about durable identity at the other end: the
     /// target a dial named and the byte channel's far end a realizer verified.
     /// Both are installed before any partner byte is fed. Both empty is every
@@ -329,6 +333,7 @@ pub const Peer = struct {
     pub const ensureOutboundCapacity = peer_outbound.ensureOutboundCapacity;
     pub const queuedOutboundBytes = peer_outbound.queuedOutboundBytes;
     pub const outboundSaturated = peer_outbound.outboundSaturated;
+    pub const latchOutboundRelief = peer_outbound.latchOutboundRelief;
     pub const encodedOutboundBytes = peer_outbound.encodedOutboundBytes;
     pub const hasOutbound = peer_outbound.hasOutbound;
 

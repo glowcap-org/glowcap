@@ -282,7 +282,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
     defer Internal.listHeldInput(self, wire);
     if (resident.vtable.borrowed_read) |borrowed| {
         while (true) {
-            if (holdRead(self, wire)) return total;
+            if (try holdRead(self, wire)) return total;
             switch (borrowed.lend(resident.ctx, rl.conn)) {
                 .would_block => return wouldBlock(wire, total),
                 .end_of_stream => return endOfRead(wire, total),
@@ -299,7 +299,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
         }
     }
     while (true) {
-        if (holdRead(self, wire)) return total;
+        if (try holdRead(self, wire)) return total;
         const scratch = self.resident_read_scratch;
         const got = resident.tryRead(rl.conn, scratch);
         if (got == net.multiplexed_resident.would_block) return wouldBlock(wire, total);
@@ -330,14 +330,13 @@ fn stopAtOpen(wire: *Wire, was_open: bool) bool {
 /// set for the sweep to finish it. An unattended wire parks what it reads, so
 /// it never waits. An attended wire waits while older input is parked ahead
 /// of the read, which keeps the reads in order, and while its session is at
-/// the outbound waterline after the window was offered the queue
-/// (`pressuredAfterOffer`), where the core would refuse the read with a
-/// retryable `OutboundBackpressure`. The offer can close the wire, so callers
-/// read `wire.closed` after it.
-fn holdRead(self: *HostRuntime, wire: *Wire) bool {
+/// the outbound waterline (`heldForPressure`), where the core would refuse
+/// the read with a retryable `OutboundBackpressure`. The hold can close the
+/// wire, so callers read `wire.closed` after it.
+fn holdRead(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
     if (!wire.attended) return false;
     const parked_ahead = wire.link.parked.items.len != 0;
-    const pressured = !parked_ahead and Internal.pressuredAfterOffer(self, wire);
+    const pressured = !parked_ahead and try Internal.heldForPressure(self, wire);
     if (wire.closed) return true;
     if (!parked_ahead and !pressured) return false;
     wire.link.read_deferred = true;

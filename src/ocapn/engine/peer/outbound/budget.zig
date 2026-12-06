@@ -126,10 +126,34 @@ pub fn cancelInline(self: *Peer, reservation: InlinePassableStagingReservation) 
 /// Lower the pending charge by `charge`. Every decrement of
 /// `pending_send_bytes` runs here: a carrier leaving the queue for the wire, a
 /// reservation canceled, a row retracted or withdrawn, and a charge moved to
-/// the answer store.
+/// the answer store. A latched Peer that falls under its budget here reports
+/// relief (`latchRelief`).
 pub fn releaseCharge(self: *Peer, charge: usize) void {
     std.debug.assert(self.pending_send_bytes >= charge);
     self.pending_send_bytes -= charge;
+    if (self.relief_latched) relieveUnderBudget(self);
+}
+
+/// Latch the relief edge when the Host refuses input for outbound pressure.
+/// The Node reserves the action seat the edge will take, so the refusal
+/// fails with `OutOfMemory` before it commits anything. A latch already set
+/// reserves nothing. A Peer with no Node has no one to tell and latches
+/// nothing. The latch clears when a lowered charge takes the Peer under its
+/// budget, which queues the Node's `.flush` for this session, and when the
+/// Node forgets the Peer, which gives the seat back.
+pub fn latchRelief(self: *Peer) error{OutOfMemory}!void {
+    if (self.relief_latched) return;
+    const services = self.node_services orelse return;
+    try services.reserveRelief();
+    self.relief_latched = true;
+}
+
+fn relieveUnderBudget(self: *Peer) void {
+    if (queuedBytes(self) >= self.outbound_budget) return;
+    self.relief_latched = false;
+    // `detachNodeServices` clears the latch before it drops the services.
+    const services = self.node_services orelse unreachable;
+    services.outboundRelieved();
 }
 
 /// Transfer an already-charged Node staging carrier into pending storage.

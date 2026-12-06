@@ -119,6 +119,9 @@ pub const State = struct {
     /// promise awaiting an answer or a vow, so the settlement publishes
     /// without allocating.
     promise_settlements: usize = 0,
+    /// Queue seats promised to the `.flush` each pressure-latched Peer queues
+    /// when it falls under its budget (`Peer.latchOutboundRelief`).
+    relief_reservations: usize = 0,
     last: ?Action = null,
     next_ticket: redeem_dials.PendingId = 0,
 };
@@ -148,6 +151,7 @@ pub fn reserve(self: *Node, immediate: usize) !void {
         self.inline_passable_batches.action_reservations +
         self.actions.parked_reservations +
         self.actions.promise_settlements +
+        self.actions.relief_reservations +
         immediate;
     try self.actions.queue.reserve(self.allocator, total);
 }
@@ -250,6 +254,24 @@ pub fn releaseProxyReservation(self: *Node) void {
 pub fn queueProxyFlush(self: *Node, peer_handle: PeerHandle) void {
     releaseProxyReservation(self);
     pushReserved(self, .{ .flush = peer_handle });
+}
+
+/// Promise the seat a pressure latch's relief `.flush` takes.
+pub fn reserveRelief(self: *Node) error{OutOfMemory}!void {
+    try reserve(self, 1);
+    self.actions.relief_reservations += 1;
+}
+
+/// Queue the relieved Peer's `.flush` on the seat its latch promised.
+pub fn queueRelief(self: *Node, peer_handle: PeerHandle) void {
+    releaseRelief(self);
+    pushReserved(self, .{ .flush = peer_handle });
+}
+
+/// Give back the seat of a latch that will never report relief.
+pub fn releaseRelief(self: *Node) void {
+    std.debug.assert(self.actions.relief_reservations > 0);
+    self.actions.relief_reservations -= 1;
 }
 
 pub fn assertNoProxyReservations(self: *const Node) void {

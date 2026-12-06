@@ -294,6 +294,7 @@ pub fn ensureOutboundCapacity(self: *Peer, count: usize) !void {
 }
 
 pub const queuedOutboundBytes = budget.queuedBytes;
+pub const latchOutboundRelief = budget.latchRelief;
 
 /// Whether retained outbound work has reached this peer's waterline. This is
 /// the signal an adapter parks new inbound on: every applied frame can only

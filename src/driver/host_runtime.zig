@@ -68,6 +68,7 @@ pub const HostRuntime = struct {
     /// Test seams for the pump's internal questions.
     pub const testing = if (builtin.is_test) struct {
         pub const parkBoundMs = Internal.parkBoundMs;
+        pub const sweepWorkRemains = runtime_held_input.sweepWorkRemains;
         pub const listable = runtime_held_input.listable;
         pub const closeTailFailed = runtime_carrier.closeTailFailed;
         pub const attempt = runtime_actions.attempt;
@@ -251,8 +252,9 @@ pub const HostRuntime = struct {
     /// Every such wire is listed, so the sweep (`resumeFeedTails`) and the
     /// park bound (`held_input.parkBoundMs`) read only these. A wire enters
     /// at the event that makes it movable (`held_input.listHeldInput`). It
-    /// leaves when the sweep finds it no longer movable, and when `dropWire`
-    /// takes it out of `wires`.
+    /// leaves when the sweep finds it no longer movable. It leaves when it
+    /// closes (`closeWire`). It leaves when `dropWire` takes it out of
+    /// `wires`.
     held_wires: HeldWires = .{},
     /// Listener construction that waits on provider progress. Completed
     /// listeners never remain here: finish transfers ownership to the
@@ -533,7 +535,7 @@ pub const HostRuntime = struct {
     pub const attendSession = runtime_held_input.attendSession;
     const resumeFeedTails = runtime_held_input.resumeFeedTails;
     const parkBoundMs = runtime_held_input.parkBoundMs;
-    const pressuredAfterOffer = runtime_held_input.pressuredAfterOffer;
+    const heldForPressure = runtime_held_input.heldForPressure;
     const sweepWorkRemains = runtime_held_input.sweepWorkRemains;
     const listHeldInput = runtime_held_input.listHeldInput;
     const listOpened = runtime_held_input.listOpened;
@@ -574,7 +576,7 @@ pub const Internal = struct {
     pub const applySettleMailboxWith = HostRuntime.applySettleMailboxWith;
     pub const resumeFeedTails = HostRuntime.resumeFeedTails;
     pub const parkBoundMs = HostRuntime.parkBoundMs;
-    pub const pressuredAfterOffer = HostRuntime.pressuredAfterOffer;
+    pub const heldForPressure = HostRuntime.heldForPressure;
     pub const sweepWorkRemains = HostRuntime.sweepWorkRemains;
     pub const listHeldInput = HostRuntime.listHeldInput;
     pub const listOpened = HostRuntime.listOpened;
