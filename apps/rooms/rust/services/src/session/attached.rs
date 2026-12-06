@@ -33,7 +33,7 @@ use rooms_glowcap::client::{
 	sources::Sources,
 	workspace::{Command, Workspace},
 };
-use std::{cell::RefCell, path::Path};
+use std::cell::RefCell;
 
 pub use direct::{First, Introduction, Opened, Reach};
 pub use error::{Error, GiveBack};
@@ -41,7 +41,11 @@ pub use events::{Attachment, Author, Batch, Change, Conversation, Event, Kind, L
 use fault::ViewFault;
 #[cfg(feature = "test-support")]
 pub use fault::{forfeit_reached, meet_before_keeping_direct};
-pub use files::Outgoing;
+/// The write a fetch makes, for a stand-in session that saves its own bytes
+/// the way a fetch does.
+#[cfg(feature = "test-support")]
+pub use files::write as write_file;
+pub use files::{Outgoing, under_way as write_under_way};
 pub use grant::{
 	Grant, GrantId, Grants, Issued, Lifecycle, State, change, describe, inventory, issue_at, issue_under, place,
 };
@@ -395,35 +399,6 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	) -> Result<EffectStatus, Error> {
 		let command = self.prepared(operation, base, name, arguments).await?;
 		self.observed(&command).await
-	}
-	/// Read `attachment` into `destination`, which must not exist and whose
-	/// parent must. The bytes land in a hidden sibling first, so a failed
-	/// fetch leaves nothing at `destination`. Returns the bytes written. An
-	/// access without `readFile` is refused here, before the session is asked.
-	pub async fn fetch(&self, attachment: &Attachment, destination: &Path) -> Result<u64, Error> {
-		if !self.opens_files {
-			return Err(Error::CannotOpenFiles);
-		}
-		let described = files::description(attachment)?;
-		let _charge = self.budget.reserve(attachment.size).ok_or(Error::Budget)?;
-		let blob = self
-			.workspace
-			.activity_file(&attachment.token, attachment.index)
-			.await
-			.map_err(Error::Peer)?;
-		let file = rooms_glowcap::client::files::File::new(
-			self.client.clone(),
-			rooms_application::room::attachment::Attachment {
-				description: described,
-				blob,
-			},
-		);
-		files::write(destination, attachment.size, |offset, length| {
-			let file = &file;
-			async move { file.read(offset, length).await.map_err(Error::Peer) }
-		})
-		.await?;
-		Ok(attachment.size as u64)
 	}
 	/// Deliver a posting command, then keep the line it committed.
 	async fn post(

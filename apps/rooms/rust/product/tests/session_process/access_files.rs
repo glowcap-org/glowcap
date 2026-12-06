@@ -60,14 +60,18 @@ fn only_an_access_issued_to_read_files_opens_what_a_member_attached() {
 		let view = attach(&bot_host, bot["link"].as_str().unwrap()).await;
 		let event = until(&view, &mut String::new(), attached).await;
 		let opened = received.join("opened.txt");
-		view.fetch(&event.attachments[0], &opened).await.unwrap();
+		view.fetch(&event.attachments[0], &opened, std::future::pending())
+			.await
+			.unwrap();
 		assert_eq!(std::fs::read(&opened).unwrap(), std::fs::read(&original).unwrap());
 		let link = plain["link"].as_str().unwrap();
 		let plain_host = host().await;
 		let view = attach(&plain_host, link).await;
 		let event = until(&view, &mut String::new(), attached).await;
 		let refused = received.join("refused.txt");
-		let fetched = view.fetch(&event.attachments[0], &refused).await;
+		let fetched = view
+			.fetch(&event.attachments[0], &refused, std::future::pending())
+			.await;
 		assert!(matches!(fetched, Err(Error::CannotOpenFiles)), "{fetched:?}");
 		assert!(!refused.exists(), "a refused fetch left a file");
 		// The session gives the collaborator access no reader for the file.

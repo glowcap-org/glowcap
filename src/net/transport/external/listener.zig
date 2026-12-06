@@ -224,10 +224,13 @@ pub fn Machine(comptime Backend: type, comptime report_token: u32) type {
             beginClose(backend);
         }
 
-        /// Release a listener the caller no longer waits on.
+        /// Release a listener the caller no longer waits on, as after a
+        /// refused close. Its armed accept goes with it and completes
+        /// nowhere (`closeCompletesArmed`), so the seat it held is given back.
         pub fn release(backend: *Backend) void {
             const row = &(backend.listener orelse return);
-            std.debug.assert(row.accept_ud == null);
+            if (row.accept_ud != null) backend.ready.release(1);
+            row.accept_ud = null;
             failSetup(backend, error.Canceled);
             if (!row.closing) beginClose(backend);
         }

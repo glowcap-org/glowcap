@@ -263,6 +263,7 @@ test "multiplexed readiness failure preserves its exact chain" {
     // source. Its own event stays queued across the repeated terminal step.
     var listener: u64 = 0;
     try expectOk(cdrv.glowcap_driver_listen(owned_loop.raw, "failed-drain", 12, "", 0, null, &listener));
+    // Elapsed time is the condition: the listener's 1 ms setup budget must pass.
     try std.Io.sleep(std.testing.io, .fromMilliseconds(5), .awake);
 
     try std.testing.expectEqual(c.GLOWCAP_ERR_IO, cdrv.glowcap_driver_step(owned_loop.raw, 0));

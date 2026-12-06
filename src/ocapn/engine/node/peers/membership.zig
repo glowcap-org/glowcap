@@ -2,14 +2,17 @@
 
 const std = @import("std");
 
+const model = @import("model");
 const wire_hash = @import("../wire_hash.zig");
 const engine = @import("../../mod.zig");
 const export_ranges = @import("../../export_ranges.zig");
 const node_mod = @import("../../node.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
-const gift_tickets = @import("../handoffs/gifts/tickets.zig");
 const routes = @import("routes.zig");
 const exporter_cache = @import("../redeem/dials/exporter_cache.zig");
+const withdrawals = @import("../redeem/withdrawals.zig");
+const passable = @import("../passable.zig");
+const topology = @import("../proxies/topology.zig");
 
 const Node = node_mod.Node;
 const Internal = node_mod.Internal;
@@ -35,7 +38,54 @@ pub const Slot = struct {
     /// Head of this session's exporter-cache rows, chained through
     /// `exporter_cache.Row.next`. Borrows the cache's key bytes.
     cached_identity: ?[]const u8 = null,
+    chains: Chains = .{},
 };
+
+/// The per-session membership footprint ceiling, paid once per live session
+/// beside `engine.Peer`. Its bytes buy the peer pointer, the withdraw count,
+/// the ownership and provisional flags, the exporter-cache head, and the
+/// `Chains` heads that let a close drain only this session's rows. A larger
+/// slot raises the footprint of every live session, so raise the budget
+/// deliberately and justify the bytes.
+pub const slot_struct_budget_bytes = 128;
+comptime {
+    if (@sizeOf(Slot) > slot_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
+        "membership.Slot is {d} bytes, over the {d}-byte per-session membership budget. " ++
+            "A larger slot raises the footprint of every live session. Raise the budget deliberately and justify the bytes.",
+        .{ @sizeOf(Slot), slot_struct_budget_bytes },
+    ));
+}
+
+/// Heads of this session's rows in the Node tables that name it, each a
+/// `row_chain` through those rows. A close drains each chain.
+pub const Chains = struct {
+    /// Redeemed routes whose exporter is this session.
+    redeemed_routes: ?model.CapabilityRouteId = null,
+    /// Foreign-import routes whose home is this session.
+    foreign_routes: ?model.CapabilityRouteId = null,
+    /// Inline Passable batches whose recipient is this session.
+    recipient_batches: ?passable.BatchId = null,
+    /// Pending withdrawals this session's exporter will answer.
+    withdrawals: ?withdrawals.Key = null,
+    /// Promise proxies whose home is this session.
+    proxy_homes: ?topology.HomeKey = null,
+};
+
+/// The session `removePeer` is removing, whose slot has left `peers` while
+/// rows that name it remain to drain.
+pub const Removing = struct {
+    peer: PeerHandle,
+    chains: *Chains,
+};
+
+/// The chain heads of a session a chained Node row names. A chained row's
+/// session is a member, or is the one `removePeer` is removing.
+pub fn chainsOf(self: *Node, peer_handle: PeerHandle) *Chains {
+    if (self.peers.getPtr(peer_handle)) |slot| return &slot.chains;
+    const removing = self.removing orelse unreachable;
+    if (removing.peer != peer_handle) unreachable;
+    return removing.chains;
+}
 
 /// Register one Node-owned, heap-pinned negotiating peer.
 ///
@@ -93,7 +143,9 @@ pub fn registerPeerOver(self: *Node, adopted: *engine.Peer) !PeerHandle {
 /// The handle's generation is spent with the row, so a stale routed reference
 /// can only fail closed and can never acquire a later session's meaning.
 pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
-    const live = self.peers.get(peer_handle) orelse return;
+    // Nothing this call reaches removes a peer.
+    std.debug.assert(self.removing == null);
+    const live = (self.peers.getPtr(peer_handle) orelse return).peer;
     // A recipient batch carries a reservation charged on this exact Peer.
     // Retire it while the Peer is still alive; exporter-side failures are
     // projected only after liveness disappears, so a retry cannot route back
@@ -101,8 +153,11 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     Internal.retireInlinePassableRecipientBatchesForPeer(self, peer_handle);
     // Receiver-side dependencies must leave while the services back-pointer
     // is valid. This also makes an adopted peer safe to deinit later.
-    live.peer.detachNodeServices();
-    const removed = self.peers.fetchRemove(peer_handle) orelse return;
+    live.detachNodeServices();
+    var removed = self.peers.fetchRemove(peer_handle) orelse return;
+    const removing: Removing = .{ .peer = peer_handle, .chains = &removed.chains };
+    self.removing = &removing;
+    defer self.removing = null;
     // Mark only receivers that name this exact Gifter-Exporter session after
     // liveness disappears, so their retry observes closure.
     Internal.markGifterHandoffsChanged(self, peer_handle);
@@ -122,11 +177,8 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     // identify the exact projections and escrows that need retirement.
     Internal.failInlinePassableBatchesForHome(self, peer_handle);
 
-    // A claimed gift whose recipient died has no settlement destination.
-    gift_tickets.retireRecipient(self, peer_handle);
-
-    routes.removeForPeer(&self.redeemed, peer_handle);
-    routes.removeForPeer(&self.foreign_imports, peer_handle);
+    routes.removeForPeer(self, .redeemed, peer_handle);
+    routes.removeForPeer(self, .foreign_imports, peer_handle);
     // Proxies are last: their retirement may inspect route liveness, and no
     // later home fire may relay onto a peer or route generation now gone.
     Internal.sweepPromiseProxiesForPeer(self, peer_handle);
@@ -135,6 +187,6 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
 /// The live peer for `peer_handle`, or null after membership retirement. Presence
 /// in the membership map is the sole liveness marker used by routing.
 pub fn peer(self: *Node, peer_handle: PeerHandle) ?*engine.Peer {
-    const slot = self.peers.get(peer_handle) orelse return null;
+    const slot = self.peers.getPtr(peer_handle) orelse return null;
     return slot.peer;
 }

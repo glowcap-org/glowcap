@@ -10,15 +10,15 @@
 mod command;
 mod dial;
 mod direct_events;
+mod fetch;
 mod hosting;
 mod map;
 mod names;
 mod publications;
 
 use super::{
-	ActionSettled, Attachment, Base, Batch, Called, ConversationId, Cursor, Echo, FETCH_DEADLINE, Handback, Handle,
-	Holder, Hosted, LineLink, OpenSettled, Outcome, Outgoing, RoomWatch, Rooms, RoomsError, RoomsErrorKind, Share,
-	Shared, Wait,
+	ActionSettled, Attachment, Base, Batch, Called, ConversationId, Cursor, Echo, Handback, Handle, Holder, Hosted,
+	LineLink, OpenSettled, Outcome, Outgoing, RoomWatch, Rooms, RoomsError, RoomsErrorKind, Share, Shared, Wait,
 };
 use crate::bot::{
 	error::Error,
@@ -36,10 +36,7 @@ use rooms_glowcap::client::workspace::{EffectStatus, Hosting};
 use rooms_platform::HostPlatform;
 use rooms_services::session::attached;
 use std::{cell::RefCell, path::Path, rc::Rc};
-use tokio::{
-	sync::{Mutex, Notify, mpsc},
-	time::timeout,
-};
+use tokio::sync::{Mutex, Notify, mpsc};
 
 /// The session command by which any access that speaks as the member says
 /// the member is a bot in a room where it names no kind.
@@ -464,16 +461,13 @@ impl Rooms for Attached {
 		Ok(Echo::Unknowable)
 	}
 
-	async fn fetch(&self, attachment: &Attachment, destination: &Path) -> Result<u64, RoomsError> {
-		let live = self.live().await?;
-		match timeout(FETCH_DEADLINE, live.view.fetch(attachment, destination)).await {
-			Ok(Ok(saved)) => Ok(saved),
-			Ok(Err(cause)) => Err(self.failed(&live, cause, Ask::Read).await),
-			Err(_) => Err(RoomsError::new(
-				RoomsErrorKind::Unreachable,
-				format!("the file did not arrive within {} seconds", FETCH_DEADLINE.as_secs()),
-			)),
-		}
+	async fn fetch(
+		&self,
+		attachment: &Attachment,
+		destination: &Path,
+		stop: impl Future<Output = ()>,
+	) -> Result<u64, RoomsError> {
+		self.fetched(attachment, destination, stop).await
 	}
 
 	async fn settle_open(

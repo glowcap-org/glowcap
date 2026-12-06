@@ -24,8 +24,7 @@ fn serveBufferedRegistration(
     try ws_relay.serveUpgrade(&admitted);
     try ws_relay.writeServerFrame(&admitted, .binary, "message-one");
 
-    while (!connection_claimed.load(.acquire))
-        try std.Io.sleep(io, .fromMilliseconds(1), .real);
+    try wait.untilFlag(io, wait.default_deadline_ms, connection_claimed);
     _ = try ws_relay.stageServerFrame(&admitted, .ping, "hb");
     _ = try ws_relay.stageServerFrame(&admitted, .binary, "message-two");
     try admitted.writer.interface.flush();
@@ -34,8 +33,7 @@ fn serveBufferedRegistration(
     if (pong.opcode != .pong) return error.ExpectedPong;
     if (!std.mem.eql(u8, "hb", pong.payload)) return error.ExpectedPongPayload;
 
-    while (!data_drained.load(.acquire))
-        try std.Io.sleep(io, .fromMilliseconds(1), .real);
+    try wait.untilFlag(io, wait.default_deadline_ms, data_drained);
     try ws_relay.writeServerFrame(&admitted, .close, &.{});
     const close = try ws_relay.readClientFrame(&admitted, &response_buf);
     if (close.opcode != .close) return error.ExpectedAcceptedClose;
@@ -178,11 +176,8 @@ test "relay C accept publishes payload buffered by the registered listener" {
 
     _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_READABLE);
     try std.testing.expectEqual(@as(isize, 0), table.try_read.?(table.ctx, conn, &payload, payload.len));
-    while (!close_answered.load(.acquire))
-        try std.Io.sleep(io, .fromMilliseconds(1), .real);
-
-    while (!replacement_ready.load(.acquire))
-        try std.Io.sleep(io, .fromMilliseconds(1), .real);
+    try wait.untilFlag(io, wait.default_deadline_ms, &close_answered);
+    try wait.untilFlag(io, wait.default_deadline_ms, &replacement_ready);
     try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, table.stop_listen.?(listener, &failure));
     _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_LISTEN);
     try std.testing.expectEqual(c.GLOWCAP_OK, table.stop_listen.?(listener, &failure));

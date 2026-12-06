@@ -203,6 +203,7 @@ comptime {
         _ = @import("engine/fetch_test.zig");
         _ = @import("engine/bootstrap_test.zig");
         _ = @import("engine/sturdyref_test.zig");
+        _ = @import("engine/sturdyref_generation_test.zig");
         _ = @import("engine/gift_registry_test.zig");
         _ = @import("engine/gift_registry_budget_test.zig");
         _ = @import("engine/cross_peer/authority_test.zig");
@@ -234,6 +235,10 @@ comptime {
         _ = @import("engine/node/enroll_test.zig");
         _ = @import("engine/node/relay_test.zig");
         _ = @import("engine/node/relay_pipeline_test.zig");
+        _ = @import("engine/node/chains/routes_test.zig");
+        _ = @import("engine/node/chains/withdrawals_test.zig");
+        _ = @import("engine/node/chains/gifts_test.zig");
+        _ = @import("engine/node/chains/proxies_test.zig");
     }
     if (wanted(.driver)) {
         _ = @import("driver/fuzz_test.zig");

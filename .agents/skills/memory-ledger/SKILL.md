@@ -173,9 +173,11 @@ declaration under `src/`.
   retained-answer byte limits. Bytes stay charged through wire publication.
   Pressure preserves the batch for retry. Emission or teardown frees it. One
   nullable pointer adds eight bytes to a 64-bit safe-mode Peer, four million
-  bytes at 500,000 sessions. The hold adds two words to every import row,
-  `ImportRow.held_back` and `ImportRow.resolution_holds`, which the footprint
-  pins carry.
+  bytes at 500,000 sessions.
+
+  The hold adds two words to every import row, `ImportRow.held_back` and
+  `ImportRow.stored`, which the footprint pins carry. `stored` also carries
+  the sturdyref cache bit, so the row stays four words.
 - **Local promise registry**: `local_promise.Registry`. One cold box per
   session with local promise projections, plus one export position per
   projection, freed with the last projection or at teardown. Collection checks
@@ -366,6 +368,16 @@ declaration under `src/`.
   slice) beside its peer handle. Evicting a closing session costs one probe
   per row it holds and no scan. The row frees with its eviction or Node
   teardown.
+- **Per-session row chains**: `row_chain.RowChain`, whose heads
+  `membership.chainsOf` finds. Four Node tables chain each session's rows
+  through the maps' own keys, so a close visits only its own rows. On a
+  64-bit target each row's `Links` adds 32 bytes to a route row (56 whole,
+  foreign and redeemed alike), 48 to a pending withdrawal (96), 32 to an
+  inline Passable batch (320), and 48 to a promise proxy (104). Each
+  membership slot holds the five heads in `Chains`, 96 of its 128 bytes,
+  held by `slot_struct_budget_bytes`. `Node.removing` adds one pointer.
+  Linking, unlinking, and draining allocate nothing, and the links free with
+  their row.
 - **Deposit-gift tree**: `handoff_gifter.prepareDepositGiftInBatch`, over
   `model.cloneMessage`. One owned deliver per handoff deposit, built from the
   borrowed gift id and reference, because lowering and shortening rewrite its

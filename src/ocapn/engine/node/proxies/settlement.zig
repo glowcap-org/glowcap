@@ -5,6 +5,7 @@ const std = @import("std");
 const model = @import("model");
 const actions = @import("../actions.zig");
 const node_mod = @import("../../node.zig");
+const membership = @import("../peers/membership.zig");
 const topology = @import("topology.zig");
 
 const Node = node_mod.Node;
@@ -215,34 +216,42 @@ pub fn consumeProjectedListenerFire(
 }
 
 /// Logical session close is the proxy authority boundary. A home closure
-/// spends every recipient's terminal escrow before removing the topology. A
-/// recipient closure retires only that recipient and its reserved action.
+/// spends every recipient's terminal escrow before removing the topology, for
+/// each proxy on its chain. A recipient closure retires only that
+/// recipient and its reserved action, which takes a walk over every proxy.
 /// `removePeer` repeats this operation safely if an embedder skips close.
 pub fn sweepForPeer(self: *Node, peer_handle: PeerHandle) void {
+    const head = &membership.chainsOf(self, peer_handle).proxy_homes;
+    while (head.*) |key| {
+        breakRecipients(self, self.promise_proxies.getPtr(key) orelse unreachable);
+        var proxy = (topology.Chain.pop(&self.promise_proxies, head) orelse unreachable).value;
+        topology.deinitProxy(self, key, &proxy);
+    }
+    topology.Chain.assertDrained(&self.promise_proxies, peer_handle, homedOn);
+
     var it = self.promise_proxies.iterator();
     while (it.next()) |entry| {
-        var remove = entry.key_ptr.home == peer_handle;
-        if (remove) {
-            breakRecipients(self, entry.value_ptr);
-        } else {
-            var i: usize = 0;
-            while (i < entry.value_ptr.recipients.items.len) {
-                if (entry.value_ptr.recipients.items[i].peer != peer_handle) {
-                    i += 1;
-                    continue;
-                }
-                var retired = entry.value_ptr.recipients.swapRemove(i);
-                topology.retireEscrow(self, &retired);
+        var i: usize = 0;
+        while (i < entry.value_ptr.recipients.items.len) {
+            if (entry.value_ptr.recipients.items[i].peer != peer_handle) {
+                i += 1;
+                continue;
             }
-            remove = entry.value_ptr.recipients.items.len == 0;
+            var retired = entry.value_ptr.recipients.swapRemove(i);
+            topology.retireEscrow(self, &retired);
         }
-        if (!remove) continue;
+        if (entry.value_ptr.recipients.items.len != 0) continue;
 
         const key = entry.key_ptr.*;
         var proxy = entry.value_ptr.*;
         self.promise_proxies.removeByPtr(entry.key_ptr);
+        topology.unlink(self, key, proxy.chain);
         topology.deinitProxy(self, key, &proxy);
     }
+}
+
+fn homedOn(key: topology.HomeKey, _: *const topology.Proxy, peer_handle: PeerHandle) bool {
+    return key.home == peer_handle;
 }
 
 /// Node destruction breaks committed proxies while borrowed peers and their

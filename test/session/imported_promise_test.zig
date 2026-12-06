@@ -172,3 +172,17 @@ test "head-first shortening bounds routing while releasing the whole retained ch
     s.recordSessionImportRelease(.{ .positions = release.positions[1..], .deltas = release.deltas[1..] });
     for ([_]u64{ 5, 6, 7, 8 }) |position| try std.testing.expect(!s.holdsImport(.from(position)));
 }
+
+test "an import retired without a wire release gives up its shortening authority" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+
+    // A settled listener's retain released with no `op:gc-exports` retires
+    // the row as a wire release does, so the promise row goes with it.
+    try s.retainImportForSession(.from(5));
+    _ = (try s.nominateShorteningResolver(.from(5))).?;
+    try std.testing.expect(s.shorteningIncarnationForImport(.from(5)) != null);
+    s.releaseSessionImportRetain(.from(5));
+    try std.testing.expect(!s.holdsImport(.from(5)));
+    try std.testing.expect(s.shorteningIncarnationForImport(.from(5)) == null);
+}

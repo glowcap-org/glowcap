@@ -68,8 +68,6 @@ const redeem_withdrawals = @import("node/redeem/withdrawals.zig");
 const crypto = foundation.crypto;
 pub const PeerHandle = @import("peer_handle.zig").PeerHandle;
 
-const Route = peer_routes.Route;
-
 const PeerSlot = peer_membership.Slot;
 
 /// How a session's own signing key is obtained (ADR-0028).
@@ -168,6 +166,9 @@ pub const Node = struct {
     /// closed. Let the same handle reach a later session and the stale route
     /// would forward a redeemed capability onto it instead.
     peers: foundation.handle_table.Owner(PeerHandle, PeerSlot) = .empty,
+    /// The session `removePeer` is removing and its chain heads, held in that
+    /// call's frame. Set only for the length of that call.
+    removing: ?*const peer_membership.Removing = null,
     /// V1 Goblins compares a receive count against state on its long-lived
     /// Gifter-Exporter coordinator, not the fresh Receiver-Exporter session
     /// named by the certificate. Automatic V1 redeems therefore issue from one
@@ -199,15 +200,15 @@ pub const Node = struct {
     /// Capability route id -> exporter route. Applications hold these through
     /// the explicit
     /// `Reference.routed` arm, never a synthetic wire import.
-    redeemed: std.AutoHashMapUnmanaged(model.CapabilityRouteId, Route) = .empty,
+    redeemed: peer_routes.Map = .empty,
     /// A fetched far import enrolled under a node-unique route id (ADR-0026), so two
     /// imports at the same wire position on different CapTP sessions never collide.
     /// The `Route` names the home session and the real `far(position)` to
     /// address there, the same shape a redeemed route uses. Sends route through
-    /// it, the gifter-side interceptor re-gifts through it, and it is swept in
-    /// `removePeer`. Ids are drawn from the shared `next_route_id` counter, so a
+    /// it, the gifter-side interceptor re-gifts through it, and `removePeer`
+    /// drains its home session's chain. Ids are drawn from the shared `next_route_id` counter, so a
     /// given id is in `redeemed` or here, never both.
-    foreign_imports: std.AutoHashMapUnmanaged(model.CapabilityRouteId, Route) = .empty,
+    foreign_imports: peer_routes.Map = .empty,
     /// Latches true the first time this node mints a capability route (ADR-0026),
     /// and stays true thereafter. It is the gate each registered peer reads before
     /// walking an outbound message to lower routes (`Peer.node_services`): a node that

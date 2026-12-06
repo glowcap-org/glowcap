@@ -429,7 +429,7 @@ pub const Peer = struct {
 /// A struct over this ceiling is a design event, not a build failure to route
 /// around. A new field raises the budget only with its bytes justified in the
 /// decision record that owns it (for example ADR-0026, ADR-0028, ADR-0037).
-pub const peer_session_struct_budget_bytes = 1216;
+pub const peer_session_struct_budget_bytes = 1224;
 comptime {
     if (@sizeOf(Peer) > peer_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
         "engine.Peer is {d} bytes, over the {d}-byte per-session struct budget. " ++

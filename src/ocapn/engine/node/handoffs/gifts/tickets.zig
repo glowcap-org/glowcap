@@ -15,6 +15,9 @@ pub const InlineTicket = struct {
     gift_index: u32,
 };
 
+/// One live gift-id draw. It lives no longer than its batch row: the batch
+/// finishes only after taking every ticket, and every other way out cancels
+/// the batch's ticket range.
 pub const Pending = struct {
     recipient_peer: PeerHandle,
     route_id: model.CapabilityRouteId,
@@ -51,7 +54,7 @@ pub fn publishInlineAssumeCapacity(
     route_id: model.CapabilityRouteId,
     inline_gift: InlineTicket,
 ) void {
-    self.gifts.tickets.by_ticket.putAssumeCapacity(ticket, .{
+    self.gifts.tickets.by_ticket.putAssumeCapacityNoClobber(ticket, .{
         .recipient_peer = recipient_peer,
         .route_id = route_id,
         .staged = inline_gift,
@@ -65,22 +68,13 @@ pub fn take(self: *Node, ticket: u64) ?Pending {
         null;
 }
 
-/// Cancel exactly one inline batch in one allocation-free tombstone pass.
-/// Removing the iterator's current row cannot move or allocate the backing.
-pub fn cancelBatch(self: *Node, batch: passable.BatchId) void {
-    var it = self.gifts.tickets.by_ticket.iterator();
-    while (it.next()) |entry| {
-        if (entry.value_ptr.staged.batch == batch)
-            self.gifts.tickets.by_ticket.removeByPtr(entry.key_ptr);
-    }
-}
-
-/// Retire every claimed gift whose recipient membership disappeared.
-pub fn retireRecipient(self: *Node, recipient_peer: PeerHandle) void {
-    var it = self.gifts.tickets.by_ticket.iterator();
-    while (it.next()) |entry| {
-        if (entry.value_ptr.recipient_peer != recipient_peer) continue;
-        self.gifts.tickets.by_ticket.removeByPtr(entry.key_ptr);
+/// Cancel exactly one inline batch's tickets, the `ticket_count` ids from
+/// `first_ticket` it published. A ticket already taken has left the table,
+/// and the Node never issues its id again.
+pub fn cancelBatch(self: *Node, batch: passable.BatchId, first_ticket: u64, ticket_count: usize) void {
+    for (0..ticket_count) |index| {
+        const removed = self.gifts.tickets.by_ticket.fetchRemove(first_ticket + index) orelse continue;
+        std.debug.assert(removed.value.staged.batch == batch);
     }
 }
 

@@ -197,8 +197,9 @@ pub fn applySend(self: *Session, message: model.Message, inventory: session.Inve
         // borrow-the-message shape cannot express.
         .resolve => unreachable,
         .gc_export => |gc_export| {
+            // Each row reaching zero ends its own state in `ImportTable.retire`.
             try session.applyGcExportDecrement(&self.imports, gc_export);
-            retireReleasedImports(self, gc_export.positions);
+            self.collectLocalPromiseProjections();
         },
         // Outbound `op:gc-answers` releases a question we asked, decrement
         // our outbound answers and retire the resolver export we bound to
@@ -381,25 +382,6 @@ pub fn applySessionImportRelease(self: *Session, gc_export: model.GcExport) void
     for (gc_export.positions, gc_export.deltas) |pos, delta| {
         std.debug.assert(pos != bootstrap_position);
         self.imports.releaseSessionHeld(.from(pos), delta);
-    }
-    retireReleasedImports(self, gc_export.positions);
-}
-
-/// After an outbound release, retire whatever named a position whose import
-/// row is gone. ADR-0039: a fully-released third-party import can never
-/// receive a relayed resolution, so its imported-promise row (host, listeners,
-/// stored resolution) goes with the import.
-fn retireReleasedImports(self: *Session, positions: []const u64) void {
-    for (positions) |pos| {
-        const import_id = model.ImportPosition.from(pos);
-        if (self.imports.contains(import_id)) continue;
-        // A sturdyref cache row is useful only while its import row keeps
-        // that wire position's meaning alive. Once the count reaches zero the
-        // partner may reuse the position, so every swissnum that named it
-        // must enliven afresh.
-        self.forgetSturdyrefEnlivenmentsAt(import_id);
-        if (self.shorteningIncarnationForImport(import_id)) |source|
-            self.releaseShorteningSourceAuthority(source);
     }
     self.collectLocalPromiseProjections();
 }

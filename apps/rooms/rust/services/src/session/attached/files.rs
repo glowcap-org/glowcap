@@ -1,14 +1,17 @@
 //! File bytes between local paths and a session. A fetch ends with the whole
 //! file at its destination or with nothing there. A source is a regular file
 //! read in bounded spans, never assembled in memory.
-use super::{Attachment, Error};
+use super::{Attachment, Error, View};
 use rooms_application::{
 	content::session::uploads::{Description, Intent, Kind as Upload},
 	fields::List,
 	files::{CHUNK_BYTES, FileDescription},
 	room::{line::MAX_MESSAGE_FILES, place::Place},
 };
-use rooms_glowcap::client::sources::{Reader, Source};
+use rooms_glowcap::client::{
+	Deadline, Tasks,
+	sources::{Reader, Source},
+};
 use std::{
 	future::Future,
 	os::unix::fs::FileExt,
@@ -128,29 +131,95 @@ pub(super) fn description(file: &Attachment) -> Result<FileDescription, Error> {
 	)
 	.map_err(|error| Error::Input(format!("{}: {error:?}", file.name)))
 }
+impl<D: Deadline + Tasks + Clone + 'static> View<D> {
+	/// Read `attachment` into `destination`, which must not exist and whose
+	/// parent must. The bytes land in a hidden sibling first, so a failed
+	/// fetch leaves nothing at `destination`. Returns the bytes written. An
+	/// access without `readFile` is refused here, before the session is asked.
+	/// Once `stop` ends, the fetch returns [`Error::Cancelled`] at its next
+	/// wait on the session, after the file step under way and its cleanup.
+	pub async fn fetch(
+		&self,
+		attachment: &Attachment,
+		destination: &Path,
+		stop: impl Future<Output = ()>,
+	) -> Result<u64, Error> {
+		if !self.opens_files {
+			return Err(Error::CannotOpenFiles);
+		}
+		let described = description(attachment)?;
+		let _charge = self.budget.reserve(attachment.size).ok_or(Error::Budget)?;
+		let mut stop = std::pin::pin!(stop);
+		let blob = tokio::select! {
+			biased;
+			() = &mut stop => return Err(Error::Cancelled),
+			blob = self.workspace.activity_file(&attachment.token, attachment.index) => blob.map_err(Error::Peer)?,
+		};
+		let file = rooms_glowcap::client::files::File::new(
+			self.client.clone(),
+			rooms_application::room::attachment::Attachment {
+				description: described,
+				blob,
+			},
+		);
+		write(
+			destination,
+			attachment.size,
+			|offset, length| {
+				let file = &file;
+				async move { file.read(offset, length).await.map_err(Error::Peer) }
+			},
+			stop,
+		)
+		.await?;
+		Ok(attachment.size as u64)
+	}
+}
+
 /// A hidden sibling of `destination`, so the final step stays on one
-/// filesystem and an interrupted fetch leaves a name nobody mistakes for it.
+/// filesystem and an interrupted fetch leaves a name nobody mistakes for it:
+/// `.<name>.<process id>.part`, which [`under_way`] recognizes.
 fn sibling(destination: &Path) -> Result<PathBuf, Error> {
 	let name = destination
 		.file_name()
 		.ok_or_else(|| Error::Input("the destination names no file".into()))?;
 	let mut part = std::ffi::OsString::from(".");
 	part.push(name);
-	part.push(format!(".{}.part", std::process::id()));
+	part.push(format!(".{}{PART}", std::process::id()));
 	Ok(destination.with_file_name(part))
+}
+
+/// The end of every sibling's name.
+const PART: &str = ".part";
+
+/// The name `name` wraps when it has the form of a sibling [`write`] gives a
+/// file under way, from this process or an earlier one. Any file can take
+/// that form, so a caller removes one only when the wrapped name is one it
+/// saves.
+pub fn under_way(name: &std::ffi::OsStr) -> Option<&str> {
+	let (file, process) = name.to_str()?.strip_prefix('.')?.strip_suffix(PART)?.rsplit_once('.')?;
+	let numbered = !process.is_empty() && process.bytes().all(|byte| byte.is_ascii_digit());
+	(numbered && !file.is_empty()).then_some(file)
 }
 /// Write what `read` yields, span by span, to `destination`. `read` takes an
 /// offset and returns the next span. An existing destination is refused before
 /// any byte is written and again at the final step. Failure removes the
 /// partial sibling.
-pub(super) async fn write<F>(
+///
+/// `stop` is observed only while a span is read, which is the one wait on
+/// the session: once it ends, the write returns [`Error::Cancelled`] after
+/// its cleanup. Every file step it started runs to completion, so dropping
+/// this future is the one way to leave a sibling behind.
+pub async fn write<F>(
 	destination: &Path,
 	size: usize,
 	mut read: impl FnMut(u64, usize) -> F,
+	stop: impl Future<Output = ()>,
 ) -> Result<(), Error>
 where
 	F: Future<Output = Result<Vec<u8>, Error>>,
 {
+	let mut stop = std::pin::pin!(stop);
 	if tokio::fs::symlink_metadata(destination).await.is_ok() {
 		return Err(Error::Exists(destination.into()));
 	}
@@ -163,7 +232,11 @@ where
 	let written = async {
 		let mut offset = 0;
 		while offset < size {
-			let bytes = read(offset as u64, CHUNK_BYTES.min(size - offset)).await?;
+			let bytes = tokio::select! {
+				biased;
+				() = &mut stop => Err(Error::Cancelled),
+				bytes = read(offset as u64, CHUNK_BYTES.min(size - offset)) => bytes,
+			}?;
 			file.write_all(&bytes).await?;
 			offset += bytes.len();
 		}
@@ -184,3 +257,6 @@ where
 	let _ = tokio::fs::remove_file(&part).await;
 	written
 }
+
+#[cfg(test)]
+mod tests;

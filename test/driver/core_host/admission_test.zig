@@ -136,7 +136,8 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // Two Host maps index public waiters by vow and adopted work by session.
     // The dial target directory adds one sparse map (24 bytes per Host).
     // Its backing exists only when dials overlap at a concrete target.
-    try std.testing.expectEqual(@as(usize, 2960), @sizeOf(Host));
+    // The Node's pointer to the session `removePeer` is removing adds one word.
+    try std.testing.expectEqual(@as(usize, 2968), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

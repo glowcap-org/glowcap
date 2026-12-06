@@ -48,7 +48,7 @@ const PreparedHome = struct {
             .listener_export = self.listener_export.int(),
         };
         node.proxy_by_listener.putAssumeCapacity(listener_key, self.key);
-        node.promise_proxies.putAssumeCapacity(self.key, self.proxy);
+        topology.insert(node, self.key, self.proxy);
         node.proxy_by_source.putAssumeCapacity(.{
             .home = self.key.home,
             .wire_pos = self.current_wire_pos,
@@ -181,7 +181,7 @@ pub fn withdraw(self: *Node, receipt: Receipt) void {
     }
     if (!proxy.provisional or proxy.recipients.items.len != 0) return;
 
-    var withdrawn = (self.promise_proxies.fetchRemove(receipt.home_key) orelse unreachable).value;
+    var withdrawn = topology.take(self, receipt.home_key) orelse unreachable;
     topology.unindexProxy(self, receipt.home_key.home, &withdrawn);
     if (self.peer(receipt.home_key.home)) |home| {
         const listener = model.ExportPosition.from(withdrawn.listener_export);
