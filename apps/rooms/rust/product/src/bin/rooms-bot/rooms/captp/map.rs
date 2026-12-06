@@ -50,8 +50,8 @@ const CANNOT_OPEN_FILES: &str =
 /// again.
 pub fn failure(cause: attached::Error, ask: Ask) -> RoomsError {
 	use attached::Error::{
-		Budget, CannotOpenFiles, Conflict, Exists, Forfeited, Input, Io, Malformed, Paused, Peer, Refused, Revoked,
-		Stale, Uncertain, Unkeepable, Unkept, Unopened, Unreachable,
+		Budget, Cancelled, CannotOpenFiles, Conflict, Exists, Forfeited, Input, Io, Malformed, Paused, Peer, Refused,
+		Revoked, Stale, Uncertain, Unkeepable, Unkept, Unopened, Unreachable,
 	};
 	// Keeping a committed result can fail because the access changed. Apply
 	// its access state and retry advice without treating the post as unsent.
@@ -94,6 +94,9 @@ pub fn failure(cause: attached::Error, ask: Ask) -> RoomsError {
 		(Uncertain { .. } | Unreachable(_) | Peer(_) | Conflict | Stale | Malformed(_) | Io(_), _) => {
 			RoomsErrorKind::Unreachable
 		}
+		// Only a fetch is cancelled, by its caller's own stop, and the caller
+		// that stopped it reads no kind. Asking again fetches the file.
+		(Cancelled, _) => RoomsErrorKind::Unreachable,
 	};
 	// The view's own words fit any holder, and a bot's turn names its remedy.
 	let message = match &cause {

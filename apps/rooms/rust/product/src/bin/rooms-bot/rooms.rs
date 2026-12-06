@@ -496,7 +496,15 @@ pub trait Rooms {
 	/// Save `attachment` as the new file `destination`, whose parent exists.
 	/// An existing destination is refused as [`RoomsErrorKind::Exists`], and a
 	/// failed save leaves nothing at the destination. Returns the bytes saved.
-	fn fetch(&self, attachment: &Attachment, destination: &Path) -> impl Future<Output = Result<u64, RoomsError>>;
+	/// Once `stop` ends, the save fails at its next wait on the session, after
+	/// the file step under way and its cleanup. Never drop this future while a
+	/// save may be under way: that is the one way to leave part of a file.
+	fn fetch(
+		&self,
+		attachment: &Attachment,
+		destination: &Path,
+		stop: impl Future<Output = ()>,
+	) -> impl Future<Output = Result<u64, RoomsError>>;
 	/// Send the direct-message open `introduction` again under its
 	/// `operation` and `base`, and keep or give back the route it holds.
 	fn settle_open(

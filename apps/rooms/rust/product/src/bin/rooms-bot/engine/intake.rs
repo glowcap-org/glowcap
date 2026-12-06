@@ -7,7 +7,7 @@ use super::{
 	Env, Loop, Read,
 	acts::Heard,
 	lanes::{Lanes, Queued},
-	steer::{Gone, Run, Steers, Told},
+	steer::{Run, Steers, Told},
 };
 use crate::bot::{
 	classify::{self, Class, ContextLine, Seq, Trigger},
@@ -188,7 +188,7 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 	for wanted in wanted {
 		let gone = env.steers.gone(&wanted.conversation, wanted.run);
 		state.fetching.push(Box::pin(async move {
-			let files = until_gone(gone, save(env, &wanted)).await;
+			let files = save(env, &wanted, gone.wait()).await;
 			Fetch {
 				conversation: wanted.conversation,
 				run: wanted.run,
@@ -255,30 +255,19 @@ fn join(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers, 
 	Ok(())
 }
 
-/// What `saving` saves for a run, or nothing once the run has left
-/// [`Steers`]: the next run clears the inbox and numbers it afresh, so the
-/// fetch must place nothing more there, and the line's waiting turn fetches
-/// its files itself.
-async fn until_gone(gone: Gone, saving: impl Future<Output = Vec<Fetched>>) -> Vec<Fetched> {
-	tokio::select! {
-		// A fetch advances only when polled, so polled after its run ended it
-		// loses here before it resumes its write.
-		biased;
-		() = gone.wait() => Vec::new(),
-		files = saving => files,
-	}
-}
-
 /// Save the files of the line `wanted` names in the working directory of the
 /// turn it would steer, and say what became of each. They go beside what the
-/// turn's inbox holds, and a failure to save one is told with the line.
-async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted) -> Vec<Fetched> {
+/// turn's inbox holds, and a failure to save one is told with the line. Once
+/// the run has left [`Steers`] (`gone`), the file under way fails at its next
+/// read and the rest are skipped: the next run clears the inbox once these
+/// writes settle, and the line's waiting turn fetches its files itself.
+async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted, gone: impl Future<Output = ()>) -> Vec<Fetched> {
 	let stem = store::data_stem(&wanted.conversation, env.ledger.borrow().scope(wanted.turn));
 	let ends = inbox::fetch_ends(Instant::now() + STEER_FETCH);
 	let fetched = match env.store.workdir(&stem) {
 		Ok(workdir) => {
 			let triggers = std::slice::from_ref(&wanted.trigger);
-			inbox::fetch_more((env.rooms, env.store), &workdir, wanted.turn, triggers, ends).await
+			inbox::fetch_more((env.rooms, env.store), &workdir, wanted.turn, triggers, ends, gone).await
 		}
 		Err(error) => {
 			let reason = format!("the working directory could not be made: {error}");

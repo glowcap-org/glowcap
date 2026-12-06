@@ -42,6 +42,10 @@ use fault::ViewFault;
 #[cfg(feature = "test-support")]
 pub use fault::{forfeit_reached, meet_before_keeping_direct};
 pub use files::Outgoing;
+/// The write a fetch makes, for a stand-in session that saves its own bytes
+/// the way a fetch does.
+#[cfg(feature = "test-support")]
+pub use files::write as write_file;
 pub use grant::{
 	Grant, GrantId, Grants, Issued, Lifecycle, State, change, describe, inventory, issue_at, issue_under, place,
 };
@@ -400,17 +404,25 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	/// parent must. The bytes land in a hidden sibling first, so a failed
 	/// fetch leaves nothing at `destination`. Returns the bytes written. An
 	/// access without `readFile` is refused here, before the session is asked.
-	pub async fn fetch(&self, attachment: &Attachment, destination: &Path) -> Result<u64, Error> {
+	/// Once `stop` ends, the fetch returns [`Error::Cancelled`] at its next
+	/// wait on the session, after the file step under way and its cleanup.
+	pub async fn fetch(
+		&self,
+		attachment: &Attachment,
+		destination: &Path,
+		stop: impl Future<Output = ()>,
+	) -> Result<u64, Error> {
 		if !self.opens_files {
 			return Err(Error::CannotOpenFiles);
 		}
 		let described = files::description(attachment)?;
 		let _charge = self.budget.reserve(attachment.size).ok_or(Error::Budget)?;
-		let blob = self
-			.workspace
-			.activity_file(&attachment.token, attachment.index)
-			.await
-			.map_err(Error::Peer)?;
+		let mut stop = std::pin::pin!(stop);
+		let blob = tokio::select! {
+			biased;
+			() = &mut stop => return Err(Error::Cancelled),
+			blob = self.workspace.activity_file(&attachment.token, attachment.index) => blob.map_err(Error::Peer)?,
+		};
 		let file = rooms_glowcap::client::files::File::new(
 			self.client.clone(),
 			rooms_application::room::attachment::Attachment {
@@ -418,10 +430,15 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 				blob,
 			},
 		);
-		files::write(destination, attachment.size, |offset, length| {
-			let file = &file;
-			async move { file.read(offset, length).await.map_err(Error::Peer) }
-		})
+		files::write(
+			destination,
+			attachment.size,
+			|offset, length| {
+				let file = &file;
+				async move { file.read(offset, length).await.map_err(Error::Peer) }
+			},
+			stop,
+		)
 		.await?;
 		Ok(attachment.size as u64)
 	}

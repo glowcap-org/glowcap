@@ -110,6 +110,7 @@ Releases before 0.1.7 are in the
 ### Fixed
 
 - A Rooms bot keeps taking requests in other conversations while a file sent to its working turn downloads. Before, every other request waited up to 20 seconds for the download. A message sent after that file now waits for the next turn instead of joining the work under way.
+- A file still downloading when a Rooms bot's turn ended is no longer left in the next turn's files.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - A link preview whose request the Rooms server never answers now fails and offers **Retry** instead of loading for good.

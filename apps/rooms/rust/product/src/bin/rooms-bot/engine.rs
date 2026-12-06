@@ -631,6 +631,10 @@ impl<'a, R: Rooms> Loop<'a, R> {
 		if drained.is_err() {
 			self.env.store.log("running turns did not stop in time and were ended");
 		}
+		// The turns cut here and the steering fetches in `fetching` drop with
+		// the process, which is ending: a write cut between its steps leaves a
+		// hidden sibling in its turn's inbox, which the next start's
+		// `inbox::sweep` or that turn's next clear removes.
 		self.publish();
 	}
 }

@@ -35,10 +35,14 @@ use rooms_application::{content::session::workspace::Conversation, room::profile
 use rooms_glowcap::client::workspace::{EffectStatus, Hosting};
 use rooms_platform::HostPlatform;
 use rooms_services::session::attached;
-use std::{cell::RefCell, path::Path, rc::Rc};
+use std::{
+	cell::{Cell, RefCell},
+	path::Path,
+	rc::Rc,
+};
 use tokio::{
 	sync::{Mutex, Notify, mpsc},
-	time::timeout,
+	time::sleep,
 };
 
 /// The session command by which any access that speaks as the member says
@@ -464,15 +468,35 @@ impl Rooms for Attached {
 		Ok(Echo::Unknowable)
 	}
 
-	async fn fetch(&self, attachment: &Attachment, destination: &Path) -> Result<u64, RoomsError> {
-		let live = self.live().await?;
-		match timeout(FETCH_DEADLINE, live.view.fetch(attachment, destination)).await {
-			Ok(Ok(saved)) => Ok(saved),
-			Ok(Err(cause)) => Err(self.failed(&live, cause, Ask::Read).await),
-			Err(_) => Err(RoomsError::new(
+	async fn fetch(
+		&self,
+		attachment: &Attachment,
+		destination: &Path,
+		stop: impl Future<Output = ()>,
+	) -> Result<u64, RoomsError> {
+		let mut stop = std::pin::pin!(stop);
+		let live = tokio::select! {
+			biased;
+			() = &mut stop => return Err(map::failure(attached::Error::Cancelled, Ask::Read)),
+			live = self.live() => live?,
+		};
+		// The file's own time limit ends the fetch the way the caller's stop
+		// does, at its next read, and is told as the limit it is.
+		let late = Cell::new(false);
+		let ended = async {
+			tokio::select! {
+				biased;
+				() = stop => {}
+				() = sleep(FETCH_DEADLINE) => late.set(true),
+			}
+		};
+		match live.view.fetch(attachment, destination, ended).await {
+			Ok(saved) => Ok(saved),
+			Err(attached::Error::Cancelled) if late.get() => Err(RoomsError::new(
 				RoomsErrorKind::Unreachable,
 				format!("the file did not arrive within {} seconds", FETCH_DEADLINE.as_secs()),
 			)),
+			Err(cause) => Err(self.failed(&live, cause, Ask::Read).await),
 		}
 	}
 

@@ -143,14 +143,21 @@ fn sibling(destination: &Path) -> Result<PathBuf, Error> {
 /// offset and returns the next span. An existing destination is refused before
 /// any byte is written and again at the final step. Failure removes the
 /// partial sibling.
-pub(super) async fn write<F>(
+///
+/// `stop` is observed only while a span is read, which is the one wait on
+/// the session: once it ends, the write returns [`Error::Cancelled`] after
+/// its cleanup. Every file step it started runs to completion, so dropping
+/// this future is the one way to leave a sibling behind.
+pub async fn write<F>(
 	destination: &Path,
 	size: usize,
 	mut read: impl FnMut(u64, usize) -> F,
+	stop: impl Future<Output = ()>,
 ) -> Result<(), Error>
 where
 	F: Future<Output = Result<Vec<u8>, Error>>,
 {
+	let mut stop = std::pin::pin!(stop);
 	if tokio::fs::symlink_metadata(destination).await.is_ok() {
 		return Err(Error::Exists(destination.into()));
 	}
@@ -163,7 +170,11 @@ where
 	let written = async {
 		let mut offset = 0;
 		while offset < size {
-			let bytes = read(offset as u64, CHUNK_BYTES.min(size - offset)).await?;
+			let bytes = tokio::select! {
+				biased;
+				() = &mut stop => Err(Error::Cancelled),
+				bytes = read(offset as u64, CHUNK_BYTES.min(size - offset)) => bytes,
+			}?;
 			file.write_all(&bytes).await?;
 			offset += bytes.len();
 		}
@@ -184,3 +195,6 @@ where
 	let _ = tokio::fs::remove_file(&part).await;
 	written
 }
+
+#[cfg(test)]
+mod tests;

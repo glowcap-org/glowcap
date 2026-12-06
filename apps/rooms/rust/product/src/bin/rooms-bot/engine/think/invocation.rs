@@ -353,11 +353,20 @@ pub(super) async fn attempt<R: Rooms>(
 		context::lines(env.store, &stem)?
 	};
 	let triggers = asked.triggers.clone();
-	let fetched = tokio::select! {
-		biased;
-		() = stopping(stop) => return Ok(Run::NotStarted),
-		fetched = inbox::fetch((env.rooms, env.store), &workdir, id, &triggers, inbox::fetch_ends(ends)) => fetched,
-	};
+	// A stop ends the fetches at their next read, so no write is cut between
+	// its steps, and the run does not start.
+	let fetched = inbox::fetch(
+		(env.rooms, env.store),
+		&workdir,
+		id,
+		&triggers,
+		inbox::fetch_ends(ends),
+		stopping(&mut *stop),
+	)
+	.await;
+	if *stop.borrow() {
+		return Ok(Run::NotStarted);
+	}
 	let listing = home::listing(env.store.root());
 	if listing.unnamed > 0 {
 		env.store.log(&format!(
