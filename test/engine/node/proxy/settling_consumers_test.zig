@@ -1,6 +1,6 @@
 //! A home's settling listener follows its promise's consumers: a relay whose
-//! recipient closed leaves the listener armed with none, and a later relay
-//! shortened onto that promise serves it again.
+//! recipient closed leaves the listener armed with none, and a later relay or
+//! listen on that promise, or a relay shortened onto it, serves it again.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -71,9 +71,13 @@ const Fixture = struct {
     /// Relay the home's promise at `wire_pos` to a fresh recipient and
     /// return the recipient and its projection.
     fn relay(self: *Fixture, wire_pos: u64) !struct { engine.PeerHandle, model.ExportPosition } {
-        const recipient = try self.node.registerPeer(.{});
         const route = try self.node.enrollForeign(self.home, model.FarRef.promise(wire_pos));
-        const projected = (try self.node.proxyForeignPromiseFulfill(recipient, route.routed.id)).?;
+        return self.relayRoute(route.routed.id);
+    }
+
+    fn relayRoute(self: *Fixture, route: model.CapabilityRouteId) !struct { engine.PeerHandle, model.ExportPosition } {
+        const recipient = try self.node.registerPeer(.{});
+        const projected = (try self.node.proxyForeignPromiseFulfill(recipient, route)).?;
         const projection: model.ExportPosition = .from(projected.near.export_position.int());
         // Hold the projection as the partner would once its message is sent.
         self.node.peer(recipient).?.session_state.exports.retain(projection);
@@ -208,4 +212,50 @@ test "closing the shortened relay leaves the listener a relay never shortened wo
         }
         try std.testing.expect(!state.promiseSettlingListenerClaimed(fixture.settledIncarnation()));
     }
+}
+
+test "a relay after a closed relay adopts its listener and hears the settlement" {
+    const allocator = std.testing.allocator;
+    var fixture: Fixture = undefined;
+    try fixture.init(allocator, 0x57);
+    defer fixture.deinit();
+    const route = try fixture.node.enrollForeign(fixture.home, model.FarRef.promise(settled_pos));
+    const first, _ = try fixture.relayRoute(route.routed.id);
+    try std.testing.expectEqual(@as(usize, 1), try fixture.drainHome());
+    const state = &fixture.homePeer().session_state;
+    const listener = state.promiseSettlingListenerExport(fixture.settledIncarnation()).?;
+    fixture.node.peer(first).?.closeSession();
+
+    const third, const projection = try fixture.relayRoute(route.routed.id);
+    // The partner still holds the armed listener, so the third relay sends
+    // no second one.
+    try std.testing.expectEqual(@as(usize, 0), try fixture.drainHome());
+    try std.testing.expectEqual(listener, state.promiseSettlingListenerExport(fixture.settledIncarnation()).?);
+    try std.testing.expect(try fixture.settle(allocator, listener));
+    try expectSettled(&fixture, third, projection);
+}
+
+test "a listen after a released listen adopts its listener and settles" {
+    const allocator = std.testing.allocator;
+    var fixture: Fixture = undefined;
+    try fixture.init(allocator, 0x59);
+    defer fixture.deinit();
+    const home = fixture.homePeer();
+    const promise: model.Reference = .{ .far = model.FarRef.promise(settled_pos) };
+    const first = try engine.listen.listenOnFar(home, promise);
+    try std.testing.expectEqual(@as(usize, 1), try fixture.drainHome());
+    const listener = home.session_state.promiseSettlingListenerExport(fixture.settledIncarnation()).?;
+    try home.session_state.releaseOutboundAnswer(first.position);
+
+    const second = try engine.listen.listenOnFar(home, promise);
+    try std.testing.expectEqual(@as(usize, 0), try fixture.drainHome());
+    const args = [_]model.Argument{ .{ .symbol = "fulfill" }, .{ .bytes = "settled" } };
+    try fixture.recvDeliver(allocator, listener.int(), &args);
+    var event = home.pollEvent().?;
+    defer event.deinit();
+    try std.testing.expectEqual(second.position, event.view().resolve.answer);
+    try std.testing.expectEqual(
+        glowcap.ocapn.session.AnswerStatus.fulfilled,
+        home.session_state.outboundAnswer(second.position).?.status,
+    );
 }

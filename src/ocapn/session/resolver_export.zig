@@ -46,13 +46,21 @@ pub const ResolverNomination = struct {
 /// `v1_0.mintOutboundResolver` binds an answer its own caller already owns, so
 /// it shares only `bindFreshResolverExport` below.
 pub fn nominateResolverExport(self: *Session) !ResolverNomination {
+    const answer = try nominateListenRecord(self);
+    errdefer self.abandonOutboundAnswer(answer);
+    const resolver_export = try bindFreshResolverExport(self, answer, .object, 0);
+    return .{ .resolver_export = resolver_export, .answer = answer };
+}
+
+/// Install a fresh outbound answer as a listen record with no resolver yet,
+/// for a listen that binds a fresh export or adopts an armed listener.
+pub fn nominateListenRecord(self: *Session) !model.AnswerPosition {
     const answer = (try self.allocateOutboundAnswer()).position;
     errdefer self.abandonOutboundAnswer(answer);
     try self.installOutboundAnswer(answer);
     const row = self.outbound_answers.getPtr(answer) orelse unreachable;
     row.listen_record = true;
-    const resolver_export = try bindFreshResolverExport(self, answer, .object, 0);
-    return .{ .resolver_export = resolver_export, .answer = answer };
+    return answer;
 }
 
 /// Allocate a fresh export of `kind`, holding `mentions` wire retains beyond

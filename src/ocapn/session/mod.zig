@@ -309,6 +309,7 @@ pub const Session = struct {
 
     /// The version-neutral resolver-export link (`resolver_export.zig`).
     pub const nominateResolverExport = resolver_export.nominateResolverExport;
+    pub const nominateListenRecord = resolver_export.nominateListenRecord;
     pub const mintMentionedResolverExport = resolver_export.mintMentionedResolverExport;
     pub const abandonMentionedResolverExport = resolver_export.abandonMentionedResolverExport;
     pub const abandonResolverNomination = resolver_export.abandonResolverNomination;
@@ -580,6 +581,8 @@ pub const Session = struct {
     pub const discardUnconsumedPromiseSettlingListener = imported_promise.discardUnconsumedSettlingListener;
     pub const detachPromiseSettlingNodeConsumer = imported_promise.detachSettlingNodeConsumer;
     pub const followPromiseSettlingConsumers = imported_promise.followSettlingConsumers;
+    pub const promiseSettlingListenerUnconsumed = imported_promise.settlingListenerUnconsumed;
+    pub const adoptPromiseSettlingListener = imported_promise.adoptSettlingListener;
     pub const validatePromiseSettlingFollowers = imported_promise.validateSettlingFollowers;
     pub const applyPromiseSettlingFollowers = imported_promise.applySettlingFollowers;
     pub const takePromiseSettlingFollowers = imported_promise.takeSettlingFollowers;

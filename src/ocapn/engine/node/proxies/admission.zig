@@ -21,28 +21,35 @@ const PreparedHome = struct {
     key: topology.HomeKey,
     listener_export: model.ExportPosition,
     current_wire_pos: u64,
-    message: model.Message,
-    reservation: engine.Peer.PendingReservation,
+    /// The listen a fresh listener sends, with its queue seat. Null when the
+    /// proxy adopted the promise's armed listener, which the partner holds.
+    listen: ?HomeListen,
     proxy: topology.Proxy,
     committed: bool = false,
 
     fn abandon(self: *PreparedHome, node: *Node) void {
         if (self.committed) return;
         if (node.peer(self.key.home)) |home| {
-            home.cancelPendingReservation(self.reservation);
-            releaseHomeListener(home, self.listener_export, self.current_wire_pos);
+            if (self.listen) |listen| {
+                home.cancelPendingReservation(listen.reservation);
+                releaseHomeListener(home, self.listener_export, self.current_wire_pos);
+            } else releaseAdoptedListener(home, self.listener_export, self.current_wire_pos);
         }
         self.proxy.deinit(node.allocator);
         self.* = undefined;
     }
 
     fn commit(self: *PreparedHome, node: *Node, provisional: bool) void {
-        self.proxy.provisional = provisional;
+        // An adopted listener has no queued listen a retraction could
+        // withdraw, so its proxy leaves as a committed one does.
+        self.proxy.provisional = provisional and self.listen != null;
         // `prepare` found the home peer in this dispatch; only `abandon` may
         // run after it is gone.
         const home = node.peer(self.key.home) orelse unreachable;
-        home.session_state.recordPreparedSend(self.message);
-        home.pushPendingAssume(self.reservation, .{ .message = self.message });
+        if (self.listen) |listen| {
+            home.session_state.recordPreparedSend(listen.message);
+            home.pushPendingAssume(listen.reservation, .{ .message = listen.message });
+        }
         const listener_key: topology.ListenerKey = .{
             .home = self.key.home,
             .listener_export = self.listener_export.int(),
@@ -53,9 +60,14 @@ const PreparedHome = struct {
             .home = self.key.home,
             .wire_pos = self.current_wire_pos,
         }, self.key);
-        actions.pushReserved(node, .{ .flush = self.key.home });
+        if (self.listen != null) actions.pushReserved(node, .{ .flush = self.key.home });
         self.committed = true;
     }
+};
+
+const HomeListen = struct {
+    message: model.Message,
+    reservation: engine.Peer.PendingReservation,
 };
 
 const Group = struct {
@@ -206,6 +218,14 @@ fn releaseHomeListener(home: *engine.Peer, listener: model.ExportPosition, curre
     home.session_state.releaseUnsharedExport(listener);
 }
 
+/// Give back an adopted listener: it serves no consumer again, as before
+/// the adoption.
+fn releaseAdoptedListener(home: *engine.Peer, listener: model.ExportPosition, current_wire_pos: u64) void {
+    // `adoptHome` claimed this incarnation's listener in the same prepare.
+    const source = home.session_state.shorteningIncarnationForImport(.from(current_wire_pos)) orelse unreachable;
+    std.debug.assert(home.session_state.detachPromiseSettlingNodeConsumer(source, listener));
+}
+
 /// The proxy a promise's home keys it under: its current wire position, or
 /// the source row an earlier admission already indexed.
 fn homeKeyOf(self: *Node, promise: passable.PromiseProjection) !topology.HomeKey {
@@ -227,6 +247,8 @@ fn prepareHome(
     if (!home.sessionIsOpen()) return error.SessionNotOpen;
     const next = home.session_state.captp_version == .next;
     const settling_target = home.session_state.promiseWirePosition(wire_far.import_position);
+    if (next and home.session_state.promiseSettlingListenerUnconsumed(settling_target))
+        return adoptHome(self, key, home, settling_target, recipient_count);
     const listener = try home.session_state.allocateExport();
     {
         errdefer home.session_state.releaseUnsharedExport(listener);
@@ -258,8 +280,31 @@ fn prepareHome(
         .key = key,
         .listener_export = listener,
         .current_wire_pos = settling_target.int(),
-        .message = message,
-        .reservation = reservation,
+        .listen = .{ .message = message, .reservation = reservation },
+        .proxy = proxy,
+    };
+}
+
+/// A promise whose consumers all left keeps its listener armed, and the
+/// partner still holds it. The new proxy adopts that listener, so a relay
+/// sends no second listen for one promise.
+fn adoptHome(
+    self: *Node,
+    key: topology.HomeKey,
+    home: *engine.Peer,
+    settling_target: model.ImportPosition,
+    recipient_count: usize,
+) !PreparedHome {
+    var proxy: topology.Proxy = .{ .listener_export = 0, .current_wire_pos = settling_target.int() };
+    errdefer proxy.deinit(self.allocator);
+    try proxy.recipients.ensureUnusedCapacity(self.allocator, recipient_count);
+    const listener = home.session_state.adoptPromiseSettlingListener(settling_target, null);
+    proxy.listener_export = listener.int();
+    return .{
+        .key = key,
+        .listener_export = listener,
+        .current_wire_pos = settling_target.int(),
+        .listen = null,
         .proxy = proxy,
     };
 }

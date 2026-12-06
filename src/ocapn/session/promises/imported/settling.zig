@@ -85,6 +85,34 @@ fn followConsumers(self: *Session, entry: *ImportedPromise, position: model.Impo
     if (purpose == .retired) self.releaseRetiredResolverIfUnmentioned(listener);
 }
 
+/// Whether `import_position`'s listener is claimed with no consumer: the
+/// partner still holds it armed, and a new consumer adopts it.
+pub fn settlingListenerUnconsumed(self: *Session, import_position: model.ImportPosition) bool {
+    const entry = findImportedPromise(self, import_position) orelse return false;
+    return entry.settling_listener_claimed and
+        entry.settling_answer == null and
+        !entry.settling_node_claimed;
+}
+
+/// Give `import_position`'s unconsumed listener to one new consumer, the
+/// Node when `answer` is null, and return it. The partner already holds that
+/// listener, so nothing reaches the wire. `answer` is a fresh listen record
+/// no export serves yet.
+pub fn adoptSettlingListener(
+    self: *Session,
+    import_position: model.ImportPosition,
+    answer: ?model.AnswerPosition,
+) model.ExportPosition {
+    std.debug.assert(settlingListenerUnconsumed(self, import_position));
+    const entry = findImportedPromise(self, import_position) orelse unreachable;
+    std.debug.assert(entry.settling_followers.items.len == 0);
+    if (answer) |application_answer| setAnswerSettlingLink(self, application_answer, import_position, 0);
+    entry.settling_answer = answer;
+    entry.settling_node_claimed = answer == null;
+    followConsumers(self, entry, import_position);
+    return entry.settling_listener_export;
+}
+
 /// The released answer whose row has just left was `source`'s last consumer
 /// (`unlinkSettlingAnswer`), so its listener follows an entry with none.
 pub fn followSettlingConsumers(self: *Session, source: session.PromiseIncarnation) void {

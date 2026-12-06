@@ -37,7 +37,9 @@ const Peer = engine.Peer;
 /// crosses the wire, so no `op:gc-answers` names it. The rows leave when the
 /// listen settles or at session teardown. A failed send rolls all three back. The send
 /// itself adds no per-message heap: the listen's two references are
-/// position-only and move through `send`.
+/// position-only and move through `send`. A next promise whose earlier
+/// consumers all left still has its listener armed, and the answer adopts it,
+/// so the answer is the only new row and no listen is sent.
 pub fn listenOnFar(peer: *Peer, target: model.Reference) !session.OutboundAnswerTarget {
     const far = switch (target) {
         .far => |far| far,
@@ -47,9 +49,16 @@ pub fn listenOnFar(peer: *Peer, target: model.Reference) !session.OutboundAnswer
     const is_next_promise = peer.session_state.captp_version == .next;
     if (is_next_promise and far.kind != .promise) return error.InvalidReference;
 
+    const settling_target = peer.session_state.promiseWirePosition(far.import_position);
+    if (is_next_promise and peer.session_state.promiseSettlingListenerUnconsumed(settling_target)) {
+        // The partner still holds the listener an earlier consumer left
+        // armed, so the answer adopts it and nothing reaches the wire.
+        const answer = try peer.session_state.nominateListenRecord();
+        _ = peer.session_state.adoptPromiseSettlingListener(settling_target, answer);
+        return peer.session_state.outboundAnswerTarget(answer) orelse unreachable;
+    }
     const nomination = try peer.session_state.nominateResolverExport();
     errdefer peer.session_state.abandonResolverNomination(nomination);
-    const settling_target = peer.session_state.promiseWirePosition(far.import_position);
     if (is_next_promise and !peer.session_state.claimPromiseSettlingListener(
         settling_target,
         nomination.resolver_export,
