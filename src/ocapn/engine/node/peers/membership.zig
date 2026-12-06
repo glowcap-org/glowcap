@@ -42,7 +42,7 @@ pub const Slot = struct {
 };
 
 /// Heads of this session's rows in the Node tables that name it, each a
-/// `row_chain` through those rows. A close drains these and reads no other row.
+/// `row_chain` through those rows. A close drains each chain.
 pub const Chains = struct {
     /// Redeemed routes whose exporter is this session.
     redeemed_routes: ?model.CapabilityRouteId = null,

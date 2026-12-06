@@ -3,8 +3,7 @@
 //! A Node table keyed by its rows' own identity must still find, when a
 //! session closes, every row that names that session. Each such row embeds
 //! `Links` to its neighbours on its peer's chain, and the peer's membership
-//! slot holds the chain's head (`membership.Chains`). A close drains the chain
-//! and reads no other row.
+//! slot holds the chain's head (`membership.Chains`). A close drains the chain.
 //!
 //! Links are the neighbours' keys, never pointers, because a map moves its
 //! rows when it grows. Linking, unlinking, and draining allocate nothing, so
