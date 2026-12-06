@@ -5,8 +5,6 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const model = @import("model");
-const actors = @import("actors");
 const engine = @import("engine");
 
 const host_mod = @import("../host.zig");
@@ -18,6 +16,7 @@ const capability_promise = @import("../capability_promise.zig");
 const handoff = @import("../handoff.zig");
 const host_sessions = @import("../sessions.zig");
 const enliven_parking = @import("../enliven/parking.zig");
+const pump_condemn = @import("pump/condemn.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
@@ -30,6 +29,12 @@ pub const flushHeldReleases = pump_schedule.flushHeldReleases;
 pub const removeHeldReleases = pump_schedule.removeHeldReleases;
 pub const removeFreshSessionActions = pump_schedule.removeFreshSessionActions;
 pub const queueHostAction = pump_schedule.queueHostAction;
+pub const CondemnError = pump_condemn.CondemnError;
+pub const condemn = pump_condemn.condemn;
+pub const condemnAndClose = pump_condemn.condemnAndClose;
+const endDrivenSession = pump_condemn.endDrivenSession;
+pub const peerFailed = pump_condemn.peerFailed;
+const retireQuietly = pump_condemn.retireQuietly;
 pub const UniqueSessionActionTag = pump_schedule.UniqueSessionActionTag;
 const queueUniqueSessionAction = pump_schedule.queueUniqueSessionAction;
 
@@ -52,8 +57,11 @@ pub fn finishVerb(self: *Host) !void {
 /// retry. Work that meets pressure stays where it waits and the next drain
 /// runs it: a session's drive requeues it in the dirty FIFO, whose capacity
 /// each shell reserved at mint, and a Node action or a local turn stays at the
-/// head of its queue. No one session owns any other failure, so every session
-/// closes with `reason`.
+/// head of its queue. A session's failed drive, and any cleanup failure of
+/// its ending, stays on that session inside the drain. What still returns
+/// outside the retry set is a refusal of the shared Vat or a Node action's
+/// failure (`drainWork`). No one session owns those, so every session closes
+/// with `reason`.
 pub fn finishCommittedVerb(self: *Host, reason: []const u8) void {
     finishVerb(self) catch |err| {
         // tolerant: the work that met pressure stayed queued, so the next
@@ -93,12 +101,27 @@ fn pumpVerb(self: *Host) !void {
 ///
 /// Attribution under a `local_turn_budget`: a budget breach here belongs to the
 /// session whose vat amplified, never to the verb that fed the pump, because
-/// the fed session's work may have flooded a *sibling*. The flooded session is
-/// condemned (typed `resource_exhausted` abort) and a `close` action names it
-/// for the embedder. The verb that ran this pump succeeds. A budget breach
-/// inside the fed session's own dispatch (`feed`'s latched
-/// `feedBorrowedCommitted`) never reaches here: it keeps `failDispatch`
-/// semantics and fails that feed.
+/// the fed session's work may have flooded a *sibling*. The verb that ran this
+/// pump succeeds. A budget breach inside the fed session's own dispatch
+/// (`feed`'s latched `feedBorrowedCommitted`) never reaches here: it keeps
+/// `failDispatch` semantics and fails that feed.
+///
+/// What ends in the drain is condemned with the abort kind shown, and its
+/// `close` action names it for the embedder: a cancelling session
+/// (`normal_shutdown`), a finishing one with no work left
+/// (`graceful_shutdown`), one whose taken event met memory pressure
+/// (`resource_exhausted`), and one past its local turn budget, with that cause
+/// recorded (`resource_exhausted`). Any other drive failure outside the retry
+/// set, except a refusal of the shared Vat, ends its session with its cause
+/// (`endDrivenSession`). An ending whose cleanup fails records that failure on
+/// its session, and the drain continues.
+///
+/// What returns: a session drive's `OutOfMemory` or `OutboundBackpressure`,
+/// which leaves the session dirty, and a refusal of the shared Vat
+/// (`VatReleased`, `ReenteredAdmission`) from a session's drive or a local
+/// turn. A local turn's `OutOfMemory`, a Node action's failure, and the resume
+/// reservation refusing `OutOfMemory` (`queueResumeAction`) when the quantum
+/// ends on Host work return too.
 fn drainWork(self: *Host) !void {
     var remaining = self.opts.host_work_quantum;
     work: while (remaining != 0) {
@@ -111,7 +134,7 @@ fn drainWork(self: *Host) !void {
                     remaining -= 1;
                     const session = self.sessions.get(peer_handle) orelse continue :work;
                     if (session.lifecyclePhase() == .cancel_pending) {
-                        try condemn(self, session, .normal_shutdown, "session closing");
+                        condemnAndClose(self, session, .normal_shutdown, "session closing");
                         continue :work;
                     }
                     if (session.isTerminating()) {
@@ -128,7 +151,7 @@ fn drainWork(self: *Host) !void {
                             // The event was already removed from Peer.events before
                             // serveEvent failed; retrying would silently lose it.
                             // Condemn instead of replaying a partially applied event.
-                            try condemn(self, session, .resource_exhausted, "event serve failed under memory pressure");
+                            condemnAndClose(self, session, .resource_exhausted, "event serve failed under memory pressure");
                             continue :work;
                         },
                         error.OutOfMemory => {
@@ -144,13 +167,20 @@ fn drainWork(self: *Host) !void {
                         error.LocalTurnLimitExceeded => {
                             // Latch the cause so the embedder's CLOSE carries why.
                             session.served.port.peer.recordFailure(err);
-                            try condemn(self, session, .resource_exhausted, "local turn budget exceeded");
+                            condemnAndClose(self, session, .resource_exhausted, "local turn budget exceeded");
                             continue :work;
                         },
+                        // The shared Vat refused admission, which no one
+                        // session owns.
+                        error.VatReleased, error.ReenteredAdmission => return err,
+                        // The event or turn being served was already taken, so
+                        // nothing can replay it, and the session ends whoever
+                        // owns the cause. The Vat's ingress admission refusing
+                        // `ResourceExhausted` lands here too, though that
+                        // pressure can clear.
                         else => {
-                            if (session.served.port.peer.lastAbort() == null)
-                                session.served.port.peer.emitFailure(err);
-                            return err;
+                            endDrivenSession(self, session, err);
+                            continue :work;
                         },
                     };
                     if (session.served.port.peer.holdsAnswerReleases()) pump_schedule.holdReleases(self, session);
@@ -167,7 +197,7 @@ fn drainWork(self: *Host) !void {
                         session.flow.enliven == .idle and
                         session.pendingOperations() == 0)
                     {
-                        try condemn(self, session, .graceful_shutdown, "session closing");
+                        condemnAndClose(self, session, .graceful_shutdown, "session closing");
                         continue :work;
                     }
                     if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
@@ -473,6 +503,9 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
         // failures leave the exact dirty row and its wake parked, so they are
         // continuation state, not a reason to replay the caller's input.
         if (retriesLater(err)) return;
+        // A session's failed drive ends that session in the drain. A refusal
+        // of the shared Vat or a Node action's failure still reaches the
+        // caller (`drainWork`).
         return err;
     };
 }
@@ -538,23 +571,6 @@ fn recordRetirementFailure(peer: *engine.Peer, failed: *bool, err: anyerror) voi
     }
 }
 
-/// The shared no-abort teardown: condemn, unindex, break parked vows, cancel
-/// the Vat ingress, and queue the embedder's close. This is everything a
-/// terminal verdict owes except an `op:abort` echo. Runs under the callback
-/// latch. Notification capacity was reserved when the shell was minted.
-fn retireQuietly(self: *Host, session: *HostSession, reason: []const u8) !void {
-    if (session.isTerminating()) return;
-    host_close.markSessionTerminating(self, session, reason);
-    self.unindexSession(session);
-    session.served.port.breakFarVows(reason);
-    var first_error: ?actors.IngressCancellationError = null;
-    self.cancelSessionIngress(session, reason) catch |err| {
-        first_error = err;
-    };
-    pump_schedule.queueUniqueSessionAction(self, .close, session.peer_handle);
-    if (first_error) |err| return err;
-}
-
 /// Outbound verb tail: note encode work, then pump to quiescence.
 pub fn dirtyThenPump(self: *Host, peer_handle: engine.PeerHandle) !void {
     markDirty(self, peer_handle);
@@ -564,8 +580,10 @@ pub fn dirtyThenPump(self: *Host, peer_handle: engine.PeerHandle) !void {
 /// Finish an asynchronous verb after its vow id and semantic operation are
 /// committed. From this point no failure is retryable as the original verb:
 /// allocator or outbound pressure leaves the dirty row and its wake parked
-/// for the next drain, while any other drive failure condemns the affected
-/// session so the already-returned vow settles through ordinary teardown.
+/// for the next drain. A session's failed drive ends that session in the
+/// drain. What else returns, a refusal of the shared Vat or a Node action's
+/// failure (`drainWork`), condemns `session`, so the already-returned vow
+/// settles through ordinary teardown.
 pub fn finishCommittedVow(self: *Host, session: *HostSession) void {
     markDirty(self, session.peer_handle);
     finishCommittedWork(self, session);
@@ -582,56 +600,9 @@ pub fn finishCommittedWork(self: *Host, session: *HostSession) void {
     };
 }
 
+/// The tail of a dispatch on `session`: mark it dirty and pump. A session's
+/// failed drive ends that session in the drain. What returns is the retry set,
+/// a refusal of the shared Vat, or a Node action's failure (`drainWork`).
 pub fn finishDispatch(self: *Host, session: *HostSession) !void {
     try dirtyThenPump(self, session.peer_handle);
-}
-
-/// What condemning a session can report after it has already retired the
-/// session's authority: the abort frame's encode, or the ingress cancel.
-pub const CondemnError = foundation.error_sets.Of(engine.Peer.commitAbortOutbound) ||
-    actors.IngressCancellationError;
-
-/// Condemn a session the host is done with (a crossed-hellos tiebreak loser, or
-/// one whose local turns amplified past the budget). Queue its typed abort
-/// (`kind` names which contract it broke) and mark it so every later verb
-/// refuses `SessionCondemned`. The abort rides the ordinary flush path. The
-/// embedder drains and writes it, then releases the session.
-pub fn condemn(self: *Host, session: *HostSession, kind: model.AbortKind, message: []const u8) CondemnError!void {
-    if (session.isTerminating()) return;
-    host_close.markSessionTerminating(self, session, session.served.closeReason(message));
-    const hold = self.callback_latch.hold();
-    defer hold.release();
-    // Drop uniqueness-index rows immediately so a condemned session cannot
-    // squat dial / partner-key slots while its abort drains (ADR-0007).
-    self.unindexSession(session);
-    // Encode the terminal frame and close the Peer in one operation. If encode
-    // fails, close explicitly: authority retirement cannot depend on whether
-    // the partner receives the diagnostic.
-    var first_error: ?CondemnError = null;
-    session.served.port.peer.commitAbortOutbound(.{
-        .kind = kind,
-        .message = message,
-    }) catch |err| {
-        session.served.port.peer.closeSession();
-        first_error = err;
-    };
-    // Vows and queued turns cannot survive until an embedder observes CLOSE.
-    // Break first so every admitted operation settles before close reaches its
-    // barrier, including listeners installed while an earlier break fires.
-    session.served.port.breakFarVows(session.served.closeReason(message));
-    self.cancelSessionIngress(session, message) catch |err| if (first_error == null) {
-        first_error = err;
-    };
-    markDirty(self, session.peer_handle);
-    if (session.served.hasOutbound()) pump_schedule.queueUniqueSessionAction(self, .flush, session.peer_handle);
-    pump_schedule.queueUniqueSessionAction(self, .close, session.peer_handle);
-    if (first_error) |err| return err;
-}
-
-/// Fail closed when cleanup itself cannot preserve protocol ownership. The
-/// session is condemned before its admission-reserved flush and close
-/// notifications are queued, so it cannot accept more authority even when
-/// encoding the partner diagnostic fails.
-pub fn condemnAndClose(self: *Host, session: *HostSession, kind: model.AbortKind, message: []const u8) void {
-    condemn(self, session, kind, message) catch |err| session.served.port.peer.recordFailure(err);
 }
