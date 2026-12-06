@@ -1,6 +1,7 @@
 //! What the serving loop waits on between its steps: the bot's stop, a
 //! halt, a check-in to admit, a turn that ended, a steering line's saved
-//! files, the end of a hold, or the session's next events.
+//! files or a removed inbox, the end of a hold, or the session's next
+//! events. At its end it waits for its turns and fetches to stop.
 use super::*;
 
 pub(super) enum Woke {
@@ -9,6 +10,8 @@ pub(super) enum Woke {
 	Turn(Ended),
 	/// A steering line's files are fetched.
 	Fetched(intake::Fetch),
+	/// A finished turn's inbox was removed after its writes.
+	Removed,
 	/// The access stopped serving, so what is thinking ends.
 	Halted,
 	Read(Result<crate::bot::rooms::Batch, RoomsError>),
@@ -25,6 +28,7 @@ impl<R: Rooms> Loop<'_, R> {
 		checkins: &mut tokio::sync::mpsc::Receiver<crate::bot::reminders::CheckIn>,
 		pace: &ReadPace,
 	) -> (Woke, u64) {
+		self.take_removals();
 		let env = self.env;
 		let reading = read::wanted(self.lanes.waiting(), env.facts.borrow().access, self.held.is_some());
 		let after = self.read.cursor.clone();
@@ -36,7 +40,7 @@ impl<R: Rooms> Loop<'_, R> {
 			() = env.halted.notified() => Woke::Halted,
 			Some(check) = checkins.recv() => Woke::CheckIn(check),
 			Some(ended) = self.turns.next(), if !self.turns.is_empty() => Woke::Turn(ended),
-			Some(fetched) = self.fetching.next(), if !self.fetching.is_empty() => Woke::Fetched(fetched),
+			Some(fetched) = self.fetching.next(), if !self.fetching.is_empty() => fetched.map_or(Woke::Removed, Woke::Fetched),
 			() = sleep_until(held_until.unwrap_or_else(Instant::now)), if held_until.is_some() => Woke::Held,
 			read = async {
 				sleep_until(pace.read_at).await;
@@ -46,5 +50,49 @@ impl<R: Rooms> Loop<'_, R> {
 			})),
 		};
 		(woke, began)
+	}
+
+	/// Each inbox removal asked for since the last wait, as a future in
+	/// `fetching`, which waits for the writes in flight there.
+	fn take_removals(&mut self) {
+		let store = self.env.store;
+		for (stem, turn) in store.removals() {
+			self.fetching.push(Box::pin(async move {
+				crate::bot::inbox::remove_after_writes(store, &stem, turn).await;
+				None
+			}));
+		}
+	}
+
+	/// End the loop: stop every stage and every fetch, and wait for them so
+	/// no harness outlives the bot and no write is cut, but not forever.
+	/// Dropping a stage ends its group, which does not reach the agent's tool
+	/// commands (`group.rs`). A steering line whose fetch ends here keeps its
+	/// waiting turn, which the next start runs.
+	pub(super) async fn drain(&mut self, stop: &watch::Sender<bool>) {
+		stop.send_replace(true);
+		self.halt_thinking();
+		let drained = timeout(STOP_GRACE, async {
+			loop {
+				self.take_removals();
+				tokio::select! {
+					Some(ended) = self.turns.next(), if !self.turns.is_empty() => self.ended(ended),
+					Some(_) = self.fetching.next(), if !self.fetching.is_empty() => {}
+					else => break,
+				}
+			}
+		})
+		.await;
+		if drained.is_err() {
+			self.env
+				.store
+				.log("running turns and fetches did not stop in time and were ended");
+		}
+		// What the grace cut drops with the process, which is ending. A write
+		// cut between its steps leaves a hidden sibling in its turn's inbox,
+		// which the next start's `inbox::sweep` removes. A file such a write
+		// linked but never listed stays in that turn's inbox while the turn is
+		// open: it is a file a member sent to that turn.
+		self.publish();
 	}
 }

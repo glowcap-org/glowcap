@@ -1,10 +1,10 @@
 use super::*;
 use crate::bot::rooms::ConversationId;
 use futures_util::FutureExt;
-use std::{future::pending, pin::pin, time::Duration};
+#[cfg(feature = "test-support")]
+use std::{future::pending, time::Duration};
 
 /// The names `inbox` holds, hidden ones included, or none before it is made.
-#[cfg(feature = "test-support")]
 pub(crate) fn names(inbox: &Path) -> Vec<String> {
 	match std::fs::read_dir(inbox) {
 		Ok(held) => held
@@ -299,4 +299,93 @@ async fn a_fetch_out_of_time_mid_write_leaves_no_sibling() {
 	between(fetching.as_mut(), &inbox).await;
 	assert_eq!(fetching.await, [[Fetched::Skipped(OUT_OF_TIME.into())]]);
 	assert_eq!(names(&inbox), Vec::<String>::new());
+}
+
+/// A clear whose stop comes while it waits for a write in flight clears and
+/// saves nothing, and each file says the stop ended it.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_fetch_stopped_while_it_waits_to_clear_clears_nothing() {
+	use crate::bot::rooms::files::Files;
+	let (scratch, store, [first, second, _]) = pictures("bot-inbox-stopped-waiting");
+	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
+	let ends = Instant::now() + Duration::from_secs(30);
+	let first = [first];
+	fetch((&rooms, &store), &work, TurnId(1), &first, ends, pending()).await;
+	let lock = store.inbox(TurnId(1));
+	let writing = lock.read().await;
+	let stop = tokio::sync::Notify::new();
+	let second = [second];
+	let mut clear = pin!(fetch(
+		(&rooms, &store),
+		&work,
+		TurnId(1),
+		&second,
+		ends,
+		stop.notified()
+	));
+	assert!(clear.as_mut().now_or_never().is_none(), "the clear did not wait");
+	stop.notify_one();
+	let cleared = clear.now_or_never().expect("the stop did not end the wait");
+	assert_eq!(cleared, [[Fetched::Skipped(STOPPED.into())]]);
+	drop(writing);
+	assert_eq!(names(&work.join("inbox/1")), ["1-image.png"]);
+}
+
+/// The caller's stop, while a file is written, ends that write at its read
+/// and leaves nothing, and the file after it is not started.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_stop_mid_write_skips_the_files_after_it() {
+	use crate::bot::rooms::files::Files;
+	let (scratch, store, [first, second, _]) = pictures("bot-inbox-stopped-mid-write");
+	let (session, work) = (scratch.join("session"), scratch.join("work"));
+	let rooms = Files::gated(&session, std::rc::Rc::new(tokio::sync::Notify::new()));
+	let ends = Instant::now() + Duration::from_secs(30);
+	let inbox = work.join("inbox/1");
+	let stop = tokio::sync::Notify::new();
+	let both = [first, second];
+	let mut fetching = pin!(fetch((&rooms, &store), &work, TurnId(1), &both, ends, stop.notified()));
+	between(fetching.as_mut(), &inbox).await;
+	stop.notify_one();
+	let stopped = Fetched::Skipped(STOPPED.into());
+	assert_eq!(fetching.await, [[stopped.clone()], [stopped]]);
+	assert_eq!(names(&inbox), Vec::<String>::new());
+}
+
+/// A start removes from an open turn's inbox the sibling a cut write left,
+/// and keeps the file saved beside it.
+#[test]
+fn a_start_removes_a_cut_writes_sibling_from_an_open_turn() {
+	let scratch = rooms_testing::scratch::Scratch::create("bot-inbox-sweep-open");
+	let store = Store::open(&scratch.join("bot")).unwrap();
+	let own = store::work_dir(store.root(), "c1").join(DIRECTORY).join("4");
+	std::fs::create_dir_all(&own).unwrap();
+	std::fs::write(own.join("1-a.png"), "saved").unwrap();
+	std::fs::write(own.join(".2-b.png.4242.part"), "cut").unwrap();
+	std::fs::write(own.join(".notes"), "the harness's").unwrap();
+	sweep(&store, &[TurnId(4)]);
+	let mut held = names(&own);
+	held.sort();
+	assert_eq!(held, [".notes", "1-a.png"]);
+}
+
+/// A finished turn's removal waits for the write that holds its inbox, then
+/// removes the directory without a failure to log.
+#[tokio::test]
+async fn a_removal_waits_for_the_write_in_flight() {
+	let scratch = rooms_testing::scratch::Scratch::create("bot-inbox-removal-waits");
+	let store = Store::open(&scratch.join("bot")).unwrap();
+	let own = store::work_dir(store.root(), "c1").join(DIRECTORY).join("3");
+	std::fs::create_dir_all(&own).unwrap();
+	let lock = store.inbox(TurnId(3));
+	let writing = lock.read().await;
+	let mut removing = pin!(remove_after_writes(&store, "c1", TurnId(3)));
+	assert!(removing.as_mut().now_or_never().is_none(), "the removal did not wait");
+	std::fs::write(own.join("1-a.png"), "landed").unwrap();
+	drop(writing);
+	removing.await;
+	assert!(!own.exists());
+	let log = std::fs::read_to_string(store.root().join("bot.log")).unwrap_or_default();
+	assert_eq!(log, "");
 }

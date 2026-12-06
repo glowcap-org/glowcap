@@ -8,7 +8,7 @@
 //! left there on an earlier attempt passes for a fetched file. The clear
 //! waits for the writes of fetches still in flight ([`Store::inbox`]), so a
 //! file an earlier run was still saving lands before it and goes with it. The
-//! directory goes when its turn is done.
+//! directory goes after those writes once its turn is done.
 use super::{
 	classify::Trigger,
 	ledger::TurnId,
@@ -16,9 +16,11 @@ use super::{
 	store::{self, Store},
 };
 use rooms_application::files::{MAX_FILE_BYTES, sources};
+use rooms_services::session::attached::write_under_way;
 use std::{
 	cell::Cell,
 	path::{Path, PathBuf},
+	pin::{Pin, pin},
 };
 use tokio::time::{Instant, sleep_until};
 
@@ -156,7 +158,9 @@ fn saved_index(name: &std::ffi::OsStr) -> Option<usize> {
 /// into the turn's inbox, cleared first. The Rooms implementation bounds each
 /// fetch by its own deadline, and every fetch together ends by `ends` or
 /// `stop`, whichever comes first: the file under way then fails at its next
-/// read and leaves nothing, and the files after it are skipped.
+/// read and leaves nothing, and the files after it are skipped. When one of
+/// them comes while the clear waits for writes in flight, nothing is cleared
+/// or saved.
 pub async fn fetch<R: Rooms>(
 	(rooms, store): (&R, &Store),
 	workdir: &Path,
@@ -166,7 +170,11 @@ pub async fn fetch<R: Rooms>(
 	stop: impl Future<Output = ()>,
 ) -> Vec<Vec<Fetched>> {
 	let lock = store.inbox(turn);
-	let clearing = lock.write().await;
+	let mut stop = pin!(stop);
+	let clearing = match until_ended(lock.write(), stop.as_mut(), ends).await {
+		Ok(clearing) => clearing,
+		Err(why) => return ended_first((rooms, store), (workdir, turn), triggers, why, ends).await,
+	};
 	let inbox = triggers
 		.iter()
 		.any(|trigger| !trigger.files.is_empty())
@@ -189,7 +197,8 @@ pub async fn fetch<R: Rooms>(
 /// inbox already holds, which stays: the turn's harness may be reading it. The
 /// turn's directory is made when it is not there, and a file the harness
 /// left at its path is refused, as [`fresh_inbox`] refuses it. `ends` and
-/// `stop` end the fetches as for [`fetch`].
+/// `stop` end the fetches as for [`fetch`], and a stop already come makes
+/// nothing, not even the directory its turn's removal took.
 pub async fn fetch_more<R: Rooms>(
 	(rooms, store): (&R, &Store),
 	workdir: &Path,
@@ -199,7 +208,11 @@ pub async fn fetch_more<R: Rooms>(
 	stop: impl Future<Output = ()>,
 ) -> Vec<Vec<Fetched>> {
 	let lock = store.inbox(turn);
-	let _saving = lock.read().await;
+	let mut stop = pin!(stop);
+	let _saving = match until_ended(lock.read(), stop.as_mut(), ends).await {
+		Ok(saving) => saving,
+		Err(why) => return ended_first((rooms, store), (workdir, turn), triggers, why, ends).await,
+	};
 	let inbox = triggers
 		.iter()
 		.any(|trigger| !trigger.files.is_empty())
@@ -210,6 +223,35 @@ pub async fn fetch_more<R: Rooms>(
 	};
 	let inbox = inbox.map(|made| made.map(|_| ()));
 	save((rooms, store), (workdir, turn), triggers, inbox, (filled, ends), stop).await
+}
+
+/// `locking` once it holds the inbox, unless `stop` or `ends` comes first,
+/// looked at in that order: then why, as a file not started is told.
+async fn until_ended<G>(
+	locking: impl Future<Output = G>,
+	stop: Pin<&mut impl Future<Output = ()>>,
+	ends: Instant,
+) -> Result<G, &'static str> {
+	tokio::select! {
+		biased;
+		() = stop => Err(STOPPED),
+		() = sleep_until(ends) => Err(OUT_OF_TIME),
+		held = locking => Ok(held),
+	}
+}
+
+/// What [`save`] tells of `triggers` when `why` ended their fetches before
+/// any began: each file's own limit, and otherwise `why`.
+async fn ended_first<R: Rooms>(
+	at: (&R, &Store),
+	place: (&Path, TurnId),
+	triggers: &[Trigger],
+	why: &str,
+	ends: Instant,
+) -> Vec<Vec<Fetched>> {
+	let unmade = Some(Err(why.to_owned()));
+	let empty = Filled { last: 0, bytes: 0 };
+	save(at, place, triggers, unmade, (empty, ends), std::future::pending()).await
 }
 
 /// The turn's inbox as it stands, made when it is not there, and how full it
@@ -326,10 +368,18 @@ async fn save<R: Rooms>(
 	outcomes
 }
 
+/// Remove what `fetch` saved for `turn` once the writes in flight there
+/// settle: they hold the inbox, and [`remove`] waits to hold it alone.
+pub async fn remove_after_writes(store: &Store, stem: &str, turn: TurnId) {
+	let lock = store.inbox(turn);
+	let _removing = lock.write().await;
+	remove(store, stem, turn);
+}
+
 /// Remove what `fetch` saved for `turn`, inside an inbox of its own
 /// ([`own_inbox`]). A directory left behind is only disk the next start
 /// sweeps, so a failure is logged and not raised.
-pub fn remove(store: &Store, stem: &str, turn: TurnId) {
+fn remove(store: &Store, stem: &str, turn: TurnId) {
 	let workdir = store::work_dir(store.root(), stem);
 	let path = match own_inbox(&workdir) {
 		Ok(Some(shared)) => shared.join(turn.0.to_string()),
@@ -348,9 +398,10 @@ pub fn remove(store: &Store, stem: &str, turn: TurnId) {
 }
 
 /// Remove the inbox of every turn that is not open, left by a bot that
-/// stopped between finishing a turn and removing its files. Only a working
-/// directory and an inbox of their own are swept, so a link in either place
-/// reaches nothing. What cannot be read or removed is logged and stays.
+/// stopped between finishing a turn and removing its files, and in an open
+/// turn's inbox the siblings of writes it cut. Only a working directory and
+/// an inbox of their own are swept, so a link in either place reaches
+/// nothing. What cannot be read or removed is logged and stays.
 pub fn sweep(store: &Store, open: &[TurnId]) {
 	// best-effort: each failure below leaves only disk, which the next start
 	// sweeps again, and the log names it.
@@ -405,6 +456,11 @@ pub fn sweep(store: &Store, open: &[TurnId]) {
 			};
 			let id = turn.file_name().to_str().and_then(|name| name.parse::<u64>().ok());
 			if id.is_some_and(|id| open.contains(&TurnId(id))) {
+				match turn.file_type() {
+					Ok(kind) if kind.is_dir() => remove_cut_writes(&turn.path(), &failed),
+					Ok(_) => {}
+					Err(error) => failed(&turn.path(), &error),
+				}
 				continue;
 			}
 			// A link is removed as itself, never what it points to.
@@ -416,6 +472,36 @@ pub fn sweep(store: &Store, open: &[TurnId]) {
 			if let Err(error) = removed {
 				failed(&turn.path(), &error);
 			}
+		}
+	}
+}
+
+/// Remove from the open turn's inbox `held` the siblings of writes a stopping
+/// bot cut ([`write_under_way`]), and nothing else. A whole file such a write
+/// linked but never listed stays: it is a file a member sent to that turn.
+fn remove_cut_writes(held: &Path, failed: &impl Fn(&Path, &dyn std::fmt::Display)) {
+	let entries = match std::fs::read_dir(held) {
+		Ok(entries) => entries,
+		Err(error) => return failed(held, &error),
+	};
+	for entry in entries {
+		let entry = match entry {
+			Ok(entry) => entry,
+			Err(error) => {
+				failed(held, &error);
+				continue;
+			}
+		};
+		if !write_under_way(&entry.file_name()) {
+			continue;
+		}
+		let removed = match entry.file_type() {
+			Ok(kind) if kind.is_file() => std::fs::remove_file(entry.path()),
+			Ok(_) => continue,
+			Err(error) => Err(error),
+		};
+		if let Err(error) = removed {
+			failed(&entry.path(), &error);
 		}
 	}
 }

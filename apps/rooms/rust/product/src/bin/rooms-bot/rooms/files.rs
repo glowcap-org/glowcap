@@ -71,8 +71,9 @@
 //!   given, and `control-calls` the calls a reader makes of its controls. The
 //!   calls and their faults are in `files/hosting.rs`.
 //! - `fetch-faults`: `hang` makes the next fetch of a file never answer until
-//!   its stop, and `wait` writes `fetch-asked` and answers once `fetch-go`
-//!   exists, or fails after [`GO_WAIT`].
+//!   its stop, `between` makes its write wait at its first read until its
+//!   stop, after the sibling is made, and `wait` writes `fetch-asked` and
+//!   answers once `fetch-go` exists, or fails after [`GO_WAIT`].
 //!   Each fetch is logged as `fetch`.
 //! - `held-actions` and `held-opens` hold the operations of the agent's
 //!   actions and of direct-message opens whose receipts keep a place, one per
@@ -426,18 +427,20 @@ impl Rooms for Files {
 		use rooms_services::session::attached::{Error as ViewError, write_file};
 		self.log_action("fetch", &attachment.name)?;
 		let mut stop = std::pin::pin!(stop);
+		// Whether each read waits for the stop alone.
 		let answered = async {
 			match self.take("fetch-faults")?.as_deref() {
 				Some("hang") => std::future::pending().await,
-				Some("wait") => self.wait_for("fetch-asked", "fetch-go").await,
-				_ => Ok(()),
+				Some("wait") => self.wait_for("fetch-asked", "fetch-go").await.map(|()| false),
+				Some("between") => Ok(true),
+				_ => Ok(false),
 			}
 		};
-		tokio::select! {
+		let between = tokio::select! {
 			biased;
 			() = &mut stop => return Err(RoomsError::new(RoomsErrorKind::Unreachable, ViewError::Cancelled)),
 			answered = answered => answered?,
-		}
+		};
 		let source = self
 			.directory
 			.join("files")
@@ -451,6 +454,9 @@ impl Rooms for Files {
 				.ok_or_else(|| ViewError::Input(format!("no span of {length} bytes at {offset}")));
 			let gate = self.fetch_gate.clone();
 			async move {
+				if between {
+					std::future::pending::<()>().await;
+				}
 				if let Some(gate) = gate {
 					gate.notified().await;
 				}

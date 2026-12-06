@@ -177,15 +177,35 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 }
 
 /// A hidden sibling of `destination`, so the final step stays on one
-/// filesystem and an interrupted fetch leaves a name nobody mistakes for it.
+/// filesystem and an interrupted fetch leaves a name nobody mistakes for it:
+/// `.<name>.<process id>.part`, which [`under_way`] recognizes.
 fn sibling(destination: &Path) -> Result<PathBuf, Error> {
 	let name = destination
 		.file_name()
 		.ok_or_else(|| Error::Input("the destination names no file".into()))?;
 	let mut part = std::ffi::OsString::from(".");
 	part.push(name);
-	part.push(format!(".{}.part", std::process::id()));
+	part.push(format!(".{}{PART}", std::process::id()));
 	Ok(destination.with_file_name(part))
+}
+
+/// The end of every sibling's name.
+const PART: &str = ".part";
+
+/// Whether `name` is a sibling [`write`] gives a file under way, from this
+/// process or an earlier one, which only a cut write leaves behind.
+pub fn under_way(name: &std::ffi::OsStr) -> bool {
+	let Some(name) = name.to_str() else {
+		return false;
+	};
+	let Some((file, process)) = name
+		.strip_prefix('.')
+		.and_then(|name| name.strip_suffix(PART))
+		.and_then(|name| name.rsplit_once('.'))
+	else {
+		return false;
+	};
+	!file.is_empty() && !process.is_empty() && process.bytes().all(|byte| byte.is_ascii_digit())
 }
 /// Write what `read` yields, span by span, to `destination`. `read` takes an
 /// offset and returns the next span. An existing destination is refused before

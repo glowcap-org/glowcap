@@ -72,6 +72,9 @@ pub struct Store {
 	lease: Directory,
 	/// The lock on each turn's inbox that something holds, by turn.
 	inboxes: RefCell<BTreeMap<TurnId, Weak<RwLock<()>>>>,
+	/// The inboxes of finished turns, by stem and turn, until the serving
+	/// loop takes them to remove after their writes in flight.
+	removals: RefCell<Vec<(String, TurnId)>>,
 }
 
 /// The absolute bot directory, without holding it.
@@ -132,6 +135,7 @@ impl Store {
 				status: Cell::default(),
 				lease,
 				inboxes: RefCell::default(),
+				removals: RefCell::default(),
 			}),
 			Err(StorageError::InUse(path)) => Err(Error::Lease(path)),
 			Err(error) => Err(error.into()),
@@ -213,6 +217,19 @@ impl Store {
 		let lock = Rc::new(RwLock::new(()));
 		inboxes.insert(turn, Rc::downgrade(&lock));
 		lock
+	}
+
+	/// Ask that the inbox of the finished turn `turn` be removed once the
+	/// writes in flight there settle, which the serving loop waits for beside
+	/// its other work ([`Store::removals`]). Asked before serving, it waits for
+	/// the loop to start.
+	pub fn remove_inbox(&self, stem: &str, turn: TurnId) {
+		self.removals.borrow_mut().push((stem.to_owned(), turn));
+	}
+
+	/// The removals asked for since the last call, by stem and turn.
+	pub fn removals(&self) -> Vec<(String, TurnId)> {
+		std::mem::take(&mut self.removals.borrow_mut())
 	}
 
 	/// The harness working directory of one conversation, created on demand.
@@ -514,6 +531,20 @@ mod tests {
 			"{kept}"
 		);
 		assert!(kept.len() < MAX_LOG_LINE_BYTES + 40);
+	}
+
+	/// A turn's lock is one lock while anything holds it, and its entry goes
+	/// at the next new lock once nothing does.
+	#[test]
+	fn a_turns_inbox_lock_leaves_the_map_once_nothing_holds_it() {
+		let dir = Scratch::create("bot-store-inbox-locks");
+		let store = Store::open(&dir).unwrap();
+		let held = store.inbox(TurnId(1));
+		assert!(Rc::ptr_eq(&held, &store.inbox(TurnId(1))));
+		drop(store.inbox(TurnId(2)));
+		let _new = store.inbox(TurnId(3));
+		let turns: Vec<_> = store.inboxes.borrow().keys().copied().collect();
+		assert_eq!(turns, [TurnId(1), TurnId(3)]);
 	}
 
 	#[test]

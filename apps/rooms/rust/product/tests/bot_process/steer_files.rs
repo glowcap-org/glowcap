@@ -263,3 +263,27 @@ fn a_move_whose_write_is_refused_ends_serving() {
 	assert!(rig.output().contains("os error 13"), "{}", rig.output());
 	assert!(read(&workdir.join("steered.txt")).is_empty());
 }
+
+/// A bot stopped while a steering line's file waits between its write's
+/// steps, with the working turn still running, ends that write at its read
+/// before it exits: no sibling is left in the inbox.
+#[test]
+fn a_stop_while_a_steering_file_is_written_leaves_no_partial_file() {
+	let (rig, bot, workdir) = working("bot-steer-files-stop-mid-write", &["between"]);
+	filed(&rig, 2, "see this");
+	let siblings = || -> Vec<PathBuf> {
+		let Ok(turns) = std::fs::read_dir(workdir.join("inbox")) else {
+			return Vec::new();
+		};
+		turns
+			.flat_map(|turn| std::fs::read_dir(turn.unwrap().path()).unwrap())
+			.map(|entry| entry.unwrap().path())
+			.filter(|path| path.file_name().unwrap().to_string_lossy().starts_with('.'))
+			.collect()
+	};
+	eventually("the write to wait between its steps", || {
+		(!siblings().is_empty()).then_some(())
+	});
+	assert!(bot.stop().success());
+	assert_eq!(siblings(), Vec::<PathBuf>::new());
+}

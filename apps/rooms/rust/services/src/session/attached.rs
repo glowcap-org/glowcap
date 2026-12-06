@@ -41,11 +41,11 @@ pub use events::{Attachment, Author, Batch, Change, Conversation, Event, Kind, L
 use fault::ViewFault;
 #[cfg(feature = "test-support")]
 pub use fault::{forfeit_reached, meet_before_keeping_direct};
-pub use files::Outgoing;
 /// The write a fetch makes, for a stand-in session that saves its own bytes
 /// the way a fetch does.
 #[cfg(feature = "test-support")]
 pub use files::write as write_file;
+pub use files::{Outgoing, under_way as write_under_way};
 pub use grant::{
 	Grant, GrantId, Grants, Issued, Lifecycle, State, change, describe, inventory, issue_at, issue_under, place,
 };

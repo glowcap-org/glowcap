@@ -418,3 +418,33 @@ async fn a_fetch_whose_run_ends_mid_write_leaves_nothing_in_the_inbox() {
 }
 
 mod fetches;
+
+/// A steering fetch first polled after its run has left makes nothing, not
+/// even the turn's directory, which that turn's removal may have taken.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_fetch_first_polled_after_its_run_left_makes_no_directory() {
+	use crate::bot::rooms::files::Files;
+	use std::slice::from_ref;
+	let mut at = working("bot-intake-fetch-after-gone");
+	let root = at.store.root().to_owned();
+	let (session, work) = (root.join("session"), root.join("work"));
+	std::fs::create_dir_all(session.join("files")).unwrap();
+	std::fs::create_dir_all(&work).unwrap();
+	std::fs::write(session.join("files/t-0"), "1").unwrap();
+	let rooms = Files::open(&session);
+	let (open, _) = at.steers.open(&at.room, at.id, None);
+	queue_filed(&mut at.lanes, &at.room);
+	let wanted = only(held!(at).unwrap());
+	let gone = at.steers.gone(&at.room, wanted.run);
+	let ends = Instant::now() + Duration::from_secs(30);
+	let line = from_ref(&wanted.trigger);
+	let fetching = inbox::fetch_more((&rooms, &at.store), &work, at.id, line, ends, gone.wait());
+	drop(open);
+	let [files] = <[Vec<Fetched>; 1]>::try_from(fetching.await).unwrap();
+	assert!(
+		matches!(files.as_slice(), [Fetched::Skipped(why)] if why.contains("stopped")),
+		"{files:?}"
+	);
+	assert!(!work.join("inbox").exists(), "the fetch made a directory");
+}
