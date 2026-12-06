@@ -180,7 +180,10 @@ pub fn withdraw(self: *Node, receipt: Receipt) void {
                 state.abandonLocalPromiseProjection(receipt.export_position);
         }
     }
-    if (!proxy.provisional or proxy.recipients.items.len != 0) return;
+    if (proxy.recipients.items.len != 0) return;
+    // A committed proxy left with no recipient settles nobody: it leaves as a
+    // recipient's close removes one.
+    if (!proxy.provisional) return topology.remove(self, receipt.home_key);
 
     var withdrawn = topology.take(self, receipt.home_key) orelse unreachable;
     topology.unindexProxy(self, receipt.home_key.home, &withdrawn);

@@ -425,3 +425,41 @@ test "a close of a session that is both a home and a recipient drains both chain
     try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 1), try proxyChain(&node, home));
 }
+
+test "a withdraw that empties a committed proxy removes it and its home listener" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xcd)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{});
+    const sender = try node.registerPeer(.{});
+    const before = try node.registerPeer(.{});
+    var counterparts: [2]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ home, sender }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xce + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    // A committed recipient opens the proxy, a provisional one joins, and the
+    // committed one's close leaves only the provisional one.
+    const listener = try project(&node, home, before, 4);
+    const promise = try node.enrollForeign(home, model.FarRef.promise(4));
+    const peer = node.peer(sender).?;
+    try peer.session_state.registerImport(.from(2));
+    peer.openProvisional();
+    try peer.sendBorrowed(.{ .deliver = .{ .target = .{ .far = model.FarRef.object(2) }, .args = &.{.{ .reference = promise }} } });
+    node.peer(before).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 1), onlyProxy(&node).recipients.items.len);
+
+    const Ignore = struct {
+        fn retracted(_: *anyopaque, _: engine.OutboundAnswerTarget) void {}
+    };
+    var context: u8 = 0;
+    peer.retractProvisional(&context, Ignore.retracted);
+    try std.testing.expectEqual(@as(usize, 0), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 0), try proxyChain(&node, home));
+    // A later fire names no proxy listener, so the Host passes it on as an
+    // ordinary deliver.
+    try std.testing.expect(!node.isProxyHomeListener(home, listener));
+    try std.testing.expect(!node.breakProxyListenerFire(home, listener));
+}
