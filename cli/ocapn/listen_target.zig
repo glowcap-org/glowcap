@@ -84,8 +84,9 @@ pub fn choose(
 }
 
 /// Make the transport `choice` names. A relay choice fills `relay` with the
-/// provider the listener leases, and leaves it null when that fails. It
-/// reads nothing from the identity, so a caller builds before it makes one.
+/// provider the listener leases. After an error the slot is null, or holds
+/// the live provider whose release was refused, which its caller still owns.
+/// It reads nothing from the identity, so a caller builds before it makes one.
 pub fn build(ctx: *Ctx, choice: *const Choice, relay: *?relay_runtime.Provider) !ListenTarget {
     const wanted = switch (choice.*) {
         .tcp => |designator| return .{
@@ -102,9 +103,8 @@ pub fn build(ctx: *Ctx, choice: *const Choice, relay: *?relay_runtime.Provider) 
         return if (err == error.RelayTrustRefused) error.Usage else err;
     };
     const options = relay_runtime.relayOptions(ctx, &relay.*.?) catch |err| {
-        // Nothing leases the TLS runtime yet, and a refused release is said.
-        _ = relay_runtime.deinitAndReport(ctx, &relay.*.?);
-        relay.* = null;
+        // A refused release is said, and the provider stays in the slot.
+        if (relay_runtime.deinitAndReport(ctx, &relay.*.?) == null) relay.* = null;
         return err;
     };
     return .{
