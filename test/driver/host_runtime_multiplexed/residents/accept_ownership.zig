@@ -446,6 +446,8 @@ pub const AcceptOwnershipResident = struct {
 
     fn tryWrite(ctx: *anyopaque, _: usize, bytes: []const u8) isize {
         const out = of(ctx).written orelse return @intCast(bytes.len);
+        // tolerant: a refused capture fails this write, so the runtime closes
+        // the wire and the scenario that set the capture fails on it.
         out.appendSlice(std.testing.allocator, bytes) catch return -1;
         return @intCast(bytes.len);
     }
