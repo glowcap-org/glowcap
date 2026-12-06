@@ -418,9 +418,11 @@ commits that will be squashed.
 
 For a GitHub-signed PR update, call `createCommitOnBranch` through
 `gh api graphql`. Supply the staged file changes and the
-PR's current head as `expectedHeadOid`. Before advancing the local branch,
-check that GitHub verified the signature and that the commit's tree matches
-`git write-tree`.
+PR's current head as `expectedHeadOid`. That head must be the parent of the
+local commit. The call writes each file whole, so a change staged on an older
+commit returns every file it names to that older version. Before advancing
+the local branch, check that GitHub verified the signature and that the
+commit's tree matches `git write-tree`.
 
 For a locally signed commit, use `git commit -S` and `git verify-commit`
 before pushing.
