@@ -62,6 +62,7 @@ const foundation = @import("foundation");
 const model = @import("model");
 const ImportRelease = @import("import_release_outbox.zig").Batch;
 const Session = @import("mod.zig").Session;
+const positions = @import("references/positions.zig");
 
 /// One live import position. `count` is every wire retain the partner's
 /// mentions granted. `session_held` is how many of those the session keeps
@@ -553,7 +554,7 @@ pub const ImportTable = struct {
         // tolerant: only an identity-bearing import has a memo to drop.
         if (self.identities) |map| _ = map.remove(position.int());
         const owner: *Session = @fieldParentPtr("imports", self);
-        owner.endRetiredImport(position);
+        positions.endRetiredImport(owner, position);
     }
 
     fn identityMap(self: *ImportTable, allocator: std.mem.Allocator) !*IdentityMap {
