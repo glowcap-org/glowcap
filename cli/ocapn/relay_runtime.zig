@@ -103,6 +103,7 @@ pub fn readTrust(ctx: *Ctx) (TrustError || error{OutOfMemory})!Trust {
 /// parse its roots. The caller has checked the URLs with `checkUrls` and read
 /// `trust` with `readTrust`, so nothing here checks them again. A trust file
 /// the TLS runtime refuses is the caller's mistake, said by its variable.
+/// System roots it cannot load are said with the variable that replaces them.
 /// `register_url` always comes from `--rendezvous`.
 pub fn init(
     ctx: *Ctx,
@@ -120,7 +121,15 @@ pub fn init(
                     ctx.logErr("GLOWCAP_RELAY_CA_FILE {s} holds no root certificate the TLS runtime accepts. Point it at a PEM file of root certificates, " ++ unset_trust, .{pem.path});
                     return error.RelayTrustRefused;
                 },
-                .system => {},
+                // A set trust file replaces the system store, which the TLS
+                // runtime then never reads.
+                .system => if (chain.cause == error.SystemTrustUnavailable or chain.cause == error.InvalidSystemTrustStore) {
+                    ctx.logErr(
+                        "relay initialization: {s} (and {d} later failure(s)). Set GLOWCAP_RELAY_CA_FILE to a PEM file of root certificates to use in place of the system roots",
+                        .{ chain.primaryName(), chain.secondary_count },
+                    );
+                    return error.RelayInitializationFailed;
+                },
             }
             ctx.logErr(
                 "relay initialization: {s} (and {d} later failure(s))",
