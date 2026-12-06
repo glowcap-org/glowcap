@@ -96,6 +96,20 @@ fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
 	assert_eq!(feed.answer(control, Reply::Decline), Err(SETTLED));
 }
 
+/// Approvals wait for a reader only once the operator's reference lists the
+/// turn. Until then, and when the listing fails, questions follow whether
+/// the askers can answer them.
+#[test]
+fn approvals_are_answerable_only_once_the_operators_reference_lists_the_turn() {
+	let root = Scratch::create("bot-feed-listed");
+	let feed = feeding(&root);
+	let (unlisted, _) = feed.answers();
+	assert!(unlisted.questions && !unlisted.approvals, "{unlisted:?}");
+	feed.listed();
+	let (listed, _) = feed.answers();
+	assert!(listed.questions && listed.approvals, "{listed:?}");
+}
+
 #[test]
 fn a_turn_is_called_off_once_and_a_turn_whose_ending_is_known_refuses() {
 	let root = Scratch::create("bot-feed-call-off");

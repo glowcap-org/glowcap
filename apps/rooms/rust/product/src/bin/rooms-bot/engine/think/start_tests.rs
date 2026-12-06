@@ -54,16 +54,20 @@ impl Calls {
 		calls.0.push(what.to_owned());
 	}
 
-	/// Everything noted up to the agent's prompt, and nothing kept after.
+	/// Everything noted since the last take.
 	fn take(&self) -> Vec<String> {
 		let mut calls = self.0.lock().unwrap();
 		calls.1 = rooms_platform::storage::synced();
-		let mut taken = std::mem::take(&mut calls.0);
-		if let Some(at) = taken.iter().position(|what| what == AGENT) {
-			taken.truncate(at + 1);
-		}
-		taken
+		std::mem::take(&mut calls.0)
 	}
+}
+
+/// What `calls` noted up to the agent's prompt, and nothing after.
+fn until_agent(mut calls: Vec<String>) -> Vec<String> {
+	if let Some(at) = calls.iter().position(|what| what == AGENT) {
+		calls.truncate(at + 1);
+	}
+	calls
 }
 
 /// The entry that marks the agent given its prompt.
@@ -246,10 +250,12 @@ enum Stage {
 	Done,
 }
 
-/// The shell agent's thread, which notes when the agent is given a prompt.
+/// The shell agent's thread, which notes when the agent is given a prompt,
+/// and takes a next turn only when `takes_next`.
 struct Script {
 	stage: Stage,
 	calls: Calls,
+	takes_next: bool,
 }
 
 impl Thread for Script {
@@ -259,7 +265,7 @@ impl Thread for Script {
 		vec!["P\n".into()]
 	}
 	fn next(&mut self, id: &str, prompt: &str) -> Option<Vec<String>> {
-		self.ready().then(|| self.open(id, prompt))
+		(self.takes_next && self.ready()).then(|| self.open(id, prompt))
 	}
 	fn say(&mut self, _id: &str, _text: &str) -> Vec<String> {
 		Vec::new()
@@ -303,7 +309,10 @@ impl Thread for Script {
 	}
 }
 
-struct Agent(Calls);
+struct Agent {
+	calls: Calls,
+	takes_next: bool,
+}
 
 impl Harness for Agent {
 	fn name(&self) -> &'static str {
@@ -321,7 +330,8 @@ impl Harness for Agent {
 				prompt: turn.prompt.to_owned(),
 				thread: Box::new(Script {
 					stage: Stage::Idle,
-					calls: self.0.clone(),
+					calls: self.calls.clone(),
+					takes_next: self.takes_next,
 				}),
 			},
 			prepare: Vec::new(),
@@ -359,12 +369,11 @@ fn asked(seq: u64) -> Asked {
 	}
 }
 
-/// Two turns of one room: the first starts the agent's process and the
-/// second takes it waiting. Each list is what its start asked of the session
-/// before the agent had the prompt.
-#[tokio::test]
-async fn a_turn_start_asks_the_session_only_what_the_agent_needs_first() {
-	let scratch = Scratch::create("bot-turn-start-calls");
+/// Two turns of one room, whose first starts the agent's process and whose
+/// second the waiting agent takes when it `takes_next`. Answers what each
+/// turn asked of the session.
+async fn two_turns(label: &str, takes_next: bool) -> (Vec<String>, Vec<String>) {
+	let scratch = Scratch::create(label);
 	let (bot, session) = (scratch.join("bot"), scratch.join("session"));
 	std::fs::create_dir_all(&session).unwrap();
 	std::fs::write(session.join("hosting"), "").unwrap();
@@ -375,7 +384,10 @@ async fn a_turn_start_asks_the_session_only_what_the_agent_needs_first() {
 		files: Files::open(&session),
 		calls: calls.clone(),
 	};
-	let harness = Agent(calls.clone());
+	let harness = Agent {
+		calls: calls.clone(),
+		takes_next,
+	};
 	let config = Config {
 		harness: "agent".into(),
 		model: None,
@@ -411,7 +423,16 @@ async fn a_turn_start_asks_the_session_only_what_the_agent_needs_first() {
 	let fresh = calls.take();
 	let second = start(2);
 	assert_eq!(run(&env, second, &mut stop).await.unwrap(), Step::Deliver);
-	let waiting = calls.take();
+	(fresh, calls.take())
+}
+
+/// Each list is what a start asked of the session before the agent had the
+/// prompt: one that starts the agent's process, and one the waiting agent
+/// takes.
+#[tokio::test]
+async fn a_turn_start_asks_the_session_only_what_the_agent_needs_first() {
+	let (fresh, waiting) = two_turns("bot-turn-start-calls", true).await;
+	let (fresh, waiting) = (until_agent(fresh), until_agent(waiting));
 	// The operator's reference lists the turn (open, share, link, change bot)
 	// while the agent line posts (base, send, keep).
 	let first = [
@@ -452,4 +473,17 @@ async fn a_turn_start_asks_the_session_only_what_the_agent_needs_first() {
 		(fresh, waiting),
 		(first.map(String::from).to_vec(), next.map(String::from).to_vec())
 	);
+}
+
+/// A waiting agent that cannot take the turn gives it to a new agent, and the
+/// turn is linked once, with the new agent's thread.
+#[tokio::test]
+async fn a_turn_the_waiting_agent_cannot_take_starts_a_new_agent_linked_once() {
+	let (_, second) = two_turns("bot-turn-start-untaken", false).await;
+	let count = |call: &str| second.iter().filter(|what| *what == call).count();
+	assert_eq!(count(AGENT), 1, "one new agent has the prompt: {second:?}");
+	// The operator's reference links the transcript, and the transcript's
+	// head and the agent's thread link each other once.
+	assert_eq!(count("link"), 3, "{second:?}");
+	assert_eq!(count("change thread"), 1, "the thread lists the turn once: {second:?}");
 }

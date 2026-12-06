@@ -45,8 +45,8 @@ pub enum Untaken {
 	Ended(Vec<String>),
 }
 
-/// Give a thread that ran its last turn the conversation's next turn's
-/// `prompt`.
+/// Give the thread's process the prompt of the conversation's next turn,
+/// with nothing heard yet.
 pub async fn take(
 	mut live: Live,
 	prompt: String,
