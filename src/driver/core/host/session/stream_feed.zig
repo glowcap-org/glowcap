@@ -130,8 +130,7 @@ fn nextFrame(session: *HostSession, bytes: []const u8) !?struct { body: []const 
 const Refusal = error{ MalformedFrame, FrameTooLarge };
 
 fn refuse(peer: *engine.Peer, err: Refusal) Refusal {
-    peer.emitFailure(err);
-    peer.stepToIdle() catch |step_err| peer.recordFailure(step_err);
+    peer.failClosed(err);
     return err;
 }
 
@@ -213,8 +212,7 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
             // dispatch error. Preserve the concrete cause in the peer's abort
             // and terminal state. The stream projection reports that state.
             else => terminal: {
-                session.served.port.peer.recordFailure(err);
-                host_pump.condemnAndClose(self, session, .other, @errorName(err));
+                host_pump.endSession(self, session, err);
                 break :terminal HostError.SessionCondemned;
             },
         };

@@ -47,7 +47,6 @@ pub fn condemn(self: *Host, session: *HostSession, kind: model.AbortKind, messag
     retireAuthority(self, session, session.served.closeReason(message)) catch |err| if (first_error == null) {
         first_error = err;
     };
-    pump_schedule.markDirty(self, session.peer_handle);
     if (session.served.hasOutbound()) pump_schedule.queueUniqueSessionAction(self, .flush, session.peer_handle);
     pump_schedule.queueUniqueSessionAction(self, .close, session.peer_handle);
     if (first_error) |err| return err;
@@ -63,7 +62,6 @@ fn retire(self: *Host, session: *HostSession, reason: []const u8) actors.Ingress
     const hold = self.callback_latch.hold();
     defer hold.release();
     const retired = retireAuthority(self, session, reason);
-    pump_schedule.markDirty(self, session.peer_handle);
     if (session.served.hasOutbound()) pump_schedule.queueUniqueSessionAction(self, .flush, session.peer_handle);
     pump_schedule.queueUniqueSessionAction(self, .close, session.peer_handle);
     return retired;
@@ -94,13 +92,16 @@ fn retireAuthority(self: *Host, session: *HostSession, reason: []const u8) actor
     return self.cancelSessionIngress(session, reason);
 }
 
-/// End a session whose own drive failed with `err` outside the retry set,
-/// where it failed, so no verb on another session hears it. Its Peer fails
-/// first, as on the fed path (`peerFailed`), which projects the cause unless
-/// the engine already did, and then the session retires, so its flush carries
-/// any abort. A retirement that cannot finish its cleanup is recorded
-/// beside the cause.
-pub fn endDrivenSession(self: *Host, session: *HostSession, err: anyerror) void {
+/// End a session for a local cause `err` that nothing can retry, where it
+/// failed, so no verb on another session hears it. Its Peer fails first, as on
+/// the fed path (`peerFailed`), which projects the cause unless the engine
+/// already did, so the partner hears the abort the table gives `err` and never
+/// an error name. Then the session retires, so its flush carries that abort and
+/// the embedder can read the recorded cause. A retirement that cannot finish its
+/// cleanup is recorded beside the cause. A session already ending keeps its
+/// cause and its last word, and `err` is recorded beside that cause.
+pub fn endSession(self: *Host, session: *HostSession, err: anyerror) void {
+    if (session.isTerminating()) return session.served.port.peer.recordSecondaryFailure(err);
     peerFailed(session, err);
     retire(self, session, session.served.closeReason(@errorName(err))) catch |cleanup_err|
         session.served.port.peer.recordSecondaryFailure(cleanup_err);

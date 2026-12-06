@@ -357,3 +357,53 @@ test "a sealed session whose staged feed reaches the waterline leaves the whole 
     try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
     try std.testing.expectEqual(tail, pair.b.feed_tail.len);
 }
+
+test "a held malformed tail ends its session once, with the decode abort and the decode cause alone" {
+    const allocator = std.testing.allocator;
+    var client = test_host.init(allocator, @as([32]u8, @splat(0x61)), Host.Options.init(.unchecked, frame_cap));
+    defer client.deinit();
+    var server = test_host.init(allocator, @as([32]u8, @splat(0x62)), Host.Options.init(.unchecked, frame_cap));
+    defer server.deinit();
+    var dials: std.ArrayList(harness.ParkedDial) = .empty;
+    defer dials.deinit(allocator);
+    const pair = try harness.openPair(allocator, &client, &server, "127.0.0.1:7173", &dials);
+    const session = pair.b;
+    // The terminal flush must leave earlier queued input for teardown.
+    _ = try client.fetch(pair.a, "nothing");
+    const queued = (try pair.a.takeOutbound()) orelse return error.NoFrame;
+    try session.served.port.peer.feedOwned(queued);
+    driver.core.testing.markDirty(&server, session.peer_handle);
+    try session.feed_tail.absorbBytes(allocator, "x");
+
+    try std.testing.expectError(error.SessionCondemned, session.resumeFeed());
+    try server.progressSessionCloses(0);
+
+    try std.testing.expect(session.isTerminating());
+    const cause = session.lastAbort() orelse return error.NoCauseRecorded;
+    try std.testing.expectEqualStrings("MalformedFrame", cause.error_name);
+    try std.testing.expect(cause.secondary_error_name.text == null);
+    try std.testing.expectEqual(@as(u8, 0), cause.secondary_error_count);
+
+    const flush = (try server.nextAction()) orelse return error.NoFlushAction;
+    try std.testing.expect(flush == .flush);
+    try std.testing.expectEqual(session.peer_handle, flush.flush);
+    var frames: usize = 0;
+    while (try session.takeOutbound()) |sent_value| {
+        var sent = sent_value;
+        defer sent.deinit();
+        frames += 1;
+        // tolerant: the partner refuses what follows an abort, and what it
+        // heard is asserted below.
+        client.feed(pair.a, sent.view()) catch {};
+    }
+    try std.testing.expectEqual(@as(usize, 1), frames);
+    const heard = pair.a.served.partnerAbort() orelse return error.NoAbortHeard;
+    const table = glowcap.ocapn.engine.abort_projection.abortForError(error.MalformedFrame).?;
+    try std.testing.expectEqual(table.kind, heard.kind);
+    try std.testing.expectEqualStrings(table.message, heard.message);
+
+    const close = (try server.nextAction()) orelse return error.NoCloseAction;
+    try std.testing.expect(close == .close);
+    try std.testing.expectEqual(session.peer_handle, close.close);
+    try server.releaseSession(session);
+}

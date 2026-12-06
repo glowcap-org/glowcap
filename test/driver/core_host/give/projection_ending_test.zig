@@ -9,10 +9,18 @@ const BreakCause = glowcap.foundation.break_cause.BreakCause;
 const capture = @import("../../../support/capture.zig");
 const trio = @import("../../vow_capability/trio.zig");
 const driver = glowcap.driver;
+const model = glowcap.ocapn.model;
+const engine = glowcap.ocapn.engine;
 const Trio = trio.Trio;
 const ReaderB = trio.ReaderB;
 const ReaderC = trio.ReaderC;
 const GreeterB = trio.GreeterB;
+
+/// The abort the table gives the refusal a full answer store raises, which is
+/// all the partner hears of it.
+fn fullStoreAbort() engine.abort_projection.InboundAbort {
+    return engine.abort_projection.abortForError(error.RetainedAnswerCapExceeded).?;
+}
 
 /// A pending vow passed to both recipients, each listening on it, with the
 /// second recipient's store of sent answers full.
@@ -49,14 +57,18 @@ const Fixture = struct {
     }
 
     /// A later verb on the healthy session runs, and only the full session
-    /// ended, and its partner was told the refusal that ended it.
+    /// ended, and its partner was told the abort the table gives that refusal,
+    /// never its error name.
     fn expectOnlyFullSessionEnded(f: *Fixture) !void {
         const probe = try f.t.fetchHeldOn(&f.t.a, f.t.ab.a, "reader");
         try std.testing.expect(f.t.ab.a.sessionOpen());
         try std.testing.expect(f.t.ab.a.lastAbort() == null);
         try std.testing.expect(f.t.ac.a.isTerminating());
-        const cause = f.t.ac.b.served.partnerAbort() orelse return error.NoCauseRecorded;
-        try std.testing.expectEqualStrings("RetainedAnswerCapExceeded", cause.message);
+        const own = f.t.ac.a.lastAbort() orelse return error.NoCauseRecorded;
+        try std.testing.expectEqualStrings("RetainedAnswerCapExceeded", own.error_name);
+        const cause = f.t.ac.b.served.partnerAbort() orelse return error.NoAbortHeard;
+        try std.testing.expectEqual(@as(model.AbortKind, fullStoreAbort().kind), cause.kind);
+        try std.testing.expectEqualStrings(fullStoreAbort().message, cause.message);
         try std.testing.expect(!f.t.a.node.hasAction());
         try f.t.a.releaseCapability(probe, 1);
         try std.testing.expectEqual(@as(usize, 0), f.projections());
@@ -79,7 +91,7 @@ test "core host: a settlement one projection recipient's full answer store refus
     try std.testing.expect(f.b_sent.fired and !f.b_sent.broken);
     try std.testing.expectEqualStrings("from the target", f.b_sent.text());
     try std.testing.expect(f.c_sent.broken);
-    try std.testing.expect(std.mem.find(u8, f.c_sent.text(), "RetainedAnswerCapExceeded") != null);
+    try std.testing.expect(std.mem.find(u8, f.c_sent.text(), fullStoreAbort().message) != null);
     try f.t.expectState(f.cap, .fulfilled);
     try f.t.a.releaseCapability(f.cap, 1);
 }
@@ -96,7 +108,7 @@ test "core host: a break one projection recipient's full answer store refuses en
     try std.testing.expect(f.b_sent.fired and f.b_sent.broken);
     try std.testing.expectEqualStrings("no greeting", f.b_sent.text());
     try std.testing.expect(f.c_sent.broken);
-    try std.testing.expect(std.mem.find(u8, f.c_sent.text(), "RetainedAnswerCapExceeded") != null);
+    try std.testing.expect(std.mem.find(u8, f.c_sent.text(), fullStoreAbort().message) != null);
     try f.t.expectState(f.cap, .broken);
     try f.t.a.releaseCapability(f.cap, 1);
 }
