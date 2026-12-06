@@ -77,14 +77,15 @@ pub fn choose(
     const dial_source = if (relay_url_opt != null) "--rendezvous-relay" else "GLOWCAP_RENDEZVOUS";
     relay_runtime.checkUrls(ctx, dial_url, dial_source, register_url) catch return error.Usage;
     const trust = relay_runtime.readTrust(ctx) catch |err| switch (err) {
-        error.RelayTrustReadFailed => return error.Usage,
+        error.RelayTrustRefused => return error.Usage,
         error.OutOfMemory => return error.OutOfMemory,
     };
     return .{ .relay = .{ .register_url = register_url, .dial_url = dial_url, .trust = trust } };
 }
 
 /// Make the transport `choice` names. A relay choice fills `relay` with the
-/// provider the listener leases, and leaves it null when that fails.
+/// provider the listener leases, and leaves it null when that fails. It
+/// reads nothing from the identity, so a caller builds before it makes one.
 pub fn build(ctx: *Ctx, choice: *const Choice, relay: *?relay_runtime.Provider) !ListenTarget {
     const wanted = switch (choice.*) {
         .tcp => |designator| return .{
@@ -97,8 +98,8 @@ pub fn build(ctx: *Ctx, choice: *const Choice, relay: *?relay_runtime.Provider) 
     relay.* = @as(relay_runtime.Provider, undefined);
     relay_runtime.init(ctx, &relay.*.?, wanted.dial_url, wanted.register_url, wanted.trust) catch |err| {
         relay.* = null;
-        // The provider named the URL at fault: a caller's mistake.
-        return if (err == error.InvalidRendezvousUrl) error.Usage else err;
+        // The TLS runtime refused the trust file: a caller's mistake.
+        return if (err == error.RelayTrustRefused) error.Usage else err;
     };
     return .{
         .transports = .{ .symbols = &.{.keyed_relay}, .relay = try relay.*.?.options(ctx.io) },

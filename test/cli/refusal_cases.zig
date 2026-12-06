@@ -232,6 +232,18 @@ test "a refusal that needs only the arguments makes no state directory" {
             try expectNoState(io, state);
         }
     }
+    // A file the TLS runtime refuses is refused by its variable too.
+    var garbage_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const garbage = try scratch.join(&garbage_buf, "garbage.pem");
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = garbage, .data = "not a certificate\n" });
+    try runtime.environ.put("GLOWCAP_RELAY_CA_FILE", garbage);
+    // The background listen goes first: it returns even when the refusal is
+    // missing, where the foreground one would keep listening.
+    for ([_]Verb{ .listen_mcp, .listen_argv }) |verb| {
+        try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, verb, relay));
+        try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", garbage });
+        try expectNoState(io, state);
+    }
     _ = runtime.environ.swapRemove("GLOWCAP_RELAY_CA_FILE");
 
     try runtime.environ.put("GLOWCAP_RENDEZVOUS", "http://relay.example/relay");

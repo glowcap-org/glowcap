@@ -41,8 +41,9 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
         error.OutOfMemory => return err,
     };
     defer choice.deinit(ctx.gpa);
-    const accept_key = ctx.identity() catch |err| return ctx_mod.identityExit(err);
 
+    // Built before the identity, so a trust file the TLS runtime refuses
+    // makes no state.
     var relay: ?relay_runtime.Provider = null;
     const target = listen_target.build(ctx, &choice, &relay) catch |err| switch (err) {
         error.Usage => return exit_codes.usage,
@@ -52,6 +53,7 @@ pub fn run(ctx: *Ctx, parsed: *Parsed) !u8 {
     // The TLS runtime holds its own copy of the trust, so the read bytes go
     // now rather than at the end of a listen that may run for days.
     choice.deinit(ctx.gpa);
+    const accept_key = ctx.identity() catch |err| return finishListen(ctx, null, &relay, ctx_mod.identityExit(err));
 
     var server = driver.listen(
         ctx.gpa,

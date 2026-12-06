@@ -41,15 +41,16 @@ pub const Provider = struct {
 pub const FailureChain = glowcap.foundation.FailureChain;
 
 /// The roots a relay's TLS runtime trusts: the system's, or the PEM bytes the
-/// file `GLOWCAP_RELAY_CA_FILE` names, owned until `deinit`.
+/// file `GLOWCAP_RELAY_CA_FILE` names, owned until `deinit`. The path borrows
+/// the environment, so a refusal of the bytes can name their file.
 pub const Trust = union(enum) {
     system,
-    pem: []u8,
+    pem: struct { bytes: []u8, path: []const u8 },
 
     fn tls(self: Trust) relay_tls.Trust {
         return switch (self) {
             .system => .system,
-            .pem => |bytes| .{ .copied_pem = bytes },
+            .pem => |pem| .{ .copied_pem = pem.bytes },
         };
     }
 
@@ -57,22 +58,26 @@ pub const Trust = union(enum) {
     pub fn deinit(self: *Trust, gpa: std.mem.Allocator) void {
         switch (self.*) {
             .system => {},
-            .pem => |bytes| gpa.free(bytes),
+            .pem => |pem| gpa.free(pem.bytes),
         }
         self.* = .system;
     }
 };
 
+/// A trust file the CLI refused, already said with its next action.
+pub const TrustError = error{RelayTrustRefused};
+
+const unset_trust = "or unset it to use the system roots";
+
 /// Read the trust `GLOWCAP_RELAY_CA_FILE` names, or the system's when it is
 /// unset. A variable that names no file, a file that cannot be read, and an
 /// empty file are refused, each said once with its next action. It makes
 /// nothing, so a caller reads it before any effect.
-pub fn readTrust(ctx: *Ctx) error{ RelayTrustReadFailed, OutOfMemory }!Trust {
+pub fn readTrust(ctx: *Ctx) (TrustError || error{OutOfMemory})!Trust {
     const path = ctx.environ.get("GLOWCAP_RELAY_CA_FILE") orelse return .system;
-    const unset = "or unset it to use the system roots";
     if (path.len == 0) {
-        ctx.logErr("GLOWCAP_RELAY_CA_FILE is set but names no file. Set it to a PEM file of root certificates, " ++ unset, .{});
-        return error.RelayTrustReadFailed;
+        ctx.logErr("GLOWCAP_RELAY_CA_FILE is set but names no file. Set it to a PEM file of root certificates, " ++ unset_trust, .{});
+        return error.RelayTrustRefused;
     }
     const pem = std.Io.Dir.cwd().readFileAlloc(
         ctx.io,
@@ -82,39 +87,46 @@ pub fn readTrust(ctx: *Ctx) error{ RelayTrustReadFailed, OutOfMemory }!Trust {
     ) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            ctx.logErr("cannot read GLOWCAP_RELAY_CA_FILE {s}: {s}. Point it at a readable PEM file, " ++ unset, .{ path, @errorName(err) });
-            return error.RelayTrustReadFailed;
+            ctx.logErr("cannot read GLOWCAP_RELAY_CA_FILE {s}: {s}. Point it at a readable PEM file, " ++ unset_trust, .{ path, @errorName(err) });
+            return error.RelayTrustRefused;
         },
     };
     if (pem.len == 0) {
         ctx.gpa.free(pem);
-        ctx.logErr("GLOWCAP_RELAY_CA_FILE {s} is an empty file. Point it at a PEM file of root certificates, " ++ unset, .{path});
-        return error.RelayTrustReadFailed;
+        ctx.logErr("GLOWCAP_RELAY_CA_FILE {s} is an empty file. Point it at a PEM file of root certificates, " ++ unset_trust, .{path});
+        return error.RelayTrustRefused;
     }
-    return .{ .pem = pem };
+    return .{ .pem = .{ .bytes = pem, .path = path } };
 }
 
-/// Make the relay TLS runtime over `trust`, which stays the caller's. The
-/// caller has checked the URLs with `checkUrls` and read `trust` with
-/// `readTrust`, so nothing here checks them again. `register_url` always
-/// comes from `--rendezvous`.
+/// Make the relay TLS runtime over `trust`, which stays the caller's, and
+/// parse its roots. The caller has checked the URLs with `checkUrls` and read
+/// `trust` with `readTrust`, so nothing here checks them again. A trust file
+/// the TLS runtime refuses is the caller's mistake, said by its variable.
+/// `register_url` always comes from `--rendezvous`.
 pub fn init(
     ctx: *Ctx,
     provider: *Provider,
     relay_url: []const u8,
     register_url: ?[]const u8,
     trust: Trust,
-) !void {
+) (TrustError || error{ RelayInitializationFailed, OutOfMemory })!void {
     switch (relay_tls.initTlsOwner(ctx.io, ctx.gpa, trust.tls())) {
         .ready => |ready| provider.* = .{ .relay_url = relay_url, .register_url = register_url, .tls = ready.owner },
         .failed => |failure| {
             const chain = failure.chain();
+            switch (trust) {
+                .pem => |pem| if (chain.cause == error.InvalidTrustSnapshot) {
+                    ctx.logErr("GLOWCAP_RELAY_CA_FILE {s} holds no root certificate the TLS runtime accepts. Point it at a PEM file of root certificates, " ++ unset_trust, .{pem.path});
+                    return error.RelayTrustRefused;
+                },
+                .system => {},
+            }
             ctx.logErr(
                 "relay initialization: {s} (and {d} later failure(s))",
                 .{ chain.primaryName(), chain.secondary_count },
             );
             return switch (chain.cause) {
-                error.InvalidRelayUrl => error.InvalidRendezvousUrl,
                 error.OutOfMemory => error.OutOfMemory,
                 else => error.RelayInitializationFailed,
             };
