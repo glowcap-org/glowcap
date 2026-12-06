@@ -5,6 +5,8 @@
 // over when pressed. A switch is named by its setting alone and says on or
 // off as its state, so a screen reader hears the state once. The change
 // settles once the agent answers it, and a refused one says why beside them.
+// While a change is pending each control refuses a press but stays where the
+// keyboard can reach it, so the control a reader chose with keys keeps focus.
 // A copy outside the conversation, or of an ended session, shows the same
 // words as plain text. The session's view is the one place a setting changes.
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
@@ -49,7 +51,7 @@ export function ThreadSettings({ value, call }: LiveDrawn<Thread>) {
 	);
 }
 
-function Setting({ setting, press }: { setting: ThreadSetting; press: ControlPress | null }) {
+export function Setting({ setting, press }: { setting: ThreadSetting; press: ControlPress | null }) {
 	const { value } = setting;
 	if (press == null) {
 		return (
@@ -68,8 +70,10 @@ function Setting({ setting, press }: { setting: ThreadSetting; press: ControlPre
 					className="live-setting"
 					aria-checked={value.toggle}
 					aria-label={setting.name}
-					disabled={press.busy}
-					onClick={() => void press.run(setBody(setting.id, !value.toggle))}
+					aria-disabled={press.busy || undefined}
+					onClick={() => {
+						if (!press.busy) void press.run(setBody(setting.id, !value.toggle));
+					}}
 				>
 					{settingText(setting)}
 				</button>
@@ -92,6 +96,8 @@ function ChoiceMenu(
 	const held = choice.choices.some((offered) => offered.value === choice.current);
 	const pick = (value: string) => {
 		setOpen(false);
+		// The row goes with the menu, so the keyboard stays on the setting.
+		trigger.current?.focus();
 		if (value !== choice.current) void press.run(setBody(setting.id, value));
 	};
 	return (
@@ -103,8 +109,10 @@ function ChoiceMenu(
 				title={setting.name}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				disabled={press.busy}
-				onClick={() => setOpen((was) => !was)}
+				aria-disabled={press.busy || undefined}
+				onClick={() => {
+					if (!press.busy) setOpen((was) => !was);
+				}}
 			>
 				<span className="unseen">{liveSettingNamed(setting.name)}</span>
 				{settingText(setting)}

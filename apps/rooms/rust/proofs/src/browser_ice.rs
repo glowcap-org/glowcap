@@ -56,7 +56,7 @@ pub async fn rooms_browser_ice_contract(elsewhere: String) -> js_sys::Array {
 			let close = fixed.close();
 			tokio::pin!(close);
 			tokio::select! { biased;
-				_ = &mut close => panic!("close returned before the native certificate promise settled"),
+				_ = &mut close => panic!("close returned before the browser's certificate promise settled"),
 				() = std::future::ready(()) => {},
 			}
 			assert_eq!(pending.await.unwrap_err(), Error::Closed);
@@ -89,7 +89,7 @@ pub async fn rooms_browser_ice_cancel_contract(read_pending: js_sys::Promise) {
 		.await;
 }
 
-/// The JS fixture holds certificate promises without starting native work.
+/// The JS fixture holds certificate promises without starting the browser's key generation.
 #[wasm_bindgen]
 pub async fn rooms_browser_certificate_capacity(settle: js_sys::Function) {
 	super::install_panic_hook();

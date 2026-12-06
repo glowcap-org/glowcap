@@ -475,6 +475,10 @@ fn runRoom(io: std.Io, session: *driver.Session, allocator: std.mem.Allocator, s
     }
 }
 
+test {
+    _ = wire;
+}
+
 test "a wire null is an unknown count and an absent offer, not a malformed record" {
     const foreign = [_]driver.Value{
         .{ .string = "lobby" },     .void,                    .{ .string = "id-1" },        .{ .string = "foreign" },

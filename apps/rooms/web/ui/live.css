@@ -123,6 +123,11 @@
 .live-card[data-dim] .live-body {
 	opacity: 0.6;
 }
+/* A dimmed copy is the last state known, so its ring stands still: it says
+   the work was under way when the copy stopped, not that it still is. */
+[data-dim] .live-progress-mark[data-progress="working"]::after {
+	animation: none;
+}
 
 .live-body {
 	display: grid;

@@ -193,7 +193,8 @@
    the pointer over an invisible margin out to it, so a 26px icon or a word
    on a line stays its size and a fingertip still lands. A control already
    that large gets no margin. Each takes the pseudo-element its own drawing
-   leaves free: the button's spinner holds ::before, the icon's ::after.
+   leaves free: the button's spinner holds ::before, the icon's ::after,
+   and a session setting's switch dot its ::before.
    Only a control with no target inside it takes one, and a row stacked
    against its neighbors (a check row, an opened view's step, a session chip)
    keeps its drawn height: a margin there would cover the box inside it or
@@ -203,6 +204,7 @@
 .switch::before,
 .copy-field::after,
 .clamp-more::after,
+.live-setting::after,
 .attach-media.pending .act::after {
 	content: "";
 	position: absolute;
