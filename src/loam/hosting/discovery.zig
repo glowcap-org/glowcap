@@ -172,20 +172,19 @@ pub const Discovery = struct {
         }
     }
 
-    /// True when a discovery group was reading `id`. Each such group holds
-    /// the read's failure for its waiters.
+    /// True when a group reading `id` has a waiter to tell of the read's failure, and every group reading `id` leaves `reading` either way.
     pub fn readFinished(self: *Discovery, id: core.ObjectId, failure: ?anyerror) bool {
-        var matched = false;
-        for (self.groups) |*slot| if (slot.*) |*group| {
+        var told = false;
+        for (self.groups, 0..) |*slot, index| if (slot.*) |*group| {
             if (group.phase != .reading or !group.id.eql(id)) continue;
-            matched = true;
+            told = told or self.hasWaiter(index);
             group.phase = .record;
             if (failure) |err| {
                 group.failure = err;
                 group.phase = if (err == error.StaleCompletion) .record else if (err == error.Gone) .missing else .failed;
             }
         };
-        return matched;
+        return told;
     }
 
     pub fn advance(self: *Discovery) !void {

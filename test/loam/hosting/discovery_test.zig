@@ -264,7 +264,8 @@ test "loam publication retirement races cold lookup and unknown outcomes fail cl
 }
 
 test "loam publication cold read failure and cancellation retire all storage ownership" {
-    for ([_]bool{ false, true }) |cancel| {
+    const Case = enum { waiting, cancelled, cancelled_failed };
+    for ([_]Case{ .waiting, .cancelled, .cancelled_failed }) |case| {
         var fixture: f.Fixture = undefined;
         try fixture.init(.{});
         defer fixture.deinit();
@@ -281,19 +282,27 @@ test "loam publication cold read failure and cancellation retire all storage own
         try fixture.attached.completeLookup(lookup.ticket, fixture.data.backend.lookup(lookup));
         try fixture.attached.advance();
         const read = (try fixture.attached.nextWork()).?.read;
-        if (cancel) {
+        if (case != .waiting) {
             try fixture.host.releaseSession(pair.b);
             try client.releaseSession(pair.a);
             try std.testing.expectError(error.Busy, fixture.attached.destroy());
-            try fixture.attached.completeRead(read.ticket, fixture.data.backend.read(read));
-        } else {
-            const result = fixture.data.backend.read(read);
-            read.buffer[0] ^= 1;
-            // Discovery holds the failure for its waiter, so the completer is not told.
-            try fixture.attached.completeRead(read.ticket, result);
+        }
+        const result = fixture.data.backend.read(read);
+        switch (case) {
+            .cancelled => try fixture.attached.completeRead(read.ticket, result),
+            .waiting => {
+                read.buffer[0] ^= 1;
+                // Discovery holds the failure for its waiter, so the completer is not told.
+                try fixture.attached.completeRead(read.ticket, result);
+            },
+            .cancelled_failed => {
+                read.buffer[0] ^= 1;
+                // The group lost its last waiter, so only the completer can hear the failure.
+                try std.testing.expectError(error.Corrupt, fixture.attached.completeRead(read.ticket, result));
+            },
         }
         try fixture.attached.advance();
-        if (!cancel) {
+        if (case == .waiting) {
             try pairs.pumpToQuiescence(&.{pair});
             try std.testing.expectEqualStrings("Corrupt", captured.reason_buf[0..captured.reason_len]);
         }
