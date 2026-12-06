@@ -537,10 +537,17 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
     if (Internal.readyResident(self, start)) |index| return index;
     var limit = requested;
     var timed_resident: ?usize = null;
-    if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) _ = sampleWaitTime(self);
+    // The one reading the bounds, the park, and the descriptor wait measure
+    // from, taken after the last flush. What runs between it and the wait
+    // (deadline and `waitBoundMs` queries, row list, wake descriptor reads)
+    // neither blocks nor calls embedder code, and a declined park retires it.
+    // A poll takes it only to refresh a busy-polling turn, and every other
+    // wait takes it, so a deadline always has it.
+    var sampled_ms: ?i64 = null;
+    if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) sampled_ms = sampleWaitTime(self);
     if (limit != .poll) {
-        var sampled_ms = sampleWaitTime(self);
-        limit = limit.sooner(step.pendingDeadline(self, sampled_ms));
+        sampled_ms = sampleWaitTime(self);
+        limit = limit.sooner(step.pendingDeadline(self, sampled_ms.?));
         if (self.opts.busy_poll_ns != 0 and residents > 0) {
             if (Internal.spinForRecords(self, start, limit.remaining(sampled_ms))) |index| return index;
             _ = sampleWaitTime(self);
@@ -555,16 +562,20 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
             const remaining_ms = limit.remaining(sampled_ms);
             const bound = registered.resident.waitBoundMs(remaining_ms);
             if (bound < 0 or (remaining_ms >= 0 and bound >= remaining_ms)) continue;
-            limit = .{ .deadline = sampled_ms +| bound };
+            limit = .{ .deadline = sampled_ms.? +| bound };
             timed_resident = index;
         }
     }
     if (parking) park: {
-        const now_ms = if (limit == .deadline) net.clock.nowMs(self.io) else 0;
-        const timeout_ms = limit.remaining(now_ms);
+        const timeout_ms = limit.remaining(sampled_ms);
         if (limit == .deadline and timeout_ms == 0) break :park;
         const ended = self.residents.items[0].resident.park(timeout_ms);
-        if (ended == .unavailable) break :park;
+        if (ended == .unavailable) {
+            // A declined park may have spent time, so the descriptor wait
+            // below takes its own reading.
+            sampled_ms = null;
+            break :park;
+        }
         // A sibling's readiness ended the park through the watch on its
         // descriptor: it reaps now, as the descriptor poll would have
         // selected it.
@@ -584,7 +595,7 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
         .blocking => {},
         .stepped => |*stepped| self.extra_fd_scratch.appendAssumeCapacity(stepped.ready_set.wakeFd()),
     }
-    return switch (try descriptor_wait.wait(self, .operational, limit)) {
+    return switch (try descriptor_wait.wait(self, .operational, limit, sampled_ms)) {
         .ready => |idx| if (idx < residents) (start + idx) % residents else null,
         // A rest that ran the whole bound reached the timed resident's
         // deadline, and one the refusal's due ended says nothing about it.

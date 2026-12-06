@@ -85,6 +85,7 @@ pub const HostRuntime = struct {
         pub const descriptor_wait = runtime_descriptor_wait;
         pub const wait_signal_rows = runtime_providers.wait_signal_rows;
         pub const flushResidents = runtime_step.flushResidents;
+        pub const progressProbeWork = runtime_step.progressProbeWork;
     } else struct {};
 
     allocator: std.mem.Allocator,
