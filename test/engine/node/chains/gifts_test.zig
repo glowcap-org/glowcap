@@ -265,7 +265,7 @@ test "a promise-only batch refused as it finishes leaves its recipient's chain w
         failing.fail_index = failing.alloc_index + attempt;
         const sent = target.sendBorrowed(.{ .deliver = .{ .target = .{ .far = model.FarRef.object(2) }, .args = &.{.{ .reference = promise }} } });
         failing.fail_index = std.math.maxInt(usize);
-        if (sent) |_| break else |_| {}
+        if (sent) |_| break else |err| try std.testing.expectEqual(error.OutOfMemory, err);
         if (node.inline_passable_batches.next_id != next_id) refused_after_publish += 1;
         try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
         try std.testing.expectEqual(@as(usize, 2), node.inline_passable_batches.rows.count());
