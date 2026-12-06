@@ -1,6 +1,6 @@
 //! The withdraw that arrives before its deposit: it parks and settles once
-//! the gift lands, one wake scans nothing unrelated, and parked ids share
-//! the session frame-byte cap. The verification and admission-bound half
+//! the gift lands, one wake scans nothing unrelated, a marked group leaves
+//! its mark when it settles, and parked ids share the session frame-byte cap. The verification and admission-bound half
 //! lives in `parked_admission_test.zig`.
 
 const std = @import("std");
@@ -255,6 +255,93 @@ test "one exact gift wake does not scan unrelated pending withdrawals" {
     try std.testing.expectEqual(@as(usize, pending_count - 1), exporter.pendingWithdrawCount());
     var settlement = exporter.takeOutbound() orelse return error.MissingExactSettlement;
     settlement.deinit();
+}
+
+test "a marked group that settles leaves the marks with its group, and a later mark for it does nothing" {
+    const allocator = std.testing.allocator;
+    var exporter = peer_fixture.openPeer(allocator);
+    defer exporter.deinit();
+    var resolver_fixture: GifterSessionFixture = .{
+        .side = gifter_side,
+        .session_name = gifter_session,
+        .key = recipient_key,
+        .gifts = exporter.giftRegistry(),
+    };
+    var node = engine.Node.init(allocator, repeated(32, 0x66));
+    defer node.deinit();
+    node.setGifterSessionResolver(resolver_fixture.resolver());
+    const receiver_id = try node.registerPeerOver(&exporter);
+    resolver_fixture.peer_handle = receiver_id;
+
+    const gift_ids = [2][32]u8{ @splat(0x31), @splat(0x32) };
+    for (&gift_ids, 0..) |*gift_id, i| {
+        var pending: engine.bootstrap.PendingReceive = .{
+            .handoff_count = @intCast(i + 1),
+            .recipient_key = recipient_key,
+            .gifter_exporter_session = gifter_session,
+            .gifter_side = gifter_side,
+            .gift_id = try allocator.dupe(u8, gift_id),
+        };
+        exporter.parkPendingWithdraw(pending, .fromWire(.from(@intCast(i + 1))), receiver_id) catch |err| {
+            pending.deinit(allocator);
+            return err;
+        };
+    }
+    const deposited = engine.node_services.HandoffDependency.init(receiver_id, &gift_ids[0]);
+    const waiting = engine.node_services.HandoffDependency.init(receiver_id, &gift_ids[1]);
+
+    try exporter.session_state.installInboundAnswer(.from(1));
+    try peer_fixture.receiveListenerForAnswer(&exporter, .from(1));
+    try exporter.session_state.registerImport(.from(9));
+    try exporter.giftRegistry().depositOwned(
+        allocator,
+        exporter.session_state.limits,
+        null,
+        &gift_ids[0],
+        .{ .far = model.FarRef.object(9) },
+    );
+
+    // Both groups are marked before the Peer steps, and a repeated mark holds
+    // its one seat. The step retries each marked group once. The deposited
+    // group settles and is removed while marked. The other stays parked.
+    exporter.noteHandoffChange(waiting);
+    exporter.noteHandoffChange(deposited);
+    exporter.noteHandoffChange(deposited);
+    try std.testing.expectEqual(@as(usize, 2), exporter.handoff_changes.marked.items.len);
+    const calls_before = resolver_fixture.resolve_calls;
+    while ((try exporter.step()) != .idle) {}
+    try std.testing.expectEqual(calls_before + 2, resolver_fixture.resolve_calls);
+    try std.testing.expectEqual(@as(usize, 1), exporter.pendingWithdrawCount());
+    try std.testing.expectEqual(@as(usize, 0), exporter.handoff_changes.marked.items.len);
+    var settlement = exporter.takeOutbound() orelse return error.MissingSettlement;
+    settlement.deinit();
+    while (exporter.takeOutbound()) |frame_value| {
+        var frame = frame_value;
+        frame.deinit();
+    }
+
+    // A mark for the group that no longer exists has nothing to retry.
+    exporter.noteHandoffChange(deposited);
+    try std.testing.expectEqual(@as(usize, 0), exporter.handoff_changes.marked.items.len);
+    while ((try exporter.step()) != .idle) {}
+    try std.testing.expectEqual(calls_before + 2, resolver_fixture.resolve_calls);
+    try std.testing.expect(exporter.takeOutbound() == null);
+
+    // The group left unmarked is still retried by its own later change.
+    try exporter.session_state.installInboundAnswer(.from(2));
+    try peer_fixture.receiveListenerForAnswer(&exporter, .from(2));
+    try exporter.giftRegistry().depositOwned(
+        allocator,
+        exporter.session_state.limits,
+        null,
+        &gift_ids[1],
+        .{ .far = model.FarRef.object(9) },
+    );
+    exporter.noteHandoffChange(waiting);
+    while ((try exporter.step()) != .idle) {}
+    try std.testing.expectEqual(@as(usize, 0), exporter.pendingWithdrawCount());
+    var second = exporter.takeOutbound() orelse return error.MissingSettlement;
+    second.deinit();
 }
 
 test "parked withdrawal gift ids share the session frame-byte cap" {
