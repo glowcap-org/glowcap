@@ -219,7 +219,13 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
             .dispatched => {},
             .settled_in_place => continue,
         };
-        try releaseRetainedCapabilities(self, pending);
+        releaseRetainedCapabilities(self, pending) catch |err| {
+            if (host_pump.retriesLater(err)) return err;
+            // tolerant: the rest retire terminally and a live home that
+            // cannot take its GC closes, so the dispatched operation's vow
+            // hears that close in place of this error's name.
+            releaseRetainedCapabilitiesTerminal(self, pending, null);
+        };
         if (pending.action == .tell) if (self.sessions.get(pending.source_peer)) |source|
             self.finishSessionOperation(source);
         pending.deinit();
