@@ -607,8 +607,21 @@ fn a_waiting_line_steers_a_working_turn_in_one_write() {
 		_ => panic!("turn {id:?} is not running"),
 	};
 	assert_eq!((seqs(working), seqs(waiting)), (vec![1, 2], vec![3]));
+	let (finished, ended) = (ledger.finished(), ledger.ended());
 	assert!(ledger.steer_from(&store, waiting, working, &event(3)).unwrap());
 	let loaded = Ledger::load(&store).unwrap().unwrap();
 	assert!(loaded.phase(waiting).is_none(), "the emptied waiting turn stayed");
 	assert_eq!(loaded.open(), [working, started]);
+	assert_eq!(
+		(loaded.finished(), loaded.ended()),
+		(finished, ended),
+		"a number whose line moved counted as a turn that ran"
+	);
+	assert_eq!(loaded.moved_out, 1);
+	// A ledger an earlier bot wrote has no count, which reads as none.
+	let file = store.root().join(FILE);
+	let mut written: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+	written.as_object_mut().unwrap().remove("moved_out").unwrap();
+	std::fs::write(&file, serde_json::to_vec(&written).unwrap()).unwrap();
+	assert_eq!(Ledger::load(&store).unwrap().unwrap().moved_out, 0);
 }

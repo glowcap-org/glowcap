@@ -69,6 +69,7 @@ fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 		private: BTreeMap::new(),
 		agent: BTreeMap::new(),
 		notices: 0,
+		moved_out: u64::MAX,
 		scheduled: BTreeMap::new(),
 		cursor: Cursor::new(widest(Cursor::MAX_BYTES)).unwrap(),
 		cursor_seq: Seq(u64::MAX),

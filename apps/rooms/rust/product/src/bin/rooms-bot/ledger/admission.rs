@@ -238,8 +238,9 @@ impl Ledger {
 	/// Move the line `event`, the first of turn `from`, which has never
 	/// started, into turn `into`, which its asker can steer, in one write.
 	/// Turn `from` leaves the ledger when the line was all it held, and the
-	/// answer says whether it did. Nothing else holds a turn that never
-	/// started: [`Ledger::begin`] writes its row alone.
+	/// answer says whether it did, and its number counts as moved out in the
+	/// same write. Nothing else holds a turn that never started:
+	/// [`Ledger::begin`] writes its row alone.
 	pub fn steer_from(&mut self, store: &Store, from: TurnId, into: TurnId, event: &Cursor) -> Result<bool, Error> {
 		if let Some(reason) = self.steer_from_refusal(from, into, event) {
 			return Err(Error::state(FILE, reason));
@@ -252,6 +253,7 @@ impl Ledger {
 			let emptied = asked.triggers.is_empty();
 			if emptied {
 				next.rows.remove(&from);
+				next.moved_out = next.moved_out.saturating_add(1);
 			}
 			let Some(Phase::Running { asked, .. }) = next.rows.get_mut(&into) else {
 				return Err(missing());

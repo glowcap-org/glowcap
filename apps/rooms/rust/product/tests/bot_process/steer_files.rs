@@ -149,6 +149,11 @@ fn files_that_land_while_the_run_works_move_the_line_into_it() {
 	assert!(bot.stop().success());
 	assert_eq!(lines(&rig), ["read it"], "the moved line got a turn of its own");
 	assert_eq!(read(&workdir.join("prompts.log")).lines().count(), 1);
+	assert_eq!(
+		rig.status()["status"]["turns_finished"],
+		1,
+		"the moved line's number counted as a finished turn"
+	);
 }
 
 /// The run ends before the files land, so nothing moves: the line's own turn
