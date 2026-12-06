@@ -258,7 +258,7 @@ test "a relay listen whose secure random fails releases its relay" {
         defer c.deinit();
         c.io = failing;
         try expectExit(cli.exit_codes.dial, try runOn(&c, gpa, verb, relay));
-        try expectSaid(&.{"listen: EntropyUnavailable"});
+        try expectSaid(&.{ "no random bytes", "secure seed", "Run the command again", "EntropyUnavailable" });
         try expectNoState(io, state);
     }
 
@@ -270,7 +270,7 @@ test "a relay listen whose secure random fails releases its relay" {
     defer c.deinit();
     c.io = failing;
     try expectExit(cli.exit_codes.dial, try runOn(&c, gpa, .probe, &.{}));
-    try expectSaid(&.{"dial failed: EntropyUnavailable"});
+    try expectSaid(&.{ "no random bytes", "secure seed", "Run the command again", "EntropyUnavailable" });
     try expectNoState(io, state);
 }
 

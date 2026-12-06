@@ -15,7 +15,7 @@ pub const Provider = struct {
     register_url: ?[]const u8,
     tls: glowcap.net.tls.runtime_owner.Owner,
 
-    pub fn options(self: *const Provider, io: std.Io) !RelayOptions {
+    pub fn options(self: *const Provider, io: std.Io) std.Io.RandomSecureError!RelayOptions {
         var entropy: [std.Random.DefaultCsprng.secret_seed_length]u8 = undefined;
         try io.randomSecure(&entropy);
         return .{
@@ -167,6 +167,19 @@ fn refuseUrls(ctx: *Ctx, relay_url: []const u8, relay_source: []const u8, regist
         return;
     };
     ctx.logErr("--rendezvous {s} and {s} {s} name different relays. Give both the same relay's host and port", .{ register, relay_source, relay_url });
+}
+
+/// The options `provider` gives a runtime that dials or listens through its
+/// relay. A failed draw of the secure seed is said once here with its next
+/// action, so a caller returns the error and says nothing more.
+pub fn relayOptions(ctx: *Ctx, provider: *const Provider) std.Io.RandomSecureError!RelayOptions {
+    return provider.options(ctx.io) catch |err| {
+        switch (err) {
+            error.EntropyUnavailable => ctx.logErr("the system gave no random bytes for the relay's secure seed. Run the command again ({s})", .{@errorName(err)}),
+            error.Canceled => ctx.logErr("the relay's secure seed was not drawn because the work was canceled. Run the command again ({s})", .{@errorName(err)}),
+        }
+        return err;
+    };
 }
 
 /// Join the provider's retryable owner barrier. A returned failure means the

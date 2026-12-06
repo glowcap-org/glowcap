@@ -101,9 +101,7 @@ pub fn build(ctx: *Ctx, choice: *const Choice, relay: *?relay_runtime.Provider) 
         // The TLS runtime refused the trust file: a caller's mistake.
         return if (err == error.RelayTrustRefused) error.Usage else err;
     };
-    const options = relay.*.?.options(ctx.io) catch |err| {
-        // `init` says its own failures, so this is the one place this is said.
-        ctx.logErr("listen: {s}", .{@errorName(err)});
+    const options = relay_runtime.relayOptions(ctx, &relay.*.?) catch |err| {
         // Nothing leases the TLS runtime yet, and a refused release is said.
         _ = relay_runtime.deinitAndReport(ctx, &relay.*.?);
         relay.* = null;
