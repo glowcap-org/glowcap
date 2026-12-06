@@ -117,7 +117,7 @@ pub fn recover(
 		rows,
 	})
 }
-/// Each JSONL row is encoded once into its owned write buffer. Native I/O can
+/// Each JSONL row is encoded once into its owned write buffer. File I/O can
 /// stream these buffers without flattening or retaining a second whole snapshot.
 pub struct Snapshot {
 	chunks: Vec<Vec<u8>>,

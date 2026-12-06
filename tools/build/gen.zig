@@ -270,6 +270,7 @@ pub fn register(ctx: Context) *std.Build.Step.Compile {
     const reflected_archives = ctx.reflected_archives;
     const support = ctx.support;
 
+    const rooms_protocol_test = b.step("rooms-protocol-test", "Test the Rooms wire grammar generator's naming helpers and registration id form");
     const interface_test = b.step("interface-test", "Test bounded interface descriptions and generation allocation failures");
     addHeaderGen(b, check_step, target, optimize, support, .{
         .name = "gen-interface-fixtures",
@@ -422,6 +423,7 @@ pub fn register(ctx: Context) *std.Build.Step.Compile {
             .check_desc = "Verify the Rooms application and client protocol tables match tools/gen/rooms_protocol.zig (fails if stale)",
             .write_desc = "Regenerate the Rooms application and client protocol tables from tools/gen/rooms_protocol.zig",
             .generator = "tools/gen/rooms_protocol.zig",
+            .test_step = rooms_protocol_test,
         },
     };
 

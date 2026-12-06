@@ -32,6 +32,7 @@ mod line_links;
 mod line_numbers;
 mod link_told;
 mod listing_pages;
+mod long_names;
 mod public_membership;
 mod room_names;
 mod subject_link;

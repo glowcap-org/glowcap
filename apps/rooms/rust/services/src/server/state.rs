@@ -119,6 +119,9 @@ pub(super) struct State {
 	pub work: mpsc::Sender<Work>,
 	/// Serializes kept-line writes and the authority writer’s room erases.
 	pub history: Option<mpsc::Sender<super::history::Job>>,
+	/// The history directory while retention is off. Its kept files stay, and
+	/// Forget asks it for a room only such a file remembers.
+	pub idle_history: Option<std::path::PathBuf>,
 	report: Report,
 	pub host: Host,
 	pub locator: Locator,
@@ -132,9 +135,7 @@ impl State {
 	/// Live, durable and in-flight host names share the same exclusion
 	/// boundary for foreign and IRC publication.
 	pub fn rooms_name_taken(&self, name: &str) -> bool {
-		self.rooms.public_name_taken(name)
-			|| self.authority.public_name_taken(name)
-			|| self.authority_writer.holds_name(name)
+		self.rooms.listed_name_taken(name, None, &self.authority) || self.authority_writer.holds_name(name)
 	}
 	#[allow(clippy::too_many_arguments)]
 	pub fn new(
@@ -171,6 +172,7 @@ impl State {
 			upload_admitted: Rc::new(tokio::sync::Notify::new()),
 			work,
 			history,
+			idle_history: None,
 			report,
 			host,
 			locator: glowcap::tcp::locator("127.0.0.1", 0),

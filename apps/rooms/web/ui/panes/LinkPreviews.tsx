@@ -8,6 +8,7 @@ import {
 } from "../../../lib/text/link_preview.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState } from "../hooks.ts";
+import type { DraftKey } from "../store/convs.ts";
 import { Button } from "../Button.tsx";
 import { IconButton } from "../IconButton.tsx";
 import {
@@ -39,46 +40,14 @@ function PreviewImage({ service, image }: { service: string; image: OpenGraphMet
 	);
 }
 
-/** One fetch attempt lives outside the card presentation. Keeping this child
- * mounted across offered -> fetching avoids cancelling the effect because of
- * its own state transition. Removing or settling the card unmounts it and
- * cancels only the exact attempt it started. */
-function PreviewEffect(
-	{ service, conversation, preview }: { service: string; conversation: string; preview: DraftPreview },
-) {
+/** Asks the controller to load a preview after a short delay. The controller
+ * owns the request, so unmounting only clears the timer. */
+function PreviewEffect({ service, draft, id }: { service: string; draft: DraftKey; id: number }) {
 	const browser = useRoomsBrowser();
 	useEffect(() => {
-		if (preview.state !== "offered") return;
-		let started: DraftPreview | null = null;
-		let abort: AbortController | null = null;
-		const timer = setTimeout(() => {
-			started = browser.startPreview(conversation, preview.id);
-			if (started?.state !== "fetching") return;
-			const attempt = started;
-			abort = new AbortController();
-			void fetchPreview(service, attempt.url, abort.signal, attempt.attempt > 0).then(
-				(metadata) =>
-					browser.settlePreview(conversation, attempt.id, attempt.attempt, { state: "ready", metadata }),
-				(error) => {
-					if (abort?.signal.aborted) return;
-					browser.settlePreview(conversation, attempt.id, attempt.attempt, {
-						state: "failed",
-						failure: previewFailure(error),
-					});
-				},
-			);
-		}, FETCH_SETTLE_MS);
-		return () => {
-			clearTimeout(timer);
-			abort?.abort();
-			if (started?.state === "fetching") {
-				browser.cancelPreview(conversation, started.id, started.attempt);
-			}
-		};
-		// The effect owns this id/attempt until it settles or unmounts. Fetching
-		// and ready are outcomes of that same attempt, not reasons to cancel it.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [browser, service, conversation, preview.id, preview.url, preview.attempt]);
+		const timer = setTimeout(() => browser.loadPreview(draft, id, service), FETCH_SETTLE_MS);
+		return () => clearTimeout(timer);
+	}, [browser, service, draft, id]);
 	return null;
 }
 
@@ -104,7 +73,7 @@ export function PreviewLink(
 }
 
 function PreviewCard(
-	{ service, conversation, preview }: { service: string; conversation: string; preview: DraftPreview },
+	{ service, draft, preview }: { service: string; draft: DraftKey; preview: DraftPreview },
 ) {
 	const waiting = useProgress(
 		preview.state === "offered" || preview.state === "fetching",
@@ -115,7 +84,7 @@ function PreviewCard(
 
 	if (preview.state === "removed") return null;
 	const effect = (preview.state === "offered" || preview.state === "fetching") && (
-		<PreviewEffect service={service} conversation={conversation} preview={preview} />
+		<PreviewEffect service={service} draft={draft} id={preview.id} />
 	);
 	const remove = (
 		<IconButton
@@ -125,22 +94,20 @@ function PreviewCard(
 			size="small"
 			variant="solid"
 			shape="circle"
-			onClick={() => browser.removePreview(conversation, preview.id)}
+			onClick={() => browser.removePreview(draft, preview.id)}
 		/>
 	);
+	let card = null;
 	if (preview.state === "ready") {
-		return (
+		card = (
 			<article className="link-preview-card ready">
-				{effect}
 				{remove}
 				<PreviewLink service={service} url={preview.url} metadata={preview.metadata} />
 			</article>
 		);
-	}
-	if (preview.state === "failed") {
-		return (
+	} else if (preview.state === "failed") {
+		card = (
 			<article className="link-preview-card failed">
-				{effect}
 				{remove}
 				<div className="link-preview-failure">
 					<strong>{preview.failure.summary}</strong>
@@ -150,21 +117,26 @@ function PreviewCard(
 					<Button
 						variant="quiet"
 						className="link-preview-retry"
-						onClick={() => browser.retryPreview(conversation, preview.id)}
+						onClick={() => browser.retryPreview(draft, preview.id)}
 					>
 						{linkPreviewRetry}
 					</Button>
 				)}
 			</article>
 		);
+	} else if (waiting) {
+		card = (
+			<article className="link-preview-card loading" aria-live="polite">
+				{remove}
+				<span>{linkPreviewLoading}</span>
+			</article>
+		);
 	}
-	if (!waiting) return effect;
 	return (
-		<article className="link-preview-card loading" aria-live="polite">
+		<>
 			{effect}
-			{remove}
-			<span>{linkPreviewLoading}</span>
-		</article>
+			{card}
+		</>
 	);
 }
 
@@ -230,14 +202,14 @@ export function MessageLinkPreviews({ text, urls }: { text: string; urls: readon
 }
 
 export function DraftLinkPreviews(
-	{ conversation, previews }: { conversation: string; previews: readonly DraftPreview[] },
+	{ draft, previews }: { draft: DraftKey; previews: readonly DraftPreview[] },
 ) {
 	const service = useRoomsState((state) => state.server?.base ?? null);
 	if (service == null || previews.every((preview) => preview.state === "removed")) return null;
 	return (
 		<div className="link-preview-list draft-link-previews" aria-label={linkPreviewsLabel}>
 			{previews.map((preview) => (
-				<PreviewCard key={preview.id} service={service} conversation={conversation} preview={preview} />
+				<PreviewCard key={preview.id} service={service} draft={draft} preview={preview} />
 			))}
 		</div>
 	);

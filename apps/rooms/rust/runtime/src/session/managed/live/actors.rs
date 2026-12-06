@@ -1,7 +1,7 @@
 //! The actors a process and a reader ask through. A turn reads what was
 //! asked and queues it with the connection it arrived over. It changes
 //! nothing itself.
-use super::{Job, Owner};
+use super::{Asker, Connection, Job, Owner};
 use glowcap::Argument;
 use rooms_application::live::hosting::{Call, Reach, Refusal};
 use rooms_glowcap::{
@@ -21,7 +21,7 @@ pub(super) fn process<P: Tasks + Deadline + Clone + 'static>(
 	move |verb, args| {
 		let owner = owner.upgrade().ok_or(Refusal::Closed)?;
 		let verb = FromProcess::verb(verb)?;
-		owner.room()?;
+		owner.room(&Asker::Desk(desk))?;
 		let from = glowcap::current_session().map_err(|error| error.to_string())?;
 		let (answer, args) = (owner.answering()?, args.to_vec());
 		owner.push(Job::Process {
@@ -36,18 +36,20 @@ pub(super) fn process<P: Tasks + Deadline + Clone + 'static>(
 }
 
 /// What a share's link names, and what a reference beside a send is: an
-/// actor that holds one reach and asks the table for nothing past it.
+/// actor that asks the table for one reach and nothing past it. A link's
+/// reach moves to the share that replaces its share.
 pub(super) fn reader<P: Tasks + Deadline + Clone + 'static>(
 	owner: Weak<Owner<P>>,
-	reach: Reach,
+	reach: impl Fn() -> Reach + 'static,
 ) -> impl FnMut(Option<&str>, &[Argument]) -> Turn {
 	move |verb, args| {
+		let reach = reach();
 		let owner = owner.upgrade().ok_or(Refusal::Closed)?;
 		let asked = FromReader::read(verb, args)?;
-		owner.room()?;
+		let from = glowcap::current_session().map_err(|error| error.to_string())?;
+		owner.room(&Asker::Reader(from.as_ref().map(Connection)))?;
 		let job = match asked {
 			FromReader::Follow { depth, inbox } => {
-				let from = glowcap::current_session().map_err(|error| error.to_string())?;
 				let (inbox, answer) = (inbox.clone(), owner.answering()?);
 				Job::Follow {
 					reach,
@@ -59,7 +61,12 @@ pub(super) fn reader<P: Tasks + Deadline + Clone + 'static>(
 			}
 			FromReader::Unfollow { inbox } => {
 				let (inbox, answer) = (inbox.clone(), Some(owner.answering()?));
-				Job::Unfollow { reach, inbox, answer }
+				Job::Unfollow {
+					reach,
+					inbox,
+					from,
+					answer,
+				}
 			}
 			FromReader::Call { verb, body } => {
 				// Refused here, before the body is copied to wait in the queue.
@@ -69,6 +76,7 @@ pub(super) fn reader<P: Tasks + Deadline + Clone + 'static>(
 					reach,
 					verb,
 					body,
+					from,
 					answer,
 				}
 			}
@@ -91,7 +99,12 @@ pub(super) fn lifetime<P: Tasks + Deadline + Clone + 'static>(
 		let Some(owner) = owner.upgrade() else {
 			return Ok(Argument::Void);
 		};
-		owner.room()?;
+		// A lifetime that is not its share's current one has ended, and is
+		// answered so here rather than wait in the queue.
+		if !owner.table.borrow().observes(lifetime) {
+			return Ok(Argument::Void);
+		}
+		owner.room(&Asker::Lifetime(lifetime))?;
 		let answer = owner.answering()?;
 		owner.push(Job::Lifetime { lifetime, answer });
 		Ok(Argument::Void)

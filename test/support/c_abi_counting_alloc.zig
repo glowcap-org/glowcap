@@ -55,3 +55,36 @@ pub const CountingHost = struct {
         _ = @atomicRmw(usize, &self.live_bytes, .Sub, size, .monotonic);
     }
 };
+
+/// A host allocator that seals a netlayer, through its `shutdown` export,
+/// from inside its next allocation once `seal` is armed. A blocking verb's
+/// first allocation falls after its admission and before its I/O task
+/// starts, so the seal lands in exactly that window.
+pub fn SealingHost(comptime Netlayer: type, comptime shutdown: fn (?*Netlayer) callconv(.c) void) type {
+    return struct {
+        counting: CountingHost = .{},
+        seal: ?*Netlayer = null,
+
+        const Self = @This();
+
+        pub fn spec(self: *Self) c.GlowcapAllocator {
+            return .{ .alloc = alloc, .free = free, .user_data = self };
+        }
+
+        fn alloc(user_data: ?*anyopaque, size: usize, alignment: usize) callconv(.c) ?*anyopaque {
+            const self: *Self = @ptrCast(@alignCast(user_data.?));
+            if (self.seal) |netlayer| {
+                self.seal = null;
+                shutdown(netlayer);
+            }
+            const inner = self.counting.spec();
+            return inner.alloc.?(inner.user_data, size, alignment);
+        }
+
+        fn free(user_data: ?*anyopaque, ptr: ?*anyopaque, size: usize, alignment: usize) callconv(.c) void {
+            const self: *Self = @ptrCast(@alignCast(user_data.?));
+            const inner = self.counting.spec();
+            inner.free.?(inner.user_data, ptr, size, alignment);
+        }
+    };
+}

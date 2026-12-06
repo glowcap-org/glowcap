@@ -42,6 +42,7 @@ import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { DrawingSchema, readTerminal } from "../../web/ui/live/terminal/drawing.ts";
+import { terminalRows } from "../../web/ui/live/terminal/TerminalOpened.tsx";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import type { Followed } from "../../web/ui/session/managed/following.ts";
@@ -92,7 +93,12 @@ Deno.test("a command's line names it and how it stands, and only a running one i
 	) {
 		const html = line(state);
 		ok(html.includes('<span class="live-command">tests</span>'), html);
-		ok(html.includes(`aria-live="polite">${word}<`), html);
+		ok(
+			html.includes(
+				`aria-live="polite" aria-atomic="true"><span class="unseen">tests</span><span id="words">${word}<`,
+			),
+			html,
+		);
 		ok(html.includes(`data-progress="${mark}"`), html);
 		assertEquals(
 			count(html, 'class="live-progress-mark live-stop"'),
@@ -115,7 +121,10 @@ Deno.test("an opened command shows its rows as its terminal draws them", () => {
 	ok(html.includes("test result: "), html);
 	// The command stands under its name, apart from what it printed.
 	ok(html.includes('<div class="live-detail"><span class="clamp">cargo test --workspace</span></div>'), html);
-	ok(html.includes('data-typing=""><span class="live-terminal-row">   Compiling rooms'), html);
+	ok(
+		html.includes('data-typing=""><span class="live-terminal-row">   Compiling rooms'),
+		html,
+	);
 	// Every row the screen drew, blank ones between included, and none past
 	// the last one that shows.
 	assertEquals(count(html, 'class="live-terminal-row"'), 10);
@@ -124,6 +133,31 @@ Deno.test("an opened command shows its rows as its terminal draws them", () => {
 	ok(html.includes('data-marks="dim">0.41s</span>'), html);
 	ok(!html.includes("\x1b"), "no escape sequence reaches the page");
 	ok(!html.includes(liveOutputGone), html);
+});
+
+Deno.test("a row keeps its key when the oldest rows are trimmed, so a repaint adds only the new row", () => {
+	const row = (text: string) => ({ runs: [{ text, ink: null, paper: null, marks: [] }], rest: null });
+	const keys = (texts: readonly string[], gone: number) =>
+		terminalRows(texts.map(row), gone).map((element) => element.key);
+	assertEquals(keys(["a", "b", "c"], 0), ["0", "1", "2"]);
+	// "a" is trimmed and "d" printed: "b" and "c" keep their keys.
+	assertEquals(keys(["b", "c", "d"], 1), ["1", "2", "3"]);
+});
+
+Deno.test("a dim run mixes toward the ground it is drawn on, its own or its row's", () => {
+	const run = (ink: "ink" | "paper" | null, paper: "ink" | "paper" | null) => ({
+		text: "x",
+		ink,
+		paper,
+		marks: ["dim" as const],
+	});
+	const html = (runs: ReturnType<typeof run>[], rest: "ink" | null) =>
+		renderToStaticMarkup(createElement("pre", null, terminalRows([{ runs, rest }], 0)));
+	// An inverse run's ink is the terminal's paper, drawn on the terminal's ink.
+	const inverse = html([run("paper", "ink")], null);
+	ok(inverse.includes("--run-ink:var(--paper);background:var(--ink);--run-paper:var(--ink)"), inverse);
+	const onRow = html([run(null, null)], "ink");
+	ok(onRow.includes('style="background:var(--ink);--run-paper:var(--ink)"'), onRow);
 });
 
 Deno.test("an opened command that printed nothing says whether it may yet", () => {

@@ -22,7 +22,7 @@ pub(super) fn prepare<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> 
 		return Ok(false);
 	};
 	let Some(scope) = &first.scope else {
-		// Old pending DMs did not persist their receiving route. A native
+		// Old pending DMs did not persist their receiving route. A CapTP
 		// attachment cannot safely send their reply to a reused id.
 		return Ok(!env.rooms.requires_direct_scope());
 	};

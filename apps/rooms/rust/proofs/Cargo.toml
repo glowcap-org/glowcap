@@ -26,8 +26,9 @@ undocumented_unsafe_blocks = "deny"
 async-host = ["glowcap/browser", "dep:rooms-glowcap", "dep:rooms-runtime", "dep:rooms-browser", "dep:rooms-testing", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys", "dep:gloo-timers", "dep:tokio", "dep:web-sys", "dep:futures-util"]
 
 [lib]
-# Native tests consume the library. Wasm proof builds explicitly request the
-# exported module, so ordinary Cargo tests do not link an unused shared library.
+# Tests outside the browser consume the library. Wasm proof builds explicitly
+# request the exported module, so ordinary Cargo tests do not link an unused
+# shared library.
 crate-type = ["rlib"]
 
 [dependencies]

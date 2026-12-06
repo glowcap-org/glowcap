@@ -91,8 +91,8 @@ implementation as the authority in prose.
 - The root of `test/`: the compile roots, which are the suite roots, the
   LMDB and SQLite suite roots, and the process probes. A Zig module is bounded
   by its root file's directory and the test tree's fixtures import across
-  layers, so a root that reaches them sits here, and `test_wiring.zig` holds
-  each to a suite or build-family owner.
+  layers, so a root that reaches them sits here, and `test_reach.zig` holds
+  each test file to a root the build compiles.
 - `bindings/rust`: the Rust binding's tests, `zig build rust-test`.
 - `bindings/proofs`: per-binding proof families, every peer glowcap.
 

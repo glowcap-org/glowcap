@@ -1,4 +1,4 @@
-//! A delayed native reciprocal never blocks the bot's other conversations.
+//! A delayed CapTP reciprocal never blocks the bot's other conversations.
 use super::captp::{World, action};
 use super::captp_direct::turn;
 use super::rig::eventually;

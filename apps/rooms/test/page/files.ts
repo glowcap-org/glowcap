@@ -7,6 +7,7 @@
 
 import type { Page } from "playwright";
 import { Buffer } from "node:buffer";
+import { fileLoading } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 import { runChange } from "./files_change.ts";
 import { openLineMenu } from "./harness.ts";
@@ -279,7 +280,9 @@ async function proveSvg(tab: Page, second: Page) {
 		await tab.waitForSelector('.composer-file:has-text("mark.svg")', { timeout: 10_000 })
 			.catch(() => fail("the SVG was not attached to the composer"));
 		await tab.click("#sendBtn");
-		await second.getByRole("button", { name: "View mark.svg" }).click();
+		// The preview is held, so the picture is still drawing and its button
+		// is named by that wait.
+		await second.getByRole("button", { name: fileLoading("mark.svg") }).click();
 		const [download] = await Promise.all([
 			second.waitForEvent("download"),
 			second.getByRole("button", { name: "Download mark.svg" }).click(),

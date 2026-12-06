@@ -2,7 +2,23 @@
 // A reader whose copy holds the request's control answers it here, by a
 // choice, by what they write when it takes free text, or by declining. The
 // bot settles it, and the settled copy says the answer.
-import { createContext, type FormEvent, useContext, useState } from "react";
+//
+// A pressed choice holds every act of the request until the followed copy
+// shows the request's control changed, or the call is refused: the call
+// returning only says the bot took it. When the request settles and its
+// choices go, the keyboard stays in the record. A refused choice takes the
+// keyboard back.
+import {
+	createContext,
+	type FormEvent,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { TRANSCRIPT_ANSWER_VERB, TRANSCRIPT_DECLINE_VERB } from "../../../../lib/application_data.ts";
 import { liveStatusWords } from "../../../../lib/text/live.ts";
 import {
@@ -44,7 +60,25 @@ export function answerAct(entry: number, answer: string): string {
 	return JSON.stringify({ entry, answer: JSON.parse(answer) });
 }
 
+/** A choice a reader pressed: the step whose request it answers, the
+ * reference of the control the copy showed then, and which choice it was. */
+export type HeldChoice = { readonly entry: number; readonly control: number | null; readonly at: number };
+
+/** Which choice is still held: one pressed for the step `entry` under the
+ * control `control` the copy still shows, whose call was not refused. */
+export function heldChoice(
+	held: HeldChoice | null,
+	entry: number,
+	control: number | null,
+	refused: boolean,
+): number | null {
+	if (held == null || refused || held.entry !== entry || held.control !== control) return null;
+	return held.at;
+}
+
 export function Request({ request, entry }: { request: TranscriptRequest; entry: TranscriptEntry }) {
+	const [held, setHeld] = useState<HeldChoice | null>(null);
+	const promptId = useId();
 	const call = useContext(RequestCall);
 	const requestOpen = openRequest(entry);
 	const waiting = requestOpen?.control ?? null;
@@ -60,7 +94,10 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	);
 	const answer = control ?? act;
 	if (answer == null) return <Settled request={request} entry={entry} />;
-	const busy = answer.busy || decline?.busy === true;
+	const reference = waiting?.reference ?? null;
+	const refused = answer.why !== "";
+	const pressed = heldChoice(held, entry.id, reference, refused);
+	const busy = answer.busy || decline?.busy === true || pressed != null;
 	const declining = decline != null && (
 		<Button
 			variant="link"
@@ -75,22 +112,21 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	// instead of standing apart as if it were the answer.
 	return (
 		<div className="live-request">
-			<Prompt request={request} entry={entry} />
+			<Prompt request={request} entry={entry} id={promptId} />
 			{request.choices.length > 0 && (
-				<div role="group" aria-label={liveChoicesLabel} className="live-request-acts">
-					{request.choices.map((choice, at) => (
-						<Button
-							key={at}
-							variant="quiet"
-							size="small"
-							disabled={busy}
-							onClick={() => void answer.run(answered(at, ""))}
-						>
-							{choice}
-						</Button>
-					))}
+				<Choices
+					choices={request.choices}
+					labelledBy={prompted(request, entry) ? promptId : null}
+					pressed={pressed}
+					refused={refused && held?.entry === entry.id ? held.at : null}
+					busy={busy}
+					onPress={(at) => {
+						setHeld({ entry: entry.id, control: reference, at });
+						void answer.run(answered(at, ""));
+					}}
+				>
 					{!request.free_text && declining}
-				</div>
+				</Choices>
 			)}
 			{request.free_text && <Written answer={answer} busy={busy} />}
 			{(request.free_text || request.choices.length === 0) && <div className="live-request-acts">{declining}
@@ -100,13 +136,89 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	);
 }
 
+/** The request's choices, named by its question where the request draws
+ * one. The pressed choice says it is busy while it is held. When the choices
+ * go with the focus among them, or with focus fallen to the page from the
+ * choice a press disabled, the record's region takes it, as the typing
+ * field's does (`TerminalOpened.tsx`). */
+function Choices(
+	{ choices, labelledBy, pressed, refused, busy, onPress, children }: {
+		choices: readonly string[];
+		/** The id of the drawn question, or null when the step's name says it. */
+		labelledBy: string | null;
+		/** The choice held, or null. */
+		pressed: number | null;
+		/** The choice whose call was refused, or null. */
+		refused: number | null;
+		busy: boolean;
+		onPress: (at: number) => void;
+		children: ReactNode;
+	},
+) {
+	const group = useRef<HTMLDivElement>(null);
+	const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+	const holding = useRef(false);
+	holding.current = pressed != null;
+	useLayoutEffect(() => {
+		const element = group.current;
+		return () => {
+			const focused = document.activeElement;
+			if (element == null) return;
+			if (!element.contains(focused) && !(holding.current && focused === document.body)) return;
+			element.closest<HTMLElement>(".live-scroll")?.focus({ preventScroll: true });
+		};
+	}, []);
+	useEffect(() => {
+		if (refused == null) return;
+		const frame = requestAnimationFrame(() => {
+			const focused = document.activeElement;
+			if (focused !== document.body && !group.current?.contains(focused)) return;
+			const target = buttons.current[refused];
+			if (target?.isConnected === true && !target.disabled) target.focus();
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [refused]);
+	return (
+		<div
+			ref={group}
+			role="group"
+			aria-label={labelledBy == null ? liveChoicesLabel : undefined}
+			aria-labelledby={labelledBy ?? undefined}
+			className="live-request-acts"
+		>
+			{choices.map((choice, at) => (
+				<Button
+					key={at}
+					ref={(button) => {
+						buttons.current[at] = button;
+					}}
+					variant="quiet"
+					size="small"
+					busy={pressed === at}
+					disabled={busy}
+					onClick={() => onPress(at)}
+				>
+					{choice}
+				</Button>
+			))}
+			{children}
+		</div>
+	);
+}
+
+/** Whether the request draws its question, which it does unless the step's
+ * own name already says it. */
+function prompted(request: TranscriptRequest, entry: TranscriptEntry): boolean {
+	return request.prompt !== entry.title;
+}
+
 /** What the request asks, unless the step's own name already says it. The
  * agent writes it as it writes what it says, so a command it names reads as
  * code rather than in backticks. */
-function Prompt({ request, entry }: { request: TranscriptRequest; entry: TranscriptEntry }) {
-	if (request.prompt === entry.title) return null;
+function Prompt({ request, entry, id }: { request: TranscriptRequest; entry: TranscriptEntry; id?: string }) {
+	if (!prompted(request, entry)) return null;
 	return (
-		<div className="live-text">
+		<div className="live-text" id={id}>
 			<RichText text={request.prompt} nick="" />
 		</div>
 	);

@@ -187,7 +187,7 @@ function MediaPlaceholder(
  * difference is what the row itself shows: a picture is its own preview, while
  * a video gets a player, so a short clip can be watched where it was posted
  * without leaving the conversation. */
-function AttachedMedia(
+export function AttachedMedia(
 	{ file, id, convKey, sending, layout, viewer }: {
 		file: AttachmentView;
 		id: number;
@@ -228,12 +228,12 @@ function AttachedMedia(
 			className={`attach attach-media attach-image${drawing ? " pending shimmer" : ""}${tileClass(layout)}`}
 			style={shapeOf(file, layout)}
 			title={file.name}
-			aria-label={`View ${file.name}`}
+			// While the picture draws, the button's name says so: words inside a
+			// button are part of its name, so a status there tells nothing.
+			aria-label={drawing ? fileLoading(file.name) : `View ${file.name}`}
 			onClick={(event) => viewer.open(event.currentTarget)}
 		>
-			{drawing
-				? <span className="pct" role="status" aria-label={fileLoading(file.name)} />
-				: <img src={pictureOf(file)} alt={file.name} />}
+			{drawing ? <span className="pct" /> : <img src={pictureOf(file)} alt={file.name} />}
 			{sending && loading && (
 				<span
 					className="upload"

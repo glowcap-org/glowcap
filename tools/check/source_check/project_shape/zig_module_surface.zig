@@ -3,6 +3,7 @@
 const std = @import("std");
 const text_match = @import("../text_match.zig");
 const violation_log = @import("../violation_log.zig");
+const zig_syntax = @import("../zig_syntax.zig");
 
 const appendViolation = violation_log.appendViolation;
 
@@ -234,7 +235,7 @@ fn collectScope(
         const init = decl.ast.init_node.unwrap() orelse continue;
         const name = tree.tokenSlice(decl.ast.mut_token + 1);
 
-        if (isWholeImport(tree, init) or resolvesToWholeModule(tree, init, bindings.items)) {
+        if (zig_syntax.isImport(tree, init) or resolvesToWholeModule(tree, init, bindings.items)) {
             try appendQualified(gpa, exports, prefix, name);
         }
 
@@ -244,12 +245,6 @@ fn collectScope(
         defer gpa.free(nested_prefix);
         try collectScope(gpa, tree, container.ast.members, nested_prefix, bindings, exports);
     }
-}
-
-fn isWholeImport(tree: *const std.zig.Ast, node: std.zig.Ast.Node.Index) bool {
-    var params_buffer: [2]std.zig.Ast.Node.Index = undefined;
-    const params = tree.builtinCallParams(&params_buffer, node) orelse return false;
-    return params.len == 1 and std.mem.eql(u8, tree.tokenSlice(tree.nodeMainToken(node)), "@import");
 }
 
 fn resolvesToWholeModule(
@@ -264,7 +259,7 @@ fn resolvesToWholeModule(
 }
 
 fn bindingKind(tree: *const std.zig.Ast, node: std.zig.Ast.Node.Index) BindingKind {
-    if (isWholeImport(tree, node)) return .whole_module;
+    if (zig_syntax.isImport(tree, node)) return .whole_module;
     if (tree.nodeTag(node) == .identifier) return .{ .alias = tree.tokenSlice(tree.nodeMainToken(node)) };
     return .not_module;
 }

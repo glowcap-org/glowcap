@@ -113,6 +113,8 @@ export function Composer(
 	const session = useRoomsSession();
 	const id = (name: string) => name + scope;
 	const setDraft = useCallback((text: string) => session.setDraft(text, thread), [session, thread]);
+	// One key names the draft this composer reads, shows previews of, and edits.
+	const draftSlot = conv == null ? null : draftKey(conv.key, thread);
 	// The draft changes on every keystroke, so this band reads it and the
 	// conversation column around it does not.
 	const {
@@ -121,15 +123,14 @@ export function Composer(
 		previews: draftPreviews,
 		changing,
 		keeping: draftKeeping,
-	} = useRoomsState((state) => conv == null ? NO_DRAFT : state.drafts.get(draftKey(conv.key, thread)) ?? NO_DRAFT);
+	} = useRoomsState((state) => draftSlot == null ? NO_DRAFT : state.drafts.get(draftSlot) ?? NO_DRAFT);
 	const draftId = conv?.type === "room" || (conv?.type === "dm" && thread == null)
 		? draftKey(conv.persistId, thread)
 		: null;
 	const sendKey = `send:${conv == null ? "" : draftKey(conv.key, thread)}`;
-	const editDraft = conv == null ? null : draftKey(conv.key, thread);
 	const cancelEdit = () => {
 		setDraft("");
-		browser.cancelChange(editDraft);
+		browser.cancelChange(draftSlot);
 	};
 	const draftFailure = useDraftFailure(draftId);
 	const bar = useRef<HTMLDivElement>(null);
@@ -203,7 +204,7 @@ export function Composer(
 	// device there is no Shift, so Return inserts a newline and sending is the
 	// button's job.
 	const coarse = useCoarsePointer();
-	const join = useComposerReconnect(conv, nick, canInteract);
+	const join = useComposerReconnect(conv, nick, canInteract, field);
 	const refused = useDirectAttempt(conv).why;
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
@@ -364,7 +365,7 @@ export function Composer(
 									image={kindOf(file.mime) === "image"}
 									name={file.name}
 									size={file.size}
-									onRemove={() => browser.dropKeptFile(index, editDraft)}
+									onRemove={() => browser.dropKeptFile(index, draftSlot)}
 								/>
 							))}
 						</div>
@@ -382,12 +383,12 @@ export function Composer(
 							))}
 						</div>
 					)}
-					{conv != null && conv.type !== "directory" && (
-						<DraftLinkPreviews conversation={conv.key} previews={draftPreviews} />
+					{draftSlot != null && conv?.type !== "directory" && (
+						<DraftLinkPreviews draft={draftSlot} previews={draftPreviews} />
 					)}
 					<DraftSync
 						id={draftId}
-						draft={conv == null ? null : draftKey(conv.key, thread)}
+						draft={draftSlot}
 						failure={draftFailure}
 						files={draftFiles.length > 0}
 					/>

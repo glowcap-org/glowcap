@@ -9,8 +9,8 @@
 //! until the object is withdrawn or the share ends.
 use super::bindings::Target;
 use super::{
-	Call, CallId, Calls, Delivery, Effects, Follower, Handles, Hosting, MAX_FOLLOWS, MAX_SHARE_FOLLOWS, ObjectId,
-	Reach, Refusal,
+	Call, CallId, Calls, Delivery, Effects, Follower, Handles, Hosting, MAX_CONNECTION_FOLLOWS, MAX_FOLLOWS,
+	MAX_SHARE_FOLLOWS, ObjectId, Reach, Refusal,
 };
 use crate::{
 	live::{
@@ -25,18 +25,24 @@ impl<H: Handles> Hosting<H> {
 	/// Follow the object a reach leads to, as its share shows it. The first
 	/// send is owed with the rest. The answer names the object's kind, which
 	/// says how its sends read. One share holds a bounded count of follows,
-	/// counted over every follow the session has. `inbox` is made only when
-	/// the table takes the follow.
+	/// counted over every follow the session has. `same` picks the follows
+	/// that came over the same connection as this one, and one connection
+	/// holds at most `MAX_CONNECTION_FOLLOWS`. `inbox` is made only when the
+	/// table takes the follow.
 	pub fn follow(
 		&mut self,
 		reach: Reach,
 		depth: Depth,
+		same: impl Fn(&H::Inbox) -> bool,
 		inbox: impl FnOnce() -> H::Inbox,
 		out: &mut Effects<H>,
 	) -> Result<(FollowerId, &'static str), Refusal> {
 		let (object, shown) = self.led(&reach)?;
 		let through = self.followers.values().filter(|held| held.share == reach.share);
 		if self.followers.len() == MAX_FOLLOWS || through.count() >= MAX_SHARE_FOLLOWS {
+			return Err(Refusal::Full);
+		}
+		if self.followers.values().filter(|held| same(&held.inbox)).count() >= MAX_CONNECTION_FOLLOWS {
 			return Err(Refusal::Full);
 		}
 		let follow = Follow {
@@ -143,13 +149,15 @@ impl<H: Handles> Hosting<H> {
 	/// Call the control a reach leads to. The call waits for the object's
 	/// process, which alone says what the verb means, and `answer` comes
 	/// back from `settle` or in a later change's refusals. A call the table
-	/// refuses hands its answer straight back with why.
+	/// refuses hands its answer straight back with why. `now` is when it was
+	/// asked, which its bound counts from.
 	pub fn call(
 		&mut self,
 		reach: Reach,
 		verb: Word,
 		body: Vec<u8>,
 		answer: H::Answer,
+		now: u64,
 	) -> Result<CallId, (Refusal, H::Answer)> {
 		let id = CallId(self.mint());
 		match self.callable(&reach, body.len()) {
@@ -162,7 +170,7 @@ impl<H: Handles> Hosting<H> {
 					verb,
 					body,
 				};
-				calls.push(call, answer);
+				calls.push(call, answer, now);
 				Ok(id)
 			}
 			Err(why) => Err((why, answer)),

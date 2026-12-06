@@ -37,6 +37,7 @@ const bindings_steps_build = @import("tools/build/bindings_steps.zig");
 const relay_matrix_build = @import("tools/build/relay_matrix.zig");
 const browser_preflight_build = @import("tools/build/browser_preflight.zig");
 const build_steps_doc = @import("tools/build/build_steps_doc.zig");
+const test_roots = @import("tools/build/test_roots.zig");
 
 /// C ABI version (keep in lockstep with `GLOWCAP_VERSION_*` in
 /// `include/glowcap_ocapn.h` and `src/c_abi/ocapn/mod.zig`, and with `.version`
@@ -638,6 +639,8 @@ pub fn build(b: *std.Build) void {
 
     // The step inventory reads the whole graph, so it registers last.
     build_steps_doc.register(b, gates.source_check_step);
+    // Every test compilation is registered by now, and `-Dcompile-only` has not yet rewired the graph.
+    test_roots.pass(b, gates.source_check_run);
     // Rewiring every top-level step follows the inventory, which reads them.
     execution.registerCompileOnly(b);
 }

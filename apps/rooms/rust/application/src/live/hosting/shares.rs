@@ -2,24 +2,30 @@
 //!
 //! A process may name a share. A later share by the same name, from the same
 //! process or from one that took its place after it went away, replaces it:
-//! whoever followed through it is let go, and the new share is published
-//! under the same link. A name a process still attached holds is refused to
-//! another, so two running processes never take one link from each other.
+//! whoever followed through it is let go, and the new share takes over the
+//! same link. A name a process still attached holds is refused to another,
+//! so two running processes never take one link from each other.
 use super::{Effects, Handles, Hosting, MAX_SHARES, ObjectId, ProcessId, Reach, Refusal, ShareId, Shared};
 use crate::live::Share;
 
 impl<H: Handles> Hosting<H> {
-	/// Share an object, by `named` if the process names it. `link` names the
-	/// share to its readers once the table has admitted it, and a link that
-	/// cannot be made shares nothing. It is handed the link of the share this
-	/// one replaces, which it releases before it names this one.
+	/// Share an object, by `named` if the process names it. `link` names a
+	/// new share to its readers once the table has admitted it, and a link
+	/// that cannot be made shares nothing. A share that replaces another
+	/// takes over its link: `rebind` points that link at the new share, which
+	/// cannot fail.
+	#[expect(
+		clippy::too_many_arguments,
+		reason = "`link` and `rebind` are the two ways a share gets its link"
+	)]
 	pub fn share<E>(
 		&mut self,
 		process: ProcessId,
 		object: ObjectId,
 		shown: Share,
 		named: Option<H::Name>,
-		link: impl FnOnce(Reach, Option<H::Link>) -> Result<H::Link, E>,
+		link: impl FnOnce(Reach) -> Result<H::Link, E>,
+		rebind: impl FnOnce(Reach, &H::Link),
 		out: &mut Effects<H>,
 	) -> Result<Result<ShareId, E>, Refusal> {
 		self.owned(process, object)?;
@@ -34,23 +40,29 @@ impl<H: Handles> Hosting<H> {
 		if others.count() == MAX_SHARES {
 			return Err(Refusal::Full);
 		}
-		let released = replaced.and_then(|share| {
-			self.end(|through, _| through == share, &Refusal::Replaced, out);
-			self.remove_share(share, out)
-		});
 		let id = ShareId(self.mint());
 		let reach = Reach::root(id, object);
-		Ok(link(reach, released).map(|link| {
-			let shared = Shared {
-				lifetime: None,
-				object,
-				shown,
-				named,
-				link,
-			};
-			self.shares.insert(id, shared);
-			id
-		}))
+		let link = match replaced {
+			Some(old) => {
+				let held = self.remove_share(old, out).ok_or(Refusal::Share)?;
+				self.end(|through, _| through == old, &Refusal::Replaced, out);
+				rebind(reach, &held);
+				held
+			}
+			None => match link(reach) {
+				Ok(link) => link,
+				Err(error) => return Ok(Err(error)),
+			},
+		};
+		let shared = Shared {
+			lifetime: None,
+			object,
+			shown,
+			named,
+			link,
+		};
+		self.shares.insert(id, shared);
+		Ok(Ok(id))
 	}
 	/// The share `name` names, which `process` may replace: its own, or one
 	/// whose process is gone.

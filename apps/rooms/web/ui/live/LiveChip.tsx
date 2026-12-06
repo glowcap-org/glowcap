@@ -42,13 +42,15 @@ export function LiveChipFace(
 }
 
 /** The chip as a control. `asks` marks work that waits on this reader, in
- * the accent. `label` is the chip's accessible name, or its words when left
- * out, which then hold every word it shows. */
+ * the accent, and `dim` the last state known of work whose copy stopped.
+ * `label` is the chip's accessible name, or its words when left out, which
+ * then hold every word it shows. */
 export function LiveChip(
-	{ children, progress = null, asks = false, label, onOpen }: {
+	{ children, progress = null, asks = false, dim = false, label, onOpen }: {
 		children: ReactNode;
 		progress?: ProgressWord | null;
 		asks?: boolean;
+		dim?: boolean;
 		label?: string;
 		onOpen: (opener: HTMLElement) => void;
 	},
@@ -59,6 +61,7 @@ export function LiveChip(
 			className="live-chip"
 			data-progress={progress ?? undefined}
 			data-asks={asks ? "" : undefined}
+			data-dim={dim ? "" : undefined}
 			aria-haspopup="dialog"
 			aria-label={label}
 			onClick={(event) => onOpen(event.currentTarget)}

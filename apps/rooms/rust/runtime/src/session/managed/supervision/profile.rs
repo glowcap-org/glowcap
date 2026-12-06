@@ -15,8 +15,13 @@ impl Seat {
 			updates: watch::channel(false).0,
 		}
 	}
+	/// Whether `key` is this participant seat. An observer may not speak,
+	/// even to say it is away.
+	pub(super) fn speaks(&self, key: custody::FieldKey<custody::RoomSeat>) -> bool {
+		self.key == key && self.participant.get()
+	}
 	pub(super) fn supports(&self, key: custody::FieldKey<custody::RoomSeat>) -> bool {
-		self.key == key && self.participant.get() && *self.updates.borrow()
+		self.speaks(key) && *self.updates.borrow()
 	}
 }
 pub(super) fn notice(updates: &watch::Sender<bool>, verb: &str, args: &[Argument]) {

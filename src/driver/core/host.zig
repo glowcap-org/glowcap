@@ -339,6 +339,7 @@ pub const Host = struct {
     pub const retainAdvertisedLocator = host_transports.retainAdvertisedLocator;
     pub const setAdvertisedLocator = host_transports.setAdvertisedLocator;
     pub const ensureAdvertisedLocator = host_transports.ensureAdvertisedLocator;
+    pub const ensureAcceptAdvertisedLocator = host_transports.ensureAcceptAdvertisedLocator;
     pub const removeAdvertisedLocator = host_transports.removeAdvertisedLocator;
     pub const retireAdvertisedLocator = host_transports.retireAdvertisedLocator;
     pub const selectAdvertisedLocator = host_transports.selectAdvertisedLocator;
@@ -422,11 +423,12 @@ pub const Host = struct {
     /// Session lifecycle (`sessions.zig`): mint, the dialed and accepted
     /// opens, the live-session directories, and the one teardown funnel.
     pub const openDialedLocator = sessions_mod.openDialedLocator;
+    pub const openDialedEnsuringLocator = sessions_mod.openDialedEnsuringLocator;
     pub const openPendingDial = sessions_mod.openPendingDial;
     pub const openDialedOver = sessions_mod.openDialedOver;
     pub const openDialedOverPending = sessions_mod.openDialedOverPending;
     const openDialedKnowing = sessions_mod.openDialedKnowing;
-    pub const ensureAcceptAdvertisedLocator = sessions_mod.ensureAcceptAdvertisedLocator;
+    pub const openAcceptedEnsuringLocator = sessions_mod.openAcceptedEnsuringLocator;
     pub const openAcceptedAdvertised = sessions_mod.openAcceptedAdvertised;
     pub const openAcceptedAdvertisedOver = sessions_mod.openAcceptedAdvertisedOver;
     pub const liveSessionForDial = sessions_mod.liveSessionForDial;

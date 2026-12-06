@@ -26,20 +26,42 @@ use alloc::{
 };
 
 mod format;
-pub use format::{Header, decode_header, decode_line, encode_header, encode_line, file_name, room_of_file};
+pub use format::{
+	FILE_NAME_BYTES, Header, MAX_HEADER_BYTES, MAX_ROW_BYTES, STAGED_NAME_BYTES, decode_header, decode_line,
+	encode_header, encode_line, file_name, room_of_file,
+};
 
 /// One room's visible tail.
 pub const LINES_KEPT: usize = 500;
 /// Whole-server resident bounds. At the line limit the text held is at most
 /// 32 MiB of UTF-8, plus each line's bounded name and links.
-pub(crate) const LINES_KEPT_TOTAL: usize = 4_096;
-pub(crate) const ROOMS_KEPT: usize = 256;
+pub const LINES_KEPT_TOTAL: usize = 4_096;
+pub const ROOMS_KEPT: usize = 256;
 /// Past this many rows on disk, a room file is rewritten to the kept tail.
 pub const COMPACT_AT: usize = LINES_KEPT * 2;
-/// One pre-compaction room file at the worst JSON escaping expansion.
-pub const FILE_BYTES: usize = 64 * 1024 * 1024;
-/// The pre-read ceiling for the whole history directory.
-pub const DISK_BYTES: usize = 512 * 1024 * 1024;
+/// One room file at its most rows. An append that would make the file's
+/// [COMPACT_AT]th row compacts it instead, so the file holds at most one row
+/// fewer, after one header row.
+pub const FILE_BYTES: usize = (COMPACT_AT - 1) * MAX_ROW_BYTES + MAX_HEADER_BYTES;
+/// The most room files that can hold more than [LINES_KEPT] rows at once.
+/// Rows that leave a room's window stay in its file until compaction only
+/// while the index holds [LINES_KEPT] of the room's lines. Every other
+/// change rewrites the file to the index's tail or deletes it.
+const LARGE_FILES: usize = LINES_KEPT_TOTAL / LINES_KEPT;
+/// The pre-read ceiling for the whole history directory. Its largest state
+/// is an append's crash window: the line is on disk and the rooms it evicted
+/// are not yet deleted, so the directory holds every file the index held
+/// within both limits, plus that one row, perhaps in a new room's file:
+/// - `LARGE_FILES` files at [FILE_BYTES] each. A large file holds
+///   [COMPACT_AT] - 1 rows for [LINES_KEPT] lines, so the directory is
+///   largest when as many files as the index allows are large. A row
+///   appended to one keeps it within [FILE_BYTES].
+/// - The lines those leave, one row each, in the other files, and the
+///   appended row.
+/// - A header row in every file, the surplus one [ROOM_FILES] admits
+///   included.
+pub const DISK_BYTES: usize =
+	LARGE_FILES * FILE_BYTES + (LINES_KEPT_TOTAL % LINES_KEPT + 1) * MAX_ROW_BYTES + ROOM_FILES * MAX_HEADER_BYTES;
 /// Append and whole-room deletion are two filesystem operations, so a crash
 /// may leave one surplus room standing. Startup admits exactly that one.
 pub const ROOM_FILES: usize = ROOMS_KEPT + 1;
@@ -119,12 +141,19 @@ impl core::fmt::Display for Error {
 }
 impl core::error::Error for Error {}
 
+/// Whether `room` is a name a room's history can be kept under: 1 to
+/// [MAX_DURABLE_ROOM] UTF-16 units, the bound every durable name meets.
+#[must_use]
+pub fn admits_room(room: &str) -> bool {
+	(1..=MAX_DURABLE_ROOM).contains(&room.encode_utf16().take(MAX_DURABLE_ROOM + 1).count())
+}
+
 fn validate_room(room: &str) -> Result<(), Error> {
-	let units = room.encode_utf16().take(MAX_DURABLE_ROOM + 1).count();
-	if units == 0 || units > MAX_DURABLE_ROOM {
-		return Err(Error::RoomName);
+	if admits_room(room) {
+		Ok(())
+	} else {
+		Err(Error::RoomName)
 	}
-	Ok(())
 }
 
 /// Refuse persisted or newly admitted state that no room could have produced.
@@ -165,14 +194,14 @@ pub struct Recorded {
 /// row with a fresh one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Persist {
-	/// One more row for `room`, and the room whose whole tail left the index
-	/// to make space, whose file is then deleted.
+	/// One more row for `room`, and the rooms whose whole tails left the index
+	/// to make space, whose files are then deleted.
 	Append {
 		room: String,
 		line: Arc<KeptLine>,
 		/// The post's open threads when the live room outlasted its old file.
 		threads: Option<Threads>,
-		evicted: Option<String>,
+		evicted: Vec<String>,
 	},
 	/// The kept tail changed shape: persist it as it now stands, with the
 	/// room's `next` id when that is above the tail's last id plus one, so a
@@ -197,6 +226,12 @@ pub struct Index {
 	next_token: u64,
 	restored: Vec<String>,
 	evicted_at_restore: Vec<String>,
+}
+
+/// Whether two names file one room, so one directory may not hold both.
+#[must_use]
+pub fn same_room(a: &str, b: &str) -> bool {
+	fold(a) == fold(b)
 }
 
 fn fold(room: &str) -> String {
@@ -256,11 +291,8 @@ impl Index {
 				threads,
 			},
 		);
-		while self.rooms.len() > ROOMS_KEPT || self.lines > LINES_KEPT_TOTAL {
-			if let Some(evicted) = self.evict_oldest() {
-				self.evicted_at_restore.push(evicted);
-			}
-		}
+		let evicted = self.evict_past_limits();
+		self.evicted_at_restore.extend(evicted);
 		Ok(())
 	}
 	/// Rooms whose files a restore evicted, once.
@@ -309,11 +341,7 @@ impl Index {
 		} else {
 			None
 		};
-		let evicted = if self.rooms.len() > ROOMS_KEPT || self.lines > LINES_KEPT_TOTAL {
-			self.evict_oldest()
-		} else {
-			None
-		};
+		let evicted = self.evict_past_limits();
 		Ok(Recorded {
 			token,
 			retired,
@@ -405,28 +433,49 @@ impl Index {
 	pub(super) fn next_line(&self, room: &str) -> u64 {
 		self.rooms.get(&fold(room)).map_or(1, |kept| kept.next)
 	}
+	/// Whether the index keeps anything of a room: lines, open threads, or a
+	/// spent id.
+	pub(super) fn holds(&self, room: &str) -> bool {
+		self.rooms.contains_key(&fold(room))
+	}
 	pub fn rooms(&self) -> usize {
 		self.rooms.len()
 	}
 	pub fn lines(&self) -> usize {
 		self.lines
 	}
-	fn evict_oldest(&mut self) -> Option<String> {
-		let oldest = self
-			.rooms
-			.values()
-			.min_by(|a, b| {
+	/// Let rooms go whole, the one whose last line is oldest first, until both
+	/// server limits hold. Past the room limit any room relieves it, and a
+	/// room with no rows sorts oldest. Past only the line limit, only a room
+	/// that holds a row relieves it.
+	fn evict_past_limits(&mut self) -> Vec<String> {
+		let mut evicted = Vec::new();
+		// A pass for the room limit removes a room, and a pass for the line
+		// limit removes at least one line, because lines over the limit means
+		// some room holds a row. So the loop ends.
+		loop {
+			let any_room = self.rooms.len() > ROOMS_KEPT;
+			if !any_room && self.lines <= LINES_KEPT_TOTAL {
+				break;
+			}
+			let relieving = self.rooms.values().filter(|room| any_room || !room.rows.is_empty());
+			let Some(oldest) = relieving.min_by(|a, b| {
 				let (a_at, b_at) = (
 					a.rows.last().map_or(0, |row| row.line.at),
 					b.rows.last().map_or(0, |row| row.line.at),
 				);
 				a_at.cmp(&b_at).then_with(|| a.name.cmp(&b.name))
-			})?
-			.name
-			.clone();
-		let removed = self.rooms.remove(&fold(&oldest))?;
-		self.lines -= removed.rows.len();
-		Some(oldest)
+			}) else {
+				break;
+			};
+			let oldest = oldest.name.clone();
+			let Some(removed) = self.rooms.remove(&fold(&oldest)) else {
+				break;
+			};
+			self.lines -= removed.rows.len();
+			evicted.push(oldest);
+		}
+		evicted
 	}
 }
 
