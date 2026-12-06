@@ -159,10 +159,19 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 	// the core that the wire disappeared is itself the serve failure; it must
 	// not look like a successful end of stream. An application-driven close
 	// already has its own result path, so its redundant report remains cleanup.
-	// A delivered CLOSE already retired the session, and its writer owns the
-	// transport close, so serve() resolves once that writer has released it.
+	// A delivered CLOSE already retired the session and its writer started the
+	// transport close, so serve() joins that close and reports its failure.
 	if (h.closeDelivered) {
 		await h.writerExited;
+		try {
+			await h.closeTransport();
+		} catch (err) {
+			if (!failed) {
+				h.recordWireFailure(err);
+				failed = true;
+				failure = err;
+			}
+		}
 	} else if (!h.released) {
 		const wasClosing = h.closing;
 		h.closingFlag = true;

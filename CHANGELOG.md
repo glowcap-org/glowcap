@@ -109,6 +109,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - Taking down a Rooms listener declared with `--listen` no longer rewrites `operations.json` or forgets a listener kept there for the same transport.
 - Rooms tells you a name isn't allowed when you pick an empty name, "room", a name that addresses everyone, or one with control or text-direction characters. Before, every refused name read "That name is too long." A refused name that is not too long now carries the failure code `nick-not-allowed`.
@@ -175,6 +176,7 @@ Releases before 0.1.7 are in the
 - A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
 - A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
 - A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.
+- In the TypeScript runtime, `session.serve()` now fails with the transport's close failure when the peer ended the session and closing the transport then failed. Before, it resolved as if the close had worked, and nothing reported the failure unless the application also called `session.close()`.
 - On a phone, focusing the Rooms composer and then switching conversations no longer sends the new conversation to its end over the place you had left it.
 - A Rooms direct conversation whose session cannot be read now says so in the operations page's diagnostics and waits longer between tries, up to a minute, instead of retrying every five seconds without a word.
 - Joining a room or a directory whose saved state Rooms cannot read now shows that failure and reads again when you retry. It used to carry on as if nothing had changed.

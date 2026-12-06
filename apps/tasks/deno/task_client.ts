@@ -153,6 +153,7 @@ export class TaskBoard {
 			return await this.#session.send(target, "mutate", [seq, ...args]);
 		});
 		// A refused action rejects its caller without refusing the next action.
+		// best-effort: `result` goes to this action's caller, who reads its failure; only the chain's copy is dropped.
 		this.#mutations = result.then(() => {}, () => {});
 		return result;
 	}

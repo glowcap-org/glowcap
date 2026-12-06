@@ -106,7 +106,7 @@ the answer, and `host.tell(ref, verb, args)` queues a notification. Inside a
 behavior these calls join its turn. A told async behavior runs to completion,
 and its failure reaches `host.take_failures()`.
 
-`await host.enliven(sturdyref)` and `await host.fetch_at(locator, name)` reach a capability without
+`await host.enliven(sturdyref)`, `await host.enliven(sturdyref, captp_version=...)` and `await host.fetch_at(locator, name)` reach a capability without
 naming a session. They raise a `GlowcapError` whose `code`
 is `WOULD_BLOCK`, committing nothing, while another plan's staged dial serves the same peer or a session reaching the peer is still handshaking, finishing, or cancelling. A retry succeeds once that dial settles or that session opens or ends.
 
