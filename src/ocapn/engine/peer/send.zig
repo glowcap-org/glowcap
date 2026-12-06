@@ -13,6 +13,7 @@ const engine = @import("../mod.zig");
 const fetch = @import("../fetch.zig");
 const outbound = @import("../outbound.zig");
 const outbound_copying = @import("../outbound/copying.zig");
+const outbound_budget = @import("outbound/budget.zig");
 
 const Peer = engine.Peer;
 
@@ -156,7 +157,11 @@ pub fn commitAbortOutbound(self: *Peer, abort: model.AbortReason) !void {
     self.closeSession();
 }
 
-/// Transfer the next encoded frame to the caller, or null when drained.
+/// Transfer the next encoded frame to the caller, or null when drained. The
+/// drain lowers the queued bytes, so it can end a relief latch
+/// (`budget.releaseDrained`).
 pub fn takeOutbound(self: *Peer) ?foundation.Frame {
-    return self.outbound.pop(self.allocator);
+    const frame = self.outbound.pop(self.allocator) orelse return null;
+    outbound_budget.releaseDrained(self);
+    return frame;
 }

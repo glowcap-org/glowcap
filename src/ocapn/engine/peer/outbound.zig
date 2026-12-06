@@ -296,14 +296,7 @@ pub fn ensureOutboundCapacity(self: *Peer, count: usize) !void {
 pub const queuedOutboundBytes = budget.queuedBytes;
 pub const latchOutboundRelief = budget.latchRelief;
 
-/// Whether retained outbound work has reached this peer's waterline. This is
-/// the signal an adapter parks new inbound on: every applied frame can only
-/// add replies behind the saturation, and the byte-fed Host's feed admission
-/// already refuses at the same line. Draining encoded frames is what clears
-/// it.
-pub fn outboundSaturated(self: *const Peer) bool {
-    return budget.queuedBytes(self) >= self.outbound_budget;
-}
+pub const outboundSaturated = budget.saturated;
 
 /// Encoded frames waiting for a transport drain, excluding semantic carriers
 /// retained by the session or node. Completion-loop backpressure counts these

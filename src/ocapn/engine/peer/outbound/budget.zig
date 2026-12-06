@@ -131,29 +131,46 @@ pub fn cancelInline(self: *Peer, reservation: InlinePassableStagingReservation) 
 pub fn releaseCharge(self: *Peer, charge: usize) void {
     std.debug.assert(self.pending_send_bytes >= charge);
     self.pending_send_bytes -= charge;
-    if (self.relief_latched) relieveUnderBudget(self);
+    if (self.relief_latched) relieveUnderBudget(self, .flush);
+}
+
+/// An encoded frame left the queue for the transport (`Peer.takeOutbound`).
+/// A latched Peer that falls under its budget here clears the latch and
+/// gives the seat back, and queues nothing, because this drain is the write
+/// a relief's `.flush` would ask for, and its writer places the session's
+/// input after it.
+pub fn releaseDrained(self: *Peer) void {
+    if (self.relief_latched) relieveUnderBudget(self, .drained);
 }
 
 /// Latch the relief edge when the Host refuses input for outbound pressure.
-/// The Node reserves the action seat the edge will take, so the refusal
-/// fails with `OutOfMemory` before it commits anything. A latch already set
-/// reserves nothing. A Peer with no Node has no one to tell and latches
-/// nothing. The latch clears when a lowered charge takes the Peer under its
-/// budget, which queues the Node's `.flush` for this session, and when the
-/// Node forgets the Peer, which gives the seat back.
+/// Only a saturated Peer latches (`saturated`): under its budget there is no
+/// relief to wait for, and the refusal latches and reserves nothing. The Node
+/// reserves the action seat the edge will take, so the refusal fails with
+/// `OutOfMemory` before it commits anything. A latch already set reserves
+/// nothing. A Peer with no Node has no one to tell and latches nothing. The
+/// latch clears when a lowered charge takes the Peer under its budget, which
+/// queues the Node's `.flush` for this session, when a drain does, which
+/// gives the seat back, and when the Node forgets the Peer, which also gives
+/// the seat back.
 pub fn latchRelief(self: *Peer) error{OutOfMemory}!void {
-    if (self.relief_latched) return;
+    if (self.relief_latched or !saturated(self)) return;
     const services = self.node_services orelse return;
     try services.reserveRelief();
     self.relief_latched = true;
 }
 
-fn relieveUnderBudget(self: *Peer) void {
-    if (queuedBytes(self) >= self.outbound_budget) return;
+const Relief = enum { flush, drained };
+
+fn relieveUnderBudget(self: *Peer, relief: Relief) void {
+    if (saturated(self)) return;
     self.relief_latched = false;
     // `detachNodeServices` clears the latch before it drops the services.
     const services = self.node_services orelse unreachable;
-    services.outboundRelieved();
+    switch (relief) {
+        .flush => services.outboundRelieved(),
+        .drained => services.releaseRelief(),
+    }
 }
 
 /// Transfer an already-charged Node staging carrier into pending storage.
@@ -198,6 +215,15 @@ pub fn checkWaterline(self: *const Peer) !void {
     const current = std.math.add(usize, self.pending_send_bytes, self.outbound.weight()) catch
         return error.OutboundBackpressure;
     if (current >= self.outbound_budget) return error.OutboundBackpressure;
+}
+
+/// Whether retained outbound work has reached this peer's waterline. This is
+/// the signal an adapter parks new inbound on: every applied frame can only
+/// add replies behind the saturation, and the byte-fed Host's feed admission
+/// already refuses at the same line. Draining encoded frames is what clears
+/// it. The relief latch reads it both ways (`latchRelief`).
+pub fn saturated(self: *const Peer) bool {
+    return queuedBytes(self) >= self.outbound_budget;
 }
 
 /// Constant-time aggregate of pending carriers and encoded frames. Durable
