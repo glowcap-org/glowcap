@@ -15,7 +15,7 @@ use crate::bot::{
 	error::Error,
 	gate::{Decision, Gate},
 	inbox::{self, Fetched},
-	ledger::{Asked, Ledger, TurnId},
+	ledger::{Asked, Ledger, Phase, TurnId},
 	rooms::{Batch, ConversationId, Rooms},
 	store::{self, Store},
 };
@@ -32,21 +32,23 @@ const STEER_FETCH: Duration = Duration::from_secs(40);
 /// The fetch of one steering line's files.
 pub(super) type Fetching<'a> = std::pin::Pin<Box<dyn Future<Output = Fetch> + 'a>>;
 
-/// What became of the files of line `seq` of `conversation`, fetched for
-/// the run `run`.
+/// What became of the files of line `seq`, the first of the waiting turn
+/// `waiting` of `conversation`, fetched for the run `run`.
 pub(super) struct Fetch {
 	conversation: ConversationId,
 	run: Run,
+	waiting: TurnId,
 	seq: Seq,
 	files: Vec<Fetched>,
 }
 
 /// A line that would steer the working turn `turn` once its files are saved
-/// in the inbox of the turn's run `run`.
+/// in the inbox of the turn's run `run`, and waits in the turn `waiting`.
 pub struct Wanted {
 	conversation: ConversationId,
 	turn: TurnId,
 	run: Run,
+	waiting: TurnId,
 	trigger: Trigger,
 }
 
@@ -169,14 +171,11 @@ fn keep_context<R: Rooms>(
 
 /// Apply each decision in event order. A paid request is said to the
 /// conversation's working turn when its asker sent it and nothing waits
-/// behind that turn, and otherwise joins the newest unstarted turn with room.
-/// A refusal either opens a separate delivery or moves past an event already
-/// covered by this window's notice.
+/// behind that turn, or waits in a turn of its own while its files are
+/// fetched beside the loop, and otherwise joins the newest unstarted turn
+/// with room. A refusal either opens a separate delivery or moves past an
+/// event already covered by this window's notice.
 pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
-	// A line waits for its files, and what was read after it waits behind it.
-	if state.fetching.is_some() {
-		return Ok(());
-	}
 	let wanted = hold(
 		&mut state.lanes,
 		&mut state.env.ledger.borrow_mut(),
@@ -185,14 +184,19 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 		&state.env.steers,
 		&mut state.unsent,
 	)?;
-	if let Some(wanted) = wanted {
-		let env = state.env;
+	let env = state.env;
+	for wanted in wanted {
+		debug_assert!(
+			state.fetching.len() < super::MAX_TURNS,
+			"a fetch past one per open steer"
+		);
 		let gone = env.steers.gone(&wanted.conversation, wanted.run);
-		state.fetching = Some(Box::pin(async move {
+		state.fetching.push(Box::pin(async move {
 			let files = until_gone(gone, save(env, &wanted)).await;
 			Fetch {
 				conversation: wanted.conversation,
 				run: wanted.run,
+				waiting: wanted.waiting,
 				seq: wanted.trigger.seq,
 				files,
 			}
@@ -202,19 +206,63 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 }
 
 impl<R: Rooms> Loop<'_, R> {
-	/// A steering line's files are saved, and the line is told with them
-	/// while the run they were saved for works.
-	pub(super) fn fetched(&mut self, fetch: Fetch) {
-		self.fetching = None;
-		self.env
-			.steers
-			.keep(&fetch.conversation, fetch.run, fetch.seq, fetch.files);
+	/// A steering line's files are fetched, and the line moves from its
+	/// waiting turn into the working turn while the run they were saved for
+	/// takes input. A write that may clear with time holds the loop, and the
+	/// line keeps its waiting turn.
+	pub(super) fn fetched(&mut self, fetch: Fetch) -> Result<(), Error> {
+		let joined = join(
+			&mut self.lanes,
+			&mut self.env.ledger.borrow_mut(),
+			self.env.store,
+			&self.env.steers,
+			fetch,
+		);
+		match joined {
+			Ok(()) => {
+				self.publish();
+				Ok(())
+			}
+			Err(error) if error.is_transient() => {
+				self.hold(&error);
+				Ok(())
+			}
+			Err(error) => Err(error),
+		}
 	}
+}
+
+/// Keep what `fetch` saved, then move its line into the working turn when its
+/// waiting turn is still the lane's oldest, with the line first. Anything
+/// else lets the files go.
+fn join(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers, fetch: Fetch) -> Result<(), Error> {
+	let Fetch {
+		conversation,
+		run,
+		waiting,
+		seq,
+		files,
+	} = fetch;
+	steers.keep(&conversation, run, seq, files);
+	let line = match ledger.phase(waiting) {
+		Some(Phase::Running { asked, .. }) => asked.triggers.first().filter(|line| line.seq == seq).cloned(),
+		_ => None,
+	};
+	let Some(line) = line.filter(|_| lanes.first_unstarted(&conversation) == Some(waiting)) else {
+		steers.left(&conversation, seq);
+		return Ok(());
+	};
+	if steers.join(ledger, store, &conversation, run, waiting, &line)? {
+		let left = lanes.left_unstarted(&conversation, waiting);
+		debug_assert!(left, "the waiting turn was its lane's oldest");
+	}
+	Ok(())
 }
 
 /// What `saving` saves for a run, or nothing once the run has left
 /// [`Steers`]: the next run clears the inbox and numbers it afresh, so the
-/// fetch must place nothing more there, and the line is fetched again.
+/// fetch must place nothing more there, and the line's waiting turn fetches
+/// its files itself.
 async fn until_gone(gone: Gone, saving: impl Future<Output = Vec<Fetched>>) -> Vec<Fetched> {
 	tokio::select! {
 		// A fetch advances only when polled, so polled after its run ended it
@@ -249,6 +297,9 @@ async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted) -> Vec<Fetched> {
 	fetched.into_iter().next().unwrap_or_default()
 }
 
+/// Hold the lines read in turns, oldest first, and answer the lines that wait
+/// in a turn of their own for their files. An error loses only those answers:
+/// each such line runs as its own turn.
 fn hold(
 	lanes: &mut Lanes,
 	ledger: &mut Ledger,
@@ -256,7 +307,8 @@ fn hold(
 	gate: &mut Gate,
 	steers: &Steers,
 	sends: &mut Vec<(TurnId, ConversationId, super::Stage)>,
-) -> Result<Option<Wanted>, Error> {
+) -> Result<Vec<Wanted>, Error> {
+	let mut wanted = Vec::new();
 	while let Some(unheld) = lanes.oldest_unheld() {
 		let trigger = unheld.trigger;
 		let seq = trigger.seq;
@@ -275,12 +327,24 @@ fn hold(
 							continue;
 						}
 						Told::Fetch(turn, run) => {
-							return Ok(Some(Wanted {
+							if !ledger.has_room() {
+								break;
+							}
+							let asked = Asked {
+								conversation: conversation.clone(),
+								kind: unheld.kind,
+								triggers: vec![trigger.clone()],
+							};
+							let waiting = ledger.begin(store, asked)?;
+							lanes.held(&conversation, 1, waiting);
+							wanted.push(Wanted {
 								conversation,
 								turn,
 								run,
+								waiting,
 								trigger,
-							}));
+							});
+							continue;
 						}
 						Told::Not => {}
 					}
@@ -323,7 +387,7 @@ fn hold(
 		}
 		steers.left(&conversation, seq);
 	}
-	Ok(None)
+	Ok(wanted)
 }
 
 #[cfg(test)]

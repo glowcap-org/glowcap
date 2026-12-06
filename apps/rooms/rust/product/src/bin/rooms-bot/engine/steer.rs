@@ -5,10 +5,11 @@
 //!
 //! The ledger keeps the line with the turn's other triggers, so a run that
 //! follows this one, after a failure or a restart, is asked it with the rest.
-//! A line with files is told once they are saved in the turn's working
-//! directory, which is the loop's to fetch (`intake.rs`). The saved files are
-//! the run's: each run numbers its inbox afresh, so they die with its place
-//! here, and a later run fetches them again.
+//! A line with files waits in a turn of its own while the loop saves them in
+//! the working turn's directory (`intake.rs`), and moves into the working turn
+//! once they are saved. The saved files are the run's: each run numbers its
+//! inbox afresh, so they die with its place here, and a line whose run ended
+//! first keeps its own turn, which fetches them again.
 use super::feed::Feed;
 use crate::bot::{
 	classify::{Seq, Trigger},
@@ -140,11 +141,10 @@ impl Steers {
 	/// Tell the working turn of `conversation` what `trigger` says, when it is
 	/// more from someone who asked that turn and the run still takes input.
 	/// The ledger holds the trigger before the run is told, and the turn's
-	/// record shows it as asked. A line is not told until its files are
-	/// saved for this run ([`Steers::keep`]): `Told::Fetch` says the line
-	/// would be told if they were, and a told line's files are taken.
-	/// `Told::Not` leaves everything as it was, and the trigger takes a turn
-	/// of its own.
+	/// record shows it as asked. A line with files is not told until they are
+	/// saved for this run: `Told::Fetch` says the line would be told if they
+	/// were, which [`Steers::join`] does. `Told::Not` leaves everything as it
+	/// was, and the trigger takes a turn of its own.
 	pub fn tell(
 		&self,
 		ledger: &mut Ledger,
@@ -159,20 +159,61 @@ impl Steers {
 		if !ledger.can_steer(steer.turn, trigger) {
 			return Ok(Told::Not);
 		}
-		let fetched = steer.saved.get(&trigger.seq);
-		if !trigger.files.is_empty() && fetched.is_none() {
+		if !trigger.files.is_empty() && !steer.saved.contains_key(&trigger.seq) {
 			return Ok(Told::Fetch(steer.turn, steer.run));
 		}
-		let Ok(room) = steer.said.try_reserve() else {
-			return Ok(Told::Not);
+		let told = steer.told(trigger, |turn| ledger.steer(store, turn, trigger.clone()))?;
+		Ok(if told.is_some() { Told::Yes } else { Told::Not })
+	}
+
+	/// Move `trigger`, the first line of the waiting turn `waiting`, into the
+	/// working turn of `conversation` once its files are kept for the run
+	/// `run` ([`Steers::keep`]), and tell the run, as [`Steers::tell`] tells a
+	/// line. Returns whether the waiting turn left the ledger with it. When
+	/// the run has ended, the turn cannot take the line, or the run takes
+	/// nothing more, the files are let go and the line keeps its waiting turn.
+	pub fn join(
+		&self,
+		ledger: &mut Ledger,
+		store: &Store,
+		conversation: &ConversationId,
+		run: Run,
+		waiting: TurnId,
+		trigger: &Trigger,
+	) -> Result<bool, Error> {
+		let told = match self.open.borrow_mut().get_mut(conversation) {
+			Some(steer) if steer.run == run && ledger.can_steer_from(waiting, steer.turn, &trigger.event) => {
+				steer.told(trigger, |turn| ledger.steer_from(store, waiting, turn, &trigger.event))
+			}
+			_ => Ok(None),
 		};
-		ledger.steer(store, steer.turn, trigger.clone())?;
-		room.send(prompt::said(trigger, fetched.map(Vec::as_slice).unwrap_or_default()));
-		steer.saved.remove(&trigger.seq);
-		if let Some(feed) = &steer.feed {
+		if !matches!(told, Ok(Some(_))) {
+			self.left(conversation, trigger.seq);
+		}
+		Ok(told?.unwrap_or(false))
+	}
+}
+
+impl Steer {
+	/// Tell the run `trigger` once the ledger write `hold` makes the turn hold
+	/// it: send the line with the files kept for it, take them, and show it
+	/// as asked in the turn's record. A run that takes nothing more leaves
+	/// everything as it was, and so does a write that fails.
+	fn told<T>(
+		&mut self,
+		trigger: &Trigger,
+		hold: impl FnOnce(TurnId) -> Result<T, Error>,
+	) -> Result<Option<T>, Error> {
+		let Ok(room) = self.said.try_reserve() else {
+			return Ok(None);
+		};
+		let held = hold(self.turn)?;
+		let fetched = self.saved.remove(&trigger.seq);
+		room.send(prompt::said(trigger, fetched.as_deref().unwrap_or_default()));
+		if let Some(feed) = &self.feed {
 			feed.asked(&trigger.text, trigger.said.clone());
 		}
-		Ok(Told::Yes)
+		Ok(Some(held))
 	}
 }
 

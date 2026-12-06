@@ -545,3 +545,70 @@ fn a_stop_survives_a_reload_and_a_finished_turn_refuses_it() {
 	assert!(!reloaded.call_off(&store, id).unwrap(), "a sending turn is not running");
 	assert!(!reloaded.called_off(id));
 }
+
+/// A line moves out of its waiting turn into a working turn in one write: a
+/// refused move and a write that never lands each leave the file and memory
+/// as they were, and the waiting turn leaves once the line was all it held.
+#[test]
+fn a_waiting_line_steers_a_working_turn_in_one_write() {
+	let (_dir, store, mut ledger) = fresh("bot-ledger-steer-from");
+	let working = ledger.begin(&store, asked(&[1])).unwrap();
+	let waiting = ledger.begin(&store, asked(&[2, 3])).unwrap();
+	let started = ledger.begin(&store, asked(&[4])).unwrap();
+	ledger.start_run(&store, started, 0).unwrap();
+	let as_held = |ledger: &Ledger| {
+		let file = std::fs::read(store.root().join(FILE)).unwrap();
+		(file, ledger.encode().unwrap())
+	};
+	let refused = |ledger: &mut Ledger, from, into, line, why: &str| {
+		let before = as_held(ledger);
+		let moved = ledger.steer_from(&store, from, into, &event(line));
+		assert!(
+			matches!(&moved, Err(Error::State { reason, .. }) if reason == why),
+			"{moved:?}"
+		);
+		assert!(before == as_held(ledger), "a refused move changed the ledger: {why}");
+	};
+	refused(
+		&mut ledger,
+		waiting,
+		working,
+		2,
+		"a line moved into a turn that cannot take it",
+	);
+	ledger.start_run(&store, working, 0).unwrap();
+	refused(
+		&mut ledger,
+		waiting,
+		working,
+		3,
+		"a line moved that is not the first of its turn",
+	);
+	refused(
+		&mut ledger,
+		started,
+		working,
+		4,
+		"a line moved out of a turn that has started",
+	);
+	let before = as_held(&ledger);
+	let displaced = crate::bot::store::Displaced::new(store.root());
+	let unwritten = ledger.steer_from(&store, waiting, working, &event(2));
+	displaced.restore();
+	assert!(matches!(unwritten, Err(Error::Storage(_))), "{unwritten:?}");
+	assert!(
+		before == as_held(&ledger),
+		"a move that never landed changed the ledger"
+	);
+	assert!(!ledger.steer_from(&store, waiting, working, &event(2)).unwrap());
+	let loaded = Ledger::load(&store).unwrap().unwrap();
+	let seqs = |id| match loaded.phase(id) {
+		Some(Phase::Running { asked, .. }) => asked.triggers.iter().map(|line| line.seq.0).collect::<Vec<_>>(),
+		_ => panic!("turn {id:?} is not running"),
+	};
+	assert_eq!((seqs(working), seqs(waiting)), (vec![1, 2], vec![3]));
+	assert!(ledger.steer_from(&store, waiting, working, &event(3)).unwrap());
+	let loaded = Ledger::load(&store).unwrap().unwrap();
+	assert!(loaded.phase(waiting).is_none(), "the emptied waiting turn stayed");
+	assert_eq!(loaded.open(), [working, started]);
+}
