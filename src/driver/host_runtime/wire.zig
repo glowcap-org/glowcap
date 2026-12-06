@@ -46,6 +46,9 @@ pub const Wire = struct {
     /// Whether inbound application frames may dispatch. While unattended, the
     /// link parks the resident's pushed records in its bounded buffer.
     attended: bool = true,
+    /// Links into the runtime's `HeldWires`, set only while the wire is listed.
+    held_prev: ?*Wire = null,
+    held_next: ?*Wire = null,
 
     pub fn carrierClosed(self: *const Wire) bool {
         return self.carrier_closed;
@@ -145,6 +148,57 @@ pub const Wire = struct {
             }
         };
     };
+};
+
+/// The wires that may hold input no readiness source reports
+/// (`held_input.holdsInput`), linked through each wire's own `held_prev` and
+/// `held_next`, so listing allocates nothing. The list holds the newest
+/// listing first, and the walk's order is no contract any caller relies on.
+pub const HeldWires = struct {
+    first: ?*Wire = null,
+
+    pub fn contains(self: *const HeldWires, wire: *const Wire) bool {
+        return wire.held_prev != null or self.first == wire;
+    }
+
+    /// List `wire` at the front. A listed wire keeps its place.
+    pub fn add(self: *HeldWires, wire: *Wire) void {
+        if (self.contains(wire)) return;
+        wire.held_next = self.first;
+        if (self.first) |first| first.held_prev = wire;
+        self.first = wire;
+    }
+
+    /// Unlink `wire`. An unlisted wire is left as it is.
+    pub fn remove(self: *HeldWires, wire: *Wire) void {
+        if (!self.contains(wire)) return;
+        if (wire.held_prev) |previous|
+            previous.held_next = wire.held_next
+        else
+            self.first = wire.held_next;
+        if (wire.held_next) |next| next.held_prev = wire.held_prev;
+        wire.held_prev = null;
+        wire.held_next = null;
+    }
+
+    /// Visit each listed wire once, front to back, and answer whether any
+    /// visit acted. `sweep.visit(wire)` answers whether it acted, and
+    /// `sweep.keeps(wire)` whether the wire stays listed after its visit.
+    /// The cursor reads a wire's next link only once its visit returns, so a
+    /// visit may unlink or free any other wire through `remove`. A wire a
+    /// visit lists enters at the front, where the next walk finds it. A
+    /// visit must leave its own wire allocated. A visit's error ends the
+    /// walk and leaves the wires from that one on listed.
+    pub fn walk(self: *HeldWires, sweep: anytype) !bool {
+        var acted = false;
+        var cursor = self.first;
+        while (cursor) |wire| {
+            if (try sweep.visit(wire)) acted = true;
+            cursor = wire.held_next;
+            if (!sweep.keeps(wire)) self.remove(wire);
+        }
+        return acted;
+    }
 };
 
 /// The most a wire may park before the embedder attends the session, counting

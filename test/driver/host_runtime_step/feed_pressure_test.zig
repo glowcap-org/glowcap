@@ -110,16 +110,16 @@ const Trial = struct {
         }
     }
 
-    /// After a failed step a live wire that holds input is counted in
-    /// `held_input_possible`. The sweep asked every wire, or it stopped on
-    /// one that held input, which leaves the flag set.
+    /// After a failed step a live wire that holds input is on the runtime's
+    /// held-input list. A sweep that stopped early leaves the wires it did not
+    /// reach listed.
     fn expectHoldsCounted(self: *Trial) !void {
         var wires = self.rig.runtime.wires.valueIterator();
         while (wires.next()) |entry| {
             const link = &entry.*.link;
             const held = !entry.*.closed and
                 (link.read_deferred or link.parked.items.len != 0 or entry.*.session.inboundResumable());
-            if (held and !self.rig.runtime.held_input_possible) {
+            if (held and !self.rig.runtime.held_wires.contains(entry.*)) {
                 self.tally.stale_hold += 1;
                 return error.HeldInputNotCounted;
             }
