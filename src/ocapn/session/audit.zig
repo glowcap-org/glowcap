@@ -39,6 +39,9 @@ pub const Violation = error{
     /// A sturdyref cache entry records a generation past the last one the
     /// session issued.
     SturdyrefGenerationNotIssued,
+    /// An import row carries a sturdyref generation past the last one the
+    /// session issued.
+    ImportGenerationNotIssued,
     /// A local promise projection names an export that is not its projection.
     ProjectionWithoutExport,
     /// The registry lists a different number of projections than the export
@@ -78,6 +81,7 @@ fn auditImports(self: *const Session) Violation!void {
         if (row.held_back > row.session_held) return error.HeldBackExceedsSessionHeld;
         if (row.stored.resolution_holds == 0 and row.held_back != 0) return error.HeldBackWithoutHold;
         if (row.stored.resolution_holds != 0) held_rows += 1;
+        if (row.stored.sturdyref_generation > self.sturdyref_generation) return error.ImportGenerationNotIssued;
     }
     if (held_rows != self.imports.held_rows) return error.HeldRowsMiscounted;
     const identities = self.imports.identities orelse return;

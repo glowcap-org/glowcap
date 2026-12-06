@@ -201,3 +201,17 @@ test "the audit refuses a sturdyref cache entry with a generation not yet issued
     // Restored so the teardown audit sees a whole session.
     entry.generation -= 1;
 }
+
+test "the audit refuses an import row with a generation not yet issued" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+
+    try s.registerImport(.from(7));
+    try s.cacheSturdyrefEnlivenment("alpha", .{ .import_position = .from(7), .kind = .object });
+    try session.audit.check(&s);
+
+    s.imports.nameForSturdyrefCache(.from(7), s.sturdyref_generation + 1);
+    try std.testing.expectError(error.ImportGenerationNotIssued, session.audit.check(&s));
+    // Restored so the teardown audit sees a whole session.
+    s.imports.nameForSturdyrefCache(.from(7), s.sturdyref_generation);
+}
