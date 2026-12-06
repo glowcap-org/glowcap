@@ -253,7 +253,7 @@ fn prepareHome(
     {
         errdefer home.session_state.releaseUnsharedExport(listener);
         if (next) {
-            if (!home.session_state.claimPromiseSettlingListener(settling_target, listener, null))
+            if (!try home.session_state.claimPromiseSettlingListener(settling_target, listener, null))
                 return error.UnexpectedMessage;
         } else {
             home.session_state.installNodeSettlingResolver(listener);
@@ -298,7 +298,7 @@ fn adoptHome(
     var proxy: topology.Proxy = .{ .listener_export = 0, .current_wire_pos = settling_target.int() };
     errdefer proxy.deinit(self.allocator);
     try proxy.recipients.ensureUnusedCapacity(self.allocator, recipient_count);
-    const listener = home.session_state.adoptPromiseSettlingListener(settling_target, null);
+    const listener = try home.session_state.adoptPromiseSettlingListener(settling_target, null);
     proxy.listener_export = listener.int();
     return .{
         .key = key,

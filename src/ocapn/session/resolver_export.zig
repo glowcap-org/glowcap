@@ -226,21 +226,17 @@ pub fn completeNodeSettlingResolverCallback(
         // classifier asserted above, so the promise row is present.
         const entry = self.findImportedPromise(source.position) orelse unreachable;
         std.debug.assert(entry.row_id == source.row_id);
-        std.debug.assert(entry.settling_listener_claimed);
         std.debug.assert(entry.settling_listener_export == resolver_export);
         std.debug.assert(entry.settling_answer == null);
         std.debug.assert(entry.settling_followers.items.len == 0);
         std.debug.assert(entry.settling_node_claimed);
-        entry.settling_listener_claimed = false;
+        self.giveBackPromiseSettlingHold(entry);
         entry.settling_listener_export = .from(0);
         entry.settling_node_claimed = false;
     }
     const retired: session.RetiredResolver = .{ .state = .complete };
     _ = self.exports.replacePurpose(resolver_export, .{ .retired = retired });
     releaseRetiredIfUnmentioned(self, resolver_export, retired);
-    if (node.settling_source.some()) |source| {
-        if (!self.hasImport(source.position)) self.releaseShorteningSourceAuthority(source);
-    }
 }
 
 /// Drop one Node consumer. An application sharing the callback keeps the wire
@@ -358,14 +354,12 @@ fn clearRetiredSettlingClaim(
 ) void {
     const source = source_in.some() orelse return;
     const entry = self.findImportedPromise(source.position) orelse return;
-    if (entry.row_id != source.row_id or
-        !entry.settling_listener_claimed or
-        entry.settling_listener_export != resolver_export)
+    if (entry.row_id != source.row_id or entry.settling_listener_export != resolver_export)
         return;
+    // A listener with no consumer keeps no hold.
+    std.debug.assert(entry.settling_hold == null);
     std.debug.assert(entry.settling_answer == null);
     std.debug.assert(entry.settling_followers.items.len == 0);
     std.debug.assert(!entry.settling_node_claimed);
-    entry.settling_listener_claimed = false;
     entry.settling_listener_export = .from(0);
-    if (!self.hasImport(source.position)) self.releaseShorteningSourceAuthority(source);
 }

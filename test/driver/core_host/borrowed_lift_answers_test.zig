@@ -171,7 +171,7 @@ fn liftRefused(seed: u8, designator: []const u8, copies: usize, shared_import: b
     const position = try settleAnswerNamingPartnerObject(&f, arena, copies);
     const pos: model.ImportPosition = .from(position);
     const imports = &f.state().imports;
-    const holds = imports.resolutionHolds(pos);
+    const holds = imports.holds(pos);
     const held_back = imports.rows.get(position).?.held_back;
     const before = f.snapshot(position);
     const answers_before = f.state().inbound_answers.host_promises;
@@ -191,7 +191,7 @@ fn liftRefused(seed: u8, designator: []const u8, copies: usize, shared_import: b
         try std.testing.expectError(error.ValueTooDeep, result);
     }
     try f.expectKept(before, position);
-    try std.testing.expectEqual(holds, imports.resolutionHolds(pos));
+    try std.testing.expectEqual(holds, imports.holds(pos));
     try std.testing.expectEqual(held_back, imports.rows.get(position).?.held_back);
     try std.testing.expectEqual(answers_before, f.state().inbound_answers.host_promises);
 
@@ -203,7 +203,7 @@ fn liftRefused(seed: u8, designator: []const u8, copies: usize, shared_import: b
     };
     try host_pair.pumpToQuiescence(&.{f.pair});
     try std.testing.expectEqual(before, f.snapshot(position));
-    try std.testing.expectEqual(holds, imports.resolutionHolds(pos));
+    try std.testing.expectEqual(holds, imports.holds(pos));
     return .{ .induced = induced, .spill_allocs = spill_allocs };
 }
 
@@ -409,7 +409,7 @@ test "a borrowed lift of a settled answer returns the holds its data claimed" {
     const position = try settleAnswerNamingPartnerObject(&f, arena, 1);
     const pos: model.ImportPosition = .from(position);
     const imports = &f.state().imports;
-    try std.testing.expectEqual(@as(u64, 1), imports.resolutionHolds(pos));
+    try std.testing.expectEqual(@as(u64, 1), imports.holds(pos));
     try std.testing.expectEqual(@as(u64, 1), imports.rows.get(position).?.held_back);
     const before = f.snapshot(position);
     const answers_before = f.state().inbound_answers.host_promises;
@@ -417,7 +417,7 @@ test "a borrowed lift of a settled answer returns the holds its data claimed" {
     const answer: model.Argument = .{ .reference = .{ .promise = .{ .answer_position = .from(7) } } };
     try std.testing.expectError(error.ValueTooDeep, f.lift(arena, &.{ answer, deep }, .borrowed));
     try f.expectKept(before, position);
-    try std.testing.expectEqual(@as(u64, 1), imports.resolutionHolds(pos));
+    try std.testing.expectEqual(@as(u64, 1), imports.holds(pos));
     try std.testing.expectEqual(@as(u64, 1), imports.rows.get(position).?.held_back);
     try std.testing.expectEqual(answers_before, f.state().inbound_answers.host_promises);
 
@@ -428,7 +428,7 @@ test "a borrowed lift of a settled answer returns the holds its data claimed" {
     try f.host.releaseCapability(retry[0].capability, 1);
     try host_pair.pumpToQuiescence(&.{f.pair});
     try std.testing.expectEqual(before, f.snapshot(position));
-    try std.testing.expectEqual(@as(u64, 1), imports.resolutionHolds(pos));
+    try std.testing.expectEqual(@as(u64, 1), imports.holds(pos));
 }
 
 /// A raw Peer on the Host's own session answers question 7 with a signed inline

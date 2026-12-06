@@ -51,8 +51,8 @@ pub const CapabilityLift = struct {
     /// projection commits. Keeping it live through preparation makes an
     /// allocation refusal retryable at the Node action boundary.
     redeemed_route_id: ?model.CapabilityRouteId = null,
-    /// This observation took one retain a stored resolution held back, so an
-    /// exact undo gives it back to that hold.
+    /// This observation took one retain a hold kept back, so an exact undo
+    /// gives it back to that hold.
     took_held_back: bool = false,
     /// This receipt is a settled-data promise row a borrowed lift made and has
     /// not committed. Its data's retains are the lift's own earlier receipts,

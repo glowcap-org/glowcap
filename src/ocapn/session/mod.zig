@@ -591,6 +591,8 @@ pub const Session = struct {
     pub const promiseSettlingListenerClaimed = imported_promise.settlingListenerClaimed;
     pub const preparePromiseSettlingMove = imported_promise.prepareSettlingMove;
     pub const commitPromiseSettlingMove = imported_promise.commitSettlingMove;
+    pub const giveBackPromiseSettlingHold = imported_promise.giveBackSettlingHold;
+    pub const cutRetiringPromiseSettlingListener = imported_promise.cutRetiringSettlingListener;
     pub const shortenedPromiseTarget = imported_promise.shortenedTarget;
 
     /// The position the partner keys a promise by: on next the shortened

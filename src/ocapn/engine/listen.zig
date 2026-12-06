@@ -30,16 +30,23 @@ const Peer = engine.Peer;
 /// (`pipeline.fireLiveObjectExportListener`).
 ///
 /// Named cost: three POD rows in tables the session already owns, the listener
-/// export, the outbound answer, and the resolver link binding them. Outbound
+/// export, the outbound answer, and the resolver link binding them. On next,
+/// a listen that finds no other consumer of the promise's listener also
+/// takes one heap hold on the promise's import row
+/// (`ImportRelease.prepareForListener`), so the partner cannot reuse the
+/// position while the listen waits. The application's release of the promise
+/// leaves on the wire when the listen settles or is given up. Outbound
 /// answers carry no cap because the session mints them itself. The bound is the
 /// application's own outstanding listens, the same bound an unanswered call
-/// has. The answer is a listen record (`AnswerCell.listen_record`) that never
-/// crosses the wire, so no `op:gc-answers` names it. The rows leave when the
-/// listen settles or at session teardown. A failed send rolls all three back. The send
-/// itself adds no per-message heap: the listen's two references are
-/// position-only and move through `send`. A next promise whose earlier
-/// consumers all left still has its listener armed, and the answer adopts it,
-/// so the answer is the only new row and no listen is sent.
+/// has. A claim owns one hold per promise row, and one given back with a
+/// release owed waits for the drain, bounded as `Batch.listener` states. The
+/// answer is a listen record (`AnswerCell.listen_record`) that never crosses
+/// the wire, so no `op:gc-answers` names it. The rows leave when the listen settles or at
+/// session teardown. A failed send rolls all of it back. The send itself adds
+/// no per-message heap: the listen's two references are position-only and
+/// move through `send`. A next promise whose earlier consumers all left still
+/// has its listener armed while its row lives, and the answer adopts it with
+/// its own hold, so no listen is sent.
 pub fn listenOnFar(peer: *Peer, target: model.Reference) !session.OutboundAnswerTarget {
     const far = switch (target) {
         .far => |far| far,
@@ -58,12 +65,13 @@ pub fn listenOnFar(peer: *Peer, target: model.Reference) !session.OutboundAnswer
         // The partner still holds the listener an earlier consumer left
         // armed, so the answer adopts it and nothing reaches the wire.
         const answer = try peer.session_state.nominateListenRecord();
-        _ = peer.session_state.adoptPromiseSettlingListener(settling_target, answer);
+        errdefer peer.session_state.abandonOutboundAnswer(answer);
+        _ = try peer.session_state.adoptPromiseSettlingListener(settling_target, answer);
         return peer.session_state.outboundAnswerTarget(answer) orelse unreachable;
     }
     const nomination = try peer.session_state.nominateResolverExport();
     errdefer peer.session_state.abandonResolverNomination(nomination);
-    if (is_next_promise and !peer.session_state.claimPromiseSettlingListener(
+    if (is_next_promise and !try peer.session_state.claimPromiseSettlingListener(
         settling_target,
         nomination.resolver_export,
         nomination.answer,

@@ -20,20 +20,23 @@
 //! address a row the session still has to settle through. The row's presence
 //! at that later release is then an invariant, not a runtime question.
 //!
-//! ## A stored resolution holds what it names
+//! ## A local hold keeps a row
 //!
 //! A resolution this side sent stays stored for the answer's lifetime, and a
 //! late call, listen, or projection forwards to the partner objects it names.
-//! Each stored resolution therefore holds every import it names
-//! (`holdForResolution`), and no release of a held row reaches the wire: the
-//! producer leaves the entry out of its frame (`Session.wireRelease`) and the
-//! table keeps the retains when the release records, a caller's as the
-//! session's (`decrement`) and the session's as held back (`releaseSessionHeld`).
+//! Each stored resolution therefore holds every import it names, and a
+//! canonical Host copy of a raw route holds its one (`hold`). A settling
+//! listener's consumer holds its promise's row while it waits, because its
+//! promise entry keys on the position. No release of a
+//! held row reaches the wire: the producer leaves the entry out of its frame
+//! (`Session.wireRelease`) and the table keeps the retains when the release
+//! records, a caller's as the session's (`decrement`) and the session's as
+//! held back (`releaseSessionHeld`).
 //! A mention a forwarded reply introduced has no caller, so the session parks
 //! it behind the hold at the store (`parkForResolution`). They leave on the
-//! wire when the last hold does (`releaseResolutionHold`).
+//! wire when the last hold does (`releaseHold`).
 //! The row cannot retire while held, so the partner cannot reuse the position
-//! under the stored value. A Host handle lifted from the stored value while
+//! under the holder. A Host handle lifted from the stored value while
 //! every retain is held back takes one back (`noteHostRef`), so its release
 //! is a caller's release again.
 //!
@@ -57,6 +60,9 @@
 //!   on the live import row, and the Host release path retires the route. A
 //!   released or reused position therefore fails an old id closed even if a
 //!   low-level embedder has not reclaimed the stale map row yet.
+//! - `Session.imported_promises` stamps each entry with a `row_id` and goes
+//!   when its row retires (`Session.endRetiredImport`), which cuts a
+//!   listener still armed from it, so the entry never outlives the row.
 const std = @import("std");
 const foundation = @import("foundation");
 const model = @import("model");
@@ -67,9 +73,9 @@ const positions = @import("references/positions.zig");
 /// One live import position. `count` is every wire retain the partner's
 /// mentions granted. `session_held` is how many of those the session keeps
 /// for a release it will put on the wire itself, never more than `count`.
-/// `held_back` is the part of `session_held` a stored resolution's hold keeps
-/// back, released by a caller or parked for a mention no caller owns, owed to
-/// the wire when the last hold leaves. `stored` says which other stored state
+/// `held_back` is the part of `session_held` the row's holds keep back,
+/// released by a caller or parked for a mention no caller owns, owed to the
+/// wire when the last hold leaves. `stored` says which other stored state
 /// keys on the position.
 pub const ImportRow = struct {
     count: u64,
@@ -79,10 +85,10 @@ pub const ImportRow = struct {
 
     /// Two facts in one word, so the row stays four words.
     pub const Stored = packed struct(u64) {
-        /// The stored-resolution mentions holding the row. Each holds 16
-        /// bytes of its batch against the retained-answer budget, so 40 bits
-        /// outlast any memory.
-        resolution_holds: u40 = 0,
+        /// The local holds on the row (`ImportTable.hold`). Each costs at
+        /// least a 16-byte release entry on the heap, so 40 bits outlast any
+        /// memory.
+        holds: u40 = 0,
         /// The generation the sturdyref cache gave this row when an entry
         /// first named it, or zero if none has. A new row starts at zero, so
         /// a reused position never matches an entry for the old object.
@@ -118,8 +124,8 @@ pub const ImportTable = struct {
     /// session cost while the two layer-specific identities coexist. The map
     /// is bounded by the import table's own cap.
     identities: ?*IdentityMap = null,
-    /// How many live rows a stored resolution holds, so a release on a
-    /// session with no hold anywhere decides without a lookup per entry.
+    /// How many live rows are held, so a release on a session with no hold
+    /// anywhere decides without a lookup per entry.
     held_rows: u64 = 0,
 
     const Identity = struct {
@@ -176,7 +182,7 @@ pub const ImportTable = struct {
         self.rows.deinit(allocator);
         if (self.identities) |map| {
             var identities = map.valueIterator();
-            while (identities.next()) |identity| if (identity.host_hold) |hold| hold.ready();
+            while (identities.next()) |identity| if (identity.host_hold) |pin| pin.ready();
             map.deinit(allocator);
             allocator.destroy(map);
             self.identities = null;
@@ -235,8 +241,8 @@ pub const ImportTable = struct {
     /// Attach `host_ref` to an import the Session has already proved held.
     /// `wire_retains` is one for an introduced import and zero for bootstrap,
     /// whose authority is permanent for the session and never wire-GCed. The
-    /// one retain is a caller's: a row whose every retain is held back for a
-    /// stored resolution, released or parked, gives one back to the handle,
+    /// one retain is a caller's: a row whose every retain is held back,
+    /// released or parked, gives one back to the handle,
     /// whose release is then held back in turn. Returns whether it took one,
     /// which `restoreHeldBack` gives back.
     pub fn noteHostRef(
@@ -264,7 +270,7 @@ pub const ImportTable = struct {
     }
 
     /// Undo the move `noteHostRef` reported: the retain returns to the
-    /// stored resolution's hold, so `releaseResolutionHold` owes the wire the
+    /// row's holds, so `releaseHold` owes the wire the
     /// count it owed before the handle existed.
     pub fn restoreHeldBack(self: *ImportTable, position: Id) void {
         const row = self.liveRow(position);
@@ -274,10 +280,10 @@ pub const ImportTable = struct {
     }
 
     /// Commit a prepared local pin after the Host memo was installed.
-    pub fn attachHostHold(self: *ImportTable, position: Id, host_ref: u64, hold: *ImportRelease) void {
+    pub fn attachHostHold(self: *ImportTable, position: Id, host_ref: u64, pin: *ImportRelease) void {
         const identity = self.identities.?.getPtr(position.int()).?;
         std.debug.assert(identity.host_ref == host_ref and identity.host_hold == null);
-        identity.host_hold = hold;
+        identity.host_hold = pin;
     }
 
     /// Claim one more wire retain for an already-canonical Host identity. Only
@@ -310,9 +316,9 @@ pub const ImportTable = struct {
         if (identity.host_ref != host_ref) return;
         identity.host_ref = 0;
         identity.lifted_retains = 0;
-        if (identity.host_hold) |hold| {
+        if (identity.host_hold) |pin| {
             identity.host_hold = null;
-            hold.ready();
+            pin.ready();
         }
         if (identity.node_route_id == 0) std.debug.assert(map.remove(position.int()));
     }
@@ -428,12 +434,12 @@ pub const ImportTable = struct {
         row.session_held += 1;
     }
 
-    /// One more stored-resolution mention holds `position`. The row is live:
-    /// the resolution was validated against this table before it was stored.
-    pub fn holdForResolution(self: *ImportTable, position: Id) void {
+    /// One more local hold on `position`. The row is live: the holder was
+    /// validated against this table before it took the hold.
+    pub fn hold(self: *ImportTable, position: Id) void {
         const row = self.liveRow(position);
-        if (row.stored.resolution_holds == 0) self.held_rows += 1;
-        row.stored.resolution_holds += 1;
+        if (row.stored.holds == 0) self.held_rows += 1;
+        row.stored.holds += 1;
     }
 
     /// The session takes one retain on a held `position` that no caller
@@ -441,38 +447,37 @@ pub const ImportTable = struct {
     /// resolution, and owes it to the wire when the row's last hold leaves.
     pub fn parkForResolution(self: *ImportTable, position: Id) void {
         const row = self.liveRow(position);
-        std.debug.assert(row.stored.resolution_holds != 0);
+        std.debug.assert(row.stored.holds != 0);
         std.debug.assert(row.session_held < row.count);
         row.session_held += 1;
         row.held_back += 1;
     }
 
-    /// Whether a stored resolution holds `position`. False for a row that
-    /// is not live.
-    pub fn heldByResolution(self: *const ImportTable, position: Id) bool {
+    /// Whether anything holds `position`. False for a row that is not live.
+    pub fn isHeld(self: *const ImportTable, position: Id) bool {
         if (self.held_rows == 0) return false;
-        return self.resolutionHolds(position) != 0;
+        return self.holds(position) != 0;
     }
 
-    /// One stored-resolution mention of `position` left. Returns the retains
-    /// held back for callers once no hold remains, which the caller releases
+    /// One hold on `position` left. Returns the retains held back once no
+    /// hold remains, which the caller releases
     /// through `releaseSessionHeld` beside the wire message, or zero while
     /// another hold keeps them.
-    pub fn releaseResolutionHold(self: *ImportTable, position: Id) u64 {
+    pub fn releaseHold(self: *ImportTable, position: Id) u64 {
         const row = self.liveRow(position);
-        std.debug.assert(row.stored.resolution_holds != 0);
-        row.stored.resolution_holds -= 1;
-        if (row.stored.resolution_holds != 0) return 0;
+        std.debug.assert(row.stored.holds != 0);
+        row.stored.holds -= 1;
+        if (row.stored.holds != 0) return 0;
         self.held_rows -= 1;
         const owed = row.held_back;
         row.held_back = 0;
         return owed;
     }
 
-    /// How many stored-resolution mentions hold `position`, or 0 if not live.
-    pub fn resolutionHolds(self: *const ImportTable, position: Id) u64 {
+    /// How many local holds keep `position`, or 0 if not live.
+    pub fn holds(self: *const ImportTable, position: Id) u64 {
         const row = self.rows.get(position.int()) orelse return 0;
-        return row.stored.resolution_holds;
+        return row.stored.holds;
     }
 
     /// A caller's release of `delta` retains, retiring the row at zero. Past
@@ -485,7 +490,7 @@ pub const ImportTable = struct {
             return error.GcUnderflow;
         };
         if (delta > row.count - row.session_held) return error.GcUnderflow;
-        if (row.stored.resolution_holds != 0) {
+        if (row.stored.holds != 0) {
             row.session_held += delta;
             row.held_back += delta;
             return;
@@ -523,7 +528,7 @@ pub const ImportTable = struct {
         std.debug.assert(row.count > row.session_held);
         row.count -= 1;
         if (row.count == 0) {
-            std.debug.assert(row.stored.resolution_holds == 0);
+            std.debug.assert(row.stored.holds == 0);
             self.retire(position);
         }
     }
@@ -535,7 +540,7 @@ pub const ImportTable = struct {
     pub fn releaseSessionHeld(self: *ImportTable, position: Id, delta: u64) void {
         const row = self.liveRow(position);
         std.debug.assert(delta <= row.session_held);
-        if (row.stored.resolution_holds != 0) {
+        if (row.stored.holds != 0) {
             std.debug.assert(delta <= row.session_held - row.held_back);
             row.held_back += delta;
             return;

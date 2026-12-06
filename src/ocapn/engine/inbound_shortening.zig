@@ -27,10 +27,10 @@ pub const PreparedShortening = struct {
 };
 
 /// One prepared import release. `message` is the whole release, recorded at
-/// commit, where the import table keeps the entries naming a row a stored
-/// resolution holds. `wire` is the part a frame carries, with its queue seat
-/// when there is one. Nothing stores a resolution between prepare and
-/// commit, so what the wire carries is decided here.
+/// commit, where the import table keeps the entries naming a held row.
+/// `wire` is the part a frame carries, with its queue seat when there is
+/// one. Nothing takes a hold between prepare and commit, so what the wire
+/// carries is decided here.
 pub const PreparedOutboundMessage = struct {
     message: model.Message,
     wire: session.WireRelease,
@@ -378,8 +378,10 @@ pub fn prepareIntroducedImportReleases(
 /// Record the whole release, then publish the part the wire carries. The
 /// message is the queue's once pushed. Otherwise it is freed here.
 pub fn commitPreparedImportRelease(self: *Peer, prepared: PreparedOutboundMessage) void {
-    // Nothing stores a resolution between prepare and commit, so the wire
-    // decision still matches the table.
+    // No hold is taken or given back between prepare and commit, so the wire
+    // decision still matches the table. No resolution is stored, a retired or
+    // forwarding callback moves no settling consumer, and a shortening
+    // callback prepares this release only when its source has no row.
     std.debug.assert(prepared.wire.heldCount(prepared.message.gc_export.positions.len) ==
         self.session_state.heldReleaseEntries(prepared.message.gc_export));
     if (prepared.closure_len == 0) {

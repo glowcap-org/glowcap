@@ -1,5 +1,5 @@
-//! What an outbound `op:gc-exports` reaches the wire with while stored
-//! resolutions hold import rows: the entries naming a held row stay behind,
+//! What an outbound `op:gc-exports` reaches the wire with while local holds
+//! keep import rows: the entries naming a held row stay behind,
 //! and the import table keeps their retains when the release records
 //! (`ImportTable.decrement`, `ImportTable.releaseSessionHeld`).
 const std = @import("std");
@@ -34,11 +34,11 @@ pub const WireRelease = union(enum) {
     }
 };
 
-/// How many entries of `gc_export` name a row a stored resolution holds.
+/// How many entries of `gc_export` name a held row.
 pub fn heldReleaseEntries(self: *const Session, gc_export: model.GcExport) usize {
     var held: usize = 0;
     for (gc_export.positions) |position| {
-        if (self.imports.heldByResolution(.from(position))) held += 1;
+        if (self.imports.isHeld(.from(position))) held += 1;
     }
     return held;
 }
@@ -58,7 +58,7 @@ pub fn wireRelease(self: *const Session, allocator: std.mem.Allocator, gc_export
     const deltas = try allocator.alloc(u64, kept_len);
     var kept: usize = 0;
     for (gc_export.positions, gc_export.deltas) |position, delta| {
-        if (self.imports.heldByResolution(.from(position))) continue;
+        if (self.imports.isHeld(.from(position))) continue;
         positions[kept] = position;
         deltas[kept] = delta;
         kept += 1;

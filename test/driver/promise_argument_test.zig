@@ -168,7 +168,7 @@ test "a lifted stored import survives either order of answer and Host capability
         try f.pump();
         try f.acceptor.releaseCapability(original, 1);
         try f.pump();
-        try std.testing.expectEqual(@as(u64, 1), holder.imports.resolutionHolds(position));
+        try std.testing.expectEqual(@as(u64, 1), holder.imports.holds(position));
         try std.testing.expectEqual(@as(u64, 1), holder.imports.rows.get(position.int()).?.held_back);
 
         // Lifting a stored reference takes the parked retain back from the
@@ -183,7 +183,7 @@ test "a lifted stored import survives either order of answer and Host capability
         try f.pump();
         try std.testing.expectEqual(@as(u64, 1), holder.importRefcount(position));
         try std.testing.expectEqual(@as(u64, 1), granter.exports.wireHeld(.from(position.int())));
-        try std.testing.expectEqual(@as(u64, if (answer_first) 0 else 1), holder.imports.resolutionHolds(position));
+        try std.testing.expectEqual(@as(u64, if (answer_first) 0 else 1), holder.imports.holds(position));
 
         if (answer_first) {
             try f.acceptor.releaseCapability(lifted, 1);
@@ -192,7 +192,7 @@ test "a lifted stored import survives either order of answer and Host capability
         }
         try f.pump();
         try std.testing.expectEqual(@as(u64, 0), holder.importRefcount(position));
-        try std.testing.expectEqual(@as(u64, 0), holder.imports.resolutionHolds(position));
+        try std.testing.expectEqual(@as(u64, 0), holder.imports.holds(position));
         try std.testing.expectEqual(@as(u64, 0), granter.exports.wireHeld(.from(position.int())));
         try std.testing.expectEqual(@as(usize, 0), holder.import_release_outbox.?.active_batches);
         try f.expectServing();

@@ -1,6 +1,6 @@
-//! Local holds on imports named by stored resolutions or canonical raw-route
-//! copies. Each owner reserves its release batch before taking the hold, so
-//! retirement only queues the release.
+//! Local holds on imports named by stored resolutions, canonical raw-route
+//! copies, or the consumers of settling listeners. Each owner reserves its release batch
+//! before taking the hold, so retirement only queues the release.
 const std = @import("std");
 const model = @import("model");
 const session = @import("mod.zig");
@@ -27,9 +27,12 @@ pub const Outbox = struct {
 };
 
 /// One owner's local holds: a stored resolution takes one per far import it
-/// names. A canonical raw-route copy keeps one under its identity memo.
-/// `ImportTable.holdForResolution` takes each hold, which settles at the drain
-/// into the retains released meanwhile. The
+/// names. A canonical raw-route copy keeps one under its identity memo, and a
+/// settling listener's consumers one on its promise (`prepareForListener`).
+/// `ImportTable.hold` takes each hold. A stored resolution's and a raw-route
+/// copy's batch settles at the drain into the retains released meanwhile. A
+/// listener's batch settles when it is given back (`giveBackHold`), and the
+/// drain only emits what it owes. The
 /// batch for the mentions a forwarded reply introduced also parks the
 /// session's retain on each behind that hold (`ImportTable.parkForResolution`):
 /// no caller releases them, so they leave with the resolution. A payload's
@@ -40,6 +43,15 @@ pub const Batch = struct {
     chained: ?*Batch = null,
     /// Whether `take` also parks the session's own retain on each position.
     parks: bool,
+    /// A settling listener's hold, allocated as one `ListenerHold`. A claim
+    /// owns one per promise row whose listener has a consumer, so at most
+    /// `max_imports`. A hold given back with a release owed waits in the
+    /// outbox for the drain, and each such hold carries a retain the partner
+    /// granted by a mention and the application released meanwhile, so those
+    /// are bounded by the mentions admitted between two drains. A session at
+    /// its outbound waterline admits no input, and the step drains whenever it
+    /// is not. None charges the retained-answer budget or `Outbox.active_batches`.
+    listener: bool = false,
     /// One position per mention, then after `settle` the wire release:
     /// `live` entries with a nonzero delta each.
     positions: []u64,
@@ -88,18 +100,49 @@ pub const Batch = struct {
         return batch;
     }
 
+    /// The hold a settling listener's consumers keep on its promise's row.
+    /// Named cost: one allocation holding the batch and its one-entry
+    /// release, plus the session's cold outbox on first use. The first
+    /// consumer's attach takes it where a listen can still fail. The last
+    /// consumer leaves, or the callback is consumed, inside verbs that cannot
+    /// fail, and the release held back meanwhile must still reach the wire.
+    /// The session has no other carrier for a retain it releases with no
+    /// prepared message, so without this one that release would be lost. It
+    /// lives until the drain emits its release, or is freed at once when
+    /// nothing was held back. A claim owns at most one per promise row, and
+    /// `Batch.listener` states the bound on those given back.
+    pub fn prepareForListener(owner: *session.Session, position: model.ImportPosition) !*Batch {
+        const outbox = try outboxOf(owner);
+        const hold = try owner.allocator.create(ListenerHold);
+        hold.* = .{ .batch = .{
+            .outbox = outbox,
+            .parks = false,
+            .listener = true,
+            .positions = &hold.position,
+            .deltas = &hold.delta,
+            .live = 1,
+            .charge = 0,
+        }, .position = .{position.int()} };
+        return &hold.batch;
+    }
+
+    const ListenerHold = struct { batch: Batch, position: [1]u64, delta: [1]u64 = .{0} };
+
+    fn outboxOf(owner: *session.Session) !*Outbox {
+        if (owner.import_release_outbox) |outbox| return outbox;
+        const outbox = try owner.allocator.create(Outbox);
+        outbox.* = .{};
+        owner.import_release_outbox = outbox;
+        return outbox;
+    }
+
     fn allocate(owner: *session.Session, parks: bool, mentions: usize) !?*Batch {
         if (mentions == 0) return null;
         const arrays = std.math.mul(usize, mentions, 2 * @sizeOf(u64)) catch return error.RetainedAnswerCapExceeded;
         const charge = std.math.add(usize, @sizeOf(Batch), arrays) catch return error.RetainedAnswerCapExceeded;
         const total = std.math.add(usize, owner.retained_sent_answer_bytes, charge) catch return error.RetainedAnswerCapExceeded;
         if (total > owner.limits.max_retained_sent_answer_bytes) return error.RetainedAnswerCapExceeded;
-        if (owner.import_release_outbox == null) {
-            const outbox = try owner.allocator.create(Outbox);
-            outbox.* = .{};
-            owner.import_release_outbox = outbox;
-        }
-        const outbox = owner.import_release_outbox.?;
+        const outbox = try outboxOf(owner);
         // Shared bound for stored payloads (up to two each) and canonical raw
         // route pins. Pins spend this existing cap rather than grow a new one.
         if (outbox.active_batches >= 2 * owner.limits.max_inbound_answers) return error.QueueCapExceeded;
@@ -138,7 +181,7 @@ pub const Batch = struct {
     /// Take what the batch keeps: the commit, after every fallible step.
     pub fn take(batch: *Batch, owner: *session.Session) void {
         for (batch.positions) |position| {
-            owner.imports.holdForResolution(.from(position));
+            owner.imports.hold(.from(position));
             if (batch.parks) owner.imports.parkForResolution(.from(position));
         }
     }
@@ -152,7 +195,7 @@ pub const Batch = struct {
         batch.settled = true;
         var live: usize = 0;
         for (batch.positions) |position| {
-            const owed = owner.imports.releaseResolutionHold(.from(position));
+            const owed = owner.imports.releaseHold(.from(position));
             if (owed == 0) continue;
             batch.positions[live] = position;
             batch.deltas[live] = owed;
@@ -163,7 +206,7 @@ pub const Batch = struct {
 
     /// The settled release, empty when every row stays held or nothing was
     /// held back. The import table holds back any entry naming a row another
-    /// resolution holds by then (`ImportTable.releaseSessionHeld`).
+    /// hold keeps by then (`ImportTable.releaseSessionHeld`).
     pub fn release(batch: *const Batch) model.GcExport {
         std.debug.assert(batch.settled);
         return .{ .positions = batch.positions[0..batch.live], .deltas = batch.deltas[0..batch.live] };
@@ -171,6 +214,7 @@ pub const Batch = struct {
 
     /// Free an uncommitted preparation, an emitted effect, or teardown work.
     pub fn destroy(batch: *Batch, owner: *session.Session) void {
+        if (batch.listener) return batch.destroyListener(owner.allocator);
         std.debug.assert(owner.retained_sent_answer_bytes >= batch.charge);
         owner.retained_sent_answer_bytes -= batch.charge;
         std.debug.assert(batch.outbox.active_batches != 0);
@@ -178,6 +222,14 @@ pub const Batch = struct {
         owner.allocator.free(batch.positions);
         owner.allocator.free(batch.deltas);
         owner.allocator.destroy(batch);
+    }
+
+    /// Free a settling listener's hold, which charged nothing.
+    pub fn destroyListener(batch: *Batch, allocator: std.mem.Allocator) void {
+        std.debug.assert(batch.listener);
+        // `prepareForListener` allocated the batch inside its `ListenerHold`.
+        const hold: *ListenerHold = @alignCast(@fieldParentPtr("batch", batch));
+        allocator.destroy(hold);
     }
 
     /// The shared exact wire arrays for an admitted import mention record. The

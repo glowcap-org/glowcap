@@ -171,13 +171,16 @@ pub fn complete(self: *Session, resolver: model.ExportPosition, target: model.Fa
 }
 
 /// Release source-owned state after its final import retain disappears. The
-/// entry goes unless a settling listener still claims it. A shortening
-/// resolver's purpose stays on its export row until the partner releases
-/// the mention, and names an incarnation no row holds from then on.
+/// entry goes with its row, the one place an entry with a listener armed
+/// leaves, so an entry that is current always names a live row. A consumer's
+/// hold keeps the row, so the listener has none, and it is cut here
+/// (`Session.cutRetiringPromiseSettlingListener`). A shortening
+/// resolver's purpose stays on its export row until the partner releases the
+/// mention, and names an incarnation no row holds from then on.
 pub fn releaseSourceAuthority(self: *Session, source: session.PromiseIncarnation) void {
     std.debug.assert(!incarnationIsHeld(self, source));
     const entry = currentEntry(self, source) orelse return;
-    if (entry.settling_listener_claimed) return;
+    self.cutRetiringPromiseSettlingListener(entry);
     // `currentEntry` above found the row in this dispatch, so its undo
     // cannot miss.
     const removed = self.imported_promises.fetchRemove(source.position) orelse unreachable;
@@ -204,16 +207,8 @@ pub fn releaseResolverExport(self: *Session, resolver: model.ExportPosition) voi
     if (self.exports.wireHeld(resolver) != 0) return;
 
     self.releaseUnsharedExport(resolver);
-    if (!incarnationIsHeld(self, source)) {
-        if (incarnationIsCurrent(self, source)) {
-            if (!self.findImportedPromise(source.position).?.settling_listener_claimed) {
-                if (self.imported_promises.fetchRemove(source.position)) |removed| {
-                    var entry = removed.value;
-                    session.deinitImportedPromise(self.allocator, &entry);
-                }
-            }
-        }
-    }
+    // The entry of a retired row is gone (`releaseSourceAuthority`).
+    std.debug.assert(!incarnationIsCurrent(self, source) or incarnationIsHeld(self, source));
 }
 
 pub fn incarnationForImport(self: *Session, position: model.ImportPosition) ?session.PromiseIncarnation {
@@ -318,7 +313,7 @@ fn closure(self: *Session, allocator: std.mem.Allocator, gc_export: model.GcExpo
         // A held source's release stays behind (`Session.wireRelease`), so
         // its edge keeps what it retained.
         if (entry.value_ptr.total == self.imports.count(entry.key_ptr.*) and
-            !self.imports.heldByResolution(entry.key_ptr.*) and
+            !self.imports.isHeld(entry.key_ptr.*) and
             retainedShorteningTarget(self, entry.key_ptr.*) != null)
             try queue.append(allocator, entry.key_ptr.*);
     }
@@ -342,7 +337,7 @@ fn closure(self: *Session, allocator: std.mem.Allocator, gc_export: model.GcExpo
         const held = self.imports.count(target);
         std.debug.assert(gop.value_ptr.total <= held);
         if (gop.value_ptr.total == held and
-            !self.imports.heldByResolution(target) and
+            !self.imports.isHeld(target) and
             retainedShorteningTarget(self, target) != null)
             try queue.append(allocator, target);
     }

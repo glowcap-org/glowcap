@@ -209,7 +209,7 @@ fn emitPendingListenerFire(self: *Peer, fire: listener_fire.Carrier) !void {
 const PreparedAccounting = enum { prepared_send, session_release };
 
 fn emitRecordedPendingMessage(self: *Peer, message: model.Message, accounting: PreparedAccounting) !void {
-    // A release of one row a stored resolution holds records without a
+    // A release of one held row records without a
     // frame (`Session.wireRelease`); the single entry is all or nothing.
     if (accounting == .session_release and
         try self.session_state.wireRelease(self.allocator, message.gc_export) == .none)

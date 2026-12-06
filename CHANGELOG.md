@@ -113,6 +113,7 @@ Releases before 0.1.7 are in the
 - A Host step looks only at the sessions whose unread input it can move now, so its cost no longer grows with the number of sessions it serves that are idle or waiting for their partner to read.
 - A Host finds the promise a partner passes back from that promise's own record, so the cost no longer grows with the number of promises the Host holds.
 - An answer that resolves to a promise the Host had passed to that partner is that same promise to the application, where before it was a second one. If the promise is already broken, the answer breaks with its reason.
+- On the next profile, releasing a partner's promise while a listen on it waits sends its `op:gc-exports` when that listen settles or is given up, not at the release.
 
 ### Removed
 
@@ -150,6 +151,7 @@ Releases before 0.1.7 are in the
 - When `glowcap ocapn` `call`, `tell`, `fetch`, `probe`, `dial`, or `listen` cannot take the state lock, read or create the identity, use the relay URLs it was given, or draw the relay's secure seed, it now says why and what to do. It used to exit with no message or report a dial failure. A held lock still exits 7, an identity or state directory problem exits 3, and a bad `GLOWCAP_RENDEZVOUS`, `--rendezvous`, or `--rendezvous-relay` exits 2.
 - A partner could crash a Host that had relayed two of its promises to other sessions, by resolving one promise to the other after the session the other was relayed to had closed. The session still waiting now hears the settlement.
 - On the next profile, relaying a partner's promise again after the session it first went to had closed, or listening on it again after releasing an earlier listen, no longer fails with `UnexpectedMessage`.
+- On the next profile, listening to a partner's promise and then releasing the promise no longer leaves a later promise from the same partner unable to be listened to, or waiting on the earlier one.
 - A partner whose promise a Host relayed to other sessions could crash that Host by resolving the promise with a value that contains the promise itself.
 - A promise resolved to itself through a relaying Host now breaks for the sessions it was relayed to, where before they never heard.
 - A Host could crash when the owner of a promise it relayed closed, or when the Host itself shut down, if a session it had relayed to had reached its byte limit for retained answers (`max_retained_sent_answer_bytes`). That one session now closes and the rest hear the break.

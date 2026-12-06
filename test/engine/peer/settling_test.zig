@@ -459,7 +459,7 @@ test "an application settling listener starts at an already-shortened promise" {
     try std.testing.expectEqual(@as(u64, 6), body.listen.target.near.export_position.int());
 }
 
-test "a settling listener follows shortening after its source import is released" {
+test "a settling listener follows shortening after the application released its source" {
     const allocator = std.testing.allocator;
     var peer = peer_fixture.openPeer(allocator);
     defer peer.deinit();
@@ -479,12 +479,10 @@ test "a settling listener follows shortening after its source import is released
         .positions = &.{5},
         .deltas = &.{1},
     } });
-    while ((try peer.step()) != .idle) {}
-    while (peer.takeOutbound()) |frame_in| {
-        var frame = frame_in;
-        frame.deinit();
-    }
-    try std.testing.expect(!peer.session_state.holdsImport(.from(5)));
+    // The armed listener holds promise 5's row, so the release stays back.
+    try std.testing.expect((try peer.step()) == .idle);
+    try std.testing.expect(peer.takeOutbound() == null);
+    try std.testing.expect(peer.session_state.holdsImport(.from(5)));
 
     var shortening = try codec.syrup.encodeMessageForProfile(allocator, .next, .{ .deliver = .{
         .target = .{ .far = model.FarRef.object(shortening_resolver.int()) },
@@ -498,21 +496,28 @@ test "a settling listener follows shortening after its source import is released
     try std.testing.expect(peer.pollEvent() == null);
     while ((try peer.step()) != .idle) {}
 
+    // The listener moves to promise 6 and holds its row. Promise 5's hold
+    // leaves with the move, so its held-back release goes out, and the edge's
+    // retain on 6 stays back behind 6's hold.
     var shortening_listen = peer.takeOutbound().?;
     defer shortening_listen.deinit();
     var settling_listen = peer.takeOutbound().?;
     defer settling_listen.deinit();
-    var release_target = peer.takeOutbound().?;
-    defer release_target.deinit();
+    var release_source = peer.takeOutbound().?;
+    defer release_source.deinit();
     const shortening_body = try codec.syrup.decodeBodyForProfile(.next, shortening_listen.view());
     const settling_body = try codec.syrup.decodeBodyForProfile(.next, settling_listen.view());
-    const release_body = try codec.syrup.decodeBodyForProfile(.next, release_target.view());
+    const release_body = try codec.syrup.decodeBodyForProfile(.next, release_source.view());
     try std.testing.expectEqual(model.ListenMode.shortening_only, shortening_body.listen.mode);
     try std.testing.expectEqual(model.ListenMode.settling_only, settling_body.listen.mode);
     try std.testing.expectEqual(settling_resolver.int(), settling_body.listen.listener.far.import_position.int());
-    try std.testing.expectEqual(@as(u64, 6), try release_body.gc_export.positions.at(0));
-    try std.testing.expect(!peer.session_state.holdsImport(.from(6)));
+    try std.testing.expectEqual(@as(usize, 1), try release_body.gc_export.positions.len());
+    try std.testing.expectEqual(@as(u64, 5), try release_body.gc_export.positions.at(0));
     try std.testing.expect(peer.takeOutbound() == null);
+    try std.testing.expect(!peer.session_state.holdsImport(.from(5)));
+    try std.testing.expect(peer.session_state.findImportedPromise(.from(5)) == null);
+    try std.testing.expect(peer.session_state.holdsImport(.from(6)));
+    try std.testing.expectEqual(@as(u64, 1), peer.session_state.imports.holds(.from(6)));
 
     var settlement = try codec.syrup.encodeMessageForProfile(allocator, .next, .{ .deliver = .{
         .target = .{ .far = model.FarRef.object(settling_resolver.int()) },
@@ -525,6 +530,16 @@ test "a settling listener follows shortening after its source import is released
     const resolved = event.view();
     try std.testing.expectEqual(answer, resolved.resolve.answer);
     try std.testing.expectEqual(@as(i64, 17), resolved.resolve.resolution.fulfill.integer);
+
+    // The callback ends 6's claim, and the edge's retain leaves with it.
+    while ((try peer.step()) != .idle) {}
+    var release_target = peer.takeOutbound().?;
+    defer release_target.deinit();
+    const target_body = try codec.syrup.decodeBodyForProfile(.next, release_target.view());
+    try std.testing.expectEqual(@as(u64, 6), try target_body.gc_export.positions.at(0));
+    try std.testing.expectEqual(@as(u64, 1), try target_body.gc_export.deltas.at(0));
+    try std.testing.expect(!peer.session_state.holdsImport(.from(6)));
+    try std.testing.expect(peer.session_state.findImportedPromise(.from(6)) == null);
 }
 
 test "shortening does not rearm a settling listener after its answer is released" {

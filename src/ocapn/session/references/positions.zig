@@ -227,7 +227,7 @@ pub fn hostImportIdentity(self: *const Session, position: model.ImportPosition) 
 /// claim one wire retain. Bootstrap is permanently held and claims none.
 /// This observation records scalar identity and a wire-retain claim. A copied
 /// raw route uses `noteHostCapabilityHold` for independent local custody.
-/// Returns whether the claim took a retain a stored resolution held back,
+/// Returns whether the claim took a retain a hold kept back,
 /// which `restoreHostCapabilityHeldBack` returns.
 pub fn noteHostCapability(self: *Session, position: model.ImportPosition, ref: u64) !bool {
     if (!self.holdsImport(position)) return error.InvalidReference;
@@ -240,7 +240,7 @@ pub fn noteHostCapability(self: *Session, position: model.ImportPosition, ref: u
 }
 
 /// Attach a canonical Host copy without adopting the raw caller's wire retain.
-/// Its local resolution hold belongs to this home Session's identity memo.
+/// Its local hold belongs to this home Session's identity memo.
 pub fn noteHostCapabilityHold(self: *Session, position: model.ImportPosition, ref: u64) !void {
     if (!self.holdsImport(position)) return error.InvalidReference;
     const Batch = @import("../import_release_outbox.zig").Batch;
