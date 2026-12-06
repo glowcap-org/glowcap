@@ -95,18 +95,21 @@ pub fn rollback(
     unreachable;
 }
 
-/// Forget projections whose session is being destroyed. The session owns and
-/// frees its export/answer rows. This removes only the Host's route to them.
+/// Forget projections whose session is being released, read from that
+/// session's own answers while they are alive. The session owns and frees its
+/// export/answer rows. This removes only the Host's route to them. Each
+/// promise's search is over its own recipients, as `prepare`'s is.
 pub fn forgetSession(self: *Host, peer_handle: engine.PeerHandle) void {
-    var rows = self.capability_promises.iterator();
-    while (rows.next()) |entry| {
-        var index: usize = 0;
-        while (index < entry.value_ptr.projections.items.len) {
-            if (entry.value_ptr.projections.items[index].peer_handle == peer_handle) {
-                const removed = removeAt(self, entry.key_ptr.*, entry.value_ptr, index);
-                std.debug.assert(removed.peer_handle == peer_handle);
-            } else index += 1;
-        }
+    const session = self.sessions.get(peer_handle) orelse unreachable;
+    var owed = session.served.port.peer.session_state.owedHostPromises();
+    while (owed.next()) |link| {
+        const id: capability.PromiseId = @fromBackingInt(link.promise);
+        const row = self.capability_promises.getPtr(id) orelse unreachable;
+        for (row.projections.items, 0..) |projection, index| {
+            if (projection.peer_handle != peer_handle or projection.export_position != link.export_position) continue;
+            _ = removeAt(self, id, row, index);
+            break;
+        } else unreachable;
     }
 }
 
