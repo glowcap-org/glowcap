@@ -255,6 +255,23 @@ test "a recipient whose break the store refuses closes inside the fire, and the 
     try expectBroken(&node, home, relayed[1..], engine.resolution_chain.cycle_message);
 }
 
+test "a fire the Host cannot project breaks each recipient, and the one whose store refuses closes" {
+    var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0xe3)));
+    defer node.deinit();
+    var counterparts: [3]engine.Peer = undefined;
+    const home, const first, const second = try openPeers(&node, .v1_0, &counterparts);
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    const listener, const relayed = try projectToTwo(&node, home, first, second);
+    const closing = node.peer(first).?;
+    closing.session_state.limits.max_retained_sent_answer_bytes = 0;
+    try std.testing.expect(node.breakProxyListenerFire(home, listener));
+
+    try std.testing.expect(!closing.sessionIsOpen());
+    try std.testing.expectEqual(@as(usize, 0), try proxy_support.recipientChain(&node, first));
+    try expectBroken(&node, home, relayed[1..], escrowed_reason);
+}
+
 test "a recipient whose break the store refuses closes inside its home's close, and the close ends cleanly" {
     var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0xdd)));
     defer node.deinit();
@@ -279,16 +296,21 @@ test "a recipient whose break the store refuses closes inside its home's close, 
     try std.testing.expectEqualStrings(escrowed_reason, resolution.@"break".message);
 }
 
-test "a recipient whose break the store refuses closes inside the Node's teardown, which ends cleanly" {
+/// The Node's teardown walks its members in registration order, so the home
+/// meets its recipients first or last as `home_first` says. Either way the
+/// recipient whose store refuses its break closes, and the other hears it.
+fn expectTeardownClosesRefuser(seed: u8, home_first: bool) !void {
     const allocator = std.testing.allocator;
     var borrowed: [2]engine.Peer = .{ .initNegotiating(allocator), .initNegotiating(allocator) };
     defer for (&borrowed) |*peer| peer.deinit();
-    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xde)));
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(seed)));
     var torn_down = false;
     defer if (!torn_down) node.deinit();
-    const home = try node.registerPeer(.{});
+    var home: engine.PeerHandle = undefined;
+    if (home_first) home = try node.registerPeer(.{});
     const first = try node.registerPeerOver(&borrowed[0]);
     const second = try node.registerPeerOver(&borrowed[1]);
+    if (!home_first) home = try node.registerPeer(.{});
     var counterparts: [3]engine.Peer = undefined;
     try openSessions(&node, .{ home, first, second }, &counterparts);
     defer for (&counterparts) |*counterpart| counterpart.deinit();
@@ -302,6 +324,41 @@ test "a recipient whose break the store refuses closes inside the Node's teardow
     try std.testing.expect(!borrowed[0].sessionIsOpen());
     try std.testing.expect(borrowed[1].sessionIsOpen());
     const resolution = projection_support.resolution(&borrowed[1].session_state, relayed[1].answer).?;
+    try std.testing.expectEqualStrings(escrowed_reason, resolution.@"break".message);
+}
+
+test "a recipient whose break the store refuses closes inside the Node's teardown, which ends cleanly" {
+    try expectTeardownClosesRefuser(0xde, true);
+}
+
+test "a recipient whose break the store refuses closes inside the Node's teardown when its home registered after it" {
+    try expectTeardownClosesRefuser(0xe1, false);
+}
+
+test "a home that closes while its recipient's refused break closes back into it ends cleanly" {
+    var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0xe2)));
+    defer node.deinit();
+    var counterparts: [3]engine.Peer = undefined;
+    const home, const refuser, const bystander = try openPeers(&node, .v1_0, &counterparts);
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    // The home's proxy relays to the refuser and the bystander. The refuser's
+    // own proxy relays back to the home, so the refuser's close, nested in
+    // the home's sweep, walks a proxy whose recipient is the closing home.
+    _, const relayed = try projectToTwo(&node, home, refuser, bystander);
+    _ = try project(&node, refuser, home, 5);
+    node.peer(refuser).?.session_state.limits.max_retained_sent_answer_bytes = 0;
+    node.peer(home).?.session_state.limits.max_retained_sent_answer_bytes = 0;
+    node.peer(home).?.closeSession();
+
+    try std.testing.expect(!node.peer(home).?.sessionIsOpen());
+    try std.testing.expect(!node.peer(refuser).?.sessionIsOpen());
+    try std.testing.expectEqual(@as(usize, 0), node.promise_proxies.count());
+    for ([_]engine.PeerHandle{ home, refuser, bystander }) |peer|
+        try std.testing.expectEqual(@as(usize, 0), try proxy_support.recipientChain(&node, peer));
+    const after = node.peer(bystander).?;
+    try std.testing.expect(after.sessionIsOpen());
+    const resolution = projection_support.resolution(&after.session_state, relayed[1].answer).?;
     try std.testing.expectEqualStrings(escrowed_reason, resolution.@"break".message);
 }
 

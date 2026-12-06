@@ -294,9 +294,10 @@ test "core host: a relayed promise settled with a reference named under another 
     try std.testing.expect(try shuttle(home_pair));
     while (try drainActions(allocator, &.{ &relay, &home, &recipient }, &dials)) {}
 
-    // The cleanup condemned the home, whose close broke the recipient.
-    if (relay.sessions.get(home_pair.a.peer_handle)) |closed|
-        try std.testing.expect(!closed.served.port.peer.sessionIsOpen());
+    // The cleanup condemned the home, whose close broke the recipient. The
+    // pump never releases a closed session, so its row is still here.
+    const closed = relay.sessions.get(home_pair.a.peer_handle) orelse return error.MissingHomeSession;
+    try std.testing.expect(!closed.served.port.peer.sessionIsOpen());
     try std.testing.expectEqual(@as(usize, 0), relay.node.promise_proxies.count());
     const settled = projection_support.resolution(&recipient_pair.a.served.port.peer.session_state, recipient_export) orelse
         return error.MissingRelayedSettlement;
