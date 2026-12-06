@@ -5,7 +5,8 @@
 //! close it, and a send to every promise of the chain returns.
 //!
 //! `a` lifts a projection that already resolved as what it resolved to, so
-//! the tests hold `a`'s outbound budget at zero while `b` answers. Each
+//! the tests hold `a`'s outbound budget at one byte while `b` answers: `a`
+//! still takes `b`'s frames, and no carrier of its own fits. Each
 //! settle then parks on the projection it owes `b`, the next answer lifts
 //! the promise itself, and the parked settles finish in order once the
 //! budget returns.
@@ -79,7 +80,7 @@ fn release(t: *Trio, links: []const Link, vows: []const ?u64) !void {
 fn settleParked(t: *Trio, froms: []const Link, tos: []const Link) !void {
     const peer = t.ab.a.served.port.peer;
     const budget = peer.outbound_budget;
-    peer.outbound_budget = 0;
+    peer.outbound_budget = 1;
     for (froms, tos) |from, to| {
         try settleTo(t, from, to);
         try t.pump();
