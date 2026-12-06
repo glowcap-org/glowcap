@@ -308,10 +308,12 @@ pub fn settledData(self: *Host, id: capability.PromiseId) ?*const value_mod.Valu
 pub fn completeFulfilled(self: *Host, id: capability.PromiseId, lifted: Host.CapabilityLift) host_pump.ActionOutcome {
     const completed = self.capability_promises.getPtr(id) orelse return .done;
     if (completed.abandoned) {
-        self.releaseCapabilityTerminalNested(lifted.ref, null);
+        // The release may condemn the target's home, whose listeners can
+        // grow this map, so the row is gone first, as in `abandon`.
         completed.projections.deinit(self.allocator);
         completed.operations.deinit(self.allocator);
         std.debug.assert(self.capability_promises.remove(id));
+        self.releaseCapabilityTerminalNested(lifted.ref, null);
         return .done;
     }
     completed.projections.deinit(self.allocator);
