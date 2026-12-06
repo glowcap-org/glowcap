@@ -270,8 +270,10 @@ fn startAcceptedConn(
 /// take (`holdRead`). The unread input stays in the resident, which is the
 /// flow control the partner sees, and `read_deferred` brings the sweep back
 /// to it. Every way a read leaves input held (a deferred read, parked bytes,
-/// a core tail) happens inside this call, so its return lists the wire for
-/// the sweep (`held_input.listHeldInput`). Returns the bytes fed.
+/// a core tail) happens inside this call, so its return lists the wire when
+/// the sweep can move that input (`held_input.listHeldInput`). The resident's
+/// closed edge, after which no writable event is owed, is set just before the
+/// read, so the same return lists for it. Returns the bytes fed.
 pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
     const rl = &wire.link;
     const resident = self.residents.items[rl.index].resident;
@@ -328,14 +330,13 @@ fn stopAtOpen(wire: *Wire, was_open: bool) bool {
 /// set for the sweep to finish it. An unattended wire parks what it reads, so
 /// it never waits. An attended wire waits while older input is parked ahead
 /// of the read, which keeps the reads in order, and while its session is at
-/// the outbound waterline after the window was offered the queue
-/// (`pressuredAfterOffer`), where the core would refuse the read with a
-/// retryable `OutboundBackpressure`. The offer can close the wire, so callers
-/// read `wire.closed` after it.
+/// the outbound waterline (`heldForPressure`), where the core would refuse
+/// the read with a retryable `OutboundBackpressure`. The hold can close the
+/// wire, so callers read `wire.closed` after it.
 fn holdRead(self: *HostRuntime, wire: *Wire) bool {
     if (!wire.attended) return false;
     const parked_ahead = wire.link.parked.items.len != 0;
-    const pressured = !parked_ahead and Internal.pressuredAfterOffer(self, wire);
+    const pressured = !parked_ahead and Internal.heldForPressure(self, wire);
     if (wire.closed) return true;
     if (!parked_ahead and !pressured) return false;
     wire.link.read_deferred = true;
@@ -382,24 +383,13 @@ fn endOfStream(wire: *Wire) error{ TruncatedFrame, EndOfStream } {
 
 /// Park `chunk` for an unattended wire, or feed it to the core, which keeps
 /// no borrow of it past the call. A chunk the core refuses closes the wire
-/// here. A chunk that cannot be parked returns its failure and `feedReadable`
+/// here (`closeWireForRefusedFeed`). A chunk that cannot be parked returns its failure and `feedReadable`
 /// closes the wire, because the bytes after it would land on a stream with a
 /// hole.
 fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !void {
     if (!wire.attended) return wire.link.park(self.allocator, wire.session.wire_framing, chunk);
     self.core.feedTransportPacket(wire.session, chunk) catch |err| {
-        const failure = net.classifyApplyError(err);
-        // A shortage of memory leaves the drain retained behind the retry
-        // deadline, so only another failure ends the feed beyond its own.
-        _ = Internal.attempt(self, .operational, .turn) catch |drain_err| {
-            Internal.closeWire(self, wire, failure);
-            return drain_err;
-        };
-        Internal.writeOutbound(self, wire) catch |write_err| {
-            Internal.closeWire(self, wire, write_err);
-            return failure;
-        };
-        Internal.closeWire(self, wire, failure);
-        return failure;
+        try Internal.closeWireForRefusedFeed(self, wire, err);
+        return net.classifyApplyError(err);
     };
 }

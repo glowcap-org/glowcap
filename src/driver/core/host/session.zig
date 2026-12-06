@@ -68,11 +68,6 @@ pub const HostSession = struct {
     /// Lets `unindexSession` stay O(1) without scanning the map.
     indexed_partner_key: ?[crypto.peer_key_bytes]u8 = null,
 
-    /// Encoded outbound bytes this session may leave parked before another
-    /// application or inbound producer is refused. Minted with the peer's
-    /// other limits: changing Host options later affects only future sessions.
-    outbound_high_water_bytes: usize,
-
     /// The unconsumed stream tail `Host.feedBytes` keeps between chunks: a
     /// partial frame straddling two reads, or the frames one read coalesced
     /// behind the handshake hello (feeding stops at session-open) or held by
@@ -283,7 +278,7 @@ pub const HostSession = struct {
         try self.host.refuseReentry();
         try self.host.checkSession(self);
         if (self.wire_framing != .byte_stream) return;
-        if (self.inboundResumable() and self.outboundPressured()) return error.OutboundBackpressure;
+        if (self.inboundResumable() and self.outboundPressured()) return self.refusePressured();
 
         const was_open = self.served.port.peer.sessionIsOpen();
         if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {
@@ -323,9 +318,20 @@ pub const HostSession = struct {
     }
 
     /// Whether queued outbound has reached this session's waterline, open or
-    /// not. The one spelling of the comparison.
+    /// not. The waterline is the Peer's outbound budget, minted from the
+    /// Host's `outbound_high_water_bytes`: changing Host options later affects
+    /// only future sessions.
     pub fn outboundAtWaterline(self: *const HostSession) bool {
-        return self.served.queuedOutboundBytes() >= self.outbound_high_water_bytes;
+        return self.served.port.peer.outboundSaturated();
+    }
+
+    /// Refuse input for outbound pressure: latch the Peer's relief edge, so
+    /// the charge that next takes it under its budget queues this session's
+    /// `.flush` (`Peer.latchOutboundRelief`). Fails with `OutOfMemory`, having
+    /// latched nothing, when the Node cannot reserve the flush's seat.
+    pub fn refusePressured(self: *HostSession) error{ OutOfMemory, OutboundBackpressure } {
+        self.served.port.peer.latchOutboundRelief() catch return error.OutOfMemory;
+        return error.OutboundBackpressure;
     }
 
     /// Whether the session is open and its queued outbound is at its

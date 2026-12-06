@@ -68,6 +68,8 @@ pub const HostRuntime = struct {
     /// Test seams for the pump's internal questions.
     pub const testing = if (builtin.is_test) struct {
         pub const parkBoundMs = Internal.parkBoundMs;
+        pub const sweepWorkRemains = runtime_held_input.sweepWorkRemains;
+        pub const listable = runtime_held_input.listable;
         pub const closeTailFailed = runtime_carrier.closeTailFailed;
         pub const attempt = runtime_actions.attempt;
         pub const attemptWith = runtime_actions.attemptWith;
@@ -245,14 +247,11 @@ pub const HostRuntime = struct {
     /// stages another open during the sweep. Admission lives separately
     /// because blocking opens consume the same bound without owning a row.
     pending_opens: std.ArrayList(*PendingOpen) = .empty,
-    /// The wires that may hold input: a deferred read, parked bytes, or
-    /// input the core can resume (`held_input.holdsInput`). Every live wire
-    /// that holds input is listed, so the sweep (`resumeFeedTails`) and the
-    /// park bound (`held_input.parkBoundMs`) walk only these. A wire enters
-    /// when its read returns (`resident_pump.readAndFeed`) and when
-    /// `attendSession` replays its parked input. It leaves when the sweep
-    /// finds it closed or holding nothing, and when `dropWire` takes it out
-    /// of `wires`.
+    /// The wires the sweep visits (`HeldWires`).
+    /// The sweep (`resumeFeedTails`) and the park bound read only these. A
+    /// wire enters at an event that makes it movable (`held_input.placeHeld`).
+    /// It leaves when the sweep finds it not movable, when it closes
+    /// (`closeWire`), and when `dropWire` takes it out of `wires`.
     held_wires: HeldWires = .{},
     /// Listener construction that waits on provider progress. Completed
     /// listeners never remain here: finish transfers ownership to the
@@ -533,9 +532,11 @@ pub const HostRuntime = struct {
     pub const attendSession = runtime_held_input.attendSession;
     const resumeFeedTails = runtime_held_input.resumeFeedTails;
     const parkBoundMs = runtime_held_input.parkBoundMs;
-    const pressuredAfterOffer = runtime_held_input.pressuredAfterOffer;
+    const heldForPressure = runtime_held_input.heldForPressure;
+    const closeWireForRefusedFeed = runtime_held_input.closeWireForRefusedFeed;
     const sweepWorkRemains = runtime_held_input.sweepWorkRemains;
     const listHeldInput = runtime_held_input.listHeldInput;
+    const listOpened = runtime_held_input.listOpened;
     const pumpUntilProbe = runtime_pump.pumpUntilProbe;
     const feedReadable = runtime_pump.feedReadable;
     pub const settleMailbox = runtime_pump.settleMailbox;
@@ -573,9 +574,11 @@ pub const Internal = struct {
     pub const applySettleMailboxWith = HostRuntime.applySettleMailboxWith;
     pub const resumeFeedTails = HostRuntime.resumeFeedTails;
     pub const parkBoundMs = HostRuntime.parkBoundMs;
-    pub const pressuredAfterOffer = HostRuntime.pressuredAfterOffer;
+    pub const heldForPressure = HostRuntime.heldForPressure;
+    pub const closeWireForRefusedFeed = HostRuntime.closeWireForRefusedFeed;
     pub const sweepWorkRemains = HostRuntime.sweepWorkRemains;
     pub const listHeldInput = HostRuntime.listHeldInput;
+    pub const listOpened = HostRuntime.listOpened;
     pub const advancePendingOpens = HostRuntime.advancePendingOpens;
     pub const reportRedeems = HostRuntime.reportRedeems;
     pub const readyReportRunnable = HostRuntime.readyReportRunnable;

@@ -77,8 +77,8 @@ pub const Wire = struct {
         /// reaches the end closes the wire. A read that answers would-block
         /// is that end. The runtime counts on no further event from the
         /// connection after the closed edge, so a wire still pressured after
-        /// its pending write is offered once more closes instead of holding
-        /// input (`pressuredAfterOffer`).
+        /// its queue is offered once more closes instead of holding input
+        /// (`heldForPressure`).
         resident_closed: bool = false,
 
         pub const PendingOut = struct {
@@ -150,9 +150,11 @@ pub const Wire = struct {
     };
 };
 
-/// The wires that may hold input no readiness source reports
-/// (`held_input.holdsInput`), linked through each wire's own `held_prev` and
-/// `held_next`, so listing allocates nothing. The list holds the newest
+/// The wires the sweep visits: those holding a deferred read, parked bytes, or
+/// input the core can resume that can move (`held_input.listable`), and a wire
+/// whose relief latch was refused for memory, which the sweep closes.
+/// Wires link through each wire's own `held_prev` and `held_next`, so listing
+/// allocates nothing. The list holds the newest
 /// listing first, and the walk's order is no contract any caller relies on.
 pub const HeldWires = struct {
     first: ?*Wire = null,
@@ -195,8 +197,8 @@ pub const HeldWires = struct {
     /// A visit may unlink any wire through `remove`, its own included, and
     /// free what it unlinked: the walk goes on to the next listed wire. A
     /// wire a visit lists enters at the front, where the next walk finds it.
-    /// One walk runs at a time. A visit's error ends the walk and leaves the
-    /// wires from that one on listed.
+    /// One walk runs at a time. An error from a visit or a keep ends the walk
+    /// and leaves the wires after that one listed.
     pub fn walk(self: *HeldWires, sweep: anytype) !bool {
         std.debug.assert(!self.walking);
         self.walking = true;
@@ -213,7 +215,7 @@ pub const HeldWires = struct {
             if (try sweep.visit(wire)) acted = true;
             const visited = self.visiting orelse continue;
             self.visiting = null;
-            if (!sweep.keeps(visited)) self.remove(visited);
+            if (!try sweep.keeps(visited)) self.remove(visited);
         }
         return acted;
     }

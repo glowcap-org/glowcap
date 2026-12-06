@@ -499,7 +499,6 @@ pub fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle
         .transport = owned_transport,
         .role = role,
         .wire_framing = profile.wire_framing,
-        .outbound_high_water_bytes = self.opts.outboundHighWaterBytes(),
     };
     // A refused mint frees the shell, so its seed is wiped first, as
     // `freeSessionShell` wipes a retired one.

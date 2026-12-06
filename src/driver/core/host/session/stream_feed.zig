@@ -211,7 +211,7 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
             // and retry according to the public Host error contract.
             error.OutboundBackpressure => retry: {
                 session.flow.feed_resume_pending = true;
-                break :retry HostError.OutboundBackpressure;
+                break :retry session.refusePressured();
             },
             // A retained frame has no caller left that can own an arbitrary
             // dispatch error. Preserve the concrete cause in the peer's abort

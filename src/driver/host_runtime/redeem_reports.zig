@@ -19,6 +19,7 @@ const host_runtime = @import("../host_runtime.zig");
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 
 const HostRuntime = host_runtime.HostRuntime;
+const Internal = host_runtime.Internal;
 const Error = driver_core.Error;
 const PendingOpen = pending.Open;
 
@@ -101,6 +102,9 @@ fn reportOpened(self: *HostRuntime, row: *PendingOpen, redeem: anytype, session:
         return reportRetired(self, row, redeem);
     }
     row.stage = .reporting;
+    // The adoption may hand the session to its observer, which can release
+    // it, so its handle is read first.
+    const peer_handle = session.peer_handle;
     const adopted = self.core.exporterDialed(redeem.ticket, redeem.route_index, session) catch |err| {
         if (err == error.OutOfMemory) {
             // Pre-commit: the open exporter stays alive and the same report
@@ -131,7 +135,9 @@ fn reportOpened(self: *HostRuntime, row: *PendingOpen, redeem: anytype, session:
             self.noteTerminalFailure(err);
             return .kept;
         };
+        return finish(self, row);
     }
+    defer Internal.listOpened(self, peer_handle);
     return finish(self, row);
 }
 

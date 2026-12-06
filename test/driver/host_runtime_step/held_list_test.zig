@@ -1,8 +1,10 @@
-//! The runtime lists the wires that may hold input (`HostRuntime.held_wires`),
-//! and the sweep and the park bound walk only those. Each way a wire comes to
-//! hold input lists it, the sweep that moves the input unlists it, and an
-//! idle wire is never listed. The walk itself stays sound when a visit
-//! unlists, frees, or lists other wires.
+//! The runtime lists the wires whose held input the sweep can move now
+//! (`HostRuntime.held_wires`), and the sweep and the park bound walk only
+//! those. A wire that holds input it cannot move stays off the list, and the
+//! event that makes it movable lists it: the open's commit, the attend, the
+//! write that drains the waterline, the flush a released charge queues for a
+//! pressured session, and the read. The walk itself stays sound
+//! when a visit unlists, frees, or lists other wires.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -11,10 +13,24 @@ const driver = glowcap.driver;
 const HeldWires = driver.HostRuntime.HeldWires;
 const Wire = driver.HostRuntime.Wire;
 
+const model = glowcap.ocapn.model;
+const net = glowcap.net;
+const testing_hooks = driver.HostRuntime.testing;
+
 const pressure_rig = @import("pressure_rig.zig");
 const Rig = pressure_rig.Rig;
 const Sibling = @import("sibling.zig").Sibling;
+const RedeemRig = @import("redeem_rig.zig").Rig;
 const max_rounds = pressure_rig.max_rounds;
+const residents = @import("../host_runtime_multiplexed/residents.zig");
+const Accepting = residents.AcceptOwnershipResident;
+const RawPartner = @import("raw_partner.zig").RawPartner;
+const Provider = @import("accept_scene.zig").Provider;
+const Treasure = @import("harness.zig").Treasure;
+const PendingReservation = glowcap.ocapn.engine.Peer.PendingReservation;
+
+/// The timeout a test hands the park bound: one that is not a poll.
+const park_ms: i32 = 50;
 
 fn listedCount(list: *const HeldWires) usize {
     var count: usize = 0;
@@ -23,11 +39,7 @@ fn listedCount(list: *const HeldWires) usize {
     return count;
 }
 
-fn rigWire(rig: *Rig) *Wire {
-    return rig.runtime.wires.get(rig.session.peer_handle).?;
-}
-
-test "an idle wire stays off the list while a sibling's held read is the one listed" {
+test "a read held behind a refused write stays off the list, and so does an idle sibling" {
     const rig = try Rig.create(std.testing.allocator, 60);
     const sibling = try Sibling.attach(rig, true);
     defer {
@@ -43,86 +55,365 @@ test "an idle wire stays off the list while a sibling's held read is the one lis
         _ = try sibling.step();
     } else return error.NeverSettled;
 
-    // The rig's read waits behind a refused write at the waterline.
-    _ = try rig.fillToWaterline();
-    rig.offerNext();
-    _ = try rig.step();
-    const busy = rigWire(rig);
-    try std.testing.expect(busy.link.read_deferred);
+    const busy = try rig.holdBehindRefusedWrite();
     for (0..5) |_| {
         _ = try rig.stepQuiet();
         _ = try sibling.step();
         try std.testing.expect(!held.contains(idle));
-        try std.testing.expect(held.contains(busy));
-        try std.testing.expectEqual(@as(usize, 1), listedCount(held));
+        try std.testing.expect(!held.contains(busy));
     }
+    try std.testing.expect(busy.link.read_deferred);
+    try std.testing.expectEqual(@as(usize, 0), listedCount(held));
+    try std.testing.expect(!testing_hooks.sweepWorkRemains(&rig.runtime, null));
+    try std.testing.expectEqual(park_ms, testing_hooks.parkBoundMs(&rig.runtime, park_ms, null));
 }
 
-test "a read that stops at the open lists the wire, and the sweep that finishes it unlists it" {
-    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 4, .opens_on_read = true });
-    defer rig.destroy();
-    // The hello and the front of one frame arrive together. The open pauses
-    // the read.
-    const cut = rig.hello[0].len + 5;
-    rig.burst = .{rig.opening.items[0..cut]};
-    rig.resident.offer(&rig.burst);
-    _ = try rig.step();
-    const session = rig.observed.session orelse return error.NeverOpened;
-    const wire = rig.runtime.wires.get(session.peer_handle).?;
-    try std.testing.expect(wire.link.read_deferred);
-    try std.testing.expect(rig.runtime.held_wires.contains(wire));
-
-    // The sweep finishes the read. The five bytes left in the core's tail
-    // are no frame a resume can move, so the wire holds nothing.
-    _ = try rig.stepQuiet();
-    try std.testing.expect(!wire.link.read_deferred);
-    try std.testing.expect(!session.inboundResumable());
-    try std.testing.expect(!rig.runtime.held_wires.contains(wire));
-}
-
-test "a read held at the waterline lists the wire until the drain lets the read finish" {
+test "the write that drains the waterline lists the held read, and the next step reads it" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
-    _ = try rig.fillToWaterline();
-    rig.offerNext();
-    _ = try rig.step();
-    const wire = rigWire(rig);
-    try std.testing.expect(wire.link.read_deferred);
-    try std.testing.expect(rig.runtime.held_wires.contains(wire));
-
-    rig.resident.write_open = true;
-    for (0..max_rounds) |_| {
-        _ = try rig.step();
-        if (!wire.link.read_deferred and rig.resident.inbound.len == 0) break;
-    } else return error.NeverDrained;
+    const held = &rig.runtime.held_wires;
+    const wire = try rig.holdBehindRefusedWrite();
     _ = try rig.stepQuiet();
-    try std.testing.expect(!rig.runtime.held_wires.contains(wire));
+    try std.testing.expect(!held.contains(wire));
+
+    // The writable event sends the refused write and the queue behind it.
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(wire.link.pending == null and !rig.session.outboundPressured());
+    try std.testing.expect(wire.link.read_deferred and rig.resident.inbound.len != 0);
+    try std.testing.expect(held.contains(wire));
+    // The listed wire is the session a wait would step, so only that wait
+    // may park on it.
+    try std.testing.expect(held.first == wire and wire.held_next == null);
+    try std.testing.expect(!testing_hooks.sweepWorkRemains(&rig.runtime, rig.session));
+    try std.testing.expect(testing_hooks.sweepWorkRemains(&rig.runtime, null));
+    try std.testing.expectEqual(@as(i32, 0), testing_hooks.parkBoundMs(&rig.runtime, park_ms, null));
+
+    _ = try rig.stepQuiet();
+    try std.testing.expect(!wire.link.read_deferred);
+    try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
+    try std.testing.expect(!held.contains(wire));
 }
 
-test "parked input lists an unattended wire until the attended replay moves it all" {
-    const rig = try Rig.createWith(std.testing.allocator, 5, false, pressure_rig.waterline);
+/// The rig's wire, found before its open commits, when `observed.session`
+/// is still unset: the one that is not the sibling's.
+fn openingWire(rig: *Rig, sibling: *Sibling) !*Wire {
+    var wires = rig.runtime.wires.valueIterator();
+    while (wires.next()) |entry| {
+        if (entry.*.session != sibling.session) return entry.*;
+    }
+    return error.NoOpeningWire;
+}
+
+test "a read that stops at an open still pending stays off the list until the open commits" {
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 4, .opens_on_read = true });
+    const sibling = try Sibling.attach(rig, true);
+    defer {
+        rig.destroy();
+        sibling.destroy();
+    }
+    const held = &rig.runtime.held_wires;
+    // The hello and every fetch arrive as one read, which stops at the open.
+    // `stepSession` advances pending opens before its read and not after,
+    // so the open still owns the session when the step returns.
+    rig.resident.offer(&rig.burst);
+    _ = try rig.resident.wake.nudge();
+    _ = try rig.runtime.stepSession(sibling.session, 0);
+    const wire = try openingWire(rig, sibling);
+    try std.testing.expect(rig.observed.session == null);
+    try std.testing.expect(wire.link.read_deferred and wire.session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+
+    // The next step commits the open, which lists the wire.
+    _ = try rig.runtime.stepSession(sibling.session, 0);
+    const session = rig.observed.session orelse return error.NeverOpened;
+    try std.testing.expectEqual(wire.session, session);
+    try std.testing.expect(held.contains(wire));
+
+    rig.session = session;
+    _ = try rig.stepQuiet();
+    try std.testing.expect(!wire.link.read_deferred and !session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+    try rig.expectAnswersInOrder();
+}
+
+test "a redeem whose opening read left a fetch in the tail stays off the list until its report commits the open" {
+    var rig: RedeemRig = undefined;
+    try rig.init(.{ .ms = 10_000 });
+    defer rig.deinit();
+    var written: std.ArrayList(u8) = .empty;
+    defer written.deinit(std.testing.allocator);
+    rig.f.resident.written = &written;
+    try rig.connect();
+    // The partner opens on the runtime's hello and sends a fetch behind its
+    // own, so the read that opens the redeem leaves the fetch in the tail.
+    try rig.partner.inbox.appendSlice(std.testing.allocator, written.items);
+    try rig.partner.feedInbox();
+    try std.testing.expect(rig.partner.session.sessionOpen());
+    _ = try rig.partner.host.fetch(rig.partner.session, "treasure");
+    try rig.partner.takeWire(&rig.hello);
+    rig.holdDeadline();
+    try rig.deliverHello();
+    try rig.step();
+    try std.testing.expect(rig.stage() == .opened_report);
+    const session = rig.f.runtime.pending_opens.items[0].stage.opened_report.session;
+    const wire = rig.f.runtime.wires.get(session.peer_handle).?;
+    const held = &rig.f.runtime.held_wires;
+    try std.testing.expect(session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+
+    // The due report commits the open, which lists the wire.
+    rig.becomeDue();
+    try rig.step();
+    try std.testing.expectEqual(@as(usize, 0), rig.rows());
+    try std.testing.expect(held.contains(wire));
+
+    written.clearRetainingCapacity();
+    try rig.step();
+    try std.testing.expect(!session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+    try rig.partner.inbox.appendSlice(std.testing.allocator, written.items);
+    try rig.partner.feedInbox();
+}
+
+test "parked input stays off the list until the attend, and the next step moves what the replay left" {
+    const fetches = 60;
+    const rig = try Rig.createWith(std.testing.allocator, fetches, false, pressure_rig.waterline);
     defer rig.destroy();
-    try rig.park(5);
-    const wire = rigWire(rig);
-    try std.testing.expect(rig.runtime.held_wires.contains(wire));
+    const held = &rig.runtime.held_wires;
+    try rig.park(fetches);
+    const wire = rig.wire();
+    _ = try rig.stepQuiet();
+    try std.testing.expect(wire.link.parked.items.len != 0);
+    try std.testing.expect(!held.contains(wire));
+
+    // The replay feeds the parked input until the waterline, and the core
+    // keeps the rest in its tail. The pressured wire stays off the list, and
+    // the flush the replay queued writes the replies and lists it.
+    try rig.runtime.attendSession(rig.session);
+    try std.testing.expect(rig.session.outboundPressured() and rig.session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
+    const tail = rig.session.feed_tail.len;
+    _ = try rig.stepQuiet();
+    try std.testing.expect(rig.session.feed_tail.len < tail);
+
+    for (0..max_rounds) |_| {
+        if (!rig.session.inboundResumable()) break;
+        _ = try rig.stepQuiet();
+    } else return error.NeverDrained;
+    try std.testing.expect(!held.contains(wire));
+    try rig.expectAnswersInOrder();
+}
+
+test "a charge released without a write lists the held read, and the next step reads it with the window still shut" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const held = try rig.holdBehindReservation();
+    const peer = rig.session.served.port.peer;
+    try std.testing.expectEqual(park_ms, testing_hooks.parkBoundMs(&rig.runtime, park_ms, null));
+
+    // Canceling the reservation takes the session under its waterline, and
+    // the latch queues the session's flush on the seat it reserved.
+    peer.cancelPendingReservation(held.reservation);
+    try std.testing.expect(!rig.session.outboundPressured() and !peer.relief_latched);
+
+    // The window never opens, so no writable event can end the wait. The
+    // step runs the relief's flush, whose write lists the wire, and the next
+    // step's sweep reads the held fetch.
+    _ = try rig.step();
+    try std.testing.expect(held.wire.link.pending != null and !rig.resident.write_open);
+    try std.testing.expect(rig.runtime.held_wires.contains(held.wire));
+    try std.testing.expectEqual(@as(i32, 0), testing_hooks.parkBoundMs(&rig.runtime, park_ms, null));
+    _ = try rig.step();
+    try std.testing.expect(held.wire.link.pending != null);
+    try std.testing.expect(!held.wire.link.read_deferred);
+    try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
+}
+
+test "a session pressured again before its relief's flush runs latches again, and the next relief moves the read" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const held = try rig.holdBehindReservation();
+    const peer = rig.session.served.port.peer;
+    peer.cancelPendingReservation(held.reservation);
+    try std.testing.expect(!peer.relief_latched);
+
+    // A local charge takes the session back to its waterline before the
+    // relief's flush runs. That flush's write finds the wire pressured, so
+    // it latches the session instead of listing the wire.
+    var again: ?PendingReservation = try peer.reservePendingCharged(pressure_rig.waterline - rig.queued(), false);
+    defer if (again) |reservation| peer.cancelPendingReservation(reservation);
+    _ = try rig.step();
+    try std.testing.expect(rig.session.outboundPressured());
+    try std.testing.expect(peer.relief_latched);
+    try std.testing.expect(!rig.runtime.held_wires.contains(held.wire));
+
+    // The second relief is no write either, and its flush lists the wire.
+    peer.cancelPendingReservation(again.?);
+    again = null;
+    _ = try rig.step();
+    try std.testing.expect(rig.runtime.held_wires.contains(held.wire));
+    _ = try rig.step();
+    try std.testing.expect(!held.wire.link.read_deferred);
+    try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
+}
+
+test "a writer that drains a latched session returns its seat and lists the wire, and the next step reads it" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const held = &rig.runtime.held_wires;
+    const node = &rig.runtime.core.node;
+    const seats = node.actions.relief_reservations;
+    const wire = try rig.holdBehindRefusedWrite();
+    const peer = rig.session.served.port.peer;
+    try std.testing.expect(peer.relief_latched and !held.contains(wire));
+    try std.testing.expectEqual(seats + 1, node.actions.relief_reservations);
+
+    // The writable event sends the queue. Its drain ends the latch, and the
+    // write lists the wire.
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(!peer.relief_latched);
+    try std.testing.expectEqual(seats, node.actions.relief_reservations);
+    try std.testing.expect(held.contains(wire) and wire.link.read_deferred);
+    _ = try rig.stepQuiet();
+    try std.testing.expect(!wire.link.read_deferred and !held.contains(wire));
+}
+
+test "attending a pressured session with parked input latches it and leaves its wire off the list" {
+    const rig = try Rig.createWith(std.testing.allocator, 20, false, pressure_rig.waterline);
+    defer rig.destroy();
+    const held = &rig.runtime.held_wires;
+    const node = &rig.runtime.core.node;
+    const seats = node.actions.relief_reservations;
+    try rig.parkAndPressure(20);
+    const wire = rig.wire();
+    const peer = rig.session.served.port.peer;
+    try std.testing.expect(!peer.relief_latched);
 
     try rig.runtime.attendSession(rig.session);
-    for (0..max_rounds) |_| {
-        _ = try rig.step();
-        if (wire.link.parked.items.len == 0 and !rig.session.inboundResumable() and !wire.link.read_deferred) break;
-    } else return error.NeverDrained;
+    try std.testing.expect(peer.relief_latched and wire.link.parked.items.len != 0);
+    try std.testing.expect(!held.contains(wire));
+    try std.testing.expectEqual(seats + 1, node.actions.relief_reservations);
+}
+
+test "a read held behind a staging carrier parks until the transfer releases its charge" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const wire = rig.wire();
+    const peer = rig.session.served.port.peer;
+    rig.resident.write_open = false;
+    rig.offerNext();
+    _ = try rig.step();
+    // A carrier the Node is still staging holds its whole charge, and the
+    // read behind it waits for the pressure.
+    const staging = try peer.reserveInlinePassableStaging(pressure_rig.waterline - rig.queued());
+    rig.offerNext();
+    _ = try rig.step();
+    try std.testing.expect(wire.link.read_deferred and rig.session.outboundPressured());
+    // Nothing the sweep could do would move the read, so a wait parks.
+    try std.testing.expect(!testing_hooks.sweepWorkRemains(&rig.runtime, null));
+    try std.testing.expectEqual(park_ms, testing_hooks.parkBoundMs(&rig.runtime, park_ms, null));
     _ = try rig.stepQuiet();
-    try std.testing.expect(!rig.runtime.held_wires.contains(wire));
-    try rig.expectAnswersInOrder();
+    try std.testing.expect(wire.link.read_deferred);
+
+    // The transfer charges the carrier what it measures, far less than the
+    // staging held, and the released rest lists the wire.
+    const positions = [_]u64{1};
+    const pending = try peer.transferInlinePassableStaging(staging, .{ .message = .{ .gc_answer = .{ .positions = &positions } } });
+    defer peer.cancelPendingReservation(pending);
+    try std.testing.expect(!rig.session.outboundPressured());
+    _ = try rig.step();
+    try std.testing.expect(rig.runtime.held_wires.contains(wire));
+    _ = try rig.step();
+    try std.testing.expect(!wire.link.read_deferred);
+    try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
+}
+
+test "an unattended wire that owes its stream's end is listed at the open's commit and reads the end" {
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 2, .opens_on_read = true, .unattended_on_open = true });
+    defer rig.destroy();
+    const held = &rig.runtime.held_wires;
+    // The hello, every fetch and the partner's departure arrive as one
+    // record. The read stops at the open, which is still pending.
+    rig.resident.read_result = 0;
+    rig.resident.signal_closed = true;
+    rig.resident.offer(&rig.burst);
+    _ = try rig.resident.wake.nudge();
+    _ = try rig.runtime.stepAny(0);
+    var wires = rig.runtime.wires.valueIterator();
+    const wire = wires.next().?.*;
+    try std.testing.expect(wire.link.read_deferred and wire.link.resident_closed);
+
+    // The commit hands the session to an observer that holds its inbound, so
+    // the wire owes only the read of its end.
+    for (0..max_rounds) |_| {
+        if (rig.observed.session != null) break;
+        _ = try rig.runtime.stepAny(0);
+    } else return error.NeverOpened;
+    try std.testing.expect(!wire.closed and !wire.attended);
+    try std.testing.expect(held.contains(wire));
+    try std.testing.expect(testing_hooks.sweepWorkRemains(&rig.runtime, null));
+    _ = try rig.runtime.stepAny(0);
+    try std.testing.expect(wire.closed and !held.contains(wire));
+}
+
+test "a listener's arrival whose opening read left a fetch in the tail is listed when its open commits" {
+    const allocator = std.testing.allocator;
+    var provider: Provider = undefined;
+    try provider.create(true);
+    defer provider.destroy();
+    var written: std.ArrayList(u8) = .empty;
+    defer written.deinit(allocator);
+    provider.resident.written = &written;
+    try provider.runtime.publish("treasure", Treasure, .{});
+
+    // The arrival writes the runtime's hello and reads nothing yet.
+    provider.resident.announceAccept();
+    _ = try provider.runtime.stepAny(0);
+    try std.testing.expect(written.items.len != 0);
+    const profile: model.transport.Metadata = .{
+        .symbol = Accepting.transport,
+        .designator_scheme = .address,
+        .wire_framing = .byte_stream,
+        .max_packet_bytes = residents.frame_cap + 2048,
+    };
+    var partner = try RawPartner.init(allocator, provider.threaded.io(), null, .dialer, Accepting.transport, profile, "resident.test:1");
+    defer partner.deinit();
+    var burst: std.ArrayList(u8) = .empty;
+    defer burst.deinit(allocator);
+    try partner.takeWire(&burst);
+    try partner.inbox.appendSlice(allocator, written.items);
+    try partner.feedInbox();
+    try std.testing.expect(partner.session.sessionOpen());
+    _ = try partner.host.fetch(partner.session, "treasure");
+    try partner.takeWire(&burst);
+
+    // The partner's hello and its fetch arrive as one read, which stops at
+    // the open.
+    provider.resident.read_once = burst.items;
+    provider.resident.held_record = .{ .subject = Accepting.conn_id, .events = net.multiplexed_resident.ev_readable };
+    _ = try provider.resident.wake.nudge();
+    var wires = provider.runtime.wires.valueIterator();
+    const wire = wires.next().?.*;
+    const held = &provider.runtime.held_wires;
+    for (0..max_rounds) |_| {
+        if (provider.arrivals.opened_sessions != 0) break;
+        _ = try provider.runtime.stepAny(0);
+        try std.testing.expect(provider.arrivals.opened_sessions != 0 or !held.contains(wire));
+    } else return error.NeverOpened;
+    try std.testing.expect(wire.session.inboundResumable());
+    try std.testing.expect(held.contains(wire));
+
+    _ = try provider.runtime.stepAny(0);
+    try std.testing.expect(!wire.session.inboundResumable());
+    try std.testing.expect(!held.contains(wire));
 }
 
 test "a wire its own visit closes leaves the list" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
-    _ = try rig.fillToWaterline();
-    rig.offerNext();
-    _ = try rig.step();
-    const wire = rigWire(rig);
+    const wire = try rig.holdBehindRefusedWrite();
     // The writable event sends the refused write and leaves the deferred
     // read, so the sweep visits the wire and offers its queue to a window
     // that fails.
@@ -159,7 +450,7 @@ const Scripted = struct {
         return true;
     }
 
-    pub fn keeps(self: Scripted, wire: *const Wire) bool {
+    pub fn keeps(self: Scripted, wire: *const Wire) !bool {
         return wire != self.closed;
     }
 };
@@ -202,7 +493,7 @@ const Recorder = struct {
         return false;
     }
 
-    pub fn keeps(_: Recorder, _: *const Wire) bool {
+    pub fn keeps(_: Recorder, _: *const Wire) !bool {
         return true;
     }
 };
@@ -227,7 +518,7 @@ const Freeing = struct {
         return true;
     }
 
-    pub fn keeps(_: Freeing, _: *const Wire) bool {
+    pub fn keeps(_: Freeing, _: *const Wire) !bool {
         return true;
     }
 };
@@ -268,4 +559,8 @@ test "a visit that frees the next wire sends the walk past it" {
 
 test "a visit that frees its own wire and the next sends the walk past both" {
     try expectWalkPast(&.{ 1, 2 }, true, &.{ 0, 1, 3 }, 2);
+}
+
+test "a visit that frees a wire the walk already visited leaves the walk whole" {
+    try expectWalkPast(&.{0}, true, &.{ 0, 1, 2, 3 }, 3);
 }

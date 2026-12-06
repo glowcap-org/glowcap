@@ -259,7 +259,7 @@ pub fn checkSession(self: *const Host, session: *const HostSession) HostError!vo
 /// bypass it so a full queue cannot pin authority or prevent closure.
 pub fn checkOutboundAdmission(self: *Host, session: *HostSession) HostError!void {
     try checkOwnedSession(self, session);
-    if (session.outboundPressured()) return error.OutboundBackpressure;
+    if (session.outboundPressured()) return session.refusePressured();
 }
 
 /// Admit application work on one session. Protocol ingress and teardown

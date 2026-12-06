@@ -213,10 +213,12 @@ pub const Fixture = struct {
         try self.pump();
     }
 
-    /// Carry the acceptor's frames to the client with its line shut, so a
-    /// parked settlement the take returns to the queue parks again.
+    /// Carry the acceptor's frames to the client with a line no settlement
+    /// fits, so a parked settlement the take returns to the queue parks again.
+    /// The emptied queue sits under that line, so the session still takes the
+    /// client's input.
     pub fn deliverToClient(self: *Fixture) !void {
-        self.pair.b.served.port.peer.outbound_budget = 0;
+        self.pair.b.served.port.peer.outbound_budget = 1;
         while (try self.pair.b.takeOutbound()) |taken| {
             var frame = taken;
             defer frame.deinit();

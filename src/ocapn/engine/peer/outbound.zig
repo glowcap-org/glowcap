@@ -104,6 +104,7 @@ fn claimQueuedRelease(self: *Peer, answer: session.OutboundAnswerTarget) void {
     self.session_state.consumeOutboundAnswerNotification(answer);
 }
 
+pub const releasePendingCharge = budget.releaseCharge;
 pub const reserveInlinePassableStaging = budget.reserveInline;
 pub const cancelInlinePassableStaging = budget.cancelInline;
 pub const transferInlinePassableStaging = budget.transferInline;
@@ -140,8 +141,7 @@ pub fn pushPendingAssume(
 pub fn cancelPendingReservation(self: *Peer, reservation: PendingReservation) void {
     std.debug.assert(self.pending_send_reservations != 0);
     self.pending_send_reservations -= 1;
-    std.debug.assert(self.pending_send_bytes >= reservation.charge);
-    self.pending_send_bytes -= reservation.charge;
+    budget.releaseCharge(self, reservation.charge);
     trimPendingIfIdle(self);
 }
 
@@ -252,8 +252,7 @@ pub fn withdrawQueuedListen(self: *Peer, listener: model.ExportPosition) void {
             message.listen.listener.near.export_position == listener)
         {
             self.pending_send.removePending(index);
-            std.debug.assert(self.pending_send_bytes >= row.charge);
-            self.pending_send_bytes -= row.charge;
+            budget.releaseCharge(self, row.charge);
             self.session_state.retractPreparedListen(message);
             row.item.deinit(self);
             trimPendingIfIdle(self);
@@ -276,16 +275,14 @@ pub fn takePending(self: *Peer) PendingOutbound {
         self.pending_send.consumeFront(self.allocator)
     else
         self.pending_send.consumeFrontReserved(self.allocator);
-    std.debug.assert(self.pending_send_bytes >= pending.charge);
-    self.pending_send_bytes -= pending.charge;
+    budget.releaseCharge(self, pending.charge);
     return pending;
 }
 
 /// Roll back only the newest staged append on a caller's error path.
 pub fn popPendingBack(self: *Peer) ?PendingOutbound {
     const pending = self.pending_send.popBack() orelse return null;
-    std.debug.assert(self.pending_send_bytes >= pending.charge);
-    self.pending_send_bytes -= pending.charge;
+    budget.releaseCharge(self, pending.charge);
     return pending;
 }
 
@@ -297,15 +294,9 @@ pub fn ensureOutboundCapacity(self: *Peer, count: usize) !void {
 }
 
 pub const queuedOutboundBytes = budget.queuedBytes;
+pub const latchOutboundRelief = budget.latchRelief;
 
-/// Whether retained outbound work has reached this peer's waterline. This is
-/// the signal an adapter parks new inbound on: every applied frame can only
-/// add replies behind the saturation, and the byte-fed Host's feed admission
-/// already refuses at the same line. Draining encoded frames is what clears
-/// it.
-pub fn outboundSaturated(self: *const Peer) bool {
-    return budget.queuedBytes(self) >= self.outbound_budget;
-}
+pub const outboundSaturated = budget.saturated;
 
 /// Encoded frames waiting for a transport drain, excluding semantic carriers
 /// retained by the session or node. Completion-loop backpressure counts these

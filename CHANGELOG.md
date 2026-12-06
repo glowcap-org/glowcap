@@ -108,7 +108,7 @@ Releases before 0.1.7 are in the
   Rust connectors should establish the channel with `DialOrigin::dial_channel` and use `..` when matching the introducer on `DialOrigin::Pending`. TypeScript connectors pass `request.pendingDial` to `Session.establishDialedLocator`. C embedders use `glowcap_host_session_open_pending_dial` with the action's ticket and route index.
 - `glowcap_host_session_open_pending_dial` on a Host that is closing or closed returns `GLOWCAP_ERR_CLOSED`. Before, it returned `GLOWCAP_ERR_INVALID_ARGUMENT`, the same as a stale route.
 - Installing or updating with a development build of the CLI verifies its files about 8 times faster.
-- A Host step looks only at the sessions that hold unread input, so its cost no longer grows with the number of idle sessions it serves.
+- A Host step looks only at the sessions whose unread input it can move now, so its cost no longer grows with the number of sessions it serves that are idle or waiting for their partner to read.
 - A Host finds the promise a partner passes back from that promise's own record, so the cost no longer grows with the number of promises the Host holds.
 - An answer that resolves to a promise the Host had passed to that partner is that same promise to the application, where before it was a second one. If the promise is already broken, the answer breaks with its reason.
 

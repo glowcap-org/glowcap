@@ -79,8 +79,7 @@ pub fn retract(
             null;
         self.session_state.retractSend(sent.exports, sent.answer);
         self.pending_send.removePending(i);
-        std.debug.assert(self.pending_send_bytes >= row.charge);
-        self.pending_send_bytes -= row.charge;
+        peer_outbound.releasePendingCharge(self, row.charge);
         row.item.deinit(self);
         if (answer) |target| retracted(ctx, target);
     }

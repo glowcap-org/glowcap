@@ -325,6 +325,7 @@ test "core host: feedBytes retains only the unapplied suffix after mid-chunk pre
         .session = pair.b,
         .target = .{ .far = model.FarRef.object(flood_target) },
         .hits = &hits,
+        .lower_budget_to = 100,
     });
     var fetched = promise_capture.CapturedRef{};
     try client.vowOn(try client.fetch(pair.a, "pressure"), .{ .ctx = &fetched, .func = promise_capture.CapturedRef.record });
@@ -333,11 +334,9 @@ test "core host: feedBytes retains only the unapplied suffix after mid-chunk pre
 
     // Setup needs room to return the fetched capability. On the quiescent
     // session, model an admitted operation whose encoded representation
-    // crosses the Host waterline: engine admission still has room to commit
-    // the operation, while the byte parser must park the following frame.
-    // Production mints both values together; representation expansion is what
-    // can put the encoded queue over that shared line after admission.
-    pair.b.outbound_high_water_bytes = 100;
+    // crosses the waterline: the flood is admitted under a 256-byte budget,
+    // and its turn then lowers the line to 100 bytes, so the byte parser must
+    // park the following frame.
     pair.b.served.port.peer.outbound_budget = 256;
 
     var stream: [2 * frame_cap]u8 = undefined;
@@ -416,6 +415,9 @@ const FeedPressure = struct {
     session: *HostSession,
     target: model.Reference,
     hits: *usize,
+    /// The budget the turn leaves behind its flood, which models an encoded
+    /// representation larger than the charge admission measured.
+    lower_budget_to: ?usize = null,
 
     pub fn handle(self: *FeedPressure, turn: *actors.Turn, msg: actors.Delivery) !model.Argument {
         _ = turn;
@@ -431,6 +433,7 @@ const FeedPressure = struct {
                 return err;
             };
         }
+        if (self.lower_budget_to) |bytes| self.session.served.port.peer.outbound_budget = bytes;
         return .{ .boolean = true };
     }
 };
