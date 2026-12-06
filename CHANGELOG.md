@@ -13,6 +13,7 @@ Releases before 0.1.7 are in the
 
 ### Security
 
+- `glowcap init` and the first dial or listen now write the identity seed readable only by you, whole or not at all, in a state directory only you can open, and the lock beside it is yours alone. A seed that others could read is restricted to you the next time it loads, with one line saying so. A seed that others can read and that cannot be restricted, on a read-only mount or owned by another user, is refused, so give the file mode 0600 or mount it that way. A seed file that is not exactly 32 bytes is refused with its path. Earlier releases loaded the first 32 bytes of a longer file, so cut such a file to its first 32 bytes to keep that identity, or remove it and run `glowcap init` for a new one.
 - Once a managed Rooms room's creation handle has issued its links, revoking the room's manager or room link, or forgetting the room, ends the handle.
 - A Rooms observer can no longer say it is away, which showed the whole room a reason of its choosing. The room, and a room bridged from IRC, refuses the observer's away, and a standing you set for every room leaves the rooms you only watch alone.
 - The Rooms directory and session run with read-only root filesystems, drop all Linux capabilities, and prevent privilege gains on exec. Upgrade the host CLI and run `deployment up` to apply the managed Compose settings. If your override defines a bot session, apply the same settings to that session from the [member template](apps/rooms/web/deploy/member.compose.yml).
@@ -62,6 +63,8 @@ Releases before 0.1.7 are in the
 
 - Releasing the last reference to a remote object no longer costs work that grows with the session's sturdyref cache. Before, each release that retired an import scanned every cache entry.
 - `SessionLimits.max_sturdyref_cache_entries` is a `u32`, the width the cache indexes its rows by, so pass a `u32` where you passed a `usize`.
+- `glowcap ocapn info` and `glowcap identity` no longer create the state directory, its lock, or a seed. With no identity, `info` reports it as none (`null` in JSON) and says to run `glowcap init`. Run `glowcap init` before a script reads the identity from `info`.
+- `glowcap version --json` prints `{"ok":true,"version":…,"captp_profile":…}`. `help`, `completion`, and `griddle` refuse `--json`, `--plain`, and `--identity` with exit 2 instead of ignoring them, and `version` refuses `--identity`. Drop those flags from scripts that pass them there.
 - A Rooms bot starts its agent on a message sooner. Its line in the conversation posts while the bot lists the work for its operator, and an agent that waits from earlier work gets the message before the bot shows the work in the agent's thread.
 - The Rust binding's `ErrorKind` has a `WouldBlock` variant for `GLOWCAP_ERR_WOULD_BLOCK`. Match `ErrorKind::WouldBlock` where code matched `ErrorKind::Other(WOULD_BLOCK)`, because that code no longer reaches `Other`.
 - A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
@@ -104,6 +107,7 @@ Releases before 0.1.7 are in the
   Rust connectors should establish the channel with `DialOrigin::dial_channel` and use `..` when matching the introducer on `DialOrigin::Pending`. TypeScript connectors pass `request.pendingDial` to `Session.establishDialedLocator`. C embedders use `glowcap_host_session_open_pending_dial` with the action's ticket and route index.
 - `glowcap_host_session_open_pending_dial` on a Host that is closing or closed returns `GLOWCAP_ERR_CLOSED`. Before, it returned `GLOWCAP_ERR_INVALID_ARGUMENT`, the same as a stale route.
 - Installing or updating with a development build of the CLI verifies its files about 8 times faster.
+- A Host step looks only at the sessions that hold unread input, so its cost no longer grows with the number of idle sessions it serves.
 
 ### Removed
 
@@ -111,6 +115,18 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- `glowcap mcp` exits when its idle or session cap fires, or on a stop signal, even while a client holds stdin open and sends nothing. It used to log that it was draining and then wait for the client to close stdin. The caps are read between messages, so a tool call in flight is never cut short, and idle time counts from the last message the server handled.
+- `glowcap mcp` refuses a `GLOWCAP_MCP_IDLE_MS` or `GLOWCAP_MCP_MAX_SESSION_MS` that is not a whole number of milliseconds, naming the variable and its value, and exits 2 before it reads a message, as it refuses `--idle-ms` and `--max-session-ms`. It used to ignore the value and keep the default cap. A value that was ignored now stops the server at start, so fix or unset it in the MCP client configuration.
+- `glowcap ocapn listen`, `glowcap mcp`, `glowcap install`, and `glowcap apps rooms deployment` at the process's open-file limit now say they cannot open a descriptor for the stop signal and to raise the limit. They exit 1 before they make any state or print a locator. `listen` used to print its locator and then fail with `unexpected error`.
+- `glowcap help` and the CLI guide say `GLOWCAP_RELAY_CA_FILE` is read when a relay dial or listen starts, which is when the CLI reads it.
+- `glowcap install` refusals name the file or directory at fault and the next step, and an empty `HOME` without `--prefix` now says to pass `--prefix`. They used to print only an error name, or nothing.
+- The CLI's `greeter` and `echo` built-ins release each capability a call hands them. A listener no longer keeps every capability a partner sends them alive until the session ends.
+- `glowcap ocapn listen` refuses `--bind` with `--rendezvous`, and `--rendezvous-relay` without `--rendezvous`, instead of ignoring one of the flags.
+- `glowcap ocapn listen --publish` with a name it cannot publish now exits 2 before it binds, instead of printing a locator and failing when a partner connects.
+- `glowcap ocapn listen` and a relay dial refuse a `GLOWCAP_RELAY_CA_FILE` that holds no root certificate the TLS runtime accepts, naming the variable and its path, and exit 2 before they make the identity or state directory. They used to exit 4, and `listen` made them first.
+- A relay dial or listen that cannot load the system's root certificates now says to set `GLOWCAP_RELAY_CA_FILE` to a PEM file of root certificates in their place. It still exits 4.
+- `glowcap ocapn listen` refuses a `--bind` that is not an IP address and port, and a relay listen refuses a `GLOWCAP_RELAY_CA_FILE` that names no file, cannot be read, or is empty. Each exits 2 and names the flag or variable before the identity or state directory is made. They used to exit 4 after making them. A relay dial refuses the same `GLOWCAP_RELAY_CA_FILE` before it starts, and exits 2 too.
+- When `glowcap ocapn` `call`, `tell`, `fetch`, `probe`, `dial`, or `listen` cannot take the state lock, read or create the identity, use the relay URLs it was given, or draw the relay's secure seed, it now says why and what to do. It used to exit with no message or report a dial failure. A held lock still exits 7, an identity or state directory problem exits 3, and a bad `GLOWCAP_RENDEZVOUS`, `--rendezvous`, or `--rendezvous-relay` exits 2.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - A link preview whose request the Rooms server never answers now fails and offers **Retry** instead of loading for good.
@@ -204,9 +220,11 @@ Releases before 0.1.7 are in the
 - A Rooms message whose only content was a bot card for something that is gone says **This is no longer available.** instead of standing as an empty bubble.
 - A Rooms notice no longer starts over when a dialog opens or closes while it is up: it keeps its remaining time.
 - Pressing **Join** or **Retry joining** in a Rooms composer keeps the button in place, showing **Joining…**, until the room is joined. Typing then continues in the message field, where the button used to vanish and drop keyboard focus to the page.
+- Closing a Host that is driven by steps with two or more sessions open no longer reads memory it has freed.
 - Pressing a Rooms button from the keyboard, or Enter in a field, checkbox, or radio that sends its form, keeps focus there while the work runs, where focus used to drop to the page.
 - An address typed into the Rooms bot link field while a link was being added is no longer cleared. Sharing a room's archive keeps the member's name in its field until the share is done, so the confirmation names the member the field shows.
 - The **Here** or **Away** menu on a Rooms room card shows a change still on its way, as the top bar's menu does, where it looked settled before.
+- Choosing a home directory in Rooms Settings clears the last refusal at once, where it stayed up while the next choice was on its way.
 
 ## [0.1.9] - 2026-11-27
 

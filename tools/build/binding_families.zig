@@ -5,6 +5,7 @@
 //! in the goblins family module.
 
 const std = @import("std");
+const cargo = @import("cargo.zig");
 const commands = @import("commands.zig");
 const goblins_build = @import("goblins.zig");
 const execution = @import("execution.zig");
@@ -48,6 +49,54 @@ const WebrtcSteps = struct {
     offerer_step: *std.Build.Step,
 };
 
+/// A Cargo row keeps its deterministic deadline for the executable alone: Cargo
+/// builds and takes its locks outside it, and its target runner starts the
+/// executable before the row's `--` and program arguments. A harness row that
+/// starts `cargo run` after its own `--` passes the runner to that Cargo and
+/// owns the rest of its time itself (`addHarnessCargoRun`).
+fn addClientRun(b: *std.Build, client: BindingClientRow) *std.Build.Step.Run {
+    const deadline = switch (client.posture) {
+        .deterministic => |seconds| seconds,
+        else => return addInstalledSystemRun(b, client.posture, client.argv),
+    };
+    if (!std.mem.eql(u8, client.argv[0], "cargo")) {
+        if (harnessCargoRun(client.argv)) |at| return addHarnessCargoRun(b, client.argv, at, deadline);
+        return addInstalledSystemRun(b, client.posture, client.argv);
+    }
+    const split = for (client.argv, 0..) |arg, index| {
+        if (std.mem.eql(u8, arg, "--")) break index;
+    } else client.argv.len;
+    const run = commands.addInstalledSystemRun(b, .child_bounded, client.argv[0..split]);
+    cargo.addTargetRunner(run, .{ .deadline = deadline, .quiet_success = true });
+    run.addArgs(client.argv[split..]);
+    return run;
+}
+
+/// The index of the `cargo` in a `cargo run` that a harness row starts.
+fn harnessCargoRun(argv: []const []const u8) ?usize {
+    for (argv[1..], 1..) |arg, at| {
+        if (std.mem.eql(u8, arg, "cargo") and at + 1 < argv.len and std.mem.eql(u8, argv[at + 1], "run")) return at;
+    }
+    return null;
+}
+
+/// A harness that starts `cargo run` for its example. The deadline times the
+/// example's executable through Cargo's target runner, and the harness owns
+/// its own deadline for the rest (`runProofOrFail`), so Cargo is not under a
+/// deterministic deadline. The runner passes output through, because the
+/// harness reads the example's stdout, and `--quiet` keeps Cargo's own status
+/// lines out of a passing run. The example is built before the harness starts,
+/// and each harness suspends its deadline across the `cargo run` start.
+fn addHarnessCargoRun(b: *std.Build, argv: []const []const u8, at: usize, deadline: u8) *std.Build.Step.Run {
+    const config = cargo.runnerConfig(b, .{ .deadline = deadline });
+    const run = addInstalledSystemRun(b, .child_bounded, std.mem.concat(b.allocator, []const u8, &.{
+        argv[0 .. at + 2], &.{ "--quiet", "--config", config }, argv[at + 2 ..],
+    }) catch @panic("OOM"));
+    execution.confineIrcToLoopback(run);
+    commands.addCompilePreps(b, b.path("."), argv, run);
+    return run;
+}
+
 /// Register a `bindings-*` aggregate and every per-binding step under it.
 fn addBindingFamily(
     b: *std.Build,
@@ -58,7 +107,7 @@ fn addBindingFamily(
 ) *std.Build.Step {
     const aggregate = b.step(family.aggregate_name, family.aggregate_desc);
     for (family.rows) |client| {
-        const run = addInstalledSystemRun(b, client.posture, client.argv);
+        const run = addClientRun(b, client);
         if (family.needs_iroh_abi) run.step.dependOn(iroh_abi_step);
         if (family.spawns_goblins_vat) run.step.dependOn(goblins_build.goblinsPeerModules(b));
         if (family.needs_webrtc_peers) {
@@ -392,6 +441,7 @@ const binding_families = [_]BindingFamily{
         .aggregate_desc = "Live listener conversation: a real Goblins vat dials and calls Deno, Python, Rust, and Racket binding hosts (needs deno + racket + goblins + the runtimes)",
         .needs_iroh_abi = false,
         .spawns_goblins_vat = true,
+        .uses_proof_process_owner = true,
         .rows = &goblins_listen_clients,
     },
     .{

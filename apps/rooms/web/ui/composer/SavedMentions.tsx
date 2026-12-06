@@ -6,7 +6,9 @@ import { ComposerContext } from "./ComposerContext.tsx";
 
 export function SavedMentions({ room, focusDraft }: { room: RoomConv; focusDraft: () => void }) {
 	const session = useRoomsSession();
-	const stop = useAsyncAction(() => session.setRoomAudience(room.key, []));
+	const stop = useAsyncAction(async () => {
+		await session.setRoomAudience(room.key, []);
+	});
 	const names = room.audience;
 	if (!names?.length) return null;
 	const mentions = names.map((name) => "@" + name).join(", ");

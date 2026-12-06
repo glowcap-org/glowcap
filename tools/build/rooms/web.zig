@@ -1,6 +1,7 @@
 //! Installed HTTP front proofs, including acquisition and retirement. Browser
 //! compilation is a build-tool dependency. No Deno service runs in these tests.
 const std = @import("std");
+const cargo = @import("../cargo.zig");
 const commands = @import("../commands.zig");
 const execution = @import("../execution.zig");
 const Binary = @import("peers.zig").Binary;
@@ -26,12 +27,15 @@ pub fn register(
     runtime_gate.add(web_test_step);
 
     inline for (.{ false, true }) |tor| {
-        const run = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{"env"});
+        // Cargo starts each test executable through its target runner, so the
+        // 30-second deadline times the executable alone.
+        const run = commands.addRootedSystemCommand(b, .child_bounded, &.{"env"});
         commands.addLoaderPathArg(run);
         commands.addLibDirArg(run, .host);
         Binary.web.addTestEnv(run);
         Binary.server.addTestEnv(run);
         run.addArgs(args);
+        cargo.addTargetRunner(run, .{ .deadline = 30, .quiet_success = true });
         if (tor) run.addArgs(&.{ "--", "--ignored" });
         run.step.dependOn(&compile.step);
         run.step.dependOn(browser_prepare);

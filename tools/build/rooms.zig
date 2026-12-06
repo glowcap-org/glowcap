@@ -15,6 +15,7 @@
 //! nobody sees. See `DmDemo.runtime_gated`.
 
 const std = @import("std");
+const cargo = @import("cargo.zig");
 const commands = @import("commands.zig");
 const iroh_build = @import("iroh.zig");
 const modules = @import("modules.zig");
@@ -268,9 +269,10 @@ pub fn register(ctx: Context) Registered {
     // runner per language; the Zig one also rides `check` above.
     const terminal_client_test_step = b.step("rooms-terminal-client-test", "Run the Zig, Rust, Python, and Racket terminal-client contract tests (needs cargo + python3 + racket)");
     terminal_client_test_step.dependOn(&run_rooms_client_tests.step);
-    const rust_client_test = commands.addInstalledSystemRun(b, .{ .deterministic = 30 }, &.{
+    const rust_client_test = commands.addInstalledSystemRun(b, .child_bounded, &.{
         "cargo", "test", "--manifest-path", "apps/rooms/clients/rust/Cargo.toml", "--no-default-features",
     });
+    cargo.addTargetRunner(rust_client_test, .{ .deadline = 30, .quiet_success = true });
     const python_client_test = commands.addInstalledSystemRun(b, .{ .deterministic = 30 }, &.{
         "python3", "-m", "unittest", "discover", "-s", "apps/rooms/clients/python", "-p", "test_room_client.py",
     });

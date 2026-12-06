@@ -16,9 +16,9 @@ export function useControl(
 	control: { readonly reference: number } | null,
 	verb: string,
 ): ControlPress | null {
-	const press = useAsyncAction((_signal: AbortSignal, body: string) =>
-		call == null || control == null ? Promise.resolve() : call(control.reference, verb, body)
-	);
+	const press = useAsyncAction(async (_signal: AbortSignal, body: string) => {
+		if (call != null && control != null) await call(control.reference, verb, body);
+	});
 	return call == null || control == null ? null : press;
 }
 
