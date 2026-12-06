@@ -178,6 +178,34 @@ test "a listen at its open-file limit refuses its stop before any state or locat
     try expectNoState(io, state);
 }
 
+test "install and a deployment verb at their open-file limit refuse their stop before they start" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const argvs = [_][]const []const u8{
+        &.{"install"},
+        &.{ "apps", "rooms", "deployment", "status" },
+    };
+    for (argvs) |args| {
+        var c: Ctx = .{ .io = runtime.io(), .gpa = gpa, .environ = &runtime.environ };
+        defer c.deinit();
+        // The process as it starts: no stop pipe yet, so the verb's install is real.
+        cli.signals.uninstallForTest();
+        cli.log.test_capture.reset();
+        cli.argv.test_stdout_capture.reset();
+        const code = code: {
+            // One descriptor fits, and the stop pipe needs two.
+            const quota = try descriptor_quota.Lowered.begin(1);
+            defer quota.end();
+            break :code try cli.cmd.dispatch(&cli.tree.root, &c, args);
+        };
+        try expectExit(cli.exit_codes.internal, code);
+        try expectSaid(&.{ "stop signal", "open-file limit", "Raise the limit" });
+        try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
+    }
+}
+
 test "a refusal that needs only the arguments makes no state directory" {
     const gpa = std.testing.allocator;
     var runtime: Runtime = undefined;
