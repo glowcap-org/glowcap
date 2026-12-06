@@ -506,9 +506,8 @@ const Owed = union(enum) {
     none,
     /// The release encoded a GC message on this session.
     flush: engine.PeerHandle,
-    /// The release retired this promise's last retain. The caller retires
-    /// its row (`capability_promise.abandon`), whose cleanup marks the
-    /// sessions it owes dirty.
+    /// The release retired this promise's last retain. The caller retires its
+    /// row (`capability_promise.abandon`), which marks the sessions it owes dirty.
     cleanup: capability.PromiseId,
 };
 
@@ -611,13 +610,11 @@ pub fn releaseLink(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerH
     self.assertOwner();
     const owed = releaseRetains(self, ref, 1) catch return retireFailedRelease(self, ref, closing_peer);
     switch (owed) {
-        .none => return null,
-        .flush => |peer_handle| {
-            host_pump.markDirty(self, peer_handle);
-            return null;
-        },
+        .none => {},
+        .flush => |peer_handle| host_pump.markDirty(self, peer_handle),
         .cleanup => |id| return id,
     }
+    return null;
 }
 
 /// The registry half of a terminal release whose GC publication failed. A
