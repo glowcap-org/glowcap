@@ -78,6 +78,70 @@ test "a seat the Node cannot reserve closes that wire with OutOfMemory, and the 
     again = null;
 }
 
+test "a latch refused at the listing lists the wire, and the next sweep closes it while another wire's input moves" {
+    const allocator = std.testing.allocator;
+    var failing = FailingOnce.init(allocator, disabled);
+    const rig = try Rig.build(allocator, .{ .fetches = 20, .attended = false, .runtime_allocator = failing.allocator() });
+    const sibling = try Sibling.attach(rig, true);
+    defer {
+        rig.destroy();
+        sibling.destroy();
+    }
+    const held = &rig.runtime.held_wires;
+    const node = &rig.runtime.core.node;
+    const other = rig.runtime.wires.get(sibling.session.peer_handle).?;
+    for (0..max_rounds) |_| {
+        if (!held.contains(other)) break;
+        _ = try sibling.step();
+    } else return error.NeverSettled;
+
+    // The rig's parked input waits behind its session's queue, and the
+    // sibling's read waits behind a reservation.
+    try rig.parkAndPressure(20);
+    const wire = rig.wire();
+    const peer = rig.session.served.port.peer;
+    const other_peer = sibling.session.served.port.peer;
+    const other_hold = try other_peer.reservePendingCharged(other_peer.outbound_budget - other_peer.queuedOutboundBytes(), false);
+    try sibling.ask();
+    _ = try sibling.step();
+    try std.testing.expect(other.link.read_deferred and other_peer.relief_latched);
+
+    // The sibling's relief lists its wire, and the Node's queue has no seat
+    // to spare.
+    other_peer.cancelPendingReservation(other_hold);
+    _ = try rig.stepQuiet();
+    try std.testing.expect(held.contains(other) and !peer.relief_latched);
+    failing.lasting = true;
+    failing.fail_index = failing.alloc_index;
+    var seats: usize = 0;
+    defer for (0..seats) |_| node.releasePromiseSettlement();
+    for (0..1024) |_| {
+        // tolerant: the refused seat is the one that would have spared the queue.
+        node.reservePromiseSettlement() catch break;
+        seats += 1;
+    } else return error.NeverFull;
+    failing.lasting = false;
+
+    // The attend finds the parked input waiting for pressure, and its latch
+    // is refused the seat. The wire is listed and open.
+    failing.fail_index = failing.alloc_index;
+    try rig.runtime.attendSession(rig.session);
+    failing.fail_index = disabled;
+    try std.testing.expect(failing.induced);
+    try std.testing.expect(held.contains(wire) and !wire.closed and !peer.relief_latched);
+
+    // The next sweep's `keeps` meets the refusal and closes that wire, and
+    // the sibling's read still moves.
+    failing.induced = false;
+    failing.fail_index = failing.alloc_index;
+    _ = try rig.stepQuiet();
+    failing.fail_index = disabled;
+    try std.testing.expect(failing.induced);
+    try std.testing.expect(wire.closed);
+    try std.testing.expectEqual(error.OutOfMemory, wire.close_failure.?.chain.cause);
+    try std.testing.expect(!other.link.read_deferred and !other.closed);
+}
+
 test "a latched session gives its seat back at its release, whether its wire closed first or not" {
     for ([_]bool{ true, false }) |close_first| {
         const rig = try Rig.create(std.testing.allocator, 60);

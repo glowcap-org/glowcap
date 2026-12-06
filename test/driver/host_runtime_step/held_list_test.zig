@@ -258,6 +258,45 @@ test "a session pressured again before its relief's flush runs latches again, an
     try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
 }
 
+test "a writer that drains a latched session returns its seat and lists the wire, and the next step reads it" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const held = &rig.runtime.held_wires;
+    const node = &rig.runtime.core.node;
+    const seats = node.actions.relief_reservations;
+    const wire = try rig.holdBehindRefusedWrite();
+    const peer = rig.session.served.port.peer;
+    try std.testing.expect(peer.relief_latched and !held.contains(wire));
+    try std.testing.expectEqual(seats + 1, node.actions.relief_reservations);
+
+    // The writable event sends the queue. Its drain ends the latch, and the
+    // write lists the wire.
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(!peer.relief_latched);
+    try std.testing.expectEqual(seats, node.actions.relief_reservations);
+    try std.testing.expect(held.contains(wire) and wire.link.read_deferred);
+    _ = try rig.stepQuiet();
+    try std.testing.expect(!wire.link.read_deferred and !held.contains(wire));
+}
+
+test "attending a pressured session with parked input latches it and leaves its wire off the list" {
+    const rig = try Rig.createWith(std.testing.allocator, 20, false, pressure_rig.waterline);
+    defer rig.destroy();
+    const held = &rig.runtime.held_wires;
+    const node = &rig.runtime.core.node;
+    const seats = node.actions.relief_reservations;
+    try rig.parkAndPressure(20);
+    const wire = rig.wire();
+    const peer = rig.session.served.port.peer;
+    try std.testing.expect(!peer.relief_latched);
+
+    try rig.runtime.attendSession(rig.session);
+    try std.testing.expect(peer.relief_latched and wire.link.parked.items.len != 0);
+    try std.testing.expect(!held.contains(wire));
+    try std.testing.expectEqual(seats + 1, node.actions.relief_reservations);
+}
+
 test "a read held behind a staging carrier parks until the transfer releases its charge" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
