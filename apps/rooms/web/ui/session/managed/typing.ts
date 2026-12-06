@@ -9,7 +9,7 @@
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { connectionLost } from "../../../../lib/text/failure.ts";
 import type { RoomsManagedTyping } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { LinkClock } from "./link.ts";
+import type { AfterClock } from "../../after_clock.ts";
 import { type LinkPort, type Stamp, stampOf } from "./link_port.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
@@ -30,7 +30,7 @@ function refusedKey(id: string, selected: string): string {
 export class ManagedTyping {
 	readonly #session: ManagedRoomsSession;
 	readonly #port: LinkPort;
-	readonly #clock: Pick<LinkClock, "after">;
+	readonly #clock: AfterClock;
 	/** The latest level each conversation still has to hear, oldest first. */
 	readonly #desired = new Map<string, Level>();
 	/** The level each conversation's composer asked for last, until the
@@ -43,7 +43,7 @@ export class ManagedTyping {
 	#running: Promise<void> | null = null;
 	#stopped = false;
 	#failed: string | null = null;
-	constructor(session: ManagedRoomsSession, link: LinkPort, clock: Pick<LinkClock, "after">) {
+	constructor(session: ManagedRoomsSession, link: LinkPort, clock: AfterClock) {
 		this.#session = session;
 		this.#port = link;
 		this.#clock = clock;

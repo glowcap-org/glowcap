@@ -1,7 +1,7 @@
 //! Generate the browser's read-only mirror from its Rust application owners.
 use rooms_application::{
 	admission, archive, bridge, direct, directory, failure, files, grants, live, open_graph, room, server, session,
-	signaling, slash, web_build, word,
+	signaling, slash, web_build, web_front, word,
 };
 use serde_json::json;
 use std::{fmt::Write, path::Path};
@@ -237,6 +237,8 @@ fn main() -> Result<(), String> {
 		),
 		("MAX_LINK_PREVIEWS", open_graph::MAX_PREVIEWS),
 		("MAX_LINK_PREVIEW_URL_BYTES", open_graph::MAX_URL_BYTES),
+		("LINK_PREVIEW_FETCH_TIMEOUT_MS", open_graph::FETCH_TIMEOUT_MS as usize),
+		("SERVER_ANSWER_TIMEOUT_MS", web_front::ANSWER_TIMEOUT_MS as usize),
 		("MAX_LINE_LINKS", room::links::MAX_LINE_LINKS),
 		("MAX_LINE_LINKS_BYTES", room::links::MAX_ENCODED_BYTES),
 		("MAX_LINE_ACT_BODY_BYTES", room::act::MAX_BODY),

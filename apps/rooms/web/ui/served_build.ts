@@ -1,12 +1,10 @@
 // The build this page runs, and how it asks its server which build it serves.
 // A tab does not reload into the same build twice in a row, so a server that
 // names one build and serves another cannot loop it.
-import { UI_BUILD } from "./application_data.ts";
+import { SERVER_ANSWER_TIMEOUT_MS, UI_BUILD } from "./application_data.ts";
 import { reloadPage } from "./page_base.ts";
 import { type PageStorage, sessionArea } from "./page_storage.ts";
 
-/** How long one ask for the served build waits for its answer. */
-const BUILD_PROBE_TIMEOUT_MS = 5_000;
 const RELOADED_FOR_KEY = "rooms:reloaded-for-build";
 
 /** The build this page runs, and how it reaches the server's. */
@@ -72,7 +70,7 @@ export function servedPageBuild(document: Document): PageBuild | null {
 				// Beside the page, so a page under a base path asks its own host.
 				const response = await fetch(new URL("ui-version", document.baseURI), {
 					cache: "no-store",
-					signal: AbortSignal.timeout(BUILD_PROBE_TIMEOUT_MS),
+					signal: AbortSignal.timeout(SERVER_ANSWER_TIMEOUT_MS),
 				});
 				return await servedBuild(response);
 			} catch {

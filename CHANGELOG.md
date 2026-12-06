@@ -111,6 +111,7 @@ Releases before 0.1.7 are in the
 
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
+- A link preview whose request the Rooms server never answers now fails and offers **Retry** instead of loading for good.
 - Taking down a Rooms listener declared with `--listen` no longer rewrites `operations.json` or forgets a listener kept there for the same transport.
 - Rooms tells you a name isn't allowed when you pick an empty name, "room", a name that addresses everyone, or one with control or text-direction characters. Before, every refused name read "That name is too long." A refused name that is not too long now carries the failure code `nick-not-allowed`.
 - A Rooms member who reconnects and joins through an invitation they made takes their seat again. Before, the join was refused as "no longer open" after their earlier seat had already left the room.
