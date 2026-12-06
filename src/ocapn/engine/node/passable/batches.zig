@@ -19,7 +19,9 @@ const walk = @import("walk.zig");
 const local_custody = @import("local_custody.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 const gift_tickets = @import("../handoffs/gifts/tickets.zig");
+const membership = @import("../peers/membership.zig");
 const peer_routes = @import("../peers/routes.zig");
+const row_chain = @import("../peers/row_chain.zig");
 const proxy_admission = @import("../proxies/admission.zig");
 
 const Node = node_mod.Node;
@@ -30,7 +32,7 @@ const PeerHandle = @import("../../peer_handle.zig").PeerHandle;
 /// The aggregate is embedded in Node. No runtime object or allocation is
 /// introduced by the ownership boundary.
 pub const Batches = struct {
-    rows: std.AutoHashMapUnmanaged(passable.BatchId, Batch) = .empty,
+    rows: Rows = .empty,
     /// Aggregate staged projection occurrences by recipient. Batches are
     /// already individually queue-capped. This also bounds their metadata.
     occurrences_by_recipient: std.AutoHashMapUnmanaged(PeerHandle, usize) = .empty,
@@ -56,10 +58,15 @@ pub const Batch = struct {
     failure_escrow: ?[]u8 = null,
     staging_reservation: ?engine.Peer.InlinePassableStagingReservation,
     gifts: []passable.Gift,
+    /// The gift ticket of `gifts[0]`. Each later gift's ticket follows in
+    /// order, so the batch names every ticket it published.
+    first_ticket: u64,
     promises: []passable.PromiseProjection,
     ready: usize = 0,
     pipeline: ?*session_mod.AnswerPayload.PipelineTarget = null,
     terminal_action_reservations: usize,
+    /// This batch's place on its recipient's chain.
+    chain: row_chain.Links(passable.BatchId) = .{},
 
     pub fn deinit(self: *Batch, node: *Node) void {
         if (self.pipeline) |target| target.retire(target);
@@ -104,6 +111,27 @@ pub const Batch = struct {
     }
 };
 
+pub const Rows = std.AutoHashMapUnmanaged(passable.BatchId, Batch);
+const Chain = row_chain.RowChain(Rows, "chain");
+
+/// Publish a staged batch into the row capacity admission reserved, linked on
+/// its recipient's chain. The recipient is a member.
+pub fn insertRow(self: *Node, batch_id: passable.BatchId, batch: Batch) void {
+    const rows = &self.inline_passable_batches.rows;
+    var row = batch;
+    row.chain = Chain.link(rows, &membership.chainsOf(self, batch.recipient_peer).recipient_batches, batch_id);
+    rows.putAssumeCapacityNoClobber(batch_id, row);
+}
+
+/// Remove one batch row and close the gap on its recipient's chain.
+pub fn removeRow(self: *Node, batch_id: passable.BatchId) ?Batch {
+    const rows = &self.inline_passable_batches.rows;
+    const removed = rows.fetchRemove(batch_id) orelse return null;
+    const head = &membership.chainsOf(self, removed.value.recipient_peer).recipient_batches;
+    Chain.unlink(rows, head, removed.value.chain);
+    return removed.value;
+}
+
 /// A provisional window on `peer_handle` closed. Each proxy recipient its sends
 /// committed is kept or, on retraction, withdrawn newest first, after the
 /// Peer has already retracted the carriers that named them.
@@ -133,17 +161,15 @@ pub fn stagedWithdrawn(self: *Node, peer_handle: PeerHandle, batch: passable.Bat
     return target.outbound_answer;
 }
 
-/// Retire batches charged to a recipient while that exact Peer is alive.
+/// Retire batches charged to a recipient while that exact Peer is alive, the
+/// chain its membership slot heads. Nothing below stages a batch row.
 pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
-    // One pass: removing the iterator's current row cannot move or allocate
-    // the backing, and nothing below stages a batch row.
-    var it = self.inline_passable_batches.rows.iterator();
-    while (it.next()) |entry| {
-        if (entry.value_ptr.recipient_peer != peer_handle) continue;
-        const batch_id = entry.key_ptr.*;
-        var batch = entry.value_ptr.*;
-        self.inline_passable_batches.rows.removeByPtr(entry.key_ptr);
-        gift_tickets.cancelBatch(self, batch_id);
+    const rows = &self.inline_passable_batches.rows;
+    const head = &membership.chainsOf(self, peer_handle).recipient_batches;
+    while (Chain.pop(rows, head)) |removed| {
+        const batch_id = removed.key;
+        var batch = removed.value;
+        gift_tickets.cancelBatch(self, batch_id, batch.first_ticket, batch.gifts.len);
         if (self.peer(peer_handle)) |recipient| {
             // tolerant: a closed session may already have discarded the row,
             // and a retiring recipient steps nothing more.
@@ -153,6 +179,11 @@ pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
         queueLeaseReleases(self, &batch);
         batch.deinit(self);
     }
+    Chain.assertDrained(rows, peer_handle, namesRecipient);
+}
+
+fn namesRecipient(_: passable.BatchId, batch: *const Batch, peer_handle: PeerHandle) bool {
+    return batch.recipient_peer == peer_handle;
 }
 
 /// Fail batches whose projection home is closing while route rows still live.
@@ -174,10 +205,13 @@ fn homesPeer(batch: *const Batch, peer_handle: PeerHandle) bool {
 }
 
 /// Terminal Host cancellation keeps queued entropy actions as stale no-ops.
+/// Every chain empties with the table.
 pub fn cancelAll(self: *Node) void {
     var batches = self.inline_passable_batches.rows.valueIterator();
     while (batches.next()) |batch| batch.deinit(self);
     self.inline_passable_batches.rows.clearRetainingCapacity();
+    var slots = self.peers.valueIterator();
+    while (slots.next()) |slot| slot.chains.recipient_batches = null;
 }
 
 /// Node teardown releases the aggregate while every recipient Peer is live.
@@ -274,8 +308,8 @@ fn breakEscrowed(self: *Node, batch: *Batch) bool {
 }
 
 fn takeForTerminal(self: *Node, batch_id: passable.BatchId) ?Batch {
-    var batch = (self.inline_passable_batches.rows.fetchRemove(batch_id) orelse return null).value;
-    gift_tickets.cancelBatch(self, batch_id);
+    var batch = removeRow(self, batch_id) orelse return null;
+    gift_tickets.cancelBatch(self, batch_id, batch.first_ticket, batch.gifts.len);
     spendTerminalReservations(self, &batch);
     return batch;
 }
@@ -337,7 +371,7 @@ pub fn finish(self: *Node, batch_id: passable.BatchId) !void {
 
     // The row found at the top of `finish`; nothing above removes it.
     return_custody = false;
-    var finished = (self.inline_passable_batches.rows.fetchRemove(batch_id) orelse unreachable).value;
+    var finished = removeRow(self, batch_id) orelse unreachable;
     spendTerminalReservations(self, &finished);
     for (finished.gifts) |gift| actions.pushReserved(self, .{ .flush = gift.home });
     actions.pushReserved(self, .{ .flush = finished.recipient_peer });
