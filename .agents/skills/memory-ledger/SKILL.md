@@ -413,6 +413,10 @@ declaration under `src/`.
   receiving names, nor signed envelope. Bounded by `max_pending_withdraws` and
   the session's `max_frame_bytes`. Refusing the early withdraw instead would
   break the deposit-may-arrive-second contract the upstream suite pins.
+- **Handoff change seats**: `Peer.handoff_changes`. One `HandoffDependency` per
+  parked group, reserved when the group parks, kept at its high-water until
+  the session's withdraws clear, and bounded by `max_pending_withdraws`. A Node
+  wake marks a reserved seat and allocates nothing.
 - **Handoff coordination**: `Node.handoff_waiters`. Scheduler state, never
   authority. **The fixed-size 128-bit BLAKE3 gift tag is what keeps a
   partner-chosen gift-id length out of coordination state**. Signed bytes stay
