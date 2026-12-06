@@ -120,8 +120,16 @@ pub fn reserveInline(self: *Peer, charge: usize) !InlinePassableStagingReservati
 }
 
 pub fn cancelInline(self: *Peer, reservation: InlinePassableStagingReservation) void {
-    std.debug.assert(self.pending_send_bytes >= reservation.charge);
-    self.pending_send_bytes -= reservation.charge;
+    releaseCharge(self, reservation.charge);
+}
+
+/// Lower the pending charge by `charge`. Every decrement of
+/// `pending_send_bytes` runs here: a carrier leaving the queue for the wire, a
+/// reservation canceled, a row retracted or withdrawn, and a charge moved to
+/// the answer store.
+pub fn releaseCharge(self: *Peer, charge: usize) void {
+    std.debug.assert(self.pending_send_bytes >= charge);
+    self.pending_send_bytes -= charge;
 }
 
 /// Transfer an already-charged Node staging carrier into pending storage.
@@ -147,8 +155,7 @@ pub fn transferInline(
             charge - staged.charge,
         ) catch return error.OutboundBackpressure;
     } else {
-        std.debug.assert(self.pending_send_bytes >= staged.charge - charge);
-        self.pending_send_bytes -= staged.charge - charge;
+        releaseCharge(self, staged.charge - charge);
     }
     self.pending_send_reservations += 1;
     return .{ .charge = charge };
@@ -158,9 +165,8 @@ pub fn transferInline(
 /// the aggregate waterline or measuring the payload again.
 pub fn transferPendingToAnswerStore(self: *Peer, reservation: *PendingReservation, store_charge: usize) void {
     std.debug.assert(reservation.charge >= store_charge);
-    std.debug.assert(self.pending_send_bytes >= store_charge);
     reservation.charge -= store_charge;
-    self.pending_send_bytes -= store_charge;
+    releaseCharge(self, store_charge);
 }
 
 /// Refuse a new producer once all retained outbound work reaches the waterline.
