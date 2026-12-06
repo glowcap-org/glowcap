@@ -41,8 +41,9 @@ pub fn finishVerb(self: *Host) !void {
     while (true) {
         host_admission.runDeferredReleases(self);
         try pumpVerb(self);
-        if (self.deferred_releases == null) return;
+        if (self.deferred_releases == null) break;
     }
+    capability_promise.checkProjectionLinks(self);
 }
 
 fn pumpVerb(self: *Host) !void {

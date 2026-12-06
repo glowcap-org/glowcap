@@ -477,15 +477,17 @@ test "an answer that resolves to another lifted answer follows it to the data" {
     try std.testing.expectEqual(@as(u32, 2), f.liftedAnswers());
 
     // The first answer resolves to the second's promise, which reaches the
-    // partner as a projection. The first promise follows the chain onto it.
+    // partner as a projection. The chain ends at a projection the second
+    // promise owes, so the first settles to the second and gives its lifted
+    // answer back.
     try f.acceptor.resolverFulfillValue(first, .{ .capability = second_promise }, arena.allocator());
     try f.pump();
     try std.testing.expect(first_listened.len == 0);
-    try std.testing.expectEqual(@as(u32, 2), f.liftedAnswers());
+    try std.testing.expectEqual(@as(u32, 1), f.liftedAnswers());
     try f.expectServing();
 
-    // A third answer resolving to the same promise settles to the first
-    // promise, which already stands for it.
+    // A third answer resolving to the same promise settles to the second
+    // promise the same way.
     try f.ask(9);
     const third = Greeter.resolver;
     try f.passPromise(9);
@@ -495,7 +497,7 @@ test "an answer that resolves to another lifted answer follows it to the data" {
     defer f.acceptor.releaseCapabilityTerminal(third_promise, null);
     try f.acceptor.resolverFulfillValue(third, .{ .capability = second_promise }, arena.allocator());
     try f.pump();
-    try std.testing.expectEqual(@as(u32, 2), f.liftedAnswers());
+    try std.testing.expectEqual(@as(u32, 1), f.liftedAnswers());
 
     try f.acceptor.resolverFulfill(second, .{ .string = "hello" });
     try f.pump();
