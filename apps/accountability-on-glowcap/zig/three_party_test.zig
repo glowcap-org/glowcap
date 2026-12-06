@@ -18,6 +18,11 @@ const said = @import("said.zig");
 const accountable = @import("accountable.zig");
 const affordance = @import("affordance.zig");
 
+test {
+    _ = identity;
+    _ = said;
+}
+
 const opts: driver.SessionOptions = .{
     .frame_cap = affordance.frame_cap,
     .handshake = .{ .ms = 10_000 },

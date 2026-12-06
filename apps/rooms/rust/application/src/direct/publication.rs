@@ -1,5 +1,5 @@
 //! Exact registration-scoped direct inbox aliases, shared by all directories
-//! on one Host. Native publication effects commit or retire these reservations.
+//! on one Host. Host publication effects commit or retire these reservations.
 use crate::{directory::registration::Id, room::inbox::valid_nick};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{

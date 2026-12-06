@@ -537,6 +537,10 @@ pub const room_tails = [_]RoomTail{
 
 pub const registration_id = @import("rooms_protocol/registration_id.zig");
 
+test {
+    _ = registration_id;
+}
+
 /// Member names and the bounded list a room sends in one offline notice.
 pub const member_name = struct {
     pub const utf16_limit = 32;
