@@ -43,7 +43,7 @@ pub const repl_flash = @import("repl/flash.zig");
 const iroh_sidecar_stub = @import("iroh_sidecar_stub");
 
 comptime {
-    // Zig collects a file's tests only when the build analyzes the file, so a test file is named here.
+    // Zig runs a file's tests only when a reached file discards it in a `test` or `comptime` block, so each test file is discarded here.
     _ = repl_blocks;
     _ = repl_history;
     _ = repl_links;
