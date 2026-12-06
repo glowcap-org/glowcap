@@ -204,6 +204,14 @@ declaration under `src/`.
   so a byte-fed host's backpressure check is O(1) and re-walks no queued
   frame. At 500,000 sessions the fixed charge is about 4 MiB. The peer struct
   and warmed-state checks hold it.
+- **Pressure relief latch**: `Peer.latchOutboundRelief`. One flag on the Peer
+  and one Node action seat (`NodeServices.reserveRelief`) per session whose
+  input was refused while it was saturated, so the relief's `.flush` queues
+  without allocating.
+  - The seat returns at the relief, at a drain that takes the Peer under its
+    budget, or when the Node forgets the Peer.
+  - A session under no pressure pays the flag and no seat. The Node footprint
+    pin holds the seat counter.
 - **Guaranteed projection settlement**: `Peer.settleAnswerTargetGuaranteed`.
   Lower in place (this path bypasses `send`'s chokepoint), move into the
   answer store, fire from the store.
