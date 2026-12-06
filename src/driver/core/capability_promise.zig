@@ -202,7 +202,8 @@ pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.Capability
             break :blk lifted;
         },
         .settling => |prepared| prepared,
-        .settling_data, .breaking, .fulfilled, .fulfilled_data, .broken => return .done,
+        .breaking => return resumeBreak(self, id),
+        .settling_data, .fulfilled, .fulfilled_data, .broken => return .done,
     };
     return fulfillLifted(self, id, lifted);
 }
@@ -386,6 +387,15 @@ pub fn breakProjection(self: *Host, recipient: *HostSession, projection: Row.Pro
 /// breaks the projections owed since.
 pub fn breakPromise(self: *Host, id: capability.PromiseId, reason: engine.Broken) !host_pump.ActionOutcome {
     return breakPromiseImpl(self, id, reason, false);
+}
+
+/// Finish the break a row holds in its `breaking` state: one a vow staged,
+/// or one a refused settle began and a recipient's outbound pressure parked.
+pub fn resumeBreak(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
+    const row = self.capability_promises.getPtr(id) orelse return .done;
+    // The break replaces the row's copy, so the reason leaves it first.
+    const failure = row.state.breaking;
+    return breakPromise(self, id, failure.broken());
 }
 
 fn breakPromiseImpl(

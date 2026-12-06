@@ -139,11 +139,7 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     switch (row.state) {
         .settling => |lifted| return capability_promise.fulfillLifted(self, id, lifted),
         .settling_data => return promise_answer.finishData(self, id),
-        .breaking => |held| {
-            // The break replaces the row's copy, so the reason leaves it first.
-            const failure = held;
-            return capability_promise.breakPromise(self, id, failure.broken());
-        },
+        .breaking => return capability_promise.resumeBreak(self, id),
         // The vow publishes only after staging.
         .pending => unreachable,
         .fulfilled, .fulfilled_data, .broken => return .done,

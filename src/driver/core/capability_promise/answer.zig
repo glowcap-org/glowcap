@@ -190,8 +190,7 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
         .pending => {},
         .settling => |lifted| return capability_promise.fulfillLifted(self, id, lifted),
         .settling_data => return finishData(self, id),
-        // Only a vow holds a break for the pump.
-        .breaking => unreachable,
+        .breaking => return capability_promise.resumeBreak(self, id),
         .fulfilled, .fulfilled_data, .broken => return .done,
     }
     const payload = answer.payload orelse unreachable;
