@@ -68,8 +68,8 @@ pub fn send(peer: *Peer, message_in: model.Message, target: ?session.AnswerTarge
 /// Settle one released resolution's batch and publish what it owed the
 /// wire. Admission/encoding refusal leaves the settled batch intact for
 /// retry. Accounting commits with frame publication. The shared GC closure
-/// also spends retained shortening edges. An entry naming a row another
-/// resolution holds by now stays with the table.
+/// also spends retained shortening edges. An entry naming a row another hold
+/// keeps by now stays with the table.
 pub fn drainImportRelease(peer: *Peer) !bool {
     if (peer.sessionIsClosed()) return false;
     const outbox = peer.session_state.import_release_outbox orelse return false;

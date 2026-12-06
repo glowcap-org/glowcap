@@ -3,7 +3,7 @@ id: ADR-0070
 status: accepted
 date: 2026-10-27
 tags: ["gc", "promise", "session", "import-table", "pipelining"]
-decision: "A resolution this side sends holds every import it names until the partner releases the answer, and the import table withholds any release of a held row from the wire."
+decision: "Three local holders keep an import row: a resolution this side sends, until the partner releases the answer, a canonical raw-route copy, and a settling listener while it has a consumer. The import table withholds any release of a held row from the wire."
 supersedes: []
 superseded_by: []
 amends: [ADR-0068]
@@ -31,13 +31,19 @@ releases them through a preallocated batch when the answer payload dies
 
 ## Decision
 
-Every resolution stored with a `fulfill` value holds each far import the
-value names (`ImportTable.holdForResolution`). The hold is a count on the
+Three holders keep an import row (`ImportTable.hold`). Every resolution
+stored with a `fulfill` value holds each far import the value names. A
+canonical Host copy of a raw route holds its one import. A settling listener
+holds its promise's import while it has a consumer, a listen or the Node, so
+the partner cannot reuse the position under a waiting listen, and the
+application's release of the promise leaves when the listen settles or is
+given up. A listener with no consumer holds nothing and is cut from its
+promise when the row retires. The hold is a count on the
 import row beside its retain counts, and a held row never retires, because
 no release of a held row reaches the wire. The retains the application or
 the session release while the row is held stay with the table, a caller's as
 the session's and the session's as held back, and leave as one
-`op:gc-exports` when the last hold does (`ImportTable.releaseResolutionHold`).
+`op:gc-exports` when the last hold does (`ImportTable.releaseHold`).
 
 One rule covers every producer of an outbound release. Before encoding, the
 producer asks `Session.wireRelease` what the frame carries: the whole

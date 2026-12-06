@@ -184,6 +184,8 @@ comptime {
         _ = @import("engine/peer/shortening_test.zig");
         _ = @import("engine/peer/settling_test.zig");
         _ = @import("engine/peer/listener_discard_test.zig");
+        _ = @import("engine/peer/listener_hold_test.zig");
+        _ = @import("engine/peer/listener_hold_sequences_test.zig");
         _ = @import("engine/peer/listen_failure_test.zig");
         _ = @import("engine/relay_resolution_test.zig");
         _ = @import("engine/listen_on_far_test.zig");
@@ -224,6 +226,7 @@ comptime {
         _ = @import("engine/node/proxy/convergence_test.zig");
         _ = @import("engine/node/proxy/lifecycle_test.zig");
         _ = @import("engine/node/proxy/settling_consumers_test.zig");
+        _ = @import("engine/node/proxy/listener_hold_test.zig");
         _ = @import("engine/node/gift_test.zig");
         _ = @import("engine/node/staged_order_test.zig");
         _ = @import("engine/node/answer_settlement_test.zig");

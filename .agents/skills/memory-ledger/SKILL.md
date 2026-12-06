@@ -174,6 +174,16 @@ declaration under `src/`.
   Pressure preserves the batch for retry. Emission or teardown frees it. One
   nullable pointer adds eight bytes to a 64-bit safe-mode Peer, four million
   bytes at 500,000 sessions.
+- **Settling listener holds**: `ImportRelease.prepareForListener`. One
+  allocation per claimed promise row, a batch with its one-entry release, so a
+  claim owns at most `max_imports`. A listen that adopts an armed listener
+  pays it too. It is given back when the last consumer leaves or the callback
+  is consumed, and frees at once unless a release was held back, which the
+  drain then emits. Each hold waiting there carries a retain a partner mention
+  granted, so they are bounded by the mentions admitted between two drains,
+  and a session at its waterline admits none. The pointer on `ImportedPromise`
+  takes the entry from 80 to 88 bytes in a 64-bit safe build, which a comptime
+  pin holds.
 
   The hold adds two words to every import row, `ImportRow.held_back` and
   `ImportRow.stored`, which the footprint pins carry. `stored` also carries

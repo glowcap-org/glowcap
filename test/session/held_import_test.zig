@@ -19,7 +19,7 @@ test "a caller's release of a held row stays with the table until the hold leave
     defer s.deinit();
     try s.registerImport(position(9));
     try s.registerImport(position(9));
-    s.imports.holdForResolution(position(9));
+    s.imports.hold(position(9));
 
     try s.imports.decrement(position(9), 1);
     try std.testing.expectEqual(@as(u64, 2), s.importRefcount(position(9)));
@@ -27,8 +27,8 @@ test "a caller's release of a held row stays with the table until the hold leave
     try std.testing.expectEqual(@as(u64, 1), s.imports.sessionHeld(position(9)));
 
     // The hold leaves with the retain it kept back, which the session releases.
-    try std.testing.expectEqual(@as(u64, 1), s.imports.releaseResolutionHold(position(9)));
-    try std.testing.expect(!s.imports.heldByResolution(position(9)));
+    try std.testing.expectEqual(@as(u64, 1), s.imports.releaseHold(position(9)));
+    try std.testing.expect(!s.imports.isHeld(position(9)));
     s.imports.releaseSessionHeld(position(9), 1);
     try std.testing.expectEqual(@as(u64, 1), s.importRefcount(position(9)));
     try s.imports.decrement(position(9), 1);
@@ -39,7 +39,7 @@ test "a caller's release past the releasable count underflows on a held row too"
     var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
     try s.registerImport(position(9));
-    s.imports.holdForResolution(position(9));
+    s.imports.hold(position(9));
     try std.testing.expectError(error.GcUnderflow, s.imports.decrement(position(9), 2));
     try std.testing.expectEqual(@as(u64, 1), s.importReleasable(position(9)));
 }
@@ -48,11 +48,11 @@ test "the session's own release of a held row is held back" {
     var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
     try s.retainImportForSession(position(9));
-    s.imports.holdForResolution(position(9));
+    s.imports.hold(position(9));
 
     s.imports.releaseSessionHeld(position(9), 1);
     try std.testing.expectEqual(@as(u64, 1), s.importRefcount(position(9)));
-    try std.testing.expectEqual(@as(u64, 1), s.imports.releaseResolutionHold(position(9)));
+    try std.testing.expectEqual(@as(u64, 1), s.imports.releaseHold(position(9)));
     s.imports.releaseSessionHeld(position(9), 1);
     try std.testing.expect(!s.holdsImport(position(9)));
 }
@@ -61,12 +61,12 @@ test "a second hold keeps the retains until it leaves as well" {
     var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
     try s.registerImport(position(9));
-    s.imports.holdForResolution(position(9));
-    s.imports.holdForResolution(position(9));
+    s.imports.hold(position(9));
+    s.imports.hold(position(9));
     try s.imports.decrement(position(9), 1);
-    try std.testing.expectEqual(@as(u64, 0), s.imports.releaseResolutionHold(position(9)));
-    try std.testing.expect(s.imports.heldByResolution(position(9)));
-    try std.testing.expectEqual(@as(u64, 1), s.imports.releaseResolutionHold(position(9)));
+    try std.testing.expectEqual(@as(u64, 0), s.imports.releaseHold(position(9)));
+    try std.testing.expect(s.imports.isHeld(position(9)));
+    try std.testing.expectEqual(@as(u64, 1), s.imports.releaseHold(position(9)));
 }
 
 test "a rolled back retain leaves a held row live and retires an unheld one" {
@@ -78,24 +78,24 @@ test "a rolled back retain leaves a held row live and retires an unheld one" {
 
     try s.registerImport(position(11));
     try s.registerImport(position(11));
-    s.imports.holdForResolution(position(11));
+    s.imports.hold(position(11));
     s.releaseImportRetain(position(11));
     try std.testing.expectEqual(@as(u64, 1), s.importRefcount(position(11)));
-    try std.testing.expect(s.imports.heldByResolution(position(11)));
+    try std.testing.expect(s.imports.isHeld(position(11)));
 }
 
 test "a Host handle lifted from a fully held-back row takes one retain back" {
     var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
     try s.registerImport(position(9));
-    s.imports.holdForResolution(position(9));
+    s.imports.hold(position(9));
     try s.imports.decrement(position(9), 1);
     try std.testing.expectEqual(@as(u64, 0), s.importReleasable(position(9)));
 
     _ = try s.noteHostCapability(position(9), 7);
     try std.testing.expectEqual(@as(u64, 1), s.importReleasable(position(9)));
     // The hold owes nothing: the handle's release is a caller's again.
-    try std.testing.expectEqual(@as(u64, 0), s.imports.releaseResolutionHold(position(9)));
+    try std.testing.expectEqual(@as(u64, 0), s.imports.releaseHold(position(9)));
     try s.imports.decrement(position(9), 1);
     try std.testing.expect(!s.holdsImport(position(9)));
 }
@@ -104,7 +104,7 @@ test "undoing a Host handle lifted from a held-back row returns the retain to th
     var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
     try s.registerImport(position(9));
-    s.imports.holdForResolution(position(9));
+    s.imports.hold(position(9));
     try s.imports.decrement(position(9), 1);
 
     const took = try s.noteHostCapability(position(9), 7);
@@ -115,7 +115,7 @@ test "undoing a Host handle lifted from a held-back row returns the retain to th
     try std.testing.expectEqual(@as(u64, 0), s.importReleasable(position(9)));
     try std.testing.expectEqual(@as(?u64, null), if (s.hostImportIdentity(position(9))) |identity| identity.ref else null);
     // The hold owes the retain it owed before the handle existed.
-    try std.testing.expectEqual(@as(u64, 1), s.imports.releaseResolutionHold(position(9)));
+    try std.testing.expectEqual(@as(u64, 1), s.imports.releaseHold(position(9)));
 }
 
 test "a release reaches the wire whole, not at all, or without its held entries" {
@@ -125,7 +125,7 @@ test "a release reaches the wire whole, not at all, or without its held entries"
     try s.registerImport(position(9));
     try s.registerImport(position(11));
     try s.registerImport(position(13));
-    s.imports.holdForResolution(position(11));
+    s.imports.hold(position(11));
 
     try std.testing.expectEqual(session.WireRelease.all, try s.wireRelease(allocator, .{ .positions = &.{ 9, 13 }, .deltas = &.{ 1, 1 } }));
     try std.testing.expectEqual(session.WireRelease.none, try s.wireRelease(allocator, .{ .positions = &.{11}, .deltas = &.{1} }));
@@ -146,11 +146,11 @@ test "a stored value naming one import twice holds it twice and releases it once
     } })).?;
     defer batch.destroy(&s);
     batch.take(&s);
-    try std.testing.expectEqual(@as(u64, 2), s.imports.resolutionHolds(position(9)));
+    try std.testing.expectEqual(@as(u64, 2), s.imports.holds(position(9)));
 
     try s.imports.decrement(position(9), 1);
     batch.settle(&s);
-    try std.testing.expect(!s.imports.heldByResolution(position(9)));
+    try std.testing.expect(!s.imports.isHeld(position(9)));
     const release = batch.release();
     try std.testing.expectEqualSlices(u64, &.{9}, release.positions);
     try std.testing.expectEqualSlices(u64, &.{1}, release.deltas);
@@ -162,7 +162,7 @@ test "a Host handle lifted from a parked introduced mention takes the parked ret
     var s = session.Session.init(std.testing.allocator);
     defer s.deinit();
     try s.registerImport(position(9));
-    s.imports.holdForResolution(position(9));
+    s.imports.hold(position(9));
     s.imports.parkForResolution(position(9));
     try std.testing.expectEqual(@as(u64, 0), s.importReleasable(position(9)));
     try std.testing.expectEqual(@as(u64, 1), s.imports.sessionHeld(position(9)));
@@ -171,7 +171,7 @@ test "a Host handle lifted from a parked introduced mention takes the parked ret
     try std.testing.expectEqual(@as(u64, 1), s.importReleasable(position(9)));
     try std.testing.expectEqual(@as(u64, 0), s.imports.sessionHeld(position(9)));
     // The hold owes nothing: the handle's release is a caller's again.
-    try std.testing.expectEqual(@as(u64, 0), s.imports.releaseResolutionHold(position(9)));
+    try std.testing.expectEqual(@as(u64, 0), s.imports.releaseHold(position(9)));
     try s.imports.decrement(position(9), 1);
     try std.testing.expect(!s.holdsImport(position(9)));
 }
@@ -218,11 +218,11 @@ fn prepareCanonicalPin(allocator: std.mem.Allocator) !void {
     try s.registerImport(position(9));
     s.noteHostCapabilityHold(position(9), 7) catch |err| {
         try std.testing.expect(s.hostImportIdentity(position(9)) == null);
-        try std.testing.expectEqual(@as(u64, 0), s.imports.resolutionHolds(position(9)));
+        try std.testing.expectEqual(@as(u64, 0), s.imports.holds(position(9)));
         try std.testing.expectEqual(@as(u64, 1), s.importReleasable(position(9)));
         if (s.import_release_outbox) |outbox| try std.testing.expectEqual(@as(usize, 0), outbox.active_batches);
         return err;
     };
-    try std.testing.expectEqual(@as(u64, 1), s.imports.resolutionHolds(position(9)));
+    try std.testing.expectEqual(@as(u64, 1), s.imports.holds(position(9)));
     // Session teardown readies the memo's batch before destroying its outbox.
 }

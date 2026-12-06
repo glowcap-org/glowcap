@@ -156,7 +156,7 @@ test "a borrowed lift gives a held-back retain back to the stored resolution's h
     const deep = try chain(arena);
 
     try f.peer().importObject(7);
-    f.state().imports.holdForResolution(.from(7));
+    f.state().imports.hold(.from(7));
     try f.state().imports.decrement(.from(7), 1);
     try std.testing.expectEqual(@as(u64, 0), f.state().importReleasable(.from(7)));
     const before = f.snapshot(7);
@@ -165,7 +165,7 @@ test "a borrowed lift gives a held-back retain back to the stored resolution's h
     try f.expectKept(before, 7);
     try std.testing.expectEqual(@as(u64, 1), f.state().imports.sessionHeld(.from(7)));
     // The hold still owes the wire the retain it owed before the lift.
-    const owed = f.state().imports.releaseResolutionHold(.from(7));
+    const owed = f.state().imports.releaseHold(.from(7));
     try std.testing.expectEqual(@as(u64, 1), owed);
     f.state().imports.releaseSessionHeld(.from(7), owed);
     try std.testing.expect(!f.state().holdsImport(.from(7)));

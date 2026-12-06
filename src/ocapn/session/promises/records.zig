@@ -7,6 +7,7 @@ const std = @import("std");
 const model = @import("model");
 
 const answers = @import("../answers/store.zig");
+const ImportRelease = @import("../import_release_outbox.zig").Batch;
 const foundation = @import("foundation");
 const position_slab = @import("../position_slab.zig");
 
@@ -151,9 +152,37 @@ pub const ImportedPromise = struct {
     shortening_subscribed: bool = false,
     /// Wire subscription modes already sent for this imported incarnation.
     sent_listen_modes: u2 = 0,
-    settling_listener_claimed: bool = false,
+    /// Set exactly when the settling listener has a consumer, an answer or
+    /// the Node: the hold that consumer keeps on this incarnation's import
+    /// row (`ImportTable.hold`), so a release made meanwhile waits for it.
+    settling_hold: ?*ImportRelease = null,
+    /// Set, never position 0, exactly while a settling listener is armed:
+    /// from the `op:listen` that sent it until one of these disarms it. Its
+    /// callback is consumed (`takeSettlingFollowers`,
+    /// `completeNodeSettlingResolverCallback`), the partner releases the
+    /// export of a listener with no consumer (`clearRetiredSettlingClaim`),
+    /// a shortening discard or the row's retirement ends it
+    /// (`endUnconsumedListener`), a move hands it to another promise
+    /// (`commitSettlingMove`), or an abandon drops it (`abandonSettlingListener`).
+    /// A later consumer adopts it, so one incarnation sends one.
     settling_listener_export: model.ExportPosition = .from(0),
     settling_answer: ?model.AnswerPosition = null,
     settling_followers: std.ArrayList(answers.OutboundAnswerTarget) = .empty,
     settling_node_claimed: bool = false,
+
+    pub fn listenerArmed(self: *const ImportedPromise) bool {
+        return self.settling_listener_export != model.ExportPosition.from(0);
+    }
+
+    pub fn listenerConsumed(self: *const ImportedPromise) bool {
+        return self.settling_answer != null or self.settling_node_claimed;
+    }
 };
+
+comptime {
+    // Safe builds only: an optimized build lays the entry out in 80 bytes.
+    if (@sizeOf(usize) == 8 and @import("builtin").optimize.runtimeSafety() and @sizeOf(ImportedPromise) != 88) @compileError(std.fmt.comptimePrint(
+        "ImportedPromise is {d} bytes, not 88: a wider entry is a withdrawal from every imported promise",
+        .{@sizeOf(ImportedPromise)},
+    ));
+}

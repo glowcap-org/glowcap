@@ -253,8 +253,8 @@ pub fn enqueueInventoried(self: *Peer, message_in: model.Message, inventory: ses
 
 /// Queue a caller's import release. It may carry a shortening closure,
 /// trailing entries that are the session's own retains, recorded apart from
-/// the caller's. An entry naming a row a stored resolution holds stays off
-/// the wire and with the table (`Session.wireRelease`). A release naming
+/// the caller's. An entry naming a held row stays off the wire and with the
+/// table (`Session.wireRelease`). A release naming
 /// only held rows records without a frame. Consumes `message`.
 fn enqueueRelease(self: *Peer, message: model.Message, inventory: session.Inventory) !void {
     var owned = message;

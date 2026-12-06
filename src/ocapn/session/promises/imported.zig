@@ -53,7 +53,12 @@ pub const unlinkSettlingAnswer = settling.unlinkSettlingAnswer;
 pub const settlingListenerClaimed = settling.settlingListenerClaimed;
 pub const prepareSettlingMove = settling.prepareSettlingMove;
 pub const commitSettlingMove = settling.commitSettlingMove;
+pub const giveBackSettlingHold = settling.giveBackHold;
+pub const cutRetiringSettlingListener = settling.cutRetiringListener;
 
+/// Free what an entry owns. Only session teardown removes an entry whose
+/// listener has a consumer, and its hold goes with the rows it held.
 pub fn deinitImportedPromise(allocator: std.mem.Allocator, entry: *ImportedPromise) void {
     entry.settling_followers.deinit(allocator);
+    if (entry.settling_hold) |hold| hold.destroyListener(allocator);
 }

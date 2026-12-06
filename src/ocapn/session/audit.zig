@@ -27,10 +27,25 @@ pub const Violation = error{
     SessionHeldExceedsCount,
     /// An import row holds back more retains than the session keeps.
     HeldBackExceedsSessionHeld,
-    /// An import row holds retains back with no stored resolution holding it.
+    /// An import row holds retains back with no hold on it.
     HeldBackWithoutHold,
-    /// `ImportTable.held_rows` differs from the rows a resolution holds.
+    /// `ImportTable.held_rows` differs from the rows a hold keeps.
     HeldRowsMiscounted,
+    /// An imported promise's entry outlives its import row.
+    PromiseWithoutImport,
+    /// A settling listener has a consumer and no hold, or a hold and no
+    /// consumer: a hold exists exactly while the listener has a consumer.
+    SettlingHoldWithoutConsumer,
+    /// A settling listener's hold names a row with no hold on it.
+    SettlingHoldNotOnRow,
+    /// An imported promise has a consumer and no armed settling listener.
+    SettlingConsumerWithoutListener,
+    /// An armed settling listener has no export row, or one whose purpose
+    /// does not match its consumers.
+    SettlingListenerExportMismatch,
+    /// A settling listener's hold waits in the import release outbox before
+    /// it settled, which only giving it back does.
+    ListenerHoldQueuedUnsettled,
     /// An import identity names a position with no live row, other than the
     /// bootstrap import, which keeps an identity with no row.
     IdentityWithoutImport,
@@ -90,11 +105,24 @@ fn auditImports(self: *const Session) Violation!void {
         if (row.count == 0) return error.ImportRowRetainsNothing;
         if (row.session_held > row.count) return error.SessionHeldExceedsCount;
         if (row.held_back > row.session_held) return error.HeldBackExceedsSessionHeld;
-        if (row.stored.resolution_holds == 0 and row.held_back != 0) return error.HeldBackWithoutHold;
-        if (row.stored.resolution_holds != 0) held_rows += 1;
+        if (row.stored.holds == 0 and row.held_back != 0) return error.HeldBackWithoutHold;
+        if (row.stored.holds != 0) held_rows += 1;
         if (row.stored.sturdyref_generation > self.sturdyref_generation) return error.ImportGenerationNotIssued;
     }
     if (held_rows != self.imports.held_rows) return error.HeldRowsMiscounted;
+    var promises = self.imported_promises.iterator();
+    while (promises.next()) |entry| {
+        const row = self.imports.rows.get(entry.key_ptr.int()) orelse return error.PromiseWithoutImport;
+        const promise = entry.value_ptr;
+        if ((promise.settling_hold != null) != promise.listenerConsumed()) return error.SettlingHoldWithoutConsumer;
+        if (promise.settling_hold != null and row.stored.holds == 0) return error.SettlingHoldNotOnRow;
+        if (promise.listenerConsumed() and !promise.listenerArmed()) return error.SettlingConsumerWithoutListener;
+        if (promise.listenerArmed() and !listenerServesConsumers(self, promise)) return error.SettlingListenerExportMismatch;
+    }
+    var queued = if (self.import_release_outbox) |outbox| outbox.head else null;
+    while (queued) |batch| : (queued = batch.next) {
+        if (batch.listener and !batch.settled) return error.ListenerHoldQueuedUnsettled;
+    }
     const identities = self.imports.identities orelse return;
     var it = identities.iterator();
     while (it.next()) |entry| {
@@ -104,6 +132,16 @@ fn auditImports(self: *const Session) Violation!void {
         const row = self.imports.rows.get(entry.key_ptr.*) orelse return error.IdentityWithoutImport;
         if (entry.value_ptr.lifted_retains > row.count) return error.LiftedRetainsExceedCount;
     }
+}
+
+/// Whether an armed listener's export row has the purpose its consumers
+/// give it (`settling.followConsumers`): the application's answer, else the
+/// Node, else a retired resolver awaiting its callback.
+fn listenerServesConsumers(self: *const Session, promise: *const session.ImportedPromise) bool {
+    const purpose = self.exports.purpose(promise.settling_listener_export) orelse return false;
+    if (promise.settling_answer) |answer| return purpose == .application_answer and purpose.application_answer == answer;
+    if (promise.settling_node_claimed) return purpose == .node_settling;
+    return purpose == .retired;
 }
 
 /// Every cache entry records a generation already issued, so one issued later

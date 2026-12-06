@@ -407,7 +407,7 @@ test "Node listener teardown releases an already returned wire mention" {
 
     try sendRequiredShortening(&s, .from(5));
     const listener = try s.allocateExport();
-    try std.testing.expect(s.claimPromiseSettlingListener(.from(5), listener, null));
+    try std.testing.expect(try s.claimPromiseSettlingListener(.from(5), listener, null));
     try s.recordSend(.{ .listen = .{
         .target = .{ .far = model.FarRef.promise(5) },
         .listener = session.slot.toReference(s.exportSlot(listener).?).?,
@@ -440,7 +440,7 @@ test "settling convergence releases an already returned source listener" {
     try sendRequiredShortening(&s, .from(5));
     try sendRequiredShortening(&s, .from(6));
     const source_nomination = try s.nominateResolverExport();
-    try std.testing.expect(s.claimPromiseSettlingListener(
+    try std.testing.expect(try s.claimPromiseSettlingListener(
         .from(5),
         source_nomination.resolver_export,
         source_nomination.answer,
@@ -452,7 +452,7 @@ test "settling convergence releases an already returned source listener" {
     } });
 
     const target_nomination = try s.nominateResolverExport();
-    try std.testing.expect(s.claimPromiseSettlingListener(
+    try std.testing.expect(try s.claimPromiseSettlingListener(
         .from(6),
         target_nomination.resolver_export,
         target_nomination.answer,

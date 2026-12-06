@@ -42,7 +42,7 @@ fn run(profile: model.CaptpVersion, codec: model.CodecId, owners: usize, mention
     }
     try settle(&pair);
     const imports = &pair.p2.session_state.imports;
-    try std.testing.expectEqual(@as(u64, owners) * mentions, imports.rows.get(position).?.stored.resolution_holds);
+    try std.testing.expectEqual(@as(u64, owners) * mentions, imports.rows.get(position).?.stored.holds);
 
     for (0..owners + 1) |i| {
         if (i == release_after) {
@@ -58,7 +58,7 @@ fn run(profile: model.CaptpVersion, codec: model.CodecId, owners: usize, mention
         try settle(&pair);
         if (i + 1 < owners) {
             const row = imports.rows.get(position) orelse return error.ImportReleasedBeforeLastOwner;
-            try std.testing.expectEqual(@as(u64, owners - i - 1) * mentions, row.stored.resolution_holds);
+            try std.testing.expectEqual(@as(u64, owners - i - 1) * mentions, row.stored.holds);
         } else if (release_after < owners) {
             try std.testing.expectEqual(@as(u64, 0), pair.p1.session_state.exports.wireHeld(.from(position)));
         }
