@@ -49,8 +49,10 @@ pub fn finishVerb(self: *Host) !void {
 }
 
 /// The tail of a verb whose effect already committed, so a failure is no
-/// retry. Pressure leaves the dirty row and its wake for the next drain. No
-/// one session owns any other failure, so every session closes with `reason`.
+/// retry. A drive that meets pressure requeues its session in the dirty FIFO,
+/// whose capacity each shell reserved at mint, so the next drain retries that
+/// exact wake. No one session owns any other failure, so every session closes
+/// with `reason`.
 pub fn finishCommittedVerb(self: *Host, reason: []const u8) void {
     finishVerb(self) catch |err| {
         // tolerant: the drain left the dirty row and its wake parked, so the

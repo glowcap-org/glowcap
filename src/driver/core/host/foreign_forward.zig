@@ -117,10 +117,7 @@ const WireForward = struct {
                 // This callback is the last reply owner. If even the break
                 // cannot be published, close the source rather than leave
                 // an open session owing an answer nobody can complete.
-                pump.condemnAndClose(self.host, source, switch (err) {
-                    error.OutOfMemory, error.OutboundBackpressure => .resource_exhausted,
-                    else => .other,
-                }, @errorName(err));
+                pump.condemnAndClose(self.host, source, if (pump.retriesLater(err)) .resource_exhausted else .other, @errorName(err));
             },
         };
     }

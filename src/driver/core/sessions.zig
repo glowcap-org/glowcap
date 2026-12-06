@@ -382,15 +382,7 @@ pub fn releaseSession(self: *Host, session: *HostSession) SessionReleaseError!vo
         freeSessionShell(self, session);
         self.node.removePeer(peer_handle);
     }
-    host_pump.finishVerb(self) catch |err| switch (err) {
-        // Dirty-FIFO capacity was reserved when each shell was minted, and
-        // a receiver drive that hits OOM requeues itself before returning.
-        // The exact wake therefore remains retryable by the next Host verb;
-        // condemning unrelated sessions would turn coordination pressure
-        // into a Host-wide authority failure.
-        error.OutOfMemory => {},
-        else => condemnRemainingSessions(self, "session release cleanup failed"),
-    };
+    host_pump.finishCommittedVerb(self, "session release cleanup failed");
 }
 
 pub fn cancelSessionIngress(self: *Host, session: *HostSession, reason: []const u8) actors.IngressCancellationError!void {
