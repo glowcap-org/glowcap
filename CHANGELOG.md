@@ -196,6 +196,7 @@ Releases before 0.1.7 are in the
 - Pressing a Rooms button from the keyboard, or Enter in a field, checkbox, or radio that sends its form, keeps focus there while the work runs, where focus used to drop to the page.
 - An address typed into the Rooms bot link field while a link was being added is no longer cleared. Sharing a room's archive keeps the member's name in its field until the share is done, so the confirmation names the member the field shows.
 - The **Here** or **Away** menu on a Rooms room card shows a change still on its way, as the top bar's menu does, where it looked settled before.
+- Choosing a home directory in Rooms Settings clears the last refusal at once, where it stayed up while the next choice was on its way.
 
 ## [0.1.9] - 2026-11-27
 
