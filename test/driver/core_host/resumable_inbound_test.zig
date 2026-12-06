@@ -10,6 +10,7 @@ const glowcap = @import("glowcap");
 const test_host = @import("../../support/core_host.zig");
 const sealed_pair = @import("../../support/sealed_pair.zig");
 const harness = @import("harness.zig");
+const metrics = @import("../../support/alloc_metrics.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
@@ -360,6 +361,7 @@ test "a sealed session whose staged feed reaches the waterline leaves the whole 
 
 test "a held malformed tail ends its session once, with the decode abort and the decode cause alone" {
     const allocator = std.testing.allocator;
+    var retained: metrics.LiveBytesAllocator = .{ .backing = allocator };
     var client = test_host.init(allocator, @as([32]u8, @splat(0x61)), Host.Options.init(.unchecked, frame_cap));
     defer client.deinit();
     var server = test_host.init(allocator, @as([32]u8, @splat(0x62)), Host.Options.init(.unchecked, frame_cap));
@@ -370,8 +372,12 @@ test "a held malformed tail ends its session once, with the decode abort and the
     const session = pair.b;
     // The terminal flush must leave earlier queued input for teardown.
     _ = try client.fetch(pair.a, "nothing");
-    const queued = (try pair.a.takeOutbound()) orelse return error.NoFrame;
+    var offered = (try pair.a.takeOutbound()) orelse return error.NoFrame;
+    defer offered.deinit();
+    const queued = try glowcap.ocapn.engine.ownedFrameFromView(retained.allocator(), offered.view());
     try session.served.port.peer.feedOwned(queued);
+    const queued_bytes = retained.liveBytes();
+    try std.testing.expect(queued_bytes > 0);
     driver.core.testing.markDirty(&server, session.peer_handle);
     try session.feed_tail.absorbBytes(allocator, "x");
 
@@ -405,5 +411,7 @@ test "a held malformed tail ends its session once, with the decode abort and the
     const close = (try server.nextAction()) orelse return error.NoCloseAction;
     try std.testing.expect(close == .close);
     try std.testing.expectEqual(session.peer_handle, close.close);
+    try std.testing.expectEqual(queued_bytes, retained.liveBytes());
     try server.releaseSession(session);
+    try std.testing.expectEqual(@as(u64, 0), retained.liveBytes());
 }
