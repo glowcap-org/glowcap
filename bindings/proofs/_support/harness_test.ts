@@ -32,7 +32,7 @@ Deno.test("a proof deadline reaps a SIGTERM-resistant child before it reports", 
 		await bounded(
 			"the proof ending at its deadline",
 			runProof({
-				deadlineMs: 1_500,
+				deadlineMs: 1_000,
 				killGraceMs: 100,
 				timeoutMessage: () => `injected deadline after child ${victimPid} started`,
 			}, async (processes) => {
@@ -140,7 +140,7 @@ Deno.test("a cargo child that prints nothing leaves the deadline suspended", asy
 		"the silent cargo proof ending",
 		runProof(options, async (processes) => {
 			processes.start(cargo, {}, { who: "cargo" });
-			await new Promise((resolve) => setTimeout(resolve, 600));
+			await new Promise((resolve) => setTimeout(resolve, 350));
 			waited = true;
 		}),
 	);
@@ -210,7 +210,7 @@ Deno.test("a SIGTERM joins every child, prints the held progress once, and exits
 		`import { awaitMarker, ProofFailure, runProofOrFail } from ${
 			JSON.stringify(new URL("./harness.ts", import.meta.url).href)
 		};
-await runProofOrFail({ deadlineMs: 60_000, timeoutMessage: () => "deadline" }, async (processes) => {
+await runProofOrFail({ deadlineMs: 60_000, killGraceMs: 100, timeoutMessage: () => "deadline" }, async (processes) => {
 	const victim = processes.spawn(Deno.execPath(), { args: ["eval", ${
 			JSON.stringify(VICTIM)
 		}], stdout: "piped", stderr: "inherit" });
@@ -286,7 +286,7 @@ Deno.test("a failing output pump fails the proof with the children joined", asyn
 
 Deno.test("the deadline arms only when every cargo child has shown a sign of life", async () => {
 	const quick = await fakeCargo("echo up; sleep 5");
-	const slow = await fakeCargo("sleep 1; echo up; sleep 5");
+	const slow = await fakeCargo("sleep 0.6; echo up; sleep 5");
 	let waitedForTheSecond = false;
 	let secondShowed = false;
 	const failure = await expectFailure(() =>
@@ -295,7 +295,7 @@ Deno.test("the deadline arms only when every cargo child has shown a sign of lif
 			const second = processes.start(slow, {}, { who: "second cargo" });
 			await first.ready();
 			// Longer than the deadline: the second child is still waiting on its Cargo.
-			await new Promise((resolve) => setTimeout(resolve, 600));
+			await new Promise((resolve) => setTimeout(resolve, 350));
 			waitedForTheSecond = true;
 			await second.ready();
 			secondShowed = true;
