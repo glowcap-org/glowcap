@@ -20,7 +20,7 @@ import { Choice } from "../web/ui/Choices.tsx";
 import { EntryAct } from "../web/ui/EntryAct.tsx";
 import { attributes, pressState } from "./support/markup.ts";
 
-function action(work: (signal: AbortSignal) => Promise<unknown>) {
+function action(work: (signal: AbortSignal) => Promise<string | void>) {
 	let changes = 0;
 	const run = new ActionRun(() => work, () => changes++);
 	return { run, changes: () => changes };
@@ -50,6 +50,29 @@ Deno.test("a refusal is kept until the next press or an edit clears it", async (
 	assertEquals(run.why, "");
 });
 
+Deno.test("a refusal the work returns is the run's refusal, and the next press clears it at once", async () => {
+	const done = deferred<void>();
+	const answers: Promise<string | void>[] = [Promise.resolve("the directory refused"), done.promise];
+	const { run } = action(() => answers.shift() ?? Promise.resolve());
+	await run.run();
+	assertEquals(run.why, "the directory refused");
+	const second = run.run();
+	assertEquals([run.busy, run.why], [true, ""]);
+	done.resolve();
+	await second;
+	assertEquals(run.why, "");
+});
+
+Deno.test("a stopped run drops the refusal its work returns", async () => {
+	const { run } = action((signal) =>
+		new Promise((resolve) => signal.addEventListener("abort", () => resolve("too late to say")))
+	);
+	const pending = run.run();
+	run.cancel();
+	await pending;
+	assertEquals([run.busy, run.why], [false, ""]);
+});
+
 Deno.test("a stopped run reports nothing", async () => {
 	const { run } = action((signal) =>
 		new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))
@@ -76,6 +99,17 @@ Deno.test("a closed control aborts its run and repaints nothing after it", async
 	assertEquals(changes(), before);
 	await run.run();
 	assertEquals(changes(), before);
+});
+
+Deno.test("a closed control drops the refusal its work returns and repaints nothing after it", async () => {
+	const done = deferred<string>();
+	const { run, changes } = action(() => done.promise);
+	const pending = run.run();
+	const before = changes();
+	run.close();
+	done.resolve("too late to say");
+	await pending;
+	assertEquals([run.why, changes()], ["", before]);
 });
 
 Deno.test("stop and remount retain the worker until it drains", async () => {

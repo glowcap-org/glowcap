@@ -25,7 +25,6 @@ import { CopyField } from "../Copy.tsx";
 import { Icon } from "../icons.tsx";
 import { DirectoryFacts, GrantedNameNote } from "./DirectoryFacts.tsx";
 import { Said } from "../Said.tsx";
-import { actionRefusal } from "../error_text.ts";
 import { useAsyncAction } from "../async_action.ts";
 import {
 	directoryAnd,
@@ -166,15 +165,10 @@ function DirectoryDialog(
 	// rewrite that answer, or the exit transition would drop the question.
 	const [asking, setAsking] = useState(askingLeave);
 	const leaving = useAsyncAction(() => session.leaveDirectory(dir.id));
-	const [retryWhy, setRetryWhy] = useState("");
 	// Reaching a directory can wait on the network, so the reader can stop it.
-	const retry = useAsyncAction(async (signal) => {
-		setRetryWhy("");
-		const why = await actionRefusal(() =>
-			session.reachDirectory(dir.address, { kind: "exact", name: dir.requestedNick }, { signal })
-		);
-		if (!signal.aborted) setRetryWhy(why);
-	});
+	const retry = useAsyncAction((signal) =>
+		session.reachDirectory(dir.address, { kind: "exact", name: dir.requestedNick }, { signal })
+	);
 	useEffect(() => {
 		if (askingLeave) setAsking(true);
 		else if (open) setAsking(false);
@@ -297,7 +291,7 @@ function DirectoryDialog(
 								</Button>
 							</div>
 						))}
-					{retryWhy !== "" && <Said kind="failure">{retryWhy}</Said>}
+					{retry.why !== "" && <Said kind="failure">{retry.why}</Said>}
 				</div>
 			</ModalCard>
 		</dialog>

@@ -371,3 +371,43 @@ test "the short-flag advice names a form the parser accepts" {
     const code = try cli.cmd.dispatch(&fixture_root, &c, &.{ "--identity=--json", "ocapn", "dial", "ocapn://x" });
     try std.testing.expectEqual(cli.exit_codes.ok, code);
 }
+
+test "generic flags reach only the commands that can honor them" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const root = &cli.tree.root;
+
+    // help, completion, and griddle have one output shape and no identity, so
+    // a generic flag on them is refused instead of ignored.
+    const refused = [_][]const []const u8{
+        &.{ "version", "--identity", "/tmp/x" },
+        &.{ "--identity", "/tmp/x", "version" },
+        &.{ "help", "--json" },
+        &.{ "--plain", "help" },
+        &.{ "completion", "bash", "--json" },
+        &.{ "griddle", "status", "--json" },
+        &.{ "griddle", "status", "--identity", "/tmp/x" },
+    };
+    for (refused) |argv_in| {
+        var c = testCtx(gpa, &runtime.environ, &runtime.threaded);
+        defer c.deinit();
+        cli.log.test_capture.reset();
+        cli.argv.test_stdout_capture.reset();
+        const code = try cli.cmd.dispatch(root, &c, argv_in);
+        if (code != cli.exit_codes.usage) {
+            std.debug.print("{s} ... exited {d}\n", .{ argv_in[0], code });
+            return error.TestExpectedUsage;
+        }
+    }
+
+    // version can say itself in JSON, so --json is honored there.
+    var c = testCtx(gpa, &runtime.environ, &runtime.threaded);
+    defer c.deinit();
+    cli.argv.test_stdout_capture.reset();
+    try std.testing.expectEqual(cli.exit_codes.ok, try cli.cmd.dispatch(root, &c, &.{ "version", "--json" }));
+    const out = cli.argv.test_stdout_capture.captured();
+    try std.testing.expect(std.mem.startsWith(u8, out, "{\"ok\":true,\"version\":\""));
+    try std.testing.expect(std.mem.find(u8, out, "\"captp_profile\":\"") != null);
+}

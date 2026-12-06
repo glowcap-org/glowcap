@@ -82,8 +82,7 @@
 // exits nonzero with a diagnostic on stderr rather than printing a later
 // marker.
 
-import { awaitMarker, ProofProcesses, runProofOrFail } from "../_support/harness.ts";
-import { fail } from "../../ts/test/assert.ts";
+import { awaitMarker, ProofFailure, ProofProcesses, runProofOrFail } from "../_support/harness.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const LIB_DIR = new URL("../../../zig-out/lib/", import.meta.url).pathname;
@@ -111,8 +110,6 @@ const MARKER_PREFIX = "VERB-SPINE ";
 
 const sep = Deno.args.indexOf("--");
 const clientArgv = sep === -1 ? [...Deno.args] : Deno.args.slice(sep + 1);
-if (clientArgv.length === 0) fail("harness needs a client argv after --");
-
 const seen: string[] = [];
 function spawnPeer(processes: ProofProcesses): Deno.ChildProcess {
 	return processes.spawn("deno", {
@@ -140,59 +137,45 @@ async function deadLocator(processes: ProofProcesses): Promise<string> {
 	return uri;
 }
 
-/** Read the client's stdout to end of stream, echoing every line so a red run
- * carries the client's own diagnostics, and collect the marker words. */
-async function collectMarkers(child: Deno.ChildProcess): Promise<void> {
-	const reader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
-	let buffered = "";
-	while (true) {
-		const { value, done } = await reader.read();
-		if (done) break;
-		buffered += value;
-		let newline: number;
-		while ((newline = buffered.indexOf("\n")) !== -1) {
-			const line = buffered.slice(0, newline).trim();
-			buffered = buffered.slice(newline + 1);
-			if (line.length !== 0) console.log(`  [client] ${line}`);
-			if (line.startsWith(MARKER_PREFIX)) {
-				seen.push(line.slice(MARKER_PREFIX.length).trim().split(/\s+/)[0]);
-			}
-		}
+/** Collect the marker words from one client line. */
+function collectMarker(line: string): void {
+	if (line.startsWith(MARKER_PREFIX)) {
+		seen.push(line.slice(MARKER_PREFIX.length).trim().split(/\s+/)[0]);
 	}
 }
 
-const clientCode = await runProofOrFail({
+await runProofOrFail({
+	// Covers the whole proof but a `cargo` client's start. It sits under the 30
+	// seconds that stop the client's executable, so the harness reports first.
 	deadlineMs: 25_000,
 	timeoutMessage: () =>
 		`verb-spine proof timed out after 25s; markers seen: ${seen.length === 0 ? "(none)" : seen.join(", ")}`,
 }, async (processes) => {
+	if (clientArgv.length === 0) throw new ProofFailure("harness needs a client argv after --");
 	const peer = spawnPeer(processes);
 	const peerUri = await awaitMarker(peer, "VERB-SPINE-PEER-READY", "peer");
 	const dead = await deadLocator(processes);
 
-	const client = processes.spawn(clientArgv[0], {
+	const client = processes.start(clientArgv[0], {
 		args: [...clientArgv.slice(1), peerUri, dead],
 		cwd: ROOT,
 		env: installedArchiveEnv,
-		stdout: "piped",
 		stderr: "inherit",
-	});
-	await collectMarkers(client);
-	return (await processes.status(client)).code;
-});
-
-if (clientCode !== 0) fail(`client exited ${clientCode}`);
-for (const [index, marker] of EXPECTED.entries()) {
-	if (seen[index] !== marker) {
-		fail(
-			`client marker ${index + 1} is ${
-				seen[index] === undefined ? "missing" : JSON.stringify(seen[index])
-			}, expected ${JSON.stringify(marker)}`,
-		);
+	}, { who: "client", onLine: collectMarker });
+	await client.lines;
+	const clientCode = (await processes.status(client.child)).code;
+	if (clientCode !== 0) throw new ProofFailure(`client exited ${clientCode}`);
+	for (const [index, marker] of EXPECTED.entries()) {
+		if (seen[index] !== marker) {
+			throw new ProofFailure(
+				`client marker ${index + 1} is ${
+					seen[index] === undefined ? "missing" : JSON.stringify(seen[index])
+				}, expected ${JSON.stringify(marker)}`,
+			);
+		}
 	}
-}
-if (seen.length !== EXPECTED.length) {
-	fail(`client printed ${seen.length} markers, expected ${EXPECTED.length}`);
-}
-console.log("PASS: the client walked the whole verb spine");
+	if (seen.length !== EXPECTED.length) {
+		throw new ProofFailure(`client printed ${seen.length} markers, expected ${EXPECTED.length}`);
+	}
+});
 Deno.exit(0);
