@@ -186,10 +186,6 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 	)?;
 	let env = state.env;
 	for wanted in wanted {
-		debug_assert!(
-			state.fetching.len() < super::MAX_TURNS,
-			"a fetch past one per open steer"
-		);
 		let gone = env.steers.gone(&wanted.conversation, wanted.run);
 		state.fetching.push(Box::pin(async move {
 			let files = until_gone(gone, save(env, &wanted)).await;

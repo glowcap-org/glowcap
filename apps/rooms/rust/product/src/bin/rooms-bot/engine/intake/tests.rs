@@ -433,3 +433,5 @@ async fn a_fetch_in_flight_when_its_run_ends_places_nothing_in_the_next_runs_inb
 	assert_eq!(triggers(&at.ledger, wanted.waiting), [2], "the line left its own turn");
 	assert_eq!(at.lanes.first_unstarted(&at.room), Some(wanted.waiting));
 }
+
+mod fetches;

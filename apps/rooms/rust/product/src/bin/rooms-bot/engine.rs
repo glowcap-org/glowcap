@@ -188,10 +188,11 @@ struct Loop<'a, R: Rooms> {
 	unsent: Vec<(TurnId, ConversationId, Stage)>,
 	/// How many turns each conversation has started this hour.
 	gate: Gate,
-	/// The fetches of steering lines' files, each beside its line's waiting
-	/// turn. A fetch starts only for a conversation with an open steer and no
-	/// waiting turn, which that turn then fills, so there is at most one per
-	/// open steer and at most [`MAX_TURNS`].
+	/// The fetches of steering lines' files, each beside the waiting turn
+	/// [`Ledger::begin`] wrote for its line. A fetch starts only for a
+	/// conversation with an open steer and no waiting turn, which that turn
+	/// then fills. A fetch whose run has ended leaves at the next poll of
+	/// this set.
 	fetching: FuturesUnordered<intake::Fetching<'a>>,
 	/// Ends the turns that are thinking. Each halt sends on it and puts a new
 	/// channel in its place, so a turn started afterwards is not ended.
