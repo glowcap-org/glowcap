@@ -26,6 +26,13 @@
 //! skips the report write. The `--gate` argument (used by `zig build check`
 //! through the ReleaseFast `perf-check` tripwire) gates the warm N=1 figure
 //! against `gate_warm_dispatch_ceiling_ns` and exits red when it is crossed.
+//!
+//! The `--close` argument measures the other side of many sessions instead:
+//! the Node work of closing one session while N idle sessions hold their own
+//! rows. Each idle session homes a foreign route and receives a pending gift,
+//! so the close shows whether its cost grows with N. Under
+//! `zig build profile-dispatch-scaling -- --close` each N is a `close-<N>`
+//! phase.
 
 const std = @import("std");
 const nowNs = @import("support/clock.zig").nowNs;
@@ -36,6 +43,7 @@ const profile = @import("support/profile.zig");
 
 const engine = glowcap.ocapn.engine;
 const model = glowcap.ocapn.model;
+const crypto = glowcap.foundation.crypto;
 // The steady-state turn the alloc-budget test pins and `bench-codec`'s dispatch
 // drives, so the N=1 row is directly comparable.
 const driveOneTurn = @import("warm_turn").driveOneTurn;
@@ -191,6 +199,41 @@ fn measure(
     };
 }
 
+/// Close one session of a Node holding `others` idle sessions, each with the
+/// same rows the closing session holds: a foreign route homed on it and a
+/// gift it receives, whose gift id stays pending. Returns the close's ns.
+fn measureClose(io: std.Io, backing: std.mem.Allocator, others: usize) !u64 {
+    var node = engine.Node.init(backing, @as([crypto.seed_bytes]u8, @splat(0x5c)));
+    defer node.deinit();
+    const exporter = try node.registerPeer(.{});
+    try node.peer(exporter).?.session_state.registerImport(.from(1));
+    const gift = try node.enrollForeign(exporter, model.FarRef.object(1));
+
+    var closing: ?engine.PeerHandle = null;
+    for (0..others + 1) |_| {
+        const handle = try node.registerPeer(.{});
+        const peer = node.peer(handle).?;
+        try peer.session_state.registerImport(.from(4));
+        _ = try node.enrollForeign(handle, model.FarRef.object(4));
+        try peer.session_state.installInboundAnswer(.from(1));
+        if (!try node.interceptFulfilledRoute(handle, 1, gift.routed.id)) return error.GiftNotStaged;
+        _ = node.nextAction() orelse return error.GiftNotStaged; // the gift-id ask, left unanswered
+        closing = closing orelse handle;
+    }
+
+    var phase: [32]u8 = undefined;
+    const printed = try std.mem.print(phase[0 .. phase.len - 1], "close-{d}", .{others});
+    phase[printed.len] = 0;
+    const name = phase[0..printed.len :0];
+    profile.begin();
+    const start = nowNs(io);
+    node.peer(closing.?).?.closeSession();
+    node.removePeer(closing.?);
+    const elapsed = nowNs(io) - start;
+    profile.end(name);
+    return @intCast(@max(elapsed, 0));
+}
+
 /// Median cost of one `nowNs` read pair, the overhead each percentile sample
 /// carries. Measured, not assumed, so the report can say how much of p50 is
 /// the clock.
@@ -210,9 +253,19 @@ pub fn main(init: std.process.Init) !void {
     _ = args.next(); // program name
     var smoke = false;
     var gate = false;
+    var close = false;
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
         if (std.mem.eql(u8, arg, "--gate")) gate = true;
+        if (std.mem.eql(u8, arg, "--close")) close = true;
+    }
+
+    if (close) {
+        for ([_]usize{ 0, 64, 1023 }) |others| {
+            const ns = try measureClose(io, backing, others);
+            std.debug.print("close_scaling others={d} close_ns={d} mode={s}\n", .{ others, ns, @tagName(builtin.optimize) });
+        }
+        return;
     }
 
     if (gate) {

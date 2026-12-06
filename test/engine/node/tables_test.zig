@@ -29,8 +29,10 @@ test "Node action extraction preserves the inline Node footprint" {
     // seats promised to `promise_settled` actions, one per inbound answer a
     // Host capability promise subscribes to (ADR-0068). The optional callable
     // projection adds two pointers and its tag, 24 bytes on this target.
+    // One pointer names the session `removePeer` is removing, so its rows
+    // still find their chain heads after its slot leaves `peers`.
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
-    try std.testing.expectEqual(@as(usize, 1072), @sizeOf(Node));
+    try std.testing.expectEqual(@as(usize, 1080), @sizeOf(Node));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Node));
 }
 
