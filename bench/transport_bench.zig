@@ -78,6 +78,14 @@ const max_idle: usize = 1023;
 /// the measured session beside every idle one.
 const serve_cap: usize = @max(loop_conns, 1 + max_idle);
 
+/// How many partners `serve` accepts before it only steps. It is
+/// `loop_conns` at `--idle=0`, so a call row's server waits in the accept
+/// branch for its whole run and the throughput row moves to `stepAny` after
+/// its last client, as they did before `--idle`.
+fn acceptBound() usize {
+    return @max(loop_conns, 1 + idle);
+}
+
 /// The server thread's share of a profiled call row. Callgrind collects per
 /// thread, so under a profile `clientMeasure` asks the server to collect once
 /// its phase begins and to stop before it ends, and `serve` turns its own
@@ -132,7 +140,7 @@ fn serve(server: *driver.Server, done: *std.atomic.Value(bool)) anyerror!void {
         server_collect.follow();
         // The accept wait is a host-wide step: every attended session is
         // served inside it, so one wait a turn covers admission and traffic.
-        if (accepted < sessions.len) {
+        if (accepted < acceptBound()) {
             if (try server.waitAcceptable(10)) {
                 sessions[accepted] = try server.accept();
                 accepted += 1;
