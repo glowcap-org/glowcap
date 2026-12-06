@@ -47,11 +47,13 @@ pub const Wait = union(enum) {
         };
     }
 
-    pub fn remaining(self: Wait, now_ms: i64) i32 {
+    /// What is left of the wait at `now_ms`. Only a deadline reads it, so a
+    /// caller holding no reading for a poll or an unbounded wait passes null.
+    pub fn remaining(self: Wait, now_ms: ?i64) i32 {
         return switch (self) {
             .poll => 0,
             .forever => -1,
-            .deadline => |deadline| @intCast(@min(@max(0, deadline -| now_ms), std.math.maxInt(i32))),
+            .deadline => |deadline| @intCast(@min(@max(0, deadline -| now_ms.?), std.math.maxInt(i32))),
         };
     }
 };

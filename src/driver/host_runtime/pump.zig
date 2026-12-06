@@ -537,10 +537,16 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
     if (Internal.readyResident(self, start)) |index| return index;
     var limit = requested;
     var timed_resident: ?usize = null;
-    if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) _ = sampleWaitTime(self);
+    // The one reading the bounds and the park measure from, taken after the
+    // last flush. Between it and the park only the residents' `waitBoundMs`
+    // queries run, which neither block nor call embedder code. A poll takes it
+    // only to refresh a busy-polling turn, and every other wait takes it, so a
+    // deadline always has it.
+    var sampled_ms: ?i64 = null;
+    if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) sampled_ms = sampleWaitTime(self);
     if (limit != .poll) {
-        var sampled_ms = sampleWaitTime(self);
-        limit = limit.sooner(step.pendingDeadline(self, sampled_ms));
+        sampled_ms = sampleWaitTime(self);
+        limit = limit.sooner(step.pendingDeadline(self, sampled_ms.?));
         if (self.opts.busy_poll_ns != 0 and residents > 0) {
             if (Internal.spinForRecords(self, start, limit.remaining(sampled_ms))) |index| return index;
             _ = sampleWaitTime(self);
@@ -555,13 +561,12 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
             const remaining_ms = limit.remaining(sampled_ms);
             const bound = registered.resident.waitBoundMs(remaining_ms);
             if (bound < 0 or (remaining_ms >= 0 and bound >= remaining_ms)) continue;
-            limit = .{ .deadline = sampled_ms +| bound };
+            limit = .{ .deadline = sampled_ms.? +| bound };
             timed_resident = index;
         }
     }
     if (parking) park: {
-        const now_ms = if (limit == .deadline) net.clock.nowMs(self.io) else 0;
-        const timeout_ms = limit.remaining(now_ms);
+        const timeout_ms = limit.remaining(sampled_ms);
         if (limit == .deadline and timeout_ms == 0) break :park;
         const ended = self.residents.items[0].resident.park(timeout_ms);
         if (ended == .unavailable) break :park;

@@ -261,3 +261,42 @@ test "a probe pass with a retry armed takes a fresh reading" {
     try std.testing.expect(pass.readings > 0);
     try std.testing.expect(pass.turn_moved);
 }
+
+const timed_wait_ms = 5;
+
+/// One timed wait inside an open turn with nothing ready, returning how many
+/// clock readings it took and the bound the resident parked for. Each reading
+/// moves the stepped clock one millisecond. A parking resident takes the wait
+/// in its own queue, and any other waits on its readiness descriptor.
+fn timedWaitReadings(parking: bool) !struct { readings: i64, park_timeout_ms: ?i32 } {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    var clock = SteppedClock.init(threaded.io(), 0, std.time.ns_per_ms);
+
+    var resident = try AcceptOwnershipResident.init();
+    defer resident.deinit();
+    resident.parking = parking;
+
+    var runtime = try driver.HostRuntime.init(std.testing.allocator, clock.io(), .{}, .ephemeral, opts);
+    defer runtime.deinit();
+    _ = try runtime.addResident(.{
+        .symbol = AcceptOwnershipResident.transport,
+        .designator_scheme = .address,
+    }, resident.multiplexedResident());
+
+    runtime.readTurnClock();
+    const before = clock.peekMs();
+    try std.testing.expectEqual(@as(?usize, null), try driver.HostRuntime.testing.waitAnySource(&runtime, timed_wait_ms, true));
+    return .{ .readings = clock.peekMs() - before, .park_timeout_ms = resident.park_timeout_ms };
+}
+
+// Two readings: one turns the caller's duration into its deadline, and one
+// after the flush before the park bounds the pending deadlines, the residents,
+// and the park itself.
+test "a timed park reads the clock once after the flush before it" {
+    const wait = try timedWaitReadings(true);
+    try std.testing.expectEqual(@as(i64, 2), wait.readings);
+    // The deadline sits one reading after the duration's, so the park runs
+    // what is left of it at the second reading.
+    try std.testing.expectEqual(@as(?i32, timed_wait_ms - 1), wait.park_timeout_ms);
+}
