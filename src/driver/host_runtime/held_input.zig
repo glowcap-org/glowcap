@@ -243,7 +243,9 @@ pub fn listOpened(self: *HostRuntime, peer_handle: engine.PeerHandle) void {
 /// latches the session (`HostSession.refusePressured`), whose relief places
 /// the wire again. Fails with `OutOfMemory`, having latched nothing, when the
 /// Node cannot reserve the relief's seat. The only runtime caller of the latch.
-fn placeHeld(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
+/// Every read and write asks, so the body is inlined to spare those paths a
+/// call returning an error union.
+inline fn placeHeld(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
     if (!sweepHolds(self, wire)) return false;
     if (movable(wire)) return true;
     switch (wire.session.refusePressured()) {
