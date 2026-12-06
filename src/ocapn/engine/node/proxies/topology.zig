@@ -182,9 +182,9 @@ pub fn appendRecipient(self: *Node, key: HomeKey, proxy: *Proxy, recipient: Reci
 /// re-keys the recipient the swap moves. Costs at most four lookups.
 pub fn removeRecipient(self: *Node, key: HomeKey, proxy: *Proxy, index: u32) Recipient {
     const recipients: Recipients = .{ .proxies = &self.promise_proxies };
-    const removed = proxy.recipients.items[index];
-    RecipientChain.unlink(recipients, &membership.chainsOf(self, removed.peer).proxy_recipients, removed.chain);
-    _ = proxy.recipients.swapRemove(index);
+    const leaving = &proxy.recipients.items[index];
+    RecipientChain.unlink(recipients, &membership.chainsOf(self, leaving.peer).proxy_recipients, leaving.chain);
+    const removed = proxy.recipients.swapRemove(index);
     if (index < proxy.recipients.items.len) {
         const moved = proxy.recipients.items[index];
         RecipientChain.rekey(recipients, &membership.chainsOf(self, moved.peer).proxy_recipients, moved.chain, .{
