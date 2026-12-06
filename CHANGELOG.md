@@ -109,6 +109,8 @@ Releases before 0.1.7 are in the
 - `glowcap_host_session_open_pending_dial` on a Host that is closing or closed returns `GLOWCAP_ERR_CLOSED`. Before, it returned `GLOWCAP_ERR_INVALID_ARGUMENT`, the same as a stale route.
 - Installing or updating with a development build of the CLI verifies its files about 8 times faster.
 - A Host step looks only at the sessions that hold unread input, so its cost no longer grows with the number of idle sessions it serves.
+- A Host finds the promise a partner passes back from that promise's own record, so the cost no longer grows with the number of promises the Host holds.
+- An answer that resolves to a promise the Host had passed to that partner is that same promise to the application, where before it was a second one. If the promise is already broken, the answer breaks with its reason.
 
 ### Removed
 
@@ -116,6 +118,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- An answer from a partner that resolves to a promise this Host passed to it now settles to that promise, or breaks with that promise's own reason, where before it became a second promise with its own lifted-answer slot. A message that passes such a promise back no longer costs more as the Host holds more promises.
 - A Rooms bot keeps taking requests in other conversations while a file sent to its working turn downloads. Before, every other request waited up to 20 seconds for the download. A message sent after that file now waits for the next turn instead of joining the work under way.
 - A file still downloading when a Rooms bot's turn ended is no longer left in the next turn's files.
 - `glowcap mcp` exits when its idle or session cap fires, or on a stop signal, even while a client holds stdin open and sends nothing. It used to log that it was draining and then wait for the client to close stdin. The caps are read between messages, so a tool call in flight is never cut short, and idle time counts from the last message the server handled.

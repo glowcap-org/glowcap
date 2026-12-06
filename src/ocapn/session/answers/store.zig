@@ -232,18 +232,42 @@ pub const AnswerPayload = struct {
     /// live answer-name index. This captured import is the detached obligation
     /// that survives removal and legal reuse of that name.
     resolver_import: ?model.ImportPosition = null,
-    /// The Host capability promise lifted from this answer while it was
-    /// pending (ADR-0068), or 0. That row holds one payload retain, so the
-    /// stored resolution outlives the partner's GC of the position. The Peer
-    /// reads the mark once, when the settlement leaves, and hands the Node
-    /// one action for it.
+    /// The Host capability promise `host_link` names, or 0 while it is none.
     host_promise: u64 = 0,
-    /// Whether that action was published. The Host releases the seat it
-    /// reserved for the action only when the row leaves before it is.
+    host_link: HostLink = .none,
+    /// Whether a subscription's action was published. The Host releases the
+    /// seat it reserved for the action only when the row leaves before it is.
     host_promise_notified: bool = false,
     pipeline_target: ?*PipelineTarget = null,
 
     pub const PipelineTarget = @import("pipeline_target.zig").Target;
+
+    /// How this answer and a Host capability promise are one capability
+    /// (ADR-0068). The same answer lifts to that one promise either way.
+    pub const HostLink = enum(u8) {
+        none,
+        /// The promise was lifted from this answer while it was pending. Its
+        /// row holds one payload retain, so the stored resolution outlives the
+        /// partner's GC of the position, and counts against
+        /// `max_lifted_answers`. The Peer reads the mark once, when the
+        /// settlement leaves, and hands the Node one action for it.
+        subscribed,
+        /// This answer is the virtual answer of a projection the promise
+        /// still owes its settlement. The promise's row lists the projection
+        /// and settles this answer itself, so it holds no retain, spends no
+        /// lifted-answer seat, and is never notified.
+        owed,
+    };
+
+    /// The Host promise this answer is one capability with, or null.
+    pub fn hostPromise(self: *const AnswerPayload) ?u64 {
+        return if (self.host_link == .none) null else self.host_promise;
+    }
+
+    /// The Host promise subscribed to this answer's settlement, or null.
+    pub fn subscribedHostPromise(self: *const AnswerPayload) ?u64 {
+        return if (self.host_link == .subscribed) self.host_promise else null;
+    }
 
     pub fn retirePipelineTarget(self: *AnswerPayload) void {
         PipelineTarget.retireOwned(&self.pipeline_target);

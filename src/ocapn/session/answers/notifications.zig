@@ -221,11 +221,11 @@ pub fn retainPayload(_: *Session, answer_payload: *answers.AnswerPayload) !void 
 /// Subscribe the Host capability promise `promise` to an answer that is still
 /// pending (ADR-0068): retain its payload, creating the box for a bare row,
 /// and mark the payload so the Peer publishes one action when the answer
-/// settles. The session's `max_lifted_answers` bounds the subscriptions, and
-/// a payload already marked is refused as `UnexpectedMessage`, as is an answer
-/// that already holds its resolution, whose subscriber would never be
-/// notified: the caller follows the stored chain instead. The release is
-/// `unsubscribeHostPromise`.
+/// settles. The session's `max_lifted_answers` bounds the subscriptions. An
+/// answer already linked to a promise is the caller's to lift as that one,
+/// and one that already holds its resolution, whose subscriber would never be
+/// notified, is refused as `UnexpectedMessage`: the caller follows the stored
+/// chain instead. The release is `unsubscribeHostPromise`.
 pub fn subscribeHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64) !*answers.AnswerPayload {
     if (self.inbound_answers.host_promises >= self.limits.max_lifted_answers) return error.LiftedAnswerCapExceeded;
     const marked = try markHostPromise(self, target, promise);
@@ -244,23 +244,32 @@ pub fn moveHostPromise(
     to: answers.AnswerTarget,
     promise: u64,
 ) !*answers.AnswerPayload {
-    std.debug.assert(from_payload.host_promise == promise);
+    std.debug.assert(from_payload.subscribedHostPromise() == promise);
     const marked = try markHostPromise(self, to, promise);
-    from_payload.host_promise = 0;
-    from_payload.host_promise_notified = false;
+    clearHostLink(from_payload);
     releaseCarrier(self, from, from_payload);
     return marked;
 }
 
+/// The caller read the target's link first and found none: an answer already
+/// one capability with a promise lifts as that promise, never a second one.
 fn markHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64) !*answers.AnswerPayload {
+    std.debug.assert(promise != 0);
     var prepared = try answers.preparePendingPayloadTarget(self, target);
     errdefer prepared.abandon(self);
-    if (prepared.payload.host_promise != 0) return error.UnexpectedMessage;
+    std.debug.assert(prepared.payload.host_link == .none);
     try answers.retainAnswerPayload(prepared.payload);
     prepared.commit();
     prepared.payload.host_promise = promise;
+    prepared.payload.host_link = .subscribed;
     prepared.payload.host_promise_notified = false;
     return prepared.payload;
+}
+
+fn clearHostLink(answer_payload: *answers.AnswerPayload) void {
+    answer_payload.host_promise = 0;
+    answer_payload.host_link = .none;
+    answer_payload.host_promise_notified = false;
 }
 
 /// Leave a subscription made by `subscribeHostPromise`: clear the mark, return
@@ -268,9 +277,8 @@ fn markHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64) !
 /// the retain outlived. Whether the action was published is the caller's to
 /// read first, because the Node seat it rode is the caller's.
 pub fn unsubscribeHostPromise(self: *Session, target: answers.AnswerTarget, answer_payload: *answers.AnswerPayload) void {
-    std.debug.assert(answer_payload.host_promise != 0);
-    answer_payload.host_promise = 0;
-    answer_payload.host_promise_notified = false;
+    std.debug.assert(answer_payload.host_link == .subscribed);
+    clearHostLink(answer_payload);
     std.debug.assert(self.inbound_answers.host_promises > 0);
     self.inbound_answers.host_promises -= 1;
     releaseCarrier(self, target, answer_payload);
