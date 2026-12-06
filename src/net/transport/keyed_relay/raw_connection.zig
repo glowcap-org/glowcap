@@ -18,7 +18,7 @@ pub const Connection = struct {
     }
 
     pub fn writeAll(self: *Connection, bytes: []const u8) Io.Writer.Error!void {
-        try self.stream.writeFrame(.binary, bytes);
+        try self.stream.writeData(bytes);
         try self.stream.flush();
     }
 

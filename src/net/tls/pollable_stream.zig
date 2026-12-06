@@ -203,6 +203,14 @@ pub const Stream = struct {
         return self.writer.interface.end != 0 or self.transform.pendingCiphertext().len != 0;
     }
 
+    /// Discard the plaintext and the ciphertext staged for the socket.
+    pub fn dropPendingWrite(self: *Stream) void {
+        self.writer.interface.end = 0;
+        const pending = self.transform.pendingCiphertext().len;
+        // The engine refuses only a count past its pending ciphertext, and this is exactly that length.
+        self.transform.consumeCiphertext(.transmit, pending) catch unreachable;
+    }
+
     /// Advance the authenticated TLS close without parking the caller. The
     /// enclosing carrier reactor owns readiness and the close deadline. This
     /// method owns only engine and socket progress.

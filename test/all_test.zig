@@ -466,7 +466,9 @@ comptime {
         _ = @import("net/keyed_relay/rendezvous_test.zig");
         _ = @import("net/keyed_relay/alias_test.zig");
         _ = @import("net/keyed_relay/loop_test.zig");
+        _ = @import("net/keyed_relay/carrier_test.zig");
         _ = @import("net/keyed_relay/close_test.zig");
+        _ = @import("net/keyed_relay/close_door_test.zig");
         _ = @import("net/keyed_relay/write_test.zig");
         _ = @import("net/keyed_relay/registration_test.zig");
         _ = @import("net/keyed_relay_completion_test.zig");

@@ -43,6 +43,8 @@ const frame_stream = @import("frame_stream.zig");
 const poll = @import("poll.zig");
 const clock = @import("clock.zig");
 
+/// One step of a transport's close transaction. `complete` and `failed` are
+/// final: the caller then destroys the transport and asks for no further step.
 pub const CloseProgress = enum { complete, wait_read, wait_write, failed };
 pub const WaitInterest = enum {
     read,
@@ -248,7 +250,8 @@ pub const Connection = struct {
     /// streams have no protocol below CapTP and complete immediately. Framed
     /// carriers such as WebSocket advance without allocation, waiting only on
     /// their one pollable descriptor and one caller-owned deadline. A refused
-    /// wait is the failure's cause unless the transport latched its own.
+    /// wait is the failure's cause unless the transport latched its own. At
+    /// the deadline the transport's held failure comes first, then `CloseTimedOut`.
     pub fn closeGracefully(self: *Connection, timeout_ms: i32) ?foundation.FailureChain {
         std.debug.assert(timeout_ms >= 0);
         const deadline = clock.nowMs(self.io) +| timeout_ms;
@@ -258,7 +261,7 @@ pub const Connection = struct {
                 .failed => return self.takeFailure() orelse .init(error.TransportCloseFailed),
                 .wait_read, .wait_write => |progress| {
                     const now = clock.nowMs(self.io);
-                    if (now >= deadline) return .init(error.CloseTimedOut);
+                    if (now >= deadline) return self.closeTimedOut();
                     const remaining: i32 = @intCast(@min(
                         @as(i64, std.math.maxInt(i32)),
                         deadline - now,
@@ -268,10 +271,18 @@ pub const Connection = struct {
                         .wait_write => self.waitWritable(remaining),
                         else => unreachable,
                     } catch |err| return self.takeFailure() orelse .init(err);
-                    if (!ready) return .init(error.CloseTimedOut);
+                    if (!ready) return self.closeTimedOut();
                 },
             }
         }
+    }
+
+    /// The deadline's failure: what the transport holds, with `CloseTimedOut`
+    /// noted after it, or `CloseTimedOut` alone when it holds none.
+    fn closeTimedOut(self: *Connection) foundation.FailureChain {
+        var failure = self.takeFailure() orelse return .init(error.CloseTimedOut);
+        failure.note(error.CloseTimedOut);
+        return failure;
     }
 
     /// Whether a read would make progress within `timeout_ms` for an fd-backed
