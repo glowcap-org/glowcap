@@ -122,6 +122,7 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
     release_preset=false
     other_step=""
     service_step=""
+    ordered_stop=false
     inspect_only=false
     for arg in "${@:3}"; do
         if [[ -n ${value_for} ]]; then
@@ -149,6 +150,7 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
             glowcap-release) release_preset=true ;;
             glowcap | site-serve | ocapnviz-dev | rooms-chat | rooms-irc-server | rooms-irc-bridge | rooms-archive | rooms-bot | rooms-session | rooms-server | rooms-trace-tail | rooms-web | rooms-dev)
                 service_step=${service_step:-${arg}}
+                if [[ ${arg} == rooms-dev ]]; then ordered_stop=true; fi
                 other_step=${arg} ;;
             *) other_step=${arg} ;;
         esac
@@ -178,6 +180,9 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
     if [[ -z ${service_step} ]]; then
         set -- "${execution_root}/.devcontainer/bin/build-lease" "$@"
     else
+        if [[ ${ordered_stop} == true ]]; then
+            set -- --wait-ordered "$@"
+        fi
         set -- python3 "${execution_root}/.devcontainer/bin/service-group.py" "$@"
     fi
 fi

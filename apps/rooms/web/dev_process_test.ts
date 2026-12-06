@@ -2,6 +2,14 @@ import { assert, assertEquals } from "@std/assert";
 import { fileURLToPath } from "node:url";
 import { nonEphemeralPort } from "../../../bindings/ts/test/ports.ts";
 
+function interruptGroup(child: Deno.ChildProcess, signal: Deno.Signal): void {
+	try {
+		Deno.kill(-child.pid, signal);
+	} catch (error) {
+		if (!(error instanceof Deno.errors.NotFound)) throw error;
+	}
+}
+
 function terminate(child: Deno.ChildProcess): void {
 	try {
 		child.kill("SIGTERM");
@@ -68,7 +76,9 @@ const retired = ${JSON.stringify(retired)};
 const argumentLog = ${JSON.stringify(argumentLog)};
 await Deno.writeTextFile(argumentLog, Deno.args.join("\\n") + "\\n");
 await Deno.writeTextFile(retired + ".pid", String(Deno.pid));
+await Deno.writeTextFile(retired + ".owner", String(Deno.ppid));
 const stopping = new AbortController();
+Deno.addSignalListener("SIGINT", () => Deno.exit(3));
 Deno.addSignalListener("SIGTERM", async () => {
 	await Deno.writeTextFile(retired + ".starting", "retiring\\n");
 	await new Promise((resolve) => setTimeout(resolve, 250));
@@ -80,6 +90,7 @@ const server = Deno.serve({
 	port: 0,
 	signal: stopping.signal,
 	onListen: ({ port }) => {
+		Deno.writeTextFileSync(retired + ".port", String(port));
 		const reached = Deno.args.find((arg) => arg.startsWith("--http-public="))?.slice("--http-public=".length).replace(/\\/$/, "");
 		console.log(\`ROOMS-WEB-LISTENING \${port}\\nrooms: serving\\n\\n  web ui           \${reached}\\n\\nrooms: ready\`);
 	},
@@ -98,15 +109,23 @@ await server.finished;
 	return { root, executable, retired, argumentLog };
 }
 
-function developmentCommand(fixture: BackendFixture, port: number, env: Record<string, string> = {}): Deno.Command {
+function developmentCommand(
+	fixture: BackendFixture,
+	port: number,
+	env: Record<string, string> = {},
+	signalGroup = false,
+): Deno.Command {
 	const repository = new URL("../../../", import.meta.url);
 	// Each scene names every Rooms variable its front reads. One the caller's
 	// shell or container exports would otherwise decide what the scene proves.
 	const ambient = Object.fromEntries(
 		Object.entries(Deno.env.toObject()).filter(([name]) => !name.startsWith("GLOWCAP_ROOMS_")),
 	);
-	return new Deno.Command(Deno.execPath(), {
+	return new Deno.Command("python3", {
 		args: [
+			fileURLToPath(new URL(".devcontainer/bin/service-group.py", repository)),
+			"--ordered",
+			Deno.execPath(),
 			"run",
 			"-A",
 			`--config=${fileURLToPath(new URL("apps/rooms/deno.json", repository))}`,
@@ -116,6 +135,8 @@ function developmentCommand(fixture: BackendFixture, port: number, env: Record<s
 		],
 		cwd: fixture.root,
 		clearEnv: true,
+		// The test sends Ctrl-C to the whole foreground group that it owns.
+		detached: signalGroup,
 		// The scenes prove the front and its backend, so they run no dev bot.
 		env: { ...ambient, GLOWCAP_ROOMS_DEV_HOST: "127.0.0.1", GLOWCAP_ROOMS_DEV_BOT: "none", ...env },
 		stdin: "null",
@@ -130,7 +151,7 @@ Deno.test("rooms-dev serves source modules and finishes retirement across repeat
 	const child = developmentCommand(fixture, port, {
 		GLOWCAP_ROOMS_DEV_TRACE_CONNECT: "wss://trace.example/captp",
 		GLOWCAP_ROOMS_DEV_TRACE_PUBLISH: "wss://trace.example/publish",
-	}).spawn();
+	}, true).spawn();
 	const stdout = new Response(child.stdout).text();
 	const stderr = new Response(child.stderr).text();
 	try {
@@ -203,9 +224,9 @@ Deno.test("rooms-dev serves source modules and finishes retirement across repeat
 		});
 		assertEquals(await preview.json(), { host: `127.0.0.1:${port}`, origin });
 	} finally {
-		terminate(child);
+		interruptGroup(child, "SIGINT");
 		const retiring = await waitForFile(`${fixture.retired}.starting`);
-		terminate(child);
+		if (retiring) interruptGroup(child, "SIGTERM");
 		const result = await child.status;
 		const output = await stdout;
 		const errors = await stderr;
@@ -217,12 +238,12 @@ Deno.test("rooms-dev serves source modules and finishes retirement across repeat
 			// The assertion below owns the missing marker.
 		}
 		await Deno.remove(fixture.root, { recursive: true });
+		assert(retiring, `the front must start backend retirement after Ctrl-C:\n${output}\n${errors}`);
 		assertEquals(result.code, 0, `rooms-dev failed:\n${output}\n${errors}`);
 		assert(
 			!`${output}\n${errors}`.includes("Pre-transform error"),
 			`nested page assets failed Vite's warm-up:\n${output}\n${errors}`,
 		);
-		assert(retiring, "the repeated signal must arrive during backend retirement");
 		assert(
 			/(^|\n)rooms-dev: web server http:\/\/127\.0\.0\.1:\d+ \(internal\)\n/.test(output),
 			"rooms-dev did not label its internal listener",
@@ -312,4 +333,35 @@ retired.write_text("retired\\n")
 	}
 	const errors = await stderr;
 	assert(errors.includes("rooms-web closed its startup and status output"), errors);
+});
+
+Deno.test("rooms-dev releases a live backend listener after its supervisor is killed", async () => {
+	const fixture = await createBackendFixture();
+	const port = nonEphemeralPort();
+	const child = developmentCommand(fixture, port).spawn();
+	const stdout = new Response(child.stdout).text();
+	const stderr = new Response(child.stderr).text();
+	let released = false;
+	try {
+		const response = await waitFor(`http://127.0.0.1:${port}/locator`);
+		await response.body?.cancel();
+		const supervisor = Number(await Deno.readTextFile(`${fixture.retired}.owner`));
+		const backendPort = Number(await Deno.readTextFile(`${fixture.retired}.port`));
+		Deno.kill(supervisor, "SIGKILL");
+		const result = await child.status;
+		const errors = await stderr;
+		assertEquals(result.code, 1, errors);
+		assert(errors.includes("ending processes left by the ordered service"), errors);
+		const listener = Deno.listen({ hostname: "127.0.0.1", port: backendPort });
+		listener.close();
+		released = true;
+	} finally {
+		if (!released) {
+			await retireFixture(fixture);
+			await child.status;
+		}
+		await stdout;
+		await stderr;
+		await Deno.remove(fixture.root, { recursive: true });
+	}
 });

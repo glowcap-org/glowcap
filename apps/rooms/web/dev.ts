@@ -102,9 +102,10 @@ export function backendFromOutput(output: string): string | null {
 }
 
 const VITE_SHUTDOWN_GRACE_MS = 5_000;
-// rooms-web gives an owned peer up to 30 seconds to retire before it escalates.
-// The outer owner must not kill it first and strand the peer it is reaping.
-const BACKEND_SHUTDOWN_GRACE_MS = 35_000;
+// Leave 35 seconds for the shared session, 30 for the directory, 5 for
+// HTTP and the relay, and 30 for optional Tor, plus handoff time. The
+// ordered process-group wrapper gives all stages time to finish.
+const BACKEND_SHUTDOWN_GRACE_MS = 105_000;
 
 async function mirrorAndFindBackend(
 	stream: ReadableStream<Uint8Array>,
@@ -146,7 +147,7 @@ async function mirrorAndFindBackend(
 	}
 }
 
-async function run(launch: DevelopmentLaunch): Promise<void> {
+async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Promise<void>): Promise<void> {
 	const bot = devBotLaunch((name) => Deno.env.get(name));
 	const backendChild = new Deno.Command(launch.web, {
 		args: launch.compiled
@@ -166,15 +167,15 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 	let viteStatus: Promise<Deno.CommandStatus> | null = null;
 	const devBots: DevBot[] = [];
 	let devBotsStarting: Promise<void> = Promise.resolve();
-	// Aborted once shutdown starts, by a signal or a failure, so a bot still
-	// starting gives up at once and a bot that stops says nothing.
-	const quit = new AbortController();
-	const signals = Promise.withResolvers<void>();
-	const stop = () => {
-		quit.abort();
-		signals.resolve();
+	const cleanup: unknown[] = [];
+	const botStops: Promise<void>[] = [];
+	const retireBot = (bot: DevBot) => {
+		botStops.push(
+			bot.retire().catch((error) => {
+				cleanup.push(error);
+			}),
+		);
 	};
-	for (const signal of handledSignals) Deno.addSignalListener(signal, stop);
 	let failure: unknown = null;
 	try {
 		const target = await Promise.race<string | null>([
@@ -183,7 +184,7 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 			backendStatus.then((result) => {
 				throw new Error(`rooms-web exited before its HTTP backend was ready (${result.code})`);
 			}),
-			signals.promise.then(() => null),
+			stopped.then(() => null),
 		]);
 		if (target != null && bot != null) {
 			// The page serves whether or not the bots come up, so a bot that
@@ -192,8 +193,12 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 				if (!quit.signal.aborted) console.error(`rooms-dev: ${line}`);
 			};
 			devBotsStarting = startDevBots(bot, target, quit.signal, (started) => {
+				if (quit.signal.aborted) {
+					retireBot(started);
+					return;
+				}
 				devBots.push(started);
-				if (started.nick === DEV_BOT_NICK && !quit.signal.aborted) {
+				if (started.nick === DEV_BOT_NICK) {
 					console.log(`rooms-dev: ${devBotServing(bot.harness)}`);
 				}
 				started.ended.then((why) =>
@@ -218,7 +223,7 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 			}).spawn();
 			viteStatus = viteChild.status;
 			await Promise.race([
-				signals.promise,
+				stopped,
 				outputEnded,
 				backendStatus.then((result) => {
 					throw new Error(`rooms-web exited while Vite was serving (${result.code})`);
@@ -229,7 +234,7 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 			]);
 		} else if (target != null) {
 			await Promise.race([
-				signals.promise,
+				stopped,
 				outputEnded,
 				backendStatus.then((result) => {
 					throw new Error(`rooms-web exited while serving (${result.code})`);
@@ -239,14 +244,11 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 	} catch (error) {
 		failure = error;
 	}
-	// Keep handling repeated interrupts until both children have been reaped.
-	// Restoring the default signal action here would abandon backend cleanup.
-	const cleanup: unknown[] = [];
 	quit.abort();
+	// Retire serving bots while interrupted starts retire what they acquired.
+	for (const started of devBots) retireBot(started);
 	await devBotsStarting;
-	for (const settled of await Promise.allSettled(devBots.map((started) => started.retire()))) {
-		if (settled.status === "rejected") cleanup.push(settled.reason);
-	}
+	await Promise.all(botStops);
 	if (viteChild != null && viteStatus != null) {
 		try {
 			await retire(viteChild, viteStatus, "Vite", VITE_SHUTDOWN_GRACE_MS);
@@ -264,7 +266,6 @@ async function run(launch: DevelopmentLaunch): Promise<void> {
 	} catch (error) {
 		if (error !== failure) cleanup.push(error);
 	}
-	for (const signal of handledSignals) Deno.removeSignalListener(signal, stop);
 	if (failure != null && cleanup.length > 0) {
 		throw new AggregateError([failure, ...cleanup], "rooms-dev failed and cleanup was incomplete");
 	}
@@ -290,10 +291,21 @@ export function devBotCrowdServing(count: number): string {
 }
 
 if (import.meta.main) {
+	// Own terminal signals before the first child can start, and keep owning
+	// them until retirement finishes, including repeated interrupts.
+	const quit = new AbortController();
+	const stopped = Promise.withResolvers<void>();
+	const stop = () => {
+		quit.abort();
+		stopped.resolve();
+	};
+	for (const signal of handledSignals) Deno.addSignalListener(signal, stop);
 	try {
-		await run(parseDevelopmentLaunch(Deno.args));
+		await run(parseDevelopmentLaunch(Deno.args), quit, stopped.promise);
 	} catch (error) {
 		console.error(`rooms-dev: ${errorMessage(error)}`);
-		Deno.exit(1);
+		Deno.exitCode = 1;
+	} finally {
+		for (const signal of handledSignals) Deno.removeSignalListener(signal, stop);
 	}
 }

@@ -123,6 +123,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- Ctrl-C in `zig build rooms-dev` lets bots and their sessions finish shutting down before the Rooms directory closes. After a clean shutdown, the same state can be reopened immediately.
 - Withdrawing a failed turn's sends no longer stops the process when a promise the turn passed to a partner was also held by another session that has since closed.
 - A storage engine's refusal is reported under its own name and code from the C ABI. Before, a busy host could report an unrelated error, such as `DepositedGiftCapExceeded`, and stop the session.
 - A session whose queued sends filled its outbound budget no longer stops sending for good when a promise you passed to that partner settles, or when a handoff to that partner was withdrawn or changed while its answer waited. It keeps sending, and the settlement and the answer follow once the transport takes what was queued, including through a blocking `Connection` flush or pump.

@@ -172,3 +172,43 @@ async fn private_startup_keeps_links_out_of_web_and_restarted_child_output() {
 	.await
 	.expect("private startup and directory restart deadline");
 }
+
+/// At SIGTERM the owned directory still has an HTTP route, and the embedded
+/// session has already released its custody and removed its readiness files.
+#[tokio::test]
+async fn directory_retirement_runs_after_the_shared_session_and_before_http_closes() {
+	use super::startup::Fixture;
+	tokio::time::timeout(Duration::from_secs(15), async {
+		let fixture = Fixture::new();
+		let session = fixture.0.join("session");
+		let script = fixture.script(
+			"directory",
+			r#"import http.client, json, os, pathlib, signal
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+root = pathlib.Path(os.environ['GLOWCAP_ROOMS_TEST_FIXTURE'])
+print('ROOMS-SERVER-READY ' + json.dumps({'schema':'rooms-server/1','location':'ocapn://fixture.id'}), flush=True)
+signal.sigwait({signal.SIGTERM})
+for link in ['use.sturdyref', 'management.sturdyref']:
+    assert not (root / 'session' / link).exists(), 'shared session still owns its readiness'
+http = http.client.HTTPConnection('127.0.0.1', int((root / 'port').read_text()), timeout=2)
+http.request('GET', '/page')
+assert http.getresponse().status in (200, 204)
+"#,
+		);
+		let mut options = Web::options(0);
+		options.insert("server", script.display().to_string());
+		let mut command = Web::endpoint_command_with(options);
+		fixture.env(&mut command);
+		command
+			.arg("--no-browser-assets")
+			.arg("--session-transport=tcp")
+			.arg(format!("--session-state={}", session.display()));
+		let mut web = Web::spawn(command);
+		web.ready().await;
+		assert!(session.join("use.sturdyref").is_file() && session.join("management.sturdyref").is_file());
+		std::fs::write(fixture.0.join("port"), web.port.to_string()).unwrap();
+		web.stop().await;
+	})
+	.await
+	.expect("ordered web shutdown deadline");
+}
