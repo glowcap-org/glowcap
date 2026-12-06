@@ -519,7 +519,7 @@ test "core host owning local warmed custody allocates only its producer and vow 
         counted.allocs = 0;
         const call = try host.callLocalCapability(a, target, "echo", &.{value}, 4096);
         const Row = @TypeOf(host.vows.get(0).?.*);
-        const Producer = @TypeOf(host.vows.get(0).?.owner.owning.*);
+        const Producer = @TypeOf(host.vows.get(0).?.role.owning.*);
         if (@sizeOf(usize) == 8) {
             // The row's watching promise (ADR-0068) is an optional id, and
             // its held completion is a value with its arena state or a
@@ -527,7 +527,10 @@ test "core host owning local warmed custody allocates only its producer and vow 
             // that completion's retains shares the flag bytes. The producer
             // keeps the delivering session as an optional peer handle, two
             // words a forwarder sets and `HostTurn.deliveringSession` reads.
-            try std.testing.expectEqual(@as(usize, 240), @sizeOf(Row));
+            // The row carries a link on each of its sessions' two lists, and
+            // a resolver row owing a session its answer carries the resolver
+            // id, so a close finds its own rows without reading the table.
+            try std.testing.expectEqual(@as(usize, Row.size_budget_bytes), @sizeOf(Row));
             try std.testing.expectEqual(@as(usize, 328), @sizeOf(Producer));
         }
         try std.testing.expectEqual(@as(usize, 2), counted.allocs);

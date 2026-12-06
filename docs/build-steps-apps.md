@@ -142,6 +142,7 @@ zig build bench-rooms-projection      # Count conversation and line-custody visi
 zig build bench-codec                 # Run codec/dispatch throughput benchmark
 zig build bench-dispatch-scaling      # Measure inbound dispatch ns/turn across N peers (cold-cache regime) with p50/p99
 zig build bench-promise-projection    # Measure the feed of a deliver frame that passes a projected promise back, and its session's close, beside 1 and 4,096 other promise rows
+zig build bench-vow-close             # Measure a session's close holding 0, 1, and 64 vow rows beside 0 and 4,096 other rows, and one vow's mint and settle
 zig build bench-stream-drain          # Measure the connection drain over a pipelined stream cut into chunks: ns per frame, aligned against 4 KiB and 64 KiB cuts, with the spill's peak buffer
 zig build bench-outbound              # Measure the outbound engine path (send/step/takeOutbound) and the op:gc-answers release storm
 zig build bench-peer-scaling          # Measure per-session memory and live authenticated socket scale
@@ -175,6 +176,7 @@ zig build profile-loam               # Profile bench-loam under callgrind: self 
 zig build profile-outbound           # Profile bench-outbound under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-dispatch-scaling   # Profile bench-dispatch-scaling under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-promise-projection # Profile bench-promise-projection under callgrind: self cost per file and function for each marked phase (needs valgrind)
+zig build profile-vow-close          # Profile bench-vow-close under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-stream-drain       # Profile bench-stream-drain under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-transports         # Profile bench-transports under callgrind: self cost per file and function for each marked phase, taking bench-transports' filters after -- (needs cargo + valgrind)
 zig build profile-report-test        # Unit-test the callgrind part reader behind the profile-* reports; part of check

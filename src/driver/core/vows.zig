@@ -20,6 +20,7 @@ const host_pump = @import("host/pump.zig");
 const vocab = @import("vocab.zig");
 const capability_promise = @import("capability_promise.zig");
 const settlement = @import("vows/settlement.zig");
+const session_rows = @import("vows/session_rows.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -84,7 +85,7 @@ pub const VowReservation = struct {
         // absent here, and settlement claims it again and drops the release on a miss.
         _ = settlement.claimOwnedAnswer(row_value, self.session);
         self.session.served.port.onReserved(&host.vat, transferred.listener, vow, installed);
-        publishRow(host, row_value);
+        publishRow(host, row_value, self.session);
         host.beginSessionOperation(self.session);
         host.vow_ids.commit(row_value.id);
         return row_value.id;
@@ -133,13 +134,15 @@ pub fn pendingVowCount(self: *const Host) usize {
 }
 
 /// Host-core row publication seam. Producers reserve first, then publish only
-/// after the operation that can settle the row has committed.
-pub fn publishRow(self: *Host, row: *VowRow) void {
+/// after the operation that can settle the row has committed. `home` is the
+/// session that owns the row, or null for a row no session owns.
+pub fn publishRow(self: *Host, row: *VowRow, home: ?*HostSession) void {
     std.debug.assert(!row.settled);
     std.debug.assert(!self.vows.contains(row.id));
     std.debug.assert(self.pending_vow_count != std.math.maxInt(u32));
     self.vows.putAssumeCapacity(row.id, row);
     self.pending_vow_count += 1;
+    session_rows.publish(row, home);
 }
 
 /// Promise pipelining: eventual-send `msg` to a host vow before it
@@ -303,7 +306,7 @@ pub fn mintDeferredVow(
     const row = try reserveRow(self, session, .plain, .none, id);
     row.vow = .{ .local = id };
     row.pending_cancel = .{ .fallible_no_answer = pending_cancel };
-    publishRow(self, row);
+    publishRow(self, row, session);
     self.vow_ids.commit(id);
     self.beginSessionOperation(session);
     return id;
@@ -317,7 +320,7 @@ pub fn moveDeferredVow(self: *Host, vow_id: u64, target: *HostSession) void {
     if (source_peer == target.peer_handle) return;
     if (self.sessions.get(source_peer)) |source| self.finishSessionOperation(source);
     self.beginSessionOperation(target);
-    row.owner = .{ .session = target.peer_handle };
+    session_rows.moveProducer(row, target);
     if (row.watcher) |watcher| capability_promise.vowMoved(self, watcher, target.peer_handle);
 }
 
@@ -362,7 +365,7 @@ pub fn reserveRow(
     errdefer self.allocator.destroy(row);
     row.* = .{
         .host = self,
-        .owner = if (session) |s| .{ .session = s.peer_handle } else .resolver,
+        .role = if (session) |s| .{ .session = s.peer_handle } else .unassigned,
         .id = id,
         .vow = undefined,
         .kind = kind,

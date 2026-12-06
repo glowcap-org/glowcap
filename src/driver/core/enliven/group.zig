@@ -135,7 +135,7 @@ pub fn commit(host: *Host, session: *HostSession, answer: engine.OutboundAnswerT
     group.head = member;
     row.vow = .{ .far = answer };
     row.pending_cancel = .{ .shared_answer = .{ .owner = @intFromPtr(member), .func = releaseMember } };
-    vows.publishRow(host, row);
+    vows.publishRow(host, row, session);
     host.beginSessionOperation(session);
     return row.id;
 }
