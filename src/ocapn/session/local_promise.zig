@@ -125,7 +125,7 @@ pub fn abandon(self: *Session, export_position: model.ExportPosition) void {
     const registry = self.local_promises.?;
     const index = purpose.local_promise_answer.registry_index;
     std.debug.assert(registry.projections.items[index] == export_position);
-    _ = registry.projections.swapRemove(index);
+    std.debug.assert(registry.projections.swapRemove(index) == export_position);
     // The last projection moved into the hole, unless it was the one removed.
     if (index < registry.projections.items.len) {
         const moved = self.exports.purposePtr(registry.projections.items[index]) orelse unreachable;
