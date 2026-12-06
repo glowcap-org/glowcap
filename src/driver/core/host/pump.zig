@@ -358,7 +358,7 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             try pump_schedule.queueHostAction(self, .{ .need_gift_id = .{ .ticket = n.ticket } }),
         .release_capability => |raw| {
             const ref = self.capabilities.refForRaw(raw) orelse return .done;
-            self.releaseCapabilityTerminal(ref, null);
+            self.releaseCapabilityTerminalNested(ref, null);
         },
         .promise_settled => |id| return capability_promise.finishSettlement(self, @fromBackingInt(@intCast(id))),
     }

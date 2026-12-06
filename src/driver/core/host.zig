@@ -604,6 +604,7 @@ pub const Host = struct {
     pub const releaseCapability = host_capability_identity.releaseCapability;
     pub const releaseCapabilityNested = host_capability_identity.releaseCapabilityNested;
     pub const releaseCapabilityTerminal = host_capability_identity.releaseCapabilityTerminal;
+    pub const releaseCapabilityTerminalNested = host_capability_identity.releaseCapabilityTerminalNested;
 
     // Application Value/capability lowering and its retained staging transaction.
     pub const PreparedValues = host_capability_lower.PreparedValues;

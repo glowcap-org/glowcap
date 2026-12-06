@@ -290,7 +290,7 @@ pub fn releaseValueCapabilitiesTerminalAt(
     closing_peer: ?engine.PeerHandle,
 ) void {
     for (values) |*value| switch (value.*) {
-        .capability => |ref| identity.releaseCapabilityTerminal(self, ref, closing_peer),
+        .capability => |ref| identity.releaseCapabilityTerminalNested(self, ref, closing_peer),
         .list, .set => |items| releaseValueCapabilitiesTerminalAt(self, items, closing_peer),
         .tagged => |tagged| releaseValueCapabilitiesTerminalAt(self, tagged.value, closing_peer),
         .@"struct" => |entries| for (entries) |entry|

@@ -191,7 +191,7 @@ pub fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOpe
     switch (pending.action) {
         .send, .tell => |*message| while (message.release_head < message.retained_capabilities.len) {
             const retained = message.retained_capabilities[message.release_head];
-            self.releaseCapabilityTerminal(retained, closing_peer);
+            self.releaseCapabilityTerminalNested(retained, closing_peer);
             message.release_head += 1;
         },
         .listen => {},

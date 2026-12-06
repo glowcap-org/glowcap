@@ -224,7 +224,7 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
         const failure = Row.Failure.init(engine.Broken.unnamed(message));
         const row = self.capability_promises.getPtr(id) orelse return .done;
         row.state = .{ .breaking = failure };
-        self.releaseCapabilityTerminal(resolved, null);
+        self.releaseCapabilityTerminalNested(resolved, null);
         return breakPromise(self, id, failure.broken());
     }
     // Operations first: a listen settled in place runs an in-process
@@ -307,7 +307,7 @@ pub fn settledData(self: *Host, id: capability.PromiseId) ?*const value_mod.Valu
 pub fn completeFulfilled(self: *Host, id: capability.PromiseId, lifted: Host.CapabilityLift) host_pump.ActionOutcome {
     const completed = self.capability_promises.getPtr(id) orelse return .done;
     if (completed.abandoned) {
-        self.releaseCapabilityTerminal(lifted.ref, null);
+        self.releaseCapabilityTerminalNested(lifted.ref, null);
         completed.projections.deinit(self.allocator);
         completed.operations.deinit(self.allocator);
         std.debug.assert(self.capability_promises.remove(id));
@@ -448,7 +448,7 @@ fn breakPromiseImpl(
     const abandoned = row.abandoned;
     if (abandoned) std.debug.assert(self.capability_promises.remove(id));
 
-    if (settling_ref) |ref| self.releaseCapabilityTerminal(ref, null);
+    if (settling_ref) |ref| self.releaseCapabilityTerminalNested(ref, null);
     if (settling_data) |*data| promise_answer.releaseData(self, data, null);
 
     for (operations.items[operation_head..]) |pending| {
@@ -513,7 +513,7 @@ pub fn abandon(self: *Host, id: capability.PromiseId) void {
     std.debug.assert(self.capability_promises.remove(id));
     // Terminal GC failure may condemn the home and invoke listeners that
     // grow this map. Finish retiring its row before releasing the result.
-    if (resolved) |ref| self.releaseCapabilityTerminal(ref, null);
+    if (resolved) |ref| self.releaseCapabilityTerminalNested(ref, null);
     if (data) |*settled| promise_answer.releaseData(self, settled, null);
 }
 

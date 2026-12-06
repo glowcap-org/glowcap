@@ -113,6 +113,9 @@ test "a promise whose retirement releases a remote argument holds its row while 
 
     try t.a.releaseCapability(s.p, 1);
     try std.testing.expect(t.a.capabilities.resolve(s.p) == null);
+    // The verb's tail ran the queued turn once the retirement let go.
+    try std.testing.expect(Minter.minted != null);
+    try std.testing.expectEqual(@as(usize, 0), t.a.vat.local_ingress.pending_turns);
     try s.finish(&t);
     try t.expectClean();
 }

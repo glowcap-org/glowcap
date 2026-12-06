@@ -195,8 +195,8 @@ const Input = struct {
     fn retire(ctx: *anyopaque, _: ?[]const u8) void {
         const self: *Input = @ptrCast(@alignCast(ctx));
         const host = self.producer.host;
-        for (self.retained) |item| host.releaseCapabilityTerminal(item, null);
-        host.releaseCapabilityTerminal(self.target, null);
+        for (self.retained) |item| host.releaseCapabilityTerminalNested(item, null);
+        host.releaseCapabilityTerminalNested(self.target, null);
         self.producer.release();
     }
 };

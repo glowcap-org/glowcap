@@ -17,6 +17,7 @@ const capability = @import("../../capability.zig");
 const capability_promise = @import("../../capability_promise.zig");
 const vocab = @import("../../vocab.zig");
 const host_pump = @import("../pump.zig");
+const host_sessions = @import("../../sessions.zig");
 
 /// The far reference `arg` names, or null when `arg` is not a plain far
 /// capability: a break, a promise, a near, or a non-reference value. The one
@@ -462,38 +463,62 @@ pub fn retainCapability(self: *Host, ref: capability.Ref) !capability.Ref {
 /// its retains without sending new GC traffic. If the remote home already
 /// closed, its release-only row consumes the outstanding unit as a no-op:
 /// session teardown already reclaimed the wire authority, while the application
-/// handle still deserves a deterministic terminal recipient.
+/// handle still deserves a deterministic terminal recipient. This is the verb
+/// for a caller at its own top level: its tail pumps what the release marked.
 pub fn releaseCapability(self: *Host, ref: capability.Ref, delta: u64) !void {
-    const peer_handle = try releaseRetains(self, ref, delta) orelse return;
-    host_pump.dirtyThenPump(self, peer_handle) catch {
-        // The GC message, import decrement, and Host retain release already
-        // committed. Report consumed success and surface the cleanup
-        // failure as a typed close instead of inviting retry.
-        if (self.sessions.get(peer_handle)) |session|
-            host_pump.condemnAndClose(self, session, .resource_exhausted, "capability release cleanup failed");
-    };
+    switch (try releaseRetains(self, ref, delta)) {
+        .none => {},
+        .flush => |peer_handle| host_pump.dirtyThenPump(self, peer_handle) catch {
+            // The GC message, import decrement, and Host retain release already
+            // committed. Report consumed success and surface the cleanup
+            // failure as a typed close instead of inviting retry.
+            if (self.sessions.get(peer_handle)) |session|
+                host_pump.condemnAndClose(self, session, .resource_exhausted, "capability release cleanup failed");
+        },
+        .cleanup => host_pump.finishVerb(self) catch |err| switch (err) {
+            // tolerant: the drain left the dirty row and its wake parked, so
+            // the next drain sends the cleanup's messages.
+            error.OutOfMemory, error.OutboundBackpressure => {},
+            // The retired row's cleanup already committed, so this is no
+            // retry. No one session owns the failure, as after an action drain.
+            else => host_sessions.condemnRemainingSessions(self, "capability release cleanup failed"),
+        },
+    }
 }
 
-/// `releaseCapability` for a caller inside a Host verb, pump, or deferred
-/// release run. It marks the session that owes a flush dirty and never pumps,
-/// so the caller may hold a row pointer across it. The caller's verb tail
-/// drives the flush.
+/// `releaseCapability` for cleanup inside the Host, which may hold a row or
+/// operation pointer across it: under a verb's tail, in the pump, or in a
+/// deferred release run. It marks the sessions it owes dirty and never pumps,
+/// so that verb's tail, the pump pass, or the next action drain sends them.
 pub fn releaseCapabilityNested(self: *Host, ref: capability.Ref, delta: u64) !void {
-    if (try releaseRetains(self, ref, delta)) |peer_handle| host_pump.markDirty(self, peer_handle);
+    switch (try releaseRetains(self, ref, delta)) {
+        .none, .cleanup => {},
+        .flush => |peer_handle| host_pump.markDirty(self, peer_handle),
+    }
 }
+
+/// What a release body leaves for its caller's tail to send.
+const Owed = union(enum) {
+    none,
+    /// The release encoded a GC message on this session.
+    flush: engine.PeerHandle,
+    /// A retired promise row ran its cleanup, which marked the sessions it
+    /// owes dirty.
+    cleanup,
+};
 
 /// The body of both releases: every step through the registry release and the
-/// retired target's handling. Returns the session that now owes a flush.
-fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !?engine.PeerHandle {
+/// retired target's handling.
+fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
     try self.claimOwner();
     const retains = self.capabilities.retainCount(ref) orelse return error.UnknownCapability;
     if (delta > retains) return error.ReleaseExceedsRetains;
-    if (delta == 0) return null;
+    if (delta == 0) return .none;
 
     const target = self.capabilities.resolve(ref) orelse {
         const retired = try self.capabilities.release(ref, delta);
         std.debug.assert(retired == null);
-        return null;
+        return .none;
     };
 
     var flush_peer: ?engine.PeerHandle = null;
@@ -540,48 +565,67 @@ fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !?engine.PeerHan
         },
         // A retired local slot releases the actor root it held (ADR-0014).
         .local => self.vat.releaseActor(target.local),
-        .deferred => |id| capability_promise.abandon(self, id),
+        .deferred => |id| {
+            capability_promise.abandon(self, id);
+            return .cleanup;
+        },
     };
-    return flush_peer;
+    return if (flush_peer) |peer_handle| .{ .flush = peer_handle } else .none;
 }
 
 /// Consume a cleanup retain after its initiating operation can no longer return
 /// an error. A live remote home is condemned if ordinary GC publication fails.
 /// A dead home is skipped. Registry/Vat ownership is then retired exactly once
-/// so terminal cleanup never parks forever. It never pumps: the verb, pump,
-/// or deferred release run it is reached from drives the flush it marks.
+/// so terminal cleanup never parks forever. This is the verb for a caller at
+/// its own top level, such as Loam hosting or an application handle's owner.
 pub fn releaseCapabilityTerminal(
     self: *Host,
     ref: capability.Ref,
     closing_peer: ?engine.PeerHandle,
 ) void {
-    // With the owner asserted here, `releaseCapabilityNested` cannot refuse
-    // `WrongThread`, so the catch below judges pressure alone.
+    // With the owner asserted here, `releaseCapability` cannot refuse
+    // `WrongThread`, so the catch judges pressure alone.
     self.assertOwner();
-    releaseCapabilityNested(self, ref, 1) catch {
-        const target = self.capabilities.resolve(ref) orelse return;
-        if (target == .remote) {
-            const is_closing = if (closing_peer) |peer_handle|
-                peer_handle == target.remote.peer_handle
-            else
-                false;
-            if (!is_closing) if (self.sessions.get(target.remote.peer_handle)) |home|
-                host_pump.condemnAndClose(
-                    self,
-                    home,
-                    .resource_exhausted,
-                    "failed terminal capability cleanup",
-                );
-        }
-        const retired = self.capabilities.release(ref, 1) catch unreachable;
-        if (retired != null) switch (target) {
-            .local => self.vat.releaseActor(target.local),
-            .remote => if (self.sessions.get(target.remote.peer_handle)) |home|
-                home.served.port.peer.session_state.forgetHostCapability(
-                    target.remote.far.import_position,
-                    ref.raw(),
-                ),
-            .deferred => |id| capability_promise.abandon(self, id),
-        };
+    releaseCapability(self, ref, 1) catch retireFailedRelease(self, ref, closing_peer);
+}
+
+/// `releaseCapabilityTerminal` for cleanup inside the Host, which may hold a
+/// row or operation pointer across it: under a verb's tail, in the pump, or in
+/// a deferred release run. It never pumps, so that verb's tail, the pump pass,
+/// or the next action drain sends what it marks dirty.
+pub fn releaseCapabilityTerminalNested(
+    self: *Host,
+    ref: capability.Ref,
+    closing_peer: ?engine.PeerHandle,
+) void {
+    self.assertOwner();
+    releaseCapabilityNested(self, ref, 1) catch retireFailedRelease(self, ref, closing_peer);
+}
+
+/// The registry half of a terminal release whose GC publication failed.
+fn retireFailedRelease(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerHandle) void {
+    const target = self.capabilities.resolve(ref) orelse return;
+    if (target == .remote) {
+        const is_closing = if (closing_peer) |peer_handle|
+            peer_handle == target.remote.peer_handle
+        else
+            false;
+        if (!is_closing) if (self.sessions.get(target.remote.peer_handle)) |home|
+            host_pump.condemnAndClose(
+                self,
+                home,
+                .resource_exhausted,
+                "failed terminal capability cleanup",
+            );
+    }
+    const retired = self.capabilities.release(ref, 1) catch unreachable;
+    if (retired != null) switch (target) {
+        .local => self.vat.releaseActor(target.local),
+        .remote => if (self.sessions.get(target.remote.peer_handle)) |home|
+            home.served.port.peer.session_state.forgetHostCapability(
+                target.remote.far.import_position,
+                ref.raw(),
+            ),
+        .deferred => |id| capability_promise.abandon(self, id),
     };
 }

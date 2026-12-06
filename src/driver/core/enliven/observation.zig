@@ -100,7 +100,7 @@ pub const Enliven = struct {
             },
             .dialing => |parked| @import("../enliven.zig").cancelParkedObservation(self.host, self, parked),
             .fetching => |fetching| release.cancelObserved(self.host, fetching.id, fetching.observer),
-            .ready => |ready| self.host.releaseCapabilityTerminal(ready.capability, null),
+            .ready => |ready| self.host.releaseCapabilityTerminalNested(ready.capability, null),
             .failed, .taken => {},
             .starting => unreachable,
         }
