@@ -1,6 +1,14 @@
 //! Sender-side next subscription uniqueness, tied to the promise incarnation.
-//! No side table outlives an answer or import. Prepared engine maintenance
-//! records claims at the same commit boundary as ordinary sent listens.
+//! An answer's or imported promise's settling bit says a settling listen of
+//! this side is live on the wire for it. A listen stops being live when its
+//! one notification arrives, or when the partner releases a listener export
+//! no consumer still holds. `concludeSettling` clears the bit at the endings
+//! the session sees, those of its own resolver listeners and of an answer's
+//! settlement, so a later listen sends a new one. The shortening bit says the
+//! incarnation's one shortening listen was sent, which the draft asks for
+//! before any settling-only listen, and nothing clears it. No side table
+//! outlives an answer or import. Prepared engine maintenance records claims at
+//! the same commit boundary as ordinary sent listens.
 const std = @import("std");
 const model = @import("model");
 const session = @import("mod.zig");
@@ -38,4 +46,10 @@ pub fn retract(owner: *Session, listen: model.Listen) void {
     const requested = @backingInt(listen.mode);
     std.debug.assert(sent.* & requested == requested);
     sent.* &= ~requested;
+}
+
+/// A settling listen of this side ended on the wire. `sent` is the modes of
+/// the answer or imported promise it was sent to.
+pub fn concludeSettling(sent: *u2) void {
+    sent.* &= ~@backingInt(model.ListenMode.settling_only);
 }

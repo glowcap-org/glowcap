@@ -1,7 +1,8 @@
 //! Sequences around a settling listener's hold: a hold given back with a
 //! release owed waits for the drain while a new listen takes the row again,
-//! every ending of a waiting listen gives its hold back once, and holds given
-//! back between two drains leave together.
+//! every ending of a waiting listen gives its hold back once, holds given
+//! back between two drains leave together, and a listen that ended lets the
+//! next listen send its own.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -139,4 +140,99 @@ test "holds given back between two drains all leave in one pass" {
     try std.testing.expectEqualSlices(u64, &.{ 1, 1, 1 }, &released);
     for (positions) |position| try std.testing.expect(!peer.session_state.holdsImport(.from(position)));
     try session.audit.check(&peer.session_state);
+}
+
+/// How a listen on promise 5 ends while the application keeps the promise.
+const Ended = enum { callback, node_callback, mention_released, late_callback };
+
+/// Release the partner's mention of `listener`.
+fn releaseMention(peer: *engine.Peer, listener: model.ExportPosition) !void {
+    var release = try codec.syrup.encodeMessageForProfile(std.testing.allocator, .next, .{ .gc_export = .{
+        .positions = &.{listener.int()},
+        .deltas = &.{1},
+    } });
+    defer release.deinit();
+    try peer.recvBorrowed(release.view());
+}
+
+fn listenAgainAfter(ended: Ended) !void {
+    var peer = peer_fixture.openPeer(std.testing.allocator);
+    defer peer.deinit();
+    const state = &peer.session_state;
+    if (ended == .node_callback) {
+        _ = try fixture.importPromise(&peer, 5);
+        try fixture.callBack(&peer, try fixture.nodeListen(&peer), .{ .integer = 17 });
+    } else {
+        const armed = try fixture.arm(&peer);
+        // Given up, the listener stays armed with no consumer until the
+        // partner releases it or spends its callback.
+        if (ended != .callback) try state.releaseOutboundAnswer(armed.answer);
+        switch (ended) {
+            .callback, .late_callback => try fixture.callBack(&peer, armed.listener, .{ .integer = 17 }),
+            .mention_released => try releaseMention(&peer, armed.listener),
+            .node_callback => unreachable,
+        }
+    }
+    while (peer.pollEvent()) |event_in| {
+        var event = event_in;
+        event.deinit();
+    }
+    const five = state.shorteningIncarnationForImport(.from(5)).?;
+    try std.testing.expect(state.holdsImport(.from(5)));
+    try std.testing.expect(state.promiseSettlingListenerExport(five) == null);
+    try session.audit.check(state);
+
+    // The ended listen is no longer live, so a new listen sends its own.
+    const again = (try engine.listen.listenOnFar(&peer, .{ .far = model.FarRef.promise(5) })).position;
+    try std.testing.expectEqual(fixture.Sent{ .settling_listens = 1 }, try fixture.drainCounting(&peer));
+    const listener = state.resolverExportForAnswer(again).?;
+    try std.testing.expectEqual(listener, state.promiseSettlingListenerExport(five).?);
+    try session.audit.check(state);
+
+    try fixture.callBack(&peer, listener, .{ .integer = 18 });
+    var event = peer.pollEvent().?;
+    defer event.deinit();
+    try std.testing.expectEqual(again, event.view().resolve.answer);
+    try session.audit.check(state);
+}
+
+test "a listen ended by any callback or the partner's release of its listener lets the next listen send its own" {
+    for (std.enums.values(Ended)) |ended| try listenAgainAfter(ended);
+}
+
+test "a listen after a shortening ended the source's listener sends one listen to the target" {
+    for ([_]bool{ false, true }) |consumed| {
+        var peer = peer_fixture.openPeer(std.testing.allocator);
+        defer peer.deinit();
+        const state = &peer.session_state;
+        const shortening = try fixture.importPromise(&peer, 5);
+        const first = (try engine.listen.listenOnFar(&peer, .{ .far = model.FarRef.promise(5) })).position;
+        const listener = state.resolverExportForAnswer(first).?;
+        try fixture.drainOutbound(&peer);
+        // Given up first, the shortening discards the listener. Consumed, the
+        // listener moves to promise 6 and its callback ends it there.
+        if (!consumed) try state.releaseOutboundAnswer(first);
+
+        try fixture.shortenToSix(&peer, shortening);
+        try std.testing.expectEqual(fixture.Sent{ .settling_listens = @intFromBool(consumed) }, try fixture.drainCounting(&peer));
+        if (consumed) {
+            try fixture.callBack(&peer, listener, .{ .integer = 17 });
+            var event = peer.pollEvent().?;
+            defer event.deinit();
+            try std.testing.expectEqual(first, event.view().resolve.answer);
+        }
+        try std.testing.expect(state.holdsImport(.from(5)));
+        // The shortening ended the listen sent to 5, whose entry no longer
+        // records it.
+        const settling = @backingInt(model.ListenMode.settling_only);
+        try std.testing.expectEqual(@as(u2, 0), state.findImportedPromise(.from(5)).?.sent_listen_modes & settling);
+        try session.audit.check(state);
+
+        // The application still holds promise 5, and its listen goes to 6.
+        const again = (try engine.listen.listenOnFar(&peer, .{ .far = model.FarRef.promise(5) })).position;
+        try std.testing.expectEqual(fixture.Sent{ .settling_listens = 1 }, try fixture.drainCounting(&peer));
+        const six = state.shorteningIncarnationForImport(.from(6)).?;
+        try std.testing.expectEqual(state.resolverExportForAnswer(again).?, state.promiseSettlingListenerExport(six).?);
+        try session.audit.check(state);
+    }
 }

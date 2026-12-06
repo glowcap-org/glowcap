@@ -150,7 +150,9 @@ pub const ImportedPromise = struct {
     /// later mention cannot install a second listener for the same promise
     /// after the partner released the first resolver's mention.
     shortening_subscribed: bool = false,
-    /// Wire subscription modes already sent for this imported incarnation.
+    /// This incarnation's wire listens (`listen_claims`): the settling bit
+    /// while its settling listen is live, the shortening bit once its one
+    /// shortening listen was sent.
     sent_listen_modes: u2 = 0,
     /// Set exactly when the settling listener has a consumer, an answer or
     /// the Node: the hold that consumer keeps on this incarnation's import

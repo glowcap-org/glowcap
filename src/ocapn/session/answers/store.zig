@@ -316,8 +316,9 @@ pub const AnswerCell = struct {
     /// answer, so a stateless serve policy must not release it at settlement.
     /// Meaningless on inbound rows.
     application_release_claimed: bool = false,
-    /// Next permits one shortening and one settling wire subscription per
-    /// question incarnation, including the inline deliver subscription.
+    /// Next permits one shortening and one live settling wire subscription
+    /// per question incarnation, including the inline deliver subscription
+    /// (`listen_claims`).
     sent_listen_modes: u2 = 0,
     /// The application consumed or discarded the one-shot notification. Wire
     /// settlement can precede notification, so answer_status cannot own this
