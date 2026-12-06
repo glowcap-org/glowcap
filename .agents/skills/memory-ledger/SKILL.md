@@ -366,16 +366,21 @@ declaration under `src/`.
   slice) beside its peer handle. Evicting a closing session costs one probe
   per row it holds and no scan. The row frees with its eviction or Node
   teardown.
-- **Per-session row chains**: `row_chain.RowChain`, whose heads
-  `membership.chainsOf` finds. Four Node tables chain each session's rows
-  through the maps' own keys, so a close visits only its own rows. On a
-  64-bit target each row's `Links` adds 32 bytes to a route row (56 whole,
-  foreign and redeemed alike), 48 to a pending withdrawal (96), 32 to an
-  inline Passable batch (320), and 48 to a promise proxy (104). Each
-  membership slot holds the five heads in `Chains`, 96 of its 128 bytes,
-  held by `slot_struct_budget_bytes`. `Node.removing` adds one pointer.
-  Linking, unlinking, and draining allocate nothing, and the links free with
-  their row.
+- **Per-session row chains**: `row_chain.Chain`, whose heads
+  `membership.chainsOf` finds. Node tables chain each session's occurrences
+  (a row, or one gift, promise, or proxy recipient inside a row) through
+  keys, so a close visits only its own. A one-integer key holds a sentinel
+  its issuer never reaches instead of an optional, and a withdrawal's or
+  proxy's link holds only the key part its session's chain varies. On a
+  64-bit target the links add 16 bytes to a route row (40 whole), 16 to a
+  pending withdrawal (64), 16 to an inline Passable batch (304), 32 to each
+  of its gifts (168) and promises (160), 32 to a promise proxy (88), and 48
+  to each proxy recipient (104). A proxy's wire position is the partner's
+  choice, so its links stay optional. Each membership slot holds the seven
+  heads in `Chains`, 88 of its 120 bytes, held by `slot_struct_budget_bytes`,
+  and `row_chain.holdSize` holds each row at its size. `Node.removing` adds
+  one pointer. Linking, unlinking, re-keying, and draining allocate nothing,
+  and the links free with their row.
 - **Deposit-gift tree**: `handoff_gifter.prepareDepositGiftInBatch`, over
   `model.cloneMessage`. One owned deliver per handoff deposit, built from the
   borrowed gift id and reference, because lowering and shortening rewrite its

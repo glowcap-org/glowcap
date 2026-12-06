@@ -60,7 +60,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
-- Closing a session no longer reads the other sessions' routes, pending withdrawals, or gift tickets.
+- Closing a session no longer reads the other sessions' routes, pending withdrawals, gift tickets, promise proxies, or batches that project through it.
 - A Rooms bot starts its agent on a message sooner. Its line in the conversation posts while the bot lists the work for its operator, and an agent that waits from earlier work gets the message before the bot shows the work in the agent's thread.
 - The Rust binding's `ErrorKind` has a `WouldBlock` variant for `GLOWCAP_ERR_WOULD_BLOCK`. Match `ErrorKind::WouldBlock` where code matched `ErrorKind::Other(WOULD_BLOCK)`, because that code no longer reaches `Other`.
 - A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
