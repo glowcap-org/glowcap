@@ -396,7 +396,9 @@ fn Tests(comptime Backend: type) type {
             // accepts the refused send only after the server's reads free a share of
             // the socket's send queue, so the server keeps reading while the client
             // collects the record without waiting: a wait on the client's descriptor
-            // alone would stop the reads that free the queue.
+            // alone would stop the reads that free the queue. The server's wait
+            // turns the client, which sends the tail it staged, and returns
+            // after any client wake so this loop takes the owed record.
             const total = written + 3 * chunk.len;
             var read: usize = 0;
             var received: [1000]u8 = undefined;
@@ -418,7 +420,7 @@ fn Tests(comptime Backend: type) type {
                 }
                 const n = server_ops.try_read(&server, server_conn, &received);
                 if (n == er.would_block) {
-                    _ = try park(server.resident(), 1);
+                    _ = try server_events.awaitOrPartner(&client_events, server_conn, er.ev_readable);
                     continue;
                 }
                 try std.testing.expect(n > 0);
@@ -614,12 +616,16 @@ fn Tests(comptime Backend: type) type {
             const deadline = net.clock.nowMonotonicMs() + wait_budget_ms;
             while (true) {
                 if (net.clock.nowMonotonicMs() >= deadline) return error.RecordNeverArrived;
-                // Each partner read frees window; the draining client
-                // finishes its close when its row drains.
+                // Each partner read frees window. A readiness backend sends
+                // the client's staged bytes only on the client's own turn, so
+                // the wait turns it and returns. Only this call shuts a
+                // drained row: it runs after every client wake, so the turn
+                // that drains the row is followed by the shut that ends the
+                // stream.
                 _ = client_ops.conn_close(&client, pair.client_conn, .no_wait);
                 const n = server_ops.try_read(&server, pair.server_conn, received[got..]);
                 if (n == er.would_block) {
-                    try server_events.await(pair.server_conn, er.ev_readable);
+                    _ = try server_events.awaitOrPartner(&client_events, pair.server_conn, er.ev_readable);
                     continue;
                 }
                 if (n == 0) break;

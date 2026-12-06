@@ -1,7 +1,8 @@
 //! Progressive CapTP surface for the glowcap CLI (everyday tier).
 const std = @import("std");
 const glowcap = @import("glowcap");
-const Ctx = @import("../ctx.zig").Ctx;
+const ctx_mod = @import("../ctx.zig");
+const Ctx = ctx_mod.Ctx;
 const argv = @import("../argv.zig");
 const exit_codes = @import("../exit_codes.zig");
 const Parsed = @import("../cmd/types.zig").Parsed;
@@ -15,13 +16,14 @@ const model = glowcap.ocapn.model;
 
 /// Built-in demo actors (`greeter`, `echo`) live in `builtins.zig`. The public
 /// entry point stays on this flat `ocapn` surface.
-pub const publishBuiltin = @import("builtins.zig").publishBuiltin;
-pub const builtin_names = @import("builtins.zig").names;
+const builtins = @import("builtins.zig");
+pub const publishBuiltin = builtins.publishBuiltin;
+pub const builtin_names = builtins.names;
 
 pub fn mapDialErr(err: anyerror) u8 {
     return switch (err) {
-        error.IdentityMissing, error.IdentityCorrupt => exit_codes.identity,
-        error.Usage => exit_codes.usage,
+        error.IdentityRefused => exit_codes.identity,
+        error.Usage, error.InvalidRendezvousUrl, error.RelayTrustRefused => exit_codes.usage,
         error.HandshakeTimedOut, error.WaitTimedOut, error.CloseTimedOut => exit_codes.timeout,
         error.Busy => exit_codes.busy,
         error.CleanupPending => exit_codes.busy,
@@ -83,8 +85,11 @@ pub fn dialUriWithOpts(ctx: *Ctx, uri: []const u8, opts: driver.SessionOptions) 
     var created_relay = false;
     if (ctx.environ.get("GLOWCAP_RENDEZVOUS")) |url| {
         if (ctx.rendezvous_provider == null) {
+            try relay_runtime.checkUrls(ctx, url, "GLOWCAP_RENDEZVOUS", null);
+            var trust = try relay_runtime.readTrust(ctx);
+            defer trust.deinit(ctx.gpa);
             ctx.rendezvous_provider = @as(relay_runtime.Provider, undefined);
-            relay_runtime.init(ctx, &ctx.rendezvous_provider.?, url, null) catch |err| {
+            relay_runtime.init(ctx, &ctx.rendezvous_provider.?, url, null, trust) catch |err| {
                 ctx.rendezvous_provider = null;
                 return err;
             };
@@ -113,12 +118,10 @@ pub fn dialUriWithOpts(ctx: *Ctx, uri: []const u8, opts: driver.SessionOptions) 
         ctx.logErr("transport '{s}' is not available here. This CLI dials {s}.{s}", .{ locator.transport, list.buffered(), hint });
         return error.UnknownTransport;
     }
-    const transports: driver.Transports = .{
-        .symbols = symbols,
-        .relay = if (ctx.rendezvous_provider) |*provider| try provider.options(ctx.io) else null,
-    };
-    const identity = try ctx.identity();
-    return driver.connect(ctx.gpa, ctx.io, transports, locator, identity, session_opts.withRecipient(ctx, opts)) catch |err| {
+    const relay_options = if (ctx.rendezvous_provider) |*provider| try relay_runtime.relayOptions(ctx, provider) else null;
+    const transports: driver.Transports = .{ .symbols = symbols, .relay = relay_options };
+    const key = try ctx.identity();
+    return driver.connect(ctx.gpa, ctx.io, transports, locator, .{ .keyed = key.* }, session_opts.withRecipient(ctx, opts)) catch |err| {
         ctx.logErr("dial failed: {s}", .{@errorName(err)});
         return err;
     };
@@ -239,8 +242,20 @@ fn resolveSession(ctx: *Ctx, pos: []const []const u8, min_after_uri: usize) !str
     return .{ .{ .borrow = held }, 0 };
 }
 
+/// Refuse a `<name|#N>` positional, after any leading locator, that names no
+/// target. Checked before the dial, so a mistyped `#N` makes no identity.
+fn checkTarget(pos: []const []const u8) error{Usage}!void {
+    const i: usize = if (pos.len > 0 and std.mem.startsWith(u8, pos[0], "ocapn://")) 1 else 0;
+    if (i < pos.len) _ = try parseImportTarget(pos[i]);
+}
+
+fn refuseTarget(ctx: *Ctx, comptime verb: []const u8) u8 {
+    ctx.logErr(verb ++ " target must be a published name or #<cap>", .{});
+    return exit_codes.usage;
+}
+
 pub const ListenTarget = listen_target.ListenTarget;
-pub const listenTarget = listen_target.select;
+pub const listen_default_bind = listen_target.default_bind;
 
 pub fn cmdListen(ctx: *Ctx, parsed: *Parsed) !u8 {
     // An accept loop would starve the MCP stdio (or REPL prompt) loop, so the
@@ -330,6 +345,9 @@ fn reportProbe(ctx: *Ctx) !u8 {
 
 pub fn cmdCall(ctx: *Ctx, parsed: *Parsed) !u8 {
     const pos = parsed.positionals;
+    checkTarget(pos) catch |err| switch (err) {
+        error.Usage => return refuseTarget(ctx, "call"),
+    };
     const resolved = resolveSession(ctx, pos, 2) catch |err| switch (err) {
         error.Usage => {
             ctx.logErr("call needs <name|#N> <verb> [args…] (and a session or leading locator)", .{});
@@ -348,10 +366,7 @@ fn cmdCallResolved(ctx: *Ctx, pos: []const []const u8, session: *driver.Session,
     defer ctx.gpa.free(call_args);
 
     const target = resolveTarget(session, target_tok) catch |err| switch (err) {
-        error.Usage => {
-            ctx.logErr("call target must be a published name or #<cap>", .{});
-            return exit_codes.usage;
-        },
+        error.Usage => return refuseTarget(ctx, "call"),
         else => return failCapTp(ctx, session, err, "fetch"),
     };
     var arena = std.heap.ArenaAllocator.init(ctx.gpa);
@@ -365,6 +380,9 @@ fn cmdCallResolved(ctx: *Ctx, pos: []const []const u8, session: *driver.Session,
 
 pub fn cmdTell(ctx: *Ctx, parsed: *Parsed) !u8 {
     const pos = parsed.positionals;
+    checkTarget(pos) catch |err| switch (err) {
+        error.Usage => return refuseTarget(ctx, "tell"),
+    };
     const resolved = resolveSession(ctx, pos, 2) catch |err| switch (err) {
         error.Usage => {
             ctx.logErr("tell needs <name|#N> <verb> [args…]", .{});
@@ -380,10 +398,7 @@ fn cmdTellResolved(ctx: *Ctx, pos: []const []const u8, session: *driver.Session,
     const call_args = try parseArgsList(ctx.gpa, pos[name_i + 2 ..]);
     defer ctx.gpa.free(call_args);
     const target = resolveTarget(session, pos[name_i]) catch |err| switch (err) {
-        error.Usage => {
-            ctx.logErr("tell target must be a published name or #<cap>", .{});
-            return exit_codes.usage;
-        },
+        error.Usage => return refuseTarget(ctx, "tell"),
         else => return failCapTp(ctx, session, err, "fetch"),
     };
     session.tell(target, pos[name_i + 1], call_args) catch |err| {
@@ -439,13 +454,8 @@ pub fn cmdPublish(ctx: *Ctx, parsed: *Parsed) !u8 {
         return exit_codes.usage;
     };
     const name = if (parsed.positionals.len > 0) parsed.positionals[0] else "greeter";
-    publishBuiltin(session, name) catch |err| switch (err) {
-        error.UnknownBuiltin => {
-            ctx.logErr("unknown publish {s} (want greeter or echo)", .{name});
-            return exit_codes.usage;
-        },
-        else => return err,
-    };
+    if (builtins.refuseUnknown(ctx, "publish", name)) return exit_codes.usage;
+    try publishBuiltin(session, name);
     if (ctx.json == .json) {
         try ctx.writeResult("{\"ok\":true}\n");
     } else {
@@ -466,9 +476,9 @@ pub fn cmdClose(ctx: *Ctx, parsed: *Parsed) !u8 {
 
 pub fn cmdInfo(ctx: *Ctx, parsed: *Parsed) !u8 {
     _ = parsed;
-    const secret = ctx.ensureSecret() catch |err|
-        return @import("../operability/identity.zig").refuseSecret(ctx.io, err, ctx.identity_path);
-    const designator = secret.publicKey().toDesignator();
+    // Read-only: an absent identity is reported, never minted.
+    const public_key = ctx.peekPublicKey() catch |err| return ctx_mod.identityExit(err);
+    const designator = if (public_key) |key| key.toDesignator() else null;
     const active_session = ctx.activeSession();
     const abort = if (active_session) |s| s.partnerAbort() else null;
     const front = switch (ctx.front) {
@@ -480,7 +490,7 @@ pub fn cmdInfo(ctx: *Ctx, parsed: *Parsed) !u8 {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(ctx.gpa);
         try out.appendSlice(ctx.gpa, "{\"ok\":true,\"identity\":");
-        try argv.writeJsonString(&out, ctx.gpa, designator[0..]);
+        if (designator) |d| try argv.writeJsonString(&out, ctx.gpa, d[0..]) else try out.appendSlice(ctx.gpa, "null");
         try out.print(ctx.gpa, ",\"session\":{s}", .{if (active_session != null) "true" else "false"});
         if (ctx.sessionCleanupPending()) try out.appendSlice(ctx.gpa, ",\"session_cleanup_pending\":true");
         try out.appendSlice(ctx.gpa, ",\"front\":");
@@ -517,7 +527,10 @@ pub fn cmdInfo(ctx: *Ctx, parsed: *Parsed) !u8 {
         try out.appendSlice(ctx.gpa, "}\n");
         try ctx.writeResult(out.items);
     } else {
-        try printOut(ctx, "identity: {s}\n", .{designator[0..]});
+        if (designator) |d|
+            try printOut(ctx, "identity: {s}\n", .{d[0..]})
+        else
+            try printOut(ctx, "identity: none. Run `glowcap init` to make one\n", .{});
         const session_status: []const u8 = if (active_session != null)
             "open"
         else if (ctx.sessionCleanupPending())
