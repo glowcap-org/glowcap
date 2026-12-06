@@ -16,7 +16,6 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const close_mod = @import("../close.zig");
 const host_pump = @import("pump.zig");
-const sessions_mod = @import("../sessions.zig");
 const enliven_mod = @import("../enliven.zig");
 
 const Host = host_mod.Host;
@@ -292,10 +291,7 @@ fn progressSessionClosesAt(self: *Host, now_ms: i64) !void {
     // A failed close drive leaves its work in the core-owned queues. Retry from
     // that authoritative state; adapters must not infer or recreate the missing
     // transition after OutOfMemory or backpressure.
-    if (host_pump.hasInternalWork(self)) host_pump.finishVerb(self) catch |err| switch (err) {
-        error.OutOfMemory, error.OutboundBackpressure => {},
-        else => sessions_mod.condemnRemainingSessions(self, "session close cleanup failed"),
-    };
+    if (host_pump.hasInternalWork(self)) host_pump.finishCommittedVerb(self, "session close cleanup failed");
 }
 
 pub fn sessionCloseOutcome(

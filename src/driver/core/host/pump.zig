@@ -15,6 +15,7 @@ const host_admission = @import("admission.zig");
 const pump_schedule = @import("pump/schedule.zig");
 const pending_dial_identity = @import("../pending_dial_identity.zig");
 const capability_promise = @import("../capability_promise.zig");
+const host_sessions = @import("../sessions.zig");
 const enliven_parking = @import("../enliven/parking.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -44,6 +45,18 @@ pub fn finishVerb(self: *Host) !void {
         if (self.deferred_releases == null) break;
     }
     capability_promise.checkProjectionLinks(self);
+}
+
+/// The tail of a verb whose effect already committed, so a failure is no
+/// retry. Pressure leaves the dirty row and its wake for the next drain. No
+/// one session owns any other failure, so every session closes with `reason`.
+pub fn finishCommittedVerb(self: *Host, reason: []const u8) void {
+    finishVerb(self) catch |err| switch (err) {
+        // tolerant: the drain left the dirty row and its wake parked, so the
+        // next drain sends what the verb marked.
+        error.OutOfMemory, error.OutboundBackpressure => {},
+        else => host_sessions.condemnRemainingSessions(self, reason),
+    };
 }
 
 fn pumpVerb(self: *Host) !void {

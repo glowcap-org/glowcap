@@ -17,7 +17,6 @@ const capability = @import("../../capability.zig");
 const capability_promise = @import("../../capability_promise.zig");
 const vocab = @import("../../vocab.zig");
 const host_pump = @import("../pump.zig");
-const host_sessions = @import("../../sessions.zig");
 
 /// The far reference `arg` names, or null when `arg` is not a plain far
 /// capability: a break, a promise, a near, or a non-reference value. The one
@@ -477,22 +476,18 @@ pub fn releaseCapability(self: *Host, ref: capability.Ref, delta: u64) !void {
         },
         .cleanup => |id| {
             capability_promise.abandon(self, id);
-            host_pump.finishVerb(self) catch |err| switch (err) {
-                // tolerant: the drain left the dirty row and its wake parked, so
-                // the next drain sends the cleanup's messages.
-                error.OutOfMemory, error.OutboundBackpressure => {},
-                // The retired row's cleanup already committed, so this is no
-                // retry. No one session owns the failure, as after an action drain.
-                else => host_sessions.condemnRemainingSessions(self, "capability release cleanup failed"),
-            };
+            host_pump.finishCommittedVerb(self, "capability release cleanup failed");
         },
     }
 }
 
 /// `releaseCapability` for cleanup inside the Host, which may hold a row or
 /// operation pointer across it: under a verb's tail, in the pump, or in a
-/// deferred release run. It marks the sessions it owes dirty and never pumps,
-/// so that verb's tail, the pump pass, or the next action drain sends them.
+/// deferred release run. It never pumps. A GC message it owes is written into
+/// the home session's outbound queue, and the session is marked dirty with its
+/// flush wake queued. The enclosing verb's tail or pump pass sends the rest.
+/// After a run at the top level (`releaseAtTopLevel`), the embedder's next
+/// verb tail or action drain does.
 pub fn releaseCapabilityNested(self: *Host, ref: capability.Ref, delta: u64) !void {
     switch (try releaseRetains(self, ref, delta)) {
         .none => {},
@@ -593,8 +588,7 @@ pub fn releaseCapabilityTerminal(
 
 /// `releaseCapabilityTerminal` for cleanup inside the Host, which may hold a
 /// row or operation pointer across it: under a verb's tail, in the pump, or in
-/// a deferred release run. It never pumps, so that verb's tail, the pump pass,
-/// or the next action drain sends what it marks dirty.
+/// a deferred release run. It sends as `releaseCapabilityNested` does.
 pub fn releaseCapabilityTerminalNested(
     self: *Host,
     ref: capability.Ref,

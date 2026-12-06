@@ -121,10 +121,7 @@ pub fn pendingDialIntroducer(self: *Host, ticket: engine.Node.PendingId, route_i
 /// the dirty/action queues as continuation state. It must not make the caller
 /// retry an operation whose authority already moved.
 fn finishCommittedEffect(self: *Host) void {
-    host_pump.finishVerb(self) catch |err| switch (err) {
-        error.OutOfMemory, error.OutboundBackpressure => {},
-        else => sessions_mod.condemnRemainingSessions(self, "committed host effect failed"),
-    };
+    host_pump.finishCommittedVerb(self, "committed host effect failed");
 }
 
 /// Report a `dial` action's success with a session driven open over its route.
