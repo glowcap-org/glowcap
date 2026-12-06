@@ -11,7 +11,8 @@ publish.workspace = true
 workspace = true
 
 [features]
-# feature test-support: Exposes the keyed TCP loopback that service tests open.
+# feature test-support: Exposes the keyed TCP loopback that service tests open,
+# and the count of this thread's storage fsyncs.
 test-support = []
 
 [dependencies]

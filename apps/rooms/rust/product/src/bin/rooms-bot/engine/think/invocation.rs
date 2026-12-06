@@ -117,9 +117,6 @@ async fn invoke_with<R: Rooms>(
 		parked => parked,
 	};
 	let mut left = left;
-	// The object this turn is already listed in, when a waiting thread's
-	// process could not take it.
-	let mut linked = None;
 	if let Some(thread::Parked { live, shown, .. }) = parked {
 		let prompt = match (inputs.prompt)(true) {
 			Ok(prompt) => prompt,
@@ -129,30 +126,37 @@ async fn invoke_with<R: Rooms>(
 			}
 		};
 		let (_open, told) = told();
-		if let Some(handle) = shown {
-			super::super::shown_threads::name_word(env, handle, inputs.conversation).await;
-			super::super::shown_threads::publish_direct(env, handle).await;
-			left = inputs.ends.saturating_duration_since(Instant::now());
-		}
-		if let (Some(feed), Some(shown)) = (&feed, shown) {
-			link_thread(env, inputs, feed, shown).await;
-			linked = Some(shown);
-			left = inputs.ends.saturating_duration_since(Instant::now());
-		}
 		log_start(env, inputs, left);
-		let hearing = thread::Hearing {
-			harness: env.harness,
-			told,
-			deadline: left,
-			shutdown: &mut *stop,
-			sink: &mut sink,
-		};
-		match thread::resume(live, prompt, hearing).await {
-			Ok((ran, kept)) => {
+		match thread::take(live, prompt, env.harness, stop).await {
+			Ok(taken) => {
+				// The agent works on the prompt while the turn is shown, and is
+				// heard once it is, as a new thread is.
+				if let Some(handle) = shown {
+					super::super::shown_threads::name_word(env, handle, inputs.conversation).await;
+					super::super::shown_threads::publish_direct(env, handle).await;
+				}
+				if let (Some(feed), Some(shown)) = (&feed, shown) {
+					link_thread(env, inputs, feed, shown).await;
+				}
+				// Showing and linking the turn took time.
+				left = inputs.ends.saturating_duration_since(Instant::now());
+				let hearing = thread::Hearing {
+					harness: env.harness,
+					told,
+					deadline: left,
+					shutdown: &mut *stop,
+					sink: &mut sink,
+				};
+				let (ran, kept) = taken.hear(hearing).await;
 				park(env, inputs, kept, shown);
 				return Ok(ran);
 			}
-			Err(notes) => {
+			Err(thread::Untaken::Stopped(stopped)) => {
+				let (ran, live) = *stopped;
+				park(env, inputs, Some(live), shown);
+				return Ok(ran);
+			}
+			Err(thread::Untaken::Ended(notes)) => {
 				for note in notes {
 					env.store.log(&format!("turn {}: {note}", inputs.id.0));
 				}
@@ -196,7 +200,7 @@ async fn invoke_with<R: Rooms>(
 		};
 		let shown =
 			super::super::shown_threads::show(env, opened.watch(), inputs.origin.clone(), inputs.place.record).await;
-		if let (Some(feed), Some(shown)) = (&feed, shown.filter(|shown| linked != Some(*shown))) {
+		if let (Some(feed), Some(shown)) = (&feed, shown) {
 			link_thread(env, inputs, feed, shown).await;
 		}
 		// Showing and linking the thread took time.

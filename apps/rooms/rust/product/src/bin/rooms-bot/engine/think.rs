@@ -12,6 +12,9 @@
 //! as a [`Cause`].
 mod cause;
 mod invocation;
+#[cfg(test)]
+#[cfg(feature = "test-support")]
+mod start_tests;
 use super::{Backoff, Env, Step, failure_part, feed, report_failure, stopping, waited};
 use crate::bot::words::SAVE_RETRIED_WITHOUT_RUNNING;
 use crate::bot::{

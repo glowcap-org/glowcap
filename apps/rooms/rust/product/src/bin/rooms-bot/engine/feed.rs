@@ -110,8 +110,9 @@ pub struct Feed {
 	over: Cell<bool>,
 	/// Holds true once a reader called the turn off.
 	called_off: watch::Sender<bool>,
-	/// Which of the harness's requests the line's share lets a reader answer.
-	answering: Answering,
+	/// Which of the harness's requests the line's share lets a reader answer,
+	/// and the operator's reference once it lists the turn.
+	answering: Cell<Answering>,
 	/// What readers answered, for the run that waits on the requests.
 	replied: broadcast::Sender<Replied>,
 }
@@ -251,7 +252,16 @@ impl Feed {
 
 	/// Which requests a reader can answer, and the answers they give.
 	pub fn answers(&self) -> (Answering, broadcast::Receiver<Replied>) {
-		(self.answering, self.replied.subscribe())
+		(self.answering.get(), self.replied.subscribe())
+	}
+
+	/// The operator's reference lists the turn, so the operator answers any
+	/// request through it.
+	pub fn listed(&self) {
+		self.answering.set(Answering {
+			questions: true,
+			approvals: true,
+		});
 	}
 
 	/// Answer the waiting request whose control is numbered `control` with
