@@ -229,6 +229,9 @@ pub const Scope = struct {
         return true;
     }
 
+    /// True when the live scope took this read's failure: its startup holds
+    /// it, or a pending entry met `Gone` and was released. A pending entry's
+    /// other failures only rewind it for a retry, so the completer hears of them.
     pub fn readFinished(self: *Scope, ticket: core.Ticket, failure: ?anyerror) bool {
         if (self.startup) |*startup| if (startup.readFinished(ticket, failure)) return true;
         const pending = self.pending orelse return false;

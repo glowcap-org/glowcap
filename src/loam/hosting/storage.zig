@@ -90,8 +90,8 @@ pub fn completeRead(owner: *h.Attachment, ticket: core.Ticket, result: core.Read
         break :blk op.call.?.preparation.?.completeRead(ticket, result);
     } else owner.store.completeRead(ticket, result);
     const failure: ?anyerror = if (completion) |_| null else |err| err;
-    const discovered = if (owner.discovery) |discovery| discovery.readFinished(id, failure) else false;
-    const live_missing = if (owner.options.live_scope) |scope| scope.readFinished(ticket, failure) else false;
+    const discovery_reading = if (owner.discovery) |discovery| discovery.readFinished(id, failure) else false;
+    const live_took = if (owner.options.live_scope) |scope| scope.readFinished(ticket, failure) else false;
     if (failure) |err| {
         if (prepared) |index| {
             const op = &owner.operations[index];
@@ -115,12 +115,10 @@ pub fn completeRead(owner: *h.Attachment, ticket: core.Ticket, result: core.Read
                 taken = true;
             }
         }
-        // A retained index can name a collected descriptor. Discovery
-        // owns this expected miss; no storage failure escapes its lane.
-        if (err == error.Gone and (discovered or live_missing)) return;
-        // Every operation that waited on the read settles with its failure,
-        // so the completer hears of it only when none did.
-        if (!taken) return err;
+        // Each operation, discovery group, or live scope that took the
+        // failure settles with it, so the completer hears of it only when
+        // none did.
+        if (!taken and !discovery_reading and !live_took) return err;
     }
 }
 

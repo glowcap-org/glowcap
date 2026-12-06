@@ -289,7 +289,8 @@ test "loam publication cold read failure and cancellation retire all storage own
         } else {
             const result = fixture.data.backend.read(read);
             read.buffer[0] ^= 1;
-            try std.testing.expectError(error.Corrupt, fixture.attached.completeRead(read.ticket, result));
+            // Discovery holds the failure for its waiter, so the completer is not told.
+            try fixture.attached.completeRead(read.ticket, result);
         }
         try fixture.attached.advance();
         if (!cancel) {

@@ -480,6 +480,30 @@ test "loam live reference hosted startup fences admission through exact unknown 
     }
 }
 
+test "loam live reference a failed startup read settles startup and is not returned to the completer" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.host.releaseCapabilityTerminal(fixture.root, null);
+    try fixture.attached.destroy();
+    try fixture.scope.deinit();
+    // A cold Store holds no resident marker, so startup must read it.
+    fixture.data.store.evict();
+    fixture.attached = try f.hosting.Attachment.create(a, &fixture.host, &fixture.data.store, &behaviors, .{});
+    const lease = try records.load(&fixture.data.store, &fixture.data.backend, fixture.id);
+    fixture.root = try fixture.attached.restore(lease);
+    try fixture.data.store.release(lease);
+    fixture.scope = try f.hosting.LiveScope.init(a, &fixture.host, &fixture.data.store, 2);
+    try fixture.scope.startHosted(fixture.attached, fixture.marker);
+    try fixture.attached.advance();
+    const read = switch ((try fixture.attached.nextWork()).?) {
+        .read => |read| read,
+        else => return error.ExpectedMarkerRead,
+    };
+    try fixture.attached.completeRead(read.ticket, .{ .failed = error.InjectedReadFailure });
+    try std.testing.expectEqual(@as(anyerror, error.InjectedReadFailure), fixture.scope.result().failed);
+}
+
 test "loam live reference an ordinary committed call does not confirm hosted startup" {
     var fixture: Fixture = undefined;
     try fixture.init();

@@ -172,6 +172,8 @@ pub const Discovery = struct {
         }
     }
 
+    /// True when a discovery group was reading `id`. Each such group holds
+    /// the read's failure for its waiters.
     pub fn readFinished(self: *Discovery, id: core.ObjectId, failure: ?anyerror) bool {
         var matched = false;
         for (self.groups) |*slot| if (slot.*) |*group| {
