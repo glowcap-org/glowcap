@@ -1,0 +1,308 @@
+//! Input a wire holds that no readiness source reports: parked bytes, a read
+//! left in the resident, and a tail the core can resume. This file owns which
+//! wires hold it (`HostRuntime.held_wires`), the attend and replay that
+//! deliver parked input, the sweep that moves it, and the park bound that
+//! polls while the sweep has work.
+
+const std = @import("std");
+const builtin = @import("builtin");
+
+const net = @import("net");
+const driver_core = @import("driver_core");
+
+const host_runtime = @import("../host_runtime.zig");
+
+const HostRuntime = host_runtime.HostRuntime;
+const Internal = host_runtime.Internal;
+const Error = driver_core.Error;
+const Wire = HostRuntime.Wire;
+
+/// Stop dispatching `session`'s inbound until `attendSession`: the event
+/// queue is about to surface it, and the embedder has not run its
+/// post-open setup (publish, spawn). The resident parks what arrives in the
+/// wire's bounded buffer until then.
+pub fn markSessionUnattended(self: *HostRuntime, session: *driver_core.HostSession) void {
+    const wire = self.wires.get(session.peer_handle) orelse return;
+    if (wire.closed or !wire.attended) return;
+    wire.attended = false;
+}
+
+/// The embedder announced it is serving `session`: deliver inbound from
+/// here on. Bytes that arrived first replay in order: the link's parked
+/// input feeds now while the session admits it, and a paused handshake tail
+/// resumes through the next step's sweep. A session whose outbound stays at
+/// its waterline keeps its parked input, and the sweep replays it once the
+/// outbound drains.
+/// Idempotent on a session already delivering. A foreign or unknown
+/// handle refuses, exactly as release does, because silently ignoring
+/// one leaves the real session's inbound held with nothing to say why.
+pub fn attendSession(self: *HostRuntime, session: *driver_core.HostSession) !void {
+    if (session.host != self.core) return Error.SessionNotOwned;
+    const wire = self.wires.get(session.peer_handle) orelse return Error.SessionNotOwned;
+    if (wire.session != session) return Error.SessionNotOwned;
+    if (wire.closed or wire.attended) return;
+    wire.attended = true;
+    try replayParked(self, wire);
+    listHeldInput(self, wire);
+    // A parked embedder must re-poll: the resumable tail is progress its
+    // current wait set cannot see.
+    switch (self.drive) {
+        .blocking => {},
+        .stepped => |*stepped| stepped.ready_set.postWake() catch |err| self.noteTerminalFailure(err),
+    }
+}
+
+/// Feed the wire's parked input to the core, in order, while its session is
+/// not pressured. Input the core took leaves the buffer, and the rest stays
+/// parked for the sweep. A byte stream feeds as one buffer, and the core
+/// keeps a suffix it paused on in its own tail. A message-framed wire feeds
+/// one packet at a time and stops at the first pressured one. A refusal other
+/// than pressure closes the wire.
+fn replayParked(self: *HostRuntime, wire: *Wire) !void {
+    const rl = &wire.link;
+    if (rl.parked.items.len == 0) return;
+    switch (wire.session.wire_framing) {
+        .byte_stream => {
+            if (pressuredAfterOffer(self, wire) or wire.closed) return;
+            self.core.feedBytes(wire.session, rl.parked.items) catch |err| switch (err) {
+                error.OutboundBackpressure => return,
+                else => return closeWireForRefusedFeed(self, wire, err),
+            };
+            rl.dropParked(self.allocator, rl.parked.items.len);
+        },
+        .message => {
+            var packets = rl.parkedPackets();
+            var consumed: usize = 0;
+            defer rl.dropParked(self.allocator, consumed);
+            while (!pressuredAfterOffer(self, wire) and !wire.closed) {
+                const packet = packets.next() orelse break;
+                self.core.feedTransportPacket(wire.session, packet) catch |err| switch (err) {
+                    // The refused packet stays parked.
+                    error.OutboundBackpressure => return,
+                    else => return closeWireForRefusedFeed(self, wire, err),
+                };
+                consumed = rl.parked.items.len - packets.rest.len;
+            }
+        },
+    }
+}
+
+/// Whether `wire`'s session is at its outbound waterline once the window has
+/// been offered what the core queued for it. The offer is made unless a
+/// writable event is owed (`writableOwed`): queued output with no pending
+/// write has not met the window, and a pending write after the closed edge
+/// (`resident_closed`) has no event to report a window that reopened, so
+/// holding input for either would strand the wire. A pending write with its
+/// event owed means the window refused, so no attempt is made, and the
+/// event's drain re-arms the sweep. A failed offer closes the wire the way a
+/// writable event does. A wire still pressured after the closed edge closes
+/// with `error.ConnectionLost`. Closing the wire answers false, so the caller
+/// finds `wire.closed` set and holds nothing.
+pub fn pressuredAfterOffer(self: *HostRuntime, wire: *Wire) bool {
+    if (!wire.session.outboundPressured()) return false;
+    if (!writableOwed(wire)) {
+        Internal.writeOutbound(self, wire) catch |err| {
+            Internal.closeWire(self, wire, err);
+            return false;
+        };
+    }
+    if (!wire.session.outboundPressured()) return false;
+    if (wire.link.resident_closed) {
+        Internal.closeWire(self, wire, error.ConnectionLost);
+        return false;
+    }
+    return true;
+}
+
+/// Close `wire` for a feed the core refused, after draining the actions the
+/// partial feed committed and offering the wire the output they queued. A
+/// host retry deadline that is not due retains the drain, and the offer still
+/// runs, because the output is already on the wire's session. The drain's own
+/// failure is the caller's and closes the wire with the feed's cause,
+/// unoffered. A failed offer closes the wire with its own failure, and the
+/// send stays best effort.
+fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !void {
+    const failure = net.classifyApplyError(err);
+    _ = Internal.attempt(self, .operational, .turn) catch |drain_err| {
+        Internal.closeWire(self, wire, failure);
+        return drain_err;
+    };
+    if (!wire.closed) Internal.writeOutbound(self, wire) catch |write_err| {
+        Internal.closeWire(self, wire, write_err);
+        return;
+    };
+    Internal.closeWire(self, wire, failure);
+}
+
+/// Move the input the runtime and the core hold, wire by wire, and report
+/// whether any wire acted, which is progress no source reports.
+/// The core stops consuming at the frame that opens a session, so frames
+/// that coalesced behind the handshake hello wait in its tail, and no poll
+/// will report them, because they already left the kernel. A wire's input
+/// moves oldest first. Parked bytes replay first, then the core's held
+/// input resumes, and then the read a hold left in the resident finishes.
+/// A wire at its outbound waterline is offered its queued output first
+/// (`pressuredAfterOffer`), so a window that opened since the last drain
+/// releases the hold in the same sweep. A refusal closes that wire like any
+/// dispatch refusal. The drain that follows a refused replay or resume is
+/// host-wide work, so its failure (`closeWireForRefusedFeed`) ends the sweep.
+/// The two `feedReadable` calls pass no owner and never fail, because that
+/// function turns every failure into `.closed`.
+/// The sweep walks only the listed wires (`HostRuntime.held_wires`), and a
+/// visited wire that is closed or holds nothing leaves the list. A sweep that
+/// ends early leaves the wires behind it listed for the next.
+///
+/// A wire that leaves `wires` during a visit leaves the list in `dropWire`,
+/// and the walk (`HeldWires.walk`) goes on past it. A visit reads its own
+/// wire after each drain, so that wire must outlive its visit. It does: a
+/// visit acts only on a wire whose open has committed (`sweepHolds`), and
+/// the drains a visit runs retire only sessions a pending open owns.
+///
+/// The pause at the open exists so the embedder can finish post-open setup
+/// (publish, spawn) before the partner's coalesced first frames dispatch, so
+/// a session whose open has not yet committed keeps waiting: `skip`, the
+/// session a handshake pump is itself opening, and any session a pending
+/// open still owns, such as a listener arrival its accept observer has not
+/// yet taken. Resuming either would answer a pipelined fetch before the
+/// object it names exists. An unattended wire dispatches nothing, so the sweep
+/// only finishes the read's end it owes (`endOwed`).
+pub fn resumeFeedTails(self: *HostRuntime, skip: ?*driver_core.HostSession) !bool {
+    return self.held_wires.walk(Sweep{ .runtime = self, .skip = skip });
+}
+
+const Sweep = struct {
+    runtime: *HostRuntime,
+    skip: ?*driver_core.HostSession,
+
+    pub fn visit(sweep: Sweep, wire: *Wire) !bool {
+        return visitHeld(sweep.runtime, wire, sweep.skip);
+    }
+
+    pub fn keeps(_: Sweep, wire: *const Wire) bool {
+        return listable(wire);
+    }
+};
+
+/// One listed wire's turn in the sweep (`resumeFeedTails`): move its held
+/// input oldest first, and report whether it acted.
+fn visitHeld(self: *HostRuntime, wire: *Wire, skip: ?*driver_core.HostSession) !bool {
+    if (wire.session == skip or !sweepHolds(self, wire)) return false;
+    if (!wire.attended) {
+        _ = try Internal.feedReadable(self, wire, null);
+        return true;
+    }
+    if (pressuredAfterOffer(self, wire) or wire.closed) return false;
+    try replayParked(self, wire);
+    if (wire.closed or wire.link.parked.items.len != 0) return true;
+    wire.session.resumeFeed() catch |err| switch (err) {
+        // The documented retry: the input stays held.
+        error.OutboundBackpressure => {},
+        else => {
+            try closeWireForRefusedFeed(self, wire, err);
+            return true;
+        },
+    };
+    if (wire.link.read_deferred) _ = try Internal.feedReadable(self, wire, null);
+    return true;
+}
+
+/// List `wire` if it is live and holds input (`listable`). Every site where a
+/// wire can come to hold input calls this before control returns to a pump.
+pub fn listHeldInput(self: *HostRuntime, wire: *Wire) void {
+    if (listable(wire)) self.held_wires.add(wire);
+}
+
+/// Whether `wire` belongs on the held-input list: it is live and holds input
+/// (`holdsInput`).
+fn listable(wire: *const Wire) bool {
+    return !wire.closed and holdsInput(wire);
+}
+
+/// Whether the next sweep has work on `wire` that no readiness source
+/// reports: the sweep holds input for it (`sweepHolds`) and no writable
+/// event is owed (`writableOwed`). With nothing held, the wire's own events
+/// bring whatever remains. With a writable event owed, that event wakes the
+/// embedder when the window opens, so polling for it would only spin. Held
+/// input with no event owed is work the sweep acts on: it offers the queue,
+/// then moves the input, closes the wire, or skips it while it is still
+/// pressured, and the drain after it writes what the offer could not.
+fn sweepCanMove(self: *const HostRuntime, wire: *const Wire) bool {
+    return sweepHolds(self, wire) and !writableOwed(wire);
+}
+
+/// Whether the resident owes `wire` a writable event whose drain re-arms the
+/// sweep: its session is at the waterline with a refused write pending, and
+/// the resident has not reported the closed edge, after which the runtime
+/// counts on no further event.
+fn writableOwed(wire: *const Wire) bool {
+    return wire.session.outboundPressured() and wire.link.pending != null and
+        !wire.link.resident_closed;
+}
+
+/// Whether an unattended wire still owes the read of its stream's end: a read
+/// was left for the sweep and the resident reported the partner's departure,
+/// both while the wire was attended.
+fn endOwed(wire: *const Wire) bool {
+    return wire.link.resident_closed and wire.link.read_deferred;
+}
+
+/// Whether `wire` holds input no readiness source will report: bytes the
+/// runtime kept (parked input or a deferred read) or input the core can
+/// resume. The wire's own fields and its session's answer.
+pub fn holdsInput(wire: *const Wire) bool {
+    return wire.link.read_deferred or wire.link.parked.items.len != 0 or
+        wire.session.inboundResumable();
+}
+
+/// Whether the sweep has work on `wire`, the one answer the sweep and the
+/// park bound share. The wire is live and its open has committed. An attended
+/// wire has work while it holds input (`holdsInput`). An unattended wire
+/// dispatches nothing, so its only work is the read's end it owes
+/// (`endOwed`), which the sweep reads and parks without feeding the core.
+fn sweepHolds(self: *const HostRuntime, wire: *const Wire) bool {
+    if (wire.closed or openPending(self, wire.session)) return false;
+    return if (wire.attended) holdsInput(wire) else endOwed(wire);
+}
+
+/// Whether the next sweep would act on some wire other than `skip`'s: input
+/// the runtime or the core holds that no readiness source will report. A
+/// wait that parks with such work left strands it, so `stepSession`,
+/// `stepAnyOwned` and `pumpUntilProbe` read this after the drain and poll
+/// instead. `awaitResidentConnect` waits on one connect and does not. The
+/// walk reads only the listed wires (`HostRuntime.held_wires`).
+pub fn sweepWorkRemains(self: *const HostRuntime, skip: ?*const driver_core.HostSession) bool {
+    var cursor = self.held_wires.first;
+    while (cursor) |wire| : (cursor = wire.held_next) {
+        if (wire.session == skip) continue;
+        if (sweepCanMove(self, wire)) return true;
+    }
+    return false;
+}
+
+/// The longest a wait may park: zero while the sweep has work for a wire
+/// other than `skip`'s, because no source reports that work, else `timeout_ms`.
+/// A zero timeout is already a poll. Debug builds walk every wire to check
+/// that each live wire holding input is listed (`expectHeldListed`).
+pub fn parkBoundMs(self: *const HostRuntime, timeout_ms: i32, skip: ?*const driver_core.HostSession) i32 {
+    if (timeout_ms == 0) return 0;
+    if (comptime builtin.optimize == .debug) expectHeldListed(self);
+    return if (sweepWorkRemains(self, skip)) 0 else timeout_ms;
+}
+
+/// The list's one invariant, checked in Debug builds only: a live wire that
+/// holds input is listed, so a wire left off the list has no work for the
+/// sweep. A missed enter site trips this in any test that reaches it.
+fn expectHeldListed(self: *const HostRuntime) void {
+    var it = self.wires.valueIterator();
+    while (it.next()) |wire| {
+        if (self.held_wires.contains(wire.*)) continue;
+        std.debug.assert(!listable(wire.*));
+    }
+}
+
+/// Bounded by `Options.max_pending_opens`, and reached only for a session
+/// holding deferred or resumable input.
+fn openPending(self: *const HostRuntime, session: *const driver_core.HostSession) bool {
+    for (self.pending_opens.items) |row| if (row.stage.session() == session) return true;
+    return false;
+}

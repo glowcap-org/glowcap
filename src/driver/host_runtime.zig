@@ -44,6 +44,7 @@ const runtime_listener_setup = @import("host_runtime/listener_setup.zig");
 const runtime_listeners = @import("host_runtime/listeners.zig");
 const runtime_opens = @import("host_runtime/opens.zig");
 const runtime_reports = @import("host_runtime/redeem_reports.zig");
+const runtime_held_input = @import("host_runtime/held_input.zig");
 const runtime_pump = @import("host_runtime/pump.zig");
 const runtime_readiness = @import("host_runtime/readiness.zig");
 const runtime_resident_pump = @import("host_runtime/resident_pump.zig");
@@ -244,16 +245,15 @@ pub const HostRuntime = struct {
     /// stages another open during the sweep. Admission lives separately
     /// because blocking opens consume the same bound without owning a row.
     pending_opens: std.ArrayList(*PendingOpen) = .empty,
-    /// Whether some wire may hold input: a deferred read, parked bytes, or
-    /// input the core can resume (`pump.holdsInput`). A conservative hint
-    /// that gates the exact walk of `pump.parkBoundMs` and never replaces it:
-    /// false means no wire held input when last checked, true means one may.
-    /// The sweep (`resumeFeedTails`) clears it and sets it for every live
-    /// wire that holds input, before its filters. The creators that run
-    /// between a sweep and the wait after it set it too: a wire started by
-    /// `startWire`, which reads once, and `attendSession`, whose replay can
-    /// leave a resumable tail. `parkBoundMs` reads it.
-    held_input_possible: bool = false,
+    /// The wires that may hold input: a deferred read, parked bytes, or
+    /// input the core can resume (`held_input.holdsInput`). Every live wire
+    /// that holds input is listed, so the sweep (`resumeFeedTails`) and the
+    /// park bound (`held_input.parkBoundMs`) walk only these. A wire enters
+    /// when its read returns (`resident_pump.readAndFeed`) and when
+    /// `attendSession` replays its parked input. It leaves when the sweep
+    /// finds it closed or holding nothing, and when `dropWire` takes it out
+    /// of `wires`.
+    held_wires: HeldWires = .{},
     /// Listener construction that waits on provider progress. Completed
     /// listeners never remain here: finish transfers ownership to the
     /// observer, while cancellation and failure consume the attempt.
@@ -288,6 +288,7 @@ pub const HostRuntime = struct {
 
     pub const DeferredSessionRelease = wire_state.DeferredSessionRelease;
     pub const Wire = wire_state.Wire;
+    pub const HeldWires = wire_state.HeldWires;
     pub const unattended_parked_cap_bytes = wire_state.unattended_parked_cap_bytes;
 
     /// The construction-time choice behind `drive`. See `Options.drive`.
@@ -528,13 +529,13 @@ pub const HostRuntime = struct {
     const reconcileResidentDebt = runtime_actions.reconcileResidentDebt;
 
     const pumpHandshake = runtime_pump.pumpHandshake;
-    pub const markSessionUnattended = runtime_pump.markSessionUnattended;
-    pub const attendSession = runtime_pump.attendSession;
-    const resumeFeedTails = runtime_pump.resumeFeedTails;
-    const parkBoundMs = runtime_pump.parkBoundMs;
-    const pressuredAfterOffer = runtime_pump.pressuredAfterOffer;
-    const sweepWorkRemains = runtime_pump.sweepWorkRemains;
-    const holdsInput = runtime_pump.holdsInput;
+    pub const markSessionUnattended = runtime_held_input.markSessionUnattended;
+    pub const attendSession = runtime_held_input.attendSession;
+    const resumeFeedTails = runtime_held_input.resumeFeedTails;
+    const parkBoundMs = runtime_held_input.parkBoundMs;
+    const pressuredAfterOffer = runtime_held_input.pressuredAfterOffer;
+    const sweepWorkRemains = runtime_held_input.sweepWorkRemains;
+    const listHeldInput = runtime_held_input.listHeldInput;
     const pumpUntilProbe = runtime_pump.pumpUntilProbe;
     const feedReadable = runtime_pump.feedReadable;
     pub const settleMailbox = runtime_pump.settleMailbox;
@@ -574,7 +575,7 @@ pub const Internal = struct {
     pub const parkBoundMs = HostRuntime.parkBoundMs;
     pub const pressuredAfterOffer = HostRuntime.pressuredAfterOffer;
     pub const sweepWorkRemains = HostRuntime.sweepWorkRemains;
-    pub const holdsInput = HostRuntime.holdsInput;
+    pub const listHeldInput = HostRuntime.listHeldInput;
     pub const advancePendingOpens = HostRuntime.advancePendingOpens;
     pub const reportRedeems = HostRuntime.reportRedeems;
     pub const readyReportRunnable = HostRuntime.readyReportRunnable;

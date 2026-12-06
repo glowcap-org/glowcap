@@ -291,6 +291,7 @@ comptime {
         _ = @import("driver/host_runtime_step/redeem_report_terminal_test.zig");
         _ = @import("driver/host_runtime_step/unattended_close_test.zig");
         _ = @import("driver/host_runtime_step/sweep_edges_test.zig");
+        _ = @import("driver/host_runtime_step/held_list_test.zig");
         _ = @import("driver/host_runtime_multiplexed/external_resident_test.zig");
         _ = @import("driver/host_runtime_multiplexed/external_close_failure_test.zig");
         _ = @import("driver/host_runtime_multiplexed/detached_abort_test.zig");
