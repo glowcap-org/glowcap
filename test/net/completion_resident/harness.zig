@@ -27,26 +27,38 @@ pub fn Harness(comptime Backend: type) type {
                     _ = try park(self.resident, 10);
                 }
             }
+            /// What ended an `awaitOrPartner`: the awaited record, or a wake
+            /// that gave `partner` a turn.
+            pub const Woke = enum { record, partner };
             /// `await`, for a wait while `partner` still owes work only its own
             /// turn can do, such as staged bytes a readiness backend sends when
-            /// polled. One `poll` watches both readiness descriptors until the
-            /// hang bound, and every wake gives the partner the turn a parked
-            /// runtime gives it. The partner's records stay in its own `seen`.
-            pub fn awaitTurning(self: *Events, partner: *Events, subject: usize, events: u32) !void {
+            /// polled. Each wake is one `poll` on both readiness descriptors,
+            /// within the hang bound. A wake for the partner gives it the turn
+            /// a parked runtime gives it and returns `.partner`, so the caller
+            /// acts on whatever that turn changed. The partner's records stay
+            /// in its own `seen`.
+            pub fn awaitOrPartner(self: *Events, partner: *Events, subject: usize, events: u32) !Woke {
                 const deadline = net.clock.nowMonotonicMs() + wait_budget_ms;
                 while (true) {
-                    try partner.turn();
-                    if (try self.take(subject, events)) return;
+                    if (try self.take(subject, events)) return .record;
                     const left = deadline - net.clock.nowMonotonicMs();
                     if (left <= 0) return error.RecordNeverArrived;
                     self.resident.beforeWait(.park);
                     partner.resident.beforeWait(.park);
-                    if (self.resident.readyPending() or partner.resident.readyPending()) continue;
+                    if (partner.resident.readyPending()) {
+                        try partner.turn();
+                        return .partner;
+                    }
+                    if (self.resident.readyPending()) continue;
                     var fds = [_]std.posix.pollfd{
                         .{ .fd = self.resident.readinessFd(), .events = std.posix.POLL.IN, .revents = 0 },
                         .{ .fd = partner.resident.readinessFd(), .events = std.posix.POLL.IN, .revents = 0 },
                     };
                     _ = try std.posix.poll(&fds, @intCast(left));
+                    if (fds[1].revents != 0) {
+                        try partner.turn();
+                        return .partner;
+                    }
                 }
             }
             /// The turn a parked runtime gives a resident that woke: hand its
