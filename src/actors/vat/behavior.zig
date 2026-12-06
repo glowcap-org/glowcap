@@ -3,40 +3,34 @@ const std = @import("std");
 const model = @import("model");
 const Turn = @import("turn.zig").Turn;
 const Error = @import("errors.zig").Error;
-const Broken = @import("foundation").break_cause.Broken;
-
-// Address identity distinguishes error namespaces of separately compiled
-// archives. Mutable storage prevents constant merging; its value is unused.
-var error_domain: u8 = 0;
+const foundation = @import("foundation");
+const Broken = foundation.break_cause.Broken;
 
 /// Callbacks catch errors where their names and ordinals are authoritative.
-/// Exact text survives archive composition. Typed near errors are recoverable
-/// only within the compilation that produced them.
+/// The carried name survives archive composition. Typed near errors are
+/// recoverable only within the compilation that produced them.
 pub const HandlerFailure = struct {
-    name: []const u8,
-    domain: *const anyopaque,
-    ordinal: u16,
+    carried: foundation.CarriedError,
     /// Whether the behavior itself refused. False when the adapter hosting
     /// it could not run the behavior or carry its reply.
     own: bool,
 
     /// The behavior's own refusal.
     pub fn behavior(err: anyerror) HandlerFailure {
-        return .{ .name = @errorName(err), .domain = &error_domain, .ordinal = @intFromError(err), .own = true };
+        return .{ .carried = .of(err), .own = true };
     }
     /// A failure of the adapter around a behavior, never the behavior's own.
     pub fn adapter(err: anyerror) HandlerFailure {
-        return .{ .name = @errorName(err), .domain = &error_domain, .ordinal = @intFromError(err), .own = false };
+        return .{ .carried = .of(err), .own = false };
     }
     /// The break this failure gives the call and every send its turn drops.
     /// Only the behavior's own refusal carries the application cause.
     pub fn broken(self: HandlerFailure) Broken {
-        return if (self.own) Broken.application(self.name) else Broken.unnamed(self.name);
+        const name = self.carried.name();
+        return if (self.own) Broken.application(name) else Broken.unnamed(name);
     }
     pub fn localError(self: HandlerFailure) anyerror {
-        const local_domain: *const anyopaque = &error_domain;
-        if (self.domain != local_domain) return error.ForeignHandlerRefused;
-        return @errorFromInt(self.ordinal);
+        return self.carried.local() orelse error.ForeignHandlerRefused;
     }
 };
 /// A reply borrows storage that stays valid and unchanged until the vat has

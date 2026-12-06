@@ -393,7 +393,7 @@ pub const Lmdb = struct {
 /// before that write, so the commit changed nothing on disk and LMDB aborted
 /// the transaction. Every other code, an I/O error above all, may have come
 /// from the metadata write itself and stays uncertain.
-fn commitRefusal(rc: c_int) ?anyerror {
+fn commitRefusal(rc: c_int) ?core.backend.Failure {
     return switch (rc) {
         // Saving the freelist allocates pages and runs out of map.
         c.map_full => error.StorageCapacity,

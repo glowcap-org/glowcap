@@ -467,7 +467,7 @@ fn setCapacity(db: *c.Db, capacity_bytes: usize) !void {
 /// SQLite's default log hook runs the
 /// automatic checkpoint and discards its result, and the engine installs no
 /// other hook, so a durable commit always reports done.
-fn commitRefusal(rc: c_int) ?anyerror {
+fn commitRefusal(rc: c_int) ?core.backend.Failure {
     return switch (rc) {
         c.busy => error.Busy,
         else => null,

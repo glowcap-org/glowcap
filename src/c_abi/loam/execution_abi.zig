@@ -111,7 +111,7 @@ pub fn glowcap_loam_work_finish(raw: ?*c.GlowcapLoamWork, outcome: u32) callconv
     const work = works.from(raw) catch |err| return refusal.code(err);
     if (work.slot.completed or work.slot.result != null) return refusal.code(error.StaleCompletion);
     const result = execution.finish(work.slot.request, work.planned, outcome) catch |err| return refusal.code(err);
-    work.slot.result = result;
+    work.slot.settle(result);
     work.planned = null;
     return shared.GLOWCAP_OK;
 }

@@ -1,6 +1,8 @@
 //! Fixed storage work slots between an attachment and the application's backend.
 const std = @import("std");
+const foundation = @import("foundation");
 const core = @import("loam_core");
+const CarriedError = foundation.CarriedError;
 const Attachment = @import("attachment.zig").Attachment;
 
 /// Moves an attachment's storage work through slots the application owns.
@@ -19,13 +21,91 @@ pub const Worker = struct {
     pub const Request = union(enum) { read: core.Read, write: core.Batch, lookup: core.NameLookup, recover: core.Batch };
     pub const Result = union(enum) { read: core.ReadResult, write: core.Outcome, lookup: core.NameResult, recover: core.Resolution, failed: anyerror };
 
+    /// `Result` as a slot holds it. `run` may execute in another archive's
+    /// compilation, whose error numbering differs from the one `complete`
+    /// runs in, so each failure is carried by name.
+    pub const Carried = union(enum) {
+        read: union(enum) { found: @FieldType(core.ReadResult, "found"), missing, failed: CarriedError },
+        write: union(enum) { committed: core.Metadata, unchanged: CarriedError, unknown },
+        lookup: union(enum) { found: core.ObjectId, missing, failed: CarriedError },
+        recover: core.Resolution,
+        failed: CarriedError,
+
+        /// Carry `result` as the writer's compilation numbers its failures.
+        pub fn carry(result: Result) Carried {
+            return switch (result) {
+                .read => |read| .{ .read = switch (read) {
+                    .found => |found| .{ .found = found },
+                    .missing => .missing,
+                    .failed => |err| .{ .failed = .of(err) },
+                } },
+                .write => |outcome| .{ .write = switch (outcome) {
+                    .committed => |meta| .{ .committed = meta },
+                    .unchanged => |err| .{ .unchanged = .of(err) },
+                    .unknown => .unknown,
+                } },
+                .lookup => |lookup| .{ .lookup = switch (lookup) {
+                    .found => |id| .{ .found = id },
+                    .missing => .missing,
+                    .failed => |err| .{ .failed = .of(err) },
+                } },
+                .recover => |resolution| .{ .recover = resolution },
+                .failed => |err| .{ .failed = .of(err) },
+            };
+        }
+
+        /// This result with each failure as the reader's compilation numbers it.
+        pub fn land(self: Carried) Result {
+            return switch (self) {
+                .read => |read| .{ .read = switch (read) {
+                    .found => |found| .{ .found = found },
+                    .missing => .missing,
+                    .failed => |carried| .{ .failed = landed(carried) },
+                } },
+                .write => |outcome| .{ .write = switch (outcome) {
+                    .committed => |meta| .{ .committed = meta },
+                    .unchanged => |carried| .{ .unchanged = landed(carried) },
+                    .unknown => .unknown,
+                } },
+                .lookup => |lookup| .{ .lookup = switch (lookup) {
+                    .found => |id| .{ .found = id },
+                    .missing => .missing,
+                    .failed => |carried| .{ .failed = landed(carried) },
+                } },
+                .recover => |resolution| .{ .recover = resolution },
+                .failed => |carried| .{ .failed = landed(carried) },
+            };
+        }
+
+        /// The ordinal when this compilation wrote the failure, else the
+        /// storage contract's member of that name. Engines compile only
+        /// against `core.backend.Failure`, so a name outside it breaks the
+        /// invariant between archives built from one source, and it reports
+        /// an engine that stopped admitting work.
+        fn landed(carried: CarriedError) anyerror {
+            if (carried.local()) |err| return err;
+            return carried.within(core.backend.Failure) orelse error.StorageFailure;
+        }
+    };
+
     /// One submitted request and its result. A slot borrows the request's
     /// buffers from the Store until `Worker.release` frees it.
     pub const Slot = struct {
         active: bool = false,
         request: Request = undefined,
-        result: ?Result = null,
+        /// Written only by `settle` and read only by `Worker.complete`.
+        result: ?Carried = null,
         completed: bool = false,
+
+        /// Record the result of this slot's request. Every writer goes
+        /// through here, so the slot never holds a Zig error value.
+        pub fn settle(self: *Slot, result: Result) void {
+            self.result = .carry(result);
+        }
+
+        comptime {
+            foundation.refuseErrorValues(Slot);
+        }
     };
 
     slots: []Slot,
@@ -80,12 +160,12 @@ pub const Worker = struct {
     pub fn run(slot: *Slot, backend: anytype) !void {
         comptime core.backend.checkBackend(@TypeOf(backend));
         if (!slot.active or slot.completed or slot.result != null) return error.StaleCompletion;
-        slot.result = switch (slot.request) {
+        slot.settle(switch (slot.request) {
             .read => |request| .{ .read = backend.read(request) },
             .write => |batch| .{ .write = backend.commit(batch) },
             .lookup => |request| .{ .lookup = backend.lookup(request) },
-            .recover => |batch| if (backend.recover(batch)) |resolution| .{ .recover = resolution } else |err| .{ .failed = err },
-        };
+            .recover => |batch| if (backend.recover(batch)) |resolution| .{ .recover = resolution } else |err| .{ .failed = core.backend.failure(err) },
+        });
     }
 
     /// Install a run slot's result through `completeRead`, `completeWrite`,
@@ -94,7 +174,7 @@ pub const Worker = struct {
     pub fn complete(self: *Worker, slot: *Slot, attachment: *Attachment) !void {
         if (!self.holds(slot) or !slot.active or slot.completed) return error.StaleCompletion;
         try attachment.topLevel();
-        const result = slot.result orelse return error.WorkerNotRetired;
+        const result = (slot.result orelse return error.WorkerNotRetired).land();
         slot.completed = true;
         switch (result) {
             .read => |value| try attachment.completeRead(slot.request.read.ticket, value),

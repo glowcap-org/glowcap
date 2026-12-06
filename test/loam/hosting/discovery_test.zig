@@ -490,3 +490,34 @@ test "loam attachment destroy refused at its Vat boundary leaves discovery insta
     try std.testing.expect(fixture.host.publication_lookup != null);
     try std.testing.expect(!fixture.attached.closing);
 }
+
+// Stands for the engine archive's compilation, whose error numbering is not this one's.
+var engine_compilation: u8 = 0;
+
+test "loam publication lookup lands another compilation's stale completion by name and looks up again" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    _ = try stage(&fixture, 0x53);
+    try f.hosting.publication.listen(fixture.attached, .{ .max_names = 1, .max_fetches = 1, .max_fetches_per_origin = 1 });
+    const designator = fixture.host.node.publicKey().toDesignator();
+    const swiss = f.driver.Host.DurableSwiss.fromEntropy(@splat(0x53));
+    const sturdy: @import("glowcap").ocapn.model.SturdyRef = .{
+        .peer = .{ .transport = "webrtc", .designator = &designator },
+        .swissnum = swiss.slice(),
+    };
+    const public = try fixture.host.enlivenSelectOrDial(sturdy);
+    var slot: [1]f.hosting.Worker.Slot = undefined;
+    var worker: f.hosting.Worker = .init(&slot, fixture.data.backend.readerCapacity());
+    const lookup = (try worker.next(fixture.attached, .when_uncertain)).?;
+    try std.testing.expect(lookup.request == .lookup);
+    // The engine's StaleCompletion has the ordinal this compilation gives Busy.
+    lookup.result = .{ .lookup = .{ .failed = .{ .name_text = "StaleCompletion", .compilation = &engine_compilation, .ordinal = @intFromError(error.Busy) } } };
+    try worker.complete(lookup, fixture.attached);
+    try worker.release(lookup);
+    try drain(&fixture);
+    const action = (try fixture.host.takeAction()).?;
+    defer fixture.host.freeAction(action);
+    try std.testing.expect(action == .settled);
+    try std.testing.expectEqual(public, action.settled.vow_id);
+}
