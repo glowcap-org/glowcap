@@ -208,13 +208,7 @@ fn drainWork(self: *Host) !void {
                     if (!self.lifecyclePhase().serving()) {
                         @import("local_delivery.zig").cancel(self);
                     } else {
-                        _ = self.vat.driveIngressBudgeted(.local, 1) catch |err| switch (err) {
-                            error.OutOfMemory, error.VatReleased, error.ReenteredAdmission => return err,
-                            // tolerant: a turn's settlement refusal broke that
-                            // turn's own waiter with the cause before it
-                            // returned, so nothing else is owed it.
-                            else => {},
-                        };
+                        _ = try self.vat.driveIngressBudgeted(.local, 1);
                     }
                     continue :work;
                 },
