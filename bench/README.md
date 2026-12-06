@@ -93,7 +93,9 @@ mean primitive costs with product medians only when that distinction is explicit
 
 `profile-transports` attributes a round trip's work under callgrind, one marked
 phase per row. Keep the raw profiles with the report, and group instructions
-by concern from the same run for every row.
+by concern from the same run for every row. `--idle=<n>` opens `n` silent
+sessions to the server before a call row, so the row shows what a round trip
+pays for sessions the server holds that send nothing.
 
 ## Against Cap'n Proto
 
