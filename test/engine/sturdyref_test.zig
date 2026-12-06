@@ -290,7 +290,7 @@ test "fulfilled enliven settlement allocates nothing after registration" {
 }
 
 test "concurrent enlivenments reserve every eventual cache row before settlement" {
-    for ([_]usize{ 0, 3, 32, 256 }) |cap| {
+    for ([_]u32{ 0, 3, 32, 256 }) |cap| {
         var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
         var s = session.Session.initWith(failing.allocator(), .{
             .limits = .{ .max_sturdyref_cache_entries = cap },
@@ -314,7 +314,7 @@ test "concurrent enlivenments reserve every eventual cache row before settlement
         }
 
         try std.testing.expect(!failing.has_induced_failure);
-        try std.testing.expectEqual(@min(cap, names.len), s.sturdyref_cache.items.len);
+        try std.testing.expectEqual(@as(usize, @min(cap, names.len)), s.sturdyref_cache.items.len);
         try std.testing.expectEqual(@as(usize, 0), s.pending_enlivens.count());
         try std.testing.expectEqual(@as(usize, 0), s.pending_enliven_by_answer.count());
         for (&names, 0..) |*name, i| {
@@ -367,7 +367,7 @@ test "failed enliven reservations leave earlier replies settleable" {
 }
 
 test "sturdyref FIFO evicts in insertion order through dense row relocation, stale rows included" {
-    for ([_]usize{ 1, 2, 3, 8, 32 }) |cap| {
+    for ([_]u32{ 1, 2, 3, 8, 32 }) |cap| {
         var s = session.Session.initWith(std.testing.allocator, .{
             .limits = .{ .max_sturdyref_cache_entries = cap },
         });

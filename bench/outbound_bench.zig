@@ -277,7 +277,7 @@ const cached_import_base: u64 = 1_000;
 /// Scenario (d): `iters` settled listeners on a live export, with the
 /// session's sturdyref cache held at its cap of `cache_rows`. When `named`, a
 /// cache entry names each listener import before it retires.
-fn measureListenerSettle(io: std.Io, allocator: std.mem.Allocator, iters: usize, cache_rows: usize, named: bool, phase: [*:0]const u8) !ListenerMeasurement {
+fn measureListenerSettle(io: std.Io, allocator: std.mem.Allocator, iters: usize, cache_rows: u32, named: bool, phase: [*:0]const u8) !ListenerMeasurement {
     var peer = engine.Peer.initWithSession(allocator, session.Session.initWith(allocator, .{
         .captp_version = .next,
         .limits = .{ .max_sturdyref_cache_entries = cache_rows },

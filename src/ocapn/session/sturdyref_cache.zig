@@ -24,9 +24,9 @@ const SturdyrefCacheEntry = Entry;
 /// `far` is stored whole so the far-kind survives cache hits. Two inline row
 /// indexes maintain a circular FIFO through dense swap removal: eviction must
 /// not rehash every surviving swissnum during a large foreign-graph restore.
-/// They are `u32` because the swissnum index counts its rows in `u32`, which
-/// leaves room for `generation` in the same six words. Row zero is always
-/// oldest. Its older neighbor is newest.
+/// They are `u32` because the cap, `max_sturdyref_cache_entries`, is a `u32`,
+/// which leaves room for `generation` in the same six words. Row zero is
+/// always oldest. Its older neighbor is newest.
 pub const Entry = struct {
     swissnum: []u8,
     far: model.FarRef,
@@ -191,12 +191,11 @@ fn overwrite(self: *Session, swissnum: []const u8, far: model.FarRef) void {
 /// their combined demand, bounded by the cache cap. Once full, eviction makes
 /// room without growth. Direct cache insertions obey the same reservation.
 fn reserveCacheRow(self: *Session) !void {
-    const room = self.limits.max_sturdyref_cache_entries - self.sturdyref_cache.items.len;
-    const demand = @as(usize, self.pending_enlivens.count()) +| 1;
-    const additional = @min(room, demand);
-    const index_additional = std.math.cast(u32, additional) orelse return error.OutOfMemory;
+    const cap = self.limits.max_sturdyref_cache_entries;
+    const room = cap - @min(self.sturdyref_cache.items.len, cap);
+    const additional = @min(room, self.pending_enlivens.count() +| 1);
     try self.sturdyref_cache.ensureUnusedCapacity(self.allocator, additional);
-    try self.sturdyref_cache_index.ensureUnusedCapacity(self.bearer_secret, self.allocator, index_additional);
+    try self.sturdyref_cache_index.ensureUnusedCapacity(self.bearer_secret, self.allocator, additional);
 }
 
 /// Commit a cache row whose list and index capacity were reserved by
