@@ -23,9 +23,6 @@ const Peer = engine.Peer;
 pub const PendingOutbound = struct {
     item: semantic.Outbound,
     charge: usize,
-    /// Pushed inside an open provisional window, so a failed turn retracts it
-    /// (`peer/provisional.zig`).
-    provisional: bool = false,
 };
 
 pub const PendingReservation = budget.PendingReservation;
@@ -131,11 +128,23 @@ pub fn pushPendingAssume(
 ) void {
     std.debug.assert(self.pending_send_reservations != 0);
     self.pending_send_reservations -= 1;
-    self.pending_send.pushAssumeCapacity(.{
-        .item = item,
-        .charge = reservation.charge,
-        .provisional = self.provisional and provisional.retractable(item),
-    });
+    if (self.provisional.isOpen()) self.provisional.add();
+    self.pending_send.pushAssumeCapacity(.{ .item = item, .charge = reservation.charge });
+}
+
+/// Remove the pending row at `index`, keeping every other row in order and
+/// the open window's count.
+pub fn removePendingRow(self: *Peer, index: usize) void {
+    provisional.rowLeaving(self, index);
+    self.pending_send.removePending(index);
+}
+
+/// Pop the newest pending row, keeping the open window's count.
+fn popPendingRow(self: *Peer) ?PendingOutbound {
+    const len = self.pending_send.pending().len;
+    if (len == 0) return null;
+    provisional.rowLeaving(self, len - 1);
+    return self.pending_send.popBack();
 }
 
 pub fn cancelPendingReservation(self: *Peer, reservation: PendingReservation) void {
@@ -205,17 +214,12 @@ pub fn fillStagedRow(self: *Peer, batch: BatchId, appended: usize) void {
     const index = stagedRowIndex(self, batch) orelse unreachable;
     const staged = self.pending_send.pending()[index].item.staged;
     if (staged.release_queued) claimQueuedRelease(self, self.session_state.outbound_answers.targetOf(staged.answer.?) orelse unreachable);
-    if (appended == 0) return self.pending_send.removePending(index);
-    // `appended == 1`: the send pushed exactly the carrier popped here.
-    const filled = self.pending_send.popBack() orelse unreachable;
-    const rows = self.pending_send.pending();
-    rows[index] = .{
-        .item = filled.item,
-        .charge = filled.charge,
-        // The carrier belongs to the turn that made the send, not to
-        // whichever window is open when its gift ids arrive.
-        .provisional = rows[index].provisional and provisional.retractable(filled.item),
-    };
+    if (appended == 0) return removePendingRow(self, index);
+    // `appended == 1`: the send pushed exactly the carrier popped here. The
+    // carrier keeps the row's index, so it belongs to the window that queued
+    // the send, not to whichever window is open when its gift ids arrive.
+    const filled = popPendingRow(self) orelse unreachable;
+    self.pending_send.pending()[index] = filled;
 }
 
 pub const StagedRowRemoval = enum {
@@ -230,7 +234,7 @@ pub const StagedRowRemoval = enum {
 /// Remove the row of a staged carrier that will never be sent.
 pub fn removeStagedRow(self: *Peer, batch: BatchId) StagedRowRemoval {
     const index = stagedRowIndex(self, batch) orelse return .absent;
-    self.pending_send.removePending(index);
+    removePendingRow(self, index);
     trimPendingIfIdle(self);
     const sendable = !self.pending_send.isEmpty() and !blockedOnStaging(self);
     return if (index == 0 and sendable) .unblocked else .removed;
@@ -240,26 +244,31 @@ pub fn removeStagedRow(self: *Peer, batch: BatchId) StagedRowRemoval {
 /// window, so the carrier and everything its batch commits retract with it.
 pub fn stagedRowProvisional(self: *Peer, batch: BatchId) bool {
     const index = stagedRowIndex(self, batch) orelse return false;
-    return self.pending_send.pending()[index].provisional;
+    return provisional.holds(self, index);
 }
 
 /// Withdraw a queued `op:listen` that never reached the wire, undoing what
 /// recording it did. The Node's promise proxy queued it inside a turn that
-/// failed. Nothing steps a Peer while its turn runs, so it is still here.
+/// failed. Nothing steps a Peer while its turn runs, so it is still here and
+/// among the newest rows, and the search starts from the back.
 pub fn withdrawQueuedListen(self: *Peer, listener: model.ExportPosition) void {
-    for (self.pending_send.pending(), 0..) |row, index| switch (row.item) {
-        .message => |message| if (message == .listen and message.listen.listener == .near and
-            message.listen.listener.near.export_position == listener)
-        {
-            self.pending_send.removePending(index);
-            budget.releaseCharge(self, row.charge);
-            self.session_state.retractPreparedListen(message);
-            row.item.deinit(self);
-            trimPendingIfIdle(self);
-            return;
-        },
-        else => {},
-    };
+    var index = self.pending_send.pending().len;
+    while (index != 0) {
+        index -= 1;
+        const row = self.pending_send.pending()[index];
+        const message = switch (row.item) {
+            .message => |message| message,
+            else => continue,
+        };
+        if (message != .listen or message.listen.listener != .near or
+            message.listen.listener.near.export_position != listener) continue;
+        removePendingRow(self, index);
+        budget.releaseCharge(self, row.charge);
+        self.session_state.retractPreparedListen(message);
+        row.item.deinit(self);
+        trimPendingIfIdle(self);
+        return;
+    }
     unreachable;
 }
 
@@ -281,7 +290,7 @@ pub fn takePending(self: *Peer) PendingOutbound {
 
 /// Roll back only the newest staged append on a caller's error path.
 pub fn popPendingBack(self: *Peer) ?PendingOutbound {
-    const pending = self.pending_send.popBack() orelse return null;
+    const pending = popPendingRow(self) orelse return null;
     budget.releaseCharge(self, pending.charge);
     return pending;
 }

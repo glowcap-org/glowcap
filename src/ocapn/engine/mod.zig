@@ -247,8 +247,9 @@ pub const Peer = struct {
     /// never handshakes), and the stub-key in-process fixtures opt out through
     /// `NegotiatingOptions` because their handshakes carry no real signature.
     verify_partner_handshake: bool = false,
-    /// A Vat turn's far sends are being held retractable (ADR-0058).
-    provisional: bool = false,
+    /// A Vat turn's far sends are being held retractable (ADR-0058), and
+    /// where in `pending_send` they are.
+    provisional: peer_provisional.Window = .closed,
     /// The Host refused this session input for outbound pressure, and the
     /// Node holds an action seat for the flush that reports relief
     /// (`latchOutboundRelief`).

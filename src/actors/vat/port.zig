@@ -422,7 +422,7 @@ fn releaseReservedAnswer(port: *Port, answer: engine.OutboundAnswerTarget) void 
 /// the break its retraction fires.
 fn enrollFarSend(vat: *Vat, port: *Port, answered: bool) Error!void {
     const peer = port.peer;
-    if (vat.turn_depth != 0 and !peer.provisional) {
+    if (vat.turn_depth != 0 and !peer.provisional.isOpen()) {
         try vat.enrollTurn(.{ .ctx = port, .commit = commitTurn, .abort = abortTurn });
         peer.openProvisional();
     }

@@ -167,6 +167,7 @@ comptime {
         _ = @import("engine/give_location_test.zig");
         _ = @import("engine/peer/ownership_test.zig");
         _ = @import("engine/peer/encoded_send_test.zig");
+        _ = @import("engine/peer/provisional_window_test.zig");
         _ = @import("engine/peer/freight_send_test.zig");
         _ = @import("engine/peer/answer_release_test.zig");
         _ = @import("engine/peer/v1_translation/gc_test.zig");
