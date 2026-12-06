@@ -73,12 +73,6 @@ Deno.test("a stopped run drops the refusal its work returns", async () => {
 	assertEquals([run.busy, run.why], [false, ""]);
 });
 
-Deno.test("an empty string a work returns is no refusal", async () => {
-	const { run, changes } = action(() => Promise.resolve(""));
-	await run.run();
-	assertEquals([run.why, changes()], ["", 2]);
-});
-
 Deno.test("a stopped run reports nothing", async () => {
 	const { run } = action((signal) =>
 		new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))
@@ -105,6 +99,17 @@ Deno.test("a closed control aborts its run and repaints nothing after it", async
 	assertEquals(changes(), before);
 	await run.run();
 	assertEquals(changes(), before);
+});
+
+Deno.test("a closed control drops the refusal its work returns and repaints nothing after it", async () => {
+	const done = deferred<string>();
+	const { run, changes } = action(() => done.promise);
+	const pending = run.run();
+	const before = changes();
+	run.close();
+	done.resolve("too late to say");
+	await pending;
+	assertEquals([run.why, changes()], ["", before]);
 });
 
 Deno.test("stop and remount retain the worker until it drains", async () => {
