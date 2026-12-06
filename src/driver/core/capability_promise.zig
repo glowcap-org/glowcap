@@ -181,20 +181,21 @@ fn settledPending(self: *Host, row: *const Row) void {
 }
 
 /// Resolve the Node's routed capability into the ordinary Host capability the
-/// promise row owns. The Node action is only consumed after this succeeds, so
-/// allocation failure leaves the exact settlement retryable. A projection
-/// recipient whose outbound pressure stops the settle is reported with its
-/// projection still owed, so the drain parks the action on that recipient.
+/// promise row owns. The Node action is only consumed after this succeeds or
+/// the promise breaks. The retry set is `retriesLater`: allocation failure
+/// leaves the exact settlement retryable, and a projection recipient whose
+/// outbound pressure stops the settle is reported with its projection still
+/// owed, so the drain parks the action on that recipient. A route or session
+/// that is gone, and every other refusal of the lift, such as a condemned
+/// exporter session, never clears, so the promise breaks with its name.
 pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.CapabilityRouteId) !host_pump.ActionOutcome {
     const row = self.capability_promises.getPtr(id) orelse return .done;
     const lifted = switch (row.state) {
         .pending => blk: {
-            const route = self.node.routeCapability(route_id) orelse return error.UnknownCapability;
-            const session = self.sessions.get(route.peer_handle) orelse return error.UnknownCapability;
-            const lifted = try self.liftCapabilityTracked(
-                session,
-                .{ .routed = .{ .id = route_id } },
-            );
+            const lifted = liftRoute(self, route_id) catch |err| {
+                if (retriesLater(err)) return err;
+                return breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
+            };
             row.state = .{ .settling = lifted };
             settledPending(self, row);
             self.commitCapabilityLift(lifted);
@@ -204,6 +205,12 @@ pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.Capability
         .settling_data, .breaking, .fulfilled, .fulfilled_data, .broken => return .done,
     };
     return fulfillLifted(self, id, lifted);
+}
+
+fn liftRoute(self: *Host, route_id: model.CapabilityRouteId) !Host.CapabilityLift {
+    const route = self.node.routeCapability(route_id) orelse return error.UnknownCapability;
+    const session = self.sessions.get(route.peer_handle) orelse return error.UnknownCapability;
+    return self.liftCapabilityTracked(session, .{ .routed = .{ .id = route_id } });
 }
 
 /// Finish a promise whose settled capability is lifted and held in its
