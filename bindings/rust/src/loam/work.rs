@@ -195,8 +195,13 @@ async fn execute(mut custody: Custody) -> Result<()> {
 }
 
 /// The Host failure a completion code leaves, or `Ok` when nothing is left
-/// for the Host. A stale completion names work the core already dropped, and
-/// recovery owns an uncertain store, so neither ends the drive loop.
+/// for the Host.
+///
+/// The stale code covers two causes. A stale completion names work the core
+/// already retired, so there is nothing left to install. `WorkerNotRetired`
+/// shares the code and leaves the work uncompleted, so `Retirement` retries it
+/// and parks the handle for `finish_retired`. Recovery owns an uncertain
+/// store. None of these ends the drive loop.
 fn completion_failure(code: i32) -> Result<()> {
 	if code == ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION || code == ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED {
 		return Ok(());

@@ -93,7 +93,9 @@ pub const Worker = struct {
     pub const Slot = struct {
         active: bool = false,
         request: Request = undefined,
-        /// Written only by `settle` and read only by `Worker.complete`.
+        /// Written only by `settle`. `Worker.run` and the C ABI read whether a
+        /// result exists, and only `Carried.land` turns its failure back into
+        /// an error.
         result: ?Carried = null,
         completed: bool = false,
 

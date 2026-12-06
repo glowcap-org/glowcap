@@ -60,6 +60,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- The Loam C ABI returns a code of its own for six storage refusals that returned `GLOWCAP_ERR_INVALID_ARGUMENT`. `WriteWouldBlock` returns `GLOWCAP_ERR_WOULD_BLOCK` and `Overflow` returns `GLOWCAP_ERR_INTERNAL`. `StorageCapacity` and `TransactionCapacity` return `GLOWCAP_ERR_IO`, and `RevisionConflict` and `StaleWriter` return `GLOWCAP_LOAM_ERR_UNCHANGED`. Match these codes where code treated them as an invalid argument. The Rust binding no longer stops its Host when a storage completion is stale.
 - A storage read that fails is reported to the operation that asked for it and no longer also stops the Host. The Loam C ABI's work completion returns OK for such a read, and returns the read's error only when no operation was waiting on it.
 - The Rust binding's `ErrorKind` has a `WouldBlock` variant for `GLOWCAP_ERR_WOULD_BLOCK`. Match `ErrorKind::WouldBlock` where code matched `ErrorKind::Other(WOULD_BLOCK)`, because that code no longer reaches `Other`.
 - A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
