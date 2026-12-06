@@ -1,15 +1,14 @@
 //! The vow rows each session holds, as two intrusive lists headed on the
 //! session, so a close reads its own rows and no other session's.
 //!
-//! - `owned`: published rows whose `owner` is the session.
+//! - `owned`: published rows whose producer is the session.
 //! - `held`: rows that hold one of the session's pending operations, a
 //!   resolver row owing it a deferred answer or a row forwarding its wire
 //!   call.
 //!
-//! A row enters a list at `publishRow` or through `setOwner` and
-//! `setForwarded`, which every write of those fields takes, and leaves at
-//! `retireRow`. Each link sits in the row, which is its own heap block. A
-//! link's `pprev` points at the head or at the previous row's `next`, so an
+//! Publication, a producer move, and binding a reply update the relevant
+//! lists. A row leaves both at retirement. Each link sits in the row's own
+//! heap block. Its `pprev` points at the head or the previous row's `next`, so an
 //! unlink needs no session and rewrites the head only when the row is first.
 
 const std = @import("std");
@@ -51,10 +50,10 @@ fn linkOf(row: *VowRow, comptime list: List) *Link {
 fn listPeer(row: *const VowRow, comptime list: List) ?engine.PeerHandle {
     return switch (list) {
         .owned => row.peer(),
-        .held => switch (row.forwarded) {
+        .held => switch (row.role) {
             .local_resolver, .wire_resolver => |held| held.peer,
-            .wire_answer => |source| source,
-            .none, .owning => null,
+            .wire_forward => |forward| forward.source,
+            else => null,
         },
     };
 }
@@ -81,31 +80,34 @@ pub fn unlink(row: *VowRow, comptime list: List) void {
 /// Link a row `publishRow` publishes onto its owning session's list. `home`
 /// is that session, or null for a row no session owns.
 pub fn publish(row: *VowRow, home: ?*HostSession) void {
-    std.debug.assert((home == null) == (row.owner != .session));
+    std.debug.assert((home == null) == (row.role != .session));
     const session = home orelse return;
-    std.debug.assert(row.owner.session == session.peer_handle);
+    std.debug.assert(row.role.session == session.peer_handle);
     link(&session.vow_rows, row, .owned);
 }
 
-/// Every write of a row's `owner`. `home` is the new owning session of a
-/// published row, and null for an unpublished row or an owner that is not a
-/// session.
-pub fn setOwner(row: *VowRow, owner: VowRow.Owner, home: ?*HostSession) void {
+/// Move the producer of a published deferred send.
+pub fn moveProducer(row: *VowRow, home: *HostSession) void {
+    std.debug.assert(row.role == .session);
     unlink(row, .owned);
-    row.owner = owner;
-    const session = home orelse return;
-    std.debug.assert(listPeer(row, .owned) == session.peer_handle);
-    link(&session.vow_rows, row, .owned);
+    row.role = .{ .session = home.peer_handle };
+    link(&home.vow_rows, row, .owned);
 }
 
-/// Every write of a row's `forwarded`. `holder` is the session whose
-/// operation a published row now holds, and null otherwise.
-pub fn setForwarded(row: *VowRow, forwarded: VowRow.Forwarded, holder: ?*HostSession) void {
-    unlink(row, .held);
-    row.forwarded = forwarded;
-    const session = holder orelse return;
-    std.debug.assert(listPeer(row, .held) == session.peer_handle);
+/// A committed deferred reply owes its holder one pending operation.
+pub fn holdResolver(row: *VowRow, role: VowRow.Role, session: *HostSession) void {
+    std.debug.assert(row.role == .unassigned);
+    std.debug.assert(role.resolverPeer() == session.peer_handle);
+    row.role = role;
     link(&session.vow_rows, row, .held);
+}
+
+/// A forwarded wire call holds its source operation as well as its producer's.
+pub fn holdWireForward(row: *VowRow, source: *HostSession) void {
+    std.debug.assert(row.role == .session);
+    const producer = row.role.session;
+    row.role = .{ .wire_forward = .{ .producer = producer, .source = source.peer_handle } };
+    link(&source.vow_rows, row, .held);
 }
 
 /// Take a retiring row off both lists.
@@ -115,7 +117,7 @@ pub fn retire(row: *VowRow) void {
 }
 
 /// Test builds check, where a Host verb ends, that every published row is on
-/// exactly the lists its `owner` and `forwarded` name, and that each list
+/// exactly the lists its role names, and that each list
 /// holds only such rows.
 pub fn checkLists(self: *Host) void {
     if (comptime !builtin.is_test or builtin.optimize != .debug) return;
@@ -135,10 +137,13 @@ pub fn checkLists(self: *Host) void {
     };
     var expected: usize = 0;
     var rows = self.vows.valueIterator();
-    while (rows.next()) |row| inline for (lists) |list| {
-        const member = listPeer(row.*, list) != null;
-        std.debug.assert(member == (linkOf(row.*, list).pprev != null));
-        if (member) expected += 1;
-    };
+    while (rows.next()) |row| {
+        std.debug.assert(row.*.role != .unassigned);
+        inline for (lists) |list| {
+            const member = listPeer(row.*, list) != null;
+            std.debug.assert(member == (linkOf(row.*, list).pprev != null));
+            if (member) expected += 1;
+        }
+    }
     std.debug.assert(listed == expected);
 }

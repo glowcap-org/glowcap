@@ -280,9 +280,10 @@ custody costs.
   `VowRow.links` adds four pointers per live vow row, one next pointer and one
   pointer to the referencing link for each of its two memberships. A deferred
   answer's resolver id fits beside its peer in the forwarded destination.
-  There is no separate index allocation. Close walks the session's own rows.
-  The 64-bit costs are 16 more bytes per session and 32 more per vow row,
-  with total sizes bounded by the two compile-time struct budgets.
+  Close walks the session's own rows without allocating a separate index.
+  - The shared custody and reply tag keeps the 64-bit sizes at 536 bytes per
+    session and 256 per vow row. Both stay in their existing SMP allocator
+    size classes. Custom allocators receive 16 more bytes per object.
 - **Session close timing**: `Host.session_close_timing` (ADR-0030). One gpa map
   row per finite-grace session close, removed at `Host.markSessionTerminating`
   or tolerantly at `freeSessionShell`. Cancel and unbounded finishes pay

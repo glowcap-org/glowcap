@@ -34,13 +34,12 @@ const host_admission = @import("../host/admission.zig");
 /// local listen record. `inner` receives the resolution as a bounded borrow.
 /// Without one, settlement queues an owned completion for the embedder.
 pub const VowRow = struct {
-    /// Two intrusive links add four pointers. The resolver id fits beside its
-    /// peer in the forwarded payload by carrying the route in the union tag.
-    pub const size_budget_bytes = 272;
+    /// Keep the indexed row in the SMP allocator's existing 256-byte slot.
+    pub const size_budget_bytes = 256;
 
     host: *Host,
-    /// Written through `session_rows.setOwner`.
-    owner: Owner,
+    /// Changes that affect an index go through `session_rows`.
+    role: Role,
     id: u64,
     vow: actors.Vow,
     kind: Kind = .plain,
@@ -69,37 +68,30 @@ pub const VowRow = struct {
     /// reads. `.none` while the completion is still queued for the drain,
     /// and for every local row.
     completion: Completion = .none,
-    /// The actual deferred reply destination, independent of the resolver
-    /// row's sessionless storage. Written through `session_rows.setForwarded`.
-    forwarded: Forwarded = .none,
     /// The row's places on its sessions' lists (`session_rows.zig`).
     links: session_rows.Links = .{},
 
-    pub const Owner = union(enum) {
+    /// Custody and reply destination share one discriminant. Only a forwarded
+    /// wire call belongs to both a producer session and an answer session.
+    pub const Role = union(enum) {
         session: engine.PeerHandle,
-        resolver,
+        wire_forward: struct { producer: engine.PeerHandle, source: engine.PeerHandle },
+        /// A sessionless reservation before its producer or resolver commits.
+        unassigned,
         /// A settled local public handle retains no producer or wire answer.
         public_local,
         /// Strong producer custody. Its observer is weak, so cancellation
         /// detaches only the result buffer, not this row or queued input.
         owning: *@import("../host/local_delivery.zig").Producer,
-    };
-
-    /// Owning results never pass through model refs.
-    pub const Forwarded = union(enum) {
-        none,
         /// A resolver row owing a deferred answer to a local listener.
         local_resolver: SessionResolver,
         /// A resolver row owing a deferred answer to the partner.
         wire_resolver: SessionResolver,
-        /// A wire call forwarded to a sibling session. The producing row owns
-        /// this source session's pending operation until it retires.
-        wire_answer: engine.PeerHandle,
-        owning: struct { producer: *@import("../host/local_delivery.zig").Producer, resolver: u64 },
+        owning_resolver: struct { producer: *@import("../host/local_delivery.zig").Producer, resolver: u64 },
 
         pub const SessionResolver = struct { peer: engine.PeerHandle, resolver: u64 };
 
-        pub fn resolverPeer(self: Forwarded) ?engine.PeerHandle {
+        pub fn resolverPeer(self: Role) ?engine.PeerHandle {
             return switch (self) {
                 .local_resolver, .wire_resolver => |target| target.peer,
                 else => null,
@@ -112,8 +104,9 @@ pub const VowRow = struct {
     pub const Kind = enum { plain, fetch };
 
     pub fn peer(self: *const VowRow) ?engine.PeerHandle {
-        return switch (self.owner) {
+        return switch (self.role) {
             .session => |peer_handle| peer_handle,
+            .wire_forward => |forward| forward.producer,
             else => null,
         };
     }
@@ -205,8 +198,8 @@ pub fn retireRow(self: *Host, row: *VowRow) void {
     const removed = self.vows.fetchRemove(row.id) orelse unreachable;
     std.debug.assert(removed.value == row);
     session_rows.retire(row);
-    if (row.forwarded == .wire_answer) {
-        const source = self.sessionForPeer(row.forwarded.wire_answer) orelse unreachable;
+    if (row.role == .wire_forward) {
+        const source = self.sessionForPeer(row.role.wire_forward.source) orelse unreachable;
         self.finishSessionOperation(source);
     }
     self.allocator.destroy(row);
@@ -267,10 +260,10 @@ fn settleRow(self: *Host, row: *VowRow, resolution: actors.Resolution) void {
     std.debug.assert(!row.settled);
     const inner = row.inner;
     const kind = row.kind;
-    if (row.owner == .owning) {
-        const source = row.owner.owning;
+    if (row.role == .owning) {
+        const source = row.role.owning;
         const public = source.destination == .public;
-        if (public) session_rows.setOwner(row, .public_local, null);
+        if (public) row.role = .public_local;
         source.settle(resolution);
         markRowSettled(self, row);
         if (!public) {

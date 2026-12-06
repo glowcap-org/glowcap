@@ -519,7 +519,7 @@ test "core host owning local warmed custody allocates only its producer and vow 
         counted.allocs = 0;
         const call = try host.callLocalCapability(a, target, "echo", &.{value}, 4096);
         const Row = @TypeOf(host.vows.get(0).?.*);
-        const Producer = @TypeOf(host.vows.get(0).?.owner.owning.*);
+        const Producer = @TypeOf(host.vows.get(0).?.role.owning.*);
         if (@sizeOf(usize) == 8) {
             // The row's watching promise (ADR-0068) is an optional id, and
             // its held completion is a value with its arena state or a

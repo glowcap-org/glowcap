@@ -245,7 +245,7 @@ pub fn callAdmitted(host: *host_mod.Host, allocator: std.mem.Allocator, target: 
     errdefer call.deinit();
     const row = try vows.reserveRow(host, null, .plain, .none, id);
     errdefer host.allocator.destroy(row);
-    @import("../vows/session_rows.zig").setOwner(row, .{ .owning = source }, null);
+    row.role = .{ .owning = source };
     const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
     row.vow = try enqueue(host, source, target, verb, args, charge, installed);
     row.pending_cancel = .{ .row_listener = installed };
@@ -349,7 +349,7 @@ pub fn cancel(host: *host_mod.Host) void {
     var entries = host.resolver_index.iterator();
     while (entries.next()) |entry| {
         const row = host.vows.get(entry.value_ptr.vow_id) orelse unreachable;
-        if (row.forwarded == .owning) {
+        if (row.role == .owning_resolver) {
             const id = entry.key_ptr.*;
             @import("../vows/resolvers.zig").terminateOwned(host, id);
         }

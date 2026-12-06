@@ -112,7 +112,7 @@ Releases before 0.1.7 are in the
 - Installing or updating with a development build of the CLI verifies its files about 8 times faster.
 - A Host step looks only at the sessions whose unread input it can move now, so its cost no longer grows with the number of sessions it serves that are idle or waiting for their partner to read.
 - A Host finds the promise a partner passes back from that promise's own record, so the cost no longer grows with the number of promises the Host holds.
-- Closing a Host session now reads only that session's own vow rows, so its cost no longer grows with the vows other sessions hold.
+- A closing Host session now retires its ordinary vows and deferred answers without walking the Host's vow and resolver tables.
 - An answer that resolves to a promise the Host had passed to that partner is that same promise to the application, where before it was a second one. If the promise is already broken, the answer breaks with its reason.
 - On the next profile, releasing a partner's promise while a listen on it waits sends its `op:gc-exports` when that listen settles or is given up, not at the release.
 

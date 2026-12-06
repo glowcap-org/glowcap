@@ -57,15 +57,15 @@ pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) 
         .vat_resolver = pair.resolver,
     });
     turn.forwardReservedVow(forward_reservation, pair.vow);
-    const destination: VowRow.Forwarded.SessionResolver = .{
+    const destination: VowRow.Role.SessionResolver = .{
         .peer = session.peer_handle,
         .resolver = resolver_id,
     };
-    const forwarded: VowRow.Forwarded = if (turn.origin == .eventual)
+    const role: VowRow.Role = if (turn.origin == .eventual)
         .{ .local_resolver = destination }
     else
         .{ .wire_resolver = destination };
-    session_rows.setForwarded(row, forwarded, session);
+    session_rows.holdResolver(row, role, session);
     self.beginSessionOperation(session);
     return resolver_id;
 }
@@ -80,7 +80,7 @@ pub fn fulfill(self: *Host, resolver_id: u64, value: model.Argument) !void {
     if (!try model.argumentIsPlainData(&value)) return error.ForeignArgument;
     if (self.resolver_index.get(resolver_id)) |entry| {
         const row = self.vows.get(entry.vow_id) orelse unreachable;
-        if (row.forwarded == .owning) {
+        if (row.role == .owning_resolver) {
             var arena = std.heap.ArenaAllocator.init(self.allocator);
             defer arena.deinit();
             const converted = try @import("../value_copy.zig").copy(@import("../value.zig").Value, arena.allocator(), value);
@@ -100,16 +100,16 @@ pub fn fulfillValue(self: *Host, resolver_id: u64, value: @import("../value.zig"
     if (!self.resolver_ids.issued(resolver_id)) return error.NoSuchResolver;
     const entry = self.resolver_index.get(resolver_id) orelse return error.AlreadySettled;
     const row = self.vows.get(entry.vow_id) orelse unreachable;
-    if (row.forwarded == .owning) {
-        const producer = row.forwarded.owning.producer;
+    if (row.role == .owning_resolver) {
+        const producer = row.role.owning_resolver.producer;
         try producer.prepare(value);
         errdefer producer.cancelPreparation();
         try settle(self, resolver_id, .{ .fulfilled = .{ .void = {} } }, null);
         return;
     }
-    const peer = row.forwarded.resolverPeer() orelse return HostError.ForeignArgument;
+    const peer = row.role.resolverPeer() orelse return HostError.ForeignArgument;
     const session = self.sessions.get(peer) orelse return HostError.ForeignArgument;
-    const local_answer = row.forwarded == .local_resolver;
+    const local_answer = row.role == .local_resolver;
     var prepared = try self.prepareValues(session, arena, &.{value});
     defer prepared.deinit();
     // Only the served wire answer produces outbound occurrences. Local
@@ -136,8 +136,8 @@ pub fn reject(self: *Host, resolver_id: u64, kind: @import("../host/action.zig")
     if (!self.resolver_ids.issued(resolver_id)) return error.NoSuchResolver;
     const entry = self.resolver_index.get(resolver_id) orelse return error.AlreadySettled;
     const row = self.vows.get(entry.vow_id) orelse unreachable;
-    if (row.forwarded != .owning) return settle(self, resolver_id, .{ .broken = reason }, null);
-    const producer = row.forwarded.owning.producer;
+    if (row.role != .owning_resolver) return settle(self, resolver_id, .{ .broken = reason }, null);
+    const producer = row.role.owning_resolver.producer;
     const previous = producer.failure_kind;
     producer.failure_kind = kind;
     errdefer producer.failure_kind = previous;
@@ -161,7 +161,7 @@ fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, staging:
     const entry = self.resolver_index.get(resolver_id) orelse
         return error.AlreadySettled;
     const row = self.vows.get(entry.vow_id) orelse unreachable;
-    const forwarded = row.forwarded;
+    const role = row.role;
     switch (resolution) {
         .fulfilled => |value| {
             if (staging) |prepared| {
@@ -177,9 +177,9 @@ fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, staging:
     std.debug.assert(self.resolver_index.remove(resolver_id));
     settlement.retireRow(self, row);
 
-    if (forwarded == .owning) {
-        forwarded.owning.producer.release();
-    } else if (forwarded.resolverPeer()) |peer_handle| {
+    if (role == .owning_resolver) {
+        role.owning_resolver.producer.release();
+    } else if (role.resolverPeer()) |peer_handle| {
         const session = self.sessions.get(peer_handle) orelse return;
         self.finishSessionOperation(session);
         host_pump.markDirty(self, peer_handle);
@@ -210,7 +210,7 @@ fn deferOwned(self: *Host, turn: *actors.Turn) !u64 {
     const pair = self.vat.spawnReservedVow(reservation);
     row.vow = pair.vow;
     producer.retain();
-    session_rows.setForwarded(row, .{ .owning = .{ .producer = producer, .resolver = resolver } }, null);
+    row.role = .{ .owning_resolver = .{ .producer = producer, .resolver = resolver } };
     vows.publishRow(self, row, null);
     self.vow_ids.commit(row.id);
     self.resolver_ids.commit(resolver);
@@ -223,7 +223,7 @@ fn keepOwnedResolver(_: *anyopaque, _: *actors.Vat) void {}
 
 fn abortOwnedResolver(ctx: *anyopaque, _: *actors.Vat, _: Broken) void {
     const row: *settlement.VowRow = @ptrCast(@alignCast(ctx));
-    terminateOwned(row.host, row.forwarded.owning.resolver);
+    terminateOwned(row.host, row.role.owning_resolver.resolver);
 }
 
 /// Terminal rollback/cancellation consumes only an exclusively held owning
@@ -232,7 +232,7 @@ fn abortOwnedResolver(ctx: *anyopaque, _: *actors.Vat, _: Broken) void {
 pub fn terminateOwned(self: *Host, resolver: u64) void {
     const entry = self.resolver_index.get(resolver) orelse unreachable;
     const row = self.vows.get(entry.vow_id) orelse unreachable;
-    const producer = row.forwarded.owning.producer;
+    const producer = row.role.owning_resolver.producer;
     self.vat.breakVowTerminal(entry.vat_resolver, "TurnAborted");
     settlement.markRowSettled(self, row);
     std.debug.assert(self.resolver_index.remove(resolver));

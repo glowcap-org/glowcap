@@ -109,8 +109,8 @@ pub fn release(self: *Host, vow_id: u64) !void {
     // A row settled by its fire has a completion queued for the drain, or
     // drained already. A row this release cancels has neither.
     const fired = row.settled;
-    if (row.owner == .owning) {
-        if (row.owner.owning.destination != .public) return error.SessionlessVow;
+    if (row.role == .owning) {
+        if (row.role.owning.destination != .public) return error.SessionlessVow;
         @import("../host/local_completion.zig").releasePending(self, row);
         return;
     }
@@ -199,7 +199,7 @@ fn retireReleased(self: *Host, row: *VowRow, fired: bool) void {
 /// rows then cancel their exact producer before destruction.
 pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) void {
     const peer_handle = session.peer_handle;
-    while (session.vow_rows.held) |row| switch (row.forwarded) {
+    while (session.vow_rows.held) |row| switch (row.role) {
         .local_resolver, .wire_resolver => |held| {
             std.debug.assert(held.peer == peer_handle);
             const entry = self.resolver_index.get(held.resolver) orelse unreachable;
@@ -219,15 +219,15 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
             settlement.retireRow(self, row);
             self.finishSessionOperation(session);
         },
-        .wire_answer => |source| {
-            std.debug.assert(source == peer_handle);
+        .wire_forward => |forward| {
+            std.debug.assert(forward.source == peer_handle);
             retireWireAnswer(self, row, reason);
         },
-        .none, .owning => unreachable,
+        else => unreachable,
     };
 
     while (session.vow_rows.owned) |row| {
-        if (row.forwarded == .wire_answer) {
+        if (row.role == .wire_forward) {
             retireWireAnswer(self, row, reason);
             continue;
         }

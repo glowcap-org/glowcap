@@ -320,7 +320,7 @@ pub fn moveDeferredVow(self: *Host, vow_id: u64, target: *HostSession) void {
     if (source_peer == target.peer_handle) return;
     if (self.sessions.get(source_peer)) |source| self.finishSessionOperation(source);
     self.beginSessionOperation(target);
-    session_rows.setOwner(row, .{ .session = target.peer_handle }, target);
+    session_rows.moveProducer(row, target);
     if (row.watcher) |watcher| capability_promise.vowMoved(self, watcher, target.peer_handle);
 }
 
@@ -365,7 +365,7 @@ pub fn reserveRow(
     errdefer self.allocator.destroy(row);
     row.* = .{
         .host = self,
-        .owner = if (session) |s| .{ .session = s.peer_handle } else .resolver,
+        .role = if (session) |s| .{ .session = s.peer_handle } else .unassigned,
         .id = id,
         .vow = undefined,
         .kind = kind,

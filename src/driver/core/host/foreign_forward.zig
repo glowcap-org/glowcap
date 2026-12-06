@@ -152,8 +152,7 @@ pub fn beginWire(host: *host_mod.Host, source: *host_mod.HostSession, destinatio
         .listener = .{ .ctx = self, .func = WireForward.complete },
     }, proof);
     const row = host.vows.get(id).?;
-    std.debug.assert(row.forwarded == .none);
-    @import("../vows/session_rows.zig").setForwarded(row, .{ .wire_answer = source.peer_handle }, source);
+    @import("../vows/session_rows.zig").holdWireForward(row, source);
     host.beginSessionOperation(source);
     answer.commit(turn);
 }
