@@ -82,7 +82,7 @@ async fn fetches_end_with_their_share_of_the_replys_deadline() {
 	.await
 	.expect("the fetches outlasted the reply's deadline");
 	assert_eq!(
-		fetched,
+		fetched.unwrap(),
 		[[
 			Fetched::Skipped(OUT_OF_TIME.into()),
 			Fetched::Skipped(OUT_OF_TIME.into())
@@ -143,7 +143,7 @@ async fn a_later_file_numbers_after_the_highest_saved_index() {
 	let ends = Instant::now() + std::time::Duration::from_secs(30);
 	let at = (&rooms, &store);
 	let saved = fetch(at, &work, TurnId(1), &[first], ends, pending()).await;
-	assert_eq!(saved, [[Fetched::Saved("inbox/1/1-image.png".into())]]);
+	assert_eq!(saved.unwrap(), [[Fetched::Saved("inbox/1/1-image.png".into())]]);
 	let saved = fetch_more(at, &work, TurnId(1), &[second], ends, pending()).await;
 	assert_eq!(saved, [[Fetched::Saved("inbox/1/2-image.png".into())]]);
 	std::fs::remove_file(work.join("inbox/1/1-image.png")).unwrap();
@@ -279,7 +279,7 @@ async fn a_clear_waits_for_the_write_in_flight_and_removes_what_it_saved() {
 	assert_eq!(names(&inbox), ["1-image.png"]);
 	let cleared = clear.await;
 	let past = format!("it is larger than the {FILE_CAP} byte limit");
-	assert_eq!(cleared, [[Fetched::Skipped(past)]]);
+	assert_eq!(cleared.unwrap(), [[Fetched::Skipped(past)]]);
 	assert_eq!(names(&inbox), Vec::<String>::new());
 }
 
@@ -297,12 +297,12 @@ async fn a_fetch_out_of_time_mid_write_leaves_no_sibling() {
 	let first = [first];
 	let mut fetching = pin!(fetch((&rooms, &store), &work, TurnId(1), &first, ends, pending()));
 	between(fetching.as_mut(), &inbox).await;
-	assert_eq!(fetching.await, [[Fetched::Skipped(OUT_OF_TIME.into())]]);
+	assert_eq!(fetching.await.unwrap(), [[Fetched::Skipped(OUT_OF_TIME.into())]]);
 	assert_eq!(names(&inbox), Vec::<String>::new());
 }
 
 /// A clear whose stop comes while it waits for a write in flight clears and
-/// saves nothing, and each file says the stop ended it.
+/// saves nothing, and tells no outcome.
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_fetch_stopped_while_it_waits_to_clear_clears_nothing() {
@@ -327,7 +327,7 @@ async fn a_fetch_stopped_while_it_waits_to_clear_clears_nothing() {
 	assert!(clear.as_mut().now_or_never().is_none(), "the clear did not wait");
 	stop.notify_one();
 	let cleared = clear.now_or_never().expect("the stop did not end the wait");
-	assert_eq!(cleared, [[Fetched::Skipped(STOPPED.into())]]);
+	assert_eq!(cleared, None);
 	drop(writing);
 	assert_eq!(names(&work.join("inbox/1")), ["1-image.png"]);
 }
@@ -349,7 +349,7 @@ async fn a_stop_mid_write_skips_the_files_after_it() {
 	between(fetching.as_mut(), &inbox).await;
 	stop.notify_one();
 	let stopped = Fetched::Skipped(STOPPED.into());
-	assert_eq!(fetching.await, [[stopped.clone()], [stopped]]);
+	assert_eq!(fetching.await.unwrap(), [[stopped.clone()], [stopped]]);
 	assert_eq!(names(&inbox), Vec::<String>::new());
 }
 
@@ -393,7 +393,7 @@ async fn a_removal_waits_for_the_write_in_flight() {
 }
 
 /// A clear whose time runs out while it waits for a write in flight clears
-/// and saves nothing, and each file says the time ended it.
+/// and saves nothing, and tells no outcome.
 #[cfg(feature = "test-support")]
 #[tokio::test(start_paused = true)]
 async fn a_fetch_out_of_time_while_it_waits_to_clear_clears_nothing() {
@@ -408,7 +408,7 @@ async fn a_fetch_out_of_time_while_it_waits_to_clear_clears_nothing() {
 	let second = [second];
 	let ends = Instant::now() + Duration::from_secs(1);
 	let cleared = fetch((&rooms, &store), &work, TurnId(1), &second, ends, pending()).await;
-	assert_eq!(cleared, [[Fetched::Skipped(OUT_OF_TIME.into())]]);
+	assert_eq!(cleared, None);
 	drop(writing);
 	assert_eq!(names(&work.join("inbox/1")), ["1-image.png"]);
 }

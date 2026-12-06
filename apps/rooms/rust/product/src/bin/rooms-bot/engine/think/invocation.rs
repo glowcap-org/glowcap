@@ -354,7 +354,9 @@ pub(super) async fn attempt<R: Rooms>(
 	};
 	let triggers = asked.triggers.clone();
 	// A stop ends the fetches at their next read, so no write is cut between
-	// its steps, and the run does not start.
+	// its steps, and the run does not start. An inbox that could not be
+	// cleared in the fetches' time is never the harness's: the attempt ends
+	// out of time.
 	let fetched = inbox::fetch(
 		(env.rooms, env.store),
 		&workdir,
@@ -367,6 +369,9 @@ pub(super) async fn attempt<R: Rooms>(
 	if *stop.borrow() {
 		return Ok(Run::NotStarted);
 	}
+	let Some(fetched) = fetched else {
+		return Ok(super::run_of(env, &format!("turn {}", id.0), Finish::TimedOut));
+	};
 	let listing = home::listing(env.store.root());
 	if listing.unnamed > 0 {
 		env.store.log(&format!(
@@ -569,3 +574,7 @@ fn keep_session<R: Rooms>(
 			.log(&format!("{tag}: keeping the harness session failed: {error}"));
 	}
 }
+
+#[cfg(test)]
+#[cfg(feature = "test-support")]
+mod tests;
