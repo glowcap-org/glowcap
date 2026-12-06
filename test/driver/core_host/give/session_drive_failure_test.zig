@@ -329,3 +329,24 @@ test "core host: a drive refused under backpressure keeps its session open and i
     try std.testing.expect(f.pair_b.b.control.flush_pending);
     try std.testing.expect(f.pair_b.b.lastAbort() == null);
 }
+
+test "core host: a failure on a session already retired quietly keeps its cause, queues no abort, and is recorded beside it" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    // Transport loss retires the session without an abort and leaves its
+    // Peer open. The retired session cannot flush an abort from a later failure.
+    try f.server.transportClosed(f.pair_b.b, "transport lost");
+    try std.testing.expect(f.pair_b.b.isTerminating());
+    try std.testing.expect(!f.pair_b.b.sessionClosed());
+    f.pair_b.b.served.port.peer.recordFailure(error.PeerGone);
+
+    driver.core.testing.endSession(&f.server, f.pair_b.b, error.MalformedMessage);
+
+    try std.testing.expect(!f.pair_b.b.sessionClosed());
+    try std.testing.expect(!f.pair_b.b.served.hasOutbound());
+    try std.testing.expectEqual(@as(usize, 0), try f.deliverToPartner());
+    const cause = f.pair_b.b.lastAbort() orelse return error.NoCauseRecorded;
+    try std.testing.expectEqualStrings("PeerGone", cause.error_name);
+    try std.testing.expectEqualStrings("MalformedMessage", cause.secondary_error_name.name() orelse return error.NoConsequenceRecorded);
+}

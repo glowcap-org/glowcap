@@ -57,9 +57,10 @@ fn dispatchFed(self: *Host, session: *HostSession, body: anytype) !void {
 /// removed the event, so retrying the frame would replay protocol authority.
 /// So does a stream suffix the tail could not retain after a frame of the same
 /// call dispatched: the stream position is gone, so a retry would repeat bytes.
-/// Backpressure mid-dispatch is a consumed frame: its bytes dispatched or
-/// stayed owned in the tail, so the next verb observes the pressure instead
-/// of inviting a replay. Every other refusal is the caller's.
+/// Backpressure reported after dispatch starts is a consumed frame. If it
+/// closed the Peer, retire the Host session with its recorded cause. Otherwise
+/// its remaining work is retained. Only preflight asks the caller to retry
+/// for outbound pressure.
 fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @TypeOf(err)!void {
     if (err == error.EventServeOutOfMemory) {
         host_pump.condemnAndClose(self, session, .resource_exhausted, "event serve failed under memory pressure");
@@ -69,7 +70,10 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
         host_pump.condemnAndClose(self, session, .resource_exhausted, "stream input could not be retained under memory pressure");
         return;
     }
-    if (err == error.OutboundBackpressure) return;
+    if (err == error.OutboundBackpressure) {
+        if (session.sessionClosed()) host_pump.endSession(self, session, err);
+        return;
+    }
     return err;
 }
 
@@ -160,13 +164,13 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *foundation.seal
             while (true) {
                 if (s.channel.pendingPlaintext()) |plain| {
                     stream_feed.feedStreamChunk(gpa, s.c, plain, s.was_open) catch |err| {
+                        if (!stream_feed.retryablePressure(s.c, err)) return err;
                         // The Noise record is already authoritative. Keep
                         // its plaintext borrow and own the unread wire
                         // suffix before reporting or retrying upper-layer
                         // pressure.
                         try s.parkSuffix(consumed);
-                        if (host_pump.retriesLater(err)) return;
-                        return err;
+                        return;
                     };
                     s.channel.releasePlaintext();
                     // The opening hello is the pause boundary, as on the

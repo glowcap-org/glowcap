@@ -277,8 +277,8 @@ pub const HostSession = struct {
     pub fn resumeFeed(self: *HostSession) !void {
         try self.host.refuseReentry();
         try self.host.checkSession(self);
-        if (self.wire_framing != .byte_stream) return;
-        if (self.inboundResumable() and self.outboundPressured()) return self.refusePressured();
+        if (!self.canResumeStreamInput()) return;
+        if (self.hasCompleteStreamInput() and self.outboundPressured()) return self.refusePressured();
 
         const was_open = self.served.port.peer.sessionIsOpen();
         if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {
@@ -387,7 +387,15 @@ pub const HostSession = struct {
     /// `error.OutboundBackpressure` while the session is pressured. The
     /// stepped runtime's sweep and its end-of-read ask this.
     pub fn inboundResumable(self: *const HostSession) bool {
-        if (self.wire_framing != .byte_stream) return false;
+        return self.canResumeStreamInput() and self.hasCompleteStreamInput();
+    }
+
+    /// The Host shell may remain active long enough to flush a closed Peer's abort.
+    pub fn canResumeStreamInput(self: *const HostSession) bool {
+        return self.wire_framing == .byte_stream and !self.lifecyclePhase().condemned() and !self.sessionClosed();
+    }
+
+    fn hasCompleteStreamInput(self: *const HostSession) bool {
         if (self.feed_tail.isActive()) {
             const max_frame_bytes = self.served.port.peer.limits().max_frame_bytes;
             if (foundation.stream_framing.parsePrefix(self.feed_tail.bytes(), max_frame_bytes) != .incomplete) return true;

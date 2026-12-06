@@ -361,15 +361,13 @@ pub fn breakProjection(self: *Host, recipient: *HostSession, projection: Row.Pro
 /// good: an error outside the retry set, or any error in a terminal break,
 /// which has no later pump. The projection leaves the row first. A target
 /// that is gone has nobody left to tell. Otherwise the recipient still waits
-/// and can never hear, so its session ends with the cause, as resource
-/// exhaustion when the cause is pressure. Ending a session
+/// and can never hear, so its session ends with the cause. Ending a session
 /// fires listeners that may grow or rehash the rows, so the row is fetched
 /// again, null once it is gone.
 pub fn endProjection(self: *Host, id: capability.PromiseId, row: *Row, recipient: *HostSession, err: anyerror) ?*Row {
     _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
     if (!engine.Peer.answerTargetGone(err)) {
-        const kind: model.AbortKind = if (host_pump.retriesLater(err)) .resource_exhausted else .other;
-        host_pump.condemnAndClose(self, recipient, kind, @errorName(err));
+        host_pump.endSession(self, recipient, err);
     }
     return self.capability_promises.getPtr(id);
 }
