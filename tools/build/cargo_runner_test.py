@@ -59,6 +59,25 @@ HANGING = textwrap.dedent("""\
 """)
 
 
+def load_runner():
+    spec = importlib.util.spec_from_file_location("cargo_runner", RUNNER)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def stop_runner(runner: subprocess.Popen[bytes]) -> None:
+    """Ask a runner to stop, as a signal to it does, and kill it only if it stays."""
+    if runner.poll() is None:
+        runner.send_signal(signal.SIGTERM)
+        try:
+            runner.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            runner.kill()
+            runner.wait()
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -220,25 +239,22 @@ class CargoRunnerCases(unittest.TestCase):
         self.assertEqual(set(self.started()), set(pids), "a queued case started after the stop")
 
     def test_a_signal_stops_every_running_case_and_starts_no_other(self):
-        for sig in (signal.SIGTERM, signal.SIGINT):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             with self.subTest(signal=sig.name):
                 for record in self.directory.glob("pid-*"):
                     record.unlink()
                 runner = subprocess.Popen(
                     [sys.executable, str(RUNNER), "--each-case", "30s", str(self.executable)], cwd=self.directory
                 )
-                self.addCleanup(runner.kill)
-                self.wait_for_started(min(4, len(os.sched_getaffinity(0))))
+                self.addCleanup(stop_runner, runner)
+                self.wait_for_started(load_runner().default_workers())
                 pids = self.started()
                 runner.send_signal(sig)
                 self.assertEqual(runner.wait(timeout=20), 128 + sig)
                 self.assert_no_case_survives(pids)
 
     def test_a_case_that_cannot_be_supervised_stops_the_others(self):
-        spec = importlib.util.spec_from_file_location("cargo_runner", RUNNER)
-        assert spec is not None and spec.loader is not None
-        runner = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(runner)
+        runner = load_runner()
         real = subprocess.Popen
         starts = []
 
@@ -253,12 +269,31 @@ class CargoRunnerCases(unittest.TestCase):
             previous = os.getcwd()
             os.chdir(self.directory)
             try:
-                code = runner.run_each_case([sys.executable, str(runner.SUPERVISOR)], "30s", str(self.executable))
+                # Four workers, whatever the host: the refused start arrives while two cases run.
+                code = runner.run_each_case([sys.executable, str(runner.SUPERVISOR)], "30s", str(self.executable), 4)
             finally:
                 os.chdir(previous)
         self.assertEqual(code, 1)
         self.assert_no_case_survives(self.started())
         self.assertLess(len(self.started()), 8)
+
+    def test_a_signal_during_the_listing_stops_it_without_a_traceback(self):
+        slow = self.directory / "slow-listing"
+        slow.write_text(
+            f"#!{sys.executable}\nimport os, signal, time\nsignal.signal(signal.SIGINT, signal.SIG_DFL)\nopen('pid-listing', 'w').write(str(os.getpid()))\ntime.sleep(60)\n"
+        )
+        slow.chmod(0o755)
+        runner = subprocess.Popen(
+            [sys.executable, str(RUNNER), "--each-case", "30s", str(slow)], cwd=self.directory, stderr=subprocess.PIPE
+        )
+        self.addCleanup(stop_runner, runner)
+        self.wait_for_started(1)
+        pids = self.started()
+        runner.send_signal(signal.SIGINT)
+        _, errors = runner.communicate(timeout=20)
+        self.assertEqual(runner.returncode, 128 + signal.SIGINT)
+        self.assertNotIn(b"Traceback", errors)
+        self.assert_no_case_survives(pids)
 
 
 if __name__ == "__main__":
