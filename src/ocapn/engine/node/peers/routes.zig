@@ -5,6 +5,8 @@ const std = @import("std");
 const model = @import("model");
 const engine = @import("../../mod.zig");
 const node_mod = @import("../../node.zig");
+const membership = @import("membership.zig");
+const row_chain = @import("row_chain.zig");
 
 const Node = node_mod.Node;
 const Internal = node_mod.Internal;
@@ -17,6 +19,53 @@ pub const Route = struct {
     peer_handle: PeerHandle,
     far: model.FarRef,
 };
+
+/// One row of `Node.redeemed` or `Node.foreign_imports`, linked on its
+/// session's chain for that table.
+pub const Row = struct {
+    route: Route,
+    chain: row_chain.Links(model.CapabilityRouteId) = .{},
+};
+
+pub const Map = std.AutoHashMapUnmanaged(model.CapabilityRouteId, Row);
+const Chain = row_chain.RowChain(Map, "chain");
+
+/// The two route tables. Each threads its own chain per session.
+const Table = enum {
+    redeemed,
+    foreign_imports,
+
+    fn map(table: Table, self: *Node) *Map {
+        return switch (table) {
+            .redeemed => &self.redeemed,
+            .foreign_imports => &self.foreign_imports,
+        };
+    }
+
+    fn head(table: Table, self: *Node, peer_handle: PeerHandle) *?model.CapabilityRouteId {
+        const chains = &membership.slotOf(self, peer_handle).chains;
+        return switch (table) {
+            .redeemed => &chains.redeemed_routes,
+            .foreign_imports => &chains.foreign_routes,
+        };
+    }
+};
+
+/// Publish a fresh route into capacity the caller reserved, linked on its
+/// session's chain. The session is a member.
+fn publish(self: *Node, table: Table, route_id: model.CapabilityRouteId, route: Route) void {
+    const routes = table.map(self);
+    const chain = Chain.link(routes, table.head(self, route.peer_handle), route_id);
+    routes.putAssumeCapacityNoClobber(route_id, .{ .route = route, .chain = chain });
+}
+
+/// Remove one route and close the gap on its session's chain.
+fn retire(self: *Node, table: Table, route_id: model.CapabilityRouteId) ?Route {
+    const routes = table.map(self);
+    const removed = routes.fetchRemove(route_id) orelse return null;
+    Chain.unlink(routes, table.head(self, removed.value.route.peer_handle), removed.value.chain);
+    return removed.value.route;
+}
 
 pub const ForeignEnrollmentReceipt = struct {
     activated_lowering: bool,
@@ -36,15 +85,15 @@ pub const Routed = struct {
     target: model.Reference,
 };
 
-/// Remove routes tied to a dying peer without allocating during teardown.
-pub fn removeForPeer(routes: *std.AutoHashMapUnmanaged(model.CapabilityRouteId, Route), peer_handle: PeerHandle) void {
-    var it = routes.iterator();
-    while (it.next()) |entry| {
-        if (entry.value_ptr.peer_handle != peer_handle) continue;
-        // Removing the iterator's current row tombstones the slot without
-        // moving or allocating.
-        routes.removeByPtr(entry.key_ptr);
-    }
+/// Remove a closing session's routes in one table, the chain `head` held
+/// in its removed membership slot, without allocating.
+pub fn removeForPeer(routes: *Map, head: *?model.CapabilityRouteId, peer_handle: PeerHandle) void {
+    while (Chain.pop(routes, head)) |_| {}
+    Chain.assertDrained(routes, peer_handle, namesPeer);
+}
+
+fn namesPeer(_: model.CapabilityRouteId, row: *const Row, peer_handle: PeerHandle) bool {
+    return row.route.peer_handle == peer_handle;
 }
 
 /// The node-local route id `reference` names, or null for every wire reference.
@@ -73,7 +122,7 @@ pub fn redeemedRouteId(self: *const Node, reference: model.Reference) ?model.Cap
 pub fn enrollRedeemed(self: *Node, exporter_peer: PeerHandle, far: model.FarRef) error{CapabilitySpaceExhausted}!model.CapabilityRouteId {
     if (self.next_route_id.int() == std.math.maxInt(u64)) return error.CapabilitySpaceExhausted;
     const route_id = self.next_route_id;
-    self.redeemed.putAssumeCapacity(route_id, .{ .peer_handle = exporter_peer, .far = far });
+    publish(self, .redeemed, route_id, .{ .peer_handle = exporter_peer, .far = far });
     self.next_route_id = .from(route_id.int() + 1);
     // The per-peer outbound walk also turns a redeemed route used as Passable
     // data into an inline give. Once a route escapes, keep its cheap gate on.
@@ -85,7 +134,7 @@ pub fn enrollRedeemed(self: *Node, exporter_peer: PeerHandle, far: model.FarRef)
 /// imports use the same shape so sends and re-gifts share one address
 /// substitution.
 pub fn routeById(self: *Node, id: model.CapabilityRouteId) ?Route {
-    if (self.redeemed.get(id)) |redeemed| return redeemed;
+    if (self.redeemed.getPtr(id)) |redeemed| return redeemed.route;
     return foreignRoute(self, id);
 }
 
@@ -94,7 +143,7 @@ pub fn routeById(self: *Node, id: model.CapabilityRouteId) ?Route {
 /// reused that import position. Every reader takes this check before addressing
 /// the position under its old meaning.
 pub fn foreignRoute(self: *Node, id: model.CapabilityRouteId) ?Route {
-    const foreign = self.foreign_imports.get(id) orelse return null;
+    const foreign = (self.foreign_imports.getPtr(id) orelse return null).route;
     const home = Internal.peerAt(self, foreign.peer_handle) orelse return null;
     if (home.session_state.foreignRouteIdFor(foreign.far.import_position) != id) return null;
     return foreign;
@@ -118,7 +167,7 @@ pub fn exporterPeerFor(self: *Node, reference: model.Reference) ?PeerHandle {
 pub fn prepareForeignEnrollment(self: *Node, home: PeerHandle, far: model.FarRef) !ForeignEnrollment {
     const home_peer = self.peer(home) orelse return error.UnknownPeer;
     if (home_peer.session_state.foreignRouteIdFor(far.import_position)) |existing| {
-        const enrolled_kind = if (self.foreign_imports.get(existing)) |row| row.far.kind else far.kind;
+        const enrolled_kind = if (self.foreign_imports.getPtr(existing)) |row| row.route.far.kind else far.kind;
         return .{
             .reference = .{ .routed = .{ .id = existing, .kind = enrolled_kind } },
             .abandon = null,
@@ -129,7 +178,7 @@ pub fn prepareForeignEnrollment(self: *Node, home: PeerHandle, far: model.FarRef
     try self.foreign_imports.ensureUnusedCapacity(self.allocator, 1);
     const route_id = self.next_route_id;
     try home_peer.session_state.noteForeignRouteId(far.import_position, route_id);
-    self.foreign_imports.putAssumeCapacity(route_id, .{ .peer_handle = home, .far = far });
+    publish(self, .foreign_imports, route_id, .{ .peer_handle = home, .far = far });
     self.next_route_id = .from(route_id.int() + 1);
     const activated_lowering = !self.route_lowering_active;
     self.route_lowering_active = true;
@@ -153,8 +202,8 @@ pub fn abandonForeignEnrollment(self: *Node, abandoned: ForeignEnrollmentReceipt
     const home = self.peer(abandoned.home) orelse unreachable;
     std.debug.assert(home.session_state.foreignRouteIdFor(abandoned.position) == abandoned.route_id);
     home.session_state.abandonForeignRouteId(abandoned.position, abandoned.route_id);
-    const removed = self.foreign_imports.fetchRemove(abandoned.route_id) orelse unreachable;
-    std.debug.assert(removed.value.peer_handle == abandoned.home);
+    const removed = retire(self, .foreign_imports, abandoned.route_id) orelse unreachable;
+    std.debug.assert(removed.peer_handle == abandoned.home);
     if (abandoned.activated_lowering) {
         std.debug.assert(self.foreign_imports.count() == 0);
         self.route_lowering_active = false;
@@ -215,16 +264,16 @@ pub fn routeCapability(self: *Node, route_id: model.CapabilityRouteId) ?Routed {
 /// it is gone, retaining the route would let an old capability address a newly
 /// reused import position.
 pub fn retireReleasedRoute(self: *Node, route_id: model.CapabilityRouteId) void {
-    if (self.redeemed.get(route_id)) |row| {
-        const home = Internal.peerAt(self, row.peer_handle) orelse return;
-        if (home.session_state.hasImport(row.far.import_position)) return;
-        std.debug.assert(self.redeemed.remove(route_id));
-    } else if (self.foreign_imports.get(route_id)) |row| {
-        const home = Internal.peerAt(self, row.peer_handle) orelse return;
+    if (self.redeemed.getPtr(route_id)) |row| {
+        const home = Internal.peerAt(self, row.route.peer_handle) orelse return;
+        if (home.session_state.hasImport(row.route.far.import_position)) return;
+        std.debug.assert(retire(self, .redeemed, route_id) != null);
+    } else if (self.foreign_imports.getPtr(route_id)) |row| {
+        const home = Internal.peerAt(self, row.route.peer_handle) orelse return;
         // A reused row may exist here. The generation, not presence,
         // decides whether this route still belongs to it.
-        if (home.session_state.foreignRouteIdFor(row.far.import_position) == route_id) return;
-        std.debug.assert(self.foreign_imports.remove(route_id));
+        if (home.session_state.foreignRouteIdFor(row.route.far.import_position) == route_id) return;
+        std.debug.assert(retire(self, .foreign_imports, route_id) != null);
     }
 }
 
@@ -232,5 +281,5 @@ pub fn retireReleasedRoute(self: *Node, route_id: model.CapabilityRouteId) void 
 /// This transfers identity authority to the Host. Keeping the Node row would
 /// leave a second stale-capable handle. Foreign routes remain session-owned.
 pub fn consumeRedeemedRoute(self: *Node, route_id: model.CapabilityRouteId) bool {
-    return self.redeemed.remove(route_id);
+    return retire(self, .redeemed, route_id) != null;
 }

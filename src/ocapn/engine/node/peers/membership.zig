@@ -2,6 +2,7 @@
 
 const std = @import("std");
 
+const model = @import("model");
 const wire_hash = @import("../wire_hash.zig");
 const engine = @import("../../mod.zig");
 const export_ranges = @import("../../export_ranges.zig");
@@ -35,7 +36,23 @@ pub const Slot = struct {
     /// Head of this session's exporter-cache rows, chained through
     /// `exporter_cache.Row.next`. Borrows the cache's key bytes.
     cached_identity: ?[]const u8 = null,
+    chains: Chains = .{},
 };
+
+/// Heads of this session's rows in the Node tables that name it, each a
+/// `row_chain` through those rows. A close drains these and reads no other row.
+pub const Chains = struct {
+    /// Redeemed routes whose exporter is this session.
+    redeemed_routes: ?model.CapabilityRouteId = null,
+    /// Foreign-import routes whose home is this session.
+    foreign_routes: ?model.CapabilityRouteId = null,
+};
+
+/// The membership slot of a peer a chained Node row names. A chained row
+/// exists only while its peer is a member, because a close drains its chains.
+pub fn slotOf(self: *Node, peer_handle: PeerHandle) *Slot {
+    return self.peers.getPtr(peer_handle) orelse unreachable;
+}
 
 /// Register one Node-owned, heap-pinned negotiating peer.
 ///
@@ -102,7 +119,7 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     // Receiver-side dependencies must leave while the services back-pointer
     // is valid. This also makes an adopted peer safe to deinit later.
     live.peer.detachNodeServices();
-    const removed = self.peers.fetchRemove(peer_handle) orelse return;
+    var removed = self.peers.fetchRemove(peer_handle) orelse return;
     // Mark only receivers that name this exact Gifter-Exporter session after
     // liveness disappears, so their retry observes closure.
     Internal.markGifterHandoffsChanged(self, peer_handle);
@@ -125,8 +142,8 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     // A claimed gift whose recipient died has no settlement destination.
     gift_tickets.retireRecipient(self, peer_handle);
 
-    routes.removeForPeer(&self.redeemed, peer_handle);
-    routes.removeForPeer(&self.foreign_imports, peer_handle);
+    routes.removeForPeer(&self.redeemed, &removed.chains.redeemed_routes, peer_handle);
+    routes.removeForPeer(&self.foreign_imports, &removed.chains.foreign_routes, peer_handle);
     // Proxies are last: their retirement may inspect route liveness, and no
     // later home fire may relay onto a peer or route generation now gone.
     Internal.sweepPromiseProxiesForPeer(self, peer_handle);
