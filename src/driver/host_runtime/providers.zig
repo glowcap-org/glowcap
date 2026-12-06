@@ -61,7 +61,6 @@ pub fn init(
     var session_root: [foundation.crypto.seed_bytes]u8 = undefined;
     defer std.crypto.secureZero(u8, &session_root);
     io.randomSecure(&session_root) catch return Error.HandshakeEntropyFailed;
-    const core = try allocator.create(driver_core.Host);
     var core_opts = driver_core.Host.Options{
         .codec = opts.codec,
         .captp_version = opts.captp_version,
@@ -69,7 +68,13 @@ pub fn init(
         .thread_policy = @import("../mod.zig").checked_threads,
     };
     core_opts.limits.max_frame_bytes = opts.frame_cap;
-    core.* = try driver_core.Host.init(allocator, seed, session_root, core_opts);
+    const core = try allocator.create(driver_core.Host);
+    {
+        // Only a refused Host frees the allocation here: once `result` holds
+        // it, `result.deinit` destroys it.
+        errdefer allocator.destroy(core);
+        core.* = try driver_core.Host.init(allocator, seed, session_root, core_opts);
+    }
     var result = HostRuntime{
         .allocator = allocator,
         .io = io,
