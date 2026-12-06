@@ -25,13 +25,12 @@ pub const Pending = struct {
     chain: row_chain.Links(u64) = .{},
 };
 
-pub const Table = std.AutoHashMapUnmanaged(u64, Pending);
-const Chain = row_chain.RowChain(Table, "chain");
-
 /// The sole registry of live gift-id draws. It remains embedded in Node.
 pub const State = struct {
-    by_ticket: Table = .empty,
+    by_ticket: std.AutoHashMapUnmanaged(u64, Pending) = .empty,
 };
+
+const Chain = row_chain.RowChain(@FieldType(State, "by_ticket"), "chain");
 
 pub fn deinit(self: *Node) void {
     self.gifts.tickets.by_ticket.deinit(self.allocator);
