@@ -297,9 +297,13 @@ test "a refusal that needs only the arguments makes no state directory" {
     }
 
     // A relay listener's trust file is read before the identity: one that
-    // is not named, not there, or empty is refused by its variable.
+    // is not named, not there, a directory, or empty is refused by its
+    // variable and its path.
     var missing_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const missing = try scratch.join(&missing_buf, "missing.pem");
+    var directory_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const directory = try scratch.join(&directory_buf, "roots.d");
+    try Io.Dir.cwd().createDir(io, directory, .fromMode(0o750));
     var empty_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const empty = try scratch.join(&empty_buf, "empty.pem");
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = empty, .data = "" });
@@ -307,11 +311,11 @@ test "a refusal that needs only the arguments makes no state directory" {
         .{ "rendezvous", "ws://127.0.0.1:1/register" },
         .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" },
     };
-    for ([_][]const u8{ "", missing, empty }) |trust_file| {
+    for ([_][]const u8{ "", missing, directory, empty }) |trust_file| {
         try runtime.environ.put("GLOWCAP_RELAY_CA_FILE", trust_file);
         for ([_]Verb{ .listen_argv, .listen_mcp }) |verb| {
             try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, verb, relay));
-            try expectSaid(&.{"GLOWCAP_RELAY_CA_FILE"});
+            try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", trust_file });
             try expectNoState(io, state);
         }
     }
@@ -330,7 +334,7 @@ test "a refusal that needs only the arguments makes no state directory" {
 
     // A relay dial refuses the same files with the same code.
     try runtime.environ.put("GLOWCAP_RENDEZVOUS", "ws://127.0.0.1:1/relay");
-    for ([_][]const u8{ "", missing, empty, garbage }) |trust_file| {
+    for ([_][]const u8{ "", missing, directory, empty, garbage }) |trust_file| {
         try runtime.environ.put("GLOWCAP_RELAY_CA_FILE", trust_file);
         try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, .probe, &.{}));
         try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", trust_file });
