@@ -186,12 +186,18 @@ pub fn dialFailed(self: *Host, ticket: engine.Node.PendingId, route_index: usize
 /// observers of an exhausted route receive it, independent of the wire cause.
 pub fn dialFailedWithZigError(self: *Host, ticket: engine.Node.PendingId, route_index: usize, failure: engine.RouteFailure, detail: []const u8, zig_dial_error: ?anyerror) !void {
     try self.refuseReentry();
+    try dialFailedNested(self, ticket, route_index, failure, detail, zig_dial_error);
+    finishCommittedEffect(self);
+}
+
+/// `dialFailedWithZigError` for the action pump, whose pass sends what this
+/// queues. It never pumps. A refusal commits nothing.
+pub fn dialFailedNested(self: *Host, ticket: engine.Node.PendingId, route_index: usize, failure: engine.RouteFailure, detail: []const u8, zig_dial_error: ?anyerror) !void {
     const outcome = try self.node.dialFailed(ticket, route_index, failure, detail);
     if (outcome == .exhausted) {
         const terminal: engine.Broken = .{ .detail = detail, .cause = outcome.exhausted };
         enliven_mod.parking.failDial(self, ticket, terminal.bounded(), zig_dial_error);
     }
-    finishCommittedEffect(self);
 }
 
 /// A `cancel_dial` executor has interrupted and joined the physical dial it

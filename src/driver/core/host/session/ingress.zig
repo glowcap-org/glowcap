@@ -165,7 +165,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *foundation.seal
                         // suffix before reporting or retrying upper-layer
                         // pressure.
                         try s.parkSuffix(consumed);
-                        if (err == error.OutOfMemory or err == error.OutboundBackpressure) return;
+                        if (host_pump.retriesLater(err)) return;
                         return err;
                     };
                     s.channel.releasePlaintext();

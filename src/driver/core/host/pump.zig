@@ -15,6 +15,7 @@ const host_admission = @import("admission.zig");
 const pump_schedule = @import("pump/schedule.zig");
 const pending_dial_identity = @import("../pending_dial_identity.zig");
 const capability_promise = @import("../capability_promise.zig");
+const handoff = @import("../handoff.zig");
 const host_sessions = @import("../sessions.zig");
 const enliven_parking = @import("../enliven/parking.zig");
 const Host = host_mod.Host;
@@ -48,14 +49,17 @@ pub fn finishVerb(self: *Host) !void {
 }
 
 /// The tail of a verb whose effect already committed, so a failure is no
-/// retry. Pressure leaves the dirty row and its wake for the next drain. No
-/// one session owns any other failure, so every session closes with `reason`.
+/// retry. Work that meets pressure stays where it waits and the next drain
+/// runs it: a session's drive requeues it in the dirty FIFO, whose capacity
+/// each shell reserved at mint, and a Node action or a local turn stays at the
+/// head of its queue. No one session owns any other failure, so every session
+/// closes with `reason`.
 pub fn finishCommittedVerb(self: *Host, reason: []const u8) void {
-    finishVerb(self) catch |err| switch (err) {
-        // tolerant: the drain left the dirty row and its wake parked, so the
-        // next drain sends what the verb marked.
-        error.OutOfMemory, error.OutboundBackpressure => {},
-        else => host_sessions.condemnRemainingSessions(self, reason),
+    finishVerb(self) catch |err| {
+        // tolerant: the work that met pressure stayed queued, so the next
+        // drain runs it.
+        if (retriesLater(err)) return;
+        host_sessions.condemnRemainingSessions(self, reason);
     };
 }
 
@@ -204,6 +208,20 @@ pub const ActionOutcome = union(enum) {
     parked_on: engine.PeerHandle,
 };
 
+/// Whether a refusal clears with time: memory pressure, or a recipient's
+/// outbound pressure. A later pump or drain retries the work, so the caller
+/// keeps it where it waits. Every other refusal names state only the partner
+/// or the application changes.
+pub fn retriesLater(err: anyerror) bool {
+    inline for (@typeInfo(RetryError).error_set.error_names.?) |member| {
+        if (err == @field(RetryError, member)) return true;
+    }
+    return false;
+}
+
+/// The refusals `retriesLater` names, for a caller that returns only those.
+pub const RetryError = error{ OutOfMemory, OutboundBackpressure };
+
 fn drainNodeAction(self: *Host) !bool {
     if (!self.node.hasAction()) return false;
     // Reserve the largest Host-side consequence, then execute through the
@@ -288,7 +306,11 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             const existing = if (view.demanded_partner_key) |key|
                 self.authenticatedSessionForKey(key)
             else
-                try self.liveSessionForDial(locator.transport, locator.designator);
+                self.liveSessionForDial(locator.transport, locator.designator) catch |err| {
+                    if (retriesLater(err)) return err;
+                    if (!self.node.beginDialEffect(d.pending, d.route_index)) return .done;
+                    return endDialRoute(self, d.pending, d.route_index, err);
+                };
             if (existing) |session| {
                 if (session.lifecyclePhase() == .active and session.sessionOpen() and
                     pending_dial_identity.selectedSessionSatisfies(self, d.pending, d.route_index, session))
@@ -299,6 +321,7 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                         d.route_index,
                         session,
                     ) catch |err| {
+                        if (!retriesLater(err)) return endDialRoute(self, d.pending, d.route_index, err);
                         self.node.rollbackDialEffect(d.pending, d.route_index);
                         return err;
                     };
@@ -349,9 +372,16 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                     session.served.port.peer.sendAnswerTargetResolutionCopying(
                         answer.answer,
                         .{ .@"break" = .{ .message = reason.render(&buffer) } },
-                    ) catch |err| switch (err) {
-                        error.OutboundBackpressure => return .{ .parked_on = answer.recipient_peer },
-                        else => return err,
+                    ) catch |err| {
+                        if (err == error.OutboundBackpressure) return .{ .parked_on = answer.recipient_peer };
+                        if (retriesLater(err)) return err;
+                        // A question whose session closed or that no longer
+                        // holds the answer has nobody left to tell.
+                        if (engine.Peer.answerTargetGone(err)) return .done;
+                        // The partner still waits and can never hear the
+                        // break, so its session ends with the cause.
+                        condemnAndClose(self, session, .other, @errorName(err));
+                        return .done;
                     };
                     markDirty(self, answer.recipient_peer);
                 },
@@ -365,7 +395,12 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
         .retire_exporter => |peer_handle| {
             if (!self.node.claimExporterRetirement(peer_handle)) return .done;
             const session = self.sessions.get(peer_handle) orelse return .done;
-            try retireRedeemOnlyExporter(self, session);
+            // The retirement commits before its ingress cancel, and a cancel
+            // refusal is never pressure. The session keeps the cause, and its
+            // release cancels the ingress again.
+            retireRedeemOnlyExporter(self, session) catch |err| switch (err) {
+                error.VatReleased, error.ReenteredAdmission, error.UnknownIngress, error.IngressBusy => session.served.port.peer.recordFailure(err),
+            };
         },
         .need_gift_id => |n| if (self.node.hasPendingGift(n.ticket))
             try pump_schedule.queueHostAction(self, .{ .need_gift_id = .{ .ticket = n.ticket } }),
@@ -375,6 +410,18 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
         },
         .promise_settled => |id| return capability_promise.finishSettlement(self, @fromBackingInt(@intCast(id))),
     }
+    return .done;
+}
+
+/// Fail a taken dial route whose action met a refusal no later pass clears,
+/// as an executor's report would, with the refusal's name. The dial's waiters
+/// hear it once its last route fails. A refused report commits nothing, so the
+/// route returns untaken and the action stays for a later pass.
+fn endDialRoute(self: *Host, ticket: engine.Node.PendingId, route_index: usize, err: anyerror) !ActionOutcome {
+    handoff.dialFailedNested(self, ticket, route_index, foundation.break_cause.routeFailureOf(err), @errorName(err), err) catch |report_err| {
+        self.node.rollbackDialEffect(ticket, route_index);
+        return report_err;
+    };
     return .done;
 }
 
@@ -421,12 +468,12 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
                 self.unindexSession(session);
         }
     }
-    finishDispatch(self, session) catch |err| switch (err) {
-        // `body` has committed its frame/event. Both pressure failures leave
-        // the exact dirty row and its wake parked, so they are continuation
-        // state, not a reason to replay the caller's input.
-        error.OutOfMemory, error.OutboundBackpressure => return,
-        else => return err,
+    finishDispatch(self, session) catch |err| {
+        // tolerant: `body` has committed its frame/event. Both pressure
+        // failures leave the exact dirty row and its wake parked, so they are
+        // continuation state, not a reason to replay the caller's input.
+        if (retriesLater(err)) return;
+        return err;
     };
 }
 
@@ -527,9 +574,11 @@ pub fn finishCommittedVow(self: *Host, session: *HostSession) void {
 /// Finish already-committed Host work that did not itself dirty a session
 /// (for example a sturdyref cache hit whose completion is already queued).
 pub fn finishCommittedWork(self: *Host, session: *HostSession) void {
-    finishVerb(self) catch |err| switch (err) {
-        error.OutOfMemory, error.OutboundBackpressure => {},
-        else => condemnAndClose(self, session, .other, @errorName(err)),
+    finishVerb(self) catch |err| {
+        // tolerant: the drain left the dirty row and its wake parked, so the
+        // next drain sends what the work marked.
+        if (retriesLater(err)) return;
+        condemnAndClose(self, session, .other, @errorName(err));
     };
 }
 

@@ -398,6 +398,7 @@ pub const Peer = struct {
 
     pub const settleAnswerTargetGuaranteed = outbound.settleAnswerTargetGuaranteed;
     pub const breakAnswerTargetGuaranteed = outbound.breakAnswerTargetGuaranteed;
+    pub const answerTargetGone = outbound.answerTargetGone;
 
     pub const feedOwned = peer_drive.feedOwned;
     pub const step = peer_drive.step;
