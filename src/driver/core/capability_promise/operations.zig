@@ -123,7 +123,8 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: *HostSess
 
 // The explicit set breaks an inferred-error dependency loop through the
 // promise rows. A cancel's caller hears every refusal, and a settle keeps
-// only the retry set (`releaseRetainedForSettle`). The release never pumps, so the caller's row and operation stay in place.
+// only the retry set (`releaseRetainedForSettle`). The release never pumps,
+// so the caller's row and operation stay in place.
 pub fn releaseRetainedCapabilities(self: *Host, pending: *Row.PendingOperation) PendingCancel.CancelError!void {
     switch (pending.action) {
         .send, .tell => |*message| while (message.release_head < message.retained_capabilities.len) {
