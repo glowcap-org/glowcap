@@ -87,20 +87,24 @@ fn saved_path(text: &str) -> String {
 		.to_owned()
 }
 
+/// While the files download, a request in another conversation is answered,
+/// and the line still waits in its own turn until they land.
 #[test]
 fn a_request_elsewhere_starts_while_a_steering_lines_files_download() {
-	let (rig, bot, workdir) = working("bot-steer-files-elsewhere", &["hang"]);
+	let (rig, bot, workdir) = working("bot-steer-files-elsewhere", &["wait"]);
 	filed(&rig, 2, "see this");
-	let asked = std::time::Instant::now();
 	rig.direct(3, "c2", "reply:two");
 	eventually("the other conversation's reply", || {
 		lines(&rig).iter().any(|line| line == "two").then_some(())
 	});
-	assert!(
-		asked.elapsed() < std::time::Duration::from_secs(10),
-		"the other request waited {:?} for the download",
-		asked.elapsed()
-	);
+	let waiting = waiting_turn(&rig, 2);
+	assert!(!rig.rooms.join("fetch-go").exists());
+	std::fs::write(rig.rooms.join("fetch-go"), "").unwrap();
+	let steered = eventually("the line to steer the turn", || {
+		Some(read(&workdir.join("steered.txt"))).filter(|text| !text.is_empty())
+	});
+	assert!(steered.contains("see this"), "{steered}");
+	assert!(holding(&rig, 2).iter().all(|row| row["id"].as_u64() != Some(waiting)));
 	std::fs::write(workdir.join("release"), "").unwrap();
 	rig.wait_for_cursor(3);
 	assert!(bot.stop().success());
