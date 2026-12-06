@@ -23,6 +23,9 @@ fn wanted(comptime layer: Layer) bool {
 }
 
 comptime {
+    // Shared support runs its own tests whichever layers compile.
+    _ = @import("support/failing_once.zig");
+    _ = @import("support/poison.zig");
     if (wanted(.loam)) {
         _ = @import("loam/core/store_test.zig");
         _ = @import("loam/core/backend_test.zig");
