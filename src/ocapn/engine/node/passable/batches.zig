@@ -227,8 +227,10 @@ pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
         var batch = removeRow(self, batch_id) orelse unreachable;
         gift_tickets.cancelBatch(self, batch_id, batch.first_ticket, batch.gifts.len);
         if (self.peer(peer_handle)) |recipient| {
-            // tolerant: a closed session may already have discarded the row,
-            // and a retiring recipient steps nothing more.
+            // tolerant: a closed session may already have discarded the row.
+            // At cancellation the Host close that follows condemns and closes
+            // this session before it sends again, so a carrier waiting behind
+            // the removed row is dropped there and owes no flush.
             _ = recipient.removeStagedRow(batch_id);
         }
         spendTerminalReservations(self, &batch);
@@ -262,8 +264,9 @@ fn homedOn(_: passable.BatchId, batch: *const Batch, peer_handle: PeerHandle) bo
 }
 
 /// Retire every batch as its recipient's close does, at terminal Host
-/// cancellation and at Node teardown. Each batch is on its recipient's chain,
-/// and a close inside the walk adds or removes no member.
+/// cancellation and at Node teardown. Each batch is on its recipient's chain
+/// (see `Batch.deinit` for why that recipient is a member), and a close inside
+/// the walk adds or removes no member.
 pub fn retireAll(self: *Node) void {
     var members = self.peers.handleIterator();
     while (members.next()) |peer_handle| retireRecipient(self, peer_handle);

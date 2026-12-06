@@ -245,7 +245,7 @@ fn claimProxyListenerFire(host: *Host, peer_handle: engine.PeerHandle, event: *c
         }.project,
         .partner,
     ) catch {
-        // A proxy that is gone was broken by its home's close, so nothing is owed.
+        // A false result means the home's close already took the proxy and broke its recipients, so nothing is owed.
         _ = host.node.breakProxyListenerFire(peer_handle, export_pos);
         return true;
     };

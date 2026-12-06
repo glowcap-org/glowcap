@@ -163,7 +163,8 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
         };
 
         /// Walk the handle of every live row. A walk may change what each row
-        /// holds but must mint no row.
+        /// holds but must not grow the row array: neither `mint` nor a
+        /// mirror's `reserve` may run inside it.
         pub fn handleIterator(self: *const Self) HandleIterator {
             return .{ .rows = self.rows.items };
         }

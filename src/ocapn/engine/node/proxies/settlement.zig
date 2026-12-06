@@ -289,7 +289,8 @@ fn homedOn(key: topology.HomeKey, proxy: *const topology.Proxy, peer_handle: Pee
 /// while borrowed peers and their stores are still live. Node-owned peers are
 /// subsequently destroyed. Borrowed peers retain the terminal settlement.
 /// Each proxy is on its home's chain, and its home is a member: `insert`
-/// links it there, and `removePeer` sweeps a home before it leaves.
+/// links it there. A home leaves the member table before `removePeer` sweeps
+/// it, and its chain is empty before `removePeer` returns.
 pub fn breakAll(self: *Node) void {
     var members = self.peers.handleIterator();
     while (members.next()) |home| breakHomedOn(self, home);
