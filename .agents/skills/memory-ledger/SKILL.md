@@ -313,7 +313,8 @@ declaration under `src/`.
   live count, sixteen bytes on `Peer` for the two. `OutboundAnswerTarget`
   carries the row stamp beside the position, eight bytes more than the
   position in every reader that outlives a turn: the queued resolve event
-  (208), the vat's far listener key, and the Host's vow row (160). Pinned by
+  (208), the vat's far listener key, and the Host's vow row
+  ([Host inventory](references/host.md)). Pinned by
   `test/engine/footprint_budget_test.zig` and
   `test/session/position_slab_test.zig`.
 - **Resolver purpose on the export row**: `ExportRow.purpose` (ADR-0038).

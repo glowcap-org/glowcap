@@ -276,6 +276,13 @@ custody costs.
 - **Host session indexes**: `Host.partner_by_side`, `Host.dial_targets.heads`
   (ADR-0007). O(1) dial and partner-key refusal at the 500k tier, on the gpa with
   precise frees, because rows leave individually.
+- **Vow rows at session close**: `HostSession.vow_rows` holds two list heads.
+  `VowRow.links` adds four pointers per live vow row, one next pointer and one
+  pointer to the referencing link for each of its two memberships. A deferred
+  answer's resolver id fits beside its peer in the forwarded destination.
+  There is no separate index allocation. Close walks the session's own rows.
+  The 64-bit costs are 16 more bytes per session and 32 more per vow row,
+  with total sizes bounded by the two compile-time struct budgets.
 - **Session close timing**: `Host.session_close_timing` (ADR-0030). One gpa map
   row per finite-grace session close, removed at `Host.markSessionTerminating`
   or tolerantly at `freeSessionShell`. Cancel and unbounded finishes pay

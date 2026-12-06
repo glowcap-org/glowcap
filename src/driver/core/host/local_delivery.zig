@@ -245,11 +245,11 @@ pub fn callAdmitted(host: *host_mod.Host, allocator: std.mem.Allocator, target: 
     errdefer call.deinit();
     const row = try vows.reserveRow(host, null, .plain, .none, id);
     errdefer host.allocator.destroy(row);
-    row.owner = .{ .owning = source };
+    @import("../vows/session_rows.zig").setOwner(row, .{ .owning = source }, null);
     const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
     row.vow = try enqueue(host, source, target, verb, args, charge, installed);
     row.pending_cancel = .{ .row_listener = installed };
-    vows.publishRow(host, row);
+    vows.publishRow(host, row, null);
     host.vow_ids.commit(id);
     return call;
 }

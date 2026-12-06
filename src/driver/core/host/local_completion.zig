@@ -114,11 +114,11 @@ pub fn send(host: *host_mod.Host, lease: *const host_mod.Host.PendingWorkLease, 
     // This sessionless row owes a public completion. Reserve it before the
     // queue transaction can commit; ordinary resolver rows owe no action.
     try host.reserveActions(1);
-    row.owner = .{ .owning = &self.producer };
+    @import("../vows/session_rows.zig").setOwner(row, .{ .owning = &self.producer }, null);
     const installed: actors.Listener = .{ .ctx = row, .func = settlement.VowRow.fire };
     row.vow = try local.enqueue(host, &self.producer, target, verb, args, charge, installed);
     row.pending_cancel = .{ .row_listener = installed };
-    vows.publishRow(host, row);
+    vows.publishRow(host, row, null);
     host.vow_ids.commit(id);
     return self.id;
 }

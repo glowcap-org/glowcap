@@ -10,12 +10,14 @@ const model = @import("model");
 const host_mod = @import("../host.zig");
 const host_pump = @import("../host/pump.zig");
 const settlement = @import("settlement.zig");
+const session_rows = @import("session_rows.zig");
 const vows = @import("../vows.zig");
 const lower = @import("../host/capabilities/lower.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 const HostError = host_mod.HostError;
+const VowRow = settlement.VowRow;
 
 fn peekResolverId(self: *const Host) error{CapabilitySpaceExhausted}!u64 {
     return self.resolver_ids.peek() orelse error.CapabilitySpaceExhausted;
@@ -47,7 +49,7 @@ pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) 
 
     const pair = self.vat.spawnReservedVow(vat_reservation);
     row.vow = pair.vow;
-    vows.publishRow(self, row);
+    vows.publishRow(self, row, null);
     self.vow_ids.commit(row.id);
     self.resolver_ids.commit(resolver_id);
     self.resolver_index.putAssumeCapacity(resolver_id, .{
@@ -55,7 +57,15 @@ pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) 
         .vat_resolver = pair.resolver,
     });
     turn.forwardReservedVow(forward_reservation, pair.vow);
-    row.forwarded = .{ .session = .{ .peer = session.peer_handle, .local_answer = turn.origin == .eventual } };
+    const destination: VowRow.Forwarded.SessionResolver = .{
+        .peer = session.peer_handle,
+        .resolver = resolver_id,
+    };
+    const forwarded: VowRow.Forwarded = if (turn.origin == .eventual)
+        .{ .local_resolver = destination }
+    else
+        .{ .wire_resolver = destination };
+    session_rows.setForwarded(row, forwarded, session);
     self.beginSessionOperation(session);
     return resolver_id;
 }
@@ -97,9 +107,9 @@ pub fn fulfillValue(self: *Host, resolver_id: u64, value: @import("../value.zig"
         try settle(self, resolver_id, .{ .fulfilled = .{ .void = {} } }, null);
         return;
     }
-    const peer = row.forwardedPeer() orelse return HostError.ForeignArgument;
+    const peer = row.forwarded.resolverPeer() orelse return HostError.ForeignArgument;
     const session = self.sessions.get(peer) orelse return HostError.ForeignArgument;
-    const local_answer = row.forwarded.session.local_answer;
+    const local_answer = row.forwarded == .local_resolver;
     var prepared = try self.prepareValues(session, arena, &.{value});
     defer prepared.deinit();
     // Only the served wire answer produces outbound occurrences. Local
@@ -167,9 +177,9 @@ fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, staging:
     std.debug.assert(self.resolver_index.remove(resolver_id));
     settlement.retireRow(self, row);
 
-    if (forwarded == .owning) forwarded.owning.producer.release();
-    if (forwarded == .session) {
-        const peer_handle = forwarded.session.peer;
+    if (forwarded == .owning) {
+        forwarded.owning.producer.release();
+    } else if (forwarded.resolverPeer()) |peer_handle| {
         const session = self.sessions.get(peer_handle) orelse return;
         self.finishSessionOperation(session);
         host_pump.markDirty(self, peer_handle);
@@ -200,8 +210,8 @@ fn deferOwned(self: *Host, turn: *actors.Turn) !u64 {
     const pair = self.vat.spawnReservedVow(reservation);
     row.vow = pair.vow;
     producer.retain();
-    row.forwarded = .{ .owning = .{ .producer = producer, .resolver = resolver } };
-    vows.publishRow(self, row);
+    session_rows.setForwarded(row, .{ .owning = .{ .producer = producer, .resolver = resolver } }, null);
+    vows.publishRow(self, row, null);
     self.vow_ids.commit(row.id);
     self.resolver_ids.commit(resolver);
     self.resolver_index.putAssumeCapacity(resolver, .{ .vow_id = row.id, .vat_resolver = pair.resolver });
