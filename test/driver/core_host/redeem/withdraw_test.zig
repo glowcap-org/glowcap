@@ -310,7 +310,7 @@ fn runEarlyWithdraws(comptime count: usize, outcome: EarlyWithdrawOutcome) !void
     }
 
     // The gifter originates both legs of every introduction. Every deposit
-    // stay queued on g_to_e while the recipient withdraws first.
+    // stays queued on g_to_e while the recipient withdraws first.
     try std.testing.expect(try shuttle(r_to_g));
     var gift_ids: [count][32]u8 = undefined;
     for (&gift_ids, 0..) |*gift_id, i| gift_id.* = @splat(@intCast(0x7a + i));

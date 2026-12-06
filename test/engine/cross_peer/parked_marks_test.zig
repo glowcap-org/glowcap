@@ -1,8 +1,8 @@
 //! The marks a parked-withdraw group holds on its Peer: a freed change seat
-//! names the group moved into it, a detach leaves every group
-//! parked and unmarked, a refused retry keeps the groups it did not reach
-//! marked, and a closed recipient session leaves the Node no waiter. The
-//! parking and settlement half lives in `parked_test.zig`.
+//! names the group moved into it, a detach leaves every group parked and
+//! unmarked, a refused retry keeps the groups it did not reach marked, and a
+//! removed or closed recipient session leaves the Node no waiter. The parking
+//! and settlement half lives in `parked_test.zig`.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -216,4 +216,27 @@ test "a recipient session removed with marks outstanding leaves the Node no wait
     try std.testing.expect(rig.node.nextHandoffChange() == null);
     var waiters = rig.node.handoffWaiters(rig.dependency(0));
     try std.testing.expect(waiters.next() == null);
+}
+
+test "a recipient session closed with marks outstanding leaves no mark, group or waiter" {
+    var rig: Rig = undefined;
+    try rig.start(std.testing.allocator, 0x75, 2);
+    defer rig.stop();
+
+    for (0..2) |index| {
+        rig.mark(index);
+        rig.exporter.node_services.?.giftDeposited(&gift_ids[index]);
+    }
+    try std.testing.expectEqual(@as(usize, 2), rig.exporter.handoff_changes.count());
+    try std.testing.expectEqual(@as(usize, 2), rig.node.handoffWaiterCount(rig.receiver_id));
+
+    rig.exporter.closeSession();
+    try std.testing.expectEqual(@as(usize, 0), rig.exporter.handoff_changes.count());
+    try std.testing.expectEqual(@as(usize, 0), rig.exporter.pendingWithdrawCount());
+    try std.testing.expectEqual(@as(usize, 0), rig.node.handoffWaiterCount(rig.receiver_id));
+    try std.testing.expect(rig.node.nextHandoffChange() == null);
+
+    // A change told to the closed session finds no group to mark.
+    rig.mark(0);
+    try std.testing.expectEqual(@as(usize, 0), rig.exporter.handoff_changes.count());
 }

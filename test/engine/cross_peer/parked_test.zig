@@ -321,7 +321,7 @@ test "a marked group that settles leaves the marks with its group, and a later m
         frame.deinit();
     }
 
-    // A mark for the group that no longer exists has nothing to retry.
+    // A mark for a group that is gone has nothing to retry.
     exporter.noteHandoffChange(deposited);
     try std.testing.expectEqual(@as(usize, 0), exporter.handoff_changes.count());
     while ((try exporter.step()) != .idle) {}
