@@ -224,7 +224,7 @@ fn publish(
     const staged_deliver = payload.* == .message and payload.message == .deliver;
     const staged_answer = if (staged_deliver) payload.message.deliver.answer else null;
     const batch_id: passable.BatchId = @fromBackingInt(@intCast(rows.next_id));
-    rows.rows.putAssumeCapacity(batch_id, .{
+    batches.insertRow(self, batch_id, .{
         .recipient_peer = recipient_peer,
         .allocator = recipient.allocator,
         .payload = payload.*,
@@ -234,6 +234,7 @@ fn publish(
         .failure_escrow = failure_escrow.*,
         .staging_reservation = reserved.staging_reservation,
         .gifts = reserved.gifts,
+        .first_ticket = reserved.first_ticket,
         .pipeline = reserved.pipeline,
         .promises = reserved.promises,
         .terminal_action_reservations = admission.terminal_reservations,
@@ -282,7 +283,7 @@ fn finishEmpty(
             _ = batches.fail(self, batch_id, err);
             return;
         }
-        var restored = (rows.rows.fetchRemove(batch_id) orelse unreachable).value;
+        var restored = batches.removeRow(self, batch_id) orelse unreachable;
         // The caller gets its carrier back, so no row holds its place.
         const removed = recipient.removeStagedRow(batch_id);
         std.debug.assert(removed != .absent);

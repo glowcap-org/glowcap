@@ -61,6 +61,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Closing a session no longer reads the other sessions' routes, pending withdrawals, or gift tickets.
 - `glowcap ocapn info` and `glowcap identity` no longer create the state directory, its lock, or a seed. With no identity, `info` reports it as none (`null` in JSON) and says to run `glowcap init`. Run `glowcap init` before a script reads the identity from `info`.
 - `glowcap version --json` prints `{"ok":true,"version":…,"captp_profile":…}`. `help`, `completion`, and `griddle` refuse `--json`, `--plain`, and `--identity` with exit 2 instead of ignoring them, and `version` refuses `--identity`. Drop those flags from scripts that pass them there.
 - A Rooms bot starts its agent on a message sooner. Its line in the conversation posts while the bot lists the work for its operator, and an agent that waits from earlier work gets the message before the bot shows the work in the agent's thread.

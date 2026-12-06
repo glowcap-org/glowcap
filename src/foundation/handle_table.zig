@@ -112,7 +112,8 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
         }
 
         pub fn contains(self: *const Self, handle: H) bool {
-            return self.get(handle) != null;
+            const row = self.rowOf(handle) orelse return false;
+            return row.value != null;
         }
 
         /// Free the row `handle` names. True when it was live.
