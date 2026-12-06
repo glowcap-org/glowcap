@@ -82,7 +82,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     const compile = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--no-run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam" });
     const standalone = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "test", "--no-run", "--manifest-path", "bindings/rust/Cargo.toml", "--no-default-features", "--features", "loam" });
     const lint = commands.addRootedSystemCommand(b, .build_tool, &.{ "cargo", "clippy", "--manifest-path", "bindings/rust/Cargo.toml", "--all-targets", "--features", "loam", "--", "-D", "warnings" });
-    const rust = commands.addRootedSystemCommand(b, .{ .deterministic = 15 }, &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam", "loam::" });
+    const rust = cargo.addTimedTest(b, &.{ "--manifest-path", "bindings/rust/Cargo.toml", "--features", "loam" }, .{ .deadline = 15, .quiet_success = true });
+    rust.addArg("loam::");
     compile.step.dependOn(b.getInstallStep());
     lint.step.dependOn(b.getInstallStep());
     standalone.step.dependOn(b.getInstallStep());

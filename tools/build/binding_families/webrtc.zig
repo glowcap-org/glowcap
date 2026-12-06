@@ -23,7 +23,7 @@ pub const webrtc_driver_provider_clients = [_]BindingClientRow{
     .{
         .step_name = "rust-webrtc-driver-provider",
         .description = "Live Rust WebRTC: the Rust binding dials the Zig answerer, accepts the Zig offerer, and dials from a listening Host, all through the C provider with its own signaling, after its in-tree adapter tests (ADR-0035, needs cargo)",
-        .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "webrtc", "webrtc::tests", "--", "--include-ignored", "--nocapture" },
+        .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "webrtc", "--tests", "webrtc::tests", "--", "--include-ignored", "--nocapture" },
         .posture = .{ .deterministic = 30 },
     },
     .{
