@@ -13,6 +13,7 @@ const crypto = glowcap.foundation.crypto;
 const Node = engine.Node;
 
 const harness = @import("harness.zig");
+const pressure = @import("../../support/pressure.zig");
 const openKeyedSessionWithCounterpart = harness.openKeyedSessionWithCounterpart;
 
 const Fixture = struct {
@@ -81,6 +82,56 @@ test "a send queued behind a staged gift waits, and its failure releases it" {
         try std.testing.expectEqualStrings("plain", (try deliver.args.at(0)).symbol);
         try std.testing.expect(recipient.takeOutbound() == null);
     }
+}
+
+test "a retry waiting on pressure behind a staged gift changes nothing until the Node completes it" {
+    var fixture: Fixture = undefined;
+    try queueGiftThenPlain(&fixture, .next, false);
+    defer fixture.deinit();
+    const recipient = fixture.recipient;
+
+    const projection = try pressure.allocateHeldProjection(recipient);
+    try pressure.installListener(recipient, projection.answer_name, 9, .settling_only);
+    recipient.outbound_budget = 1;
+    const value = try std.testing.allocator.dupe(u8, "first");
+    try pressure.settle(recipient, projection.answer_target, .{ .fulfill = .{ .bytes = value } });
+    try std.testing.expectEqual(@as(usize, 1), recipient.session_state.local_promises.?.deferred.items.len);
+
+    const rows = recipient.pending_send.pending().len;
+    const charged = recipient.pending_send_bytes;
+    try std.testing.expect(recipient.blockedOnStaging());
+    try std.testing.expectError(error.OutboundBackpressure, recipient.step());
+    try std.testing.expectEqual(@as(usize, 1), recipient.session_state.local_promises.?.deferred.items.len);
+    try std.testing.expectEqual(rows, recipient.pending_send.pending().len);
+    try std.testing.expectEqual(charged, recipient.pending_send_bytes);
+    try std.testing.expect(recipient.takeOutbound() == null);
+
+    const ticket = fixture.node.nextAction().?.need_gift_id.ticket;
+    _ = fixture.node.giftIdFailed(ticket);
+    recipient.outbound_budget = std.math.maxInt(usize);
+    try recipient.stepToIdle();
+    try std.testing.expectEqual(@as(usize, 0), recipient.session_state.local_promises.?.deferred.items.len);
+    try std.testing.expect(recipient.pending_send.isEmpty());
+
+    // The released send leaves first, then the settlement and its release.
+    var plain = recipient.takeOutbound().?;
+    defer plain.deinit();
+    const deliver = (try codec.dispatch.decodeBodyForProfile(
+        recipient.session_state.codec,
+        recipient.session_state.captp_version,
+        plain.view(),
+    )).deliver;
+    try std.testing.expectEqualStrings("plain", (try deliver.args.at(0)).symbol);
+    var fire = recipient.takeOutbound().?;
+    defer fire.deinit();
+    const fired = (try codec.syrup.decodeBodyForProfile(recipient.session_state.captp_version, fire.view())).deliver;
+    try std.testing.expectEqual(@as(u64, 9), fired.target.near.export_position.int());
+    try std.testing.expectEqualStrings("first", (try fired.args.at(1)).bytes);
+    var released = recipient.takeOutbound().?;
+    defer released.deinit();
+    const body = try codec.syrup.decodeBodyForProfile(recipient.session_state.captp_version, released.view());
+    try std.testing.expect(body == .gc_export);
+    try std.testing.expect(recipient.takeOutbound() == null);
 }
 
 test "a closing recipient discards a staged row instead of waiting on it" {

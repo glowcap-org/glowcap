@@ -1,10 +1,12 @@
 //! Guaranteed projection settlement units (ADR-0016).
 //!
-//! Pressure deferral, resolve-once, and stale-stamp edge cases for
-//! `Peer.settleAnswerTargetGuaranteed` on a local promise projection, and the
-//! CapTP `desc:export` listen on a projected promise. The production
-//! introducing-session path is `Node.proxyForeignPromiseFulfill`
-//! (Host-driven). Node scenarios live in `test/engine/node/`.
+//! Resolve-once and stale-stamp edge cases for
+//! `Peer.settleAnswerTargetGuaranteed` on a local promise projection, the
+//! projection registry's indexes, and the CapTP `desc:export` listen on a
+//! projected promise. A settlement that outbound pressure defers is in
+//! `deferred_settlement_test.zig`. The production introducing-session path is
+//! `Node.proxyForeignPromiseFulfill` (Host-driven). Node scenarios live in
+//! `test/engine/node/`.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -14,150 +16,14 @@ const engine = glowcap.ocapn.engine;
 const model = glowcap.ocapn.model;
 const session = glowcap.ocapn.session;
 const peer_fixture = @import("../support/peer_fixture.zig");
+const pressure = @import("../support/pressure.zig");
 const projection_support = @import("../support/projection.zig");
 
-/// A projection the partner holds, as after its near-promise rewrite crossed
-/// the wire in a fulfill (an inbound `<desc:export>` requires wireHeld > 0).
-fn allocateHeldProjection(peer: *engine.Peer) !session.Session.LocalPromiseProjection {
-    const projection = try peer.session_state.allocateLocalPromiseProjection();
-    peer.session_state.exports.retain(projection.export_position);
-    return projection;
-}
-
-fn installListener(peer: *engine.Peer, answer: model.AnswerName, listener: u64, mode: model.ListenMode) !void {
-    try peer.session_state.retainImportForSession(.from(listener));
-    try peer.session_state.installListenerNamed(answer, .{
-        .listener = model.FarRef.object(listener),
-        .mode = mode,
-    });
-}
-
-fn settle(peer: *engine.Peer, target: session.AnswerTarget, resolution: model.Resolution) !void {
-    try peer.settleAnswerTargetGuaranteed(target, resolution);
-}
-
-fn expectListenerRelease(peer: *engine.Peer, expected_position: u64) !void {
-    var frame = peer.takeOutbound() orelse return error.MissingListenerRelease;
-    defer frame.deinit();
-    const body = try codec.syrup.decodeBodyForProfile(peer.session_state.captp_version, frame.view());
-    try std.testing.expect(body == .gc_export);
-    try std.testing.expectEqual(@as(usize, 1), try body.gc_export.positions.len());
-    try std.testing.expectEqual(expected_position, try body.gc_export.positions.at(0));
-    try std.testing.expectEqual(@as(usize, 1), try body.gc_export.deltas.len());
-    try std.testing.expectEqual(@as(u64, 1), try body.gc_export.deltas.at(0));
-}
-
-fn expectListenerFire(peer: *engine.Peer, expected_listener: u64, expected_bytes: []const u8) !void {
-    var frame = peer.takeOutbound() orelse return error.MissingListenerFire;
-    defer frame.deinit();
-    // Decoding our own outbound frame applies the receiver-perspective flip:
-    // the fire's `far` listener was encoded `<desc:export N>`, which decodes
-    // to `.near{export_position=N}` (the partner's view of its own export).
-    const view = try codec.syrup.decodeBodyForProfile(peer.session_state.captp_version, frame.view());
-    try std.testing.expectEqual(expected_listener, view.deliver.target.near.export_position.int());
-    try std.testing.expectEqualStrings(expected_bytes, (try view.deliver.args.at(1)).bytes);
-}
-
-test "a guaranteed settlement under outbound pressure stores the value and queues its carrier once pressure clears" {
-    const allocator = std.testing.allocator;
-    var peer = peer_fixture.openPeer(allocator);
-    defer peer.deinit();
-
-    const projection = try allocateHeldProjection(&peer);
-    try installListener(&peer, projection.answer_name, 9, .settling_only);
-
-    peer.outbound_budget = 1;
-    try settle(&peer, projection.answer_target, .{ .fulfill = .{ .bytes = try allocator.dupe(u8, "first") } });
-    try std.testing.expectEqualStrings(
-        "first",
-        projection_support.resolution(&peer.session_state, projection.export_position).?.fulfill.bytes,
-    );
-    try std.testing.expectEqual(@as(usize, 1), peer.session_state.local_promises.?.deferred.items.len);
-    try std.testing.expect(peer.takeOutbound() == null);
-    // The deferred carrier meets the same pressure at the next step.
-    try std.testing.expectError(error.OutboundBackpressure, peer.step());
-    try std.testing.expectEqual(@as(usize, 1), peer.session_state.local_promises.?.deferred.items.len);
-
-    peer.outbound_budget = std.math.maxInt(usize);
-    try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
-    try std.testing.expectEqual(@as(usize, 0), peer.session_state.local_promises.?.deferred.items.len);
-    while ((try peer.step()) != .idle) {}
-    try expectListenerFire(&peer, 9, "first");
-    try expectListenerRelease(&peer, 9);
-    try std.testing.expect(peer.takeOutbound() == null);
-}
-
-fn deferredFlag(peer: *engine.Peer, projection: session.Session.LocalPromiseProjection) bool {
-    return peer.session_state.exports.purposePtr(projection.export_position).?.local_promise_answer.settlement_deferred;
-}
-
-/// Settle a listener-holding projection while outbound pressure refuses its
-/// carrier, so the settlement is stored and deferred.
-fn deferUnderPressure(peer: *engine.Peer, projection: session.Session.LocalPromiseProjection, listener: u64) !void {
-    try installListener(peer, projection.answer_name, listener, .settling_only);
-    peer.outbound_budget = 1;
-    try settle(peer, projection.answer_target, .{ .fulfill = .{ .integer = 1 } });
-    peer.outbound_budget = std.math.maxInt(usize);
-}
-
-fn countListenerFires(peer: *engine.Peer) !usize {
-    var fires: usize = 0;
-    while (peer.takeOutbound()) |value| {
-        var frame = value;
-        defer frame.deinit();
-        const body = try codec.syrup.decodeBodyForProfile(peer.session_state.captp_version, frame.view());
-        if (body == .deliver) fires += 1;
-    }
-    return fires;
-}
-
-test "a deferred settlement behind many projections is retried one carrier per step" {
-    const allocator = std.testing.allocator;
-    var peer = peer_fixture.openPeer(allocator);
-    defer peer.deinit();
-
-    var projections: [40]session.Session.LocalPromiseProjection = undefined;
-    for (&projections) |*projection| projection.* = try allocateHeldProjection(&peer);
-    // Neither deferred projection is first in the registry.
-    try deferUnderPressure(&peer, projections[17], 9);
-    try deferUnderPressure(&peer, projections[29], 10);
-    const registry = peer.session_state.local_promises.?;
-    try std.testing.expectEqual(@as(usize, 2), registry.deferred.items.len);
-    try std.testing.expect(deferredFlag(&peer, projections[17]) and deferredFlag(&peer, projections[29]));
-
-    try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
-    try std.testing.expectEqual(@as(usize, 1), registry.deferred.items.len);
-    try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
-    try std.testing.expectEqual(@as(usize, 0), registry.deferred.items.len);
-    try std.testing.expect(!deferredFlag(&peer, projections[17]) and !deferredFlag(&peer, projections[29]));
-    while ((try peer.step()) != .idle) {}
-    try std.testing.expectEqual(@as(usize, 2), try countListenerFires(&peer));
-    try session.audit.check(&peer.session_state);
-}
-
-test "the audit names a deferred list that is not the flagged projections" {
-    var peer = peer_fixture.openPeer(std.testing.allocator);
-    defer peer.deinit();
-
-    var projections: [3]session.Session.LocalPromiseProjection = undefined;
-    for (&projections) |*projection| projection.* = try allocateHeldProjection(&peer);
-    peer.session_state.deferLocalPromiseSettlement(projections[0].answer_target);
-    peer.session_state.deferLocalPromiseSettlement(projections[1].answer_target);
-    const listed = peer.session_state.local_promises.?.deferred.items;
-    try session.audit.check(&peer.session_state);
-
-    // A listed position whose projection is not flagged.
-    listed[1] = projections[2].export_position;
-    try std.testing.expectError(error.DeferredPositionNotFlagged, session.audit.check(&peer.session_state));
-    // A listed position that is no projection at all.
-    listed[1] = .from(peer.session_state.exports.nextPosition().int());
-    try std.testing.expectError(error.DeferredPositionNotFlagged, session.audit.check(&peer.session_state));
-    // A flagged position listed twice.
-    listed[1] = projections[0].export_position;
-    try std.testing.expectError(error.DeferredPositionRepeated, session.audit.check(&peer.session_state));
-    listed[1] = projections[1].export_position;
-    try session.audit.check(&peer.session_state);
-}
+const allocateHeldProjection = pressure.allocateHeldProjection;
+const installListener = pressure.installListener;
+const settle = pressure.settle;
+const expectListenerFire = projection_support.expectListenerFire;
+const expectListenerRelease = projection_support.expectListenerRelease;
 
 fn expectRegistryIndexes(peer: *engine.Peer) !void {
     const registry = peer.session_state.local_promises.?;

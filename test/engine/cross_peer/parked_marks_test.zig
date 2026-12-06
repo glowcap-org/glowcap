@@ -1,8 +1,9 @@
 //! The marks a parked-withdraw group holds on its Peer: a freed change seat
 //! names the group moved into it, a detach leaves every group parked and
-//! unmarked, a refused retry keeps the groups it did not reach marked, and a
-//! removed or closed recipient session leaves the Node no waiter. The parking
-//! and settlement half lives in `parked_test.zig`.
+//! unmarked, a refused retry keeps the groups it did not reach marked while
+//! the step encodes the sends that hold the pressure, and a removed or closed
+//! recipient session leaves the Node no waiter. The parking and settlement
+//! half lives in `parked_test.zig`.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -17,6 +18,7 @@ const gifter_session = fixtures.gifter_session;
 const gifter_side = fixtures.gifter_side;
 const GifterSessionFixture = fixtures.GifterSessionFixture;
 const peer_fixture = @import("../../support/peer_fixture.zig");
+const pressure = @import("../../support/pressure.zig");
 
 const Dependency = engine.node_services.HandoffDependency;
 const unmarked = engine.node_services.HandoffChanges.unmarked;
@@ -190,6 +192,104 @@ test "a refused retry keeps every marked group marked until pressure clears" {
         settled += 1;
     }
     try std.testing.expectEqual(@as(usize, 4), settled);
+}
+
+const drainFrames = pressure.drainFrames;
+
+test "a marked group behind pending sends that fill the budget settles once they encode" {
+    var rig: Rig = undefined;
+    try rig.start(std.testing.allocator, 0x75, 1);
+    defer rig.stop();
+    try rig.openAnswer(0);
+    try rig.deposit(0);
+    rig.mark(0);
+
+    try pressure.fillBudget(&rig.exporter, 9);
+
+    // The transport writes every encoded frame whenever the step reports
+    // pressure.
+    var sent: usize = 0;
+    var refusals: usize = 0;
+    while (true) {
+        const outcome = rig.exporter.step() catch |err| switch (err) {
+            error.OutboundBackpressure => {
+                refusals += 1;
+                if (refusals > 2) return error.SessionStalled;
+                sent += drainFrames(&rig.exporter);
+                continue;
+            },
+            else => return err,
+        };
+        if (outcome == .idle) break;
+    }
+    try std.testing.expectEqual(@as(usize, 2), sent);
+    try std.testing.expectEqual(@as(usize, 0), rig.exporter.pendingWithdrawCount());
+    try rig.expectSeats(&.{}, &.{});
+    // The answer carries its settlement and its listener's callback.
+    try std.testing.expectEqual(@as(usize, 2), drainFrames(&rig.exporter));
+}
+
+test "a marked group held back by encoded frames stays marked without effect until they drain" {
+    var rig: Rig = undefined;
+    try rig.start(std.testing.allocator, 0x76, 1);
+    defer rig.stop();
+    try rig.openAnswer(0);
+    try rig.deposit(0);
+
+    try rig.exporter.sendBorrowed(pressure.filler(9));
+    try std.testing.expectEqual(engine.StepOutcome.progress, try rig.exporter.step());
+    rig.exporter.outbound_budget = rig.exporter.queuedOutboundBytes();
+    rig.mark(0);
+
+    const queued = rig.exporter.queuedOutboundBytes();
+    try std.testing.expectError(error.OutboundBackpressure, rig.exporter.step());
+    try std.testing.expectEqual(@as(usize, 1), rig.exporter.pendingWithdrawCount());
+    try rig.expectSeats(&.{0}, &.{});
+    try std.testing.expectEqual(queued, rig.exporter.queuedOutboundBytes());
+
+    try std.testing.expectEqual(@as(usize, 1), drainFrames(&rig.exporter));
+    while ((try rig.exporter.step()) != .idle) {}
+    try std.testing.expectEqual(@as(usize, 0), rig.exporter.pendingWithdrawCount());
+    try rig.expectSeats(&.{}, &.{});
+    try std.testing.expectEqual(@as(usize, 2), drainFrames(&rig.exporter));
+}
+
+test "a deferral and a withdraw retry that both wait on pressure each go out once after the drain" {
+    const allocator = std.testing.allocator;
+    var rig: Rig = undefined;
+    try rig.start(allocator, 0x77, 1);
+    defer rig.stop();
+    try rig.openAnswer(0);
+    try rig.deposit(0);
+    rig.mark(0);
+
+    const projection = try pressure.allocateHeldProjection(&rig.exporter);
+    try pressure.installListener(&rig.exporter, projection.answer_name, 11, .settling_only);
+    try pressure.fillBudget(&rig.exporter, 9);
+    try pressure.settle(&rig.exporter, projection.answer_target, .{ .fulfill = .{ .bytes = try allocator.dupe(u8, "first") } });
+    try std.testing.expectEqual(@as(usize, 1), rig.exporter.session_state.local_promises.?.deferred.items.len);
+
+    var sent: usize = 0;
+    var refusals: usize = 0;
+    while (true) {
+        const outcome = rig.exporter.step() catch |err| switch (err) {
+            error.OutboundBackpressure => {
+                refusals += 1;
+                if (refusals > 4) return error.SessionStalled;
+                sent += drainFrames(&rig.exporter);
+                continue;
+            },
+            else => return err,
+        };
+        if (outcome == .idle) break;
+    }
+    sent += drainFrames(&rig.exporter);
+    try std.testing.expectEqual(@as(usize, 0), rig.exporter.session_state.local_promises.?.deferred.items.len);
+    try std.testing.expectEqual(@as(usize, 0), rig.exporter.pendingWithdrawCount());
+    try rig.expectSeats(&.{}, &.{});
+    // The two sends, the deferral's settlement and its listener release, and
+    // the withdraw's settlement and its listener's callback.
+    try std.testing.expectEqual(@as(usize, 6), sent);
 }
 
 test "a recipient session removed with marks outstanding leaves the Node no waiter" {
