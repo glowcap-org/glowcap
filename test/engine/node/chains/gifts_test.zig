@@ -317,7 +317,7 @@ test "a promise-only batch refused as it finishes leaves its recipient's chain w
     try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
 }
 
-test "a home's close fails each batch homed on it once and leaves the rest" {
+test "a home's close retires each batch homed on it and leaves the rest" {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xb1)));
     defer node.deinit();
@@ -383,12 +383,13 @@ test "each batch removal unlinks a home chain's head, middle, and tail past anot
     const second = try node.registerPeer(.{});
     const first_gift = try exporterGift(&node, first);
     const second_gift = try exporterGift(&node, second);
-    var tickets: [3][2]u64 = undefined;
+    var tickets: [4][2]u64 = undefined;
     for (&tickets, 0..) |*batch, i| _ = try stageReferences(&node, recipient, 65 + i, &.{ first_gift, second_gift }, batch);
-    try std.testing.expectEqual(@as(usize, 3), try homeChain(&node, first));
-    try std.testing.expectEqual(@as(usize, 3), try homeChain(&node, second));
+    try std.testing.expectEqual(@as(usize, 4), try homeChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 4), try homeChain(&node, second));
 
-    for ([_]usize{ 1, 2, 0 }, [_]usize{ 2, 1, 0 }) |failed, left| { // middle, head, tail
+    // The newest batch heads each chain, so the oldest is a tail with a row before it.
+    for ([_]usize{ 1, 3, 0 }, [_]usize{ 3, 2, 1 }) |failed, left| { // middle, head, tail
         _ = node.giftIdFailed(tickets[failed][0]);
         try std.testing.expectEqual(left, try homeChain(&node, first));
         try std.testing.expectEqual(left, try homeChain(&node, second));

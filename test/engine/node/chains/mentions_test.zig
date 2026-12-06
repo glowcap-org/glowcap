@@ -43,7 +43,7 @@ fn fireNaming(node: *Node, home: engine.PeerHandle, listener: u64, wire_pos: u64
 /// `wire_pos`, already settled. In v1_0 each answer holds a fresh promise,
 /// and their one new proxy sends the home a listen. A next home already took
 /// that promise's one settling listen, so admission refuses and each breaks.
-fn expectMentionAdmitted(node: *Node, home: engine.PeerHandle, wire_pos: u64, relayed: []const Relayed) !void {
+fn expectMentionParkedOrBroken(node: *Node, home: engine.PeerHandle, wire_pos: u64, relayed: []const Relayed) !void {
     const home_peer = node.peer(home).?;
     if (home_peer.session_state.captp_version == .next)
         return expectBroken(node, home, relayed, escrowed_reason);
@@ -52,7 +52,7 @@ fn expectMentionAdmitted(node: *Node, home: engine.PeerHandle, wire_pos: u64, re
         try std.testing.expect(recipient.sessionIsOpen());
         const resolution = projection_support.resolution(&recipient.session_state, each.answer).?;
         try std.testing.expectEqual(@as(usize, 1), resolution.fulfill.list.len);
-        try std.testing.expect(resolution.fulfill.list[0] == .reference);
+        try std.testing.expectEqual(.promise, resolution.fulfill.list[0].reference.near.kind);
     }
     try std.testing.expect(home_peer.sessionIsOpen());
     try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
@@ -109,7 +109,7 @@ fn expectLaterMention(profile: model.CaptpVersion) !void {
     const value = try std.testing.allocator.dupe(u8, "settled");
     try std.testing.expect(try fire(&node, home, settled, .{ .bytes = "settled" }, .{ .fulfill = .{ .bytes = value } }));
     try std.testing.expect(try fireNaming(&node, home, carrier, 4));
-    try expectMentionAdmitted(&node, home, 4, &relayed);
+    try expectMentionParkedOrBroken(&node, home, 4, &relayed);
 }
 
 test "a later mention of a settled promise parks a new proxy in v1_0" {
@@ -134,17 +134,26 @@ fn expectSelfMention(profile: model.CaptpVersion) !void {
     var turn: usize = 0;
     while (onlyProxy(&node).recipients.items.len != onlyProxy(&node).recipients.capacity) : (turn += 1)
         try join(&node, home, if (turn % 2 == 0) first else second, 4);
-    const recipients = onlyProxy(&node).recipients.items;
-    try std.testing.expectEqual(@as(usize, 2), recipients.len);
-    const relayed = [_]Relayed{ .of(recipients[0]), .of(recipients[1]) };
+    // The walk could move the list only if it is full when the fire begins.
+    const recipients = onlyProxy(&node).recipients;
+    try std.testing.expectEqual(recipients.capacity, recipients.items.len);
+    var held: [8]Relayed = undefined;
+    if (recipients.items.len > held.len) return error.TestUnexpectedCapacity;
+    const relayed = held[0..recipients.items.len];
+    for (relayed, recipients.items) |*each, recipient| each.* = .of(recipient);
     // The fire takes the settled proxy out before staging, so the mention
     // finds no proxy and is admitted as a later message's would be.
     try std.testing.expect(try fireNaming(&node, home, listener, 4));
     try std.testing.expect(!node.isProxyHomeListener(home, listener));
-    try expectMentionAdmitted(&node, home, 4, &relayed);
-    const chained: usize = if (profile == .v1_0) 1 else 0;
-    try std.testing.expectEqual(chained, try proxy_support.recipientChain(&node, first));
-    try std.testing.expectEqual(chained, try proxy_support.recipientChain(&node, second));
+    try expectMentionParkedOrBroken(&node, home, 4, relayed);
+    // In v1_0 each relayed answer is one recipient of the new proxy.
+    for ([_]engine.PeerHandle{ first, second }) |peer| {
+        var chained: usize = 0;
+        if (profile == .v1_0) for (relayed) |each| {
+            chained += @intFromBool(each.peer == peer);
+        };
+        try std.testing.expectEqual(chained, try proxy_support.recipientChain(&node, peer));
+    }
 }
 
 test "a fire whose value names its own promise parks a new proxy in v1_0, as a later mention does" {
@@ -216,4 +225,24 @@ test "a self-resolving fire refused memory for the cycle reason breaks each reci
     failing.fail_index = std.math.maxInt(usize);
     try std.testing.expect(failing.has_induced_failure);
     try expectBroken(&node, home, &relayed, escrowed_reason);
+}
+
+test "a recipient whose break the store refuses closes inside the fire, and the fire ends cleanly" {
+    var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0xdc)));
+    defer node.deinit();
+    var counterparts: [3]engine.Peer = undefined;
+    const home, const first, const second = try openPeers(&node, .v1_0, &counterparts);
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    const listener, const relayed = try projectToTwo(&node, home, first, second);
+    const closing = node.peer(relayed[0].peer).?;
+    closing.session_state.limits.max_retained_sent_answer_bytes = 0;
+    const itself: Itself = try .of(&node, home);
+    try std.testing.expect(try fire(&node, home, listener, itself.wire, itself.resolution));
+
+    // The refused break aborts that session, whose close sweeps the Node
+    // while the fire still walks the proxy it took out of every index.
+    try std.testing.expect(!closing.sessionIsOpen());
+    try std.testing.expectEqual(@as(usize, 0), try proxy_support.recipientChain(&node, relayed[0].peer));
+    try expectBroken(&node, home, relayed[1..], engine.resolution_chain.cycle_message);
 }

@@ -245,9 +245,9 @@ pub fn consumeProjectedListenerFire(
 /// retires each of that session's recipients and its reserved action, the
 /// chain its membership slot heads, and removes a proxy left with none. A home
 /// closure then spends every recipient's terminal escrow before removing the
-/// topology, for each proxy on its chain. Recipients drain first, so no
-/// closing recipient is broken through its own home's close. `removePeer`
-/// repeats this operation safely if an embedder skips close.
+/// topology, for each proxy on its chain. Admission never makes a session a
+/// recipient of its own promise, so the two drains touch different rows.
+/// `removePeer` repeats this operation safely if an embedder skips close.
 pub fn sweepForPeer(self: *Node, peer_handle: PeerHandle) void {
     const recipients = &membership.chainsOf(self, peer_handle).proxy_recipients;
     while (!topology.RecipientChain.isNone(recipients.*)) {
@@ -268,12 +268,17 @@ pub fn sweepForPeer(self: *Node, peer_handle: PeerHandle) void {
     topology.Chain.assertDrained(&self.promise_proxies, peer_handle, homedOn);
 }
 
+// The Debug walks behind `assertDrained` visit every proxy, so each also
+// holds that a committed proxy keeps at least one recipient: every site that
+// takes a committed proxy's last recipient removes the proxy.
 fn holdsRecipient(_: topology.HomeKey, proxy: *const topology.Proxy, peer_handle: PeerHandle) bool {
+    std.debug.assert(proxy.provisional or proxy.recipients.items.len != 0);
     for (proxy.recipients.items) |recipient| if (recipient.peer == peer_handle) return true;
     return false;
 }
 
-fn homedOn(key: topology.HomeKey, _: *const topology.Proxy, peer_handle: PeerHandle) bool {
+fn homedOn(key: topology.HomeKey, proxy: *const topology.Proxy, peer_handle: PeerHandle) bool {
+    std.debug.assert(proxy.provisional or proxy.recipients.items.len != 0);
     return key.home == peer_handle;
 }
 
