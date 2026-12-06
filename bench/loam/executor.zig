@@ -46,7 +46,7 @@ pub fn service(self: anytype) !void {
         switch (work.request) {
             .read => {
                 self.reads += 1;
-                countBytes(self, work.result.?.read);
+                countBytes(self, work.result.?.land().read);
             },
             .lookup => self.lookups += 1,
             .write => if (work.result.?.write == .committed) {
