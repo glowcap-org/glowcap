@@ -47,7 +47,7 @@ pub const Slot = struct {
 /// `Chains` heads that let a close drain only this session's rows. A larger
 /// slot raises the footprint of every live session, so raise the budget
 /// deliberately and justify the bytes.
-pub const slot_struct_budget_bytes = 128;
+pub const slot_struct_budget_bytes = 120;
 comptime {
     if (@sizeOf(Slot) > slot_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
         "membership.Slot is {d} bytes, over the {d}-byte per-session membership budget. " ++
@@ -56,19 +56,26 @@ comptime {
     ));
 }
 
-/// Heads of this session's rows in the Node tables that name it, each a
-/// `row_chain` through those rows. A close drains each chain.
+/// Heads of this session's occurrences in the Node tables that name it, each
+/// a `row_chain` through those rows or their elements. A close drains each
+/// chain. An empty chain's head holds its key's sentinel.
 pub const Chains = struct {
     /// Redeemed routes whose exporter is this session.
-    redeemed_routes: ?model.CapabilityRouteId = null,
+    redeemed_routes: model.CapabilityRouteId = routes.no_route,
     /// Foreign-import routes whose home is this session.
-    foreign_routes: ?model.CapabilityRouteId = null,
+    foreign_routes: model.CapabilityRouteId = routes.no_route,
     /// Inline Passable batches whose recipient is this session.
-    recipient_batches: ?passable.BatchId = null,
-    /// Pending withdrawals this session's exporter will answer.
-    withdrawals: ?withdrawals.Key = null,
-    /// Promise proxies whose home is this session.
-    proxy_homes: ?topology.HomeKey = null,
+    recipient_batches: passable.BatchId = .none,
+    /// Gifts and promises of inline Passable batches whose home is this
+    /// session.
+    batch_homes: passable.Occurrence = .none,
+    /// Pending withdrawals this session's exporter will answer, by answer
+    /// position.
+    withdrawals: u64 = withdrawals.no_answer,
+    /// Promise proxies whose home is this session, by wire position.
+    proxy_homes: ?u64 = null,
+    /// Promise-proxy recipients that are this session.
+    proxy_recipients: topology.RecipientKey = .none,
 };
 
 /// The session `removePeer` is removing, whose slot has left `peers` while

@@ -24,11 +24,20 @@ pub const Route = struct {
 /// session's chain for that table.
 pub const Row = struct {
     route: Route,
-    chain: row_chain.Links(model.CapabilityRouteId) = .{},
+    chain: row_chain.Links(model.CapabilityRouteId) = Chain.unlinked,
 };
 
+pub const row_struct_budget_bytes = 40;
+comptime {
+    row_chain.holdSize(Row, row_struct_budget_bytes);
+}
+
+/// The route id no route holds: both enrollments refuse once `next_route_id`
+/// reaches it.
+pub const no_route: model.CapabilityRouteId = .from(std.math.maxInt(u64));
+
 pub const Map = std.AutoHashMapUnmanaged(model.CapabilityRouteId, Row);
-const Chain = row_chain.RowChain(Map, "chain");
+const Chain = row_chain.RowChain(Map, "chain", model.CapabilityRouteId, no_route, row_chain.wholeKey(model.CapabilityRouteId));
 
 /// The two route tables. Each threads its own chain per session.
 pub const Table = enum {
@@ -42,7 +51,7 @@ pub const Table = enum {
         };
     }
 
-    fn head(table: Table, self: *Node, peer_handle: PeerHandle) *?model.CapabilityRouteId {
+    fn head(table: Table, self: *Node, peer_handle: PeerHandle) *model.CapabilityRouteId {
         const chains = membership.chainsOf(self, peer_handle);
         return switch (table) {
             .redeemed => &chains.redeemed_routes,
@@ -55,7 +64,7 @@ pub const Table = enum {
 /// session's chain.
 fn publish(self: *Node, table: Table, route_id: model.CapabilityRouteId, route: Route) void {
     const routes = table.map(self);
-    const chain = Chain.link(routes, table.head(self, route.peer_handle), route_id);
+    const chain = Chain.link(routes, route.peer_handle, table.head(self, route.peer_handle), route_id);
     routes.putAssumeCapacityNoClobber(route_id, .{ .route = route, .chain = chain });
 }
 
@@ -63,7 +72,8 @@ fn publish(self: *Node, table: Table, route_id: model.CapabilityRouteId, route: 
 fn retire(self: *Node, table: Table, route_id: model.CapabilityRouteId) ?Route {
     const routes = table.map(self);
     const removed = routes.fetchRemove(route_id) orelse return null;
-    Chain.unlink(routes, table.head(self, removed.value.route.peer_handle), removed.value.chain);
+    const owner = removed.value.route.peer_handle;
+    Chain.unlink(routes, owner, table.head(self, owner), removed.value.chain);
     return removed.value.route;
 }
 
@@ -90,7 +100,7 @@ pub const Routed = struct {
 pub fn removeForPeer(self: *Node, table: Table, peer_handle: PeerHandle) void {
     const routes = table.map(self);
     const head = table.head(self, peer_handle);
-    while (Chain.pop(routes, head)) |_| {}
+    while (Chain.pop(routes, peer_handle, head)) |_| {}
     Chain.assertDrained(routes, peer_handle, namesPeer);
 }
 

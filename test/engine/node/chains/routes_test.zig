@@ -11,18 +11,19 @@ const crypto = glowcap.foundation.crypto;
 const Node = engine.Node;
 
 const harness = @import("../harness.zig");
-const expectChainIsFilter = @import("support.zig").expectChainIsFilter;
+const support = @import("support.zig");
+const expectChainIsFilter = support.expectChainIsFilter;
 
 fn namesHome(_: model.CapabilityRouteId, row: anytype, peer: engine.PeerHandle) bool {
     return row.route.peer_handle == peer;
 }
 
 fn foreignChain(node: *Node, peer: engine.PeerHandle) !usize {
-    return expectChainIsFilter(&node.foreign_imports, node.peers.getPtr(peer).?.chains.foreign_routes, peer, namesHome);
+    return expectChainIsFilter(node, peer, "foreign_routes", &node.foreign_imports, support.wholeKey, namesHome);
 }
 
 fn redeemedChain(node: *Node, peer: engine.PeerHandle) !usize {
-    return expectChainIsFilter(&node.redeemed, node.peers.getPtr(peer).?.chains.redeemed_routes, peer, namesHome);
+    return expectChainIsFilter(node, peer, "redeemed_routes", &node.redeemed, support.wholeKey, namesHome);
 }
 
 fn enroll(node: *Node, home: engine.PeerHandle, position: u64) !model.CapabilityRouteId {

@@ -66,7 +66,15 @@ pub const Batch = struct {
     pipeline: ?*session_mod.AnswerPayload.PipelineTarget = null,
     terminal_action_reservations: usize,
     /// This batch's place on its recipient's chain.
-    chain: row_chain.Links(passable.BatchId) = .{},
+    chain: row_chain.Links(passable.BatchId) = Chain.unlinked,
+
+    /// The links of the occurrence at `index`: the gifts first, then the
+    /// promises. The slices are the row's own allocations, so the links stay
+    /// put while the row moves in or out of `Rows`.
+    fn homeLinks(self: *const Batch, index: u32) *passable.HomeLinks {
+        if (index < self.gifts.len) return &self.gifts[index].home_chain;
+        return &self.promises[index - self.gifts.len].home_chain;
+    }
 
     pub fn deinit(self: *Batch, node: *Node) void {
         if (self.pipeline) |target| target.retire(target);
@@ -111,25 +119,72 @@ pub const Batch = struct {
     }
 };
 
+pub const batch_struct_budget_bytes = 304;
+comptime {
+    row_chain.holdSize(Batch, batch_struct_budget_bytes);
+}
+
 pub const Rows = std.AutoHashMapUnmanaged(passable.BatchId, Batch);
-const Chain = row_chain.RowChain(Rows, "chain");
+const Chain = row_chain.RowChain(Rows, "chain", passable.BatchId, .none, row_chain.wholeKey(passable.BatchId));
+const HomeChain = passable.HomeChain;
+
+/// The occurrences on home chains: those of the published rows, and those of
+/// `outside`, the one row being linked before its put or unlinked after its
+/// removal.
+const Homes = struct {
+    rows: *Rows,
+    outside_id: passable.BatchId,
+    outside: *const Batch,
+
+    pub fn links(self: Homes, key: passable.Occurrence) *passable.HomeLinks {
+        if (key.batch == self.outside_id) return self.outside.homeLinks(key.index);
+        // Every key on a chain names an occurrence of a published row.
+        return (self.rows.getPtr(key.batch) orelse unreachable).homeLinks(key.index);
+    }
+};
 
 /// Publish a staged batch into the row capacity admission reserved, linked on
-/// its recipient's chain. The recipient is a member.
+/// its recipient's chain and each occurrence on its home's chain. The
+/// recipient and every home are members.
 pub fn insertRow(self: *Node, batch_id: passable.BatchId, batch: Batch) void {
     const rows = &self.inline_passable_batches.rows;
     var row = batch;
-    row.chain = Chain.link(rows, &membership.chainsOf(self, batch.recipient_peer).recipient_batches, batch_id);
+    row.chain = Chain.link(rows, batch.recipient_peer, &membership.chainsOf(self, batch.recipient_peer).recipient_batches, batch_id);
+    const homes: Homes = .{ .rows = rows, .outside_id = batch_id, .outside = &row };
+    for (row.gifts, 0..) |*gift, index|
+        gift.home_chain = HomeChain.link(homes, &membership.chainsOf(self, gift.home).batch_homes, .{
+            .batch = batch_id,
+            .index = @intCast(index),
+        });
+    for (row.promises, row.gifts.len..) |*promise, index|
+        promise.home_chain = HomeChain.link(homes, &membership.chainsOf(self, promise.home).batch_homes, .{
+            .batch = batch_id,
+            .index = @intCast(index),
+        });
     rows.putAssumeCapacityNoClobber(batch_id, row);
 }
 
-/// Remove one batch row and close the gap on its recipient's chain.
+/// Remove one batch row and close the gaps on its recipient's chain and on
+/// each occurrence's home chain. Every terminal path works on a batch this
+/// returned, so a close its escrowed break causes finds none of its links.
 pub fn removeRow(self: *Node, batch_id: passable.BatchId) ?Batch {
     const rows = &self.inline_passable_batches.rows;
     const removed = rows.fetchRemove(batch_id) orelse return null;
-    const head = &membership.chainsOf(self, removed.value.recipient_peer).recipient_batches;
-    Chain.unlink(rows, head, removed.value.chain);
+    const recipient = removed.value.recipient_peer;
+    Chain.unlink(rows, recipient, &membership.chainsOf(self, recipient).recipient_batches, removed.value.chain);
+    unlinkHomes(self, batch_id, &removed.value);
     return removed.value;
+}
+
+/// Take each occurrence of a row `removeRow` just removed off its home's
+/// chain. Each read follows the unlink before it, which may have rewritten
+/// this row's own links.
+fn unlinkHomes(self: *Node, batch_id: passable.BatchId, batch: *const Batch) void {
+    const homes: Homes = .{ .rows = &self.inline_passable_batches.rows, .outside_id = batch_id, .outside = batch };
+    for (batch.gifts) |gift|
+        HomeChain.unlink(homes, &membership.chainsOf(self, gift.home).batch_homes, gift.home_chain);
+    for (batch.promises) |promise|
+        HomeChain.unlink(homes, &membership.chainsOf(self, promise.home).batch_homes, promise.home_chain);
 }
 
 /// A provisional window on `peer_handle` closed. Each proxy recipient its sends
@@ -162,17 +217,20 @@ pub fn stagedWithdrawn(self: *Node, peer_handle: PeerHandle, batch: passable.Bat
 }
 
 /// Retire batches charged to a recipient while that exact Peer is alive, the
-/// chain its membership slot heads. Nothing below stages a batch row.
+/// chain its membership slot heads. Nothing below stages a batch row. A
+/// refused escrowed break closes this session and drains the rest in here.
 pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
     const rows = &self.inline_passable_batches.rows;
     const head = &membership.chainsOf(self, peer_handle).recipient_batches;
-    while (Chain.pop(rows, head)) |removed| {
-        const batch_id = removed.key;
-        var batch = removed.value;
+    while (!Chain.isNone(head.*)) {
+        const batch_id = head.*;
+        var batch = removeRow(self, batch_id) orelse unreachable;
         gift_tickets.cancelBatch(self, batch_id, batch.first_ticket, batch.gifts.len);
         if (self.peer(peer_handle)) |recipient| {
-            // tolerant: a closed session may already have discarded the row,
-            // and a retiring recipient steps nothing more.
+            // tolerant: a closed session may already have discarded the row.
+            // At cancellation the Host close that follows condemns and closes
+            // this session before it sends again, so a carrier waiting behind
+            // the removed row is dropped there and owes no flush.
             _ = recipient.removeStagedRow(batch_id);
         }
         spendTerminalReservations(self, &batch);
@@ -186,38 +244,38 @@ fn namesRecipient(_: passable.BatchId, batch: *const Batch, peer_handle: PeerHan
     return batch.recipient_peer == peer_handle;
 }
 
-/// Fail batches whose projection home is closing while route rows still live.
+/// Fail batches whose projection home is closing while route rows still live,
+/// the chain its membership slot heads. `fail` finds the head's row and
+/// removes it, which takes every occurrence of that batch off its chain, so
+/// each pass shortens the chain. Nothing below stages a batch row.
 pub fn failForHome(self: *Node, peer_handle: PeerHandle) void {
-    // One pass: `fail` removes exactly the iterator's current row, which
-    // cannot move or allocate the backing, and queues actions instead of
-    // staging a batch row.
-    var it = self.inline_passable_batches.rows.iterator();
-    while (it.next()) |entry| {
-        if (!homesPeer(entry.value_ptr, peer_handle)) continue;
-        _ = fail(self, entry.key_ptr.*, error.RouteNotLowerable);
+    const head = &membership.chainsOf(self, peer_handle).batch_homes;
+    while (!HomeChain.isNone(head.*)) {
+        const delivery = fail(self, head.batch, error.RouteNotLowerable);
+        std.debug.assert(delivery != .stale);
     }
+    Chain.assertDrained(&self.inline_passable_batches.rows, peer_handle, homedOn);
 }
 
-fn homesPeer(batch: *const Batch, peer_handle: PeerHandle) bool {
+fn homedOn(_: passable.BatchId, batch: *const Batch, peer_handle: PeerHandle) bool {
     for (batch.gifts) |gift| if (gift.home == peer_handle) return true;
     for (batch.promises) |promise| if (promise.home == peer_handle) return true;
     return false;
 }
 
-/// Terminal Host cancellation keeps queued entropy actions as stale no-ops.
-/// Every chain empties with the table.
-pub fn cancelAll(self: *Node) void {
-    var batches = self.inline_passable_batches.rows.valueIterator();
-    while (batches.next()) |batch| batch.deinit(self);
-    self.inline_passable_batches.rows.clearRetainingCapacity();
-    var slots = self.peers.valueIterator();
-    while (slots.next()) |slot| slot.chains.recipient_batches = null;
+/// Retire every batch as its recipient's close does, at terminal Host
+/// cancellation and at Node teardown. Each batch is on its recipient's chain
+/// (see `Batch.deinit` for why that recipient is a member), and a close inside
+/// the walk adds or removes no member.
+pub fn retireAll(self: *Node) void {
+    var members = self.peers.handleIterator();
+    while (members.next()) |peer_handle| retireRecipient(self, peer_handle);
+    std.debug.assert(self.inline_passable_batches.rows.count() == 0);
 }
 
-/// Node teardown releases the aggregate while every recipient Peer is live.
+/// Free the aggregate `retireAll` emptied.
 pub fn deinitAll(self: *Node) void {
-    var batches = self.inline_passable_batches.rows.valueIterator();
-    while (batches.next()) |batch| batch.deinit(self);
+    std.debug.assert(self.inline_passable_batches.rows.count() == 0);
     self.inline_passable_batches.rows.deinit(self.allocator);
     self.inline_passable_batches.provisional_proxies.deinit(self.allocator);
     std.debug.assert(self.inline_passable_batches.action_reservations == 0);

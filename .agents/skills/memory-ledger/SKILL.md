@@ -368,16 +368,15 @@ declaration under `src/`.
   slice) beside its peer handle. Evicting a closing session costs one probe
   per row it holds and no scan. The row frees with its eviction or Node
   teardown.
-- **Per-session row chains**: `row_chain.RowChain`, whose heads
-  `membership.chainsOf` finds. Four Node tables chain each session's rows
-  through the maps' own keys, so a close visits only its own rows. On a
-  64-bit target each row's `Links` adds 32 bytes to a route row (56 whole,
-  foreign and redeemed alike), 48 to a pending withdrawal (96), 32 to an
-  inline Passable batch (320), and 48 to a promise proxy (104). Each
-  membership slot holds the five heads in `Chains`, 96 of its 128 bytes,
-  held by `slot_struct_budget_bytes`. `Node.removing` adds one pointer.
-  Linking, unlinking, and draining allocate nothing, and the links free with
-  their row.
+- **Per-session row chains**: `row_chain.Chain`, whose heads
+  `membership.chainsOf` finds, threads each session's rows, gifts, promises,
+  and proxy recipients so a close visits only its own. On a 64-bit target the
+  links add 16 bytes to a route row (40), a pending withdrawal (64), and an
+  inline Passable batch (304), 32 to each batch gift (168), batch promise
+  (160), and promise proxy (88), and 48 to each proxy recipient (104), each
+  held by `row_chain.holdSize`. The seven heads in `Chains` take 88 of the
+  slot's 120 bytes (`slot_struct_budget_bytes`), and `Node.removing` adds one
+  pointer. Linking, unlinking, re-keying, and draining allocate nothing.
 - **Deposit-gift tree**: `handoff_gifter.prepareDepositGiftInBatch`, over
   `model.cloneMessage`. One owned deliver per handoff deposit, built from the
   borrowed gift id and reference, because lowering and shortening rewrite its

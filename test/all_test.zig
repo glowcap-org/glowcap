@@ -239,6 +239,7 @@ comptime {
         _ = @import("engine/node/chains/withdrawals_test.zig");
         _ = @import("engine/node/chains/gifts_test.zig");
         _ = @import("engine/node/chains/proxies_test.zig");
+        _ = @import("engine/node/chains/mentions_test.zig");
     }
     if (wanted(.driver)) {
         _ = @import("driver/fuzz_test.zig");

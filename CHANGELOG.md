@@ -63,7 +63,7 @@ Releases before 0.1.7 are in the
 
 - Releasing the last reference to a remote object no longer costs work that grows with the session's sturdyref cache. Before, each release that retired an import scanned every cache entry.
 - `SessionLimits.max_sturdyref_cache_entries` is a `u32`, the width the cache indexes its rows by, so pass a `u32` where you passed a `usize`.
-- Closing a session no longer reads the other sessions' routes, pending withdrawals, or gift tickets.
+- Closing a session no longer reads the other sessions' routes, pending withdrawals, gift tickets, promise proxies, or batches that project through it.
 - `glowcap ocapn info` and `glowcap identity` no longer create the state directory, its lock, or a seed. With no identity, `info` reports it as none (`null` in JSON) and says to run `glowcap init`. Run `glowcap init` before a script reads the identity from `info`.
 - `glowcap version --json` prints `{"ok":true,"version":…,"captp_profile":…}`. `help`, `completion`, and `griddle` refuse `--json`, `--plain`, and `--identity` with exit 2 instead of ignoring them, and `version` refuses `--identity`. Drop those flags from scripts that pass them there.
 - A Rooms bot starts its agent on a message sooner. Its line in the conversation posts while the bot lists the work for its operator, and an agent that waits from earlier work gets the message before the bot shows the work in the agent's thread.
@@ -133,6 +133,10 @@ Releases before 0.1.7 are in the
 - A relay dial or listen that cannot load the system's root certificates now says to set `GLOWCAP_RELAY_CA_FILE` to a PEM file of root certificates in their place. It still exits 4.
 - `glowcap ocapn listen` refuses a `--bind` that is not an IP address and port, and a relay listen refuses a `GLOWCAP_RELAY_CA_FILE` that names no file, cannot be read, or is empty. Each exits 2 and names the flag or variable before the identity or state directory is made. They used to exit 4 after making them. A relay dial refuses the same `GLOWCAP_RELAY_CA_FILE` before it starts, and exits 2 too.
 - When `glowcap ocapn` `call`, `tell`, `fetch`, `probe`, `dial`, or `listen` cannot take the state lock, read or create the identity, use the relay URLs it was given, or draw the relay's secure seed, it now says why and what to do. It used to exit with no message or report a dial failure. A held lock still exits 7, an identity or state directory problem exits 3, and a bad `GLOWCAP_RENDEZVOUS`, `--rendezvous`, or `--rendezvous-relay` exits 2.
+- A partner whose promise a Host relayed to other sessions could crash that Host by resolving the promise with a value that contains the promise itself.
+- A promise resolved to itself through a relaying Host now breaks for the sessions it was relayed to, where before they never heard.
+- A Host could crash when the owner of a promise it relayed closed, or when the Host itself shut down, if a session it had relayed to had reached its byte limit for retained answers (`max_retained_sent_answer_bytes`). That one session now closes and the rest hear the break.
+- A partner could crash a Host that relayed its promise by resolving it with a value that named, as a promise, an object the Host already held. The promise now breaks for the sessions it was relayed to.
 - In the Rust binding, a connector that moves its `DialOrigin` into a task that outlives the dial could panic when that task called `dial_channel` after the Host had retired the dial's channel.
 - A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - A link preview whose request the Rooms server never answers now fails and offers **Retry** instead of loading for good.

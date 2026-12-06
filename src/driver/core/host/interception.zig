@@ -245,7 +245,8 @@ fn claimProxyListenerFire(host: *Host, peer_handle: engine.PeerHandle, event: *c
         }.project,
         .partner,
     ) catch {
-        std.debug.assert(host.node.breakProxyListenerFire(peer_handle, export_pos));
+        // A false result means the home's close already took the proxy and broke its recipients, so nothing is owed.
+        _ = host.node.breakProxyListenerFire(peer_handle, export_pos);
         return true;
     };
     defer capability_lower.releaseValueCapabilitiesTerminalAt(host, &.{value}, null);

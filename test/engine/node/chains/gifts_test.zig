@@ -1,7 +1,8 @@
-//! Inline batches chained per recipient session: a recipient's close retires
-//! only its own batches and their tickets, each single removal closes its gap,
-//! and a failed batch cancels exactly its tickets. The first batch published
-//! is a chain's tail and the last is its head.
+//! Inline batches chained per recipient session, and their gifts and promises
+//! chained per home session: a close retires or fails only the batches that
+//! name it, each single removal closes its gaps, and a failed batch cancels
+//! exactly its tickets. The first occurrence published is a chain's tail and
+//! the last is its head.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -12,27 +13,69 @@ const crypto = glowcap.foundation.crypto;
 const Node = engine.Node;
 
 const harness = @import("../harness.zig");
-const expectChainIsFilter = @import("support.zig").expectChainIsFilter;
+const support = @import("support.zig");
+const expectChainIsFilter = support.expectChainIsFilter;
 
 fn namesRecipient(_: anytype, row: anytype, peer: engine.PeerHandle) bool {
     return row.recipient_peer == peer;
 }
 
 fn batchChain(node: *Node, recipient: engine.PeerHandle) !usize {
-    return expectChainIsFilter(&node.inline_passable_batches.rows, node.peers.getPtr(recipient).?.chains.recipient_batches, recipient, namesRecipient);
+    return expectChainIsFilter(node, recipient, "recipient_batches", &node.inline_passable_batches.rows, support.wholeKey, namesRecipient);
 }
 
 /// Fulfill a fresh served answer on `recipient` with `count` occurrences of
 /// `gift`, which stages one batch, and return its gift tickets in order.
 fn stageGifts(node: *Node, recipient: engine.PeerHandle, answer: u64, gift: model.Reference, out: []u64) ![]u64 {
+    var references: [4]model.Reference = undefined;
+    for (references[0..out.len]) |*reference| reference.* = gift;
+    return stageReferences(node, recipient, answer, references[0..out.len], out);
+}
+
+/// Fulfill a fresh served answer on `recipient` with `references`, which
+/// stages one batch, and return the tickets of its `out.len` gifts in order.
+fn stageReferences(node: *Node, recipient: engine.PeerHandle, answer: u64, references: []const model.Reference, out: []u64) ![]u64 {
     const peer = node.peer(recipient).?;
     try peer.session_state.installInboundAnswer(.from(answer));
     const target = peer.session_state.answerTargetNamed(.fromWire(.from(answer))).?;
-    var gifts: [4]model.Argument = undefined;
-    for (gifts[0..out.len]) |*argument| argument.* = .{ .reference = gift };
-    try peer.sendAnswerTargetResolutionCopying(target, .{ .fulfill = .{ .list = gifts[0..out.len] } });
+    var arguments: [4]model.Argument = undefined;
+    for (arguments[0..references.len], references) |*argument, reference| argument.* = .{ .reference = reference };
+    try peer.sendAnswerTargetResolutionCopying(target, .{ .fulfill = .{ .list = arguments[0..references.len] } });
     for (out) |*ticket| ticket.* = node.nextAction().?.need_gift_id.ticket;
     return out;
+}
+
+const Batch = @FieldType(@FieldType(@FieldType(Node, "inline_passable_batches"), "rows").KV, "value");
+const Gift = @typeInfo(@FieldType(Batch, "gifts")).pointer.child;
+
+/// Walk `home`'s chain of batch occurrences and require it to hold exactly
+/// the gifts and promises homed on `home`, across every batch.
+fn homeChain(node: *Node, home: engine.PeerHandle) !usize {
+    const Context = struct {
+        node: *Node,
+        home: engine.PeerHandle,
+
+        pub fn links(self: @This(), key: anytype) ?*const @FieldType(Gift, "home_chain") {
+            const batch = self.node.inline_passable_batches.rows.getPtr(key.batch) orelse return null;
+            if (key.index < batch.gifts.len) {
+                const gift = &batch.gifts[key.index];
+                return if (gift.home == self.home) &gift.home_chain else null;
+            }
+            const index = key.index - batch.gifts.len;
+            if (index >= batch.promises.len) return null;
+            const promise = &batch.promises[index];
+            return if (promise.home == self.home) &promise.home_chain else null;
+        }
+    };
+    const length = try support.walk(node, home, "batch_homes", Context{ .node = node, .home = home });
+    var named: usize = 0;
+    var batches = node.inline_passable_batches.rows.valueIterator();
+    while (batches.next()) |batch| {
+        for (batch.gifts) |gift| named += @intFromBool(gift.home == home);
+        for (batch.promises) |promise| named += @intFromBool(promise.home == home);
+    }
+    try std.testing.expectEqual(named, length);
+    return length;
 }
 
 fn exporterGift(node: *Node, exporter: engine.PeerHandle) !model.Reference {
@@ -220,8 +263,8 @@ test "cancelling every pending gift resets each recipient's batch chain" {
 
     node.cancelPendingGifts();
     try std.testing.expectEqual(@as(usize, 0), node.inline_passable_batches.rows.count());
-    try std.testing.expect(node.peers.getPtr(recipient).?.chains.recipient_batches == null);
-    try std.testing.expect(node.peers.getPtr(other).?.chains.recipient_batches == null);
+    try std.testing.expectEqual(support.emptyHead("recipient_batches"), support.headOf(&node, recipient, "recipient_batches"));
+    try std.testing.expectEqual(support.emptyHead("recipient_batches"), support.headOf(&node, other, "recipient_batches"));
 
     // A later batch links onto the reset head, and the recipient's close
     // retires exactly it.
@@ -272,4 +315,83 @@ test "a promise-only batch refused as it finishes leaves its recipient's chain w
     } else return error.TestUnexpectedResult;
     try std.testing.expect(refused_after_publish != 0);
     try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
+}
+
+test "a home's close retires each batch homed on it and leaves the rest" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xb1)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const other = try node.registerPeer(.{});
+    const closing = try node.registerPeer(.{});
+    const staying = try node.registerPeer(.{});
+    const closing_gift = try exporterGift(&node, closing);
+    const staying_gift = try exporterGift(&node, staying);
+    try node.peer(closing).?.session_state.registerImport(.from(5));
+    const closing_promise = try node.enrollForeign(closing, model.FarRef.promise(5));
+
+    // Two gifts and a promise homed on the closing session, one gift between.
+    var tickets: [3]u64 = undefined;
+    var unrelated: [1]u64 = undefined;
+    var elsewhere: [1]u64 = undefined;
+    _ = try stageReferences(&node, recipient, 60, &.{ closing_gift, staying_gift, closing_promise, closing_gift }, &tickets);
+    _ = try stageGifts(&node, recipient, 61, staying_gift, &unrelated);
+    _ = try stageGifts(&node, other, 62, staying_gift, &elsewhere);
+    try std.testing.expectEqual(@as(usize, 3), try homeChain(&node, closing));
+    try std.testing.expectEqual(@as(usize, 3), try homeChain(&node, staying));
+
+    node.peer(closing).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 2), node.inline_passable_batches.rows.count());
+    for (tickets) |ticket| try std.testing.expect(!node.hasPendingGift(ticket));
+    try std.testing.expect(node.hasPendingGift(unrelated[0]));
+    try std.testing.expect(node.hasPendingGift(elsewhere[0]));
+    try std.testing.expectEqual(@as(usize, 0), try homeChain(&node, closing));
+    try std.testing.expectEqual(@as(usize, 2), try homeChain(&node, staying));
+    try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
+    node.removePeer(closing);
+    try std.testing.expectEqual(@as(usize, 2), node.inline_passable_batches.rows.count());
+    try std.testing.expectEqual(@as(usize, 2), try homeChain(&node, staying));
+}
+
+test "a batch failed for another reason leaves no occurrence on any chain" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xb2)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const first = try node.registerPeer(.{});
+    const second = try node.registerPeer(.{});
+    var tickets: [2]u64 = undefined;
+    _ = try stageReferences(&node, recipient, 60, &.{ try exporterGift(&node, first), try exporterGift(&node, second) }, &tickets);
+    try std.testing.expectEqual(@as(usize, 1), try homeChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 1), try homeChain(&node, second));
+
+    _ = node.giftIdFailed(tickets[1]);
+    try std.testing.expectEqual(@as(usize, 0), node.inline_passable_batches.rows.count());
+    try std.testing.expectEqual(@as(usize, 0), try homeChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 0), try homeChain(&node, second));
+}
+
+test "each batch removal unlinks a home chain's head, middle, and tail past another home's" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xb3)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const first = try node.registerPeer(.{});
+    const second = try node.registerPeer(.{});
+    const first_gift = try exporterGift(&node, first);
+    const second_gift = try exporterGift(&node, second);
+    var tickets: [4][2]u64 = undefined;
+    for (&tickets, 0..) |*batch, i| _ = try stageReferences(&node, recipient, 65 + i, &.{ first_gift, second_gift }, batch);
+    try std.testing.expectEqual(@as(usize, 4), try homeChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 4), try homeChain(&node, second));
+
+    // The newest batch heads each chain, so the oldest is a tail with a row before it.
+    for ([_]usize{ 1, 3, 0 }, [_]usize{ 3, 2, 1 }) |failed, left| { // middle, head, tail
+        _ = node.giftIdFailed(tickets[failed][0]);
+        try std.testing.expectEqual(left, try homeChain(&node, first));
+        try std.testing.expectEqual(left, try homeChain(&node, second));
+    }
 }
