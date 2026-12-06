@@ -74,6 +74,14 @@ var row: Row = .all;
 var idle: usize = 0;
 const max_idle: usize = 1023;
 
+/// `--idle-held` makes each idle partner ask for `held_burst` blobs and never
+/// read the replies, so on `inproc`, whose window is 16 KiB, the server holds
+/// that session's later requests at its outbound waterline with a write
+/// pending. The row then shows what a round trip pays for sessions the server
+/// holds input for and cannot move. The blob needs `--frame-cap` above it.
+var idle_held = false;
+const held_burst: usize = 16;
+
 /// The most sessions `serve` holds at once: the throughput run's clients, or
 /// the measured session beside every idle one.
 const serve_cap: usize = @max(loop_conns, 1 + max_idle);
@@ -193,8 +201,10 @@ fn clientMeasure(
     defer allocator.free(silent);
     var opened: usize = 0;
     defer for (silent[0..opened]) |held| held.deinit();
-    while (opened < idle) : (opened += 1) {
+    while (opened < idle) {
         silent[opened] = try driver.connect(allocator, io, transports, locator, .ephemeral, opts);
+        opened += 1;
+        if (idle_held) try holdAtWaterline(silent[opened - 1]);
     }
     const session = try driver.connect(allocator, io, transports, locator, .ephemeral, opts);
     defer session.deinit();
@@ -226,6 +236,14 @@ fn clientMeasure(
     }
     try server_collect.request(io, false);
     profile.end(phase);
+}
+
+/// Ask for `held_burst` blobs and leave the replies unread. One step writes
+/// the requests, and the burst outlasts any replies that step reads.
+fn holdAtWaterline(session: *driver.Session) !void {
+    const greeter = try session.fetch("greeter");
+    for (0..held_burst) |_| _ = try session.send(greeter, "blob", &.{});
+    _ = try session.stepReadable(0);
 }
 
 /// Session-open client: `samples.len` times, connect to the listening server,
@@ -269,8 +287,8 @@ fn report(transport: []const u8, call: []const u8, warmup: usize, samples: []u64
     const p99 = percentile.of(u64, samples, 0.99);
     const rps: f64 = if (mean_ns > 0) 1_000_000_000.0 / mean_ns else 0;
     std.debug.print(
-        "roundtrip transport={s} codec={s} call={s} calls={d} warmup={d} p50_ns={d} p99_ns={d} mean_ns={d:.0} rps={d:.0} mode={s} busy_poll_us={d} pin={s} readings={d} frame_cap={d} idle={d}\n",
-        .{ transport, @tagName(opts.codec), call, n, warmup, p50, p99, mean_ns, rps, @tagName(builtin.optimize), opts.busy_poll_ns / std.time.ns_per_us, if (pin != null) "yes" else "no", if (std.mem.eql(u8, call, "report")) call_shapes.readings() else 0, opts.frame_cap, if (std.mem.eql(u8, call, "session-open")) 0 else idle },
+        "roundtrip transport={s} codec={s} call={s} calls={d} warmup={d} p50_ns={d} p99_ns={d} mean_ns={d:.0} rps={d:.0} mode={s} busy_poll_us={d} pin={s} readings={d} frame_cap={d} idle={d} idle_held={s}\n",
+        .{ transport, @tagName(opts.codec), call, n, warmup, p50, p99, mean_ns, rps, @tagName(builtin.optimize), opts.busy_poll_ns / std.time.ns_per_us, if (pin != null) "yes" else "no", if (std.mem.eql(u8, call, "report")) call_shapes.readings() else 0, opts.frame_cap, if (std.mem.eql(u8, call, "session-open")) 0 else idle, if (idle_held) "yes" else "no" },
     );
 }
 
@@ -565,12 +583,15 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.startsWith(u8, arg, "--idle=")) {
             idle = try std.fmt.parseInt(usize, arg["--idle=".len..], 10);
             if (idle > max_idle) return error.TooManyIdleSessions;
+        } else if (std.mem.eql(u8, arg, "--idle-held")) {
+            idle_held = true;
         } else if (std.mem.startsWith(u8, arg, "--pin=")) {
             pin = try affinity.parsePair(arg["--pin=".len..]);
         } else {
             return error.UnknownArgument;
         }
     }
+    if (idle_held and opts.frame_cap <= call_shapes.blob_bytes) return error.FrameCapBelowBlob;
     const values = try allocator.alloc(i64, readings);
     defer allocator.free(values);
     call_shapes.prepare(values);

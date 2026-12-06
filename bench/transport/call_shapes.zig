@@ -20,7 +20,7 @@ const greeting = "hello over the wire";
 /// large enough.
 pub const Call = enum { greet, report, blob };
 
-const blob_bytes = 16 * 1024;
+pub const blob_bytes = 16 * 1024;
 var blob_payload: [blob_bytes]u8 = undefined;
 
 const report_source = "sensor-17/humidity";

@@ -95,7 +95,9 @@ mean primitive costs with product medians only when that distinction is explicit
 phase per row. Keep the raw profiles with the report, and group instructions
 by concern from the same run for every row. `--idle=<n>` opens `n` silent
 sessions to the server before a call row, so the row shows what a round trip
-pays for sessions the server holds that send nothing.
+pays for sessions the server holds that send nothing. `--idle-held` makes
+each of them ask for blobs it never reads, so on `inproc` the server holds
+their input at its outbound waterline. It needs `--frame-cap` above the blob.
 
 ## Against Cap'n Proto
 
