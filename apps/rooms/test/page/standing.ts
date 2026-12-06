@@ -7,6 +7,7 @@ import type { Browser, Page } from "playwright";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
+import { takesPress } from "../support/takes_press.ts";
 import { fillSettled, reachDirectoryOnCard } from "./harness.ts";
 import { namedDirectRow } from "../support/conversation_row.ts";
 
@@ -164,11 +165,11 @@ export async function run(
 		// Following and clearing the reader's standing are separate commands.
 		// Let the room acknowledge the first before changing what it follows.
 		await tab.waitForFunction(
-			() => {
-				const button = document.getElementById("roomStanding") as HTMLButtonElement | null;
-				return button != null && !button.disabled && button.textContent?.trim() === "back in ten";
+			(takesPress) => {
+				const button = document.getElementById("roomStanding");
+				return button != null && button.matches(takesPress) && button.textContent?.trim() === "back in ten";
 			},
-			undefined,
+			takesPress,
 			{ timeout: 30_000 },
 		);
 		await tab.click("#standingBtn");

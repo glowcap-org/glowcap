@@ -26,7 +26,6 @@ function Press({ id, attempt }: { id: string; attempt: DirectAttempt }) {
 			type="button"
 			busy={attempt.busy}
 			busyLabel={directReconnecting}
-			disabled={attempt.busy}
 			onClick={attempt.reconnect}
 		>
 			{directReconnect}

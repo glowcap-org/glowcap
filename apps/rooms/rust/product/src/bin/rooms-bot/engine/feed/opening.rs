@@ -30,7 +30,8 @@ use tokio::{
 };
 
 /// Open the feed of turn `id` once, before its first run: host its record,
-/// post the agent line that links it, and give the line a moment to settle.
+/// post the agent line that links it, and give the line a moment to settle
+/// while the operator's reference lists the turn.
 /// Only a turn a person began by a line has one. A turn
 /// that already has an agent line has hosted its transcript in a run of this
 /// process or an earlier one, so nothing is hosted again. A failure here is
@@ -50,22 +51,28 @@ pub async fn open<R: Rooms>(
 		env.feeds.borrow_mut().insert(id, Slot::Without);
 		return;
 	}
-	let slot = match begin(env, id, asked).await {
-		Ok(feed) => Slot::Feed(Rc::new(feed)),
+	let feed = match begin(env, id, asked).await {
+		Ok(feed) => Rc::new(feed),
 		Err(cause) => {
 			env.store.log(&format!(
 				"turn {}: the turn shows no transcript, and goes on: {cause}",
 				id.0
 			));
-			Slot::Without
+			env.feeds.borrow_mut().insert(id, Slot::Without);
+			return;
 		}
 	};
-	let fed = matches!(slot, Slot::Feed(_));
-	env.feeds.borrow_mut().insert(id, slot);
-	if !fed {
-		return;
+	// The feed is in place before the line can post, so an act on the line
+	// finds it.
+	env.feeds.borrow_mut().insert(id, Slot::Feed(feed.clone()));
+	let (listed, settled) = tokio::join!(
+		operator::list(env, id, feed.handle()),
+		settle_agent_line(env, id, stop, Some(OPENING_BOUND))
+	);
+	if listed {
+		feed.listed();
 	}
-	if let Err(error) = settle_agent_line(env, id, stop, Some(OPENING_BOUND)).await {
+	if let Err(error) = settled {
 		// tolerant: the line settles in delivery, and a storage failure here
 		// meets the turn's own writes next.
 		env.store
@@ -120,7 +127,6 @@ async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<
 		.map_err(|error| error.message)?;
 	env.minted.record(hosted.link.link(), &asked.conversation);
 	post(env, (id, asked), operation, hosted.handle, hosted.link.clone()).await?;
-	let listed = operator::list(env, id, hosted.handle).await;
 	let feed = Feed {
 		inner: RefCell::new(Inner {
 			record,
@@ -152,12 +158,13 @@ async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<
 		news: Notify::new(),
 		over: Cell::new(false),
 		called_off: watch::Sender::new(false),
-		answering: Answering {
-			// The askers answer a question by an act of their own, and the
-			// operator answers anything through its reference.
-			questions: listed || question_askers,
-			approvals: listed,
-		},
+		// The askers answer a question by an act of their own, and the
+		// operator answers anything through its reference once it lists the
+		// turn.
+		answering: Cell::new(Answering {
+			questions: question_askers,
+			approvals: false,
+		}),
 		replied: broadcast::Sender::new(REPLIES),
 	};
 	Ok(feed)

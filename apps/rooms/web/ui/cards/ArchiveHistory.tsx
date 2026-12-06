@@ -279,7 +279,6 @@ export function DmArchiveHistory(
 						id="convcardShareArchive"
 						busy={working}
 						busyLabel={archiveHanding}
-						disabled={working}
 						onClick={() => void hand()}
 					>
 						{archiveHand}
@@ -326,6 +325,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 		offers: members,
 		value: peer,
 		sigil: "@",
+		held: working,
 		onTake: (name) => {
 			setPeer(name);
 			peerField.current?.focus();
@@ -374,6 +374,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 								{...suggest.caret}
 								placeholder={members[0] ?? "alice"}
 								value={peer}
+								busy={working}
 								onChange={(event) => {
 									setPeer(event.currentTarget.value);
 									suggest.typed();
@@ -464,7 +465,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 					<Button
 						id="convcardShareArchive"
 						busy={working}
-						disabled={working || peer.trim() === ""}
+						disabled={peer.trim() === ""}
 						onClick={() => void hand()}
 					>
 						{archiveHand}

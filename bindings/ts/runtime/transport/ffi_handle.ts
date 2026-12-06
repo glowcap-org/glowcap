@@ -97,6 +97,7 @@ export class FfiHandle {
 		// `close` is usable from synchronous disposal. The release
 		// still starts, and an explicit `waitClosed` observes any failure without an
 		// unhandled-rejection report when the caller only requests cancellation.
+		// best-effort: a close failure nobody waits for is dropped; `waitClosed` returns this same promise.
 		void this.#closed.catch(() => {});
 		this.#resolveClosed = resolveClosed;
 		this.#rejectClosed = rejectClosed;
@@ -235,6 +236,7 @@ export class FfiParent<C extends FfiDependent> {
 			resolveClosed = resolve;
 			rejectClosed = reject;
 		});
+		// best-effort: a close failure nobody waits for is dropped; `waitClosed` returns this same promise.
 		void this.#closed.catch(() => {});
 		this.#resolveClosed = resolveClosed;
 		this.#rejectClosed = rejectClosed;
