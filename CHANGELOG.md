@@ -61,6 +61,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Closing a session no longer reads the other sessions' routes, pending withdrawals, or gift tickets.
 - `glowcap ocapn info` and `glowcap identity` no longer create the state directory, its lock, or a seed. With no identity, `info` reports it as none (`null` in JSON) and says to run `glowcap init`. Run `glowcap init` before a script reads the identity from `info`.
 - `glowcap version --json` prints `{"ok":true,"version":…,"captp_profile":…}`. `help`, `completion`, and `griddle` refuse `--json`, `--plain`, and `--identity` with exit 2 instead of ignoring them, and `version` refuses `--identity`. Drop those flags from scripts that pass them there.
 - A Rooms bot starts its agent on a message sooner. Its line in the conversation posts while the bot lists the work for its operator, and an agent that waits from earlier work gets the message before the bot shows the work in the agent's thread.
@@ -116,6 +117,7 @@ Releases before 0.1.7 are in the
 ### Fixed
 
 - An answer from a partner that resolves to a promise this Host passed to it now settles to that promise, or breaks with that promise's own reason, where before it became a second promise with its own lifted-answer slot. A message that passes such a promise back no longer costs more as the Host holds more promises.
+- A Rooms bot keeps taking requests in other conversations while a file sent to its working turn downloads. Before, every other request waited up to 20 seconds for the download. A message sent after that file now waits for the next turn instead of joining the work under way.
 - `glowcap mcp` exits when its idle or session cap fires, or on a stop signal, even while a client holds stdin open and sends nothing. It used to log that it was draining and then wait for the client to close stdin. The caps are read between messages, so a tool call in flight is never cut short, and idle time counts from the last message the server handled.
 - `glowcap mcp` refuses a `GLOWCAP_MCP_IDLE_MS` or `GLOWCAP_MCP_MAX_SESSION_MS` that is not a whole number of milliseconds, naming the variable and its value, and exits 2 before it reads a message, as it refuses `--idle-ms` and `--max-session-ms`. It used to ignore the value and keep the default cap. A value that was ignored now stops the server at start, so fix or unset it in the MCP client configuration.
 - `glowcap ocapn listen`, `glowcap mcp`, `glowcap install`, and `glowcap apps rooms deployment` at the process's open-file limit now say they cannot open a descriptor for the stop signal and to raise the limit. They exit 1 before they make any state or print a locator. `listen` used to print its locator and then fail with `unexpected error`.

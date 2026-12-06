@@ -163,8 +163,14 @@ impl Ledger {
 	}
 
 	pub fn room_in(&self, id: TurnId) -> usize {
+		self.unstarted(id)
+			.map_or(0, |triggers| MAX_TRIGGERS.saturating_sub(triggers.len()))
+	}
+
+	/// The triggers of a person's turn `id` whose harness has never started.
+	fn unstarted(&self, id: TurnId) -> Option<&[Trigger]> {
 		if self.scheduled.contains_key(&id) || self.private.contains_key(&id) {
-			return 0;
+			return None;
 		}
 		match self.rows.get(&id) {
 			Some(Phase::Running {
@@ -175,8 +181,8 @@ impl Ledger {
 				},
 				note: None,
 				called_off: false,
-			}) => MAX_TRIGGERS.saturating_sub(asked.triggers.len()),
-			_ => 0,
+			}) => Some(&asked.triggers),
+			_ => None,
 		}
 	}
 
@@ -208,6 +214,53 @@ impl Ledger {
 			return Err(Error::state(FILE, "a trigger joined a turn that cannot take it"));
 		}
 		self.add(store, id, vec![trigger])
+	}
+
+	/// Whether the line `event`, the first of turn `from`, which has never
+	/// started, can move into turn `into` as [`Ledger::steer_from`] moves it.
+	pub fn can_steer_from(&self, from: TurnId, into: TurnId, event: &Cursor) -> bool {
+		self.steer_from_refusal(from, into, event).is_none()
+	}
+
+	fn steer_from_refusal(&self, from: TurnId, into: TurnId, event: &Cursor) -> Option<&'static str> {
+		let Some(triggers) = self.unstarted(from).filter(|_| !self.agent.contains_key(&from)) else {
+			return Some("a line moved out of a turn that has started");
+		};
+		let Some(line) = triggers.first().filter(|line| line.event == *event) else {
+			return Some("a line moved that is not the first of its turn");
+		};
+		if !self.can_steer(into, line) {
+			return Some("a line moved into a turn that cannot take it");
+		}
+		None
+	}
+
+	/// Move the line `event`, the first of turn `from`, which has never
+	/// started, into turn `into`, which its asker can steer, in one write.
+	/// Turn `from` leaves the ledger when the line was all it held, and the
+	/// answer says whether it did, and its number counts as moved out in the
+	/// same write. Nothing else holds a turn that never started:
+	/// [`Ledger::begin`] writes its row alone.
+	pub fn steer_from(&mut self, store: &Store, from: TurnId, into: TurnId, event: &Cursor) -> Result<bool, Error> {
+		if let Some(reason) = self.steer_from_refusal(from, into, event) {
+			return Err(Error::state(FILE, reason));
+		}
+		self.commit(store, |next| {
+			let Some(Phase::Running { asked, .. }) = next.rows.get_mut(&from) else {
+				return Err(missing());
+			};
+			let line = asked.triggers.remove(0);
+			let emptied = asked.triggers.is_empty();
+			if emptied {
+				next.rows.remove(&from);
+				next.moved_out = next.moved_out.saturating_add(1);
+			}
+			let Some(Phase::Running { asked, .. }) = next.rows.get_mut(&into) else {
+				return Err(missing());
+			};
+			asked.triggers.push(line);
+			Ok(emptied)
+		})
 	}
 
 	/// Start a turn. The row is durable before the harness starts.

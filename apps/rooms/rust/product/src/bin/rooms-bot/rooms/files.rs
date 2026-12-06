@@ -69,7 +69,9 @@
 //! - `hosted-<n>.json` holds each hosted transcript, moved by the changes it is
 //!   given, and `control-calls` the calls a reader makes of its controls. The
 //!   calls and their faults are in `files/hosting.rs`.
-//! - `fetch-faults`: `hang` makes the next fetch of a file never answer.
+//! - `fetch-faults`: `hang` makes the next fetch of a file never answer, and
+//!   `wait` writes `fetch-asked` and answers once `fetch-go` exists, or fails
+//!   after [`GO_WAIT`].
 //!   Each fetch is logged as `fetch`.
 //! - `held-actions` and `held-opens` hold the operations of the agent's
 //!   actions and of direct-message opens whose receipts keep a place, one per
@@ -81,7 +83,7 @@
 //!   `holder-answers` how each ask of whose receipt an operation is, one per
 //!   line: a failure as in `send-faults`, `ok` to answer, or for a list
 //!   `wait`, which writes `held-asked` and answers once `held-go` exists,
-//!   or fails after [`HELD_WAIT`]. An ask answering `nobody` has no holder.
+//!   or fails after [`GO_WAIT`]. An ask answering `nobody` has no holder.
 //!   Each takes the first, and with none left the list lists and the ask
 //!   answers this access.
 //!
@@ -121,9 +123,9 @@ use tokio::time::{Instant, sleep};
 const POLL: Duration = Duration::from_millis(20);
 /// How long a waiting read lasts before it returns an empty batch.
 const WAIT: Duration = Duration::from_secs(5);
-/// How long a `wait` answer to the list of held receipts waits for `held-go`
+/// How long a `wait` answer waits for its go file (`held-go`, `fetch-go`)
 /// before it fails, so a test that never writes the file ends.
-const HELD_WAIT: Duration = Duration::from_secs(30);
+const GO_WAIT: Duration = Duration::from_secs(30);
 /// The most events one read returns.
 pub const BATCH: usize = 64;
 
@@ -333,6 +335,19 @@ impl Files {
 			.and_then(|()| std::fs::rename(&staged, self.directory.join("workspace.json")))
 			.map_err(unreachable)
 	}
+
+	/// Write `asked`, then answer once `go` exists, or fail after [`GO_WAIT`].
+	async fn wait_for(&self, asked: &str, go: &str) -> Result<(), RoomsError> {
+		std::fs::write(self.directory.join(asked), "").map_err(unreachable)?;
+		let ends = Instant::now() + GO_WAIT;
+		while !self.directory.join(go).exists() {
+			if Instant::now() >= ends {
+				return Err(unreachable(format!("{go} never appeared")));
+			}
+			sleep(POLL).await;
+		}
+		Ok(())
+	}
 }
 
 /// The nickname the stand-in session gives this member in every conversation.
@@ -403,8 +418,10 @@ impl Rooms for Files {
 
 	async fn fetch(&self, attachment: &Attachment, destination: &Path) -> Result<u64, RoomsError> {
 		self.log_action("fetch", &attachment.name)?;
-		if self.take("fetch-faults")?.as_deref() == Some("hang") {
-			return std::future::pending().await;
+		match self.take("fetch-faults")?.as_deref() {
+			Some("hang") => return std::future::pending().await,
+			Some("wait") => self.wait_for("fetch-asked", "fetch-go").await?,
+			_ => {}
 		}
 		if let Some(gate) = &self.fetch_gate {
 			gate.notified().await;
@@ -434,14 +451,7 @@ impl Rooms for Files {
 	async fn held(&self) -> Result<Vec<String>, RoomsError> {
 		let answer = self.take("held-answers")?;
 		if answer.as_deref() == Some("wait") {
-			std::fs::write(self.directory.join("held-asked"), "").map_err(unreachable)?;
-			let ends = Instant::now() + HELD_WAIT;
-			while !self.directory.join("held-go").exists() {
-				if Instant::now() >= ends {
-					return Err(unreachable("held-go never appeared"));
-				}
-				sleep(POLL).await;
-			}
+			self.wait_for("held-asked", "held-go").await?;
 		}
 		if let Some(error) = answer.as_deref().and_then(failure) {
 			return Err(error);
