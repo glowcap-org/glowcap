@@ -109,6 +109,7 @@ Releases before 0.1.7 are in the
 ### Fixed
 
 - A Rooms bot keeps taking requests in other conversations while a file sent to its working turn downloads. Before, every other request waited up to 20 seconds for the download. A message sent after that file now waits for its own turn instead of joining the work under way.
+- A link preview in the Rooms composer no longer stays on loading when its page is slow to answer, when a send is refused while it loads, in a thread, or after a bot's thread dialog that shows it closes.
 - Taking down a Rooms listener declared with `--listen` no longer rewrites `operations.json` or forgets a listener kept there for the same transport.
 - Rooms tells you a name isn't allowed when you pick an empty name, "room", a name that addresses everyone, or one with control or text-direction characters. Before, every refused name read "That name is too long." A refused name that is not too long now carries the failure code `nick-not-allowed`.
 - A Rooms member who reconnects and joins through an invitation they made takes their seat again. Before, the join was refused as "no longer open" after their earlier seat had already left the room.
@@ -170,6 +171,7 @@ Releases before 0.1.7 are in the
 - A message to a Rooms bot conversation whose agent process is still closing, or starting again for a setting change, waits for that process and gets its answer, instead of "something went wrong on my side". A second setting change for a session starting again waits for the first.
 - A Rooms bot turn a reader stopped stays stopped when the bot restarts before its agent has ended, instead of running the agent again.
 - A Rooms bot's answer posts as soon as its agent ends, without waiting for the turn's transcript to catch up. The transcript's last steps follow the answer, and it closes complete and in order.
+- A Rooms bot turn whose subagent's card could not be opened, or whose last updates failed to reach the session as the turn ended, now reads **Lost contact**. Before, the turn could read **Finished** although a subagent's card never opened or still read **Working**. The turn itself could also stay **Working**.
 - A Rooms bot saving the files of a line that steers a working turn keeps answering other conversations, stops, and check-ins while the files download.
 - A file sent to steer a Rooms bot's working turn saves even after the agent removed an earlier saved file of the same name, and files the agent writes in the turn's inbox count toward no file limit.
 - A Rooms bot agent reading a background command's output gets what its terminal draws, without fragments of escape sequences or broken characters where long output was trimmed.

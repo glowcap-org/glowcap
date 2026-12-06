@@ -9,6 +9,7 @@ import type { RoomsSessionController } from "./controller/session.ts";
 import { notificationsBlocked, notificationsUnsupported } from "../../lib/text/attached.ts";
 export { dirAddress, directoryId } from "./page_bootstrap.ts";
 export { addFiles } from "./composer/files.ts";
+export { draftPreviewRequests } from "./composer/previews.ts";
 
 /** Pick a room a cold address names, once there is a nickname to enter it
  * with. The session owner handles the selection. Answers false when there is
