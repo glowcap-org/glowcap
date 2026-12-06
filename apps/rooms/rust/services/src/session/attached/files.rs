@@ -1,14 +1,17 @@
 //! File bytes between local paths and a session. A fetch ends with the whole
 //! file at its destination or with nothing there. A source is a regular file
 //! read in bounded spans, never assembled in memory.
-use super::{Attachment, Error};
+use super::{Attachment, Error, View};
 use rooms_application::{
 	content::session::uploads::{Description, Intent, Kind as Upload},
 	fields::List,
 	files::{CHUNK_BYTES, FileDescription},
 	room::{line::MAX_MESSAGE_FILES, place::Place},
 };
-use rooms_glowcap::client::sources::{Reader, Source};
+use rooms_glowcap::client::{
+	Deadline, Tasks,
+	sources::{Reader, Source},
+};
 use std::{
 	future::Future,
 	os::unix::fs::FileExt,
@@ -128,6 +131,51 @@ pub(super) fn description(file: &Attachment) -> Result<FileDescription, Error> {
 	)
 	.map_err(|error| Error::Input(format!("{}: {error:?}", file.name)))
 }
+impl<D: Deadline + Tasks + Clone + 'static> View<D> {
+	/// Read `attachment` into `destination`, which must not exist and whose
+	/// parent must. The bytes land in a hidden sibling first, so a failed
+	/// fetch leaves nothing at `destination`. Returns the bytes written. An
+	/// access without `readFile` is refused here, before the session is asked.
+	/// Once `stop` ends, the fetch returns [`Error::Cancelled`] at its next
+	/// wait on the session, after the file step under way and its cleanup.
+	pub async fn fetch(
+		&self,
+		attachment: &Attachment,
+		destination: &Path,
+		stop: impl Future<Output = ()>,
+	) -> Result<u64, Error> {
+		if !self.opens_files {
+			return Err(Error::CannotOpenFiles);
+		}
+		let described = description(attachment)?;
+		let _charge = self.budget.reserve(attachment.size).ok_or(Error::Budget)?;
+		let mut stop = std::pin::pin!(stop);
+		let blob = tokio::select! {
+			biased;
+			() = &mut stop => return Err(Error::Cancelled),
+			blob = self.workspace.activity_file(&attachment.token, attachment.index) => blob.map_err(Error::Peer)?,
+		};
+		let file = rooms_glowcap::client::files::File::new(
+			self.client.clone(),
+			rooms_application::room::attachment::Attachment {
+				description: described,
+				blob,
+			},
+		);
+		write(
+			destination,
+			attachment.size,
+			|offset, length| {
+				let file = &file;
+				async move { file.read(offset, length).await.map_err(Error::Peer) }
+			},
+			stop,
+		)
+		.await?;
+		Ok(attachment.size as u64)
+	}
+}
+
 /// A hidden sibling of `destination`, so the final step stays on one
 /// filesystem and an interrupted fetch leaves a name nobody mistakes for it.
 fn sibling(destination: &Path) -> Result<PathBuf, Error> {

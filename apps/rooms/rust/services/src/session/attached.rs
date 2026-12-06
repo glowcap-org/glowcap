@@ -33,7 +33,7 @@ use rooms_glowcap::client::{
 	sources::Sources,
 	workspace::{Command, Workspace},
 };
-use std::{cell::RefCell, path::Path};
+use std::cell::RefCell;
 
 pub use direct::{First, Introduction, Opened, Reach};
 pub use error::{Error, GiveBack};
@@ -399,48 +399,6 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	) -> Result<EffectStatus, Error> {
 		let command = self.prepared(operation, base, name, arguments).await?;
 		self.observed(&command).await
-	}
-	/// Read `attachment` into `destination`, which must not exist and whose
-	/// parent must. The bytes land in a hidden sibling first, so a failed
-	/// fetch leaves nothing at `destination`. Returns the bytes written. An
-	/// access without `readFile` is refused here, before the session is asked.
-	/// Once `stop` ends, the fetch returns [`Error::Cancelled`] at its next
-	/// wait on the session, after the file step under way and its cleanup.
-	pub async fn fetch(
-		&self,
-		attachment: &Attachment,
-		destination: &Path,
-		stop: impl Future<Output = ()>,
-	) -> Result<u64, Error> {
-		if !self.opens_files {
-			return Err(Error::CannotOpenFiles);
-		}
-		let described = files::description(attachment)?;
-		let _charge = self.budget.reserve(attachment.size).ok_or(Error::Budget)?;
-		let mut stop = std::pin::pin!(stop);
-		let blob = tokio::select! {
-			biased;
-			() = &mut stop => return Err(Error::Cancelled),
-			blob = self.workspace.activity_file(&attachment.token, attachment.index) => blob.map_err(Error::Peer)?,
-		};
-		let file = rooms_glowcap::client::files::File::new(
-			self.client.clone(),
-			rooms_application::room::attachment::Attachment {
-				description: described,
-				blob,
-			},
-		);
-		files::write(
-			destination,
-			attachment.size,
-			|offset, length| {
-				let file = &file;
-				async move { file.read(offset, length).await.map_err(Error::Peer) }
-			},
-			stop,
-		)
-		.await?;
-		Ok(attachment.size as u64)
 	}
 	/// Deliver a posting command, then keep the line it committed.
 	async fn post(
