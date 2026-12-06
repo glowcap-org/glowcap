@@ -1,14 +1,74 @@
 //! An answer the Host projected is one capability with the promise that owes
 //! it. The projection coming back lifts as that promise, and a lifted answer
 //! whose chain reaches it settles to that promise, whether the owner is
-//! pending, fulfilled and still owing it, or broken and still owing it.
+//! pending, settling and still owing it, or broken and still owing it. A
+//! projection moves with its promise's chain, leaves with the promise's
+//! abandonment only at the settlement, and a rolled back one leaves no trace.
 const BreakCause = @import("glowcap").foundation.break_cause.BreakCause;
 const std = @import("std");
+const driver = @import("glowcap").driver;
+const test_host = @import("../support/core_host.zig");
+const host_pair = @import("../support/host_pair.zig");
+const model = @import("glowcap").ocapn.model;
+const Host = driver.core.Host;
 const capture = @import("../support/capture.zig");
 const fixture = @import("promise_argument/fixture.zig");
 const Reader = fixture.Reader;
 const Greeter = fixture.Greeter;
 const Fixture = fixture.Fixture;
+
+/// A second client of the same acceptor, so a promise can owe a projection
+/// to a session other than the one it was lifted from.
+const Other = struct {
+    dialer: Host,
+    pair: host_pair.Pair,
+    reader: u64,
+    greeter: u64,
+
+    fn init(self: *Other, o: *Owner) !void {
+        self.dialer = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x44)), .{ .thread_policy = .unchecked, .verify_partner = false });
+        errdefer self.dialer.deinit();
+        self.pair = try host_pair.openPair(&self.dialer, &o.f.acceptor, "127.0.0.1:9002");
+        _ = try self.pair.b.served.publish(&o.f.acceptor.vat, "reader", driver.core.Hosting(Reader), .{ .inner = .{} });
+        _ = try self.pair.b.served.publish(&o.f.acceptor.vat, "greeter", driver.core.Hosting(Greeter), .{ .inner = .{} });
+        self.reader = try fixture.importOf(&self.dialer, self.pair.a, "reader", self.pair);
+        self.greeter = try fixture.importOf(&self.dialer, self.pair.a, "greeter", self.pair);
+    }
+
+    fn deinit(self: *Other) void {
+        self.dialer.deinit();
+    }
+
+    fn peer(self: *Other) *@import("glowcap").ocapn.engine.Peer {
+        return self.pair.a.served.port.peer;
+    }
+
+    /// Both clients' frames move until neither has any.
+    fn pump(self: *Other, o: *Owner) !void {
+        try o.f.client().stepToIdle();
+        try self.peer().stepToIdle();
+        try host_pair.pumpToQuiescence(&.{ o.f.pair, self.pair });
+    }
+
+    /// Ask the greeter a question this client holds open at `answer`.
+    fn ask(self: *Other, o: *Owner, answer: u64) !void {
+        try self.peer().sendBorrowed(.{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(self.greeter) },
+            .args = &.{.{ .symbol = "greet" }},
+            .answer = .from(answer),
+        } });
+        try self.pump(o);
+    }
+
+    /// Pass the acceptor's projection at `position` back to the reader.
+    fn passBack(self: *Other, o: *Owner, position: u64) !void {
+        try self.peer().sendBorrowed(.{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(self.reader) },
+            .args = &.{ .{ .symbol = "read" }, .{ .reference = .{ .far = model.FarRef.promise(position) } } },
+        } });
+        try self.pump(o);
+    }
+};
 
 /// The pair with a lifted answer at 8 the reader keeps as the owner, and a
 /// carrier answer at 9 resolved to it, so the owner owes the client one
@@ -17,9 +77,11 @@ const Owner = struct {
     f: Fixture,
     arena: std.heap.ArenaAllocator,
     owner_answer: u64,
-    cap: @import("glowcap").driver.Capability,
+    cap: driver.Capability,
     id: u64,
     listened: capture.CapturedRef = .{},
+    /// The test still holds the application's retain on `cap`.
+    held: bool = true,
 
     fn init(self: *Owner) !void {
         try self.f.init(.{ .thread_policy = .unchecked, .verify_partner = false });
@@ -31,11 +93,12 @@ const Owner = struct {
         self.cap = Reader.kept orelse return error.NoPromise;
         self.id = try self.f.promiseOf(self.cap);
         self.listened = .{};
+        self.held = true;
         try self.f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &self.listened, .func = capture.CapturedRef.record });
     }
 
     fn deinit(self: *Owner) void {
-        self.f.acceptor.releaseCapabilityTerminal(self.cap, null);
+        if (self.held) self.f.acceptor.releaseCapabilityTerminal(self.cap, null);
         self.arena.deinit();
         self.f.deinit();
     }
@@ -72,7 +135,7 @@ const Owner = struct {
     }
 
     /// A lifted answer at 7 the reader keeps, whose chain the test moves.
-    fn chained(self: *Owner) !struct { cap: @import("glowcap").driver.Capability, id: u64, resolver: u64 } {
+    fn chained(self: *Owner) !struct { cap: driver.Capability, id: u64, resolver: u64 } {
         try self.f.ask(7);
         const resolver = Greeter.resolver;
         try self.f.passPromise(7);
@@ -96,7 +159,7 @@ test "a projection coming back while its owner is pending lifts as the owner" {
     try o.f.expectServing();
 }
 
-test "a projection coming back while its owner is fulfilled and still owes it lifts as the owner" {
+test "a projection coming back while its owner is settling and still owes it lifts as the owner" {
     var o: Owner = undefined;
     try o.init();
     defer o.deinit();
@@ -159,7 +222,7 @@ test "an answer that resolves to a pending promise's projection settles to that 
     try o.f.expectServing();
 }
 
-test "an answer that resolves to a fulfilled promise still owing its projection settles to that promise" {
+test "an answer that resolves to a settling promise still owing its projection settles to that promise" {
     var o: Owner = undefined;
     try o.init();
     defer o.deinit();
@@ -211,6 +274,84 @@ test "an answer that resolves to a broken promise still owing its projection bre
     try std.testing.expectEqual(lifted - 1, o.f.liftedAnswers());
 
     try o.f.releaseLine();
+    try o.expectSettled();
+    try o.f.expectServing();
+}
+
+test "a promise's owed projection moves with its answer to the promise that answer resolves to" {
+    var o: Owner = undefined;
+    try o.init();
+    defer o.deinit();
+    var other: Other = undefined;
+    try other.init(&o);
+    defer other.deinit();
+    const a = try o.chained();
+    defer o.f.acceptor.releaseCapabilityTerminal(a.cap, null);
+
+    // The first promise owes the other client a projection.
+    try other.ask(&o, 40);
+    try o.f.acceptor.resolverFulfillValue(Greeter.resolver, .{ .capability = a.cap }, o.arena.allocator());
+    try other.pump(&o);
+    const position = try o.f.projectionOf(a.id);
+
+    // Its answer resolves to the owner's, and the projection moves there.
+    try o.f.acceptor.resolverFulfillValue(a.resolver, .{ .capability = o.cap }, o.arena.allocator());
+    try other.pump(&o);
+    try std.testing.expectEqual(o.id, try o.f.settledTo(a.id));
+    const owner_row = o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)) orelse return error.NoPromise;
+    var moved = false;
+    for (owner_row.projections.items) |projection| {
+        if (projection.peer_handle == other.pair.b.peer_handle and projection.export_position.int() == position) moved = true;
+    }
+    try std.testing.expect(moved);
+
+    // The other client passing it back lifts as the owner.
+    try other.passBack(&o, position);
+    const back = Reader.kept orelse return error.NoPromise;
+    defer o.f.acceptor.releaseCapabilityTerminal(back, null);
+    try std.testing.expectEqual(o.id, try o.f.promiseOf(back));
+
+    try o.f.acceptor.resolverFulfill(o.owner_answer, .{ .string = "hello" });
+    try other.pump(&o);
+    try o.expectSettled();
+    try o.f.expectServing();
+    try std.testing.expectEqual(.active, other.pair.a.lifecyclePhase());
+}
+
+test "a promise released while it owes a projection keeps the projection to its settlement" {
+    var o: Owner = undefined;
+    try o.init();
+    defer o.deinit();
+    _ = try o.project();
+
+    o.f.acceptor.releaseCapabilityTerminal(o.cap, null);
+    o.held = false;
+    const row = o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)) orelse return error.RowDropped;
+    try std.testing.expect(row.abandoned);
+    try std.testing.expectEqual(@as(usize, 1), row.projections.items.len);
+
+    try o.f.acceptor.resolverFulfill(o.owner_answer, .{ .string = "hello" });
+    try o.f.pump();
+    try std.testing.expectEqual(@as(usize, 0), o.f.acceptor.capability_promises.count());
+    try std.testing.expectEqual(@as(usize, 0), o.f.acceptor.parked_node_actions.count());
+    try o.f.expectServing();
+}
+
+test "a projection rolled back after it was prepared leaves nothing owed and a later send projects again" {
+    var o: Owner = undefined;
+    try o.init();
+    defer o.deinit();
+    var scratch = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer scratch.deinit();
+
+    var prepared = try o.f.acceptor.prepareValues(o.f.pair.b, scratch.allocator(), &.{.{ .capability = o.cap }});
+    try std.testing.expectEqual(@as(usize, 1), o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)).?.projections.items.len);
+    prepared.deinit();
+    try o.expectSettled();
+
+    _ = try o.project();
+    try o.f.acceptor.resolverFulfill(o.owner_answer, .{ .string = "hello" });
+    try o.f.pump();
     try o.expectSettled();
     try o.f.expectServing();
 }
