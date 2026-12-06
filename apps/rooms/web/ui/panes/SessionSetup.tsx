@@ -259,6 +259,7 @@ export function SessionSetup(
 										id={wiring.id}
 										value={capability}
 										{...addressField}
+										busy={busy === "attach"}
 										disabled={busy != null}
 										aria-describedby={wiring.describedBy}
 										aria-invalid={wiring.invalid}

@@ -117,6 +117,7 @@ export function BotOperator() {
 								value={typed}
 								placeholder={sturdyrefPlaceholder}
 								aria-describedby={wiring.describedBy}
+								busy={busy === ""}
 								onChange={(event) => setTyped(event.currentTarget.value)}
 							/>
 						)}

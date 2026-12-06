@@ -1,5 +1,5 @@
 import { classNames } from "./classes.ts";
-import { ControlProgress, useProgress } from "./presentation.ts";
+import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 // The rooms control whose meaning is carried by words, and the other half of
 // the pair `IconButton` opens: that component says text-bearing buttons are a
 // different family, and this is the family.
@@ -56,12 +56,11 @@ export type ButtonProps = ComponentPropsWithRef<"button"> & {
 	/** Span the whole line: a card's own commitment, or the act under a field
 	 * on a phone. Placement, so the caller says it. */
 	block?: boolean;
-	/** The action is in flight rather than refused. Both are unpressable, and
-	 * they read differently: a waiting cursor rather than a barred one. What
-	 * says so to a reader who cannot see a cursor is the button's own label, so
-	 * this stays a styling fact and does not touch ARIA. The one attribute that
-	 * sounds right, `aria-busy`, means something else: a subtree being rewritten,
-	 * whose updates are not worth announcing yet. */
+	/** The action is in flight, whatever `disabled` says. The button keeps the
+	 * keyboard and refuses the press (`busyPress`), and once its progress shows
+	 * it reads as waiting rather than barred. `disabled` bars it only while it
+	 * is not busy. `aria-busy` means a subtree being rewritten, so it is not
+	 * used here. */
 	busy?: boolean;
 	busyLabel?: React.ReactNode;
 	busyDelay?: number;
@@ -78,6 +77,7 @@ export function Button({
 	className,
 	type = "button",
 	disabled,
+	onClick,
 	...button
 }: ButtonProps) {
 	const progress = useProgress(busy, busyDelay);
@@ -85,13 +85,13 @@ export function Button({
 		<>
 			<button
 				{...button}
+				{...busyPress(busy, disabled, onClick)}
 				type={type}
 				className={classNames("button", className)}
 				data-variant={variant}
 				data-size={size}
 				data-block={block || undefined}
 				data-busy={progress || undefined}
-				disabled={disabled || busy}
 			>
 				{progress && busyLabel != null ? busyLabel : children}
 			</button>

@@ -272,7 +272,7 @@ function AttachedAudio(
 				<IconButton
 					icon={file.error !== undefined ? "retry" : "play"}
 					label={file.error !== undefined ? fileRetry(file.name) : filePlay(file.name)}
-					disabled={loading}
+					busy={loading}
 					onClick={() => session.openFile(convKey, id)}
 				/>
 			)}
@@ -335,7 +335,7 @@ function AttachedFile(
 					label={file.error !== undefined ? fileRetry(file.name) : fileDownload(file.name)}
 					variant="outline"
 					tone="neutral"
-					disabled={loading}
+					busy={loading}
 					onClick={() => {
 						// Already here: save it. Not here yet: ask for it, and let
 						// the effect above save it when it lands. Doing both would

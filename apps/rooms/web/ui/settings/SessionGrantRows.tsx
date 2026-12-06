@@ -96,7 +96,8 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 								id={wiring.id}
 								value={label}
 								placeholder={control.id === OWN_CONTROL ? text.ownControl : text.labelPlaceholder}
-								disabled={locked || !editable}
+								busy={running === "label"}
+								disabled={!editable || locked}
 								onChange={(event) => setLabel(event.currentTarget.value)}
 							/>
 						)}
@@ -228,7 +229,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 									key={ended ? "remove" : "ask"}
 									variant="quiet"
 									busy={remove.busy}
-									disabled={running != null || remove.busy || !offers.remove}
+									disabled={running != null || !offers.remove}
 									aria-describedby={removal != null ? "sessionGrantRemoval" : undefined}
 									onClick={() => ended ? remove.run() : setAsking(true)}
 								>
@@ -280,7 +281,6 @@ export function DescendantsSection({ descendants, inspect }: {
 						<Button
 							variant="quiet"
 							busy={inspect.busy}
-							disabled={inspect.busy}
 							onClick={() => inspect.run(more)}
 						>
 							{text.more}
@@ -293,7 +293,6 @@ export function DescendantsSection({ descendants, inspect }: {
 						<Button
 							variant="quiet"
 							busy={inspect.busy}
-							disabled={inspect.busy}
 							onClick={() => inspect.run()}
 						>
 							{sessionTryNow}

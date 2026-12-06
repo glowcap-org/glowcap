@@ -90,7 +90,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 					<Button
 						id="convcardRecoverRoom"
 						busy={pending}
-						disabled={blocked || pending || (conv.held && conv.linkToken == null && link.trim() === "")}
+						disabled={blocked || (conv.held && conv.linkToken == null && link.trim() === "")}
 						onClick={recover}
 					>
 						{pending
