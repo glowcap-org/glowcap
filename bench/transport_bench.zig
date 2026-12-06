@@ -78,6 +78,32 @@ const max_idle: usize = 1023;
 /// the measured session beside every idle one.
 const serve_cap: usize = @max(loop_conns, 1 + max_idle);
 
+/// The server thread's share of a profiled call row. Callgrind collects per
+/// thread, so once its phase begins `clientMeasure` asks the server to
+/// collect too, and `serve` turns its own thread to match. A turn made before
+/// `profile.begin` starts instrumentation does not survive it. The part then
+/// holds the server's work from its turn to the phase's end, plus the
+/// client's short wait for that turn.
+const ServerCollect = struct {
+    want: std.atomic.Value(bool) = .init(false),
+    have: std.atomic.Value(bool) = .init(false),
+
+    /// Server thread: turn this thread's collection to what the client asked.
+    fn follow(self: *ServerCollect) void {
+        const want = self.want.load(.acquire);
+        if (want == self.have.load(.monotonic)) return;
+        profile.toggleThread();
+        self.have.store(want, .release);
+    }
+
+    /// Client thread: ask for `on` and wait until the server has turned.
+    fn request(self: *ServerCollect, io: std.Io, on: bool) !void {
+        self.want.store(on, .release);
+        while (self.have.load(.acquire) != on) try std.Io.sleep(io, .fromMilliseconds(1), .awake);
+    }
+};
+var server_collect: ServerCollect = .{};
+
 fn rowWanted(call: call_shapes.Call) bool {
     if (call == .blob) return row == .blob;
     return row == .all or std.mem.eql(u8, @tagName(row), @tagName(call));
@@ -90,6 +116,7 @@ fn serve(server: *driver.Server, done: *std.atomic.Value(bool)) anyerror!void {
     var accepted: usize = 0;
     defer for (sessions[0..accepted]) |session| session.deinit();
     while (!done.load(.acquire)) {
+        server_collect.follow();
         // The accept wait is a host-wide step: every attended session is
         // served inside it, so one wait a turn covers admission and traffic.
         if (accepted < sessions.len) {
@@ -167,6 +194,7 @@ fn clientMeasure(
     var phase_buf: [32]u8 = undefined;
     const phase = try std.mem.printSentinel(&phase_buf, "{s}-{s}", .{ name, @tagName(call) }, 0);
     profile.begin();
+    try server_collect.request(io, true);
     for (samples) |*sample| {
         _ = arena_state.reset(.retain_capacity);
         const t0 = nowNs(io);
@@ -176,6 +204,7 @@ fn clientMeasure(
         sample.* = @intCast(t1 - t0);
     }
     profile.end(phase);
+    try server_collect.request(io, false);
 }
 
 /// Session-open client: `samples.len` times, connect to the listening server,

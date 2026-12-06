@@ -12,6 +12,13 @@ pub fn begin() void {
     callgrind.toggleCollect();
 }
 
+/// Turn collection on or off for the calling thread alone. Callgrind keeps
+/// collection per thread, and `begin` and `end` turn it for their caller, so
+/// a thread that serves a phase another thread marks turns its own with them.
+pub fn toggleThread() void {
+    callgrind.toggleCollect();
+}
+
 /// Stop collecting and write the phase's part, named `phase`.
 pub fn end(phase: [*:0]const u8) void {
     callgrind.toggleCollect();
