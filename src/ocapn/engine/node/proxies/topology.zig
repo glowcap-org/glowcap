@@ -275,7 +275,23 @@ pub fn remove(self: *Node, key: HomeKey) void {
     deinitProxy(self, key, &proxy);
 }
 
+/// Take a proxy whose home listener fired out of every index and release
+/// that listener. Nothing can find it while its resolution stages, so no
+/// admission can grow the list the caller walks. The caller then frees it
+/// with `deinitStorage`.
+pub fn takeSettled(self: *Node, key: HomeKey) ?Proxy {
+    var proxy = take(self, key) orelse return null;
+    releaseHome(self, key, &proxy);
+    return proxy;
+}
+
 pub fn deinitProxy(self: *Node, key: HomeKey, proxy: *Proxy) void {
+    releaseHome(self, key, proxy);
+    deinitStorage(self, proxy);
+}
+
+/// Release a removed proxy's home listener and drop it from both indexes.
+fn releaseHome(self: *Node, key: HomeKey, proxy: *Proxy) void {
     if (self.peer(key.home)) |home_peer| {
         const listener = model.ExportPosition.from(proxy.listener_export);
         if (home_peer.session_state.captp_version == .next) {
@@ -285,7 +301,6 @@ pub fn deinitProxy(self: *Node, key: HomeKey, proxy: *Proxy) void {
         home_peer.session_state.retireNodeSettlingResolver(listener);
     }
     unindexProxy(self, key.home, proxy);
-    deinitStorage(self, proxy);
 }
 
 pub fn deinitStorage(self: *Node, proxy: *Proxy) void {

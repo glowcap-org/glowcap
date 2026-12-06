@@ -463,3 +463,37 @@ test "a withdraw that empties a committed proxy removes it and its home listener
     try std.testing.expect(!node.isProxyHomeListener(home, listener));
     try std.testing.expect(!node.breakProxyListenerFire(home, listener));
 }
+
+test "a fire whose resolution mentions its own promise parks a new proxy instead of growing its list" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xd1)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{});
+    const first = try node.registerPeer(.{});
+    const second = try node.registerPeer(.{});
+    var counterparts: [3]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ home, first, second }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xd2 + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    const listener = try project(&node, home, first, 4);
+    try join(&node, home, second, 4);
+    var turn: usize = 0;
+    while (onlyProxy(&node).recipients.items.len != onlyProxy(&node).recipients.capacity) : (turn += 1)
+        try join(&node, home, if (turn % 2 == 0) first else second, 4);
+    const before = onlyProxy(&node).recipients.items.len;
+    try std.testing.expectEqual(@as(usize, 2), before);
+    const promise = try node.enrollForeign(home, model.FarRef.promise(4));
+    // The fire takes the settled proxy out before staging, so the mention
+    // finds no proxy and parks a new one, as a later message's would.
+    const mention = try allocator.alloc(model.Argument, 1);
+    mention[0] = .{ .reference = promise };
+    try std.testing.expect(node.consumeProjectedProxyListenerFire(home, listener, .{ .fulfill = .{ .list = mention } }));
+    try std.testing.expect(!node.isProxyHomeListener(home, listener));
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 2), onlyProxy(&node).recipients.items.len);
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 1), try recipientChain(&node, second));
+}

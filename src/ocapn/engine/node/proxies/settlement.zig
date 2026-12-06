@@ -165,13 +165,16 @@ pub fn projectListenerFire(
         .home = home_peer,
         .listener_export = listener_export,
     }) orelse return false;
-    const row = self.promise_proxies.getPtr(home_key) orelse return false;
-    for (row.recipients.items) |*recipient| {
+    // A fired proxy is settled: it leaves every index before any recipient
+    // stages, so a resolution that mentions its promise parks a new proxy
+    // instead of growing this list.
+    var proxy = topology.takeSettled(self, home_key) orelse return false;
+    for (proxy.recipients.items) |*recipient| {
         var relay: RelayRecipient = .{ .node = self, .recipient = recipient };
         project(context, &relay);
         if (recipient.failure_reason != null) breakRecipient(self, recipient);
     }
-    topology.remove(self, home_key);
+    topology.deinitStorage(self, &proxy);
     return true;
 }
 
@@ -183,9 +186,9 @@ pub fn breakListenerFire(self: *Node, home_peer: PeerHandle, listener_export: u6
         .home = home_peer,
         .listener_export = listener_export,
     }) orelse return false;
-    const row = self.promise_proxies.getPtr(home_key) orelse return false;
-    breakRecipients(self, row);
-    topology.remove(self, home_key);
+    var proxy = topology.takeSettled(self, home_key) orelse return false;
+    breakRecipients(self, &proxy);
+    topology.deinitStorage(self, &proxy);
     return true;
 }
 
