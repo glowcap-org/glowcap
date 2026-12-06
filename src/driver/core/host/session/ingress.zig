@@ -244,9 +244,8 @@ pub fn serveEvent(self: *Host, session: *HostSession, event: *engine.Event) !voi
         // an applied event look retryable merely because its resulting
         // outbound work crossed the waterline.
         if (err == error.OutboundBackpressure) return;
-        session.served.port.peer.emitFailure(err);
-        if (session.served.port.peer.sessionIsOpen())
-            session.served.port.peer.closeSession();
+        // The Peer fails as a driven session's does in the drain.
+        host_pump.peerFailed(session, err);
         return err;
     };
 }

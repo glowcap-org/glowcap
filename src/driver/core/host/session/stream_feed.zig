@@ -41,12 +41,9 @@ pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView)
             return;
         }
         if (err == error.EventServeOutOfMemory) return err;
-        // The frame is authoritative and cannot be replayed. Give a
-        // protocol-shaped failure its typed abort. A host-internal error
-        // has no wire projection, but still closes this consumed session.
-        session.served.port.peer.emitFailure(err);
-        if (session.served.port.peer.sessionIsOpen())
-            session.served.port.peer.closeSession();
+        // The frame is authoritative and cannot be replayed, so the Peer
+        // fails with the abort the table gives, if any, and closes.
+        host_pump.peerFailed(session, err);
         return err;
     };
 }
