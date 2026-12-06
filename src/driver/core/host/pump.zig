@@ -15,6 +15,7 @@ const host_admission = @import("admission.zig");
 const pump_schedule = @import("pump/schedule.zig");
 const pending_dial_identity = @import("../pending_dial_identity.zig");
 const capability_promise = @import("../capability_promise.zig");
+const handoff = @import("../handoff.zig");
 const host_sessions = @import("../sessions.zig");
 const enliven_parking = @import("../enliven/parking.zig");
 const Host = host_mod.Host;
@@ -296,7 +297,11 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             const existing = if (view.demanded_partner_key) |key|
                 self.authenticatedSessionForKey(key)
             else
-                try self.liveSessionForDial(locator.transport, locator.designator);
+                self.liveSessionForDial(locator.transport, locator.designator) catch |err| {
+                    if (retriesLater(err)) return err;
+                    if (!self.node.beginDialEffect(d.pending, d.route_index)) return .done;
+                    return endDialRoute(self, d.pending, d.route_index, err);
+                };
             if (existing) |session| {
                 if (session.lifecyclePhase() == .active and session.sessionOpen() and
                     pending_dial_identity.selectedSessionSatisfies(self, d.pending, d.route_index, session))
@@ -307,6 +312,7 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                         d.route_index,
                         session,
                     ) catch |err| {
+                        if (!retriesLater(err)) return endDialRoute(self, d.pending, d.route_index, err);
                         self.node.rollbackDialEffect(d.pending, d.route_index);
                         return err;
                     };
@@ -395,6 +401,18 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
         },
         .promise_settled => |id| return capability_promise.finishSettlement(self, @fromBackingInt(@intCast(id))),
     }
+    return .done;
+}
+
+/// Fail a taken dial route whose action met a refusal no later pass clears,
+/// as an executor's report would, with the refusal's name. The dial's waiters
+/// hear it once its last route fails. A refused report commits nothing, so the
+/// route returns untaken and the action stays for a later pass.
+fn endDialRoute(self: *Host, ticket: engine.Node.PendingId, route_index: usize, err: anyerror) !ActionOutcome {
+    handoff.dialFailedNested(self, ticket, route_index, foundation.break_cause.routeFailureOf(err), @errorName(err), err) catch |report_err| {
+        self.node.rollbackDialEffect(ticket, route_index);
+        return report_err;
+    };
     return .done;
 }
 

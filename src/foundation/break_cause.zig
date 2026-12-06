@@ -47,6 +47,12 @@ pub fn namedRouteFailure(err: anyerror) ?RouteFailure {
     return if (err == error.UnknownTransport) .transport_unavailable else null;
 }
 
+/// The route outcome a local dial error reports: the one it names, or an
+/// unreachable peer.
+pub fn routeFailureOf(err: anyerror) RouteFailure {
+    return namedRouteFailure(err) orelse .peer_unreachable;
+}
+
 /// Inline metadata has one byte of retained cost and no allocated state.
 /// C projections use explicit integer fields, independently of this storage.
 const ContextBits = @typeInfo(Context).@"struct".backing_integer.?;

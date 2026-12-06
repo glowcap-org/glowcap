@@ -58,7 +58,7 @@ pub const OperationFailure = struct {
     /// Only the transport registry can name an absent dialer. Diagnostic names
     /// and cleanup consequences never change the primary route classification.
     pub fn routeFailure(self: OperationFailure) engine.RouteFailure {
-        return foundation.break_cause.namedRouteFailure(self.chain.cause) orelse .peer_unreachable;
+        return foundation.break_cause.routeFailureOf(self.chain.cause);
     }
 
     /// The typed local cause a caller outside Zig can read, or none when the
