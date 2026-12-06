@@ -22,9 +22,11 @@
 //
 //   await using runtime = await Runtime.open({ providers: [tcp.provider()] });
 //   await using session = await runtime.connect(tcp.locator("127.0.0.1", 9099));
-//   session.serve().catch(() => {});
+//   const serving = session.serve();
 //   const greeter = await session.fetch("greeter");
 //   const reply = await session.send(greeter, "greet", ["world"]);
+//   await session.close();
+//   await serving; // a serve failure surfaces here
 
 import { ocapnS as s } from "./internal/ffi/ocapn.ts";
 

@@ -21,6 +21,7 @@ import {
 import type { Channel, LoopChannel } from "./channel.ts";
 import { traceDrainHost } from "../trace.ts";
 import { type BehaviorEntry, type HostingHandle, insideTurn } from "../trampoline.ts";
+import { settled } from "../settled.ts";
 import type { Argument, SessionProfile } from "../value.ts";
 import { readSessionProfile, readSessionTransportName } from "./metadata.ts";
 import { Outbound, type WriterOwner } from "./writer.ts";
@@ -373,8 +374,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		void (insideTurn() ? Promise.resolve().then(begin) : begin());
 		if (this.#serving !== null) {
 			await Promise.race([
-				closePromise.catch(() => {}),
-				this.#serving.catch(() => {}),
+				settled(closePromise),
+				settled(this.#serving),
 			]);
 			// A simultaneous peer EOF can let the serve pump physically retire
 			// the wrapper before an already popped CLOSE action publishes its
@@ -500,7 +501,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				this.#transportClose = Promise.reject(error);
 			}
 			this.#host.trackSessionRetirement(this.#transportClose);
-			void this.#transportClose.catch(() => {});
+			void settled(this.#transportClose);
 		}
 		this.#notifyCloseListeners();
 		const transportClose = this.#transportClose;

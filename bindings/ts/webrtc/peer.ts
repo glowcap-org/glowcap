@@ -110,6 +110,7 @@ export class RtcPeer {
 				reject(reason);
 			};
 		});
+		// best-effort: `waitOpen()` returns this same promise to its caller, who reads the failure.
 		void this.#open.catch(() => {});
 		this.#pc.onicecandidate = (event) => {
 			if (this.#remoteDescriptionState === "closed" || !event.candidate) return;
@@ -304,6 +305,7 @@ export class RtcPeer {
 		const completed = applied.finally(() => this.#releaseRemoteCandidate(candidate));
 		// A rejected candidate is reported to its own caller but does not strand
 		// later candidates that are independently valid.
+		// best-effort: `completed` goes to that candidate's caller; only the chain's copy is dropped.
 		this.#remoteCandidateTail = completed.catch(() => {});
 		return completed;
 	}

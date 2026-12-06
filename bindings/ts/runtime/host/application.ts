@@ -39,6 +39,7 @@ import {
 	unregisterBehavior,
 } from "../trampoline.ts";
 import type { Connector } from "../transport.ts";
+import { settled } from "../settled.ts";
 import { type Argument, type Behavior, type CaptpVersion, captpVersionId, Ref } from "../value.ts";
 import { HostLifecycle } from "./lifecycle.ts";
 
@@ -517,9 +518,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		// become the surviving owner that must join an unregistered session.
 		if (!this._releaseStarted) return;
 		this._sessionRetirements.add(retirement);
-		// The close barrier claims the result below. Mark it handled meanwhile so
-		// a synchronous rejection cannot become a process-global runtime event.
-		void retirement.catch(() => {});
+		// The host close barrier joins `_sessionRetirements` and claims the result.
+		void settled(retirement);
 	}
 
 	/** Stop tracking this released wrapper. FFI addresses may be recycled;

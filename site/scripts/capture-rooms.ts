@@ -189,10 +189,16 @@ const web = spawnWeb({
 	stderr: "piped",
 }, http);
 let printed = "";
+// The first failure to read the web peer's output, kept for the error a missing capability line leads to.
+let unreadOutput: unknown;
 for (const stream of [web.stdout, web.stderr]) {
 	(async () => {
-		for await (const chunk of stream.pipeThrough(new TextDecoderStream())) printed += chunk;
-	})().catch(() => {});
+		try {
+			for await (const chunk of stream.pipeThrough(new TextDecoderStream())) printed += chunk;
+		} catch (error) {
+			unreadOutput ??= error;
+		}
+	})();
 }
 await awaitLocator(http, "the web peer");
 const roomPort = await roomPortOf(http);
@@ -344,7 +350,12 @@ try {
 			/^ROOMS-[A-Z-]+ ocapn:\/\/\S+$/.test(line)
 		);
 		if (lines.length === 0) {
-			throw new Error("capture-rooms: the web peer printed no ROOMS-* capability lines at boot");
+			throw new Error(
+				unreadOutput === undefined
+					? "capture-rooms: the web peer printed no ROOMS-* capability lines at boot"
+					: "capture-rooms: the web peer's output could not be read, so no ROOMS-* capability lines were found",
+				unreadOutput === undefined ? undefined : { cause: unreadOutput },
+			);
 		}
 		await mira.click("#settingsBtn");
 		await mira.waitForSelector("#settingsTitle");
