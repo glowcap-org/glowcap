@@ -135,6 +135,30 @@ test "a deferred settlement behind many projections is retried one carrier per s
     try session.audit.check(&peer.session_state);
 }
 
+test "the audit names a deferred list that is not the flagged projections" {
+    var peer = peer_fixture.openPeer(std.testing.allocator);
+    defer peer.deinit();
+
+    var projections: [3]session.Session.LocalPromiseProjection = undefined;
+    for (&projections) |*projection| projection.* = try allocateHeldProjection(&peer);
+    peer.session_state.deferLocalPromiseSettlement(projections[0].answer_target);
+    peer.session_state.deferLocalPromiseSettlement(projections[1].answer_target);
+    const listed = peer.session_state.local_promises.?.deferred.items;
+    try session.audit.check(&peer.session_state);
+
+    // A listed position whose projection is not flagged.
+    listed[1] = projections[2].export_position;
+    try std.testing.expectError(error.DeferredPositionNotFlagged, session.audit.check(&peer.session_state));
+    // A listed position that is no projection at all.
+    listed[1] = .from(peer.session_state.exports.nextPosition().int());
+    try std.testing.expectError(error.DeferredPositionNotFlagged, session.audit.check(&peer.session_state));
+    // A flagged position listed twice.
+    listed[1] = projections[0].export_position;
+    try std.testing.expectError(error.DeferredPositionRepeated, session.audit.check(&peer.session_state));
+    listed[1] = projections[1].export_position;
+    try session.audit.check(&peer.session_state);
+}
+
 fn expectRegistryIndexes(peer: *engine.Peer) !void {
     const registry = peer.session_state.local_promises.?;
     for (registry.projections.items, 0..) |position, index| {

@@ -56,6 +56,11 @@ pub const Violation = error{
     /// The length of `local_promise.Registry.deferred` differs from the
     /// projections that owe their settlement carrier.
     DeferredSettlementsMiscounted,
+    /// A position in `local_promise.Registry.deferred` is not a projection
+    /// carrying `settlement_deferred`.
+    DeferredPositionNotFlagged,
+    /// A position appears twice in `local_promise.Registry.deferred`.
+    DeferredPositionRepeated,
     /// More reachable answer payloads watch a Host promise than
     /// `InboundAnswerTable.host_promises` counts.
     HostPromisesUndercounted,
@@ -129,6 +134,15 @@ fn auditLocalPromises(self: *const Session) Violation!void {
         if (purpose.local_promise_answer.settlement_deferred) deferred += 1;
     }
     if (deferred != registry.deferred.items.len) return error.DeferredSettlementsMiscounted;
+    for (registry.deferred.items, 0..) |position, index| {
+        const purpose = self.exports.purpose(position) orelse return error.DeferredPositionNotFlagged;
+        if (purpose != .local_promise_answer or !purpose.local_promise_answer.settlement_deferred) {
+            return error.DeferredPositionNotFlagged;
+        }
+        for (registry.deferred.items[0..index]) |earlier| {
+            if (earlier == position) return error.DeferredPositionRepeated;
+        }
+    }
 }
 
 /// What the payloads the session can reach hold against its counters. A
