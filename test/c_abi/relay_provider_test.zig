@@ -25,7 +25,7 @@ fn serveTailThenClose(
     defer leg.close();
     try ws_relay.serveUpgrade(&leg);
     upgraded.store(true, .release);
-    while (!send_tail.load(.acquire)) try std.Io.sleep(io, .fromMilliseconds(1), .real);
+    try wait.untilFlag(io, wait.default_deadline_ms, send_tail);
     try ws_relay.writeServerFrame(&leg, .binary, "tail");
 }
 
@@ -286,7 +286,7 @@ test "relay C provider preserves the final tail until explicit connection releas
         table.finish_connect.?(table.ctx, request_id, &conn, &failure),
     );
 
-    while (!upgraded.load(.acquire)) try std.Io.sleep(io, .fromMilliseconds(1), .real);
+    try wait.untilFlag(io, wait.default_deadline_ms, &upgraded);
     var tail: [4]u8 = undefined;
     try std.testing.expectEqual(
         c.GLOWCAP_TRANSPORT_WOULD_BLOCK,
@@ -327,16 +327,7 @@ test "relay C provider preserves the final tail until explicit connection releas
         c.GLOWCAP_ERR_WOULD_BLOCK,
         table.conn_close.?(table.ctx, conn, &failure),
     );
-    var close_ready = false;
-    rounds = 0;
-    while (!close_ready and rounds < 400) : (rounds += 1) {
-        for (try drain(table, &records)) |event| {
-            if (event.subject == conn and event.events & c.GLOWCAP_MULTIPLEXED_EV_CLOSED != 0)
-                close_ready = true;
-        }
-        if (!close_ready) try std.Io.sleep(io, .fromMilliseconds(5), .real);
-    }
-    try std.testing.expect(close_ready);
+    _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_CLOSED);
     failure = c.transport_provider.emptyProviderFailure();
     try std.testing.expectEqual(
         c.GLOWCAP_OK,
@@ -406,31 +397,12 @@ test "relay C dial cancellation retires an unclaimed connection through its requ
         table.start_connect.?(table.ctx, request_id, &locator, null, null, &failure),
     );
 
-    var records: [8]c.GlowcapMultiplexedReadyEvent = undefined;
-    var ready = false;
-    var rounds: usize = 0;
-    while (!ready and rounds < 400) : (rounds += 1) {
-        for (try drain(table, &records)) |event| {
-            if (event.subject == request_id and event.events & c.GLOWCAP_MULTIPLEXED_EV_CONNECT != 0)
-                ready = true;
-        }
-        if (!ready) try std.Io.sleep(io, .fromMilliseconds(5), .real);
-    }
-    try std.testing.expect(ready);
+    _ = try harness.waitForEvent(io, table, request_id, c.GLOWCAP_MULTIPLEXED_EV_CONNECT);
 
     // The first call transfers cancellation without joining the driver. The
     // second EV_CONNECT is the operation's joined teardown recipient.
     try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
-    ready = false;
-    rounds = 0;
-    while (!ready and rounds < 400) : (rounds += 1) {
-        for (try drain(table, &records)) |event| {
-            if (event.subject == request_id and event.events & c.GLOWCAP_MULTIPLEXED_EV_CONNECT != 0)
-                ready = true;
-        }
-        if (!ready) try std.Io.sleep(io, .fromMilliseconds(5), .real);
-    }
-    try std.testing.expect(ready);
+    _ = try harness.waitForEvent(io, table, request_id, c.GLOWCAP_MULTIPLEXED_EV_CONNECT);
     failure = c.transport_provider.emptyProviderFailure();
     try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
     try std.testing.expectEqual(@as(i32, 0), failure.result);
@@ -477,7 +449,6 @@ test "relay C listener cancellation and stop each settle through the route id" {
     );
     const designator = identity.publicKey().toDesignator();
     const transport = "keyed-relay";
-    var records: [8]c.GlowcapMultiplexedReadyEvent = undefined;
 
     const routes = [_]u64{ 81, 82 };
     for (routes, 0..) |route_id, index| {
@@ -498,16 +469,7 @@ test "relay C listener cancellation and stop each settle through the route id" {
         ));
         try std.testing.expectEqual(c.GLOWCAP_LISTEN_PENDING, result.state);
 
-        var ready = false;
-        var rounds: usize = 0;
-        while (!ready and rounds < 400) : (rounds += 1) {
-            for (try drain(table, &records)) |event| {
-                if (event.subject == route_id and event.events & c.GLOWCAP_MULTIPLEXED_EV_LISTEN != 0)
-                    ready = true;
-            }
-            if (!ready) try std.Io.sleep(io, .fromMilliseconds(5), .real);
-        }
-        try std.testing.expect(ready);
+        _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_LISTEN);
 
         var listener: ?*anyopaque = null;
         if (index == 0) {
@@ -521,16 +483,7 @@ test "relay C listener cancellation and stop each settle through the route id" {
             try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, table.stop_listen.?(listener, &failure));
         }
 
-        ready = false;
-        rounds = 0;
-        while (!ready and rounds < 400) : (rounds += 1) {
-            for (try drain(table, &records)) |event| {
-                if (event.subject == route_id and event.events & c.GLOWCAP_MULTIPLEXED_EV_LISTEN != 0)
-                    ready = true;
-            }
-            if (!ready) try std.Io.sleep(io, .fromMilliseconds(5), .real);
-        }
-        try std.testing.expect(ready);
+        _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_LISTEN);
         failure = c.transport_provider.emptyProviderFailure();
         if (index == 0)
             try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_listen.?(table.ctx, route_id, &failure))

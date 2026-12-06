@@ -61,6 +61,8 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Releasing the last reference to a remote object no longer costs work that grows with the session's sturdyref cache. Before, each release that retired an import scanned every cache entry.
+- `SessionLimits.max_sturdyref_cache_entries` is a `u32`, the width the cache indexes its rows by, so pass a `u32` where you passed a `usize`.
 - Closing a session no longer reads the other sessions' routes, pending withdrawals, or gift tickets.
 - `glowcap ocapn info` and `glowcap identity` no longer create the state directory, its lock, or a seed. With no identity, `info` reports it as none (`null` in JSON) and says to run `glowcap init`. Run `glowcap init` before a script reads the identity from `info`.
 - `glowcap version --json` prints `{"ok":true,"version":…,"captp_profile":…}`. `help`, `completion`, and `griddle` refuse `--json`, `--plain`, and `--identity` with exit 2 instead of ignoring them, and `version` refuses `--identity`. Drop those flags from scripts that pass them there.
@@ -140,6 +142,9 @@ Releases before 0.1.7 are in the
 - A refused `glowcap_host_dialed` leaves `*out_adopted` as you set it. Before, it wrote zero before checking its arguments.
 - A refused `glowcap_host_session_open_dialed_locator` or `glowcap_host_session_open_accepted` removes the advertised locator and selection it added, so a retry starts from the state you left. Before, the refused open kept them.
 - A refused `glowcap_driver_dial` leaves the advertised locators and selection as they were. Before, a dial refused for a transport no provider serves, or for allocation, kept the dial default it had added.
+- Enlivening a sturdyref again, after a settled listener released the reference it had returned, asks the peer afresh. Before, it could return the old reference, which the peer may have reused for a different object.
+- Closing a connection on the in-process transport while memory runs out no longer aborts the process when a read or write is pending. The close reports `OutOfMemory`, as it does on epoll.
+- A listener whose close runs out of memory while it waits for a connection no longer aborts the process on an external provider transport. On the in-process transport, a later listen succeeds. Before, it failed with `AlreadyAccepting`.
 - `glowcap_host_publish_durable` runs `free` once when it refuses the entropy length or the output capacity, as `glowcap_host_publish` does for its refusals. Before, those two refusals left `ctx` with the caller.
 - Closing a TCP or onion netlayer while the driver still had a dial in flight could crash the process when the driver later finished or canceled that dial. The shutdown now cancels the dial's task and leaves the attempt to the driver: finishing it returns the dial's own failure, or `ConnectionLost` (`GLOWCAP_ERR_IO`) when the shutdown cut it short.
 - `net.TcpLoop`, `net.OnionLoop`, `net.KeyedRelayLoop`, and a `net.completion.Loop` over any other backend refuse a `max_conns` above `maxInt(u32)` with `error.MaxConnsExceedsLinkWidth`.

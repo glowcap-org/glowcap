@@ -36,6 +36,12 @@ pub const Violation = error{
     IdentityWithoutImport,
     /// An import identity has lifted more retains than its row holds.
     LiftedRetainsExceedCount,
+    /// A sturdyref cache entry records a generation past the last one the
+    /// session issued.
+    SturdyrefGenerationNotIssued,
+    /// An import row carries a sturdyref generation past the last one the
+    /// session issued.
+    ImportGenerationNotIssued,
     /// A local promise projection names an export that is not its projection.
     ProjectionWithoutExport,
     /// The registry lists a different number of projections than the export
@@ -60,6 +66,7 @@ pub const Violation = error{
 /// The first bookkeeping fact of `self` that disagrees with its rows.
 pub fn check(self: *const Session) Violation!void {
     try auditImports(self);
+    try auditSturdyrefCache(self);
     try auditLocalPromises(self);
     try auditAnswerPayloads(self);
 }
@@ -72,8 +79,9 @@ fn auditImports(self: *const Session) Violation!void {
         if (row.count == 0) return error.ImportRowRetainsNothing;
         if (row.session_held > row.count) return error.SessionHeldExceedsCount;
         if (row.held_back > row.session_held) return error.HeldBackExceedsSessionHeld;
-        if (row.resolution_holds == 0 and row.held_back != 0) return error.HeldBackWithoutHold;
-        if (row.resolution_holds != 0) held_rows += 1;
+        if (row.stored.resolution_holds == 0 and row.held_back != 0) return error.HeldBackWithoutHold;
+        if (row.stored.resolution_holds != 0) held_rows += 1;
+        if (row.stored.sturdyref_generation > self.sturdyref_generation) return error.ImportGenerationNotIssued;
     }
     if (held_rows != self.imports.held_rows) return error.HeldRowsMiscounted;
     const identities = self.imports.identities orelse return;
@@ -84,6 +92,14 @@ fn auditImports(self: *const Session) Violation!void {
         if (entry.key_ptr.* == session.bootstrap_position) continue;
         const row = self.imports.rows.get(entry.key_ptr.*) orelse return error.IdentityWithoutImport;
         if (entry.value_ptr.lifted_retains > row.count) return error.LiftedRetainsExceedCount;
+    }
+}
+
+/// Every cache entry records a generation already issued, so one issued later
+/// cannot match it.
+fn auditSturdyrefCache(self: *const Session) Violation!void {
+    for (self.sturdyref_cache.items) |entry| {
+        if (entry.generation > self.sturdyref_generation) return error.SturdyrefGenerationNotIssued;
     }
 }
 

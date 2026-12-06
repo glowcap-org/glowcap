@@ -49,8 +49,9 @@ pub const SessionLimits = struct {
     /// bounds them again when the partner passes many at once.
     max_lifted_answers: u32 = 4_096,
     /// Max resolved sturdyref enlivenments cached for dedup. Overflow evicts
-    /// oldest because a miss costs one bootstrap fetch, not correctness.
-    max_sturdyref_cache_entries: usize = 256,
+    /// oldest because a miss costs one bootstrap fetch, not correctness. A
+    /// `u32`, because the cache links its rows by `u32` index.
+    max_sturdyref_cache_entries: u32 = 256,
     /// Max element visits spent proving set/struct uniqueness after equal-hash
     /// grouping. This bounds the adversarial multiset-compare case.
     max_compare_visits: usize = 1 << 16,
