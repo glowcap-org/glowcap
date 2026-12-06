@@ -252,8 +252,12 @@ test "loam worker lands a carried name outside the storage contract as a storage
 
     const read = (try worker.next(fixture.attached, .when_uncertain)).?;
     read.result = foreignReadFailure("NotAStorageError", error.StaleCompletion);
-    try std.testing.expectError(error.StorageFailure, worker.complete(read, fixture.attached));
+    try worker.complete(read, fixture.attached);
     try worker.release(read);
+    const failed = for (fixture.attached.operations) |*op| {
+        if (op.phase == .failed) break op;
+    } else return error.NoFailedOperation;
+    try std.testing.expectEqual(@as(anyerror, error.StorageFailure), failed.failure);
     // The call that needed the record breaks with that failure.
     try driveUntilQuiet(&fixture, &worker);
     try std.testing.expect(capture.broken);

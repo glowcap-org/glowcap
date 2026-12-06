@@ -223,10 +223,8 @@ test "loam cold discovery shares managed durable-name preparation read and its t
         try server.attached.advance();
         // Discovery joins the existing preparation read instead of issuing one.
         try std.testing.expect((try server.attached.nextWork()) == null);
-        if (corrupt) {
-            descriptor.request.read.buffer[0] ^= 1;
-            try std.testing.expectError(error.Corrupt, worker.complete(descriptor, server.attached));
-        } else try worker.complete(descriptor, server.attached);
+        if (corrupt) descriptor.request.read.buffer[0] ^= 1;
+        try worker.complete(descriptor, server.attached);
         try worker.release(descriptor);
         try server.drain(&backend);
         try client.pump();

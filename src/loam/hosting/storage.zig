@@ -99,23 +99,28 @@ pub fn completeRead(owner: *h.Attachment, ticket: core.Ticket, result: core.Read
                 drive.reprepare(owner, op);
                 return;
             }
+            // The operation owns its read's failure and settles with it.
             op.failure = err;
             op.phase = .failed;
-        } else {
-            // tolerant: a failed read-ahead leaves nothing resident, and the
-            // demand read that needs the record reports its exact failure.
-            if (err == error.StaleCompletion or reader == .ahead) return;
-            for (owner.operations) |*operation| {
-                if ((operation.phase == .waiting or operation.phase == .disclosing) and operation.entry.id.eql(id)) {
-                    operation.failure = err;
-                    operation.phase = .failed;
-                }
-            }
-            // A retained index can name a collected descriptor. Discovery
-            // owns this expected miss; no storage failure escapes its lane.
-            if (err == error.Gone and (discovered or live_missing)) return;
+            return;
         }
-        return err;
+        // tolerant: a failed read-ahead leaves nothing resident, and the
+        // demand read that needs the record reports its exact failure.
+        if (err == error.StaleCompletion or reader == .ahead) return;
+        var taken = false;
+        for (owner.operations) |*operation| {
+            if ((operation.phase == .waiting or operation.phase == .disclosing) and operation.entry.id.eql(id)) {
+                operation.failure = err;
+                operation.phase = .failed;
+                taken = true;
+            }
+        }
+        // A retained index can name a collected descriptor. Discovery
+        // owns this expected miss; no storage failure escapes its lane.
+        if (err == error.Gone and (discovered or live_missing)) return;
+        // Every operation that waited on the read settles with its failure,
+        // so the completer hears of it only when none did.
+        if (!taken) return err;
     }
 }
 

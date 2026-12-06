@@ -460,7 +460,7 @@ test "loam actor storage corruption breaks waiters without fresh actor fallback"
     const read = (try fixture.attached.nextWork()).?.read;
     const result = fixture.data.backend.read(read);
     read.buffer[0] ^= 1;
-    try std.testing.expectError(error.Corrupt, fixture.attached.completeRead(read.ticket, result));
+    try fixture.attached.completeRead(read.ticket, result);
     try fixture.attached.advance();
     try std.testing.expect(capture.broken);
     try std.testing.expectEqual(@as(u64, 0), fixture.attached.stats.invocations);
