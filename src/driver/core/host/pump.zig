@@ -210,8 +210,14 @@ pub const ActionOutcome = union(enum) {
 /// keeps it where it waits. Every other refusal names state only the partner
 /// or the application changes.
 pub fn retriesLater(err: anyerror) bool {
-    return err == error.OutOfMemory or err == error.OutboundBackpressure;
+    inline for (@typeInfo(RetryError).error_set.error_names.?) |member| {
+        if (err == @field(RetryError, member)) return true;
+    }
+    return false;
 }
+
+/// The refusals `retriesLater` names, for a caller that returns only those.
+pub const RetryError = error{ OutOfMemory, OutboundBackpressure };
 
 fn drainNodeAction(self: *Host) !bool {
     if (!self.node.hasAction()) return false;

@@ -122,8 +122,8 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: *HostSess
 }
 
 // The explicit set breaks an inferred-error dependency loop through the
-// promise rows. The errors propagate to the Node action for retry. The
-// release never pumps, so the caller's row and operation stay in place.
+// promise rows. A cancel's caller hears every refusal, and a settle keeps
+// only the retry set (`releaseRetainedForSettle`). The release never pumps, so the caller's row and operation stay in place.
 pub fn releaseRetainedCapabilities(self: *Host, pending: *Row.PendingOperation) PendingCancel.CancelError!void {
     switch (pending.action) {
         .send, .tell => |*message| while (message.release_head < message.retained_capabilities.len) {
@@ -198,6 +198,19 @@ pub fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOpe
     }
 }
 
+/// Release a settling operation's retained capabilities from the pump, where
+/// only a refusal that clears with time keeps the operation at the queue head.
+/// Any other refusal retires the rest terminally.
+pub fn releaseRetainedForSettle(self: *Host, pending: *Row.PendingOperation) host_pump.RetryError!void {
+    releaseRetainedCapabilities(self, pending) catch |err| {
+        if (host_pump.retriesLater(err)) return @errorCast(err);
+        // tolerant: the refusal's name is lost. The terminal path tries each
+        // release again and, for one that still refuses, closes a live home,
+        // closes nothing for a home that is gone, and gives back its retain once.
+        releaseRetainedCapabilitiesTerminal(self, pending, null);
+    };
+}
+
 /// Dispatch every operation queued against the promise while it was
 /// pending. A directly settled listen may run an in-process vow listener, so
 /// the row is refetched after every operation instead of holding a pointer
@@ -219,13 +232,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
             .dispatched => {},
             .settled_in_place => continue,
         };
-        releaseRetainedCapabilities(self, pending) catch |err| {
-            if (host_pump.retriesLater(err)) return err;
-            // tolerant: the rest retire terminally and a live home that
-            // cannot take its GC closes, so the dispatched operation's vow
-            // hears that close in place of this error's name.
-            releaseRetainedCapabilitiesTerminal(self, pending, null);
-        };
+        try releaseRetainedForSettle(self, pending);
         if (pending.action == .tell) if (self.sessions.get(pending.source_peer)) |source|
             self.finishSessionOperation(source);
         pending.deinit();

@@ -359,7 +359,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
         const pending = &row.operations.items[row.operation_head];
         switch (pending.action) {
             .send, .tell => {
-                try operations.releaseRetainedCapabilities(self, pending);
+                try operations.releaseRetainedForSettle(self, pending);
                 row = self.capability_promises.getPtr(id) orelse return .done;
                 var owned = row.operations.items[row.operation_head];
                 row.operation_head += 1;
