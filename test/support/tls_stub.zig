@@ -75,6 +75,12 @@ pub fn init(
     allocator: std.mem.Allocator,
     trust: Trust,
 ) InitOutcome {
+    // PEM bytes with no certificate marker are refused.
+    switch (trust) {
+        .system => {},
+        .copied_pem => |pem| if (std.mem.find(u8, pem, "-----BEGIN CERTIFICATE-----") == null)
+            return .{ .failed = .init(.handshake, error.InvalidTrustSnapshot) },
+    }
     const snapshot: TrustSnapshot = switch (trust) {
         .system => .system,
         .copied_pem => |pem| .{ .copied_pem = allocator.dupe(u8, pem) catch
