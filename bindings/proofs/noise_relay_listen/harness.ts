@@ -10,8 +10,7 @@
 // Run: deno run -A bindings/proofs/noise_relay_listen/harness.ts -- <listener argv...>
 
 import { RELAY_READY_MARKER } from "@glowcap/relay";
-import { awaitMarker, runProofOrFail } from "../_support/harness.ts";
-import { fail } from "../../ts/test/assert.ts";
+import { awaitMarker, progress, proofFail, pumpLines, runProofOrFail } from "../_support/harness.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const LIB_DIR = new URL("../../../zig-out/lib/", import.meta.url).pathname;
@@ -22,11 +21,12 @@ const installedArchiveEnv = {
 
 const sep = Deno.args.indexOf("--");
 const listenerArgv = sep === -1 ? [...Deno.args] : Deno.args.slice(sep + 1);
-if (listenerArgv.length === 0) fail("harness needs a listener argv after --");
+if (listenerArgv.length === 0) proofFail("harness needs a listener argv after --");
 
 const outcome = await runProofOrFail({
-	// The build owner stops this process at 30 seconds. Keep the diagnostic
-	// deadline inside it, with room for process-group teardown.
+	// Covers the relay, then what follows the listener's ready line. It sits
+	// under the 30 seconds that stop the listener's executable, so the harness
+	// reports first.
 	deadlineMs: 27_000,
 	timeoutMessage: () => "noise-relay listen proof timed out after 27s",
 }, async (processes) => {
@@ -49,6 +49,10 @@ const outcome = await runProofOrFail({
 	const relayUrl = `ws://localhost:${relayPort}/relay`;
 	const registerUrl = `ws://localhost:${relayPort}/register`;
 
+	// The listener may be `cargo run`, which waits on locks like a compile, so no
+	// deadline runs until its executable prints the ready line. The target
+	// runner's deadline bounds the executable meanwhile.
+	processes.suspendDeadline();
 	const listener = processes.spawn(listenerArgv[0], {
 		args: [...listenerArgv.slice(1), relayUrl, registerUrl],
 		cwd: ROOT,
@@ -57,6 +61,7 @@ const outcome = await runProofOrFail({
 		stderr: "inherit",
 	});
 	const locator = await awaitMarker(listener, "RELAY-LISTENER-READY", "listener");
+	processes.armDeadline(27_000);
 
 	const client = processes.spawn("deno", {
 		args: [
@@ -68,10 +73,11 @@ const outcome = await runProofOrFail({
 		],
 		cwd: ROOT,
 		env: installedArchiveEnv,
-		stdout: "inherit",
+		stdout: "piped",
 		stderr: "inherit",
 	});
-	const clientCode = (await processes.status(client)).code;
+	const [clientStatus] = await Promise.all([processes.status(client), pumpLines(client, "dial client")]);
+	const clientCode = clientStatus.code;
 
 	const listenerStatus = processes.status(listener);
 	const listenerExited = await Promise.race([
@@ -87,8 +93,8 @@ const outcome = await runProofOrFail({
 		listenerForcedClosed: !listenerExited,
 	};
 });
-if (outcome.clientCode !== 0) fail(`dial client exited ${outcome.clientCode}`);
-if (outcome.listenerForcedClosed) fail("listener did not close itself after the served session");
-if (outcome.listenerCode !== 0) fail(`listener exited ${outcome.listenerCode}`);
-console.log("PASS: the managed listener registered, advertised, and served a sealed session");
+if (outcome.clientCode !== 0) proofFail(`dial client exited ${outcome.clientCode}`);
+if (outcome.listenerForcedClosed) proofFail("listener did not close itself after the served session");
+if (outcome.listenerCode !== 0) proofFail(`listener exited ${outcome.listenerCode}`);
+progress("PASS: the managed listener registered, advertised, and served a sealed session");
 Deno.exit(0);

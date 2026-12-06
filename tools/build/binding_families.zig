@@ -84,12 +84,13 @@ fn harnessCargoRun(argv: []const []const u8) ?usize {
 /// example's executable through Cargo's target runner, and the harness owns
 /// its own deadline for the rest (`runProofOrFail`), so Cargo is not under a
 /// deterministic deadline. The runner passes output through, because the
-/// harness reads the example's stdout. The example is built before the
-/// harness starts, so the harness's deadline does not time a compile.
+/// harness reads the example's stdout, and `--quiet` keeps Cargo's own status
+/// lines out of a passing run. The example is built before the harness starts,
+/// and each harness suspends its deadline across the `cargo run` start.
 fn addHarnessCargoRun(b: *std.Build, argv: []const []const u8, at: usize, deadline: u8) *std.Build.Step.Run {
     const config = cargo.runnerConfig(b, .{ .deadline = deadline });
     const run = addInstalledSystemRun(b, .child_bounded, std.mem.concat(b.allocator, []const u8, &.{
-        argv[0 .. at + 2], &.{ "--config", config }, argv[at + 2 ..],
+        argv[0 .. at + 2], &.{ "--quiet", "--config", config }, argv[at + 2 ..],
     }) catch @panic("OOM"));
     execution.confineIrcToLoopback(run);
     commands.addCompilePreps(b, b.path("."), argv, run);
@@ -440,6 +441,7 @@ const binding_families = [_]BindingFamily{
         .aggregate_desc = "Live listener conversation: a real Goblins vat dials and calls Deno, Python, Rust, and Racket binding hosts (needs deno + racket + goblins + the runtimes)",
         .needs_iroh_abi = false,
         .spawns_goblins_vat = true,
+        .uses_proof_process_owner = true,
         .rows = &goblins_listen_clients,
     },
     .{

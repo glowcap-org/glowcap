@@ -70,3 +70,24 @@ Deno.test("a proof deadline reaps a SIGTERM-resistant child before it reports", 
 		`child ${victimPid} survived the proof owner's cleanup on port ${victimPort}`,
 	);
 });
+
+Deno.test("a suspended deadline waits for its owner and an armed one expires", async () => {
+	let waited = false;
+	let failure: unknown = null;
+	try {
+		await runProof({
+			deadlineMs: 200,
+			timeoutMessage: () => "armed again",
+		}, async (processes) => {
+			processes.suspendDeadline();
+			await new Promise((resolve) => setTimeout(resolve, 600));
+			waited = true;
+			processes.armDeadline(200);
+			await new Promise<never>(() => {});
+		});
+	} catch (raised) {
+		failure = raised;
+	}
+	expect(waited, "the deadline expired while suspended");
+	expect(failure instanceof ProofTimeout, `re-armed deadline reported as ${failure}`);
+});

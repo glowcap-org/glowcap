@@ -7,8 +7,30 @@
 // `runProof` owns those wrappers, races the whole scenario against its local
 // diagnostic deadline, and always joins every wrapper before reporting a
 // failure. A timer never calls `Deno.exit` while children are live.
+//
+// The deadline is a diagnostic window, and the owner arms it only where no
+// Cargo start can sit inside it. A harness that starts `cargo run` suspends it
+// across the start (Cargo waits on a lock another compile holds, as it does
+// for the compile itself) and arms it again at the executable's first sign of
+// life. The target runner's deadline bounds the executable meanwhile.
+//
+// Progress lines are held and printed only when the proof fails, so a passing
+// proof is as quiet as one run behind `--quiet-success`.
 
 import { fail } from "../../ts/test/assert.ts";
+
+const held: string[] = [];
+
+/** Hold one progress line for the report of a failure. */
+export function progress(line: string): void {
+	held.push(line);
+}
+
+/** Report a failure after the held progress lines. */
+export function proofFail(message: string): never {
+	for (const line of held) console.log(line);
+	fail(message);
+}
 
 const TIMEOUT_WRAPPER = new URL("../../../tools/run-with-timeout.py", import.meta.url).pathname;
 
@@ -55,6 +77,9 @@ export class ProofProcesses {
 	readonly #active = new Set<Deno.ChildProcess>();
 	readonly #statuses = new WeakMap<Deno.ChildProcess, Promise<Deno.CommandStatus>>();
 	#closed = false;
+	#deadline: ReturnType<typeof setTimeout> | undefined;
+	#expire: ((timeout: ProofTimeout) => void) | undefined;
+	#message: () => string = () => "";
 
 	constructor(killGraceMs = DEFAULT_KILL_GRACE_MS) {
 		if (!Number.isFinite(killGraceMs) || killGraceMs < 0) {
@@ -88,6 +113,25 @@ export class ProofProcesses {
 		return child;
 	}
 
+	/** Start the deadline window: the proof fails with its timeout message after `ms`. */
+	armDeadline(ms: number): void {
+		this.suspendDeadline();
+		if (this.#closed) return;
+		this.#deadline = setTimeout(() => this.#expire?.(new ProofTimeout(this.#message())), ms);
+	}
+
+	/** Stop the deadline for a wait that another bound owns. */
+	suspendDeadline(): void {
+		if (this.#deadline !== undefined) clearTimeout(this.#deadline);
+		this.#deadline = undefined;
+	}
+
+	/** Where an expired deadline reports, set by `runProof`. */
+	onDeadline(expire: (timeout: ProofTimeout) => void, message: () => string): void {
+		this.#expire = expire;
+		this.#message = message;
+	}
+
 	/** The cached status promise whose settlement also retires ownership. */
 	status(child: Deno.ChildProcess): Promise<Deno.CommandStatus> {
 		const status = this.#statuses.get(child);
@@ -110,6 +154,7 @@ export class ProofProcesses {
 	async close(): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
+		this.suspendDeadline();
 		const active = [...this.#active];
 		for (const child of active) {
 			try {
@@ -129,17 +174,13 @@ export async function runProof<T>(
 	body: (processes: ProofProcesses) => Promise<T>,
 ): Promise<T> {
 	const processes = new ProofProcesses(options.killGraceMs);
-	let deadline: ReturnType<typeof setTimeout> | undefined;
 	const timedOut = new Promise<never>((_resolve, reject) => {
-		deadline = setTimeout(
-			() => reject(new ProofTimeout(options.timeoutMessage())),
-			options.deadlineMs,
-		);
+		processes.onDeadline(reject, options.timeoutMessage);
 	});
+	processes.armDeadline(options.deadlineMs);
 	try {
 		return await Promise.race([body(processes), timedOut]);
 	} finally {
-		if (deadline !== undefined) clearTimeout(deadline);
 		await processes.close();
 	}
 }
@@ -152,7 +193,7 @@ export async function runProofOrFail<T>(
 	try {
 		return await runProof(options, body);
 	} catch (raised) {
-		fail(failureMessage(raised));
+		proofFail(failureMessage(raised));
 	}
 }
 
@@ -175,7 +216,7 @@ export async function awaitMarker(
 		while ((newline = buffered.indexOf("\n")) !== -1) {
 			const line = buffered.slice(0, newline).trim();
 			buffered = buffered.slice(newline + 1);
-			if (line.length !== 0) console.log(`  [${who}] ${line}`);
+			if (line.length !== 0) progress(`  [${who}] ${line}`);
 			if (line.startsWith(prefix)) {
 				// Keep draining in the background so the child never blocks on a
 				// full stdout pipe.
@@ -186,6 +227,29 @@ export async function awaitMarker(
 				})();
 				return line.slice(prefix.length).trim();
 			}
+		}
+	}
+}
+
+/** Hold a child's stdout line by line as progress, and pass each line to `onLine`. */
+export async function pumpLines(
+	child: Deno.ChildProcess,
+	who: string,
+	onLine: (line: string) => void = () => {},
+): Promise<void> {
+	const reader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
+	let buffered = "";
+	while (true) {
+		const { value, done } = await reader.read();
+		if (done) break;
+		buffered += value;
+		let newline: number;
+		while ((newline = buffered.indexOf("\n")) !== -1) {
+			const line = buffered.slice(0, newline).trim();
+			buffered = buffered.slice(newline + 1);
+			if (line.length === 0) continue;
+			progress(`  [${who}] ${line}`);
+			onLine(line);
 		}
 	}
 }

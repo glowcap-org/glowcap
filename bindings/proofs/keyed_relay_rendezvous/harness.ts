@@ -8,8 +8,7 @@
 // Run: deno run -A bindings/proofs/keyed_relay_rendezvous/harness.ts [--wss] -- <client argv...>
 
 import { RELAY_READY_MARKER } from "@glowcap/relay";
-import { awaitMarker, runProofOrFail } from "../_support/harness.ts";
-import { fail } from "../../ts/test/assert.ts";
+import { awaitMarker, progress, proofFail, pumpLines, runProofOrFail } from "../_support/harness.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const TLS_CERT = new URL("../../../test/net/fixtures/tls_server.pem", import.meta.url).pathname;
@@ -24,15 +23,15 @@ const installedArchiveEnv = {
 const sep = Deno.args.indexOf("--");
 const harnessArgs = sep === -1 ? [...Deno.args] : Deno.args.slice(0, sep);
 if (harnessArgs.some((arg) => arg !== "--wss")) {
-	fail(`unknown harness option: ${harnessArgs.find((arg) => arg !== "--wss")}`);
+	proofFail(`unknown harness option: ${harnessArgs.find((arg) => arg !== "--wss")}`);
 }
 const overWss = harnessArgs.includes("--wss");
 const clientArgv = sep === -1 ? [...Deno.args] : Deno.args.slice(sep + 1);
-if (clientArgv.length === 0) fail("harness needs a client argv after --");
+if (clientArgv.length === 0) proofFail("harness needs a client argv after --");
 
 const clientCode = await runProofOrFail({
-	// The build owner stops this process at 30 seconds. Keep the diagnostic
-	// deadline inside it, with room for process-group teardown.
+	// Covers the relay and the registered peer. It sits under the 30 seconds
+	// that stop a non-Cargo client's row, so the harness reports first.
 	deadlineMs: 27_000,
 	timeoutMessage: () => "keyed-relay rendezvous proof timed out after 27s",
 }, async (processes) => {
@@ -78,6 +77,10 @@ const clientCode = await runProofOrFail({
 	});
 	const locator = await awaitMarker(peer, "REGISTERED-PEER-READY", "peer");
 
+	// The client may be `cargo run`, which waits on locks like a compile. Its
+	// executable's own deadline (the target runner's) bounds what follows, and a
+	// row that runs another client is bounded by its build step.
+	processes.suspendDeadline();
 	const client = processes.spawn(clientArgv[0], {
 		args: [...clientArgv.slice(1), locator],
 		cwd: ROOT,
@@ -88,11 +91,12 @@ const clientCode = await runProofOrFail({
 				GLOWCAP_PROOF_WSS_RELAY_CA_FILE: TLS_ROOT,
 			}
 			: installedArchiveEnv,
-		stdout: "inherit",
+		stdout: "piped",
 		stderr: "inherit",
 	});
-	return (await processes.status(client)).code;
+	const [status] = await Promise.all([processes.status(client), pumpLines(client, "client")]);
+	return status.code;
 });
-if (clientCode !== 0) fail(`client exited ${clientCode}`);
-console.log("PASS: harness relayed a green client run");
+if (clientCode !== 0) proofFail(`client exited ${clientCode}`);
+progress("PASS: harness relayed a green client run");
 Deno.exit(0);

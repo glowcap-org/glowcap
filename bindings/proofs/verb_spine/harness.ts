@@ -82,8 +82,7 @@
 // exits nonzero with a diagnostic on stderr rather than printing a later
 // marker.
 
-import { awaitMarker, ProofProcesses, runProofOrFail } from "../_support/harness.ts";
-import { fail } from "../../ts/test/assert.ts";
+import { awaitMarker, progress, proofFail, ProofProcesses, pumpLines, runProofOrFail } from "../_support/harness.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const LIB_DIR = new URL("../../../zig-out/lib/", import.meta.url).pathname;
@@ -111,7 +110,7 @@ const MARKER_PREFIX = "VERB-SPINE ";
 
 const sep = Deno.args.indexOf("--");
 const clientArgv = sep === -1 ? [...Deno.args] : Deno.args.slice(sep + 1);
-if (clientArgv.length === 0) fail("harness needs a client argv after --");
+if (clientArgv.length === 0) proofFail("harness needs a client argv after --");
 
 const seen: string[] = [];
 function spawnPeer(processes: ProofProcesses): Deno.ChildProcess {
@@ -140,28 +139,16 @@ async function deadLocator(processes: ProofProcesses): Promise<string> {
 	return uri;
 }
 
-/** Read the client's stdout to end of stream, echoing every line so a red run
- * carries the client's own diagnostics, and collect the marker words. */
-async function collectMarkers(child: Deno.ChildProcess): Promise<void> {
-	const reader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
-	let buffered = "";
-	while (true) {
-		const { value, done } = await reader.read();
-		if (done) break;
-		buffered += value;
-		let newline: number;
-		while ((newline = buffered.indexOf("\n")) !== -1) {
-			const line = buffered.slice(0, newline).trim();
-			buffered = buffered.slice(newline + 1);
-			if (line.length !== 0) console.log(`  [client] ${line}`);
-			if (line.startsWith(MARKER_PREFIX)) {
-				seen.push(line.slice(MARKER_PREFIX.length).trim().split(/\s+/)[0]);
-			}
-		}
+/** Collect the marker words from one client line. */
+function collectMarker(line: string): void {
+	if (line.startsWith(MARKER_PREFIX)) {
+		seen.push(line.slice(MARKER_PREFIX.length).trim().split(/\s+/)[0]);
 	}
 }
 
 const clientCode = await runProofOrFail({
+	// Covers the peers, then what follows the client's first line. It sits under
+	// the 30 seconds that stop the client's executable, so the harness reports first.
 	deadlineMs: 25_000,
 	timeoutMessage: () =>
 		`verb-spine proof timed out after 25s; markers seen: ${seen.length === 0 ? "(none)" : seen.join(", ")}`,
@@ -170,6 +157,9 @@ const clientCode = await runProofOrFail({
 	const peerUri = await awaitMarker(peer, "VERB-SPINE-PEER-READY", "peer");
 	const dead = await deadLocator(processes);
 
+	// The client may be `cargo run`, which waits on locks like a compile, so no
+	// deadline runs until the client's executable prints its first line.
+	processes.suspendDeadline();
 	const client = processes.spawn(clientArgv[0], {
 		args: [...clientArgv.slice(1), peerUri, dead],
 		cwd: ROOT,
@@ -177,14 +167,21 @@ const clientCode = await runProofOrFail({
 		stdout: "piped",
 		stderr: "inherit",
 	});
-	await collectMarkers(client);
+	let started = false;
+	await pumpLines(client, "client", (line) => {
+		if (!started) {
+			started = true;
+			processes.armDeadline(25_000);
+		}
+		collectMarker(line);
+	});
 	return (await processes.status(client)).code;
 });
 
-if (clientCode !== 0) fail(`client exited ${clientCode}`);
+if (clientCode !== 0) proofFail(`client exited ${clientCode}`);
 for (const [index, marker] of EXPECTED.entries()) {
 	if (seen[index] !== marker) {
-		fail(
+		proofFail(
 			`client marker ${index + 1} is ${
 				seen[index] === undefined ? "missing" : JSON.stringify(seen[index])
 			}, expected ${JSON.stringify(marker)}`,
@@ -192,7 +189,7 @@ for (const [index, marker] of EXPECTED.entries()) {
 	}
 }
 if (seen.length !== EXPECTED.length) {
-	fail(`client printed ${seen.length} markers, expected ${EXPECTED.length}`);
+	proofFail(`client printed ${seen.length} markers, expected ${EXPECTED.length}`);
 }
-console.log("PASS: the client walked the whole verb spine");
+progress("PASS: the client walked the whole verb spine");
 Deno.exit(0);
