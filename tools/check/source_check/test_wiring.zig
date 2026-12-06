@@ -1,39 +1,12 @@
-//! Test compile-root wiring and separate build-family registration, for the
-//! suites under `test/`, the checks' own unit tests, and the inline tests
-//! under `cli/`, which `cli/test_api.zig` must name.
+//! Test wiring the syntax rule in `test_reach.zig` does not read: every
+//! TypeScript test a build step must name, and the checks' own Zig modules,
+//! which run through the `inline for` over `checks` in
+//! `tools/check/source_check.zig`.
 
 const std = @import("std");
 const appendViolation = @import("violation_log.zig").appendViolation;
 const blankComments = @import("text_match.zig").blankComments;
 const entry_wiring = @import("entry_wiring.zig");
-
-const suite_roots = [_][]const u8{ "test/all_test.zig", "test/oracle_check.zig", "test/loam_lmdb_test.zig", "test/loam_sqlite_test.zig" };
-
-const Separate = struct {
-    test_path: []const u8,
-    owner_path: []const u8,
-};
-
-/// Optional module graphs are compile roots owned by their build-family module.
-/// Naming that owner keeps this audit valid as `build.zig` is split by subject.
-const separately_registered = [_]Separate{
-    .{ .test_path = "c_abi/loam_execution_test.zig", .owner_path = "tools/build/loam_abi.zig" },
-    .{ .test_path = "c_abi/loam_test.zig", .owner_path = "tools/build/loam_abi.zig" },
-    .{ .test_path = "loam/access/policy_laws/bounds/table_test.zig", .owner_path = "tools/build/loam.zig" },
-    .{ .test_path = "loam_lmdb_test.zig", .owner_path = "tools/build/loam/lmdb.zig" },
-    .{ .test_path = "loam_sqlite_test.zig", .owner_path = "tools/build/loam/sqlite.zig" },
-    .{ .test_path = "net/completion_loop_deadlines_test.zig", .owner_path = "tools/build/gates.zig" },
-    .{ .test_path = "onion_loop_test.zig", .owner_path = "tools/build/gates.zig" },
-    .{ .test_path = "onion_pending_test.zig", .owner_path = "tools/build/gates.zig" },
-    .{ .test_path = "net/iroh_locator_test.zig", .owner_path = "tools/build/iroh.zig" },
-    .{ .test_path = "net/iroh_resident_internal_test.zig", .owner_path = "tools/build/iroh.zig" },
-    .{ .test_path = "net/iroh_sidecar_internal_test.zig", .owner_path = "tools/build/iroh.zig" },
-    .{ .test_path = "net/mbedtls_engine_test.zig", .owner_path = "tools/build/relay_tls.zig" },
-    .{ .test_path = "net/webrtc_internal_test.zig", .owner_path = "tools/build/webrtc.zig" },
-    .{ .test_path = "net/webrtc_signal_contract_test.zig", .owner_path = "tools/build/webrtc.zig" },
-    .{ .test_path = "net/webrtc_provider_dial_test.zig", .owner_path = "tools/build/webrtc.zig" },
-    .{ .test_path = "net/webrtc_provider_accept_test.zig", .owner_path = "tools/build/webrtc.zig" },
-};
 
 pub fn check(
     io: std.Io,
@@ -43,68 +16,6 @@ pub fn check(
 ) !void {
     try checkTypeScript(io, gpa, root, violations);
     try checkCheckerTests(io, gpa, root, violations);
-    try checkCliTests(io, gpa, root, violations);
-
-    var root_contents: [suite_roots.len][]u8 = undefined;
-    var loaded: usize = 0;
-    defer for (root_contents[0..loaded]) |contents| gpa.free(contents);
-    for (suite_roots, 0..) |path, i| {
-        root_contents[i] = root.readFileAlloc(io, path, gpa, .limited(1 << 20)) catch |err| {
-            try appendViolation(gpa, violations, "{s}: failed to read for test-suite wiring check with {s}", .{ path, @errorName(err) });
-            return;
-        };
-        loaded = i + 1;
-        // A commented-out import runs nothing, so it wires nothing.
-        blankComments(root_contents[i]);
-    }
-
-    var test_dir = root.openDir(io, "test", .{ .iterate = true }) catch |err| {
-        try appendViolation(gpa, violations, "test: failed to open for test-suite wiring check with {s}", .{@errorName(err)});
-        return;
-    };
-    defer test_dir.close(io);
-    var walker = try test_dir.walk(gpa);
-    defer walker.deinit();
-    while (try walker.next(io)) |entry| {
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, "_test.zig")) continue;
-        if (std.mem.eql(u8, entry.path, "all_test.zig")) continue;
-
-        var needle_buf: [192]u8 = undefined;
-        const needle = std.mem.print(&needle_buf, "@import(\"{s}\")", .{entry.path}) catch {
-            try appendViolation(gpa, violations, "test/{s}: path too long for test-suite wiring check", .{entry.path});
-            continue;
-        };
-        var imported = importedByAny(&root_contents, needle);
-        if (!imported) imported = try separatelyRegistered(io, gpa, root, entry.path, violations);
-        if (!imported) try appendViolation(
-            gpa,
-            violations,
-            "test/{s}: not imported by a suite root or its named build-family owner, its tests silently never run",
-            .{entry.path},
-        );
-    }
-
-    for (suite_roots, root_contents) |path, contents| {
-        var rest = contents;
-        while (std.mem.find(u8, rest, "@import(\"")) |start| {
-            const after = rest[start + "@import(\"".len ..];
-            const end = std.mem.findScalar(u8, after, '"') orelse break;
-            const target = after[0..end];
-            rest = after[end..];
-            if (!std.mem.endsWith(u8, target, "_test.zig")) continue;
-            var target_buf: [192]u8 = undefined;
-            const target_path = std.mem.print(&target_buf, "test/{s}", .{target}) catch {
-                try appendViolation(gpa, violations, "test/{s}: the target path overflows the wiring needle buffer; grow it", .{target});
-                continue;
-            };
-            root.access(io, target_path, .{}) catch |err| try appendViolation(
-                gpa,
-                violations,
-                "{s}: imports `{s}` but `{s}` is not accessible ({s})",
-                .{ path, target, target_path, @errorName(err) },
-            );
-        }
-    }
 }
 
 /// Every Rooms TypeScript test is either in the ordinary aggregate batches or
@@ -183,45 +94,6 @@ fn checkTypeScriptSuite(
             .{ suite.dir, entry.path },
         );
     }
-}
-
-fn separatelyRegistered(
-    io: std.Io,
-    gpa: std.mem.Allocator,
-    root: std.Io.Dir,
-    test_path: []const u8,
-    violations: *std.ArrayList([]const u8),
-) !bool {
-    for (separately_registered) |row| {
-        if (!std.mem.eql(u8, test_path, row.test_path)) continue;
-        const owner = root.readFileAlloc(io, row.owner_path, gpa, .limited(4 << 20)) catch |err| {
-            try appendViolation(gpa, violations, "{s}: failed to read separate test owner with {s}", .{ row.owner_path, @errorName(err) });
-            return false;
-        };
-        defer gpa.free(owner);
-        blankComments(owner);
-        var needle_buf: [224]u8 = undefined;
-        const needle = std.mem.print(&needle_buf, "\"test/{s}\"", .{test_path}) catch return false;
-        return std.mem.find(u8, owner, needle) != null;
-    }
-    return false;
-}
-
-/// Whether any comment-blanked root contains `needle`.
-fn importedByAny(roots: []const []u8, needle: []const u8) bool {
-    for (roots) |contents| if (std.mem.find(u8, contents, needle) != null) return true;
-    return false;
-}
-
-test "a commented-out suite import wires nothing" {
-    const needle = "@import(\"net/x_test.zig\")";
-    var commented = "test {\n    // _ = @import(\"net/x_test.zig\");\n}\n".*;
-    blankComments(&commented);
-    try std.testing.expect(!importedByAny(&.{&commented}, needle));
-
-    var live = "test {\n    _ = @import(\"net/x_test.zig\"); // runs\n}\n".*;
-    blankComments(&live);
-    try std.testing.expect(importedByAny(&.{&live}, needle));
 }
 
 const checker_root = entry_wiring.checker_root;
@@ -342,123 +214,4 @@ test "a module's tests run only when the root's test block imports the module" {
     try std.testing.expect(!declaresTest(&trailing));
     blankComments(&trailing);
     try std.testing.expect(declaresTest(&trailing));
-}
-
-const cli_dir = "cli";
-const cli_root = "cli/test_api.zig";
-
-/// Inline tests under `cli/` run only in a file the CLI test root's `comptime`
-/// block names, or one that file's own `test` or `comptime` block names. Any
-/// other file with tests passes by never running.
-fn checkCliTests(
-    io: std.Io,
-    gpa: std.mem.Allocator,
-    root: std.Io.Dir,
-    violations: *std.ArrayList([]const u8),
-) !void {
-    const root_source = root.readFileAlloc(io, cli_root, gpa, .limited(1 << 20)) catch |err| {
-        try appendViolation(gpa, violations, "{s}: failed to read for CLI test wiring with {s}", .{ cli_root, @errorName(err) });
-        return;
-    };
-    defer gpa.free(root_source);
-    blankComments(root_source);
-    const block = blockAfter(root_source, "\ncomptime {\n") orelse {
-        try appendViolation(gpa, violations, "{s}: has no `comptime {{` block naming the files whose tests run", .{cli_root});
-        return;
-    };
-
-    var dir = root.openDir(io, cli_dir, .{ .iterate = true }) catch |err| {
-        try appendViolation(gpa, violations, "{s}: failed to open for CLI test wiring with {s}", .{ cli_dir, @errorName(err) });
-        return;
-    };
-    defer dir.close(io);
-    var walker = try dir.walk(gpa);
-    defer walker.deinit();
-    while (try walker.next(io)) |entry| {
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
-        if (std.mem.eql(u8, entry.path, "test_api.zig")) continue;
-        const source = dir.readFileAlloc(io, entry.path, gpa, .limited(4 << 20)) catch |err| {
-            try appendViolation(gpa, violations, "{s}/{s}: failed to read for CLI test wiring with {s}", .{ cli_dir, entry.path, @errorName(err) });
-            continue;
-        };
-        defer gpa.free(source);
-        blankComments(source);
-        if (!declaresTest(source)) continue;
-        if (try reachedFrom(gpa, root_source, "", block, entry.path)) continue;
-        if (try reachedThroughNamedFile(io, gpa, dir, root_source, block, entry.path)) continue;
-        try appendViolation(
-            gpa,
-            violations,
-            "{s}/{s}: declares tests {s} does not name, so they never run; add `_ = name;` for it to the `comptime` block there",
-            .{ cli_dir, entry.path, cli_root },
-        );
-    }
-}
-
-/// True when a file the root's block names has a `test` or `comptime` block
-/// that names `target`. One level, which is how `repl/ecs/mod.zig` reaches
-/// `repl/ecs/intent.zig`.
-fn reachedThroughNamedFile(
-    io: std.Io,
-    gpa: std.mem.Allocator,
-    dir: std.Io.Dir,
-    root_source: []const u8,
-    block: []const u8,
-    target: []const u8,
-) !bool {
-    var walker = try dir.walk(gpa);
-    defer walker.deinit();
-    while (try walker.next(io)) |entry| {
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
-        if (!try reachedFrom(gpa, root_source, "", block, entry.path)) continue;
-        const named = try dir.readFileAlloc(io, entry.path, gpa, .limited(4 << 20));
-        defer gpa.free(named);
-        blankComments(named);
-        const base = std.Io.Dir.path.dirname(entry.path) orelse "";
-        for ([_][]const u8{ "\ntest {\n", "\ncomptime {\n" }) |open| {
-            const inner = blockAfter(named, open) orelse continue;
-            if (try reachedFrom(gpa, named, base, inner, target)) return true;
-        }
-    }
-    return false;
-}
-
-/// True when `source`, a file in `base` under `cli/`, declares `const name =
-/// @import("...")` for the file at `target` and `block` discards that name.
-fn reachedFrom(gpa: std.mem.Allocator, source: []const u8, base: []const u8, block: []const u8, target: []const u8) !bool {
-    var lines = std.mem.splitScalar(u8, source, '\n');
-    while (lines.next()) |line| {
-        var code = std.mem.trim(u8, line, " \t\r");
-        code = std.mem.trimStart(u8, code, "pub ");
-        if (!std.mem.startsWith(u8, code, "const ")) continue;
-        const equals = std.mem.find(u8, code, " = @import(\"") orelse continue;
-        const name = code["const ".len..equals];
-        const path_start = equals + " = @import(\"".len;
-        const path_len = std.mem.findScalar(u8, code[path_start..], '"') orelse continue;
-        const resolved = try std.Io.Dir.path.resolve(gpa, &.{ base, code[path_start..][0..path_len] });
-        defer gpa.free(resolved);
-        if (!std.mem.eql(u8, resolved, target)) continue;
-        const discard = try gpa.print("_ = {s};", .{name});
-        defer gpa.free(discard);
-        if (std.mem.find(u8, block, discard) != null) return true;
-    }
-    return false;
-}
-
-test "a CLI file with tests is reached only when a block discards its import" {
-    const gpa = std.testing.allocator;
-    const api = "const unnamed = @import(\"a.zig\");\npub const named = @import(\"b.zig\");\n" ++
-        "const off = @import(\"c.zig\");\nconst ecs = @import(\"ecs/mod.zig\");\n" ++
-        "comptime {\n    _ = named;\n    // _ = off;\n    _ = ecs;\n}\n";
-    var api_source = api.*;
-    blankComments(&api_source);
-    const block = blockAfter(&api_source, "\ncomptime {\n").?;
-    try std.testing.expect(!try reachedFrom(gpa, &api_source, "", block, "a.zig"));
-    try std.testing.expect(try reachedFrom(gpa, &api_source, "", block, "b.zig"));
-    try std.testing.expect(!try reachedFrom(gpa, &api_source, "", block, "c.zig"));
-
-    var mod = "pub const intent = @import(\"intent.zig\");\ntest {\n    _ = intent;\n}\n".*;
-    const inner = blockAfter(&mod, "\ntest {\n").?;
-    try std.testing.expect(try reachedFrom(gpa, &mod, "ecs", inner, "ecs/intent.zig"));
-    try std.testing.expect(!try reachedFrom(gpa, &mod, "ecs", inner, "intent.zig"));
 }

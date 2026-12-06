@@ -166,6 +166,7 @@ fn generateOutputs(a: std.mem.Allocator) !void {
 
 test {
     _ = description;
+    _ = @import("model.zig");
     _ = @import("literal.zig");
     _ = @import("compound_test.zig");
 }

@@ -152,6 +152,7 @@ zig build ocapnviz-dev          # Serve ocapnviz from Vite for development; open
 zig build gen-interface-fixtures       # Generate interface qualification projections from authored Syrup fixtures; part of gen
 zig build gen-interface-fixtures-check # Verify interface qualification projections match the authored Syrup fixtures; part of check
 zig build interface-test               # Test bounded interface descriptions and generation allocation failures; part of check
+zig build rooms-protocol-test          # Test the Rooms wire grammar generator's naming helpers and registration id form; part of check
 zig build interface-goblins-check      # Prove generated recipient handoff and plain Goblins calling the generated Tasks server boundary (needs cargo + racket + Goblins + deno); part of check-external
 zig build interface-conversation-check # Prove generated Tasks creation and Rust/TypeScript pending callback conversations (needs cargo + deno + python3); part of runtime-check
 zig build interface-authoring-check    # Compare authored descriptions and prove a generated Cap'n Proto frontend call (needs capnp + cargo + python3); part of runtime-check
