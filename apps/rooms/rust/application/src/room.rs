@@ -70,7 +70,7 @@ pub trait ArgumentView {
 	fn contains_capability(&self) -> bool;
 }
 
-/// Native command text is still text. Numeric-looking strings and Boolean
+/// Rust `String` command text is still text. Numeric-looking strings and Boolean
 /// words never acquire the semantics of another wire value.
 impl ArgumentView for alloc::string::String {
 	fn boolean(&self) -> Option<bool> {

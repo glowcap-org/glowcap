@@ -1,5 +1,5 @@
 //! Host-scoped direct inbox publication. Directory owners share a pure ledger.
-//! Native alias effects run outside delivering turns and expose actual failures.
+//! Host alias effects run outside delivering turns and expose actual failures.
 use crate::client::{Deadline, Error, directory::Directory};
 use glowcap::{Behavior, Host, Ref, Session};
 use rooms_application::failure::{Failure, FailureCode};

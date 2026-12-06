@@ -61,8 +61,9 @@ impl Record {
 	}
 
 	/// Settle what the mark rule held: the mark is a notice, anything else
-	/// was prose all along.
-	fn release_held(&mut self, at: u64) {
+	/// was prose all along. The next step that ends the prose releases it,
+	/// and so does the end of the stream.
+	pub fn release_held(&mut self, at: u64) {
 		let Some(held) = self.held.take() else { return };
 		if held.trim() == NO_REPLY {
 			self.declined(at);

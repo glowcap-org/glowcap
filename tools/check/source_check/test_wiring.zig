@@ -1,5 +1,6 @@
 //! Test compile-root wiring and separate build-family registration, for the
-//! suites under `test/` and for the checks' own unit tests.
+//! suites under `test/`, the checks' own unit tests, and the inline tests
+//! under `cli/`, which `cli/test_api.zig` must name.
 
 const std = @import("std");
 const appendViolation = @import("violation_log.zig").appendViolation;
@@ -42,6 +43,7 @@ pub fn check(
 ) !void {
     try checkTypeScript(io, gpa, root, violations);
     try checkCheckerTests(io, gpa, root, violations);
+    try checkCliTests(io, gpa, root, violations);
 
     var root_contents: [suite_roots.len][]u8 = undefined;
     var loaded: usize = 0;
@@ -282,7 +284,11 @@ fn checkCheckerTests(
 /// place, because a commented-out import runs nothing and wires nothing.
 fn testBlock(source: []u8) ?[]const u8 {
     blankComments(source);
-    const open = "\ntest {\n";
+    return blockAfter(source, "\ntest {\n");
+}
+
+/// The text between a block's `open` line and its closing brace at column zero.
+fn blockAfter(source: []const u8, open: []const u8) ?[]const u8 {
     const start = (std.mem.find(u8, source, open) orelse return null) + open.len;
     const len = std.mem.find(u8, source[start..], "\n}") orelse return null;
     return source[start..][0..len];
@@ -336,4 +342,123 @@ test "a module's tests run only when the root's test block imports the module" {
     try std.testing.expect(!declaresTest(&trailing));
     blankComments(&trailing);
     try std.testing.expect(declaresTest(&trailing));
+}
+
+const cli_dir = "cli";
+const cli_root = "cli/test_api.zig";
+
+/// Inline tests under `cli/` run only in a file the CLI test root's `comptime`
+/// block names, or one that file's own `test` or `comptime` block names. Any
+/// other file with tests passes by never running.
+fn checkCliTests(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    root: std.Io.Dir,
+    violations: *std.ArrayList([]const u8),
+) !void {
+    const root_source = root.readFileAlloc(io, cli_root, gpa, .limited(1 << 20)) catch |err| {
+        try appendViolation(gpa, violations, "{s}: failed to read for CLI test wiring with {s}", .{ cli_root, @errorName(err) });
+        return;
+    };
+    defer gpa.free(root_source);
+    blankComments(root_source);
+    const block = blockAfter(root_source, "\ncomptime {\n") orelse {
+        try appendViolation(gpa, violations, "{s}: has no `comptime {{` block naming the files whose tests run", .{cli_root});
+        return;
+    };
+
+    var dir = root.openDir(io, cli_dir, .{ .iterate = true }) catch |err| {
+        try appendViolation(gpa, violations, "{s}: failed to open for CLI test wiring with {s}", .{ cli_dir, @errorName(err) });
+        return;
+    };
+    defer dir.close(io);
+    var walker = try dir.walk(gpa);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
+        if (std.mem.eql(u8, entry.path, "test_api.zig")) continue;
+        const source = dir.readFileAlloc(io, entry.path, gpa, .limited(4 << 20)) catch |err| {
+            try appendViolation(gpa, violations, "{s}/{s}: failed to read for CLI test wiring with {s}", .{ cli_dir, entry.path, @errorName(err) });
+            continue;
+        };
+        defer gpa.free(source);
+        blankComments(source);
+        if (!declaresTest(source)) continue;
+        if (try reachedFrom(gpa, root_source, "", block, entry.path)) continue;
+        if (try reachedThroughNamedFile(io, gpa, dir, root_source, block, entry.path)) continue;
+        try appendViolation(
+            gpa,
+            violations,
+            "{s}/{s}: declares tests {s} does not name, so they never run; add `_ = name;` for it to the `comptime` block there",
+            .{ cli_dir, entry.path, cli_root },
+        );
+    }
+}
+
+/// True when a file the root's block names has a `test` or `comptime` block
+/// that names `target`. One level, which is how `repl/ecs/mod.zig` reaches
+/// `repl/ecs/intent.zig`.
+fn reachedThroughNamedFile(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    dir: std.Io.Dir,
+    root_source: []const u8,
+    block: []const u8,
+    target: []const u8,
+) !bool {
+    var walker = try dir.walk(gpa);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
+        if (!try reachedFrom(gpa, root_source, "", block, entry.path)) continue;
+        const named = try dir.readFileAlloc(io, entry.path, gpa, .limited(4 << 20));
+        defer gpa.free(named);
+        blankComments(named);
+        const base = std.Io.Dir.path.dirname(entry.path) orelse "";
+        for ([_][]const u8{ "\ntest {\n", "\ncomptime {\n" }) |open| {
+            const inner = blockAfter(named, open) orelse continue;
+            if (try reachedFrom(gpa, named, base, inner, target)) return true;
+        }
+    }
+    return false;
+}
+
+/// True when `source`, a file in `base` under `cli/`, declares `const name =
+/// @import("...")` for the file at `target` and `block` discards that name.
+fn reachedFrom(gpa: std.mem.Allocator, source: []const u8, base: []const u8, block: []const u8, target: []const u8) !bool {
+    var lines = std.mem.splitScalar(u8, source, '\n');
+    while (lines.next()) |line| {
+        var code = std.mem.trim(u8, line, " \t\r");
+        code = std.mem.trimStart(u8, code, "pub ");
+        if (!std.mem.startsWith(u8, code, "const ")) continue;
+        const equals = std.mem.find(u8, code, " = @import(\"") orelse continue;
+        const name = code["const ".len..equals];
+        const path_start = equals + " = @import(\"".len;
+        const path_len = std.mem.findScalar(u8, code[path_start..], '"') orelse continue;
+        const resolved = try std.Io.Dir.path.resolve(gpa, &.{ base, code[path_start..][0..path_len] });
+        defer gpa.free(resolved);
+        if (!std.mem.eql(u8, resolved, target)) continue;
+        const discard = try gpa.print("_ = {s};", .{name});
+        defer gpa.free(discard);
+        if (std.mem.find(u8, block, discard) != null) return true;
+    }
+    return false;
+}
+
+test "a CLI file with tests is reached only when a block discards its import" {
+    const gpa = std.testing.allocator;
+    const api = "const unnamed = @import(\"a.zig\");\npub const named = @import(\"b.zig\");\n" ++
+        "const off = @import(\"c.zig\");\nconst ecs = @import(\"ecs/mod.zig\");\n" ++
+        "comptime {\n    _ = named;\n    // _ = off;\n    _ = ecs;\n}\n";
+    var api_source = api.*;
+    blankComments(&api_source);
+    const block = blockAfter(&api_source, "\ncomptime {\n").?;
+    try std.testing.expect(!try reachedFrom(gpa, &api_source, "", block, "a.zig"));
+    try std.testing.expect(try reachedFrom(gpa, &api_source, "", block, "b.zig"));
+    try std.testing.expect(!try reachedFrom(gpa, &api_source, "", block, "c.zig"));
+
+    var mod = "pub const intent = @import(\"intent.zig\");\ntest {\n    _ = intent;\n}\n".*;
+    const inner = blockAfter(&mod, "\ntest {\n").?;
+    try std.testing.expect(try reachedFrom(gpa, &mod, "ecs", inner, "ecs/intent.zig"));
+    try std.testing.expect(!try reachedFrom(gpa, &mod, "ecs", inner, "intent.zig"));
 }

@@ -45,6 +45,12 @@
 	outline: var(--focus-ring);
 	outline-offset: var(--focus-gap);
 }
+/* A chip whose newest turn's copy stopped shows the last state known, dimmed
+   as that turn's card is, and its ring stands still (live.css). */
+.live-chip[data-dim] > :not(.clamp-chevron),
+.live-session-row[data-dim] {
+	opacity: 0.6;
+}
 .live-chip-mark {
 	display: inline-flex;
 	flex: none;
@@ -235,6 +241,8 @@
 }
 .live-setting {
 	all: unset;
+	/* Holds the margin that takes a press out to --hit (controls.css). */
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: var(--gap-line);
@@ -253,12 +261,12 @@
 	border-width: 1.5px;
 }
 @media (hover: hover) {
-	.live-setting:hover {
+	.live-setting:not([aria-disabled="true"]):hover {
 		border-color: var(--field-rule);
 		background: var(--hover);
 	}
 }
-.live-setting:active {
+.live-setting:not([aria-disabled="true"]):active {
 	border-color: var(--field-rule);
 	background: var(--hover);
 }
@@ -269,7 +277,7 @@
 .live-setting[aria-expanded="true"] {
 	border-color: var(--accent);
 }
-.live-setting:disabled {
+.live-setting[aria-disabled="true"] {
 	cursor: progress;
 	opacity: .6;
 }

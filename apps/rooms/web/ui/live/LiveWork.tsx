@@ -11,8 +11,10 @@
 //   clock to count from while the work runs.
 // - The unit stands where a view grows: at the foot of an opened view, and
 //   along a card's one line.
-// - The words are the one part a reader is told of as it changes. A card
-//   inside a line names them as what describes its opener (`CardWords`). A
+// - The words are the one part a reader is told of as it changes, told whole
+//   after the work's name, which takes no room on the page. A card inside a
+//   line names the words alone as what describes its opener (`CardWords`),
+//   since the opener's own name already says the work's. A
 //   unit that repeats what another unit on the screen already says, as a
 //   session's foot repeats its newest turn's card, keeps them quiet.
 import { createContext, type ReactNode, useContext } from "react";
@@ -53,7 +55,10 @@ export function LiveWork(
 				: <ProgressMark word={progress} stop={stop} title={title} />}
 			{children}
 			<span className="live-meta">
-				<span className="live-progress" id={id} ref={words} aria-live={spoken ? "polite" : "off"}>{said}</span>
+				<span className="live-progress" ref={words} aria-live={spoken ? "polite" : "off"} aria-atomic="true">
+					{spoken && <span className="unseen">{title}</span>}
+					<span id={id}>{said}</span>
+				</span>
 				{took != null && <span className="live-total">{took}</span>}
 				{context}
 			</span>

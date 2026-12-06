@@ -11,6 +11,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import {
+	liveBotStatusWords,
 	liveContextShort,
 	liveContextUsed,
 	liveProgressWords,
@@ -29,8 +30,9 @@ import { withoutPointerHover } from "../support/pointer_hover.ts";
 import { chipEntrances } from "../../web/ui/live/chip_entrance.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { FOLLOWED_SESSIONS, followedPosters, MoreSessions, SessionChipView, sessionRank } = await import(
-	"../../web/ui/live/SessionChips.tsx"
+const { FOLLOWED_SESSIONS, followedPosters } = await import("../../web/ui/live/SessionChips.tsx");
+const { LOST, MoreSessions, SessionChipView, sessionRank, SessionRowFace, sessionRowName } = await import(
+	"../../web/ui/live/SessionStanding.tsx"
 );
 const { namedSession, sessionWanted } = await import("../../web/ui/live/session_thread.ts");
 const { newestTurns } = await import("../../web/ui/live/ConversationSessions.tsx");
@@ -84,6 +86,20 @@ Deno.test("a working chip names the step at work, and a waiting one the request,
 	const unnamed = chip({ progress: "waiting", said: liveProgressWords.waiting, asks: false, context: null });
 	const once = liveSessionOpenName([liveSessionTitle("editor", "#general"), liveProgressWords.waiting]);
 	assert(unnamed.includes(`aria-label="${once}"`), "a wait with no named request says so once");
+});
+
+Deno.test("a chip whose newest turn's copy stopped where it may be out of date draws its last state dimmed", async () => {
+	const { staleStop } = await import("../../web/ui/live/frame.ts");
+	const copy = { revision: "1", state: "{}" };
+	assert(staleStop({ phase: "stopped", stopped: "unreachable", copy }), "an unanswered host leaves the copy stale");
+	assert(!staleStop({ phase: "stopped", stopped: "closed", copy }), "an ended turn reads as it ended");
+	assert(!staleStop({ phase: "following", copy, calls: false }), "a followed copy is current");
+	const dim = chip({ progress: "working", stale: true, said: "cargo test", asks: false, context });
+	assert(dim.includes('class="live-chip" data-progress="working" data-dim=""'), dim);
+	assert(
+		!chip({ progress: "working", said: "cargo test", asks: false, context }).includes("data-dim"),
+		"a current chip",
+	);
 });
 
 Deno.test("a chip whose turn waits on the reader says so and opens that turn's record, and others read whom it waits for", () => {
@@ -171,6 +187,18 @@ Deno.test("the count says more beside chips, and counts every session when it st
 		"and wears the session's mark",
 	);
 	assert(alone.includes('aria-haspopup="menu"') && alone.includes('aria-expanded="false"'), alone);
+});
+
+Deno.test("the menu lists a session that lost contact as lost, apart from one the page never followed", () => {
+	const row = (standing: Standing | null) =>
+		renderToStaticMarkup(createElement(SessionRowFace, { poster: "editor", standing, mobile: false }));
+	const lost = row(LOST);
+	assert(lost.includes(`<span class="live-chip-said">${liveBotStatusWords.lost}</span>`), lost);
+	assert(!lost.includes("data-unknown"), lost);
+	assert(sessionRowName("editor", "#general", LOST).includes(liveBotStatusWords.lost), "its name says so too");
+	const unknown = row(null);
+	assert(unknown.includes("data-unknown") && !unknown.includes(liveBotStatusWords.lost), unknown);
+	assert(!sessionRowName("editor", "#general", null).includes(liveBotStatusWords.lost), "a session never followed");
 });
 
 Deno.test("a card that leaves while open hands its opener to the card drawn in its place, and only that commit's", async () => {
@@ -405,7 +433,7 @@ Deno.test("a session's view is the conversation pane in a dialog: its ground, gu
 		),
 		"a phone shows the context's figure alone and leaves what it measures to a screen reader",
 	);
-	const asked = rule(opened, '.live-entry[data-form="asked"] > .row');
+	const asked = rule(source("live-steps.css"), '.live-entry[data-form="asked"] > .row');
 	assert(asked.includes("padding-inline: 0"), "a record's ask takes the record's edge, as a session's does");
 });
 
@@ -473,10 +501,12 @@ Deno.test("a chip the row reaches is filled in, and a bot's first chip while the
 Deno.test("a chip and a setting wash under a pointer only, and answer a press", () => {
 	const thread = source("live-thread.css");
 	const touch = withoutPointerHover(thread);
-	for (const control of [".live-chip", ".live-setting"]) {
+	// A pending setting answers neither the pointer nor a press.
+	for (const control of [".live-chip", '.live-setting:not([aria-disabled="true"])']) {
 		assert(thread.includes(`${control}:hover {`), `${control} washes under a pointer`);
 		assert(!touch.includes(`${control}:hover`), `${control} keeps no wash after a tap`);
 		assert(touch.includes(`${control}:active {`), `${control} answers a press`);
 	}
+	assert(!/\.live-setting:(hover|active)/.test(thread), "a pending setting is not washed");
 	assert(!thread.includes(".15s"), "and changes at the page's pace");
 });
