@@ -39,22 +39,6 @@ fn listedCount(list: *const HeldWires) usize {
     return count;
 }
 
-fn rigWire(rig: *Rig) *Wire {
-    return rig.runtime.wires.get(rig.session.peer_handle).?;
-}
-
-/// Fill the rig's waterline behind a closed window and offer one more fetch,
-/// which the read holds while the refused write's event is owed.
-fn holdBehindRefusedWrite(rig: *Rig) !*Wire {
-    _ = try rig.fillToWaterline();
-    rig.offerNext();
-    _ = try rig.step();
-    const wire = rigWire(rig);
-    try std.testing.expect(wire.link.read_deferred and wire.link.pending != null);
-    try std.testing.expect(rig.session.outboundPressured());
-    return wire;
-}
-
 test "a read held behind a refused write stays off the list, and so does an idle sibling" {
     const rig = try Rig.create(std.testing.allocator, 60);
     const sibling = try Sibling.attach(rig, true);
@@ -71,7 +55,7 @@ test "a read held behind a refused write stays off the list, and so does an idle
         _ = try sibling.step();
     } else return error.NeverSettled;
 
-    const busy = try holdBehindRefusedWrite(rig);
+    const busy = try rig.holdBehindRefusedWrite();
     for (0..5) |_| {
         _ = try rig.stepQuiet();
         _ = try sibling.step();
@@ -88,7 +72,7 @@ test "the write that drains the waterline lists the held read, and the next step
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
     const held = &rig.runtime.held_wires;
-    const wire = try holdBehindRefusedWrite(rig);
+    const wire = try rig.holdBehindRefusedWrite();
     _ = try rig.stepQuiet();
     try std.testing.expect(!held.contains(wire));
 
@@ -198,7 +182,7 @@ test "parked input stays off the list until the attend, and the next step moves 
     defer rig.destroy();
     const held = &rig.runtime.held_wires;
     try rig.park(fetches);
-    const wire = rigWire(rig);
+    const wire = rig.wire();
     _ = try rig.stepQuiet();
     try std.testing.expect(wire.link.parked.items.len != 0);
     try std.testing.expect(!held.contains(wire));
@@ -221,29 +205,10 @@ test "parked input stays off the list until the attend, and the next step moves 
     try rig.expectAnswersInOrder();
 }
 
-/// Take the rig's session to its waterline with a reservation that queues
-/// nothing, behind one reply its closed window refused, and hold the next
-/// read for the pressure.
-fn holdBehindReservation(rig: *Rig) !struct { wire: *Wire, reservation: PendingReservation } {
-    const wire = rigWire(rig);
-    const peer = rig.session.served.port.peer;
-    rig.resident.write_open = false;
-    rig.offerNext();
-    _ = try rig.step();
-    try std.testing.expect(wire.link.pending != null);
-    const reservation = try peer.reservePendingCharged(pressure_rig.waterline - rig.queued(), false);
-    try std.testing.expect(rig.session.outboundPressured());
-    rig.offerNext();
-    _ = try rig.step();
-    try std.testing.expect(wire.link.read_deferred and peer.relief_latched);
-    try std.testing.expect(!rig.runtime.held_wires.contains(wire));
-    return .{ .wire = wire, .reservation = reservation };
-}
-
 test "a charge released without a write lists the held read, and the next step reads it with the window still shut" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
-    const held = try holdBehindReservation(rig);
+    const held = try rig.holdBehindReservation();
     const peer = rig.session.served.port.peer;
     try std.testing.expectEqual(park_ms, testing_hooks.parkBoundMs(&rig.runtime, park_ms, null));
 
@@ -268,7 +233,7 @@ test "a charge released without a write lists the held read, and the next step r
 test "a session pressured again before its relief's flush runs latches again, and the next relief moves the read" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
-    const held = try holdBehindReservation(rig);
+    const held = try rig.holdBehindReservation();
     const peer = rig.session.served.port.peer;
     peer.cancelPendingReservation(held.reservation);
     try std.testing.expect(!peer.relief_latched);
@@ -296,7 +261,7 @@ test "a session pressured again before its relief's flush runs latches again, an
 test "a read held behind a staging carrier parks until the transfer releases its charge" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
-    const wire = rigWire(rig);
+    const wire = rig.wire();
     const peer = rig.session.served.port.peer;
     rig.resident.write_open = false;
     rig.offerNext();
@@ -409,7 +374,7 @@ test "a listener's arrival whose opening read left a fetch in the tail is listed
 test "a wire its own visit closes leaves the list" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
-    const wire = try holdBehindRefusedWrite(rig);
+    const wire = try rig.holdBehindRefusedWrite();
     // The writable event sends the refused write and leaves the deferred
     // read, so the sweep visits the wire and offers its queue to a window
     // that fails.

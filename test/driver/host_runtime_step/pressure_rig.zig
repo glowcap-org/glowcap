@@ -337,6 +337,47 @@ pub const Rig = struct {
         return error.NeverPressured;
     }
 
+    /// The rig session's wire.
+    pub fn wire(self: *Rig) *driver.HostRuntime.Wire {
+        return self.runtime.wires.get(self.session.peer_handle).?;
+    }
+
+    /// Fill the waterline behind a closed window and offer one more fetch,
+    /// which the read holds while the refused write's event is owed.
+    pub fn holdBehindRefusedWrite(self: *Rig) !*driver.HostRuntime.Wire {
+        _ = try self.fillToWaterline();
+        self.offerNext();
+        _ = try self.step();
+        const held = self.wire();
+        try std.testing.expect(held.link.read_deferred and held.link.pending != null);
+        try std.testing.expect(self.session.outboundPressured());
+        return held;
+    }
+
+    /// Take the session to its waterline with a reservation that queues
+    /// nothing, behind one reply its closed window refused, and hold the next
+    /// read for the pressure, which latches the session's relief.
+    pub fn holdBehindReservation(self: *Rig) !HeldBehindReservation {
+        const held = self.wire();
+        const peer = self.session.served.port.peer;
+        self.resident.write_open = false;
+        self.offerNext();
+        _ = try self.step();
+        try std.testing.expect(held.link.pending != null);
+        const reservation = try peer.reservePendingCharged(waterline - self.queued(), false);
+        try std.testing.expect(self.session.outboundPressured());
+        self.offerNext();
+        _ = try self.step();
+        try std.testing.expect(held.link.read_deferred and peer.relief_latched);
+        try std.testing.expect(!self.runtime.held_wires.contains(held));
+        return .{ .wire = held, .reservation = reservation };
+    }
+
+    pub const HeldBehindReservation = struct {
+        wire: *driver.HostRuntime.Wire,
+        reservation: glowcap.ocapn.engine.Peer.PendingReservation,
+    };
+
     /// Feed what the resident wrote to the partner's session and expect every
     /// fetch's answer, once and in order.
     pub fn expectAnswersInOrder(self: *Rig) !void {

@@ -228,6 +228,7 @@ comptime {
         _ = @import("engine/node/relay_failure_test.zig");
         _ = @import("engine/node/staged_local_promise_test.zig");
         _ = @import("engine/node/dial_test.zig");
+        _ = @import("engine/node/relief_latch_test.zig");
         _ = @import("engine/node/dial/allocation_test.zig");
         _ = @import("engine/node/dial/id_route_test.zig");
         _ = @import("engine/node/dial/exporter_cache_test.zig");
@@ -300,6 +301,7 @@ comptime {
         _ = @import("driver/host_runtime_step/unattended_close_test.zig");
         _ = @import("driver/host_runtime_step/sweep_edges_test.zig");
         _ = @import("driver/host_runtime_step/held_list_test.zig");
+        _ = @import("driver/host_runtime_step/relief_seat_test.zig");
         _ = @import("driver/host_runtime_multiplexed/external_resident_test.zig");
         _ = @import("driver/host_runtime_multiplexed/external_close_failure_test.zig");
         _ = @import("driver/host_runtime_multiplexed/detached_abort_test.zig");
