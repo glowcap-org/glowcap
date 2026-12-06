@@ -116,8 +116,7 @@ impl From<&crate::session::attached::Error> for Failure {
 			CannotOpenFiles => ("refused", Retry::Never),
 			Exists(_) => ("exists", Retry::AfterRequestChange),
 			Io(_) => ("io", Retry::AfterStateChange),
-			// The caller's own stop: nothing failed, and asking again fetches
-			// the file.
+			// The caller's own stop: asking again fetches the file.
 			Cancelled => ("cancelled", Retry::AfterStateChange),
 		};
 		Self::new(class, retry, error)

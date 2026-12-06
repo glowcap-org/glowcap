@@ -165,6 +165,11 @@ fn files_move_both_ways_by_exact_bytes_and_fetch_never_overwrites() {
 			Err(Error::Exists(_))
 		));
 		assert_eq!(std::fs::read(&existing).unwrap(), std::fs::read(&small).unwrap());
+		// A stop that came first ends the fetch at its wait on the session.
+		let stopped = two
+			.fetch(first, &received.join("stopped"), std::future::ready(()))
+			.await;
+		assert!(matches!(stopped, Err(Error::Cancelled)), "{stopped:?}");
 		assert_eq!(
 			std::fs::read_dir(&received).unwrap().count(),
 			2,

@@ -3,7 +3,7 @@
 use super::{Ask, Attached, map};
 use crate::bot::rooms::{Attachment, FETCH_DEADLINE, RoomsError, RoomsErrorKind};
 use rooms_services::session::attached;
-use std::{cell::Cell, path::Path};
+use std::{cell::Cell, path::Path, pin::pin};
 use tokio::time::sleep;
 
 impl Attached {
@@ -14,29 +14,66 @@ impl Attached {
 		destination: &Path,
 		stop: impl Future<Output = ()>,
 	) -> Result<u64, RoomsError> {
-		let mut stop = std::pin::pin!(stop);
+		let mut stop = pin!(stop);
 		let live = tokio::select! {
 			biased;
-			() = &mut stop => return Err(map::failure(attached::Error::Cancelled, Ask::Read)),
+			() = &mut stop => return Err(told(attached::Error::Cancelled, false)),
 			live = self.live() => live?,
 		};
 		// The file's own time limit ends the fetch the way the caller's stop
 		// does, at its next read, and is told as the limit it is.
 		let late = Cell::new(false);
-		let ended = async {
+		let mut ended = pin!(async {
 			tokio::select! {
 				biased;
 				() = stop => {}
 				() = sleep(FETCH_DEADLINE) => late.set(true),
 			}
+		});
+		let cause = match live.view.fetch(attachment, destination, ended.as_mut()).await {
+			Ok(saved) => return Ok(saved),
+			Err(cause) => cause,
 		};
-		match live.view.fetch(attachment, destination, ended).await {
-			Ok(saved) => Ok(saved),
-			Err(attached::Error::Cancelled) if late.get() => Err(RoomsError::new(
-				RoomsErrorKind::Unreachable,
-				format!("the file did not arrive within {} seconds", FETCH_DEADLINE.as_secs()),
-			)),
-			Err(cause) => Err(self.failed(&live, cause, Ask::Read).await),
+		// Any other cause means the fetch never saw its end, which can still
+		// come. Closing a lost connection has no bound of its own, so the end
+		// cuts that wait too: the connection has already left `self` at the
+		// close's first step, and a cut close is the Host's to finish.
+		if !matches!(cause, attached::Error::Cancelled) {
+			tokio::select! {
+				biased;
+				() = self.lost(&live, &cause) => {}
+				() = ended => {}
+			}
 		}
+		Err(told(cause, late.get()))
+	}
+}
+
+/// What the person is told of a fetch that failed for `cause`, `late` when
+/// the file's own time limit ended it.
+fn told(cause: attached::Error, late: bool) -> RoomsError {
+	match cause {
+		attached::Error::Cancelled if late => RoomsError::new(
+			RoomsErrorKind::Unreachable,
+			format!("the file did not arrive within {} seconds", FETCH_DEADLINE.as_secs()),
+		),
+		cause => map::failure(cause, Ask::Read),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// The caller's stop, which also carries the time the turn gives its
+	/// files, is told as a stop; the file's own limit as that limit.
+	#[test]
+	fn a_stop_and_the_files_own_limit_are_told_apart() {
+		let stopped = told(attached::Error::Cancelled, false);
+		assert_eq!(stopped.kind, RoomsErrorKind::Unreachable);
+		assert!(stopped.to_string().contains("the fetch was stopped"), "{stopped}");
+		let late = told(attached::Error::Cancelled, true);
+		assert_eq!(late.kind, RoomsErrorKind::Unreachable);
+		assert!(late.to_string().contains("did not arrive within 120 seconds"), "{late}");
 	}
 }
