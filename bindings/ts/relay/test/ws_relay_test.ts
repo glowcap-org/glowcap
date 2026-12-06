@@ -6,15 +6,9 @@ import {
 	webSocketRelay,
 } from "../ws_relay.ts";
 import { Rendezvous } from "../rendezvous.ts";
-import { relayBytes } from "../relay.ts";
+import { relayBytes, type RelayChannel, type RelayConfig } from "../relay.ts";
 import { isKeyDesignator, secondaryFailures } from "@glowcap/runtime";
-import { assertEquals } from "../../test/assert.ts";
-
-function assertIncludes(actual: string, expected: string): void {
-	if (!actual.includes(expected)) {
-		throw new Error(`expected "${actual}" to include "${expected}"`);
-	}
-}
+import { assertEquals, assertIncludes } from "../../test/assert.ts";
 
 class FakeWebSocket {
 	binaryType: BinaryType = "blob";
@@ -470,4 +464,91 @@ Deno.test("relayFailureLogger widens a continuing outage and keeps unexpected fa
 	assertEquals(lines.length, 4);
 	log(dial);
 	assertEquals(lines.length, 5);
+});
+
+Deno.test("webSocketRelay closes the socket with 1011 and never dials on a refused config", async () => {
+	const ws = new FakeWebSocket();
+	let dialed = false;
+	const rejection = await webSocketRelay(
+		ws as unknown as WebSocket,
+		() => (dialed = true, Promise.reject(new Error("must not dial"))),
+		"dial failed",
+		{ idleTimeoutMs: -1, maxBytesPerSession: 0 },
+	).catch((error) => error);
+	if (!(rejection instanceof RangeError)) throw new Error(`refusal rejected as ${String(rejection)}`);
+	assertEquals(dialed, false);
+	assertEquals(ws.closeCode, 1011);
+	assertIncludes(ws.closeReason ?? "", "misconfigured");
+});
+
+Deno.test("webSocketRelay closes the socket with 1011 and never dials on a refused option", async () => {
+	const ws = new FakeWebSocket();
+	let dialed = false;
+	const rejection = await webSocketRelay(
+		ws as unknown as WebSocket,
+		() => (dialed = true, Promise.reject(new Error("must not dial"))),
+		"dial failed",
+		{ idleTimeoutMs: 0, maxBytesPerSession: 0 },
+		{ inboundHighWaterBytes: 0 },
+	).catch((error) => error);
+	if (!(rejection instanceof RangeError)) throw new Error(`refusal rejected as ${String(rejection)}`);
+	assertEquals(dialed, false);
+	assertEquals(ws.closeCode, 1011);
+	assertIncludes(ws.closeReason ?? "", "misconfigured");
+});
+
+Deno.test("webSocketChannel throws on a refused option and leaves the socket untouched", () => {
+	const ws = new FakeWebSocket();
+	let thrown: unknown = null;
+	try {
+		webSocketChannel(ws as unknown as WebSocket, { inboundHighWaterBytes: 0 });
+	} catch (error) {
+		thrown = error;
+	}
+	if (!(thrown instanceof RangeError)) throw new Error(`refusal threw ${String(thrown)}`);
+	assertEquals(ws.onmessage, null);
+	assertEquals(ws.onclose, null);
+	assertEquals(ws.onerror, null);
+	assertEquals(ws.closeCode, undefined);
+});
+
+Deno.test("webSocketRelay runs the session on the limits it checked before the dial", async () => {
+	const ws = new FakeWebSocket();
+	const config: RelayConfig = { idleTimeoutMs: 0, maxBytesPerSession: 0 };
+	let finishDial!: (channel: RelayChannel) => void;
+	let farClosed = 0;
+	const relayed = webSocketRelay(
+		ws as unknown as WebSocket,
+		() => new Promise<RelayChannel>((resolve) => finishDial = resolve),
+		"dial failed",
+		config,
+	);
+	config.idleTimeoutMs = -1;
+	finishDial({
+		read: () => Promise.resolve(null),
+		write: () => Promise.resolve(),
+		close: () => (farClosed++, Promise.resolve()),
+	});
+	await relayed;
+	assertEquals(farClosed, 1);
+});
+
+Deno.test("webSocketRelay keeps a failed close behind the option refusal", async () => {
+	const closeFailure = new Error("socket close refused");
+	class RefusingClose extends FakeWebSocket {
+		override close(): void {
+			throw closeFailure;
+		}
+	}
+	let dialed = false;
+	const rejection = await webSocketRelay(
+		new RefusingClose() as unknown as WebSocket,
+		() => (dialed = true, Promise.reject(new Error("never dialed"))),
+		"dial failed",
+		{ idleTimeoutMs: 0, maxBytesPerSession: 0 },
+		{ inboundHighWaterBytes: 0 },
+	).catch((error) => error);
+	if (!(rejection instanceof RangeError)) throw new Error(`refusal rejected as ${String(rejection)}`);
+	assertEquals(secondaryFailures(rejection)[0], closeFailure);
+	assertEquals(dialed, false);
 });

@@ -8,7 +8,14 @@
 // `RelayChannel`, so a held registered socket (the cold-dial rendezvous,
 // ADR-0034) can be the far side of another socket's relay.
 
-import { type ByteSink, type ByteSource, relayBytes, type RelayChannel, type RelayConfig } from "./relay.ts";
+import {
+	type ByteSink,
+	type ByteSource,
+	checkRelayConfig,
+	relayBytes,
+	type RelayChannel,
+	type RelayConfig,
+} from "./relay.ts";
 import type { Timer } from "@glowcap/runtime/transport";
 import {
 	type WebSocketByteChannel,
@@ -106,6 +113,9 @@ export interface WebSocketRelayOptions extends WebSocketChannelOptions {
  * those frames. A smaller queue limit may be selected per connection. */
 export const MAX_RELAY_WEBSOCKET_MESSAGE_BYTES = BINDING_WEBSOCKET_MESSAGE_CAP_BYTES;
 
+// The close reason when a refused config or option stops a relay before it starts.
+const RELAY_MISCONFIGURED = "relay misconfigured";
+
 // The shared byte adaptation for one upgraded WebSocket: an inbound stream that
 // buffers from the instant the socket opens (a peer sends its first handshake
 // bytes immediately, so a handler attached later would drop them), a sink that
@@ -153,8 +163,10 @@ function wsByteIo(socket: WebSocket, options?: WebSocketRelayOptions): WsByteIo 
  * a handler attached after the dial resolved would drop them. The inbound
  * stream buffers those chunks until the channel is ready. On a dial failure the
  * socket closes with 1011 so the browser learns the relay leg failed, not the
- * session. Capacity admission and the far-side allow-list are the caller's job;
- * this is the pump alone.
+ * session. A config `checkRelayConfig` refuses, or an option the adapter
+ * refuses, closes the socket with 1011 the same way, never dials, and rejects
+ * with that refusal. Capacity admission
+ * and the far-side allow-list are the caller's job; this is the pump alone.
  */
 export async function webSocketRelay(
 	socket: WebSocket,
@@ -163,7 +175,22 @@ export async function webSocketRelay(
 	config: RelayConfig,
 	options?: WebSocketRelayOptions,
 ): Promise<void> {
-	const { source, sink, close, cancel } = wsByteIo(socket, options);
+	let io: WsByteIo;
+	try {
+		io = wsByteIo(socket, options);
+	} catch (refusal) {
+		// Nothing is attached to the socket yet, so closing it is the whole release.
+		await retainCleanupFailures(refusal, [() => socket.close(1011, RELAY_MISCONFIGURED)]);
+		throw refusal;
+	}
+	const { source, sink, close, cancel } = io;
+	let limits: Readonly<RelayConfig>;
+	try {
+		limits = checkRelayConfig(config);
+	} catch (refusal) {
+		await retainCleanupFailures(refusal, [cancel, () => close(1011, RELAY_MISCONFIGURED)]);
+		throw refusal;
+	}
 	const stop = () => void close(1001, "relay stopped");
 	if (options?.signal?.aborted) stop();
 	else options?.signal?.addEventListener("abort", stop, { once: true });
@@ -176,7 +203,7 @@ export async function webSocketRelay(
 			await retainCleanupFailures(err, [cancel, () => close(1011, dialFailReason)]);
 			throw new RelayDialFailed(dialFailReason, err);
 		}
-		await relayBytes(source, sink, channel, config, () => close());
+		await relayBytes(source, sink, channel, limits, () => close());
 	} finally {
 		options?.signal?.removeEventListener("abort", stop);
 	}
@@ -188,7 +215,8 @@ export async function webSocketRelay(
  * far leg (ADR-0034): a browser that cannot be dialed holds an inbound socket
  * at the relay, and a dialer naming its identity is relayed onto this channel.
  * Byte-transparent like every relay leg: the keyed session runs end to end
- * between the two sockets and the relay parses nothing.
+ * between the two sockets and the relay parses nothing. A refused option
+ * throws before the channel takes the socket, so the caller still holds it.
  */
 export function webSocketChannel(
 	socket: WebSocket,

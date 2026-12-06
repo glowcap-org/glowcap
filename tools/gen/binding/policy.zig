@@ -19,6 +19,8 @@ pub const secondary_failure_cap: Policy = .{ .value = 64, .doc = "Exact cleanup 
 
 pub const relay_idle_timeout_ms: Policy = .{ .value = 60 * 1000, .doc = "Reference relay idle timeout in milliseconds. Tests override it through GLOWCAP_RELAY_IDLE_MS." };
 
+pub const relay_idle_timeout_max_ms: Policy = .{ .value = 2147483647, .doc = "Longest reference relay idle timeout in milliseconds, the widest delay a JavaScript timer takes, held by all four relays so they accept the same values." };
+
 pub const relay_max_bytes_per_session: Policy = .{ .value = 1024 * 1024 * 1024, .doc = "Bytes relayed over one reference-relay session before the runaway backstop fires." };
 
 pub const relay_read_chunk_bytes: Policy = .{ .value = stream_read_chunk_bytes.value, .doc = "Bytes one reference-relay target-channel read asks its runtime for." };
@@ -32,6 +34,9 @@ pub const websocket_message_cap_bytes: Policy = .{ .value = 1024 * 1024, .doc = 
 pub const websocket_send_high_water_bytes: Policy = .{ .value = 1024 * 1024, .doc = "WebSocket send buffer waterline before the shared adapter parks another write." };
 
 comptime {
+    if (relay_idle_timeout_ms.value > relay_idle_timeout_max_ms.value) {
+        @compileError("the default relay idle timeout is longer than a relay timer takes");
+    }
     // An adapter sends a write in pieces of the send waterline, and each piece
     // is one message its peer must admit.
     if (websocket_send_high_water_bytes.value > websocket_message_cap_bytes.value) {

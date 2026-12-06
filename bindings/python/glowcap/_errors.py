@@ -9,6 +9,7 @@ every wrapper routes a return code through. Re-exported from the
 from __future__ import annotations
 
 import ctypes
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -162,6 +163,23 @@ def _retain_cleanup_failure(primary: BaseException, cleanup: BaseException) -> B
         except BaseException:
             pass  # attachment cannot replace the authoritative primary
     return primary
+
+
+def _run_every_step(steps: Iterable[Callable[[], object]]) -> None:
+    """Run each step in order whatever an earlier one raised, then raise the
+    first failure with each later one retained on it. The first failure is
+    primary, an interrupt included."""
+    first: BaseException | None = None
+    for step in steps:
+        try:
+            step()
+        except BaseException as error:
+            if first is None:
+                first = error
+            elif error is not first:
+                _retain_cleanup_failure(first, error)
+    if first is not None:
+        raise first
 
 
 def _retain_terminal_failure(retained: list[BaseException], total: int, error: BaseException) -> int:

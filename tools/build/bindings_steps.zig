@@ -463,6 +463,7 @@ pub fn registerChecks(
         "runtime/test/rendezvous_test.ts",
         "runtime/test/websocket_test.ts",
         "relay/test/relay_test.ts",
+        "relay/test/relay_config_test.ts",
         "relay/test/ws_relay_test.ts",
         "relay/test/deno_channels_test.ts",
         "relay/test/transport_test.ts",

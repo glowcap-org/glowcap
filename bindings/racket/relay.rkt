@@ -34,7 +34,7 @@
          "private/byte-channel.rkt"
          "private/constants-gen.rkt")
 
-(provide relay-pump (struct-out exn:fail:relay))
+(provide relay-pump idle-timeout-ms-from-env (struct-out exn:fail:relay))
 
 (struct exn:fail:relay exn:fail (primary secondary) #:transparent)
 
@@ -46,10 +46,19 @@
 
 ;; The bounded resource defaults come from generated binding policy. The
 ;; conformance idle-timeout proof sets GLOWCAP_RELAY_IDLE_MS low; a production run
-;; leaves it unset.
-(define IDLE-TIMEOUT-MS
-  (let ([v (getenv "GLOWCAP_RELAY_IDLE_MS")])
-    (or (and v (string->number v)) BINDING-RELAY-IDLE-TIMEOUT-MS)))
+;; leaves it unset. A value that is not a whole number of milliseconds in range
+;; raises where the main module reads it, before the relay listens.
+(define (idle-timeout-ms-from-env)
+  (define v (getenv "GLOWCAP_RELAY_IDLE_MS"))
+  (cond
+    [(or (not v) (string=? v "")) BINDING-RELAY-IDLE-TIMEOUT-MS]
+    [else
+     (define ms (and (regexp-match? #px"^[0-9]+$" v) (string->number v)))
+     (unless (and ms (<= 1 ms BINDING-RELAY-IDLE-TIMEOUT-MAX-MS))
+       (error 'relay
+              "GLOWCAP_RELAY_IDLE_MS=\"~a\" is not accepted: use a whole number of milliseconds from 1 through ~a"
+              v BINDING-RELAY-IDLE-TIMEOUT-MAX-MS))
+     ms]))
 (define MAX-BYTES-PER-SESSION BINDING-RELAY-MAX-BYTES-PER-SESSION)
 (define READ-CHUNK BINDING-RELAY-READ-CHUNK-BYTES)
 (define CLOSE-TIMEOUT-MS BINDING-WEBSOCKET-CLOSE-TIMEOUT-MS)
@@ -106,6 +115,7 @@
 ;; Relay one accepted WebSocket to the channel its query names, both directions,
 ;; until either leg ends. Teardown is pair-atomic.
 (define (relay-pump conn ch
+                    #:idle-timeout-ms [idle-timeout-ms BINDING-RELAY-IDLE-TIMEOUT-MS]
                     #:ws-recv [recv ws-recv]
                     #:ws-send [send ws-send!]
                     #:ws-close [close-websocket ws-close!])
@@ -175,7 +185,7 @@
                      (loop)))])))))))
 
   ;; Reclaim a stalled pair: post `done` once neither leg has moved a chunk for
-  ;; IDLE-TIMEOUT-MS. A `touch!` mid-sleep only shortens the next check, so the
+  ;; idle-timeout-ms. A `touch!` mid-sleep only shortens the next check, so the
   ;; timeout fires at worst one sleep-cycle late.
   (define watchdog
     (thread
@@ -183,8 +193,8 @@
        (let loop ()
          (define idle (- (current-inexact-monotonic-milliseconds) last-activity))
          (cond
-           [(>= idle IDLE-TIMEOUT-MS) (semaphore-post done)]
-           [else (sleep (/ (- IDLE-TIMEOUT-MS idle) 1000.0)) (loop)])))))
+           [(>= idle idle-timeout-ms) (semaphore-post done)]
+           [else (sleep (/ (- idle-timeout-ms idle) 1000.0)) (loop)])))))
 
   (semaphore-wait done)
   ;; Closing the physical pair is the operation's barrier. Start both closes
@@ -241,7 +251,7 @@
 ;; One accepted WebSocket: dial the channel its query names, then pump. A missing
 ;; or malformed target is a 1008 policy close; a dial that cannot land is a 1011
 ;; that tells the browser the relay leg failed, not the session.
-(define (handle conn . _)
+(define (handle idle-timeout-ms conn . _)
   (define path (ws-conn-path conn))
   (define to (query-value path 'to))
   (define locator (query-value path 'locator))
@@ -256,9 +266,14 @@
                           (ws-close! conn #:status 1011 #:reason "relay dial failed")
                           #f)])
          (open-channel to locator)))
-     (when ch (relay-pump conn ch))]))
+     (when ch (relay-pump conn ch #:idle-timeout-ms idle-timeout-ms))]))
 
 (module+ main
+  (define idle-timeout-ms
+    (with-handlers ([exn:fail? (lambda (e)
+                                 (eprintf "~a\n" (exn-message e))
+                                 (exit 1))])
+      (idle-timeout-ms-from-env)))
   (define listen-port
     (let ([args (current-command-line-arguments)])
       (if (positive? (vector-length args)) (or (string->number (vector-ref args 0)) 0) 0)))
@@ -270,7 +285,7 @@
   (define conf (make-async-channel))
   ;; `serve` returns a shutdown thunk. The relay runs until killed, so it is dropped.
   (void
-   (serve #:dispatch (make-general-websockets-dispatcher handle)
+   (serve #:dispatch (make-general-websockets-dispatcher (lambda (conn . rest) (apply handle idle-timeout-ms conn rest)))
           #:port listen-port
           #:listen-ip "127.0.0.1"
           #:confirmation-channel conf))

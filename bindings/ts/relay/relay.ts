@@ -13,8 +13,9 @@
 // kernel write. A sink that cannot block (a fire-and-forget send) has no
 // backpressure and must be bounded some other way.
 
-import { retainSecondaryFailure } from "@glowcap/runtime/transport";
+import { FirstFailure } from "@glowcap/runtime/cleanup";
 import type { Timer } from "@glowcap/runtime/transport";
+import { BINDING_RELAY_IDLE_TIMEOUT_MAX_MS } from "@glowcap/abi";
 
 /** A byte source: yields chunks to relay. `read` resolves null on EOF. */
 export interface ByteSource {
@@ -35,14 +36,45 @@ export interface RelayChannel {
 	close(): Promise<void>;
 }
 
-/** Per-session relay limits. */
+/** Per-session relay limits. `relayBytes`, `webSocketRelay`, and the reference
+ * relay program refuse a config that fails `checkRelayConfig`. */
 export interface RelayConfig {
-	/** Idle timeout in milliseconds; 0 disables it. */
+	/** Idle timeout in whole milliseconds, 1 through `BINDING_RELAY_IDLE_TIMEOUT_MAX_MS`;
+	 * 0 disables it. `checkRelayConfig` refuses anything else. */
 	idleTimeoutMs: number;
-	/** Maximum bytes relayed per session (both directions); 0 is unlimited.
-	 * Instantaneous memory is bounded by the sink's backpressure, so this is a
-	 * runaway/abuse backstop over the session's life, not a memory bound. */
+	/** Maximum bytes relayed per session (both directions), a whole number from
+	 * 0 (unlimited). Instantaneous memory is bounded by the sink's backpressure,
+	 * so this is a runaway/abuse backstop over the session's life, not a memory bound. */
 	maxBytesPerSession: number;
+}
+
+// A value as the refusal shows it: a string quoted so it cannot read as a
+// number, and nothing whose own conversion could throw.
+function shown(value: unknown): string {
+	if (typeof value === "string") return JSON.stringify(value);
+	if (typeof value === "symbol") return value.toString();
+	if (typeof value === "object" && value !== null || typeof value === "function") return typeof value;
+	return String(value);
+}
+
+/** Read a config's limits once and refuse any that cannot mean what they say:
+ * a `RangeError` naming the option and the value, before any session work
+ * starts. Returns the limits it checked, so a session runs on exactly them. */
+export function checkRelayConfig(config: RelayConfig): Readonly<RelayConfig> {
+	const ms = config.idleTimeoutMs;
+	if (!Number.isInteger(ms) || ms < 0 || ms > BINDING_RELAY_IDLE_TIMEOUT_MAX_MS) {
+		throw new RangeError(
+			`idleTimeoutMs=${shown(ms)} is not accepted: use 0 to disable it or a whole number of milliseconds ` +
+				`from 1 through ${BINDING_RELAY_IDLE_TIMEOUT_MAX_MS}`,
+		);
+	}
+	const cap = config.maxBytesPerSession;
+	if (!Number.isInteger(cap) || cap < 0) {
+		throw new RangeError(
+			`maxBytesPerSession=${shown(cap)} is not accepted: use 0 for unlimited or a whole number of bytes`,
+		);
+	}
+	return Object.freeze({ idleTimeoutMs: ms, maxBytesPerSession: cap });
 }
 
 /**
@@ -57,6 +89,9 @@ export interface RelayConfig {
  * the caller does not need to close anything again after this settles. EOF,
  * the byte cap, and the idle timeout resolve normally; an I/O or teardown
  * failure rejects with the exact first cause after both legs have stopped.
+ * A config that `checkRelayConfig` refuses, or that cannot be read, rejects
+ * with that error after the same teardown. The limits are read once, so
+ * changing `config` afterward changes nothing.
  */
 export async function relayBytes(
 	source: ByteSource,
@@ -68,11 +103,7 @@ export async function relayBytes(
 	let bytesTransferred = 0;
 	let timeoutHandle: Timer | null = null;
 	let teardownBarrier: Promise<void> | null = null;
-	const failures: unknown[] = [];
-
-	const retainFailure = (error: unknown) => {
-		failures.push(error);
-	};
+	const failures = new FirstFailure();
 
 	const teardown = (): Promise<void> => {
 		if (teardownBarrier != null) return teardownBarrier;
@@ -87,24 +118,33 @@ export async function relayBytes(
 			// Record in stable owner order even when the physical closes complete in
 			// the opposite order. The operation failure, if any, was retained before
 			// teardown started and therefore remains primary.
-			for (const outcome of outcomes) {
-				if (outcome.status === "rejected") retainFailure(outcome.reason);
-			}
+			failures.addRejections(outcomes);
 		})();
 		return teardownBarrier;
 	};
+
+	let limits: Readonly<RelayConfig>;
+	try {
+		limits = checkRelayConfig(config);
+	} catch (refusal) {
+		failures.add(refusal);
+		await teardown();
+		// The refusal is the first failure, so a teardown failure is already
+		// retained on it.
+		throw refusal;
+	}
 
 	// An inactivity timeout, not a lifetime cap: any chunk in either direction
 	// re-arms it. Firing tears both legs down through the shared teardown.
 	const resetIdleTimeout = () => {
 		if (timeoutHandle !== null) clearTimeout(timeoutHandle);
-		if (config.idleTimeoutMs > 0) {
-			timeoutHandle = setTimeout(() => void teardown(), config.idleTimeoutMs);
+		if (limits.idleTimeoutMs > 0) {
+			timeoutHandle = setTimeout(() => void teardown(), limits.idleTimeoutMs);
 		}
 	};
 	resetIdleTimeout();
 
-	const overCap = () => config.maxBytesPerSession > 0 && bytesTransferred > config.maxBytesPerSession;
+	const overCap = () => limits.maxBytesPerSession > 0 && bytesTransferred > limits.maxBytesPerSession;
 
 	const legA = (async () => {
 		try {
@@ -120,7 +160,7 @@ export async function relayBytes(
 			// Teardown interrupts the sibling's pending read/write. Its
 			// resulting transport rejection is cancellation evidence, not a second
 			// session failure; only an error observed before teardown owns the result.
-			if (teardownBarrier == null) retainFailure(error);
+			if (teardownBarrier == null) failures.add(error);
 		}
 	})();
 
@@ -135,7 +175,7 @@ export async function relayBytes(
 				await sink.write(chunk);
 			}
 		} catch (error) {
-			if (teardownBarrier == null) retainFailure(error);
+			if (teardownBarrier == null) failures.add(error);
 		}
 	})();
 
@@ -146,11 +186,5 @@ export async function relayBytes(
 		await teardown();
 		await Promise.allSettled([legA, legB]);
 	}
-	if (failures.length > 0) {
-		let failure = failures[0];
-		for (const secondary of failures.slice(1)) {
-			failure = retainSecondaryFailure(failure, secondary);
-		}
-		throw failure;
-	}
+	failures.throwIfAny();
 }

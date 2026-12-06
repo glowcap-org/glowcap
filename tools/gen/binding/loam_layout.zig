@@ -88,6 +88,10 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
             try assertions(gpa, &out, offset, host_offset, wasm_offset);
         }
     }
+    // The Zig owners' defaults, so the Rust `Limits::default()` restates none.
+    try out.appendSlice(gpa, "pub const GLOWCAP_LOAM_DEFAULT_LIMITS: GlowcapLoamLimits = GlowcapLoamLimits {\n");
+    inline for (@typeInfo(c.GlowcapLoamLimits).@"struct".field_names) |field| try out.print(gpa, "\t{s}: {d},\n", .{ field, @field(c.GlowcapLoamLimits{}, field) });
+    try out.appendSlice(gpa, "};\n");
     try out.appendSlice(gpa, "#[cfg(target_arch = \"wasm32\")]\npub use crate::sys::layouts_gen::LOAM_ARCHIVE_FINGERPRINT;\n#[cfg(not(target_arch = \"wasm32\"))]\n");
     try out.print(gpa, "pub const LOAM_ARCHIVE_FINGERPRINT: u64 = {d};\n#[cfg(not(target_arch = \"wasm32\"))]\npub const LOAM_LMDB_ARCHIVE_FINGERPRINT: u64 = {d};\n#[cfg(not(target_arch = \"wasm32\"))]\npub const LOAM_SQLITE_ARCHIVE_FINGERPRINT: u64 = {d};\n#[cfg(not(target_arch = \"wasm32\"))]\npub const LOAM_VOLATILE_ARCHIVE_FINGERPRINT: u64 = {d};\n", .{ c.GLOWCAP_LOAM_ARCHIVE_FINGERPRINT, lmdb.GLOWCAP_LOAM_LMDB_ARCHIVE_FINGERPRINT, sqlite.GLOWCAP_LOAM_SQLITE_ARCHIVE_FINGERPRINT, volatile_abi.GLOWCAP_LOAM_VOLATILE_ARCHIVE_FINGERPRINT });
     inline for (c.error_code_names) |name| try out.print(gpa, "pub const {s}: i32 = {d};\n", .{ name, @field(c, name) });
