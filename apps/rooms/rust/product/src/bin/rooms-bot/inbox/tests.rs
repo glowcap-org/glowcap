@@ -354,7 +354,8 @@ async fn a_stop_mid_write_skips_the_files_after_it() {
 }
 
 /// A start removes from an open turn's inbox the sibling a cut write left,
-/// and keeps the file saved beside it.
+/// and keeps the file saved beside it and the harness's own files, a hidden
+/// one of a sibling's form included.
 #[test]
 fn a_start_removes_a_cut_writes_sibling_from_an_open_turn() {
 	let scratch = rooms_testing::scratch::Scratch::create("bot-inbox-sweep-open");
@@ -364,10 +365,11 @@ fn a_start_removes_a_cut_writes_sibling_from_an_open_turn() {
 	std::fs::write(own.join("1-a.png"), "saved").unwrap();
 	std::fs::write(own.join(".2-b.png.4242.part"), "cut").unwrap();
 	std::fs::write(own.join(".notes"), "the harness's").unwrap();
+	std::fs::write(own.join(".cache.7.part"), "the harness's").unwrap();
 	sweep(&store, &[TurnId(4)]);
 	let mut held = names(&own);
 	held.sort();
-	assert_eq!(held, [".notes", "1-a.png"]);
+	assert_eq!(held, [".cache.7.part", ".notes", "1-a.png"]);
 }
 
 /// A finished turn's removal waits for the write that holds its inbox, then
@@ -388,4 +390,25 @@ async fn a_removal_waits_for_the_write_in_flight() {
 	assert!(!own.exists());
 	let log = std::fs::read_to_string(store.root().join("bot.log")).unwrap_or_default();
 	assert_eq!(log, "");
+}
+
+/// A clear whose time runs out while it waits for a write in flight clears
+/// and saves nothing, and each file says the time ended it.
+#[cfg(feature = "test-support")]
+#[tokio::test(start_paused = true)]
+async fn a_fetch_out_of_time_while_it_waits_to_clear_clears_nothing() {
+	use crate::bot::rooms::files::Files;
+	let (scratch, store, [first, second, _]) = pictures("bot-inbox-late-waiting");
+	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
+	let first = [first];
+	let later = Instant::now() + Duration::from_secs(30);
+	fetch((&rooms, &store), &work, TurnId(1), &first, later, pending()).await;
+	let lock = store.inbox(TurnId(1));
+	let writing = lock.read().await;
+	let second = [second];
+	let ends = Instant::now() + Duration::from_secs(1);
+	let cleared = fetch((&rooms, &store), &work, TurnId(1), &second, ends, pending()).await;
+	assert_eq!(cleared, [[Fetched::Skipped(OUT_OF_TIME.into())]]);
+	drop(writing);
+	assert_eq!(names(&work.join("inbox/1")), ["1-image.png"]);
 }

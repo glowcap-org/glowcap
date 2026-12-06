@@ -144,8 +144,14 @@ struct Filled {
 	bytes: usize,
 }
 
-/// The index a name the bot gave starts with, `<n>-<name>`, or none for any
-/// other name.
+/// The name the file `number`, which a member named `name`, is saved as:
+/// `<n>-<name>`, which [`saved_index`] reads back.
+fn saved_name(number: usize, name: &str) -> String {
+	format!("{number}-{}", sanitize(name))
+}
+
+/// The index a name the bot gave starts with, `<n>-<name>` ([`saved_name`]),
+/// or none for any other name.
 fn saved_index(name: &std::ffi::OsStr) -> Option<usize> {
 	let (index, rest) = name.to_str()?.split_once('-')?;
 	if rest.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -338,7 +344,7 @@ async fn save<R: Rooms>(
 				row.push(Fetched::Skipped(past_turn_cap()));
 				continue;
 			}
-			let relative = turn_dir(turn).join(format!("{number}-{}", sanitize(&file.name)));
+			let relative = turn_dir(turn).join(saved_name(number, &file.name));
 			let destination = workdir.join(&relative);
 			// The end is polled only by a fetch, and never again once it came.
 			let made = match (&inbox, ended.get()) {
@@ -399,9 +405,10 @@ fn remove(store: &Store, stem: &str, turn: TurnId) {
 
 /// Remove the inbox of every turn that is not open, left by a bot that
 /// stopped between finishing a turn and removing its files, and in an open
-/// turn's inbox the siblings of writes it cut. Only a working directory and
-/// an inbox of their own are swept, so a link in either place reaches
-/// nothing. What cannot be read or removed is logged and stays.
+/// turn's inbox the siblings its cut writes left of names it saves. Only a
+/// working directory and an inbox of their own are swept, so a link in
+/// either place reaches nothing. What cannot be read or removed is logged
+/// and stays.
 pub fn sweep(store: &Store, open: &[TurnId]) {
 	// best-effort: each failure below leaves only disk, which the next start
 	// sweeps again, and the log names it.
@@ -477,8 +484,10 @@ pub fn sweep(store: &Store, open: &[TurnId]) {
 }
 
 /// Remove from the open turn's inbox `held` the siblings of writes a stopping
-/// bot cut ([`write_under_way`]), and nothing else. A whole file such a write
-/// linked but never listed stays: it is a file a member sent to that turn.
+/// bot cut ([`write_under_way`]) that wrap a name the inbox saves
+/// ([`saved_name`]), and nothing else: the harness's files stay, whatever
+/// their form. A whole file such a write linked but never listed stays: it
+/// is a file a member sent to that turn.
 fn remove_cut_writes(held: &Path, failed: &impl Fn(&Path, &dyn std::fmt::Display)) {
 	let entries = match std::fs::read_dir(held) {
 		Ok(entries) => entries,
@@ -492,7 +501,9 @@ fn remove_cut_writes(held: &Path, failed: &impl Fn(&Path, &dyn std::fmt::Display
 				continue;
 			}
 		};
-		if !write_under_way(&entry.file_name()) {
+		let name = entry.file_name();
+		let cut = write_under_way(&name).is_some_and(|saved| saved_index(saved.as_ref()).is_some());
+		if !cut {
 			continue;
 		}
 		let removed = match entry.file_type() {

@@ -22,6 +22,9 @@ mod declare;
 mod deliver;
 mod env;
 mod feed;
+#[cfg(test)]
+#[cfg(feature = "test-support")]
+mod fixture;
 mod head;
 mod intake;
 mod lanes;

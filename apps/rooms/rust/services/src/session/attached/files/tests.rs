@@ -34,13 +34,13 @@ async fn a_read_stopped_after_the_first_span_leaves_nothing() {
 	assert!(held.is_empty(), "{held:?}");
 }
 
-/// The sibling a write makes is a name [`under_way`] knows, and a saved or
-/// merely hidden name is not.
+/// The sibling a write makes is a name [`under_way`] knows, and gives back
+/// the name it wraps; a saved or merely hidden name is not.
 #[test]
 fn only_a_siblings_name_is_under_way() {
 	let part = sibling(Path::new("/inbox/1/1-a.png")).unwrap();
-	assert!(under_way(part.file_name().unwrap()), "{}", part.display());
+	assert_eq!(under_way(part.file_name().unwrap()), Some("1-a.png"));
 	for kept in ["1-a.png", ".hidden", ".a.part", ".a.x1.part", "..1.part"] {
-		assert!(!under_way(std::ffi::OsStr::new(kept)), "{kept}");
+		assert_eq!(under_way(std::ffi::OsStr::new(kept)), None, "{kept}");
 	}
 }

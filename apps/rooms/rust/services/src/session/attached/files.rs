@@ -192,20 +192,14 @@ fn sibling(destination: &Path) -> Result<PathBuf, Error> {
 /// The end of every sibling's name.
 const PART: &str = ".part";
 
-/// Whether `name` is a sibling [`write`] gives a file under way, from this
-/// process or an earlier one, which only a cut write leaves behind.
-pub fn under_way(name: &std::ffi::OsStr) -> bool {
-	let Some(name) = name.to_str() else {
-		return false;
-	};
-	let Some((file, process)) = name
-		.strip_prefix('.')
-		.and_then(|name| name.strip_suffix(PART))
-		.and_then(|name| name.rsplit_once('.'))
-	else {
-		return false;
-	};
-	!file.is_empty() && !process.is_empty() && process.bytes().all(|byte| byte.is_ascii_digit())
+/// The name `name` wraps when it has the form of a sibling [`write`] gives a
+/// file under way, from this process or an earlier one. Any file can take
+/// that form, so a caller removes one only when the wrapped name is one it
+/// saves.
+pub fn under_way(name: &std::ffi::OsStr) -> Option<&str> {
+	let (file, process) = name.to_str()?.strip_prefix('.')?.strip_suffix(PART)?.rsplit_once('.')?;
+	let numbered = !process.is_empty() && process.bytes().all(|byte| byte.is_ascii_digit());
+	(numbered && !file.is_empty()).then_some(file)
 }
 /// Write what `read` yields, span by span, to `destination`. `read` takes an
 /// offset and returns the next span. An existing destination is refused before

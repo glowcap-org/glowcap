@@ -36,8 +36,10 @@ impl Attached {
 		};
 		// Any other cause means the fetch never saw its end, which can still
 		// come. Closing a lost connection has no bound of its own, so the end
-		// cuts that wait too: the connection has already left `self` at the
-		// close's first step, and a cut close is the Host's to finish.
+		// cuts that wait too. When the cause says the connection is lost and
+		// `self` still holds it, the first poll takes it and asks its Host to
+		// close before any wait (`Host::close`), so a cut close leaves that
+		// close running.
 		if !matches!(cause, attached::Error::Cancelled) {
 			tokio::select! {
 				biased;

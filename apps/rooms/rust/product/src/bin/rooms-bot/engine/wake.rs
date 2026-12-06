@@ -96,3 +96,7 @@ impl<R: Rooms> Loop<'_, R> {
 		self.publish();
 	}
 }
+
+#[cfg(test)]
+#[cfg(feature = "test-support")]
+mod tests;

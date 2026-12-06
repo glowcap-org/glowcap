@@ -448,3 +448,43 @@ async fn a_fetch_first_polled_after_its_run_left_makes_no_directory() {
 	);
 	assert!(!work.join("inbox").exists(), "the fetch made a directory");
 }
+
+/// The steering fetch `admit` pushes, first polled after its run has left,
+/// saves nothing and makes no inbox.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_pushed_fetch_first_polled_after_its_run_left_makes_nothing() {
+	use futures_util::StreamExt;
+	let parts = super::super::fixture::parts("bot-intake-pushed-after-gone");
+	std::fs::create_dir_all(parts.scratch.join("session/files")).unwrap();
+	std::fs::write(parts.scratch.join("session/files/t-0"), "1").unwrap();
+	let env = parts.env();
+	let (_stop, stopped) = tokio::sync::watch::channel(false);
+	let mut state = Loop::new(&env, stopped);
+	let room = ConversationId::new("r");
+	state.lanes.queue(&room, said(1, Some("ann"), "@bot build it"));
+	admit(
+		&mut state.lanes,
+		&mut env.ledger.borrow_mut(),
+		&parts.store,
+		&env.steers,
+	);
+	let (_, id) = state.lanes.next().unwrap();
+	state.lanes.started(&room);
+	env.ledger.borrow_mut().start_run(&parts.store, id, 0).unwrap();
+	let (open, _) = env.steers.open(&room, id, None);
+	queue_filed(&mut state.lanes, &room);
+	super::admit(&mut state).unwrap();
+	assert_eq!(state.fetching.len(), 1, "no steering fetch was pushed");
+	drop(open);
+	let Some(Some(fetch)) = state.fetching.next().await else {
+		panic!("the steering fetch did not settle as a fetch");
+	};
+	assert!(
+		matches!(fetch.files.as_slice(), [Fetched::Skipped(why)] if why.contains("stopped")),
+		"{:?}",
+		fetch.files
+	);
+	let workdir = store::work_dir(parts.store.root(), &store::data_stem(&room, None));
+	assert!(!workdir.join("inbox").exists(), "the fetch made an inbox");
+}
