@@ -210,7 +210,7 @@ async fn serve(
 	let mut directory_stop = if let Some(peer) = shared {
 		let mut session_stop = stopping.clone();
 		after_session(&mut peers, async move {
-			peer.run(stopped(&mut session_stop))
+			peer.run_embedded(stopped(&mut session_stop))
 				.await
 				.map_err(|error| error.to_string())
 		})

@@ -21,6 +21,25 @@ use tokio::task::JoinSet;
 /// are refused for capacity.
 const SESSION_CAPACITY_BYTES: usize = 512 * 1024 * 1024;
 
+enum CloseFailure {
+	Runtime(Error),
+	Readiness(Error),
+}
+
+impl From<Error> for CloseFailure {
+	fn from(error: Error) -> Self {
+		Self::Runtime(error)
+	}
+}
+
+impl CloseFailure {
+	fn into_error(self) -> Error {
+		match self {
+			Self::Runtime(error) | Self::Readiness(error) => error,
+		}
+	}
+}
+
 #[derive(Default)]
 struct Owners {
 	readiness: Option<Readiness>,
@@ -50,12 +69,11 @@ impl Owners {
 		}
 		Ok(())
 	}
-	async fn close(&mut self) -> Result<(), Error> {
-		let mut result = Ok(());
+	async fn close(&mut self) -> Result<(), CloseFailure> {
 		self.stop_consumers().await?;
 		if let Some(session) = self.session.as_mut() {
 			// The Host must remain alive until every managed close barrier succeeds.
-			session.opened.close().await?;
+			session.opened.close().await.map_err(Error::from)?;
 		}
 		self.session.take();
 		if let Some(archive) = self.archive.as_ref() {
@@ -68,20 +86,24 @@ impl Owners {
 			self.archive_worker.take();
 			self.archive.take();
 		}
-		if let Some(transports) = self.transports.take() {
-			crate::cleanup::retain(&mut result, transports.close().await);
-		}
+		let runtime = match self.transports.take() {
+			Some(transports) => transports.close().await,
+			None => Ok(()),
+		};
+		let mut readiness_result = Ok(());
 		if let Some(readiness) = self.readiness.as_ref() {
-			crate::cleanup::retain(&mut result, readiness.remove().await);
+			crate::cleanup::retain(&mut readiness_result, readiness.remove().await);
 		}
 		if let Some(readiness) = self.management_readiness.as_ref() {
-			crate::cleanup::retain(&mut result, readiness.remove().await);
+			crate::cleanup::retain(&mut readiness_result, readiness.remove().await);
 		}
-		if result.is_ok() {
-			self.readiness.take();
-			self.management_readiness.take();
+		if let Err(error) = runtime {
+			return Err(CloseFailure::Runtime(crate::cleanup::failed(error, readiness_result)));
 		}
-		result
+		readiness_result.map_err(CloseFailure::Readiness)?;
+		self.readiness.take();
+		self.management_readiness.take();
+		Ok(())
 	}
 }
 
@@ -121,7 +143,7 @@ impl Peer {
 				while let Err(cause) = owners.close().await {
 					report(Notice::Activity {
 						operation: "startup close".into(),
-						cause: Box::new(cause),
+						cause: Box::new(cause.into_error()),
 					});
 					tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 				}
@@ -138,12 +160,30 @@ impl Peer {
 		&self.management_link
 	}
 	/// Serve and retain ownership until every close barrier has retired.
-	pub async fn run(mut self, shutdown: impl Future<Output = ()>) -> Result<(), Error> {
+	pub async fn run(self, shutdown: impl Future<Output = ()>) -> Result<(), Error> {
+		self.run_until_closed(shutdown, true).await
+	}
+	/// Allow the enclosing web service to retire after the session's network
+	/// cleanup, even if a local readiness mirror could not be removed.
+	pub(crate) async fn run_embedded(self, shutdown: impl Future<Output = ()>) -> Result<(), Error> {
+		self.run_until_closed(shutdown, false).await
+	}
+	async fn run_until_closed(
+		mut self,
+		shutdown: impl Future<Output = ()>,
+		retry_readiness: bool,
+	) -> Result<(), Error> {
 		let result = self.serve(shutdown).await;
-		while let Err(cause) = self.close().await {
+		while let Err(cause) = self.close_with_phase().await {
+			let error = match cause {
+				CloseFailure::Readiness(error) if !retry_readiness => {
+					return crate::cleanup::combine(result, Err(error));
+				}
+				cause => cause.into_error(),
+			};
 			(self.report)(Notice::Activity {
 				operation: "session close".into(),
-				cause: Box::new(cause),
+				cause: Box::new(error),
 			});
 			tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 		}
@@ -201,6 +241,9 @@ impl Peer {
 	}
 	/// Retire without serving: the same order a finished `serve` uses.
 	pub async fn close(&mut self) -> Result<(), Error> {
+		self.close_with_phase().await.map_err(CloseFailure::into_error)
+	}
+	async fn close_with_phase(&mut self) -> Result<(), CloseFailure> {
 		self.owners.stop_consumers().await?;
 		self.connections_stop.send_replace(true);
 		while let Some(ended) = self.connections.join_next().await {

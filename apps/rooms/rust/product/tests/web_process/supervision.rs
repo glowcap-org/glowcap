@@ -177,6 +177,15 @@ async fn private_startup_keeps_links_out_of_web_and_restarted_child_output() {
 /// session has already released its custody and removed its readiness files.
 #[tokio::test]
 async fn directory_retirement_runs_after_the_shared_session_and_before_http_closes() {
+	assert_ordered_web_shutdown(false).await;
+}
+
+#[tokio::test]
+async fn readiness_removal_failure_does_not_keep_directory_or_http_serving() {
+	assert_ordered_web_shutdown(true).await;
+}
+
+async fn assert_ordered_web_shutdown(block_readiness: bool) {
 	use super::startup::Fixture;
 	tokio::time::timeout(Duration::from_secs(15), async {
 		let fixture = Fixture::new();
@@ -184,15 +193,21 @@ async fn directory_retirement_runs_after_the_shared_session_and_before_http_clos
 		let script = fixture.script(
 			"directory",
 			r#"import http.client, json, os, pathlib, signal
+signal.alarm(20)
 signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
 root = pathlib.Path(os.environ['GLOWCAP_ROOMS_TEST_FIXTURE'])
 print('ROOMS-SERVER-READY ' + json.dumps({'schema':'rooms-server/1','location':'ocapn://fixture.id'}), flush=True)
 signal.sigwait({signal.SIGTERM})
-for link in ['use.sturdyref', 'management.sturdyref']:
-    assert not (root / 'session' / link).exists(), 'shared session still owns its readiness'
+use_link = root / 'session' / 'use.sturdyref'
+if (root / 'block-readiness').exists():
+    assert use_link.is_dir(), 'the obstruction must remain through shutdown'
+else:
+    assert not use_link.exists(), 'shared session still owns its use readiness'
+assert not (root / 'session' / 'management.sturdyref').exists(), 'management readiness was not cleared'
 http = http.client.HTTPConnection('127.0.0.1', int((root / 'port').read_text()), timeout=2)
 http.request('GET', '/page')
 assert http.getresponse().status in (200, 204)
+(root / 'directory-retired').touch()
 "#,
 		);
 		let mut options = Web::options(0);
@@ -202,12 +217,33 @@ assert http.getresponse().status in (200, 204)
 		command
 			.arg("--no-browser-assets")
 			.arg("--session-transport=tcp")
-			.arg(format!("--session-state={}", session.display()));
+			.arg(format!("--session-state={}", session.display()))
+			.stderr(Stdio::piped());
 		let mut web = Web::spawn(command);
 		web.ready().await;
-		assert!(session.join("use.sturdyref").is_file() && session.join("management.sturdyref").is_file());
+		let use_link = session.join("use.sturdyref");
+		assert!(use_link.is_file() && session.join("management.sturdyref").is_file());
 		std::fs::write(fixture.0.join("port"), web.port.to_string()).unwrap();
-		web.stop().await;
+		if block_readiness {
+			std::fs::write(fixture.0.join("block-readiness"), []).unwrap();
+			std::fs::remove_file(&use_link).unwrap();
+			std::fs::create_dir(&use_link).unwrap();
+		}
+		nix::sys::signal::kill(
+			nix::unistd::Pid::from_raw(web.group),
+			nix::sys::signal::Signal::SIGTERM,
+		)
+		.unwrap();
+		let mut child_stderr = web.child.stderr.take().unwrap();
+		let mut stderr = String::new();
+		let (status, read) = tokio::join!(web.child.wait(), child_stderr.read_to_string(&mut stderr));
+		read.unwrap();
+		assert_eq!(status.unwrap().success(), !block_readiness, "{stderr}");
+		if block_readiness {
+			assert!(stderr.contains("readiness file removal"), "{stderr}");
+		}
+		assert!(fixture.0.join("directory-retired").is_file(), "{stderr}");
+		assert!(TcpStream::connect(("127.0.0.1", web.port)).await.is_err());
 	})
 	.await
 	.expect("ordered web shutdown deadline");
