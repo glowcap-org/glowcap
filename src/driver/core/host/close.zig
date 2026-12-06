@@ -331,6 +331,7 @@ pub fn markSessionTerminating(self: *Host, session: *HostSession, reason: []cons
         }
     }
     session.control.phase = .terminating;
+    session.flow.feed_resume_pending = false;
     enliven_mod.parking.closeSession(self, session.peer_handle, reason);
     self.node.evictExporterCache(session.peer_handle);
     self.finishSessionOpen(session);

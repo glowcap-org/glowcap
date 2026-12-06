@@ -45,7 +45,7 @@ pub fn scheduleFeedResume(self: *Host, session: *HostSession) void {
 
 fn scheduleSessionWork(self: *Host, peer_handle: engine.PeerHandle, wake_embedder: bool) void {
     const session = self.sessions.get(peer_handle) orelse return;
-    if (session.control.flush_pending) return;
+    if (session.control.flush_pending or session.isTerminating()) return;
     // `Host.mint` reserves one FIFO slot per live session. Intrusive
     // membership keeps the queue at or below that count, so scheduling after
     // protocol authority moves is infallible.
@@ -55,10 +55,7 @@ fn scheduleSessionWork(self: *Host, peer_handle: engine.PeerHandle, wake_embedde
     // finite host quantum expires immediately after a node action or handoff
     // marks a session: no outbound frame may exist yet, but another Host verb
     // must still be prompted to resume the dirty FIFO.
-    // A terminal close is already the embedder wake and its executor flushes
-    // any queued abort before closing. Do not leave a redundant flush behind
-    // a condemned session's close action.
-    if (wake_embedder and !session.isTerminating() and !session.control.close_action_pending)
+    if (wake_embedder and !session.control.close_action_pending)
         queueUniqueSessionAction(self, .flush, peer_handle);
 }
 

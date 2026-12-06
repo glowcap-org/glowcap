@@ -101,7 +101,7 @@ fn retireAuthority(self: *Host, session: *HostSession, reason: []const u8) actor
 /// cleanup is recorded beside the cause. A session already ending keeps its
 /// cause and its last word, and `err` is recorded beside that cause.
 pub fn endSession(self: *Host, session: *HostSession, err: anyerror) void {
-    if (session.isTerminating()) return session.served.port.peer.recordSecondaryFailure(err);
+    if (session.lifecyclePhase().condemned()) return session.served.port.peer.recordSecondaryFailure(err);
     peerFailed(session, err);
     retire(self, session, session.served.closeReason(@errorName(err))) catch |cleanup_err|
         session.served.port.peer.recordSecondaryFailure(cleanup_err);
