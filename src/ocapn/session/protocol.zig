@@ -85,8 +85,9 @@ fn resetRecvScratch(self: *Session) void {
     _ = self.recv_scratch.reset(.{ .retain_with_limit = Session.steady_recv_scratch_bytes });
 }
 
-/// Admit a semantic operation that has no wire-message tag of its own.
-fn admitOpen(self: *const Session) Error!void {
+/// Admit a semantic operation that has no wire-message tag of its own, or a
+/// verb that sends nothing yet must refuse the sessions a send refuses.
+pub fn admitOpen(self: *const Session) Error!void {
     switch (self.state) {
         .closed => return error.SessionClosed,
         .negotiating => return error.UnexpectedMessage,

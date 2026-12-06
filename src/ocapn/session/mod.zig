@@ -417,6 +417,7 @@ pub const Session = struct {
     pub const installOutboundAnswer = apply.installOutboundAnswer;
 
     pub const admits = protocol.admits;
+    pub const admitsOpen = protocol.admitOpen;
 
     pub const recordSend = protocol.recordSend;
     pub const recordSendInventoried = protocol.recordSendInventoried;

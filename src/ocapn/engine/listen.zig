@@ -49,6 +49,10 @@ pub fn listenOnFar(peer: *Peer, target: model.Reference) !session.OutboundAnswer
     const is_next_promise = peer.session_state.captp_version == .next;
     if (is_next_promise and far.kind != .promise) return error.InvalidReference;
 
+    // The adopting path sends nothing, so nothing downstream refuses a session
+    // that is not open. This check refuses it as `send` does.
+    try peer.session_state.admitsOpen();
+
     const settling_target = peer.session_state.promiseWirePosition(far.import_position);
     if (is_next_promise and peer.session_state.promiseSettlingListenerUnconsumed(settling_target)) {
         // The partner still holds the listener an earlier consumer left

@@ -259,3 +259,25 @@ test "a listen after a released listen adopts its listener and settles" {
         home.session_state.outboundAnswer(second.position).?.status,
     );
 }
+
+test "a listen that would adopt a listener on a closed session is refused and changes nothing" {
+    const allocator = std.testing.allocator;
+    var fixture: Fixture = undefined;
+    try fixture.init(allocator, 0x5b);
+    defer fixture.deinit();
+    const home = fixture.homePeer();
+    const promise: model.Reference = .{ .far = model.FarRef.promise(settled_pos) };
+    const first = try engine.listen.listenOnFar(home, promise);
+    try std.testing.expectEqual(@as(usize, 1), try fixture.drainHome());
+    const state = &home.session_state;
+    const listener = state.promiseSettlingListenerExport(fixture.settledIncarnation()).?;
+    try state.releaseOutboundAnswer(first.position);
+    home.closeSession();
+
+    const answers = state.outbound_answers.len();
+    const purpose = state.resolverPurpose(listener).?;
+    try std.testing.expectError(error.SessionClosed, engine.listen.listenOnFar(home, promise));
+    try std.testing.expectEqual(answers, state.outbound_answers.len());
+    try std.testing.expectEqual(std.meta.activeTag(purpose), std.meta.activeTag(state.resolverPurpose(listener).?));
+    try std.testing.expect(state.promiseSettlingListenerUnconsumed(state.promiseWirePosition(.from(settled_pos))));
+}
