@@ -128,7 +128,7 @@ const Owner = struct {
     }
 
     /// Nothing is parked and the owner owes no projection.
-    fn expectSettled(self: *Owner) !void {
+    fn expectNothingOwed(self: *Owner) !void {
         try std.testing.expectEqual(@as(usize, 0), self.f.acceptor.parked_node_actions.count());
         const row = self.f.acceptor.capability_promises.get(@fromBackingInt(self.id)) orelse return error.NoPromise;
         try std.testing.expectEqual(@as(usize, 0), row.projections.items.len);
@@ -176,7 +176,7 @@ test "a projection coming back while its owner is settling and still owes it lif
 
     try o.f.releaseLine();
     try std.testing.expect(o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)).?.state == .fulfilled_data);
-    try o.expectSettled();
+    try o.expectNothingOwed();
     try o.f.expectServing();
 }
 
@@ -200,7 +200,7 @@ test "a projection coming back while its owner is broken and still owes it lifts
     try std.testing.expectEqual(@as(usize, 1), o.f.acceptor.parked_node_actions.count());
 
     try o.f.releaseLine();
-    try o.expectSettled();
+    try o.expectNothingOwed();
     try o.f.expectServing();
 }
 
@@ -247,7 +247,7 @@ test "an answer that resolves to a settling promise still owing its projection s
 
     try o.f.releaseLine();
     try std.testing.expectEqualStrings("hello", first_listened.text());
-    try o.expectSettled();
+    try o.expectNothingOwed();
     try o.f.expectServing();
 }
 
@@ -274,7 +274,7 @@ test "an answer that resolves to a broken promise still owing its projection bre
     try std.testing.expectEqual(lifted - 1, o.f.liftedAnswers());
 
     try o.f.releaseLine();
-    try o.expectSettled();
+    try o.expectNothingOwed();
     try o.f.expectServing();
 }
 
@@ -313,7 +313,7 @@ test "a promise's owed projection moves with its answer to the promise that answ
 
     try o.f.acceptor.resolverFulfill(o.owner_answer, .{ .string = "hello" });
     try other.pump(&o);
-    try o.expectSettled();
+    try o.expectNothingOwed();
     try o.f.expectServing();
     try std.testing.expectEqual(.active, other.pair.a.lifecyclePhase());
 }
@@ -347,11 +347,11 @@ test "a projection rolled back after it was prepared leaves nothing owed and a l
     var prepared = try o.f.acceptor.prepareValues(o.f.pair.b, scratch.allocator(), &.{.{ .capability = o.cap }});
     try std.testing.expectEqual(@as(usize, 1), o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)).?.projections.items.len);
     prepared.deinit();
-    try o.expectSettled();
+    try o.expectNothingOwed();
 
     _ = try o.project();
     try o.f.acceptor.resolverFulfill(o.owner_answer, .{ .string = "hello" });
     try o.f.pump();
-    try o.expectSettled();
+    try o.expectNothingOwed();
     try o.f.expectServing();
 }
