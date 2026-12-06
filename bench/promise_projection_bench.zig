@@ -1,0 +1,286 @@
+//! Run `zig build bench-promise-projection` to measure two Host events beside
+//! 1 and then 4,096 other promise rows, which a second session lifted from its
+//! own pending answers. `pass-back` times the feed of the deliver frames in
+//! which a partner passes back a promise the Host projected to it, including
+//! the lift and the reader's turn. That phase finds the promise from the
+//! projection's own answer, so it does not walk the Host's other promises.
+//! `close` times the release of the session that holds the projection, which
+//! still visits every promise row. `zig build profile-promise-projection`
+//! attributes each phase under callgrind. `--smoke` runs small counts.
+const std = @import("std");
+const glowcap = @import("glowcap");
+const profile = @import("support/profile.zig");
+const nowNs = @import("support/clock.zig").nowNs;
+
+const driver = glowcap.driver;
+const model = glowcap.ocapn.model;
+const actors = glowcap.actors;
+const Host = driver.core.Host;
+const HostSession = driver.core.HostSession;
+
+/// Holds its first argument while `hold` is set, so a lifted answer's row
+/// stays, and otherwise gives it back at once.
+const Reader = struct {
+    var hold: bool = true;
+    var held: [4_200]driver.Capability = undefined;
+    var held_len: usize = 0;
+
+    pub fn handle(_: *@This(), ht: *driver.HostTurn, _: ?[]const u8, args: driver.Args) !driver.Value {
+        const cap = try args.capability(0);
+        if (!hold) {
+            ht.releaseValues(&.{.{ .capability = cap }});
+            return .{ .void = {} };
+        }
+        if (held_len == held.len) return error.ReaderFull;
+        held[held_len] = cap;
+        held_len += 1;
+        return .{ .void = {} };
+    }
+
+    fn releaseAll(host: *Host) void {
+        for (held[0..held_len]) |cap| host.releaseCapabilityTerminal(cap, null);
+        held_len = 0;
+        hold = true;
+    }
+};
+
+/// Defers every answer and parks the resolver.
+const Greeter = struct {
+    var resolver: u64 = 0;
+
+    pub fn handle(_: *@This(), ht: *driver.HostTurn, _: ?[]const u8, _: driver.Args) !driver.Value {
+        resolver = try ht.deferAnswer();
+        return .{ .void = {} };
+    }
+};
+
+/// The highest import position the client holds.
+const Newest = struct {
+    position: u64 = 0,
+
+    fn take(self: *Newest, view: glowcap.ocapn.session.ImportView) void {
+        if (view.refcount != 0) self.position = @max(self.position, view.position.int());
+    }
+
+    fn of(peer: *const glowcap.ocapn.engine.Peer) u64 {
+        var newest: Newest = .{};
+        glowcap.ocapn.session.inspect.forEachImport(&peer.session_state, &newest, Newest.take);
+        return newest.position;
+    }
+};
+
+const Fetched = struct {
+    settled: bool = false,
+
+    fn record(ctx: ?*anyopaque, _: actors.Resolution) void {
+        const self: *Fetched = @ptrCast(@alignCast(ctx.?));
+        self.settled = true;
+    }
+};
+
+/// One dialer Host's session to the measured Host, with the reader and the
+/// greeter it imported.
+const Client = struct {
+    host: Host,
+    session: *HostSession,
+    served: *HostSession,
+    reader: u64 = 0,
+    greeter: u64 = 0,
+    /// Past the positions the client's own fetches take.
+    next_answer: u64 = 100,
+
+    fn open(self: *Client, gpa: std.mem.Allocator, seed: u8, served_host: *Host, designator: []const u8) !void {
+        self.* = .{ .host = undefined, .session = undefined, .served = undefined };
+        self.host = try Host.init(gpa, @splat(seed), @splat(seed +% 1), options());
+        try self.host.ensureAdvertisedLocator("tcp");
+        const locator: model.PeerLocator = .{ .transport = "tcp", .designator = designator, .hints = model.Hints.emptyFalse() };
+        try served_host.setAdvertisedLocator(locator);
+        self.served = try served_host.openAcceptedAdvertised("tcp");
+        self.session = try self.host.openDialedLocator(locator);
+        try self.shuttle(served_host);
+        _ = try self.served.served.publish(&served_host.vat, "reader", driver.core.Hosting(Reader), .{ .inner = .{} });
+        _ = try self.served.served.publish(&served_host.vat, "greeter", driver.core.Hosting(Greeter), .{ .inner = .{} });
+        self.reader = try self.fetch(served_host, "reader");
+        self.greeter = try self.fetch(served_host, "greeter");
+    }
+
+    fn peer(self: *Client) *glowcap.ocapn.engine.Peer {
+        return self.session.served.port.peer;
+    }
+
+    /// Move frames both ways until neither side has any.
+    fn shuttle(self: *Client, served_host: *Host) !void {
+        while (true) {
+            _ = try self.host.flushHeldReleases();
+            _ = try served_host.flushHeldReleases();
+            try self.peer().stepToIdle();
+            var moved = false;
+            while (try self.session.takeOutbound()) |taken| {
+                var frame = taken;
+                defer frame.deinit();
+                try served_host.feed(self.served, frame.view());
+                moved = true;
+            }
+            while (try self.served.takeOutbound()) |taken| {
+                var frame = taken;
+                defer frame.deinit();
+                try self.host.feed(self.session, frame.view());
+                moved = true;
+            }
+            if (!moved) return;
+        }
+    }
+
+    /// Fetch `name` and return the one import it added: a fetch settles to a
+    /// routed reference, so the position is the newest held import.
+    fn fetch(self: *Client, served_host: *Host, name: []const u8) !u64 {
+        const before = Newest.of(self.peer());
+        var fetched: Fetched = .{};
+        try self.host.vowOn(try self.host.fetch(self.session, name), .{ .ctx = &fetched, .func = Fetched.record });
+        try self.shuttle(served_host);
+        const after = Newest.of(self.peer());
+        if (!fetched.settled or after <= before) return error.FetchUnsettled;
+        return after;
+    }
+
+    /// Ask the greeter a question and return its answer position.
+    fn ask(self: *Client) !u64 {
+        const answer = self.next_answer;
+        self.next_answer += 1;
+        try self.peer().sendBorrowed(.{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(self.greeter) },
+            .args = &.{.{ .symbol = "greet" }},
+            .answer = .from(answer),
+        } });
+        return answer;
+    }
+
+    /// Pass the open question at `answer` to the reader.
+    fn passAnswer(self: *Client, answer: u64) !void {
+        try self.peer().sendBorrowed(.{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(self.reader) },
+            .args = &.{ .{ .symbol = "read" }, .{ .reference = .{ .promise = .{ .answer_position = .from(answer) } } } },
+        } });
+    }
+
+    /// Pass the measured Host's promise export at `position` to the reader.
+    fn passProjection(self: *Client, position: u64) !void {
+        try self.peer().sendBorrowed(.{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(self.reader) },
+            .args = &.{ .{ .symbol = "read" }, .{ .reference = .{ .far = model.FarRef.promise(position) } } },
+        } });
+    }
+};
+
+fn options() Host.Options {
+    return .{ .thread_policy = .unchecked, .verify_partner = false };
+}
+
+const Row = struct { others: usize, pass_back_ns: f64, close_ns: f64 };
+
+/// Stand up the measured Host with `others` lifted promises from one client
+/// and one projected promise toward the other, then pass the projection back
+/// `passes` times and close its session.
+fn measure(io: std.Io, gpa: std.mem.Allocator, others: usize, passes: usize) !Row {
+    var host = try Host.init(gpa, @splat(0x51), @splat(0x52), options());
+    defer host.deinit();
+    defer Reader.releaseAll(&host);
+    var crowd: Client = undefined;
+    try crowd.open(gpa, 0x61, &host, "127.0.0.1:7201");
+    defer crowd.host.deinit();
+    var holder: Client = undefined;
+    try holder.open(gpa, 0x71, &host, "127.0.0.1:7202");
+    defer holder.host.deinit();
+
+    // The other rows: each a pending answer of the crowd's that the reader lifted.
+    const first_other = crowd.next_answer;
+    for (0..others) |_| _ = try crowd.ask();
+    try crowd.shuttle(&host);
+    for (first_other..crowd.next_answer) |answer| try crowd.passAnswer(answer);
+    try crowd.shuttle(&host);
+    if (host.capability_promises.count() != others) return error.OtherRowsMissing;
+
+    // The owner: a lifted answer of the holder's, projected back to it.
+    const owner_answer = try holder.ask();
+    try holder.shuttle(&host);
+    try holder.passAnswer(owner_answer);
+    try holder.shuttle(&host);
+    if (Reader.held_len != others + 1) return error.NoOwner;
+    const owner = Reader.held[others];
+    _ = try holder.ask();
+    try holder.shuttle(&host);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    try host.resolverFulfillValue(Greeter.resolver, .{ .capability = owner }, arena.allocator());
+    try holder.shuttle(&host);
+    const id = switch (host.capabilities.resolve(owner) orelse return error.NoOwner) {
+        .deferred => |promise| promise,
+        .local, .remote => return error.NoOwner,
+    };
+    const row = host.capability_promises.getPtr(id) orelse return error.NoOwner;
+    if (row.projections.items.len != 1) return error.NoProjection;
+    const position = row.projections.items[0].export_position.int();
+
+    Reader.hold = false;
+    // Encode every pass first, so the window holds only the measured Host.
+    var frames: std.ArrayList(glowcap.foundation.Frame) = .empty;
+    defer {
+        for (frames.items) |*frame| frame.deinit();
+        frames.deinit(gpa);
+    }
+    for (0..passes) |_| try holder.passProjection(position);
+    try holder.peer().stepToIdle();
+    while (try holder.session.takeOutbound()) |taken| {
+        var frame = taken;
+        errdefer frame.deinit();
+        try frames.append(gpa, frame);
+    }
+
+    var phase: [32]u8 = undefined;
+    const pass_back_phase = try phaseName(&phase, "pass-back", others);
+    profile.begin();
+    const pass_back_start = nowNs(io);
+    for (frames.items) |*frame| try host.feed(holder.served, frame.view());
+    const pass_back_elapsed = nowNs(io) - pass_back_start;
+    profile.end(pass_back_phase);
+    // Every pass lifted as the owner, so no pass added a row.
+    if (host.capability_promises.count() != others + 1) return error.PassMadeRow;
+    try holder.shuttle(&host);
+
+    const close_phase = try phaseName(&phase, "close", others);
+    profile.begin();
+    const close_start = nowNs(io);
+    try host.releaseSession(holder.served);
+    const close_elapsed = nowNs(io) - close_start;
+    profile.end(close_phase);
+
+    return .{
+        .others = others,
+        .pass_back_ns = @as(f64, @floatFromInt(pass_back_elapsed)) / @as(f64, @floatFromInt(passes)),
+        .close_ns = @floatFromInt(close_elapsed),
+    };
+}
+
+/// The callgrind part name for one phase at one row count.
+fn phaseName(buffer: *[32]u8, comptime kind: []const u8, others: usize) ![:0]const u8 {
+    const name = try std.mem.print(buffer[0 .. buffer.len - 1], kind ++ "-{d}", .{others});
+    buffer[name.len] = 0;
+    return buffer[0..name.len :0];
+}
+
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const gpa = std.heap.smp_allocator;
+    var args = std.process.Args.Iterator.init(init.minimal.args);
+    _ = args.next();
+    var smoke = false;
+    while (args.next()) |arg| {
+        if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
+    }
+    const counts: []const usize = if (smoke) &.{ 1, 64 } else &.{ 1, 4_096 };
+    const passes: usize = if (smoke) 8 else 256;
+    for (counts) |others| {
+        const row = try measure(io, gpa, others, passes);
+        std.debug.print("promise_projection others={d} passes={d} pass_back_ns={d:.1} close_ns={d:.1}\n", .{ row.others, passes, row.pass_back_ns, row.close_ns });
+    }
+}

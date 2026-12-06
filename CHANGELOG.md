@@ -109,6 +109,8 @@ Releases before 0.1.7 are in the
 - `glowcap_host_session_open_pending_dial` on a Host that is closing or closed returns `GLOWCAP_ERR_CLOSED`. Before, it returned `GLOWCAP_ERR_INVALID_ARGUMENT`, the same as a stale route.
 - Installing or updating with a development build of the CLI verifies its files about 8 times faster.
 - A Host step looks only at the sessions that hold unread input, so its cost no longer grows with the number of idle sessions it serves.
+- A Host finds the promise a partner passes back from that promise's own record, so the cost no longer grows with the number of promises the Host holds.
+- An answer that resolves to a promise the Host had passed to that partner is that same promise to the application, where before it was a second one. If the promise is already broken, the answer breaks with its reason.
 
 ### Removed
 
@@ -118,6 +120,7 @@ Releases before 0.1.7 are in the
 
 - In the Python binding, closing an iroh connection or cancelling a dial no longer stops at a failed `cancel_connect`: every dial still settles and every connection still closes, even when an interrupt cuts the close short. When you close a connection, the first failed cancel is the failure `wait_closed` raises. A dial you cancel raises that failure in place of the cancellation. A failed dial waits for its endpoint's release before it rejects, with any failure from closing the connection attached to its error.
 - The reference relays in Deno, Python, Rust, and Racket now refuse a `GLOWCAP_RELAY_IDLE_MS` that is not a whole number of milliseconds from 1 through 2147483647. An unset or empty variable keeps the 60 second default, and anything else stops the relay at start with a message that names the variable. Where you set 0 to turn the Deno relay's idle timeout off, set 2147483647, about 24.8 days. `RelayConfig.idleTimeoutMs` in `@glowcap/relay` takes 0 to disable the timeout or a whole number of milliseconds from 1 through that maximum, and `maxBytesPerSession` takes 0 or a whole number of bytes. To mean no cap, pass 0 where you passed `Infinity` or a negative number. `relayBytes` and `webSocketRelay` reject with a `RangeError` naming the option and the value for anything else, after they close the socket and channel they were given.
+- An answer from a partner that resolves to a promise this Host passed to it now settles to that promise, or breaks with that promise's own reason, where before it became a second promise with its own lifted-answer slot. A message that passes such a promise back no longer costs more as the Host holds more promises.
 - A Rooms bot keeps taking requests in other conversations while a file sent to its working turn downloads. Before, every other request waited up to 20 seconds for the download. A message sent after that file now waits for the next turn instead of joining the work under way.
 - A file still downloading when a Rooms bot's turn ended is no longer left in the next turn's files.
 - `glowcap mcp` exits when its idle or session cap fires, or on a stop signal, even while a client holds stdin open and sends nothing. It used to log that it was draining and then wait for the client to close stdin. The caps are read between messages, so a tool call in flight is never cut short, and idle time counts from the last message the server handled.

@@ -75,6 +75,15 @@ One Host verb and one C verb perform the projection, and each
 binding's send and tell accept its promise type where they accept a
 capability.
 
+A projection a promise still owes is the second link between an answer and a
+Host promise. Its virtual answer on the recipient's session names that
+promise as its owner, with no payload retain and no lifted-answer seat, since
+the promise's row lists the projection and settles that answer itself. The
+link is set when the projection joins a row and cleared when it leaves, by
+settlement, rollback, or a move to another promise. The same projection coming
+back is found from this link, so it lifts as the promise that owes it in
+whatever state that promise is in.
+
 A vow passes in any state until its handle is released. The vow
 row keeps the completion the embedder drained, so a vow asked for after it
 settled projects as a promise settled to that completion: its data, the

@@ -125,6 +125,59 @@ pub fn abandon(self: *Session, export_position: model.ExportPosition) void {
     collect(self);
 }
 
+/// Link the projection's virtual answer to the Host promise that owes it, or
+/// relink it to the promise that took the debt over. The Host calls this as
+/// the projection enters a promise's row. An answer a promise subscribed to is
+/// never a projection the Host owes.
+pub fn oweHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64) void {
+    const payload = self.answerPayloadForTarget(target) orelse unreachable;
+    std.debug.assert(promise != 0 and payload.host_link != .subscribed);
+    payload.host_promise = promise;
+    payload.host_link = .owed;
+}
+
+/// Clear the link `oweHostPromise` set, as the projection leaves the row. A
+/// projection collected once its settlement was stored has no payload left.
+pub fn releaseOwedHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64) void {
+    const payload = self.answerPayloadForTarget(target) orelse return;
+    std.debug.assert(payload.host_link == .owed and payload.host_promise == promise);
+    payload.host_promise = 0;
+    payload.host_link = .none;
+}
+
+/// One projection a Host promise still owes, as its answer's link names it.
+pub const Owed = struct {
+    promise: u64,
+    export_position: model.ExportPosition,
+    answer_target: answers.AnswerTarget,
+};
+
+/// The projections Host promises still owe on this session, read from the
+/// session's own registry. Releasing a link while iterating is safe: the
+/// registry does not change.
+pub const OwedIterator = struct {
+    owner: *Session,
+    index: usize = 0,
+
+    pub fn next(self: *OwedIterator) ?Owed {
+        const registry = self.owner.local_promises orelse return null;
+        while (self.index < registry.projections.items.len) {
+            const position = registry.projections.items[self.index];
+            self.index += 1;
+            const purpose = self.owner.exports.purposePtr(position) orelse unreachable;
+            const target = self.owner.answerTargetNamed(purpose.local_promise_answer.name()) orelse continue;
+            const payload = self.owner.answerPayloadForTarget(target) orelse continue;
+            if (payload.host_link != .owed) continue;
+            return .{ .promise = payload.host_promise, .export_position = position, .answer_target = target };
+        }
+        return null;
+    }
+};
+
+pub fn owedHostPromises(self: *Session) OwedIterator {
+    return .{ .owner = self };
+}
+
 /// Mark the projection behind `target` as holding a stored settlement whose
 /// carrier outbound pressure refused. The Peer retries it from
 /// `deferredSettlement`.
