@@ -11,6 +11,7 @@ const engine = glowcap.ocapn.engine;
 const crypto = glowcap.foundation.crypto;
 const Node = engine.Node;
 
+const harness = @import("../harness.zig");
 const expectChainIsFilter = @import("support.zig").expectChainIsFilter;
 
 fn namesRecipient(_: anytype, row: anytype, peer: engine.PeerHandle) bool {
@@ -115,4 +116,89 @@ test "each batch removal unlinks the head, a middle row, and the tail" {
     _ = node.giftIdFailed(tickets[2]);
     try std.testing.expectEqual(@as(usize, 0), try batchChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
+}
+
+test "removing a recipient without a close retires only its batches" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe4)));
+    defer node.deinit();
+
+    const removed = try node.registerPeer(.{});
+    const staying = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    const gift = try exporterGift(&node, exporter);
+    var ticket: [1]u64 = undefined;
+    for (0..2) |i| {
+        _ = try stageGifts(&node, removed, 60 + i, gift, &ticket);
+        _ = try stageGifts(&node, staying, 70 + i, gift, &ticket);
+    }
+
+    node.removePeer(removed);
+    try std.testing.expectEqual(@as(usize, 2), node.inline_passable_batches.rows.count());
+    try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, staying));
+    try std.testing.expectEqual(@as(usize, 2), node.pendingGiftEffects());
+}
+
+test "closing a gift's home unlinks its batches from a recipient that stays" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe5)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const closing_home = try node.registerPeer(.{});
+    const staying_home = try node.registerPeer(.{});
+    const closing_gift = try exporterGift(&node, closing_home);
+    const staying_gift = try exporterGift(&node, staying_home);
+    var ticket: [1]u64 = undefined;
+    // The closing home's batches are the chain's tail and head.
+    _ = try stageGifts(&node, recipient, 60, closing_gift, &ticket);
+    _ = try stageGifts(&node, recipient, 61, staying_gift, &ticket);
+    _ = try stageGifts(&node, recipient, 62, closing_gift, &ticket);
+    try std.testing.expectEqual(@as(usize, 3), try batchChain(&node, recipient));
+
+    node.peer(closing_home).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
+    node.removePeer(closing_home);
+    try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 1), node.inline_passable_batches.rows.count());
+
+    node.peer(recipient).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 0), try batchChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 0), node.inline_passable_batches.rows.count());
+}
+
+test "a batch that finishes leaves its recipient's chain" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xe6)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const other = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    var counterparts: [3]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ recipient, other, exporter }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xe7 + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+    const gift = try exporterGift(&node, exporter);
+    var tickets: [3]u64 = undefined;
+    _ = try stageGifts(&node, recipient, 60, gift, tickets[0..1]);
+    _ = try stageGifts(&node, other, 61, gift, tickets[1..2]);
+    _ = try stageGifts(&node, recipient, 62, gift, tickets[2..3]);
+    try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
+
+    // The gift id finishes the tail batch.
+    try node.provideGiftId(tickets[0], &@as([glowcap.ocapn.model.handoff_gift_id_bytes]u8, @splat(0x6f)));
+    try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, other));
+
+    // A promise projection needs no gift id, so its batch finishes as it stages.
+    try node.peer(exporter).?.session_state.registerImport(.from(5));
+    const promise = try node.enrollForeign(exporter, model.FarRef.promise(5));
+    const target = node.peer(recipient).?;
+    try target.session_state.registerImport(.from(2));
+    try target.sendBorrowed(.{ .deliver = .{ .target = .{ .far = model.FarRef.object(2) }, .args = &.{.{ .reference = promise }} } });
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 2), node.inline_passable_batches.rows.count());
 }

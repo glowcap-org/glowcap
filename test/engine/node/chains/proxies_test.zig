@@ -80,3 +80,118 @@ test "a home's close retires only its proxies and each removal closes its gap" {
     try std.testing.expect(node.breakProxyListenerFire(staying, listeners[2])); // last
     try std.testing.expectEqual(@as(usize, 0), try proxyChain(&node, staying));
 }
+
+test "removing a home without a close, and closing recipients, unlink only their proxies" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xf4)));
+    defer node.deinit();
+
+    const removed = try node.registerPeer(.{});
+    const staying = try node.registerPeer(.{});
+    const recipient = try node.registerPeer(.{});
+    const middle = try node.registerPeer(.{});
+    const tail = try node.registerPeer(.{});
+    var counterparts: [2]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ removed, staying }, 0..) |*counterpart, home, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(home).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xf5 + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    // Each closing recipient is the sole recipient of one staying proxy.
+    _ = try project(&node, staying, tail, 4);
+    _ = try project(&node, removed, recipient, 4);
+    _ = try project(&node, staying, recipient, 5);
+    _ = try project(&node, staying, middle, 6);
+    _ = try project(&node, removed, recipient, 5);
+    _ = try project(&node, staying, recipient, 7);
+    try std.testing.expectEqual(@as(usize, 4), try proxyChain(&node, staying));
+
+    node.removePeer(removed);
+    try std.testing.expectEqual(@as(usize, 4), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 4), try proxyChain(&node, staying));
+    node.peer(middle).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 3), try proxyChain(&node, staying));
+    node.peer(tail).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 2), try proxyChain(&node, staying));
+}
+
+test "a shortening merge takes its source proxy from the middle of its home's chain" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xf7)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{ .captp_version = .next });
+    const recipient = try node.registerPeer(.{});
+    var counterpart = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(home).?, @as([crypto.seed_bytes]u8, @splat(0xf8)));
+    defer counterpart.deinit();
+    const home_peer = node.peer(home).?;
+
+    // The source is the middle of three proxies on the home's chain.
+    const source: u64 = 4;
+    const target: u64 = 6;
+    var source_shortening: model.ExportPosition = undefined;
+    for ([_]u64{ 2, source, target }) |position| {
+        try home_peer.session_state.registerImport(.from(position));
+        if (position == source) source_shortening = home_peer.session_state.exports.nextPosition();
+        try engine.listen.ensureShorteningListener(home_peer, .from(position));
+        const route = try node.enrollForeign(home, model.FarRef.promise(position));
+        _ = (try node.proxyForeignPromiseFulfill(recipient, route.routed.id)).?;
+    }
+    while ((try home_peer.step()) != .idle) {}
+    while (home_peer.takeOutbound()) |frame| {
+        var taken = frame;
+        taken.deinit();
+    }
+    try std.testing.expectEqual(@as(usize, 3), try proxyChain(&node, home));
+
+    const shortening_args = [_]model.Argument{
+        .{ .symbol = "fulfill" },
+        .{ .reference = .{ .near = model.NearRef.promise(target) } },
+    };
+    var shortening = try codec.syrup.encodeMessageForProfile(allocator, .next, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(source_shortening.int()) },
+        .args = &shortening_args,
+    } });
+    defer shortening.deinit();
+    try home_peer.recvBorrowed(shortening.view());
+    while ((try home_peer.step()) != .idle) {}
+    try std.testing.expectEqual(@as(usize, 2), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 2), try proxyChain(&node, home));
+}
+
+test "a retracted window withdraws its proxy from the middle of its home's chain" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xf9)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{});
+    const recipient = try node.registerPeer(.{});
+    const other = try node.registerPeer(.{});
+    var counterparts: [2]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ home, recipient }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xfa + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    var promises: [3]model.Reference = undefined;
+    for (&promises, 4..) |*promise, position| {
+        try node.peer(home).?.session_state.registerImport(.from(position));
+        promise.* = try node.enrollForeign(home, model.FarRef.promise(position));
+    }
+    // Nothing steps the home inside the window, so its queued listens stay.
+    _ = (try node.proxyForeignPromiseFulfill(other, promises[0].routed.id)).?;
+    const sender = node.peer(recipient).?;
+    try sender.session_state.registerImport(.from(2));
+    sender.openProvisional();
+    try sender.sendBorrowed(.{ .deliver = .{ .target = .{ .far = model.FarRef.object(2) }, .args = &.{.{ .reference = promises[1] }} } });
+    _ = (try node.proxyForeignPromiseFulfill(other, promises[2].routed.id)).?;
+    try std.testing.expectEqual(@as(usize, 3), try proxyChain(&node, home));
+
+    const Ignore = struct {
+        fn retracted(_: *anyopaque, _: engine.OutboundAnswerTarget) void {}
+    };
+    var context: u8 = 0;
+    sender.retractProvisional(&context, Ignore.retracted);
+    try std.testing.expectEqual(@as(usize, 2), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 2), try proxyChain(&node, home));
+}

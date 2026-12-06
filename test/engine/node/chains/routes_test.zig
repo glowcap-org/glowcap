@@ -139,6 +139,11 @@ test "redeemed routes chain on their exporter and leave with its close" {
     // A Host lift consumes the middle route.
     try std.testing.expect(node.consumeRedeemedRoute(routes[1]));
     try std.testing.expectEqual(@as(usize, 2), try redeemedChain(&node, exporter));
+    // A release retires the new middle route.
+    _ = try harness.mintRedeemedRoute(&node, recipient, exporter, 73, 43, "ocapn://127.0.0.1%3A9164.tcp");
+    node.retireReleasedRoute(routes[2]);
+    try std.testing.expect(node.redeemed.getPtr(routes[2]) == null);
+    try std.testing.expectEqual(@as(usize, 2), try redeemedChain(&node, exporter));
 
     node.removePeer(exporter);
     try std.testing.expectEqual(@as(usize, 0), node.redeemed.count());
