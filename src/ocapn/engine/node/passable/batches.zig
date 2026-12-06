@@ -165,7 +165,8 @@ pub fn insertRow(self: *Node, batch_id: passable.BatchId, batch: Batch) void {
 }
 
 /// Remove one batch row and close the gaps on its recipient's chain and on
-/// each occurrence's home chain.
+/// each occurrence's home chain. Every terminal path works on a batch this
+/// returned, so a close its escrowed break causes finds none of its links.
 pub fn removeRow(self: *Node, batch_id: passable.BatchId) ?Batch {
     const rows = &self.inline_passable_batches.rows;
     const removed = rows.fetchRemove(batch_id) orelse return null;
@@ -175,7 +176,7 @@ pub fn removeRow(self: *Node, batch_id: passable.BatchId) ?Batch {
     return removed.value;
 }
 
-/// Take each occurrence of a row just removed from `Rows` off its home's
+/// Take each occurrence of a row `removeRow` just removed off its home's
 /// chain. Each read follows the unlink before it, which may have rewritten
 /// this row's own links.
 fn unlinkHomes(self: *Node, batch_id: passable.BatchId, batch: *const Batch) void {
@@ -216,14 +217,14 @@ pub fn stagedWithdrawn(self: *Node, peer_handle: PeerHandle, batch: passable.Bat
 }
 
 /// Retire batches charged to a recipient while that exact Peer is alive, the
-/// chain its membership slot heads. Nothing below stages a batch row.
+/// chain its membership slot heads. Nothing below stages a batch row. A
+/// refused escrowed break closes this session and drains the rest in here.
 pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
     const rows = &self.inline_passable_batches.rows;
     const head = &membership.chainsOf(self, peer_handle).recipient_batches;
-    while (Chain.pop(rows, peer_handle, head)) |removed| {
-        const batch_id = removed.key;
-        var batch = removed.value;
-        unlinkHomes(self, batch_id, &batch);
+    while (!Chain.isNone(head.*)) {
+        const batch_id = head.*;
+        var batch = removeRow(self, batch_id) orelse unreachable;
         gift_tickets.cancelBatch(self, batch_id, batch.first_ticket, batch.gifts.len);
         if (self.peer(peer_handle)) |recipient| {
             // tolerant: a closed session may already have discarded the row,
@@ -260,23 +261,18 @@ fn homedOn(_: passable.BatchId, batch: *const Batch, peer_handle: PeerHandle) bo
     return false;
 }
 
-/// Terminal Host cancellation keeps queued entropy actions as stale no-ops.
-/// Every chain empties with the table.
-pub fn cancelAll(self: *Node) void {
-    var batches = self.inline_passable_batches.rows.valueIterator();
-    while (batches.next()) |batch| batch.deinit(self);
-    self.inline_passable_batches.rows.clearRetainingCapacity();
-    var slots = self.peers.valueIterator();
-    while (slots.next()) |slot| {
-        slot.chains.recipient_batches = .none;
-        slot.chains.batch_homes = .none;
-    }
+/// Retire every batch as its recipient's close does, at terminal Host
+/// cancellation and at Node teardown. Each batch is on its recipient's chain,
+/// and a close inside the walk adds or removes no member.
+pub fn retireAll(self: *Node) void {
+    var members = self.peers.handleIterator();
+    while (members.next()) |peer_handle| retireRecipient(self, peer_handle);
+    std.debug.assert(self.inline_passable_batches.rows.count() == 0);
 }
 
-/// Node teardown releases the aggregate while every recipient Peer is live.
+/// Free the aggregate `retireAll` emptied.
 pub fn deinitAll(self: *Node) void {
-    var batches = self.inline_passable_batches.rows.valueIterator();
-    while (batches.next()) |batch| batch.deinit(self);
+    std.debug.assert(self.inline_passable_batches.rows.count() == 0);
     self.inline_passable_batches.rows.deinit(self.allocator);
     self.inline_passable_batches.provisional_proxies.deinit(self.allocator);
     std.debug.assert(self.inline_passable_batches.action_reservations == 0);

@@ -259,13 +259,16 @@ pub fn sweepForPeer(self: *Node, peer_handle: PeerHandle) void {
         if (proxy.recipients.items.len == 0) topology.remove(self, key.proxy);
     }
     topology.Chain.assertDrained(&self.promise_proxies, peer_handle, holdsRecipient);
+    breakHomedOn(self, peer_handle);
+}
 
-    const homes = &membership.chainsOf(self, peer_handle).proxy_homes;
-    while (homes.*) |wire_pos| {
-        const key: topology.HomeKey = .{ .home = peer_handle, .wire_pos = wire_pos };
-        breakTaken(self, topology.takeSettled(self, key) orelse unreachable);
-    }
-    topology.Chain.assertDrained(&self.promise_proxies, peer_handle, homedOn);
+/// Take each proxy on a home's chain out of every index, then break its
+/// recipients.
+fn breakHomedOn(self: *Node, home: PeerHandle) void {
+    const homes = &membership.chainsOf(self, home).proxy_homes;
+    while (homes.*) |wire_pos|
+        breakTaken(self, topology.takeSettled(self, .{ .home = home, .wire_pos = wire_pos }) orelse unreachable);
+    topology.Chain.assertDrained(&self.promise_proxies, home, homedOn);
 }
 
 // The Debug walks behind `assertDrained` visit every proxy, so each also
@@ -285,11 +288,17 @@ fn homedOn(key: topology.HomeKey, proxy: *const topology.Proxy, peer_handle: Pee
 /// Node destruction takes each committed proxy out and breaks its recipients
 /// while borrowed peers and their stores are still live. Node-owned peers are
 /// subsequently destroyed. Borrowed peers retain the terminal settlement.
+/// Each proxy is on its home's chain, and its home is a member: `insert`
+/// links it there, and `removePeer` sweeps a home before it leaves.
+pub fn breakAll(self: *Node) void {
+    var members = self.peers.handleIterator();
+    while (members.next()) |home| breakHomedOn(self, home);
+    std.debug.assert(self.promise_proxies.count() == 0);
+}
+
+/// Free the proxy tables `breakAll` emptied.
 pub fn deinitAll(self: *Node) void {
-    while (self.promise_proxies.count() != 0) {
-        var it = self.promise_proxies.keyIterator();
-        breakTaken(self, topology.takeSettled(self, it.next().?.*).?);
-    }
+    std.debug.assert(self.promise_proxies.count() == 0);
     actions.assertNoProxyReservations(self);
     self.promise_proxies.deinit(self.allocator);
     self.proxy_by_listener.deinit(self.allocator);
