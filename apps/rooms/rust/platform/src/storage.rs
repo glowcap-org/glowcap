@@ -10,6 +10,22 @@ use std::{
 };
 pub mod atomic;
 pub mod session;
+#[cfg(feature = "test-support")]
+thread_local! {
+	static SYNCED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// Flush `file` to disk, counted on this thread when a test counts a path's
+/// fsyncs.
+fn sync(file: &File) -> io::Result<()> {
+	#[cfg(feature = "test-support")]
+	SYNCED.with(|synced| synced.set(synced.get() + 1));
+	file.sync_all()
+}
+/// The fsyncs this thread has made through this module since it started.
+#[cfg(feature = "test-support")]
+pub fn synced() -> u64 {
+	SYNCED.with(std::cell::Cell::get)
+}
 #[cfg(test)]
 mod tests;
 #[derive(Debug)]
@@ -110,10 +126,10 @@ pub fn create_directory(path: &Path) -> io::Result<()> {
 	// disappear on restart. Persist each new directory entry up to the first
 	// existing ancestor before allowing document replacement.
 	for created in &missing {
-		File::open(created)?.sync_all()?;
+		sync(&File::open(created)?)?;
 	}
 	if !missing.is_empty() {
-		File::open(ancestor)?.sync_all()?;
+		sync(&File::open(ancestor)?)?;
 	}
 	Ok(())
 }
@@ -180,7 +196,7 @@ impl Directory {
 	}
 
 	pub fn sync(&self) -> io::Result<()> {
-		self.directory.sync_all()
+		sync(&self.directory)
 	}
 }
 

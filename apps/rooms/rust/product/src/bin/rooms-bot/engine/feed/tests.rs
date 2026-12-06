@@ -38,10 +38,10 @@ fn feeding(root: &Scratch) -> Feed {
 		news: Notify::new(),
 		over: Cell::new(false),
 		called_off: watch::channel(false).0,
-		answering: Answering {
+		answering: Cell::new(Answering {
 			questions: true,
 			approvals: false,
-		},
+		}),
 		replied: broadcast::Sender::new(REPLIES),
 	}
 }
@@ -94,6 +94,20 @@ fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
 		answer: Some(pick(1)),
 	}));
 	assert_eq!(feed.answer(control, Reply::Decline), Err(SETTLED));
+}
+
+/// Approvals wait for a reader only once the operator's reference lists the
+/// turn. Until then, and when the listing fails, questions follow whether
+/// the askers can answer them.
+#[test]
+fn approvals_are_answerable_only_once_the_operators_reference_lists_the_turn() {
+	let root = Scratch::create("bot-feed-listed");
+	let feed = feeding(&root);
+	let (unlisted, _) = feed.answers();
+	assert!(unlisted.questions && !unlisted.approvals, "{unlisted:?}");
+	feed.listed();
+	let (listed, _) = feed.answers();
+	assert!(listed.questions && listed.approvals, "{listed:?}");
 }
 
 #[test]

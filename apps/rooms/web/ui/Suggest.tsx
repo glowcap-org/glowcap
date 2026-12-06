@@ -28,6 +28,9 @@ import { rank } from "./complete.ts";
  * reader is part-way through naming one of them. */
 const OFFERS = 8;
 
+/** What the list reads of a key press. */
+type SuggestKey = Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation">;
+
 interface Suggest {
 	/** Spread onto the input: what it is, whether the list is up, and which row
 	 * it is standing on. */
@@ -44,7 +47,7 @@ interface Suggest {
 	/** Give this the keydown first. True means the list answered the key and the
 	 * field should not: the arrows walk it, Escape puts it down, and Enter
 	 * means something different while a row is picked. */
-	keyDown: (event: KeyboardEvent) => boolean;
+	keyDown: (event: SuggestKey) => boolean;
 	/** Call when the value changes by typing, which steps out of the list so the
 	 * next Enter is about the words in the field rather than a row picked before
 	 * them, and offers again a list Escape put down. */
@@ -124,7 +127,7 @@ export function SuggestRow(
 }
 
 export function useSuggest(
-	{ id, label, offers, hints, commands = false, value, sigil, onTake }: {
+	{ id, label, offers, hints, commands = false, value, sigil, held = false, onTake }: {
 		/** The field's own id. The list and its rows are named from it. */
 		id: string;
 		/** What the field is, for a reader who has only the list. */
@@ -142,6 +145,9 @@ export function useSuggest(
 		/** The mark the rows wear, so an offered name looks like the named things
 		 * already on the page. */
 		sigil: string;
+		/** The field's form is in flight, so the field holds its value: it shows
+		 * no list and takes no name. */
+		held?: boolean;
 		/** Take this name into the field. Refocusing is the caller's, because only
 		 * it knows which element the caret belongs to. */
 		onTake: (name: string) => void;
@@ -151,8 +157,9 @@ export function useSuggest(
 	const [caret, setCaret] = useState(false);
 	const [down, setDown] = useState(false);
 	const said = value.trim().toLowerCase();
-	// A field without the caret has nobody typing in it, so it finishes nothing.
-	const matches = caret && !down ? offered(offers ?? [], said, commands) : [];
+	// A field without the caret has nobody typing in it, and a held field's
+	// value is the one its form is sending, so neither finishes anything.
+	const matches = caret && !down && !held ? offered(offers ?? [], said, commands) : [];
 	const listing = matches.length > 0;
 	// A field that can finish names says so for as long as it can, rather than
 	// only while its list is up. The two are different claims: one is what this

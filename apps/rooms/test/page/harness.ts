@@ -9,6 +9,7 @@
 import { errors, type Locator, type Page } from "playwright";
 import { inkContrast } from "../ink_contrast.ts";
 import { fail } from "../support/fail.ts";
+import { takesPress } from "../support/takes_press.ts";
 import { delay, until } from "../support/wait.ts";
 import { factDmDirect, factDmRelay } from "../../lib/text/conversation.ts";
 import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
@@ -259,7 +260,7 @@ export async function reachDirectoryOnCard(
 	if (await label() !== "Connect") return "question";
 	await tab.click("#joinBtn");
 	await tab.waitForFunction(
-		(expectedRoom) => {
+		({ expectedRoom, takesPress }) => {
 			const lineEnabled = () => {
 				const line = document.getElementById("line");
 				return line instanceof HTMLTextAreaElement && !line.disabled;
@@ -270,15 +271,16 @@ export async function reachDirectoryOnCard(
 					(document.getElementById("roomName")?.textContent ?? "").trim() === expectedRoom &&
 					lineEnabled();
 			}
-			// Progress is delayed; readiness follows the control.
-			if (button.disabled) return false;
+			// Progress is delayed, so readiness follows the control: a busy one
+			// is still pressing.
+			if (!button.matches(takesPress)) return false;
 			const room = document.getElementById("room");
 			if (room instanceof HTMLElement && room.offsetParent !== null) return true;
 			return expectedRoom !== null &&
 				(document.getElementById("roomName")?.textContent ?? "").trim() === expectedRoom &&
 				lineEnabled();
 		},
-		expectedRoom ?? null,
+		{ expectedRoom: expectedRoom ?? null, takesPress },
 		{ timeout: 60_000 },
 	).catch(async () =>
 		fail(

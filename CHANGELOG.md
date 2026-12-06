@@ -62,6 +62,7 @@ Releases before 0.1.7 are in the
 
 - The Loam C ABI returns a code of its own for seven storage refusals that returned `GLOWCAP_ERR_INVALID_ARGUMENT`. `WriteWouldBlock` and `ResidentCapacity` return `GLOWCAP_ERR_WOULD_BLOCK`, and `Overflow` returns `GLOWCAP_ERR_INTERNAL`. `StorageCapacity` and `TransactionCapacity` return `GLOWCAP_ERR_IO`, and `RevisionConflict` and `StaleWriter` return `GLOWCAP_LOAM_ERR_UNCHANGED`. Match these codes where code treated them as an invalid argument. The Rust binding no longer stops its Host when a storage completion is stale.
 - A storage read that fails is reported to the operation, durable-name fetch, or live startup that asked for it and no longer also stops the Host. The Loam C ABI's work completion returns OK for such a read, and returns the read's error only when nothing was waiting on it.
+- A Rooms bot starts its agent on a message sooner. Its line in the conversation posts while the bot lists the work for its operator, and an agent that waits from earlier work gets the message before the bot shows the work in the agent's thread.
 - The Rust binding's `ErrorKind` has a `WouldBlock` variant for `GLOWCAP_ERR_WOULD_BLOCK`. Match `ErrorKind::WouldBlock` where code matched `ErrorKind::Other(WOULD_BLOCK)`, because that code no longer reaches `Other`.
 - A Python `Connector` refuses a realizer that cannot take its five positional arguments (`host`, `locator`, `handshake_timeout_ms`, `introducer`, `pending_dial`) with a `TypeError` when it is built. A four-parameter function used to fail at its first dial as `PEER_UNREACHABLE`.
 - A turn in a Rooms bot session carries the link its line shared, so a page that reloads a hosted workspace still answers and stops a pending turn when the room no longer replays that line. A page or session of an earlier release refuses a turn that carries the link. Upgrade the Rooms directory, session, bots, and page together.
@@ -186,7 +187,7 @@ Releases before 0.1.7 are in the
 - When a Rooms card's work changes how it stands, a screen reader hears the work's name with the new words, instead of a bare "Done" or "Failed with exit code 1".
 - While you type into a Rooms terminal that has trimmed its oldest output, a screen reader hears only what changed, instead of the whole screen again.
 - Choosing a Rooms bot session's setting with the keyboard leaves focus on that setting while the change is pending, instead of dropping it to the page.
-- Answering a Rooms bot's question with a choice marks that choice busy and keeps every choice held until the bot settles the question, so a second press cannot send another answer. When the question settles, focus stays in the record, and a refused answer returns focus to the choice. A screen reader hears the question as the name of its choices, where it heard only "Choices".
+- Answering a Rooms bot's question with a choice marks that choice busy and keeps every choice held until the bot settles the question, so a second press cannot send another answer. When the question settles, focus stays in the record. A screen reader hears the question as the name of its choices, where it heard only "Choices".
 - An opened Rooms bot session or record that loses its host says so to a screen reader. Its cards in the conversation stay quiet, so a host going away is not told once per card.
 - Dim text in a Rooms terminal keeps at least 4.5:1 contrast in its default color on both light and dark themes, where it fell to 3.5:1 or less on the light theme.
 - The setting pills in a Rooms bot session's head take a press across the page's full target height, where they took one only on their 20-pixel drawing.
@@ -198,6 +199,9 @@ Releases before 0.1.7 are in the
 - A Rooms message whose only content was a bot card for something that is gone says **This is no longer available.** instead of standing as an empty bubble.
 - A Rooms notice no longer starts over when a dialog opens or closes while it is up: it keeps its remaining time.
 - Pressing **Join** or **Retry joining** in a Rooms composer keeps the button in place, showing **Joining…**, until the room is joined. Typing then continues in the message field, where the button used to vanish and drop keyboard focus to the page.
+- Pressing a Rooms button from the keyboard, or Enter in a field, checkbox, or radio that sends its form, keeps focus there while the work runs, where focus used to drop to the page.
+- An address typed into the Rooms bot link field while a link was being added is no longer cleared. Sharing a room's archive keeps the member's name in its field until the share is done, so the confirmation names the member the field shows.
+- The **Here** or **Away** menu on a Rooms room card shows a change still on its way, as the top bar's menu does, where it looked settled before.
 
 ## [0.1.9] - 2026-11-27
 

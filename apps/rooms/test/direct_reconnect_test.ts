@@ -10,6 +10,7 @@ import { createElement as h, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "./assert.ts";
 import { fakeHandle } from "./support/managed_link.ts";
+import { attributes, pressState } from "./support/markup.ts";
 import { registrationId } from "./support/registration.ts";
 import type { RoomsBrowserController } from "../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../web/ui/controller/session.ts";
@@ -104,20 +105,6 @@ function page(session: RoomsSessionController) {
 	return { draw, load, held, setLine, close: () => projection.dispose() };
 }
 
-/** The opening tag of the element `id` names in `html`. */
-function tag(html: string, id: string): string {
-	const at = html.indexOf(`id="${id}"`);
-	assert(at >= 0, `${id} is drawn: ${html}`);
-	return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at));
-}
-
-/** The attributes on the opening tag of the element `id` names in `html`. */
-function attributes(html: string, id: string): Map<string, string> {
-	return new Map(
-		[...tag(html, id).matchAll(/\s([\w-]+)(?:="([^"]*)")?/g)].map((match) => [match[1], match[2] ?? ""]),
-	);
-}
-
 Deno.test("a reconnect pressed in the composer waits in the banner too, and its refusal is said in both", async () => {
 	let settle: (said: string) => void = () => {};
 	const session = fakeHandle<RoomsSessionController>({
@@ -134,20 +121,20 @@ Deno.test("a reconnect pressed in the composer waits in the banner too, and its 
 		await shown.load();
 		const before = shown.draw();
 		assert(!before.includes('id="sendBtn"'), "the press takes the send's place");
-		assert(!tag(before, "dmReconnect").includes("disabled"), "the banner offers the press");
-		assert(!tag(before, "dmReconnectSend").includes("disabled"), "and so does the composer");
+		assertEquals(pressState(before, "dmReconnect"), "offered", "the banner offers the press");
+		assertEquals(pressState(before, "dmReconnectSend"), "offered", "and so does the composer");
 		assert(shown.held.press != null, "the composer's slot holds the press");
 		shown.held.press();
 		const waiting = shown.draw();
-		assert(tag(waiting, "dmReconnectSend").includes("disabled"), "the press waits where it was made");
-		assert(tag(waiting, "dmReconnect").includes("disabled"), "and in the banner, which was not pressed");
+		assertEquals(pressState(waiting, "dmReconnectSend"), "busy", "the press waits where it was made");
+		assertEquals(pressState(waiting, "dmReconnect"), "busy", "and in the banner, which was not pressed");
 		settle(refusal);
 		await Promise.resolve();
 		await Promise.resolve();
 		const refused = shown.draw();
 		assertEquals(refused.split(refusal).length, 3, `the refusal is said in both places: ${refused}`);
-		assert(!tag(refused, "dmReconnect").includes("disabled"), "and both offer the press again");
-		assert(!tag(refused, "dmReconnectSend").includes("disabled"), refused);
+		assertEquals(pressState(refused, "dmReconnect"), "offered", "and both offer the press again");
+		assertEquals(pressState(refused, "dmReconnectSend"), "offered", refused);
 	} finally {
 		shown.close();
 	}
@@ -167,13 +154,13 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 		shown.setLine("live");
 		shown.setLine("closed");
 		const closed = shown.draw();
-		assert(!tag(closed, "dmReconnectSend").includes("disabled"), "the new closing can be reconnected");
+		assertEquals(pressState(closed, "dmReconnectSend"), "offered", "the new closing can be reconnected");
 		shown.held.press();
 		first.resolve(refusal);
 		await Promise.resolve();
 		await Promise.resolve();
 		const pending = shown.draw();
-		assert(tag(pending, "dmReconnectSend").includes("disabled") && !pending.includes(refusal), pending);
+		assert(pressState(pending, "dmReconnectSend") === "busy" && !pending.includes(refusal), pending);
 		second.resolve("");
 	} finally {
 		shown.close();
@@ -197,20 +184,16 @@ Deno.test("a room's join pressed in the composer stays there, busy, until the jo
 	assertEquals(followStartedJoin(pressed, "#general", false, true), null, "a joined room drops the press");
 	const press = (busy: boolean, disabled: boolean) =>
 		renderToStaticMarkup(
-			h(JoinPress, {
-				busy,
-				disabled,
-				started: true,
-				field: { current: null },
-				onPress: () => {},
-				children: composerJoining,
-			}),
+			h(JoinPress, { busy, disabled, field: { current: null }, onPress: () => {}, children: composerJoining }),
 		);
-	const waiting = press(true, true);
-	const held = attributes(waiting, "roomReconnect");
-	assertEquals(held.get("type"), "button", waiting);
-	assertEquals(held.get("disabled"), "", `the press waits for its join: ${waiting}`);
+	const waiting = press(true, false);
+	assertEquals(attributes(waiting, "roomReconnect").get("type"), "button", waiting);
+	assertEquals(pressState(waiting, "roomReconnect"), "busy", `the press waits for its join: ${waiting}`);
 	assert(waiting.includes(composerJoining), waiting);
-	const offered = press(false, false);
-	assert(!attributes(offered, "roomReconnect").has("disabled"), `a press at rest is offered: ${offered}`);
+	assertEquals(
+		pressState(press(false, true), "roomReconnect"),
+		"disabled",
+		"a directory away leaves nothing to press",
+	);
+	assertEquals(pressState(press(false, false), "roomReconnect"), "offered", "a press at rest is offered");
 });
