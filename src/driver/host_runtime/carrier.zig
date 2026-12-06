@@ -187,6 +187,8 @@ fn closeWireFailure(self: *HostRuntime, wire: *Wire, failure: ?OperationFailure)
     if (failure) |reported| noteWireCloseFailure(wire, reported);
     if (!wire.closed) {
         wire.closed = true;
+        // A closed wire holds nothing the sweep can move (`listable`).
+        self.held_wires.remove(wire);
         armCarrierCloseDeadline(self, wire, self.nowMs() +| transport_close_ms);
         const reason = if (wire.close_failure) |value| value.chain.primaryName() else "connection closed";
         wire.session.host.transportClosed(wire.session, reason) catch |err|
