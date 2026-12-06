@@ -146,6 +146,7 @@ fn waitForStop(io: std.Io) std.Io.Cancelable!void {
 /// process that has not installed yet. No wait may be polling the pipe, and
 /// the handlers stay installed.
 pub fn uninstallForTest() void {
+    if (!builtin.is_test) @compileError("uninstallForTest is for tests: it closes the process stop pipe");
     const write_end = g_stop_write.swap(-1, .seq_cst);
     const read_end = g_stop_read.swap(-1, .seq_cst);
     if (write_end != -1) closeFd(write_end);
@@ -155,6 +156,7 @@ pub fn uninstallForTest() void {
 /// Test-only: clear the stop latch and empty the stop pipe so hermetic cases
 /// can re-arm. A failure to empty the pipe ends the test run.
 pub fn resetForTest() void {
+    if (!builtin.is_test) @compileError("resetForTest is for tests: it clears the process stop latch");
     g_stop.store(false, .seq_cst);
     const fd = g_stop_read.load(.seq_cst);
     if (fd == -1) return;
