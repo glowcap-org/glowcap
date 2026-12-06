@@ -34,11 +34,14 @@ pub fn claimProjectedListenerFire(
     return true;
 }
 
-/// Settle every live recipient of a consumed proxy fire with the break
-/// escrowed when that recipient was admitted. No allocation is permitted
-/// here: after the home fire is consumed there is no event to retry.
-fn breakRecipients(self: *Node, row: *topology.Proxy) void {
-    for (row.recipients.items) |*recipient| breakRecipient(self, recipient);
+/// Settle every recipient of a proxy already taken out of every index and
+/// chain with the break escrowed when that recipient was admitted, then free
+/// it. A break can close a recipient's session, whose sweep then finds none
+/// of these rows. No allocation is permitted here: there is no event to retry.
+fn breakTaken(self: *Node, taken: topology.Proxy) void {
+    var proxy = taken;
+    for (proxy.recipients.items) |*recipient| breakRecipient(self, recipient);
+    topology.deinitStorage(self, &proxy);
 }
 
 /// Settle a recipient's projection with the break escrowed at admission.
@@ -209,9 +212,7 @@ pub fn breakListenerFire(self: *Node, home_peer: PeerHandle, listener_export: u6
         .home = home_peer,
         .listener_export = listener_export,
     }) orelse return false;
-    var proxy = topology.takeSettled(self, home_key) orelse return false;
-    breakRecipients(self, &proxy);
-    topology.deinitStorage(self, &proxy);
+    breakTaken(self, topology.takeSettled(self, home_key) orelse return false);
     return true;
 }
 
@@ -244,8 +245,8 @@ pub fn consumeProjectedListenerFire(
 /// Logical session close is the proxy authority boundary. A recipient closure
 /// retires each of that session's recipients and its reserved action, the
 /// chain its membership slot heads, and removes a proxy left with none. A home
-/// closure then spends every recipient's terminal escrow before removing the
-/// topology, for each proxy on its chain. Admission never makes a session a
+/// closure then takes each proxy on its chain out of every index before
+/// spending its recipients' terminal escrow. Admission never makes a session a
 /// recipient of its own promise, so the two drains touch different rows.
 /// `removePeer` repeats this operation safely if an embedder skips close.
 pub fn sweepForPeer(self: *Node, peer_handle: PeerHandle) void {
@@ -262,8 +263,7 @@ pub fn sweepForPeer(self: *Node, peer_handle: PeerHandle) void {
     const homes = &membership.chainsOf(self, peer_handle).proxy_homes;
     while (homes.*) |wire_pos| {
         const key: topology.HomeKey = .{ .home = peer_handle, .wire_pos = wire_pos };
-        breakRecipients(self, self.promise_proxies.getPtr(key) orelse unreachable);
-        topology.remove(self, key);
+        breakTaken(self, topology.takeSettled(self, key) orelse unreachable);
     }
     topology.Chain.assertDrained(&self.promise_proxies, peer_handle, homedOn);
 }
@@ -282,18 +282,13 @@ fn homedOn(key: topology.HomeKey, proxy: *const topology.Proxy, peer_handle: Pee
     return key.home == peer_handle;
 }
 
-/// Node destruction breaks committed proxies while borrowed peers and their
-/// stores are still live, then retires the topology. Node-owned peers are
+/// Node destruction takes each committed proxy out and breaks its recipients
+/// while borrowed peers and their stores are still live. Node-owned peers are
 /// subsequently destroyed. Borrowed peers retain the terminal settlement.
 pub fn deinitAll(self: *Node) void {
     while (self.promise_proxies.count() != 0) {
-        var it = self.promise_proxies.iterator();
-        const entry = it.next().?;
-        const key = entry.key_ptr.*;
-        var proxy = entry.value_ptr.*;
-        breakRecipients(self, entry.value_ptr);
-        self.promise_proxies.removeByPtr(entry.key_ptr);
-        topology.deinitProxy(self, key, &proxy);
+        var it = self.promise_proxies.keyIterator();
+        breakTaken(self, topology.takeSettled(self, it.next().?.*).?);
     }
     actions.assertNoProxyReservations(self);
     self.promise_proxies.deinit(self.allocator);

@@ -275,9 +275,10 @@ pub fn remove(self: *Node, key: HomeKey) void {
     deinitProxy(self, key, &proxy);
 }
 
-/// Take a proxy whose home listener fired out of every index and release
-/// that listener. Nothing can find it while its resolution stages, so no
-/// admission can grow the list the caller walks. The caller then frees it
+/// Take a settling proxy out of every index and release its home listener:
+/// that listener fired, or its home or the Node is going away. Nothing can
+/// find it while the caller walks its recipients, so no admission grows the
+/// list and no session's close removes from it. The caller then frees it
 /// with `deinitStorage`.
 pub fn takeSettled(self: *Node, key: HomeKey) ?Proxy {
     var proxy = take(self, key) orelse return null;

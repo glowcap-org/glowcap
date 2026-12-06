@@ -288,14 +288,16 @@ pub const Node = struct {
     /// redeemed table). Borrowed peers survive with their Node-dependent session
     /// authority already retired and their services pointer severed.
     pub fn deinit(self: *Node) void {
+        // Spend every committed recipient's terminal escrow while borrowed
+        // Peer stores are still reachable. A refused break closes its session
+        // here, and that close sweeps the batch tables, so they go after.
+        proxy_settlement.deinitAll(self);
+
         // Batches charge recipient Peers and may own a consumed proxy fire, so
         // retire them while every borrowed recipient store is still reachable.
+        // Node-owned peers are destroyed immediately afterward. Borrowed peers
+        // retain the correlated break.
         passable_batches.deinitAll(self);
-
-        // Spend every committed recipient's terminal escrow while borrowed
-        // Peer stores are still reachable. Node-owned peers are destroyed
-        // immediately afterward; borrowed peers retain the correlated break.
-        proxy_settlement.deinitAll(self);
 
         var peer_it = self.peers.valueIterator();
         while (peer_it.next()) |s| {

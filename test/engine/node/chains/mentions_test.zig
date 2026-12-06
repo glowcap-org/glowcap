@@ -2,6 +2,9 @@
 //! that mentions a promise it already settled gets the ordinary admission of
 //! that mention, in each profile, and a fire that mentions its own promise
 //! gets the same. A fire whose whole value is its own promise is a cycle.
+//! A recipient whose break its store refuses closes inside the walk that
+//! breaks it, in a fire, its home's close, or the Node's teardown, and the
+//! walk ends cleanly.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -88,10 +91,15 @@ fn openPeers(node: *Node, profile: model.CaptpVersion, counterparts: *[3]engine.
         try node.registerPeer(.{}),
         try node.registerPeer(.{}),
     };
+    try openSessions(node, peers, counterparts);
+    return peers;
+}
+
+/// Open each registered peer's session with its partner in `counterparts`.
+fn openSessions(node: *Node, peers: [3]engine.PeerHandle, counterparts: *[3]engine.Peer) !void {
     for (counterparts, peers, 0..) |*counterpart, peer, i| {
         counterpart.* = try harness.openKeyedSessionWithCounterpart(std.testing.allocator, node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xd6 + i))));
     }
-    return peers;
 }
 
 /// A home settles its promise 4, then settles its promise 5 with a value that
@@ -245,4 +253,54 @@ test "a recipient whose break the store refuses closes inside the fire, and the 
     try std.testing.expect(!closing.sessionIsOpen());
     try std.testing.expectEqual(@as(usize, 0), try proxy_support.recipientChain(&node, relayed[0].peer));
     try expectBroken(&node, home, relayed[1..], engine.resolution_chain.cycle_message);
+}
+
+test "a recipient whose break the store refuses closes inside its home's close, and the close ends cleanly" {
+    var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0xdd)));
+    defer node.deinit();
+    var counterparts: [3]engine.Peer = undefined;
+    const home, const first, const second = try openPeers(&node, .v1_0, &counterparts);
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    // The refusing session holds the first row and the last, past another's.
+    _, const relayed = try projectToTwo(&node, home, first, second);
+    try join(&node, home, first, 4);
+    const closing = node.peer(first).?;
+    closing.session_state.limits.max_retained_sent_answer_bytes = 0;
+    node.peer(home).?.closeSession();
+
+    try std.testing.expect(!closing.sessionIsOpen());
+    try std.testing.expectEqual(@as(usize, 0), node.promise_proxies.count());
+    try std.testing.expectEqual(@as(usize, 0), try proxy_support.recipientChain(&node, first));
+    try std.testing.expectEqual(@as(usize, 0), try proxy_support.recipientChain(&node, second));
+    const after = node.peer(second).?;
+    try std.testing.expect(after.sessionIsOpen());
+    const resolution = projection_support.resolution(&after.session_state, relayed[1].answer).?;
+    try std.testing.expectEqualStrings(escrowed_reason, resolution.@"break".message);
+}
+
+test "a recipient whose break the store refuses closes inside the Node's teardown, which ends cleanly" {
+    const allocator = std.testing.allocator;
+    var borrowed: [2]engine.Peer = .{ .initNegotiating(allocator), .initNegotiating(allocator) };
+    defer for (&borrowed) |*peer| peer.deinit();
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xde)));
+    var torn_down = false;
+    defer if (!torn_down) node.deinit();
+    const home = try node.registerPeer(.{});
+    const first = try node.registerPeerOver(&borrowed[0]);
+    const second = try node.registerPeerOver(&borrowed[1]);
+    var counterparts: [3]engine.Peer = undefined;
+    try openSessions(&node, .{ home, first, second }, &counterparts);
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+
+    _, const relayed = try projectToTwo(&node, home, first, second);
+    try join(&node, home, first, 4);
+    borrowed[0].session_state.limits.max_retained_sent_answer_bytes = 0;
+    node.deinit();
+    torn_down = true;
+
+    try std.testing.expect(!borrowed[0].sessionIsOpen());
+    try std.testing.expect(borrowed[1].sessionIsOpen());
+    const resolution = projection_support.resolution(&borrowed[1].session_state, relayed[1].answer).?;
+    try std.testing.expectEqualStrings(escrowed_reason, resolution.@"break".message);
 }
