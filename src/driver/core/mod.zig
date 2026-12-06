@@ -39,6 +39,10 @@ pub const testing = if (builtin.is_test) struct {
         try host_pump.condemn(core_host, session, kind, message);
     }
 
+    pub fn endSession(core_host: *host.Host, session: *host.HostSession, err: anyerror) void {
+        host_pump.endSession(core_host, session, err);
+    }
+
     pub fn markDirty(core_host: *host.Host, peer_handle: @import("engine").PeerHandle) void {
         host_pump.testing.markDirty(core_host, peer_handle);
     }

@@ -10,6 +10,7 @@ const glowcap = @import("glowcap");
 const test_host = @import("../../support/core_host.zig");
 const sealed_pair = @import("../../support/sealed_pair.zig");
 const harness = @import("harness.zig");
+const metrics = @import("../../support/alloc_metrics.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
@@ -356,4 +357,184 @@ test "a sealed session whose staged feed reaches the waterline leaves the whole 
     try std.testing.expect(tail != 0);
     try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
     try std.testing.expectEqual(tail, pair.b.feed_tail.len);
+}
+
+test "a held malformed tail ends its session once, with the decode abort and the decode cause alone" {
+    const allocator = std.testing.allocator;
+    var retained: metrics.LiveBytesAllocator = .{ .backing = allocator };
+    var client = test_host.init(allocator, @as([32]u8, @splat(0x61)), Host.Options.init(.unchecked, frame_cap));
+    defer client.deinit();
+    var server = test_host.init(allocator, @as([32]u8, @splat(0x62)), Host.Options.init(.unchecked, frame_cap));
+    defer server.deinit();
+    var dials: std.ArrayList(harness.ParkedDial) = .empty;
+    defer dials.deinit(allocator);
+    const pair = try harness.openPair(allocator, &client, &server, "127.0.0.1:7173", &dials);
+    const session = pair.b;
+    // The terminal flush must leave earlier queued input for teardown.
+    _ = try client.fetch(pair.a, "nothing");
+    var offered = (try pair.a.takeOutbound()) orelse return error.NoFrame;
+    defer offered.deinit();
+    const queued = try glowcap.ocapn.engine.ownedFrameFromView(retained.allocator(), offered.view());
+    try session.served.port.peer.feedOwned(queued);
+    const queued_bytes = retained.liveBytes();
+    try std.testing.expect(queued_bytes > 0);
+    driver.core.testing.markDirty(&server, session.peer_handle);
+    try session.feed_tail.absorbBytes(allocator, "x");
+
+    try std.testing.expectError(error.SessionCondemned, session.resumeFeed());
+    try server.progressSessionCloses(0);
+
+    try std.testing.expect(session.isTerminating());
+    const cause = session.lastAbort() orelse return error.NoCauseRecorded;
+    try std.testing.expectEqualStrings("MalformedFrame", cause.error_name);
+    try std.testing.expect(cause.secondary_error_name.text == null);
+    try std.testing.expectEqual(@as(u8, 0), cause.secondary_error_count);
+
+    const flush = (try server.nextAction()) orelse return error.NoFlushAction;
+    try std.testing.expect(flush == .flush);
+    try std.testing.expectEqual(session.peer_handle, flush.flush);
+    var frames: usize = 0;
+    while (try session.takeOutbound()) |sent_value| {
+        var sent = sent_value;
+        defer sent.deinit();
+        frames += 1;
+        // tolerant: the partner refuses what follows an abort, and what it
+        // heard is asserted below.
+        client.feed(pair.a, sent.view()) catch {};
+    }
+    try std.testing.expectEqual(@as(usize, 1), frames);
+    const heard = pair.a.served.partnerAbort() orelse return error.NoAbortHeard;
+    const table = glowcap.ocapn.engine.abort_projection.abortForError(error.MalformedFrame).?;
+    try std.testing.expectEqual(table.kind, heard.kind);
+    try std.testing.expectEqualStrings(table.message, heard.message);
+
+    const close = (try server.nextAction()) orelse return error.NoCloseAction;
+    try std.testing.expect(close == .close);
+    try std.testing.expectEqual(session.peer_handle, close.close);
+    try std.testing.expectEqual(queued_bytes, retained.liveBytes());
+    try server.releaseSession(session);
+    try std.testing.expectEqual(@as(u64, 0), retained.liveBytes());
+}
+
+test "closing an outbound-pressured stream retires its retained read wake" {
+    try expectRetiredStreamWake(false);
+    try expectRetiredStreamWake(true);
+}
+
+fn expectRetiredStreamWake(drain_before_progress: bool) !void {
+    const allocator = std.testing.allocator;
+    var held: PressuredPair = .{ .client = undefined, .server = undefined };
+    try held.open(allocator);
+    defer held.deinit(allocator);
+    const session = held.pair.b;
+    try held.drain();
+    try setWaterlineOverQueue(&held.server, session);
+
+    // There is already a full frame in the tail. The first reply fills the
+    // outbound queue, so the second frame leaves a real resume wake.
+    _ = try held.client.fetch(held.pair.a, "nothing");
+    var frame = (try held.pair.a.takeOutbound()) orelse return error.NoFrame;
+    defer frame.deinit();
+    var prefix: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+    try session.feed_tail.absorbBytes(allocator, stream_framing.renderPrefix(&prefix, frame.bytes().len));
+    try session.feed_tail.absorbBytes(allocator, frame.bytes());
+    try session.resumeFeed();
+    try std.testing.expect(session.flow.feed_resume_pending);
+    try std.testing.expect(session.outboundPressured());
+    const retained_len = session.feed_tail.len;
+    try std.testing.expect(retained_len != 0);
+
+    try held.server.beginSessionClose(session, .cancel, 0);
+    if (drain_before_progress) {
+        while (try session.takeTransportOutbound()) |outbound| {
+            var payload = outbound.payload;
+            payload.deinit();
+        }
+        try std.testing.expectEqual(.cancel_pending, session.lifecyclePhase());
+        try std.testing.expect(session.lastAbort() == null);
+    }
+    try held.server.progressSessionCloses(0);
+    try std.testing.expect(session.isTerminating());
+
+    // The byte-stream drain ends normally and only the scheduled cancellation
+    // chooses the abort, even if transport writes ran first.
+    const peer = session.served.port.peer;
+    var aborts: usize = 0;
+    while (try session.takeTransportOutbound()) |outbound| {
+        var payload = outbound.payload;
+        defer payload.deinit();
+        const body = try glowcap.ocapn.engine.decodeBodyView(peer.inboundCodec(), peer.inboundProfile(), payload.view());
+        if (body != .abort) continue;
+        try std.testing.expectEqual(.normal_shutdown, body.abort.kind);
+        aborts += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 1), aborts);
+    try std.testing.expect(session.lastAbort() == null);
+    try std.testing.expectEqual(retained_len, session.feed_tail.len);
+    try std.testing.expect(!session.flow.feed_resume_pending);
+    try std.testing.expect(!session.inboundResumable());
+    driver.core.testing.markDirty(&held.server, session.peer_handle);
+    try std.testing.expect(!session.control.flush_pending);
+    try held.server.releaseSession(session);
+}
+
+test "a pending cancellation still owns shutdown after another failure is reported" {
+    const allocator = std.testing.allocator;
+    var held: PressuredPair = .{ .client = undefined, .server = undefined };
+    try held.open(allocator);
+    defer held.deinit(allocator);
+    const session = held.pair.b;
+    try held.server.beginSessionClose(session, .cancel, 0);
+    driver.core.testing.endSession(&held.server, session, error.MalformedFrame);
+    try std.testing.expectEqual(.cancel_pending, session.lifecyclePhase());
+    const cause = session.lastAbort() orelse return error.NoCauseRecorded;
+    try std.testing.expectEqualStrings("MalformedFrame", cause.error_name);
+    try held.server.progressSessionCloses(0);
+    try std.testing.expect(session.isTerminating());
+}
+
+test "a transport drain does not resume retained input after a direct feed abort" {
+    const allocator = std.testing.allocator;
+    var held: PressuredPair = .{ .client = undefined, .server = undefined };
+    try held.open(allocator);
+    defer held.deinit(allocator);
+    const session = held.pair.b;
+    try held.drain();
+    try setWaterlineOverQueue(&held.server, session);
+
+    // The valid first frame produces a reply at the waterline. The malformed
+    // suffix then stays buffered behind the resume wake.
+    try session.feed_tail.absorbBytes(allocator, "x");
+    try session.resumeFeed();
+    try std.testing.expect(session.flow.feed_resume_pending);
+    try std.testing.expect(session.outboundPressured());
+
+    // Make enough room for another read without polling outbound to empty.
+    while (session.outboundPressured()) {
+        const outbound = (try session.takeTransportOutbound()) orelse return error.NoFrame;
+        var payload = outbound.payload;
+        payload.deinit();
+    }
+    try std.testing.expect(session.flow.feed_resume_pending);
+    try std.testing.expectError(error.MalformedFrame, held.server.feedBytes(session, "y"));
+    try std.testing.expect(session.sessionClosed());
+    try std.testing.expectEqual(.active, session.lifecyclePhase());
+
+    const peer = session.served.port.peer;
+    const expected = glowcap.ocapn.engine.abort_projection.abortForError(error.MalformedFrame).?;
+    var aborts: usize = 0;
+    while (try session.takeTransportOutbound()) |outbound| {
+        var payload = outbound.payload;
+        defer payload.deinit();
+        const body = try glowcap.ocapn.engine.decodeBodyView(peer.inboundCodec(), peer.inboundProfile(), payload.view());
+        if (body != .abort) continue;
+        try std.testing.expectEqual(expected.kind, body.abort.kind);
+        aborts += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 1), aborts);
+    try std.testing.expect(!session.inboundResumable());
+    const cause = session.lastAbort() orelse return error.NoCauseRecorded;
+    try std.testing.expectEqualStrings("MalformedFrame", cause.error_name);
+    try std.testing.expectEqual(@as(u8, 0), cause.secondary_error_count);
+    try held.server.releaseSession(session);
 }

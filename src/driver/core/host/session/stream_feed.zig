@@ -27,6 +27,12 @@ const HostSession = session_wire.HostSession;
 /// growth re-allocation when the next burst begins.
 pub const steady_feed_tail_bytes: usize = 4096;
 
+/// The Peer closes on a refusal after owned dispatch consumed its frame.
+/// Only pressure on a live Peer can resume work.
+pub fn retryablePressure(session: *const HostSession, err: anyerror) bool {
+    return host_pump.retriesLater(err) and !session.sessionClosed();
+}
+
 /// Apply one borrowed frame, then drive the event and outbound consequences
 /// that frame committed. Only receive/admission errors escape as retryable for
 /// the caller's bytes. Once `recvBorrowed` succeeds, local allocator or
@@ -36,7 +42,7 @@ pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView)
     try session.served.port.peer.recvBorrowed(frame);
     session.served.driveFed(&session.host.vat) catch |err| {
         // tolerant: the dirty row carries the drive to a later drain.
-        if (host_pump.retriesLater(err)) {
+        if (retryablePressure(session, err)) {
             host_pump.markDirty(session.host, session.peer_handle);
             return;
         }
@@ -130,8 +136,7 @@ fn nextFrame(session: *HostSession, bytes: []const u8) !?struct { body: []const 
 const Refusal = error{ MalformedFrame, FrameTooLarge };
 
 fn refuse(peer: *engine.Peer, err: Refusal) Refusal {
-    peer.emitFailure(err);
-    peer.stepToIdle() catch |step_err| peer.recordFailure(step_err);
+    peer.failClosed(err);
     return err;
 }
 
@@ -159,11 +164,10 @@ fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bo
             return .{ .consumed = consumed, .needs_resume = true };
         const outer = (try nextFrame(session, bytes[consumed..])) orelse break;
         dispatchBody(session, outer.body) catch |err| {
-            // A prior frame already applied makes this call committed. Keep
-            // the unapplied suffix and resume it from the core-issued wake. An
-            // OOM on the first direct frame of an uncommitted call still
-            // leaves the borrowed chunk retryable by its caller.
-            if (err == error.OutOfMemory and dispatched)
+            // A prior frame makes the call committed. If the Peer is still
+            // live, the failed allocation left this frame unapplied, so the
+            // core keeps the suffix for its next wake.
+            if (err == error.OutOfMemory and dispatched and retryablePressure(session, err))
                 return .{ .consumed = consumed, .needs_resume = true };
             return err;
         };
@@ -178,6 +182,7 @@ fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bo
 pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
     if (!session.flow.feed_resume_pending and !session.feed_tail.isActive()) return;
     session.flow.feed_resume_pending = false;
+    if (!session.canResumeStreamInput()) return;
     const was_open = session.served.port.peer.sessionIsOpen();
     host_pump.dispatchUnderLatch(self, session, struct {
         gpa: std.mem.Allocator,
@@ -187,6 +192,10 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
             try feedStreamChunk(s.gpa, s.c, &.{}, s.was_open);
         }
     }{ .gpa = self.allocator, .c = session, .was_open = was_open }) catch |err| {
+        if (session.sessionClosed() and host_pump.retriesLater(err)) {
+            host_pump.endSession(self, session, err);
+            return if (err == error.OutOfMemory) HostError.OutOfMemory else HostError.SessionCondemned;
+        }
         return switch (err) {
             // No authority moved: the owned tail remains the retry source.
             // `dispatchUnderLatch` has already queued the next FLUSH wake.
@@ -213,8 +222,7 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
             // dispatch error. Preserve the concrete cause in the peer's abort
             // and terminal state. The stream projection reports that state.
             else => terminal: {
-                session.served.port.peer.recordFailure(err);
-                host_pump.condemnAndClose(self, session, .other, @errorName(err));
+                host_pump.endSession(self, session, err);
                 break :terminal HostError.SessionCondemned;
             },
         };

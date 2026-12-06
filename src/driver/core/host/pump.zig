@@ -32,7 +32,7 @@ pub const queueHostAction = pump_schedule.queueHostAction;
 pub const CondemnError = pump_condemn.CondemnError;
 pub const condemn = pump_condemn.condemn;
 pub const condemnAndClose = pump_condemn.condemnAndClose;
-const endDrivenSession = pump_condemn.endDrivenSession;
+pub const endSession = pump_condemn.endSession;
 pub const peerFailed = pump_condemn.peerFailed;
 const retireQuietly = pump_condemn.retireQuietly;
 pub const UniqueSessionActionTag = pump_schedule.UniqueSessionActionTag;
@@ -86,8 +86,8 @@ fn pumpVerb(self: *Host) !void {
     }
     try drainWork(self);
     if (host_close.advanceCloseLifecycle(self)) {
-        // Terminal aborts were staged after the ordinary work drain. Encode
-        // them now so their FLUSH actions precede CLOSE for every session.
+        // Advance work the close transition queued on other owners.
+        // The terminal frames are already encoded.
         try drainWork(self);
         _ = host_close.advanceCloseLifecycle(self);
     }
@@ -106,14 +106,14 @@ fn pumpVerb(self: *Host) !void {
 /// (`feed`'s latched `feedBorrowedCommitted`) never reaches here: it keeps
 /// `failDispatch` semantics and fails that feed.
 ///
-/// What ends in the drain is condemned with the abort kind shown, and its
-/// `close` action names it for the embedder: a cancelling session
+/// The drain condemns a session with the abort kind shown and queues a
+/// `close` action for the embedder: a cancelling session
 /// (`normal_shutdown`), a finishing one with no work left
 /// (`graceful_shutdown`), one whose taken event met memory pressure
 /// (`resource_exhausted`), and one past its local turn budget, with that cause
 /// recorded (`resource_exhausted`). Any other drive failure outside the retry
 /// set, except a refusal of the shared Vat, ends its session with its cause
-/// (`endDrivenSession`). An ending whose cleanup fails records that failure on
+/// (`endSession`). An ending whose cleanup fails records that failure on
 /// its session, and the drain continues.
 ///
 /// What returns: a session drive's `OutOfMemory` or `OutboundBackpressure`,
@@ -137,15 +137,9 @@ fn drainWork(self: *Host) !void {
                         condemnAndClose(self, session, .normal_shutdown, "session closing");
                         continue :work;
                     }
-                    if (session.isTerminating()) {
-                        // A condemned Port's ingress is never driven again; its queued
-                        // turns died with the verdict. Encode the terminal abort and
-                        // keep its close notification visible to the embedder.
-                        session.served.port.peer.stepToIdle() catch |err| session.served.port.peer.recordFailure(err);
-                        if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
-                        continue :work;
-                    }
-                    std.debug.assert(!session.isTerminating());
+                    // An ending session already queued its terminal actions.
+                    // Never advance an ingress or encode turn on its Peer again.
+                    if (session.isTerminating()) continue :work;
                     const progress = session.served.driveFedBudgeted(&self.vat) catch |err| switch (err) {
                         error.EventServeOutOfMemory => {
                             // The event was already removed from Peer.events before
@@ -179,7 +173,7 @@ fn drainWork(self: *Host) !void {
                         // `ResourceExhausted` lands here too, though that
                         // pressure can clear.
                         else => {
-                            endDrivenSession(self, session, err);
+                            endSession(self, session, err);
                             continue :work;
                         },
                     };
@@ -410,7 +404,7 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                         if (engine.Peer.answerTargetGone(err)) return .done;
                         // The partner still waits and can never hear the
                         // break, so its session ends with the cause.
-                        condemnAndClose(self, session, .other, @errorName(err));
+                        endSession(self, session, err);
                         return .done;
                     };
                     markDirty(self, answer.recipient_peer);
@@ -596,7 +590,7 @@ pub fn finishCommittedWork(self: *Host, session: *HostSession) void {
         // tolerant: the drain left the dirty row and its wake parked, so the
         // next drain sends what the work marked.
         if (retriesLater(err)) return;
-        condemnAndClose(self, session, .other, @errorName(err));
+        endSession(self, session, err);
     };
 }
 

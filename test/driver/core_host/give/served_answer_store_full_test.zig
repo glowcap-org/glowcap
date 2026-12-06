@@ -8,6 +8,7 @@ const glowcap = @import("glowcap");
 const h = @import("../harness.zig");
 const support = @import("../../../support/core_host.zig");
 const driver = glowcap.driver;
+const engine = glowcap.ocapn.engine;
 const Host = driver.core.Host;
 const a = std.testing.allocator;
 
@@ -77,7 +78,15 @@ test "core host: a broken answer a partner's full answer store refuses ends only
     try std.testing.expect(r_to_g.b.isTerminating());
     _ = try h.shuttle(r_to_g);
     try std.testing.expect(introduced.broken);
-    try std.testing.expect(std.mem.find(u8, introduced.brokenReason(), "RetainedAnswerCapExceeded") != null);
+    // The embedder's session holds the cause, and the recipient heard the
+    // abort the table gives it, never the error name.
+    const own = r_to_g.b.lastAbort() orelse return error.NoCauseRecorded;
+    try std.testing.expectEqualStrings("RetainedAnswerCapExceeded", own.error_name);
+    const table = engine.abort_projection.abortForError(error.RetainedAnswerCapExceeded).?;
+    const heard = r_to_g.a.served.partnerAbort() orelse return error.NoAbortHeard;
+    try std.testing.expectEqual(table.kind, heard.kind);
+    try std.testing.expectEqualStrings(table.message, heard.message);
+    try std.testing.expect(std.mem.find(u8, introduced.brokenReason(), table.message) != null);
 
     try gifter.releaseCapability(probe, 1);
 }

@@ -109,16 +109,16 @@ const WireForward = struct {
     }
 
     fn breakAnswer(self: *WireForward, reason: engine.Broken) void {
-        self.transfer.tryComplete(.{ .broken = reason }) catch |err| switch (err) {
-            // The caller may release its answer while the sibling call runs.
-            error.InvalidReference => {},
-            else => {
-                const source = self.host.sessionForPeer(self.source).?;
-                // This callback is the last reply owner. If even the break
-                // cannot be published, close the source rather than leave
-                // an open session owing an answer nobody can complete.
-                pump.condemnAndClose(self.host, source, if (pump.retriesLater(err)) .resource_exhausted else .other, @errorName(err));
-            },
+        self.transfer.tryComplete(.{ .broken = reason }) catch |err| {
+            // The caller may release its answer while the sibling call runs,
+            // and an answer already settled or a closed session has nobody
+            // left to tell.
+            if (engine.Peer.answerTargetGone(err)) return;
+            const source = self.host.sessionForPeer(self.source).?;
+            // This callback is the last reply owner. If even the break
+            // cannot be published, close the source rather than leave
+            // an open session owing an answer nobody can complete.
+            pump.endSession(self.host, source, err);
         };
     }
 
