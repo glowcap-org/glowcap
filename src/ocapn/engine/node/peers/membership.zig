@@ -118,7 +118,7 @@ pub fn registerPeerOver(self: *Node, adopted: *engine.Peer) !PeerHandle {
 /// The handle's generation is spent with the row, so a stale routed reference
 /// can only fail closed and can never acquire a later session's meaning.
 pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
-    const live = self.peers.get(peer_handle) orelse return;
+    const live = (self.peers.getPtr(peer_handle) orelse return).peer;
     // A recipient batch carries a reservation charged on this exact Peer.
     // Retire it while the Peer is still alive; exporter-side failures are
     // projected only after liveness disappears, so a retry cannot route back
@@ -126,7 +126,7 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     Internal.retireInlinePassableRecipientBatchesForPeer(self, peer_handle);
     // Receiver-side dependencies must leave while the services back-pointer
     // is valid. This also makes an adopted peer safe to deinit later.
-    live.peer.detachNodeServices();
+    live.detachNodeServices();
     var removed = self.peers.fetchRemove(peer_handle) orelse return;
     // Mark only receivers that name this exact Gifter-Exporter session after
     // liveness disappears, so their retry observes closure.
@@ -157,6 +157,6 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
 /// The live peer for `peer_handle`, or null after membership retirement. Presence
 /// in the membership map is the sole liveness marker used by routing.
 pub fn peer(self: *Node, peer_handle: PeerHandle) ?*engine.Peer {
-    const slot = self.peers.get(peer_handle) orelse return null;
+    const slot = self.peers.getPtr(peer_handle) orelse return null;
     return slot.peer;
 }
