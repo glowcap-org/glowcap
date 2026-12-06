@@ -244,6 +244,16 @@ test "a refusal that needs only the arguments makes no state directory" {
         try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", garbage });
         try expectNoState(io, state);
     }
+
+    // A relay dial refuses the same files with the same code.
+    try runtime.environ.put("GLOWCAP_RENDEZVOUS", "ws://127.0.0.1:1/relay");
+    for ([_][]const u8{ "", missing, empty, garbage }) |trust_file| {
+        try runtime.environ.put("GLOWCAP_RELAY_CA_FILE", trust_file);
+        try expectExit(cli.exit_codes.usage, try run(&runtime, gpa, id_path, .probe, &.{}));
+        try expectSaid(&.{ "GLOWCAP_RELAY_CA_FILE", trust_file });
+        try expectNoState(io, state);
+    }
+    _ = runtime.environ.swapRemove("GLOWCAP_RENDEZVOUS");
     _ = runtime.environ.swapRemove("GLOWCAP_RELAY_CA_FILE");
 
     try runtime.environ.put("GLOWCAP_RENDEZVOUS", "http://relay.example/relay");

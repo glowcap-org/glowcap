@@ -23,7 +23,7 @@ pub const builtin_names = builtins.names;
 pub fn mapDialErr(err: anyerror) u8 {
     return switch (err) {
         error.IdentityRefused => exit_codes.identity,
-        error.Usage, error.InvalidRendezvousUrl => exit_codes.usage,
+        error.Usage, error.InvalidRendezvousUrl, error.RelayTrustRefused => exit_codes.usage,
         error.HandshakeTimedOut, error.WaitTimedOut, error.CloseTimedOut => exit_codes.timeout,
         error.Busy => exit_codes.busy,
         error.CleanupPending => exit_codes.busy,
