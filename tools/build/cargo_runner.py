@@ -30,6 +30,8 @@ signal after an interrupt or termination, and 2 for a malformed argument
 list, before anything runs. Nothing is retried.
 """
 
+from __future__ import annotations
+
 import os
 import re
 import signal
