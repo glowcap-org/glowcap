@@ -156,6 +156,81 @@ test "deferring a settlement after the registry grew allocates nothing" {
     try std.testing.expect(peer.session_state.deferredLocalPromiseSettlement() == null);
 }
 
+fn expectRegistryIndexes(peer: *engine.Peer) !void {
+    const registry = peer.session_state.local_promises.?;
+    for (registry.projections.items, 0..) |position, index| {
+        const purpose = peer.session_state.exports.purposePtr(position).?;
+        try std.testing.expectEqual(@as(u32, @intCast(index)), purpose.local_promise_answer.registry_index);
+    }
+    try session.audit.check(&peer.session_state);
+}
+
+fn projectionAtPosition(
+    projections: []const session.Session.LocalPromiseProjection,
+    position: model.ExportPosition,
+) session.Session.LocalPromiseProjection {
+    for (projections) |projection| if (projection.export_position == position) return projection;
+    unreachable;
+}
+
+test "a projection keeps its registry index through abandons and a collection" {
+    const allocator = std.testing.allocator;
+    var peer = peer_fixture.openPeer(allocator);
+    defer peer.deinit();
+
+    var projections: [10]session.Session.LocalPromiseProjection = undefined;
+    for (&projections) |*projection| projection.* = try peer.session_state.allocateLocalPromiseProjection();
+    const registry = peer.session_state.local_promises.?;
+    try expectRegistryIndexes(&peer);
+
+    // The first, a middle, and the last projection leave in turn.
+    for ([_]enum { first, middle, last }{ .first, .middle, .last }) |which| {
+        const items = registry.projections.items;
+        const position = switch (which) {
+            .first => items[0],
+            .middle => items[items.len / 2],
+            .last => items[items.len - 1],
+        };
+        peer.session_state.abandonLocalPromiseProjection(position);
+        try std.testing.expect(!peer.session_state.hasExport(position));
+        try expectRegistryIndexes(&peer);
+    }
+    try std.testing.expectEqual(@as(usize, 7), registry.projections.items.len);
+
+    // Three settled, unheld projections are garbage, and the four pending
+    // ones are kept at new indexes.
+    const settled = [_]model.ExportPosition{
+        registry.projections.items[0],
+        registry.projections.items[3],
+        registry.projections.items[5],
+    };
+    for (settled) |position| {
+        const projection = projectionAtPosition(&projections, position);
+        try settle(&peer, projection.answer_target, .{ .fulfill = .{ .integer = 1 } });
+    }
+    while ((try peer.step()) != .idle) {}
+    while (peer.takeOutbound()) |value| {
+        var frame = value;
+        frame.deinit();
+    }
+    peer.session_state.collectLocalPromiseProjectionsNow();
+    try std.testing.expectEqual(@as(usize, 4), registry.projections.items.len);
+    for (settled) |position| try std.testing.expect(!peer.session_state.hasExport(position));
+    try expectRegistryIndexes(&peer);
+
+    // A kept projection leaves after the collection moved it.
+    peer.session_state.abandonLocalPromiseProjection(registry.projections.items[1]);
+    try std.testing.expectEqual(@as(usize, 3), registry.projections.items.len);
+    try expectRegistryIndexes(&peer);
+
+    // The audit names a projection whose index is another's.
+    const kept = &peer.session_state.exports.purposePtr(registry.projections.items[2]).?.local_promise_answer;
+    kept.registry_index = 0;
+    try std.testing.expectError(error.ProjectionIndexMismatch, session.audit.check(&peer.session_state));
+    kept.registry_index = 2;
+    try session.audit.check(&peer.session_state);
+}
+
 test "projection listener modes fire only their requested transition" {
     const allocator = std.testing.allocator;
     var peer = peer_fixture.openPeer(allocator);

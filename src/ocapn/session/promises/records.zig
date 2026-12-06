@@ -8,6 +8,7 @@ const model = @import("model");
 
 const answers = @import("../answers/store.zig");
 const foundation = @import("foundation");
+const position_slab = @import("../position_slab.zig");
 
 pub const PromiseIncarnation = struct {
     position: model.ImportPosition,
@@ -45,9 +46,13 @@ pub const NodeSettlingResolver = struct {
 /// rebuilds the name.
 pub const LocalPromiseAnswer = struct {
     answer: model.VirtualAnswer,
-    /// The next projection on the collector's mark list. `.from(0)` is none:
-    /// the bootstrap position is never a projection.
-    gc_next: model.ExportPosition = .from(0),
+    /// The export table's slab index of the next projection on the collector's
+    /// mark list, or `position_slab.none`. A session mints its own export
+    /// positions through that 32-bit index.
+    gc_next: u32 = position_slab.none,
+    /// This projection's index in `local_promise.Registry.projections`, which
+    /// `abandon` reads instead of searching the list.
+    registry_index: u32,
     /// Node-adopted payload occurrences waiting before Session recording.
     staging_owners: u32 = 0,
     gc_mark: bool = false,

@@ -64,7 +64,10 @@ pub fn allocate(self: *Session) !Projection {
     // pressure (a Node's escrowed break) stores without allocating.
     const row = self.inbound_answers.getPtr(answer_name) orelse unreachable;
     _ = try answers.ensureAnswerPayload(self.allocator, row);
-    self.exports.setPurpose(export_position, .{ .local_promise_answer = .{ .answer = answer } });
+    self.exports.setPurpose(export_position, .{ .local_promise_answer = .{
+        .answer = answer,
+        .registry_index = @intCast(registry.projections.items.len),
+    } });
     registry.projections.appendAssumeCapacity(export_position);
     row.setResolverExport(export_position);
     return .{
@@ -120,11 +123,14 @@ pub fn abandon(self: *Session, export_position: model.ExportPosition) void {
     self.abandonUnsharedInboundAnswerNamed(answer_name);
     self.releaseUnsharedExport(export_position);
     const registry = self.local_promises.?;
-    for (registry.projections.items, 0..) |position, index| {
-        if (position != export_position) continue;
-        std.debug.assert(registry.projections.swapRemove(index) == export_position);
-        break;
-    } else unreachable;
+    const index = purpose.local_promise_answer.registry_index;
+    std.debug.assert(registry.projections.items[index] == export_position);
+    _ = registry.projections.swapRemove(index);
+    // The last projection moved into the hole, unless it was the one removed.
+    if (index < registry.projections.items.len) {
+        const moved = self.exports.purposePtr(registry.projections.items[index]) orelse unreachable;
+        moved.local_promise_answer.registry_index = index;
+    }
     collect(self);
 }
 

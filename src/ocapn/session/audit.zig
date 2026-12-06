@@ -47,6 +47,9 @@ pub const Violation = error{
     /// The registry lists a different number of projections than the export
     /// table carries.
     ProjectionsMiscounted,
+    /// A projection's `registry_index` names another position in
+    /// `local_promise.Registry.projections` than its own.
+    ProjectionIndexMismatch,
     /// The length of `local_promise.Registry.deferred` differs from the
     /// projections that owe their settlement carrier.
     DeferredSettlementsMiscounted,
@@ -115,9 +118,10 @@ fn auditLocalPromises(self: *const Session) Violation!void {
     };
     if (registry.projections.items.len != exported) return error.ProjectionsMiscounted;
     var deferred: usize = 0;
-    for (registry.projections.items) |position| {
+    for (registry.projections.items, 0..) |position, index| {
         const purpose = self.exports.purpose(position) orelse return error.ProjectionWithoutExport;
         if (purpose != .local_promise_answer) return error.ProjectionWithoutExport;
+        if (purpose.local_promise_answer.registry_index != index) return error.ProjectionIndexMismatch;
         if (purpose.local_promise_answer.settlement_deferred) deferred += 1;
     }
     if (deferred != registry.deferred.items.len) return error.DeferredSettlementsMiscounted;

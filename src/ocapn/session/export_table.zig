@@ -126,6 +126,18 @@ pub const ExportTable = struct {
         return position.int() >= self.base and position.int() - self.base < self.span;
     }
 
+    /// The slab index of a position this session mints or admits: the 32-bit
+    /// name a row keeps for another export row.
+    pub fn slabIndex(self: *const ExportTable, position: Id) u32 {
+        std.debug.assert(position.int() != bootstrap_position and self.inRange(position));
+        return @intCast(position.int() - self.base);
+    }
+
+    /// The position at slab index `index`, the inverse of `slabIndex`.
+    pub fn positionAt(self: *const ExportTable, index: u32) Id {
+        return .from(self.base + index);
+    }
+
     /// One past the last position this session may mint or admit.
     pub fn end(self: *const ExportTable) u64 {
         return self.base +| self.span;
