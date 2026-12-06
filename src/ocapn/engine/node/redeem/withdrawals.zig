@@ -131,6 +131,8 @@ pub fn begin(
     };
     const rows = &self.redeems.withdrawals.rows;
     const key: Key = .{ .peer_handle = exporter_peer, .answer = withdraw_answer.position.int() };
+    // `claim` or the exporter's close removes a row before its session can
+    // free the answer position, so a newly minted position holds no row.
     rows.putAssumeCapacityNoClobber(key, .{
         .dest = dest,
         .row_id = withdraw_answer.row_id,

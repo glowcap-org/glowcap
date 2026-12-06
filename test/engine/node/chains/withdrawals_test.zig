@@ -87,3 +87,37 @@ test "an exporter's close fails only its withdrawals and keeps another exporter'
     try std.testing.expect(try node.claimResolve(staying, harness.withdrawTarget(&node, staying, tail.answer), .{ .far = 7 }));
     try std.testing.expectEqual(@as(usize, 1), try withdrawChain(&node, staying));
 }
+
+test "a claim refused for memory leaves its withdrawal on the chain" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var node = Node.init(failing.allocator(), @as([crypto.seed_bytes]u8, @splat(0xd6)));
+    defer node.deinit();
+    defer failing.fail_index = std.math.maxInt(usize);
+
+    const recipient = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    var counterpart = try harness.openKeyedSessionWithCounterpart(std.testing.allocator, &node, node.peer(exporter).?, @as([crypto.seed_bytes]u8, @splat(0xd7)));
+    defer counterpart.deinit();
+    try beginWithdrawals(&node, recipient, exporter, "ocapn://127.0.0.1%3A9174.tcp", 100, 2);
+
+    var keys: [2]Key = undefined;
+    const head = chainKeys(&node, exporter, &keys)[0];
+    const target = harness.withdrawTarget(&node, exporter, head.answer);
+    failing.fail_index = failing.alloc_index;
+    try std.testing.expectError(error.OutOfMemory, node.claimResolve(exporter, target, .{ .far = 8 }));
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expectEqual(@as(usize, 2), try withdrawChain(&node, exporter));
+    try std.testing.expectEqual(@as(u32, 2), node.peers.getPtr(exporter).?.pending_withdraw_count);
+    try std.testing.expect(node.nextAction() == null);
+
+    // The retried claim takes the row once.
+    try std.testing.expect(try node.claimResolve(exporter, target, .{ .far = 8 }));
+    _ = node.nextAction().?.settle;
+    try std.testing.expectEqual(@as(usize, 1), try withdrawChain(&node, exporter));
+    try std.testing.expect(!try node.claimResolve(exporter, target, .{ .far = 8 }));
+
+    // The exporter's close fails the one left.
+    node.removePeer(exporter);
+    try std.testing.expectEqualStrings("exporter connection closed", node.nextAction().?.fail.reason.text);
+    try std.testing.expect(node.nextAction() == null);
+}

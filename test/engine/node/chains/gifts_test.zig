@@ -202,3 +202,74 @@ test "a batch that finishes leaves its recipient's chain" {
     try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 2), node.inline_passable_batches.rows.count());
 }
+
+test "cancelling every pending gift resets each recipient's batch chain" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xea)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const other = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    const gift = try exporterGift(&node, exporter);
+    var tickets: [2]u64 = undefined;
+    _ = try stageGifts(&node, recipient, 60, gift, tickets[0..2]);
+    _ = try stageGifts(&node, other, 61, gift, tickets[0..1]);
+    _ = try stageGifts(&node, recipient, 62, gift, tickets[0..1]);
+    try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
+
+    node.cancelPendingGifts();
+    try std.testing.expectEqual(@as(usize, 0), node.inline_passable_batches.rows.count());
+    try std.testing.expect(node.peers.getPtr(recipient).?.chains.recipient_batches == null);
+    try std.testing.expect(node.peers.getPtr(other).?.chains.recipient_batches == null);
+
+    // A later batch links onto the reset head, and the recipient's close
+    // retires exactly it.
+    _ = try stageGifts(&node, recipient, 63, gift, tickets[0..2]);
+    try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 2), node.pendingGiftEffects());
+    node.peer(recipient).?.closeSession();
+    try std.testing.expectEqual(@as(usize, 0), try batchChain(&node, recipient));
+    try std.testing.expectEqual(@as(usize, 0), node.inline_passable_batches.rows.count());
+    try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
+}
+
+test "a promise-only batch refused as it finishes leaves its recipient's chain whole" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var node = Node.init(failing.allocator(), @as([crypto.seed_bytes]u8, @splat(0xeb)));
+    defer node.deinit();
+    defer failing.fail_index = std.math.maxInt(usize);
+
+    const recipient = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    var counterparts: [2]engine.Peer = undefined;
+    for (&counterparts, [_]engine.PeerHandle{ recipient, exporter }, 0..) |*counterpart, peer, i| {
+        counterpart.* = try harness.openKeyedSessionWithCounterpart(std.testing.allocator, &node, node.peer(peer).?, @as([crypto.seed_bytes]u8, @splat(@intCast(0xec + i))));
+    }
+    defer for (&counterparts) |*counterpart| counterpart.deinit();
+    const gift = try exporterGift(&node, exporter);
+    var tickets: [2]u64 = undefined;
+    _ = try stageGifts(&node, recipient, 60, gift, tickets[0..1]);
+    _ = try stageGifts(&node, recipient, 61, gift, tickets[1..2]);
+    try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
+
+    try node.peer(exporter).?.session_state.registerImport(.from(5));
+    const promise = try node.enrollForeign(exporter, model.FarRef.promise(5));
+    const target = node.peer(recipient).?;
+    try target.session_state.registerImport(.from(2));
+    // Refuse each allocation the send reaches in turn. A refusal after the
+    // batch row was published removes it through the chain.
+    var refused_after_publish: usize = 0;
+    for (0..512) |attempt| {
+        const next_id = node.inline_passable_batches.next_id;
+        failing.fail_index = failing.alloc_index + attempt;
+        const sent = target.sendBorrowed(.{ .deliver = .{ .target = .{ .far = model.FarRef.object(2) }, .args = &.{.{ .reference = promise }} } });
+        failing.fail_index = std.math.maxInt(usize);
+        if (sent) |_| break else |_| {}
+        if (node.inline_passable_batches.next_id != next_id) refused_after_publish += 1;
+        try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
+        try std.testing.expectEqual(@as(usize, 2), node.inline_passable_batches.rows.count());
+    } else return error.TestUnexpectedResult;
+    try std.testing.expect(refused_after_publish != 0);
+    try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
+}
