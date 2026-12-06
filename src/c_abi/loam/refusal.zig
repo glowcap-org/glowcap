@@ -29,6 +29,8 @@ pub fn codeOf(err: anyerror) i32 {
         error.ApplicationRefused, error.MissingReply => @import("mod.zig").GLOWCAP_LOAM_ERR_APPLICATION,
         // A staged batch, record, name, or size the store's schemas and the engine's limits refuse.
         error.DanglingReference, error.DuplicateMutation, error.ForeignObject, error.InvalidBatch, error.InvalidLimits, error.InvalidRecord, error.KeyTooLong, error.NameChanged, error.NameCollision, error.NameTooLong, error.RecordTooLarge, error.Rooted, error.UnsupportedSchema, error.ValueTooLarge => shared.GLOWCAP_ERR_INVALID_ARGUMENT,
+        // The file a disk engine reopened is not a store this build reads.
+        error.ForeignDatabase, error.UnsupportedVersion => shared.GLOWCAP_ERR_INVALID_ARGUMENT,
         else => shared.GLOWCAP_ERR_INVALID_ARGUMENT,
     };
 }

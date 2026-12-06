@@ -26,7 +26,8 @@ pub const Commit = enum { committed, unknown };
 
 /// Every error a backend can put into a result: what the engines map their
 /// own codes to, and what the derived operations and the core's batch and
-/// name checks refuse with. A result crosses from the archive that runs it
+/// name checks refuse with, including the open refusals a recovery that
+/// reopens the engine meets. A result crosses from the archive that runs it
 /// to the archive that completes it by name, and the completing archive
 /// recovers its own error from this set. An engine that produces a name
 /// outside it fails to compile at `failure`.
@@ -36,6 +37,7 @@ pub const Failure = error{
     Corrupt,
     DanglingReference,
     DuplicateMutation,
+    ForeignDatabase,
     ForeignObject,
     Gone,
     InvalidBatch,
@@ -60,6 +62,7 @@ pub const Failure = error{
     StorageFailure,
     TransactionCapacity,
     UnsupportedSchema,
+    UnsupportedVersion,
     ValueTooLarge,
     WriteWouldBlock,
 };
