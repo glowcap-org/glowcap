@@ -32,11 +32,16 @@ fn run(
     verb: Verb,
     flags: []const [2][]const u8,
 ) !u8 {
-    var capture: std.ArrayList(u8) = .empty;
-    defer capture.deinit(gpa);
     var c: Ctx = undefined;
     initCtx(&c, runtime, gpa, id_path);
     defer c.deinit();
+    return runOn(&c, gpa, verb, flags);
+}
+
+/// Run `verb` with `flags` on the caller's context.
+fn runOn(c: *Ctx, gpa: std.mem.Allocator, verb: Verb, flags: []const [2][]const u8) !u8 {
+    var capture: std.ArrayList(u8) = .empty;
+    defer capture.deinit(gpa);
     var parsed = cli.cmd_types.Parsed{ .gpa = gpa };
     defer parsed.deinit();
     for (flags) |flag| try parsed.setString(flag[0], flag[1]);
@@ -44,13 +49,13 @@ fn run(
     switch (verb) {
         .probe => {
             parsed.positionals = &.{tcp_locator};
-            return cli.ocapn.cmdProbe(&c, &parsed);
+            return cli.ocapn.cmdProbe(c, &parsed);
         },
-        .listen_argv => return cli.ocapn.cmdListen(&c, &parsed),
+        .listen_argv => return cli.ocapn.cmdListen(c, &parsed),
         .listen_mcp => {
             c.front = .mcp;
             c.sink = .{ .buffer = &capture };
-            const code = try cli.ocapn.cmdListen(&c, &parsed);
+            const code = try cli.ocapn.cmdListen(c, &parsed);
             try std.testing.expect(c.background_listener == null);
             return code;
         },
@@ -203,6 +208,40 @@ test "install and a deployment verb at their open-file limit refuse their stop b
         try expectExit(cli.exit_codes.internal, code);
         try expectSaid(&.{ "stop signal", "open-file limit", "Raise the limit" });
         try std.testing.expectEqualStrings("", cli.argv.test_stdout_capture.captured());
+    }
+}
+
+test "a relay listen whose secure random fails releases its relay" {
+    const gpa = std.testing.allocator;
+    var runtime: Runtime = undefined;
+    runtime.init(gpa);
+    defer runtime.deinit();
+    const io = runtime.io();
+    var scratch: Scratch = .{ .io = io };
+    try scratch.init(io, "refuse-entropy");
+    defer scratch.deinit();
+    var state_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const state = try scratch.join(&state_buf, "state");
+    var id_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const id_path = try scratch.join(&id_buf, "state/identity");
+
+    // The relay's options draw a secure seed after its TLS runtime exists.
+    var vtable = io.vtable.*;
+    vtable.randomSecure = Io.failingRandomSecure;
+    var failing = io;
+    failing.vtable = &vtable;
+    const relay: []const [2][]const u8 = &.{
+        .{ "rendezvous", "ws://127.0.0.1:1/register" },
+        .{ "rendezvous-relay", "ws://127.0.0.1:1/relay" },
+    };
+    // The testing allocator holds each verb to releasing what it built.
+    for ([_]Verb{ .listen_mcp, .listen_argv }) |verb| {
+        var c: Ctx = undefined;
+        initCtx(&c, &runtime, gpa, id_path);
+        defer c.deinit();
+        c.io = failing;
+        try expectExit(cli.exit_codes.dial, try runOn(&c, gpa, verb, relay));
+        try expectNoState(io, state);
     }
 }
 

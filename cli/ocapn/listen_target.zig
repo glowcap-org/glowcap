@@ -101,8 +101,14 @@ pub fn build(ctx: *Ctx, choice: *const Choice, relay: *?relay_runtime.Provider) 
         // The TLS runtime refused the trust file: a caller's mistake.
         return if (err == error.RelayTrustRefused) error.Usage else err;
     };
+    const options = relay.*.?.options(ctx.io) catch |err| {
+        // Nothing leases the TLS runtime yet, and a refused release is said.
+        _ = relay_runtime.deinitAndReport(ctx, &relay.*.?);
+        relay.* = null;
+        return err;
+    };
     return .{
-        .transports = .{ .symbols = &.{.keyed_relay}, .relay = try relay.*.?.options(ctx.io) },
+        .transports = .{ .symbols = &.{.keyed_relay}, .relay = options },
         .transport = glowcap.ocapn.model.transport.keyed_relay,
         .designator = "",
     };
