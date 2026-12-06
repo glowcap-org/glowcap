@@ -246,8 +246,8 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
     // Operations first: a listen settled in place runs an in-process
     // listener, which may pass the promise on and owe one more projection.
     try dispatchQueuedOperations(self, id, resolved);
+    if (try settleProjections(self, id, resolved)) |parked| return parked;
     const row = self.capability_promises.getPtr(id) orelse return .done;
-    if (try settleProjections(self, id, row, resolved)) |parked| return parked;
     row.operations.clearRetainingCapacity();
     row.operation_head = 0;
     finishOrigin(self, id, row);
@@ -310,15 +310,19 @@ pub fn nextOwedProjection(self: *Host, id: capability.PromiseId, row: *Row) ?str
 /// Project the settled capability to every recipient it was promised to,
 /// newest first. A recipient whose outbound pressure refuses the resolution
 /// keeps its projection owed, and the settle parks on that recipient. One
-/// that cannot hold the capability hears the refusal as its break.
-fn settleProjections(self: *Host, id: capability.PromiseId, row: *Row, resolved: capability.Ref) !?host_pump.ActionOutcome {
+/// that cannot hold the capability hears the refusal as its break, and one
+/// that cannot hear the break either ends (`endProjection`).
+fn settleProjections(self: *Host, id: capability.PromiseId, resolved: capability.Ref) !?host_pump.ActionOutcome {
+    var row = self.capability_promises.getPtr(id) orelse return null;
     while (nextOwedProjection(self, id, row)) |owed| {
         projectCapability(self, owed.recipient, owed.projection, resolved) catch |err| {
             if (err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
             if (host_pump.retriesLater(err)) return err;
             breakProjection(self, owed.recipient, owed.projection, engine.Broken.unnamed(@errorName(err))) catch |break_err| {
                 if (break_err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
-                return break_err;
+                if (host_pump.retriesLater(break_err)) return break_err;
+                row = endProjection(self, id, row, owed.recipient, break_err) orelse return null;
+                continue;
             };
         };
         host_pump.markDirty(self, owed.projection.peer_handle);
@@ -351,6 +355,21 @@ pub fn breakProjection(self: *Host, recipient: *HostSession, projection: Row.Pro
         .{ .@"break" = .{ .message = reason.render(&buffer) } },
     );
     host_pump.markDirty(self, projection.peer_handle);
+}
+
+/// End the newest projection, whose recipient refused its settlement with an
+/// error outside the retry set. The projection leaves the row first. A target
+/// that is gone has nobody left to tell. Otherwise the recipient still waits
+/// and can never hear, so its session ends with the cause. Ending a session
+/// fires listeners that may grow or rehash the rows, so the row is fetched
+/// again, null once it is gone.
+pub fn endProjection(self: *Host, id: capability.PromiseId, row: *Row, recipient: *HostSession, err: anyerror) ?*Row {
+    _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
+    if (!engine.Peer.answerTargetGone(err)) {
+        const kind: model.AbortKind = if (host_pump.retriesLater(err)) .resource_exhausted else .other;
+        host_pump.condemnAndClose(self, recipient, kind, @errorName(err));
+    }
+    return self.capability_promises.getPtr(id);
 }
 
 /// Break the promise toward every projection, parking on a recipient whose
@@ -397,20 +416,13 @@ fn breakPromiseImpl(
             projection.answer_target,
             .{ .@"break" = .{ .message = reason.render(&buffer) } },
         ) catch |err| {
+            // A terminal break has no later pump, so even pressure ends it.
             if (!terminal) {
                 if (err == error.OutboundBackpressure) return .{ .parked_on = projection.peer_handle };
-                return err;
+                if (host_pump.retriesLater(err)) return err;
             }
-            // Detach this exact projection before condemnation can fire a
-            // listener that appends another projection or rehashes the map.
-            _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
-            host_pump.condemnAndClose(
-                self,
-                recipient,
-                .resource_exhausted,
-                "failed terminal handoff-promise projection",
-            );
-            row = self.capability_promises.getPtr(id) orelse return .done;
+            // One recipient that can never hear keeps no other from hearing.
+            row = endProjection(self, id, row, recipient, err) orelse return .done;
             continue;
         };
         host_pump.markDirty(self, projection.peer_handle);

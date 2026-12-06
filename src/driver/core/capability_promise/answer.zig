@@ -400,7 +400,9 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
             if (host_pump.retriesLater(err)) return err;
             capability_promise.breakProjection(self, owed.recipient, owed.projection, engine.Broken.unnamed(@errorName(err))) catch |break_err| {
                 if (break_err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
-                return break_err;
+                if (host_pump.retriesLater(break_err)) return break_err;
+                row = capability_promise.endProjection(self, id, row, owed.recipient, break_err) orelse return .done;
+                continue;
             };
         };
         _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
