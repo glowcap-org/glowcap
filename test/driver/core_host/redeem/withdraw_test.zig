@@ -2,7 +2,8 @@
 //!
 //! Closing the gifter session destroys deposited gifts, a failure
 //! listener can keep a redeem-opened exporter, an early withdraw
-//! waits for a distinct deposit or breaks on gifter close, a
+//! waits for a distinct deposit or breaks on gifter close, several gifts
+//! that change before their recipient session steps all settle or break, a
 //! condemned introducer leaves a pending dial's origin empty, and a
 //! live exporter session is reused instead of dialing a duplicate.
 
@@ -15,6 +16,7 @@ const model = glowcap.ocapn.model;
 const actors = glowcap.actors;
 const driver = glowcap.driver;
 const engine = glowcap.ocapn.engine;
+const stream_framing = glowcap.foundation.stream_framing;
 
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;
@@ -22,6 +24,7 @@ const HostSession = driver.core.HostSession;
 const harness = @import("../harness.zig");
 const frame_cap = harness.frame_cap;
 const Widget = harness.Widget;
+const FairCounter = harness.FairCounter;
 const Introducer = harness.Introducer;
 const Pair = harness.Pair;
 const shuttle = harness.shuttle;
@@ -269,6 +272,141 @@ test "core host: a distinct gifter deposit wakes and settles an early withdraw" 
 
 test "core host: closing the gifter session wakes and breaks an early withdraw" {
     try runEarlyWithdrawComposition(.close);
+}
+
+/// Early withdraws on one recipient session wait on `count` gifts from one
+/// gifter. Every gift changes in one Host verb while a sibling session with
+/// runnable turns sits ahead in the dirty queue, so the Host names every gift
+/// to the recipient session before that session steps.
+fn runEarlyWithdraws(comptime count: usize, outcome: EarlyWithdrawOutcome) !void {
+    const allocator = std.testing.allocator;
+    var exporter = test_host.init(allocator, @as([32]u8, @splat(0x0e)), Host.Options.init(.unchecked, frame_cap));
+    defer exporter.deinit();
+    var gifter = test_host.init(allocator, @as([32]u8, @splat(0x06)), Host.Options.init(.unchecked, frame_cap));
+    defer gifter.deinit();
+    var recipient = test_host.init(allocator, @as([32]u8, @splat(0x0c)), Host.Options.init(.unchecked, frame_cap));
+    defer recipient.deinit();
+    var sibling = test_host.init(allocator, @as([32]u8, @splat(0x0b)), Host.Options.init(.unchecked, frame_cap));
+    defer sibling.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const g_to_e = try openPair(allocator, &gifter, &exporter, "127.0.0.1:7031", &dials);
+    _ = try g_to_e.b.served.publish(&g_to_e.b.host.vat, "widget", Widget, .{});
+    var widget = CapturedRef{};
+    try gifter.vowOn(try gifter.fetch(g_to_e.a, "widget"), .{ .ctx = &widget, .func = CapturedRef.record });
+    try pumpToQuiescence(allocator, &.{ &gifter, &exporter }, &.{g_to_e}, &dials);
+
+    const r_to_g = try openPair(allocator, &recipient, &gifter, "127.0.0.1:7032", &dials);
+    _ = try r_to_g.b.served.publish(&r_to_g.b.host.vat, "introducer", Introducer, .{ .widget = try widget.require() });
+    var introducer = CapturedRef{};
+    try recipient.vowOn(try recipient.fetch(r_to_g.a, "introducer"), .{ .ctx = &introducer, .func = CapturedRef.record });
+    try pumpToQuiescence(allocator, &.{ &gifter, &recipient }, &.{r_to_g}, &dials);
+
+    var redeemed: [count]CapturedRef = @splat(.{});
+    for (&redeemed) |*captured| {
+        const introduction = try recipient.send(r_to_g.a, try introducer.require(), .{ .verb = "introduce", .args = &.{} });
+        try recipient.vowOn(introduction, .{ .ctx = captured, .func = CapturedRef.record });
+    }
+
+    // The gifter originates both legs of every introduction. Every deposit
+    // stays queued on g_to_e while the recipient withdraws first.
+    try std.testing.expect(try shuttle(r_to_g));
+    var gift_ids: [count][32]u8 = undefined;
+    for (&gift_ids, 0..) |*gift_id, i| gift_id.* = @splat(@intCast(0x7a + i));
+    var provided: usize = 0;
+    while (try gifter.nextAction()) |action| switch (action) {
+        .flush => {},
+        .need_gift_id => |needed| {
+            if (provided == gift_ids.len) return error.UnexpectedAction;
+            try gifter.provideGiftId(needed.ticket, &gift_ids[provided]);
+            provided += 1;
+        },
+        else => return error.UnexpectedAction,
+    };
+    try std.testing.expectEqual(gift_ids.len, provided);
+    try pumpToQuiescence(allocator, &.{ &gifter, &recipient }, &.{r_to_g}, &dials);
+    try std.testing.expectEqual(@as(usize, 1), dials.items.len);
+
+    const parked = dials.items[0];
+    const accepted = try publishAndOpenAccepted(&exporter, "tcp", "127.0.0.1:7031", &.{});
+    const pending = recipient.pendingDial(parked.ticket, 0) orelse return error.MissingPendingDial;
+    const dialed = try recipient.openDialedLocator(.{
+        .transport = pending.locator.transport,
+        .designator = pending.locator.designator,
+        .hints = model.Hints.emptyFalse(),
+    });
+    const r_to_e = Pair{ .ah = &recipient, .a = dialed, .bh = &exporter, .b = accepted };
+    try pumpToQuiescence(allocator, &.{ &exporter, &recipient }, &.{r_to_e}, &dials);
+    _ = try recipient.exporterDialed(parked.ticket, 0, dialed);
+    try pumpToQuiescence(allocator, &.{ &exporter, &recipient }, &.{r_to_e}, &dials);
+    try std.testing.expectEqual(@as(usize, count), accepted.served.port.peer.pendingWithdrawCount());
+    try std.testing.expectEqual(@as(usize, count), exporter.node.handoffWaiterCount(g_to_e.b.peer_handle));
+
+    // The sibling session runs one turn per step and re-queues behind the
+    // recipient session, so it holds a dirty seat ahead of it at every turn.
+    const s_to_e = try openPair(allocator, &sibling, &exporter, "127.0.0.1:7031", &dials);
+    var hits: usize = 0;
+    const counter = try exporter.vat.spawn(FairCounter, .{ .hits = &hits });
+    for (0..4) |_| try exporter.vat.tellFromIngress(s_to_e.b.served.port.ingress, counter, .{ .verb = "hit", .args = &.{} });
+    driver.core.testing.markDirty(&exporter, s_to_e.b.peer_handle);
+
+    switch (outcome) {
+        .deposit => {
+            // Every deposit arrives in one chunk, so one feed marks every gift.
+            _ = try gifter.flushHeldReleases();
+            var stream: std.ArrayList(u8) = .empty;
+            defer stream.deinit(allocator);
+            var frames: usize = 0;
+            while (try g_to_e.a.takeOutbound()) |frame_value| {
+                var frame = frame_value;
+                defer frame.deinit();
+                var prefix_buf: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+                try stream.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buf, frame.bytes().len));
+                try stream.appendSlice(allocator, frame.bytes());
+                frames += 1;
+            }
+            try std.testing.expect(frames >= gift_ids.len);
+            try exporter.feedBytes(g_to_e.b, stream.items);
+            try pumpToQuiescence(
+                allocator,
+                &.{ &exporter, &gifter, &recipient, &sibling },
+                &.{ g_to_e, r_to_g, r_to_e, s_to_e },
+                &dials,
+            );
+            for (&redeemed) |*captured| try std.testing.expect((try captured.require()) == .routed);
+        },
+        .close => {
+            // The close marks every group rooted in the gifter session at once.
+            try exporter.releaseSession(g_to_e.b);
+            try gifter.releaseSession(g_to_e.a);
+            try pumpToQuiescence(
+                allocator,
+                &.{ &exporter, &gifter, &recipient, &sibling },
+                &.{ r_to_g, r_to_e, s_to_e },
+                &dials,
+            );
+            for (&redeemed) |*captured| {
+                try std.testing.expect(captured.broken);
+                try std.testing.expectEqual(BreakCause.partner().withWithdrawal(), captured.cause);
+                try std.testing.expectEqualStrings("gifter session is not open", captured.reason_buf[0..captured.reason_len]);
+            }
+        },
+    }
+    try std.testing.expectEqual(@as(usize, 0), accepted.served.port.peer.pendingWithdrawCount());
+    try std.testing.expectEqual(@as(usize, 4), hits);
+}
+
+test "core host: two gifts that change before the recipient session steps both settle" {
+    try runEarlyWithdraws(2, .deposit);
+}
+
+test "core host: three gifts that change before the recipient session steps all settle" {
+    try runEarlyWithdraws(3, .deposit);
+}
+
+test "core host: a gifter close that marks two parked gifts at once breaks both" {
+    try runEarlyWithdraws(2, .close);
 }
 
 test "core host: a condemned introducer leaves a pending dial's origin empty" {

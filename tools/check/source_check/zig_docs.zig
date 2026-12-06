@@ -323,7 +323,7 @@ pub fn checkMemoryLedgerSymbolClaims(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    for ([_][]const u8{ ".agents/skills/memory-ledger/SKILL.md", ".agents/skills/memory-ledger/references/host.md", ".agents/skills/memory-ledger/references/transports.md", ".agents/skills/memory-ledger/references/loam.md", ".agents/skills/memory-ledger/references/rooms.md" }) |path| {
+    for ([_][]const u8{ ".agents/skills/memory-ledger/SKILL.md", ".agents/skills/memory-ledger/references/actors.md", ".agents/skills/memory-ledger/references/host.md", ".agents/skills/memory-ledger/references/transports.md", ".agents/skills/memory-ledger/references/loam.md", ".agents/skills/memory-ledger/references/rooms.md" }) |path| {
         try checkMemoryLedgerFile(io, gpa, root, violations, path);
     }
 }

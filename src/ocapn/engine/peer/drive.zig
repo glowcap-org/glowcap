@@ -42,9 +42,10 @@ pub fn feedOwned(self: *Peer, frame: foundation.Frame) !void {
     };
 }
 
-/// Drive one unit: retry one terminal settlement, settle exact handoff work,
-/// dispatch one inbound frame, or encode one pending outbound carrier. A next-
-/// profile operation and mandatory listener publish atomically as one item.
+/// Drive one unit: retry one terminal settlement, retry every parked withdraw
+/// group the Host marked, dispatch one inbound frame, or encode one pending
+/// outbound carrier. A next-profile operation and mandatory listener publish
+/// atomically as one item.
 pub fn step(self: *Peer) !events.StepOutcome {
     if (outbound.retryDeferredSettlement(self) catch |err| {
         failures.projectDeferredStepFailure(self, err);
