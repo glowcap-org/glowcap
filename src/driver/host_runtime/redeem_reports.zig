@@ -102,6 +102,9 @@ fn reportOpened(self: *HostRuntime, row: *PendingOpen, redeem: anytype, session:
         return reportRetired(self, row, redeem);
     }
     row.stage = .reporting;
+    // The adoption may hand the session to its observer, which can release
+    // it, so its handle is read first.
+    const peer_handle = session.peer_handle;
     const adopted = self.core.exporterDialed(redeem.ticket, redeem.route_index, session) catch |err| {
         if (err == error.OutOfMemory) {
             // Pre-commit: the open exporter stays alive and the same report
@@ -134,7 +137,6 @@ fn reportOpened(self: *HostRuntime, row: *PendingOpen, redeem: anytype, session:
         };
         return finish(self, row);
     }
-    const peer_handle = session.peer_handle;
     defer Internal.listOpened(self, peer_handle);
     return finish(self, row);
 }
