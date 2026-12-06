@@ -171,12 +171,12 @@ the bench marks. The report lands at `zig-out/bench-reports/<bench>-profile.md`
 beside the callgrind parts, and `bench/README.md` says how to read it.
 
 ```sh
-zig build profile-loam             # Profile bench-loam under callgrind: self cost per file and function for each marked phase, taking bench-loam's filters after -- (needs valgrind)
-zig build profile-outbound         # Profile bench-outbound under callgrind: self cost per file and function for each marked phase (needs valgrind)
-zig build profile-dispatch-scaling # Profile bench-dispatch-scaling under callgrind: self cost per file and function for each marked phase (needs valgrind)
+zig build profile-loam               # Profile bench-loam under callgrind: self cost per file and function for each marked phase, taking bench-loam's filters after -- (needs valgrind)
+zig build profile-outbound           # Profile bench-outbound under callgrind: self cost per file and function for each marked phase (needs valgrind)
+zig build profile-dispatch-scaling   # Profile bench-dispatch-scaling under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-promise-projection # Profile bench-promise-projection under callgrind: self cost per file and function for each marked phase (needs valgrind)
-zig build profile-stream-drain     # Profile bench-stream-drain under callgrind: self cost per file and function for each marked phase (needs valgrind)
-zig build profile-transports       # Profile bench-transports under callgrind: self cost per file and function for each marked phase, taking bench-transports' filters after -- (needs cargo + valgrind)
-zig build profile-report-test      # Unit-test the callgrind part reader behind the profile-* reports; part of check
-zig build bench-ab-test            # Unit-test the row reader behind bench-ab; part of check
+zig build profile-stream-drain       # Profile bench-stream-drain under callgrind: self cost per file and function for each marked phase (needs valgrind)
+zig build profile-transports         # Profile bench-transports under callgrind: self cost per file and function for each marked phase, taking bench-transports' filters after -- (needs cargo + valgrind)
+zig build profile-report-test        # Unit-test the callgrind part reader behind the profile-* reports; part of check
+zig build bench-ab-test              # Unit-test the row reader behind bench-ab; part of check
 ```
