@@ -7,7 +7,7 @@ use super::{
 	Env, Loop, Read,
 	acts::Heard,
 	lanes::{Lanes, Queued},
-	steer::{Gone, Run, Steers, Told},
+	steer::{Run, Steers, Told},
 };
 use crate::bot::{
 	classify::{self, Class, ContextLine, Seq, Trigger},
@@ -29,8 +29,9 @@ use tokio::time::Instant;
 /// the line, a share of which the fetch spends (`inbox::fetch_ends`).
 const STEER_FETCH: Duration = Duration::from_secs(40);
 
-/// The fetch of one steering line's files.
-pub(super) type Fetching<'a> = std::pin::Pin<Box<dyn Future<Output = Fetch> + 'a>>;
+/// The fetch of one steering line's files, or the removal of a finished
+/// turn's inbox after its writes, which tells the loop nothing (`None`).
+pub(super) type Fetching<'a> = std::pin::Pin<Box<dyn Future<Output = Option<Fetch>> + 'a>>;
 
 /// What became of the files of line `seq`, the first of the waiting turn
 /// `waiting` of `conversation`, fetched for the run `run`.
@@ -187,15 +188,24 @@ pub fn admit<R: Rooms>(state: &mut Loop<'_, R>) -> Result<(), Error> {
 	let env = state.env;
 	for wanted in wanted {
 		let gone = env.steers.gone(&wanted.conversation, wanted.run);
+		let mut stop = state.stop.clone();
 		state.fetching.push(Box::pin(async move {
-			let files = until_gone(gone, save(env, &wanted)).await;
-			Fetch {
+			// The loop's stop reaches the fetch at once, not only once its
+			// run has heard it and left.
+			let ended = async {
+				tokio::select! {
+					() = gone.wait() => {}
+					() = super::stopping(&mut stop) => {}
+				}
+			};
+			let files = save(env, &wanted, ended).await;
+			Some(Fetch {
 				conversation: wanted.conversation,
 				run: wanted.run,
 				waiting: wanted.waiting,
 				seq: wanted.trigger.seq,
 				files,
-			}
+			})
 		}));
 	}
 	Ok(())
@@ -255,30 +265,20 @@ fn join(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers, 
 	Ok(())
 }
 
-/// What `saving` saves for a run, or nothing once the run has left
-/// [`Steers`]: the next run clears the inbox and numbers it afresh, so the
-/// fetch must place nothing more there, and the line's waiting turn fetches
-/// its files itself.
-async fn until_gone(gone: Gone, saving: impl Future<Output = Vec<Fetched>>) -> Vec<Fetched> {
-	tokio::select! {
-		// A fetch advances only when polled, so polled after its run ended it
-		// loses here before it resumes its write.
-		biased;
-		() = gone.wait() => Vec::new(),
-		files = saving => files,
-	}
-}
-
 /// Save the files of the line `wanted` names in the working directory of the
 /// turn it would steer, and say what became of each. They go beside what the
-/// turn's inbox holds, and a failure to save one is told with the line.
-async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted) -> Vec<Fetched> {
+/// turn's inbox holds, and a failure to save one is told with the line. Once
+/// `stop` ends, when the run has left [`Steers`] or the loop stops, the file
+/// under way fails at its next read and the rest are skipped: the next run
+/// clears the inbox once these writes settle, and the line's waiting turn
+/// fetches its files itself.
+async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted, stop: impl Future<Output = ()>) -> Vec<Fetched> {
 	let stem = store::data_stem(&wanted.conversation, env.ledger.borrow().scope(wanted.turn));
 	let ends = inbox::fetch_ends(Instant::now() + STEER_FETCH);
 	let fetched = match env.store.workdir(&stem) {
 		Ok(workdir) => {
 			let triggers = std::slice::from_ref(&wanted.trigger);
-			inbox::fetch_more((env.rooms, env.store), &workdir, wanted.turn, triggers, ends).await
+			inbox::fetch_more((env.rooms, env.store), &workdir, wanted.turn, triggers, ends, stop).await
 		}
 		Err(error) => {
 			let reason = format!("the working directory could not be made: {error}");

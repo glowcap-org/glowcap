@@ -23,6 +23,7 @@ const identity = @import("../host/capabilities/identity.zig");
 const capability_promise = @import("../capability_promise.zig");
 const operations = @import("operations.zig");
 const promise_values = @import("values.zig");
+const promise_projection = @import("projection.zig");
 const promise_row = @import("row.zig");
 const host_mod = @import("../host.zig");
 const host_pump = @import("../host/pump.zig");
@@ -65,21 +66,14 @@ pub fn liftNearPromise(
 ) capability_lift.LiftError!Host.CapabilityLift {
     const peer = session.served.port.peer;
     const name = peer.session_state.answerForLocalPromiseExport(export_position) orelse return error.NoSuchActor;
-    // A projection this Host still owes names the promise that owes it, and
-    // the same promise coming back is one capability. The walk is over the
-    // Host's promise rows, on the rare path of a projection returning before
-    // it settles. A settled one lifts as what its answer settled to.
-    var rows = self.capability_promises.iterator();
-    while (rows.next()) |entry| for (entry.value_ptr.projections.items) |projection| {
-        if (projection.peer_handle == session.peer_handle and projection.export_position == export_position)
-            return capability_promise.retainShared(self, entry.key_ptr.*);
-    };
     const target = peer.session_state.answerTargetNamed(name) orelse return error.InvalidReference;
     return liftTarget(self, session, target, custody);
 }
 
-/// An answer already settled lifts as what it settled to. One with a promise
-/// subscribed shares that promise. Otherwise a new promise subscribes.
+/// An answer already settled lifts as what it settled to. One linked to a
+/// promise is one capability with it: the promise subscribed to it, or the
+/// promise that still owes it as a projection, in whatever state. Otherwise a
+/// new promise subscribes.
 fn liftTarget(
     self: *Host,
     session: *HostSession,
@@ -90,7 +84,7 @@ fn liftTarget(
     if (peer.session_state.answerPayloadForTarget(target)) |payload| {
         if (peer.session_state.answerPayloadStoredResolution(payload) != null)
             return liftSettled(self, session, target, engine.resolution_chain.followAnswer(peer, target, payload), custody);
-        if (payload.host_promise != 0) return capability_promise.retainShared(self, @fromBackingInt(payload.host_promise));
+        if (payload.hostPromise()) |promise| return capability_promise.retainShared(self, @fromBackingInt(promise));
     }
     return liftPending(self, session, target);
 }
@@ -230,12 +224,13 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     }
 }
 
-/// The answer resolved to another of the session's open questions. A promise
-/// already subscribed to that one absorbs this row's work, and this row
-/// settles to it. One that is this promise's own projection back to the
-/// partner closes a loop nothing outside it settles, so the promise breaks.
-/// Otherwise the subscription moves, with every fallible step before the
-/// row changes, so a refusal leaves it subscribed where it was.
+/// The answer resolved to another of the session's open questions. One that
+/// is this promise's own projection back to the partner closes a loop nothing
+/// outside it settles, so the promise breaks. A pending promise linked to it
+/// absorbs this row's work, and this row settles to it. A broken one that
+/// still owes it as a projection breaks this row with its own reason.
+/// Otherwise the subscription moves, with every fallible step before the row
+/// changes, so a refusal leaves it subscribed where it was.
 fn moveSubscription(
     self: *Host,
     id: capability.PromiseId,
@@ -243,13 +238,23 @@ fn moveSubscription(
     next: engine.AnswerTarget,
 ) !host_pump.ActionOutcome {
     const peer = session.served.port.peer;
-    if (peer.session_state.answerPayloadForTarget(next)) |shared| if (shared.host_promise != 0)
-        return fulfillWithPromise(self, id, @fromBackingInt(shared.host_promise));
-    const row = self.capability_promises.getPtr(id) orelse unreachable;
-    for (row.projections.items) |projection| {
-        if (projection.peer_handle == session.peer_handle and std.meta.eql(projection.answer_target, next))
+    if (peer.session_state.answerPayloadForTarget(next)) |shared| if (shared.hostPromise()) |promise| {
+        const linked: capability.PromiseId = @fromBackingInt(promise);
+        if (linked == id)
             return capability_promise.breakPromise(self, id, engine.Broken.unnamed(engine.resolution_chain.cycle_message));
-    }
+        const linked_row = self.capability_promises.getPtr(linked) orelse unreachable;
+        switch (linked_row.state) {
+            .pending, .settling, .settling_data => return fulfillWithPromise(self, id, linked),
+            .breaking, .broken => |*held| {
+                // The break may move the map, so the reason leaves the row first.
+                const failure = held.*;
+                return capability_promise.breakPromise(self, id, failure.broken());
+            },
+            // A fulfilled promise holds no projection, so no link names it.
+            .fulfilled, .fulfilled_data => unreachable,
+        }
+    };
+    const row = self.capability_promises.getPtr(id) orelse unreachable;
     const answer = &row.origin.answer;
     try self.node.reservePromiseSettlement();
     errdefer self.node.releasePromiseSettlement();
@@ -275,7 +280,10 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
         if (pending.result_vow) |vow_id| operations.reown(self, vow_id, target);
         target_row.operations.appendAssumeCapacity(pending);
     }
-    target_row.projections.appendSliceAssumeCapacity(row.projections.items);
+    for (row.projections.items) |projection| {
+        target_row.projections.appendAssumeCapacity(projection);
+        promise_projection.enter(self, target, projection);
+    }
     row.operations.clearRetainingCapacity();
     row.operation_head = 0;
     row.projections.clearRetainingCapacity();
@@ -387,7 +395,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
             },
         }
     }
-    while (capability_promise.nextOwedProjection(self, row)) |owed| {
+    while (capability_promise.nextOwedProjection(self, id, row)) |owed| {
         projectData(self, owed.recipient, owed.projection, value) catch |err| {
             if (err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
             if (capability_promise.retriesLater(err)) return err;
@@ -396,7 +404,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 return break_err;
             };
         };
-        _ = row.projections.pop();
+        _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
     }
     row.operations.clearRetainingCapacity();
     row.operation_head = 0;

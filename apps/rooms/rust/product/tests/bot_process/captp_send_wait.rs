@@ -57,7 +57,10 @@ fn send_waits_for_a_slow_fill_and_the_files_arrive() {
 			.find(|event| !event.attachments.is_empty())
 			.map(|event| event.attachments[0].clone())
 			.expect("the line with files reached the friend");
-		friend.fetch(&attachment, &destination).await.unwrap();
+		friend
+			.fetch(&attachment, &destination, std::future::pending())
+			.await
+			.unwrap();
 		runtime.close(glowcap::PendingWork::Cancel).await.unwrap();
 		std::fs::read(&destination).unwrap()
 	});

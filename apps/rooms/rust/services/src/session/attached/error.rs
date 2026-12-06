@@ -86,6 +86,9 @@ pub enum Error {
 	Exists(PathBuf),
 	/// Local file work failed.
 	Io(std::io::Error),
+	/// The caller's stop ended a fetch before the file was whole, and nothing
+	/// was saved.
+	Cancelled,
 }
 impl Error {
 	/// Whether this failure to keep what a committed command returned is a
@@ -129,7 +132,8 @@ impl Error {
 			| Self::Unkept { .. }
 			| Self::Unopened { .. }
 			| Self::Forfeited { .. }
-			| Self::Io(_) => false,
+			| Self::Io(_)
+			| Self::Cancelled => false,
 		}
 	}
 }
@@ -194,6 +198,7 @@ impl fmt::Display for Error {
 			}
 			Self::Exists(path) => write!(f, "{} already exists", path.display()),
 			Self::Io(cause) => write!(f, "file error: {cause}"),
+			Self::Cancelled => f.write_str("the fetch was stopped before the file was whole, and nothing was saved"),
 		}
 	}
 }

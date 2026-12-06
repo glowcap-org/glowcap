@@ -1,11 +1,19 @@
 //! Per-session projections of one Host-owned capability promise.
+//!
+//! A row lists each projection it still owes, and the projection's virtual
+//! answer names the row back through its owed link, so the same promise coming
+//! back is found from the session's own answer. `enter` sets the link as a
+//! projection joins a row and `removeAt` clears it as one leaves, and no other
+//! body changes either side.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const engine = @import("engine");
 const model = @import("model");
 
 const capability = @import("../capability.zig");
 const host_mod = @import("../host.zig");
+const Row = @import("row.zig").Row;
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -46,10 +54,28 @@ pub fn prepare(self: *Host, id: capability.PromiseId, session: *HostSession) !Pr
         .export_position = projection.export_position,
         .answer_target = projection.answer_target,
     });
+    enter(self, id, row.projections.items[row.projections.items.len - 1]);
     return .{
         .reference = .{ .near = model.NearRef.promise(projection.export_position.int()) },
         .created = true,
     };
+}
+
+/// Link a projection just listed on `id`'s row, or moved there from another
+/// row, to `id` through its virtual answer.
+pub fn enter(self: *Host, id: capability.PromiseId, projection: Row.Projection) void {
+    const session = self.sessions.get(projection.peer_handle) orelse unreachable;
+    session.served.port.peer.session_state.oweHostPromise(projection.answer_target, @backingInt(id));
+}
+
+/// Take the projection at `index` off `id`'s row and clear its link. The order
+/// of the rest changes only at `index`, so taking the last keeps the newest
+/// first order the settle walks. A recipient already gone has no answer left.
+pub fn removeAt(self: *Host, id: capability.PromiseId, row: *Row, index: usize) Row.Projection {
+    const removed = row.projections.swapRemove(index);
+    if (self.sessions.get(removed.peer_handle)) |session|
+        session.served.port.peer.session_state.releaseOwedHostPromise(removed.answer_target, @backingInt(id));
+    return removed;
 }
 
 pub fn rollback(
@@ -61,7 +87,7 @@ pub fn rollback(
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     for (row.projections.items, 0..) |projection, index| {
         if (projection.peer_handle != session.peer_handle or projection.export_position != export_position) continue;
-        const removed = row.projections.swapRemove(index);
+        const removed = removeAt(self, id, row, index);
         std.debug.assert(removed.peer_handle == session.peer_handle and removed.export_position == export_position);
         session.served.port.peer.session_state.abandonLocalPromiseProjection(export_position);
         return;
@@ -69,17 +95,42 @@ pub fn rollback(
     unreachable;
 }
 
-/// Forget projections whose session is being destroyed. The session owns and
-/// frees its export/answer rows. This removes only the Host's route to them.
+/// Forget projections whose session is being released, read from that
+/// session's own answers while they are alive. The session owns and frees its
+/// export/answer rows. This removes only the Host's route to them. Each
+/// promise's search is over its own recipients, as `prepare`'s is.
 pub fn forgetSession(self: *Host, peer_handle: engine.PeerHandle) void {
-    var rows = self.capability_promises.valueIterator();
-    while (rows.next()) |row| {
-        var index: usize = 0;
-        while (index < row.projections.items.len) {
-            if (row.projections.items[index].peer_handle == peer_handle) {
-                const removed = row.projections.swapRemove(index);
-                std.debug.assert(removed.peer_handle == peer_handle);
-            } else index += 1;
+    const session = self.sessions.get(peer_handle) orelse unreachable;
+    var owed = session.served.port.peer.session_state.owedHostPromises();
+    while (owed.next()) |link| {
+        const id: capability.PromiseId = @fromBackingInt(link.promise);
+        const row = self.capability_promises.getPtr(id) orelse unreachable;
+        for (row.projections.items, 0..) |projection, index| {
+            if (projection.peer_handle != peer_handle or projection.export_position != link.export_position) continue;
+            _ = removeAt(self, id, row, index);
+            break;
+        } else unreachable;
+    }
+}
+
+/// Test builds check, where a Host verb ends, that every projection a row
+/// lists is linked to that row and every owed link names a row that lists it.
+pub fn checkLinks(self: *Host) void {
+    if (comptime !builtin.is_test) return;
+    var rows = self.capability_promises.iterator();
+    while (rows.next()) |entry| for (entry.value_ptr.projections.items) |projection| {
+        const session = self.sessions.get(projection.peer_handle) orelse unreachable;
+        const payload = session.served.port.peer.session_state.answerPayloadForTarget(projection.answer_target) orelse unreachable;
+        std.debug.assert(payload.host_link == .owed and payload.host_promise == @backingInt(entry.key_ptr.*));
+    };
+    var sessions = self.sessions.valueIterator();
+    while (sessions.next()) |session| {
+        var owed = session.*.served.port.peer.session_state.owedHostPromises();
+        while (owed.next()) |link| {
+            const row = self.capability_promises.getPtr(@fromBackingInt(link.promise)) orelse unreachable;
+            for (row.projections.items) |projection| {
+                if (projection.peer_handle == session.*.peer_handle and projection.export_position == link.export_position) break;
+            } else unreachable;
         }
     }
 }

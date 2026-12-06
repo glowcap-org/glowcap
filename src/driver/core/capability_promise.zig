@@ -34,6 +34,7 @@ const Row = promise_row.Row;
 
 pub const prepareProjection = promise_projection.prepare;
 pub const rollbackProjection = promise_projection.rollback;
+pub const checkProjectionLinks = promise_projection.checkLinks;
 pub const liftAnswer = promise_answer.lift;
 pub const liftNearPromise = promise_answer.liftNearPromise;
 pub const vowCapability = promise_vow.vowCapability;
@@ -214,7 +215,7 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
     // listener, which may pass the promise on and owe one more projection.
     try dispatchQueuedOperations(self, id, resolved);
     const row = self.capability_promises.getPtr(id) orelse return .done;
-    if (try settleProjections(self, row, resolved)) |parked| return parked;
+    if (try settleProjections(self, id, row, resolved)) |parked| return parked;
     row.operations.clearRetainingCapacity();
     row.operation_head = 0;
     finishOrigin(self, id, row);
@@ -271,13 +272,13 @@ pub fn completeFulfilled(self: *Host, id: capability.PromiseId, lifted: Host.Cap
 /// The newest projection still owed to a live recipient. A projection whose
 /// recipient has already closed or left is dropped on the way. The shell may
 /// remain indexed until its transport retires. Only a live wire can receive a resolution.
-pub fn nextOwedProjection(self: *Host, row: *Row) ?struct { projection: Row.Projection, recipient: *HostSession } {
+pub fn nextOwedProjection(self: *Host, id: capability.PromiseId, row: *Row) ?struct { projection: Row.Projection, recipient: *HostSession } {
     while (row.projections.items.len != 0) {
         const projection = row.projections.items[row.projections.items.len - 1];
         if (self.sessions.get(projection.peer_handle)) |recipient| {
             if (recipient.wireLive()) return .{ .projection = projection, .recipient = recipient };
         }
-        _ = row.projections.pop();
+        _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
     }
     return null;
 }
@@ -286,8 +287,8 @@ pub fn nextOwedProjection(self: *Host, row: *Row) ?struct { projection: Row.Proj
 /// newest first. A recipient whose outbound pressure refuses the resolution
 /// keeps its projection owed, and the settle parks on that recipient. One
 /// that cannot hold the capability hears the refusal as its break.
-fn settleProjections(self: *Host, row: *Row, resolved: capability.Ref) !?host_pump.ActionOutcome {
-    while (nextOwedProjection(self, row)) |owed| {
+fn settleProjections(self: *Host, id: capability.PromiseId, row: *Row, resolved: capability.Ref) !?host_pump.ActionOutcome {
+    while (nextOwedProjection(self, id, row)) |owed| {
         projectCapability(self, owed.recipient, owed.projection, resolved) catch |err| {
             if (err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
             if (retriesLater(err)) return err;
@@ -297,7 +298,7 @@ fn settleProjections(self: *Host, row: *Row, resolved: capability.Ref) !?host_pu
             };
         };
         host_pump.markDirty(self, owed.projection.peer_handle);
-        _ = row.projections.pop();
+        _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
     }
     return null;
 }
@@ -356,7 +357,7 @@ fn breakPromiseImpl(
     }
     var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
     const was_pending = row.state == .pending;
-    while (nextOwedProjection(self, row)) |owed| {
+    while (nextOwedProjection(self, id, row)) |owed| {
         const projection = owed.projection;
         const recipient = owed.recipient;
         recipient.served.port.peer.sendAnswerTargetResolutionCopying(
@@ -369,7 +370,7 @@ fn breakPromiseImpl(
             }
             // Detach this exact projection before condemnation can fire a
             // listener that appends another projection or rehashes the map.
-            _ = row.projections.pop();
+            _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
             host_pump.condemnAndClose(
                 self,
                 recipient,
@@ -380,7 +381,7 @@ fn breakPromiseImpl(
             continue;
         };
         host_pump.markDirty(self, projection.peer_handle);
-        _ = row.projections.pop();
+        _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
     }
     const failure = Row.Failure.init(reason);
     row.state = .{ .broken = failure };

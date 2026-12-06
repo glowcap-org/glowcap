@@ -245,6 +245,7 @@ comptime {
     if (wanted(.driver)) {
         _ = @import("driver/fuzz_test.zig");
         _ = @import("driver/promise_argument_test.zig");
+        _ = @import("driver/promise_owner_test.zig");
         _ = @import("driver/vow_capability_test.zig");
         _ = @import("driver/off_turn_settle_test.zig");
         _ = @import("driver/settle_pressure_test.zig");

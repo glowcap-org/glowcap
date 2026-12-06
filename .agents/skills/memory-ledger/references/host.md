@@ -378,6 +378,11 @@ custody costs.
     (`Node.reservePromiseSettlement`), so the Peer publishes the settlement
     without allocating. `SessionLimits.max_lifted_answers` bounds the
     subscriptions per session, and the same answer lifts to one row.
+  - A projection a promise still owes marks its virtual answer's payload
+    (`AnswerPayload.HostLink.owed`) with the promise's id and holds no retain,
+    no lifted-answer seat, and no Node action seat. The mark is set and
+    cleared with the projection's place on the row (`projection.enter` and
+    `removeAt`), and the same promise passed back is found from it.
   - A vow passed as a capability reserves the same seat when the promise is
     made, and the vow row names the promise (`VowRow.watcher`, one optional
     id). When the vow fires, the row takes its own copy of a data settlement
