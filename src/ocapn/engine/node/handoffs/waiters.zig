@@ -8,8 +8,8 @@ const node_services = @import("../../node_services.zig");
 const Node = node_mod.Node;
 const PeerHandle = @import("../../peer_handle.zig").PeerHandle;
 const HandoffDependency = node_services.HandoffDependency;
+const HandoffChanges = node_services.HandoffChanges;
 
-const no_change = std.math.maxInt(usize);
 const Receivers = std.AutoHashMapUnmanaged(PeerHandle, void);
 
 pub const Iterator = struct {
@@ -26,7 +26,7 @@ pub const Iterator = struct {
 /// receiver set needs no duplicate count.
 const Group = struct {
     receivers: Receivers = .empty,
-    changed_index: usize = no_change,
+    changed_index: usize = HandoffChanges.unmarked,
 };
 
 /// All exact gift groups rooted in one live Gifter-Exporter session. Making
@@ -39,7 +39,7 @@ const GifterGroups = struct {
 /// Aggregate storage stays inline in `Node`. This module is its sole lifecycle
 /// owner and does not add a second scheduler object or indirection.
 pub const Gifters = std.AutoHashMapUnmanaged(PeerHandle, GifterGroups);
-pub const Changes = std.ArrayList(HandoffDependency);
+pub const Changes = HandoffChanges;
 
 pub fn deinit(self: *Node) void {
     var gifter_it = self.handoff_waiters.valueIterator();
@@ -65,7 +65,7 @@ pub fn add(self: *Node, receiver: PeerHandle, dependency: HandoffDependency) std
     try waiters.receivers.ensureUnusedCapacity(self.allocator, 1);
     // One reserved change slot per exact gift group makes every later
     // authority notification infallible.
-    try self.handoff_changes.ensureTotalCapacity(self.allocator, self.handoff_group_count + 1);
+    try self.handoff_changes.reserve(self.allocator, self.handoff_group_count + 1);
     waiters.receivers.putAssumeCapacity(receiver, {});
 
     if (self.handoff_waiters.getPtr(dependency.gifter)) |gifter| {
@@ -89,7 +89,7 @@ pub fn remove(self: *Node, receiver: PeerHandle, dependency: HandoffDependency) 
     const waiters = gifter.gifts.getPtr(dependency.gift_tag) orelse return;
     std.debug.assert(waiters.receivers.remove(receiver));
     if (waiters.receivers.count() != 0) return;
-    if (waiters.changed_index != no_change) removeChange(self, waiters.changed_index);
+    unmark(self, &waiters.changed_index);
     waiters.receivers.deinit(self.allocator);
     std.debug.assert(gifter.gifts.remove(dependency.gift_tag));
     self.handoff_group_count -= 1;
@@ -106,16 +106,12 @@ pub fn remove(self: *Node, receiver: PeerHandle, dependency: HandoffDependency) 
         self.handoff_waiters = .empty;
         std.debug.assert(self.handoff_group_count == 0);
         self.handoff_changes.deinit(self.allocator);
-        self.handoff_changes = .empty;
     }
 }
 
 pub fn markChanged(self: *Node, dependency: HandoffDependency) void {
     const waiters = group(self, dependency) orelse return;
-    if (waiters.changed_index != no_change) return;
-    std.debug.assert(self.handoff_changes.items.len < self.handoff_changes.capacity);
-    waiters.changed_index = self.handoff_changes.items.len;
-    self.handoff_changes.appendAssumeCapacity(dependency);
+    self.handoff_changes.mark(&waiters.changed_index, dependency);
 }
 
 /// A gifter close invalidates every gift dependency rooted in that exact
@@ -134,10 +130,7 @@ pub fn markGifterClosed(self: *Node, gifter: PeerHandle) void {
 /// marker at admission, so notifying every receiver and consuming the marker
 /// are both infallible.
 pub fn nextChange(self: *const Node) ?HandoffDependency {
-    return if (self.handoff_changes.items.len == 0)
-        null
-    else
-        self.handoff_changes.items[self.handoff_changes.items.len - 1];
+    return self.handoff_changes.any();
 }
 
 pub fn countForGifter(self: *const Node, gifter: PeerHandle) usize {
@@ -157,17 +150,12 @@ pub fn iterate(self: *Node, dependency: HandoffDependency) Iterator {
 
 pub fn consume(self: *Node, dependency: HandoffDependency) void {
     const waiters = group(self, dependency) orelse return;
-    if (waiters.changed_index == no_change) return;
-    removeChange(self, waiters.changed_index);
-    waiters.changed_index = no_change;
+    unmark(self, &waiters.changed_index);
 }
 
-fn removeChange(self: *Node, index: usize) void {
-    const last = self.handoff_changes.items.len - 1;
-    const moved = self.handoff_changes.items[last];
-    const removed = self.handoff_changes.swapRemove(index);
-    std.debug.assert(group(self, removed).?.changed_index == index);
-    if (index != last) group(self, moved).?.changed_index = index;
+fn unmark(self: *Node, seat: *usize) void {
+    const moved = self.handoff_changes.unmark(seat) orelse return;
+    group(self, moved.dependency).?.changed_index = moved.seat;
 }
 
 fn group(self: *Node, dependency: HandoffDependency) ?*Group {

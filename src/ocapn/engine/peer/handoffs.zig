@@ -31,6 +31,8 @@ pub const PendingWithdraw = struct {
 /// group to retry after a deposit or gifter close.
 pub const PendingWithdrawGroup = struct {
     rows: std.ArrayList(PendingWithdraw) = .empty,
+    /// This group's seat in `Peer.handoff_changes` while it is marked.
+    changed_index: usize = node_services.HandoffChanges.unmarked,
 };
 
 /// Commit a prepared withdrawal settlement. Preparation owns the one outbound
@@ -55,9 +57,9 @@ pub fn peerHandleScope(self: *const Peer) ?engine.PeerHandle {
 
 /// Admit one verified early withdrawal, held to the session's pending-withdraw
 /// count and byte caps, without half-installing replay authority or a Node
-/// scheduler row on OOM. A new group reserves its row, its map seat, and its
-/// scheduler row before anything moves, so the tail after acceptance is
-/// infallible.
+/// scheduler row on OOM. A new group reserves its row, its map seat, its
+/// change seat, and its scheduler row before anything moves, so the tail
+/// after acceptance and every later mark are infallible.
 pub fn parkPendingWithdraw(
     self: *Peer,
     receive: bootstrap.PendingReceive,
@@ -76,6 +78,7 @@ pub fn parkPendingWithdraw(
         errdefer group.rows.deinit(self.allocator);
         try group.rows.ensureUnusedCapacity(self.allocator, 1);
         try self.pending_withdraws.ensureUnusedCapacity(self.allocator, 1);
+        try self.handoff_changes.reserve(self.allocator, self.pending_withdraws.count() + 1);
         if (self.node_services) |services| try services.pendingWithdrawAdded(dependency);
         self.pending_withdraws.putAssumeCapacity(dependency, group);
     }
@@ -86,15 +89,12 @@ pub fn parkPendingWithdraw(
     self.pending_withdraw_bytes += receive.retainedBytes();
 }
 
-/// Record the exact scheduler wake the Host will drive next. The Host consumes
-/// changes one at a time and reaches quiescence between them. A distinct second
-/// dependency here would violate that composition.
+/// Mark the parked group whose gift changed, for the next step to retry. The
+/// Host can name several groups before this Peer steps. A group already marked
+/// stays marked once, and a dependency with no parked group here needs nothing.
 pub fn noteHandoffChange(self: *Peer, dependency: node_services.HandoffDependency) void {
-    std.debug.assert(
-        self.pending_handoff_change == null or
-            std.meta.eql(self.pending_handoff_change.?, dependency),
-    );
-    self.pending_handoff_change = dependency;
+    const group = self.pending_withdraws.getPtr(dependency) orelse return;
+    self.handoff_changes.mark(&group.changed_index, dependency);
 }
 
 pub const sendWithdrawGift = handoff_recipient.sendWithdrawGift;
@@ -106,18 +106,19 @@ pub fn sendDepositGift(self: *Peer, gift_id: []const u8, gifted: model.Reference
 
 pub const sendResolveHandoffGive = handoff_gifter.sendResolveHandoffGive;
 
-/// Retry the exact parked group whose gift changed. A standalone Peer with a
-/// custom resolver has no Node scheduler, so it retains the explicit-drive
-/// fallback and scans groups. Production Node compositions never pay it.
+/// Retry every marked parked group. A group leaves the marks when it is
+/// retried or removed. A refusal leaves its group and every group not yet
+/// reached marked, and the Host steps this Peer again after pressure. A
+/// standalone Peer with a custom resolver has no Node scheduler, so it retains
+/// the explicit-drive fallback and scans every group without reading marks.
+/// Production Node compositions never pay it.
 pub fn settlePendingWithdraws(self: *Peer) !void {
-    if (self.pending_withdraw_count == 0) {
-        self.pending_handoff_change = null;
-        return;
-    }
+    if (self.pending_withdraw_count == 0) return;
     if (self.node_services != null) {
-        const dependency = self.pending_handoff_change orelse return;
-        try settlePendingWithdrawGroup(self, dependency);
-        self.pending_handoff_change = null;
+        while (self.handoff_changes.any()) |dependency| {
+            try settlePendingWithdrawGroup(self, dependency);
+            if (self.pending_withdraws.getPtr(dependency)) |group| unmarkGroup(self, group);
+        }
         return;
     }
 
@@ -156,8 +157,14 @@ fn settlePendingWithdrawGroup(
     }
     if (group.rows.items.len != 0) return;
 
+    unmarkGroup(self, group);
     if (self.node_services) |services| services.pendingWithdrawRemoved(dependency);
     const removed = self.pending_withdraws.fetchRemove(dependency).?;
     var empty_group = removed.value;
     empty_group.rows.deinit(self.allocator);
+}
+
+fn unmarkGroup(self: *Peer, group: *PendingWithdrawGroup) void {
+    const moved = self.handoff_changes.unmark(&group.changed_index) orelse return;
+    self.pending_withdraws.getPtr(moved.dependency).?.changed_index = moved.seat;
 }

@@ -54,6 +54,56 @@ pub const HandoffDependency = struct {
     }
 };
 
+/// The gift groups whose dependency changed, in no order. The Node keeps one
+/// set for its waiter groups and each Peer one for its parked withdraw groups.
+/// Every group reserves its seat when admitted and holds its own seat index,
+/// so marking never allocates and unmarking takes constant time.
+pub const HandoffChanges = struct {
+    marked: std.ArrayList(HandoffDependency) = .empty,
+
+    pub const empty: HandoffChanges = .{};
+
+    /// The seat index of a group that is not marked.
+    pub const unmarked = std.math.maxInt(usize);
+
+    /// The group that took the freed seat. Its owner stores the new index.
+    pub const Moved = struct { dependency: HandoffDependency, seat: usize };
+
+    pub fn deinit(self: *HandoffChanges, allocator: std.mem.Allocator) void {
+        self.marked.deinit(allocator);
+        self.* = .empty;
+    }
+
+    /// Hold one seat for each of `groups` admitted groups.
+    pub fn reserve(self: *HandoffChanges, allocator: std.mem.Allocator, groups: usize) std.mem.Allocator.Error!void {
+        try self.marked.ensureTotalCapacity(allocator, groups);
+    }
+
+    /// Mark the group whose seat index is `seat`. A marked group stays as it is.
+    pub fn mark(self: *HandoffChanges, seat: *usize, dependency: HandoffDependency) void {
+        if (seat.* != unmarked) return;
+        std.debug.assert(self.marked.items.len < self.marked.capacity);
+        seat.* = self.marked.items.len;
+        self.marked.appendAssumeCapacity(dependency);
+    }
+
+    /// Unmark the group whose seat index is `seat`. Returns the group moved
+    /// into the freed seat, whose owner must store `Moved.seat`.
+    pub fn unmark(self: *HandoffChanges, seat: *usize) ?Moved {
+        if (seat.* == unmarked) return null;
+        const freed = seat.*;
+        seat.* = unmarked;
+        _ = self.marked.swapRemove(freed);
+        if (freed == self.marked.items.len) return null;
+        return .{ .dependency = self.marked.items[freed], .seat = freed };
+    }
+
+    /// Any one marked dependency, without unmarking it.
+    pub fn any(self: *const HandoffChanges) ?HandoffDependency {
+        return self.marked.getLastOrNull();
+    }
+};
+
 /// How a provisional window closed: its committed sends are kept, or
 /// retracted and withdrawn newest first.
 pub const ProvisionalClose = enum { keep, retract };
