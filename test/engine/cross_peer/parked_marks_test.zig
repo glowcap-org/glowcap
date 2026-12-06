@@ -1,5 +1,5 @@
-//! The marks a parked-withdraw group holds on its Peer: the seat each group
-//! stores follows the group when another leaves, a detach leaves every group
+//! The marks a parked-withdraw group holds on its Peer: a freed change seat
+//! names the group moved into it, a detach leaves every group
 //! parked and unmarked, a refused retry keeps the groups it did not reach
 //! marked, and a closed recipient session leaves the Node no waiter. The
 //! parking and settlement half lives in `parked_test.zig`.
@@ -104,31 +104,33 @@ const Rig = struct {
             try std.testing.expectEqual(unmarked, group.changed_index);
         }
     }
-
-    fn unmarkGroup(self: *Rig, index: usize) void {
-        const dependency_value = self.dependency(index);
-        self.exporter.unmarkHandoffGroup(self.exporter.pending_withdraws.getPtr(dependency_value).?, dependency_value);
-    }
 };
 
-test "a group that takes a freed change seat stores the seat that names it" {
-    var rig: Rig = undefined;
-    try rig.start(std.testing.allocator, 0x71, 3);
-    defer rig.stop();
+test "unmarking a change seat names the group moved into it" {
+    const Changes = engine.node_services.HandoffChanges;
+    var changes: Changes = .empty;
+    defer changes.deinit(std.testing.allocator);
+    try changes.reserve(std.testing.allocator, 3);
 
-    rig.mark(0);
-    rig.mark(1);
-    rig.mark(2);
-    try rig.expectSeats(&.{ 0, 1, 2 }, &.{});
+    var dependencies: [3]Dependency = undefined;
+    for (&dependencies, &gift_ids) |*dependency, *gift_id| dependency.* = Dependency.init(engine.PeerHandle.from(1), gift_id);
+    var seats = [3]usize{ unmarked, unmarked, unmarked };
+    for (&seats, dependencies) |*seat, dependency| changes.mark(seat, dependency);
+    try std.testing.expectEqualSlices(usize, &.{ 0, 1, 2 }, &seats);
 
-    // The last group takes the first group's seat, then the second takes it
-    // from the last, so each unmark runs the moved-seat store.
-    rig.unmarkGroup(0);
-    try rig.expectSeats(&.{ 1, 2 }, &.{0});
-    rig.unmarkGroup(2);
-    try rig.expectSeats(&.{1}, &.{ 0, 2 });
-    rig.unmarkGroup(1);
-    try rig.expectSeats(&.{}, &.{ 0, 1, 2 });
+    // The last group takes the first group's seat, and its owner stores it.
+    const moved = changes.unmark(&seats[0], dependencies[0]).?;
+    try std.testing.expect(std.meta.eql(dependencies[2], moved.dependency));
+    try std.testing.expectEqual(@as(usize, 0), moved.seat);
+    seats[2] = moved.seat;
+    try std.testing.expectEqual(unmarked, seats[0]);
+    try std.testing.expectEqual(@as(usize, 2), changes.count());
+
+    // The last seat leaves with nothing to move, and so does the only seat.
+    try std.testing.expectEqual(@as(?Changes.Moved, null), changes.unmark(&seats[1], dependencies[1]));
+    try std.testing.expectEqual(@as(?Changes.Moved, null), changes.unmark(&seats[2], dependencies[2]));
+    try std.testing.expectEqual(@as(usize, 0), changes.count());
+    try std.testing.expectEqual(@as(?Changes.Moved, null), changes.unmark(&seats[2], dependencies[2]));
 }
 
 test "detaching a Peer with marked groups leaves them parked for the standalone scan" {
