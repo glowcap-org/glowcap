@@ -281,3 +281,83 @@ test "a listen that would adopt a listener on a closed session is refused and ch
     try std.testing.expectEqual(std.meta.activeTag(purpose), std.meta.activeTag(state.resolverPurpose(listener).?));
     try std.testing.expect(state.promiseSettlingListenerUnconsumed(state.promiseWirePosition(.from(settled_pos))));
 }
+
+test "a relay refused after it adopted a listener leaves it armed and a later relay adopts it" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    const allocator = failing.allocator();
+    var fixture: Fixture = undefined;
+    try fixture.init(allocator, 0x5d);
+    defer fixture.deinit();
+    const route = try fixture.node.enrollForeign(fixture.home, model.FarRef.promise(settled_pos));
+    const first, _ = try fixture.relayRoute(route.routed.id);
+    try std.testing.expectEqual(@as(usize, 1), try fixture.drainHome());
+    const state = &fixture.homePeer().session_state;
+    const listener = state.promiseSettlingListenerExport(fixture.settledIncarnation()).?;
+    fixture.node.peer(first).?.closeSession();
+    const mentions = state.exportRefcount(listener);
+
+    var refused: usize = 0;
+    var attempt: usize = 0;
+    while (true) : (attempt += 1) {
+        const recipient = try fixture.node.registerPeer(.{});
+        failing.fail_index = failing.alloc_index + attempt;
+        const projected = fixture.node.proxyForeignPromiseFulfill(recipient, route.routed.id) catch |err| {
+            failing.fail_index = std.math.maxInt(usize);
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            refused += 1;
+            try std.testing.expect(state.promiseSettlingListenerUnconsumed(.from(settled_pos)));
+            try std.testing.expect(state.resolverPurpose(listener).? == .retired);
+            try std.testing.expectEqual(
+                glowcap.ocapn.session.RetiredResolverState.pending,
+                state.retiredResolverState(listener).?,
+            );
+            try std.testing.expectEqual(mentions, state.exportRefcount(listener));
+            try std.testing.expect(!fixture.node.isProxyHomeListener(fixture.home, listener.int()));
+            continue;
+        };
+        failing.fail_index = std.math.maxInt(usize);
+        try std.testing.expect(projected != null);
+        break;
+    }
+    try std.testing.expect(refused != 0);
+    try std.testing.expectEqual(@as(usize, 0), try fixture.drainHome());
+    try std.testing.expectEqual(listener, state.promiseSettlingListenerExport(fixture.settledIncarnation()).?);
+    try std.testing.expect(fixture.node.isProxyHomeListener(fixture.home, listener.int()));
+    try std.testing.expect(state.resolverPurpose(listener).? == .node_settling);
+}
+
+test "a listen's answer converging onto an unconsumed listener hears the partner's settlement" {
+    const allocator = std.testing.allocator;
+    var fixture: Fixture = undefined;
+    try fixture.init(allocator, 0x5f);
+    defer fixture.deinit();
+    const home = fixture.homePeer();
+    const state = &home.session_state;
+    const first, _ = try fixture.relay(settled_pos);
+    try std.testing.expectEqual(@as(usize, 1), try fixture.drainHome());
+    const listener = state.promiseSettlingListenerExport(fixture.settledIncarnation()).?;
+    fixture.node.peer(first).?.closeSession();
+    const answer = (try engine.listen.listenOnFar(home, .{ .far = model.FarRef.promise(shortened_pos) })).position;
+    try std.testing.expectEqual(@as(usize, 1), try fixture.drainHome());
+
+    const shortening_args = [_]model.Argument{
+        .{ .symbol = "fulfill" },
+        .{ .reference = .{ .near = model.NearRef.promise(settled_pos) } },
+    };
+    try fixture.recvDeliver(allocator, fixture.shortened_shortening.int(), &shortening_args);
+    try std.testing.expectEqual(@as(usize, 0), try fixture.drainHome());
+    try std.testing.expectEqual(answer, state.resolverPurpose(listener).?.application_answer);
+
+    const incarnation = fixture.settledIncarnation();
+    const args = [_]model.Argument{ .{ .symbol = "fulfill" }, .{ .bytes = "settled" } };
+    try fixture.recvDeliver(allocator, listener.int(), &args);
+    var event = home.pollEvent().?;
+    defer event.deinit();
+    try std.testing.expectEqual(answer, event.view().resolve.answer);
+    try std.testing.expectEqual(
+        glowcap.ocapn.session.AnswerStatus.fulfilled,
+        state.outboundAnswer(answer).?.status,
+    );
+    try std.testing.expect(!state.promiseSettlingListenerUnconsumed(.from(settled_pos)));
+    try std.testing.expect(!state.promiseSettlingListenerClaimed(incarnation));
+}
