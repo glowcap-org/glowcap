@@ -220,6 +220,7 @@ comptime {
         _ = @import("engine/node/proxy_test.zig");
         _ = @import("engine/node/proxy/convergence_test.zig");
         _ = @import("engine/node/proxy/lifecycle_test.zig");
+        _ = @import("engine/node/proxy/settling_consumers_test.zig");
         _ = @import("engine/node/gift_test.zig");
         _ = @import("engine/node/staged_order_test.zig");
         _ = @import("engine/node/answer_settlement_test.zig");

@@ -245,19 +245,9 @@ pub fn retireNodeSettlingResolver(
     const purpose = self.exports.purpose(resolver_export) orelse return;
     switch (purpose) {
         .node_settling => |node| {
-            if (node.settling_source.some()) |source| {
-                if (self.findImportedPromise(source.position)) |entry| {
-                    if (entry.row_id == source.row_id and
-                        entry.settling_listener_claimed and
-                        entry.settling_listener_export == resolver_export and
-                        entry.settling_node_claimed)
-                    {
-                        entry.settling_node_claimed = false;
-                        if (entry.settling_answer != null) return;
-                        std.debug.assert(entry.settling_followers.items.len == 0);
-                    }
-                }
-            }
+            // A claimed promise's listener follows that promise's consumers.
+            if (node.settling_source.some()) |source|
+                if (self.detachPromiseSettlingNodeConsumer(source, resolver_export)) return;
             const retired: session.RetiredResolver = .{
                 .settling_source = node.settling_source,
                 .state = .pending,
@@ -280,12 +270,16 @@ pub fn retireApplicationResolver(
     state: session.RetiredResolverState,
     settling_source: ?session.PromiseIncarnation,
 ) void {
-    const retired: session.RetiredResolver = .{
-        .settling_source = settling_source orelse .none,
-        .state = state,
-    };
-    const old = self.exports.replacePurpose(resolver_export, .{ .retired = retired });
-    std.debug.assert(old == .application_answer);
+    std.debug.assert(self.exports.purpose(resolver_export).? == .application_answer);
+    if (settling_source) |source| {
+        // The answer was a claimed promise's last consumer. Only the
+        // listener's callback settles that listen record, and the callback
+        // concludes the claim, so the answer left pending.
+        std.debug.assert(state == .pending);
+        return self.followPromiseSettlingConsumers(source);
+    }
+    const retired: session.RetiredResolver = .{ .state = state };
+    _ = self.exports.replacePurpose(resolver_export, .{ .retired = retired });
     releaseRetiredIfUnmentioned(self, resolver_export, retired);
 }
 

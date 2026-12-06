@@ -295,11 +295,13 @@ pub fn deinitProxy(self: *Node, key: HomeKey, proxy: *Proxy) void {
 fn releaseHome(self: *Node, key: HomeKey, proxy: *Proxy) void {
     if (self.peer(key.home)) |home_peer| {
         const listener = model.ExportPosition.from(proxy.listener_export);
-        if (home_peer.session_state.captp_version == .next) {
-            if (home_peer.session_state.shorteningIncarnationForImport(.from(proxy.current_wire_pos))) |source|
-                home_peer.session_state.detachPromiseSettlingNodeConsumer(source, listener);
-        }
-        home_peer.session_state.retireNodeSettlingResolver(listener);
+        const state = &home_peer.session_state;
+        const source = if (state.captp_version == .next)
+            state.shorteningIncarnationForImport(.from(proxy.current_wire_pos))
+        else
+            null;
+        const detached = if (source) |claimed| state.detachPromiseSettlingNodeConsumer(claimed, listener) else false;
+        if (!detached) state.retireNodeSettlingResolver(listener);
     }
     unindexProxy(self, key.home, proxy);
 }

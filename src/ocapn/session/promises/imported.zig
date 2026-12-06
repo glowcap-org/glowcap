@@ -42,6 +42,7 @@ pub const settlingNodeClaimed = settling.settlingNodeClaimed;
 pub const settlingConsumerClaimed = settling.settlingConsumerClaimed;
 pub const discardUnconsumedSettlingListener = settling.discardUnconsumedSettlingListener;
 pub const detachSettlingNodeConsumer = settling.detachSettlingNodeConsumer;
+pub const followSettlingConsumers = settling.followSettlingConsumers;
 pub const settlingFollowersForAnswer = settling.settlingFollowersForAnswer;
 pub const validateSettlingFollowers = settling.validateSettlingFollowers;
 pub const applySettlingFollowers = settling.applySettlingFollowers;

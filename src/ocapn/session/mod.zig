@@ -579,6 +579,7 @@ pub const Session = struct {
     pub const promiseSettlingConsumerClaimed = imported_promise.settlingConsumerClaimed;
     pub const discardUnconsumedPromiseSettlingListener = imported_promise.discardUnconsumedSettlingListener;
     pub const detachPromiseSettlingNodeConsumer = imported_promise.detachSettlingNodeConsumer;
+    pub const followPromiseSettlingConsumers = imported_promise.followSettlingConsumers;
     pub const validatePromiseSettlingFollowers = imported_promise.validateSettlingFollowers;
     pub const applyPromiseSettlingFollowers = imported_promise.applySettlingFollowers;
     pub const takePromiseSettlingFollowers = imported_promise.takeSettlingFollowers;
