@@ -229,8 +229,8 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
 /// outside it settles, so the promise breaks. A pending promise linked to it
 /// absorbs this row's work, and this row settles to it. A broken one that
 /// still owes it as a projection breaks this row with its own reason.
-/// Otherwise the subscription moves, with every fallible step
-/// before the row changes, so a refusal leaves it subscribed where it was.
+/// Otherwise the subscription moves, with every fallible step before the row
+/// changes, so a refusal leaves it subscribed where it was.
 fn moveSubscription(
     self: *Host,
     id: capability.PromiseId,
