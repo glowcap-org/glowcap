@@ -20,7 +20,7 @@ import { Choice } from "../web/ui/Choices.tsx";
 import { EntryAct } from "../web/ui/EntryAct.tsx";
 import { attributes, pressState } from "./support/markup.ts";
 
-function action(work: (signal: AbortSignal) => Promise<unknown>) {
+function action(work: (signal: AbortSignal) => Promise<string | void>) {
 	let changes = 0;
 	const run = new ActionRun(() => work, () => changes++);
 	return { run, changes: () => changes };
@@ -48,6 +48,35 @@ Deno.test("a refusal is kept until the next press or an edit clears it", async (
 	assertEquals(run.why.includes("the directory refused"), true);
 	run.clear();
 	assertEquals(run.why, "");
+});
+
+Deno.test("a refusal the work returns is the run's refusal, and the next press clears it at once", async () => {
+	const done = deferred<void>();
+	const answers: Promise<string | void>[] = [Promise.resolve("the directory refused"), done.promise];
+	const { run } = action(() => answers.shift() ?? Promise.resolve());
+	await run.run();
+	assertEquals(run.why, "the directory refused");
+	const second = run.run();
+	assertEquals([run.busy, run.why], [true, ""]);
+	done.resolve();
+	await second;
+	assertEquals(run.why, "");
+});
+
+Deno.test("a stopped run drops the refusal its work returns", async () => {
+	const { run } = action((signal) =>
+		new Promise((resolve) => signal.addEventListener("abort", () => resolve("too late to say")))
+	);
+	const pending = run.run();
+	run.cancel();
+	await pending;
+	assertEquals([run.busy, run.why], [false, ""]);
+});
+
+Deno.test("an empty string a work returns is no refusal", async () => {
+	const { run, changes } = action(() => Promise.resolve(""));
+	await run.run();
+	assertEquals([run.why, changes()], ["", 2]);
 });
 
 Deno.test("a stopped run reports nothing", async () => {
