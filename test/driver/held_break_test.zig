@@ -14,6 +14,7 @@ const driver = glowcap.driver;
 const Host = driver.core.Host;
 const capture = @import("../support/capture.zig");
 const support = @import("../support/core_host.zig");
+const pressure = @import("../support/pressure.zig");
 const h = @import("core_host/harness.zig");
 const fixture = @import("promise_argument/fixture.zig");
 const a = std.testing.allocator;
@@ -166,9 +167,7 @@ test "an inline give's settle refused at the chain bound finishes its parked bre
     const r_to_e = h.Pair{ .ah = &recipient, .a = dialed, .bh = &exporter, .b = accepted };
     const pairs = [_]h.Pair{ g_to_e, r_to_g, r_to_e };
     try h.pumpToQuiescence(a, &hosts, &pairs, &dials);
-    const peer = r_to_g.a.served.port.peer;
-    const budget = peer.outbound_budget;
-    peer.outbound_budget = 0;
+    const held = try pressure.hold(r_to_g.a.served.port.peer);
     recipient.opts.limits.max_resolution_chain = 0;
     _ = try recipient.exporterDialed(parked.ticket, 0, dialed);
     for (dials.items) |dial| a.free(dial.designator);
@@ -178,7 +177,7 @@ test "an inline give's settle refused at the chain bound finishes its parked bre
     try expectState(&recipient, id, .breaking);
     recipient.opts.limits.max_resolution_chain = options.limits.max_resolution_chain;
 
-    peer.outbound_budget = budget;
+    held.release();
     try h.pumpToQuiescence(a, &hosts, &pairs, &dials);
     try expectHeardChainBreak();
     try expectState(&recipient, id, .broken);

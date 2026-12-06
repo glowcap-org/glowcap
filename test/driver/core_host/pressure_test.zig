@@ -20,6 +20,7 @@ const crypto = glowcap.foundation.crypto;
 const stream_framing = glowcap.foundation.stream_framing;
 
 const harness = @import("harness.zig");
+const pressure_support = @import("../../support/pressure.zig");
 const projection_support = @import("../../support/projection.zig");
 const PublicationProbe = harness.PublicationProbe;
 const frame_cap = harness.frame_cap;
@@ -206,7 +207,7 @@ test "core host: committed relayed listeners resume after outbound pressure" {
     // the authoritative store still commits and leaves its settlement carrier
     // deferred for Host scheduling rather than turning pressure into a retry
     // of the one-shot protocol event.
-    peer.outbound_budget = 0;
+    const held = try pressure_support.hold(peer);
     const reason = try allocator.dupe(u8, "settled under pressure");
     try peer.settleAnswerTargetGuaranteed(projection.answer_target, .{
         .@"break" = .{ .message = reason },
@@ -235,7 +236,7 @@ test "core host: committed relayed listeners resume after outbound pressure" {
     // surrounding action drain indefinitely.
     try std.testing.expect(!host.hasRunnableWork());
 
-    peer.outbound_budget = std.math.maxInt(usize);
+    held.release();
     // Taking outbound is what marks the pressure actionable again; the empty
     // take resets the stand-down so the next drain retries the parked carrier.
     try std.testing.expect((try pair.b.takeOutbound()) == null);
@@ -515,7 +516,7 @@ test "core host: a node action parked on one recipient's pressure leaves sibling
     // The first recipient can take no more outbound frames. A Node break for
     // its pending answer waits on that pressure; the sibling's break, queued
     // behind it, belongs to another session and must not wait with it.
-    pressured.b.served.port.peer.outbound_budget = 0;
+    const held = try pressure_support.hold(pressured.b.served.port.peer);
     try server.node.actions.queue.reserve(allocator, 2);
     server.node.actions.queue.pushReserved(.{ .fail = .{
         .dest = .{ .served_answer = .{ .recipient_peer = pressured.b.peer_handle, .answer = pressured_target } },
@@ -539,7 +540,7 @@ test "core host: a node action parked on one recipient's pressure leaves sibling
 
     // The parked break is owed, not dropped: once the partner reads and the
     // embedder takes the recipient's bytes, it re-enters the queue and lands.
-    pressured.b.served.port.peer.outbound_budget = std.math.maxInt(usize);
+    held.release();
     try std.testing.expect((try pressured.b.takeOutbound()) == null);
     try pumpToQuiescence(allocator, &hosts, &pairs, &dials);
     try std.testing.expect(pressured_call.broken);
@@ -561,7 +562,7 @@ test "core host: releasing a pressured recipient returns its parked actions to t
 
     // Park a break on the pressured recipient, with an owned reason so the
     // leak check sees the payload's whole life.
-    pair.b.served.port.peer.outbound_budget = 0;
+    const held = try pressure_support.hold(pair.b.served.port.peer);
     try server.node.actions.queue.reserve(allocator, 1);
     server.node.actions.queue.pushReserved(.{ .fail = .{
         .dest = .{ .served_answer = .{ .recipient_peer = pair.b.peer_handle, .answer = target } },
@@ -574,7 +575,10 @@ test "core host: releasing a pressured recipient returns its parked actions to t
     try std.testing.expectEqual(@as(usize, 1), server.parked_node_actions.count());
 
     // Release returns the row to the queue; the action finds no recipient
-    // and is consumed, so nothing stays parked and nothing leaks.
+    // and is consumed, so nothing stays parked and nothing leaks. The
+    // reservation held for the pressure goes first, because releasing the
+    // session frees its Peer.
+    held.release();
     try server.releaseSession(pair.b);
     try std.testing.expectEqual(@as(usize, 0), server.parked_node_actions.count());
     _ = try drainActions(allocator, &.{&server}, &dials);
@@ -598,7 +602,7 @@ test "core host: refused node action parking retains its payload and frees provi
         var call = PendingDeferral{};
         const target = try call.open(allocator, &client, &server, pair, &dials);
 
-        pair.b.served.port.peer.outbound_budget = 0;
+        const held = try pressure_support.hold(pair.b.served.port.peer);
         try server.reserveActions(1);
         try server.node.actions.queue.reserve(allocator, 1);
         const reason = try allocator.dupe(u8, "parking must retain this failure");
@@ -629,7 +633,7 @@ test "core host: refused node action parking retains its payload and frees provi
             _ = try server.nextAction();
         }
         try std.testing.expectEqual(@as(usize, 1), server.parked_node_actions.count());
-        pair.b.served.port.peer.outbound_budget = std.math.maxInt(usize);
+        held.release();
         try std.testing.expect((try pair.b.takeOutbound()) == null);
         try pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
         try std.testing.expect(call.broken);

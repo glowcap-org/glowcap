@@ -5,6 +5,7 @@ const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const session = glowcap.ocapn.session;
 
+const pressure = @import("../support/pressure.zig");
 const fetch = engine.fetch;
 
 test "prepareFetchSwissnum builds the canonical bootstrap-fetch deliver (next)" {
@@ -50,7 +51,8 @@ test "sendPreparedFetch rolls back an unpublished V1.0 resolver on backpressure"
     const allocator = std.testing.allocator;
     var peer = engine.testing.initRawOpenPeer(allocator);
     defer peer.deinit();
-    peer.outbound_budget = 1;
+    const held = try pressure.hold(&peer);
+    defer held.release();
 
     const prepared = try fetch.prepareFetchSwissnum(allocator, &peer.session_state, "abc");
     const resolver_export = prepared.resolver_export orelse return error.TestUnexpectedResult;

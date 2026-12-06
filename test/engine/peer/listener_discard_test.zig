@@ -12,6 +12,7 @@ const codec = glowcap.ocapn.codec;
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const peer_fixture = @import("../../support/peer_fixture.zig");
+const pressure = @import("../../support/pressure.zig");
 
 fn expectListenerRelease(peer: *engine.Peer, listener: u64) !void {
     while ((try peer.step()) != .idle) {}
@@ -88,7 +89,8 @@ test "a discard the outbound queue refuses aborts the session like a refused fir
     var peer = peer_fixture.openPeer(allocator);
     defer peer.deinit();
     try peer.session_state.registerExport(.from(7));
-    peer.outbound_budget = 1;
+    const held = try pressure.hold(&peer);
+    defer held.release();
     const inbound = try codec.syrup.encodeMessageForProfile(allocator, .next, .{ .listen = .{
         .target = .{ .far = model.FarRef.object(7) },
         .listener = .{ .near = model.NearRef.object(9) },

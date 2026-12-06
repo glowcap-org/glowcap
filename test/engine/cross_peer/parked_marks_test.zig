@@ -174,13 +174,13 @@ test "a refused retry keeps every marked group marked until pressure clears" {
         rig.mark(index);
     }
 
-    rig.exporter.outbound_budget = 1;
+    const held = try pressure.hold(&rig.exporter);
     try std.testing.expectError(error.OutboundBackpressure, rig.exporter.step());
     try std.testing.expectEqual(@as(usize, 2), rig.exporter.pendingWithdrawCount());
     try rig.expectSeats(&.{ 0, 1 }, &.{});
     try std.testing.expect(rig.exporter.takeOutbound() == null);
 
-    rig.exporter.outbound_budget = std.math.maxInt(usize);
+    held.release();
     while ((try rig.exporter.step()) != .idle) {}
     try std.testing.expectEqual(@as(usize, 0), rig.exporter.pendingWithdrawCount());
     try rig.expectSeats(&.{}, &.{});

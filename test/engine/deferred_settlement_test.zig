@@ -27,7 +27,7 @@ test "a guaranteed settlement under outbound pressure stores the value and queue
     const projection = try allocateHeldProjection(&peer);
     try installListener(&peer, projection.answer_name, 9, .settling_only);
 
-    peer.outbound_budget = 1;
+    const held = try pressure.hold(&peer);
     try settle(&peer, projection.answer_target, .{ .fulfill = .{ .bytes = try allocator.dupe(u8, "first") } });
     try std.testing.expectEqualStrings(
         "first",
@@ -39,7 +39,7 @@ test "a guaranteed settlement under outbound pressure stores the value and queue
     try std.testing.expectError(error.OutboundBackpressure, peer.step());
     try std.testing.expectEqual(@as(usize, 1), peer.session_state.local_promises.?.deferred.items.len);
 
-    peer.outbound_budget = std.math.maxInt(usize);
+    held.release();
     try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
     try std.testing.expectEqual(@as(usize, 0), peer.session_state.local_promises.?.deferred.items.len);
     while ((try peer.step()) != .idle) {}
@@ -56,9 +56,9 @@ fn deferredFlag(peer: *engine.Peer, projection: session.Session.LocalPromiseProj
 /// carrier, so the settlement is stored and deferred.
 fn deferUnderPressure(peer: *engine.Peer, projection: session.Session.LocalPromiseProjection, listener: u64) !void {
     try installListener(peer, projection.answer_name, listener, .settling_only);
-    peer.outbound_budget = 1;
+    const held = try pressure.hold(peer);
     try settle(peer, projection.answer_target, .{ .fulfill = .{ .integer = 1 } });
-    peer.outbound_budget = std.math.maxInt(usize);
+    held.release();
 }
 
 fn countListenerFires(peer: *engine.Peer) !usize {
@@ -203,7 +203,7 @@ test "a deferred settlement waiting on pressure sends the held answer releases, 
 
     const projection = try allocateHeldProjection(&peer);
     try installListener(&peer, projection.answer_name, 9, .settling_only);
-    peer.outbound_budget = 1;
+    const held = try pressure.hold(&peer);
     try settle(&peer, projection.answer_target, .{ .fulfill = .{ .bytes = try allocator.dupe(u8, "first") } });
     try std.testing.expectEqual(@as(usize, 1), peer.session_state.local_promises.?.deferred.items.len);
 
@@ -215,7 +215,7 @@ test "a deferred settlement waiting on pressure sends the held answer releases, 
     try std.testing.expectEqual(@as(usize, 1), peer.session_state.local_promises.?.deferred.items.len);
     try std.testing.expectEqual(@as(usize, 1), drainFrames(&peer));
 
-    peer.outbound_budget = std.math.maxInt(usize);
+    held.release();
     try std.testing.expectEqual(engine.StepOutcome.progress, try peer.step());
     try std.testing.expectEqual(@as(usize, 0), peer.session_state.local_promises.?.deferred.items.len);
     while ((try peer.step()) != .idle) {}

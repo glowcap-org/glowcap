@@ -92,7 +92,7 @@ test "a retry waiting on pressure behind a staged gift changes nothing until the
 
     const projection = try pressure.allocateHeldProjection(recipient);
     try pressure.installListener(recipient, projection.answer_name, 9, .settling_only);
-    recipient.outbound_budget = 1;
+    const held = try pressure.hold(recipient);
     const value = try std.testing.allocator.dupe(u8, "first");
     try pressure.settle(recipient, projection.answer_target, .{ .fulfill = .{ .bytes = value } });
     try std.testing.expectEqual(@as(usize, 1), recipient.session_state.local_promises.?.deferred.items.len);
@@ -108,7 +108,7 @@ test "a retry waiting on pressure behind a staged gift changes nothing until the
 
     const ticket = fixture.node.nextAction().?.need_gift_id.ticket;
     _ = fixture.node.giftIdFailed(ticket);
-    recipient.outbound_budget = std.math.maxInt(usize);
+    held.release();
     try recipient.stepToIdle();
     try std.testing.expectEqual(@as(usize, 0), recipient.session_state.local_promises.?.deferred.items.len);
     try std.testing.expect(recipient.pending_send.isEmpty());

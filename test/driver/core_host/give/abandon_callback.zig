@@ -5,6 +5,7 @@ const glowcap = @import("glowcap");
 const Host = glowcap.driver.core.Host;
 const HostSession = glowcap.driver.core.HostSession;
 const model = glowcap.ocapn.model;
+const pressure = @import("../../../support/pressure.zig");
 const a = std.testing.allocator;
 
 const Probe = struct {
@@ -16,11 +17,13 @@ const Probe = struct {
     count: usize = 0,
     calls: usize = 0,
     failure: ?anyerror = null,
+    held: ?pressure.Hold = null,
 
     fn fire(context: ?*anyopaque, resolution: glowcap.actors.Resolution) void {
         const self: *@This() = @ptrCast(@alignCast(context.?));
         self.calls += 1;
-        self.home.served.port.peer.outbound_budget = std.math.maxInt(usize);
+        self.held.?.release();
+        self.held = null;
         if (resolution != .broken) {
             self.failure = error.ExpectedBrokenVow;
             return;
@@ -46,7 +49,8 @@ pub fn exercise(host: *Host, home: *HostSession, introducer: *HostSession, hando
     const pending = try host.fetch(home, "not-yet-delivered");
     try host.vowOn(pending, .{ .ctx = &probe, .func = Probe.fire });
     try std.testing.expectEqual(baseline_operations + 1, host.pending_operations);
-    home.served.port.peer.outbound_budget = 0;
+    probe.held = try pressure.hold(home.served.port.peer);
+    defer if (probe.held) |held| held.release();
     try host.releaseCapability(promise, 1);
     if (probe.failure) |err| return err;
     try std.testing.expectEqual(@as(usize, 1), probe.calls);
