@@ -52,7 +52,7 @@ pub const HELP: &str = concat!(
       a relay transport registers at this server's own relay unless GLOWCAP_ROOMS_RELAY_URL or --relay names another, and --relay-public applies only with --relay
       --http-public names this server's own relay as browsers and peers dial it
   --listen=<transport>[,<name>=<value>...]  also listen over another transport, as rooms-server; repeatable
-      with the default transport and no listener list, the directory also opens a Noise relay door for browser peers
+      with the default transport and built-in relay, the directory also opens a Noise relay door for browser peers unless a listener list is set
       a relay listener registers at this server's own relay unless GLOWCAP_ROOMS_RELAY_URL or its relay option names another
   --state=<directory>  keep the directory identity and state across restarts
   --session-state=<directory>  also serve a durable shared session (or GLOWCAP_ROOMS_SESSION_STATE)
@@ -344,6 +344,7 @@ impl Config {
 			&& matches!(room.transport, server::Transport::Iroh(_))
 			&& room.listen.is_empty()
 			&& env("GLOWCAP_ROOMS_LISTEN").is_none()
+			&& relay_url.is_none()
 		{
 			// An iroh forward authenticates the front's QUIC endpoint to
 			// the directory. A browser needs an end-to-end door to prove

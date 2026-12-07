@@ -29,7 +29,6 @@ pub struct WebFront {
 	/// The ICE policy for WebRTC direct messages: `ice` under the same base,
 	/// read over HTTP.
 	ice: String,
-	locator: String,
 }
 impl WebFront {
 	pub fn new(base: &str) -> Result<Self, io::Error> {
@@ -47,7 +46,7 @@ impl WebFront {
 			return Err(invalid("Rooms web forwarding does not accept URL credentials"));
 		}
 		url.set_protocol(scheme);
-		// These sit under the base beside `relay`, so a base this constructor
+		// Both sit under the base beside `relay`, so a base this constructor
 		// accepted resolves them, and no reader of them can fail.
 		let register = Url::new_with_base("register", &url.href())
 			.map_err(|_| invalid("Rooms relay URL is invalid"))?
@@ -55,21 +54,14 @@ impl WebFront {
 		let ice = Url::new_with_base("ice", base)
 			.map_err(|_| invalid("Rooms server URL is invalid"))?
 			.href();
-		let locator = Url::new_with_base("locator", base)
-			.map_err(|_| invalid("Rooms server URL is invalid"))?
-			.href();
 		Ok(Self {
 			relay: url.href(),
 			register,
 			ice,
-			locator,
 		})
 	}
 	pub(crate) fn ice(&self) -> &str {
 		&self.ice
-	}
-	pub(crate) fn locator(&self) -> &str {
-		&self.locator
 	}
 	pub(crate) fn relay_route(&self, host: &Host) -> glowcap::Result<(Locator, String)> {
 		let locator = Locator::bare(glowcap::TRANSPORT_NOISE_RELAY, &host.designator()?)

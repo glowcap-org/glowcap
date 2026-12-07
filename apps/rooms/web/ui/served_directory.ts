@@ -3,6 +3,7 @@
 // served directory a new local session opens in.
 import { managedSessionText as managedText } from "../../lib/text/managed_session.ts";
 import { NO_SERVER, roomsErrorIn } from "../../lib/error_codes.ts";
+import { directoryId } from "./application.ts";
 import type { RoomsPage } from "./page.ts";
 import type { ManagedRoomsSession } from "./session/managed/session.ts";
 import type { RoomsSessionController } from "./controller/session.ts";
@@ -25,8 +26,10 @@ async function directoryOf(base: string): Promise<string | null> {
  * there is none. */
 export async function showServedDirectory(page: RoomsPage): Promise<string | null> {
 	const server = serverInUse();
-	const directory = server == null ? null : await directoryOf(server.base);
-	page.projection.set({ server: server == null ? null : { ...server, directory } });
+	page.projection.set({ server: server == null ? null : { ...server, directory: null } });
+	if (server == null) return null;
+	const directory = await directoryOf(server.base);
+	if (page.projection.get().server?.base === server.base) page.projection.set({ server: { ...server, directory } });
 	return directory;
 }
 
@@ -48,9 +51,14 @@ export async function startLocalRooms(
 	report: Report,
 ): Promise<string | null> {
 	const server = page.projection.get().server;
+	const served = server?.directory;
+	const id = served == null ? null : directoryId(served);
+	const route = id != null && managed.current?.intent.directories.some((directory) => directory.id === id)
+		? served ?? undefined
+		: undefined;
 	let locator: string | null = null;
 	try {
-		locator = await managed.application.startRooms(membershipStatus(page.projection, report));
+		locator = await managed.application.startRooms(membershipStatus(page.projection, report), route);
 	} catch (error) {
 		// Relay-only messages keep this browser's address off WebRTC, so a page
 		// with no Rooms server has no address to give. That is the page's state,

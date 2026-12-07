@@ -68,6 +68,8 @@ pub(super) struct Owner {
 	opened: tokio::sync::Mutex<Opened<Platform>>,
 	opened_closed: std::cell::Cell<bool>,
 	relay: tokio::sync::Mutex<Option<super::relay::Relay>>,
+	/// Keep the authenticated exporter available while local memberships use its saved recipes.
+	served_directory: std::cell::RefCell<Option<Ref>>,
 	_database: Database,
 	pub(super) archive: std::rc::Rc<rooms_runtime::archive::session::SessionArchive<Platform>>,
 	archive_worker: tokio::sync::Mutex<Option<tokio::task::JoinHandle<rooms_runtime::archive::session::Report>>>,
@@ -137,6 +139,7 @@ impl Owner {
 			opened: tokio::sync::Mutex::new(opened),
 			opened_closed: std::cell::Cell::new(false),
 			relay: tokio::sync::Mutex::new(None),
+			served_directory: std::cell::RefCell::new(None),
 			_database: database,
 			archive,
 			archive_worker: tokio::sync::Mutex::new(Some(archive_worker)),
@@ -151,6 +154,7 @@ impl Owner {
 			let mut opened = self.opened.lock().await;
 			opened.session().resume_pending().map_err(RuntimeError::from)?;
 			opened.close().await?;
+			self.served_directory.borrow_mut().take();
 			self.opened_closed.set(true);
 		}
 		self.archive.close().await?;

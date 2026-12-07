@@ -215,6 +215,12 @@ fn a_web_iroh_directory_adds_a_sealed_browser_door_by_default() {
 	assert_eq!(environment.room.listen.len(), 1);
 	assert_eq!(environment.room.listen[0].0, super::listeners::Transport::NoiseTcp);
 	assert!(!environment.server_args.iter().any(|arg| arg.starts_with("--listen=")));
+	let external_relay = Config::parse([], |key| {
+		(key == "GLOWCAP_ROOMS_RELAY_URL").then(|| "wss://relay.example/relay".into())
+	})
+	.unwrap()
+	.unwrap();
+	assert!(external_relay.room.listen.is_empty());
 }
 
 #[test]

@@ -266,15 +266,7 @@ async fn run(
 ) -> Result<()> {
 	let opening = async {
 		let (platform, prepared) = Environment::prepare(&startup).await?;
-		Environment::open(
-			platform,
-			prepared,
-			trouble,
-			startup.admission,
-			startup.front,
-			startup.existing,
-		)
-		.await
+		Environment::open(platform, prepared, trouble, startup.admission, startup.front).await
 	};
 	let environment = match opening.await {
 		Ok(environment) => Rc::new(environment),
