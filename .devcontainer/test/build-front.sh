@@ -48,17 +48,18 @@ printf '%s\n' \
     '    fi' \
     '    exit 0' \
     'fi' \
+    'if [[ "$*" == *"--prepare-host-owner"* ]]; then exit 0; fi' \
+    'if [[ "$*" == *"--stop-host-owner"* ]]; then' \
+    '    printf "%s\\n" "$*" >> "${FAKE_DOCKER_LOG}"' \
+    '    for _ in {1..400}; do [[ -f "${FAKE_DOCKER_LOG}.release" ]] && break; sleep 0.02; done' \
+    '    [[ -f "${FAKE_DOCKER_LOG}.release" ]] || exit 37' \
+    '    : > "${FAKE_DOCKER_LOG}.retired"' \
+    '    exit 0' \
+    'fi' \
     'if [[ "$*" == "exec -it "* && "${FAKE_DOCKER_HANG:-}" == deferred ]]; then' \
     '    trap "" HUP' \
     '    echo "$$" > "${FAKE_DOCKER_LOG}.client"' \
-    '    for _ in {1..400}; do' \
-    '        if [[ -f "${FAKE_DOCKER_LOG}.release" ]]; then' \
-    '            : > "${FAKE_DOCKER_LOG}.retired"' \
-    '            exit 0' \
-    '        fi' \
-    '        sleep 0.02' \
-    '    done' \
-    '    exit 37' \
+    '    exec sleep 10' \
     'fi' \
     'if [[ ( "$*" == *setsid* || "$*" == "exec -it "* ) && -n "${FAKE_DOCKER_HANG:-}" ]]; then echo "$$" > "${FAKE_DOCKER_LOG}.client"; exec sleep 30; fi' \
     'if [[ "$*" == *setsid* && -n "${FAKE_DOCKER_READY:-}" ]]; then touch "$FAKE_DOCKER_READY"; for _ in {1..200}; do [[ -f "$FAKE_DOCKER_READY.release" ]] && break; sleep 0.01; done; [[ -f "$FAKE_DOCKER_READY.release" ]] || exit 37; fi' \
@@ -152,10 +153,12 @@ grep -F "kill -TERM" "${docker_log}" >/dev/null
 
 # Closing a service's terminal stops its container process group. A repeat
 # signal during Docker's shutdown must leave the host front waiting for it.
-terminal_log="${scratch}/docker-terminal-log"
-PATH="${scratch}/bin:${PATH}" GLOWCAP_DEV_CONTAINER=test-container FAKE_DOCKER_HANG=deferred FAKE_DOCKER_LOG="${terminal_log}" \
-    python3 "${container_dir}/test/build-front-terminal.py" "${front}" "${terminal_log}"
-grep -F "kill -TERM" "${terminal_log}" >/dev/null
+for lost in terminal client; do
+    terminal_log="${scratch}/docker-${lost}-log"
+    PATH="${scratch}/bin:${PATH}" GLOWCAP_DEV_CONTAINER=test-container FAKE_DOCKER_HANG=deferred FAKE_DOCKER_LOG="${terminal_log}" \
+        python3 "${container_dir}/test/build-front-terminal.py" "${front}" "${terminal_log}" "${lost}"
+    grep -F -- "--stop-host-owner" "${terminal_log}" >/dev/null
+done
 
 # Ctrl-C stops a service's command, and its front returns that status only
 # once a process the command left behind in its group has ended too.

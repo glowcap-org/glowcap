@@ -106,18 +106,64 @@ const VITE_SHUTDOWN_GRACE_MS = 5_000;
 // HTTP and the relay, and 30 for optional Tor, plus handoff time. The
 // ordered process-group wrapper gives all stages time to finish.
 const BACKEND_SHUTDOWN_GRACE_MS = 105_000;
+const STATUS_BUFFER_BYTES = 64 * 1024;
+const STATUS_FLUSH_MS = 2_000;
 
-async function mirrorAndFindBackend(
+function terminalStatus() {
+	const encoder = new TextEncoder();
+	const unavailable = Promise.withResolvers<never>();
+	let failed = false;
+	const report = (error: unknown) => {
+		failed = true;
+		unavailable.reject(new Error(`cannot display Rooms status: ${errorMessage(error)}`, { cause: error }));
+	};
+	const writer = new WritableStream<Uint8Array>({
+		async write(bytes) {
+			for (let at = 0; at < bytes.length;) {
+				at += await Deno.stdout.write(bytes.subarray(at));
+			}
+		},
+	}, new ByteLengthQueuingStrategy({ highWaterMark: STATUS_BUFFER_BYTES })).getWriter();
+	void writer.closed.catch(report);
+	return {
+		show(line: string) {
+			if (failed) return;
+			const bytes = encoder.encode(line);
+			if (bytes.length > (writer.desiredSize ?? 0)) {
+				report("standard output is not keeping up");
+				return;
+			}
+			void writer.write(bytes).catch(report);
+		},
+		unavailable: unavailable.promise,
+		async finish() {
+			// Drop a stalled terminal only after all services have retired.
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			try {
+				await Promise.race([
+					writer.close(),
+					new Promise<never>((_, reject) => {
+						timer = setTimeout(() => reject(new Error("timed out flushing Rooms status")), STATUS_FLUSH_MS);
+					}),
+				]);
+			} finally {
+				clearTimeout(timer);
+			}
+		},
+	};
+}
+
+async function readBackendStatus(
 	stream: ReadableStream<Uint8Array>,
 	found: PromiseWithResolvers<string>,
 	internal: boolean,
+	show: (line: string) => void,
 ): Promise<void> {
 	const reader = stream.getReader();
 	const decoder = new TextDecoder();
-	const encoder = new TextEncoder();
 	let pending = "";
 	let backend: string | null = null;
-	const write = async (line: string) => {
+	const read = (line: string) => {
 		const announced = backendFromOutput(line);
 		if (announced != null) {
 			backend = announced;
@@ -126,7 +172,7 @@ async function mirrorAndFindBackend(
 		// Vite starts once the backend has printed its links and says it is
 		// ready, so no page loads from a backend that is still starting.
 		if (backend != null && line.trimEnd() === "rooms: ready") found.resolve(backend);
-		await Deno.stdout.write(encoder.encode(line));
+		show(line);
 	};
 	try {
 		while (true) {
@@ -135,13 +181,14 @@ async function mirrorAndFindBackend(
 			pending += decoder.decode(value, { stream: true });
 			let newline = pending.indexOf("\n");
 			while (newline >= 0) {
-				await write(pending.slice(0, newline + 1));
+				read(pending.slice(0, newline + 1));
 				pending = pending.slice(newline + 1);
 				newline = pending.indexOf("\n");
 			}
+			if (pending.length > STATUS_BUFFER_BYTES) throw new Error("rooms-web emitted an oversized status line");
 		}
 		pending += decoder.decode();
-		if (pending !== "") await write(pending);
+		if (pending !== "") read(pending);
 	} finally {
 		reader.releaseLock();
 	}
@@ -158,7 +205,8 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 		stderr: "inherit",
 	}).spawn();
 	const backend = Promise.withResolvers<string>();
-	const output = mirrorAndFindBackend(backendChild.stdout, backend, !launch.compiled);
+	const status = terminalStatus();
+	const output = readBackendStatus(backendChild.stdout, backend, !launch.compiled, status.show);
 	const outputEnded = output.then(() => {
 		throw new Error("rooms-web closed its startup and status output");
 	});
@@ -180,6 +228,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 		const target = await Promise.race<string | null>([
 			backend.promise,
 			outputEnded,
+			status.unavailable,
 			backendStatus.then((result) => {
 				throw new Error(`rooms-web exited before its HTTP backend was ready (${result.code})`);
 			}),
@@ -199,7 +248,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 					}
 					devBots.push(started);
 					if (started.nick === DEV_BOT_NICK) {
-						console.log(`rooms-dev: ${devBotServing(bot.harness)}`);
+						status.show(`rooms-dev: ${devBotServing(bot.harness)}\n`);
 					}
 					started.ended.then((why) =>
 						said(`${started.nick} stopped because ${why}. Restart rooms-dev to bring it back.`)
@@ -209,7 +258,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 				retirementFailed: botRetirementFailed,
 			}).then(() => {
 				const crowd = devBots.filter((started) => started.nick !== DEV_BOT_NICK).length;
-				if (crowd > 0 && !quit.signal.aborted) console.log(`rooms-dev: ${devBotCrowdServing(crowd)}`);
+				if (crowd > 0 && !quit.signal.aborted) status.show(`rooms-dev: ${devBotCrowdServing(crowd)}\n`);
 			});
 		}
 		if (target != null && !launch.compiled) {
@@ -228,6 +277,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 			await Promise.race([
 				stopped,
 				outputEnded,
+				status.unavailable,
 				backendStatus.then((result) => {
 					throw new Error(`rooms-web exited while Vite was serving (${result.code})`);
 				}),
@@ -239,6 +289,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 			await Promise.race([
 				stopped,
 				outputEnded,
+				status.unavailable,
 				backendStatus.then((result) => {
 					throw new Error(`rooms-web exited while serving (${result.code})`);
 				}),
@@ -268,6 +319,11 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 		await output;
 	} catch (error) {
 		if (error !== failure) cleanup.push(error);
+	}
+	try {
+		await status.finish();
+	} catch (error) {
+		cleanup.push(error);
 	}
 	if (failure != null && cleanup.length > 0) {
 		throw new AggregateError([failure, ...cleanup], "rooms-dev failed and cleanup was incomplete");
@@ -314,7 +370,7 @@ if (import.meta.main) {
 		await run(parseDevelopmentLaunch(Deno.args), quit, stopped.promise);
 	} catch (error) {
 		reportFailure(error);
-		Deno.exitCode = 1;
+		Deno.exit(1);
 	} finally {
 		for (const signal of handledSignals) Deno.removeSignalListener(signal, stop);
 	}

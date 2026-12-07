@@ -250,6 +250,30 @@ assert http.getresponse().status in (200, 204)
 }
 
 #[tokio::test]
+async fn readiness_failure_during_session_startup_releases_web() {
+	let state = Scratch::create("web-startup-readiness");
+	let session = state.join("session");
+	// The path is initially absent, then session assembly creates its archive
+	// directory there. Neither readiness publication nor unlink can succeed.
+	let archive = session.join("archive");
+	let mut command = Web::endpoint_command(0);
+	command
+		.arg("--no-browser-assets")
+		.arg("--session-transport=tcp")
+		.arg(format!("--session-state={}", session.display()))
+		.arg(format!("--session-readiness-file={}", archive.display()));
+	let output = tokio::time::timeout(Duration::from_secs(10), command.output())
+		.await
+		.expect("web must finish failed startup despite the obstructed readiness path")
+		.unwrap();
+	assert!(!output.status.success());
+	let stderr = String::from_utf8(output.stderr).unwrap();
+	assert!(stderr.contains("cleanup also failed: readiness file removal"), "{stderr}");
+	assert!(archive.is_dir());
+	assert!(!session.join("management.sturdyref").exists());
+}
+
+#[tokio::test]
 async fn malformed_directory_readiness_retires_the_shared_session_before_the_directory() {
 	use super::startup::Fixture;
 	tokio::time::timeout(Duration::from_secs(15), async {

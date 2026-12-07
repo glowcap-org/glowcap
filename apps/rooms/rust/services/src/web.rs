@@ -446,8 +446,8 @@ async fn open_shared_session(
 		.await
 		.map_err(|error| error.to_string())
 	};
-	open_beside_tor(opening, tor, stop, async |mut peer| {
-		peer.close().await.map_err(|error| error.to_string())
+	open_beside_tor(opening, tor, stop, async |peer| {
+		peer.close_embedded().await.map_err(|error| error.to_string())
 	})
 	.await
 }

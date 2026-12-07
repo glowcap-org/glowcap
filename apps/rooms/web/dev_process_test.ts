@@ -59,7 +59,7 @@ interface BackendFixture {
 	argumentLog: string;
 }
 
-async function createBackendFixture(shutdownExitCode = 0): Promise<BackendFixture> {
+async function createBackendFixture(shutdownExitCode = 0, statusLines = 0): Promise<BackendFixture> {
 	const root = await Deno.makeTempDir({ prefix: "glowcap-rooms-vite-dev-" });
 	const executable = `${root}/rooms-web-fixture`;
 	const retired = `${root}/retired`;
@@ -86,6 +86,7 @@ const server = Deno.serve({
 		Deno.writeTextFileSync(retired + ".port", String(port));
 		const reached = Deno.args.find((arg) => arg.startsWith("--http-public="))?.slice("--http-public=".length).replace(/\\/$/, "");
 		console.log(\`ROOMS-WEB-LISTENING \${port}\\nrooms: serving\\n\\n  web ui           \${reached}\\n\\nrooms: ready\`);
+		for (let line = 0; line < ${statusLines}; line++) console.log("status ".repeat(1_024));
 	},
 }, (request) => {
 	const url = new URL(request.url);
@@ -130,7 +131,12 @@ if timed_out:
 sys.exit(status)
 `;
 
-function startDevelopment(fixture: BackendFixture, port: number, env: Record<string, string> = {}) {
+function startDevelopment(
+	fixture: BackendFixture,
+	port: number,
+	env: Record<string, string> = {},
+	captureStdout = true,
+) {
 	const repository = new URL("../../../", import.meta.url);
 	// Each scene names every Rooms variable its front reads. One the caller's
 	// shell or container exports would otherwise decide what the scene proves.
@@ -163,7 +169,7 @@ function startDevelopment(fixture: BackendFixture, port: number, env: Record<str
 		stdout: "piped",
 		stderr: "piped",
 	}).spawn();
-	const stdout = new Response(child.stdout).text();
+	const stdout = captureStdout ? new Response(child.stdout).text() : Promise.resolve("");
 	const stderr = new Response(child.stderr).text();
 	let ended = false;
 	const status = child.status.finally(() => {
@@ -173,6 +179,7 @@ function startDevelopment(fixture: BackendFixture, port: number, env: Record<str
 		if (!ended) terminate(child);
 		await status;
 		await Promise.all([stdout, stderr]);
+		if (!captureStdout) await child.stdout.cancel();
 		await Deno.remove(fixture.root, { recursive: true });
 	};
 	return { child, status, stdout, stderr, close };
@@ -404,6 +411,20 @@ raise SystemExit(17)
 		assertEquals(await Deno.readTextFile(fixture.retired), "retired\n");
 		assertEquals(result.code, 1, `rooms-dev hid the interrupted session's failure:\n${errors}`);
 		assert(errors.includes("devbot's session exited during shutdown (17)"), errors);
+	} finally {
+		await close();
+	}
+});
+
+Deno.test("rooms-dev retires its backend when the terminal stops reading status", async () => {
+	const fixture = await createBackendFixture(0, 256);
+	const { status, stderr, close } = startDevelopment(fixture, nonEphemeralPort(), {}, false);
+	try {
+		const result = await status;
+		const errors = await stderr;
+		assertEquals(result.code, 1, errors);
+		assert(errors.includes("cannot display Rooms status: standard output is not keeping up"), errors);
+		assertEquals(await Deno.readTextFile(fixture.retired), "retired\n");
 	} finally {
 		await close();
 	}

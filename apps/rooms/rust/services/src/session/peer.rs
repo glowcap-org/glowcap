@@ -40,6 +40,26 @@ impl CloseFailure {
 	}
 }
 
+async fn finish_close(
+	mut close: impl AsyncFnMut() -> Result<(), CloseFailure>,
+	report: &Report,
+	operation: &str,
+	retry_readiness: bool,
+) -> Result<(), Error> {
+	while let Err(cause) = close().await {
+		let error = match cause {
+			CloseFailure::Readiness(error) if !retry_readiness => return Err(error),
+			cause => cause.into_error(),
+		};
+		report(Notice::Activity {
+			operation: operation.into(),
+			cause: Box::new(error),
+		});
+		tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+	}
+	Ok(())
+}
+
 #[derive(Default)]
 struct Owners {
 	readiness: Option<Readiness>,
@@ -139,15 +159,8 @@ impl Peer {
 				state_directory: config.state,
 			}),
 			Err(error) => {
-				// Startup cannot return while a refused barrier still owns work.
-				while let Err(cause) = owners.close().await {
-					report(Notice::Activity {
-						operation: "startup close".into(),
-						cause: Box::new(cause.into_error()),
-					});
-					tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-				}
-				Err(error)
+				let retired = finish_close(async || owners.close().await, &report, "startup close", false).await;
+				Err(crate::cleanup::failed(error, retired))
 			}
 		}
 	}
@@ -168,26 +181,20 @@ impl Peer {
 	pub(crate) async fn run_embedded(self, shutdown: impl Future<Output = ()>) -> Result<(), Error> {
 		self.run_until_closed(shutdown, false).await
 	}
+	pub(crate) async fn close_embedded(mut self) -> Result<(), Error> {
+		self.finish(false).await
+	}
 	async fn run_until_closed(
 		mut self,
 		shutdown: impl Future<Output = ()>,
 		retry_readiness: bool,
 	) -> Result<(), Error> {
 		let result = self.serve(shutdown).await;
-		while let Err(cause) = self.close_with_phase().await {
-			let error = match cause {
-				CloseFailure::Readiness(error) if !retry_readiness => {
-					return crate::cleanup::combine(result, Err(error));
-				}
-				cause => cause.into_error(),
-			};
-			(self.report)(Notice::Activity {
-				operation: "session close".into(),
-				cause: Box::new(error),
-			});
-			tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-		}
-		result
+		crate::cleanup::combine(result, self.finish(retry_readiness).await)
+	}
+	async fn finish(&mut self, retry_readiness: bool) -> Result<(), Error> {
+		let report = self.report.clone();
+		finish_close(async || self.close_with_phase().await, &report, "session close", retry_readiness).await
 	}
 	/// Local application access for a view hosted by this same process.
 	pub fn local(&self) -> Result<super::Local, Error> {

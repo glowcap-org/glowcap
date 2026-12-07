@@ -115,6 +115,8 @@ fi
 # Zig 0.17's build runner owns the only correct unit-test timeout: it resets
 # after every test result. Add the project policy once at the agent/container
 # boundary instead of wrapping an aggregate artifact in a wall-clock deadline.
+group_file="/tmp/glowcap-dev-front-$$-${RANDOM}.pgid"
+host_owned=false
 if [[ ${1:-} == zig && ${2:-} == build ]]; then
     has_test_timeout=false
     value_for=""
@@ -181,7 +183,12 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
         set -- "${execution_root}/.devcontainer/bin/build-lease" "$@"
     else
         if [[ ${ordered_stop} == true ]]; then
-            set -- --wait-ordered "$@"
+            if [[ ${run_locally} == true ]]; then
+                set -- --wait-ordered "$@"
+            else
+                host_owned=true
+                set -- --host-owner "${group_file}" "$@"
+            fi
         fi
         set -- python3 "${execution_root}/.devcontainer/bin/service-group.py" "$@"
     fi
@@ -229,10 +236,13 @@ exec_args=("${tty_args[@]}" ${env_args[@]+"${env_args[@]}"} --user "$user" --wor
 # docker exec forwards no signal, and its command outlives the client: stopping
 # this front or closing its terminal would leave the command running in the
 # container, holding its lease or its ports. Record the command's container
-# process group and signal that group when this front is stopped. The recording
-# shell traps Ctrl-C so it outlives the command and removes its record. A stop
-# removes the record itself.
-group_file="/tmp/glowcap-dev-front-$$-${RANDOM}.pgid"
+# process group and signal that group when this front is stopped. The
+# recording shell outlives Ctrl-C and removes its record on return.
+if [[ ${host_owned} == true ]]; then
+    exec python3 "${repo_root}/.devcontainer/bin/service-group.py" --attach-host \
+        "$user" "$container_id" "${execution_root}/.devcontainer/bin/service-group.py" "${group_file}" \
+        docker exec "${exec_args[@]}" "$@"
+fi
 client=""
 
 # shellcheck disable=SC2317 # Signal traps invoke this while finish_client waits.

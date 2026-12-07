@@ -21,7 +21,7 @@ def wait_for(condition, failure):
 
 
 def main():
-    front, log = sys.argv[1:]
+    front, log, lost = sys.argv[1:]
     client = Path(log + ".client")
     release = Path(log + ".release")
     child, terminal = pty.fork()
@@ -36,8 +36,13 @@ def main():
     reaped = False
     try:
         wait_for(client.exists, "service front never reached its container command")
-        os.close(terminal)
-        terminal = None
+        if lost == "terminal":
+            os.close(terminal)
+            terminal = None
+            expected_status = 129
+        else:
+            os.kill(int(client.read_text()), signal.SIGKILL)
+            expected_status = 137
         wait_for(Path(log).exists, "front never forwarded the stop to Docker")
         os.kill(child, signal.SIGTERM)
         time.sleep(0.1)
@@ -48,8 +53,8 @@ def main():
         reaped, status = wait_for(poll_front, "service front kept running after Docker exited")
         if not Path(log + ".retired").is_file():
             sys.exit("the mock Docker client did not complete shutdown")
-        if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 129:
-            sys.exit(f"a service front whose terminal closed ended with wait status {status}")
+        if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != expected_status:
+            sys.exit(f"losing the {lost} ended the service front with wait status {status}")
     finally:
         release.touch()
         if terminal is not None:
