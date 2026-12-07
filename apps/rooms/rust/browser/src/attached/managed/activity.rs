@@ -72,7 +72,6 @@ impl RoomsManagedApplication {
 				.map_err(RuntimeError::from)?;
 			let locator = uri(&advertised)?;
 			let trouble = environment.trouble.clone();
-			let mut opened = owner.opened.lock().await;
 			// A saved membership can still name iroh. An authenticated
 			// exporter for the same key lets every saved capability keep
 			// its exact Swiss number and ride the sealed connection.
@@ -92,6 +91,7 @@ impl RoomsManagedApplication {
 				}
 				_ => None,
 			};
+			let mut opened = owner.opened.lock().await;
 			let receive = opened.session().activity_receivers();
 			opened
 				.supervise_workspace(
