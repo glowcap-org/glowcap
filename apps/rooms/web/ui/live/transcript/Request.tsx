@@ -95,7 +95,7 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	if (answer == null) return <Settled request={request} entry={entry} />;
 	const reference = waiting?.reference ?? null;
 	const refused = answer.why !== "";
-	const pressed = heldChoice(held, entry.id, reference, refused);
+	const pressed = heldChoice(held, entry.id, reference, refused || (control == null && !answer.busy));
 	const busy = answer.busy || decline?.busy === true || pressed != null;
 	// The answer's call runs for a pressed choice or for what was written, and
 	// a held choice names which one it was.
@@ -130,7 +130,18 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 					{!request.free_text && declining}
 				</Choices>
 			)}
-			{request.free_text && <Written answer={answer} sending={writing} busy={busy} />}
+			{request.free_text && (
+				<Written
+					answer={{
+						run: (body) => {
+							setHeld(null);
+							return answer.run(body);
+						},
+					}}
+					sending={writing}
+					busy={busy}
+				/>
+			)}
 			{(request.free_text || request.choices.length === 0) && <div className="live-request-acts">{declining}
 			</div>}
 			<ControlRefused press={answer.why === "" ? decline : answer} />
