@@ -5,7 +5,7 @@ use crate::{ice, signaling};
 use glowcap::{Connector, DialOrigin, Host, Locator, Runtime, RuntimeConfig, browser};
 use rooms_application::web_relay;
 use rooms_glowcap::client::{Deadline, Tasks, directory::signaling::Route};
-use std::{io, time::Duration};
+use std::{cell::RefCell, collections::BTreeMap, io, rc::Rc, time::Duration};
 use web_sys::Url;
 
 /// A trusted Rooms web deployment. In particular, its host iroh handshake
@@ -162,7 +162,43 @@ pub(crate) fn requires_front(uri: &str) -> glowcap::Result<bool> {
 	Ok(!doors.is_empty())
 }
 
-fn connector(front: Option<WebFront>) -> glowcap::Result<Connector> {
+/// Prevent opening a forwarded route while a local membership needs a
+/// directory's sealed connection. The counts carry no Host or session.
+#[derive(Clone, Default)]
+pub(crate) struct SealedDirectories(Rc<RefCell<BTreeMap<String, usize>>>);
+
+impl SealedDirectories {
+	pub(crate) fn hold(&self, key: String) -> SealedDirectory {
+		*self.0.borrow_mut().entry(key.clone()).or_default() += 1;
+		SealedDirectory {
+			replacing: self.clone(),
+			key,
+		}
+	}
+
+	fn contains(&self, key: &str) -> bool {
+		self.0.borrow().contains_key(key)
+	}
+}
+
+pub(crate) struct SealedDirectory {
+	replacing: SealedDirectories,
+	key: String,
+}
+
+impl Drop for SealedDirectory {
+	fn drop(&mut self) {
+		let mut held = self.replacing.0.borrow_mut();
+		if let Some(count) = held.get_mut(&self.key) {
+			*count -= 1;
+			if *count == 0 {
+				held.remove(&self.key);
+			}
+		}
+	}
+}
+
+fn connector(front: Option<WebFront>, replacing: SealedDirectories) -> glowcap::Result<Connector> {
 	Connector::new(FORWARDED_TRANSPORTS, move |host, locator, origin, options, timeout| {
 		let endpoint = route(locator)
 			.map_err(glowcap::Error::from)
@@ -175,14 +211,18 @@ fn connector(front: Option<WebFront>) -> glowcap::Result<Connector> {
 					target(front, locator).map_err(glowcap::Error::from)
 				}
 			});
+		let iroh = locator.transport == glowcap::TRANSPORT_IROH;
+		let replacing = replacing.clone();
 		Box::pin(async move {
+			if iroh && replacing.contains(&locator.designator) {
+				return Err(sealed_directories());
+			}
 			if options.is_some() {
 				return Err(invalid("Rooms web forwarding has no per-operation byte options").into());
 			}
 			let timeout = timeout
 				.filter(|budget| !budget.is_zero())
 				.ok_or_else(|| invalid("Rooms web forwarding requires a finite handshake budget"))?;
-			let iroh = locator.transport == glowcap::TRANSPORT_IROH;
 			let timeout = if iroh {
 				timeout
 					.checked_add(Duration::from_millis(web_relay::IROH_DIAL_TIMEOUT_MS.into()))
@@ -205,6 +245,11 @@ fn connector(front: Option<WebFront>) -> glowcap::Result<Connector> {
 		})
 	})
 }
+
+fn sealed_directories() -> glowcap::Error {
+	glowcap::Error::transport_unavailable("This directory needs its sealed relay")
+}
+
 fn target(front: &WebFront, locator: &Locator) -> Result<String, io::Error> {
 	let target = glowcap::format_locator_uri(locator).map_err(io::Error::other)?;
 	if target.len() > web_relay::MAX_TARGET_BYTES {
@@ -216,13 +261,19 @@ fn target(front: &WebFront, locator: &Locator) -> Result<String, io::Error> {
 /// Create the page's one Runtime around its already selected Host identity.
 /// Directory selection reads the application's held clients. ICE remains an
 /// application-owned resource whose close is observed at page retirement.
-pub async fn open<D, F>(host: &Host, front: Option<WebFront>, select: F, ice: ice::Source) -> glowcap::Result<Runtime>
+pub(crate) async fn open<D, F>(
+	host: &Host,
+	front: Option<WebFront>,
+	replacing: SealedDirectories,
+	select: F,
+	ice: ice::Source,
+) -> glowcap::Result<Runtime>
 where
 	D: Deadline + Tasks + Clone + 'static,
 	F: Fn(&glowcap::Locator, &DialOrigin) -> Result<Route<D>, rooms_runtime::Error> + 'static,
 {
 	let connectors = [
-		connector(front)?,
+		connector(front, replacing)?,
 		browser::relay::connector()?,
 		signaling::connector(select, ice)?,
 	];

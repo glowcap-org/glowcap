@@ -25,8 +25,10 @@ async function directoryOf(base: string): Promise<string | null> {
  * there is none. */
 export async function showServedDirectory(page: RoomsPage): Promise<string | null> {
 	const server = serverInUse();
-	const directory = server == null ? null : await directoryOf(server.base);
-	page.projection.set({ server: server == null ? null : { ...server, directory } });
+	page.projection.set({ server: server == null ? null : { ...server, directory: null } });
+	if (server == null) return null;
+	const directory = await directoryOf(server.base);
+	if (page.projection.get().server?.base === server.base) page.projection.set({ server: { ...server, directory } });
 	return directory;
 }
 
@@ -45,6 +47,7 @@ async function readServedDirectory(page: RoomsPage): Promise<void> {
 export async function startLocalRooms(
 	page: RoomsPage,
 	managed: ManagedRoomsSession,
+	discovery: Promise<string | null>,
 	report: Report,
 ): Promise<string | null> {
 	const server = page.projection.get().server;
@@ -68,7 +71,12 @@ export async function startLocalRooms(
 		if (reason == null ? was === "reached" : relayAway(was) && was.away === reason) return;
 		if (reason != null) report(managedText.roomsServer, reason);
 		page.projection.set({ relay: reason == null ? "reached" : { away: reason } });
-		if (reason == null) void readServedDirectory(page);
+		if (reason == null) {
+			// Let front discovery finish before retrying a missing locator.
+			void discovery.then(() => readServedDirectory(page)).catch((error) =>
+				report(managedText.roomsServer, error)
+			);
+		}
 	});
 	return locator;
 }

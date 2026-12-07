@@ -149,6 +149,41 @@ pub fn identity_route(host_key: &str, locators: &[String]) -> Option<Locator> {
 pub fn directory_doors(value: &str) -> Result<Option<Vec<Locator>>> {
 	Ok(input(directory_locator(value))?.map(|location| doors(&location)))
 }
+
+/// A browser joining the directory advertised by its web front uses its
+/// sealed relay door when one proves the same key. An iroh byte forward
+/// proves the front's QUIC endpoint to the directory, rather than the page.
+pub fn browser_directory(value: &str) -> Result<Option<String>> {
+	let Some(location) = input(directory_locator(value))? else {
+		return Ok(None);
+	};
+	if let Some(door) = browser_door(&location) {
+		return Ok(Some(glowcap::format_locator_uri(&door)?));
+	}
+	Ok(Some(value.to_owned()))
+}
+
+fn browser_door(location: &Locator) -> Option<Locator> {
+	if location.transport != TRANSPORT_ID {
+		return None;
+	}
+	location
+		.string_hint(HINT_VIA)
+		.ok()
+		.flatten()?
+		.split('|')
+		.filter_map(|uri| glowcap::parse_locator(uri).ok())
+		.find(|door| door.transport == TRANSPORT_NOISE_RELAY && door.designator == location.designator)
+}
+
+/// A pasted directory capability keeps its Swiss number when the browser
+/// selects the sealed door of the same exporter.
+pub fn browser_directory_reference(link: &glowcap::SturdyRef) -> glowcap::Result<Option<String>> {
+	browser_door(&link.locator)
+		.map(|door| glowcap::format_sturdyref(&door, &link.swissnum, CaptpVersion::V1_0))
+		.transpose()
+}
+
 /// The doors of a Rooms v1.0 capability's address, in the order a dial tries
 /// them, or `None` for text that is not a capability.
 pub fn capability_doors(value: &str) -> Result<Option<Vec<Locator>>> {
@@ -230,6 +265,43 @@ impl rooms_application::session::checkpoint::Routes for CheckpointRoutes {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn the_browser_prefers_the_announced_sealed_door_of_the_same_directory() {
+		let key = "ab".repeat(32);
+		let iroh = format!("ocapn://{key}.iroh");
+		let relay = format!("ocapn://{key}.noise-relay?rendezvous-relay=wss%3A%2F%2Frooms.example%2Frelay");
+		let location = super::identity_route(&key, &[iroh.clone(), relay.clone()]).unwrap();
+		let name = glowcap::format_locator_uri(&location).unwrap();
+		let selected = super::browser_directory(&name).unwrap().unwrap();
+		assert_eq!(
+			glowcap::parse_locator(&selected).unwrap(),
+			glowcap::parse_locator(&relay).unwrap()
+		);
+		assert_eq!(
+			super::Address::directory(&selected).unwrap().unwrap().authority,
+			super::Address::directory(&name).unwrap().unwrap().authority
+		);
+		assert_eq!(super::browser_directory(&iroh).unwrap().as_deref(), Some(iroh.as_str()));
+
+		let exact = glowcap::SturdyRef {
+			locator: location.clone(),
+			swissnum: b"directory-grant".to_vec(),
+		};
+		let selected = super::browser_directory_reference(&exact).unwrap().unwrap();
+		let grant = glowcap::parse_sturdyref(&selected, glowcap::CaptpVersion::V1_0).unwrap();
+		assert_eq!(grant.locator, glowcap::parse_locator(&relay).unwrap());
+		assert_eq!(grant.swissnum, b"directory-grant");
+
+		let mut foreign = location;
+		let other_key = "cd".repeat(32);
+		foreign.hints.insert(
+			glowcap::HINT_VIA.into(),
+			glowcap::HintValue::String(format!("{iroh}|{}", relay.replace(&key, &other_key))),
+		);
+		let name = glowcap::format_locator_uri(&foreign).unwrap();
+		assert_eq!(super::browser_directory(&name).unwrap().as_deref(), Some(name.as_str()));
+	}
+
 	/// A browser's two doors both prove its key, so the Host races them.
 	#[test]
 	fn a_browser_races_webrtc_and_its_relay() {

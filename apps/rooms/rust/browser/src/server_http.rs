@@ -61,14 +61,10 @@ async fn locator_reply(address: &str, signal: &AbortSignal) -> Result<LocatorRep
 	let Some(text) = crate::js_text::address_text(body) else {
 		return Ok(LocatorReply::Elsewhere);
 	};
-	let directory = text.trim();
-	if rooms_glowcap::routes::Address::directory(directory).is_ok_and(|address| address.is_some()) {
-		Ok(LocatorReply::Answers {
-			directory: directory.to_owned(),
-		})
-	} else {
-		Ok(LocatorReply::Elsewhere)
-	}
+	Ok(match rooms_glowcap::routes::browser_directory(text.trim()) {
+		Ok(Some(directory)) => LocatorReply::Answers { directory },
+		_ => LocatorReply::Elsewhere,
+	})
 }
 
 #[wasm_bindgen(js_name = readRoomsLinkPreview)]

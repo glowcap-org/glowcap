@@ -145,17 +145,16 @@ export interface RoomDestination {
 /** The destination a submitted join acts on. A room link stays authority,
  * and a fixed room already answers to its name: both carry their own
  * standing, which this session is not the one that sets. Only an open choice
- * carries the card's preset into the act. */
+ * carries the card's preset into the act. A typed address keeps its route
+ * even when the card already knows that directory. */
 export function submittedRoomDestination(
 	typedText: string,
 	typedRoom: string,
 	roomFrom: Firmness,
 	fixed: boolean,
 	roomPreset: RoomPreset,
-	context: DirectoryDestinationContext,
-	typedAs: DirId | null,
 ): RoomDestination {
-	const address = thisDirectoryAddress(typedText, context, typedAs);
+	const address = typedText.trim();
 	const linked = typedRoomLink(address, typedRoom);
 	const room = submittedRoomName(linked, typedRoom, roomFrom);
 	if (linked !== null || fixed) {

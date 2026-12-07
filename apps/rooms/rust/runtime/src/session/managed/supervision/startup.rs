@@ -5,7 +5,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		&mut self,
 		(mut installation, mut source): (rooms_glowcap::client::workspace::Acquisition<P>, realization::Source<P>),
 		original_source: realization::Source<P>,
-		target: Target,
+		target: &Target,
 		operation: &str,
 		mut permit: Permit<P>,
 		budget: Rc<Budget<P>>,
@@ -81,7 +81,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							source.announce_direct(&admission, *inbox).await
 						}
 						workspace::InboxSelection::Directory { inbox, .. } => {
-							let Target::Directory { locator, .. } = &target else {
+							let Target::Directory { locator, .. } = target else {
 								unreachable!()
 							};
 							source.register(&admission, locator, *inbox).await
@@ -215,10 +215,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			'acquire: loop {
 				let Some(acquisition) = self
 					.stage(|| async {
-						match &target {
+						match target {
 							Target::Direct => unreachable!("direct readiness returns no new authority"),
 							Target::Directory { name, .. } => source.acquire_registration(&command, *name).await,
-							Target::Room { seat, subject, files } => {
+							Target::Room {
+								seat, subject, files, ..
+							} => {
 								let reply = command.result().await.map_err(Error::from)?;
 								let Some([data, Argument::List(_)]) = reply.as_list() else {
 									return Err(Error::uncertain("Membership has no committed result"));

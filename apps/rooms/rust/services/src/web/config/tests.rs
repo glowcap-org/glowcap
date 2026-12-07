@@ -191,6 +191,39 @@ fn a_public_address_for_this_servers_own_relay_is_refused() {
 }
 
 #[test]
+fn a_web_iroh_directory_adds_a_sealed_browser_door_by_default() {
+	let default = parse(&[]);
+	assert_eq!(default.room.transport.profile(), super::listeners::Transport::Iroh);
+	assert_eq!(default.room.listen.len(), 1);
+	assert_eq!(default.room.listen[0].0, super::listeners::Transport::NoiseRelay);
+	assert!(default.server_args.iter().any(|arg| arg == "--listen=noise-relay"));
+
+	let custom = parse(&["--listen=tcp,port=0"]);
+	assert_eq!(custom.room.listen.len(), 1);
+	assert_eq!(custom.room.listen[0].0, super::listeners::Transport::Tcp);
+	assert!(parse(&["--transport=iroh"]).room.listen.is_empty());
+	assert!(parse(&["--transport=tcp"]).room.listen.is_empty());
+	let build_default = Config::parse([], |key| (key == "GLOWCAP_ROOMS_TRANSPORT").then(String::new))
+		.unwrap()
+		.unwrap();
+	assert_eq!(build_default.room.listen[0].0, super::listeners::Transport::NoiseRelay);
+	let environment = Config::parse([], |key| {
+		(key == "GLOWCAP_ROOMS_LISTEN").then(|| "noise-tcp,port=0".into())
+	})
+	.unwrap()
+	.unwrap();
+	assert_eq!(environment.room.listen.len(), 1);
+	assert_eq!(environment.room.listen[0].0, super::listeners::Transport::NoiseTcp);
+	assert!(!environment.server_args.iter().any(|arg| arg.starts_with("--listen=")));
+	let external_relay = Config::parse([], |key| {
+		(key == "GLOWCAP_ROOMS_RELAY_URL").then(|| "wss://relay.example/relay".into())
+	})
+	.unwrap()
+	.unwrap();
+	assert!(external_relay.room.listen.is_empty());
+}
+
+#[test]
 fn every_listen_declaration_reaches_the_directory() {
 	let config = parse(&["--listen=noise-relay", "--transport=tcp", "--listen=noise-tcp,port=0"]);
 	let declared: Vec<_> = config

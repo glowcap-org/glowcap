@@ -1,6 +1,6 @@
 // An agent session through the shipped browser page and a real bot attached
 // to a real Rooms session. Only the agent adapter is scripted.
-import { type Browser, chromium, errors, type Page } from "playwright";
+import { type Browser, chromium, errors, type Page, type Route } from "playwright";
 import { liveSessionsLabel, liveThreadStatusWords } from "../../lib/text/live.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";
@@ -221,8 +221,32 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 		if (hosted) {
 			await answer.waitFor();
 			const before = await botRoom(workspace);
-			await reader.reload();
-			await pending.click();
+			const locatorUrl = "http://127.0.0.1:" + port + "/locator";
+			let release!: () => void;
+			const held = new Promise<void>((resolve) => release = resolve);
+			let gets = 0;
+			const holdLocator = async (route: Route) => {
+				if (route.request().method() === "GET") {
+					gets += 1;
+					await held;
+				}
+				await route.continue();
+			};
+			await reader.route(locatorUrl, holdLocator);
+			try {
+				await Promise.all([
+					reader.waitForRequest((request) => request.url() === locatorUrl && request.method() === "GET"),
+					reader.reload({ waitUntil: "domcontentloaded" }),
+				]);
+				// Getting the front's locator may help a local workspace choose a
+				// route. An attachment uses its saved workspace authority without
+				// waiting for that discovery or its five-second fallback.
+				await pending.click({ timeout: 4_000 });
+				if (gets !== 1) throw new Error("hosted reload must get the front locator exactly once");
+			} finally {
+				release();
+				await reader.unrouteAll({ behavior: "wait" });
+			}
 			const after = await botRoom(workspace);
 			if (before.seat == null || before.seat !== after.seat) {
 				throw new Error("reload replaced the reader's room seat");

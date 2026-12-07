@@ -380,7 +380,10 @@ async function showEstablishedPage(
 	);
 	const stopProjection = projection.bind();
 	let selfLocator: string | null = null;
-	const servedDirectory = await showServedDirectory(page);
+	const servedDirectory = showServedDirectory(page).catch((error) => {
+		report(managedText.roomsServer, error);
+		return null;
+	});
 	const session: RoomsSessionController = createManagedController(
 		page,
 		browser,
@@ -390,8 +393,10 @@ async function showEstablishedPage(
 		() => selfLocator,
 	);
 	if (local) {
-		selfLocator = await startLocalRooms(page, managed, report);
-		await openServedDirectory(page, managed, session, servedDirectory, report);
+		selfLocator = await startLocalRooms(page, managed, servedDirectory, report);
+		if (managed.current?.intent.directories.length === 0) {
+			await openServedDirectory(page, managed, session, await servedDirectory, report);
+		}
 	}
 	history.start();
 	managed.bindPresentation(async () => {

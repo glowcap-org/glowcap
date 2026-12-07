@@ -41,10 +41,11 @@ impl RoomsManagedWorkspace {
 	/// directory the session does not hold is reached through nothing.
 	#[wasm_bindgen(js_name = directoryRouteHeld)]
 	pub fn directory_route_held(&self, id: js_sys::JsString, route: js_sys::JsString) -> js_sys::Promise {
+		let local = matches!(self.home, PublicationHome::LocalOwner);
 		let input = (|| {
 			let id = scalar(id, 1024)?;
 			let route = scalar(route, glowcap::loam::ReferenceRequest::MAX_URI_BYTES)?;
-			let uri = rooms_glowcap::routes::directory_recipe(&route).map_err(RuntimeError::from)?;
+			let uri = super::super::directory_route::recipe(&route, local)?;
 			Ok((
 				Text::new(id.into()).ok_or_else(|| RuntimeError::invalid("Invalid directory row identity"))?,
 				uri,
@@ -80,6 +81,7 @@ impl RoomsManagedWorkspace {
 		home: bool,
 		exact: bool,
 	) -> js_sys::Promise {
+		let local = matches!(self.home, PublicationHome::LocalOwner);
 		let input = (|| {
 			let id = scalar(id, 1024)?;
 			let nick = scalar(nick, 32)?;
@@ -87,7 +89,7 @@ impl RoomsManagedWorkspace {
 				return Err(RuntimeError::invalid("Invalid directory nickname"));
 			}
 			let route = scalar(route, glowcap::loam::ReferenceRequest::MAX_URI_BYTES)?;
-			let uri = rooms_glowcap::routes::directory_recipe(&route).map_err(RuntimeError::from)?;
+			let uri = super::super::directory_route::recipe(&route, local)?;
 			if uri.len() > glowcap::loam::ReferenceRequest::MAX_URI_BYTES {
 				return Err(RuntimeError::invalid("Directory capability recipe is too large"));
 			}
@@ -106,12 +108,16 @@ impl RoomsManagedWorkspace {
 		let workspace = self.workspace.clone();
 		let driver = self.driver.clone();
 		self.driver.submit(bytes, move |environment| async move {
+			let dial = async {
+				if local {
+					environment.enliven_directory(&uri).await
+				} else {
+					environment.enliven(&uri).await
+				}
+			};
 			let reference = environment
 				.platform
-				.within(
-					rooms_application::room::authority::REQUEST_TIMEOUT_MS,
-					environment.enliven(&uri),
-				)
+				.within(rooms_application::room::authority::REQUEST_TIMEOUT_MS, dial)
 				.await
 				.ok_or_else(|| RuntimeError::from(rooms_glowcap::client::Error::Timeout("Directory acquisition")))??;
 			// Fetching holds no workspace candidate. Session activity may commit
