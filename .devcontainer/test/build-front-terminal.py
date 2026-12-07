@@ -50,9 +50,8 @@ def main():
         if reaped:
             sys.exit(f"service front exited after a repeated stop with wait status {status}")
         release.touch()
-        reaped, status = wait_for(poll_front, "service front kept running after Docker exited")
-        if not Path(log + ".retired").is_file():
-            sys.exit("the mock Docker client did not complete shutdown")
+        wait_for(Path(log + ".retired").is_file, f"{lost}: the mock container never completed shutdown")
+        reaped, status = wait_for(poll_front, f"{lost}: the front kept running after container shutdown")
         if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != expected_status:
             sys.exit(f"losing the {lost} ended the service front with wait status {status}")
     finally:

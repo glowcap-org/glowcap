@@ -112,10 +112,11 @@ const STATUS_FLUSH_MS = 2_000;
 function terminalStatus() {
 	const encoder = new TextEncoder();
 	const unavailable = Promise.withResolvers<never>();
-	let failed = false;
+	let failure: Error | undefined;
 	const report = (error: unknown) => {
-		failed = true;
-		unavailable.reject(new Error(`cannot display Rooms status: ${errorMessage(error)}`, { cause: error }));
+		if (failure != null) return;
+		failure = new Error(`cannot display Rooms status: ${errorMessage(error)}`, { cause: error });
+		unavailable.reject(failure);
 	};
 	const writer = new WritableStream<Uint8Array>({
 		async write(bytes) {
@@ -127,7 +128,7 @@ function terminalStatus() {
 	void writer.closed.catch(report);
 	return {
 		show(line: string) {
-			if (failed) return;
+			if (failure != null) return;
 			const bytes = encoder.encode(line);
 			if (bytes.length > (writer.desiredSize ?? 0)) {
 				report("standard output is not keeping up");
@@ -137,6 +138,7 @@ function terminalStatus() {
 		},
 		unavailable: unavailable.promise,
 		async finish() {
+			if (failure != null) throw failure;
 			// Drop a stalled terminal only after all services have retired.
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			try {
@@ -179,12 +181,12 @@ async function readBackendStatus(
 			const { value, done } = await reader.read();
 			if (done) break;
 			pending += decoder.decode(value, { stream: true });
-			let newline = pending.indexOf("\n");
-			while (newline >= 0) {
-				read(pending.slice(0, newline + 1));
-				pending = pending.slice(newline + 1);
-				newline = pending.indexOf("\n");
+			let start = 0;
+			for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n", start)) {
+				read(pending.slice(start, end + 1));
+				start = end + 1;
 			}
+			pending = pending.slice(start);
 			if (pending.length > STATUS_BUFFER_BYTES) throw new Error("rooms-web emitted an oversized status line");
 		}
 		pending += decoder.decode();
@@ -207,9 +209,12 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 	const backend = Promise.withResolvers<string>();
 	const status = terminalStatus();
 	const output = readBackendStatus(backendChild.stdout, backend, !launch.compiled, status.show);
-	const outputEnded = output.then(() => {
-		throw new Error("rooms-web closed its startup and status output");
-	});
+	const statusFailed = Promise.race([
+		status.unavailable,
+		output.then(() => {
+			throw new Error("rooms-web closed its startup and status output");
+		}),
+	]);
 	const backendStatus = backendChild.status;
 	let viteChild: Deno.ChildProcess | null = null;
 	let viteStatus: Promise<Deno.CommandStatus> | null = null;
@@ -227,8 +232,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 	try {
 		const target = await Promise.race<string | null>([
 			backend.promise,
-			outputEnded,
-			status.unavailable,
+			statusFailed,
 			backendStatus.then((result) => {
 				throw new Error(`rooms-web exited before its HTTP backend was ready (${result.code})`);
 			}),
@@ -276,8 +280,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 			viteStatus = viteChild.status;
 			await Promise.race([
 				stopped,
-				outputEnded,
-				status.unavailable,
+				statusFailed,
 				backendStatus.then((result) => {
 					throw new Error(`rooms-web exited while Vite was serving (${result.code})`);
 				}),
@@ -288,8 +291,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 		} else if (target != null) {
 			await Promise.race([
 				stopped,
-				outputEnded,
-				status.unavailable,
+				statusFailed,
 				backendStatus.then((result) => {
 					throw new Error(`rooms-web exited while serving (${result.code})`);
 				}),
@@ -323,7 +325,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 	try {
 		await status.finish();
 	} catch (error) {
-		cleanup.push(error);
+		if (error !== failure) cleanup.push(error);
 	}
 	if (failure != null && cleanup.length > 0) {
 		throw new AggregateError([failure, ...cleanup], "rooms-dev failed and cleanup was incomplete");

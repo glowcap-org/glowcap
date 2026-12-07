@@ -42,6 +42,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 from typing import NoReturn
 
@@ -269,11 +270,6 @@ def ordered(argv: list[str]) -> int:
     return 128 - status if status < 0 else status
 
 
-def process_started(pid: int) -> str:
-    # Linux's start tick is after the closing parenthesis of the command name.
-    return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
-
-
 def remove_empty_slot(slot: Path) -> bool:
     try:
         slot.rmdir()
@@ -287,45 +283,32 @@ def remove_empty_slot(slot: Path) -> bool:
 
 
 def stop_host_owner(slot: Path) -> int:
-    """Ask the exact container supervisor to stop, then wait on its pidfd."""
-    deadline = time.monotonic() + 2
+    """Revoke an unclaimed launch or wait for its exact supervisor to retire."""
+    if remove_empty_slot(slot):
+        return 0
     record = slot / "owner"
-    while True:
-        # Revoking an empty slot also prevents a delayed Docker exec from
-        # claiming it after this stop returns.
-        if remove_empty_slot(slot):
-            return 0
-        try:
-            pid_text, started = record.read_text().split()
-            break
-        except (FileNotFoundError, ValueError):
-            if time.monotonic() >= deadline:
-                fail("cannot read the container service supervisor record", 1)
-            time.sleep(POLL_S)
-    pid = int(pid_text)
     try:
+        pid = int(os.readlink(record))
         fd = os.pidfd_open(pid)
-    except ProcessLookupError:
-        if record.exists():
-            fail("the container service supervisor disappeared before completing shutdown", 1)
-        return 0
-    try:
         try:
+            # The private slot is unique to this launch. A reused PID cannot
+            # stand for it, and the pidfd prevents reuse after verification.
             command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-            if process_started(pid) != started or os.fsencode(slot) not in command:
-                fail("the container service supervisor no longer owns its recorded process", 1)
+            if (b"--host-owner", os.fsencode(slot)) not in pairwise(command):
+                if record.is_symlink():
+                    fail("the container service supervisor no longer owns its recorded process", 1)
+                return 0
             signal.pidfd_send_signal(fd, signal.SIGUSR1)
-        except (ProcessLookupError, FileNotFoundError):
-            if record.exists():
-                fail("the container service supervisor disappeared before completing shutdown", 1)
-            return 0
-        if not select.select([fd], [], [], ORDERED_WAIT_S + ORDERED_REAP_S)[0]:
-            fail("the container service supervisor did not finish shutdown", 1)
-        if record.exists():
-            fail("the container service supervisor exited without confirming shutdown", 1)
-        return 0
-    finally:
-        os.close(fd)
+            if not select.select([fd], [], [], ORDERED_WAIT_S + ORDERED_REAP_S)[0]:
+                fail("the container service supervisor did not finish shutdown", 1)
+        finally:
+            os.close(fd)
+    except (ProcessLookupError, FileNotFoundError):
+        # tolerant: completion can remove the record between any two calls.
+        pass
+    if record.is_symlink():
+        fail("the container service supervisor exited without confirming shutdown", 1)
+    return 0
 
 
 class HostStop(Exception):
@@ -336,8 +319,7 @@ def host_owned(slot: Path, argv: list[str]) -> int:
     """Own the Docker PTY independently of the client attached to it."""
     if os.getpgrp() != os.getpid():
         fail("the container service supervisor needs its own process group", 1)
-    child_started = False
-    recorded = False
+    child = None
     retired = False
     stop_requested = False
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGUSR1)
@@ -345,7 +327,7 @@ def host_owned(slot: Path, argv: list[str]) -> int:
 
     def stop(signum: int, _frame: object) -> None:
         nonlocal stop_requested
-        if not child_started:
+        if child is None:
             raise HostStop(signum)
         if not stop_requested:
             stop_requested = True
@@ -354,16 +336,15 @@ def host_owned(slot: Path, argv: list[str]) -> int:
     # Docker runs the supervisor in the PTY's group. Ctrl-C still reaches its
     # commands directly. SIGUSR1 is the recovery path when that PTY is lost.
     previous = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    for signum in signals:
+        signal.signal(signum, stop)
     try:
-        for signum in signals:
-            signal.signal(signum, stop)
-        try:
-            descriptor = os.open(record, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileNotFoundError:
-            return 143
-        recorded = True
-        with os.fdopen(descriptor, "w", encoding="ascii") as witness:
-            witness.write(f"{os.getpid()} {process_started(os.getpid())}\n")
+        # The link stores metadata and is never followed. Publishing it and
+        # removing the empty slot are competing atomic operations.
+        record.symlink_to(str(os.getpid()))
+    except FileNotFoundError:
+        return 128 + signal.SIGTERM
+    try:
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         hold_service_lock(argv)
         # Once a stop can no longer interrupt startup, it must be forwarded
@@ -371,7 +352,6 @@ def host_owned(slot: Path, argv: list[str]) -> int:
         signal.pthread_sigmask(signal.SIG_BLOCK, signals)
         try:
             child = spawn(argv, preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous))
-            child_started = True
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         status = child.wait()
@@ -383,7 +363,7 @@ def host_owned(slot: Path, argv: list[str]) -> int:
         signum = stopped.args[0]
         return 128 + (signal.SIGTERM if signum == signal.SIGUSR1 else signum)
     finally:
-        if recorded and (not child_started or retired):
+        if child is None or retired:
             record.unlink()
             remove_empty_slot(slot)
 
@@ -402,6 +382,7 @@ def attach_host(user: str, container: str, helper: str, slot: str, command: list
 
     # Reserve a slot before Docker can start a detached command. Block signals
     # only while acquiring the attachment so a pending stop owns its cleanup.
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     previous = signal.pthread_sigmask(signal.SIG_BLOCK, shutdown)
     client = None
     status = 1
@@ -417,6 +398,7 @@ def attach_host(user: str, container: str, helper: str, slot: str, command: list
 
         client = spawn(command, preexec_fn=unblock)
         unblock()
+        observe_exit(client.pid)
         status = client.wait()
         interrupted = True
     except HostStop as stopped:
@@ -435,16 +417,15 @@ def attach_host(user: str, container: str, helper: str, slot: str, command: list
             say(f"cannot confirm container service shutdown: {error}")
             status = 1
         finally:
-            if client is not None:
-                try:
-                    client.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    client.kill()
-                    try:
-                        client.wait(timeout=ORDERED_REAP_S)
-                    except subprocess.TimeoutExpired:
-                        say("the Docker attach client did not exit after SIGKILL")
-                        status = 1
+            if client is not None and client.poll() is None:
+                # Container retirement has settled. An attach client stuck
+                # writing to the lost terminal cannot keep the command open.
+                client.kill()
+                if observe_exit(client.pid, ORDERED_REAP_S):
+                    client.wait()
+                else:
+                    say("the Docker attach client did not exit after SIGKILL")
+                    status = 1
     return 128 - status if status < 0 else status
 
 

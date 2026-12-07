@@ -21,43 +21,14 @@ use tokio::task::JoinSet;
 /// are refused for capacity.
 const SESSION_CAPACITY_BYTES: usize = 512 * 1024 * 1024;
 
-enum CloseFailure {
-	Runtime(Error),
-	Readiness(Error),
-}
-
-impl From<Error> for CloseFailure {
-	fn from(error: Error) -> Self {
-		Self::Runtime(error)
-	}
-}
-
-impl CloseFailure {
-	fn into_error(self) -> Error {
-		match self {
-			Self::Runtime(error) | Self::Readiness(error) => error,
-		}
-	}
-}
-
-async fn finish_close(
-	mut close: impl AsyncFnMut() -> Result<(), CloseFailure>,
-	report: &Report,
-	operation: &str,
-	retry_readiness: bool,
-) -> Result<(), Error> {
-	while let Err(cause) = close().await {
-		let error = match cause {
-			CloseFailure::Readiness(error) if !retry_readiness => return Err(error),
-			cause => cause.into_error(),
-		};
+async fn retry_close(mut close: impl AsyncFnMut() -> Result<(), Error>, report: &Report, operation: &str) {
+	while let Err(error) = close().await {
 		report(Notice::Activity {
 			operation: operation.into(),
 			cause: Box::new(error),
 		});
 		tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 	}
-	Ok(())
 }
 
 #[derive(Default)]
@@ -89,8 +60,7 @@ impl Owners {
 		}
 		Ok(())
 	}
-	async fn close(&mut self) -> Result<(), CloseFailure> {
-		self.stop_consumers().await?;
+	async fn retire_session(&mut self) -> Result<(), Error> {
 		if let Some(session) = self.session.as_mut() {
 			// The Host must remain alive until every managed close barrier succeeds.
 			session.opened.close().await.map_err(Error::from)?;
@@ -106,24 +76,22 @@ impl Owners {
 			self.archive_worker.take();
 			self.archive.take();
 		}
-		let runtime = match self.transports.take() {
+		match self.transports.take() {
 			Some(transports) => transports.close().await,
 			None => Ok(()),
-		};
-		let mut readiness_result = Ok(());
-		if let Some(readiness) = self.readiness.as_ref() {
-			crate::cleanup::retain(&mut readiness_result, readiness.remove().await);
 		}
-		if let Some(readiness) = self.management_readiness.as_ref() {
-			crate::cleanup::retain(&mut readiness_result, readiness.remove().await);
+	}
+	async fn remove_readiness(&mut self) -> Result<(), Error> {
+		let mut result = Ok(());
+		for mirror in [&mut self.readiness, &mut self.management_readiness] {
+			if let Some(readiness) = mirror.as_ref() {
+				match readiness.remove().await {
+					Ok(()) => *mirror = None,
+					Err(error) => crate::cleanup::retain(&mut result, Err(error)),
+				}
+			}
 		}
-		if let Err(error) = runtime {
-			return Err(CloseFailure::Runtime(crate::cleanup::failed(error, readiness_result)));
-		}
-		readiness_result.map_err(CloseFailure::Readiness)?;
-		self.readiness.take();
-		self.management_readiness.take();
-		Ok(())
+		result
 	}
 }
 
@@ -159,8 +127,16 @@ impl Peer {
 				state_directory: config.state,
 			}),
 			Err(error) => {
-				let retired = finish_close(async || owners.close().await, &report, "startup close", false).await;
-				Err(crate::cleanup::failed(error, retired))
+				retry_close(
+					async || {
+						owners.stop_consumers().await?;
+						owners.retire_session().await
+					},
+					&report,
+					"startup close",
+				)
+				.await;
+				Err(crate::cleanup::failed(error, owners.remove_readiness().await))
 			}
 		}
 	}
@@ -173,28 +149,22 @@ impl Peer {
 		&self.management_link
 	}
 	/// Serve and retain ownership until every close barrier has retired.
-	pub async fn run(self, shutdown: impl Future<Output = ()>) -> Result<(), Error> {
-		self.run_until_closed(shutdown, true).await
+	pub async fn run(mut self, shutdown: impl Future<Output = ()>) -> Result<(), Error> {
+		let result = self.serve(shutdown).await;
+		let report = self.report.clone();
+		retry_close(async || self.close().await, &report, "session close").await;
+		result
 	}
 	/// Allow the enclosing web service to retire after the session's network
 	/// cleanup, even if a local readiness mirror could not be removed.
-	pub(crate) async fn run_embedded(self, shutdown: impl Future<Output = ()>) -> Result<(), Error> {
-		self.run_until_closed(shutdown, false).await
+	pub(crate) async fn run_embedded(mut self, shutdown: impl Future<Output = ()>) -> Result<(), Error> {
+		let result = self.serve(shutdown).await;
+		crate::cleanup::combine(result, self.close_embedded().await)
 	}
 	pub(crate) async fn close_embedded(mut self) -> Result<(), Error> {
-		self.finish(false).await
-	}
-	async fn run_until_closed(
-		mut self,
-		shutdown: impl Future<Output = ()>,
-		retry_readiness: bool,
-	) -> Result<(), Error> {
-		let result = self.serve(shutdown).await;
-		crate::cleanup::combine(result, self.finish(retry_readiness).await)
-	}
-	async fn finish(&mut self, retry_readiness: bool) -> Result<(), Error> {
 		let report = self.report.clone();
-		finish_close(async || self.close_with_phase().await, &report, "session close", retry_readiness).await
+		retry_close(async || self.retire_runtime().await, &report, "session close").await;
+		self.owners.remove_readiness().await
 	}
 	/// Local application access for a view hosted by this same process.
 	pub fn local(&self) -> Result<super::Local, Error> {
@@ -248,9 +218,10 @@ impl Peer {
 	}
 	/// Retire without serving: the same order a finished `serve` uses.
 	pub async fn close(&mut self) -> Result<(), Error> {
-		self.close_with_phase().await.map_err(CloseFailure::into_error)
+		self.retire_runtime().await?;
+		self.owners.remove_readiness().await
 	}
-	async fn close_with_phase(&mut self) -> Result<(), CloseFailure> {
+	async fn retire_runtime(&mut self) -> Result<(), Error> {
 		self.owners.stop_consumers().await?;
 		self.connections_stop.send_replace(true);
 		while let Some(ended) = self.connections.join_next().await {
@@ -258,7 +229,7 @@ impl Peer {
 				(self.report)(Notice::Partner(PartnerNotice::TaskFailed(join)));
 			}
 		}
-		self.owners.close().await
+		self.owners.retire_session().await
 	}
 }
 
