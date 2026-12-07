@@ -108,6 +108,32 @@ def check_loader(root):
                     assert resolved.is_relative_to(root / "lib"), report
 
 
+def check_directory_call(binary, locator, url, transport):
+    command = [str(binary), "ocapn", "call"]
+    arguments = ["directory", "list", "--json"]
+    called = subprocess.run([*command, locator, *arguments], capture_output=True, text=True, timeout=6)
+    if transport == "iroh":
+        # The default directory advertises both its native iroh and sealed
+        # relay doors. Generic CapTP still requires one supported transport.
+        advertised = urllib.parse.urlsplit(locator)
+        key, _, suffix = (advertised.hostname or "").rpartition(".")
+        assert key and suffix == "id", locator
+        routes = urllib.parse.parse_qs(advertised.query)["via"]
+        assert len(routes) == 1, locator
+        doors = {urllib.parse.urlsplit(door).hostname: door for door in routes[0].split("|")}
+        assert set(doors) == {f"{key}.iroh", f"{key}.noise-relay"}, locator
+        assert called.returncode == 4 and "transport 'id' is not available here" in called.stderr, called.stderr
+        called = subprocess.run(
+            [*command, doors[f"{key}.noise-relay"], *arguments],
+            capture_output=True,
+            text=True,
+            timeout=6,
+            env={**os.environ, "GLOWCAP_RENDEZVOUS": url.replace("http:", "ws:", 1) + "/relay"},
+        )
+    assert called.returncode == 0, (called.returncode, called.stdout, called.stderr)
+    assert json.loads(called.stdout) == {"ok": True, "value_kind": "list"}, called.stdout
+
+
 def check_web(root, scratch, transport="iroh", executable=None):
     binary = executable or root / "bin/glowcap"
     front = [str(binary), "apps", "rooms"]
@@ -135,22 +161,7 @@ def check_web(root, scratch, transport="iroh", executable=None):
             subprocess.run([*front, "status", "--url", url], check=True, capture_output=True, timeout=6)
             locator = subprocess.check_output([*front, "locator", "--url", url], text=True, timeout=6).strip()
             assert locator.startswith("ocapn://"), locator
-            # Generic CapTP registers stream transports, while Rooms
-            # also composes the multiplexed iroh provider. Exercise both the
-            # supported call and the explicit refusal, without implying parity.
-            called = subprocess.run(
-                [str(binary), "ocapn", "call", locator, "directory", "list", "--json"],
-                capture_output=True,
-                text=True,
-                timeout=6,
-            )
-            if transport == "tcp":
-                assert called.returncode == 0, (called.returncode, called.stdout, called.stderr)
-                assert json.loads(called.stdout) == {"ok": True, "value_kind": "list"}, called.stdout
-            else:
-                assert called.returncode == 4 and "transport 'iroh' is not available here" in called.stderr, (
-                    called.stderr
-                )
+            check_directory_call(binary, locator, url, transport)
             revision = subprocess.check_output([*front, "revision", "--url", url], text=True, timeout=6).strip()
             assets_root = root / "share/glowcap/rooms"
             assert revision == (assets_root / "revision").read_text().strip()
