@@ -254,8 +254,6 @@ export const JoinCard = memo(function JoinCard(
 				answers.room.from,
 				submitted.fixed,
 				roomPreset,
-				directoryContext,
-				session.directoryId(typedText.trim()),
 			);
 			if (roomDestination.room.length > MAX_ROOM) {
 				return { field: "room", text: tooLong("room name", MAX_ROOM, "characters") };

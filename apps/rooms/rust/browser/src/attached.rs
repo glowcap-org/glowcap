@@ -2,6 +2,7 @@
 //! IndexedDB owns session authority. Transports and file displays stay here.
 use rooms_runtime::Error as RuntimeError;
 mod connections;
+mod directory_route;
 mod driver;
 mod file_display;
 mod managed;
@@ -47,6 +48,7 @@ struct Environment {
 	/// The relay this browser dials through and is reached at, if its page
 	/// has a Rooms server.
 	front: Option<transport::WebFront>,
+	sealed_directories: transport::SealedDirectories,
 	managed_signaling: Rc<managed::signaling::Routes>,
 	trouble: TroubleReporter,
 }
@@ -106,9 +108,11 @@ impl Environment {
 		};
 		let host =
 			Host::from_seed_with_options(prepared.seed(), rooms_glowcap::host_options()).map_err(RuntimeError::from)?;
+		let sealed_directories = transport::SealedDirectories::default();
 		let runtime = match transport::open(
 			&host,
 			front.clone(),
+			sealed_directories.clone(),
 			move |locator, origin| routes.select(locator, origin),
 			ice.clone(),
 		)
@@ -131,6 +135,7 @@ impl Environment {
 			displays: Default::default(),
 			ice,
 			front,
+			sealed_directories,
 			managed_signaling,
 			trouble,
 		};

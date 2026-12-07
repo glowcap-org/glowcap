@@ -120,11 +120,13 @@ enum Target {
 	Directory {
 		locator: String,
 		name: custody::FieldKey<custody::DirectoryName>,
+		_carrier: Option<super::retained::DirectoryGuard>,
 	},
 	Room {
 		seat: custody::FieldKey<custody::RoomSeat>,
 		subject: custody::FieldKey<custody::RoomSubject>,
 		files: custody::FieldKey<custody::RoomFiles>,
+		_carrier: Option<super::retained::DirectoryGuard>,
 	},
 }
 #[derive(Clone, Copy)]
@@ -185,6 +187,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		let target = Target::Directory {
 			locator: locator.into(),
 			name: key(entropy)?,
+			_carrier: self.hold_directory_carrier(row.access).await?,
 		};
 		self.start_membership(
 			source,
@@ -205,11 +208,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 	) -> Result<Membership<P>> {
 		let permit = Permit::reserve(&self.state.memberships)?;
 		let source = self.room_source(row, intent).await?;
+		let directory = workspace::RoomNickname::directory(intent, &row.directory)
+			.ok_or_else(|| Error::stale("Room has no directory nickname"))?;
 		let selection = workspace::InboxSelection::Room {
 			id: row.id.clone(),
 			directory: row.directory.clone(),
-			nickname: workspace::RoomNickname::select(intent, &row.directory)
-				.ok_or_else(|| Error::stale("Room has no directory nickname"))?,
+			nickname: workspace::RoomNickname::from_directory(directory),
 			access: row.access,
 			accepted: row.accepted,
 			public_entry: row.public_entry.clone(),
@@ -223,6 +227,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			seat: key(entropy)?,
 			subject: key(entropy)?,
 			files: key(entropy)?,
+			_carrier: self.hold_directory_carrier(directory.access).await?,
 		};
 		self.start_membership(source, selection, target, entropy, permit, move |_, args, _, origin| {
 			receive(args, origin).map(|()| Argument::Void)
@@ -401,8 +406,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 						worker.recovery.recover();
 						ended
 					},
-					outcome = worker.run(installation, source, target, &operation, permit, startup_budget) => outcome,
+					outcome = worker.run(installation, source, &target, &operation, permit, startup_budget) => outcome,
 				};
+				// Keep the directory carrier through retirement of any
+				// admission still owned by the worker after this select.
 				if worker.ready.borrow().is_none() {
 					worker.ready.send_replace(Some(match &outcome {
 						Ok(()) => Err(Error::closed("Membership closed before readiness")),

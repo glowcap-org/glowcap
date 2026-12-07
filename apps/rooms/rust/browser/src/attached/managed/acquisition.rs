@@ -152,6 +152,7 @@ fn acquire(owner: &RoomsManagedWorkspace, input: Result<AcquisitionInput>) -> js
 	};
 	let workspace = owner.workspace.clone();
 	let driver = owner.driver.clone();
+	let local = matches!(owner.home, PublicationHome::LocalOwner);
 	owner
 		.driver
 		.submit(custody::MAX_AUTHORITY_BYTES + 131072, move |environment| async move {
@@ -164,12 +165,16 @@ fn acquire(owner: &RoomsManagedWorkspace, input: Result<AcquisitionInput>) -> js
 				});
 			}
 			for entry in incoming {
+				let dial = async {
+					if local && entry.coordinate.role == custody::Role::DirectoryAccess {
+						environment.enliven_directory(&entry.uri).await
+					} else {
+						environment.enliven(&entry.uri).await
+					}
+				};
 				let reference = environment
 					.platform
-					.within(
-						rooms_application::room::authority::REQUEST_TIMEOUT_MS,
-						environment.enliven(&entry.uri),
-					)
+					.within(rooms_application::room::authority::REQUEST_TIMEOUT_MS, dial)
 					.await
 					.ok_or_else(|| {
 						RuntimeError::from(rooms_glowcap::client::Error::Timeout("Capability acquisition"))

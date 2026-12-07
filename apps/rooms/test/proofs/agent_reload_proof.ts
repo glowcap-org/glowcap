@@ -1,9 +1,9 @@
 // The asker keeps their turns through a workspace reload and a lost browser
 // connection. A different member taking the same nickname gets neither the
-// answer nor the stop. Only the browser's wires are cut: the room and bot live.
-import { chromium, type Page, type Route } from "playwright";
+// answer nor the stop. Only the browser's sealed directory connection is cut.
+import { type Browser, chromium, type Page, type Route } from "playwright";
 import { liveWaitingOnOriginalAsker, liveWaitingOnYou } from "../../lib/text/live.ts";
-import { fillSettled, keptItself, markKept, say } from "../page/harness.ts";
+import { fillSettled, keptItself, markKept, reachDirectoryOnCard, say } from "../page/harness.ts";
 import { RelayWire } from "../page/shared_session_offline.ts";
 import { control, startBot } from "../support/agent_bot.ts";
 import { readAnnounced } from "../support/announce.ts";
@@ -26,6 +26,26 @@ const chip = (page: Page, bot: string) =>
 	page.getByRole("button", { name: new RegExp(bot + ".*opens the session", "i") });
 const opened = (page: Page) => page.getByRole("dialog").last();
 
+/** No discovered directory or saved workspace can preempt the pasted address. */
+async function coldWorkspace(browser: Browser, port: number, key: string) {
+	const context = await browser.newContext();
+	const page = await context.newPage();
+	page.setDefaultTimeout(15_000);
+	await page.route(`http://127.0.0.1:${port}/locator`, (route) => route.fulfill({ status: 404, body: "" }));
+	const dials: string[] = [];
+	page.on("websocket", (socket) => {
+		const url = new URL(socket.url());
+		if (url.pathname !== "/relay") return;
+		if (url.searchParams.get("rendezvous") === key) dials.push("noise-relay");
+		const target = url.searchParams.get("target");
+		if (target != null && new URL(target).hostname === key + ".iroh") dials.push("iroh");
+	});
+	await page.goto(`http://127.0.0.1:${port}/`);
+	await establishLocalSession(page);
+	if (dials.length !== 0) throw new Error("the cold workspace reached the directory before an address was pasted");
+	return { page, dials };
+}
+
 const state = await Deno.makeTempDir({ prefix: "rooms-agent-reload-" });
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 try {
@@ -42,20 +62,65 @@ try {
 	const port = await webPort(front);
 	const announced = new URL(await roomLocator(port));
 	const key = announced.hostname.replace(/\.id$/, "");
-	const doors = announced.searchParams.get("via")?.split("|").map((door) => new URL(door).hostname) ?? [];
+	const advertisedDoors = announced.searchParams.get("via")?.split("|") ?? [];
+	const doors = advertisedDoors.map((door) => new URL(door).hostname);
+	const iroh = advertisedDoors.find((door) => new URL(door).hostname === key + ".iroh");
 	if (
-		!announced.hostname.endsWith(".id") || !doors.includes(key + ".iroh") ||
+		!announced.hostname.endsWith(".id") || iroh == null ||
 		!doors.includes(key + ".noise-relay")
 	) {
 		throw new Error("the default directory must announce native iroh and sealed relay under the same key");
 	}
 	browser = await chromium.launch({ args: ["--no-sandbox"] });
-	const asker = await joinAs(browser, port, "asker", { room });
-	asker.setDefaultTimeout(15_000);
+	const { page: asker, dials: warmDials } = await coldWorkspace(browser, port, key);
+	// Keep a real same-key forwarded session alive before asking the Host for
+	// the advertised identity route. It must acquire Noise before seating the
+	// asker whose turn survives the reload below.
+	await fillSettled(asker, "#joinAddressField", iroh);
+	await fillSettled(asker, "#nick", "asker");
+	await reachDirectoryOnCard(asker);
+	await fillSettled(asker, "#room", "carrier-warmup");
+	await asker.click("#joinBtn");
+	await asker.locator("#line:not([disabled])").waitFor({ timeout: 60_000 });
+	if (warmDials[0] !== "iroh" || warmDials.includes("noise-relay")) {
+		throw new Error("the warm-session fixture did not establish explicit forwarded iroh: " + warmDials.join(", "));
+	}
+	const beforeIdentity = warmDials.length;
+	await asker.click("#newRoomBtn");
+	await asker.fill("#newRoomInput", room);
+	await asker.press("#newRoomElsewhere", "Enter");
+	await fillSettled(asker, "#joinAddressField", announced.href);
+	if (await reachDirectoryOnCard(asker, room) === "question") await asker.click("#joinBtn");
+	await asker.waitForFunction(
+		(room) => {
+			const line = document.querySelector<HTMLTextAreaElement>("#line");
+			return document.getElementById("roomName")?.textContent?.trim() === room && line != null && !line.disabled;
+		},
+		room,
+		{ timeout: 60_000 },
+	);
+	const identityDials = warmDials.slice(beforeIdentity);
+	if (identityDials[0] !== "noise-relay" || identityDials.includes("iroh")) {
+		throw new Error(
+			"the advertised directory reused forwarded iroh without acquiring Noise: " + warmDials.join(", "),
+		);
+	}
+
+	const { page: bare, dials: bareDials } = await coldWorkspace(browser, port, key);
+	await fillSettled(bare, "#joinAddressField", announced.href);
+	await fillSettled(bare, "#nick", "directory-reader");
+	await reachDirectoryOnCard(bare);
+	await fillSettled(bare, "#room", room);
+	await bare.click("#joinBtn");
+	await bare.locator("#line:not([disabled])").waitFor({ timeout: 60_000 });
+	if (bareDials[0] !== "noise-relay" || bareDials.includes("iroh")) {
+		throw new Error("the cold pasted directory did not use Noise first: " + bareDials.join(", "));
+	}
+	await bare.context().close();
 	const wire = new RelayWire();
-	// Routing affects new sockets. Install before the reload below, so every
-	// connection used by the subsequent outage is held by this fixture.
-	await wire.install(asker);
+	// Keep iroh forwarding available while interrupting the browser's Noise
+	// connection. Install before the reload so the fixture owns that socket.
+	await wire.install(asker, new RegExp(`/relay\\?rendezvous=${key}(?:&|$)`));
 	// The first join creates the room before the bot's session enters it.
 	{
 		const home = state + "/" + bot;
@@ -104,6 +169,7 @@ try {
 	await opened(asker).getByRole("button", { name: /^Stop:/ }).waitFor();
 	await asker.keyboard.press("Escape");
 	await markKept(asker);
+	const beforeCut = warmDials.length;
 	const closed = wire.cut();
 	try {
 		if (!closed.some((socket) => new URL(socket).searchParams.get("rendezvous") === key)) {
@@ -126,6 +192,7 @@ try {
 	}
 	await asker.locator("#line:not([disabled])").waitFor({ timeout: 90_000 });
 	if (!await keptItself(asker)) throw new Error("the browser reloaded instead of recovering its connection");
+	if (warmDials.slice(beforeCut).includes("iroh")) throw new Error("the browser fell back to forwarded iroh");
 	await mine(asker, bot).click();
 	await opened(asker).getByRole("button", { name: /^Stop:/ }).click();
 	await opened(asker).getByText("Stopped", { exact: true }).waitFor();
@@ -142,23 +209,7 @@ try {
 	if (linked.hostname !== key + ".id" || !doors.every((door) => linkedDoors.includes(door))) {
 		throw new Error("the shared room link must retain the directory's identity and both doors");
 	}
-	const cold = await browser.newContext();
-	const watcher = await cold.newPage();
-	watcher.setDefaultTimeout(15_000);
-	await watcher.route(locatorUrl, async (route) => {
-		await route.fulfill({ response: await route.fetch(), status: 404, body: "" });
-	});
-	const dials: string[] = [];
-	await watcher.routeWebSocket(/\/relay/, (socket) => {
-		const url = new URL(socket.url());
-		if (url.searchParams.get("rendezvous") === key) dials.push("noise-relay");
-		const target = url.searchParams.get("target");
-		if (target != null && new URL(target).hostname === key + ".iroh") dials.push("iroh");
-		socket.connectToServer();
-	});
-	await watcher.goto(`http://127.0.0.1:${port}/`);
-	await establishLocalSession(watcher);
-	if (dials.length !== 0) throw new Error("the cold workspace reached the directory before the room link was pasted");
+	const { page: watcher, dials } = await coldWorkspace(browser, port, key);
 	await fillSettled(watcher, "#joinAddressField", shared);
 	await fillSettled(watcher, "#nick", "watcher");
 	await watcher.click("#joinBtn");
@@ -194,7 +245,8 @@ try {
 	}
 	console.log(
 		"The asker answers after reload and stops after losing and recovering transport without reload. " +
-			"A cold pasted room link uses Noise first. A different member under the same nickname gets neither.",
+			"Cold pasted directories and room links use Noise first; a warm same-key iroh session cannot replace it. " +
+			"A different member under the same nickname gets neither.",
 	);
 } finally {
 	await browser?.close();

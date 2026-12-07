@@ -106,7 +106,14 @@ impl Owner {
 				},
 			)
 			.await?;
-		let configured = opened.record_to(archive.clone(), source);
+		let replacing = environment.sealed_directories.clone();
+		let configured = opened
+			.session()
+			.configure_directory_carrier(move |host, reference, uri| {
+				super::directory_route::restore(host, replacing.clone(), reference, uri)
+			})
+			.map_err(RuntimeError::from)
+			.and_then(|()| opened.record_to(archive.clone(), source));
 		if let Err(error) = configured {
 			let closed = opened.close().await;
 			return Err(rooms_runtime::cleanup::failed(error, closed));

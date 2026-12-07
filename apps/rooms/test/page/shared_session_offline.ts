@@ -27,8 +27,8 @@ export class RelayWire {
 	readonly #open = new Set<WebSocketRoute>();
 	#watch: Watch | null = null;
 	/** Route every relay socket the page opens from now on. */
-	async install(page: Page): Promise<void> {
-		await page.routeWebSocket(/\/relay/, (socket) => {
+	async install(page: Page, route = /\/relay/): Promise<void> {
+		await page.routeWebSocket(route, (socket) => {
 			if (this.#cut) {
 				socket.close();
 				return;

@@ -7,7 +7,11 @@ use glowcap::{
 };
 use rooms_application::content::session::{custody, records as codec};
 use rooms_glowcap::client::{Deadline, Tasks};
-use std::rc::Rc;
+use std::{any::Any, future::Future, pin::Pin, rc::Rc};
+
+pub(super) type DirectoryGuard = Box<dyn Any>;
+type CarrierResult = Pin<Box<dyn Future<Output = core::result::Result<Option<DirectoryGuard>, crate::Error>>>>;
+pub(super) type DirectoryCarrier = Rc<dyn Fn(glowcap::Host, Ref, Option<String>) -> CarrierResult>;
 
 fn coordinates(args: &[Argument]) -> Result<Vec<custody::Coordinate>> {
 	let values = match args {
@@ -135,6 +139,49 @@ impl Custody {
 	}
 }
 impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
+	/// The embedding can hold a required physical carrier while a directory
+	/// registration or room seat is in use. Its guard owns only that policy.
+	pub fn configure_directory_carrier<F, G>(
+		&self,
+		check: impl Fn(glowcap::Host, Ref, Option<String>) -> F + 'static,
+	) -> Result<()>
+	where
+		F: Future<Output = core::result::Result<Option<G>, crate::Error>> + 'static,
+		G: 'static,
+	{
+		let mut carrier = self.state.directory_carrier.borrow_mut();
+		if carrier.is_some() || self.state.closing.get() {
+			return Err(refuse("directory carrier policy is already owned or closing"));
+		}
+		*carrier = Some(Rc::new(move |host, reference, uri| {
+			let checked = check(host, reference, uri);
+			Box::pin(async move {
+				checked
+					.await
+					.map(|guard| guard.map(|guard| Box::new(guard) as DirectoryGuard))
+			})
+		}));
+		Ok(())
+	}
+
+	pub(super) async fn hold_directory_carrier(
+		&self,
+		directory: custody::FieldKey<custody::DirectoryAccess>,
+	) -> core::result::Result<Option<DirectoryGuard>, crate::Error> {
+		let check = self.state.directory_carrier.borrow().clone();
+		let Some(check) = check else { return Ok(None) };
+		let coordinate = custody::Coordinate::new(custody::Role::DirectoryAccess, directory);
+		let (reference, uri) = self.restore_publication_custody(&[coordinate]).await?.remove(0);
+		self.state
+			.platform
+			.within(
+				rooms_application::room::authority::REQUEST_TIMEOUT_MS,
+				check(self.state.writer.host.clone(), reference, uri),
+			)
+			.await
+			.ok_or_else(|| crate::Error::from(rooms_glowcap::client::Error::Timeout("Directory connection")))?
+	}
+
 	/// The private restore, for an adapter the embedding composes with this
 	/// session. Only the embedding can hand it out.
 	pub fn custody(&self) -> Custody {
