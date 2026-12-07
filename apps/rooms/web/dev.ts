@@ -169,12 +169,11 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 	let devBotsStarting: Promise<void> = Promise.resolve();
 	const cleanup: unknown[] = [];
 	const botStops: Promise<void>[] = [];
+	const botRetirementFailed = (error: unknown) => {
+		cleanup.push(error);
+	};
 	const retireBot = (bot: DevBot) => {
-		botStops.push(
-			bot.retire().catch((error) => {
-				cleanup.push(error);
-			}),
-		);
+		botStops.push(bot.retire().catch(botRetirementFailed));
 	};
 	let failure: unknown = null;
 	try {
@@ -192,19 +191,23 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 			const said = (line: string) => {
 				if (!quit.signal.aborted) console.error(`rooms-dev: ${line}`);
 			};
-			devBotsStarting = startDevBots(bot, target, quit.signal, (started) => {
-				if (quit.signal.aborted) {
-					retireBot(started);
-					return;
-				}
-				devBots.push(started);
-				if (started.nick === DEV_BOT_NICK) {
-					console.log(`rooms-dev: ${devBotServing(bot.harness)}`);
-				}
-				started.ended.then((why) =>
-					said(`${started.nick} stopped because ${why}. Restart rooms-dev to bring it back.`)
-				);
-			}, (nick, error) => said(`${nick} did not start: ${errorMessage(error)}`)).then(() => {
+			devBotsStarting = startDevBots(bot, target, quit.signal, {
+				started(started) {
+					if (quit.signal.aborted) {
+						retireBot(started);
+						return;
+					}
+					devBots.push(started);
+					if (started.nick === DEV_BOT_NICK) {
+						console.log(`rooms-dev: ${devBotServing(bot.harness)}`);
+					}
+					started.ended.then((why) =>
+						said(`${started.nick} stopped because ${why}. Restart rooms-dev to bring it back.`)
+					);
+				},
+				failed: (nick, error) => said(`${nick} did not start: ${errorMessage(error)}`),
+				retirementFailed: botRetirementFailed,
+			}).then(() => {
 				const crowd = devBots.filter((started) => started.nick !== DEV_BOT_NICK).length;
 				if (crowd > 0 && !quit.signal.aborted) console.log(`rooms-dev: ${devBotCrowdServing(crowd)}`);
 			});

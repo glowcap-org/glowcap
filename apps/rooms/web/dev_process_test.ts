@@ -370,6 +370,45 @@ Deno.test("rooms-dev reports a backend failure during retirement", async () => {
 	}
 });
 
+Deno.test("rooms-dev reports a session failure while a bot startup is cancelled", async () => {
+	const fixture = await createBackendFixture();
+	const session = `${fixture.root}/rooms-session-fixture`;
+	const starting = `${session}.starting`;
+	await Deno.writeTextFile(
+		session,
+		`#!/usr/bin/env python3
+import signal
+from pathlib import Path
+from time import sleep
+
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+Path(${JSON.stringify(starting)}).touch()
+signal.sigwait({signal.SIGTERM})
+sleep(0.1)
+assert not Path(${JSON.stringify(fixture.retired + ".starting")}).exists(), "backend stopped before the bot session"
+raise SystemExit(17)
+`,
+	);
+	await Deno.chmod(session, 0o700);
+	const { child, status, stderr, close } = startDevelopment(fixture, nonEphemeralPort(), {
+		GLOWCAP_ROOMS_DEV_BOT: "fake-acp",
+		GLOWCAP_ROOMS_SESSION_BIN: session,
+		GLOWCAP_ROOMS_DEV_BOT_BIN: session,
+		GLOWCAP_ROOMS_DEV_BOT_STATE: `${fixture.root}/bot`,
+	});
+	try {
+		assert(await waitForFile(starting), "the bot's session must acquire a process before Ctrl-C");
+		interruptGroup(child, "SIGINT");
+		const result = await status;
+		const errors = await stderr;
+		assertEquals(await Deno.readTextFile(fixture.retired), "retired\n");
+		assertEquals(result.code, 1, `rooms-dev hid the interrupted session's failure:\n${errors}`);
+		assert(errors.includes("devbot's session exited during shutdown (17)"), errors);
+	} finally {
+		await close();
+	}
+});
+
 Deno.test("rooms-dev releases a live backend listener after its supervisor is killed", async () => {
 	const fixture = await createBackendFixture();
 	const port = nonEphemeralPort();

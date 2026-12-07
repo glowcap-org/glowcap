@@ -237,7 +237,8 @@ client=""
 
 # shellcheck disable=SC2317 # Signal traps invoke this while finish_client waits.
 stop_group() {
-    trap - TERM INT HUP
+    # The first stop owns forwarding and the wait for Docker to exit.
+    trap '' TERM INT HUP
     # A stop can arrive before the command records its group. Ask again while
     # the client that starts the command lives, for a shorter time once that
     # client is gone, and never without end.

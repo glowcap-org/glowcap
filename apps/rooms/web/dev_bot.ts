@@ -196,9 +196,11 @@ export class DevBot {
 		member: DevBotMember,
 		backend: string,
 		quit: AbortSignal,
+		retirementFailed: (error: unknown) => void,
 	): Promise<DevBot> {
 		quit.throwIfAborted();
 		await Deno.mkdir(`${member.state}/bot`, { recursive: true, mode: 0o700 });
+		quit.throwIfAborted();
 		const process = new Deno.Command(launch.session, {
 			args: [
 				`--state=${member.state}/session`,
@@ -234,22 +236,20 @@ export class DevBot {
 				throw new Error(`${member.nick}'s session does not name this deployment's directory`);
 			}
 			await control(launch, member, quit, "invitations", { directory: [directory], mode: ["auto"] });
-			quit.throwIfAborted();
-			await owner.#serve(launch, member, announced);
+			await owner.#serve(launch, member, announced, quit);
 			return owner;
 		} catch (error) {
 			clearTimeout(timer);
 			quit.removeEventListener("abort", giveUp);
-			await owner.retire().catch(() => {
-				// best-effort: the start's own failure is the one a person can act on.
-			});
+			await owner.retire().catch(retirementFailed);
 			throw error;
 		}
 	}
 
-	async #serve(launch: DevBotLaunch, member: DevBotMember, link: string): Promise<void> {
+	async #serve(launch: DevBotLaunch, member: DevBotMember, link: string, quit: AbortSignal): Promise<void> {
 		const dir = `${member.state}/bot`;
 		const firstLink = !await exists(`${dir}/session.link`);
+		quit.throwIfAborted();
 		const process = new Deno.Command(launch.bot, {
 			args: ["control", devBotServe(dir, member.harness, firstLink)],
 			stdin: firstLink ? "piped" : "null",
@@ -292,21 +292,25 @@ export class DevBot {
 /** Start every dev bot of `launch` against the deployment at `backend`:
  * `devbot` first, then the crowd a few at a time. Each bot is handed to
  * `started` once it serves, so a shutdown mid-start retires it, and each
- * failure goes to `failed` and stops no other bot. Settles once every start
- * has, and starts nothing more after `quit` aborts. */
+ * failure goes to `failed` and stops no other bot. Retirement failures go to
+ * the front separately, including when it cancels a start. Settles once
+ * every start has, and starts nothing more after `quit` aborts. */
 export async function startDevBots(
 	launch: DevBotLaunch,
 	backend: string,
 	quit: AbortSignal,
-	started: (bot: DevBot) => void,
-	failed: (nick: string, error: unknown) => void,
+	observe: {
+		started(bot: DevBot): void;
+		failed(nick: string, error: unknown): void;
+		retirementFailed(error: unknown): void;
+	},
 ): Promise<void> {
 	const [first, ...crowd] = devBotMembers(launch);
 	const one = async (member: DevBotMember) => {
 		try {
-			started(await DevBot.start(launch, member, backend, quit));
+			observe.started(await DevBot.start(launch, member, backend, quit, observe.retirementFailed));
 		} catch (error) {
-			failed(member.nick, error);
+			observe.failed(member.nick, error);
 		}
 	};
 	await one(first);
