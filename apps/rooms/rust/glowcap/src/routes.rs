@@ -157,19 +157,33 @@ pub fn browser_directory(value: &str) -> Result<Option<String>> {
 	let Some(location) = input(directory_locator(value))? else {
 		return Ok(None);
 	};
-	if location.transport == TRANSPORT_ID {
-		let doors = doors(&location);
-		let own_door = |transport| {
-			doors
-				.iter()
-				.find(|door| door.transport == transport && door.designator == location.designator)
-		};
-		if let Some(door) = own_door(TRANSPORT_NOISE_RELAY) {
-			return Ok(Some(glowcap::format_locator_uri(door)?));
-		}
+	if let Some(door) = browser_door(&location) {
+		return Ok(Some(glowcap::format_locator_uri(&door)?));
 	}
 	Ok(Some(value.to_owned()))
 }
+
+fn browser_door(location: &Locator) -> Option<Locator> {
+	if location.transport != TRANSPORT_ID {
+		return None;
+	}
+	location
+		.string_hint(HINT_VIA)
+		.ok()
+		.flatten()?
+		.split('|')
+		.filter_map(|uri| glowcap::parse_locator(uri).ok())
+		.find(|door| door.transport == TRANSPORT_NOISE_RELAY && door.designator == location.designator)
+}
+
+/// A pasted directory capability keeps its Swiss number when the browser
+/// selects the sealed door of the same exporter.
+pub fn browser_directory_reference(link: &glowcap::SturdyRef) -> glowcap::Result<Option<String>> {
+	browser_door(&link.locator)
+		.map(|door| glowcap::format_sturdyref(&door, &link.swissnum, CaptpVersion::V1_0))
+		.transpose()
+}
+
 /// The doors of a Rooms v1.0 capability's address, in the order a dial tries
 /// them, or `None` for text that is not a capability.
 pub fn capability_doors(value: &str) -> Result<Option<Vec<Locator>>> {
@@ -268,6 +282,15 @@ mod tests {
 			super::Address::directory(&name).unwrap().unwrap().authority
 		);
 		assert_eq!(super::browser_directory(&iroh).unwrap().as_deref(), Some(iroh.as_str()));
+
+		let exact = glowcap::SturdyRef {
+			locator: location.clone(),
+			swissnum: b"directory-grant".to_vec(),
+		};
+		let selected = super::browser_directory_reference(&exact).unwrap().unwrap();
+		let grant = glowcap::parse_sturdyref(&selected, glowcap::CaptpVersion::V1_0).unwrap();
+		assert_eq!(grant.locator, glowcap::parse_locator(&relay).unwrap());
+		assert_eq!(grant.swissnum, b"directory-grant");
 
 		let mut foreign = location;
 		let other_key = "cd".repeat(32);

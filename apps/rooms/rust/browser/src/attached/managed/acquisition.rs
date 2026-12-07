@@ -87,29 +87,58 @@ impl RoomsManagedWorkspace {
 				})
 				.transpose()?;
 			let raw = scalar(imports, 131072)?;
-			let imports: Vec<Incoming> =
+			let mut imports: Vec<Incoming> =
 				serde_json::from_str(&raw).map_err(|_| RuntimeError::invalid("Invalid custody acquisition"))?;
 			if imports.len() + usize::from(source.is_some())
 				> rooms_application::content::session::records::FIELDS_PER_PAGE
 			{
 				return Err(RuntimeError::invalid("Custody acquisition exceeds one page"));
 			}
-			validate_recipes(&imports)?;
+			if source.is_some() && matches!(self.home, PublicationHome::LocalOwner) {
+				prepare_local_recipes(&mut imports)?;
+			} else {
+				validate_recipes(&imports)?;
+			}
 			Ok((candidate, imports, source))
 		})();
 		acquire(self, input)
 	}
 }
-pub(super) fn validate_recipes(imports: &[Incoming]) -> Result<()> {
-	for entry in imports {
-		if entry.coordinate.role.live() || entry.uri.len() > glowcap::loam::ReferenceRequest::MAX_URI_BYTES {
-			return Err(RuntimeError::invalid(
-				"This acquisition requires a bounded durable capability recipe",
-			));
-		}
-		glowcap::parse_sturdyref(&entry.uri, glowcap::CaptpVersion::V1_0).map_err(RuntimeError::from)?;
+
+fn prepare_local_recipes(imports: &mut [Incoming]) -> Result<()> {
+	// A pasted room link contributes its exact capability and a public
+	// directory recipe derived from the same locator.
+	let [directory, room] = imports else {
+		return validate_recipes(imports);
+	};
+	let directory_link = validate_recipe(directory)?;
+	let room_link = validate_recipe(room)?;
+	if directory.coordinate.role == custody::Role::DirectoryAccess
+		&& room.coordinate.role == custody::Role::RoomAccess
+		&& directory_link.swissnum == rooms_application::directory::NAME.as_bytes()
+		&& directory_link.locator == room_link.locator
+		&& let Some(uri) =
+			rooms_glowcap::routes::browser_directory_reference(&directory_link).map_err(RuntimeError::from)?
+	{
+		directory.uri = uri;
 	}
 	Ok(())
+}
+
+pub(super) fn validate_recipes(imports: &[Incoming]) -> Result<()> {
+	for entry in imports {
+		validate_recipe(entry)?;
+	}
+	Ok(())
+}
+
+fn validate_recipe(entry: &Incoming) -> Result<glowcap::SturdyRef> {
+	if entry.coordinate.role.live() || entry.uri.len() > glowcap::loam::ReferenceRequest::MAX_URI_BYTES {
+		return Err(RuntimeError::invalid(
+			"This acquisition requires a bounded durable capability recipe",
+		));
+	}
+	glowcap::parse_sturdyref(&entry.uri, glowcap::CaptpVersion::V1_0).map_err(RuntimeError::from)
 }
 type AcquisitionInput = (
 	(u64, Vec<custody::Coordinate>, workspace::Intent),

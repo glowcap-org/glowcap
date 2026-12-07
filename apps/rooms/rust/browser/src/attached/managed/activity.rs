@@ -5,22 +5,15 @@ mod files;
 mod incoming;
 use super::*;
 use rooms_application::content::session::workspace::DirectRoute;
-use rooms_glowcap::client::{Deadline, workspace::ActivityReader};
+use rooms_glowcap::client::workspace::ActivityReader;
 use rooms_runtime::session::managed::{MembershipKinds, MembershipTarget};
 use serde_json::json as data;
 
 #[wasm_bindgen]
 impl RoomsManagedApplication {
 	#[wasm_bindgen(js_name = startRooms)]
-	pub fn start_rooms(&self, report: js_sys::Function, directory: Option<js_sys::JsString>) -> js_sys::Promise {
-		let directory = match directory
-			.map(|route| scalar(route, glowcap::loam::ReferenceRequest::MAX_URI_BYTES))
-			.transpose()
-		{
-			Ok(directory) => directory,
-			Err(error) => return rejected(error),
-		};
-		self.driver.submit(directory.as_ref().map_or(0, String::len), move |environment| async move {
+	pub fn start_rooms(&self, report: js_sys::Function) -> js_sys::Promise {
+		self.driver.submit(0, move |environment| async move {
 			let owner = owner(&environment)?;
 			let connection = owner
 				.opened
@@ -72,25 +65,6 @@ impl RoomsManagedApplication {
 				.map_err(RuntimeError::from)?;
 			let locator = uri(&advertised)?;
 			let trouble = environment.trouble.clone();
-			// A saved membership can still name iroh. An authenticated
-			// exporter for the same key lets every saved capability keep
-			// its exact Swiss number and ride the sealed connection.
-			let directory = match directory.and_then(|route| rooms_glowcap::routes::locator(&route)) {
-				Some(route) if route.transport == glowcap::TRANSPORT_NOISE_RELAY => {
-					let link = glowcap::format_sturdyref(
-						&route,
-						rooms_application::directory::NAME.as_bytes(),
-						glowcap::CaptpVersion::V1_0,
-					)
-					.map_err(RuntimeError::from)?;
-					environment
-						.platform
-						.within(rooms_application::web_front::ANSWER_TIMEOUT_MS.into(), host.enliven(&link))
-						.await
-						.and_then(core::result::Result::ok)
-				}
-				_ => None,
-			};
 			let mut opened = owner.opened.lock().await;
 			let receive = opened.session().activity_receivers();
 			opened
@@ -115,7 +89,6 @@ impl RoomsManagedApplication {
 						}
 					},
 				)?;
-			*owner.served_directory.borrow_mut() = directory;
 			let changes = opened.session().changes()?;
 			drop(opened);
 			let mut signaling = owner.signaling.lock().await;
@@ -159,7 +132,6 @@ impl RoomsManagedApplication {
 			let mut opened = owner.opened.lock().await;
 			opened.stop_activity().await?;
 			opened.session().close_received_lines().await?;
-			owner.served_directory.borrow_mut().take();
 			Ok(JsValue::UNDEFINED)
 		})
 	}

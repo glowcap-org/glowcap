@@ -3,7 +3,6 @@
 // served directory a new local session opens in.
 import { managedSessionText as managedText } from "../../lib/text/managed_session.ts";
 import { NO_SERVER, roomsErrorIn } from "../../lib/error_codes.ts";
-import { directoryId } from "./application.ts";
 import type { RoomsPage } from "./page.ts";
 import type { ManagedRoomsSession } from "./session/managed/session.ts";
 import type { RoomsSessionController } from "./controller/session.ts";
@@ -48,17 +47,13 @@ async function readServedDirectory(page: RoomsPage): Promise<void> {
 export async function startLocalRooms(
 	page: RoomsPage,
 	managed: ManagedRoomsSession,
+	discovery: Promise<string | null>,
 	report: Report,
 ): Promise<string | null> {
 	const server = page.projection.get().server;
-	const served = server?.directory;
-	const id = served == null ? null : directoryId(served);
-	const route = id != null && managed.current?.intent.directories.some((directory) => directory.id === id)
-		? served ?? undefined
-		: undefined;
 	let locator: string | null = null;
 	try {
-		locator = await managed.application.startRooms(membershipStatus(page.projection, report), route);
+		locator = await managed.application.startRooms(membershipStatus(page.projection, report));
 	} catch (error) {
 		// Relay-only messages keep this browser's address off WebRTC, so a page
 		// with no Rooms server has no address to give. That is the page's state,
@@ -76,7 +71,12 @@ export async function startLocalRooms(
 		if (reason == null ? was === "reached" : relayAway(was) && was.away === reason) return;
 		if (reason != null) report(managedText.roomsServer, reason);
 		page.projection.set({ relay: reason == null ? "reached" : { away: reason } });
-		if (reason == null) void readServedDirectory(page);
+		if (reason == null) {
+			// Let front discovery finish before retrying a missing locator.
+			void discovery.then(() => readServedDirectory(page)).catch((error) =>
+				report(managedText.roomsServer, error)
+			);
+		}
 	});
 	return locator;
 }

@@ -20,7 +20,7 @@ export function stageRoomLink(
 	const id = crypto.randomUUID();
 	const access = fieldKey();
 	const source = fieldKey();
-	const imports = [{ coordinate: { role: "roomAccess", key: access }, uri }];
+	const imports: { coordinate: Coordinate; uri: string }[] = [];
 	const nick = selection.nick.kind === "exact" ? selection.nick.name : selection.nick.base;
 	const nickAllocation = selection.nick.kind === "exact" ? "exact" : "automatic";
 	const row = snapshot.intent.directories.find((row) => row.id === directory);
@@ -45,6 +45,8 @@ export function stageRoomLink(
 		row.nickAllocation = nickAllocation;
 		delete row.assignedNick;
 	}
+	// The held directory establishes the route before fetching the shareable room link.
+	imports.push({ coordinate: { role: "roomAccess", key: access }, uri });
 	snapshot.intent.conversations.push({
 		kind: "room",
 		id,

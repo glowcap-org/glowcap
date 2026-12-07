@@ -53,10 +53,13 @@ export class RelayWire {
 			socket.onClose(() => this.#open.delete(socket));
 		});
 	}
-	/** Close the sockets that are open, and refuse new ones. */
-	cut(): void {
+	/** Close the sockets that are open, return their URLs, and refuse new ones. */
+	cut(): string[] {
 		this.#cut = true;
-		for (const socket of this.#open) socket.close();
+		return Array.from(this.#open, (socket) => {
+			socket.close();
+			return socket.url();
+		});
 	}
 	/** Stall the socket that next sends `text`, from that send on: the send
 	 * reaches the session, and no answer comes back over that socket. The
