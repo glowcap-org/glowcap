@@ -382,7 +382,6 @@ def attach_host(user: str, container: str, helper: str, slot: str, command: list
 
     # Reserve a slot before Docker can start a detached command. Block signals
     # only while acquiring the attachment so a pending stop owns its cleanup.
-    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     previous = signal.pthread_sigmask(signal.SIG_BLOCK, shutdown)
     client = None
     status = 1
@@ -398,7 +397,6 @@ def attach_host(user: str, container: str, helper: str, slot: str, command: list
 
         client = spawn(command, preexec_fn=unblock)
         unblock()
-        observe_exit(client.pid)
         status = client.wait()
         interrupted = True
     except HostStop as stopped:
@@ -421,9 +419,9 @@ def attach_host(user: str, container: str, helper: str, slot: str, command: list
                 # Container retirement has settled. An attach client stuck
                 # writing to the lost terminal cannot keep the command open.
                 client.kill()
-                if observe_exit(client.pid, ORDERED_REAP_S):
-                    client.wait()
-                else:
+                try:
+                    client.wait(timeout=ORDERED_REAP_S)
+                except subprocess.TimeoutExpired:
                     say("the Docker attach client did not exit after SIGKILL")
                     status = 1
     return 128 - status if status < 0 else status

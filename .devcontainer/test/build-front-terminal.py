@@ -24,6 +24,7 @@ def main():
     front, log, lost = sys.argv[1:]
     client = Path(log + ".client")
     release = Path(log + ".release")
+    diagnostics = Path(log + ".stderr")
     # Buffer a status fragment in the host supervisor before the terminal
     # closes. Python's final flush can otherwise replace its exit status.
     startup = Path(log + ".python")
@@ -34,6 +35,9 @@ def main():
     child, terminal = pty.fork()
     if child == 0:
         os.environ["PYTHONPATH"] = str(startup)
+        # Keep diagnostics readable once the test closes the terminal.
+        with diagnostics.open("wb") as output:
+            os.dup2(output.fileno(), 2)
         os.chdir("/")
         os.execv(front, [front, "zig", "build", "rooms-dev"])
 
@@ -62,6 +66,9 @@ def main():
         reaped, status = wait_for(poll_front, f"{lost}: the front kept running after container shutdown")
         if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != expected_status:
             sys.exit(f"losing the {lost} ended the service front with wait status {status}")
+    except SystemExit:
+        sys.stderr.write(diagnostics.read_text(errors="replace") if diagnostics.exists() else "")
+        raise
     finally:
         release.touch()
         if terminal is not None:
