@@ -438,7 +438,9 @@ def main(argv: list[str]) -> int:
         print(service_lock_file())
         return 0
     if len(argv) >= 6 and argv[0] == "--attach-host":
-        return attach_host(argv[1], argv[2], argv[3], argv[4], argv[5:])
+        # The attachment and container have settled. A final flush to a closed
+        # terminal can overwrite the shutdown status with Python's exit 120.
+        os._exit(attach_host(argv[1], argv[2], argv[3], argv[4], argv[5:]))
     if len(argv) == 2 and argv[0] == "--prepare-host-owner":
         # The actual container must support recovering an exact process.
         fd = os.pidfd_open(os.getpid())

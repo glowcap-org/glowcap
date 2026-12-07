@@ -24,8 +24,16 @@ def main():
     front, log, lost = sys.argv[1:]
     client = Path(log + ".client")
     release = Path(log + ".release")
+    # Buffer a status fragment in the host supervisor before the terminal
+    # closes. Python's final flush can otherwise replace its exit status.
+    startup = Path(log + ".python")
+    startup.mkdir()
+    (startup / "sitecustomize.py").write_text(
+        'import sys\nif "--attach-host" in sys.argv:\n    sys.stdout.write("pending status")\n'
+    )
     child, terminal = pty.fork()
     if child == 0:
+        os.environ["PYTHONPATH"] = str(startup)
         os.chdir("/")
         os.execv(front, [front, "zig", "build", "rooms-dev"])
 
