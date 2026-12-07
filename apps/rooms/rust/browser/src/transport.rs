@@ -279,6 +279,22 @@ where
 	];
 	Runtime::open(RuntimeConfig::connectors(connectors).adopt_host(host)).await
 }
+
+/// Compose the same connectors for proofs that own their directory sessions.
+#[cfg(feature = "test-support")]
+pub async fn open_for_proof<D, F>(
+	host: &Host,
+	front: Option<WebFront>,
+	select: F,
+	ice: ice::Source,
+) -> glowcap::Result<Runtime>
+where
+	D: Deadline + Tasks + Clone + 'static,
+	F: Fn(&Locator, &DialOrigin) -> Result<Route<D>, rooms_runtime::Error> + 'static,
+{
+	open(host, front, SealedDirectories::default(), select, ice).await
+}
+
 fn invalid(reason: &str) -> io::Error {
 	io::Error::new(io::ErrorKind::InvalidInput, reason)
 }

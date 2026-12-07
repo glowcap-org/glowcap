@@ -6,8 +6,10 @@ use crate::bot::{
 };
 use rooms_testing::scratch::Scratch;
 
-fn prepared(dir: &Path) {
+fn prepared(dir: &Path) -> PathBuf {
 	let store = Store::open(dir).unwrap();
+	// The installer checks executable metadata without starting the program.
+	let executable = std::env::current_exe().unwrap();
 	Config {
 		harness: "claude".into(),
 		model: None,
@@ -15,13 +17,14 @@ fn prepared(dir: &Path) {
 		extensions: Default::default(),
 		watch_detail: Default::default(),
 		deadline_secs: 600,
-		glowcap: "/bin/true".into(),
+		glowcap: executable.clone(),
 		conversation_limit: 60,
 		instructions: None,
 	}
 	.save(&store)
 	.unwrap();
 	Link::parse(EXAMPLE).unwrap().save(&store).unwrap();
+	executable
 }
 
 fn request(dir: &Path) -> Request {
@@ -51,25 +54,39 @@ fn invalid_environment_is_refused_before_any_file_effect() {
 	let temp = Scratch::create("service-invalid");
 	let dir = temp.join("bot");
 	let service = temp.join("service");
-	prepared(&dir);
+	let executable = prepared(&dir);
+	let missing = temp.join("missing");
 	let target = Target::new(Manager::Systemd, &dir, &service).unwrap();
-	for (launcher, path) in [
-		(Some(Path::new("/missing")), "/usr/bin"),
-		(Some(Path::new("/bin/true")), "/usr/bin:relative"),
-		(Some(Path::new("/bin/true")), "/no/agent"),
+	for (launcher, path, reason) in [
+		(missing.as_path(), "/usr/bin", "complete glowcap installation"),
+		(
+			executable.as_path(),
+			"/usr/bin:relative",
+			"PATH of absolute directories",
+		),
+		(
+			executable.as_path(),
+			missing.to_str().unwrap(),
+			"no executable of that name",
+		),
 	] {
-		assert!(install(&request(&dir), &target, launcher, OsStr::new(path)).is_err());
+		let error = install(&request(&dir), &target, Some(launcher), OsStr::new(path)).unwrap_err();
+		assert!(error.to_string().contains(reason), "{error}");
 		assert!(!service.exists());
 	}
 	let bad = temp.join(OsStr::from_bytes(b"service-\xff"));
 	assert!(Target::new(Manager::Systemd, &dir, &bad).is_err());
 	assert!(!bad.exists());
 	for c in ['\u{fdd0}', '\u{1ffff}'] {
-		let launcher = temp.join(format!("glowcap-{c}"));
-		std::os::unix::fs::symlink("/bin/true", &launcher).unwrap();
-		assert!(install(&request(&dir), &target, Some(&launcher), OsStr::new("/usr/bin")).is_err());
-		assert!(!service.exists());
+		// Some filesystems reject noncharacters before the installer sees them.
+		let path = temp.join(format!("glowcap-{c}"));
+		assert!(text(&path, "installed glowcap executable").is_err());
 	}
+	let launcher = temp.join("glowcap\nservice");
+	std::os::unix::fs::symlink(executable, &launcher).unwrap();
+	let error = install(&request(&dir), &target, Some(&launcher), OsStr::new("/usr/bin")).unwrap_err();
+	assert!(error.to_string().contains("without control characters"), "{error}");
+	assert!(!service.exists());
 }
 
 #[test]
@@ -77,17 +94,17 @@ fn a_symlink_alias_installs_and_removes_the_same_service() {
 	use std::os::unix::fs::symlink;
 	let temp = Scratch::create("service-alias");
 	let dir = temp.join("bot");
-	prepared(&dir);
+	let executable = prepared(&dir);
 	let alias = temp.join("alias[1]");
 	symlink(&dir, &alias).unwrap();
 	let agent = temp.join("claude");
-	symlink("/bin/true", &agent).unwrap();
+	symlink(&executable, &agent).unwrap();
 	let path = agent.parent().unwrap().as_os_str();
 	let service = temp.join("test login's services");
 	let canonical = Target::new(Manager::Systemd, &dir, &service).unwrap();
 	let target = Target::new(Manager::Systemd, &alias, &service).unwrap();
 	assert_eq!(canonical.file, target.file);
-	let do_install = || install(&request(&alias), &target, Some(Path::new("/bin/true")), path).unwrap();
+	let do_install = || install(&request(&alias), &target, Some(&executable), path).unwrap();
 	let first = do_install();
 	assert_eq!(first["written"], true);
 	assert_eq!(do_install()["written"], false);
@@ -128,14 +145,14 @@ fn an_oversized_unit_does_not_create_a_login_directory() {
 	use std::os::unix::fs::symlink;
 	let temp = Scratch::create("service-oversized");
 	let dir = temp.join("bot");
-	prepared(&dir);
+	let executable = prepared(&dir);
 	let agent = temp.join("claude");
-	symlink("/bin/true", &agent).unwrap();
+	symlink(&executable, &agent).unwrap();
 	let path = format!("{}:{}", temp.display(), "/example:".repeat(8_000));
 	let path = path.trim_end_matches(':');
 	let service = temp.join("absent-service-directory");
 	let target = Target::new(Manager::Systemd, &dir, &service).unwrap();
-	let error = install(&request(&dir), &target, Some(Path::new("/bin/true")), OsStr::new(path)).unwrap_err();
+	let error = install(&request(&dir), &target, Some(&executable), OsStr::new(path)).unwrap_err();
 	assert!(
 		error.to_string().contains("generated service file is too large"),
 		"{error}"
@@ -148,14 +165,14 @@ fn launchd_rejects_the_encoded_size_before_creating_a_login_directory() {
 	use std::os::unix::fs::symlink;
 	let temp = Scratch::create("launchd-encoded-size");
 	let dir = temp.join("bot");
-	prepared(&dir);
-	symlink("/bin/true", temp.join("claude")).unwrap();
+	let executable = prepared(&dir);
+	symlink(&executable, temp.join("claude")).unwrap();
 	let path = format!("{}:/{}", temp.display(), "&".repeat(16_000));
 	let service = temp.join("LaunchAgents");
 	let target = Target::new(Manager::Launchd, &dir, &service).unwrap();
 	assert!(target.id.starts_with("org.glowcap.rooms-bot.bot-"));
 	assert!(target.file.ends_with(".plist"));
-	let error = install(&request(&dir), &target, Some(Path::new("/bin/true")), OsStr::new(&path)).unwrap_err();
+	let error = install(&request(&dir), &target, Some(&executable), OsStr::new(&path)).unwrap_err();
 	assert!(
 		error.to_string().contains("generated service file is too large"),
 		"{error}"

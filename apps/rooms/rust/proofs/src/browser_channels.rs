@@ -16,7 +16,7 @@ pub async fn rooms_browser_websocket_contract(location: String) {
 			let host = Host::with_options(rooms_glowcap::host_options()).unwrap();
 			let ice = rooms_browser::ice::Source::new("/ice");
 			let runtime = std::rc::Rc::new(
-				rooms_browser::transport::open::<rooms_browser::platform::Platform, _>(
+				rooms_browser::transport::open_for_proof::<rooms_browser::platform::Platform, _>(
 					&host,
 					Some(super::page_server()),
 					|_, _| {
@@ -43,8 +43,11 @@ pub async fn rooms_browser_websocket_contract(location: String) {
 			let second = directory.open("rust-browser-two").await.unwrap();
 			assert_ne!(first, second);
 			let advertised = rooms_glowcap::routes::locator(&directory.advertised_location().await.unwrap()).unwrap();
-			assert_eq!(advertised.transport, locator.transport);
-			assert_eq!(advertised.designator, locator.designator);
+			assert!(
+				rooms_glowcap::routes::doors(&advertised)
+					.iter()
+					.any(|door| door.transport == locator.transport && door.designator == locator.designator)
+			);
 			// Opening grants an entrance; subscribing makes this room live and
 			// discoverable. Keep that membership while testing directory custody.
 			let (room, mut messages) =
