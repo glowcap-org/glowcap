@@ -45,7 +45,7 @@ import { PageProjection } from "../../web/ui/store/projection.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { registrationId } from "../support/registration.ts";
 import { dirId } from "../../web/ui/directory.ts";
-import { useAct } from "../../web/ui/live/act.ts";
+import { useAct, waitForActConfirmation } from "../../web/ui/live/act.ts";
 import type { ControlPress } from "../../web/ui/live/control.tsx";
 import { useLinePlace } from "../../web/ui/live/place.ts";
 import { newestTurns } from "../../web/ui/live/ConversationSessions.tsx";
@@ -533,6 +533,23 @@ Deno.test("a turn's asker holds its stop while it runs, and a turn that ended ho
 	assert(stopOf("working") != null, "the asker stops a working turn by an act");
 	assert(stopOf("idle") != null, "and one whose answer left work running");
 	assertEquals(stopOf({ closed: "done" }), null, "an ended turn has nothing to stop");
+});
+
+Deno.test("a posted answer or stop waits for the turn and reports when confirmation is missing", async () => {
+	for (
+		const [verb, message] of [
+			["answer", "The bot hasn’t confirmed your answer."],
+			["stop", "The bot hasn’t confirmed that it stopped."],
+		] as const
+	) {
+		assertEquals(await waitForActConfirmation(new AbortController().signal, verb, 0), message);
+	}
+
+	const closing = new AbortController();
+	const waiting = waitForActConfirmation(closing.signal, "answer");
+	closing.abort();
+	assertEquals(await waiting, undefined);
+	assertEquals(await waitForActConfirmation(closing.signal, "stop"), undefined);
 });
 
 Deno.test("a turn's asker answers its question by an act on its step, and another member only reads it", () => {

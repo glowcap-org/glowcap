@@ -77,6 +77,8 @@ export const liveChoicesLabel = "Choices";
 /** What a screen reader calls the field a request is answered in by writing. */
 export const liveAnswerField = "Your answer";
 export const liveAnswerSend = "Send";
+export const liveAnswerUnconfirmed = "The bot hasn’t confirmed your answer.";
+export const liveStopUnconfirmed = "The bot hasn’t confirmed that it stopped.";
 /** Answers a request with no, which the agent takes as a refusal. */
 export const liveDecline = "Decline";
 export const liveChildNamed = (word: string) => `A ${word} is linked here.`;
