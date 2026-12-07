@@ -52,6 +52,7 @@ pub const HELP: &str = concat!(
       a relay transport registers at this server's own relay unless GLOWCAP_ROOMS_RELAY_URL or --relay names another, and --relay-public applies only with --relay
       --http-public names this server's own relay as browsers and peers dial it
   --listen=<transport>[,<name>=<value>...]  also listen over another transport, as rooms-server; repeatable
+      with the default transport and no listener list, the directory also opens a Noise relay door for browser peers
       a relay listener registers at this server's own relay unless GLOWCAP_ROOMS_RELAY_URL or its relay option names another
   --state=<directory>  keep the directory identity and state across restarts
   --session-state=<directory>  also serve a durable shared session (or GLOWCAP_ROOMS_SESSION_STATE)
@@ -299,6 +300,8 @@ impl Config {
 		options.remove("http-admission-per-address");
 		options.remove("http-trusted-proxies");
 		let allow_origin = options.remove("allow-origin");
+		let default_transport = !options.contains_key("transport")
+			&& env("GLOWCAP_ROOMS_TRANSPORT").is_none_or(|transport| transport.trim().is_empty());
 		let mut server_args: Vec<_> = options
 			.into_iter()
 			.map(|(key, value)| raw_options.remove(&key).unwrap_or_else(|| format!("--{key}={value}")))
@@ -331,9 +334,23 @@ impl Config {
 			),
 			tor: tor.as_ref().map(|plan| plan.endpoints.clone()),
 		};
-		let room = server::Config::parse(server_args.clone(), |key| handed.read(&env, key))
-			.map_err(|e| e.to_string())?
-			.ok_or("server configuration did not produce a launch")?;
+		let parse_room = |args: &[String]| {
+			server::Config::parse(args.iter().cloned(), |key| handed.read(&env, key))
+				.map_err(|e| e.to_string())?
+				.ok_or_else(|| "server configuration did not produce a launch".to_owned())
+		};
+		let mut room = parse_room(&server_args)?;
+		if default_transport
+			&& matches!(room.transport, server::Transport::Iroh(_))
+			&& room.listen.is_empty()
+			&& env("GLOWCAP_ROOMS_LISTEN").is_none()
+		{
+			// An iroh forward authenticates the front's QUIC endpoint to
+			// the directory. A browser needs an end-to-end door to prove
+			// its own key and keep its authority when it rejoins.
+			server_args.push("--listen=noise-relay".into());
+			room = parse_room(&server_args)?;
+		}
 		let session = session_wanted
 			.then(|| {
 				let args: Vec<String> = session.iter().map(|(key, value)| format!("--{key}={value}")).collect();

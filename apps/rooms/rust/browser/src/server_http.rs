@@ -61,14 +61,23 @@ async fn locator_reply(address: &str, signal: &AbortSignal) -> Result<LocatorRep
 	let Some(text) = crate::js_text::address_text(body) else {
 		return Ok(LocatorReply::Elsewhere);
 	};
-	let directory = text.trim();
-	if rooms_glowcap::routes::Address::directory(directory).is_ok_and(|address| address.is_some()) {
-		Ok(LocatorReply::Answers {
-			directory: directory.to_owned(),
-		})
-	} else {
-		Ok(LocatorReply::Elsewhere)
+	Ok(match rooms_glowcap::routes::browser_directory(text.trim()) {
+		Ok(Some(directory)) => LocatorReply::Answers { directory },
+		_ => LocatorReply::Elsewhere,
+	})
+}
+
+/// The selected front's public directory, only when a browser can prove its
+/// own key to it directly through the sealed relay.
+pub(crate) async fn sealed_directory(address: &str) -> Option<String> {
+	let signal = AbortSignal::timeout_with_u32(rooms_application::web_front::ANSWER_TIMEOUT_MS);
+	let LocatorReply::Answers { directory } = locator_reply(address, &signal).await.ok()? else {
+		return None;
+	};
+	if rooms_glowcap::routes::locator(&directory)?.transport != glowcap::TRANSPORT_NOISE_RELAY {
+		return None;
 	}
+	rooms_glowcap::routes::directory_recipe(&directory).ok()
 }
 
 #[wasm_bindgen(js_name = readRoomsLinkPreview)]

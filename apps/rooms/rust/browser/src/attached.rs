@@ -47,6 +47,8 @@ struct Environment {
 	/// The relay this browser dials through and is reached at, if its page
 	/// has a Rooms server.
 	front: Option<transport::WebFront>,
+	/// Keep the authenticated directory session available to saved recipes.
+	_front_directory: Option<glowcap::Ref>,
 	managed_signaling: Rc<managed::signaling::Routes>,
 	trouble: TroubleReporter,
 }
@@ -97,6 +99,7 @@ impl Environment {
 		trouble: TroubleReporter,
 		admission: rooms_application::admission::Settings,
 		front: Option<transport::WebFront>,
+		existing: bool,
 	) -> Result<Self> {
 		let managed_signaling = Rc::new(managed::signaling::Routes::default());
 		let routes = managed_signaling.clone();
@@ -122,6 +125,22 @@ impl Environment {
 				));
 			}
 		};
+		// Restore over the front's sealed door before recovery can dial old
+		// iroh recipes. The Host reuses an authenticated session for the same
+		// key, so every saved capability still fetches its exact swiss number.
+		// This is route advice. A missing door never blocks offline recovery.
+		use rooms_glowcap::client::Deadline;
+		let front_directory = if let Some(front) = front.as_ref().filter(|_| existing) {
+			platform
+				.within(rooms_application::web_front::ANSWER_TIMEOUT_MS.into(), async {
+					let uri = crate::server_http::sealed_directory(front.locator()).await?;
+					runtime.host().enliven(&uri).await.ok()
+				})
+				.await
+				.flatten()
+		} else {
+			None
+		};
 		let mut environment = Self {
 			runtime,
 			managed: None,
@@ -131,6 +150,7 @@ impl Environment {
 			displays: Default::default(),
 			ice,
 			front,
+			_front_directory: front_directory,
 			managed_signaling,
 			trouble,
 		};

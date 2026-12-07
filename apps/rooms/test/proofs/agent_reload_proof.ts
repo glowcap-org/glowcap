@@ -6,9 +6,10 @@ import { liveWaitingOnOriginalAsker, liveWaitingOnYou } from "../../lib/text/liv
 import { say } from "../page/harness.ts";
 import { control, startBot } from "../support/agent_bot.ts";
 import { readAnnounced } from "../support/announce.ts";
-import { reapOwned } from "../support/children.ts";
+import { reapOwned, stopOwned } from "../support/children.ts";
 import { joinAs } from "../support/join.ts";
 import { ROOT } from "../support/paths.ts";
+import { roomLocator } from "../support/rooms_server.ts";
 import { startSessionPeer } from "../support/session_peer.ts";
 import { spawnWeb, webPort } from "../support/web_front.ts";
 
@@ -26,19 +27,40 @@ const state = await Deno.makeTempDir({ prefix: "rooms-agent-reload-" });
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 try {
 	await Deno.mkdir(state + "/directory");
-	// Through the sealed relay door the page proves its key to the room, which
-	// is how the room knows the asker again after the reload.
-	const front = spawnWeb({
-		args: ["--transport=noise-relay"],
-		cwd: ROOT,
-		env: {
-			GLOWCAP_ROOMS_STATE: state + "/directory",
-			GLOWCAP_ROOMS_HISTORY: "0",
-		},
-		stdout: "piped",
-		stderr: "inherit",
-	});
-	const port = await webPort(front);
+	const start = (port: number, legacy: boolean) =>
+		spawnWeb({
+			cwd: ROOT,
+			env: {
+				GLOWCAP_ROOMS_STATE: state + "/directory",
+				GLOWCAP_ROOMS_HISTORY: "0",
+				...(legacy ? { GLOWCAP_ROOMS_LISTEN: "" } : {}),
+			},
+			stdout: "piped",
+			stderr: "inherit",
+		}, port);
+	// Keep the original browser's saved workspace and origin through a front
+	// upgrade. The default gains a sealed door beside the native iroh door.
+	const legacy = start(0, true);
+	const port = await webPort(legacy);
+	const previous = new URL(await roomLocator(port));
+	if (!previous.hostname.endsWith(".iroh")) throw new Error("the legacy directory must announce iroh only");
+	browser = await chromium.launch({ args: ["--no-sandbox"] });
+	const asker = await joinAs(browser, port, "asker", { room });
+	asker.setDefaultTimeout(15_000);
+	await stopOwned(legacy);
+	const front = start(port, false);
+	await webPort(front);
+	const announced = new URL(await roomLocator(port));
+	const expected = previous.hostname.replace(/\.iroh$/, ".id");
+	const doors = announced.searchParams.get("via")?.split("|").map((door) => new URL(door).hostname) ?? [];
+	if (
+		announced.hostname !== expected || !doors.includes(previous.hostname) ||
+		!doors.includes(expected.replace(/\.id$/, ".noise-relay"))
+	) {
+		throw new Error("the upgraded directory must announce native iroh and sealed relay under the same key");
+	}
+	await asker.reload();
+	await asker.locator("#line:not([disabled])").waitFor();
 	// The first join creates the room, so the bots' sessions enter in turn.
 	const homes: string[] = [];
 	for (const bot of bots) {
@@ -59,9 +81,6 @@ try {
 	}
 	await Promise.all(homes.map((home) => startBot(home, home + "/bot-link")));
 
-	browser = await chromium.launch({ args: ["--no-sandbox"] });
-	const asker = await joinAs(browser, port, "asker", { room });
-	asker.setDefaultTimeout(15_000);
 	for (const bot of bots) await asker.locator(`#members li:has-text("${bot}")`).waitFor();
 	for (const bot of bots) {
 		await say(asker, `@${bot} ask-color:`);

@@ -137,7 +137,7 @@ pub fn register(ctx: Context) Registered {
 
     // The room transport is one option because the production and development
     // fronts forward the same `--transport=` contract to the room server.
-    const transport = b.option(Transport, "transport", "The room transport rooms-web and rooms-dev announce: iroh (default, encrypted QUIC), noise-tcp or noise-relay (Noise-sealed), tcp, keyed-tcp, or keyed-relay (cleartext, for a peer that speaks nothing else), or onion (a Tor onion service that requires tor)") orelse .iroh;
+    const transport = b.option(Transport, "transport", "The room transport rooms-web and rooms-dev announce: iroh (default, encrypted QUIC), noise-tcp or noise-relay (Noise-sealed), tcp, keyed-tcp, or keyed-relay (cleartext, for a peer that speaks nothing else), or onion (a Tor onion service that requires tor)");
 
     const production = addLaunch(ctx, transport, .{});
     b.step("rooms-web", "Serve the rooms browser UI for public rooms and direct messages by introduction. Open the printed URL. This needs cargo and deno, while onion also needs tor. `-Dtransport=<transport>` picks the announced room transport from the seven the server accepts, default iroh. Server flags follow `--`: `--capabilities=all` or a comma-separated list of the names in `apps/rooms/operating.md` mints the operator capabilities.")
@@ -160,10 +160,11 @@ pub fn register(ctx: Context) Registered {
     return .{ .prepare = &prepare.step, .site_page = &site_page.step };
 }
 
-fn addLaunch(ctx: Context, transport: Transport, launch: Launch) *std.Build.Step.Run {
+fn addLaunch(ctx: Context, selected: ?Transport, launch: Launch) *std.Build.Step.Run {
     const b = ctx.b;
+    const transport = selected orelse .iroh;
     const run = commands.addInstalledSystemRun(b, transport.posture(), &.{"env"});
-    addEnvironment(run, b, transport, launch);
+    addEnvironment(run, b, selected, launch);
     if (launch.development != null) {
         run.addArg("python3");
         run.addFileArg(b.path(".devcontainer/bin/service-group.py"));
@@ -178,9 +179,11 @@ fn addLaunch(ctx: Context, transport: Transport, launch: Launch) *std.Build.Step
     return run;
 }
 
-fn addEnvironment(run: *std.Build.Step.Run, b: *std.Build, transport: Transport, launch: Launch) void {
+fn addEnvironment(run: *std.Build.Step.Run, b: *std.Build, transport: ?Transport, launch: Launch) void {
     Binary.server.addEnv(run);
-    run.addArg(b.fmt("GLOWCAP_ROOMS_TRANSPORT={s}", .{@tagName(transport)}));
+    // Preserve the command's chosen default without making it an operator
+    // selection. The web front adds its browser door only to that default.
+    run.addArg(b.fmt("GLOWCAP_ROOMS_TRANSPORT={s}", .{if (transport) |selected| @tagName(selected) else ""}));
     if (launch.state_dir) |dir| run.addArg(b.fmt("GLOWCAP_ROOMS_STATE={s}", .{dir}));
     if (launch.development) |development| {
         run.addArg("GLOWCAP_ROOMS_CAPABILITIES=all");
