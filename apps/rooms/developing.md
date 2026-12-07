@@ -48,11 +48,6 @@ before running bots send it.
 including which ride `zig build check`, `runtime-check`, or `check-external`.
 The devcontainer image carries the Chromium the browser proofs use.
 
-By default, the web server listens over iroh for native peers and advertises
-a Noise relay connection for browsers. Through Noise, the room can recognize
-the original asker after a reload. Set the transport or listener list
-explicitly to choose the directory's connections.
-
 Browser proofs cover the journeys the page ships. Deno tests under
 `apps/rooms/test` cover logic, store, and session behavior without a browser.
 

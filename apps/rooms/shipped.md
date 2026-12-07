@@ -24,6 +24,9 @@ the way in, and [operating Rooms](operating.md) covers its grants, services, and
   use and management handles. It keeps commands, uploads and management edits until they settle, acquires storage
   atomically, and mediates readers and observations. Prepared lifecycle edits recover their exact mutation receipts on retry.
   The main chat page and Rust session process use this managed owner, with the same codecs, admission and receipt recovery.
+- *Room author after reload.* The default Rooms web server advertises iroh for terminal peers
+  and a Noise relay for browsers. Noise lets the room recognize the returning asker
+  and restore Answer and Stop. Operators can set the transport or listener list explicitly.
 - *Incoming calls.* A directory or room action selects its exact live inbox and the grant that started it.
   - Each inbox has its own worker. It checks admission again before delivering a call, shares one bounded
     queue with the rest of the session, and drains pending calls before it closes.
