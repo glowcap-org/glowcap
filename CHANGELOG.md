@@ -11,6 +11,8 @@ Releases before 0.1.7 are in the
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-07
+
 ### Security
 
 - `glowcap init` and the first dial or listen now write the identity seed readable only by you, whole or not at all, in a state directory only you can open, and the lock beside it is yours alone. A seed that others could read is restricted to you the next time it loads, with one line saying so. A seed that others can read and that cannot be restricted, on a read-only mount or owned by another user, is refused, so give the file mode 0600 or mount it that way. A seed file that is not exactly 32 bytes is refused with its path. Earlier releases loaded the first 32 bytes of a longer file, so cut such a file to its first 32 bytes to keep that identity, or remove it and run `glowcap init` for a new one.
@@ -61,6 +63,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Inbound CapTP dispatch skips bookkeeping when there are no references or promise updates to track, reducing work per call.
 - Failures that end a session during reply completion or retained frame decoding now use the protocol's error classification. The partner hears the fixed abort text where the protocol defines one. The session records the exact cause for the embedder.
 - The Loam C ABI returns a code of its own for seven storage refusals that returned `GLOWCAP_ERR_INVALID_ARGUMENT`. `WriteWouldBlock` and `ResidentCapacity` return `GLOWCAP_ERR_WOULD_BLOCK`, and `Overflow` returns `GLOWCAP_ERR_INTERNAL`. `StorageCapacity` and `TransactionCapacity` return `GLOWCAP_ERR_IO`, and `RevisionConflict` and `StaleWriter` return `GLOWCAP_LOAM_ERR_UNCHANGED`. Match these codes where code treated them as an invalid argument. The Rust binding no longer stops its Host when a storage completion is stale, and its browser storage reports a full resident cache as `WouldBlock` with `loam: ResidentCapacity`.
 - A storage read that fails is reported to the operation, durable-name fetch, or live startup that asked for it and no longer also stops the Host. The Loam C ABI's work completion returns OK for such a read, and returns the read's error only when nothing was waiting on it.
@@ -123,6 +126,8 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- Python and Racket release unclaimed capability references when a reply is abandoned. Observing or abandoning an answer frees its retained-result slot in Python, Rust, and TypeScript.
+- A Rooms browser keeps the original asker's Answer and Stop controls after reloading or reconnecting to a room through its Noise relay. A bot action that receives no confirmation now says so and clears its waiting state.
 - Ctrl-C in `zig build rooms-dev` lets bots and their sessions finish shutting down before the Rooms directory closes. After a clean shutdown, the same state can be reopened immediately.
 - Withdrawing a failed turn's sends no longer stops the process when a promise the turn passed to a partner was also held by another session that has since closed.
 - A storage engine's refusal is reported under its own name and code from the C ABI. Before, a busy host could report an unrelated error, such as `DepositedGiftCapExceeded`, and stop the session.
@@ -396,7 +401,8 @@ the [features and fixes](docs/history/0.1.7/changes/CHANGELOG.md), including
 the WebRTC reopen fix, and the [earlier changes](docs/history/0.1.7/CHANGELOG.md)
 in this release.
 
-[Unreleased]: https://github.com/glowcap-org/glowcap/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/glowcap-org/glowcap/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/glowcap-org/glowcap/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/glowcap-org/glowcap/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/glowcap-org/glowcap/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/glowcap-org/glowcap/compare/v0.1.6...v0.1.7
