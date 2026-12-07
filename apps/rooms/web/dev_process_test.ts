@@ -2,23 +2,20 @@ import { assert, assertEquals } from "@std/assert";
 import { fileURLToPath } from "node:url";
 import { nonEphemeralPort } from "../../../bindings/ts/test/ports.ts";
 
+function interruptGroup(child: Deno.ChildProcess, signal: Deno.Signal): void {
+	try {
+		Deno.kill(-child.pid, signal);
+	} catch (error) {
+		if (!(error instanceof Deno.errors.NotFound)) throw error;
+	}
+}
+
 function terminate(child: Deno.ChildProcess): void {
 	try {
 		child.kill("SIGTERM");
 	} catch (error) {
 		if (!(error instanceof Deno.errors.NotFound)) throw error;
 	}
-}
-
-async function retireFixture(fixture: BackendFixture): Promise<void> {
-	if (await waitForFile(fixture.retired)) return;
-	const pid = Number(await Deno.readTextFile(`${fixture.retired}.pid`));
-	try {
-		Deno.kill(pid, "SIGTERM");
-	} catch (error) {
-		if (!(error instanceof Deno.errors.NotFound)) throw error;
-	}
-	await waitForFile(fixture.retired);
 }
 
 async function waitForFile(path: string): Promise<boolean> {
@@ -40,9 +37,13 @@ async function waitFor(url: string): Promise<Response> {
 	let last = "no request attempted";
 	while (Date.now() < deadline) {
 		try {
-			const response = await fetch(url, { headers: { accept: "text/html" } });
+			const response = await fetch(url, {
+				headers: { accept: "text/html" },
+				signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+			});
 			if (response.ok) return response;
 			last = `HTTP ${response.status}`;
+			await response.body?.cancel();
 		} catch (error) {
 			last = error instanceof Error ? error.message : String(error);
 		}
@@ -58,7 +59,7 @@ interface BackendFixture {
 	argumentLog: string;
 }
 
-async function createBackendFixture(): Promise<BackendFixture> {
+async function createBackendFixture(shutdownExitCode = 0, statusLines = 0): Promise<BackendFixture> {
 	const root = await Deno.makeTempDir({ prefix: "glowcap-rooms-vite-dev-" });
 	const executable = `${root}/rooms-web-fixture`;
 	const retired = `${root}/retired`;
@@ -67,12 +68,14 @@ async function createBackendFixture(): Promise<BackendFixture> {
 const retired = ${JSON.stringify(retired)};
 const argumentLog = ${JSON.stringify(argumentLog)};
 await Deno.writeTextFile(argumentLog, Deno.args.join("\\n") + "\\n");
-await Deno.writeTextFile(retired + ".pid", String(Deno.pid));
+await Deno.writeTextFile(retired + ".owner", String(Deno.ppid));
 const stopping = new AbortController();
+Deno.addSignalListener("SIGINT", () => Deno.exit(3));
 Deno.addSignalListener("SIGTERM", async () => {
 	await Deno.writeTextFile(retired + ".starting", "retiring\\n");
 	await new Promise((resolve) => setTimeout(resolve, 250));
 	await Deno.writeTextFile(retired, "retired\\n");
+	Deno.exitCode = ${shutdownExitCode};
 	stopping.abort();
 });
 const server = Deno.serve({
@@ -80,8 +83,10 @@ const server = Deno.serve({
 	port: 0,
 	signal: stopping.signal,
 	onListen: ({ port }) => {
+		Deno.writeTextFileSync(retired + ".port", String(port));
 		const reached = Deno.args.find((arg) => arg.startsWith("--http-public="))?.slice("--http-public=".length).replace(/\\/$/, "");
 		console.log(\`ROOMS-WEB-LISTENING \${port}\\nrooms: serving\\n\\n  web ui           \${reached}\\n\\nrooms: ready\`);
+		for (let line = 0; line < ${statusLines}; line++) console.log("status ".repeat(1_024));
 	},
 }, (request) => {
 	const url = new URL(request.url);
@@ -98,15 +103,54 @@ await server.finished;
 	return { root, executable, retired, argumentLog };
 }
 
-function developmentCommand(fixture: BackendFixture, port: number, env: Record<string, string> = {}): Deno.Command {
+// The fixture group can outlive the Deno test runner's group deadline. Give
+// its controller a watchdog that uses the same stop path as the test, with
+// enough grace for Vite and the fixture's backend. A watchdog stop fails the
+// test even if the controller retires its children successfully.
+const fixtureController = `
+import importlib.util, os, signal, sys
+
+spec = importlib.util.spec_from_file_location("service_group", sys.argv[1])
+service = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(service)
+service.ORDERED_GRACE_S = 7.0
+timed_out = False
+
+def stop_fixture(_signum, _frame):
+    global timed_out
+    timed_out = True
+    os.kill(os.getpid(), signal.SIGTERM)
+
+signal.signal(signal.SIGALRM, stop_fixture)
+signal.alarm(18)
+status = service.main(sys.argv[2:])
+signal.alarm(0)
+if timed_out:
+    print("rooms-dev test fixture exceeded its deadline", file=sys.stderr)
+    sys.exit(124)
+sys.exit(status)
+`;
+
+function startDevelopment(
+	fixture: BackendFixture,
+	port: number,
+	env: Record<string, string> = {},
+	captureStdout = true,
+) {
 	const repository = new URL("../../../", import.meta.url);
 	// Each scene names every Rooms variable its front reads. One the caller's
 	// shell or container exports would otherwise decide what the scene proves.
 	const ambient = Object.fromEntries(
 		Object.entries(Deno.env.toObject()).filter(([name]) => !name.startsWith("GLOWCAP_ROOMS_")),
 	);
-	return new Deno.Command(Deno.execPath(), {
+	const child = new Deno.Command("python3", {
 		args: [
+			"-B",
+			"-c",
+			fixtureController,
+			fileURLToPath(new URL(".devcontainer/bin/service-group.py", repository)),
+			"--ordered",
+			Deno.execPath(),
 			"run",
 			"-A",
 			`--config=${fileURLToPath(new URL("apps/rooms/deno.json", repository))}`,
@@ -116,23 +160,38 @@ function developmentCommand(fixture: BackendFixture, port: number, env: Record<s
 		],
 		cwd: fixture.root,
 		clearEnv: true,
+		// The test signals this foreground group, and its own controller owns
+		// teardown even if the test runner reaches its deadline first.
+		detached: true,
 		// The scenes prove the front and its backend, so they run no dev bot.
 		env: { ...ambient, GLOWCAP_ROOMS_DEV_HOST: "127.0.0.1", GLOWCAP_ROOMS_DEV_BOT: "none", ...env },
 		stdin: "null",
 		stdout: "piped",
 		stderr: "piped",
+	}).spawn();
+	const stdout = captureStdout ? new Response(child.stdout).text() : Promise.resolve("");
+	const stderr = new Response(child.stderr).text();
+	let ended = false;
+	const status = child.status.finally(() => {
+		ended = true;
 	});
+	const close = async () => {
+		if (!ended) terminate(child);
+		await status;
+		await Promise.all([stdout, stderr]);
+		if (!captureStdout) await child.stdout.cancel();
+		await Deno.remove(fixture.root, { recursive: true });
+	};
+	return { child, status, stdout, stderr, close };
 }
 
 Deno.test("rooms-dev serves source modules and finishes retirement across repeated signals", async () => {
 	const fixture = await createBackendFixture();
 	const port = nonEphemeralPort();
-	const child = developmentCommand(fixture, port, {
+	const { child, status, stdout, stderr, close } = startDevelopment(fixture, port, {
 		GLOWCAP_ROOMS_DEV_TRACE_CONNECT: "wss://trace.example/captp",
 		GLOWCAP_ROOMS_DEV_TRACE_PUBLISH: "wss://trace.example/publish",
-	}).spawn();
-	const stdout = new Response(child.stdout).text();
-	const stderr = new Response(child.stderr).text();
+	});
 	try {
 		const page = await waitFor(`http://127.0.0.1:${port}/room/development`);
 		const html = await page.text();
@@ -202,11 +261,11 @@ Deno.test("rooms-dev serves source modules and finishes retirement across repeat
 			headers: { origin },
 		});
 		assertEquals(await preview.json(), { host: `127.0.0.1:${port}`, origin });
-	} finally {
-		terminate(child);
+
+		interruptGroup(child, "SIGINT");
 		const retiring = await waitForFile(`${fixture.retired}.starting`);
-		terminate(child);
-		const result = await child.status;
+		if (retiring) interruptGroup(child, "SIGTERM");
+		const result = await status;
 		const output = await stdout;
 		const errors = await stderr;
 		const launchArguments = await Deno.readTextFile(fixture.argumentLog);
@@ -216,13 +275,12 @@ Deno.test("rooms-dev serves source modules and finishes retirement across repeat
 		} catch {
 			// The assertion below owns the missing marker.
 		}
-		await Deno.remove(fixture.root, { recursive: true });
+		assert(retiring, `the front must start backend retirement after Ctrl-C:\n${output}\n${errors}`);
 		assertEquals(result.code, 0, `rooms-dev failed:\n${output}\n${errors}`);
 		assert(
 			!`${output}\n${errors}`.includes("Pre-transform error"),
 			`nested page assets failed Vite's warm-up:\n${output}\n${errors}`,
 		);
-		assert(retiring, "the repeated signal must arrive during backend retirement");
 		assert(
 			/(^|\n)rooms-dev: web server http:\/\/127\.0\.0\.1:\d+ \(internal\)\n/.test(output),
 			"rooms-dev did not label its internal listener",
@@ -240,6 +298,8 @@ Deno.test("rooms-dev serves source modules and finishes retirement across repeat
 		assert(launchArguments.includes("--trace-publish=wss://trace.example/publish\n"));
 		assert(!launchArguments.includes("--prepared\n"), "rooms-dev launched the production publisher");
 		assert(backendRetired, "rooms-dev did not retire its web server");
+	} finally {
+		await close();
 	}
 });
 
@@ -247,13 +307,9 @@ Deno.test("rooms-dev retires its web server when Vite cannot take the public por
 	const fixture = await createBackendFixture();
 	const occupied = Deno.listen({ hostname: "127.0.0.1", port: 0 });
 	const port = (occupied.addr as Deno.NetAddr).port;
-	const child = developmentCommand(fixture, port).spawn();
-	const stdout = new Response(child.stdout).text();
-	const stderr = new Response(child.stderr).text();
-	let ended = false;
+	const { status, stdout, stderr, close } = startDevelopment(fixture, port);
 	try {
-		const result = await child.status;
-		ended = true;
+		const result = await status;
 		const output = await stdout;
 		const errors = await stderr;
 		assertEquals(result.code, 1, `rooms-dev unexpectedly survived an occupied port:\n${output}\n${errors}`);
@@ -263,12 +319,8 @@ Deno.test("rooms-dev retires its web server when Vite cannot take the public por
 		);
 		assertEquals((await Deno.readTextFile(fixture.retired)).trim(), "retired");
 	} finally {
-		if (!ended) {
-			terminate(child);
-			await child.status;
-		}
 		occupied.close();
-		await Deno.remove(fixture.root, { recursive: true });
+		await close();
 	}
 });
 
@@ -282,7 +334,6 @@ Deno.test("rooms-dev retires its backend when the status output closes", async (
 import os, signal
 from pathlib import Path
 retired = Path(${JSON.stringify(fixture.retired)})
-Path(str(retired) + ".pid").write_text(str(os.getpid()))
 # The front sends SIGTERM the moment it sees the close. Blocked, the signal
 # stays pending for sigwait. A handler with signal.pause() loses one that
 # lands between the close and the pause, and the front waits out its grace.
@@ -292,24 +343,110 @@ signal.sigwait({signal.SIGTERM})
 retired.write_text("retired\\n")
 `,
 	);
-	const child = developmentCommand(fixture, nonEphemeralPort()).spawn();
-	const stdout = new Response(child.stdout).text();
-	const stderr = new Response(child.stderr).text();
-	const timer = setTimeout(() => terminate(child), 5_000);
+	const { status, stderr, close } = startDevelopment(fixture, nonEphemeralPort());
 	try {
-		const result = await child.status;
-		clearTimeout(timer);
+		const result = await status;
 		assertEquals(result.code, 1);
-		assert(await waitForFile(fixture.retired), "the output failure must retire the backend before exit");
+		assertEquals(
+			await Deno.readTextFile(fixture.retired),
+			"retired\n",
+			"the output failure must retire the backend before exit",
+		);
+		const errors = await stderr;
+		assert(errors.includes("rooms-web closed its startup and status output"), errors);
 	} finally {
-		clearTimeout(timer);
-		// The red run demonstrates an abandoned backend. Retire exactly that
-		// fixture if the front failed to do so, before removing its files.
-		await retireFixture(fixture);
-		await stdout;
-		await stderr;
-		await Deno.remove(fixture.root, { recursive: true });
+		await close();
 	}
-	const errors = await stderr;
-	assert(errors.includes("rooms-web closed its startup and status output"), errors);
+});
+
+Deno.test("rooms-dev reports a backend failure during retirement", async () => {
+	const fixture = await createBackendFixture(7);
+	const port = nonEphemeralPort();
+	const { child, status, stderr, close } = startDevelopment(fixture, port);
+	try {
+		const response = await waitFor(`http://127.0.0.1:${port}/locator`);
+		assertEquals(await response.text(), "ocapn://development.fixture\n");
+		terminate(child);
+		const result = await status;
+		const errors = await stderr;
+		assertEquals(await Deno.readTextFile(fixture.retired), "retired\n");
+		assertEquals(result.code, 1, `rooms-dev hid the backend exit status:\n${errors}`);
+		assert(/rooms-web[^\n]*\bexit(?:ed)?\b[^\n]*\b7\b/.test(errors), errors);
+	} finally {
+		await close();
+	}
+});
+
+Deno.test("rooms-dev reports a session failure while a bot startup is cancelled", async () => {
+	const fixture = await createBackendFixture();
+	const session = `${fixture.root}/rooms-session-fixture`;
+	const starting = `${session}.starting`;
+	await Deno.writeTextFile(
+		session,
+		`#!/usr/bin/env python3
+import signal
+from pathlib import Path
+from time import sleep
+
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+Path(${JSON.stringify(starting)}).touch()
+signal.sigwait({signal.SIGTERM})
+sleep(0.1)
+assert not Path(${JSON.stringify(fixture.retired + ".starting")}).exists(), "backend stopped before the bot session"
+raise SystemExit(17)
+`,
+	);
+	await Deno.chmod(session, 0o700);
+	const { child, status, stderr, close } = startDevelopment(fixture, nonEphemeralPort(), {
+		GLOWCAP_ROOMS_DEV_BOT: "fake-acp",
+		GLOWCAP_ROOMS_SESSION_BIN: session,
+		GLOWCAP_ROOMS_DEV_BOT_BIN: session,
+		GLOWCAP_ROOMS_DEV_BOT_STATE: `${fixture.root}/bot`,
+	});
+	try {
+		assert(await waitForFile(starting), "the bot's session must acquire a process before Ctrl-C");
+		interruptGroup(child, "SIGINT");
+		const result = await status;
+		const errors = await stderr;
+		assertEquals(await Deno.readTextFile(fixture.retired), "retired\n");
+		assertEquals(result.code, 1, `rooms-dev hid the interrupted session's failure:\n${errors}`);
+		assert(errors.includes("devbot's session exited during shutdown (17)"), errors);
+	} finally {
+		await close();
+	}
+});
+
+Deno.test("rooms-dev retires its backend when the terminal stops reading status", async () => {
+	const fixture = await createBackendFixture(0, 256);
+	const { status, stderr, close } = startDevelopment(fixture, nonEphemeralPort(), {}, false);
+	try {
+		const result = await status;
+		const errors = await stderr;
+		assertEquals(result.code, 1, errors);
+		assert(errors.includes("cannot display Rooms status: standard output is not keeping up"), errors);
+		assertEquals(await Deno.readTextFile(fixture.retired), "retired\n");
+	} finally {
+		await close();
+	}
+});
+
+Deno.test("rooms-dev releases a live backend listener after its supervisor is killed", async () => {
+	const fixture = await createBackendFixture();
+	const port = nonEphemeralPort();
+	const { status, stderr, close } = startDevelopment(fixture, port);
+	try {
+		const response = await waitFor(`http://127.0.0.1:${port}/locator`);
+		await response.body?.cancel();
+		const supervisor = Number(await Deno.readTextFile(`${fixture.retired}.owner`));
+		const backendPort = Number(await Deno.readTextFile(`${fixture.retired}.port`));
+		Deno.kill(supervisor, "SIGKILL");
+		const result = await status;
+		const errors = await stderr;
+		assertEquals(result.code, 1, errors);
+		assert(errors.includes("ending processes left by the ordered service"), errors);
+		const listener = Deno.listen({ hostname: "127.0.0.1", port: backendPort });
+		listener.close();
+	} finally {
+		await close();
+	}
 });

@@ -172,3 +172,146 @@ async fn private_startup_keeps_links_out_of_web_and_restarted_child_output() {
 	.await
 	.expect("private startup and directory restart deadline");
 }
+
+/// At SIGTERM the owned directory still has an HTTP route, and the embedded
+/// session has already released its custody and removed its readiness files.
+#[tokio::test]
+async fn directory_retirement_runs_after_the_shared_session_and_before_http_closes() {
+	assert_ordered_web_shutdown(false).await;
+}
+
+#[tokio::test]
+async fn readiness_removal_failure_does_not_keep_directory_or_http_serving() {
+	assert_ordered_web_shutdown(true).await;
+}
+
+async fn assert_ordered_web_shutdown(block_readiness: bool) {
+	use super::startup::Fixture;
+	tokio::time::timeout(Duration::from_secs(15), async {
+		let fixture = Fixture::new();
+		let session = fixture.0.join("session");
+		let script = fixture.script(
+			"directory",
+			r#"import http.client, json, os, pathlib, signal
+signal.alarm(20)
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+root = pathlib.Path(os.environ['GLOWCAP_ROOMS_TEST_FIXTURE'])
+print('ROOMS-SERVER-READY ' + json.dumps({'schema':'rooms-server/1','location':'ocapn://fixture.id'}), flush=True)
+signal.sigwait({signal.SIGTERM})
+use_link = root / 'session' / 'use.sturdyref'
+if (root / 'block-readiness').exists():
+    assert use_link.is_dir(), 'the obstruction must remain through shutdown'
+else:
+    assert not use_link.exists(), 'shared session still owns its use readiness'
+assert not (root / 'session' / 'management.sturdyref').exists(), 'management readiness was not cleared'
+http = http.client.HTTPConnection('127.0.0.1', int((root / 'port').read_text()), timeout=2)
+http.request('GET', '/page')
+assert http.getresponse().status in (200, 204)
+(root / 'directory-retired').touch()
+"#,
+		);
+		let mut options = Web::options(0);
+		options.insert("server", script.display().to_string());
+		let mut command = Web::endpoint_command_with(options);
+		fixture.env(&mut command);
+		command
+			.arg("--no-browser-assets")
+			.arg("--session-transport=tcp")
+			.arg(format!("--session-state={}", session.display()))
+			.stderr(Stdio::piped());
+		let mut web = Web::spawn(command);
+		web.ready().await;
+		let use_link = session.join("use.sturdyref");
+		assert!(use_link.is_file() && session.join("management.sturdyref").is_file());
+		std::fs::write(fixture.0.join("port"), web.port.to_string()).unwrap();
+		if block_readiness {
+			std::fs::write(fixture.0.join("block-readiness"), []).unwrap();
+			std::fs::remove_file(&use_link).unwrap();
+			std::fs::create_dir(&use_link).unwrap();
+		}
+		nix::sys::signal::kill(nix::unistd::Pid::from_raw(web.group), nix::sys::signal::Signal::SIGTERM).unwrap();
+		let mut child_stderr = web.child.stderr.take().unwrap();
+		let mut stderr = String::new();
+		let (status, read) = tokio::join!(web.child.wait(), child_stderr.read_to_string(&mut stderr));
+		read.unwrap();
+		assert_eq!(status.unwrap().success(), !block_readiness, "{stderr}");
+		if block_readiness {
+			assert!(stderr.contains("readiness file removal"), "{stderr}");
+		}
+		assert!(fixture.0.join("directory-retired").is_file(), "{stderr}");
+		assert!(TcpStream::connect(("127.0.0.1", web.port)).await.is_err());
+	})
+	.await
+	.expect("ordered web shutdown deadline");
+}
+
+#[tokio::test]
+async fn readiness_failure_during_session_startup_releases_web() {
+	let state = Scratch::create("web-startup-readiness");
+	let session = state.join("session");
+	// The path is initially absent, then session assembly creates its archive
+	// directory there. Neither readiness publication nor unlink can succeed.
+	let archive = session.join("archive");
+	let mut command = Web::endpoint_command(0);
+	command
+		.arg("--no-browser-assets")
+		.arg("--session-transport=tcp")
+		.arg(format!("--session-state={}", session.display()))
+		.arg(format!("--session-readiness-file={}", archive.display()));
+	let output = tokio::time::timeout(Duration::from_secs(10), command.output())
+		.await
+		.expect("web must finish failed startup despite the obstructed readiness path")
+		.unwrap();
+	assert!(!output.status.success());
+	let stderr = String::from_utf8(output.stderr).unwrap();
+	assert!(
+		stderr.contains("cleanup also failed: readiness file removal"),
+		"{stderr}"
+	);
+	assert!(archive.is_dir());
+	assert!(!session.join("management.sturdyref").exists());
+}
+
+#[tokio::test]
+async fn malformed_directory_readiness_retires_the_shared_session_before_the_directory() {
+	use super::startup::Fixture;
+	tokio::time::timeout(Duration::from_secs(15), async {
+		let fixture = Fixture::new();
+		let script = fixture.script(
+			"directory",
+			r#"import os, pathlib, signal
+signal.alarm(10)
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+root = pathlib.Path(os.environ['GLOWCAP_ROOMS_TEST_FIXTURE'])
+links = [root / 'session' / name for name in ['use.sturdyref', 'management.sturdyref']]
+assert all(link.is_file() for link in links)
+print('ROOMS-SERVER-READY {', flush=True)
+signal.sigwait({signal.SIGTERM})
+(root / 'session-at-directory-stop').write_text('live' if any(link.exists() for link in links) else 'retired')
+"#,
+		);
+		let mut options = Web::options(0);
+		options.insert("server", script.display().to_string());
+		let mut command = Web::endpoint_command_with(options);
+		fixture.env(&mut command);
+		command
+			.arg("--no-browser-assets")
+			.arg("--session-transport=tcp")
+			.arg(format!("--session-state={}", fixture.0.join("session").display()))
+			.stderr(Stdio::piped());
+		let output = command.output().await.unwrap();
+		assert!(!output.status.success());
+		let diagnostic = String::from_utf8(output.stderr).unwrap();
+		assert!(
+			diagnostic.contains("server readiness record is malformed"),
+			"{diagnostic}"
+		);
+		assert!(!String::from_utf8(output.stdout).unwrap().contains("rooms: ready"));
+		assert_eq!(
+			std::fs::read_to_string(fixture.0.join("session-at-directory-stop")).unwrap(),
+			"retired"
+		);
+	})
+	.await
+	.expect("failed directory startup shutdown deadline");
+}

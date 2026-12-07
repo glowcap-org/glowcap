@@ -86,14 +86,10 @@ async fn serve(
 	// The bound port is the first line on stdout, so a harness that asked for
 	// port 0 learns where to reach the front before anything else prints.
 	announce(&report, &format!("ROOMS-WEB-LISTENING {port}"));
-	// The peers this front runs, the directory and the shared session, stop
-	// first: their relay doors stand on this front's relay, so `settle`
-	// retires them before it stops the relay and everything else. A halt
-	// sends `stop` first, and the relay keeps its sockets until `settle`
-	// has retired the peers, since it reads `relay_stop` alone.
-	let (peers_stop, peers_stopping) = watch::channel(false);
+	// A request to stop cancels startup and asset compilation. HTTP and the
+	// relay keep serving until every peer that uses them has finished.
 	let mut peers = tokio::task::JoinSet::new();
-	let (relay_stop, relay_stopping) = watch::channel(false);
+	let (web_stop, web_stopping) = watch::channel(false);
 	let prepared = matches!(&browser_assets, BrowserAssets::Prepared(_));
 	let assets = match browser_assets {
 		BrowserAssets::Disabled => None,
@@ -150,7 +146,7 @@ async fn serve(
 		current.clone(),
 		session_forwarding,
 		jobs,
-		relay_stopping,
+		web_stopping.clone(),
 		report.clone(),
 		admission,
 	);
@@ -175,7 +171,7 @@ async fn serve(
 		}),
 		incoming,
 		stop.clone(),
-		stopping.clone(),
+		web_stopping,
 	));
 	// The shared session reads its options now, with what the front hands it,
 	// so a relay door registers at the relay that is serving.
@@ -187,7 +183,7 @@ async fn serve(
 			};
 			match opened {
 				Ok(peer) => Some(peer),
-				Err(error) => return settle(Err(error), &stop, &relay_stop, &peers_stop, peers, workers, tor).await,
+				Err(error) => return settle(Err(error), &stop, &web_stop, peers, workers, tor).await,
 			}
 		}
 		None => None,
@@ -209,27 +205,46 @@ async fn serve(
 				true
 			}
 		});
-	if let Some(peer) = shared {
-		let mut session_stop = peers_stopping.clone();
-		peers.spawn_local(async move { peer.run(stopped(&mut session_stop)).await.map_err(|e| e.to_string()) });
-	}
+	// The directory must still answer a shared session's membership retirement
+	// calls. Only the completed session can release it, even during startup.
+	let mut directory_stop = if let Some(peer) = shared {
+		let mut session_stop = stopping.clone();
+		after_session(&mut peers, async move {
+			peer.run_embedded(stopped(&mut session_stop))
+				.await
+				.map_err(|error| error.to_string())
+		})
+	} else {
+		stopping.clone()
+	};
 	// A worker or the shared session that fails while the directory opens is
 	// read at the select below, so the open runs to its own end first, inside
 	// the deadline the supervisor holds its announcement to.
 	let opened = open_beside_tor(
-		supervisor::Supervisor::open(server, server_args, room, handed, stopping.clone(), report.clone()),
+		supervisor::Supervisor::open(
+			server,
+			server_args,
+			room,
+			handed,
+			&stop,
+			directory_stop.clone(),
+			report.clone(),
+		),
 		&mut tor,
 		&stop,
 		async |opened| match opened {
-			Some((owner, _)) => owner.close().await,
+			Some((owner, _)) => {
+				stopped(&mut directory_stop).await;
+				owner.close().await
+			}
 			None => Ok(()),
 		},
 	)
 	.await;
 	let (supervisor, mut locator) = match opened {
 		Ok(Some(started)) => started,
-		Ok(None) => return settle(Ok(()), &stop, &relay_stop, &peers_stop, peers, workers, tor).await,
-		Err(error) => return settle(Err(error), &stop, &relay_stop, &peers_stop, peers, workers, tor).await,
+		Ok(None) => return settle(Ok(()), &stop, &web_stop, peers, workers, tor).await,
+		Err(error) => return settle(Err(error), &stop, &web_stop, peers, workers, tor).await,
 	};
 	// The minted links print once and stay out of the watch, which holds
 	// routing data for every handler that reads it.
@@ -243,8 +258,10 @@ async fn serve(
 		&capabilities,
 	);
 	location.send_replace(Some(locator));
-	peers.spawn_local(supervisor.run(location, peers_stopping));
-	announce(&report, &block);
+	peers.spawn_local(supervisor.run(location, directory_stop));
+	if !*stopping.borrow() {
+		announce(&report, &block);
+	}
 	let result = tokio::select! {
 		_ = stopped(&mut stopping) => Ok(()),
 		ended = tor_ended(&mut tor) => Err(ended),
@@ -252,31 +269,41 @@ async fn serve(
 		ended = workers.join_next() => ended.ok_or("web service owner disappeared".to_owned())
 			.and_then(|r| r.map_err(|e| e.to_string())).and_then(|r| r),
 	};
-	settle(result, &stop, &relay_stop, &peers_stop, peers, workers, tor).await
+	settle(result, &stop, &web_stop, peers, workers, tor).await
 }
 
 type Tasks = tokio::task::JoinSet<Result<(), String>>;
 
-/// Stop the peers first and wait for them, then stop the relay with every
-/// other worker and wait for them, and retire Tor, keeping the first failure
-/// and every later one it did not already name. A task's own failure arrives
-/// here with every stop unsent, so this sends them. The HTTP listener drains
-/// its relay sockets, so it ends once the relay has.
+/// The directory's stop follows completion of the joined session, including
+/// its close barriers. The peer set retains the result for shutdown reporting.
+fn after_session(
+	peers: &mut Tasks,
+	serving: impl Future<Output = Result<(), String>> + 'static,
+) -> watch::Receiver<bool> {
+	let (finished, stop_directory) = watch::channel(false);
+	peers.spawn_local(async move {
+		let result = serving.await;
+		finished.send_replace(true);
+		result
+	});
+	stop_directory
+}
+
+/// Request shutdown after any service failure as well as an explicit halt.
+/// Both peers retire while HTTP and the relay still serve. Tor retires last.
 async fn settle(
 	mut result: Result<(), String>,
 	stop: &watch::Sender<bool>,
-	relay_stop: &watch::Sender<bool>,
-	peers_stop: &watch::Sender<bool>,
+	web_stop: &watch::Sender<bool>,
 	mut peers: Tasks,
 	mut workers: Tasks,
 	tor: Option<tor::Tor>,
 ) -> Result<(), String> {
-	peers_stop.send_replace(true);
+	stop.send_replace(true);
 	while let Some(ended) = peers.join_next().await {
 		crate::cleanup::retain(&mut result, ended.map_err(|e| e.to_string()).and_then(|r| r));
 	}
-	stop.send_replace(true);
-	relay_stop.send_replace(true);
+	web_stop.send_replace(true);
 	while let Some(ended) = workers.join_next().await {
 		crate::cleanup::retain(&mut result, ended.map_err(|e| e.to_string()).and_then(|r| r));
 	}
@@ -419,14 +446,50 @@ async fn open_shared_session(
 		.await
 		.map_err(|error| error.to_string())
 	};
-	open_beside_tor(opening, tor, stop, async |mut peer| {
-		peer.close().await.map_err(|error| error.to_string())
+	open_beside_tor(opening, tor, stop, async |peer| {
+		peer.close_embedded().await.map_err(|error| error.to_string())
 	})
 	.await
 }
 
 #[cfg(test)]
 mod tests {
+	#[tokio::test]
+	async fn shutdown_waits_for_memberships_and_directory_retirement() {
+		use super::{Tasks, after_session, settle, stopped};
+		use tokio::sync::{oneshot, watch};
+
+		rooms_testing::local_set::run_within(std::time::Duration::from_secs(5), async {
+			let (request, mut requested) = watch::channel(false);
+			let (web_stop, web) = watch::channel(false);
+			let (retiring, acknowledged) = oneshot::channel();
+			let (member_finished, membership) = oneshot::channel();
+			let (directory_finished, directory) = oneshot::channel();
+			let mut peers = Tasks::new();
+			let mut directory_stop = after_session(&mut peers, async move {
+				stopped(&mut requested).await;
+				retiring.send(()).unwrap();
+				membership.await.unwrap();
+				Ok(())
+			});
+			peers.spawn_local(async move {
+				directory.await.unwrap();
+				Ok(())
+			});
+			let barriers = async {
+				acknowledged.await.unwrap();
+				assert!(!*directory_stop.borrow() && !*web.borrow());
+				member_finished.send(()).unwrap();
+				stopped(&mut directory_stop).await;
+				assert!(!*web.borrow());
+				directory_finished.send(()).unwrap();
+			};
+			let (result, ()) = tokio::join!(settle(Ok(()), &request, &web_stop, peers, Tasks::new(), None), barriers);
+			result.unwrap();
+			assert!(*web.borrow());
+		})
+		.await;
+	}
 	#[test]
 	fn session_relay_uses_the_bound_http_address() {
 		for (bound, expected) in [

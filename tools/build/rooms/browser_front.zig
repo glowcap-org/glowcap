@@ -154,7 +154,7 @@ pub fn register(ctx: Context) Registered {
         .hot_reload = b.option(bool, "hot-reload", "Use Vite Fast Refresh for rooms-dev; false serves compiled generations through the Rooms web server") orelse true,
     };
     const rooms_dev = addLaunch(ctx, transport, development);
-    b.step("rooms-dev", "Serve Rooms with every operator capability minted, state under .local/.state/rooms, and dev bots in #general (`-Ddev-bot=<harness>` picks devbot's agent, or none, and `-Ddev-bot-crowd=<n>` how many numbered stand-in bots join beside it); `-Dhot-reload=false` uses compiled-generation serving, and `-Dtransport` works as on rooms-web (needs cargo + deno)")
+    b.step("rooms-dev", "Serve Rooms with every operator capability minted, state under .local/.state/rooms, and dev bots in #general (`-Ddev-bot=<harness>` picks devbot's agent, or none, and `-Ddev-bot-crowd=<n>` how many numbered stand-in bots join beside it); `-Dhot-reload=false` uses compiled-generation serving, and `-Dtransport` works as on rooms-web (needs cargo + deno + python3)")
         .dependOn(&rooms_dev.step);
 
     return .{ .prepare = &prepare.step, .site_page = &site_page.step };
@@ -165,7 +165,9 @@ fn addLaunch(ctx: Context, transport: Transport, launch: Launch) *std.Build.Step
     const run = commands.addInstalledSystemRun(b, transport.posture(), &.{"env"});
     addEnvironment(run, b, transport, launch);
     if (launch.development != null) {
-        run.addArgs(&.{ "deno", "run", "-A", "--config=apps/rooms/deno.json", "apps/rooms/web/dev.ts" });
+        run.addArg("python3");
+        run.addFileArg(b.path(".devcontainer/bin/service-group.py"));
+        run.addArgs(&.{ "--ordered", "deno", "run", "-A", "--config=apps/rooms/deno.json", "apps/rooms/web/dev.ts" });
         if (!launch.hot_reload) run.addArg("--compiled");
     }
     Binary.web.addAbsoluteArg(run);

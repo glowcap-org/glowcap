@@ -40,10 +40,11 @@ impl Supervisor {
 		server_args: Vec<String>,
 		room: crate::server::Config,
 		handed: super::config::PeerEnvironment,
-		stop: watch::Receiver<bool>,
+		shutdown: &watch::Sender<bool>,
+		mut directory_stop: watch::Receiver<bool>,
 		report: Report,
 	) -> Result<Option<(Self, Announcement)>, String> {
-		if *stop.borrow() {
+		if *shutdown.borrow() || *directory_stop.borrow() {
 			return Ok(None);
 		}
 		let config = Config {
@@ -63,18 +64,22 @@ impl Supervisor {
 			report,
 			announced: Vec::new(),
 		};
-		let started = owner.attempt(stop).await;
-		match started {
+		let result = match owner.attempt(directory_stop.clone()).await {
 			Ok(Some(locator)) => {
 				owner.announced.clone_from(&locator.capabilities);
-				Ok(Some((owner, locator)))
+				return Ok(Some((owner, locator)));
 			}
-			Ok(None) => {
-				owner.close().await?;
-				Ok(None)
+			Ok(None) => Ok(()),
+			Err(error) => {
+				shutdown.send_replace(true);
+				Err(error)
 			}
-			Err(error) => Err(cleanup::failed(error, owner.close().await)),
-		}
+		};
+		// Startup has ended, but a child that failed to announce can still
+		// serve the shared session until it finishes retiring memberships.
+		super::stopped(&mut directory_stop).await;
+		cleanup::combine(result, owner.close().await)?;
+		Ok(None)
 	}
 
 	async fn attempt(&mut self, mut stop: watch::Receiver<bool>) -> Result<Option<Announcement>, String> {

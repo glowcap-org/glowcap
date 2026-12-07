@@ -115,6 +115,8 @@ fi
 # Zig 0.17's build runner owns the only correct unit-test timeout: it resets
 # after every test result. Add the project policy once at the agent/container
 # boundary instead of wrapping an aggregate artifact in a wall-clock deadline.
+group_file="/tmp/glowcap-dev-front-$$-${RANDOM}.pgid"
+host_owned=false
 if [[ ${1:-} == zig && ${2:-} == build ]]; then
     has_test_timeout=false
     value_for=""
@@ -122,6 +124,7 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
     release_preset=false
     other_step=""
     service_step=""
+    ordered_stop=false
     inspect_only=false
     for arg in "${@:3}"; do
         if [[ -n ${value_for} ]]; then
@@ -149,6 +152,7 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
             glowcap-release) release_preset=true ;;
             glowcap | site-serve | ocapnviz-dev | rooms-chat | rooms-irc-server | rooms-irc-bridge | rooms-archive | rooms-bot | rooms-session | rooms-server | rooms-trace-tail | rooms-web | rooms-dev)
                 service_step=${service_step:-${arg}}
+                if [[ ${arg} == rooms-dev ]]; then ordered_stop=true; fi
                 other_step=${arg} ;;
             *) other_step=${arg} ;;
         esac
@@ -178,6 +182,14 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
     if [[ -z ${service_step} ]]; then
         set -- "${execution_root}/.devcontainer/bin/build-lease" "$@"
     else
+        if [[ ${ordered_stop} == true ]]; then
+            if [[ ${run_locally} == true ]]; then
+                set -- --wait-ordered "$@"
+            else
+                host_owned=true
+                set -- --host-owner "${group_file}" "$@"
+            fi
+        fi
         set -- python3 "${execution_root}/.devcontainer/bin/service-group.py" "$@"
     fi
 fi
@@ -224,15 +236,19 @@ exec_args=("${tty_args[@]}" ${env_args[@]+"${env_args[@]}"} --user "$user" --wor
 # docker exec forwards no signal, and its command outlives the client: stopping
 # this front or closing its terminal would leave the command running in the
 # container, holding its lease or its ports. Record the command's container
-# process group and signal that group when this front is stopped. The recording
-# shell traps Ctrl-C so it outlives the command and removes its record. A stop
-# removes the record itself.
-group_file="/tmp/glowcap-dev-front-$$-${RANDOM}.pgid"
+# process group and signal that group when this front is stopped. The
+# recording shell outlives Ctrl-C and removes its record on return.
+if [[ ${host_owned} == true ]]; then
+    exec python3 "${repo_root}/.devcontainer/bin/service-group.py" --attach-host \
+        "$user" "$container_id" "${execution_root}/.devcontainer/bin/service-group.py" "${group_file}" \
+        docker exec "${exec_args[@]}" "$@"
+fi
 client=""
 
 # shellcheck disable=SC2317 # Signal traps invoke this while finish_client waits.
 stop_group() {
-    trap - TERM INT HUP
+    # The first stop owns forwarding and the wait for Docker to exit.
+    trap '' TERM INT HUP
     # A stop can arrive before the command records its group. Ask again while
     # the client that starts the command lives, for a shorter time once that
     # client is gone, and never without end.

@@ -18,6 +18,11 @@ terminal or from the front, so this process forwards none and outlives them. Its
 command's (128 plus the signal number for a signal death). Membership comes
 from `ps`, which the container and every supported host provide.
 
+The rooms-dev build also uses --ordered to run its supervisor in a private
+group. Only that supervisor sees a terminal signal, so it can stop its
+dependents before their directory. If it exits with live group members, or
+cannot finish shutdown, this front ends that whole group before returning.
+
 While it supervises, this process also holds a shared lock on the service lock
 file (GLOWCAP_SERVICE_LOCK_FILE, default .local/glowcap-service.lock), which
 `cache.sh prune` asks before it removes what a service rebuilds from. A start
@@ -27,19 +32,27 @@ prints the file's path and runs nothing.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
+import select
 import shlex
 import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from itertools import pairwise
+from pathlib import Path
 from typing import NoReturn
 
 NAME = "glowcap-dev"
-# Longer than rooms-dev's own bounded shutdown, which retires its dev bot, the
-# bot's session, Vite, and the backend one after another.
 STOP_BOUND_S = 120.0
+# rooms-dev allows 70 s for bots and their sessions, 5 s for Vite, and
+# 105 s for the embedded session, directory, HTTP and optional Tor.
+ORDERED_GRACE_S = 185.0
+ORDERED_REAP_S = 4.0
+ORDERED_WAIT_S = ORDERED_GRACE_S + ORDERED_REAP_S + 6.0
 NOTICE_AFTER_S = 2.0
 POLL_S = 0.1
 # Service lock descriptors, held open until this process exits.
@@ -95,9 +108,11 @@ def hold_service_lock(argv: list[str]) -> None:
         say(f"cannot hold the service lock {path}: {error}")
 
 
-def spawn(argv: list[str]) -> subprocess.Popen[bytes]:
+def spawn(
+    argv: list[str], *, start_new_session: bool = False, preexec_fn: Callable[[], None] | None = None
+) -> subprocess.Popen[bytes]:
     try:
-        return subprocess.Popen(argv)
+        return subprocess.Popen(argv, start_new_session=start_new_session, preexec_fn=preexec_fn)
     except FileNotFoundError:
         fail(f"command not found: {argv[0]}", 127)
     except PermissionError:
@@ -133,22 +148,22 @@ def remaining(group: int, ignored: set[int]) -> list[str] | None:
     return members
 
 
-def drain(group: int, ignored: set[int]) -> None:
+def drain(group: int, ignored: set[int], bound: float = STOP_BOUND_S) -> bool:
     started = time.monotonic()
     noticed = False
     while True:
         members = remaining(group, ignored)
         if members is None:
             say("cannot list this service's processes, so it may still be stopping")
-            return
+            return False
         if not members:
-            return
+            return True
         waited = time.monotonic() - started
-        if waited >= STOP_BOUND_S:
-            say(f"these processes were still running {STOP_BOUND_S:.0f} s after the service ended:")
+        if waited >= bound:
+            say(f"these processes were still running {bound:.0f} s after the service ended:")
             for member in members:
                 say(f"  {member}")
-            return
+            return False
         if not noticed and waited >= NOTICE_AFTER_S:
             say("waiting for the service to stop")
             noticed = True
@@ -159,12 +174,290 @@ def outlive(_signum: int, _frame: object) -> None:
     pass
 
 
+def observe_exit(pid: int, timeout: float | None = None) -> bool:
+    """Observe a child without reaping the PID that names its process group."""
+    # Python before 3.13 does not expose waitid on macOS.
+    if sys.platform == "darwin":
+        exited = select.kevent(
+            pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT, fflags=select.KQ_NOTE_EXIT
+        )
+        with select.kqueue() as queue:
+            try:
+                queue.control([exited], 0, 0)
+            except ProcessLookupError:
+                return True
+            return bool(queue.control(None, 1, timeout))
+    flags = os.WEXITED | os.WNOWAIT
+    if timeout is None:
+        os.waitid(os.P_PID, pid, flags)
+        return True
+    deadline = time.monotonic() + timeout
+    while os.waitid(os.P_PID, pid, flags | os.WNOHANG) is None:
+        slack = deadline - time.monotonic()
+        if slack <= 0:
+            return False
+        time.sleep(min(POLL_S, slack))
+    return True
+
+
+def ordered(argv: list[str]) -> int:
+    """Relay one stop to the supervisor. Keep its PID reserved until cleanup."""
+    if not argv:
+        fail("ordered service command required", 2)
+    relayed = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    # The exit witness needs an unreaped child even if our caller ignored SIGCHLD.
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, relayed)
+    child = None
+    stopping = False
+
+    class StopRequested(Exception):
+        pass
+
+    def request_stop(_signum: int, _frame: object) -> None:
+        nonlocal stopping
+        if not stopping:
+            stopping = True
+            raise StopRequested
+
+    def unblock_child() -> None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+    for sig in relayed:
+        signal.signal(sig, request_stop)
+    alive = False
+    try:
+        child = spawn(argv, start_new_session=True, preexec_fn=unblock_child)
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+            observe_exit(child.pid)
+            stopping = True
+        except StopRequested:
+            try:
+                os.kill(child.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            alive = not observe_exit(child.pid, ORDERED_GRACE_S)
+            if alive:
+                say("ordered service shutdown timed out")
+    except ChildProcessError as error:
+        # Without an unreaped leader we have no authority to signal this group.
+        say(f"cannot establish ownership of the ordered service group: {error}")
+        return 1
+    except OSError as error:
+        if child is None:
+            raise
+        stopping = True
+        say(f"cannot observe ordered service exit: {error}")
+        alive = True
+
+    assert child is not None
+    members = remaining(child.pid, {child.pid})
+    if alive or members is None or members:
+        say("ending processes left by the ordered service")
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        deadline = time.monotonic() + ORDERED_REAP_S
+        drain(child.pid, {child.pid}, ORDERED_REAP_S)
+        try:
+            child.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            say("the ordered service supervisor did not exit after SIGKILL")
+        return 1
+    status = child.wait()
+    return 128 - status if status < 0 else status
+
+
+def remove_empty_slot(slot: Path) -> bool:
+    try:
+        slot.rmdir()
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError as error:
+        if error.errno != errno.ENOTEMPTY:
+            raise
+        return False
+
+
+def stop_host_owner(slot: Path) -> int:
+    """Revoke an unclaimed launch or wait for its exact supervisor to retire."""
+    if remove_empty_slot(slot):
+        return 0
+    record = slot / "owner"
+    try:
+        pid = int(os.readlink(record))
+        fd = os.pidfd_open(pid)
+        try:
+            # The private slot is unique to this launch. A reused PID cannot
+            # stand for it, and the pidfd prevents reuse after verification.
+            command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            if (b"--host-owner", os.fsencode(slot)) not in pairwise(command):
+                if record.is_symlink():
+                    fail("the container service supervisor no longer owns its recorded process", 1)
+                return 0
+            signal.pidfd_send_signal(fd, signal.SIGUSR1)
+            if not select.select([fd], [], [], ORDERED_WAIT_S + ORDERED_REAP_S)[0]:
+                fail("the container service supervisor did not finish shutdown", 1)
+        finally:
+            os.close(fd)
+    except (ProcessLookupError, FileNotFoundError):
+        # tolerant: completion can remove the record between any two calls.
+        pass
+    if record.is_symlink():
+        fail("the container service supervisor exited without confirming shutdown", 1)
+    return 0
+
+
+class HostStop(Exception):
+    """A stop interrupted the process that owns the service or its attach client."""
+
+
+def host_owned(slot: Path, argv: list[str]) -> int:
+    """Own the Docker PTY independently of the client attached to it."""
+    if os.getpgrp() != os.getpid():
+        fail("the container service supervisor needs its own process group", 1)
+    child = None
+    retired = False
+    stop_requested = False
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGUSR1)
+    record = slot / "owner"
+
+    def stop(signum: int, _frame: object) -> None:
+        nonlocal stop_requested
+        if child is None:
+            raise HostStop(signum)
+        if not stop_requested:
+            stop_requested = True
+            os.killpg(os.getpgrp(), signal.SIGTERM if signum == signal.SIGUSR1 else signum)
+
+    # Docker runs the supervisor in the PTY's group. Ctrl-C still reaches its
+    # commands directly. SIGUSR1 is the recovery path when that PTY is lost.
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    for signum in signals:
+        signal.signal(signum, stop)
+    try:
+        # The link stores metadata and is never followed. Publishing it and
+        # removing the empty slot are competing atomic operations.
+        record.symlink_to(str(os.getpid()))
+    except FileNotFoundError:
+        return 128 + signal.SIGTERM
+    try:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        hold_service_lock(argv)
+        # Once a stop can no longer interrupt startup, it must be forwarded
+        # only after the new child has joined our process group.
+        signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+        try:
+            child = spawn(argv, preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous))
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        status = child.wait()
+        retired = drain(os.getpgrp(), {os.getpid()}, ORDERED_WAIT_S)
+        if not retired:
+            return 1
+        return 128 - status if status < 0 else status
+    except HostStop as stopped:
+        signum = stopped.args[0]
+        return 128 + (signal.SIGTERM if signum == signal.SIGUSR1 else signum)
+    finally:
+        if child is None or retired:
+            record.unlink()
+            remove_empty_slot(slot)
+
+
+def attach_host(user: str, container: str, helper: str, slot: str, command: list[str]) -> int:
+    """Keep the Docker client attached until the container is known to be done."""
+    authority = ["docker", "exec", "--user", user, container, "python3", helper]
+    shutdown = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    interrupted = False
+
+    def stop(signum: int, _frame: object) -> None:
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            raise HostStop(signum)
+
+    # Reserve a slot before Docker can start a detached command. Block signals
+    # only while acquiring the attachment so a pending stop owns its cleanup.
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, shutdown)
+    client = None
+    status = 1
+    prepared = False
+    try:
+        for signum in shutdown:
+            signal.signal(signum, stop)
+        subprocess.run([*authority, "--prepare-host-owner", slot], check=True, timeout=10)
+        prepared = True
+
+        def unblock() -> None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+        client = spawn(command, preexec_fn=unblock)
+        unblock()
+        status = client.wait()
+        interrupted = True
+    except HostStop as stopped:
+        status = 128 + stopped.args[0]
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        say(f"cannot prepare container service supervision: {error}")
+    finally:
+        interrupted = True
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        try:
+            if prepared:
+                stopped = subprocess.run([*authority, "--stop-host-owner", slot], timeout=ORDERED_WAIT_S + 10)
+                if stopped.returncode != 0:
+                    status = 1
+        except (OSError, subprocess.TimeoutExpired) as error:
+            say(f"cannot confirm container service shutdown: {error}")
+            status = 1
+        finally:
+            if client is not None and client.poll() is None:
+                # Container retirement has settled. An attach client stuck
+                # writing to the lost terminal cannot keep the command open.
+                client.kill()
+                try:
+                    client.wait(timeout=ORDERED_REAP_S)
+                except subprocess.TimeoutExpired:
+                    say("the Docker attach client did not exit after SIGKILL")
+                    status = 1
+    return 128 - status if status < 0 else status
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         fail("command required", 2)
+    if argv[0] == "--ordered":
+        return ordered(argv[1:])
     if argv == ["--lock-file"]:
         print(service_lock_file())
         return 0
+    if len(argv) >= 6 and argv[0] == "--attach-host":
+        # The attachment and container have settled. A final flush to a closed
+        # terminal can overwrite the shutdown status with Python's exit 120.
+        os._exit(attach_host(argv[1], argv[2], argv[3], argv[4], argv[5:]))
+    if len(argv) == 2 and argv[0] == "--prepare-host-owner":
+        # The actual container must support recovering an exact process.
+        fd = os.pidfd_open(os.getpid())
+        try:
+            signal.pidfd_send_signal(fd, 0)
+        finally:
+            os.close(fd)
+        Path(argv[1]).mkdir(mode=0o700)
+        return 0
+    if len(argv) >= 3 and argv[0] == "--host-owner":
+        return host_owned(Path(argv[1]), argv[2:])
+    if len(argv) == 2 and argv[0] == "--stop-host-owner":
+        return stop_host_owner(Path(argv[1]))
+    bound = STOP_BOUND_S
+    if argv[0] == "--wait-ordered":
+        argv = argv[1:]
+        if not argv:
+            fail("service command required", 2)
+        bound = ORDERED_WAIT_S
     # Before the handlers below, so a signal still ends a wait for a prune.
     try:
         hold_service_lock(argv)
@@ -178,7 +471,7 @@ def main(argv: list[str]) -> int:
     status = child.wait()
     group, own = os.getpgrp(), {os.getpid(), os.getppid()}
     if group in own:
-        drain(group, own)
+        drain(group, own, bound)
     return 128 - status if status < 0 else status
 
 

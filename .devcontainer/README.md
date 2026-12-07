@@ -29,6 +29,12 @@ bash .devcontainer/bin/up.sh --rebuild    # Rebuild Container
 bash .devcontainer/bin/up.sh --no-cache   # Rebuild Container Without Cache
 ```
 
+Running `glowcap-dev zig build rooms-dev` from a host shell uses Linux process
+descriptors (pidfds) inside the devcontainer. They let the launcher stop
+Rooms and wait for it to finish if the Docker client disconnects. If your
+container runtime blocks pidfds, run the command from a shell inside the
+devcontainer.
+
 [`bin/enter.sh`](bin/enter.sh) wraps that in tmux. It starts or reuses the
 named worktree's container, then attaches a tmux session. Run it from the
 checkout, or symlink it onto the host `PATH` under a name other than
