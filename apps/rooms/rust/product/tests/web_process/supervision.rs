@@ -229,11 +229,7 @@ assert http.getresponse().status in (200, 204)
 			std::fs::remove_file(&use_link).unwrap();
 			std::fs::create_dir(&use_link).unwrap();
 		}
-		nix::sys::signal::kill(
-			nix::unistd::Pid::from_raw(web.group),
-			nix::sys::signal::Signal::SIGTERM,
-		)
-		.unwrap();
+		nix::sys::signal::kill(nix::unistd::Pid::from_raw(web.group), nix::sys::signal::Signal::SIGTERM).unwrap();
 		let mut child_stderr = web.child.stderr.take().unwrap();
 		let mut stderr = String::new();
 		let (status, read) = tokio::join!(web.child.wait(), child_stderr.read_to_string(&mut stderr));
@@ -268,7 +264,10 @@ async fn readiness_failure_during_session_startup_releases_web() {
 		.unwrap();
 	assert!(!output.status.success());
 	let stderr = String::from_utf8(output.stderr).unwrap();
-	assert!(stderr.contains("cleanup also failed: readiness file removal"), "{stderr}");
+	assert!(
+		stderr.contains("cleanup also failed: readiness file removal"),
+		"{stderr}"
+	);
 	assert!(archive.is_dir());
 	assert!(!session.join("management.sturdyref").exists());
 }
