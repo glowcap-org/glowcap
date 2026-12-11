@@ -403,6 +403,15 @@ pub struct Called {
 /// A session as the bot uses it. Methods take `&self` so a long read and a
 /// send can be in flight together on one task.
 pub trait Rooms {
+	/// Observe a known room author while their question is pending.
+	fn asker_presence(
+		&self,
+		_conversation: &ConversationId,
+		_author: rooms_application::room::author::Author,
+	) -> Option<super::runner::AskerWatch> {
+		None
+	}
+
 	/// Check a first return route against the original grant and event origins.
 	fn opening(&self, _scope: &Scope, _events: &[Cursor]) -> impl Future<Output = Result<Opening, RoomsError>> {
 		std::future::ready(Ok(Opening::Gone))

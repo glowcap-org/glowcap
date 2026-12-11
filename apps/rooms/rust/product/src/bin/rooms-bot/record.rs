@@ -253,6 +253,19 @@ impl Record {
 			}
 			Act::Ask { key, ask } => self.ask(key, ask, at),
 			Act::Settled { key, answer } => self.settled(&key, answer, at),
+			Act::QuestionStatus(status) => self.notice(
+				match status {
+					crate::bot::harness::QuestionStatus::WaitingForAsker => "Waiting for the asker to reconnect.",
+					crate::bot::harness::QuestionStatus::AskerPresenceUnavailable => {
+						"The asker’s connection status is unavailable. The question remains open."
+					}
+					crate::bot::harness::QuestionStatus::AskerReturned => "The asker reconnected.",
+					crate::bot::harness::QuestionStatus::AskerDidNotReturn => {
+						"The asker did not reconnect before the question expired."
+					}
+				},
+				at,
+			),
 		}
 	}
 

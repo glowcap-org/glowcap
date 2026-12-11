@@ -87,6 +87,109 @@ async fn a_stop_cannot_acknowledge_an_answer_the_turn_did_not_record() {
 	assert!(result.await.is_err());
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_missed_return_cannot_expire_a_question_and_a_later_absence_declines_once() {
+	use crate::bot::runner::{AskerPresence, AskerWatch, RequestedAnswer};
+	let (commands, mut commanded) = mpsc::unbounded_channel();
+	let (output, events) = Publisher::channel();
+	let (_ended, ended) = watch::channel(());
+	let live = Live {
+		commands,
+		events,
+		reported: watch::channel(Reported::default()).1,
+		task: tokio::spawn(async {}),
+		ended,
+	};
+	let (observed, changes) = watch::channel(AskerPresence::Online);
+	let (checks, mut asked) = mpsc::channel(2);
+	let (answers, replied) = mpsc::channel(2);
+	let (_keep, mut shutdown) = watch::channel(false);
+	let (steps, mut recorded) = mpsc::unbounded_channel();
+	let mut sink = |step| steps.send(step).unwrap();
+	let hearing = Hearing {
+		harness: &Agent,
+		told: Told::new(mpsc::channel(1).1, None)
+			.answered(
+				replied,
+				Answering {
+					questions: true,
+					approvals: false,
+				},
+				REQUEST_WAIT,
+			)
+			.observing(|| {
+				Some(AskerWatch {
+					checks: checks.clone(),
+					changes: changes.clone(),
+				})
+			}),
+		deadline: REQUEST_WAIT + Duration::from_secs(10),
+		shutdown: &mut shutdown,
+		sink: &mut sink,
+	};
+	let mut running = std::pin::pin!(turn::turn(live, Fold::new(false), None, hearing));
+	macro_rules! while_running {
+		($next:expr) => {
+			tokio::select! {
+				biased;
+				_ = &mut running => panic!("the turn ended before settling its question"),
+				value = $next => value,
+			}
+		};
+	}
+	output.tell(Event::Signals(vec![question("q1")], None)).await;
+	assert!(matches!(while_running!(recorded.recv()).unwrap().act, Act::Ask { .. }));
+	observed.send_replace(AskerPresence::Offline(1));
+	assert_eq!(
+		while_running!(recorded.recv()).unwrap().act,
+		Act::QuestionStatus(QuestionStatus::WaitingForAsker)
+	);
+
+	// The asker returns before the deadline. Drop the corresponding activity
+	// edge, so only the fresh query at expiry can see their return.
+	tokio::time::advance(Duration::from_secs(59)).await;
+	assert!(matches!(asked.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+	tokio::time::advance(Duration::from_secs(1)).await;
+	while_running!(asked.recv())
+		.unwrap()
+		.send(AskerPresence::Online)
+		.unwrap();
+	assert_eq!(
+		while_running!(recorded.recv()).unwrap().act,
+		Act::QuestionStatus(QuestionStatus::AskerReturned)
+	);
+	assert!(matches!(commanded.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+
+	observed.send_replace(AskerPresence::Offline(2));
+	assert_eq!(
+		while_running!(recorded.recv()).unwrap().act,
+		Act::QuestionStatus(QuestionStatus::WaitingForAsker)
+	);
+	tokio::time::advance(Duration::from_secs(60)).await;
+	while_running!(asked.recv())
+		.unwrap()
+		.send(AskerPresence::Offline(2))
+		.unwrap();
+	assert!(matches!(while_running!(commanded.recv()), Some(Command::Answer((key, None), None)) if key == "q1"));
+	assert_eq!(
+		while_running!(recorded.recv()).unwrap().act,
+		Act::QuestionStatus(QuestionStatus::AskerDidNotReturn)
+	);
+	let (accepted, result) = oneshot::channel();
+	answers
+		.try_send(RequestedAnswer {
+			reply: ("q1".into(), None),
+			accepted,
+		})
+		.ok()
+		.unwrap();
+	assert!(!while_running!(result).unwrap());
+	assert!(matches!(commanded.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+	output.tell(Event::Settled { ready: true, said: 0 }).await;
+	let (_, kept) = running.await;
+	assert!(kept.is_some());
+}
+
 #[tokio::test]
 async fn a_request_made_between_turns_is_declined() {
 	let dirs = Dirs::new("bot-thread-own-request");

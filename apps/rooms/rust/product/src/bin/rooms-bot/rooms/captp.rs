@@ -14,6 +14,7 @@ mod fetch;
 mod hosting;
 mod map;
 mod names;
+mod presence;
 mod publications;
 
 use super::{
@@ -159,6 +160,15 @@ impl Attached {
 }
 
 impl Rooms for Attached {
+	fn asker_presence(
+		&self,
+		conversation: &ConversationId,
+		author: rooms_application::room::author::Author,
+	) -> Option<crate::bot::runner::AskerWatch> {
+		let live = self.connection.borrow().clone()?;
+		Some(presence::Readers::observe(&live, conversation, author))
+	}
+
 	async fn opening(&self, scope: &crate::bot::rooms::Scope, events: &[Cursor]) -> Result<super::Opening, RoomsError> {
 		let live = self.live().await?;
 		self.answered(
@@ -180,43 +190,13 @@ impl Rooms for Attached {
 	async fn publish_direct_thread(
 		&self,
 		handle: Handle,
-		scope: &super::Scope,
+		scope: &crate::bot::rooms::Scope,
 		link: &LineLink,
 		present: bool,
 	) -> Result<(), RoomsError> {
-		use rooms_application::content::session::custody::{Coordinate, Role};
-		let live = self.live().await?;
-		if live.number != handle.connection {
-			return Err(RoomsError::new(RoomsErrorKind::Refused, HOSTING_ENDED));
-		}
-		let snapshot = match live.view.posting_snapshot().await {
-			Ok(snapshot) => snapshot,
-			Err(error) => return Err(self.failed(&live, error, Ask::Read).await),
-		};
-		let route = snapshot
-			.intent
-			.conversations
-			.as_slice()
-			.iter()
-			.find_map(|row| match row {
-				Conversation::Direct(row) if row.id.text().as_str() == Some(scope.conversation()) => {
-					row.installed_access()
-				}
-				_ => None,
-			});
-		let route = route
-			.filter(|_| scope.matches(&live.grant, &snapshot))
-			.ok_or_else(|| RoomsError::new(RoomsErrorKind::Refused, "the original direct route is unavailable"))?;
-		self.answered(
-			&live,
-			Ask::Send,
-			live.view
-				.publish_direct_thread(Coordinate::new(Role::DirectAccess, route), link.link(), present)
-				.await,
-			|()| (),
-		)
-		.await
+		self.publish_peer_thread(handle, scope, link, present).await
 	}
+
 	async fn events(&self, after: &Cursor, wait: Wait) -> Result<Batch, RoomsError> {
 		let live = self.live().await?;
 		let mut raw = match live.view.events(after.as_str(), wait == Wait::Hold).await {
@@ -237,6 +217,7 @@ impl Rooms for Attached {
 			}
 			Err(cause) => return Err(self.failed(&live, cause, Ask::Read).await),
 		};
+		live.presence.heard(&raw);
 		let in_rooms = raw
 			.events
 			.iter()

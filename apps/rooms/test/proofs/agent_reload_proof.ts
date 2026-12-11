@@ -232,6 +232,7 @@ try {
 	await session.getByText(liveWaitingOnOriginalAsker, { exact: true }).waitFor();
 	await session.getByRole("button", { name: /ask-color:/ }).last().click();
 	await opened(other).getByText(liveWaitingOnOriginalAsker, { exact: true }).waitFor();
+	await opened(other).getByText("Waiting for the asker to reconnect.", { exact: true }).waitFor();
 	for (const name of [/^(red|blue)$/, /^Stop:/]) {
 		if (await other.getByRole("button", { name }).count() !== 0) {
 			throw new Error("a different member under the asker's nickname was offered " + name);

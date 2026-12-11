@@ -71,7 +71,14 @@ async fn invoke_with<R: Rooms>(
 		let told = match &feed {
 			Some(feed) => {
 				let (answering, replied) = feed.answers();
-				told.answered(replied, answering, thread::REQUEST_WAIT)
+				let told = told.answered(replied, answering, thread::REQUEST_WAIT);
+				match feed.room_asker() {
+					Some(author) if answering.questions => {
+						let conversation = inputs.conversation;
+						told.observing(move || env.rooms.asker_presence(conversation, author))
+					}
+					_ => told,
+				}
 			}
 			None => told,
 		};

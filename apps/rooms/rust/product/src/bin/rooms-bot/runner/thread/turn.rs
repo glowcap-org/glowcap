@@ -1,6 +1,8 @@
 //! One turn on a live thread: what it hears, how it stops, and whether the
 //! thread is handed back.
+use super::waiting::Requests;
 use super::*;
+use crate::bot::runner::{AskerPresence, AskerWatch};
 
 /// How a turn on a thread stopped.
 enum Stop {
@@ -15,7 +17,7 @@ enum Stop {
 /// [`super::super::run`] takes them.
 pub struct Hearing<'a> {
 	pub harness: &'a dyn Harness,
-	pub told: Told,
+	pub told: Told<'a>,
 	pub deadline: Duration,
 	pub shutdown: &'a mut watch::Receiver<bool>,
 	pub sink: &'a mut dyn FnMut(Step),
@@ -116,27 +118,50 @@ pub(super) async fn turn(
 		mut replied,
 		answering,
 		wait,
+		asker: observe,
 	} = told;
 	let ends = Instant::now() + deadline;
 	let mut listening = true;
 	let mut replying = true;
 	// The requests a reader can answer, each with when its wait ends.
-	let mut waiting: Vec<(String, Instant)> = Vec::new();
+	let mut waiting = Requests::default();
+	let mut asker: Option<AskerWatch> = None;
 	// The lines this turn passed on, and how many of them the thread took by
 	// the last time it settled.
 	let mut sent: u64 = 0;
 	let mut taken: u64 = 0;
 	let stop = loop {
-		let wait_ends = waiting.iter().map(|(_, until)| *until).min();
+		if asker.is_some() && !waiting.question() {
+			asker = None;
+			waiting.presence(AskerPresence::Unknown, Instant::now());
+		}
+		let wait_ends = waiting.due();
 		tokio::select! {
 			biased;
 			() = stopping(shutdown) => break Stop::Shutdown,
 			() = stopping(&mut called_off) => break Stop::CalledOff,
 			() = sleep_until(ends) => break Stop::Deadline,
 			() = sleep_until(wait_ends.unwrap_or(ends)), if wait_ends.is_some() => {
-				let now = Instant::now();
-				for (key, _) in waiting.extract_if(.., |(_, until)| *until <= now) {
-					live.send(Command::Answer((key, None), None));
+				if let Some(status) = waiting.expire(Instant::now(), &live, asker.as_ref()) {
+					sink(Step::of(Act::QuestionStatus(status)));
+				}
+			}
+			presence = async {
+				match asker.as_mut() {
+					Some(watch) => watch.changes.changed().await.map(|()| *watch.changes.borrow_and_update()).ok(),
+					None => std::future::pending().await,
+				}
+			} => {
+				if presence.is_none() {
+					asker = None;
+				}
+				if let Some(status) = waiting.presence(presence.unwrap_or(AskerPresence::Unknown), Instant::now()) {
+					sink(Step::of(Act::QuestionStatus(status)));
+				}
+			}
+			confirmed = waiting.confirmation() => {
+				if let Some(status) = waiting.confirmed(confirmed, Instant::now(), &live) {
+					sink(Step::of(Act::QuestionStatus(status)));
 				}
 			}
 			text = said.recv(), if listening => match text {
@@ -148,11 +173,7 @@ pub(super) async fn turn(
 			},
 			reply = replied.recv(), if replying => match reply {
 				Some(request) => {
-					let pending = waiting
-						.iter()
-						.position(|(key, until)| *key == request.reply.0 && Instant::now() < *until);
-					if let Some(place) = pending {
-						waiting.remove(place);
+					if waiting.answer(&request.reply.0, Instant::now()) {
 						live.send(Command::Answer(request.reply, Some(request.accepted)));
 					} else {
 						let _ = request.accepted.send(false);
@@ -165,15 +186,26 @@ pub(super) async fn turn(
 					for signal in signals {
 						fold.apply(&signal);
 						if let Signal::Step(step) = signal {
+							let mut waiting_for_asker = false;
 							match &step.act {
 								Act::Ask { key, ask } if answering.waits(ask.asking) => {
-									waiting.push((key.clone(), Instant::now() + wait));
+									let now = Instant::now();
+									if ask.asking == Asking::Question && asker.is_none() {
+										asker = observe.as_ref().and_then(|open| open());
+										if let Some(watch) = &mut asker {
+											waiting.presence(*watch.changes.borrow_and_update(), now);
+										}
+									}
+									waiting_for_asker = waiting.open(key.clone(), ask.asking, now, wait);
 								}
 								Act::Ask { key, .. } => live.send(Command::Answer((key.clone(), None), None)),
-								Act::Settled { key, .. } => waiting.retain(|(waits, _)| waits != key),
+								Act::Settled { key, .. } => waiting.settle(key),
 								_ => {}
 							}
 							sink(step);
+							if waiting_for_asker {
+								sink(Step::of(Act::QuestionStatus(QuestionStatus::WaitingForAsker)));
+							}
 						}
 					}
 					if let Some(receipt) = receipt {

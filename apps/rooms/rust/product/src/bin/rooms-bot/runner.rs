@@ -11,6 +11,8 @@
 mod fold;
 mod input;
 mod lines;
+mod presence;
+pub use presence::{AskerPresence, AskerWatch};
 pub mod thread;
 
 use super::{
@@ -100,7 +102,7 @@ pub struct Ran {
 }
 
 /// What a run is told from outside while it works.
-pub struct Told {
+pub struct Told<'a> {
 	/// What the turn's asker says next, for a harness that holds an exchange.
 	said: mpsc::Receiver<String>,
 	/// Holds true once a reader called the turn off.
@@ -110,6 +112,7 @@ pub struct Told {
 	answering: Answering,
 	/// How long a request a reader can answer waits before it is declined.
 	wait: Duration,
+	asker: Option<Box<dyn Fn() -> Option<AskerWatch> + 'a>>,
 }
 
 /// A reader's answer to the request a key names, or none to decline it.
@@ -139,7 +142,7 @@ impl Answering {
 	}
 }
 
-impl Told {
+impl<'a> Told<'a> {
 	/// A run told `said`, which `called_off` ends when a reader can call the
 	/// turn off. It answers no request until [`Told::answered`].
 	pub fn new(said: mpsc::Receiver<String>, called_off: Option<watch::Receiver<bool>>) -> Self {
@@ -150,6 +153,7 @@ impl Told {
 			replied: mpsc::channel(1).1,
 			answering: Answering::default(),
 			wait: Duration::ZERO,
+			asker: None,
 		}
 	}
 
@@ -160,6 +164,13 @@ impl Told {
 			replied,
 			answering,
 			wait,
+			..self
+		}
+	}
+
+	pub fn observing(self, asker: impl Fn() -> Option<AskerWatch> + 'a) -> Self {
+		Self {
+			asker: Some(Box::new(asker)),
 			..self
 		}
 	}
@@ -393,7 +404,7 @@ fn spawn<T>(
 pub async fn run(
 	harness: &dyn Harness,
 	mut invocation: Invocation,
-	told: Told,
+	told: Told<'_>,
 	place: &Place<'_>,
 	deadline: Duration,
 	shutdown: &mut watch::Receiver<bool>,

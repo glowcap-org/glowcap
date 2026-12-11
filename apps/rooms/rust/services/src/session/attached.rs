@@ -106,6 +106,22 @@ pub struct View<D: Deadline + Tasks + Clone + 'static> {
 	typing: RefCell<Option<typing::KeptTyping<D>>>,
 }
 impl<D: Deadline + Tasks + Clone + 'static> View<D> {
+	/// Select and pin one exact room seat for scalar author reads.
+	pub async fn room_author_presence(
+		&self,
+		conversation: &str,
+	) -> Result<Option<rooms_glowcap::client::workspace::RoomAuthorPresence<D>>, Error> {
+		use rooms_application::content::session::custody::{Coordinate, Role};
+		let snapshot = self.snapshot().await?;
+		let Some(seat) = snapshot.intent.room(conversation).and_then(|room| room.seat) else {
+			return Ok(None);
+		};
+		self.workspace
+			.room_author_presence(Coordinate::new(Role::RoomSeat, seat))
+			.await
+			.map_err(Error::Peer)
+	}
+
 	/// Dial the session a use link names, fetch its capability, and attach.
 	pub async fn attach(runtime: &Runtime, platform: D, link: &str) -> Result<Self, Error> {
 		let reached = link::reach(runtime, platform, link).await?;

@@ -68,6 +68,7 @@ pub enum Notice {
 	/// Retained offline names sent to one arrival as roster state.
 	OfflineRoster(Arc<[String]>),
 	ThreadPublicationsChanged,
+	AuthorPresenceChanged,
 	Profiles(Vec<(String, Arc<crate::room::profile::MemberProfile>)>),
 	Profile {
 		nick: String,
@@ -207,6 +208,7 @@ impl Notice {
 			| Self::Typing { .. }
 			| Self::AuthorityChanged { .. }
 			| Self::ThreadPublicationsChanged
+			| Self::AuthorPresenceChanged
 			| Self::PolicyChanged(_) => Cow::Borrowed(""),
 		}
 	}

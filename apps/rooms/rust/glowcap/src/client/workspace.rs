@@ -31,7 +31,7 @@ pub use acquisition::{Acquisition, AcquisitionRequest, Import, import_arguments}
 pub use directories::{DirectoryAcquisition, DirectoryImport};
 pub use discovery::DirectoryReader;
 pub use presence::{ThreadPublisher, Typing};
-pub use rooms::PublicRoomImport;
+pub use rooms::{PublicRoomImport, RoomAuthorPresence};
 mod observer;
 mod results;
 mod submission;

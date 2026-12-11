@@ -32,6 +32,7 @@ pub fn run() {
 		if let Ok(notice) = result {
 			match notice {
    Notice::ThreadPublicationsChanged=>events.push(json!(["threadPublicationsChanged"])),
+   Notice::AuthorPresenceChanged=>events.push(json!(["roomAuthorPresenceChanged"])),
    Notice::Ended(reason)=>events.push(json!(["ended",reason])),
    Notice::Typing{name,on}=>events.push(json!(["typing",name,on])),
    Notice::Policy(policy)=>events.push(json!(["policyChanged",policy])),

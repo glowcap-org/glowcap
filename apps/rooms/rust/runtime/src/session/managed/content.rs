@@ -327,6 +327,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			| protocol::ROOM_MEMBERS
 			| rooms_application::room::threads::PUBLICATIONS
 			| rooms_application::room::author::READ
+			| rooms_application::server::rooms::author_presence::READ
 			| rooms_application::bridge::ASK => Requirement::new(&[Permission::ObserveWorkspace.key()], &[]),
 			_ => Err(refuse("unknown dependent session method")),
 		}
