@@ -82,7 +82,7 @@ async fn runtime_dial(url: &str, location: &str, handoff: bool) {
 		observed.set(observed.get() + 1);
 		Ok(directory.signaling())
 	};
-	let runtime = rooms_browser::transport::open(&caller, Some(super::page_server()), select, ice.clone())
+	let runtime = rooms_browser::transport::open_for_proof(&caller, Some(super::page_server()), select, ice.clone())
 		.await
 		.unwrap();
 	receiver

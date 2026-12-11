@@ -98,6 +98,12 @@ Deno.test("a link that names a directory is answered there, whatever was used la
 	assert(answers.address.from === "named", "a directory the link named did not read as named");
 });
 
+Deno.test("typing the home directory's address keeps it explicit", () => {
+	const answers = card({ source: "press", address: implied("") }, {}, { address: HOME });
+	assert(answers.address.from === "edited", "the typed address lost to the implied directory");
+	assert(answers.address.value === HOME, "the card erased the reader's explicit route to the home directory");
+});
+
 Deno.test("effective nicknames are offers, not prefilled exact intent", () => {
 	// A link names a room and says nothing about who the reader will be. The
 	// last successful nickname is an outcome, not a new answer: the connected

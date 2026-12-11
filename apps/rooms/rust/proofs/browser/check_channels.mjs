@@ -91,7 +91,16 @@ export async function checkChannels(
 		clearTimeout(timer);
 		const response = await fetch(`${base}/locator`);
 		assert(response.ok);
-		const location = (await response.text()).trim();
+		const advertised = (await response.text()).trim();
+		// The forwarding seam takes a concrete locator. The directory may
+		// advertise iroh alongside its sealed Noise door under the same key.
+		const identity = new URL(advertised);
+		let location = advertised;
+		if (transport === "iroh" && identity.hostname.endsWith(".id")) {
+			const address = identity.hostname.replace(/\.id$/, ".iroh");
+			location = identity.searchParams.get("via")?.split("|").find((door) => new URL(door).hostname === address);
+			assert(location, "the directory advertised no same-key iroh door");
+		}
 		const url = `${base.replace(/^http/, "ws")}/relay?target=${encodeURIComponent(location)}`;
 		if (managed === null) {
 			await evaluate(page, async ({ url, location }) => {
