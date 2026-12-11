@@ -268,11 +268,17 @@ mod tests {
 		write(&memory, "plain.md", b"kept\n", 0);
 		write(&memory, "line\nbreak.md", b"a\n", 1);
 		write(&memory, "bell\u{7}.md", b"a\n", 2);
-		std::fs::write(memory.join(std::ffi::OsStr::from_bytes(b"not-utf8-\xff.md")), b"a\n").unwrap();
+		let invalid = memory.join(std::ffi::OsStr::from_bytes(b"not-utf8-\xff.md"));
+		let unnamed = match std::fs::write(invalid, b"a\n") {
+			Ok(()) => 3,
+			// APFS refuses this byte sequence before there is an entry to list.
+			Err(error) if error.raw_os_error() == Some(nix::libc::EILSEQ) => 2,
+			Err(error) => panic!("could not write the memory fixture: {error}"),
+		};
 		let listed = listing(&dir);
 		let named: Vec<_> = listed.memories.iter().map(|memory| memory.file.as_str()).collect();
 		assert_eq!(named, ["plain.md"]);
-		assert_eq!((listed.unlisted, listed.unnamed), (0, 3));
+		assert_eq!((listed.unlisted, listed.unnamed), (0, unnamed));
 	}
 
 	#[test]
