@@ -141,6 +141,40 @@ pub fn pendingDialForCompletion(self: *const Node, pending: PendingId, route_ind
     return dialView(self, pending, route_index, true);
 }
 
+pub const HandshakeAdmission = enum { ready, wait, stale };
+
+fn issuedRoute(self: *const Node, pending: PendingId, route_index: usize) ?*Dialing {
+    const entry = self.redeems.dials.pending.getPtr(pending) orelse return null;
+    if (entry.* != .dialing) return null;
+    const dial = &entry.dialing;
+    if (dial.cancel_requested or route_index >= dial.plan.paths.len or
+        !dial.attempts.acceptsCompletion(route_index)) return null;
+    return dial;
+}
+
+pub fn handshakeAvailable(self: *const Node, pending: PendingId, route_index: usize) bool {
+    const dial = issuedRoute(self, pending, route_index) orelse return false;
+    return dial.attempts.handshake == 0;
+}
+
+/// A transport can connect concurrently, but sending two authenticated
+/// hellos for this ticket would tell the receiver the peer reconnected.
+pub fn claimHandshake(self: *Node, pending: PendingId, route_index: usize) HandshakeAdmission {
+    const dial = issuedRoute(self, pending, route_index) orelse return .stale;
+    return if (dial.attempts.claimHandshake(route_index)) .ready else .wait;
+}
+
+pub fn hasSiblingInFlight(self: *Node, pending: PendingId, route_index: usize) bool {
+    const dial = issuedRoute(self, pending, route_index) orelse return false;
+    return dial.attempts.hasSiblingInFlight(route_index);
+}
+
+/// The selected provider failed before a wire could send the hello.
+pub fn releaseHandshake(self: *Node, pending: PendingId, route_index: usize) void {
+    const dial = issuedRoute(self, pending, route_index) orelse return;
+    dial.attempts.releaseHandshake(route_index);
+}
+
 /// An issued route can own one retained opening session at a time.
 pub fn pendingDialForOpen(self: *const Node, pending: PendingId, route_index: usize) ?PendingDialView {
     const view = pendingDialForCompletion(self, pending, route_index) orelse return null;
@@ -544,14 +578,7 @@ pub fn claimExporterRetirement(self: *Node, exporter_peer: PeerHandle) bool {
 /// eligible route fails.
 pub fn failed(self: *Node, pending: PendingId, route_index: usize, failure: RouteFailure, detail: []const u8) !Failure {
     const state = &self.redeems.dials;
-    const pending_row = state.pending.getPtr(pending) orelse return .stale;
-    const pending_view = switch (pending_row.*) {
-        .dialing => |*dialing| dialing,
-        .retiring => return .stale,
-    };
-    if (pending_view.cancel_requested) return .stale;
-    if (route_index >= pending_view.plan.paths.len or
-        !pending_view.attempts.acceptsCompletion(route_index)) return .stale;
+    const pending_view = issuedRoute(self, pending, route_index) orelse return .stale;
     const waiter_count = pending_view.waiters.items.len;
 
     const next = pending_view.attempts.previewAfterFailure(pending_view.plan, route_index);

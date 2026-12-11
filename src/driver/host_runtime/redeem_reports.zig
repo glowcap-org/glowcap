@@ -8,7 +8,7 @@
 //! verdict. The common operational attempt runs the single pass here, so a
 //! report never nests inside the core action drain or a provider callback.
 //! A memory refusal keeps the same row and waits for the Host's memory retry
-//! deadline. A closing carrier waits for its own completion instead.
+//! deadline. A closing carrier waits for its own deadline or completion.
 
 const driver_core = @import("driver_core");
 
@@ -33,17 +33,25 @@ fn consumerPermitted(self: *const HostRuntime) bool {
 
 /// Whether some redeem report is ready for the next permitted attempt.
 pub fn readyReportWaiting(self: *const HostRuntime) bool {
+    return readyOpenWaiting(self, false);
+}
+
+fn readyOpenWaiting(self: *const HostRuntime, comptime include_standby: bool) bool {
     for (self.pending_opens.items) |row| switch (row.stage) {
         .opened_report => |report| if (report.wait == .ready) return true,
         .failed_report => |report| if (report.wait == .ready) return true,
-        .resident_dial, .handshake, .retry_wait, .reporting => {},
+        .resident_dial => |dial| if (include_standby and dial.ready and row.outcome == .redeem) {
+            const redeem = row.outcome.redeem;
+            if (self.core.node.dialHandshakeAvailable(redeem.ticket, redeem.route_index)) return true;
+        },
+        .handshake, .retry_wait, .reporting => {},
     };
     return false;
 }
 
-/// A ready report whose attempt can run, so the wait must not park.
-pub fn readyReportRunnable(self: *const HostRuntime) bool {
-    return consumerPermitted(self) and readyReportWaiting(self);
+/// A report or a standby can advance without more provider readiness.
+pub fn pendingOpenRunnable(self: *const HostRuntime) bool {
+    return consumerPermitted(self) and readyOpenWaiting(self, true);
 }
 
 const Result = enum { kept, refused, removed };
@@ -90,7 +98,7 @@ fn reportOpened(self: *HostRuntime, row: *PendingOpen, redeem: anytype, session:
     const opened = row.stage.opened_report;
     const wire = self.wires.get(session.peer_handle);
     if (wire) |open_wire| {
-        if (open_wire.closed and !open_wire.carrierClosed()) {
+        if (open_wire.closed and !open_wire.carrierClosed() and open_wire.carrier_close_deadline_ms != null) {
             // The wire started closing: the report waits for this exact
             // carrier, not for the memory clock.
             row.stage.opened_report.wait = .carrier_closing;
@@ -98,7 +106,7 @@ fn reportOpened(self: *HostRuntime, row: *PendingOpen, redeem: anytype, session:
         }
     }
     if (wire == null or wire.?.closed) {
-        verdicts.failPendingOpenFailure(self, row, opened.close_cause orelse OperationFailure.fromError(Error.ConnectionClosed));
+        verdicts.reportClosedOpen(self, row, wire, opened.close_cause);
         return reportRetired(self, row, redeem);
     }
     row.stage = .reporting;

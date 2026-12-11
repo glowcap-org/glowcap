@@ -238,11 +238,12 @@ pub fn waitAnySource(self: *HostRuntime, timeout_ms: i32, empty_ok: bool) !?usiz
 }
 
 pub fn waitForSource(self: *HostRuntime, limit: descriptor_wait.Wait, empty_ok: bool) !?usize {
-    _ = Internal.progressCarrierCloseDeadlines(self);
+    const carrier_deadline_elapsed = Internal.progressCarrierCloseDeadlines(self);
     if (self.terminal_failure) |failure| return failure.chain.cause;
     try drainReadyWake(self);
     try flushBeforePark(self);
-    return waitPreparedSource(self, limit, empty_ok);
+    // A close deadline can unblock a standby after the caller's open sweep.
+    return waitPreparedSource(self, if (carrier_deadline_elapsed) .poll else limit, empty_ok);
 }
 
 fn drainReadyWake(self: *HostRuntime) !void {

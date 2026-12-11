@@ -512,6 +512,10 @@ pub const Node = struct {
         return (try id_route.validateLocator(locator)) orelse error.UnparseableId;
     }
     pub const beginDialEffect = redeem_dials.beginEffect;
+    pub const claimDialHandshake = redeem_dials.claimHandshake;
+    pub const dialHandshakeAvailable = redeem_dials.handshakeAvailable;
+    pub const releaseDialHandshake = redeem_dials.releaseHandshake;
+    pub const dialHasSiblingInFlight = redeem_dials.hasSiblingInFlight;
     pub const dialEffectBeginnable = redeem_dials.effectBeginnable;
     pub const rollbackDialEffect = redeem_dials.rollbackEffect;
     pub const requestDialCancellations = redeem_dials.requestCancellations;
@@ -524,7 +528,6 @@ pub const Node = struct {
 
     pub const pendingGiftEffects = gift_tickets.count;
     pub const hasPendingGift = gift_tickets.contains;
-
     pub const cancelInlineGive = redeem_dials.cancelInlineGive;
 
     /// Terminal owner cancellation spends every entropy request before an

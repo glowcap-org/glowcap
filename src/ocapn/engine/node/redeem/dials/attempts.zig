@@ -37,6 +37,8 @@ pub const State = struct {
     in_flight: u8 = 0,
     /// Routes whose external attempt reported a terminal refusal.
     failed: u8 = 0,
+    /// The ready carrier permitted to start a CapTP hello for this dial.
+    handshake: u8 = 0,
 
     pub fn initial(plan: model.RouteBundle) Batch {
         var batch: Batch = .{};
@@ -97,6 +99,20 @@ pub const State = struct {
         return self.in_flight & route != 0 and self.failed & route == 0;
     }
 
+    pub fn hasSiblingInFlight(self: State, index: usize) bool {
+        return self.in_flight & ~bit(index) != 0;
+    }
+
+    pub fn claimHandshake(self: *State, index: usize) bool {
+        if (self.handshake != 0) return false;
+        self.handshake = bit(index);
+        return true;
+    }
+
+    pub fn releaseHandshake(self: *State, index: usize) void {
+        self.handshake &= ~bit(index);
+    }
+
     pub fn previewAfterFailure(
         self: State,
         plan: model.RouteBundle,
@@ -129,6 +145,7 @@ pub const State = struct {
         std.debug.assert(self.scheduled & route != 0 and self.failed & route == 0);
         self.in_flight &= ~route;
         self.failed |= route;
+        self.releaseHandshake(index);
     }
 };
 
