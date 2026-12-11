@@ -80,7 +80,7 @@ dependencies = [
 
 [[package]]
 name = "glowcap"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "getrandom",
  "gloo-timers",
@@ -118,7 +118,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "loam-browser-proof"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "glowcap",
  "js-sys",
