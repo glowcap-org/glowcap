@@ -7,6 +7,7 @@ const net = @import("net");
 const driver_core = @import("driver_core");
 
 const lifecycle = @import("lifecycle.zig");
+const open_verdicts = @import("open_verdicts.zig");
 const pending_state = @import("pending.zig");
 const resident_state = @import("resident.zig");
 const host_runtime = @import("../host_runtime.zig");
@@ -275,6 +276,7 @@ fn startAcceptedConn(
 /// closed edge, after which no writable event is owed, is set just before the
 /// read, so the same return lists for it. Returns the bytes fed.
 pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
+    if (open_verdicts.closeExpiredRedeemHandshake(self, wire)) return 0;
     const rl = &wire.link;
     const resident = self.residents.items[rl.index].resident;
     var total: usize = 0;

@@ -7,6 +7,7 @@ const net = @import("net");
 const driver_core = @import("driver_core");
 
 const lifecycle = @import("lifecycle.zig");
+const open_verdicts = @import("open_verdicts.zig");
 const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
@@ -26,6 +27,7 @@ const Wire = HostRuntime.Wire;
 /// writable event owes, so a write that leaves the wire's held input movable
 /// lists it (`held_input.listHeldInput`).
 pub fn writeOutbound(self: *HostRuntime, wire: *Wire) !void {
+    if (open_verdicts.closeExpiredRedeemHandshake(self, wire)) return;
     try writeQueued(self, wire);
     Internal.listHeldInput(self, wire);
 }
@@ -251,9 +253,8 @@ pub fn attemptWith(
         return .retained;
     }
     clearMemoryDebt(self);
-    // A report the drain staged, or one a due attempt's renewed deadline
-    // suppressed a wake for, is runnable now that the deadline is clear.
-    Internal.nudgeReadyReports(self);
+    // A committed report can make a standby runnable outside the open sweep.
+    Internal.nudgeReadyOpens(self);
     return .complete;
 }
 

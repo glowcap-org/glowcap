@@ -368,26 +368,34 @@ fn advanceRow(self: *HostRuntime, row: *PendingOpen) !RowOutcome {
             if (now_ms >= wait.due_ms) return try reissueRetryingDial(self, row);
             return .kept;
         },
-        .handshake => |hs| {
-            const wire = self.wires.get(hs.session.peer_handle);
-            if (wire == null or (wire.?.closed and wire.?.carrierClosed())) {
-                verdicts.failPendingOpenFailure(self, row, hs.close_cause orelse OperationFailure.fromError(Error.ConnectionClosed));
-                return .decided;
-            }
-            if (wire.?.closed) {
-                // The carrier's own close clock owns the remaining wait.
-                row.stage.handshake.deadline_ms = null;
-                return .kept;
-            }
-            if (hs.session.sessionOpen()) {
-                completePendingOpen(self, row);
-                return .decided;
-            }
-            return expireActive(self, row, hs.deadline_ms);
+        .handshake => return advanceHandshake(self, row),
+        .resident_dial => |dial| {
+            if (!dial.ready) return expireActive(self, row, dial.deadline_ms);
+            if (resumeReadyResidentDial(self, row) == .decided) return .decided;
+            return if (row.stage == .handshake) advanceHandshake(self, row) else .kept;
         },
-        .resident_dial => |dial| return expireActive(self, row, dial.deadline_ms),
         .opened_report, .failed_report, .reporting => return .kept,
     }
+}
+
+fn advanceHandshake(self: *HostRuntime, row: *PendingOpen) RowOutcome {
+    const hs = row.stage.handshake;
+    const bound = self.wires.get(hs.session.peer_handle);
+    if (bound) |wire| {
+        if (!wire.closed) {
+            if (hs.session.sessionOpen()) return completePendingOpen(self, row);
+            if (self.nowMs() < (hs.deadline_ms orelse return .kept)) return .kept;
+            if (row.outcome != .redeem) return expireActive(self, row, hs.deadline_ms);
+            Internal.closeWire(self, wire, Error.HandshakeTimedOut);
+        }
+        if (verdicts.waitForHandshakeClose(self, row, wire)) {
+            // The carrier's own close clock owns the remaining wait.
+            row.stage.handshake.deadline_ms = null;
+            return .kept;
+        }
+    }
+    verdicts.reportClosedOpen(self, row, bound, hs.close_cause);
+    return .decided;
 }
 
 fn expireActive(self: *HostRuntime, row: *PendingOpen, deadline_ms: ?i64) RowOutcome {
@@ -439,7 +447,7 @@ fn reportAcceptOpened(self: *HostRuntime, observation: SessionAcceptObservation,
 /// session, the wire and the close cause until the reporter commits it. Any
 /// other row commits here, which lists the wire if it holds input the open
 /// held (`held_input.listOpened`).
-fn completePendingOpen(self: *HostRuntime, row: *PendingOpen) void {
+fn completePendingOpen(self: *HostRuntime, row: *PendingOpen) RowOutcome {
     const hs = row.stage.handshake;
     const peer_handle = hs.session.peer_handle;
     const commits = row.outcome != .redeem;
@@ -461,6 +469,7 @@ fn completePendingOpen(self: *HostRuntime, row: *PendingOpen) void {
             admission.release();
         },
     }
+    return .decided;
 }
 
 /// The row whose parked resident connect carries `request_id`.
@@ -577,13 +586,30 @@ fn reissueRetryingDial(self: *HostRuntime, row: *PendingOpen) !RowOutcome {
     return .kept;
 }
 
-/// Claim a staged dial's completed resident connect: finish it, bind the
-/// channel-proved key and the wire, move the row to the handshake stage, and
-/// start the wire. `DialAttempt.finish` consumes the request,
-/// so a failure settles the row failed with nothing left to cancel.
+/// Remember a completed connect and start its handshake if admitted.
 pub fn adoptPendingResidentDial(self: *HostRuntime, resident_index: usize, row: *PendingOpen) void {
+    std.debug.assert(row.stage.resident_dial.resident == resident_index);
+    row.stage.resident_dial.ready = true;
+    _ = resumeReadyResidentDial(self, row);
+}
+
+fn resumeReadyResidentDial(self: *HostRuntime, row: *PendingOpen) RowOutcome {
     const dial = &row.stage.resident_dial;
-    std.debug.assert(dial.resident == resident_index);
+    if (expireActive(self, row, dial.deadline_ms) == .decided) return .decided;
+    const resident_index = dial.resident;
+    if (row.outcome == .redeem) {
+        const redeem = row.outcome.redeem;
+        switch (self.core.node.claimDialHandshake(redeem.ticket, redeem.route_index)) {
+            .wait => {
+                // The active handshake owns the wake while this carrier waits.
+                dial.deadline_ms = null;
+                return .kept;
+            },
+            .stale => return .kept,
+            .ready => {},
+        }
+    }
+    if (dial.deadline_ms == null) dial.deadline_ms = handshakeDeadline(self);
     const session = dial.session;
     const deadline_ms = dial.deadline_ms;
     const resident = self.residents.items[resident_index].resident;
@@ -593,20 +619,31 @@ pub fn adoptPendingResidentDial(self: *HostRuntime, resident_index: usize, row: 
             break :blk conn;
         },
         .failed => |failure| {
-            // The servicing step drains whatever a failed dial queued.
-            _ = retryOrFailResidentDial(self, row, resident_index, failure);
-            return;
+            if (row.outcome == .redeem) {
+                const redeem = row.outcome.redeem;
+                self.core.node.releaseDialHandshake(redeem.ticket, redeem.route_index);
+            }
+            return retryOrFailResidentDial(self, row, resident_index, failure);
         },
     };
     defer if (conn.deinit()) |failure| Internal.noteTerminalFailureChain(self, failure);
-    const conn_id = conn.borrow() orelse return verdicts.failPendingOpen(self, row, error.ProviderContract);
-    const remote_key = resident.connRemoteKey(conn_id) catch |err| return verdicts.failPendingOpen(self, row, err);
+    const conn_id = conn.borrow() orelse {
+        verdicts.failPendingOpen(self, row, error.ProviderContract);
+        return .decided;
+    };
+    const remote_key = resident.connRemoteKey(conn_id) catch |err| {
+        verdicts.failPendingOpen(self, row, err);
+        return .decided;
+    };
     row.stage = .{ .handshake = .{ .session = session, .deadline_ms = deadline_ms } };
     if (remote_key) |key| {
         session.served.port.peer.bindVerifiedChannelKey(key);
     }
-    Internal.adoptResidentConn(self, session, resident_index, &conn) catch |err| return verdicts.failPendingOpen(self, row, err);
-    // The hello's flush action drained to a no-op while the wire did not
-    // exist yet. The start writes that queued frame.
+    Internal.adoptResidentConn(self, session, resident_index, &conn) catch |err| {
+        verdicts.failPendingOpen(self, row, err);
+        return .decided;
+    };
+    // Start writes the hello queued before the wire existed.
     Internal.startAdoptedWire(self, session);
+    return .kept;
 }

@@ -27,6 +27,10 @@ const prepareAcceptOwnershipRuntime = fixtures.prepareAcceptOwnershipRuntime;
 const frame_cap = fixtures.frame_cap;
 const opts = fixtures.opts;
 
+test {
+    _ = @import("identity_race_test.zig");
+}
+
 test "HostRuntime preserves configured and adopted feature vocabulary" {
     const allocator = std.testing.allocator;
     var threaded = std.Io.Threaded.init(allocator, .{});

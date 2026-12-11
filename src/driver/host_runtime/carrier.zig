@@ -241,7 +241,13 @@ pub fn progressWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
         // read buffer to the pool. One that cannot still owns the operation
         // and joins it at release: a timeout cannot fabricate physical
         // completion.
-        break :blk resident.connAbortOutcome(rl.conn, mode) orelse return;
+        break :blk resident.connAbortOutcome(rl.conn, mode) orelse {
+            if (!wire.detached) if (Internal.pendingOpenFor(self, wire.session)) |row| {
+                updateOpenCloseVerdict(row, wire.close_failure);
+                Internal.nudgeIfWorkRemains(self);
+            };
+            return;
+        };
     } else resident.connCloseOutcome(rl.conn, mode);
     switch (outcome) {
         .complete => finishWireCarrierClose(self, wire),
@@ -256,11 +262,9 @@ pub fn progressWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
     }
 }
 
-/// Record a staged session's carrier completion on the row that owns it,
-/// keeping an earlier specific cause when this close names none. The core
-/// session stays owned until the reporter retires it: a carrier-closing
-/// report becomes ready, and one waiting on memory keeps its memory wait.
-fn noteOpenCarrierClosed(row: *pending_state.Open, cause: ?OperationFailure) void {
+/// Give a staged open its carrier verdict at completion or at its close
+/// deadline. A report waiting on memory keeps that wait.
+fn updateOpenCloseVerdict(row: *pending_state.Open, cause: ?OperationFailure) void {
     switch (row.stage) {
         .handshake => |*handshake| handshake.close_cause = cause orelse handshake.close_cause,
         .opened_report => |*opened| {
@@ -289,7 +293,7 @@ fn finishWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
     // A staged dial reports through its dial path; it was never visible to the
     // close observer, so its seat goes back unused.
     if (Internal.pendingOpenFor(self, wire.session)) |row| {
-        noteOpenCarrierClosed(row, wire.close_failure);
+        updateOpenCloseVerdict(row, wire.close_failure);
         releaseCloseEvent(self);
         Internal.nudgeIfWorkRemains(self);
         return;

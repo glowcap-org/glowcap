@@ -365,20 +365,17 @@ pub fn nudgeIfWorkRemains(self: *HostRuntime) void {
             return;
         }
     }
-    if (Internal.readyReportRunnable(self) or Internal.sweepWorkRemains(self, null))
+    if (Internal.pendingOpenRunnable(self) or Internal.sweepWorkRemains(self, null))
         rs.postWake() catch |err| self.noteTerminalFailure(err);
 }
 
-/// Post the stepped readiness wake for a ready redeem report that a permitted
-/// attempt can run now (`redeem_reports.readyReportRunnable`). A report
-/// waiting on memory or a carrier posts nothing: its own deadline or carrier
-/// completion wakes it.
-pub fn nudgeReadyReports(self: *HostRuntime) void {
+/// Post the stepped readiness wake for a runnable open or its report.
+pub fn nudgeReadyOpens(self: *HostRuntime) void {
     const rs = switch (self.drive) {
         .blocking => return,
         .stepped => |*stepped| &stepped.ready_set,
     };
-    if (Internal.readyReportRunnable(self)) rs.postWake() catch |err| self.noteTerminalFailure(err);
+    if (Internal.pendingOpenRunnable(self)) rs.postWake() catch |err| self.noteTerminalFailure(err);
 }
 
 /// The turn is ending: every resident hands its staged sends to the kernel
@@ -475,7 +472,7 @@ pub fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
             const deadline = row.stage.wakeDeadlineMs() orelse continue;
             nearest = @min(nearest orelse deadline, deadline);
         }
-        if (Internal.readyReportRunnable(self)) nearest = @min(nearest orelse now_ms, now_ms);
+        if (Internal.pendingOpenRunnable(self)) nearest = @min(nearest orelse now_ms, now_ms);
     }
     const clocks = [_]?i64{ self.nearest_carrier_close_ms, self.core.memory_retry_due_ms, self.resident_retry_due_ms };
     for (clocks) |clock| if (clock) |deadline| {

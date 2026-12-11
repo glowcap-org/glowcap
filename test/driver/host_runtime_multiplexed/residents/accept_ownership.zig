@@ -40,6 +40,8 @@ pub const AcceptOwnershipResident = struct {
     dialed: [2]bool = @splat(false),
     /// Every `startConnect` call, whether it admitted or refused.
     dial_starts: usize = 0,
+    /// A keyed route this fixture can dial while its synthetic listener stays on its own transport.
+    dial_transport: ?[]const u8 = null,
     dial_start_hook: ?*const fn (*anyopaque) void = null,
     dial_start_ctx: *anyopaque = undefined,
     hold_connect: bool = false,
@@ -49,6 +51,7 @@ pub const AcceptOwnershipResident = struct {
     fail_listener_finish: bool = false,
     /// When set, `connRemoteKey` breaks the provider contract.
     fail_remote_key: bool = false,
+    remote_key: ?glowcap.foundation.crypto.PeerKey = null,
     /// When set, a drain reports more records than its buffer holds.
     overreport_drain: bool = false,
     /// When set, closing the accepted connection reports this failure.
@@ -77,6 +80,7 @@ pub const AcceptOwnershipResident = struct {
     /// When set, every write lands here, so a raw partner can read the
     /// runtime's hello. A refused append fails the write.
     written: ?*std.ArrayList(u8) = null,
+    write_blocked: bool = false,
     /// A close that stays pending until the test clears this: a carrier the
     /// resident completes on its own terms, with no abort to cut it short.
     close_pending: bool = false,
@@ -309,9 +313,12 @@ pub const AcceptOwnershipResident = struct {
     }
 
     fn startConnect(ctx: *anyopaque, request_id: usize, locator: model.PeerLocator, _: net.netlayer.OperationOptions, _: net.netlayer.DialOrigin) net.MultiplexedDialRawStartOutcome {
-        const index = transportIndex(locator.transport) orelse
-            return .{ .failed = .init(error.InvalidAddress) };
         const self = of(ctx);
+        const index = transportIndex(locator.transport) orelse configured: {
+            const name = self.dial_transport orelse return .{ .failed = .init(error.InvalidAddress) };
+            if (!std.mem.eql(u8, locator.transport, name)) return .{ .failed = .init(error.InvalidAddress) };
+            break :configured 0;
+        };
         self.dial_starts += 1;
         if (self.dial_start_hook) |run| run(self.dial_start_ctx);
         if (self.dial_failure) |failure| return .{ .failed = failure };
@@ -329,8 +336,8 @@ pub const AcceptOwnershipResident = struct {
 
     fn finishConnect(ctx: *anyopaque, _: usize) net.MultiplexedDialRawFinishOutcome {
         const self = of(ctx);
-        if (!self.connect_succeeds) return .{ .failed = .init(error.ConnectionLost) };
         self.pending_connect = null;
+        if (!self.connect_succeeds) return .{ .failed = .init(error.ConnectionLost) };
         return .{ .connected = conn_id };
     }
 
@@ -445,7 +452,9 @@ pub const AcceptOwnershipResident = struct {
     }
 
     fn tryWrite(ctx: *anyopaque, _: usize, bytes: []const u8) isize {
-        const out = of(ctx).written orelse return @intCast(bytes.len);
+        const self = of(ctx);
+        if (self.write_blocked) return net.multiplexed_resident.would_block;
+        const out = self.written orelse return @intCast(bytes.len);
         // tolerant: a refused capture fails this write, so the runtime closes
         // the wire and the scenario that set the capture fails on it.
         out.appendSlice(std.testing.allocator, bytes) catch return -1;
@@ -462,8 +471,9 @@ pub const AcceptOwnershipResident = struct {
     }
 
     fn connRemoteKey(ctx: *anyopaque, _: usize) net.multiplexed_resident.ContractError!?glowcap.foundation.crypto.PeerKey {
-        if (of(ctx).fail_remote_key) return error.ProviderContract;
-        return null;
+        const self = of(ctx);
+        if (self.fail_remote_key) return error.ProviderContract;
+        return self.remote_key;
     }
 };
 
