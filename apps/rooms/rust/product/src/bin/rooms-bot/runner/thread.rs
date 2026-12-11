@@ -16,7 +16,7 @@
 use super::{
 	EXIT_GRACE, Finish, Heard, LONG_LINE, Lines, Place, Ran, Read, Replied, Spawned, Told, Watched,
 	fold::{Fold, decide},
-	input::{Ids, writer},
+	input::{Ids, Writer, writer},
 	reap, spawn,
 };
 use crate::bot::{
@@ -24,12 +24,13 @@ use crate::bot::{
 	error::Error,
 	harness::{Act, Harness, Invocation, Signal, Stdin, Step, Thread},
 };
+use events::{Ended, Event, Events, Publisher};
 use std::time::Duration;
 use tokio::{
 	io::BufReader,
 	process::ChildStdout,
 	signal::unix::Signal as ChildSignal,
-	sync::{broadcast::error::RecvError, mpsc, oneshot, watch},
+	sync::{mpsc, oneshot, watch},
 	task::JoinHandle,
 	time::{Instant, sleep_until, timeout},
 };
@@ -56,7 +57,7 @@ enum Command {
 	/// Stop the turn's work.
 	Cancel,
 	/// Settle the harness's request `key` with `answer`, or decline it.
-	Answer(Replied),
+	Answer(Replied, Option<oneshot::Sender<bool>>),
 	/// Change one of the session's settings, and answer once the harness
 	/// does, or at once when the session cannot take it.
 	Set {
@@ -67,37 +68,10 @@ enum Command {
 	End,
 }
 
-/// What the task that holds a thread tells the turn under way.
-enum Event {
-	/// The thread took the turn [`Command::Begin`] asked for, or could not.
-	/// Every event before it belongs to an earlier turn.
-	Begun {
-		taken: bool,
-	},
-	Signals(Vec<Signal>),
-	/// The turn settled. A thread that is not `ready` is closing.
-	Settled {
-		ready: bool,
-		/// How many lines said to the thread it took since its turn began.
-		said: u64,
-	},
-	/// The thread has no session to cancel in.
-	Uncancellable,
-	/// The process ended and its group was reaped.
-	Ended(Ended),
-}
-
-/// How a held process ended.
-struct Ended {
-	code: Option<i32>,
-	tail: String,
-	notes: Vec<String>,
-}
-
 /// A turn's hold on a live thread. Dropping it closes the process.
 pub struct Live {
 	commands: mpsc::UnboundedSender<Command>,
-	events: mpsc::UnboundedReceiver<Event>,
+	events: Events,
 	reported: watch::Receiver<Reported>,
 	task: JoinHandle<()>,
 	/// Closes when the task holding the process ends, so a waiter learns the
@@ -167,7 +141,7 @@ struct Held {
 	thread: Box<dyn Thread>,
 	ids: Ids,
 	stdout: ChildStdout,
-	input: mpsc::UnboundedSender<String>,
+	input: Writer,
 	child_signal: ChildSignal,
 	watched: Watched,
 	reported: watch::Sender<Reported>,
@@ -177,19 +151,15 @@ struct Held {
 	ended: watch::Sender<()>,
 }
 
-fn write(input: Option<&mpsc::UnboundedSender<String>>, lines: Vec<String>) {
+fn write(input: Option<&Writer>, lines: Vec<String>) {
 	if let Some(input) = input {
-		for line in lines {
-			// best-effort: a process that stopped reading ends, which the task
-			// reads next.
-			let _ = input.send(line);
-		}
+		input.write(lines);
 	}
 }
 
 /// Write the thread's close lines, and close the input once the thread has
 /// no answer to wait for.
-fn closing(thread: &mut dyn Thread, input: &mut Option<mpsc::UnboundedSender<String>>) -> Phase {
+fn closing(thread: &mut dyn Thread, input: &mut Option<Writer>) -> Phase {
 	write(input.as_ref(), thread.close());
 	if thread.settled() {
 		*input = None;
@@ -202,12 +172,7 @@ fn closing(thread: &mut dyn Thread, input: &mut Option<mpsc::UnboundedSender<Str
 /// Decline each request in `signals`, which no turn hears, so the harness
 /// does not wait on it. What declining reports of the thread is kept and the
 /// rest dropped.
-fn decline_unheard(
-	thread: &mut dyn Thread,
-	kept: &mut reported::Kept,
-	input: Option<&mpsc::UnboundedSender<String>>,
-	signals: Vec<Signal>,
-) {
+fn decline_unheard(thread: &mut dyn Thread, kept: &mut reported::Kept, input: Option<&Writer>, signals: Vec<Signal>) {
 	for signal in signals {
 		if let Signal::Step(step) = signal
 			&& let Act::Ask { key, .. } = step.act
@@ -221,7 +186,7 @@ fn decline_unheard(
 }
 
 /// The task that holds one process until it ends.
-async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events: mpsc::UnboundedSender<Event>) {
+async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events: Publisher) {
 	let Held {
 		ended: _ended,
 		mut thread,
@@ -237,9 +202,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	let mut kept = reported::Kept::new(reported);
 	// best-effort: a turn that left hears no event, and the bot hears the end
 	// from the reaped group.
-	let tell = |event: Event| {
-		let _ = events.send(event);
-	};
+	let tell = async |event: Event| events.tell(event).await;
 	let mut stdout = BufReader::new(stdout);
 	let mut reading = Lines::default();
 	let mut phase = Phase::Turn;
@@ -281,7 +244,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 							Phase::Between { .. } => thread.next(&ids.mint(), &prompt),
 							Phase::Turn | Phase::Closing { .. } => None,
 						};
-						tell(Event::Begun { taken: lines.is_some() });
+						tell(Event::Begun { taken: lines.is_some() }).await;
 						if let Some(lines) = lines {
 							write(input.as_ref(), lines);
 							phase = Phase::Turn;
@@ -305,14 +268,21 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 						},
 						Phase::Closing { .. } => {}
 					},
-					Some(Command::Answer((key, answer))) => {
-						if matches!(phase, Phase::Turn) {
+					Some(Command::Answer((key, answer), receipt)) => {
+						if let (Phase::Turn, Some(input)) = (&phase, input.as_ref()) {
+							let Some((settle, in_flight)) = events.answer().await else { continue };
 							let out = thread.answer(&key, answer);
-							write(input.as_ref(), out.lines);
 							let signals = kept.keep(out.signals);
-							if !signals.is_empty() {
-								tell(Event::Signals(signals));
-							}
+							input.confirm(out.lines, move |written| {
+								let _in_flight = in_flight;
+								if written {
+									let _ = settle.send(Event::Signals(signals, receipt));
+								} else if let Some(receipt) = receipt {
+									let _ = receipt.send(false);
+								}
+							});
+						} else if let Some(receipt) = receipt {
+							let _ = receipt.send(false);
 						}
 					}
 					Some(Command::Set { set, settled }) => {
@@ -325,12 +295,13 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 									write(input.as_ref(), out.lines);
 									let signals = kept.keep(out.signals);
 									if !signals.is_empty() {
-										tell(Event::Signals(signals));
+										tell(Event::Signals(signals, None)).await;
 									}
 								}
-								None => tell(Event::Uncancellable),
+								None => tell(Event::Uncancellable).await,
 							}
-							if let Some(next) = settle(&mut *thread, &mut input, idle, said, &tell) {
+							if let Some((done, next)) = settle(&mut *thread, &mut input, idle, said) {
+								tell(done).await;
 								phase = next;
 							}
 						}
@@ -353,9 +324,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					match phase {
 						Phase::Turn => {
 							if !signals.is_empty() {
-								tell(Event::Signals(signals));
+								tell(Event::Signals(signals, None)).await;
 							}
-							if let Some(next) = settle(&mut *thread, &mut input, idle, said, &tell) {
+							if let Some((done, next)) = settle(&mut *thread, &mut input, idle, said) {
+								tell(done).await;
 								phase = next;
 							}
 						}
@@ -388,31 +360,27 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
-	tell(Event::Ended(Ended { code, tail, notes }));
+	tell(Event::Ended(Ended { code, tail, notes })).await;
 }
 
 /// The phase after a turn that settled, which the turn hears with the `said`
 /// lines the thread took, or none while it works. A thread ready for its next
 /// turn waits for it at most `idle`.
-fn settle(
-	thread: &mut dyn Thread,
-	input: &mut Option<mpsc::UnboundedSender<String>>,
-	idle: Duration,
-	said: u64,
-	tell: &dyn Fn(Event),
-) -> Option<Phase> {
+fn settle(thread: &mut dyn Thread, input: &mut Option<Writer>, idle: Duration, said: u64) -> Option<(Event, Phase)> {
 	if !thread.settled() {
 		return None;
 	}
 	let ready = thread.ready();
-	tell(Event::Settled { ready, said });
-	Some(if ready {
-		Phase::Between {
-			until: Instant::now() + idle,
-		}
-	} else {
-		closing(thread, input)
-	})
+	Some((
+		Event::Settled { ready, said },
+		if ready {
+			Phase::Between {
+				until: Instant::now() + idle,
+			}
+		} else {
+			closing(thread, input)
+		},
+	))
 }
 
 /// A harness that holds a thread, started and not yet through its first
@@ -469,7 +437,7 @@ pub fn open(
 	let input = writer(stdin);
 	write(Some(&input), thread.open(&ids.mint(), &prompt));
 	let (commands, commanded) = mpsc::unbounded_channel();
-	let (told_turn, events) = mpsc::unbounded_channel();
+	let (told_turn, events) = Publisher::channel();
 	let (reports, reported) = watch::channel(Reported::default());
 	let (ended_tx, ended) = watch::channel(());
 	let held = Held {
@@ -493,6 +461,7 @@ pub fn open(
 	Ok(Ok(Opened { live, asked }))
 }
 
+mod events;
 mod parked;
 mod reported;
 mod turn;

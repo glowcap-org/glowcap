@@ -18,7 +18,7 @@
 //! stopped being followed and never a turn still working or one that
 //! finished.
 use super::{Env, deliver::within};
-use crate::bot::runner::{Answering, Replied};
+use crate::bot::runner::{Answering, RequestedAnswer};
 use crate::bot::{
 	harness::{Asking, Step},
 	ledger::TurnId,
@@ -41,7 +41,7 @@ use std::{
 	time::Duration,
 };
 use tokio::{
-	sync::{Notify, broadcast, watch},
+	sync::{Notify, mpsc, oneshot, watch},
 	time::Instant,
 };
 
@@ -114,7 +114,7 @@ pub struct Feed {
 	/// and the operator's reference once it lists the turn.
 	answering: Cell<Answering>,
 	/// What readers answered, for the run that waits on the requests.
-	replied: broadcast::Sender<Replied>,
+	replied: RefCell<Option<mpsc::Sender<RequestedAnswer>>>,
 }
 
 /// The sender and route named by an admitted line that asked this turn.
@@ -137,6 +137,7 @@ impl Asker {
 /// Refuses an answer to a request that already settled.
 pub const SETTLED: &str = "The request was already settled.";
 /// Refuses an answer the request does not offer.
+const REPLY_QUEUE_FULL: &str = "The agent has too many answers waiting. Try again.";
 pub const NOT_OFFERED: &str = "The request does not offer that answer.";
 /// How many answers wait for the run to read them. A run reads each as it
 /// comes, and every waiting request takes one answer.
@@ -251,8 +252,10 @@ impl Feed {
 	}
 
 	/// Which requests a reader can answer, and the answers they give.
-	pub fn answers(&self) -> (Answering, broadcast::Receiver<Replied>) {
-		(self.answering.get(), self.replied.subscribe())
+	pub fn answers(&self) -> (Answering, mpsc::Receiver<RequestedAnswer>) {
+		let (send, receive) = mpsc::channel(REPLIES);
+		self.replied.replace(Some(send));
+		(self.answering.get(), receive)
 	}
 
 	/// The operator's reference lists the turn, so the operator answers any
@@ -266,8 +269,8 @@ impl Feed {
 
 	/// Answer the waiting request whose control is numbered `control` with
 	/// `reply`. The run that waits on it settles it.
-	/// The first answer is the request's only one.
-	pub fn answer(&self, control: Held, reply: Reply) -> Result<(), &'static str> {
+	/// The receipt reports whether the runner was still waiting.
+	pub fn answer(&self, control: Held, reply: Reply) -> Result<oneshot::Receiver<bool>, &'static str> {
 		let mut inner = self.inner.borrow_mut();
 		if !matches!(inner.state, Lifecycle::Feeding { .. }) {
 			return Err(SETTLED);
@@ -281,9 +284,21 @@ impl Feed {
 		let key = key.to_owned();
 		// A run that already ended has stopped waiting, and its record
 		// declines what it left waiting.
-		self.replied.send((key, answer)).map_err(|_| SETTLED)?;
+		let (accepted, receipt) = oneshot::channel();
+		self.replied
+			.borrow()
+			.as_ref()
+			.ok_or(SETTLED)?
+			.try_send(RequestedAnswer {
+				reply: (key, answer),
+				accepted,
+			})
+			.map_err(|error| match error {
+				mpsc::error::TrySendError::Full(_) => REPLY_QUEUE_FULL,
+				mpsc::error::TrySendError::Closed(_) => SETTLED,
+			})?;
 		inner.record.answered(control);
-		Ok(())
+		Ok(receipt)
 	}
 
 	/// The control of the request the step numbered `entry` asks while it
