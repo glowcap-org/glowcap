@@ -337,10 +337,10 @@ impl Record {
 		let Some(kind) = Word::new(thread::KIND) else {
 			return false;
 		};
-		self.apply(Change::Within(Linked {
+		self.apply(Change::Within(Some(Linked {
 			kind,
 			reference: number,
-		}))
+		})))
 	}
 
 	/// The title a turn asked `asked` takes: its first line, flat and cut to

@@ -182,10 +182,18 @@ impl Ledger {
 			return None;
 		};
 		let part = parts.get(*sent)?;
-		let does = match (*sent, self.agent.get(&id)) {
-			(0, Some(AgentLine::Posted { line, .. })) => Does::Rewrite { line: *line },
-			(_, Some(AgentLine::Posted { replies, .. } | AgentLine::Without { replies })) => Does::placed(replies.0),
-			_ => Does::plain(),
+		let (conversation, does) = match self.reply_route(id) {
+			Some(route) => (ConversationId::new(route.conversation()), Does::plain()),
+			None => (
+				conversation,
+				match (*sent, self.agent.get(&id)) {
+					(0, Some(AgentLine::Posted { line, .. })) => Does::Rewrite { line: *line },
+					(_, Some(AgentLine::Posted { replies, .. } | AgentLine::Without { replies })) => {
+						Does::placed(replies.0)
+					}
+					_ => Does::plain(),
+				},
+			),
 		};
 		Some(Flight {
 			slot: Slot::Reply,

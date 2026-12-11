@@ -28,6 +28,15 @@ Advancing the queue additionally requires the harness and delivery to settle.
 The room-state and paused-clock checks exercise the Rust paths.
 [Asker grace laws](rooms/asker_grace_laws/LAWS.bend)
 
+### Rooms direct send settlement
+
+Closing a DM during settlement can remove a dead line handle from a confirmed
+unresolved receipt. The posted identity and file outcome survive. Every
+terminal receipt, including a terminal unknown outcome, is immutable, and
+recovery never dispatches the post again. The managed process checks exercise
+text and file settlement after Close.
+[Direct settlement laws](rooms/direct_settlement_laws/LAWS.bend)
+
 ### Spill growth
 
 During an append-only run of non-saturating growth, the sum of old capacities

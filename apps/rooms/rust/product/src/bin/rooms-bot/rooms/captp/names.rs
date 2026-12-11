@@ -67,3 +67,16 @@ impl Names {
 		self.own.get(room).is_some_and(|nick| same_nick(nick, from))
 	}
 }
+
+pub(super) fn undeclared_room_name(
+	conversations: &[rooms_application::content::session::workspace::Conversation],
+) -> Option<&str> {
+	conversations.iter().find_map(|row| match row {
+		rooms_application::content::session::workspace::Conversation::Room(room)
+			if room.profile.kind == rooms_application::room::profile::MemberKind::Undeclared =>
+		{
+			room.id.text().as_str()
+		}
+		_ => None,
+	})
+}

@@ -101,7 +101,7 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 			Content::Failure | Content::Availability => {
 				self.notice(Notice::Refused)?;
 				self.log(&format!("the notice could not be sent: {reason}"));
-				finish(self.env, self.id, self.line.conversation)?;
+				finish(self.env, self.id)?;
 				Ok(Next::Finished)
 			}
 		}

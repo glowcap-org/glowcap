@@ -111,3 +111,4 @@ export const liveWaitingOnAskers = (askers: readonly string[]) =>
 	`Waiting for ${
 		askers.length < 2 ? askers.join("") : `${askers.slice(0, -1).join(", ")} or ${askers.slice(-1).join("")}`
 	} to answer`;
+export const liveDirectContinuationUnconfirmed = "Couldn't finish reconnecting to a pending question.";

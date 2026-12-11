@@ -144,7 +144,7 @@ pub fn call<R: Rooms>(env: &Env<'_, R>, heard: &Heard) -> Result<Called, Why> {
 			_ => None,
 		})
 		.ok_or(Why::Closed)?;
-	if feed.conversation() != &heard.conversation {
+	if !feed.acts_in(&heard.conversation) {
 		return Err(Why::Elsewhere);
 	}
 	if !feed.asked_by(heard.line.asker()) {

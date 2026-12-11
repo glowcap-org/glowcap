@@ -125,6 +125,7 @@ pub fn run() {
 		custody,
 		outgoing: List::default(),
 		bridges: Default::default(),
+		continuations: Default::default(),
 		effects: List::new(vec![receipt]).unwrap(),
 	};
 	let encoded = records::encode(&record).unwrap();

@@ -49,6 +49,9 @@ def coverage(event_name, ref, event, paths):
     domains = [domain for domain in DOMAINS if domain.name in inputs and domain.name != SOURCE]
     selected_phases = tuple(dict.fromkeys(phase for domain in domains for phase in domain.phases))
     if event_name == "pull_request" and all(domain.phases for domain in domains):
+        # A focused witness can also own a proof in an otherwise broad group.
+        owned_phases = (phase for phase, owners in NIGHTLY.items() if any(path.startswith(owners) for path in paths))
+        selected_phases = tuple(dict.fromkeys((*selected_phases, *owned_phases)))
         scope = next(iter(selected_phases), SOURCE)
         if len(selected_phases) > 1 or scope not in LINUX_ONLY:
             scope = FOCUSED

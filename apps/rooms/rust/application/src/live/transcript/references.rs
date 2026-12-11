@@ -103,7 +103,7 @@ impl Transcript {
 	pub(super) fn check_reference_change(&self, change: &Change) -> Result<(), Refusal> {
 		let (position, added) = match change {
 			Change::Stop(Some(control)) => (Position::Stop, Some(Reference::Control(control))),
-			Change::Within(link) => (Position::Within, Some(Reference::Linked(link))),
+			Change::Within(Some(link)) => (Position::Within, Some(Reference::Linked(link))),
 			Change::Open(entry) => (Position::Entry(entry.id), Reference::in_content(&entry.content)),
 			Change::Rewrite { id, body } => (Position::Entry(*id), Reference::in_body(body)),
 			_ => return Ok(()),

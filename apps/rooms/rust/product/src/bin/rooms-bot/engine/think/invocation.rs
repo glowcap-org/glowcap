@@ -71,7 +71,9 @@ async fn invoke_with<R: Rooms>(
 		let told = match &feed {
 			Some(feed) => {
 				let (answering, replied) = feed.answers();
-				let told = told.answered(replied, answering, thread::REQUEST_WAIT);
+				let told = told.answered(replied, answering, thread::REQUEST_WAIT).continuing(
+					feed.direct_run(|turn, scope| env.ledger.borrow_mut().bind_reply_route(env.store, turn, scope)),
+				);
 				match feed.room_asker() {
 					Some(author) if answering.questions => {
 						let conversation = inputs.conversation;

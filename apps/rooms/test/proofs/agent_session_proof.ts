@@ -152,7 +152,47 @@ async function proveBotExit(
 	console.log("A hard bot exit withdraws its session, and the replacement works from the same page and room seat.");
 }
 
-async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
+async function proveLocalDirectReload(reader: Page) {
+	const pending = reader.getByRole("button", { name: /scout.*opens the full record to answer/i });
+	const opened = reader.getByRole("dialog").last();
+	await reader.click("#settingsBtn");
+	await reader.click("#sessionTab");
+	const keeping = reader.locator('#keepHistoryToggle[aria-checked="true"]');
+	if (await keeping.isVisible()) await keeping.click();
+	await reader.locator('#keepHistoryToggle[aria-checked="false"]').waitFor();
+	await reader.keyboard.press("Escape");
+	await openDmTo(reader, "scout");
+
+	const ask = async () => {
+		await say(reader, "ask-color:");
+		await pending.click();
+		await opened.getByRole("button", { name: "red", exact: true }).waitFor();
+	};
+	const reconnect = async () => {
+		await reader.reload();
+		await namedRoomRow(reader, room).click();
+		await openDmTo(reader, "scout");
+		await pending.waitFor();
+	};
+	await ask();
+	await reconnect();
+	await reconnect();
+	await pending.click();
+	await opened.getByRole("button", { name: "red", exact: true }).click();
+	await reader.keyboard.press("Escape");
+	await reader.locator("#log").getByText("accept red", { exact: true }).waitFor();
+
+	await ask();
+	await reconnect();
+	await pending.click();
+	await opened.getByRole("button", { name: /^Stop:/ }).click();
+	await opened.getByText("Stopped", { exact: true }).waitFor();
+	await reader.keyboard.press("Escape");
+	await say(reader, "steps:after the stopped question");
+	await reader.locator("#log").getByText("after the stopped question", { exact: true }).waitFor();
+}
+
+async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-direct") {
 	const idleReseat = scenario === "reseat";
 	const state = await Deno.makeTempDir({ prefix: "rooms-agent-session-" });
 	const sessionPort = nonEphemeralPort();
@@ -203,6 +243,10 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 		const bot = await startBot(state, linkPath);
 
 		await reader.locator('#members li:has-text("scout")').waitFor();
+		if (scenario === "local-direct") {
+			await proveLocalDirectReload(reader);
+			return;
+		}
 		await say(reader, "@scout steps:starting from the room");
 		await reader.getByText("starting from the room", { exact: true }).waitFor();
 		const chip = reader.getByRole("button", { name: /scout.*opens the session/i });
@@ -374,6 +418,12 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit") {
 	}
 }
 
-await prove("conversations");
-await prove("reseat");
-await prove("bot-exit");
+export function proveLocalDirectSession(): Promise<void> {
+	return prove("local-direct");
+}
+
+if (import.meta.main) {
+	await prove("conversations");
+	await prove("reseat");
+	await prove("bot-exit");
+}

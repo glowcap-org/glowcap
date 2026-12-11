@@ -17,6 +17,16 @@ import { livePlace } from "./place.ts";
 import { useDirectSession } from "./direct_session.ts";
 
 const SessionChips = lazy(loadSessionChips);
+const ContinuedDirectTurn = lazy(() =>
+	import("./ContinuedDirectTurn.tsx").then(({ ContinuedDirectTurn }) => ({
+		default: ContinuedDirectTurn,
+	}))
+);
+const ContinuedDirectNotice = lazy(() =>
+	import("./ContinuedDirectTurn.tsx").then(({ ContinuedDirectNotice }) => ({
+		default: ContinuedDirectNotice,
+	}))
+);
 
 /** What `newestTurns` read from each history it was given. A history is
  * replaced whole when it changes, so the chips and the roster share one scan
@@ -101,6 +111,8 @@ export function ConversationSessions({ conv, mobile }: { conv: Conv | null; mobi
 	const inRoom = conv?.type === "room";
 	const discovered = useStandingSessions(convKey);
 	const direct = useDirectSession(conv?.type === "dm" ? conv.persistId : undefined);
+	const continued = direct?.continued ?? [];
+	const retry = direct?.retryContinuation;
 	const standing = inRoom
 		? discovered ?? []
 		: direct == null || conv?.type !== "dm"
@@ -116,11 +128,27 @@ export function ConversationSessions({ conv, mobile }: { conv: Conv | null; mobi
 	useLayoutEffect(() => {
 		setLoaded((last) => available || last === convKey ? convKey : null);
 	}, [convKey, available]);
-	if (!available && loaded !== convKey) return null;
+	if (!available && loaded !== convKey && continued.length === 0 && retry == null) return null;
 	const room = conv == null ? null : livePlace("", conv).room;
 	return (
 		<ErrorBoundary part={liveSessionsPart}>
 			<Suspense fallback={null}>
+				{conv?.type === "dm" && continued.length > 0 && (
+					<div className="live-sessions">
+						<div className="live-continued-turns">
+							{continued.map((link) => (
+								<ContinuedDirectTurn
+									key={link}
+									link={link}
+									poster={conv.id}
+									conversation={convKey}
+									mobile={mobile}
+								/>
+							))}
+						</div>
+					</div>
+				)}
+				{retry != null && <ContinuedDirectNotice retry={retry} />}
 				<SessionChips
 					key={convKey}
 					rows={rows}

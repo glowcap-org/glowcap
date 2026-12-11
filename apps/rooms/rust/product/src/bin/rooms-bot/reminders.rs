@@ -290,7 +290,16 @@ pub fn create(
 	}
 	Book::edit(root, |book| {
 		book.prune(at);
-		if let Some(row) = book.rows.iter().find(|r| r.scope == scope && r.id == id) {
+		if let Some(row) = book
+			.rows
+			.iter()
+			.find(|r| r.scope.same_saved_place(&scope) && r.id == id)
+		{
+			if row.scope != scope {
+				return Err(Error::Usage(
+					"this reminder belongs to an earlier direct route. Cancel it and use a new reminder id".into(),
+				));
+			}
 			if row.kind != kind || row.text != text || row.when != when || row.repeat != repeat {
 				return Err(Error::Usage(
 					"this reminder id already names a different request here".into(),
@@ -306,7 +315,12 @@ pub fn create(
 		}
 		if book.rows.len() >= MAX_ROWS
 			|| book.rows.iter().filter(|r| r.active()).count() >= MAX_ACTIVE
-			|| book.rows.iter().filter(|r| r.active() && r.scope == scope).count() >= MAX_HERE
+			|| book
+				.rows
+				.iter()
+				.filter(|r| r.active() && r.scope.same_saved_place(&scope))
+				.count()
+				>= MAX_HERE
 		{
 			return Err(Error::Usage("the reminder limit has been reached".into()));
 		}
@@ -342,7 +356,7 @@ pub fn list(root: &Path, scope: &Scope) -> Result<Value, Error> {
 	let mut rows: Vec<_> = Book::read(root)?
 		.rows
 		.into_iter()
-		.filter(|r| &r.scope == scope)
+		.filter(|r| r.scope.same_saved_place(scope))
 		.collect();
 	rows.sort_by_key(|r| r.due);
 	Ok(json!(rows.iter().map(Reminder::report).collect::<Vec<_>>()))
@@ -354,7 +368,7 @@ pub fn cancel(root: &Path, scope: &Scope, id: &str, spend: impl FnOnce() -> Resu
 		let row = book
 			.rows
 			.iter_mut()
-			.find(|r| &r.scope == scope && r.id == id)
+			.find(|r| r.scope.same_saved_place(scope) && r.id == id)
 			.ok_or_else(|| Error::Usage("no such reminder in this conversation".into()))?;
 		match row.state {
 			State::Scheduled | State::Deferred { .. } => {

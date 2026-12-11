@@ -71,10 +71,7 @@ use crate::bot::{
 	fault::{self, Fail, Kill},
 	gate::{self, Notice},
 	ledger::{AgentLine, Attempt, Content, Flight, Ledger, Phase, Slot, TurnId},
-	rooms::{
-		Base, ConversationId, Cursor, Echo, Outcome, Outgoing, READ_DEADLINE, Rooms, RoomsError, RoomsErrorKind,
-		SEND_DEADLINE,
-	},
+	rooms::{Base, Cursor, Echo, Outcome, Outgoing, READ_DEADLINE, Rooms, RoomsError, RoomsErrorKind, SEND_DEADLINE},
 	status::{Access, Activity},
 };
 use pace::{ACCESS_POLL, Call, MAX_LOOKS, Mode, Next, Tries, late};
@@ -168,10 +165,10 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 		None => return Err(Ledger::invariant("a turn reached delivery without a reply")),
 	};
 	let Some(flight) = env.ledger.borrow().in_flight(id) else {
-		let Some(Phase::Sending { conversation, .. }) = phase else {
+		let Some(Phase::Sending { .. }) = phase else {
 			return Err(Ledger::invariant("a turn reached delivery without a reply"));
 		};
-		finish(env, id, &conversation)?;
+		finish(env, id)?;
 		return Ok(Next::Finished);
 	};
 	let Flight {
@@ -210,7 +207,7 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 	}
 	match attempt {
 		Attempt::Unsent => {
-			let scope = env.ledger.borrow().scope(id).cloned();
+			let scope = send_scope(env, id, slot);
 			let checked = match scope {
 				Some(scope) => super::checkins::base(env, &scope).await,
 				None => within(SEND_DEADLINE, env.rooms.base()).await.map(Some),
@@ -221,7 +218,7 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 				Ok(None) => {
 					env.store
 						.log(&format!("turn {} closed before posting to a changed destination", id.0));
-					finish(env, id, &conversation)?;
+					finish(env, id)?;
 					return Ok(Next::Finished);
 				}
 				Err(error) => return turn.failed(&error, tries),
@@ -248,7 +245,7 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 		}
 		Attempt::Sent { base, after, looks, .. } => {
 			let (answer, call) = if let Some(call) = tries.again.take() {
-				let scope = env.ledger.borrow().scope(id).cloned();
+				let scope = send_scope(env, id, slot);
 				if let Some(scope) = scope {
 					match super::checkins::base(env, &scope).await {
 						Ok(Some(_)) => {}
@@ -531,9 +528,27 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 
 /// Close the turn in the ledger, and ask that the files it saved be removed
 /// once the writes in flight there settle, without waiting for them.
-fn finish<R: Rooms>(env: &Core<'_, R>, id: TurnId, conversation: &ConversationId) -> Result<(), Error> {
-	let stem = crate::bot::store::data_stem(conversation, env.ledger.borrow().scope(id));
+pub(super) fn finish<R: Rooms>(env: &Core<'_, R>, id: TurnId) -> Result<(), Error> {
+	let stem = {
+		let ledger = env.ledger.borrow();
+		let origin = ledger
+			.phase(id)
+			.and_then(Phase::conversation)
+			.ok_or_else(|| Ledger::invariant("a finished reply has no original conversation"))?;
+		crate::bot::store::data_stem(origin, ledger.scope(id))
+	};
 	env.ledger.borrow_mut().done(env.store, id)?;
 	env.store.remove_inbox(&stem, id);
 	Ok(())
+}
+
+fn send_scope<R: Rooms>(env: &Core<'_, R>, id: TurnId, slot: Slot) -> Option<crate::bot::rooms::Scope> {
+	let ledger = env.ledger.borrow();
+	if slot == Slot::Reply
+		&& let Some(route) = ledger.reply_route(id)
+	{
+		Some(route.clone())
+	} else {
+		ledger.scope(id).cloned()
+	}
 }

@@ -61,11 +61,13 @@ use std::{
 
 mod access;
 mod actors;
+mod continuation;
 mod effects;
 mod expiry;
 mod job;
 use access::Found;
 pub(super) use access::PERMISSION;
+pub(super) use continuation::{Front, Lookup};
 use job::{Asker, Connection, Job, Taken};
 
 /// A share's durable publication: the name its link shows, and the reach
@@ -164,6 +166,7 @@ pub(super) struct Owner<P: Tasks + Deadline + Clone + 'static> {
 	platform: P,
 	state: Weak<State<P>>,
 	table: RefCell<Table<P>>,
+	fronts: RefCell<continuation::Fronts>,
 	asked: RefCell<VecDeque<Job>>,
 	/// The one task that applies the queue, while there is a queue.
 	applying: Rc<deferred::Waits<P>>,
@@ -189,6 +192,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			platform: state.platform.clone(),
 			state: Rc::downgrade(state),
 			table: RefCell::new(Hosting::new(rooms_application::agents::kinds().collect())),
+			fronts: RefCell::new(continuation::Fronts::default()),
 			asked: RefCell::new(VecDeque::new()),
 			applying: deferred::Waits::new(1),
 			stocking: deferred::Waits::new(1),
@@ -255,6 +259,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		drop(self.expiry.borrow_mut().take());
 		drop(self.reviewing.borrow_mut().take());
 		self.spare.borrow_mut().clear();
+		self.fronts.borrow_mut().clear();
 		self.applying.cancel();
 		self.stocking.cancel();
 		let asked = std::mem::take(&mut *self.asked.borrow_mut());
@@ -477,6 +482,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			Job::Gone { desk } => {
 				if let Some((process, _)) = table.which(|held| held.desk.id == desk) {
 					table.gone(process, self.platform.monotonic_millis(), out);
+					self.fronts.borrow_mut().prune(&table);
 				}
 			}
 			Job::Review { answer } => {
@@ -487,6 +493,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 						Err(error) => failed = failed.or(Some(error)),
 					}
 				}
+				self.fronts.borrow_mut().prune(&table);
 				// tolerant: a session that stopped watching waits for no answer.
 				let _stopped = answer.send(failed.map_or(Ok(()), Err));
 			}
@@ -515,13 +522,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 			table.asks(process, is)?;
 		}
 		match asked {
-			FromProcess::Attach { .. } => {}
+			FromProcess::Attach { .. } => self.fronts.borrow_mut().prune(table),
 			FromProcess::Open { kind, state, under } => {
 				let object = table.open(process, kind, state, under, now, out)?;
 				return Ok(wire::opened(object));
 			}
-			FromProcess::Change { object, change } => table.change(process, object, change, now, out)?,
-			FromProcess::Withdraw { object } => table.withdraw(process, object, out)?,
+			FromProcess::Change { object, change } => {
+				table.change(process, object, change, now, out)?;
+				if !table.is_open(object) {
+					self.fronts.borrow_mut().prune(table);
+				}
+			}
+			FromProcess::Withdraw { object } => {
+				table.withdraw(process, object, out)?;
+				self.fronts.borrow_mut().prune(table);
+			}
 			FromProcess::Link { object, held, target } => table.link(process, object, held, target)?,
 			FromProcess::Share { object, shown, named } => {
 				let entropy = named.map(named_entropy);
@@ -564,6 +579,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 				handed.map_err(|error| error.to_string())?;
 			}
 			FromProcess::Unshare { share } => table.unshare(process, share, out)?,
+			FromProcess::RegisterDirectContinuation { object, turn } => {
+				self.register_direct(table, process, object, *turn)?
+			}
+			FromProcess::RetireDirectContinuation { object, turn } => {
+				self.fronts.borrow_mut().retire(process, object, *turn)?
+			}
 			FromProcess::Settle { call, outcome } => {
 				let mut answer = table.settle(process, call, outcome)?;
 				// The process's line is the cause. The code says who refused.

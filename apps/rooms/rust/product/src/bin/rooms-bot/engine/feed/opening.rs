@@ -166,6 +166,7 @@ async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<
 			approvals: false,
 		}),
 		replied: RefCell::new(None),
+		direct: RefCell::new(super::direct::State::from_asked(asked)),
 	};
 	Ok(feed)
 }

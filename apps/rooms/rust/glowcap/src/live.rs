@@ -57,6 +57,8 @@ const SHARE: &str = "share";
 pub const TAKE_LIFETIME: &str = "take-share-lifetime";
 const SHARE_LIFETIME: &str = "share-lifetime";
 const UNSHARE: &str = "unshare";
+const REGISTER_DIRECT_CONTINUATION: &str = "register-direct-continuation";
+const RETIRE_DIRECT_CONTINUATION: &str = "retire-direct-continuation";
 /// How long the secret that names a share is.
 pub const NAME_BYTES: usize = 32;
 const SETTLE: &str = "settle";
@@ -147,6 +149,14 @@ pub enum FromProcess<'a> {
 	Unshare {
 		share: ShareId,
 	},
+	RegisterDirectContinuation {
+		object: ObjectId,
+		turn: &'a [u8; 32],
+	},
+	RetireDirectContinuation {
+		object: ObjectId,
+		turn: &'a [u8; 32],
+	},
 	/// Answer a call with its outcome, or with the line that refuses it.
 	Settle {
 		call: CallId,
@@ -156,7 +166,7 @@ pub enum FromProcess<'a> {
 
 impl<'a> FromProcess<'a> {
 	/// Every verb a process says, for the session to admit.
-	pub const VERBS: [&'static str; 10] = [
+	pub const VERBS: [&'static str; 12] = [
 		ATTACH,
 		OPEN,
 		CHANGE,
@@ -165,6 +175,8 @@ impl<'a> FromProcess<'a> {
 		SHARE,
 		SHARE_LIFETIME,
 		UNSHARE,
+		REGISTER_DIRECT_CONTINUATION,
+		RETIRE_DIRECT_CONTINUATION,
 		SETTLE,
 		REFUSE,
 	];
@@ -216,6 +228,14 @@ impl<'a> FromProcess<'a> {
 			Self::Unshare { share } => {
 				args.push(number(share.0));
 				UNSHARE
+			}
+			Self::RegisterDirectContinuation { object, turn } => {
+				args.extend([number(object.0), Argument::Bytes(turn.to_vec())]);
+				REGISTER_DIRECT_CONTINUATION
+			}
+			Self::RetireDirectContinuation { object, turn } => {
+				args.extend([number(object.0), Argument::Bytes(turn.to_vec())]);
+				RETIRE_DIRECT_CONTINUATION
 			}
 			Self::Settle { call, outcome } => {
 				args.push(number(call.0));
@@ -286,6 +306,15 @@ impl<'a> FromProcess<'a> {
 			(UNSHARE, [share]) => Self::Unshare {
 				share: ShareId(read_number(share)?),
 			},
+			(verb @ (REGISTER_DIRECT_CONTINUATION | RETIRE_DIRECT_CONTINUATION), [object, Argument::Bytes(turn)]) => {
+				let object = ObjectId(read_number(object)?);
+				let turn = turn.as_slice().try_into().map_err(|_| Invalid::Arguments)?;
+				if verb == REGISTER_DIRECT_CONTINUATION {
+					Self::RegisterDirectContinuation { object, turn }
+				} else {
+					Self::RetireDirectContinuation { object, turn }
+				}
+			}
 			(SETTLE, [call, Argument::Bytes(outcome)]) => Self::Settle {
 				call: CallId(read_number(call)?),
 				outcome: Ok(outcome),

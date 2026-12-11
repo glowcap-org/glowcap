@@ -22,8 +22,8 @@ pub enum Change {
 	Progress(Progress),
 	/// The control that stops the work, or none.
 	Stop(Option<Control>),
-	/// The object the work runs within, in place of any before it.
-	Within(Linked),
+	/// What the work runs within. A continued turn can release its old parent.
+	Within(Option<Linked>),
 	/// A new entry, after every entry before it.
 	Open(Box<Entry>),
 	/// More text at the end of a text, data, or diff body.
@@ -237,7 +237,7 @@ impl Transcript {
 				}
 			}
 			Change::Stop(stop) => self.head.stop = stop,
-			Change::Within(within) => self.head.within = Some(within),
+			Change::Within(within) => self.head.within = within,
 			Change::Open(entry) => {
 				self.next = entry.id.0 + 1;
 				self.entries.push(*entry);

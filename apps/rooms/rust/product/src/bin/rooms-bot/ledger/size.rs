@@ -66,6 +66,7 @@ fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 	crate::bot::identity::seed(&store).unwrap();
 	let key = crate::bot::identity::action_key(store.root()).unwrap();
 	let mut ledger = Ledger {
+		reply_routes: BTreeMap::new(),
 		private: BTreeMap::new(),
 		agent: BTreeMap::new(),
 		notices: 0,
@@ -105,6 +106,14 @@ fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 				..widest_trigger(seq)
 			})
 			.collect();
+		ledger.reply_routes.insert(
+			TurnId(u64::MAX - id),
+			serde_json::from_value(serde_json::json!({
+				"kind":"direct", "grant":"f".repeat(64), "target":"d".repeat(64),
+				"conversation":widest(rooms_application::archive::MAX_CONVERSATION_BYTES),
+			}))
+			.unwrap(),
+		);
 		ledger.agent.insert(
 			TurnId(u64::MAX - id),
 			AgentLine::Posting {
