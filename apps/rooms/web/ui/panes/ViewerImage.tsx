@@ -8,10 +8,11 @@
 // picture leaves. Free zoom and drag panning are not offered: they are a mode
 // a reader has to manage, and scrolling is the gesture they already have.
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { still, TRAVEL } from "../motion.ts";
 
 export function ViewerImage(
-	{ src, alt, dimensions, actual, oversized, onMeasure, onGutter, onToggle, onBackdrop }: {
+	{ src, alt, dimensions, actual, oversized, onMeasure, onGutter, image, zoomFrom, onToggle, onBackdrop }: {
 		src: string;
 		alt: string;
 		dimensions?: { readonly width: number; readonly height: number };
@@ -27,13 +28,16 @@ export function ViewerImage(
 		/** How much width this stage's own scrollbar takes, measured for the
 		 * same reason. Nought where scrollbars float over the content. */
 		onGutter: (px: number) => void;
+		image: RefObject<HTMLImageElement | null>;
+		zoomFrom: RefObject<{ src: string; rect: DOMRect } | null>;
 		onToggle: () => void;
 		onBackdrop: () => void;
 	},
 ) {
 	const stage = useRef<HTMLDivElement>(null);
-	const img = useRef<HTMLImageElement>(null);
+	const zoom = useRef<Animation | null>(null);
 	const [fit, setFit] = useState(1);
+	const measuredFit = useRef(1);
 	/** Where in the picture the toggle was aimed, as fractions of its size, so
 	 * the point under the pointer is the point actual size centers on. */
 	const aim = useRef<{ x: number; y: number } | null>(null);
@@ -55,7 +59,7 @@ export function ViewerImage(
 
 	const measure = useCallback(() => {
 		const box = stage.current;
-		const pic = img.current;
+		const pic = image.current;
 		if (box == null || pic == null || pic.naturalWidth === 0) return;
 		const style = getComputedStyle(box);
 		const width = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
@@ -63,12 +67,15 @@ export function ViewerImage(
 		// A cached image can load before the dialog has layout. That box says
 		// nothing about fit; ResizeObserver measures once the stage is visible.
 		if (width <= 0 || height <= 0) return;
-		if (dimensions != null && !actual) setFit(Math.min(1, width / dimensions.width, height / dimensions.height));
+		if (dimensions != null && !actual) {
+			measuredFit.current = Math.min(1, width / dimensions.width, height / dimensions.height);
+			setFit(measuredFit.current);
+		}
 		onMeasure(
 			(dimensions?.width ?? pic.naturalWidth) > width + 1 ||
 				(dimensions?.height ?? pic.naturalHeight) > height + 1,
 		);
-	}, [actual, dimensions, onMeasure]);
+	}, [actual, dimensions, image, onMeasure]);
 
 	useLayoutEffect(() => {
 		measure();
@@ -90,7 +97,7 @@ export function ViewerImage(
 		// gutter is answered again here rather than waiting for a resize.
 		reportGutter();
 		const box = stage.current;
-		const pic = img.current;
+		const pic = image.current;
 		if (!actual || box == null || pic == null) return;
 		const at = aim.current ?? { x: 0.5, y: 0.5 };
 		aim.current = null;
@@ -98,15 +105,53 @@ export function ViewerImage(
 			left: pic.offsetLeft + at.x * pic.clientWidth - box.clientWidth / 2,
 			top: pic.offsetTop + at.y * pic.clientHeight - box.clientHeight / 2,
 		});
-	}, [actual, reportGutter]);
+	}, [actual, image, reportGutter]);
+
+	// The new layout owns sizing and scroll immediately. Draw the image from
+	// its previous on-screen rectangle after the destination scroll is set.
+	useLayoutEffect(() => {
+		const pic = image.current;
+		const snapshot = zoomFrom.current;
+		// A viewport resize in actual mode can make the remembered fit stale.
+		// Wait for the fitted layout to commit before measuring the endpoint.
+		if (snapshot?.src === src && !actual && fit !== measuredFit.current) return;
+		zoomFrom.current = null;
+		zoom.current?.cancel();
+		zoom.current = null;
+		if (pic == null || snapshot?.src !== src || still()) return;
+		const from = snapshot.rect;
+		const to = pic.getBoundingClientRect();
+		if (!from.width || !from.height || !to.width || !to.height) return;
+		zoom.current = pic.animate(
+			[
+				{
+					translate: `${from.left - to.left}px ${from.top - to.top}px`,
+					scale: `${from.width / to.width} ${from.height / to.height}`,
+					transformOrigin: "top left",
+				},
+				{ translate: "0px 0px", scale: "1 1", transformOrigin: "top left" },
+			],
+			TRAVEL,
+		);
+	}, [actual, fit, image, src, zoomFrom]);
 
 	return (
 		<div
 			ref={stage}
 			className={"viewer-stage viewer-image" + (actual ? " is-actual" : "") + (oversized ? " is-oversized" : "")}
 			onClick={(event) => {
-				const pic = img.current;
-				if (event.target !== pic) {
+				const pic = image.current;
+				const box = stage.current;
+				let onPicture = event.target === pic;
+				if (pic != null && box != null && zoom.current?.playState === "running") {
+					// The picture renders in flight, but the fitted and actual layouts
+					// own their hit areas as soon as the mode changes.
+					const stageRect = box.getBoundingClientRect();
+					const x = event.clientX - stageRect.left + box.scrollLeft - pic.offsetLeft;
+					const y = event.clientY - stageRect.top + box.scrollTop - pic.offsetTop;
+					onPicture = x >= 0 && y >= 0 && x < pic.offsetWidth && y < pic.offsetHeight;
+				}
+				if (!onPicture) {
 					// A press on this stage's own scrollbar arrives as a click on
 					// the stage, so leaving on every click that missed the picture
 					// would dismiss the viewer the moment somebody reached for the
@@ -114,7 +159,6 @@ export function ViewerImage(
 					// box, so a point beyond it is on one and belongs to the
 					// browser. Where scrollbars float over the content there is no
 					// such point and this never fires.
-					const box = stage.current;
 					if (
 						box != null && event.target === box &&
 						(event.nativeEvent.offsetX > box.clientWidth ||
@@ -136,7 +180,7 @@ export function ViewerImage(
 			}}
 		>
 			<img
-				ref={img}
+				ref={image}
 				src={src}
 				alt={alt}
 				draggable={false}

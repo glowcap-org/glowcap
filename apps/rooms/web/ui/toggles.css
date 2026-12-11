@@ -219,8 +219,10 @@
 	height: 20px;
 	border-radius: 50%;
 	background: var(--ink-soft);
+	translate: var(--switch-travel, 0);
 	transition:
-		transform var(--motion-travel) var(--ease-travel),
+		translate var(--motion-travel) var(--ease-travel),
+		transform var(--motion-press) var(--ease-travel),
 		background-color var(--motion-state) ease;
 }
 .switch[aria-checked="true"] {
@@ -228,8 +230,13 @@
 	background: color-mix(in srgb, var(--accent) 28%, var(--paper));
 }
 .switch[aria-checked="true"]::after {
-	transform: translateX(18px);
+	--switch-travel: 18px;
 	background: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.switch:active:not(:disabled):not([data-busy="true"])::after {
+		transform: scaleX(1.12);
+	}
 }
 /* Disabled is a separate fact from on or off: a switch may sit on and still
    be untouchable (the listener serving this page) or off with nothing to

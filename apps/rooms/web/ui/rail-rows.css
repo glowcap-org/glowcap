@@ -60,6 +60,7 @@
 #dmList li.here::before {
 	content: "";
 	position: absolute;
+	pointer-events: none;
 	left: 0;
 	top: 7px;
 	bottom: 7px;

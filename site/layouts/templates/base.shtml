@@ -38,6 +38,7 @@
 		<link type="text/css" rel="stylesheet" href="$site.asset('style.css').link()">
 		<link type="text/css" rel="stylesheet" href="$site.asset('navigation.css').link()">
 		<link type="text/css" rel="stylesheet" href="$site.asset('prose.css').link()">
+		<link type="text/css" rel="stylesheet" href="$site.asset('code-tabs.css').link()">
 		<link type="text/css" rel="stylesheet" href="$site.asset('syntax.css').link()">
 		<link type="text/css" rel="stylesheet" href="$site.asset('cards.css').link()">
 		<link type="text/css" rel="stylesheet" href="$site.asset('footer.css').link()">
@@ -312,10 +313,33 @@
 				// plainly are.
 				const tabs = [];
 				let current = 0;
+				let resizing;
+				const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 				const select = (active) => {
+					const changed = active !== current;
+					const morph = changed && !reduced.matches && !document.hidden;
+					const before = morph ? pairs[current][1].offsetHeight : 0;
+					if (changed) {
+						box.dataset.tabSwitched = "";
+						resizing?.cancel();
+					}
 					current = active;
 					pairs.forEach(([, pre], i) => { pre.hidden = i !== active; });
 					tabs.forEach((b, i) => b.setAttribute("aria-pressed", String(i === active)));
+					if (!morph) return;
+					const panel = pairs[active][1];
+					const after = panel.offsetHeight;
+					// Skip the resize when the difference would move half the viewport.
+					if (before === after || Math.abs(after - before) > innerHeight / 2) return;
+					const style = getComputedStyle(panel);
+					const time = style.getPropertyValue("--motion-travel").trim();
+					resizing = panel.animate(
+						[{ height: before + "px" }, { height: after + "px" }],
+						{
+							duration: parseFloat(time) * (time.endsWith("ms") ? 1 : 1000),
+							easing: style.getPropertyValue("--ease-travel").trim(),
+						},
+					);
 				};
 				pairs.forEach(([lab, pre], i) => {
 					const btn = document.createElement("button");

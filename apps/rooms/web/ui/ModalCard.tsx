@@ -1,18 +1,45 @@
-// The card a modal dialog draws: the surface every conversation, directory,
-// member, settings, and error card stands on. It owns the pair of classes that
-// make that surface, so a caller names only what is its own (`dircard`, a
-// `data-dir` mark) and never restates the surface it sits on. `ModalForm` is
-// the same surface as a form, for a dialog that submits.
+// The surface used by modal cards and forms. A content-sized card grows around
+// its own scroll body. Live records own their sizing and scroll behavior.
 
-import type { ComponentPropsWithRef } from "react";
+import { type ComponentPropsWithRef, useImperativeHandle, useRef } from "react";
 import { classNames } from "./classes.ts";
+import { useModalHeight } from "./modal_height.ts";
+
+type SurfaceSizing = {
+	/** The surface already sizes its own content viewport. */
+	fixedHeight?: boolean;
+};
 
 const CARD = "modal-card card-plane";
 
-export function ModalCard({ className, ...card }: ComponentPropsWithRef<"div">) {
-	return <div {...card} className={classNames(CARD, className)} />;
+export function ModalCard(
+	{ className, fixedHeight = false, ref, ...card }: ComponentPropsWithRef<"div"> & SurfaceSizing,
+) {
+	const shell = useRef<HTMLDivElement>(null);
+	useImperativeHandle(ref, () => shell.current!, []);
+	useModalHeight(shell, !fixedHeight);
+	return (
+		<div
+			{...card}
+			ref={shell}
+			data-fit-height={fixedHeight ? undefined : ""}
+			className={classNames(CARD, className)}
+		/>
+	);
 }
 
-export function ModalForm({ className, ...form }: ComponentPropsWithRef<"form">) {
-	return <form {...form} className={classNames(CARD, className)} />;
+export function ModalForm(
+	{ className, fixedHeight = false, ref, ...form }: ComponentPropsWithRef<"form"> & SurfaceSizing,
+) {
+	const shell = useRef<HTMLFormElement>(null);
+	useImperativeHandle(ref, () => shell.current!, []);
+	useModalHeight(shell, !fixedHeight);
+	return (
+		<form
+			{...form}
+			ref={shell}
+			data-fit-height={fixedHeight ? undefined : ""}
+			className={classNames(CARD, className)}
+		/>
+	);
 }

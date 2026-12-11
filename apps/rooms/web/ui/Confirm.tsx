@@ -35,6 +35,7 @@ export function Confirm(
 		tone = "danger",
 		busy = false,
 		commitDisabled = false,
+		focusOnMount = true,
 		keepId,
 		commitId,
 		onKeep,
@@ -53,6 +54,8 @@ export function Confirm(
 		tone?: "danger" | "primary";
 		busy?: boolean;
 		commitDisabled?: boolean;
+		/** Static examples render the question without taking the reader’s focus. */
+		focusOnMount?: boolean;
 		keepId?: string;
 		commitId?: string;
 		onKeep: () => void;
@@ -71,8 +74,8 @@ export function Confirm(
 		return { element: active, id: active instanceof HTMLElement ? active.id : "" };
 	});
 	useEffect(() => {
-		keepButton.current?.focus();
-	}, []);
+		if (focusOnMount) keepButton.current?.focus();
+	}, [focusOnMount]);
 	const back = () => {
 		onKeep();
 		const { element, id } = opener;

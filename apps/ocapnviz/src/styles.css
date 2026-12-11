@@ -144,6 +144,18 @@
 	   control's box. Hover paints the control itself, so a keyboard user
 	   can tell "the caret is here" from "the mouse is resting here". */
 	--ocv-focus-w: 2px;
+	--ocv-motion-press: 100ms;
+	--ocv-motion-state: 150ms;
+	--ocv-motion-arrive: 160ms;
+	--ocv-motion-travel: 200ms;
+	--ocv-ease-travel: cubic-bezier(.22, 1, .36, 1);
+	--ocv-motion-open: 240ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--ocv-motion-state: 0ms;
+	}
 }
 
 html,
@@ -156,7 +168,9 @@ body,
 	color: var(--ocv-text);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
-	transition: background-color 200ms ease, color 200ms ease;
+	transition:
+		background-color var(--ocv-motion-state) ease-out,
+		color var(--ocv-motion-state) ease-out;
 }
 
 /* The app shell is a fixed-viewport layout; only the side panes scroll,
@@ -191,7 +205,7 @@ button {
 }
 
 .ocv-app-root {
-	animation: ocv-fade-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+	animation: ocv-fade-in var(--ocv-motion-open) ease-out both;
 }
 
 /* Mirrors the `Section` body's flex stack. Section gaps its direct
@@ -203,7 +217,7 @@ button {
 	flex-direction: column;
 	gap: 10px;
 	min-width: 0;
-	animation: ocv-fade-in 140ms ease-out both;
+	animation: ocv-fade-in var(--ocv-motion-arrive) ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -250,7 +264,8 @@ button {
 	container-type: inline-size;
 }
 
-.ocv-pane > section + section {
+.ocv-pane > section + section,
+.ocv-inspector-details + section {
 	border-top: 1px solid var(--ocv-divider);
 }
 
@@ -362,9 +377,9 @@ button {
 	outline: var(--ocv-focus-w) solid transparent;
 	outline-offset: 1px;
 	transition:
-		background-color 120ms ease,
-		border-color 120ms ease,
-		outline-color 120ms ease;
+		background-color var(--ocv-motion-state) ease-out,
+		border-color var(--ocv-motion-state) ease-out,
+		outline-color var(--ocv-motion-state) ease-out;
 }
 
 .ocv-session-row:hover {

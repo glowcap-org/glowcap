@@ -226,7 +226,14 @@
   cursor: pointer;
   appearance: none;
   border: 1px solid transparent;
-  transition: transform 0.12s ease;
+  transition:
+    transform var(--motion-press) var(--ease-travel),
+    background-color var(--motion-state) ease-out,
+    filter var(--motion-state) ease-out;
+}
+
+.btn:active {
+  transform: scale(.98);
 }
 
 .btn:hover {
@@ -258,7 +265,7 @@
    feel like a door rather than a label. */
 .btn .btn-arrow {
   flex: none;
-  transition: transform 0.15s ease;
+  transition: transform var(--motion-travel) var(--ease-travel);
 }
 
 .btn:hover .btn-arrow {
@@ -272,7 +279,7 @@
     transition: none;
   }
 
-  .btn:hover {
+  .btn:active {
     transform: none;
   }
 
@@ -345,11 +352,8 @@
   }
 }
 
-/* A card is raised paper with a hairline; that is the whole of what says
-   "card". A shadow under every one of ten made a grid of floating tiles, and
-   the lift on hover moved the page under the pointer. The gradient wipe
-   below is the one moving part, and the border warming is the answer to a
-   pointer. */
+/* A card holds its position on hover. The border warms and the gradient
+   along the bottom edge fades in as it grows to the card's width. */
 .card {
   display: block;
   position: relative;
@@ -359,12 +363,10 @@
   border: 1px solid var(--rule);
   border-radius: var(--radius-card);
   color: var(--ink);
-  transition: border-color 0.12s ease;
+  transition: border-color var(--motion-state) ease-out;
 }
 
-/* A hairline in the brand gradient sits along the bottom edge of every card and
-   wipes across on hover. It is the one moving part of an otherwise still grid,
-   and it points along the reading direction, toward the link the card is. */
+/* The hairline also marks a card reached with the keyboard. */
 .card::after {
   content: "";
   position: absolute;
@@ -373,9 +375,11 @@
   bottom: 0;
   height: 2px;
   background: linear-gradient(90deg in oklch, var(--accent) 0%, var(--teal) 100%);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.22s ease;
+  opacity: 0;
+  transform: scaleX(.86);
+  transition:
+    opacity var(--motion-arrive) ease-out,
+    transform var(--motion-travel) var(--ease-travel);
 }
 
 .card:hover {
@@ -385,6 +389,7 @@
 
 .card:hover::after,
 .card:focus-visible::after {
+  opacity: 1;
   transform: scaleX(1);
 }
 

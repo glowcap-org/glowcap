@@ -18,14 +18,14 @@ export function still(): boolean {
 }
 
 /** Something already on the page going to where the page now puts it. */
-export const TRAVEL = { duration: 160, easing: "cubic-bezier(.2, .8, .2, 1)" } as const;
+export const TRAVEL = { duration: 200, easing: "cubic-bezier(.22, 1, .36, 1)" } as const;
 
 /** One new thing taking its place: a line, a mark, a menu. */
-export const ARRIVAL = { duration: 120, easing: "ease-out" } as const;
+export const ARRIVAL = { duration: 160, easing: "ease-out" } as const;
 
 /** One new thing coming to its place among others that stand. */
 export function arrive(what: Element): void {
-	if (!still()) what.animate([{ opacity: 0, transform: "scale(.96)", offset: 0 }], ARRIVAL);
+	if (!still()) what.animate([{ opacity: 0, transform: "scale(.98)", offset: 0 }], ARRIVAL);
 }
 
 /** A whole part of the page being filled in. Nothing stands around it to

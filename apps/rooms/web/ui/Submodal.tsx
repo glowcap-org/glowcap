@@ -21,7 +21,7 @@ import { ModalHead } from "./ModalHead.tsx";
 import { useHeldModal, useModalDialog, usePageEnd } from "./modal.ts";
 
 export function Submodal(
-	{ title, titleId, rest, mark, actions, className = "", open, onClose, children }: {
+	{ title, titleId, rest, mark, actions, className = "", fixedHeight, open, onClose, children }: {
 		title: ReactNode;
 		/** Where the rest of a title cut before it reached the card is, as `ModalHead` takes it. */
 		rest?: ReactNode;
@@ -31,6 +31,7 @@ export function Submodal(
 		/** Marks that act on the whole card, before the dismiss, as `ModalHead` takes them. */
 		actions?: ReactNode;
 		className?: string;
+		fixedHeight?: boolean;
 		open: boolean;
 		onClose(): void;
 		children: ReactNode;
@@ -44,7 +45,7 @@ export function Submodal(
 	if (!held) return null;
 	const card = (
 		<dialog ref={dialog} className="modal" aria-labelledby={titleId}>
-			<ModalCard className={className}>
+			<ModalCard className={className} fixedHeight={fixedHeight}>
 				<div className="modal-body">
 					<ModalHead
 						titleId={titleId}

@@ -137,7 +137,7 @@ function Opened({ label, kind, frame }: { label: string; kind: LiveKind; frame: 
 	const { title, settings } = openedHead(frame);
 	return (
 		<Column label={label}>
-			<ModalCard className={`${openedClass(kind)} kitchen-live-card`}>
+			<ModalCard fixedHeight className={`${openedClass(kind)} kitchen-live-card`}>
 				<div className="modal-body">
 					<ModalHead
 						mark={<KindMark kind={kind} />}

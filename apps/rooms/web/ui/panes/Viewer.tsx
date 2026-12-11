@@ -24,6 +24,7 @@ import { kindOf, pictureOf, presentedKind } from "../media.ts";
 import { saveAs } from "../download.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { ViewerImage } from "./ViewerImage.tsx";
+import { still } from "../motion.ts";
 import {
 	fileDownload,
 	viewerActualSize,
@@ -56,6 +57,14 @@ export const Viewer = memo(function Viewer() {
 	// Held here rather than in the stage because the bar's zoom button is the
 	// same state with a different handle.
 	const [actual, setActual] = useState(false);
+	const image = useRef<HTMLImageElement>(null);
+	const zoomFrom = useRef<{ src: string; rect: DOMRect } | null>(null);
+	const toggleZoom = () => {
+		zoomFrom.current = picture == null || image.current == null || still()
+			? null
+			: { src: picture, rect: image.current.getBoundingClientRect() };
+		setActual((zoomed) => !zoomed);
+	};
 	const [oversized, setOversized] = useState(false);
 	// What the stage's own scrollbar takes out of the window's width, so the
 	// bar can stop short of it. See `.viewer-bar` for why it cannot simply
@@ -99,7 +108,7 @@ export const Viewer = memo(function Viewer() {
 						tone="inverse"
 						aria-pressed={actual}
 						disabled={!oversized && !actual}
-						onClick={() => setActual(!actual)}
+						onClick={toggleZoom}
 					/>
 				)}
 				{shown.url !== undefined && (
@@ -131,7 +140,9 @@ export const Viewer = memo(function Viewer() {
 						oversized={oversized}
 						onMeasure={setOversized}
 						onGutter={setGutter}
-						onToggle={() => setActual(!actual)}
+						image={image}
+						zoomFrom={zoomFrom}
+						onToggle={toggleZoom}
 						onBackdrop={() => browser.closeViewer()}
 					/>
 				)

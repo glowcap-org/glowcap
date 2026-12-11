@@ -129,6 +129,16 @@
 }
 
 :root {
+	/* Press and state give local feedback. Arrival reveals new content.
+	   Travel moves something already visible. Open carries a whole surface.
+	   Rooms' page_motion_test keeps script-driven travel and arrival in step. */
+	--motion-press: 100ms;
+	--motion-state: 150ms;
+	--motion-arrive: 160ms;
+	--motion-travel: 200ms;
+	--motion-open: 240ms;
+	--ease-travel: cubic-bezier(.22, 1, .36, 1);
+
 	color-scheme: light;
 
 	/* ── Palette ──────────────────────────────────────────────────────────

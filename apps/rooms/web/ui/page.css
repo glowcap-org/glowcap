@@ -206,27 +206,6 @@
 	   so on glass its margin has no neighbor to reach over. With a mouse the
 	   target is smaller than the mark, and the mark keeps its small size. */
 	--mark-hit: max(var(--icon-button-small), var(--hit));
-	/* Motion, by job. Every transition and animation on the page names one of
-	   these, so a change of the same kind moves at the same pace anywhere.
-	   Travel and arrival are motion.ts's TRAVEL and ARRIVAL, which the page
-	   starts from script, and page_motion_test holds the two in step.
-
-	   press    a control going down under the pointer and back.
-	   arrive   one new thing coming to its place among others that stand.
-	   state    a change where a thing stands: a hover's wash, a field taking
-	            focus, a mark fading. Ground and edge move; see controls.css
-	            for why a control's ink does not.
-	   travel   something already on the page going to its new place: a fold,
-	            a chevron turning, a switch's thumb, a row of the log.
-	   open     a surface coming over the page or leaving it: a dialog, a
-	            sheet, a rail sliding in. The longest, because it is the most
-	            ground to cover, and still short of anything a reader waits on. */
-	--motion-press: 120ms;
-	--motion-arrive: 120ms;
-	--motion-state: 150ms;
-	--motion-travel: 160ms;
-	--motion-open: 200ms;
-	--ease-travel: cubic-bezier(.2, .8, .2, 1);
 }
 /* A fingertip is broader than a pointer. */
 @media (pointer: coarse) {

@@ -17,26 +17,52 @@
 	color: inherit;
 	background: transparent;
 	overflow: visible;
-	padding: 24px;
+	--modal-padding: 24px;
+	padding: var(--modal-padding);
 	align-items: center;
 	justify-content: center;
 	opacity: 0;
-	transform: scale(.96);
 	transition:
 		opacity var(--motion-open) ease,
-		transform var(--motion-open) var(--ease-travel),
 		overlay var(--motion-open) ease allow-discrete,
 		display var(--motion-open) ease allow-discrete;
 }
 .modal[open] {
 	display: flex;
 	opacity: 1;
+}
+
+.modal > .modal-card {
+	transform: var(--modal-rest-shape, translateY(6px) scale(.98));
+	transition: transform var(--motion-open) var(--ease-travel);
+}
+
+.modal > [data-fit-height] {
+	--modal-rest-shape: translateY(8px) scale(.98, .95);
+	--modal-rest-radius: calc(var(--radius-sheet) + 6px);
+	border-radius: var(--modal-rest-radius);
+	transition:
+		transform var(--motion-open) var(--ease-travel),
+		border-radius var(--motion-open) var(--ease-travel);
+}
+
+.modal[open] > .modal-card {
 	transform: none;
 }
+
+.modal[open] > [data-fit-height] {
+	border-radius: var(--radius-sheet);
+}
+
 @starting-style {
 	.modal[open] {
 		opacity: 0;
-		transform: scale(.96);
+	}
+	.modal[open] > .modal-card {
+		transform: var(--modal-rest-shape, translateY(6px) scale(.98));
+	}
+	.modal[open] > [data-fit-height] {
+		border-radius: var(--modal-rest-radius);
 	}
 }
 /* Blurring what a layer covers is what makes it read as over the page rather
@@ -96,7 +122,7 @@ html:has(.app.covered) {
 @keyframes rise-in {
 	from {
 		opacity: 0;
-		transform: scale(.96);
+		transform: scale(.98);
 	}
 }
 /* Sized to the viewport a reader can actually see, and scrolled rather than
@@ -166,6 +192,23 @@ html:has(.app.covered) {
 }
 .modal-body > * {
 	flex: none;
+}
+/* The body keeps its own viewport cap while the card around it changes height.
+   The observer measures the body's destination independently of the animation. */
+.modal-card[data-fit-height] {
+	--modal-fit-cap: min(90dvh, 720px, calc(100dvh - 2 * var(--modal-padding)));
+	max-height: var(--modal-fit-cap);
+	overflow: clip;
+}
+.modal-card[data-fit-height] > .modal-body {
+	box-sizing: border-box;
+	flex: none;
+	max-height: calc(var(--modal-fit-cap) - 2px);
+}
+@media (max-width: 820px) {
+	.modal-card[data-fit-height] {
+		--modal-fit-cap: calc(100dvh - 2 * var(--modal-padding));
+	}
 }
 .settings-head {
 	display: flex;
@@ -344,6 +387,16 @@ html:has(.app.covered) {
    are for anything reading the page rather than laying it out. */
 .modal-card [role="tabpanel"] {
 	display: contents;
+}
+/* A tab can replace its content without changing the card's viewport cap.
+   Keep the shell steady and let the new panel's rows settle in place. */
+.modal-card[data-fit-height] > .modal-body > [role="tabpanel"]:not([hidden]) > * {
+	animation: modal-panel-in var(--motion-arrive) ease-out;
+}
+@keyframes modal-panel-in {
+	from {
+		opacity: .65;
+	}
 }
 /* The capability-set draft has one model and two projections. Its tiny action
    swaps the complete controls for the complete text block. Neither projection

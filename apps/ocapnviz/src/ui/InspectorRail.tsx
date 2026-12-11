@@ -13,6 +13,7 @@ import type { LayoutSizes } from "../state/app-state.ts";
 import type { StageSelection } from "../render/stage-selection.ts";
 import { rightPane } from "./app-shell.ts";
 import type { EditorBindings } from "./inspector/bindings.ts";
+import { InspectorDetailsSurface } from "./InspectorDetailsSurface.tsx";
 import { ResizeHandle } from "./ResizeHandle.tsx";
 import { Section } from "./Section.tsx";
 import { connectionsSectionTitle, EntityConnections, EntityDetails } from "./Sidebar.tsx";
@@ -71,21 +72,23 @@ export function InspectorRail({
           part that asked for itself is how a titleless empty pane
           got in. */
 			}
-			<Section {...(shown.anchor ? {} : { title: "Details" })}>
-				<div
-					className="ocv-inspector-swap"
-					key={`details-${inspectorKey}`}
-				>
-					<EntityDetails
-						engine={engine}
-						anchor={shown.anchor}
-						onSelect={onSelect}
-						editor={editor}
-						entitySelection={shown.selection}
-						onNarrowSelection={onNarrowSelection}
-					/>
-				</div>
-			</Section>
+			<InspectorDetailsSurface selection={inspectorKey}>
+				<Section {...(shown.anchor ? {} : { title: "Details" })}>
+					<div
+						className="ocv-inspector-swap"
+						key={`details-${inspectorKey}`}
+					>
+						<EntityDetails
+							engine={engine}
+							anchor={shown.anchor}
+							onSelect={onSelect}
+							editor={editor}
+							entitySelection={shown.selection}
+							onNarrowSelection={onNarrowSelection}
+						/>
+					</div>
+				</Section>
+			</InspectorDetailsSurface>
 			<Section title={connectionsSectionTitle(engine, shown.anchor)}>
 				<div
 					className="ocv-inspector-swap"

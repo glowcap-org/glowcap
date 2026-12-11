@@ -59,11 +59,11 @@
 	outline: var(--ocv-focus-w) solid transparent;
 	outline-offset: 1px;
 	transition:
-		background-color 120ms ease,
-		border-color 120ms ease,
-		color 120ms ease,
-		outline-color 120ms ease,
-		transform 80ms ease;
+		background-color var(--ocv-motion-state) ease-out,
+		border-color var(--ocv-motion-state) ease-out,
+		color var(--ocv-motion-state) ease-out,
+		outline-color var(--ocv-motion-state) ease-out,
+		transform var(--ocv-motion-press) ease-out;
 }
 
 /* Hover, once, for all three families: the surface steps in, the border
@@ -140,8 +140,10 @@
 /* The press. A segmented cell sits it out: one cell dropping a pixel
  * while its neighbours hold still reads as the cell falling out of the
  * row. */
-.ocv-btn:active:not(:disabled):not(.is-segment) {
-	transform: translateY(1px);
+@media (prefers-reduced-motion: no-preference) {
+	.ocv-btn:active:not(:disabled):not(.is-segment) {
+		transform: translateY(1px);
+	}
 }
 
 /* Ghost, same geometry, almost no chrome. Secondary actions in a
@@ -208,9 +210,9 @@
 	/* No border-color fade on a cell: animating it produces a fading
 	   ghost edge when the `+ .is-active` rule recolors a sibling. */
 	transition:
-		background-color 120ms ease,
-		color 120ms ease,
-		outline-color 120ms ease;
+		background-color var(--ocv-motion-state) ease-out,
+		color var(--ocv-motion-state) ease-out,
+		outline-color var(--ocv-motion-state) ease-out;
 }
 
 /* Two neighbours share one line rather than stacking two, and a button
@@ -395,7 +397,7 @@
 .ocv-app-root input[type="checkbox"] {
 	outline: var(--ocv-focus-w) solid transparent;
 	outline-offset: 1px;
-	transition: outline-color 120ms ease;
+	transition: outline-color var(--ocv-motion-state) ease-out;
 }
 
 /* Who paints on top --------------------------------------------------
@@ -441,7 +443,7 @@
 	content: "";
 	position: absolute;
 	background: transparent;
-	transition: background-color 120ms ease;
+	transition: background-color var(--ocv-motion-state) ease-out;
 }
 
 .ocv-handle[aria-orientation="vertical"]::after {

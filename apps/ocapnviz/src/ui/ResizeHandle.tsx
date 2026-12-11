@@ -78,7 +78,7 @@ export function ResizeHandle(
 				zIndex: 10,
 				background: dragging ? c.accent : "transparent",
 				opacity: dragging ? 0.4 : 1,
-				transition: "background-color 120ms ease",
+				transition: "background-color var(--ocv-motion-state) ease-out",
 			}}
 			onPointerDown={onPointerDown}
 			onPointerMove={onPointerMove}

@@ -32,6 +32,7 @@ import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../icons.tsx";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
+import { ARRIVAL, still } from "../motion.ts";
 import { ScrollMemory } from "../scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { type LogRow, LogRowContext } from "./log_row.ts";
@@ -230,6 +231,7 @@ export function Stream(
 	// a switch inside the frame takes the pass back instead of forcing the new
 	// conversation to its end over the position it recalled.
 	const arrival = useRef(new PendingPass(onNextFrame));
+	const logReveal = useRef<Animation | undefined>(undefined);
 	useLayoutEffect(() => {
 		const pass = arrival.current;
 		return () => pass.cancel();
@@ -241,6 +243,8 @@ export function Stream(
 		// itself: leaving a conversation changes the key exactly as arriving at
 		// one does, and there is nothing here to arrive at.
 		if (key === null) {
+			logReveal.current?.cancel();
+			logReveal.current = undefined;
 			seen.current = { key, count };
 			pinned.current = true;
 			setShowJump(false);
@@ -255,6 +259,15 @@ export function Stream(
 			// on the phone's page scroll, so a second pass on the next frame actually
 			// reaches the end instead of falling a screen short.
 			if (saved === undefined) arrival.current.start(() => keepLatestInView(true));
+			// Keep the composer and scroll region steady. Only the new log comes in.
+			const lines = log.current;
+			if (seen.current.key !== null && lines !== null) {
+				const opacity = logReveal.current?.playState === "running"
+					? Number(getComputedStyle(lines).opacity)
+					: 0.45;
+				logReveal.current?.cancel();
+				logReveal.current = still() ? undefined : lines.animate([{ opacity, offset: 0 }], ARRIVAL);
+			}
 		} else if (followsLogEnd(pinned.current, count !== seen.current.count, last)) {
 			toEnd(e);
 		}

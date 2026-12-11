@@ -215,10 +215,10 @@ Deno.test("a status that changes is filled in where it stands, and a step folds 
 	assert(!source("live-opened.css").includes("scale(.7)"), "no mark pops in as the view opens");
 	assert(!source("live-steps.css").includes("scale(.7)"), "nor does a step's");
 	assert(
-		source("live-steps.css").includes("transition: grid-template-rows var(--motion-travel) var(--ease-travel);"),
+		source("live-steps.css").includes("grid-template-rows var(--motion-travel) var(--ease-travel),"),
 		"a fold opens over a travel",
 	);
-	const page = source("page.css");
+	const page = source("tokens.css");
 	assert(page.includes(`--motion-travel: ${TRAVEL.duration}ms;`), "the page's travel is the script's");
 	assert(page.includes(`--ease-travel: ${TRAVEL.easing};`), "and so is its easing");
 });
@@ -227,6 +227,6 @@ Deno.test("the way back to the newest line comes in the same way in the conversa
 	const work = source("workarea.css");
 	const show = work.slice(work.indexOf("\n.jump.show {"), work.indexOf("\n}", work.indexOf("\n.jump.show {")));
 	assert(show.includes(`animation: jump-in var(--motion-arrive) ${ARRIVAL.easing} backwards`), show);
-	assert(source("page.css").includes(`--motion-arrive: ${ARRIVAL.duration}ms;`), "an arrival is the script's");
+	assert(source("tokens.css").includes(`--motion-arrive: ${ARRIVAL.duration}ms;`), "an arrival is the script's");
 	assert(!source("live-opened.css").includes(".jump.show"), "with no motion of the view's own");
 });

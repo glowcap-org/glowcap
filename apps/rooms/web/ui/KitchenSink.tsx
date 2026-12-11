@@ -226,6 +226,7 @@ export function KitchenSink() {
 			>
 				<div className="kitchen-stack">
 					<Confirm
+						focusOnMount={false}
 						label="Leave the room"
 						say="Leave #design? You can come back by its name."
 						keep="Stay"
@@ -234,6 +235,7 @@ export function KitchenSink() {
 						onCommit={() => undefined}
 					/>
 					<Confirm
+						focusOnMount={false}
 						label="Continue locally"
 						tone="primary"
 						say="This browser detaches and keeps working from a local copy. Later changes will not sync."

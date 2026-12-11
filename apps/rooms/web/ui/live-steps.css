@@ -246,10 +246,14 @@ button.live-entry-head:focus-visible::before {
 	grid-column: label / cue-end;
 	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: 0fr;
-	transition: grid-template-rows var(--motion-travel) var(--ease-travel);
+	opacity: 0;
+	transition:
+		grid-template-rows var(--motion-travel) var(--ease-travel),
+		opacity var(--motion-travel) ease-out;
 }
 .live-entry[data-open] > .live-fold {
 	grid-template-rows: 1fr;
+	opacity: 1;
 }
 .live-fold-in {
 	min-height: 0;
@@ -274,6 +278,7 @@ button.live-entry-head:focus-visible::before {
    give up their own scroll, so the newest line stands at the foot. */
 .live-entry[data-tail="shown"] > .live-fold {
 	grid-template-rows: 1fr;
+	opacity: 1;
 }
 .live-entry[data-tail] > .live-fold > .live-fold-in {
 	display: flex;

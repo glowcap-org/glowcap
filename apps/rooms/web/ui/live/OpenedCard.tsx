@@ -41,6 +41,7 @@ export function OpenedCard(
 			rest={rest}
 			titleId={titleId}
 			className={openedClass(kind)}
+			fixedHeight
 			mark={<KindMark kind={kind} />}
 			actions={settings}
 			open={open}

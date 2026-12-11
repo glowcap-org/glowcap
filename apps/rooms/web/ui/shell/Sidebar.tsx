@@ -24,7 +24,7 @@ import { frontPage, railToggleLabel, yourRooms } from "../../../lib/text/control
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { railHide, railShow } from "../../../lib/text/conversation.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
-import { memo, type MouseEvent, useEffect, useMemo, useState } from "react";
+import { memo, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { implied, named } from "../intent.ts";
@@ -42,6 +42,7 @@ import { type DirId, dirId, type DirView, liveRoomNames } from "../directory.ts"
 import { DirectMessages } from "../sidebar/dms.tsx";
 import { JoinRefusal } from "../sidebar/JoinRefusal.tsx";
 import { YourRooms } from "../sidebar/rooms.tsx";
+import { useRailSelectionMotion } from "../sidebar/selection_motion.ts";
 import { RailFilter } from "../sidebar/Filter.tsx";
 import {
 	askedNothing,
@@ -314,6 +315,9 @@ function SidebarPane(
 		where: aimed,
 	};
 
+	const railBody = useRef<HTMLDivElement>(null);
+	useRailSelectionMotion(railBody, activeKey);
+
 	return (
 		<nav className="sidebar" aria-label={brandRooms}>
 			<div className="workspace">
@@ -344,7 +348,7 @@ function SidebarPane(
 				</Link>
 				{railShown && <SettingsButton id="settingsBtn" mobile={mobile} settingsOpen={settingsOpen} />}
 			</div>
-			<div className="sidebar-body">
+			<div className="sidebar-body" ref={railBody}>
 				<RailSection
 					title={yourRooms}
 					listId="roomList"
