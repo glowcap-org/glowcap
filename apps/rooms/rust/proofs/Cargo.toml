@@ -40,7 +40,7 @@ serde_json.workspace = true
 # not link browser entropy/timers merely because their crate is in the workspace.
 rooms-runtime = { path = "../runtime", optional = true }
 rooms-glowcap = { path = "../glowcap", optional = true }
-rooms-browser = { path = "../browser", optional = true }
+rooms-browser = { path = "../browser", optional = true, features = ["test-support"] }
 # The session executor proofs hold transport writes with its write gate.
 rooms-testing = { path = "../testing", optional = true }
 wasm-bindgen = { workspace = true, optional = true }

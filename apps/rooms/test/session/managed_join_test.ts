@@ -225,7 +225,7 @@ for (const existing of [true, false]) {
 				const imported = JSON.parse(imports);
 				assertEquals(
 					imported.map((row: { coordinate: { role: string } }) => row.coordinate.role),
-					existing ? ["roomAccess"] : ["roomAccess", "directoryAccess"],
+					existing ? ["roomAccess"] : ["directoryAccess", "roomAccess"],
 				);
 				const initiating = JSON.parse(source);
 				assertEquals(initiating.role, "sessionAccess");
