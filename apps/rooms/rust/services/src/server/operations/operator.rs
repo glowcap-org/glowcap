@@ -5,6 +5,7 @@
 //! live state into it and performs what it names.
 mod acts;
 mod batch;
+mod forget_matching;
 
 use super::super::{
 	authority, history, irc, rooms,
@@ -42,6 +43,8 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 		match verb {
 			verbs::SNAPSHOT => snapshot(&shared, connection, &values),
 			verbs::RETIRE_MATCHING => batch::retire_matching(&shared, connection, &values),
+			verbs::PREVIEW_FORGET_ROOMS => forget_matching::preview(&shared.borrow(), &values),
+			verbs::FORGET_MATCHING_ROOMS => forget_matching::execute(&shared, &values),
 			verbs::WATCH => watch(&shared, connection, &session, args),
 			verbs::UNWATCH => {
 				if !args.is_empty() {
@@ -258,29 +261,48 @@ fn revoke(state: &State, kind: Kind, name: &str) -> Result<Argument, String> {
 /// name is free. The row answers nothing because there is no row left.
 fn forget(state: &State, name: String) -> Result<Argument, String> {
 	let reserved = history::reserve_worker(state)?;
-	let (prepared, committed) = (name.clone(), name);
+	let prepare = prepare_forget(name.clone());
 	authority::queue::submit_forget(
 		state.authority_writer.reserve()?,
 		verbs::FORGET_ROOM,
 		reserved,
-		move |state| {
-			let key = match faces::live_room(&state.rooms, &prepared) {
-				Some(live) => live.key.clone(),
-				None => rooms::durable_key(&prepared),
-			};
-			Ok((state.authority.with_room_forgotten(&prepared)?, key))
-		},
-		move |state, key| {
-			let effects = state.rooms.retire_room(key, acts::ROOM_REMOVED);
-			state.rooms.forget_history(key);
-			state.apply_rooms(effects);
-			for kind in [Kind::Room, Kind::Steward, Kind::Manager] {
-				if let Some(token) = state.unpublish(kind, &committed) {
-					state.authority_ended(&committed, kind, &token);
-				}
-			}
-		},
+		prepare,
+		retire_forgotten(name),
 	)
+}
+
+fn prepare_forget(
+	name: String,
+) -> impl FnOnce(
+	&State,
+) -> Result<
+	(
+		Option<rooms_application::server::links::Authority>,
+		rooms_application::server::rooms::RoomKey,
+	),
+	String,
+> {
+	move |state| {
+		let key = state
+			.rooms
+			.face(&name)
+			.map(|live| live.key.clone())
+			.unwrap_or_else(|| rooms::durable_key(&name));
+		Ok((state.authority.with_room_forgotten(&name)?, key))
+	}
+}
+
+fn retire_forgotten(name: String) -> impl FnOnce(&mut State, &rooms_application::server::rooms::RoomKey) {
+	move |state, key| {
+		let effects = state.rooms.retire_room(key, acts::ROOM_REMOVED);
+		state.rooms.forget_history(key);
+		state.apply_rooms(effects);
+		for kind in [Kind::Room, Kind::Steward, Kind::Manager] {
+			if let Some(token) = state.unpublish(kind, &name) {
+				state.authority_ended(&name, kind, &token);
+			}
+		}
+	}
 }
 
 /// The durable name an operator verb acts on: a live room's, or one this

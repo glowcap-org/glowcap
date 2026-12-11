@@ -202,6 +202,22 @@ export const operatorForgetRoomHint =
 	"Forgetting the room removes anyone in it, stops every link to it, drops its subject and kept messages, and frees its name.";
 export const operatorForgetRoomAsk = "Forget room…";
 export const operatorForgetRoom = "Forget room";
+export const operatorPreviewForgetRooms = "Review rooms to forget…";
+export const operatorForgetMatchingEmpty = "No matching rooms can be forgotten here.";
+export const operatorForgetMatchingEffect =
+	"This removes members, revokes links, and permanently erases the subjects and messages kept for these rooms.";
+export const operatorForgetReceiptInvalid = "The directory returned an invalid room erasure receipt.";
+export const operatorForgettingMatching = "Forgetting rooms…";
+export const operatorForgetMatchingKeep = "Keep rooms";
+export function operatorForgetMatching(count: number): string {
+	return `Forget ${count} ${count === 1 ? "room" : "rooms"}`;
+}
+export function operatorForgotMatching(count: number): string {
+	return `Forgot ${count} ${count === 1 ? "room" : "rooms"}.`;
+}
+export function operatorForgetMatchingIncomplete(count: number, reason: string): string {
+	return `Erasure confirmed for ${count} ${count === 1 ? "room" : "rooms"}. ${reason}`;
+}
 export const operatorForgetRoomEffect =
 	"Anyone in the room is removed and every copy of its links stops working at once. Its subject and kept messages are gone. Its name is free to use again. A later link for a room of the same name will be new.";
 export const operatorIssuing = "Issuing…";

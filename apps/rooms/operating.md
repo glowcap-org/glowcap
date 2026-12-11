@@ -417,6 +417,12 @@ The server confirms removal after erasing the kept messages, even with
 history off. If the server stops partway through, it finishes the erase
 before accepting connections again.
 
+To forget several rooms, narrow the search and select **Review rooms to
+forget…** in **Rooms and their links**. Review the list of up to 32 rooms
+before confirming. If the selection changes, review it again. A failure
+partway through reports how many erasures the server confirmed.
+Rooms run by IRC bridges stay out of the selection.
+
 The operator cannot enter a room or kick anyone on its own authority.
 Peered rooms stay under their source directory. Bridged IRC rooms take no
 manager link and are removed with their bridge.

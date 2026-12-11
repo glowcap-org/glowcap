@@ -129,6 +129,22 @@ pub struct OperationsReader<D> {
 	kind: Option<Kind>,
 }
 impl<D: Deadline> OperationsReader<D> {
+	pub async fn preview_forget_rooms(&self, query: &str) -> Result<view::ForgetPreview, Error> {
+		view::validate_query("selected", query).map_err(|e| loam::refusal(e.to_string()))?;
+		if self.kind.is_some() {
+			return Err(loam::refusal("not an operator interface").into());
+		}
+		let value = self
+			.call(
+				rooms_application::server::operations::operator::verbs::PREVIEW_FORGET_ROOMS,
+				&[query.into()],
+			)
+			.await?;
+		let json = value
+			.as_str()
+			.ok_or_else(|| loam::refusal("invalid room forget preview"))?;
+		view::ForgetPreview::decode(json).map_err(|error| loam::refusal(error.to_string()).into())
+	}
 	pub async fn publication_phase(&self) -> Result<operations::Phase, Error> {
 		if self.kind != Some(Kind::Peering) {
 			return Err(loam::refusal("not a publication lease reader").into());

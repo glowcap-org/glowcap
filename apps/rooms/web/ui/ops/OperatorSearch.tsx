@@ -37,16 +37,18 @@ import { Input } from "../Input.tsx";
 const settleMs = 220;
 
 export function OperatorSearch(
-	{ selection, search, referenceKind }: {
+	{ selection, search, referenceKind, typed, setTyped, busy, setBusy }: {
 		selection: string;
 		search: string;
 		referenceKind: OperatorReferenceKind | null;
+		typed: string;
+		setTyped(value: string): void;
+		busy: boolean;
+		setBusy(value: boolean): void;
 	},
 ) {
 	const session = useRoomsSession();
 	const { sweeping } = useOperatorActivity();
-	const [typed, setTyped] = useState(search);
-	const [busy, setBusy] = useState(false);
 	const [why, setWhy] = useState("");
 	const asked = useRef({ selection, search, referenceKind });
 	const generation = useRef(0);
@@ -65,7 +67,7 @@ export function OperatorSearch(
 				if (generation.current === request) setBusy(false);
 			}
 		})();
-	}, [selection, session]);
+	}, [selection, session, setBusy]);
 	// The search in force is the store's, so a refresh from elsewhere (another
 	// tab retiring rows, this pane's own sweep) cannot leave the box saying
 	// something the rows do not answer.
@@ -80,7 +82,7 @@ export function OperatorSearch(
 			asked.current = { selection, search, referenceKind };
 			setTyped(search);
 		}
-	}, [selection, search, referenceKind]);
+	}, [selection, search, referenceKind, setBusy, setTyped]);
 	useEffect(() => {
 		if (sweeping || typed === asked.current.search) return;
 		const timer = setTimeout(() => {

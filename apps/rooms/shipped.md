@@ -9,6 +9,8 @@ sources: []
 Rooms is a chat application built on glowcap. The [Rooms page](README.md) is
 the way in, and [operating Rooms](operating.md) covers its grants, services, and limits.
 
+- *Bulk room erasure.* The [Rooms operator](operating.md#operator-capabilities) reviews the exact rooms before
+  confirming. The server checks each room's identity again and finishes a committed erasure after a restart.
 - *One implementation.* A single Rust implementation owns room and directory policy, durable authority, the session
   and its recovery, files, archives, operations, peering, IRC, and the bounded CommonMark message rendering. It runs
   as the room server, the session service, the archive service, the web server, and the two IRC edges. In the

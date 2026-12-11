@@ -5,7 +5,7 @@ import type { ProfileKind } from "../../../lib/room/presence.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext } from "react";
 import type { OperatorReferenceKind, OperatorResetScope, OperatorRetireBatch } from "../../../lib/operator.ts";
-import type { RoomsOperatorState } from "../ops/capabilities.ts";
+import type { OperatorForgetPreview, OperatorInventoryScope, RoomsOperatorState } from "../ops/capabilities.ts";
 import type { OperatorActivity } from "../session/operator_activity.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { RoomAuthorityKind } from "../../../lib/room/authority.ts";
@@ -182,6 +182,11 @@ export interface RoomsOperationsController {
 	revokeRoomManager(name: string): Promise<string>;
 	/** Remove a room from the server entirely: its members, its links, and its record. */
 	forgetRoom(name: string): Promise<string>;
+	previewForgetRooms(inventory: OperatorInventoryScope): Promise<OperatorForgetPreview | string>;
+	forgetMatchingRooms(
+		inventory: OperatorInventoryScope,
+		preview: OperatorForgetPreview,
+	): Promise<void>;
 	revokeRoomLink(name: string): Promise<string>;
 	/** Retire one exact room-link or moderator generation for every holder. */
 	revokeRoomAuthority(kind: RoomAuthorityKind, token: string): Promise<string>;

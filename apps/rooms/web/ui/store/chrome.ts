@@ -10,7 +10,13 @@ import type { Theme } from "../../../lib/view_state.ts";
 import { type AttachmentView, conversationCarries, type ViewerDirection } from "../conversation.ts";
 import type { DiagnosticRow, ListenerRow } from "../../../lib/room/client.ts";
 import type { DirId } from "../directory.ts";
-import type { IrcGatewayState, PeeringState, RoomsOperatorState, TracePublishState } from "../ops/capabilities.ts";
+import type {
+	IrcGatewayState,
+	OperatorForgetReceipt,
+	PeeringState,
+	RoomsOperatorState,
+	TracePublishState,
+} from "../ops/capabilities.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { ToastKind } from "../toast.ts";
 import type { MemberRef } from "../member_ref.ts";
@@ -486,6 +492,13 @@ export function setIrcGateway(projection: PageProjection, irc: IrcGatewayState |
 
 export function setRoomsOperator(projection: PageProjection, operator: RoomsOperatorState | null): void {
 	patchOpsRows(projection, { operator });
+}
+
+export function setOperatorForgetReceipt(
+	projection: PageProjection,
+	receipt: OperatorForgetReceipt | null,
+): void {
+	projection.set({ operatorForgetReceipt: receipt });
 }
 
 /** Record the directory one held operations capability governs. */

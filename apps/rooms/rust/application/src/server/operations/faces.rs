@@ -9,7 +9,7 @@ use crate::{
 	room::stewardship::Kind,
 	server::{
 		links::Authority,
-		rooms::{LiveRoom, Rooms},
+		rooms::{RoomFace, Rooms},
 	},
 };
 use alloc::{
@@ -41,16 +41,8 @@ pub struct LinkFace {
 	pub visibility: Visibility,
 }
 
-/// The live room a durable name stands for, by its key or its public name.
-pub fn live_room<'a, C: Copy + Ord, R: Clone>(rooms: &'a Rooms<C, R>, name: &str) -> Option<LiveRoom<'a, C>> {
-	let public = rooms.public_key_of(name);
-	rooms
-		.live()
-		.find(|room| room.key.as_str().eq_ignore_ascii_case(name) || public.as_ref() == Some(room.key))
-}
-
 pub fn link_face<C: Copy + Ord, R: Clone>(rooms: &Rooms<C, R>, authority: &Authority, name: &str) -> LinkFace {
-	let live = live_room(rooms, name);
+	let live = rooms.face(name);
 	let managed = authority.managed_room(name);
 	let private = match (&live, managed) {
 		(Some(live), _) => !live.listed,
@@ -104,31 +96,35 @@ pub fn stewardship_rows<C: Copy + Ord, R: Clone>(
 	authority: &Authority,
 	link: impl Fn(Kind, &str) -> Option<String>,
 ) -> Vec<StewardshipRow> {
-	let live: BTreeMap<String, LiveRoom<'_, C>> = rooms
-		.live()
-		.map(|room| (room.durable_name.to_lowercase(), room))
-		.collect();
-	let mut out: BTreeMap<String, StewardshipRow> = BTreeMap::new();
-	for name in live
-		.values()
-		.map(|room| room.durable_name)
-		.chain(authority.owned_names())
-	{
-		if let alloc::collections::btree_map::Entry::Vacant(slot) = out.entry(name.to_lowercase()) {
-			let row = row_of(live.get(slot.key()), authority, &link, name);
-			slot.insert(row);
-		}
-	}
-	let mut rows: Vec<StewardshipRow> = out.into_values().collect();
-	rows.sort_by_cached_key(stewardship_order);
+	let mut rows: Vec<_> = stewardship_candidates(rooms, authority, link).collect();
+	rows.sort_by_cached_key(|row| stewardship_order(&row.name, &row.label));
 	rows
+}
+
+/// Visit the same durable names without building or sorting an inventory of rows.
+pub fn stewardship_candidates<'a, C: Copy + Ord + 'a, R: Clone + 'a>(
+	rooms: &'a Rooms<C, R>,
+	authority: &'a Authority,
+	link: impl Fn(Kind, &str) -> Option<String> + 'a,
+) -> impl Iterator<Item = StewardshipRow> + 'a {
+	let mut names: BTreeMap<_, _> = rooms
+		.faces()
+		.map(|room| (room.durable_name.to_lowercase(), (room.durable_name, Some(room))))
+		.collect();
+	for name in authority.owned_names() {
+		names.entry(name.to_lowercase()).or_insert((name, None));
+	}
+	names
+		.into_values()
+		.map(move |(name, live)| row_of(live.as_ref(), authority, &link, name))
 }
 
 /// The durable name the operator's verbs act on: a live room's, or one the
 /// authority holds something under, matched the way links fold names. The
 /// list reads the same set, so every row it shows can be acted on.
 pub fn owned_name<C: Copy + Ord, R: Clone>(rooms: &Rooms<C, R>, authority: &Authority, asked: &str) -> Option<String> {
-	live_room(rooms, asked)
+	rooms
+		.face(asked)
 		.map(|room| String::from(room.durable_name))
 		.or_else(|| authority.owned_name(asked).map(String::from))
 }
@@ -142,11 +138,11 @@ pub fn stewardship_row<C: Copy + Ord, R: Clone>(
 	link: impl Fn(Kind, &str) -> Option<String>,
 	name: &str,
 ) -> StewardshipRow {
-	row_of(live_room(rooms, name).as_ref(), authority, &link, name)
+	row_of(rooms.face(name).as_ref(), authority, &link, name)
 }
 
-fn row_of<C: Copy + Ord>(
-	live: Option<&LiveRoom<'_, C>>,
+fn row_of(
+	live: Option<&RoomFace<'_>>,
 	authority: &Authority,
 	link: &impl Fn(Kind, &str) -> Option<String>,
 	name: &str,
@@ -193,13 +189,17 @@ fn row_of<C: Copy + Ord>(
 
 /// What a reader sees a row called.
 pub fn shown(row: &StewardshipRow) -> &str {
-	if row.label.is_empty() { &row.name } else { &row.label }
+	shown_name(&row.name, &row.label)
 }
 
 /// Shared ordering for Rooms and bridged stewardship rows. Compute each
 /// Unicode-folded key once, rather than allocating during every comparison.
-pub fn stewardship_order(row: &StewardshipRow) -> (String, String) {
-	(shown(row).to_lowercase(), row.name.clone())
+pub fn stewardship_order(name: &str, label: &str) -> (String, String) {
+	(shown_name(name, label).to_lowercase(), name.into())
+}
+
+fn shown_name<'a>(name: &'a str, label: &'a str) -> &'a str {
+	if label.is_empty() { name } else { label }
 }
 
 #[cfg(test)]

@@ -141,7 +141,18 @@ pub(in crate::server) fn submit_forget(
 	prepare: impl FnOnce(&State) -> Result<(Option<Authority>, RoomKey), String> + 'static,
 	retire: impl FnOnce(&mut State, &RoomKey) + 'static,
 ) -> Outcome {
-	submit_turn(seat, verb, move |state, _| {
+	submit_turn(seat, verb, {
+		let prepare = prepare_forget(history, prepare, retire);
+		move |state, _| prepare(state)
+	})
+}
+
+fn prepare_forget(
+	history: history::Reserved,
+	prepare: impl FnOnce(&State) -> Result<(Option<Authority>, RoomKey), String> + 'static,
+	retire: impl FnOnce(&mut State, &RoomKey) + 'static,
+) -> Stage {
+	Box::new(move |state| {
 		let (next, room) = prepare(state)?;
 		Ok(Prepared {
 			next,
@@ -152,6 +163,20 @@ pub(in crate::server) fn submit_forget(
 			},
 		})
 	})
+}
+
+pub(in crate::server) fn request_forget<P, R>(
+	state: &State,
+	verb: &'static str,
+	history: history::Reserved,
+	prepare: P,
+	retire: R,
+) -> impl std::future::Future<Output = Outcome> + 'static + use<P, R>
+where
+	P: FnOnce(&State) -> Result<(Option<Authority>, RoomKey), String> + 'static,
+	R: FnOnce(&mut State, &RoomKey) + 'static,
+{
+	request_prepared(state, verb, prepare_forget(history, prepare, retire))
 }
 
 fn submit_turn(
@@ -186,6 +211,23 @@ where
 	P: FnOnce(&State) -> Result<Option<Authority>, String> + 'static,
 	C: FnOnce(&mut State) -> Outcome + 'static,
 {
+	request_prepared(
+		state,
+		verb,
+		Box::new(move |state| {
+			Ok(Prepared {
+				next: prepare(state)?,
+				finish: Finish::Commit(Box::new(commit)),
+			})
+		}),
+	)
+}
+
+fn request_prepared(
+	state: &State,
+	verb: &'static str,
+	prepare: Stage,
+) -> impl std::future::Future<Output = Outcome> + 'static + use<> {
 	let jobs = state.authority_writer.jobs.clone();
 	let stopping = *state.authority_writer.stop.borrow();
 	async move {
@@ -196,12 +238,7 @@ where
 		let (answer, reply) = oneshot::channel();
 		seat.send(Job {
 			verb,
-			prepare: Box::new(move |state| {
-				Ok(Prepared {
-					next: prepare(state)?,
-					finish: Finish::Commit(Box::new(commit)),
-				})
-			}),
+			prepare,
 			answer: Answer::Observed(answer),
 		});
 		reply
