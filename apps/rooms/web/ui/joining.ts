@@ -386,15 +386,12 @@ export function joinNickTarget(
 	return directory === null ? null : { directory, link: null, room: room || JOIN_DEFAULT_ROOM };
 }
 
-/** The address field, whose every tier means one extra thing: this page's own
- * directory is the empty field.
+/** The empty field offers this page's own directory. A reader's edit stays
+ * verbatim, including an explicit route to that directory.
  *
- * Reading each tier through that rule before they are weighed is what makes an
- * act that implies home beat a remembered foreign address. The act implies the
- * empty field, and an empty field named by an act is an answer, where an empty
- * memory is only a habit nobody has formed. It also keeps the caption accurate,
- * since a remembered address that turns out to name this page would otherwise
- * present a blank field claiming to be what the reader used last. */
+ * Normalize offered addresses before weighing them so an act that implies home
+ * beats a remembered foreign address. An empty address from the act is an
+ * answer, while an empty memory offers nothing. */
 function addressAnswer(
 	edited: string | undefined,
 	given: Given<string> | undefined,
@@ -403,7 +400,7 @@ function addressAnswer(
 ): Answer<string> {
 	const here = (value: string) => thisDirectoryAddress(value, context);
 	return settle(
-		edited === undefined ? undefined : here(edited),
+		edited,
 		given === undefined ? undefined : { value: here(given.value), firmness: given.firmness },
 		keepable(here(memory), ""),
 		"",

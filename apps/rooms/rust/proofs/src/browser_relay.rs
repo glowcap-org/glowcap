@@ -57,7 +57,7 @@ pub async fn rooms_browser_relay_contract(
 			let caller = Host::with_options(rooms_glowcap::host_options()).unwrap();
 			let receiver = Host::with_options(rooms_glowcap::host_options()).unwrap();
 			let ice = ice::Source::new("/ice");
-			let runtime = transport::open::<Platform, _>(
+			let runtime = transport::open_for_proof::<Platform, _>(
 				&caller,
 				Some(super::page_server()),
 				|_, _| {

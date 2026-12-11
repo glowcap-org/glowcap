@@ -10,6 +10,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+test-support = []
+
 [lib]
 # Dependency users need the library. The browser build requests its deployable
 # cdylib explicitly, avoiding a complete Wasm link inside every proof build.

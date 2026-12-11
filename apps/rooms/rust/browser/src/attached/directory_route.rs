@@ -23,7 +23,7 @@ impl Environment {
 		let key = sealed_key(uri)?;
 		let reference = self.enliven(uri).await?;
 		match key {
-			Some(key) => sealed_connection(&self.runtime.host(), &self.sealed_directories, uri, key, reference)
+			Some(key) => sealed_connection(self.runtime.host(), &self.sealed_directories, uri, key, reference)
 				.await
 				.map(|(reference, _)| reference),
 			None => Ok(reference),
