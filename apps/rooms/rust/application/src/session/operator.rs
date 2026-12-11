@@ -2,7 +2,7 @@
 use super::effect::{Mutation, Reply};
 use crate::{
 	room::{authority, stewardship::Kind},
-	server::operations::operator::verbs,
+	server::operations::operator::{forget_query, forget_selection, verbs},
 };
 use alloc::{string::String, vec, vec::Vec};
 
@@ -12,6 +12,19 @@ pub struct InvalidAction;
 /// An operator mutation from the `operator` command, as the operator's own
 /// verb and arguments.
 pub fn mutation(action: &str, args: &[String]) -> Result<Mutation, InvalidAction> {
+	if action == verbs::FORGET_MATCHING_ROOMS {
+		let [query, selection] = args else {
+			return Err(InvalidAction);
+		};
+		if !forget_query(query) || !forget_selection(selection) {
+			return Err(InvalidAction);
+		}
+		return Ok(Mutation {
+			verb: action.into(),
+			args: vec![query.clone().into(), selection.clone().into()],
+			reply: Reply::RetireBatch,
+		});
+	}
 	if action == "retireMatching" {
 		let [category, query, limit, rest @ ..] = args else {
 			return Err(InvalidAction);

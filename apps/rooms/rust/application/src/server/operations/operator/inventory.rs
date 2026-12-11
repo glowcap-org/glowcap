@@ -6,7 +6,7 @@
 pub mod irc;
 use super::{
 	super::{
-		faces::{link_face, stewardship_rows},
+		faces::{StewardshipRow, link_face, stewardship_rows},
 		journal::Journal,
 	},
 	Category, MAX_MEMBERS_PER_ROOM, ReferenceKind,
@@ -27,6 +27,10 @@ use alloc::{
 	string::{String, ToString},
 	vec::Vec,
 };
+
+pub fn stewardship_search_text(row: &StewardshipRow) -> String {
+	search_text(&[&row.name, &row.label, row.visibility.name()])
+}
 
 /// One accepted session as the inventories name it.
 pub struct SessionRow<C> {
@@ -108,7 +112,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 			Category::Stewardships => stewardship_rows(self.rooms, self.authority, link)
 				.into_iter()
 				.map(|row| Source {
-					text: search_text(&[&row.name, &row.label, row.visibility.name()]),
+					text: stewardship_search_text(&row),
 					retire: None,
 					row: Row::Stewardship(row),
 				})
@@ -242,7 +246,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 		sources.extend(self.irc_sources(category, kind));
 		if category == Category::Stewardships && !self.irc.is_empty() {
 			sources.sort_by_cached_key(|source| match &source.row {
-				Row::Stewardship(row) => crate::server::operations::faces::stewardship_order(row),
+				Row::Stewardship(row) => crate::server::operations::faces::stewardship_order(&row.name, &row.label),
 				_ => unreachable!("the stewardship category contains stewardship rows"),
 			});
 		}

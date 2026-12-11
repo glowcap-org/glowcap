@@ -175,6 +175,15 @@ impl<C: Copy + PartialEq, R> Room<C, R> {
 			self.key.as_str()
 		}
 	}
+	pub fn face(&self) -> super::RoomFace<'_> {
+		super::RoomFace {
+			key: &self.key,
+			entry_id: self.entry_id.as_str(),
+			name: &self.name,
+			durable_name: self.durable_name(),
+			listed: self.policy.is_listed(),
+		}
+	}
 	pub fn member_of(&self, connection: C) -> Option<&Member<C, R>> {
 		self.members.iter().find(|member| member.connection == connection)
 	}

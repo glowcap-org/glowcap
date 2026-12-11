@@ -36,6 +36,7 @@ import {
 	sweepConfirmation,
 	sweepRefused,
 } from "../../lib/text/ops.ts";
+import { operatorForgetReceiptInvalid } from "../../lib/text/operator.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
 import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
 
@@ -394,6 +395,73 @@ Deno.test("a non-reference sweep refreshes the entire operator filter", async ()
 		[["room", "line"], ["room", "line"], ["", null], ["", null]],
 		"the deferred read and its retry both use an unfiltered replacement inventory",
 	);
+});
+
+Deno.test("a confirmed erase retains its partial receipt through deferred refresh", async () => {
+	const result = deferred<unknown>();
+	let reply = result.promise;
+	const link = linkedWorkspace("operator", []);
+	Object.assign(link.workspace, {
+		custodyRecipe: () => Promise.resolve(null),
+		operationsReader: () =>
+			Promise.resolve({
+				operatorSnapshot: () =>
+					Promise.resolve({
+						...Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, []])),
+						revision: "0",
+						next: Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, null])),
+						totals: Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, 0])),
+					}),
+				free() {},
+			}),
+	});
+	let reads = 0;
+	let relink = () => {};
+	const { session, current } = lossyOperations([], {
+		request: (call) => call(fakeHandle<Parameters<typeof call>[0]>(link.workspace)),
+		requestNow: (call) => {
+			reads += 1;
+			assert(page.projection.get().operatorForgetReceipt?.answer != null, "receipt precedes the final read");
+			return call(fakeHandle<Parameters<typeof call>[0]>(link.workspace));
+		},
+		onRelink: (listener) => {
+			relink = listener;
+			return () => {};
+		},
+		actions: {
+			operations: unread("operations"),
+			replace: unread("replace"),
+			run: () => reply,
+		},
+	});
+	current.intent.operators = ["held"];
+	const selection = operationSelection(current.intent, "operator");
+	assert(selection !== null, "the test operator is held");
+	const scope = { selection, search: "garden", referenceKind: null };
+	const page = new RoomsPage();
+	const operations = managedOperations(page, session);
+	await operations.searchOperator(selection, scope.search);
+	const preview = {
+		selection: "a".repeat(64),
+		rooms: [{ name: "Garden", label: "Garden" }, { name: "Garden Shed", label: "Garden Shed" }],
+	};
+	const erasing = operations.forgetMatchingRooms(scope, preview);
+	assertEquals(page.projection.get().operatorForgetReceipt, { scope, answer: null });
+	await operations.refreshOpsCap("operator");
+	relink();
+	const answer = { retired: 1, remaining: 1, refused: "A room changed after confirmation." };
+	result.resolve(answer);
+	await erasing;
+	assertEquals(reads, 1);
+	assertEquals(page.projection.get().operatorForgetReceipt, { scope, answer });
+	assertEquals(page.projection.get().operator?.search, scope.search);
+	for (const invalid of [null, { ...answer, retired: 33 }, { ...answer, remaining: 0 }, { ...answer, refused: "" }]) {
+		reply = Promise.resolve(invalid);
+		await operations.forgetMatchingRooms(scope, preview);
+		assertEquals(page.projection.get().operatorForgetReceipt, { scope, answer: operatorForgetReceiptInvalid });
+		assertEquals(operations.operatorActivity.snapshot().sweeping, false);
+	}
+	assertEquals(reads, 1, "malformed receipts do not claim success or refresh the inventory");
 });
 
 Deno.test("operator inventory reads and sweeps cannot start over each other", async () => {

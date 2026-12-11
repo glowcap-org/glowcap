@@ -25,6 +25,7 @@ import type { DiagnosticRow, ListenerRow } from "../../../lib/room/client.ts";
 import type { DirId, DirView } from "../directory.ts";
 import type {
 	IrcGatewayState,
+	OperatorForgetReceipt,
 	OpsHeld,
 	PeeringState,
 	RoomsOperatorState,
@@ -258,6 +259,7 @@ export interface State {
 	irc: IrcGatewayState | null;
 	/** Room stewardships reported by the held Rooms operator capability. */
 	operator: RoomsOperatorState | null;
+	operatorForgetReceipt: OperatorForgetReceipt | null;
 	/** The directory each held operations capability governs. A Rooms server
 	 * mints its capabilities on its directory's own address, so this is read off
 	 * the address each was taken from. Absent until a capability is read. */
@@ -390,6 +392,7 @@ export function initialState(): State {
 		archiveShares: [],
 		irc: null,
 		operator: null,
+		operatorForgetReceipt: null,
 		opsDirs: {},
 		sessionEffects: [],
 		managedAccess: { status: "outOfScope" },

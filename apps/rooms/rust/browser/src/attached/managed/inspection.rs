@@ -2,7 +2,7 @@
 //! map or scope-to-capability reconstruction enters these requests.
 use super::*;
 use rooms_application::{
-	server::operations::operator::{Category, ReferenceKind, view::PageRows},
+	server::operations::operator::{Category, MAX_QUERY, ReferenceKind, view::PageRows},
 	session::operations::mutation::Kind,
 };
 use rooms_glowcap::client::workspace::OperationsReader;
@@ -150,6 +150,18 @@ pub struct RoomsManagedOperationsReader {
 }
 #[wasm_bindgen]
 impl RoomsManagedOperationsReader {
+	#[wasm_bindgen(js_name = previewForgetRooms)]
+	pub fn preview_forget_rooms(&self, query: js_sys::JsString) -> js_sys::Promise {
+		let query = match scalar(query, MAX_QUERY) {
+			Ok(query) => query,
+			Err(error) => return rejected(error),
+		};
+		let reader = self.reader.clone();
+		self.driver.submit(512, move |_| async move {
+			let preview = reader.preview_forget_rooms(&query).await.map_err(RuntimeError::from)?;
+			json(&serde_json::to_string(&preview).map_err(RuntimeError::invalid_by)?)
+		})
+	}
 	pub fn snapshot(&self) -> js_sys::Promise {
 		let reader = self.reader.clone();
 		self.driver.submit(0, move |_| async move {
@@ -165,7 +177,7 @@ impl RoomsManagedOperationsReader {
 	}
 	#[wasm_bindgen(js_name = operatorSnapshot)]
 	pub fn operator_snapshot(&self, query: js_sys::JsString, kind: Option<js_sys::JsString>) -> js_sys::Promise {
-		let input = (|| Ok((scalar(query, 128)?, reference_kind(kind)?)))();
+		let input = (|| Ok((scalar(query, MAX_QUERY)?, reference_kind(kind)?)))();
 		let (query, kind) = match input {
 			Ok(value) => value,
 			Err(error) => return rejected(error),
@@ -192,7 +204,7 @@ impl RoomsManagedOperationsReader {
 				Category::parse(&scalar(category, 32)?)
 					.ok_or_else(|| RuntimeError::invalid("Invalid operator category"))?,
 				revision(&scalar(cursor, 20)?)?,
-				scalar(query, 128)?,
+				scalar(query, MAX_QUERY)?,
 				reference_kind(kind)?,
 			))
 		})();

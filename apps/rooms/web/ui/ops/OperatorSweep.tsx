@@ -38,7 +38,7 @@ import { refusalText } from "../../../lib/text/failure.ts";
 const batch = 256;
 
 export function OperatorSweep(
-	{ category, act, past, subject, effect, inventory }: {
+	{ category, act, past, subject, effect, inventory, scopeReady }: {
 		category: OperatorCategory;
 		/** The act, in the words of this inventory: "Release", "Disconnect". */
 		act: string;
@@ -50,6 +50,7 @@ export function OperatorSweep(
 		/** What retiring one of these costs, said once in the question. */
 		effect: string;
 		inventory: RoomsOperatorState;
+		scopeReady: boolean;
 	},
 ) {
 	const session = useRoomsSession();
@@ -78,13 +79,16 @@ export function OperatorSweep(
 	// What a sweep said outlives the rows it took: finishing one empties the
 	// inventory it swept, and a control that disappears at the moment it
 	// succeeds is an act with no answer.
-	const canStart = narrowing && total > 0;
+	useEffect(() => {
+		if (!scopeReady) setPlan(null);
+	}, [scopeReady]);
+	const canStart = scopeReady && narrowing && total > 0;
 	if (!canStart && said === "" && why === "" && !running) {
 		return null;
 	}
 
 	const sweep = async (confirmed: OperatorSweepPlan) => {
-		if (!activity.beginSweep()) return;
+		if (!scopeReady || !activity.beginSweep()) return;
 		stopped.current = false;
 		setRunning(true);
 		setPlan(null);
@@ -134,7 +138,7 @@ export function OperatorSweep(
 
 	return (
 		<>
-			{plan != null && !activity.sweeping && !activity.reading
+			{scopeReady && plan != null && !activity.sweeping && !activity.reading
 				? (
 					<Confirm
 						id={`operatorSweep-${category}`}

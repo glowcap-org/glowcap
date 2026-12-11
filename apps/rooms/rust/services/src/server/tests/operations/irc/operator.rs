@@ -49,6 +49,13 @@ pub(super) async fn scenario(session: &Session, operator: &Ref, network: &Ref, s
 	assert_eq!(before[0][1], Argument::from("irc"));
 	assert_eq!(before[0][4], Argument::from("bridge"));
 	assert_eq!(before[0][5], Argument::Integer(0));
+	let preview = session
+		.send(operator, "operatorPreviewForgetRooms", &["net/#b".into()])
+		.await
+		.unwrap();
+	let preview: rooms_application::server::operations::operator::view::ForgetPreview =
+		serde_json::from_str(preview.as_str().unwrap()).unwrap();
+	assert!(preview.rooms.is_empty(), "an IRC bridge's room cannot be forgotten");
 	let id = before[0][0].clone();
 	// Disk failure must leave both the visible row and its durable intent.
 	let document = state.join(rooms_application::server::operations::document::FILE);

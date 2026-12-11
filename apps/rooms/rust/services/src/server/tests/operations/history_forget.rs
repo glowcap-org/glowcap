@@ -124,6 +124,128 @@ async fn assert_restored(path: &Path, a: &RecoveryKey) {
 }
 
 #[tokio::test]
+async fn bulk_forget_erases_only_the_reviewed_public_name() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		use rooms_application::server::operations::operator::{verbs, view::ForgetPreview};
+		let root = Scratch::create("forget-public-name-alias");
+		let peer = Peer::start(&root, true).await;
+		let (keep, _keep_messages) = peer.seat(peer.directory.open("!garden").await.unwrap()).await;
+		let (forget, _forget_messages) = peer.seat(peer.directory.open("#!garden").await.unwrap()).await;
+		assert!(keep.say("A line outside the search").await.unwrap().is_some());
+		assert!(forget.say("A line in the reviewed room").await.unwrap().is_some());
+
+		let op = peer.session.fetch(&peer.running.capabilities[0].swiss).await.unwrap();
+		let answer = peer
+			.session
+			.send(&op, verbs::PREVIEW_FORGET_ROOMS, &["#!garden".into()])
+			.await
+			.unwrap();
+		let preview = serde_json::from_str::<ForgetPreview>(answer.as_str().unwrap()).unwrap();
+		assert_eq!(
+			preview.rooms.iter().map(|room| room.label.as_str()).collect::<Vec<_>>(),
+			["#!garden"]
+		);
+		let deleted = peer
+			.session
+			.send(
+				&op,
+				verbs::FORGET_MATCHING_ROOMS,
+				&["#!garden".into(), preview.selection.into()],
+			)
+			.await
+			.unwrap();
+		assert_eq!(deleted, Argument::List(vec![1i64.into(), 0i64.into(), "".into()]));
+		assert!(peer.directory.enter("#!garden").await.is_err());
+		assert_eq!(keep.history().await.unwrap()[0].text, "A line outside the search");
+		let (reopened, _messages) = peer.seat(peer.directory.open("#!garden").await.unwrap()).await;
+		assert!(reopened.history().await.unwrap().is_empty());
+		peer.stop().await;
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn bulk_forget_requires_the_same_selection_and_waits_for_each_erase() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		use rooms_application::server::operations::operator::{verbs, view::ForgetPreview};
+		let root = Scratch::create("forget-confirmed-selection");
+		let old = RecoveryKey::from_entropy([41; 16]);
+		let keep = RecoveryKey::from_entropy([42; 16]);
+		let second = RecoveryKey::from_entropy([43; 16]);
+		let replacement = RecoveryKey::from_entropy([44; 16]);
+		let peer = seed(&root, &old, &keep).await;
+		let op = peer.session.fetch(&peer.running.capabilities[0].swiss).await.unwrap();
+		let over_budget = "\u{1f331}".repeat(65);
+		assert!(
+			refused(&peer.session, &op, verbs::PREVIEW_FORGET_ROOMS, &[over_budget.into()])
+				.await
+				.contains("search length limit")
+		);
+		let preview = async || {
+			let answer = peer
+				.session
+				.send(&op, verbs::PREVIEW_FORGET_ROOMS, &["Garden".into()])
+				.await
+				.unwrap();
+			serde_json::from_str::<ForgetPreview>(answer.as_str().unwrap()).unwrap()
+		};
+		let first = preview().await;
+		assert_eq!(
+			first.rooms.iter().map(|room| room.label.as_str()).collect::<Vec<_>>(),
+			["Garden"]
+		);
+		let (extra, _messages) = peer.make("Garden Two", &second).await;
+		assert!(extra.say("a second garden's line").await.unwrap().is_some());
+		let stale = |selection: String| ["Garden".into(), Argument::from(selection)];
+		assert!(
+			refused(
+				&peer.session,
+				&op,
+				verbs::FORGET_MATCHING_ROOMS,
+				&stale(first.selection)
+			)
+			.await
+			.contains("matching rooms changed")
+		);
+		let before_replacement = preview().await;
+		peer.forget(old.as_str()).await;
+		let (garden, _messages) = peer.make("Garden", &replacement).await;
+		assert!(garden.say("a new garden's line").await.unwrap().is_some());
+		assert!(
+			refused(
+				&peer.session,
+				&op,
+				verbs::FORGET_MATCHING_ROOMS,
+				&stale(before_replacement.selection)
+			)
+			.await
+			.contains("matching rooms changed")
+		);
+		let reviewed = preview().await;
+		assert_eq!(
+			reviewed
+				.rooms
+				.iter()
+				.map(|room| room.label.as_str())
+				.collect::<Vec<_>>(),
+			["Garden", "Garden Two"]
+		);
+		let forgotten = peer
+			.session
+			.send(&op, verbs::FORGET_MATCHING_ROOMS, &stale(reviewed.selection))
+			.await
+			.unwrap();
+		assert_eq!(forgotten, Argument::List(vec![2i64.into(), 0i64.into(), "".into()]));
+		assert!(!room_history(&root, &replacement).exists());
+		assert!(!room_history(&root, &second).exists());
+		assert!(room_history(&root, &keep).is_file());
+		assert!(read_document(&root).pending_history_delete.is_none());
+		peer.stop().await;
+	})
+	.await;
+}
+
+#[tokio::test]
 async fn forget_erases_kept_lines_before_reply_with_history_on_or_off() {
 	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
 		for keep in [true, false] {

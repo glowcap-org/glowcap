@@ -8,8 +8,10 @@ import { namedRoomRow } from "../support/conversation_row.ts";
 import { titleAboutDirectory } from "../../lib/text/conversation.ts";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
 import {
+	operatorForgetMatchingKeep,
 	operatorForgetRoom,
 	operatorForgetRoomAsk,
+	operatorForgotMatching,
 	operatorIssueManager,
 	operatorIssueModerator,
 	operatorLinkRemove,
@@ -18,6 +20,7 @@ import {
 	operatorModeratorPart,
 	operatorModeratorRevoke,
 	operatorModeratorRevokeEffect,
+	operatorPreviewForgetRooms,
 	operatorRemoveAsk,
 	operatorResetLead,
 	operatorResetSessions,
@@ -40,6 +43,10 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await tab.goto(new URL("/directory", tab.url()).href);
 	await tab.waitForSelector(`#roomAbout[aria-label="${titleAboutDirectory(homeDirectoryName)}"]`);
 	await tab.click("#newRoomBtn");
+	await fillSettled(tab, "#newRoomInput", "bulk-proof");
+	await tab.press("#newRoomInput", "Enter");
+	await namedRoomRow(tab, "bulk-proof", true).waitFor({ timeout: 10_000 });
+	await tab.click("#newRoomBtn");
 	await fillSettled(tab, "#newRoomInput", "operator-proof");
 	await tab.press("#newRoomInput", "Enter");
 	await namedRoomRow(tab, "operator-proof", true).waitFor({ timeout: 10_000 });
@@ -49,6 +56,18 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await tab.waitForSelector("#opsBtn");
 	await tab.click("#opsBtn");
 	await tab.waitForFunction(() => location.pathname === "/ops/operator");
+	await tab.locator("#operatorReferences .ops-kind-head button").first().click();
+	await tab.click("#operatorSweepAsk-references");
+	await tab.locator("#operatorSweepGo-references").waitFor({ timeout: 10_000 });
+	const confirmingAfterClear = await tab.evaluate(async () => {
+		const clear = document.querySelector<HTMLButtonElement>("#operatorSearchClear");
+		if (clear == null) throw new Error("The search clear button is missing");
+		clear.click();
+		await Promise.resolve();
+		return document.getElementById("operatorSweepGo-references") !== null;
+	});
+	if (confirmingAfterClear) fail("clearing the reference filter left its sweep confirmable");
+	await tab.locator("#operatorSearchClear").waitFor({ state: "detached", timeout: 10_000 });
 	const moderationSection = tab.locator("#operatorRoomModeration");
 	const sectionShape = await moderationSection.evaluate((section) => {
 		const title = section.querySelector(":scope > #roomModerationTitle");
@@ -265,6 +284,10 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 		fail("the sweep label should name the action without promising a match count");
 	}
 	await tab.click("#operatorSweepAsk-rooms");
+	await tab.locator("#operatorSweepGo-rooms").waitFor({ timeout: 10_000 });
+	await draftMustCloseConfirmation(tab, "operatorSweepGo-rooms", "bulk-proof");
+	await fillSettled(tab, "#operatorSearch", "operator-proof");
+	await tab.click("#operatorSweepAsk-rooms");
 	await tab.click("#operatorSweepGo-rooms");
 	await tab.waitForFunction(
 		() =>
@@ -286,6 +309,29 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await room.waitFor({ state: "detached", timeout: 10_000 });
 	await card.waitFor({ state: "hidden", timeout: 10_000 });
 	await shot("authority-list-forgotten");
+	await fillSettled(tab, "#operatorSearch", "bulk-proof");
+	await moderationSection.locator(".entry", { hasText: "bulk-proof" }).waitFor({ timeout: 10_000 });
+	await tab.click("#operatorForgetRoomsAsk");
+	await moderationSection.getByRole("list", { name: operatorPreviewForgetRooms })
+		.getByText("bulk-proof", { exact: true }).waitFor({ timeout: 10_000 });
+	await draftMustCloseConfirmation(tab, "operatorForgetRoomsGo");
+	await fillSettled(tab, "#operatorSearch", "bulk-proof");
+	await tab.click("#operatorForgetRoomsAsk");
+	await tab.locator("#operatorForgetRoomsConfirm").getByRole("button", { name: operatorForgetMatchingKeep }).click();
+	await moderationSection.locator(".entry", { hasText: "bulk-proof" }).waitFor({ timeout: 10_000 });
+	await tab.click("#operatorForgetRoomsAsk");
+	await tab.locator("#operatorForgetRoomsGo").press("Enter");
+	await moderationSection.getByText(operatorForgotMatching(1), { exact: true }).waitFor({ timeout: 20_000 });
+	await tab.waitForFunction(() => document.activeElement?.id === "operatorForgetRoomsResult");
+	await tab.goBack();
+	await tab.locator("#operatorRoomModeration").waitFor({ state: "detached" });
+	await tab.goForward();
+	await moderationSection.getByText(operatorForgotMatching(1), { exact: true }).waitFor({ timeout: 10_000 });
+	await moderationSection.locator(".entry", { hasText: "bulk-proof" }).waitFor({
+		state: "detached",
+		timeout: 10_000,
+	});
+	await tab.click("#operatorSearchClear");
 
 	// Operator actions are worded, so the narrow content cell must
 	// give them a line of their own instead of letting a long label widen the page.
@@ -323,4 +369,24 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await tab.click("#settingsBtn");
 	await tab.click("#holdingsTab");
 	await removeCapability(tab, "#opsOperatorToggle");
+}
+
+async function draftMustCloseConfirmation(tab: Page, commitId: string, draft = "other rooms"): Promise<void> {
+	const oldConfirmation = await tab.evaluate(async ({ commitId, draft }) => {
+		const input = document.querySelector<HTMLInputElement>("#operatorSearch");
+		const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+		if (input == null || setValue == null) throw new Error("The search field is missing");
+		setValue.call(input, draft);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		// Read after React paints the draft and before the debounced search.
+		await new Promise((resolve) => requestAnimationFrame(resolve));
+		return document.getElementById(commitId) !== null;
+	}, { commitId, draft });
+	if (oldConfirmation) fail(`editing the search left ${commitId} confirmable`);
+	await tab.waitForFunction(
+		(query) => document.getElementById("operatorSearchSaid")?.textContent?.includes(query),
+		draft,
+		{ timeout: 10_000 },
+	);
+	if (await tab.locator(`#${commitId}`).count() !== 0) fail(`the new search reopened ${commitId}`);
 }

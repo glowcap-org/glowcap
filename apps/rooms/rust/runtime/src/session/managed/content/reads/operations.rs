@@ -1,7 +1,9 @@
 //! Operations inspection lends only the interface declared for an exact
 //! selected capability. Mutations remain retained session commands.
 use super::*;
-use rooms_application::{content::session::workspace, session::operations::mutation::Kind};
+use rooms_application::{
+	content::session::workspace, server::operations::operator::verbs, session::operations::mutation::Kind,
+};
 
 fn request(args: &[Argument]) -> Result<(custody::Coordinate, Option<Kind>)> {
 	let [coordinate, kind] = args else {
@@ -57,7 +59,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		.ok_or_else(|| refuse("operations custody is absent"))?;
 	let target = records::reference(&field).resolve(call, input)?;
 	let names: &[&str] = match kind {
-		None => &[rooms_application::server::operations::operator::verbs::SNAPSHOT],
+		None => &[verbs::SNAPSHOT, verbs::PREVIEW_FORGET_ROOMS],
 		Some(Kind::Listeners) => &["list"],
 		Some(Kind::Diagnostics | Kind::IrcGateway) => &["snapshot"],
 		Some(Kind::IrcConnection) => &["describe"],

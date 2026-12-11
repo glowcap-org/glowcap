@@ -20,7 +20,7 @@ import {
 import { operatorSearchHasWords } from "../../../../lib/operator_vocabulary.ts";
 import { parseOperatorSnapshotJson } from "../../../../lib/operator_snapshot.ts";
 import { appendOperatorPage, operatorStateOf } from "../../ops/operator_projection.ts";
-import type { RoomsOperatorState } from "../../ops/capabilities.ts";
+import type { OperatorForgetPreview, OperatorInventoryScope, RoomsOperatorState } from "../../ops/capabilities.ts";
 import { type Coordinate, fieldKey, type WorkspaceIntent, type WorkspaceSnapshot } from "./model.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
@@ -33,6 +33,15 @@ import { type ManagedReads, privateReadKey, revisionReadKey } from "./reads.ts";
 import { inspectCapability } from "../../application.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { createOperatorActivity } from "../operator_activity.ts";
+import * as z from "zod/mini";
+import { nonnegativeSafeInteger } from "../../../../lib/schema.ts";
+import { operatorForgetReceiptInvalid } from "../../../../lib/text/operator.ts";
+
+const ForgetReceipt = z.object({
+	retired: nonnegativeSafeInteger,
+	remaining: nonnegativeSafeInteger,
+	refused: z.string(),
+});
 
 /** Capabilities refreshed from the reader's generic snapshot, and the pane
  * each answer loads. Keyed exhaustively: a new snapshot capability without a
@@ -97,6 +106,11 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	function visibleOperatorFilter(): RoomsOperatorState | null {
 		const visible = projection.get().operator;
 		return visible?.selection === operationSelection(session.current?.intent, "operator") ? visible : null;
+	}
+	function showsOperatorScope(scope: OperatorInventoryScope): boolean {
+		const current = visibleOperatorFilter();
+		return current?.selection === scope.selection && current.search === scope.search &&
+			current.referenceKind === scope.referenceKind;
 	}
 	function staleOperatorInventory(): boolean {
 		return projection.get().operator != null && visibleOperatorFilter() == null;
@@ -407,6 +421,45 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		revokeRoomStewardship: (name) => operator("revokeModerator", [name]),
 		revokeRoomManager: (name) => operator("revokeManager", [name]),
 		forgetRoom: (name) => operator("forgetRoom", [name]),
+		previewForgetRooms: async (inventory) => {
+			if (!showsOperatorScope(inventory)) return operatorInventorySelectionChanged;
+			store.setOperatorForgetReceipt(projection, null);
+			try {
+				return await read<OperatorForgetPreview>(
+					"operator",
+					(reader) => reader.previewForgetRooms(inventory.search),
+				);
+			} catch (error) {
+				return refusalText(error);
+			}
+		},
+		forgetMatchingRooms: async (inventory, { selection, rooms }) => {
+			if (!showsOperatorScope(inventory) || !operatorActivity.beginSweep()) return;
+			const { selection: operator, search, referenceKind } = inventory;
+			const scope = { selection: operator, search, referenceKind };
+			store.setOperatorForgetReceipt(projection, { scope, answer: null });
+			try {
+				const answer = await sendOperation("operator", "operatorForgetMatchingRooms", [search, selection])
+					.then((reply) => {
+						// A separately held workspace can supply this JSON receipt.
+						const parsed = z.safeParse(ForgetReceipt, reply);
+						if (!parsed.success) return operatorForgetReceiptInvalid;
+						const { retired, remaining, refused } = parsed.data;
+						return retired + remaining === rooms.length && (remaining === 0) === (refused === "")
+							? parsed.data
+							: operatorForgetReceiptInvalid;
+					})
+					.catch(refusalText);
+				store.setOperatorForgetReceipt(projection, { scope, answer });
+				if (typeof answer !== "string") {
+					await refreshAfter("operator", scope).catch((error) =>
+						store.noteTrouble(projection, managedText.operationsInventory, refusalText(error))
+					);
+				}
+			} finally {
+				operatorActivity.endSweep();
+			}
+		},
 		revokeRoomLink: (name) => operator("revokeRoomLink", [name]),
 		revokeRoomAuthority: (kind, token) => operator("revokeRoomAuthority", [kind, token]),
 		revokeNick: (nick, id) => operator("revokeNick", [nick, id]),

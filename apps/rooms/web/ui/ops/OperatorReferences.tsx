@@ -65,12 +65,13 @@ const REFERENCE_KINDS: readonly { kind: OperatorReferenceRow["kind"]; label: str
 export const referencesFilterKey = "references:filter";
 
 export function OperatorReferences(
-	{ inventory, onFilter, acts, more }: {
+	{ inventory, onFilter, acts, more, scopeReady }: {
 		inventory: RoomsOperatorState;
 		/** Ask the directory for one kind alone. */
 		onFilter(kind: OperatorReferenceRow["kind"]): void;
 		acts: OperatorActs;
 		more: ReactNode;
+		scopeReady: boolean;
 	},
 ) {
 	const activity = useOperatorActivity();
@@ -147,6 +148,7 @@ export function OperatorReferences(
 					})}
 				{more}
 				<OperatorSweep
+					scopeReady={scopeReady}
 					category="references"
 					act={operatorSweepRelease}
 					past={operatorSweepReleased}

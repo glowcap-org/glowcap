@@ -4,9 +4,9 @@ use super::{Category, ResetScope, Shared, Value, acts, irc, sources};
 use glowcap::Argument;
 use rooms_application::server::operations::operator::{inventory::Act, page, read_retire, rows, verbs};
 
-struct Notices(Shared);
+pub(super) struct Notices(Shared);
 impl Notices {
-	fn hold(shared: &Shared) -> Self {
+	pub(super) fn hold(shared: &Shared) -> Self {
 		shared.borrow().operator.borrow_mut().hold();
 		Self(shared.clone())
 	}

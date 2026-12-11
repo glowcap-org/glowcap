@@ -371,8 +371,24 @@ impl Authority {
 	}
 	/// The owned name `asked` names, folded the way links are filed.
 	pub fn owned_name(&self, asked: &str) -> Option<&str> {
-		let folded = fold(asked);
-		self.owned_names().find(|name| fold(name) == folded)
+		let key = fold(asked);
+		let issued = |row: &Issue| row.issued;
+		self.linked
+			.get(&key)
+			.map(String::as_str)
+			.or_else(|| {
+				self.stewards
+					.get(&key)
+					.filter(|row| issued(row))
+					.map(|row| row.name.as_str())
+			})
+			.or_else(|| {
+				self.managers
+					.get(&key)
+					.filter(|row| issued(row))
+					.map(|row| row.name.as_str())
+			})
+			.or_else(|| self.managed.get(&key).map(|room| room.id.as_str()))
 	}
 	pub fn managed_room_id_for_name(&self, name: &str) -> Option<&str> {
 		self.managed_by_name.get(&fold(name)).map(String::as_str)

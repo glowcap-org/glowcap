@@ -38,6 +38,15 @@ pub use receipts::Delivery;
 pub use seating::Subscribed;
 pub use state::{InvitationKey, LineKey, MembershipKey, RoomKey, UploadKey};
 
+/// The identity and display of a live room, without its members or activity.
+pub struct RoomFace<'a> {
+	pub key: &'a RoomKey,
+	pub entry_id: &'a str,
+	pub name: &'a str,
+	pub durable_name: &'a str,
+	pub listed: bool,
+}
+
 /// One live room as an inventory reads it.
 pub struct LiveRoom<'a, C> {
 	pub key: &'a RoomKey,
@@ -198,6 +207,28 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.range((from, core::ops::Bound::Unbounded))
 			.filter(|(_, room)| room.policy.is_listed() && !room.members.is_empty())
 			.map(|(key, room)| (key.as_str(), room.info()))
+	}
+	/// Each identity without building the full live inventory.
+	pub fn faces(&self) -> impl Iterator<Item = RoomFace<'_>> + '_ {
+		self.rooms.values().map(Room::face)
+	}
+	/// Look up a live room by its exact key for an operation that owns that identity.
+	pub fn face_by_key(&self, key: &RoomKey) -> Option<RoomFace<'_>> {
+		self.rooms.get(key).map(Room::face)
+	}
+	/// Find a room by the text of its key or by its listed name.
+	pub fn face(&self, name: &str) -> Option<RoomFace<'_>> {
+		let exact = RoomKey::from_text(&name.to_ascii_lowercase());
+		let exact = self.rooms.get(&exact);
+		let listed = self
+			.public
+			.get(&state::folded(name))
+			.and_then(|key| self.rooms.get(key));
+		let room = match (exact, listed) {
+			(Some(exact), Some(listed)) if listed.key < exact.key => listed,
+			(exact, listed) => exact.or(listed)?,
+		};
+		Some(room.face())
 	}
 	/// Every live room, listed or not, for the inventories an operator reads.
 	pub fn live(&self) -> impl Iterator<Item = LiveRoom<'_, C>> + '_ {

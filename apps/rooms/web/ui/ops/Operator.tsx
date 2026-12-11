@@ -11,6 +11,7 @@ import { OperatorReferences, referencesFilterKey } from "./OperatorReferences.ts
 import { useOperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { OperatorSearch } from "./OperatorSearch.tsx";
+import { OperatorForgetRooms } from "./OperatorForgetRooms.tsx";
 import { OperatorSweep } from "./OperatorSweep.tsx";
 import { OperatorActivityProvider, useOperatorActivity } from "./operator_activity.tsx";
 import { OperatorRoomLinksCard } from "./OperatorRoomLinks.tsx";
@@ -127,6 +128,8 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 	const session = useRoomsSession();
 	const activity = useOperatorActivity();
 	const acts = useOperatorActs(state?.selection);
+	const [typedSearch, setTypedSearch] = useState(state?.search ?? "");
+	const [searchBusy, setSearchBusy] = useState(false);
 	const location = useLocation();
 	const openModalFrom = useOpenModal();
 	// The room whose links card is up, with the row it last drew, so a closing
@@ -144,6 +147,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);
 	if (state == null) return null;
+	const scopeReady = typedSearch === state.search && !searchBusy && !acts.busy(referencesFilterKey);
 	const more = (category: OperatorCategory) =>
 		state.next[category] != null && (
 			<div>
@@ -172,6 +176,10 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 				selection={state.selection}
 				search={state.search}
 				referenceKind={state.referenceKind}
+				typed={typedSearch}
+				setTyped={setTypedSearch}
+				busy={searchBusy}
+				setBusy={setSearchBusy}
 			/>
 			<section className="ops-section" id="operatorRoomLinks">
 				<SectionTitle count={state.totals.links}>{operatorLinksTitle}</SectionTitle>
@@ -204,6 +212,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 					)}
 					{more("links")}
 					<OperatorSweep
+						scopeReady={scopeReady}
 						category="links"
 						act={operatorSweepRevoke}
 						past={operatorSweepRevoked}
@@ -259,6 +268,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						)}
 					{more("registrations")}
 					<OperatorSweep
+						scopeReady={scopeReady}
 						category="registrations"
 						act={operatorSweepRemove}
 						past={operatorSweepRemoved}
@@ -315,6 +325,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						)}
 					{more("sessions")}
 					<OperatorSweep
+						scopeReady={scopeReady}
 						category="sessions"
 						act={operatorSweepDisconnect}
 						past={operatorSweepDisconnected}
@@ -370,6 +381,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 					)}
 					{more("rooms")}
 					<OperatorSweep
+						scopeReady={scopeReady}
 						category="rooms"
 						act={operatorSweepRemove}
 						past={operatorSweepRemoved}
@@ -380,6 +392,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 				</div>
 			</section>
 			<OperatorReferences
+				scopeReady={scopeReady}
 				inventory={state}
 				// Use the pane's own acts, as every other press here does: this marks
 				// the filter busy and keeps the refusal. The
@@ -437,6 +450,12 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 							</ul>
 						)}
 					{more("stewardships")}
+					{scopeReady && (
+						<OperatorForgetRooms
+							key={JSON.stringify([state.search, state.referenceKind])}
+							inventory={state}
+						/>
+					)}
 				</div>
 				{card !== null && (
 					<OperatorRoomLinksCard

@@ -3,6 +3,23 @@
 use super::*;
 
 #[test]
+fn room_faces_resolve_a_listed_name_or_an_exact_room_key() {
+	let mut world = World::new(false);
+	let listed = world.open(1, "Garden", RoomPolicy::Open);
+	let private = world.open(2, "Hideout", RoomPolicy::Private);
+	let private_key = private.room.as_str().to_ascii_uppercase();
+	for (name, key) in [
+		("garden", &listed.room),
+		("#GARDEN", &listed.room),
+		(&private_key, &private.room),
+	] {
+		assert_eq!(world.rooms.face(name).unwrap().key, key);
+	}
+	assert!(world.rooms.face("Hideout").is_none());
+	assert_eq!(world.rooms.faces().count(), 2);
+}
+
+#[test]
 fn a_room_name_is_refused_empty_too_long_or_with_hidden_characters() {
 	let reason = |name: &str| room_name_refusal(name).map(|refusal| refusal.reason());
 	assert_eq!(reason("Salon"), None);

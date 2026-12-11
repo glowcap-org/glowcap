@@ -8,6 +8,7 @@ import type {
 	OperatorReferenceKind,
 	OperatorReferenceRow,
 	OperatorRegistrationRow,
+	OperatorRetireBatch,
 	OperatorRoomRow,
 	OperatorSessionRow,
 	OperatorTroubleRow,
@@ -117,6 +118,18 @@ export interface RoomsOperatorState {
 	readonly search: string;
 	/** An exact retained-reference subtype filter, independent of free text. */
 	readonly referenceKind: OperatorReferenceKind | null;
+}
+
+export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">;
+
+export interface OperatorForgetPreview {
+	selection: string;
+	rooms: { name: string; label: string }[];
+}
+
+export interface OperatorForgetReceipt {
+	readonly scope: OperatorInventoryScope;
+	readonly answer: OperatorRetireBatch | string | null;
 }
 
 /** Scalar possession projected from the managed workspace's custody intent. */

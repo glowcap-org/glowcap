@@ -7,6 +7,7 @@ pub(crate) mod wire;
 use super::Category;
 use crate::fields::{Nullable, Object, SafeInteger, Text};
 use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use rows::*;
 use serde::{Deserialize, Serialize};
 pub use wire::{read_page, read_retire, read_snapshot, read_stewardship};
@@ -156,6 +157,33 @@ pub struct RetireBatch {
 	pub retired: SafeInteger,
 	pub remaining: SafeInteger,
 	pub refused: Field,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForgetPreview {
+	pub selection: String,
+	pub rooms: Vec<ForgetRoom>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForgetRoom {
+	pub name: String,
+	pub label: String,
+}
+
+impl ForgetPreview {
+	pub fn decode(text: &str) -> Result<Self, Refusal> {
+		if text.encode_utf16().take(MAX_JSON_UNITS + 1).count() > MAX_JSON_UNITS {
+			return Err(Refusal::Budget);
+		}
+		let preview: Self = serde_json::from_str(text).map_err(|_| Refusal::Json)?;
+		if preview.rooms.len() > super::MAX_PAGE as usize || !super::forget_selection(&preview.selection) {
+			return Err(Refusal::Shape);
+		}
+		Ok(preview)
+	}
 }
 
 /// Shared query admission for host and in-process session clients.

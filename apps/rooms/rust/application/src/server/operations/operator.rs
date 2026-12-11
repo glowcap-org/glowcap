@@ -20,6 +20,17 @@ pub const MAX_PAGE: u64 = 32;
 pub const MAX_QUERY: usize = 128;
 /// Rows one retire batch acts on.
 pub const MAX_RETIRE_BATCH: u64 = 256;
+
+pub fn forget_query(query: &str) -> bool {
+	query.encode_utf16().take(MAX_QUERY + 1).count() <= MAX_QUERY && !query.trim().is_empty()
+}
+
+pub fn forget_selection(selection: &str) -> bool {
+	selection.len() == 64
+		&& selection
+			.bytes()
+			.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
 /// Members one room row names before `membersMore`.
 pub const MAX_MEMBERS_PER_ROOM: usize = MAX_PAGE as usize;
 
@@ -338,6 +349,8 @@ pub mod verbs {
 	};
 	pub const SNAPSHOT: &str = "operatorSnapshot";
 	pub const RETIRE_MATCHING: &str = "operatorRetireMatching";
+	pub const PREVIEW_FORGET_ROOMS: &str = "operatorPreviewForgetRooms";
+	pub const FORGET_MATCHING_ROOMS: &str = "operatorForgetMatchingRooms";
 	pub const WATCH: &str = "watch";
 	pub const UNWATCH: &str = "unwatch";
 	pub const CHANGED: &str = "changed";
