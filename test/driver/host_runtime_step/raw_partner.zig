@@ -111,12 +111,16 @@ pub const RawPartner = struct {
 
     /// Every frame the partner's session has queued, outer-framed, in order.
     pub fn takeWire(self: *RawPartner, out: *std.ArrayList(u8)) !void {
-        while (try self.session.takeOutbound()) |frame_value| {
+        try takeSessionWire(self.allocator, self.session, out);
+    }
+
+    pub fn takeSessionWire(allocator: std.mem.Allocator, session: *HostSession, out: *std.ArrayList(u8)) !void {
+        while (try session.takeOutbound()) |frame_value| {
             var frame = frame_value;
             defer frame.deinit();
             var prefix_buf: [stream_framing.prefix_buffer_bytes]u8 = undefined;
-            try out.appendSlice(self.allocator, stream_framing.renderPrefix(&prefix_buf, frame.bytes().len));
-            try out.appendSlice(self.allocator, frame.bytes());
+            try out.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buf, frame.bytes().len));
+            try out.appendSlice(allocator, frame.bytes());
         }
     }
 

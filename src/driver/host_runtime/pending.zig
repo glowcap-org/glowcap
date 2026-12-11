@@ -57,6 +57,9 @@ pub const Open = struct {
             deadline_ms: ?i64,
             resident: usize,
             attempt: net.multiplexed_resident.DialAttempt,
+            /// The provider reported completion. A sibling handshake can
+            /// keep this attempt parked until it settles.
+            ready: bool = false,
         },
         handshake: struct {
             session: *driver_core.HostSession,

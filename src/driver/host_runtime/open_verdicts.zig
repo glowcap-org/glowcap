@@ -4,9 +4,12 @@
 //! stays listed as a failed report holding the exact verdict, after its actual
 //! resources retire once. The core commit belongs to `redeem_reports.zig`.
 
+const std = @import("std");
+
 const foundation = @import("foundation");
 const model = @import("model");
 const net = @import("net");
+const driver_core = @import("driver_core");
 
 const pending = @import("pending.zig");
 const sessions = @import("sessions.zig");
@@ -17,6 +20,31 @@ const HostRuntime = host_runtime.HostRuntime;
 const Internal = host_runtime.Internal;
 const OpenAdmission = pending.OpenAdmission;
 const PendingOpen = pending.Open;
+const Wire = HostRuntime.Wire;
+
+/// Readiness can arrive at the deadline, before the open sweep runs.
+pub fn closeExpiredRedeemHandshake(self: *HostRuntime, wire: *Wire) bool {
+    if (self.pending_opens.items.len == 0 or wire.session.sessionOpen()) return false;
+    const row = Internal.pendingOpenFor(self, wire.session) orelse return false;
+    if (row.outcome != .redeem or row.stage != .handshake) return false;
+    const deadline = row.stage.handshake.deadline_ms orelse return false;
+    if (self.nowMs() < deadline) return false;
+    Internal.closeWire(self, wire, driver_core.Error.HandshakeTimedOut);
+    return true;
+}
+
+pub fn waitForHandshakeClose(self: *HostRuntime, row: *const PendingOpen, wire: *const Wire) bool {
+    if (wire.carrierClosed()) return false;
+    const redeem = switch (row.outcome) {
+        .redeem => |value| value,
+        else => return true,
+    };
+    if (wire.carrier_close_deadline_ms == null) return false;
+    if (row.stage.handshake.deadline_ms == null) return true;
+    const failure = wire.close_failure orelse return true;
+    if (failure.chain.cause != driver_core.Error.HandshakeTimedOut) return true;
+    return self.core.node.dialHasSiblingInFlight(redeem.ticket, redeem.route_index);
+}
 
 /// Take a listed row out of the set and free it, returning its admission for
 /// the caller to release once the row's consequences have been reported.
@@ -40,6 +68,18 @@ pub fn failPendingOpen(self: *HostRuntime, row: *PendingOpen, err: anyerror) voi
 
 pub fn failPendingOpenFailure(self: *HostRuntime, row: *PendingOpen, original_failure: OperationFailure) void {
     failPendingOpenWithZigError(self, row, original_failure, original_failure.chain.cause);
+}
+
+/// The open reports the close cause. Detached cleanup reports only failures
+/// that occur after the open takes ownership of this cause.
+pub fn reportClosedOpen(self: *HostRuntime, row: *PendingOpen, wire: ?*Wire, recorded_cause: ?OperationFailure) void {
+    var cause = recorded_cause;
+    if (wire) |closed| {
+        std.debug.assert(closed.closed);
+        cause = closed.close_failure orelse cause;
+        closed.close_failure = null;
+    }
+    failPendingOpenFailure(self, row, cause orelse OperationFailure.fromError(driver_core.Error.ConnectionClosed));
 }
 
 pub fn failPendingDial(self: *HostRuntime, row: *PendingOpen, failure: net.netlayer.DialFailure) void {
