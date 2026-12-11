@@ -11,9 +11,16 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { ManagedActions } from "./actions.ts";
 import type { RoomsOperationsController } from "../../controller/session.ts";
 import type { OperationsCapability } from "../../application_data.ts";
-import type { OperatorReferenceKind, OperatorSnapshot } from "../../../../lib/operator.ts";
+import type { OperatorReferenceKind, OperatorRetireBatch, OperatorSnapshot } from "../../../../lib/operator.ts";
+import {
+	operatorInventorySelectionChanged,
+	operatorSweepFilterRequired,
+	operatorSweepSelectionChanged,
+} from "../../../../lib/text/ops.ts";
+import { operatorSearchHasWords } from "../../../../lib/operator_vocabulary.ts";
 import { parseOperatorSnapshotJson } from "../../../../lib/operator_snapshot.ts";
 import { appendOperatorPage, operatorStateOf } from "../../ops/operator_projection.ts";
+import type { RoomsOperatorState } from "../../ops/capabilities.ts";
 import { type Coordinate, fieldKey, type WorkspaceIntent, type WorkspaceSnapshot } from "./model.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
@@ -25,6 +32,7 @@ import { OPS_CATALOG } from "../../ops/catalog.ts";
 import { type ManagedReads, privateReadKey, revisionReadKey } from "./reads.ts";
 import { inspectCapability } from "../../application.ts";
 import { type DirId, dirId } from "../../directory.ts";
+import { createOperatorActivity } from "../operator_activity.ts";
 
 /** Capabilities refreshed from the reader's generic snapshot, and the pane
  * each answer loads. Keyed exhaustively: a new snapshot capability without a
@@ -79,7 +87,20 @@ async function retireConnection(after: Committed, handle: Coordinate): Promise<v
 
 export function managedOperations(page: RoomsPageContext, session: OperationsSession): RoomsOperationsController {
 	const projection = page.projection;
+	let deferredOperatorRefresh = false;
+	const operatorActivity = createOperatorActivity(() => {
+		if (!deferredOperatorRefresh) return;
+		deferredOperatorRefresh = false;
+		if (holding("operator") != null) refreshInBackground("operator");
+	});
 	const refreshes = new Map<OperationsCapability, number>();
+	function visibleOperatorFilter(): RoomsOperatorState | null {
+		const visible = projection.get().operator;
+		return visible?.selection === operationSelection(session.current?.intent, "operator") ? visible : null;
+	}
+	function staleOperatorInventory(): boolean {
+		return projection.get().operator != null && visibleOperatorFilter() == null;
+	}
 	function holding(cap: OperationsCapability): { coordinate: Coordinate; kind?: string } | null {
 		return operationHolding(session.current?.intent, cap);
 	}
@@ -141,7 +162,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		governing.set(key, dir);
 		return dir;
 	}
-	async function refresh(
+	async function refreshInventory(
 		cap: OperationsCapability,
 		query = "",
 		kind: OperatorReferenceKind | null = null,
@@ -176,25 +197,47 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			const snapshot: OperatorSnapshot = parseOperatorSnapshotJson(
 				JSON.stringify(await read(cap, (reader) => reader.operatorSnapshot(query, kind), row, reach)),
 			);
-			if (current()) store.setRoomsOperator(projection, operatorStateOf(snapshot, query, kind));
+			if (selection != null && current()) {
+				deferredOperatorRefresh = false;
+				store.setRoomsOperator(projection, operatorStateOf(snapshot, selection, query, kind));
+			}
 			return;
 		}
 		const snapshot = await read(cap, (reader) => reader.snapshot(), row, reach);
 		if (!current()) return;
 		READER_SNAPSHOT_SETTERS[cap](projection, snapshot);
 	}
+	async function refresh(
+		cap: OperationsCapability,
+		query?: string,
+		kind?: OperatorReferenceKind | null,
+		reach?: Reach,
+	): Promise<void> {
+		if (cap !== "operator") return refreshInventory(cap, query, kind, reach);
+		if (staleOperatorInventory()) store.setRoomsOperator(projection, null);
+		if (operatorActivity.snapshot().sweeping) {
+			deferredOperatorRefresh = true;
+			return;
+		}
+		await operatorActivity.readInventory(() => refreshInventory(cap, query, kind, reach));
+	}
+	function refreshShownInventory(cap: OperationsCapability): Promise<void> {
+		const operator = cap === "operator" ? visibleOperatorFilter() : null;
+		return refresh(cap, operator?.search, operator?.referenceKind);
+	}
+	function refreshInBackground(cap: OperationsCapability): void {
+		void refreshShownInventory(cap).catch((error: unknown) => {
+			if (!session.linkTells(error)) {
+				store.noteTrouble(projection, OPS_CATALOG[cap].label, refusalText(error));
+			}
+		});
+	}
 	// A new link reads again each pane this page has read, so one that failed
 	// while the link was gone shows its content without a press. The operator
-	// pane keeps the search it showed.
+	// pane keeps the search it showed. A sweep owns that pane's final read.
 	session.onRelink(() => {
 		for (const cap of refreshes.keys()) {
-			if (holding(cap) == null) continue;
-			const operator = cap === "operator" ? projection.get().operator : null;
-			refresh(cap, operator?.search, operator?.referenceKind).catch((error: unknown) => {
-				if (!session.linkTells(error)) {
-					store.noteTrouble(projection, OPS_CATALOG[cap].label, refusalText(error));
-				}
-			});
+			if (holding(cap) != null) refreshInBackground(cap);
 		}
 	});
 	/** The pane's reread after a press that has sent its change. The press
@@ -202,25 +245,44 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	 * link's own notice says why, and its next link reads every pane again. Any
 	 * other failure of the read is a notice, never a failed press: the change
 	 * went through and the pane keeps what it showed. */
-	async function refreshAfter(cap: OperationsCapability): Promise<void> {
+	async function refreshAfter(
+		cap: OperationsCapability,
+		expectedOperator?: Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">,
+	): Promise<void> {
 		try {
 			await session.committed.readOr<void>(
 				undefined,
-				(reads) => refresh(cap, "", null, (call) => reads.requestNow(call)),
+				async (reads) => {
+					if (
+						expectedOperator != null &&
+						operationSelection(reads.current?.intent, cap) !== expectedOperator.selection
+					) return;
+					const operator = expectedOperator == null ? null : visibleOperatorFilter() ?? expectedOperator;
+					// The sweep owns its final read while its activity is still held.
+					const read = expectedOperator == null ? refresh : refreshInventory;
+					await read(cap, operator?.search, operator?.referenceKind, (call) => reads.requestNow(call));
+				},
 			);
 		} catch (error) {
 			if (!session.linkTells(error)) throw error;
 		}
 	}
-	async function operation(cap: OperationsCapability, action: string, args: string[] = []): Promise<unknown> {
-		const row = selected(cap);
+	function sendOperation(
+		cap: OperationsCapability,
+		action: string,
+		args: string[],
+		row = selected(cap),
+	): Promise<unknown> {
 		const command = operationCommand(cap, row);
-		const result = await session.actions.run(command.name, [
+		return session.actions.run(command.name, [
 			command.coordinate,
 			...(row.kind == null ? [] : [row.kind]),
 			action,
 			...args,
 		]);
+	}
+	async function operation(cap: OperationsCapability, action: string, args: string[] = []): Promise<unknown> {
+		const result = await sendOperation(cap, action, args);
 		await refreshAfter(cap);
 		return result;
 	}
@@ -274,6 +336,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		return formatOpsBundle(entries);
 	}
 	return {
+		operatorActivity,
 		watchOpsBundle: (changed) => {
 			let previous = JSON.stringify([session.current?.intent.operators, session.current?.intent.operations]);
 			return session.subscribe(() => {
@@ -331,7 +394,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 				return { bundle: previous, failures: [{ capability: null, reason: refusalText(error) }] };
 			}
 		},
-		refreshOpsCap: (cap) => refresh(cap),
+		refreshOpsCap: refreshShownInventory,
 		openBridgeConnection: (answers) => outcome(() => operation("irc", "openConnection", [JSON.stringify(answers)])),
 		closeBridgeConnection: (id) => outcome(() => connection(id, "closeConnection")),
 		addBridgeLease: (id, answers) => outcome(() => connection(id, "addLease", [JSON.stringify(answers)])),
@@ -352,35 +415,64 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		releaseOperatorReference: (id) => operator("releaseReference", [id]),
 		clearOperatorTrouble: () => operator("clearTrouble"),
 		resetOperatorScope: (scope) => operator("reset", [scope]),
-		searchOperator: (query, kind) => outcome(() => refresh("operator", query, kind)),
+		searchOperator: (selection, query, kind) => {
+			const current = operationSelection(session.current?.intent, "operator");
+			return current != null && current !== selection
+				? Promise.resolve(operatorInventorySelectionChanged)
+				: outcome(() => refresh("operator", query, kind));
+		},
+		runOperatorInventoryAction: (selection, request) =>
+			operationSelection(session.current?.intent, "operator") === selection
+				? request()
+				: Promise.resolve(operatorInventorySelectionChanged),
 		loadMoreOperator: (category) =>
-			outcome(async () => {
-				const current = projection.get().operator;
-				if (current == null || current.next[category] == null) return;
-				const selection = operationSelection(session.current?.intent, "operator");
-				const page = await read("operator", (reader) =>
-					reader.operatorPage(
-						category,
-						String(current.next[category]),
-						current.search,
-						current.referenceKind,
-					));
-				if (
-					projection.get().operator === current &&
-					operationSelection(session.current?.intent, "operator") === selection
-				) store.setRoomsOperator(projection, appendOperatorPage(current, { ...page, category }));
-			}),
-		retireMatchingOperator: async (category, query, limit, kind) => {
-			try {
-				return await operation("operator", "retireMatching", [
-					category,
-					query,
-					String(limit),
-					...(kind == null ? [] : [kind]),
-				]) as { retired: number; remaining: number; refused: string };
-			} catch (error) {
-				return refusalText(error);
-			}
+			outcome(() =>
+				operatorActivity.readInventory(async () => {
+					const current = projection.get().operator;
+					if (current == null || current.next[category] == null) return;
+					const selection = operationSelection(session.current?.intent, "operator");
+					if (current.selection !== selection) return;
+					const page = await read("operator", (reader) =>
+						reader.operatorPage(
+							category,
+							String(current.next[category]),
+							current.search,
+							category === "references" ? current.referenceKind : null,
+						));
+					if (
+						projection.get().operator === current &&
+						operationSelection(session.current?.intent, "operator") === selection
+					) store.setRoomsOperator(projection, appendOperatorPage(current, { ...page, category }));
+				})
+			),
+		prepareOperatorSweep: (category, inventory) => {
+			const { selection, search, referenceKind } = inventory;
+			const kind = category === "references" ? referenceKind : null;
+			if (!operatorSearchHasWords(search) && kind == null) return operatorSweepFilterRequired;
+			const selectedNow = () => operationSelection(session.current?.intent, "operator") === selection;
+			if (!selectedNow()) return operatorSweepSelectionChanged;
+			const operator = selected("operator");
+			return {
+				search,
+				referenceKind: kind,
+				retireBatch: async (limit) => {
+					if (!selectedNow()) return operatorSweepSelectionChanged;
+					try {
+						return await sendOperation("operator", "retireMatching", [
+							category,
+							search,
+							String(limit),
+							...(kind == null ? [] : [kind]),
+						], operator) as OperatorRetireBatch;
+					} catch (error) {
+						return refusalText(error);
+					}
+				},
+				refresh: () =>
+					refreshAfter("operator", inventory).catch((error) =>
+						store.noteTrouble(projection, managedText.operationsInventory, refusalText(error))
+					),
+			};
 		},
 		recoverRoomManager: (key) =>
 			outcome(async () => {

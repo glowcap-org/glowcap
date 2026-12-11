@@ -207,8 +207,8 @@ The operator page is built for a directory with more rows than fit on one page.
 - A count is the directory's own number of matches, not the number of rows sent.
 - Every category is the wire row plus the action that retires it where one exists, so search, paging, and bulk retire
   are written once.
-- Bulk retire handles a bounded number of rows per call and reports how many still match, so a sweep over a large
-  inventory can stop partway without losing progress.
+- Bulk retire handles a bounded number of rows per call and counts matching rows that still offer a retire action.
+  A sweep can stop partway without losing progress.
 
 ## How a form decides its answers
 

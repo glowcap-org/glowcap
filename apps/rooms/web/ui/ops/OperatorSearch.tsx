@@ -21,6 +21,7 @@ import {
 	opsSearchLabel,
 	opsSearchPlaceholder,
 } from "../../../lib/text/ops.ts";
+import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
 import { Said } from "../Said.tsx";
@@ -36,52 +37,57 @@ import { Input } from "../Input.tsx";
 const settleMs = 220;
 
 export function OperatorSearch(
-	{ search, referenceKind }: { search: string; referenceKind: OperatorReferenceKind | null },
+	{ selection, search, referenceKind }: {
+		selection: string;
+		search: string;
+		referenceKind: OperatorReferenceKind | null;
+	},
 ) {
 	const session = useRoomsSession();
-	const activity = useOperatorActivity();
+	const { sweeping } = useOperatorActivity();
 	const [typed, setTyped] = useState(search);
 	const [busy, setBusy] = useState(false);
 	const [why, setWhy] = useState("");
-	const asked = useRef({ search, referenceKind });
+	const asked = useRef({ selection, search, referenceKind });
 	const generation = useRef(0);
 	const submit = useCallback((wanted: string, kind: OperatorReferenceKind | null) => {
-		const request = ++generation.current;
-		asked.current = { search: wanted, referenceKind: kind };
-		setBusy(true);
-		setWhy("");
-		void session.searchOperator(wanted, kind).then(
-			(refused) => {
-				if (generation.current !== request) return;
-				setBusy(false);
-				if (refused !== "") setWhy(refused);
-			},
-			(error) => {
-				if (generation.current !== request) return;
-				setBusy(false);
-				setWhy(refusalText(error));
-			},
-		);
-	}, [session]);
+		void (async () => {
+			const request = ++generation.current;
+			asked.current = { selection, search: wanted, referenceKind: kind };
+			setBusy(true);
+			setWhy("");
+			try {
+				const refused = await session.searchOperator(selection, wanted, kind);
+				if (generation.current === request) setWhy(refused);
+			} catch (error) {
+				if (generation.current === request) setWhy(refusalText(error));
+			} finally {
+				if (generation.current === request) setBusy(false);
+			}
+		})();
+	}, [selection, session]);
 	// The search in force is the store's, so a refresh from elsewhere (another
 	// tab retiring rows, this pane's own sweep) cannot leave the box saying
 	// something the rows do not answer.
 	useEffect(() => {
-		if (search !== asked.current.search || referenceKind !== asked.current.referenceKind) {
+		if (
+			selection !== asked.current.selection || search !== asked.current.search ||
+			referenceKind !== asked.current.referenceKind
+		) {
 			generation.current += 1;
 			setBusy(false);
 			setWhy("");
-			asked.current = { search, referenceKind };
+			asked.current = { selection, search, referenceKind };
 			setTyped(search);
 		}
-	}, [search, referenceKind]);
+	}, [selection, search, referenceKind]);
 	useEffect(() => {
-		if (typed === asked.current.search) return;
+		if (sweeping || typed === asked.current.search) return;
 		const timer = setTimeout(() => {
 			submit(typed, referenceKind);
 		}, settleMs);
 		return () => clearTimeout(timer);
-	}, [typed, referenceKind, submit]);
+	}, [sweeping, typed, referenceKind, submit]);
 
 	return (
 		<div className="ops-search">
@@ -95,7 +101,7 @@ export function OperatorSearch(
 					value={typed}
 					autoComplete="off"
 					spellCheck={false}
-					disabled={activity.sweeping}
+					disabled={sweeping}
 					aria-label={opsSearchLabel}
 					placeholder={opsSearchPlaceholder}
 					onChange={(event) => setTyped(event.currentTarget.value)}
@@ -106,7 +112,7 @@ export function OperatorSearch(
 						className="ops-search-clear"
 						type="button"
 						variant="link"
-						disabled={activity.sweeping}
+						disabled={sweeping}
 						onClick={() => {
 							setTyped("");
 							if (referenceKind !== null) submit("", null);
@@ -121,9 +127,9 @@ export function OperatorSearch(
 					? operatorSearching
 					: referenceKind !== null
 					? operatorFilteredTo(referenceKind)
-					: search === ""
-					? operatorCountsAll
-					: operatorCountsMatching(search)}
+					: operatorSearchHasWords(search)
+					? operatorCountsMatching(search)
+					: operatorCountsAll}
 			</p>
 			{why !== "" && <Said kind="failure">{why}</Said>}
 		</div>

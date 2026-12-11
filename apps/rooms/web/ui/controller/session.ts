@@ -4,7 +4,9 @@
 import type { ProfileKind } from "../../../lib/room/presence.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext } from "react";
-import type { OperatorReferenceKind, OperatorResetScope } from "../../../lib/operator.ts";
+import type { OperatorReferenceKind, OperatorResetScope, OperatorRetireBatch } from "../../../lib/operator.ts";
+import type { RoomsOperatorState } from "../ops/capabilities.ts";
+import type { OperatorActivity } from "../session/operator_activity.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { RoomAuthorityKind } from "../../../lib/room/authority.ts";
 import type { LineAct } from "../../../lib/room/thread_line.ts";
@@ -157,6 +159,7 @@ export interface RoomsWorkspaceController {
 }
 
 export interface RoomsOperationsController {
+	readonly operatorActivity: OperatorActivity;
 	watchOpsBundle(changed: () => void | Promise<void>): () => void;
 	/** Open a bridge-gateway connection from the answers a reader filled into
 	 * the gateway's own connection form. */
@@ -192,17 +195,23 @@ export interface RoomsOperationsController {
 	resetOperatorScope(scope: OperatorResetScope): Promise<string>;
 	loadMoreOperator(category: OperatorCategory): Promise<string>;
 	/** Read every inventory again through one search, empty for all of them. */
-	searchOperator(query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;
-	/** Retire one bounded batch of the rows matching a search, answering how
-	 * many went and how many still match, or a refusal. */
-	retireMatchingOperator(
+	searchOperator(selection: string, query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;
+	/** Dispatch a row action only for the selection that drew that row. */
+	runOperatorInventoryAction(selection: string, request: () => Promise<string>): Promise<string>;
+	/** Pin the inventory's owner and filter before asking for confirmation. */
+	prepareOperatorSweep(
 		category: OperatorCategory,
-		query: string,
-		limit: number,
-		referenceKind?: OperatorReferenceKind | null,
-	): Promise<{ retired: number; remaining: number; refused: string } | string>;
+		inventory: Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">,
+	): OperatorSweepPlan | string;
 	publishPeeredRoom(key: string, name: string): Promise<string>;
 	revokePeeredPublication(id: string | number): Promise<string>;
+}
+
+export interface OperatorSweepPlan {
+	readonly search: string;
+	readonly referenceKind: OperatorReferenceKind | null;
+	retireBatch(limit: number): Promise<OperatorRetireBatch | string>;
+	refresh(): Promise<void>;
 }
 
 /** UI-facing commands owned by the established local or attached session. */

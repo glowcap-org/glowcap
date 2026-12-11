@@ -23,7 +23,10 @@ import {
 	operatorResetSessions,
 	operatorRevokeAsk,
 	operatorRoomLinksOpen,
+	operatorRoomsSweepSubject,
+	operatorSweepRemove,
 } from "../../lib/text/operator.ts";
+import { operatorCountsAll, opsRefresh, sweepAction } from "../../lib/text/ops.ts";
 import { modalClose } from "../../lib/text/controls.ts";
 
 export async function runOperatorScene(tab: Page, operatorSwiss: string): Promise<void> {
@@ -197,6 +200,12 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	if (searched.names !== "") {
 		fail(`an inventory matching nothing still drew the count ${JSON.stringify(searched.names)}`);
 	}
+	const refresh = tab.locator(".ops-pane").getByRole("button", { name: opsRefresh, exact: true });
+	await refresh.click();
+	await refresh.waitFor({ timeout: 10_000 });
+	if (await tab.inputValue("#operatorSearch") !== "operator-proof") {
+		fail("refresh replaced the operator's active search");
+	}
 	await tab.fill("#operatorSearch", "no-such-row-anywhere");
 	await tab.waitForFunction(
 		() =>
@@ -207,6 +216,17 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	).catch(() => fail("a search matching nothing still counted rows"));
 	if (await tab.locator("#operatorSweepAsk-rooms").count() !== 0) {
 		fail("a search matching nothing still offered to retire every match");
+	}
+	await tab.fill("#operatorSearch", "  \u0085 ");
+	await tab.waitForFunction(
+		(text) =>
+			document.querySelector("#operatorSearchSaid")?.textContent === text &&
+			document.querySelector("#operatorRooms .entry") != null,
+		operatorCountsAll,
+		{ timeout: 10_000 },
+	);
+	if (await tab.locator("#operatorSweepAsk-rooms").count() !== 0) {
+		fail("a whitespace-only search offered to retire the whole inventory");
 	}
 	await tab.click("#operatorSearchClear");
 	await tab.waitForFunction(
@@ -236,13 +256,13 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await reissuedLink.getByRole("button", { name: operatorRemoveAsk }).click();
 	await reissuedLink.getByRole("button", { name: "Remove room entry link" }).click();
 	await reissuedLink.waitFor({ state: "detached", timeout: 10_000 });
-	// Retire the room through the search rather than through its own row: the
-	// bulk act names how many match and takes exactly those.
+	// Retire the room through the search rather than through its own row.
 	await tab.fill("#operatorSearch", "operator-proof");
 	await tab.waitForSelector("#operatorSweepAsk-rooms", { timeout: 10_000 })
 		.catch(() => fail("a search with matches did not offer to retire them"));
-	if ((await tab.textContent("#operatorSweepAsk-rooms"))?.includes("all 1 matching") !== true) {
-		fail("the bulk retire did not name how many rows it would take");
+	const roomSweep = sweepAction(operatorSweepRemove, operatorRoomsSweepSubject);
+	if (await tab.textContent("#operatorSweepAsk-rooms") !== `${roomSweep}…`) {
+		fail("the sweep label should name the action without promising a match count");
 	}
 	await tab.click("#operatorSweepAsk-rooms");
 	await tab.click("#operatorSweepGo-rooms");

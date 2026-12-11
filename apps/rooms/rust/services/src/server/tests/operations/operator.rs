@@ -422,8 +422,7 @@ async fn operator() {
 		.await
 		.contains("this operator's own")
 	);
-	// The inventory offers no remove act for the operator's own name, so a
-	// search that matches it retires nothing and still counts it.
+	// The operator's own nickname stays in the inventory and outside the sweep count.
 	let batch = cells(
 		&session
 			.send(
@@ -438,7 +437,7 @@ async fn operator() {
 			.await
 			.unwrap(),
 	);
-	assert_eq!((int(&batch, 0), int(&batch, 1), text(&batch, 2)), (0, 1, ""));
+	assert_eq!((int(&batch, 0), int(&batch, 1), text(&batch, 2)), (0, 0, ""));
 
 	// The journal clears on the operator's word, and a reset of everything
 	// answers; unknown scopes refuse.

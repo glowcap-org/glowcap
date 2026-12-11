@@ -96,7 +96,7 @@ async fn scenario() {
 		.await
 		.unwrap());
 	assert_eq!(retired[0].as_i64(), Some(8));
-	assert_eq!(retired[1].as_i64(), Some(1)); // the calling operator stays
+	assert_eq!(retired[1].as_i64(), Some(0)); // the calling operator is outside the sweep
 	for (member, _) in members {
 		member.close(PendingWork::Cancel).await.unwrap();
 	}

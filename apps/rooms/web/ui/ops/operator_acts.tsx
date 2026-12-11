@@ -36,7 +36,7 @@ export interface OperatorActs {
 	readonly session: RoomsSessionController;
 }
 
-export function useOperatorActs(): OperatorActs {
+export function useOperatorActs(selection: string | undefined): OperatorActs {
 	const session = useRoomsSession();
 	const { sweeping } = useOperatorActivity();
 	const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -44,7 +44,7 @@ export function useOperatorActs(): OperatorActs {
 	const [why, setWhy] = useState<Partial<Record<string, string>>>({});
 	const running = useRef(new Set<string>());
 	const run = (key: string, request: () => Promise<string>) => {
-		if (running.current.has(key) || sweeping) return;
+		if (selection == null || running.current.has(key) || sweeping) return;
 		// Whether this act is the commitment of a question already open on its
 		// row. An act pressed without one (a grant, a reset) must not put away
 		// a question the reader opened while it was in flight, and rows reuse one
@@ -60,7 +60,7 @@ export function useOperatorActs(): OperatorActs {
 		void (async () => {
 			let refused = "";
 			try {
-				refused = await request();
+				refused = await session.runOperatorInventoryAction(selection, request);
 			} catch (error) {
 				refused = refusalText(error);
 			} finally {

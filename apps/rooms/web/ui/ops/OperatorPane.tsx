@@ -12,7 +12,7 @@
 // The page's own trouble journal belongs to the address rather than to either
 // capability, so it stands under whichever half drew.
 
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
 import { loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";
@@ -20,17 +20,33 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { OpsLoading } from "./Loading.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { InspectSection } from "./InspectSection.tsx";
+import { OpsHead } from "./Head.tsx";
+import { useRoomsSession } from "../controller/session.ts";
 import { opsBrowserTroubleTitle } from "../../../lib/text/ops.ts";
 import {
 	inspectAdmission,
 	opsDirectoryHoldingsLoading,
 	opsInspectPane,
+	opsOperatorInventoryUnavailable,
+	opsOperatorInventoryWaiting,
 	opsOperatorPane,
 	opsOperatorStateLoading,
 } from "../../../lib/text/ops.ts";
 
 const OperatorBody = lazy(() => loadOperatorBody());
 const DiagnosticsPane = lazy(() => loadDiagnosticsPane());
+
+function OperatorInventoryPending() {
+	const session = useRoomsSession();
+	const activity = session.operatorActivity;
+	const status = useSyncExternalStore(activity.subscribe, activity.snapshot, activity.snapshot);
+	const waiting = status.reading || status.sweeping;
+	return (
+		<OpsHead refresh={waiting ? undefined : () => session.refreshOpsCap("operator")}>
+			<span role="status">{waiting ? opsOperatorInventoryWaiting : opsOperatorInventoryUnavailable}</span>
+		</OpsHead>
+	);
+}
 
 export function OperatorPane(
 	{ operatorHeld, operator, inspectHeld, rows, trouble }: {
@@ -52,7 +68,7 @@ export function OperatorPane(
 			<ErrorBoundary part={crash}>
 				<Suspense fallback={<OpsLoading what={wait} />}>
 					{operatorHeld
-						? (operator === null ? <OpsLoading what={opsOperatorStateLoading} /> : (
+						? (operator === null ? <OperatorInventoryPending /> : (
 							<>
 								<OperatorBody state={operator} />
 								{inspectHeld && rows != null && (

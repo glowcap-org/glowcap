@@ -6,20 +6,29 @@
 // three thousand times.
 //
 // It is not one call. The directory retires a bounded batch and
-// answers how many still match, so the turn stays short, the number the reader
+// answers how many matching rows it can still retire, so the turn stays short, the number the reader
 // watches is the directory's own, and Stop is real rather than a cancel button
 // over an act that already left. A sweep that meets a refusal on one row keeps
 // going and reports the first reason at the end, because one row that changed
 // under the sweep is not a reason to leave the rest.
 
-import { useEffect, useRef, useState } from "react";
-import { opsSweepKeep, sweepDone, sweepRefused, sweepStopped } from "../../../lib/text/ops.ts";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	operatorSweepNoProgress,
+	opsSweepKeep,
+	sweepAction,
+	sweepConfirmation,
+	sweepDone,
+	sweepRefused,
+	sweepStopped,
+} from "../../../lib/text/ops.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
+import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
-import { useRoomsSession } from "../controller/session.ts";
-import type { OperatorReferenceKind } from "../../../lib/operator.ts";
+import { type OperatorSweepPlan, useRoomsSession } from "../controller/session.ts";
+import type { RoomsOperatorState } from "./capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 
@@ -29,7 +38,7 @@ import { refusalText } from "../../../lib/text/failure.ts";
 const batch = 256;
 
 export function OperatorSweep(
-	{ category, act, past, subject, effect, search, total, referenceKind = null }: {
+	{ category, act, past, subject, effect, inventory }: {
 		category: OperatorCategory;
 		/** The act, in the words of this inventory: "Release", "Disconnect". */
 		act: string;
@@ -40,67 +49,81 @@ export function OperatorSweep(
 		subject: string;
 		/** What retiring one of these costs, said once in the question. */
 		effect: string;
-		search: string;
-		/** How many rows match the search now. */
-		total: number;
-		referenceKind?: OperatorReferenceKind | null;
+		inventory: RoomsOperatorState;
 	},
 ) {
 	const session = useRoomsSession();
 	const activity = useOperatorActivity();
-	const [asking, setAsking] = useState(false);
+	const [plan, setPlan] = useState<OperatorSweepPlan | null>(null);
 	const [running, setRunning] = useState(false);
 	const [done, setDone] = useState(0);
-	const [left, setLeft] = useState(0);
+	const [left, setLeft] = useState<number | null>(null);
 	const [why, setWhy] = useState("");
 	const [said, setSaid] = useState("");
 	const stopped = useRef(false);
+	const action = sweepAction(act, subject);
+	const { selection, search, referenceKind } = inventory;
+	const total = inventory.totals[category];
+	const narrowing = operatorSearchHasWords(search) || (category === "references" && referenceKind != null);
 	// A new search is a new question, so the last one's answer goes with it.
 	useEffect(() => {
+		setPlan(null);
 		setSaid("");
 		setWhy("");
-	}, [search, referenceKind]);
+	}, [selection, search, referenceKind]);
+	useLayoutEffect(() => () => {
+		stopped.current = true;
+	}, []);
 
 	// What a sweep said outlives the rows it took: finishing one empties the
 	// inventory it swept, and a control that disappears at the moment it
 	// succeeds is an act with no answer.
-	if ((search === "" && referenceKind === null) || (total === 0 && said === "" && why === "" && !running)) {
+	const canStart = narrowing && total > 0;
+	if (!canStart && said === "" && why === "" && !running) {
 		return null;
 	}
 
-	const sweep = async () => {
+	const sweep = async (confirmed: OperatorSweepPlan) => {
 		if (!activity.beginSweep()) return;
 		stopped.current = false;
 		setRunning(true);
-		setAsking(false);
+		setPlan(null);
 		setWhy("");
 		setSaid("");
 		setDone(0);
-		setLeft(total);
+		setLeft(null);
 		let retired = 0;
+		let remaining = 0;
 		let firstRefusal = "";
 		try {
 			while (!stopped.current) {
-				const answer = await session.retireMatchingOperator(category, search, batch, referenceKind);
+				const answer = await confirmed.retireBatch(batch);
 				if (typeof answer === "string") {
 					firstRefusal ||= answer;
 					break;
 				}
 				retired += answer.retired;
 				setDone(retired);
-				setLeft(answer.remaining);
+				remaining = answer.remaining;
+				setLeft(remaining);
 				if (answer.refused !== "" && firstRefusal === "") firstRefusal = answer.refused;
-				// Nothing went and nothing is left to try: stop rather than spin.
-				if (answer.remaining === 0 || answer.retired === 0) break;
+				if (answer.remaining === 0) break;
+				if (answer.retired === 0) {
+					firstRefusal ||= operatorSweepNoProgress;
+					break;
+				}
 			}
-			const refreshFailure = await session.searchOperator(search, referenceKind);
-			if (refreshFailure !== "" && firstRefusal === "") firstRefusal = refreshFailure;
 			setRunning(false);
 			if (firstRefusal === "") {
-				setSaid(stopped.current ? sweepStopped(retired, total, subject) : sweepDone(past, retired, subject));
+				setSaid(
+					stopped.current && remaining > 0
+						? sweepStopped(past, retired, subject)
+						: sweepDone(past, retired, subject),
+				);
 			} else {
 				setWhy(sweepRefused(firstRefusal, past, retired, subject));
 			}
+			await confirmed.refresh();
 		} catch (error) {
 			setWhy(refusalText(error));
 		} finally {
@@ -111,22 +134,20 @@ export function OperatorSweep(
 
 	return (
 		<>
-			{asking
+			{plan != null && !activity.sweeping && !activity.reading
 				? (
 					<Confirm
 						id={`operatorSweep-${category}`}
-						label={`${act} every matching row`}
-						say={`${total} ${subject} match ${
-							referenceKind === null ? `“${search}”` : `the ${referenceKind} kind`
-						}. ${effect} Rows that come to match while this runs go too.`}
+						label={action}
+						say={sweepConfirmation(plan.search, plan.referenceKind, subject, effect)}
 						keep={opsSweepKeep}
-						commit={`${act} ${total}`}
+						commit={action}
 						commitId={`operatorSweepGo-${category}`}
-						onKeep={() => setAsking(false)}
-						onCommit={() => void sweep()}
+						onKeep={() => setPlan(null)}
+						onCommit={() => void sweep(plan)}
 					/>
 				)
-				: total === 0 && !running
+				: !running && (!canStart || activity.sweeping || activity.reading)
 				? null
 				: (
 					<div className="actions">
@@ -134,7 +155,8 @@ export function OperatorSweep(
 							? (
 								<>
 									<span className="ops-sweep-progress" role="status">
-										{past} {done}, {left} left
+										{past} {done}
+										{left === null ? "" : `, ${left} left`}
 									</span>
 									<Button
 										type="button"
@@ -152,9 +174,13 @@ export function OperatorSweep(
 									id={`operatorSweepAsk-${category}`}
 									type="button"
 									variant="quiet"
-									onClick={() => setAsking(true)}
+									onClick={() => {
+										const next = session.prepareOperatorSweep(category, inventory);
+										if (typeof next === "string") setWhy(next);
+										else setPlan(next);
+									}}
 								>
-									{act} all {total} matching…
+									{action}…
 								</Button>
 							)}
 					</div>
