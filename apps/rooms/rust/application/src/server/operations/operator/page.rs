@@ -69,23 +69,22 @@ pub fn query_page<T, A>(sources: impl Iterator<Item = Source<T, A>>, query: &str
 	}
 }
 
-/// The first `limit` matches' acts, and the count of every match.
+/// The first `limit` matching acts and the count of all matching acts.
 pub fn query_batch<T, A>(sources: impl Iterator<Item = Source<T, A>>, query: &str, limit: u64) -> (Vec<A>, u64) {
 	let words = words(query);
 	let mut acts = Vec::new();
-	let mut total = 0u64;
+	let mut eligible = 0u64;
 	for source in sources {
+		let Some(act) = source.retire else { continue };
 		if !matches(&source.text, &words) {
 			continue;
 		}
-		total += 1;
-		if (acts.len() as u64) < limit
-			&& let Some(act) = source.retire
-		{
+		eligible += 1;
+		if (acts.len() as u64) < limit {
 			acts.push(act);
 		}
 	}
-	(acts, total)
+	(acts, eligible)
 }
 
 #[cfg(test)]
@@ -117,5 +116,20 @@ mod tests {
 		let (acts, total) = query_batch(sources().into_iter(), "keep", 3);
 		assert_eq!(acts, vec![1, 3, 5]);
 		assert_eq!(total, 20);
+	}
+
+	#[test]
+	fn a_sweep_counts_only_matches_it_can_retire() {
+		let candidates = || {
+			sources().into_iter().take(4).map(|mut source| {
+				if source.row == 0 {
+					source.retire = None;
+				}
+				source
+			})
+		};
+		assert_eq!(query_page(candidates(), "sweep", 0, 4).total, 2);
+		assert_eq!(query_batch(candidates(), "sweep", 1), (vec![2], 1));
+		assert_eq!(query_batch(candidates(), "sweep", 0), (vec![], 1));
 	}
 }

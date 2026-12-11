@@ -12,7 +12,7 @@ import { useOperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { OperatorSearch } from "./OperatorSearch.tsx";
 import { OperatorSweep } from "./OperatorSweep.tsx";
-import { OperatorActivityProvider } from "./operator_activity.tsx";
+import { OperatorActivityProvider, useOperatorActivity } from "./operator_activity.tsx";
 import { OperatorRoomLinksCard } from "./OperatorRoomLinks.tsx";
 import { useOpenModal } from "../modal.ts";
 import {
@@ -118,14 +118,15 @@ const ROOM_PROOF_FACE: Readonly<Record<string, { label: string; tone?: "quiet" |
 export function OperatorBody({ state }: { state: RoomsOperatorState | null }) {
 	return (
 		<OperatorActivityProvider>
-			<OperatorPaneContent state={state} />
+			<OperatorPaneContent key={state?.selection} state={state} />
 		</OperatorActivityProvider>
 	);
 }
 
 function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 	const session = useRoomsSession();
-	const acts = useOperatorActs();
+	const activity = useOperatorActivity();
+	const acts = useOperatorActs(state?.selection);
 	const location = useLocation();
 	const openModalFrom = useOpenModal();
 	// The room whose links card is up, with the row it last drew, so a closing
@@ -150,6 +151,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 					<Button
 						variant="quiet"
 						busy={acts.busy(`more:${category}`)}
+						disabled={activity.sweeping}
 						onClick={() => acts.run(`more:${category}`, () => session.loadMoreOperator(category))}
 					>
 						{operatorLoadMore}
@@ -160,8 +162,17 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 		);
 	return (
 		<div className="ops-pane">
-			<OpsHead refresh={() => session.refreshOpsCap("operator")}>{operatorLead}</OpsHead>
-			<OperatorSearch search={state.search} referenceKind={state.referenceKind} />
+			<OpsHead
+				refresh={activity.sweeping ? undefined : () => session.refreshOpsCap("operator")}
+			>
+				{operatorLead}
+			</OpsHead>
+			<OperatorSearch
+				key={state.selection}
+				selection={state.selection}
+				search={state.search}
+				referenceKind={state.referenceKind}
+			/>
 			<section className="ops-section" id="operatorRoomLinks">
 				<SectionTitle count={state.totals.links}>{operatorLinksTitle}</SectionTitle>
 				<div className="group well">
@@ -198,8 +209,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						past={operatorSweepRevoked}
 						subject={operatorLinksSweepSubject}
 						effect={operatorLinksSweepEffect}
-						search={state.search}
-						total={state.totals.links}
+						inventory={state}
 					/>
 				</div>
 			</section>
@@ -254,8 +264,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						past={operatorSweepRemoved}
 						subject={operatorNamesSweepSubject}
 						effect={operatorNamesSweepEffect}
-						search={state.search}
-						total={state.totals.registrations}
+						inventory={state}
 					/>
 				</div>
 			</section>
@@ -311,8 +320,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						past={operatorSweepDisconnected}
 						subject={operatorSessionsSweepSubject}
 						effect={operatorSessionsSweepEffect}
-						search={state.search}
-						total={state.totals.sessions}
+						inventory={state}
 					/>
 				</div>
 			</section>
@@ -367,22 +375,19 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						past={operatorSweepRemoved}
 						subject={operatorRoomsSweepSubject}
 						effect={operatorRoomsSweepEffect}
-						search={state.search}
-						total={state.totals.rooms}
+						inventory={state}
 					/>
 				</div>
 			</section>
 			<OperatorReferences
-				rows={state.references}
-				total={state.totals.references}
-				search={state.search}
-				referenceKind={state.referenceKind}
+				inventory={state}
 				// Use the pane's own acts, as every other press here does: this marks
 				// the filter busy and keeps the refusal. The
 				// bare call beside it drew nothing and said nothing, while the
 				// search box above ran the same verb with a wait, an answer, and a
 				// guard against a stale one landing late.
-				onFilter={(kind) => acts.run(referencesFilterKey, () => session.searchOperator("", kind))}
+				onFilter={(kind) =>
+					acts.run(referencesFilterKey, () => session.searchOperator(state.selection, "", kind))}
 				acts={acts}
 				more={more("references")}
 			/>

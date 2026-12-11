@@ -21,10 +21,12 @@ function viewOf(row: StewardshipRow) {
 
 export function operatorStateOf(
 	snapshot: Awaited<ReturnType<typeof snapshotOperator>>,
+	selection: string,
 	search = "",
 	referenceKind: OperatorReferenceKind | null = null,
 ): RoomsOperatorState {
 	return {
+		selection,
 		revision: snapshot.revision,
 		totals: snapshot.totals,
 		search,

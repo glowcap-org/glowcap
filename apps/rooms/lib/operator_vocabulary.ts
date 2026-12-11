@@ -34,3 +34,7 @@ export function isOperatorCategory(value: unknown): value is OperatorCategory {
 export function isOperatorReferenceKind(value: unknown): value is OperatorReferenceKind {
 	return typeof value === "string" && (OPERATOR_REFERENCE_KINDS as readonly string[]).includes(value);
 }
+/** Matches Rust's whitespace-delimited operator query. */
+export function operatorSearchHasWords(search: string): boolean {
+	return /[^\p{White_Space}]/u.test(search);
+}

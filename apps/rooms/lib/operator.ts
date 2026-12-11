@@ -84,9 +84,8 @@ export async function operatorPage<C extends OperatorCategory>(
 	return parseOperatorPageAnswer(category, raw);
 }
 
-/** What one bounded sweep of a bulk retire did. `remaining` is what still
- * matches the search after it, so a caller runs again until it is zero, and a
- * reader watches a real number fall. */
+/** The result of one bulk retire batch. `remaining` counts matching rows
+ * that still offer a retire action. */
 export interface OperatorRetireBatch {
 	retired: number;
 	remaining: number;

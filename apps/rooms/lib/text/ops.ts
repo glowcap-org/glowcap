@@ -6,6 +6,7 @@
 // decision in front of them.
 
 import { operatorLinksTitle, operatorNamesLead, operatorNamesTitle, operatorSessionsTitle } from "./operator.ts";
+import { operatorSearchHasWords } from "../operator_vocabulary.ts";
 
 export const opsListenersLabel = "Administer listeners";
 export const opsListenersShort = "Listeners";
@@ -70,6 +71,8 @@ export const opsListenersLoading = "listeners";
 export const opsPeeredRoomsLoading = "peered rooms";
 export const opsVisualizerStatusLoading = "visualizer status";
 export const opsOperatorStateLoading = "the operator page";
+export const opsOperatorInventoryWaiting = "Waiting for the operator inventory…";
+export const opsOperatorInventoryUnavailable = "The operator inventory is unavailable.";
 export const opsDirectoryHoldingsLoading = "what this server holds";
 export const opsOperatorPane = "operator page";
 export const opsInspectPane = "inspect page";
@@ -170,15 +173,37 @@ export function operatorCountsMatching(search: string): string {
 }
 
 /** A sweep over a list, and how far it got. */
-export function sweepStopped(retired: number, total: number, subject: string): string {
-	return `Stopped after ${retired} of ${total} ${subject}.`;
+export function sweepAction(act: string, subject: string): string {
+	return `${act} matching ${subject}`;
+}
+export const operatorSweepSelectionChanged =
+	"The operator selection changed. Review the inventory before starting another sweep.";
+export const operatorInventorySelectionChanged = "The operator selection changed. Refresh the inventory.";
+export const operatorSweepFilterRequired = "Choose a search or a reference kind before sweeping.";
+
+export function sweepConfirmation(
+	search: string,
+	referenceKind: string | null,
+	subject: string,
+	effect: string,
+): string {
+	const scope = [
+		operatorSearchHasWords(search) ? `the search “${search}”` : null,
+		referenceKind === null ? null : `the ${referenceKind} kind`,
+	].filter((part) => part !== null).join(" and ");
+	return `This applies to ${subject} matching ${scope}. ${effect} Protected rows stay. Later batches can include newly matching rows.`;
+}
+export function sweepStopped(past: string, retired: number, subject: string): string {
+	return `Stopped. ${sweepDone(past, retired, subject)}`;
 }
 export function sweepDone(past: string, retired: number, subject: string): string {
 	return `${past} ${retired} ${subject}.`;
 }
 export function sweepRefused(firstRefusal: string, past: string, retired: number, subject: string): string {
-	return `${firstRefusal} ${past} ${retired} ${subject} before the refusal.`;
+	return `${firstRefusal} ${sweepDone(past, retired, subject)}`;
 }
+
+export const operatorSweepNoProgress = "Matching rows remain, but the last batch retired none.";
 export function sectionCountMore(count: number): string {
 	return `${count} read so far, and more remain`;
 }

@@ -17,6 +17,7 @@
 
 import type { ReactNode } from "react";
 import type { OperatorReferenceRow } from "../../../lib/operator.ts";
+import type { RoomsOperatorState } from "./capabilities.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
@@ -64,13 +65,8 @@ const REFERENCE_KINDS: readonly { kind: OperatorReferenceRow["kind"]; label: str
 export const referencesFilterKey = "references:filter";
 
 export function OperatorReferences(
-	{ rows, total, search, referenceKind, onFilter, acts, more }: {
-		rows: readonly OperatorReferenceRow[];
-		/** How many references the directory holds that match the search. The
-		 * rows above are one page of them. */
-		total: number;
-		search: string;
-		referenceKind: OperatorReferenceRow["kind"] | null;
+	{ inventory, onFilter, acts, more }: {
+		inventory: RoomsOperatorState;
 		/** Ask the directory for one kind alone. */
 		onFilter(kind: OperatorReferenceRow["kind"]): void;
 		acts: OperatorActs;
@@ -78,6 +74,8 @@ export function OperatorReferences(
 	},
 ) {
 	const activity = useOperatorActivity();
+	const rows = inventory.references;
+	const total = inventory.totals.references;
 	return (
 		<section className="ops-section" id="operatorReferences">
 			<SectionTitle count={total}>{referencesTitle}</SectionTitle>
@@ -154,9 +152,7 @@ export function OperatorReferences(
 					past={operatorSweepReleased}
 					subject={referencesSweepSubject}
 					effect={referencesSweepEffect}
-					search={search}
-					total={total}
-					referenceKind={referenceKind}
+					inventory={inventory}
 				/>
 			</div>
 		</section>

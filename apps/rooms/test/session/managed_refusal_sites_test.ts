@@ -34,7 +34,7 @@ Deno.test("missing workspace, acquisition and operations authority select catalo
 			assertEquals(failureView(result.reason).code, code);
 		}
 		assertEquals(
-			await ops.searchOperator(""),
+			await ops.searchOperator("missing", ""),
 			refusalText(new LocalRefusal("operations-access-missing", { cause: "operator" })),
 		);
 	} finally {
