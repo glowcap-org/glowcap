@@ -25,6 +25,7 @@ mod imports;
 mod inbox;
 mod inert;
 mod introduction;
+mod lifecycle;
 mod listed_room;
 mod live;
 mod outgoing_line;
@@ -88,38 +89,6 @@ pub(super) fn text(value: &Argument) -> Result<&str> {
 }
 pub(super) type MetadataRecord = workspace::Record<records::Metadata, loam::BoundResource>;
 impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
-	fn owner(&self, verb: &str) -> Result<std::rc::Rc<State<P>>> {
-		let owner = self.0.upgrade().ok_or_else(|| refuse("session owner is closed"))?;
-		if owner.closing.get()
-			&& !matches!(
-				verb,
-				"settle-effect"
-					| receipts::SETTLEMENT_STATUS
-					| "settle-history-erasure"
-					| "retention-intent"
-					| "observe-archive-connection"
-					| "bridge-witnesses"
-					| "accept-direct-introduction"
-					| "adopt-direct-route"
-					| "continue-workspace"
-			) {
-			return Err(refuse("session is closing"));
-		}
-		Ok(owner)
-	}
-	/// The session tells its failure reporter about a refused callback the
-	/// caller reads only as a bare refusal. `Refusals` owns what is reported.
-	fn report_refusal(&self, verb: &str, error: &glowcap::Error) {
-		let Some(owner) = self.0.upgrade() else { return };
-		// A closing session refuses these verbs as part of shutdown.
-		if owner.closing.get() {
-			return;
-		}
-		let reporting = owner.writer.trouble.borrow().is_some();
-		owner.refusals.report(verb, error, reporting, &|scope, error| {
-			owner.writer.report(scope, error)
-		});
-	}
 	fn declared_requirement(&self, input: Invocation<'_>) -> Result<Requirement> {
 		let owner = self.owner(input.verb)?;
 		let private = continuing::private(input);
@@ -135,6 +104,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 		use Permission::*;
 		match input.verb {
 			super::continuation::VERB => super::continuation::requirement(input, &owner.writer.root()?),
+			rooms_glowcap::client::direct::continuation::RECOVERY_READER => super::recovery_reader::requirement(input),
 			super::recovery_access::GRANT => super::recovery_access::requirement(input, &owner.writer.root()?),
 			"retire-room-authority" => authority::requirement(input, &owner.writer.root()?),
 			"inert-effects" | "release-inert-effect" => inert::requirement(input, &owner.writer.root()?),
@@ -290,6 +260,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			| rooms_application::direct::HAND_ARCHIVE
 			| rooms_application::direct::OFFER_ARCHIVE
 			| rooms_glowcap::client::direct::continuation::OFFER
+			| rooms_glowcap::client::direct::continuation::RECOVER
 			| rooms_glowcap::client::direct::continuation::REDEEM
 			| rooms_glowcap::client::direct::continuation::VERIFY
 			| rooms_glowcap::client::direct::continuation::RETIRE
@@ -365,6 +336,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			return super::continuation::invoke(call, input, &owner.writer, || {
 				(owner.wall_clock)(&owner.platform).map_err(|_| refuse("direct continuation clock unavailable"))
 			});
+		}
+		if input.verb == rooms_glowcap::client::direct::continuation::RECOVERY_READER {
+			return super::recovery_reader::open(&owner, call, input);
 		}
 		if input.verb == super::recovery_access::GRANT {
 			return super::recovery_access::invoke(call, input, &owner.writer.root()?);

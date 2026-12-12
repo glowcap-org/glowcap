@@ -30,6 +30,10 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 			("record-inbox", Retry::ReadOnly),
 			(super::super::continuation::VERB, Retry::Idempotent),
 			(super::super::recovery_access::GRANT, Retry::ReadOnly),
+			(
+				rooms_glowcap::client::direct::continuation::RECOVERY_READER,
+				Retry::ReadOnly,
+			),
 			(direct_thread::OWN, Retry::ReadOnly),
 			(super::super::continuation::RECEIVE, Retry::Idempotent),
 			(super::super::continuation::LOOKUP, Retry::ReadOnly),

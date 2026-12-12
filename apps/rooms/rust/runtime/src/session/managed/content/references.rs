@@ -21,6 +21,9 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 		if input.verb == "restore-custody" {
 			return super::super::retained::references(input, &self.owner(input.verb)?.writer.root()?);
 		}
+		if input.verb == super::super::recovery_access::GRANT && input.args.len() == 1 {
+			return Ok(Vec::new());
+		}
 		if matches!(
 			input.verb,
 			"file-reader"
@@ -29,7 +32,6 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				| "activity-reader"
 				| "activity-file"
 				| "resynchronize-discovery"
-				| super::super::recovery_access::GRANT
 				| rooms_glowcap::live::HOSTING
 				| rooms_glowcap::live::FOLLOWING
 				| rooms_glowcap::live::CALLING
@@ -41,6 +43,8 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			input.verb,
 			"discovery-selected"
 				| "signaling-selected"
+				| super::super::recovery_access::GRANT
+				| rooms_glowcap::client::direct::continuation::RECOVERY_READER
 				| super::super::continuation::VERB
 				| "initialize"
 				| "retire-host-registrations"

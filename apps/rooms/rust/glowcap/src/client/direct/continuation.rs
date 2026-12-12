@@ -11,8 +11,42 @@ use rooms_application::{
 };
 use std::num::NonZeroU64;
 
+/// What a workspace may return after recovering its private pending turns.
+pub struct RecoveredTurns {
+	pub watches: Vec<Watch>,
+	pub retry: bool,
+}
+
+impl RecoveredTurns {
+	pub fn argument(&self) -> Argument {
+		Argument::List(vec![
+			Argument::Boolean(self.retry),
+			Argument::List(self.watches.iter().map(|watch| watch.link().into()).collect()),
+		])
+	}
+
+	pub fn decode(value: &Argument) -> Option<Self> {
+		let [Argument::Boolean(retry), Argument::List(watches)] = value.as_list()? else {
+			return None;
+		};
+		if watches.len() > rooms_application::content::session::records::continuation::MAX_TURNS {
+			return None;
+		}
+		Some(Self {
+			watches: watches
+				.iter()
+				.map(|link| Watch::new(link.as_str()?.to_owned()))
+				.collect::<Option<_>>()?,
+			retry: *retry,
+		})
+	}
+}
+
 pub const SENDER: &str = "direct-continuation-sender";
 pub const REDEEMER: &str = "direct-continuation-redeemer";
+/// The workspace admits the exact attached grant before offering a recovery result.
+pub const RECOVERY_READER: &str = "direct-continuation-recovery-reader";
+pub const RECOVER: &str = "recover-direct-continuations";
 pub const OFFER: &str = "offer-direct-continuation";
 pub const OFFER_ARG_COUNT: usize = 3;
 pub const RETIRE: &str = "retire-direct-continuation-offer";
@@ -76,10 +110,6 @@ impl ProcessRequest {
 		let [verb, object, conversation, access, inbox, redemption @ ..] = args else {
 			return None;
 		};
-		fn key<K>(argument: &Argument, role: Role) -> Option<FieldKey<K>> {
-			let coordinate = Coordinate::decode(argument.as_str()?).ok()?;
-			(coordinate.role == role).then(|| coordinate.key.retag())
-		}
 		let conversation = conversation.as_str()?;
 		if !Id::accepts_utf16(conversation.encode_utf16()) {
 			return None;
@@ -88,13 +118,26 @@ impl ProcessRequest {
 			verb: Verb::named(verb.as_str()?)?,
 			object: crate::live::read_opened(object).ok()?,
 			conversation: Id::new(conversation.into())?,
-			route: Route {
-				access: key(access, Role::DirectAccess)?,
-				inbox: key(inbox, Role::DirectInbox)?,
-			},
+			route: route_keys(access, inbox)?,
 			redemption: Redemption::decode(redemption)?,
 		})
 	}
+}
+
+fn route_keys(access: &Argument, inbox: &Argument) -> Option<Route> {
+	fn key<K>(argument: &Argument, role: Role) -> Option<FieldKey<K>> {
+		let coordinate = Coordinate::decode(argument.as_str()?).ok()?;
+		(coordinate.role == role).then(|| coordinate.key.retag())
+	}
+	Some(Route {
+		access: key(access, Role::DirectAccess)?,
+		inbox: key(inbox, Role::DirectInbox)?,
+	})
+}
+
+pub fn read_route(args: &[Argument]) -> Option<Route> {
+	let [access, inbox] = args else { return None };
+	route_keys(access, inbox)
 }
 
 pub struct Offer {
