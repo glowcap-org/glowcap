@@ -15,6 +15,10 @@ fn a_shared_bot_shows_queued_turns_and_can_stop_one_before_it_starts() {
 		rig.direct(at, conversation, message);
 		eventually("the queued turn to show why it is waiting", || {
 			let transcript = transcripts(&rig).get(number as usize - 1).copied()?;
+			// The stand-in logs the host call before publishing its transcript.
+			if !rig.rooms.join(format!("hosted-{transcript}.json")).is_file() {
+				return None;
+			}
 			let card = hosted(&rig, transcript);
 			(progress(&card) == "waiting"
 				&& entry_titles(&card)
