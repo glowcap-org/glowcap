@@ -5,7 +5,7 @@ use crate::bot::rooms::PublicationRoutes;
 #[cfg(all(test, feature = "test-support"))]
 mod tests;
 
-pub(super) fn inspect(shown: &Shown, routes: &PublicationRoutes) {
+pub(super) fn inspect(shown: &Shown, routes: &PublicationRoutes) -> bool {
 	let departed = |origin: &Origin, admitted| {
 		routes.departed(
 			admitted,
@@ -15,7 +15,7 @@ pub(super) fn inspect(shown: &Shown, routes: &PublicationRoutes) {
 		)
 	};
 	let mut shared = shown.shared.borrow_mut();
-	shared.inspected(routes);
+	let reattached = shared.inspected(routes);
 	shared.retire_departed(departed);
 	let mut held = shown.held.borrow_mut();
 	for one in held.extract_if(.., |one| {
@@ -23,4 +23,5 @@ pub(super) fn inspect(shown: &Shown, routes: &PublicationRoutes) {
 	}) {
 		shown.retire(one, Disposition::CloseAndWithdraw);
 	}
+	reattached
 }

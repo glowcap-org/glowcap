@@ -17,6 +17,11 @@ use crate::bot::harness::{
 use rooms_application::live::transcript::MAX_BODY_BYTES;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
+use text::TextBudget;
+
+mod text;
+#[cfg(test)]
+pub(super) use text::MAX_CURRENT_TEXT_BYTES;
 
 /// The most bytes of content chunks a tool call holds. One transcript body
 /// holds no more than [`MAX_BODY_BYTES`], so a call keeps no more of its
@@ -29,7 +34,20 @@ const MAX_SUBAGENTS: usize = 256;
 pub(super) const MAX_PRIOR_UPDATES: usize = 4096;
 pub(super) const MAX_PRIOR_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
 
-pub(super) struct PriorIdsFull;
+#[derive(Debug)]
+pub(super) enum AudienceLimit {
+	PriorIds,
+	CurrentText,
+}
+
+impl AudienceLimit {
+	pub(super) fn detail(&self) -> &'static str {
+		match self {
+			Self::PriorIds => "too many prior ACP work IDs to keep the audience isolated",
+			Self::CurrentText => "the shared agent exceeded its text or message ID limit",
+		}
+	}
+}
 
 #[derive(Default)]
 struct PriorBudget {
@@ -38,12 +56,12 @@ struct PriorBudget {
 }
 
 impl PriorBudget {
-	fn remember(&mut self, ids: &mut HashSet<String>, id: &str) -> Result<(), PriorIdsFull> {
+	fn remember(&mut self, ids: &mut HashSet<String>, id: &str) -> Result<(), AudienceLimit> {
 		if ids.contains(id) {
 			return Ok(());
 		}
 		if self.entries == MAX_PRIOR_UPDATES || id.len() > MAX_PRIOR_BYTES - self.bytes {
-			return Err(PriorIdsFull);
+			return Err(AudienceLimit::PriorIds);
 		}
 		ids.insert(id.to_owned());
 		self.entries += 1;
@@ -68,6 +86,7 @@ pub(super) struct Work {
 	prior_thoughts: HashSet<String>,
 	prior_subagents: HashSet<String>,
 	prior_budget: PriorBudget,
+	text_budget: TextBudget,
 	pub(super) separate_audiences: bool,
 	/// The text of each message the agent wrote, by id.
 	messages: HashMap<String, String>,
@@ -110,24 +129,6 @@ struct Call {
 	begun: bool,
 	/// Whether the call's end was read.
 	ended: bool,
-}
-
-/// Which of the agent's words an update writes.
-#[derive(Clone, Copy)]
-enum Words {
-	/// Its message, whose text answers.
-	Message,
-	/// Its reasoning.
-	Thought,
-}
-
-impl Words {
-	fn act(self, text: String) -> Act {
-		match self {
-			Self::Message => Act::Prose(text),
-			Self::Thought => Act::Reasoning(text),
-		}
-	}
 }
 
 fn background_calls(update: &Value) -> impl Iterator<Item = &str> {
@@ -180,6 +181,7 @@ impl Work {
 		self.calls.clear();
 		self.waiting.clear();
 		self.subagents.clear();
+		self.clear_text();
 		true
 	}
 
@@ -193,7 +195,7 @@ impl Work {
 
 	/// Remember work excluded from this audience by stable ID so a later
 	/// patch without attribution cannot introduce it again.
-	pub(super) fn quarantine(&mut self, update: &Value) -> Result<(), PriorIdsFull> {
+	pub(super) fn quarantine(&mut self, update: &Value) -> Result<(), AudienceLimit> {
 		match str_at(update, "/sessionUpdate") {
 			Some("tool_call_update" | "tool_call_content_chunk") => {
 				if let Some(id) = str_at(update, "/toolCallId") {
@@ -205,13 +207,13 @@ impl Work {
 			Some("agent_message" | "agent_message_chunk") => {
 				if let Some(id) = str_at(update, "/messageId") {
 					self.prior_budget.remember(&mut self.prior_messages, id)?;
-					self.messages.remove(id);
+					self.release_text(id, text::Words::Message);
 				}
 			}
 			Some("agent_thought" | "agent_thought_chunk") => {
 				if let Some(id) = str_at(update, "/messageId") {
 					self.prior_budget.remember(&mut self.prior_thoughts, id)?;
-					self.thoughts.remove(id);
+					self.release_text(id, text::Words::Thought);
 				}
 			}
 			Some("subagent_update") => {
@@ -242,16 +244,9 @@ impl Work {
 		}
 	}
 
-	fn prior_words(&self, words: Words, id: &str) -> bool {
-		match words {
-			Words::Message => self.prior_messages.contains(id),
-			Words::Thought => self.prior_thoughts.contains(id),
-		}
-	}
-
 	/// Move a listed background call into the prior audience without
 	/// charging its ID again.
-	fn old_call(&mut self, id: &str) -> Result<(), PriorIdsFull> {
+	fn old_call(&mut self, id: &str) -> Result<(), AudienceLimit> {
 		if let Some(listed) = self.background.take(id) {
 			self.prior_calls.insert(listed);
 			return Ok(());
@@ -261,15 +256,15 @@ impl Work {
 
 	/// The steps one `session/update`'s params say. The updates that keep no
 	/// record are read by `updates`.
-	pub(super) fn read(&mut self, params: &Value) -> Vec<Signal> {
+	pub(super) fn read(&mut self, params: &Value) -> Result<Vec<Signal>, AudienceLimit> {
 		let Some(update) = params.get("update") else {
-			return Vec::new();
+			return Ok(Vec::new());
 		};
-		match str_at(update, "/sessionUpdate") {
-			Some("agent_message_chunk") => self.chunk(update, Words::Message, params),
-			Some("agent_thought_chunk") => self.chunk(update, Words::Thought, params),
-			Some("agent_message") => self.replace(update, Words::Message),
-			Some("agent_thought") => self.replace(update, Words::Thought),
+		let signals = match str_at(update, "/sessionUpdate") {
+			Some("agent_message_chunk") => self.chunk(update, text::Words::Message, params)?,
+			Some("agent_thought_chunk") => self.chunk(update, text::Words::Thought, params)?,
+			Some("agent_message") => self.replace(update, text::Words::Message)?,
+			Some("agent_thought") => self.replace(update, text::Words::Thought)?,
 			Some("tool_call_update") => self.call(update),
 			Some("tool_call_content_chunk") => self.call_content(update),
 			Some("subagent_update") => {
@@ -279,7 +274,8 @@ impl Work {
 			// A fallback update has no identity tying it to this audience.
 			_ if self.separate_audiences => Vec::new(),
 			_ => updates::signals(params),
-		}
+		};
+		Ok(signals)
 	}
 
 	/// The run's prompts joined the work here, so what the agent said before
@@ -292,9 +288,7 @@ impl Work {
 	/// still under way, such as background work, is read on to its end.
 	pub(super) fn next_turn(&mut self) {
 		self.waiting.clear();
-		self.messages.clear();
-		self.thoughts.clear();
-		self.answer.clear();
+		self.clear_text();
 		self.calls.retain(|_, call| !call.ended);
 		self.background.retain(|id| {
 			let running = self.calls.contains_key(id);
@@ -325,7 +319,7 @@ impl Work {
 	}
 
 	/// Note the tool calls a `state_update` lists as background work.
-	pub(super) fn listed(&mut self, update: &Value, resumed: bool) -> Result<(), PriorIdsFull> {
+	pub(super) fn listed(&mut self, update: &Value, resumed: bool) -> Result<(), AudienceLimit> {
 		let mut calls = background_calls(update);
 		if !self.separate_audiences {
 			self.background.extend(calls.map(str::to_owned));
@@ -337,81 +331,6 @@ impl Work {
 				.try_for_each(|id| self.prior_budget.remember(&mut self.background, id))?;
 		}
 		Ok(())
-	}
-
-	/// The answer of the work that ended: the text of the agent's messages
-	/// since its last tool call, a paragraph each. Later work starts a new
-	/// answer.
-	pub(super) fn answer(&mut self) -> String {
-		let ids = std::mem::take(&mut self.answer);
-		let texts: Vec<&str> = ids
-			.iter()
-			.filter_map(|id| self.messages.get(id))
-			.map(|text| text.trim())
-			.filter(|text| !text.is_empty())
-			.collect();
-		texts.join("\n\n")
-	}
-
-	/// Words added to a message. A chunk's text is the step itself.
-	fn chunk(&mut self, update: &Value, words: Words, params: &Value) -> Vec<Signal> {
-		let id = str_at(update, "/messageId");
-		if (self.separate_audiences && id.is_none_or(str::is_empty)) || id.is_some_and(|id| self.prior_words(words, id))
-		{
-			return Vec::new();
-		}
-		let text = updates::text(update);
-		if let Some(id) = id
-			&& (text.is_some() || self.separate_audiences)
-		{
-			self.began(id, words);
-			self.held_texts(words)
-				.entry(id.to_owned())
-				.or_default()
-				.push_str(text.as_deref().unwrap_or_default());
-		}
-		updates::signals(params)
-	}
-
-	/// A message's whole content, replaced. Text that extends what the message
-	/// held is the step. Any other replacement rewrites words already shown,
-	/// which a step cannot do, so it is kept as the adapter wrote it. An
-	/// update with no `content` leaves the message as it was.
-	fn replace(&mut self, update: &Value, words: Words) -> Vec<Signal> {
-		let (Some(id), Some(content)) = (str_at(update, "/messageId"), update.get("content")) else {
-			return Vec::new();
-		};
-		if (self.separate_audiences && id.is_empty()) || self.prior_words(words, id) {
-			return Vec::new();
-		}
-		let text = lines::texts(content.as_array().into_iter().flatten());
-		self.began(id, words);
-		let held = self.held_texts(words).entry(id.to_owned()).or_default();
-		let added = text.strip_prefix(held.as_str()).map(str::to_owned);
-		*held = text;
-		match added {
-			Some(added) if added.is_empty() => Vec::new(),
-			Some(added) => vec![Signal::Step(Step::of(words.act(added)))],
-			None => vec![Signal::Step(Step::of(Act::Raw {
-				name: str_at(update, "/sessionUpdate").unwrap_or_default().to_owned(),
-				line: update.to_string(),
-			}))],
-		}
-	}
-
-	/// The texts that hold `words`.
-	fn held_texts(&mut self, words: Words) -> &mut HashMap<String, String> {
-		match words {
-			Words::Message => &mut self.messages,
-			Words::Thought => &mut self.thoughts,
-		}
-	}
-
-	/// The first words of a message join the answer.
-	fn began(&mut self, id: &str, words: Words) {
-		if matches!(words, Words::Message) && !self.messages.contains_key(id) {
-			self.answer.push(id.to_owned());
-		}
 	}
 
 	/// Whether `session` is a subagent the parent announced.

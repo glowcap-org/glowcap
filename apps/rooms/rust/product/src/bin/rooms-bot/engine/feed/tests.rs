@@ -172,12 +172,13 @@ fn operator_listing_never_adds_approval_authority_to_members() {
 
 #[cfg(feature = "test-support")]
 #[tokio::test]
-async fn a_failed_operator_mutation_restores_the_earlier_turn_once() {
+async fn a_failed_operator_mutation_restores_the_earlier_turn_after_withdrawal() {
 	use crate::bot::{
 		config::SessionScope,
-		engine::{fixture, operator},
+		engine::{fixture, operator, shown_threads},
 		runner::OperatorListing,
 	};
+	use futures_util::FutureExt as _;
 	let mut parts = fixture::parts("bot-operator-restore");
 	parts.config.session_scope = SessionScope::Bot;
 	std::fs::write(parts.scratch.join("session/hosting"), "").unwrap();
@@ -195,20 +196,28 @@ async fn a_failed_operator_mutation_restores_the_earlier_turn_once() {
 
 	let change_faults = parts.scratch.join("session/bot-change-faults");
 	std::fs::write(&change_faults, "unreachable\n").unwrap();
+	std::fs::write(parts.scratch.join("session/withdraw-faults"), "unreachable\n").unwrap();
 	assert!(!operator::list(&env, other.id, &other).await);
 	assert_eq!(first.listing(), OperatorListing::Restoring);
 
 	let mut listing = first.operator_listing();
+	let (finished, ending) = oneshot::channel();
+	let mut publishing = std::pin::pin!(operator::run(&env, async { ending.await.unwrap() }));
 	env.operator.changed();
-	tokio::time::timeout(
-		Duration::from_secs(2),
-		operator::run(&env, async {
-			listing
-				.wait_for(|state| matches!(state, OperatorListing::Listed { restored: true }))
-				.await
-				.unwrap();
-		}),
-	)
+	assert!(publishing.as_mut().now_or_never().is_none());
+	assert_eq!(first.listing(), OperatorListing::Restoring);
+	tokio::time::timeout(Duration::from_secs(2), async {
+		tokio::join!(
+			publishing,
+			shown_threads::run(&env, async {
+				listing
+					.wait_for(|state| matches!(state, OperatorListing::Listed { restored: true }))
+					.await
+					.unwrap();
+				finished.send(()).unwrap();
+			}),
+		);
+	})
 	.await
 	.unwrap();
 	assert_eq!(

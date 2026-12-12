@@ -63,6 +63,7 @@ const FIRST_TURN: Held = Held(2);
 const NOT_OFFERED: &str = "The agent does not offer that setting.";
 /// Refuses a change to a session the bot could not start again.
 const NOT_RESUMED: &str = "The agent could not start again. Send it a message.";
+const VIEW_RETIRED: &str = "This agent session view closed. Open the current session and try again.";
 const SHARED_SESSION_LOST: &str = "The shared agent lost its session history. Send the details it needs again, or include your task handle if you saved one.";
 const SHARED_SESSION_NOT_SAVED: &str =
 	"The bot could not save the shared agent session. Ask the bot operator to check it before retrying.";
@@ -88,9 +89,7 @@ struct One {
 	/// The conversation's record stem, which names its session however many
 	/// processes it runs in.
 	stem: String,
-	/// The object's state with every change sent to the host. A change the
-	/// host fails withdraws the object, so the two differ only while a change
-	/// is on its way.
+	/// The object's state through the last confirmed host change.
 	thread: Thread,
 	watch: Watch,
 	publication: Option<publication::Watch>,
@@ -99,7 +98,7 @@ struct One {
 	advertised_link: Option<LineLink>,
 	origin: Origin,
 	admitted: u64,
-	reporting: Option<watch::Sender<()>>,
+	reporting: reports::Reporting,
 	/// The number the next turn goes by, or none once every number is taken.
 	next_turn: Option<Held>,
 	turn_links: turn_link::Pending,
@@ -122,6 +121,14 @@ pub struct Shown {
 }
 
 impl Shown {
+	fn require_view(&self, handle: Handle) -> Result<(), &'static str> {
+		if self.held.borrow().iter().any(|one| one.handle == handle) {
+			Ok(())
+		} else {
+			Err(VIEW_RETIRED)
+		}
+	}
+
 	/// The change a reader's call asks of the thread whose object it names,
 	/// or nothing when it names none. `refusal` refuses a call the thread's
 	/// control does not take.
@@ -202,23 +209,15 @@ impl Shown {
 		}
 	}
 
-	fn retire(&self, mut view: One, disposition: Disposition) {
-		view.reporting = None;
+	fn retire(&self, view: One, disposition: Disposition) {
+		view.reporting.stop();
 		self.retiring.borrow_mut().push(Retiring { view, disposition });
 		self.news.notify_one();
 	}
 
 	fn update_shared_watch(&self, watch: &Watch) {
-		let mut held = self.held.borrow_mut();
-		let mut started = self.started.borrow_mut();
-		for one in held.iter_mut() {
-			if !one.watch.reported.same_channel(&watch.reported) {
-				one.watch = watch.clone();
-				started.push(one.follow());
-			}
-		}
-		if !started.is_empty() {
-			self.news.notify_one();
+		for one in self.held.borrow_mut().iter_mut() {
+			one.set_watch(watch);
 		}
 	}
 }
@@ -245,6 +244,9 @@ impl Asked {
 		} = self;
 		// All views of a shared agent follow the same live watch. Send the
 		// change there even during work, and serialize only opening a worker.
+		if env.config.shared_session() {
+			env.shown_threads.require_view(handle)?;
+		}
 		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
 			// A request the old process may have taken must never be sent again.
 			Ok(Err(Unset::Ended)) => change_parked(env, set, (handle, &origin, &stem)).await,
@@ -282,10 +284,7 @@ async fn change_parked<R: Rooms>(
 	let shared = env.config.shared_session();
 	let _agent = if shared {
 		let lease = timeout(wait, env.shared_agent.lock()).await.map_err(|_| UNANSWERED)?;
-		// A call that waited for the old session may no longer name a live view.
-		if !env.shown_threads.held.borrow().iter().any(|one| one.handle == handle) {
-			return Err(NOT_RESUMED);
-		}
+		env.shown_threads.require_view(handle)?;
 		Some(lease)
 	} else {
 		None
@@ -297,6 +296,9 @@ async fn change_parked<R: Rooms>(
 	};
 	if timeout(wait, vacated(&env.threads, agent_stem)).await.is_err() {
 		return Err(UNANSWERED);
+	}
+	if shared {
+		env.shown_threads.require_view(handle)?;
 	}
 	// A thread parked meanwhile takes the change itself.
 	let watch = env.threads.borrow().watch(agent_stem);
@@ -326,6 +328,12 @@ async fn change_parked<R: Rooms>(
 	if !matches!(timeout(wait, opening.changed()).await, Ok(Ok(()))) {
 		return Err(UNANSWERED);
 	}
+	// The provider is shared, but this call still belongs to its exact view.
+	// Preserve the resumed worker for other views even if this one departed.
+	if shared && let Err(retired) = env.shown_threads.require_view(handle) {
+		park(started);
+		return Err(retired);
+	}
 	let answered = timeout(HOSTING_DEADLINE, started.watch.set(set)).await;
 	let result = answer(env, answered);
 	park(started);
@@ -352,9 +360,8 @@ pub async fn show<R: Rooms>(
 		match prior {
 			Some(at) if held[at].origin == origin => {
 				let one = &mut held[at];
-				let changed = !one.watch.reported.same_channel(&watch.reported);
-				one.watch = watch.clone();
-				Some((one.handle, changed.then(|| one.follow())))
+				one.set_watch(&watch);
+				Some(one.handle)
 			}
 			Some(at) if !env.config.shared_session() => {
 				// A replacement turn keeps its saved workspace but must publish a fresh view.
@@ -365,11 +372,7 @@ pub async fn show<R: Rooms>(
 			None => None,
 		}
 	};
-	if let Some((handle, following)) = standing {
-		if let Some(following) = following {
-			shown.started.borrow_mut().push(following);
-			shown.news.notify_one();
-		}
+	if let Some(handle) = standing {
 		name_word(env, handle, &origin.conversation).await;
 		publish_direct(env, handle).await;
 		return Some(handle);
@@ -402,7 +405,8 @@ pub async fn show<R: Rooms>(
 		return None;
 	};
 	let conversation = origin.conversation.clone();
-	let mut one = One {
+	let (reporting, following) = Following::new(handle, watch.reported.clone());
+	let one = One {
 		handle,
 		stem: stem.to_owned(),
 		thread,
@@ -412,11 +416,11 @@ pub async fn show<R: Rooms>(
 		advertised_link: None,
 		origin,
 		admitted,
-		reporting: None,
+		reporting,
 		next_turn: Some(FIRST_TURN),
 		turn_links: turn_link::Pending::default(),
 	};
-	shown.started.borrow_mut().push(one.follow());
+	shown.started.borrow_mut().push(following);
 	shown.held.borrow_mut().push(one);
 	shown.news.notify_one();
 	name_word(env, handle, &conversation).await;
@@ -526,8 +530,8 @@ pub async fn turn<R: Rooms>(
 	}
 }
 
-/// Follow every shown thread while its process runs. `ended` resolves once
-/// every process has ended, and the run returns once every object has closed.
+/// Follow the provider for each standing view. `ended` resolves once every
+/// process has ended, and the run returns once every object has closed.
 pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 	let mut following = FuturesUnordered::new();
 	let mut publishing = FuturesUnordered::new();
@@ -570,7 +574,9 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 			() = env.shown_threads.news.notified() => {}
 			rooms = env.rooms.publication_seats_changed(), if serving => turn_link::reseated(&env.shown_threads, &rooms),
 			routes = env.rooms.publication_routes(), if serving && env.config.shared_session() => {
-				routes::inspect(&env.shown_threads, &routes);
+				if routes::inspect(&env.shown_threads, &routes) {
+					env.operator.changed();
+				}
 			}
 			Some(()) = following.next(), if !following.is_empty() => {}
 			Some(()) = publishing.next(), if !publishing.is_empty() => {}
@@ -578,6 +584,9 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 			() = &mut ended, if serving => {
 				serving = false;
 				publishing.clear();
+				for one in env.shown_threads.held.borrow().iter() {
+					one.reporting.stop();
+				}
 			}
 		}
 	}

@@ -164,14 +164,28 @@ pub struct Watch {
 
 impl Watch {
 	#[cfg(all(test, feature = "test-support"))]
+	pub(crate) fn reporting_for_test(change: Change) -> (Self, watch::Sender<Reported>) {
+		let mut initial = Reported::default();
+		initial.take(change);
+		Self::test_watch(initial)
+	}
+
+	#[cfg(all(test, feature = "test-support"))]
 	pub(crate) fn closed_for_test() -> Self {
-		let (report, reported) = watch::channel(Reported::default());
-		let (commands, incoming) = mpsc::unbounded_channel();
-		drop((report, incoming));
-		Self {
-			reported,
-			commands: commands.downgrade(),
-		}
+		Self::test_watch(Reported::default()).0
+	}
+
+	#[cfg(all(test, feature = "test-support"))]
+	fn test_watch(initial: Reported) -> (Self, watch::Sender<Reported>) {
+		let (report, reported) = watch::channel(initial);
+		let (commands, _) = mpsc::unbounded_channel();
+		(
+			Self {
+				reported,
+				commands: commands.downgrade(),
+			},
+			report,
+		)
 	}
 
 	/// Ask the harness to change a setting, and wait for its answer. A made

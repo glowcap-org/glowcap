@@ -1,7 +1,7 @@
 //! Work introduced on a generic shared ACP connection needs an authenticated
 //! audience. The same process continues across each turn.
 use super::{
-	super::work::{MAX_PRIOR_BYTES, MAX_PRIOR_UPDATES},
+	super::work::{MAX_CURRENT_TEXT_BYTES, MAX_PRIOR_BYTES, MAX_PRIOR_UPDATES},
 	*,
 };
 
@@ -90,6 +90,55 @@ fn fresh_late_work_cannot_appear_after_the_new_audience_has_joined() {
 		run.ended("end_turn").0,
 		[Signal::Final("Current prose. Current patch.".into())]
 	);
+}
+
+#[test]
+fn shared_reasoning_and_prose_spend_one_text_budget_across_frames() {
+	let mut run = first_turn();
+	let text = "é".repeat(8 * 1024);
+	let frames = MAX_CURRENT_TEXT_BYTES / text.len();
+	for n in 0..frames - 1 {
+		let (kind, id, act) = if n % 2 == 0 {
+			("agent_thought_chunk", "t", Act::Reasoning(text.clone()))
+		} else {
+			("agent_message_chunk", "m", Act::Prose(text.clone()))
+		};
+		let message = current(
+			json!({"sessionUpdate": kind, "messageId": id, "content": {"type": "text", "text": text}}),
+			"u1",
+		);
+		assert_eq!(run.update(message).0, [Signal::Step(Step::of(act))]);
+	}
+	// One thought ID and two copies of the message ID occupy the remaining
+	// budget. Accept the Unicode text at the last complete character.
+	let last = &text[..text.floor_char_boundary(text.len() - 3)];
+	assert_eq!(run.chunk("m", last), [prose(last)]);
+	assert!(matches!(
+		&run.chunk("m", "é")[..],
+		[Signal::Failure(FailureKind::Crash, why)] if why.contains("text or message ID limit")
+	));
+	assert!(run.client.settled());
+	assert!(!run.client.ready());
+}
+
+#[test]
+fn empty_shared_message_frames_still_spend_ids() {
+	let mut run = first_turn();
+	let mut empty = current(
+		json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ""}}),
+		"u1",
+	);
+	for n in 0..MAX_PRIOR_UPDATES {
+		empty["messageId"] = json!(n.to_string());
+		let (signals, lines) = run.update(empty.clone());
+		assert!(lines.is_empty());
+		assert!(!signals.iter().any(|signal| matches!(signal, Signal::Failure(..))));
+	}
+	empty["messageId"] = json!("one-too-many");
+	assert!(matches!(
+		&run.update(empty).0[..],
+		[Signal::Failure(FailureKind::Crash, why)] if why.contains("text or message ID limit")
+	));
 }
 
 #[test]

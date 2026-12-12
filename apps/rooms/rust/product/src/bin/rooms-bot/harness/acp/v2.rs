@@ -570,8 +570,8 @@ impl Client {
 		let state = match kind {
 			Some("state_update") => {
 				let resumed = matches!(self.stage, Stage::Opening { .. } | Stage::Choosing { .. });
-				if self.work.listed(update, resumed).is_err() {
-					return self.prior_work_exhausted(out);
+				if let Err(limit) = self.work.listed(update, resumed) {
+					return self.audience_exhausted(limit, out);
 				}
 				lines::str_at(update, "/state")
 			}
@@ -582,8 +582,10 @@ impl Client {
 				*busy = busy_after(state, *busy);
 			}
 			(Stage::Opening { .. } | Stage::Choosing { .. }, None) => {
-				if self.work.separate_audiences && self.work.quarantine(update).is_err() {
-					self.prior_work_exhausted(out);
+				if self.work.separate_audiences
+					&& let Err(limit) = self.work.quarantine(update)
+				{
+					self.audience_exhausted(limit, out);
 				}
 			}
 			(Stage::Open(_), Some(state)) => self.reported(state, update, out),
@@ -599,19 +601,15 @@ impl Client {
 				}
 				match audience::project(open, &mut self.work, params, update, self.setup.foreground_only) {
 					Ok(signals) => out.signals.extend(signals),
-					Err(_) => self.prior_work_exhausted(out),
+					Err(limit) => self.audience_exhausted(limit, out),
 				}
 			}
 			_ => {}
 		}
 	}
 
-	fn prior_work_exhausted(&mut self, out: &mut Exchanged) {
-		self.fail(
-			FailureKind::Crash,
-			"too many prior ACP work IDs to keep the audience isolated".into(),
-			out,
-		);
+	fn audience_exhausted(&mut self, limit: work::AudienceLimit, out: &mut Exchanged) {
+		self.fail(FailureKind::Crash, limit.detail().into(), out);
 	}
 
 	/// The thread ends with `kind`, which answers whatever is held or still

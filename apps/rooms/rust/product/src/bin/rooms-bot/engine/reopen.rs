@@ -159,7 +159,9 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 			}
 			Err(ResumeFailure::Unconfirmed(detail)) => return Err(Reopened::Failed(detail)),
 		}
-		shown_threads::turn_link::shared_view(env, started.watch.clone(), origin, stem, None);
+		// Reopening a shared provider can outlive the view whose setting
+		// started it. Rebind existing views without republishing that origin.
+		shown_threads::turn_link::bind_shared_worker(&env.shown_threads, &started.watch);
 	} else {
 		started.shown = shown_threads::show(env, Some(started.watch.clone()), origin.clone(), stem, 0).await;
 	}

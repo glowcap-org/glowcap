@@ -69,19 +69,21 @@ struct Root {
 	pending: Option<PendingRoot>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum PendingRoot {
 	Unconfirmed(u64),
 	Withdrawing(Handle),
 }
 
 impl Root {
-	fn can_open(&self, connection: u64, withdrawing: impl FnOnce(Handle) -> bool) -> bool {
+	fn waits_for_withdrawal(&self, connection: u64) -> bool {
+		matches!(self.pending, Some(PendingRoot::Withdrawing(handle)) if handle.connection == connection)
+	}
+
+	fn can_open(&self, connection: u64) -> bool {
 		match self.pending {
 			Some(PendingRoot::Unconfirmed(owner)) => owner < connection,
-			Some(PendingRoot::Withdrawing(handle)) => {
-				handle.connection < connection || handle.connection == connection && !withdrawing(handle)
-			}
+			Some(PendingRoot::Withdrawing(handle)) => handle.connection < connection,
 			None => true,
 		}
 	}
@@ -90,6 +92,14 @@ impl Root {
 impl Operator {
 	pub(super) fn changed(&self) {
 		self.news.notify_one();
+	}
+
+	pub(super) async fn withdrawal_confirmed(&self, handle: Handle) {
+		let mut root = self.root.lock().await;
+		if root.pending == Some(PendingRoot::Withdrawing(handle)) {
+			root.pending = None;
+			self.changed();
+		}
 	}
 }
 
@@ -127,13 +137,21 @@ async fn reconcile<R: Rooms>(env: &Env<'_, R>) -> bool {
 		return true;
 	}
 	let waiting = {
+		let root = env.operator.root.lock().await;
 		let feeds = env.feeds.borrow();
 		[OperatorListing::Restoring, OperatorListing::Pending]
 			.into_iter()
 			.find_map(|state| {
-				feeds.iter().find_map(|(&id, slot)| match slot {
-					super::feed::Slot::Feed(feed) if feed.listing() == state => Some((id, feed.clone())),
-					_ => None,
+				feeds.iter().find_map(|(&id, slot)| {
+					let super::feed::Slot::Feed(feed) = slot else {
+						return None;
+					};
+					// A known root is still retiring. Keep waiting turns eligible
+					// until its withdrawal settles or its host ends.
+					let transcript = feed.handle();
+					let waiting_on_host = root.waits_for_withdrawal(transcript.connection)
+						&& !turn_link::host_has_ended(&env.shown_threads, transcript);
+					(feed.listing() == state && !waiting_on_host).then(|| (id, feed.clone()))
 				})
 			})
 	};
@@ -150,6 +168,9 @@ async fn reconcile<R: Rooms>(env: &Env<'_, R>) -> bool {
 pub(super) async fn list<R: Rooms>(env: &Env<'_, R>, id: TurnId, feed: &Feed) -> bool {
 	let transcript = feed.handle();
 	let mut root = env.operator.root.lock().await;
+	if turn_link::host_has_ended(&env.shown_threads, transcript) {
+		return false;
+	}
 	if root
 		.shown
 		.as_ref()
@@ -164,9 +185,7 @@ pub(super) async fn list<R: Rooms>(env: &Env<'_, R>, id: TurnId, feed: &Feed) ->
 	{
 		// An object an older connection hosted ended with it.
 		lose_listings(env, &mut root.shown, false);
-		if !root.can_open(transcript.connection, |handle| {
-			turn_link::withdrawing_unlinked(&env.shown_threads, handle)
-		}) {
+		if !root.can_open(transcript.connection) {
 			return false;
 		}
 		match open(env, transcript.connection, &mut root.pending).await {
@@ -395,18 +414,20 @@ fn a_root_reservation_releases_only_after_withdrawal_or_reattachment() {
 	use rooms_application::live::hosting::ObjectId;
 
 	let mut root = Root::default();
-	assert!(root.can_open(4, |_| false));
+	assert!(root.can_open(4));
 	root.pending = Some(PendingRoot::Unconfirmed(4));
-	assert!(!root.can_open(3, |_| false));
-	assert!(!root.can_open(4, |_| false));
-	assert!(root.can_open(5, |_| false));
+	assert!(!root.can_open(3));
+	assert!(!root.can_open(4));
+	assert!(root.can_open(5));
+	assert!(!root.waits_for_withdrawal(4));
 
 	let handle = Handle {
 		connection: 4,
 		object: ObjectId(7),
 	};
 	root.pending = Some(PendingRoot::Withdrawing(handle));
-	assert!(!root.can_open(4, |withdrawing| withdrawing == handle));
-	assert!(root.can_open(4, |_| false));
-	assert!(root.can_open(5, |_| true));
+	assert!(!root.can_open(4));
+	assert!(root.waits_for_withdrawal(4));
+	assert!(root.can_open(5));
+	assert!(!root.waits_for_withdrawal(5));
 }

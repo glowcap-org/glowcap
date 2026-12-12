@@ -25,8 +25,8 @@ impl Space {
 
 	pub(super) fn evict(self, held: &mut Vec<One>) -> Option<Box<One>> {
 		let Self::Replace(at) = self else { return None };
-		let mut one = held.remove(at);
-		one.reporting = None;
+		let one = held.remove(at);
+		one.reporting.stop();
 		Some(Box::new(one))
 	}
 }
@@ -95,6 +95,14 @@ pub(in crate::bot::engine::shown_threads) async fn retire<R: Rooms>(
 	disposition: Disposition,
 	original: Option<&One>,
 ) -> bool {
+	if let Some(one) = original {
+		// A publisher still queued here never issued a host call.
+		env.shown_threads
+			.started
+			.borrow_mut()
+			.retain(|following| following.handle != handle);
+		one.reporting.settled().await;
+	}
 	if env.shown_threads.shared.borrow().host_has_ended(handle) {
 		return true;
 	}
@@ -147,16 +155,6 @@ pub(in crate::bot::engine) async fn host_transcript<R: Rooms>(
 pub(in crate::bot::engine) fn withdraw_unlinked(shown: &Shown, handle: Handle) {
 	shown.shared.borrow_mut().unconfirmed.queue_unlinked(handle);
 	shown.news.notify_one();
-}
-
-pub(in crate::bot::engine) fn withdrawing_unlinked(shown: &Shown, handle: Handle) -> bool {
-	shown
-		.shared
-		.borrow()
-		.unconfirmed
-		.pending
-		.iter()
-		.any(|retirement| retirement.handle == handle)
 }
 
 /// A shared open that may have allocated an object still owns its slot.
@@ -240,12 +238,14 @@ impl Unconfirmed {
 		});
 	}
 
-	pub(super) fn inspect(&mut self, probe: u64, connection: u64) {
+	pub(super) fn inspect(&mut self, probe: u64, connection: u64) -> bool {
+		let reattached = connection > self.connection;
 		self.probe = probe;
 		self.connection = connection;
 		self.pending
 			.retain(|retirement| retirement.handle.connection >= connection);
 		self.opening.retain(|opening| *opening >= connection);
+		reattached
 	}
 
 	pub(super) fn ready(&mut self) -> Option<(Handle, Disposition)> {

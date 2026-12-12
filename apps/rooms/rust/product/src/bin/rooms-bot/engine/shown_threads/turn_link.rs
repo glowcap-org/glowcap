@@ -12,7 +12,7 @@ use std::{
 };
 mod view_budget;
 pub(super) use view_budget::{Disposition, open_standing, retire};
-pub(in crate::bot::engine) use view_budget::{host_transcript, withdraw_unlinked, withdrawing_unlinked};
+pub(in crate::bot::engine) use view_budget::{host_transcript, withdraw_unlinked};
 
 type Place<'a> = (TurnId, &'a ConversationId, Kind);
 type Source = (Asked, Option<u64>);
@@ -71,8 +71,8 @@ impl Shared {
 		}
 	}
 
-	pub(super) fn inspected(&mut self, routes: &PublicationRoutes) {
-		self.unconfirmed.inspect(routes.probe(), routes.connection());
+	pub(super) fn inspected(&mut self, routes: &PublicationRoutes) -> bool {
+		self.unconfirmed.inspect(routes.probe(), routes.connection())
 	}
 
 	pub(super) fn host_has_ended(&self, handle: Handle) -> bool {
@@ -94,6 +94,10 @@ impl Shared {
 			active.retired = true;
 		}
 	}
+}
+
+pub(in crate::bot::engine) fn host_has_ended(shown: &Shown, handle: Handle) -> bool {
+	shown.shared.borrow().host_has_ended(handle)
 }
 
 /// The shown session sends one turn at a time so its history stays in order.
@@ -146,8 +150,14 @@ pub(in crate::bot::engine) async fn running<R: Rooms>(
 	publish(env, shown, place, feed, source(env, place.0)).await;
 }
 
-/// Bind the current worker's watch now. The publisher can open the room
-/// view later, without holding up the worker or replacing it with an old watch.
+/// Rebind existing views and pending publications to the shared worker.
+pub(in crate::bot::engine) fn bind_shared_worker(shown: &Shown, watch: &Watch) {
+	shown.shared.borrow_mut().watch = Some(watch.clone());
+	shown.update_shared_watch(watch);
+}
+
+/// Bind the current worker and queue a view for a turn's conversation.
+/// The publisher can open it later without holding up the worker.
 pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 	env: &Env<'_, R>,
 	watch: Watch,
@@ -156,9 +166,8 @@ pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 	turn: Option<(TurnId, &Rc<Feed>)>,
 ) {
 	let shown = &env.shown_threads;
+	bind_shared_worker(shown, &watch);
 	let mut shared = shown.shared.borrow_mut();
-	shared.watch = Some(watch.clone());
-	shown.update_shared_watch(&watch);
 	let held = shown.held.borrow();
 	if !admit_view(&held, &mut shared, stem) {
 		return;
@@ -363,6 +372,9 @@ pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 				.borrow_mut()
 				.unconfirmed
 				.settled(handle, (!recovered).then(|| env.rooms.publication_probe()));
+			if recovered {
+				env.operator.withdrawal_confirmed(handle).await;
+			}
 			return;
 		}
 	};

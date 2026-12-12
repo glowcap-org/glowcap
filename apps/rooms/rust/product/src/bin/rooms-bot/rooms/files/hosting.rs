@@ -21,6 +21,7 @@
 //! takes its outcome from `link-faults`. A `share` call is logged like a `host`,
 //! with `named` after a share named by a secret, and takes its outcome from
 //! `share-faults`. A named share's link is the same for one secret each time.
+//! A withdrawal can fail with the next outcome from `withdraw-faults`.
 //!
 //! The objects the bot keeps beside its turns, the operator's reference of
 //! the `bot` kind and each conversation's record of the `thread` kind, take
@@ -258,6 +259,9 @@ impl Files {
 
 	pub(super) fn withdraw_object(&self, handle: Handle) -> Result<(), RoomsError> {
 		self.log_hosting("withdraw", handle.object.0, "")?;
+		if let Some(error) = self.take("withdraw-faults")?.as_deref().and_then(failure) {
+			return Err(error);
+		}
 		std::fs::remove_file(self.hosted_file(handle)).map_err(hosted_file_error)
 	}
 
