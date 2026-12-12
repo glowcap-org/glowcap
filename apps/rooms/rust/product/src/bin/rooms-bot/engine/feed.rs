@@ -113,6 +113,7 @@ pub struct Feed {
 	direct: RefCell<direct::State>,
 	/// Order the original thread link with a direct continuation clearing it.
 	thread_write: Mutex<()>,
+	publication: RefCell<Option<watch::Receiver<()>>>,
 }
 
 /// The sender and route named by an admitted line that asked this turn.
@@ -288,6 +289,24 @@ impl Feed {
 		self.handle
 	}
 
+	/// Hold this record's terminal change briefly for its exact queued view.
+	pub(in crate::bot::engine) fn publishing(&self) -> Rc<watch::Sender<()>> {
+		let (done, waiting) = watch::channel(());
+		self.publication.replace(Some(waiting));
+		Rc::new(done)
+	}
+
+	async fn await_publication(&self) {
+		let publication = self.publication.take();
+		let can_link = self.direct.borrow().original()
+			&& matches!(self.inner.borrow().state, Lifecycle::Feeding { .. } | Lifecycle::Idle { .. });
+		if let Some(mut publication) = publication.filter(|_| can_link) {
+			// The publisher may be blocked on optional hosting. A successful
+			// reply still closes its record if the view cannot link in time.
+			let _ = tokio::time::timeout(HOSTING_DEADLINE, publication.changed()).await;
+		}
+	}
+
 	/// Link the thread the turn runs on, shown as `thread`, from the
 	/// transcript's head. A link the session refuses leaves the head without
 	/// it, and the turn goes on.
@@ -297,7 +316,7 @@ impl Feed {
 		}
 		let number = {
 			let mut inner = self.inner.borrow_mut();
-			if !matches!(inner.state, Lifecycle::Feeding { .. }) {
+			if !matches!(inner.state, Lifecycle::Feeding { .. } | Lifecycle::Idle { .. }) {
 				return;
 			}
 			let Some(number) = inner.record.reserve() else {
@@ -317,7 +336,7 @@ impl Feed {
 		}
 		let mut inner = self.inner.borrow_mut();
 		if self.direct.borrow().original()
-			&& matches!(inner.state, Lifecycle::Feeding { .. })
+			&& matches!(inner.state, Lifecycle::Feeding { .. } | Lifecycle::Idle { .. })
 			&& inner.record.thread(number)
 		{
 			drop(inner);
@@ -469,6 +488,7 @@ impl Feed {
 	/// bound.
 	async fn close<R: Rooms>(&self, rooms: &R) {
 		self.retire_direct_offer(rooms);
+		self.await_publication().await;
 		if self.feeding() {
 			let at = self.at();
 			self.inner.borrow_mut().record.release_held(at);

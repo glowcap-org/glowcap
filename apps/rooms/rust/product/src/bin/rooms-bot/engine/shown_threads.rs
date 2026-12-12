@@ -209,7 +209,8 @@ impl Shown {
 		}
 	}
 
-	fn retire(&self, view: One, disposition: Disposition) {
+	fn retire(&self, mut view: One, disposition: Disposition) {
+		view.turn_links.retire();
 		view.reporting.stop();
 		self.retiring.borrow_mut().push(Retiring { view, disposition });
 		self.news.notify_one();

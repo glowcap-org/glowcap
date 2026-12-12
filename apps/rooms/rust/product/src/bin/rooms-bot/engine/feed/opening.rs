@@ -191,6 +191,7 @@ async fn begin<R: Rooms>(
 		answers: Answers::new(question_askers),
 		direct: RefCell::new(super::direct::State::from_asked(asked)),
 		thread_write: Default::default(),
+		publication: Default::default(),
 	};
 	Ok(feed)
 }

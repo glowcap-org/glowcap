@@ -51,6 +51,7 @@ pub(super) fn feeding(root: &Scratch) -> Feed {
 		answers: Answers::new(true),
 		direct: RefCell::default(),
 		thread_write: Default::default(),
+		publication: Default::default(),
 	}
 }
 

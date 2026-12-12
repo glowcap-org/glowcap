@@ -11,7 +11,8 @@
 //! the posts of an ordinary turn. `host-faults` and `change-faults` hold one outcome per line, and each call
 //! takes the first. A failure as in `send-faults` fails the call and changes
 //! nothing, `stall` never answers, `share` fails a host after the open so it
-//! withdraws the object, and `ok` lets the call through.
+//! withdraws the object, and `ok` lets the call through. A `hold` fault waits
+//! while a file with the same name plus `.hold` is present.
 //!
 //! An `open-under` call opens an object under a number of a hosted one. Its
 //! `text` is the kind, the parent's object, and the number, and it takes its
@@ -90,6 +91,12 @@ impl Files {
 		let fault = self.take(file)?;
 		match fault.as_deref() {
 			Some("stall") => std::future::pending().await,
+			Some("hold") => {
+				let held = self.directory.join(format!("{file}.hold"));
+				while held.exists() {
+					tokio::time::sleep(POLL).await;
+				}
+			}
 			Some(name) => {
 				if let Some(error) = failure(name) {
 					return Err(error);
