@@ -110,7 +110,7 @@ async fn an_answer_claim_retires_the_move_before_the_writer_accepts_it() {
 		.accepted
 		.send(crate::bot::runner::AnswerDelivery::Sent)
 		.unwrap();
-	assert!(answer.await.unwrap());
+	assert_eq!(answer.await.unwrap(), crate::bot::runner::AnswerDelivery::Sent);
 }
 
 #[tokio::test]
