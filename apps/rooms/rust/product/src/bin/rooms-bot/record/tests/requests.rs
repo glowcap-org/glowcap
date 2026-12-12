@@ -94,6 +94,24 @@ fn a_question_waits_under_its_own_control_and_settles_with_its_answer() {
 }
 
 #[test]
+fn an_unconfirmed_answer_retires_its_control_without_recording_the_answer() {
+	let mut record = record();
+	act(&mut record, asked("previous", Asking::Question), 10);
+	act(&mut record, asked("current", Asking::Question), 11);
+	let entry = last(&record);
+	let (step, control) = (entry.id, request(entry).control.clone().unwrap());
+	act(&mut record, Act::AnswerUnconfirmed { key: "current".into() }, 20);
+	let entry = last(&record);
+	assert_eq!((entry.status, entry.ended), (Status::Failed, Some(20)));
+	assert_eq!(request(entry).answer, Some(Answer::default()));
+	assert_eq!(request(entry).control, None);
+	assert!(record.request(control.reference).is_none());
+	assert_eq!(record.waiting_on(step), None);
+	assert_eq!(record.transcript().head().progress, Progress::Waiting);
+	assert_eq!(replayed(&record.take()), *record.transcript());
+}
+
+#[test]
 fn an_approval_is_the_operators_and_one_nobody_answered_is_declined() {
 	let mut record = record();
 	act(&mut record, asked("a", Asking::Approval), 10);

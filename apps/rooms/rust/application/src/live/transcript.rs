@@ -135,7 +135,7 @@ impl core::fmt::Display for Refusal {
 			Self::Waiting => "a request waiting for an answer must keep its body",
 			Self::Reference => "one transcript reference number must keep one kind and purpose",
 			Self::Time => "a transcript time must be a whole number of milliseconds a browser can read",
-			Self::Answer => "a request is done with an answer it offers, or it is declined",
+			Self::Answer => "a request is done with an answer it offers, declined, or failed without an answer",
 			Self::Text => "a title, name, or choice must be one bounded line of plain text",
 			Self::Size => "a value in the transcript is past its bound",
 			Self::Full => "the transcript has no room left",

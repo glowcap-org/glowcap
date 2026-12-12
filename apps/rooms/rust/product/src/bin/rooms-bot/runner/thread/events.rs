@@ -1,5 +1,6 @@
 //! The process owner orders every event. An input receipt can fill a place
 //! the owner reserved, so its transcript entry stays with the originating turn.
+use super::AnswerDelivery;
 use crate::bot::harness::Signal;
 use std::sync::{
 	Arc,
@@ -17,7 +18,7 @@ pub(super) enum Event {
 	/// Every event before it belongs to an earlier turn.
 	Begun { taken: bool },
 	/// The turn records these signals before confirming any answer.
-	Signals(Vec<Signal>, Option<oneshot::Sender<bool>>),
+	Signals(Vec<Signal>, Option<(oneshot::Sender<AnswerDelivery>, AnswerDelivery)>),
 	/// The turn settled. A thread that is not `ready` is closing.
 	Settled {
 		ready: bool,

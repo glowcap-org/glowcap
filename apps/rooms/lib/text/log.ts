@@ -60,7 +60,7 @@ export function logActLine(
 	setting: { name: string; value: string } | null = null,
 ): string {
 	if (verb === "stop") return `${from} asked to stop the turn`;
-	if (verb === "answer") return `${from} sent an answer`;
+	if (verb === "answer") return `${from} posted an answer`;
 	return setting == null
 		? `${from} asked to change a setting`
 		: `${from} asked to set ${setting.name} to ${setting.value}`;

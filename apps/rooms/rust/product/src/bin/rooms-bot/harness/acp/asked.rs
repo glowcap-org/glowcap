@@ -3,6 +3,7 @@
 //! A held request waits for [`Asked::answer`], for the turn to be cancelled,
 //! or for the adapter to withdraw it, and each of those settles it once.
 use super::{
+	answer_delivery,
 	ceiling::{Ceiling, Verdict},
 	rpc,
 };
@@ -144,6 +145,10 @@ impl Asked {
 	/// A request that already settled takes nothing. An answer the request
 	/// does not offer declines it.
 	pub(super) fn answer(&mut self, key: &str, answer: Option<Answer>) -> Exchanged {
+		self.reported_answer(key, answer, None)
+	}
+
+	pub(super) fn reported_answer(&mut self, key: &str, answer: Option<Answer>, receipt: Option<u64>) -> Exchanged {
 		let mut out = Exchanged::default();
 		let Some(adapter_id) = self
 			.held
@@ -156,7 +161,7 @@ impl Asked {
 		let Some(held) = self.held.remove(&adapter_id) else {
 			return out;
 		};
-		let (result, answer) = match (held.form, answer) {
+		let (mut result, answer) = match (held.form, answer) {
 			(Form::Permission { options, decline }, answer) => {
 				match answer
 					.as_ref()
@@ -179,6 +184,9 @@ impl Asked {
 			}
 			(Form::Question { .. }, None) => (json!({"action": "decline"}), None),
 		};
+		if let Some(receipt) = receipt {
+			answer_delivery::mark(&mut result, receipt);
+		}
 		out.lines.push(rpc::result(&held.id, result));
 		out.signals.push(settled(key.to_owned(), answer));
 		out

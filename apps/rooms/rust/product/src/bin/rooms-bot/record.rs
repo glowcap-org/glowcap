@@ -253,6 +253,7 @@ impl Record {
 			}
 			Act::Ask { key, ask } => self.ask(key, ask, at),
 			Act::Settled { key, answer } => self.settled(&key, answer, at),
+			Act::AnswerUnconfirmed { key } => self.answer_unconfirmed(&key, at),
 			Act::QuestionStatus(status) => self.notice(
 				match status {
 					crate::bot::harness::QuestionStatus::WaitingForAsker => "Waiting for the asker to reconnect.",

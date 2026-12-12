@@ -70,7 +70,7 @@ export const liveDetailsWithheld =
 	"This bot shares an outline of each step. Its operator keeps file contents and command output private.";
 export const liveTrimmed = "This step was too long to keep.";
 export const liveAskWaiting = "Waiting for an answer.";
-export const liveAnswerLabel = "Answer";
+export const liveAnswerLabel = "Response sent";
 /** At a session's foot, beside the words that say its turn waits on this
  * reader. It opens that turn's record, where its request is answered. */
 export const liveAnswerOpen = "Answer";
@@ -78,7 +78,8 @@ export const liveChoicesLabel = "Choices";
 /** What a screen reader calls the field a request is answered in by writing. */
 export const liveAnswerField = "Your answer";
 export const liveAnswerSend = "Send";
-export const liveAnswerUnconfirmed = "The bot hasn’t confirmed your answer.";
+export const liveAnswerUnconfirmed = "The bot hasn’t confirmed sending your answer.";
+export const liveAnswerSendUnconfirmed = "The bot couldn’t confirm sending the response.";
 export const liveStopUnconfirmed = "The bot hasn’t confirmed that it stopped.";
 /** Answers a request with no, which the agent takes as a refusal. */
 export const liveDecline = "Decline";
