@@ -13,6 +13,7 @@
 //! File events take the host's current monotonic milliseconds, from the same
 //! origin as `advance`. Timer delivery reclaims quiet uploads. Event time also
 //! checks expiry and dates each new or renewed reservation when no timer fired.
+pub mod author_presence;
 mod entrance;
 mod files;
 mod lines;

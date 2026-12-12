@@ -51,6 +51,7 @@ impl fmt::Display for Failure {
 
 /// A dialed session. Closing it releases the Host and every connection.
 pub struct Live {
+	pub(super) presence: super::presence::Readers,
 	runtime: Runtime,
 	pub view: View<HostPlatform>,
 	pub grant: String,
@@ -169,6 +170,7 @@ impl Dial {
 		};
 		match View::attach(&runtime, HostPlatform, self.link.as_str()).await {
 			Ok(view) => Ok(Live {
+				presence: Default::default(),
 				runtime,
 				view,
 				grant: self.link.fingerprint(),

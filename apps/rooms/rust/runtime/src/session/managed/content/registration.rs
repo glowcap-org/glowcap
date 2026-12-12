@@ -108,6 +108,7 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 		.collect(),
 		graph: Some(Graph {
 			requirement_verbs: vec![
+				"room-author-reader".into(),
 				"typing-sender".into(),
 				"thread-publisher".into(),
 				rooms_application::direct::standing::READER.into(),

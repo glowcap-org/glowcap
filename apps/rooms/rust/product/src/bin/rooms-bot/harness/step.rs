@@ -63,6 +63,16 @@ pub enum Act {
 	/// The response no longer has a usable request ID and its send could
 	/// not be confirmed.
 	AnswerUnconfirmed { key: String },
+	/// The bot's own wait for the asker; the harness never supplies this.
+	QuestionStatus(QuestionStatus),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum QuestionStatus {
+	WaitingForAsker,
+	AskerPresenceUnavailable,
+	AskerReturned,
+	AskerDidNotReturn,
 }
 
 /// What a harness asks a person. The answer picks one of `choices`, or is

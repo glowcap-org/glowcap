@@ -111,7 +111,13 @@ pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
 		return Requirement::new(&[Permission::ReadFile.key()], &[]);
 	}
 	if input.verb == "room-author-reader" {
-		rooms::coordinate(input.args)?;
+		if input.delivery == Delivery::Forwarding {
+			if rooms::selection(input.args, &records::metadata(input)?.intent)?.is_none() {
+				return Err(refuse("the selected room author reader's seat retired"));
+			}
+		} else {
+			rooms::coordinate(input.args)?;
+		}
 		return Requirement::new(&[Permission::ObserveWorkspace.key()], &[]);
 	}
 	if input.verb == "room-members-reader" {
@@ -321,15 +327,19 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 			verb: rooms_application::room::threads::PUBLICATIONS,
 			results: &[],
 		};
-		let both = [
+		let authors = [
 			ReadMethod {
 				verb: methods[0].verb,
 				results: methods[0].results,
 			},
 			publications,
+			ReadMethod {
+				verb: rooms_application::server::rooms::author_presence::READ,
+				results: &[],
+			},
 		];
 		let methods: &[_] = if input.verb == "room-author-reader" {
-			&both
+			&authors
 		} else {
 			&methods
 		};

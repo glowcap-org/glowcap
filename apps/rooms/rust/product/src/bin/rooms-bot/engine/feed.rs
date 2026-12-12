@@ -321,6 +321,17 @@ impl Feed {
 		self.askers.iter().any(|held| held.borrowed().matches(self.kind, asker))
 	}
 
+	pub fn room_asker(&self) -> Option<rooms_application::room::author::Author> {
+		if self.kind != crate::bot::rooms::Kind::Room {
+			return None;
+		}
+		let author = self.askers.first()?.author?;
+		self.askers
+			.iter()
+			.all(|asker| asker.author == Some(author))
+			.then_some(author)
+	}
+
 	/// Whether this is the feed of the transcript hosted as `handle`.
 	pub fn feeds(&self, handle: Handle) -> bool {
 		self.handle == handle

@@ -70,3 +70,39 @@ fn a_proved_peer_keeps_its_author_through_a_new_seat_and_nobody_else_takes_it() 
 	let orchard = world.open(8, "Orchard", RoomPolicy::Open);
 	assert_ne!(seat(&mut world, 8, &orchard, "Asker").0, asked);
 }
+
+#[test]
+fn a_same_spelling_unproved_replacement_announces_the_original_author_left() {
+	use crate::server::rooms::author_presence::Presence;
+	let mut world = World::new(false);
+	let garden = world.open(9, "Garden", RoomPolicy::Open);
+	let (_, keeper) = seat(&mut world, 9, &garden, "Keeper");
+	let (original, _) = seat(&mut world, 5, &garden, "Asker");
+	let replacement = world
+		.rooms
+		.subscribe(
+			5,
+			&garden,
+			"Asker",
+			"inbox",
+			None,
+			"seat",
+			None,
+			&mut world.directory,
+			proved,
+			&world.authority,
+			None,
+		)
+		.unwrap_or_else(|refused| panic!("{}", refused.refusal));
+	assert!(
+		replacement
+			.effects
+			.tells
+			.iter()
+			.any(|tell| { tell.connection == 9 && matches!(tell.notice, Notice::AuthorPresenceChanged) })
+	);
+	assert!(matches!(
+		world.rooms.author_presence(&garden.room, keeper, original).unwrap(),
+		Presence::Offline(_)
+	));
+}

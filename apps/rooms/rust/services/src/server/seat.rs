@@ -147,6 +147,25 @@ pub(super) fn seat(
 				// reads as a room that answered no identity.
 				Ok(state.published_room_identity(&durable)?.unwrap_or_default().into())
 			}
+			rooms_application::server::rooms::author_presence::READ => {
+				use rooms_application::server::rooms::author_presence::Presence;
+				let [Argument::String(author)] = args else {
+					return Err("roomAuthorPresence takes one exact room author".into());
+				};
+				let author = author::Author::parse(author).ok_or("invalid room author")?;
+				state.admit_work(connection, rooms_application::admission::Class::Read, 1)?;
+				Ok(
+					match state
+						.rooms
+						.author_presence(&room, membership, author)
+						.map_err(refusal)?
+					{
+						Presence::Unknown => Argument::Void,
+						Presence::Online => true.into(),
+						Presence::Offline(id) => (id as i64).into(),
+					},
+				)
+			}
 			author::READ if args.is_empty() => Ok(state
 				.rooms
 				.membership_author(&room, membership)

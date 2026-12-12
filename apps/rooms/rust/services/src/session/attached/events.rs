@@ -70,6 +70,8 @@ pub struct Line {
 	pub operation: Option<String>,
 	/// Offline members supplied by the room, including a textless roster update.
 	pub offline_names: Option<Vec<String>>,
+	/// A room's authenticated membership notice can wake scalar presence reads.
+	pub presence_changed: bool,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[allow(clippy::large_enum_variant, reason = "lines share the event allocation")]
@@ -311,7 +313,8 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 				None => Place::Main,
 				Some(place) => Place::decode(place).map_err(|_| Error::Malformed("line place"))?,
 			};
-			let offline_names = if kind == Kind::Room && envelope.notice.from.as_deref() == Some(inbox::ROOM) {
+			let room_notice = kind == Kind::Room && envelope.notice.from.as_deref() == Some(inbox::ROOM);
+			let offline_names = if room_notice {
 				envelope.notice.metadata.as_ref().and_then(offline_names)
 			} else {
 				None
@@ -332,6 +335,16 @@ fn event(value: serde_json::Value) -> Result<Step, Error> {
 					.and_then(|metadata| metadata.get("operation")?.as_str())
 					.map(str::to_owned),
 				offline_names,
+				presence_changed: room_notice
+					&& envelope.notice.metadata.as_ref().is_some_and(|metadata| {
+						matches!(
+							metadata
+								.get("presence")
+								.and_then(|value| value.get("kind"))
+								.and_then(|kind| kind.as_str()),
+							Some("roster" | "join" | "leave" | "offline")
+						)
+					}),
 			})
 		}
 		(other, _) => Notice::Other(other.into()),

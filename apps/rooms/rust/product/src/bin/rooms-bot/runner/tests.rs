@@ -63,7 +63,7 @@ impl Dirs {
 }
 
 /// Nothing is said to the harness.
-fn silent() -> Told {
+fn silent() -> Told<'static> {
 	Told::new(mpsc::channel(1).1, None)
 }
 

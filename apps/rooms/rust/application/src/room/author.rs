@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub const LINE_TAG: &str = "line-author-v1";
 pub const READ: &str = "roomSeatAuthor";
+pub const PRESENCE_CHANGED: &str = "roomAuthorPresenceChanged";
 pub const CHARS: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
