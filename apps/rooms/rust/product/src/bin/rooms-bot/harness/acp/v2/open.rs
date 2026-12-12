@@ -6,8 +6,8 @@ use std::collections::{BTreeSet, VecDeque};
 /// the work under way where the adapter echoes its message, because the echo
 /// and the work's `idle` share one stream of updates. The adapter's answer
 /// to a prompt names that message, and it may come before or after the echo,
-/// even after the work ends, so a prompt is matched to its work by message
-/// id. An adapter that never echoes leaves the run owed until its deadline.
+/// so a prompt is matched to its work by message id. An adapter that
+/// never echoes leaves the run owed until its deadline.
 /// The agent may write a user message of its own. A shared session waits to
 /// match its first echo to an insertion reply before showing work to the new
 /// audience. A turn that was cancelled or failed owns nothing it sends after,
@@ -80,6 +80,10 @@ impl Open {
 	/// Whether a prompt of this run joined the work under way.
 	pub(super) fn joined_work(&self) -> bool {
 		!self.echoed.is_empty()
+	}
+
+	pub(super) fn foreground_is_unrelated(&self) -> bool {
+		self.busy && !self.owed()
 	}
 
 	/// No work is under way or owed, so a prompt starts new work.
@@ -176,8 +180,8 @@ impl Open {
 	/// The turn ends here. Prompts answered and not yet echoed are dropped,
 	/// and so are those still being inserted once the adapter answers them.
 	/// Whether the adapter has anything of the turn left to cancel.
-	pub(super) fn drop_turn(&mut self) -> bool {
-		let running = self.busy || self.owed();
+	pub(super) fn drop_turn(&mut self, separate_audience: bool) -> bool {
+		let running = self.owed() || self.busy && !separate_audience;
 		self.dropped = true;
 		for message in std::mem::take(&mut self.unechoed) {
 			self.abandon(message);

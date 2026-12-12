@@ -1,5 +1,7 @@
 //! Prepare and run one fresh or resumed harness invocation for a turn, or
 //! the turn on the conversation's waiting thread.
+mod session;
+
 use super::feed::Feed;
 use super::*;
 use crate::bot::{harness::Stdin, harness_sessions::SHARED_STEM, ledger::AgentLine, rooms::Handle, runner::thread};
@@ -156,6 +158,12 @@ async fn invoke_with<R: Rooms>(
 				return Err(error);
 			}
 		};
+		if inputs.shared
+			&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.ends, stop)
+		{
+			park(env, inputs, Some(live), shown);
+			return Ok(ran);
+		}
 		let (_open, told) = told();
 		log_start(env, inputs, left);
 		match thread::take(live, prompt, env.harness, stop, inputs.shared).await {
@@ -235,6 +243,11 @@ async fn invoke_with<R: Rooms>(
 		invocation
 			.env
 			.push((act::TURN_CONVERSATION.into(), inputs.conversation.as_str().into()));
+	}
+	if inputs.shared
+		&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.ends, stop)
+	{
+		return Ok(ran);
 	}
 	log_start(env, inputs, left);
 	let (_open, told) = told();
@@ -386,9 +399,9 @@ pub(super) async fn attempt<R: Rooms>(
 	};
 	let shared = scheduled.is_none() && env.config.shared_session();
 	let _agent = if shared {
-		tokio::select! {
-			() = stopping(&mut *stop) => return Ok(Run::NotStarted),
-			lease = env.shared_agent.lock() => Some(lease),
+		match session::acquire(env, id, ends, stop).await {
+			Ok(lease) => Some(lease),
+			Err(ended) => return Ok(ended),
 		}
 	} else {
 		None
@@ -561,7 +574,7 @@ pub(super) async fn attempt<R: Rooms>(
 		env.store.log(&format!("{tag}: {note}"));
 	}
 	if scheduled.is_none() {
-		keep_session(env, (id, &stem), &tag, conversation, &ran, fresh);
+		session::keep_session(env, (id, &stem), &tag, conversation, &ran, fresh);
 	}
 	Ok(run_of(env, &tag, ran.finish))
 }
@@ -603,49 +616,6 @@ async fn run_resuming<R: Rooms>(
 		return Ok((ran, true));
 	}
 	Ok((ran, false))
-}
-
-/// Remember the session a run reached, or forget one that was lost or that
-/// only a fresh run got past, so it is never given to the harness again.
-fn keep_session<R: Rooms>(
-	env: &Env<'_, R>,
-	(id, stem): (TurnId, &str),
-	tag: &str,
-	conversation: &ConversationId,
-	ran: &Ran,
-	fresh: bool,
-) {
-	let name = env.harness.name();
-	let lost = matches!(ran.finish, Finish::LostSession(_));
-	let kept = match &ran.session {
-		Some(session) if !lost && env.config.shared_session() => {
-			env.harness_sessions
-				.borrow_mut()
-				.keep_shared(env.store, name, Some(session))
-		}
-		Some(session) if !lost => env.harness_sessions.borrow_mut().remember_scoped(
-			env.store,
-			name,
-			conversation,
-			session,
-			env.ledger.borrow().scope(id),
-		),
-		_ if lost || fresh => {
-			env.shown_threads.forget(stem);
-			if env.config.shared_session() {
-				env.harness_sessions.borrow_mut().keep_shared(env.store, name, None)
-			} else {
-				env.harness_sessions.borrow_mut().forget(env.store, name, conversation)
-			}
-		}
-		_ => Ok(()),
-	};
-	if let Err(error) = kept {
-		// tolerant: the turn's answer stands. The next message starts a new
-		// harness session, or resumes a stale one the runner then refuses.
-		env.store
-			.log(&format!("{tag}: keeping the harness session failed: {error}"));
-	}
 }
 
 #[cfg(test)]

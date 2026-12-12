@@ -135,3 +135,56 @@ law a_current_turn_can_publish_to_its_own_view:
   for +held: Nat
   for +owner: Nat
   {publishes(Active{id, held, owner}, owner, held) == True{} : Bool}
+
+type Queued is Data:
+  Waiting{route: Nat, token: Nat}
+  Withdrawn{}
+
+def withdraw(entry: Queued) -> Queued:
+  Withdrawn{}
+
+def offer(agent: Agent, entry: Queued) -> Agent:
+  match entry:
+    case Waiting{route, token}: admit(agent, route, token)
+    case Withdrawn{}: agent
+
+law withdrawing_a_queued_turn_leaves_the_current_agent_alone:
+  for +agent: Agent
+  for +entry: Queued
+  {offer(agent, withdraw(entry)) == agent : Agent}
+
+law a_waiting_turn_can_start_when_the_provider_is_idle:
+  for +id: Nat
+  for +route: Nat
+  for +token: Nat
+  {offer(Idle{id}, Waiting{route, token}) == Active{id, route, token} : Agent}
+
+type Inbox is Data:
+  Uninstalled{}
+  Installed{id: Nat}
+
+def same_posting_route(same_outbound: Bool, admitted: Inbox, current: Inbox) -> Bool:
+  match same_outbound:
+    case False{}: False{}
+    case True{}:
+      match admitted:
+        case Uninstalled{}: True{}
+        case Installed{previous}:
+          match current:
+            case Uninstalled{}: False{}
+            case Installed{now}: Nat.is_eq(previous, now)
+
+law first_inbox_installation_preserves_an_existing_posting_route:
+  for +inbox: Nat
+  {same_posting_route(True{}, Uninstalled{}, Installed{inbox}) == True{} : Bool}
+
+law callback_installation_never_admits_a_different_outbound_route:
+  for +prior: Inbox
+  for +now: Inbox
+  {same_posting_route(False{}, prior, now) == False{} : Bool}
+
+law a_replacement_inbox_is_not_the_admitted_posting_route:
+  for +old: Nat
+  for +new: Nat
+  for distinct: {Nat.is_eq(old, new) == False{} : Bool}
+  {same_posting_route(True{}, Installed{old}, Installed{new}) == False{} : Bool}

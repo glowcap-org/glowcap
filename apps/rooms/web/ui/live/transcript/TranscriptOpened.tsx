@@ -21,14 +21,14 @@ import { askedTurn } from "../act.ts";
 import { useLivePlace } from "../place.ts";
 import { useStop } from "./Stop.tsx";
 import { WithinChip, withinOf } from "./Within.tsx";
-import { useWaiting, waitsOf } from "./waiting.ts";
+import { useWaiting } from "./waiting.ts";
 
 export function TranscriptStatus({ value, call, under }: LiveDrawn<Transcript>) {
 	const { head } = value;
 	const stop = useStop(value, call);
 	const within = withinOf(value, under);
 	const word = progressWord(head.progress);
-	const waiting = useWaiting(waitsOf(value, call != null), word === "waiting").said;
+	const waiting = useWaiting(value, call != null, word === "waiting").said;
 	return (
 		<LiveStatus
 			beneath={under == null ? null : <StillRunning value={value} under={under} />}

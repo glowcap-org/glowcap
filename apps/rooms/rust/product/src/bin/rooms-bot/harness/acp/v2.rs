@@ -183,6 +183,11 @@ impl Client {
 			return;
 		};
 		while let Some(text) = self.held.front() {
+			// A new Rooms audience starts its own work after the provider goes
+			// idle. Steering can still add prompts to work this turn owns.
+			if self.work.separate_audiences && open.foreground_is_unrelated() {
+				return;
+			}
 			let quiet = open.quiet();
 			let delivery = open.session.offers.steer;
 			if !quiet && !delivery && !self.setup.steers_busy {
@@ -242,7 +247,7 @@ impl Client {
 		}
 		out.signals.push(Signal::Failure(kind, detail));
 		self.held.clear();
-		if open.drop_turn() {
+		if open.drop_turn(self.work.separate_audiences) {
 			out.lines.push(cancel(&open.session));
 		}
 	}
@@ -325,6 +330,12 @@ impl Thread for Client {
 		self.work.separate_audience()
 	}
 
+	fn waiting_for_agent(&self) -> bool {
+		self.work.separate_audiences
+			&& !self.held.is_empty()
+			&& matches!(&self.stage, Stage::Open(open) if open.foreground_is_unrelated())
+	}
+
 	/// The runner's names for messages are its own: version 2 names a message
 	/// once the adapter inserts it.
 	fn open(&mut self, _id: &str, prompt: &str) -> Vec<String> {
@@ -383,7 +394,10 @@ impl Thread for Client {
 
 	fn settled(&self) -> bool {
 		match &self.stage {
-			Stage::Open(open) => open.quiet() && self.held.is_empty(),
+			Stage::Open(open) => {
+				self.held.is_empty()
+					&& (open.quiet() || self.work.separate_audiences && open.dropped && open.foreground_is_unrelated())
+			}
 			Stage::Done => true,
 			_ => false,
 		}
@@ -408,7 +422,9 @@ impl Thread for Client {
 			return None;
 		};
 		self.held.clear();
-		let cancel = open.drop_turn().then(|| cancel(&open.session));
+		let cancel = open
+			.drop_turn(self.work.separate_audiences)
+			.then(|| cancel(&open.session));
 		let deferred = open.deferred();
 		let mut out = self.asked.cancel();
 		out.lines.splice(0..0, cancel);

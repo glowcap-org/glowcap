@@ -279,15 +279,17 @@ pub(super) async fn turn(
 	let (finish, kept) = match stop {
 		// A halt ends the turn's thinking, so the agent stops its work too
 		// and takes the turn again from the start once the access returns.
-		Stop::Shutdown => (Finish::Cancelled, cancelled(live).await),
-		Stop::CalledOff => (Finish::CalledOff, cancelled(live).await),
+		Stop::Shutdown => (Finish::Cancelled, cancelled(live, false).await),
+		Stop::CalledOff => (Finish::CalledOff, cancelled(live, false).await),
 		Stop::Deadline => {
-			live.end().await;
+			// A prompt still queued behind unrelated foreground can expire
+			// without ending that provider's work.
+			let kept = cancelled(live, true).await;
 			let finish = match fold.answer {
 				Some(_) => decide(harness, fold, None, "", asked),
 				None => Finish::TimedOut,
 			};
-			(finish, None)
+			(finish, kept)
 		}
 		Stop::Settled { ready } => {
 			// A settled turn said everything in its signals, so it reads as an
@@ -317,8 +319,8 @@ pub(super) async fn turn(
 /// Cancel the work of a turn called off or halted, and hand the thread back
 /// when the harness stopped within [`CANCEL_GRACE`] and can take the next
 /// turn. Otherwise the process ends.
-async fn cancelled(mut live: Live) -> Option<Live> {
-	live.send(Command::Cancel);
+async fn cancelled(mut live: Live, only_waiting: bool) -> Option<Live> {
+	live.send(Command::Cancel { only_waiting });
 	let stopped = timeout(CANCEL_GRACE, async {
 		loop {
 			match live.events.recv().await {

@@ -126,6 +126,45 @@ fn a_shared_process_does_not_project_a_previous_turns_tool_to_the_new_audience()
 }
 
 #[test]
+fn a_shared_turn_waits_for_the_providers_own_work_to_end() {
+	let mut run = between_turns(true);
+	run.state("running");
+	assert!(run.client.separate_audience());
+	assert!(next(&mut run, "another conversation").is_empty());
+	assert!(run.chunk("ambient", "Only the previous audience.").is_empty());
+	let (signals, lines) = run.ended("end_turn");
+	assert!(signals.is_empty());
+	assert_eq!(lines.len(), 1);
+	assert_eq!(lines[0]["method"], "session/prompt");
+	assert_eq!(lines[0]["params"].get("delivery"), None);
+
+	run.inserted(3, "u2");
+	run.state("running");
+	run.chunk("a2", "For this conversation.");
+	assert_eq!(
+		run.ended("end_turn").0,
+		[Signal::Final("For this conversation.".into())]
+	);
+}
+
+#[test]
+fn stopping_a_queued_shared_prompt_leaves_ambient_work_alone() {
+	let mut run = between_turns(true);
+	run.state("running");
+	assert!(run.client.separate_audience());
+	assert!(next(&mut run, "another conversation").is_empty());
+	assert!(lines(run.client.cancel()).is_empty());
+	assert!(
+		run.client.settled(),
+		"the stopped turn has no work left in the provider"
+	);
+	let (signals, lines) = run.ended("end_turn");
+	assert!(signals.is_empty());
+	assert!(lines.is_empty());
+	assert!(run.client.settled());
+}
+
+#[test]
 fn a_shared_turn_waits_for_its_own_prompt_echo_in_either_order() {
 	for response_first in [true, false] {
 		let mut run = working(false);
@@ -279,6 +318,24 @@ impl Run {
 		self.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "late",
 			"content": {"type": "text", "text": "late"}}))
 	}
+}
+
+#[test]
+fn a_shared_question_arriving_before_the_insertion_ack_reaches_its_asker_after_the_ack() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.echo("user_message", "u2");
+	run.state("requires_action");
+	let (signals, lines) = run.read(json!({
+		"jsonrpc": "2.0", "id": "q1", "method": "elicitation/create",
+		"params": {"sessionId": SESSION, "mode": "form", "message": "Name?",
+		"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}
+	}));
+	assert!(signals.is_empty() && lines.is_empty());
+	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
+	assert!(lines.is_empty(), "the current asker can still answer the question");
 }
 
 #[test]

@@ -157,7 +157,7 @@ fn prove_offer(
 						"close-while-settling",
 						revision,
 						"closeDirect",
-						&[conversation.to_string()]
+						std::slice::from_ref(&conversation)
 					)
 					.await
 					.unwrap(),

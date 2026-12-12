@@ -201,14 +201,16 @@ impl Lanes {
 }
 
 impl<R: crate::bot::rooms::Rooms> super::Loop<'_, R> {
-	/// Start the oldest waiting turn of an idle conversation while a harness
-	/// slot is free and the access is active.
+	/// Start the oldest waiting turn of an idle conversation while there is
+	/// room for another turn and the access is active.
 	pub(super) fn start_turns(&mut self) {
 		if !self.may_think() {
 			return;
 		}
+		// Each admitted conversation can show its own pending turn. The
+		// shared provider lease serializes the work those turns give it.
 		let limit = if self.env.config.shared_session() {
-			1
+			crate::bot::ledger::MAX_OPEN
 		} else {
 			super::MAX_TURNS
 		};

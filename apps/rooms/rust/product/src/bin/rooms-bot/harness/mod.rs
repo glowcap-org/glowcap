@@ -143,6 +143,10 @@ pub trait Thread: Send {
 	fn separate_audience(&mut self) -> bool {
 		true
 	}
+	/// Whether this turn's first prompt is waiting for unrelated provider work.
+	fn waiting_for_agent(&self) -> bool {
+		false
+	}
 	/// The lines that start the process's input, with the first turn's prompt
 	/// named `id`.
 	fn open(&mut self, id: &str, prompt: &str) -> Vec<String>;

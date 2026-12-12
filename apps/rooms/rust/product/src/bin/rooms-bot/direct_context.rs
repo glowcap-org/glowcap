@@ -89,7 +89,10 @@ pub fn confirmed(root: &Path, scope: &Scope, operation: &str, text: &str, seq: S
 		return Ok(());
 	}
 	edit(root, |posts| {
-		let Some(post) = posts.iter_mut().find(|p| p.operation == operation && &p.scope == scope) else {
+		let Some(post) = posts
+			.iter_mut()
+			.find(|p| p.operation == operation && p.scope.same_posting_route(scope))
+		else {
 			return ((), false);
 		};
 		if post.digest != digest(text) {
@@ -104,6 +107,7 @@ pub fn confirmed(root: &Path, scope: &Scope, operation: &str, text: &str, seq: S
 			}
 			post.text = Some(kept);
 			post.observed = Some(seq);
+			post.scope = scope.clone();
 		}
 		((), new)
 	})
@@ -115,18 +119,24 @@ pub fn latest(root: &Path, scope: &Scope, before: Seq, turn: super::ledger::Turn
 	}
 	edit(root, |posts| {
 		let speech = posts
-			.iter()
-			.filter(|p| &p.scope == scope && p.observed.is_some_and(|seq| seq < before))
+			.iter_mut()
+			.filter(|p| p.scope.same_posting_route(scope) && p.observed.is_some_and(|seq| seq < before))
 			.max_by_key(|p| p.observed)
 			.filter(|p| p.claimed.is_none_or(|held| held == turn))
 			.and_then(|p| {
-				Some(Speech {
-					scope: p.scope.clone(),
-					text: p.text.clone()?,
+				let text = p.text.clone()?;
+				let updated = &p.scope != scope;
+				if updated {
+					p.scope = scope.clone();
+				}
+				let speech = Speech {
+					scope: scope.clone(),
+					text,
 					operation: Some(p.operation.clone()),
-				})
+				};
+				Some((speech, updated))
 			});
-		(speech, false)
+		speech.map_or((None, false), |(speech, updated)| (Some(speech), updated))
 	})
 }
 

@@ -113,11 +113,13 @@ Use `--session-scope bot` to give this bot one continuing agent session across r
 glowcap apps rooms bot serve --dir "$HOME/.rooms/my-bot" --session-scope bot
 ```
 
-The agent takes one message turn at a time. A message from another conversation waits for its turn, and its card appears when the turn starts. Pi and ACP can keep one process running between turns. The Claude Code and Codex CLI adapters resume a saved agent session when they start a new process.
+The agent takes one message turn at a time. A message from another conversation waits for its turn. Its card tells you when it’s waiting and when the agent starts, and lets you stop the queued turn. Pi and ACP can keep one process running between turns. The Claude Code and Codex CLI adapters resume a saved agent session when they start a new process.
 
 Each Rooms conversation keeps its own thread, turn cards, replies, and incoming attachment inbox. Agent settings and context usage describe the shared agent. A setting changed in one conversation applies to all of them.
 
 Say “Let’s finish the release review in a DM” in the room. The bot can post a continuation in the DM and pick up the review there. If it cannot identify the right recipient, it asks where to continue or asks you to open the DM first. The earlier messages and cards stay where they were. You can talk to the bot about something else in another room and return to the review later, including after a restart.
+
+A handoff starts a new turn in the destination. Answer a pending question or approval from its original turn or operator controls. Reopening the same DM can restore its pending question.
 
 The agent's workspace action lists the rooms and DMs the bot holds. It uses that list to find a destination. Its recall comes from its agent session and the recent lines Rooms gives it in the conversation where it is answering. An attachment stays in its turn's inbox, so save an authorized work product in the project if a later turn needs it.
 

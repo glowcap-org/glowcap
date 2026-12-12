@@ -64,3 +64,18 @@ def S.a_current_turn_can_publish_to_its_own_view(id, held, owner):
     Equal.cong(Bool, Bool, token => Bool.and(token, Nat.is_eq(held, held)),
       Nat.is_eq(owner, owner), True{}, reflexive(owner)),
     reflexive(held))
+
+def S.withdrawing_a_queued_turn_leaves_the_current_agent_alone(agent, entry):
+  {==}
+
+def S.a_waiting_turn_can_start_when_the_provider_is_idle(id, route, token):
+  {==}
+
+def S.first_inbox_installation_preserves_an_existing_posting_route(inbox):
+  {==}
+
+def S.callback_installation_never_admits_a_different_outbound_route(prior, now):
+  {==}
+
+def S.a_replacement_inbox_is_not_the_admitted_posting_route(old, new, distinct):
+  distinct
