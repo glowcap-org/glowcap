@@ -35,11 +35,11 @@ fn the_same_provider_thread_has_separate_rooms_turn_lists() {
 	flags["session-scope"] = json!(["bot"]);
 	let bot = rig.serve(flags, None);
 	rig.room(1, "r1", "reply:room one", true);
-	rig.wait_for_replies(1);
+	rig.wait_for_cursor(1);
 	rig.direct(2, "c1", "reply:private");
-	rig.wait_for_replies(2);
+	rig.wait_for_cursor(2);
 	rig.room(3, "r1", "reply:room two", true);
-	rig.wait_for_replies(3);
+	rig.wait_for_cursor(3);
 	assert_eq!(logged_lines(&rig.dir.join("agent-workspace"), "runs.log").len(), 1);
 	let [room, dm] = threads(&rig).try_into().unwrap();
 	let room = eventually("the room to list its second turn", || {
