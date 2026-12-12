@@ -183,7 +183,7 @@ async fn a_missed_return_cannot_expire_a_question_and_a_later_absence_declines_o
 		})
 		.ok()
 		.unwrap();
-	assert!(!while_running!(result).unwrap());
+	assert_eq!(while_running!(result).unwrap(), AnswerDelivery::Settled);
 	assert!(matches!(commanded.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
 	output.tell(Event::Settled { ready: true, said: 0 }).await;
 	let (_, kept) = running.await;
