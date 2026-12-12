@@ -18,6 +18,7 @@ pub(in crate::bot::harness::acp) fn setup() -> Setup {
 		model: None,
 		permission: crate::bot::harness::Permission::Full,
 		steers_busy: false,
+		foreground_only: true,
 	}
 }
 
@@ -32,8 +33,19 @@ pub(in crate::bot::harness::acp) struct Run {
 impl Run {
 	/// A run opened with the prompt `hello`, and the one line that opens it.
 	pub(in crate::bot::harness::acp) fn open(setup: Setup) -> (Self, Value) {
+		Self::open_with(setup, false)
+	}
+
+	pub(in crate::bot::harness::acp) fn open_shared(setup: Setup) -> (Self, Value) {
+		Self::open_with(setup, true)
+	}
+
+	fn open_with(setup: Setup, shared: bool) -> (Self, Value) {
 		let session = setup.resume.clone().unwrap_or_else(|| SESSION.to_owned());
 		let mut client = Client::new(setup);
+		if shared {
+			assert!(client.separate_audience());
+		}
 		let lines = client.open("m1", "hello");
 		let [line] = lines.as_slice() else {
 			panic!("one line opens a run: {lines:?}");

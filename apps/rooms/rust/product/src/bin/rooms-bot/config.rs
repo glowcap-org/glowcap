@@ -247,6 +247,19 @@ impl Config {
 		if let Some(path) = &instructions_path {
 			instructions(path)?;
 		}
+		let session_scope = match request.single("session-scope")? {
+			None => stored
+				.as_ref()
+				.map_or(SessionScope::default(), |config| config.session_scope),
+			Some("conversation") => SessionScope::Conversation,
+			Some("bot") => SessionScope::Bot,
+			Some(_) => return Err(Error::Usage("--session-scope must be conversation or bot".into())),
+		};
+		if session_scope == SessionScope::Bot && harness == "pi" && extensions == Extensions::Installed {
+			return Err(Error::Config(
+				"Pi cannot attribute work from installed extensions to a shared Rooms turn. Use --extensions none or --session-scope conversation.".into(),
+			));
+		}
 		Ok(Self {
 			harness,
 			model: request
@@ -267,14 +280,7 @@ impl Config {
 			},
 			instructions: instructions_path,
 			workdir: Self::working_directory(stored.as_ref(), request)?,
-			session_scope: match request.single("session-scope")? {
-				None => stored
-					.as_ref()
-					.map_or(SessionScope::default(), |config| config.session_scope),
-				Some("conversation") => SessionScope::Conversation,
-				Some("bot") => SessionScope::Bot,
-				Some(_) => return Err(Error::Usage("--session-scope must be conversation or bot".into())),
-			},
+			session_scope,
 		})
 	}
 

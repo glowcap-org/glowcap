@@ -23,6 +23,8 @@ pub struct Setup {
 	/// Whether the adapter steers a prompt sent while its agent works into
 	/// that work, though it advertises no prompt delivery.
 	pub steers_busy: bool,
+	/// Local evidence that the adapter emits only one foreground run at a time.
+	pub foreground_only: bool,
 }
 
 impl Setup {

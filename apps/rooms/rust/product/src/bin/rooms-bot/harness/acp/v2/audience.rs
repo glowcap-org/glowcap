@@ -7,21 +7,37 @@ use serde_json::Value;
 /// A provider can scope requests and work updates by supplying the
 /// originating prompt's ACP messageId in this _meta field.
 /// The provider must carry this from the work's origin, even if it runs late.
-const ORIGIN_PROMPT: &str = "/_meta/rooms.glowcap.dev:userMessageId";
+pub(super) const ORIGIN_PROMPT: &str = "/_meta/rooms.glowcap.dev:userMessageId";
+const OFFERS_ORIGINS: &str = "/_meta/rooms.glowcap.dev:workOrigins";
+pub(super) const NEEDS_ORIGINS: &str = "This ACP adapter does not declare Rooms work origins. Choose --session-scope conversation or use an adapter that attributes shared work.";
 
-pub(super) fn project(open: &Open, work: &mut Work, params: &Value, update: &Value) -> Vec<Signal> {
-	if work.separate_audiences {
-		let origin = update.pointer(ORIGIN_PROMPT);
-		let confirmed = origin.is_some_and(|id| confirmed_origin(open, id));
-		if !open.joined_work() || origin.is_some() && !confirmed {
-			work.quarantine(update);
-			return Vec::new();
-		}
-		if confirmed && matches!(lines::str_at(update, "/sessionUpdate"), Some("plan_update" | "notice")) {
-			return super::super::updates::signals(params);
-		}
+pub(super) fn offers_origins(initialized: &Value) -> bool {
+	initialized.pointer(OFFERS_ORIGINS).and_then(Value::as_bool) == Some(true)
+}
+
+pub(super) fn project(
+	open: &Open,
+	work: &mut Work,
+	params: &Value,
+	update: &Value,
+	foreground_only: bool,
+) -> Vec<Signal> {
+	if !work.separate_audiences {
+		return work.read(params);
 	}
-	work.read(params)
+	let origin = update.pointer(ORIGIN_PROMPT);
+	let confirmed = origin.is_some_and(|id| confirmed_origin(open, id));
+	if open.dropped || !open.joined_work() || origin.is_some() && !confirmed {
+		work.quarantine(update);
+		return Vec::new();
+	}
+	if confirmed && matches!(lines::str_at(update, "/sessionUpdate"), Some("plan_update" | "notice")) {
+		return super::super::updates::signals(params);
+	}
+	if confirmed || work.known_update(update) || foreground_only && open.busy {
+		return work.read(params);
+	}
+	Vec::new()
 }
 
 fn confirmed_origin(open: &Open, origin: &Value) -> bool {
@@ -63,7 +79,7 @@ impl Client {
 			Some(origin) => confirmed_origin(open, origin),
 			None => !root || tool.is_some_and(|id| self.work.active_call(id)),
 		};
-		if admitted && open.joined_work() && attributed {
+		if admitted && !open.dropped && open.joined_work() && attributed {
 			return true;
 		}
 		if root && origin.is_none() && tool.is_none() {

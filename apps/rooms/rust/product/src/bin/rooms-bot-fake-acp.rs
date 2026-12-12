@@ -111,6 +111,7 @@ fn main() {
 		run,
 		session: String::new(),
 		messages: 0,
+		origin: None,
 		waiting: None,
 		late: Vec::new(),
 		asking: false,
@@ -147,6 +148,8 @@ struct Agent {
 	session: String,
 	/// How many messages the agent has named, for their ids.
 	messages: u64,
+	/// The prompt that started the foreground work. Steers join that work.
+	origin: Option<String>,
 	/// What the work parked until `release` or a cancel does once released.
 	waiting: Option<Release>,
 	/// Steers taken, by request id and message id, which are answered after
@@ -174,6 +177,7 @@ impl Agent {
 			Some("initialize") => answer(
 				&id,
 				json!({"protocolVersion": 2, "info": {"name": "fake-acp", "version": "1"},
+					"_meta": {"rooms.glowcap.dev:workOrigins": true},
 					"capabilities": {"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}}}),
 			),
 			Some("session/new") => {
@@ -241,6 +245,7 @@ impl Agent {
 				self.echo(&inserted, params);
 				answer(&id, json!({"messageId": inserted}));
 				self.state(json!({"state": "running"}));
+				self.origin = Some(inserted.clone());
 				self.prompt(&text(params), &inserted);
 			}
 			Some("session/cancel") => {
@@ -362,13 +367,14 @@ impl Agent {
 	}
 
 	/// One command step titled `title`, begun and completed.
-	fn step(&self, title: &str) {
-		self.update(
-			json!({"sessionUpdate": "tool_call_update", "toolCallId": title, "title": title, "kind": "execute",
+	fn step(&mut self, title: &str) {
+		let id = self.name("t");
+		self.work_update(
+			json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "title": title, "kind": "execute",
 			"status": "in_progress"}),
 		);
 		self.update(
-			json!({"sessionUpdate": "tool_call_update", "toolCallId": title, "status": "completed",
+			json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
 			"content": [{"type": "content", "content": {"type": "text", "text": "done"}}]}),
 		);
 	}
@@ -446,7 +452,7 @@ impl Agent {
 			}
 			*due = Instant::now() + tour::BEAT;
 			match beats.pop_front() {
-				Some(tour::Beat::Update(update)) => self.update(update),
+				Some(tour::Beat::Update(update)) => self.work_update(update),
 				Some(tour::Beat::Answer(text)) => {
 					self.waiting = None;
 					self.answer(&text);
@@ -471,6 +477,7 @@ impl Agent {
 	/// The work stopped for `reason`. A steer it took is answered now, after
 	/// the work's `idle`, which the protocol allows.
 	fn stopped(&mut self, reason: &str) {
+		self.origin = None;
 		self.state(json!({"state": "idle", "stopReason": reason}));
 		for (id, inserted) in std::mem::take(&mut self.late) {
 			answer(&id, json!({"messageId": inserted}));
@@ -479,7 +486,7 @@ impl Agent {
 
 	fn say(&mut self, text: &str) {
 		let message = self.name("a");
-		self.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": message,
+		self.work_update(json!({"sessionUpdate": "agent_message_chunk", "messageId": message,
 			"content": {"type": "text", "text": text}}));
 	}
 
@@ -506,6 +513,13 @@ impl Agent {
 	fn name(&mut self, prefix: &str) -> String {
 		self.messages += 1;
 		format!("{prefix}{}.{}", self.run, self.messages)
+	}
+
+	fn work_update(&self, mut update: Value) {
+		if let Some(origin) = &self.origin {
+			update["_meta"]["rooms.glowcap.dev:userMessageId"] = json!(origin);
+		}
+		self.update(update);
 	}
 
 	fn update(&self, update: Value) {

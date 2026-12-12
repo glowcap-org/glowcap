@@ -1,4 +1,4 @@
-use super::Session;
+use super::{Session, audience::ORIGIN_PROMPT};
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 
@@ -50,6 +50,7 @@ const MAX_DEFERRED_LINES: usize = 4096;
 struct Deferred {
 	lines: Vec<String>,
 	echoes: BTreeSet<String>,
+	requests: BTreeSet<String>,
 	bytes: usize,
 }
 
@@ -151,7 +152,29 @@ impl Open {
 					_ => None,
 				}
 			}
-			Some("session/request_permission" | "elicitation/create" | "$/cancel_request") => None,
+			Some("session/request_permission" | "elicitation/create") => {
+				// A root request with an explicit origin can be placed once
+				// the adapter acknowledges that candidate echo. A child's
+				// session needs a current announcement first.
+				let params = &frame["params"];
+				let candidate = params.pointer(ORIGIN_PROMPT).and_then(Value::as_str);
+				if params["sessionId"].as_str() != Some(self.session.id.as_str())
+					|| !candidate.is_some_and(|id| self.deferred.echoes.contains(id))
+				{
+					return Ok(false);
+				}
+				None
+			}
+			Some("$/cancel_request") => {
+				if !self
+					.deferred
+					.requests
+					.contains(&frame["params"]["requestId"].to_string())
+				{
+					return Ok(false);
+				}
+				None
+			}
 			_ => return Ok(false),
 		};
 		if self.deferred.lines.is_empty()
@@ -171,6 +194,11 @@ impl Open {
 		}
 		self.deferred.bytes = bytes;
 		self.deferred.lines.push(line.to_owned());
+		if matches!(method, Some("session/request_permission" | "elicitation/create"))
+			&& let Some(id) = frame.get("id")
+		{
+			self.deferred.requests.insert(id.to_string());
+		}
 		if let Some(id) = echo {
 			self.deferred.echoes.insert(id.to_owned());
 		}

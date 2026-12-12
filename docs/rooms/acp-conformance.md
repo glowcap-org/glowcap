@@ -115,25 +115,35 @@ its own, and the `session/update` row's text covers it.
 
 ## Requests and updates in a shared workspace
 
-A Rooms bot with a shared workspace sends turns from several conversations to
-one ACP session. Session membership alone cannot place an approval or question
-in a particular conversation. Rooms accepts a request from a child session
-announced in the current turn. A root session can scope an elicitation to an
-active `toolCallId` or use a permission subject for an active tool call.
+A Rooms bot in bot session scope sends turns from several conversations to one
+ACP session. An external adapter must declare
+`_meta["rooms.glowcap.dev:workOrigins"]: true` in its `initialize` result to
+use that scope. An adapter without the declaration can run in conversation
+session scope.
 
-An adapter can also attach
-`_meta["rooms.glowcap.dev:userMessageId"]` to requests and work updates.
-For requests, place it in the request's params. For updates, place it inside
-the update. Set it to the ACP `messageId` of the prompt that originated
-the work. Keep the original ID when the work runs late. Rooms matches it to a
-prompt acknowledged and echoed in the current turn.
+Attach `_meta["rooms.glowcap.dev:userMessageId"]` to a work update inside the
+update, or to an interaction request in its params. Use the ACP `messageId`
+of the prompt that originated the work. Keep the original ID when the work
+runs late. Rooms matches it to a prompt acknowledged and echoed in the
+current turn. The first update of an agent message, thought, tool call, or
+child session needs this origin. Later updates can use their stable IDs to
+refer to work already identified in this turn. Plans and notices need the
+origin on every update.
 
-Rooms cancels requests it cannot place and drops plans and notices without a
-matching origin. A tool, child, message, or thought tagged for a different
-turn stays excluded when a later update omits the tag. Pi's extension UI
-protocol supplies a dialog ID without an originating prompt or tool call, so
-Rooms cancels its extension dialogs in shared workspaces. Per-conversation
-sessions still deliver them.
+An interaction can also use a child session identified in the current turn.
+A root request can name a current active `toolCallId` or provide a permission
+subject for an active tool call. While a prompt echo still waits for its
+insertion response, Rooms can hold a root dialog with an explicit origin
+that matches a candidate echo. A child needs its announcement confirmed
+first. Rooms cancels requests it cannot place and declines requests from
+work the turn has stopped.
+
+The built-in Pi bridge with `--extensions none` uses its core foreground
+stream through `agent_settled`. It can project message and tool updates
+without an origin tag once Rooms confirms the prompt. Its extension dialogs
+lack an originating prompt or tool call, and installed extensions can start
+work of their own. Use conversation session scope to run Pi with installed
+extensions.
 
 ## Proposals
 

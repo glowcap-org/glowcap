@@ -176,6 +176,24 @@ fn a_harness_that_cannot_enforce_safe_is_refused_by_name_before_any_turn() {
 }
 
 #[test]
+fn shared_pi_uses_the_core_foreground_stream_without_installed_extensions() {
+	let (_dir, path) = glowcap();
+	let config = Config {
+		harness: "pi".into(),
+		..stored(&path)
+	};
+	let shared = request(r#"{"session-scope":["bot"]}"#);
+	assert!(Config::resolve(Some(config.clone()), &shared).unwrap().shared_session());
+	let installed = Config {
+		extensions: Extensions::Installed,
+		..config
+	};
+	assert!(matches!(Config::resolve(Some(installed.clone()), &shared),
+		Err(Error::Config(reason)) if reason.contains("--extensions none")));
+	assert!(Config::resolve(Some(installed), &request("{}")).is_ok());
+}
+
+#[test]
 fn settings_saved_by_an_earlier_version_are_refused_with_the_one_edit_that_fixes_them() {
 	let (_dir, path) = glowcap();
 	let whole = serde_json::to_value(stored(&path)).unwrap();

@@ -156,6 +156,23 @@ impl Work {
 		}
 	}
 
+	/// An untagged patch can follow a record already owned by this audience.
+	pub(super) fn known_update(&self, update: &Value) -> bool {
+		match str_at(update, "/sessionUpdate") {
+			Some("tool_call_update" | "tool_call_content_chunk") => {
+				str_at(update, "/toolCallId").is_some_and(|id| self.calls.contains_key(id))
+			}
+			Some("agent_message" | "agent_message_chunk") => {
+				str_at(update, "/messageId").is_some_and(|id| self.messages.contains_key(id))
+			}
+			Some("agent_thought" | "agent_thought_chunk") => {
+				str_at(update, "/messageId").is_some_and(|id| self.thoughts.contains_key(id))
+			}
+			Some("subagent_update") => str_at(update, "/sessionId").is_some_and(|id| self.knows(id)),
+			_ => false,
+		}
+	}
+
 	fn prior_words(&self, words: Words, id: &str) -> bool {
 		match words {
 			Words::Message => self.prior_messages.contains(id),

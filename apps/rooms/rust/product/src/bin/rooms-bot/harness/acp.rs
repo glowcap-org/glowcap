@@ -109,7 +109,7 @@ impl Harness for Acp {
 	}
 
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		thread(self.program(), Vec::new(), self.steers_busy, turn)
+		thread(self.program(), Vec::new(), self.steers_busy, false, turn)
 	}
 
 	fn text_is_delta(&self) -> bool {
@@ -147,13 +147,22 @@ pub fn own(plug: &str, turn: &Turn<'_>) -> Invocation {
 		]
 		.map(OsString::from),
 	);
-	let mut invocation = thread(program, args, false, turn);
+	// Pi sends its core message and tool events within one run, ending at
+	// agent_settled. Installed extensions can initiate work of their own.
+	let foreground_only = plug == "pi" && turn.extensions == Extensions::None;
+	let mut invocation = thread(program, args, false, foreground_only, turn);
 	invocation.prepare.push(Prepare::Dir(sessions));
 	invocation
 }
 
 /// A run of `program` that holds the conversation's thread.
-fn thread(program: OsString, args: Vec<OsString>, steers_busy: bool, turn: &Turn<'_>) -> Invocation {
+fn thread(
+	program: OsString,
+	args: Vec<OsString>,
+	steers_busy: bool,
+	foreground_only: bool,
+	turn: &Turn<'_>,
+) -> Invocation {
 	// The id travels as JSON, never on a command line, so the stored id is
 	// asked for as the runner kept it.
 	let resume = turn.session.map(str::to_owned);
@@ -166,6 +175,7 @@ fn thread(program: OsString, args: Vec<OsString>, steers_busy: bool, turn: &Turn
 		model: turn.model.map(str::to_owned),
 		permission: turn.permission,
 		steers_busy,
+		foreground_only,
 	};
 	let thread: Box<dyn Thread> = Box::new(v2::Client::new(setup));
 	Invocation {

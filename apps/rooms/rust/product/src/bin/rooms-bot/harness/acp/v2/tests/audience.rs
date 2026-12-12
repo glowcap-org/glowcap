@@ -1,0 +1,136 @@
+//! Work introduced on a generic shared ACP connection needs an authenticated
+//! audience. The same process continues across each turn.
+use super::*;
+
+const ORIGINS: &str = "rooms.glowcap.dev:workOrigins";
+const ORIGIN: &str = "rooms.glowcap.dev:userMessageId";
+
+fn opening() -> Run {
+	let (run, _) = Run::open_shared(Setup {
+		foreground_only: false,
+		..setup()
+	});
+	run
+}
+
+fn first_turn() -> Run {
+	let mut run = opening();
+	let mut result = initialized(false);
+	result["_meta"][ORIGINS] = json!(true);
+	let (_, lines) = run.respond(0, result);
+	assert_eq!(lines[0]["method"], "session/new");
+	run.respond(1, json!({"sessionId": SESSION}));
+	run.inserted(2, "u1");
+	run.state("running");
+	run
+}
+
+fn next_prompt(run: &mut Run) {
+	assert!(run.client.separate_audience());
+	run.client.next("m3", "Another conversation").unwrap();
+}
+
+fn question(id: &str, origin: Option<&str>, tool: Option<&str>) -> Value {
+	let mut params = json!({
+		"sessionId": SESSION, "mode": "form", "message": "Private question?",
+		"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}
+	});
+	if let Some(origin) = origin {
+		params["_meta"][ORIGIN] = json!(origin);
+	}
+	if let Some(tool) = tool {
+		params["toolCallId"] = json!(tool);
+	}
+	json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params})
+}
+
+fn current(update: Value, origin: &str) -> Value {
+	let mut update = update;
+	update["_meta"][ORIGIN] = json!(origin);
+	update
+}
+
+#[test]
+fn shared_external_adapter_declares_origins_before_any_session_opens() {
+	let (signals, lines) = opening().respond(0, initialized(false));
+	assert!(lines.is_empty());
+	assert!(
+		matches!(&signals[..], [Signal::Failure(FailureKind::Declined, detail)] if detail.contains("--session-scope conversation"))
+	);
+}
+
+#[test]
+fn fresh_late_work_cannot_appear_after_the_new_audience_has_joined() {
+	let mut run = first_turn();
+	run.ended("end_turn");
+	next_prompt(&mut run);
+	run.inserted(3, "u2");
+	run.state("running");
+
+	assert!(run.chunk("late-message", "Late private prose.").is_empty());
+	let late_tool = json!({"sessionUpdate": "tool_call_update", "toolCallId": "late-tool",
+		"title": "Private tool", "kind": "execute", "status": "in_progress"});
+	assert!(run.update(late_tool).0.is_empty());
+	let (signals, lines) = run.read(question("late", None, Some("late-tool")));
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"]["action"], "cancel");
+
+	let message = json!({"sessionUpdate": "agent_message_chunk", "messageId": "current",
+		"content": {"type": "text", "text": "Current prose."}});
+	assert_eq!(run.update(current(message, "u2")).0, [prose("Current prose.")]);
+	assert_eq!(run.chunk("current", " Current patch."), [prose(" Current patch.")]);
+	assert_eq!(
+		run.ended("end_turn").0,
+		[Signal::Final("Current prose. Current patch.".into())]
+	);
+}
+
+#[test]
+fn buffering_cancels_unowned_requests_and_replays_an_attributed_request_and_its_withdrawal() {
+	let mut run = first_turn();
+	run.ended("end_turn");
+	next_prompt(&mut run);
+	run.echo("user_message", "u2");
+	run.state("requires_action");
+	for (id, origin) in [("unknown", None), ("stale", Some("u1"))] {
+		let (signals, lines) = run.read(question(id, origin, None));
+		assert!(
+			!signals
+				.iter()
+				.any(|signal| matches!(signal, Signal::Step(step) if matches!(step.act, Act::Ask { .. })))
+		);
+		assert_eq!(lines[0]["id"], id);
+		assert_eq!(lines[0]["result"]["action"], "cancel");
+	}
+	let mut child = question("unknown-child", Some("u2"), None);
+	child["params"]["sessionId"] = json!("child");
+	let (signals, lines) = run.read(child);
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"]["action"], "cancel");
+
+	let (signals, lines) = run.read(question("current", Some("u2"), None));
+	assert!(signals.is_empty() && lines.is_empty());
+	let (signals, lines) = run.read(json!({"jsonrpc":"2.0", "method":"$/cancel_request",
+		"params": {"requestId": "current"}}));
+	assert!(signals.is_empty() && lines.is_empty());
+	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
+	assert!(matches!(&signals[..], [Signal::Step(ask), Signal::Step(settled)]
+		if matches!(ask.act, Act::Ask { .. }) && matches!(settled.act, Act::Settled { .. })));
+	assert_eq!(lines[0]["id"], "current");
+	assert_eq!(lines[0]["error"]["code"], -32800);
+}
+
+#[test]
+fn stopped_work_declines_new_requests_for_its_previously_active_tool() {
+	let mut run = first_turn();
+	let tool = json!({"sessionUpdate": "tool_call_update", "toolCallId": "owned",
+		"title": "Current tool", "kind": "execute", "status": "in_progress"});
+	run.update(current(tool, "u1"));
+	assert!(run.client.cancel().is_some());
+	assert!(!run.client.settled());
+	let (signals, lines) = run.read(question("after-stop", None, Some("owned")));
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"]["action"], "cancel");
+	run.ended("cancelled");
+	assert!(run.client.ready());
+}

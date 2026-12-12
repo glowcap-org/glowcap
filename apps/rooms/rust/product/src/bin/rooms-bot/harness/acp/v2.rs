@@ -114,6 +114,9 @@ impl Client {
 		{
 			return self.fail(FailureKind::Declined, "the adapter offers no sessions".into(), out);
 		}
+		if self.shared_audiences() && !self.setup.foreground_only && !audience::offers_origins(&initialized) {
+			return self.fail(FailureKind::Declined, audience::NEEDS_ORIGINS.into(), out);
+		}
 		let offers = Offers::of(&initialized);
 		let mut params = match self.setup.opening(offers.system_prompt) {
 			Ok(params) => params,
@@ -575,8 +578,13 @@ impl Client {
 				{
 					self.work.restart();
 				}
-				out.signals
-					.extend(audience::project(open, &mut self.work, params, update));
+				out.signals.extend(audience::project(
+					open,
+					&mut self.work,
+					params,
+					update,
+					self.setup.foreground_only,
+				));
 			}
 			_ => {}
 		}
