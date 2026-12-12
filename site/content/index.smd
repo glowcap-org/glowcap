@@ -8,10 +8,9 @@
 
 # Try it
 
-[Rooms]($link.page('rooms')) is a chat app built on glowcap. Its
-[browser app]($link.siteAsset('rooms/app/index.html')) uses a server on your
-machine to list rooms and hand out nicknames. Install and start the server
-with:
+[Rooms]($link.page('rooms')) is a chat app built on glowcap. The
+[browser app]($link.siteAsset('rooms/app/index.html')) connects to a server
+that lists rooms and assigns nicknames. Run the server on your machine:
 
 ```sh
 curl -fsSL https://glowcap.org/install.sh | sh

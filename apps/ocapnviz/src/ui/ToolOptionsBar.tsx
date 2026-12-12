@@ -209,10 +209,10 @@ export function ToolOptionsBar(
 
 	return (
 		<div style={barRoot}>
-			<span style={toolLabelStyle}>{toolLabel(tool)}</span>
+			<span key={tool} className="ocv-copy-reveal" style={toolLabelStyle}>{toolLabel(tool)}</span>
 			<div style={sep} />
 			{armedLabel !== null && (
-				<div style={armedRow}>
+				<div className="ocv-arrive" style={armedRow}>
 					<span style={armedNote}>
 						{tool === "open-session"
 							? (
@@ -243,7 +243,7 @@ export function ToolOptionsBar(
 			)}
 
 			{tool === "add-peer" && (
-				<div style={fieldsRow}>
+				<div className="ocv-arrive" style={fieldsRow}>
 					<Field label="ID">
 						<input
 							type="text"
@@ -294,15 +294,11 @@ export function ToolOptionsBar(
 							{PROFILE_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
 						</select>
 					</Field>
-					{peerIdError && (
-						<div style={errorSlot}>
-							<FieldError error={peerIdError} />
-						</div>
-					)}
+					<FieldError error={peerIdError} className="ocv-tool-error" />
 				</div>
 			)}
 			{tool === "open-session" && (
-				<div style={fieldsRow}>
+				<div className="ocv-arrive" style={fieldsRow}>
 					<Field label="Codec">
 						<select
 							className="ocv-select"
@@ -362,7 +358,7 @@ export function ToolOptionsBar(
 				</div>
 			)}
 			{tool === "send-message" && (
-				<div style={fieldsRow}>
+				<div className="ocv-arrive" style={fieldsRow}>
 					<Field label="Label">
 						<input
 							type="text"
@@ -400,14 +396,18 @@ export function ToolOptionsBar(
 				</div>
 			)}
 			{tool === "select" && (
-				<span style={placeholderText}>
+				<span
+					className="ocv-copy-reveal ocv-guidance"
+					key={canMovePeers ? "move" : "select"}
+					style={placeholderText}
+				>
 					{canMovePeers
-						? "Click an entity to inspect it. Drag a peer to move it."
-						: "Click an entity to inspect it."}
+						? "Drag a peer to move it. Drag from empty space to select several items."
+						: "Drag from empty space to select several items."}
 				</span>
 			)}
 			{tool === "hand" && (
-				<span style={placeholderText}>
+				<span className="ocv-copy-reveal ocv-guidance" style={placeholderText}>
 					Drag to pan. Holding Space pans from any tool.
 				</span>
 			)}
@@ -516,12 +516,6 @@ const inlineSelect = {
 } satisfies React.CSSProperties;
 
 const placeholderText = {
-	color: c.textSubtle,
-	fontStyle: "italic",
+	color: c.textMuted,
 	fontSize: SIZE.xs,
-} satisfies React.CSSProperties;
-
-const errorSlot = {
-	marginLeft: SPACE.sm,
-	flexBasis: "100%",
 } satisfies React.CSSProperties;

@@ -68,8 +68,9 @@ export const helpAbout: readonly { title: string; said: string; link?: HelpLink 
 			"Whether messages are saved is up to whoever runs the server. If they aren't, they're gone when it stops.",
 	},
 	{
-		title: "The wait when it opens",
-		said: "Part of Rooms runs in this tab, and that takes a second to start.",
+		title: "Opening Rooms",
+		said:
+			"Rooms starts in this browser. If you use a shared session, it also connects to the device or server that runs it.",
 	},
 ];
 

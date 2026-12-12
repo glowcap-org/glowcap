@@ -258,7 +258,7 @@ export async function run(
 			await finger.fill("#room", "lobby");
 			await finger.click("#joinBtn");
 			await finger.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
-			await finger.click("#backBtn");
+			await finger.click("#roomsRailToggle");
 			await finger.waitForSelector("#roomList li", { timeout: 10_000 })
 				.catch(() => fail("the rooms list never opened under a finger"));
 			const row = await finger.evaluate(() => {
@@ -317,7 +317,7 @@ export async function run(
 			if (await reachDirectoryOnCard(finger, "faraway") === "question") await finger.click("#joinBtn");
 			await finger.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
 				.catch(() => fail("the tab under a finger could not reach a room on the second directory"));
-			await finger.click("#backBtn");
+			await finger.click("#roomsRailToggle");
 			await finger.waitForSelector("#roomList li .rwhere", { timeout: 20_000 })
 				.catch(() => fail("holding two directories under a finger put no directory line on a room row"));
 			const caption = await finger.evaluate(() => {

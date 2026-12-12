@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import { Button } from "../Button.tsx";
 import { reloadPage } from "../page_base.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
+import { useTextArrival } from "../text_arrival.ts";
 import type { LinkNotice } from "../session/managed/link.ts";
 import { failureView, renderFailure, tryNowCanHelp } from "../../../lib/text/failure.ts";
 import {
@@ -23,14 +24,17 @@ export function SessionLinkNotice() {
 	const session = useManagedSession();
 	const link = session.link;
 	const notice = useSyncExternalStore(session.subscribe, () => link?.notice ?? null);
-	if (link == null || notice == null) return null;
-	const { said, offer } = told(notice, link.cause);
+	const message = link == null || notice == null ? null : told(notice, link.cause);
+	const copy = useTextArrival<HTMLParagraphElement>(message?.said);
+	if (link == null || message == null) return null;
+	const { said, offer } = message;
 	return (
 		<div className="session-effect-notice session-link-notice" role="status" aria-live="polite">
-			<p>{said}</p>
+			<p ref={copy}>{said}</p>
 			{offer === "tryNow" && (
 				<Button
 					id="sessionTryNow"
+					data-arrival="rise"
 					variant="quiet"
 					onClick={() => link.tryNow()}
 				>
@@ -38,7 +42,7 @@ export function SessionLinkNotice() {
 				</Button>
 			)}
 			{offer === "reload" && (
-				<Button id="sessionReload" variant="quiet" onClick={reloadPage}>
+				<Button id="sessionReload" data-arrival="rise" variant="quiet" onClick={reloadPage}>
 					{sessionReload}
 				</Button>
 			)}

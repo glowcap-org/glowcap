@@ -79,6 +79,12 @@
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  body.has-toc .toc:not([hidden]) {
+    animation: site-appear var(--motion-arrive) ease-out;
+  }
+}
+
 .toc-links {
   display: flex;
   flex-direction: column;
@@ -213,6 +219,29 @@
 
 .nav-sub a.is-current::before {
   height: 0.95em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nav-link,
+  .nav-sub a,
+  .toc-links a,
+  .docs-nav-toggle {
+    transition: background-color var(--motion-state) ease, color var(--motion-state) ease;
+  }
+
+  .toc-links a::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 -1px;
+    width: 2px;
+    background: var(--teal);
+    opacity: 0;
+    transition: opacity var(--motion-state) ease;
+  }
+
+  .toc-links a.is-current::before {
+    opacity: 1;
+  }
 }
 
 /* Keep the shared ring inside each scrolling navigation box. */

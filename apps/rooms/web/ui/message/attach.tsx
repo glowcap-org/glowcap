@@ -11,6 +11,7 @@ import { useOpenModal } from "../modal.ts";
 import { Icon } from "../icons.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { Said } from "../Said.tsx";
+import { fillIn } from "../motion.ts";
 import {
 	attachmentPlay,
 	attachmentRetry,
@@ -206,7 +207,14 @@ export function AttachedMedia(
 	if (kindOf(file.mime) === "video") {
 		return (
 			<div className="attach attach-media" style={shapeOf(file, "natural")}>
-				<video src={file.url} controls playsInline preload="metadata" />
+				<video
+					src={file.url}
+					controls
+					playsInline
+					preload="metadata"
+					data-arrival="fade"
+					onLoadedData={(event) => fillIn(event.currentTarget, .45)}
+				/>
 				<IconButton
 					id={viewer.id}
 					className="expand"
@@ -233,7 +241,9 @@ export function AttachedMedia(
 			aria-label={drawing ? fileLoading(file.name) : `View ${file.name}`}
 			onClick={(event) => viewer.open(event.currentTarget)}
 		>
-			{drawing ? <span className="pct" /> : <img src={pictureOf(file)} alt={file.name} />}
+			{drawing
+				? <span className="pct" />
+				: <img src={pictureOf(file)} alt={file.name} onLoad={(event) => fillIn(event.currentTarget, .35)} />}
 			{sending && loading && (
 				<span
 					className="upload"

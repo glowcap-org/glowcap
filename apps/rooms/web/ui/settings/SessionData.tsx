@@ -276,7 +276,7 @@ export function SessionDataModal(
 						role="group"
 						aria-labelledby="stateClearLegend"
 					>
-						<p className="hint">
+						<p className="hint guidance">
 							{sharedSession ? sessionDataClearSharedHint : sessionDataClearLocalHint}
 						</p>
 						{confirming

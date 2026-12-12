@@ -166,8 +166,8 @@ export function EntityDetails(
 	if (!at) {
 		return (
 			<div style={sectionPanel}>
-				<div style={placeholder}>
-					Tap a peer node, session edge, or message in flight on the canvas to inspect it.
+				<div className="ocv-guidance" style={placeholder}>
+					Select a peer, session, or message on the canvas to inspect it.
 				</div>
 			</div>
 		);
@@ -279,9 +279,7 @@ export function EntityConnections(
 	if (!at) {
 		return (
 			<div style={sectionPanel}>
-				<div style={placeholder}>
-					Connections appear here once you pick something on the canvas.
-				</div>
+				<div style={placeholder}>No selection</div>
 			</div>
 		);
 	}

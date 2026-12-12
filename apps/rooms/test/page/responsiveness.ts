@@ -145,7 +145,7 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 		await alice.locator("#roomList .room-pending").waitFor({ timeout: 1000 });
 		for (const width of [1280, 390]) {
 			await alice.setViewportSize({ width, height: 844 });
-			if (width === 390) await alice.click("#backBtn");
+			if (width === 390) await alice.click("#roomsRailToggle");
 			const geometry = await alice.locator("#roomList .room-pending").evaluate((row) => {
 				const box = row.getBoundingClientRect();
 				const cancel = row.querySelector("button")!.getBoundingClientRect();

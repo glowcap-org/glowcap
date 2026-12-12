@@ -128,7 +128,6 @@
 	background: none;
 	border: 1px dashed var(--rule);
 	color: var(--ink-soft);
-	font-style: italic;
 }
 .withdrawn-said,
 .edited-said {
@@ -233,23 +232,21 @@
 }
 
 /* ── /me action lines ─────────────────────────────────────────────────── */
-/* Something somebody did, or a quiet aside, said in the room's centre. Italic
-   and no fill: a pill in the accent was wearing the colour that already means
-   "this is about you", and neither of these is. Wrapped lines stay centred.
-   Start-aligned text inside a centred box was the leftover of the pill that
-   holds /list. */
+/* Action lines use the expressive voice of /me. Notices use the same
+   placement, with upright type for information from the app. */
 .sys.action .sys-line,
 .sys.notice .sys-line {
-	font-style: italic;
 	background: none;
 	padding: 2px 4px;
 	text-align: center;
 }
 .sys.action .sys-line {
+	font-style: italic;
 	color: var(--ink);
 }
 .sys.notice .sys-line {
 	color: var(--ink-soft);
+	animation: text-in var(--motion-arrive) ease-out;
 }
 
 /* ── Per-message hover actions ────────────────────────────────────────── */
@@ -338,6 +335,33 @@
 .line-acts.open {
 	display: flex;
 }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	.line-acts {
+		opacity: 0;
+		pointer-events: none;
+		interactivity: inert;
+		transition: opacity var(--motion-arrive) ease-out;
+	}
+	@supports (interactivity: inert) {
+		.line-acts {
+			transition: opacity var(--motion-arrive) ease-out, display var(--motion-arrive) allow-discrete;
+		}
+	}
+	.bubble:is(:hover, :focus-within) .line-acts,
+	.line-acts.open {
+		opacity: 1;
+		pointer-events: auto;
+		interactivity: auto;
+	}
+	.bubble:focus-within .line-acts {
+		transition: none;
+	}
+	@starting-style {
+		.bubble:hover:not(:focus-within) .line-acts:not(.open) {
+			opacity: 0;
+		}
+	}
+}
 /* Where there is no pointer to hover with, the mark is there. Quieter
    until it is aimed at, because it sits beside every message, and still at
    three to one against the message, the least a control needs to be found. */
@@ -418,6 +442,7 @@
 	color: var(--ink);
 	white-space: nowrap;
 	cursor: pointer;
+	transition: background-color var(--motion-state) ease-out;
 }
 /* The column a menu's tick stands in, held open on every row of that menu so
    choosing one does not shift the words on the others. */
@@ -452,34 +477,6 @@
 }
 /* The roster control's badge lives in IconButton. It reserves two tabular
    digits there, so ordinary joins and leaves do not walk the toolbar sideways. */
-/* The rooms rail's toggle, and the left-hand answer to the Members button at the
-   other end of the topbar: one control per rail, each reporting whether its rail
-   is showing. What it does differs by layout because the rails do (on desktop
-   the rail sits beside the conversation and this collapses it, on a phone the
-   rail is a screen of its own and this opens it) but "is the rooms list up?" is
-   the same question in both, so it is the same button and the same aria-pressed.
-
-   It wears the glowcap mark rather than a drawn menu glyph, because the mark is
-   already three stacked bars: a hamburger that happens to be breakfast. The
-   unread dot flags activity behind the rail while it is closed. */
-#backBtn {
-	display: none;
-	position: relative;
-	margin-right: 2px;
-}
-.app.rooms-hidden #backBtn {
-	display: inline-flex;
-}
-#backBtn.has-unread::after {
-	content: "";
-	position: absolute;
-	top: 6px;
-	right: 6px;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: var(--accent);
-}
 /* ── Emoji picker popup ───────────────────────────────────────────────── */
 /* Inline completion: the list a sigil raises over the composer. One column,
    keyboard-first: the picked row is state, not :hover, so the arrows and the

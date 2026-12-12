@@ -55,7 +55,13 @@ export function CompletionList(
 ) {
 	const scope = useContext(ComposerScope);
 	return (
-		<div id={`completePop${scope}`} className="complete-pop" role="listbox" aria-label={completionsLabel}>
+		<div
+			id={`completePop${scope}`}
+			className="complete-pop"
+			data-arrival="rise"
+			role="listbox"
+			aria-label={completionsLabel}
+		>
 			{candidates.map((candidate, i) => (
 				<button
 					key={candidate.kind + candidate.label}

@@ -27,9 +27,8 @@ to override them for one message, or choose **Stop automatic mentions** when you
 
 # Try it
 
-The app is [a page on this site]($link.siteAsset('rooms/app/index.html')).
-The server runs on your machine. It hosts your directory, which lists rooms
-and hands out nicknames.
+[Open Rooms]($link.siteAsset('rooms/app/index.html')) in your browser.
+Run the server on your machine to list rooms and assign nicknames.
 [Run Rooms]($link.page('rooms/start')) walks through installation, joining
 as two people, and starting a direct conversation.
 

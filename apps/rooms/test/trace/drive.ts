@@ -8,7 +8,7 @@ import { confirmTitleLeave } from "../page/harness.ts";
  * back, which can take the rail with it, so the rail is asked for first. */
 export async function openConv(tab: Page, open: string): Promise<void> {
 	const row = tab.locator(open).first();
-	if (!await row.isVisible()) await tab.locator("#backBtn").click();
+	if (!await row.isVisible()) await tab.locator("#roomsRailToggle").click();
 	await row.waitFor({ state: "visible", timeout: 20_000 });
 	await row.click();
 }

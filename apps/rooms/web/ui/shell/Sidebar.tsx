@@ -20,12 +20,12 @@
 
 import { Link } from "react-router";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
-import { frontPage, railToggleLabel, yourRooms } from "../../../lib/text/controls.ts";
+import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
-import { railHide, railShow } from "../../../lib/text/conversation.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
-import { memo, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { MenuScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { implied, named } from "../intent.ts";
 import {
@@ -57,7 +57,6 @@ import {
 } from "../sidebar/filter.ts";
 import { DirectoryPicks, typeAnotherAddress } from "../DirectoryPicks.tsx";
 import { Wordmark } from "../icons.tsx";
-import { IconButton } from "../IconButton.tsx";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { MAX_ROOM } from "../limits.ts";
 import { Foot } from "../sidebar/Foot.tsx";
@@ -66,9 +65,7 @@ import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { emptyDirs } from "../store.ts";
 
-/** Whether following this link is going to happen in this tab. A middle or
- * modified click opens somewhere else, and rearranging the furniture here
- * would be rearranging it behind a reader who never left. */
+/** Whether following this link stays in this tab. */
 function landsHere(press: MouseEvent<HTMLElement>): boolean {
 	if (press.defaultPrevented || press.button !== 0) return false;
 	return !press.metaKey && !press.ctrlKey && !press.shiftKey && !press.altKey;
@@ -188,7 +185,20 @@ function SidebarPane(
 	// At most one "+" field is open anywhere in the rail, so this is the open
 	// panel's own id rather than a flag per place that could hold one.
 	const [open, setOpen] = useState<string | null>(null);
-	const opener = (panel: string) => (shown: boolean) => setOpen(shown ? panel : null);
+	const hadFocus = useRef(false);
+	const opener = (panel: string) => (shown: boolean) =>
+		setOpen((current) => shown ? panel : current === panel ? null : current);
+	useLayoutEffect(() => {
+		if (railShown) return;
+		const active = document.activeElement;
+		if (active?.closest("#roomsRail") || (hadFocus.current && active === document.body)) {
+			document.getElementById("roomsRailToggle")?.focus({ preventScroll: true });
+		}
+		hadFocus.current = false;
+	}, [railShown]);
+	useLayoutEffect(() => {
+		if (!railShown && open !== null) setOpen(null);
+	}, [open, railShown]);
 	// Landing in a conversation puts an open panel away: what was typed into it
 	// was aimed somewhere else. Coming back the other way leaves it standing,
 	// because the thing that brought the join card up is usually this panel's
@@ -319,123 +329,127 @@ function SidebarPane(
 	useRailSelectionMotion(railBody, activeKey);
 
 	return (
-		<nav className="sidebar" aria-label={brandRooms}>
-			<div className="workspace">
-				<IconButton
-					id="railToggle"
-					className="mark-btn"
-					icon="mark-line"
-					label={railToggleLabel}
-					size={mobile ? "large" : "normal"}
-					title={railShown ? railHide : railShow}
-					aria-pressed={railShown}
-					onClick={() => browser.showRail(false)}
-				/>
-				{
-					/* Going to the front is a press as much as an address, so it puts the
-				    phone's list away the way pressing a room does. The route cannot:
-				    an address never moves the furniture (`router.tsx`). */
-				}
-				<Link
-					className="wordmark-link"
-					to="/"
-					aria-label={frontPage}
-					onClick={(press) => {
-						if (landsHere(press)) browser.showJoinCard();
-					}}
-				>
-					<Wordmark />
-				</Link>
-				{railShown && <SettingsButton id="settingsBtn" mobile={mobile} settingsOpen={settingsOpen} />}
-			</div>
-			<div className="sidebar-body" ref={railBody}>
-				<RailSection
-					title={yourRooms}
-					listId="roomList"
-					field={roomField}
-					heading={(title, head) => (
-						<RailFilter
-							title={title}
-							anchor={head}
-							criteria={criteria}
-							answers={filter}
-							shown={shown}
-							total={railRows.length}
-							onAnswers={setFilter}
+		<MenuScope hidden={!railShown} returnTo="roomsRailToggle">
+			<nav
+				id="roomsRail"
+				className="sidebar"
+				aria-label={brandRooms}
+				inert={!railShown}
+				onFocusCapture={() => hadFocus.current = true}
+				onBlurCapture={(event) => {
+					const next = event.relatedTarget;
+					if (next !== null && !event.currentTarget.contains(next)) hadFocus.current = false;
+				}}
+			>
+				<div className="workspace">
+					<span className="rail-toggle-space" aria-hidden="true" />
+					<Link
+						className="wordmark-link"
+						to="/"
+						aria-label={frontPage}
+						onClick={(press) => {
+							if (landsHere(press)) browser.showJoinCard();
+						}}
+					>
+						<Wordmark />
+					</Link>
+					<SettingsButton
+						id={railShown ? "settingsBtn" : undefined}
+						mobile={mobile}
+						settingsOpen={settingsOpen}
+					/>
+				</div>
+				<div className="sidebar-body" ref={railBody}>
+					<RailSection
+						title={yourRooms}
+						listId="roomList"
+						field={roomField}
+						heading={(title, head) => (
+							<RailFilter
+								title={title}
+								anchor={head}
+								criteria={criteria}
+								answers={filter}
+								shown={shown}
+								total={railRows.length}
+								onAnswers={setFilter}
+							/>
+						)}
+					>
+						<YourRooms
+							canInteract={canInteract}
+							convs={convs}
+							unreads={unreads}
+							dirs={dirs}
+							home={homeDirectory}
+							activeKey={activeKey}
+							empty={empty}
+							invites={invites}
+							shows={shows}
+							onTake={rooms.acceptInvite}
+							onDrop={rooms.declineInvite}
+							onPick={(conv) => {
+								// A public room whose directory is not connected, with nothing of
+								// it to show, goes to the join form holding its name and directory:
+								// retry there, or pick a directory that answers. A room with lines
+								// opens, since its history is what the reader came for, and a
+								// private room's name alone gets nobody in.
+								if (
+									!conv.held && conv.membership !== "joined" &&
+									dirs.get(conv.dir)?.session === "disconnected" &&
+									!(projection.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
+										false)
+								) {
+									browser.reachFor({
+										source: "press",
+										room: named(conv.id),
+										address: named(rooms.dirAddress(conv.dir)),
+									});
+									return;
+								}
+								void browser.showActiveConversation(rooms.pickRoom(conv.dir, conv.id, conv.key));
+							}}
+							onLeave={rooms.leaveRoom}
+							onAbout={browser.showDirectory}
+							// The address, not the identity: what a row hands over has to be
+							// dialable, and the hints are part of what makes it so.
+							onJoinOn={(dir) =>
+								browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })}
+							onLeaveDir={rooms.leaveDirectory}
 						/>
-					)}
-				>
-					<YourRooms
+						<JoinRefusal />
+					</RailSection>
+					<DirectMessages
 						canInteract={canInteract}
+						roomPanel={roomField}
 						convs={convs}
 						unreads={unreads}
+						activeKey={activeKey}
+						inARoom={inARoom}
 						dirs={dirs}
 						home={homeDirectory}
-						activeKey={activeKey}
-						empty={empty}
-						invites={invites}
 						shows={shows}
-						onTake={rooms.acceptInvite}
-						onDrop={rooms.declineInvite}
-						onPick={(conv) => {
-							// A public room whose directory is not connected, with nothing of
-							// it to show, goes to the join form holding its name and directory:
-							// retry there, or pick a directory that answers. A room with lines
-							// opens, since its history is what the reader came for, and a
-							// private room's name alone gets nobody in.
-							if (
-								!conv.held && conv.membership !== "joined" &&
-								dirs.get(conv.dir)?.session === "disconnected" &&
-								!(projection.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
-									false)
-							) {
-								browser.reachFor({
-									source: "press",
-									room: named(conv.id),
-									address: named(rooms.dirAddress(conv.dir)),
-								});
-								return;
-							}
-							void browser.showActiveConversation(rooms.pickRoom(conv.dir, conv.id, conv.key));
+						open={open === "newDm"}
+						onOpen={opener("newDm")}
+						onSubmit={(name) => {
+							void browser.showActiveConversation(rooms.startDm(name));
 						}}
-						onLeave={rooms.leaveRoom}
+						onError={(text) => browser.toast("failure", text)}
+						onSelect={(key) => {
+							void browser.showActiveConversation(rooms.openConv(key));
+						}}
+						onClose={rooms.closeDm}
 						onAbout={browser.showDirectory}
-						// The address, not the identity: what a row hands over has to be
-						// dialable, and the hints are part of what makes it so.
-						onJoinOn={(dir) => browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })}
-						onLeaveDir={rooms.leaveDirectory}
 					/>
-					<JoinRefusal />
-				</RailSection>
-				<DirectMessages
+				</div>
+				<Foot
 					canInteract={canInteract}
-					convs={convs}
-					unreads={unreads}
-					activeKey={activeKey}
-					inARoom={inARoom}
 					dirs={dirs}
 					home={homeDirectory}
-					shows={shows}
-					open={open === "newDm"}
-					onOpen={opener("newDm")}
-					onSubmit={(name) => {
-						void browser.showActiveConversation(rooms.startDm(name));
-					}}
-					onError={(text) => browser.toast("failure", text)}
-					onSelect={(key) => {
-						void browser.showActiveConversation(rooms.openConv(key));
-					}}
-					onClose={rooms.closeDm}
-					onAbout={browser.showDirectory}
+					standing={standing}
 				/>
-			</div>
-			<Foot
-				canInteract={canInteract}
-				dirs={dirs}
-				home={homeDirectory}
-				standing={standing}
-			/>
-		</nav>
+			</nav>
+		</MenuScope>
 	);
 }
 

@@ -37,7 +37,9 @@ export function dmRemoveSaid(nick: string): string {
 	return `Remove the direct message with ${nick}`;
 }
 export const dmMessageAMember = "Message a member to start one.";
-export const dmJoinARoomFirst = "Join a room to message someone from the roster.";
+export const dmJoinFirstAction = "Join a room";
+export const dmJoinFirstTail = " to message someone.";
+export const dmJoinARoomFirst = dmJoinFirstAction + dmJoinFirstTail;
 export const dmStart = "Start a direct message";
 export const dmMemberNamePlaceholder = "member name";
 

@@ -184,7 +184,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 			<section className="ops-section" id="operatorRoomLinks">
 				<SectionTitle count={state.totals.links}>{operatorLinksTitle}</SectionTitle>
 				<div className="group well">
-					<p className="hint">{operatorLinksLead}</p>
+					<p className="hint guidance">{operatorLinksLead}</p>
 					{state.links.length === 0 ? <p className="empty">{operatorLinksEmpty}</p> : (
 						<ul className="entries">
 							{state.links.map((row) => {
@@ -225,7 +225,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 			<section className="ops-section" id="operatorNames">
 				<SectionTitle count={state.totals.registrations}>{operatorNamesTitle}</SectionTitle>
 				<div className="group well">
-					<p className="hint">{operatorNamesLead}</p>
+					<p className="hint guidance">{operatorNamesLead}</p>
 					{state.registrations.length === 0
 						? <p className="empty">{operatorNamesEmpty}</p>
 						: (
@@ -281,7 +281,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 			<section className="ops-section" id="operatorSessions">
 				<SectionTitle count={state.totals.sessions}>{operatorSessionsTitle}</SectionTitle>
 				<div className="group well">
-					<p className="hint">{operatorSessionsLead}</p>
+					<p className="hint guidance">{operatorSessionsLead}</p>
 					{state.sessions.length === 0
 						? <p className="empty">{operatorSessionsEmpty}</p>
 						: (
@@ -338,7 +338,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 			<section className="ops-section" id="operatorRooms">
 				<SectionTitle count={state.totals.rooms}>{operatorRoomsTitle}</SectionTitle>
 				<div className="group well">
-					<p className="hint">{operatorRoomsLead}</p>
+					<p className="hint guidance">{operatorRoomsLead}</p>
 					{state.rooms.length === 0 ? <p className="empty">{operatorRoomsEmpty}</p> : (
 						<ul className="entries">
 							{state.rooms.map((row) => {
@@ -412,7 +412,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 					{operatorModerationTitle}
 				</SectionTitle>
 				<div className="group well" id="roomModerationCapabilities">
-					<p className="hint">{operatorModerationLead}</p>
+					<p className="hint guidance">{operatorModerationLead}</p>
 					{state.stewardships.length === 0
 						? <p className="empty">{operatorModerationEmpty}</p>
 						: (
@@ -471,7 +471,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 					{operatorTroubleTitle}
 				</SectionTitle>
 				<div className="group well">
-					<p className="hint">{operatorTroubleLead}</p>
+					<p className="hint guidance">{operatorTroubleLead}</p>
 					{state.trouble.length === 0 ? <p className="empty">{operatorTroubleEmpty}</p> : (
 						<>
 							<ul className="ops-trouble">
@@ -501,7 +501,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 			<section className="ops-section" id="operatorReset">
 				<SectionTitle>{operatorResetTitle}</SectionTitle>
 				<div className="group well">
-					<p className="hint">{operatorResetLead}</p>
+					<p className="hint guidance">{operatorResetLead}</p>
 					<ul className="entries ops-two-up">
 						{OPERATOR_RESETS.map(({ scope, subject, act, label, effect }) => {
 							const key = `reset:${scope}`;

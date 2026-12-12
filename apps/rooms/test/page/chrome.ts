@@ -311,7 +311,7 @@ export async function runChrome(
 		};
 		const name = document.querySelector(".workspace .wordmark span");
 		const rooms = document.querySelector(".workspace .wordmark small");
-		const mark = document.querySelector("#railToggle");
+		const mark = document.querySelector("#roomsRailToggle");
 		const gear = document.querySelector("#settingsBtn");
 		if (name == null || rooms == null || mark == null || gear == null) return null;
 		if (gear.closest(".workspace") == null) return { home: "topbar" as const };
@@ -362,11 +362,16 @@ export async function runChrome(
 		);
 	}
 
-	const railHeld = await markBox("#railToggle");
-	await tab.click("#railToggle");
-	await tab.waitForSelector("#backBtn", { state: "visible", timeout: 5_000 })
-		.catch(() => fail("collapsing the rail beside the conversation left no way back"));
-	sameMark("beside the conversation", railHeld, await markBox("#backBtn"));
+	const railHeld = await markBox("#roomsRailToggle");
+	const toggle = tab.locator("#roomsRailToggle");
+	const original = await toggle.elementHandle();
+	await toggle.press("Enter");
+	await tab.waitForSelector('#roomsRailToggle[aria-expanded="false"]:focus', { timeout: 5_000 })
+		.catch(() => fail("collapsing the rail lost keyboard focus"));
+	sameMark("beside the conversation", railHeld, await markBox("#roomsRailToggle"));
+	if (!await toggle.evaluate((node, before) => node === before, original)) {
+		fail("collapsing replaced the rail toggle");
+	}
 	const trailing = await tab.evaluate(() => {
 		const gear = document.querySelector("#settingsBtn");
 		const standing = document.querySelector("#roomStanding");
@@ -384,9 +389,11 @@ export async function runChrome(
 	) {
 		fail("Settings did not sit to the left of standing once the rail was away");
 	}
-	await tab.click("#backBtn");
-	await tab.waitForSelector("#railToggle", { state: "visible", timeout: 5_000 })
-		.catch(() => fail("the collapsed rail could not be brought back"));
+	await toggle.press("Enter");
+	await tab.waitForSelector('#roomsRailToggle[aria-expanded="true"]:focus', { timeout: 5_000 })
+		.catch(() => fail("opening the rail lost keyboard focus"));
+	if (!await toggle.evaluate((node, before) => node === before, original)) fail("opening replaced the rail toggle");
+	await original?.dispose();
 
 	// Held on is accent for every toggle, whatever its own tone, so a toggle that
 	// takes an accent tone of its own hovers in the colour of its pressed state
@@ -401,28 +408,16 @@ export async function runChrome(
 		fail(`a toggle wears its pressed colour on hover: ${tonedToggles.join("; ")}`);
 	}
 
-	// The mark is a glyph in these two homes, so it answers to the control the
-	// way every other glyph does rather than carrying a colour of its own. It
-	// is drawn through a mask over currentColor where its neighbours stroke
-	// currentColor, so what has to hold is that the paint and the control's own
-	// colour are the same in every palette. A mark that kept a fixed brand
-	// colour would sit visibly out of step with the roster button beside it in
-	// the same state, which is the fault this checks for.
+	// The mask follows the control's own ink in both palettes.
 	const markTheme = await tab.evaluate(() => document.documentElement.getAttribute("data-theme"));
 	for (const theme of ["light", "dark"] as const) {
 		await tab.evaluate((theme) => document.documentElement.setAttribute("data-theme", theme), theme);
-		const marks = await tab.evaluate(() => {
-			const read = (sel: string) => {
-				const glyph = document.querySelector(sel)!;
-				const style = getComputedStyle(glyph);
-				return { painted: style.backgroundColor, ink: style.color };
-			};
-			return { rail: read("#railToggle .mark-glyph"), bar: read("#backBtn .mark-glyph") };
+		const seen = await toggle.locator(".mark-glyph").evaluate((glyph) => {
+			const style = getComputedStyle(glyph);
+			return { painted: style.backgroundColor, ink: style.color };
 		});
-		for (const [home, seen] of [["rail", marks.rail], ["bar", marks.bar]] as const) {
-			if (seen.painted !== seen.ink) {
-				fail(`the ${theme} ${home} mark paints ${seen.painted} where its control's ink is ${seen.ink}`);
-			}
+		if (seen.painted !== seen.ink) {
+			fail(`the ${theme} mark paints ${seen.painted} where its control's ink is ${seen.ink}`);
 		}
 	}
 	await tab.evaluate((theme) => {

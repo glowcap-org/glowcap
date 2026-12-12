@@ -22,7 +22,7 @@ export function KindMark({ kind }: { kind: LiveLineKind }) {
 }
 
 export function OpenedCard(
-	{ kind, title, rest, settings, open, onClose, children }: {
+	{ kind, title, rest, settings, open, onClose, compact = false, children }: {
 		kind: LiveLineKind;
 		title: ReactNode;
 		/** Where the rest of a title cut before it reached the card is. */
@@ -30,6 +30,7 @@ export function OpenedCard(
 		/** What a reader sets on the object, beside its title. */
 		settings?: ReactNode;
 		open: boolean;
+		compact?: boolean;
 		onClose: () => void;
 		children: ReactNode;
 	},
@@ -40,8 +41,8 @@ export function OpenedCard(
 			title={title}
 			rest={rest}
 			titleId={titleId}
-			className={openedClass(kind)}
-			fixedHeight
+			className={compact ? "live-opened live-opened-compact" : openedClass(kind)}
+			fixedHeight={!compact}
 			mark={<KindMark kind={kind} />}
 			actions={settings}
 			open={open}

@@ -16,7 +16,8 @@ import {
 	type Standing,
 } from "../conversation.ts";
 import { useConversationMembers, useRoomsState, useSessionPaused } from "../hooks.ts";
-import { arrive, fillIn } from "../motion.ts";
+import { arrive } from "../motion.ts";
+import { useTextArrival } from "../text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { memberDetail, memberIdentity } from "../member_identity.ts";
 import { nothingWhilePaused } from "../text.ts";
@@ -201,30 +202,30 @@ function MemberRowView(
 }
 
 function MembersPane(
-	{ conv, nick, dmablePeers, canInteract }: {
+	{ conv, nick, dmablePeers, canInteract, shown }: {
 		conv: RoomConv | null;
 		nick: string;
 		dmablePeers: ReadonlySet<string>;
 		canInteract: boolean;
+		shown: boolean;
 	},
 ) {
 	const members = useConversationMembers(conv?.key ?? null);
 	const roster = useMemo(() => rosterOf(members, nick), [members, nick]);
 	const list = useRef<HTMLUListElement>(null);
-	const shown = useRef<RosterShown>({ key: null, names: new Set() });
+	const previous = useRef<RosterShown>({ key: null, names: new Set() });
 	useLayoutEffect(() => {
 		const key = conv?.key ?? null;
 		const names = roster.rows.map(([name]) => name);
-		const rise = arrivals(shown.current, key, names);
-		shown.current = { key, names: new Set(names) };
+		const rise = arrivals(previous.current, key, names);
+		previous.current = { key, names: new Set(names) };
 		const rows = list.current;
-		if (rows == null) return;
-		if (rise === "all") return fillIn(rows);
+		if (!shown || rows == null) return;
 		for (const at of rise) {
 			const row = rows.children[at];
 			if (row != null) arrive(row);
 		}
-	}, [conv?.key, roster]);
+	}, [conv?.key, roster, shown]);
 	const paused = useSessionPaused();
 	const away = useRoomsState((state) => conv != null && state.dirs.get(conv.dir)?.session === "disconnected");
 	// Before the first join there is no room to have a roster, so the pane says
@@ -241,11 +242,12 @@ function MembersPane(
 		: roster.online === roster.rows.length
 		? rosterHere(roster.online)
 		: rosterHereOf(roster.online, roster.rows.length);
+	const copy = useTextArrival<HTMLParagraphElement>(summary);
 	return (
 		<aside className="members" id="memberPane" aria-label={membersTitle}>
 			<div className="members-body">
 				<h2 className="overline">{membersTitle}</h2>
-				<p id="presenceSummary">{summary}</p>
+				<p id="presenceSummary" className={!conv && !paused ? "guidance" : undefined} ref={copy}>{summary}</p>
 				<ul id="members" ref={list}>
 					{conv &&
 						roster.rows.map(([name, standing]) => (

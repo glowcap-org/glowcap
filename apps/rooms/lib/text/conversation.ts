@@ -220,7 +220,7 @@ export function rowJoinRoomOn(name: string): string {
 
 /** Why the field under a conversation cannot send right now. */
 export const cannotSendPaused = "You can't send with this access.";
-export const cannotSendReadOnly = "Your session link is read only, so you can't send here.";
+export const cannotSendReadOnly = "This session link is read-only. To send messages, use a link that allows posting.";
 export const cannotSendDmClosed = "This direct message is closed.";
 export const cannotSendRegistrationEnded =
 	"This name is no longer held. Start a new conversation with whoever has it now.";
@@ -268,7 +268,7 @@ export function directoryLeaveLabel(name: string): string {
 export function directoryLeaveAsk(name: string): string {
 	return `Leave ${name}?`;
 }
-export const directoryLeaveNameGoesBack = "The name it granted you goes back to it, and somebody else may take it.";
+export const directoryLeaveNameGoesBack = "You give up your nickname on this directory. Someone else can claim it.";
 export const directoryLeaveKeep = "Stay";
 export const directoryLeaveCommit = "Leave";
 export const directoryRetrying = "Retrying…";

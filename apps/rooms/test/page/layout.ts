@@ -11,6 +11,21 @@ export async function run(
 	descendersIntact: (where: string) => Promise<void>,
 ): Promise<void> {
 	await narrow(tab, descendersIntact);
+	// Both popovers live outside the rail's DOM. A closed phone rail must
+	// dismiss them and hand keyboard focus to the control that survives.
+	await tab.setViewportSize({ width: 390, height: 844 });
+	const railToggle = tab.locator('#roomsRailToggle[data-size="large"]');
+	await railToggle.waitFor();
+	if (await railToggle.getAttribute("aria-expanded") === "true") await railToggle.click();
+	for (const [control, panel] of [["#railFilter", "#railFilterPanel"], ["#standingBtn", ".standing-menu"]]) {
+		await tab.setViewportSize({ width: 1280, height: 800 });
+		await tab.locator('#roomsRailToggle[data-size="normal"]').waitFor();
+		await tab.locator(control).click();
+		await tab.locator(panel).locator(":focus").waitFor();
+		await tab.setViewportSize({ width: 390, height: 844 });
+		await tab.locator(panel).waitFor({ state: "detached" });
+		await railToggle.and(tab.locator(":focus")).waitFor();
+	}
 	// ── Two rooms at once ────────────────────────────────────────────────
 	// Entering a room does not give one up, so the rail's "+" puts a second
 	// room beside the first. The part worth proving is the part a page that only
@@ -263,16 +278,18 @@ export async function run(
 			}, said.first);
 			if (boxes === null) fail("a message drew no mark to open its menu");
 			else {
-				const markShown = () =>
+				const markReachable = () =>
 					tab.evaluate((text) => {
 						const found = [...document.querySelectorAll(".bubble")]
 							.find((candidate) => (candidate.textContent ?? "").includes(text));
 						const mark = found?.querySelector(".line-acts");
-						return mark == null ? false : getComputedStyle(mark).display !== "none";
+						if (mark == null) return false;
+						const style = getComputedStyle(mark);
+						return style.display !== "none" && style.pointerEvents !== "none";
 					}, said.first);
 				// Halfway across the space between them.
 				await tab.mouse.move(Math.round((boxes.bubbleLeft + boxes.markRight) / 2), boxes.y);
-				if (!await markShown()) fail("the mark that opens a message's menu vanishes on the way to it");
+				if (!await markReachable()) fail("the mark that opens a message's menu vanishes on the way to it");
 
 				// And it meets a pointer that never touches the message at all. The
 				// mark is out in the margin, so that is where a hand aims, and
@@ -280,7 +297,7 @@ export async function run(
 				// summons the mark is the message it sits beside.
 				await tab.mouse.move(10, 10);
 				await tab.mouse.move(Math.round(boxes.bubbleLeft - 20), boxes.y);
-				if (!await markShown()) {
+				if (!await markReachable()) {
 					const current = await tab.evaluate(({ text, x, y }) => ({
 						point: document.elementFromPoint(x, y)?.outerHTML,
 						bubbles: [...document.querySelectorAll(".bubble")].filter((node) =>
@@ -306,9 +323,10 @@ export async function run(
 				if (edges.length === 0) fail("a message sits in no row");
 				for (const x of edges) {
 					await tab.mouse.move(10, 10);
-					if (await markShown()) fail("a message's mark stays up with the pointer off its row");
+					if (await markReachable()) fail("a message's mark stays interactive with the pointer off its row");
+					await bubble.locator(".line-acts").waitFor({ state: "hidden", timeout: 2_000 });
 					await tab.mouse.move(x, boxes.y);
-					if (!await markShown()) fail(`a pointer on a message's row at x=${x} does not summon its mark`);
+					if (!await markReachable()) fail(`a pointer on a message's row at x=${x} does not summon its mark`);
 				}
 			}
 		}
@@ -357,6 +375,13 @@ export async function run(
 			await tab.keyboard.press("Escape");
 			await tab.waitForSelector(".line-menu", { state: "detached", timeout: 10_000 })
 				.catch(() => fail("a message menu would not close on Escape"));
+			await openLineMenu(bubble);
+			await tab.locator(".line-menu [role=menuitem]").first().hover();
+			await tab.mouse.down();
+			await tab.mouse.move(10, 10, { steps: 4 });
+			await tab.mouse.up();
+			await tab.locator(".line-menu").waitFor({ state: "detached", timeout: 2_000 });
+			await bubble.locator(".line-acts").waitFor({ state: "hidden", timeout: 2_000 });
 		}
 
 		const items = async (page: Page, text: string) => {

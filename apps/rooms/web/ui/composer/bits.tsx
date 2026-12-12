@@ -55,7 +55,7 @@ export function FileChip(
 	{ image, name, size, onRemove }: { image: boolean; name: string; size: number; onRemove: () => void },
 ) {
 	return (
-		<div className="composer-file">
+		<div className="composer-file" data-arrival="rise">
 			<span className="composer-file-kind">
 				<Icon name={image ? "image" : "file"} size={18} />
 			</span>

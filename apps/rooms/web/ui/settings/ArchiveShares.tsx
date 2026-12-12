@@ -74,7 +74,7 @@ export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveT
 		<>
 			<h3 className="well-title overline" id="issuedArchiveSharesLegend">{archiveSharesTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="issuedArchiveSharesLegend">
-				<p className="hint">{archiveSharesLead}</p>
+				<p className="hint guidance">{archiveSharesLead}</p>
 				{shares.length === 0 ? <p className="empty">{archiveSharesEmpty}</p> : (
 					<ul className="entries">
 						{shares.map((share) => (

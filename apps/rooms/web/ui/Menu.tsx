@@ -10,10 +10,17 @@
 // tells its reader it is one, and a reader who is told so reaches for the
 // arrows. Tab still leaves, as a reader who was not told will try.
 
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTopModalLayer } from "./modal.ts";
 import { Icon, type IconName } from "./icons.tsx";
+
+const HiddenMenuOwner = createContext<string | null>(null);
+
+/** A responsive surface owns its menus even when their portal is outside it. */
+export function MenuScope({ hidden, returnTo, children }: { hidden: boolean; returnTo: string; children: ReactNode }) {
+	return <HiddenMenuOwner.Provider value={hidden ? returnTo : null}>{children}</HiddenMenuOwner.Provider>;
+}
 
 /** Whether `event` closes an open menu. Escape is the menu's alone: the
  * same key closes a dialog the menu stands in and leaves a conversation, and
@@ -37,7 +44,7 @@ export function menuEscape(event: Pick<KeyboardEvent, "key" | "preventDefault" |
  * drawn somewhere else in the document, so "inside" is two places rather than
  * one and a press on a row would otherwise read as a press elsewhere and take
  * the row away before it could be pressed. */
-export function useMenu(): {
+export function useMenu({ dismissOnDragOut = false }: { dismissOnDragOut?: boolean } = {}): {
 	open: boolean;
 	setOpen: (open: boolean | ((was: boolean) => boolean)) => void;
 	holder: { current: HTMLDivElement | null };
@@ -48,11 +55,23 @@ export function useMenu(): {
 	const holder = useRef<HTMLDivElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const layer = useRef<HTMLDivElement>(null);
+	const hiddenBy = useContext(HiddenMenuOwner);
+	useLayoutEffect(() => {
+		if (!open || hiddenBy === null || holder.current?.closest("dialog[open]")) return;
+		setOpen(false);
+	}, [hiddenBy, open]);
 	useEffect(() => {
 		if (!open) return;
+		const inside = (at: Node | null) =>
+			holder.current?.contains(at) === true || layer.current?.contains(at) === true;
 		const outside = (event: MouseEvent) => {
-			const at = event.target as Node;
-			if (holder.current?.contains(at) === true || layer.current?.contains(at) === true) return;
+			if (inside(event.target as Node)) return;
+			setOpen(false);
+		};
+		const release = (event: PointerEvent) => {
+			if (event.pointerType !== "mouse" || event.button !== 0) return;
+			if (inside(document.elementFromPoint(event.clientX, event.clientY))) return;
+			if (document.activeElement === trigger.current) trigger.current?.blur();
 			setOpen(false);
 		};
 		const key = (event: KeyboardEvent) => {
@@ -61,12 +80,14 @@ export function useMenu(): {
 			trigger.current?.focus();
 		};
 		document.addEventListener("mousedown", outside);
+		if (dismissOnDragOut) document.addEventListener("pointerup", release, true);
 		document.addEventListener("keydown", key);
 		return () => {
 			document.removeEventListener("mousedown", outside);
+			if (dismissOnDragOut) document.removeEventListener("pointerup", release, true);
 			document.removeEventListener("keydown", key);
 		};
-	}, [open]);
+	}, [open, dismissOnDragOut]);
 	return { open, setOpen, holder, trigger, layer };
 }
 
@@ -134,10 +155,18 @@ export function MenuLayer(
 	// Where it lands: the dialog on top when there is one, so an open modal's
 	// inertness does not reach it, and the end of the document otherwise.
 	const host = useTopModalLayer();
+	const hiddenBy = useContext(HiddenMenuOwner);
 	useLayoutEffect(() => {
 		const layer = box.current;
 		const host = anchor?.current ?? holder.current;
 		if (layer === null || host === null) return;
+		if (hiddenBy !== null && !host.closest("dialog[open]")) {
+			if (layer.contains(document.activeElement)) {
+				document.getElementById(hiddenBy)?.focus({ preventScroll: true });
+			}
+			layer.hidePopover();
+			return;
+		}
 		const place = () => {
 			const at = host.getBoundingClientRect();
 			// A box of no size is not a position. An element that has been hidden
@@ -163,7 +192,7 @@ export function MenuLayer(
 			globalThis.removeEventListener("resize", place);
 			watching.disconnect();
 		};
-	}, [holder, anchor, box, host]);
+	}, [holder, anchor, box, host, hiddenBy]);
 	// Rendered outside where it was written. The top layer settles what is drawn
 	// over what, but not what a scroll reaches: a menu left inside the log is
 	// still a row of that log to anything asking the page to bring it into view,

@@ -21,7 +21,7 @@ export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationS
 	// Settings tab control. At a narrow content width every one remains visible
 	// in a balanced grid, without overlap or a hidden horizontal scroller.
 	await tab.setViewportSize({ width: 760, height: 800 });
-	await tab.click("#settingsBtn");
+	await tab.locator('#settingsBtn[data-size="large"]').click();
 	await tab.waitForSelector("#settingsTitle");
 	await tab.click("#holdingsTab");
 	const capabilities = [
@@ -147,7 +147,7 @@ export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationS
 
 	// Finish with no deployment authority retained in this browser.
 	await tab.setViewportSize({ width: 1280, height: 800 });
-	await tab.click("#settingsBtn");
+	await tab.locator('#settingsBtn[data-size="normal"]').click();
 	await tab.waitForSelector("#settingsTitle");
 	await tab.click("#holdingsTab");
 	for (const [toggle] of capabilities) {

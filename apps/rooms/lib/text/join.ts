@@ -33,14 +33,10 @@ export function joinLeadPressedRoom(room: string, where: string): string {
  * join from looking like a room-local rename. */
 export const joinNickLabel = "Display name";
 export const joinNickHint = "Your name on this server, in rooms and direct messages. Nobody else here can be using it.";
+export const joinNickAside = "A nickname is fine.";
 
 /** The address field's hint, where the two pasted forms belong. */
 export const joinAddressLabel = "Address";
-const joinAddressHint =
-	"Leave blank to use this server. To reach another server's rooms, paste its address or a room link.";
-/** The hint when a blank address names the session's home directory, by name. */
-const joinAddressHintHome = (home: string) =>
-	`Leave blank to use your home directory, ${home}. To reach another server's rooms, paste its address or a room link.`;
 /** The hint when a blank address names nothing: no home directory and no
  * directory served with the page. */
 const joinAddressHintRequired =
@@ -62,8 +58,15 @@ export const joinAddressHere = "This server";
 export const joinAddressOptional = "Optional";
 /** The address hint for what a blank field means: the home directory, named,
  * else the directory served with the page, else nothing. */
-export function joinAddressHintFor(home: string | null, served: boolean): string {
-	return home != null ? joinAddressHintHome(home) : served ? joinAddressHint : joinAddressHintRequired;
+export function joinAddressHintFor(home: string | null, served: boolean):
+	| string
+	| { start: string; setting: string; end: string } {
+	if (home == null && !served) return joinAddressHintRequired;
+	return {
+		start: home == null ? "Leave blank to use " : "Leave blank to use your ",
+		setting: home == null ? "this server" : "home directory",
+		end: `${home == null ? "" : `, ${home}`}. To reach another server's rooms, paste its address or a room link.`,
+	};
 }
 /** Offered while connecting a directory to a session with no home directory. */
 export const joinMakeHome = "Make this my home directory";

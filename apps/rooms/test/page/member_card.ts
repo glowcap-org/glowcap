@@ -38,10 +38,13 @@ function agrees(card: { pip: string; here: string }, when: string): void {
 async function readCard(tab: Page) {
 	return await tab.evaluate(() => {
 		const chip = document.querySelector("#membercardTitle .avatar-presence");
+		const dot = chip?.querySelector(".presence-pip")?.getBoundingClientRect();
+		const name = document.querySelector("#membercardTitle .membercard-name")?.getBoundingClientRect();
 		const pip = chip === null ? "" : [...chip.classList].find((c) => c !== "avatar-presence") ?? "";
 		const text = (sel: string) => document.querySelector(sel)?.textContent?.trim() ?? "";
 		return {
 			pip,
+			nameGap: dot && name ? name.left - dot.right : null,
 			title: text(".membercard-name"),
 			is: text("#membercardIs"),
 			names: text("#membercardName"),
@@ -82,6 +85,9 @@ export async function run(tab: Page): Promise<void> {
 
 	if (fromRoster.title !== rowName) {
 		fail(`the card names somebody the row did not: ${JSON.stringify({ row: rowName, card: fromRoster.title })}`);
+	}
+	if (fromRoster.nameGap === null || fromRoster.nameGap < 5) {
+		fail(`the presence dot crowds the name in the member card: ${JSON.stringify(fromRoster.nameGap)}`);
 	}
 	if (fromRoster.is !== "You") {
 		fail(`the reader's own roster row opened a card that does not say so: ${JSON.stringify(fromRoster.is)}`);

@@ -267,7 +267,7 @@ function HeldView(
 		<ErrorBoundary part={liveOpenedPart}>
 			<Suspense
 				fallback={
-					<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={onClose}>
+					<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={onClose} compact>
 						<LiveNote note={liveLoading} retry={false} onRetry={noRetry} />
 					</OpenedCard>
 				}

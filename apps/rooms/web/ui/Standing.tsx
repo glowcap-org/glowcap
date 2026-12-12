@@ -14,6 +14,7 @@
 import { useAsyncAction } from "./async_action.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 import { Said } from "./Said.tsx";
+import { useTextArrival } from "./text_arrival.ts";
 import { type ReactNode, useState } from "react";
 import { MAX_AWAY, PLAIN_AWAY } from "./limits.ts";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "./Menu.tsx";
@@ -93,6 +94,7 @@ export function StandingMenu(
 	const progress = useProgress(busy);
 	const away = effective !== "";
 	const said = standingSaid(effective);
+	const word = useTextArrival<HTMLSpanElement>(face === undefined ? said : undefined, true);
 	const pick = (next: string | null) => {
 		setOpen(false);
 		void action.run(next);
@@ -113,7 +115,7 @@ export function StandingMenu(
 				{face ?? (
 					<>
 						<span className="standing-pip" aria-hidden="true" />
-						<span className="standing-word">{said}</span>
+						<span className="standing-word" ref={word}>{said}</span>
 					</>
 				)}
 			</button>

@@ -19,15 +19,41 @@
 	display: flex;
 	flex-direction: column;
 }
-@media (min-width: 821px) {
-	.members {
-		opacity: 0;
-		transform: translateX(16px);
-		transition: opacity var(--motion-open) ease, transform var(--motion-open) var(--ease-travel);
+@media (width > 820px) {
+	.roster-slot {
+		display: flex;
+		justify-content: flex-end;
+		min-width: 0;
+		overflow: clip;
 	}
-	.content:not(.no-members) .members {
-		opacity: 1;
-		transform: none;
+	/* The pane and chat meet at the grid edge throughout the resize. */
+	.roster-slot .members {
+		--roster-fade: var(--rail-fade-in);
+		flex: none;
+		width: var(--rail-w);
+		height: 100%;
+		transition: opacity var(--roster-fade) ease-in-out, visibility var(--motion-open);
+	}
+	.roster-slot .members-body {
+		transition: opacity var(--motion-open) ease-out;
+	}
+	.roster-slot:focus-within :is(.members, .members-body) {
+		transition-property: none;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		/* Let the column expand before painting letters or avatars at its edge. */
+		.content:not(.no-members) .roster-slot .members-body {
+			transition-delay: var(--motion-press);
+		}
+	}
+	.no-members .roster-slot .members {
+		--roster-fade: var(--motion-press);
+		opacity: 0;
+		visibility: hidden;
+	}
+	.no-members .roster-slot .members-body {
+		opacity: 0;
+		transition-duration: var(--motion-press);
 	}
 }
 /* Drawn by the label rule both rails share. Only the heading's own default

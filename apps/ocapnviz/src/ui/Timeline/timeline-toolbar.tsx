@@ -117,16 +117,18 @@ export function TimelineToolbar(
 					<>
 						<button
 							type="button"
-							className={`ocv-btn${isPlaying ? " is-active" : ""}`}
+							className={`ocv-btn ocv-arrive${isPlaying ? " is-active" : ""}`}
 							onClick={onPlayPause}
 							title={isPlaying ? "Pause (Space)" : "Play (Space)"}
 						>
 							{isPlaying ? <PauseGlyph /> : <PlayGlyph />}
-							<span>{isPlaying ? "Pause" : "Play"}</span>
+							<span key={String(isPlaying)} className="ocv-copy-reveal">
+								{isPlaying ? "Pause" : "Play"}
+							</span>
 						</button>
 						<button
 							type="button"
-							className="ocv-btn is-ghost"
+							className="ocv-btn is-ghost ocv-arrive"
 							onClick={onRestart}
 							title="Restart (R)"
 						>
@@ -342,6 +344,7 @@ function LiveBadge({ connection }: { connection: LiveConnectionState }) {
 				fontWeight: WEIGHT.semibold,
 				letterSpacing: 0.6,
 				textTransform: "uppercase",
+				transition: "background-color var(--ocv-motion-state) ease-out",
 				// Steady dot, not pulsing, pulsing on a static badge
 				// gets annoying after a few seconds of monitoring.
 			}}
@@ -354,9 +357,10 @@ function LiveBadge({ connection }: { connection: LiveConnectionState }) {
 					borderRadius: "50%",
 					background: color,
 					display: "inline-block",
+					transition: "background-color var(--ocv-motion-state) ease-out",
 				}}
 			/>
-			{label}
+			<span className="ocv-copy-reveal" key={label}>{label}</span>
 		</span>
 	);
 }

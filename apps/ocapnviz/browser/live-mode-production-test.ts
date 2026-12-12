@@ -430,10 +430,16 @@ try {
 	const context = await browser.newContext({
 		viewport: { width: 1440, height: 900 },
 		colorScheme: "dark",
+		reducedMotion: "no-preference",
 	});
 	await context.addInitScript(() => {
 		localStorage.removeItem("ocapnviz:app-state");
 		localStorage.removeItem("ocapnviz:theme");
+		document.addEventListener("animationstart", (event) => {
+			if (event.target instanceof HTMLCanvasElement && event.animationName === "ocv-fade-in") {
+				event.target.dataset.revealed = "";
+			}
+		});
 	});
 	const page = await context.newPage();
 	page.setDefaultTimeout(UI_TIMEOUT_MS);
@@ -444,8 +450,12 @@ try {
 	if (new URL(page.url()).hash !== "") {
 		throw new Error(`the page kept the capability in its address: ${page.url()}`);
 	}
-	const canvas = page.locator("canvas#ocv-pixi");
+	const canvas = page.locator("canvas#ocv-pixi[data-painted][data-revealed]");
 	await canvas.waitFor({ state: "visible" });
+	await page.waitForFunction(() => {
+		const canvas = document.getElementById("ocv-pixi");
+		return canvas != null && getComputedStyle(canvas).opacity === "1";
+	});
 	await liveFeedSessionOpen(page).waitFor({
 		state: "visible",
 	});

@@ -3,7 +3,7 @@
 
 import { type ComponentPropsWithRef, useImperativeHandle, useRef } from "react";
 import { classNames } from "./classes.ts";
-import { useModalHeight } from "./modal_height.ts";
+import { useCardHeight } from "./card_height.ts";
 
 type SurfaceSizing = {
 	/** The surface already sizes its own content viewport. */
@@ -17,7 +17,7 @@ export function ModalCard(
 ) {
 	const shell = useRef<HTMLDivElement>(null);
 	useImperativeHandle(ref, () => shell.current!, []);
-	useModalHeight(shell, !fixedHeight);
+	useCardHeight(shell, !fixedHeight);
 	return (
 		<div
 			{...card}
@@ -33,7 +33,7 @@ export function ModalForm(
 ) {
 	const shell = useRef<HTMLFormElement>(null);
 	useImperativeHandle(ref, () => shell.current!, []);
-	useModalHeight(shell, !fixedHeight);
+	useCardHeight(shell, !fixedHeight);
 	return (
 		<form
 			{...form}

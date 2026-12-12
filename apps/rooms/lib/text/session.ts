@@ -9,15 +9,14 @@ import type { FailureWords } from "./failure.ts";
 import type { RoomsErrorCode } from "../error_codes.ts";
 
 export const sessionSetupTitle = "Choose a session";
-export const sessionSetupLead =
-	"Your rooms, messages and settings live in a session. Pick where this browser keeps its session.";
+export const sessionSetupLead = "Your session holds your conversations, drafts, and settings. Choose where to keep it.";
 
 export const sessionLocalTitle = "This browser";
 /** What is local is the session, not what you say. Messages in a room go to
  * the server like any chat app, so the row makes no privacy claim. It names
  * the cost of keeping the session here, which is the reason to pick the other
  * option. */
-export const sessionLocalHint = "Clear the browser and your session is gone. There's no copy anywhere else.";
+export const sessionLocalHint = "This session stays in this browser.";
 export const sessionLocalCommit = "Use this browser";
 /** Said when the page could not open its session for a reason Rooms cannot
  * name. The browser console holds the cause, and the one act under it says
@@ -29,7 +28,7 @@ export const bootReload = "Reload";
 export const sessionSharedTitle = "Shared session";
 /** The reader pastes a link. That the link is a capability is true but not
  * what this row is for. */
-export const sessionSharedHint = "Use a session another device or a server is already keeping.";
+export const sessionSharedHint = "Connect to a session on another device or server.";
 /** Named for what a reader pastes. The hint explains the form, for somebody
  * matching it against a printed capability. */
 export const sessionSharedFieldLabel = "Session link";
@@ -39,8 +38,7 @@ export const sessionSharedCommit = "Attach";
 /** The option that is drawn shut. It shows the choice that will exist
  * instead of offering a control that would refuse. */
 export const sessionSignInTitle = "Sign in";
-export const sessionSignInHint =
-	"Keep your session on a server and sign in from any device, instead of carrying a link around.";
+export const sessionSignInHint = "Keep your session on a server and sign in to it from any device.";
 export const sessionSignInState = "Not available";
 
 /** The Rooms server line under the session choices. It is how this browser is

@@ -22,6 +22,7 @@
 
 import type { ReactNode } from "react";
 import { Said } from "./Said.tsx";
+import { TextLine } from "./TextLine.tsx";
 
 interface FieldWiring {
 	id: string;
@@ -73,9 +74,9 @@ export function Field(
 					</>
 				)}
 			</label>
-			{refused && <Said id={saidId} kind="failure">{said}</Said>}
+			<Said id={refused ? saidId : undefined} kind="failure">{said}</Said>
 			{children({ id, describedBy, invalid: refused ? true : undefined })}
-			{hint !== undefined && <p className="hint" id={hintId}>{hint}</p>}
+			{hint !== undefined && <TextLine id={hintId} guidance>{hint}</TextLine>}
 		</div>
 	);
 }

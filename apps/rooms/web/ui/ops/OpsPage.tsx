@@ -11,7 +11,7 @@
 // `OpsRoute` is the navigation logic and draws nothing. This module is what
 // `App` puts in the content cell, loaded when the address stands in /ops.
 
-import { lazy, type ReactNode, Suspense, useEffect } from "react";
+import { lazy, type ReactNode, useEffect } from "react";
 import {
 	opsEditCapabilitySet,
 	opsIndex,
@@ -37,7 +37,7 @@ import { OPS_PANES, opsAddress, type OpsPaneFace, paneCapsHeld, paneOf } from ".
 import { useSessionPermission } from "../hooks.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { OpsLoading } from "./Loading.tsx";
+import { DeferredSurface } from "../Loading.tsx";
 import { opsListenersLoading, opsPeeredRoomsLoading, opsVisualizerStatusLoading } from "../../../lib/text/ops.ts";
 
 const ListenersPane = lazy(() => loadListenersPane());
@@ -62,9 +62,9 @@ function HeldPane(
 	return (
 		<div id={panelId} className="ops-panel card-plane">
 			<ErrorBoundary part={`${what} pane`}>
-				<Suspense fallback={<OpsLoading what={what} />}>
-					{ready ? children : <OpsLoading what={what} />}
-				</Suspense>
+				<DeferredSurface what={what} layout="pane" waiting={!ready}>
+					{children}
+				</DeferredSurface>
 			</ErrorBoundary>
 		</div>
 	);
@@ -79,7 +79,7 @@ function GateCard({ pane, canEdit }: { pane: OpsPaneFace; canEdit: boolean }) {
 	const browser = useRoomsBrowser();
 	const single = pane.caps.length === 1 ? OPS_CATALOG[pane.caps[0]] : null;
 	return (
-		<section className="ops-gate ops-card card-plane" id={`opsGate-${pane.path}`}>
+		<section className="ops-gate ops-card card-plane" data-arrival="fade" id={`opsGate-${pane.path}`}>
 			<h2>{single?.label ?? pane.label}</h2>
 			{single !== null
 				? (
@@ -133,6 +133,7 @@ function OpsNav(
 		<nav
 			id="opsNav"
 			className="ops-nav"
+			data-arrival="rise"
 			data-count={String(panes.length)}
 			aria-labelledby="operationsTitle"
 		>
@@ -183,7 +184,7 @@ export function OpsMain({ segment }: { segment: string | null }) {
 			{heldPanes.length > 1 && <OpsNav panes={heldPanes} selected={open ? pane : null} held={held} />}
 			<div className="ops-page-body">
 				{segment !== null && pane === null && (
-					<section className="ops-card card-plane ops-gate" id="opsNotFound">
+					<section className="ops-card card-plane ops-gate" data-arrival="fade" id="opsNotFound">
 						<h2>{opsNotFoundTitle}</h2>
 						<p>{opsNotFoundSaid(segment)}</p>
 						{
@@ -210,7 +211,7 @@ export function OpsMain({ segment }: { segment: string | null }) {
 				)}
 				{segment === null && heldPanes.length === 0 && (
 					<>
-						<p className="lead">{opsNothingHeld}</p>
+						<p className="lead" data-arrival="fade">{opsNothingHeld}</p>
 						{OPS_PANES.map((face) => <GateCard key={face.id} pane={face} canEdit={canEdit} />)}
 					</>
 				)}
@@ -226,7 +227,7 @@ export function OpsMain({ segment }: { segment: string | null }) {
 					</HeldPane>
 				)}
 				{open && pane?.id === "operator" && (
-					<div id="operatorOpsPanel" className="ops-panel card-plane">
+					<div id="operatorOpsPanel" className="ops-panel card-plane" data-arrival="fade">
 						<OperatorPane
 							operatorHeld={held.operator}
 							operator={s.operator}

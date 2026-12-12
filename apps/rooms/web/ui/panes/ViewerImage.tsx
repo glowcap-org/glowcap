@@ -9,7 +9,7 @@
 // a reader has to manage, and scrolling is the gesture they already have.
 
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { still, TRAVEL } from "../motion.ts";
+import { fillIn, still, TRAVEL } from "../motion.ts";
 
 export function ViewerImage(
 	{ src, alt, dimensions, actual, oversized, onMeasure, onGutter, image, zoomFrom, onToggle, onBackdrop }: {
@@ -188,7 +188,10 @@ export function ViewerImage(
 					width: dimensions.width * (actual ? 1 : fit),
 					height: dimensions.height * (actual ? 1 : fit),
 				}}
-				onLoad={measure}
+				onLoad={(event) => {
+					measure();
+					fillIn(event.currentTarget, .45);
+				}}
 			/>
 		</div>
 	);

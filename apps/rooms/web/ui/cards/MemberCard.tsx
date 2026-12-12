@@ -197,9 +197,9 @@ function MemberDialog(
 				<div className="modal-body">
 					<ModalHead
 						titleId="membercardTitle"
+						mark={<PresenceAvatar name={view.name} state={presence.state} />}
 						title={
 							<>
-								<PresenceAvatar name={view.name} state={presence.state} />
 								<span className="membercard-name">{view.name}</span>
 								{view.you && <span className="membercard-you">(you)</span>}
 								{view.mark !== null && (

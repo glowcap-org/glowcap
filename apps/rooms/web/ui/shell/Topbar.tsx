@@ -7,16 +7,14 @@
 // screen. A header that several functions each set part of ends up with one of
 // them rewriting a label another left describing a wait that was over.
 
-import { memo } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import { RollingCount } from "../RollingCount.tsx";
-import { railToggleLabel } from "../../../lib/text/controls.ts";
+import { still, TRAVEL } from "../motion.ts";
 import {
 	factLineNotOpen,
 	markPrivateRoom,
 	memberOffline,
 	membersTitle,
-	railHide,
-	railShow,
 	titleAboutDirectory,
 	titleAboutDm,
 	titleAboutRoom,
@@ -42,7 +40,7 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOpenModal } from "../modal.ts";
 import { useRoomsState } from "../hooks.ts";
-import { NO_MEMBERS, unreadTotal } from "../store/projection.ts";
+import { NO_MEMBERS } from "../store/projection.ts";
 import { directoryName, roomCalled } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 
@@ -88,6 +86,7 @@ function TopbarPane(
 		mobile,
 		railShown,
 		rosterShown,
+		onToggleRoster,
 		settingsOpen,
 		standing,
 		follows,
@@ -103,6 +102,7 @@ function TopbarPane(
 		mobile: boolean;
 		railShown: boolean;
 		rosterShown: boolean;
+		onToggleRoster: () => void;
 		settingsOpen: boolean;
 		/** Where the reader stands in this room, whichever level is answering. */
 		standing: string;
@@ -119,7 +119,6 @@ function TopbarPane(
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
-	const unread = useRoomsState(unreadTotal);
 	const roster = useRoomsState((state) =>
 		conv?.type === "room" ? state.members.get(conv.key) ?? NO_MEMBERS : NO_MEMBERS
 	);
@@ -129,35 +128,34 @@ function TopbarPane(
 	const away = useRoomsState((state) =>
 		conv?.type === "dm" ? awayOf(awayWords(state.convs, state.members), conv.dir, conv.id) : null
 	);
-	// The rail toggle is the bar's one constant, whatever the cell shows.
-	const railToggle = (
-		<IconButton
-			id="backBtn"
-			className={unread > 0 ? "mark-btn has-unread" : "mark-btn"}
-			icon="mark-line"
-			label={railToggleLabel}
-			size={mobile ? "large" : "normal"}
-			title={railShown ? railHide : railShow}
-			aria-pressed={railShown}
-			onClick={() => browser.showRail(true)}
-		/>
+	const railSpace = <span className="rail-toggle-space" aria-hidden="true" />;
+	const settings = (
+		<span className="topbar-settings" data-revealed={!railShown || undefined} inert={railShown}>
+			<span className="soft-reveal" data-revealed={!railShown || undefined}>
+				<SettingsButton
+					id={railShown ? undefined : "settingsBtn"}
+					mobile={mobile}
+					settingsOpen={settingsOpen}
+				/>
+			</span>
+		</span>
 	);
 	if (ops) {
 		return (
 			<header className="topbar">
-				{railToggle}
 				{
 					/* The plain word, in the conversation title's own chip: a
 				    conversation title carries no product logo, and the rail
 				    toggle beside this already wears the mark. */
 				}
 				<h1 id="roomTitle">
+					{railSpace}
 					<span className="title-chip">
 						<span id="operationsTitle">{operationsTitle}</span>
 					</span>
 				</h1>
 				<span className="spacer" />
-				{!railShown && <SettingsButton id="settingsBtn" mobile={mobile} settingsOpen={settingsOpen} />}
+				{settings}
 			</header>
 		);
 	}
@@ -205,8 +203,8 @@ function TopbarPane(
 		});
 	return (
 		<header className="topbar">
-			{railToggle}
 			<h1 id="roomTitle">
+				{railSpace}
 				<span className="title-chip">
 					{conv === null
 						? (
@@ -287,7 +285,7 @@ function TopbarPane(
 				    on this bar when it is away. It sits to the left of standing,
 				    not beside members. That end of the bar is already the roster. */
 			}
-			{!railShown && <SettingsButton id="settingsBtn" mobile={mobile} settingsOpen={settingsOpen} />}
+			{settings}
 			{
 				/* Where the reader stands in this one room. The innermost of the three
 			    levels, and the only one that belongs to a conversation rather than
@@ -317,23 +315,59 @@ function TopbarPane(
 				    reason. A phone draws no column there, so it has nothing to put
 				    away. */
 			}
-			<IconButton
-				id="membersToggle"
-				icon="group"
+			<MembersControl
 				label={isRoom && counted ? said : membersTitle}
-				size={mobile ? "large" : "normal"}
-				badge={conv?.type === "room" && counted
-					? <RollingCount count={memberCount} said={memberCount > 99 ? "99+" : undefined} of={conv.key} />
-					: undefined}
+				mobile={mobile}
+				count={memberCount}
+				room={isRoom && counted ? conv.key : null}
 				// Past two digits the exact number stops being what anyone reads: a
 				// room of 143 and a room of 178 are the same room to a reader. The
 				// roster behind the button keeps the real figure, as does the label
 				// the button answers to.
-				aria-pressed={rosterShown}
+				pressed={rosterShown}
 				hidden={!isRoom && (conv !== null || mobile)}
-				onClick={() => browser.showRoster(!rosterShown)}
+				onClick={onToggleRoster}
 			/>
 		</header>
+	);
+}
+
+function MembersControl({ label, mobile, count, room, pressed, hidden, onClick }: {
+	label: string;
+	mobile: boolean;
+	count: number;
+	room: string | null;
+	pressed: boolean;
+	hidden: boolean;
+	onClick(): void;
+}) {
+	const control = useRef<HTMLButtonElement>(null);
+	const width = useRef(0);
+	const resizing = useRef<Animation | undefined>(undefined);
+	const badge = room === null ? "" : count > 99 ? "99+" : String(count);
+	useLayoutEffect(() => {
+		const button = control.current;
+		if (button == null) return;
+		const from = resizing.current?.playState === "running" ? button.offsetWidth : width.current;
+		resizing.current?.cancel();
+		resizing.current = undefined;
+		const to = button.offsetWidth;
+		width.current = to;
+		if (!from || !to || Math.abs(from - to) < 1 || still()) return;
+		resizing.current = button.animate([{ width: `${from}px` }, { width: `${to}px` }], TRAVEL);
+	}, [badge, hidden, mobile]);
+	return (
+		<IconButton
+			id="membersToggle"
+			ref={control}
+			icon="group"
+			label={label}
+			size={mobile ? "large" : "normal"}
+			badge={room === null ? undefined : <RollingCount count={count} said={badge} of={room} />}
+			aria-pressed={pressed}
+			hidden={hidden}
+			onClick={onClick}
+		/>
 	);
 }
 

@@ -149,7 +149,7 @@ await viewer.waitForTimeout(1200);
 await heldStill(viewer, settled);
 
 // mira opens it on her phone.
-await glideClick(mira, mira.locator("#backBtn:visible, #railToggle:visible").first());
+await glideClick(mira, mira.locator("#roomsRailToggle"));
 // The sidebar slides in, and the pointer waits for it to stop.
 const row = mira.locator("#dmList li .rname", { hasText: /^ren$/ });
 await row.waitFor({ state: "visible", timeout: 30_000 });

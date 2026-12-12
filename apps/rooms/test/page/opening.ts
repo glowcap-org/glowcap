@@ -20,7 +20,7 @@ import { helpAboutCredit } from "../../lib/text/help.ts";
 import { busyToggleKeepsKeyboard } from "./busy_keyboard.ts";
 import * as linked from "./linked.ts";
 import { proveLockupSurvivesHandoff, proveOpeningWithoutGpu, withoutOpeningGpu } from "./opening_mark.ts";
-import { proveOpeningWithoutMotion } from "./opening_motion.ts";
+import { proveConversationArrival, proveOpeningWithoutMotion } from "./opening_motion.ts";
 import { watchAttachHandoff } from "./attach_handoff.ts";
 import { proveSessionOpenFailure, proveUnavailablePage } from "./opening_failures.ts";
 import { proveServerConnection, proveServerOffers } from "./server_selection.ts";
@@ -99,15 +99,15 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 	}
 	// The member column stands beside the join card, so its button is there to
 	// put it away, and counts nothing while there is no room to count.
-	const beside = () =>
-		tab.evaluate(() => ({
-			column: (document.getElementById("memberPane")?.getBoundingClientRect().width ?? 0) > 0,
-			button: document.getElementById("membersToggle")?.textContent ?? null,
-		}));
+	const column = tab.locator("#memberPane");
+	const button = tab.locator("#membersToggle");
+	const beside = async () => ({ column: await column.isVisible(), button: await button.textContent() });
 	const stood = await beside();
-	await tab.click("#membersToggle").catch(() => fail("the join card's member column has no button to hide it"));
+	await button.click();
+	await column.waitFor({ state: "hidden" });
 	const away = await beside();
-	await tab.click("#membersToggle");
+	await button.click();
+	await column.waitFor();
 	if (!stood.column || stood.button !== "" || away.column || !(await beside()).column) {
 		fail(
 			`the members button beside the join card did not hide and show its column, uncounted: ${
@@ -333,7 +333,8 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 		const toast = document.querySelector<HTMLElement>("dialog.modal[open] #toasts .toast");
 		return toast?.dataset.kind === "failure";
 	}, { timeout: 5_000 }).catch(() => fail("a refused copy did not answer above Settings"));
-	await tab.click(".toast-dismiss");
+	await tab.locator(".toast-dismiss").press("Enter");
+	await tab.locator("button:focus:has(#directoryLocator)").waitFor({ timeout: 5_000 });
 	await tab.waitForFunction(() => document.querySelector("#toasts .toast") === null, { timeout: 5_000 })
 		.catch(() => fail("dismissing the copy toast left it on screen"));
 	await tab.evaluate(() => {
@@ -590,7 +591,7 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 	// included.
 	await tab.fill("#nick", "web-alice");
 	await tab.fill("#newRoomInput", "lobby");
-	await tab.press("#newRoomInput", "Enter");
+	await proveConversationArrival(tab, () => tab.press("#newRoomInput", "Enter"));
 
 	// The composer's line input becomes usable once we are in the room.
 	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });

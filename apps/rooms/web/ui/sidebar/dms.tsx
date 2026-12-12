@@ -11,6 +11,8 @@ import { useShallow } from "zustand/react/shallow";
 import { dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
 import {
 	dmJoinARoomFirst,
+	dmJoinFirstAction,
+	dmJoinFirstTail,
 	dmMemberNamePlaceholder,
 	dmMessageAMember,
 	dmOnDirectory,
@@ -33,6 +35,9 @@ import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { Empty, heldBack, nothingMatches, RowClose } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";
+import type { AddField } from "./NamePanel.tsx";
+
+type JoinPanel = Pick<AddField, "id" | "open" | "onOpen">;
 
 function DmRow(
 	{ conv, unread, online, where, home, phase, here, canInteract, onOpen, onClose, onAbout }: {
@@ -177,7 +182,7 @@ function DmRow(
  * else to it: what is left is still by name, in the order it has always been
  * in. */
 function DmRows(
-	{ convs, unreads, activeKey, inARoom, dirs, home, canInteract, shows, onOpen, onClose, onAbout }: {
+	{ convs, unreads, activeKey, inARoom, dirs, home, canInteract, roomPanel, shows, onOpen, onClose, onAbout }: {
 		convs: ReadonlyMap<string, Conv>;
 		unreads: ReadonlyMap<string, Unread>;
 		activeKey: string | null;
@@ -191,6 +196,7 @@ function DmRows(
 		dirs: ReadonlyMap<DirId, DirView>;
 		home: DirId | null;
 		canInteract: boolean;
+		roomPanel: JoinPanel;
 		/** Whether the reader is looking at this row. The same question the
 		 * rooms list is asked, so one answer covers the whole rail. */
 		shows: (row: RailRow) => boolean;
@@ -207,8 +213,30 @@ function DmRows(
 	const open = rows.filter((conv) => shows(dmRow(conv, unreadOf(conv.key))));
 	const hidden = rows.length - open.length;
 	if (rows.length === 0) {
+		if (!paused && !inARoom && canInteract) {
+			return (
+				<Empty
+					guidance
+					text={
+						<>
+							<Button
+								variant="link"
+								className="inline-link"
+								aria-controls={roomPanel.id}
+								aria-expanded={roomPanel.open}
+								onClick={() => roomPanel.onOpen(!roomPanel.open)}
+							>
+								{dmJoinFirstAction}
+							</Button>
+							{dmJoinFirstTail}
+						</>
+					}
+				/>
+			);
+		}
 		return (
 			<Empty
+				guidance={!paused}
 				text={paused ? nothingWhilePaused : inARoom ? dmMessageAMember : dmJoinARoomFirst}
 			/>
 		);
@@ -287,6 +315,7 @@ function dmNameOffersFor(
 export function DirectMessages(
 	{
 		canInteract,
+		roomPanel,
 		convs,
 		unreads,
 		activeKey,
@@ -303,6 +332,7 @@ export function DirectMessages(
 		onAbout,
 	}: {
 		canInteract: boolean;
+		roomPanel: JoinPanel;
 		convs: ReadonlyMap<string, Conv>;
 		unreads: ReadonlyMap<string, Unread>;
 		activeKey: string | null;
@@ -342,6 +372,7 @@ export function DirectMessages(
 		>
 			<DmRows
 				canInteract={canInteract}
+				roomPanel={roomPanel}
 				convs={convs}
 				unreads={unreads}
 				activeKey={activeKey}

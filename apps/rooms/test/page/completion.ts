@@ -46,6 +46,8 @@ export async function run(tab: Page, second: Page): Promise<void> {
 			}));
 			fail(`typing @bart never raised the completion list; the page held ${JSON.stringify(saw)}`);
 		});
+	const popupArrival = await tab.locator("#completePop").evaluate((popup) => getComputedStyle(popup).animationName);
+	if (popupArrival !== "rise-in") fail("the completion list needs a fade and rise when it appears");
 	await tab.press("#line", "Enter");
 	const completed = await tab.inputValue("#line");
 	if (completed !== "@bartholomew-longname ") {

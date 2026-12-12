@@ -1,17 +1,16 @@
 import { type RefObject, useLayoutEffect } from "react";
 import { still } from "./motion.ts";
 
-/** The scroll body lays out up to the viewport cap independently of the card.
- * The card can then follow loads, tab changes, and inline confirmation steps. */
-export function useModalHeight(card: RefObject<HTMLElement | null>, fitted: boolean): void {
+/** Measure the body independently so the shell can follow its natural height
+ * while the fields and scroll region lay out normally. */
+export function useCardHeight(card: RefObject<HTMLElement | null>, fitted: boolean): void {
 	useLayoutEffect(() => {
 		const shell = card.current;
-		const content = shell?.querySelector<HTMLElement>(":scope > .modal-body");
+		const content = shell?.querySelector<HTMLElement>(":scope > :is(.modal-body, .join-body)");
 		const layer = shell?.closest("dialog");
-		if (!fitted || shell == null || content == null || layer == null) return;
+		if (!fitted || shell == null || content == null) return;
 
 		const style = getComputedStyle(shell);
-		const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
 		const time = style.getPropertyValue("--motion-open").trim();
 		const duration = parseFloat(time) * (time.endsWith("ms") ? 1 : 1000);
 		const easing = style.getPropertyValue("--ease-travel").trim();
@@ -19,11 +18,14 @@ export function useModalHeight(card: RefObject<HTMLElement | null>, fitted: bool
 		let motion: Animation | undefined;
 		const observer = new ResizeObserver(([entry]) => {
 			const bodyHeight = entry?.borderBoxSize[0]?.blockSize ?? content.offsetHeight;
-			if (!layer.open || bodyHeight === 0) {
+			if (layer?.open === false || bodyHeight === 0) {
 				natural = undefined;
+				motion?.cancel();
+				motion = undefined;
 				return;
 			}
-			const next = bodyHeight + borders;
+			const next = bodyHeight + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth) +
+				parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
 			const previous = natural;
 			natural = next;
 			if (previous === undefined || Math.abs(previous - next) < 1) return;

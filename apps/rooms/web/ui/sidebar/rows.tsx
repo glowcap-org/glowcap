@@ -1,6 +1,7 @@
 // Rows in the rooms rail: a room you are in, a directory with nothing open,
 // an invitation waiting, and the mark that ends a row.
 
+import type { ReactNode } from "react";
 import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
 import { joinRefusalKeys } from "../admission_feedback.ts";
 import { Said } from "../Said.tsx";
@@ -38,9 +39,11 @@ import {
 } from "../../../lib/text/conversation.ts";
 import { railFrom, railIn, railLeave, railNoRoomsYet } from "../../../lib/text/rail.ts";
 import { classNames } from "../classes.ts";
+import { useTextArrival } from "../text_arrival.ts";
 
-export function Empty({ text }: { text: string }) {
-	return <li className="empty">{text}</li>;
+export function Empty({ text, guidance }: { text: ReactNode; guidance?: boolean }) {
+	const row = useTextArrival<HTMLLIElement>(text, true);
+	return <li className={classNames("empty", guidance && "guidance")} ref={row}>{text}</li>;
 }
 
 /** Visible before discovery or admission has produced a durable room row. */

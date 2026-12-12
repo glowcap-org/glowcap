@@ -137,6 +137,7 @@
 	--motion-arrive: 160ms;
 	--motion-travel: 200ms;
 	--motion-open: 240ms;
+	--motion-rise: 4px;
 	--ease-travel: cubic-bezier(.22, 1, .36, 1);
 
 	color-scheme: light;

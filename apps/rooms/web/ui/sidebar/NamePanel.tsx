@@ -160,6 +160,7 @@ export function NamePanel(
 	}: AddField,
 ) {
 	const field = useRef<HTMLInputElement>(null);
+	const openedFrom = useRef<HTMLElement | null>(null);
 	// The destination menu, when this panel has one. Its holder is the panel
 	// itself, so a press on the line that opens it, or anywhere else the panel
 	// offers, is not "somewhere else".
@@ -194,6 +195,7 @@ export function NamePanel(
 	// whichever heading holds this panel, and the dismissal region below already
 	// names it this way.
 	const toggle = () => document.getElementById(id + "Btn");
+	const control = `button[aria-controls="${id}"]`;
 
 	// The field exists to be typed in, so it takes the caret as it opens.
 	//
@@ -208,9 +210,12 @@ export function NamePanel(
 	// still showing it.
 	useEffect(() => {
 		if (showing) {
+			const active = document.activeElement;
+			openedFrom.current = active instanceof HTMLElement && active.matches(control) ? active : null;
 			field.current?.focus();
 			return;
 		}
+		openedFrom.current = null;
 		setPicking(false);
 		if (link == null) {
 			setLocalValue("");
@@ -229,7 +234,7 @@ export function NamePanel(
 	// document so that scrolling to a row cannot scroll the rail out from under
 	// it, which takes it off the path a press travels; it names this panel, and
 	// this panel names it back.
-	const mine = `#${id}, #${id}Btn, [data-menu-in="${id}"]`;
+	const mine = `#${id}, ${control}, [data-menu-in="${id}"]`;
 	const region = link == null ? mine : `${mine}, ${link.form}`;
 	useDismissOnClickOutside(showing, region, () => onOpen(false));
 
@@ -239,7 +244,8 @@ export function NamePanel(
 	// and not only this one.
 	const close = () => {
 		onOpen(false);
-		toggle()?.focus();
+		const opener = openedFrom.current;
+		(opener?.isConnected ? opener : toggle())?.focus();
 	};
 
 	const mark = roomPreset === "open" ? sigil : roomMarkGlyph(roomPreset, 13);
@@ -315,7 +321,8 @@ export function NamePanel(
 					// this panel's too, and naming each new control here is how the
 					// next one gets forgotten.
 					const to = e.relatedTarget;
-					if (to !== toggle() && !(to instanceof Node && panel.current?.contains(to) === true)) {
+					if (to instanceof Element && to.matches(control)) return;
+					if (!(to instanceof Node && panel.current?.contains(to) === true)) {
 						onOpen(false);
 					}
 				}}
@@ -361,7 +368,7 @@ export function NamePanel(
 				   and decides that by containment: a list rendered anywhere else would
 				   put the panel away on the way to its own rows. */
 			}
-			{suggest.list !== null && (
+			{showing && suggest.list !== null && (
 				<MenuLayer holder={panel} layer={offered} owner={id} className="rail-offers">
 					{suggest.list}
 				</MenuLayer>
@@ -423,7 +430,7 @@ export function NamePanel(
 					<span className="rwhere-change">{railChange}</span>
 				</Button>
 			)}
-			{picks !== undefined && picking && (
+			{showing && picks !== undefined && picking && (
 				<MenuLayer holder={panel} layer={layer} owner={id}>
 					{picks(() => {
 						setPicking(false);

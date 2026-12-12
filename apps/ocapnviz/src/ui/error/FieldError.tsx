@@ -8,22 +8,25 @@ import { c, FONT, SIZE, SPACE } from "../tokens.ts";
  * passing the returned error in. Pure presentation. No bus
  * subscription.
  */
-export function FieldError({ error }: { error: EngineError | null }) {
-	if (!error) return null;
+export function FieldError({ error, className = "" }: { error: EngineError | null; className?: string }) {
 	return (
 		<div
 			role="alert"
+			className={`ocv-field-error ${className}`}
 			style={{
-				marginTop: SPACE.xs,
 				fontFamily: FONT.sans,
 				fontSize: SIZE.xs,
 				color: c.danger,
 			}}
 		>
-			<span style={{ fontWeight: 600 }}>{error.detail}</span>
-			<span style={{ color: c.textMuted, marginLeft: SPACE.xs }}>
-				{error.recovery}
-			</span>
+			{error && (
+				<div className="ocv-copy-reveal" key={error.detail} style={{ marginTop: SPACE.xs }}>
+					<span style={{ fontWeight: 600 }}>{error.detail}</span>{" "}
+					<span style={{ color: c.textMuted, marginLeft: SPACE.xs }}>
+						{error.recovery}
+					</span>
+				</div>
+			)}
 		</div>
 	);
 }

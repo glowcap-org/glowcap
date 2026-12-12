@@ -3,7 +3,9 @@
 // the rails and composer stranded outside the scaled viewport.
 
 import type { Browser } from "playwright";
+import { dmJoinFirstAction } from "../../lib/text/rail.ts";
 import { fail } from "../support/fail.ts";
+import { establishLocalSession } from "../support/session_setup.ts";
 
 export async function proveFocusKeepsMobileViewport(browser: Browser, httpPort: number): Promise<void> {
 	const context = await browser.newContext({
@@ -40,6 +42,32 @@ export async function proveFocusKeepsMobileViewport(browser: Browser, httpPort: 
 			);
 		if (undersized.length > 0) {
 			fail(`mobile controls can still trigger focus zoom: ${JSON.stringify(undersized)}`);
+		}
+		await establishLocalSession(page);
+		await page.locator("#roomsRailToggle").tap();
+		const inline = page.getByRole("button", { name: dmJoinFirstAction, exact: true });
+		const sentence = await inline.evaluate((link) => {
+			const tail = [...(link.parentElement?.childNodes ?? [])].find(
+				(node) => node instanceof Text && node.data.trim() !== "",
+			);
+			if (!(tail instanceof Text)) return false;
+			const range = document.createRange();
+			range.setStart(tail, 1);
+			range.setEnd(tail, 3);
+			const first = range.getBoundingClientRect();
+			const button = link.getBoundingClientRect();
+			return first.left >= button.right - 1 &&
+				Math.abs((first.top + first.bottom) - (button.top + button.bottom)) < 4;
+		});
+		if (!sentence) fail("the Direct Messages prompt split its inline action from the sentence");
+		for (const trigger of [inline, page.locator("#newRoomBtn")]) {
+			await trigger.tap();
+			await page.locator("#newRoomInput:focus").waitFor();
+			if (await inline.getAttribute("aria-expanded") !== "true") fail("the join controls disagree");
+			await page.keyboard.press("Escape");
+			if (!(await trigger.evaluate((control) => control === document.activeElement))) {
+				fail("closing the inline join panel did not return to its opener");
+			}
 		}
 	} finally {
 		await context.close();

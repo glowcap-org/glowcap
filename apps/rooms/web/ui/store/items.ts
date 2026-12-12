@@ -301,6 +301,7 @@ function historyItems(projection: PageProjection, lines: readonly HistoryLine[])
 		return stamped({
 			kind: "chat",
 			id: projection.allocItemId(),
+			restored: true,
 			from: line.from,
 			text: line.text,
 			mine: line.mine,

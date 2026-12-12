@@ -90,6 +90,7 @@ export function YourRooms(
 	if (total === 0 && pending == null) {
 		return (
 			<Empty
+				guidance={!paused && !openingDirectory}
 				text={paused ? nothingWhilePaused : openingDirectory ? railReachingDirectory : railRoomsAppearHere}
 			/>
 		);

@@ -71,7 +71,7 @@ export function CeilingQuestion({ label, noneSaid, answer, permissions, availabl
 								<strong>{row.name}</strong>
 								{row.said}
 								{(row.mode === "within" || row.mode === "all") && available != null && (
-									<em className="choice-aside">{allows(row.mode)}</em>
+									<span className="choice-aside">{allows(row.mode)}</span>
 								)}
 							</Choice>
 							{row.mode === "custom" && answer.mode === "custom" && (

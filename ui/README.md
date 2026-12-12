@@ -6,7 +6,7 @@ vocabulary built from the palette (text-safe accent and teal ink, control radii,
 overlay cover, chrome frost):
 
 ```text
-tokens.css   palette, type, the mark's two readings, and shared product tokens
+tokens.css   palette, type, the mark, and shared product and motion tokens
 mark.css     how the still mark sits in a box, its bloom, and the wordmark lockup
 fonts/       IBM Plex Sans and IBM Plex Mono
 mark/        the live mushroom and its shader
@@ -24,6 +24,52 @@ control only when a third glowcap surface needs it. The wordmark lockup is
 shared because the Rooms sidebar and the site header show the same logotype.
 Shared token *names* still describe separate widgets: `--accent-ink` means
 readable accent text on both surfaces.
+
+## Design language
+
+The mushroom, warm palette, and responsive motion give glowcap room to be
+playful. The interface earns trust through readable type, familiar controls,
+and clear descriptions of what an action changes. The documentation site can
+be expressive on arrival. Rooms and ocapnviz carry that character into the
+details where people read, work, and make decisions.
+
+- Use italics for the maintainer's voice in the interface. Captions, field
+  hints, conversation introductions, and guidance in an empty panel can speak
+  directly to the reader. On the Rooms splash, “Lighting the lantern.” speaks
+  in that voice. Use upright text for labels, live status, and recovery so the
+  reader can scan them. Set protocol values and commands in monospace.
+- Use links for navigation and buttons for actions. Use tabs to reveal
+  related views and switches for settings that apply when toggled. When help
+  text names an existing setting or view, make that phrase an inline way to
+  open it. Label actions with a verb and give keyboard focus an immediate,
+  visible outline.
+- Let the same object move or resize when it changes position or dimensions.
+  A dialog, tab, or panel carries the content it opens with. Stable labels,
+  captions, and hints take that transition with the surface.
+  Navigation lays out the next conversation at its destination width. The
+  conversation's entrance fades and rises at that same width.
+  Pressing the roster button animates the width change within that view.
+- Fade copy in place when it appears or changes on its own. Keep the line and
+  its live region mounted on updates. In Rooms, `TextLine` applies this to
+  guidance and status, and `Said` applies it to action feedback. Italics mark
+  the voice of the copy regardless of how it arrived.
+- A placeholder and its result each arrive in the slot they share. Start the
+  result's reveal when it can paint, including when an image decodes or a
+  canvas draws its first frame. Keep the background steady through that
+  handoff.
+- Pair a short rise with a fade when a new row or control takes its place.
+  Keep the focus ring readable while an opening surface takes the keyboard,
+  and respect reduced motion.
+- A timed refusal gives its retry countdown a small italic line. The warning
+  announces the refusal once and the countdown stays readable as it updates.
+- Check the waiting, completed, refused, and canceled states of every action.
+  A newly available control fades and travels into its slot. Closing controls
+  give up clicks and focus immediately, with a shorter fade out. Let HTML
+  disclosures grow with their content where the browser supports it. Keep
+  focus rings and text legible throughout the transition.
+- Describe state in plain language. Name the next action when the reader
+  can take one, and keep protocol terms when they carry a distinction the
+  reader needs to understand.
 
 ## What belongs here
 

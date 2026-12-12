@@ -131,8 +131,8 @@ try {
 	// ── The rail is the reader's, not the link's ─────────────────────────
 	// Navigation must not rearrange the furniture: whatever the reader left
 	// the rail doing, following an address leaves it doing.
-	// The rail's own control hides it; the conversation's mark brings it back.
-	await tab.click("#railToggle");
+	// The same mark closes and reopens it.
+	await tab.click("#roomsRailToggle");
 	await tab.waitForFunction(
 		() => document.querySelector(".app")?.classList.contains("rooms-hidden") === true,
 		undefined,
@@ -145,7 +145,7 @@ try {
 		{ timeout: 30_000 },
 	).catch(() => fail("back did not reach the first room with the rail closed"));
 	if (await railShown(tab)) fail("following an address opened the rail the reader had closed");
-	await tab.click("#backBtn");
+	await tab.click("#roomsRailToggle");
 	await tab.waitForFunction(
 		() => document.querySelector(".app")?.classList.contains("rooms-hidden") === false,
 		undefined,

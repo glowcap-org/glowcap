@@ -222,6 +222,7 @@ Deno.test("a closed object still draws, and a gone one draws nothing beside the 
 	assertEquals(line(stopped(ended, "gone")), "");
 	assertEquals(line(stopped(null, "gone")), "");
 	ok(opened(stopped(null, "gone")).includes(liveGone));
+	assertEquals(openedHead(frame(stopped(null, "gone"))).title, "Live record unavailable");
 });
 
 Deno.test("a gone object in a line with no words of its own says it is gone in the card's place", () => {

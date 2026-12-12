@@ -11,11 +11,9 @@ import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-	composerAttach,
 	composerAttachedFiles,
 	composerCommand,
 	composerCommandLike,
-	composerEmoji,
 	composerFilesOnLine,
 	composerMessage,
 	composerMessageDirectly,
@@ -47,7 +45,7 @@ import { ComposerStatus } from "../composer/status.tsx";
 import { DraftSync, useDraftFailure } from "../composer/DraftSync.tsx";
 import { markerFor, wrapSelection } from "../composer/keys.ts";
 import { useOpenModal } from "../modal.ts";
-import { composerHintFormatting } from "../../../lib/text/writing.ts";
+import { ComposerTools } from "../composer/ComposerTools.tsx";
 import { useComposerFit } from "../composer/fit.tsx";
 import { DraftLinkPreviews } from "./LinkPreviews.tsx";
 import { useComposerReconnect } from "./ComposerReconnect.tsx";
@@ -562,57 +560,16 @@ export function Composer(
 						}}
 					/>
 					<div className="composer-actions">
-						<div className="composer-actions-left">
-							{
-								/* Drawn only where a file can go: a direct line, or a room whose
-						    membership holds the files facet. A control that can never work
-						    is not disabled but absent, the way the subject control is absent
-						    without the subject facet. A file that arrives anyway, by paste
-						    or drop, is told why in the log by the one admission all three
-						    ways share. */
-							}
-							{conversationTakesFiles(conv) && (
-								<IconButton
-									id={id("attachBtn")}
-									icon="clip"
-									label={composerAttach}
-									size={mobile ? "large" : "normal"}
-									variant="ghost"
-									disabled={!enabled}
-									onMouseDown={(e) => e.preventDefault()}
-									onClick={() => filePick.current?.click()}
-								/>
-							)}
-							<IconButton
-								id={id("emojiBtn")}
-								icon="smile"
-								label={composerEmoji}
-								size={mobile ? "large" : "normal"}
-								variant="ghost"
-								aria-controls={id("emojiPop")}
-								aria-expanded={emojiOpen}
-								disabled={!enabled}
-								onMouseDown={(e) => e.preventDefault()}
-								onClick={() => dispatch({ kind: "tray", open: !emojiOpen })}
-							/>
-							{
-								/* The way to the writing help. On a wide screen it is a link in
-						    the hint under an empty field. A phone draws no hint, so the
-						    same way stands here among the tools instead. */
-							}
-							{mobile && (
-								<IconButton
-									id={id("composerFormatting")}
-									icon="help"
-									label={composerHintFormatting}
-									size="large"
-									variant="ghost"
-									disabled={!enabled || conv?.type === "directory"}
-									onClick={(event) =>
-										openModalFrom(event.currentTarget, () => browser.openHelp("writing"))}
-								/>
-							)}
-						</div>
+						<ComposerTools
+							enabled={enabled}
+							mobile={mobile}
+							emojiOpen={emojiOpen}
+							onAttach={conversationTakesFiles(conv) ? () => filePick.current?.click() : undefined}
+							onToggleEmoji={() => dispatch({ kind: "tray", open: !emojiOpen })}
+							onFormatting={conv?.type === "directory"
+								? undefined
+								: (event) => openModalFrom(event.currentTarget, () => browser.openHelp("writing"))}
+						/>
 						<div className="composer-sessions" ref={setSessions} />
 						{join ?? (
 							<DirectReconnect

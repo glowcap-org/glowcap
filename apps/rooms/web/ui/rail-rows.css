@@ -337,7 +337,8 @@
 /* A sentence in a column this narrow wraps, and the card plane already holds
    every sentence it draws away from a last line of one word. The rail is the
    other plane that says things, so it holds the same line. */
-#roomList .empty {
+:is(#roomList, #dmList) .empty {
+	display: block;
 	padding: 6px var(--row-pad);
 	color: var(--ink-soft);
 	font-size: var(--type-ui);
@@ -376,6 +377,34 @@
 }
 .newroom.show {
 	display: grid;
+}
+.name-panel-slot:has(.newroom.show) {
+	position: relative;
+	z-index: 2;
+	display: grid;
+	grid-template-rows: 1fr;
+	animation: name-panel-open var(--motion-travel) var(--ease-travel);
+}
+.name-panel-slot:focus-within {
+	--name-panel-outset: 100vh;
+}
+/* Reveal the panel at its natural height so its input and menu anchor stay
+   steady as the slot makes room above the list. */
+.name-panel-content {
+	display: flow-root;
+	min-height: 0;
+}
+@keyframes name-panel-open {
+	from {
+		grid-template-rows: 0fr;
+		opacity: .65;
+		clip-path: inset(0 -32px calc(-1 * var(--name-panel-outset, 0px)));
+	}
+	to {
+		grid-template-rows: 1fr;
+		opacity: 1;
+		clip-path: inset(-24px -32px -20px);
+	}
 }
 /* The names this field can finish, hanging under it. It wears the composer's
    completion clothes and only has to be told where to stand: that list is

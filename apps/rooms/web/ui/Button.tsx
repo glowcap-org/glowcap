@@ -1,5 +1,6 @@
 import { classNames } from "./classes.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
+import { useTextArrival } from "./text_arrival.ts";
 // The rooms control whose meaning is carried by words, and the other half of
 // the pair `IconButton` opens: that component says text-bearing buttons are a
 // different family, and this is the family.
@@ -81,6 +82,8 @@ export function Button({
 	...button
 }: ButtonProps) {
 	const progress = useProgress(busy, busyDelay);
+	const label = progress && busyLabel != null ? busyLabel : children;
+	const labelRef = useTextArrival<HTMLSpanElement>(busyLabel != null ? label : null);
 	return (
 		<>
 			<button
@@ -93,7 +96,7 @@ export function Button({
 				data-block={block || undefined}
 				data-busy={progress || undefined}
 			>
-				{progress && busyLabel != null ? busyLabel : children}
+				{busyLabel != null ? <span ref={labelRef} className="button-label">{label}</span> : label}
 			</button>
 			<ControlProgress active={progress} label={button["aria-label"] ?? children} />
 		</>

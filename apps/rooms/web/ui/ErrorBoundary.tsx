@@ -33,7 +33,7 @@ export function CrashCard(
 	{ part, message, onRetry }: { part: string; message: string; onRetry: () => void },
 ) {
 	return (
-		<div className="crash" role="alert">
+		<div className="crash" data-arrival="rise" role="alert">
 			<h2>{crashPartTitle(part)}</h2>
 			<Said kind="failure">{message}</Said>
 			<p>{partSessionKept}</p>

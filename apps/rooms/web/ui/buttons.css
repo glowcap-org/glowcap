@@ -123,11 +123,8 @@
    variant is used sits inside something that is already a hover surface of
    its own, and a wash appearing inside a wash is two reveals for one gesture.
 
-   Not an underline, and that is a rule rather than a preference: the one thing
-   this interface underlines is a real link inside a message (`.bubble a`).
-   Spending the same mark on a control would make the two indistinguishable, and
-   one of them navigates away from the page while the other opens a card over
-   it. */
+   A standalone action relies on its own teal ink. In a sentence, an underline
+   also marks the exact phrase that opens the related panel or view. */
 .button[data-variant="link"] {
 	font-size: var(--type-ui);
 	font-weight: 600;
@@ -135,6 +132,13 @@
 	color: var(--teal-ink);
 	border-radius: var(--radius-inline);
 	transition: color var(--motion-state) ease;
+}
+.button[data-variant="link"].inline-link {
+	display: inline;
+	font-size: inherit;
+	line-height: inherit;
+	text-decoration: underline;
+	text-underline-offset: .15em;
 }
 /* The same word grown into a line of its own, under the name it is about. It is
    quieter than that name by size, it starts its content instead of centring it
@@ -298,11 +302,18 @@
 	flex: 1 1 auto;
 	min-width: 0;
 }
-.working-action .icon-button {
+.working-stop {
 	position: absolute;
 	inset-block: 0;
 	inset-inline-end: var(--gap-tight);
 	margin-block: auto;
+	height: max-content;
+	display: flex;
+}
+.button-label {
+	display: inline-flex;
+	align-items: center;
+	gap: inherit;
 }
 
 /* A browser without light-dark() drops the whole palette to invalid

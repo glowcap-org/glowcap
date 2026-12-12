@@ -6,6 +6,7 @@ import type { DmConv } from "../conversation.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
+import { TextLine } from "../TextLine.tsx";
 import { directPeerUnavailable, directReconnect, directReconnecting } from "../../../lib/text/conversation.ts";
 import type { DirectAttempt } from "./DirectReconnectPlaces.tsx";
 
@@ -23,6 +24,7 @@ function Press({ id, attempt }: { id: string; attempt: DirectAttempt }) {
 	return (
 		<Button
 			id={id}
+			data-arrival="rise"
 			type="button"
 			busy={attempt.busy}
 			busyLabel={directReconnecting}
@@ -45,7 +47,9 @@ export function DirectReconnectView(
 	if (conv.line !== "closed") return null;
 	return (
 		<div className="actions">
-			{offered ? <Press id="dmReconnect" attempt={attempt} /> : !available && <p>{directPeerUnavailable}</p>}
+			{offered
+				? <Press id="dmReconnect" attempt={attempt} />
+				: !available && <TextLine reveal>{directPeerUnavailable}</TextLine>}
 			{attempt.why !== "" && <Said kind="failure">{attempt.why}</Said>}
 		</div>
 	);

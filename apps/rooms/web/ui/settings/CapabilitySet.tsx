@@ -147,7 +147,7 @@ export function CapabilitySetForm() {
 												}}
 											/>
 										</div>
-										<p className="hint" id={`opsCapabilitySet-${capability}-hint`}>
+										<p className="hint guidance" id={`opsCapabilitySet-${capability}-hint`}>
 											{face.lead}
 										</p>
 									</div>

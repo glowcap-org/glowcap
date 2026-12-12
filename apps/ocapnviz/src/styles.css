@@ -150,6 +150,7 @@
 	--ocv-motion-travel: 200ms;
 	--ocv-ease-travel: cubic-bezier(.22, 1, .36, 1);
 	--ocv-motion-open: 240ms;
+	--ocv-motion-rise: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -197,7 +198,7 @@ button {
  * properties. */
 @keyframes ocv-fade-in {
 	from {
-		opacity: 0;
+		opacity: var(--ocv-arrival-opacity, 0);
 	}
 	to {
 		opacity: 1;
@@ -206,6 +207,67 @@ button {
 
 .ocv-app-root {
 	animation: ocv-fade-in var(--ocv-motion-open) ease-out both;
+}
+
+.ocv-canvas-ground {
+	position: fixed;
+	inset: 0;
+	z-index: 0;
+	background: var(--ocv-canvas);
+}
+#ocv-pixi {
+	display: block;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+}
+#ocv-pixi[data-painted] {
+	opacity: 1;
+}
+.ocv-dialog-backdrop {
+	background: rgba(0, 0, 0, .45);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	#ocv-pixi[data-painted] {
+		animation: ocv-fade-in var(--ocv-motion-open) ease-out;
+	}
+	.ocv-dialog-backdrop {
+		animation: ocv-backdrop-in var(--ocv-motion-open) ease-out;
+	}
+	.ocv-dialog-panel {
+		--ocv-arrival-opacity: .75;
+		animation: ocv-rise-in var(--ocv-motion-open) ease-out;
+	}
+	.ocv-copy-reveal {
+		animation: ocv-fade-in var(--ocv-motion-arrive) ease-out;
+		--ocv-arrival-opacity: .65;
+	}
+	.ocv-arrive {
+		animation: ocv-rise-in var(--ocv-motion-arrive) ease-out;
+	}
+}
+@keyframes ocv-backdrop-in {
+	from {
+		background-color: transparent;
+	}
+}
+.ocv-guidance {
+	font-style: italic;
+}
+.ocv-field-error:empty {
+	position: absolute;
+}
+.ocv-tool-error:not(:empty) {
+	flex-basis: 100%;
+	margin-inline-start: 6px;
+}
+
+@keyframes ocv-rise-in {
+	from {
+		opacity: var(--ocv-arrival-opacity, .45);
+		translate: 0 var(--ocv-motion-rise);
+	}
 }
 
 /* Mirrors the `Section` body's flex stack. Section gaps its direct
@@ -217,7 +279,8 @@ button {
 	flex-direction: column;
 	gap: 10px;
 	min-width: 0;
-	animation: ocv-fade-in var(--ocv-motion-arrive) ease-out both;
+	animation: ocv-fade-in var(--ocv-motion-arrive) ease-out;
+	--ocv-arrival-opacity: .65;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -378,8 +441,7 @@ button {
 	outline-offset: 1px;
 	transition:
 		background-color var(--ocv-motion-state) ease-out,
-		border-color var(--ocv-motion-state) ease-out,
-		outline-color var(--ocv-motion-state) ease-out;
+		border-color var(--ocv-motion-state) ease-out;
 }
 
 .ocv-session-row:hover {

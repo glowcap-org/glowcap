@@ -76,6 +76,7 @@ export function ErrorToast() {
 			{toasts.map((toast) => (
 				<div
 					key={toast.id}
+					className="ocv-arrive"
 					role="alert"
 					style={{
 						background: c.dangerSoft,

@@ -81,7 +81,8 @@
    moves to a border, which the system palette keeps. */
 @media (forced-colors: active) {
   .code-tabs .tab-bar button[aria-pressed="true"] {
-    border: 2px solid SelectedItem;
+    border-color: SelectedItem;
+    color: ButtonText;
   }
 }
 

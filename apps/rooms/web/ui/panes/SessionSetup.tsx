@@ -218,7 +218,7 @@ export function SessionSetup(
 						</span>
 						<div className="launch-copy">
 							<h2 className="launch-title" id="localSessionTitle">{sessionLocalTitle}</h2>
-							<p className="hint">{sessionLocalHint}</p>
+							<p className="hint guidance">{sessionLocalHint}</p>
 						</div>
 						<Button
 							id="sessionUseLocal"
@@ -245,7 +245,7 @@ export function SessionSetup(
 						</span>
 						<div className="launch-copy">
 							<h2 className="launch-title" id="attachedSessionTitle">{sessionSharedTitle}</h2>
-							<p className="hint">{sessionSharedHint}</p>
+							<p className="hint guidance">{sessionSharedHint}</p>
 						</div>
 						<div className="field-row">
 							<Field
@@ -302,7 +302,7 @@ export function SessionSetup(
 						</span>
 						<div className="launch-copy">
 							<h2 className="launch-title" id="signInSessionTitle">{sessionSignInTitle}</h2>
-							<p className="hint">{sessionSignInHint}</p>
+							<p className="hint guidance">{sessionSignInHint}</p>
 						</div>
 						<span className="tag" id="signInSessionState">{sessionSignInState}</span>
 					</section>

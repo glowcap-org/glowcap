@@ -117,7 +117,7 @@ export async function run(
 	await tab.click("#joinStop");
 	await tab.waitForFunction(
 		() =>
-			document.getElementById("joinStop")?.style.visibility === "hidden" &&
+			document.getElementById("joinStop")?.matches(":disabled") === true &&
 			(document.getElementById("joinBtn")?.textContent ?? "").trim() === "Connect",
 		undefined,
 		{ timeout: 10_000 },
@@ -154,7 +154,7 @@ export async function run(
 	await tab.click("#joinStop");
 	await tab.waitForFunction(
 		() =>
-			document.getElementById("joinStop")?.style.visibility === "hidden" &&
+			document.getElementById("joinStop")?.matches(":disabled") === true &&
 			(document.getElementById("joinBtn")?.textContent ?? "").trim() === "Connect",
 		undefined,
 		{ timeout: 10_000 },

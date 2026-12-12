@@ -81,6 +81,7 @@ function OpenedView(
 			rest={rest}
 			settings={settings}
 			open={open}
+			compact={frame.form !== "reading"}
 			onClose={onClose}
 		>
 			<LiveOpenedView frame={frame} onRetry={retry} />

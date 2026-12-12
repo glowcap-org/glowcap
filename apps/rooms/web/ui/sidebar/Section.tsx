@@ -46,7 +46,13 @@ export function RailSection(
 					/>
 				)}
 			</div>
-			{field !== undefined && <NamePanel {...field} />}
+			{field !== undefined && (
+				<div className="name-panel-slot">
+					<div className="name-panel-content">
+						<NamePanel {...field} />
+					</div>
+				</div>
+			)}
 			<ul id={listId}>{children}</ul>
 		</div>
 	);

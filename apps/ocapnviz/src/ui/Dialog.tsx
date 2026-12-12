@@ -186,6 +186,7 @@ export function Dialog(
 	return (
 		<div
 			ref={backdropRef}
+			className="ocv-dialog-backdrop"
 			role={role}
 			aria-modal="true"
 			aria-labelledby={titleId}
@@ -200,7 +201,6 @@ export function Dialog(
 			style={{
 				position: "fixed",
 				inset: 0,
-				background: "rgba(0,0,0,0.45)",
 				// The app shell passes pointer events through to the canvas beneath it
 				// and every opaque panel claims them back (`appShellStyle` in
 				// `ui/app-shell.ts`). A dialog is mounted wherever its owner lives, so it
@@ -216,6 +216,7 @@ export function Dialog(
 		>
 			<div
 				ref={panelRef}
+				className="ocv-dialog-panel"
 				style={{
 					background: c.surface,
 					color: c.text,

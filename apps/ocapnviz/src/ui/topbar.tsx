@@ -97,7 +97,7 @@ export function UndoRedoControls(
 		<>
 			<button
 				type="button"
-				className="ocv-btn is-ghost is-icon"
+				className="ocv-btn is-ghost is-icon ocv-arrive"
 				onClick={onUndo}
 				disabled={!engine.canUndo}
 				title={undoLabel}
@@ -107,7 +107,7 @@ export function UndoRedoControls(
 			</button>
 			<button
 				type="button"
-				className="ocv-btn is-ghost is-icon"
+				className="ocv-btn is-ghost is-icon ocv-arrive"
 				onClick={onRedo}
 				disabled={!engine.canRedo}
 				title={redoLabel}

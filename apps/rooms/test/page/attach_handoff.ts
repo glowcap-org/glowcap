@@ -12,23 +12,25 @@ export async function watchAttachHandoff(page: Page): Promise<() => Promise<void
 			if (document.documentElement?.dataset.boot !== phase || !wait) return;
 			const box = wait.getBoundingClientRect();
 			if (!box.width || !box.height || getComputedStyle(wait.parentElement!).position !== "fixed") return;
+			const status = wait.querySelector('[role="status"]');
+			const note = status?.querySelector("#bootNote");
+			if (!note?.textContent) return;
 			if (phase === "leaving") {
 				if (wait.querySelector(".boot-why")) throw new Error("The handoff repeated an earlier startup failure");
 				const dialog = wait.closest("dialog:modal");
-				const status = wait.querySelector('[role="status"]');
 				if (
-					!dialog?.contains(document.activeElement) || !status?.id ||
-					dialog.getAttribute("aria-labelledby") !== status.id || !status.textContent
+					!dialog?.contains(document.activeElement) || dialog.getAttribute("aria-labelledby") !== note.id
 				) return;
-				const line = status.getBoundingClientRect();
-				if (!status.contains(document.elementFromPoint(line.x + line.width / 2, line.y + line.height / 2))) {
+				const line = note.getBoundingClientRect();
+				if (!note.contains(document.elementFromPoint(line.x + line.width / 2, line.y + line.height / 2))) {
 					return;
 				}
 			}
 			sessionStorage.setItem(
 				key + phase,
 				JSON.stringify({
-					note: wait.querySelector('[role="status"]')?.textContent ?? "",
+					note: note.textContent,
+					aside: wait.querySelector(".boot-aside")?.textContent ?? "",
 					x: box.x + box.width / 2 - innerWidth / 2,
 					y: box.y + box.height / 2 - innerHeight / 2,
 				}),
@@ -51,11 +53,12 @@ export async function watchAttachHandoff(page: Page): Promise<() => Promise<void
 		for (const phase of ["leaving", "opening"]) {
 			const raw = await page.evaluate((k) => sessionStorage.getItem(k), key + phase);
 			if (!raw) throw new Error(`Attach showed no loader during ${phase}`);
-			const { note, x, y } = JSON.parse(raw);
+			const { note, aside, x, y } = JSON.parse(raw);
 			if (Math.abs(x) > 2 || Math.abs(y) > 2) {
 				throw new Error(`Attach loader was off center during ${phase} by ${x}, ${y}px`);
 			}
-			notes.push(String(note));
+			if (!aside) throw new Error(`Attach showed no aside during ${phase}`);
+			notes.push(`${note} ${aside}`);
 		}
 		if (notes[0] !== notes[1]) {
 			throw new Error(`Attach's cover said "${notes[0]}", and the next page opened saying "${notes[1]}"`);

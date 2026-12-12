@@ -76,6 +76,14 @@
 .attachment-set.image-grid > .image-tile img {
 	object-fit: cover;
 }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	.attach-image img {
+		transition: scale var(--motion-travel) var(--ease-travel);
+	}
+	.attach-image:hover img {
+		scale: 1.025;
+	}
+}
 /* A video plays where it was posted. This takes it full size. It sits out of
    the way of the player's own controls, which own the bottom edge. */
 .attach-media .expand {
@@ -393,6 +401,7 @@
 	line-height: 1.3;
 	color: var(--ink-soft);
 	cursor: pointer;
+	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 .standing-said:hover {
 	background: var(--paper-raised);
@@ -417,6 +426,7 @@
 	border-radius: 50%;
 	border: 1.5px solid var(--teal);
 	background: var(--teal);
+	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 /* Away is hollow rather than another colour: filled and empty is the
    difference a reader sees without being told which colour means what, and it
@@ -454,7 +464,9 @@
 	pointer-events: none;
 }
 .menu-layer > * {
+	--arrival-opacity: .65;
 	pointer-events: auto;
+	animation: rise-in var(--motion-arrive) ease-out;
 }
 /* A list of names under the field it finishes, spanning its width. A card is a
    short stack of short fields, so a list beside one would leave the card and a
@@ -546,7 +558,6 @@
    the decline mark takes its place, exactly as a room's count does. */
 #roomList .inviterow .rcount.invited {
 	font-size: var(--type-fine);
-	font-style: italic;
 }
 /* The lock on a rail row wears the directory mark exactly as the hash beside
    it does: the shape already says this room is not like the others, so the

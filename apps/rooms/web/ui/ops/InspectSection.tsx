@@ -14,7 +14,7 @@ export function InspectSection(
 		<section className="ops-section" id={id}>
 			<SectionTitle count={rows.length}>{title}</SectionTitle>
 			<div className="group well">
-				{lead !== "" && <p className="hint">{lead}</p>}
+				{lead !== "" && <p className="hint guidance">{lead}</p>}
 				{rows.length === 0 ? <p className="empty">{empty}</p> : (
 					<ul className="entries">
 						{rows.map((row, at) => (

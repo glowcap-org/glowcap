@@ -24,7 +24,7 @@ import { kindOf, pictureOf, presentedKind } from "../media.ts";
 import { saveAs } from "../download.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { ViewerImage } from "./ViewerImage.tsx";
-import { still } from "../motion.ts";
+import { fillIn, still } from "../motion.ts";
 import {
 	fileDownload,
 	viewerActualSize,
@@ -102,11 +102,11 @@ export const Viewer = memo(function Viewer() {
 				{picture !== undefined && (
 					<IconButton
 						id="viewerZoom"
+						data-arrival="rise"
 						icon={actual ? "collapse" : "expand"}
 						label={actual ? viewerFit(shown.name) : viewerActualSize(shown.name)}
 						variant="ghost"
 						tone="inverse"
-						aria-pressed={actual}
 						disabled={!oversized && !actual}
 						onClick={toggleZoom}
 					/>
@@ -114,6 +114,7 @@ export const Viewer = memo(function Viewer() {
 				{shown.url !== undefined && (
 					<IconButton
 						ref={downloadButton}
+						data-arrival="rise"
 						icon="download"
 						label={fileDownload(shown.name)}
 						variant="ghost"
@@ -157,7 +158,7 @@ export const Viewer = memo(function Viewer() {
 							? shown.error === undefined
 								? <span className="viewer-wait" aria-label={viewerLoading} />
 								: (
-									<span className="viewer-failure" role="alert">
+									<span className="viewer-failure" data-arrival="fade" role="alert">
 										{shown.error}
 										{shown.lost !== true && (
 											<IconButton
@@ -172,7 +173,7 @@ export const Viewer = memo(function Viewer() {
 								)
 							: shown.preview === "deferred"
 							? (
-								<span className="viewer-failure">
+								<span className="viewer-failure" data-arrival="fade">
 									{viewerPreviewDeferred}
 									<IconButton
 										icon="retry"
@@ -187,8 +188,16 @@ export const Viewer = memo(function Viewer() {
 								</span>
 							)
 							: kind === "video"
-							? <video src={shown.url} controls autoPlay playsInline />
-							: <span className="viewer-failure" role="alert">{viewerNotDrawn}</span>}
+							? (
+								<video
+									src={shown.url}
+									controls
+									autoPlay
+									playsInline
+									onLoadedData={(event) => fillIn(event.currentTarget, .45)}
+								/>
+							)
+							: <span className="viewer-failure" data-arrival="fade" role="alert">{viewerNotDrawn}</span>}
 					</div>
 				)}
 		</dialog>

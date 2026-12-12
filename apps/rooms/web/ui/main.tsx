@@ -30,7 +30,7 @@ import {
 	standAtFrontOfPrivilegedAddress,
 	startOpeningMark,
 } from "./boot.ts";
-import { clearBootDelay, noteBootDelay, noteBootPhase, startBootAsides } from "./boot_note.ts";
+import { clearBootDelay, noteBootDelay, noteBootPhase } from "./boot_note.ts";
 import { refusePageScaling } from "./gestures.ts";
 import { reserveSelectionForAddress } from "./page_bootstrap.ts";
 import { RoomsPage } from "./page.ts";
@@ -270,7 +270,6 @@ async function start(): Promise<void> {
 	if (rest != null) globalThis.history.replaceState(globalThis.history.state, "", rest);
 	startOpeningMark();
 	noteBootPhase("peer");
-	startBootAsides();
 	await awaitRuntime(async () => {
 		const path = document.documentElement.dataset.roomsWasm;
 		invariant(path != null, "the Rooms page has no application module");

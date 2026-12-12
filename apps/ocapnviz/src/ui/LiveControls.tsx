@@ -47,17 +47,17 @@ export function LiveControls({
 			<>
 				<button
 					type="button"
-					className="ocv-btn is-active"
+					className="ocv-btn is-active ocv-arrive"
 					onClick={onStop}
 					title="Stop and review the recording in Play"
 					aria-label="Stop recording"
 				>
 					<span style={dotStyle} />
-					<span>Stop</span>
+					<span key="stop" className="ocv-copy-reveal">Stop</span>
 				</button>
 				<button
 					type="button"
-					className="ocv-btn is-ghost"
+					className="ocv-btn is-ghost ocv-arrive"
 					onClick={onDiscard}
 					title="Discard the recording"
 					aria-label="Discard recording"
@@ -70,7 +70,7 @@ export function LiveControls({
 	return (
 		<button
 			type="button"
-			className="ocv-btn"
+			className="ocv-btn ocv-arrive"
 			onClick={async () => {
 				if (
 					bufferHasContent && !await requestConfirm(RECORD_CONFIRM)
@@ -82,7 +82,7 @@ export function LiveControls({
 			aria-label="Start recording"
 		>
 			<span style={dotStyle} />
-			<span>Record</span>
+			<span key="record" className="ocv-copy-reveal">Record</span>
 		</button>
 	);
 }

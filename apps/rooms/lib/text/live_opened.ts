@@ -3,7 +3,8 @@
 // loads on demand imports it, so these words stay off the returning page. The
 // line's own words are in `live.ts`.
 
-export const liveGone = "This is no longer available.";
+export const liveRecordUnavailable = "Live record unavailable";
+export const liveGone = "Rooms no longer has a copy of this record to show.";
 /** The name a screen reader hears before a setting's chosen value. */
 export const liveSettingNamed = (name: string) => `${name}: `;
 /** A setting that is on or off, by its name. */

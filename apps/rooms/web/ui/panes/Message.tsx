@@ -62,7 +62,7 @@ function LineMenu(
 ) {
 	const [above, setAbove] = useState(false);
 	const [inward, setInward] = useState(false);
-	const { open, setOpen, holder, trigger, layer } = useMenu();
+	const { open, setOpen, holder, trigger, layer } = useMenu({ dismissOnDragOut: true });
 	const { copy } = useCopy(item.pendingEdit?.text ?? item.text);
 	// Copying is about the words; there are none on a line that was taken back.
 	const words = !item.withdrawn && item.withdrawal == null && item.text !== "";
@@ -85,6 +85,11 @@ function LineMenu(
 				variant="ghost"
 				aria-haspopup="menu"
 				aria-expanded={open}
+				onPointerDown={(event) => {
+					// The hover strip gives the keyboard to the menu on click.
+					// A mouse press that drags away should leave no focus behind.
+					if (event.pointerType === "mouse" && event.button === 0) event.preventDefault();
+				}}
 				onClick={() => {
 					const at = trigger.current?.getBoundingClientRect();
 					if (at !== undefined) {
@@ -255,7 +260,7 @@ function Bubble(
 		(item.withdrawn ? " withdrawn" : "") +
 		(changing ? " changing" : "");
 	return (
-		<div className={className} title={sending ? messageSendingLong : undefined}>
+		<div className={className} data-chat-line={item.id} title={sending ? messageSendingLong : undefined}>
 			{
 				/* On your own lines, and on the line rather than on the group: a group
 			    is however many things you said close together, and changing one of

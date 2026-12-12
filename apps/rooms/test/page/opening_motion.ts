@@ -1,7 +1,37 @@
 // The opening screen for a reader who has asked for less motion.
 //
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { fail } from "../support/fail.ts";
+
+/** Read the arrival when it starts so a quick animation cannot pass unseen. */
+export async function proveConversationArrival(tab: Page, join: () => Promise<void>): Promise<void> {
+	await tab.evaluate(() => {
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (...args) {
+			const motion = animate.apply(this, args);
+			if (this.id === "log" && motion.effect instanceof KeyframeEffect) {
+				const frames = motion.effect.getKeyframes();
+				this.setAttribute(
+					"data-arrival-proof",
+					frames.some((frame) => "opacity" in frame) &&
+						frames.some((frame) =>
+							typeof frame.translate === "string" && frame.translate.startsWith("0 ")
+						) &&
+						frames.every((frame) => !("scale" in frame || "transform" in frame || "width" in frame))
+						? "steady"
+						: "wrong",
+				);
+				Element.prototype.animate = animate;
+			}
+			return motion;
+		};
+	});
+	await join();
+	await tab.locator("#log[data-arrival-proof]").waitFor({ timeout: 60_000 });
+	if (await tab.locator("#log").getAttribute("data-arrival-proof") !== "steady") {
+		fail("the conversation entrance must fade and rise at its final width");
+	}
+}
 
 /** A reader who has asked for less motion gets an opening screen that sits
  * still and still gets the page. Both halves are worth holding, and the second

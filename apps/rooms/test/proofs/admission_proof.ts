@@ -86,6 +86,23 @@ try {
 		);
 	});
 	if (await first.locator("#line:not([disabled])").count()) fail("refused join presented an active composer");
+	const timedFeedback = await first.locator("#roomList .action-feedback[data-timed]").evaluate((row) => {
+		const message = row.querySelector(".said");
+		const timer = row.querySelector(".retry-countdown");
+		if (!message || !timer) return null;
+		return {
+			fine: getComputedStyle(row).getPropertyValue("--type-fine").trim(),
+			message: getComputedStyle(message).fontSize,
+			timer: getComputedStyle(timer).fontSize,
+			style: getComputedStyle(timer).fontStyle,
+		};
+	});
+	if (
+		!timedFeedback || timedFeedback.message !== timedFeedback.fine || timedFeedback.timer !== timedFeedback.fine ||
+		timedFeedback.style !== "italic"
+	) {
+		fail(`timed feedback does not use its compact treatment: ${JSON.stringify(timedFeedback)}`);
+	}
 	await confirmTitleLeave(first);
 	await first.waitForFunction(() =>
 		![...document.querySelectorAll("#roomList .rname")].some((row) => row.textContent?.trim() === "admission")

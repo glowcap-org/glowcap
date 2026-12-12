@@ -297,6 +297,8 @@
 		display: block;
 	}
 	.sidebar {
+		--rooms-rail-fade: var(--motion-press);
+		--rooms-rail-hide-delay: var(--rooms-rail-hide-time, var(--motion-open));
 		display: flex;
 		position: fixed;
 		z-index: 2;
@@ -308,17 +310,22 @@
 		border-right: 1px solid var(--rule);
 		padding-top: env(safe-area-inset-top);
 		transform: translateX(-100%);
+		opacity: 0;
 		visibility: hidden;
 		pointer-events: none;
-		transition: transform var(--motion-open) var(--ease-travel), visibility var(--motion-open);
+		transition: transform var(--motion-open) var(--ease-travel), visibility 0s var(--rooms-rail-hide-delay),
+			opacity var(--rooms-rail-fade) ease-out;
 	}
 	.app.show-list .sidebar {
+		--rooms-rail-fade: var(--rail-fade-in);
+		--rooms-rail-hide-delay: 0s;
 		transform: translateX(0);
+		opacity: 1;
 		visibility: visible;
 		pointer-events: auto;
 	}
-	.app:not(.rooms-hidden) .sidebar > :not(.workspace) {
-		animation: none;
+	.app.show-list .sidebar:focus-within {
+		transition-property: none;
 	}
 	.app.show-list .workarea {
 		transform: translateX(calc(100% - var(--rail-peek)));
@@ -402,10 +409,13 @@
 	   mark centres in, so on a notched phone the bar has no slack left to centre
 	   in. Grown by the inset, that space is the same at every inset. */
 	.topbar {
-		gap: var(--gap-row);
+		--topbar-gap: var(--gap-row);
 		/* Height comes from `--header-total`, which this query already grew. */
 		padding: calc(10px + var(--accent-line) + env(safe-area-inset-top)) calc(var(--rail-pad) +
 			var(--row-pad)) 10px;
+	}
+	.app .topbar .rail-toggle-space {
+		inline-size: calc(var(--rail-toggle-size) + var(--topbar-gap) + 2px);
 	}
 	.topbar .spacer {
 		display: none;
@@ -452,20 +462,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	/* Conversation view has no rail beside it, so the topbar carries the mark as
-	   the way to the list. While the list is open the rail already holds that
-	   mark, and a second one in the peek is the same control twice. */
-	#backBtn {
-		display: inline-flex;
-	}
-	/* It keeps its box on the way out. Taken out of the layout, it relaid the
-	   topbar on the frame the slide began and again on the frame it ended, which
-	   are the two moments nothing should be reflowing. The peek is `inert`, so
-	   the button is already out of reach and out of the reading order, and this
-	   only has to stop it being seen. */
-	.app.show-list #backBtn {
-		visibility: hidden;
-	}
 	/* Here the rooms list is a screen of its own, so the shortcut to it earns
 	   its place. */
 	.join #browseRoomsBtn {
@@ -486,7 +482,11 @@
 	/* The roster as a bottom sheet, opened by the topbar Members button. Driven by
 	   members-open (not the desktop no-members class), so the desktop collapse
 	   logic is untouched. */
+	.roster-slot {
+		display: contents;
+	}
 	.members {
+		--roster-fade: var(--motion-press);
 		display: flex;
 		position: fixed;
 		left: 0;
@@ -510,8 +510,10 @@
 		   to visible on open, and only after the slide on close) so the animation
 		   is unchanged. */
 		visibility: hidden;
+		opacity: 0;
 		transform: translateY(101%);
-		transition: transform var(--motion-open) var(--ease-travel), visibility var(--motion-open);
+		transition: transform var(--motion-open) var(--ease-travel), opacity var(--roster-fade) ease,
+			visibility var(--motion-open);
 	}
 	/* The sheet's padding is the pane's. The body inside it must not add the
 	   desktop rail's padding on top, or the names sit in twice. */
@@ -531,8 +533,13 @@
 		background: var(--rule);
 	}
 	.app.members-open .members {
+		--roster-fade: var(--rail-fade-in);
 		visibility: visible;
+		opacity: 1;
 		transform: translateY(0);
+	}
+	.app.members-open .members:focus-within {
+		transition-property: none;
 	}
 	/* `#cover` is the one non-dialog tap target. Hidden until a layout overlay
 	   is up. Members takes the whole page and paints. The rooms list paints
@@ -584,6 +591,10 @@
 		visibility: visible;
 		opacity: 1;
 		pointer-events: auto;
+	}
+	/* The rooms toggle can switch directly from Members to the rooms list. */
+	.app.members-open #roomsRailToggle {
+		z-index: 40;
 	}
 }
 

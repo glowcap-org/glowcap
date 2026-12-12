@@ -8,12 +8,12 @@
 // Help control stays on screen and can sit pressed while this layer is the
 // one answering.
 
-import { Fragment, lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Theme } from "../../../lib/view_state.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { loadKitchen, prefetch } from "../chunks.ts";
-import { LoadingSurface } from "../Loading.tsx";
+import { DeferredSurface } from "../Loading.tsx";
 import { SettingsHead } from "../settings/SettingsHead.tsx";
 import { Button } from "../Button.tsx";
 import { ModalForm } from "../ModalCard.tsx";
@@ -151,9 +151,9 @@ export const Help = memo(function Help(
 									</Button>
 								</div>
 								<ErrorBoundary part={helpPartsCatalog}>
-									<Suspense fallback={<LoadingSurface what={helpPartsCatalog} layout="catalog" />}>
+									<DeferredSurface what={helpPartsCatalog} layout="catalog">
 										<KitchenSink />
-									</Suspense>
+									</DeferredSurface>
 								</ErrorBoundary>
 							</>
 						)
@@ -176,7 +176,7 @@ export const Help = memo(function Help(
 										</div>
 									))}
 								</dl>
-								<p className="hint">
+								<p className="hint guidance">
 									<Linked parts={helpAboutCredit} />
 								</p>
 							</div>
@@ -189,7 +189,7 @@ export const Help = memo(function Help(
 								role="tabpanel"
 								aria-labelledby="helpWritingTab"
 							>
-								<p className="hint">
+								<p className="hint guidance">
 									<Linked parts={writingLead} />
 								</p>
 								{
@@ -222,7 +222,7 @@ export const Help = memo(function Help(
 										</tbody>
 									))}
 								</table>
-								<p className="hint">
+								<p className="hint guidance">
 									<Linked parts={writingMore} />
 								</p>
 								<h4 className="help-keys-title">{writingShortcutsTitle}</h4>
@@ -250,7 +250,7 @@ export const Help = memo(function Help(
 								role="tabpanel"
 								aria-labelledby="helpGlossaryTab"
 							>
-								<p className="hint">{helpGlossaryLead}</p>
+								<p className="hint guidance">{helpGlossaryLead}</p>
 								<dl className="glossary">
 									<div>
 										<dt>{helpDirectory}</dt>

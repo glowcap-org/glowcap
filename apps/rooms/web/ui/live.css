@@ -322,6 +322,9 @@
 	line-height: var(--live-line);
 	pointer-events: none;
 }
+.live-note > span {
+	animation: text-in var(--motion-arrive) ease-out;
+}
 .live-card[data-form="reading"] > .live-note {
 	padding-top: 0;
 }

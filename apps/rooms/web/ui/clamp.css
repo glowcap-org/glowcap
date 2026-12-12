@@ -144,6 +144,9 @@
 	align-items: baseline;
 	gap: var(--gap-row);
 	margin-inline-start: var(--gap-tight);
+	/* The caption may be larger than the message. Keep its line box the
+	   same height so it fits without triggering the scroll-edge fade. */
+	line-height: 1lh;
 }
 .clamp-more:focus-visible {
 	border-radius: var(--radius-chip);

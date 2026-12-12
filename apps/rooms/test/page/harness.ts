@@ -292,7 +292,8 @@ export async function reachDirectoryOnCard(
 						return {
 							button: document.getElementById("joinBtn")?.textContent?.trim() ?? "",
 							refused:
-								document.querySelector("#joinForm .said[data-kind=failure]")?.textContent?.trim() ?? "",
+								document.querySelector("#joinForm .said[data-kind=failure]:not(:empty)")?.textContent
+									?.trim() ?? "",
 							path: location.pathname + location.search + location.hash,
 							appClass: document.getElementById("app")?.className ?? "",
 							screenHidden: screen?.hidden ?? null,
