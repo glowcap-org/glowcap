@@ -184,9 +184,8 @@ impl Asked {
 			set,
 			parked: (origin, stem),
 		} = self;
-		if env.config.shared_session() {
-			return change_parked(env, set, (&origin, &stem)).await;
-		}
+		// All views of a shared agent follow the same live watch. Send the
+		// change there even during work, and serialize only opening a worker.
 		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
 			// A request the old process may have taken must never be sent again.
 			Ok(Err(Unset::Ended)) => change_parked(env, set, (&origin, &stem)).await,

@@ -55,6 +55,40 @@ fn the_same_provider_thread_has_separate_rooms_turn_lists() {
 }
 
 #[test]
+fn a_shared_agent_takes_a_rooms_setting_change_while_working_in_a_dm() {
+	let rig = hosting("bot-shared-active-setting");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_cursor(1);
+	let word = opened(&rig);
+	let on = link(&rig, 1);
+	rig.direct(2, "c1", "wait-file:private reply");
+	let workdir = rig.dir.join("agent-workspace");
+	eventually("the DM turn to start", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	act(&rig, 3, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
+	eventually(
+		"both conversations to report the setting while the DM still waits",
+		|| {
+			let [room, dm] = threads(&rig).try_into().ok()?;
+			let choice = |number| {
+				serde_json::from_str::<Value>(&read(rig.rooms.join(format!("hosted-{number}.json"))))
+					.is_ok_and(|state| state["settings"][0]["value"]["choice"]["current"] == "large")
+			};
+			(choice(room) && choice(dm)).then_some(())
+		},
+	);
+	assert_eq!(read(workdir.join("set.log")), "model \"large\"\n");
+	assert_eq!(logged_lines(&workdir, "runs.log").len(), 1);
+	std::fs::write(workdir.join("release"), "").unwrap();
+	rig.wait_for_cursor(3);
+	assert!(bot.stop().success());
+}
+
+#[test]
 fn an_idle_close_leaves_the_session_standing_and_the_next_turn_reports_into_it() {
 	let rig = hosting("bot-thread-idle");
 	rig.idle_ms.set(Some(300));
