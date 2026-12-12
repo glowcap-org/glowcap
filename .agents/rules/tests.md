@@ -79,6 +79,7 @@ implementation as the authority in prose.
   its own module, and process-kill proofs belong to `runtime-check`.
 - `test/net`: framing, pump, TCP, and the completion loop.
 - `test/driver`: driver loopback and application verbs over real sockets.
+- `test/rooms`: Bend laws for Rooms product and runtime behavior.
 - `test/cli`: hermetic CLI goldens via `zig build cli-test`, using
   `cli/test_api.zig` in-process, outside `all_test`.
 - `test/c_abi`: C ABI layout and ownership vocabulary.

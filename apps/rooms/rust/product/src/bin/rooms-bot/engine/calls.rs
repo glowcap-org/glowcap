@@ -5,14 +5,13 @@
 //! it names takes it or refuses it, and the bot answers once.
 //!
 //! A call changes only its turn's feed or signals its command, so answering
-//! runs beside the serving loop and neither waits for the other. Calls are
-//! answered in the order they came, each within the bound every hosting call
-//! has. A setting change settles once the agent answers it, beside the calls
-//! after it.
+//! runs beside the serving loop and neither waits for the other. Each call has
+//! the same hosting bound. Replies and settings can wait for the agent while
+//! the loop takes subsequent calls.
 use super::{
 	Env, acts,
 	deliver::within,
-	feed::{ENDED, HOSTING_DEADLINE, Slot},
+	feed::{ENDED, HOSTING_DEADLINE, SETTLED, Slot},
 	shown_threads::Asked,
 };
 use crate::bot::{
@@ -27,6 +26,7 @@ use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::live::transcript;
 use rooms_platform::storage::StorageError;
 use std::convert::Infallible;
+use tokio::sync::oneshot;
 
 /// Refuses a call that is not one the object's control takes.
 const NO_SUCH_CALL: &str = "This work takes no such call.";
@@ -37,7 +37,24 @@ const NOT_STOPPED: &str = "The work could not be stopped. Try again.";
 /// What a call does at once, or the change it asks of a thread.
 enum Taken {
 	Now(Result<(), &'static str>),
-	Asked(Asked),
+	Later(Pending),
+}
+
+enum Pending {
+	Setting(Asked),
+	Answer(oneshot::Receiver<bool>),
+}
+
+impl Pending {
+	async fn settle<R: Rooms>(self, env: &Env<'_, R>) -> Result<(), &'static str> {
+		match self {
+			Self::Setting(change) => change.settle(env).await,
+			Self::Answer(receipt) => match receipt.await {
+				Ok(true) => Ok(()),
+				_ => Err(SETTLED),
+			},
+		}
+	}
 }
 
 /// What `called` does to the turn, the command, or the thread it names.
@@ -46,13 +63,20 @@ fn take<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Taken {
 		return Taken::Now(taken);
 	}
 	if let Some(asked) = env.shown_threads.take(called, NO_SUCH_CALL) {
-		return asked.map_or_else(|refused| Taken::Now(Err(refused)), Taken::Asked);
+		return asked.map_or_else(
+			|refused| Taken::Now(Err(refused)),
+			|change| Taken::Later(Pending::Setting(change)),
+		);
 	}
-	Taken::Now(take_turn(env, called))
+	match take_turn(env, called) {
+		Ok(Some(receipt)) => Taken::Later(Pending::Answer(receipt)),
+		Ok(None) => Taken::Now(Ok(())),
+		Err(reason) => Taken::Now(Err(reason)),
+	}
 }
 
 /// What `called` does to the turn it names: nothing either refuses.
-fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<(), &'static str> {
+fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<Option<oneshot::Receiver<bool>>, &'static str> {
 	let feeds = env.feeds.borrow();
 	let feed = feeds.values().find_map(|slot| match slot {
 		Slot::Feed(feed) if feed.feeds(called.handle) => Some(feed),
@@ -64,7 +88,7 @@ fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<(), &'static
 	let call = &called.call;
 	if call.control != STOP {
 		let reply = transcript::Reply::called(call.verb.as_str(), &call.body).ok_or(NO_SUCH_CALL)?;
-		return feed.answer(call.control, reply);
+		return feed.answer(call.control, reply).map(Some);
 	}
 	if call.verb.as_str() != transcript::STOP || !call.body.is_empty() {
 		return Err(NO_SUCH_CALL);
@@ -103,6 +127,7 @@ fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<(), &'static
 			}
 		}
 	})
+	.map(|()| None)
 }
 
 /// Answer each call a reader makes, and take each act a member says, until
@@ -126,9 +151,9 @@ pub async fn answer<R: Rooms>(env: &Env<'_, R>) -> Infallible {
 			(Some(outcome), by_act) => (called, outcome, by_act),
 			(None, by_act) => match take(env, &called) {
 				Taken::Now(outcome) => (called, outcome, by_act),
-				Taken::Asked(change) => {
+				Taken::Later(pending) => {
 					asked.push(async move {
-						let outcome = change.settle(env).await;
+						let outcome = pending.settle(env).await;
 						(called, Some(outcome), by_act)
 					});
 					continue;

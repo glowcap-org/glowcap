@@ -8,10 +8,12 @@ use crate::bot::{
 	error::Error,
 	harness::{Exchange, Harness, Signal, Stdin},
 };
+use std::time::Duration;
 use tokio::{
 	io::AsyncWriteExt,
 	process::ChildStdin,
 	sync::mpsc::{self, error::TryRecvError},
+	time::{Instant, timeout_at},
 };
 
 /// Names for the messages of one run: one random base, then a count, so
@@ -111,7 +113,7 @@ pub(super) struct Input {
 	/// The lines a task writes to the harness, in order. Dropping this ends
 	/// the harness's input. It has no bound of its own, because what feeds it
 	/// has one: the exchange answers what it reads, and `said` holds the rest.
-	lines: mpsc::UnboundedSender<String>,
+	lines: Writer,
 	said: mpsc::Receiver<String>,
 }
 
@@ -126,12 +128,7 @@ impl Input {
 	}
 
 	fn write(&mut self, lines: Vec<String>) {
-		for line in lines {
-			// best-effort: the writer ended because the harness stopped reading,
-			// and what was said then stays unanswered until the harness's exit
-			// ends the run.
-			let _ = self.lines.send(line);
-		}
+		self.lines.write(lines);
 	}
 
 	pub(super) fn say(&mut self, text: &str) {
@@ -167,20 +164,72 @@ impl Input {
 	}
 }
 
-/// A task that writes the lines it is sent to `stdin`, in order, and closes
-/// the input once every sender is dropped and the lines are written.
-pub(super) fn writer(mut stdin: ChildStdin) -> mpsc::UnboundedSender<String> {
-	let (lines, mut written) = mpsc::unbounded_channel::<String>();
+/// Bound a local stdin batch from admission. The timer must run independently
+/// of stdout publication, which can be waiting on this write's receipt.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Instructions to the single writer follow the order they were queued in.
+struct Write {
+	lines: Vec<String>,
+	deadline: Instant,
+	complete: Option<Box<dyn FnOnce(bool) + Send>>,
+}
+
+pub(super) struct Writer(mpsc::UnboundedSender<Write>);
+
+impl Writer {
+	pub(super) fn write(&self, lines: Vec<String>) {
+		if !lines.is_empty() {
+			let _ = self.0.send(Write {
+				lines,
+				deadline: Instant::now() + WRITE_TIMEOUT,
+				complete: None,
+			});
+		}
+	}
+
+	/// Confirm an answer only after its complete payload reached stdin.
+	pub(super) fn confirm(&self, lines: Vec<String>, complete: impl FnOnce(bool) + Send + 'static) {
+		if lines.is_empty() {
+			complete(false);
+		} else if let Err(failed) = self.0.send(Write {
+			lines,
+			deadline: Instant::now() + WRITE_TIMEOUT,
+			complete: Some(Box::new(complete)),
+		}) && let Some(complete) = failed.0.complete
+		{
+			complete(false);
+		}
+	}
+}
+
+/// Write the input in order, then close it when its last writer is dropped.
+pub(super) fn writer(mut stdin: ChildStdin) -> Writer {
+	let (lines, mut written) = mpsc::unbounded_channel::<Write>();
 	tokio::spawn(async move {
-		while let Some(line) = written.recv().await {
-			// best-effort: a harness that stopped reading reports that through
-			// its exit status, which the turn already classifies.
-			if stdin.write_all(line.as_bytes()).await.is_err() {
+		while let Some(write) = written.recv().await {
+			let complete = write.deadline > Instant::now()
+				&& matches!(
+					timeout_at(write.deadline, async {
+						for line in write.lines {
+							stdin.write_all(line.as_bytes()).await?;
+						}
+						Ok::<(), std::io::Error>(())
+					})
+					.await,
+					Ok(Ok(()))
+				);
+			if let Some(reported) = write.complete {
+				reported(complete);
+			}
+			if !complete {
+				// A partial batch leaves the stream unusable. Close stdin and
+				// drop queued callbacks so no answer slot keeps waiting.
 				break;
 			}
 		}
 	});
-	lines
+	Writer(lines)
 }
 
 /// The next thing said to a harness whose input is open. It waits forever
@@ -197,6 +246,31 @@ pub(super) async fn next_said(input: &mut Option<Input>) -> String {
 
 #[cfg(test)]
 mod tests {
+	#[tokio::test]
+	async fn a_closed_agent_input_refuses_a_queued_answer() {
+		use std::process::Stdio;
+		use tokio::io::{AsyncBufReadExt, BufReader};
+		use tokio::sync::oneshot;
+
+		let mut child = tokio::process::Command::new("sh")
+			.args(["-c", "exec 0<&-; echo ready; exec sleep 30"])
+			.stdin(Stdio::piped())
+			.stdout(Stdio::piped())
+			.kill_on_drop(true)
+			.spawn()
+			.unwrap();
+		let stdout = child.stdout.take().unwrap();
+		let mut lines = BufReader::new(stdout).lines();
+		assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("ready"));
+		let pipe = super::writer(child.stdin.take().unwrap());
+		let (settle, result) = oneshot::channel();
+		pipe.confirm(vec!["answer\n".to_owned()], move |written| {
+			let _ = settle.send(written);
+		});
+		assert!(!result.await.unwrap());
+		child.kill().await.unwrap();
+	}
+
 	use super::*;
 
 	#[test]

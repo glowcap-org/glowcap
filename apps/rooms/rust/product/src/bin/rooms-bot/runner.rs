@@ -34,7 +34,7 @@ use tokio::{
 	io::{AsyncReadExt, BufReader},
 	process::{Child, ChildStdin, ChildStdout, Command},
 	signal::unix::Signal as ChildSignal,
-	sync::{broadcast, mpsc, watch},
+	sync::{mpsc, oneshot, watch},
 	task::JoinHandle,
 	time::{Instant, sleep_until, timeout},
 };
@@ -106,7 +106,7 @@ pub struct Told {
 	/// Holds true once a reader called the turn off.
 	called_off: watch::Receiver<bool>,
 	/// What readers answer the harness's requests, by the request's key.
-	replied: broadcast::Receiver<Replied>,
+	replied: mpsc::Receiver<RequestedAnswer>,
 	answering: Answering,
 	/// How long a request a reader can answer waits before it is declined.
 	wait: Duration,
@@ -114,6 +114,12 @@ pub struct Told {
 
 /// A reader's answer to the request a key names, or none to decline it.
 pub type Replied = (String, Option<rooms_application::live::transcript::Answer>);
+
+/// An answer awaiting a decision from the running turn.
+pub struct RequestedAnswer {
+	pub reply: Replied,
+	pub accepted: oneshot::Sender<bool>,
+}
 
 /// Which requests a reader can answer, because the turn handed someone the
 /// word their controls are marked with. A request nobody can answer is
@@ -141,7 +147,7 @@ impl Told {
 			said,
 			// A receiver whose sender is gone never holds true.
 			called_off: called_off.unwrap_or_else(|| watch::channel(false).1),
-			replied: broadcast::channel(1).1,
+			replied: mpsc::channel(1).1,
 			answering: Answering::default(),
 			wait: Duration::ZERO,
 		}
@@ -149,7 +155,7 @@ impl Told {
 
 	/// This run, with the requests `answering` names waiting at most `wait`
 	/// for what readers reply in `replied`.
-	pub fn answered(self, replied: broadcast::Receiver<Replied>, answering: Answering, wait: Duration) -> Self {
+	pub fn answered(self, replied: mpsc::Receiver<RequestedAnswer>, answering: Answering, wait: Duration) -> Self {
 		Self {
 			replied,
 			answering,

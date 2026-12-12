@@ -42,7 +42,7 @@ fn feeding(root: &Scratch) -> Feed {
 			questions: true,
 			approvals: false,
 		}),
-		replied: broadcast::Sender::new(REPLIES),
+		replied: RefCell::new(None),
 	}
 }
 
@@ -74,18 +74,42 @@ fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
 		text: String::new(),
 	};
 	assert_eq!(
-		feed.answer(control, Reply::Answer(pick(1))),
-		Err(SETTLED),
+		feed.answer(control, Reply::Answer(pick(1))).err(),
+		Some(SETTLED),
 		"nothing waits on it"
 	);
 	let (answering, mut replied) = feed.answers();
 	assert!(answering.questions && !answering.approvals);
-	assert_eq!(feed.answer(control, Reply::Answer(pick(2))), Err(NOT_OFFERED));
-	assert_eq!(feed.answer(control, Reply::Answer(pick(1))), Ok(()));
-	assert_eq!(replied.try_recv().unwrap(), ("7".to_owned(), Some(pick(1))));
+	assert_eq!(feed.answer(control, Reply::Answer(pick(2))).err(), Some(NOT_OFFERED));
+	{
+		let queue = feed.replied.borrow();
+		let sender = queue.as_ref().unwrap();
+		for _ in 0..REPLIES {
+			sender
+				.try_send(RequestedAnswer {
+					reply: ("other request".into(), None),
+					accepted: oneshot::channel().0,
+				})
+				.ok()
+				.unwrap();
+		}
+	}
 	assert_eq!(
-		feed.answer(control, Reply::Decline),
-		Err(SETTLED),
+		feed.answer(control, Reply::Answer(pick(1))).err(),
+		Some(REPLY_QUEUE_FULL)
+	);
+	for _ in 0..REPLIES {
+		assert!(replied.try_recv().is_ok());
+	}
+	let mut receipt = feed.answer(control, Reply::Answer(pick(1))).unwrap();
+	assert!(matches!(receipt.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+	let request = replied.try_recv().unwrap();
+	assert_eq!(request.reply, ("7".to_owned(), Some(pick(1))));
+	request.accepted.send(true).unwrap();
+	assert_eq!(receipt.try_recv(), Ok(true));
+	assert_eq!(
+		feed.answer(control, Reply::Decline).err(),
+		Some(SETTLED),
 		"a request takes one answer"
 	);
 	assert!(replied.try_recv().is_err());
@@ -93,7 +117,7 @@ fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
 		key: "7".into(),
 		answer: Some(pick(1)),
 	}));
-	assert_eq!(feed.answer(control, Reply::Decline), Err(SETTLED));
+	assert_eq!(feed.answer(control, Reply::Decline).err(), Some(SETTLED));
 }
 
 /// Approvals wait for a reader only once the operator's reference lists the

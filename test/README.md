@@ -10,6 +10,16 @@ places a new test.
 From the repository root, run
 `.agents/skills/work/bin/glowcap-dev python3 ci/gates.py run bend-proofs`.
 
+### Rooms bot answer writes
+
+A blocked stdin batch expires independently of the ordered stdout publication
+buffer. Failure at the front releases the queued receipts even when the front
+write has no receipt of its own. The writer uses an admission-time deadline
+and closes the stream on a partial write. The law assumes the timer and writer
+are polled. The existing closed-input and publication-order checks exercise the
+Rust path.
+[Answer write laws](rooms/answer_write_laws/LAWS.bend)
+
 ### Spill growth
 
 During an append-only run of non-saturating growth, the sum of old capacities

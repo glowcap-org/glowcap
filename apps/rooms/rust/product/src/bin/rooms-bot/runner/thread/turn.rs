@@ -136,7 +136,7 @@ pub(super) async fn turn(
 			() = sleep_until(wait_ends.unwrap_or(ends)), if wait_ends.is_some() => {
 				let now = Instant::now();
 				for (key, _) in waiting.extract_if(.., |(_, until)| *until <= now) {
-					live.send(Command::Answer((key, None)));
+					live.send(Command::Answer((key, None), None));
 				}
 			}
 			text = said.recv(), if listening => match text {
@@ -147,19 +147,21 @@ pub(super) async fn turn(
 				None => listening = false,
 			},
 			reply = replied.recv(), if replying => match reply {
-				Ok((key, answer)) => {
-					if let Some(place) = waiting.iter().position(|(waits, _)| *waits == key) {
+				Some(request) => {
+					let pending = waiting
+						.iter()
+						.position(|(key, until)| *key == request.reply.0 && Instant::now() < *until);
+					if let Some(place) = pending {
 						waiting.remove(place);
-						live.send(Command::Answer((key, answer)));
+						live.send(Command::Answer(request.reply, Some(request.accepted)));
+					} else {
+						let _ = request.accepted.send(false);
 					}
 				}
-				// tolerant: an answer the run fell behind on leaves its
-				// request to be declined when its wait ends.
-				Err(RecvError::Lagged(_)) => {}
-				Err(RecvError::Closed) => replying = false,
+				None => replying = false,
 			},
 			event = live.events.recv() => match event {
-				Some(Event::Signals(signals)) => {
+				Some(Event::Signals(signals, receipt)) => {
 					for signal in signals {
 						fold.apply(&signal);
 						if let Signal::Step(step) = signal {
@@ -167,12 +169,15 @@ pub(super) async fn turn(
 								Act::Ask { key, ask } if answering.waits(ask.asking) => {
 									waiting.push((key.clone(), Instant::now() + wait));
 								}
-								Act::Ask { key, .. } => live.send(Command::Answer((key.clone(), None))),
+								Act::Ask { key, .. } => live.send(Command::Answer((key.clone(), None), None)),
 								Act::Settled { key, .. } => waiting.retain(|(waits, _)| waits != key),
 								_ => {}
 							}
 							sink(step);
 						}
+					}
+					if let Some(receipt) = receipt {
+						let _ = receipt.send(true);
 					}
 				}
 				Some(Event::Settled { ready, said: took }) => {
@@ -259,7 +264,7 @@ async fn cancelled(mut live: Live) -> Option<Live> {
 	let stopped = timeout(CANCEL_GRACE, async {
 		loop {
 			match live.events.recv().await {
-				Some(Event::Begun { .. } | Event::Signals(_)) => {}
+				Some(Event::Begun { .. } | Event::Signals(_, _)) => {}
 				Some(Event::Settled { ready, .. }) => return ready,
 				Some(Event::Uncancellable | Event::Ended(_)) | None => return false,
 			}

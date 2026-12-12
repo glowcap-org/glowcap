@@ -1,7 +1,7 @@
 //! Opening a turn's feed: the record hosted, the agent line that links it
 //! posted and settled, and the share that line gives. A failure on the way
 //! leaves nothing hosted, and the turn runs as an ordinary one.
-use super::{Asker, Feed, HOSTING_DEADLINE, Inner, Lifecycle, OPENING_BOUND, REPLIES, Slot};
+use super::{Asker, Feed, HOSTING_DEADLINE, Inner, Lifecycle, OPENING_BOUND, Slot};
 use crate::bot::{
 	config::Config,
 	engine::{
@@ -25,7 +25,7 @@ use std::{
 	rc::Rc,
 };
 use tokio::{
-	sync::{Notify, broadcast, watch},
+	sync::{Notify, watch},
 	time::Instant,
 };
 
@@ -165,7 +165,7 @@ async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<
 			questions: question_askers,
 			approvals: false,
 		}),
-		replied: broadcast::Sender::new(REPLIES),
+		replied: RefCell::new(None),
 	};
 	Ok(feed)
 }
