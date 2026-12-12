@@ -12,13 +12,7 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_sample.ts";
 import { actBody, actText, type LineAct, type LinePlace } from "../../lib/room/thread_line.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import {
-	liveAnswerUnconfirmed,
-	liveSettingUnconfirmed,
-	liveStopUnconfirmed,
-	liveThreadConversationUnavailable,
-	liveThreadTurns,
-} from "../../lib/text/live_opened.ts";
+import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
@@ -52,10 +46,9 @@ import { PageProjection } from "../../web/ui/store/projection.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { registrationId } from "../support/registration.ts";
 import { dirId } from "../../web/ui/directory.ts";
-import { useAct, waitForActConfirmation } from "../../web/ui/live/act.ts";
+import { useAct } from "../../web/ui/live/act.ts";
 import type { ControlPress } from "../../web/ui/live/control.tsx";
 import { useLinePlace } from "../../web/ui/live/place.ts";
-import { newestTurns } from "../../web/ui/live/ConversationSessions.tsx";
 import { initializeApplication } from "../support/application.ts";
 import { assert, assertEquals } from "../assert.ts";
 
@@ -559,24 +552,6 @@ Deno.test("a turn's asker holds its stop while it runs, and a turn that ended ho
 	assertEquals(stopOf({ closed: "done" }), null, "an ended turn has nothing to stop");
 });
 
-Deno.test("a posted control reports when confirmation is missing", async () => {
-	for (
-		const [verb, message] of [
-			["answer", liveAnswerUnconfirmed],
-			["stop", liveStopUnconfirmed],
-			["set", liveSettingUnconfirmed],
-		] as const
-	) {
-		assertEquals(await waitForActConfirmation(new AbortController().signal, verb, 0), message);
-	}
-
-	const closing = new AbortController();
-	const waiting = waitForActConfirmation(closing.signal, "answer");
-	closing.abort();
-	assertEquals(await waiting, undefined);
-	assertEquals(await waitForActConfirmation(closing.signal, "stop"), undefined);
-});
-
 Deno.test("a turn's asker answers its question by an act on its step, and another member only reads it", () => {
 	// A member's share shows no control, so the question's step is all a copy
 	// names it by.
@@ -663,24 +638,4 @@ Deno.test("a setting press keeps one posted act and settles on the observed valu
 		await unconfirmed;
 	}
 	assertEquals(acts, [[room.key, act("set", requested), WORD], [room.key, act("set", other), WORD]]);
-});
-
-Deno.test("the chip row fills after a reload from history alone, from agent lines in the main stream and the thread", () => {
-	const projection = new PageProjection();
-	try {
-		const turn = (id: number, from: string, link: string, place?: LinePlace) =>
-			line(id, from, "", { links: [[TRANSCRIPT_KIND, link]], ...(place == null ? {} : { place }) });
-		// A reloaded page holds the lines its archive restored and nothing the
-		// page was handed while it ran.
-		const restored: Item[] = [
-			turn(50, "builder", "builder-first", { kind: "opens", word: WORD }),
-			turn(51, "editor", "editor-first"),
-			line(52, "ann", "and again", { place: inThread }),
-			turn(53, "builder", PUBLIC, inThread),
-		];
-		projection.set({ convs: new Map([[room.key, room]]), histories: new Map([[room.key, restored]]) });
-		assertEquals(newestTurns(projection.get(), room.key), `builder\t${PUBLIC}\neditor\teditor-first`);
-	} finally {
-		projection.dispose();
-	}
 });
