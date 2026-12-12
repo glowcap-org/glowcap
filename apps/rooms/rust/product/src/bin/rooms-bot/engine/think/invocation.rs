@@ -2,10 +2,9 @@
 //! the turn on the conversation's waiting thread.
 mod session;
 
-use super::feed::Feed;
+use super::super::shown_threads::turn_link;
 use super::*;
-use crate::bot::{harness::Stdin, harness_sessions::SHARED_STEM, ledger::AgentLine, rooms::Handle, runner::thread};
-use rooms_application::room::line_ref::LineRef;
+use crate::bot::{harness::Stdin, harness_sessions::SHARED_STEM, runner::thread};
 
 /// Everything one invocation needs, so a failed resume can run again fresh.
 struct Inputs<'a> {
@@ -179,7 +178,7 @@ async fn invoke_with<R: Rooms>(
 					super::super::shown_threads::publish_direct(env, handle).await;
 				}
 				if let (Some(feed), Some(shown)) = (&feed, shown) {
-					link_thread(env, inputs, feed, shown).await;
+					turn_link::running(env, (inputs.id, inputs.conversation, inputs.origin.kind), feed, shown).await;
 				}
 				// Showing and linking the turn took time.
 				left = inputs.ends.saturating_duration_since(Instant::now());
@@ -259,7 +258,7 @@ async fn invoke_with<R: Rooms>(
 		let shown =
 			super::super::shown_threads::show(env, opened.watch(), inputs.origin.clone(), inputs.route_stem).await;
 		if let (Some(feed), Some(shown)) = (&feed, shown) {
-			link_thread(env, inputs, feed, shown).await;
+			turn_link::running(env, (inputs.id, inputs.conversation, inputs.origin.kind), feed, shown).await;
 		}
 		// Showing and linking the thread took time.
 		left = inputs.ends.saturating_duration_since(Instant::now());
@@ -275,45 +274,6 @@ async fn invoke_with<R: Rooms>(
 		return Ok(ran);
 	}
 	runner::run(env.harness, invocation, told, &inputs.place, left, stop, &mut sink).await
-}
-
-/// Link the turn and the thread it runs on, shown as `shown`, both ways: the
-/// transcript's head names the thread, and the thread lists the turn.
-async fn link_thread<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>, feed: &Feed, shown: Handle) {
-	let asked = env.ledger.borrow().asked(inputs.id);
-	let line = agent_line(env, inputs).await;
-	feed.thread(env.rooms, shown).await;
-	let posted = line.is_some();
-	super::super::shown_threads::turn(env, shown, feed, (asked, line)).await;
-	if posted && inputs.origin.kind == crate::bot::rooms::Kind::Room {
-		super::super::shown_threads::publish(env, shown, inputs.conversation).await;
-	}
-}
-
-/// The agent's own line that links the turn, named by this member's
-/// nickname in its conversation, the number the session kept it under (the
-/// room's line id, or the author's number in a direct conversation), and the
-/// bot's clock. The line posts before the agent starts, within the opening's
-/// bound. A turn whose line has not posted by then, or posted with no number,
-/// names none, because a recorded turn never changes.
-async fn agent_line<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>) -> Option<LineRef> {
-	let AgentLine::Posted { line, .. } = env.ledger.borrow().agent_line(inputs.id)?.clone() else {
-		return None;
-	};
-	let nick = match env.rooms.own_nick(inputs.conversation).await {
-		Ok(Some(nick)) => nick,
-		Ok(None) => return None,
-		Err(error) => {
-			// tolerant: the turn lists with no agent line, as one that has not posted.
-			env.store.log(&format!(
-				"turn {}: the agent line's sender is unknown: {}",
-				inputs.id.0, error.message
-			));
-			return None;
-		}
-	};
-	let at = u64::try_from(crate::bot::stamp::since_epoch().as_millis()).ok()?;
-	LineRef::new(line, nick, at).ok()
 }
 
 fn log_start<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>, left: Duration) {
@@ -398,17 +358,17 @@ pub(super) async fn attempt<R: Rooms>(
 		None
 	};
 	let shared = scheduled.is_none() && env.config.shared_session();
+	let data_scope = env.ledger.borrow().scope(id).cloned();
+	let stem = store::data_stem(conversation, data_scope.as_ref());
 	// Scheduled turns use a fresh session, but share the bot's execution slot.
 	let _agent = if env.config.shared_session() {
-		match session::acquire(env, id, ends, stop).await {
+		match session::acquire(env, id, (asked, &stem), ends, stop).await {
 			Ok(lease) => Some(lease),
 			Err(ended) => return Ok(ended),
 		}
 	} else {
 		None
 	};
-	let data_scope = env.ledger.borrow().scope(id).cloned();
-	let stem = store::data_stem(conversation, data_scope.as_ref());
 	let managed_workdir = env.store.workdir(&stem)?;
 	let workdir = env.config.prepare_agent_directory(env.store.root(), &managed_workdir)?;
 	let inbox = (workdir.as_ref() != managed_workdir).then(|| inbox::path(&managed_workdir));

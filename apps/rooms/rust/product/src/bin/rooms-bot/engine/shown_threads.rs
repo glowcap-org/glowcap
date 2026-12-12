@@ -40,6 +40,7 @@ use rooms_application::{
 use std::cell::RefCell;
 mod direct;
 mod publication;
+pub(super) mod turn_link;
 pub(super) use direct::publish_direct;
 use direct::withdraw_direct;
 pub(super) use publication::publish;

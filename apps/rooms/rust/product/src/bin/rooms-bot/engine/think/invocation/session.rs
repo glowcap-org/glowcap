@@ -1,11 +1,12 @@
 //! Admission and persistence for the bot’s shared provider session.
-use super::{Cause, ConversationId, Env, Finish, Instant, Ran, Rooms, Run, TurnId, stopping, watch};
+use super::{Asked, Cause, ConversationId, Env, Finish, Instant, Ran, Rooms, Run, TurnId, stopping, turn_link, watch};
 use crate::bot::harness::{Act, Step};
 use tokio::sync::MutexGuard;
 
 pub(super) async fn acquire<'a, R: Rooms>(
 	env: &'a Env<'_, R>,
 	id: TurnId,
+	(asked, stem): (&Asked, &str),
 	ends: Instant,
 	shutdown: &mut watch::Receiver<bool>,
 ) -> Result<MutexGuard<'a, ()>, Run> {
@@ -34,7 +35,11 @@ pub(super) async fn acquire<'a, R: Rooms>(
 		}
 	};
 	let lease = match &feed {
-		Some(feed) => feed.pump(env.rooms, wait).await?,
+		Some(feed) => {
+			let show = turn_link::queued(env, (id, &asked.conversation, asked.kind), stem, feed);
+			let (lease, ()) = feed.pump(env.rooms, async { tokio::join!(wait, show) }).await;
+			lease?
+		}
 		None => wait.await?,
 	};
 	check_admission(env, id, ends, shutdown)?;

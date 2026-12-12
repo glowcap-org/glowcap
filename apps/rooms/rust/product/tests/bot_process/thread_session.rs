@@ -3,7 +3,7 @@
 //! object open, the next turn's process reports into it, and it ends only
 //! when the bot stops. The object names the room thread word it answers in,
 //! and a resumed session reports its settings as a new one does.
-use super::feed::{hosted, hosting};
+use super::feed::{hosted, hosting, progress, transcripts};
 use super::rig::{Rig, eventually, logged_lines};
 use super::thread_acts::act;
 use super::thread_lines::{acp, link, opened};
@@ -51,6 +51,53 @@ fn the_same_provider_thread_has_separate_rooms_turn_lists() {
 	assert_eq!(dm["turns"].as_array().unwrap().len(), 1, "{dm}");
 	assert_eq!(room["word"], opened(&rig));
 	assert_eq!(dm["word"], Value::Null);
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_shared_agents_room_session_lists_its_queued_turn_before_the_provider_is_available() {
+	let rig = hosting("bot-shared-thread-queue");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:first room turn", true);
+	rig.wait_for_cursor(1);
+	let room = threads(&rig)[0];
+
+	let workdir = rig.dir.join("agent-workspace");
+	rig.direct(2, "c1", "wait-file:private reply");
+	eventually("the private turn to hold the shared agent", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	let dm = eventually("the private session to list its first turn", || {
+		let thread = *threads(&rig).get(1)?;
+		if !rig.rooms.join(format!("hosted-{thread}.json")).is_file() {
+			return None;
+		}
+		(hosted(&rig, thread)["turns"].as_array()?.len() == 1).then_some(thread)
+	});
+	rig.room(3, "r1", "reply:queued room turn", true);
+	let queued = eventually("the room's newest session turn to show the waiting transcript", || {
+		let transcript = *transcripts(&rig).get(2)?;
+		let state = hosted(&rig, room);
+		let turns = state["turns"].as_array()?;
+		let [_, newest] = turns.as_slice() else {
+			return None;
+		};
+		let reference = newest["transcript"]["reference"].as_u64()?;
+		let expected_link = format!("under={room} number={reference} target={transcript}");
+		let linked = rig
+			.calls()
+			.iter()
+			.any(|call| call["call"] == "link" && call["text"] == expected_link);
+		(linked && progress(&hosted(&rig, transcript)) == "waiting").then(|| newest.clone())
+	});
+	assert_eq!(hosted(&rig, dm)["turns"].as_array().unwrap().len(), 1);
+	std::fs::write(workdir.join("release"), []).unwrap();
+	rig.wait_for_cursor(3);
+	let room = hosted(&rig, room);
+	assert_eq!(room["turns"].as_array().unwrap().len(), 2, "{room}");
+	assert_eq!(room["turns"][1], queued);
 	assert!(bot.stop().success());
 }
 
