@@ -159,6 +159,37 @@ law a_waiting_turn_can_start_when_the_provider_is_idle:
   for +token: Nat
   {offer(Idle{id}, Waiting{route, token}) == Active{id, route, token} : Agent}
 
+# A new threaded provider opens before it receives the first prompt.
+# The turn releases that prompt only after accepting and saving its ID.
+type Opening is Data:
+  Pending{}
+  Saved{provider: Nat}
+  Closed{}
+
+def settle_opening(opening: Opening, provider: Nat, persisted: Bool) -> Opening:
+  match opening:
+    case Pending{}:
+      match persisted:
+        case True{}: Saved{provider}
+        case False{}: Closed{}
+    case Saved{id}: Saved{id}
+    case Closed{}: Closed{}
+
+def can_prompt(opening: Opening) -> Bool:
+  match opening:
+    case Pending{}: False{}
+    case Saved{_}: True{}
+    case Closed{}: False{}
+
+law the_first_prompt_requires_a_saved_id:
+  for +provider: Nat
+  for +persisted: Bool
+  {can_prompt(settle_opening(Pending{}, provider, persisted)) == persisted : Bool}
+
+law a_late_save_receipt_does_not_reopen_a_stopped_thread:
+  for +provider: Nat
+  {can_prompt(settle_opening(Closed{}, provider, True{})) == False{} : Bool}
+
 type Inbox is Data:
   Uninstalled{}
   Installed{id: Nat}

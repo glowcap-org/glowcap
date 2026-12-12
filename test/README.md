@@ -49,9 +49,11 @@ refusal after a Rooms link replacement.
 [Workspace laws](rooms/bot_workspace_laws/LAWS.bend)
 
 A bot-wide agent session keeps its provider identity while each turn's
-authority and Rooms view belong to its own route. The live witnesses check
-process reuse across a room and DM, resume after restart, stale action
-refusal, and distinct Rooms turn lists. [Session laws](rooms/bot_workspace_laws/SESSION.bend)
+authority and Rooms view belong to its own route. A newly opened provider
+thread needs a saved session ID before Rooms can send its first prompt.
+The live witnesses check process reuse across a room and DM, resume after
+restart, stale action refusal, and refusal to send a prompt after a failed
+session save. [Session laws](rooms/bot_workspace_laws/SESSION.bend)
 
 ### Spill growth
 

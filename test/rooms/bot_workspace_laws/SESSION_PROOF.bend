@@ -71,6 +71,14 @@ def S.withdrawing_a_queued_turn_leaves_the_current_agent_alone(agent, entry):
 def S.a_waiting_turn_can_start_when_the_provider_is_idle(id, route, token):
   {==}
 
+def S.the_first_prompt_requires_a_saved_id(provider, persisted):
+  match persisted:
+    case True{}: {==}
+    case False{}: {==}
+
+def S.a_late_save_receipt_does_not_reopen_a_stopped_thread(provider):
+  {==}
+
 def S.first_inbox_installation_preserves_an_existing_posting_route(inbox):
   {==}
 
