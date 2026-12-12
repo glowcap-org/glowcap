@@ -17,7 +17,9 @@
 	top: max(8px, env(safe-area-inset-top));
 	left: 50%;
 	transform: translateX(-50%);
-	width: min(calc(26rem + 80px), calc(100% - 16px));
+	/* Leave room beside the notice for the corner controls of the smallest
+	   dialog. Keep the same width when the tray moves back to the page. */
+	width: min(calc(23rem + 80px), calc(100% - 112px));
 	padding: 28px min(40px, 6vw) 40px;
 	box-sizing: border-box;
 	display: flex;
@@ -28,15 +30,23 @@
 .toast-slot {
 	display: grid;
 	grid-template-rows: 1fr;
-	transition: grid-template-rows var(--motion-travel) var(--ease-travel);
 	pointer-events: none;
+}
+.toast-slot:not(.is-entering, .is-leaving) {
+	/* The tray can move out of a dialog while this runs. A keyframe keeps the
+	   entrance attached to the notice when the browser recalculates layout. */
+	animation: toast-open var(--motion-travel) var(--ease-travel) backwards;
 }
 .toast-slot.is-entering,
 .toast-slot.is-leaving {
 	grid-template-rows: 0fr;
 }
 .toast-slot.is-leaving {
-	transition-delay: var(--motion-state);
+	transition: grid-template-rows var(--motion-travel) var(--ease-travel) var(--motion-state);
+}
+@keyframes toast-open {
+	from { grid-template-rows: 0fr; }
+	to { grid-template-rows: 1fr; }
 }
 .toast-clip {
 	min-height: 0;
