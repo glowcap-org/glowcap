@@ -18,6 +18,9 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 
 const room = "agent-reload";
 const bot = "scout";
+const reloadQuestion = "ask-color: across reload";
+const disconnectQuestion = "ask-color: across a disconnect";
+const nicknameQuestion = "ask-color: after a nickname handoff";
 
 /** The room's own card for a turn that waits on this reader's answer. */
 const mine = (page: Page, bot: string) =>
@@ -25,6 +28,8 @@ const mine = (page: Page, bot: string) =>
 const chip = (page: Page, bot: string) =>
 	page.getByRole("button", { name: new RegExp(bot + ".*opens the session", "i") });
 const opened = (page: Page) => page.getByRole("dialog").last();
+const openedQuestion = (page: Page, question: string) =>
+	opened(page).locator('.live-entry[data-form="asked"]').getByText(question);
 
 /** No discovered directory or saved workspace can preempt the pasted address. */
 async function coldWorkspace(browser: Browser, port: number, key: string) {
@@ -139,7 +144,7 @@ try {
 		await startBot(home, home + "/bot-link");
 	}
 	await asker.locator(`#members li:has-text("${bot}")`).waitFor();
-	await say(asker, `@${bot} ask-color:`);
+	await say(asker, `@${bot} ${reloadQuestion}`);
 	await mine(asker, bot).waitFor();
 
 	// A returning workspace can reach its held room while front discovery waits.
@@ -160,11 +165,16 @@ try {
 		discovery.resolve();
 		await asker.unrouteAll({ behavior: "wait" });
 	}
+	await openedQuestion(asker, reloadQuestion).waitFor();
 	await opened(asker).getByRole("button", { name: "blue", exact: true }).click();
 	await asker.getByText("accept blue", { exact: true }).last().waitFor();
 	await asker.keyboard.press("Escape");
-	await say(asker, `@${bot} ask-color:`);
+	// The room can show the answer before the composer chip stops offering
+	// controls for that turn. Wait for it to offer the session again.
+	await chip(asker, bot).waitFor();
+	await say(asker, `@${bot} ${disconnectQuestion}`);
 	await mine(asker, bot).click();
+	await openedQuestion(asker, disconnectQuestion).waitFor();
 	await opened(asker).getByRole("button", { name: "blue", exact: true }).waitFor();
 	await opened(asker).getByRole("button", { name: /^Stop:/ }).waitFor();
 	await asker.keyboard.press("Escape");
@@ -194,10 +204,12 @@ try {
 	if (!await keptItself(asker)) throw new Error("the browser reloaded instead of recovering its connection");
 	if (warmDials.slice(beforeCut).includes("iroh")) throw new Error("the browser fell back to forwarded iroh");
 	await mine(asker, bot).click();
+	await openedQuestion(asker, disconnectQuestion).waitFor();
 	await opened(asker).getByRole("button", { name: /^Stop:/ }).click();
 	await opened(asker).getByText("Stopped", { exact: true }).waitFor();
 	await asker.keyboard.press("Escape");
-	await say(asker, `@${bot} ask-color:`);
+	await chip(asker, bot).waitFor();
+	await say(asker, `@${bot} ${nicknameQuestion}`);
 	await mine(asker, bot).waitFor();
 
 	// A fresh workspace gets this directory only from the exact shared link.
@@ -230,7 +242,7 @@ try {
 	await chip(other, bot).press("Enter");
 	const session = other.getByRole("dialog", { name: new RegExp("^" + bot + " in ", "i") });
 	await session.getByText(liveWaitingOnOriginalAsker, { exact: true }).waitFor();
-	await session.getByRole("button", { name: /ask-color:/ }).last().click();
+	await session.getByRole("button", { name: new RegExp(nicknameQuestion) }).click();
 	await opened(other).getByText(liveWaitingOnOriginalAsker, { exact: true }).waitFor();
 	await opened(other).getByText("Waiting for the asker to reconnect.", { exact: true }).waitFor();
 	for (const name of [/^(red|blue)$/, /^Stop:/]) {

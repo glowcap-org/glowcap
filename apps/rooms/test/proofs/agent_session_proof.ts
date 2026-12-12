@@ -157,8 +157,9 @@ async function proveLocalDirectReload(reader: Page) {
 	const opened = reader.getByRole("dialog").last();
 	await reader.click("#settingsBtn");
 	await reader.click("#sessionTab");
-	const keeping = reader.locator('#keepHistoryToggle[aria-checked="true"]');
-	if (await keeping.isVisible()) await keeping.click();
+	const history = reader.locator("#keepHistoryToggle");
+	await history.waitFor();
+	if (await history.getAttribute("aria-checked") === "true") await history.click();
 	await reader.locator('#keepHistoryToggle[aria-checked="false"]').waitFor();
 	await reader.keyboard.press("Escape");
 	await openDmTo(reader, "scout");
