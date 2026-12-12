@@ -12,12 +12,7 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_sample.ts";
 import { actBody, actText, type LineAct, type LinePlace } from "../../lib/room/thread_line.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import {
-	liveAnswerUnconfirmed,
-	liveStopUnconfirmed,
-	liveThreadConversationUnavailable,
-	liveThreadTurns,
-} from "../../lib/text/live_opened.ts";
+import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
@@ -40,6 +35,7 @@ import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider, turnLink } from "../../web/ui/live/place.ts";
 import { following, standing, wholeSample as fixtureSample, withHead } from "../../web/ui/live/sample.ts";
 import { useStop } from "../../web/ui/live/transcript/Stop.tsx";
+import { holdsSetting, setBody } from "../../web/ui/live/thread/Settings.tsx";
 import { answerAct } from "../../web/ui/live/transcript/Request.tsx";
 import { liveKind } from "../../web/ui/live/kinds.ts";
 import { type ConversationSettings, ConversationSettingsContext } from "../../web/ui/panes/conversation_settings.ts";
@@ -50,10 +46,9 @@ import { PageProjection } from "../../web/ui/store/projection.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { registrationId } from "../support/registration.ts";
 import { dirId } from "../../web/ui/directory.ts";
-import { useAct, waitForActConfirmation } from "../../web/ui/live/act.ts";
+import { useAct } from "../../web/ui/live/act.ts";
 import type { ControlPress } from "../../web/ui/live/control.tsx";
 import { useLinePlace } from "../../web/ui/live/place.ts";
-import { newestTurns } from "../../web/ui/live/ConversationSessions.tsx";
 import { initializeApplication } from "../support/application.ts";
 import { assert, assertEquals } from "../assert.ts";
 
@@ -492,10 +487,11 @@ function actPress(
 	verb: LineAct["verb"],
 	place: LivePlace | null,
 	session: Partial<RoomsSessionController>,
+	confirms?: (taken: string) => boolean,
 ): ControlPress | null {
 	const held: { press: ControlPress | null } = { press: null };
 	function Probe() {
-		held.press = useAct(verb, true);
+		held.press = useAct(verb, true, undefined, confirms);
 		return null;
 	}
 	function Placed() {
@@ -524,6 +520,22 @@ Deno.test("the turn chosen in a session resolves its own public transcript line"
 	assertEquals(turnLink(history, { ...ref, from: "lookalike" }, true, "other"), undefined);
 });
 
+Deno.test("a room turn can post Stop through its original line before its session exists", async () => {
+	const lineThread = "f".repeat(32);
+	const calls: unknown[][] = [];
+	const press = actPress("stop", { ...at("ann"), lineThread }, {
+		act: (...posted) => {
+			calls.push(posted);
+			return Promise.resolve();
+		},
+	});
+	assert(press != null, "the queued turn can post Stop before the session is linked");
+	const stopped = press.run("");
+	press.cancel();
+	await stopped;
+	assertEquals(calls, [[room.key, act("stop", ""), lineThread]]);
+});
+
 Deno.test("a turn's asker holds its stop while it runs, and a turn that ended holds none", () => {
 	const asker: LivePlace = { ...at("bo"), room: null, conv: direct.key };
 	const stopOf = (progress: Parameters<typeof standing>[1]) => {
@@ -538,23 +550,6 @@ Deno.test("a turn's asker holds its stop while it runs, and a turn that ended ho
 	assert(stopOf("working") != null, "the asker stops a working turn by an act");
 	assert(stopOf("idle") != null, "and one whose answer left work running");
 	assertEquals(stopOf({ closed: "done" }), null, "an ended turn has nothing to stop");
-});
-
-Deno.test("a posted answer or stop waits for the turn and reports when confirmation is missing", async () => {
-	for (
-		const [verb, message] of [
-			["answer", liveAnswerUnconfirmed],
-			["stop", liveStopUnconfirmed],
-		] as const
-	) {
-		assertEquals(await waitForActConfirmation(new AbortController().signal, verb, 0), message);
-	}
-
-	const closing = new AbortController();
-	const waiting = waitForActConfirmation(closing.signal, "answer");
-	closing.abort();
-	assertEquals(await waiting, undefined);
-	assertEquals(await waitForActConfirmation(closing.signal, "stop"), undefined);
 });
 
 Deno.test("a turn's asker answers its question by an act on its step, and another member only reads it", () => {
@@ -607,22 +602,40 @@ Deno.test("every member's settings stay open in the session's view, and a change
 	assertEquals(acts, [[room.key, act("set", '{"id":"model","value":"sonnet"}'), WORD]]);
 });
 
-Deno.test("the chip row fills after a reload from history alone, from agent lines in the main stream and the thread", () => {
-	const projection = new PageProjection();
+Deno.test("a setting press keeps one posted act and settles on the observed value", async () => {
+	let current = "small";
+	let acknowledge!: () => void;
+	const posted = new Promise<void>((resolve) => acknowledge = resolve);
+	const acts: unknown[][] = [];
+	const press = actPress("set", at("bo"), {
+		act: (...asked) => {
+			acts.push(asked);
+			return posted;
+		},
+	}, (body) => holdsSetting([{ id: "model", name: "Model", value: { choice: { current, choices: [] } } }], body));
+	assert(press != null, "the member has the settings press");
+	await press.run(setBody("model", "small"));
+	assertEquals(acts.length, 0, "the selected value is already current");
+
+	const requested = setBody("model", "large");
+	const changing = press.run(requested);
+	assert(press.busy, "the setting stays pending during the post");
+	assert(changing === press.run(setBody("model", "other")), "a rapid press does not send another act");
+	current = "large";
+	acknowledge();
+	await changing;
+	assert(!press.busy, "the observed setting releases the controls");
+	assertEquals(press.why, "");
+
+	const other = setBody("model", "other");
+	const unconfirmed = press.run(other);
 	try {
-		const turn = (id: number, from: string, link: string, place?: LinePlace) =>
-			line(id, from, "", { links: [[TRANSCRIPT_KIND, link]], ...(place == null ? {} : { place }) });
-		// A reloaded page holds the lines its archive restored and nothing the
-		// page was handed while it ran.
-		const restored: Item[] = [
-			turn(50, "builder", "builder-first", { kind: "opens", word: WORD }),
-			turn(51, "editor", "editor-first"),
-			line(52, "ann", "and again", { place: inThread }),
-			turn(53, "builder", PUBLIC, inThread),
-		];
-		projection.set({ convs: new Map([[room.key, room]]), histories: new Map([[room.key, restored]]) });
-		assertEquals(newestTurns(projection.get(), room.key), `builder\t${PUBLIC}\neditor\teditor-first`);
+		await Promise.race([unconfirmed, new Promise<void>((resolve) => setTimeout(resolve, 0))]);
+		assert(press.busy, "posting alone leaves a setting change pending");
+		assert(unconfirmed === press.run(requested), "a press while waiting for confirmation cannot send an act");
 	} finally {
-		projection.dispose();
+		press.cancel();
+		await unconfirmed;
 	}
+	assertEquals(acts, [[room.key, act("set", requested), WORD], [room.key, act("set", other), WORD]]);
 });

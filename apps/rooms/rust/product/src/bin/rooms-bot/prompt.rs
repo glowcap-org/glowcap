@@ -44,7 +44,7 @@ struct File<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Outcome<'a> {
-	/// Where the file was saved, relative to your working directory.
+	/// The saved path shown to the agent.
 	Saved(&'a str),
 	/// Why the file was not saved.
 	Skipped(&'a str),

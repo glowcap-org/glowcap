@@ -1,15 +1,17 @@
 use super::*;
 use crate::bot::{
 	classify::{Seq, Trigger},
+	config::SessionScope,
 	rooms::{Attachment, Cursor, Kind},
 };
+use futures_util::FutureExt;
 
-/// A run whose wait to clear its inbox outlasts the fetches' time limit,
-/// held by a write that did not end when told, ends as a run out of time
-/// before the harness starts.
+/// A stalled inbox neither occupies the shared provider nor starts its own
+/// run when the attachment preparation deadline passes.
 #[tokio::test(start_paused = true)]
-async fn a_run_that_cannot_clear_its_inbox_in_time_ends_before_the_harness() {
-	let parts = super::super::super::fixture::parts("bot-invocation-unclear");
+async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
+	let mut parts = super::super::super::fixture::parts("bot-invocation-unclear");
+	parts.config.session_scope = SessionScope::Bot;
 	let env = parts.env();
 	let asked = Asked {
 		conversation: ConversationId::new("c1"),
@@ -45,12 +47,23 @@ async fn a_run_that_cannot_clear_its_inbox_in_time_ends_before_the_harness() {
 		spent: 0,
 		progress: Progress::Ready,
 	};
-	let run = attempt(&env, id, &asked, (1, before), ends, &mut stop).await.unwrap();
+	let mut attempting = std::pin::pin!(attempt(&env, id, &asked, (1, before), ends, &mut stop));
+	assert!(
+		attempting.as_mut().now_or_never().is_none(),
+		"the inbox is still waiting"
+	);
+	assert!(
+		env.shared_agent.try_lock().is_ok(),
+		"another turn can take the provider"
+	);
+	let run = attempting.await.unwrap();
 	let log = std::fs::read_to_string(parts.store.root().join("bot.log")).unwrap_or_default();
 	assert!(!log.contains("the agent starts with"), "the harness started: {log}");
 	let Run::GiveUp(cause) = run else {
 		panic!("the run went on past the wait to clear its inbox");
 	};
-	let late = format!("the agent did not finish within {} seconds", env.config.deadline_secs);
-	assert_eq!(cause.room, late);
+	assert_eq!(
+		cause.room,
+		"the bot could not prepare the attachment inbox in time. Send the message again"
+	);
 }

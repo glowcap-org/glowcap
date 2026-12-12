@@ -30,7 +30,7 @@ import { LiveStatus } from "../LiveStatus.tsx";
 import type { ProgressWord } from "../Marks.tsx";
 import { useLivePlace } from "../place.ts";
 import { contextFigure, contextPercent } from "./context.ts";
-import { useTurnRequest, waitingSaid, waitsOnReader } from "../transcript/waiting.ts";
+import { useTurnRequest, waitingNotice, waitingSaid, waitsOnReader } from "../transcript/waiting.ts";
 
 export const THREAD_PROGRESS: Readonly<Record<Thread["status"], ProgressWord>> = {
 	open: "idle",
@@ -119,12 +119,14 @@ function NewestStatus({ value, newest, under }: { value: Thread; newest: Opened;
 	const at = place?.conv == null || canPost ? place : null;
 	const request = useTurnRequest(progress === "waiting" ? under.parent ?? null : null, newest);
 	const turn = value.turns.at(-1);
-	const fallback = {
-		question: step?.label === QUESTION,
-		control: false,
-		askers: turn?.askers ?? [],
-		roomAskers: turn?.asks.flatMap((line) => line.author == null ? [] : [line.author]),
-	};
+	const fallback = step?.label === QUESTION || step?.label === "approval"
+		? {
+			question: step?.label === QUESTION,
+			control: false,
+			askers: turn?.askers ?? [],
+			roomAskers: turn?.asks.flatMap((line) => line.author == null ? [] : [line.author]),
+		}
+		: null;
 	const waits = request ?? fallback;
 	if (progress === "waiting") {
 		const answer = waitsOnReader(waits, at) && (
@@ -141,7 +143,7 @@ function NewestStatus({ value, newest, under }: { value: Thread; newest: Opened;
 			<SessionStatus
 				value={value}
 				progress={progress}
-				said={waitingSaid(waits, at)}
+				said={waitingSaid(waits, at, waitingNotice(step))}
 				opens={answer}
 				spoken={false}
 			/>

@@ -55,13 +55,19 @@ pub fn system(facts: &Facts<'_>) -> String {
 	let mut text = fill(
 		SYSTEM,
 		&[
-			("kind", kind.to_owned()),
+			(
+				"audience",
+				if facts.config.shared_session() {
+					include_str!("shared_session.txt").trim_end().to_owned()
+				} else {
+					format!("You are a member of Rooms. People write to you in a {kind}, conversation id {conversation}.")
+				},
+			),
 			("limit", MAX_LINE_BYTES.to_string()),
 			("parts", MAX_PARTS.to_string()),
 			("no_reply", NO_REPLY.to_owned()),
 			("actions", MAX_ACTIONS_PER_TURN.to_string()),
 			("files", MAX_MESSAGE_FILES.to_string()),
-			("conversation", conversation),
 			("glowcap", glowcap),
 			("scheduled_check_in", check_in),
 			("background", background),
@@ -70,6 +76,15 @@ pub fn system(facts: &Facts<'_>) -> String {
 				serde_json::Value::from(facts.config.harness.as_str()).to_string(),
 			),
 			("permission", facts.config.permission.as_str().to_owned()),
+			(
+				"workspace",
+				if facts.config.workdir.is_some() || facts.config.shared_session() {
+					"Your working directory is shared across rooms and direct conversations. Keep private conversation material out of it."
+				} else {
+					"Keep conversation files in your working directory."
+				}
+				.to_owned(),
+			),
 			(
 				"model",
 				facts.config.model.as_deref().map_or_else(

@@ -1,9 +1,10 @@
 // Keep the session row mounted while its opened record belongs to this conversation.
-import { lazy, type ReactNode, useLayoutEffect, useState } from "react";
+import { lazy, type ReactNode, useContext, useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { loadSessionChips } from "../chunks.ts";
 import type { Conv } from "../conversation.ts";
 import { useRoomsState } from "../hooks.ts";
+import { ConversationSettingsContext } from "../panes/conversation_settings.ts";
 import type { State } from "../store/projection.ts";
 import { livePlace } from "./place.ts";
 
@@ -55,6 +56,12 @@ export function SessionRow(
 ) {
 	const rows = useRoomsState((state) => standing != null ? "" : newestTurns(state, conv.key));
 	const available = standing == null ? rows !== "" : standing.length > 0;
+	const publish = useContext(ConversationSettingsContext)?.publishSessions;
+	useLayoutEffect(() => {
+		if (standing == null || publish == null) return;
+		publish({ conversation: conv.key, rows: standing });
+		return () => publish(null);
+	}, [conv.key, publish, standing]);
 	const [loaded, setLoaded] = useState<string | null>(null);
 	useLayoutEffect(() => {
 		setLoaded((last) => available || last === conv.key ? conv.key : null);

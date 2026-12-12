@@ -14,21 +14,21 @@ import type { Transcript, TranscriptEntry } from "../../../../lib/live/transcrip
 import type { LiveDrawn } from "../kind.ts";
 import { LiveStatus } from "../LiveStatus.tsx";
 import { StillRunning } from "./Beneath.tsx";
-import { progressText, progressWord, tookWhole } from "./progress.ts";
+import { isClosed, progressText, progressWord, tookWhole } from "./progress.ts";
 import { Step } from "./Step.tsx";
 import { RequestAsker, RequestCall } from "./Request.tsx";
 import { askedTurn } from "../act.ts";
 import { useLivePlace } from "../place.ts";
 import { useStop } from "./Stop.tsx";
 import { WithinChip, withinOf } from "./Within.tsx";
-import { useWaiting, waitsOf } from "./waiting.ts";
+import { useWaiting } from "./waiting.ts";
 
 export function TranscriptStatus({ value, call, under }: LiveDrawn<Transcript>) {
 	const { head } = value;
 	const stop = useStop(value, call);
 	const within = withinOf(value, under);
 	const word = progressWord(head.progress);
-	const waiting = useWaiting(waitsOf(value, call != null), word === "waiting").said;
+	const waiting = useWaiting(value, call != null, word === "waiting").said;
 	return (
 		<LiveStatus
 			beneath={under == null ? null : <StillRunning value={value} under={under} />}
@@ -37,7 +37,11 @@ export function TranscriptStatus({ value, call, under }: LiveDrawn<Transcript>) 
 			took={tookWhole(value)}
 			stop={stop}
 			title={head.title}
-			opens={under != null && within != null && <WithinChip opened={within} under={under} />}
+			opens={under != null && (
+				within != null
+					? <WithinChip opened={within} under={under} />
+					: isClosed(head.progress) && under.sessionFallback
+			)}
 		/>
 	);
 }

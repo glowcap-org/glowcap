@@ -90,6 +90,8 @@ pub struct Turn<'a> {
 	/// The bot's home, shared by every conversation, which a safe run may
 	/// read and write as well as its working directory.
 	pub home: &'a Path,
+	/// The conversation's managed inbox when it lives outside the working directory.
+	pub inbox: Option<&'a Path>,
 	/// Where the adapter keeps its own state for this conversation, beside the
 	/// working directory and outside what a safe run may read.
 	pub state: &'a Path,
@@ -136,6 +138,15 @@ pub trait Exchange: Send {
 /// process. A thread does no I/O, so it is tested from recorded output with
 /// no process.
 pub trait Thread: Send {
+	/// End the prior turn's projection before another audience uses this process.
+	/// None of the provider's conversation history is reset.
+	fn separate_audience(&mut self) -> bool {
+		true
+	}
+	/// Whether this turn's first prompt is waiting for unrelated provider work.
+	fn waiting_for_agent(&self) -> bool {
+		false
+	}
 	/// The lines that start the process's input, with the first turn's prompt
 	/// named `id`.
 	fn open(&mut self, id: &str, prompt: &str) -> Vec<String>;
@@ -243,6 +254,8 @@ pub enum FailureKind {
 	UsageLimit,
 	#[serde(rename = "declined")]
 	Declined,
+	#[serde(rename = "unsupported-session-scope")]
+	UnsupportedSessionScope,
 	/// The agent's service answered with a server error.
 	#[serde(rename = "outage")]
 	Outage,
@@ -257,6 +270,7 @@ impl FailureKind {
 			Self::SignIn => "the agent refused its sign-in",
 			Self::UsageLimit => "the agent hit a usage limit",
 			Self::Declined => "the agent declined the request",
+			Self::UnsupportedSessionScope => "the bot's agent does not support a shared Rooms session",
 			Self::Outage => "the agent's service was unavailable",
 			Self::Crash => "the agent stopped unexpectedly",
 		}
@@ -268,6 +282,7 @@ impl FailureKind {
 			Self::SignIn,
 			Self::UsageLimit,
 			Self::Declined,
+			Self::UnsupportedSessionScope,
 			Self::Outage,
 			Self::Crash,
 		]
@@ -290,6 +305,9 @@ impl FailureKind {
 			Self::SignIn => "Sign the agent in again as the user that runs serve",
 			Self::UsageLimit => "Wait for the usage limit to reset, or give the agent another plan or model",
 			Self::Declined => "Check --model and the agent's own settings",
+			Self::UnsupportedSessionScope => {
+				"Restart with --session-scope conversation or choose a shared-compatible agent"
+			}
 			Self::Outage => "Check the agent's service status, and the bot tries again on the next message",
 			Self::Crash => "Read the agent's error in bot.log",
 		}
@@ -489,7 +507,8 @@ mod tests {
 			next = match kind {
 				FailureKind::SignIn => Some(FailureKind::UsageLimit),
 				FailureKind::UsageLimit => Some(FailureKind::Declined),
-				FailureKind::Declined => Some(FailureKind::Outage),
+				FailureKind::Declined => Some(FailureKind::UnsupportedSessionScope),
+				FailureKind::UnsupportedSessionScope => Some(FailureKind::Outage),
 				FailureKind::Outage => Some(FailureKind::Crash),
 				FailureKind::Crash => None,
 			};

@@ -25,6 +25,10 @@ LINUX_ONLY = frozenset((DRAFT, SOURCE, ROOMS_PROCESS, SITE_CONTENT, FOCUSED))
 BASELINE = {"source", "core", "runtime", "tls", "shipped"}
 
 
+def owned_nightly_phases(paths):
+    return tuple(phase for phase, owners in NIGHTLY.items() if any(path.startswith(owners) for path in paths))
+
+
 def coverage(event_name, ref, event, paths):
     """Return the broad groups, focused phase IDs, and validation scope."""
     pull = event.get("pull_request", {})
@@ -49,9 +53,8 @@ def coverage(event_name, ref, event, paths):
     domains = [domain for domain in DOMAINS if domain.name in inputs and domain.name != SOURCE]
     selected_phases = tuple(dict.fromkeys(phase for domain in domains for phase in domain.phases))
     if event_name == "pull_request" and all(domain.phases for domain in domains):
-        # A focused witness can also own a proof in an otherwise broad group.
-        owned_phases = (phase for phase, owners in NIGHTLY.items() if any(path.startswith(owners) for path in paths))
-        selected_phases = tuple(dict.fromkeys((*selected_phases, *owned_phases)))
+        # A focused input may also be a witness owned by a nightly phase.
+        selected_phases = tuple(dict.fromkeys((*selected_phases, *owned_nightly_phases(paths))))
         scope = next(iter(selected_phases), SOURCE)
         if len(selected_phases) > 1 or scope not in LINUX_ONLY:
             scope = FOCUSED
@@ -76,9 +79,8 @@ def phases(group, event_name, paths):
     defaults = [phase for phase in group.phases if phase not in FOCUSED_PHASES]
     if event_name in ("schedule", "workflow_dispatch") or paths is None:
         return defaults
-    return [
-        phase for phase in defaults if phase not in NIGHTLY or any(path.startswith(NIGHTLY[phase]) for path in paths)
-    ]
+    owned = set(owned_nightly_phases(paths))
+    return [phase for phase in defaults if phase not in NIGHTLY or phase in owned]
 
 
 def plan(event_name, ref, event, paths):

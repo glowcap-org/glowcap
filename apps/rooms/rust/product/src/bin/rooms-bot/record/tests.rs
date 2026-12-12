@@ -19,6 +19,7 @@ fn places() -> Places {
 	Places {
 		workdir: "/work".into(),
 		home: "/bot".into(),
+		inbox: None,
 	}
 }
 

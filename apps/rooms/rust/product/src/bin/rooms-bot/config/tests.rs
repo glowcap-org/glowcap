@@ -61,6 +61,8 @@ fn stored(glowcap: &str) -> Config {
 		glowcap: glowcap.into(),
 		conversation_limit: DEFAULT_CONVERSATION_LIMIT,
 		instructions: None,
+		workdir: None,
+		session_scope: Default::default(),
 	}
 }
 
@@ -100,6 +102,33 @@ fn a_glowcap_path_that_is_not_an_executable_file_is_refused() {
 		Config::resolve(Some(stored(&path)), &request("{}")),
 		Err(Error::Config(_))
 	));
+}
+
+#[test]
+fn a_shared_workdir_must_be_a_directory_outside_bot_state() {
+	let root = Scratch::create("bot-workdir-config");
+	let state = root.join("state");
+	let project = root.join("project");
+	std::fs::create_dir(&state).unwrap();
+	std::fs::create_dir(&project).unwrap();
+	let alias = root.join("alias");
+	std::os::unix::fs::symlink(&project, &alias).unwrap();
+	let at = |path: &Path| {
+		let mut request = request(&serde_json::json!({"workdir": [path]}).to_string());
+		request.state = state.clone();
+		request
+	};
+	assert_eq!(
+		Config::working_directory(None, &at(&alias)).unwrap(),
+		Some(project.canonicalize().unwrap())
+	);
+	for path in [root.as_ref(), state.as_path(), &root.join("missing")] {
+		assert!(
+			Config::working_directory(None, &at(path)).is_err(),
+			"{}",
+			path.display()
+		);
+	}
 }
 
 #[test]
@@ -144,6 +173,24 @@ fn a_harness_that_cannot_enforce_safe_is_refused_by_name_before_any_turn() {
 		..stored(&path)
 	};
 	assert!(Config::resolve(Some(stored), &request(r#"{"harness":["pi"]}"#)).is_err());
+}
+
+#[test]
+fn shared_pi_uses_the_core_foreground_stream_without_installed_extensions() {
+	let (_dir, path) = glowcap();
+	let config = Config {
+		harness: "pi".into(),
+		..stored(&path)
+	};
+	let shared = request(r#"{"session-scope":["bot"]}"#);
+	assert!(Config::resolve(Some(config.clone()), &shared).unwrap().shared_session());
+	let installed = Config {
+		extensions: Extensions::Installed,
+		..config
+	};
+	assert!(matches!(Config::resolve(Some(installed.clone()), &shared),
+		Err(Error::Config(reason)) if reason.contains("--extensions none")));
+	assert!(Config::resolve(Some(installed), &request("{}")).is_ok());
 }
 
 #[test]

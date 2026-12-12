@@ -22,6 +22,9 @@ export type LiveCall = (control: number, verb: string, body: string) => Promise<
 export interface LiveUnder {
 	/** The open parent through which a linked record can be followed whole. */
 	readonly parent?: Wanted | null;
+	/** The current conversation's publication, available to a closed turn
+	 * whose transcript never linked its session. */
+	readonly sessionFallback?: ReactNode;
 	/** Whether this opened view can draw a kind linked by the object. */
 	draws(word: string): boolean;
 	/** How the object opened at `opened` stands, followed at the brief depth

@@ -6,6 +6,7 @@ mod act;
 mod actions;
 mod adapter;
 mod background;
+mod checkpoints;
 mod classify;
 mod config;
 mod context;

@@ -3,9 +3,9 @@
 //! cursor only past events that are either finished with or held by a turn.
 //!
 //! A turn has two stages. Thinking runs the harness and fixes the reply in
-//! the ledger, and at most [`MAX_TURNS`] turns think at once. Delivering sends
-//! the reply's lines and holds no harness, so it never counts against that
-//! bound. Every exit from the loop sets one stop signal that every stage
+//! the ledger. At most [`MAX_TURNS`] independent agents run at once. A shared
+//! agent runs one provider turn while other conversations can show queued
+//! turns. Delivering sends the reply's lines and holds no harness. Every exit from the loop sets one stop signal that every stage
 //! watches, and the loop then waits a bounded time for them to stop.
 //!
 //! A turn starts only while the bot's access is active. When the session

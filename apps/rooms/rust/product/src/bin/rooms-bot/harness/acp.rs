@@ -110,7 +110,7 @@ impl Harness for Acp {
 	}
 
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		thread(self.program(), Vec::new(), self.steers_busy, false, turn)
+		thread(self.program(), Vec::new(), self.steers_busy, false, false, turn)
 	}
 
 	fn text_is_delta(&self) -> bool {
@@ -148,7 +148,10 @@ pub fn own(plug: &str, turn: &Turn<'_>) -> Invocation {
 		]
 		.map(OsString::from),
 	);
-	let mut invocation = thread(program, args, false, true, turn);
+	// Pi sends its core message and tool events within one run, ending at
+	// agent_settled. Installed extensions can initiate work of their own.
+	let foreground_only = plug == "pi" && turn.extensions == Extensions::None;
+	let mut invocation = thread(program, args, false, foreground_only, true, turn);
 	invocation.prepare.push(Prepare::Dir(sessions));
 	invocation
 }
@@ -158,6 +161,7 @@ fn thread(
 	program: OsString,
 	args: Vec<OsString>,
 	steers_busy: bool,
+	foreground_only: bool,
 	answer_receipts: bool,
 	turn: &Turn<'_>,
 ) -> Invocation {
@@ -173,6 +177,7 @@ fn thread(
 		model: turn.model.map(str::to_owned),
 		permission: turn.permission,
 		steers_busy,
+		foreground_only,
 		answer_receipts,
 	};
 	let thread: Box<dyn Thread> = Box::new(v2::Client::new(setup));

@@ -1,6 +1,9 @@
 //! A turn shows its work in its agent line, against the file-backed session.
 //! Every test reads the calls the stand-in logged, in order, and the
 //! transcript it hosted, as a reader of the session would.
+#[path = "feed/shared_wait.rs"]
+mod shared_wait;
+
 use super::rig::{Rig, cancels, eventually};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};

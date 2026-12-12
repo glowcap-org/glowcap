@@ -89,6 +89,7 @@ fn transcripts(session: &Session) -> (Transcript, BTreeMap<u32, Transcript>) {
 	let places = Places {
 		workdir: "<WORKDIR>".into(),
 		home: "<HOME>".into(),
+		inbox: None,
 	};
 	let mut record = Record::new(TITLE, harness, (asked, None), places, Vec::new()).unwrap();
 	let mut ending = session.ended.unwrap_or(Ending::Done);
@@ -127,6 +128,7 @@ fn read(session: &Session, adapter: &dyn harness::Harness) -> Vec<Vec<Signal>> {
 		session: None,
 		workdir: Path::new("/w"),
 		home: Path::new("/w/home"),
+		inbox: None,
 		state: Path::new("/w/state"),
 		model: None,
 		permission: Permission::Full,

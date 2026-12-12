@@ -96,16 +96,17 @@ function Followed(
 
 const LiveLine = memo(
 	function LiveLine(
-		{ word, kind, line, hasText, convKey, from }: {
+		{ word, kind, line, hasText, convKey, from, lineThread }: {
 			word: string;
 			kind: LiveLineKind;
 			line: string;
 			hasText: boolean;
 			convKey: string;
 			from: string;
+			lineThread?: string;
 		},
 	) {
-		const place = useLinePlace(from, convKey, line);
+		const place = useLinePlace(from, convKey, line, lineThread);
 		const [ref, near] = useNearScreen<HTMLDivElement>();
 		return (
 			<LivePlaceProvider value={place}>
@@ -119,7 +120,7 @@ const LiveLine = memo(
 
 /** One view for each link whose kind this page draws, and nothing for the
  * rest. */
-export function LiveLineViews({ links, hasText, convKey, from }: LiveLinesProps) {
+export function LiveLineViews({ links, hasText, convKey, from, lineThread }: LiveLinesProps) {
 	const drawn = links.flatMap(([word, link]) => {
 		const kind = liveKind(word);
 		return kind == null ? [] : [{ word, kind, link }];
@@ -136,6 +137,7 @@ export function LiveLineViews({ links, hasText, convKey, from }: LiveLinesProps)
 					hasText={hasText}
 					convKey={convKey}
 					from={from}
+					lineThread={lineThread}
 				/>
 			))}
 		</LiveLinesBox>

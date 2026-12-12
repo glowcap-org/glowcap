@@ -71,7 +71,7 @@ import {
 	sessionRank,
 	type SessionReport,
 } from "./SessionStanding.tsx";
-import { waitingSaid, waitsOnReader } from "./transcript/waiting.ts";
+import { waitingNotice, waitingSaid, waitsOnReader } from "./transcript/waiting.ts";
 
 const LiveOpened = lazy(loadLiveOpened);
 
@@ -133,7 +133,9 @@ const SessionChip = memo(function SessionChip(
 	const pending = progress === "waiting" ? showing?.waits ?? null : null;
 	const waits = pending == null ? null : { ...pending, control: pending.control && showing?.calls === true };
 	const asks = waitsOnReader(waits, canPost ? place : null);
-	const waitsOn = progress === "waiting" ? waitingSaid(waits, canPost ? place : null) : undefined;
+	const waitsOn = progress === "waiting"
+		? waitingSaid(waits, canPost ? place : null, waitingNotice(newest?.now))
+		: undefined;
 	// A turn that waits on this reader opens at its record, where they answer,
 	// and the session stands a press away at that record's foot.
 	const waitingTurn = asks ? showing?.asking ?? null : null;

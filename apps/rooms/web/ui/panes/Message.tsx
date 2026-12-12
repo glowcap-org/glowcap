@@ -237,6 +237,7 @@ function Bubble(
 					hasText={item.text.trim() !== ""}
 					convKey={convKey}
 					from={item.from}
+					lineThread={item.place?.kind === "opens" || item.place?.kind === "in" ? item.place.word : undefined}
 				/>
 			)}
 			{item.attachments !== undefined && (

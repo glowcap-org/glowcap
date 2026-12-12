@@ -177,7 +177,13 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 		let run = if env.ledger.borrow().called_off(id) {
 			Run::CalledOff
 		} else {
-			invocation::attempt(env, id, &asked, (spent, before), ends, stop).await?
+			let attempt = invocation::attempt(env, id, &asked, (spent, before), ends, stop);
+			// The attempt releases its provider lease before the feed waits
+			// for its final in-flight publication.
+			match env.feed(id) {
+				Some(feed) => feed.pump(env.rooms, attempt).await?,
+				None => attempt.await?,
+			}
 		};
 		match run {
 			Run::Answer(text) => {
@@ -382,8 +388,23 @@ fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish) -> Run {
 		}
 		Finish::LostSession(detail) => {
 			env.store.log(&format!("{tag}: {detail}"));
-			let said = "the agent lost this conversation's history, so the next message starts a new one";
+			let said = if env.config.shared_session() {
+				"the shared agent lost its session history. Send the details it needs again, or include your task handle if you saved one"
+			} else {
+				"the agent lost this conversation's history, so the next message starts a new one"
+			};
 			Run::GiveUp(Cause::decided(None, said, None))
+		}
+		Finish::SessionNotSaved(detail) => {
+			let file = crate::bot::harness_sessions::SHARED_FILE;
+			env.store.log(&format!("{tag}: could not keep {file}: {detail}"));
+			Run::GiveUp(Cause::decided(
+				None,
+				"the bot could not save the shared agent session",
+				Some(&format!(
+					"Check bot.log for the {file} failure. Send a new message after resolving it"
+				)),
+			))
 		}
 		Finish::Failed(kind, detail) => {
 			env.store.log(&format!("{tag}: {}", kind.logged(&detail)));

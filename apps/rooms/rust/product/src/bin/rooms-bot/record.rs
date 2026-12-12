@@ -253,6 +253,7 @@ impl Record {
 			}
 			Act::Ask { key, ask } => self.ask(key, ask, at),
 			Act::Settled { key, answer } => self.settled(&key, answer, at),
+			Act::AgentAvailability { waiting } => self.agent_availability(waiting, at),
 			Act::AnswerUnconfirmed { key } => self.answer_unconfirmed(&key, at),
 			Act::QuestionStatus(status) => self.notice(
 				match status {
@@ -264,9 +265,25 @@ impl Record {
 					crate::bot::harness::QuestionStatus::AskerDidNotReturn => {
 						"The asker did not reconnect before the question expired."
 					}
+					crate::bot::harness::QuestionStatus::UnscopedInteractionCancelled => {
+						"Rooms cancelled an agent request because it did not identify its turn."
+					}
 				},
 				at,
 			),
+		}
+	}
+
+	fn agent_availability(&mut self, waiting: bool, at: u64) {
+		let (progress, message) = if waiting {
+			(Progress::Waiting, "Waiting for the agent to become available.")
+		} else {
+			(Progress::Working, "The agent is available and starting this turn.")
+		};
+		let current = self.source.state().head().progress;
+		if matches!(current, Progress::Working | Progress::Waiting) && current != progress {
+			self.notice(message, at);
+			self.apply(Change::Progress(progress));
 		}
 	}
 
@@ -342,6 +359,12 @@ impl Record {
 			kind,
 			reference: number,
 		})))
+	}
+
+	/// Keep the local head aligned when the direct move clears the hosted link.
+	pub fn detach_thread(&mut self) {
+		// The feed orders and sends this change before sharing the new watch.
+		let _ = self.source.change(Change::Within(None), &mut Vec::new());
 	}
 
 	/// The title a turn asked `asked` takes: its first line, flat and cut to

@@ -113,6 +113,40 @@ its own, and the `session/update` row's text covers it.
 | `session_message` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 7f532b41213f |
 | `session_message_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 791d24230c4d |
 
+## Requests and updates in a shared workspace
+
+A Rooms bot in bot session scope sends turns from several conversations to one
+ACP session. An external adapter must declare
+`_meta["rooms.glowcap.dev:workOrigins"]: true` in its `initialize` result to
+use that scope. An adapter without the declaration can run in conversation
+session scope.
+
+Attach `_meta["rooms.glowcap.dev:userMessageId"]` to a work update inside the
+update, or to an interaction request in its params. Use the ACP `messageId`
+of the prompt that originated the work. Keep the original ID when the work
+runs late. Rooms matches it to a prompt acknowledged and echoed in the
+current turn.
+
+The first update of an agent message, thought, tool call, or child session
+needs this origin. Later updates can use their stable IDs to refer to work
+already identified in this turn. Plans and notices need the origin on every
+update.
+
+An interaction can also use a child session identified in the current turn.
+A root request can name a current active `toolCallId` or provide a permission
+subject for an active tool call. While a prompt echo still waits for its
+insertion response, Rooms can hold a root dialog with an explicit origin
+that matches a candidate echo. A child needs its announcement confirmed
+first. Rooms cancels requests it cannot place and declines requests from
+work the turn has stopped.
+
+The built-in Pi bridge with `--extensions none` uses its core foreground
+stream through `agent_settled`. It can project message and tool updates
+without an origin tag once Rooms confirms the prompt. Its extension dialogs
+lack an originating prompt or tool call, and installed extensions can start
+work of their own. Use conversation session scope to run Pi with installed
+extensions.
+
 ## Proposals
 
 | Proposal | Profile | State | Evidence | Decision | Text |

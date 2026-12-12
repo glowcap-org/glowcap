@@ -26,6 +26,7 @@ use super::{
 	reopen::{Reopened, park, reopen},
 };
 use crate::bot::{
+	ledger::MAX_OPEN,
 	record::OPERATE,
 	rooms::{Called, ConversationId, Handle, Kind, LineLink, Rooms, Scope},
 	runner::thread::{Reported, Threads, Unset, Watch, vacated},
@@ -40,6 +41,7 @@ use rooms_application::{
 use std::cell::RefCell;
 mod direct;
 mod publication;
+pub(super) mod turn_link;
 pub(super) use direct::publish_direct;
 use direct::withdraw_direct;
 pub(super) use publication::publish;
@@ -90,6 +92,7 @@ struct One {
 	origin: Origin,
 	/// The number the next turn goes by, or none once every number is taken.
 	next_turn: Option<Held>,
+	turn_links: turn_link::Pending,
 }
 
 /// The threads shown as objects, and the reports of those not yet followed.
@@ -97,6 +100,7 @@ struct One {
 pub struct Shown {
 	held: RefCell<Vec<One>>,
 	started: RefCell<Vec<(Handle, watch::Receiver<Reported>)>>,
+	shared: RefCell<turn_link::Shared>,
 	/// Objects whose sessions the bot forgot, which close next.
 	retiring: RefCell<Vec<One>>,
 	news: Notify,
@@ -151,6 +155,7 @@ impl Shown {
 	/// End the object of the session the conversation record `stem` names,
 	/// because the bot forgot the session.
 	pub fn forget(&self, stem: &str) {
+		self.shared.borrow_mut().forget(stem);
 		let mut held = self.held.borrow_mut();
 		if let Some(at) = held.iter().position(|one| one.stem == stem) {
 			let one = held.remove(at);
@@ -163,6 +168,20 @@ impl Shown {
 		let mut held = self.held.borrow_mut();
 		let at = held.iter().position(|one| one.handle == handle)?;
 		Some(held.remove(at))
+	}
+
+	fn update_shared_watch(&self, watch: &Watch) {
+		let mut held = self.held.borrow_mut();
+		let mut started = self.started.borrow_mut();
+		for one in held.iter_mut() {
+			if !one.watch.reported.same_channel(&watch.reported) {
+				one.watch = watch.clone();
+				started.push((one.handle, watch.reported.clone()));
+			}
+		}
+		if !started.is_empty() {
+			self.news.notify_one();
+		}
 	}
 }
 
@@ -184,6 +203,8 @@ impl Asked {
 			set,
 			parked: (origin, stem),
 		} = self;
+		// All views of a shared agent follow the same live watch. Send the
+		// change there even during work, and serialize only opening a worker.
 		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
 			// A request the old process may have taken must never be sent again.
 			Ok(Err(Unset::Ended)) => change_parked(env, set, (&origin, &stem)).await,
@@ -218,15 +239,26 @@ async fn change_parked<R: Rooms>(
 	(origin, stem): (&Origin, &str),
 ) -> Result<(), &'static str> {
 	let wait = crate::bot::fault::reopen_wait();
-	if timeout(wait, vacated(&env.threads, stem)).await.is_err() {
+	let shared = env.config.shared_session();
+	let _agent = if shared {
+		Some(timeout(wait, env.shared_agent.lock()).await.map_err(|_| UNANSWERED)?)
+	} else {
+		None
+	};
+	let agent_stem = if shared {
+		crate::bot::harness_sessions::SHARED_STEM
+	} else {
+		stem
+	};
+	if timeout(wait, vacated(&env.threads, agent_stem)).await.is_err() {
 		return Err(UNANSWERED);
 	}
 	// A thread parked meanwhile takes the change itself.
-	let watch = env.threads.borrow().watch(stem);
+	let watch = env.threads.borrow().watch(agent_stem);
 	if let Some(watch) = watch {
 		return answer(env, timeout(HOSTING_DEADLINE, watch.set(set)).await);
 	}
-	let _opening = Threads::opening(&env.threads, stem);
+	let _opening = Threads::opening(&env.threads, agent_stem);
 	let started = match timeout(wait, reopen(env, origin, stem)).await {
 		Ok(Ok(started)) => started,
 		Ok(Err(Reopened::Gone)) => return Err(NOT_RESUMED),
@@ -248,27 +280,31 @@ async fn change_parked<R: Rooms>(
 	result
 }
 
-/// Show the thread that `watch` views, whose turns run in `origin`, as an
+/// Show the thread whose turns run in `origin` as an
 /// object of its own, which the turns on it link. The conversation record
-/// `stem` names the session: a session already shown reports into its
-/// object again. None when the session does not host it, and the thread goes
-/// on unshown.
-pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Watch, origin: Origin, stem: &str) -> Option<Handle> {
+/// `stem` names the session. A shared publication reads the current watch
+/// again once an asynchronous open settles.
+pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Option<Watch>, origin: Origin, stem: &str) -> Option<Handle> {
 	let shown = &env.shown_threads;
+	let current_watch = || watch.clone().or_else(|| shown.shared.borrow().watch_for(stem));
+	let watch = current_watch()?;
 	let standing = {
 		let mut held = shown.held.borrow_mut();
 		held.iter_mut().find(|one| one.stem == stem).map(|one| {
+			let changed = !one.watch.reported.same_channel(&watch.reported);
 			one.watch = watch.clone();
 			if one.origin.direct_scope != origin.direct_scope {
 				one.direct_published = false;
 			}
 			one.origin = origin.clone();
-			one.handle
+			(one.handle, changed)
 		})
 	};
-	if let Some(handle) = standing {
-		shown.started.borrow_mut().push((handle, watch.reported.clone()));
-		shown.news.notify_one();
+	if let Some((handle, changed)) = standing {
+		if changed {
+			shown.started.borrow_mut().push((handle, watch.reported.clone()));
+			shown.news.notify_one();
+		}
 		name_word(env, handle, &origin.conversation).await;
 		publish_direct(env, handle).await;
 		return Some(handle);
@@ -290,6 +326,10 @@ pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Watch, origin: Origin, stem
 			return None;
 		}
 	};
+	let Some(watch) = current_watch() else {
+		withdraw(env, handle).await;
+		return None;
+	};
 	shown.started.borrow_mut().push((handle, watch.reported.clone()));
 	let conversation = origin.conversation.clone();
 	shown.held.borrow_mut().push(One {
@@ -302,6 +342,7 @@ pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Watch, origin: Origin, stem
 		direct_published: false,
 		origin,
 		next_turn: Some(FIRST_TURN),
+		turn_links: turn_link::Pending::default(),
 	});
 	shown.news.notify_one();
 	name_word(env, handle, &conversation).await;
@@ -411,64 +452,83 @@ pub async fn turn<R: Rooms>(
 /// every process has ended, and the run returns once every object has closed.
 pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 	let mut following = FuturesUnordered::new();
+	let mut publishing = FuturesUnordered::new();
+	let mut retiring = FuturesUnordered::new();
 	let mut ended = std::pin::pin!(ended);
 	let mut serving = true;
 	loop {
+		if serving {
+			publishing.extend(
+				turn_link::ready(&env.shown_threads, publishing.len())
+					.into_iter()
+					.map(|job| turn_link::show(env, job)),
+			);
+		}
 		let started = std::mem::take(&mut *env.shown_threads.started.borrow_mut());
 		following.extend(
 			started
 				.into_iter()
 				.map(|(handle, reported)| follow(env, handle, reported)),
 		);
-		let retired = std::mem::take(&mut *env.shown_threads.retiring.borrow_mut());
-		for one in retired {
-			withdraw_direct(env, &one).await;
-			close(env, one.handle).await;
-		}
-		if !serving && following.is_empty() {
+		let retired = {
+			let shared = env.shown_threads.shared.borrow();
+			let mut waiting = env.shown_threads.retiring.borrow_mut();
+			waiting
+				.extract_if(.., |one| !serving || turn_link::retirement_ready(one, &shared))
+				.take(MAX_OPEN.saturating_sub(retiring.len()))
+				.collect::<Vec<_>>()
+		};
+		retiring.extend(retired.into_iter().map(|one| retire(env, one)));
+		if !serving && following.is_empty() && retiring.is_empty() {
 			let standing: Vec<Handle> = env.shown_threads.held.borrow().iter().map(|one| one.handle).collect();
 			futures_util::future::join_all(standing.into_iter().map(|handle| close(env, handle))).await;
 			return;
 		}
 		tokio::select! {
 			() = env.shown_threads.news.notified() => {}
-			rooms = env.rooms.publication_seats_changed(), if serving => republish_rooms(env, &rooms).await,
+			rooms = env.rooms.publication_seats_changed(), if serving => turn_link::reseated(&env.shown_threads, &rooms),
 			Some(()) = following.next(), if !following.is_empty() => {}
-			() = &mut ended, if serving => serving = false,
+			Some(()) = publishing.next(), if !publishing.is_empty() => {}
+			Some(()) = retiring.next(), if !retiring.is_empty() => {}
+			() = &mut ended, if serving => {
+				serving = false;
+				publishing.clear();
+			}
 		}
 	}
 }
 
-/// Rebind the same watch links after a membership on the still-live hosting
-/// connection acquired a new seat. The room already knows the durable word.
-async fn republish_rooms<R: Rooms>(env: &Env<'_, R>, changed: &[ConversationId]) {
-	let affected: Vec<_> = env
-		.shown_threads
-		.held
-		.borrow()
-		.iter()
-		.filter(|one| {
-			one.origin.kind == Kind::Room && one.publication.is_some() && changed.contains(&one.origin.conversation)
-		})
-		.map(|one| (one.handle, one.origin.conversation.clone()))
-		.collect();
-	for (handle, conversation) in affected {
-		publish(env, handle, &conversation).await;
-	}
+/// Withdraw the old watch and close the exact removed host object while
+/// the driver continues to serve other views and their reports.
+async fn retire<R: Rooms>(env: &Env<'_, R>, one: One) {
+	withdraw_direct(env, &one).await;
+	let handle = one.handle;
+	drop(one);
+	close(env, handle).await;
 }
 
 /// Send what the thread shown as `handle` reports until its process ends.
 /// The object stands, and the session's next process follows it again.
 async fn follow<R: Rooms>(env: &Env<'_, R>, handle: Handle, mut reported: watch::Receiver<Reported>) {
 	let mut seen = Reported::default();
+	reported.mark_changed();
 	while reported.changed().await.is_ok() {
 		let latest = reported.borrow_and_update().clone();
-		let sent = send(env, handle, &seen, &latest).await;
+		let sent = send(env, handle, &reported, &seen, &latest).await;
 		seen = latest;
 		if let Err(error) = sent {
 			env.store
 				.log(&format!("the agent's session stops being shown: {error}"));
-			return withdraw(env, handle).await;
+			if env
+				.shown_threads
+				.held
+				.borrow()
+				.iter()
+				.any(|one| one.handle == handle && one.watch.reported.same_channel(&reported))
+			{
+				withdraw(env, handle).await;
+			}
+			return;
 		}
 	}
 }
@@ -486,7 +546,13 @@ async fn close<R: Rooms>(env: &Env<'_, R>, handle: Handle) {
 
 /// Send each part of `latest` that differs from `seen`. A part the kind
 /// refuses is not sent and the object keeps what it held.
-async fn send<R: Rooms>(env: &Env<'_, R>, handle: Handle, seen: &Reported, latest: &Reported) -> Result<(), String> {
+async fn send<R: Rooms>(
+	env: &Env<'_, R>,
+	handle: Handle,
+	source: &watch::Receiver<Reported>,
+	seen: &Reported,
+	latest: &Reported,
+) -> Result<(), String> {
 	let mut changes = Vec::new();
 	if seen.settings != latest.settings {
 		changes.push(Change::Settings(latest.settings.clone()));
@@ -502,7 +568,10 @@ async fn send<R: Rooms>(env: &Env<'_, R>, handle: Handle, seen: &Reported, lates
 	for change in changes {
 		let taken = {
 			let mut held = env.shown_threads.held.borrow_mut();
-			let Some(one) = held.iter_mut().find(|one| one.handle == handle) else {
+			let Some(one) = held
+				.iter_mut()
+				.find(|one| one.handle == handle && one.watch.reported.same_channel(source))
+			else {
 				return Ok(());
 			};
 			one.thread.apply(change.clone())

@@ -36,11 +36,13 @@ import { setBody, Setting } from "../../web/ui/live/thread/Settings.tsx";
 import { ActionRun } from "../../web/ui/async_action.ts";
 import { askedTurn } from "../../web/ui/live/act.ts";
 import { askedAs } from "../../web/ui/live/transcript/Asked.tsx";
+import { publishedSession, sessionListsTurn } from "../../web/ui/live/transcript/PublishedWithin.tsx";
 import { offered, standingRow, SuggestRow, takesRow, useSuggest } from "../../web/ui/Suggest.tsx";
 import { contextPercent } from "../../web/ui/live/thread/context.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, standing, wholeSample, withHead } from "../../web/ui/live/sample.ts";
-import type { Opened } from "../../web/ui/session/managed/following.ts";
+import type { Opened, Wanted } from "../../web/ui/session/managed/following.ts";
+import type { Item } from "../../web/ui/conversation.ts";
 import { invariant } from "../../lib/invariant.ts";
 import { fmtTime } from "../../web/ui/text.ts";
 import { initializeApplication } from "../support/application.ts";
@@ -80,6 +82,46 @@ function reaching(state: string | null, asked: Opened[] = [], calls = false): Li
 
 const ANN = "a".repeat(32);
 const linked = withHead(wholeSample, { within: { kind: THREAD_KIND, reference: 9 } });
+
+Deno.test("a late session publication opens only from its own original timeline turn", () => {
+	const thread = parseThread(THREAD_OPEN_WATCHES);
+	assert(thread != null, "the session sample reads");
+	const link = thread.turns[0]?.actLink;
+	const word = thread.word;
+	assert(link != null && word != null, "the first turn has an original room line");
+	const turn: Wanted = { kind: TRANSCRIPT_KIND, link, depth: "whole", under: [] };
+	const row = { kind: THREAD_KIND, word, link: "session", author: "bot seat", nick: "builder" };
+	const place = { conv: "c", room: "#garden", reader: "ann", poster: row.nick, line: link, lineThread: word };
+	const publications = { conversation: "c", rows: [row] };
+	const line: Item = {
+		kind: "chat",
+		id: 43,
+		lineId: 43,
+		number: 43,
+		from: row.nick,
+		text: "",
+		mine: false,
+		at: 43,
+		links: [[TRANSCRIPT_KIND, link]],
+	};
+	assertEquals(publishedSession(publications, place, turn), row);
+	assert(sessionListsTurn(thread, word, [line], link), "the session names the posted transcript");
+	assert(!sessionListsTurn(thread, word, [{ ...line, withdrawn: true }], link), "withdrawal removes the fallback");
+	assert(!sessionListsTurn(thread, word, [], link), "the original line must still be present");
+	assertEquals(publishedSession(publications, { ...place, lineThread: "other" }, turn), null);
+
+	const direct = { ...row, word: null };
+	const dm = { ...place, room: null, lineThread: undefined };
+	const directPublications = { conversation: "c", rows: [direct] };
+	assertEquals(publishedSession(directPublications, dm, turn), direct);
+	assert(sessionListsTurn({ ...thread, word: null }, null, [line], link), "the DM session names the original line");
+	assertEquals(
+		publishedSession(directPublications, { ...dm, thread: null }, turn),
+		null,
+		"a resumed DM stays detached",
+	);
+	assertEquals(publishedSession({ ...directPublications, conversation: "old" }, dm, turn), null);
+});
 
 function opened(value = linked, under: LiveUnder | null = reaching(THREAD_OPEN_OPERATES)): string {
 	const frame = frameOf(transcript, following(value, "1", false), settles, under);
@@ -182,6 +224,17 @@ Deno.test("a session chip holds its place before the copy, and a turn with no se
 		const held: LiveUnder = { draws: () => true, useStanding: () => frame, open: noop };
 		assert(!status(linked, held).includes("live-within"), `a ${frame.form} session leaves no empty place`);
 	}
+});
+
+Deno.test("a publication fills the session chip only on a closed turn without its own link", () => {
+	const text = "Published agent session";
+	const under = { ...reaching(THREAD_OPEN_OPERATES), sessionFallback: text };
+	assert(!status(standing(wholeSample, "working"), under).includes(text), "active turns keep their native path");
+	assert(
+		status(standing(wholeSample, { closed: "done" }), under).includes(text),
+		"a closed turn can open the late publication",
+	);
+	assert(!status(standing(linked, { closed: "done" }), under).includes(text), "the turn's own link still wins");
 });
 
 Deno.test("a session chip is named by the words it shows, with its figure said in full", () => {

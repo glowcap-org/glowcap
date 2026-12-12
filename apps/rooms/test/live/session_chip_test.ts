@@ -24,7 +24,7 @@ import { liveSessionAnswerName, liveSessionOpenName, liveSessionsMore } from "..
 import { liveContextTokens } from "../../lib/text/live_opened.ts";
 import { asksReader, parseTranscript } from "../../lib/live/transcript.ts";
 import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
-import type { Item } from "../../web/ui/conversation.ts";
+import type { ChatItem, Item } from "../../web/ui/conversation.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { withoutPointerHover } from "../support/pointer_hover.ts";
 import { chipEntrances } from "../../web/ui/live/chip_entrance.ts";
@@ -235,17 +235,18 @@ Deno.test("a session waits on the reader only for an open request whose control 
 });
 
 /** A line `from` said in the conversation, linking `links`. */
-function said(id: number, from: string, links: readonly [string, string][]): Item {
+function said(id: number, from: string, links: readonly [string, string][]): ChatItem {
 	return { kind: "chat", id, from, text: "", mine: false, at: id, links };
 }
 
-Deno.test("a conversation holds one chip per bot, for its newest line that links a turn, newest bot first", () => {
+Deno.test("the chip row restores each bot's newest turn from the room or its thread", () => {
 	projection.reset();
 	const key = "general";
+	const word = "0123456789abcdef0123456789abcdef";
 	const history: Item[] = [
-		said(1, "editor", [[TRANSCRIPT_KIND, "ocapn://a/1"]]),
+		{ ...said(1, "editor", [[TRANSCRIPT_KIND, "ocapn://a/1"]]), place: { kind: "opens", word } },
 		said(2, "builder", [[TRANSCRIPT_KIND, "ocapn://b/1"]]),
-		said(3, "Editor", [[TRANSCRIPT_KIND, "ocapn://a/2"]]),
+		{ ...said(3, "Editor", [[TRANSCRIPT_KIND, "ocapn://a/2"]]), place: { kind: "in", word } },
 		said(4, "builder", [["terminal", "ocapn://b/t"]]),
 		said(5, "ada", []),
 	];

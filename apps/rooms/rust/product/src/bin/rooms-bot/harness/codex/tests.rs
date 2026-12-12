@@ -25,6 +25,7 @@ fn turn(session: Option<&'static str>, model: Option<&'static str>, permission: 
 		session,
 		workdir: Path::new(WORKDIR),
 		home: Path::new("/w/bot/home"),
+		inbox: None,
 		state: Path::new("/w/bot/harness/codex/c1"),
 		model,
 		permission,
@@ -48,6 +49,8 @@ fn full_bypasses_the_sandbox_first_and_on_resume() {
 		resumed,
 		strings(&[
 			"exec",
+			"-C",
+			WORKDIR,
 			"resume",
 			"--json",
 			"--skip-git-repo-check",

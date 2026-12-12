@@ -17,6 +17,11 @@ fn scope(route: char) -> Scope {
 
 fn feed(root: &Scratch) -> Feed {
 	let mut feed = super::super::tests::feeding(root);
+	original_route(&mut feed);
+	feed
+}
+
+fn original_route(feed: &mut Feed) {
 	let scope = scope('a');
 	feed.conversation = ConversationId::new(scope.conversation());
 	feed.askers.push(super::super::Asker {
@@ -28,7 +33,6 @@ fn feed(root: &Scratch) -> Feed {
 		scope,
 		prompt: LineId::new(1).unwrap(),
 	});
-	feed
 }
 
 fn ask(feed: &Feed, run: &DirectRun<'_>, now: Instant) -> RequestedMove {
@@ -159,4 +163,52 @@ async fn an_uncertain_route_write_retires_the_turn_and_keeps_either_route_from_a
 	assert!(feed.direct_authority_lost());
 	assert!(!authorized(&feed, &scope('a')));
 	assert!(!authorized(&feed, &scope('b')));
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test(start_paused = true)]
+async fn a_moved_transcript_clears_its_original_thread_after_an_in_flight_write() {
+	use super::super::tests::{hosted_feed, turns_transcript};
+	use crate::bot::record::Out;
+	use futures_util::FutureExt;
+	use rooms_application::agents::thread::Thread;
+
+	let root = Scratch::create("bot-direct-thread-move");
+	let (mut feed, rooms, session) = hosted_feed(&root).await;
+	original_route(&mut feed);
+	let original = rooms
+		.open(&Thread::new("Agent".into(), None).unwrap(), None)
+		.await
+		.unwrap();
+	feed.thread(&rooms, original).await;
+	let first = feed.next().unwrap();
+	assert!(matches!(&first, Out::Own(TranscriptChange::Within(Some(_)))));
+	feed.send(&rooms, &first).await.unwrap();
+	assert!(turns_transcript(&session).head().within.is_some());
+
+	feed.thread(&rooms, original).await;
+	let queued = feed.next().unwrap();
+	assert!(matches!(&queued, Out::Own(TranscriptChange::Within(Some(_)))));
+	std::fs::write(session.join("change-faults"), "stall\n").unwrap();
+	let mut writing = Box::pin(feed.send(&rooms, &queued));
+	assert!(writing.as_mut().now_or_never().is_none());
+	let mut run = feed.direct_run(|_, _| Ok(())).unwrap();
+	let now = Instant::now();
+	let request = ask(&feed, &run, now);
+	assert!(matches!(
+		deliver(&feed, &mut run, now, false, request, scope('b')).await,
+		Ok(Settlement::Accepted(_))
+	));
+
+	let mut clearing = Box::pin(feed.detach_thread(&rooms));
+	assert!(clearing.as_mut().now_or_never().is_none());
+	assert!(turns_transcript(&session).head().within.is_some());
+	writing.await.unwrap();
+	clearing.await.unwrap();
+	assert!(turns_transcript(&session).head().within.is_none());
+
+	feed.send(&rooms, &queued).await.unwrap();
+	feed.thread(&rooms, original).await;
+	assert!(turns_transcript(&session).head().within.is_none());
+	assert!(feed.inner.borrow().record.transcript().head().within.is_none());
 }

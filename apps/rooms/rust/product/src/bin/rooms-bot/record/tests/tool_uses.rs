@@ -138,9 +138,11 @@ fn a_path_is_shown_from_the_working_directory_or_the_bot_home() {
 	let nested = Places {
 		workdir: "/bot/work".into(),
 		home: "/bot".into(),
+		inbox: Some("/bot/state/inbox".into()),
 	};
 	assert_eq!(nested.shown("/bot/work/a"), "a");
 	assert_eq!(nested.shown("/bot/other"), "~/other");
+	assert_eq!(nested.shown("/bot/state/inbox/42/photo.png"), "inbox/42/photo.png");
 }
 
 #[test]

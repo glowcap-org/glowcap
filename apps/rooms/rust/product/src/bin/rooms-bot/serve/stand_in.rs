@@ -52,6 +52,7 @@ pub async fn run(directory: Directory, prepared: Prepared, shutdown: watch::Rece
 		Start::Stored
 	};
 	let serving = Serving {
+		grant: None,
 		facts,
 		start,
 		checkins: tokio::sync::mpsc::channel(1).1,

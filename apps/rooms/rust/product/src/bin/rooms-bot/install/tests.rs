@@ -20,6 +20,8 @@ fn prepared(dir: &Path) -> PathBuf {
 		glowcap: executable.clone(),
 		conversation_limit: 60,
 		instructions: None,
+		workdir: None,
+		session_scope: Default::default(),
 	}
 	.save(&store)
 	.unwrap();

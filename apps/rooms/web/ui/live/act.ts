@@ -3,10 +3,10 @@
 // reads. It names the object by the link the view's line carries (`place.ts`),
 // never by the link this page follows it through. A reader whose copy holds
 // the object's own control calls that instead (`control.tsx`).
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import { distinctNames } from "../../../lib/limits.ts";
 import type { Transcript } from "../../../lib/live/transcript.ts";
-import { liveAnswerUnconfirmed, liveStopUnconfirmed } from "../../../lib/text/live_opened.ts";
+import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../../lib/text/live_opened.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { RoomsSessionContext } from "../controller/session.ts";
@@ -19,12 +19,18 @@ import { type LivePlace, useLivePlace } from "./place.ts";
 export const ActAvailable = createContext(true);
 
 const CONFIRMATION_MS = 10_000;
+const unconfirmed: Record<LineAct["verb"], string> = {
+	answer: liveAnswerUnconfirmed,
+	stop: liveStopUnconfirmed,
+	set: liveSettingUnconfirmed,
+};
 
 /** The post confirms delivery of a line. Only a later copy of the turn can
- * confirm that the bot acted on it. Losing the control ends this wait. */
+ * confirm an answer or Stop, and the session's setting shows its current
+ * value. Losing the control ends this wait. */
 export function waitForActConfirmation(
 	signal: AbortSignal,
-	verb: "answer" | "stop",
+	verb: LineAct["verb"],
 	ms = CONFIRMATION_MS,
 ): Promise<string | void> {
 	if (signal.aborted) return Promise.resolve();
@@ -35,7 +41,7 @@ export function waitForActConfirmation(
 		};
 		const timer = setTimeout(() => {
 			signal.removeEventListener("abort", cancel);
-			resolve(verb === "answer" ? liveAnswerUnconfirmed : liveStopUnconfirmed);
+			resolve(unconfirmed[verb]);
 		}, ms);
 		signal.addEventListener("abort", cancel, { once: true });
 	});
@@ -73,29 +79,53 @@ export function useAct(
 	verb: LineAct["verb"],
 	allowed: boolean,
 	body: (taken: string) => string = (taken) => taken,
+	confirms?: (taken: string) => boolean,
 ): ControlPress | null {
 	const place = useLivePlace();
 	const session = useContext(RoomsSessionContext);
 	const available = useContext(ActAvailable);
 	const canPost = useConversationPosting(place?.conv);
 	const active = available && allowed && canPost;
-	// In a room the act names the thread the turn ran in, which the session's
-	// own state holds, so it stands once that state arrives.
-	const linkedWord = useThreadWord(active && place?.room != null && place.thread == null ? place.line ?? null : null);
-	const word = place?.thread ?? linkedWord;
+	// The posting line already names its room thread, even while the first
+	// turn is waiting for the provider and has no linked session yet.
+	const knownWord = place?.thread ?? place?.lineThread;
+	const linkedWord = useThreadWord(active && place?.room != null && knownWord == null ? place.line ?? null : null);
+	const word = knownWord ?? linkedWord;
 	const conv = place?.conv;
 	const line = place?.line;
 	const ready = active && session != null && conv != null && line != null && (place?.room == null || word != null);
+	const target = useRef<string | null>(null);
+	const current = useRef(confirms);
 	const press = useAsyncAction(async (signal, taken: string) => {
-		if (!ready) return;
-		await session.act(conv, { on: line, verb, body: actBody(body(taken)) }, word);
-		if (verb !== "set") return await waitForActConfirmation(signal, verb);
+		if (!ready || current.current?.(taken)) return;
+		if (current.current != null) target.current = taken;
+		try {
+			await session.act(conv, { on: line, verb, body: actBody(body(taken)) }, word);
+		} catch (error) {
+			target.current = null;
+			throw error;
+		}
+		if (current.current?.(taken)) {
+			target.current = null;
+			return;
+		}
+		if (verb !== "set" || current.current != null) return await waitForActConfirmation(signal, verb);
 	});
 	// The question closing or the turn stopping withdraws its control. A
 	// change of target also ends the old wait while the view remains mounted.
 	useEffect(() => {
 		press.clear();
-		return press.cancel;
+		return () => {
+			target.current = null;
+			press.cancel();
+		};
 	}, [press, ready, session, conv, line, verb, word]);
+	useEffect(() => {
+		current.current = confirms;
+		if (target.current == null || !confirms?.(target.current)) return;
+		target.current = null;
+		press.clear();
+		press.cancel();
+	}, [confirms, press]);
 	return ready ? press : null;
 }

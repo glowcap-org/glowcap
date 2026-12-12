@@ -6,16 +6,53 @@
 use crate::bot::{error::Error, ledger::TurnId, rooms::Spot, store};
 use serde::{Deserialize, Serialize};
 use std::{
-	path::Path,
+	path::{Path, PathBuf},
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 /// The most a turn file holds.
-const MAX_TURN_FILE_BYTES: usize = 256;
+const MAX_TURN_FILE_BYTES: usize = 32 * 1024;
 
 /// The variable that names the turn file of the conversation a harness
 /// serves.
 pub const TURN_FILE: &str = "GLOWCAP_ROOMS_TURN_FILE";
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Route {
+	pub conversation: String,
+	pub token: String,
+	pub serving_pid: u32,
+}
+
+impl Route {
+	pub fn new(conversation: &str) -> Result<Self, Error> {
+		let mut bytes = [0; 16];
+		rooms_platform::entropy::fill(&mut bytes).map_err(|error| Error::Entropy(error.to_string()))?;
+		Ok(Self {
+			conversation: conversation.into(),
+			token: format!("{:032x}", u128::from_be_bytes(bytes)),
+			serving_pid: std::process::id(),
+		})
+	}
+
+	pub fn prompt(&self, kind: super::super::rooms::Kind, prompt: &str) -> String {
+		// An offered provider command is forwarded as its command line. It
+		// receives no Rooms action token through its arguments.
+		if prompt.starts_with('/') {
+			return prompt.to_owned();
+		}
+		let kind = if kind == super::super::rooms::Kind::Room {
+			"room"
+		} else {
+			"DM"
+		};
+		format!(
+			"Current Rooms conversation ({kind}): {}\nFor Rooms action commands in this turn use --turn {}.\n\n{prompt}",
+			serde_json::json!(self.conversation),
+			self.token,
+		)
+	}
+}
 
 /// What the turn file holds.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,18 +66,29 @@ pub struct Current {
 	/// or the main stream.
 	#[serde(default, skip_serializing_if = "Spot::is_main")]
 	pub place: Spot,
+	/// The configured project directory this turn's harness uses.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub workdir: Option<PathBuf>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub route: Option<Route>,
 }
 
 impl Current {
 	/// The turn `id`, which sends its lines to `place`, whose reply deadline passes `left` from now. A clock
 	/// before the epoch leaves the deadline unrecorded, and a verb then waits
 	/// its shortest time.
-	pub fn new(id: TurnId, place: Spot, left: Duration) -> Self {
+	pub fn new(id: TurnId, place: Spot, left: Duration, workdir: Option<PathBuf>) -> Self {
 		let ends = SystemTime::now()
 			.checked_add(left)
 			.and_then(|at| at.duration_since(UNIX_EPOCH).ok())
 			.and_then(|ends| u64::try_from(ends.as_millis()).ok());
-		Self { id: id.0, ends, place }
+		Self {
+			id: id.0,
+			ends,
+			place,
+			workdir,
+			route: None,
+		}
 	}
 
 	/// When the turn's reply deadline passes.
@@ -51,8 +99,8 @@ impl Current {
 	/// Write this as the turn under way at `path`.
 	pub fn write(&self, path: &Path) -> Result<(), Error> {
 		let (directory, name) = parts(path)?;
-		let text = serde_json::to_string(self).map_err(|error| Error::Usage(error.to_string()))?;
-		rooms_platform::storage::atomic::replace_at(directory, name, [text.as_bytes()])?;
+		let bytes = store::encode(name, self, MAX_TURN_FILE_BYTES)?;
+		rooms_platform::storage::atomic::replace_at(directory, name, [bytes.as_slice()])?;
 		Ok(())
 	}
 

@@ -1,8 +1,11 @@
 //! What the signals of one run add up to, and how the run ended. The fold
 //! holds every bound on what a harness says: the size of an answer, the size
 //! and form of a session id, and the size of a failure's detail.
-use super::{Finish, MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES};
-use crate::bot::harness::{Act, FailureKind, Harness, Signal, Step};
+use super::{MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES, SessionObserver};
+use crate::bot::{
+	error::Error,
+	harness::{Act, FailureKind, Harness, Signal, Step},
+};
 
 /// Whether a session id is one the bot stores and hands back on a command line.
 pub(super) fn plausible_session(id: &str) -> bool {
@@ -19,6 +22,23 @@ fn cut_to(text: &mut String, limit: usize) -> bool {
 	}
 	text.truncate(text.floor_char_boundary(limit));
 	true
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Finish {
+	Answered(String),
+	Failed(FailureKind, String),
+	TimedOut,
+	/// The harness was asked to continue one session and continued another,
+	/// so it no longer has this conversation's history. The answer is unused.
+	LostSession(String),
+	/// The new shared session could not be stored for later turns.
+	SessionNotSaved(String),
+	/// The bot is shutting down. The turn did not end.
+	Cancelled,
+	/// A reader called the turn off. The harness's group is ended, and
+	/// whatever it had answered is unused.
+	CalledOff,
 }
 
 /// What the signals of one run add up to.
@@ -131,6 +151,22 @@ impl Fold {
 				self.failure.get_or_insert((*kind, detail));
 			}
 		}
+	}
+
+	/// Tell the session's owner as soon as the runner accepts its id.
+	pub(super) fn observe(&mut self, signal: &Signal, opened: &mut SessionObserver<'_>) -> Result<(), Error> {
+		self.apply(signal);
+		if let Signal::Session(id) = signal
+			&& let Some(save) = opened.take()
+		{
+			if self.session.as_ref() != Some(id) {
+				return Err(Error::Config(
+					"the provider returned a session ID the bot cannot save".into(),
+				));
+			}
+			save(id)?;
+		}
+		Ok(())
 	}
 }
 

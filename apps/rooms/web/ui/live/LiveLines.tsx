@@ -16,6 +16,7 @@ export interface LiveLinesProps {
 	readonly hasText: boolean;
 	readonly convKey: string;
 	readonly from: string;
+	readonly lineThread?: string;
 }
 
 const Drawn = lazy(() => loadLiveLine().then((m) => ({ default: m.LiveLineViews })));

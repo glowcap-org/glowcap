@@ -10,6 +10,9 @@ export const liveSettingNamed = (name: string) => `${name}: `;
 /** A setting that is on or off, by its name. */
 export const liveSettingOn = (name: string) => `${name} on`;
 export const liveSettingOff = (name: string) => `${name} off`;
+export const liveSettingChange = "Agent setting";
+export const liveSettingUnconfirmed =
+	"The bot hasn’t confirmed this change. Check the current setting before trying again.";
 /** How full the agent's context is in tokens, which a pointer over it shows. */
 export const liveContextTokens = (used: number, size: number) =>
 	`${used.toLocaleString("en-US")} of ${size.toLocaleString("en-US")} tokens`;

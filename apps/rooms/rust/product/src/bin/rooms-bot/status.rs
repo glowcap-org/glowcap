@@ -218,14 +218,21 @@ pub fn report(dir: &Path, availability: bool) -> Result<Value, Error> {
 		Default::default()
 	};
 	let agent = config.map(|config| {
-		json!({
+		let mut agent = json!({
 			"harness": config.harness,
 			"model": config.model,
 			"permission": config.permission,
 			"extensions": config.extensions,
 			"watch_detail": config.watch_detail,
 			"conversation_work_root": store::work_root(&directory),
-		})
+		});
+		if config.shared_session() {
+			agent["session_scope"] = json!(config.session_scope);
+		}
+		if let Some(workdir) = config.workdir {
+			agent["workdir"] = json!(workdir);
+		}
+		agent
 	});
 	// A directory `serve` never reached holds nothing to report, and looking
 	// at it must not leave a lease file behind. A first start that has not
@@ -256,7 +263,7 @@ pub fn report(dir: &Path, availability: bool) -> Result<Value, Error> {
 /// A locked snapshot belongs to a publisher. An unlocked snapshot still at
 /// its name is from an earlier run. If a publish retired the opened snapshot
 /// before the probe, read its replacement.
-fn published(directory: &Path) -> Result<Option<Value>, Error> {
+pub(super) fn published(directory: &Path) -> Result<Option<Value>, Error> {
 	let path = directory.join(FILE);
 	loop {
 		let file = match File::options()
@@ -321,16 +328,18 @@ pub fn ready(report: &Value) -> Result<(), Error> {
 	{
 		return not_ready("the session is not answering".into());
 	}
-	if facts
-		.unanswered
-		.is_some_and(|unanswered| unanswered.kind == Some(FailureKind::SignIn))
-	{
-		let sign_in = FailureKind::SignIn;
-		return not_ready(format!(
-			"{}, so no message can be answered until it is signed in again. {}. Then send the bot a message, or restart it, to clear this",
-			sign_in.label(),
-			sign_in.next_step()
-		));
+	match facts.unanswered.and_then(|unanswered| unanswered.kind) {
+		Some(kind @ FailureKind::SignIn) => {
+			return not_ready(format!(
+				"{}, so no message can be answered until it is signed in again. {}. Then send the bot a message, or restart it, to clear this",
+				kind.label(),
+				kind.next_step()
+			));
+		}
+		Some(kind @ FailureKind::UnsupportedSessionScope) => {
+			return not_ready(format!("{}. {}", kind.label(), kind.next_step()));
+		}
+		_ => {}
 	}
 	Ok(())
 }
@@ -411,6 +420,19 @@ mod tests {
 		for report in refused {
 			assert!(matches!(ready(&report), Err(Error::NotReady(_))), "{report}");
 		}
+	}
+
+	#[test]
+	fn ready_explains_how_to_recover_from_an_unsupported_shared_session() {
+		let mut facts = active();
+		facts.gave_up(
+			Some(FailureKind::UnsupportedSessionScope),
+			"the adapter lacks work origins",
+		);
+		let error = ready(&serving(&facts)).unwrap_err();
+		assert!(matches!(error, Error::NotReady(detail) if detail.contains("--session-scope conversation")));
+		facts.answered();
+		assert!(ready(&serving(&facts)).is_ok());
 	}
 
 	#[test]

@@ -7,6 +7,7 @@ use crate::bot::runner::{AskerPresence, AskerWatch};
 
 /// How a turn on a thread stopped.
 enum Stop {
+	SessionNotSaved(String),
 	Settled { ready: bool },
 	Ended(Ended),
 	Shutdown,
@@ -55,6 +56,7 @@ pub async fn take(
 	prompt: String,
 	harness: &dyn Harness,
 	shutdown: &watch::Receiver<bool>,
+	separate_audience: bool,
 ) -> Result<Taken, Untaken> {
 	if *shutdown.borrow() {
 		let ran = Ran {
@@ -65,7 +67,10 @@ pub async fn take(
 		};
 		return Err(Untaken::Stopped(Box::new((ran, live))));
 	}
-	live.send(Command::Begin { prompt });
+	live.send(Command::Begin {
+		prompt,
+		separate_audience,
+	});
 	// Everything told before the thread took this turn belongs to an earlier
 	// one, such as the first turn of a thread a reopen parked. A process that
 	// ended meanwhile is logged as a turn's exit is.
@@ -121,6 +126,7 @@ pub(super) async fn turn(
 		wait,
 		asker: observe,
 		mut direct,
+		mut session_opened,
 	} = told;
 	let ends = Instant::now() + deadline;
 	let mut listening = true;
@@ -132,7 +138,7 @@ pub(super) async fn turn(
 	// the last time it settled.
 	let mut sent: u64 = 0;
 	let mut taken: u64 = 0;
-	let stop = loop {
+	let stop = 'running: loop {
 		if let Some(run) = &direct {
 			let now = Instant::now();
 			run.retire_if(|key| now < ends && waiting.can_move(key, now));
@@ -196,9 +202,17 @@ pub(super) async fn turn(
 				}
 			}
 			event = live.events.recv() => match event {
+				Some(Event::SessionOpened(id, receipt)) => {
+					if let Err(error) = fold.observe(&Signal::Session(id), &mut session_opened) {
+						break 'running Stop::SessionNotSaved(error.to_string());
+					}
+					let _ = receipt.send(());
+				}
 				Some(Event::Signals(signals, receipt)) => {
 					for signal in signals {
-						fold.apply(&signal);
+						if let Err(error) = fold.observe(&signal, &mut session_opened) {
+							break 'running Stop::SessionNotSaved(error.to_string());
+						}
 						if let Signal::Step(step) = signal {
 							let mut waiting_for_asker = false;
 							let mut direct_question = None;
@@ -273,17 +287,23 @@ pub(super) async fn turn(
 	let notes = fold.notes.clone();
 	let asked = asked.as_deref();
 	let (finish, kept) = match stop {
+		Stop::SessionNotSaved(detail) => {
+			live.end().await;
+			(Finish::SessionNotSaved(detail), None)
+		}
 		// A halt ends the turn's thinking, so the agent stops its work too
 		// and takes the turn again from the start once the access returns.
-		Stop::Shutdown => (Finish::Cancelled, cancelled(live).await),
-		Stop::CalledOff => (Finish::CalledOff, cancelled(live).await),
+		Stop::Shutdown => (Finish::Cancelled, cancelled(live, false).await),
+		Stop::CalledOff => (Finish::CalledOff, cancelled(live, false).await),
 		Stop::Deadline => {
-			live.end().await;
+			// A prompt still queued behind unrelated foreground can expire
+			// without ending that provider's work.
+			let kept = cancelled(live, true).await;
 			let finish = match fold.answer {
 				Some(_) => decide(harness, fold, None, "", asked),
 				None => Finish::TimedOut,
 			};
-			(finish, None)
+			(finish, kept)
 		}
 		Stop::Settled { ready } => {
 			// A settled turn said everything in its signals, so it reads as an
@@ -313,12 +333,12 @@ pub(super) async fn turn(
 /// Cancel the work of a turn called off or halted, and hand the thread back
 /// when the harness stopped within [`CANCEL_GRACE`] and can take the next
 /// turn. Otherwise the process ends.
-async fn cancelled(mut live: Live) -> Option<Live> {
-	live.send(Command::Cancel);
+async fn cancelled(mut live: Live, only_waiting: bool) -> Option<Live> {
+	live.send(Command::Cancel { only_waiting });
 	let stopped = timeout(CANCEL_GRACE, async {
 		loop {
 			match live.events.recv().await {
-				Some(Event::Begun { .. } | Event::Signals(_, _)) => {}
+				Some(Event::Begun { .. } | Event::Signals(_, _) | Event::SessionOpened(_, _)) => {}
 				Some(Event::Settled { ready, .. }) => return ready,
 				Some(Event::Uncancellable | Event::Ended(_)) | None => return false,
 			}

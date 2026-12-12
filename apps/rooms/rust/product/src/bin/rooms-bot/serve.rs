@@ -91,7 +91,7 @@ fn a_supervisor_restarts_transport_failures_but_not_revoked_access() {
 /// Flags `serve` reads, and the stand-in's when the build has one.
 fn flags() -> Vec<&'static str> {
 	let mut flags = config::variable_flags();
-	flags.extend([link::REPLACE_FLAG, config::NO_INSTRUCTIONS]);
+	flags.extend([link::REPLACE_FLAG, config::NO_INSTRUCTIONS, config::NO_WORKDIR]);
 	flags.extend(stand_in::FLAGS);
 	flags
 }
@@ -192,6 +192,9 @@ enum Session {
 fn prepare(request: &Request, session: Session) -> Result<Prepared, Error> {
 	let standing_in = session == Session::StandIn;
 	let store = Store::open(&request.state)?;
+	// A killed process may leave a shared turn file behind. Retire it
+	// before publishing any facts about this serving incarnation.
+	super::act::turn_file::clear(&store.turn_file(super::harness_sessions::SHARED_STEM)?)?;
 	let link = Link::load(store.root())?;
 	// The settings are stored first and the link last, so a stored link always
 	// had its settings, and settings without a link are from a first start that
@@ -279,13 +282,14 @@ async fn reach(prepared: Prepared, mut shutdown: watch::Receiver<bool>) -> Resul
 	};
 	let (send, receive) = tokio::sync::mpsc::channel(1);
 	let (ready, started) = tokio::sync::oneshot::channel();
+	let grant = linking.link().fingerprint();
 	let serving = Serving {
 		facts,
 		start,
 		checkins: receive,
 		ready: Some(ready),
+		grant: Some(grant.clone()),
 	};
-	let grant = linking.link().fingerprint();
 	// Both workers share the serving lifetime. Drain live harness processes
 	// even when the clock's durable store fails while a turn is running.
 	let (stop, stopping) = watch::channel(*shutdown.borrow());
@@ -315,6 +319,9 @@ async fn reach(prepared: Prepared, mut shutdown: watch::Receiver<bool>) -> Resul
 
 /// What a start serves with once the session answers its link.
 struct Serving {
+	/// The access this run uses, including a replacement that has not yet
+	/// been committed as the bot's stored link.
+	grant: Option<String>,
 	ready: Option<tokio::sync::oneshot::Sender<()>>,
 	checkins: tokio::sync::mpsc::Receiver<super::reminders::CheckIn>,
 	/// The facts `status` reports, which the serving loop publishes from here.
@@ -475,7 +482,7 @@ async fn serve<R: Rooms>(
 		core,
 		config,
 		harness,
-		HarnessSessions::load(store)?,
+		HarnessSessions::load(store)?.with_shared_grant(serving.grant.take()),
 		Conversations::load(store)?,
 	);
 	inbox::sweep(store, &env.ledger.borrow().open());

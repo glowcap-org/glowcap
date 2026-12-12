@@ -15,7 +15,7 @@ use rooms_testing::scratch::Scratch;
 pub(super) struct Parts {
 	pub store: Store,
 	pub rooms: Files,
-	config: Config,
+	pub config: Config,
 	harness: Box<dyn Harness>,
 	pub scratch: Scratch,
 }
@@ -35,6 +35,8 @@ pub(super) fn parts(label: &str) -> Parts {
 		deadline_secs: DEFAULT_DEADLINE_SECS,
 		conversation_limit: DEFAULT_CONVERSATION_LIMIT,
 		instructions: None,
+		workdir: None,
+		session_scope: Default::default(),
 	};
 	let harness = harness::lookup("fake", std::path::Path::new("glowcap")).unwrap();
 	Parts {

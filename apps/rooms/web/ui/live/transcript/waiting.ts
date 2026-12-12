@@ -71,8 +71,8 @@ export function waitsOnReader(waits: Waits | null, place: LivePlace | null): boo
 
 /** How a waiting turn stands for the reader at `place`, in the words its
  * status says. */
-export function waitingSaid(waits: Waits | null, place: LivePlace | null): string {
-	if (waits == null) return liveProgressWords.waiting;
+export function waitingSaid(waits: Waits | null, place: LivePlace | null, notice?: string): string {
+	if (waits == null) return notice ?? liveProgressWords.waiting;
 	if (waitsOnReader(waits, place)) return liveWaitingOnYou;
 	if (!waits.question) return liveWaitingOnOperator;
 	if (
@@ -85,12 +85,22 @@ export function waitingSaid(waits: Waits | null, place: LivePlace | null): strin
 /** How the turn waits, while `waiting`, for this view's reader, in words and
  * whether it waits on them. The whole copy of the turn the view's line links
  * holds the lines that asked it, so it answers when it is the turn that waits.
- * `fallback` says what the view's own copy knows otherwise. */
-export function useWaiting(fallback: Waits | null, waiting: boolean): { said: string; onReader: boolean } {
+ * The view’s own copy supplies the request and wait reason while it loads. */
+export function useWaiting(
+	transcript: Transcript,
+	calls: boolean,
+	waiting: boolean,
+): { said: string; onReader: boolean } {
 	const place = useLivePlace();
 	const canPost = useConversationPosting(place?.conv);
 	const at = place?.conv == null || canPost ? place : null;
 	const { turn, turnCalls } = useThread(waiting ? place?.line ?? null : null);
-	const waits = (turn == null ? null : waitsOf(turn, turnCalls)) ?? fallback;
-	return { said: waitingSaid(waits, at), onReader: waitsOnReader(waits, at) };
+	const waits = (turn == null ? null : waitsOf(turn, turnCalls)) ?? waitsOf(transcript, calls);
+	const notice = waitingNotice(transcript.entries.at(-1));
+	return { said: waitingSaid(waits, at, notice), onReader: waitsOnReader(waits, at) };
+}
+
+/** A producer's own wait explanation, when the waiting state has no request. */
+export function waitingNotice(step: { label: string; title: string } | null | undefined): string | undefined {
+	return step?.label === "notice" ? step.title : undefined;
 }

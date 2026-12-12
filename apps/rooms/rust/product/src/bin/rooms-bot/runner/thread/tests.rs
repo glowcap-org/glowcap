@@ -201,6 +201,7 @@ fn invocation(dirs: &Dirs, prompt: &str) -> Invocation {
 		session: None,
 		workdir: &dirs.work,
 		home: &dirs.work,
+		inbox: None,
 		state: &dirs.work,
 		model: None,
 		permission: crate::bot::harness::Permission::Full,
@@ -212,7 +213,7 @@ fn invocation(dirs: &Dirs, prompt: &str) -> Invocation {
 /// does: give it the prompt, then hear it. An error holds what the bot logs
 /// of a thread that could not take it.
 async fn resume(live: Live, prompt: String, hearing: Hearing<'_>) -> Result<(Ran, Option<Live>), Vec<String>> {
-	match take(live, prompt, hearing.harness, &*hearing.shutdown).await {
+	match take(live, prompt, hearing.harness, &*hearing.shutdown, false).await {
 		Ok(taken) => Ok(taken.hear(hearing).await),
 		Err(Untaken::Stopped(stopped)) => Ok((stopped.0, Some(stopped.1))),
 		Err(Untaken::Ended(notes)) => Err(notes),
@@ -333,7 +334,7 @@ async fn a_stop_raised_before_a_taken_turn_is_heard_cancels_it() {
 	let (_, live) = first(&dirs, "one").await;
 	let (call_off, called_off) = watch::channel(false);
 	let (ran, live) = hear(Some(called_off), LONG, async |hearing| {
-		let Ok(taken) = take(live.unwrap(), "wait".into(), hearing.harness, &*hearing.shutdown).await else {
+		let Ok(taken) = take(live.unwrap(), "wait".into(), hearing.harness, &*hearing.shutdown, false).await else {
 			panic!("the waiting thread did not take the turn");
 		};
 		call_off.send_replace(true);

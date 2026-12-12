@@ -26,12 +26,49 @@ const MAX_CALL_CONTENT_BYTES: usize = MAX_BODY_BYTES;
 
 /// The most subagents a session announces that the work remembers.
 const MAX_SUBAGENTS: usize = 256;
+pub(super) const MAX_PRIOR_UPDATES: usize = 4096;
+pub(super) const MAX_PRIOR_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
+
+pub(super) struct PriorIdsFull;
+
+#[derive(Default)]
+struct PriorBudget {
+	entries: usize,
+	bytes: usize,
+}
+
+impl PriorBudget {
+	fn remember(&mut self, ids: &mut HashSet<String>, id: &str) -> Result<(), PriorIdsFull> {
+		if ids.contains(id) {
+			return Ok(());
+		}
+		if self.entries == MAX_PRIOR_UPDATES || id.len() > MAX_PRIOR_BYTES - self.bytes {
+			return Err(PriorIdsFull);
+		}
+		ids.insert(id.to_owned());
+		self.entries += 1;
+		self.bytes += id.len();
+		Ok(())
+	}
+
+	fn release(&mut self, id: &str) {
+		self.entries -= 1;
+		self.bytes -= id.len();
+	}
+}
 
 /// The messages and tool calls of the session's work, as their updates left
 /// them. Each turn starts a new record, and keeps only the tool calls still
 /// under way.
 #[derive(Default)]
 pub(super) struct Work {
+	/// Work and child sessions belonging to earlier audiences.
+	prior_calls: HashSet<String>,
+	prior_messages: HashSet<String>,
+	prior_thoughts: HashSet<String>,
+	prior_subagents: HashSet<String>,
+	prior_budget: PriorBudget,
+	pub(super) separate_audiences: bool,
 	/// The text of each message the agent wrote, by id.
 	messages: HashMap<String, String>,
 	/// The text of each thought, by id. Thoughts name their ids apart from
@@ -93,7 +130,135 @@ impl Words {
 	}
 }
 
+fn background_calls(update: &Value) -> impl Iterator<Item = &str> {
+	update
+		.get("background")
+		.and_then(Value::as_array)
+		.into_iter()
+		.flatten()
+		.filter(|item| str_at(item, "/type") == Some("tool_call"))
+		.filter_map(|item| str_at(item, "/toolCallId"))
+}
+
 impl Work {
+	pub(super) fn separate_audience(&mut self) -> bool {
+		let budget = &mut self.prior_budget;
+		if std::mem::replace(&mut self.separate_audiences, true) {
+			self.prior_calls.extend(self.background.drain());
+		} else if self
+			.background
+			.drain()
+			.try_for_each(|id| budget.remember(&mut self.prior_calls, &id))
+			.is_err()
+		{
+			return false;
+		}
+		// Each old ID fences late patches until the child exits.
+		if self
+			.calls
+			.keys()
+			.try_for_each(|id| budget.remember(&mut self.prior_calls, id))
+			.is_err()
+			|| self
+				.messages
+				.keys()
+				.try_for_each(|id| budget.remember(&mut self.prior_messages, id))
+				.is_err()
+			|| self
+				.thoughts
+				.keys()
+				.try_for_each(|id| budget.remember(&mut self.prior_thoughts, id))
+				.is_err()
+			|| self
+				.subagents
+				.keys()
+				.try_for_each(|id| budget.remember(&mut self.prior_subagents, id))
+				.is_err()
+		{
+			return false;
+		}
+		self.calls.clear();
+		self.waiting.clear();
+		self.subagents.clear();
+		true
+	}
+
+	pub(super) fn prior_call(&self, id: &str) -> bool {
+		self.prior_calls.contains(id)
+	}
+
+	pub(super) fn active_call(&self, id: &str) -> bool {
+		!self.prior_call(id) && self.calls.get(id).is_some_and(|call| !call.ended)
+	}
+
+	/// Remember work excluded from this audience by stable ID so a later
+	/// patch without attribution cannot introduce it again.
+	pub(super) fn quarantine(&mut self, update: &Value) -> Result<(), PriorIdsFull> {
+		match str_at(update, "/sessionUpdate") {
+			Some("tool_call_update" | "tool_call_content_chunk") => {
+				if let Some(id) = str_at(update, "/toolCallId") {
+					self.old_call(id)?;
+					self.calls.remove(id);
+					self.waiting.retain(|held| held != id);
+				}
+			}
+			Some("agent_message" | "agent_message_chunk") => {
+				if let Some(id) = str_at(update, "/messageId") {
+					self.prior_budget.remember(&mut self.prior_messages, id)?;
+					self.messages.remove(id);
+				}
+			}
+			Some("agent_thought" | "agent_thought_chunk") => {
+				if let Some(id) = str_at(update, "/messageId") {
+					self.prior_budget.remember(&mut self.prior_thoughts, id)?;
+					self.thoughts.remove(id);
+				}
+			}
+			Some("subagent_update") => {
+				if let Some(id) = str_at(update, "/sessionId") {
+					self.prior_budget.remember(&mut self.prior_subagents, id)?;
+					self.subagents.remove(id);
+				}
+			}
+			_ => {}
+		}
+		Ok(())
+	}
+
+	/// An untagged patch can follow a record already owned by this audience.
+	pub(super) fn known_update(&self, update: &Value) -> bool {
+		match str_at(update, "/sessionUpdate") {
+			Some("tool_call_update" | "tool_call_content_chunk") => {
+				str_at(update, "/toolCallId").is_some_and(|id| self.calls.contains_key(id))
+			}
+			Some("agent_message" | "agent_message_chunk") => {
+				str_at(update, "/messageId").is_some_and(|id| self.messages.contains_key(id))
+			}
+			Some("agent_thought" | "agent_thought_chunk") => {
+				str_at(update, "/messageId").is_some_and(|id| self.thoughts.contains_key(id))
+			}
+			Some("subagent_update") => str_at(update, "/sessionId").is_some_and(|id| self.knows(id)),
+			_ => false,
+		}
+	}
+
+	fn prior_words(&self, words: Words, id: &str) -> bool {
+		match words {
+			Words::Message => self.prior_messages.contains(id),
+			Words::Thought => self.prior_thoughts.contains(id),
+		}
+	}
+
+	/// Move a listed background call into the prior audience without
+	/// charging its ID again.
+	fn old_call(&mut self, id: &str) -> Result<(), PriorIdsFull> {
+		if let Some(listed) = self.background.take(id) {
+			self.prior_calls.insert(listed);
+			return Ok(());
+		}
+		self.prior_budget.remember(&mut self.prior_calls, id)
+	}
+
 	/// The steps one `session/update`'s params say. The updates that keep no
 	/// record are read by `updates`.
 	pub(super) fn read(&mut self, params: &Value) -> Vec<Signal> {
@@ -111,6 +276,8 @@ impl Work {
 				self.announced(update);
 				Vec::new()
 			}
+			// A fallback update has no identity tying it to this audience.
+			_ if self.separate_audiences => Vec::new(),
 			_ => updates::signals(params),
 		}
 	}
@@ -129,8 +296,13 @@ impl Work {
 		self.thoughts.clear();
 		self.answer.clear();
 		self.calls.retain(|_, call| !call.ended);
-		let calls = &self.calls;
-		self.background.retain(|id| calls.contains_key(id));
+		self.background.retain(|id| {
+			let running = self.calls.contains_key(id);
+			if self.separate_audiences && !running {
+				self.prior_budget.release(id);
+			}
+			running
+		});
 	}
 
 	/// Read each edit that waits for its diff, because the adapter wrote
@@ -153,11 +325,18 @@ impl Work {
 	}
 
 	/// Note the tool calls a `state_update` lists as background work.
-	pub(super) fn listed(&mut self, update: &Value) {
-		let listed = update.get("background").and_then(Value::as_array).into_iter().flatten();
-		let calls = listed.filter(|item| str_at(item, "/type") == Some("tool_call"));
-		self.background
-			.extend(calls.filter_map(|item| str_at(item, "/toolCallId")).map(str::to_owned));
+	pub(super) fn listed(&mut self, update: &Value, resumed: bool) -> Result<(), PriorIdsFull> {
+		let mut calls = background_calls(update);
+		if !self.separate_audiences {
+			self.background.extend(calls.map(str::to_owned));
+		} else if resumed {
+			calls.try_for_each(|id| self.old_call(id))?;
+		} else {
+			calls
+				.filter(|id| !self.prior_calls.contains(*id))
+				.try_for_each(|id| self.prior_budget.remember(&mut self.background, id))?;
+		}
+		Ok(())
 	}
 
 	/// The answer of the work that ended: the text of the agent's messages
@@ -176,9 +355,20 @@ impl Work {
 
 	/// Words added to a message. A chunk's text is the step itself.
 	fn chunk(&mut self, update: &Value, words: Words, params: &Value) -> Vec<Signal> {
-		if let (Some(id), Some(text)) = (str_at(update, "/messageId"), updates::text(update)) {
+		let id = str_at(update, "/messageId");
+		if (self.separate_audiences && id.is_none_or(str::is_empty)) || id.is_some_and(|id| self.prior_words(words, id))
+		{
+			return Vec::new();
+		}
+		let text = updates::text(update);
+		if let Some(id) = id
+			&& (text.is_some() || self.separate_audiences)
+		{
 			self.began(id, words);
-			self.held_texts(words).entry(id.to_owned()).or_default().push_str(&text);
+			self.held_texts(words)
+				.entry(id.to_owned())
+				.or_default()
+				.push_str(text.as_deref().unwrap_or_default());
 		}
 		updates::signals(params)
 	}
@@ -191,6 +381,9 @@ impl Work {
 		let (Some(id), Some(content)) = (str_at(update, "/messageId"), update.get("content")) else {
 			return Vec::new();
 		};
+		if (self.separate_audiences && id.is_empty()) || self.prior_words(words, id) {
+			return Vec::new();
+		}
 		let text = lines::texts(content.as_array().into_iter().flatten());
 		self.began(id, words);
 		let held = self.held_texts(words).entry(id.to_owned()).or_default();
@@ -233,6 +426,9 @@ impl Work {
 		let Some(id) = str_at(update, "/sessionId") else {
 			return;
 		};
+		if self.prior_subagents.contains(id) {
+			return;
+		}
 		if self.subagents.len() >= MAX_SUBAGENTS && !self.subagents.contains_key(id) {
 			// tolerant: a subagent past the cap is shown as an ordinary tool call.
 			return;
@@ -304,6 +500,9 @@ impl Work {
 	/// once it holds its diff or ends. A call ends once its status says it
 	/// finished, and an ended call takes no more changes.
 	fn patch(&mut self, id: &str, change: impl FnOnce(&mut Call)) -> Vec<Signal> {
+		if self.prior_calls.contains(id) {
+			return Vec::new();
+		}
 		if !self.calls.contains_key(id) && !self.background.contains(id) {
 			self.answer.clear();
 		}

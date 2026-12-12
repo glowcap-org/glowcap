@@ -65,6 +65,8 @@ pub enum Act {
 	AnswerUnconfirmed { key: String },
 	/// The bot's own wait for the asker; the harness never supplies this.
 	QuestionStatus(QuestionStatus),
+	/// Whether the bot is waiting to start this turn on an available agent.
+	AgentAvailability { waiting: bool },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -73,6 +75,7 @@ pub enum QuestionStatus {
 	AskerPresenceUnavailable,
 	AskerReturned,
 	AskerDidNotReturn,
+	UnscopedInteractionCancelled,
 }
 
 /// What a harness asks a person. The answer picks one of `choices`, or is

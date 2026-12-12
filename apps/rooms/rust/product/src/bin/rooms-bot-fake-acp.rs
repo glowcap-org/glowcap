@@ -111,6 +111,7 @@ fn main() {
 		run,
 		session: String::new(),
 		messages: 0,
+		origin: None,
 		waiting: None,
 		late: Vec::new(),
 		asking: false,
@@ -147,6 +148,8 @@ struct Agent {
 	session: String,
 	/// How many messages the agent has named, for their ids.
 	messages: u64,
+	/// The prompt that started the foreground work. Steers join that work.
+	origin: Option<String>,
 	/// What the work parked until `release` or a cancel does once released.
 	waiting: Option<Release>,
 	/// Steers taken, by request id and message id, which are answered after
@@ -174,6 +177,7 @@ impl Agent {
 			Some("initialize") => answer(
 				&id,
 				json!({"protocolVersion": 2, "info": {"name": "fake-acp", "version": "1"},
+					"_meta": {"rooms.glowcap.dev:workOrigins": true},
 					"capabilities": {"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}}}),
 			),
 			Some("session/new") => {
@@ -241,7 +245,8 @@ impl Agent {
 				self.echo(&inserted, params);
 				answer(&id, json!({"messageId": inserted}));
 				self.state(json!({"state": "running"}));
-				self.prompt(&text(params));
+				self.origin = Some(inserted.clone());
+				self.prompt(&text(params), &inserted);
 			}
 			Some("session/cancel") => {
 				append(&self.dir.join("cancelled.log"), &self.session);
@@ -270,7 +275,7 @@ impl Agent {
 	}
 
 	/// Work on one prompt, whose request was answered when it was inserted.
-	fn prompt(&mut self, prompt: &str) {
+	fn prompt(&mut self, prompt: &str, message_id: &str) {
 		write(&self.dir.join("prompt.txt"), prompt);
 		append(&self.dir.join("prompts.log"), "prompt");
 		self.prompts += 1;
@@ -335,13 +340,13 @@ impl Agent {
 			}
 			"remember:" => self.answer(&remember(text.trim())),
 			"recall" => self.answer(&recall(prompt)),
-			"ask-run:" => self.ask_permission("execute", &format!("cat {text}"), &text),
-			"ask-read:" => self.ask_permission("read", &format!("Read {text}"), &text),
+			"ask-run:" => self.ask_permission("execute", &format!("cat {text}"), &text, message_id),
+			"ask-read:" => self.ask_permission("read", &format!("Read {text}"), &text, message_id),
 			"ask-color:" => {
 				let color = json!({"type": "string", "enum": ["red", "blue"]});
-				self.ask_question("Which color?", color);
+				self.ask_question("Which color?", color, message_id);
 			}
-			"ask-name:" => self.ask_question("Name the release", json!({"type": "string"})),
+			"ask-name:" => self.ask_question("Name the release", json!({"type": "string"}), message_id),
 			"tour:" => {
 				let tag = self.name("t");
 				self.waiting = Some(Release::Tour(tour::tour(&tag, &text).into(), Instant::now()));
@@ -362,13 +367,14 @@ impl Agent {
 	}
 
 	/// One command step titled `title`, begun and completed.
-	fn step(&self, title: &str) {
-		self.update(
-			json!({"sessionUpdate": "tool_call_update", "toolCallId": title, "title": title, "kind": "execute",
+	fn step(&mut self, title: &str) {
+		let id = self.name("t");
+		self.work_update(
+			json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "title": title, "kind": "execute",
 			"status": "in_progress"}),
 		);
 		self.update(
-			json!({"sessionUpdate": "tool_call_update", "toolCallId": title, "status": "completed",
+			json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
 			"content": [{"type": "content", "content": {"type": "text", "text": "done"}}]}),
 		);
 	}
@@ -383,13 +389,17 @@ impl Agent {
 		write(&self.dir.join("settings.txt"), system);
 	}
 
-	fn ask_permission(&mut self, kind: &str, title: &str, path: &str) {
+	fn ask_permission(&mut self, kind: &str, title: &str, path: &str, message_id: &str) {
 		self.asking = true;
+		let tool_call_id = self.name("t");
 		send(
 			&json!({"jsonrpc": "2.0", "id": "ask", "method": "session/request_permission", "params": {
 				"sessionId": self.session,
 				"title": title,
-				"subject": {"type": "tool_call", "toolCall": {"toolCallId": "t1", "kind": kind, "locations": [{"path": path}]}},
+				"_meta": {"rooms.glowcap.dev:userMessageId": message_id},
+				"subject": {"type": "tool_call", "toolCall": {
+					"toolCallId": tool_call_id, "kind": kind, "locations": [{"path": path}]
+				}},
 				"options": [
 					{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
 					{"optionId": "always", "name": "Always allow", "kind": "allow_always"},
@@ -399,13 +409,14 @@ impl Agent {
 		);
 	}
 
-	fn ask_question(&mut self, message: &str, field: Value) {
+	fn ask_question(&mut self, message: &str, field: Value, message_id: &str) {
 		self.asking = true;
 		send(
 			&json!({"jsonrpc": "2.0", "id": "ask", "method": "elicitation/create", "params": {
 				"sessionId": self.session,
 				"mode": "form",
 				"message": message,
+				"_meta": {"rooms.glowcap.dev:userMessageId": message_id},
 				"requestedSchema": {"type": "object", "properties": {"answer": field}, "required": ["answer"]},
 			}}),
 		);
@@ -441,7 +452,7 @@ impl Agent {
 			}
 			*due = Instant::now() + tour::BEAT;
 			match beats.pop_front() {
-				Some(tour::Beat::Update(update)) => self.update(update),
+				Some(tour::Beat::Update(update)) => self.work_update(update),
 				Some(tour::Beat::Answer(text)) => {
 					self.waiting = None;
 					self.answer(&text);
@@ -466,6 +477,7 @@ impl Agent {
 	/// The work stopped for `reason`. A steer it took is answered now, after
 	/// the work's `idle`, which the protocol allows.
 	fn stopped(&mut self, reason: &str) {
+		self.origin = None;
 		self.state(json!({"state": "idle", "stopReason": reason}));
 		for (id, inserted) in std::mem::take(&mut self.late) {
 			answer(&id, json!({"messageId": inserted}));
@@ -474,7 +486,7 @@ impl Agent {
 
 	fn say(&mut self, text: &str) {
 		let message = self.name("a");
-		self.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": message,
+		self.work_update(json!({"sessionUpdate": "agent_message_chunk", "messageId": message,
 			"content": {"type": "text", "text": text}}));
 	}
 
@@ -501,6 +513,13 @@ impl Agent {
 	fn name(&mut self, prefix: &str) -> String {
 		self.messages += 1;
 		format!("{prefix}{}.{}", self.run, self.messages)
+	}
+
+	fn work_update(&self, mut update: Value) {
+		if let Some(origin) = &self.origin {
+			update["_meta"]["rooms.glowcap.dev:userMessageId"] = json!(origin);
+		}
+		self.update(update);
 	}
 
 	fn update(&self, update: Value) {

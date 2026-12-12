@@ -17,6 +17,8 @@ pub(super) enum Event {
 	/// The thread took the turn [`super::Command::Begin`] asked for, or could not.
 	/// Every event before it belongs to an earlier turn.
 	Begun { taken: bool },
+	/// A new shared session lets the turn save its ID before the first prompt.
+	SessionOpened(String, oneshot::Sender<()>),
 	/// The turn records these signals before confirming any answer.
 	Signals(Vec<Signal>, Option<(oneshot::Sender<AnswerDelivery>, AnswerDelivery)>),
 	/// The turn settled. A thread that is not `ready` is closing.

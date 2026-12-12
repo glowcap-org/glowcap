@@ -3,11 +3,11 @@
 //! object open, the next turn's process reports into it, and it ends only
 //! when the bot stops. The object names the room thread word it answers in,
 //! and a resumed session reports its settings as a new one does.
-use super::feed::{hosted, hosting};
+use super::feed::{hosted, hosting, lines, progress, transcripts};
 use super::rig::{Rig, eventually, logged_lines};
 use super::thread_acts::act;
 use super::thread_lines::{acp, link, opened};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn read(path: std::path::PathBuf) -> String {
 	std::fs::read_to_string(path).unwrap_or_default()
@@ -26,6 +26,216 @@ fn withdrawn(rig: &Rig, n: u64) -> bool {
 	rig.calls()
 		.iter()
 		.any(|call| call["call"] == "withdraw" && call["base"] == n)
+}
+
+fn first_listed_turn(rig: &Rig) -> u64 {
+	eventually("the first session to list its turn", || {
+		let thread = *threads(rig).first()?;
+		if !rig.rooms.join(format!("hosted-{thread}.json")).is_file() {
+			return None;
+		}
+		(hosted(rig, thread)["turns"].as_array()?.len() == 1).then_some(thread)
+	})
+}
+
+#[test]
+fn the_same_provider_thread_has_separate_rooms_turn_lists() {
+	let rig = hosting("bot-shared-thread-views");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_cursor(1);
+	let room = first_listed_turn(&rig);
+	rig.direct(2, "c1", "reply:private");
+	rig.wait_for_cursor(2);
+	rig.room(3, "r1", "reply:room two", true);
+	rig.wait_for_cursor(3);
+	assert_eq!(logged_lines(&rig.dir.join("agent-workspace"), "runs.log").len(), 1);
+	let room_state = eventually("the room to list its second turn", || {
+		let shown = hosted(&rig, room);
+		(shown["turns"].as_array()?.len() == 2).then_some(shown)
+	});
+	let dm = eventually("the DM to list its turn", || {
+		let dm = threads(&rig).into_iter().find(|thread| *thread != room)?;
+		if !rig.rooms.join(format!("hosted-{dm}.json")).is_file() {
+			return None;
+		}
+		let shown = hosted(&rig, dm);
+		(shown["turns"].as_array()?.len() == 1).then_some(shown)
+	});
+	assert_eq!(threads(&rig).len(), 2);
+	assert_eq!(room_state["turns"].as_array().unwrap().len(), 2, "{room_state}");
+	assert_eq!(dm["turns"].as_array().unwrap().len(), 1, "{dm}");
+	assert_eq!(room_state["word"], opened(&rig));
+	assert_eq!(dm["word"], Value::Null);
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_shared_agents_room_session_lists_its_queued_turn_before_the_provider_is_available() {
+	let rig = hosting("bot-shared-thread-queue");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:first room turn", true);
+	rig.wait_for_cursor(1);
+	let room = first_listed_turn(&rig);
+
+	let workdir = rig.dir.join("agent-workspace");
+	rig.direct(2, "c1", "wait-file:private reply");
+	eventually("the private turn to hold the shared agent", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	let dm = eventually("the private session to list its first turn", || {
+		let thread = *threads(&rig).get(1)?;
+		if !rig.rooms.join(format!("hosted-{thread}.json")).is_file() {
+			return None;
+		}
+		(hosted(&rig, thread)["turns"].as_array()?.len() == 1).then_some(thread)
+	});
+	rig.room(3, "r1", "reply:queued room turn", true);
+	let queued = eventually("the room's newest session turn to show the waiting transcript", || {
+		let transcript = *transcripts(&rig).get(2)?;
+		let state = hosted(&rig, room);
+		let turns = state["turns"].as_array()?;
+		let [_, newest] = turns.as_slice() else {
+			return None;
+		};
+		let reference = newest["transcript"]["reference"].as_u64()?;
+		let expected_link = format!("under={room} number={reference} target={transcript}");
+		let linked = rig
+			.calls()
+			.iter()
+			.any(|call| call["call"] == "link" && call["text"] == expected_link);
+		(linked && progress(&hosted(&rig, transcript)) == "waiting").then(|| newest.clone())
+	});
+	assert_eq!(hosted(&rig, dm)["turns"].as_array().unwrap().len(), 1);
+	std::fs::write(workdir.join("release"), []).unwrap();
+	rig.wait_for_cursor(3);
+	let room = hosted(&rig, room);
+	assert_eq!(room["turns"].as_array().unwrap().len(), 2, "{room}");
+	assert_eq!(room["turns"][1], queued);
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_first_shared_turn_runs_while_its_session_open_stalls() {
+	let rig = hosting("bot-shared-thread-first-stalled-open");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	flags["deadline"] = json!(["4"]);
+	let bot = rig.serve(flags, None);
+	std::fs::write(rig.rooms.join("thread-open-faults"), "stall\n").unwrap();
+	rig.room(1, "r1", "reply:first shared reply without a session card", true);
+	eventually("the first session open to begin", || threads(&rig).first().copied());
+	rig.wait_for_cursor(1);
+	assert!(
+		lines(&rig)
+			.iter()
+			.any(|line| line == "first shared reply without a session card"),
+		"a stalled Rooms open must not hold the first provider prompt"
+	);
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_first_shared_turn_runs_while_its_session_link_stalls() {
+	let rig = hosting("bot-shared-thread-first-stalled-link");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	// The turn's deadline is shorter than the stalled link's host timeout.
+	flags["deadline"] = json!(["4"]);
+	let bot = rig.serve(flags, None);
+	std::fs::write(rig.rooms.join("thread-link-faults"), "stall\n").unwrap();
+	rig.room(1, "r1", "reply:first shared turn", true);
+	eventually("the first session link to begin", || {
+		let room = *threads(&rig).first()?;
+		rig.calls()
+			.iter()
+			.any(|call| call["call"] == "link" && call["base"] == room)
+			.then_some(())
+	});
+	rig.wait_for_cursor(1);
+	assert!(lines(&rig).iter().any(|line| line == "first shared turn"));
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_shared_turn_runs_when_its_rooms_session_cannot_add_the_queued_card() {
+	let rig = hosting("bot-shared-thread-queue-stalled-link");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	flags["deadline"] = json!(["4"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:first room turn", true);
+	rig.wait_for_cursor(1);
+	let room = first_listed_turn(&rig);
+	let room_links = || {
+		rig.calls()
+			.iter()
+			.filter(|call| call["call"] == "link" && call["base"] == room)
+			.count()
+	};
+	assert_eq!(room_links(), 1);
+
+	let workdir = rig.dir.join("agent-workspace");
+	rig.direct(2, "c1", "wait-file:private reply");
+	eventually("the private turn to hold the shared agent", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	eventually("the private turn to finish linking its own session", || {
+		let thread = *threads(&rig).get(1)?;
+		if !rig.rooms.join(format!("hosted-{thread}.json")).is_file() {
+			return None;
+		}
+		(hosted(&rig, thread)["turns"].as_array()?.len() == 1).then_some(())
+	});
+	// The hosting deadline is longer than this turn's reply deadline.
+	std::fs::write(rig.rooms.join("thread-link-faults"), "stall\n").unwrap();
+	rig.room(3, "r1", "reply:queued room turn", true);
+	eventually("the room session to begin adding its waiting card", || {
+		(room_links() == 2).then_some(())
+	});
+	std::fs::write(workdir.join("release"), []).unwrap();
+	rig.wait_for_cursor(3);
+	assert!(lines(&rig).iter().any(|line| line == "queued room turn"));
+	assert_eq!(room_links(), 2, "the provider start must not repeat the stalled link");
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_shared_agent_takes_a_rooms_setting_change_while_working_in_a_dm() {
+	let rig = hosting("bot-shared-active-setting");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_cursor(1);
+	let word = opened(&rig);
+	let on = link(&rig, 1);
+	rig.direct(2, "c1", "wait-file:private reply");
+	let workdir = rig.dir.join("agent-workspace");
+	eventually("the DM turn to start", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	act(&rig, 3, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
+	eventually(
+		"both conversations to report the setting while the DM still waits",
+		|| {
+			let [room, dm] = threads(&rig).try_into().ok()?;
+			let choice = |number| {
+				serde_json::from_str::<Value>(&read(rig.rooms.join(format!("hosted-{number}.json"))))
+					.is_ok_and(|state| state["settings"][0]["value"]["choice"]["current"] == "large")
+			};
+			(choice(room) && choice(dm)).then_some(())
+		},
+	);
+	assert_eq!(read(workdir.join("set.log")), "model \"large\"\n");
+	assert_eq!(logged_lines(&workdir, "runs.log").len(), 1);
+	std::fs::write(workdir.join("release"), "").unwrap();
+	rig.wait_for_cursor(3);
+	assert!(bot.stop().success());
 }
 
 #[test]
