@@ -396,10 +396,7 @@ pub(super) async fn attempt<R: Rooms>(
 	let data_scope = env.ledger.borrow().scope(id).cloned();
 	let stem = store::data_stem(conversation, data_scope.as_ref());
 	let managed_workdir = env.store.workdir(&stem)?;
-	let workdir = env.config.agent_directory(env.store.root(), &managed_workdir);
-	if env.config.shared_session() && env.config.workdir.is_none() {
-		std::fs::create_dir_all(&workdir).map_err(Error::io("creating the bot's agent workspace"))?;
-	}
+	let workdir = env.config.prepare_agent_directory(env.store.root(), &managed_workdir)?;
 	let inbox = (workdir.as_ref() != managed_workdir).then(|| inbox::path(&managed_workdir));
 	let groups = env.store.groups()?;
 	let record = if shared { SHARED_STEM } else { &stem };

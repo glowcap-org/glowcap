@@ -69,3 +69,77 @@ fn a_verb_with_no_room_for_a_step_before_its_tail_refuses_at_the_start() {
 		.is_ok()
 	);
 }
+
+#[test]
+fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
+	use super::super::Budget;
+	use crate::bot::{
+		actions, checkpoints,
+		classify::{Seq, Trigger},
+		ledger::{Asked, Ledger},
+		rooms::{Cursor, Kind},
+		store::Store,
+	};
+
+	let root = Scratch::create("bot-stop-admission");
+	let store = Store::open(&root).unwrap();
+	let mut ledger = Ledger::start(&store, Cursor::start()).unwrap();
+	let conversation = ConversationId::new("room");
+	let id = ledger
+		.begin(
+			&store,
+			Asked {
+				conversation: conversation.clone(),
+				kind: Kind::Room,
+				triggers: vec![Trigger {
+					opening_until: None,
+					scope: None,
+					seq: Seq(1),
+					event: Cursor::new("1").unwrap(),
+					line: "one".into(),
+					said: None,
+					from: None,
+					text: "checkpoint the work".into(),
+					files: vec![],
+					thread: Default::default(),
+				}],
+			},
+		)
+		.unwrap();
+	ledger.start_run(&store, id, 0).unwrap();
+	actions::open(store.root(), &conversation, id).unwrap();
+	let turn = Turn {
+		bot: store.root().into(),
+		conversation: conversation.to_string(),
+		id,
+		place: Default::default(),
+		workdir: None,
+		shared_route: None,
+		private_scope: None,
+		budget: Budget::starting(None),
+	};
+	let save = |revision: &str, text: &str| {
+		let body = json!({
+			"verb": "task-checkpoint", "state": "", "arguments": [],
+			"named": {"id": ["job"], "revision": [revision], "text": [text]},
+		});
+		let request = Request::parse(&body.to_string()).unwrap();
+		checkpoints::run(store.root(), &request, || turn.require_running())
+	};
+	save("0", "before Stop").unwrap();
+	turn.spend().unwrap();
+	let checkpoint = store.root().join("task-checkpoints/checkpoints.json");
+	let saved = std::fs::read(&checkpoint).unwrap();
+
+	assert!(ledger.call_off(&store, id).unwrap());
+	assert!(matches!(save("1", "after Stop"), Err(Error::Usage(_))));
+	let Err(Error::Usage(refusal)) = turn.spend() else {
+		panic!("the stopped turn admitted another action");
+	};
+	assert_eq!(refusal, crate::bot::words::ONLY_WHILE_TURN);
+	assert_eq!(std::fs::read(checkpoint).unwrap(), saved);
+	assert!(
+		actions::spend(store.root(), &conversation, id).is_ok(),
+		"the old budget is still open"
+	);
+}

@@ -1,9 +1,12 @@
 //! The provider session follows the bot, while local tool authority follows a turn.
 use super::captp::{BOT, FRIEND, World};
 use super::rig::{eventually, logged_lines};
-use super::session_rig::{call, call_when_paced};
+use super::session_rig::{call, call_when_paced, run_within};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::{
+	path::{Path, PathBuf},
+	time::Duration,
+};
 
 fn current(file: &Path) -> Option<Value> {
 	serde_json::from_slice(&std::fs::read(file).ok()?).ok()
@@ -149,5 +152,32 @@ fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
 	assert!(!ok, "{refusal}");
 	world.stopped(bot);
 	assert_eq!(world.count("room", "post after the crash"), 0);
+	world.finish();
+}
+
+#[test]
+fn replacing_access_starts_a_shared_provider_session_without_the_old_grants_context() {
+	let world = World::new("bot-shared-grant-rotation");
+	run_within(Duration::from_secs(25), async {
+		let (issuer, grants, terms) = world.issuer().await;
+		let first = grants.issue("shared first", &terms).await.unwrap();
+		let second = grants.issue("shared replacement", &terms).await.unwrap();
+		let bot = world.rig.serve_linked(&first.link, json!({"session-scope":["bot"]}));
+		world.dm("reply:private work under the old access");
+		world.await_line("direct", "private work under the old access");
+		world.stopped(bot);
+
+		let bot = world.rig.serve_replacing(&second.link);
+		world.dm_again("reply:work under the new access");
+		world.await_line("direct", "work under the new access");
+		let work = world.rig.dir.join("agent-workspace");
+		let opens = logged_lines(&work, "opens.log");
+		assert_eq!(opens.len(), 2, "{opens:?}");
+		assert!(opens.iter().all(|open| open.starts_with("new ")), "{opens:?}");
+		assert!(!text(work.join("prompt.txt")).contains("private work under the old access"));
+		world.stopped(bot);
+		grants.revoke(&first.name).await.unwrap();
+		issuer.close(glowcap::PendingWork::Cancel).await.unwrap();
+	});
 	world.finish();
 }

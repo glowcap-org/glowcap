@@ -291,6 +291,18 @@ impl Config {
 		}
 	}
 
+	pub fn prepare_agent_directory<'a>(
+		&'a self,
+		root: &Path,
+		managed: &'a Path,
+	) -> Result<std::borrow::Cow<'a, Path>, Error> {
+		let directory = self.agent_directory(root, managed);
+		if let std::borrow::Cow::Owned(path) = &directory {
+			std::fs::create_dir_all(path).map_err(Error::io("creating the bot's agent workspace"))?;
+		}
+		Ok(directory)
+	}
+
 	fn working_directory(stored: Option<&Self>, request: &Request) -> Result<Option<PathBuf>, Error> {
 		let configured = match (request.single("workdir")?, request.named.contains_key(NO_WORKDIR)) {
 			(Some(_), true) if !request.came_from_environment("workdir") => {

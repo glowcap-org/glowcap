@@ -290,6 +290,34 @@ impl Client {
 			Stage::Starting(_) | Stage::Closing(_) | Stage::Done => None,
 		}
 	}
+
+	/// An edit that waits for its diff begins before anything else the
+	/// adapter wrote after it.
+	fn read_now(&mut self, line: &str, parsed: Option<Value>) -> Exchanged {
+		let before = parsed
+			.as_ref()
+			.map(|message| self.work.before(message))
+			.unwrap_or_default();
+		let mut out = run::read(self, line, parsed);
+		out.signals.splice(0..0, before);
+		out
+	}
+
+	fn replay(&mut self, deferred: Vec<String>, out: &mut Exchanged) {
+		let mut attributed = false;
+		for line in deferred {
+			let read = if attributed {
+				// Another prompt can join after this work ends. Let its
+				// unconfirmed echo wait for its own insertion response.
+				self.read(&line)
+			} else {
+				self.read_now(&line, lines::parse(&line))
+			};
+			attributed |= matches!(&self.stage, Stage::Open(open) if open.joined_work());
+			out.lines.extend(read.lines);
+			out.signals.extend(read.signals);
+		}
+	}
 }
 
 impl Thread for Client {
@@ -321,16 +349,31 @@ impl Thread for Client {
 		out.lines
 	}
 
-	/// An edit that waits for its diff begins before anything else the
-	/// adapter wrote after it.
 	fn read(&mut self, line: &str) -> Exchanged {
 		let parsed = lines::parse(line);
-		let before = parsed
-			.as_ref()
-			.map(|message| self.work.before(message))
-			.unwrap_or_default();
-		let mut out = run::read(self, line, parsed);
-		out.signals.splice(0..0, before);
+		let deferred = match (&mut self.stage, &parsed) {
+			(Stage::Open(open), Some(frame)) if self.work.separate_audiences => open.defer_audience(line, frame),
+			_ => Ok(false),
+		};
+		let mut out = match deferred {
+			Ok(true) => Exchanged::default(),
+			Ok(false) => self.read_now(line, parsed),
+			Err(()) => {
+				let mut out = Exchanged::default();
+				self.fail(
+					FailureKind::Crash,
+					"too many updates before the adapter confirmed the prompt".into(),
+					&mut out,
+				);
+				return out;
+			}
+		};
+		if let Stage::Open(open) = &mut self.stage
+			&& open.ready_to_replay()
+		{
+			let deferred = open.deferred();
+			self.replay(deferred, &mut out);
+		}
 		out
 	}
 
@@ -366,8 +409,10 @@ impl Thread for Client {
 		};
 		self.held.clear();
 		let cancel = open.drop_turn().then(|| cancel(&open.session));
+		let deferred = open.deferred();
 		let mut out = self.asked.cancel();
 		out.lines.splice(0..0, cancel);
+		self.replay(deferred, &mut out);
 		Some(out)
 	}
 
@@ -495,11 +540,15 @@ impl Client {
 			(Stage::Opening { busy, .. } | Stage::Choosing { busy, .. }, Some(state)) => {
 				*busy = busy_after(state, *busy);
 			}
+			(Stage::Opening { .. } | Stage::Choosing { .. }, None) => {
+				self.work.before_audience(update);
+			}
 			(Stage::Open(_), Some(state)) => self.reported(state, update, out),
 			(Stage::Open(open), None) => {
 				let echo = matches!(kind, Some("user_message" | "user_message_chunk"));
+				let allow_unanswered = !self.work.separate_audiences || open.joined_work();
 				if let (true, Some(message)) = (echo, lines::str_at(update, "/messageId"))
-					&& open.note_echo(message)
+					&& open.note_echo(message, allow_unanswered)
 				{
 					self.work.restart();
 				}

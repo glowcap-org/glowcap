@@ -282,13 +282,14 @@ async fn reach(prepared: Prepared, mut shutdown: watch::Receiver<bool>) -> Resul
 	};
 	let (send, receive) = tokio::sync::mpsc::channel(1);
 	let (ready, started) = tokio::sync::oneshot::channel();
+	let grant = linking.link().fingerprint();
 	let serving = Serving {
 		facts,
 		start,
 		checkins: receive,
 		ready: Some(ready),
+		grant: Some(grant.clone()),
 	};
-	let grant = linking.link().fingerprint();
 	// Both workers share the serving lifetime. Drain live harness processes
 	// even when the clock's durable store fails while a turn is running.
 	let (stop, stopping) = watch::channel(*shutdown.borrow());
@@ -318,6 +319,9 @@ async fn reach(prepared: Prepared, mut shutdown: watch::Receiver<bool>) -> Resul
 
 /// What a start serves with once the session answers its link.
 struct Serving {
+	/// The access this run uses, including a replacement that has not yet
+	/// been committed as the bot's stored link.
+	grant: Option<String>,
 	ready: Option<tokio::sync::oneshot::Sender<()>>,
 	checkins: tokio::sync::mpsc::Receiver<super::reminders::CheckIn>,
 	/// The facts `status` reports, which the serving loop publishes from here.
@@ -478,7 +482,7 @@ async fn serve<R: Rooms>(
 		core,
 		config,
 		harness,
-		HarnessSessions::load(store)?,
+		HarnessSessions::load(store)?.with_shared_grant(serving.grant.take()),
 		Conversations::load(store)?,
 	);
 	inbox::sweep(store, &env.ledger.borrow().open());

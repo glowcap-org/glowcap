@@ -70,12 +70,10 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	};
 	let failed = |error: Error| Reopened::Failed(error.to_string());
 	let managed_workdir = env.store.workdir(stem).map_err(failed)?;
-	let workdir = env.config.agent_directory(env.store.root(), &managed_workdir);
-	if shared && env.config.workdir.is_none() {
-		std::fs::create_dir_all(&workdir)
-			.map_err(Error::io("creating the bot's agent workspace"))
-			.map_err(failed)?;
-	}
+	let workdir = env
+		.config
+		.prepare_agent_directory(env.store.root(), &managed_workdir)
+		.map_err(failed)?;
 	let inbox = (workdir.as_ref() != managed_workdir).then(|| crate::bot::inbox::path(&managed_workdir));
 	let groups = env.store.groups().map_err(failed)?;
 	let state = env.store.harness_state(name, agent_stem);

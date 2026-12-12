@@ -208,7 +208,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 
 	/// The threads the bot keeps in its conversations.
 	pub fn thread_words(&self) -> RefMut<'_, ThreadWords> {
-		RefMut::map(self.harness_sessions.borrow_mut(), |sessions| &mut sessions.1)
+		RefMut::map(self.harness_sessions.borrow_mut(), |sessions| &mut sessions.words)
 	}
 
 	/// Whether the link has answered and is stored: see [`Env::new`].

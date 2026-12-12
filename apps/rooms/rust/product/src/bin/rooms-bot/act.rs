@@ -280,7 +280,7 @@ impl Turn {
 		let read = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
 		let routed = || {
 			Error::Usage(format!(
-				"bot action commands run only during a bot's turn, which sets {TURN_BOT} and writes the file {TURN_FILE} names"
+				"bot action commands run only during a bot's turn, which sets {TURN_BOT}, writes the file {TURN_FILE} names, and sets {TURN_CONVERSATION} for a conversation agent"
 			))
 		};
 		let bot = read(TURN_BOT).ok_or_else(routed)?;
@@ -348,24 +348,31 @@ impl Turn {
 		))
 	}
 
-	/// Refuse unless this turn is a running turn of its conversation in the ledger.
+	/// Refuse when the turn has ended or received a saved Stop.
 	fn require_running(&self) -> Result<(), Error> {
 		let root = store::directory(&self.bot)?;
-		self.require_current_route(&root)?;
-		match Ledger::running_turn_in(&root, self.id)? {
-			Some(conversation) if conversation.as_str() == self.conversation => Ok(()),
-			_ => Err(Error::Usage(format!(
-				"turn {} is not a running turn of conversation {}",
-				self.id.0, self.conversation
-			))),
+		if self.accepts_actions(&root)? {
+			return Ok(());
 		}
+		Err(Error::Usage(format!(
+			"turn {} is not a running turn of conversation {}",
+			self.id.0, self.conversation
+		)))
+	}
+
+	fn accepts_actions(&self, root: &Path) -> Result<bool, Error> {
+		self.require_current_route(root)?;
+		Ok(Ledger::accepting_turn_in(root, self.id)?
+			.is_some_and(|conversation| conversation.as_str() == self.conversation))
 	}
 
 	/// Take one of the turn's action places, before anything reaches the
 	/// session.
 	fn spend(&self) -> Result<(), Error> {
 		let root = store::directory(&self.bot)?;
-		self.require_current_route(&root)?;
+		if !self.accepts_actions(&root)? {
+			return Err(Error::Usage(words::ONLY_WHILE_TURN.into()));
+		}
 		actions::spend(&root, &ConversationId::new(self.conversation.as_str()), self.id)
 	}
 }

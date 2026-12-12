@@ -214,18 +214,20 @@ impl Ledger {
 		}))
 	}
 
-	/// The conversation of turn `id` while it is open, read from the ledger of
-	/// the bot directory `root` without its lease, so a verb a turn runs can
-	/// check the turn it names beside the serving bot.
-	pub fn running_turn_in(root: &std::path::Path, id: TurnId) -> Result<Option<ConversationId>, Error> {
+	/// The conversation of a running turn that can still admit new effects.
+	/// A saved Stop closes admission before the harness settles cancellation.
+	pub fn accepting_turn_in(root: &std::path::Path, id: TurnId) -> Result<Option<ConversationId>, Error> {
 		let Some(document) = store::read_unleased_bounded::<Document>(root, FILE, MAX_LEDGER_BYTES)? else {
 			return Ok(None);
 		};
-		Ok(document
-			.turns
-			.into_iter()
-			.find(|row| row.id == id && row.phase.is_running())
-			.and_then(|row| row.phase.conversation().cloned()))
+		Ok(document.turns.into_iter().find_map(|row| match row.phase {
+			Phase::Running {
+				asked,
+				called_off: false,
+				..
+			} if row.id == id => Some(asked.conversation),
+			_ => None,
+		}))
 	}
 
 	/// A first ledger whose cursor is the head of activity, written before the

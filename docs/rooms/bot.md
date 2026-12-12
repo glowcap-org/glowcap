@@ -125,7 +125,7 @@ The agent can remember what it saw in a DM while answering a later room message.
 
 Provider slash commands still run as written. Use a message turn for work that needs the agent to post or take other Rooms actions.
 
-Start with `--session-scope conversation` to use separate agent sessions again. Switching scope leaves each mode's saved sessions available for a later restart. A first shared session starts fresh. You can also set `GLOWCAP_ROOMS_BOT_SESSION_SCOPE` to `bot` or `conversation`.
+Start with `--session-scope conversation` to use separate agent sessions again. Switching scope leaves each mode's saved sessions available for a later restart. A first shared session starts fresh, and replacing the bot's Rooms link starts a fresh shared session under that access. You can also set `GLOWCAP_ROOMS_BOT_SESSION_SCOPE` to `bot` or `conversation`.
 
 ### Continue a task in another conversation
 

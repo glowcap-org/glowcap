@@ -33,10 +33,11 @@ const MAX_PRIOR_UPDATES: usize = 4096;
 /// under way.
 #[derive(Default)]
 pub(super) struct Work {
-	/// Tool updates belonging to earlier audiences, never shown on this turn.
+	/// Work and child sessions belonging to earlier audiences.
 	prior_calls: HashSet<String>,
 	prior_messages: HashSet<String>,
 	prior_thoughts: HashSet<String>,
+	prior_subagents: HashSet<String>,
 	pub(super) separate_audiences: bool,
 	/// The text of each message the agent wrote, by id.
 	messages: HashMap<String, String>,
@@ -109,8 +110,9 @@ impl Work {
 		self.calls.clear();
 		self.background.clear();
 		self.waiting.clear();
-		self.subagents.clear();
-		self.prior_calls.len() + self.prior_messages.len() + self.prior_thoughts.len() <= MAX_PRIOR_UPDATES
+		self.prior_subagents.extend(self.subagents.drain().map(|(id, _)| id));
+		self.prior_calls.len() + self.prior_messages.len() + self.prior_thoughts.len() + self.prior_subagents.len()
+			<= MAX_PRIOR_UPDATES
 	}
 
 	pub(super) fn prior_call(&self, tool: &Value) -> bool {
@@ -125,12 +127,18 @@ impl Work {
 		if let Some(id) = str_at(update, "/toolCallId") {
 			self.prior_calls.insert(id.to_owned());
 		}
+		let kind = str_at(update, "/sessionUpdate");
 		if let Some(id) = str_at(update, "/messageId") {
-			match str_at(update, "/sessionUpdate") {
+			match kind {
 				Some("agent_message" | "agent_message_chunk") => self.prior_messages.insert(id.to_owned()),
 				Some("agent_thought" | "agent_thought_chunk") => self.prior_thoughts.insert(id.to_owned()),
 				_ => false,
 			};
+		}
+		if kind == Some("subagent_update")
+			&& let Some(id) = str_at(update, "/sessionId")
+		{
+			self.prior_subagents.insert(id.to_owned());
 		}
 		true
 	}
@@ -166,6 +174,8 @@ impl Work {
 				self.announced(update);
 				Vec::new()
 			}
+			// A fallback update has no identity tying it to this audience.
+			_ if self.separate_audiences => Vec::new(),
 			_ => updates::signals(params),
 		}
 	}
@@ -232,7 +242,8 @@ impl Work {
 	/// Words added to a message. A chunk's text is the step itself.
 	fn chunk(&mut self, update: &Value, words: Words, params: &Value) -> Vec<Signal> {
 		let id = str_at(update, "/messageId");
-		if id.is_some_and(|id| self.prior_words(words, id)) {
+		if (self.separate_audiences && id.is_none_or(str::is_empty)) || id.is_some_and(|id| self.prior_words(words, id))
+		{
 			return Vec::new();
 		}
 		let text = updates::text(update);
@@ -256,7 +267,7 @@ impl Work {
 		let (Some(id), Some(content)) = (str_at(update, "/messageId"), update.get("content")) else {
 			return Vec::new();
 		};
-		if self.prior_words(words, id) {
+		if (self.separate_audiences && id.is_empty()) || self.prior_words(words, id) {
 			return Vec::new();
 		}
 		let text = lines::texts(content.as_array().into_iter().flatten());
@@ -301,6 +312,9 @@ impl Work {
 		let Some(id) = str_at(update, "/sessionId") else {
 			return;
 		};
+		if self.prior_subagents.contains(id) {
+			return;
+		}
 		if self.subagents.len() >= MAX_SUBAGENTS && !self.subagents.contains_key(id) {
 			// tolerant: a subagent past the cap is shown as an ordinary tool call.
 			return;

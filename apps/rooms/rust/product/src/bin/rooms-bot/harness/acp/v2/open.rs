@@ -1,4 +1,5 @@
 use super::Session;
+use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 
 /// An open session, and where each prompt of the turn stands. A prompt joins
@@ -7,10 +8,9 @@ use std::collections::{BTreeSet, VecDeque};
 /// to a prompt names that message, and it may come before or after the echo,
 /// even after the work ends, so a prompt is matched to its work by message
 /// id. An adapter that never echoes leaves the run owed until its deadline.
-/// The agent may write a user message of its own, which the bot cannot tell
-/// from an echo, so an echo counts only when it names a message the adapter
-/// answered this turn with, or arrives while a prompt of this turn is being
-/// inserted. A turn that was cancelled or failed owns nothing it sends after,
+/// The agent may write a user message of its own. A shared session waits to
+/// match its first echo to an insertion reply before showing work to the new
+/// audience. A turn that was cancelled or failed owns nothing it sends after,
 /// so the prompts it left are dropped as the adapter answers them.
 pub(super) struct Open {
 	pub(super) session: Session,
@@ -29,12 +29,25 @@ pub(super) struct Open {
 	pub(super) abandoned: VecDeque<String>,
 	/// Whether the turn was cancelled or failed.
 	pub(super) dropped: bool,
+	deferred: Deferred,
 }
 
 /// The most dropped messages a thread remembers. Each Stop leaves at most the
 /// few prompts of its turn, and an adapter echoes a message soon after it
 /// answers it, so an older one is past echoing.
 const MAX_ABANDONED: usize = 32;
+
+/// Updates after a candidate echo can include the whole answer before the
+/// adapter acknowledges insertion. Bound the raw bytes and the line count.
+const MAX_DEFERRED_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
+const MAX_DEFERRED_LINES: usize = 4096;
+
+#[derive(Default)]
+struct Deferred {
+	lines: Vec<String>,
+	echoes: BTreeSet<String>,
+	bytes: usize,
+}
 
 impl Open {
 	pub(super) fn new(session: Session, busy: bool) -> Self {
@@ -47,6 +60,7 @@ impl Open {
 			finished: BTreeSet::new(),
 			abandoned: VecDeque::new(),
 			dropped: false,
+			deferred: Deferred::default(),
 		}
 	}
 
@@ -87,18 +101,69 @@ impl Open {
 	/// first joined the work under way, so that what the work said before was
 	/// not said to them. The echo marks that place whether the adapter answered
 	/// the prompt before it or after.
-	pub(super) fn note_echo(&mut self, message: &str) -> bool {
+	pub(super) fn note_echo(&mut self, message: &str, allow_unanswered: bool) -> bool {
 		if let Some(at) = self.abandoned.iter().position(|dropped| dropped == message) {
 			self.abandoned.remove(at);
 			return false;
 		}
-		let ours = self.unechoed.remove(message) || !self.inserting.is_empty();
+		let ours = self.unechoed.remove(message) || allow_unanswered && !self.inserting.is_empty();
 		if !ours || self.dropped || self.finished.contains(message) {
 			return false;
 		}
 		let first = self.echoed.is_empty();
 		self.echoed.insert(message.to_owned());
 		first
+	}
+
+	/// Hold the updates and requests after an unconfirmed echo. An insertion
+	/// response and unrelated RPC replies can still pass through.
+	pub(super) fn defer_audience(&mut self, line: &str, frame: &Value) -> Result<bool, ()> {
+		let method = frame.get("method").and_then(Value::as_str);
+		let echo = match method {
+			Some("session/update")
+				if frame.pointer("/params/sessionId").and_then(Value::as_str) == Some(self.session.id.as_str()) =>
+			{
+				let update = &frame["params"]["update"];
+				match update.get("sessionUpdate").and_then(Value::as_str) {
+					Some("user_message" | "user_message_chunk") => update.get("messageId").and_then(Value::as_str),
+					_ => None,
+				}
+			}
+			Some("session/request_permission" | "elicitation/create" | "$/cancel_request") => None,
+			_ => return Ok(false),
+		};
+		if self.deferred.lines.is_empty()
+			&& (self.dropped
+				|| self.joined_work()
+				|| self.inserting.is_empty()
+				|| echo.is_none_or(|id| {
+					self.unechoed.contains(id)
+						|| self.finished.contains(id)
+						|| self.abandoned.iter().any(|old| old == id)
+				})) {
+			return Ok(false);
+		}
+		let bytes = self.deferred.bytes.saturating_add(line.len());
+		if bytes > MAX_DEFERRED_BYTES || self.deferred.lines.len() >= MAX_DEFERRED_LINES {
+			return Err(());
+		}
+		self.deferred.bytes = bytes;
+		self.deferred.lines.push(line.to_owned());
+		if let Some(id) = echo {
+			self.deferred.echoes.insert(id.to_owned());
+		}
+		Ok(true)
+	}
+
+	/// The first echo can now be placed against a known insertion, or every
+	/// insertion is answered and any remaining candidates belong to no turn.
+	pub(super) fn ready_to_replay(&self) -> bool {
+		!self.deferred.lines.is_empty()
+			&& (self.dropped || self.inserting.is_empty() || !self.unechoed.is_disjoint(&self.deferred.echoes))
+	}
+
+	pub(super) fn deferred(&mut self) -> Vec<String> {
+		std::mem::take(&mut self.deferred).lines
 	}
 
 	/// The work under way ended, with every message echoed into it. A prompt

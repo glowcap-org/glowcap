@@ -1,14 +1,17 @@
 import Base
 import ./SESSION.bend as S
 
-def S.bot_session_identity_is_independent_of_its_route(from, to):
+def S.bot_session_identity_is_independent_of_its_route(grant, from, to):
   {==}
 
-def S.conversation_scope_uses_its_own_route_key(route):
+def S.conversation_scope_uses_its_own_route_key(grant, route):
   {==}
 
-def S.enabling_sharing_uses_a_separate_key(route):
+def S.enabling_sharing_uses_a_grant_key(grant, route):
   {==}
+
+def S.a_replacement_grant_does_not_resume_the_old_agent(grant, saved_grant, id, distinct):
+  Equal.cong(Bool, S.Resume, matches => S.resume(matches, id), Nat.is_eq(grant, saved_grant), False{}, distinct)
 
 def S.a_busy_agent_keeps_its_current_turn(id, held, owner, next, token):
   {==}
@@ -36,6 +39,12 @@ def S.a_turn_cannot_publish_on_another_routes_view(id, held, owner, route, disti
     and_false(owns))
 
 def S.restart_discards_turn_authority(agent, owner, route):
+  {==}
+
+def S.stop_prevents_an_old_turn_effect_before_the_worker_exits(id, held, owner):
+  {==}
+
+def S.a_stopping_worker_cannot_take_another_turn(id, next, token):
   {==}
 
 law reflexive:

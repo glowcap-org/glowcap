@@ -126,6 +126,43 @@ fn a_shared_process_does_not_project_a_previous_turns_tool_to_the_new_audience()
 }
 
 #[test]
+fn a_shared_turn_waits_for_its_own_prompt_echo_in_either_order() {
+	for response_first in [true, false] {
+		let mut run = working(false);
+		run.chunk("a1", "Private answer.");
+		run.ended("end_turn");
+		assert!(run.client.separate_audience());
+		next(&mut run, "another conversation");
+
+		// The adapter can write a user message of its own while inserting
+		// the prompt. That does not open the new audience.
+		run.state("running");
+		run.echo("user_message", "unrelated");
+		assert!(run.chunk("other-work", "Only the previous audience.").is_empty());
+		assert!(run.ended("end_turn").0.is_empty());
+
+		if response_first {
+			assert!(run.respond(3, json!({"messageId": "u2"})).0.is_empty());
+		}
+		run.echo("user_message_chunk", "u2");
+		run.state("running");
+		let words = run.chunk("a2", "For this conversation.");
+		let (finish, _) = run.ended("end_turn");
+		let said = prose("For this conversation.");
+		let answered = Signal::Final("For this conversation.".into());
+		if response_first {
+			assert_eq!(words, [said]);
+			assert_eq!(finish, [answered]);
+		} else {
+			assert!(words.is_empty() && finish.is_empty());
+			assert!(!run.client.settled());
+			assert_eq!(run.respond(3, json!({"messageId": "u2"})).0, [said, answered]);
+		}
+		assert!(run.client.settled());
+	}
+}
+
+#[test]
 fn stop_cancels_the_work_and_its_end_says_nothing() {
 	let mut run = working(false);
 	run.say("held");
