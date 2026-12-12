@@ -118,7 +118,11 @@ impl Client {
 			return self.fail(FailureKind::Declined, "the adapter offers no sessions".into(), out);
 		}
 		if self.shared_audiences() && !self.setup.foreground_only && !audience::offers_origins(&initialized) {
-			return self.fail(FailureKind::Declined, audience::NEEDS_ORIGINS.into(), out);
+			return self.fail(
+				FailureKind::UnsupportedSessionScope,
+				audience::NEEDS_ORIGINS.into(),
+				out,
+			);
 		}
 		let offers = Offers::of(&initialized);
 		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);

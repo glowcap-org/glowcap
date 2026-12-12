@@ -328,16 +328,18 @@ pub fn ready(report: &Value) -> Result<(), Error> {
 	{
 		return not_ready("the session is not answering".into());
 	}
-	if facts
-		.unanswered
-		.is_some_and(|unanswered| unanswered.kind == Some(FailureKind::SignIn))
-	{
-		let sign_in = FailureKind::SignIn;
-		return not_ready(format!(
-			"{}, so no message can be answered until it is signed in again. {}. Then send the bot a message, or restart it, to clear this",
-			sign_in.label(),
-			sign_in.next_step()
-		));
+	match facts.unanswered.and_then(|unanswered| unanswered.kind) {
+		Some(kind @ FailureKind::SignIn) => {
+			return not_ready(format!(
+				"{}, so no message can be answered until it is signed in again. {}. Then send the bot a message, or restart it, to clear this",
+				kind.label(),
+				kind.next_step()
+			));
+		}
+		Some(kind @ FailureKind::UnsupportedSessionScope) => {
+			return not_ready(format!("{}. {}", kind.label(), kind.next_step()));
+		}
+		_ => {}
 	}
 	Ok(())
 }
@@ -418,6 +420,19 @@ mod tests {
 		for report in refused {
 			assert!(matches!(ready(&report), Err(Error::NotReady(_))), "{report}");
 		}
+	}
+
+	#[test]
+	fn ready_explains_how_to_recover_from_an_unsupported_shared_session() {
+		let mut facts = active();
+		facts.gave_up(
+			Some(FailureKind::UnsupportedSessionScope),
+			"the adapter lacks work origins",
+		);
+		let error = ready(&serving(&facts)).unwrap_err();
+		assert!(matches!(error, Error::NotReady(detail) if detail.contains("--session-scope conversation")));
+		facts.answered();
+		assert!(ready(&serving(&facts)).is_ok());
 	}
 
 	#[test]

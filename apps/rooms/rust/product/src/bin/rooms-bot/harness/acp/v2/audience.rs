@@ -9,7 +9,7 @@ use serde_json::Value;
 /// The provider must carry this from the work's origin, even if it runs late.
 pub(super) const ORIGIN_PROMPT: &str = "/_meta/rooms.glowcap.dev:userMessageId";
 const OFFERS_ORIGINS: &str = "/_meta/rooms.glowcap.dev:workOrigins";
-pub(super) const NEEDS_ORIGINS: &str = "This ACP adapter does not declare Rooms work origins. Choose --session-scope conversation or use an adapter that attributes shared work.";
+pub(super) const NEEDS_ORIGINS: &str = "the ACP adapter did not declare Rooms work origins";
 
 pub(super) fn offers_origins(initialized: &Value) -> bool {
 	initialized.pointer(OFFERS_ORIGINS).and_then(Value::as_bool) == Some(true)

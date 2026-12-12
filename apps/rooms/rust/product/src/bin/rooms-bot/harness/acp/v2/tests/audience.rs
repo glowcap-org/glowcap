@@ -55,7 +55,7 @@ fn shared_external_adapter_declares_origins_before_any_session_opens() {
 	let (signals, lines) = opening().respond(0, initialized(false));
 	assert!(lines.is_empty());
 	assert!(
-		matches!(&signals[..], [Signal::Failure(FailureKind::Declined, detail)] if detail.contains("--session-scope conversation"))
+		matches!(&signals[..], [Signal::Failure(FailureKind::UnsupportedSessionScope, detail)] if detail.contains("work origins"))
 	);
 }
 
