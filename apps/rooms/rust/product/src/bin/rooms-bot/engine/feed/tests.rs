@@ -17,6 +17,9 @@ fn stops(_: TurnId) -> Result<(), &'static str> {
 	Ok(())
 }
 
+#[cfg(feature = "test-support")]
+mod finalization;
+
 pub(super) fn feeding(root: &Scratch) -> Feed {
 	let places = Places {
 		workdir: "/work".into(),

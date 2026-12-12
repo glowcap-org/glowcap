@@ -2,7 +2,7 @@
 use super::{Env, Handle, Kind, LineRef, Origin, Rooms, Shown, Watch};
 use crate::bot::{
 	engine::feed::Feed,
-	ledger::{AgentLine, MAX_OPEN, TurnId},
+	ledger::{MAX_OPEN, TurnId},
 	rooms::{ConversationId, PublicationRoutes},
 };
 use rooms_application::agents::thread::Asked;
@@ -10,13 +10,14 @@ use std::{
 	collections::{BTreeMap, VecDeque},
 	rc::Rc,
 };
+mod agent_line;
 mod view_budget;
+pub(in crate::bot::engine) use agent_line::settle_line;
+use agent_line::{AgentNumber, Source, source};
 pub(super) use view_budget::{Disposition, open_standing, retire};
 pub(in crate::bot::engine) use view_budget::{host_transcript, withdraw_unlinked};
 
 type Place<'a> = (TurnId, &'a ConversationId, Kind);
-type Source = (Asked, Option<u64>);
-
 pub(super) struct Turn {
 	id: TurnId,
 	conversation: ConversationId,
@@ -134,7 +135,7 @@ pub(in crate::bot::engine) fn queued<R: Rooms>(
 		.map(|one| one.handle);
 	if let Some(shown) = shown {
 		let source = source(env, id);
-		if source.1.is_some() {
+		if matches!(source.1, AgentNumber::Settled(Some(_))) {
 			let place = (id, &origin.conversation, origin.kind);
 			enqueue(&env.shown_threads, shown, place, feed, source);
 		}
@@ -291,7 +292,8 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 	while ready.len() < slots && !shared.waiting.is_empty() {
 		let space = view_budget::space(env, &held, &shared, retiring);
 		let Some(at) = shared.waiting.iter().position(|view| {
-			!shared.active.contains_key(&view.stem)
+			view.turn.as_ref().is_none_or(|turn| matches!(turn.source.1, AgentNumber::Settled(_)))
+				&& !shared.active.contains_key(&view.stem)
 				&& !held.iter().any(|one| one.stem == view.stem && one.turn_links.sending)
 				// A view from the same saved workspace may own a different DM callback.
 				// Leave the new view pending until inspection retires the old one.
@@ -389,19 +391,10 @@ pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 	}
 }
 
-fn source<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Source {
-	let ledger = env.ledger.borrow();
-	let line = match ledger.agent_line(id) {
-		Some(AgentLine::Posted { line, .. }) => Some(*line),
-		_ => None,
-	};
-	(ledger.asked(id), line)
-}
-
 async fn publish<R: Rooms>(env: &Env<'_, R>, shown: Handle, place: Place<'_>, feed: &Feed, (asked, number): Source) {
 	let line = match number {
-		Some(number) => agent_line(env, place, number).await,
-		None => None,
+		AgentNumber::Settled(Some(number)) => agent_line(env, place, number).await,
+		_ => None,
 	};
 	let (_, conversation, kind) = place;
 	let posted = line.is_some();

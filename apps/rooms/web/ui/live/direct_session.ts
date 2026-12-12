@@ -81,7 +81,11 @@ export function useDirectSession(conversation: string | undefined): {
 			later,
 			(phase, result) =>
 				setContinued((prior) => {
-					const priorWatches = prior?.route === route && prior.generation === generation ? prior.watches : [];
+					const previous = prior?.route === route && prior.generation === generation ? prior : null;
+					const priorWatches = previous?.watches ?? [];
+					// A fresh visibility check can keep a Retry control already on screen.
+					const keepRetry = phase === "checking" &&
+						(previous?.phase === "pending" || previous?.phase === "retry");
 					return {
 						route,
 						generation,
@@ -90,7 +94,7 @@ export function useDirectSession(conversation: string | undefined): {
 							: result.retry
 							? [...new Set([...priorWatches, ...result.watches])]
 							: result.watches,
-						phase,
+						phase: keepRetry ? "pending" : phase,
 						retry: recovery.retry,
 					};
 				}),

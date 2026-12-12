@@ -12,6 +12,7 @@ use crate::bot::{
 	rooms::Rooms,
 };
 use rooms_application::live::transcript::Ending;
+use std::rc::Rc;
 
 impl Feed {
 	/// Hold the turn open as idle, because a command it left running still
@@ -59,6 +60,7 @@ pub async fn end_running<R: Rooms>(
 	if settle_agent_line(env, id, stop, None).await? == Settling::Stopped {
 		return Ok(Next::Stopped);
 	}
+	super::super::shown_threads::turn_link::settle_line(env, id)?;
 	crate::bot::engine::deliver::finish(env, id)?;
 	env.store.log(&format!("turn {} ended because {why}", id.0));
 	if let Some(feed) = env.feed(id) {
@@ -91,14 +93,26 @@ pub async fn finish<R: Rooms>(env: &Env<'_, R>, id: TurnId) {
 	{
 		return;
 	}
-	let slot = env.feeds.borrow_mut().remove(&id);
-	if let Some(Slot::Feed(feed)) = slot {
-		feed.close(env.rooms).await;
-		if env.config.shared_session() {
-			env.operator.changed();
-		} else {
-			super::super::operator::done(env, id).await;
-		}
+	if let Some(feed) = take(env, id) {
+		close_owned(env, id, feed).await;
+	}
+}
+
+/// Claim the feed before its terminal writes start. A command that ends
+/// once it was claimed will find no idle feed to close.
+pub(in crate::bot::engine) fn take<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Option<Rc<Feed>> {
+	match env.feeds.borrow_mut().remove(&id) {
+		Some(Slot::Feed(feed)) => Some(feed),
+		Some(Slot::Without) | None => None,
+	}
+}
+
+pub(in crate::bot::engine) async fn close_owned<R: Rooms>(env: &Env<'_, R>, id: TurnId, feed: Rc<Feed>) {
+	feed.close(env.rooms).await;
+	if env.config.shared_session() {
+		env.operator.changed();
+	} else {
+		super::super::operator::done(env, id).await;
 	}
 }
 

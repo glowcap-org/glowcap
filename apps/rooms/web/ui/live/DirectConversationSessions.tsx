@@ -69,10 +69,12 @@ function ContinuedDirectTurns(
 			focusedRetryForm.current = document.activeElement === button ? button.closest("form") : null;
 		};
 	}, []);
+	const recovering = recovery != null;
 	useLayoutEffect(() => {
+		if (recovering) return;
 		const form = focusedRetryForm.current;
 		focusedRetryForm.current = null;
-		if (!completed || form == null || document.activeElement !== document.body) return;
+		if (form == null || document.activeElement !== document.body) return;
 		const answers = turns.current?.querySelectorAll<HTMLButtonElement>("button[data-asks]") ?? [];
 		const field = form.querySelector<HTMLTextAreaElement>(".composer-input textarea");
 		const target = [...answers, field].find((control) =>
@@ -80,7 +82,7 @@ function ContinuedDirectTurns(
 			control.checkVisibility({ visibilityProperty: true })
 		);
 		target?.focus();
-	}, [completed]);
+	}, [recovering]);
 	const [found, setFound] = useState<boolean | null>(null);
 	const reply = completed ? watches.length > 0 : null;
 	useEffect(() => {

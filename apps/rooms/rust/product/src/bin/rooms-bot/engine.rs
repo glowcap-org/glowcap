@@ -24,6 +24,7 @@ mod deliver;
 pub(super) mod direct_calls;
 mod env;
 mod feed;
+mod finalizing;
 pub(super) use feed::DirectRun;
 #[cfg(test)]
 #[cfg(feature = "test-support")]
@@ -164,6 +165,7 @@ struct Ended {
 	conversation: ConversationId,
 	stage: Stage,
 	step: Result<Step, Error>,
+	closing: Option<std::rc::Rc<feed::Feed>>,
 }
 
 type Running<'a> = Pin<Box<dyn Future<Output = Ended> + 'a>>;
@@ -180,6 +182,7 @@ struct Loop<'a, R: Rooms> {
 	stop: watch::Receiver<bool>,
 	lanes: Lanes,
 	turns: FuturesUnordered<Running<'a>>,
+	finalizing: FuturesUnordered<finalizing::Closing<'a>>,
 	thinking: usize,
 	retries: BTreeMap<TurnId, Backoff>,
 	/// When each turn that is thinking began, for the log.
@@ -247,14 +250,13 @@ impl<'a, R: Rooms> Loop<'a, R> {
 			} else {
 				Ok(Step::Stopped)
 			};
-			if feed::ends_with(&step, env.ledger.borrow().phase(id).is_some()) {
-				feed::finish(env, id).await;
-			}
+			let closing = finalizing::after_stage(env, id, stage, &step).await;
 			Ended {
 				id,
 				conversation,
 				stage,
 				step,
+				closing,
 			}
 		}));
 	}
@@ -326,11 +328,13 @@ impl<'a, R: Rooms> Loop<'a, R> {
 	}
 
 	fn ended(&mut self, ended: Ended) {
+		let Some(ended) = self.finalize(ended) else { return };
 		let Ended {
 			id,
 			conversation,
 			stage,
 			step,
+			..
 		} = ended;
 		if stage == Stage::Think {
 			self.thinking -= 1;
@@ -539,7 +543,7 @@ pub async fn serve<'a, R: Rooms>(
 			}
 			Woke::Held => Ok(()),
 			Woke::Fetched(fetched) => state.fetched(fetched),
-			Woke::Removed => Ok(()),
+			Woke::Removed | Woke::Finalized => Ok(()),
 			Woke::CheckIn(check) => checkins::accept(&mut state, check).await,
 			Woke::Read(read) => state.read_done(&mut reads, began, read),
 		};
@@ -559,6 +563,7 @@ impl<'a, R: Rooms> Loop<'a, R> {
 			stop,
 			lanes: Lanes::default(),
 			turns: FuturesUnordered::new(),
+			finalizing: FuturesUnordered::new(),
 			thinking: 0,
 			retries: BTreeMap::new(),
 			began: BTreeMap::new(),

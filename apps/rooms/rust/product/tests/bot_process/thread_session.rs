@@ -163,6 +163,38 @@ fn a_shared_agents_room_session_lists_its_queued_turn_before_the_provider_is_ava
 }
 
 #[test]
+fn a_late_agent_line_lists_its_exact_turn_and_settings_link() {
+	let rig = hosting("bot-shared-thread-late-agent-line");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	flags["deadline"] = json!(["8"]);
+	let bot = rig.serve(flags, None);
+	let faults = rig.rooms.join("send-faults");
+	std::fs::write(&faults, "pending\n".repeat(32)).unwrap();
+
+	rig.room(1, "r1", "wait-file:reply after the agent line settles", true);
+	let workdir = rig.dir.join("agent-workspace");
+	eventually("the provider to start while its agent line is pending", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	let exact_link = link(&rig, 1);
+	std::fs::write(&faults, "").unwrap();
+	std::fs::write(workdir.join("release"), "").unwrap();
+	rig.wait_for_cursor(1);
+
+	let shown = first_listed_turn(&rig);
+	let thread = hosted(&rig, shown);
+	assert_eq!(thread["turns"][0]["act_link"], exact_link, "{thread}");
+	assert!(thread["turns"][0]["line"].is_object(), "{thread}");
+	assert!(
+		lines(&rig)
+			.iter()
+			.any(|line| line == "reply after the agent line settles")
+	);
+	assert!(bot.stop().success());
+}
+
+#[test]
 fn a_first_shared_turn_runs_while_its_session_open_stalls() {
 	let rig = hosting("bot-shared-thread-first-stalled-open");
 	let mut flags = acp();

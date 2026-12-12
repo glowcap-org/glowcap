@@ -43,6 +43,7 @@ use tokio::{
 
 pub use direct::{DirectEnqueueError, DirectRun};
 pub use ending::{after_command, end_running, ends_with, finish};
+pub(super) use ending::{close_owned, take};
 pub use opening::open;
 pub(super) use opening::shown;
 mod pump;
