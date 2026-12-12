@@ -41,7 +41,7 @@ enum Taken {
 }
 
 enum Pending {
-	Setting(Asked),
+	Setting(Box<Asked>),
 	Answer(oneshot::Receiver<bool>),
 }
 
@@ -65,7 +65,7 @@ fn take<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Taken {
 	if let Some(asked) = env.shown_threads.take(called, NO_SUCH_CALL) {
 		return asked.map_or_else(
 			|refused| Taken::Now(Err(refused)),
-			|change| Taken::Later(Pending::Setting(change)),
+			|change| Taken::Later(Pending::Setting(Box::new(change))),
 		);
 	}
 	match take_turn(env, called) {

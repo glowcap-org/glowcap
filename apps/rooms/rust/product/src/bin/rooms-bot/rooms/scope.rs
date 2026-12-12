@@ -71,6 +71,19 @@ impl Scope {
 		Self::held(grant, self.conversation(), snapshot).as_ref() == Some(self)
 	}
 
+	/// The exact outbound capability can acquire its first receiving callback.
+	/// An installed callback must still match exactly.
+	pub fn same_posting_route(&self, current: &Self) -> bool {
+		self.same_saved_place(current)
+			&& self
+				.direct_inbox
+				.is_none_or(|inbox| current.direct_inbox == Some(inbox))
+	}
+
+	pub fn matches_posting_route(&self, grant: &str, snapshot: &Snapshot) -> bool {
+		Self::held(grant, self.conversation(), snapshot).is_some_and(|scope| self.same_posting_route(&scope))
+	}
+
 	pub fn held(grant: &str, conversation: &str, view: &Snapshot) -> Option<Self> {
 		Self::direct_or_room(grant, conversation, view, false)
 	}
@@ -190,6 +203,7 @@ mod tests {
 		let replacement = Scope::held(&grant, "dm", &after).unwrap();
 		assert_ne!(original, replacement);
 		assert!(!original.matches(&grant, &after));
+		assert!(!original.matches_posting_route(&grant, &after));
 		assert!(replacement.matches(&grant, &after));
 		assert_eq!(original.storage_fingerprint(), replacement.storage_fingerprint());
 		let conversation = ConversationId::new("dm");
@@ -202,6 +216,18 @@ mod tests {
 			store::data_stem(&conversation, Some(&replacement)),
 			"dm.dm.62b534458568986b18d66a67c80954fe3b95b98451a244424e4b2f9302376b2a"
 		);
+	}
+
+	#[test]
+	fn installing_a_receiving_callback_preserves_only_the_same_posting_route() {
+		let grant = "8".repeat(64);
+		let opening = snapshot(None, Some((9, 1)));
+		let installed = snapshot(Some((12, 4)), Some((9, 1)));
+		let scope = Scope::held(&grant, "dm", &opening).unwrap();
+		assert!(scope.matches_posting_route(&grant, &installed));
+		assert!(!scope.matches(&grant, &installed));
+		assert!(!scope.matches_posting_route(&grant, &snapshot(Some((12, 4)), Some((9, 2)))));
+		assert!(!scope.matches_posting_route(&"9".repeat(64), &installed));
 	}
 
 	#[test]
