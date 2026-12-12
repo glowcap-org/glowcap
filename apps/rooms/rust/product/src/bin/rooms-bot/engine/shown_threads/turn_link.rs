@@ -345,6 +345,17 @@ async fn agent_line<R: Rooms>(env: &Env<'_, R>, (id, conversation, _): Place<'_>
 	LineRef::new(line, nick, at).ok()
 }
 
+async fn list<R: Rooms>(env: &Env<'_, R>, shown: Handle, turn: Turn) {
+	publish(
+		env,
+		shown,
+		(turn.id, &turn.conversation, turn.kind),
+		&turn.feed,
+		turn.source,
+	)
+	.await;
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -384,15 +395,4 @@ mod tests {
 			format!("waiting-{}", MAX_OPEN - 2)
 		);
 	}
-}
-
-async fn list<R: Rooms>(env: &Env<'_, R>, shown: Handle, turn: Turn) {
-	publish(
-		env,
-		shown,
-		(turn.id, &turn.conversation, turn.kind),
-		&turn.feed,
-		turn.source,
-	)
-	.await;
 }
