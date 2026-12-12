@@ -89,6 +89,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return effects;
 		};
 		let member = room.members.remove(at);
+		room.authors.leave(member.author);
 		let publications_changed = room.threads.release(member.author);
 		effects.presence.push(member.connection);
 		let count = room.members.len();

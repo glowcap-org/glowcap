@@ -21,7 +21,7 @@ use std::{
 	fmt,
 	path::{Path, PathBuf},
 };
-pub use step::{Act, Ask, Asking, Edit, Step, Tool};
+pub use step::{Act, Ask, Asking, Edit, QuestionStatus, Step, Tool};
 
 /// What a harness may touch. `Safe` lets it read and write inside its working
 /// directory and its home, and run the bot's own glowcap actions, and an adapter that cannot

@@ -148,6 +148,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			*entitlement.get_or_insert_with(|| voucher.is_some_and(|voucher| directory.redeem_voucher(nick, &voucher)))
 		};
 		let previous = room.member_named(nick);
+		let previous_author = previous
+			.filter(|member| member.nick == nick)
+			.map(|member| member.author);
 		let previous_spelling = previous
 			.filter(|member| member.nick != nick)
 			.map(|member| member.nick.clone());
@@ -202,6 +205,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			}
 		}
 		let mut effects = Effects::default();
+		let key = MembershipKey(self.next_id());
+		let Some(room) = self.rooms.get_mut(&entrance.room) else {
+			return Err(refuse(closed()));
+		};
+		let proved = claimant(connection).map(|designator| authority.proved_peer(designator));
+		let author = crate::room::author::Author::seated(room.entry_id.as_str(), proved, nick, key.0);
+		// Count the admitted seat before retiring a seat it replaces. The same
+		// proved author therefore never crosses zero during this transaction.
+		room.authors.seat(author);
 		// A proved reconnect may arrive before the replaced transport's terminal
 		// edge. Its claim distinguishes a replacement from a collision, so the
 		// old connection's seat goes rather than transferring with the name.
@@ -211,12 +223,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some((key, _)) = already {
 			effects.extend(self.leave_member(&entrance.room, key, None, Departure::Continued));
 		}
-		let key = MembershipKey(self.next_id());
 		let Some(room) = self.rooms.get_mut(&entrance.room) else {
 			return Err(refuse(closed()));
 		};
-		let proved = claimant(connection).map(|designator| authority.proved_peer(designator));
-		let author = crate::room::author::Author::seated(room.entry_id.as_str(), proved, nick, key.0);
 		room.members.push(Member {
 			key,
 			author,
@@ -261,6 +270,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 					count,
 				},
 				None,
+			);
+		} else if previous_author.is_some_and(|previous| previous != author) {
+			self.broadcast(
+				&entrance.room,
+				&mut effects,
+				Notice::AuthorPresenceChanged,
+				Some(connection),
 			);
 		}
 		if count != count_before && listed {

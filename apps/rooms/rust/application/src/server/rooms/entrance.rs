@@ -187,6 +187,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			key,
 			policy,
 			members: Vec::new(),
+			authors: Default::default(),
 			offline: Default::default(),
 			invitations: BTreeSet::new(),
 			lines: BTreeSet::new(),

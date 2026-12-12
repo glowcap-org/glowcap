@@ -60,6 +60,16 @@ pub enum Act {
 	/// The request `key` names settled, with the answer it was given, or none
 	/// when it was declined, withdrawn, or cancelled.
 	Settled { key: String, answer: Option<Answer> },
+	/// The bot's own wait for the asker; the harness never supplies this.
+	QuestionStatus(QuestionStatus),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum QuestionStatus {
+	WaitingForAsker,
+	AskerPresenceUnavailable,
+	AskerReturned,
+	AskerDidNotReturn,
 }
 
 /// What a harness asks a person. The answer picks one of `choices`, or is

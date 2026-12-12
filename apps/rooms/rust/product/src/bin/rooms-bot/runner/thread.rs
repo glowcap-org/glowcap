@@ -22,7 +22,7 @@ use super::{
 use crate::bot::{
 	engine::stopping,
 	error::Error,
-	harness::{Act, Harness, Invocation, Signal, Stdin, Step, Thread},
+	harness::{Act, Asking, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread},
 };
 use events::{Ended, Event, Events, Publisher};
 use std::time::Duration;
@@ -465,6 +465,7 @@ mod events;
 mod parked;
 mod reported;
 mod turn;
+mod waiting;
 pub use parked::{Parked, Threads, Unkept, vacated};
 pub use reported::{Reported, Unset, Watch};
 pub use turn::{Hearing, Untaken, take};

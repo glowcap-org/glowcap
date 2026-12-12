@@ -122,6 +122,7 @@ pub(super) struct Room<C, R> {
 	pub key: RoomKey,
 	pub policy: RoomPolicy,
 	pub members: Vec<Member<C, R>>,
+	pub authors: super::author_presence::Authors,
 	/// Disconnected display names only, bounded oldest first.
 	/// No seat, registration, callback, or other authority survives here. The
 	/// queue dies with this room generation. Removing it loses offline presence

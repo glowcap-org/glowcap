@@ -135,6 +135,22 @@ impl<D: Deadline + Clone> Workspace<D> {
 
 impl<D: Deadline + Clone> Workspace<D> {
 	/// Read the comparison identity from the exact live seat the workspace holds.
+	/// Pin presence to the current seat instead of following later room selections.
+	pub async fn room_author_presence(
+		&self,
+		seat: custody::Coordinate,
+	) -> Result<Option<RoomAuthorPresence<D>>, Error> {
+		let selected = coordinate_text(seat)?;
+		let offered = self.call("room-author-reader", &[selected.into()]).await?;
+		if matches!(offered, Argument::Void) {
+			return Ok(None);
+		}
+		Ok(Some(RoomAuthorPresence {
+			caller: self.caller.clone(),
+			reference: Self::capability(&offered)?,
+		}))
+	}
+
 	pub async fn room_author(&self, seat: custody::Coordinate) -> Result<Option<String>, Error> {
 		use rooms_application::room::author::{Author, READ};
 		let selected = serde_json::to_string(&seat).map_err(|_| loam::refusal("invalid room seat coordinate"))?;
@@ -310,5 +326,40 @@ impl<D: Deadline + Clone> Workspace<D> {
 			&[],
 			&snapshot.intent,
 		)?)
+	}
+}
+
+/// Exact current room-seat access to an authoritative scalar presence read.
+pub struct RoomAuthorPresence<D> {
+	caller: super::Caller<D>,
+	reference: glowcap::Ref,
+}
+
+impl<D: Deadline> RoomAuthorPresence<D> {
+	pub async fn get(
+		&self,
+		author: rooms_application::room::author::Author,
+	) -> Result<rooms_application::server::rooms::author_presence::Presence, Error> {
+		use rooms_application::{
+			fields::MAX_SAFE_INTEGER,
+			server::rooms::author_presence::{Presence, READ},
+		};
+		let answer = self
+			.caller
+			.call(
+				&self.reference,
+				READ,
+				&[author.to_string().into()],
+				"the room did not answer author presence",
+			)
+			.await?;
+		match answer {
+			Argument::Void => Ok(Presence::Unknown),
+			Argument::Boolean(true) => Ok(Presence::Online),
+			Argument::Integer(stamp) if stamp > 0 && (stamp as u64) <= MAX_SAFE_INTEGER => {
+				Ok(Presence::Offline(stamp as u64))
+			}
+			_ => Err(loam::refusal("invalid room author presence").into()),
+		}
 	}
 }

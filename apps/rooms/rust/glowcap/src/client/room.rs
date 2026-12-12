@@ -129,7 +129,7 @@ impl<D: Deadline> Inner<D> {
 		}
 		let notice = inbox::read(verb, &args).map_err(|e| e.to_string())?;
 		match notice {
-			Notice::ThreadPublicationsChanged => {}
+			Notice::ThreadPublicationsChanged | Notice::AuthorPresenceChanged => {}
 			Notice::Ended(reason) => {
 				self.state.borrow_mut().ended_reason = Some(reason.into());
 				self.retire();

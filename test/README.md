@@ -20,6 +20,14 @@ are polled. The existing closed-input and publication-order checks exercise the
 Rust path.
 [Answer write laws](rooms/answer_write_laws/LAWS.bend)
 
+### Rooms bot asker grace
+
+Before the hard deadline, only a fresh confirmation of the same offline
+stamp authorizes an early decline. A terminal request cannot decline twice.
+Advancing the queue additionally requires the harness and delivery to settle.
+The room-state and paused-clock checks exercise the Rust paths.
+[Asker grace laws](rooms/asker_grace_laws/LAWS.bend)
+
 ### Spill growth
 
 During an append-only run of non-saturating growth, the sum of old capacities
