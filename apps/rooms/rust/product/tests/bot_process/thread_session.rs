@@ -28,6 +28,16 @@ fn withdrawn(rig: &Rig, n: u64) -> bool {
 		.any(|call| call["call"] == "withdraw" && call["base"] == n)
 }
 
+fn first_listed_turn(rig: &Rig) -> u64 {
+	eventually("the first session to list its turn", || {
+		let thread = *threads(rig).first()?;
+		if !rig.rooms.join(format!("hosted-{thread}.json")).is_file() {
+			return None;
+		}
+		(hosted(rig, thread)["turns"].as_array()?.len() == 1).then_some(thread)
+	})
+}
+
 #[test]
 fn the_same_provider_thread_has_separate_rooms_turn_lists() {
 	let rig = hosting("bot-shared-thread-views");
@@ -36,20 +46,28 @@ fn the_same_provider_thread_has_separate_rooms_turn_lists() {
 	let bot = rig.serve(flags, None);
 	rig.room(1, "r1", "reply:room one", true);
 	rig.wait_for_cursor(1);
+	let room = first_listed_turn(&rig);
 	rig.direct(2, "c1", "reply:private");
 	rig.wait_for_cursor(2);
 	rig.room(3, "r1", "reply:room two", true);
 	rig.wait_for_cursor(3);
 	assert_eq!(logged_lines(&rig.dir.join("agent-workspace"), "runs.log").len(), 1);
-	let [room, dm] = threads(&rig).try_into().unwrap();
-	let room = eventually("the room to list its second turn", || {
+	let room_state = eventually("the room to list its second turn", || {
 		let shown = hosted(&rig, room);
 		(shown["turns"].as_array()?.len() == 2).then_some(shown)
 	});
-	let dm = hosted(&rig, dm);
-	assert_eq!(room["turns"].as_array().unwrap().len(), 2, "{room}");
+	let dm = eventually("the DM to list its turn", || {
+		let dm = threads(&rig).into_iter().find(|thread| *thread != room)?;
+		if !rig.rooms.join(format!("hosted-{dm}.json")).is_file() {
+			return None;
+		}
+		let shown = hosted(&rig, dm);
+		(shown["turns"].as_array()?.len() == 1).then_some(shown)
+	});
+	assert_eq!(threads(&rig).len(), 2);
+	assert_eq!(room_state["turns"].as_array().unwrap().len(), 2, "{room_state}");
 	assert_eq!(dm["turns"].as_array().unwrap().len(), 1, "{dm}");
-	assert_eq!(room["word"], opened(&rig));
+	assert_eq!(room_state["word"], opened(&rig));
 	assert_eq!(dm["word"], Value::Null);
 	assert!(bot.stop().success());
 }
@@ -62,7 +80,7 @@ fn a_shared_agents_room_session_lists_its_queued_turn_before_the_provider_is_ava
 	let bot = rig.serve(flags, None);
 	rig.room(1, "r1", "reply:first room turn", true);
 	rig.wait_for_cursor(1);
-	let room = threads(&rig)[0];
+	let room = first_listed_turn(&rig);
 
 	let workdir = rig.dir.join("agent-workspace");
 	rig.direct(2, "c1", "wait-file:private reply");
@@ -102,6 +120,48 @@ fn a_shared_agents_room_session_lists_its_queued_turn_before_the_provider_is_ava
 }
 
 #[test]
+fn a_first_shared_turn_runs_while_its_session_open_stalls() {
+	let rig = hosting("bot-shared-thread-first-stalled-open");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	flags["deadline"] = json!(["4"]);
+	let bot = rig.serve(flags, None);
+	std::fs::write(rig.rooms.join("thread-open-faults"), "stall\n").unwrap();
+	rig.room(1, "r1", "reply:first shared reply without a session card", true);
+	eventually("the first session open to begin", || threads(&rig).first().copied());
+	rig.wait_for_cursor(1);
+	assert!(
+		lines(&rig)
+			.iter()
+			.any(|line| line == "first shared reply without a session card"),
+		"a stalled Rooms open must not hold the first provider prompt"
+	);
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_first_shared_turn_runs_while_its_session_link_stalls() {
+	let rig = hosting("bot-shared-thread-first-stalled-link");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	// The turn's deadline is shorter than the stalled link's host timeout.
+	flags["deadline"] = json!(["4"]);
+	let bot = rig.serve(flags, None);
+	std::fs::write(rig.rooms.join("thread-link-faults"), "stall\n").unwrap();
+	rig.room(1, "r1", "reply:first shared turn", true);
+	eventually("the first session link to begin", || {
+		let room = *threads(&rig).first()?;
+		rig.calls()
+			.iter()
+			.any(|call| call["call"] == "link" && call["base"] == room)
+			.then_some(())
+	});
+	rig.wait_for_cursor(1);
+	assert!(lines(&rig).iter().any(|line| line == "first shared turn"));
+	assert!(bot.stop().success());
+}
+
+#[test]
 fn a_shared_turn_runs_when_its_rooms_session_cannot_add_the_queued_card() {
 	let rig = hosting("bot-shared-thread-queue-stalled-link");
 	let mut flags = acp();
@@ -110,7 +170,7 @@ fn a_shared_turn_runs_when_its_rooms_session_cannot_add_the_queued_card() {
 	let bot = rig.serve(flags, None);
 	rig.room(1, "r1", "reply:first room turn", true);
 	rig.wait_for_cursor(1);
-	let room = threads(&rig)[0];
+	let room = first_listed_turn(&rig);
 	let room_links = || {
 		rig.calls()
 			.iter()

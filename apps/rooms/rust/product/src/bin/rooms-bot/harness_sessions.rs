@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 const FILE: &str = "sessions.json";
-const SHARED_FILE: &str = "shared-session.json";
+pub(super) const SHARED_FILE: &str = "shared-session.json";
 /// Escaped conversation stems never contain a bare tilde.
 pub const SHARED_STEM: &str = "~agent";
 /// The largest session map the bot writes or reads: one harness's session

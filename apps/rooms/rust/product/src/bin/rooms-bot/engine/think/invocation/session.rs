@@ -21,24 +21,13 @@ pub(super) async fn acquire<'a, R: Rooms>(
 		feed.step(Step::of(Act::AgentAvailability { waiting: true }));
 		turn_link::queued(env, (id, &asked.conversation, asked.kind), stem, feed);
 	}
-	let wait = async {
-		tokio::select! {
-			biased;
-			() = stopping(shutdown) => Err(Run::NotStarted),
-			() = async {
-				match &mut called_off {
-					Some(called_off) => stopping(called_off).await,
-					None => std::future::pending().await,
-				}
-			} => Err(Run::CalledOff),
-			() = tokio::time::sleep_until(ends) => Err(queue_expired()),
-			lease = env.shared_agent.lock() => Ok(lease),
-		}
-	};
-	let lease = match &feed {
-		Some(feed) => feed.pump(env.rooms, wait).await?,
-		None => wait.await?,
-	};
+	let lease = tokio::select! {
+		biased;
+		() = stopping(shutdown) => Err(Run::NotStarted),
+		() = stopping_turn(&mut called_off) => Err(Run::CalledOff),
+		() = tokio::time::sleep_until(ends) => Err(queue_expired()),
+		lease = env.shared_agent.lock() => Ok(lease),
+	}?;
 	check_admission(env, id, ends, shutdown)?;
 	if let Some(feed) = &feed {
 		feed.step(Step::of(Act::AgentAvailability { waiting: false }));
@@ -46,10 +35,17 @@ pub(super) async fn acquire<'a, R: Rooms>(
 	Ok(lease)
 }
 
+pub(super) async fn stopping_turn(called_off: &mut Option<watch::Receiver<bool>>) {
+	match called_off {
+		Some(called_off) => stopping(called_off).await,
+		None => std::future::pending().await,
+	}
+}
+
 fn queue_expired() -> Run {
 	Run::GiveUp(Cause::decided(
 		None,
-		"the agent was still busy when this turn's time ran out",
+		"the agent was still busy when this turn's time ran out. Send your message again when the agent is available",
 		None,
 	))
 }
@@ -97,19 +93,10 @@ pub(super) fn stopped_before_prompt<R: Rooms>(
 }
 
 /// Keep a new provider session while the turn holds the shared agent lease.
-/// The final settlement still validates and keeps the session it used.
-pub(super) fn keep_opened_shared<R: Rooms>(env: &Env<'_, R>, id: TurnId, session: &str) {
-	if let Err(error) = env
-		.harness_sessions
+pub(super) fn keep_opened_shared<R: Rooms>(env: &Env<'_, R>, session: &str) -> Result<(), crate::bot::error::Error> {
+	env.harness_sessions
 		.borrow_mut()
 		.keep_shared(env.store, env.harness.name(), Some(session))
-	{
-		// tolerant: the final settlement can retry the session write.
-		env.store.log(&format!(
-			"turn {}: keeping the opened agent session failed: {error}",
-			id.0
-		));
-	}
 }
 
 /// Remember the session a run reached, or forget one that was lost or that

@@ -15,7 +15,7 @@ use rooms_testing::scratch::Scratch;
 pub(super) struct Parts {
 	pub store: Store,
 	pub rooms: Files,
-	config: Config,
+	pub config: Config,
 	harness: Box<dyn Harness>,
 	pub scratch: Scratch,
 }

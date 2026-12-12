@@ -142,7 +142,11 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		system,
 	};
 	crate::bot::fault::slow_reopen().await;
-	started.shown = shown_threads::show(env, started.watch.clone(), origin.clone(), stem).await;
+	if shared {
+		shown_threads::turn_link::shared_view(env, started.watch.clone(), origin, stem, None);
+	} else {
+		started.shown = shown_threads::show(env, Some(started.watch.clone()), origin.clone(), stem).await;
+	}
 	Ok(started)
 }
 

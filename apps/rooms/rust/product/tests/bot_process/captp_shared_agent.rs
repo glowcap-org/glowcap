@@ -175,6 +175,63 @@ fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
 }
 
 #[test]
+fn a_shared_thread_does_not_prompt_until_its_session_can_be_saved() {
+	let world = World::new("bot-shared-session-unwritable");
+	let bot = world
+		.rig
+		.serve_linked(&world.fixture.peers[0].link, json!({"session-scope":["bot"]}));
+	let slot = world.rig.dir.join("shared-session.json");
+	std::fs::create_dir(&slot).unwrap();
+	let work = world.rig.dir.join("agent-workspace");
+	world.room(&format!("@{BOT} reply:the refused prompt"));
+	world.await_line(
+		"room",
+		"I could not answer that: the bot could not save the shared agent session.",
+	);
+	assert!(!work.join("prompt.txt").exists());
+	assert_eq!(logged_lines(&work, "runs.log").len(), 1);
+	assert!(world.rig.log().contains("could not keep shared-session.json"));
+	let status = world.rig.status();
+	assert!(
+		status["status"]["unanswered"]["message"]
+			.as_str()
+			.is_some_and(|text| text.contains("Check bot.log for the shared-session.json failure")),
+		"{status}"
+	);
+
+	std::fs::remove_dir(slot).unwrap();
+	world.dm("reply:a new ask after repairing the bot state");
+	world.await_line("direct", "a new ask after repairing the bot state");
+	assert_eq!(world.count("room", "the refused prompt"), 0);
+	assert_eq!(logged_lines(&work, "runs.log").len(), 2);
+	world.stopped(bot);
+	world.finish();
+}
+
+#[test]
+fn an_unsaved_shared_session_does_not_retry_a_one_shot_prompt() {
+	let world = World::new("bot-shared-one-shot-session-unwritable");
+	let bot = world.rig.serve_linked(
+		&world.fixture.peers[0].link,
+		json!({"session-scope":["bot"],"harness":["fake"],"extensions":["none"]}),
+	);
+	let slot = world.rig.dir.join("shared-session.json");
+	std::fs::create_dir(&slot).unwrap();
+	let work = world.rig.dir.join("agent-workspace");
+	world.room(&format!("@{BOT} reply:the one-shot response"));
+	world.await_line(
+		"room",
+		"I could not answer that: the bot could not save the shared agent session.",
+	);
+	assert!(text(work.join("prompt.txt")).contains("reply:the one-shot response"));
+	assert_eq!(logged_lines(&work, "runs.log").len(), 1);
+	assert_eq!(world.count("room", "the one-shot response"), 0);
+	std::fs::remove_dir(slot).unwrap();
+	world.stopped(bot);
+	world.finish();
+}
+
+#[test]
 fn replacing_access_starts_a_shared_provider_session_without_the_old_grants_context() {
 	let world = World::new("bot-shared-grant-rotation");
 	run_within(Duration::from_secs(25), async {

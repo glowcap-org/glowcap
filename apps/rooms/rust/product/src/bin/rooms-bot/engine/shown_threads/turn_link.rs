@@ -1,22 +1,67 @@
-//! Link the same transcript from the conversation's session and its agent line.
-use super::{Env, Handle, Kind, LineRef, Rooms, Shown};
+//! Publish a conversation's agent session links independently of its provider.
+use super::{Env, Handle, Kind, LineRef, Origin, Rooms, Shown, Watch};
 use crate::bot::{
 	engine::feed::Feed,
 	ledger::{AgentLine, MAX_OPEN, TurnId},
 	rooms::ConversationId,
 };
 use rooms_application::agents::thread::Asked;
-use std::{collections::VecDeque, rc::Rc};
+use std::{
+	collections::{BTreeMap, VecDeque},
+	rc::Rc,
+};
 
 type Place<'a> = (TurnId, &'a ConversationId, Kind);
 type Source = (Asked, Option<u64>);
 
-pub(super) struct Job {
+pub(super) struct Turn {
 	id: TurnId,
 	conversation: ConversationId,
 	kind: Kind,
 	feed: Rc<Feed>,
 	source: Source,
+}
+
+pub(super) enum Job {
+	Open(View),
+	List(Handle, Turn),
+	Reseat(Handle, ConversationId),
+}
+
+pub(super) struct View {
+	origin: Origin,
+	stem: String,
+	turn: Option<Turn>,
+}
+
+#[derive(Default)]
+pub(super) struct Shared {
+	watch: Option<Watch>,
+	waiting: VecDeque<View>,
+	active: BTreeMap<String, Opening>,
+}
+
+struct Opening {
+	turn: Option<Handle>,
+	retired: bool,
+}
+
+impl Shared {
+	fn busy(&self, stem: &str) -> bool {
+		self.active.contains_key(stem) || self.waiting.iter().any(|view| view.stem == stem)
+	}
+
+	pub(super) fn watch_for(&self, stem: &str) -> Option<Watch> {
+		self.active.get(stem).filter(|active| !active.retired)?;
+		self.watch.clone()
+	}
+
+	pub(super) fn forget(&mut self, stem: &str) {
+		self.waiting.retain(|view| view.stem != stem);
+		if let Some(active) = self.active.get_mut(stem) {
+			active.retired = true;
+		}
+	}
 }
 
 /// The shown session sends one turn at a time so its history stays in order.
@@ -25,13 +70,19 @@ pub(super) struct Job {
 #[derive(Default)]
 pub(super) struct Pending {
 	last: Option<Handle>,
-	waiting: VecDeque<Job>,
+	waiting: VecDeque<Turn>,
+	/// Repeated seat changes require a single read of the current seat.
+	reseat: bool,
 	sending: bool,
 }
 
 /// An existing session can show a new turn while it waits for the shared
 /// provider. The turn keeps its original route when the provider is busy.
 pub(in crate::bot::engine) fn queued<R: Rooms>(env: &Env<'_, R>, place: Place<'_>, stem: &str, feed: &Rc<Feed>) {
+	// A view being opened by an earlier turn must list that turn first.
+	if env.shown_threads.shared.borrow().busy(stem) {
+		return;
+	}
 	let shown = env
 		.shown_threads
 		.held
@@ -53,23 +104,62 @@ pub(in crate::bot::engine) async fn running<R: Rooms>(
 	feed: &Rc<Feed>,
 	shown: Handle,
 ) {
-	let pending = env.shown_threads.held.borrow().iter().any(|one| {
-		one.handle == shown
-			&& (one.turn_links.last == Some(feed.handle())
-				|| one.turn_links.sending
-				|| !one.turn_links.waiting.is_empty())
-	});
-	let source = source(env, place.0);
-	if pending {
-		enqueue(&env.shown_threads, shown, place, feed, source);
-	} else {
-		publish(env, shown, place, feed, source).await;
+	publish(env, shown, place, feed, source(env, place.0)).await;
+}
+
+/// Bind the current worker's watch now. The publisher can open the room
+/// view later, without holding up the worker or replacing it with an old watch.
+pub(in crate::bot::engine) fn shared_view<R: Rooms>(
+	env: &Env<'_, R>,
+	watch: Watch,
+	origin: &Origin,
+	stem: &str,
+	turn: Option<(TurnId, &Rc<Feed>)>,
+) {
+	let shown = &env.shown_threads;
+	let mut shared = shown.shared.borrow_mut();
+	shared.watch = Some(watch.clone());
+	shown.update_shared_watch(&watch);
+	let held = shown.held.borrow();
+	if waiting_count(&held, &shared) >= MAX_OPEN {
+		return;
 	}
+	let turn = turn.and_then(|(id, feed)| {
+		let handle = feed.handle();
+		let listed = held
+			.iter()
+			.any(|one| one.stem == stem && one.turn_links.last == Some(handle))
+			|| shared
+				.active
+				.get(stem)
+				.is_some_and(|active| active.turn == Some(handle))
+			|| shared
+				.waiting
+				.iter()
+				.any(|view| view.turn.as_ref().is_some_and(|turn| turn.feed.handle() == handle));
+		(!listed).then(|| Turn {
+			id,
+			conversation: origin.conversation.clone(),
+			kind: origin.kind,
+			feed: feed.clone(),
+			source: source(env, id),
+		})
+	});
+	shared.waiting.push_back(View {
+		origin: origin.clone(),
+		stem: stem.to_owned(),
+		turn,
+	});
+	shown.news.notify_one();
+}
+
+fn waiting_count(held: &[super::One], shared: &Shared) -> usize {
+	shared.waiting.len() + held.iter().map(|one| one.turn_links.waiting.len()).sum::<usize>()
 }
 
 fn enqueue(shown: &Shown, handle: Handle, (id, conversation, kind): Place<'_>, feed: &Rc<Feed>, source: Source) {
 	let mut held = shown.held.borrow_mut();
-	if held.iter().map(|one| one.turn_links.waiting.len()).sum::<usize>() >= MAX_OPEN {
+	if waiting_count(&held, &shown.shared.borrow()) >= MAX_OPEN {
 		return;
 	}
 	let Some(one) = held.iter_mut().find(|one| one.handle == handle) else {
@@ -80,7 +170,7 @@ fn enqueue(shown: &Shown, handle: Handle, (id, conversation, kind): Place<'_>, f
 		return;
 	}
 	pending.last = Some(feed.handle());
-	pending.waiting.push_back(Job {
+	pending.waiting.push_back(Turn {
 		id,
 		conversation: conversation.clone(),
 		kind,
@@ -90,30 +180,78 @@ fn enqueue(shown: &Shown, handle: Handle, (id, conversation, kind): Place<'_>, f
 	shown.news.notify_one();
 }
 
-pub(super) fn ready(shown: &Shown, active: usize) -> Vec<(Handle, Job)> {
-	shown
-		.held
-		.borrow_mut()
-		.iter_mut()
-		.filter(|one| !one.turn_links.sending)
-		.filter_map(|one| {
-			let job = one.turn_links.waiting.pop_front()?;
-			one.turn_links.sending = true;
-			Some((one.handle, job))
-		})
-		.take(MAX_OPEN.saturating_sub(active))
-		.collect()
+/// Rebind each affected watch through its current seat. One pending flag
+/// follows each shown room, even while its earlier publication is in flight.
+pub(super) fn reseated(shown: &Shown, changed: &[ConversationId]) {
+	for one in shown.held.borrow_mut().iter_mut() {
+		if one.origin.kind == Kind::Room && one.publication.is_some() && changed.contains(&one.origin.conversation) {
+			one.turn_links.reseat = true;
+		}
+	}
 }
 
-pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, shown: Handle, turn: Job) {
-	publish(
-		env,
-		shown,
-		(turn.id, &turn.conversation, turn.kind),
-		&turn.feed,
-		turn.source,
-	)
-	.await;
+pub(super) fn ready(shown: &Shown, active: usize) -> Vec<Job> {
+	let slots = MAX_OPEN.saturating_sub(active);
+	let mut held = shown.held.borrow_mut();
+	let mut shared = shown.shared.borrow_mut();
+	let mut ready: Vec<_> = held
+		.iter_mut()
+		.filter(|one| !one.turn_links.sending && !shared.active.contains_key(&one.stem))
+		.filter_map(|one| {
+			let job = if std::mem::take(&mut one.turn_links.reseat) {
+				Job::Reseat(one.handle, one.origin.conversation.clone())
+			} else {
+				Job::List(one.handle, one.turn_links.waiting.pop_front()?)
+			};
+			one.turn_links.sending = true;
+			Some(job)
+		})
+		.take(slots)
+		.collect();
+	while ready.len() < slots {
+		let Some(at) = shared.waiting.iter().position(|view| {
+			!shared.active.contains_key(&view.stem)
+				&& !held.iter().any(|one| one.stem == view.stem && one.turn_links.sending)
+		}) else {
+			break;
+		};
+		let Some(view) = shared.waiting.remove(at) else { break };
+		shared.active.insert(
+			view.stem.clone(),
+			Opening {
+				turn: view.turn.as_ref().map(|turn| turn.feed.handle()),
+				retired: false,
+			},
+		);
+		ready.push(Job::Open(view));
+	}
+	ready
+}
+
+pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
+	let shown = match job {
+		Job::Open(view) => {
+			let View { origin, stem, turn } = view;
+			let shown = super::show(env, None, origin, &stem).await;
+			let current = env.shown_threads.shared.borrow().watch_for(&stem).is_some();
+			if let Some(shown) = shown
+				&& let Some(turn) = turn
+				&& current
+			{
+				list(env, shown, turn).await;
+			}
+			env.shown_threads.shared.borrow_mut().active.remove(&stem);
+			return;
+		}
+		Job::List(shown, turn) => {
+			list(env, shown, turn).await;
+			shown
+		}
+		Job::Reseat(shown, conversation) => {
+			super::publish(env, shown, &conversation).await;
+			shown
+		}
+	};
 	if let Some(one) = env
 		.shown_threads
 		.held
@@ -123,6 +261,17 @@ pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, shown: Handle, turn: Job) {
 	{
 		one.turn_links.sending = false;
 	}
+}
+
+async fn list<R: Rooms>(env: &Env<'_, R>, shown: Handle, turn: Turn) {
+	publish(
+		env,
+		shown,
+		(turn.id, &turn.conversation, turn.kind),
+		&turn.feed,
+		turn.source,
+	)
+	.await;
 }
 
 fn source<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Source {

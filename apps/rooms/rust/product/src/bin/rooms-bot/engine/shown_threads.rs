@@ -99,6 +99,7 @@ struct One {
 pub struct Shown {
 	held: RefCell<Vec<One>>,
 	started: RefCell<Vec<(Handle, watch::Receiver<Reported>)>>,
+	shared: RefCell<turn_link::Shared>,
 	/// Objects whose sessions the bot forgot, which close next.
 	retiring: RefCell<Vec<One>>,
 	news: Notify,
@@ -153,6 +154,7 @@ impl Shown {
 	/// End the object of the session the conversation record `stem` names,
 	/// because the bot forgot the session.
 	pub fn forget(&self, stem: &str) {
+		self.shared.borrow_mut().forget(stem);
 		let mut held = self.held.borrow_mut();
 		if let Some(at) = held.iter().position(|one| one.stem == stem) {
 			let one = held.remove(at);
@@ -165,6 +167,20 @@ impl Shown {
 		let mut held = self.held.borrow_mut();
 		let at = held.iter().position(|one| one.handle == handle)?;
 		Some(held.remove(at))
+	}
+
+	fn update_shared_watch(&self, watch: &Watch) {
+		let mut held = self.held.borrow_mut();
+		let mut started = self.started.borrow_mut();
+		for one in held.iter_mut() {
+			if !one.watch.reported.same_channel(&watch.reported) {
+				one.watch = watch.clone();
+				started.push((one.handle, watch.reported.clone()));
+			}
+		}
+		if !started.is_empty() {
+			self.news.notify_one();
+		}
 	}
 }
 
@@ -263,24 +279,14 @@ async fn change_parked<R: Rooms>(
 	result
 }
 
-/// Show the thread that `watch` views, whose turns run in `origin`, as an
+/// Show the thread whose turns run in `origin` as an
 /// object of its own, which the turns on it link. The conversation record
-/// `stem` names the session: a session already shown reports into its
-/// object again. None when the session does not host it, and the thread goes
-/// on unshown.
-pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Watch, origin: Origin, stem: &str) -> Option<Handle> {
+/// `stem` names the session. A shared publication reads the current watch
+/// again once an asynchronous open settles.
+pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Option<Watch>, origin: Origin, stem: &str) -> Option<Handle> {
 	let shown = &env.shown_threads;
-	if env.config.shared_session() {
-		let mut held = shown.held.borrow_mut();
-		let mut started = shown.started.borrow_mut();
-		for one in held.iter_mut() {
-			if !one.watch.reported.same_channel(&watch.reported) {
-				one.watch = watch.clone();
-				started.push((one.handle, watch.reported.clone()));
-			}
-		}
-		shown.news.notify_one();
-	}
+	let current_watch = || watch.clone().or_else(|| shown.shared.borrow().watch_for(stem));
+	let watch = current_watch()?;
 	let standing = {
 		let mut held = shown.held.borrow_mut();
 		held.iter_mut().find(|one| one.stem == stem).map(|one| {
@@ -318,6 +324,10 @@ pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Watch, origin: Origin, stem
 			env.store.log(&format!("the agent's session is not shown: {error}"));
 			return None;
 		}
+	};
+	let Some(watch) = current_watch() else {
+		withdraw(env, handle).await;
+		return None;
 	};
 	shown.started.borrow_mut().push((handle, watch.reported.clone()));
 	let conversation = origin.conversation.clone();
@@ -441,15 +451,15 @@ pub async fn turn<R: Rooms>(
 /// every process has ended, and the run returns once every object has closed.
 pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 	let mut following = FuturesUnordered::new();
-	let mut linking = FuturesUnordered::new();
+	let mut publishing = FuturesUnordered::new();
 	let mut ended = std::pin::pin!(ended);
 	let mut serving = true;
 	loop {
 		if serving {
-			linking.extend(
-				turn_link::ready(&env.shown_threads, linking.len())
+			publishing.extend(
+				turn_link::ready(&env.shown_threads, publishing.len())
 					.into_iter()
-					.map(|(shown, turn)| turn_link::show(env, shown, turn)),
+					.map(|job| turn_link::show(env, job)),
 			);
 		}
 		let started = std::mem::take(&mut *env.shown_threads.started.borrow_mut());
@@ -470,32 +480,14 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 		}
 		tokio::select! {
 			() = env.shown_threads.news.notified() => {}
-			rooms = env.rooms.publication_seats_changed(), if serving => republish_rooms(env, &rooms).await,
+			rooms = env.rooms.publication_seats_changed(), if serving => turn_link::reseated(&env.shown_threads, &rooms),
 			Some(()) = following.next(), if !following.is_empty() => {}
-			Some(()) = linking.next(), if !linking.is_empty() => {}
+			Some(()) = publishing.next(), if !publishing.is_empty() => {}
 			() = &mut ended, if serving => {
 				serving = false;
-				linking.clear();
+				publishing.clear();
 			}
 		}
-	}
-}
-
-/// Rebind the same watch links after a membership on the still-live hosting
-/// connection acquired a new seat. The room already knows the durable word.
-async fn republish_rooms<R: Rooms>(env: &Env<'_, R>, changed: &[ConversationId]) {
-	let affected: Vec<_> = env
-		.shown_threads
-		.held
-		.borrow()
-		.iter()
-		.filter(|one| {
-			one.origin.kind == Kind::Room && one.publication.is_some() && changed.contains(&one.origin.conversation)
-		})
-		.map(|one| (one.handle, one.origin.conversation.clone()))
-		.collect();
-	for (handle, conversation) in affected {
-		publish(env, handle, &conversation).await;
 	}
 }
 

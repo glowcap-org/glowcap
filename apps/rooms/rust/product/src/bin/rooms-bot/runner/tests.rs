@@ -5,6 +5,7 @@ use rooms_testing::scratch::Scratch;
 use std::time::Instant as StdInstant;
 
 mod said;
+mod session_open;
 
 /// Runs a shell script. Lines `F:<text>` are final answers, `T:<text>` text.
 struct Script(&'static str);
@@ -32,6 +33,7 @@ impl Harness for Script {
 			Some(("F", text)) => vec![Signal::Final(text.into())],
 			Some(("T", text)) => vec![Signal::Step(Step::of(Act::Prose(text.into())))],
 			Some(("E", text)) => vec![Signal::Failure(FailureKind::Crash, text.into())],
+			Some(("A", text)) => vec![Signal::Failure(FailureKind::SignIn, text.into())],
 			_ => Vec::new(),
 		}
 	}

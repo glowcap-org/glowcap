@@ -22,6 +22,7 @@ use super::{
 	harness::{Asking, FailureKind, Harness, Invocation, Prepare, Signal, Stdin, Step},
 	reply::MAX_PARTS,
 };
+pub use fold::Finish;
 use fold::{Fold, decide};
 use input::{Input, Planned, next_said};
 use lines::{LONG_LINE, Lines, Read};
@@ -61,21 +62,6 @@ pub const MAX_ANSWER_BYTES: usize = 2 * MAX_PARTS * MAX_REPLY_LINE_BYTES;
 /// The longest session id the runner accepts from a harness.
 pub const MAX_SESSION_ID_BYTES: usize = 128;
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Finish {
-	Answered(String),
-	Failed(FailureKind, String),
-	TimedOut,
-	/// The harness was asked to continue one session and continued another,
-	/// so it no longer has this conversation's history. The answer is unused.
-	LostSession(String),
-	/// The bot is shutting down. The turn did not end.
-	Cancelled,
-	/// A reader called the turn off. The harness's group is ended, and
-	/// whatever it had answered is unused.
-	CalledOff,
-}
-
 /// What a run shows about the session it was asked to continue. A failure
 /// says nothing about the session unless the process ran without ever giving
 /// a sign that it worked.
@@ -101,7 +87,7 @@ pub struct Ran {
 	pub notes: Vec<String>,
 }
 
-type SessionObserver<'a> = Option<Box<dyn FnOnce(&str) + 'a>>;
+type SessionObserver<'a> = Option<Box<dyn FnOnce(&str) -> Result<(), Error> + 'a>>;
 
 /// What a run is told from outside while it works.
 pub struct Told<'a> {
@@ -196,7 +182,7 @@ impl<'a> Told<'a> {
 		self
 	}
 
-	pub fn observing_session(mut self, opened: impl FnOnce(&str) + 'a) -> Self {
+	pub fn observing_session(mut self, opened: impl FnOnce(&str) -> Result<(), Error> + 'a) -> Self {
 		self.session_opened = Some(Box::new(opened));
 		self
 	}
@@ -211,6 +197,7 @@ pub struct Place<'a> {
 }
 
 enum Stop {
+	SessionNotSaved(String),
 	Eof,
 	/// The leader exited without an answer, and a process it left behind
 	/// held its output open past [`EXIT_GRACE`].
@@ -463,7 +450,7 @@ pub async fn run(
 	let stop = {
 		let mut exit = std::pin::pin!(watched.group.exited(&mut child_signal));
 		let mut observing_exit = true;
-		let stop = loop {
+		let stop = 'running: loop {
 			tokio::select! {
 				biased;
 				() = stopping(shutdown) => break Stop::Shutdown,
@@ -494,7 +481,9 @@ pub async fn run(
 							None => harness.read(&text),
 						};
 						for signal in signals {
-							fold.observe(&signal, &mut session_opened);
+							if let Err(error) = fold.observe(&signal, &mut session_opened) {
+								break 'running Stop::SessionNotSaved(error.to_string());
+							}
 							if let Signal::Step(step) = signal {
 								sink(step);
 							}
@@ -527,7 +516,7 @@ pub async fn run(
 	if input.take().is_some_and(|input| input.owes()) {
 		fold.cut_short();
 	}
-	Ok(conclude(
+	let mut ran = conclude(
 		harness,
 		fold,
 		Heardout {
@@ -538,7 +527,11 @@ pub async fn run(
 		watched,
 		asked,
 	)
-	.await)
+	.await;
+	if session_opened.is_some() && matches!(&ran.finish, Finish::Answered(text) if !text.trim().is_empty()) {
+		ran.finish = Finish::SessionNotSaved("the provider answered without naming its session".into());
+	}
+	Ok(ran)
 }
 
 /// How a harness's output ended, besides how the loop stopped.
@@ -573,6 +566,7 @@ async fn conclude(
 	let notes = fold.notes.clone();
 	let heard = if fold.engaged { Heard::Engaged } else { Heard::Silent };
 	let finish = match stop {
+		Stop::SessionNotSaved(detail) => Finish::SessionNotSaved(detail),
 		Stop::Shutdown => Finish::Cancelled,
 		Stop::CalledOff => Finish::CalledOff,
 		Stop::Deadline if fold.answer.is_none() => Finish::TimedOut,

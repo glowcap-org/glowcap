@@ -7,6 +7,7 @@ use crate::bot::runner::{AskerPresence, AskerWatch};
 
 /// How a turn on a thread stopped.
 enum Stop {
+	SessionNotSaved(String),
 	Settled { ready: bool },
 	Ended(Ended),
 	Shutdown,
@@ -137,7 +138,7 @@ pub(super) async fn turn(
 	// the last time it settled.
 	let mut sent: u64 = 0;
 	let mut taken: u64 = 0;
-	let stop = loop {
+	let stop = 'running: loop {
 		if let Some(run) = &direct {
 			let now = Instant::now();
 			run.retire_if(|key| now < ends && waiting.can_move(key, now));
@@ -202,12 +203,16 @@ pub(super) async fn turn(
 			}
 			event = live.events.recv() => match event {
 				Some(Event::SessionOpened(id, receipt)) => {
-					fold.observe(&Signal::Session(id), &mut session_opened);
+					if let Err(error) = fold.observe(&Signal::Session(id), &mut session_opened) {
+						break 'running Stop::SessionNotSaved(error.to_string());
+					}
 					let _ = receipt.send(());
 				}
 				Some(Event::Signals(signals, receipt)) => {
 					for signal in signals {
-						fold.observe(&signal, &mut session_opened);
+						if let Err(error) = fold.observe(&signal, &mut session_opened) {
+							break 'running Stop::SessionNotSaved(error.to_string());
+						}
 						if let Signal::Step(step) = signal {
 							let mut waiting_for_asker = false;
 							let mut direct_question = None;
@@ -282,6 +287,10 @@ pub(super) async fn turn(
 	let notes = fold.notes.clone();
 	let asked = asked.as_deref();
 	let (finish, kept) = match stop {
+		Stop::SessionNotSaved(detail) => {
+			live.end().await;
+			(Finish::SessionNotSaved(detail), None)
+		}
 		// A halt ends the turn's thinking, so the agent stops its work too
 		// and takes the turn again from the start once the access returns.
 		Stop::Shutdown => (Finish::Cancelled, cancelled(live, false).await),

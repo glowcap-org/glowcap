@@ -124,6 +124,8 @@ The agent takes one message turn at a time. A message from another conversation 
 
 Pi can keep one process running between turns with `--extensions none`. External ACP adapters can keep a shared process running when they declare support for identifying which turn produced each update or request. The Claude Code and Codex CLI adapters resume a saved agent session when they start a new process. [Shared agent requests and updates](acp-conformance.md#requests-and-updates-in-a-shared-workspace)
 
+Rooms saves a new live provider session before it sends the first message. Claude Code and Codex report their session after the process starts. If Rooms cannot save the session, it ends the run without retrying it.
+
 Each Rooms conversation keeps its own thread, turn cards, replies, and incoming attachment inbox. Agent settings and context usage describe the shared agent. A setting changed in one conversation applies to all of them.
 
 Say “Let’s finish the release review in a DM” in the room. The bot can post a message in the DM. Reply there to start the next turn and pick up the review. If the bot cannot identify the right recipient, it asks where to continue or asks you to open the DM first. The earlier messages and cards stay where they were.
@@ -451,7 +453,11 @@ The cursor, the turn counts, and the counts kept in `turns.json` show only what 
 | `home.path` | The home shared across conversations. Files here survive a restart. |
 | `home.memories` | How many memories `home/memory/` holds now. |
 
-`bot ready --dir <bot directory>` exits 0 only while a `serve` holds the directory, has written its status, reports `status.access` as `active`, and has neither a `status.last_error` from reading the session (`during` is `receiving`) nor a `status.unanswered` of kind `sign-in` or `unsupported-session-scope`. Otherwise it prints why and exits nonzero, so a container health check can use it. After a sign-in refusal, sign the agent in again as the user that runs `serve`, then send the bot a message or restart it: the agent starts fresh each turn, and the next answered turn clears the failure. After an unsupported session scope, restart with `--session-scope conversation` or choose a compatible agent. A health check can run at any time, including while `serve` is starting, and it never stops a `serve` from starting or mistakes another check for one. Once a starting `serve` publishes its settings, it reports its own `pid` and a `status.access` of `unknown`, or `paused` when that access is paused, so `ready` fails until it serves.
+`bot ready --dir <bot directory>` exits 0 when `serve` holds the directory, has written its status, and reports `status.access` as `active`. A `status.last_error` from reading the session (`during` is `receiving`) or a `status.unanswered` of kind `sign-in` or `unsupported-session-scope` makes it print the reason and exit nonzero.
+
+After a sign-in refusal, sign the agent in again as the user that runs `serve`, then send the bot a message or restart it. The next answered turn clears the failure. After an unsupported session scope, restart with `--session-scope conversation` or choose a compatible agent.
+
+A container can check health while `serve` starts. Once a starting `serve` publishes its settings, it reports its `pid` and a `status.access` of `unknown` or `paused`, so `ready` fails until it serves.
 
 After a session restart, `bot ready` can pass while the session is still rejoining a room. Wait until the bot’s session nickname appears in that room’s member list before sending it a mention. If the session is still acquiring its seat when the bot tries to post a reply, the session answers `room-joining` before sending anything. The bot keeps the reply and retries.
 
