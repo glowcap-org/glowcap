@@ -214,19 +214,20 @@ pub(super) fn model_option(opened: &Value, model: &str) -> Result<Option<String>
 	Ok(Some(config.to_owned()))
 }
 
-/// Only the running conversation can receive an approval or a question. A
-/// request of the open session, or of a subagent session it announced, is
-/// asked, and any other is cancelled. The tool a subagent's request names is
-/// not the parent's work, so only the open session's request updates a tool.
+/// A running conversation can receive requests from itself and its announced
+/// children. In a shared session, the root also has to identify the work that
+/// is asking. Only the root's permission subject updates a root tool call.
 fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &mut Exchanged) {
 	if matches!(method, "session/request_permission" | "elicitation/create") {
 		let session = lines::str_at(params, "/sessionId");
-		let prior_tool = super::ceiling::tool_subject(params).is_some_and(|tool| client.prior_tool(tool));
-		if session.is_none_or(|session| !client.owns(session))
-			|| client.settled()
-			|| prior_tool
-			|| !client.asks_current_audience()
-		{
+		let subject = super::ceiling::tool_subject(params);
+		let tool = if method == "session/request_permission" {
+			subject.and_then(|tool| lines::str_at(tool, "/toolCallId"))
+		} else {
+			lines::str_at(params, "/toolCallId")
+		};
+		let root = session.is_some() && session == client.session();
+		if !client.request_belongs_to_audience(session, params, tool, out) {
 			let result = match method {
 				"session/request_permission" => json!({"outcome": {"outcome": "cancelled"}}),
 				_ => json!({"action": "cancel"}),
@@ -235,8 +236,8 @@ fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &
 			return;
 		}
 		if method == "session/request_permission"
-			&& session == client.session()
-			&& let Some(tool) = super::ceiling::tool_subject(params)
+			&& root
+			&& let Some(tool) = subject
 		{
 			out.signals.extend(client.permission_tool(tool));
 		}

@@ -22,6 +22,8 @@ pub(super) struct Open {
 	pub(super) unechoed: BTreeSet<String>,
 	/// The messages of this run echoed into the work under way.
 	pub(super) echoed: BTreeSet<String>,
+	/// Echoed messages whose exact IDs were acknowledged.
+	confirmed: BTreeSet<String>,
 	/// The messages of this turn whose work ended, or which it dropped.
 	pub(super) finished: BTreeSet<String>,
 	/// The messages earlier turns dropped before their echo was read, oldest
@@ -29,6 +31,8 @@ pub(super) struct Open {
 	pub(super) abandoned: VecDeque<String>,
 	/// Whether the turn was cancelled or failed.
 	pub(super) dropped: bool,
+	/// A shared turn shows at most one notice about an unscoped interaction.
+	pub(super) warned_unscoped: bool,
 	deferred: Deferred,
 }
 
@@ -57,9 +61,11 @@ impl Open {
 			inserting: BTreeSet::new(),
 			unechoed: BTreeSet::new(),
 			echoed: BTreeSet::new(),
+			confirmed: BTreeSet::new(),
 			finished: BTreeSet::new(),
 			abandoned: VecDeque::new(),
 			dropped: false,
+			warned_unscoped: false,
 			deferred: Deferred::default(),
 		}
 	}
@@ -82,6 +88,10 @@ impl Open {
 		!self.echoed.is_empty()
 	}
 
+	pub(super) fn confirmed_prompt(&self, message: &str) -> bool {
+		!self.dropped && self.confirmed.contains(message)
+	}
+
 	pub(super) fn foreground_is_unrelated(&self) -> bool {
 		self.busy && !self.owed()
 	}
@@ -96,7 +106,11 @@ impl Open {
 	pub(super) fn answered(&mut self, message: &str) {
 		if self.dropped {
 			self.abandon(message.to_owned());
-		} else if !self.echoed.contains(message) && !self.finished.contains(message) {
+			return;
+		}
+		if self.echoed.contains(message) {
+			self.confirmed.insert(message.to_owned());
+		} else if !self.finished.contains(message) {
 			self.unechoed.insert(message.to_owned());
 		}
 	}
@@ -110,12 +124,16 @@ impl Open {
 			self.abandoned.remove(at);
 			return false;
 		}
-		let ours = self.unechoed.remove(message) || allow_unanswered && !self.inserting.is_empty();
+		let answered = self.unechoed.remove(message);
+		let ours = answered || allow_unanswered && !self.inserting.is_empty();
 		if !ours || self.dropped || self.finished.contains(message) {
 			return false;
 		}
 		let first = self.echoed.is_empty();
 		self.echoed.insert(message.to_owned());
+		if answered {
+			self.confirmed.insert(message.to_owned());
+		}
 		first
 	}
 
@@ -175,6 +193,7 @@ impl Open {
 	pub(super) fn ended(&mut self) {
 		self.busy = false;
 		self.finished.append(&mut self.echoed);
+		self.confirmed.clear();
 	}
 
 	/// The turn ends here. Prompts answered and not yet echoed are dropped,
@@ -193,5 +212,6 @@ impl Open {
 	pub(super) fn next_turn(&mut self) {
 		self.dropped = false;
 		self.finished.clear();
+		self.warned_unscoped = false;
 	}
 }

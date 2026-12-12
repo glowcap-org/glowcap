@@ -2,7 +2,7 @@
 //! with a record of its own, Stop cancels the turn's work, and the session
 //! closes.
 use super::*;
-use crate::bot::harness::Exchanged;
+use crate::bot::harness::{Exchanged, QuestionStatus};
 
 /// A thread whose first turn ended with `First.`.
 fn between_turns(steers: bool) -> Run {
@@ -330,12 +330,156 @@ fn a_shared_question_arriving_before_the_insertion_ack_reaches_its_asker_after_t
 	let (signals, lines) = run.read(json!({
 		"jsonrpc": "2.0", "id": "q1", "method": "elicitation/create",
 		"params": {"sessionId": SESSION, "mode": "form", "message": "Name?",
+		"_meta": {"rooms.glowcap.dev:userMessageId": "u2"},
 		"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}
 	}));
 	assert!(signals.is_empty() && lines.is_empty());
 	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
 	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
 	assert!(lines.is_empty(), "the current asker can still answer the question");
+}
+
+#[test]
+fn a_new_shared_audience_cancels_an_unscoped_pi_dialog_and_stale_root_work() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	let ask = |id: &str, scope: Value| {
+		let mut params = json!({
+			"sessionId": SESSION, "mode": "form", "message": "Prior dialog text",
+			"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}
+		});
+		params
+			.as_object_mut()
+			.unwrap()
+			.extend(scope.as_object().unwrap().clone());
+		json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params})
+	};
+	let cancelled = |id: &str| json!({"jsonrpc": "2.0", "id": id, "result": {"action": "cancel"}});
+
+	// Pi can ask before acknowledging a prompt handled by an extension.
+	let (signals, lines) = run.read(ask("pi-dialog", json!({})));
+	assert_eq!(lines, [cancelled("pi-dialog")]);
+	assert_eq!(
+		signals,
+		[Signal::Step(Step::of(Act::QuestionStatus(
+			QuestionStatus::UnscopedInteractionCancelled
+		)))]
+	);
+	run.inserted(3, "u2");
+	run.state("running");
+	for (id, scope) in [
+		("duplicate", json!({})),
+		("old-turn", json!({"_meta": {"rooms.glowcap.dev:userMessageId": "u1"}})),
+		("unknown-tool", json!({"toolCallId": "unknown"})),
+	] {
+		let (signals, lines) = run.read(ask(id, scope));
+		assert!(signals.is_empty(), "{signals:?}");
+		assert_eq!(lines, [cancelled(id)]);
+	}
+
+	run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "current",
+		"kind": "execute", "title": "Current tool", "status": "pending"}));
+	let (signals, lines) = run.read(ask("tool-dialog", json!({"toolCallId": "current"})));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
+	assert!(lines.is_empty());
+}
+
+#[test]
+fn a_shared_approval_needs_current_work_even_if_it_would_create_its_tool_call() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.inserted(3, "u2");
+	run.state("running");
+	let request = |id: &str, origin: Value| {
+		json!({
+			"jsonrpc":"2.0", "id": id, "method":"session/request_permission",
+			"params":{
+				"sessionId": SESSION, "title":"Approve this read?", "_meta": origin,
+				"subject":{"type":"tool_call","toolCall":{"toolCallId":"read1","kind":"read","title":"Read fixture"}},
+				"options":[{"optionId":"yes","kind":"allow_once","name":"Allow"}]
+			}
+		})
+	};
+	let (signals, lines) = run.read(request("unknown-origin", json!({})));
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"]["outcome"]["outcome"], "cancelled");
+	let (signals, lines) = run.read(request("this-turn", json!({"rooms.glowcap.dev:userMessageId": "u2"})));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Begin { .. })));
+	assert_eq!(lines[0]["result"]["outcome"]["optionId"], "yes");
+
+	let (signals, lines) = run.read(request("known-tool", json!({})));
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"]["outcome"]["optionId"], "yes");
+}
+
+#[test]
+fn shared_plans_and_notices_need_a_confirmed_origin() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.inserted(3, "u2");
+	run.state("running");
+	let mut plan = json!({"sessionUpdate": "plan_update", "plan": {
+		"type": "items", "planId": "p", "entries": [{"content": "Next step", "status": "pending"}]}});
+	let mut notice = json!({"sessionUpdate": "notice", "severity": "info", "title": "Heads up"});
+	for update in [&mut plan, &mut notice] {
+		assert!(run.update(update.clone()).0.is_empty());
+		update["_meta"] = json!({"rooms.glowcap.dev:userMessageId": "u1"});
+		assert!(run.update(update.clone()).0.is_empty());
+		update["_meta"] = json!({"rooms.glowcap.dev:userMessageId": "u2"});
+	}
+	let (signals, _) = run.update(plan);
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Plan { .. })));
+	let (signals, _) = run.update(notice);
+	assert!(
+		matches!(&signals[..], [Signal::Step(step)] if matches!(&step.act, Act::Raw { name, .. } if name == "notice"))
+	);
+}
+
+#[test]
+fn stale_or_malformed_work_stays_quarantined_when_later_frames_omit_the_origin() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.inserted(3, "u2");
+	run.state("running");
+	let updates = [
+		json!({"sessionUpdate": "tool_call_update", "toolCallId": "late-tool",
+			"kind": "execute", "title": "Earlier command", "status": "pending"}),
+		json!({"sessionUpdate": "agent_message_chunk", "messageId": "late-prose",
+			"content": {"type": "text", "text": "Earlier answer"}}),
+		json!({"sessionUpdate": "agent_thought_chunk", "messageId": "late-thought",
+			"content": {"type": "text", "text": "Earlier thought"}}),
+		json!({"sessionUpdate": "subagent_update", "sessionId": "late-child", "title": "Earlier child"}),
+	];
+	for (index, update) in updates.into_iter().enumerate() {
+		let origin = if index % 2 == 0 { json!("u1") } else { json!(3) };
+		let mut tagged = update.clone();
+		tagged["_meta"] = json!({"rooms.glowcap.dev:userMessageId": origin});
+		assert!(run.update(tagged).0.is_empty());
+		assert!(run.update(update).0.is_empty());
+	}
+	assert!(!run.client.owns("late-child"));
+
+	let (signals, lines) = run.read(json!({
+		"jsonrpc": "2.0", "id": "late-ask", "method": "elicitation/create",
+		"params": {"sessionId": SESSION, "toolCallId": "late-tool", "mode": "form", "message": "Earlier question",
+			"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}
+	}));
+	assert!(signals.is_empty());
+	assert_eq!(
+		lines,
+		[json!({"jsonrpc": "2.0", "id": "late-ask", "result": {"action": "cancel"}})]
+	);
+
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "agent_message_chunk", "messageId": "current-prose",
+		"_meta": {"rooms.glowcap.dev:userMessageId": "u2"},
+		"content": {"type": "text", "text": "Current answer"}
+	}));
+	assert_eq!(signals, [prose("Current answer")]);
 }
 
 #[test]

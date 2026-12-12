@@ -264,6 +264,9 @@ impl Record {
 					crate::bot::harness::QuestionStatus::AskerDidNotReturn => {
 						"The asker did not reconnect before the question expired."
 					}
+					crate::bot::harness::QuestionStatus::UnscopedInteractionCancelled => {
+						"Rooms cancelled an agent request because it did not identify its turn."
+					}
 				},
 				at,
 			),

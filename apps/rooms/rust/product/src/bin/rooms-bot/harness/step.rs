@@ -72,6 +72,7 @@ pub enum QuestionStatus {
 	AskerPresenceUnavailable,
 	AskerReturned,
 	AskerDidNotReturn,
+	UnscopedInteractionCancelled,
 }
 
 /// What a harness asks a person. The answer picks one of `choices`, or is

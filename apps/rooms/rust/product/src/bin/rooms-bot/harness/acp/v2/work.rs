@@ -115,32 +115,45 @@ impl Work {
 			<= MAX_PRIOR_UPDATES
 	}
 
-	pub(super) fn prior_call(&self, tool: &Value) -> bool {
-		str_at(tool, "/toolCallId").is_some_and(|id| self.prior_calls.contains(id))
+	pub(super) fn prior_call(&self, id: &str) -> bool {
+		self.prior_calls.contains(id)
 	}
 
-	/// Activity before the current prompt's echo belongs to no new audience.
-	pub(super) fn before_audience(&mut self, update: &Value) -> bool {
-		if !self.separate_audiences {
-			return false;
+	pub(super) fn active_call(&self, id: &str) -> bool {
+		!self.prior_call(id) && self.calls.get(id).is_some_and(|call| !call.ended)
+	}
+
+	/// Remember work excluded from this audience by stable ID so a later
+	/// patch without attribution cannot introduce it again.
+	pub(super) fn quarantine(&mut self, update: &Value) {
+		match str_at(update, "/sessionUpdate") {
+			Some("tool_call_update" | "tool_call_content_chunk") => {
+				if let Some(id) = str_at(update, "/toolCallId") {
+					self.prior_calls.insert(id.to_owned());
+					self.calls.remove(id);
+					self.waiting.retain(|held| held != id);
+				}
+			}
+			Some("agent_message" | "agent_message_chunk") => {
+				if let Some(id) = str_at(update, "/messageId") {
+					self.prior_messages.insert(id.to_owned());
+					self.messages.remove(id);
+				}
+			}
+			Some("agent_thought" | "agent_thought_chunk") => {
+				if let Some(id) = str_at(update, "/messageId") {
+					self.prior_thoughts.insert(id.to_owned());
+					self.thoughts.remove(id);
+				}
+			}
+			Some("subagent_update") => {
+				if let Some(id) = str_at(update, "/sessionId") {
+					self.prior_subagents.insert(id.to_owned());
+					self.subagents.remove(id);
+				}
+			}
+			_ => {}
 		}
-		if let Some(id) = str_at(update, "/toolCallId") {
-			self.prior_calls.insert(id.to_owned());
-		}
-		let kind = str_at(update, "/sessionUpdate");
-		if let Some(id) = str_at(update, "/messageId") {
-			match kind {
-				Some("agent_message" | "agent_message_chunk") => self.prior_messages.insert(id.to_owned()),
-				Some("agent_thought" | "agent_thought_chunk") => self.prior_thoughts.insert(id.to_owned()),
-				_ => false,
-			};
-		}
-		if kind == Some("subagent_update")
-			&& let Some(id) = str_at(update, "/sessionId")
-		{
-			self.prior_subagents.insert(id.to_owned());
-		}
-		true
 	}
 
 	fn prior_words(&self, words: Words, id: &str) -> bool {

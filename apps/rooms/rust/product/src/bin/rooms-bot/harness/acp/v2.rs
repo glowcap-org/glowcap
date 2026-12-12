@@ -9,6 +9,7 @@
 //! work has ended, whether a prompt joined it or the agent began it, and
 //! nothing is held. The next turn prompts the same session, Stop cancels its
 //! work with `session/cancel`, and the session closes with `session/close`.
+mod audience;
 mod open;
 mod work;
 
@@ -79,7 +80,7 @@ enum Stage {
 	/// The model is being set.
 	Choosing { id: u64, session: Session, busy: bool },
 	/// The session is open, and prompts go to it.
-	Open(Open),
+	Open(Box<Open>),
 	/// `session/close`, by request id, is in flight.
 	Closing(u64),
 	/// The thread failed, closed, or never started.
@@ -166,7 +167,7 @@ impl Client {
 
 	/// The session is open, and what is held is sent.
 	fn enter(&mut self, open: Open, out: &mut Exchanged) {
-		self.stage = Stage::Open(open);
+		self.stage = Stage::Open(Box::new(open));
 		self.send(out);
 	}
 
@@ -542,6 +543,8 @@ impl Client {
 			return out.signals.push(Signal::Thread(change));
 		}
 		let kind = lines::str_at(update, "/sessionUpdate");
+		// State describes the aggregate session. The provider still owes
+		// these lifecycle transitions when turn-scoped work is withheld.
 		let state = match kind {
 			Some("state_update") => {
 				match self.stage {
@@ -557,10 +560,14 @@ impl Client {
 				*busy = busy_after(state, *busy);
 			}
 			(Stage::Opening { .. } | Stage::Choosing { .. }, None) => {
-				self.work.before_audience(update);
+				if self.work.separate_audiences {
+					self.work.quarantine(update);
+				}
 			}
 			(Stage::Open(_), Some(state)) => self.reported(state, update, out),
 			(Stage::Open(open), None) => {
+				// The ACP insertion response and echo agree by message ID.
+				// An optional work-origin tag cannot replace that handshake.
 				let echo = matches!(kind, Some("user_message" | "user_message_chunk"));
 				let allow_unanswered = !self.work.separate_audiences || open.joined_work();
 				if let (true, Some(message)) = (echo, lines::str_at(update, "/messageId"))
@@ -568,10 +575,8 @@ impl Client {
 				{
 					self.work.restart();
 				}
-				if !open.joined_work() && self.work.before_audience(update) {
-					return;
-				}
-				out.signals.extend(self.work.read(params));
+				out.signals
+					.extend(audience::project(open, &mut self.work, params, update));
 			}
 			_ => {}
 		}
@@ -584,25 +589,6 @@ impl Client {
 		out.signals.push(Signal::Failure(kind, detail));
 		self.held.clear();
 		self.stage = Stage::Done;
-	}
-
-	/// Whether `session` is the open session or a subagent it announced. A
-	/// subagent's own subagents are announced on its session, whose updates
-	/// are not read, so they stay unknown.
-	pub(super) fn owns(&self, session: &str) -> bool {
-		self.session() == Some(session) || self.work.knows(session)
-	}
-
-	pub(super) fn prior_tool(&self, tool: &Value) -> bool {
-		self.work.prior_call(tool)
-	}
-
-	pub(super) fn shared_audiences(&self) -> bool {
-		self.work.separate_audiences
-	}
-
-	pub(super) fn asks_current_audience(&self) -> bool {
-		!self.shared_audiences() || matches!(&self.stage, Stage::Open(open) if open.joined_work())
 	}
 
 	/// Apply the permission subject as the tool update the protocol defines.

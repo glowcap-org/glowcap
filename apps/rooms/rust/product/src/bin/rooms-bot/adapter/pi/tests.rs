@@ -450,8 +450,11 @@ fn an_extensions_dialogs_are_questions_and_its_notices_are_notices() {
 	);
 	let chosen = pi.answer(asked[1].0, Some(&accept("dev")));
 	assert_eq!(response(&chosen.lines[0])["value"], "dev");
-	let declined = pi.answer(asked[2].0, Some(&json!({"action": "decline"})));
-	assert_eq!(response(&declined.lines[0])["cancelled"], true);
+	let cancelled = pi.answer(asked[2].0, Some(&json!({"action": "cancel"})));
+	assert_eq!(
+		response(&cancelled.lines[0]),
+		json!({"type": "extension_ui_response", "id": asked[2].0, "cancelled": true})
+	);
 	assert!(
 		pi.answer(asked[2].0, None).lines.is_empty(),
 		"a dialog is answered once"
