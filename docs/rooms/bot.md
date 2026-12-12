@@ -103,11 +103,18 @@ glowcap apps rooms bot serve --dir "$HOME/.rooms/my-bot" --workdir /path/to/proj
 
 Choose an existing directory separate from the bot's state directory. You can also set `GLOWCAP_ROOMS_BOT_WORKDIR`. The bot saves the absolute path and reuses it on restart. Anyone who can ask the bot to do work can ask it to use files in this directory. The working directory setting by itself keeps one agent session per conversation.
 
-Start the bot with `--no-workdir` to restore the default directory for its session scope. Remove the environment setting too if your service sets it on every start.
+Start with `--no-workdir` to clear the saved project directory. Remove the environment setting too if your service sets it on every start.
 
 ### Carry one agent session
 
-Use `--session-scope bot` to give this bot one continuing agent session across rooms and DMs. The setting is independent of `--workdir`. With no explicit directory, the shared agent works in `agent-workspace/` inside the bot's state directory.
+Use `--session-scope bot` to give this bot one continuing agent session across rooms and DMs. You can select a project directory with either session scope.
+
+| Session scope | Default working directory | With `--workdir` |
+| --- | --- | --- |
+| `conversation` | One directory per conversation | The selected project |
+| `bot` | `agent-workspace/` in the bot's state directory | The selected project |
+
+A live Pi or ACP process starts in one directory and uses it for later turns. Choose conversation scope for separate working directories.
 
 ```sh
 glowcap apps rooms bot serve --dir "$HOME/.rooms/my-bot" --session-scope bot
@@ -131,13 +138,13 @@ Start with `--session-scope conversation` to use separate agent sessions again. 
 
 ### Continue a task in another conversation
 
-Ask the bot to save a shareable task by name, such as “Save this as the release review task so we can continue it later.” The bot gives you the task ID. Use that ID to ask the same bot to continue in another room or DM, including after a restart.
+Ask the bot to save a shareable task by name, such as “Save this as the release review task so we can continue it later.” The bot gives you a task handle. Include it in a message to the same bot to continue from another room or DM, including after a restart.
 
-The bot keeps the full checkpoint separately from chat history and the working directory. Anyone who can ask this bot to work can ask it to read or update a shared task. Save only progress and next steps that can be shared with all of those conversations.
+Anyone who has the handle and can ask the bot to work can use it to read and update the task. Share a handle with the people who should have that access. A handle shown in a room is available to its readers. The bot checks for the handle in a message the turn is answering. Replacing the bot's Rooms link makes checkpoints saved under the previous link unavailable.
 
-The agent reads a checkpoint with `task-checkpoint --id <task>` during a message turn. To save, it adds `--text <checkpoint>` and `--revision <number>`. Revision 0 creates a task. An update uses the revision the agent last read, so it has to reconcile any progress another conversation saved first.
+The agent creates a task with `task-checkpoint --label <name> --text <checkpoint>` and gets the handle at revision 1. It reads with `task-checkpoint --handle <handle>` and adds `--revision <number> --text <checkpoint>` to update. The revision must match the last read so competing edits can be reconciled. Retrying the same creation in the same turn returns its original handle.
 
-Each checkpoint can hold up to 4,096 bytes of text. The bot stores them in a 1 MiB table at `task-checkpoints/checkpoints.json` under the bot's state directory. To archive completed tasks when the table fills, stop the bot, back up that file, and remove the completed task IDs from its JSON object before restarting.
+Each checkpoint can hold up to 4,096 bytes of text. The bot stores them in a 1 MiB table at `task-checkpoints/handles.json` under the bot's state directory. The operator and a provider with filesystem access to that directory can read the table. The handle check applies to the `task-checkpoint` command. To remove completed tasks when the table fills, stop the bot, back up that file, and remove their handles from its JSON object before restarting.
 
 ### Background commands
 
@@ -227,7 +234,7 @@ Rooms posts the agent’s final message in the conversation. During a turn trigg
 | --- | --- |
 | `say` | Post a line in the turn's conversation, in another with `--conversation <id>`, or with `--dm <nickname>` privately to a member. |
 | `send` | Send files from its working directory, up to <!-- value ../../apps/rooms/rust/application/src/room/line.rs MAX_MESSAGE_FILES -->8<!-- /value --> at a time, to the same places as `say`. It waits for the room to hold the files and prints how they ended, as the paragraph below says. |
-| `task-checkpoint` | Read or update a shared task by ID, with a revision check on writes. |
+| `task-checkpoint` | Create a named task or use a provided handle to read or update it, with a revision check on writes. |
 | `workspace` | List the bot’s saved conversations and its own nickname. |
 | `members` | In a turn from a room hosted by the Rooms server, list the current members and any kind or introduction each has shared. These are self-descriptions. A direct conversation has no room roster. |
 | `command` | Run any other session command the access's rights allow, such as editing or withdrawing a line, or closing a direct message. |

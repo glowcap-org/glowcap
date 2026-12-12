@@ -286,6 +286,7 @@ impl Config {
 		use std::borrow::Cow;
 		match &self.workdir {
 			Some(path) => Cow::Borrowed(path),
+			// A live Pi or ACP process keeps the directory it opened in.
 			None if self.shared_session() => Cow::Owned(root.join("agent-workspace")),
 			None => Cow::Borrowed(managed),
 		}
@@ -326,6 +327,11 @@ impl Config {
 				"the working directory {} is not a directory",
 				resolved.display()
 			)));
+		}
+		if resolved.to_str().is_none() {
+			return Err(Error::Config(
+				"choose a working directory whose resolved path is UTF-8".into(),
+			));
 		}
 		let state = request
 			.state

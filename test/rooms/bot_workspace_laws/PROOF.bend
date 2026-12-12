@@ -85,3 +85,12 @@ def L.a_saved_task_cannot_replace_another_task(bot, id, expected, body, query, m
 
 def L.refused_directory_keeps_the_last_choice(bot, path):
   {==}
+
+def L.remembered_authority_does_not_admit_a_task(grant):
+  {==}
+
+def L.a_replacement_grant_cannot_use_a_presented_handle(saved_grant, current_grant, distinct):
+  distinct
+
+def L.a_presented_handle_works_under_its_original_grant(grant):
+  nat_self(grant)

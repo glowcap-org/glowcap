@@ -119,7 +119,7 @@ impl Verb {
 			Self::Say => verbs::SAY,
 			Self::Send => verbs::SEND,
 			Self::Workspace | Self::Members | Self::Actions | Self::Reminders => &[],
-			Self::TaskCheckpoint => &["id", "revision", "text"],
+			Self::TaskCheckpoint => &["label", "handle", "revision", "text"],
 			Self::Remind => &["id", "at", "in", "text", "every", "count"],
 			Self::Schedule => &["id", "at", "in", "task", "every", "count"],
 			Self::CancelReminder | Self::Backgrounds | Self::StopBackground => &["id"],
@@ -366,6 +366,30 @@ impl Turn {
 			.is_some_and(|conversation| conversation.as_str() == self.conversation))
 	}
 
+	fn checkpoint_grant(&self, root: &Path, handle: Option<&str>) -> Result<String, Error> {
+		self.require_current_route(root)?;
+		if self.shared_route.is_none() && super::status::published(root)?.is_none() {
+			return Err(Error::Usage(words::ONLY_WHILE_TURN.into()));
+		}
+		let asked = Ledger::accepting_ask_in(root, self.id)?
+			.filter(|asked| asked.conversation.as_str() == self.conversation)
+			.ok_or_else(|| Error::Usage(words::ONLY_WHILE_TURN.into()))?;
+		if let Some(handle) = handle
+			&& !asked.triggers.iter().any(|trigger| {
+				trigger
+					.text
+					.split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+					.any(|word| word == handle)
+			}) {
+			return Err(Error::Usage(
+				"ask for the task by including its handle in this turn".into(),
+			));
+		}
+		Link::load(root)?
+			.map(|link| link.fingerprint())
+			.ok_or_else(|| Error::Usage("a task checkpoint needs a bot serving with a Rooms link".into()))
+	}
+
 	/// Take one of the turn's action places, before anything reaches the
 	/// session.
 	fn spend(&self) -> Result<(), Error> {
@@ -417,7 +441,8 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 		Verb::Members => verbs::members(&turn).await?,
 		Verb::Actions => verbs::actions(&turn)?,
 		Verb::TaskCheckpoint => {
-			super::checkpoints::run(&store::directory(&turn.bot)?, request, || turn.require_running())?
+			let root = store::directory(&turn.bot)?;
+			super::checkpoints::run(&root, turn.id, request, |handle| turn.checkpoint_grant(&root, handle))?
 		}
 		Verb::Remind | Verb::Schedule | Verb::Reminders | Verb::CancelReminder => {
 			reminders::run(request, verb, &turn).await?

@@ -279,7 +279,7 @@ test "Rooms bot rows offer exactly the flags rooms-bot reads" {
         .{ .verb = "backgrounds", .flags = &.{ "turn", "id" }, .positionals = 0 },
         .{ .verb = "stop-background", .flags = &.{ "turn", "id" }, .positionals = 0 },
         .{ .verb = "actions", .flags = &.{"turn"}, .positionals = 0 },
-        .{ .verb = "task-checkpoint", .flags = &.{ "turn", "id", "revision", "text" }, .positionals = 0 },
+        .{ .verb = "task-checkpoint", .flags = &.{ "turn", "label", "handle", "revision", "text" }, .positionals = 0 },
     };
     try std.testing.expectEqual(expected.len, cli.rooms_bot.commands.len);
     for (expected) |want| {

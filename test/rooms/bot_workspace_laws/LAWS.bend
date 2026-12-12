@@ -2,8 +2,9 @@ import Base
 
 # A path names a directory after the host has resolved and validated it.
 # Route identities include the access and opening for direct conversations.
-# Task IDs and payloads are opaque. The model covers one bot's explicitly
-# shared checkpoints. Saves assume capacity and represent the state after
+# Task handles and payloads are opaque. The model covers revision decisions
+# after checkpoint authority is established under the same Rooms access.
+# Saves assume capacity and represent the state after
 # a completed write or a precommit refusal. Replaying an acknowledged
 # revision and body returns the same state. The host owns byte and u64 bounds.
 type Route is Data:
@@ -144,3 +145,23 @@ law refused_directory_keeps_the_last_choice:
   for +bot: Bot
   for +path: Nat
   {directory(configure(bot, Selected{path}, False{})) == directory(bot) : Directory}
+
+# A valid handle from the current ask is distinct from one the agent recalls.
+def may_continue(presented: Bool, saved_grant: Nat, current_grant: Nat) -> Bool:
+  match presented:
+    case False{}: False{}
+    case True{}: Nat.is_eq(saved_grant, current_grant)
+
+law remembered_authority_does_not_admit_a_task:
+  for +grant: Nat
+  {may_continue(False{}, grant, grant) == False{} : Bool}
+
+law a_replacement_grant_cannot_use_a_presented_handle:
+  for +saved_grant: Nat
+  for +current_grant: Nat
+  for distinct: {Nat.is_eq(saved_grant, current_grant) == False{} : Bool}
+  {may_continue(True{}, saved_grant, current_grant) == False{} : Bool}
+
+law a_presented_handle_works_under_its_original_grant:
+  for +grant: Nat
+  {may_continue(True{}, grant, grant) == True{} : Bool}

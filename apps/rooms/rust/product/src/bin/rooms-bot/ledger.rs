@@ -217,6 +217,11 @@ impl Ledger {
 	/// The conversation of a running turn that can still admit new effects.
 	/// A saved Stop closes admission before the harness settles cancellation.
 	pub fn accepting_turn_in(root: &std::path::Path, id: TurnId) -> Result<Option<ConversationId>, Error> {
+		Ok(Self::accepting_ask_in(root, id)?.map(|asked| asked.conversation))
+	}
+
+	/// Read the ask while its turn can still use its authority.
+	pub fn accepting_ask_in(root: &std::path::Path, id: TurnId) -> Result<Option<Asked>, Error> {
 		let Some(document) = store::read_unleased_bounded::<Document>(root, FILE, MAX_LEDGER_BYTES)? else {
 			return Ok(None);
 		};
@@ -225,7 +230,7 @@ impl Ledger {
 				asked,
 				called_off: false,
 				..
-			} if row.id == id => Some(asked.conversation),
+			} if row.id == id => Some(asked),
 			_ => None,
 		}))
 	}

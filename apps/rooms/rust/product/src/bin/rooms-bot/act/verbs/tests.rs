@@ -118,21 +118,22 @@ fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 		private_scope: None,
 		budget: Budget::starting(None),
 	};
-	let save = |revision: &str, text: &str| {
-		let body = json!({
-			"verb": "task-checkpoint", "state": "", "arguments": [],
-			"named": {"id": ["job"], "revision": [revision], "text": [text]},
-		});
+	let run = |named: Value| {
+		let body = json!({"verb": "task-checkpoint", "state": "", "arguments": [], "named": named});
 		let request = Request::parse(&body.to_string()).unwrap();
-		checkpoints::run(store.root(), &request, || turn.require_running())
+		checkpoints::run(store.root(), id, &request, |_| {
+			turn.require_running()?;
+			Ok("a".repeat(64))
+		})
 	};
-	save("0", "before Stop").unwrap();
+	let created = run(json!({"label": ["Job"], "text": ["before Stop"]})).unwrap();
 	turn.spend().unwrap();
-	let checkpoint = store.root().join("task-checkpoints/checkpoints.json");
+	let checkpoint = store.root().join("task-checkpoints/handles.json");
 	let saved = std::fs::read(&checkpoint).unwrap();
 
 	assert!(ledger.call_off(&store, id).unwrap());
-	assert!(matches!(save("1", "after Stop"), Err(Error::Usage(_))));
+	let update = json!({"handle": [created["handle"]], "revision": ["1"], "text": ["after Stop"]});
+	assert!(matches!(run(update), Err(Error::Usage(_))));
 	let Err(Error::Usage(refusal)) = turn.spend() else {
 		panic!("the stopped turn admitted another action");
 	};

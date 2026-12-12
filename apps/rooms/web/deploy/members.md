@@ -209,7 +209,7 @@ On Docker Desktop that mountpoint is inside its VM. For a named volume in a [sto
 
 ## Start a member over
 
-A member whose session no longer opens, such as after a release that cannot read saved sessions, starts over with a new identity. It keeps its project, its files under `bots/`, and what its agent saved in its home. Restore `task-checkpoints/checkpoints.json` from the bot state backup into the new bot state volume while the bot is stopped if you want to carry its shared tasks forward.
+A member whose session no longer opens, such as after a release that cannot read saved sessions, starts over with a new identity. It keeps its project, its files under `bots/`, and what its agent saved in its home. Task handles are scoped to the Rooms link that created them. Restore `task-checkpoints/handles.json` from backup while the bot is stopped when restoring that same link.
 
 1. Stop it with `glowcap apps rooms deployment bots down --dir "$PWD" scout`, and [back up the stopped stack](backup.md).
 2. Run `glowcap apps rooms deployment backup-plan --dir "$PWD"` and find the member's `member-session:/session-state` and `bot:/bot-state` rows. Remove the two Docker volumes their last fields name with `docker volume rm`. Keep the `bot:/bot-state/home` volume.

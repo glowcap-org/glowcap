@@ -17,7 +17,7 @@
 //! | `agent-workspace/` | a bot-wide agent's default working directory |
 //! | `conversations.json` | the conversations the bot keeps state for |
 //! | `reminders/schedules.json` | bounded schedules and their receipt states, atomically replaced under the separate `reminders/lock` lease |
-//! | `task-checkpoints/checkpoints.json` | bot-wide named tasks, atomically replaced under `task-checkpoints/lock` |
+//! | `task-checkpoints/handles.json` | task checkpoints keyed by handle and scoped to Rooms access, atomically replaced under `task-checkpoints/lock` |
 //! | `status.json` | what `bot status` reports |
 //! | `context/<conversation>.json` | the ring of recent lines that did not address the bot |
 //! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent |

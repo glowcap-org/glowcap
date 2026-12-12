@@ -41,9 +41,11 @@ text and file settlement after Close.
 
 The saved directory reaches every room and DM across restarts. Clearing that
 setting restores the current conversation's own directory. Bend checks that
-named checkpoints survive those changes and that writes preserve other tasks
+checkpoints survive those changes and that writes preserve other tasks
 and refuse stale revisions. The Rooms process witness exercises the checkpoint
 command in two rooms and a DM around a bot restart and a directory reset.
+The process checks also cover handle admission, exact revision replay, and
+refusal after a Rooms link replacement.
 [Workspace laws](rooms/bot_workspace_laws/LAWS.bend)
 
 A bot-wide agent session keeps its provider identity while each turn's
