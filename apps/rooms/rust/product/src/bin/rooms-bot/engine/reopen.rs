@@ -55,7 +55,13 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		return Err(Reopened::Gone);
 	};
 	let failed = |error: Error| Reopened::Failed(error.to_string());
-	let workdir = env.store.workdir(stem).map_err(failed)?;
+	let managed_workdir = env.store.workdir(stem).map_err(failed)?;
+	let workdir = env.config.workdir.as_deref().unwrap_or(&managed_workdir);
+	let inbox = env
+		.config
+		.workdir
+		.as_ref()
+		.map(|_| crate::bot::inbox::path(&managed_workdir));
 	let groups = env.store.groups().map_err(failed)?;
 	let state = env.store.harness_state(name, stem);
 	let turn_file = env.store.turn_file(stem).map_err(failed)?;
@@ -76,8 +82,9 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		prompt: "",
 		system: &system,
 		session: Some(&session),
-		workdir: &workdir,
+		workdir,
 		home: &home,
+		inbox: inbox.as_deref(),
 		state: &state,
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,
@@ -93,7 +100,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		(home::TURN_HOME.into(), home.clone().into()),
 	]);
 	let place = Place {
-		workdir: &workdir,
+		workdir,
 		groups: &groups,
 		record: stem,
 	};

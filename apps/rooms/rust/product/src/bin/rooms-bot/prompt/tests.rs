@@ -20,6 +20,7 @@ fn config(glowcap: &str) -> Config {
 		deadline_secs: DEFAULT_DEADLINE_SECS,
 		conversation_limit: DEFAULT_CONVERSATION_LIMIT,
 		instructions: None,
+		workdir: None,
 	}
 }
 

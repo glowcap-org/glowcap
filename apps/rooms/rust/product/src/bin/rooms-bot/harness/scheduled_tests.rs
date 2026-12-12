@@ -8,6 +8,7 @@ fn scheduled_adapters_start_tool_free_without_resuming_a_full_permission_convers
 		session: Some("prior-conversation-session"),
 		workdir: Path::new("/conversation"),
 		home: Path::new("/home"),
+		inbox: None,
 		state: Path::new("/harness-state"),
 		model: Some("test-model"),
 		permission: Permission::Full,

@@ -50,10 +50,12 @@ pub const commands = [_]types.Command{
         setting("watch-detail", "WATCH_DETAIL", "What each turn's card shows every reader: outline shows what the agent did one title to a step, full adds each step's commands, diffs, and results (outline unless set)"),
         setting("deadline", "DEADLINE", "Seconds one reply may take before it is stopped, from 1 up to a day (600 unless set)"),
         setting("glowcap", "GLOWCAP", "Path of the glowcap program the agent runs, when this one was not installed as a package"),
+        setting("workdir", "WORKDIR", "Existing directory the agent works in across rooms and direct messages. Saved with this bot's settings"),
         setting("conversation-limit", "CONVERSATION_LIMIT", "Messages in one conversation the bot answers in an hour (60 unless set)"),
         setting("instructions", "INSTRUCTIONS", "A text file of up to 16,384 bytes of your own instructions for the agent, read for every reply"),
         .{ .long = "login-service", .help = "Use the saved bot settings for a login service. Takes only --dir and ignores Rooms bot setting variables" },
         .{ .long = "no-instructions", .help = "Drop the stored instructions file" },
+        .{ .long = "no-workdir", .help = "Return to separate working directories for each conversation" },
     }, .run = run("serve") },
     .{ .name = "status", .short_help = "Show whether the bot is running and what it last did", .flags = &.{dir}, .run = run("status") },
     .{ .name = "ready", .short_help = "Exit 0 only while a serve holds the bot directory, its access is active, its session answers, and its agent is not refused its sign-in, for a container health check", .flags = &.{dir}, .run = run("ready") },
@@ -92,4 +94,9 @@ pub const commands = [_]types.Command{
     .{ .name = "backgrounds", .short_help = "During a turn, list this conversation’s background commands, or read one", .flags = &.{value("id", "The command to read, with the latest of what it printed")}, .run = during_turn("backgrounds") },
     .{ .name = "stop-background", .short_help = "During a turn, stop a background command in this conversation", .flags = &.{value("id", "The command to stop")}, .run = during_turn("stop-background") },
     .{ .name = "actions", .short_help = "During a turn, list the bot's actions and their outcomes from its own record", .run = during_turn("actions") },
+    .{ .name = "task-checkpoint", .short_help = "During a turn, read or save a named task shared across this bot's conversations", .flags = &.{
+        value("id", "The task's stable identifier"),
+        value("revision", "When saving, the revision you read, or 0 for a new task"),
+        value("text", "When saving, the full shareable checkpoint with progress and next step"),
+    }, .run = during_turn("task-checkpoint") },
 };

@@ -6,12 +6,12 @@
 use crate::bot::{error::Error, ledger::TurnId, rooms::Spot, store};
 use serde::{Deserialize, Serialize};
 use std::{
-	path::Path,
+	path::{Path, PathBuf},
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 /// The most a turn file holds.
-const MAX_TURN_FILE_BYTES: usize = 256;
+const MAX_TURN_FILE_BYTES: usize = 32 * 1024;
 
 /// The variable that names the turn file of the conversation a harness
 /// serves.
@@ -29,18 +29,26 @@ pub struct Current {
 	/// or the main stream.
 	#[serde(default, skip_serializing_if = "Spot::is_main")]
 	pub place: Spot,
+	/// The configured project directory this turn's harness uses.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub workdir: Option<PathBuf>,
 }
 
 impl Current {
 	/// The turn `id`, which sends its lines to `place`, whose reply deadline passes `left` from now. A clock
 	/// before the epoch leaves the deadline unrecorded, and a verb then waits
 	/// its shortest time.
-	pub fn new(id: TurnId, place: Spot, left: Duration) -> Self {
+	pub fn new(id: TurnId, place: Spot, left: Duration, workdir: Option<PathBuf>) -> Self {
 		let ends = SystemTime::now()
 			.checked_add(left)
 			.and_then(|at| at.duration_since(UNIX_EPOCH).ok())
 			.and_then(|ends| u64::try_from(ends.as_millis()).ok());
-		Self { id: id.0, ends, place }
+		Self {
+			id: id.0,
+			ends,
+			place,
+			workdir,
+		}
 	}
 
 	/// When the turn's reply deadline passes.
@@ -51,8 +59,8 @@ impl Current {
 	/// Write this as the turn under way at `path`.
 	pub fn write(&self, path: &Path) -> Result<(), Error> {
 		let (directory, name) = parts(path)?;
-		let text = serde_json::to_string(self).map_err(|error| Error::Usage(error.to_string()))?;
-		rooms_platform::storage::atomic::replace_at(directory, name, [text.as_bytes()])?;
+		let bytes = store::encode(name, self, MAX_TURN_FILE_BYTES)?;
+		rooms_platform::storage::atomic::replace_at(directory, name, [bytes.as_slice()])?;
 		Ok(())
 	}
 

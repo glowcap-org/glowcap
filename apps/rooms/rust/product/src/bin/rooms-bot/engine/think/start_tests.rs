@@ -403,6 +403,7 @@ async fn two_turns(label: &str, takes_next: bool) -> (Vec<String>, Vec<String>) 
 		glowcap: "/bin/true".into(),
 		conversation_limit: 100,
 		instructions: None,
+		workdir: None,
 	};
 	let facts = Facts {
 		access: Access::Active,

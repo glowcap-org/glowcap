@@ -91,7 +91,7 @@ fn a_supervisor_restarts_transport_failures_but_not_revoked_access() {
 /// Flags `serve` reads, and the stand-in's when the build has one.
 fn flags() -> Vec<&'static str> {
 	let mut flags = config::variable_flags();
-	flags.extend([link::REPLACE_FLAG, config::NO_INSTRUCTIONS]);
+	flags.extend([link::REPLACE_FLAG, config::NO_INSTRUCTIONS, config::NO_WORKDIR]);
 	flags.extend(stand_in::FLAGS);
 	flags
 }

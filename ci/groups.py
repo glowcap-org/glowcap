@@ -101,6 +101,7 @@ GROUPS = (
                 bend_proof("test/rooms/answer_write_laws/PROOF.bend"),
                 bend_proof("test/rooms/asker_grace_laws/PROOF.bend"),
                 bend_proof("test/rooms/direct_settlement_laws/PROOF.bend"),
+                bend_proof("test/rooms/bot_workspace_laws/PROOF.bend"),
             ],
         },
     ),
@@ -343,6 +344,19 @@ FOCUSED_PHASES = {"rooms-process", "site-content"}
 # proof that reproduces the pinned Goblins handoff-count rejection.
 NIGHTLY = {
     "bend-proofs": (
+        "test/rooms/bot_workspace_laws/",
+        "apps/rooms/rust/product/src/bin/rooms-bot/config.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/checkpoints.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/act/",
+        "apps/rooms/rust/product/src/bin/rooms-bot/engine/feed/opening.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/engine/reopen.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/engine/think/invocation.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/home.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/prompt/system.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/system.txt",
+        "apps/rooms/rust/product/tests/bot_process/captp_workspace.rs",
+        "cli/app/rooms/bot_commands.zig",
+        "test/cli/rooms_session_command_cases.zig",
         "src/foundation/handle_table.zig",
         "test/foundation/handle_generation_laws/",
         "test/foundation/handle_table_test.zig",

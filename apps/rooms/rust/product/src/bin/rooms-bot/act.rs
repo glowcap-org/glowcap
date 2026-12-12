@@ -1,6 +1,6 @@
 //! The verbs a harness runs during a turn. Each prints one JSON line and
-//! exits. `actions` reads the turn's local record. Every other verb attaches
-//! with the bot directory's link under a fresh identity.
+//! exits. `actions` and `task-checkpoint` work on local records. Verbs that
+//! reach the session attach with the bot directory's link under a fresh identity.
 //! The verbs take no lease and can run while `serve` holds the directory.
 //!
 //! A verb takes its bot directory and its conversation from the harness's
@@ -48,6 +48,7 @@ pub enum Verb {
 	Members,
 	Command,
 	Actions,
+	TaskCheckpoint,
 	Remind,
 	Reminders,
 	CancelReminder,
@@ -60,13 +61,14 @@ pub enum Verb {
 impl Verb {
 	/// The verbs, in the order the prompt shows them. A safe Claude run may
 	/// run these and no other glowcap command.
-	pub const ALL: [Self; 14] = [
+	pub const ALL: [Self; 15] = [
 		Self::Say,
 		Self::Send,
 		Self::Workspace,
 		Self::Members,
 		Self::Command,
 		Self::Actions,
+		Self::TaskCheckpoint,
 		Self::Join,
 		Self::Remind,
 		Self::Reminders,
@@ -91,6 +93,7 @@ impl Verb {
 			Self::Members => "members",
 			Self::Command => "command",
 			Self::Actions => "actions",
+			Self::TaskCheckpoint => "task-checkpoint",
 			Self::Remind => "remind",
 			Self::Schedule => "schedule",
 			Self::Reminders => "reminders",
@@ -112,6 +115,7 @@ impl Verb {
 			Self::Say => verbs::SAY,
 			Self::Send => verbs::SEND,
 			Self::Workspace | Self::Members | Self::Actions | Self::Reminders => &[],
+			Self::TaskCheckpoint => &["id", "revision", "text"],
 			Self::Remind => &["id", "at", "in", "text", "every", "count"],
 			Self::Schedule => &["id", "at", "in", "task", "every", "count"],
 			Self::CancelReminder | Self::Backgrounds | Self::StopBackground => &["id"],
@@ -233,6 +237,7 @@ pub struct Turn {
 	pub id: TurnId,
 	/// Where the lines the turn sends belong.
 	pub place: super::rooms::Spot,
+	workdir: Option<PathBuf>,
 	private_scope: Option<super::rooms::Scope>,
 	/// What this verb may spend, from its own start.
 	pub budget: Budget,
@@ -279,8 +284,9 @@ impl Turn {
 				conversation,
 				id: TurnId(current.id),
 				place: current.place,
-				private_scope: None,
 				budget: Budget::starting(current.deadline()),
+				workdir: current.workdir,
+				private_scope: None,
 			}),
 			_ => Err(Error::Usage(format!(
 				"bot action commands run only during a bot's turn, which sets {TURN_BOT} and {TURN_CONVERSATION} and writes the file {TURN_FILE} names"
@@ -357,6 +363,9 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 		Verb::Workspace => verbs::workspace(&turn).await?,
 		Verb::Members => verbs::members(&turn).await?,
 		Verb::Actions => verbs::actions(&turn)?,
+		Verb::TaskCheckpoint => {
+			super::checkpoints::run(&store::directory(&turn.bot)?, request, || turn.require_running())?
+		}
 		Verb::Remind | Verb::Schedule | Verb::Reminders | Verb::CancelReminder => {
 			reminders::run(request, verb, &turn).await?
 		}

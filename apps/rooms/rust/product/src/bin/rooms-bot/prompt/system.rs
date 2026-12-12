@@ -71,6 +71,15 @@ pub fn system(facts: &Facts<'_>) -> String {
 			),
 			("permission", facts.config.permission.as_str().to_owned()),
 			(
+				"workspace",
+				if facts.config.workdir.is_some() {
+					"Your working directory is shared across rooms and direct conversations. Keep private conversation material out of it."
+				} else {
+					"Keep conversation files in your working directory."
+				}
+				.to_owned(),
+			),
+			(
 				"model",
 				facts.config.model.as_deref().map_or_else(
 					|| "The harness selects the model.".to_owned(),

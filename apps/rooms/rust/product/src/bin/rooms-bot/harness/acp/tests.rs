@@ -11,6 +11,7 @@ fn turn<'a>(workdir: &'a Path, session: Option<&'a str>) -> Turn<'a> {
 		session,
 		workdir,
 		home: Path::new("/bot/home"),
+		inbox: None,
 		state: Path::new("/bot/harness/x"),
 		model: None,
 		permission: Permission::Full,

@@ -201,6 +201,7 @@ fn invocation(dirs: &Dirs, prompt: &str) -> Invocation {
 		session: None,
 		workdir: &dirs.work,
 		home: &dirs.work,
+		inbox: None,
 		state: &dirs.work,
 		model: None,
 		permission: crate::bot::harness::Permission::Full,

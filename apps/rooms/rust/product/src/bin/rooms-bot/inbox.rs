@@ -1,8 +1,8 @@
 //! Attachments in. Before a turn starts, the files its trigger lines carry are
-//! saved into the conversation's working directory, so the harness reads them
-//! as ordinary files. They land in `inbox/<turn>/<n>-<name>` and the prompt
-//! lists each saved path relative to that directory, or why a file was not
-//! saved. A file that cannot be saved never fails the turn.
+//! saved into the conversation's managed directory, so the harness reads
+//! them as ordinary files. They land in `inbox/<turn>/<n>-<name>` and the
+//! prompt lists each saved path, or why a file was not saved. A file that
+//! cannot be saved never fails the turn.
 //!
 //! Each attempt of a turn starts from an empty inbox, so nothing the harness
 //! left there on an earlier attempt passes for a fetched file. The clear
@@ -48,7 +48,7 @@ const DIRECTORY: &str = "inbox";
 /// What became of one attachment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fetched {
-	/// Saved at this path, relative to the conversation's working directory.
+	/// The saved path shown to the agent.
 	Saved(String),
 	/// Not saved, for this reason.
 	Skipped(String),
@@ -78,6 +78,20 @@ fn sanitize(name: &str) -> String {
 
 fn turn_dir(turn: TurnId) -> PathBuf {
 	Path::new(DIRECTORY).join(turn.0.to_string())
+}
+
+/// The managed attachment directory a shared-workdir agent can read.
+pub fn path(workdir: &Path) -> PathBuf {
+	workdir.join(DIRECTORY)
+}
+
+/// Name fetched files from an agent working outside the managed directory.
+pub fn use_absolute_paths(workdir: &Path, files: &mut [Fetched]) {
+	for file in files {
+		if let Fetched::Saved(path) = file {
+			*path = workdir.join(&*path).display().to_string();
+		}
+	}
 }
 
 fn refused(at: &Path) -> String {

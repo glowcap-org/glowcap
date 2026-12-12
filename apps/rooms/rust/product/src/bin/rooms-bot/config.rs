@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 const FILE: &str = "config.json";
 /// The `serve` flag that drops the stored instructions file.
 pub const NO_INSTRUCTIONS: &str = "no-instructions";
+pub const NO_WORKDIR: &str = "no-workdir";
 pub const DEFAULT_DEADLINE_SECS: u64 = 600;
 const MAX_DEADLINE_SECS: u64 = 24 * 60 * 60;
 /// Messages in one conversation the bot answers in an hour, unless set.
@@ -41,6 +42,9 @@ pub struct Config {
 	/// The absolute path of a file whose text each turn adds to the agent's
 	/// instructions.
 	pub instructions: Option<PathBuf>,
+	/// The operator's shared agent working directory, when configured.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub workdir: Option<PathBuf>,
 }
 
 /// A stored document: the settings, and every field beside them, which this
@@ -58,7 +62,7 @@ struct Stored {
 const ADDED: [(&str, &str); 2] = [("watch_detail", "\"outline\""), ("extensions", "\"none\"")];
 
 /// The flags `serve` reads that belong to the configuration.
-pub const FLAGS: [&str; 9] = [
+pub const FLAGS: [&str; 10] = [
 	"harness",
 	"model",
 	"permission",
@@ -68,6 +72,7 @@ pub const FLAGS: [&str; 9] = [
 	"glowcap",
 	"conversation-limit",
 	"instructions",
+	"workdir",
 ];
 
 /// Every setting `serve` reads as a flag or as a variable: [`FLAGS`] and the
@@ -244,7 +249,44 @@ impl Config {
 					.map_or(DEFAULT_CONVERSATION_LIMIT, |stored| stored.conversation_limit),
 			},
 			instructions: instructions_path,
+			workdir: Self::working_directory(stored.as_ref(), request)?,
 		})
+	}
+
+	fn working_directory(stored: Option<&Self>, request: &Request) -> Result<Option<PathBuf>, Error> {
+		let configured = match (request.single("workdir")?, request.named.contains_key(NO_WORKDIR)) {
+			(Some(_), true) if !request.came_from_environment("workdir") => {
+				return Err(Error::Usage(
+					"--workdir and --no-workdir cannot be given together".into(),
+				));
+			}
+			(_, true) => return Ok(None),
+			(Some(path), false) => Some(Path::new(path)),
+			(None, false) => stored.and_then(|settings| settings.workdir.as_deref()),
+		};
+		let Some(path) = configured else { return Ok(None) };
+		let resolved = path.canonicalize().map_err(|error| {
+			Error::Config(format!(
+				"the working directory {} cannot be opened: {error}",
+				path.display()
+			))
+		})?;
+		if !resolved.is_dir() {
+			return Err(Error::Config(format!(
+				"the working directory {} is not a directory",
+				resolved.display()
+			)));
+		}
+		let state = request
+			.state
+			.canonicalize()
+			.map_err(Error::io("resolving the bot state directory"))?;
+		if resolved.starts_with(&state) || state.starts_with(&resolved) {
+			return Err(Error::Config(
+				"choose a working directory separate from the bot state directory".into(),
+			));
+		}
+		Ok(Some(resolved))
 	}
 
 	/// The detail the request's `flag` names, else the stored one, else outline.

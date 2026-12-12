@@ -275,22 +275,29 @@ fn join(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers, 
 async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted, stop: impl Future<Output = ()>) -> Vec<Fetched> {
 	let stem = store::data_stem(&wanted.conversation, env.ledger.borrow().scope(wanted.turn));
 	let ends = inbox::fetch_ends(Instant::now() + STEER_FETCH);
-	let fetched = match env.store.workdir(&stem) {
+	match env.store.workdir(&stem) {
 		Ok(workdir) => {
 			let triggers = std::slice::from_ref(&wanted.trigger);
-			inbox::fetch_more((env.rooms, env.store), &workdir, wanted.turn, triggers, ends, stop).await
+			let mut fetched = inbox::fetch_more((env.rooms, env.store), &workdir, wanted.turn, triggers, ends, stop)
+				.await
+				.into_iter()
+				.next()
+				.unwrap_or_default();
+			if env.config.workdir.is_some() {
+				inbox::use_absolute_paths(&workdir, &mut fetched);
+			}
+			fetched
 		}
 		Err(error) => {
 			let reason = format!("the working directory could not be made: {error}");
-			return wanted
+			wanted
 				.trigger
 				.files
 				.iter()
 				.map(|_| Fetched::Skipped(reason.clone()))
-				.collect();
+				.collect()
 		}
-	};
-	fetched.into_iter().next().unwrap_or_default()
+	}
 }
 
 /// Hold the lines read in turns, oldest first, and answer the lines that wait

@@ -87,8 +87,16 @@ async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<
 	let said = said.join("\n\n");
 	let stem = store::data_stem(&asked.conversation, env.ledger.borrow().scope(id));
 	let places = Places {
-		workdir: env.store.workdir(&stem).map_err(|error| error.to_string())?,
+		workdir: match &env.config.workdir {
+			Some(path) => path.clone(),
+			None => env.store.workdir(&stem).map_err(|error| error.to_string())?,
+		},
 		home: crate::bot::home::path(env.store.root()),
+		inbox: env
+			.config
+			.workdir
+			.as_ref()
+			.map(|_| crate::bot::inbox::path(&store::work_dir(env.store.root(), &stem))),
 	};
 	let producer = env.harness.name();
 	// A turn's lines each open an entry of their own, so each is drawn by the

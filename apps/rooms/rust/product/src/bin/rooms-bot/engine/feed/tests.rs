@@ -15,6 +15,7 @@ pub(super) fn feeding(root: &Scratch) -> Feed {
 	let places = Places {
 		workdir: "/work".into(),
 		home: "/bot".into(),
+		inbox: None,
 	};
 	Feed {
 		inner: RefCell::new(Inner {
@@ -216,6 +217,7 @@ fn every_link_the_bot_posts_watches_at_the_watch_detail_and_holds_no_control() {
 		glowcap: "/bin/true".into(),
 		conversation_limit: 5,
 		instructions: None,
+		workdir: None,
 	};
 	let posted = shown(&config);
 	assert_eq!((posted.detail, posted.controls), (Detail::Full, Controls::none()));

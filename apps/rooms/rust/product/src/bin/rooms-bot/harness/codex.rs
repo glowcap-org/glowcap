@@ -141,7 +141,7 @@ impl Harness for Codex {
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
 		let home = turn.state.to_path_buf();
 		let resume = resumable(turn.session);
-		let mut args: Vec<OsString> = vec!["exec".into()];
+		let mut args: Vec<OsString> = vec!["exec".into(), "-C".into(), turn.workdir.into()];
 		if resume.is_some() {
 			args.push("resume".into());
 		}
@@ -157,9 +157,8 @@ impl Harness for Codex {
 			"-c".into(),
 			format!("developer_instructions={}", toml_string(turn.system)).into(),
 		]);
-		match &resume {
-			Some(session) => args.push(session.into()),
-			None => args.extend(["-C".into(), turn.workdir.into()]),
+		if let Some(session) = &resume {
+			args.push(session.into());
 		}
 		let mut prepare = vec![Prepare::Dir(home.clone())];
 		if let Some(auth) = &self.auth {

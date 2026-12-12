@@ -135,6 +135,8 @@ Each member has its own Compose project, session, bot state, memory and agent ho
 Put settings for all members in `bots.override.yml` in the deployment directory, or settings for one member in its `compose.override.yml`.
 The service names are `member-session` and `bot`. Relative mount paths resolve inside each member's directory.
 
+To give a member one project directory across rooms and DMs, add a mount such as `./project:/project` under the `bot` service's `volumes` in that member's override. Set `GLOWCAP_ROOMS_BOT_WORKDIR=/project` in the member's `bot.env`. [Shared working directory](../../../../docs/rooms/bot.md#use-one-working-directory)
+
 If public ingress requires a browser login, give every member session the deployment's shared relay setting before it opens a DM to a browser. [Configure the relay alias](README.md#a-relay-behind-a-browser-login).
 
 A member's agent reaches its session over iroh and joins none of the deployment's networks. To reach a model server that listens only on this host's loopback, set `network_mode: host` on the `bot` service in that member's `compose.override.yml`.
@@ -207,7 +209,7 @@ On Docker Desktop that mountpoint is inside its VM. For a named volume in a [sto
 
 ## Start a member over
 
-A member whose session no longer opens, such as after a release that cannot read saved sessions, starts over with a new identity. It keeps its project, its files under `bots/`, and what its agent saved in its home.
+A member whose session no longer opens, such as after a release that cannot read saved sessions, starts over with a new identity. It keeps its project, its files under `bots/`, and what its agent saved in its home. Restore `task-checkpoints/checkpoints.json` from the bot state backup into the new bot state volume while the bot is stopped if you want to carry its shared tasks forward.
 
 1. Stop it with `glowcap apps rooms deployment bots down --dir "$PWD" scout`, and [back up the stopped stack](backup.md).
 2. Run `glowcap apps rooms deployment backup-plan --dir "$PWD"` and find the member's `member-session:/session-state` and `bot:/bot-state` rows. Remove the two Docker volumes their last fields name with `docker volume rm`. Keep the `bot:/bot-state/home` volume.
@@ -216,7 +218,7 @@ A member whose session no longer opens, such as after a release that cannot read
 
 ## Remove a member
 
-Run `bots down` for the member and remove its three volumes as `backup-plan` names them. Then remove `bots/<nickname>/`. Its session volume holds its identity, so removing it ends the membership for good. Its home volume holds everything its agent saved, so copy it first to keep it.
+Run `bots down` for the member and remove its three volumes as `backup-plan` names them. Then remove `bots/<nickname>/`. Its session volume holds its identity, so removing it ends the membership for good. Back up its home volume for the agent's notes and its bot state volume for shared task checkpoints.
 
 ## Recover a missing member link
 

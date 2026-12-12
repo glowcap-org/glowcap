@@ -20,6 +20,7 @@ struct Inputs<'a> {
 	origin: &'a super::super::shown_threads::Origin,
 	state: &'a std::path::Path,
 	home: &'a std::path::Path,
+	inbox: Option<&'a std::path::Path>,
 	/// When the reply's deadline passes.
 	ends: Instant,
 }
@@ -32,7 +33,7 @@ async fn invoke<R: Rooms>(
 ) -> Result<Ran, Error> {
 	let left = inputs.ends.saturating_duration_since(Instant::now());
 	let turn_file = env.store.turn_file(inputs.place.record)?;
-	act::turn_file::Current::new(inputs.id, inputs.sends, left).write(&turn_file)?;
+	act::turn_file::Current::new(inputs.id, inputs.sends, left, env.config.workdir.clone()).write(&turn_file)?;
 	let ran = invoke_with(env, inputs, session, (&turn_file, left), stop).await;
 	if let Err(error) = act::turn_file::clear(&turn_file) {
 		// tolerant: a verb run before the next turn then acts for this one, and
@@ -185,6 +186,7 @@ async fn invoke_with<R: Rooms>(
 		session,
 		workdir: inputs.place.workdir,
 		home: inputs.home,
+		inbox: inputs.inbox,
 		state: inputs.state,
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,
@@ -350,7 +352,9 @@ pub(super) async fn attempt<R: Rooms>(
 	};
 	let data_scope = env.ledger.borrow().scope(id).cloned();
 	let stem = store::data_stem(conversation, data_scope.as_ref());
-	let workdir = env.store.workdir(&stem)?;
+	let managed_workdir = env.store.workdir(&stem)?;
+	let workdir = env.config.workdir.as_deref().unwrap_or(&managed_workdir);
+	let inbox = env.config.workdir.as_ref().map(|_| inbox::path(&managed_workdir));
 	let groups = env.store.groups()?;
 	let state = env.store.harness_state(name, &stem);
 	// A thread of one conversation scope waits beside the turns of another,
@@ -368,7 +372,7 @@ pub(super) async fn attempt<R: Rooms>(
 	// out of time.
 	let fetched = inbox::fetch(
 		(env.rooms, env.store),
-		&workdir,
+		&managed_workdir,
 		id,
 		&triggers,
 		inbox::fetch_ends(ends),
@@ -378,9 +382,14 @@ pub(super) async fn attempt<R: Rooms>(
 	if *stop.borrow() {
 		return Ok(Run::NotStarted);
 	}
-	let Some(fetched) = fetched else {
+	let Some(mut fetched) = fetched else {
 		return Ok(super::run_of(env, &format!("turn {}", id.0), Finish::TimedOut));
 	};
+	if inbox.is_some() {
+		for files in &mut fetched {
+			inbox::use_absolute_paths(&managed_workdir, files);
+		}
+	}
 	let listing = home::listing(env.store.root());
 	if listing.unnamed > 0 {
 		env.store.log(&format!(
@@ -470,7 +479,7 @@ pub(super) async fn attempt<R: Rooms>(
 		prompt: &turn_prompt,
 		system: &system,
 		place: Place {
-			workdir: &workdir,
+			workdir,
 			groups: &groups,
 			record: &record,
 		},
@@ -485,6 +494,7 @@ pub(super) async fn attempt<R: Rooms>(
 		},
 		state: &state,
 		home: &home,
+		inbox: inbox.as_deref(),
 		ends,
 	};
 	let stored = if scheduled.is_none() {

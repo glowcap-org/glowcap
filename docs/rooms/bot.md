@@ -67,7 +67,7 @@ When the agent is Claude Code, a task it hands to a subagent is a step that open
 
 When the agent answers, the line's text becomes the answer and the card settles, as done, as failed with the failure line, or as lost when the bot stopped following. An answer too long for one line continues in ordinary lines after it.
 
-What you say to the bot while it works on your message reaches the agent as it works when the agent is Claude Code or Pi. The agent takes it into the work under way, the answer covers both, and the card shows it as asked. A line with a file steers the same way once the bot has saved the file in the agent's working directory, and the agent is told where it is. A line from someone who did not ask for the work waits for the bot's next reply, and so does every line when the agent is Codex. Saying more does not give the reply more time.
+What you say to the bot while it works on your message reaches the agent as it works when the agent is Claude Code or Pi. The agent takes it into the work under way, the answer covers both, and the card shows it as asked. A line with a file steers the same way once the bot has saved the file in the conversation's inbox and told the agent where it is. A line from someone who did not ask for the work waits for the bot's next reply, and so does every line when the agent is Codex. Saying more does not give the reply more time.
 
 In a room, the bot's first answer opens its session, a thread of the room that the bot's chip beside **Send** opens as a chat. Every message in the session reaches the bot without naming it, and each shows who sent it. Typing `/` at the start of a message lists the agent's own commands, and a message that opens with one reaches the agent as written, as work of its own, so the agent runs that command. A message from someone whose work is under way steers that work, and any other message asks for work of its own. A message with only files asks for work as one with words does. Messages in the session carry files as they do in the room, and a file the agent sends from work asked in the session appears in the session.
 
@@ -87,11 +87,34 @@ The bot reads the lines around a mention too. It keeps the last <!-- value ../..
 
 The agent remembers each conversation and works in a directory for its files. If a bot asks you a question by DM after an exchange in a room, answer in that DM. Its next turn can read the most recent private line it posted from the room before your reply.
 
-Each DM keeps its agent session, working directory, and recent messages under the bot access and private opening that received it. Replacing either starts fresh. After an upgrade, files from earlier unscoped DMs stay in their original working directories.
+Each DM keeps its agent session, recent messages, and default working directory under the bot access and private opening that received it. Replacing either starts those records fresh. After an upgrade, files from earlier unscoped DMs stay in their original working directories.
 
 To bring a bot into a listed room, ask it in a DM or a room where it is already listening: “Join the listed room garden.” The bot can join an exact listing in that conversation's directory and report when it has a seat. Repeating the request for the same listing reuses its membership.
 
 For a private room, use `/invite` with the bot's registered nickname. If the direct line is still opening, Rooms waits for it to carry the invitation. The bot's session receives the room access. By default the operator reviews the invitation. Operators can enable automatic acceptance for one registered directory so the bot can join while their browser is closed. [Private room setup](../../apps/rooms/web/deploy/members.md#work-privately)
+
+### Use one working directory
+
+To give an existing bot one project directory for every room and DM, start it with `--workdir`.
+
+```sh
+glowcap apps rooms bot serve --dir "$HOME/.rooms/my-bot" --workdir /path/to/project
+```
+
+Choose an existing directory separate from the bot's state directory. You can also set `GLOWCAP_ROOMS_BOT_WORKDIR`. The bot saves the absolute path and reuses it on restart. Anyone who can ask the bot to do work can ask it to use files in this directory. Conversation history, agent sessions, and incoming attachments still belong to each conversation.
+
+Start the bot with `--no-workdir` to restore separate working directories. Remove the environment setting too if your service sets it on every start.
+
+### Continue a task in another conversation
+
+Ask the bot to save a shareable task by name, such as “Save this as the release review task so we can continue it later.” The bot gives you the task ID. Use that ID to ask the same bot to continue in another room or DM, including after a restart.
+
+The bot keeps the full checkpoint separately from chat history and the working directory. Anyone who can ask this bot to work can ask it to read or update a shared task. Save only progress and next steps that can be shared with all of those conversations.
+
+The agent reads a checkpoint with `task-checkpoint --id <task>` during a message turn. To save, it adds `--text <checkpoint>` and `--revision <number>`. Revision 0 creates a task. An update uses the revision the agent last read, so it has to reconcile any progress another conversation saved first.
+
+Each checkpoint can hold up to 4,096 bytes of text. The bot stores them in a 1 MiB table at `task-checkpoints/checkpoints.json` under the bot's state directory. To archive completed tasks when the table fills, stop the bot, back up that file, and remove the completed task IDs from its JSON object before restarting.
+
 ### Background commands
 
 A bot with `full` permission can leave a command running after its turn, such as a test suite or a development server. The command appears as a step in the turn's card, marked by how it stands, and the step opens a card of its own. The step and the card take the `--id` the agent gave as their name, and the card says at its foot whether the command is running, finished, failed with an exit code, or stopped. The command itself stands under that name, and below it is what the command printed, with its colors.
@@ -134,11 +157,11 @@ Both commands check the bot’s live posting access to that room or DM and start
 
 Each turn tells the agent which harness and permission Rooms selected, and whether Rooms requested a model or left that choice to the harness.
 
-The bot's home is the `home` directory inside the bot directory, the one place the agent keeps across every conversation and restart. `serve` creates it, and the agent saves there what will help it later: notes, scripts, procedures it worked out, and its memories.
+The bot's home is the `home` directory inside the bot directory. It stays with the bot across conversations and restarts, even if you change the working directory. `serve` creates it for the agent's shared notes, scripts, procedures, and memories.
 
 A memory is one small file in `home/memory/` whose first line is a one-line summary. For every reply, the agent is shown a list of its memories, newest first, by file name and summary, so it knows what it saved and opens a file when its summary matters. The list names at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/home.rs MAX_LISTED -->64<!-- /value --> memories and <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/home.rs MAX_LISTING_BYTES -->8,192<!-- /value --> bytes of names and summaries, and says how many more there are. A summary is cut after <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/home.rs MAX_SUMMARY_BYTES -->200<!-- /value --> bytes. A file that is not text, and any symbolic link, is listed by name only, and a `home` or `home/memory/` that is itself a link lists nothing. Files whose names cannot be shown are counted, and the agent is told to list the directory to see them.
 
-The agent is asked to save what would help it next time, and to rewrite a memory that turns out to be wrong, or delete it when it can. A `safe` Claude agent can rewrite a memory but not delete one.
+The agent is asked to maintain useful shared notes. A `safe` Claude agent can rewrite a memory but cannot delete one.
 
 Every conversation shares the same memories, rooms and direct messages alike. So the agent is asked to save only what is fine to repeat anywhere: nothing from a direct message that its sender would not want said in a room, and no secrets. That is an instruction the agent follows, not a rule the bot enforces, so look through the home now and then.
 
@@ -180,6 +203,7 @@ Rooms posts the agent’s final message in the conversation. During a turn trigg
 | --- | --- |
 | `say` | Post a line in the turn's conversation, in another with `--conversation <id>`, or with `--dm <nickname>` privately to a member. |
 | `send` | Send files from its working directory, up to <!-- value ../../apps/rooms/rust/application/src/room/line.rs MAX_MESSAGE_FILES -->8<!-- /value --> at a time, to the same places as `say`. It waits for the room to hold the files and prints how they ended, as the paragraph below says. |
+| `task-checkpoint` | Read or update a shared task by ID, with a revision check on writes. |
 | `workspace` | List the bot’s saved conversations and its own nickname. |
 | `members` | In a turn from a room hosted by the Rooms server, list the current members and any kind or introduction each has shared. These are self-descriptions. A direct conversation has no room roster. |
 | `command` | Run any other session command the access's rights allow, such as editing or withdrawing a line, or closing a direct message. |
@@ -292,7 +316,7 @@ So a first run with `--harness codex`, `--harness pi`, or an ACP adapter also ne
 For a `safe` Claude agent, the bot's flags set these limits, and Claude Code refuses without asking whatever they do not allow:
 
 - The agent has four tools: reading, writing, and editing files, and a shell.
-- The file tools work only under its working directory and its home.
+- The file tools can read and write under its working directory and its home. With a shared working directory, they can also read the current conversation's attachment inbox.
 - The shell runs only a command that starts with the bot's `glowcap` and one of the bot's own commands.
 
 The shell limit matches only how a command starts, so what else the command may carry is up to Claude Code. The Claude Code version this project tests with, `CLAUDE_CODE_VERSION` in [`.devcontainer/pins.sh`](../../.devcontainer/pins.sh), denied a bot command with an environment prefix, a redirection, or a command substitution, and a read outside the working directory and home. That is how that version behaved, and another version may differ.
@@ -388,7 +412,8 @@ The cursor, the turn counts, and the counts kept in `turns.json` show only what 
 | `status.last_error` | The last failure of reading the session, running a turn, sending a line, or saving the bot's own state, and which of these it was in `during`: `receiving`, `thinking`, `sending`, or `saving`. It stays until that activity next succeeds. A failure to settle a `--dm` open or an agent's action, or to list the receipts the access holds, shows here as `sending` when the session failed and `saving` when the bot's own files did, and it clears when a later list answers. A line the session is slow to take shows here, and so does a line given up on, until a later line posts. An agent's action whose line the bot could not keep yet, because its workspace was moving or the session did not answer, shows here as `sending` with the action's operation and the cause, and clears when the bot keeps the line. |
 | `status.unanswered` | The last turn the agent could not answer, with its next step, in fixed words that never quote the agent. `bot.log` holds what the agent printed. The `kind` is `sign-in`, `usage-limit`, `declined`, `outage`, `crash`, or `null`. It clears when a later turn is answered or the bot restarts. |
 | `agent.harness`, `agent.model`, `agent.permission`, `agent.watch_detail` | The settings currently saved in the bot directory. A restart with new flags reports its selection in `status` while it connects and saves the settings once the session answers. Editing the saved settings takes effect on the next start. An unconfigured bot reports a null agent. |
-| `agent.conversation_work_root` | Each conversation has its own working directory under this path. |
+| `agent.conversation_work_root` | The bot keeps each conversation's inbox and default working directory under this path. |
+| `agent.workdir` | The shared working directory, shown when configured. |
 | `home.path` | The home shared across conversations. Files here survive a restart. |
 | `home.memories` | How many memories `home/memory/` holds now. |
 
@@ -478,5 +503,5 @@ The agent can finish a turn quietly. Otherwise the bot sends its answer or a lin
 - A file sent to the bot is fetched from the sender's machine when its turn starts, because the sender holds the file and the session keeps no copy. Fetching may use half of what is left of the reply's deadline, and the agent is told of a file not saved by then as skipped. A sender that has disconnected leaves the file unsaved, and the agent is told it could not be fetched.
 - One reply answers at most <!-- value ../../apps/rooms/rust/application/src/live/transcript.rs MAX_ROOM_ASKERS -->8<!-- /value --> waiting lines of a conversation. The rest wait for the next reply.
 - One bot directory serves one session and one `serve` at a time. A second `serve` for the same directory is refused.
-- The bot keeps recent lines, a working directory, and the agent's saved conversation for at most <!-- value ../../apps/rooms/rust/application/src/content/session/workspace.rs MAX_CONVERSATIONS -->256<!-- /value --> conversations. Past that, it removes all of them for the conversation it heard from longest ago, and that conversation starts fresh the next time it addresses the bot.
+- The bot keeps recent lines, managed files, and the agent's saved conversation for at most <!-- value ../../apps/rooms/rust/application/src/content/session/workspace.rs MAX_CONVERSATIONS -->256<!-- /value --> conversations. Past that, it removes these records for the conversation it heard from longest ago. Files in a configured shared working directory stay in place.
 - The session keeps its last <!-- value ../../apps/rooms/rust/runtime/src/session/managed/activity.rs MAX_EVENTS -->4,096<!-- /value --> activity events. When a line's fate is unknown and its event has already left that window, the bot cannot find it, so it moves on without sending the line again. A session restart has the same effect.

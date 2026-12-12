@@ -39,13 +39,16 @@ impl Claude {
 	/// `./**` is the working directory, and `//<path>/**` the absolute home.
 	/// The shell may run only the bot's own actions, never another glowcap
 	/// command, because those can reach other sessions and other files.
-	fn safe_rules(glowcap: &str, home: &str) -> Vec<String> {
+	fn safe_rules(glowcap: &str, home: &str, inbox: Option<&Path>) -> Vec<String> {
 		let mut rules = Vec::new();
 		for tool in ["Read", "Write", "Edit"] {
 			rules.push(format!("{tool}(./**)"));
 		}
 		for tool in ["Read", "Write", "Edit"] {
 			rules.push(format!("{tool}(/{home}/**)"));
+		}
+		if let Some(inbox) = inbox {
+			rules.push(format!("Read(/{}/**)", inbox.display()));
 		}
 		for verb in crate::bot::act::Verb::ALL.map(crate::bot::act::Verb::name) {
 			rules.push(format!("Bash({glowcap} apps rooms bot {verb})"));
@@ -403,9 +406,13 @@ impl Harness for Claude {
 				args.extend(SAFE_DENIED.map(Into::into));
 				args.push("--allowedTools".into());
 				args.extend(
-					Self::safe_rules(&self.glowcap.to_string_lossy(), &turn.home.to_string_lossy())
-						.into_iter()
-						.map(Into::into),
+					Self::safe_rules(
+						&self.glowcap.to_string_lossy(),
+						&turn.home.to_string_lossy(),
+						turn.inbox,
+					)
+					.into_iter()
+					.map(Into::into),
 				);
 			}
 		}

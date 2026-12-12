@@ -88,6 +88,7 @@ implementation as the authority in prose.
   Wire each into its layer's `fuzz_test.zig` replay.
 - `test/support`: shared helpers, including copy utilities.
 - `test/interface`: compiler descriptions and independent application message fixtures.
+- `test/rooms`: Rooms product laws, with live witnesses in the owning app.
 - `test/api_surface_test.zig`: references every exported declaration.
 - The root of `test/`: the compile roots, which are the suite roots, the
   LMDB and SQLite suite roots, and the process probes. A Zig module is bounded
