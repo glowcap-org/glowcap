@@ -282,20 +282,24 @@ Deno.test("webSocketChannel keeps an I/O error primary while joining physical cl
 });
 
 Deno.test("webSocketChannel returns a close refusal to its lifecycle owner", async () => {
+	takeRuntimeFailures();
 	const refusal = new Error("close refused");
 	class RefusingWebSocket extends FakeWebSocket {
 		override close(): void {
 			throw refusal;
 		}
 	}
-	const channel = webSocketChannel(new RefusingWebSocket() as unknown as WebSocket);
-	try {
-		await channel.close();
-	} catch (error) {
-		assertEquals(error, refusal);
-		return;
-	}
-	throw new Error("expected the close refusal to remain observable");
+	const ws = new RefusingWebSocket();
+	ws.readyState = WebSocket.CONNECTING;
+	const channel = webSocketChannel(ws as unknown as WebSocket);
+	let observed: unknown;
+	await channel.close().catch((error) => observed = error);
+	assertEquals(observed, refusal);
+	ws.error();
+	let readError: unknown;
+	await channel.read().catch((error) => readError = error);
+	assertIncludes(String(readError), "WebSocket error");
+	assertEquals(takeRuntimeFailures().length, 1);
 });
 
 Deno.test("webSocketChannel preserves a non-Error close refusal", async () => {

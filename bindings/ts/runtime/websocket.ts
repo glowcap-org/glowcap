@@ -217,6 +217,7 @@ export function webSocketChannel(
 		try {
 			ws.close(code, reason);
 		} catch (error) {
+			cancelledOpening = false;
 			retainCloseFailure(error);
 			finishClose();
 		}
