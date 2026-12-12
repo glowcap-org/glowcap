@@ -16,6 +16,8 @@ import {
 	liveWaitingOnYou,
 } from "../../lib/text/live.ts";
 import { liveSessionOpenName } from "../../lib/text/session_chips.ts";
+import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../lib/text/live_opened.ts";
+import { waitForActConfirmation } from "../../web/ui/live/act.ts";
 import { parseTranscript, type Transcript } from "../../lib/live/transcript.ts";
 import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
 import type { LivePlace } from "../../web/ui/live/place.ts";
@@ -113,4 +115,22 @@ Deno.test("two asks from one member in different spellings name one asker", () =
 	const waits = waitsOf({ ...base, entries: [...base.entries, again] });
 	assertEquals(waits?.askers, ["ann"], "one asker, in the spelling first heard");
 	assertEquals(waitingSaid(waits, room("bo")), liveWaitingOnAskers(["ann"]));
+});
+
+Deno.test("a posted control reports when confirmation is missing", async () => {
+	for (
+		const [verb, message] of [
+			["answer", liveAnswerUnconfirmed],
+			["stop", liveStopUnconfirmed],
+			["set", liveSettingUnconfirmed],
+		] as const
+	) {
+		assertEquals(await waitForActConfirmation(new AbortController().signal, verb, 0), message);
+	}
+
+	const closing = new AbortController();
+	const waiting = waitForActConfirmation(closing.signal, "answer");
+	closing.abort();
+	assertEquals(await waiting, undefined);
+	assertEquals(await waitForActConfirmation(closing.signal, "stop"), undefined);
 });
