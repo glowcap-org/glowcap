@@ -8,9 +8,9 @@ import { type ControlPress, useControl } from "../control.tsx";
 import type { LiveCall } from "../kind.ts";
 import { isClosed } from "./progress.ts";
 
-export function useStop(transcript: Transcript, call: LiveCall | null): ControlPress | null {
+export function useStop(transcript: Transcript, call: LiveCall | null, readOnly = false): ControlPress | null {
 	const control = useControl(call, transcript.head.stop, TRANSCRIPT_STOP_VERB);
-	const asked = useAsked(transcript, control == null && !isClosed(transcript.head.progress));
+	const asked = useAsked(transcript, !readOnly && control == null && !isClosed(transcript.head.progress));
 	const act = useAct("stop", asked, () => "");
 	return control ?? act;
 }

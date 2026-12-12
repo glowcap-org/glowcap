@@ -23,12 +23,12 @@ import { useStop } from "./Stop.tsx";
 import { WithinChip, withinOf } from "./Within.tsx";
 import { useWaiting } from "./waiting.ts";
 
-export function TranscriptStatus({ value, call, under }: LiveDrawn<Transcript>) {
+export function TranscriptStatus({ value, call, under, readOnly }: LiveDrawn<Transcript>) {
 	const { head } = value;
-	const stop = useStop(value, call);
+	const stop = useStop(value, call, readOnly);
 	const within = withinOf(value, under);
 	const word = progressWord(head.progress);
-	const waiting = useWaiting(value, call != null, word === "waiting").said;
+	const waiting = useWaiting(value, call != null, word === "waiting", readOnly).said;
 	return (
 		<LiveStatus
 			beneath={under == null ? null : <StillRunning value={value} under={under} />}
@@ -76,10 +76,11 @@ function useFirstDrawn(entries: readonly TranscriptEntry[]): ReadonlySet<number>
 	return first.current;
 }
 
-export function TranscriptBody({ value, call, under }: LiveDrawn<Transcript>) {
+export function TranscriptBody({ value, call, under, readOnly }: LiveDrawn<Transcript>) {
 	const first = useFirstDrawn(value.entries);
 	const ended = endedOn(value);
-	const asker = askedTurn(value, useLivePlace());
+	const place = useLivePlace();
+	const asker = !readOnly && askedTurn(value, place);
 	return (
 		<RequestCall value={call}>
 			<RequestAsker value={asker}>

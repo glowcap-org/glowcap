@@ -10,12 +10,12 @@ import {
 	liveWaitingOnOriginalAsker,
 	liveWaitingOnYou,
 } from "../../../../lib/text/live.ts";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { sameName } from "../../../../lib/limits.ts";
 import { openRequest, parseTranscript, QUESTION, type Transcript } from "../../../../lib/live/transcript.ts";
 import type { Opened, Wanted } from "../../session/managed/following.ts";
 import { useConversationPosting } from "../../hooks.ts";
-import { askedBy, askersOf } from "../act.ts";
+import { ActAvailable, askedBy, askersOf } from "../act.ts";
 import { type LivePlace, useLivePlace } from "../place.ts";
 import { useFollowing, useThread } from "../session_thread.ts";
 
@@ -90,11 +90,13 @@ export function useWaiting(
 	transcript: Transcript,
 	calls: boolean,
 	waiting: boolean,
+	readOnly = false,
 ): { said: string; onReader: boolean } {
 	const place = useLivePlace();
+	const acts = useContext(ActAvailable);
 	const canPost = useConversationPosting(place?.conv);
-	const at = place?.conv == null || canPost ? place : null;
-	const { turn, turnCalls } = useThread(waiting ? place?.line ?? null : null);
+	const at = !readOnly && (calls || acts) && (place?.conv == null || canPost) ? place : null;
+	const { turn, turnCalls } = useThread(waiting && !readOnly ? place?.line ?? null : null);
 	const waits = (turn == null ? null : waitsOf(turn, turnCalls)) ?? waitsOf(transcript, calls);
 	const notice = waitingNotice(transcript.entries.at(-1));
 	return { said: waitingSaid(waits, at, notice), onReader: waitsOnReader(waits, at) };

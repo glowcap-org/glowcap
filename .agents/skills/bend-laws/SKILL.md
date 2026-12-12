@@ -11,9 +11,11 @@ Bend checks proof models under `test/`. Keep it in the proof toolchain.
 
 1. **Find the contract.** Name the owning code and read the spec or decision
    that defines its behavior. Start with the [existing books](../../../test/README.md#bend-proofs).
-   Look for a rule over values, paths, or schedules. Reuse a law that already
-   covers it. Migrate when the law and its implementation evidence are easier
-   to maintain than the cases they replace or would take to cover the rule.
+   Look for a rule over values, paths, or schedules. Start deterministic
+   coverage with that law and extend its existing book where one owns it.
+   When touching existing tests, group the cases that exercise the same
+   guarantee and migrate them to one quantified law when the model can
+   cover the guarantee faithfully.
 2. **State the law.** Put the model and laws beside the owning tests.
    Follow the [release laws](../../../test/engine/held_resolution_laws/LAWS.bend)
    and their [proof bodies](../../../test/engine/held_resolution_laws/PROOF.bend).
@@ -24,8 +26,9 @@ Bend checks proof models under `test/`. Keep it in the proof toolchain.
    book or `test/support/`.
 3. **Tie it to the implementation.** Use a compact Zig witness for each
    distinct path, or [compare with Bend](../../../test/loam/access/policy_laws/bounds/table_test.zig)
-   when the model supplies expected results. Name the cases the law
-   subsumes and remove repeated fixtures in the same change.
+   when the model supplies expected results. Map the existing cases to the
+   law and its witnesses. Remove repeated fixtures once that evidence
+   exercises their guarantees.
 
    Keep implementation checks for allocation, copying, timing, parsing,
    cryptography, foreign code, live interop, and durable effects. Keep
