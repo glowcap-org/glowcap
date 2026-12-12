@@ -22,7 +22,9 @@ impl Pending {
 
 	pub(super) fn push(&mut self, mut lines: Vec<String>) -> Result<(), Error> {
 		let bytes = lines.iter().fold(self.bytes, |total, line| {
-			total.saturating_add(mem::size_of::<String>()).saturating_add(line.capacity())
+			total
+				.saturating_add(mem::size_of::<String>())
+				.saturating_add(line.capacity())
 		});
 		if bytes > MAX_BATCH_BYTES {
 			return Err(Error::io("writing adapter output")(io::Error::new(
@@ -63,11 +65,7 @@ fn write_client(stdout: &mut impl Write, lines: Vec<String>) -> io::Result<()> {
 	stdout.flush()
 }
 
-pub(super) async fn flush(
-	writes: mpsc::Sender<Vec<String>>,
-	mut pending: Pending,
-	written: oneshot::Receiver<()>,
-) {
+pub(super) async fn flush(writes: mpsc::Sender<Vec<String>>, mut pending: Pending, written: oneshot::Receiver<()>) {
 	if !pending.is_empty() {
 		let _ = writes.send(pending.take()).await;
 	}

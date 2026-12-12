@@ -299,7 +299,10 @@ impl Feed {
 	async fn await_publication(&self) {
 		let publication = self.publication.take();
 		let can_link = self.direct.borrow().original()
-			&& matches!(self.inner.borrow().state, Lifecycle::Feeding { .. } | Lifecycle::Idle { .. });
+			&& matches!(
+				self.inner.borrow().state,
+				Lifecycle::Feeding { .. } | Lifecycle::Idle { .. }
+			);
 		if let Some(mut publication) = publication.filter(|_| can_link) {
 			// The publisher may be blocked on optional hosting. A successful
 			// reply still closes its record if the view cannot link in time.

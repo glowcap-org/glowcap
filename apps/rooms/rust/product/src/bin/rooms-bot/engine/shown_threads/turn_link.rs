@@ -345,7 +345,10 @@ pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) 
 			Opening {
 				origin: view.origin.clone(),
 				admitted: view.admitted,
-				turn: view.turn.as_ref().map(|turn| (turn.feed.handle(), Rc::downgrade(&turn.publication))),
+				turn: view
+					.turn
+					.as_ref()
+					.map(|turn| (turn.feed.handle(), Rc::downgrade(&turn.publication))),
 				retired: false,
 			},
 		);

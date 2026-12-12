@@ -524,7 +524,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Owner<P> {
 		match asked {
 			FromProcess::Attach { .. } => self.fronts.borrow_mut().prune(table),
 			FromProcess::Open { kind, state, under } => {
-				let object = table.open(process, kind, state, under, now, out).map_err(job::admission_line)?;
+				let object = table
+					.open(process, kind, state, under, now, out)
+					.map_err(job::admission_line)?;
 				return Ok(wire::opened(object));
 			}
 			FromProcess::Change { object, change } => {

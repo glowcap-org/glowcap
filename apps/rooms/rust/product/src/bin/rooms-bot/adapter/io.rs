@@ -511,7 +511,10 @@ fn forward(
 				if bytes.last() == Some(&b'\r') {
 					bytes.pop();
 				}
-				if to.blocking_send(line(String::from_utf8_lossy(&bytes).into_owned())).is_err() {
+				if to
+					.blocking_send(line(String::from_utf8_lossy(&bytes).into_owned()))
+					.is_err()
+				{
 					return;
 				}
 				continue;

@@ -568,24 +568,32 @@ fn an_answer_reaches_pi_while_the_adapters_stdout_is_blocked() {
 	let script = format!("{before}{turn}{after}");
 	let (blocked, waiting) = mpsc::sync_channel(1);
 	let (resume, resumed) = mpsc::sync_channel(1);
-	let mut adapter = Adapter::with_stdout("bot-adapter-receipt-under-pressure", false, &script, move |stdout, send| {
-		let mut stdout = BufReader::new(stdout);
-		let mut line = String::new();
-		while stdout.read_line(&mut line).is_ok_and(|bytes| bytes > 0) {
-			let packet: Value = serde_json::from_str(&line).unwrap();
-			let question = packet["method"] == "elicitation/create";
-			if send.send(packet).is_err() {
-				return;
+	let mut adapter = Adapter::with_stdout(
+		"bot-adapter-receipt-under-pressure",
+		false,
+		&script,
+		move |stdout, send| {
+			let mut stdout = BufReader::new(stdout);
+			let mut line = String::new();
+			while stdout.read_line(&mut line).is_ok_and(|bytes| bytes > 0) {
+				let packet: Value = serde_json::from_str(&line).unwrap();
+				let question = packet["method"] == "elicitation/create";
+				if send.send(packet).is_err() {
+					return;
+				}
+				if question {
+					let burst = stdout.fill_buf().unwrap();
+					assert!(
+						!burst.is_empty() && !burst.contains(&b'\n'),
+						"read more than a piece of the burst"
+					);
+					blocked.send(()).unwrap();
+					resumed.recv_timeout(Duration::from_secs(10)).unwrap();
+				}
+				line.clear();
 			}
-			if question {
-				let burst = stdout.fill_buf().unwrap();
-				assert!(!burst.is_empty() && !burst.contains(&b'\n'), "read more than a piece of the burst");
-				blocked.send(()).unwrap();
-				resumed.recv_timeout(Duration::from_secs(10)).unwrap();
-			}
-			line.clear();
-		}
-	});
+		},
+	);
 	let (receipt, receipts) = mpsc::sync_channel(1);
 	let stderr = adapter.child.stderr.take().unwrap();
 	std::thread::spawn(move || {
@@ -601,10 +609,14 @@ fn an_answer_reaches_pi_while_the_adapters_stdout_is_blocked() {
 	assert_eq!(adapter.until(0)[0]["result"]["_meta"][meta], true);
 	adapter.request(1, "session/new", json!({"cwd": adapter.cwd, "mcpServers": []}));
 	adapter.until(1);
-	adapter.request(2, "session/prompt", json!({
-		"sessionId": SESSION,
-		"prompt": [{"type": "text", "text": "ask a question"}]
-	}));
+	adapter.request(
+		2,
+		"session/prompt",
+		json!({
+			"sessionId": SESSION,
+			"prompt": [{"type": "text", "text": "ask a question"}]
+		}),
+	);
 	adapter.until(2);
 	let question = loop {
 		let packet = adapter.output.recv_timeout(Duration::from_secs(5)).unwrap();

@@ -96,6 +96,10 @@ fn a_nested_room_turn_keeps_its_exact_session_when_the_reply_finishes_first() {
 	assert_eq!(linked["kind"], "thread", "{ended}");
 	let reference = linked["reference"].as_u64().unwrap();
 	let exact_link = format!("under={record} number={reference} target={shown}");
-	assert!(rig.calls().iter().any(|call| call["call"] == "link" && call["text"] == exact_link));
+	assert!(
+		rig.calls()
+			.iter()
+			.any(|call| call["call"] == "link" && call["text"] == exact_link)
+	);
 	assert!(bot.stop().success());
 }
