@@ -125,10 +125,12 @@ Attach `_meta["rooms.glowcap.dev:userMessageId"]` to a work update inside the
 update, or to an interaction request in its params. Use the ACP `messageId`
 of the prompt that originated the work. Keep the original ID when the work
 runs late. Rooms matches it to a prompt acknowledged and echoed in the
-current turn. The first update of an agent message, thought, tool call, or
-child session needs this origin. Later updates can use their stable IDs to
-refer to work already identified in this turn. Plans and notices need the
-origin on every update.
+current turn.
+
+The first update of an agent message, thought, tool call, or child session
+needs this origin. Later updates can use their stable IDs to refer to work
+already identified in this turn. Plans and notices need the origin on every
+update.
 
 An interaction can also use a child session identified in the current turn.
 A root request can name a current active `toolCallId` or provide a permission
