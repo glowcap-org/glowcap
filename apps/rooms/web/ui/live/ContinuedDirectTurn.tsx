@@ -5,11 +5,15 @@ import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { parseTranscript } from "../../../lib/live/transcript.ts";
 import {
 	liveDirectContinuationChecking,
+	liveDirectContinuationEmpty,
+	liveDirectContinuationFound,
+	liveDirectContinuationLoading,
 	liveDirectContinuationRetrying,
 	liveDirectContinuationUnconfirmed,
 } from "../../../lib/text/live.ts";
 import { useConversationPosting, useFollowedBy } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
+import { useProgress } from "../presentation.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { ActAvailable } from "./act.ts";
 import { followProblem } from "./frame.ts";
@@ -42,6 +46,15 @@ export function ContinuedDirectNotice({ retry, pending, retryRef }: {
 	);
 }
 
+/** Announce the result of finding the links before any individual follow settles. */
+export function ContinuedDirectResult({ found }: { found: boolean | null }) {
+	return (
+		<span className="unseen" role="status">
+			{found == null ? "" : found ? liveDirectContinuationFound : liveDirectContinuationEmpty}
+		</span>
+	);
+}
+
 export function ContinuedDirectTurn(
 	{ link, poster, conversation, mobile, open, onOpen }: {
 		link: string;
@@ -61,6 +74,10 @@ export function ContinuedDirectTurn(
 	const wanted = useContinuedWatch(link);
 	const followed = useFollowedBy(following, wanted);
 	const problem = followProblem(followed);
+	const loading = useProgress(
+		followed == null || followed.phase === "asking" ||
+			(followed.phase === "stopped" && followed.stopped === "opening"),
+	);
 	const transcript = followed?.phase === "following" ? parseTranscript(followed.copy.state) : null;
 	const active = transcript != null && !isClosed(transcript.head.progress) ? transcript : null;
 	const progress = active?.head.progress;
@@ -80,6 +97,9 @@ export function ContinuedDirectTurn(
 					onRetry={() => following?.retry(wanted)}
 					spoken
 				/>
+			)}
+			{!open && loading && (
+				<LiveNote note={liveDirectContinuationLoading} retry={false} onRetry={() => {}} spoken />
 			)}
 			{active != null && (
 				<SessionChipView

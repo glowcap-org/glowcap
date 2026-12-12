@@ -150,6 +150,14 @@ fn retrying_declines_waiting_requests() {
 	);
 	let entry = record.transcript().entry(step).unwrap();
 	assert_eq!(entry.status, Status::Declined);
+	assert_eq!(record.transcript().head().progress, Progress::Working);
+
+	act(&mut record, Act::AgentAvailability { waiting: true }, 30);
+	assert_eq!(record.transcript().head().progress, Progress::Waiting);
+	assert_eq!(last(&record).title, "Waiting for the agent to become available.");
+	act(&mut record, Act::AgentAvailability { waiting: false }, 40);
+	assert_eq!(record.transcript().head().progress, Progress::Working);
+	assert_eq!(replayed(&record.take()), *record.transcript());
 }
 
 #[test]

@@ -323,10 +323,13 @@ async fn change_parked<R: Rooms>(
 		}
 		Err(_) => return Err(UNANSWERED),
 	};
-	// The session opens once it reports its settings, and takes changes then.
-	let mut opening = started.watch.reported.clone();
-	if !matches!(timeout(wait, opening.changed()).await, Ok(Ok(()))) {
-		return Err(UNANSWERED);
+	// A shared reopen already confirmed the session. Its provider may omit
+	// settings and other reports when resuming.
+	if !shared {
+		let mut opening = started.watch.reported.clone();
+		if !matches!(timeout(wait, opening.changed()).await, Ok(Ok(()))) {
+			return Err(UNANSWERED);
+		}
 	}
 	// The provider is shared, but this call still belongs to its exact view.
 	// Preserve the resumed worker for other views even if this one departed.

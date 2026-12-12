@@ -115,5 +115,6 @@ export const liveWaitingOnAskers = (askers: readonly string[]) =>
 export const liveDirectContinuationUnconfirmed = "Couldn't finish reconnecting to a pending question.";
 export const liveDirectContinuationChecking = "Checking for pending questions…";
 export const liveDirectContinuationRetrying = "Reconnecting to pending questions…";
-export const liveDirectContinuationRecovered = "Reconnected to pending questions.";
-export const liveDirectContinuationEmpty = "No pending questions to reconnect to.";
+export const liveDirectContinuationFound = "Found records for pending questions.";
+export const liveDirectContinuationEmpty = "No pending question records found.";
+export const liveDirectContinuationLoading = "Loading a recovered turn…";

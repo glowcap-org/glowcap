@@ -402,6 +402,36 @@ fn a_setting_changed_on_a_parked_session_starts_its_process_and_applies() {
 }
 
 #[test]
+fn a_shared_setting_reopens_with_no_optional_reports() {
+	let rig = hosting("bot-shared-settings-quiet-resume");
+	rig.idle_ms.set(Some(300));
+	rig.reopen_ms.set(Some(1000));
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_cursor(1);
+	let room = first_listed_turn(&rig);
+	let word = opened(&rig);
+	let on = link(&rig, 1);
+	let workdir = rig.dir.join("agent-workspace");
+	let group = rig.dir.join("groups/~agent");
+	eventually("the shared worker to finish closing", || {
+		(!group.exists()).then_some(())
+	});
+
+	std::fs::write(workdir.join("quiet-resume"), []).unwrap();
+	act(&rig, 2, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
+	eventually("the setting to change on the resumed session", || {
+		(hosted(&rig, room)["settings"][0]["value"]["choice"]["current"] == "large").then_some(())
+	});
+	assert_eq!(read(workdir.join("set.log")), "model \"large\"\n");
+	assert_eq!(hosted(&rig, room)["turns"].as_array().unwrap().len(), 1);
+	assert_eq!(threads(&rig), [room]);
+	assert!(bot.stop().success());
+}
+
+#[test]
 fn a_shared_settings_reopen_clears_only_a_confirmed_missing_session() {
 	let rig = hosting("bot-shared-settings-missing");
 	rig.idle_ms.set(Some(300));

@@ -1,5 +1,5 @@
 //! The first direct Answer control follows the private continuation offer.
-use super::{ActsOn, Feed, HOSTING_DEADLINE, Offer, Rooms, RoomsError, TranscriptChange, within};
+use super::{ActsOn, Feed, Offer, Rooms, RoomsError, TranscriptChange, within};
 use crate::bot::{engine::feed::Inner, record::Out, rooms::RoomsErrorKind};
 use rooms_application::live::{
 	Held,
@@ -12,6 +12,8 @@ use tokio::{
 };
 
 pub(super) const OFFER_RETRY_DELAY: Duration = Duration::from_millis(300);
+const OFFER_BUDGET: Duration = Duration::from_secs(1);
+const FIRST_OFFER_BOUND: Duration = Duration::from_millis(500);
 const RECOVERY_UNCONFIRMED: &str = "Rooms could not confirm recovery. You can still answer here.";
 
 impl Feed {
@@ -101,17 +103,24 @@ impl Feed {
 			let offer = state.offer.take()?;
 			(offer, state.origin.as_ref()?.scope.clone())
 		};
+		// The reciprocal inbox is optional. Keep most of the remaining
+		// question window for posting and using Answer on the original card.
+		let now = Instant::now();
+		let budget = (self.offer_deadline(&offer)?.saturating_duration_since(now) / 4).min(OFFER_BUDGET);
+		let until = now + budget;
 		let send = || rooms.offer_direct_continuation(&scope, self.handle, &offer);
-		let first = self.try_direct_offer(&offer, send()).await?;
+		let first = self
+			.try_direct_offer(&offer, now + budget.min(FIRST_OFFER_BOUND), send())
+			.await?;
 		if let Err(error) = &first
-			&& let Some(at) = self.offer_retry_at(&offer, error, Instant::now())
+			&& let Some(at) = self.offer_retry_at(&offer, error, Instant::now(), until)
 		{
 			tokio::select! {
 				biased;
 				() = ended.notified() => return None,
 				() = sleep_until(at) => {}
 			}
-			return self.try_direct_offer(&offer, send()).await;
+			return self.try_direct_offer(&offer, until, send()).await;
 		}
 		Some(first)
 	}
@@ -123,26 +132,35 @@ impl Feed {
 			.then(|| Instant::from_std(question.issuer.deadline()))
 	}
 
-	pub(super) fn offer_retry_at(&self, offer: &Offer, error: &RoomsError, now: Instant) -> Option<Instant> {
+	pub(super) fn offer_retry_at(
+		&self,
+		offer: &Offer,
+		error: &RoomsError,
+		now: Instant,
+		until: Instant,
+	) -> Option<Instant> {
 		if !matches!(error.kind, RoomsErrorKind::Unreachable | RoomsErrorKind::Uncertain) {
 			return None;
 		}
 		let wait = error.retry_after.unwrap_or_default().max(OFFER_RETRY_DELAY);
 		let at = now.checked_add(wait)?;
-		(at < self.offer_deadline(offer)?).then_some(at)
+		(at < until.min(self.offer_deadline(offer)?)).then_some(at)
 	}
 
 	pub(super) async fn try_direct_offer(
 		&self,
 		offer: &Offer,
+		until: Instant,
 		send: impl Future<Output = Result<(), RoomsError>>,
 	) -> Option<Result<(), RoomsError>> {
-		let left = self.offer_deadline(offer)?.saturating_duration_since(Instant::now());
+		let left = until
+			.min(self.offer_deadline(offer)?)
+			.saturating_duration_since(Instant::now());
 		if left.is_zero() {
 			return None;
 		}
 		self.direct.borrow_mut().offering = true;
-		let sent = within(HOSTING_DEADLINE.min(left), send).await;
+		let sent = within(left, send).await;
 		self.direct.borrow_mut().offering = false;
 		Some(sent)
 	}

@@ -232,8 +232,11 @@ fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &
 		if method == "session/request_permission"
 			&& root
 			&& let Some(tool) = subject
+			&& !client.permission_tool(tool, out)
 		{
-			out.signals.extend(client.permission_tool(tool));
+			out.lines
+				.push(rpc::result(id, json!({"outcome": {"outcome": "cancelled"}})));
+			return;
 		}
 	}
 	client.asked().request(id, method, params, out);

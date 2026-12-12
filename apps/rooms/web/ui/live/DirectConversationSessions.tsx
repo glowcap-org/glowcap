@@ -2,9 +2,13 @@
 // only after the reader opens a DM.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
-import { liveDirectContinuationEmpty, liveDirectContinuationRecovered } from "../../../lib/text/live.ts";
 import type { Conv } from "../conversation.ts";
-import { ContinuedDirectNotice, ContinuedDirectRecord, ContinuedDirectTurn } from "./ContinuedDirectTurn.tsx";
+import {
+	ContinuedDirectNotice,
+	ContinuedDirectRecord,
+	ContinuedDirectResult,
+	ContinuedDirectTurn,
+} from "./ContinuedDirectTurn.tsx";
 import { useDirectSession } from "./direct_session.ts";
 import { SessionRow } from "./SessionRow.tsx";
 
@@ -77,12 +81,12 @@ function ContinuedDirectTurns(
 		);
 		target?.focus();
 	}, [completed]);
-	const [announcement, setAnnouncement] = useState("");
-	const reply = !completed ? "" : watches.length > 0 ? liveDirectContinuationRecovered : liveDirectContinuationEmpty;
+	const [found, setFound] = useState<boolean | null>(null);
+	const reply = completed ? watches.length > 0 : null;
 	useEffect(() => {
-		setAnnouncement(reply);
-		if (reply === "") return;
-		const timer = setTimeout(() => setAnnouncement(""), COMPLETION_ANNOUNCEMENT_MS);
+		setFound(reply);
+		if (reply == null) return;
+		const timer = setTimeout(() => setFound(null), COMPLETION_ANNOUNCEMENT_MS);
 		return () => clearTimeout(timer);
 	}, [reply]);
 	return (
@@ -107,7 +111,7 @@ function ContinuedDirectTurns(
 			{recovery != null && (
 				<ContinuedDirectNotice retry={recovery.retry} pending={recovery.pending} retryRef={retryRef} />
 			)}
-			<span className="unseen" role="status">{announcement}</span>
+			<ContinuedDirectResult found={found} />
 			{selected != null && (
 				<ContinuedDirectRecord
 					key={selected.link}

@@ -144,7 +144,11 @@ pub(in crate::bot::engine) async fn host_transcript<R: Rooms>(
 	}
 	match env.rooms.host_transcript(state, share, until).await {
 		Ok(hosted) => Ok(hosted),
-		Err(TranscriptHostError::Open(error)) => Err(shown.shared.borrow_mut().unconfirmed.open_error(error)),
+		Err(TranscriptHostError::Open(error)) => Err(shown
+			.shared
+			.borrow_mut()
+			.unconfirmed
+			.open_error(error, || env.rooms.publication_probe())),
 		Err(TranscriptHostError::Unlinked { handle, error }) => {
 			withdraw_unlinked(shown, handle);
 			Err(error)
@@ -168,7 +172,13 @@ pub(in crate::bot::engine::shown_threads) async fn open_standing<R: Rooms>(
 	env.rooms
 		.open_standing_thread(thread, HOSTING_DEADLINE)
 		.await
-		.map_err(|error| env.shown_threads.shared.borrow_mut().unconfirmed.open_error(error))
+		.map_err(|error| {
+			env.shown_threads
+				.shared
+				.borrow_mut()
+				.unconfirmed
+				.open_error(error, || env.rooms.publication_probe())
+		})
 }
 
 /// Unacknowledged work still occupies standing capacity. A later workspace
@@ -203,19 +213,18 @@ impl Unconfirmed {
 		handle.connection < self.connection
 	}
 
-	fn open_error(&mut self, error: OpenLiveError) -> RoomsError {
+	fn open_error(&mut self, error: OpenLiveError, probe: impl FnOnce() -> u64) -> RoomsError {
 		match error {
 			OpenLiveError::Failed(error) => error,
 			OpenLiveError::Unconfirmed { connection, error } => {
-				self.hold_open(connection);
+				if connection >= self.connection {
+					// One-shot providers may have no standing view to arm
+					// inspection. The next attachment can retire this slot.
+					probe();
+					self.opening.push(connection);
+				}
 				error
 			}
-		}
-	}
-
-	fn hold_open(&mut self, connection: u64) {
-		if connection >= self.connection {
-			self.opening.push(connection);
 		}
 	}
 
@@ -359,15 +368,26 @@ fn an_open_without_a_reply_holds_capacity_until_the_attachment_changes() {
 	let parts = crate::bot::engine::fixture::parts("bot-unconfirmed-open");
 	let env = parts.env();
 	let mut shared = Shared::default();
+	let probing = std::cell::Cell::new(false);
+	let failed_open = || OpenLiveError::Unconfirmed {
+		connection: 1,
+		error: RoomsError::new(RoomsErrorKind::Uncertain, "no reply"),
+	};
 	for _ in 0..MAX_STANDING {
-		shared.unconfirmed.hold_open(1);
+		shared.unconfirmed.open_error(failed_open(), || {
+			probing.set(true);
+			0
+		});
 	}
+	assert!(probing.get());
 	assert!(matches!(space(&env, &[], &shared, 0), Space::Busy));
 	shared.unconfirmed.inspect(2, 1);
 	assert!(matches!(space(&env, &[], &shared, 0), Space::Busy));
 	assert_eq!(shared.unconfirmed.ready(), None);
 	shared.unconfirmed.inspect(3, 2);
-	shared.unconfirmed.hold_open(1);
+	shared
+		.unconfirmed
+		.open_error(failed_open(), || panic!("the previous attachment is gone"));
 	assert_eq!(shared.unconfirmed.len(), 0);
 	assert!(matches!(space(&env, &[], &shared, 0), Space::Free));
 }

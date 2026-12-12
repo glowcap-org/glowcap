@@ -389,6 +389,7 @@ impl Record {
 		self.end_run(at);
 		self.abandon(at);
 		self.decline_waiting(at);
+		self.mark_waiting();
 		self.notice(&text::retrying(reason), at);
 	}
 

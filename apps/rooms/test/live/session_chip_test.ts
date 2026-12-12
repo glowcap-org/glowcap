@@ -44,6 +44,7 @@ const { LOST, MoreSessions, SessionChipView, sessionRank, SessionRowFace, sessio
 const { namedSession, sessionWanted } = await import("../../web/ui/live/session_thread.ts");
 const { newestTurns } = await import("../../web/ui/live/ConversationSessions.tsx");
 const { modalCoordinator } = await import("../../web/ui/modal.ts");
+const { ContinuedDirectResult } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
 const { keyOf, parentKey } = await import("../../web/ui/session/managed/following.ts");
 const projection = new store.PageProjection();
 const noop = () => {};
@@ -56,6 +57,13 @@ function chip(standing: Standing, room: string | null = "#general", mobile = fal
 		createElement(SessionChipView, { poster: "editor", room, standing, mobile, brief, onOpen: noop }),
 	);
 }
+
+Deno.test("DM recovery announces record discovery while individual follows can still load", () => {
+	const render = (found: boolean | null) => renderToStaticMarkup(createElement(ContinuedDirectResult, { found }));
+	assertEquals(render(null), '<span class="unseen" role="status"></span>');
+	assertEquals(render(true), '<span class="unseen" role="status">Found records for pending questions.</span>');
+	assertEquals(render(false), '<span class="unseen" role="status">No pending question records found.</span>');
+});
 
 Deno.test("a ready session's chip names its bot and how full its context is, and opens the session", () => {
 	const html = chip({ progress: null, said: null, asks: false, context });

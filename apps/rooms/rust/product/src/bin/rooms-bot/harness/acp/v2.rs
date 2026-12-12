@@ -622,8 +622,17 @@ impl Client {
 	}
 
 	/// Apply the permission subject as the tool update the protocol defines.
-	pub(super) fn permission_tool(&mut self, tool: &Value) -> Vec<Signal> {
-		self.work.call(tool)
+	pub(super) fn permission_tool(&mut self, tool: &Value, out: &mut Exchanged) -> bool {
+		match self.work.call(tool) {
+			Ok(signals) => {
+				out.signals.extend(signals);
+				true
+			}
+			Err(limit) => {
+				self.audience_exhausted(limit, out);
+				false
+			}
+		}
 	}
 
 	/// The requests the adapter made that wait for an answer.

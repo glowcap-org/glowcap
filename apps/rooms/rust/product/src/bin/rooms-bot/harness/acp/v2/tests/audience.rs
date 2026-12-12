@@ -1,7 +1,7 @@
 //! Work introduced on a generic shared ACP connection needs an authenticated
 //! audience. The same process continues across each turn.
 use super::{
-	super::work::{MAX_CURRENT_TEXT_BYTES, MAX_PRIOR_BYTES, MAX_PRIOR_UPDATES},
+	super::work::{MAX_CURRENT_TEXT_BYTES, MAX_PRIOR_BYTES, MAX_PRIOR_UPDATES, MAX_WORK_BYTES},
 	*,
 };
 
@@ -111,7 +111,7 @@ fn shared_reasoning_and_prose_spend_one_text_budget_across_frames() {
 	}
 	// One thought ID and two copies of the message ID occupy the remaining
 	// budget. Accept the Unicode text at the last complete character.
-	let last = &text[..text.floor_char_boundary(text.len() - 3)];
+	let last = text.get(..text.floor_char_boundary(text.len() - 3)).unwrap();
 	assert_eq!(run.chunk("m", last), [prose(last)]);
 	assert!(matches!(
 		&run.chunk("m", "é")[..],
@@ -138,6 +138,65 @@ fn empty_shared_message_frames_still_spend_ids() {
 	assert!(matches!(
 		&run.update(empty).0[..],
 		[Signal::Failure(FailureKind::Crash, why)] if why.contains("text or message ID limit")
+	));
+}
+
+#[test]
+fn shared_tool_updates_bound_retained_fields_and_release_replaced_work() {
+	let mut run = first_turn();
+	let size = crate::bot::runner::MAX_LINE_BYTES / 2;
+	let patch = |id: &str, raw: Value, status: &str| {
+		current(
+			json!({"sessionUpdate":"tool_call_update", "toolCallId":id,
+				"kind":"execute", "status":status, "_meta":{"raw":raw}}),
+			"u1",
+		)
+	};
+	let raw = json!("x".repeat(size));
+	assert!(
+		!run.update(patch("replaceable", raw.clone(), "in_progress"))
+			.0
+			.is_empty()
+	);
+	for _ in 0..MAX_WORK_BYTES / size {
+		assert!(
+			run.update(patch("replaceable", raw.clone(), "in_progress"))
+				.0
+				.is_empty()
+		);
+	}
+	run.update(patch("replaceable", Value::Null, "completed"));
+	for id in 0..MAX_WORK_BYTES / size - 1 {
+		assert!(
+			!run.update(patch(&id.to_string(), raw.clone(), "in_progress"))
+				.0
+				.is_empty()
+		);
+	}
+	let (signals, _) = run.update(patch("over", raw, "in_progress"));
+	assert!(matches!(
+		&signals[..],
+		[Signal::Failure(FailureKind::Crash, why)] if why.contains("active tool or subagent work limit")
+	));
+	assert!(run.client.settled());
+}
+
+#[test]
+fn shared_tool_updates_bound_completed_calls_before_the_audience_changes() {
+	let mut run = first_turn();
+	let completed = |id: usize| {
+		current(
+			json!({"sessionUpdate":"tool_call_update", "toolCallId":id.to_string(),
+				"kind":"execute", "status":"completed"}),
+			"u1",
+		)
+	};
+	for id in 0..MAX_PRIOR_UPDATES {
+		assert_eq!(run.update(completed(id)).0.len(), 2);
+	}
+	assert!(matches!(
+		&run.update(completed(MAX_PRIOR_UPDATES)).0[..],
+		[Signal::Failure(FailureKind::Crash, why)] if why.contains("active tool or subagent work limit")
 	));
 }
 

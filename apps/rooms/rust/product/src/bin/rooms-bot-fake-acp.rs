@@ -48,6 +48,7 @@
 //! the process by its grace. A `hold-resume` file leaves `session/resume`
 //! unanswered and writes `resume-held`, so the session never opens.
 //!
+//! A `quiet-resume` file omits settings and other reports on resume.
 //! A new or resumed session reports one setting, `model`, whose choices are `small`
 //! and `large`, a `review` command, and its context use. A setting change is
 //! appended to `set.log` as the setting's id and its value as JSON, and
@@ -224,12 +225,19 @@ impl Agent {
 				append(&self.dir.join("opens.log"), &format!("resume {}", self.session));
 				self.record_settings(params);
 				self.state(json!({"state": "idle"}));
-				let mut resumed = json!({"configOptions": self.options()});
+				let quiet = self.dir.join("quiet-resume").exists();
+				let mut resumed = if quiet {
+					json!({})
+				} else {
+					json!({"configOptions": self.options()})
+				};
 				if self.dir.join("mismatch-resume").exists() {
 					resumed["sessionId"] = json!("different-session");
 				}
 				answer(&id, resumed);
-				self.reported();
+				if !quiet {
+					self.reported();
+				}
 			}
 			Some("session/prompt") if !matches!(params["delivery"].as_str(), None | Some("steer")) => {
 				send(

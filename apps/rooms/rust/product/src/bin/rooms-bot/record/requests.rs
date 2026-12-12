@@ -122,7 +122,7 @@ impl Record {
 	/// Say in the head whether the turn waits on a person: while a request
 	/// is open, and not once the last one settles. A turn that is idle or
 	/// closed keeps its progress.
-	fn mark_waiting(&mut self) {
+	pub(super) fn mark_waiting(&mut self) {
 		let progress = self.source.state().head().progress;
 		let wanted = if self.waiting.is_empty() {
 			Progress::Working

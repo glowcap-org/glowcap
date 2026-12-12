@@ -259,7 +259,8 @@ fn the_key_and_identifiers_retained_for_an_answer_fit_one_body_at_the_boundary()
 	let mut params = choosing();
 	let field = "branch";
 	// The two choices below carry one nonempty value in total.
-	let fits = MAX_BODY_BYTES - "0".len() - field.len();
+	let id_bytes = r#""question""#.len() + "question".len();
+	let fits = MAX_BODY_BYTES - id_bytes - "0".len() - field.len();
 	for size in [fits, fits + 1] {
 		params["requestedSchema"]["properties"][field]["oneOf"] =
 			json!([{"title": "A", "const": "a".repeat(size)}, {"title": "B", "const": ""}]);
@@ -267,12 +268,13 @@ fn the_key_and_identifiers_retained_for_an_answer_fit_one_body_at_the_boundary()
 		asked.request(&id, "elicitation/create", &params, &mut out);
 		if size == fits {
 			assert_eq!(out.signals.len(), 1);
-			assert_eq!(
-				parsed(&asked.answer("0", Some(pick(1))))[0]["result"]["action"],
-				"accept"
-			);
+			let result = parsed(&asked.answer("0", Some(pick(1))));
+			assert_eq!(result[0]["id"], id);
+			assert_eq!(result[0]["result"]["action"], "accept");
 		} else {
-			assert_eq!(parsed(&out)[0]["result"]["action"], "decline");
+			let result = parsed(&out);
+			assert_eq!(result[0]["id"], id);
+			assert_eq!(result[0]["result"]["action"], "decline");
 		}
 	}
 	let mut out = Exchanged::default();
@@ -280,6 +282,23 @@ fn the_key_and_identifiers_retained_for_an_answer_fit_one_body_at_the_boundary()
 	assert_eq!(parsed(&out)[0]["id"], Value::Null);
 	assert_eq!(parsed(&out)[0]["error"]["code"], rpc::INVALID_REQUEST);
 	assert!(asked.held.is_empty());
+}
+
+#[test]
+fn an_oversized_request_id_is_declined_without_taking_a_control() {
+	let mut asked = asked(Permission::Full);
+	let id = json!("x".repeat(MAX_BODY_BYTES / 2));
+	let mut out = Exchanged::default();
+	asked.request(&id, "elicitation/create", &choosing(), &mut out);
+	assert_eq!(
+		parsed(&out),
+		[json!({"jsonrpc": "2.0", "id": id, "result": {"action": "decline"}})]
+	);
+	assert!(out.signals.is_empty());
+	assert!(asked.held.is_empty());
+
+	let out = request(&mut asked, 5, "elicitation/create", choosing());
+	assert!(matches!(&acts(out)[..], [Act::Ask { key, .. }] if key == "0"));
 }
 
 #[test]
