@@ -398,7 +398,8 @@ pub(super) async fn attempt<R: Rooms>(
 		None
 	};
 	let shared = scheduled.is_none() && env.config.shared_session();
-	let _agent = if shared {
+	// Scheduled turns use a fresh session, but share the bot's execution slot.
+	let _agent = if env.config.shared_session() {
 		match session::acquire(env, id, ends, stop).await {
 			Ok(lease) => Some(lease),
 			Err(ended) => return Ok(ended),
