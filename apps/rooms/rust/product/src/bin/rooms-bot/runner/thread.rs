@@ -264,6 +264,9 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 							Phase::Between { .. } => None,
 							Phase::Turn | Phase::Closing { .. } => None,
 						};
+						if separate_audience && lines.is_some() {
+							events.bound_turn();
+						}
 						tell(Event::Begun { taken: lines.is_some() }).await;
 						if let Some(lines) = lines {
 							write(input.as_ref(), lines);
@@ -459,19 +462,20 @@ pub fn open(
 	place: &Place<'_>,
 	shutdown: &mut watch::Receiver<bool>,
 ) -> Result<Result<Opened, Ran>, Error> {
-	open_with_session_receipt(invocation, idle, place, shutdown, false)
+	open_for_turn(invocation, idle, place, shutdown, false)
 }
 
 /// A new shared session lets its caller observe the session id before the
 /// runner writes any lines that follow the provider's open reply.
-pub fn open_with_session_receipt(
+pub fn open_for_turn(
 	mut invocation: Invocation,
 	idle: Duration,
 	place: &Place<'_>,
 	shutdown: &mut watch::Receiver<bool>,
-	confirm_session: bool,
+	shared: bool,
 ) -> Result<Result<Opened, Ran>, Error> {
 	let asked = invocation.resume.take();
+	let confirm_session = shared && asked.is_none();
 	let plan = |stdin| match stdin {
 		Stdin::Thread { prompt, thread } => Ok((prompt, thread, Ids::new()?)),
 		Stdin::Prompt(_) | Stdin::Exchange { .. } => Err(Error::Usage("this harness holds no thread".into())),
@@ -492,6 +496,9 @@ pub fn open_with_session_receipt(
 	write(Some(&input), thread.open(&ids.mint(), &prompt));
 	let (commands, commanded) = mpsc::unbounded_channel();
 	let (told_turn, events) = Publisher::channel();
+	if shared {
+		told_turn.bound_turn();
+	}
 	let (reports, reported) = watch::channel(Reported::default());
 	let (ended_tx, ended) = watch::channel(());
 	let held = Held {

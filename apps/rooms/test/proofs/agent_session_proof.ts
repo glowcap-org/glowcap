@@ -1,9 +1,11 @@
 // An agent session through the shipped browser page and a real bot attached
 // to a real Rooms session. Only the agent adapter is scripted.
 import { type Browser, chromium, errors, type Page, type Route } from "playwright";
+import { Buffer } from "node:buffer";
 import { liveOpenedFallback, liveSessionsLabel, liveThreadStatusWords } from "../../lib/text/live.ts";
 import { logActLine } from "../../lib/text/log.ts";
-import { liveLoading } from "../../lib/text/live_parts.ts";
+import { liveLoading, liveOpenedLoadFailed } from "../../lib/text/live_parts.ts";
+import { partTryAgain } from "../../lib/text/page.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";
 import { readAnnounced } from "../support/announce.ts";
@@ -178,8 +180,30 @@ async function proveLocalDirectReload(reader: Page) {
 		await pending.waitFor();
 	};
 	await ask();
-	await reconnect();
 	const recordChunk = /\/LiveOpened-[^/]+\.js$/;
+	await reader.route(recordChunk, (route) => route.abort());
+	try {
+		await reconnect();
+		await reader.setInputFiles("#filePick", {
+			name: "pending-note.txt",
+			mimeType: "text/plain",
+			buffer: Buffer.from("A file still in the composer"),
+		});
+		const file = reader.locator('.composer-file:has-text("pending-note.txt")');
+		await file.waitFor();
+		await pending.press("Enter");
+		const unavailable = reader.getByRole("dialog", { name: liveOpenedFallback });
+		await unavailable.getByText(liveOpenedLoadFailed, { exact: true }).waitFor();
+		const retry = unavailable.getByRole("button", { name: partTryAgain, exact: true });
+		await retry.press("Enter");
+		await reader.locator("#settingsUnsavedKeep").press("Enter");
+		await retry.and(reader.locator(":focus")).waitFor();
+		await reader.keyboard.press("Escape");
+		await reader.locator(".live-continued-turns button:focus").waitFor();
+		await file.waitFor();
+	} finally {
+		await reader.unroute(recordChunk);
+	}
 	let releaseRecord!: () => void;
 	const recordReady = new Promise<void>((resolve) => releaseRecord = resolve);
 	await reader.route(recordChunk, async (route) => {

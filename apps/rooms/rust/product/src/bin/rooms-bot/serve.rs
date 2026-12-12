@@ -479,13 +479,13 @@ async fn serve<R: Rooms>(
 		leftovers.take_by_echo(),
 		Publishing::Status,
 	);
-	let env = Env::new(
-		core,
-		config,
-		harness,
-		HarnessSessions::load(store)?.with_shared_grant(serving.grant.take()),
-		Conversations::load(store)?,
-	);
+	let sessions = HarnessSessions::load(store)?;
+	let sessions = if config.shared_session() {
+		sessions.load_shared(store, serving.grant.take())?
+	} else {
+		sessions
+	};
+	let env = Env::new(core, config, harness, sessions, Conversations::load(store)?);
 	inbox::sweep(store, &env.ledger.borrow().open());
 	let name = harness.name();
 	let served = engine::serve(&env, shutdown, serving.checkins, serving.start.stage(), || {

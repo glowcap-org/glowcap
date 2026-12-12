@@ -52,18 +52,29 @@ impl HarnessSessions {
 		Ok(Self {
 			conversations: store.read_bounded(FILE, MAX_STORE_BYTES)?.unwrap_or_default(),
 			words: ThreadWords::load(store)?,
-			shared_agent: SharedSlot {
-				saved: store
-					.read_bounded::<Option<Shared>>(SHARED_FILE, MAX_STORE_BYTES)?
-					.flatten(),
-				..SharedSlot::default()
-			},
+			shared_agent: SharedSlot::default(),
 		})
 	}
 
-	pub fn with_shared_grant(mut self, grant: Option<String>) -> Self {
-		self.shared_agent.grant = grant;
-		self
+	/// Load the shared slot only when serving with bot scope.
+	pub fn load_shared(mut self, store: &Store, grant: Option<String>) -> Result<Self, Error> {
+		let saved = store
+			.read_bounded::<Option<Shared>>(SHARED_FILE, MAX_STORE_BYTES)
+			.map_err(|error| {
+				let reason = match error {
+					Error::Unreadable { reason, .. } => reason,
+					error if error.is_transient() => return error,
+					error => error.to_string(),
+				};
+				Error::Config(format!(
+					"{SHARED_FILE} in the bot directory is unreadable: {reason}. To start a fresh shared agent session, \
+					 move {SHARED_FILE} aside as a backup and restart. Use --session-scope conversation to serve with \
+					 the saved conversation sessions"
+				))
+			})?
+			.flatten();
+		self.shared_agent = SharedSlot { grant, saved };
+		Ok(self)
 	}
 
 	pub fn shared(&self, harness: &str) -> Option<&str> {

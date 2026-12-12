@@ -256,7 +256,12 @@ fn a_terminal_stop_cannot_replace_the_accepted_shared_session() {
 		settle(finish, Some("different"), Some("saved"));
 	}
 	settle(Finish::TimedOut, Some("different"), None);
-	let reread = || crate::bot::harness_sessions::HarnessSessions::load(env.store).unwrap();
+	let reread = || {
+		crate::bot::harness_sessions::HarnessSessions::load(env.store)
+			.unwrap()
+			.load_shared(env.store, None)
+			.unwrap()
+	};
 	assert_eq!(reread().shared(env.harness.name()), Some("saved"));
 
 	settle(Finish::ResumeMissing("missing".into()), None, Some("saved"));
@@ -303,5 +308,9 @@ fn the_shared_session_reset_waits_for_a_writable_state_path() {
 	fs::rename(&saved, &path).unwrap();
 	assert!(matches!(reset(), Finish::ResumeMissing(_)));
 	assert_eq!(env.harness_sessions.borrow().shared(name), None);
-	assert_eq!(HarnessSessions::load(env.store).unwrap().shared(name), None);
+	let stored = HarnessSessions::load(env.store)
+		.unwrap()
+		.load_shared(env.store, None)
+		.unwrap();
+	assert_eq!(stored.shared(name), None);
 }

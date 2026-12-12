@@ -3,10 +3,13 @@
 use super::AnswerDelivery;
 use crate::bot::harness::Signal;
 use std::sync::{
-	Arc,
+	Arc, OnceLock,
 	atomic::{AtomicUsize, Ordering},
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
+
+/// Normal shared output can wait behind the reader, one bounded batch per slot.
+const TURN_BACKLOG: usize = 4;
 
 /// While a write prevents the turn from reading, bound the events buffered
 /// behind it. Ordinary startup and reopened settings have no such barrier.
@@ -77,6 +80,7 @@ impl Drop for InFlight {
 pub(super) struct Publisher {
 	output: mpsc::UnboundedSender<Output>,
 	pending: Arc<Pending>,
+	turn_backlog: OnceLock<Arc<Semaphore>>,
 }
 
 impl Publisher {
@@ -87,19 +91,37 @@ impl Publisher {
 			backlog: Arc::new(Semaphore::new(ANSWER_BACKLOG)),
 			retiring: watch::channel(false).0,
 		});
-		(Self { output, pending }, Events { ready, writing: None })
+		(
+			Self {
+				output,
+				pending,
+				turn_backlog: OnceLock::new(),
+			},
+			Events { ready, writing: None },
+		)
+	}
+
+	/// A shared run has a turn consuming events. An idle reopen for a
+	/// setting may still be waiting on reports with no turn to read output.
+	pub(super) fn bound_turn(&self) {
+		self.turn_backlog.get_or_init(|| Arc::new(Semaphore::new(TURN_BACKLOG)));
 	}
 
 	async fn permit(&self) -> Option<Option<OwnedSemaphorePermit>> {
 		if *self.pending.retiring.borrow() {
 			return None;
 		}
-		if self.pending.writes.load(Ordering::Acquire) == 0 {
-			return Some(None);
-		}
+		let backlog = if self.pending.writes.load(Ordering::Acquire) == 0 {
+			let Some(backlog) = self.turn_backlog.get() else {
+				return Some(None);
+			};
+			backlog
+		} else {
+			&self.pending.backlog
+		};
 		tokio::select! {
 			() = self.output.closed() => None,
-			permit = self.pending.backlog.clone().acquire_owned() => permit.ok().map(Some),
+			permit = backlog.clone().acquire_owned() => permit.ok().map(Some),
 		}
 	}
 
@@ -191,6 +213,26 @@ mod tests {
 		drop(writing);
 		assert!(matches!(events.recv().await, Some(Event::Signals(_, _))));
 		assert!(matches!(events.recv().await, Some(Event::Settled { .. })));
+	}
+
+	#[tokio::test]
+	async fn shared_output_without_an_answer_waits_for_its_reader_and_releases_on_close() {
+		use futures_util::FutureExt;
+		let (output, mut events) = Publisher::channel();
+		output.bound_turn();
+		for _ in 0..TURN_BACKLOG {
+			output.tell(Event::Uncancellable).await;
+		}
+		let mut next = std::pin::pin!(output.tell(Event::Begun { taken: true }));
+		assert!(next.as_mut().now_or_never().is_none());
+		assert!(matches!(events.recv().await, Some(Event::Uncancellable)));
+		next.await;
+		assert_eq!(events.len(), TURN_BACKLOG);
+
+		let mut blocked = std::pin::pin!(output.tell(Event::Uncancellable));
+		assert!(blocked.as_mut().now_or_never().is_none());
+		drop(events);
+		blocked.await;
 	}
 
 	#[tokio::test]

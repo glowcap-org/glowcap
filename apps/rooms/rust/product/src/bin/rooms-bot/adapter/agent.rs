@@ -504,11 +504,14 @@ impl<P: Plug> Agent<P> {
 		let Stage::Opening { id, resume, held } = std::mem::replace(&mut self.stage, Stage::Closed) else {
 			return;
 		};
-		if let Some(asked) = resume.as_deref().filter(|asked| *asked != session) {
-			let detail = format!("the harness opened session {session} and not {asked}");
-			turned
-				.client
-				.push(rpc::refused(&id, &Refusal::new(rpc::RESOURCE_NOT_FOUND, detail)));
+		if resume.as_ref().is_some_and(|asked| asked != &session) {
+			// Only a confirmed missing session invalidates the saved ID.
+			refuse(
+				turned,
+				&id,
+				rpc::INTERNAL_ERROR,
+				"the harness opened a different session",
+			);
 			turned.closed = true;
 			return;
 		}

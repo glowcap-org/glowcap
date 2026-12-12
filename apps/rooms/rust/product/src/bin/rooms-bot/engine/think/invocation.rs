@@ -254,12 +254,12 @@ async fn invoke_with<R: Rooms>(
 	log_start(env, inputs, left);
 	let (_open, told) = told();
 	if matches!(invocation.stdin, Stdin::Thread { .. }) {
-		let opened = match thread::open_with_session_receipt(
+		let opened = match thread::open_for_turn(
 			invocation,
 			crate::bot::fault::thread_idle(),
 			&inputs.place,
 			&mut *stop,
-			save_shared,
+			inputs.shared,
 		)? {
 			Ok(opened) => opened,
 			Err(ran) => return Ok(ran),

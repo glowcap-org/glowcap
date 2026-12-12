@@ -3,9 +3,10 @@ import { lazy, Suspense } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { liveOpenedFallback, liveOpenedPart } from "../../../lib/text/live.ts";
 import { liveLoading, liveOpenedLoadFailed } from "../../../lib/text/live_parts.ts";
+import { reloadNow } from "../boot.ts";
 import { loadLiveOpened } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { reloadPage } from "../page_base.ts";
+import { useRequestReload } from "../settings/request_reload.ts";
 import type { Wanted } from "../session/managed/following.ts";
 import type { LiveLineKind } from "./kind.ts";
 import { LiveNote } from "./LiveNote.tsx";
@@ -31,10 +32,11 @@ export function HeldView({ word, whole, open, onClose }: {
 	onClose: () => void;
 }) {
 	const kind = word === THREAD_KIND ? session : record;
+	const requestReload = useRequestReload();
 	return (
 		<ErrorBoundary
 			part={liveOpenedPart}
-			retry={(failure, reset) => failure instanceof RecordModuleUnavailable ? reloadPage() : reset()}
+			retry={(failure, reset) => failure instanceof RecordModuleUnavailable ? requestReload(reloadNow) : reset()}
 			fallback={(card) => (
 				<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={onClose} compact>
 					{card}
