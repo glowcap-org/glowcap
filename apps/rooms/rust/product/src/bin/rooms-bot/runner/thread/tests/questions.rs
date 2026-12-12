@@ -42,7 +42,7 @@ async fn a_settled_agent_refuses_an_answer_instead_of_acknowledging_the_command(
 	let live = live.unwrap();
 	let (receipt, accepted) = oneshot::channel();
 	live.send(Command::Answer(("q1".into(), None), Some(receipt)));
-	assert!(!accepted.await.unwrap());
+	assert_eq!(accepted.await.unwrap(), AnswerDelivery::Settled);
 	live.close().await;
 }
 
@@ -66,7 +66,7 @@ async fn a_stop_cannot_acknowledge_an_answer_the_turn_did_not_record() {
 				key: "q1".into(),
 				answer: None,
 			}))],
-			Some(receipt),
+			Some((receipt, AnswerDelivery::Sent)),
 		))
 		.ok()
 		.unwrap();

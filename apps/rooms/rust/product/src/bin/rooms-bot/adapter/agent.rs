@@ -9,7 +9,10 @@
 use super::plug::{Event, Open, Out, Plug, Start, Stop};
 use crate::bot::harness::{
 	Skipped,
-	acp::rpc::{self, Message, Refusal},
+	acp::{
+		answer_delivery,
+		rpc::{self, Message, Refusal},
+	},
 	lines::{self, str_at},
 };
 use serde_json::{Value, json};
@@ -32,6 +35,7 @@ pub struct Agent<P> {
 	/// The plug's key for each request the agent asked the client, by the
 	/// request's id.
 	asks: BTreeMap<u64, String>,
+	answer_receipts: bool,
 }
 
 struct Prompt {
@@ -74,6 +78,8 @@ enum Stage {
 pub struct Turned {
 	pub client: Vec<String>,
 	pub harness: Vec<String>,
+	/// Receipt of this exchange's provider-bound response batch.
+	pub answer_receipt: Option<u64>,
 	pub start: Option<Start>,
 	pub closed: bool,
 }
@@ -88,6 +94,7 @@ impl<P: Plug> Agent<P> {
 			prompts: BTreeMap::new(),
 			sets: BTreeMap::new(),
 			asks: BTreeMap::new(),
+			answer_receipts: false,
 		}
 	}
 
@@ -105,7 +112,13 @@ impl<P: Plug> Agent<P> {
 			}
 			Some(Message::Response { id, outcome }) => {
 				if let Some(key) = self.asks.remove(&id) {
-					let out = self.plug.answer(&key, outcome.ok().as_ref());
+					let mut result = outcome.ok();
+					if self.answer_receipts
+						&& let Some(result) = &mut result
+					{
+						turned.answer_receipt = answer_delivery::take_mark(result);
+					}
+					let out = self.plug.answer(&key, result.as_ref());
 					self.absorb(out, &mut turned);
 				}
 			}
@@ -254,11 +267,15 @@ impl<P: Plug> Agent<P> {
 			return;
 		}
 		self.stage = Stage::Ready;
-		let result = json!({
+		let mut result = json!({
 			"protocolVersion": VERSION,
 			"info": {"name": format!("rooms-bot adapter {}", self.name), "version": env!("CARGO_PKG_VERSION")},
 			"capabilities": {"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}},
 		});
+		self.answer_receipts = answer_delivery::offered(params);
+		if self.answer_receipts {
+			answer_delivery::offer(&mut result);
+		}
 		turned.client.push(rpc::result(&id, result));
 	}
 

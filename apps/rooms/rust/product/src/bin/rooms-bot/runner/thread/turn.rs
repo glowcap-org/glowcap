@@ -155,7 +155,7 @@ pub(super) async fn turn(
 						waiting.remove(place);
 						live.send(Command::Answer(request.reply, Some(request.accepted)));
 					} else {
-						let _ = request.accepted.send(false);
+						let _ = request.accepted.send(AnswerDelivery::Settled);
 					}
 				}
 				None => replying = false,
@@ -176,8 +176,8 @@ pub(super) async fn turn(
 							sink(step);
 						}
 					}
-					if let Some(receipt) = receipt {
-						let _ = receipt.send(true);
+					if let Some((receipt, delivery)) = receipt {
+						let _ = receipt.send(delivery);
 					}
 				}
 				Some(Event::Settled { ready, said: took }) => {

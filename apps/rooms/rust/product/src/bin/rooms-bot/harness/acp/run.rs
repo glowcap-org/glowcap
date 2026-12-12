@@ -23,6 +23,8 @@ pub struct Setup {
 	/// Whether the adapter steers a prompt sent while its agent works into
 	/// that work, though it advertises no prompt delivery.
 	pub steers_busy: bool,
+	/// The built-in adapter can negotiate a receipt beyond its own input pipe.
+	pub answer_receipts: bool,
 }
 
 impl Setup {

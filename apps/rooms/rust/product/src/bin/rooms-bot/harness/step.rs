@@ -60,6 +60,9 @@ pub enum Act {
 	/// The request `key` names settled, with the answer it was given, or none
 	/// when it was declined, withdrawn, or cancelled.
 	Settled { key: String, answer: Option<Answer> },
+	/// The response no longer has a usable request ID and its send could
+	/// not be confirmed.
+	AnswerUnconfirmed { key: String },
 }
 
 /// What a harness asks a person. The answer picks one of `choices`, or is

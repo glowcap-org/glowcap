@@ -4,8 +4,8 @@
 // bot settles it, and the settled copy says the answer.
 //
 // A pressed choice holds every act of the request until the followed copy
-// shows the request's control changed, or the call is refused: the call
-// returning only says the bot took it. A pressed choice keeps the keyboard
+// shows the request's control changed, or the call is refused. A control
+// call confirms the agent response was sent. A pressed choice keeps the keyboard
 // while it is held, and when the request settles and its choices go, the
 // keyboard stays in the record.
 import {
@@ -24,6 +24,7 @@ import {
 	liveAnswerField,
 	liveAnswerLabel,
 	liveAnswerSend,
+	liveAnswerSendUnconfirmed,
 	liveAskWaiting,
 	liveChoicesLabel,
 	liveDecline,
@@ -264,7 +265,15 @@ function Settled({ request, entry }: { request: TranscriptRequest; entry: Transc
 						<span className="live-label">{liveAnswerLabel}</span> {said}
 					</p>
 				)
-				: <p className="live-aside">{entry.ended == null ? liveAskWaiting : liveStatusWords[entry.status]}</p>}
+				: (
+					<p className="live-aside">
+						{entry.status === "failed"
+							? liveAnswerSendUnconfirmed
+							: entry.ended == null
+							? liveAskWaiting
+							: liveStatusWords[entry.status]}
+					</p>
+				)}
 		</div>
 	);
 }
