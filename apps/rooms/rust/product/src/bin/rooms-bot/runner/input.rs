@@ -8,10 +8,16 @@ use crate::bot::{
 	error::Error,
 	harness::{Exchange, Harness, Signal, Stdin},
 };
+use std::{sync::Arc, time::Duration};
 use tokio::{
 	io::AsyncWriteExt,
 	process::ChildStdin,
-	sync::mpsc::{self, error::TryRecvError},
+	sync::{
+		OwnedSemaphorePermit, Semaphore,
+		mpsc::{self, error::TryRecvError},
+		watch,
+	},
+	time::{Instant, timeout_at},
 };
 
 /// Names for the messages of one run: one random base, then a count, so
@@ -109,9 +115,9 @@ pub(super) struct Input {
 	exchange: Box<dyn Exchange>,
 	ids: Ids,
 	/// The lines a task writes to the harness, in order. Dropping this ends
-	/// the harness's input. It has no bound of its own, because what feeds it
-	/// has one: the exchange answers what it reads, and `said` holds the rest.
-	lines: mpsc::UnboundedSender<String>,
+	/// the harness's input. Its batch budget also covers writes made in
+	/// response to a provider that keeps speaking without reading.
+	lines: Writer,
 	said: mpsc::Receiver<String>,
 }
 
@@ -126,12 +132,7 @@ impl Input {
 	}
 
 	fn write(&mut self, lines: Vec<String>) {
-		for line in lines {
-			// best-effort: the writer ended because the harness stopped reading,
-			// and what was said then stays unanswered until the harness's exit
-			// ends the run.
-			let _ = self.lines.send(line);
-		}
+		self.lines.write(lines);
 	}
 
 	pub(super) fn say(&mut self, text: &str) {
@@ -167,20 +168,106 @@ impl Input {
 	}
 }
 
-/// A task that writes the lines it is sent to `stdin`, in order, and closes
-/// the input once every sender is dropped and the lines are written.
-pub(super) fn writer(mut stdin: ChildStdin) -> mpsc::UnboundedSender<String> {
-	let (lines, mut written) = mpsc::unbounded_channel::<String>();
+/// Bound a local stdin batch from admission. The timer must run independently
+/// of stdout publication, which can be waiting on this write's receipt.
+pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+const WRITE_BYTES: usize = 4 * super::MAX_LINE_BYTES;
+
+/// Instructions to the single writer follow the order they were queued in.
+struct Write {
+	lines: Vec<String>,
+	deadline: Instant,
+	complete: Option<Box<dyn FnOnce(bool) + Send>>,
+	_space: OwnedSemaphorePermit,
+}
+
+impl Drop for Write {
+	fn drop(&mut self) {
+		if let Some(complete) = self.complete.take() {
+			complete(false);
+		}
+	}
+}
+
+pub(super) struct Writer {
+	lines: mpsc::UnboundedSender<Write>,
+	space: Arc<Semaphore>,
+	stopped: watch::Sender<bool>,
+}
+
+impl Writer {
+	pub(super) fn write(&self, lines: Vec<String>) {
+		self.queue(lines, None);
+	}
+
+	/// Confirm an answer only after its complete payload reached stdin.
+	pub(super) fn confirm(&self, lines: Vec<String>, complete: impl FnOnce(bool) + Send + 'static) {
+		self.queue(lines, Some(Box::new(complete)));
+	}
+
+	fn queue(&self, lines: Vec<String>, complete: Option<Box<dyn FnOnce(bool) + Send>>) {
+		let bytes = lines.iter().fold(
+			std::mem::size_of::<Write>().saturating_add(lines.capacity().saturating_mul(std::mem::size_of::<String>())),
+			|total, line| total.saturating_add(line.capacity()),
+		);
+		let space = u32::try_from(bytes)
+			.ok()
+			.filter(|_| !lines.is_empty() && !*self.stopped.borrow())
+			.and_then(|bytes| self.space.clone().try_acquire_many_owned(bytes).ok());
+		let Some(space) = space else {
+			if !lines.is_empty() {
+				self.stopped.send_replace(true);
+			}
+			if let Some(complete) = complete {
+				complete(false);
+			}
+			return;
+		};
+		let _ = self.lines.send(Write {
+			lines,
+			deadline: Instant::now() + WRITE_TIMEOUT,
+			complete,
+			_space: space,
+		});
+	}
+}
+
+/// Write the input in order, then close it when its last writer is dropped.
+pub(super) fn writer(mut stdin: ChildStdin) -> Writer {
+	let (lines, mut written) = mpsc::unbounded_channel::<Write>();
+	let (stopped, mut stop) = watch::channel(false);
+	let keep_stop = stopped.clone();
 	tokio::spawn(async move {
-		while let Some(line) = written.recv().await {
-			// best-effort: a harness that stopped reading reports that through
-			// its exit status, which the turn already classifies.
-			if stdin.write_all(line.as_bytes()).await.is_err() {
+		// Dropping the last writer still drains an admitted batch. Only an
+		// explicit overflow stops an in-progress write.
+		let _keep_stop = keep_stop;
+		while let Some(mut write) = written.recv().await {
+			let complete = write.deadline > Instant::now()
+				&& tokio::select! {
+					biased;
+					_ = stop.wait_for(|stopped| *stopped) => false,
+					result = timeout_at(write.deadline, async {
+						for line in &write.lines {
+							stdin.write_all(line.as_bytes()).await?;
+						}
+						Ok::<(), std::io::Error>(())
+					}) => matches!(result, Ok(Ok(()))),
+				};
+			if let Some(reported) = write.complete.take() {
+				reported(complete);
+			}
+			if !complete {
+				// A partial batch leaves the stream unusable. Close stdin and
+				// drop queued callbacks so no answer slot keeps waiting.
 				break;
 			}
 		}
 	});
-	lines
+	Writer {
+		lines,
+		space: Arc::new(Semaphore::new(WRITE_BYTES)),
+		stopped,
+	}
 }
 
 /// The next thing said to a harness whose input is open. It waits forever
@@ -197,6 +284,56 @@ pub(super) async fn next_said(input: &mut Option<Input>) -> String {
 
 #[cfg(test)]
 mod tests {
+	#[tokio::test]
+	async fn a_provider_that_stops_reading_cannot_grow_the_input_queue() {
+		use std::process::Stdio;
+		use tokio::sync::oneshot;
+
+		let mut child = tokio::process::Command::new("sleep")
+			.arg("30")
+			.stdin(Stdio::piped())
+			.kill_on_drop(true)
+			.spawn()
+			.unwrap();
+		let pipe = super::writer(child.stdin.take().unwrap());
+		let (settle, admitted) = oneshot::channel();
+		pipe.confirm(vec!["x".repeat(WRITE_BYTES / 2)], move |written| {
+			settle.send(written).unwrap();
+		});
+		let (settle, overflow) = oneshot::channel();
+		pipe.confirm(vec!["y".repeat(WRITE_BYTES / 2)], move |written| {
+			settle.send(written).unwrap();
+		});
+		assert!(!overflow.await.unwrap());
+		assert!(!admitted.await.unwrap());
+		child.kill().await.unwrap();
+	}
+
+	#[tokio::test]
+	async fn a_closed_agent_input_refuses_a_queued_answer() {
+		use std::process::Stdio;
+		use tokio::io::{AsyncBufReadExt, BufReader};
+		use tokio::sync::oneshot;
+
+		let mut child = tokio::process::Command::new("sh")
+			.args(["-c", "exec 0<&-; echo ready; exec sleep 30"])
+			.stdin(Stdio::piped())
+			.stdout(Stdio::piped())
+			.kill_on_drop(true)
+			.spawn()
+			.unwrap();
+		let stdout = child.stdout.take().unwrap();
+		let mut lines = BufReader::new(stdout).lines();
+		assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("ready"));
+		let pipe = super::writer(child.stdin.take().unwrap());
+		let (settle, result) = oneshot::channel();
+		pipe.confirm(vec!["answer\n".to_owned()], move |written| {
+			let _ = settle.send(written);
+		});
+		assert!(!result.await.unwrap());
+		child.kill().await.unwrap();
+	}
+
 	use super::*;
 
 	#[test]

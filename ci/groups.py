@@ -98,6 +98,7 @@ GROUPS = (
                 bend_proof("test/support/bounded_arithmetic/PROOF.bend"),
                 bend_proof("test/actors/ocap_laws/PROOF.bend"),
                 bend_proof("test/driver/turn_budget_laws/PROOF.bend"),
+                bend_proof("test/rooms/answer_write_laws/PROOF.bend"),
             ],
         },
     ),
@@ -420,6 +421,10 @@ NIGHTLY = {
         "test/session/answer_laws/",
         "test/session/answer_notification_test.zig",
         "test/session/answer_test.zig",
+        "test/rooms/answer_write_laws/",
+        "apps/rooms/rust/product/src/bin/rooms-bot/runner/input.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/runner/thread.rs",
+        "apps/rooms/rust/product/src/bin/rooms-bot/runner/thread/events.rs",
     ),
     "goblins-matrix": (
         "interop/goblins_rooms_matrix/",

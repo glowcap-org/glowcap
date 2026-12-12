@@ -7,7 +7,6 @@ use super::*;
 use crate::bot::{
 	harness::{Ask, Asking, Exchanged, FailureKind, Prepare, Skipped},
 	rooms::ConversationId,
-	runner::Answering,
 };
 use rooms_application::agents::thread::{Change, Context, Set, SetValue};
 use rooms_testing::scratch::Scratch;
@@ -405,39 +404,6 @@ async fn a_waiting_process_that_ends_before_the_next_turn_reports_its_exit() {
 }
 
 #[tokio::test]
-async fn a_question_nobody_answers_is_declined_when_its_wait_ends() {
-	let dirs = Dirs::new("bot-thread-unanswered");
-	let wait = Duration::from_millis(200);
-	let (_keep, mut shutdown) = watch::channel(false);
-	let place = dirs.place();
-	let opened = open(invocation(&dirs, "ask"), THREAD_IDLE, &place, &mut shutdown)
-		.unwrap()
-		.ok()
-		.unwrap();
-	let (_replies, replied) = tokio::sync::broadcast::channel(1);
-	let answering = Answering {
-		questions: true,
-		approvals: false,
-	};
-	let mut sink = |_| {};
-	let hearing = Hearing {
-		harness: &Agent,
-		told: Told::new(mpsc::channel(1).1, None).answered(replied, answering, wait),
-		deadline: LONG,
-		shutdown: &mut shutdown,
-		sink: &mut sink,
-	};
-	let started = Instant::now();
-	let (ran, live) = opened.first(hearing).await;
-	assert!(answer(&ran).ends_with(" declined"), "{:?}", ran.finish);
-	assert!(
-		started.elapsed() < LONG / 2,
-		"the question waited for the turn's deadline"
-	);
-	live.unwrap().close().await;
-}
-
-#[tokio::test]
 async fn a_turn_past_its_deadline_ends_the_process() {
 	let dirs = Dirs::new("bot-thread-deadline");
 	let (_, live) = first(&dirs, "one").await;
@@ -600,36 +566,4 @@ async fn a_line_unanswered_at_the_deadline_is_noted() {
 	assert!(live.is_none());
 }
 
-#[tokio::test]
-async fn a_request_made_between_turns_is_declined() {
-	let dirs = Dirs::new("bot-thread-own-request");
-	let (ran, live) = first(&dirs, "own").await;
-	assert!(answer(&ran).ends_with(" own"));
-	let answers = dirs.work.join("answers");
-	let started = Instant::now();
-	while std::fs::read_to_string(&answers).map_or(true, |answers| !answers.contains("declined")) {
-		assert!(
-			started.elapsed() < LONG,
-			"the request made between turns was never declined"
-		);
-		tokio::time::sleep(Duration::from_millis(10)).await;
-	}
-	live.unwrap().close().await;
-}
-
-#[tokio::test]
-async fn an_oversized_request_is_answered_and_the_turn_goes_on() {
-	let dirs = Dirs::new("bot-thread-oversized");
-	let place = dirs.place();
-	let (_keep, mut shutdown) = watch::channel(false);
-	let opened = open(invocation(&dirs, "big"), THREAD_IDLE, &place, &mut shutdown)
-		.unwrap()
-		.ok()
-		.unwrap();
-	let (ran, live) = hear(None, Duration::from_secs(10), async |hearing| {
-		opened.first(hearing).await
-	})
-	.await;
-	assert!(answer(&ran).ends_with(" skipped 7"), "{:?}", ran.finish);
-	live.unwrap().close().await;
-}
+mod questions;

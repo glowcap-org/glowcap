@@ -4,10 +4,11 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { TRANSCRIPT_MAX_TITLE_BYTES } from "../../lib/application_data.ts";
-import { liveDuration, liveStatusWords } from "../../lib/text/live.ts";
+import { liveDuration, liveProgressWords, liveStatusWords } from "../../lib/text/live.ts";
 import {
 	liveAnswerField,
 	liveAnswerSend,
+	liveAnswerSendUnconfirmed,
 	liveAskWaiting,
 	liveChoicesLabel,
 	liveDecline,
@@ -26,6 +27,9 @@ import { assert, assertEquals } from "../assert.ts";
 import { invariant } from "../../lib/invariant.ts";
 import { count, ok, opened, withEntries } from "../support/live_view.ts";
 import { withoutPointerHover } from "../support/pointer_hover.ts";
+import { initializeApplication } from "../support/application.ts";
+
+await initializeApplication();
 
 /** The sample's first step the agent took, which these tests draw as other steps. */
 function agentStep(): TranscriptEntry {
@@ -256,10 +260,17 @@ Deno.test("a written answer being sent keeps the keyboard in its field, and anot
 Deno.test("a request that ended with no answer says how it ended and never that it waits", () => {
 	const waiting = opened(following(withEntries(wholeSample, [asked]), "1", false));
 	ok(waiting.includes(liveAskWaiting), waiting);
-	for (const status of ["declined", "failed"] as const) {
-		const html = opened(following(withEntries(wholeSample, [{ ...asked, status, ended: asked.began + 1 }])));
+	for (
+		const [status, explanation] of [
+			["declined", liveStatusWords.declined],
+			["failed", liveAnswerSendUnconfirmed],
+		] as const
+	) {
+		const ended = { ...asked, status, ended: asked.began + 1 };
+		const html = opened(following(standing(withEntries(wholeSample, [ended]), "working")));
 		ok(
-			!html.includes(liveAskWaiting) && html.includes(`<p class="live-aside">${liveStatusWords[status]}</p>`),
+			!html.includes(liveAskWaiting) && !html.includes(liveProgressWords.waiting) &&
+				html.includes(`<p class="live-aside">${explanation}</p>`),
 			html,
 		);
 	}
