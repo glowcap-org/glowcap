@@ -163,6 +163,7 @@ export function webSocketChannel(
 	const closeLimitMs = closeTimeoutMs(options);
 	let queuedBytes = 0;
 	let closeRequested = false;
+	let cancelledOpening = false;
 	/** The Close frame this channel sent, which the peer echoes back. */
 	let sentClose: { readonly code: number; readonly reason: string } | null = null;
 	let closeSettled = false;
@@ -197,8 +198,11 @@ export function webSocketChannel(
 	};
 	const echoesSentClose = (event: CloseEvent): boolean =>
 		sentClose != null && event.code === sentClose.code && event.reason === sentClose.reason;
-	const failureOf = (event: CloseEvent): Error | null =>
-		(echoesSentClose(event) ? null : peerCause(event)) ?? (event.wasClean === false ? abnormalClose(event) : null);
+	const failureOf = (event: CloseEvent): Error | null => {
+		if (cancelledOpening && event.code === ABNORMAL_CLOSURE) return null;
+		return (echoesSentClose(event) ? null : peerCause(event)) ??
+			(event.wasClean === false ? abnormalClose(event) : null);
+	};
 	const requestClose = (code?: number, reason?: string): Promise<void> => {
 		if (closeRequested) return closeBarrier;
 		if (ws.readyState === WebSocket.CLOSED) {
@@ -206,6 +210,9 @@ export function webSocketChannel(
 			return closeBarrier;
 		}
 		closeRequested = true;
+		// Closing before the handshake cancels the dial. The browser reports
+		// an error and code 1006 because there was no peer Close frame.
+		cancelledOpening = ws.readyState === WebSocket.CONNECTING;
 		sentClose = { code: code ?? NO_STATUS_RECEIVED, reason: reason ?? "" };
 		try {
 			ws.close(code, reason);
@@ -258,6 +265,7 @@ export function webSocketChannel(
 				} catch { /* already closed */ }
 			};
 			ws.onerror = () => {
+				if (cancelledOpening) return;
 				const failure = new Error("WebSocket error");
 				retainCloseFailure(failure);
 				try {

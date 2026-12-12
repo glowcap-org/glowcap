@@ -245,6 +245,25 @@ Deno.test("webSocketChannel does not read the echo of its own Close as the peer'
 	assertIncludes(failure, "closed by the peer (code 1011): rendezvous peer is not registered");
 });
 
+Deno.test("webSocketChannel joins cancellation of an opening socket without reporting a failure", async () => {
+	const ws = new FakeWebSocket();
+	ws.readyState = WebSocket.CONNECTING;
+	ws.autoClose = false;
+	const channel = webSocketChannel(ws as unknown as WebSocket);
+	const closed = channel.close(1000, "rendezvous stopped");
+	const completion = Promise.all([closed, channel.read()]);
+	void completion.catch(() => {});
+	let settled = false;
+	void closed.then(() => settled = true, () => settled = true);
+	ws.error();
+	await Promise.resolve();
+	assertEquals(settled, false);
+	ws.finishClose(false, 1006);
+	const [, value] = await completion;
+	assertEquals(value, null);
+	assertEquals(ws.closeCalls, 1);
+});
+
 Deno.test("webSocketChannel keeps an I/O error primary while joining physical close", async () => {
 	const ws = new FakeWebSocket();
 	ws.autoClose = false;
