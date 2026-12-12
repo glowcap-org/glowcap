@@ -1,7 +1,7 @@
 //! What the signals of one run add up to, and how the run ended. The fold
 //! holds every bound on what a harness says: the size of an answer, the size
 //! and form of a session id, and the size of a failure's detail.
-use super::{Finish, MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES};
+use super::{Finish, MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES, SessionObserver};
 use crate::bot::harness::{Act, FailureKind, Harness, Signal, Step};
 
 /// Whether a session id is one the bot stores and hands back on a command line.
@@ -130,6 +130,17 @@ impl Fold {
 				cut_to(&mut detail, STDERR_TAIL_BYTES);
 				self.failure.get_or_insert((*kind, detail));
 			}
+		}
+	}
+
+	/// Tell the session's owner as soon as the runner accepts its id.
+	pub(super) fn observe(&mut self, signal: &Signal, opened: &mut SessionObserver<'_>) {
+		self.apply(signal);
+		if let Signal::Session(id) = signal
+			&& self.session.as_ref() == Some(id)
+			&& let Some(opened) = opened.take()
+		{
+			opened(id);
 		}
 	}
 }

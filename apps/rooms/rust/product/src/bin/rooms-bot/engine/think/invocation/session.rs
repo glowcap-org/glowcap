@@ -99,6 +99,22 @@ pub(super) fn stopped_before_prompt<R: Rooms>(
 	})
 }
 
+/// Keep a new provider session while the turn holds the shared agent lease.
+/// The final settlement still validates and keeps the session it used.
+pub(super) fn keep_opened_shared<R: Rooms>(env: &Env<'_, R>, id: TurnId, session: &str) {
+	if let Err(error) = env
+		.harness_sessions
+		.borrow_mut()
+		.keep_shared(env.store, env.harness.name(), Some(session))
+	{
+		// tolerant: the final settlement can retry the session write.
+		env.store.log(&format!(
+			"turn {}: keeping the opened agent session failed: {error}",
+			id.0
+		));
+	}
+}
+
 /// Remember the session a run reached, or forget one that was lost or that
 /// only a fresh run got past, so it is never given to the harness again.
 pub(super) fn keep_session<R: Rooms>(

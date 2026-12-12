@@ -137,6 +137,19 @@ fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
 	let file = world.rig.dir.join("turns/~agent.json");
 	world.room(&format!("@{BOT} wait-file:interrupted turn"));
 	let active = eventually("the turn to publish its authority", || current(&file));
+	let work = world.rig.dir.join("agent-workspace");
+	eventually("the first prompt to reach the provider", || {
+		work.join("waiting.marker").exists().then_some(())
+	});
+	let opens = logged_lines(&work, "opens.log");
+	let [opened] = opens.as_slice() else {
+		panic!("the provider did not open exactly one session: {opens:?}");
+	};
+	let session = opened.strip_prefix("new ").unwrap();
+	assert_eq!(
+		current(&world.rig.dir.join("shared-session.json")).unwrap()["id"],
+		session
+	);
 	bot.kill();
 	bot.process.wait();
 	assert!(
@@ -150,6 +163,12 @@ fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
 	let bot = world.serve();
 	let (refusal, ok) = world.rig.run_shared_turn(&file, "say", old);
 	assert!(!ok, "{refusal}");
+	std::fs::write(work.join("release"), []).unwrap();
+	world.await_line("room", "interrupted turn");
+	assert_eq!(
+		logged_lines(&work, "opens.log"),
+		[opened.clone(), format!("resume {session}")]
+	);
 	world.stopped(bot);
 	assert_eq!(world.count("room", "post after the crash"), 0);
 	world.finish();

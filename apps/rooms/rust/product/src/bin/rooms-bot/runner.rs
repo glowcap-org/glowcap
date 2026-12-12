@@ -101,6 +101,8 @@ pub struct Ran {
 	pub notes: Vec<String>,
 }
 
+type SessionObserver<'a> = Option<Box<dyn FnOnce(&str) + 'a>>;
+
 /// What a run is told from outside while it works.
 pub struct Told<'a> {
 	/// What the turn's asker says next, for a harness that holds an exchange.
@@ -114,6 +116,7 @@ pub struct Told<'a> {
 	wait: Duration,
 	asker: Option<Box<dyn Fn() -> Option<AskerWatch> + 'a>>,
 	direct: Option<super::engine::DirectRun<'a>>,
+	session_opened: SessionObserver<'a>,
 }
 
 /// A reader's answer to the request a key names, or none to decline it.
@@ -156,6 +159,7 @@ impl<'a> Told<'a> {
 			wait: Duration::ZERO,
 			asker: None,
 			direct: None,
+			session_opened: None,
 		}
 	}
 
@@ -179,6 +183,11 @@ impl<'a> Told<'a> {
 
 	pub fn continuing(mut self, direct: Option<super::engine::DirectRun<'a>>) -> Self {
 		self.direct = direct;
+		self
+	}
+
+	pub fn observing_session(mut self, opened: impl FnOnce(&str) + 'a) -> Self {
+		self.session_opened = Some(Box::new(opened));
 		self
 	}
 }
@@ -419,7 +428,10 @@ pub async fn run(
 ) -> Result<Ran, Error> {
 	let asked = invocation.resume.take();
 	let Told {
-		said, mut called_off, ..
+		said,
+		mut called_off,
+		mut session_opened,
+		..
 	} = told;
 	let Launched {
 		stdout,
@@ -472,7 +484,7 @@ pub async fn run(
 							None => harness.read(&text),
 						};
 						for signal in signals {
-							fold.apply(&signal);
+							fold.observe(&signal, &mut session_opened);
 							if let Signal::Step(step) = signal {
 								sink(step);
 							}

@@ -140,6 +140,7 @@ enum Phase {
 /// The process a turn started and everything the task holding it owns.
 struct Held {
 	thread: Box<dyn Thread>,
+	confirm_session: bool,
 	ids: Ids,
 	stdout: ChildStdout,
 	input: Writer,
@@ -191,6 +192,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	let Held {
 		ended: _ended,
 		mut thread,
+		mut confirm_session,
 		mut ids,
 		stdout,
 		input,
@@ -329,6 +331,17 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					if waiting != now_waiting {
 						out.signals.insert(0, agent_availability(now_waiting));
 					}
+					if confirm_session && out.signals.iter().any(|signal| matches!(signal, Signal::Session(_))) {
+						confirm_session = false;
+						let (confirm, observed) = oneshot::channel();
+						let signals = kept.keep(std::mem::take(&mut out.signals));
+						tell(Event::Signals(signals, Some(confirm))).await;
+						// Let the turn keep the session id before the provider
+						// sees a prompt that follows the open reply.
+						if !matches!(observed.await, Ok(true)) {
+							break false;
+						}
+					}
 					write(input.as_ref(), out.lines);
 					// Between turns, only what the harness reports of its thread
 					// counts, and a request no turn hears is declined.
@@ -430,10 +443,22 @@ impl Opened {
 /// or say how the run ended when the harness never started. Between turns the
 /// thread waits at most `idle` before its process closes.
 pub fn open(
+	invocation: Invocation,
+	idle: Duration,
+	place: &Place<'_>,
+	shutdown: &mut watch::Receiver<bool>,
+) -> Result<Result<Opened, Ran>, Error> {
+	open_with_session_receipt(invocation, idle, place, shutdown, false)
+}
+
+/// A new shared session lets its caller observe the session id before the
+/// runner writes any lines that follow the provider's open reply.
+pub fn open_with_session_receipt(
 	mut invocation: Invocation,
 	idle: Duration,
 	place: &Place<'_>,
 	shutdown: &mut watch::Receiver<bool>,
+	confirm_session: bool,
 ) -> Result<Result<Opened, Ran>, Error> {
 	let asked = invocation.resume.take();
 	let plan = |stdin| match stdin {
@@ -458,6 +483,7 @@ pub fn open(
 	let (ended_tx, ended) = watch::channel(());
 	let held = Held {
 		thread,
+		confirm_session,
 		ids,
 		stdout,
 		input,

@@ -125,6 +125,7 @@ pub(super) async fn turn(
 		wait,
 		asker: observe,
 		mut direct,
+		mut session_opened,
 	} = told;
 	let ends = Instant::now() + deadline;
 	let mut listening = true;
@@ -202,7 +203,7 @@ pub(super) async fn turn(
 			event = live.events.recv() => match event {
 				Some(Event::Signals(signals, receipt)) => {
 					for signal in signals {
-						fold.apply(&signal);
+						fold.observe(&signal, &mut session_opened);
 						if let Signal::Step(step) = signal {
 							let mut waiting_for_asker = false;
 							let mut direct_question = None;

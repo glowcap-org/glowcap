@@ -80,6 +80,7 @@ async fn invoke_with<R: Rooms>(
 			feed.step(step);
 		}
 	};
+	let save_shared = inputs.shared && session.is_none();
 	// A scheduled check-in is nobody's asking, so nothing is said to it.
 	let told = || {
 		let (open, said) = match inputs.scheduled {
@@ -89,7 +90,10 @@ async fn invoke_with<R: Rooms>(
 				(Some(open), said)
 			}
 		};
-		let told = Told::new(said, feed.as_ref().map(|feed| feed.called_off()));
+		let mut told = Told::new(said, feed.as_ref().map(|feed| feed.called_off()));
+		if save_shared {
+			told = told.observing_session(|opened| session::keep_opened_shared(env, inputs.id, opened));
+		}
 		let told = match &feed {
 			Some(feed) => {
 				let (answering, replied) = feed.answers();
@@ -251,7 +255,13 @@ async fn invoke_with<R: Rooms>(
 	log_start(env, inputs, left);
 	let (_open, told) = told();
 	if matches!(invocation.stdin, Stdin::Thread { .. }) {
-		let opened = match thread::open(invocation, crate::bot::fault::thread_idle(), &inputs.place, &mut *stop)? {
+		let opened = match thread::open_with_session_receipt(
+			invocation,
+			crate::bot::fault::thread_idle(),
+			&inputs.place,
+			&mut *stop,
+			save_shared,
+		)? {
 			Ok(opened) => opened,
 			Err(ran) => return Ok(ran),
 		};
