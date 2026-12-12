@@ -18,10 +18,13 @@ mod background;
 mod backoff;
 pub mod calls;
 mod checkins;
+mod continuation;
 mod declare;
 mod deliver;
+pub(super) mod direct_calls;
 mod env;
 mod feed;
+pub(super) use feed::DirectRun;
 #[cfg(test)]
 #[cfg(feature = "test-support")]
 mod fixture;

@@ -142,6 +142,7 @@ pub fn candidate<C>(revision: u64, mut next: impl FnMut() -> C) -> workspace::Re
 		custody,
 		outgoing: List::default(),
 		bridges: Default::default(),
+		continuations: Default::default(),
 		effects: List::new(effects).unwrap(),
 	}
 }
@@ -226,6 +227,7 @@ fn payload_boundary() {
 		custody: custody::Custody::default(),
 		outgoing: List::default(),
 		bridges: Default::default(),
+		continuations: Default::default(),
 		effects: List::new(Vec::new()).unwrap(),
 	};
 	let mut padding = vec![Text::new("x".repeat(4096).into()).unwrap(); 255];
@@ -272,6 +274,7 @@ fn a_disposition_change_never_grows_a_record_at_the_byte_cap() {
 		custody: custody::Custody::default(),
 		outgoing: List::default(),
 		bridges: Default::default(),
+		continuations: Default::default(),
 		effects: List::new(vec![receipt(custody::Disposition::Held)]).unwrap(),
 	};
 	let mut padding = vec![Text::new("x".repeat(4096).into()).unwrap(); 255];

@@ -246,6 +246,7 @@ mod tests {
 			custody: held,
 			outgoing: List::default(),
 			bridges: Default::default(),
+			continuations: Default::default(),
 			effects: List::default(),
 		}
 	}

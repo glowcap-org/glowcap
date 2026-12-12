@@ -113,6 +113,7 @@ pub struct Told<'a> {
 	/// How long a request a reader can answer waits before it is declined.
 	wait: Duration,
 	asker: Option<Box<dyn Fn() -> Option<AskerWatch> + 'a>>,
+	direct: Option<super::engine::DirectRun<'a>>,
 }
 
 /// A reader's answer to the request a key names, or none to decline it.
@@ -154,6 +155,7 @@ impl<'a> Told<'a> {
 			answering: Answering::default(),
 			wait: Duration::ZERO,
 			asker: None,
+			direct: None,
 		}
 	}
 
@@ -173,6 +175,11 @@ impl<'a> Told<'a> {
 			asker: Some(Box::new(asker)),
 			..self
 		}
+	}
+
+	pub fn continuing(mut self, direct: Option<super::engine::DirectRun<'a>>) -> Self {
+		self.direct = direct;
+		self
 	}
 }
 

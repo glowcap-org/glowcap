@@ -519,6 +519,7 @@ async fn serve<R: Rooms>(
 			served = served => served,
 			never = opens::settle(&env) => match never {},
 			never = engine::calls::answer(&env) => match never {},
+			never = engine::direct_calls::run(&env) => match never {},
 			never = engine::run_background(&env) => match never {},
 			never = engine::settle_replaced(&env, mine) => match never {},
 			never = engine::declare(&env) => match never {},

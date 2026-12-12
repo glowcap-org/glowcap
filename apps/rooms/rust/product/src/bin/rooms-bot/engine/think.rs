@@ -135,6 +135,9 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			let parts = answer_parts(env, id, reply::NO_REPLY)?;
 			return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 		}
+		if env.ledger.borrow().reply_route(id).is_some() && env.feed(id).is_none() {
+			return feed::end_running(env, id, "the continued turn lost its live owner", stop).await;
+		}
 		// A run still in flight at startup ended with the bot that ran it, and
 		// it counts, since the harness may be what ended the bot.
 		let spent = match progress {
@@ -197,6 +200,9 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 				let cause = Cause::failed(kind);
 				return fail_turn(env, id, &cause.room.clone(), Some(cause), stop).await;
 			}
+			Run::Retry(_) if env.ledger.borrow().reply_route(id).is_some() => {
+				return feed::end_running(env, id, "the continued turn lost its live runner", stop).await;
+			}
 			Run::Retry(kind) => {
 				if let Some(feed) = env.feed(id) {
 					feed.retrying(kind.label());
@@ -210,6 +216,9 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			}
 			Run::GiveUp(cause) => {
 				return fail_turn(env, id, &cause.room.clone(), Some(cause), stop).await;
+			}
+			Run::CalledOff if env.feed(id).is_some_and(|feed| feed.direct_authority_lost()) => {
+				return feed::end_running(env, id, "its replacement direct route could not be recorded", stop).await;
 			}
 			// The ledger holds the stop, so the loop's top answers it.
 			Run::CalledOff => continue,

@@ -7,6 +7,7 @@ mod incoming;
 pub use activity::{Activity, ActivityDelivery, Event, MAX_EVENTS as MAX_ACTIVITY_EVENTS, MAX_TOKEN_BYTES};
 mod bundle;
 mod content;
+mod continuation;
 mod coordination;
 mod deferred;
 pub use coordination::{
@@ -36,6 +37,7 @@ pub use command_reply::command_reply;
 mod opening;
 mod profile;
 pub mod realization;
+mod recovery_access;
 mod retained;
 pub use retained::Custody;
 mod revoked_receipts;
@@ -72,12 +74,14 @@ use tokio::sync::Notify;
 
 /// The embedding retains this owner through worker close, attachment close,
 /// and storage close, in that order. There is no Rust authority ledger.
+#[derive(Clone)]
 pub struct Session<P: Tasks + Deadline + Clone + 'static> {
 	state: Rc<State<P>>,
 }
 struct State<P: Tasks + Deadline + Clone + 'static> {
 	admission: RefCell<admission::Admission>,
 	platform: P,
+	wall_clock: fn(&P) -> core::result::Result<u64, crate::wall_clock::Error>,
 	reply_bytes: NonZeroUsize,
 	writer: Rc<executor::Writer>,
 	closing: Cell<bool>,
@@ -177,6 +181,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 				introductions: RefCell::new(BTreeMap::new()),
 				trace: RefCell::new(None),
 				platform,
+				wall_clock: P::unix_millis,
 				reply_bytes,
 				writer,
 				closing: Cell::new(false),
@@ -439,3 +444,5 @@ pub fn initial_payload(connection: rooms_application::content::session::workspac
 	Ok(pages.remove(0))
 }
 const MAX_JOBS: usize = custody::MAX_EFFECTS;
+
+pub use continuation::Recovery;

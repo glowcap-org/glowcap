@@ -18,8 +18,9 @@ mod presence;
 mod publications;
 
 use super::{
-	ActionSettled, Attachment, Base, Batch, Called, ConversationId, Cursor, Echo, Handback, Handle, Holder, Hosted,
-	LineLink, OpenSettled, Outcome, Outgoing, RoomWatch, Rooms, RoomsError, RoomsErrorKind, Share, Shared, Wait,
+	ActionSettled, Attachment, Base, Batch, Called, ConversationId, Cursor, DirectCall, DirectRetirement, DirectWork,
+	Echo, Handback, Handle, Holder, Hosted, LineLink, OpenSettled, Outcome, Outgoing, RoomWatch, Rooms, RoomsError,
+	RoomsErrorKind, Share, Shared, Wait,
 };
 use crate::bot::{
 	error::Error,
@@ -32,7 +33,6 @@ pub use dial::{Dial, Failure, Live};
 use hosting::{HOSTING_ENDED, link};
 use map::Ask;
 use names::Names;
-use rooms_application::{content::session::workspace::Conversation, room::profile::MemberKind};
 use rooms_glowcap::client::workspace::{EffectStatus, Hosting};
 use rooms_platform::HostPlatform;
 use rooms_services::session::attached;
@@ -58,15 +58,10 @@ pub struct Attached {
 	/// unanswered for one hosting.
 	calls: mpsc::Sender<Called>,
 	called: Mutex<mpsc::Receiver<Called>>,
+	direct_calls: mpsc::Sender<DirectWork>,
+	direct_called: Mutex<mpsc::Receiver<DirectWork>>,
 	room_needs_kind: Notify,
 	publications: publications::Seats,
-}
-
-fn undeclared_room_name(conversations: &[Conversation]) -> Option<&str> {
-	conversations.iter().find_map(|row| match row {
-		Conversation::Room(room) if room.profile.kind == MemberKind::Undeclared => room.id.text().as_str(),
-		_ => None,
-	})
 }
 
 impl Attached {
@@ -74,6 +69,7 @@ impl Attached {
 	pub fn open(store: &Store, link: Link) -> Result<Self, Error> {
 		let seed = identity::seed(store)?;
 		let (calls, called) = mpsc::channel(rooms_application::live::hosting::MAX_CALLS);
+		let (direct_calls, direct_called) = mpsc::channel(hosting::DIRECT_CALLS);
 		Ok(Self {
 			root: store.root().to_owned(),
 			dial: Dial::new(link, Some(seed))?,
@@ -82,6 +78,8 @@ impl Attached {
 			dialing: Mutex::new(()),
 			calls,
 			called: Mutex::new(called),
+			direct_calls,
+			direct_called: Mutex::new(direct_called),
 			room_needs_kind: Notify::new(),
 			publications: publications::Seats::default(),
 		})
@@ -160,6 +158,35 @@ impl Attached {
 }
 
 impl Rooms for Attached {
+	async fn offer_direct_continuation(
+		&self,
+		scope: &super::Scope,
+		handle: Handle,
+		offer: &rooms_glowcap::client::direct::continuation::Offer,
+	) -> Result<(), RoomsError> {
+		self.offer_pending_direct(scope, handle, offer).await
+	}
+
+	fn queue_direct_retirement(&self, request: DirectRetirement) -> Result<(), RoomsError> {
+		self.direct_calls.try_send(DirectWork::Retire(request)).map_err(|_| {
+			RoomsError::new(
+				RoomsErrorKind::Refused,
+				"direct continuation retirement queue is unavailable",
+			)
+		})
+	}
+
+	async fn next_direct_work(&self) -> DirectWork {
+		self.pending_direct_work().await
+	}
+
+	async fn retire_direct_continuation(&self, request: DirectRetirement) -> Result<(), RoomsError> {
+		self.retire_pending_direct(request).await
+	}
+
+	async fn direct_destination(&self, call: &DirectCall) -> Result<super::Scope, RoomsError> {
+		self.verify_direct_destination(call).await
+	}
 	fn asker_presence(
 		&self,
 		conversation: &ConversationId,
@@ -242,7 +269,7 @@ impl Rooms for Attached {
 		if in_rooms
 			&& snapshot
 				.as_ref()
-				.is_some_and(|snapshot| undeclared_room_name(snapshot.intent.conversations.as_slice()).is_some())
+				.is_some_and(|snapshot| names::undeclared_room_name(snapshot.intent.conversations.as_slice()).is_some())
 		{
 			self.room_needs_kind.notify_one();
 		}
@@ -390,7 +417,7 @@ impl Rooms for Attached {
 			Ok(snapshot) => snapshot,
 			Err(cause) => return Err(self.failed(&live, cause, Ask::Read).await),
 		};
-		let room = undeclared_room_name(snapshot.intent.conversations.as_slice());
+		let room = names::undeclared_room_name(snapshot.intent.conversations.as_slice());
 		Ok(room.map(|room| (ConversationId::new(room), Base(snapshot.revision))))
 	}
 

@@ -612,5 +612,6 @@ pub struct Record<R: References, C> {
 	pub custody: Custody<R>,
 	pub outgoing: List<super::outgoing::Origin, { custody::MAX_FIELDS_PER_ROLE }>,
 	pub bridges: List<super::bridge::Witness, { super::bridge::MAX_WITNESSES }>,
+	pub continuations: super::records::continuation::Custody,
 	pub effects: custody::EffectReceipts<R>,
 }

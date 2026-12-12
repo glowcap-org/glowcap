@@ -161,10 +161,10 @@ impl Maker {
 			90..93 => Change::Trim { id },
 			93..95 => Change::Forget { id },
 			95..96 => Change::Title(self.line()),
-			96..97 => Change::Within(Linked {
+			96..97 => Change::Within(Some(Linked {
 				kind: word("terminal"),
 				reference: Held(300 + self.dice.below(99) as u32),
-			}),
+			})),
 			97..99 => Change::Stop(self.control()),
 			_ => Change::Progress(match self.dice.below(60) {
 				0 => Progress::Closed(Ending::Stopped),

@@ -1,4 +1,5 @@
 //! Direct capability calls and the shared inbox receiver over actual turn context.
+pub mod continuation;
 pub mod publisher;
 pub mod received_line;
 use super::posted_line::PostedLine;

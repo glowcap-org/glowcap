@@ -45,6 +45,7 @@ use tokio::{
 	time::Instant,
 };
 
+pub use direct::{DirectEnqueueError, DirectRun};
 pub use ending::{after_command, end_running, ends_with, finish};
 pub use opening::open;
 pub(super) use opening::shown;
@@ -115,6 +116,7 @@ pub struct Feed {
 	answering: Cell<Answering>,
 	/// What readers answered, for the run that waits on the requests.
 	replied: RefCell<Option<mpsc::Sender<RequestedAnswer>>>,
+	direct: RefCell<direct::State>,
 }
 
 /// The sender and route named by an admitted line that asked this turn.
@@ -312,13 +314,16 @@ impl Feed {
 		&self.link
 	}
 
-	pub fn conversation(&self) -> &ConversationId {
-		&self.conversation
+	pub fn acts_in(&self, conversation: &ConversationId) -> bool {
+		self.direct.borrow().acts_in(&self.conversation, conversation)
 	}
 
 	/// The feed retains who may act while the turn owns background work.
 	pub fn asked_by(&self, asker: crate::bot::classify::Asker<'_>) -> bool {
-		self.askers.iter().any(|held| held.borrowed().matches(self.kind, asker))
+		self.direct
+			.borrow()
+			.asked_by(asker)
+			.unwrap_or_else(|| self.askers.iter().any(|held| held.borrowed().matches(self.kind, asker)))
 	}
 
 	pub fn room_asker(&self) -> Option<rooms_application::room::author::Author> {
@@ -504,6 +509,13 @@ impl Feed {
 	async fn drain<R: Rooms>(&self, rooms: &R) {
 		// What is left when the run ends goes with the close, after the answer.
 		while !self.over.get() && self.feeding() {
+			self.retire_direct_offer(rooms);
+			if self.over.get() {
+				return;
+			}
+			if self.send_direct_offer(rooms).await {
+				continue;
+			}
 			match self.next() {
 				Some(change) => {
 					if !self.send_or_stop(rooms, &change).await {
@@ -552,6 +564,7 @@ impl Feed {
 	/// sends nothing more. Nothing here delays the turn beyond the calls'
 	/// bound.
 	async fn close<R: Rooms>(&self, rooms: &R) {
+		self.retire_direct_offer(rooms);
 		if self.feeding() {
 			let at = self.at();
 			self.inner.borrow_mut().record.release_held(at);
@@ -620,6 +633,7 @@ impl<R: Rooms> Env<'_, R> {
 	}
 }
 
+mod direct;
 mod ending;
 mod opening;
 #[cfg(test)]

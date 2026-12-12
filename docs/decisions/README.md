@@ -94,6 +94,7 @@ record's id, filename and status.
 - [ADR-0077 Agent lines](adr/ADR-0077-agent-lines.md)
 - [ADR-0078 Agent threads](adr/ADR-0078-agent-threads.md)
 - [ADR-0079 Thread lines](adr/ADR-0079-thread-lines.md)
+- [ADR-0080 Resume a Rooms bot question](adr/ADR-0080-resume-a-rooms-bot-question.md)
 
 ### Persistence and managed access
 

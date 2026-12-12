@@ -174,3 +174,24 @@ fn a_deferred_occurrence_wakes_for_capacity_cadence_or_expiry_and_can_be_cancell
 	assert_eq!(row.wake_at(2), row.due + OVERDUE + 1);
 	assert_eq!(row.report()["state"], "waiting-for-worker");
 }
+
+#[test]
+fn changing_the_callback_preserves_reminder_inventory_but_cannot_recreate_a_receipt() {
+	let root = Scratch::create("reminder-callback");
+	let before = scope("same-dm");
+	let mut saved = serde_json::to_value(&before).unwrap();
+	saved["direct_inbox"] = json!("00000000000000010000000000000002");
+	let after = serde_json::from_value(saved).unwrap();
+	let at = now();
+
+	create(&root, before.clone(), request("existing"), at).unwrap();
+	assert_eq!(list(&root, &after).unwrap()[0]["id"], "existing");
+	assert!(
+		super::create(&root, after.clone(), request("existing"), at, || {
+			panic!("a changed callback cannot reuse the original receipt")
+		})
+		.is_err()
+	);
+	assert_eq!(Book::read(&root).unwrap().rows[0].scope, before);
+	assert_eq!(cancel(&root, &after, "existing").unwrap()["state"], "cancelled");
+}

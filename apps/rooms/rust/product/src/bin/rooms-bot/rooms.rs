@@ -59,7 +59,9 @@ use std::{fmt, future::Future, path::Path, time::Duration};
 mod events;
 mod scope;
 mod spot;
-pub use events::{Batch, Body, Change, ConversationId, Cursor, Incoming, Kind, Line, Sender};
+pub use events::{
+	Batch, Body, Change, ConversationId, Cursor, DirectCall, DirectRetirement, DirectWork, Incoming, Kind, Line, Sender,
+};
 pub use scope::Scope;
 pub use spot::Spot;
 pub mod captp;
@@ -403,6 +405,37 @@ pub struct Called {
 /// A session as the bot uses it. Methods take `&self` so a long read and a
 /// send can be in flight together on one task.
 pub trait Rooms {
+	fn offer_direct_continuation(
+		&self,
+		_scope: &Scope,
+		_handle: Handle,
+		_offer: &rooms_glowcap::client::direct::continuation::Offer,
+	) -> impl Future<Output = Result<(), RoomsError>> {
+		std::future::ready(Err(RoomsError::new(
+			RoomsErrorKind::Refused,
+			"direct turn recovery is unavailable",
+		)))
+	}
+
+	fn queue_direct_retirement(&self, _request: DirectRetirement) -> Result<(), RoomsError> {
+		Ok(())
+	}
+
+	fn next_direct_work(&self) -> impl Future<Output = DirectWork> {
+		std::future::pending()
+	}
+
+	fn retire_direct_continuation(&self, _request: DirectRetirement) -> impl Future<Output = Result<(), RoomsError>> {
+		std::future::ready(Ok(()))
+	}
+
+	fn direct_destination(&self, _call: &DirectCall) -> impl Future<Output = Result<Scope, RoomsError>> {
+		std::future::ready(Err(RoomsError::new(
+			RoomsErrorKind::Refused,
+			"direct turn recovery is unavailable",
+		)))
+	}
+
 	/// Observe a known room author while their question is pending.
 	fn asker_presence(
 		&self,

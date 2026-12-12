@@ -2,6 +2,7 @@
 //! thread is handed back.
 use super::waiting::Requests;
 use super::*;
+use crate::bot::engine::DirectRun;
 use crate::bot::runner::{AskerPresence, AskerWatch};
 
 /// How a turn on a thread stopped.
@@ -119,6 +120,7 @@ pub(super) async fn turn(
 		answering,
 		wait,
 		asker: observe,
+		mut direct,
 	} = told;
 	let ends = Instant::now() + deadline;
 	let mut listening = true;
@@ -131,6 +133,10 @@ pub(super) async fn turn(
 	let mut sent: u64 = 0;
 	let mut taken: u64 = 0;
 	let stop = loop {
+		if let Some(run) = &direct {
+			let now = Instant::now();
+			run.retire_if(|key| now < ends && waiting.can_move(key, now));
+		}
 		if asker.is_some() && !waiting.question() {
 			asker = None;
 			waiting.presence(AskerPresence::Unknown, Instant::now());
@@ -181,12 +187,21 @@ pub(super) async fn turn(
 				}
 				None => replying = false,
 			},
+			command = DirectRun::next(direct.as_mut()) => {
+				let now = Instant::now();
+				if direct.as_ref().is_some_and(|run| {
+					run.settle(command, now, |key| now < ends && waiting.can_move(key, now))
+				}) {
+					break Stop::CalledOff;
+				}
+			}
 			event = live.events.recv() => match event {
 				Some(Event::Signals(signals, receipt)) => {
 					for signal in signals {
 						fold.apply(&signal);
 						if let Signal::Step(step) = signal {
 							let mut waiting_for_asker = false;
+							let mut direct_question = None;
 							match &step.act {
 								Act::Ask { key, ask } if answering.waits(ask.asking) => {
 									let now = Instant::now();
@@ -197,12 +212,18 @@ pub(super) async fn turn(
 										}
 									}
 									waiting_for_asker = waiting.open(key.clone(), ask.asking, now, wait);
+									if direct.is_some() && ask.asking == Asking::Question {
+										direct_question = Some((key.clone(), now, (now + wait).min(ends)));
+									}
 								}
 								Act::Ask { key, .. } => live.send(Command::Answer((key.clone(), None), None)),
 								Act::Settled { key, .. } => waiting.settle(key),
 								_ => {}
 							}
 							sink(step);
+							if let (Some(run), Some((key, now, hard))) = (&direct, direct_question) {
+								run.opened(&key, now, hard);
+							}
 							if waiting_for_asker {
 								sink(Step::of(Act::QuestionStatus(QuestionStatus::WaitingForAsker)));
 							}
@@ -231,6 +252,7 @@ pub(super) async fn turn(
 			},
 		}
 	};
+	drop(direct);
 	// From here nothing more is said, and a sender learns that from its refusal.
 	// A line still queued, or said and not taken, was never answered.
 	let unsent = said.try_recv().is_ok();

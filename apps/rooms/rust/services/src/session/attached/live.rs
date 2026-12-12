@@ -3,9 +3,39 @@
 use super::{Deadline, Error, Tasks, View};
 use glowcap::Ref;
 use rooms_application::live::following::{ChildStamp, Wanted};
-use rooms_glowcap::client::workspace::{Follow, Hosting};
+use rooms_glowcap::client::{
+	direct::continuation::Offer,
+	workspace::{Follow, Hosting},
+};
 
 impl<D: Deadline + Tasks + Clone + 'static> View<D> {
+	/// The peer transport that owns this attached view.
+	pub fn session(&self) -> &glowcap::Session {
+		self.client.session()
+	}
+
+	/// Give the peer one pending turn's continuation along its exact route.
+	pub async fn offer_direct_continuation(
+		&self,
+		route: rooms_application::content::session::custody::FieldKey<
+			rooms_application::content::session::custody::DirectAccess,
+		>,
+		offer: &Offer,
+	) -> Result<(), Error> {
+		self.settled(self.workspace.offer_direct_continuation(route, offer).await)
+			.await
+	}
+
+	/// Tell the exact reciprocal workspace that a pending turn has retired.
+	pub async fn retire_direct_offer(
+		&self,
+		route: rooms_application::content::session::records::continuation::Route,
+		turn: [u8; 32],
+	) -> Result<(), Error> {
+		self.settled(self.workspace.retire_direct_offer(route, turn).await)
+			.await
+	}
+
 	/// Publish the watch returned by this workspace's exact direct inbox.
 	pub async fn publish_direct_thread(
 		&self,

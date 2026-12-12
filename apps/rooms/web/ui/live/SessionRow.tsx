@@ -1,0 +1,77 @@
+// Keep the session row mounted while its opened record belongs to this conversation.
+import { lazy, type ReactNode, useLayoutEffect, useState } from "react";
+import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { loadSessionChips } from "../chunks.ts";
+import type { Conv } from "../conversation.ts";
+import { useRoomsState } from "../hooks.ts";
+import type { State } from "../store/projection.ts";
+import { livePlace } from "./place.ts";
+
+const SessionChips = lazy(loadSessionChips);
+
+/** What `newestTurns` read from each history it was given. A history is
+ * replaced whole when it changes, so the chips and the roster share one scan
+ * of each. */
+const scanned = new WeakMap<object, string>();
+
+/** Each poster's newest turn in conversation `convKey`, from its agent lines
+ * in the main stream and in threads alike, newest poster first, one per row
+ * as the poster and the link the line carries, tab apart. A string, so the
+ * row redraws only when one of them changes. */
+export function newestTurns(state: Readonly<State>, convKey: string): string {
+	const items = state.histories.get(convKey) ?? [];
+	const known = scanned.get(items);
+	if (known != null) return known;
+	const seen = new Set<string>();
+	const rows: string[] = [];
+	for (let at = items.length - 1; at >= 0; at--) {
+		const item = items[at];
+		if (item.kind !== "chat" || item.withdrawn || item.links == null || seen.has(item.from.toLowerCase())) continue;
+		const turn = item.links.find(([word]) => word === TRANSCRIPT_KIND);
+		if (turn == null) continue;
+		seen.add(item.from.toLowerCase());
+		rows.push(`${item.from}\t${turn[1]}`);
+	}
+	const read = rows.join("\n");
+	scanned.set(items, read);
+	return read;
+}
+
+export interface StandingSession {
+	word: string | null;
+	author: string;
+	nick: string;
+	kind: string;
+	link: string;
+}
+
+export function SessionRow(
+	{ conv, mobile, standing, continued }: {
+		conv: Conv;
+		mobile: boolean;
+		standing?: readonly StandingSession[];
+		continued?: ReactNode;
+	},
+) {
+	const rows = useRoomsState((state) => standing != null ? "" : newestTurns(state, conv.key));
+	const available = standing == null ? rows !== "" : standing.length > 0;
+	const [loaded, setLoaded] = useState<string | null>(null);
+	useLayoutEffect(() => {
+		setLoaded((last) => available || last === conv.key ? conv.key : null);
+	}, [conv.key, available]);
+	return (
+		<>
+			{continued}
+			{(available || loaded === conv.key) && (
+				<SessionChips
+					key={conv.key}
+					rows={rows}
+					standing={standing}
+					conversation={conv.key}
+					room={livePlace("", conv).room}
+					mobile={mobile}
+				/>
+			)}
+		</>
+	);
+}
