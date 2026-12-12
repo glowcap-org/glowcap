@@ -32,11 +32,12 @@ import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../icons.tsx";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
-import { ARRIVAL, still } from "../motion.ts";
+import { OPEN, still } from "../motion.ts";
 import { ScrollMemory } from "../scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { type LogRow, LogRowContext } from "./log_row.ts";
 import {
+	fadeAppendedMessages,
 	followsLogEnd,
 	type LogStanding,
 	LogStood,
@@ -147,7 +148,11 @@ export function Stream(
 	// message being read rather than the bottom. Closed conversations leave the
 	// store, while ScrollMemory keeps this long-lived view bounded independently.
 	const positions = useRef(new ScrollMemory());
-	const seen = useRef<{ key: string | null; count: number }>({ key: null, count: 0 });
+	const seen = useRef<{ key: string | null; count: number; lastId: number | undefined }>({
+		key: null,
+		count: 0,
+		lastId: undefined,
+	});
 	// Where the log's rows stood before the commit that just changed it.
 	const stood = useRef<LogStanding | null>(null);
 	const [showJump, setShowJump] = useState(false);
@@ -245,7 +250,7 @@ export function Stream(
 		if (key === null) {
 			logReveal.current?.cancel();
 			logReveal.current = undefined;
-			seen.current = { key, count };
+			seen.current = { key, count, lastId: undefined };
 			pinned.current = true;
 			setShowJump(false);
 			return;
@@ -259,19 +264,29 @@ export function Stream(
 			// on the phone's page scroll, so a second pass on the next frame actually
 			// reaches the end instead of falling a screen short.
 			if (saved === undefined) arrival.current.start(() => keepLatestInView(true));
-			// Keep the composer and scroll region steady. Only the new log comes in.
+			// The new log fades and rises at its final width. The roster control
+			// is the only action that animates the conversation's width.
 			const lines = log.current;
-			if (seen.current.key !== null && lines !== null) {
-				const opacity = logReveal.current?.playState === "running"
-					? Number(getComputedStyle(lines).opacity)
-					: 0.45;
+			if (lines !== null) {
+				const running = logReveal.current?.playState === "running" ? getComputedStyle(lines) : null;
+				const opacity = running?.opacity ?? .5;
+				const translate = running?.translate ?? "0 var(--motion-rise)";
 				logReveal.current?.cancel();
-				logReveal.current = still() ? undefined : lines.animate([{ opacity, offset: 0 }], ARRIVAL);
+				logReveal.current = still() ? undefined : lines.animate([
+					{ opacity, translate },
+					{ opacity: 1, translate: "0 0" },
+				], OPEN);
 			}
-		} else if (followsLogEnd(pinned.current, count !== seen.current.count, last)) {
-			toEnd(e);
+		} else {
+			const before = seen.current;
+			if (followsLogEnd(pinned.current, count !== before.count, last)) toEnd(e);
+			// A new tail can replace old lines when scrollback is full.
+			if (log.current !== null && last?.id !== before.lastId) {
+				const oldTail = history.findLastIndex((item) => item.id === before.lastId);
+				if (oldTail >= 0 || before.count === 0) fadeAppendedMessages(log.current, history.slice(oldTail + 1));
+			}
 		}
-		seen.current = { key, count };
+		seen.current = { key, count, lastId: last?.id };
 		pinned.current = atBottom();
 		lastTop.current = e.scrollTop;
 		setShowJump(!pinned.current && count > 0);

@@ -37,7 +37,7 @@ function tall(what: string): string {
 const TALL = tall("a line");
 const BEHIND = tall("the line behind it");
 
-type Moves = { rows: number; rolls: number; members: number; all: number };
+type Moves = { rows: number; bubbles: number; rolls: number; members: number; all: number };
 
 /** Count the moves the page starts from script from here on, by what moves,
  * and hold each at its start while the reader's moves are held. */
@@ -49,6 +49,7 @@ async function countMoves(tab: Page): Promise<void> {
 		Element.prototype.animate = function (frames, timing) {
 			count("proofMoves");
 			if (this.parentElement?.id === "log") count("proofRowMoves");
+			if (this.matches("[data-chat-line]")) count("proofBubbleFades");
 			if (this.parentElement?.id === "members") count("proofMemberMoves");
 			if (this.classList.contains("rolling-count")) count("proofRollMoves");
 			const move = animate.call(this, frames, timing);
@@ -86,6 +87,7 @@ async function moves(tab: Page): Promise<Moves> {
 		const counted = document.documentElement.dataset;
 		return {
 			rows: Number(counted.proofRowMoves ?? 0),
+			bubbles: Number(counted.proofBubbleFades ?? 0),
 			rolls: Number(counted.proofRollMoves ?? 0),
 			members: Number(counted.proofMemberMoves ?? 0),
 			all: Number(counted.proofMoves ?? 0),
@@ -195,6 +197,9 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await awaitBubble(calm, LINE, "travel-calm");
 		const line = await moves(moving);
 		if (line.rows === before.rows) fail(`a line landed and no row of the log traveled: ${JSON.stringify(line)}`);
+		if (line.bubbles !== before.bubbles + 1) {
+			fail(`exactly the new bubble should fade: ${JSON.stringify({ before, line })}`);
+		}
 
 		const third = await joinAs(browser, port, THIRD_NAME, { room: ROOM });
 		tabs.push(third);

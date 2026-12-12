@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import { liveOpenedFallback } from "../../../lib/text/live.ts";
 import { liveLoading } from "../../../lib/text/live_parts.ts";
-import { liveGone, liveJumpToLatest, liveLatest } from "../../../lib/text/live_opened.ts";
+import { liveGone, liveJumpToLatest, liveLatest, liveRecordUnavailable } from "../../../lib/text/live_opened.ts";
 import { JumpToLatest } from "../JumpToLatest.tsx";
 import type { Frame } from "./frame.ts";
 import { LiveNote } from "./LiveNote.tsx";
@@ -33,7 +33,9 @@ function words(frame: Frame): { note: string; retry: boolean } | null {
 export function openedHead(frame: Frame): { title: ReactNode; rest: ReactNode; settings: ReactNode } {
 	const reading = frame.form === "reading" ? frame.reading : null;
 	return {
-		title: reading?.opened.title ?? reading?.title ?? liveOpenedFallback,
+		title: frame.form === "gone"
+			? liveRecordUnavailable
+			: reading?.opened.title ?? reading?.title ?? liveOpenedFallback,
 		rest: reading?.opened.rest,
 		settings: reading?.opened.settings,
 	};
@@ -58,7 +60,7 @@ export function LiveOpenedView({ frame, onRetry }: { frame: Frame; onRetry: () =
 				// The record is a region a keyboard reaches, so it and a row wider
 				// than the card scroll without a pointer. The way back and the
 				// composer follow the region, above the status.
-				<div className="live-record">
+				<div className="live-record" data-arrival="fade">
 					<div
 						className="live-scroll"
 						ref={ref}

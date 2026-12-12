@@ -121,8 +121,9 @@ html:has(.app.covered) {
    box for good, long after the fifth of a second it was for. */
 @keyframes rise-in {
 	from {
-		opacity: 0;
-		transform: scale(.98);
+		opacity: var(--arrival-opacity, 0);
+		translate: 0 var(--motion-rise);
+		scale: var(--arrival-scale, 1);
 	}
 }
 /* Sized to the viewport a reader can actually see, and scrolled rather than
@@ -300,22 +301,17 @@ html:has(.app.covered) {
    whatever marks their origin. The avatar gap rather than the mark gap, the same
    as a direct conversation's title, because both lead with the same chip. */
 #membercardTitle {
-	display: flex;
 	align-items: center;
 	gap: var(--avatar-gap);
-	min-width: 0;
 }
-.membercard-name {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+#membercardTitle .bridge-chip,
+.membercard-you {
+	margin-inline-start: var(--gap-line);
 }
 /* "(you)" is an aside on the name rather than part of it, so it takes the quiet
    ink the roster's second line takes and never competes with the name it
    qualifies. */
 .membercard-you {
-	flex: none;
 	font-size: var(--type-caption);
 	font-weight: 500;
 	color: var(--ink-soft);

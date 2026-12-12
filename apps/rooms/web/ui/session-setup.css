@@ -47,6 +47,7 @@
 	margin: 0 auto;
 	color: var(--ink-soft);
 	text-wrap: pretty;
+	font-style: italic;
 }
 /* The card holding the two doors, divided by a hairline rather than stacked
    as two cards: they are one question with two answers. */
@@ -86,6 +87,7 @@
    the page's only prose and nothing here competes with them. */
 .session-setup-choice .hint {
 	font-size: var(--type-body);
+	font-style: italic;
 	line-height: 1.45;
 }
 /* A field's label on this page is the caption voice like everywhere else.
@@ -137,12 +139,10 @@
 /* The card's foot: the two acts that take saved state away, folded under one
    word until asked for. */
 .session-setup-advanced {
+	--disclosure-gap: var(--gap-group);
 	justify-self: center;
 	width: min(100%, 460px);
 	max-width: 100%;
-}
-.session-setup-advanced[open] {
-	gap: var(--gap-group);
 }
 .session-setup-advanced > .actions {
 	justify-content: center;
@@ -158,5 +158,6 @@
 .saved-workspace-actions {
 	display: grid;
 	grid-column: 1 / -1;
+	grid-template-columns: minmax(0, 1fr);
 	gap: var(--gap-group);
 }

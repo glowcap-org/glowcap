@@ -23,6 +23,7 @@
 }
 
 .apps-menu summary:hover,
+.apps-menu summary:focus-visible,
 .apps-menu[open] summary {
   background: var(--paper-raised);
   border-color: var(--ink-soft);
@@ -72,7 +73,8 @@
   text-decoration: none;
 }
 
-.apps-menu .app-link:hover {
+.apps-menu .app-link:hover,
+.apps-menu .app-link:focus-visible {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
@@ -119,9 +121,67 @@
   color: var(--ink-soft);
 }
 
-.app-link:hover .app-name {
+.app-link:hover .app-name,
+.app-link:focus-visible .app-name {
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .apps-menu summary,
+  .apps-menu .app-link {
+    transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
+  }
+
+  .apps-chevron,
+  .app-arrow {
+    transition: transform var(--motion-travel) var(--ease-travel);
+  }
+
+  .app-link:is(:hover, :focus-visible) .app-arrow {
+    transform: translateX(2px);
+  }
+
+  .apps-menu[open] .apps-popover {
+    animation: site-nav-arrive var(--motion-open) var(--ease-travel);
+  }
+
+  @supports (interactivity: inert) and selector(details::details-content) {
+    .apps-menu::details-content {
+      transition: content-visibility var(--motion-press) allow-discrete;
+    }
+
+    .apps-popover {
+      opacity: 0;
+      translate: 0 calc(-1 * var(--motion-rise));
+      interactivity: inert;
+      pointer-events: none;
+      transition: opacity var(--motion-press) ease-in, translate var(--motion-press) ease-in;
+    }
+
+    .apps-menu[open] .apps-popover {
+      opacity: 1;
+      translate: 0 0;
+      interactivity: auto;
+      pointer-events: auto;
+      transition: opacity var(--motion-open) ease-out, translate var(--motion-travel) var(--ease-travel);
+      animation: none;
+    }
+
+    @starting-style {
+      .apps-menu[open] .apps-popover {
+        opacity: 0;
+        translate: 0 calc(-1 * var(--motion-rise));
+      }
+    }
+  }
+}
+
+@keyframes site-nav-arrive {
+  from {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--motion-rise));
+  }
 }
 
 @media (max-width: 38rem) {

@@ -8,7 +8,7 @@ import { useCommitments } from "../commitment.tsx";
 import { settingsTitle } from "../../../lib/text/settings.ts";
 
 export function SettingsButton(
-	{ id, mobile, settingsOpen }: { id: string; mobile: boolean; settingsOpen: boolean },
+	{ id, mobile, settingsOpen }: { id?: string; mobile: boolean; settingsOpen: boolean },
 ) {
 	const browser = useRoomsBrowser();
 	const commitments = useCommitments();

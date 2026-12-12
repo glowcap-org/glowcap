@@ -66,7 +66,7 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 			open={open}
 			onClose={() => commitments.request(onClose, { only: [group] })}
 		>
-			<p className="lead">{savedWorkspacesHint}</p>
+			<p className="lead guidance">{savedWorkspacesHint}</p>
 			<div className="group well" {...focus}>
 				<WorkspaceChoices
 					labelledBy="workspaceChoiceTitle"

@@ -33,6 +33,7 @@
 	padding: 7px var(--notice-inset);
 	border-bottom: 1px solid color-mix(in srgb, var(--warn) 18%, var(--rule));
 	background: color-mix(in srgb, var(--warn) 4%, var(--paper-raised));
+	animation: text-in var(--motion-arrive) ease-out;
 }
 .session-effect-notice p {
 	margin: 0;

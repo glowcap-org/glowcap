@@ -365,22 +365,26 @@
 				btn.type = "button";
 				btn.className = "copy-btn";
 				btn.textContent = "Copy";
+				const show = (text, copied = false) => {
+					btn.classList.toggle("is-done", copied);
+					if (btn.textContent === text) return;
+					const label = document.createElement("span");
+					label.className = "copy-label-change";
+					label.textContent = text;
+					btn.replaceChildren(label);
+				};
 				let restore;
 				btn.addEventListener("click", async () => {
 					try {
 						await navigator.clipboard.writeText(read());
-						btn.textContent = "Copied";
-						btn.classList.add("is-done");
+						show("Copied", true);
 					} catch (_) {
 						// Clipboard access can be refused (no permission, or an
 						// insecure origin). Say so instead of claiming success.
-						btn.textContent = "Press Ctrl+C";
+						show("Press Ctrl+C");
 					}
 					clearTimeout(restore);
-					restore = setTimeout(() => {
-						btn.textContent = "Copy";
-						btn.classList.remove("is-done");
-					}, 1600);
+					restore = setTimeout(() => show("Copy"), 1600);
 				});
 				return btn;
 			}

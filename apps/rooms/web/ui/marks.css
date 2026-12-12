@@ -87,6 +87,23 @@
 	background: var(--danger);
 }
 
+/* Interpolate the two colors without replacing the ribbon's gradient. */
+@property --stripe-start {
+	syntax: "<color>";
+	inherits: false;
+	initial-value: transparent;
+}
+@property --stripe-end {
+	syntax: "<color>";
+	inherits: false;
+	initial-value: transparent;
+}
+:is(.join, .modal-card, .topbar, .workspace)::before {
+	--stripe-start: var(--accent);
+	--stripe-end: var(--teal);
+	transition: --stripe-start var(--motion-open) ease, --stripe-end var(--motion-open) ease;
+}
+
 /* One mark per held directory, handed out in order by the store. The home
    directory is not a ramp slot: it wears teal. */
 [data-dir="home"] {

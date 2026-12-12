@@ -492,7 +492,7 @@ export function TimelinePanel(
 			>
 				{live && !live.recording
 					? (
-						<div style={liveIdleHint}>
+						<div style={liveIdleHint} className="ocv-copy-reveal ocv-guidance">
 							Record captures from the feed from the moment you press it. The connection is already open.
 						</div>
 					)

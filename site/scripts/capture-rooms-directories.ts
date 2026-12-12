@@ -350,7 +350,7 @@ try {
 	const fromPhone = "Sending this from my phone. Bring nine on Saturday?";
 	const showing = (await phone.locator("#roomName").textContent().catch(() => "")) ?? "";
 	if (!showing.includes(zines.member)) {
-		await phone.locator("#backBtn:visible, #railToggle:visible").first().click();
+		await phone.locator("#roomsRailToggle").click();
 		await phone.locator("#dmList li .rname", { hasText: new RegExp(`^${zines.member}$`) }).click();
 	}
 	await phone.locator("#roomName", { hasText: zines.member }).waitFor({ timeout: 30_000 });
@@ -359,7 +359,7 @@ try {
 	await phone.click("#sendBtn");
 	await oskar.locator(".bubble", { hasText: plainRun(fromPhone) }).last().waitFor({ timeout: 30_000 });
 	// The capture is the phone's rail: three directories and a line on each.
-	await phone.locator("#backBtn:visible, #railToggle:visible").first().click();
+	await phone.locator("#roomsRailToggle").click();
 	await phone.locator("#dmList").waitFor({ state: "visible", timeout: 30_000 });
 	// The rail is short, so a shorter phone keeps it from floating over empty sky.
 	await phone.setViewportSize({ width: 430, height: 640 });

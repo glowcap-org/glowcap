@@ -32,9 +32,9 @@ export function ActionFeedback({ action, target }: {
 			refusal.target?.room.toLowerCase() !== target.room.toLowerCase())
 	) return null;
 	return (
-		<div className="action-feedback">
+		<div className="action-feedback" data-timed={refusal.until != null || undefined}>
 			<Said kind="warning">{refusal.text}</Said>
-			{seconds > 0 && <span role="status">{retryCountdown(seconds)}</span>}
+			{seconds > 0 && <i className="retry-countdown">{retryCountdown(seconds)}</i>}
 		</div>
 	);
 }

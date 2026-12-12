@@ -16,7 +16,7 @@ export function LiveNote(
 ) {
 	return (
 		<div className="live-note" role={spoken ? "status" : undefined}>
-			<span>{note}</span>
+			<span key={note}>{note}</span>
 			{retry && <Button variant="link" className="live-retry" onClick={onRetry}>{liveRetry}</Button>}
 		</div>
 	);

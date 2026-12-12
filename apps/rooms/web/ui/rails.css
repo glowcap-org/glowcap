@@ -54,40 +54,62 @@
 }
 .sidebar {
 	border-right: 1px solid var(--rule);
-	/* A zero-width track still holds its contents, and a control nobody can see
-	   is still a control the keyboard walks into: the same trap the roster sheet
-	   had. visibility takes the rail out of the tab order and the accessibility
-	   tree, and it steps discretely, so it goes at the end of the collapse and
-	   comes back at the start of the opening. */
 	min-width: 0;
 	overflow: hidden;
 }
-/* The list arrives from its own edge. The mark above it does not move.
-
-   The mark is left out because it is the one thing the two screens share on
-   the wide layout: it stands in the rail's header while the list is up and in
-   the conversation's header while it is not, in the same place both times.
-   `sameMark` in the browser proof holds that to the pixel there. On a phone
-   the list leaves a peek of the conversation, so the two marks are both on
-   screen and that proof does not apply. Leaving the header still also means
-   the rail's ground and border are there from the first frame, so nothing
-   travels across a strip of bare page. */
-.sidebar > :not(.workspace) {
-	opacity: 0;
-	transform: translateX(-16px);
-	transition: opacity var(--motion-open) ease, transform var(--motion-open) var(--ease-travel);
+@property --rooms-rail-size {
+	syntax: "<length>";
+	inherits: true;
+	initial-value: 0px;
 }
-.app:not(.rooms-hidden) .sidebar > :not(.workspace) {
-	opacity: 1;
-	transform: none;
+.sidebar-slot {
+	display: contents;
 }
-/* The rail's header measures itself exactly as the topbar does (the same
-   hairline above, the same padding under it, the same control height inside)
-   rather than centring its contents in a matching total. Both still come to
-   --header-h, so the two bottom borders line up as before, but now every row
-   inside them lines up too. That is what puts the mark on the same pixel
-   whichever header is holding it: collapsing the rail hands the mark to the
-   topbar, and it does not move. */
+@media (width > 820px) {
+	.app {
+		--rooms-rail-size: var(--rail-w);
+		grid-template-columns: var(--rooms-rail-size) minmax(0, 1fr);
+		transition-property: none;
+	}
+	.app[data-rail-motion] {
+		transition: --rooms-rail-size var(--motion-open) var(--ease-travel);
+	}
+	.app:has(.sidebar:focus-within),
+	.app .sidebar:focus-within,
+	.app[data-rail-motion]:has(.sidebar:focus-within) :is(.topbar-settings, .topbar .rail-toggle-space) {
+		transition-property: none;
+	}
+	.app.rooms-hidden {
+		--rooms-rail-size: 0px;
+	}
+	/* Keep rows at reading width and clip them as the conversation takes up
+	   the rail's space. */
+	.sidebar-slot {
+		display: flex;
+		min-width: 0;
+		min-height: 0;
+		overflow: clip;
+	}
+	.sidebar {
+		flex: none;
+		width: var(--rail-w);
+		--rooms-rail-fade: var(--rail-fade-in);
+		transition: opacity var(--rooms-rail-fade) ease-out, visibility 0s var(--rooms-rail-hide-delay, 0s);
+	}
+	.app.rooms-hidden .sidebar {
+		--rooms-rail-fade: var(--motion-press);
+		--rooms-rail-hide-delay: var(--rooms-rail-hide-time, var(--motion-open));
+		opacity: 0;
+		visibility: hidden;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.sidebar {
+		--rooms-rail-hide-time: 0s;
+	}
+}
+/* Both headers use the same padding and control height to keep their
+   contents and rules aligned as they move under the toggle. */
 /* The lockup is a link to the front page. It dresses like the title chip:
    quiet at rest, the hover wash on approach, and it stays the header's
    centred middle cell. */
@@ -101,10 +123,19 @@
 	border-radius: var(--radius-chip);
 	color: inherit;
 	text-decoration: none;
+	transition: background-color var(--motion-state) ease;
+}
+.wordmark-link .wordmark {
+	transition: transform var(--motion-state) ease;
 }
 @media (hover: hover) {
 	.wordmark-link:hover {
 		background: var(--hover);
+	}
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	.wordmark-link:hover .wordmark {
+		transform: translateY(-1px);
 	}
 }
 .workspace {
@@ -135,6 +166,8 @@
    between this amber and this teal in sRGB is a washed-out sage, palest on
    the dark palette, while oklch holds the saturation across the span. */
 .workspace::before {
+	--stripe-start: var(--teal);
+	--stripe-end: var(--accent);
 	content: "";
 	position: absolute;
 	inset: 0 0 auto 0;
@@ -143,20 +176,44 @@
 	   controls, and a press landing in its three pixels belongs to whatever is
 	   under them. */
 	pointer-events: none;
-	background: linear-gradient(90deg in oklch, var(--teal) 0%, var(--accent) 100%);
+	background: linear-gradient(90deg in oklch, var(--stripe-start), var(--stripe-end));
 	opacity: .38;
 }
-/* One control with two homes. The glowcap mark is three stacked bars already,
-   a hamburger that happens to be breakfast, so the rail carries it beside the
-   wordmark while it is open, and the topbar picks up the same mark when it is
-   closed. On the wide layout only one of the two is on screen, so it reads as
-   the toggle travelling with the rail rather than as two buttons that agree.
-
-   That reading only survives if the mark does not move or change size when it
-   changes homes, so its size is settled here for both and neither home restates
-   it. Each home separately naming a size is how the two came to differ by a
-   pixel, which is small enough to read as a redraw rather than as travel. The
-   mark itself is the shared IconButton's shader mark, standing unlit. */
+/* The button stands above both headers. Each header reserves its space when
+   it meets the left edge. The one DOM node keeps its ink and focus as the
+   headers pass beneath it. */
+.app {
+	--rail-fade-in: 340ms;
+	--rail-toggle-size: var(--icon-button-normal);
+	--rail-toggle-inset: 0px;
+}
+.rail-toggle-space {
+	flex: none;
+	width: var(--rail-toggle-size);
+	height: var(--rail-toggle-size);
+}
+#roomsRailToggle {
+	position: fixed;
+	z-index: 6;
+	inset-inline-start: calc(var(--rail-pad) + var(--row-pad));
+	inset-block-start: calc(var(--rail-toggle-inset) + (var(--header-h) - var(--rail-toggle-size) + var(--accent-line) - 1px) / 2);
+}
+#roomsRailToggle.has-unread::after {
+	content: "";
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+@media (width <= 820px) {
+	.app {
+		--rail-toggle-size: var(--icon-button-large);
+		--rail-toggle-inset: env(safe-area-inset-top);
+	}
+}
 .mark-btn .mark-glyph {
 	/* Well over the glyph step, because this glyph is a drawing that
 	   letterboxes into its square box where a stroked icon fills it, so at the
@@ -274,6 +331,7 @@
 	margin: -4px -6px;
 	border-radius: var(--radius-control);
 	cursor: pointer;
+	transition: background-color var(--motion-state) ease;
 }
 .foot-lockup:hover {
 	background: color-mix(in srgb, var(--accent) 7%, transparent);

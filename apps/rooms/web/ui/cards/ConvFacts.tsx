@@ -8,6 +8,7 @@
 // Durable authority for either kind remains visible in the separate
 // Capabilities tab.
 
+import { TextLine } from "../TextLine.tsx";
 import { type Conv, conversationCarries, conversationTakesFiles, membersHere } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers, useDirectRoute, useRoomBearer } from "../hooks.ts";
@@ -194,7 +195,7 @@ export function ConvFacts(
 					<CopyField id="convcardShared" text={shared} label={addressLabel} />
 				</>
 			)}
-			{conv.type !== "directory" && <p className="hint" id="convcardReach">{conversationReach(conv)}</p>}
+			{conv.type !== "directory" && <TextLine id="convcardReach">{conversationReach(conv)}</TextLine>}
 		</div>
 	);
 }

@@ -1,6 +1,7 @@
 // Sharing management of one access: a control of the recipient's own, limited
 // to the powers picked here. The held control itself is never handed over,
 // because it carries every power this reader has.
+import { TextLine } from "../TextLine.tsx";
 import { managedAccessText as text, narrowerPending } from "../../../lib/text/managed_access.ts";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
@@ -91,7 +92,7 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 	);
 	return (
 		<>
-			<p className="hint">{pending == null ? text.shareControlSaid : narrowerPending}</p>
+			<TextLine guidance={pending == null}>{pending == null ? text.shareControlSaid : narrowerPending}</TextLine>
 			<div className="question">
 				<p className="group-label">{text.powersShare}</p>
 				<div className="permission-picks">

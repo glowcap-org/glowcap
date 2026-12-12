@@ -350,9 +350,8 @@ export function DivergenceHint(
 		<span
 			style={{
 				fontFamily: FONT.sans,
-				color: c.textSubtle,
+				color: c.textMuted,
 				fontSize: "0.85em",
-				fontStyle: "italic",
 			}}
 			title={`This time is held inside ${reason}'s own span, so the value stored here cannot take effect until that span reaches it.`}
 		>

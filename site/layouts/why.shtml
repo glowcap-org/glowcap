@@ -83,6 +83,11 @@
 			margin: 0.85rem 0 0.5rem;
 		}
 		.capwalk-where { color: var(--ink-soft); font-size: 0.9rem; }
+		@media (prefers-reduced-motion: no-preference) {
+			.capwalk-controls:not([hidden]), .capwalk-where > span {
+				animation: site-appear var(--motion-arrive) ease-out;
+			}
+		}
 		.capwalk-steps { margin: 0.5rem 0 0; padding-left: 1.5rem; }
 		.capwalk-steps li {
 			padding: 0.3rem 0.6rem;
@@ -170,7 +175,12 @@
 					if (current) li.setAttribute("aria-current", "step");
 					else li.removeAttribute("aria-current");
 				});
-				where.textContent = "Step " + step + " of " + items.length;
+				const caption = "Step " + step + " of " + items.length;
+				if (where.textContent !== caption) {
+					const label = document.createElement("span");
+					label.textContent = caption;
+					where.replaceChildren(label);
+				}
 			};
 			fig.classList.add("js");
 			controls.hidden = false;

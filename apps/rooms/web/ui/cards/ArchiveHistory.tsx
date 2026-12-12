@@ -1,6 +1,7 @@
 // Conversation-card archive share controls. Incoming offers draw on the DM
 // that carried them. A room card names a member and hands a facet over that DM.
 
+import { TextLine } from "../TextLine.tsx";
 import { useRef, useState } from "react";
 import { archiveHistoryTitle, archiveShareCopy, archiveShareWith } from "../../../lib/text/controls.ts";
 import { archiveNeedsPeerAfter, archiveNeedsPeerLead, archiveNeedsPeerLink } from "../../../lib/text/settings.ts";
@@ -79,7 +80,7 @@ function ArchiveDoor(
 							<span>{archiveDoorWhat}</span>
 							{waiting > 0 && <span className="tag">{archiveDoorOffered(waiting)}</span>}
 						</p>
-						<p className="hint">{waiting > 0 ? archiveDoorHintOffered : archiveDoorHint}</p>
+						<TextLine guidance>{waiting > 0 ? archiveDoorHintOffered : archiveDoorHint}</TextLine>
 					</div>
 					<Button
 						id="convcardArchiveOpen"

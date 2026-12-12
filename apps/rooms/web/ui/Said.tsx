@@ -10,17 +10,8 @@
 // condition is warning ink, and success is teal with a check, the three inks
 // the page's notices already use, so a reader who has seen one knows this.
 //
-// Render one only when there is something to say. An empty one shows nothing,
-// but it is still a child of whatever holds it: it takes its share of a flex
-// parent's gap, and it takes real height from any rule that reserves it a line.
-// A reply nobody made is worth neither.
-//
-// The composer's availability line is the one exception, and it pays for itself
-// by hand: it stays mounted while empty so the row beneath the field always has
-// it to compare against and to measure, and `composer.css` drops every child of
-// that row that has nothing in it, so an empty one costs no width and no gap.
-// An exception that did not do that would sit in the row as a blank holding its
-// place, which is the thing this paragraph is about.
+// A field keeps this region mounted so a refusal can be announced as it lands.
+// An empty region stays available for announcements without reserving space.
 //
 // A short one is the whole of it. A long one is held to two lines, and the
 // rest opens where it stands, as every held text on the page does
@@ -30,6 +21,7 @@ import type { ElementType, ReactNode } from "react";
 import { classNames } from "./classes.ts";
 import { Clamp } from "./Clamp.tsx";
 import { Icon } from "./icons.tsx";
+import { useTextArrival } from "./text_arrival.ts";
 
 /** Failure stays with a field that would not take the value. Warning stays with
  * a control whose standing condition the reader can still act on. Success says
@@ -47,18 +39,16 @@ export function Said(
 ) {
 	const empty = children == null || children === "";
 	const said = classNames("said", className);
-	const role = empty ? undefined : kind === "success" ? "status" : "alert";
-	if (typeof children === "string" && !empty && kind !== "success") {
-		return (
-			<Tag id={id} className={said} data-kind={kind} role={role}>
-				<Clamp className="said-clamp">{children}</Clamp>
-			</Tag>
-		);
-	}
+	const role = kind === "success" ? "status" : "alert";
+	const row = useTextArrival<HTMLElement>(children, true);
 	return (
-		<Tag id={id} className={said} data-kind={kind} role={role}>
+		<Tag id={id} className={said} data-kind={kind} role={role} ref={row}>
 			{!empty && kind === "success" && <Icon name="check" size={14} />}
-			{empty ? "" : children}
+			{empty
+				? ""
+				: typeof children === "string" && kind !== "success"
+				? <Clamp className="said-clamp">{children}</Clamp>
+				: children}
 		</Tag>
 	);
 }

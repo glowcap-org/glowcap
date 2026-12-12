@@ -132,6 +132,9 @@
 }
 /* A list as long as what a browser keeps scrolls inside its box, about five
    rows tall, so the act under it stays in reach. */
+.card-plane .workspace-choices {
+	container: workspace-choices / inline-size;
+}
 .card-plane .workspace-choices > .choices {
 	max-height: 18rem;
 	overflow-y: auto;
@@ -158,6 +161,23 @@
 	display: grid;
 	place-items: center;
 }
+/* Fit the confirmation beside the title when the list can give both room. */
+@container workspace-choices (min-width: 31rem) {
+	.card-plane .workspace-choices .choice-row:has(> .confirm) {
+		grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr);
+	}
+	.card-plane .workspace-choices .choice-row:has(> .confirm) > .choice {
+		grid-column: 1 / span 2;
+		grid-row: 1;
+	}
+	.card-plane .workspace-choices .choice-row > :is(.confirm, .said) {
+		grid-column: 3;
+	}
+	.card-plane .workspace-choices .choice-row > .confirm {
+		grid-row: 1;
+		padding-block-start: 0;
+	}
+}
 /* Each answer is a row of the one box, a hairline between rows and the chosen
    row tinted with an accent edge. A row is the choice's label itself, or a
    `choice-row` holding the label and what that answer opens, such as Custom's
@@ -166,6 +186,7 @@
 .card-plane .choices > .choice-row {
 	--choice-pad-block: 10px;
 	padding: var(--choice-pad-block) 12px;
+	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
 }
 .card-plane .choices > * + * {
 	border-top: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
@@ -217,22 +238,24 @@
 	font-size: var(--type-ui);
 	color: var(--ink-soft);
 	line-height: var(--choice-leading);
+	font-style: italic;
 }
 .card-plane .choice strong {
 	display: block;
 	font-size: var(--type-body);
 	color: var(--ink);
 	margin-bottom: var(--choice-name-gap);
+	font-style: normal;
 }
-/* A note under an answer's sentence: what it matches, or why it is closed. */
+/* Information under an answer: what it matches or why it is unavailable. */
 .card-plane .choice .choice-aside {
 	display: block;
-	margin-top: 4px;
-	font-style: normal;
+	margin-top: var(--gap-line);
 	color: var(--teal-ink);
 }
 .card-plane .choice .choice-aside[data-tone="warn"] {
 	color: var(--warn);
+	font-style: normal;
 }
 /* Prose on the plane never strands one word on its last line, and a heading
    breaks into even halves rather than a long line and a short one. Stated
@@ -262,6 +285,7 @@
    control takes. */
 .card-plane a {
 	color: var(--accent-ink);
+	transition: color var(--motion-state) ease;
 }
 .card-plane a:hover {
 	color: var(--accent-fill-deep);

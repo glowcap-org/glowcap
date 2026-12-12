@@ -3,6 +3,7 @@
 import { managedSessionText } from "../../../lib/text/managed_session.ts";
 import { openSessionSettings, sessionAccessNext, sessionPausedSaid } from "../../../lib/text/page.ts";
 import { Button } from "../Button.tsx";
+import { TextLine } from "../TextLine.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState } from "../hooks.ts";
 
@@ -17,7 +18,7 @@ export function SessionPausedNotice({ card = false }: { card?: boolean }) {
 				<section className="join session-paused-notice" aria-labelledby="sessionAccessReason">
 					<div role="status">
 						<h2 id="sessionAccessReason">{reason}</h2>
-						<p className="lead">{sessionAccessNext[status]}</p>
+						<TextLine className="lead" guidance>{sessionAccessNext[status]}</TextLine>
 					</div>
 					<Button
 						variant="quiet"
@@ -34,7 +35,7 @@ export function SessionPausedNotice({ card = false }: { card?: boolean }) {
 	}
 	return (
 		<div className="session-effect-notice session-paused-notice" role="status">
-			<p>{reason} {sessionAccessNext[status]}</p>
+			<TextLine className="">{reason} {sessionAccessNext[status]}</TextLine>
 		</div>
 	);
 }

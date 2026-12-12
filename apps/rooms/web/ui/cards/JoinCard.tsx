@@ -17,9 +17,13 @@ import { identifierField } from "../field.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
+import { useCardHeight } from "../card_height.ts";
+import { useOpenModal } from "../modal.ts";
 import { useSuggest } from "../Suggest.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Button } from "../Button.tsx";
+import { TextLine } from "../TextLine.tsx";
+import { useTextArrival } from "../text_arrival.ts";
 import { nextRoomPreset } from "../room_policy.ts";
 import {
 	destination,
@@ -64,6 +68,7 @@ import {
 	joinLinkLabel,
 	joinNeedsAddress,
 	joinNeedsAddressServerQuiet,
+	joinNickAside,
 	joinNickHint,
 	joinNickLabel,
 	joinNickTakenInRoom,
@@ -119,6 +124,7 @@ export const JoinCard = memo(function JoinCard(
 	},
 ) {
 	const browser = useRoomsBrowser();
+	const openModalFrom = useOpenModal();
 	const session = useRoomsSession();
 	const server = useRoomsState((state) => state.server);
 	const homeDirectory = directoryContext.home;
@@ -134,6 +140,24 @@ export const JoinCard = memo(function JoinCard(
 	const addressRequired = defaultDirectoryAddress == null;
 	const homeName = homeDirectory == null ? null : directoryName(homeDirectory, null);
 	const addressHint = joinAddressHintFor(homeName, defaultDirectoryAddress != null);
+	const addressCaption = typeof addressHint === "string" ? addressHint : (
+		<>
+			{addressHint.start}
+			<Button
+				variant="link"
+				className="inline-link"
+				aria-haspopup="dialog"
+				onClick={(event) =>
+					openModalFrom(event.currentTarget, () => {
+						browser.setSettingsTab("connection");
+						browser.openSettings();
+					})}
+			>
+				{addressHint.setting}
+			</Button>
+			{addressHint.end}
+		</>
+	);
 	const asLink = typedRoomLink(address, room) !== null;
 	// What the world says about what has been asked for. Resolved on every
 	// render and never written back: the reader's own standing outlives a
@@ -158,6 +182,8 @@ export const JoinCard = memo(function JoinCard(
 	// them their typing was for.
 	const reaching = resolved.act === "connect";
 	const making = resolved.act === "create";
+	const title = making ? joinTitleCreate : joinTitleJoin;
+	const titleRef = useTextArrival<HTMLHeadingElement>(title);
 	const answerNick = (
 		requested: string,
 		at: string,
@@ -368,185 +394,192 @@ export const JoinCard = memo(function JoinCard(
 		},
 	});
 
+	const form = useRef<HTMLFormElement>(null);
+	useCardHeight(form, true);
+
 	return (
 		<div className="join-wrap" id="joinScreen">
-			<form id="joinForm" className="join" data-dir={aimed.mark} action={join}>
-				<h2>{making ? joinTitleCreate : joinTitleJoin}</h2>
-				<p className="lead">{canInteract ? joinLead(answers, aimed.name) : joinLeadReadOnly}</p>
-				<div className="join-fields" inert={joining || !canInteract || undefined}>
-					<Field
-						id="joinAddressField"
-						label={asLink ? joinLinkLabel : joinAddressLabel}
-						optional={!asLink && !addressRequired ? joinAddressOptional : undefined}
-						hint={asLink ? undefined : addressHint}
-						said={error?.field === "address" ? error.text : undefined}
-					>
-						{(wiring) => (
-							<JoinAddress
-								address={address}
-								dirs={dirs}
-								defaultAddress={defaultDirectoryAddress}
-								directoryContext={directoryContext}
-								invalid={wiring.invalid}
-								describedBy={wiring.describedBy}
-								onPick={(next) => browser.editJoin({ address: next })}
-								onType={(next) => browser.editJoin({ address: next })}
-							/>
-						)}
-					</Field>
-					{reaching && homeDirectory == null && <MakeHomeChoice />}
-					<div hidden={reaching}>
+			<form id="joinForm" className="join" ref={form} data-dir={aimed.mark} action={join}>
+				<div className="join-body">
+					<h2 ref={titleRef}>{title}</h2>
+					<TextLine className="lead" guidance={canInteract}>
+						{canInteract ? joinLead(answers, aimed.name) : joinLeadReadOnly}
+					</TextLine>
+					<div className="join-fields" inert={joining || !canInteract || undefined}>
 						<Field
-							id="room"
-							label={asLink ? joinCallIt : roomFieldLabel(standing)}
-							said={error?.field === "room" ? error.text : undefined}
+							id="joinAddressField"
+							label={asLink ? joinLinkLabel : joinAddressLabel}
+							optional={!asLink && !addressRequired ? joinAddressOptional : undefined}
+							hint={asLink ? undefined : addressCaption}
+							said={error?.field === "address" ? error.text : undefined}
 						>
 							{(wiring) => (
-								<div className="join-field-wrap" ref={roomWrap}>
-									<JoinField invalid={wiring.invalid}>
-										{asLink ? undefined : (
-											<JoinPrefix
-												id="joinPrivate"
-												disabled={resolved.fixed}
-												// One answer drives both halves of this control. Keying the
-												// label and the disabled state to separate conditions is how
-												// they come to say different things about one question.
-												label={resolved.fixed
-													? joinAccessFixedLabel(standing, wantedRoom)
-													: joinAccessLabel(standing, nextRoomPreset(standing))}
-												onMouseDown={(event) => event.preventDefault()}
-												onClick={() =>
-													browser.editJoin({ roomPreset: nextRoomPreset(standing) })}
+								<JoinAddress
+									address={address}
+									dirs={dirs}
+									defaultAddress={defaultDirectoryAddress}
+									directoryContext={directoryContext}
+									invalid={wiring.invalid}
+									describedBy={wiring.describedBy}
+									onPick={(next) => browser.editJoin({ address: next })}
+									onType={(next) => browser.editJoin({ address: next })}
+								/>
+							)}
+						</Field>
+						{reaching && homeDirectory == null && <MakeHomeChoice />}
+						<div className="join-room-step" hidden={reaching}>
+							<Field
+								id="room"
+								label={asLink ? joinCallIt : roomFieldLabel(standing)}
+								said={error?.field === "room" ? error.text : undefined}
+							>
+								{(wiring) => (
+									<div className="join-field-wrap" ref={roomWrap}>
+										<JoinField invalid={wiring.invalid}>
+											{asLink ? undefined : (
+												<JoinPrefix
+													id="joinPrivate"
+													disabled={resolved.fixed}
+													// One answer drives both halves of this control. Keying the
+													// label and the disabled state to separate conditions is how
+													// they come to say different things about one question.
+													label={resolved.fixed
+														? joinAccessFixedLabel(standing, wantedRoom)
+														: joinAccessLabel(standing, nextRoomPreset(standing))}
+													onMouseDown={(event) => event.preventDefault()}
+													onClick={() =>
+														browser.editJoin({ roomPreset: nextRoomPreset(standing) })}
+												>
+													{standing === "open"
+														? <span className="join-hash" aria-hidden="true">#</span>
+														: roomMarkGlyph(standing, 18)}
+												</JoinPrefix>
+											)}
+											<input
+												ref={field}
+												id="room"
+												name="room"
+												placeholder={asLink ? "a room" : JOIN_DEFAULT_ROOM}
+												enterKeyHint="next"
+												aria-describedby={wiring.describedBy}
+												aria-invalid={wiring.invalid}
+												maxLength={looksLikeRoomLink(room) ? undefined : MAX_ROOM}
+												value={room}
+												{...suggest.aria}
+												{...suggest.caret}
+												onChange={(e) => {
+													browser.editJoin({ room: e.target.value });
+													suggest.typed();
+												}}
+												onPaste={(e) => {
+													const text = e.clipboardData.getData("text").trim();
+													if (!looksLikeRoomLink(text)) return;
+													e.preventDefault();
+													browser.editJoin({ address: text });
+												}}
+												onKeyDown={(e) => {
+													// The list first: while a row is picked, the arrows,
+													// Enter and Escape are the list's rather than the form's,
+													// and Enter here would otherwise submit the card.
+													suggest.keyDown(e);
+												}}
+												{...identifierField}
+											/>
+										</JoinField>
+										{suggest.list !== null && (
+											<MenuLayer
+												holder={roomWrap}
+												layer={roomOffered}
+												owner="joinForm"
+												className="field-offers"
 											>
-												{standing === "open"
-													? <span className="join-hash" aria-hidden="true">#</span>
-													: roomMarkGlyph(standing, 18)}
-											</JoinPrefix>
+												{suggest.list}
+											</MenuLayer>
 										)}
-										<input
-											ref={field}
-											id="room"
-											name="room"
-											placeholder={asLink ? "a room" : JOIN_DEFAULT_ROOM}
-											enterKeyHint="next"
-											aria-describedby={wiring.describedBy}
-											aria-invalid={wiring.invalid}
-											maxLength={looksLikeRoomLink(room) ? undefined : MAX_ROOM}
-											value={room}
-											{...suggest.aria}
-											{...suggest.caret}
-											onChange={(e) => {
-												browser.editJoin({ room: e.target.value });
-												suggest.typed();
-											}}
-											onPaste={(e) => {
-												const text = e.clipboardData.getData("text").trim();
-												if (!looksLikeRoomLink(text)) return;
-												e.preventDefault();
-												browser.editJoin({ address: text });
-											}}
-											onKeyDown={(e) => {
-												// The list first: while a row is picked, the arrows,
-												// Enter and Escape are the list's rather than the form's,
-												// and Enter here would otherwise submit the card.
-												suggest.keyDown(e);
-											}}
-											{...identifierField}
-										/>
-									</JoinField>
-									{suggest.list !== null && (
-										<MenuLayer
-											holder={roomWrap}
-											layer={roomOffered}
-											owner="joinForm"
-											className="field-offers"
-										>
-											{suggest.list}
-										</MenuLayer>
+									</div>
+								)}
+							</Field>
+						</div>
+						<Field
+							id="nick"
+							label={joinNickLabel}
+							hint={`${joinNickHint} ${joinNickAside}`}
+							said={nickNotice == null ? undefined : (
+								<>
+									<span>{nickNotice}</span>
+									{nickSuggestion != null && (
+										<>
+											{" Try "}
+											<Button
+												id="joinNickSuggestion"
+												variant="link"
+												onClick={() => browser.editJoin({ nick: nickSuggestion })}
+											>
+												{nickSuggestion}
+											</Button>
+											{joinInstead}
+										</>
 									)}
-								</div>
+								</>
+							)}
+						>
+							{(wiring) => (
+								<JoinField invalid={wiring.invalid}>
+									<JoinPrefix label={avatarLabel}>
+										<Avatar name={who} />
+									</JoinPrefix>
+									<input
+										id="nick"
+										name="nick"
+										placeholder={nickAnswer.placeholder}
+										enterKeyHint="go"
+										{...identifierField}
+										autoComplete="nickname"
+										aria-describedby={wiring.describedBy}
+										aria-invalid={wiring.invalid}
+										maxLength={MAX_NICK}
+										value={nick}
+										onChange={(e) => browser.editJoin({ nick: e.target.value })}
+									/>
+								</JoinField>
 							)}
 						</Field>
 					</div>
-					<Field
-						id="nick"
-						label={joinNickLabel}
-						hint={joinNickHint}
-						said={nickNotice == null ? undefined : (
-							<>
-								<span>{nickNotice}</span>
-								{nickSuggestion != null && (
-									<>
-										{" Try "}
-										<Button
-											id="joinNickSuggestion"
-											variant="link"
-											onClick={() => browser.editJoin({ nick: nickSuggestion })}
-										>
-											{nickSuggestion}
-										</Button>
-										{joinInstead}
-									</>
-								)}
-							</>
-						)}
+					{error != null && error.field !== "address" && error.field !== "room" && error.field !== "nick" &&
+						error.text !== "" && <Said id="joinError" kind="failure">{error.text}</Said>}
+					{
+						/* The act, named as what pressing it does now. Busy is this card's
+					    own act and nothing else: the stop beside it aborts what this press
+					    started, so wearing another's work would put a stop on the card with
+					    nothing behind it. */
+					}
+					<ActionFeedback action={joinFeedback} />
+					<WorkingAction
+						type="submit"
+						id="joinBtn"
+						size="large"
+						block
+						busy={joining}
+						busyLabel={reaching ? joinConnecting : making ? joinCreating : joinJoining}
+						disabled={!canInteract || nickAvailability.kind === "taken" || cooldown > 0}
+						stopId="joinStop"
+						stopLabel={reaching ? joinStopConnecting : making ? joinStopCreating : joinStopJoining}
+						onStop={() => halt.current?.abort()}
 					>
-						{(wiring) => (
-							<JoinField invalid={wiring.invalid}>
-								<JoinPrefix label={avatarLabel}>
-									<Avatar name={who} />
-								</JoinPrefix>
-								<input
-									id="nick"
-									name="nick"
-									placeholder={nickAnswer.placeholder}
-									enterKeyHint="go"
-									{...identifierField}
-									autoComplete="nickname"
-									aria-describedby={wiring.describedBy}
-									aria-invalid={wiring.invalid}
-									maxLength={MAX_NICK}
-									value={nick}
-									onChange={(e) => browser.editJoin({ nick: e.target.value })}
-								/>
-							</JoinField>
-						)}
-					</Field>
+						{!canInteract
+							? joinReadOnlySession
+							: nickAvailability.kind === "taken"
+							? joinChooseAnotherName
+							: reaching
+							? joinConnect
+							: making
+							? joinCreateRoom
+							: joinJoinRoom}
+					</WorkingAction>
+					<Button id="browseRoomsBtn" variant="quiet" onClick={() => browser.showRail(true)}>
+						{joinBrowseLiveRooms}
+					</Button>
 				</div>
-				{error != null && error.field !== "address" && error.field !== "room" && error.field !== "nick" &&
-					error.text !== "" && <Said id="joinError" kind="failure">{error.text}</Said>}
-				{
-					/* The act, named as what pressing it does now. Busy is this card's
-				    own act and nothing else: the stop beside it aborts what this press
-				    started, so wearing another's work would put a stop on the card with
-				    nothing behind it. */
-				}
-				<ActionFeedback action={joinFeedback} />
-				<WorkingAction
-					type="submit"
-					id="joinBtn"
-					size="large"
-					block
-					busy={joining}
-					busyLabel={reaching ? joinConnecting : making ? joinCreating : joinJoining}
-					disabled={!canInteract || nickAvailability.kind === "taken" || cooldown > 0}
-					stopId="joinStop"
-					stopLabel={reaching ? joinStopConnecting : making ? joinStopCreating : joinStopJoining}
-					onStop={() => halt.current?.abort()}
-				>
-					{!canInteract
-						? joinReadOnlySession
-						: nickAvailability.kind === "taken"
-						? joinChooseAnotherName
-						: reaching
-						? joinConnect
-						: making
-						? joinCreateRoom
-						: joinJoinRoom}
-				</WorkingAction>
-				<Button id="browseRoomsBtn" variant="quiet" onClick={() => browser.showRail(true)}>
-					{joinBrowseLiveRooms}
-				</Button>
 			</form>
 		</div>
 	);

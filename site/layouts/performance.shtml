@@ -24,7 +24,7 @@
 		.bench-panel > div { min-width: 0; overflow-x: auto; }
 		.bench-panel table { margin: 0; }
 		.bench-panel .bench-note { margin: 0; }
-		.prose .bench-charts figcaption, .prose .bench-panel figcaption { font-size: 0.85rem; color: var(--ink-soft); margin-bottom: 0.5rem; text-align: left; }
+		.prose .bench-charts figcaption, .prose .bench-panel figcaption { font-size: 0.85rem; font-style: normal; color: var(--ink-soft); margin-bottom: 0.5rem; text-align: left; }
 		/* A chart keeps its height and stretches its plot across the column, so
 		   a chart alone on a wide row is wider, not taller. */
 		.bench-charts svg, .bench-panel svg { display: block; width: 100%; overflow: visible; }

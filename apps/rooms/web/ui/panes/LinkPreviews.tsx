@@ -11,6 +11,8 @@ import { useRoomsState } from "../hooks.ts";
 import type { DraftKey } from "../store/convs.ts";
 import { Button } from "../Button.tsx";
 import { IconButton } from "../IconButton.tsx";
+import { useFilledIn } from "../live/filled_in.ts";
+import { fillIn } from "../motion.ts";
 import {
 	type DraftPreview,
 	fetchPreview,
@@ -35,6 +37,7 @@ function PreviewImage({ service, image }: { service: string; image: OpenGraphMet
 			height={image.height}
 			loading="lazy"
 			decoding="async"
+			onLoad={(event) => fillIn(event.currentTarget, .45)}
 			onError={() => setVisible(false)}
 		/>
 	);
@@ -81,6 +84,7 @@ function PreviewCard(
 		`${preview.id}:${preview.attempt}`,
 	);
 	const browser = useRoomsBrowser();
+	const arriving = useFilledIn<HTMLElement>(preview.state, .65);
 
 	if (preview.state === "removed") return null;
 	const effect = (preview.state === "offered" || preview.state === "fetching") && (
@@ -100,14 +104,14 @@ function PreviewCard(
 	let card = null;
 	if (preview.state === "ready") {
 		card = (
-			<article className="link-preview-card ready">
+			<article className="link-preview-card ready" ref={arriving} data-arrival="fade">
 				{remove}
 				<PreviewLink service={service} url={preview.url} metadata={preview.metadata} />
 			</article>
 		);
 	} else if (preview.state === "failed") {
 		card = (
-			<article className="link-preview-card failed">
+			<article className="link-preview-card failed" ref={arriving} data-arrival="fade">
 				{remove}
 				<div className="link-preview-failure">
 					<strong>{preview.failure.summary}</strong>
@@ -126,7 +130,7 @@ function PreviewCard(
 		);
 	} else if (waiting) {
 		card = (
-			<article className="link-preview-card loading" aria-live="polite">
+			<article className="link-preview-card loading" ref={arriving} data-arrival="fade" aria-live="polite">
 				{remove}
 				<span>{linkPreviewLoading}</span>
 			</article>
@@ -169,9 +173,10 @@ function MessagePreview({ service, url }: { service: string; url: string }) {
 		);
 		return () => abort.abort();
 	}, [read, service, url]);
+	const arriving = useFilledIn<HTMLElement>(read.state, .65);
 	if (read.state === "loading") {
 		return (
-			<article className="link-preview-card loading">
+			<article className="link-preview-card loading" ref={arriving} data-arrival="fade">
 				<span>{linkPreviewLoading}</span>
 			</article>
 		);
@@ -182,7 +187,7 @@ function MessagePreview({ service, url }: { service: string; url: string }) {
 		return null;
 	}
 	return (
-		<article className="link-preview-card ready">
+		<article className="link-preview-card ready" ref={arriving} data-arrival="fade">
 			<PreviewLink service={service} url={url} metadata={read.metadata} />
 		</article>
 	);

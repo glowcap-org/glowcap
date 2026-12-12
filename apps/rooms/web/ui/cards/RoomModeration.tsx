@@ -71,7 +71,7 @@ export function RoomModeration(
 				<>
 					<h3 className="well-title overline" id="convcardMemberModerationTitle">{moderationMembers}</h3>
 					<div className="group well" role="group" aria-labelledby="convcardMemberModerationTitle">
-						<p className="hint">{moderationKickHint}</p>
+						<p className="hint guidance">{moderationKickHint}</p>
 						{targets.length === 0
 							? <p className="empty">{moderationNobodyElse}</p>
 							: (

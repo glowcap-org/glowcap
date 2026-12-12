@@ -27,6 +27,7 @@ import {
 	conversationRoomDirectoryAway,
 } from "../../../lib/text/conversation.ts";
 import { DirectReconnect } from "./DirectReconnectPlaces.tsx";
+import { TextLine } from "../TextLine.tsx";
 
 function introBody(conv: Conv, dirs: ReadonlyMap<DirId, DirView>): string {
 	if (conv.type === "directory") return conversationDirectory;
@@ -48,6 +49,9 @@ function introBody(conv: Conv, dirs: ReadonlyMap<DirId, DirView>): string {
 export function ConvIntro({ conv }: { conv: Conv }) {
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
 	const dirs = useRoomsState((state) => state.dirs);
+	const body = introBody(conv, dirs);
+	const pending = (conv.type === "room" && conv.membership === "joining") ||
+		(conv.type === "dm" && conv.line !== "live");
 	return (
 		<div className="conv-intro" data-motion="reflow">
 			{
@@ -72,7 +76,7 @@ export function ConvIntro({ conv }: { conv: Conv }) {
 				{conv.type === "dm" && <Avatar name={conv.id} />}
 				{conv.type === "directory" ? directoryName(conv.dir, homeDirectory) : conv.id}
 			</h2>
-			<p>{introBody(conv, dirs)}</p>
+			<TextLine className="" guidance={!pending}>{body}</TextLine>
 			{conv.type === "dm" && <DirectReconnect key={conv.key} conv={conv} />}
 		</div>
 	);

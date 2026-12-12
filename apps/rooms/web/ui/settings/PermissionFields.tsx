@@ -158,11 +158,11 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 												<strong>{preset.label}</strong>
 												{preset.description}
 												{barred && (
-													<em className="choice-aside" data-tone="warn">
+													<span className="choice-aside" data-tone="warn">
 														{unavailablePermissions(
 															unavailable.map((permission) => nameOf(permission)),
 														)}
-													</em>
+													</span>
 												)}
 											</Choice>
 										</div>
@@ -179,10 +179,14 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 										<strong>{text.custom}</strong>
 										{text.customSaid}
 										{custom[group] && match && (
-											<em className="choice-aside">{permissionMatch(match.label)}</em>
+											<span className="choice-aside">{permissionMatch(match.label)}</span>
 										)}
 									</Choice>
-									{customizing && <div className="permission-picks">{fields.map(checkRow)}</div>}
+									{customizing && (
+										<div className="permission-picks" data-arrival="rise">
+											{fields.map(checkRow)}
+										</div>
+									)}
 								</div>
 							</Choices>
 						</div>

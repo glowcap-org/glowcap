@@ -27,6 +27,7 @@ export async function establishTestSession(tab: Page): Promise<void> {
 	const advanced = tab.locator(".session-setup-advanced");
 	await advanced.locator("summary").click();
 	const actions = advanced.getByRole("button");
+	await actions.first().waitFor();
 	if (await actions.count() !== 1) fail("setup offered a destructive action without an open workspace");
 	await advanced.getByRole("button", { name: sessionDeleteAsk, exact: true }).click();
 	await advanced.getByRole("button", { name: sessionDeleteCommit, exact: true }).waitFor();

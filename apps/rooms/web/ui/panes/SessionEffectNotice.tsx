@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { Button } from "../Button.tsx";
 import { useRoomsState } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
+import { useTextArrival } from "../text_arrival.ts";
 import { SessionRecoveryModal } from "./SessionRecovery.tsx";
 import { sessionEffectMany, sessionEffectOne } from "../../../lib/text/page.ts";
 
@@ -14,13 +15,13 @@ export function SessionEffectNotice() {
 	const [reviewing, setReviewing] = useState(false);
 	const closeReview = useCallback(() => setReviewing(false), []);
 	const count = effects.length;
+	const said = count === 0 ? "" : count === 1 ? sessionEffectOne : sessionEffectMany(count);
+	const copy = useTextArrival<HTMLParagraphElement>(settingsOpen ? "" : said);
 	return (
 		<>
 			{count > 0 && !settingsOpen && (
 				<div className="session-effect-notice" role="status" aria-live="polite">
-					<p>
-						{count === 1 ? sessionEffectOne : sessionEffectMany(count)}
-					</p>
+					<p ref={copy}>{said}</p>
 					<Button
 						id="sessionEffectReview"
 						variant="quiet"

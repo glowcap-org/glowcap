@@ -1,3 +1,4 @@
+import { TextLine } from "../TextLine.tsx";
 import { useLayoutEffect, useState } from "react";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { Said } from "../Said.tsx";
@@ -128,7 +129,7 @@ export function SavedWorkspaces(
 			<div className="launch-copy">
 				<h2 className="launch-title" id="savedWorkspaceTitle">{savedWorkspaceTitle}</h2>
 				{choices.length > 0 && (
-					<p className="hint">{choices.length > 1 ? savedWorkspacesHint : savedWorkspaceHint}</p>
+					<TextLine guidance>{choices.length > 1 ? savedWorkspacesHint : savedWorkspaceHint}</TextLine>
 				)}
 			</div>
 			{choices.length > 0 && (

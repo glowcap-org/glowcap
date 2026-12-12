@@ -2,6 +2,19 @@
    pulled from the hero art: cream paper, cocoa ink, an amber accent, and a
    teal that plays against it. */
 
+@keyframes site-appear {
+  from {
+    opacity: var(--site-start-opacity, 0.65);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shell > main {
+    --site-start-opacity: 0.88;
+    animation: site-appear var(--motion-open) ease-out;
+  }
+}
+
 :root {
   --code-bg: #f5e6ce;
   /* The one shadow, for the one thing that floats: the skip link, when it
@@ -136,7 +149,7 @@ a:hover {
 
 /* One ring for everything a key can reach. A control keeps its own corners. */
 :focus-visible {
-  outline: 2px solid var(--teal);
+  outline: 2px solid var(--teal-ink);
   outline-offset: 2px;
 }
 

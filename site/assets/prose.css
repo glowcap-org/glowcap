@@ -167,6 +167,7 @@ p, li {
   font-size: 0.88rem;
   line-height: 1.5;
   color: var(--ink-soft);
+  font-style: italic;
   text-align: center;
   /* Even the lines out so a short centered caption never strands a lone word
      on a line of its own. */
@@ -445,6 +446,16 @@ pre {
   background: var(--paper);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .diagram-viewer[open],
+  .diagram-viewer[open]::backdrop {
+    animation: site-appear var(--motion-open) ease-out;
+  }
+  .diagram-viewer[open]::backdrop {
+    --site-start-opacity: 0;
+  }
+}
+
 :root:has(.diagram-viewer[open]) {
   overflow: hidden;
 }
@@ -489,6 +500,18 @@ pre {
   top: 0.5rem;
   right: 0.5rem;
   opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .code-block .copy-btn {
+    transition: opacity var(--motion-arrive) ease-out;
+  }
+  .code-block .copy-btn:focus-visible {
+    transition: none;
+  }
+  .copy-label-change {
+    animation: site-appear var(--motion-arrive) ease-out;
+  }
 }
 
 .code-block:hover .copy-btn,

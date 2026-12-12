@@ -148,7 +148,7 @@ export function SessionRecoveryModal(
 							? <Said kind="warning">{recoveryListAway}</Said>
 							: <Said kind="failure">{recoveryListUnread(unread)}</Said>
 						: (
-							<p className="lead" style={{ visibility: rows == null ? "hidden" : undefined }}>
+							<p className="lead soft-reveal" data-revealed={rows != null || undefined}>
 								{recoveryLead(items.length)}
 							</p>
 						)}
@@ -207,7 +207,7 @@ export function SessionRecoveryModal(
 												</div>
 											)}
 										</div>
-										<p className="hint">{recoveryRowHint[item.state]}</p>
+										<p className="hint guidance">{recoveryRowHint[item.state]}</p>
 										{asking?.id === item.id && (
 											<Confirm
 												label={recoveryLetGoLabel}

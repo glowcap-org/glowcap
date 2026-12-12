@@ -1,5 +1,6 @@
 // Issuing new workspace access under one held control, on a card of its own.
 // The control is the row the reader pressed, so the card never asks which.
+import { TextLine } from "../TextLine.tsx";
 import { accessLabelSaid, issueLead, managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import { useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
@@ -163,7 +164,9 @@ export function SessionIssueModal(
 					<div className="group well">
 						<Said kind="success">{text.committedIssue}</Said>
 						{link != null && <CopyField text={link} label={text.copyAccess} />}
-						<p className="hint">{link != null ? text.copyAccessOnce : text.issueLinkPending}</p>
+						<TextLine guidance={link != null}>
+							{link != null ? text.copyAccessOnce : text.issueLinkPending}
+						</TextLine>
 						{!done && (
 							<div className="actions">
 								<Button
@@ -221,7 +224,7 @@ export function SessionIssueModal(
 											onClick={() => setPaused(!paused)}
 										/>
 									</div>
-									<p className="hint">{shown.paused ? text.issuePausedSaid : text.issueActiveSaid}</p>
+									<TextLine>{shown.paused ? text.issuePausedSaid : text.issueActiveSaid}</TextLine>
 								</li>
 							</ul>
 						</div>
@@ -264,7 +267,7 @@ export function SessionIssueModal(
 												onChange={(event) => setDepth(event.currentTarget.valueAsNumber)}
 											/>
 										</div>
-										<p className="hint" id="sessionDelegationDepthHint">{text.depthSaid}</p>
+										<TextLine guidance id="sessionDelegationDepthHint">{text.depthSaid}</TextLine>
 									</li>
 								</ul>
 								{delegable && (
@@ -296,7 +299,7 @@ export function SessionIssueModal(
 					</form>
 				)}
 			{issue == null && (delegable
-				? <p className="hint">{text.issuancePolicy}</p>
+				? <TextLine guidance reveal>{text.issuancePolicy}</TextLine>
 				: <Said kind="warning">{text.noDelegation}</Said>)}
 			{waiting && (
 				<Said kind="warning" id={WAITING}>

@@ -35,11 +35,21 @@
 	   row rather than sizing it. */
 	grid-template-rows: minmax(0, 1fr);
 }
-.content.no-members {
-	grid-template-columns: minmax(0,1fr);
-}
-.content.no-members .members {
-	display: none;
+@media (width > 820px) {
+	.content {
+		transition-property: none;
+	}
+	/* The roster button may resize this grid. Navigation lays the next
+	   conversation out at its destination width from the first frame. */
+	.content[data-roster-motion] {
+		transition: grid-template-columns var(--motion-open) var(--ease-travel);
+	}
+	.content:has(.roster-slot:focus-within) {
+		transition-property: none;
+	}
+	.content.no-members {
+		grid-template-columns: minmax(0,1fr) 0px;
+	}
 }
 
 /* ── Message stream, left/right chat bubbles ─────────────────────────── */

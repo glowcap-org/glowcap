@@ -6,6 +6,7 @@
 // service. The owner decides what a pressed action does. This only collects
 // what a reader typed and refuses a required field left empty.
 
+import { TextLine } from "../TextLine.tsx";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, type ButtonVariant } from "../Button.tsx";
 import { Checkbox } from "../Checkbox.tsx";
@@ -324,7 +325,7 @@ export function BridgeFormView(
 								/>
 							</div>
 						))}
-						{form.said !== "" && <p className="hint">{form.said}</p>}
+						{form.said !== "" && <TextLine reveal>{form.said}</TextLine>}
 						{actions}
 					</div>
 				)

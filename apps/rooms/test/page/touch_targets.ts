@@ -102,7 +102,7 @@ async function coveredOnPhone(tab: Page): Promise<string[]> {
 	};
 	const listed = ".app.show-list", opened = ".app.members-open";
 	await measure("room", "body");
-	await tab.click("#backBtn");
+	await tab.click("#roomsRailToggle");
 	await tab.waitForSelector(listed);
 	await waitForFiniteAnimations(tab);
 	await measure("rooms list", "body");

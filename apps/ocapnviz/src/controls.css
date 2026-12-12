@@ -54,15 +54,13 @@
 	border: 1px solid var(--ocv-border);
 	background: var(--ocv-surface);
 	color: var(--ocv-text-muted);
-	/* The focus ring, present and invisible, so it has something to fade
-	   from. An outline is drawn outside the box and moves no layout. */
+	/* A focus outline draws outside the box and moves no layout. */
 	outline: var(--ocv-focus-w) solid transparent;
 	outline-offset: 1px;
 	transition:
 		background-color var(--ocv-motion-state) ease-out,
 		border-color var(--ocv-motion-state) ease-out,
 		color var(--ocv-motion-state) ease-out,
-		outline-color var(--ocv-motion-state) ease-out,
 		transform var(--ocv-motion-press) ease-out;
 }
 
@@ -211,8 +209,7 @@
 	   ghost edge when the `+ .is-active` rule recolors a sibling. */
 	transition:
 		background-color var(--ocv-motion-state) ease-out,
-		color var(--ocv-motion-state) ease-out,
-		outline-color var(--ocv-motion-state) ease-out;
+		color var(--ocv-motion-state) ease-out;
 }
 
 /* Two neighbours share one line rather than stacking two, and a button
@@ -397,7 +394,6 @@
 .ocv-app-root input[type="checkbox"] {
 	outline: var(--ocv-focus-w) solid transparent;
 	outline-offset: 1px;
-	transition: outline-color var(--ocv-motion-state) ease-out;
 }
 
 /* Who paints on top --------------------------------------------------

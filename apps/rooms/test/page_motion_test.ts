@@ -3,7 +3,7 @@
 // takes the same moves.
 import { followsLogEnd, NEAR_END, planTravel, readingEnd, type TravelRow } from "../web/ui/panes/log_travel.tsx";
 import { arrivals } from "../web/ui/conversation.ts";
-import { ARRIVAL, TRAVEL } from "../web/ui/motion.ts";
+import { ARRIVAL, OPEN, TRAVEL } from "../web/ui/motion.ts";
 import { recordMoves } from "../web/ui/live/record_travel.ts";
 import { assert, assertEquals } from "./assert.ts";
 
@@ -161,7 +161,7 @@ Deno.test("a roster is filled in once, and after that whoever arrives rises", ()
 	const two = { key: "room", names: new Set(["ada", "bo"]) };
 	assertEquals(arrivals({ key: "other", names: new Set(["ada"]) }, "room", ["ada", "bo"]), [], "a room just opened");
 	assertEquals(arrivals(nobody, "room", []), [], "a room that has not said who is in it");
-	assertEquals(arrivals(nobody, "room", ["ada", "bo"]), "all", "a room saying who is in it");
+	assertEquals(arrivals(nobody, "room", ["ada", "bo"]), [], "a room saying who is in it for the first time");
 	assertEquals(arrivals(two, "room", ["ada", "bo", "cy"]), [2], "somebody arriving");
 	assertEquals(arrivals(two, "room", ["bo"]), [], "somebody leaving");
 	assertEquals(arrivals(two, null, []), [], "no room");
@@ -228,5 +228,6 @@ Deno.test("the way back to the newest line comes in the same way in the conversa
 	const show = work.slice(work.indexOf("\n.jump.show {"), work.indexOf("\n}", work.indexOf("\n.jump.show {")));
 	assert(show.includes(`animation: jump-in var(--motion-arrive) ${ARRIVAL.easing} backwards`), show);
 	assert(source("tokens.css").includes(`--motion-arrive: ${ARRIVAL.duration}ms;`), "an arrival is the script's");
+	assert(source("tokens.css").includes(`--motion-open: ${OPEN.duration}ms;`), "an opening uses the shared time");
 	assert(!source("live-opened.css").includes(".jump.show"), "with no motion of the view's own");
 });

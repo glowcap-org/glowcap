@@ -1,5 +1,6 @@
 // The rows of a held control's Manage card. Each reads what the card offers
 // and the edit's answer from `access_card.ts`, and presses through the card.
+import { TextLine } from "../TextLine.tsx";
 import type { ReactNode } from "react";
 import {
 	accessLabelSaid,
@@ -151,7 +152,7 @@ export function ActiveRow({ control, running, locked, status, press, answers }: 
 					onClick={() => press({ kind: active ? "pause" : "resume" })}
 				/>
 			</div>
-			<p className="hint">{active ? text.activeSaid : text.pausedNowSaid}</p>
+			<TextLine>{active ? text.activeSaid : text.pausedNowSaid}</TextLine>
 			{answers}
 		</li>
 	);
@@ -187,7 +188,7 @@ export function RevokeRow({ running, locked, asking, setAsking, press, answer }:
 								</Button>
 							</div>
 						</div>
-						<p className="hint">{text.revokeRowSaid}</p>
+						<TextLine guidance reveal>{text.revokeRowSaid}</TextLine>
 					</>
 				)}
 			{answer}
@@ -227,6 +228,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 							<div className="actions">
 								<Button
 									key={ended ? "remove" : "ask"}
+									data-arrival="rise"
 									variant="quiet"
 									busy={remove.busy}
 									disabled={running != null || !offers.remove}
@@ -239,7 +241,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 						</div>
 						{removal != null
 							? <p className="hint" id="sessionGrantRemoval">{refusalText(new LocalRefusal(removal))}</p>
-							: <p className="hint">{ended ? text.endedSaid : text.removeRowSaid}</p>}
+							: <TextLine guidance={!ended}>{ended ? text.endedSaid : text.removeRowSaid}</TextLine>}
 					</>
 				)}
 		</li>
@@ -275,7 +277,7 @@ export function DescendantsSection({ descendants, inspect }: {
 							))}
 						</ul>
 					)}
-				{rows.length > 0 && <p className="hint">{text.descriptive}</p>}
+				{rows.length > 0 && <TextLine guidance>{text.descriptive}</TextLine>}
 				{more != null && (
 					<div className="actions">
 						<Button

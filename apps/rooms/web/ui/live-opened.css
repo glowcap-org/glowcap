@@ -206,6 +206,16 @@
 	padding: 0 var(--opened-side) var(--opened-side) var(--opened-title-start);
 	pointer-events: auto;
 }
+.modal:has(> .live-opened-compact) {
+	align-items: center;
+}
+.modal-card.live-opened-compact {
+	--opened-chrome: var(--paper-raised);
+	width: min(var(--card-ask), 100%);
+}
+.live-opened-compact .modal-body > .live-note {
+	padding-block: var(--gap-line) var(--gap-group);
+}
 /* The bar at the foot is chrome, as the head is: flat, and ruled off from
    the record it reports on. */
 .live-status-bar {
@@ -344,13 +354,13 @@
 
 /* ── On a phone the record is the screen ── */
 @media (max-width: 648px) {
-	.modal:has(> .live-opened) {
+	.modal:has(> .live-opened:not(.live-opened-compact)) {
 		padding: 0;
 	}
 	.modal-card.live-opened {
 		--opened-label: 3.25rem;
 	}
-	.modal > .modal-card.live-opened {
+	.modal > .modal-card.live-opened:not(.live-opened-compact) {
 		width: var(--card-screen);
 		height: 100dvh;
 		max-height: none;

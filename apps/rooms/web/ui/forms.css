@@ -206,20 +206,20 @@
 	.field-row > .field-stack > .hint {
 		grid-row: 3;
 	}
-	.field-row:has(> .field-stack > .said) {
+	.field-row:has(> .field-stack > .said:not(:empty)) {
 		grid-template-rows: auto auto auto auto;
 	}
-	.field-row > .field-stack:has(> .said) {
+	.field-row > .field-stack:has(> .said:not(:empty)) {
 		grid-row: 1 / span 4;
 	}
 	.field-row > .field-stack > .said {
 		grid-row: 2;
 	}
-	.field-row > .field-stack:has(> .said) > :not(.field-label, .said, .hint),
-	.field-row:has(> .field-stack > .said) > .button {
+	.field-row > .field-stack:has(> .said:not(:empty)) > :not(.field-label, .said, .hint),
+	.field-row:has(> .field-stack > .said:not(:empty)) > .button {
 		grid-row: 3;
 	}
-	.field-row > .field-stack:has(> .said) > .hint {
+	.field-row > .field-stack:has(> .said:not(:empty)) > .hint {
 		grid-row: 4;
 	}
 }
@@ -505,6 +505,7 @@
 	background: var(--paper);
 	color: var(--ink-soft);
 	font-size: var(--type-ui);
+	transition: border-color var(--motion-state) ease, background-color var(--motion-state) ease;
 }
 .file-pick[data-chosen] .file-pick-face {
 	border-style: solid;

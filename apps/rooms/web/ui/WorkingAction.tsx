@@ -21,17 +21,24 @@ export function WorkingAction(
 			<Button {...button} busy={busy}>
 				{children}
 			</Button>
-			<IconButton
-				id={stopId}
-				style={{ visibility: busy ? "visible" : "hidden" }}
-				disabled={!busy}
-				icon="close"
-				label={stopLabel}
-				size="small"
-				variant="ghost"
-				tone={(button.variant ?? "primary") === "primary" ? "on-accent" : "neutral"}
-				onClick={onStop}
-			/>
+			<span className="working-stop soft-reveal" data-rise data-revealed={busy || undefined} inert={!busy}>
+				<IconButton
+					id={stopId}
+					disabled={!busy}
+					icon="close"
+					label={stopLabel}
+					size="small"
+					variant="ghost"
+					tone={(button.variant ?? "primary") === "primary" ? "on-accent" : "neutral"}
+					onClick={(event) => {
+						const stop = event.currentTarget;
+						if (document.activeElement === stop) {
+							stop.closest(".working-action")?.querySelector<HTMLButtonElement>("button.button")?.focus();
+						}
+						onStop();
+					}}
+				/>
+			</span>
 		</div>
 	);
 }

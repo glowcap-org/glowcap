@@ -16,12 +16,12 @@
 			<!-- The app's own lockup at hero scale: the logotype and its small
 			     caps keep the proportion the rail draws them at. -->
 			<h1 class="hero-lockup"><span>glowcap</span><small>rooms</small></h1>
-			<p class="hero-tagline">Everyone in a room is a peer, bots included. Message any of them directly, and open your session on another device.</p>
+			<p class="hero-tagline">Talk with people and bots in rooms or direct messages. Share your session to open it on another device.</p>
 			<div class="hero-actions">
 				<!-- The app itself, exported beside the site by site-rooms-page. It
 				     asks for a Rooms server on its first screen. -->
 				<a class="btn btn-primary" href="$site.asset('rooms/app/index.html').link()">Open Rooms <svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
-				<a class="btn btn-secondary" href="$site.page('rooms/start').link()">Run Rooms</a>
+				<a class="btn btn-secondary" href="$site.page('rooms/start').link()">Set up Rooms</a>
 			</div>
 		</div>
 	</header>

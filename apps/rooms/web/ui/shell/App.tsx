@@ -19,13 +19,15 @@ import {
 	cannotSendReadOnly,
 	cannotSendRegistrationEnded,
 } from "../../../lib/text/conversation.ts";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { Sidebar } from "./Sidebar.tsx";
+import { RailToggle } from "./RailToggle.tsx";
+import { MenuScope } from "../Menu.tsx";
 import { Topbar } from "./Topbar.tsx";
 import { SessionEffectNotice } from "../panes/SessionEffectNotice.tsx";
 import { ServerAsk } from "../panes/ServerAsk.tsx";
@@ -117,7 +119,8 @@ export function App() {
 	// Where the address stands: on /ops the content cell shows the operations
 	// surface instead of the conversation, and the rest of the shell stays
 	// exactly what it was.
-	const ops = opsAddressOf(useLocation().pathname);
+	const path = useLocation().pathname;
+	const ops = opsAddressOf(path);
 	const mobile = state.mobile;
 	const controller = useRoomsController();
 	const directoryContext = useMemo(
@@ -144,8 +147,33 @@ export function App() {
 	// Each layout reads its own field, so neither has to be told what the other
 	// did and crossing between them needs no repair.
 	const railShown = mobile ? state.listScreen : state.railOpen;
-	const rosterShown = mobile ? state.rosterSheet : state.rosterOpen;
 	const room = conv?.type === "room" ? conv : null;
+	const rosterSheet = mobile && !ops.on && room !== null && state.rosterSheet;
+	const rosterShown = mobile ? rosterSheet : state.rosterOpen;
+	const rosterKey = conv?.key ?? null;
+	const railSurface = ops.on ? path : rosterKey ?? "/";
+	const [railPress, setRailPress] = useState<string | null>(null);
+	const railMotion = !mobile && railPress === railSurface;
+	const toggleRail = useCallback(() => {
+		store.showRail(projection, !railShown);
+		if (!mobile) setRailPress(railSurface);
+	}, [mobile, projection, railShown, railSurface]);
+	const [rosterPress, setRosterPress] = useState<{ key: string | null; shown: boolean } | null>(null);
+	const rosterMotion = !mobile && !ops.on && rosterPress?.key === rosterKey && rosterPress.shown === state.rosterOpen;
+	const toggleRoster = useCallback(() => {
+		const shown = !rosterShown;
+		store.showRoster(projection, shown);
+		if (!mobile) setRosterPress({ key: rosterKey, shown });
+	}, [mobile, projection, rosterKey, rosterShown]);
+	useLayoutEffect(() => {
+		if (rosterPress !== null && !rosterMotion) setRosterPress(null);
+	}, [rosterMotion, rosterPress]);
+	useLayoutEffect(() => {
+		if (railPress !== null && !railMotion) setRailPress(null);
+	}, [railMotion, railPress]);
+	useLayoutEffect(() => {
+		if (mobile && state.rosterSheet && !rosterSheet) store.closeRosterSheet(projection);
+	}, [mobile, projection, rosterSheet, state.rosterSheet]);
 
 	// The remembered theme, stamped where the stylesheet reads it. page.html
 	// stamps the same value before the first paint, so a cold load does not flash
@@ -197,23 +225,30 @@ export function App() {
 	useEffect(() => {
 		if (!mobile) return;
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Escape") return;
-			if (state.rosterSheet) store.closeRosterSheet(projection);
-			else if (state.listScreen) store.showRail(projection, false);
+			if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+			if (rosterSheet) {
+				store.closeRosterSheet(projection);
+				document.getElementById("membersToggle")?.focus({ preventScroll: true });
+			} else if (state.listScreen) {
+				store.showRail(projection, false);
+				document.getElementById("roomsRailToggle")?.focus({ preventScroll: true });
+			}
 		};
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
-	}, [projection, mobile, state.rosterSheet, state.listScreen]);
+	}, [projection, mobile, rosterSheet, state.listScreen]);
 
 	// Opening the list makes the conversation inert. If focus was in it, the
 	// rail's own hide control is the named way back, `#cover` is a tap target,
 	// not a third tab stop.
-	useEffect(() => {
+	const workareaHadFocus = useRef(false);
+	useLayoutEffect(() => {
 		if (!mobile || !state.listScreen) return;
 		const active = document.activeElement;
-		if (active instanceof HTMLElement && active.closest(".workarea")) {
-			document.getElementById("railToggle")?.focus();
+		if (active?.closest(".workarea") || (active === document.body && workareaHadFocus.current)) {
+			document.getElementById("roomsRailToggle")?.focus({ preventScroll: true });
 		}
+		workareaHadFocus.current = false;
 	}, [mobile, state.listScreen]);
 
 	const [layersHeld, dispatchLayer] = useReducer(shellLayerReducer, noLayerHeld);
@@ -312,13 +347,13 @@ export function App() {
 	const appClass = ["app"];
 	if (!state.railOpen) appClass.push("rooms-hidden");
 	if (mobile && state.listScreen) appClass.push("show-list");
-	if (mobile && state.rosterSheet) appClass.push("members-open");
+	if (rosterSheet) appClass.push("members-open");
 	// Something is over the page. Each overlay above says which one it is, for
 	// the rules that draw it; this says only that one is up, which is all the
 	// page needs to know to hold still underneath. A new overlay adds itself
 	// here and inherits that without going looking for what covering entails:
 	// `settings.css`, beside the cover's own paint, is where that is decided.
-	if (mobile && (state.listScreen || state.rosterSheet)) appClass.push("covered");
+	if (mobile && (state.listScreen || rosterSheet)) appClass.push("covered");
 	// With no conversation open the join card is the workarea, and its own top
 	// stripe stands in for the topbar's; the stylesheet reads this to put the
 	// topbar's away rather than draw the same flourish twice on one screen.
@@ -369,24 +404,35 @@ export function App() {
 		: "";
 
 	return (
-		<div className={appClass.join(" ")}>
+		<div
+			className={appClass.join(" ")}
+			data-rail-motion={railMotion || undefined}
+			onTransitionEnd={(event) => {
+				if (event.target === event.currentTarget && event.propertyName === "--rooms-rail-size") {
+					setRailPress(null);
+				}
+			}}
+		>
 			<DocumentTitle where={where} />
-			<Sidebar
-				canInteract={canInteract}
-				cardUp={conv === null && !ops.on}
-				dirs={state.dirs}
-				homeDirectory={state.homeDirectory}
-				directoryContext={directoryContext}
-				activeKey={ops.on ? null : state.activeKey}
-				acting={acting?.id ?? null}
-				join={joining}
-				joinResolution={joinResolution}
-				railShown={railShown}
-				mobile={mobile}
-				standing={state.standing}
-				invites={state.invites}
-				settingsOpen={state.settingsOpen}
-			/>
+			<RailToggle shown={railShown} mobile={mobile} onToggle={toggleRail} />
+			<div className="sidebar-slot">
+				<Sidebar
+					canInteract={canInteract}
+					cardUp={conv === null && !ops.on}
+					dirs={state.dirs}
+					homeDirectory={state.homeDirectory}
+					directoryContext={directoryContext}
+					activeKey={ops.on ? null : state.activeKey}
+					acting={acting?.id ?? null}
+					join={joining}
+					joinResolution={joinResolution}
+					railShown={railShown}
+					mobile={mobile}
+					standing={state.standing}
+					invites={state.invites}
+					settingsOpen={state.settingsOpen}
+				/>
+			</div>
 			{
 				/* The colour the chat side is drawn in, which is the colour the rail
 				   row that opened it wears. Read through the same `dirWhere` that row
@@ -405,85 +451,110 @@ export function App() {
 				   address this tab does not hold. Saying so rather than saying
 				   nothing is what lets the bar keep its stripe on the way in. */
 			}
-			<div
-				className="workarea"
-				data-dir={ops.on || conv === null
-					? "unknown"
-					: dirWhere(conv.dir, state.homeDirectory, state.dirs).mark}
-				inert={mobile && state.listScreen ? true : undefined}
-			>
-				<Topbar
-					canInteract={canInteract}
-					conv={conv}
-					ops={ops.on}
-					online={directOnline}
-					mobile={mobile}
-					railShown={railShown}
-					rosterShown={rosterShown}
-					settingsOpen={state.settingsOpen}
-					standing={conv == null
-						? ""
-						: conv.type === "room"
-						? conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing
-						: state.standing}
-					follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
-					aboutConv={state.aboutConv}
-					aboutDir={state.aboutDir !== null}
-				/>
-				{(conv !== null || ops.on) && <SessionPausedNotice />}
-				<SessionLinkNotice />
-				<SessionEffectNotice />
-				<ServerAsk />
-				<div className={noMembers ? "content no-members" : "content"} id="content">
-					{ops.on
-						? (
-							<ErrorBoundary part="operations">
-								<Suspense fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}>
-									<OpsMain segment={ops.segment} />
-								</Suspense>
-							</ErrorBoundary>
-						)
-						: (
-							<>
-								<Stream
-									canInteract={canInteract}
-									conv={conv}
-									nick={nick}
-									liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
-									reachable={dmablePeers}
-									join={joining}
-									joinResolution={joinResolution}
-									dirs={state.dirs}
-									directoryContext={directoryContext}
-									composerEnabled={canInteract && conv !== null && !openingHere &&
-										(conv.type === "directory" ||
-											(conv.type === "room"
-												? conv.membership === "joined"
-												: !directRegistrationChanged && conv.line === "live"))}
-									composerPhase={activeDir?.session ?? "disconnected"}
-									composerAvailability={composerAvailability}
-									ignored={state.ignored}
-									sendControls={sendControls}
-									mobile={mobile}
-								/>
-								<ErrorBoundary part="member list">
-									<Members
-										canInteract={canInteract}
-										conv={room}
-										nick={nick}
-										dmablePeers={dmablePeers}
-									/>
+			<MenuScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
+				<div
+					className="workarea"
+					data-dir={ops.on || conv === null
+						? "unknown"
+						: dirWhere(conv.dir, state.homeDirectory, state.dirs).mark}
+					inert={mobile && state.listScreen ? true : undefined}
+					onFocusCapture={(event) => {
+						if (event.currentTarget.contains(event.target)) workareaHadFocus.current = true;
+					}}
+					onBlurCapture={(event) => {
+						if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) {
+							workareaHadFocus.current = false;
+						}
+					}}
+				>
+					<Topbar
+						canInteract={canInteract}
+						conv={conv}
+						ops={ops.on}
+						online={directOnline}
+						mobile={mobile}
+						railShown={railShown}
+						rosterShown={rosterShown}
+						onToggleRoster={toggleRoster}
+						settingsOpen={state.settingsOpen}
+						standing={conv == null
+							? ""
+							: conv.type === "room"
+							? conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing
+							: state.standing}
+						follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
+						aboutConv={state.aboutConv}
+						aboutDir={state.aboutDir !== null}
+					/>
+					{(conv !== null || ops.on) && <SessionPausedNotice />}
+					<SessionLinkNotice />
+					<SessionEffectNotice />
+					<ServerAsk />
+					<div
+						className={noMembers ? "content no-members" : "content"}
+						id="content"
+						data-roster-motion={rosterMotion || undefined}
+						onTransitionEnd={(event) => {
+							if (
+								event.target === event.currentTarget && event.propertyName === "grid-template-columns"
+							) {
+								setRosterPress(null);
+							}
+						}}
+					>
+						{ops.on
+							? (
+								<ErrorBoundary part="operations">
+									<Suspense fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}>
+										<OpsMain segment={ops.segment} />
+									</Suspense>
 								</ErrorBoundary>
-							</>
-						)}
+							)
+							: (
+								<>
+									<Stream
+										canInteract={canInteract}
+										conv={conv}
+										nick={nick}
+										liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
+										reachable={dmablePeers}
+										join={joining}
+										joinResolution={joinResolution}
+										dirs={state.dirs}
+										directoryContext={directoryContext}
+										composerEnabled={canInteract && conv !== null && !openingHere &&
+											(conv.type === "directory" ||
+												(conv.type === "room"
+													? conv.membership === "joined"
+													: !directRegistrationChanged && conv.line === "live"))}
+										composerPhase={activeDir?.session ?? "disconnected"}
+										composerAvailability={composerAvailability}
+										ignored={state.ignored}
+										sendControls={sendControls}
+										mobile={mobile}
+									/>
+									<ErrorBoundary part="member list">
+										<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
+											<Members
+												canInteract={canInteract}
+												conv={room}
+												nick={nick}
+												dmablePeers={dmablePeers}
+												shown={!noMembers && rosterShown}
+											/>
+										</div>
+									</ErrorBoundary>
+								</>
+							)}
+					</div>
 				</div>
-			</div>
+			</MenuScope>
 			<div
 				id="cover"
 				aria-hidden="true"
 				onClick={() => {
 					if (!mobile) return;
-					if (state.rosterSheet) store.closeRosterSheet(projection);
+					if (rosterSheet) store.closeRosterSheet(projection);
 					else if (state.listScreen) store.showRail(projection, false);
 				}}
 			/>

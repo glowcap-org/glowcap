@@ -43,6 +43,7 @@
 		transform var(--motion-press) ease,
 		background-color var(--motion-state) ease,
 		border-color var(--motion-state) ease,
+		box-shadow var(--motion-state) ease,
 		filter var(--motion-state) ease;
 }
 .icon-button[data-size="small"] {
@@ -149,7 +150,7 @@
    does. Held on is a filled chip with a drawn edge and a shadow falling
    inwards, so it reads as pressed into the bar. A pointer passing over cannot
    look like that. */
-.icon-button[aria-pressed="true"]:not([data-variant="solid"]) {
+.icon-button:is([aria-pressed="true"], [aria-expanded="true"]:where(.mark-btn)):not([data-variant="solid"]) {
 	color: var(--accent-ink);
 	border-color: color-mix(in srgb, var(--accent) 70%, transparent);
 	background: color-mix(in srgb, var(--accent) 26%, transparent);
@@ -159,7 +160,7 @@
    washing, because the chip is the state and a lighter film over it would read
    as the state weakening. */
 @media (hover: hover) {
-	.icon-button[aria-pressed="true"]:not([data-variant="solid"]):hover:not(:disabled, [aria-disabled="true"]) {
+	.icon-button:is([aria-pressed="true"], [aria-expanded="true"]:where(.mark-btn)):not([data-variant="solid"]):hover:not(:disabled, [aria-disabled="true"]) {
 		background: color-mix(in srgb, var(--accent) 34%, transparent);
 		border-color: var(--accent);
 		color: var(--accent-ink);
@@ -268,6 +269,9 @@
 	overflow-wrap: anywhere;
 	text-wrap: pretty;
 }
+.guidance {
+	font-style: italic;
+}
 .said[data-kind="failure"] {
 	color: var(--danger);
 }
@@ -286,8 +290,44 @@
 	flex: none;
 }
 /* Two lines where the reply appeared, and the rest where it stands. */
+.said:empty {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	margin: 0;
+	padding: 0;
+	clip-path: inset(50%);
+}
 .said-clamp {
 	--clamp-lines: 2;
+}
+/* Refusals with a retry window sit beside the control in caption-size type. */
+.action-feedback {
+	display: grid;
+	gap: var(--gap-line);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.action-feedback[data-timed] > :is(.said, .retry-countdown) {
+	font-size: var(--type-fine);
+}
+.retry-countdown {
+	color: var(--ink-soft);
+	animation: text-in var(--motion-arrive) ease-out;
+}
+/* Put arrival on the box that first becomes visible. Stable text inside
+   that box rides with it. A line replacing its copy uses TextLine or Said. */
+[data-arrival="fade"] {
+	animation: text-in var(--motion-arrive) ease-out;
+}
+[data-arrival="rise"] {
+	--arrival-opacity: .65;
+	animation: rise-in var(--motion-arrive) var(--ease-travel);
+}
+@keyframes text-in {
+	from {
+		opacity: .65;
+	}
 }
 
 html,
@@ -370,22 +410,6 @@ body::before {
 	display: grid;
 	grid-template-columns: var(--rail-w) minmax(0, 1fr);
 }
-/* Collapsing a rail hands its width to the conversation, and both rails do it
-   the same way: the track goes away and the panel goes with it, at once. A
-   panel that also gives up its space cannot travel far: either the layout
-   moves with it, which is a reflow of the whole conversation every frame, or it
-   crosses ground it has already handed over, and the reader watches a gap it
-   has to fill. So the panel arrives from its own edge over a short distance,
-   under the fade that is doing most of the work, and the layout is settled
-   before the first frame of it. Nothing follows it out, because by then the
-   track is gone and there is nowhere left to leave from. The rooms list on a
-   phone is a different layout: it keeps its width and slides, so it can reverse. */
-.app.rooms-hidden {
-	grid-template-columns: minmax(0, 1fr);
-}
-.app.rooms-hidden .sidebar {
-	display: none;
-}
 /* Layout overlays that are not dialogs still need a tap target. Hidden on
    desktop, where the members column and rooms rail are on screen. */
 #cover {
@@ -455,12 +479,41 @@ summary:focus-visible,
 	.boot {
 		transition-duration: var(--boot-fade-time) !important;
 	}
-	.toasts {
-		/* Keep the half of the transform that centers the stack and give up only
-		   the half that moves it. Dropping the transform outright would send it to
-		   the left edge of the viewport it is pinned to. */
-		transform: translateX(-50%) !important;
+	.toast-slot .toast {
 		transition-duration: var(--motion-state) !important;
+	}
+}
+
+/* A control or line with a reserved place can finish fading after its
+   owning state changes. Interactive callers make it inert at once. */
+.soft-reveal {
+	opacity: 0;
+	translate: 0 var(--reveal-rise, 0px);
+	visibility: hidden;
+}
+.soft-reveal[data-rise] {
+	--reveal-rise: var(--motion-rise);
+}
+.soft-reveal[data-revealed] {
+	opacity: 1;
+	translate: 0 0;
+	visibility: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.soft-reveal {
+		transition:
+			opacity var(--motion-press) ease-in,
+			translate var(--motion-press) ease-in,
+			visibility 0s var(--motion-press);
+	}
+	.soft-reveal[data-revealed] {
+		transition:
+			opacity var(--motion-arrive) ease-out,
+			translate var(--motion-arrive) var(--ease-travel),
+			visibility 0s;
+	}
+	.soft-reveal[data-revealed]:focus-within {
+		transition: none;
 	}
 }
 
@@ -516,6 +569,7 @@ summary:focus-visible,
 }
 .disclosure-said {
 	font-weight: 400;
+	font-style: italic;
 }
 @media (hover: hover) {
 	.disclosure > summary:hover {
@@ -525,7 +579,45 @@ summary:focus-visible,
 }
 .disclosure[open] {
 	display: grid;
-	gap: var(--gap-row);
+	gap: var(--disclosure-gap, var(--gap-row));
+}
+@media (prefers-reduced-motion: no-preference) {
+	.disclosure[open] > :not(summary) {
+		animation: rise-in var(--motion-arrive) ease-out;
+	}
+	@supports (interpolate-size: allow-keywords) and (interactivity: inert) and selector(details::details-content) {
+		.disclosure {
+			interpolate-size: allow-keywords;
+		}
+		.disclosure[open] {
+			display: block;
+		}
+		.disclosure::details-content {
+			display: flow-root;
+			block-size: 0;
+			overflow: clip;
+			opacity: 0;
+			interactivity: inert;
+			transition:
+				block-size var(--motion-travel) var(--ease-travel),
+				opacity var(--motion-press) ease-in,
+				content-visibility var(--motion-travel) allow-discrete;
+		}
+		.disclosure[open]::details-content {
+			block-size: auto;
+			opacity: 1;
+			interactivity: auto;
+			overflow-clip-margin: 4px;
+			transition-timing-function: var(--ease-travel), ease-out, linear;
+			transition-duration: var(--motion-travel), var(--motion-arrive), 0s;
+		}
+		.disclosure > :not(summary) {
+			margin-block-start: var(--disclosure-gap, var(--gap-row));
+		}
+		.disclosure[open] > :not(summary) {
+			animation: none;
+		}
+	}
 }
 /* Inside a card the word lines up with the edge the wells and titles share. */
 .card-plane .disclosure:not([data-align="center"]) > summary {

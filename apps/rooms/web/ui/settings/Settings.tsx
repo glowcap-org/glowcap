@@ -431,7 +431,7 @@ function SettingsDialog(
 														</Choice>
 													))}
 												</Choices>
-												<p className="hint" id="dmReloadHint">
+												<p className="hint guidance" id="dmReloadHint">
 													{settingsDmEncrypted} {settingsDmReload}
 												</p>
 												{dmError !== "" && <Said kind="failure">{dmError}</Said>}
@@ -454,7 +454,7 @@ function SettingsDialog(
 																{settingsDmRelayNeedsServer}
 															</Said>
 															{dmError !== "" && <Said kind="failure">{dmError}</Said>}
-															<p className="hint" id="dmUseFastestHint">
+															<p className="hint guidance" id="dmUseFastestHint">
 																{settingsDmReload}
 															</p>
 															<div className="actions">

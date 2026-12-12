@@ -32,20 +32,9 @@
 .join,
 .modal-card {
 	--card-stripe-to: var(--teal);
-	/* The gradient and the line that ends it, together, because they are one
-	   mark. On a card that scrolls its own rows the line is also where a row
-	   passing behind the cap is cut. On one that does not it is only the cap's
-	   own edge. Both wear it, so the two cards cannot come to disagree about
-	   what the top of a card looks like. */
-	--card-stripe-edge: color-mix(in srgb, var(--rule) 70%, transparent);
 	/* How far the cap reaches into the card. A card that measures its edge
 	   from the top measures from here. */
 	--card-cap: 5px;
-	--card-stripe:
-		linear-gradient(90deg in oklch, var(--accent), var(--card-stripe-to)) 0 0 / 100% calc(var(--card-cap) - 1px)
-			no-repeat,
-		linear-gradient(var(--card-stripe-edge), var(--card-stripe-edge)) 0 calc(var(--card-cap) - 1px) / 100% 1px
-			no-repeat;
 }
 /* The cap, drawn once for both cards.
    It sits against the padding box, so it starts inside the card's own border,
@@ -56,11 +45,16 @@
    paint, so a press there belongs to whatever is under it. */
 .join::before,
 .modal-card::before {
+	--stripe-end: var(--card-stripe-to);
+	--stripe-edge: color-mix(in srgb, var(--rule) 70%, transparent);
 	content: "";
 	position: absolute;
 	inset: 0 0 auto;
 	height: var(--card-cap);
-	background: var(--card-stripe);
+	background:
+		linear-gradient(90deg in oklch, var(--stripe-start), var(--stripe-end)) 0 0 / 100% calc(var(--card-cap) - 1px)
+			no-repeat,
+		linear-gradient(var(--stripe-edge), var(--stripe-edge)) 0 calc(var(--card-cap) - 1px) / 100% 1px no-repeat;
 	pointer-events: none;
 	z-index: 1;
 }
@@ -83,7 +77,7 @@
 	/* It clips, like the modal card, because nothing inside it needs to leave any
 	   more: the directory menu and the list of room names this card can finish
 	   both open into their own layer (`Menu.tsx`). */
-	overflow: hidden;
+	overflow: clip;
 }
 /* The join screen is not a modal. It is the whole of the page until there is a
    room, but it arrives the way one does, and for the same reason: it is a card
@@ -99,9 +93,32 @@
 :root[data-boot="done"] .join {
 	animation: rise-in var(--motion-open) var(--ease-travel) backwards;
 }
-.join[data-dir]:not([data-dir="home"]),
-.modal-card[data-dir]:not([data-dir="home"]) {
-	--card-stripe-to: var(--dir-mark);
+:root[data-boot="done"] #joinForm {
+	--arrival-scale: .98;
+	animation-duration: calc(var(--motion-open) + var(--motion-press));
+	animation-delay: 60ms;
+}
+/* A shortcut can put the caret in the form as it opens. Keep it visible. */
+#joinForm:focus-within {
+	--arrival-opacity: .8;
+}
+:is(.join, .modal-card)[data-dir] {
+	--card-stripe-to: var(--dir-mark, var(--teal));
+}
+.join-body {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: inherit;
+}
+.join-room-step:not([hidden]) {
+	animation: join-step-in var(--motion-arrive) ease-out backwards;
+}
+@keyframes join-step-in {
+	from {
+		opacity: .55;
+		translate: 0 var(--motion-rise);
+	}
 }
 .join h2 {
 	/* No margin of its own: the card's padding is the space above the title,
@@ -150,6 +167,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-group);
+	transition: opacity var(--motion-state) ease;
 }
 /* And when they cannot be answered, they look it. Drawn as ordinary fields they
    invite three answers the card has just finished saying it will not take, and

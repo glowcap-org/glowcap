@@ -33,6 +33,8 @@ import { noticesLabel, toastDismiss, toastShow } from "../../lib/text/controls.t
  * after the eye has left the control, short enough that a run of them does not
  * become furniture. Hover or focus holds the remaining time. */
 const TOAST_MS = 4000;
+// Covers the exit fade and stack collapse when their transition event is lost.
+const TOAST_EXIT_FALLBACK_MS = 450;
 
 const kindIcon: Record<ToastKind, IconName> = {
 	success: "check",
@@ -201,9 +203,12 @@ function ToastSlot(
 	const deadline = useRef(0);
 	const armed = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const holds = useRef(new Set<string>());
+	const focusOrigin = useRef<HTMLElement | null>(null);
 	const [entered, setEntered] = useState(false);
 
 	useLayoutEffect(() => {
+		// Commit the collapsed, transparent style before the first frame opens it.
+		slot.current?.getBoundingClientRect();
 		const frame = requestAnimationFrame(() => setEntered(true));
 		return () => cancelAnimationFrame(frame);
 	}, []);
@@ -234,7 +239,13 @@ function ToastSlot(
 		const node = slot.current;
 		const pointerIn = () => hold("pointer");
 		const pointerOut = () => resume("pointer");
-		const focusIn = () => hold("focus");
+		const focusIn = (event: FocusEvent) => {
+			const previous = event.relatedTarget;
+			if (!node?.contains(previous as Node | null)) {
+				focusOrigin.current = previous instanceof HTMLElement ? previous : null;
+			}
+			hold("focus");
+		};
 		const focusOut = (event: FocusEvent) => {
 			if (node?.contains(event.relatedTarget as Node | null)) return;
 			resume("focus");
@@ -254,13 +265,14 @@ function ToastSlot(
 
 	useEffect(() => {
 		if (!leaving) return;
-		const fallback = setTimeout(() => onGone(notice.id), 200);
+		const fallback = setTimeout(() => onGone(notice.id), TOAST_EXIT_FALLBACK_MS);
 		return () => clearTimeout(fallback);
 	}, [leaving, notice.id, onGone]);
 
 	return (
 		<div
 			ref={slot}
+			inert={leaving}
 			className={leaving ? "toast-slot is-leaving" : entered ? "toast-slot" : "toast-slot is-entering"}
 			onTransitionEnd={(event) => {
 				if (event.target !== slot.current) return;
@@ -272,7 +284,18 @@ function ToastSlot(
 				<ToastCard
 					kind={notice.kind}
 					text={notice.text}
-					onDismiss={() => onDismiss(notice.id)}
+					onDismiss={() => {
+						const origin = focusOrigin.current;
+						if (
+							slot.current?.contains(document.activeElement) && origin?.isConnected &&
+							origin.closest("dialog[open]") === slot.current.closest("dialog[open]") &&
+							!origin.closest("[inert]") && origin.checkVisibility({ visibilityProperty: true }) &&
+							!origin.matches(":disabled")
+						) {
+							origin.focus({ preventScroll: true });
+						}
+						onDismiss(notice.id);
+					}}
 					onExpand={() => store.dismissToast(projection, notice.id)}
 				/>
 			</div>

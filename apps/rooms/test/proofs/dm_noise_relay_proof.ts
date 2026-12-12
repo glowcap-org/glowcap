@@ -35,7 +35,7 @@ async function join(browser: Browser, port: number, nick: string): Promise<Page>
 
 async function openDirect(tab: Page, peer: string): Promise<void> {
 	const button = tab.locator(`#members li:has-text("${peer}") button.dm-btn`);
-	if (!(await button.isVisible().catch(() => false))) await tab.click("#backBtn").catch(() => {});
+	if (!(await button.isVisible().catch(() => false))) await tab.click("#roomsRailToggle").catch(() => {});
 	await button.waitFor({ state: "visible", timeout: 10_000 }).catch(() =>
 		fail(`the room never offered a direct line to ${peer}`)
 	);

@@ -81,7 +81,7 @@ function Followed(
 				<ErrorBoundary part={liveOpenedPart}>
 					<Suspense
 						fallback={
-							<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={close}>
+							<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={close} compact>
 								<LiveNote note={liveLoading} retry={false} onRetry={noRetry} />
 							</OpenedCard>
 						}

@@ -22,14 +22,15 @@ export const TRAVEL = { duration: 200, easing: "cubic-bezier(.22, 1, .36, 1)" } 
 
 /** One new thing taking its place: a line, a mark, a menu. */
 export const ARRIVAL = { duration: 160, easing: "ease-out" } as const;
+export const OPEN = { duration: 240, easing: TRAVEL.easing } as const;
 
 /** One new thing coming to its place among others that stand. */
-export function arrive(what: Element): void {
-	if (!still()) what.animate([{ opacity: 0, transform: "scale(.98)", offset: 0 }], ARRIVAL);
+export function arrive(what: Element, opacity = 0): Animation | undefined {
+	if (!still()) return what.animate([{ opacity, translate: "0 var(--motion-rise)", offset: 0 }], ARRIVAL);
 }
 
 /** A whole part of the page being filled in. Nothing stands around it to
  * come in among, so it is shown and does not move. */
-export function fillIn(what: Element): void {
-	if (!still()) what.animate([{ opacity: 0, offset: 0 }], ARRIVAL);
+export function fillIn(what: Element, opacity = 0): Animation | undefined {
+	if (!still()) return what.animate([{ opacity, offset: 0 }], ARRIVAL);
 }

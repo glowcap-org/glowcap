@@ -19,7 +19,7 @@
 // it is not an explanation.
 
 import * as store from "./store.ts";
-import { clearBootDelay, firstBootNote, stopBootAsides } from "./boot_note.ts";
+import { clearBootDelay, firstBootNote, restoreBootAside } from "./boot_note.ts";
 import type { MarkLive } from "../../../../ui/mark/live.ts";
 import type { PageProjection } from "./store/projection.ts";
 import { pageBase, pagePath, reloadPage } from "./page_base.ts";
@@ -104,7 +104,7 @@ export function coverForReload(): void {
 		const note = openingScreen.querySelector(".boot-note");
 		if (note) note.textContent = firstBootNote;
 		clearBootDelay(openingScreen);
-		openingScreen.querySelector(".boot-aside")?.replaceChildren();
+		restoreBootAside(openingScreen);
 		// Attach may start inside Settings' modal. Only the top native dialog
 		// is exposed to assistive technology until that modal closes.
 		handoffDialog = document.createElement("dialog");
@@ -308,7 +308,6 @@ function stopOpeningMark(): void {
 export function handOffNow(): void {
 	if (handedOver()) return;
 	stopOpeningMark();
-	stopBootAsides();
 	document.documentElement.dataset.boot = HANDED_OVER;
 	const boot = document.getElementById("boot");
 	if (boot === null) return;

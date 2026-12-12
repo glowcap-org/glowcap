@@ -25,6 +25,7 @@ import { useTypingSaid } from "./bits.tsx";
 import { ComposerScope } from "./pops.tsx";
 import { keyLabel } from "./keys.ts";
 import { Said } from "../Said.tsx";
+import { useTextArrival } from "../text_arrival.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useOpenModal } from "../modal.ts";
 import { composerHintDirectory, composerHintFormatting, composerHintMessage } from "../../../lib/text/writing.ts";
@@ -46,6 +47,7 @@ export function ComposerStatus(
 	},
 ) {
 	const said = useTypingSaid(convKey, nick);
+	const typing = useTextArrival<HTMLDivElement>(said, true);
 	const scope = useContext(ComposerScope);
 	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
@@ -86,6 +88,7 @@ export function ComposerStatus(
 					<div
 						id={"lineRoom" + scope}
 						className={capSaid.over ? "hint room-cap over" : "hint room-cap"}
+						key={capSaid.over ? "over" : "near"}
 						role={capSaid.over ? "alert" : undefined}
 					>
 						{capSaid.said}
@@ -93,7 +96,7 @@ export function ComposerStatus(
 				)
 				: standing === "hint"
 				? (
-					<div id={"hint" + scope} className="hint">
+					<div id={"hint" + scope} className="hint guidance" key={directory ? "directory" : "chat"}>
 						{hint.map((item, at) => (
 							<Fragment key={item.key}>
 								{at > 0 && " · "}
@@ -131,7 +134,7 @@ export function ComposerStatus(
 			    is answering. Mounted while empty for the same reason the line
 			    above it is. */
 			}
-			<div id={"typing" + scope} className={said ? "typing show" : "typing"} aria-hidden="true">
+			<div ref={typing} id={"typing" + scope} className={said ? "typing show" : "typing"} aria-hidden="true">
 				{said}
 			</div>
 		</div>

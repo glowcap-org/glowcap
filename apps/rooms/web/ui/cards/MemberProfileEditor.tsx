@@ -74,7 +74,7 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 		>
 			<fieldset>
 				<legend>{memberProfileText.title(room)}</legend>
-				<p className="hint">{memberProfileText.scope}</p>
+				<p className="hint guidance">{memberProfileText.scope}</p>
 				<Field id="roomProfileKind" label={memberProfileText.type}>
 					{({ id }) => (
 						<Select

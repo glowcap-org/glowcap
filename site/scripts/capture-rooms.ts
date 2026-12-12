@@ -420,7 +420,7 @@ try {
 	await phoneRoomRow.waitFor({ state: "attached", timeout: 60_000 });
 	const showing = (await attached.locator("#roomName").textContent().catch(() => "")) ?? "";
 	if (!showing.includes(room)) {
-		await attached.locator("#backBtn:visible, #railToggle:visible").first().click();
+		await attached.locator("#roomsRailToggle").click();
 		await phoneRoomRow.waitFor({ state: "visible", timeout: 30_000 });
 		await phoneRoomRow.click();
 	}

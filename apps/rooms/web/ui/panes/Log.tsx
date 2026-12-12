@@ -238,7 +238,12 @@ function LogPane(
 				<>
 					{lead}
 					{readingEarlier && (
-						<div className="history-loading" role="status" aria-label={conversationLoadingEarlier}>
+						<div
+							className="history-loading"
+							data-arrival="fade"
+							role="status"
+							aria-label={conversationLoadingEarlier}
+						>
 							<span className="history-loading-line shimmer" />
 							<span className="history-loading-line short shimmer" />
 						</div>

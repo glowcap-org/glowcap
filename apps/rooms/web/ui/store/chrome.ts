@@ -595,7 +595,10 @@ export function viewedAttachment(
  * answer rather than a translation of this one's, and nothing has to be
  * repaired at the crossing. */
 export function showRail(projection: PageProjection, shown: boolean): void {
-	projection.set(projection.get().mobile ? { listScreen: shown } : { railOpen: shown });
+	const state = projection.get();
+	projection.set(
+		state.mobile ? { listScreen: shown, rosterSheet: shown ? false : state.rosterSheet } : { railOpen: shown },
+	);
 }
 
 /** Show or hide the roster, the same way. */

@@ -90,6 +90,12 @@
   cursor: pointer;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .hero-video-play:not([hidden]) {
+    animation: site-appear var(--motion-arrive) ease-out;
+  }
+}
+
 .hero-video-play[hidden] {
   display: none;
 }
@@ -129,7 +135,7 @@
 }
 
 .hero-video-play:focus-visible .hero-video-play-pill {
-  outline: 2px solid var(--teal);
+  outline: 2px solid var(--teal-ink);
   outline-offset: 3px;
 }
 
@@ -193,13 +199,11 @@
   text-wrap: balance;
 }
 
-/* The README's closing line, carried through as a light, playful kicker, with a
-   trailing twinkle to land the wink. */
+/* Release and license belong to the supporting information on the hero. */
 .hero-kicker {
   margin: 0.5rem 0 0;
   font-size: 0.95rem;
-  font-style: italic;
-  color: var(--accent-ink);
+  color: var(--ink-soft);
 }
 
 /* The two doors out of the hero. A reader arrives either ready to build or
@@ -394,8 +398,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card::after {
-    transition: none;
+  .card::after,
+  .card:hover::after,
+  .card:focus-visible::after {
+    transform: none;
+    transition: opacity var(--motion-arrive) ease-out;
   }
 }
 

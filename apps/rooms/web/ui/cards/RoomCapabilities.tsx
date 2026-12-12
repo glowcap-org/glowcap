@@ -171,7 +171,7 @@ export function RoomCapabilities(
 	return (
 		<div className="group" role="group" aria-label={roomCapabilitiesTitle}>
 			{(managerTakeShown || stewardTakeShown) && (
-				<p className="hint" id="convcardLinksLead">{roomCapabilitiesLead}</p>
+				<p className="hint guidance" id="convcardLinksLead">{roomCapabilitiesLead}</p>
 			)}
 			<h3 className="well-title overline" id="convcardManagerTitle">{roomManagementTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="convcardManagerTitle">
@@ -237,7 +237,7 @@ export function RoomCapabilities(
 								</div>
 								{directoryOperatorCanManage && (
 									<>
-										<p className="hint">{roomManagerRecoverHint}</p>
+										<p className="hint guidance">{roomManagerRecoverHint}</p>
 										<div className="actions">
 											<Button
 												id="convcardManagerRecover"
@@ -264,7 +264,7 @@ export function RoomCapabilities(
 								: managerBearer == null
 								? null
 								: <CopyField id="convcardManager" text={managerBearer} label={roomManagerCopy} />}
-							<p className="hint">{roomManagerHeldHint}</p>
+							<p className="hint guidance">{roomManagerHeldHint}</p>
 							{managerToken !== null && (
 								<>
 									{confirming?.act === "drop-manager" && confirming.token === managerToken
@@ -514,7 +514,7 @@ export function RoomCapabilities(
 							: stewardBearer == null
 							? null
 							: <CopyField id="convcardSteward" text={stewardBearer} label={roomModeratorCopy} />}
-						<p className="hint" id="convcardStewardHint">{roomModeratorHeldHint}</p>
+						<p className="hint guidance" id="convcardStewardHint">{roomModeratorHeldHint}</p>
 						{stewardToken !== null && (
 							<>
 								{confirming?.act === "drop-steward" && confirming.token === stewardToken

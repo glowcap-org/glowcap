@@ -42,11 +42,9 @@ export const sessionAccessNext = {
 	outOfScope: "Open Session settings to attach a link for the session you want to use.",
 } as const;
 export const openSessionSettings = "Open Session settings";
-export const sessionReconnecting =
-	"This page is reconnecting to this session on its own. You don't need to do anything.";
-export const sessionOffline = "This device is offline. This page reconnects to this session when the network is back.";
-export const sessionStuck =
-	"This page can't reach this session. It keeps trying. Check that the session is still running.";
+export const sessionReconnecting = "Reconnecting to your session…";
+export const sessionOffline = "This device is offline. Rooms will reconnect when the network returns.";
+export const sessionStuck = "Rooms can't reach your session. Check that it's still running. Rooms will keep trying.";
 export const sessionTryNow = "Try now";
 export const sessionReload = "Reload";
 

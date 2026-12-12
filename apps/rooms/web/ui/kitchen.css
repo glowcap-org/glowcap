@@ -25,6 +25,11 @@
 	align-items: center;
 	gap: var(--gap-row);
 }
+@media (pointer: coarse) {
+	.kitchen-row {
+		gap: var(--gap-group);
+	}
+}
 .kitchen-plate-dark {
 	/* Inverse is light-on-dark (the viewer, a control over a picture). `--ink`
 	   is cream in syrup, so a plate of ink would be the light strip those

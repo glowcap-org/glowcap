@@ -27,6 +27,7 @@
 	border-radius: inherit;
 	color: inherit;
 	text-decoration: none;
+	transition: background-color var(--motion-state) ease-out;
 }
 
 .link-preview-card > a:has(img) {
@@ -34,12 +35,16 @@
 	min-height: 5.5rem;
 }
 
-/* The whole card is the link, and the title is where that shows: the one
-   underline this surface draws, and only under the pointer. */
-.link-preview-card > a:hover .link-preview-copy strong {
-	text-decoration: underline;
-	text-decoration-thickness: 1px;
-	text-underline-offset: 2px;
+/* The whole card responds to hover. Its title underlines like another link. */
+@media (hover: hover) {
+	.link-preview-card > a:hover {
+		background-color: var(--hover);
+	}
+	.link-preview-card > a:hover .link-preview-copy strong {
+		text-decoration: underline;
+		text-decoration-thickness: 1px;
+		text-underline-offset: 2px;
+	}
 }
 
 .link-preview-card > a:focus-visible {

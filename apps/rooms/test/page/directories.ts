@@ -117,25 +117,24 @@ export async function run(
 		fail(`the foot's title does not say which name is on which directory: ${JSON.stringify(identity)}`);
 	}
 
-	// The one stripe the screen carries runs from the reader to the directory the
-	// room is on, so the bar over a conversation and the row that opened it have
-	// to name the same directory. Both halves are checked, because each alone
-	// passes while the feature is dead: the attribute can agree with the rail and
-	// paint nothing, and the bar can be painted from a mark nobody chose.
-	//
-	// The second half removes the attribute, reads the bar again, and puts it
-	// back inside one evaluate, so the page is in the state it started in. That
-	// counterfactual is the point: without it a stripe that ignores the mark
-	// entirely still reads as a gradient and still passes.
-	const stripe = await tab.evaluate(() => {
+	// Compare the stripe after each directory color settles. Removing the mark
+	// proves that the rendered stripe depends on the directory the rail names.
+	const stripe = await tab.evaluate(async () => {
 		const area = document.querySelector(".workarea")!;
 		const here = document.querySelector("#roomList li.here");
 		const bar = document.querySelector(".topbar")!;
-		const painted = () => getComputedStyle(bar, "::before").backgroundImage;
+		const painted = async () => {
+			getComputedStyle(bar, "::before").backgroundImage;
+			const transitions = bar.getAnimations({ subtree: true }).filter((animation) =>
+				animation instanceof CSSTransition && animation.transitionProperty === "--stripe-end"
+			);
+			await Promise.all(transitions.map((animation) => animation.finished));
+			return getComputedStyle(bar, "::before").backgroundImage;
+		};
 		const worn = area.getAttribute("data-dir");
-		const withMark = painted();
+		const withMark = await painted();
 		area.removeAttribute("data-dir");
-		const without = painted();
+		const without = await painted();
 		if (worn !== null) area.setAttribute("data-dir", worn);
 		return { worn, row: here?.getAttribute("data-dir") ?? null, withMark, without };
 	});

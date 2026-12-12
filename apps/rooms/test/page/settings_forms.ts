@@ -85,7 +85,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 				disabled: (document.getElementById("joinBtn") as HTMLButtonElement | null)?.disabled,
 				room: (document.getElementById("room") as HTMLInputElement | null)?.value,
 				nick: (document.getElementById("nick") as HTMLInputElement | null)?.value,
-				error: document.querySelector("#joinForm .said[data-kind=failure]")?.textContent,
+				error: document.querySelector("#joinForm .said[data-kind=failure]:not(:empty)")?.textContent,
 				setup: document.getElementById("sessionSetup") !== null,
 				rooms: [...document.querySelectorAll("#roomList .rname")].map((row) => ({
 					text: row.textContent,
@@ -99,6 +99,16 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		});
 		await page.click("#settingsBtn");
 		await page.click("#sessionTab");
+		const historyCopy = await page.locator("#historyWhere").elementHandle();
+		await page.locator("#historyWhere").evaluate((node) => {
+			const animate = node.animate;
+			node.animate = function (...args) {
+				const animation = animate.apply(this, args);
+				const keys = animation.effect instanceof KeyframeEffect ? animation.effect.getKeyframes() : [];
+				node.setAttribute("data-proof-copy-motion", JSON.stringify(keys));
+				return animation;
+			};
+		});
 		if (!await page.isChecked("#keepHistoryToggle")) {
 			fail("Message history did not start with its remembered choice");
 		}
@@ -109,6 +119,18 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		if (await page.isChecked("#keepHistoryToggle")) {
 			fail("Message history did not turn off when its switch was pressed");
 		}
+		const copy = await page.locator("#historyWhere").evaluate((node, before) => ({
+			stable: node === before,
+			style: getComputedStyle(node).fontStyle,
+			keyframes: node.getAttribute("data-proof-copy-motion") ?? "",
+		}), historyCopy);
+		if (
+			!copy.stable || copy.style !== "normal" || !copy.keyframes.includes("opacity") ||
+			copy.keyframes.includes("translate") || copy.keyframes.includes("transform")
+		) {
+			fail(`Changing status did not fade in its existing line: ${JSON.stringify(copy)}`);
+		}
+		await historyCopy?.dispose();
 		await page.reload();
 		await page.waitForSelector("#line:not([disabled])").catch(async () => {
 			fail(
@@ -178,6 +200,13 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			fail("discarding Settings left the capability draft in its long-lived provider");
 		}
 		await page.click("#connectionTab");
+		const homeHint = await page.locator("#homeDirectoryHint").evaluate((node) => ({
+			style: getComputedStyle(node).fontStyle,
+			animations: node.getAnimations().length,
+		}));
+		if (homeHint.style !== "italic" || homeHint.animations !== 0) {
+			fail(`Static field guidance animated separately from its tab: ${JSON.stringify(homeHint)}`);
+		}
 		await page.click('input[name="dm"][value="relay"]');
 		await page.click("#sessionTab");
 		await keepWorkspace(page);

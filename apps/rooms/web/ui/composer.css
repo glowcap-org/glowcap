@@ -91,7 +91,7 @@
    Stacked, an empty line cost nothing because the others were laid over it. In
    a row it would take its width and its gap, and push what is beside it along
    for no reason. */
-.composer .composer-status > :empty {
+.composer .composer-status > .typing:empty {
 	display: none;
 }
 .composer .composer-availability {
@@ -99,7 +99,6 @@
 	align-items: center;
 	gap: var(--gap-tight);
 	font-size: var(--type-caption);
-	font-style: italic;
 	font-weight: 400;
 	color: var(--ink-soft);
 }
@@ -109,7 +108,6 @@
 }
 .typing {
 	font-size: var(--type-caption);
-	font-style: italic;
 }
 /* The caption size, the same as the line beside it: this is the only teaching
    text in the composer, so it is not set smaller than the rest. It is the
@@ -150,13 +148,15 @@
    in Composer.tsx. */
 .composer:has(:focus-within):has(textarea:placeholder-shown) .hint,
 .composer .hint:has(.hint-link:focus-visible),
-.composer:has(form:focus-within) .hint.room-cap {
+.composer:has(form:focus-within) .hint.room-cap,
+.composer .hint.room-cap.over {
 	display: block;
 	position: static;
 	width: auto;
 	height: auto;
 	clip-path: none;
 	text-overflow: ellipsis;
+	animation: text-in var(--motion-arrive) ease-out;
 }
 /* The one thing in the hint that can be pressed: the way to the writing help.
    The hint takes no presses as a whole (above), so this hands them back. The
@@ -182,9 +182,6 @@
 .hint.room-cap.over {
 	color: var(--danger);
 	font-weight: 700;
-}
-.composer .hint.room-cap.over {
-	display: block;
 }
 /* Rewriting a line already posted. It sits above the field rather than inside
    it, so the words being changed are not competing with a label, and it carries
@@ -305,12 +302,4 @@
 	height: var(--control-h);
 	min-height: var(--control-h);
 	max-height: 140px;
-}
-
-/* Refusals belong to the gesture, independently of draft synchronization. */
-.action-feedback {
-	display: grid;
-	gap: 0.25rem;
-	min-width: 0;
-	overflow-wrap: anywhere;
 }

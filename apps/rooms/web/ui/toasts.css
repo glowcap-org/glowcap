@@ -18,7 +18,7 @@
 	left: 50%;
 	transform: translateX(-50%);
 	width: min(calc(26rem + 80px), calc(100% - 16px));
-	padding: 28px 40px 40px;
+	padding: 28px min(40px, 6vw) 40px;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -35,79 +35,83 @@
 .toast-slot.is-leaving {
 	grid-template-rows: 0fr;
 }
+.toast-slot.is-leaving {
+	transition-delay: var(--motion-state);
+}
 .toast-clip {
 	min-height: 0;
-	/* The grid collapse needs a clip, but only while a slot is opening or
-	   closing. At rest this has to paint, because the notice's shadow is larger
-	   than the box and overflow would cut it into a hard edge. */
+	/* Keep the arriving card inside its expanding slot. On exit its shadow
+	   fades with it before the grid closes the gap. */
 	overflow: visible;
+	transition: overflow var(--motion-travel) step-end allow-discrete;
 	padding-bottom: 8px;
 	pointer-events: none;
 }
-.toast-slot.is-entering .toast-clip,
-.toast-slot.is-leaving .toast-clip {
-	overflow: hidden;
+.toast-slot.is-entering .toast-clip {
+	overflow: clip;
 }
 .toast {
+	--toast-tone: var(--ink-soft);
 	pointer-events: auto;
 	display: flex;
 	align-items: center;
 	gap: var(--gap-row);
 	padding: 8px 8px 8px 12px;
-	border: 1px solid var(--rule);
+	border: 1px solid color-mix(in srgb, var(--toast-tone) 30%, var(--rule));
 	border-radius: var(--radius-card);
 	background: var(--paper-raised);
 	box-shadow: var(--shadow);
 	color: var(--ink);
-	animation: toast-in var(--motion-arrive) ease-out backwards;
+}
+.toast-slot .toast {
+	opacity: 1;
+	transition: opacity var(--motion-open) ease-in-out;
+}
+.toast-slot.is-entering .toast,
+.toast-slot.is-leaving .toast {
+	opacity: 0;
 }
 .toast-slot.is-leaving .toast {
-	animation: toast-out var(--motion-arrive) ease-out both;
+	transition-duration: var(--motion-arrive);
 }
 .toast-mark {
 	flex: none;
-	display: inline-flex;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--radius-pill);
+	background: color-mix(in srgb, var(--toast-tone) 13%, transparent);
+	color: var(--toast-tone);
 }
 .toast[data-kind="success"] {
-	border-color: color-mix(in srgb, var(--teal) 45%, var(--rule));
-}
-.toast[data-kind="success"] .toast-mark {
-	color: var(--teal-ink);
+	--toast-tone: var(--teal-ink);
 }
 .toast[data-kind="failure"] {
-	border-color: color-mix(in srgb, var(--danger) 50%, var(--rule));
-}
-.toast[data-kind="failure"] .toast-mark {
-	color: var(--danger);
+	--toast-tone: var(--danger);
 }
 .toast[data-kind="warning"] {
-	border-color: color-mix(in srgb, var(--warn) 50%, var(--rule));
-}
-.toast[data-kind="warning"] .toast-mark {
-	color: var(--warn);
-}
-.toast-text {
-	flex: 1;
-	min-width: 0;
-	margin: 0;
-	font-size: var(--type-ui);
-	font-weight: 600;
-	line-height: 1.35;
-	overflow-wrap: anywhere;
-	text-wrap: pretty;
+	--toast-tone: var(--warn);
 }
 .toast-more {
 	all: unset;
-	flex: 1;
-	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
 	gap: var(--gap-hair);
 	cursor: pointer;
 	text-align: start;
-	font: inherit;
 	color: inherit;
+}
+.toast-text {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	font-size: var(--type-ui);
+	font-weight: 500;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
 }
 .toast-more:hover .clamp-show,
 .toast-more:focus-visible .clamp-show {
@@ -120,24 +124,4 @@
 .toast-dismiss {
 	flex: none;
 	pointer-events: auto;
-}
-@keyframes toast-in {
-	from {
-		opacity: 0;
-		transform: translateY(-10px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-@keyframes toast-out {
-	from {
-		opacity: 1;
-		transform: translateY(0);
-	}
-	to {
-		opacity: 0;
-		transform: translateY(-10px);
-	}
 }

@@ -15,7 +15,7 @@
 // drawn over the row after it either: it is let out as the two part.
 
 import { Component, type RefObject } from "react";
-import { still, TRAVEL } from "../motion.ts";
+import { fillIn, still, TRAVEL } from "../motion.ts";
 import { outOfMain } from "../../../lib/room/thread_line.ts";
 import type { Item } from "../conversation.ts";
 
@@ -198,6 +198,24 @@ function endOf(log: Element): number {
 	const last = log.lastElementChild;
 	const resting = last == null ? 0 : last.getBoundingClientRect().bottom - underway(last);
 	return resting + (parseFloat(style.paddingBottom) || 0);
+}
+
+/** Fade the new bubbles in place while their rows travel. Existing messages
+ * in the same group keep their ink. */
+export function fadeAppendedMessages(log: HTMLElement, appended: readonly Item[]): void {
+	if (still()) return;
+	const ids = new Set(
+		appended.filter((item) => item.kind === "chat" && !item.restored).map((item) => String(item.id)),
+	);
+	if (ids.size === 0) return;
+	const { top, bottom } = view(log);
+	for (const [row, box] of rowsNear(log)) {
+		if (box.bottom <= top || box.top >= bottom) continue;
+		for (const bubble of row.querySelectorAll<HTMLElement>(":scope > .stack > [data-chat-line]")) {
+			const id = bubble.dataset.chatLine;
+			if (id !== undefined && ids.has(id)) fillIn(bubble, .65);
+		}
+	}
 }
 
 /** Send each row from where it stood to where the log now puts it. */

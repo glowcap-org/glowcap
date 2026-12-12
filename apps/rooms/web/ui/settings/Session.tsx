@@ -118,7 +118,7 @@ export function SessionSettings(
 									: currentSessionLocalTag}
 							</span>
 						</p>
-						<p className="hint">
+						<p className="hint guidance">
 							{hosting
 								? currentSessionHostedHint
 								: sharedSession

@@ -11,6 +11,7 @@
 
 import { useEffect, useState } from "react";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
+import { TextLine } from "../TextLine.tsx";
 import { Icon } from "../icons.tsx";
 import { useOpenModal } from "../modal.ts";
 import {
@@ -124,9 +125,9 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 								<span className="tag" id="serverConnection" data-tone={said.tone}>{said.said}</span>
 							)}
 						</p>
-						<p className="hint">
+						<TextLine guidance={server == null}>
 							{server == null ? serverNone : server.chosen ? serverChosenHere : serverFromPage}
-						</p>
+						</TextLine>
 					</div>
 				</div>
 				{server != null && (
@@ -147,7 +148,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 												text={directory}
 												label={settingsCopyDirectory}
 											/>
-											<span className="hint">{settingsShareDirectory}</span>
+											<span className="hint guidance">{settingsShareDirectory}</span>
 										</>
 									)}
 								</dd>

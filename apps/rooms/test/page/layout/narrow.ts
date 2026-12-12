@@ -10,14 +10,16 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 	await tab.setViewportSize({ width: 390, height: 844 });
 	await tab.waitForTimeout(400);
 	const largeControls = await tab.evaluate(() =>
-		["#backBtn", "#settingsBtn", "#membersToggle", "#attachBtn", "#emojiBtn", "#sendBtn"].flatMap((selector) => {
-			const button = document.querySelector<HTMLButtonElement>(selector);
-			if (button === null || !button.checkVisibility({ visibilityProperty: true })) return [];
-			const height = button.getBoundingClientRect().height;
-			return button.dataset.size === "large" && Math.abs(height - 42) <= 0.5
-				? []
-				: [`${selector}: size=${button.dataset.size}, height=${height}`];
-		})
+		["#roomsRailToggle", "#settingsBtn", "#membersToggle", "#attachBtn", "#emojiBtn", "#sendBtn"].flatMap(
+			(selector) => {
+				const button = document.querySelector<HTMLButtonElement>(selector);
+				if (button === null || !button.checkVisibility({ visibilityProperty: true })) return [];
+				const height = button.getBoundingClientRect().height;
+				return button.dataset.size === "large" && Math.abs(height - 42) <= 0.5
+					? []
+					: [`${selector}: size=${button.dataset.size}, height=${height}`];
+			},
+		)
 	);
 	if (largeControls.length > 0) {
 		fail(`phone-primary icon buttons escaped the large baseline: ${largeControls.join("; ")}`);
@@ -93,7 +95,7 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 		!sheetScroll.shared && "the heading and the names do not share that region",
 	].filter((said) => said !== false);
 	if (sheetBroken.length > 0) fail(`the roster sheet is not one scroller: ${sheetBroken.join("; ")}`);
-	await tab.locator("#cover").click({ position: { x: 24, y: 24 } });
+	await tab.locator("#cover").click({ position: { x: 96, y: 24 } });
 	await tab.waitForSelector(opened, { state: "detached", timeout: 5_000 })
 		.catch(() => fail("tapping the cover did not close the roster sheet"));
 	await tab.click("#membersToggle");
@@ -104,13 +106,16 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 		.catch(() => fail("Escape did not close the roster sheet"));
 
 	// Back returns to the list, so a glance at what else is live does not cost
-	// the conversation being read.
-	await tab.click("#backBtn");
+	// the conversation being read, even when the roster is up.
+	await tab.click("#membersToggle");
+	await tab.waitForSelector(opened);
+	await tab.click("#roomsRailToggle");
 	await tab.waitForSelector(listed, { timeout: 5_000 })
 		.catch(() => fail("the menu button did not open the rooms list"));
+	await tab.waitForSelector(opened, { state: "detached" });
 	await tab.waitForSelector("#cover", { state: "visible", timeout: 5_000 })
 		.catch(() => fail("the rooms list leaves no peek of the conversation it covers"));
-	await tab.waitForSelector("#railToggle", { state: "visible", timeout: 5_000 })
+	await tab.waitForSelector("#roomsRailToggle", { state: "visible", timeout: 5_000 })
 		.catch(() => fail("the rooms list offers no way back to the conversation it covers"));
 	await tab.waitForFunction(() => {
 		const chat = document.querySelector(".workarea")?.getBoundingClientRect();
@@ -137,9 +142,7 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 			dimOpacity: after.opacity,
 			dimZ: Number(after.zIndex),
 			topZ: Number(getComputedStyle(topbar).zIndex),
-			markShown: document.querySelector("#backBtn")!.checkVisibility({
-				visibilityProperty: true,
-			}),
+			markInPeek: document.querySelector(".workarea #roomsRailToggle") != null,
 			inert: document.querySelector(".workarea")!.hasAttribute("inert"),
 			hidden: document.querySelector("#cover")?.getAttribute("aria-hidden"),
 		};
@@ -159,7 +162,7 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 	if (peek.stripW < 40) {
 		fail(`the peek strip is only ${peek.stripW}px, too narrow to tap`);
 	}
-	if (peek.markShown) {
+	if (peek.markInPeek) {
 		fail("the rooms mark in the peeked conversation is still showing");
 	}
 	if (!(peek.dimZ > peek.topZ)) {
@@ -178,10 +181,10 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 	await tab.click("#cover");
 	await tab.waitForSelector(listed, { state: "detached", timeout: 5_000 })
 		.catch(() => fail("tapping the peek did not leave the rooms list"));
-	await tab.click("#backBtn");
+	await tab.click("#roomsRailToggle");
 	await tab.waitForSelector(listed, { timeout: 5_000 })
 		.catch(() => fail("the menu button did not open the rooms list a second time"));
-	await tab.click("#railToggle");
+	await tab.click("#roomsRailToggle");
 	await tab.waitForSelector(listed, { state: "detached", timeout: 5_000 })
 		.catch(() => fail("the rooms list could not be left from its own header"));
 }

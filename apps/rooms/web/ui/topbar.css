@@ -9,6 +9,7 @@
    backdrop blur makes the translucent background read as frosted glass rather than
    letting messages bleed through. */
 .topbar {
+	--topbar-gap: var(--gap-group);
 	/* Pin to the shared header height so the bottom border matches the sidebar
 	   workspace header. min-height (not height) so the mobile query can still grow it
 	   past this for the safe-area inset. */
@@ -18,7 +19,7 @@
 	z-index: 5;
 	display: flex;
 	align-items: center;
-	gap: var(--gap-group);
+	gap: var(--topbar-gap);
 	padding: calc(12px + var(--accent-line)) 20px 12px;
 	border-bottom: 1px solid var(--rule);
 	background: color-mix(in srgb, var(--paper-raised) 70%, transparent);
@@ -37,6 +38,7 @@
    draws a distinction a reader cannot see anywhere else. A direct line is
    included, because the rail marks one exactly as it marks a room. */
 .topbar::before {
+	--stripe-end: var(--dir-mark, var(--teal));
 	content: "";
 	position: absolute;
 	inset: 0 0 auto 0;
@@ -45,13 +47,55 @@
 	   controls, and a press landing in its three pixels belongs to whatever is
 	   under them. */
 	pointer-events: none;
-	background: linear-gradient(90deg in oklch, var(--accent) 0%, var(--dir-mark, var(--teal)) 100%);
+	background: linear-gradient(90deg in oklch, var(--stripe-start), var(--stripe-end));
 }
 .topbar h1 {
 	margin: 0;
 	display: flex;
 	align-items: center;
 	min-width: 0;
+}
+.topbar .rail-toggle-space {
+	inline-size: 0;
+}
+.app[data-rail-motion] .topbar .rail-toggle-space {
+	transition: inline-size var(--motion-open) var(--ease-travel);
+}
+.app.rooms-hidden .topbar .rail-toggle-space {
+	inline-size: calc(var(--rail-toggle-size) + var(--topbar-gap) + 2px);
+}
+/* Keep the full slot until Settings has faded. Then close the slot and its
+   flex gap together so the controls alongside it move continuously. */
+.topbar-settings {
+	display: flex;
+	justify-content: flex-end;
+	flex: none;
+	inline-size: 0;
+	margin-inline-start: calc(-1 * var(--topbar-gap));
+}
+.app[data-rail-motion] .topbar-settings {
+	transition:
+		inline-size var(--motion-open) var(--ease-travel),
+		margin-inline-start var(--motion-open) var(--ease-travel);
+}
+.topbar-settings[data-revealed] {
+	inline-size: var(--rail-toggle-size);
+	margin-inline-start: 0;
+}
+.topbar-settings > .soft-reveal {
+	display: flex;
+	flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.app[data-rail-motion] .topbar-settings:not([data-revealed]) {
+		transition-delay: var(--motion-press);
+	}
+}
+#membersToggle .icon-button-badge {
+	min-width: 1ch;
+}
+#membersToggle .rolling-count {
+	animation: rise-in var(--motion-arrive) ease-out;
 }
 /* The room's name is a title, and the way to ask about it. Pressing the name
    opens what this tab knows about the conversation, how it is reached, where
@@ -106,9 +150,12 @@
 	color: inherit;
 	font: inherit;
 	letter-spacing: inherit;
+	transition: background-color var(--motion-state) ease;
 }
-.topbar .title-about:hover {
-	background: var(--hover);
+@media (hover: hover) {
+	.topbar .title-about:hover {
+		background: var(--hover);
+	}
 }
 .topbar .leave-x {
 	flex: none;

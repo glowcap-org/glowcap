@@ -7,7 +7,9 @@
  * Architecture (Figma / Sketch / AE viewer pattern):
  *
  *   <body>
- *     <canvas id="ocv-pixi" />     ← position: fixed; inset: 0; z-index: 0
+ *     <div class="ocv-canvas-ground">
+ *       <canvas id="ocv-pixi" />   ← workspace pixels
+ *     </div>
  *     <div class="app-grid">       ← React panels above, opaque bg
  *       <section ref={hostRef} />  ← Stage marker
  *       <div ref={hostRef} />      ← Timeline markers
@@ -23,7 +25,7 @@
  */
 
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Application } from "pixi.js";
+import { Application, UPDATE_PRIORITY } from "pixi.js";
 import { RegionRegistry } from "./RegionRegistry.ts";
 import { themedColors } from "./palette.ts";
 import type { Theme } from "../ui/tokens.ts";
@@ -63,7 +65,6 @@ export function UnifiedCanvas(
 	{ theme, children }: UnifiedCanvasProps,
 ) {
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
-	const appRef = useRef<Application | null>(null);
 	const [ctxValue, setCtxValue] = useState<UnifiedCanvasContextValue | null>(
 		null,
 	);
@@ -94,7 +95,7 @@ export function UnifiedCanvas(
 		type Stash = {
 			app: Application;
 			regions: RegionRegistry;
-			ready: Promise<void>;
+			ready: Promise<boolean>;
 		};
 		const stashKey = "__ocvPixi";
 		const stashed = canvas as unknown as Record<string, Stash | undefined>;
@@ -118,6 +119,7 @@ export function UnifiedCanvas(
 				// observers. `safeTick` so a per-frame throw in `regions.poll`
 				// surfaces once instead of escaping into Pixi's rAF loop.
 				app.ticker.add(safeTick(() => regions.poll()));
+				return true;
 			}).catch((caught) => {
 				// Renderer init failure is fatal-but-recoverable: the user
 				// needs to know (modal) and reloading typically succeeds.
@@ -128,6 +130,7 @@ export function UnifiedCanvas(
 					),
 					source: "engine",
 				});
+				return false;
 			});
 			stash = { app, regions, ready };
 			stashed[stashKey] = stash;
@@ -146,9 +149,8 @@ export function UnifiedCanvas(
 
 		let cancelled = false;
 		const localStash = stash;
-		localStash.ready.then(() => {
-			if (cancelled) return;
-			appRef.current = localStash.app;
+		localStash.ready.then((ready) => {
+			if (cancelled || !ready) return;
 			setCtxValue({
 				app: localStash.app,
 				regions: localStash.regions,
@@ -163,10 +165,10 @@ export function UnifiedCanvas(
 	}, []);
 
 	useEffect(() => {
-		const app = appRef.current;
+		const app = ctxValue?.app;
 		if (!app) return;
 		app.renderer.background.color = themedColors(theme).canvas;
-	}, [theme]);
+	}, [theme, ctxValue]);
 
 	// Keep the app's answer in place by intercepting Pixi's
 	// `cursorStyles.default` callback. Pixi writes the canvas cursor itself on
@@ -179,7 +181,7 @@ export function UnifiedCanvas(
 	// literal `"default"`. That reset was the "Space-held, hover off peer →
 	// cursor reverts to an arrow" bug. Doc cursor.md (single cursor authority).
 	useEffect(() => {
-		const app = appRef.current;
+		const app = ctxValue?.app;
 		if (!app) return;
 		const events = app.renderer.events;
 		const dom = events.domElement as HTMLElement | undefined;
@@ -195,49 +197,33 @@ export function UnifiedCanvas(
 		};
 	}, [ctxValue]);
 
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!ctxValue || !canvas) return;
+		const { app } = ctxValue;
+		// Pixi renders at LOW priority. Reveal after a frame containing a scene,
+		// so the fade covers the pixels the reader actually came to see.
+		const reveal = () => {
+			if (app.stage.children.length === 0) return;
+			canvas.dataset.painted = "";
+			app.ticker.remove(reveal);
+		};
+		app.ticker.add(reveal, undefined, UPDATE_PRIORITY.LOW - 1);
+		return () => {
+			app.ticker.remove(reveal);
+		};
+	}, [ctxValue]);
+
 	return (
 		<>
-			<canvas
-				ref={canvasRef}
-				id={CANVAS_ELEMENT_ID}
-				// Suppress the browser's right-click menu on the canvas.
-				// Reason isn't "menus are bad", it's that an accidental
-				// right-click DURING an in-flight drag (peer drag, row
-				// reorder, scrub, marquee) corrupts the pointer event
-				// stream: the browser eats focus, the contextmenu event
-				// can swallow the pending pointermove/up, and the drag
-				// gets "stuck" because we never see the gesture finish.
-				// Editor convention (Photoshop / Figma / Adobe / Flash):
-				// the canvas never shows a browser context menu. Cheap
-				// and defensible, sidebar inputs / dropdowns still get
-				// their native menus since this only binds to the
-				// canvas element.
-				onContextMenu={(e) => e.preventDefault()}
-				style={{
-					position: "fixed",
-					inset: 0,
-					width: "100vw",
-					height: "100vh",
-					// Panels at z-index ≥ 1 with opaque backgrounds hide the
-					// canvas via DOM stacking; the visible canvas regions are
-					// exactly the gaps.
-					zIndex: 0,
-					display: "block",
-					// Pre-color the canvas element to match Pixi's clear
-					// color (`--ocv-canvas` = `themedColors(theme).canvas`).
-					// Without this, the few hundred ms between React mounting
-					// the canvas and `app.init()` resolving shows the body's
-					// `--ocv-bg` through the still-transparent canvas, a
-					// visible "darker strip" in dark mode where the body bg
-					// is a notch darker than the canvas color
-					// (canvas is the focal workspace, chrome is the frame).
-					// Pixi's first paint takes over identically; no visible
-					// transition. Inline `background` instead of a CSS rule
-					// keeps the canvas element's contract local to where it
-					// mounts.
-					background: "var(--ocv-canvas)",
-				}}
-			/>
+			<div className="ocv-canvas-ground">
+				<canvas
+					ref={canvasRef}
+					id={CANVAS_ELEMENT_ID}
+					// Keep native context menus from interrupting canvas drag gestures.
+					onContextMenu={(e) => e.preventDefault()}
+				/>
+			</div>
 			<Ctx.Provider value={ctxValue}>{children}</Ctx.Provider>
 		</>
 	);

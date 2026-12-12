@@ -366,7 +366,7 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 		fail(`the operator actions do not fit the phone content cell: ${JSON.stringify(mobileLayout)}`);
 	}
 	await tab.setViewportSize({ width: 1280, height: 800 });
-	await tab.click("#settingsBtn");
+	await tab.locator('#settingsBtn[data-size="normal"]').click();
 	await tab.click("#holdingsTab");
 	await removeCapability(tab, "#opsOperatorToggle");
 }

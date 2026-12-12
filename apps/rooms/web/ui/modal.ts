@@ -166,6 +166,7 @@ export function useModalDialog(
 	const exitedRef = useRef(onExited);
 	exitedRef.current = onExited;
 	const openerRef = useRef<HTMLElement | null>(null);
+	const openerIdRef = useRef("");
 	// The section and the card the opener stood in, nearest first, for when the
 	// opener left while the card was open (forgetting a room takes its row
 	// away, a command that ends leaves the list it was opened from): focus
@@ -194,6 +195,7 @@ export function useModalDialog(
 					openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 				}
 				const opener = openerRef.current;
+				openerIdRef.current = opener?.id ?? "";
 				// A session chip can disappear while its record stays open.
 				// Return its reader to the field the chip stood beside.
 				const field = opener?.closest("form")?.querySelector<HTMLElement>(".composer-input textarea");
@@ -250,17 +252,29 @@ export function useModalDialog(
 		const restore = () => {
 			const opener = openerRef.current;
 			// A replacement for the same control can outlive its element. A
-			// deferred picture becomes an image while its viewer is open.
-			const replacement = opener?.id ? document.getElementById(opener.id) : null;
-			const fallback = fallbackRef.current.find((place) =>
-				place.isConnected && place.checkVisibility() && !place.matches(":disabled")
-			);
+			// deferred image can load and the Settings gear can change headers.
+			const replacement = openerIdRef.current ? document.getElementById(openerIdRef.current) : null;
+			const available = (place: HTMLElement) =>
+				place.isConnected && place.checkVisibility({ visibilityProperty: true }) &&
+				!place.closest("[inert]") && !place.matches(":disabled");
+			const fallback = fallbackRef.current.find((place) => available(place));
+			const toggleId = opener?.closest(".roster-slot")
+				? "membersToggle"
+				: opener?.closest("#roomsRail")
+				? "roomsRailToggle"
+				: null;
+			const toggle = toggleId === null ? null : document.getElementById(toggleId);
 			openerRef.current = null;
+			openerIdRef.current = "";
 			fallbackRef.current = [];
-			const current = opener?.isConnected ? opener : replacement;
+			const candidates = [replacement, opener];
+			const current = candidates.find((place) => place != null && available(place));
 			// The underlying dialog may still be closed. Keep its opener so
 			// deferred focus can restore it when that dialog returns.
-			const target = current != null && !current.matches(":disabled") ? current : fallback;
+			const deferred = candidates.find((place) =>
+				place?.isConnected && !place.matches(":disabled") && place.closest("dialog:not([open])") != null
+			);
+			const target = current ?? deferred ?? (toggle != null && available(toggle) ? toggle : fallback);
 			if (target == null) return;
 			if (target === fallback && target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
 			target.focus();

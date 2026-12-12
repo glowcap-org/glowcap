@@ -15,7 +15,7 @@
 		<div class="hero-copy">
 			<p class="hero-eyebrow">Capability networking and durable state in Zig</p>
 			<h1>glowcap</h1>
-			<p class="hero-tagline">Share objects between programs, with access that can be passed on or narrowed. glowcap carries the calls across the network, and Loam keeps object state across restarts.</p>
+			<p class="hero-tagline">Share a reference so another program can call an object over the network. That program can pass on or narrow access. Loam keeps object state across restarts.</p>
 			<p class="hero-kicker">Alpha · Apache-2.0</p>
 			<div class="hero-actions">
 				<a class="btn btn-primary" href="$site.page('start').link()">Start building <svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
@@ -42,7 +42,7 @@
 				<span class="btn btn-primary hero-video-play-pill"><svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg> Play</span>
 			</button>
 		</div>
-		<figcaption id="hero-video-caption">What glowcap is, then Rooms and ocapnviz in use. No sound.</figcaption>
+		<figcaption id="hero-video-caption"><i>A walkthrough of glowcap, Rooms, and ocapnviz.</i> No audio.</figcaption>
 	</figure>
 	<script>
 		// Until the first play, the whole poster is one play button, instead of

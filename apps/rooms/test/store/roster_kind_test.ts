@@ -59,7 +59,13 @@ function words(members: ReadonlyMap<string, RoomMemberState>): Map<string, strin
 					h(
 						ModalProvider,
 						null,
-						h(Members, { conv, nick: "reader", dmablePeers: new Set<string>(), canInteract: false }),
+						h(Members, {
+							conv,
+							nick: "reader",
+							dmablePeers: new Set<string>(),
+							canInteract: false,
+							shown: true,
+						}),
 					),
 				),
 			),

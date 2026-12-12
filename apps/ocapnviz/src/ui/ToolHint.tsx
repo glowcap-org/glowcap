@@ -43,11 +43,10 @@ export function ToolHint(
 		spaceHeld: boolean;
 	},
 ) {
+	let message: React.ReactNode;
 	if (spaceHeld) {
-		return <div style={banner} aria-hidden>Pan: release space to resume</div>;
-	}
-	let message: React.ReactNode = null;
-	if (tool === "open-session") {
+		message = "Pan: release space to resume";
+	} else if (tool === "open-session") {
 		message = armedNodeLabel === null ? "Open session: click the first node" : (
 			<>
 				Open session: click a second node <span style={accent}>(from {armedNodeLabel})</span>
@@ -64,7 +63,16 @@ export function ToolHint(
 	} else {
 		return null;
 	}
-	return <div style={banner} aria-hidden>{message}</div>;
+	return (
+		<div
+			key={spaceHeld ? "pan" : JSON.stringify([tool, armedNodeLabel])}
+			style={banner}
+			aria-hidden
+			className="ocv-copy-reveal"
+		>
+			{message}
+		</div>
+	);
 }
 
 const banner = {

@@ -39,6 +39,12 @@
     display: flex;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .js #docsNav.is-open {
+      animation: docs-nav-reveal var(--motion-arrive) ease-out;
+    }
+  }
+
   .nav {
     flex-flow: row wrap;
     gap: 0.3rem 0.5rem;
@@ -60,6 +66,12 @@
 
   #content {
     padding-top: 1rem;
+  }
+}
+
+@keyframes docs-nav-reveal {
+  from {
+    opacity: 0.65;
   }
 }
 

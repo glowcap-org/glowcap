@@ -8,6 +8,7 @@
 // where nothing is being kept: a switch that is off under a sentence about
 // where messages are kept is a page describing someone else's session.
 
+import { TextLine } from "../TextLine.tsx";
 import { useState } from "react";
 import {
 	historyArchivePeerLabel,
@@ -143,7 +144,7 @@ export function HistorySettings(
 						/>
 					</div>
 				)}
-				<p className="hint" id="historyWhere">{historySaid(keepHistory, archiveTarget, canConfigure)}</p>
+				<TextLine id="historyWhere">{historySaid(keepHistory, archiveTarget, canConfigure)}</TextLine>
 				{canRead && archiveTarget.status === "unavailable" && (
 					<div className="actions">
 						<Button
@@ -189,7 +190,7 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 					</span>
 					{onPeer && <span className="tag">{historyPeerSaved}</span>}
 				</div>
-				<p className="hint">
+				<TextLine>
 					{onPeer
 						? archiveTarget.status === "unavailable"
 							? historyPeerUnavailable
@@ -197,7 +198,7 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 							? archiveTarget.error
 							: historyPeerDurable
 						: historyOwnedSession}
-				</p>
+				</TextLine>
 				<div className="actions">
 					{onPeer && (
 						<Button
@@ -310,7 +311,7 @@ function ArchivePeerModal(
 						/>
 					)}
 				</Field>
-				<p className="hint">{historyPeerSessionRetains}</p>
+				<TextLine guidance>{historyPeerSessionRetains}</TextLine>
 				<div className="actions" data-fill>
 					<Button type="submit" size="large" busy={busy} disabled={link.trim() === ""}>
 						{historyPeerCommit}

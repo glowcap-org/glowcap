@@ -118,7 +118,7 @@ async function chooseArchive(tab: Page, sturdyref: string): Promise<void> {
 
 async function openDm(tab: Page, nick: string): Promise<void> {
 	const button = tab.locator(`#members li:has-text("${nick}") button.dm-btn`);
-	if (!await button.isVisible().catch(() => false)) await tab.click("#backBtn").catch(() => {});
+	if (!await button.isVisible().catch(() => false)) await tab.click("#roomsRailToggle").catch(() => {});
 	await button.waitFor({ state: "visible", timeout: 60_000 });
 	await button.click();
 	await directOpened(tab, nick, 15_000);
