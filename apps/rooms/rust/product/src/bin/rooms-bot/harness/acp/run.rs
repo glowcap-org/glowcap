@@ -51,26 +51,16 @@ impl Setup {
 		Ok(params)
 	}
 
-	/// The id of the session an answer to `session/new` or a resume opened.
-	/// A resumed session keeps the id the bot asked for.
-	pub(super) fn session_id(&self, opened: &Value) -> Result<String, (FailureKind, String)> {
-		match (&self.resume, lines::str_at(opened, "/sessionId")) {
-			(Some(session), _) => Ok(session.clone()),
-			(None, Some(id)) => Ok(id.to_owned()),
-			(None, None) => Err((FailureKind::Crash, "the adapter opened a session with no id".into())),
-		}
+	/// The id that opened. A successful resume may omit the id.
+	pub(super) fn session_id(&self, opened: &Value) -> Option<String> {
+		lines::str_at(opened, "/sessionId")
+			.map(str::to_owned)
+			.or_else(|| self.resume.clone())
 	}
 
-	/// Why the session did not open. A resume the adapter answers as a missing
-	/// session (`-32002`) is a crash that names nothing the agent did, which
-	/// is how the turn learns to try once with a new session. Any other
-	/// refusal leaves the stored session as the one to resume next time.
+	/// A generic resume refusal leaves the stored session available for retry.
 	pub(super) fn not_opened(&self, refusal: Refusal, out: &mut Exchanged) -> (FailureKind, String) {
 		match &self.resume {
-			Some(session) if refusal.code == rpc::RESOURCE_NOT_FOUND => (
-				FailureKind::Crash,
-				format!("resuming session {session} failed: {}", refusal.message),
-			),
 			Some(session) => {
 				out.signals.push(Signal::Session(session.clone()));
 				(refusal_kind(&refusal), refusal.message)

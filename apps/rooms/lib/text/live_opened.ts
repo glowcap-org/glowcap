@@ -11,8 +11,13 @@ export const liveSettingNamed = (name: string) => `${name}: `;
 export const liveSettingOn = (name: string) => `${name} on`;
 export const liveSettingOff = (name: string) => `${name} off`;
 export const liveSettingChange = "Agent setting";
+export const liveSharedSettings = "This bot uses these settings in all its rooms and direct conversations.";
 export const liveSettingUnconfirmed =
 	"The bot hasn’t confirmed this change. Check the current setting before trying again.";
+export const liveThreadReset = (inRoom: boolean) =>
+	inRoom
+		? "Mention the bot in the room with the details it needs, or include your task handle if you saved one."
+		: "Send the bot a new message with the details it needs, or include your task handle if you saved one.";
 /** How full the agent's context is in tokens, which a pointer over it shows. */
 export const liveContextTokens = (used: number, size: number) =>
 	`${used.toLocaleString("en-US")} of ${size.toLocaleString("en-US")} tokens`;

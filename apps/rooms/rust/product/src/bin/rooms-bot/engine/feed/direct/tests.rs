@@ -1,5 +1,6 @@
-use super::*;
+use super::{publication::OFFER_RETRY_DELAY, *};
 use crate::bot::harness::{Act, Ask, Step};
+use crate::bot::rooms::RoomsErrorKind;
 use rooms_application::{content::session::records::continuation::AttemptId, live::transcript::Reply};
 use rooms_testing::scratch::Scratch;
 use serde_json::json;
@@ -118,6 +119,54 @@ async fn an_answer_claim_retires_the_move_before_the_writer_accepts_it() {
 }
 
 #[tokio::test]
+async fn a_moved_watch_remains_on_its_committed_route_until_the_runner_ends() {
+	let root = Scratch::create("bot-direct-keep-watch");
+	let feed = feed(&root);
+	let (_answering, mut answers) = feed.answers();
+	let mut run = feed.direct_run(|_, _| Ok(())).unwrap();
+	let now = Instant::now();
+	let request = ask(&feed, &run, now);
+	let replacement = scope('b');
+	let generation = NonZeroU64::new(2).unwrap();
+	let control = {
+		let mut state = feed.direct.borrow_mut();
+		// The offer reached the holder before the replacement redeemed it.
+		assert!(state.offer.take().is_some());
+		state.question.as_ref().unwrap().control
+	};
+	assert_eq!(
+		deliver(&feed, &mut run, now, false, repeat(&request), replacement.clone()).await,
+		Ok(Settlement::Accepted(generation))
+	);
+
+	let answer = feed.answer(control, Reply::Decline).unwrap();
+	run.retire_if(|_| true);
+	assert!(feed.direct.borrow_mut().take_retirement().is_none());
+	assert!(!feed.direct_recipient(&replacement, generation));
+	assert!(matches!(
+		feed.direct_command(false, repeat(&request), scope('c')),
+		Err(DirectEnqueueError::Retired)
+	));
+	assert!(authorized(&feed, &replacement));
+	assert!(!authorized(&feed, &scope('a')));
+	assert!(!authorized(&feed, &scope('c')));
+	answers
+		.recv()
+		.await
+		.unwrap()
+		.accepted
+		.send(crate::bot::runner::AnswerDelivery::Sent)
+		.unwrap();
+	assert_eq!(answer.await.unwrap(), crate::bot::runner::AnswerDelivery::Sent);
+
+	drop(run);
+	let retired = feed.direct.borrow_mut().take_retirement().unwrap();
+	assert_eq!(retired.scope, replacement);
+	assert_eq!(retired.turn, request.turn);
+	assert!(feed.direct.borrow_mut().take_retirement().is_none());
+}
+
+#[tokio::test]
 async fn an_exact_replay_recovers_the_receipt_without_another_route_write() {
 	let root = Scratch::create("bot-direct-replay");
 	let feed = feed(&root);
@@ -163,6 +212,50 @@ async fn an_uncertain_route_write_retires_the_turn_and_keeps_either_route_from_a
 	assert!(feed.direct_authority_lost());
 	assert!(!authorized(&feed, &scope('a')));
 	assert!(!authorized(&feed, &scope('b')));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unacknowledged_direct_offer_can_retry_until_the_exact_question_settles() {
+	use futures_util::FutureExt;
+
+	let root = Scratch::create("bot-direct-offer-retry");
+	let feed = feed(&root);
+	let mut run = feed.direct_run(|_, _| Ok(())).unwrap();
+	let now = Instant::now();
+	let request = ask(&feed, &run, now);
+	let offer = feed.direct.borrow_mut().offer.take().unwrap();
+	let transient = RoomsError::new(RoomsErrorKind::Uncertain, "the peer did not reply");
+	assert_eq!(
+		feed.offer_retry_at(&offer, &transient, now),
+		Some(now + OFFER_RETRY_DELAY)
+	);
+	assert_eq!(
+		feed.offer_retry_at(&offer, &transient, now + Duration::from_secs(10)),
+		None
+	);
+
+	let (sent, reply) = oneshot::channel();
+	let mut resend = Box::pin(feed.try_direct_offer(&offer, async { reply.await.unwrap() }));
+	assert!(resend.as_mut().now_or_never().is_none());
+	// A committed move proves custody even while the duplicate send awaits its reply.
+	assert!(matches!(
+		deliver(&feed, &mut run, now, false, repeat(&request), scope('b')).await,
+		Ok(Settlement::Accepted(_))
+	));
+	assert_eq!(feed.offer_retry_at(&offer, &transient, now), None);
+	drop(run);
+	assert!(feed.direct.borrow_mut().take_retirement().is_none());
+	sent.send(Ok(())).unwrap();
+	assert!(matches!(resend.await, Some(Ok(()))));
+	let retired = feed.direct.borrow_mut().take_retirement().unwrap();
+	assert_eq!(retired.turn, request.turn);
+	assert_eq!(retired.scope, scope('b'));
+	assert!(feed.direct.borrow_mut().take_retirement().is_none());
+	assert!(
+		feed.try_direct_offer(&offer, async { panic!("a retired offer was sent") })
+			.await
+			.is_none()
+	);
 }
 
 #[cfg(feature = "test-support")]
@@ -211,4 +304,121 @@ async fn a_moved_transcript_clears_its_original_thread_after_an_in_flight_write(
 	feed.thread(&rooms, original).await;
 	assert!(turns_transcript(&session).head().within.is_none());
 	assert!(feed.inner.borrow().record.transcript().head().within.is_none());
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test(start_paused = true)]
+async fn the_first_answer_opens_with_the_outcome_of_the_private_offer() {
+	use super::super::tests::{hosted_feed, turns_transcript};
+	use futures_util::FutureExt;
+	use rooms_application::live::transcript::{Body, Content};
+
+	for (retry, title) in [
+		("ok", "Choose?"),
+		(
+			"refused",
+			"Rooms could not confirm recovery. You can still answer here.",
+		),
+	] {
+		let root = Scratch::create("bot-direct-offer-publication");
+		let (mut feed, rooms, session) = hosted_feed(&root).await;
+		original_route(&mut feed);
+		let (_answering, mut answers) = feed.answers();
+		let run = feed.direct_run(|_, _| Ok(())).unwrap();
+		let faults = session.join("offer-direct-faults");
+		std::fs::write(&faults, format!("unreachable\n{retry}\n")).unwrap();
+		feed.asked("Earlier output", None);
+		ask(&feed, &run, Instant::now());
+		let (finish, done) = oneshot::channel::<()>();
+		let mut pump = Box::pin(feed.pump(&rooms, async { done.await.unwrap() }));
+
+		assert!(pump.as_mut().now_or_never().is_none());
+		assert_eq!(std::fs::read_to_string(&faults).unwrap(), format!("{retry}\n"));
+		let waiting = turns_transcript(&session);
+		assert!(waiting.entries().iter().any(|entry| entry.title == "Earlier output"));
+		assert!(
+			!waiting
+				.entries()
+				.iter()
+				.any(|entry| { matches!(entry.content, Content::Body(Body::Request(_))) })
+		);
+
+		tokio::time::advance(OFFER_RETRY_DELAY).await;
+		assert!(pump.as_mut().now_or_never().is_none());
+		assert!(std::fs::read_to_string(&faults).unwrap().is_empty());
+		let published = turns_transcript(&session);
+		let (entry, question) = published
+			.entries()
+			.iter()
+			.find_map(|entry| match &entry.content {
+				Content::Body(Body::Request(request)) => Some((entry, request)),
+				_ => None,
+			})
+			.unwrap();
+		assert_eq!(entry.title, title);
+		assert_eq!(question.prompt, "Choose?");
+		let control = question.control.as_ref().unwrap().reference;
+		let receipt = feed.answer(control, Reply::Decline).unwrap();
+		let answer = answers.try_recv().unwrap();
+		answer.accepted.send(crate::bot::runner::AnswerDelivery::Sent).unwrap();
+		assert_eq!(receipt.await.unwrap(), crate::bot::runner::AnswerDelivery::Sent);
+		finish.send(()).unwrap();
+		pump.await;
+	}
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test(start_paused = true)]
+async fn stopping_during_the_offer_retry_does_not_open_an_answer_or_retry() {
+	use super::super::tests::{hosted_feed, turns_transcript};
+	use futures_util::FutureExt;
+	use rooms_application::live::transcript::{Body, Content};
+
+	let root = Scratch::create("bot-direct-stop-offer");
+	let (mut feed, rooms, session) = hosted_feed(&root).await;
+	original_route(&mut feed);
+	let run = feed.direct_run(|_, _| Ok(())).unwrap();
+	ask(&feed, &run, Instant::now());
+	let faults = session.join("offer-direct-faults");
+	std::fs::write(&faults, "unreachable\nok\n").unwrap();
+	let mut called_off = feed.called_off();
+	let mut pump = Box::pin(feed.pump(&rooms, async move {
+		let _run = run;
+		called_off.changed().await.unwrap();
+	}));
+
+	assert!(pump.as_mut().now_or_never().is_none());
+	assert_eq!(std::fs::read_to_string(&faults).unwrap(), "ok\n");
+	feed.call_off(|_| Ok(())).unwrap();
+	tokio::time::timeout(Duration::from_millis(1), pump).await.unwrap();
+	feed.close(&rooms).await;
+	assert_eq!(std::fs::read_to_string(&faults).unwrap(), "ok\n");
+	let transcript = turns_transcript(&session);
+	assert_eq!(
+		transcript.head().progress,
+		super::super::Progress::Closed(super::super::Ending::Stopped)
+	);
+	let calls = std::fs::read_to_string(session.join("calls.jsonl")).unwrap();
+	let (status, ended, request) = calls
+		.lines()
+		.find_map(|line| {
+			let call: serde_json::Value = serde_json::from_str(line).unwrap();
+			if call["call"] != "change" {
+				return None;
+			}
+			let change: TranscriptChange = serde_json::from_str(call["text"].as_str().unwrap()).unwrap();
+			if let TranscriptChange::Open(entry) = change
+				&& let Content::Body(Body::Request(request)) = entry.content
+			{
+				return Some((entry.status, entry.ended, request));
+			}
+			None
+		})
+		.unwrap();
+	// The member can answer a public Question without an operator control
+	// whenever it has yet to settle. The opening itself must be terminal.
+	assert_eq!(status, rooms_application::live::transcript::Status::Declined);
+	assert!(ended.is_some());
+	assert!(request.answer.is_some());
+	assert!(request.control.is_none());
 }

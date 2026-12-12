@@ -98,6 +98,10 @@ impl<P: Plug> Agent<P> {
 		}
 	}
 
+	pub fn answer_receipts(&self) -> bool {
+		self.answer_receipts
+	}
+
 	/// One line the client wrote.
 	pub fn client(&mut self, line: &str) -> Turned {
 		let mut turned = Turned::default();

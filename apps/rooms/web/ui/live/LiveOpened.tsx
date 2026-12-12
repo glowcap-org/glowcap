@@ -17,7 +17,11 @@ import { LiveOpenedView, openedHead } from "./LiveOpenedView.tsx";
 import { OpenedCard } from "./OpenedCard.tsx";
 import { openedKind } from "./opened_kinds.ts";
 import { LivePlaceProvider, turnLink, useLivePlace, useTurnPlace } from "./place.ts";
-import PublishedWithin from "./transcript/PublishedWithin.tsx";
+import PublishedWithin, {
+	type PublishedSelection,
+	publishedSelectionAt,
+	usePublishedRoute,
+} from "./transcript/PublishedWithin.tsx";
 
 /** `whole` is the object `word` names, followed at the whole depth. */
 export function LiveOpened(
@@ -33,13 +37,15 @@ function OpenedView(
 	// The object last opened beneath this one stays chosen while its view
 	// closes, so the view keeps what it drew until it is gone.
 	const [beneath, setBeneath] = useState<
-		{
-			opened: Opened;
-			open: boolean;
-			turn?: TurnPlace | null;
-			publicTurn?: string;
-		} | null
+		(
+			| { opened: Opened; turn?: TurnPlace | null; publicTurn?: string }
+			| { publication: PublishedSelection }
+		) & { open: boolean } | null
 	>(null);
+	const closeBeneath = useCallback(
+		() => setBeneath((was) => was == null || !was.open ? was : { ...was, open: false }),
+		[],
+	);
 	const openFrom = useOpenModal();
 	const projection = useRoomsProjection();
 	const place = useLivePlace();
@@ -60,20 +66,27 @@ function OpenedView(
 		},
 		[openFrom, projection, conversation, room, standing],
 	);
+	const openPublication = useCallback(
+		(publication: PublishedSelection, opener: HTMLElement) =>
+			openFrom(opener, () => setBeneath({ publication, open: true })),
+		[openFrom],
+	);
 	// Closing this view closes the one beneath it, so reopening this one shows
 	// it alone.
 	useEffect(() => {
-		if (!open) setBeneath((was) => was == null || !was.open ? was : { ...was, open: false });
-	}, [open]);
+		if (!open) closeBeneath();
+	}, [open, closeBeneath]);
 	const under = useMemo<LiveUnder>(
 		() => ({
 			parent: open ? whole : null,
-			sessionFallback: open && whole.kind === TRANSCRIPT_KIND ? <PublishedWithin turn={whole} /> : null,
+			sessionFallback: open && whole.kind === TRANSCRIPT_KIND
+				? <PublishedWithin turn={whole} onOpen={openPublication} />
+				: null,
 			draws: (word) => openedKind(word) != null,
 			useStanding: (opened) => useStanding(whole, opened, open),
 			open: openBeneath,
 		}),
-		[whole, open, openBeneath],
+		[whole, open, openBeneath, openPublication],
 	);
 	const { frame, retry } = useFollowedFrame(kind, whole, open, under);
 	const { title, rest, settings } = openedHead(frame);
@@ -88,17 +101,48 @@ function OpenedView(
 			onClose={onClose}
 		>
 			<LiveOpenedView frame={frame} onRetry={retry} />
-			{beneath != null && (
-				<Beneath
-					whole={whole}
-					opened={beneath.opened}
-					turn={beneath.turn}
-					publicTurn={beneath.publicTurn}
-					open={open && beneath.open}
-					onClose={() => setBeneath({ ...beneath, open: false })}
-				/>
-			)}
+			{beneath != null && ("publication" in beneath
+				? (
+					<PublishedSessionView
+						key={beneath.publication.wanted.link}
+						selection={beneath.publication}
+						turn={whole}
+						open={open && beneath.open}
+						onClose={closeBeneath}
+					/>
+				)
+				: (
+					<Beneath
+						whole={whole}
+						opened={beneath.opened}
+						turn={beneath.turn}
+						publicTurn={beneath.publicTurn}
+						open={open && beneath.open}
+						onClose={closeBeneath}
+					/>
+				))}
 		</OpenedCard>
+	);
+}
+
+function PublishedSessionView({ selection, turn, open, onClose }: {
+	selection: PublishedSelection;
+	turn: Wanted;
+	open: boolean;
+	onClose: () => void;
+}) {
+	const route = usePublishedRoute(selection.place.conv);
+	const place = useLivePlace();
+	const selected = publishedSelectionAt(selection, turn, place, route);
+	useEffect(() => {
+		if (open && selected == null) onClose();
+	}, [open, selected, onClose]);
+	if (selected == null || place == null) return null;
+	const position = { ...selected.place, reader: place.reader, seatAuthor: place.seatAuthor };
+	return (
+		<LivePlaceProvider value={position}>
+			<LiveOpened word={selected.wanted.kind} whole={selected.wanted} open={open} onClose={onClose} />
+		</LivePlaceProvider>
 	);
 }
 

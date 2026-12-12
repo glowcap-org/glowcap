@@ -21,7 +21,9 @@ export function useFollowedFrame<Reading extends LiveLineReading>(
 	under: LiveUnder | null = null,
 ): { followed: Followed | null; frame: Frame<Reading>; retry: () => void } {
 	const { following } = useManagedSession();
-	const followed = useKept(useFollowed(on ? wanted : null));
+	const current = useFollowed(on ? wanted : null);
+	const followed = useKept(current);
+	const readOnly = current?.phase !== "following";
 	const copy = copyOf(followed);
 	const call = useMemo<LiveCall>(
 		() => (control, verb, body) => following.call(wanted, copy, control, verb, body),
@@ -34,7 +36,10 @@ export function useFollowedFrame<Reading extends LiveLineReading>(
 			open: (opened, opener, turn, publicWatch) => under.open({ ...opened, selected }, opener, turn, publicWatch),
 		};
 	}, [under, copy]);
-	const frame = useMemo(() => frameOf(kind, followed, call, beneath), [kind, followed, call, beneath]);
+	const frame = useMemo(
+		() => frameOf(kind, followed, call, beneath, readOnly),
+		[kind, followed, call, beneath, readOnly],
+	);
 	const retry = useCallback(() => following.retry(wanted), [following, wanted]);
 	return { followed, frame, retry };
 }

@@ -99,6 +99,17 @@ impl Files {
 		Ok(fault)
 	}
 
+	pub(super) async fn offer_question(&self, handle: Handle) -> Result<(), RoomsError> {
+		self.log_hosting("offer-direct", handle.object.0, "")?;
+		match self.hosting_fault("offer-direct-faults").await? {
+			Some(_) => Ok(()),
+			None => Err(RoomsError::new(
+				RoomsErrorKind::Refused,
+				"direct turn recovery is unavailable",
+			)),
+		}
+	}
+
 	/// The file a call about an object of `kind` takes its outcome from.
 	fn faults(kind: &str, file: &str) -> String {
 		if [
@@ -247,7 +258,7 @@ impl Files {
 
 	pub(super) fn withdraw_object(&self, handle: Handle) -> Result<(), RoomsError> {
 		self.log_hosting("withdraw", handle.object.0, "")?;
-		std::fs::remove_file(self.hosted_file(handle)).map_err(unreachable)
+		std::fs::remove_file(self.hosted_file(handle)).map_err(hosted_file_error)
 	}
 
 	pub(super) async fn change_object<K: Live>(&self, handle: Handle, change: &K::Change) -> Result<(), RoomsError> {
@@ -255,7 +266,7 @@ impl Files {
 		self.log_hosting("change", handle.object.0, &text)?;
 		self.hosting_fault(&Self::faults(K::KIND, "change-faults")).await?;
 		let path = self.hosted_file(handle);
-		let held: K = serde_json::from_slice(&std::fs::read(&path).map_err(unreachable)?).map_err(unreachable)?;
+		let held: K = serde_json::from_slice(&std::fs::read(&path).map_err(hosted_file_error)?).map_err(unreachable)?;
 		let mut source = Source::new(held).map_err(|refusal| RoomsError::new(RoomsErrorKind::Refused, refusal))?;
 		source
 			.change(change.clone(), &mut Vec::new())
@@ -286,5 +297,13 @@ impl Files {
 			Err(line) => format!("{verb} refused: {line}"),
 		};
 		self.log_hosting("settle", called.handle.object.0, &said)
+	}
+}
+
+fn hosted_file_error(error: std::io::Error) -> RoomsError {
+	if error.kind() == std::io::ErrorKind::NotFound {
+		RoomsError::gone_live_object(error)
+	} else {
+		unreachable(error)
 	}
 }

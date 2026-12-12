@@ -31,6 +31,55 @@ def resume(matches: Bool, id: Nat) -> Resume:
     case True{}: Continue{id}
     case False{}: Fresh{}
 
+# Shared prompts can depend on work done in another place. A failed resume
+# cannot turn the same prompt into fresh work. Only confirmed loss retires
+# the saved ID, and the requester decides what to send on the next turn.
+type Failure is Data:
+  StartupCrash{}
+  SessionMissing{}
+  SessionMismatch{}
+
+type Recovery is Data:
+  RetrySame{provider: Nat}
+  ReportLost{}
+  ReportMismatch{provider: Nat}
+  RetryFresh{}
+
+def after_failed_resume(mode: Mode, failure: Failure, provider: Nat) -> Recovery:
+  match mode:
+    case Conversation{}:
+      match failure:
+        case StartupCrash{}: RetryFresh{}
+        case SessionMissing{}: RetryFresh{}
+        case SessionMismatch{}: ReportLost{}
+    case Bot{}:
+      match failure:
+        case StartupCrash{}: RetrySame{provider}
+        case SessionMissing{}: ReportLost{}
+        case SessionMismatch{}: ReportMismatch{provider}
+
+type ResumeGate is Data:
+  Awaiting{}
+  Reading{}
+  Fenced{}
+
+def checked_id(same: Bool) -> ResumeGate:
+  match same:
+    case True{}: Reading{}
+    case False{}: Fenced{}
+
+def reported_id(gate: ResumeGate, provider: Nat, actual: Nat) -> ResumeGate:
+  match gate:
+    case Awaiting{}: checked_id(Nat.is_eq(provider, actual))
+    case Reading{}: checked_id(Nat.is_eq(provider, actual))
+    case Fenced{}: Fenced{}
+
+def resumed_work(gate: ResumeGate) -> ResumeGate:
+  match gate:
+    case Awaiting{}: Fenced{}
+    case Reading{}: Reading{}
+    case Fenced{}: Fenced{}
+
 def provider(agent: Agent) -> Nat:
   match agent:
     case Idle{id}: id
@@ -80,6 +129,33 @@ law a_replacement_grant_does_not_resume_the_old_agent:
   for +id: Nat
   for distinct: {Nat.is_eq(grant, saved_grant) == False{} : Bool}
   {resume(Nat.is_eq(grant, saved_grant), id) == Fresh{} : Resume}
+
+law a_shared_startup_crash_keeps_the_saved_session:
+  for +provider: Nat
+  {after_failed_resume(Bot{}, StartupCrash{}, provider) == RetrySame{provider} : Recovery}
+
+law shared_session_loss_is_reported_before_a_new_turn:
+  for +provider: Nat
+  {after_failed_resume(Bot{}, SessionMissing{}, provider) == ReportLost{} : Recovery}
+
+law a_failed_conversation_resume_can_retry_fresh:
+  for +provider: Nat
+  {after_failed_resume(Conversation{}, SessionMissing{}, provider) == RetryFresh{} : Recovery}
+
+law a_shared_resume_mismatch_reports_the_failure_and_keeps_the_saved_id:
+  for +provider: Nat
+  {after_failed_resume(Bot{}, SessionMismatch{}, provider) == ReportMismatch{provider} : Recovery}
+
+law a_later_provider_id_cannot_reopen_a_mismatched_process:
+  for +provider: Nat
+  for +actual: Nat
+  for +later: Nat
+  for distinct: {Nat.is_eq(provider, actual) == False{} : Bool}
+  {reported_id(reported_id(Reading{}, provider, actual), provider, later) == Fenced{} : ResumeGate}
+
+law unconfirmed_work_ends_the_resuming_process:
+  for +provider: Nat
+  {reported_id(resumed_work(Awaiting{}), provider, provider) == Fenced{} : ResumeGate}
 
 law a_busy_agent_keeps_its_current_turn:
   for +id: Nat

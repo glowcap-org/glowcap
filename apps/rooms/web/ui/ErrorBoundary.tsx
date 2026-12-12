@@ -21,6 +21,8 @@ import { crashPartTitle, partSessionKept, partTryAgain, partWentWrong } from "..
 interface Props {
 	/** What this boundary protects, in words a reader would use. */
 	part: string;
+	fallback?: (card: ReactNode) => ReactNode;
+	retry?: (failure: Error, reset: () => void) => void;
 	children: ReactNode;
 }
 
@@ -67,12 +69,15 @@ export class ErrorBoundary extends Component<Props, Boundary> {
 		const { failed } = this.state;
 		if (!failed) return this.props.children;
 		if (coveringReload()) return null;
-		return (
+		const reset = () => this.setState({ failed: null });
+		const retry = this.props.retry;
+		const card = (
 			<CrashCard
 				part={this.props.part}
 				message={failed.message || partWentWrong}
-				onRetry={() => this.setState({ failed: null })}
+				onRetry={retry == null ? reset : () => retry(failed, reset)}
 			/>
 		);
+		return this.props.fallback == null ? card : this.props.fallback(card);
 	}
 }

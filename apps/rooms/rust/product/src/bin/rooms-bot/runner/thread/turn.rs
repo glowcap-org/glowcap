@@ -3,11 +3,12 @@
 use super::waiting::Requests;
 use super::*;
 use crate::bot::engine::DirectRun;
-use crate::bot::runner::{AskerPresence, AskerWatch};
+use crate::bot::runner::{AskerPresence, AskerWatch, OperatorListing};
 
 /// How a turn on a thread stopped.
 enum Stop {
 	SessionNotSaved(String),
+	RequestsUnavailable,
 	Settled { ready: bool },
 	Ended(Ended),
 	Shutdown,
@@ -123,14 +124,21 @@ pub(super) async fn turn(
 		mut called_off,
 		mut replied,
 		answering,
+		accepts_answer_to,
+		mut operator_listing,
+		allow_pending_operator,
 		wait,
 		asker: observe,
 		mut direct,
 		mut session_opened,
+		..
 	} = told;
 	let ends = Instant::now() + deadline;
 	let mut listening = true;
-	let mut replying = true;
+	let mut answer_route_lost = false;
+	let mut operator_can_answer = operator_listing
+		.as_mut()
+		.is_some_and(|listing| listing.borrow_and_update().can_wait(allow_pending_operator));
 	// The requests a reader can answer, each with when its wait ends.
 	let mut waiting = Requests::default();
 	let mut asker: Option<AskerWatch> = None;
@@ -171,6 +179,15 @@ pub(super) async fn turn(
 					sink(Step::of(Act::QuestionStatus(status)));
 				}
 			}
+			listing = listing_change(operator_listing.as_mut()), if operator_listing.is_some() => {
+				operator_can_answer = listing.is_some_and(|state| state.can_wait(allow_pending_operator));
+				if listing.is_none() {
+					operator_listing = None;
+				}
+				if !operator_can_answer {
+					waiting.operator_unavailable(&live);
+				}
+			}
 			confirmed = waiting.confirmation() => {
 				if let Some(status) = waiting.confirmed(confirmed, Instant::now(), &live) {
 					sink(Step::of(Act::QuestionStatus(status)));
@@ -183,7 +200,12 @@ pub(super) async fn turn(
 				}
 				None => listening = false,
 			},
-			reply = replied.recv(), if replying => match reply {
+			reply = async {
+				match &mut replied {
+					Some(replied) => replied.recv().await,
+					None => std::future::pending().await,
+				}
+			} => match reply {
 				Some(request) => {
 					if waiting.answer(&request.reply.0, Instant::now()) {
 						live.send(Command::Answer(request.reply, Some(request.accepted)));
@@ -191,7 +213,13 @@ pub(super) async fn turn(
 						let _ = request.accepted.send(AnswerDelivery::Settled);
 					}
 				}
-				None => replying = false,
+				None => {
+					replied = None;
+					answer_route_lost = true;
+					if waiting.pending() {
+						break Stop::RequestsUnavailable;
+					}
+				}
 			},
 			command = DirectRun::next(direct.as_mut()) => {
 				let now = Instant::now();
@@ -214,32 +242,45 @@ pub(super) async fn turn(
 							break 'running Stop::SessionNotSaved(error.to_string());
 						}
 						if let Signal::Step(step) = signal {
-							let mut waiting_for_asker = false;
-							let mut direct_question = None;
-							match &step.act {
-								Act::Ask { key, ask } if answering.waits(ask.asking) => {
-									let now = Instant::now();
-									if ask.asking == Asking::Question && asker.is_none() {
-										asker = observe.as_ref().and_then(|open| open());
-										if let Some(watch) = &mut asker {
-											waiting.presence(*watch.changes.borrow_and_update(), now);
-										}
+							let request = match &step.act {
+								Act::Ask { key, ask } => {
+									if answer_route_lost {
+										break 'running Stop::RequestsUnavailable;
 									}
-									waiting_for_asker = waiting.open(key.clone(), ask.asking, now, wait);
-									if direct.is_some() && ask.asking == Asking::Question {
-										direct_question = Some((key.clone(), now, (now + wait).min(ends)));
+									let operator_only = !answering.waits(ask.asking);
+									if operator_only && !operator_can_answer {
+										live.send(Command::Answer((key.clone(), None), None));
+										sink(step);
+										continue;
+									}
+									Some((key.clone(), ask.asking, operator_only, Instant::now()))
+								}
+								Act::Settled { key, .. } => {
+									waiting.settle(key);
+									None
+								}
+								_ => None,
+							};
+							sink(step);
+							if let Some((key, asking, operator_only, now)) = request {
+								if accepts_answer_to.is_some_and(|accepts| !accepts(&key)) {
+									fold.note("the transcript could not place an answerable request");
+									break 'running Stop::RequestsUnavailable;
+								}
+								if asking == Asking::Question && asker.is_none() {
+									asker = observe.as_ref().and_then(|open| open());
+									if let Some(watch) = &mut asker {
+										waiting.presence(*watch.changes.borrow_and_update(), now);
 									}
 								}
-								Act::Ask { key, .. } => live.send(Command::Answer((key.clone(), None), None)),
-								Act::Settled { key, .. } => waiting.settle(key),
-								_ => {}
-							}
-							sink(step);
-							if let (Some(run), Some((key, now, hard))) = (&direct, direct_question) {
-								run.opened(&key, now, hard);
-							}
-							if waiting_for_asker {
-								sink(Step::of(Act::QuestionStatus(QuestionStatus::WaitingForAsker)));
+								if let Some(run) = &direct
+									&& asking == Asking::Question
+								{
+									run.opened(&key, now, (now + wait).min(ends));
+								}
+								if waiting.open(key, asking, operator_only, now, wait) {
+									sink(Step::of(Act::QuestionStatus(QuestionStatus::WaitingForAsker)));
+								}
 							}
 						}
 					}
@@ -295,6 +336,7 @@ pub(super) async fn turn(
 		// and takes the turn again from the start once the access returns.
 		Stop::Shutdown => (Finish::Cancelled, cancelled(live, false).await),
 		Stop::CalledOff => (Finish::CalledOff, cancelled(live, false).await),
+		Stop::RequestsUnavailable => (Finish::RequestsUnavailable, cancelled(live, false).await),
 		Stop::Deadline => {
 			// A prompt still queued behind unrelated foreground can expire
 			// without ending that provider's work.
@@ -328,6 +370,16 @@ pub(super) async fn turn(
 		notes,
 	};
 	(ran, kept)
+}
+
+/// Keep listening after publication so losing the operator's only route
+/// can settle requests that nobody else can answer.
+async fn listing_change(listing: Option<&mut watch::Receiver<OperatorListing>>) -> Option<OperatorListing> {
+	let Some(listing) = listing else {
+		return std::future::pending().await;
+	};
+	listing.changed().await.ok()?;
+	Some(*listing.borrow_and_update())
 }
 
 /// Cancel the work of a turn called off or halted, and hand the thread back

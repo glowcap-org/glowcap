@@ -337,25 +337,21 @@ impl Files {
 			.and_then(|()| std::fs::rename(&staged, self.directory.join("workspace.json")))
 			.map_err(unreachable)
 	}
-
-	/// Write `asked`, then answer once `go` exists, or fail after [`GO_WAIT`].
-	async fn wait_for(&self, asked: &str, go: &str) -> Result<(), RoomsError> {
-		std::fs::write(self.directory.join(asked), "").map_err(unreachable)?;
-		let ends = Instant::now() + GO_WAIT;
-		while !self.directory.join(go).exists() {
-			if Instant::now() >= ends {
-				return Err(unreachable(format!("{go} never appeared")));
-			}
-			sleep(POLL).await;
-		}
-		Ok(())
-	}
 }
 
 /// The nickname the stand-in session gives this member in every conversation.
 const OWN_NICK: &str = "bot";
 
 impl Rooms for Files {
+	async fn offer_direct_continuation(
+		&self,
+		_scope: &super::Scope,
+		handle: Handle,
+		_offer: &rooms_glowcap::client::direct::continuation::Offer,
+	) -> Result<(), RoomsError> {
+		self.offer_question(handle).await
+	}
+
 	fn requires_direct_scope(&self) -> bool {
 		false
 	}

@@ -1,46 +1,128 @@
-// A resumed DM has a turn watch of its own. It can open the pending question
-// without looking up the old agent line or the old containing session.
-import { lazy, useMemo, useState } from "react";
+// A resumed DM has a turn watch of its own. The reader can open the active
+// turn without looking up the old agent line or its containing session.
+import { type Ref, useContext, useMemo } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { parseTranscript } from "../../../lib/live/transcript.ts";
-import { liveDirectContinuationUnconfirmed, liveWaitingOnYou } from "../../../lib/text/live.ts";
+import {
+	liveDirectContinuationChecking,
+	liveDirectContinuationRetrying,
+	liveDirectContinuationUnconfirmed,
+} from "../../../lib/text/live.ts";
+import { useConversationPosting, useFollowedBy } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
-import { loadLiveOpened } from "../chunks.ts";
+import { useManagedSessionOrNull } from "../session/managed/context.tsx";
+import { ActAvailable } from "./act.ts";
+import { followProblem } from "./frame.ts";
+import { HeldView } from "./HeldView.tsx";
 import { LiveNote } from "./LiveNote.tsx";
 import { LivePlaceProvider, useLinePlace } from "./place.ts";
-import { useFollowing } from "./session_thread.ts";
 import { SessionChipView } from "./SessionStanding.tsx";
-import { waitsOf } from "./transcript/waiting.ts";
+import { isClosed, progressText } from "./transcript/progress.ts";
+import { liveStepNow } from "./transcript/TranscriptLine.tsx";
+import { waitingNotice, waitingSaid, waitsOf, waitsOnReader } from "./transcript/waiting.ts";
 
-const LiveOpened = lazy(loadLiveOpened);
-
-export function ContinuedDirectNotice({ retry }: { retry: () => void }) {
-	return <LiveNote note={liveDirectContinuationUnconfirmed} retry onRetry={retry} spoken />;
+export function ContinuedDirectNotice({ retry, pending, retryRef }: {
+	retry: (() => void) | null;
+	pending: boolean;
+	retryRef: Ref<HTMLButtonElement>;
+}) {
+	return (
+		<LiveNote
+			note={retry == null
+				? liveDirectContinuationChecking
+				: pending
+				? liveDirectContinuationRetrying
+				: liveDirectContinuationUnconfirmed}
+			retry={retry != null}
+			onRetry={() => retry?.()}
+			retryBusy={pending}
+			retryRef={retryRef}
+			spoken
+		/>
+	);
 }
 
 export function ContinuedDirectTurn(
-	{ link, poster, conversation, mobile }: { link: string; poster: string; conversation: string; mobile: boolean },
+	{ link, poster, conversation, mobile, open, onOpen }: {
+		link: string;
+		poster: string;
+		conversation: string;
+		mobile: boolean;
+		open: boolean;
+		onOpen: () => void;
+	},
 ) {
-	const [open, setOpen] = useState(false);
 	const openFrom = useOpenModal();
-	const base = useLinePlace(poster, conversation, link);
-	const place = useMemo(() => ({ ...base, thread: null }), [base]);
-	const wanted = useMemo(() => ({ kind: TRANSCRIPT_KIND, link, depth: "whole" as const, under: [] }), [link]);
-	const followed = useFollowing(wanted);
+	const managed = useManagedSessionOrNull();
+	const following = managed?.following ?? null;
+	const place = useLinePlace(poster, conversation, link);
+	const acts = useContext(ActAvailable);
+	const canPost = useConversationPosting(conversation);
+	const wanted = useContinuedWatch(link);
+	const followed = useFollowedBy(following, wanted);
+	const problem = followProblem(followed);
 	const transcript = followed?.phase === "following" ? parseTranscript(followed.copy.state) : null;
-	const pending = transcript != null && waitsOf(transcript, false)?.question === true;
+	const active = transcript != null && !isClosed(transcript.head.progress) ? transcript : null;
+	const progress = active?.head.progress;
+	const waits = active != null && progress === "waiting"
+		? waitsOf(active, followed?.phase === "following" && followed.calls)
+		: null;
+	const at = canPost && acts ? place : null;
+	const waitsOn = progress === "waiting" ? waitingSaid(waits, at, waitingNotice(active?.entries.at(-1))) : undefined;
+	const said = active == null || progress === "waiting"
+		? null
+		: liveStepNow(active)?.title ?? progressText(active.head.progress);
 	return (
-		<LivePlaceProvider value={place}>
-			{pending && (
+		<>
+			{!open && problem != null && (
+				<LiveNote
+					{...problem}
+					onRetry={() => following?.retry(wanted)}
+					spoken
+				/>
+			)}
+			{active != null && (
 				<SessionChipView
 					poster={poster}
 					room={null}
 					mobile={mobile}
-					standing={{ progress: "waiting", asks: true, said: null, context: null, waitsOn: liveWaitingOnYou }}
-					onOpen={(opener) => openFrom(opener, () => setOpen(true))}
+					opensRecord
+					standing={{
+						progress: progress === "working" || progress === "waiting" ? progress : null,
+						asks: waitsOnReader(waits, at),
+						said,
+						context: null,
+						waitsOn,
+					}}
+					onOpen={(opener) => openFrom(opener, onOpen)}
 				/>
 			)}
-			{open && <LiveOpened word={TRANSCRIPT_KIND} whole={wanted} open={open} onClose={() => setOpen(false)} />}
+		</>
+	);
+}
+
+function useContinuedWatch(link: string) {
+	return useMemo(() => ({ kind: TRANSCRIPT_KIND, link, depth: "whole" as const, under: [] }), [link]);
+}
+
+/** The selected record keeps its exact watch through the dialog's close. */
+export function ContinuedDirectRecord({ link, poster, conversation, listed, open, onClose }: {
+	link: string;
+	poster: string;
+	conversation: string;
+	listed: boolean;
+	open: boolean;
+	onClose: () => void;
+}) {
+	const base = useLinePlace(poster, conversation, link);
+	const place = useMemo(() => ({ ...base, thread: null }), [base]);
+	const acts = useContext(ActAvailable);
+	const wanted = useContinuedWatch(link);
+	return (
+		<LivePlaceProvider value={place}>
+			<ActAvailable.Provider value={listed && acts}>
+				<HeldView word={TRANSCRIPT_KIND} whole={wanted} open={open} onClose={onClose} />
+			</ActAvailable.Provider>
 		</LivePlaceProvider>
 	);
 }

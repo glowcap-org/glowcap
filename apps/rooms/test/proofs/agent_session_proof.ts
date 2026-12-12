@@ -1,8 +1,9 @@
 // An agent session through the shipped browser page and a real bot attached
 // to a real Rooms session. Only the agent adapter is scripted.
 import { type Browser, chromium, errors, type Page, type Route } from "playwright";
-import { liveSessionsLabel, liveThreadStatusWords } from "../../lib/text/live.ts";
+import { liveOpenedFallback, liveSessionsLabel, liveThreadStatusWords } from "../../lib/text/live.ts";
 import { logActLine } from "../../lib/text/log.ts";
+import { liveLoading } from "../../lib/text/live_parts.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";
 import { readAnnounced } from "../support/announce.ts";
@@ -178,8 +179,25 @@ async function proveLocalDirectReload(reader: Page) {
 	};
 	await ask();
 	await reconnect();
-	await reconnect();
-	await pending.click();
+	const recordChunk = /\/LiveOpened-[^/]+\.js$/;
+	let releaseRecord!: () => void;
+	const recordReady = new Promise<void>((resolve) => releaseRecord = resolve);
+	await reader.route(recordChunk, async (route) => {
+		await recordReady;
+		await route.continue();
+	});
+	try {
+		await reconnect();
+		await pending.press("Enter");
+		const loading = reader.getByRole("dialog", { name: liveOpenedFallback });
+		await loading.getByText(liveLoading, { exact: true }).waitFor();
+		await reader.keyboard.press("Escape");
+		await reader.locator(".live-continued-turns button:focus").waitFor();
+		await pending.press("Enter");
+	} finally {
+		releaseRecord();
+		await reader.unrouteAll({ behavior: "wait" });
+	}
 	await opened.getByRole("button", { name: "red", exact: true }).click();
 	await reader.keyboard.press("Escape");
 	await reader.locator("#log").getByText("accept red", { exact: true }).waitFor();
@@ -187,9 +205,34 @@ async function proveLocalDirectReload(reader: Page) {
 	await ask();
 	await reconnect();
 	await pending.click();
-	await opened.getByRole("button", { name: /^Stop:/ }).click();
-	await opened.getByText("Stopped", { exact: true }).waitFor();
+	// Use the page's visibility seam since a headless browser need not mark a
+	// background tab hidden. Finish with the recovery refresh suspended.
+	await reader.evaluate(() => {
+		Object.defineProperty(document, "hidden", { configurable: true, value: true });
+		document.dispatchEvent(new Event("visibilitychange"));
+	});
+	try {
+		await opened.getByRole("button", { name: /^Stop:/ }).click();
+		await opened.getByText("Stopped", { exact: true }).waitFor();
+		await reader.locator(".live-continued-turns").waitFor({ state: "attached" });
+	} finally {
+		await reader.evaluate(() => {
+			Reflect.deleteProperty(document, "hidden");
+			document.dispatchEvent(new Event("visibilitychange"));
+		});
+	}
+	// The next recovery read removes the composer listing. The record stays
+	// open at its terminal copy and no longer offers Stop or Answer.
+	await reader.waitForFunction(() => {
+		const row = document.querySelector(".live-continued-turns");
+		return row == null || row.parentElement?.hidden === true;
+	});
+	await opened.getByText("Stopped", { exact: true }).waitFor({ state: "visible" });
+	await opened.getByRole("button", { name: /^Stop:/ }).waitFor({ state: "detached" });
+	await opened.getByRole("button", { name: "red", exact: true }).waitFor({ state: "detached" });
 	await reader.keyboard.press("Escape");
+	await reader.locator("#line:focus").waitFor();
+	await reader.locator(".live-continued-turns").waitFor({ state: "detached" });
 	await say(reader, "steps:after the stopped question");
 	await reader.locator("#log").getByText("after the stopped question", { exact: true }).waitFor();
 }

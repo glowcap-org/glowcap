@@ -12,6 +12,8 @@
 //! as a [`Cause`].
 mod cause;
 mod invocation;
+#[cfg(all(test, feature = "test-support"))]
+mod recovery_tests;
 #[cfg(test)]
 #[cfg(feature = "test-support")]
 mod start_tests;
@@ -135,8 +137,10 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			let parts = answer_parts(env, id, reply::NO_REPLY)?;
 			return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 		}
-		if env.ledger.borrow().reply_route(id).is_some() && env.feed(id).is_none() {
-			return feed::end_running(env, id, "the continued turn lost its live owner", stop).await;
+		if env.ledger.borrow().reply_route(id).is_some() {
+			// A resumed thinking stage cannot restore the original live
+			// question. Its saved replacement route still owns the reply.
+			return continued_interrupted(env, id, stop).await;
 		}
 		// A run still in flight at startup ended with the bot that ran it, and
 		// it counts, since the harness may be what ended the bot.
@@ -173,7 +177,7 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			spent: stored_spent,
 			progress,
 		};
-		feed::open(env, id, &asked, stop).await;
+		feed::open(env, id, &asked, ends, stop).await;
 		let run = if env.ledger.borrow().called_off(id) {
 			Run::CalledOff
 		} else {
@@ -207,7 +211,7 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 				return fail_turn(env, id, &cause.room.clone(), Some(cause), stop).await;
 			}
 			Run::Retry(_) if env.ledger.borrow().reply_route(id).is_some() => {
-				return feed::end_running(env, id, "the continued turn lost its live runner", stop).await;
+				return continued_interrupted(env, id, stop).await;
 			}
 			Run::Retry(kind) => {
 				if let Some(feed) = env.feed(id) {
@@ -242,6 +246,16 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			}
 		}
 	}
+}
+
+async fn continued_interrupted<R: Rooms>(
+	env: &Env<'_, R>,
+	id: TurnId,
+	stop: &mut watch::Receiver<bool>,
+) -> Result<Step, Error> {
+	let reason = "the continued turn was interrupted. Send your request again here";
+	let cause = Cause::decided(None, reason, None);
+	fail_turn(env, id, reason, Some(cause), stop).await
 }
 
 /// The lines an agent's answer becomes, none when it ends with the no-reply
@@ -386,14 +400,29 @@ fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish) -> Run {
 				Some("Raise --deadline if the work needs longer"),
 			))
 		}
-		Finish::LostSession(detail) => {
+		Finish::ResumeMissing(detail) if env.config.shared_session() => {
 			env.store.log(&format!("{tag}: {detail}"));
-			let said = if env.config.shared_session() {
-				"the shared agent lost its session history. Send the details it needs again, or include your task handle if you saved one"
-			} else {
-				"the agent lost this conversation's history, so the next message starts a new one"
-			};
-			Run::GiveUp(Cause::decided(None, said, None))
+			Run::GiveUp(Cause::decided(
+				None,
+				"the shared agent lost its session history. Send the details it needs again, or include your task handle if you saved one",
+				None,
+			))
+		}
+		Finish::LostSession(detail) if env.config.shared_session() => {
+			env.store.log(&format!("{tag}: {detail}"));
+			Run::GiveUp(Cause::decided(
+				None,
+				"the adapter did not confirm the saved shared agent session. Ask the bot operator to check it before sending your message again",
+				Some("Check bot.log for the adapter's session response"),
+			))
+		}
+		Finish::LostSession(detail) | Finish::ResumeMissing(detail) => {
+			env.store.log(&format!("{tag}: {detail}"));
+			Run::GiveUp(Cause::decided(
+				None,
+				"the agent lost this conversation's history, so the next message starts a new one",
+				None,
+			))
 		}
 		Finish::SessionNotSaved(detail) => {
 			let file = crate::bot::harness_sessions::SHARED_FILE;
@@ -406,6 +435,11 @@ fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish) -> Run {
 				)),
 			))
 		}
+		Finish::RequestsUnavailable => Run::GiveUp(Cause::decided(
+			None,
+			"the turn ended because Rooms could no longer take an answer to the agent's request. Send your message again to continue",
+			Some("Check bot.log for the transcript failure"),
+		)),
 		Finish::Failed(kind, detail) => {
 			env.store.log(&format!("{tag}: {}", kind.logged(&detail)));
 			if kind.retryable() {

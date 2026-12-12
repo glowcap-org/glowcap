@@ -225,10 +225,18 @@ impl Harness for Codex {
 		}
 	}
 
-	/// Resuming a thread that has no stored rollout exits 1 with the reason on
-	/// stderr and no stream. That is a crash like every other failed exit.
+	/// Unclassified failed exits are crashes.
 	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)> {
 		(code != Some(0)).then(|| (kind(stderr_tail), exit_detail(code, stderr_tail)))
+	}
+
+	fn resume_missing_at_exit(&self, asked: &str, code: Option<i32>, stderr_tail: &str) -> bool {
+		code == Some(1)
+			&& stderr_tail.lines().any(|line| {
+				line.strip_prefix("Error: thread/resume: no rollout found for thread id ")
+					.and_then(|rest| rest.strip_suffix(" (code -32600)"))
+					== Some(asked)
+			})
 	}
 }
 

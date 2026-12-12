@@ -46,6 +46,18 @@ const SAID = {
 	retired: { note: liveUnread, retry: false },
 } satisfies Partial<Record<StopWord, Said>>;
 
+/** The problem a reader can see before the first copy arrives. */
+export function followProblem(followed: Followed | null): Said | null {
+	if (followed?.phase === "refused") return refusal(followed.reason);
+	if (followed?.phase !== "stopped") return null;
+	const words: Partial<Record<StopWord, Said>> = SAID;
+	return words[followed.stopped] ?? null;
+}
+
+function refusal(reason: string): Said {
+	return { note: reason, retry: true };
+}
+
 /** Whether `followed` stopped at a copy for a cause that may leave it out of
  * date, which every view draws dimmed: the stops a reader is told of. */
 export function staleStop(followed: Followed | null): boolean {
@@ -61,7 +73,7 @@ function stale<Reading extends LiveLineReading>(
 	said: Said | null,
 	under: LiveUnder | null,
 ): Frame<Reading> {
-	const reading = kind.read(copy.state, null, under);
+	const reading = kind.read(copy.state, null, under, true);
 	return reading == null
 		? UNREADABLE
 		: { form: "reading", reading, dim: said != null, note: said?.note ?? null, retry: said?.retry ?? false };
@@ -75,17 +87,18 @@ export function frameOf<Reading extends LiveLineReading>(
 	followed: Followed | null,
 	call: LiveCall,
 	under: LiveUnder | null = null,
+	readOnly = false,
 ): Frame<Reading> {
 	if (followed == null) return { form: "waiting" };
 	switch (followed.phase) {
 		case "asking":
 			return { form: "waiting" };
 		case "following": {
-			const reading = kind.read(followed.copy.state, followed.calls ? call : null, under);
+			const reading = kind.read(followed.copy.state, followed.calls && !readOnly ? call : null, under, readOnly);
 			return reading == null ? UNREADABLE : { form: "reading", reading, dim: false, note: null, retry: false };
 		}
 		case "refused":
-			return { form: "note", note: followed.reason, retry: true };
+			return { form: "note", ...refusal(followed.reason) };
 		case "stopped": {
 			const { stopped, copy } = followed;
 			switch (stopped) {

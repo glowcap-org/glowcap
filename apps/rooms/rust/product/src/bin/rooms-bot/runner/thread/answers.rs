@@ -1,30 +1,24 @@
 //! Order an answer with the turn that sent it. A standard ACP response waits
-//! for its pipe write. The built-in adapter also reports the provider write.
-use super::{AnswerDelivery, Event, Publisher, Writer, oneshot};
+//! for its pipe write. The built-in adapter reports its independent receipt.
+use super::{AnswerDelivery, Event, Publisher, Writer, oneshot, watch};
 use crate::bot::{
 	harness::{Act, Signal, Step},
-	runner::input::WRITE_TIMEOUT,
+	runner::{input::WRITE_TIMEOUT, receipts::Receipts},
 };
-use std::collections::{BTreeMap, btree_map::Entry};
 use tokio::time::{Instant, timeout_at};
 
-#[derive(Default)]
 pub(super) struct Answers {
-	/// A sender lives until the adapter reports this exact write, the combined
-	/// write deadline expires, or the adapter exits. Every live sender holds
-	/// a publisher reservation and shares its backlog bound.
-	writers: BTreeMap<u64, (Instant, oneshot::Sender<bool>)>,
+	receipts: Option<Receipts>,
+	ended: watch::Receiver<()>,
 }
 
 impl Answers {
-	pub(super) fn written(&mut self, id: u64, written: bool) {
-		if let Some((deadline, sender)) = self.writers.remove(&id) {
-			let _ = sender.send(written && Instant::now() < deadline);
-		}
+	pub(super) fn new(receipts: Option<Receipts>, ended: watch::Receiver<()>) -> Self {
+		Self { receipts, ended }
 	}
 
 	pub(super) async fn send(
-		&mut self,
+		&self,
 		events: &Publisher,
 		input: &Writer,
 		lines: Vec<String>,
@@ -41,8 +35,7 @@ impl Answers {
 		let Some((settle, in_flight)) = events.answer().await else {
 			return;
 		};
-		let finish = move |written| {
-			let _in_flight = in_flight;
+		let finish = move |written, _in_flight| {
 			let (signals, delivery) = if written {
 				(signals, AnswerDelivery::Sent)
 			} else {
@@ -65,32 +58,40 @@ impl Answers {
 			let _ = settle.send(Event::Signals(signals, receipt));
 		};
 		let Some(provider) = provider else {
-			input.confirm(lines, finish);
+			input.confirm(lines, move |written| finish(written, in_flight));
 			return;
 		};
-		self.writers.retain(|_, (_, sender)| !sender.is_closed());
-		let Entry::Vacant(entry) = self.writers.entry(provider) else {
-			finish(false);
-			return;
-		};
-		let (sent, reported) = oneshot::channel();
 		let deadline = Instant::now() + WRITE_TIMEOUT;
-		entry.insert((deadline, sent));
+		let Some(reported) = self
+			.receipts
+			.as_ref()
+			.and_then(|receipts| receipts.wait(provider, deadline))
+		else {
+			finish(false, in_flight);
+			return;
+		};
 
 		let (local, wrote) = oneshot::channel();
 		input.confirm(lines, move |written| {
 			let _ = local.send(written);
 		});
-		// A receipt shares stdout with other events. Its deadline must release
-		// the reservation even when the held process reaches the backlog bound
-		// before it reads this notification.
+		let ended = self.ended.clone();
 		tokio::spawn(async move {
-			let written = timeout_at(deadline, async {
-				wrote.await.unwrap_or(false) && reported.await.unwrap_or(false)
+			let reported = timeout_at(deadline, async {
+				if !wrote.await.unwrap_or(false) {
+					return None;
+				}
+				reported.await.ok()
 			})
 			.await
-			.unwrap_or(false);
-			finish(written);
+			.ok()
+			.flatten();
+			if reported.is_none() {
+				// The provider may otherwise see the answer after we release
+				// the ordered transcript, which lets its output drain again.
+				in_flight.retire(ended).await;
+			}
+			finish(reported.unwrap_or(false), in_flight);
 		});
 	}
 }
@@ -102,9 +103,9 @@ mod tests {
 	use futures_util::FutureExt;
 	use std::process::Stdio;
 	use tokio::{
-		io::{AsyncBufReadExt, BufReader},
+		io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
 		process::Command,
-		time::{advance, pause},
+		time::{advance, pause, timeout},
 	};
 
 	#[tokio::test]
@@ -118,7 +119,9 @@ mod tests {
 		let input = writer(child.stdin.take().unwrap());
 		let mut delivered = BufReader::new(child.stdout.take().unwrap()).lines();
 		let (publisher, mut events) = Publisher::channel();
-		let mut answers = Answers::default();
+		let receipts = Receipts::new();
+		let (ended, fenced) = watch::channel(());
+		let answers = Answers::new(Some(receipts.clone()), fenced);
 		let send = |id| {
 			(
 				vec![format!("answer {id}\n")],
@@ -135,9 +138,9 @@ mod tests {
 			.send(&publisher, &input, lines, signals, Some(settle), Some(5))
 			.await;
 		assert_eq!(delivered.next_line().await.unwrap().as_deref(), Some("answer 5"));
-		answers.written(4, true);
+		receipts.written(4, true);
 		assert!(events.recv().now_or_never().is_none());
-		answers.written(5, true);
+		receipts.written(5, true);
 		let Some(Event::Signals(_, Some((receipt, delivery)))) = events.recv().await else {
 			panic!("answer was not recorded")
 		};
@@ -150,9 +153,9 @@ mod tests {
 			.send(&publisher, &input, lines, signals, Some(settle), Some(6))
 			.await;
 		assert_eq!(delivered.next_line().await.unwrap().as_deref(), Some("answer 6"));
-		answers.written(5, true);
+		receipts.written(5, true);
 		assert!(events.recv().now_or_never().is_none());
-		answers.written(6, false);
+		receipts.written(6, false);
 		unconfirmed(&mut events, "6").await;
 		assert_eq!(reported.await.unwrap(), AnswerDelivery::Unconfirmed);
 
@@ -163,8 +166,12 @@ mod tests {
 			.await;
 		assert_eq!(delivered.next_line().await.unwrap().as_deref(), Some("answer 7"));
 		pause();
+		let mut retiring = publisher.retirement();
 		advance(WRITE_TIMEOUT).await;
-		answers.written(7, true);
+		receipts.written(7, true);
+		retiring.wait_for(|retiring| *retiring).await.unwrap();
+		assert!(events.recv().now_or_never().is_none());
+		drop(ended);
 		unconfirmed(&mut events, "7").await;
 		assert_eq!(reported.await.unwrap(), AnswerDelivery::Unconfirmed);
 		assert!(events.recv().now_or_never().is_none());
@@ -175,6 +182,70 @@ mod tests {
 			.await;
 		assert_eq!(reported.await.unwrap(), AnswerDelivery::Settled);
 		assert!(events.recv().now_or_never().is_none());
+		child.kill().await.unwrap();
+	}
+
+	#[tokio::test]
+	async fn a_provider_receipt_settles_while_transcript_output_is_full() {
+		use super::super::events::ANSWER_BACKLOG;
+		use crate::bot::runner::receipts::read_tail;
+		use std::time::Duration;
+
+		let mut child = Command::new("cat")
+			.stdin(Stdio::piped())
+			.stdout(Stdio::piped())
+			.kill_on_drop(true)
+			.spawn()
+			.unwrap();
+		let input = writer(child.stdin.take().unwrap());
+		let mut delivered = BufReader::new(child.stdout.take().unwrap()).lines();
+		let (publisher, mut events) = Publisher::channel();
+		let receipts = Receipts::new();
+		let (_ended, fenced) = watch::channel(());
+		let answers = Answers::new(Some(receipts.clone()), fenced);
+		let (mut stderr, reader) = tokio::io::duplex(128);
+		let tail = tokio::spawn(async move { read_tail(reader, Some(&receipts), 4096).await });
+		let (settle, reported) = oneshot::channel();
+		answers
+			.send(
+				&publisher,
+				&input,
+				vec!["answer\n".into()],
+				Vec::new(),
+				Some(settle),
+				Some(27),
+			)
+			.await;
+		assert_eq!(delivered.next_line().await.unwrap().as_deref(), Some("answer"));
+		for _ in 0..ANSWER_BACKLOG {
+			publisher.tell(Event::Uncancellable).await;
+		}
+		let mut later = std::pin::pin!(publisher.tell(Event::Settled { ready: true, said: 0 }));
+		assert!(later.as_mut().now_or_never().is_none());
+		assert!(events.recv().now_or_never().is_none());
+
+		// A provider's stderr can contain these bytes too, escaped by the adapter.
+		let diagnostic = b"\x1eGlowcap answer 000000000000001b 0\n";
+		stderr.write_all(b"\x1e").await.unwrap();
+		stderr.write_all(diagnostic).await.unwrap();
+		stderr
+			.write_all(b"\x1eGlowcap answer 000000000000001b 1\n")
+			.await
+			.unwrap();
+		let Some(Event::Signals(_, Some((receipt, delivery)))) =
+			timeout(Duration::from_secs(2), events.recv()).await.unwrap()
+		else {
+			panic!("the full transcript blocked answer delivery");
+		};
+		receipt.send(delivery).unwrap();
+		assert_eq!(reported.await.unwrap(), AnswerDelivery::Sent);
+		for _ in 0..ANSWER_BACKLOG {
+			assert!(matches!(events.recv().await, Some(Event::Uncancellable)));
+		}
+		later.await;
+		assert!(matches!(events.recv().await, Some(Event::Settled { .. })));
+		drop(stderr);
+		assert_eq!(tail.await.unwrap().as_bytes(), diagnostic);
 		child.kill().await.unwrap();
 	}
 

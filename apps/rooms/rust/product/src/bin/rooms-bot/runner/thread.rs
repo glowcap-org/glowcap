@@ -16,8 +16,10 @@
 use super::{
 	AnswerDelivery, EXIT_GRACE, Finish, Heard, LONG_LINE, Lines, Place, Ran, Read, Replied, Spawned, Told, Watched,
 	fold::{Fold, decide},
-	input::{Ids, Writer, writer},
-	reap, spawn,
+	input::{Ids, Writer, failed, writer},
+	reap,
+	receipts::Receipts,
+	spawn,
 };
 use crate::bot::{
 	engine::stopping,
@@ -145,6 +147,7 @@ struct Held {
 	ids: Ids,
 	stdout: ChildStdout,
 	input: Writer,
+	receipts: Option<Receipts>,
 	child_signal: ChildSignal,
 	watched: Watched,
 	reported: watch::Sender<Reported>,
@@ -191,17 +194,19 @@ fn decline_unheard(thread: &mut dyn Thread, kept: &mut reported::Kept, input: Op
 /// The task that holds one process until it ends.
 async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events: Publisher) {
 	let Held {
-		ended: _ended,
+		ended,
 		mut thread,
 		mut confirm_session,
 		mut ids,
 		stdout,
 		input,
+		receipts,
 		mut child_signal,
 		mut watched,
 		reported,
 		idle,
 	} = held;
+	let mut input_failed = input.failures();
 	let mut input = Some(input);
 	let mut kept = reported::Kept::new(reported);
 	// best-effort: a turn that left hears no event, and the bot hears the end
@@ -209,7 +214,8 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	let tell = async |event: Event| events.tell(event).await;
 	let mut stdout = BufReader::new(stdout);
 	let mut reading = Lines::default();
-	let mut answers = Answers::default();
+	let answers = Answers::new(receipts, ended.subscribe());
+	let mut retiring = events.retirement();
 	let mut phase = Phase::Turn;
 	let mut said: u64 = 0;
 	let mut notes = Vec::new();
@@ -227,6 +233,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 			};
 			tokio::select! {
 				biased;
+				() = async { let _ = retiring.wait_for(|retiring| *retiring).await; } => {
+					notes.push("the provider did not confirm an answer before its connection ended".into());
+					break false;
+				}
 				() = sleep_until(drained.unwrap_or_else(Instant::now)), if drained.is_some() => break true,
 				() = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => match phase {
 					Phase::Closing { .. } => break false,
@@ -240,6 +250,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 							Exit::Unwatched
 						}
 					};
+				}
+				failure = failed(Some(&mut input_failed)), if drained.is_none() && !matches!(phase, Phase::Closing { .. }) => {
+					notes.push(failure.to_string());
+					break false;
 				}
 				command = commands.recv(), if !matches!(phase, Phase::Closing { .. }) => match command {
 					None => phase = closing(&mut *thread, &mut input),
@@ -313,15 +327,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 				read = reading.next(&mut stdout) => {
 					let waiting = thread.waiting_for_agent();
 					let mut out = match read {
-						Ok(Read::Line(text)) => {
-							if let Some(receipt) = thread.answer_written(&text) {
-								if let Some((id, written)) = receipt {
-									answers.written(id, written);
-								}
-								continue;
-							}
-							thread.read(&text)
-						}
+						Ok(Read::Line(text)) => thread.read(&text),
 						Ok(Read::Skipped(skipped)) => thread.skipped(&skipped),
 						Ok(Read::End) => break true,
 						Err(error) => {
@@ -384,12 +390,13 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		}
 		exited
 	};
-	drop((answers, input));
+	drop(input);
 	if reading.skipped_any() {
 		notes.push(LONG_LINE.into());
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
-	tell(Event::Ended(Ended { code, tail, notes })).await;
+	events.ended(Ended { code, tail, notes });
+	drop(ended);
 }
 
 fn agent_availability(waiting: bool) -> Signal {
@@ -469,13 +476,15 @@ pub fn open_with_session_receipt(
 		Stdin::Thread { prompt, thread } => Ok((prompt, thread, Ids::new()?)),
 		Stdin::Prompt(_) | Stdin::Exchange { .. } => Err(Error::Usage("this harness holds no thread".into())),
 	};
+	let receipts = matches!(&invocation.stdin, Stdin::Thread { thread, .. } if thread.provider_answer_receipts())
+		.then(Receipts::new);
 	let Spawned {
 		child_signal,
 		stdout,
 		stdin,
 		planned: (prompt, mut thread, mut ids),
 		watched,
-	} = match spawn(invocation, place, shutdown, plan)? {
+	} = match spawn(invocation, place, shutdown, receipts.clone(), plan)? {
 		Ok(spawned) => spawned,
 		Err(ran) => return Ok(Err(ran)),
 	};
@@ -491,6 +500,7 @@ pub fn open_with_session_receipt(
 		ids,
 		stdout,
 		input,
+		receipts,
 		child_signal,
 		watched,
 		reported: reports,
@@ -513,7 +523,7 @@ mod parked;
 mod reported;
 mod turn;
 mod waiting;
-pub use parked::{Parked, Threads, Unkept, vacated};
+pub use parked::{Parked, ResumeFailure, Threads, Unkept, vacated};
 pub use reported::{Reported, Unset, Watch};
 pub use turn::{Hearing, Untaken, take};
 

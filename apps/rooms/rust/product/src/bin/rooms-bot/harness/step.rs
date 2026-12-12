@@ -71,11 +71,12 @@ pub enum Act {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum QuestionStatus {
+	UnscopedInteractionCancelled,
 	WaitingForAsker,
 	AskerPresenceUnavailable,
 	AskerReturned,
 	AskerDidNotReturn,
-	UnscopedInteractionCancelled,
+	Expired,
 }
 
 /// What a harness asks a person. The answer picks one of `choices`, or is

@@ -94,7 +94,11 @@ pub async fn finish<R: Rooms>(env: &Env<'_, R>, id: TurnId) {
 	let slot = env.feeds.borrow_mut().remove(&id);
 	if let Some(Slot::Feed(feed)) = slot {
 		feed.close(env.rooms).await;
-		super::super::operator::done(env, id).await;
+		if env.config.shared_session() {
+			env.operator.changed();
+		} else {
+			super::super::operator::done(env, id).await;
+		}
 	}
 }
 

@@ -29,3 +29,11 @@ def L.expiry_releases_queued_output(remaining, queued):
 def L.blocked_untracked_front_releases_queued_answers(remaining, queued_receipts):
   Equal.cong(L.Write, L.Tail, write => L.retire_untracked(write, queued_receipts),
     L.stall(remaining, L.pending(remaining)), L.Failed{}, exact_budget(remaining))
+
+def L.a_missing_adapter_receipt_holds_its_slot_until_fenced(): {==}
+
+def L.a_fenced_missing_receipt_reports_the_unconfirmed_answer(): {==}
+
+def L.an_exact_positive_receipt_needs_no_fence(fenced): {==}
+
+def L.an_exact_negative_receipt_needs_no_fence(fenced): {==}

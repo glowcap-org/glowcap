@@ -280,6 +280,7 @@ export const THREAD_STATUS_WORDS = [
 	"open",
 	"closed",
 	"lost",
+	"reset",
 ] as const;
 export const THREAD_ASKED_BARE_WORDS = [
 	"schedule",

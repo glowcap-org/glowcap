@@ -66,6 +66,7 @@ impl Exchange for Messages {
 				| Signal::Step(_)
 				| Signal::Final(_)
 				| Signal::Failure(..)
+				| Signal::ResumeMissing { .. }
 				| Signal::Thread(_)
 				| Signal::SetAnswer { .. } => {}
 			}

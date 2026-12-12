@@ -24,6 +24,7 @@ use super::{
 	store::Store,
 	words,
 };
+use futures_util::FutureExt;
 use tokio::{signal::unix, sync::watch};
 
 pub(super) const LOGIN_FLAG: &str = "login-service";
@@ -545,7 +546,13 @@ async fn serve<R: Rooms>(
 		// tolerant: the sender is only ever dropped, which is the signal.
 		let _ = ended.await;
 	};
-	let served = tokio::join!(serving, engine::run_shown_threads(&env, ended)).0;
+	let ended = ended.shared();
+	let served = tokio::join!(
+		serving,
+		engine::run_shown_threads(&env, ended.clone()),
+		engine::run_operator(&env, ended),
+	)
+	.0;
 	engine::close_operator(&env).await;
 	served
 }

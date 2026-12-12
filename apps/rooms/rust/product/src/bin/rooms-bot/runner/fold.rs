@@ -29,11 +29,14 @@ pub enum Finish {
 	Answered(String),
 	Failed(FailureKind, String),
 	TimedOut,
-	/// The harness was asked to continue one session and continued another,
-	/// so it no longer has this conversation's history. The answer is unused.
+	/// The harness did not continue the requested session. The answer is unused.
 	LostSession(String),
+	/// The provider explicitly refused the requested session as missing.
+	ResumeMissing(String),
 	/// The new shared session could not be stored for later turns.
 	SessionNotSaved(String),
+	/// The transcript stopped taking answers to the provider's requests.
+	RequestsUnavailable,
 	/// The bot is shutting down. The turn did not end.
 	Cancelled,
 	/// A reader called the turn off. The harness's group is ended, and
@@ -51,6 +54,7 @@ pub(super) struct Fold {
 	text: String,
 	pub(super) answer: Option<String>,
 	failure: Option<(FailureKind, String)>,
+	missing_session: Option<String>,
 	/// A failure followed an answer. The words said after that answer are
 	/// unanswered, so the turn fails whatever the harness answers next.
 	withdrawn: bool,
@@ -67,6 +71,7 @@ impl Fold {
 			text: String::new(),
 			answer: None,
 			failure: None,
+			missing_session: None,
 			withdrawn: false,
 			notes: Vec::new(),
 		}
@@ -97,6 +102,7 @@ impl Fold {
 	pub(super) fn apply(&mut self, signal: &Signal) {
 		self.engaged |= match signal {
 			Signal::Failure(..)
+			| Signal::ResumeMissing { .. }
 			| Signal::Taken(_)
 			| Signal::Answered(_)
 			| Signal::Thread(_)
@@ -138,19 +144,25 @@ impl Fold {
 				whole.push_str(&more);
 				self.answer = Some(whole);
 			}
-			Signal::Failure(kind, detail) => {
-				// An answer covers only what was said before it, so a failure
-				// after it leaves later words unanswered and fails the turn with
-				// that failure.
-				if self.answer.take().is_some() {
-					self.withdrawn = true;
-					self.failure = None;
+			Signal::Failure(kind, detail) => self.fail(*kind, detail),
+			Signal::ResumeMissing { session, detail } => {
+				if plausible_session(session) {
+					self.missing_session = Some(session.clone());
 				}
-				let mut detail = detail.clone();
-				cut_to(&mut detail, STDERR_TAIL_BYTES);
-				self.failure.get_or_insert((*kind, detail));
+				self.fail(FailureKind::Crash, detail);
 			}
 		}
+	}
+
+	fn fail(&mut self, kind: FailureKind, detail: &str) {
+		// A failure after an answer leaves later words unanswered.
+		if self.answer.take().is_some() {
+			self.withdrawn = true;
+			self.failure = None;
+		}
+		let mut detail = detail.to_owned();
+		cut_to(&mut detail, STDERR_TAIL_BYTES);
+		self.failure.get_or_insert((kind, detail));
 	}
 
 	/// Tell the session's owner as soon as the runner accepts its id.
@@ -170,21 +182,27 @@ impl Fold {
 	}
 }
 
-/// A harness asked to resume one session that reports another has started a
-/// new conversation and dropped the old context. The answer is not used.
-fn lost_session(asked: Option<&str>, reported: Option<&str>) -> Option<Finish> {
+/// An explicit, valid ID different from the one this run is using.
+pub(super) fn session_mismatch(asked: Option<&str>, reported: Option<&str>) -> Option<String> {
 	match (asked, reported) {
-		(Some(asked), Some(reported)) if asked != reported => Some(Finish::LostSession(format!(
-			"asked to resume session {asked} but the harness continued {reported}"
-		))),
+		(Some(asked), Some(reported)) if asked != reported && plausible_session(reported) => {
+			Some(format!("expected session {asked} but the harness reported {reported}"))
+		}
 		_ => None,
 	}
 }
 
 /// How a run that read its last line ended, from what it said and how it exited.
 pub(super) fn decide(harness: &dyn Harness, fold: Fold, code: Option<i32>, tail: &str, asked: Option<&str>) -> Finish {
-	if let Some(lost) = lost_session(asked, fold.session.as_deref()) {
-		return lost;
+	if let Some(detail) = session_mismatch(asked, fold.session.as_deref()) {
+		return Finish::LostSession(detail);
+	}
+	if let Some(asked) = asked
+		&& fold.session.is_none()
+		&& (fold.missing_session.as_deref() == Some(asked)
+			|| !fold.engaged && harness.resume_missing_at_exit(asked, code, tail))
+	{
+		return Finish::ResumeMissing(format!("the provider could not find session {asked}"));
 	}
 	if let Some(answer) = fold.answer {
 		return Finish::Answered(answer);

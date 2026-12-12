@@ -242,6 +242,25 @@ fn a_thread_names_the_room_thread_word_it_answers_in() {
 	assert_eq!(thread.apply(Change::Word(WORD.into())), Err(Refusal::Ended));
 }
 
+#[test]
+fn a_retried_end_keeps_a_threads_terminal_reason_and_history() {
+	let terminal = [Status::Closed, Status::Lost, Status::Reset];
+	for status in terminal {
+		let mut thread = thread();
+		thread.apply(Change::Turn(turn(100))).unwrap();
+		thread.apply(Change::End(status)).unwrap();
+		let archived = thread.clone();
+
+		for repeated in terminal {
+			thread.apply(Change::End(repeated)).unwrap();
+		}
+
+		assert_eq!(thread, archived);
+		assert_eq!(thread.apply(Change::End(Status::Open)), Err(Refusal::Ended));
+		assert_eq!(thread.apply(Change::Turn(turn(101))), Err(Refusal::Ended));
+	}
+}
+
 /// Changes a harness might report, with a refused one now and then.
 fn changes(seed: u64, count: usize) -> Vec<Change> {
 	let mut dice = Dice::new(seed);

@@ -18,6 +18,7 @@ use tokio::{
 };
 
 const MOVES_WAITING: usize = 8;
+mod publication;
 
 struct Origin {
 	scope: Scope,
@@ -39,6 +40,12 @@ struct Question {
 	issuer: Issuer,
 }
 
+struct Retirement {
+	scope: Scope,
+	turn: [u8; 32],
+	after_run: bool,
+}
+
 #[derive(Default)]
 pub(super) struct State {
 	origin: Option<Origin>,
@@ -47,7 +54,11 @@ pub(super) struct State {
 	question: Option<Question>,
 	incoming: Option<mpsc::Sender<DirectCommand>>,
 	offer: Option<Offer>,
-	retiring: Option<(Scope, [u8; 32])>,
+	/// The first request whose control awaits the private offer's outcome.
+	publication: Option<(Held, Instant)>,
+	/// Retirement follows the exact offer call so its registration cannot overtake cleanup.
+	offering: bool,
+	retiring: Option<Retirement>,
 }
 
 impl State {
@@ -86,7 +97,7 @@ impl State {
 		}
 	}
 
-	fn retire(&mut self) -> bool {
+	fn retire(&mut self, keep_watch: bool) -> bool {
 		let Some(question) = self.question.take() else {
 			return false;
 		};
@@ -96,9 +107,22 @@ impl State {
 				ActsOn::Moved(scope, _) => Some(scope),
 				ActsOn::Original | ActsOn::Lost => self.origin.as_ref().map(|origin| &origin.scope),
 			};
-			self.retiring = destination.map(|scope| (scope.clone(), question.token));
+			self.retiring = destination.map(|scope| Retirement {
+				scope: scope.clone(),
+				turn: question.token,
+				// The exact replacement can open its already committed watch.
+				// Removing the question prevents any further redemption.
+				after_run: keep_watch && matches!(self.acts_on, ActsOn::Moved(..)),
+			});
 		}
 		true
+	}
+
+	fn take_retirement(&mut self) -> Option<Retirement> {
+		if self.offering || self.retiring.as_ref()?.after_run {
+			return None;
+		}
+		self.retiring.take()
 	}
 }
 
@@ -222,35 +246,9 @@ impl Feed {
 				.is_some_and(|(key, _)| key == question.key)
 	}
 
-	pub(super) async fn send_direct_offer<R: Rooms>(&self, rooms: &R) -> bool {
-		let offer = {
-			let mut state = self.direct.borrow_mut();
-			state
-				.offer
-				.take()
-				.zip(state.origin.as_ref().map(|origin| origin.scope.clone()))
-		};
-		let Some((offer, scope)) = offer else {
-			return false;
-		};
-		if within(
-			HOSTING_DEADLINE,
-			rooms.offer_direct_continuation(&scope, self.handle, &offer),
-		)
-		.await
-		.is_err()
-		{
-			self.log.line(&format!(
-				"turn {}: the direct continuation offer went unacknowledged",
-				self.id.0
-			));
-		}
-		true
-	}
-
 	pub(super) fn retire_direct_offer<R: Rooms>(&self, rooms: &R) {
-		let retired = self.direct.borrow_mut().retiring.take();
-		if let Some((scope, turn)) = retired
+		let retired = self.direct.borrow_mut().take_retirement();
+		if let Some(Retirement { scope, turn, .. }) = retired
 			&& rooms
 				.queue_direct_retirement(DirectRetirement {
 					handle: self.handle,
@@ -285,6 +283,9 @@ impl DirectRun<'_> {
 		let Some(control) = question else {
 			return;
 		};
+		let (scope, prompt) = (origin.scope.clone(), origin.prompt);
+		state.issued = true;
+		state.publication = Some((control, hard));
 		let mut random = [[0; 32]; 2];
 		if rooms_platform::entropy::fill(random.as_flattened_mut()).is_err() {
 			self.feed.log.line(&format!(
@@ -297,17 +298,11 @@ impl DirectRun<'_> {
 		let Some(secret) = Secret::new(secret) else {
 			return;
 		};
-		let Some(issuer) = Issuer::new(
-			self.feed.id,
-			origin.scope.clone(),
-			verifier(&secret),
-			now.into_std(),
-			hard.into_std(),
-		) else {
+		let Some(issuer) = Issuer::new(self.feed.id, scope, verifier(&secret), now.into_std(), hard.into_std()) else {
 			return;
 		};
 		state.offer = Some(Offer {
-			prompt: origin.prompt,
+			prompt,
 			turn: token,
 			secret,
 		});
@@ -317,7 +312,6 @@ impl DirectRun<'_> {
 			control,
 			issuer,
 		});
-		state.issued = true;
 		self.feed.news.notify_one();
 	}
 
@@ -336,7 +330,7 @@ impl DirectRun<'_> {
 			.question
 			.as_ref()
 			.is_some_and(|question| !waiting(&question.key) || !self.feed.direct_question_waits(question))
-			&& state.retire()
+			&& state.retire(true)
 		{
 			self.feed.news.notify_one();
 		}
@@ -402,7 +396,7 @@ impl DirectRun<'_> {
 						self.feed.id.0
 					));
 					state.acts_on = ActsOn::Lost;
-					state.retire();
+					state.retire(false);
 					self.feed.news.notify_one();
 					return Ok(Settlement::Retired);
 				}
@@ -419,7 +413,9 @@ impl Drop for DirectRun<'_> {
 	fn drop(&mut self) {
 		let mut state = self.feed.direct.borrow_mut();
 		state.incoming = None;
-		if state.retire() {
+		state.retire(false);
+		if let Some(retirement) = &mut state.retiring {
+			retirement.after_run = false;
 			self.feed.news.notify_one();
 		}
 	}

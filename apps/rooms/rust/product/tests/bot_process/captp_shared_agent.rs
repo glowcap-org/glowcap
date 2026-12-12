@@ -47,6 +47,7 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 		.serve_linked(&world.fixture.peers[0].link, json!({"session-scope": ["bot"]}));
 	assert_eq!(world.rig.status()["agent"]["session_scope"], "bot");
 	let work = world.rig.dir.join("agent-workspace");
+	assert_eq!(world.rig.status()["agent"]["workdir"], json!(work));
 	let file = world.rig.dir.join("turns/~agent.json");
 	world.room(&format!("@{BOT} wait-file:the room reply"));
 	eventually("the room turn to wait", || {
@@ -124,6 +125,47 @@ fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
 		logged_lines(&work, "opens.log"),
 		[opens[0].clone(), format!("resume {session}")]
 	);
+	world.stopped(bot);
+	world.finish();
+}
+
+#[test]
+fn a_shared_agent_keeps_its_saved_session_when_the_adapter_reports_a_different_id() {
+	let world = World::new("bot-shared-session-mismatch");
+	let bot = world
+		.rig
+		.serve_linked(&world.fixture.peers[0].link, json!({"session-scope": ["bot"]}));
+	world.room(&format!("@{BOT} reply:the original reply"));
+	world.await_line("room", "the original reply");
+	world.stopped(bot);
+
+	let work = world.rig.dir.join("agent-workspace");
+	let saved = world.rig.dir.join("shared-session.json");
+	let original = current(&saved).unwrap();
+	let session = original["id"].as_str().unwrap();
+	let mismatch = work.join("mismatch-resume");
+	std::fs::write(&mismatch, []).unwrap();
+	let bot = world.serve();
+	world.dm("reply:the mismatched prompt");
+	world.await_line(
+		"direct",
+		"I could not answer that: the adapter did not confirm the saved shared agent session. Ask the bot operator to check it before sending your message again.",
+	);
+	assert_eq!(current(&saved).unwrap(), original);
+	assert_eq!(logged_lines(&work, "prompts.log").len(), 1);
+
+	std::fs::remove_file(mismatch).unwrap();
+	world.dm("reply:the original session resumed");
+	world.await_line("direct", "the original session resumed");
+	assert_eq!(
+		logged_lines(&work, "opens.log"),
+		[
+			format!("new {session}"),
+			format!("resume {session}"),
+			format!("resume {session}")
+		]
+	);
+	assert_eq!(current(&saved).unwrap(), original);
 	world.stopped(bot);
 	world.finish();
 }

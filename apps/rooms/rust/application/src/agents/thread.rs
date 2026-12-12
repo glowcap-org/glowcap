@@ -73,7 +73,7 @@ const MAX_CHANGE_BYTES: usize = MAX_SETTINGS * SETTING_BYTES
 /// Why a thread refuses a change or a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-	/// The thread ended, and an ended thread takes no change.
+	/// The thread ended, and an ended thread takes no further work.
 	Ended,
 	/// The change would end a thread with the word for one still open.
 	Open,
@@ -126,14 +126,16 @@ impl From<Refusal> for String {
 	}
 }
 
-/// Whether the thread takes more work. Closed is the harness's session
-/// closing, and lost is the session's word for a host that went away.
+/// Whether the thread takes more work. Closed ends its view, lost means
+/// its host went away, and reset means the provider confirmed its session
+/// history was gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
 	Open,
 	Closed,
 	Lost,
+	Reset,
 }
 
 /// One setting the harness offers, such as the model.
@@ -222,6 +224,9 @@ pub enum SetValue {
 pub struct Thread {
 	/// The harness's name, as a person calls it.
 	harness: String,
+	/// Changes affect the bot's shared agent session.
+	#[serde(default, skip_serializing_if = "core::ops::Not::not")]
+	shared_settings: bool,
 	settings: Vec<Setting>,
 	context: Option<Context>,
 	commands: Vec<Command>,
@@ -250,7 +255,8 @@ pub enum Change {
 	Control(Option<Control>),
 	/// The room thread word the thread answers in.
 	Word(String),
-	/// The thread ended. Its control goes with it.
+	/// The thread ended. Its control goes with it. A repeated end preserves
+	/// the first terminal status.
 	End(Status),
 }
 
@@ -259,6 +265,7 @@ impl Thread {
 	pub fn new(harness: String, control: Option<Control>) -> Result<Self, Refusal> {
 		let thread = Self {
 			harness,
+			shared_settings: false,
 			settings: Vec::new(),
 			context: None,
 			commands: Vec::new(),
@@ -269,6 +276,12 @@ impl Thread {
 		};
 		thread.check()?;
 		Ok(thread)
+	}
+
+	/// Set the scope of settings before publishing this thread.
+	pub fn with_shared_settings(mut self, shared: bool) -> Self {
+		self.shared_settings = shared;
+		self
 	}
 
 	pub fn harness(&self) -> &str {
@@ -353,7 +366,8 @@ impl Thread {
 	/// each change replaces a part whole, and a turn past the bound pushes
 	/// out the oldest.
 	fn need(&self, change: &Change) -> Result<(), Refusal> {
-		if self.status != Status::Open {
+		if self.status != Status::Open && !matches!(change, Change::End(Status::Closed | Status::Lost | Status::Reset))
+		{
 			return Err(Refusal::Ended);
 		}
 		match change {
@@ -391,10 +405,11 @@ impl Thread {
 			}
 			Change::Control(control) => self.control = control,
 			Change::Word(word) => self.word = Some(word),
-			Change::End(status) => {
+			Change::End(status) if self.status == Status::Open => {
 				self.status = status;
 				self.control = None;
 			}
+			Change::End(_) => {}
 		}
 		Ok(())
 	}
@@ -568,6 +583,7 @@ impl Live for Thread {
 		if follow.depth == Depth::Brief {
 			return Self {
 				harness: self.harness.clone(),
+				shared_settings: false,
 				settings: Vec::new(),
 				context: self.context,
 				commands: Vec::new(),
@@ -585,6 +601,7 @@ impl Live for Thread {
 
 	fn shown_change(&self, change: &Change, follow: &Follow, out: &mut Vec<Change>) {
 		match (follow.depth, change) {
+			(_, Change::End(_)) if self.status != Status::Open => {}
 			(Depth::Brief, Change::Settings(_) | Change::Commands(_) | Change::Turn(_) | Change::Control(_)) => {}
 			(_, Change::Control(control)) => {
 				let shown = follow.share.control(control);

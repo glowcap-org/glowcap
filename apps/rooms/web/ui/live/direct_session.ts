@@ -1,6 +1,6 @@
 // A direct session watch is read from the currently installed reciprocal
 // inbox. Keep one read in flight for the displayed route.
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
@@ -9,10 +9,12 @@ import { managedSessionText as managedText } from "../../../lib/text/managed_ses
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { conversationById } from "../session/managed/conversation_lookup.ts";
 import { coordinate } from "../session/managed/model.ts";
+import { revisionReadKey } from "../session/managed/reads.ts";
 import type { ManagedRoomsSession } from "../session/managed/session.ts";
 import type { Wanted } from "../session/managed/following.ts";
 import { later } from "../session/managed/following.ts";
 import { pollDirectThread } from "./direct_poll.ts";
+import { directRecovery, type DirectRecoveryPhase, type DirectRecoveryRead } from "./direct_recovery.ts";
 import { useFollowing } from "./session_thread.ts";
 
 const noSubscribe = () => () => {};
@@ -33,9 +35,11 @@ function routeOf(session: ManagedRoomsSession | null, conversation: string | und
 
 export function useDirectSession(conversation: string | undefined): {
 	route: string;
-	link: string | null;
+	generation: number;
+	link: string | null | undefined;
 	continued: readonly string[];
-	retryContinuation: (() => void) | null;
+	recovery: { retry: (() => void) | null; pending: boolean } | null;
+	recoveryCompleted: boolean;
 } | null {
 	const managed = useManagedSessionOrNull();
 	const visible = useRoomsState((state) => state.visible);
@@ -48,59 +52,53 @@ export function useDirectSession(conversation: string | undefined): {
 		{ conversation: string; route: string; generation: number; link: string | null }
 	>();
 	const [continued, setContinued] = useState<
-		{ route: string; generation: number; watches: string[]; deferred: boolean }
+		{ route: string; generation: number; watches: readonly string[]; phase: DirectRecoveryPhase; retry: () => void }
 	>();
-	const [recoveryRound, setRecoveryRound] = useState(0);
-	const retryContinuation = useCallback(() => setRecoveryRound((round) => round + 1), []);
 	useEffect(() => {
 		if (
 			!visible || managed == null || route == null || conversation == null ||
 			!managed.permits("interactWorkspace")
 		) return;
-		let current = true;
-		let retry: ReturnType<typeof setTimeout> | undefined;
-		const selected = () => current && generationOf() === generation && routeOf(managed, conversation) === route;
-		const recover = async (attempt: number) => {
-			const row = selectedDirect(managed, conversation);
-			if (!selected() || row?.access == null || row.inbox == null) return;
-			const { access, inbox } = row;
-			try {
-				const result = await managed.request((workspace) =>
-					workspace.resumeDirectTurns(
-						coordinate("directAccess", access),
-						coordinate("directInbox", inbox),
-					)
-				);
-				if (!selected()) return;
-				// The managed binding returns a validated JS object.
-				const { watches, retry: deferred } = result as { watches: string[]; retry: boolean };
-				setContinued((prior) => ({
-					route,
-					generation,
-					watches: deferred && prior?.route === route && prior.generation === generation
-						? [...new Set([...prior.watches, ...watches])]
-						: watches,
-					deferred: deferred && attempt === 3,
-				}));
-				if (deferred && attempt < 3) retry = setTimeout(() => void recover(attempt + 1), 300 * (attempt + 1));
-			} catch (error) {
-				if (selected()) {
-					setContinued((prior) => ({
+		const row = selectedDirect(managed, conversation);
+		if (row?.access == null || row.inbox == null) return;
+		const { access, inbox } = row;
+		const selected = () => generationOf() === generation && routeOf(managed, conversation) === route;
+		const key = revisionReadKey("direct-continuation", route, String(generation));
+		const recovery = directRecovery(
+			() =>
+				managed.reads.run(key, async () => {
+					if (!selected()) throw new LocalRefusal("session-unread");
+					const result = await managed.request((workspace) =>
+						workspace.resumeDirectTurns(
+							coordinate("directAccess", access),
+							coordinate("directInbox", inbox),
+						)
+					);
+					// The managed binding returns a validated JS object.
+					return result as DirectRecoveryRead;
+				}),
+			selected,
+			later,
+			(phase, result) =>
+				setContinued((prior) => {
+					const priorWatches = prior?.route === route && prior.generation === generation ? prior.watches : [];
+					return {
 						route,
 						generation,
-						watches: prior?.route === route && prior.generation === generation ? prior.watches : [],
-						deferred: true,
-					}));
-					noteTrouble(projection, managedText.directSession, refusalText(error));
-				}
-			}
-		};
-		void recover(0);
-		return () => {
-			current = false;
-			clearTimeout(retry);
-		};
-	}, [managed, conversation, route, generation, visible, projection, recoveryRound]);
+						watches: result == null
+							? priorWatches
+							: result.retry
+							? [...new Set([...priorWatches, ...result.watches])]
+							: result.watches,
+						phase,
+						retry: recovery.retry,
+					};
+				}),
+			(error) => noteTrouble(projection, managedText.directSession, refusalText(error)),
+		);
+		recovery.start();
+		return recovery.stop;
+	}, [managed, conversation, route, generation, visible, projection]);
 
 	useEffect(() => {
 		if (!visible || managed == null || route == null || conversation == null) return;
@@ -145,10 +143,20 @@ export function useDirectSession(conversation: string | undefined): {
 	const follow = useFollowing(wanted);
 	const ended = follow?.phase === "stopped" && (follow.stopped === "closed" || follow.stopped === "gone");
 	const recovered = continued?.route === route && continued.generation === generation ? continued : undefined;
-	return route == null || (accepted == null && !recovered?.deferred && !recovered?.watches.length) ? null : {
+	const checking = recovered?.phase === "checking";
+	const recoveryCompleted = recovered?.phase === "completed";
+	const recovery = recovered == null || recovered.phase === "quiet" || recoveryCompleted ? null : {
+		retry: checking ? null : recovered.retry,
+		pending: recovered.phase !== "retry",
+	};
+	const watches = recovered?.watches ?? [];
+	const hasRead = accepted != null || (recovery != null && !checking) || watches.length > 0;
+	return route == null ? null : {
 		route,
-		link: ended ? null : accepted?.link ?? null,
-		continued: recovered?.watches ?? [],
-		retryContinuation: recovered?.deferred ? retryContinuation : null,
+		generation,
+		link: hasRead ? ended ? null : accepted?.link ?? null : undefined,
+		continued: watches,
+		recovery,
+		recoveryCompleted,
 	};
 }

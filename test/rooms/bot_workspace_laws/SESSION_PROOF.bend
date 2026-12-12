@@ -13,6 +13,25 @@ def S.enabling_sharing_uses_a_grant_key(grant, route):
 def S.a_replacement_grant_does_not_resume_the_old_agent(grant, saved_grant, id, distinct):
   Equal.cong(Bool, S.Resume, matches => S.resume(matches, id), Nat.is_eq(grant, saved_grant), False{}, distinct)
 
+def S.a_shared_startup_crash_keeps_the_saved_session(provider):
+  {==}
+
+def S.shared_session_loss_is_reported_before_a_new_turn(provider):
+  {==}
+
+def S.a_failed_conversation_resume_can_retry_fresh(provider):
+  {==}
+
+def S.a_shared_resume_mismatch_reports_the_failure_and_keeps_the_saved_id(provider):
+  {==}
+
+def S.a_later_provider_id_cannot_reopen_a_mismatched_process(provider, actual, later, distinct):
+  Equal.cong(Bool, S.ResumeGate, same => S.reported_id(S.checked_id(same), provider, later),
+    Nat.is_eq(provider, actual), False{}, distinct)
+
+def S.unconfirmed_work_ends_the_resuming_process(provider):
+  {==}
+
 def S.a_busy_agent_keeps_its_current_turn(id, held, owner, next, token):
   {==}
 

@@ -7,6 +7,7 @@ import type { ThreadContext } from "../../../lib/live/thread.ts";
 import {
 	liveBotStatusWords,
 	liveContextUsed,
+	liveOpenName,
 	liveProgressWords,
 	liveSessionsMoreName,
 	liveSessionTitle,
@@ -44,12 +45,13 @@ export interface SessionStanding {
  * phone draws the mark and name alone, and so does a chip among others when
  * `brief`. The accessible name keeps the rest. */
 export function SessionChipView(
-	{ poster, room, standing, mobile, brief = false, onOpen }: {
+	{ poster, room, standing, mobile, brief = false, opensRecord = false, onOpen }: {
 		poster: string;
 		room: string | null;
 		standing: SessionStanding;
 		mobile: boolean;
 		brief?: boolean;
+		opensRecord?: boolean;
 		onOpen: (opener: HTMLElement) => void;
 	},
 ) {
@@ -60,7 +62,7 @@ export function SessionChipView(
 			progress={progress}
 			asks={asks}
 			dim={standing.stale === true}
-			label={sessionSpoken(poster, room, standing)}
+			label={sessionSpoken(poster, room, standing, opensRecord)}
 			onOpen={onOpen}
 		>
 			<SessionFace standing={standing} poster={poster} said={mobile || brief ? null : saidShown(standing)}>
@@ -79,17 +81,19 @@ function saidShown({ progress, said, waitsOn }: SessionStanding): string | null 
 /** Everything a session's chip or menu row says it is, for a screen reader,
  * and what pressing it opens: the session, or the turn that waits on this
  * reader. */
-function sessionSpoken(poster: string, room: string | null, standing: SessionStanding): string {
+function sessionSpoken(poster: string, room: string | null, standing: SessionStanding, opensRecord = false): string {
 	const { progress, said, context } = standing;
 	const percent = context == null ? null : contextPercent(context);
-	return (standing.asks ? liveSessionAnswerName : liveSessionOpenName)([
+	const parts = [
 		liveSessionTitle(poster, room),
 		...(progress == null
 			? []
 			: [progress === "waiting" ? standing.waitsOn ?? liveProgressWords.waiting : liveProgressWords[progress]]),
 		...(said == null || (progress != null && said === liveProgressWords[progress]) ? [] : [said]),
 		...(percent == null ? [] : [liveContextUsed(percent)]),
-	]);
+	];
+	if (standing.asks) return liveSessionAnswerName(parts);
+	return opensRecord ? liveOpenName(parts.join(", ")) : liveSessionOpenName(parts);
 }
 
 function SessionFace(

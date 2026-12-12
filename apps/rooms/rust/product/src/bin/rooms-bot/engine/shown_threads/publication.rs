@@ -38,9 +38,9 @@ pub(in crate::bot::engine) async fn publish<R: Rooms>(env: &Env<'_, R>, handle: 
 		let published = env.rooms.publish_thread(handle, conversation, &key, watch);
 		match within(HOSTING_DEADLINE, published).await {
 			Ok(()) => {
-				let link = watch.shared.link.link();
-				if !env.minted.names(link, conversation) {
-					env.minted.record(link, conversation);
+				let mut held = env.shown_threads.held.borrow_mut();
+				if let Some(one) = held.iter_mut().find(|one| one.handle == handle) {
+					one.advertised_link.get_or_insert_with(|| watch.shared.link.clone());
 				}
 			}
 			Err(error) => env.store.log(&format!(

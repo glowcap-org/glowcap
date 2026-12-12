@@ -1,7 +1,8 @@
 //! The log of calls the stand-in answers, in `calls.jsonl`, and of the
 //! activity reads in `echoes.jsonl`.
-use super::{Base, ConversationId, Files, Outgoing, RoomsError, append};
+use super::{Base, ConversationId, Files, GO_WAIT, Outgoing, POLL, RoomsError, append, unreachable};
 use serde::Serialize;
+use tokio::time::{Instant, sleep};
 
 #[derive(Serialize)]
 struct Call<'a> {
@@ -13,6 +14,19 @@ struct Call<'a> {
 }
 
 impl Files {
+	/// Write `asked`, then answer once `go` exists, or fail after [`GO_WAIT`].
+	pub(super) async fn wait_for(&self, asked: &str, go: &str) -> Result<(), RoomsError> {
+		std::fs::write(self.directory.join(asked), "").map_err(unreachable)?;
+		let ends = Instant::now() + GO_WAIT;
+		while !self.directory.join(go).exists() {
+			if Instant::now() >= ends {
+				return Err(unreachable(format!("{go} never appeared")));
+			}
+			sleep(POLL).await;
+		}
+		Ok(())
+	}
+
 	/// Log a look at an open, which names its peer and has no text.
 	pub(super) fn log_open(
 		&self,

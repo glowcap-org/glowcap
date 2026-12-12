@@ -41,6 +41,7 @@
 //! answer with an error. An empty file answers as an adapter does for a
 //! session it cannot find (`-32002`), and a file holding a number answers
 //! with that error code, as an adapter does when its agent will not start.
+//! A `mismatch-resume` file makes the resume response name another session.
 //! `session/cancel` ends a waiting prompt as cancelled and appends a line to
 //! `cancelled.log`, and `session/close` appends the session to `closed.log`.
 //! A `hold-close` file leaves `session/close` unanswered, so the bot closes
@@ -223,7 +224,11 @@ impl Agent {
 				append(&self.dir.join("opens.log"), &format!("resume {}", self.session));
 				self.record_settings(params);
 				self.state(json!({"state": "idle"}));
-				answer(&id, json!({"configOptions": self.options()}));
+				let mut resumed = json!({"configOptions": self.options()});
+				if self.dir.join("mismatch-resume").exists() {
+					resumed["sessionId"] = json!("different-session");
+				}
+				answer(&id, resumed);
 				self.reported();
 			}
 			Some("session/prompt") if !matches!(params["delivery"].as_str(), None | Some("steer")) => {

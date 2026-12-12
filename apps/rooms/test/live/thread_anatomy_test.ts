@@ -10,8 +10,9 @@ import "../support/match_media.ts";
 import { createElement as h, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { THREAD_KIND } from "../../lib/application_data.ts";
-import { THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
+import { THREAD_OPEN_OPERATES, THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
 import type { LinePlace } from "../../lib/room/thread_line.ts";
+import { liveThreadStatusWords } from "../../lib/text/live.ts";
 import {
 	liveAskedDirect,
 	liveAskedDirectSession,
@@ -19,14 +20,18 @@ import {
 	liveAskedInRoom,
 	liveAskedSchedule,
 	liveComposeEnded,
+	liveSettingOn,
+	liveSharedSettings,
 	liveThreadAskHere,
 	liveThreadNoTurns,
+	liveThreadReset,
 } from "../../lib/text/live_opened.ts";
 import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { CAUGHT_UP, type Conv, type DmConv, type Item } from "../../web/ui/conversation.ts";
 import { dirId } from "../../web/ui/directory.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { openedHead } from "../../web/ui/live/LiveOpenedView.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
@@ -37,6 +42,7 @@ import { type ConversationSettings, ConversationSettingsContext } from "../../we
 import { Log } from "../../web/ui/panes/Log.tsx";
 import { sendControlsFor } from "../../web/ui/send_controls.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
+import type { StopWord } from "../../web/ui/session/managed/following.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { ensureRoom } from "../../web/ui/store/convs.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
@@ -127,23 +133,56 @@ const ASKED = thread([
 const settles: LiveCall = () => Promise.resolve("");
 
 /** The session's opened view parts, from the session's copy `state`. */
-function opened(state: string) {
+function threadFrame(state: string, calls: boolean, stopped?: StopWord) {
 	const kind = openedKind(THREAD_KIND);
 	if (kind == null) throw new Error("the thread kind is registered");
-	const frame = frameOf(kind, { phase: "following", copy: { revision: "1", state }, calls: false }, settles);
+	const copy = { revision: "1", state };
+	const frame = frameOf(
+		kind,
+		stopped == null ? { phase: "following", copy, calls } : { phase: "stopped", stopped, copy },
+		settles,
+	);
 	if (frame.form !== "reading") throw new Error("the thread reads");
-	return frame.reading.opened;
+	return frame;
 }
+
+function opened(state: string, stopped?: StopWord) {
+	return threadFrame(state, false, stopped).reading.opened;
+}
+
+function settingsMarkup(state: string, calls: boolean) {
+	return renderToStaticMarkup(openedHead(threadFrame(state, calls)).settings);
+}
+
+Deno.test("editable shared settings disclose their scope by the controls", () => {
+	const state = JSON.stringify({ ...JSON.parse(THREAD_OPEN_OPERATES), shared_settings: true });
+	const controls = settingsMarkup(state, true);
+	const note = controls.match(/<p class="live-meta guidance" id="([^"]+)"/);
+	assert(note != null, controls);
+	assert(controls.includes(liveSharedSettings), controls);
+	assertEquals(controls.split(`aria-describedby="${note[1]}"`).length - 1, 2);
+	assert(!settingsMarkup(state, false).includes(liveSharedSettings), "read-only settings cannot be changed");
+	assert(!settingsMarkup(THREAD_OPEN_OPERATES, true).includes(liveSharedSettings), "old views keep local settings");
+});
 
 /** `node` drawn on a page whose conversation `conv` holds `history`, with
  * `typers` at their keyboards there. */
-function onPage(node: ReactNode, conv: Conv, history: readonly Item[], typers: readonly string[] = []): string {
+function onPage(
+	node: ReactNode,
+	conv: Conv,
+	history: readonly Item[],
+	typers: readonly string[] = [],
+	canPost = false,
+): string {
 	const projection = new PageProjection();
 	projection.set({
 		convs: new Map([[conv.key, conv]]),
 		histories: new Map([[conv.key, history]]),
 		typers: new Map([[conv.key, new Set(typers)]]),
 	});
+	if (canPost) {
+		projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
+	}
 	projection.api.getInitialState = projection.api.getState;
 	const place: LivePlace = {
 		poster: "builder",
@@ -180,6 +219,21 @@ function onPage(node: ReactNode, conv: Conv, history: readonly Item[], typers: r
 		projection.dispose();
 	}
 }
+
+Deno.test("a posting member can read a retained session's settings without changing them", () => {
+	const state = THREAD_OPEN_WATCHES;
+	const current = opened(state);
+	assert(
+		onPage(current.settings, direct, [], [], true).includes('role="switch"'),
+		"the member can edit the live view",
+	);
+	for (const stopped of ["opening", "unreachable"] as const) {
+		const saved = opened(state, stopped);
+		const html = onPage(saved.settings, direct, [], [], true);
+		assert(html.includes("Opus") && html.includes(liveSettingOn("Thinking")), html);
+		assert(!html.includes("<button"), html);
+	}
+});
 
 /** Each origin mark in `html`, as its kind and words, in the order drawn. */
 function marks(html: string): string[] {
@@ -269,6 +323,21 @@ Deno.test("a session that ended or lost contact says where to ask its agent agai
 		!onPage(opened(ASKED).status, room, ROOM_HISTORY).includes("live-compose-ended"),
 		"an open one has its field",
 	);
+});
+
+Deno.test("a retained session names confirmed history loss and tells the reader how to continue", () => {
+	const reset = opened(thread([], "reset"));
+	const lost = opened(thread([], "lost"));
+	for (const conv of [room, direct]) {
+		const recovery = liveThreadReset(conv.type === "room");
+		assertEquals(onPage(reset.compose, conv, []), "");
+		const foot = onPage(reset.status, conv, []);
+		assert(foot.includes(liveThreadStatusWords.reset), foot);
+		assert(foot.includes(recovery), foot);
+		const disconnected = onPage(lost.status, conv, []);
+		assert(disconnected.includes(liveThreadStatusWords.lost), disconnected);
+		assert(!disconnected.includes(recovery), disconnected);
+	}
 });
 
 Deno.test("the session's composer takes its own element ids, so the main chat's never repeat on one page", () => {

@@ -4,12 +4,15 @@
 // quiet, since one host going away would otherwise be told once per card.
 import { Button } from "../Button.tsx";
 import { liveRetry } from "../../../lib/text/live.ts";
+import type { Ref } from "react";
 
 export function LiveNote(
-	{ note, retry, onRetry, spoken = false }: {
+	{ note, retry, onRetry, retryBusy = false, retryRef, spoken = false }: {
 		note: string;
 		retry: boolean;
 		onRetry: () => void;
+		retryBusy?: boolean;
+		retryRef?: Ref<HTMLButtonElement>;
 		/** Whether a reader is told of the note, as the opened view tells it. */
 		spoken?: boolean;
 	},
@@ -17,7 +20,11 @@ export function LiveNote(
 	return (
 		<div className="live-note" role={spoken ? "status" : undefined}>
 			<span key={note}>{note}</span>
-			{retry && <Button variant="link" className="live-retry" onClick={onRetry}>{liveRetry}</Button>}
+			{retry && (
+				<Button ref={retryRef} variant="link" className="live-retry" busy={retryBusy} onClick={onRetry}>
+					{liveRetry}
+				</Button>
+			)}
 		</div>
 	);
 }

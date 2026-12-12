@@ -1,7 +1,7 @@
 //! The actors a process and a reader ask through. A turn reads what was
 //! asked and queues it with the connection it arrived over. It changes
 //! nothing itself.
-use super::{Asker, Connection, Job, Owner};
+use super::{Asker, Connection, Job, Owner, job};
 use glowcap::Argument;
 use rooms_application::live::hosting::{Call, Reach, Refusal};
 use rooms_glowcap::{
@@ -21,7 +21,7 @@ pub(super) fn process<P: Tasks + Deadline + Clone + 'static>(
 	move |verb, args| {
 		let owner = owner.upgrade().ok_or(Refusal::Closed)?;
 		let verb = FromProcess::verb(verb)?;
-		owner.room(&Asker::Desk(desk))?;
+		owner.room(&Asker::Desk(desk)).map_err(job::admission_line)?;
 		let from = glowcap::current_session().map_err(|error| error.to_string())?;
 		let (answer, args) = (owner.answering()?, args.to_vec());
 		owner.push(Job::Process {

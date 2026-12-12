@@ -44,6 +44,8 @@ pub struct Rig {
 	/// How long a session that starts again for a setting change has to
 	/// open, in milliseconds, when not the bot's own bound.
 	pub reopen_ms: std::cell::Cell<Option<u64>>,
+	/// The executable search path for a rig that supplies a provider program.
+	pub path: Option<std::ffi::OsString>,
 	/// The flags the first start names the agent with.
 	agent: [(&'static str, &'static str); 2],
 }
@@ -148,6 +150,7 @@ impl Rig {
 			secrets: RefCell::default(),
 			idle_ms: std::cell::Cell::default(),
 			reopen_ms: std::cell::Cell::default(),
+			path: None,
 			agent,
 		}
 	}
@@ -384,6 +387,9 @@ impl Rig {
 			named[key] = value.clone();
 		}
 		let mut command = self.command(&request(&self.dir, "serve", named, &[]));
+		if let Some(path) = &self.path {
+			command.env("PATH", path);
+		}
 		// A `view:` point arms the session view in the bot and in every verb
 		// the harness runs, since each inherits the variable, and a `once`
 		// point fires once in each of those processes. A bot point may follow

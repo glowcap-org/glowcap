@@ -298,6 +298,17 @@ fn outcome(line: &Value) -> Vec<Signal> {
 			let detail = str_at(line, "/errors/0")
 				.or(text)
 				.unwrap_or("the harness reported an error");
+			if str_at(line, "/subtype") == Some("error_during_execution")
+				&& let Some(session) = str_at(line, "/session_id")
+				&& str_at(line, "/errors/0")
+					.and_then(|error| error.strip_prefix("No conversation found with session ID: "))
+					== Some(session)
+			{
+				return vec![Signal::ResumeMissing {
+					session: session.to_owned(),
+					detail: detail.to_owned(),
+				}];
+			}
 			let sign_in = text.is_some_and(|text| text.contains("Please run /login"));
 			let kind = if sign_in {
 				FailureKind::SignIn

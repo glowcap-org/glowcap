@@ -61,7 +61,7 @@ A message that a person sends the bot gets one line back at once. The line holds
 
 The opened card lists each step as a short row with what the agent said between them, and says at its foot how the work stands. When you may stop the work, its progress ring holds a square and is **Stop**: press it to end the work. The foot also lists what the turn left running or waiting on someone, each opening its own card, and names the step a working subagent is on. A row folds what the step holds, such as a diff or a command's output, and opens it when you press the row. A step that works more than a moment shows its last few lines until it ends. A question waiting on you and the failure a failed turn ended on start open.
 
-While the agent waits on a question or an approval, its card, its chip, and its session say the work is waiting, not working. Whoever can answer reads **Waiting for your answer**. Their chip beside **Send**, like **Answer** beside those words in the session, opens the turn's record, where the question or approval is answered. Everyone else reads whose answer a question waits for, and that an approval waits for the bot's operator, and their chip opens the session.
+The turn's card says when the agent is waiting on a question or an approval. Whoever can answer reads **Waiting for your answer** and can open the card to respond. When the bot shows a session chip, that chip beside **Send** and **Answer** in the session also open the turn's record for that reader. Other readers see whom the turn is waiting for and can use the chip to open the session.
 
 When the agent is Claude Code, a task it hands to a subagent is a step that opens the subagent's own card, as a background command's step does. That card shows the subagent's steps and the answer it gave, and the turn's card lists it at its foot while it works. Stopping the turn stops its subagents, so their cards hold no **Stop**. A turn follows at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/record/subagents.rs MAX_RUNNING -->8<!-- /value --> subagents in cards of their own at once. A task past that, a subagent Claude Code runs in the background, and a task Pi hands to a subagent are each a `task` step that holds the task and the answer the subagent gave.
 
@@ -69,7 +69,9 @@ When the agent answers, the line's text becomes the answer and the card settles,
 
 What you say to the bot while it works on your message reaches the agent as it works when the agent is Claude Code or Pi. The agent takes it into the work under way, the answer covers both, and the card shows it as asked. A line with a file steers the same way once the bot has saved the file in the conversation's inbox and told the agent where it is. A line from someone who did not ask for the work waits for the bot's next reply, and so does every line when the agent is Codex. Saying more does not give the reply more time.
 
-In a room, the bot's first answer opens its session, a thread of the room that the bot's chip beside **Send** opens as a chat. Every message in the session reaches the bot without naming it, and each shows who sent it. Typing `/` at the start of a message lists the agent's own commands, and a message that opens with one reaches the agent as written, as work of its own, so the agent runs that command. A message from someone whose work is under way steers that work, and any other message asks for work of its own. A message with only files asks for work as one with words does. Messages in the session carry files as they do in the room, and a file the agent sends from work asked in the session appears in the session.
+In a room, a bot served with `pi`, `claude-acp`, or `codex-acp` shows its thread as it starts work, and its chip beside **Send** opens that thread as a chat. Every message in the session reaches the bot without naming it, and each shows who sent it. Typing `/` at the start of a message lists the agent's own commands, and a message that opens with one reaches the agent as written, as work of its own, so the agent runs that command. A message from someone whose work is under way steers that work, and any other message asks for work of its own. A message with only files asks for work as one with words does. Messages in the session carry files as they do in the room, and a file the agent sends from work asked in the session appears in the session.
+
+For bots served with `claude` or `codex`, open the card on the bot's message to follow the turn. If you asked for the work, use **Stop** on the card to stop it.
 
 A room keeps a limited number of threads open and lets the least recently used go, and a room server that restarts without its history forgets them all. A message in a session the room let go is refused and says to mention the bot. Its next answer in the room opens the same session again.
 
@@ -126,7 +128,11 @@ Pi can keep one process running between turns with `--extensions none`. External
 
 Rooms saves a new live provider session before it sends the first message. Claude Code and Codex report their session after the process starts. If Rooms cannot save the session, it ends the run without retrying it.
 
-Each Rooms conversation keeps its own thread, turn cards, replies, and incoming attachment inbox. Agent settings and context usage describe the shared agent. A setting changed in one conversation applies to all of them.
+If the provider reports that the saved session is gone during a turn or a settings change, Rooms clears it. The next message starts a fresh session. Send the details it needs again or include your task handle. A startup crash can retry the same saved session without dropping its history.
+
+Each Rooms conversation keeps its own turn cards, replies, and incoming attachment inbox. Where the bot shows a session chip, that conversation's session lists its own turns. Its settings and context usage describe the shared agent. A setting changed in one conversation applies to all of them.
+
+When the bot needs room to show a new session view, it closes its oldest idle view. Earlier turns can open the read-only record while Rooms retains it. A new message in that conversation opens a fresh view and continues the shared agent session.
 
 Say “Let’s finish the release review in a DM” in the room. The bot can post a message in the DM. Reply there to start the next turn and pick up the review. If the bot cannot identify the right recipient, it asks where to continue or asks you to open the DM first. The earlier messages and cards stay where they were.
 
@@ -139,6 +145,8 @@ The agent can remember what it saw in a DM while answering a later room message.
 Provider slash commands still run as written. Use a message turn for work that needs the agent to post or take other Rooms actions.
 
 Start with `--session-scope conversation` to use separate agent sessions again. Switching scope leaves each mode's saved sessions available for a later restart. A first shared session starts fresh, and replacing the bot's Rooms link starts a fresh shared session under that access. You can also set `GLOWCAP_ROOMS_BOT_SESSION_SCOPE` to `bot` or `conversation`.
+
+If the provider repeatedly reports a different session, check `bot.log` and restore its access to the saved session. To deliberately start fresh when that history cannot be recovered, stop the bot, move `shared-session.json` out of the bot directory as a backup, and restart. The next request opens a fresh provider session. Include the details it needs or a saved task handle. Task checkpoints remain available under the same Rooms link.
 
 ### Continue a task in another conversation
 
@@ -448,7 +456,7 @@ The cursor, the turn counts, and the counts kept in `turns.json` show only what 
 | `status.unanswered` | The last turn the agent could not answer, with its next step, in fixed words that never quote the agent. `bot.log` holds what the agent printed. The `kind` is `sign-in`, `usage-limit`, `declined`, `unsupported-session-scope`, `outage`, `crash`, or `null`. It clears when a later turn is answered or the bot restarts. |
 | `agent.harness`, `agent.model`, `agent.permission`, `agent.watch_detail` | The settings currently saved in the bot directory. A restart with new flags reports its selection in `status` while it connects and saves the settings once the session answers. Editing the saved settings takes effect on the next start. An unconfigured bot reports a null agent. |
 | `agent.conversation_work_root` | The bot keeps each conversation's inbox and default working directory under this path. |
-| `agent.workdir` | The shared working directory, shown when configured. |
+| `agent.workdir` | The effective fixed working directory when configured explicitly or selected by bot-wide session scope. |
 | `agent.session_scope` | Shown as `bot` when one agent session serves every conversation. |
 | `home.path` | The home shared across conversations. Files here survive a restart. |
 | `home.memories` | How many memories `home/memory/` holds now. |

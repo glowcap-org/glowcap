@@ -9,6 +9,9 @@ use super::thread_acts::act;
 use super::thread_lines::{acp, link, opened};
 use serde_json::{Value, json};
 
+#[path = "thread_session/view_budget.rs"]
+mod view_budget;
+
 fn read(path: std::path::PathBuf) -> String {
 	std::fs::read_to_string(path).unwrap_or_default()
 }
@@ -69,6 +72,46 @@ fn the_same_provider_thread_has_separate_rooms_turn_lists() {
 	assert_eq!(dm["turns"].as_array().unwrap().len(), 1, "{dm}");
 	assert_eq!(room_state["word"], opened(&rig));
 	assert_eq!(dm["word"], Value::Null);
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_confirmed_shared_session_loss_retires_every_places_session_view() {
+	let rig = hosting("bot-shared-thread-lost");
+	rig.idle_ms.set(Some(300));
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_cursor(1);
+	let room = first_listed_turn(&rig);
+	let first_turn = transcripts(&rig)[0];
+	rig.direct(2, "c1", "reply:private one");
+	rig.wait_for_cursor(2);
+	let dm = eventually("the DM's separate session view", || threads(&rig).get(1).copied());
+	let workdir = rig.dir.join("agent-workspace");
+	std::fs::write(workdir.join("refuse-resume"), []).unwrap();
+	eventually("the DM's worker to close before the next prompt", || {
+		let opened = logged_lines(&workdir, "opens.log").len();
+		(opened > 0 && logged_lines(&workdir, "closed.log").len() == opened).then_some(())
+	});
+
+	rig.direct(3, "c1", "reply:cannot resume the saved session");
+	rig.wait_for_cursor(3);
+	assert!(lines(&rig).iter().any(|line| line.contains("lost its session history")));
+	eventually("both views to record the lost session history", || {
+		(hosted(&rig, room)["status"] == "reset" && hosted(&rig, dm)["status"] == "reset").then_some(())
+	});
+	assert!(!withdrawn(&rig, room) && !withdrawn(&rig, dm));
+	assert_eq!(progress(&hosted(&rig, first_turn)), super::feed::closed("done"));
+	assert!(lines(&rig).iter().any(|line| line == "room one"));
+
+	rig.room(4, "r1", "reply:room two", true);
+	rig.wait_for_cursor(4);
+	let replacement = eventually("a new room session view", || threads(&rig).get(2).copied());
+	assert_ne!(replacement, room);
+	assert!(read(workdir.join("opened.txt")).starts_with("new"));
+	assert!(lines(&rig).iter().any(|line| line == "room two"));
 	assert!(bot.stop().success());
 }
 
@@ -231,6 +274,9 @@ fn a_shared_agent_takes_a_rooms_setting_change_while_working_in_a_dm() {
 			(choice(room) && choice(dm)).then_some(())
 		},
 	);
+	for number in threads(&rig) {
+		assert_eq!(hosted(&rig, number)["shared_settings"], true);
+	}
 	assert_eq!(read(workdir.join("set.log")), "model \"large\"\n");
 	assert_eq!(logged_lines(&workdir, "runs.log").len(), 1);
 	std::fs::write(workdir.join("release"), "").unwrap();
@@ -353,6 +399,95 @@ fn a_setting_changed_on_a_parked_session_starts_its_process_and_applies() {
 	assert_eq!(state["turns"].as_array().unwrap().len(), 1, "the change ran a turn");
 	assert_eq!(threads(&rig), [thread], "the process showed another object");
 	assert!(bot.stop().success(), "the bot exited with a failure");
+}
+
+#[test]
+fn a_shared_settings_reopen_clears_only_a_confirmed_missing_session() {
+	let rig = hosting("bot-shared-settings-missing");
+	rig.idle_ms.set(Some(300));
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_cursor(1);
+	let room = first_listed_turn(&rig);
+	let word = opened(&rig);
+	let on = link(&rig, 1);
+
+	rig.direct(2, "c1", "reply:private one");
+	rig.wait_for_cursor(2);
+	let dm = eventually("the DM's separate view", || threads(&rig).get(1).copied());
+	let workdir = rig.dir.join("agent-workspace");
+	let group = rig.dir.join("groups/~agent");
+	eventually("the shared worker to finish closing", || {
+		(!group.exists()).then_some(())
+	});
+	let saved = rig.dir.join("shared-session.json");
+	assert!(serde_json::from_str::<Value>(&read(saved.clone())).unwrap().is_object());
+
+	let refusal = workdir.join("refuse-resume");
+	std::fs::write(&refusal, "-32603").unwrap();
+	act(&rig, 3, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
+	eventually("the ambiguous reopen failure", || {
+		rig.log().contains("The agent could not start again").then_some(())
+	});
+	assert!(serde_json::from_str::<Value>(&read(saved.clone())).unwrap().is_object());
+	assert!(!withdrawn(&rig, room) && !withdrawn(&rig, dm));
+	assert_eq!(hosted(&rig, room)["status"], "open");
+	assert_eq!(hosted(&rig, dm)["status"], "open");
+	eventually("the failed worker to finish closing", || {
+		(!group.exists()).then_some(())
+	});
+
+	std::fs::write(&refusal, []).unwrap();
+	act(&rig, 4, "bob", &on, "set", r#"{"id":"model","value":"large"}"#, &word);
+	eventually(
+		"the confirmed missing session and both views to record the loss",
+		|| {
+			(rig.log().contains("The shared agent lost its session history")
+				&& hosted(&rig, room)["status"] == "reset"
+				&& hosted(&rig, dm)["status"] == "reset")
+				.then_some(())
+		},
+	);
+	assert!(!withdrawn(&rig, room) && !withdrawn(&rig, dm));
+	assert_eq!(hosted(&rig, room)["turns"].as_array().unwrap().len(), 1);
+	assert_eq!(hosted(&rig, dm)["turns"].as_array().unwrap().len(), 1);
+	assert_eq!(read(saved).trim(), "null");
+	assert!(read(workdir.join("set.log")).is_empty());
+
+	rig.room(5, "r1", "reply:room two", true);
+	rig.wait_for_cursor(5);
+	assert!(read(workdir.join("opened.txt")).starts_with("new"));
+	assert!(lines(&rig).iter().any(|line| line == "room two"));
+	let replacement = link(&rig, 3);
+	eventually("the replacement to list its turn", || {
+		let current = *threads(&rig).get(2)?;
+		if !rig.rooms.join(format!("hosted-{current}.json")).is_file() {
+			return None;
+		}
+		(hosted(&rig, current)["turns"][0]["act_link"] == replacement).then_some(())
+	});
+	act(&rig, 6, "bob", &on, "set", r#"{"id":"model","value":"small"}"#, &word);
+	eventually("the old view's setting act to be refused", || {
+		rig.log()
+			.contains("it names a session view that is no longer current")
+			.then_some(())
+	});
+	assert!(read(workdir.join("set.log")).is_empty());
+	act(
+		&rig,
+		7,
+		"bob",
+		&replacement,
+		"set",
+		r#"{"id":"model","value":"large"}"#,
+		&word,
+	);
+	eventually("the current view's setting act to reach the agent", || {
+		(read(workdir.join("set.log")) == "model \"large\"\n").then_some(())
+	});
+	assert!(bot.stop().success());
 }
 
 #[test]

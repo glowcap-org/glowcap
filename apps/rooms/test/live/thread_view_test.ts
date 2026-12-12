@@ -36,7 +36,14 @@ import { setBody, Setting } from "../../web/ui/live/thread/Settings.tsx";
 import { ActionRun } from "../../web/ui/async_action.ts";
 import { askedTurn } from "../../web/ui/live/act.ts";
 import { askedAs } from "../../web/ui/live/transcript/Asked.tsx";
-import { publishedSession, sessionListsTurn } from "../../web/ui/live/transcript/PublishedWithin.tsx";
+import {
+	type PublishedSelection,
+	publishedSelectionAt,
+	publishedSession,
+	sessionListsTurn,
+} from "../../web/ui/live/transcript/PublishedWithin.tsx";
+import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import { fakeHandle } from "../support/managed_link.ts";
 import { offered, standingRow, SuggestRow, takesRow, useSuggest } from "../../web/ui/Suggest.tsx";
 import { contextPercent } from "../../web/ui/live/thread/context.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
@@ -109,6 +116,20 @@ Deno.test("a late session publication opens only from its own original timeline 
 	assert(!sessionListsTurn(thread, word, [{ ...line, withdrawn: true }], link), "withdrawal removes the fallback");
 	assert(!sessionListsTurn(thread, word, [], link), "the original line must still be present");
 	assertEquals(publishedSession(publications, { ...place, lineThread: "other" }, turn), null);
+
+	const route = { session: fakeHandle<ManagedRoomsSession>({}), key: "room seat before reconnect" };
+	const selected: PublishedSelection = {
+		place: { ...place, line: row.link, lineThread: undefined, thread: word },
+		turn: link,
+		route,
+		wanted: { ...turn, kind: THREAD_KIND, link: row.link },
+	};
+	assert(!sessionListsTurn({ ...thread, turns: [] }, word, [line], link), "the old turn ages out of the session");
+	assert(publishedSelectionAt(selected, turn, place, route) === selected, "the opened view keeps its original watch");
+	assertEquals(publishedSelectionAt(selected, { ...turn, link: "another turn" }, place, route), null);
+	assertEquals(publishedSelectionAt(selected, turn, { ...place, conv: "another room" }, route), null);
+	assertEquals(publishedSelectionAt(selected, turn, place, { ...route, key: "next room seat" }), null);
+	assertEquals(publishedSelectionAt(selected, turn, place, { ...route, session: fakeHandle({}) }), null);
 
 	const direct = { ...row, word: null };
 	const dm = { ...place, room: null, lineThread: undefined };

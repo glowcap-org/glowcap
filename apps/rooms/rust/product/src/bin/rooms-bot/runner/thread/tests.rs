@@ -261,6 +261,33 @@ async fn first_waiting(dirs: &Dirs, prompt: &str, idle: Duration) -> (Ran, Optio
 }
 
 #[tokio::test]
+async fn a_provider_that_closes_stdin_releases_its_worker_before_the_turn_deadline() {
+	let dirs = Dirs::new("bot-thread-closed-stdin");
+	// A large prompt cannot fit in the pipe before the provider closes it.
+	let mut invocation = invocation(&dirs, &"x".repeat(super::super::MAX_LINE_BYTES));
+	invocation.args = vec!["-c".into(), "exec 0<&-; exec sleep 30".into()];
+	let (_keep, mut shutdown) = watch::channel(false);
+	let opened = open(invocation, THREAD_IDLE, &dirs.place(), &mut shutdown)
+		.unwrap()
+		.ok()
+		.unwrap();
+	let (ran, live) = timeout(
+		Duration::from_secs(3),
+		hear(None, LONG, async |hearing| opened.first(hearing).await),
+	)
+	.await
+	.expect("the owner kept waiting for a provider whose input already closed");
+	assert!(matches!(ran.finish, Finish::Failed(FailureKind::Crash, _)));
+	assert!(
+		ran.notes
+			.iter()
+			.any(|note| note.starts_with("writing the harness's input failed"))
+	);
+	assert!(live.is_none());
+	assert!(!dirs.recorded(), "the process group still owns the worker record");
+}
+
+#[tokio::test]
 async fn the_next_turn_runs_on_the_same_process() {
 	let dirs = Dirs::new("bot-thread-next");
 	let (ran, live) = first(&dirs, "one").await;

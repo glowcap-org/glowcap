@@ -75,6 +75,7 @@ async fn invoke_with<R: Rooms>(
 		})
 	};
 	let feed = env.feed(inputs.id);
+	let accepts_answer_to = |key: &str| feed.as_ref().is_some_and(|feed| feed.accepts_answer_to(key));
 	let mut sink = |step| {
 		if let Some(feed) = &feed {
 			feed.step(step);
@@ -95,19 +96,7 @@ async fn invoke_with<R: Rooms>(
 			told = told.observing_session(|opened| session::keep_opened_shared(env, opened));
 		}
 		let told = match &feed {
-			Some(feed) => {
-				let (answering, replied) = feed.answers();
-				let told = told.answered(replied, answering, thread::REQUEST_WAIT).continuing(
-					feed.direct_run(|turn, scope| env.ledger.borrow_mut().bind_reply_route(env.store, turn, scope)),
-				);
-				match feed.room_asker() {
-					Some(author) if answering.questions => {
-						let conversation = inputs.conversation;
-						told.observing(move || env.rooms.asker_presence(conversation, author))
-					}
-					_ => told,
-				}
-			}
+			Some(feed) => session::ready_answers(env, inputs, feed, told).checking_requests(&accepts_answer_to),
 			None => told,
 		};
 		(open, told)
@@ -152,8 +141,8 @@ async fn invoke_with<R: Rooms>(
 		parked => parked,
 	};
 	let mut left = left;
-	if let Some(thread::Parked { live, shown, .. }) = parked {
-		let watch = inputs.shared.then(|| live.watch());
+	if let Some(thread::Parked { live, mut shown, .. }) = parked {
+		let watch = live.watch();
 		let prompt = match prompt_for(true) {
 			Ok(prompt) => prompt,
 			Err(error) => {
@@ -171,7 +160,7 @@ async fn invoke_with<R: Rooms>(
 		log_start(env, inputs, left);
 		match thread::take(live, prompt, env.harness, stop, inputs.shared).await {
 			Ok(taken) => {
-				if let Some(watch) = watch {
+				if inputs.shared {
 					turn_link::shared_view(
 						env,
 						watch,
@@ -179,10 +168,9 @@ async fn invoke_with<R: Rooms>(
 						inputs.route_stem,
 						feed.as_ref().map(|feed| (inputs.id, feed)),
 					);
-				} else if let Some(handle) = shown {
-					shown_threads::name_word(env, handle, inputs.conversation).await;
-					shown_threads::publish_direct(env, handle).await;
-					if let Some(feed) = &feed {
+				} else if shown.is_some() {
+					shown = shown_threads::show(env, Some(watch), inputs.origin.clone(), inputs.route_stem, 0).await;
+					if let (Some(feed), Some(handle)) = (&feed, shown) {
 						turn_link::running(env, (inputs.id, inputs.conversation, inputs.origin.kind), feed, handle)
 							.await;
 					}
@@ -235,6 +223,14 @@ async fn invoke_with<R: Rooms>(
 		Some(adapter) => adapter.scheduled_invocation(&turn),
 		None => env.harness.invocation(&turn),
 	};
+	if inputs.shared && invocation.resume.as_deref() != session {
+		return Ok(Ran {
+			finish: Finish::LostSession("the adapter cannot resume the saved session ID".into()),
+			heard: Heard::NeverRan,
+			session: None,
+			notes: Vec::new(),
+		});
+	}
 	if inputs.shared
 		&& let Stdin::Thread { thread, .. } = &mut invocation.stdin
 	{
@@ -278,7 +274,8 @@ async fn invoke_with<R: Rooms>(
 			);
 			None
 		} else {
-			let shown = shown_threads::show(env, Some(opened.watch()), inputs.origin.clone(), inputs.route_stem).await;
+			let shown =
+				shown_threads::show(env, Some(opened.watch()), inputs.origin.clone(), inputs.route_stem, 0).await;
 			if let (Some(feed), Some(shown)) = (&feed, shown) {
 				turn_link::running(env, (inputs.id, inputs.conversation, inputs.origin.kind), feed, shown).await;
 			}
@@ -297,6 +294,7 @@ async fn invoke_with<R: Rooms>(
 		park(env, inputs, kept, shown);
 		return Ok(ran);
 	}
+	let told = told.confirming_resume(inputs.shared && session.is_some());
 	runner::run(env.harness, invocation, told, &inputs.place, left, stop, &mut sink).await
 }
 
@@ -377,9 +375,17 @@ pub(super) async fn attempt<R: Rooms>(
 	} else {
 		None
 	};
+	if let Err(ended) = session::before_inbox(env, id, ends, stop) {
+		return Ok(ended);
+	}
 	let shared = scheduled.is_none() && env.config.shared_session();
 	let data_scope = env.ledger.borrow().scope(id).cloned();
 	let stem = store::data_stem(conversation, data_scope.as_ref());
+	let origin = shown_threads::Origin {
+		conversation: conversation.clone(),
+		kind: asked.kind,
+		direct_scope: data_scope.filter(|scope| scope.kind() == crate::bot::rooms::Kind::Direct),
+	};
 	let managed_workdir = env.store.workdir(&stem)?;
 	let triggers = asked.triggers.clone();
 	// Each turn's attachments live in its own managed directory. Fetch them
@@ -409,6 +415,9 @@ pub(super) async fn attempt<R: Rooms>(
 		return Ok(Run::CalledOff);
 	}
 	let Some(mut fetched) = fetched else {
+		if let Err(ended) = session::before_inbox(env, id, ends, stop) {
+			return Ok(ended);
+		}
 		return Ok(Run::GiveUp(Cause::decided(
 			None,
 			"the bot could not prepare the attachment inbox in time. Send the message again",
@@ -417,7 +426,7 @@ pub(super) async fn attempt<R: Rooms>(
 	};
 	// Scheduled turns use a fresh session, but share the bot's execution slot.
 	let _agent = if env.config.shared_session() {
-		match session::acquire(env, id, (asked, &stem), ends, stop).await {
+		match session::acquire(env, id, (&origin, &stem), ends, stop).await {
 			Ok(lease) => Some(lease),
 			Err(ended) => return Ok(ended),
 		}
@@ -459,7 +468,7 @@ pub(super) async fn attempt<R: Rooms>(
 		if let [trigger] = triggers.as_slice()
 			&& trigger
 				.command()
-				.is_some_and(|name| env.shown_threads.offers(&stem, name))
+				.is_some_and(|name| env.shown_threads.offers(&stem, &origin, name))
 		{
 			return Ok(trigger.text.clone());
 		}
@@ -538,11 +547,7 @@ pub(super) async fn attempt<R: Rooms>(
 			.triggers
 			.first()
 			.map_or_else(Default::default, |trigger| trigger.thread),
-		origin: &super::super::shown_threads::Origin {
-			conversation: conversation.clone(),
-			kind: asked.kind,
-			direct_scope: env.ledger.borrow().scope(id).cloned(),
-		},
+		origin: &origin,
 		state: &state,
 		home: &home,
 		inbox: inbox.as_deref(),
@@ -564,23 +569,26 @@ pub(super) async fn attempt<R: Rooms>(
 		None
 	};
 	let tag = format!("turn {}", id.0);
-	let (ran, fresh) = run_resuming(env, id, &inputs, stored.as_deref(), (spent, before), stop).await?;
+	let (mut ran, fresh) = run_resuming(env, id, &inputs, stored.as_deref(), (spent, before), stop).await?;
 	for note in &ran.notes {
 		env.store.log(&format!("{tag}: {note}"));
 	}
 	if scheduled.is_none() && !matches!(ran.finish, Finish::SessionNotSaved(_)) {
-		session::keep_session(env, (id, &stem), &tag, conversation, &ran, fresh);
+		session::keep_session(
+			env,
+			(id, &stem),
+			&tag,
+			conversation,
+			&mut ran,
+			(stored.as_deref(), fresh),
+		);
 	}
 	Ok(run_of(env, &tag, ran.finish))
 }
 
-/// Run the harness on the stored session, and once more on a new one when
-/// that crash proves the stored one unusable. Returns the last run and
-/// whether a new session was tried.
-///
-/// A crash proves the stored session unusable only when the agent never gave
-/// a sign that it reached the session. An agent that named it or began work
-/// was ended by something else, and the next run resumes it again.
+/// Resume the stored session. A shared session can only be cleared on a
+/// definite provider refusal, and the request that discovered the loss ends.
+/// Conversation scope can try a fresh run after a silent resume crash.
 async fn run_resuming<R: Rooms>(
 	env: &Env<'_, R>,
 	id: TurnId,
@@ -590,6 +598,12 @@ async fn run_resuming<R: Rooms>(
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<(Ran, bool), Error> {
 	let mut ran = run_once(env, id, inputs, stored, (spent, before), stop).await?;
+	if inputs.shared {
+		return Ok((ran, false));
+	}
+	if let Finish::ResumeMissing(detail) = ran.finish {
+		ran.finish = Finish::Failed(FailureKind::Crash, detail);
+	}
 	let tag = format!("turn {}", id.0);
 	if let (Some(session), Finish::Failed(FailureKind::Crash, detail), Heard::Silent) = (stored, &ran.finish, ran.heard)
 	{

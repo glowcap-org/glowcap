@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{
 	io::{BufRead, BufReader, Write},
 	path::Path,
-	process::{Child, ChildStdin, Command, Stdio},
+	process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 	sync::mpsc::{self, Receiver},
 	time::Duration,
 };
@@ -66,6 +66,22 @@ impl Adapter {
 	}
 
 	fn with_program(label: &str, dies: bool, script: &str) -> Self {
+		Self::with_stdout(label, dies, script, |stdout, send| {
+			for line in BufReader::new(stdout).lines() {
+				let Ok(line) = line else { return };
+				if send.send(serde_json::from_str(&line).unwrap()).is_err() {
+					return;
+				}
+			}
+		})
+	}
+
+	fn with_stdout(
+		label: &str,
+		dies: bool,
+		script: &str,
+		read: impl FnOnce(ChildStdout, mpsc::Sender<Value>) + Send + 'static,
+	) -> Self {
 		let scratch = Scratch::create(label);
 		let bin = scratch.join("bin");
 		std::fs::create_dir(&bin).unwrap();
@@ -92,14 +108,7 @@ impl Adapter {
 		let mut child = command.spawn().unwrap();
 		let (send, output) = mpsc::channel();
 		let stdout = child.stdout.take().unwrap();
-		std::thread::spawn(move || {
-			for line in BufReader::new(stdout).lines() {
-				let Ok(line) = line else { return };
-				if send.send(serde_json::from_str(&line).unwrap()).is_err() {
-					return;
-				}
-			}
-		});
+		std::thread::spawn(move || read(stdout, send));
 		Self {
 			input: child.stdin.take(),
 			child,
@@ -470,4 +479,158 @@ fn client_eof_starts_shutdown_while_a_harness_has_stopped_reading_its_input() {
 		start.elapsed() < Duration::from_secs(9),
 		"a stalled write delayed shutdown"
 	);
+}
+
+#[test]
+fn an_unconfirmed_answer_reaps_the_stalled_adapter_before_it_can_dispatch() {
+	use super::{
+		asking,
+		feed::hosting,
+		rig::{eventually, recorded_pid},
+	};
+	use nix::{
+		errno::Errno,
+		sys::signal::{Signal, kill},
+		unistd::Pid,
+	};
+	use std::os::unix::fs::PermissionsExt;
+
+	let mut rig = hosting("bot-adapter-answer-deadline");
+	let fake = Scratch::create("bot-adapter-question");
+	let program = fake.join("pi");
+	let script = PI.replace(
+		"printf '%s\\n' \"$@\" > \"$PI_ARGS\"",
+		"printf '%s\\n' \"$PPID\" > adapter.pid",
+	);
+	let started = r#"		echo '{"type":"agent_start"}'"#;
+	let settled = r#"		echo '{"type":"agent_settled"}' ;;"#;
+	let (before, turn) = script.split_once(started).unwrap();
+	let (_, after) = turn.split_once(settled).unwrap();
+	let question = r#"
+		echo '{"type":"extension_ui_request","id":"color","method":"select","title":"Which color?","options":["red","blue"]}' ;;
+	*'"type":"extension_ui_response"'*)
+		printf '%s\n' "$line" > delivered-answer ;;
+"#;
+	let script = format!("{before}{started}{question}{after}").replace("SESSION", SESSION);
+	std::fs::write(&program, script).unwrap();
+	std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+	let current = std::env::var_os("PATH").unwrap_or_default();
+	let paths = std::iter::once(fake.to_path_buf()).chain(std::env::split_paths(&current));
+	rig.path = Some(std::env::join_paths(paths).unwrap());
+
+	let bot = rig.serve(
+		json!({"harness": ["pi"], "permission": ["full"], "extensions": ["installed"]}),
+		None,
+	);
+	rig.room(1, "r1", "ask for a color", true);
+	let asked = asking::request(&rig, 1);
+	let transcript = asking::transcript(&rig, 1);
+	let workdir = rig.workdir("r1");
+	let adapter = Pid::from_raw(recorded_pid(&workdir, "adapter.pid"));
+	// Widen the window in which the adapter cannot dequeue its client input.
+	// The answer fits in the pipe and could reach Pi if the adapter resumes.
+	kill(adapter, Signal::SIGSTOP).unwrap();
+	let control = asking::control(&asked);
+	asking::call(
+		&rig,
+		&format!(r#"{transcript} {control} answer {{"choice":1,"text":""}}"#),
+	);
+	let outcomes = eventually("the answer's delivery outcome", || {
+		let outcomes = asking::settled(&rig);
+		(!outcomes.is_empty()).then_some(outcomes)
+	});
+	assert_eq!(
+		outcomes,
+		["answer refused: The bot couldn’t confirm sending the response."]
+	);
+	assert_eq!(
+		kill(adapter, Signal::SIGCONT),
+		Err(Errno::ESRCH),
+		"the adapter could still dispatch the answer"
+	);
+	assert!(!workdir.join("delivered-answer").exists());
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn an_answer_reaches_pi_while_the_adapters_stdout_is_blocked() {
+	let (before, turn) = PI.split_once(r#"		echo '{"type":"agent_start"}'"#).unwrap();
+	let (_, after) = turn.split_once(r#"		echo '{"type":"agent_settled"}' ;;"#).unwrap();
+	let turn = r#"		echo '{"type":"agent_start"}'
+		echo '{"type":"extension_ui_request","id":"color","method":"select","title":"Which color?","options":["red","blue"]}'
+		printf '%s' '{"type":"extension_ui_request","method":"notify","message":"'
+		head -c 3000000 /dev/zero | tr '\0' x
+		echo '"}'
+		echo '{"type":"extension_ui_request","method":"notify","message":"after the burst"}' ;;
+	*'"type":"extension_ui_response"'*)
+		printf '%s\n' "$line" > delivered-answer
+		echo '{"type":"extension_ui_request","method":"notify","message":"the answer reached Pi"}' ;;"#;
+	let script = format!("{before}{turn}{after}");
+	let (blocked, waiting) = mpsc::sync_channel(1);
+	let (resume, resumed) = mpsc::sync_channel(1);
+	let mut adapter = Adapter::with_stdout("bot-adapter-receipt-under-pressure", false, &script, move |stdout, send| {
+		let mut stdout = BufReader::new(stdout);
+		let mut line = String::new();
+		while stdout.read_line(&mut line).is_ok_and(|bytes| bytes > 0) {
+			let packet: Value = serde_json::from_str(&line).unwrap();
+			let question = packet["method"] == "elicitation/create";
+			if send.send(packet).is_err() {
+				return;
+			}
+			if question {
+				let burst = stdout.fill_buf().unwrap();
+				assert!(!burst.is_empty() && !burst.contains(&b'\n'), "read more than a piece of the burst");
+				blocked.send(()).unwrap();
+				resumed.recv_timeout(Duration::from_secs(10)).unwrap();
+			}
+			line.clear();
+		}
+	});
+	let (receipt, receipts) = mpsc::sync_channel(1);
+	let stderr = adapter.child.stderr.take().unwrap();
+	std::thread::spawn(move || {
+		for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+			if line.starts_with('\x1e') {
+				let _ = receipt.send(line);
+				return;
+			}
+		}
+	});
+	let meta = "dev.glowcap.answerWrittenStderr";
+	adapter.request(0, "initialize", json!({"protocolVersion": 2, "_meta": {(meta): true}}));
+	assert_eq!(adapter.until(0)[0]["result"]["_meta"][meta], true);
+	adapter.request(1, "session/new", json!({"cwd": adapter.cwd, "mcpServers": []}));
+	adapter.until(1);
+	adapter.request(2, "session/prompt", json!({
+		"sessionId": SESSION,
+		"prompt": [{"type": "text", "text": "ask a question"}]
+	}));
+	adapter.until(2);
+	let question = loop {
+		let packet = adapter.output.recv_timeout(Duration::from_secs(5)).unwrap();
+		if packet["method"] == "elicitation/create" {
+			break packet;
+		}
+	};
+	waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+	adapter.send(json!({
+		"jsonrpc": "2.0",
+		"id": question["id"],
+		"result": {"action": "accept", "content": {"answer": "blue"}, "_meta": {(meta): 27}}
+	}));
+	let reported = receipts.recv_timeout(Duration::from_secs(5));
+	resume.send(()).unwrap();
+	let updates = adapter.updates_until(|update| update["title"] == "the answer reached Pi");
+	let titles: Vec<&str> = updates.iter().filter_map(|update| update["title"].as_str()).collect();
+	assert_eq!(titles.len(), 3);
+	assert_eq!(titles[0].len(), 3_000_000);
+	assert_eq!(&titles[1..], ["after the burst", "the answer reached Pi"]);
+	let delivered = std::fs::read_to_string(Path::new(&adapter.cwd).join("delivered-answer")).unwrap();
+	assert_eq!(
+		serde_json::from_str::<Value>(&delivered).unwrap(),
+		json!({"id": "color", "type": "extension_ui_response", "value": "blue"})
+	);
+	drop(adapter.input.take());
+	assert!(adapter.child.wait().unwrap().success());
+	assert_eq!(reported.unwrap(), "\x1eGlowcap answer 000000000000001b 1");
 }

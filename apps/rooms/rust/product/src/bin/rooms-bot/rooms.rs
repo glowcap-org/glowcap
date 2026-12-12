@@ -54,14 +54,18 @@
 //!   fenced out once the workspace moved past the base.
 use rooms_services::session::attached::Introduction;
 use serde::{Deserialize, Serialize};
-use std::{fmt, future::Future, path::Path, time::Duration};
+use std::{future::Future, path::Path, time::Duration};
 
+mod errors;
 mod events;
+mod publication_routes;
 mod scope;
 mod spot;
+pub use errors::{OpenLiveError, RoomsError, RoomsErrorKind, TranscriptHostError};
 pub use events::{
 	Batch, Body, Change, ConversationId, Cursor, DirectCall, DirectRetirement, DirectWork, Incoming, Kind, Line, Sender,
 };
+pub use publication_routes::PublicationRoutes;
 pub use scope::Scope;
 pub use spot::Spot;
 pub mod captp;
@@ -279,61 +283,6 @@ pub enum Echo {
 	/// past the read bound, so its absence proves nothing.
 	Unknowable,
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RoomsErrorKind {
-	/// The session refused this request. Repeating it unchanged will not help.
-	/// This is a verdict on the request, never on the bot's access.
-	Refused,
-	/// The session does not admit the bot's access: the link is unknown or out
-	/// of scope. This is a verdict on the access, never on one request, and it
-	/// ends serving as a revoked access does.
-	Denied,
-	/// The bot's access is paused. It resumes when its grantor resumes it.
-	Paused,
-	/// The bot's access is revoked. Only a new grant restores it.
-	Revoked,
-	/// The session cannot be reached, did not answer usefully, or asked for
-	/// the same request again soon. The request is tried again with backoff,
-	/// and never sooner than a wait the session advised.
-	Unreachable,
-	/// A send's outcome is unknown. Observe the same operation.
-	Uncertain,
-	/// The file to save is already there.
-	Exists,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RoomsError {
-	pub kind: RoomsErrorKind,
-	pub message: String,
-	/// How long the session asked the bot to wait before it tries the same
-	/// request again, when it refused it for pacing.
-	pub retry_after: Option<Duration>,
-	/// Whether the session refused the request before it dispatched anything
-	/// or held a receipt for it, as an admission refusal proves. Such a
-	/// request is known not sent.
-	pub refused_before_dispatch: bool,
-	/// The failure code the session refused the request with, when it named one.
-	pub code: Option<rooms_application::failure::FailureCode>,
-}
-impl RoomsError {
-	pub fn new(kind: RoomsErrorKind, message: impl ToString) -> Self {
-		Self {
-			kind,
-			message: message.to_string(),
-			retry_after: None,
-			refused_before_dispatch: false,
-			code: None,
-		}
-	}
-}
-impl fmt::Display for RoomsError {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		self.message.fmt(f)
-	}
-}
-impl std::error::Error for RoomsError {}
 
 /// Whether a read of activity waits for news.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -575,6 +524,21 @@ pub trait Rooms {
 	/// leaves nothing hosted. The object lasts as the connection does, and a
 	/// later call that names it after that connection ended is refused unsent.
 	fn host<K: Live>(&self, state: &K, share: &Share) -> impl Future<Output = Result<Hosted, RoomsError>>;
+	/// Host the turn's transcript within its preparation budget. A remote
+	/// admission may still need cleanup after the caller gives up its wait.
+	fn host_transcript(
+		&self,
+		state: &Transcript,
+		share: &Share,
+		until: tokio::time::Instant,
+	) -> impl Future<Output = Result<Hosted, TranscriptHostError>> {
+		async move {
+			tokio::time::timeout_at(until, self.host(state, share))
+				.await
+				.unwrap_or_else(|_| Err(RoomsError::transcript_host_timed_out()))
+				.map_err(|error| TranscriptHostError::Open(OpenLiveError::Failed(error)))
+		}
+	}
 	/// Open `state` as a live object of its kind with no share of its own,
 	/// alone or at a number of the object hosted as a parent. Each share of
 	/// the parent leads to it by that number, as that share shows it, and it
@@ -585,6 +549,43 @@ pub trait Rooms {
 		state: &K,
 		under: Option<(Handle, rooms_application::live::Held)>,
 	) -> impl Future<Output = Result<Handle, RoomsError>>;
+	/// Open within one deadline, including attachment setup. The transport
+	/// reports the exact attachment if a dispatched open goes unconfirmed.
+	/// The default is for a stand-in whose open commits on the poll that
+	/// returns its result.
+	fn open_standing_thread(
+		&self,
+		state: &rooms_application::agents::thread::Thread,
+		limit: Duration,
+	) -> impl Future<Output = Result<Handle, OpenLiveError>> {
+		async move {
+			match tokio::time::timeout(limit, self.open(state, None)).await {
+				Ok(opened) => opened.map_err(OpenLiveError::Failed),
+				Err(_) => Err(OpenLiveError::Failed(RoomsError::standing_open_timed_out())),
+			}
+		}
+	}
+	/// Open the operator root on the attachment already hosting its transcript.
+	/// A dispatched open can outlive the answer deadline.
+	fn open_operator(
+		&self,
+		state: &rooms_application::agents::bot::Bot,
+		connection: u64,
+		limit: Duration,
+	) -> impl Future<Output = Result<Handle, OpenLiveError>> {
+		async move {
+			// The file stand-in has only its initial attachment.
+			if connection != 0 {
+				return Err(OpenLiveError::Failed(RoomsError::gone_live_object(
+					"the attachment hosting the transcript ended",
+				)));
+			}
+			match tokio::time::timeout(limit, self.open(state, None)).await {
+				Ok(opened) => opened.map_err(OpenLiveError::Failed),
+				Err(_) => Err(OpenLiveError::Failed(RoomsError::operator_open_timed_out())),
+			}
+		}
+	}
 	/// Name the object hosted as `target` by the number `number` of the one
 	/// hosted as `parent`, both on one connection, so each share of the
 	/// parent leads to it as an object opened under it would. Each lasts as
@@ -608,6 +609,14 @@ pub trait Rooms {
 	) -> impl Future<Output = Result<Shared, RoomsError>>;
 	/// Rooms whose exact installed seat changed since the previous read.
 	fn publication_seats_changed(&self) -> impl Future<Output = Vec<ConversationId>> {
+		std::future::pending()
+	}
+	/// The last workspace inspection started before a view was admitted.
+	fn publication_probe(&self) -> u64 {
+		0
+	}
+	/// The latest completed inspection used to retire departed views.
+	fn publication_routes(&self) -> impl Future<Output = PublicationRoutes> {
 		std::future::pending()
 	}
 	/// Advertise a standing watch through this conversation's current seat.

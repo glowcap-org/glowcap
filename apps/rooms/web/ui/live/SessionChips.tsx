@@ -33,34 +33,19 @@
 // (`transcript/waiting.ts`). Each follow is shared with any view that wants
 // the same object. A session that ended or went away draws no chip, and the
 // menu lists one that lost contact as lost.
-import {
-	lazy,
-	memo,
-	type ReactNode,
-	Suspense,
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useMemo,
-	useState,
-} from "react";
+import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
-import { liveOpenedFallback, liveOpenedPart, liveProgressWords, liveSessionsLabel } from "../../../lib/text/live.ts";
-import { liveLoading } from "../../../lib/text/live_parts.ts";
-import { loadLiveOpened } from "../chunks.ts";
+import { liveProgressWords, liveSessionsLabel } from "../../../lib/text/live.ts";
 import { useChipEntrances } from "./chip_entrance.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { useConversationPosting, useRoomsProjection } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
 import { keyOf, selectedFrom, type Wanted } from "../session/managed/following.ts";
 import { sessionWanted } from "./session_thread.ts";
 import { useSessionReading } from "./session_reading.ts";
 import type { StandingSession } from "./SessionRow.tsx";
-import type { LiveLineKind } from "./kind.ts";
+import { HeldView } from "./HeldView.tsx";
 import { liveKind } from "./kinds.ts";
-import { LiveNote } from "./LiveNote.tsx";
-import { OpenedCard } from "./OpenedCard.tsx";
 import { LivePlaceProvider, turnLink, useLinePlace, usePublicTurnPlace } from "./place.ts";
 import {
 	type Listed,
@@ -73,17 +58,7 @@ import {
 } from "./SessionStanding.tsx";
 import { waitingNotice, waitingSaid, waitsOnReader } from "./transcript/waiting.ts";
 
-const LiveOpened = lazy(loadLiveOpened);
-
-/** The session's glyph while its view loads. */
-const SESSION: LiveLineKind = { icon: "session", shape: "conversation", read: () => null };
-
-function noRetry() {}
-
 const transcriptLine = liveKind(TRANSCRIPT_KIND);
-
-/** A turn's glyph while its record loads. */
-const TURN: LiveLineKind = transcriptLine ?? SESSION;
 
 /** How many of a conversation's sessions the page follows for their chips,
  * newest first. Each costs its session up to four follows (the turn, the
@@ -246,37 +221,11 @@ function SelectedSession({ record, conversation, open, close }: {
 		<LivePlaceProvider value={selectedPlace}>
 			<HeldView
 				word={kind === "turn" ? TRANSCRIPT_KIND : THREAD_KIND}
-				kind={kind === "turn" ? TURN : SESSION}
 				whole={whole}
 				open={open}
 				onClose={close}
 			/>
 		</LivePlaceProvider>
-	);
-}
-
-/** A view a chip opened, which loads with the line's opened views. */
-function HeldView(
-	{ word, kind, whole, open, onClose }: {
-		word: string;
-		kind: LiveLineKind;
-		whole: Wanted;
-		open: boolean;
-		onClose: () => void;
-	},
-) {
-	return (
-		<ErrorBoundary part={liveOpenedPart}>
-			<Suspense
-				fallback={
-					<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={onClose} compact>
-						<LiveNote note={liveLoading} retry={false} onRetry={noRetry} />
-					</OpenedCard>
-				}
-			>
-				<LiveOpened word={word} whole={whole} open={open} onClose={onClose} />
-			</Suspense>
-		</ErrorBoundary>
 	);
 }
 

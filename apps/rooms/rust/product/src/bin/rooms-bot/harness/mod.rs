@@ -179,10 +179,10 @@ pub trait Thread: Send {
 	fn reported_answer(&mut self, key: &str, answer: Option<Answer>) -> (Exchanged, Option<u64>) {
 		(self.answer(key, answer), None)
 	}
-	/// Whether a line is a private provider-write notification. A malformed
-	/// notification is consumed without settling a receipt.
-	fn answer_written(&self, _line: &str) -> Option<Option<(u64, bool)>> {
-		None
+	/// Whether this invocation starts the built-in adapter with its separate
+	/// provider-write receipt lane.
+	fn provider_answer_receipts(&self) -> bool {
+		false
 	}
 	/// The lines that close the session before the input ends. The thread
 	/// settles once the harness answers them, and at once when it has no
@@ -329,6 +329,11 @@ pub enum Signal {
 	/// as it finished, gives its answers in order.
 	Final(String),
 	Failure(FailureKind, String),
+	/// The provider explicitly reported that this saved session is missing.
+	ResumeMissing {
+		session: String,
+		detail: String,
+	},
 	/// The harness took the message with this name.
 	Taken(String),
 	/// The harness finished answering, with an answer or a failure. It names
@@ -389,6 +394,10 @@ pub trait Harness {
 	}
 	/// Classify an exit that produced no final answer.
 	fn exit(&self, code: Option<i32>, stderr_tail: &str) -> Option<(FailureKind, String)>;
+	/// Some providers report a missing session only on their diagnostic stream.
+	fn resume_missing_at_exit(&self, _asked: &str, _code: Option<i32>, _stderr_tail: &str) -> bool {
+		false
+	}
 }
 
 /// One registry row. Adding an adapter is one file and one row here. `build`

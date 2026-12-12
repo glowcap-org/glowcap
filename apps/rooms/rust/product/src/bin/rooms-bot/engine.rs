@@ -62,7 +62,7 @@ pub(crate) use env::{access_of, ends_serving};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 pub use head::head;
 use lanes::{Lanes, Left};
-pub use operator::close as close_operator;
+pub use operator::{close as close_operator, run as run_operator};
 use reaching::{Reached, Reaching};
 use read::{ReadPace, read_backoff};
 pub use settle_old::settle_old_lines;

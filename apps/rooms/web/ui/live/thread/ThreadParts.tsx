@@ -36,6 +36,7 @@ export const THREAD_PROGRESS: Readonly<Record<Thread["status"], ProgressWord>> =
 	open: "idle",
 	closed: "done",
 	lost: "lost",
+	reset: "lost",
 };
 
 /** The session's name where its line stands, or its harness outside one. */

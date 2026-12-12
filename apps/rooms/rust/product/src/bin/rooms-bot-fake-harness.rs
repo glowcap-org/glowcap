@@ -141,6 +141,10 @@ fn main() {
 	}
 	record_environment();
 	let directed = directive(&prompt);
+	if let (Some(session), Some(("missing-resume:", _))) = (&resumed, &directed) {
+		emit(&json_line("missing", session));
+		std::process::exit(1);
+	}
 	if let (Some(_), Some((key @ ("reject-resume:" | "reject-resume-crash" | "reject-resume-slow:"), text))) =
 		(&resumed, &directed)
 	{
@@ -185,7 +189,7 @@ fn main() {
 			emit(&json_line("final", &text));
 			std::process::exit(1);
 		}
-		"reply:" | "reject-resume:" => emit(&json_line("final", &text)),
+		"reply:" | "reject-resume:" | "missing-resume:" => emit(&json_line("final", &text)),
 		"fail:" => {
 			let (kind, message) = text.split_once(' ').unwrap_or((text.as_str(), ""));
 			emit(&serde_json::json!({"failure": kind, "message": message}).to_string());

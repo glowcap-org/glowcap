@@ -6,11 +6,11 @@ use std::sync::{
 	Arc,
 	atomic::{AtomicUsize, Ordering},
 };
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 
 /// While a write prevents the turn from reading, bound the events buffered
 /// behind it. Ordinary startup and reopened settings have no such barrier.
-const ANSWER_BACKLOG: usize = 64;
+pub(super) const ANSWER_BACKLOG: usize = 64;
 
 /// What the task that holds a thread tells the turn under way.
 pub(super) enum Event {
@@ -53,9 +53,20 @@ struct Output {
 struct Pending {
 	writes: AtomicUsize,
 	backlog: Arc<Semaphore>,
+	retiring: watch::Sender<bool>,
 }
 
 pub(super) struct InFlight(Arc<Pending>);
+
+impl InFlight {
+	/// Stop the process owner even if transcript output has reached its bound.
+	/// Keep the reservation until the owner has fenced the provider.
+	pub(super) async fn retire(&self, mut ended: watch::Receiver<()>) {
+		self.0.retiring.send_replace(true);
+		self.0.backlog.close();
+		let _ = ended.changed().await;
+	}
+}
 
 impl Drop for InFlight {
 	fn drop(&mut self) {
@@ -74,11 +85,15 @@ impl Publisher {
 		let pending = Arc::new(Pending {
 			writes: AtomicUsize::new(0),
 			backlog: Arc::new(Semaphore::new(ANSWER_BACKLOG)),
+			retiring: watch::channel(false).0,
 		});
 		(Self { output, pending }, Events { ready, writing: None })
 	}
 
 	async fn permit(&self) -> Option<Option<OwnedSemaphorePermit>> {
+		if *self.pending.retiring.borrow() {
+			return None;
+		}
 		if self.pending.writes.load(Ordering::Acquire) == 0 {
 			return Some(None);
 		}
@@ -95,6 +110,19 @@ impl Publisher {
 				_permit: permit,
 			});
 		}
+	}
+
+	pub(super) fn retirement(&self) -> watch::Receiver<bool> {
+		self.pending.retiring.subscribe()
+	}
+
+	/// The last event may follow a full backlog. It has a fixed extra slot,
+	/// since the owner must be able to finish before an answer can settle.
+	pub(super) fn ended(&self, ended: Ended) {
+		let _ = self.output.send(Output {
+			value: Value::Event(Event::Ended(ended)),
+			_permit: None,
+		});
 	}
 
 	pub(super) async fn answer(&self) -> Option<(oneshot::Sender<Event>, InFlight)> {
@@ -176,5 +204,36 @@ mod tests {
 		assert!(output.tell(Event::Uncancellable).now_or_never().is_none());
 		drop(events);
 		output.tell(Event::Uncancellable).await;
+	}
+
+	#[tokio::test]
+	async fn retirement_unblocks_the_process_owner_before_the_answer_settles() {
+		use futures_util::FutureExt;
+		let (output, mut events) = Publisher::channel();
+		let (settle, writing) = output.answer().await.unwrap();
+		for _ in 0..ANSWER_BACKLOG {
+			output.tell(Event::Uncancellable).await;
+		}
+		let mut blocked = std::pin::pin!(output.tell(Event::Uncancellable));
+		assert!(blocked.as_mut().now_or_never().is_none());
+
+		let (ended, fenced) = watch::channel(());
+		let mut retirement = std::pin::pin!(writing.retire(fenced));
+		assert!(retirement.as_mut().now_or_never().is_none());
+		blocked.await;
+		output.ended(Ended {
+			code: None,
+			tail: String::new(),
+			notes: Vec::new(),
+		});
+		assert!(events.recv().now_or_never().is_none());
+		drop(ended);
+		retirement.await;
+		settle.send(Event::Signals(Vec::new(), None)).ok().unwrap();
+		assert!(matches!(events.recv().await, Some(Event::Signals(..))));
+		for _ in 0..ANSWER_BACKLOG {
+			assert!(matches!(events.recv().await, Some(Event::Uncancellable)));
+		}
+		assert!(matches!(events.recv().await, Some(Event::Ended(_))));
 	}
 }

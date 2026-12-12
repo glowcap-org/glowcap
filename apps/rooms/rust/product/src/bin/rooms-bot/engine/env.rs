@@ -211,6 +211,16 @@ impl<'a, R: Rooms> Env<'a, R> {
 		RefMut::map(self.harness_sessions.borrow_mut(), |sessions| &mut sessions.words)
 	}
 
+	/// Clear a provider-confirmed loss before retiring any standing view.
+	/// The caller holds the shared agent lease while settling the loss.
+	pub(super) fn clear_missing_shared_session(&self) -> Result<(), crate::bot::error::Error> {
+		self.harness_sessions
+			.borrow_mut()
+			.keep_shared(self.store, self.harness.name(), None)?;
+		self.shown_threads.forget_shared();
+		Ok(())
+	}
+
 	/// Whether the link has answered and is stored: see [`Env::new`].
 	pub fn is_linked(&self) -> bool {
 		*self.linked.borrow()

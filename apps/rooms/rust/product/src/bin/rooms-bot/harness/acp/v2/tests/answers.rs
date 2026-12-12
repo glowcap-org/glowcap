@@ -10,21 +10,21 @@ fn transport_receipts_require_both_ends_to_offer_them() {
 	};
 	let (mut run, opening) = Run::open(built_in());
 	assert!(answer_delivery::offered(&opening["params"]));
-	let written = answer_delivery::notification(12, true);
-	assert_eq!(run.client.answer_written(&written), None);
+	assert!(run.client.provider_answer_receipts());
 	run.respond(0, initialized(false));
-	assert_eq!(run.client.answer_written(&written), None);
+	assert!(!run.client.answer_receipts);
 
 	let mut offers = initialized(false);
 	answer_delivery::offer(&mut offers);
 	let (mut run, opening) = Run::open(setup());
 	assert!(!answer_delivery::offered(&opening["params"]));
 	run.respond(0, offers.clone());
-	assert_eq!(run.client.answer_written(&written), None);
+	assert!(!run.client.provider_answer_receipts());
+	assert!(!run.client.answer_receipts);
 
 	let (mut run, _) = Run::open(built_in());
 	run.respond(0, offers);
-	assert_eq!(run.client.answer_written(&written), Some(Some((12, true))));
+	assert!(run.client.answer_receipts);
 	run.respond(1, json!({"sessionId": SESSION}));
 	run.inserted(2, "u1");
 	run.state("running");
