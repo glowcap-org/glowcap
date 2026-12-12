@@ -36,6 +36,7 @@ impl Feed {
 			queue.extend(record.take());
 			*state = Lifecycle::Idle { end: None };
 		}
+		self.retire_direct_offer(rooms);
 		self.flush(rooms).await
 	}
 
@@ -58,7 +59,7 @@ pub async fn end_running<R: Rooms>(
 	if settle_agent_line(env, id, stop, None).await? == Settling::Stopped {
 		return Ok(Next::Stopped);
 	}
-	env.ledger.borrow_mut().done(env.store, id)?;
+	crate::bot::engine::deliver::finish(env, id)?;
 	env.store.log(&format!("turn {} ended because {why}", id.0));
 	if let Some(feed) = env.feed(id) {
 		feed.stopped();

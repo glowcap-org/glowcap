@@ -269,7 +269,7 @@ async fn post<D>(
 		}
 		if let Some(scope)=scope {
 			let grant=live.grant.clone();
-			live.view.require_snapshot(move|current|scope.matches(&grant,current));
+			live.view.require_snapshot(move|current|scope.matches_posting_route(&grant,current));
 		}
 		let (live, conversation) = (&live, &conversation);
 		let result = until_applied(turn, || async move {

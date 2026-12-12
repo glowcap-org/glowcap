@@ -16,6 +16,8 @@ use rooms_application::session::effect::Reply;
 pub(crate) enum Observed {
 	/// It posts a line.
 	Line,
+	/// It has a Line outcome ready to settle.
+	LineSettlement,
 	/// It edits a line that is already posted.
 	Edit,
 	/// It opens a direct conversation.
@@ -57,6 +59,8 @@ points! {
 	/// The observation of a posted line expires at once, as the observation
 	/// deadline does, so its executor pauses and keeps its receipt place.
 	ExpireLineObservation = "expire-line-observation",
+	/// The executor pauses before submitting the first line settlement.
+	PauseLineSettlement = "pause-line-settlement",
 	/// The observation of a line's edit expires at once, in the same way.
 	ExpireEditObservation = "expire-edit-observation",
 	/// The observation of a direct-message open expires at once, in the same
@@ -115,6 +119,7 @@ impl SessionFault {
 	fn observes(self) -> Option<Observed> {
 		match self {
 			Self::ExpireLineObservation => Some(Observed::Line),
+			Self::PauseLineSettlement => Some(Observed::LineSettlement),
 			Self::ExpireEditObservation => Some(Observed::Edit),
 			Self::ExpireOpenObservation => Some(Observed::Open),
 			_ => None,

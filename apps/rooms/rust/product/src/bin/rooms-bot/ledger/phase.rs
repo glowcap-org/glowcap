@@ -199,7 +199,7 @@ impl Phase {
 	pub(super) fn is_open(&self) -> bool {
 		!matches!(self, Self::Done { .. })
 	}
-	pub(super) fn conversation(&self) -> Option<&ConversationId> {
+	pub fn conversation(&self) -> Option<&ConversationId> {
 		match self {
 			Self::Running { asked, .. } => Some(&asked.conversation),
 			Self::Sending { conversation, .. } => Some(conversation),

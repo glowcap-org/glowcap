@@ -326,6 +326,10 @@ impl<H: Handles> Hosting<H> {
 		let owner = self.objects.get(&object)?.owner;
 		Some((owner, &self.processes.get(&owner)?.who))
 	}
+	/// Whether this object still accepts work from its owning process.
+	pub fn is_open(&self, object: ObjectId) -> bool {
+		self.objects.get(&object).is_some_and(|entry| entry.closed_at.is_none())
+	}
 	/// A reader arrived at an object, and the session found the access of
 	/// the process that opened it so. A paused process's objects admit no
 	/// reader. One whose access ended has everything it opened withdrawn, so

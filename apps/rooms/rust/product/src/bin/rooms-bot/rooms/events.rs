@@ -154,3 +154,22 @@ pub struct Batch {
 	pub unavailable: bool,
 	pub unreadable: usize,
 }
+
+/// A private continuation request from the workspace that hosts this bot.
+pub struct DirectCall {
+	pub handle: super::Handle,
+	pub request: rooms_glowcap::client::direct::continuation::ProcessRequest,
+	pub reply: glowcap::Resolver,
+}
+
+/// Retire one token on its last authorized route and its original host.
+pub struct DirectRetirement {
+	pub handle: super::Handle,
+	pub scope: super::Scope,
+	pub turn: [u8; 32],
+}
+
+pub enum DirectWork {
+	Call(DirectCall),
+	Retire(DirectRetirement),
+}

@@ -65,6 +65,7 @@ pub(super) fn run() {
 		custody,
 		outgoing: List::default(),
 		bridges: List::new(vec![witness.clone()]).unwrap(),
+		continuations: Default::default(),
 		effects: List::default(),
 	};
 	let encoded = records::encode(&record).unwrap();

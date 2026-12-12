@@ -7,6 +7,7 @@ pub(in crate::session::managed) struct Writer {
 	pub(in crate::session::managed) host: Host,
 	root: RefCell<Option<(Ref, Ref)>>,
 	lock: Mutex<()>,
+	pub(in crate::session::managed) continuation: crate::session::managed::continuation::Mailbox,
 	pub(in crate::session::managed) trouble: RefCell<Option<Box<ExecutionReporter>>>,
 }
 impl Writer {
@@ -20,6 +21,7 @@ impl Writer {
 			host,
 			root: RefCell::new(None),
 			lock: Mutex::new(()),
+			continuation: Default::default(),
 			trouble: RefCell::new(None),
 		}
 	}
@@ -67,6 +69,24 @@ impl Writer {
 		let _serial = self.lock.lock().await;
 		self.host.send(source, verb, args).await
 	}
+	/// Recover the original receipt before reshaping a result whose handle
+	/// expired. The root can finish settlement after the sender loses rights.
+	pub(super) async fn settlement_status<P: Deadline>(
+		&self,
+		platform: &P,
+		id: &str,
+		source: &Ref,
+	) -> Result<Argument> {
+		let args = [id.into(), source.clone().into()];
+		platform
+			.within(
+				OBSERVATION_MS,
+				self.idempotent(super::super::content::receipts::SETTLEMENT_STATUS, &args),
+			)
+			.await
+			.ok_or_else(|| paused("settlement observation deadline expired"))?
+	}
+
 	pub async fn derive(&self, terms: PolicyValue, depth: u16, powers: ControlPowers) -> Result<(Ref, Ref)> {
 		let _serial = self.lock.lock().await;
 		let root = self.root()?;

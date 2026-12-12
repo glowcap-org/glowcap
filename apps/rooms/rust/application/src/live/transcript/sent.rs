@@ -66,7 +66,7 @@ impl Change {
 	pub(super) fn held(&self, out: &mut Numbers) {
 		match self {
 			Self::Stop(control) => stop(control, out),
-			Self::Within(within) => out.linked.push(within.reference),
+			Self::Within(within) => out.linked.extend(within.iter().map(|link| link.reference)),
 			Self::Open(entry) => entry.held(out),
 			Self::Rewrite { body, .. } => body.held(out),
 			Self::Title(_)

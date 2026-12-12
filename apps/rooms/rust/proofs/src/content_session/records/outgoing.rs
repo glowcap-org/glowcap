@@ -5,6 +5,10 @@ use rooms_application::content::session::outgoing::{Origin, Update};
 fn update() -> Update {
 	Update {
 		origin: Origin {
+			posting: Some(rooms_application::content::session::outgoing::Posting::new(
+				Some(key(4, 2)),
+				[7; 33],
+			)),
 			line: key(1, 2),
 			source: key(1, 2),
 			route: key(1, 1),
@@ -27,6 +31,7 @@ fn update() -> Update {
 pub(super) fn run() {
 	diagnostic_reservation();
 	origin_links();
+	posting_grant();
 	let mut custody = custody::Custody::<References>::default();
 	custody.set_next_identity(rooms_application::fields::SafeInteger::new(4).unwrap());
 	custody
@@ -59,6 +64,7 @@ pub(super) fn run() {
 		custody,
 		outgoing: List::default(),
 		bridges: Default::default(),
+		continuations: Default::default(),
 		effects: List::new(vec![receipt]).unwrap(),
 	};
 	let encoded = records::encode(&record).unwrap();
@@ -241,6 +247,7 @@ fn diagnostic_reservation() {
 			custody: Default::default(),
 			outgoing: Default::default(),
 			bridges: Default::default(),
+			continuations: Default::default(),
 			effects: List::new(vec![receipt]).unwrap(),
 		};
 		let page = vec![0; records::PAGE_BYTES];
@@ -272,4 +279,63 @@ fn origin_links() {
 	// A reservation measures the stored bytes, so links raise the charge.
 	let bytes = |origin: &Origin| serde_json::to_vec(origin).unwrap().len();
 	assert!(bytes(&linked) > bytes(&bare));
+}
+
+fn posting_grant() {
+	use rooms_application::{content::session::records::continuation::Route, room::message::LineId};
+	let origin = update().origin;
+	let prompt = LineId::new(origin.id.get()).unwrap();
+	let conversation = &origin.conversation;
+	let route = Route {
+		access: origin.route,
+		inbox: key(4, 2),
+	};
+	assert_eq!(origin.posting_grant(prompt, conversation, route), Some([7; 33]));
+	assert_eq!(origin.posting_grant(LineId::new(3).unwrap(), conversation, route), None);
+	assert_eq!(
+		origin.posting_grant(
+			prompt,
+			conversation,
+			Route {
+				access: key(1, 2),
+				..route
+			}
+		),
+		None
+	);
+	assert_eq!(
+		origin.posting_grant(
+			prompt,
+			conversation,
+			Route {
+				inbox: key(4, 3),
+				..route
+			}
+		),
+		None
+	);
+	assert_eq!(
+		origin.posting_grant(prompt, &workspace::Id::new("another".into()).unwrap(), route),
+		None
+	);
+	let mut opening = origin.clone();
+	opening.posting = Some(rooms_application::content::session::outgoing::Posting::new(
+		None, [7; 33],
+	));
+	assert_eq!(opening.posting_grant(prompt, conversation, route), Some([7; 33]));
+	assert_eq!(
+		opening.posting_grant(
+			prompt,
+			conversation,
+			Route {
+				access: key(1, 2),
+				..route
+			}
+		),
+		None
+	);
+	let mut stored = serde_json::to_value(&origin).unwrap();
+	stored.as_object_mut().unwrap().remove("posting");
+	let legacy = serde_json::from_value::<Origin>(stored).unwrap();
+	assert_eq!(legacy.posting_grant(prompt, conversation, route), None);
 }

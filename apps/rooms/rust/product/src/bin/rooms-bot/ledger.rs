@@ -31,6 +31,7 @@ pub use admission::Scheduled;
 pub use flight::{AgentLine, Flight, Slot};
 mod phase;
 mod replaced;
+mod reply_route;
 pub use phase::{Asked, Attempt, Content, Covered, Part, Phase, Progress, Runs, TurnId};
 pub use replaced::{MAX_REPLACED, Replaced, Unlisted};
 
@@ -70,6 +71,8 @@ struct Document {
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	private: BTreeMap<TurnId, crate::bot::direct_context::Speech>,
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	reply_routes: BTreeMap<TurnId, crate::bot::rooms::Scope>,
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	agent: BTreeMap<TurnId, AgentLine>,
 	cursor: Cursor,
 	/// The number the first event after the cursor gets.
@@ -104,6 +107,7 @@ struct Document {
 pub struct Ledger {
 	scheduled: BTreeMap<TurnId, admission::Occurrence>,
 	private: BTreeMap<TurnId, crate::bot::direct_context::Speech>,
+	reply_routes: BTreeMap<TurnId, crate::bot::rooms::Scope>,
 	agent: BTreeMap<TurnId, AgentLine>,
 	cursor: Cursor,
 	cursor_seq: Seq,
@@ -190,9 +194,11 @@ impl Ledger {
 			));
 		}
 		flight::validate(&document.agent, &rows)?;
+		reply_route::validate(&document.reply_routes, &document.private, &rows)?;
 		Ok(Some(Self {
 			scheduled: document.scheduled,
 			private: document.private,
+			reply_routes: document.reply_routes,
 			agent: document.agent,
 			cursor: document.cursor,
 			cursor_seq: document.cursor_seq,
@@ -228,6 +234,7 @@ impl Ledger {
 		let ledger = Self {
 			scheduled: BTreeMap::new(),
 			private: BTreeMap::new(),
+			reply_routes: BTreeMap::new(),
 			agent: BTreeMap::new(),
 			cursor,
 			cursor_seq: Seq(0),
@@ -249,6 +256,7 @@ impl Ledger {
 		let document = Document {
 			scheduled: self.scheduled.clone(),
 			private: self.private.clone(),
+			reply_routes: self.reply_routes.clone(),
 			agent: self.agent.clone(),
 			cursor: self.cursor.clone(),
 			cursor_seq: self.cursor_seq,
@@ -554,6 +562,7 @@ impl Ledger {
 			*phase = Phase::Done { covered };
 			next.close_occurrence(id);
 			next.private.remove(&id);
+			next.reply_routes.remove(&id);
 			next.agent.remove(&id);
 			Ok(())
 		})

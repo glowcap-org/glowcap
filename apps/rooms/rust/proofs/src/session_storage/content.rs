@@ -100,6 +100,7 @@ fn candidate(target: Ref, revision: u64) -> workspace::Record<References, ()> {
 		custody,
 		outgoing: Default::default(),
 		bridges: Default::default(),
+		continuations: Default::default(),
 		effects: List::new(vec![custody::EffectReceipt {
 			introduction: None,
 			outgoing: None,

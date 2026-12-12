@@ -56,7 +56,7 @@ import { useOpenModal } from "../modal.ts";
 import { keyOf, selectedFrom, type Wanted } from "../session/managed/following.ts";
 import { sessionWanted } from "./session_thread.ts";
 import { useSessionReading } from "./session_reading.ts";
-import type { StandingSession } from "./ConversationSessions.tsx";
+import type { StandingSession } from "./SessionRow.tsx";
 import type { LiveLineKind } from "./kind.ts";
 import { liveKind } from "./kinds.ts";
 import { LiveNote } from "./LiveNote.tsx";

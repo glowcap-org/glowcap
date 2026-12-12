@@ -8,8 +8,9 @@ use std::{
 	rc::Rc,
 };
 use tokio::sync::{mpsc, watch};
+mod continuation;
 mod custody;
-use custody::{Charge, demand};
+use custody::{Charge, Pending, demand};
 
 /// Shared identity of an installed callback. Child line actors recheck this
 /// exact source and callback, including retirement before workspace reconciliation.
@@ -167,13 +168,6 @@ impl Budget {
 	pub(super) fn active(&self) -> usize {
 		self.inboxes.get()
 	}
-}
-struct Pending {
-	verb: &'static str,
-	args: Vec<Argument>,
-	delivering: Option<glowcap::Session>,
-	resolver: Option<glowcap::Resolver>,
-	_charge: Charge,
 }
 struct Live {
 	budget: Rc<Budget>,
@@ -410,6 +404,7 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 	let weak = Rc::downgrade(&live);
 	let (cleanup_sender, mut cleanups) = mpsc::channel::<Pending>(2);
 	let (sender, mut requests) = mpsc::channel::<Pending>(QUEUED_PER_INBOX);
+	let (redeemer, redemptions) = continuation::queue(matches!(kind, Kind::Direct));
 	let actor_host = host.clone();
 	let receiving_clock = platform.clone();
 	let mut remote = super::incoming::Sender::default();
@@ -425,9 +420,14 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 			}
 		} else if matches!(kind, Kind::Direct) {
 			use rooms_application::direct;
+			use rooms_glowcap::client::direct::continuation::{OFFER, REDEEM, RETIRE, VERIFY};
 			match verb {
 				direct::DM => direct::DM,
 				direct::READY => direct::READY,
+				OFFER => OFFER,
+				RETIRE => RETIRE,
+				REDEEM => REDEEM,
+				VERIFY => VERIFY,
 				direct::standing::READ if args.is_empty() => direct::standing::READ,
 				direct::TYPING => direct::TYPING,
 				direct::HAND_ROOM => direct::HAND_ROOM,
@@ -448,12 +448,21 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 		// Reserve both queue and aggregate custody before cloning arguments or
 		// creating a deferred answer. Refusal leaves the original call intact.
 		let cleanup = verb == rooms_application::protocol_data::WITHDRAW && args.is_empty();
-		let selected = if cleanup { &cleanup_sender } else { &sender };
+		let redeem = continuation::Verb::named(verb).is_some();
+		let selected = if cleanup {
+			&cleanup_sender
+		} else if redeem {
+			redeemer.as_ref().ok_or("Direct continuation queue is unavailable")?
+		} else {
+			&sender
+		};
 		let slot = selected
 			.try_reserve()
 			.map_err(|_| "Session inbox queue is unavailable")?;
 		let bytes = demand(args)?;
-		let charge = Charge::reserve(&live.budget.custody, bytes, cleanup)?;
+		continuation::check_wire(verb, args, bytes)?;
+		// Keep terminal notices ordered with offers, with cleanup custody.
+		let charge = Charge::reserve(&live.budget.custody, bytes, cleanup || verb == continuation::RETIRE)?;
 		let delivering = if matches!(kind, Kind::Direct | Kind::Directory) {
 			glowcap::current_session().map_err(|e| e.to_string())?
 		} else {
@@ -469,6 +478,9 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 		}
 		let args = args.to_vec();
 		let resolver = actor_host.defer_turn_if_answer().map_err(|e| e.to_string())?;
+		if (redeem || verb == continuation::RETIRE) && resolver.is_none() {
+			return Err("direct continuation operation requires an answer".into());
+		}
 		slot.send(Pending {
 			verb,
 			args,
@@ -496,7 +508,14 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 	};
 	let retained_origin = origin.clone();
 	let callback_platform = platform.clone();
-	let task = platform.spawn(async move {
+	let redemption = continuation::Worker::new(
+		redemptions,
+		stop.subscribe(),
+		receiving.clone(),
+		origin.clone(),
+		failures.clone(),
+	);
+	let receive = async move {
 		// WATCH can emit notifications before its snapshot answer. Keep them in
 		// the existing charged queue until the owner accepts initial state; then
 		// perform fresh source admission for every queued notification.
@@ -507,18 +526,39 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 					_ = stopping.changed() => false,
 					changed = synchronized.changed() => changed.is_ok(),
 				};
-				if !opened { break; }
+				if !opened {
+					break;
+				}
 			}
-			if !*synchronized.borrow() { receiving.closed.set(true); }
+			if !*synchronized.borrow() {
+				receiving.closed.set(true);
+			}
 		}
 		loop {
-			if receiving.closed.get() { break; }
+			if receiving.closed.get() {
+				break;
+			}
 			let mut request = tokio::select! {
 				biased;
 				_ = stopping.changed() => break,
 				request = cleanups.recv() => match request { Some(request) => request, None => break },
 				request = requests.recv() => match request { Some(request) => request, None => break },
 			};
+			if continuation::receives_update(request.verb) {
+				let result = tokio::select! {
+					biased;
+					_ = stopping.changed() => {
+						resolve(&mut request, Err("Session inbox owner has closed".into()), &failures);
+						break;
+					}
+					result = async {
+						let writer = receiving.budget.writer.upgrade().ok_or_else(|| loam::refusal("callback owner closed"))?;
+						writer.receive_peer_update(&origin, request.delivering.take(), request.verb, &request.args).await
+					} => result,
+				};
+				resolve(&mut request, result.map_err(|error| error.to_string()), &failures);
+				continue;
+			}
 			if request.verb == rooms_application::direct::standing::READ {
 				let result = tokio::select! {
 					biased;
@@ -533,7 +573,7 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 			}
 			// No projection, target lookup or separate authority cache intervenes
 			// between the shared check and synchronous event delivery.
-		let admission = tokio::select! {
+			let admission = tokio::select! {
 				biased;
 				_ = stopping.changed() => { resolve(&mut request, Err("Session inbox owner has closed".into()), &failures); break; },
 				result = async {
@@ -557,7 +597,7 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 					let result = receive(request.verb, &request.args, request.delivering.take(), &origin);
 					origin.0.recording.borrow_mut().take();
 					result
-				},
+				}
 				Ok(_) => Err("Original callback owner has closed".into()),
 				Err(error) => Err(error.to_string()),
 			};
@@ -568,14 +608,18 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 			}
 			resolve(&mut request, result, &failures);
 		}
-        cleanups.close();
-        while let Some(mut request) = cleanups.recv().await {
-            resolve(&mut request, Err("Session inbox owner has closed".into()), &failures);
-        }
+		cleanups.close();
+		while let Some(mut request) = cleanups.recv().await {
+			resolve(&mut request, Err("Session inbox owner has closed".into()), &failures);
+		}
 		requests.close();
 		while let Some(mut request) = requests.recv().await {
 			resolve(&mut request, Err("Session inbox owner has closed".into()), &failures);
 		}
+	};
+	let redeem = redemption.run(platform.clone());
+	let task = platform.spawn(async move {
+		tokio::join!(receive, redeem);
 		finished.send_replace(true);
 	});
 	Ok(Inbox {

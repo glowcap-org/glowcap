@@ -154,6 +154,10 @@ review needs that review before its first step.
     of running every harness through the Agent Client Protocol, where each
     harness ends with one name.
 
+    [ADR-0080](decisions/adr/ADR-0080-resume-a-rooms-bot-question.md) proposes
+    resuming a pending direct turn after reload and shortening the wait
+    when the bot observes that the original asker went offline.
+
 The [Loam guide](loam.md) covers the Loam foundation, its managed access
 module, and persistence research. The C/Rust and browser fixed-resource
 lifecycles are described in the [C/Rust scope](loam/c-and-rust.md) and the

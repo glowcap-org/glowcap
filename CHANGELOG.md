@@ -11,6 +11,10 @@ Releases before 0.1.7 are in the
 
 ## [Unreleased]
 
+### Changed
+
+- Rooms can recover a bot’s first pending DM question after reloading a browser-owned workspace. This writes new private workspace records. Back up the Rooms session state before upgrading and restore the pre-upgrade backup if you need to run an older build.
+
 ## [0.1.10] - 2026-12-11
 
 ### Security

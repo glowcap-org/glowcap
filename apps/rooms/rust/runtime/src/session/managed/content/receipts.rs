@@ -1,5 +1,7 @@
 //! Original-source receipt inspection and private terminal settlement.
 use super::*;
+pub(in crate::session::managed) const SETTLEMENT_STATUS: &str = "private-settlement-status";
+
 pub(in crate::session::managed) fn status<R: custody::References>(
 	receipt: &custody::EffectReceipt<R>,
 	live: bool,
@@ -364,7 +366,10 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 					},
 				)
 			}
-			"effect-status" => {
+			"effect-status" | SETTLEMENT_STATUS => {
+				if input.verb == SETTLEMENT_STATUS && call.source()? != owner.writer.root()? {
+					return Err(refuse("private session root required"));
+				}
 				let [id, witness] = input.args else {
 					return Err(refuse(
 						"effect-status takes operation id and original source capability",
@@ -375,6 +380,14 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				authenticate(call, input, &record, &id, &source)?;
 				let receipt = effects::recover(&record.effects, &id, &location(&record, &id)?)
 					.map_err(|_| refuse("effect witness does not match"))?;
+				if input.verb == SETTLEMENT_STATUS {
+					return Ok(match receipt.outcome {
+						Outcome::Unresolved => "unresolved",
+						Outcome::Committed { .. } => "committed",
+						_ => "terminal",
+					}
+					.into());
+				}
 				Ok(status(receipt, owner.receipt_running(text(&input.args[0])?, &record)))
 			}
 			"effect-result" => {

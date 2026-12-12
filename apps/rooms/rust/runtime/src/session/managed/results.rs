@@ -87,6 +87,53 @@ impl Settlement {
 	pub(super) fn unknown(error: &glowcap::Error) -> Self {
 		Self(Argument::List(vec!["unknown".into(), Self::reason(error)]))
 	}
+	/// A confirmed direct post can outlive the connection exporting its line.
+	/// Keep the receipt data and release only that unavailable result edge.
+	pub(super) fn without_dead_line(&self, reply: Reply, host: &Host) -> Result<Option<Self>> {
+		let Some((data, [target])) = parts(&self.0)? else {
+			return Ok(None);
+		};
+		let (coordinate, reference, recipe) = field(target)?;
+		if coordinate.role != custody::Role::Line || !matches!(recipe, Recipe::Live) {
+			return Ok(None);
+		}
+		if host
+			.reference_session(&reference)?
+			.is_some_and(|session| session.is_open())
+		{
+			return Ok(None);
+		}
+		let forget_line = |has_id, line: &mut Option<FieldKey<custody::Line>>| {
+			if has_id && *line == Some(coordinate.key.retag()) {
+				*line = None;
+				true
+			} else {
+				false
+			}
+		};
+		let data = match reply {
+			Reply::Line => {
+				let mut posted: PostedLine =
+					serde_json::from_str(data).map_err(|_| loam::refusal("invalid posted line data"))?;
+				if !forget_line(posted.id.is_some(), &mut posted.line) {
+					return Ok(None);
+				}
+				serde_json::to_string(&posted)
+			}
+			Reply::Upload => {
+				let mut posted: rooms_application::content::session::uploads::Outcome =
+					serde_json::from_str(data).map_err(|_| loam::refusal("invalid upload outcome"))?;
+				if !forget_line(posted.id.is_some(), &mut posted.line) {
+					return Ok(None);
+				}
+				serde_json::to_string(&posted)
+			}
+			_ => return Ok(None),
+		}
+		.map_err(|_| loam::refusal("invalid posted line data"))?;
+		Ok(Some(Self::data(data)))
+	}
+
 	pub(super) fn retirement_target(&self, reply: Reply) -> Result<Option<Ref>> {
 		let role = match reply {
 			Reply::Membership => custody::Role::RoomSeat,

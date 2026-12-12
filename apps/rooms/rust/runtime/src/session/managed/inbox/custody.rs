@@ -5,6 +5,15 @@ use rooms_application::room::inbox::queue;
 use std::{cell::Cell, rc::Rc};
 const MAX_VALUES: usize = 4096;
 const MAX_DEPTH: usize = 32;
+
+pub(super) struct Pending {
+	pub(super) verb: &'static str,
+	pub(super) args: Vec<Argument>,
+	pub(super) delivering: Option<glowcap::Session>,
+	pub(super) resolver: Option<glowcap::Resolver>,
+	pub(super) _charge: Charge,
+}
+
 pub(super) struct Budget {
 	messages: Cell<usize>,
 	bytes: Cell<usize>,
@@ -111,7 +120,7 @@ pub(super) fn demand(args: &[Argument]) -> std::result::Result<usize, String> {
 		Some(bytes)
 	}
 	fields(args, 0, &mut 0)
-		.and_then(|bytes| bytes.checked_add(size_of::<super::Pending>()))
+		.and_then(|bytes| bytes.checked_add(size_of::<Pending>()))
 		.filter(|bytes| *bytes <= queue::MAX_MESSAGE_BYTES)
 		.ok_or_else(|| "Session callback input exceeds its count, depth or byte bound".into())
 }

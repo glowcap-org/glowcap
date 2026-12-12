@@ -11,7 +11,7 @@ fn stops(_: TurnId) -> Result<(), &'static str> {
 	Ok(())
 }
 
-fn feeding(root: &Scratch) -> Feed {
+pub(super) fn feeding(root: &Scratch) -> Feed {
 	let places = Places {
 		workdir: "/work".into(),
 		home: "/bot".into(),
@@ -43,6 +43,7 @@ fn feeding(root: &Scratch) -> Feed {
 			approvals: false,
 		}),
 		replied: RefCell::new(None),
+		direct: RefCell::default(),
 	}
 }
 

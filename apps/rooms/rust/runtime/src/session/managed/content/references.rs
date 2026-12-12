@@ -29,6 +29,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				| "activity-reader"
 				| "activity-file"
 				| "resynchronize-discovery"
+				| super::super::recovery_access::GRANT
 				| rooms_glowcap::live::HOSTING
 				| rooms_glowcap::live::FOLLOWING
 				| rooms_glowcap::live::CALLING
@@ -40,6 +41,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			input.verb,
 			"discovery-selected"
 				| "signaling-selected"
+				| super::super::continuation::VERB
 				| "initialize"
 				| "retire-host-registrations"
 				| "replaceWorkspace"
@@ -66,10 +68,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"inert-effects" | "release-inert-effect" => {
 				super::inert::references(input, &self.owner(input.verb)?.writer.root()?, &metadata)?
 			}
-			direct_thread::OWN
-			| rooms_application::direct::standing::READER
-			| rooms_application::direct::standing::PUBLISH
-			| rooms_application::direct::standing::WITHDRAW => {
+			verb if direct_thread::handles(verb) => {
 				direct_thread::references(input, &self.owner(input.verb)?.writer.root()?, &metadata)?
 			}
 			"record-inbox" => {
@@ -108,7 +107,11 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"check-outgoing-line" => outgoing_line::references(input, &metadata)?,
 			"accept-direct-introduction" | "adopt-direct-route" => introduction::references(input, &metadata)?,
 			"import" | "import-bundle" | "acquire-workspace" => acquisition::references(input, &metadata)?,
-			"effect-status" | "effect-result" | "effect-reader" | "settle-effect" => {
+			"effect-status"
+			| super::receipts::SETTLEMENT_STATUS
+			| "effect-result"
+			| "effect-reader"
+			| "settle-effect" => {
 				let receipt = selected.ok_or_else(|| refuse("unknown effect"))?;
 				vec![restore_source(receipt)?]
 			}

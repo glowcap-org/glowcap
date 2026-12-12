@@ -134,6 +134,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		owner: &Rc<State<P>>,
 		record: &mut records::Record,
 		input: Invocation<'_>,
+		call: &Call<'_>,
 		source: Ref,
 		post: Post<'_>,
 	) -> Result<Self> {
@@ -189,7 +190,16 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		let file_keys = (0..files.len())
 			.map(|_| allocated.allocate(custody::Role::SourceBlob))
 			.collect::<Result<Vec<_>>>()?;
+		let mut grants = [[0; 33]; 65];
+		if call.accounting_path(&mut grants)? == 0 {
+			return Err(loam::refusal("original posting grant is absent"));
+		}
+		let posting = Some(rooms_application::content::session::outgoing::Posting::new(
+			direct.inbox,
+			grants[0],
+		));
 		let origin = Origin {
+			posting,
 			line: key,
 			route: direct
 				.access
@@ -474,19 +484,22 @@ pub(super) fn adopt(
 	if matches!(value, Argument::Void) {
 		return Ok(());
 	}
-	let update: Update = serde_json::from_str(
+	let mut update: Update = serde_json::from_str(
 		value
 			.as_str()
 			.ok_or_else(|| loam::refusal("outgoing provenance required"))?,
 	)
 	.map_err(|_| loam::refusal("invalid outgoing provenance"))?;
-	if record
+	let receipt = record
 		.effects
 		.as_slice()
 		.iter()
 		.find(|receipt| &receipt.operation == id)
-		.and_then(|receipt| receipt.outgoing.as_ref())
-		!= Some(&update)
+		.ok_or_else(|| loam::refusal("outgoing receipt is absent"))?;
+	if !receipt
+		.outgoing
+		.as_ref()
+		.is_some_and(|admitted| admitted.matches_completion(&mut update))
 	{
 		return Err(loam::refusal("original outgoing reservation required"));
 	}
@@ -530,12 +543,6 @@ pub(super) fn adopt(
 		.flat_map(|previous| previous.files.as_slice())
 		.map(|file| Coordinate::new(custody::Role::SourceBlob, file.source))
 		.collect();
-	let receipt = record
-		.effects
-		.as_slice()
-		.iter()
-		.find(|receipt| &receipt.operation == id)
-		.ok_or_else(|| loam::refusal("outgoing receipt is absent"))?;
 	let Outcome::Committed { retained, .. } = &receipt.outcome else {
 		return Ok(());
 	};

@@ -43,6 +43,12 @@ impl Requests {
 		self.waiting.iter().any(|request| request.asking == Asking::Question)
 	}
 
+	pub(super) fn can_move(&self, key: &str, now: Instant) -> bool {
+		self.waiting
+			.iter()
+			.any(|request| request.key == key && request.asking == Asking::Question && now < request.hard)
+	}
+
 	pub(super) fn due(&self) -> Option<Instant> {
 		self.waiting
 			.iter()

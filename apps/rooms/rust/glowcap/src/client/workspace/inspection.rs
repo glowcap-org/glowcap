@@ -1,7 +1,9 @@
 //! Readers preserve exact session admission while forwarding bounded operations
 //! descriptions. A publication query reads Loam's actual saved recipe.
+use super::super::direct::continuation::{ContinuationReply, REDEEMER, Redemption, Verb};
 use super::*;
 use rooms_application::{
+	content::session::records::continuation::Route,
 	server::operations::operator::{Category, ReferenceKind, view},
 	session::operations::{self, mutation::Kind},
 };
@@ -82,6 +84,87 @@ impl<D: Deadline + Clone> Workspace<D> {
 		let verb = if present { standing::PUBLISH } else { standing::WITHDRAW };
 		self.call(verb, &[coordinate_text(route)?.into(), link.into()]).await?;
 		Ok(())
+	}
+	/// Give the peer one pending turn's initial credential on the selected route.
+	pub async fn offer_direct_continuation(
+		&self,
+		route: custody::FieldKey<custody::DirectAccess>,
+		offer: &super::super::direct::continuation::Offer,
+	) -> Result<(), Error> {
+		use super::super::direct::continuation::{OFFER, SENDER};
+		let coordinate = custody::Coordinate::new(custody::Role::DirectAccess, route);
+		let sender = self.reader(SENDER, &[coordinate_text(coordinate)?.into()]).await?;
+		let reply = self
+			.caller
+			.call(
+				&sender,
+				OFFER,
+				&offer.arguments(),
+				"the direct continuation inbox did not answer",
+			)
+			.await
+			// A broken reply can carry peer-supplied text about the credential.
+			.map_err(|_| Error::Observation("the direct continuation offer was not acknowledged".into()))?;
+		if !matches!(reply, Argument::Void) {
+			return Err(loam::refusal("invalid direct continuation acknowledgment").into());
+		}
+		Ok(())
+	}
+	/// Tell the asking workspace that the issuer's pending direct turn ended.
+	pub async fn retire_direct_offer(&self, route: Route, turn: [u8; 32]) -> Result<(), Error> {
+		use super::super::direct::continuation::{RETIRE, SENDER, retire_arguments};
+		let access = custody::Coordinate::new(custody::Role::DirectAccess, route.access);
+		let inbox = custody::Coordinate::new(custody::Role::DirectInbox, route.inbox);
+		let sender = self
+			.reader(
+				SENDER,
+				&[coordinate_text(access)?.into(), coordinate_text(inbox)?.into()],
+			)
+			.await?;
+		let reply = self
+			.caller
+			.call(
+				&sender,
+				RETIRE,
+				&retire_arguments(turn),
+				"the direct continuation inbox did not answer",
+			)
+			.await
+			.map_err(|_| Error::Observation("the direct continuation retirement was not acknowledged".into()))?;
+		if !matches!(reply, Argument::Void) {
+			return Err(loam::refusal("invalid direct continuation acknowledgment").into());
+		}
+		Ok(())
+	}
+
+	/// Invoke one staged operation through the exact selected reciprocal route.
+	pub async fn redeem_direct_continuation(
+		&self,
+		route: Route,
+		verb: Verb,
+		request: &Redemption,
+	) -> Result<ContinuationReply, Error> {
+		let access = custody::Coordinate::new(custody::Role::DirectAccess, route.access);
+		let inbox = custody::Coordinate::new(custody::Role::DirectInbox, route.inbox);
+		let reader = self
+			.reader(
+				REDEEMER,
+				&[coordinate_text(access)?.into(), coordinate_text(inbox)?.into()],
+			)
+			.await
+			.map_err(|_| loam::refusal("the direct continuation route was not admitted"))?;
+		let reply = self
+			.caller
+			.call(
+				&reader,
+				verb.as_str(),
+				&request.arguments(),
+				"the direct continuation issuer did not answer",
+			)
+			.await
+			// The peer can put credential material in a broken result.
+			.map_err(|_| Error::Observation("the direct continuation result was not confirmed".into()))?;
+		ContinuationReply::decode(&reply).ok_or_else(|| Error::Observation("invalid direct continuation result".into()))
 	}
 	async fn optional_text(
 		&self,

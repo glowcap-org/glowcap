@@ -17,7 +17,10 @@ use rooms_application::{
 	failure::FailureCode,
 	fields::{List, Text},
 	room::message::LineId,
-	session::command::{Effect, Request, Route},
+	session::{
+		checkpoint::commands::Command,
+		command::{Effect, Request, Route},
+	},
 };
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::{num::NonZeroU64, rc::Rc};
@@ -86,12 +89,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		.command(call, &request, owner.platform.monotonic_millis())
 		.map_err(super::super::admission::callback_error)?;
 	if local::recognizes(request.route()) {
-		let retention = matches!(
-			request.route(),
-			rooms_application::session::command::Route::Checkpoint(
-				rooms_application::session::checkpoint::commands::Command::ChooseHistoryRetention
-			)
-		);
+		let retention = request.route() == Route::Checkpoint(Command::ChooseHistoryRetention);
 		if retention && record.intent.history_erasure.is_some() {
 			return Err(refuse(
 				"history erasure is still pending; recover its original operation",
@@ -105,6 +103,11 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 				_ => "invalid workspace gesture".to_owned(),
 			})
 		})?;
+		if request.route() == Route::Checkpoint(Command::CloseDirect)
+			&& let Some(id) = request.args().next()
+		{
+			super::super::continuation::close_conversation(&mut record, id);
+		}
 		let erasing = retention && !record.intent.keep_history;
 		if erasing && owner.recording.borrow().is_none() {
 			return Err(refuse("session recording owner is not installed"));
@@ -253,6 +256,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 			owner,
 			&mut record,
 			input,
+			call,
 			source.clone(),
 			super::super::outgoing::Post {
 				id,

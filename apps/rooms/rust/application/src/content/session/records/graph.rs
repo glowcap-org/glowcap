@@ -96,6 +96,7 @@ pub fn decode_graph<R: References, C>(
 		custody,
 		outgoing: private.outgoing,
 		bridges: private.bridges,
+		continuations: private.continuations,
 		effects: crate::fields::List::new(receipts).ok_or(Error::Capacity)?,
 	};
 	super::reservations::check_sizes(&record, input.iter().map(|page| (page.schema, page.payload.len())))?;

@@ -135,6 +135,13 @@
 .live-sessions-row:empty {
 	display: none;
 }
+.live-continued-turns {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--gap-tight);
+	min-width: 0;
+}
 .live-sessions-more {
 	display: flex;
 	flex: none;

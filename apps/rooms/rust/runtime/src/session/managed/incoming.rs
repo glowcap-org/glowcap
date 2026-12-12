@@ -41,9 +41,9 @@ impl Admission {
 	}
 	pub fn receive(&mut self, sender: [u8; 32], verb: &str, bytes: usize, now: u64) -> Result<(), String> {
 		use rooms_application::{direct, protocol_data as protocol};
-		// Withdrawal is an idempotent cleanup effect on an exact line actor.
+		// Withdrawal and offer retirement clean up exact occurrences.
 		let class = match verb {
-			protocol::WITHDRAW => Class::Cleanup,
+			protocol::WITHDRAW | rooms_glowcap::client::direct::continuation::RETIRE => Class::Cleanup,
 			direct::DM | protocol::EDIT | protocol::REFILE => Class::Message,
 			direct::TYPING => Class::RoomTransient,
 			direct::READY => Class::Recipient,

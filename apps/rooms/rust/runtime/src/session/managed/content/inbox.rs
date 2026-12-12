@@ -52,15 +52,21 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 		.collect()
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
+	let source = call.source()?;
+	invoke_from(call, input, &source)
+}
+/// The caller has already admitted this exact source through its grant.
+/// A private handoff rechecks its held callback alongside the bot's current grant.
+pub(super) fn invoke_from(call: &mut Call<'_>, input: Invocation<'_>, source: &glowcap::Ref) -> Result<Argument> {
 	let record = records::metadata(input)?;
-	let [source, inbox] = locations(&record, &selection(input)?)?;
+	let [held_source, inbox] = locations(&record, &selection(input)?)?;
 	let page = |location: records::Location| {
 		input
 			.graph
 			.and_then(|pages| pages.get(location.page.checked_sub(1)?))
 			.ok_or_else(|| refuse("invalid inbox custody page"))
 	};
-	if call.page_reference(page(source)?, source.field)? != call.source()? {
+	if &call.page_reference(page(held_source)?, held_source.field)? != source {
 		return Err(refuse("original inbox source capability required"));
 	}
 	let Argument::Reference(actual) = &input.args[1] else {

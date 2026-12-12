@@ -94,6 +94,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			&& !matches!(
 				verb,
 				"settle-effect"
+					| receipts::SETTLEMENT_STATUS
 					| "settle-history-erasure"
 					| "retention-intent"
 					| "observe-archive-connection"
@@ -133,14 +134,13 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 		}
 		use Permission::*;
 		match input.verb {
+			super::continuation::VERB => super::continuation::requirement(input, &owner.writer.root()?),
+			super::recovery_access::GRANT => super::recovery_access::requirement(input, &owner.writer.root()?),
 			"retire-room-authority" => authority::requirement(input, &owner.writer.root()?),
 			"inert-effects" | "release-inert-effect" => inert::requirement(input, &owner.writer.root()?),
 			"observe-direct-connection" => connection::requirement(input, &owner.writer.root()?),
 			"observe-archive-connection" => archive_connection::requirement(input, &owner.writer.root()?),
-			direct_thread::OWN
-			| rooms_application::direct::standing::READER
-			| rooms_application::direct::standing::PUBLISH
-			| rooms_application::direct::standing::WITHDRAW => direct_thread::requirement(input, &owner.writer.root()?),
+			verb if direct_thread::handles(verb) => direct_thread::requirement(input, &owner.writer.root()?),
 			"record-inbox" => {
 				recording::authorize(input, &owner.writer.root()?)?;
 				inbox::selection(recording::callback(input)?)?;
@@ -245,9 +245,12 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"release" => Requirement::new(&[ManageCustody.key(), ReplaceWorkspace.key()], &[]),
 			"acquire-workspace" if private => continuing::acquisition_requirement(),
 			"acquire-workspace" => Requirement::new(&[ManageCustody.key(), ReplaceWorkspace.key()], &[]),
-			"import" | "import-bundle" | "initialize" | "retire-host-registrations" | "settle-effect" => {
-				Requirement::new(&[ManageCustody.key()], &[])
-			}
+			"import"
+			| "import-bundle"
+			| "initialize"
+			| "retire-host-registrations"
+			| "settle-effect"
+			| receipts::SETTLEMENT_STATUS => Requirement::new(&[ManageCustody.key()], &[]),
 			_ => Err(refuse("unknown session method")),
 		}
 	}
@@ -286,6 +289,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			| rooms_application::direct::OFFER_ROOM
 			| rooms_application::direct::HAND_ARCHIVE
 			| rooms_application::direct::OFFER_ARCHIVE
+			| rooms_glowcap::client::direct::continuation::OFFER
+			| rooms_glowcap::client::direct::continuation::REDEEM
+			| rooms_glowcap::client::direct::continuation::VERIFY
+			| rooms_glowcap::client::direct::continuation::RETIRE
 			| protocol::WITHDRAW
 			| protocol::TYPING
 			| rooms_application::room::threads::PUBLISH
@@ -354,19 +361,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		let private = continuing::private(input);
 		let private_args = input.args;
 		let input = continuing::input(self, input)?;
+		if input.verb == super::continuation::VERB {
+			return super::continuation::invoke(call, input, &owner.writer, || {
+				(owner.wall_clock)(&owner.platform).map_err(|_| refuse("direct continuation clock unavailable"))
+			});
+		}
+		if input.verb == super::recovery_access::GRANT {
+			return super::recovery_access::invoke(call, input, &owner.writer.root()?);
+		}
 		if input.verb == "retire-host-registrations" {
 			return host_registrations::invoke(call, input, &owner.writer.root()?);
 		}
 		if input.verb == "effect-reader" {
 			return receipt_observation::reader(&owner, call, input);
 		}
-		if matches!(
-			input.verb,
-			direct_thread::OWN
-				| rooms_application::direct::standing::READER
-				| rooms_application::direct::standing::PUBLISH
-				| rooms_application::direct::standing::WITHDRAW
-		) {
+		if direct_thread::handles(input.verb) {
 			return direct_thread::invoke(&owner, call, input);
 		}
 		if input.verb == "record-inbox" {
@@ -473,6 +482,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				custody: custody::Custody::<References>::default(),
 				outgoing: List::default(),
 				bridges: Default::default(),
+				continuations: Default::default(),
 				effects: List::default(),
 			};
 			records::replace(call, input, &mut record)?;
@@ -481,6 +491,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		if matches!(
 			input.verb,
 			"effect-status"
+				| receipts::SETTLEMENT_STATUS
 				| "effect-result"
 				| "settle-effect"
 				| "effect-intent"

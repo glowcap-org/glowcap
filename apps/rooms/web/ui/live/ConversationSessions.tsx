@@ -1,58 +1,17 @@
-// The composer's way into a conversation's agent sessions. Most
-// conversations hold no bot, so the chips' own code loads only once the
-// conversation holds a bot's line that links a turn, and until then the page
-// pays for the scan below alone.
-import { lazy, Suspense, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+// The composer's way into the agent sessions in its room or direct conversation.
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
-import { loadSessionChips } from "../chunks.ts";
 import type { Conv } from "../conversation.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { useRoomsState } from "../hooks.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
-import type { State } from "../store/projection.ts";
-import { livePlace } from "./place.ts";
-import { useDirectSession } from "./direct_session.ts";
+import { SessionRow, type StandingSession } from "./SessionRow.tsx";
 
-const SessionChips = lazy(loadSessionChips);
-
-/** What `newestTurns` read from each history it was given. A history is
- * replaced whole when it changes, so the chips and the roster share one scan
- * of each. */
-const scanned = new WeakMap<object, string>();
-
-/** Each poster's newest turn in conversation `convKey`, from its agent lines
- * in the main stream and in threads alike, newest poster first, one per row
- * as the poster and the link the line carries, tab apart. A string, so the
- * row redraws only when one of them changes. */
-export function newestTurns(state: Readonly<State>, convKey: string): string {
-	const items = state.histories.get(convKey) ?? [];
-	const known = scanned.get(items);
-	if (known != null) return known;
-	const seen = new Set<string>();
-	const rows: string[] = [];
-	for (let at = items.length - 1; at >= 0; at--) {
-		const item = items[at];
-		if (item.kind !== "chat" || item.withdrawn || item.links == null || seen.has(item.from.toLowerCase())) continue;
-		const turn = item.links.find(([word]) => word === TRANSCRIPT_KIND);
-		if (turn == null) continue;
-		seen.add(item.from.toLowerCase());
-		rows.push(`${item.from}\t${turn[1]}`);
-	}
-	const read = rows.join("\n");
-	scanned.set(items, read);
-	return read;
-}
-
-export interface StandingSession {
-	word: string | null;
-	author: string;
-	nick: string;
-	kind: string;
-	link: string;
-}
+const DirectConversationSessions = lazy(() => import("./DirectConversationSessions.tsx"));
+export { newestTurns } from "./SessionRow.tsx";
 
 const unsubscribe = () => () => {};
 
@@ -94,41 +53,19 @@ function useStandingSessions(conversation: string) {
 	return read?.id === id && read?.seat === seat && read?.generation === generation ? read?.rows : undefined;
 }
 
-/** The chips for `conv`'s agent sessions, which the main chat stands beside
- * its composer's send. A directory holds none. */
+function RoomConversationSessions({ conv, mobile }: { conv: Extract<Conv, { type: "room" }>; mobile: boolean }) {
+	const standing = useStandingSessions(conv.key);
+	return <SessionRow conv={conv} mobile={mobile} standing={standing ?? []} />;
+}
+
 export function ConversationSessions({ conv, mobile }: { conv: Conv | null; mobile: boolean }) {
-	const convKey = conv == null || conv.type === "directory" ? "" : conv.key;
-	const inRoom = conv?.type === "room";
-	const discovered = useStandingSessions(convKey);
-	const direct = useDirectSession(conv?.type === "dm" ? conv.persistId : undefined);
-	const standing = inRoom
-		? discovered ?? []
-		: direct == null || conv?.type !== "dm"
-		? undefined
-		: direct.link == null
-		? []
-		: [{ author: direct.route, word: null, kind: THREAD_KIND, nick: conv.id, link: direct.link }];
-	const rows = useRoomsState((state) => standing != null ? "" : newestTurns(state, convKey));
-	// Once loaded here the row also owns the record the reader opened. It
-	// outlives the last listing and goes away on leaving this conversation.
-	const available = standing == null ? rows !== "" : standing.length > 0;
-	const [loaded, setLoaded] = useState<string | null>(null);
-	useLayoutEffect(() => {
-		setLoaded((last) => available || last === convKey ? convKey : null);
-	}, [convKey, available]);
-	if (!available && loaded !== convKey) return null;
-	const room = conv == null ? null : livePlace("", conv).room;
+	if (conv == null || conv.type === "directory") return null;
 	return (
-		<ErrorBoundary part={liveSessionsPart}>
+		<ErrorBoundary key={conv.key} part={liveSessionsPart}>
 			<Suspense fallback={null}>
-				<SessionChips
-					key={convKey}
-					rows={rows}
-					standing={standing}
-					conversation={convKey}
-					room={room}
-					mobile={mobile}
-				/>
+				{conv.type === "dm"
+					? <DirectConversationSessions conv={conv} mobile={mobile} />
+					: <RoomConversationSessions conv={conv} mobile={mobile} />}
 			</Suspense>
 		</ErrorBoundary>
 	);

@@ -34,6 +34,7 @@ const NAMED_CHUNKS = [
 	"Diagnostics-",
 	"LiveOpened-",
 	"DirectReconnect-",
+	"DirectConversationSessions-",
 	"LiveLine-",
 	"Holdings-",
 	"Session-",
@@ -173,6 +174,9 @@ for (const compiler of ["configured", "deno"] as const) {
 			const returning = new Set([...boot, ...closure(established, graph)]);
 			if ([...returning].some((name) => name.startsWith("Holdings-") || name.startsWith("Session-"))) {
 				throw new Error("the returning session graph includes a deferred Settings panel");
+			}
+			if ([...returning].some((name) => name.startsWith("DirectConversationSessions-"))) {
+				throw new Error("the returning session graph includes direct turn recovery before opening a DM");
 			}
 			const bootSize = await graphBytes(boot, files);
 			if (bootSize.minified > MAX_BOOT_MINIFIED_BYTES) {

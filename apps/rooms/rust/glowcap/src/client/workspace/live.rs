@@ -155,6 +155,18 @@ impl<D: Deadline> Hosting<D> {
 	pub async fn unshare(&self, share: ShareId) -> Result<(), Error> {
 		self.ask(&FromProcess::Unshare { share }).await.map(drop)
 	}
+	/// Arm one pending direct turn before offering its continuation to its peer.
+	pub async fn register_direct_continuation(&self, object: ObjectId, turn: [u8; 32]) -> Result<(), Error> {
+		self.ask(&FromProcess::RegisterDirectContinuation { object, turn: &turn })
+			.await
+			.map(drop)
+	}
+	/// Leave no private request route to a settled turn.
+	pub async fn retire_direct_continuation(&self, object: ObjectId, turn: [u8; 32]) -> Result<(), Error> {
+		self.ask(&FromProcess::RetireDirectContinuation { object, turn: &turn })
+			.await
+			.map(drop)
+	}
 	/// Answer a call with its outcome in the kind's encoding, or with the
 	/// one plain line that refuses it.
 	pub async fn settle(&self, call: CallId, outcome: Result<&[u8], &str>) -> Result<(), Error> {

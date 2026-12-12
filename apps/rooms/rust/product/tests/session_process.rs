@@ -17,6 +17,8 @@ mod attached;
 mod attached_links;
 #[path = "session_process/client.rs"]
 mod client;
+#[path = "session_process/direct_continuation.rs"]
+mod direct_continuation;
 #[path = "session_process/fallback.rs"]
 mod fallback;
 #[path = "session_process/journey.rs"]

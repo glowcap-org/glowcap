@@ -1,6 +1,7 @@
 //! Bounded record codecs for workspace intent, typed custody and effect receipts.
 //! Capability bytes belong to shared hosting. These payloads contain only data
 //! and coordinates paired with separately retained strong reference fields.
+pub mod continuation;
 mod effects;
 mod graph;
 mod pages;
@@ -146,7 +147,7 @@ fn encode_with<'a, R: References, C>(
 		binding: &record.binding,
 		workspace: encode_raw_workspace(intent, record.fence)?,
 		custody: encode_custody(&record.custody)?,
-		provenance: provenance::encode(&record.outgoing, &record.bridges)?,
+		provenance: provenance::encode(&record.outgoing, &record.bridges, &record.continuations)?,
 		effects: record.effects.0.iter().map(encode_effect).collect::<Result<_, _>>()?,
 	};
 	check_budget(
@@ -213,6 +214,7 @@ pub fn decode<R: References, C>(
 		custody: decode_custody(custody)?,
 		outgoing: private.outgoing,
 		bridges: private.bridges,
+		continuations: private.continuations,
 		effects: crate::fields::List::new(effects).ok_or(Error::Capacity)?,
 	};
 	record.intent.validate(&record.custody).map_err(|_| Error::Fields)?;

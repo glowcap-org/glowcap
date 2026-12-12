@@ -1,5 +1,6 @@
 //! The managed session's complete method and graph declaration.
 use super::*;
+use rooms_glowcap::client::direct::continuation::{REDEEMER, SENDER};
 
 pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 'static>(
 	owner: Weak<State<P>>,
@@ -27,7 +28,14 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 			("observe-direct-connection", Retry::ReadOnly),
 			("observe-archive-connection", Retry::ReadOnly),
 			("record-inbox", Retry::ReadOnly),
+			(super::super::continuation::VERB, Retry::Idempotent),
+			(super::super::recovery_access::GRANT, Retry::ReadOnly),
 			(direct_thread::OWN, Retry::ReadOnly),
+			(super::super::continuation::RECEIVE, Retry::Idempotent),
+			(super::super::continuation::LOOKUP, Retry::ReadOnly),
+			(super::super::continuation::HANDOFF, Retry::Idempotent),
+			(SENDER, Retry::ReadOnly),
+			(REDEEMER, Retry::ReadOnly),
 			(rooms_application::direct::standing::READER, Retry::ReadOnly),
 			(rooms_application::direct::standing::PUBLISH, Retry::Idempotent),
 			(rooms_application::direct::standing::WITHDRAW, Retry::Idempotent),
@@ -81,6 +89,7 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 			("sendFiles", Retry::Idempotent),
 			("refileLine", Retry::Idempotent),
 			("effect-status", Retry::ReadOnly),
+			(super::receipts::SETTLEMENT_STATUS, Retry::ReadOnly),
 			("effect-inventory", Retry::ReadOnly),
 			("effect-intent", Retry::ReadOnly),
 			("effect-holder", Retry::ReadOnly),
@@ -111,6 +120,8 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 				"room-author-reader".into(),
 				"typing-sender".into(),
 				"thread-publisher".into(),
+				SENDER.into(),
+				REDEEMER.into(),
 				rooms_application::direct::standing::READER.into(),
 				"signaling-route".into(),
 				"effect-intent".into(),

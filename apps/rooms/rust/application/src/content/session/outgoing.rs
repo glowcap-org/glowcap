@@ -15,9 +15,36 @@ pub struct File {
 	pub source: custody::FieldKey<custody::SourceBlob>,
 }
 
+/// Captured in the admitted posting call and retained only with its private line.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Posting {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	inbox: Option<custody::FieldKey<custody::DirectInbox>>,
+	grant: crate::fields::Hex<33>,
+}
+impl Posting {
+	pub fn new(inbox: Option<custody::FieldKey<custody::DirectInbox>>, grant: [u8; 33]) -> Self {
+		Self {
+			inbox,
+			grant: crate::fields::Hex(grant),
+		}
+	}
+	fn grant(&self) -> [u8; 33] {
+		*self.grant.bytes()
+	}
+}
+impl core::fmt::Debug for Posting {
+	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+		f.debug_struct("Posting").finish_non_exhaustive()
+	}
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Origin {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub posting: Option<Posting>,
 	pub line: custody::FieldKey<custody::Line>,
 	pub source: custody::FieldKey<custody::SessionAccess>,
 	pub route: custody::FieldKey<custody::DirectAccess>,
@@ -92,6 +119,21 @@ pub fn retire<R: custody::References, C>(record: &mut workspace::Record<R, C>) {
 	}
 }
 impl Origin {
+	/// Match the peer-supplied author number to the posting call captured on this exact route.
+	pub fn posting_grant(
+		&self,
+		prompt: crate::room::message::LineId,
+		conversation: &workspace::Id,
+		route: super::records::continuation::Route,
+	) -> Option<[u8; 33]> {
+		let posting = self.posting.as_ref()?;
+		(self.id.get() == prompt.get()
+			&& &self.conversation == conversation
+			&& self.route == route.access
+			&& posting.inbox.is_none_or(|inbox| inbox == route.inbox))
+		.then(|| posting.grant())
+	}
+
 	pub fn place(&self) -> Place {
 		if self.in_session {
 			Place::DirectSession
@@ -128,6 +170,15 @@ pub enum FileSource {
 	Submitted(usize),
 }
 impl Update {
+	/// Compare the executor's completion with the admitted reservation. An
+	/// explicit close can withdraw posting evidence while that effect runs.
+	pub fn matches_completion(&self, completion: &mut Self) -> bool {
+		if self.origin.posting.is_none() {
+			completion.origin.posting = None;
+		}
+		completion == self
+	}
+
 	/// Future strong fields reserved before dispatch. Existing file sources
 	/// retain their original occurrences and spend no additional field slots.
 	pub fn reserved(&self) -> impl Iterator<Item = custody::Coordinate> + '_ {
@@ -157,5 +208,54 @@ impl Update {
 					coordinate(custody::Role::SourceBlob, file.source.slot(), file.source.generation())
 				}),
 		)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use core::num::NonZeroU64;
+
+	fn reservation() -> Update {
+		fn key<K>(slot: u64) -> custody::FieldKey<K> {
+			custody::FieldKey::new(NonZeroU64::new(slot).unwrap(), NonZeroU64::MIN)
+		}
+		Update {
+			origin: Origin {
+				posting: Some(Posting::new(Some(key(4)), [7; 33])),
+				line: key(1),
+				source: key(2),
+				route: key(3),
+				id: crate::session::state::SafeInteger::new(1).unwrap(),
+				generation: Text::new("one".into()).unwrap(),
+				directory: Text::new("directory".into()).unwrap(),
+				conversation: Text::new("dm".into()).unwrap(),
+				from: Text::new("asker".into()).unwrap(),
+				previews: Selection::default(),
+				links: LineLinks::default(),
+				in_session: false,
+				act: None,
+				standing: Standing::Said,
+				files: List::default(),
+			},
+			existing: false,
+			files: List::default(),
+		}
+	}
+
+	#[test]
+	fn a_completion_after_close_settles_without_restore_of_posting_authority() {
+		let original = reservation();
+		let mut revoked = original.clone();
+		revoked.origin.posting = None;
+		let mut delivered = original.clone();
+
+		assert!(revoked.matches_completion(&mut delivered));
+		assert!(delivered.origin.posting.is_none());
+		assert!(!original.matches_completion(&mut delivered));
+
+		let mut unrelated = original;
+		unrelated.origin.conversation = Text::new("another-dm".into()).unwrap();
+		assert!(!revoked.matches_completion(&mut unrelated));
 	}
 }

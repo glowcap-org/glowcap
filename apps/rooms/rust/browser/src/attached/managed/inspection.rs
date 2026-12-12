@@ -84,6 +84,53 @@ impl RoomsManagedWorkspace {
 			|workspace, selected| async move { workspace.direct_thread_publication(selected).await },
 		)
 	}
+
+	/// Restore pending turns for this exact local workspace and reciprocal DM.
+	#[wasm_bindgen(js_name = resumeDirectTurns)]
+	pub fn resume_direct_turns(&self, access: js_sys::JsString, inbox: js_sys::JsString) -> js_sys::Promise {
+		use rooms_application::content::session::records::continuation::Route;
+		use rooms_runtime::session::managed::Recovery;
+		let decode = |value, role| {
+			custody::Coordinate::decode(&scalar(value, 256)?)
+				.ok()
+				.filter(|coordinate| coordinate.role == role)
+				.map(|coordinate| coordinate.key)
+				.ok_or_else(|| RuntimeError::invalid("Invalid direct continuation route"))
+		};
+		let route = match (
+			decode(access, custody::Role::DirectAccess),
+			decode(inbox, custody::Role::DirectInbox),
+		) {
+			(Ok(access), Ok(inbox)) => Route {
+				access: access.retag(),
+				inbox: inbox.retag(),
+			},
+			(Err(error), _) | (_, Err(error)) => return rejected(error),
+		};
+		let workspace = self.workspace.clone();
+		let local = matches!(self.home, PublicationHome::LocalOwner);
+		self.driver.submit(512, move |environment| async move {
+			if !local {
+				return json(r#"{"watches":[],"retry":false}"#);
+			}
+			let session = owner(&environment)?.opened.lock().await.session().clone();
+			let mut entropy = environment.platform.clone();
+			let recovered = session.recover_local_direct(&workspace, route, &mut entropy).await?;
+			let mut retry = false;
+			let watches = recovered
+				.iter()
+				.filter_map(|value| match value {
+					Recovery::Current(Some(watch)) | Recovery::Recovered(watch) => Some(watch.link()),
+					Recovery::Deferred(_) => {
+						retry = true;
+						None
+					}
+					Recovery::Current(None) | Recovery::Retired => None,
+				})
+				.collect::<Vec<_>>();
+			json(&serde_json::json!({ "watches": watches, "retry": retry }).to_string())
+		})
+	}
 	#[wasm_bindgen(js_name = roomAuthor)]
 	pub fn room_author(&self, selected: js_sys::JsString) -> js_sys::Promise {
 		optional_text(

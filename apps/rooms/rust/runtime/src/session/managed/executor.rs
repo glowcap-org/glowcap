@@ -440,6 +440,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 					}
 					Phase::Settling { outcome, pending } => {
 						if pending.is_none() {
+							if crate::session::fault::expires_observation(
+								matches!(work.reply, Reply::Line | Reply::Upload)
+									.then_some(crate::session::fault::Observed::LineSettlement),
+							) {
+								return Err(paused("settlement deadline expired"));
+							}
 							let args = [
 								Argument::String(id.into()),
 								Argument::Reference(work.intent.source.clone()),
@@ -460,7 +466,26 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 						// Only a terminal observation retires its receiver. A failed
 						// attempt retains the exact outcome for strict receipt retry.
 						*pending = None;
-						result?;
+						if let Err(error) = result {
+							if !matches!(work.reply, Reply::Line | Reply::Upload)
+								|| work.outgoing.is_none()
+								|| error.kind() != glowcap::ErrorKind::NotFound
+							{
+								return Err(error);
+							}
+							let Some(without_line) = outcome.without_dead_line(work.reply, &writer.host)? else {
+								return Err(error);
+							};
+							let status = writer.settlement_status(platform, id, &work.intent.source).await?;
+							match status.as_str() {
+								Some("committed") => {}
+								Some("unresolved") => {
+									*outcome = without_line;
+									continue;
+								}
+								_ => return Err(error),
+							}
+						}
 						if crate::session::fault::settles_late(work.reply) {
 							return Err(paused("settlement deadline expired"));
 						}

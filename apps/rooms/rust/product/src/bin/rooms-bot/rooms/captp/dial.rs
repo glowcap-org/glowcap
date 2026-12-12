@@ -5,7 +5,7 @@
 use crate::bot::{
 	error::Error,
 	link::Link,
-	rooms::{Called, Handle},
+	rooms::{Called, DirectCall, DirectWork, Handle},
 };
 use glowcap::{Host, PendingWork, Runtime, RuntimeConfig, iroh};
 use rooms_glowcap::client::workspace::Hosting;
@@ -71,14 +71,39 @@ impl Live {
 	pub async fn hosting(
 		&self,
 		calls: &tokio::sync::mpsc::Sender<Called>,
+		direct_calls: &tokio::sync::mpsc::Sender<DirectWork>,
 	) -> Result<&Hosting<HostPlatform>, attached::Error> {
 		self.hosting
 			.get_or_try_init(|| async {
 				let (calls, connection) = (calls.clone(), self.number);
+				let host = self.runtime.host().clone();
+				let attached = self.view.session().borrowed();
+				let direct_calls = direct_calls.clone();
 				let inbox = self
 					.runtime
 					.host()
-					.spawn(move |_, args| {
+					.spawn(move |verb, args| {
+						use rooms_glowcap::client::direct::continuation::{PROCESS_REQUEST, ProcessRequest};
+						if verb == Some(PROCESS_REQUEST) {
+							let sender = glowcap::current_session().map_err(|error| error.to_string())?;
+							if !sender.is_some_and(|sender| sender.same_session(&attached)) {
+								return Err("direct continuation requires its attached workspace".into());
+							}
+							let slot = direct_calls
+								.try_reserve()
+								.map_err(|_| "direct continuation inbox is busy")?;
+							let request = ProcessRequest::decode(args).ok_or("invalid direct continuation request")?;
+							let reply = host.defer_turn().map_err(|error| error.to_string())?;
+							let handle = Handle {
+								connection,
+								object: request.object,
+							};
+							slot.send(DirectWork::Call(DirectCall { handle, request, reply }));
+							return Ok(glowcap::Argument::Void);
+						}
+						if verb != Some(rooms_glowcap::live::CALL) {
+							return Err("unknown live hosting request".into());
+						}
 						let call = rooms_glowcap::live::read_call(args)?;
 						let handle = Handle {
 							connection,
