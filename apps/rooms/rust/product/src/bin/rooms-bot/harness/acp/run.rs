@@ -25,6 +25,8 @@ pub struct Setup {
 	pub steers_busy: bool,
 	/// Local evidence that the adapter emits only one foreground run at a time.
 	pub foreground_only: bool,
+	/// The built-in adapter can negotiate a receipt beyond its own input pipe.
+	pub answer_receipts: bool,
 }
 
 impl Setup {

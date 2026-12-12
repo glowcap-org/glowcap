@@ -46,6 +46,8 @@ fn initialized(steers: bool) -> Value {
 	json!({"protocolVersion": 2, "info": {"name": "agent", "version": "1"}, "capabilities": {"session": session}})
 }
 
+mod answers;
+
 /// A run whose first prompt is inserted as `u1` and whose work is running.
 fn working(steers: bool) -> Run {
 	let (mut run, _) = Run::open(setup());

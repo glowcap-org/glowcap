@@ -2,6 +2,7 @@
 // to a real Rooms session. Only the agent adapter is scripted.
 import { type Browser, chromium, errors, type Page, type Route } from "playwright";
 import { liveSessionsLabel, liveThreadStatusWords } from "../../lib/text/live.ts";
+import { logActLine } from "../../lib/text/log.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";
 import { readAnnounced } from "../support/announce.ts";
@@ -302,7 +303,7 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 		await reader.keyboard.press("Escape");
 		if (hosted) await chip.press("Enter");
 		await composer.waitFor();
-		const answerNotice = sessionDialog.getByText("asker sent an answer", { exact: true });
+		const answerNotice = sessionDialog.getByText(logActLine("asker", "answer"), { exact: true });
 		await answerNotice.waitFor();
 		const fitsOneLine = await answerNotice.evaluate((notice) =>
 			notice.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(notice).lineHeight)

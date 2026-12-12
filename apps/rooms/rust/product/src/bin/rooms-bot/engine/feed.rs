@@ -18,7 +18,7 @@
 //! stopped being followed and never a turn still working or one that
 //! finished.
 use super::{Env, deliver::within};
-use crate::bot::runner::{Answering, RequestedAnswer};
+use crate::bot::runner::{AnswerDelivery, Answering, RequestedAnswer};
 use crate::bot::{
 	harness::{Asking, Step},
 	ledger::TurnId,
@@ -271,8 +271,8 @@ impl Feed {
 
 	/// Answer the waiting request whose control is numbered `control` with
 	/// `reply`. The run that waits on it settles it.
-	/// The receipt reports whether the runner was still waiting.
-	pub fn answer(&self, control: Held, reply: Reply) -> Result<oneshot::Receiver<bool>, &'static str> {
+	/// The receipt reports the response's transport outcome.
+	pub fn answer(&self, control: Held, reply: Reply) -> Result<oneshot::Receiver<AnswerDelivery>, &'static str> {
 		let mut inner = self.inner.borrow_mut();
 		if !matches!(inner.state, Lifecycle::Feeding { .. }) {
 			return Err(SETTLED);

@@ -14,6 +14,7 @@ mod open;
 mod work;
 
 use super::{
+	answer_delivery,
 	asked::Asked,
 	ceiling::Ceiling,
 	reported,
@@ -41,6 +42,7 @@ pub struct Client {
 	held: VecDeque<String>,
 	work: Work,
 	changing: reported::Changing,
+	answer_receipts: bool,
 }
 
 /// What the adapter offers, from its answer to `initialize`.
@@ -97,6 +99,7 @@ impl Client {
 			held: VecDeque::new(),
 			work: Work::default(),
 			changing: reported::Changing::default(),
+			answer_receipts: false,
 		}
 	}
 
@@ -118,6 +121,7 @@ impl Client {
 			return self.fail(FailureKind::Declined, audience::NEEDS_ORIGINS.into(), out);
 		}
 		let offers = Offers::of(&initialized);
+		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);
 		let mut params = match self.setup.opening(offers.system_prompt) {
 			Ok(params) => params,
 			Err((kind, detail)) => return self.fail(kind, detail, out),
@@ -347,11 +351,14 @@ impl Thread for Client {
 		if !prompt.is_empty() {
 			self.held.push_back(prompt.to_owned());
 		}
-		let params = json!({
+		let mut params = json!({
 			"protocolVersion": VERSION,
 			"info": run::info(),
 			"capabilities": {"elicitation": {"form": {}}},
 		});
+		if self.setup.answer_receipts {
+			answer_delivery::offer(&mut params);
+		}
 		let (id, line) = self.requests.line("initialize", params);
 		self.stage = Stage::Starting(id);
 		vec![line]
@@ -438,6 +445,16 @@ impl Thread for Client {
 
 	fn answer(&mut self, key: &str, answer: Option<Answer>) -> Exchanged {
 		self.asked.answer(key, answer)
+	}
+
+	fn reported_answer(&mut self, key: &str, answer: Option<Answer>) -> (Exchanged, Option<u64>) {
+		let receipt = if self.answer_receipts { key.parse().ok() } else { None };
+		(self.asked.reported_answer(key, answer, receipt), receipt)
+	}
+
+	fn answer_written(&self, line: &str) -> Option<Option<(u64, bool)>> {
+		// Only negotiated private records are intercepted in the runner.
+		self.answer_receipts.then(|| answer_delivery::read(line)).flatten()
 	}
 
 	fn close(&mut self) -> Vec<String> {

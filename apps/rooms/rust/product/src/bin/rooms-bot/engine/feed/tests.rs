@@ -107,8 +107,8 @@ fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
 	assert!(matches!(receipt.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
 	let request = replied.try_recv().unwrap();
 	assert_eq!(request.reply, ("7".to_owned(), Some(pick(1))));
-	request.accepted.send(true).unwrap();
-	assert_eq!(receipt.try_recv(), Ok(true));
+	request.accepted.send(AnswerDelivery::Sent).unwrap();
+	assert_eq!(receipt.try_recv(), Ok(AnswerDelivery::Sent));
 	assert_eq!(
 		feed.answer(control, Reply::Decline).err(),
 		Some(SETTLED),

@@ -14,7 +14,7 @@
 //! more than [`MAX_LIVE_THREADS`]. It ends at once, without closing, when a
 //! turn cannot stop it any other way.
 use super::{
-	EXIT_GRACE, Finish, Heard, LONG_LINE, Lines, Place, Ran, Read, Replied, Spawned, Told, Watched,
+	AnswerDelivery, EXIT_GRACE, Finish, Heard, LONG_LINE, Lines, Place, Ran, Read, Replied, Spawned, Told, Watched,
 	fold::{Fold, decide},
 	input::{Ids, Writer, writer},
 	reap, spawn,
@@ -24,6 +24,7 @@ use crate::bot::{
 	error::Error,
 	harness::{Act, Asking, Harness, Invocation, QuestionStatus, Signal, Stdin, Step, Thread},
 };
+use answers::Answers;
 use events::{Ended, Event, Events, Publisher};
 use std::time::Duration;
 use tokio::{
@@ -58,7 +59,7 @@ enum Command {
 	/// prompt is still waiting to be delivered.
 	Cancel { only_waiting: bool },
 	/// Settle the harness's request `key` with `answer`, or decline it.
-	Answer(Replied, Option<oneshot::Sender<bool>>),
+	Answer(Replied, Option<oneshot::Sender<AnswerDelivery>>),
 	/// Change one of the session's settings, and answer once the harness
 	/// does, or at once when the session cannot take it.
 	Set {
@@ -208,6 +209,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	let tell = async |event: Event| events.tell(event).await;
 	let mut stdout = BufReader::new(stdout);
 	let mut reading = Lines::default();
+	let mut answers = Answers::default();
 	let mut phase = Phase::Turn;
 	let mut said: u64 = 0;
 	let mut notes = Vec::new();
@@ -277,19 +279,11 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					},
 					Some(Command::Answer((key, answer), receipt)) => {
 						if let (Phase::Turn, Some(input)) = (&phase, input.as_ref()) {
-							let Some((settle, in_flight)) = events.answer().await else { continue };
-							let out = thread.answer(&key, answer);
+							let (out, provider) = thread.reported_answer(&key, answer);
 							let signals = kept.keep(out.signals);
-							input.confirm(out.lines, move |written| {
-								let _in_flight = in_flight;
-								if written {
-									let _ = settle.send(Event::Signals(signals, receipt));
-								} else if let Some(receipt) = receipt {
-									let _ = receipt.send(false);
-								}
-							});
+							answers.send(&events, input, out.lines, signals, receipt, provider).await;
 						} else if let Some(receipt) = receipt {
-							let _ = receipt.send(false);
+							let _ = receipt.send(AnswerDelivery::Settled);
 						}
 					}
 					Some(Command::Set { set, settled }) => {
@@ -319,7 +313,15 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 				read = reading.next(&mut stdout) => {
 					let waiting = thread.waiting_for_agent();
 					let mut out = match read {
-						Ok(Read::Line(text)) => thread.read(&text),
+						Ok(Read::Line(text)) => {
+							if let Some(receipt) = thread.answer_written(&text) {
+								if let Some((id, written)) = receipt {
+									answers.written(id, written);
+								}
+								continue;
+							}
+							thread.read(&text)
+						}
 						Ok(Read::Skipped(skipped)) => thread.skipped(&skipped),
 						Ok(Read::End) => break true,
 						Err(error) => {
@@ -331,14 +333,16 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					if waiting != now_waiting {
 						out.signals.insert(0, agent_availability(now_waiting));
 					}
-					if confirm_session && out.signals.iter().any(|signal| matches!(signal, Signal::Session(_))) {
+					if confirm_session
+						&& let Some(index) = out.signals.iter().position(|signal| matches!(signal, Signal::Session(_)))
+						&& let Signal::Session(id) = out.signals.remove(index)
+					{
 						confirm_session = false;
 						let (confirm, observed) = oneshot::channel();
-						let signals = kept.keep(std::mem::take(&mut out.signals));
-						tell(Event::Signals(signals, Some(confirm))).await;
+						tell(Event::SessionOpened(id, confirm)).await;
 						// Let the turn keep the session id before the provider
 						// sees a prompt that follows the open reply.
-						if !matches!(observed.await, Ok(true)) {
+						if observed.await.is_err() {
 							break false;
 						}
 					}
@@ -380,7 +384,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		}
 		exited
 	};
-	drop(input);
+	drop((answers, input));
 	if reading.skipped_any() {
 		notes.push(LONG_LINE.into());
 	}
@@ -503,6 +507,7 @@ pub fn open_with_session_receipt(
 	Ok(Ok(Opened { live, asked }))
 }
 
+mod answers;
 mod events;
 mod parked;
 mod reported;

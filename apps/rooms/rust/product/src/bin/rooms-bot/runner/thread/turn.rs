@@ -187,7 +187,7 @@ pub(super) async fn turn(
 					if waiting.answer(&request.reply.0, Instant::now()) {
 						live.send(Command::Answer(request.reply, Some(request.accepted)));
 					} else {
-						let _ = request.accepted.send(false);
+						let _ = request.accepted.send(AnswerDelivery::Settled);
 					}
 				}
 				None => replying = false,
@@ -201,6 +201,10 @@ pub(super) async fn turn(
 				}
 			}
 			event = live.events.recv() => match event {
+				Some(Event::SessionOpened(id, receipt)) => {
+					fold.observe(&Signal::Session(id), &mut session_opened);
+					let _ = receipt.send(());
+				}
 				Some(Event::Signals(signals, receipt)) => {
 					for signal in signals {
 						fold.observe(&signal, &mut session_opened);
@@ -234,8 +238,8 @@ pub(super) async fn turn(
 							}
 						}
 					}
-					if let Some(receipt) = receipt {
-						let _ = receipt.send(true);
+					if let Some((receipt, delivery)) = receipt {
+						let _ = receipt.send(delivery);
 					}
 				}
 				Some(Event::Settled { ready, said: took }) => {
@@ -325,7 +329,7 @@ async fn cancelled(mut live: Live, only_waiting: bool) -> Option<Live> {
 	let stopped = timeout(CANCEL_GRACE, async {
 		loop {
 			match live.events.recv().await {
-				Some(Event::Begun { .. } | Event::Signals(_, _)) => {}
+				Some(Event::Begun { .. } | Event::Signals(_, _) | Event::SessionOpened(_, _)) => {}
 				Some(Event::Settled { ready, .. }) => return ready,
 				Some(Event::Uncancellable | Event::Ended(_)) | None => return false,
 			}

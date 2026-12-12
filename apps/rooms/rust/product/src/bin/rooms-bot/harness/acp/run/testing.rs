@@ -19,6 +19,7 @@ pub(in crate::bot::harness::acp) fn setup() -> Setup {
 		permission: crate::bot::harness::Permission::Full,
 		steers_busy: false,
 		foreground_only: true,
+		answer_receipts: false,
 	}
 }
 

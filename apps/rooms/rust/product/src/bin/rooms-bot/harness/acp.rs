@@ -3,6 +3,7 @@
 //! the conversation's session and speaks JSON-RPC on its standard input and
 //! output. The bot speaks ACP version 2 with the proposals it adopts, which
 //! `docs/rooms/acp-conformance.md` records.
+pub(crate) mod answer_delivery;
 mod asked;
 mod ceiling;
 mod reported;
@@ -109,7 +110,7 @@ impl Harness for Acp {
 	}
 
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		thread(self.program(), Vec::new(), self.steers_busy, false, turn)
+		thread(self.program(), Vec::new(), self.steers_busy, false, false, turn)
 	}
 
 	fn text_is_delta(&self) -> bool {
@@ -150,7 +151,7 @@ pub fn own(plug: &str, turn: &Turn<'_>) -> Invocation {
 	// Pi sends its core message and tool events within one run, ending at
 	// agent_settled. Installed extensions can initiate work of their own.
 	let foreground_only = plug == "pi" && turn.extensions == Extensions::None;
-	let mut invocation = thread(program, args, false, foreground_only, turn);
+	let mut invocation = thread(program, args, false, foreground_only, true, turn);
 	invocation.prepare.push(Prepare::Dir(sessions));
 	invocation
 }
@@ -161,6 +162,7 @@ fn thread(
 	args: Vec<OsString>,
 	steers_busy: bool,
 	foreground_only: bool,
+	answer_receipts: bool,
 	turn: &Turn<'_>,
 ) -> Invocation {
 	// The id travels as JSON, never on a command line, so the stored id is
@@ -176,6 +178,7 @@ fn thread(
 		permission: turn.permission,
 		steers_busy,
 		foreground_only,
+		answer_receipts,
 	};
 	let thread: Box<dyn Thread> = Box::new(v2::Client::new(setup));
 	Invocation {

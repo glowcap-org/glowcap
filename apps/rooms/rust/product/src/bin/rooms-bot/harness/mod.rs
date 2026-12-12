@@ -174,6 +174,16 @@ pub trait Thread: Send {
 	/// `answer`, or decline it with none. A request that already settled
 	/// takes nothing.
 	fn answer(&mut self, key: &str, answer: Option<Answer>) -> Exchanged;
+	/// The response and the private provider-write receipt it waits for, if
+	/// the input pipe alone cannot confirm delivery for this thread.
+	fn reported_answer(&mut self, key: &str, answer: Option<Answer>) -> (Exchanged, Option<u64>) {
+		(self.answer(key, answer), None)
+	}
+	/// Whether a line is a private provider-write notification. A malformed
+	/// notification is consumed without settling a receipt.
+	fn answer_written(&self, _line: &str) -> Option<Option<(u64, bool)>> {
+		None
+	}
 	/// The lines that close the session before the input ends. The thread
 	/// settles once the harness answers them, and at once when it has no
 	/// session to close.

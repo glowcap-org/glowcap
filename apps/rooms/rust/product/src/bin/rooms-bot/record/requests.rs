@@ -65,11 +65,24 @@ impl Record {
 	/// Settle the request `key` names: done with `answer`, or declined with
 	/// none.
 	pub(super) fn settled(&mut self, key: &str, answer: Option<Answer>, at: u64) {
+		let status = if answer.is_some() {
+			Status::Done
+		} else {
+			Status::Declined
+		};
+		self.finish_request(key, status, answer.unwrap_or_default(), at);
+	}
+
+	pub(super) fn answer_unconfirmed(&mut self, key: &str, at: u64) {
+		self.finish_request(key, Status::Failed, Answer::default(), at);
+	}
+
+	fn finish_request(&mut self, key: &str, status: Status, answer: Answer, at: u64) {
 		let Some(place) = self.waiting.iter().position(|waiting| waiting.key == key) else {
 			return;
 		};
 		let waiting = self.waiting.remove(place);
-		self.settle_request(waiting.entry, answer, at);
+		self.settle_request(waiting.entry, status, answer, at);
 		self.mark_waiting();
 	}
 
@@ -88,24 +101,14 @@ impl Record {
 		}
 	}
 
-	fn settle_request(&mut self, id: EntryId, answer: Option<Answer>, at: u64) {
-		let status = if answer.is_some() {
-			Status::Done
-		} else {
-			Status::Declined
-		};
-		self.apply(Change::Settle {
-			id,
-			answer: answer.unwrap_or_default(),
-			status,
-			at,
-		});
+	fn settle_request(&mut self, id: EntryId, status: Status, answer: Answer, at: u64) {
+		self.apply(Change::Settle { id, answer, status, at });
 	}
 
 	/// Decline every request still waiting, as a turn whose work ended does.
 	pub(super) fn decline_waiting(&mut self, at: u64) {
 		for waiting in std::mem::take(&mut self.waiting) {
-			self.settle_request(waiting.entry, None, at);
+			self.settle_request(waiting.entry, Status::Declined, Answer::default(), at);
 		}
 	}
 
