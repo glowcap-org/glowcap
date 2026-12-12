@@ -32,6 +32,8 @@ export interface LivePlace {
 	/** The link the line carries, which every member reads. An act names it,
 	 * never the link this page follows the object through. */
 	readonly line?: string;
+	/** The exact room thread named by the line carrying the public link. */
+	readonly lineThread?: string;
 	/** The publication reached from the conversation: its room word, or null
 	 * for the standing session on an exact direct route. */
 	readonly thread?: string | null;
@@ -51,17 +53,18 @@ export function readerIn(state: Readonly<State>, convKey: string): string {
 /** The place of the line `poster` posted in the conversation `convKey`
  * carrying the link `line`, read by the reader there. The place keeps the
  * link the line carries, whatever link this page follows its object through. */
-export function useLinePlace(poster: string, convKey: string, line: string): LivePlace {
+export function useLinePlace(poster: string, convKey: string, line: string, lineThread?: string): LivePlace {
 	const room = useRoomsState((state) => livePlace(poster, state.convs.get(convKey)).room);
 	const reader = useRoomsState((state) => readerIn(state, convKey));
 	const seatAuthor = useSeatAuthor(convKey);
-	return useMemo(() => ({ poster, room, reader, seatAuthor, conv: convKey, line }), [
+	return useMemo(() => ({ poster, room, reader, seatAuthor, conv: convKey, line, lineThread }), [
 		poster,
 		room,
 		reader,
 		seatAuthor,
 		convKey,
 		line,
+		lineThread,
 	]);
 }
 
@@ -155,5 +158,5 @@ export function usePublicTurnPlace(
 		if (ref == null || parent?.conv == null || watchedLink == null) return undefined;
 		return turnLink(state.histories.get(parent.conv) ?? [], ref, parent.room != null, watchedLink);
 	});
-	return parent == null ? null : { ...parent, poster: ref?.from ?? parent.poster, line };
+	return parent == null ? null : { ...parent, poster: ref?.from ?? parent.poster, line, lineThread: undefined };
 }

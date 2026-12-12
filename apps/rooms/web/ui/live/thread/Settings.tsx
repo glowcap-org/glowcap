@@ -11,8 +11,14 @@
 // words as plain text. The session's view is the one place a setting changes.
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
-import { liveSettingNamed, liveSettingOff, liveSettingOn } from "../../../../lib/text/live_opened.ts";
+import {
+	liveSettingChange,
+	liveSettingNamed,
+	liveSettingOff,
+	liveSettingOn,
+} from "../../../../lib/text/live_opened.ts";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../../Menu.tsx";
+import { ControlProgress, useProgress } from "../../presentation.ts";
 import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveDrawn } from "../kind.ts";
@@ -31,6 +37,12 @@ export function setBody(id: string, value: string | boolean): string {
 	return JSON.stringify({ id, value });
 }
 
+export function holdsSetting(settings: readonly ThreadSetting[], body: string): boolean {
+	const { id, value } = JSON.parse(body) as { id: string; value: string | boolean };
+	const held = settings.find((setting) => setting.id === id)?.value;
+	return held != null && ("toggle" in held ? held.toggle : held.choice.current) === value;
+}
+
 /** The harness, then the session's settings, in one row. A chosen value
  * is named by its setting for a screen reader and for a pointer over it, and
  * a toggle's words already hold its name. */
@@ -38,13 +50,20 @@ export function ThreadSettings({ value, call }: LiveDrawn<Thread>) {
 	// The operator's copy holds the session's own control. Every other member
 	// in the conversation changes a setting by a set act the thread reads.
 	const control = useControl(call, value.control, THREAD_SET_VERB);
-	const act = useAct("set", value.status === "open");
+	const act = useAct(
+		"set",
+		value.status === "open" && control == null,
+		undefined,
+		(body) => holdsSetting(value.settings, body),
+	);
 	const press = control ?? act;
+	const pending = useProgress(press?.busy === true);
 	return (
 		<>
 			<div className="live-meta live-thread-settings">
 				<span>{value.harness}</span>
 				{value.settings.map((setting) => <Setting key={setting.id} setting={setting} press={press} />)}
+				<ControlProgress active={pending} label={liveSettingChange} />
 			</div>
 			<ControlRefused press={press} />
 		</>
