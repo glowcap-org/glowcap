@@ -258,7 +258,8 @@ impl Request {
 	}
 	/// Whether `answer` settles this request as `status`. A request is done
 	/// when someone chose or wrote something it offers. One nobody answered
-	/// is declined, and so is one answered with a refusal.
+	/// is declined, and so is one answered with a refusal. A failed request
+	/// carries no answer because its send could not be confirmed.
 	pub(super) fn settles(&self, answer: &Answer, status: Status) -> Result<(), Refusal> {
 		if answer.text.len() > MAX_ANSWER_BYTES {
 			return Err(Refusal::Size);
@@ -271,7 +272,8 @@ impl Request {
 		let settled = match status {
 			Status::Done => !empty,
 			Status::Declined => true,
-			Status::Pending | Status::Active | Status::Failed => false,
+			Status::Failed => empty,
+			Status::Pending | Status::Active => false,
 		};
 		if offered && settled {
 			Ok(())

@@ -3,6 +3,7 @@
 //! the conversation's session and speaks JSON-RPC on its standard input and
 //! output. The bot speaks ACP version 2 with the proposals it adopts, which
 //! `docs/rooms/acp-conformance.md` records.
+pub(crate) mod answer_delivery;
 mod asked;
 mod ceiling;
 mod reported;
@@ -109,7 +110,7 @@ impl Harness for Acp {
 	}
 
 	fn invocation(&self, turn: &Turn<'_>) -> Invocation {
-		thread(self.program(), Vec::new(), self.steers_busy, turn)
+		thread(self.program(), Vec::new(), self.steers_busy, false, turn)
 	}
 
 	fn text_is_delta(&self) -> bool {
@@ -147,13 +148,19 @@ pub fn own(plug: &str, turn: &Turn<'_>) -> Invocation {
 		]
 		.map(OsString::from),
 	);
-	let mut invocation = thread(program, args, false, turn);
+	let mut invocation = thread(program, args, false, true, turn);
 	invocation.prepare.push(Prepare::Dir(sessions));
 	invocation
 }
 
 /// A run of `program` that holds the conversation's thread.
-fn thread(program: OsString, args: Vec<OsString>, steers_busy: bool, turn: &Turn<'_>) -> Invocation {
+fn thread(
+	program: OsString,
+	args: Vec<OsString>,
+	steers_busy: bool,
+	answer_receipts: bool,
+	turn: &Turn<'_>,
+) -> Invocation {
 	// The id travels as JSON, never on a command line, so the stored id is
 	// asked for as the runner kept it.
 	let resume = turn.session.map(str::to_owned);
@@ -166,6 +173,7 @@ fn thread(program: OsString, args: Vec<OsString>, steers_busy: bool, turn: &Turn
 		model: turn.model.map(str::to_owned),
 		permission: turn.permission,
 		steers_busy,
+		answer_receipts,
 	};
 	let thread: Box<dyn Thread> = Box::new(v2::Client::new(setup));
 	Invocation {

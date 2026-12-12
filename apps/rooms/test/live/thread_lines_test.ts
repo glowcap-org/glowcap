@@ -12,7 +12,12 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_sample.ts";
 import { actBody, actText, type LineAct, type LinePlace } from "../../lib/room/thread_line.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
+import {
+	liveAnswerUnconfirmed,
+	liveStopUnconfirmed,
+	liveThreadConversationUnavailable,
+	liveThreadTurns,
+} from "../../lib/text/live_opened.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
@@ -419,7 +424,7 @@ Deno.test("an act line draws as one quiet line worded by its verb", () => {
 		assert(html.includes(`<div class="sys notice"><span class="sys-line">${words}</span></div>`), words);
 	}
 	assertEquals(logActLine("ann", "stop"), "ann asked to stop the turn");
-	assertEquals(logActLine("ann", "answer"), "ann sent an answer");
+	assertEquals(logActLine("ann", "answer"), "ann posted an answer");
 	assertEquals(logActLine("bo", "set", { name: "Model", value: "Sonnet" }), "bo asked to set Model to Sonnet");
 });
 
@@ -538,8 +543,8 @@ Deno.test("a turn's asker holds its stop while it runs, and a turn that ended ho
 Deno.test("a posted answer or stop waits for the turn and reports when confirmation is missing", async () => {
 	for (
 		const [verb, message] of [
-			["answer", "The bot hasn’t confirmed your answer."],
-			["stop", "The bot hasn’t confirmed that it stopped."],
+			["answer", liveAnswerUnconfirmed],
+			["stop", liveStopUnconfirmed],
 		] as const
 	) {
 		assertEquals(await waitForActConfirmation(new AbortController().signal, verb, 0), message);

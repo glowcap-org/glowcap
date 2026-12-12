@@ -103,7 +103,13 @@ async fn an_answer_claim_retires_the_move_before_the_writer_accepts_it() {
 	assert_eq!(receipt.await.unwrap(), Ok(Settlement::Retired));
 	assert!(authorized(&feed, &scope('a')));
 	assert!(!authorized(&feed, &scope('b')));
-	answers.recv().await.unwrap().accepted.send(true).unwrap();
+	answers
+		.recv()
+		.await
+		.unwrap()
+		.accepted
+		.send(crate::bot::runner::AnswerDelivery::Sent)
+		.unwrap();
 	assert!(answer.await.unwrap());
 }
 

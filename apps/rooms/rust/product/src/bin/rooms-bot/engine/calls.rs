@@ -21,6 +21,7 @@ use crate::bot::{
 	record::STOP,
 	reminders::now,
 	rooms::{Called, Rooms},
+	runner::AnswerDelivery,
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::live::transcript;
@@ -42,7 +43,7 @@ enum Taken {
 
 enum Pending {
 	Setting(Box<Asked>),
-	Answer(oneshot::Receiver<bool>),
+	Answer(oneshot::Receiver<AnswerDelivery>),
 }
 
 impl Pending {
@@ -50,8 +51,9 @@ impl Pending {
 		match self {
 			Self::Setting(change) => change.settle(env).await,
 			Self::Answer(receipt) => match receipt.await {
-				Ok(true) => Ok(()),
-				_ => Err(SETTLED),
+				Ok(AnswerDelivery::Sent) => Ok(()),
+				Ok(AnswerDelivery::Settled) => Err(SETTLED),
+				Ok(AnswerDelivery::Unconfirmed) | Err(_) => Err("The bot couldn’t confirm sending the response."),
 			},
 		}
 	}
@@ -76,7 +78,10 @@ fn take<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Taken {
 }
 
 /// What `called` does to the turn it names: nothing either refuses.
-fn take_turn<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Result<Option<oneshot::Receiver<bool>>, &'static str> {
+fn take_turn<R: Rooms>(
+	env: &Env<'_, R>,
+	called: &Called,
+) -> Result<Option<oneshot::Receiver<AnswerDelivery>>, &'static str> {
 	let feeds = env.feeds.borrow();
 	let feed = feeds.values().find_map(|slot| match slot {
 		Slot::Feed(feed) if feed.feeds(called.handle) => Some(feed),

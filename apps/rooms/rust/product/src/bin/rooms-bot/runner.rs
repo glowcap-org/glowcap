@@ -122,7 +122,17 @@ pub type Replied = (String, Option<rooms_application::live::transcript::Answer>)
 /// An answer awaiting a decision from the running turn.
 pub struct RequestedAnswer {
 	pub reply: Replied,
-	pub accepted: oneshot::Sender<bool>,
+	pub accepted: oneshot::Sender<AnswerDelivery>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnswerDelivery {
+	/// The transport write was confirmed and recorded in the originating turn.
+	Sent,
+	/// The request had already settled. No response was written.
+	Settled,
+	/// The response consumed its request ID, but its write went unconfirmed.
+	Unconfirmed,
 }
 
 /// Which requests a reader can answer, because the turn handed someone the

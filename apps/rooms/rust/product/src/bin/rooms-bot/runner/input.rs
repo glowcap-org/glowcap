@@ -166,7 +166,7 @@ impl Input {
 
 /// Bound a local stdin batch from admission. The timer must run independently
 /// of stdout publication, which can be waiting on this write's receipt.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Instructions to the single writer follow the order they were queued in.
 struct Write {

@@ -182,7 +182,7 @@ pub(super) async fn turn(
 					if waiting.answer(&request.reply.0, Instant::now()) {
 						live.send(Command::Answer(request.reply, Some(request.accepted)));
 					} else {
-						let _ = request.accepted.send(false);
+						let _ = request.accepted.send(AnswerDelivery::Settled);
 					}
 				}
 				None => replying = false,
@@ -229,8 +229,8 @@ pub(super) async fn turn(
 							}
 						}
 					}
-					if let Some(receipt) = receipt {
-						let _ = receipt.send(true);
+					if let Some((receipt, delivery)) = receipt {
+						let _ = receipt.send(delivery);
 					}
 				}
 				Some(Event::Settled { ready, said: took }) => {
