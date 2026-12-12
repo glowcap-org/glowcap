@@ -4,7 +4,7 @@ use super::{
 	deliver::within,
 	feed::{DirectEnqueueError, HOSTING_DEADLINE, Slot},
 };
-use crate::bot::rooms::{DirectCall, DirectWork, Handle, Rooms, Scope, Transcript, TranscriptChange};
+use crate::bot::rooms::{DirectCall, DirectWork, Handle, Rooms, Scope};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::content::session::records::continuation::Watch;
 use rooms_glowcap::client::direct::continuation::{ContinuationReply, ProcessRequest, Settlement, Verb};
@@ -96,12 +96,9 @@ async fn decide<R: Rooms>(
 		return Err("the direct continuation changed");
 	}
 	// The replacement may follow this turn without reaching its old session.
-	within(
-		HOSTING_DEADLINE,
-		env.rooms.change::<Transcript>(handle, &TranscriptChange::Within(None)),
-	)
-	.await
-	.map_err(|_| "the continued transcript is unavailable")?;
+	feed.detach_thread(env.rooms)
+		.await
+		.map_err(|_| "the continued transcript is unavailable")?;
 	if !feed.direct_recipient(&destination, generation) {
 		return Err("the direct continuation changed");
 	}

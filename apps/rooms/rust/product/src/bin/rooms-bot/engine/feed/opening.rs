@@ -170,6 +170,7 @@ async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<
 		}),
 		replied: RefCell::new(None),
 		direct: RefCell::new(super::direct::State::from_asked(asked)),
+		thread_write: Default::default(),
 	};
 	Ok(feed)
 }

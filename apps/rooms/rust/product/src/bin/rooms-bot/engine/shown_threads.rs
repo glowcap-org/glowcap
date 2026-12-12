@@ -26,6 +26,7 @@ use super::{
 	reopen::{Reopened, park, reopen},
 };
 use crate::bot::{
+	ledger::MAX_OPEN,
 	record::OPERATE,
 	rooms::{Called, ConversationId, Handle, Kind, LineLink, Rooms, Scope},
 	runner::thread::{Reported, Threads, Unset, Watch, vacated},
@@ -452,6 +453,7 @@ pub async fn turn<R: Rooms>(
 pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 	let mut following = FuturesUnordered::new();
 	let mut publishing = FuturesUnordered::new();
+	let mut retiring = FuturesUnordered::new();
 	let mut ended = std::pin::pin!(ended);
 	let mut serving = true;
 	loop {
@@ -468,12 +470,16 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 				.into_iter()
 				.map(|(handle, reported)| follow(env, handle, reported)),
 		);
-		let retired = std::mem::take(&mut *env.shown_threads.retiring.borrow_mut());
-		for one in retired {
-			withdraw_direct(env, &one).await;
-			close(env, one.handle).await;
-		}
-		if !serving && following.is_empty() {
+		let retired = {
+			let shared = env.shown_threads.shared.borrow();
+			let mut waiting = env.shown_threads.retiring.borrow_mut();
+			waiting
+				.extract_if(.., |one| !serving || turn_link::retirement_ready(one, &shared))
+				.take(MAX_OPEN.saturating_sub(retiring.len()))
+				.collect::<Vec<_>>()
+		};
+		retiring.extend(retired.into_iter().map(|one| retire(env, one)));
+		if !serving && following.is_empty() && retiring.is_empty() {
 			let standing: Vec<Handle> = env.shown_threads.held.borrow().iter().map(|one| one.handle).collect();
 			futures_util::future::join_all(standing.into_iter().map(|handle| close(env, handle))).await;
 			return;
@@ -483,12 +489,22 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 			rooms = env.rooms.publication_seats_changed(), if serving => turn_link::reseated(&env.shown_threads, &rooms),
 			Some(()) = following.next(), if !following.is_empty() => {}
 			Some(()) = publishing.next(), if !publishing.is_empty() => {}
+			Some(()) = retiring.next(), if !retiring.is_empty() => {}
 			() = &mut ended, if serving => {
 				serving = false;
 				publishing.clear();
 			}
 		}
 	}
+}
+
+/// Withdraw the old watch and close the exact removed host object while
+/// the driver continues to serve other views and their reports.
+async fn retire<R: Rooms>(env: &Env<'_, R>, one: One) {
+	withdraw_direct(env, &one).await;
+	let handle = one.handle;
+	drop(one);
+	close(env, handle).await;
 }
 
 /// Send what the thread shown as `handle` reports until its process ends.

@@ -9,6 +9,13 @@ import type { Composer } from "./Composer.tsx";
 import type { Log } from "./Log.tsx";
 import type { LiveRooms, SessionPhase } from "../directory.ts";
 import type { SendControlPolicy } from "../send_controls.ts";
+import type { StandingSession } from "../live/SessionRow.tsx";
+
+/** The published agent sessions already read for this column's composer. */
+export interface ConversationPublications {
+	readonly conversation: string;
+	readonly rows: readonly StandingSession[];
+}
 
 export interface ConversationSettings {
 	readonly canInteract: boolean;
@@ -23,6 +30,8 @@ export interface ConversationSettings {
 	readonly mobile: boolean;
 	readonly Log: typeof Log;
 	readonly Composer: typeof Composer;
+	readonly publications?: ConversationPublications | null;
+	readonly publishSessions?: (value: ConversationPublications | null) => void;
 }
 
 export const ConversationSettingsContext = createContext<ConversationSettings | null>(null);

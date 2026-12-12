@@ -62,6 +62,8 @@ async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
 	let Run::GiveUp(cause) = run else {
 		panic!("the run went on past the wait to clear its inbox");
 	};
-	let late = format!("the agent did not finish within {} seconds", env.config.deadline_secs);
-	assert_eq!(cause.room, late);
+	assert_eq!(
+		cause.room,
+		"the bot could not prepare the attachment inbox in time. Send the message again"
+	);
 }

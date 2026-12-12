@@ -41,7 +41,7 @@ use std::{
 	time::Duration,
 };
 use tokio::{
-	sync::{Notify, mpsc, oneshot, watch},
+	sync::{Mutex, Notify, mpsc, oneshot, watch},
 	time::Instant,
 };
 
@@ -117,6 +117,8 @@ pub struct Feed {
 	/// What readers answered, for the run that waits on the requests.
 	replied: RefCell<Option<mpsc::Sender<RequestedAnswer>>>,
 	direct: RefCell<direct::State>,
+	/// Order the original thread link with a direct continuation clearing it.
+	thread_write: Mutex<()>,
 }
 
 /// The sender and route named by an admitted line that asked this turn.
@@ -361,6 +363,9 @@ impl Feed {
 	/// transcript's head. A link the session refuses leaves the head without
 	/// it, and the turn goes on.
 	pub async fn thread<R: Rooms>(&self, rooms: &R, thread: Handle) {
+		if !self.direct.borrow().original() {
+			return;
+		}
 		let number = {
 			let mut inner = self.inner.borrow_mut();
 			if !matches!(inner.state, Lifecycle::Feeding { .. }) {
@@ -382,7 +387,10 @@ impl Feed {
 			return;
 		}
 		let mut inner = self.inner.borrow_mut();
-		if matches!(inner.state, Lifecycle::Feeding { .. }) && inner.record.thread(number) {
+		if self.direct.borrow().original()
+			&& matches!(inner.state, Lifecycle::Feeding { .. })
+			&& inner.record.thread(number)
+		{
 			drop(inner);
 			self.news.notify_one();
 		}
@@ -441,6 +449,7 @@ impl Feed {
 	async fn send<R: Rooms>(&self, rooms: &R, out: &Out) -> Result<(), String> {
 		let failed = |error: RoomsError| error.message;
 		match out {
+			Out::Own(change @ TranscriptChange::Within(_)) => self.send_thread(rooms, change).await.map_err(failed),
 			Out::Own(change) => within(HOSTING_DEADLINE, rooms.change::<Transcript>(self.handle, change))
 				.await
 				.map_err(failed),

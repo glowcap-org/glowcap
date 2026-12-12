@@ -47,7 +47,7 @@ import {
 	stand,
 	travel,
 } from "./log_travel.tsx";
-import { ConversationSettingsContext } from "./conversation_settings.ts";
+import { type ConversationPublications, ConversationSettingsContext } from "./conversation_settings.ts";
 import { onNextFrame, PendingPass } from "./pending_pass.ts";
 
 export function Stream(
@@ -98,6 +98,7 @@ export function Stream(
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
+	const [publications, publishSessions] = useState<ConversationPublications | null>(null);
 	const settings = useMemo(() => ({
 		canInteract,
 		nick,
@@ -111,6 +112,8 @@ export function Stream(
 		mobile,
 		Log,
 		Composer,
+		publications,
+		publishSessions,
 	}), [
 		canInteract,
 		nick,
@@ -122,6 +125,7 @@ export function Stream(
 		ignored,
 		sendControls,
 		mobile,
+		publications,
 	]);
 	const history = useRoomsState((state) => conv == null ? NO_HISTORY : state.histories.get(conv.key) ?? NO_HISTORY);
 	const unread = useRoomsState((state) => conv == null ? CAUGHT_UP : state.unreads.get(conv.key) ?? CAUGHT_UP);

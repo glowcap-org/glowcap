@@ -14,7 +14,7 @@ import type { Transcript, TranscriptEntry } from "../../../../lib/live/transcrip
 import type { LiveDrawn } from "../kind.ts";
 import { LiveStatus } from "../LiveStatus.tsx";
 import { StillRunning } from "./Beneath.tsx";
-import { progressText, progressWord, tookWhole } from "./progress.ts";
+import { isClosed, progressText, progressWord, tookWhole } from "./progress.ts";
 import { Step } from "./Step.tsx";
 import { RequestAsker, RequestCall } from "./Request.tsx";
 import { askedTurn } from "../act.ts";
@@ -37,7 +37,11 @@ export function TranscriptStatus({ value, call, under }: LiveDrawn<Transcript>) 
 			took={tookWhole(value)}
 			stop={stop}
 			title={head.title}
-			opens={under != null && within != null && <WithinChip opened={within} under={under} />}
+			opens={under != null && (
+				within != null
+					? <WithinChip opened={within} under={under} />
+					: isClosed(head.progress) && under.sessionFallback
+			)}
 		/>
 	);
 }

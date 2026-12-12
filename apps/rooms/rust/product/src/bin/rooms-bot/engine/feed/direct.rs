@@ -6,7 +6,7 @@ use crate::bot::{
 	error::Error,
 	harness::Asking,
 	ledger::{Asked, TurnId},
-	rooms::{ConversationId, DirectRetirement, Kind, Rooms, Scope},
+	rooms::{ConversationId, DirectRetirement, Kind, Rooms, RoomsError, Scope, Transcript, TranscriptChange},
 };
 use rooms_application::{content::session::records::continuation::Secret, live::Held, room::message::LineId};
 use rooms_glowcap::client::direct::continuation::{Offer, Redemption as RequestedMove, Settlement};
@@ -64,6 +64,10 @@ impl State {
 			origin,
 			..Self::default()
 		}
+	}
+
+	pub(super) fn original(&self) -> bool {
+		matches!(self.acts_on, ActsOn::Original)
 	}
 
 	pub(super) fn acts_in(&self, original: &ConversationId, heard: &ConversationId) -> bool {
@@ -179,6 +183,28 @@ impl Feed {
 		state.question.as_ref().is_some_and(|question| {
 			Instant::now().into_std() < question.issuer.deadline() && self.direct_question_waits(question)
 		}) && matches!(&state.acts_on, ActsOn::Moved(current, at) if scope == current && generation == *at)
+	}
+
+	/// Clear the original session before handing the replacement a watch.
+	pub(in crate::bot::engine) async fn detach_thread<R: Rooms>(&self, rooms: &R) -> Result<(), RoomsError> {
+		self.inner.borrow_mut().record.detach_thread();
+		self.send_thread(rooms, &TranscriptChange::Within(None)).await
+	}
+
+	/// A queued original link is obsolete after a move. A write already in
+	/// flight settles before the replacement can clear it.
+	pub(super) async fn send_thread<R: Rooms>(&self, rooms: &R, change: &TranscriptChange) -> Result<(), RoomsError> {
+		let _order = self.thread_write.lock().await;
+		let adding = matches!(change, TranscriptChange::Within(Some(_)));
+		if adding && !self.direct.borrow().original() {
+			return Ok(());
+		}
+		let sent = within(HOSTING_DEADLINE, rooms.change::<Transcript>(self.handle, change)).await;
+		if adding && !self.direct.borrow().original() {
+			// The continuation owns the clear and reports its own failure.
+			return Ok(());
+		}
+		sent
 	}
 
 	pub fn direct_authority_lost(&self) -> bool {

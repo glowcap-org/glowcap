@@ -5,6 +5,7 @@
 // this one. This module and the kinds it draws load as their own chunk when a
 // reader first reaches for a line (`chunks.ts`).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { useRoomsProjection } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
@@ -16,6 +17,7 @@ import { LiveOpenedView, openedHead } from "./LiveOpenedView.tsx";
 import { OpenedCard } from "./OpenedCard.tsx";
 import { openedKind } from "./opened_kinds.ts";
 import { LivePlaceProvider, turnLink, useLivePlace, useTurnPlace } from "./place.ts";
+import PublishedWithin from "./transcript/PublishedWithin.tsx";
 
 /** `whole` is the object `word` names, followed at the whole depth. */
 export function LiveOpened(
@@ -66,6 +68,7 @@ function OpenedView(
 	const under = useMemo<LiveUnder>(
 		() => ({
 			parent: open ? whole : null,
+			sessionFallback: open && whole.kind === TRANSCRIPT_KIND ? <PublishedWithin turn={whole} /> : null,
 			draws: (word) => openedKind(word) != null,
 			useStanding: (opened) => useStanding(whole, opened, open),
 			open: openBeneath,

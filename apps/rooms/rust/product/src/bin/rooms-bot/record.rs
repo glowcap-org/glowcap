@@ -361,6 +361,12 @@ impl Record {
 		})))
 	}
 
+	/// Keep the local head aligned when the direct move clears the hosted link.
+	pub fn detach_thread(&mut self) {
+		// The feed orders and sends this change before sharing the new watch.
+		let _ = self.source.change(Change::Within(None), &mut Vec::new());
+	}
+
 	/// The title a turn asked `asked` takes: its first line, flat and cut to
 	/// the kind's bound.
 	pub fn titled(asked: &str) -> String {

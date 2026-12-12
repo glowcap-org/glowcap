@@ -1,6 +1,9 @@
 //! Work introduced on a generic shared ACP connection needs an authenticated
 //! audience. The same process continues across each turn.
-use super::*;
+use super::{
+	super::work::{MAX_PRIOR_BYTES, MAX_PRIOR_UPDATES},
+	*,
+};
 
 const ORIGINS: &str = "rooms.glowcap.dev:workOrigins";
 const ORIGIN: &str = "rooms.glowcap.dev:userMessageId";
@@ -133,4 +136,68 @@ fn stopped_work_declines_new_requests_for_its_previously_active_tool() {
 	assert_eq!(lines[0]["result"]["action"], "cancel");
 	run.ended("cancelled");
 	assert!(run.client.ready());
+}
+
+#[test]
+fn a_shared_turn_stops_when_stale_updates_exhaust_the_prior_id_budget() {
+	let mut run = first_turn();
+	let stale = |id: &str| {
+		current(
+			json!({"sessionUpdate": "agent_thought_chunk", "messageId": id}),
+			"stale",
+		)
+	};
+	for id in 0..MAX_PRIOR_UPDATES {
+		assert!(run.update(stale(&id.to_string())).0.is_empty());
+	}
+	assert!(run.update(stale("0")).0.is_empty());
+
+	let (signals, lines) = run.update(stale("one more"));
+	assert!(lines.is_empty());
+	assert!(matches!(&signals[..], [Signal::Failure(FailureKind::Crash, detail)]
+		if detail.contains("prior ACP work IDs")));
+	assert!(!run.client.ready());
+}
+
+#[test]
+fn open_background_resume_and_quarantine_share_one_byte_budget() {
+	let mut work = Work::default();
+	assert!(work.separate_audience());
+	let bytes_per_id = MAX_PRIOR_BYTES / 4;
+	let background = |range: std::ops::Range<usize>| {
+		json!({"background": range.map(|i| json!({
+		"type": "tool_call",
+		"toolCallId": i.to_string().repeat(bytes_per_id),
+	})).collect::<Vec<_>>()})
+	};
+	assert!(work.listed(&background(0..2), true).is_ok());
+	assert!(work.listed(&background(2..3), false).is_ok());
+	assert!(work.listed(&background(0..3), false).is_ok());
+	let current = "2".repeat(bytes_per_id);
+	assert!(!work.prior_call(&current));
+	assert!(work.separate_audience());
+	assert!(work.prior_call(&current));
+	let thought = json!({"sessionUpdate": "agent_thought", "messageId": "t".repeat(bytes_per_id)});
+	assert!(work.quarantine(&thought).is_ok());
+	assert!(work.quarantine(&thought).is_ok());
+
+	let over = json!({"sessionUpdate": "tool_call_update", "toolCallId": "one more"});
+	assert!(work.quarantine(&over).is_err());
+	assert!(!work.prior_call("one more"));
+}
+
+#[test]
+fn an_open_shared_session_bounds_its_background_snapshots() {
+	let mut run = first_turn();
+	let listed = |id: usize| {
+		json!({"sessionUpdate":"state_update","state":"running",
+		"background":[{"type":"tool_call","toolCallId":id.to_string()}]})
+	};
+	for id in 0..MAX_PRIOR_UPDATES {
+		assert!(run.update(listed(id)).0.is_empty());
+	}
+	assert!(run.update(listed(0)).0.is_empty());
+	let (signals, _) = run.update(listed(MAX_PRIOR_UPDATES));
+	assert!(matches!(&signals[..], [Signal::Failure(FailureKind::Crash, _)]));
+	assert!(!run.client.ready());
 }

@@ -121,7 +121,7 @@ pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 	shared.watch = Some(watch.clone());
 	shown.update_shared_watch(&watch);
 	let held = shown.held.borrow();
-	if waiting_count(&held, &shared) >= MAX_OPEN {
+	if !admit_view(&held, &mut shared, stem) {
 		return;
 	}
 	let turn = turn.and_then(|(id, feed)| {
@@ -155,6 +155,29 @@ pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 
 fn waiting_count(held: &[super::One], shared: &Shared) -> usize {
 	shared.waiting.len() + held.iter().map(|one| one.turn_links.waiting.len()).sum::<usize>()
+}
+
+/// A runnable first view can use the place of a later card already waiting
+/// behind an in-flight view. Keep the oldest waiting card for that stem,
+/// and leave the displaced card accessible from its agent line.
+fn admit_view(held: &[super::One], shared: &mut Shared, stem: &str) -> bool {
+	if waiting_count(held, shared) < MAX_OPEN {
+		return true;
+	}
+	if shared.busy(stem) || held.iter().any(|one| one.stem == stem && one.turn_links.sending) {
+		return false;
+	}
+	let displaced = shared
+		.waiting
+		.iter()
+		.enumerate()
+		.rfind(|(at, view)| {
+			(shared.active.contains_key(&view.stem)
+				|| held.iter().any(|one| one.stem == view.stem && one.turn_links.sending))
+				&& shared.waiting.iter().take(*at).any(|earlier| earlier.stem == view.stem)
+		})
+		.map(|(at, _)| at);
+	displaced.and_then(|at| shared.waiting.remove(at)).is_some()
 }
 
 fn enqueue(shown: &Shown, handle: Handle, (id, conversation, kind): Place<'_>, feed: &Rc<Feed>, source: Source) {
@@ -228,6 +251,10 @@ pub(super) fn ready(shown: &Shown, active: usize) -> Vec<Job> {
 	ready
 }
 
+pub(super) fn retirement_ready(one: &super::One, shared: &Shared) -> bool {
+	!one.turn_links.sending && shared.active.get(&one.stem).is_none_or(|job| !job.retired)
+}
+
 pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 	let shown = match job {
 		Job::Open(view) => {
@@ -252,26 +279,15 @@ pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 			shown
 		}
 	};
-	if let Some(one) = env
-		.shown_threads
-		.held
-		.borrow_mut()
+	let mut held = env.shown_threads.held.borrow_mut();
+	let mut retiring = env.shown_threads.retiring.borrow_mut();
+	if let Some(one) = held
 		.iter_mut()
+		.chain(retiring.iter_mut())
 		.find(|one| one.handle == shown)
 	{
 		one.turn_links.sending = false;
 	}
-}
-
-async fn list<R: Rooms>(env: &Env<'_, R>, shown: Handle, turn: Turn) {
-	publish(
-		env,
-		shown,
-		(turn.id, &turn.conversation, turn.kind),
-		&turn.feed,
-		turn.source,
-	)
-	.await;
 }
 
 fn source<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Source {
@@ -327,4 +343,56 @@ async fn agent_line<R: Rooms>(env: &Env<'_, R>, (id, conversation, _): Place<'_>
 	};
 	let at = u64::try_from(crate::bot::stamp::since_epoch().as_millis()).ok()?;
 	LineRef::new(line, nick, at).ok()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_stalled_conversations_newest_card_leaves_room_for_an_unrelated_view() {
+		let mut shared = Shared::default();
+		let room = "busy-room";
+		shared.active.insert(
+			room.into(),
+			Opening {
+				turn: None,
+				retired: false,
+			},
+		);
+		for at in 0..MAX_OPEN {
+			shared.waiting.push_back(View {
+				origin: Origin {
+					conversation: ConversationId::new(format!("waiting-{at}")),
+					kind: Kind::Room,
+					direct_scope: None,
+				},
+				stem: room.into(),
+				turn: None,
+			});
+		}
+
+		assert!(!admit_view(&[], &mut shared, room));
+		assert!(admit_view(&[], &mut shared, "ready-room"));
+		assert_eq!(shared.waiting.len(), MAX_OPEN - 1);
+		assert_eq!(
+			shared.waiting.front().unwrap().origin.conversation.as_str(),
+			"waiting-0"
+		);
+		assert_eq!(
+			shared.waiting.back().unwrap().origin.conversation.as_str(),
+			format!("waiting-{}", MAX_OPEN - 2)
+		);
+	}
+}
+
+async fn list<R: Rooms>(env: &Env<'_, R>, shown: Handle, turn: Turn) {
+	publish(
+		env,
+		shown,
+		(turn.id, &turn.conversation, turn.kind),
+		&turn.feed,
+		turn.source,
+	)
+	.await;
 }

@@ -14,6 +14,7 @@ const DirectConversationSessions = lazy(() => import("./DirectConversationSessio
 export { newestTurns } from "./SessionRow.tsx";
 
 const unsubscribe = () => () => {};
+const noStanding: readonly StandingSession[] = [];
 
 /** Read through the seat we used to join this room, refreshing on its
  * publication notice, a restored session connection, or a fresh seat. */
@@ -55,7 +56,7 @@ function useStandingSessions(conversation: string) {
 
 function RoomConversationSessions({ conv, mobile }: { conv: Extract<Conv, { type: "room" }>; mobile: boolean }) {
 	const standing = useStandingSessions(conv.key);
-	return <SessionRow conv={conv} mobile={mobile} standing={standing ?? []} />;
+	return <SessionRow conv={conv} mobile={mobile} standing={standing ?? noStanding} />;
 }
 
 export function ConversationSessions({ conv, mobile }: { conv: Conv | null; mobile: boolean }) {

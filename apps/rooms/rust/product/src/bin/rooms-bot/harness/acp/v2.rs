@@ -571,9 +571,9 @@ impl Client {
 		// these lifecycle transitions when turn-scoped work is withheld.
 		let state = match kind {
 			Some("state_update") => {
-				match self.stage {
-					Stage::Opening { .. } | Stage::Choosing { .. } => self.work.resumed_background(update),
-					_ => self.work.listed(update),
+				let resumed = matches!(self.stage, Stage::Opening { .. } | Stage::Choosing { .. });
+				if self.work.listed(update, resumed).is_err() {
+					return self.prior_work_exhausted(out);
 				}
 				lines::str_at(update, "/state")
 			}
@@ -584,8 +584,8 @@ impl Client {
 				*busy = busy_after(state, *busy);
 			}
 			(Stage::Opening { .. } | Stage::Choosing { .. }, None) => {
-				if self.work.separate_audiences {
-					self.work.quarantine(update);
+				if self.work.separate_audiences && self.work.quarantine(update).is_err() {
+					self.prior_work_exhausted(out);
 				}
 			}
 			(Stage::Open(_), Some(state)) => self.reported(state, update, out),
@@ -599,16 +599,21 @@ impl Client {
 				{
 					self.work.restart();
 				}
-				out.signals.extend(audience::project(
-					open,
-					&mut self.work,
-					params,
-					update,
-					self.setup.foreground_only,
-				));
+				match audience::project(open, &mut self.work, params, update, self.setup.foreground_only) {
+					Ok(signals) => out.signals.extend(signals),
+					Err(_) => self.prior_work_exhausted(out),
+				}
 			}
 			_ => {}
 		}
+	}
+
+	fn prior_work_exhausted(&mut self, out: &mut Exchanged) {
+		self.fail(
+			FailureKind::Crash,
+			"too many prior ACP work IDs to keep the audience isolated".into(),
+			out,
+		);
 	}
 
 	/// The thread ends with `kind`, which answers whatever is held or still

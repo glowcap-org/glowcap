@@ -409,7 +409,11 @@ pub(super) async fn attempt<R: Rooms>(
 		return Ok(Run::CalledOff);
 	}
 	let Some(mut fetched) = fetched else {
-		return Ok(super::run_of(env, &format!("turn {}", id.0), Finish::TimedOut));
+		return Ok(Run::GiveUp(Cause::decided(
+			None,
+			"the bot could not prepare the attachment inbox in time. Send the message again",
+			Some("Check for an attachment write that is still in progress"),
+		)));
 	};
 	// Scheduled turns use a fresh session, but share the bot's execution slot.
 	let _agent = if env.config.shared_session() {

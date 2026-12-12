@@ -45,6 +45,7 @@ pub(super) fn feeding(root: &Scratch) -> Feed {
 		}),
 		replied: RefCell::new(None),
 		direct: RefCell::default(),
+		thread_write: Default::default(),
 	}
 }
 
@@ -246,7 +247,7 @@ async fn a_finished_run_leaves_the_backlog_for_the_close() {
 /// A feed whose transcript a stand-in session under `root` hosts, with the
 /// stand-in and its directory.
 #[cfg(feature = "test-support")]
-async fn hosted_feed(root: &Scratch) -> (Feed, crate::bot::rooms::files::Files, std::path::PathBuf) {
+pub(super) async fn hosted_feed(root: &Scratch) -> (Feed, crate::bot::rooms::files::Files, std::path::PathBuf) {
 	use crate::bot::rooms::files::Files;
 	let feed = feeding(root);
 	let session = root.join("session");
@@ -266,7 +267,7 @@ async fn hosted_feed(root: &Scratch) -> (Feed, crate::bot::rooms::files::Files, 
 
 /// The transcript the stand-in at `session` holds as its first object.
 #[cfg(feature = "test-support")]
-fn turns_transcript(session: &std::path::Path) -> Transcript {
+pub(super) fn turns_transcript(session: &std::path::Path) -> Transcript {
 	serde_json::from_slice(&std::fs::read(session.join("hosted-1.json")).unwrap()).unwrap()
 }
 
