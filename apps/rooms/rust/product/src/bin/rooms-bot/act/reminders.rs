@@ -116,6 +116,8 @@ mod tests {
 			glowcap: "/bin/true".into(),
 			conversation_limit: 5,
 			instructions: None,
+			workdir: None,
+			session_scope: Default::default(),
 		}
 		.save(&store)
 		.unwrap();
@@ -138,6 +140,8 @@ mod tests {
 		};
 		let turn = Turn {
 			place: Default::default(),
+			workdir: None,
+			shared_route: None,
 			private_scope: None,
 			id: ledger.begin(&store, asked).unwrap(),
 			bot: store.root().into(),

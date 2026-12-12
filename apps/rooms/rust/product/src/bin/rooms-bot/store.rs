@@ -13,8 +13,11 @@
 //! | `turns.json` | the turn ledger and the durable cursor |
 //! | `availability/<conversation>.json` | rolling admission, replay decision, and outcome of the current refusal notice |
 //! | `sessions.json` | each harness's session per conversation |
+//! | `shared-session.json` | the provider session a bot-wide agent resumes |
+//! | `agent-workspace/` | a bot-wide agent's default working directory |
 //! | `conversations.json` | the conversations the bot keeps state for |
 //! | `reminders/schedules.json` | bounded schedules and their receipt states, atomically replaced under the separate `reminders/lock` lease |
+//! | `task-checkpoints/handles.json` | task checkpoints keyed by handle and scoped to Rooms access, atomically replaced under `task-checkpoints/lock` |
 //! | `status.json` | what `bot status` reports |
 //! | `context/<conversation>.json` | the ring of recent lines that did not address the bot |
 //! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent |

@@ -543,6 +543,9 @@ impl Pi {
 	/// An extension asked its client for something. A dialog is a question
 	/// for the client, and a notification is a notice. Every other request
 	/// sets something only a terminal shows.
+	/// Pi's extension UI requests name the dialog alone. A late extension
+	/// request can arrive during the next turn, so the bridge cannot attach
+	/// the currently running prompt's ID as its origin.
 	fn requested(&mut self, line: &Value) -> Out {
 		if str_at(line, "/method") == Some("notify") {
 			let severity = str_at(line, "/notifyType").unwrap_or("info");

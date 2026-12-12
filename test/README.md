@@ -1,9 +1,9 @@
 # test/
 
-The Zig test tree, one directory per layer under `src/`, plus `oracle/` for the
-protocol corpus and scenario drivers, `support/` for shared fixtures, and the
-crash and fault suites at this level. The [tests rule](../.agents/rules/tests.md)
-places a new test.
+The Zig test tree, one directory per layer under `src/`, plus Bend laws,
+`oracle/` for the protocol corpus and scenario drivers, `support/` for shared
+fixtures, and the crash and fault suites at this level. The
+[tests rule](../.agents/rules/tests.md) places a new test.
 
 ## Bend proofs
 
@@ -36,6 +36,22 @@ terminal receipt, including a terminal unknown outcome, is immutable, and
 recovery never dispatches the post again. The managed process checks exercise
 text and file settlement after Close.
 [Direct settlement laws](rooms/direct_settlement_laws/LAWS.bend)
+
+### Rooms bot workspace
+
+The saved directory reaches every room and DM across restarts. Clearing that
+setting restores the current conversation's own directory. Bend checks that
+checkpoints survive those changes and that writes preserve other tasks
+and refuse stale revisions. The Rooms process witness exercises the checkpoint
+command in two rooms and a DM around a bot restart and a directory reset.
+The process checks also cover handle admission, exact revision replay, and
+refusal after a Rooms link replacement.
+[Workspace laws](rooms/bot_workspace_laws/LAWS.bend)
+
+A bot-wide agent session keeps its provider identity while each turn's
+authority and Rooms view belong to its own route. The live witnesses check
+process reuse across a room and DM, resume after restart, stale action
+refusal, and distinct Rooms turn lists. [Session laws](rooms/bot_workspace_laws/SESSION.bend)
 
 ### Spill growth
 

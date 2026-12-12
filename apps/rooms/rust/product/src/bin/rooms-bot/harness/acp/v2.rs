@@ -9,6 +9,7 @@
 //! work has ended, whether a prompt joined it or the agent began it, and
 //! nothing is held. The next turn prompts the same session, Stop cancels its
 //! work with `session/cancel`, and the session closes with `session/close`.
+mod audience;
 mod open;
 mod work;
 
@@ -79,7 +80,7 @@ enum Stage {
 	/// The model is being set.
 	Choosing { id: u64, session: Session, busy: bool },
 	/// The session is open, and prompts go to it.
-	Open(Open),
+	Open(Box<Open>),
 	/// `session/close`, by request id, is in flight.
 	Closing(u64),
 	/// The thread failed, closed, or never started.
@@ -166,7 +167,7 @@ impl Client {
 
 	/// The session is open, and what is held is sent.
 	fn enter(&mut self, open: Open, out: &mut Exchanged) {
-		self.stage = Stage::Open(open);
+		self.stage = Stage::Open(Box::new(open));
 		self.send(out);
 	}
 
@@ -183,6 +184,11 @@ impl Client {
 			return;
 		};
 		while let Some(text) = self.held.front() {
+			// A new Rooms audience starts its own work after the provider goes
+			// idle. Steering can still add prompts to work this turn owns.
+			if self.work.separate_audiences && open.foreground_is_unrelated() {
+				return;
+			}
 			let quiet = open.quiet();
 			let delivery = open.session.offers.steer;
 			if !quiet && !delivery && !self.setup.steers_busy {
@@ -242,7 +248,7 @@ impl Client {
 		}
 		out.signals.push(Signal::Failure(kind, detail));
 		self.held.clear();
-		if open.drop_turn() {
+		if open.drop_turn(self.work.separate_audiences) {
 			out.lines.push(cancel(&open.session));
 		}
 	}
@@ -290,9 +296,47 @@ impl Client {
 			Stage::Starting(_) | Stage::Closing(_) | Stage::Done => None,
 		}
 	}
+
+	/// An edit that waits for its diff begins before anything else the
+	/// adapter wrote after it.
+	fn read_now(&mut self, line: &str, parsed: Option<Value>) -> Exchanged {
+		let before = parsed
+			.as_ref()
+			.map(|message| self.work.before(message))
+			.unwrap_or_default();
+		let mut out = run::read(self, line, parsed);
+		out.signals.splice(0..0, before);
+		out
+	}
+
+	fn replay(&mut self, deferred: Vec<String>, out: &mut Exchanged) {
+		let mut attributed = false;
+		for line in deferred {
+			let read = if attributed {
+				// Another prompt can join after this work ends. Let its
+				// unconfirmed echo wait for its own insertion response.
+				self.read(&line)
+			} else {
+				self.read_now(&line, lines::parse(&line))
+			};
+			attributed |= matches!(&self.stage, Stage::Open(open) if open.joined_work());
+			out.lines.extend(read.lines);
+			out.signals.extend(read.signals);
+		}
+	}
 }
 
 impl Thread for Client {
+	fn separate_audience(&mut self) -> bool {
+		self.work.separate_audience()
+	}
+
+	fn waiting_for_agent(&self) -> bool {
+		self.work.separate_audiences
+			&& !self.held.is_empty()
+			&& matches!(&self.stage, Stage::Open(open) if open.foreground_is_unrelated())
+	}
+
 	/// The runner's names for messages are its own: version 2 names a message
 	/// once the adapter inserts it.
 	fn open(&mut self, _id: &str, prompt: &str) -> Vec<String> {
@@ -317,16 +361,31 @@ impl Thread for Client {
 		out.lines
 	}
 
-	/// An edit that waits for its diff begins before anything else the
-	/// adapter wrote after it.
 	fn read(&mut self, line: &str) -> Exchanged {
 		let parsed = lines::parse(line);
-		let before = parsed
-			.as_ref()
-			.map(|message| self.work.before(message))
-			.unwrap_or_default();
-		let mut out = run::read(self, line, parsed);
-		out.signals.splice(0..0, before);
+		let deferred = match (&mut self.stage, &parsed) {
+			(Stage::Open(open), Some(frame)) if self.work.separate_audiences => open.defer_audience(line, frame),
+			_ => Ok(false),
+		};
+		let mut out = match deferred {
+			Ok(true) => Exchanged::default(),
+			Ok(false) => self.read_now(line, parsed),
+			Err(()) => {
+				let mut out = Exchanged::default();
+				self.fail(
+					FailureKind::Crash,
+					"too many updates before the adapter confirmed the prompt".into(),
+					&mut out,
+				);
+				return out;
+			}
+		};
+		if let Stage::Open(open) = &mut self.stage
+			&& open.ready_to_replay()
+		{
+			let deferred = open.deferred();
+			self.replay(deferred, &mut out);
+		}
 		out
 	}
 
@@ -336,7 +395,10 @@ impl Thread for Client {
 
 	fn settled(&self) -> bool {
 		match &self.stage {
-			Stage::Open(open) => open.quiet() && self.held.is_empty(),
+			Stage::Open(open) => {
+				self.held.is_empty()
+					&& (open.quiet() || self.work.separate_audiences && open.dropped && open.foreground_is_unrelated())
+			}
 			Stage::Done => true,
 			_ => false,
 		}
@@ -361,9 +423,13 @@ impl Thread for Client {
 			return None;
 		};
 		self.held.clear();
-		let cancel = open.drop_turn().then(|| cancel(&open.session));
+		let cancel = open
+			.drop_turn(self.work.separate_audiences)
+			.then(|| cancel(&open.session));
+		let deferred = open.deferred();
 		let mut out = self.asked.cancel();
 		out.lines.splice(0..0, cancel);
+		self.replay(deferred, &mut out);
 		Some(out)
 	}
 
@@ -477,9 +543,14 @@ impl Client {
 			return out.signals.push(Signal::Thread(change));
 		}
 		let kind = lines::str_at(update, "/sessionUpdate");
+		// State describes the aggregate session. The provider still owes
+		// these lifecycle transitions when turn-scoped work is withheld.
 		let state = match kind {
 			Some("state_update") => {
-				self.work.listed(update);
+				match self.stage {
+					Stage::Opening { .. } | Stage::Choosing { .. } => self.work.resumed_background(update),
+					_ => self.work.listed(update),
+				}
 				lines::str_at(update, "/state")
 			}
 			_ => None,
@@ -488,15 +559,24 @@ impl Client {
 			(Stage::Opening { busy, .. } | Stage::Choosing { busy, .. }, Some(state)) => {
 				*busy = busy_after(state, *busy);
 			}
+			(Stage::Opening { .. } | Stage::Choosing { .. }, None) => {
+				if self.work.separate_audiences {
+					self.work.quarantine(update);
+				}
+			}
 			(Stage::Open(_), Some(state)) => self.reported(state, update, out),
 			(Stage::Open(open), None) => {
+				// The ACP insertion response and echo agree by message ID.
+				// An optional work-origin tag cannot replace that handshake.
 				let echo = matches!(kind, Some("user_message" | "user_message_chunk"));
+				let allow_unanswered = !self.work.separate_audiences || open.joined_work();
 				if let (true, Some(message)) = (echo, lines::str_at(update, "/messageId"))
-					&& open.note_echo(message)
+					&& open.note_echo(message, allow_unanswered)
 				{
 					self.work.restart();
 				}
-				out.signals.extend(self.work.read(params));
+				out.signals
+					.extend(audience::project(open, &mut self.work, params, update));
 			}
 			_ => {}
 		}
@@ -509,13 +589,6 @@ impl Client {
 		out.signals.push(Signal::Failure(kind, detail));
 		self.held.clear();
 		self.stage = Stage::Done;
-	}
-
-	/// Whether `session` is the open session or a subagent it announced. A
-	/// subagent's own subagents are announced on its session, whose updates
-	/// are not read, so they stay unknown.
-	pub(super) fn owns(&self, session: &str) -> bool {
-		self.session() == Some(session) || self.work.knows(session)
 	}
 
 	/// Apply the permission subject as the tool update the protocol defines.

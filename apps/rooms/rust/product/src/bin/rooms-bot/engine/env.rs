@@ -141,6 +141,8 @@ pub struct Env<'a, R: Rooms> {
 	pub config: &'a Config,
 	pub harness: &'a dyn Harness,
 	pub harness_sessions: RefCell<HarnessSessions>,
+	/// Serializes access to the bot-wide provider session and its active turn.
+	pub shared_agent: tokio::sync::Mutex<()>,
 	pub conversations: RefCell<Conversations>,
 	/// What the runs of each turn still thinking share, by turn.
 	pub replies: RefCell<BTreeMap<TurnId, Reply>>,
@@ -187,6 +189,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 			config,
 			harness,
 			harness_sessions: harness_sessions.into(),
+			shared_agent: tokio::sync::Mutex::new(()),
 			conversations: conversations.into(),
 			replies: RefCell::default(),
 			unsaved: RefCell::default(),
@@ -205,7 +208,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 
 	/// The threads the bot keeps in its conversations.
 	pub fn thread_words(&self) -> RefMut<'_, ThreadWords> {
-		RefMut::map(self.harness_sessions.borrow_mut(), |sessions| &mut sessions.1)
+		RefMut::map(self.harness_sessions.borrow_mut(), |sessions| &mut sessions.words)
 	}
 
 	/// Whether the link has answered and is stored: see [`Env::new`].

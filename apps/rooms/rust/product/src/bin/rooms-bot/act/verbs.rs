@@ -343,13 +343,16 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	let dm = direct::ask(request)?;
 	turn.begin()?;
 	let caption = text::read(request, turn).await?.unwrap_or_default();
-	let work = store::work_dir(
-		&store::directory(&turn.bot)?,
-		&store::data_stem(
-			&ConversationId::new(turn.conversation.as_str()),
-			turn.private_scope.as_ref(),
+	let work = match &turn.workdir {
+		Some(workdir) => workdir.clone(),
+		None => store::work_dir(
+			&store::directory(&turn.bot)?,
+			&store::data_stem(
+				&ConversationId::new(turn.conversation.as_str()),
+				turn.private_scope.as_ref(),
+			),
 		),
-	);
+	};
 	let files = request
 		.named
 		.get("file")

@@ -241,7 +241,7 @@ impl Agent {
 				self.echo(&inserted, params);
 				answer(&id, json!({"messageId": inserted}));
 				self.state(json!({"state": "running"}));
-				self.prompt(&text(params));
+				self.prompt(&text(params), &inserted);
 			}
 			Some("session/cancel") => {
 				append(&self.dir.join("cancelled.log"), &self.session);
@@ -270,7 +270,7 @@ impl Agent {
 	}
 
 	/// Work on one prompt, whose request was answered when it was inserted.
-	fn prompt(&mut self, prompt: &str) {
+	fn prompt(&mut self, prompt: &str, message_id: &str) {
 		write(&self.dir.join("prompt.txt"), prompt);
 		append(&self.dir.join("prompts.log"), "prompt");
 		self.prompts += 1;
@@ -335,13 +335,13 @@ impl Agent {
 			}
 			"remember:" => self.answer(&remember(text.trim())),
 			"recall" => self.answer(&recall(prompt)),
-			"ask-run:" => self.ask_permission("execute", &format!("cat {text}"), &text),
-			"ask-read:" => self.ask_permission("read", &format!("Read {text}"), &text),
+			"ask-run:" => self.ask_permission("execute", &format!("cat {text}"), &text, message_id),
+			"ask-read:" => self.ask_permission("read", &format!("Read {text}"), &text, message_id),
 			"ask-color:" => {
 				let color = json!({"type": "string", "enum": ["red", "blue"]});
-				self.ask_question("Which color?", color);
+				self.ask_question("Which color?", color, message_id);
 			}
-			"ask-name:" => self.ask_question("Name the release", json!({"type": "string"})),
+			"ask-name:" => self.ask_question("Name the release", json!({"type": "string"}), message_id),
 			"tour:" => {
 				let tag = self.name("t");
 				self.waiting = Some(Release::Tour(tour::tour(&tag, &text).into(), Instant::now()));
@@ -383,13 +383,17 @@ impl Agent {
 		write(&self.dir.join("settings.txt"), system);
 	}
 
-	fn ask_permission(&mut self, kind: &str, title: &str, path: &str) {
+	fn ask_permission(&mut self, kind: &str, title: &str, path: &str, message_id: &str) {
 		self.asking = true;
+		let tool_call_id = self.name("t");
 		send(
 			&json!({"jsonrpc": "2.0", "id": "ask", "method": "session/request_permission", "params": {
 				"sessionId": self.session,
 				"title": title,
-				"subject": {"type": "tool_call", "toolCall": {"toolCallId": "t1", "kind": kind, "locations": [{"path": path}]}},
+				"_meta": {"rooms.glowcap.dev:userMessageId": message_id},
+				"subject": {"type": "tool_call", "toolCall": {
+					"toolCallId": tool_call_id, "kind": kind, "locations": [{"path": path}]
+				}},
 				"options": [
 					{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
 					{"optionId": "always", "name": "Always allow", "kind": "allow_always"},
@@ -399,13 +403,14 @@ impl Agent {
 		);
 	}
 
-	fn ask_question(&mut self, message: &str, field: Value) {
+	fn ask_question(&mut self, message: &str, field: Value, message_id: &str) {
 		self.asking = true;
 		send(
 			&json!({"jsonrpc": "2.0", "id": "ask", "method": "elicitation/create", "params": {
 				"sessionId": self.session,
 				"mode": "form",
 				"message": message,
+				"_meta": {"rooms.glowcap.dev:userMessageId": message_id},
 				"requestedSchema": {"type": "object", "properties": {"answer": field}, "required": ["answer"]},
 			}}),
 		);

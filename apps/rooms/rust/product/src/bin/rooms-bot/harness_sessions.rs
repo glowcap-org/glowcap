@@ -5,9 +5,13 @@
 //! starts its conversations over. The conversations it holds are the ones
 //! [`super::conversations`] keeps.
 use super::{error::Error, rooms::ConversationId, store::Store, thread_words::ThreadWords};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 const FILE: &str = "sessions.json";
+const SHARED_FILE: &str = "shared-session.json";
+/// Escaped conversation stems never contain a bare tilde.
+pub const SHARED_STEM: &str = "~agent";
 /// The largest session map the bot writes or reads: one harness's session
 /// for every kept conversation, at the widest harness name, conversation ids,
 /// and session ids. A test fills every bound to prove it.
@@ -20,25 +24,78 @@ enum Saved {
 	Private { id: String, scope: super::rooms::Scope },
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct Shared {
+	harness: String,
+	id: String,
+	#[serde(default)]
+	grant: Option<String>,
+}
+
 #[derive(Clone, Default)]
-pub struct HarnessSessions(BTreeMap<String, BTreeMap<ConversationId, Saved>>, pub ThreadWords);
+struct SharedSlot {
+	/// The fingerprint of the link this serve actually uses. The process
+	/// stand-in has no link.
+	grant: Option<String>,
+	saved: Option<Shared>,
+}
+
+#[derive(Clone, Default)]
+pub struct HarnessSessions {
+	conversations: BTreeMap<String, BTreeMap<ConversationId, Saved>>,
+	pub words: ThreadWords,
+	shared_agent: SharedSlot,
+}
 
 impl HarnessSessions {
 	pub fn load(store: &Store) -> Result<Self, Error> {
-		Ok(Self(
-			store.read_bounded(FILE, MAX_STORE_BYTES)?.unwrap_or_default(),
-			ThreadWords::load(store)?,
-		))
+		Ok(Self {
+			conversations: store.read_bounded(FILE, MAX_STORE_BYTES)?.unwrap_or_default(),
+			words: ThreadWords::load(store)?,
+			shared_agent: SharedSlot {
+				saved: store
+					.read_bounded::<Option<Shared>>(SHARED_FILE, MAX_STORE_BYTES)?
+					.flatten(),
+				..SharedSlot::default()
+			},
+		})
+	}
+
+	pub fn with_shared_grant(mut self, grant: Option<String>) -> Self {
+		self.shared_agent.grant = grant;
+		self
+	}
+
+	pub fn shared(&self, harness: &str) -> Option<&str> {
+		self.shared_agent
+			.saved
+			.as_ref()
+			.filter(|session| session.harness == harness && session.grant == self.shared_agent.grant)
+			.map(|session| session.id.as_str())
+	}
+
+	pub fn keep_shared(&mut self, store: &Store, harness: &str, id: Option<&str>) -> Result<(), Error> {
+		if self.shared(harness) == id {
+			return Ok(());
+		}
+		let next = id.map(|id| Shared {
+			harness: harness.into(),
+			id: id.into(),
+			grant: self.shared_agent.grant.clone(),
+		});
+		store.write_bounded(SHARED_FILE, &next, MAX_STORE_BYTES)?;
+		self.shared_agent.saved = next;
+		Ok(())
 	}
 
 	pub fn get(&self, harness: &str, conversation: &ConversationId) -> Option<&str> {
-		Some(match self.0.get(harness)?.get(conversation)? {
+		Some(match self.conversations.get(harness)?.get(conversation)? {
 			Saved::Id(id) | Saved::Private { id, .. } => id,
 		})
 	}
 
 	pub fn scope(&self, harness: &str, conversation: &ConversationId) -> Option<&super::rooms::Scope> {
-		match self.0.get(harness)?.get(conversation)? {
+		match self.conversations.get(harness)?.get(conversation)? {
 			Saved::Private { scope, .. } => Some(scope),
 			Saved::Id(_) => None,
 		}
@@ -50,8 +107,8 @@ impl HarnessSessions {
 	fn commit(&mut self, store: &Store, change: impl FnOnce(&mut Self)) -> Result<(), Error> {
 		let mut next = self.clone();
 		change(&mut next);
-		next.0.retain(|_, map| !map.is_empty());
-		store.write_bounded(FILE, &next.0, MAX_STORE_BYTES)?;
+		next.conversations.retain(|_, map| !map.is_empty());
+		store.write_bounded(FILE, &next.conversations, MAX_STORE_BYTES)?;
 		*self = next;
 		Ok(())
 	}
@@ -80,8 +137,8 @@ impl HarnessSessions {
 			return Ok(());
 		}
 		self.commit(store, |next| {
-			next.0.retain(|name, _| name == harness);
-			next.0.entry(harness.to_owned()).or_default().insert(
+			next.conversations.retain(|name, _| name == harness);
+			next.conversations.entry(harness.to_owned()).or_default().insert(
 				conversation.clone(),
 				match scope {
 					Some(scope) => Saved::Private {
@@ -100,7 +157,7 @@ impl HarnessSessions {
 			return Ok(());
 		}
 		self.commit(store, |next| {
-			if let Some(map) = next.0.get_mut(harness) {
+			if let Some(map) = next.conversations.get_mut(harness) {
 				map.remove(conversation);
 			}
 		})
@@ -109,14 +166,14 @@ impl HarnessSessions {
 	/// Forget every harness's session of each conversation in `gone`, and the
 	/// thread it kept.
 	pub fn forget_all(&mut self, store: &Store, gone: &[ConversationId]) -> Result<(), Error> {
-		self.1.remove(store, gone)?;
+		self.words.remove(store, gone)?;
 		let holds =
 			|map: &BTreeMap<ConversationId, Saved>| gone.iter().any(|conversation| map.contains_key(conversation));
-		if !self.0.values().any(holds) {
+		if !self.conversations.values().any(holds) {
 			return Ok(());
 		}
 		self.commit(store, |next| {
-			for map in next.0.values_mut() {
+			for map in next.conversations.values_mut() {
 				for conversation in gone {
 					map.remove(conversation);
 				}
@@ -166,7 +223,7 @@ mod tests {
 		let store = Store::open(&dir).unwrap();
 		let mut sessions = HarnessSessions::default();
 		sessions
-			.0
+			.conversations
 			.entry("claude".into())
 			.or_default()
 			.insert(ConversationId::new("c1"), Saved::Id("s".repeat(MAX_STORE_BYTES)));
@@ -184,7 +241,7 @@ mod tests {
 		let mut sessions = HarnessSessions::default();
 		let widest = crate::bot::harness::names().max_by_key(|name| name.len());
 		if let Some(harness) = widest {
-			let map = sessions.0.entry(harness.into()).or_default();
+			let map = sessions.conversations.entry(harness.into()).or_default();
 			for n in 0..crate::bot::conversations::MAX_CONVERSATIONS {
 				let id = format!("{n:04}{}", "\u{1}".repeat(MAX_ID_UNITS - 4));
 				map.insert(
@@ -200,7 +257,7 @@ mod tests {
 				);
 			}
 		}
-		let bytes = crate::bot::store::encode(FILE, &sessions.0, MAX_STORE_BYTES)
+		let bytes = crate::bot::store::encode(FILE, &sessions.conversations, MAX_STORE_BYTES)
 			.unwrap()
 			.len();
 		assert!(bytes <= MAX_STORE_BYTES, "{bytes} bytes");

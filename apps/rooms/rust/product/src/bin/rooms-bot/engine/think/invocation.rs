@@ -1,12 +1,16 @@
 //! Prepare and run one fresh or resumed harness invocation for a turn, or
 //! the turn on the conversation's waiting thread.
+mod session;
+
 use super::feed::Feed;
 use super::*;
-use crate::bot::{harness::Stdin, ledger::AgentLine, rooms::Handle, runner::thread};
+use crate::bot::{harness::Stdin, harness_sessions::SHARED_STEM, ledger::AgentLine, rooms::Handle, runner::thread};
 use rooms_application::room::line_ref::LineRef;
 
 /// Everything one invocation needs, so a failed resume can run again fresh.
 struct Inputs<'a> {
+	shared: bool,
+	route_stem: &'a str,
 	scheduled: Option<&'a dyn crate::bot::harness::ScheduledHarness>,
 	id: TurnId,
 	conversation: &'a ConversationId,
@@ -20,6 +24,7 @@ struct Inputs<'a> {
 	origin: &'a super::super::shown_threads::Origin,
 	state: &'a std::path::Path,
 	home: &'a std::path::Path,
+	inbox: Option<&'a std::path::Path>,
 	/// When the reply's deadline passes.
 	ends: Instant,
 }
@@ -32,8 +37,18 @@ async fn invoke<R: Rooms>(
 ) -> Result<Ran, Error> {
 	let left = inputs.ends.saturating_duration_since(Instant::now());
 	let turn_file = env.store.turn_file(inputs.place.record)?;
-	act::turn_file::Current::new(inputs.id, inputs.sends, left).write(&turn_file)?;
-	let ran = invoke_with(env, inputs, session, (&turn_file, left), stop).await;
+	let project = inputs.shared || env.config.workdir.is_some();
+	let mut current = act::turn_file::Current::new(
+		inputs.id,
+		inputs.sends,
+		left,
+		project.then(|| inputs.place.workdir.to_path_buf()),
+	);
+	if inputs.shared {
+		current.route = Some(act::turn_file::Route::new(inputs.conversation.as_str())?);
+	}
+	current.write(&turn_file)?;
+	let ran = invoke_with(env, inputs, session, (&turn_file, left), current.route.as_ref(), stop).await;
 	if let Err(error) = act::turn_file::clear(&turn_file) {
 		// tolerant: a verb run before the next turn then acts for this one, and
 		// the ledger refuses it as a turn no longer running.
@@ -50,8 +65,16 @@ async fn invoke_with<R: Rooms>(
 	inputs: &Inputs<'_>,
 	session: Option<&str>,
 	(turn_file, left): (&std::path::Path, Duration),
+	route: Option<&act::turn_file::Route>,
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<Ran, Error> {
+	let prompt_for = |resume| {
+		let prompt = (inputs.prompt)(resume)?;
+		Ok(match route {
+			None => prompt,
+			Some(route) => route.prompt(inputs.origin.kind, &prompt),
+		})
+	};
 	let feed = env.feed(inputs.id);
 	let mut sink = |step| {
 		if let Some(feed) = &feed {
@@ -126,18 +149,29 @@ async fn invoke_with<R: Rooms>(
 		parked => parked,
 	};
 	let mut left = left;
-	if let Some(thread::Parked { live, shown, .. }) = parked {
-		let prompt = match (inputs.prompt)(true) {
+	if let Some(thread::Parked { live, mut shown, .. }) = parked {
+		let watch = inputs.shared.then(|| live.watch());
+		let prompt = match prompt_for(true) {
 			Ok(prompt) => prompt,
 			Err(error) => {
 				park(env, inputs, Some(live), shown);
 				return Err(error);
 			}
 		};
+		if inputs.shared
+			&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.ends, stop)
+		{
+			park(env, inputs, Some(live), shown);
+			return Ok(ran);
+		}
 		let (_open, told) = told();
 		log_start(env, inputs, left);
-		match thread::take(live, prompt, env.harness, stop).await {
+		match thread::take(live, prompt, env.harness, stop, inputs.shared).await {
 			Ok(taken) => {
+				if let Some(watch) = watch {
+					shown =
+						super::super::shown_threads::show(env, watch, inputs.origin.clone(), inputs.route_stem).await;
+				}
 				// The agent works on the prompt while the turn is shown, and is
 				// heard once it is, as a new thread is.
 				if let Some(handle) = shown {
@@ -178,13 +212,14 @@ async fn invoke_with<R: Rooms>(
 		// Its process took time to close.
 		left = inputs.ends.saturating_duration_since(Instant::now());
 	}
-	let prompt = (inputs.prompt)(session.is_some())?;
+	let prompt = prompt_for(session.is_some())?;
 	let turn = Turn {
 		prompt: &prompt,
 		system: inputs.system,
 		session,
 		workdir: inputs.place.workdir,
 		home: inputs.home,
+		inbox: inputs.inbox,
 		state: inputs.state,
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,
@@ -194,12 +229,26 @@ async fn invoke_with<R: Rooms>(
 		Some(adapter) => adapter.scheduled_invocation(&turn),
 		None => env.harness.invocation(&turn),
 	};
+	if inputs.shared
+		&& let Stdin::Thread { thread, .. } = &mut invocation.stdin
+	{
+		thread.separate_audience();
+	}
 	invocation.env.extend([
 		(act::TURN_BOT.into(), env.store.root().into()),
-		(act::TURN_CONVERSATION.into(), inputs.conversation.as_str().into()),
 		(act::TURN_FILE.into(), turn_file.into()),
 		(home::TURN_HOME.into(), inputs.home.into()),
 	]);
+	if !inputs.shared {
+		invocation
+			.env
+			.push((act::TURN_CONVERSATION.into(), inputs.conversation.as_str().into()));
+	}
+	if inputs.shared
+		&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.ends, stop)
+	{
+		return Ok(ran);
+	}
 	log_start(env, inputs, left);
 	let (_open, told) = told();
 	if matches!(invocation.stdin, Stdin::Thread { .. }) {
@@ -208,7 +257,7 @@ async fn invoke_with<R: Rooms>(
 			Err(ran) => return Ok(ran),
 		};
 		let shown =
-			super::super::shown_threads::show(env, opened.watch(), inputs.origin.clone(), inputs.place.record).await;
+			super::super::shown_threads::show(env, opened.watch(), inputs.origin.clone(), inputs.route_stem).await;
 		if let (Some(feed), Some(shown)) = (&feed, shown) {
 			link_thread(env, inputs, feed, shown).await;
 		}
@@ -348,14 +397,24 @@ pub(super) async fn attempt<R: Rooms>(
 	} else {
 		None
 	};
+	let shared = scheduled.is_none() && env.config.shared_session();
+	// Scheduled turns use a fresh session, but share the bot's execution slot.
+	let _agent = if env.config.shared_session() {
+		match session::acquire(env, id, ends, stop).await {
+			Ok(lease) => Some(lease),
+			Err(ended) => return Ok(ended),
+		}
+	} else {
+		None
+	};
 	let data_scope = env.ledger.borrow().scope(id).cloned();
 	let stem = store::data_stem(conversation, data_scope.as_ref());
-	let workdir = env.store.workdir(&stem)?;
+	let managed_workdir = env.store.workdir(&stem)?;
+	let workdir = env.config.prepare_agent_directory(env.store.root(), &managed_workdir)?;
+	let inbox = (workdir.as_ref() != managed_workdir).then(|| inbox::path(&managed_workdir));
 	let groups = env.store.groups()?;
-	let state = env.store.harness_state(name, &stem);
-	// A thread of one conversation scope waits beside the turns of another,
-	// so each scope's harness has a group record of its own.
-	let record = stem.clone();
+	let record = if shared { SHARED_STEM } else { &stem };
+	let state = env.store.harness_state(name, record);
 	let ring = if scheduled.is_some() {
 		context::check_in(env.store, &stem)?
 	} else {
@@ -368,7 +427,7 @@ pub(super) async fn attempt<R: Rooms>(
 	// out of time.
 	let fetched = inbox::fetch(
 		(env.rooms, env.store),
-		&workdir,
+		&managed_workdir,
 		id,
 		&triggers,
 		inbox::fetch_ends(ends),
@@ -378,9 +437,14 @@ pub(super) async fn attempt<R: Rooms>(
 	if *stop.borrow() {
 		return Ok(Run::NotStarted);
 	}
-	let Some(fetched) = fetched else {
+	let Some(mut fetched) = fetched else {
 		return Ok(super::run_of(env, &format!("turn {}", id.0), Finish::TimedOut));
 	};
+	if inbox.is_some() {
+		for files in &mut fetched {
+			inbox::use_absolute_paths(&managed_workdir, files);
+		}
+	}
 	let listing = home::listing(env.store.root());
 	if listing.unnamed > 0 {
 		env.store.log(&format!(
@@ -464,6 +528,8 @@ pub(super) async fn attempt<R: Rooms>(
 		})
 	};
 	let inputs = Inputs {
+		shared,
+		route_stem: &stem,
 		scheduled,
 		id,
 		conversation,
@@ -472,7 +538,7 @@ pub(super) async fn attempt<R: Rooms>(
 		place: Place {
 			workdir: &workdir,
 			groups: &groups,
-			record: &record,
+			record,
 		},
 		sends: asked
 			.triggers
@@ -485,6 +551,7 @@ pub(super) async fn attempt<R: Rooms>(
 		},
 		state: &state,
 		home: &home,
+		inbox: inbox.as_deref(),
 		ends,
 	};
 	let stored = if scheduled.is_none() {
@@ -492,7 +559,9 @@ pub(super) async fn attempt<R: Rooms>(
 		let sessions = env.harness_sessions.borrow();
 		let held = env.ledger.borrow();
 		let current = held.scope(id);
-		if sessions.scope(name, conversation) != current {
+		if shared {
+			sessions.shared(name).map(str::to_owned)
+		} else if sessions.scope(name, conversation) != current {
 			None
 		} else {
 			sessions.get(name, conversation).map(str::to_owned)
@@ -506,7 +575,7 @@ pub(super) async fn attempt<R: Rooms>(
 		env.store.log(&format!("{tag}: {note}"));
 	}
 	if scheduled.is_none() {
-		keep_session(env, (id, inputs.place.record), &tag, conversation, &ran, fresh);
+		session::keep_session(env, (id, &stem), &tag, conversation, &ran, fresh);
 	}
 	Ok(run_of(env, &tag, ran.finish))
 }
@@ -548,40 +617,6 @@ async fn run_resuming<R: Rooms>(
 		return Ok((ran, true));
 	}
 	Ok((ran, false))
-}
-
-/// Remember the session a run reached, or forget one that was lost or that
-/// only a fresh run got past, so it is never given to the harness again.
-fn keep_session<R: Rooms>(
-	env: &Env<'_, R>,
-	(id, stem): (TurnId, &str),
-	tag: &str,
-	conversation: &ConversationId,
-	ran: &Ran,
-	fresh: bool,
-) {
-	let name = env.harness.name();
-	let lost = matches!(ran.finish, Finish::LostSession(_));
-	let kept = match &ran.session {
-		Some(session) if !lost => env.harness_sessions.borrow_mut().remember_scoped(
-			env.store,
-			name,
-			conversation,
-			session,
-			env.ledger.borrow().scope(id),
-		),
-		_ if lost || fresh => {
-			env.shown_threads.forget(stem);
-			env.harness_sessions.borrow_mut().forget(env.store, name, conversation)
-		}
-		_ => Ok(()),
-	};
-	if let Err(error) = kept {
-		// tolerant: the turn's answer stands. The next message starts a new
-		// harness session, or resumes a stale one the runner then refuses.
-		env.store
-			.log(&format!("{tag}: keeping the harness session failed: {error}"));
-	}
 }
 
 #[cfg(test)]

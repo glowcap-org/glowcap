@@ -152,6 +152,7 @@ mod tests {
 			session: Some("garbage"),
 			workdir: std::path::Path::new("/w/work"),
 			home: std::path::Path::new("/w/bot/home"),
+			inbox: None,
 			state: std::path::Path::new("/w/bot/harness/fake/c1"),
 			model: None,
 			permission: super::super::Permission::Full,

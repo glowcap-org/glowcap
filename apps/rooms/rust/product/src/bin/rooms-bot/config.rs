@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 const FILE: &str = "config.json";
 /// The `serve` flag that drops the stored instructions file.
 pub const NO_INSTRUCTIONS: &str = "no-instructions";
+pub const NO_WORKDIR: &str = "no-workdir";
 pub const DEFAULT_DEADLINE_SECS: u64 = 600;
 const MAX_DEADLINE_SECS: u64 = 24 * 60 * 60;
 /// Messages in one conversation the bot answers in an hour, unless set.
@@ -24,6 +25,20 @@ pub const DEFAULT_CONVERSATION_LIMIT: u32 = 60;
 const MAX_LIMIT: u32 = 100_000;
 /// The most bytes the operator's instructions file may hold.
 pub const MAX_INSTRUCTIONS_BYTES: usize = 16_384;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionScope {
+	#[default]
+	Conversation,
+	Bot,
+}
+
+impl SessionScope {
+	fn is_conversation(&self) -> bool {
+		*self == Self::Conversation
+	}
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -41,6 +56,11 @@ pub struct Config {
 	/// The absolute path of a file whose text each turn adds to the agent's
 	/// instructions.
 	pub instructions: Option<PathBuf>,
+	/// The operator's shared agent working directory, when configured.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub workdir: Option<PathBuf>,
+	#[serde(default, skip_serializing_if = "SessionScope::is_conversation")]
+	pub session_scope: SessionScope,
 }
 
 /// A stored document: the settings, and every field beside them, which this
@@ -58,7 +78,7 @@ struct Stored {
 const ADDED: [(&str, &str); 2] = [("watch_detail", "\"outline\""), ("extensions", "\"none\"")];
 
 /// The flags `serve` reads that belong to the configuration.
-pub const FLAGS: [&str; 9] = [
+pub const FLAGS: [&str; 11] = [
 	"harness",
 	"model",
 	"permission",
@@ -68,6 +88,8 @@ pub const FLAGS: [&str; 9] = [
 	"glowcap",
 	"conversation-limit",
 	"instructions",
+	"workdir",
+	"session-scope",
 ];
 
 /// Every setting `serve` reads as a flag or as a variable: [`FLAGS`] and the
@@ -244,7 +266,83 @@ impl Config {
 					.map_or(DEFAULT_CONVERSATION_LIMIT, |stored| stored.conversation_limit),
 			},
 			instructions: instructions_path,
+			workdir: Self::working_directory(stored.as_ref(), request)?,
+			session_scope: match request.single("session-scope")? {
+				None => stored
+					.as_ref()
+					.map_or(SessionScope::default(), |config| config.session_scope),
+				Some("conversation") => SessionScope::Conversation,
+				Some("bot") => SessionScope::Bot,
+				Some(_) => return Err(Error::Usage("--session-scope must be conversation or bot".into())),
+			},
 		})
+	}
+
+	pub fn shared_session(&self) -> bool {
+		self.session_scope == SessionScope::Bot
+	}
+
+	pub fn agent_directory<'a>(&'a self, root: &Path, managed: &'a Path) -> std::borrow::Cow<'a, Path> {
+		use std::borrow::Cow;
+		match &self.workdir {
+			Some(path) => Cow::Borrowed(path),
+			// A live Pi or ACP process keeps the directory it opened in.
+			None if self.shared_session() => Cow::Owned(root.join("agent-workspace")),
+			None => Cow::Borrowed(managed),
+		}
+	}
+
+	pub fn prepare_agent_directory<'a>(
+		&'a self,
+		root: &Path,
+		managed: &'a Path,
+	) -> Result<std::borrow::Cow<'a, Path>, Error> {
+		let directory = self.agent_directory(root, managed);
+		if let std::borrow::Cow::Owned(path) = &directory {
+			std::fs::create_dir_all(path).map_err(Error::io("creating the bot's agent workspace"))?;
+		}
+		Ok(directory)
+	}
+
+	fn working_directory(stored: Option<&Self>, request: &Request) -> Result<Option<PathBuf>, Error> {
+		let configured = match (request.single("workdir")?, request.named.contains_key(NO_WORKDIR)) {
+			(Some(_), true) if !request.came_from_environment("workdir") => {
+				return Err(Error::Usage(
+					"--workdir and --no-workdir cannot be given together".into(),
+				));
+			}
+			(_, true) => return Ok(None),
+			(Some(path), false) => Some(Path::new(path)),
+			(None, false) => stored.and_then(|settings| settings.workdir.as_deref()),
+		};
+		let Some(path) = configured else { return Ok(None) };
+		let resolved = path.canonicalize().map_err(|error| {
+			Error::Config(format!(
+				"the working directory {} cannot be opened: {error}",
+				path.display()
+			))
+		})?;
+		if !resolved.is_dir() {
+			return Err(Error::Config(format!(
+				"the working directory {} is not a directory",
+				resolved.display()
+			)));
+		}
+		if resolved.to_str().is_none() {
+			return Err(Error::Config(
+				"choose a working directory whose resolved path is UTF-8".into(),
+			));
+		}
+		let state = request
+			.state
+			.canonicalize()
+			.map_err(Error::io("resolving the bot state directory"))?;
+		if resolved.starts_with(&state) || state.starts_with(&resolved) {
+			return Err(Error::Config(
+				"choose a working directory separate from the bot state directory".into(),
+			));
+		}
+		Ok(Some(resolved))
 	}
 
 	/// The detail the request's `flag` names, else the stored one, else outline.

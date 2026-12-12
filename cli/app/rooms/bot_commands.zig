@@ -27,7 +27,9 @@ const base = @import("session_commands.zig").base;
 const dm = value("dm", "The nickname of a member of the turn's directory, to post to directly: the session reuses the open direct conversation with them, or reopens or opens one");
 const dm_operation = value("operation", "With --dm and --base, the operation of an earlier open from this conversation whose outcome was uncertain, to look at it again without opening twice");
 const dm_base = value("base", "With --dm and --operation, the revision of an earlier open whose outcome was uncertain");
+const turn = value("turn", "Current turn token for a shared agent session");
 const schedule_control = [_]Flag{
+    turn,
     value("dir", "Outside a turn, the bot directory holding the session link and schedule"),
     value("conversation", "Outside a turn, the exact room or DM identifier to manage"),
 };
@@ -50,10 +52,13 @@ pub const commands = [_]types.Command{
         setting("watch-detail", "WATCH_DETAIL", "What each turn's card shows every reader: outline shows what the agent did one title to a step, full adds each step's commands, diffs, and results (outline unless set)"),
         setting("deadline", "DEADLINE", "Seconds one reply may take before it is stopped, from 1 up to a day (600 unless set)"),
         setting("glowcap", "GLOWCAP", "Path of the glowcap program the agent runs, when this one was not installed as a package"),
+        setting("workdir", "WORKDIR", "Use an existing project directory for all turns with either session scope"),
+        setting("session-scope", "SESSION_SCOPE", "Use one agent session per conversation (default), or bot to share agent context across rooms and direct messages"),
         setting("conversation-limit", "CONVERSATION_LIMIT", "Messages in one conversation the bot answers in an hour (60 unless set)"),
         setting("instructions", "INSTRUCTIONS", "A text file of up to 16,384 bytes of your own instructions for the agent, read for every reply"),
         .{ .long = "login-service", .help = "Use the saved bot settings for a login service. Takes only --dir and ignores Rooms bot setting variables" },
         .{ .long = "no-instructions", .help = "Drop the stored instructions file" },
+        .{ .long = "no-workdir", .help = "Clear the project directory. Use one bot workspace in bot scope or one directory per conversation in conversation scope" },
     }, .run = run("serve") },
     .{ .name = "status", .short_help = "Show whether the bot is running and what it last did", .flags = &.{dir}, .run = run("status") },
     .{ .name = "ready", .short_help = "Exit 0 only while a serve holds the bot directory, its access is active, its session answers, and its agent is not refused its sign-in, for a container health check", .flags = &.{dir}, .run = run("ready") },
@@ -63,6 +68,7 @@ pub const commands = [_]types.Command{
     }, .run = run("install") },
     .{ .name = "uninstall", .short_help = "Remove the generated login service file after stopping the service", .flags = &.{dir}, .run = run("uninstall") },
     .{ .name = "say", .short_help = "During a turn, post a message as the bot in its conversation, another, or directly to a member", .flags = &.{
+        turn,
         text,
         conversation,
         dm,
@@ -70,6 +76,7 @@ pub const commands = [_]types.Command{
         dm_base,
     }, .run = during_turn("say") },
     .{ .name = "send", .short_help = "During a turn, send files from the agent's working directory to its conversation, another, or directly to a member", .flags = &.{
+        turn,
         text,
         .{ .long = "file", .help = "A file in the agent's working directory to send (repeat for several)", .kind = .string_flag, .repeatable = true },
         conversation,
@@ -77,19 +84,31 @@ pub const commands = [_]types.Command{
         dm_operation,
         dm_base,
     }, .run = during_turn("send") },
-    .{ .name = "command", .short_help = "During a turn, run a Rooms application command as the bot", .flags = &.{ operation, base }, .positionals = &.{.{ .name = "arguments", .help = "Command name followed by its arguments", .variadic = true }}, .run = during_turn("command") },
-    .{ .name = "join", .short_help = "During a turn, join an existing listed room in this conversation's directory", .flags = &.{value("room", "Exact listed room name")}, .run = during_turn("join") },
-    .{ .name = "workspace", .short_help = "During a turn, show the workspace the bot sees", .flags = &.{}, .run = during_turn("workspace") },
-    .{ .name = "members", .short_help = "During a turn, show the current room’s members and introductions", .flags = &.{}, .run = during_turn("members") },
-    .{ .name = "remind", .short_help = "Post a saved message in this conversation when due", .flags = &(schedule ++ [_]Flag{value("text", "The message to post")}), .run = during_turn("remind") },
-    .{ .name = "schedule", .short_help = "Run an agent turn in this conversation when due, using the model budget", .flags = &(schedule ++ [_]Flag{value("task", "What the agent should do when the turn starts")}), .run = during_turn("schedule") },
+    .{ .name = "command", .short_help = "During a turn, run a Rooms application command as the bot", .flags = &.{ turn, operation, base }, .positionals = &.{.{ .name = "arguments", .help = "Command name followed by its arguments", .variadic = true }}, .run = during_turn("command") },
+    .{ .name = "join", .short_help = "During a turn, join an existing listed room in this conversation's directory", .flags = &.{ turn, value("room", "Exact listed room name") }, .run = during_turn("join") },
+    .{ .name = "workspace", .short_help = "During a turn, show the workspace the bot sees", .flags = &.{
+        turn,
+    }, .run = during_turn("workspace") },
+    .{ .name = "members", .short_help = "During a turn, show the current room’s members and introductions", .flags = &.{
+        turn,
+    }, .run = during_turn("members") },
+    .{ .name = "remind", .short_help = "Post a saved message in this conversation when due", .flags = &(schedule ++ [_]Flag{ turn, value("text", "The message to post") }), .run = during_turn("remind") },
+    .{ .name = "schedule", .short_help = "Run an agent turn in this conversation when due, using the model budget", .flags = &(schedule ++ [_]Flag{ turn, value("task", "What the agent should do when the turn starts") }), .run = during_turn("schedule") },
     .{ .name = "reminders", .short_help = "List reminders and scheduled tasks for this conversation", .flags = &schedule_control, .run = front("rooms-bot", null, "reminders") },
     .{ .name = "cancel-reminder", .short_help = "Cancel a reminder or scheduled task in this conversation", .flags = &(schedule_control ++ [_]Flag{value("id", "The schedule to cancel")}), .run = front("rooms-bot", null, "cancel-reminder") },
     .{ .name = "background", .short_help = "During a turn, start a shell command that keeps running after the turn and shows in its conversation", .flags = &.{
+        turn,
         value("id", "A name for this command in the current conversation"),
         value("command", "The shell command to run, in the directory the agent calls from"),
     }, .run = during_turn("background") },
-    .{ .name = "backgrounds", .short_help = "During a turn, list this conversation’s background commands, or read one", .flags = &.{value("id", "The command to read, with the latest of what it printed")}, .run = during_turn("backgrounds") },
-    .{ .name = "stop-background", .short_help = "During a turn, stop a background command in this conversation", .flags = &.{value("id", "The command to stop")}, .run = during_turn("stop-background") },
-    .{ .name = "actions", .short_help = "During a turn, list the bot's actions and their outcomes from its own record", .run = during_turn("actions") },
+    .{ .name = "backgrounds", .short_help = "During a turn, list this conversation’s background commands, or read one", .flags = &.{ turn, value("id", "The command to read, with the latest of what it printed") }, .run = during_turn("backgrounds") },
+    .{ .name = "stop-background", .short_help = "During a turn, stop a background command in this conversation", .flags = &.{ turn, value("id", "The command to stop") }, .run = during_turn("stop-background") },
+    .{ .name = "actions", .short_help = "During a turn, list the bot's actions and their outcomes from its own record", .flags = &.{turn}, .run = during_turn("actions") },
+    .{ .name = "task-checkpoint", .short_help = "During a turn, create a named checkpoint or use the handle supplied in the ask", .flags = &.{
+        turn,
+        value("label", "Display name when creating a checkpoint"),
+        value("handle", "The task handle supplied in a message this turn answers"),
+        value("revision", "When updating, the revision you read"),
+        value("text", "When creating or updating, the full shareable checkpoint"),
+    }, .run = during_turn("task-checkpoint") },
 };

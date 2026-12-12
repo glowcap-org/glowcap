@@ -2,7 +2,7 @@
 //! with a record of its own, Stop cancels the turn's work, and the session
 //! closes.
 use super::*;
-use crate::bot::harness::Exchanged;
+use crate::bot::harness::{Exchanged, QuestionStatus};
 
 /// A thread whose first turn ended with `First.`.
 fn between_turns(steers: bool) -> Run {
@@ -81,6 +81,124 @@ fn a_background_call_runs_on_into_the_next_turn() {
 		),
 		"an ended call is not kept: {signals:?}"
 	);
+}
+
+#[test]
+fn a_shared_process_does_not_project_a_previous_turns_tool_to_the_new_audience() {
+	let mut run = working(false);
+	assert!(run.client.separate_audience());
+	run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "prior",
+		"title": "private work", "kind": "execute", "status": "in_progress"}));
+	run.update(
+		json!({"sessionUpdate": "agent_message_chunk", "messageId": "prior-image",
+		"content": {"type":"image","data":"AQID","mimeType":"image/png"}}),
+	);
+	run.chunk("a1", "Started.");
+	run.ended("end_turn");
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.inserted(3, "u2");
+	run.state("running");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "tool_call_update", "toolCallId": "prior", "status": "completed"
+	}));
+	assert!(signals.is_empty(), "{signals:?}");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "agent_message_chunk", "messageId": "prior-image",
+		"content": {"type":"image","data":"BAUG","mimeType":"image/png"}
+	}));
+	assert!(signals.is_empty(), "{signals:?}");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "agent_message_chunk", "messageId": "a1",
+		"content": {"type":"text","text":"more private words"}
+	}));
+	assert!(signals.is_empty(), "{signals:?}");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "agent_message_chunk", "messageId": "a1",
+		"content": {"type":"image","data":"AQID","mimeType":"image/png"}
+	}));
+	assert!(signals.is_empty(), "{signals:?}");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "tool_call_update", "toolCallId": "current",
+		"kind": "execute", "title": "current work", "status": "in_progress"
+	}));
+	assert!(signals.iter().any(|signal| matches!(signal, Signal::Step(_))));
+}
+
+#[test]
+fn a_shared_turn_waits_for_the_providers_own_work_to_end() {
+	let mut run = between_turns(true);
+	run.state("running");
+	assert!(run.client.separate_audience());
+	assert!(next(&mut run, "another conversation").is_empty());
+	assert!(run.chunk("ambient", "Only the previous audience.").is_empty());
+	let (signals, lines) = run.ended("end_turn");
+	assert!(signals.is_empty());
+	assert_eq!(lines.len(), 1);
+	assert_eq!(lines[0]["method"], "session/prompt");
+	assert_eq!(lines[0]["params"].get("delivery"), None);
+
+	run.inserted(3, "u2");
+	run.state("running");
+	run.chunk("a2", "For this conversation.");
+	assert_eq!(
+		run.ended("end_turn").0,
+		[Signal::Final("For this conversation.".into())]
+	);
+}
+
+#[test]
+fn stopping_a_queued_shared_prompt_leaves_ambient_work_alone() {
+	let mut run = between_turns(true);
+	run.state("running");
+	assert!(run.client.separate_audience());
+	assert!(next(&mut run, "another conversation").is_empty());
+	assert!(lines(run.client.cancel()).is_empty());
+	assert!(
+		run.client.settled(),
+		"the stopped turn has no work left in the provider"
+	);
+	let (signals, lines) = run.ended("end_turn");
+	assert!(signals.is_empty());
+	assert!(lines.is_empty());
+	assert!(run.client.settled());
+}
+
+#[test]
+fn a_shared_turn_waits_for_its_own_prompt_echo_in_either_order() {
+	for response_first in [true, false] {
+		let mut run = working(false);
+		run.chunk("a1", "Private answer.");
+		run.ended("end_turn");
+		assert!(run.client.separate_audience());
+		next(&mut run, "another conversation");
+
+		// The adapter can write a user message of its own while inserting
+		// the prompt. That does not open the new audience.
+		run.state("running");
+		run.echo("user_message", "unrelated");
+		assert!(run.chunk("other-work", "Only the previous audience.").is_empty());
+		assert!(run.ended("end_turn").0.is_empty());
+
+		if response_first {
+			assert!(run.respond(3, json!({"messageId": "u2"})).0.is_empty());
+		}
+		run.echo("user_message_chunk", "u2");
+		run.state("running");
+		let words = run.chunk("a2", "For this conversation.");
+		let (finish, _) = run.ended("end_turn");
+		let said = prose("For this conversation.");
+		let answered = Signal::Final("For this conversation.".into());
+		if response_first {
+			assert_eq!(words, [said]);
+			assert_eq!(finish, [answered]);
+		} else {
+			assert!(words.is_empty() && finish.is_empty());
+			assert!(!run.client.settled());
+			assert_eq!(run.respond(3, json!({"messageId": "u2"})).0, [said, answered]);
+		}
+		assert!(run.client.settled());
+	}
 }
 
 #[test]
@@ -200,6 +318,168 @@ impl Run {
 		self.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "late",
 			"content": {"type": "text", "text": "late"}}))
 	}
+}
+
+#[test]
+fn a_shared_question_arriving_before_the_insertion_ack_reaches_its_asker_after_the_ack() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.echo("user_message", "u2");
+	run.state("requires_action");
+	let (signals, lines) = run.read(json!({
+		"jsonrpc": "2.0", "id": "q1", "method": "elicitation/create",
+		"params": {"sessionId": SESSION, "mode": "form", "message": "Name?",
+		"_meta": {"rooms.glowcap.dev:userMessageId": "u2"},
+		"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}
+	}));
+	assert!(signals.is_empty() && lines.is_empty());
+	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
+	assert!(lines.is_empty(), "the current asker can still answer the question");
+}
+
+#[test]
+fn a_new_shared_audience_cancels_an_unscoped_pi_dialog_and_stale_root_work() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	let ask = |id: &str, scope: Value| {
+		let mut params = json!({
+			"sessionId": SESSION, "mode": "form", "message": "Prior dialog text",
+			"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}
+		});
+		params
+			.as_object_mut()
+			.unwrap()
+			.extend(scope.as_object().unwrap().clone());
+		json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params})
+	};
+	let cancelled = |id: &str| json!({"jsonrpc": "2.0", "id": id, "result": {"action": "cancel"}});
+
+	// Pi can ask before acknowledging a prompt handled by an extension.
+	let (signals, lines) = run.read(ask("pi-dialog", json!({})));
+	assert_eq!(lines, [cancelled("pi-dialog")]);
+	assert_eq!(
+		signals,
+		[Signal::Step(Step::of(Act::QuestionStatus(
+			QuestionStatus::UnscopedInteractionCancelled
+		)))]
+	);
+	run.inserted(3, "u2");
+	run.state("running");
+	for (id, scope) in [
+		("duplicate", json!({})),
+		("old-turn", json!({"_meta": {"rooms.glowcap.dev:userMessageId": "u1"}})),
+		("unknown-tool", json!({"toolCallId": "unknown"})),
+	] {
+		let (signals, lines) = run.read(ask(id, scope));
+		assert!(signals.is_empty(), "{signals:?}");
+		assert_eq!(lines, [cancelled(id)]);
+	}
+
+	run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "current",
+		"kind": "execute", "title": "Current tool", "status": "pending"}));
+	let (signals, lines) = run.read(ask("tool-dialog", json!({"toolCallId": "current"})));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
+	assert!(lines.is_empty());
+}
+
+#[test]
+fn a_shared_approval_needs_current_work_even_if_it_would_create_its_tool_call() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.inserted(3, "u2");
+	run.state("running");
+	let request = |id: &str, origin: Value| {
+		json!({
+			"jsonrpc":"2.0", "id": id, "method":"session/request_permission",
+			"params":{
+				"sessionId": SESSION, "title":"Approve this read?", "_meta": origin,
+				"subject":{"type":"tool_call","toolCall":{"toolCallId":"read1","kind":"read","title":"Read fixture"}},
+				"options":[{"optionId":"yes","kind":"allow_once","name":"Allow"}]
+			}
+		})
+	};
+	let (signals, lines) = run.read(request("unknown-origin", json!({})));
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"]["outcome"]["outcome"], "cancelled");
+	let (signals, lines) = run.read(request("this-turn", json!({"rooms.glowcap.dev:userMessageId": "u2"})));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Begin { .. })));
+	assert_eq!(lines[0]["result"]["outcome"]["optionId"], "yes");
+
+	let (signals, lines) = run.read(request("known-tool", json!({})));
+	assert!(signals.is_empty());
+	assert_eq!(lines[0]["result"]["outcome"]["optionId"], "yes");
+}
+
+#[test]
+fn shared_plans_and_notices_need_a_confirmed_origin() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.inserted(3, "u2");
+	run.state("running");
+	let mut plan = json!({"sessionUpdate": "plan_update", "plan": {
+		"type": "items", "planId": "p", "entries": [{"content": "Next step", "status": "pending"}]}});
+	let mut notice = json!({"sessionUpdate": "notice", "severity": "info", "title": "Heads up"});
+	for update in [&mut plan, &mut notice] {
+		assert!(run.update(update.clone()).0.is_empty());
+		update["_meta"] = json!({"rooms.glowcap.dev:userMessageId": "u1"});
+		assert!(run.update(update.clone()).0.is_empty());
+		update["_meta"] = json!({"rooms.glowcap.dev:userMessageId": "u2"});
+	}
+	let (signals, _) = run.update(plan);
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Plan { .. })));
+	let (signals, _) = run.update(notice);
+	assert!(
+		matches!(&signals[..], [Signal::Step(step)] if matches!(&step.act, Act::Raw { name, .. } if name == "notice"))
+	);
+}
+
+#[test]
+fn stale_or_malformed_work_stays_quarantined_when_later_frames_omit_the_origin() {
+	let mut run = between_turns(false);
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.inserted(3, "u2");
+	run.state("running");
+	let updates = [
+		json!({"sessionUpdate": "tool_call_update", "toolCallId": "late-tool",
+			"kind": "execute", "title": "Earlier command", "status": "pending"}),
+		json!({"sessionUpdate": "agent_message_chunk", "messageId": "late-prose",
+			"content": {"type": "text", "text": "Earlier answer"}}),
+		json!({"sessionUpdate": "agent_thought_chunk", "messageId": "late-thought",
+			"content": {"type": "text", "text": "Earlier thought"}}),
+		json!({"sessionUpdate": "subagent_update", "sessionId": "late-child", "title": "Earlier child"}),
+	];
+	for (index, update) in updates.into_iter().enumerate() {
+		let origin = if index % 2 == 0 { json!("u1") } else { json!(3) };
+		let mut tagged = update.clone();
+		tagged["_meta"] = json!({"rooms.glowcap.dev:userMessageId": origin});
+		assert!(run.update(tagged).0.is_empty());
+		assert!(run.update(update).0.is_empty());
+	}
+	assert!(!run.client.owns("late-child"));
+
+	let (signals, lines) = run.read(json!({
+		"jsonrpc": "2.0", "id": "late-ask", "method": "elicitation/create",
+		"params": {"sessionId": SESSION, "toolCallId": "late-tool", "mode": "form", "message": "Earlier question",
+			"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}
+	}));
+	assert!(signals.is_empty());
+	assert_eq!(
+		lines,
+		[json!({"jsonrpc": "2.0", "id": "late-ask", "result": {"action": "cancel"}})]
+	);
+
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "agent_message_chunk", "messageId": "current-prose",
+		"_meta": {"rooms.glowcap.dev:userMessageId": "u2"},
+		"content": {"type": "text", "text": "Current answer"}
+	}));
+	assert_eq!(signals, [prose("Current answer")]);
 }
 
 #[test]

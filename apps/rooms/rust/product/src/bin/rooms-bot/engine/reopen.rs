@@ -50,15 +50,34 @@ pub struct Started<'a> {
 pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &str) -> Result<Started<'a>, Reopened> {
 	let conversation = &origin.conversation;
 	let name = env.harness.name();
-	let session = env.harness_sessions.borrow().get(name, conversation).map(str::to_owned);
+	let shared = env.config.shared_session();
+	let agent_stem = if shared {
+		crate::bot::harness_sessions::SHARED_STEM
+	} else {
+		stem
+	};
+	let session = {
+		let sessions = env.harness_sessions.borrow();
+		if shared {
+			sessions.shared(name)
+		} else {
+			sessions.get(name, conversation)
+		}
+		.map(str::to_owned)
+	};
 	let Some(session) = session else {
 		return Err(Reopened::Gone);
 	};
 	let failed = |error: Error| Reopened::Failed(error.to_string());
-	let workdir = env.store.workdir(stem).map_err(failed)?;
+	let managed_workdir = env.store.workdir(stem).map_err(failed)?;
+	let workdir = env
+		.config
+		.prepare_agent_directory(env.store.root(), &managed_workdir)
+		.map_err(failed)?;
+	let inbox = (workdir.as_ref() != managed_workdir).then(|| crate::bot::inbox::path(&managed_workdir));
 	let groups = env.store.groups().map_err(failed)?;
-	let state = env.store.harness_state(name, stem);
-	let turn_file = env.store.turn_file(stem).map_err(failed)?;
+	let state = env.store.harness_state(name, agent_stem);
+	let turn_file = env.store.turn_file(agent_stem).map_err(failed)?;
 	let home = home::path(env.store.root());
 	let instructions = match &env.config.instructions {
 		Some(path) => Some(crate::bot::config::instructions(path).map_err(failed)?),
@@ -78,6 +97,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 		session: Some(&session),
 		workdir: &workdir,
 		home: &home,
+		inbox: inbox.as_deref(),
 		state: &state,
 		model: env.config.model.as_deref(),
 		permission: env.config.permission,
@@ -86,16 +106,23 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	if !matches!(invocation.stdin, Stdin::Thread { .. }) {
 		return Err(Reopened::Gone);
 	}
+	if shared && let Stdin::Thread { thread, .. } = &mut invocation.stdin {
+		thread.separate_audience();
+	}
 	invocation.env.extend([
 		(act::TURN_BOT.into(), env.store.root().into()),
-		(act::TURN_CONVERSATION.into(), conversation.as_str().into()),
 		(act::TURN_FILE.into(), turn_file.into()),
 		(home::TURN_HOME.into(), home.clone().into()),
 	]);
+	if !shared {
+		invocation
+			.env
+			.push((act::TURN_CONVERSATION.into(), conversation.as_str().into()));
+	}
 	let place = Place {
 		workdir: &workdir,
 		groups: &groups,
-		record: stem,
+		record: agent_stem,
 	};
 	// No turn is under way to stop it: the bot's stop closes it as a parked
 	// thread.
@@ -109,7 +136,7 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	// From here a cancelled reopen lets the process go, and the stem reads
 	// closing until it has.
 	let mut started = Started {
-		process: Unkept::new(&env.threads, stem, conversation.clone(), opened.into_live()),
+		process: Unkept::new(&env.threads, agent_stem, conversation.clone(), opened.into_live()),
 		watch,
 		shown: None,
 		system,

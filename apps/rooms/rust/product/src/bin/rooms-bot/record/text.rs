@@ -41,12 +41,13 @@ pub struct Places {
 	pub workdir: PathBuf,
 	/// The bot's home, shown as `~`.
 	pub home: PathBuf,
+	/// An inbox outside the working directory, shown as `inbox`.
+	pub inbox: Option<PathBuf>,
 }
 
 impl Places {
-	/// `path` relative to the working directory, or to the home as `~/...`
-	/// when the home is the closer of the two, or as given when it is inside
-	/// neither. A path that climbs out of a base with `..` is not inside it.
+	/// Show a path from its working directory, home, or inbox when it is
+	/// inside one. A path that climbs out of a base with `..` is not inside it.
 	pub fn shown(&self, path: &str) -> String {
 		let at = Path::new(path);
 		let within = |base: &Path| {
@@ -55,6 +56,9 @@ impl Places {
 			stays.then(|| (base.components().count(), rest))
 		};
 		let rest = |rest: &Path| rest.to_str().filter(|rest| !rest.is_empty()).map(str::to_owned);
+		if let Some((_, inside)) = self.inbox.as_deref().and_then(within) {
+			return rest(inside).map_or_else(|| "inbox".to_owned(), |inside| format!("inbox/{inside}"));
+		}
 		match (within(&self.workdir), within(&self.home)) {
 			(Some((work, inside)), home) if home.is_none_or(|(near, _)| work >= near) => {
 				rest(inside).unwrap_or_else(|| ".".to_owned())

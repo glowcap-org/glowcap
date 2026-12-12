@@ -90,6 +90,8 @@ pub struct Turn<'a> {
 	/// The bot's home, shared by every conversation, which a safe run may
 	/// read and write as well as its working directory.
 	pub home: &'a Path,
+	/// The conversation's managed inbox when it lives outside the working directory.
+	pub inbox: Option<&'a Path>,
 	/// Where the adapter keeps its own state for this conversation, beside the
 	/// working directory and outside what a safe run may read.
 	pub state: &'a Path,
@@ -136,6 +138,15 @@ pub trait Exchange: Send {
 /// process. A thread does no I/O, so it is tested from recorded output with
 /// no process.
 pub trait Thread: Send {
+	/// End the prior turn's projection before another audience uses this process.
+	/// None of the provider's conversation history is reset.
+	fn separate_audience(&mut self) -> bool {
+		true
+	}
+	/// Whether this turn's first prompt is waiting for unrelated provider work.
+	fn waiting_for_agent(&self) -> bool {
+		false
+	}
 	/// The lines that start the process's input, with the first turn's prompt
 	/// named `id`.
 	fn open(&mut self, id: &str, prompt: &str) -> Vec<String>;

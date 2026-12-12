@@ -16,7 +16,7 @@ import { LiveWork } from "../LiveWork.tsx";
 import { isProducing, progressText, progressWord, tookWhole } from "./progress.ts";
 import { outlinedText } from "./prose.ts";
 import { useStop } from "./Stop.tsx";
-import { useWaiting, waitsOf } from "./waiting.ts";
+import { useWaiting, waitingNotice } from "./waiting.ts";
 
 /** The step a line names in its title's place: the newest one while the
  * producer works, unless that step is words the work said, or what a person
@@ -37,8 +37,9 @@ export function TranscriptLine({ value, call }: LiveDrawn<Transcript>) {
 	const { head } = value;
 	const stop = useStop(value, call);
 	const word = progressWord(head.progress);
-	const waiting = useWaiting(waitsOf(value, call != null), word === "waiting").said;
-	const step = stepNow(value);
+	const waiting = useWaiting(value, call != null, word === "waiting").said;
+	const latest = stepNow(value);
+	const step = word === "waiting" && waitingNotice(latest) === waiting ? null : latest;
 	const drawn = useFilledIn<HTMLSpanElement>(step?.id ?? null);
 	return (
 		<div className="live-body" data-progress={word}>

@@ -1,0 +1,81 @@
+import Base
+import ./SESSION.bend as S
+
+def S.bot_session_identity_is_independent_of_its_route(grant, from, to):
+  {==}
+
+def S.conversation_scope_uses_its_own_route_key(grant, route):
+  {==}
+
+def S.enabling_sharing_uses_a_grant_key(grant, route):
+  {==}
+
+def S.a_replacement_grant_does_not_resume_the_old_agent(grant, saved_grant, id, distinct):
+  Equal.cong(Bool, S.Resume, matches => S.resume(matches, id), Nat.is_eq(grant, saved_grant), False{}, distinct)
+
+def S.a_busy_agent_keeps_its_current_turn(id, held, owner, next, token):
+  {==}
+
+def S.changing_routes_keeps_the_provider_identity(agent, next, token):
+  {==}
+
+def S.a_stale_token_cannot_publish(id, held, owner, token, route, stale):
+  Equal.cong(Bool, Bool, accepts => Bool.and(accepts, Nat.is_eq(route, held)),
+    Nat.is_eq(token, owner), False{}, stale)
+
+law and_false:
+  for +condition: Bool
+  {Bool.and(condition, False{}) == False{} : Bool}
+
+def and_false(condition):
+  match condition:
+    case False{}: {==}
+    case True{}: {==}
+
+def S.a_turn_cannot_publish_on_another_routes_view(id, held, owner, route, distinct):
+  +owns = Nat.is_eq(owner, owner)
+  Equal.trans(Bool, Bool.and(owns, Nat.is_eq(route, held)), Bool.and(owns, False{}), False{},
+    Equal.cong(Bool, Bool, audience => Bool.and(owns, audience), Nat.is_eq(route, held), False{}, distinct),
+    and_false(owns))
+
+def S.restart_discards_turn_authority(agent, owner, route):
+  {==}
+
+def S.stop_prevents_an_old_turn_effect_before_the_worker_exits(id, held, owner):
+  {==}
+
+def S.a_stopping_worker_cannot_take_another_turn(id, next, token):
+  {==}
+
+law reflexive:
+  for +id: Nat
+  {Nat.is_eq(id, id) == True{} : Bool}
+
+def reflexive(id):
+  match id:
+    case 0n: {==}
+    case 1n+tail: reflexive(tail)
+
+def S.a_current_turn_can_publish_to_its_own_view(id, held, owner):
+  Equal.trans(Bool,
+    Bool.and(Nat.is_eq(owner, owner), Nat.is_eq(held, held)),
+    Nat.is_eq(held, held),
+    True{},
+    Equal.cong(Bool, Bool, token => Bool.and(token, Nat.is_eq(held, held)),
+      Nat.is_eq(owner, owner), True{}, reflexive(owner)),
+    reflexive(held))
+
+def S.withdrawing_a_queued_turn_leaves_the_current_agent_alone(agent, entry):
+  {==}
+
+def S.a_waiting_turn_can_start_when_the_provider_is_idle(id, route, token):
+  {==}
+
+def S.first_inbox_installation_preserves_an_existing_posting_route(inbox):
+  {==}
+
+def S.callback_installation_never_admits_a_different_outbound_route(prior, now):
+  {==}
+
+def S.a_replacement_inbox_is_not_the_admitted_posting_route(old, new, distinct):
+  distinct

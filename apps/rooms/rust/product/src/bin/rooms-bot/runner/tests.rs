@@ -97,6 +97,7 @@ fn dummy_turn(dir: &Path) -> Turn<'_> {
 		session: None,
 		workdir: dir,
 		home: dir,
+		inbox: None,
 		state: dir,
 		model: None,
 		permission: crate::bot::harness::Permission::Safe,

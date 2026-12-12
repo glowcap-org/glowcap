@@ -181,6 +181,73 @@ fn a_subagent_past_the_cap_is_not_remembered() {
 }
 
 #[test]
+fn a_late_subagent_update_cannot_bring_its_question_to_the_next_audience() {
+	let mut run = working(false);
+	let announce = |session: &str| json!({"sessionUpdate": "subagent_update", "sessionId": session, "title": "scout"});
+	let ask = |session: &str| {
+		json!({"jsonrpc": "2.0", "id": session, "method": "elicitation/create", "params": {
+			"sessionId": session, "mode": "form", "message": "Name?",
+			"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}})
+	};
+	run.update(announce("old-child"));
+	assert!(run.client.owns("old-child"));
+	run.ended("end_turn");
+	assert!(run.client.separate_audience());
+	run.client.next("m3", "next audience").unwrap();
+	run.update(announce("pre-echo-child"));
+	run.inserted(3, "u2");
+	run.state("running");
+
+	for session in ["old-child", "pre-echo-child"] {
+		run.update(json!({"sessionUpdate": "subagent_update", "sessionId": session,
+			"state": {"state": "idle", "stopReason": "end_turn"}}));
+		let (signals, lines) = run.read(ask(session));
+		assert!(signals.is_empty(), "{signals:?}");
+		assert_eq!(
+			lines,
+			[json!({"jsonrpc": "2.0", "id": session, "result": {"action": "cancel"}})]
+		);
+	}
+
+	run.update(announce("current-child"));
+	let (signals, lines) = run.read(ask("current-child"));
+	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
+	assert!(lines.is_empty(), "{lines:?}");
+}
+
+#[test]
+fn shared_work_shows_only_steps_it_can_attribute_to_this_audience() {
+	let unattributed = [
+		json!({"sessionUpdate": "extension_update", "text": "earlier work"}),
+		json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "earlier prose"}}),
+		json!({"sessionUpdate": "agent_thought_chunk", "messageId": "",
+			"content": {"type": "text", "text": "earlier thought"}}),
+	];
+	let mut regular = work::Work::default();
+	let mut shared = work::Work::default();
+	assert!(shared.separate_audience());
+	for update in unattributed {
+		let params = json!({"update": update});
+		assert_eq!(regular.read(&params).len(), 1, "{params}");
+		assert!(shared.read(&params).is_empty(), "{params}");
+	}
+
+	let tool = json!({"update": {"sessionUpdate": "tool_call_update",
+		"toolCallId": "t1", "title": "build", "kind": "execute", "status": "in_progress"}});
+	assert!(matches!(&shared.read(&tool)[..], [Signal::Step(step)] if matches!(step.act, Act::Begin { .. })));
+	let thought = json!({"update": {"sessionUpdate": "agent_thought_chunk",
+		"messageId": "r1", "content": {"type": "text", "text": "Current thought."}}});
+	assert_eq!(
+		shared.read(&thought),
+		[Signal::Step(Step::of(Act::Reasoning("Current thought.".into())))]
+	);
+	let message = json!({"update": {"sessionUpdate": "agent_message_chunk",
+		"messageId": "a1", "content": {"type": "text", "text": "Current answer."}}});
+	assert_eq!(shared.read(&message), [prose("Current answer.")]);
+	assert_eq!(shared.answer(), "Current answer.");
+}
+
+#[test]
 fn a_tool_calls_metadata_is_patched_key_by_key() {
 	let mut work = work::Work::default();
 	let update =

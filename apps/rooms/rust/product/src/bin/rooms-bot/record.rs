@@ -253,6 +253,7 @@ impl Record {
 			}
 			Act::Ask { key, ask } => self.ask(key, ask, at),
 			Act::Settled { key, answer } => self.settled(&key, answer, at),
+			Act::AgentAvailability { waiting } => self.agent_availability(waiting, at),
 			Act::QuestionStatus(status) => self.notice(
 				match status {
 					crate::bot::harness::QuestionStatus::WaitingForAsker => "Waiting for the asker to reconnect.",
@@ -263,9 +264,25 @@ impl Record {
 					crate::bot::harness::QuestionStatus::AskerDidNotReturn => {
 						"The asker did not reconnect before the question expired."
 					}
+					crate::bot::harness::QuestionStatus::UnscopedInteractionCancelled => {
+						"Rooms cancelled an agent request because it did not identify its turn."
+					}
 				},
 				at,
 			),
+		}
+	}
+
+	fn agent_availability(&mut self, waiting: bool, at: u64) {
+		let (progress, message) = if waiting {
+			(Progress::Waiting, "Waiting for the agent to become available.")
+		} else {
+			(Progress::Working, "The agent is available and starting this turn.")
+		};
+		let current = self.source.state().head().progress;
+		if matches!(current, Progress::Working | Progress::Waiting) && current != progress {
+			self.notice(message, at);
+			self.apply(Change::Progress(progress));
 		}
 	}
 

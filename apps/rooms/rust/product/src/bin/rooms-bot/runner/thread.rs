@@ -51,11 +51,12 @@ pub const REQUEST_WAIT: Duration = Duration::from_secs(300);
 enum Command {
 	/// Start the next turn with this prompt. The thread says whether it took
 	/// it with [`Event::Begun`].
-	Begin { prompt: String },
+	Begin { prompt: String, separate_audience: bool },
 	/// Tell the turn under way.
 	Say(String),
-	/// Stop the turn's work.
-	Cancel,
+	/// Stop the turn's work, or let the owner end an expired turn whose
+	/// prompt is still waiting to be delivered.
+	Cancel { only_waiting: bool },
 	/// Settle the harness's request `key` with `answer`, or decline it.
 	Answer(Replied, Option<oneshot::Sender<bool>>),
 	/// Change one of the session's settings, and answer once the harness
@@ -239,9 +240,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 				command = commands.recv(), if !matches!(phase, Phase::Closing { .. }) => match command {
 					None => phase = closing(&mut *thread, &mut input),
 					Some(Command::End) => break false,
-					Some(Command::Begin { prompt }) => {
+					Some(Command::Begin { prompt, separate_audience }) => {
 						let lines = match phase {
-							Phase::Between { .. } => thread.next(&ids.mint(), &prompt),
+							Phase::Between { .. } if !separate_audience || thread.separate_audience() => thread.next(&ids.mint(), &prompt),
+							Phase::Between { .. } => None,
 							Phase::Turn | Phase::Closing { .. } => None,
 						};
 						tell(Event::Begun { taken: lines.is_some() }).await;
@@ -249,6 +251,9 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 							write(input.as_ref(), lines);
 							phase = Phase::Turn;
 							said = 0;
+							if thread.waiting_for_agent() {
+								tell(Event::Signals(vec![agent_availability(true)], None)).await;
+							}
 						}
 					}
 					Some(Command::Say(text)) => match phase {
@@ -288,8 +293,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					Some(Command::Set { set, settled }) => {
 						write(input.as_ref(), kept.set(&mut *thread, &set, settled));
 					}
-					Some(Command::Cancel) => {
-						if matches!(phase, Phase::Turn) {
+					Some(Command::Cancel { only_waiting }) => {
+						if only_waiting && !thread.waiting_for_agent() {
+							tell(Event::Uncancellable).await;
+						} else if matches!(phase, Phase::Turn) {
 							match thread.cancel() {
 								Some(out) => {
 									write(input.as_ref(), out.lines);
@@ -308,7 +315,8 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 					}
 				},
 				read = reading.next(&mut stdout) => {
-					let out = match read {
+					let waiting = thread.waiting_for_agent();
+					let mut out = match read {
 						Ok(Read::Line(text)) => thread.read(&text),
 						Ok(Read::Skipped(skipped)) => thread.skipped(&skipped),
 						Ok(Read::End) => break true,
@@ -317,6 +325,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 							break false;
 						}
 					};
+					let now_waiting = thread.waiting_for_agent();
+					if waiting != now_waiting {
+						out.signals.insert(0, agent_availability(now_waiting));
+					}
 					write(input.as_ref(), out.lines);
 					// Between turns, only what the harness reports of its thread
 					// counts, and a request no turn hears is declined.
@@ -361,6 +373,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 	}
 	let (code, tail) = reap(&mut watched, exited, &mut |note| notes.push(note.to_owned())).await;
 	tell(Event::Ended(Ended { code, tail, notes })).await;
+}
+
+fn agent_availability(waiting: bool) -> Signal {
+	Signal::Step(Step::of(Act::AgentAvailability { waiting }))
 }
 
 /// The phase after a turn that settled, which the turn hears with the `said`
