@@ -515,6 +515,15 @@ impl Rig {
 		finish(command, None, &self.secrets.borrow())
 	}
 
+	pub fn run_shared_turn(&self, file: &std::path::Path, verb: &str, named: Value) -> (Value, bool) {
+		let body = json!({"verb": verb, "state": "", "named": named, "arguments": []}).to_string();
+		let mut command = self.command(&body);
+		command
+			.env("GLOWCAP_ROOMS_TURN_BOT", &self.dir)
+			.env("GLOWCAP_ROOMS_TURN_FILE", file);
+		finish(command, None, &self.secrets.borrow())
+	}
+
 	/// Run a command with `input` on standard input to its end.
 	pub fn run_fed(&self, verb: &str, named: Value, input: &str) -> (Value, bool) {
 		self.learn(input);

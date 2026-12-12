@@ -226,6 +226,9 @@ pub fn report(dir: &Path, availability: bool) -> Result<Value, Error> {
 			"watch_detail": config.watch_detail,
 			"conversation_work_root": store::work_root(&directory),
 		});
+		if config.shared_session() {
+			agent["session_scope"] = json!(config.session_scope);
+		}
 		if let Some(workdir) = config.workdir {
 			agent["workdir"] = json!(workdir);
 		}
@@ -260,7 +263,7 @@ pub fn report(dir: &Path, availability: bool) -> Result<Value, Error> {
 /// A locked snapshot belongs to a publisher. An unlocked snapshot still at
 /// its name is from an earlier run. If a publish retired the opened snapshot
 /// before the probe, read its replacement.
-fn published(directory: &Path) -> Result<Option<Value>, Error> {
+pub(super) fn published(directory: &Path) -> Result<Option<Value>, Error> {
 	let path = directory.join(FILE);
 	loop {
 		let file = match File::options()

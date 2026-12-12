@@ -55,6 +55,7 @@ pub async fn take(
 	prompt: String,
 	harness: &dyn Harness,
 	shutdown: &watch::Receiver<bool>,
+	separate_audience: bool,
 ) -> Result<Taken, Untaken> {
 	if *shutdown.borrow() {
 		let ran = Ran {
@@ -65,7 +66,10 @@ pub async fn take(
 		};
 		return Err(Untaken::Stopped(Box::new((ran, live))));
 	}
-	live.send(Command::Begin { prompt });
+	live.send(Command::Begin {
+		prompt,
+		separate_audience,
+	});
 	// Everything told before the thread took this turn belongs to an earlier
 	// one, such as the first turn of a thread a reopen parked. A process that
 	// ended meanwhile is logged as a turn's exit is.

@@ -1,7 +1,7 @@
 //! One bot keeps project files and named task checkpoints across live routes.
 use super::captp::{BOT, FRIEND, World, action};
 use super::captp_direct::output;
-use super::rig::eventually;
+use super::rig::{eventually, logged_lines};
 use super::session_rig::{call, call_when_paced};
 use rooms_testing::scratch::Scratch;
 use serde_json::{Value, json};
@@ -109,6 +109,13 @@ fn a_bot_keeps_its_workspace_and_named_task_across_rooms_dms_and_restart() {
 	world.await_line("direct", "exit=1 exit=0 exit=0");
 	assert_eq!(result(&project, 1)["checkpoint"], updated_row);
 	assert_eq!(result(&project, 2)["checkpoint"], build_row);
+	assert_eq!(
+		logged_lines(&project, "opens.log")
+			.iter()
+			.filter(|entry| entry.starts_with("new "))
+			.count(),
+		3
+	);
 	let dm_prompt = std::fs::read_to_string(&prompt).unwrap();
 	assert!(dm_prompt.contains(private), "{dm_prompt}");
 	world.stopped(bot);

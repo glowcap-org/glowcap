@@ -3,11 +3,11 @@
 //! reach the session attach with the bot directory's link under a fresh identity.
 //! The verbs take no lease and can run while `serve` holds the directory.
 //!
-//! A verb takes its bot directory and its conversation from the harness's
-//! environment, [`TURN_BOT`] and [`TURN_CONVERSATION`], and its ledger id from
-//! the turn file [`TURN_FILE`] names. The bot sets all three, and never takes
-//! them from a flag the agent chooses. Outside a turn the operator can list or cancel schedules by
-//! naming a bot directory and conversation.
+//! A verb takes its bot directory from [`TURN_BOT`] and its ledger id from
+//! the turn file [`TURN_FILE`] names. A conversation agent takes its route
+//! from [`TURN_CONVERSATION`]. A shared agent takes its route from that file
+//! after proving the current turn's token. Outside a turn the operator can
+//! list or cancel schedules by naming a bot directory and conversation.
 //!
 //! `say`, `send`, and a new `command` each take one place in the turn's
 //! action budget first, whatever conversation they post to and whether a
@@ -35,7 +35,11 @@ use super::{
 	store, words,
 };
 use serde_json::Value;
-use std::{future::Future, path::PathBuf, time::Duration};
+use std::{
+	future::Future,
+	path::{Path, PathBuf},
+	time::Duration,
+};
 use tokio::time::{Instant, timeout_at};
 
 /// One verb a harness runs.
@@ -238,6 +242,7 @@ pub struct Turn {
 	/// Where the lines the turn sends belong.
 	pub place: super::rooms::Spot,
 	workdir: Option<PathBuf>,
+	shared_route: Option<turn_file::Route>,
 	private_scope: Option<super::rooms::Scope>,
 	/// What this verb may spend, from its own start.
 	pub budget: Budget,
@@ -269,29 +274,66 @@ impl Turn {
 	/// id can only mis-own a claim or note the agent itself writes. An action
 	/// takes a place only in the budget its turn opened (`actions::spend`),
 	/// and [`Turn::require_running`] checks the turn against the ledger before an open's
-	/// note is written. A harness process outlives its turn, so a command an
-	/// earlier turn left running acts for the turn under way when its verb
-	/// starts, and for none between turns.
-	fn current() -> Result<Self, Error> {
+	/// note is written. A shared agent supplies the token of the turn that
+	/// launched its command, since its next turn may have a different audience.
+	fn current(request: &Request) -> Result<Self, Error> {
 		let read = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-		match (
-			read(TURN_BOT),
-			read(TURN_CONVERSATION).map(|value| value.into_string()),
-			turn_file::Current::read()?,
-		) {
-			(Some(bot), Some(Ok(conversation)), Some(current)) => Ok(Self {
-				bot: bot.into(),
-				conversation,
-				id: TurnId(current.id),
-				place: current.place,
-				budget: Budget::starting(current.deadline()),
-				workdir: current.workdir,
-				private_scope: None,
-			}),
-			_ => Err(Error::Usage(format!(
-				"bot action commands run only during a bot's turn, which sets {TURN_BOT} and {TURN_CONVERSATION} and writes the file {TURN_FILE} names"
-			))),
+		let routed = || {
+			Error::Usage(format!(
+				"bot action commands run only during a bot's turn, which sets {TURN_BOT} and writes the file {TURN_FILE} names"
+			))
+		};
+		let bot = read(TURN_BOT).ok_or_else(routed)?;
+		let current = turn_file::Current::read()?.ok_or_else(routed)?;
+		let conversation = match &current.route {
+			Some(route) => {
+				if request.single("turn")? != Some(route.token.as_str()) {
+					return Err(Error::Usage(
+						"use the --turn token supplied for this turn of the shared agent session".into(),
+					));
+				}
+				Self::require_serving_route(&store::directory(Path::new(&bot))?, route)?;
+				route.conversation.clone()
+			}
+			None => read(TURN_CONVERSATION)
+				.and_then(|value| value.into_string().ok())
+				.ok_or_else(routed)?,
+		};
+		Ok(Self {
+			bot: bot.into(),
+			conversation,
+			id: TurnId(current.id),
+			place: current.place,
+			budget: Budget::starting(current.deadline()),
+			workdir: current.workdir,
+			shared_route: current.route,
+			private_scope: None,
+		})
+	}
+
+	fn require_serving_route(root: &Path, route: &turn_file::Route) -> Result<(), Error> {
+		let pid = super::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
+		if pid != Some(u64::from(route.serving_pid)) {
+			return Err(Error::Usage(
+				"this shared agent turn's serving process has ended".into(),
+			));
 		}
+		Ok(())
+	}
+
+	/// Before admitting an effect, prove that a shared turn still holds the
+	/// route and serving incarnation the verb authenticated when it started.
+	fn require_current_route(&self, root: &Path) -> Result<(), Error> {
+		let Some(route) = &self.shared_route else {
+			return Ok(());
+		};
+		Self::require_serving_route(root, route)?;
+		if !turn_file::Current::read()?
+			.is_some_and(|current| current.id == self.id.0 && current.route.as_ref() == Some(route))
+		{
+			return Err(Error::Usage("this shared agent turn is no longer current".into()));
+		}
+		Ok(())
 	}
 
 	/// Refuse, before a place is taken or anything is sent, a verb that reaches
@@ -309,6 +351,7 @@ impl Turn {
 	/// Refuse unless this turn is a running turn of its conversation in the ledger.
 	fn require_running(&self) -> Result<(), Error> {
 		let root = store::directory(&self.bot)?;
+		self.require_current_route(&root)?;
 		match Ledger::running_turn_in(&root, self.id)? {
 			Some(conversation) if conversation.as_str() == self.conversation => Ok(()),
 			_ => Err(Error::Usage(format!(
@@ -322,6 +365,7 @@ impl Turn {
 	/// session.
 	fn spend(&self) -> Result<(), Error> {
 		let root = store::directory(&self.bot)?;
+		self.require_current_route(&root)?;
 		actions::spend(&root, &ConversationId::new(self.conversation.as_str()), self.id)
 	}
 }
@@ -344,8 +388,10 @@ pub async fn run(verb: Verb, request: &Request) -> Result<(), Error> {
 			return Err(Error::Usage("outside a bot turn, pass --dir and --conversation".into()));
 		}
 	}
-	let mut turn = Turn::current()?;
-	request.only(verb.flags())?;
+	let mut turn = Turn::current(request)?;
+	let mut flags = verb.flags().to_vec();
+	flags.push("turn");
+	request.only(&flags)?;
 	// A scheduled turn publishes one receipt-backed final answer. Interactive
 	// actions could escape its original route or repeat after an interruption.
 	let (scheduled, private) = Ledger::turn_scopes_in(&store::directory(&turn.bot)?, turn.id, &turn.conversation)?;

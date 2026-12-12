@@ -62,6 +62,7 @@ fn stored(glowcap: &str) -> Config {
 		conversation_limit: DEFAULT_CONVERSATION_LIMIT,
 		instructions: None,
 		workdir: None,
+		session_scope: Default::default(),
 	}
 }
 

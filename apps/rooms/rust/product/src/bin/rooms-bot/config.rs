@@ -26,6 +26,20 @@ const MAX_LIMIT: u32 = 100_000;
 /// The most bytes the operator's instructions file may hold.
 pub const MAX_INSTRUCTIONS_BYTES: usize = 16_384;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionScope {
+	#[default]
+	Conversation,
+	Bot,
+}
+
+impl SessionScope {
+	fn is_conversation(&self) -> bool {
+		*self == Self::Conversation
+	}
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
 	pub harness: String,
@@ -45,6 +59,8 @@ pub struct Config {
 	/// The operator's shared agent working directory, when configured.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub workdir: Option<PathBuf>,
+	#[serde(default, skip_serializing_if = "SessionScope::is_conversation")]
+	pub session_scope: SessionScope,
 }
 
 /// A stored document: the settings, and every field beside them, which this
@@ -62,7 +78,7 @@ struct Stored {
 const ADDED: [(&str, &str); 2] = [("watch_detail", "\"outline\""), ("extensions", "\"none\"")];
 
 /// The flags `serve` reads that belong to the configuration.
-pub const FLAGS: [&str; 10] = [
+pub const FLAGS: [&str; 11] = [
 	"harness",
 	"model",
 	"permission",
@@ -73,6 +89,7 @@ pub const FLAGS: [&str; 10] = [
 	"conversation-limit",
 	"instructions",
 	"workdir",
+	"session-scope",
 ];
 
 /// Every setting `serve` reads as a flag or as a variable: [`FLAGS`] and the
@@ -250,7 +267,28 @@ impl Config {
 			},
 			instructions: instructions_path,
 			workdir: Self::working_directory(stored.as_ref(), request)?,
+			session_scope: match request.single("session-scope")? {
+				None => stored
+					.as_ref()
+					.map_or(SessionScope::default(), |config| config.session_scope),
+				Some("conversation") => SessionScope::Conversation,
+				Some("bot") => SessionScope::Bot,
+				Some(_) => return Err(Error::Usage("--session-scope must be conversation or bot".into())),
+			},
 		})
+	}
+
+	pub fn shared_session(&self) -> bool {
+		self.session_scope == SessionScope::Bot
+	}
+
+	pub fn agent_directory<'a>(&'a self, root: &Path, managed: &'a Path) -> std::borrow::Cow<'a, Path> {
+		use std::borrow::Cow;
+		match &self.workdir {
+			Some(path) => Cow::Borrowed(path),
+			None if self.shared_session() => Cow::Owned(root.join("agent-workspace")),
+			None => Cow::Borrowed(managed),
+		}
 	}
 
 	fn working_directory(stored: Option<&Self>, request: &Request) -> Result<Option<PathBuf>, Error> {

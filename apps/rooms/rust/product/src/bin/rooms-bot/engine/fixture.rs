@@ -36,6 +36,7 @@ pub(super) fn parts(label: &str) -> Parts {
 		conversation_limit: DEFAULT_CONVERSATION_LIMIT,
 		instructions: None,
 		workdir: None,
+		session_scope: Default::default(),
 	};
 	let harness = harness::lookup("fake", std::path::Path::new("glowcap")).unwrap();
 	Parts {

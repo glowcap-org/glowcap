@@ -221,7 +221,12 @@ pub(super) fn model_option(opened: &Value, model: &str) -> Result<Option<String>
 fn request(client: &mut Client, id: &Value, method: &str, params: &Value, out: &mut Exchanged) {
 	if matches!(method, "session/request_permission" | "elicitation/create") {
 		let session = lines::str_at(params, "/sessionId");
-		if session.is_none_or(|session| !client.owns(session)) || client.settled() {
+		let prior_tool = super::ceiling::tool_subject(params).is_some_and(|tool| client.prior_tool(tool));
+		if session.is_none_or(|session| !client.owns(session))
+			|| client.settled()
+			|| prior_tool
+			|| !client.asks_current_audience()
+		{
 			let result = match method {
 				"session/request_permission" => json!({"outcome": {"outcome": "cancelled"}}),
 				_ => json!({"action": "cancel"}),
@@ -260,10 +265,13 @@ pub(super) fn read(client: &mut Client, line: &str, parsed: Option<Value>) -> Ex
 		Some(Message::Notification { method, params }) if method == "$/cancel_request" => {
 			client.asked().withdrawn(&params, &mut out);
 		}
-		Some(Message::Notification { method, .. }) => out.signals.push(Signal::Step(Step::of(Act::Raw {
-			name: method,
-			line: line.to_owned(),
-		}))),
+		Some(Message::Notification { method, .. }) if !client.shared_audiences() => {
+			out.signals.push(Signal::Step(Step::of(Act::Raw {
+				name: method,
+				line: line.to_owned(),
+			})))
+		}
+		Some(Message::Notification { .. }) => {}
 		None => out.lines.extend(rpc::unreadable(line)),
 	}
 	settle_held(client, &mut out);

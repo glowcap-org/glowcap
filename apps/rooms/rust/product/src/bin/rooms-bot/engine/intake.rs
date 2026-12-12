@@ -283,7 +283,7 @@ async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted, stop: impl Future<Out
 				.into_iter()
 				.next()
 				.unwrap_or_default();
-			if env.config.workdir.is_some() {
+			if env.config.workdir.is_some() || env.config.shared_session() {
 				inbox::use_absolute_paths(&workdir, &mut fetched);
 			}
 			fetched

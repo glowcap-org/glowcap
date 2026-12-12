@@ -69,6 +69,8 @@ mod captp_route;
 mod captp_send_wait;
 #[path = "bot_process/captp_session.rs"]
 mod captp_session;
+#[path = "bot_process/captp_shared_agent.rs"]
+mod captp_shared_agent;
 #[path = "bot_process/captp_subagent.rs"]
 mod captp_subagent;
 #[path = "bot_process/captp_workspace.rs"]

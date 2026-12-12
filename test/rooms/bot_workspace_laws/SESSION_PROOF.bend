@@ -1,0 +1,57 @@
+import Base
+import ./SESSION.bend as S
+
+def S.bot_session_identity_is_independent_of_its_route(from, to):
+  {==}
+
+def S.conversation_scope_uses_its_own_route_key(route):
+  {==}
+
+def S.enabling_sharing_uses_a_separate_key(route):
+  {==}
+
+def S.a_busy_agent_keeps_its_current_turn(id, held, owner, next, token):
+  {==}
+
+def S.changing_routes_keeps_the_provider_identity(agent, next, token):
+  {==}
+
+def S.a_stale_token_cannot_publish(id, held, owner, token, route, stale):
+  Equal.cong(Bool, Bool, accepts => Bool.and(accepts, Nat.is_eq(route, held)),
+    Nat.is_eq(token, owner), False{}, stale)
+
+law and_false:
+  for +condition: Bool
+  {Bool.and(condition, False{}) == False{} : Bool}
+
+def and_false(condition):
+  match condition:
+    case False{}: {==}
+    case True{}: {==}
+
+def S.a_turn_cannot_publish_on_another_routes_view(id, held, owner, route, distinct):
+  +owns = Nat.is_eq(owner, owner)
+  Equal.trans(Bool, Bool.and(owns, Nat.is_eq(route, held)), Bool.and(owns, False{}), False{},
+    Equal.cong(Bool, Bool, audience => Bool.and(owns, audience), Nat.is_eq(route, held), False{}, distinct),
+    and_false(owns))
+
+def S.restart_discards_turn_authority(agent, owner, route):
+  {==}
+
+law reflexive:
+  for +id: Nat
+  {Nat.is_eq(id, id) == True{} : Bool}
+
+def reflexive(id):
+  match id:
+    case 0n: {==}
+    case 1n+tail: reflexive(tail)
+
+def S.a_current_turn_can_publish_to_its_own_view(id, held, owner):
+  Equal.trans(Bool,
+    Bool.and(Nat.is_eq(owner, owner), Nat.is_eq(held, held)),
+    Nat.is_eq(held, held),
+    True{},
+    Equal.cong(Bool, Bool, token => Bool.and(token, Nat.is_eq(held, held)),
+      Nat.is_eq(owner, owner), True{}, reflexive(owner)),
+    reflexive(held))

@@ -184,6 +184,9 @@ impl Asked {
 			set,
 			parked: (origin, stem),
 		} = self;
+		if env.config.shared_session() {
+			return change_parked(env, set, (&origin, &stem)).await;
+		}
 		match timeout(HOSTING_DEADLINE, watch.set(set.clone())).await {
 			// A request the old process may have taken must never be sent again.
 			Ok(Err(Unset::Ended)) => change_parked(env, set, (&origin, &stem)).await,
@@ -218,15 +221,26 @@ async fn change_parked<R: Rooms>(
 	(origin, stem): (&Origin, &str),
 ) -> Result<(), &'static str> {
 	let wait = crate::bot::fault::reopen_wait();
-	if timeout(wait, vacated(&env.threads, stem)).await.is_err() {
+	let shared = env.config.shared_session();
+	let _agent = if shared {
+		Some(timeout(wait, env.shared_agent.lock()).await.map_err(|_| UNANSWERED)?)
+	} else {
+		None
+	};
+	let agent_stem = if shared {
+		crate::bot::harness_sessions::SHARED_STEM
+	} else {
+		stem
+	};
+	if timeout(wait, vacated(&env.threads, agent_stem)).await.is_err() {
 		return Err(UNANSWERED);
 	}
 	// A thread parked meanwhile takes the change itself.
-	let watch = env.threads.borrow().watch(stem);
+	let watch = env.threads.borrow().watch(agent_stem);
 	if let Some(watch) = watch {
 		return answer(env, timeout(HOSTING_DEADLINE, watch.set(set)).await);
 	}
-	let _opening = Threads::opening(&env.threads, stem);
+	let _opening = Threads::opening(&env.threads, agent_stem);
 	let started = match timeout(wait, reopen(env, origin, stem)).await {
 		Ok(Ok(started)) => started,
 		Ok(Err(Reopened::Gone)) => return Err(NOT_RESUMED),
@@ -255,20 +269,34 @@ async fn change_parked<R: Rooms>(
 /// on unshown.
 pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Watch, origin: Origin, stem: &str) -> Option<Handle> {
 	let shown = &env.shown_threads;
+	if env.config.shared_session() {
+		let mut held = shown.held.borrow_mut();
+		let mut started = shown.started.borrow_mut();
+		for one in held.iter_mut() {
+			if !one.watch.reported.same_channel(&watch.reported) {
+				one.watch = watch.clone();
+				started.push((one.handle, watch.reported.clone()));
+			}
+		}
+		shown.news.notify_one();
+	}
 	let standing = {
 		let mut held = shown.held.borrow_mut();
 		held.iter_mut().find(|one| one.stem == stem).map(|one| {
+			let changed = !one.watch.reported.same_channel(&watch.reported);
 			one.watch = watch.clone();
 			if one.origin.direct_scope != origin.direct_scope {
 				one.direct_published = false;
 			}
 			one.origin = origin.clone();
-			one.handle
+			(one.handle, changed)
 		})
 	};
-	if let Some(handle) = standing {
-		shown.started.borrow_mut().push((handle, watch.reported.clone()));
-		shown.news.notify_one();
+	if let Some((handle, changed)) = standing {
+		if changed {
+			shown.started.borrow_mut().push((handle, watch.reported.clone()));
+			shown.news.notify_one();
+		}
 		name_word(env, handle, &origin.conversation).await;
 		publish_direct(env, handle).await;
 		return Some(handle);
@@ -461,14 +489,24 @@ async fn republish_rooms<R: Rooms>(env: &Env<'_, R>, changed: &[ConversationId])
 /// The object stands, and the session's next process follows it again.
 async fn follow<R: Rooms>(env: &Env<'_, R>, handle: Handle, mut reported: watch::Receiver<Reported>) {
 	let mut seen = Reported::default();
+	reported.mark_changed();
 	while reported.changed().await.is_ok() {
 		let latest = reported.borrow_and_update().clone();
-		let sent = send(env, handle, &seen, &latest).await;
+		let sent = send(env, handle, &reported, &seen, &latest).await;
 		seen = latest;
 		if let Err(error) = sent {
 			env.store
 				.log(&format!("the agent's session stops being shown: {error}"));
-			return withdraw(env, handle).await;
+			if env
+				.shown_threads
+				.held
+				.borrow()
+				.iter()
+				.any(|one| one.handle == handle && one.watch.reported.same_channel(&reported))
+			{
+				withdraw(env, handle).await;
+			}
+			return;
 		}
 	}
 }
@@ -486,7 +524,13 @@ async fn close<R: Rooms>(env: &Env<'_, R>, handle: Handle) {
 
 /// Send each part of `latest` that differs from `seen`. A part the kind
 /// refuses is not sent and the object keeps what it held.
-async fn send<R: Rooms>(env: &Env<'_, R>, handle: Handle, seen: &Reported, latest: &Reported) -> Result<(), String> {
+async fn send<R: Rooms>(
+	env: &Env<'_, R>,
+	handle: Handle,
+	source: &watch::Receiver<Reported>,
+	seen: &Reported,
+	latest: &Reported,
+) -> Result<(), String> {
 	let mut changes = Vec::new();
 	if seen.settings != latest.settings {
 		changes.push(Change::Settings(latest.settings.clone()));
@@ -502,7 +546,10 @@ async fn send<R: Rooms>(env: &Env<'_, R>, handle: Handle, seen: &Reported, lates
 	for change in changes {
 		let taken = {
 			let mut held = env.shown_threads.held.borrow_mut();
-			let Some(one) = held.iter_mut().find(|one| one.handle == handle) else {
+			let Some(one) = held
+				.iter_mut()
+				.find(|one| one.handle == handle && one.watch.reported.same_channel(source))
+			else {
 				return Ok(());
 			};
 			one.thread.apply(change.clone())

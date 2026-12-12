@@ -51,7 +51,7 @@ pub const REQUEST_WAIT: Duration = Duration::from_secs(300);
 enum Command {
 	/// Start the next turn with this prompt. The thread says whether it took
 	/// it with [`Event::Begun`].
-	Begin { prompt: String },
+	Begin { prompt: String, separate_audience: bool },
 	/// Tell the turn under way.
 	Say(String),
 	/// Stop the turn's work.
@@ -239,9 +239,10 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 				command = commands.recv(), if !matches!(phase, Phase::Closing { .. }) => match command {
 					None => phase = closing(&mut *thread, &mut input),
 					Some(Command::End) => break false,
-					Some(Command::Begin { prompt }) => {
+					Some(Command::Begin { prompt, separate_audience }) => {
 						let lines = match phase {
-							Phase::Between { .. } => thread.next(&ids.mint(), &prompt),
+							Phase::Between { .. } if !separate_audience || thread.separate_audience() => thread.next(&ids.mint(), &prompt),
+							Phase::Between { .. } => None,
 							Phase::Turn | Phase::Closing { .. } => None,
 						};
 						tell(Event::Begun { taken: lines.is_some() }).await;

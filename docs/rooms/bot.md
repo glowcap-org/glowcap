@@ -83,11 +83,11 @@ In a direct conversation with the bot, the conversation itself is the session. *
 
 A turn the bot starts on its own, such as a reminder or a scheduled check-in, gets no card. A retry adds a note to the same card. A bot restarted mid-turn finishes the turn into the line it already posted.
 
-The bot reads the lines around a mention too. It keeps the last <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/context.rs MAX_LINES -->40<!-- /value --> lines of each conversation that did not address it, so a mention arrives with what was said just before. It answers one line at a time per conversation. Mentions that arrive while it works are answered together in its next reply, unless they steer the work under way. At most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine.rs MAX_TURNS -->2<!-- /value --> conversations are answered at once.
+The bot reads the lines around a mention too. It keeps the last <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/context.rs MAX_LINES -->40<!-- /value --> lines of each conversation that did not address it, so a mention arrives with what was said just before. It answers one line at a time per conversation. Mentions that arrive while it works are answered together in its next reply, unless they steer the work under way. With the default session scope, at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/engine.rs MAX_TURNS -->2<!-- /value --> conversations are answered at once.
 
 The agent remembers each conversation and works in a directory for its files. If a bot asks you a question by DM after an exchange in a room, answer in that DM. Its next turn can read the most recent private line it posted from the room before your reply.
 
-Each DM keeps its agent session, recent messages, and default working directory under the bot access and private opening that received it. Replacing either starts those records fresh. After an upgrade, files from earlier unscoped DMs stay in their original working directories.
+With the default settings, each DM keeps its agent session, recent messages, and working directory under the bot access and private opening that received it. Replacing either starts those records fresh. After an upgrade, files from earlier unscoped DMs stay in their original working directories.
 
 To bring a bot into a listed room, ask it in a DM or a room where it is already listening: “Join the listed room garden.” The bot can join an exact listing in that conversation's directory and report when it has a seat. Repeating the request for the same listing reuses its membership.
 
@@ -101,9 +101,31 @@ To give an existing bot one project directory for every room and DM, start it wi
 glowcap apps rooms bot serve --dir "$HOME/.rooms/my-bot" --workdir /path/to/project
 ```
 
-Choose an existing directory separate from the bot's state directory. You can also set `GLOWCAP_ROOMS_BOT_WORKDIR`. The bot saves the absolute path and reuses it on restart. Anyone who can ask the bot to do work can ask it to use files in this directory. Conversation history, agent sessions, and incoming attachments still belong to each conversation.
+Choose an existing directory separate from the bot's state directory. You can also set `GLOWCAP_ROOMS_BOT_WORKDIR`. The bot saves the absolute path and reuses it on restart. Anyone who can ask the bot to do work can ask it to use files in this directory. The working directory setting by itself keeps one agent session per conversation.
 
-Start the bot with `--no-workdir` to restore separate working directories. Remove the environment setting too if your service sets it on every start.
+Start the bot with `--no-workdir` to restore the default directory for its session scope. Remove the environment setting too if your service sets it on every start.
+
+### Carry one agent session
+
+Use `--session-scope bot` to give this bot one continuing agent session across rooms and DMs. The setting is independent of `--workdir`. With no explicit directory, the shared agent works in `agent-workspace/` inside the bot's state directory.
+
+```sh
+glowcap apps rooms bot serve --dir "$HOME/.rooms/my-bot" --session-scope bot
+```
+
+The agent takes one message turn at a time. A message from another conversation waits for its turn, and its card appears when the turn starts. Pi and ACP can keep one process running between turns. The Claude Code and Codex CLI adapters resume a saved agent session when they start a new process.
+
+Each Rooms conversation keeps its own thread, turn cards, replies, and incoming attachment inbox. Agent settings and context usage describe the shared agent. A setting changed in one conversation applies to all of them.
+
+Say “Let’s finish the release review in a DM” in the room. The bot can post a continuation in the DM and pick up the review there. If it cannot identify the right recipient, it asks where to continue or asks you to open the DM first. The earlier messages and cards stay where they were. You can talk to the bot about something else in another room and return to the review later, including after a restart.
+
+The agent's workspace action lists the rooms and DMs the bot holds. It uses that list to find a destination. Its recall comes from its agent session and the recent lines Rooms gives it in the conversation where it is answering. An attachment stays in its turn's inbox, so save an authorized work product in the project if a later turn needs it.
+
+The agent can remember what it saw in a DM while answering a later room message. Use this mode for a bot whose conversations are suitable for one assistant to handle, and let its members know before they share sensitive information. The agent is told to keep audiences distinct and to carry only authorized context when asked to continue elsewhere.
+
+Provider slash commands still run as written. Use a message turn for work that needs the agent to post or take other Rooms actions.
+
+Start with `--session-scope conversation` to use separate agent sessions again. Switching scope leaves each mode's saved sessions available for a later restart. A first shared session starts fresh. You can also set `GLOWCAP_ROOMS_BOT_SESSION_SCOPE` to `bot` or `conversation`.
 
 ### Continue a task in another conversation
 
@@ -414,6 +436,7 @@ The cursor, the turn counts, and the counts kept in `turns.json` show only what 
 | `agent.harness`, `agent.model`, `agent.permission`, `agent.watch_detail` | The settings currently saved in the bot directory. A restart with new flags reports its selection in `status` while it connects and saves the settings once the session answers. Editing the saved settings takes effect on the next start. An unconfigured bot reports a null agent. |
 | `agent.conversation_work_root` | The bot keeps each conversation's inbox and default working directory under this path. |
 | `agent.workdir` | The shared working directory, shown when configured. |
+| `agent.session_scope` | Shown as `bot` when one agent session serves every conversation. |
 | `home.path` | The home shared across conversations. Files here survive a restart. |
 | `home.memories` | How many memories `home/memory/` holds now. |
 

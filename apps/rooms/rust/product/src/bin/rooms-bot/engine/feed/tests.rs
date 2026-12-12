@@ -218,6 +218,7 @@ fn every_link_the_bot_posts_watches_at_the_watch_detail_and_holds_no_control() {
 		conversation_limit: 5,
 		instructions: None,
 		workdir: None,
+		session_scope: Default::default(),
 	};
 	let posted = shown(&config);
 	assert_eq!((posted.detail, posted.controls), (Detail::Full, Controls::none()));

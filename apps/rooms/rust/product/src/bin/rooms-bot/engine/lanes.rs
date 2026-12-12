@@ -207,7 +207,12 @@ impl<R: crate::bot::rooms::Rooms> super::Loop<'_, R> {
 		if !self.may_think() {
 			return;
 		}
-		while self.thinking < super::MAX_TURNS && !self.stopped() {
+		let limit = if self.env.config.shared_session() {
+			1
+		} else {
+			super::MAX_TURNS
+		};
+		while self.thinking < limit && !self.stopped() {
 			let Some((conversation, id)) = self.lanes.next() else {
 				break;
 			};

@@ -7,7 +7,7 @@ use super::feed::{hosted, hosting};
 use super::rig::{Rig, eventually, logged_lines};
 use super::thread_acts::act;
 use super::thread_lines::{acp, link, opened};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn read(path: std::path::PathBuf) -> String {
 	std::fs::read_to_string(path).unwrap_or_default()
@@ -26,6 +26,32 @@ fn withdrawn(rig: &Rig, n: u64) -> bool {
 	rig.calls()
 		.iter()
 		.any(|call| call["call"] == "withdraw" && call["base"] == n)
+}
+
+#[test]
+fn the_same_provider_thread_has_separate_rooms_turn_lists() {
+	let rig = hosting("bot-shared-thread-views");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:room one", true);
+	rig.wait_for_replies(1);
+	rig.direct(2, "c1", "reply:private");
+	rig.wait_for_replies(2);
+	rig.room(3, "r1", "reply:room two", true);
+	rig.wait_for_replies(3);
+	assert_eq!(logged_lines(&rig.dir.join("agent-workspace"), "runs.log").len(), 1);
+	let [room, dm] = threads(&rig).try_into().unwrap();
+	let room = eventually("the room to list its second turn", || {
+		let shown = hosted(&rig, room);
+		(shown["turns"].as_array()?.len() == 2).then_some(shown)
+	});
+	let dm = hosted(&rig, dm);
+	assert_eq!(room["turns"].as_array().unwrap().len(), 2, "{room}");
+	assert_eq!(dm["turns"].as_array().unwrap().len(), 1, "{dm}");
+	assert_eq!(room["word"], opened(&rig));
+	assert_eq!(dm["word"], Value::Null);
+	assert!(bot.stop().success());
 }
 
 #[test]

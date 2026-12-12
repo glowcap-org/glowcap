@@ -293,6 +293,10 @@ impl Client {
 }
 
 impl Thread for Client {
+	fn separate_audience(&mut self) -> bool {
+		self.work.separate_audience()
+	}
+
 	/// The runner's names for messages are its own: version 2 names a message
 	/// once the adapter inserts it.
 	fn open(&mut self, _id: &str, prompt: &str) -> Vec<String> {
@@ -479,7 +483,10 @@ impl Client {
 		let kind = lines::str_at(update, "/sessionUpdate");
 		let state = match kind {
 			Some("state_update") => {
-				self.work.listed(update);
+				match self.stage {
+					Stage::Opening { .. } | Stage::Choosing { .. } => self.work.resumed_background(update),
+					_ => self.work.listed(update),
+				}
 				lines::str_at(update, "/state")
 			}
 			_ => None,
@@ -495,6 +502,9 @@ impl Client {
 					&& open.note_echo(message)
 				{
 					self.work.restart();
+				}
+				if !open.joined_work() && self.work.before_audience(update) {
+					return;
 				}
 				out.signals.extend(self.work.read(params));
 			}
@@ -516,6 +526,18 @@ impl Client {
 	/// are not read, so they stay unknown.
 	pub(super) fn owns(&self, session: &str) -> bool {
 		self.session() == Some(session) || self.work.knows(session)
+	}
+
+	pub(super) fn prior_tool(&self, tool: &Value) -> bool {
+		self.work.prior_call(tool)
+	}
+
+	pub(super) fn shared_audiences(&self) -> bool {
+		self.work.separate_audiences
+	}
+
+	pub(super) fn asks_current_audience(&self) -> bool {
+		!self.shared_audiences() || matches!(&self.stage, Stage::Open(open) if open.joined_work())
 	}
 
 	/// Apply the permission subject as the tool update the protocol defines.

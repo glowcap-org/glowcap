@@ -84,6 +84,48 @@ fn a_background_call_runs_on_into_the_next_turn() {
 }
 
 #[test]
+fn a_shared_process_does_not_project_a_previous_turns_tool_to_the_new_audience() {
+	let mut run = working(false);
+	assert!(run.client.separate_audience());
+	run.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "prior",
+		"title": "private work", "kind": "execute", "status": "in_progress"}));
+	run.update(
+		json!({"sessionUpdate": "agent_message_chunk", "messageId": "prior-image",
+		"content": {"type":"image","data":"AQID","mimeType":"image/png"}}),
+	);
+	run.chunk("a1", "Started.");
+	run.ended("end_turn");
+	assert!(run.client.separate_audience());
+	next(&mut run, "another conversation");
+	run.inserted(3, "u2");
+	run.state("running");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "tool_call_update", "toolCallId": "prior", "status": "completed"
+	}));
+	assert!(signals.is_empty(), "{signals:?}");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "agent_message_chunk", "messageId": "prior-image",
+		"content": {"type":"image","data":"BAUG","mimeType":"image/png"}
+	}));
+	assert!(signals.is_empty(), "{signals:?}");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "agent_message_chunk", "messageId": "a1",
+		"content": {"type":"text","text":"more private words"}
+	}));
+	assert!(signals.is_empty(), "{signals:?}");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "agent_message_chunk", "messageId": "a1",
+		"content": {"type":"image","data":"AQID","mimeType":"image/png"}
+	}));
+	assert!(signals.is_empty(), "{signals:?}");
+	let (signals, _) = run.update(json!({
+		"sessionUpdate": "tool_call_update", "toolCallId": "current",
+		"kind": "execute", "title": "current work", "status": "in_progress"
+	}));
+	assert!(signals.iter().any(|signal| matches!(signal, Signal::Step(_))));
+}
+
+#[test]
 fn stop_cancels_the_work_and_its_end_says_nothing() {
 	let mut run = working(false);
 	run.say("held");

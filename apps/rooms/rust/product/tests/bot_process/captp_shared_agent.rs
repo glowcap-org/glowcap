@@ -1,0 +1,153 @@
+//! The provider session follows the bot, while local tool authority follows a turn.
+use super::captp::{BOT, FRIEND, World};
+use super::rig::{eventually, logged_lines};
+use super::session_rig::{call, call_when_paced};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+fn current(file: &Path) -> Option<Value> {
+	serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+fn text(file: PathBuf) -> String {
+	std::fs::read_to_string(file).unwrap()
+}
+
+fn prompt_token(work: &Path) -> Option<String> {
+	let prompt = std::fs::read_to_string(work.join("prompt.txt")).ok()?;
+	prompt.lines().find_map(|line| {
+		line.strip_prefix("For Rooms action commands in this turn use --turn ")?
+			.strip_suffix('.')
+			.map(str::to_owned)
+	})
+}
+
+#[test]
+fn one_agent_reuses_its_process_and_routes_each_turn_after_a_switch() {
+	let world = World::new("bot-shared-agent");
+	let previous = world.serve();
+	world.dm("reply:previous separate DM");
+	world.await_line("direct", "previous separate DM");
+	world.stopped(previous);
+	let second_room = "another-room";
+	for (peer, nick) in world.fixture.peers.iter().zip([BOT, FRIEND]) {
+		let joined = call(
+			&peer.state,
+			"join",
+			json!({"locator":[world.fixture.locator], "nick":[nick], "room":[second_room]}),
+		);
+		assert_eq!(joined["joined"][0]["room"], second_room, "{joined}");
+	}
+
+	let bot = world
+		.rig
+		.serve_linked(&world.fixture.peers[0].link, json!({"session-scope": ["bot"]}));
+	assert_eq!(world.rig.status()["agent"]["session_scope"], "bot");
+	let work = world.rig.dir.join("agent-workspace");
+	let file = world.rig.dir.join("turns/~agent.json");
+	world.room(&format!("@{BOT} wait-file:the room reply"));
+	eventually("the room turn to wait", || {
+		work.join("waiting.marker").exists().then_some(())
+	});
+	let before = current(&file).unwrap();
+	let pid = text(work.join("harness.pid"));
+	let opens = logged_lines(&work, "opens.log");
+	assert_eq!(opens.len(), 1);
+	let session = opens[0].strip_prefix("new ").unwrap();
+
+	let token = prompt_token(&work).unwrap();
+	assert_eq!(before["route"]["token"], token);
+	let (landscape, ok) = world.rig.run_shared_turn(&file, "workspace", json!({"turn":[token]}));
+	assert!(ok, "{landscape}");
+	let conversations = landscape["workspace"]["conversations"].to_string();
+	assert!(
+		conversations.contains(second_room) && conversations.contains("direct"),
+		"{landscape}"
+	);
+	let handoff = "Let's continue the review here in DM.";
+	let (sent, ok) = world
+		.rig
+		.run_shared_turn(&file, "say", json!({"turn":[token],"dm":[FRIEND],"text":[handoff]}));
+	assert!(ok, "{sent}");
+	world.await_line("direct", handoff);
+	assert_eq!(world.count("room", handoff), 0);
+	world.dm(r#"act:[{"after":"finish-direct"}]"#);
+	eventually("the DM to queue behind the room turn", || {
+		(world.rig.status()["status"]["open_turns"].as_u64()? == 2).then_some(())
+	});
+	assert_eq!(current(&file).unwrap(), before, "queued DM took the room's turn");
+	std::fs::write(work.join("release"), "").unwrap();
+	world.await_line("room", "the room reply");
+	let direct = eventually("the same worker to take the DM", || {
+		current(&file).filter(|active| active["route"]["conversation"] != before["route"]["conversation"])
+	});
+	let direct_token = eventually("the DM prompt to carry its own token", || {
+		prompt_token(&work).filter(|token| direct["route"]["token"] == *token)
+	});
+	assert_eq!(text(work.join("harness.pid")), pid);
+	assert_eq!(logged_lines(&work, "opens.log"), opens);
+	let (refusal, ok) = world.rig.run_shared_turn(
+		&file,
+		"say",
+		json!({"turn":[before["route"]["token"]],"text":["stale room action"]}),
+	);
+	assert!(!ok, "{refusal}");
+	let (posted, ok) =
+		world
+			.rig
+			.run_shared_turn(&file, "say", json!({"turn":[direct_token],"text":["only in the DM"]}));
+	assert!(ok, "{posted}");
+	world.await_line("direct", "only in the DM");
+	std::fs::write(work.join("finish-direct"), "").unwrap();
+	world.await_line("direct", "after");
+	assert_eq!(world.count("room", "only in the DM"), 0);
+	assert_eq!(world.count("direct", "stale room action"), 0);
+	let sent = call_when_paced(
+		world.friend(),
+		"reply",
+		json!({"room":[second_room], "text":[format!("@{BOT} reply:the second room reply")]}),
+	);
+	assert_eq!(sent["status"], "committed", "{sent}");
+	world.await_line("room", "the second room reply");
+	assert_eq!(text(work.join("harness.pid")), pid);
+	assert_eq!(logged_lines(&work, "opens.log"), opens);
+	world.stopped(bot);
+
+	let bot = world.serve();
+	world.room(&format!("@{BOT} reply:continued after restart"));
+	world.await_line("room", "continued after restart");
+	assert_ne!(text(work.join("harness.pid")), pid);
+	assert_eq!(
+		logged_lines(&work, "opens.log"),
+		[opens[0].clone(), format!("resume {session}")]
+	);
+	world.stopped(bot);
+	world.finish();
+}
+
+#[test]
+fn a_crash_retires_the_shared_turn_before_any_recovered_turn_can_act() {
+	let world = World::new("bot-shared-agent-crash");
+	let mut bot = world
+		.rig
+		.serve_linked(&world.fixture.peers[0].link, json!({"session-scope":["bot"]}));
+	let file = world.rig.dir.join("turns/~agent.json");
+	world.room(&format!("@{BOT} wait-file:interrupted turn"));
+	let active = eventually("the turn to publish its authority", || current(&file));
+	bot.kill();
+	bot.process.wait();
+	assert!(
+		file.exists(),
+		"the crashed process must leave the old turn file for this proof"
+	);
+	let old = json!({"turn":[active["route"]["token"]],"text":["post after the crash"]});
+	let (refusal, ok) = world.rig.run_shared_turn(&file, "say", old.clone());
+	assert!(!ok, "{refusal}");
+
+	let bot = world.serve();
+	let (refusal, ok) = world.rig.run_shared_turn(&file, "say", old);
+	assert!(!ok, "{refusal}");
+	world.stopped(bot);
+	assert_eq!(world.count("room", "post after the crash"), 0);
+	world.finish();
+}

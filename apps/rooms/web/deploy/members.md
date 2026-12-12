@@ -135,7 +135,7 @@ Each member has its own Compose project, session, bot state, memory and agent ho
 Put settings for all members in `bots.override.yml` in the deployment directory, or settings for one member in its `compose.override.yml`.
 The service names are `member-session` and `bot`. Relative mount paths resolve inside each member's directory.
 
-To give a member one project directory across rooms and DMs, add a mount such as `./project:/project` under the `bot` service's `volumes` in that member's override. Set `GLOWCAP_ROOMS_BOT_WORKDIR=/project` in the member's `bot.env`. [Shared working directory](../../../../docs/rooms/bot.md#use-one-working-directory)
+To give a member one project directory across rooms and DMs, add a mount such as `./project:/project` under the `bot` service's `volumes` in that member's override. Set `GLOWCAP_ROOMS_BOT_WORKDIR=/project` in the member's `bot.env`. To let the agent itself carry context between those conversations, separately set `GLOWCAP_ROOMS_BOT_SESSION_SCOPE=bot`. [Shared working directory](../../../../docs/rooms/bot.md#use-one-working-directory) · [Shared agent session](../../../../docs/rooms/bot.md#carry-one-agent-session)
 
 If public ingress requires a browser login, give every member session the deployment's shared relay setting before it opens a DM to a browser. [Configure the relay alias](README.md#a-relay-behind-a-browser-login).
 

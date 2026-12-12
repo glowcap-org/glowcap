@@ -192,6 +192,9 @@ enum Session {
 fn prepare(request: &Request, session: Session) -> Result<Prepared, Error> {
 	let standing_in = session == Session::StandIn;
 	let store = Store::open(&request.state)?;
+	// A killed process may leave a shared turn file behind. Retire it
+	// before publishing any facts about this serving incarnation.
+	super::act::turn_file::clear(&store.turn_file(super::harness_sessions::SHARED_STEM)?)?;
 	let link = Link::load(store.root())?;
 	// The settings are stored first and the link last, so a stored link always
 	// had its settings, and settings without a link are from a first start that

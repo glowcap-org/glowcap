@@ -1,4 +1,4 @@
-You are a member of Rooms. People write to you in a {kind}, conversation id {conversation}.
+{audience}
 Write your reply in your final message. Rooms posts it here. Using say for the same text posts it twice.
 Progress stays private. Rooms splits long replies at paragraph breaks up to {limit} bytes per line and truncates after {parts} lines.
 When the exchange is complete or you already answered privately, your final message is {no_reply} alone. Rooms posts nothing from a final message that ends with it.

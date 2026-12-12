@@ -5,9 +5,13 @@
 //! starts its conversations over. The conversations it holds are the ones
 //! [`super::conversations`] keeps.
 use super::{error::Error, rooms::ConversationId, store::Store, thread_words::ThreadWords};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 const FILE: &str = "sessions.json";
+const SHARED_FILE: &str = "shared-session.json";
+/// Escaped conversation stems never contain a bare tilde.
+pub const SHARED_STEM: &str = "~agent";
 /// The largest session map the bot writes or reads: one harness's session
 /// for every kept conversation, at the widest harness name, conversation ids,
 /// and session ids. A test fills every bound to prove it.
@@ -20,15 +24,48 @@ enum Saved {
 	Private { id: String, scope: super::rooms::Scope },
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct Shared {
+	harness: String,
+	id: String,
+}
+
 #[derive(Clone, Default)]
-pub struct HarnessSessions(BTreeMap<String, BTreeMap<ConversationId, Saved>>, pub ThreadWords);
+pub struct HarnessSessions(
+	BTreeMap<String, BTreeMap<ConversationId, Saved>>,
+	pub ThreadWords,
+	Option<Shared>,
+);
 
 impl HarnessSessions {
 	pub fn load(store: &Store) -> Result<Self, Error> {
 		Ok(Self(
 			store.read_bounded(FILE, MAX_STORE_BYTES)?.unwrap_or_default(),
 			ThreadWords::load(store)?,
+			store
+				.read_bounded::<Option<Shared>>(SHARED_FILE, MAX_STORE_BYTES)?
+				.flatten(),
 		))
+	}
+
+	pub fn shared(&self, harness: &str) -> Option<&str> {
+		self.2
+			.as_ref()
+			.filter(|session| session.harness == harness)
+			.map(|session| session.id.as_str())
+	}
+
+	pub fn keep_shared(&mut self, store: &Store, harness: &str, id: Option<&str>) -> Result<(), Error> {
+		if self.shared(harness) == id {
+			return Ok(());
+		}
+		let next = id.map(|id| Shared {
+			harness: harness.into(),
+			id: id.into(),
+		});
+		store.write_bounded(SHARED_FILE, &next, MAX_STORE_BYTES)?;
+		self.2 = next;
+		Ok(())
 	}
 
 	pub fn get(&self, harness: &str, conversation: &ConversationId) -> Option<&str> {

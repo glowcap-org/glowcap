@@ -17,6 +17,43 @@ const MAX_TURN_FILE_BYTES: usize = 32 * 1024;
 /// serves.
 pub const TURN_FILE: &str = "GLOWCAP_ROOMS_TURN_FILE";
 
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Route {
+	pub conversation: String,
+	pub token: String,
+	pub serving_pid: u32,
+}
+
+impl Route {
+	pub fn new(conversation: &str) -> Result<Self, Error> {
+		let mut bytes = [0; 16];
+		rooms_platform::entropy::fill(&mut bytes).map_err(|error| Error::Entropy(error.to_string()))?;
+		Ok(Self {
+			conversation: conversation.into(),
+			token: format!("{:032x}", u128::from_be_bytes(bytes)),
+			serving_pid: std::process::id(),
+		})
+	}
+
+	pub fn prompt(&self, kind: super::super::rooms::Kind, prompt: &str) -> String {
+		// An offered provider command is forwarded as its command line. It
+		// receives no Rooms action token through its arguments.
+		if prompt.starts_with('/') {
+			return prompt.to_owned();
+		}
+		let kind = if kind == super::super::rooms::Kind::Room {
+			"room"
+		} else {
+			"DM"
+		};
+		format!(
+			"Current Rooms conversation ({kind}): {}\nFor Rooms action commands in this turn use --turn {}.\n\n{prompt}",
+			serde_json::json!(self.conversation),
+			self.token,
+		)
+	}
+}
+
 /// What the turn file holds.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Current {
@@ -32,6 +69,8 @@ pub struct Current {
 	/// The configured project directory this turn's harness uses.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub workdir: Option<PathBuf>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub route: Option<Route>,
 }
 
 impl Current {
@@ -48,6 +87,7 @@ impl Current {
 			ends,
 			place,
 			workdir,
+			route: None,
 		}
 	}
 

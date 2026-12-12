@@ -138,6 +138,11 @@ pub trait Exchange: Send {
 /// process. A thread does no I/O, so it is tested from recorded output with
 /// no process.
 pub trait Thread: Send {
+	/// End the prior turn's projection before another audience uses this process.
+	/// None of the provider's conversation history is reset.
+	fn separate_audience(&mut self) -> bool {
+		true
+	}
 	/// The lines that start the process's input, with the first turn's prompt
 	/// named `id`.
 	fn open(&mut self, id: &str, prompt: &str) -> Vec<String>;

@@ -46,6 +46,11 @@ and refuse stale revisions. The Rooms process witness exercises the checkpoint
 command in two rooms and a DM around a bot restart and a directory reset.
 [Workspace laws](rooms/bot_workspace_laws/LAWS.bend)
 
+A bot-wide agent session keeps its provider identity while each turn's
+authority and Rooms view belong to its own route. The live witnesses check
+process reuse across a room and DM, resume after restart, stale action
+refusal, and distinct Rooms turn lists. [Session laws](rooms/bot_workspace_laws/SESSION.bend)
+
 ### Spill growth
 
 During an append-only run of non-saturating growth, the sum of old capacities
