@@ -19,6 +19,7 @@ pub(super) async fn acquire<'a, R: Rooms>(
 	let mut called_off = feed.as_ref().map(|feed| feed.called_off());
 	if let Some(feed) = &feed {
 		feed.step(Step::of(Act::AgentAvailability { waiting: true }));
+		turn_link::queued(env, (id, &asked.conversation, asked.kind), stem, feed);
 	}
 	let wait = async {
 		tokio::select! {
@@ -35,11 +36,7 @@ pub(super) async fn acquire<'a, R: Rooms>(
 		}
 	};
 	let lease = match &feed {
-		Some(feed) => {
-			let show = turn_link::queued(env, (id, &asked.conversation, asked.kind), stem, feed);
-			let (lease, ()) = feed.pump(env.rooms, async { tokio::join!(wait, show) }).await;
-			lease?
-		}
+		Some(feed) => feed.pump(env.rooms, wait).await?,
 		None => wait.await?,
 	};
 	check_admission(env, id, ends, shutdown)?;

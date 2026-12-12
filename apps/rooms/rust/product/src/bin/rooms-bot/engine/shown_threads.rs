@@ -91,6 +91,7 @@ struct One {
 	origin: Origin,
 	/// The number the next turn goes by, or none once every number is taken.
 	next_turn: Option<Held>,
+	turn_links: turn_link::Pending,
 }
 
 /// The threads shown as objects, and the reports of those not yet followed.
@@ -330,6 +331,7 @@ pub async fn show<R: Rooms>(env: &Env<'_, R>, watch: Watch, origin: Origin, stem
 		direct_published: false,
 		origin,
 		next_turn: Some(FIRST_TURN),
+		turn_links: turn_link::Pending::default(),
 	});
 	shown.news.notify_one();
 	name_word(env, handle, &conversation).await;
@@ -439,9 +441,17 @@ pub async fn turn<R: Rooms>(
 /// every process has ended, and the run returns once every object has closed.
 pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 	let mut following = FuturesUnordered::new();
+	let mut linking = FuturesUnordered::new();
 	let mut ended = std::pin::pin!(ended);
 	let mut serving = true;
 	loop {
+		if serving {
+			linking.extend(
+				turn_link::ready(&env.shown_threads, linking.len())
+					.into_iter()
+					.map(|(shown, turn)| turn_link::show(env, shown, turn)),
+			);
+		}
 		let started = std::mem::take(&mut *env.shown_threads.started.borrow_mut());
 		following.extend(
 			started
@@ -462,7 +472,11 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 			() = env.shown_threads.news.notified() => {}
 			rooms = env.rooms.publication_seats_changed(), if serving => republish_rooms(env, &rooms).await,
 			Some(()) = following.next(), if !following.is_empty() => {}
-			() = &mut ended, if serving => serving = false,
+			Some(()) = linking.next(), if !linking.is_empty() => {}
+			() = &mut ended, if serving => {
+				serving = false;
+				linking.clear();
+			}
 		}
 	}
 }

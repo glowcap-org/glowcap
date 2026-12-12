@@ -3,7 +3,7 @@
 //! object open, the next turn's process reports into it, and it ends only
 //! when the bot stops. The object names the room thread word it answers in,
 //! and a resumed session reports its settings as a new one does.
-use super::feed::{hosted, hosting, progress, transcripts};
+use super::feed::{hosted, hosting, lines, progress, transcripts};
 use super::rig::{Rig, eventually, logged_lines};
 use super::thread_acts::act;
 use super::thread_lines::{acp, link, opened};
@@ -98,6 +98,49 @@ fn a_shared_agents_room_session_lists_its_queued_turn_before_the_provider_is_ava
 	let room = hosted(&rig, room);
 	assert_eq!(room["turns"].as_array().unwrap().len(), 2, "{room}");
 	assert_eq!(room["turns"][1], queued);
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_shared_turn_runs_when_its_rooms_session_cannot_add_the_queued_card() {
+	let rig = hosting("bot-shared-thread-queue-stalled-link");
+	let mut flags = acp();
+	flags["session-scope"] = json!(["bot"]);
+	flags["deadline"] = json!(["4"]);
+	let bot = rig.serve(flags, None);
+	rig.room(1, "r1", "reply:first room turn", true);
+	rig.wait_for_cursor(1);
+	let room = threads(&rig)[0];
+	let room_links = || {
+		rig.calls()
+			.iter()
+			.filter(|call| call["call"] == "link" && call["base"] == room)
+			.count()
+	};
+	assert_eq!(room_links(), 1);
+
+	let workdir = rig.dir.join("agent-workspace");
+	rig.direct(2, "c1", "wait-file:private reply");
+	eventually("the private turn to hold the shared agent", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	eventually("the private turn to finish linking its own session", || {
+		let thread = *threads(&rig).get(1)?;
+		if !rig.rooms.join(format!("hosted-{thread}.json")).is_file() {
+			return None;
+		}
+		(hosted(&rig, thread)["turns"].as_array()?.len() == 1).then_some(())
+	});
+	// The hosting deadline is longer than this turn's reply deadline.
+	std::fs::write(rig.rooms.join("thread-link-faults"), "stall\n").unwrap();
+	rig.room(3, "r1", "reply:queued room turn", true);
+	eventually("the room session to begin adding its waiting card", || {
+		(room_links() == 2).then_some(())
+	});
+	std::fs::write(workdir.join("release"), []).unwrap();
+	rig.wait_for_cursor(3);
+	assert!(lines(&rig).iter().any(|line| line == "queued room turn"));
+	assert_eq!(room_links(), 2, "the provider start must not repeat the stalled link");
 	assert!(bot.stop().success());
 }
 
