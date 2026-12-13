@@ -68,21 +68,24 @@ pub fn enroll(state: Config, name: []const u8, settings: ?[]const u8, role: []co
 const Health = enum { stopped, busy, idle, unavailable };
 
 fn health(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
+    // tolerant: a failed probe blocks changes to this bot without hiding its peers.
+    return probe(state, docker, member, name) catch |err| switch (err) {
+        error.Canceled, error.OutOfMemory => return err,
+        else => {
+            log.err(state.io, "could not verify {s}'s status ({s})", .{ name, @errorName(err) });
+            return .unavailable;
+        },
+    };
+}
+
+fn probe(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
     const project = try members.projectName(state, name);
     const compose = try members.composeFor(state, member, docker, project);
     const id = try docker.query(try compose.args(&.{ "ps", "-q", "bot" }));
     if (id.len == 0) return .stopped;
-    // tolerant: an unreadable status denies a destructive operation.
-    const data = docker.privateQuery(try compose.args(&.{ "exec", "-T", "bot", "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" })) catch |err| switch (err) {
-        error.Canceled, error.OutOfMemory => return err,
-        else => return .unavailable,
-    };
+    const data = try docker.privateQuery(try compose.args(&.{ "exec", "-T", "bot", "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" }));
     const Report = struct { running: bool, status: struct { open_turns: u64, sending: u64, queued: u64 } };
-    // tolerant: a different status schema cannot establish that the bot is idle.
-    const report = std.json.parseFromSliceLeaky(Report, state.gpa, data, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
-        error.OutOfMemory => return err,
-        else => return .unavailable,
-    };
+    const report = try std.json.parseFromSliceLeaky(Report, state.gpa, data, .{ .ignore_unknown_fields = true });
     if (!report.running) return .unavailable;
     const s = report.status;
     return if (s.open_turns != 0 or s.sending != 0 or s.queued != 0) .busy else .idle;
@@ -230,6 +233,8 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
         if (template.len == 0) return "The host operator must configure bot-admin.env before creating bots.";
         try members.agentDockerfile(state);
         try enroll(state, name, template, cmd.role);
+        // Registration owns the identity even if joining a room needs a retry.
+        inbox.history.focus(name);
     } else if (!exists) return "Unknown bot. Send list to see managed names.";
     const member = try child(state, name);
     defer member.dir.close(state.io);
@@ -270,6 +275,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
         try members.handle(state, docker, name, .down, &.{}, null, &.{});
         if (cmd.action == .remove) {
             try setPhase(member, .archived);
+            inbox.history.archived(name);
             return state.gpa.print("Archived {s}. Use restore {s} to recover it.", .{ name, name });
         }
         if (cmd.action == .stop) return state.gpa.print("Stopped {s}.", .{name});
@@ -286,6 +292,5 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     };
     if (try mode(member) == null) return withdrawn;
     if (access == .provisioning) try setPhase(member, .managed);
-    if (cmd.action == .create) inbox.history.focus(name);
     return receipt(state, docker, member, name, "");
 }
