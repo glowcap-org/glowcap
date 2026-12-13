@@ -57,7 +57,27 @@ export {
 // FFI: parse copies every borrowed view into JS strings before releasing the
 // handle, and format renders through the same grammar.
 
-/** A locator hint value, which is a string, bytes, a boolean, or a bigint. */
+// U+FEFF at the start of a component is data. Dropping it or substituting
+// U+FFFD for malformed text can alias distinct designators and hint names.
+const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function encodeLocatorText(text: string): Uint8Array<ArrayBuffer> {
+	if (/\p{Surrogate}/u.test(text)) {
+		throw new GlowcapError(INVALID_ARGUMENT, "locator text contains an unpaired surrogate");
+	}
+	return encoder.encode(text);
+}
+
+function decodeLocatorText(bytes: Uint8Array): string {
+	try {
+		return decoder.decode(bytes);
+	} catch {
+		throw new GlowcapError(INVALID_ARGUMENT, "locator text is not valid UTF-8");
+	}
+}
+
+/** A locator hint is text, bytes, a boolean, or a signed 64-bit bigint. */
 export type HintValue = string | Uint8Array<ArrayBuffer> | boolean | bigint;
 /** The wire form of an empty hint set: `boolean-false` is Goblins' `#f`, and `map` is a map that may be empty. The form
  * round-trips because a location signature verifies only over the form it signed. */
@@ -91,24 +111,28 @@ export class OwnedLocator {
 	}
 
 	static create(locator: Locator): OwnedLocator {
-		const transport = new TextEncoder().encode(locator.transport);
-		const designator = new TextEncoder().encode(locator.designator);
+		const wireForm = locator.hintWireForm;
+		if (wireForm !== "map" && wireForm !== "boolean-false") {
+			throw new GlowcapError(INVALID_ARGUMENT, "unknown locator hint wire form");
+		}
+		const transport = encodeLocatorText(locator.transport);
+		const designator = encodeLocatorText(locator.designator);
 		const out = new Uint8Array(L.ptrSize);
 		check(s.glowcap_locator_new(
 			ab(transport),
 			BigInt(transport.length),
 			ab(designator),
 			BigInt(designator.length),
-			locator.hintWireForm === "map" ? HINTS_MAP : HINTS_BOOLEAN_FALSE,
+			wireForm === "map" ? HINTS_MAP : HINTS_BOOLEAN_FALSE,
 			ab(out),
 		));
 		const owned = new OwnedLocator(outPointer(out));
 		try {
 			for (const [name, value] of locator.hints) {
-				const nameBytes = new TextEncoder().encode(name);
+				const nameBytes = encodeLocatorText(name);
 				let rc: number;
 				if (typeof value === "string") {
-					const bytes = new TextEncoder().encode(value);
+					const bytes = encodeLocatorText(value);
 					rc = s.glowcap_locator_add_string(
 						owned.#raw,
 						ab(nameBytes),
@@ -132,6 +156,12 @@ export class OwnedLocator {
 						value ? 1 : 0,
 					);
 				} else {
+					if (typeof value !== "bigint" || BigInt.asIntN(64, value) !== value) {
+						throw new GlowcapError(
+							INVALID_ARGUMENT,
+							"locator integer hint must fit a signed 64-bit integer",
+						);
+					}
 					rc = s.glowcap_locator_add_integer(
 						owned.#raw,
 						ab(nameBytes),
@@ -184,19 +214,19 @@ export class OwnedLocator {
 			const bytes = new Uint8Array(L.LOCATOR_HINT_VIEW_SIZE);
 			check(s.glowcap_locator_hint_at(this.#raw, BigInt(index), ab(bytes)));
 			const hint = new DataView(bytes.buffer);
-			const name = new TextDecoder().decode(readBytes(
+			const name = decodeLocatorText(readBytes(
 				L.getPtr(hint, L.LOCATOR_HINT_VIEW_NAME_OFF),
 				L.getUsize(hint, L.LOCATOR_HINT_VIEW_NAME_LEN_OFF),
 			));
 			const kind = hint.getUint32(L.LOCATOR_HINT_VIEW_KIND_OFF, true);
 			let value: HintValue;
 			if (kind === HINT_STRING) {
-				value = new TextDecoder().decode(readBytes(
+				value = decodeLocatorText(readBytes(
 					L.getPtr(hint, L.LOCATOR_HINT_VIEW_BYTES_OFF),
 					L.getUsize(hint, L.LOCATOR_HINT_VIEW_BYTES_LEN_OFF),
 				));
 			} else if (kind === HINT_BYTES) {
-				value = new Uint8Array(readBytes(
+				value = ab(readBytes(
 					L.getPtr(hint, L.LOCATOR_HINT_VIEW_BYTES_OFF),
 					L.getUsize(hint, L.LOCATOR_HINT_VIEW_BYTES_LEN_OFF),
 				));
@@ -300,7 +330,7 @@ function readLocatorView(
 	if (len === 0) return "";
 	const ptr = outPointer(ptrBuf);
 	if (ptr === NULL) return "";
-	return new TextDecoder().decode(new Uint8Array(ffi.readMemory(ptr, len)));
+	return decodeLocatorText(new Uint8Array(ffi.readMemory(ptr, len)));
 }
 
 function readLocatorField(
@@ -323,7 +353,7 @@ export function parseLocator(uri: string): Locator {
 	if (uri.length === 0) {
 		throw new GlowcapError(INVALID_ARGUMENT, "locator is empty");
 	}
-	const uriBytes = new TextEncoder().encode(uri);
+	const uriBytes = encodeLocatorText(uri);
 	const outLoc = new Uint8Array(8);
 	check(s.glowcap_uri_parse_peer(
 		ab(uriBytes),
@@ -341,7 +371,7 @@ export function parseLocator(uri: string): Locator {
 /** Parse an `ocapn://.../s/<swiss>` sturdyref under its CapTP profile
  * without losing authority. */
 export function parseSturdyRef(uri: string, captpVersion: CaptpVersion): SturdyRef {
-	const uriBytes = new TextEncoder().encode(uri);
+	const uriBytes = encodeLocatorText(uri);
 	const out = new Uint8Array(L.ptrSize);
 	check(s.glowcap_uri_parse_sturdyref(
 		captpVersionId(captpVersion),
@@ -372,9 +402,7 @@ export function parseSturdyRef(uri: string, captpVersion: CaptpVersion): SturdyR
 		check(s.glowcap_sturdyref_swissnum(raw, ab(ptrOut), ab(lenOut)));
 		return {
 			locator,
-			// `readBytes` owns an ArrayBuffer-backed copy; state that fact at the
-			// public sturdyref boundary for Deno's strict typed-array generic.
-			swissnum: readBytes(outPointer(ptrOut), outUsize(lenOut)) as Uint8Array<ArrayBuffer>,
+			swissnum: ab(readBytes(outPointer(ptrOut), outUsize(lenOut))),
 		};
 	} finally {
 		s.glowcap_sturdyref_release(raw);
@@ -407,7 +435,7 @@ export function formatSturdyRef(
 		}
 		hints.set(name, value);
 	}
-	const bytes = typeof swissnum === "string" ? new TextEncoder().encode(swissnum) : new Uint8Array(swissnum);
+	const bytes = typeof swissnum === "string" ? encodeLocatorText(swissnum) : new Uint8Array(swissnum);
 	return formatUri(
 		locator.transport,
 		locator.designator,
@@ -424,13 +452,12 @@ function formatUri(
 	hints: Map<string, string>,
 	captpVersion: CaptpVersion | null = null,
 ): string {
-	const enc = new TextEncoder();
-	const t = enc.encode(transport), d = enc.encode(designator);
+	const t = encodeLocatorText(transport), d = encodeLocatorText(designator);
 	const keys: Uint8Array<ArrayBuffer>[] = [],
 		vals: Uint8Array<ArrayBuffer>[] = [];
 	for (const [k, v] of hints) {
-		keys.push(enc.encode(k));
-		vals.push(enc.encode(v));
+		keys.push(encodeLocatorText(k));
+		vals.push(encodeLocatorText(v));
 	}
 	function callFormat(
 		out: Uint8Array<ArrayBuffer> | null,
@@ -483,7 +510,7 @@ function formatUri(
 		const out = new Uint8Array(cap), outLen = new Uint8Array(8);
 		const rc = callFormat(ab(out), cap, ab(outLen));
 		const need = Number(outUsize(outLen));
-		if (rc === OK) return new TextDecoder().decode(out.subarray(0, need));
+		if (rc === OK) return decodeLocatorText(out.subarray(0, need));
 		if (rc === BUFFER_TOO_SMALL && need > cap) {
 			cap = need;
 			continue;
@@ -523,7 +550,7 @@ export function designatorHostPort(designator: string): { hostname: string; port
 	if (designator.length === 0) {
 		throw new GlowcapError(INVALID_ARGUMENT, "designator is empty");
 	}
-	const data = new TextEncoder().encode(designator);
+	const data = encodeLocatorText(designator);
 	const hPtr = new Uint8Array(8), hLen = new Uint8Array(8);
 	const portBuf = new Uint8Array(2);
 	check(s.glowcap_designator_host_port(

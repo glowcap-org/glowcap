@@ -18,7 +18,15 @@ import { type CloseOptions, encodeCloseOptions, lifecycleClosed } from "../lifec
 import { Runtime } from "../runtime.ts";
 import { Context, recordCallerlessFailure, takeRuntimeFailures } from "../context.ts";
 import { GlowcapError } from "../errors.ts";
-import { bareLocator, designatorHostPort, parseLocator } from "../locator.ts";
+import {
+	bareLocator,
+	designatorHostPort,
+	formatPeerUri,
+	formatSturdyRef,
+	parseLocator,
+	parseSturdyRef,
+	withOwnedLocator,
+} from "../locator.ts";
 import type { Session } from "../session.ts";
 import { requireArchiveFingerprint } from "../internal/ffi/runtime.ts";
 import { curlTransportArgs, HardFailError, requireSecureReleaseUrl } from "../internal/ffi/release_security.ts";
@@ -52,11 +60,47 @@ Deno.test("FFI lifecycle decoding rejects unknown states", () => {
 	assert(refused, "unknown lifecycle state was normalized into progress");
 });
 
-Deno.test("empty locator inputs refuse as grammar errors before FFI", () => {
+Deno.test("locator text and integer hints survive the native boundary exactly", () => {
+	const uri = formatPeerUri("tcp", "\uFEFFpeer🌱", new Map([["a", "one"], ["\uFEFFa", "\uFEFFtwo"]]));
+	const peer = parseLocator(uri);
+	assert(peer.designator === "\uFEFFpeer🌱");
+	assert(peer.hints.get("a") === "one" && peer.hints.get("\uFEFFa") === "\uFEFFtwo");
+	// The Swiss number is opaque, even when it is not UTF-8.
+	const sturdy = parseSturdyRef(formatSturdyRef(peer, new Uint8Array([255]), "next"), "next");
+	assert(sturdy.swissnum.length === 1 && sturdy.swissnum[0] === 255);
+	peer.hints.set("min", -(1n << 63n));
+	peer.hints.set("max", (1n << 63n) - 1n);
+	peer.hints.set("bytes", new Uint8Array([255]));
+	const copy = withOwnedLocator(peer, (owner) => owner.value());
+	for (const [key, value] of peer.hints) {
+		const hint = copy.hints.get(key);
+		if (value instanceof Uint8Array) assert(hint instanceof Uint8Array && hint.length === 1 && hint[0] === 255);
+		else assert(hint === value);
+	}
+});
+
+Deno.test("locator inputs refuse invalid or lossy conversions as typed argument errors", () => {
+	const peer = bareLocator("tcp", "host");
+	const integer = (value: bigint) =>
+		withOwnedLocator({ ...peer, hintWireForm: "map", hints: new Map([["n", value]]) }, (owner) => owner.value());
 	for (
 		const [name, parse] of [
 			["locator", () => parseLocator("")],
 			["designator", () => designatorHostPort("")],
+			["locator text", () => parseLocator("ocapn://%FF.tcp")],
+			["hint text", () => parseLocator("ocapn://host.tcp?hint=%FF")],
+			["designator surrogate", () => formatPeerUri("tcp", "\uD800")],
+			["Swiss surrogate", () => formatSturdyRef(peer, "\uDC00", "next")],
+			[
+				"wire form",
+				() =>
+					withOwnedLocator(
+						{ ...peer, hintWireForm: "typo" } as unknown as typeof peer,
+						(owner) => owner.value(),
+					),
+			],
+			["low integer", () => integer(-(1n << 63n) - 1n)],
+			["high integer", () => integer(1n << 63n)],
 		] as const
 	) {
 		let refusal: unknown = null;
@@ -66,7 +110,7 @@ Deno.test("empty locator inputs refuse as grammar errors before FFI", () => {
 			refusal = error;
 		}
 		assert(refusal instanceof GlowcapError, `${name} did not return a typed refusal`);
-		assert(refusal.code === INVALID_ARGUMENT, `${name} empty input crossed as a non-grammar failure`);
+		assert(refusal.code === INVALID_ARGUMENT, `${name} returned the wrong error code`);
 	}
 });
 
