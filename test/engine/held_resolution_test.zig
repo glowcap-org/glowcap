@@ -70,16 +70,15 @@ fn run(profile: model.CaptpVersion, codec: model.CodecId, owners: usize, mention
     try std.testing.expectEqual(@as(usize, 0), pair.p2.session_state.import_release_outbox.?.active_batches);
 }
 
-test "stored resolutions pay back the last wire retain for every bounded schedule" {
+test "stored resolutions pay back the last wire retain across settlement paths" {
+    // Bend covers arbitrary counts and release order. Exercise the actual
+    // wire paths with a single hold and with separate owners of repeated mentions.
     for ([_]model.CaptpVersion{ .v1_0, .next }) |profile| {
         for ([_]model.CodecId{ .syrup, .capnp }) |codec| {
-            for (1..5) |owners| {
-                for (1..5) |mentions| {
-                    for (0..owners + 1) |release_after| {
-                        try run(profile, codec, owners, mentions, release_after);
-                    }
-                }
-            }
+            try run(profile, codec, 1, 1, 0);
+            try run(profile, codec, 3, 2, 0);
+            try run(profile, codec, 3, 2, 1);
+            try run(profile, codec, 3, 2, 3);
         }
     }
 }

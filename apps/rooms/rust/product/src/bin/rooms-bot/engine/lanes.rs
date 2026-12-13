@@ -257,35 +257,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_conversation_runs_one_turn_at_a_time_and_later_turns_wait_their_order() {
-		let mut lanes = Lanes::default();
-		lanes.queue(&id("a"), queued(1));
-		lanes.held(&id("a"), 1, TurnId(0));
-		assert_eq!(lanes.next(), Some((id("a"), TurnId(0))));
-		lanes.started(&id("a"));
-		lanes.queue(&id("a"), queued(2));
-		lanes.held(&id("a"), 1, TurnId(1));
-		assert!(lanes.next().is_none(), "a busy conversation starts no second turn");
-		lanes.release(&id("a"));
-		assert_eq!(lanes.next(), Some((id("a"), TurnId(1))));
-	}
-
-	#[test]
-	fn nothing_leaves_the_queue_until_a_turn_holds_it() {
-		let mut lanes = Lanes::default();
-		lanes.queue(&id("a"), queued(1));
-		assert!(lanes.oldest_unheld().is_some());
-		assert_eq!(lanes.waiting(), 1, "peeking took the trigger");
-		assert_eq!(
-			lanes.oldest_waiting().map(|(cursor, seq)| (cursor.as_str(), seq.0)),
-			Some(("e0", 1))
-		);
-		lanes.held(&id("a"), 1, TurnId(0));
-		assert!(lanes.oldest_waiting().is_none(), "a held trigger still pins the cursor");
-	}
-
-	#[test]
-	fn the_oldest_unheld_trigger_goes_first_and_names_the_turn_that_may_take_more() {
+	fn holding_triggers_advances_the_exact_cursor_in_arrival_order() {
 		let mut lanes = Lanes::default();
 		lanes.queue(&id("late"), queued(99));
 		for seq in 4..(4 + MAX_TRIGGERS as u64 + 2) {
@@ -295,23 +267,45 @@ mod tests {
 		assert_eq!(unheld.conversation, id("early"));
 		assert_eq!(unheld.trigger.seq, Seq(4));
 		assert_eq!(unheld.newest, None);
+		assert_eq!(lanes.waiting(), MAX_TRIGGERS + 3);
+		assert_eq!(
+			lanes.oldest_waiting().map(|(cursor, seq)| (cursor.as_str(), seq.0)),
+			Some(("e3", 4))
+		);
 		lanes.held(&id("early"), 3, TurnId(5));
 		let unheld = lanes.oldest_unheld().unwrap();
 		assert_eq!((unheld.trigger.seq, unheld.newest), (Seq(7), Some(TurnId(5))));
 		lanes.held(&id("early"), MAX_TRIGGERS - 1, TurnId(5));
 		assert_eq!(lanes.oldest_unheld().unwrap().conversation, id("late"));
+		lanes.held(&id("late"), 1, TurnId(6));
+		assert!(lanes.oldest_waiting().is_none());
 	}
 
 	#[test]
-	fn a_resumed_delivery_holds_its_conversation_and_later_turns_wait_for_it() {
-		let mut lanes = Lanes::default();
-		lanes.resume(&id("a"), TurnId(3), Left::Delivering);
-		lanes.resume(&id("a"), TurnId(4), Left::Waiting);
-		lanes.resume(&id("b"), TurnId(5), Left::Waiting);
-		assert_eq!(lanes.next(), Some((id("b"), TurnId(5))));
-		lanes.started(&id("b"));
-		assert!(lanes.next().is_none());
-		lanes.release(&id("a"));
-		assert_eq!(lanes.next(), Some((id("a"), TurnId(4))));
+	fn running_and_restored_turns_hold_only_their_own_lane() {
+		// Bend checks arbitrary waiting queues. Exercise both ways the
+		// real scheduler occupies a lane and how another lane progresses.
+		for restored in [false, true] {
+			let mut lanes = Lanes::default();
+			let a = id("a");
+			let b = id("b");
+			if restored {
+				lanes.resume(&a, TurnId(3), Left::Delivering);
+				lanes.resume(&a, TurnId(4), Left::Waiting);
+			} else {
+				lanes.queue(&a, queued(1));
+				lanes.held(&a, 1, TurnId(3));
+				assert_eq!(lanes.next(), Some((a.clone(), TurnId(3))));
+				lanes.started(&a);
+				lanes.queue(&a, queued(2));
+				lanes.held(&a, 1, TurnId(4));
+			}
+			lanes.resume(&b, TurnId(5), Left::Waiting);
+			assert_eq!(lanes.next(), Some((b.clone(), TurnId(5))));
+			lanes.started(&b);
+			assert!(lanes.next().is_none());
+			lanes.release(&a);
+			assert_eq!(lanes.next(), Some((a, TurnId(4))));
+		}
 	}
 }

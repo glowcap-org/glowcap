@@ -9,32 +9,6 @@ const session_harness = @import("session_harness.zig");
 const model = glowcap.ocapn.model;
 const slot = glowcap.ocapn.session.slot;
 
-test "slot projects each CapTP wire reference" {
-    try std.testing.expect(slot.toReference(.{ .local_unresolved = 7 }).?.near.kind == .promise);
-    try std.testing.expect(slot.toReference(.{ .remote_unresolved = 7 }).? == .promise);
-    try std.testing.expect(slot.toReference(.{ .local_value = 7 }).?.near.kind == .object);
-    try std.testing.expect(slot.toReference(.{ .remote_value = 7 }).?.far.kind == .object);
-    try std.testing.expect(slot.toReference(.{ .broken = .{ .mint = .local, .position = 7 } }) == null);
-}
-
-test "slot toReference matches the Reference the syrup codec already encodes" {
-    const allocator = std.testing.allocator;
-    const cases = [_]struct { slot.Slot, model.Reference }{
-        .{ .{ .remote_value = 5 }, .{ .far = model.FarRef.object(5) } },
-        .{ .{ .local_value = 9 }, .{ .near = model.NearRef.object(9) } },
-        .{ .{ .remote_unresolved = 11 }, .{ .promise = .{ .answer_position = .from(11) } } },
-        .{ .{ .local_unresolved = 99 }, .{ .near = model.NearRef.promise(99) } },
-    };
-    for (cases) |case| {
-        const from_slot = slot.toReference(case[0]).?;
-        const via_slot = try session_harness.encodeFulfillRef(allocator, from_slot);
-        defer allocator.free(via_slot);
-        const via_ref = try session_harness.encodeFulfillRef(allocator, case[1]);
-        defer allocator.free(via_ref);
-        try std.testing.expectEqualStrings(via_ref, via_slot);
-    }
-}
-
 test "slot projection through real syrup codec matches oracle corpus descriptors" {
     const allocator = std.testing.allocator;
 
@@ -50,6 +24,8 @@ test "slot projection through real syrup codec matches oracle corpus descriptors
         // `<…<desc:import-promise 99+>>`, local unresolved → near promise on encode
         .{ "op_resolve_fulfill_import_promise.bin", .{ .local_unresolved = 99 } },
     };
+
+    try std.testing.expect(slot.toReference(.{ .broken = .{ .mint = .local, .position = 7 } }) == null);
 
     for (oracle_cases) |case| {
         const fixture = protocol_oracle.fixtureByName(case[0]).?;

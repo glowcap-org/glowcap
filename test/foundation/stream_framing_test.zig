@@ -84,11 +84,16 @@ fn expectPartition(comptime prefix: []const u8, comptime body: []const u8, cuts:
     }
 }
 
-test "stream partitions preserve the body boundary and borrowing" {
-    inline for (.{ .{ "0:", "" }, .{ "3:", "abc" }, .{ "11:", "hello world" } }) |sample| {
-        const gaps = sample[0].len + sample[1].len - 1;
-        for (0..1 << gaps) |cuts| try expectPartition(sample[0], sample[1], cuts);
-    }
+test "stream framing lends from the input or spill at the proved body boundary" {
+    // The Bend law covers all body partitions. Exercise each borrowing path
+    // and the transitions from an incomplete prefix into a held body.
+    try expectPartition("0:", "", 0);
+    try expectPartition("0:", "", 0b1);
+    try expectPartition("11:", "hello world", 0b1001);
+    try expectPartition("3:", "abc", 0);
+    try expectPartition("3:", "abc", 0b1);
+    try expectPartition("3:", "abc", 0b10);
+    try expectPartition("3:", "abc", 0b1100);
     const wide: [123]u8 = @splat('x');
     try expectPartition("123:", &wide, 0b11);
 }

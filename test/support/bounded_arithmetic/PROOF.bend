@@ -72,3 +72,19 @@ def L.positive_charge_after_removal(limit, removed, kept, charge):
   %L.admission_matches_total(limit, kept, 1n+charge) : {
     Nat.is_le(1n+charge, Nat.sub(limit, kept)) == _ : Bool}
   positive_charge_uses_admission(limit, kept, charge)
+
+law bounded_sum:
+  for +capacity: Nat
+  for +first: Nat
+  for +rest: Nat
+  {Nat.add(Nat.min(capacity, first), Nat.min(Nat.sub(capacity, first), rest)) ==
+    Nat.min(capacity, Nat.add(first, rest)) : Nat}
+
+def bounded_sum(capacity, first, rest):
+  match capacity first:
+    case 0n _: {==}
+    case 1n+n 0n: {==}
+    case 1n+n 1n+f:
+      %bounded_sum(n, f, rest) : {
+        1n+Nat.add(Nat.min(n, f), Nat.min(Nat.sub(n, f), rest)) == 1n+_ : Nat}
+      {==}

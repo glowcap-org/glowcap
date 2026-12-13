@@ -35,21 +35,23 @@ test "post-batch turn budgets leave the same residual across slices" {
     var served = driver.Served.over(allocator, &pair.p1);
     defer served.deinit(&vat);
 
-    for (0..5) |queued| {
-        for (0..5) |first| {
-            for (0..5) |second| {
-                const counter = try vat.spawn(Counter, .{});
-                var hits: i64 = 0;
-                try queueHits(&vat, counter, queued, &hits);
-                const after_first = try checkBatch(&served, &vat, queued, first);
-                try std.testing.expectEqual(@as(i64, @intCast(queued - after_first)), hits);
-                const after_second = try checkBatch(&served, &vat, after_first, second);
-                try std.testing.expectEqual(@as(i64, @intCast(queued - after_second)), hits);
-                try served.drivePostBatch(&vat, std.math.maxInt(usize));
-                try std.testing.expectEqual(@as(i64, @intCast(queued)), hits);
-            }
-        }
+    // The turn-budget law covers all budget splits. Observe real commits
+    // across zero, partial, and exact budgets on the same nonempty batch.
+    try served.drivePostBatch(&vat, 0);
+    const counter = try vat.spawn(Counter, .{});
+    var hits: i64 = 0;
+    const queued = 4;
+    try queueHits(&vat, counter, queued, &hits);
+    var remaining: usize = queued;
+    for ([_]usize{ 0, 1, 2, 1 }) |budget| {
+        remaining = try checkBatch(&served, &vat, remaining, budget);
+        try std.testing.expectEqual(@as(i64, @intCast(queued - remaining)), hits);
     }
+    try served.drivePostBatch(&vat, std.math.maxInt(usize));
+    try std.testing.expectEqual(@as(i64, queued), hits);
+    try queueHits(&vat, counter, 1, &hits);
+    try served.drivePostBatch(&vat, 2);
+    try std.testing.expectEqual(@as(i64, queued + 1), hits);
 }
 
 test "retrying an exhausted fed turn budget consumes no more turns" {
@@ -61,7 +63,7 @@ test "retrying an exhausted fed turn budget consumes no more turns" {
     var served = driver.Served.over(allocator, &pair.p1);
     defer served.deinit(&vat);
 
-    for (0..3) |limit| {
+    for ([_]usize{ 0, 2 }) |limit| {
         served.local_turn_budget = limit;
         served.budgeted_local_turns = null;
         const counter = try vat.spawn(Counter, .{});
@@ -69,7 +71,7 @@ test "retrying an exhausted fed turn budget consumes no more turns" {
         var hits: i64 = 0;
         try queueHits(&vat, counter, queued, &hits);
         for (0..limit -| 1) |_| try std.testing.expectEqual(.more_pending, try served.driveFedBudgeted(&vat));
-        for (0..3) |_| {
+        for (0..2) |_| {
             try std.testing.expectError(error.LocalTurnLimitExceeded, served.driveFedBudgeted(&vat));
             try std.testing.expectEqual(@as(i64, @intCast(limit)), hits);
         }

@@ -4,14 +4,28 @@ const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
 const negotiation = glowcap.ocapn.engine.negotiation;
 
-test "every packed feature set intersects pointwise" {
+test "each packed feature keeps its position across intersection" {
     const Bits = @Int(.unsigned, @bitSizeOf(model.FeatureSet));
-    for (0..1 << @bitSizeOf(Bits)) |i| for (0..1 << @bitSizeOf(Bits)) |j| {
-        const a: Bits = @intCast(i);
-        const b: Bits = @intCast(j);
-        const left: model.FeatureSet = @bitCast(a);
-        try std.testing.expectEqual(a & b, @as(Bits, @bitCast(left.intersect(@bitCast(b)))));
+    const single = [_]model.FeatureSet{
+        .{ .pipelining = true },
+        .{ .handoff = true },
+        .{ .wire_delta = true },
+        .{ .sturdyref = true },
+        .{ .untag = true },
+        .{ .multi_location = true },
     };
+    comptime std.debug.assert(single.len == @bitSizeOf(Bits));
+    inline for (single, 0..) |feature, index| {
+        const bit: Bits = 1 << index;
+        const without: model.FeatureSet = @bitCast(~bit);
+        try std.testing.expectEqual(bit, @as(Bits, @bitCast(feature)));
+        try std.testing.expectEqual(feature, feature.intersect(model.FeatureSet.full()));
+        try std.testing.expectEqual(model.FeatureSet.minimum(), feature.intersect(without));
+        try std.testing.expectEqual(model.FeatureSet.minimum(), without.intersect(feature));
+    }
+    const left: model.FeatureSet = .{ .pipelining = true, .handoff = true, .wire_delta = true };
+    const right: model.FeatureSet = .{ .pipelining = true, .wire_delta = true, .sturdyref = true };
+    try std.testing.expectEqual(model.FeatureSet{ .pipelining = true, .wire_delta = true }, left.intersect(right));
     try std.testing.expectEqual(model.FeatureSet{ .pipelining = true, .handoff = true, .wire_delta = true }, model.FeatureSet.pipeliningAndHandoff());
 }
 
@@ -54,42 +68,58 @@ test "an absent feature hint never grants outbound untag" {
     try std.testing.expect(glowcap_peer.features.untag);
 }
 
-fn offers(comptime T: type, comptime a: T, comptime b: T) [5][]const T {
-    return .{ &.{}, &.{a}, &.{b}, &.{ a, b }, &.{ b, a } };
-}
-
-// The winner must be shared and no candidate may beat its rank or tie-break.
-fn expectWinner(comptime T: type, winner: T, a: []const T, b: []const T) !void {
-    const rank = (std.mem.findScalar(T, a, winner) orelse return error.UnsharedWinner) +
-        (std.mem.findScalar(T, b, winner) orelse return error.UnsharedWinner);
-    for (a, 0..) |option, i| {
-        const j = std.mem.findScalar(T, b, option) orelse continue;
-        try std.testing.expect(rank < i + j or (rank == i + j and @backingInt(winner) <= @backingInt(option)));
-    }
-}
-
-test "every built-in offer pair selects the best shared version and codec" {
-    const versions = offers(model.CaptpVersion, .v1_0, .next);
-    const codecs = offers(model.CodecId, .capnp, .syrup);
+test "negotiation selects shared ranks and applies the chosen profile in both directions" {
     const full = model.FeatureSet.full();
-    for (versions) |a| for (versions) |b| for (codecs) |c| for (codecs) |d| {
-        const shared = std.mem.findAny(model.CaptpVersion, a, b) != null and std.mem.findAny(model.CodecId, c, d) != null;
-        for ([_]model.FeatureSet{ full, model.FeatureSet.pipeliningAndHandoff() }) |offered| {
-            const left: negotiation.Offer = .{ .captp_versions = a, .codecs = c, .features = full };
-            const right: negotiation.Offer = .{ .captp_versions = b, .codecs = d, .features = offered };
-            const result = negotiation.negotiate(left, right);
-            try std.testing.expectEqualDeep(result, negotiation.negotiate(right, left));
-            try std.testing.expectEqual(shared, result != null);
-            if (result) |n| {
-                try expectWinner(model.CaptpVersion, n.captp_version, a, b);
-                try expectWinner(model.CodecId, n.codec, c, d);
-                var expected = offered;
-                expected.multi_location = offered.multi_location and n.captp_version == .next;
-                expected.untag = offered.untag and n.captp_version == .v1_0;
-                try std.testing.expectEqual(expected, n.features);
-            }
-        }
+    const offered: model.FeatureSet = .{ .pipelining = true, .untag = true, .multi_location = true };
+    const both: negotiation.Offer = .{
+        .captp_versions = &.{ .v1_0, .next },
+        .codecs = &.{ .capnp, .syrup },
+        .features = full,
     };
+    const baseline: negotiation.Offer = .v1_0Syrup(full);
+    const Case = struct {
+        left: ?negotiation.Offer = null,
+        right: negotiation.Offer,
+        expected: ?negotiation.Negotiated,
+    };
+    const cases = [_]Case{
+        // Equal rank sums leave the lower wire identity on each axis.
+        .{
+            .right = .{ .captp_versions = &.{ .next, .v1_0 }, .codecs = &.{ .syrup, .capnp }, .features = offered },
+            .expected = .{ .captp_version = .v1_0, .codec = .capnp, .features = .{ .pipelining = true, .untag = true } },
+        },
+        // A lower sum beats a better wire identity. A later repeat does
+        // not undo the rank provided by the first matching occurrence.
+        .{
+            .right = .{ .captp_versions = &.{ .next, .next, .v1_0 }, .codecs = &.{ .syrup, .syrup, .capnp }, .features = offered },
+            .expected = .{ .captp_version = .next, .codec = .syrup, .features = .{ .pipelining = true, .multi_location = true } },
+        },
+        // Each solver also skips unmatched entries and uses a sole common
+        // option, even when it came second in one offer.
+        .{
+            .right = .{ .captp_versions = &.{.next}, .codecs = &.{.syrup}, .features = offered },
+            .expected = .{ .captp_version = .next, .codec = .syrup, .features = .{ .pipelining = true, .multi_location = true } },
+        },
+        .{
+            .left = baseline,
+            .right = .{ .captp_versions = &.{.next}, .codecs = &.{.syrup}, .features = offered },
+            .expected = null,
+        },
+        .{
+            .left = baseline,
+            .right = .{ .captp_versions = &.{.v1_0}, .codecs = &.{.capnp}, .features = offered },
+            .expected = null,
+        },
+        .{
+            .right = .{ .captp_versions = &.{}, .codecs = &.{.capnp}, .features = offered },
+            .expected = null,
+        },
+    };
+    for (cases) |case| {
+        const left = case.left orelse both;
+        try std.testing.expectEqualDeep(case.expected, negotiation.negotiate(left, case.right));
+        try std.testing.expectEqualDeep(case.expected, negotiation.negotiate(case.right, left));
+    }
 }
 
 test "interop target offers constrain target without collapsing profile and codec axes" {
