@@ -19,6 +19,7 @@ import {
 	liveThreadAskHere,
 	liveThreadConversationUnavailable,
 	liveThreadNoTurns,
+	liveThreadReset,
 	liveThreadTurns,
 } from "../../../../lib/text/live_opened.ts";
 import { CAUGHT_UP, NO_HISTORY } from "../../conversation.ts";
@@ -218,11 +219,14 @@ export function ThreadFoot(drawn: LiveDrawn<Thread>) {
 	const { room } = useThreadOf();
 	const place = useLivePlace();
 	if (composing != null) return null;
+	const recovery = drawn.value.status === "reset"
+		? liveThreadReset(room != null)
+		: drawn.value.status !== "open" && place != null
+		? liveComposeEnded(place.poster, room)
+		: null;
 	return (
 		<>
-			{drawn.value.status !== "open" && place != null && (
-				<p className="live-compose-ended">{liveComposeEnded(place.poster, room)}</p>
-			)}
+			{recovery != null && <p className="live-compose-ended">{recovery}</p>}
 			<ThreadStatus {...drawn} />
 		</>
 	);

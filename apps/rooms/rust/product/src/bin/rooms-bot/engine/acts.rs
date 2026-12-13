@@ -19,7 +19,7 @@ use crate::bot::{
 	classify::ActLine,
 	harness::Asking,
 	record::STOP,
-	rooms::{Called, ConversationId, Rooms},
+	rooms::{Called, ConversationId, Handle, Rooms},
 };
 use rooms_application::{
 	live::{
@@ -96,6 +96,8 @@ pub enum Why {
 	Body,
 	/// The conversation's agent session is not shown, so it has no settings.
 	NoThread,
+	/// The act's link cannot name the session view that is currently held.
+	RetiredThread,
 }
 
 impl Why {
@@ -109,6 +111,7 @@ impl Why {
 			Self::Unasked => "it names no step of the turn that waits for an answer",
 			Self::Body => "its body is not the one its verb takes",
 			Self::NoThread => "the conversation's agent session is not shown",
+			Self::RetiredThread => "it names a session view that is no longer current",
 		}
 	}
 }
@@ -128,11 +131,6 @@ pub fn call<R: Rooms>(env: &Env<'_, R>, heard: &Heard) -> Result<Called, Why> {
 		return Err(Why::Leaked);
 	}
 	if act.verb() == Verb::Set {
-		// A setting belongs to the agent's session, so any link of this
-		// conversation's session names it, with a turn running or not.
-		if !env.minted.names(act.on(), &heard.conversation) {
-			return Err(Why::Closed);
-		}
 		return setting(env, heard);
 	}
 	let feed = env
@@ -180,7 +178,14 @@ pub fn call<R: Rooms>(env: &Env<'_, R>, heard: &Heard) -> Result<Called, Why> {
 /// The change of a setting that `heard` asks of the conversation's agent
 /// session.
 fn setting<R: Rooms>(env: &Env<'_, R>, heard: &Heard) -> Result<Called, Why> {
-	let (handle, control) = env.shown_threads.setting(&heard.conversation).ok_or(Why::NoThread)?;
+	let link = heard.line.act.on();
+	let (handle, control, standing) = env
+		.shown_threads
+		.setting(&heard.conversation, heard.line.scope.as_ref(), link)
+		.ok_or(Why::NoThread)?;
+	if !standing && !env.minted.names(link, handle) {
+		return Err(Why::RetiredThread);
+	}
 	let verb = Word::new(rooms_application::agents::thread::SET).ok_or(Why::Body)?;
 	Ok(Called {
 		handle,
@@ -195,30 +200,31 @@ fn setting<R: Rooms>(env: &Env<'_, R>, heard: &Heard) -> Result<Called, Why> {
 	})
 }
 
-/// The public links the bot minted for each conversation's agent line, which
-/// every reader of the room holds. They last as the bot's connection does,
-/// as the objects they name do, and only the newest are kept.
+/// Recent transcript links that also name the standing view that listed them.
+/// Each published standing watch belongs to its own view for that view's lifetime.
 #[derive(Default)]
-pub struct Minted(RefCell<VecDeque<(String, ConversationId)>>);
+pub struct Minted(RefCell<VecDeque<(String, Handle)>>);
 
 /// How many links are kept.
-const MAX_MINTED: usize = 1024;
+pub(super) const MAX_MINTED: usize = 1024;
 
 impl Minted {
-	pub fn record(&self, link: &str, conversation: &ConversationId) {
+	pub fn record(&self, link: &str, handle: Handle) {
 		let mut kept = self.0.borrow_mut();
+		if kept.iter().any(|(minted, view)| minted == link && *view == handle) {
+			return;
+		}
 		if kept.len() >= MAX_MINTED {
 			kept.pop_front();
 		}
-		kept.push_back((link.to_owned(), conversation.clone()));
+		kept.push_back((link.to_owned(), handle));
 	}
 
-	/// Whether `link` was minted for `conversation`.
-	pub fn names(&self, link: &str, conversation: &ConversationId) -> bool {
+	pub fn names(&self, link: &str, handle: Handle) -> bool {
 		self.0
 			.borrow()
 			.iter()
-			.any(|(minted, owner)| minted == link && owner == conversation)
+			.any(|(minted, view)| minted == link && *view == handle)
 	}
 }
 

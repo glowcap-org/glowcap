@@ -48,11 +48,12 @@ export const liveStatusWords: Readonly<Record<(typeof ENTRY_STATUSES)[number], s
 	declined: "Declined",
 };
 
-/** How an agent's thread stands: its process runs, ended, or went away. */
+/** How an agent's thread stands. */
 export const liveThreadStatusWords: Readonly<Record<(typeof THREAD_STATUS_WORDS)[number], string>> = {
 	open: "Ready",
 	closed: "Ended",
 	lost: "Lost contact",
+	reset: "Agent session history lost",
 };
 /** How full the agent's context is, as a share of it, where a chip has room
  * for the figure alone. */
@@ -112,3 +113,8 @@ export const liveWaitingOnAskers = (askers: readonly string[]) =>
 		askers.length < 2 ? askers.join("") : `${askers.slice(0, -1).join(", ")} or ${askers.slice(-1).join("")}`
 	} to answer`;
 export const liveDirectContinuationUnconfirmed = "Couldn't finish reconnecting to a pending question.";
+export const liveDirectContinuationChecking = "Checking for pending questions…";
+export const liveDirectContinuationRetrying = "Reconnecting to pending questions…";
+export const liveDirectContinuationFound = "Found records for pending questions.";
+export const liveDirectContinuationEmpty = "No pending question records found.";
+export const liveDirectContinuationLoading = "Loading a recovered turn…";

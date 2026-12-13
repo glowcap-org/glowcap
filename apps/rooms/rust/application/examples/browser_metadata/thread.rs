@@ -27,7 +27,7 @@ pub fn words(text: &mut String) -> Result<(), String> {
 	] {
 		let _ = writeln!(text, "export const {name} = {value};");
 	}
-	let words = [Status::Open, Status::Closed, Status::Lost]
+	let words = [Status::Open, Status::Closed, Status::Lost, Status::Reset]
 		.into_iter()
 		.map(|status| match serde_json::to_value(status) {
 			Ok(serde_json::Value::String(word)) => Ok(word),

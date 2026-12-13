@@ -4,7 +4,7 @@ use super::*;
 /// watch if publication needs another attempt after its route becomes ready.
 pub(in crate::bot::engine) async fn publish_direct<R: Rooms>(env: &Env<'_, R>, handle: Handle) {
 	let pending = env.shown_threads.held.borrow().iter().find_map(|one| {
-		if one.handle != handle || one.direct_published {
+		if one.handle != handle || one.advertised_link.is_some() {
 			return None;
 		}
 		Some((one.origin.direct_scope.clone()?, one.direct_watch.clone()))
@@ -38,8 +38,7 @@ pub(in crate::bot::engine) async fn publish_direct<R: Rooms>(env: &Env<'_, R>, h
 			.iter_mut()
 			.find(|one| one.handle == handle && one.origin.direct_scope.as_ref() == Some(&scope))
 		{
-			one.direct_published = true;
-			env.minted.record(watch.link(), &one.origin.conversation);
+			one.advertised_link = Some(watch);
 		}
 	}
 }

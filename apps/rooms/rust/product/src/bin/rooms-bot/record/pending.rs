@@ -46,6 +46,13 @@ impl Pending {
 		self.weight += weight(&out);
 		self.outs.insert(mark, out);
 	}
+	/// The opening already includes this settlement.
+	pub fn fold_settlement(&mut self, id: EntryId) {
+		if let Some(at) = self.outs.iter().position(|out| out.settles(id)) {
+			self.weight -= weight(&self.outs.remove(at));
+		}
+	}
+
 	/// Whether the queue holds as much as it may before the record refuses a
 	/// step.
 	pub fn full(&self) -> bool {

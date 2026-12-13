@@ -102,6 +102,7 @@ export type TurnPlace = Pick<Turn, "line" | "actLink">;
 /** A thread's state. */
 export const ThreadSchema = z.strictObject({
 	harness: text(THREAD_MAX_HARNESS_BYTES),
+	shared_settings: z.optional(z.boolean()),
 	settings: z.array(SettingSchema).check(z.maxLength(THREAD_MAX_SETTINGS)),
 	context: z.nullable(z.strictObject({ used: Tokens, size: Tokens })),
 	commands: z.array(CommandSchema).check(z.maxLength(THREAD_MAX_COMMANDS)),

@@ -1,6 +1,6 @@
 //! Which work a Rooms turn can show or ask someone to answer when several
 //! conversations use one ACP session.
-use super::{Client, Open, Stage, Work, work::PriorIdsFull};
+use super::{Client, Open, Stage, Work, work::AudienceLimit};
 use crate::bot::harness::{Act, Exchanged, QuestionStatus, Signal, Step, Thread, lines};
 use serde_json::Value;
 
@@ -21,9 +21,9 @@ pub(super) fn project(
 	params: &Value,
 	update: &Value,
 	foreground_only: bool,
-) -> Result<Vec<Signal>, PriorIdsFull> {
+) -> Result<Vec<Signal>, AudienceLimit> {
 	if !work.separate_audiences {
-		return Ok(work.read(params));
+		return work.read(params);
 	}
 	let origin = update.pointer(ORIGIN_PROMPT);
 	let confirmed = origin.is_some_and(|id| confirmed_origin(open, id));
@@ -35,7 +35,7 @@ pub(super) fn project(
 		return Ok(super::super::updates::signals(params));
 	}
 	if confirmed || work.known_update(update) || foreground_only && open.busy {
-		return Ok(work.read(params));
+		return work.read(params);
 	}
 	Ok(Vec::new())
 }

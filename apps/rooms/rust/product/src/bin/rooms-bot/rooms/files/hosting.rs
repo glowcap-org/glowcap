@@ -11,7 +11,8 @@
 //! the posts of an ordinary turn. `host-faults` and `change-faults` hold one outcome per line, and each call
 //! takes the first. A failure as in `send-faults` fails the call and changes
 //! nothing, `stall` never answers, `share` fails a host after the open so it
-//! withdraws the object, and `ok` lets the call through.
+//! withdraws the object, and `ok` lets the call through. A `hold` fault waits
+//! while a file with the same name plus `.hold` is present.
 //!
 //! An `open-under` call opens an object under a number of a hosted one. Its
 //! `text` is the kind, the parent's object, and the number, and it takes its
@@ -21,6 +22,7 @@
 //! takes its outcome from `link-faults`. A `share` call is logged like a `host`,
 //! with `named` after a share named by a secret, and takes its outcome from
 //! `share-faults`. A named share's link is the same for one secret each time.
+//! A withdrawal can fail with the next outcome from `withdraw-faults`.
 //!
 //! The objects the bot keeps beside its turns, the operator's reference of
 //! the `bot` kind and each conversation's record of the `thread` kind, take
@@ -89,6 +91,12 @@ impl Files {
 		let fault = self.take(file)?;
 		match fault.as_deref() {
 			Some("stall") => std::future::pending().await,
+			Some("hold") => {
+				let held = self.directory.join(format!("{file}.hold"));
+				while held.exists() {
+					tokio::time::sleep(POLL).await;
+				}
+			}
 			Some(name) => {
 				if let Some(error) = failure(name) {
 					return Err(error);
@@ -97,6 +105,17 @@ impl Files {
 			None => {}
 		}
 		Ok(fault)
+	}
+
+	pub(super) async fn offer_question(&self, handle: Handle) -> Result<(), RoomsError> {
+		self.log_hosting("offer-direct", handle.object.0, "")?;
+		match self.hosting_fault("offer-direct-faults").await? {
+			Some(_) => Ok(()),
+			None => Err(RoomsError::new(
+				RoomsErrorKind::Refused,
+				"direct turn recovery is unavailable",
+			)),
+		}
 	}
 
 	/// The file a call about an object of `kind` takes its outcome from.
@@ -247,7 +266,10 @@ impl Files {
 
 	pub(super) fn withdraw_object(&self, handle: Handle) -> Result<(), RoomsError> {
 		self.log_hosting("withdraw", handle.object.0, "")?;
-		std::fs::remove_file(self.hosted_file(handle)).map_err(unreachable)
+		if let Some(error) = self.take("withdraw-faults")?.as_deref().and_then(failure) {
+			return Err(error);
+		}
+		std::fs::remove_file(self.hosted_file(handle)).map_err(hosted_file_error)
 	}
 
 	pub(super) async fn change_object<K: Live>(&self, handle: Handle, change: &K::Change) -> Result<(), RoomsError> {
@@ -255,7 +277,7 @@ impl Files {
 		self.log_hosting("change", handle.object.0, &text)?;
 		self.hosting_fault(&Self::faults(K::KIND, "change-faults")).await?;
 		let path = self.hosted_file(handle);
-		let held: K = serde_json::from_slice(&std::fs::read(&path).map_err(unreachable)?).map_err(unreachable)?;
+		let held: K = serde_json::from_slice(&std::fs::read(&path).map_err(hosted_file_error)?).map_err(unreachable)?;
 		let mut source = Source::new(held).map_err(|refusal| RoomsError::new(RoomsErrorKind::Refused, refusal))?;
 		source
 			.change(change.clone(), &mut Vec::new())
@@ -286,5 +308,13 @@ impl Files {
 			Err(line) => format!("{verb} refused: {line}"),
 		};
 		self.log_hosting("settle", called.handle.object.0, &said)
+	}
+}
+
+fn hosted_file_error(error: std::io::Error) -> RoomsError {
+	if error.kind() == std::io::ErrorKind::NotFound {
+		RoomsError::gone_live_object(error)
+	} else {
+		unreachable(error)
 	}
 }

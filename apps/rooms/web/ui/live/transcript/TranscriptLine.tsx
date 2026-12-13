@@ -33,11 +33,11 @@ export function liveStepNow(value: Transcript): LiveStep | null {
 	return step == null ? null : { label: step.label, title: step.title, code: namedAsCode(step) };
 }
 
-export function TranscriptLine({ value, call }: LiveDrawn<Transcript>) {
+export function TranscriptLine({ value, call, readOnly }: LiveDrawn<Transcript>) {
 	const { head } = value;
-	const stop = useStop(value, call);
+	const stop = useStop(value, call, readOnly);
 	const word = progressWord(head.progress);
-	const waiting = useWaiting(value, call != null, word === "waiting").said;
+	const waiting = useWaiting(value, call != null, word === "waiting", readOnly).said;
 	const latest = stepNow(value);
 	const step = word === "waiting" && waitingNotice(latest) === waiting ? null : latest;
 	const drawn = useFilledIn<HTMLSpanElement>(step?.id ?? null);

@@ -4,7 +4,7 @@
 //! directory. The table also knows who else holds a stem's record: a thread
 //! still closing, and a turn or a setting change running a process for it,
 //! so a second process for the stem waits for the first.
-use super::{Live, MAX_LIVE_THREADS};
+use super::{Event, Live, MAX_LIVE_THREADS, Signal};
 use crate::bot::rooms::{ConversationId, Handle};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use tokio::{
@@ -223,6 +223,12 @@ pub struct Unkept<'a> {
 	live: Option<Live>,
 }
 
+/// The result of waiting for the provider to confirm an idle resume.
+pub enum ResumeFailure {
+	Missing(String),
+	Unconfirmed(String),
+}
+
 impl<'a> Unkept<'a> {
 	pub fn new(threads: &'a RefCell<Threads>, stem: &str, conversation: ConversationId, live: Live) -> Self {
 		Self {
@@ -231,6 +237,46 @@ impl<'a> Unkept<'a> {
 			conversation,
 			live: Some(live),
 		}
+	}
+
+	/// The same provider signals a message turn hears also settle an idle resume.
+	/// Reports such as settings can arrive before the provider answers the resume.
+	pub async fn confirm_resume(&mut self, expected: &str) -> Result<(), ResumeFailure> {
+		let Some(live) = self.live.as_mut() else {
+			return Err(ResumeFailure::Unconfirmed("the reopened process was released".into()));
+		};
+		while let Some(event) = live.events.recv().await {
+			match event {
+				Event::Signals(signals, _) => {
+					let mut accepted = false;
+					for signal in signals {
+						match signal {
+							Signal::Session(id) if id == expected => accepted = true,
+							Signal::Session(_) => {
+								return Err(ResumeFailure::Unconfirmed(
+									"the adapter opened a different session".into(),
+								));
+							}
+							Signal::ResumeMissing { session, detail } if session == expected => {
+								return Err(ResumeFailure::Missing(detail));
+							}
+							Signal::Failure(kind, detail) => {
+								return Err(ResumeFailure::Unconfirmed(kind.logged(&detail)));
+							}
+							_ => {}
+						}
+					}
+					if accepted {
+						return Ok(());
+					}
+				}
+				Event::Ended(_) => break,
+				_ => {}
+			}
+		}
+		Err(ResumeFailure::Unconfirmed(
+			"the agent ended before confirming the resume".into(),
+		))
 	}
 
 	/// Keep the process for the stem's next turn, as [`Threads::put`] does,

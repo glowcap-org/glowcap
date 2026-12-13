@@ -42,15 +42,15 @@ enum Form {
 }
 
 impl Form {
-	/// The adapter's hidden field and option identifiers share one request-body
-	/// budget with the key used by the runner. The permission's decline either
-	/// names one of those options or cancels without storing an identifier.
-	fn fits(&self, key: &str) -> bool {
+	/// The adapter's request, field and option identifiers share one budget
+	/// with the key used by the runner. Count the request ID both as a lookup
+	/// key and in its original form for the reply.
+	fn fits(&self, key: &str, id_bytes: usize) -> bool {
 		let (field, values) = match self {
 			Self::Permission { options, .. } => ("", options),
 			Self::Question { field, values } => (field.as_str(), values),
 		};
-		key.len() + field.len() + values.iter().map(String::len).sum::<usize>() <= MAX_BODY_BYTES
+		id_bytes + key.len() + field.len() + values.iter().map(String::len).sum::<usize>() <= MAX_BODY_BYTES
 	}
 
 	fn decline(self) -> Value {
@@ -125,7 +125,8 @@ impl Asked {
 		// Each waiting request needs its own transcript entry. An excess request
 		// gets its ordinary refusal without displacing an existing reader's answer.
 		let key = self.next.to_string();
-		if self.held.len() >= MAX_ENTRIES || !form.fits(&key) {
+		let id_bytes = adapter_id.len() + id.as_str().map_or(0, str::len);
+		if self.held.len() >= MAX_ENTRIES || !form.fits(&key, id_bytes) {
 			out.lines.push(rpc::result(id, form.decline()));
 			return;
 		}

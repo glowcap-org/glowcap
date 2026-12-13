@@ -11,9 +11,13 @@ Releases before 0.1.7 are in the
 
 ## [Unreleased]
 
+### Added
+
+- Rooms bot operators can use `--workdir` to keep one project directory across rooms and DMs. Use `--session-scope bot` separately to carry the agent's session between conversations. Upgrade the bot, its Rooms session host, and the Rooms page together before enabling shared sessions. [Set up a shared agent](docs/rooms/bot.md#carry-one-agent-session)
+
 ### Changed
 
-- Rooms can recover a bot’s first pending DM question after reloading a browser-owned workspace. This writes new private workspace records. Back up the Rooms session state before upgrading and restore the pre-upgrade backup if you need to run an older build.
+- Rooms can recover a pending bot question when you reconnect to a DM from a browser-owned or hosted workspace. This writes new private workspace records. Back up the Rooms session state before upgrading and restore the pre-upgrade backup if you need to run an older build.
 
 ## [0.1.10] - 2026-12-11
 

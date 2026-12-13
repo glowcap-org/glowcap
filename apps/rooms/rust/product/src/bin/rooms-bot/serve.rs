@@ -24,6 +24,7 @@ use super::{
 	store::Store,
 	words,
 };
+use futures_util::FutureExt;
 use tokio::{signal::unix, sync::watch};
 
 pub(super) const LOGIN_FLAG: &str = "login-service";
@@ -478,13 +479,13 @@ async fn serve<R: Rooms>(
 		leftovers.take_by_echo(),
 		Publishing::Status,
 	);
-	let env = Env::new(
-		core,
-		config,
-		harness,
-		HarnessSessions::load(store)?.with_shared_grant(serving.grant.take()),
-		Conversations::load(store)?,
-	);
+	let sessions = HarnessSessions::load(store)?;
+	let sessions = if config.shared_session() {
+		sessions.load_shared(store, serving.grant.take())?
+	} else {
+		sessions
+	};
+	let env = Env::new(core, config, harness, sessions, Conversations::load(store)?);
 	inbox::sweep(store, &env.ledger.borrow().open());
 	let name = harness.name();
 	let served = engine::serve(&env, shutdown, serving.checkins, serving.start.stage(), || {
@@ -545,7 +546,13 @@ async fn serve<R: Rooms>(
 		// tolerant: the sender is only ever dropped, which is the signal.
 		let _ = ended.await;
 	};
-	let served = tokio::join!(serving, engine::run_shown_threads(&env, ended)).0;
+	let ended = ended.shared();
+	let served = tokio::join!(
+		serving,
+		engine::run_shown_threads(&env, ended.clone()),
+		engine::run_operator(&env, ended),
+	)
+	.0;
 	engine::close_operator(&env).await;
 	served
 }

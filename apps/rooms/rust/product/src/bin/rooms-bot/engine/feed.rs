@@ -11,16 +11,13 @@
 //! goes with the close after the answer, under the same rule, as do the end
 //! of the answer the record held back and the closes.
 //!
-//! A failed call is not tried again. The session may have applied it before
-//! it failed, and a change sent twice is a second change, so the host's copy
-//! and the record would part. The feed takes no more steps instead, and
-//! closes the transcript as lost at the end, so a reader sees the turn
-//! stopped being followed and never a turn still working or one that
-//! finished.
+//! Each transcript change is sent once. The session may have applied a
+//! change before its answer failed, so replay could diverge from the
+//! record. After a failed change, the feed stops sending and closes the
+//! transcript as lost when the turn ends.
 use super::{Env, deliver::within};
-use crate::bot::runner::{AnswerDelivery, Answering, RequestedAnswer};
 use crate::bot::{
-	harness::{Asking, Step},
+	harness::Step,
 	ledger::TurnId,
 	record::{Out, Record, STOP},
 	rooms::{ConversationId, Handle, LineLink, Rooms, RoomsError, Scope, Transcript, TranscriptChange},
@@ -29,26 +26,27 @@ use crate::bot::{
 use rooms_application::{
 	live::{
 		Held,
-		transcript::{Ending, EntryId, Progress, Reply},
+		transcript::{Ending, Progress},
 	},
 	room::line_ref::LineRef,
 };
 use std::{
 	cell::{Cell, RefCell},
 	collections::VecDeque,
-	future::Future,
 	rc::Rc,
 	time::Duration,
 };
 use tokio::{
-	sync::{Mutex, Notify, mpsc, oneshot, watch},
+	sync::{Mutex, Notify, watch},
 	time::Instant,
 };
 
 pub use direct::{DirectEnqueueError, DirectRun};
 pub use ending::{after_command, end_running, ends_with, finish};
+pub(super) use ending::{close_owned, take};
 pub use opening::open;
 pub(super) use opening::shown;
+mod pump;
 
 /// How long one call that hosts or changes the transcript may take. A turn
 /// waits no longer than this for its record, whatever the session does.
@@ -111,14 +109,11 @@ pub struct Feed {
 	over: Cell<bool>,
 	/// Holds true once a reader called the turn off.
 	called_off: watch::Sender<bool>,
-	/// Which of the harness's requests the line's share lets a reader answer,
-	/// and the operator's reference once it lists the turn.
-	answering: Cell<Answering>,
-	/// What readers answered, for the run that waits on the requests.
-	replied: RefCell<Option<mpsc::Sender<RequestedAnswer>>>,
+	answers: answers::Answers,
 	direct: RefCell<direct::State>,
 	/// Order the original thread link with a direct continuation clearing it.
 	thread_write: Mutex<()>,
+	publication: RefCell<Option<watch::Receiver<()>>>,
 }
 
 /// The sender and route named by an admitted line that asked this turn.
@@ -137,15 +132,6 @@ impl Asker {
 		}
 	}
 }
-
-/// Refuses an answer to a request that already settled.
-pub const SETTLED: &str = "The request was already settled.";
-/// Refuses an answer the request does not offer.
-const REPLY_QUEUE_FULL: &str = "The agent has too many answers waiting. Try again.";
-pub const NOT_OFFERED: &str = "The request does not offer that answer.";
-/// How many answers wait for the run to read them. A run reads each as it
-/// comes, and every waiting request takes one answer.
-const REPLIES: usize = 16;
 
 /// Refuses a call of a turn whose ending is already known.
 pub const ENDED: &str = "The work already ended.";
@@ -255,62 +241,6 @@ impl Feed {
 		self.called_off.subscribe()
 	}
 
-	/// Which requests a reader can answer, and the answers they give.
-	pub fn answers(&self) -> (Answering, mpsc::Receiver<RequestedAnswer>) {
-		let (send, receive) = mpsc::channel(REPLIES);
-		self.replied.replace(Some(send));
-		(self.answering.get(), receive)
-	}
-
-	/// The operator's reference lists the turn, so the operator answers any
-	/// request through it.
-	pub fn listed(&self) {
-		self.answering.set(Answering {
-			questions: true,
-			approvals: true,
-		});
-	}
-
-	/// Answer the waiting request whose control is numbered `control` with
-	/// `reply`. The run that waits on it settles it.
-	/// The receipt reports the response's transport outcome.
-	pub fn answer(&self, control: Held, reply: Reply) -> Result<oneshot::Receiver<AnswerDelivery>, &'static str> {
-		let mut inner = self.inner.borrow_mut();
-		if !matches!(inner.state, Lifecycle::Feeding { .. }) {
-			return Err(SETTLED);
-		}
-		let (key, request) = inner.record.request(control).ok_or(SETTLED)?;
-		let answer = match reply {
-			Reply::Answer(answer) if request.takes(&answer) => Some(answer),
-			Reply::Answer(_) => return Err(NOT_OFFERED),
-			Reply::Decline => None,
-		};
-		let key = key.to_owned();
-		// A run that already ended has stopped waiting, and its record
-		// declines what it left waiting.
-		let (accepted, receipt) = oneshot::channel();
-		self.replied
-			.borrow()
-			.as_ref()
-			.ok_or(SETTLED)?
-			.try_send(RequestedAnswer {
-				reply: (key, answer),
-				accepted,
-			})
-			.map_err(|error| match error {
-				mpsc::error::TrySendError::Full(_) => REPLY_QUEUE_FULL,
-				mpsc::error::TrySendError::Closed(_) => SETTLED,
-			})?;
-		inner.record.answered(control);
-		Ok(receipt)
-	}
-
-	/// The control of the request the step numbered `entry` asks while it
-	/// waits, and whose answer it waits for.
-	pub fn waiting_on(&self, entry: EntryId) -> Option<(Held, Asking)> {
-		self.inner.borrow().record.waiting_on(entry)
-	}
-
 	/// The link every reader of the turn's agent line follows to the record.
 	pub fn link(&self) -> &LineLink {
 		&self.link
@@ -359,6 +289,27 @@ impl Feed {
 		self.handle
 	}
 
+	/// Hold this record's terminal change briefly for its exact queued view.
+	pub(in crate::bot::engine) fn publishing(&self) -> Rc<watch::Sender<()>> {
+		let (done, waiting) = watch::channel(());
+		self.publication.replace(Some(waiting));
+		Rc::new(done)
+	}
+
+	async fn await_publication(&self) {
+		let publication = self.publication.take();
+		let can_link = self.direct.borrow().original()
+			&& matches!(
+				self.inner.borrow().state,
+				Lifecycle::Feeding { .. } | Lifecycle::Idle { .. }
+			);
+		if let Some(mut publication) = publication.filter(|_| can_link) {
+			// The publisher may be blocked on optional hosting. A successful
+			// reply still closes its record if the view cannot link in time.
+			let _ = tokio::time::timeout(HOSTING_DEADLINE, publication.changed()).await;
+		}
+	}
+
 	/// Link the thread the turn runs on, shown as `thread`, from the
 	/// transcript's head. A link the session refuses leaves the head without
 	/// it, and the turn goes on.
@@ -368,7 +319,7 @@ impl Feed {
 		}
 		let number = {
 			let mut inner = self.inner.borrow_mut();
-			if !matches!(inner.state, Lifecycle::Feeding { .. }) {
+			if !matches!(inner.state, Lifecycle::Feeding { .. } | Lifecycle::Idle { .. }) {
 				return;
 			}
 			let Some(number) = inner.record.reserve() else {
@@ -388,7 +339,7 @@ impl Feed {
 		}
 		let mut inner = self.inner.borrow_mut();
 		if self.direct.borrow().original()
-			&& matches!(inner.state, Lifecycle::Feeding { .. })
+			&& matches!(inner.state, Lifecycle::Feeding { .. } | Lifecycle::Idle { .. })
 			&& inner.record.thread(number)
 		{
 			drop(inner);
@@ -497,42 +448,7 @@ impl Feed {
 				cause: cause.to_owned(),
 			};
 			inner.queue.clear();
-		}
-	}
-
-	/// Run `run`, sending what the agent does as it does it. The pump ends
-	/// once nothing is pending after the run ends, or after the call in flight
-	/// once the feed stops, and it never delays the run.
-	pub async fn pump<R: Rooms, T>(&self, rooms: &R, run: impl Future<Output = T>) -> T {
-		self.over.set(false);
-		let running = async {
-			let out = run.await;
-			self.over.set(true);
-			self.news.notify_one();
-			out
-		};
-		let (out, ()) = tokio::join!(running, self.drain(rooms));
-		out
-	}
-
-	async fn drain<R: Rooms>(&self, rooms: &R) {
-		// What is left when the run ends goes with the close, after the answer.
-		while !self.over.get() && self.feeding() {
-			self.retire_direct_offer(rooms);
-			if self.over.get() {
-				return;
-			}
-			if self.send_direct_offer(rooms).await {
-				continue;
-			}
-			match self.next() {
-				Some(change) => {
-					if !self.send_or_stop(rooms, &change).await {
-						return;
-					}
-				}
-				None => self.news.notified().await,
-			}
+			drop(self.answers.replied.borrow_mut().take());
 		}
 	}
 
@@ -549,7 +465,8 @@ impl Feed {
 	/// Send what is queued, and what the record holds while the feed feeds,
 	/// until the first call that fails stops the feed. Whether all of it went.
 	async fn flush<R: Rooms>(&self, rooms: &R) -> bool {
-		while let Some(change) = self.next() {
+		while let Some(mut change) = self.next() {
+			self.withhold_unpublished_direct_question(&mut change);
 			if !self.send_or_stop(rooms, &change).await {
 				return false;
 			}
@@ -574,6 +491,7 @@ impl Feed {
 	/// bound.
 	async fn close<R: Rooms>(&self, rooms: &R) {
 		self.retire_direct_offer(rooms);
+		self.await_publication().await;
 		if self.feeding() {
 			let at = self.at();
 			self.inner.borrow_mut().record.release_held(at);
@@ -642,6 +560,8 @@ impl<R: Rooms> Env<'_, R> {
 	}
 }
 
+mod answers;
+pub(super) use answers::SETTLED;
 mod direct;
 mod ending;
 mod opening;

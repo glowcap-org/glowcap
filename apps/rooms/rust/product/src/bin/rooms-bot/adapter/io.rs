@@ -2,7 +2,8 @@
 //! each to the agent, and writes what the agent answers. One thread reads
 //! each stream, and the loop owns the harness's process. The harness's
 //! standard error passes through to the adapter's, and its end tells the
-//! plug why the harness exited.
+//! plug why the harness exited. The adapter can receive client input and
+//! send it to the harness while its standard output is backpressured.
 use super::{
 	agent::{Agent, Turned},
 	plug::Plug,
@@ -24,6 +25,9 @@ use std::{
 	sync::mpsc::{self, SyncSender},
 	time::{Duration, Instant},
 };
+use tokio::sync::mpsc as lanes;
+
+mod output;
 
 /// How long the harness has to exit once the client closes its input,
 /// before it is killed.
@@ -42,7 +46,6 @@ enum Input {
 	/// The harness wrote a line to its standard output over the frame limit,
 	/// with what its top level held.
 	OutSkipped(Skipped),
-	AnswerWritten(u64, bool),
 	Failed(Error),
 }
 
@@ -63,11 +66,17 @@ struct Harness {
 	tail: String,
 }
 
-pub fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
-	// Readers backpressure their pipes while the loop is applying an exchange.
-	let (send, inputs) = mpsc::sync_channel(1);
-	let client = send.clone();
-	std::thread::spawn(move || {
+fn start_thread(context: &'static str, run: impl FnOnce() + Send + 'static) -> Result<(), Error> {
+	std::thread::Builder::new().spawn(run).map_err(Error::io(context))?;
+	Ok(())
+}
+
+pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
+	// Backpressure provider output independently of client input, including
+	// answers the client must send before it can read more of that output.
+	let (send, mut provider) = lanes::channel(1);
+	let (client, mut requests) = lanes::channel(1);
+	start_thread("starting the ACP client reader", move || {
 		forward(
 			std::io::stdin().lock(),
 			&client,
@@ -76,31 +85,39 @@ pub fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 			"reading the ACP client",
 			Overlong::EndsAdapter,
 		)
-	});
+	})?;
 	let mut harness: Option<Harness> = None;
-	let mut stdout = std::io::stdout().lock();
+	let (writes, written) = output::writer()?;
+	let mut pending = output::Pending::default();
+	let mut client_open = true;
 	// Once the client closes its input, the harness has until this deadline
 	// to finish what it writes and exit.
 	let mut ending: Option<Instant> = None;
 	let result = loop {
-		let input = match ending {
-			Some(deadline) if Instant::now() >= deadline => None,
-			None => inputs.recv().ok(),
-			Some(deadline) => inputs
-				.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-				.ok(),
+		if ending.is_some_and(|deadline| Instant::now() >= deadline) {
+			break Ok(());
+		}
+		let input = tokio::select! {
+			() = shutdown_at(ending) => None,
+			() = writes.closed() => None,
+			request = requests.recv(), if client_open => Some(request.unwrap_or(Input::ClientClosed)),
+			event = provider.recv(), if pending.is_empty() => event,
+			permit = writes.reserve(), if !pending.is_empty() => {
+				match permit {
+					Ok(permit) => permit.send(pending.take()),
+					Err(_) => break Ok(()),
+				}
+				continue;
+			}
 		};
 		let Some(input) = input else {
 			break Ok(());
 		};
 		let turned = match input {
 			Input::Failed(error) => break Err(error),
-			Input::AnswerWritten(receipt, written) => Turned {
-				client: vec![answer_delivery::notification(receipt, written)],
-				..Turned::default()
-			},
 			Input::Client(line) => agent.client(&line),
 			Input::ClientClosed => {
+				client_open = false;
 				let Some(running) = &mut harness else {
 					break Ok(());
 				};
@@ -125,7 +142,14 @@ pub fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 				}
 			},
 			Input::Err(line) => {
-				eprintln!("{line}");
+				let mut stderr = io::stderr().lock();
+				let escape = if agent.answer_receipts() && line.as_bytes().first() == Some(&answer_delivery::START) {
+					"\x1e"
+				} else {
+					""
+				};
+				// best-effort: a client that closed diagnostics still receives ACP output.
+				let _ = writeln!(stderr, "{escape}{line}");
 				if let Some(harness) = &mut harness {
 					harness.tail.push_str(&line);
 					harness.tail.push('\n');
@@ -159,29 +183,42 @@ pub fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 				}
 			}
 		};
-		match apply(turned, &mut agent, &mut harness, &send, &mut stdout) {
-			Err(error) => break Err(error),
-			Ok(false) => break Ok(()),
-			Ok(true) if ending.is_some() && harness.is_none() => break Ok(()),
-			Ok(true) => {}
+		if let Err(error) = apply(turned, &mut agent, &mut harness, &send, &mut pending) {
+			break Err(error);
+		}
+		if ending.is_some() && harness.is_none() {
+			break Ok(());
 		}
 	};
 	if let Some(harness) = harness {
 		kill(harness);
 	}
+	if result.is_ok() {
+		let deadline = ending.unwrap_or_else(|| Instant::now() + SHUTDOWN);
+		tokio::select! {
+			() = shutdown_at(Some(deadline)) => {}
+			() = output::flush(writes, pending, written) => {}
+		}
+	}
 	result
 }
 
-/// Do what the agent answered: start the harness, write the lines, and
-/// close the harness's input when the session closed. False once the client
-/// stopped reading.
+async fn shutdown_at(ending: Option<Instant>) {
+	match ending {
+		Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+		None => std::future::pending().await,
+	}
+}
+
+/// Do what the agent answered: start the harness, order its output, write
+/// its input, and close its input when the session closes.
 fn apply<P: Plug>(
 	turned: Turned,
 	agent: &mut Agent<P>,
 	harness: &mut Option<Harness>,
-	send: &SyncSender<Input>,
-	stdout: &mut impl Write,
-) -> Result<bool, Error> {
+	send: &lanes::Sender<Input>,
+	pending: &mut output::Pending,
+) -> Result<(), Error> {
 	let Turned {
 		mut client,
 		harness: mut lines,
@@ -198,10 +235,19 @@ fn apply<P: Plug>(
 			.stderr(Stdio::piped())
 			.spawn();
 		match spawned {
-			Ok(mut child) => {
+			Ok(child) => {
+				// Give the loop ownership before starting any worker so a
+				// partial startup failure also kills and reaps the child.
+				let running = harness.insert(Harness {
+					child,
+					input: None,
+					open: 2,
+					tail: String::new(),
+				});
+				let child = &mut running.child;
 				if let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) {
 					let (outs, errs) = (send.clone(), send.clone());
-					std::thread::spawn(move || {
+					start_thread("starting the harness stdout reader", move || {
 						forward(
 							BufReader::new(out),
 							&outs,
@@ -210,8 +256,8 @@ fn apply<P: Plug>(
 							"reading harness stdout",
 							Overlong::Scanned,
 						)
-					});
-					std::thread::spawn(move || {
+					})?;
+					start_thread("starting the harness stderr reader", move || {
 						forward(
 							BufReader::new(err),
 							&errs,
@@ -220,15 +266,14 @@ fn apply<P: Plug>(
 							"reading harness stderr",
 							Overlong::Skipped,
 						)
-					});
+					})?;
 				}
 				lines.splice(0..0, start.lines);
-				*harness = Some(Harness {
-					input: child.stdin.take().map(|input| writer(input, send.clone())),
-					child,
-					open: 2,
-					tail: String::new(),
-				});
+				running.input = child
+					.stdin
+					.take()
+					.map(|input| writer(input, send.clone()))
+					.transpose()?;
 			}
 			Err(error) => {
 				let program = start.program.to_string_lossy();
@@ -237,30 +282,16 @@ fn apply<P: Plug>(
 			}
 		}
 	}
-	if !write_client(stdout, &client) {
-		return Ok(false);
-	}
+	pending.push(client)?;
 	let provider = harness.as_ref().and_then(|harness| harness.input.as_ref());
 	let queued = write_provider(provider, lines, answer_receipt)?;
-	if !queued
-		&& let Some(receipt) = answer_receipt
-		&& !write_client(stdout, &[answer_delivery::notification(receipt, false)])
-	{
-		return Ok(false);
+	if !queued && let Some(receipt) = answer_receipt {
+		answer_delivery::report(receipt, false);
 	}
 	if closed && let Some(harness) = harness {
 		drop(harness.input.take());
 	}
-	Ok(true)
-}
-
-fn write_client(stdout: &mut impl Write, lines: &[String]) -> bool {
-	for line in lines {
-		if stdout.write_all(line.as_bytes()).is_err() {
-			return false;
-		}
-	}
-	stdout.flush().is_ok()
+	Ok(())
 }
 
 fn write_provider(
@@ -325,25 +356,32 @@ fn scan_rest(from: &mut impl BufRead, scanner: &mut Scanner) -> io::Result<()> {
 /// Keep draining the output, and allow client EOF to start the shutdown clock
 /// while this writer waits. Eight bounded frames hold the startup commands
 /// and a second exchange. A full queue fails the run at its owning loop.
-fn writer(mut input: ChildStdin, events: SyncSender<Input>) -> SyncSender<WriteLine> {
+fn writer(input: ChildStdin, events: lanes::Sender<Input>) -> Result<SyncSender<WriteLine>, Error> {
+	writer_with_receipts(input, events, answer_delivery::report)
+}
+
+fn writer_with_receipts(
+	mut input: ChildStdin,
+	events: lanes::Sender<Input>,
+	report_receipt: impl Fn(u64, bool) + Send + 'static,
+) -> Result<SyncSender<WriteLine>, Error> {
 	let (send, lines) = mpsc::sync_channel::<WriteLine>(8);
-	std::thread::spawn(move || {
+	start_thread("starting the harness stdin writer", move || {
 		for WriteLine { line, answer_receipt } in lines {
 			let written = input.write_all(line.as_bytes()).and_then(|()| input.flush());
 			if let Some(receipt) = answer_receipt {
-				// best-effort: a stopped adapter no longer has a waiting client.
-				let _ = events.send(Input::AnswerWritten(receipt, written.is_ok()));
+				report_receipt(receipt, written.is_ok());
 			}
 			if let Err(error) = written {
 				if error.kind() != io::ErrorKind::BrokenPipe {
 					// best-effort: an adapter that already exited needs no error.
-					let _ = events.send(Input::Failed(Error::io("writing harness input")(error)));
+					let _ = events.blocking_send(Input::Failed(Error::io("writing harness input")(error)));
 				}
 				return;
 			}
 		}
-	});
-	send
+	})?;
+	Ok(send)
 }
 
 #[cfg(test)]
@@ -359,14 +397,18 @@ fn the_provider_writer_reports_a_closed_pipe_for_the_exact_answer() {
 	let mut ready = String::new();
 	stdout.read_line(&mut ready).unwrap();
 	assert_eq!(ready, "ready\n");
-	let (events, received) = mpsc::sync_channel(1);
-	let input = writer(child.stdin.take().unwrap(), events);
+	let (events, _received) = lanes::channel(1);
+	let (settle, received) = mpsc::sync_channel(1);
+	let input = writer_with_receipts(child.stdin.take().unwrap(), events, move |receipt, written| {
+		settle.send((receipt, written)).unwrap();
+	})
+	.unwrap();
 	let queued = write_provider(Some(&input), vec!["response\n".to_owned()], Some(27));
 	let written = received.recv_timeout(Duration::from_secs(2));
 	child.kill().unwrap();
 	child.wait().unwrap();
 	assert!(queued.unwrap());
-	assert!(matches!(written, Ok(Input::AnswerWritten(27, false))));
+	assert!(matches!(written, Ok((27, false))));
 }
 
 /// End a harness that outlived its deadline, or whose client stopped
@@ -419,7 +461,7 @@ enum Overlong {
 /// skipped with a note, because standard error carries only diagnostics.
 fn forward(
 	mut from: impl BufRead,
-	to: &SyncSender<Input>,
+	to: &lanes::Sender<Input>,
 	line: fn(String) -> Input,
 	closed: Input,
 	context: &'static str,
@@ -443,7 +485,7 @@ fn forward(
 				};
 				match rest {
 					Ok(()) => {
-						if to.send(Input::OutSkipped(scanner.finish())).is_err() {
+						if to.blocking_send(Input::OutSkipped(scanner.finish())).is_err() {
 							return;
 						}
 						continue;
@@ -464,7 +506,7 @@ fn forward(
 							"(a line of {} bytes, longer than the adapter reads, was skipped)",
 							n + rest
 						);
-						if to.send(line(note)).is_err() {
+						if to.blocking_send(line(note)).is_err() {
 							return;
 						}
 						continue;
@@ -483,7 +525,10 @@ fn forward(
 				if bytes.last() == Some(&b'\r') {
 					bytes.pop();
 				}
-				if to.send(line(String::from_utf8_lossy(&bytes).into_owned())).is_err() {
+				if to
+					.blocking_send(line(String::from_utf8_lossy(&bytes).into_owned()))
+					.is_err()
+				{
 					return;
 				}
 				continue;
@@ -491,7 +536,7 @@ fn forward(
 			Err(error) => Input::Failed(Error::io(context)(error)),
 		};
 		// best-effort: a loop that stopped listening needs no further input.
-		let _ = to.send(input);
+		let _ = to.blocking_send(input);
 		return;
 	}
 }

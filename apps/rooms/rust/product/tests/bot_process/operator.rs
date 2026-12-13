@@ -110,3 +110,35 @@ fn a_turn_goes_on_when_its_reference_cannot_be_shared() {
 	assert!(!rig.dir.join("operator.link").exists());
 	assert!(rig.log().contains("the operator's reference does not open"));
 }
+
+#[test]
+fn the_shared_agent_answers_while_its_operator_reference_is_stalled() {
+	let rig = hosting("bot-shared-operator-stalled");
+	std::fs::write(rig.rooms.join("bot-share-faults"), "stall\n").unwrap();
+	let bot = rig.serve(json!({"session-scope": ["bot"], "deadline": ["2"]}), None);
+
+	rig.direct(1, "c1", "reply:the shared agent answered");
+	rig.wait_for_cursor(1);
+	assert_eq!(lines(&rig), ["the shared agent answered"]);
+	assert!(
+		about_operator(&rig).iter().flatten().any(|(call, _)| call == "share"),
+		"the optional publication was attempted"
+	);
+	assert!(bot.stop().success());
+}
+
+#[test]
+fn a_shared_turn_answers_when_its_transcript_host_stalls() {
+	let rig = hosting("bot-shared-stalled-transcript");
+	std::fs::write(rig.rooms.join("host-faults"), "stall\n").unwrap();
+	let bot = rig.serve(json!({"session-scope": ["bot"], "deadline": ["3"]}), None);
+
+	rig.direct(1, "c1", "reply:the shared agent answered without a transcript");
+	rig.wait_for_cursor(1);
+	assert_eq!(lines(&rig), ["the shared agent answered without a transcript"]);
+	assert!(
+		rig.log()
+			.contains("the session did not confirm hosting the turn's transcript in time")
+	);
+	assert!(bot.stop().success());
+}

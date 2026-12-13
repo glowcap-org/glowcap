@@ -8,7 +8,7 @@ use crate::bot::{
 	error::Error,
 	harness::{Exchange, Harness, Signal, Stdin},
 };
-use std::{sync::Arc, time::Duration};
+use std::{fmt, io, sync::Arc, time::Duration};
 use tokio::{
 	io::AsyncWriteExt,
 	process::ChildStdin,
@@ -135,6 +135,10 @@ impl Input {
 		self.lines.write(lines);
 	}
 
+	pub(super) fn failures(&self) -> Failures {
+		self.lines.failures()
+	}
+
 	pub(super) fn say(&mut self, text: &str) {
 		let id = self.ids.mint();
 		let lines = self.exchange.say(&id, text);
@@ -173,6 +177,54 @@ impl Input {
 pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_BYTES: usize = 4 * super::MAX_LINE_BYTES;
 
+#[derive(Clone, Debug)]
+pub(super) enum WriteFailure {
+	QueueFull,
+	TimedOut,
+	Io(Arc<io::Error>),
+}
+
+impl fmt::Display for WriteFailure {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::QueueFull => f.write_str("the harness input queue reached its limit"),
+			Self::TimedOut => f.write_str("the harness did not read its input in time"),
+			Self::Io(error) => write!(f, "writing the harness's input failed: {error}"),
+		}
+	}
+}
+
+pub(super) type Failures = watch::Receiver<Option<WriteFailure>>;
+
+async fn failure(failures: &mut Failures) -> WriteFailure {
+	match failures
+		.wait_for(Option::is_some)
+		.await
+		.ok()
+		.and_then(|failure| failure.as_ref().cloned())
+	{
+		Some(failure) => failure,
+		None => std::future::pending().await,
+	}
+}
+
+pub(super) async fn failed(failures: Option<&mut Failures>) -> WriteFailure {
+	match failures {
+		Some(failures) => failure(failures).await,
+		None => std::future::pending().await,
+	}
+}
+
+fn report(failed: &watch::Sender<Option<WriteFailure>>, failure: WriteFailure) {
+	failed.send_if_modified(|first| {
+		if first.is_some() {
+			return false;
+		}
+		*first = Some(failure);
+		true
+	});
+}
+
 /// Instructions to the single writer follow the order they were queued in.
 struct Write {
 	lines: Vec<String>,
@@ -192,10 +244,14 @@ impl Drop for Write {
 pub(super) struct Writer {
 	lines: mpsc::UnboundedSender<Write>,
 	space: Arc<Semaphore>,
-	stopped: watch::Sender<bool>,
+	failed: watch::Sender<Option<WriteFailure>>,
 }
 
 impl Writer {
+	pub(super) fn failures(&self) -> Failures {
+		self.failed.subscribe()
+	}
+
 	pub(super) fn write(&self, lines: Vec<String>) {
 		self.queue(lines, None);
 	}
@@ -212,11 +268,11 @@ impl Writer {
 		);
 		let space = u32::try_from(bytes)
 			.ok()
-			.filter(|_| !lines.is_empty() && !*self.stopped.borrow())
+			.filter(|_| !lines.is_empty() && self.failed.borrow().is_none())
 			.and_then(|bytes| self.space.clone().try_acquire_many_owned(bytes).ok());
 		let Some(space) = space else {
 			if !lines.is_empty() {
-				self.stopped.send_replace(true);
+				report(&self.failed, WriteFailure::QueueFull);
 			}
 			if let Some(complete) = complete {
 				complete(false);
@@ -235,30 +291,36 @@ impl Writer {
 /// Write the input in order, then close it when its last writer is dropped.
 pub(super) fn writer(mut stdin: ChildStdin) -> Writer {
 	let (lines, mut written) = mpsc::unbounded_channel::<Write>();
-	let (stopped, mut stop) = watch::channel(false);
-	let keep_stop = stopped.clone();
+	let (failed, mut failures) = watch::channel(None);
+	let reporting = failed.clone();
 	tokio::spawn(async move {
-		// Dropping the last writer still drains an admitted batch. Only an
-		// explicit overflow stops an in-progress write.
-		let _keep_stop = keep_stop;
+		// Dropping the last writer still drains admitted batches.
 		while let Some(mut write) = written.recv().await {
-			let complete = write.deadline > Instant::now()
-				&& tokio::select! {
+			let completed = if write.deadline <= Instant::now() {
+				Err(WriteFailure::TimedOut)
+			} else {
+				tokio::select! {
 					biased;
-					_ = stop.wait_for(|stopped| *stopped) => false,
+					failed = failure(&mut failures) => Err(failed),
 					result = timeout_at(write.deadline, async {
 						for line in &write.lines {
 							stdin.write_all(line.as_bytes()).await?;
 						}
-						Ok::<(), std::io::Error>(())
-					}) => matches!(result, Ok(Ok(()))),
-				};
+						Ok::<(), io::Error>(())
+					}) => match result {
+						Ok(Ok(())) => Ok(()),
+						Ok(Err(error)) => Err(WriteFailure::Io(Arc::new(error))),
+						Err(_) => Err(WriteFailure::TimedOut),
+					},
+				}
+			};
 			if let Some(reported) = write.complete.take() {
-				reported(complete);
+				reported(completed.is_ok());
 			}
-			if !complete {
+			if let Err(failure) = completed {
 				// A partial batch leaves the stream unusable. Close stdin and
 				// drop queued callbacks so no answer slot keeps waiting.
+				report(&reporting, failure);
 				break;
 			}
 		}
@@ -266,7 +328,7 @@ pub(super) fn writer(mut stdin: ChildStdin) -> Writer {
 	Writer {
 		lines,
 		space: Arc::new(Semaphore::new(WRITE_BYTES)),
-		stopped,
+		failed,
 	}
 }
 
@@ -306,6 +368,7 @@ mod tests {
 		});
 		assert!(!overflow.await.unwrap());
 		assert!(!admitted.await.unwrap());
+		assert!(matches!(failure(&mut pipe.failures()).await, WriteFailure::QueueFull));
 		child.kill().await.unwrap();
 	}
 
@@ -331,7 +394,30 @@ mod tests {
 			let _ = settle.send(written);
 		});
 		assert!(!result.await.unwrap());
+		assert!(matches!(failure(&mut pipe.failures()).await, WriteFailure::Io(_)));
 		child.kill().await.unwrap();
+	}
+
+	#[tokio::test]
+	async fn ordinary_eof_drains_queued_input_without_reporting_a_failure() {
+		use futures_util::FutureExt;
+		use std::process::Stdio;
+		use tokio::sync::oneshot;
+
+		let mut child = tokio::process::Command::new("cat")
+			.stdin(Stdio::piped())
+			.stdout(Stdio::null())
+			.kill_on_drop(true)
+			.spawn()
+			.unwrap();
+		let pipe = writer(child.stdin.take().unwrap());
+		let mut failures = pipe.failures();
+		let (settle, reported) = oneshot::channel();
+		pipe.confirm(vec!["answer\n".into()], move |written| settle.send(written).unwrap());
+		drop(pipe);
+		assert!(reported.await.unwrap());
+		assert!(child.wait().await.unwrap().success());
+		assert!(failure(&mut failures).now_or_never().is_none());
 	}
 
 	use super::*;

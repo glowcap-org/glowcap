@@ -15,7 +15,7 @@ use crate::bot::{
 	rooms::{Handle, Rooms},
 	runner::{
 		Place,
-		thread::{self, Unkept, Watch},
+		thread::{self, ResumeFailure, Unkept, Watch},
 	},
 };
 use std::time::Duration;
@@ -29,6 +29,10 @@ pub const REOPEN_WAIT: Duration = Duration::from_secs(20);
 pub enum Reopened {
 	/// The bot holds no session to resume, or its harness holds no thread.
 	Gone,
+	/// The provider confirmed the saved shared session is gone and the bot cleared it.
+	SharedSessionLost,
+	/// The provider confirmed the loss, but the bot could not save the reset.
+	SharedSessionNotSaved(Error),
 	/// The process did not start, or the session did not open.
 	Failed(String),
 }
@@ -143,9 +147,23 @@ pub async fn reopen<'a, R: Rooms>(env: &'a Env<'_, R>, origin: &Origin, stem: &s
 	};
 	crate::bot::fault::slow_reopen().await;
 	if shared {
-		shown_threads::turn_link::shared_view(env, started.watch.clone(), origin, stem, None);
+		match started.process.confirm_resume(&session).await {
+			Ok(()) => {}
+			Err(ResumeFailure::Missing(detail)) => {
+				env.store.log(&format!(
+					"the shared agent session was not found during a setting change: {detail}"
+				));
+				env.clear_missing_shared_session()
+					.map_err(Reopened::SharedSessionNotSaved)?;
+				return Err(Reopened::SharedSessionLost);
+			}
+			Err(ResumeFailure::Unconfirmed(detail)) => return Err(Reopened::Failed(detail)),
+		}
+		// Reopening a shared provider can outlive the view whose setting
+		// started it. Rebind existing views without republishing that origin.
+		shown_threads::turn_link::bind_shared_worker(&env.shown_threads, &started.watch);
 	} else {
-		started.shown = shown_threads::show(env, Some(started.watch.clone()), origin.clone(), stem).await;
+		started.shown = shown_threads::show(env, Some(started.watch.clone()), origin.clone(), stem, 0).await;
 	}
 	Ok(started)
 }

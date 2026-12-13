@@ -11,21 +11,22 @@
 mod fold;
 mod input;
 mod lines;
-mod presence;
-pub use presence::{AskerPresence, AskerWatch};
+mod reaping;
+mod receipts;
 pub mod thread;
 
 use super::{
 	engine::stopping,
 	error::Error,
 	group::{self, Group, child_signals},
-	harness::{Asking, FailureKind, Harness, Invocation, Prepare, Signal, Stdin, Step},
+	harness::{Act, Asking, FailureKind, Harness, Invocation, Prepare, Signal, Stdin, Step},
 	reply::MAX_PARTS,
 };
 pub use fold::Finish;
-use fold::{Fold, decide};
-use input::{Input, Planned, next_said};
+use fold::{Fold, decide, session_mismatch};
+use input::{Input, Planned, WriteFailure, failed, next_said};
 use lines::{LONG_LINE, Lines, Read};
+use reaping::{Watched, reap};
 use rooms_application::room::line::MAX_LINE_BYTES as MAX_REPLY_LINE_BYTES;
 use std::{
 	os::unix::{fs::symlink, process::CommandExt},
@@ -34,13 +35,15 @@ use std::{
 	time::Duration,
 };
 use tokio::{
-	io::{AsyncReadExt, BufReader},
-	process::{Child, ChildStdin, ChildStdout, Command},
+	io::BufReader,
+	process::{ChildStdin, ChildStdout, Command},
 	signal::unix::Signal as ChildSignal,
 	sync::{mpsc, oneshot, watch},
-	task::JoinHandle,
 	time::{Instant, sleep_until, timeout},
 };
+
+mod presence;
+pub use presence::{AskerPresence, AskerWatch};
 
 /// Starts the failure for an agent program that did not start.
 const COULD_NOT_START: &str = "could not start";
@@ -50,8 +53,6 @@ pub(crate) const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
 const STDERR_TAIL_BYTES: usize = 4096;
 /// How long a harness that closed stdout may take to exit before it is killed.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
-/// How long the stderr reader may take to finish after the harness exits.
-const STDERR_GRACE: Duration = Duration::from_secs(2);
 /// How long a harness that has given its final answer may keep its output open
 /// before its group is ended and the answer is taken, so a process it left
 /// behind holding the pipe cannot hold the turn until the deadline.
@@ -95,14 +96,19 @@ pub struct Told<'a> {
 	said: mpsc::Receiver<String>,
 	/// Holds true once a reader called the turn off.
 	called_off: watch::Receiver<bool>,
-	/// What readers answer the harness's requests, by the request's key.
-	replied: mpsc::Receiver<RequestedAnswer>,
+	/// What readers answer, by the request's key. A feed that stops closes
+	/// the channel after its accepted answers.
+	replied: Option<mpsc::Receiver<RequestedAnswer>>,
 	answering: Answering,
+	accepts_answer_to: Option<&'a dyn Fn(&str) -> bool>,
+	operator_listing: Option<watch::Receiver<OperatorListing>>,
+	allow_pending_operator: bool,
 	/// How long a request a reader can answer waits before it is declined.
 	wait: Duration,
 	asker: Option<Box<dyn Fn() -> Option<AskerWatch> + 'a>>,
 	direct: Option<super::engine::DirectRun<'a>>,
 	session_opened: SessionObserver<'a>,
+	confirm_resume: bool,
 }
 
 /// A reader's answer to the request a key names, or none to decline it.
@@ -133,6 +139,24 @@ pub struct Answering {
 	pub approvals: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperatorListing {
+	Pending,
+	Restoring,
+	Listed { restored: bool },
+	Unavailable,
+}
+
+impl OperatorListing {
+	fn can_wait(self, allow_pending: bool) -> bool {
+		match self {
+			Self::Pending => allow_pending,
+			Self::Restoring | Self::Listed { .. } => true,
+			Self::Unavailable => false,
+		}
+	}
+}
+
 impl Answering {
 	fn waits(self, asking: Asking) -> bool {
 		match asking {
@@ -150,12 +174,16 @@ impl<'a> Told<'a> {
 			said,
 			// A receiver whose sender is gone never holds true.
 			called_off: called_off.unwrap_or_else(|| watch::channel(false).1),
-			replied: mpsc::channel(1).1,
+			replied: None,
 			answering: Answering::default(),
+			accepts_answer_to: None,
+			operator_listing: None,
+			allow_pending_operator: false,
 			wait: Duration::ZERO,
 			asker: None,
 			direct: None,
 			session_opened: None,
+			confirm_resume: false,
 		}
 	}
 
@@ -163,11 +191,24 @@ impl<'a> Told<'a> {
 	/// for what readers reply in `replied`.
 	pub fn answered(self, replied: mpsc::Receiver<RequestedAnswer>, answering: Answering, wait: Duration) -> Self {
 		Self {
-			replied,
+			replied: Some(replied),
 			answering,
 			wait,
 			..self
 		}
+	}
+
+	/// Observe later listings even if the turn cannot wait for the initial one.
+	pub fn listing(mut self, listing: watch::Receiver<OperatorListing>, allow_pending: bool) -> Self {
+		self.operator_listing = Some(listing);
+		self.allow_pending_operator = allow_pending;
+		self
+	}
+
+	/// Verify that the sink placed each request before the runner waits for it.
+	pub fn checking_requests(mut self, accepts_answer_to: &'a dyn Fn(&str) -> bool) -> Self {
+		self.accepts_answer_to = Some(accepts_answer_to);
+		self
 	}
 
 	pub fn observing(self, asker: impl Fn() -> Option<AskerWatch> + 'a) -> Self {
@@ -179,6 +220,11 @@ impl<'a> Told<'a> {
 
 	pub fn continuing(mut self, direct: Option<super::engine::DirectRun<'a>>) -> Self {
 		self.direct = direct;
+		self
+	}
+
+	pub fn confirming_resume(mut self, required: bool) -> Self {
+		self.confirm_resume = required;
 		self
 	}
 
@@ -197,7 +243,7 @@ pub struct Place<'a> {
 }
 
 enum Stop {
-	SessionNotSaved(String),
+	Input(WriteFailure),
 	Eof,
 	/// The leader exited without an answer, and a process it left behind
 	/// held its output open past [`EXIT_GRACE`].
@@ -208,6 +254,8 @@ enum Stop {
 	Deadline,
 	Shutdown,
 	CalledOff,
+	LostSession(String),
+	SessionNotSaved(String),
 }
 
 /// Do the work an invocation asks for before its process starts.
@@ -268,20 +316,6 @@ struct Launched {
 	watched: Watched,
 }
 
-/// What ends with the invocation: the process, its group, and the stderr tail.
-struct Watched {
-	// The group must be signalled before dropping the child can reap it.
-	group: Group,
-	child: Child,
-	tail: JoinHandle<String>,
-}
-
-impl Drop for Watched {
-	fn drop(&mut self) {
-		self.group.abandon(&mut self.child);
-	}
-}
-
 /// Start the harness, or the finished [`Ran`] that says it could not start or
 /// was never to. A failure to watch or record the group returns an error
 /// before the harness receives its prompt.
@@ -291,7 +325,7 @@ fn launch(
 	place: &Place<'_>,
 	shutdown: &watch::Receiver<bool>,
 ) -> Result<Result<Launched, Ran>, Error> {
-	let spawned = match spawn(invocation, place, shutdown, Planned::of)? {
+	let spawned = match spawn(invocation, place, shutdown, None, Planned::of)? {
 		Ok(spawned) => spawned,
 		Err(ran) => return Ok(Err(ran)),
 	};
@@ -319,6 +353,7 @@ fn spawn<T>(
 	invocation: Invocation,
 	place: &Place<'_>,
 	shutdown: &watch::Receiver<bool>,
+	receipts: Option<receipts::Receipts>,
 	plan: impl FnOnce(Stdin) -> Result<T, Error>,
 ) -> Result<Result<Spawned<T>, Ran>, Error> {
 	let failed = |detail: String| Ran {
@@ -378,22 +413,8 @@ fn spawn<T>(
 		.ok_or_else(|| Error::Usage("harness stdin was not piped".into()))?;
 	let stderr = child.stderr.take();
 	let tail = tokio::spawn(async move {
-		let mut kept = Vec::new();
-		if let Some(mut stderr) = stderr {
-			let mut chunk = [0u8; 4096];
-			// tolerant: the tail is advice for the failure line, so a read error
-			// ends it with what was read before it.
-			while let Ok(count) = stderr.read(&mut chunk).await {
-				if count == 0 {
-					break;
-				}
-				kept.extend_from_slice(&chunk[..count]);
-				if kept.len() > STDERR_TAIL_BYTES {
-					kept.drain(..kept.len() - STDERR_TAIL_BYTES);
-				}
-			}
-		}
-		String::from_utf8_lossy(&kept).into_owned()
+		let Some(stderr) = stderr else { return String::new() };
+		receipts::read_tail(stderr, receipts.as_ref(), STDERR_TAIL_BYTES).await
 	});
 	Ok(Ok(Spawned {
 		child_signal,
@@ -428,8 +449,10 @@ pub async fn run(
 		said,
 		mut called_off,
 		mut session_opened,
+		confirm_resume,
 		..
 	} = told;
+	let pin_opened_session = session_opened.is_some();
 	let Launched {
 		stdout,
 		mut child_signal,
@@ -440,6 +463,7 @@ pub async fn run(
 		Err(ran) => return Ok(ran),
 	};
 	let mut fold = Fold::new(harness.text_is_delta());
+	let mut input_failed = input.as_ref().map(Input::failures);
 	let mut stdout = BufReader::new(stdout);
 	let mut lines = Lines::default();
 	let ends = Instant::now() + deadline;
@@ -465,6 +489,7 @@ pub async fn run(
 						Err(error) => fold.note(&format!("observing the harness's exit failed: {error}")),
 					}
 				}
+				failure = failed(input_failed.as_mut()), if input.is_some() && drained.is_none() => break Stop::Input(failure),
 				text = next_said(&mut input) => {
 					if let Some(input) = &mut input {
 						input.say(&text);
@@ -481,6 +506,26 @@ pub async fn run(
 							None => harness.read(&text),
 						};
 						for signal in signals {
+							if let Signal::Session(reported) = &signal {
+								let expected = asked.as_deref().or({
+									if pin_opened_session { fold.session.as_deref() } else { None }
+								});
+								if let Some(detail) = session_mismatch(expected, Some(reported)) {
+									fold.apply(&signal);
+									break 'running Stop::LostSession(detail);
+								}
+							}
+							if confirm_resume && asked.is_some() && fold.session.is_none() {
+								match &signal {
+									Signal::Step(Step { act: Act::Raw { .. }, .. }) => continue,
+									Signal::Step(_) | Signal::Final(_) => {
+										break 'running Stop::LostSession(
+											"the provider produced work before confirming the saved shared session".into(),
+										);
+									}
+									_ => {}
+								}
+							}
 							if let Err(error) = fold.observe(&signal, &mut session_opened) {
 								break 'running Stop::SessionNotSaved(error.to_string());
 							}
@@ -558,6 +603,9 @@ async fn conclude(
 	if let Some(error) = &read_error {
 		fold.note(error);
 	}
+	if let Stop::Input(failure) = &stop {
+		fold.note(&failure.to_string());
+	}
 	let (code, tail) = reap(&mut watched, matches!(stop, Stop::Eof | Stop::Exited), &mut |note| {
 		fold.note(note)
 	})
@@ -566,11 +614,16 @@ async fn conclude(
 	let notes = fold.notes.clone();
 	let heard = if fold.engaged { Heard::Engaged } else { Heard::Silent };
 	let finish = match stop {
+		Stop::LostSession(detail) => Finish::LostSession(detail),
 		Stop::SessionNotSaved(detail) => Finish::SessionNotSaved(detail),
 		Stop::Shutdown => Finish::Cancelled,
 		Stop::CalledOff => Finish::CalledOff,
 		Stop::Deadline if fold.answer.is_none() => Finish::TimedOut,
 		Stop::Deadline | Stop::Answered => decide(harness, fold, code, &tail, asked.as_deref()),
+		Stop::Input(failure) => match decide(harness, fold, code, &tail, asked.as_deref()) {
+			Finish::Failed(FailureKind::Crash, _) => Finish::Failed(FailureKind::Crash, failure.to_string()),
+			finish => finish,
+		},
 		Stop::Eof | Stop::Exited => match decide(harness, fold, code, &tail, asked.as_deref()) {
 			Finish::Failed(kind, detail) => match read_error {
 				Some(error) => Finish::Failed(kind, format!("{detail} ({error})")),
@@ -585,57 +638,6 @@ async fn conclude(
 		session,
 		notes,
 	}
-}
-
-/// End the harness's group, reap it, and take its stderr tail. The exit code
-/// counts only when the harness `exited` of its own accord, since the group's
-/// end is what stopped it otherwise. What went wrong goes to `note`.
-async fn reap(watched: &mut Watched, exited: bool, note: &mut (dyn FnMut(&str) + Send)) -> (Option<i32>, String) {
-	let Watched { child, group, tail } = watched;
-	// Every group signal precedes reaping. Darwin can reap an exited
-	// leader during stop to confirm that the refused group has disappeared.
-	let code = match group.stop(child) {
-		Ok(()) => {
-			let code = match child.wait().await {
-				Ok(status) if exited => status.code(),
-				Ok(_) => None,
-				Err(error) => {
-					note(&format!("waiting for the harness failed: {error}"));
-					None
-				}
-			};
-			if let Err(error) = group.end() {
-				note(&format!("the harness group record could not be removed: {error}"));
-			}
-			code
-		}
-		Err(error) => {
-			// The leader may still run if signalling failed. Waiting here
-			// would make even a cancelled turn wait for the harness.
-			note(&format!("the harness group could not be ended: {error}"));
-			// Darwin may already have reaped an exited harness to check for
-			// surviving group members. Only read its cached status here.
-			if child.id().is_none() && exited {
-				child.try_wait().ok().flatten().and_then(|status| status.code())
-			} else {
-				None
-			}
-		}
-	};
-	let tail = match timeout(STDERR_GRACE, &mut *tail).await {
-		Ok(Ok(text)) => text,
-		Ok(Err(error)) => {
-			note(&format!("reading the harness's error output failed: {error}"));
-			String::new()
-		}
-		Err(_) => {
-			// tolerant: a process the harness left behind may hold its error
-			// output open, so after the grace the line goes without the tail.
-			tail.abort();
-			String::new()
-		}
-	};
-	(code, tail)
 }
 
 #[cfg(test)]

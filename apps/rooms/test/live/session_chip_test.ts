@@ -14,7 +14,9 @@ import {
 	liveBotStatusWords,
 	liveContextShort,
 	liveContextUsed,
+	liveOpenName,
 	liveProgressWords,
+	liveRetry,
 	liveSessionsMoreName,
 	liveSessionTitle,
 	liveWaitingOnAskers,
@@ -24,10 +26,15 @@ import { liveSessionAnswerName, liveSessionOpenName, liveSessionsMore } from "..
 import { liveContextTokens } from "../../lib/text/live_opened.ts";
 import { asksReader, parseTranscript } from "../../lib/live/transcript.ts";
 import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
-import type { ChatItem, Item } from "../../web/ui/conversation.ts";
+import type { Conv, Item } from "../../web/ui/conversation.ts";
+import { dirId } from "../../web/ui/directory.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { withoutPointerHover } from "../support/pointer_hover.ts";
 import { chipEntrances } from "../../web/ui/live/chip_entrance.ts";
+import type { ManagedFollowing, Wanted } from "../../web/ui/session/managed/following.ts";
+import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import { fakeHandle } from "../support/managed_link.ts";
+import { registrationId } from "../support/registration.ts";
 
 const store = await import("../../web/ui/store.ts");
 const { FOLLOWED_SESSIONS, followedPosters } = await import("../../web/ui/live/SessionChips.tsx");
@@ -37,6 +44,7 @@ const { LOST, MoreSessions, SessionChipView, sessionRank, SessionRowFace, sessio
 const { namedSession, sessionWanted } = await import("../../web/ui/live/session_thread.ts");
 const { newestTurns } = await import("../../web/ui/live/ConversationSessions.tsx");
 const { modalCoordinator } = await import("../../web/ui/modal.ts");
+const { ContinuedDirectResult } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
 const { keyOf, parentKey } = await import("../../web/ui/session/managed/following.ts");
 const projection = new store.PageProjection();
 const noop = () => {};
@@ -49,6 +57,13 @@ function chip(standing: Standing, room: string | null = "#general", mobile = fal
 		createElement(SessionChipView, { poster: "editor", room, standing, mobile, brief, onOpen: noop }),
 	);
 }
+
+Deno.test("DM recovery announces record discovery while individual follows can still load", () => {
+	const render = (found: boolean | null) => renderToStaticMarkup(createElement(ContinuedDirectResult, { found }));
+	assertEquals(render(null), '<span class="unseen" role="status"></span>');
+	assertEquals(render(true), '<span class="unseen" role="status">Found records for pending questions.</span>');
+	assertEquals(render(false), '<span class="unseen" role="status">No pending question records found.</span>');
+});
 
 Deno.test("a ready session's chip names its bot and how full its context is, and opens the session", () => {
 	const html = chip({ progress: null, said: null, asks: false, context });
@@ -234,9 +249,91 @@ Deno.test("a session waits on the reader only for an open request whose control 
 	assert(!asksReader(settled), "a request that ended asks nothing");
 });
 
+Deno.test("a recovered direct turn offers Retry and stays openable after its question is answered", async () => {
+	const { ActAvailable } = await import("../../web/ui/live/act.ts");
+	const { ContinuedDirectTurn } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
+	const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
+	const { ModalProvider } = await import("../../web/ui/modal.ts");
+	const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
+	const link = "ocapn://scout/recovered-turn";
+	const refusal = "The session could not open the record.";
+	const dm = new store.PageProjection();
+	dm.set({
+		convs: new Map<string, Conv>([["dm", {
+			type: "dm",
+			id: "scout",
+			persistId: "dm-scout",
+			key: "dm",
+			dir: dirId("127.0.0.1:1"),
+			peerRegistrationId: registrationId(7),
+			line: "live",
+		}]]),
+		managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } },
+	});
+	dm.api.getInitialState = dm.api.getState;
+	const asked: Wanted[] = [];
+	let state: string | null = null;
+	const following = fakeHandle<ManagedFollowing>({
+		read: (wanted) => {
+			asked.push(wanted);
+			return state != null
+				? { phase: "following", copy: { revision: "1", state }, calls: false }
+				: { phase: "refused", reason: refusal };
+		},
+	});
+	const session = fakeHandle<ManagedRoomsSession>({ following });
+	const view = (acts = true) =>
+		renderToStaticMarkup(
+			createElement(
+				RoomsProjectionProvider,
+				{ value: dm },
+				createElement(
+					ManagedSessionProvider,
+					{ value: session },
+					createElement(
+						ModalProvider,
+						null,
+						createElement(
+							ActAvailable.Provider,
+							{ value: acts },
+							createElement(ContinuedDirectTurn, {
+								link,
+								poster: "scout",
+								conversation: "dm",
+								mobile: false,
+								open: false,
+								onOpen: () => {},
+							}),
+						),
+					),
+				),
+			),
+		);
+	const failed = view();
+	assert(failed.includes('role="status"') && failed.includes(refusal), failed);
+	assert(failed.includes(`>${liveRetry}</`), failed);
+	assert(!failed.includes("data-asks"), failed);
+	state = WHOLE_FULL_SAMPLE;
+	const recovered = view();
+	assert(recovered.includes("data-asks") && recovered.includes(liveWaitingOnYou), recovered);
+	assert(!recovered.includes(refusal), recovered);
+	assert(!view(false).includes("data-asks"), "a parent gate withholds the Answer shortcut");
+	const sample = parseTranscript(WHOLE_FULL_SAMPLE);
+	assert(sample != null, "the generated transcript parses");
+	const entries = sample.entries.filter((entry) => entry.label !== "question" && entry.ended != null);
+	state = JSON.stringify({ ...sample, head: { ...sample.head, progress: "working" }, entries });
+	const working = view();
+	assert(working.includes('data-progress="working"') && !working.includes("data-asks"), working);
+	assert(working.includes(`aria-label="${liveOpenName(`scout, ${liveProgressWords.working}, run 5`)}"`), working);
+	state = JSON.stringify({ ...sample, head: { ...sample.head, progress: { closed: "done" } }, entries });
+	assertEquals(view(), "", "a finished turn no longer occupies the composer row");
+	assertEquals(asked, Array.from({ length: 5 }, () => sessionWanted(link, null).turn));
+	dm.dispose();
+});
+
 /** A line `from` said in the conversation, linking `links`. */
-function said(id: number, from: string, links: readonly [string, string][]): ChatItem {
-	return { kind: "chat", id, from, text: "", mine: false, at: id, links };
+function said(id: number, from: string, links: readonly [string, string][]) {
+	return { kind: "chat" as const, id, from, text: "", mine: false, at: id, links };
 }
 
 Deno.test("the chip row restores each bot's newest turn from the room or its thread", () => {

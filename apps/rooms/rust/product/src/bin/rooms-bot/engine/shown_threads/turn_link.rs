@@ -2,34 +2,42 @@
 use super::{Env, Handle, Kind, LineRef, Origin, Rooms, Shown, Watch};
 use crate::bot::{
 	engine::feed::Feed,
-	ledger::{AgentLine, MAX_OPEN, TurnId},
-	rooms::ConversationId,
+	ledger::{MAX_OPEN, TurnId},
+	rooms::{ConversationId, PublicationRoutes},
 };
 use rooms_application::agents::thread::Asked;
 use std::{
 	collections::{BTreeMap, VecDeque},
-	rc::Rc,
+	rc::{Rc, Weak},
 };
+use tokio::sync::watch;
+mod agent_line;
+mod view_budget;
+pub(in crate::bot::engine) use agent_line::settle_line;
+use agent_line::{AgentNumber, Source, source};
+pub(super) use view_budget::{Disposition, open_standing, retire};
+pub(in crate::bot::engine) use view_budget::{host_transcript, withdraw_unlinked};
 
 type Place<'a> = (TurnId, &'a ConversationId, Kind);
-type Source = (Asked, Option<u64>);
-
 pub(super) struct Turn {
 	id: TurnId,
 	conversation: ConversationId,
 	kind: Kind,
 	feed: Rc<Feed>,
 	source: Source,
+	publication: Rc<watch::Sender<()>>,
 }
 
 pub(super) enum Job {
-	Open(View),
+	Open(View, Option<Box<super::One>>),
 	List(Handle, Turn),
 	Reseat(Handle, ConversationId),
+	RetryRetirement(Handle, Disposition),
 }
 
 pub(super) struct View {
 	origin: Origin,
+	admitted: u64,
 	stem: String,
 	turn: Option<Turn>,
 }
@@ -39,11 +47,23 @@ pub(super) struct Shared {
 	watch: Option<Watch>,
 	waiting: VecDeque<View>,
 	active: BTreeMap<String, Opening>,
+	unconfirmed: view_budget::Unconfirmed,
 }
 
 struct Opening {
-	turn: Option<Handle>,
+	origin: Origin,
+	admitted: u64,
+	turn: Option<(Handle, Weak<watch::Sender<()>>)>,
 	retired: bool,
+}
+
+impl Opening {
+	fn retire(&mut self) {
+		self.retired = true;
+		if let Some(done) = self.turn.as_ref().and_then(|(_, done)| done.upgrade()) {
+			done.send_replace(());
+		}
+	}
 }
 
 impl Shared {
@@ -56,12 +76,42 @@ impl Shared {
 		self.watch.clone()
 	}
 
+	pub(super) fn retire_departed(&mut self, departed: impl Fn(&Origin, u64) -> bool) {
+		self.waiting.retain(|view| !departed(&view.origin, view.admitted));
+		for active in self.active.values_mut() {
+			if departed(&active.origin, active.admitted) {
+				active.retire();
+			}
+		}
+	}
+
+	pub(super) fn inspected(&mut self, routes: &PublicationRoutes) -> bool {
+		self.unconfirmed.inspect(routes.probe(), routes.connection())
+	}
+
+	pub(super) fn host_has_ended(&self, handle: Handle) -> bool {
+		self.unconfirmed.host_has_ended(handle)
+	}
+
 	pub(super) fn forget(&mut self, stem: &str) {
 		self.waiting.retain(|view| view.stem != stem);
 		if let Some(active) = self.active.get_mut(stem) {
-			active.retired = true;
+			active.retire();
 		}
 	}
+
+	pub(super) fn reset(&mut self) {
+		self.watch = None;
+		self.waiting.clear();
+		// Each in-flight open still owns its place until its writes settle.
+		for active in self.active.values_mut() {
+			active.retire();
+		}
+	}
+}
+
+pub(in crate::bot::engine) fn host_has_ended(shown: &Shown, handle: Handle) -> bool {
+	shown.shared.borrow().host_has_ended(handle)
 }
 
 /// The shown session sends one turn at a time so its history stays in order.
@@ -71,14 +121,30 @@ impl Shared {
 pub(super) struct Pending {
 	last: Option<Handle>,
 	waiting: VecDeque<Turn>,
+	publication: Weak<watch::Sender<()>>,
 	/// Repeated seat changes require a single read of the current seat.
 	reseat: bool,
 	sending: bool,
 }
 
+impl Pending {
+	pub(super) fn retire(&mut self) {
+		self.waiting.clear();
+		if let Some(done) = self.publication.upgrade() {
+			done.send_replace(());
+		}
+	}
+}
+
 /// An existing session can show a new turn while it waits for the shared
 /// provider. The turn keeps its original route when the provider is busy.
-pub(in crate::bot::engine) fn queued<R: Rooms>(env: &Env<'_, R>, place: Place<'_>, stem: &str, feed: &Rc<Feed>) {
+pub(in crate::bot::engine) fn queued<R: Rooms>(
+	env: &Env<'_, R>,
+	id: TurnId,
+	origin: &Origin,
+	stem: &str,
+	feed: &Rc<Feed>,
+) {
 	// A view being opened by an earlier turn must list that turn first.
 	if env.shown_threads.shared.borrow().busy(stem) {
 		return;
@@ -88,11 +154,12 @@ pub(in crate::bot::engine) fn queued<R: Rooms>(env: &Env<'_, R>, place: Place<'_
 		.held
 		.borrow()
 		.iter()
-		.find(|one| one.stem == stem)
+		.find(|one| one.stem == stem && one.origin == *origin)
 		.map(|one| one.handle);
 	if let Some(shown) = shown {
-		let source = source(env, place.0);
-		if source.1.is_some() {
+		let source = source(env, id);
+		if matches!(source.1, AgentNumber::Settled(Some(_))) {
+			let place = (id, &origin.conversation, origin.kind);
 			enqueue(&env.shown_threads, shown, place, feed, source);
 		}
 	}
@@ -104,11 +171,17 @@ pub(in crate::bot::engine) async fn running<R: Rooms>(
 	feed: &Rc<Feed>,
 	shown: Handle,
 ) {
-	publish(env, shown, place, feed, source(env, place.0)).await;
+	publish(env, shown, place, feed, source(env, place.0), None).await;
 }
 
-/// Bind the current worker's watch now. The publisher can open the room
-/// view later, without holding up the worker or replacing it with an old watch.
+/// Rebind existing views and pending publications to the shared worker.
+pub(in crate::bot::engine) fn bind_shared_worker(shown: &Shown, watch: &Watch) {
+	shown.shared.borrow_mut().watch = Some(watch.clone());
+	shown.update_shared_watch(watch);
+}
+
+/// Bind the current worker and queue a view for a turn's conversation.
+/// The publisher can open it later without holding up the worker.
 pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 	env: &Env<'_, R>,
 	watch: Watch,
@@ -117,9 +190,8 @@ pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 	turn: Option<(TurnId, &Rc<Feed>)>,
 ) {
 	let shown = &env.shown_threads;
+	bind_shared_worker(shown, &watch);
 	let mut shared = shown.shared.borrow_mut();
-	shared.watch = Some(watch.clone());
-	shown.update_shared_watch(&watch);
 	let held = shown.held.borrow();
 	if !admit_view(&held, &mut shared, stem) {
 		return;
@@ -132,7 +204,8 @@ pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 			|| shared
 				.active
 				.get(stem)
-				.is_some_and(|active| active.turn == Some(handle))
+				.and_then(|active| active.turn.as_ref())
+				.is_some_and(|(listed, _)| *listed == handle)
 			|| shared
 				.waiting
 				.iter()
@@ -143,10 +216,12 @@ pub(in crate::bot::engine) fn shared_view<R: Rooms>(
 			kind: origin.kind,
 			feed: feed.clone(),
 			source: source(env, id),
+			publication: feed.publishing(),
 		})
 	});
 	shared.waiting.push_back(View {
 		origin: origin.clone(),
+		admitted: env.rooms.publication_probe(),
 		stem: stem.to_owned(),
 		turn,
 	});
@@ -199,6 +274,7 @@ fn enqueue(shown: &Shown, handle: Handle, (id, conversation, kind): Place<'_>, f
 		kind,
 		feed: feed.clone(),
 		source,
+		publication: feed.publishing(),
 	});
 	shown.news.notify_one();
 }
@@ -213,8 +289,10 @@ pub(super) fn reseated(shown: &Shown, changed: &[ConversationId]) {
 	}
 }
 
-pub(super) fn ready(shown: &Shown, active: usize) -> Vec<Job> {
+pub(super) fn ready<R: Rooms>(env: &Env<'_, R>, active: usize, retiring: usize) -> Vec<Job> {
 	let slots = MAX_OPEN.saturating_sub(active);
+	let shown = &env.shown_threads;
+	let retiring = retiring + shown.retiring.borrow().len();
 	let mut held = shown.held.borrow_mut();
 	let mut shared = shown.shared.borrow_mut();
 	let mut ready: Vec<_> = held
@@ -224,7 +302,9 @@ pub(super) fn ready(shown: &Shown, active: usize) -> Vec<Job> {
 			let job = if std::mem::take(&mut one.turn_links.reseat) {
 				Job::Reseat(one.handle, one.origin.conversation.clone())
 			} else {
-				Job::List(one.handle, one.turn_links.waiting.pop_front()?)
+				let turn = one.turn_links.waiting.pop_front()?;
+				one.turn_links.publication = Rc::downgrade(&turn.publication);
+				Job::List(one.handle, turn)
 			};
 			one.turn_links.sending = true;
 			Some(job)
@@ -232,21 +312,47 @@ pub(super) fn ready(shown: &Shown, active: usize) -> Vec<Job> {
 		.take(slots)
 		.collect();
 	while ready.len() < slots {
+		let Some((handle, disposition)) = shared.unconfirmed.ready() else {
+			break;
+		};
+		ready.push(Job::RetryRetirement(handle, disposition));
+	}
+	while ready.len() < slots && !shared.waiting.is_empty() {
+		let space = view_budget::space(env, &held, &shared, retiring);
 		let Some(at) = shared.waiting.iter().position(|view| {
-			!shared.active.contains_key(&view.stem)
+			view.turn.as_ref().is_none_or(|turn| matches!(turn.source.1, AgentNumber::Settled(_)))
+				&& !shared.active.contains_key(&view.stem)
 				&& !held.iter().any(|one| one.stem == view.stem && one.turn_links.sending)
+				// A view from the same saved workspace may own a different DM callback.
+				// Leave the new view pending until inspection retires the old one.
+				&& held.iter().find(|one| one.stem == view.stem).map_or_else(
+					|| space.can_open(),
+					|one| one.origin == view.origin,
+				)
 		}) else {
 			break;
 		};
 		let Some(view) = shared.waiting.remove(at) else { break };
+		let archive = if let Some(at) = held.iter().position(|one| one.stem == view.stem) {
+			let one = held.remove(at);
+			held.push(one);
+			None
+		} else {
+			space.evict(&mut held)
+		};
 		shared.active.insert(
 			view.stem.clone(),
 			Opening {
-				turn: view.turn.as_ref().map(|turn| turn.feed.handle()),
+				origin: view.origin.clone(),
+				admitted: view.admitted,
+				turn: view
+					.turn
+					.as_ref()
+					.map(|turn| (turn.feed.handle(), Rc::downgrade(&turn.publication))),
 				retired: false,
 			},
 		);
-		ready.push(Job::Open(view));
+		ready.push(Job::Open(view, archive));
 	}
 	ready
 }
@@ -257,14 +363,28 @@ pub(super) fn retirement_ready(one: &super::One, shared: &Shared) -> bool {
 
 pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 	let shown = match job {
-		Job::Open(view) => {
-			let View { origin, stem, turn } = view;
-			let shown = super::show(env, None, origin, &stem).await;
-			let current = env.shown_threads.shared.borrow().watch_for(&stem).is_some();
+		Job::Open(view, archive) => {
+			if let Some(old) = archive
+				&& !retire(env, old.handle, Disposition::Archive(super::Status::Closed), Some(&old)).await
+			{
+				// Cleanup took over the capacity reservation for the exact object.
+				// The new turn remains reachable through its agent line.
+				env.shown_threads.shared.borrow_mut().active.remove(&view.stem);
+				return;
+			}
+			let View {
+				origin,
+				admitted,
+				stem,
+				turn,
+			} = view;
+			let shown = super::show(env, None, origin, &stem, admitted).await;
 			if let Some(shown) = shown
 				&& let Some(turn) = turn
-				&& current
-			{
+				&& {
+					let shared = env.shown_threads.shared.borrow();
+					shared.watch_for(&stem).is_some() && !shared.host_has_ended(shown)
+				} {
 				list(env, shown, turn).await;
 			}
 			env.shown_threads.shared.borrow_mut().active.remove(&stem);
@@ -278,41 +398,57 @@ pub(super) async fn show<R: Rooms>(env: &Env<'_, R>, job: Job) {
 			super::publish(env, shown, &conversation).await;
 			shown
 		}
+		Job::RetryRetirement(handle, disposition) => {
+			let recovered = disposition.apply(env, handle).await.is_ok();
+			env.shown_threads
+				.shared
+				.borrow_mut()
+				.unconfirmed
+				.settled(handle, (!recovered).then(|| env.rooms.publication_probe()));
+			if recovered {
+				env.operator.withdrawal_confirmed(handle).await;
+			}
+			return;
+		}
 	};
 	let mut held = env.shown_threads.held.borrow_mut();
 	let mut retiring = env.shown_threads.retiring.borrow_mut();
 	if let Some(one) = held
 		.iter_mut()
-		.chain(retiring.iter_mut())
+		.chain(retiring.iter_mut().map(|retired| &mut retired.view))
 		.find(|one| one.handle == shown)
 	{
 		one.turn_links.sending = false;
 	}
 }
 
-fn source<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Source {
-	let ledger = env.ledger.borrow();
-	let line = match ledger.agent_line(id) {
-		Some(AgentLine::Posted { line, .. }) => Some(*line),
-		_ => None,
-	};
-	(ledger.asked(id), line)
-}
-
-async fn publish<R: Rooms>(env: &Env<'_, R>, shown: Handle, place: Place<'_>, feed: &Feed, (asked, number): Source) {
+async fn publish<R: Rooms>(
+	env: &Env<'_, R>,
+	shown: Handle,
+	place: Place<'_>,
+	feed: &Feed,
+	(asked, number): Source,
+	linked: Option<&watch::Sender<()>>,
+) {
 	let line = match number {
-		Some(number) => agent_line(env, place, number).await,
-		None => None,
+		AgentNumber::Settled(Some(number)) => agent_line(env, place, number).await,
+		_ => None,
 	};
 	let (_, conversation, kind) = place;
 	let posted = line.is_some();
-	link(env, feed, shown, (asked, line)).await;
+	link(env, feed, shown, (asked, line), linked).await;
 	if posted && kind == Kind::Room {
 		super::publish(env, shown, conversation).await;
 	}
 }
 
-async fn link<R: Rooms>(env: &Env<'_, R>, feed: &Feed, shown: Handle, listing: (Asked, Option<LineRef>)) {
+async fn link<R: Rooms>(
+	env: &Env<'_, R>,
+	feed: &Feed,
+	shown: Handle,
+	listing: (Asked, Option<LineRef>),
+	linked: Option<&watch::Sender<()>>,
+) {
 	let listed = env.shown_threads.held.borrow().iter().any(|one| {
 		one.handle == shown
 			&& one
@@ -325,6 +461,9 @@ async fn link<R: Rooms>(env: &Env<'_, R>, feed: &Feed, shown: Handle, listing: (
 		return;
 	}
 	feed.thread(env.rooms, shown).await;
+	if let Some(linked) = linked {
+		linked.send_replace(());
+	}
 	super::turn(env, shown, feed, listing).await;
 }
 
@@ -352,47 +491,10 @@ async fn list<R: Rooms>(env: &Env<'_, R>, shown: Handle, turn: Turn) {
 		(turn.id, &turn.conversation, turn.kind),
 		&turn.feed,
 		turn.source,
+		Some(&turn.publication),
 	)
 	.await;
 }
 
 #[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn a_stalled_conversations_newest_card_leaves_room_for_an_unrelated_view() {
-		let mut shared = Shared::default();
-		let room = "busy-room";
-		shared.active.insert(
-			room.into(),
-			Opening {
-				turn: None,
-				retired: false,
-			},
-		);
-		for at in 0..MAX_OPEN {
-			shared.waiting.push_back(View {
-				origin: Origin {
-					conversation: ConversationId::new(format!("waiting-{at}")),
-					kind: Kind::Room,
-					direct_scope: None,
-				},
-				stem: room.into(),
-				turn: None,
-			});
-		}
-
-		assert!(!admit_view(&[], &mut shared, room));
-		assert!(admit_view(&[], &mut shared, "ready-room"));
-		assert_eq!(shared.waiting.len(), MAX_OPEN - 1);
-		assert_eq!(
-			shared.waiting.front().unwrap().origin.conversation.as_str(),
-			"waiting-0"
-		);
-		assert_eq!(
-			shared.waiting.back().unwrap().origin.conversation.as_str(),
-			format!("waiting-{}", MAX_OPEN - 2)
-		);
-	}
-}
+mod tests;

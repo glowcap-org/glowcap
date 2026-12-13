@@ -102,8 +102,9 @@ export interface LiveKind<Reading extends LiveLineReading = LiveReading> {
 	/** The reading of a copy's state text, or null when the page cannot read
 	 * it. `call` is how its drawings call a control, or null when this view
 	 * calls none, and then they draw none. `under` is how they reach what was
-	 * opened beneath the object, or null in a view that opens nothing. */
-	read(state: string, call: LiveCall | null, under: LiveUnder | null): Reading | null;
+	 * opened beneath the object, or null in a view that opens nothing.
+	 * `readOnly` marks a retained copy with no live authority. */
+	read(state: string, call: LiveCall | null, under: LiveUnder | null, readOnly?: boolean): Reading | null;
 }
 
 /** How an opened card is shaped: as wide as text is read, as wide as the
@@ -120,6 +121,7 @@ export interface LiveDrawn<Value> {
 	readonly value: Value;
 	readonly call: LiveCall | null;
 	readonly under: LiveUnder | null;
+	readonly readOnly?: boolean;
 }
 
 /** What a line draws of a kind. The value a state parses to is private to the row. */
@@ -191,9 +193,9 @@ export function defineLineKind<Value>(parts: LineParts<Value>): LiveLineKind {
 	return {
 		icon: parts.icon,
 		shape: parts.shape ?? "read",
-		read(state, call, under) {
+		read(state, call, under, readOnly) {
 			const value = parts.parse(state);
-			return value == null ? null : lineReading(parts, value, { value, call, under });
+			return value == null ? null : lineReading(parts, value, { value, call, under, readOnly });
 		},
 	};
 }
@@ -203,10 +205,10 @@ export function defineKind<Value>(line: LineParts<Value>, opened: OpenedParts<Va
 	return {
 		icon: line.icon,
 		shape: line.shape ?? "read",
-		read(state, call, under) {
+		read(state, call, under, readOnly) {
 			const value = line.parse(state);
 			if (value == null) return null;
-			const drawn = { value, call, under };
+			const drawn = { value, call, under, readOnly };
 			return {
 				...lineReading(line, value, drawn),
 				opened: {

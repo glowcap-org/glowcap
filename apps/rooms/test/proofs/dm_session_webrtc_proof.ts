@@ -126,6 +126,9 @@ const web = spawnWeb({
 		GLOWCAP_ROOMS_CAPABILITIES: "trace",
 		GLOWCAP_ROOMS_TRACE_PORT: "0",
 		GLOWCAP_RELAY_TCP_PEERS: `127.0.0.1:${sessionPort}`,
+		GLOWCAP_ROOMS_ICE_SERVERS: "",
+		GLOWCAP_ROOMS_TURN_CREDENTIALS_URL: "",
+		GLOWCAP_ROOMS_TURN_BEARER_TOKEN: "",
 	},
 	stdout: "piped",
 	stderr: "piped",
@@ -136,6 +139,10 @@ const httpPort = await webPort(web);
 let browser: Browser | null = null;
 let viewer: { close(): Promise<void> } | null = null;
 try {
+	const ice = await fetch(`http://127.0.0.1:${httpPort}/ice`);
+	if (!ice.ok) fail(`the loopback front refused its ICE configuration (HTTP ${ice.status})`);
+	const servers: unknown = await ice.json();
+	if (!Array.isArray(servers) || servers.length !== 0) fail("the loopback front supplied external ICE servers");
 	const roomPort = await roomPortOf(httpPort);
 	const sturdyref = await traceRef;
 	const webrtcSessions = new Set<string>();
@@ -146,7 +153,11 @@ try {
 		if (record.transport === "keyed-relay") sawRelay = true;
 	});
 
-	browser = await chromium.launch({ args: ["--no-sandbox"] });
+	// The native peer and browser share this host. Use numeric candidates so
+	// the proof works on runners without a working multicast resolver.
+	browser = await chromium.launch({
+		args: ["--no-sandbox", "--disable-features=WebRtcHideLocalIpsWithMdns"],
+	});
 	const bob = await joinAs(browser, MEMBER, sturdyref, null);
 
 	// The process has no relay and gathers only host candidates, so the dial

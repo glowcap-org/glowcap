@@ -412,13 +412,7 @@ impl Rooms for Attached {
 	}
 
 	async fn undeclared_room(&self) -> Result<Option<(ConversationId, Base)>, RoomsError> {
-		let live = self.live().await?;
-		let snapshot = match live.view.snapshot().await {
-			Ok(snapshot) => snapshot,
-			Err(cause) => return Err(self.failed(&live, cause, Ask::Read).await),
-		};
-		let room = names::undeclared_room_name(snapshot.intent.conversations.as_slice());
-		Ok(room.map(|room| (ConversationId::new(room), Base(snapshot.revision))))
+		publications::undeclared_room(self).await
 	}
 
 	async fn room_needs_kind(&self) {
@@ -548,32 +542,30 @@ impl Rooms for Attached {
 		self.answered(&live, Ask::Send, released, map::handback).await
 	}
 	async fn host<K: super::Live>(&self, state: &K, share: &Share) -> Result<Hosted, RoomsError> {
-		let handle = self
-			.hosting(None, async |live, hosting| {
-				let object = hosting.open(state, None).await?;
-				Ok(Handle {
-					connection: live.number,
-					object,
-				})
-			})
-			.await?;
-		match self.share::<K>(handle, share, None).await {
-			Ok(share) => Ok(Hosted {
-				handle,
-				link: share.link,
-			}),
-			Err(unlinked) => {
-				if let Err(error) = self.withdraw(handle).await {
-					// tolerant: the session ends the object with the connection.
-					self.log.line(&format!(
-						"withdrawing a {} that was not linked: {}",
-						K::KIND,
-						error.message
-					));
-				}
-				Err(unlinked)
-			}
-		}
+		self.host_shown(state, share).await
+	}
+	async fn host_transcript(
+		&self,
+		state: &super::Transcript,
+		share: &Share,
+		until: tokio::time::Instant,
+	) -> Result<Hosted, super::TranscriptHostError> {
+		self.host_turn_transcript(state, share, until).await
+	}
+	async fn open_standing_thread(
+		&self,
+		state: &rooms_application::agents::thread::Thread,
+		limit: std::time::Duration,
+	) -> Result<Handle, super::OpenLiveError> {
+		self.open_standing(state, limit).await
+	}
+	async fn open_operator(
+		&self,
+		state: &rooms_application::agents::bot::Bot,
+		connection: u64,
+		limit: std::time::Duration,
+	) -> Result<Handle, super::OpenLiveError> {
+		self.open_operator_on(state, connection, limit).await
 	}
 	async fn open<K: super::Live>(
 		&self,
@@ -617,6 +609,12 @@ impl Rooms for Attached {
 	}
 	async fn publication_seats_changed(&self) -> Vec<ConversationId> {
 		self.publications.next().await
+	}
+	fn publication_probe(&self) -> u64 {
+		self.publications.probe()
+	}
+	async fn publication_routes(&self) -> super::PublicationRoutes {
+		self.publications.routes().await
 	}
 	async fn publish_thread(
 		&self,

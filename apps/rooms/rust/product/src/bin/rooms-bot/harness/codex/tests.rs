@@ -252,11 +252,12 @@ fn a_stream_cut_short_has_no_answer_and_unknown_lines_yield_nothing() {
 fn an_exit_is_a_crash_unless_it_was_clean() {
 	let exit = |code, tail| codex().exit(code, tail);
 	assert_eq!(exit(Some(0), ""), None);
-	let (kind, detail) = exit(
-		Some(1),
-		"Error: thread/resume: no rollout found for thread id x (code -32600)\n",
-	)
-	.unwrap();
+	let missing = "Error: thread/resume: no rollout found for thread id x (code -32600)\n";
+	let (kind, detail) = exit(Some(1), missing).unwrap();
+	assert!(codex().resume_missing_at_exit("x", Some(1), missing));
+	assert!(!codex().resume_missing_at_exit("y", Some(1), missing));
+	assert!(!codex().resume_missing_at_exit("x", None, missing));
+	assert!(!codex().resume_missing_at_exit("x", Some(1), "Error: failed to start"));
 	assert_eq!(kind, FailureKind::Crash);
 	assert!(detail.contains("no rollout found"));
 	assert_eq!(exit(None, "").map(|(kind, _)| kind), Some(FailureKind::Crash));

@@ -23,7 +23,7 @@ use super::{
 use std::path::PathBuf;
 
 /// Run the adapter `args` names until its client closes its input.
-pub fn run(args: &[String]) -> Result<(), Error> {
+pub async fn run(args: &[String]) -> Result<(), Error> {
 	let [plug, options @ ..] = args else {
 		return Err(Error::Usage("adapter names its plug: pi".into()));
 	};
@@ -51,6 +51,7 @@ pub fn run(args: &[String]) -> Result<(), Error> {
 				"pi",
 				pi::Pi::new(sessions, home, extensions, permission),
 			))
+			.await
 		}
 		other => Err(Error::Usage(format!("adapter has no plug named {other:?}"))),
 	}

@@ -1,10 +1,11 @@
-//! The built-in adapter can confirm a marked response's write to the provider
-//! pipe. This private exchange reports transport delivery, not consumption.
-use crate::bot::harness::lines;
-use serde_json::{Value, json};
+//! A marked response's provider write reports on the built-in adapter's
+//! stderr, which is drained independently of ordered transcript output.
+use serde_json::Value;
+use std::io::{self, Write};
 
-const KEY: &str = "dev.glowcap.answerWritten";
-const METHOD: &str = "_glowcap/answerWritten";
+const KEY: &str = "dev.glowcap.answerWrittenStderr";
+pub const START: u8 = 0x1e;
+const PREFIX: &str = "\x1eGlowcap answer ";
 
 pub fn offer(message: &mut Value) {
 	message["_meta"][KEY] = Value::Bool(true);
@@ -29,20 +30,23 @@ pub fn take_mark(response: &mut Value) -> Option<u64> {
 	token
 }
 
-pub fn notification(receipt: u64, written: bool) -> String {
-	lines::line(&json!({"jsonrpc": "2.0", "method": METHOD, "params": {"receipt": receipt, "written": written}}))
+pub fn report(receipt: u64, written: bool) {
+	// best-effort: a missing receipt lets the client's write deadline settle it.
+	let _ = writeln!(io::stderr().lock(), "{PREFIX}{receipt:016x} {}", u8::from(written));
 }
 
-/// Consume even a malformed private notification without publishing it as
-/// agent output. Only a complete, unambiguously typed receipt can settle.
-pub fn read(line: &str) -> Option<Option<(u64, bool)>> {
-	if !line.contains(METHOD) {
+pub fn read(line: &[u8]) -> Option<(u64, bool)> {
+	let line = line.strip_prefix(PREFIX.as_bytes())?;
+	let [hex @ .., b' ', written, b'\n'] = line else {
+		return None;
+	};
+	if hex.len() != 16 || !hex.iter().all(u8::is_ascii_hexdigit) {
 		return None;
 	}
-	let value = lines::parse(line)?;
-	if value["method"].as_str() != Some(METHOD) || value.get("id").is_some() {
-		return None;
+	let receipt = u64::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
+	match written {
+		b'0' => Some((receipt, false)),
+		b'1' => Some((receipt, true)),
+		_ => None,
 	}
-	let params = &value["params"];
-	Some(params["receipt"].as_u64().zip(params["written"].as_bool()))
 }

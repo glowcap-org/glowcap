@@ -35,8 +35,11 @@ implementation as the authority in prose.
 
 ## Discipline
 
-- Use the [bend-laws skill](../skills/bend-laws/SKILL.md) when adding
-  property coverage or replacing repeated cases of a deterministic rule.
+- Prefer a [Bend law](../skills/bend-laws/SKILL.md) for deterministic
+  behavior. When changing a covered rule, consolidate repeated cases into
+  its law when the model can express their guarantees. Keep focused
+  implementation witnesses for the distinct paths, effects, and regressions
+  the law cannot exercise.
 - A proof that reads rendered prose does so through the catalog or a marker
   the catalog owns. Rewording user-visible text means sweeping the test page
   helpers for the replaced wording in the same change, or the mismatch reads as
@@ -88,7 +91,6 @@ implementation as the authority in prose.
   Wire each into its layer's `fuzz_test.zig` replay.
 - `test/support`: shared helpers, including copy utilities.
 - `test/interface`: compiler descriptions and independent application message fixtures.
-- `test/rooms`: Rooms product laws, with live witnesses in the owning app.
 - `test/api_surface_test.zig`: references every exported declaration.
 - The root of `test/`: the compile roots, which are the suite roots, the
   LMDB and SQLite suite roots, and the process probes. A Zig module is bounded

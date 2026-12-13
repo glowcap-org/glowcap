@@ -348,14 +348,14 @@ fn a_success_subtype_with_is_error_is_a_failure() {
 }
 
 #[test]
-fn a_resume_of_an_unknown_session_is_a_crash_with_the_reason() {
+fn a_resume_of_an_unknown_session_names_the_missing_session() {
 	assert_eq!(
 		replay(&claude(), FAIL_RESUME),
 		vec![
-			Signal::Failure(
-				FailureKind::Crash,
-				"No conversation found with session ID: 11111111-2222-4333-8444-555555555555".into()
-			),
+			Signal::ResumeMissing {
+				session: "11111111-2222-4333-8444-555555555555".into(),
+				detail: "No conversation found with session ID: 11111111-2222-4333-8444-555555555555".into(),
+			},
 			Signal::Answered(None)
 		]
 	);

@@ -1,6 +1,7 @@
 //! What the owner is asked to do, in the order it was asked.
 use glowcap::{Argument, Ref, Resolver, Session};
 use rooms_application::{
+	failure::FailureCode,
 	live::{
 		Depth, FollowerId,
 		hosting::{self, ObjectId, Reach, Refusal, ShareLifetime},
@@ -88,6 +89,15 @@ pub(super) fn room<C: PartialEq, L: PartialEq>(
 	Ok(())
 }
 
+/// Both the queue and the object table can run out of room before taking an
+/// open. Their refusal proves that no object was made.
+pub(super) fn admission_line(refusal: Refusal) -> String {
+	match refusal {
+		full @ Refusal::Full => FailureCode::AdmissionBusy.line(full),
+		other => other.into(),
+	}
+}
+
 /// One thing for the owner to do, in the order it was asked. `from` is the
 /// connection a request arrived over, and one from this host has none.
 pub(super) enum Job {
@@ -173,6 +183,7 @@ impl Job {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use rooms_application::failure::Failure;
 
 	/// An asker whose connections and lifetimes are numbers.
 	type Asked = Asker<u8, u32>;
@@ -195,7 +206,12 @@ mod tests {
 		assert_eq!(room(full(), &Asker::Reader(Some(0))), Err(Refusal::Full));
 		assert_eq!(room(full(), &Asker::Desk(0)), Ok(()));
 		let desk = || core::iter::repeat_n(Some(Asked::Desk(0)), MAX_ASKED);
-		assert_eq!(room(desk(), &Asker::Desk(0)), Err(Refusal::Full));
+		let refused = room(desk(), &Asker::Desk(0)).unwrap_err();
+		assert_eq!(refused, Refusal::Full);
+		let line = admission_line(refused);
+		let failure = Failure::parse(&line).unwrap();
+		assert_eq!(failure.code, FailureCode::AdmissionBusy);
+		assert!(failure.refused_before_dispatch());
 		assert_eq!(room(desk(), &Asker::Desk(1)), Ok(()));
 	}
 

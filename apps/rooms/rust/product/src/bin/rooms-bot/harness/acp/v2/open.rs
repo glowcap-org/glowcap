@@ -1,4 +1,4 @@
-use super::{Session, audience::ORIGIN_PROMPT};
+use super::{Client, Exchanged, Session, audience::ORIGIN_PROMPT, lines, run};
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 
@@ -9,9 +9,9 @@ use std::collections::{BTreeSet, VecDeque};
 /// so a prompt is matched to its work by message id. An adapter that
 /// never echoes leaves the run owed until its deadline.
 /// The agent may write a user message of its own. A shared session waits to
-/// match its first echo to an insertion reply before showing work to the new
-/// audience. A turn that was cancelled or failed owns nothing it sends after,
-/// so the prompts it left are dropped as the adapter answers them.
+/// match each candidate echo to the insertion reply. A turn that was
+/// cancelled or failed owns nothing it sends after, so the prompts it left
+/// are dropped as the adapter answers them.
 pub(super) struct Open {
 	pub(super) session: Session,
 	/// Whether the agent last reported foreground work under way.
@@ -179,10 +179,10 @@ impl Open {
 		};
 		if self.deferred.lines.is_empty()
 			&& (self.dropped
-				|| self.joined_work()
 				|| self.inserting.is_empty()
 				|| echo.is_none_or(|id| {
 					self.unechoed.contains(id)
+						|| self.echoed.contains(id)
 						|| self.finished.contains(id)
 						|| self.abandoned.iter().any(|old| old == id)
 				})) {
@@ -205,11 +205,14 @@ impl Open {
 		Ok(true)
 	}
 
-	/// The first echo can now be placed against a known insertion, or every
-	/// insertion is answered and any remaining candidates belong to no turn.
+	/// The insertion reply identifies any buffered echo that belongs to this
+	/// turn. Shared sessions send one insertion request at a time.
 	pub(super) fn ready_to_replay(&self) -> bool {
+		self.has_deferred() && (self.dropped || self.inserting.is_empty())
+	}
+
+	pub(super) fn has_deferred(&self) -> bool {
 		!self.deferred.lines.is_empty()
-			&& (self.dropped || self.inserting.is_empty() || !self.unechoed.is_disjoint(&self.deferred.echoes))
 	}
 
 	pub(super) fn deferred(&mut self) -> Vec<String> {
@@ -241,5 +244,27 @@ impl Open {
 		self.dropped = false;
 		self.finished.clear();
 		self.warned_unscoped = false;
+	}
+}
+
+impl Client {
+	/// An edit that waits for its diff begins before anything else the
+	/// adapter wrote after it.
+	pub(super) fn read_now(&mut self, line: &str, parsed: Option<Value>) -> Exchanged {
+		let before = parsed
+			.as_ref()
+			.map(|message| self.work.before(message))
+			.unwrap_or_default();
+		let mut out = run::read(self, line, parsed);
+		out.signals.splice(0..0, before);
+		out
+	}
+
+	pub(super) fn replay(&mut self, deferred: Vec<String>, out: &mut Exchanged) {
+		for line in deferred {
+			let read = self.read_now(&line, lines::parse(&line));
+			out.lines.extend(read.lines);
+			out.signals.extend(read.signals);
+		}
 	}
 }

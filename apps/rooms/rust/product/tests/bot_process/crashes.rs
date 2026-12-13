@@ -71,6 +71,55 @@ fn a_crashing_harness_is_retried_then_reported_once_and_the_bot_carries_on() {
 }
 
 #[test]
+fn a_shared_bot_preserves_ambiguous_resumes_and_surfaces_a_confirmed_loss() {
+	let rig = Rig::driven("bot-shared-resume-loss");
+	let bot = rig.serve(json!({"session-scope": ["bot"]}), None);
+	rig.direct(1, "c1", "reply:first");
+	assert_eq!(rig.wait_for_replies(1)[0]["text"], "first");
+	rig.wait_for_cursor(1);
+	assert!(bot.stop().success());
+	let workdir = rig.dir.join("agent-workspace");
+	let saved = rig.dir.join("shared-session.json");
+	let original = std::fs::read_to_string(&saved).unwrap();
+	let session = serde_json::from_str::<serde_json::Value>(&original).unwrap()["id"]
+		.as_str()
+		.unwrap()
+		.to_owned();
+
+	let bot = rig.serve(json!({}), None);
+	rig.direct(2, "c2", "reject-resume:should never run fresh");
+	let replies = rig.wait_for_replies(2);
+	assert!(replies[1]["text"].as_str().unwrap().contains("after 2 tries"));
+	assert_eq!(std::fs::read_to_string(&saved).unwrap(), original);
+	rig.direct(3, "c3", "reply:still here");
+	assert_eq!(rig.wait_for_replies(3)[2]["text"], "still here");
+
+	rig.direct(4, "c2", "missing-resume:should never run fresh");
+	let replies = rig.wait_for_replies(4);
+	assert!(
+		replies[3]["text"]
+			.as_str()
+			.unwrap()
+			.contains("lost its session history")
+	);
+	assert_eq!(
+		resumes(&workdir),
+		[
+			"-".to_owned(),
+			session.clone(),
+			session.clone(),
+			session.clone(),
+			session
+		]
+	);
+	assert_eq!(std::fs::read_to_string(&saved).unwrap().trim(), "null");
+	rig.direct(5, "c2", "reply:ready with fresh details");
+	assert_eq!(rig.wait_for_replies(5)[4]["text"], "ready with fresh details");
+	assert_eq!(resumes(&workdir).last().map(String::as_str), Some("-"));
+	assert!(bot.stop().success());
+}
+
+#[test]
 fn an_agent_that_never_finds_the_session_starts_a_new_one_within_the_turns_tries() {
 	let rig = Rig::driven("bot-lost-session");
 	let bot = rig.serve(json!({}), None);

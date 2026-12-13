@@ -12,6 +12,7 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_sample.ts";
 import { actBody, actText, type LineAct, type LinePlace } from "../../lib/room/thread_line.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
+import { liveStopName, liveWaitingOnYou } from "../../lib/text/live.ts";
 import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
@@ -33,7 +34,7 @@ import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider, turnLink } from "../../web/ui/live/place.ts";
-import { following, standing, wholeSample as fixtureSample, withHead } from "../../web/ui/live/sample.ts";
+import { following, standing, stopped, wholeSample as fixtureSample, withHead } from "../../web/ui/live/sample.ts";
 import { useStop } from "../../web/ui/live/transcript/Stop.tsx";
 import { holdsSetting, setBody } from "../../web/ui/live/thread/Settings.tsx";
 import { answerAct } from "../../web/ui/live/transcript/Request.tsx";
@@ -560,12 +561,20 @@ Deno.test("a turn's asker answers its question by an act on its step, and anothe
 			? { ...entry, content: { body: { request: { ...entry.content.body.request, control: null } } } }
 			: entry
 	);
-	const frame = frameOf(kindOf(TRANSCRIPT_KIND), following({ ...wholeSample, entries }), settles);
+	const waiting = standing({ ...wholeSample, entries }, "waiting");
+	const frame = frameOf(kindOf(TRANSCRIPT_KIND), following(waiting, "1", false), settles);
 	if (frame.form !== "reading") throw new Error("the turn reads");
 	const body = frame.reading.opened.body;
 	const read = (reader: string) => onPage(body, at(reader), HISTORY, { act: () => Promise.resolve() });
 	assert(read("ann").includes('data-size="small">Yes</button>'), "ann asked the turn, so they answer its question");
 	assert(!read("bo").includes("Yes</button>"), "bo did not ask it, so they read it waiting");
+	const retained = frameOf(kindOf(TRANSCRIPT_KIND), stopped(waiting, "unreachable"), settles);
+	assert(retained.form === "reading", "the retained record is still readable");
+	const place = { ...at("ann"), lineThread: WORD };
+	const record = onPage(h(LiveOpenedView, { frame: retained, onRetry: () => {} }), place);
+	assert(!record.includes("Yes</button>"), "a retained question offers no answer even while room posting works");
+	assert(!record.includes(liveStopName(waiting.head.title)), "a retained turn offers no stop");
+	assert(!record.includes(liveWaitingOnYou), "the retained wait does not call on this reader to answer");
 	assertEquals(JSON.parse(answerAct(8, '{"choice":0,"text":""}')), { entry: 8, answer: { choice: 0, text: "" } });
 	const approvals = entries.map((entry) => entry.label === "question" ? { ...entry, label: "approval" } : entry);
 	const approval = frameOf(kindOf(TRANSCRIPT_KIND), following({ ...wholeSample, entries: approvals }), settles);

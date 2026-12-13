@@ -1,20 +1,20 @@
 //! Opening a turn's feed: the record hosted, the agent line that links it
-//! posted and settled, and the share that line gives. A failure on the way
-//! leaves nothing hosted, and the turn runs as an ordinary one.
-use super::{Asker, Feed, HOSTING_DEADLINE, Inner, Lifecycle, OPENING_BOUND, Slot};
+//! posted and settled, and the share that line gives. A failed host leaves
+//! the turn with an ordinary reply. A committed line stays with delivery.
+use super::{Asker, Feed, HOSTING_DEADLINE, Inner, Lifecycle, OPENING_BOUND, Slot, answers::Answers};
 use crate::bot::{
 	config::Config,
 	engine::{
 		Env,
-		deliver::{settle_agent_line, within},
+		deliver::{Settling, settle_agent_line, within},
 		operator,
+		shown_threads::turn_link,
 	},
 	error::Error,
 	fault::{self, Fail},
 	ledger::{Asked, TurnId},
 	record::{Places, Record},
 	rooms::{Handle, Kind, LineLink, LineLinks, Place, Rooms, Share, Spot},
-	runner::Answering,
 	store, thread_words,
 };
 use rooms_application::{live::Controls, room::line_ref::LineRef};
@@ -40,6 +40,7 @@ pub async fn open<R: Rooms>(
 	env: &Env<'_, R>,
 	id: TurnId,
 	asked: &Asked,
+	reply_ends: Instant,
 	stop: &mut tokio::sync::watch::Receiver<bool>,
 ) {
 	if env.feeds.borrow().contains_key(&id) {
@@ -51,7 +52,13 @@ pub async fn open<R: Rooms>(
 		env.feeds.borrow_mut().insert(id, Slot::Without);
 		return;
 	}
-	let feed = match begin(env, id, asked).await {
+	// Shared turns spend at most a quarter of their remaining reply time
+	// preparing the optional record, even when the provider is idle.
+	let preparation = env.config.shared_session().then(|| {
+		let now = Instant::now();
+		now + (reply_ends.saturating_duration_since(now) / 4).min(HOSTING_DEADLINE)
+	});
+	let feed = match begin(env, (id, asked), preparation).await {
 		Ok(feed) => Rc::new(feed),
 		Err(cause) => {
 			env.store.log(&format!(
@@ -65,13 +72,24 @@ pub async fn open<R: Rooms>(
 	// The feed is in place before the line can post, so an act on the line
 	// finds it.
 	env.feeds.borrow_mut().insert(id, Slot::Feed(feed.clone()));
-	let (listed, settled) = tokio::join!(
-		operator::list(env, id, feed.handle()),
-		settle_agent_line(env, id, stop, Some(OPENING_BOUND))
-	);
-	if listed {
-		feed.listed();
-	}
+	let remaining = preparation.map_or(OPENING_BOUND, |until| until.saturating_duration_since(Instant::now()));
+	let settle = async {
+		if remaining.is_zero() {
+			Ok(Settling::Pending)
+		} else {
+			settle_agent_line(env, id, stop, Some(remaining)).await
+		}
+	};
+	let settled = if env.config.shared_session() {
+		env.operator.changed();
+		settle.await
+	} else {
+		let (listed, settled) = tokio::join!(operator::list(env, id, &feed), settle);
+		if !listed {
+			feed.listing_failed();
+		}
+		settled
+	};
 	if let Err(error) = settled {
 		// tolerant: the line settles in delivery, and a storage failure here
 		// meets the turn's own writes next.
@@ -82,7 +100,11 @@ pub async fn open<R: Rooms>(
 
 /// Host the record and post the line linking it, and give the feed. The
 /// failure is the cause to log.
-async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<Feed, String> {
+async fn begin<R: Rooms>(
+	env: &Env<'_, R>,
+	(id, asked): (TurnId, &Asked),
+	preparation: Option<Instant>,
+) -> Result<Feed, String> {
 	let said: Vec<&str> = asked.triggers.iter().map(|trigger| trigger.text.as_str()).collect();
 	let said = said.join("\n\n");
 	let stem = store::data_stem(&asked.conversation, env.ledger.borrow().scope(id));
@@ -125,10 +147,12 @@ async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<
 	let share = shown(env.config);
 	// Local work that can fail comes first, so a failure leaves nothing hosted.
 	let operation = crate::bot::identity::new_action(env.store.root()).map_err(|error| error.to_string())?;
-	let hosted = within(HOSTING_DEADLINE, env.rooms.host(record.transcript(), &share))
-		.await
-		.map_err(|error| error.message)?;
-	env.minted.record(hosted.link.link(), &asked.conversation);
+	let hosted = match preparation {
+		Some(until) if Instant::now() >= until => return Err("the transcript preparation budget elapsed".into()),
+		Some(until) => turn_link::host_transcript(env, record.transcript(), &share, until).await,
+		None => within(HOSTING_DEADLINE, env.rooms.host(record.transcript(), &share)).await,
+	}
+	.map_err(|error| error.message)?;
 	post(env, (id, asked), operation, hosted.handle, hosted.link.clone()).await?;
 	let feed = Feed {
 		inner: RefCell::new(Inner {
@@ -164,13 +188,10 @@ async fn begin<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<
 		// The askers answer a question by an act of their own, and the
 		// operator answers anything through its reference once it lists the
 		// turn.
-		answering: Cell::new(Answering {
-			questions: question_askers,
-			approvals: false,
-		}),
-		replied: RefCell::new(None),
+		answers: Answers::new(question_askers),
 		direct: RefCell::new(super::direct::State::from_asked(asked)),
 		thread_write: Default::default(),
+		publication: Default::default(),
 	};
 	Ok(feed)
 }
@@ -238,9 +259,12 @@ pub(in crate::bot::engine) fn shown(config: &Config) -> Share {
 	}
 }
 
-/// Withdraw the object hosted for turn `id`, which no agent line links, so a
-/// failed opening leaves nothing hosted.
+/// Withdraw a transcript whose agent line could not be recorded.
 async fn withdraw<R: Rooms>(env: &Env<'_, R>, id: TurnId, handle: Handle) {
+	if env.config.shared_session() {
+		turn_link::withdraw_unlinked(&env.shown_threads, handle);
+		return;
+	}
 	if let Err(error) = within(HOSTING_DEADLINE, env.rooms.withdraw(handle)).await {
 		// tolerant: the object lasts only as the connection does, and nothing
 		// links it.

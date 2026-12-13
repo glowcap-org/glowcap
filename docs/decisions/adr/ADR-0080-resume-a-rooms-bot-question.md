@@ -59,11 +59,15 @@ The replacement may answer or stop the pending turn and receive its final
 reply under the original posting grant. The bot records the new reply route
 before acknowledging a transfer. Final delivery posts a new line there.
 The bot keeps its original turn and work directory. Other private work,
-including files and reminders, stays with its original posting grant. Explicit
-close revokes a continuation bound to that conversation or staged to move into
-it. Completion, expiry and owner loss also retire the continuation. A restarted
-bot retires a continued turn whose live owner ended. Reopening a nickname
-carries no prior authority.
+including files and reminders, stays with its original posting grant.
+Settling the question retires redemption. The admitted replacement can
+reopen the live turn on its exact route while the runner works and its saved
+watch is retained. Explicit close removes the watch and revokes a
+continuation bound to that conversation or staged to move into it. Completion,
+expiry and owner loss also retire the continuation. When the live runner ends
+before saving a reply, the bot sends an interruption notice
+to the saved replacement route if that exact route still accepts posts. This
+also applies after a bot restart. Reopening a nickname carries no prior authority.
 
 ### Wait for the original asker
 

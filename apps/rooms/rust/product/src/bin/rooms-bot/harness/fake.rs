@@ -100,6 +100,12 @@ impl Harness for Fake {
 		if let Some(answer) = text("final") {
 			signals.push(Signal::Final(answer));
 		}
+		if let Some(session) = text("missing") {
+			signals.push(Signal::ResumeMissing {
+				session,
+				detail: "the fake session is missing".into(),
+			});
+		}
 		if let Some(kind) = text("failure") {
 			let kind = match kind.as_str() {
 				"auth" => FailureKind::SignIn,

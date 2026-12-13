@@ -228,22 +228,22 @@ fn shared_work_shows_only_steps_it_can_attribute_to_this_audience() {
 	assert!(shared.separate_audience());
 	for update in unattributed {
 		let params = json!({"update": update});
-		assert_eq!(regular.read(&params).len(), 1, "{params}");
-		assert!(shared.read(&params).is_empty(), "{params}");
+		assert_eq!(regular.read(&params).unwrap().len(), 1, "{params}");
+		assert!(shared.read(&params).unwrap().is_empty(), "{params}");
 	}
 
 	let tool = json!({"update": {"sessionUpdate": "tool_call_update",
 		"toolCallId": "t1", "title": "build", "kind": "execute", "status": "in_progress"}});
-	assert!(matches!(&shared.read(&tool)[..], [Signal::Step(step)] if matches!(step.act, Act::Begin { .. })));
+	assert!(matches!(&shared.read(&tool).unwrap()[..], [Signal::Step(step)] if matches!(step.act, Act::Begin { .. })));
 	let thought = json!({"update": {"sessionUpdate": "agent_thought_chunk",
 		"messageId": "r1", "content": {"type": "text", "text": "Current thought."}}});
 	assert_eq!(
-		shared.read(&thought),
+		shared.read(&thought).unwrap(),
 		[Signal::Step(Step::of(Act::Reasoning("Current thought.".into())))]
 	);
 	let message = json!({"update": {"sessionUpdate": "agent_message_chunk",
 		"messageId": "a1", "content": {"type": "text", "text": "Current answer."}}});
-	assert_eq!(shared.read(&message), [prose("Current answer.")]);
+	assert_eq!(shared.read(&message).unwrap(), [prose("Current answer.")]);
 	assert_eq!(shared.answer(), "Current answer.");
 }
 
@@ -252,8 +252,8 @@ fn a_tool_calls_metadata_is_patched_key_by_key() {
 	let mut work = work::Work::default();
 	let update =
 		|meta: Value| json!({"update": {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "_meta": meta}});
-	work.read(&update(json!({"a": 1, "b": 2})));
-	work.read(&update(json!({"b": null, "c": 3})));
+	work.read(&update(json!({"a": 1, "b": 2}))).unwrap();
+	work.read(&update(json!({"b": null, "c": 3}))).unwrap();
 	assert_eq!(work.meta("t1"), Some(json!({"a": 1, "c": 3})));
 }
 

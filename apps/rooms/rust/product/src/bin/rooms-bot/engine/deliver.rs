@@ -64,7 +64,7 @@ pub mod receipt;
 mod refusal;
 pub(super) use pace::within;
 mod replaced;
-use super::{Core, Step};
+use super::{Core, Env, Step, shown_threads::turn_link};
 use crate::bot::words::{AGENT_LINE_LEFT, CANNOT_SAY_WHETHER, MOVED_ON, NO_RECEIPT, NOT_KEPT};
 use crate::bot::{
 	error::Error,
@@ -79,9 +79,15 @@ use receipt::{Given, Left, Look, Receipt};
 pub use replaced::settle as settle_replaced;
 use tokio::sync::watch;
 
-pub async fn run<R: Rooms>(env: &Core<'_, R>, id: TurnId, stop: &mut watch::Receiver<bool>) -> Result<Step, Error> {
+pub async fn run<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receiver<bool>) -> Result<Step, Error> {
 	if let Some(step) = super::private::notice(env, id, stop).await? {
 		return Ok(step);
+	}
+	if env.config.shared_session() {
+		if settle_agent_line(env, id, stop, None).await? == Settling::Stopped {
+			return Ok(Step::Stopped);
+		}
+		turn_link::settle_line(env, id)?;
 	}
 	drive(env, id, stop, Mode::Deliver).await
 }

@@ -12,6 +12,7 @@ use std::{path::Path, process::Command, time::Duration};
 /// text, and of two keys at one place the one listed first, so a key that is
 /// a prefix of another comes after it.
 const KEYS: &[&str] = &[
+	"missing-resume:",
 	"reject-resume-crash",
 	"reject-resume-slow:",
 	"reject-resume:",

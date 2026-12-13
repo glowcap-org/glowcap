@@ -1,6 +1,6 @@
 //! What `serve` refuses before it takes the lease or stores anything: an agent
 //! that is not installed and an environment variable it cannot read.
-use super::rig::Rig;
+use super::rig::{Rig, logged_lines};
 use super::words;
 use serde_json::json;
 
@@ -33,6 +33,46 @@ fn an_unknown_variable_is_refused_by_name_before_anything_starts() {
 	let message = said["error"]["message"].as_str().unwrap();
 	assert!(message.starts_with("GLOWCAP_ROOMS_BOT_UNKNOWN is set"), "{said}");
 	assert!(!rig.dir.join("lock").exists(), "the refused serve took the lease");
+}
+
+#[test]
+fn a_damaged_shared_slot_leaves_conversation_scope_and_its_history_usable() {
+	let rig = Rig::new("bot-shared-slot-damaged");
+	let bot = rig.serve(json!({}), None);
+	rig.direct(1, "c1", "reply:original conversation");
+	assert_eq!(rig.wait_for_replies(1)[0]["text"], "original conversation");
+	rig.wait_for_cursor(1);
+	assert!(bot.stop().success());
+	let workdir = rig.workdir("c1");
+	let opened = logged_lines(&workdir, "opens.log");
+	let session = opened[0].strip_prefix("new ").unwrap();
+
+	let shared = rig.dir.join("shared-session.json");
+	let damaged = b"{";
+	std::fs::write(&shared, damaged).unwrap();
+	let (refused, ok) = rig.run("serve", json!({"rooms-dir": [rig.rooms], "session-scope": ["bot"]}));
+	assert!(!ok, "{refused}");
+	let message = refused["error"]["message"].as_str().unwrap();
+	assert!(
+		message.contains("move shared-session.json aside as a backup"),
+		"{message}"
+	);
+
+	let bot = rig.serve(json!({"session-scope": ["conversation"]}), None);
+	rig.direct(2, "c1", "reply:resumed conversation");
+	assert_eq!(rig.wait_for_replies(2)[1]["text"], "resumed conversation");
+	rig.wait_for_cursor(2);
+	assert!(bot.stop().success());
+	assert_eq!(logged_lines(&workdir, "opens.log")[1], format!("resume {session}"));
+	assert_eq!(std::fs::read(&shared).unwrap(), damaged);
+
+	std::fs::rename(&shared, rig.dir.join("shared-session.backup")).unwrap();
+	let bot = rig.serve(json!({"session-scope": ["bot"]}), None);
+	rig.direct(3, "c1", "reply:fresh shared session");
+	assert_eq!(rig.wait_for_replies(3)[2]["text"], "fresh shared session");
+	rig.wait_for_cursor(3);
+	assert!(bot.stop().success());
+	assert!(shared.is_file());
 }
 
 /// A write that fails once as the first start stores what the session's first

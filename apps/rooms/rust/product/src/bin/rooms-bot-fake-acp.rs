@@ -41,12 +41,14 @@
 //! answer with an error. An empty file answers as an adapter does for a
 //! session it cannot find (`-32002`), and a file holding a number answers
 //! with that error code, as an adapter does when its agent will not start.
+//! A `mismatch-resume` file makes the resume response name another session.
 //! `session/cancel` ends a waiting prompt as cancelled and appends a line to
 //! `cancelled.log`, and `session/close` appends the session to `closed.log`.
 //! A `hold-close` file leaves `session/close` unanswered, so the bot closes
 //! the process by its grace. A `hold-resume` file leaves `session/resume`
 //! unanswered and writes `resume-held`, so the session never opens.
 //!
+//! A `quiet-resume` file omits settings and other reports on resume.
 //! A new or resumed session reports one setting, `model`, whose choices are `small`
 //! and `large`, a `review` command, and its context use. A setting change is
 //! appended to `set.log` as the setting's id and its value as JSON, and
@@ -223,8 +225,19 @@ impl Agent {
 				append(&self.dir.join("opens.log"), &format!("resume {}", self.session));
 				self.record_settings(params);
 				self.state(json!({"state": "idle"}));
-				answer(&id, json!({"configOptions": self.options()}));
-				self.reported();
+				let quiet = self.dir.join("quiet-resume").exists();
+				let mut resumed = if quiet {
+					json!({})
+				} else {
+					json!({"configOptions": self.options()})
+				};
+				if self.dir.join("mismatch-resume").exists() {
+					resumed["sessionId"] = json!("different-session");
+				}
+				answer(&id, resumed);
+				if !quiet {
+					self.reported();
+				}
 			}
 			Some("session/prompt") if !matches!(params["delivery"].as_str(), None | Some("steer")) => {
 				send(

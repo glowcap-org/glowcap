@@ -1,13 +1,14 @@
 //! What the serving loop waits on between its steps: the bot's stop, a
 //! halt, a check-in to admit, a turn that ended, a steering line's saved
 //! files or a removed inbox, the end of a hold, or the session's next
-//! events. At its end it waits for its turns and fetches to stop.
+//! events. At its end it waits for its turns, transcript closes, and fetches.
 use super::*;
 
 pub(super) enum Woke {
 	CheckIn(crate::bot::reminders::CheckIn),
 	Stop,
 	Turn(Ended),
+	Finalized,
 	/// A steering line's files are fetched.
 	Fetched(intake::Fetch),
 	/// A finished turn's inbox was removed after its writes.
@@ -38,6 +39,7 @@ impl<R: Rooms> Loop<'_, R> {
 			biased;
 			() = stopping(shutdown) => Woke::Stop,
 			() = env.halted.notified() => Woke::Halted,
+			Some(()) = self.finalizing.next(), if !self.finalizing.is_empty() => Woke::Finalized,
 			Some(check) = checkins.recv() => Woke::CheckIn(check),
 			Some(ended) = self.turns.next(), if !self.turns.is_empty() => Woke::Turn(ended),
 			Some(fetched) = self.fetching.next(), if !self.fetching.is_empty() => fetched.map_or(Woke::Removed, Woke::Fetched),
@@ -77,6 +79,7 @@ impl<R: Rooms> Loop<'_, R> {
 				self.take_removals();
 				tokio::select! {
 					Some(ended) = self.turns.next(), if !self.turns.is_empty() => self.ended(ended),
+					Some(()) = self.finalizing.next(), if !self.finalizing.is_empty() => {}
 					Some(_) = self.fetching.next(), if !self.fetching.is_empty() => {}
 					else => break,
 				}
@@ -86,7 +89,7 @@ impl<R: Rooms> Loop<'_, R> {
 		if drained.is_err() {
 			self.env
 				.store
-				.log("running turns and fetches did not stop in time and were ended");
+				.log("running turns, transcript closes, and fetches did not stop in time and were ended");
 		}
 		// What the grace cut drops with the process, which is ending. A write
 		// cut between its steps leaves a hidden sibling in its turn's inbox,

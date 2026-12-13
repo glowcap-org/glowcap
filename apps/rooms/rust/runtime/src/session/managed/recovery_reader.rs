@@ -12,7 +12,10 @@ use rooms_glowcap::client::{
 	direct::continuation::{RECOVER, read_route},
 	workspace::Workspace,
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{
+	cell::RefCell,
+	rc::{Rc, Weak},
+};
 use tokio::sync::oneshot;
 
 const MAX_RECOVERIES: usize = 4;
@@ -98,6 +101,15 @@ fn stock<P: Tasks + Deadline + Clone + 'static>(owner: &State<P>) -> Result<()> 
 	Ok(())
 }
 
+fn restock<P: Tasks + Deadline + Clone + 'static>(weak: &Weak<State<P>>) {
+	if let Some(owner) = weak.upgrade()
+		&& !owner.closing.get()
+		&& let Err(error) = stock(&owner)
+	{
+		owner.writer.report("direct recovery readers", &error);
+	}
+}
+
 pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
 	read_route(input.args).ok_or_else(|| refuse("two exact direct continuation coordinates are required"))?;
 	Requirement::new(&[Permission::InteractWorkspace.key()], &[])
@@ -124,10 +136,14 @@ pub(super) fn open<P: Tasks + Deadline + Clone + 'static>(
 		.waits
 		.permit()
 		.ok_or_else(|| refuse("direct continuation recovery is busy"))?;
+	let weak = Rc::downgrade(owner);
 	let mut spare = owner.recovery.spare.borrow_mut();
-	let Reader { actor, read } = spare
-		.pop()
-		.ok_or_else(|| refuse("direct continuation recovery reader is unavailable"))?;
+	let Some(Reader { actor, read }) = spare.pop() else {
+		// A failed replenishment can leave no reader to finish and refill
+		// the pool. Actors must be spawned outside this turn.
+		permit.run(&owner.platform, async move { restock(&weak) });
+		return Err(refuse("direct continuation recovery reader is unavailable"));
+	};
 	let methods = [ReadMethod {
 		verb: RECOVER,
 		results: &[],
@@ -141,24 +157,18 @@ pub(super) fn open<P: Tasks + Deadline + Clone + 'static>(
 	};
 	let (send, receive) = oneshot::channel();
 	*read.borrow_mut() = Some(send);
-	let weak = Rc::downgrade(owner);
 	let platform = owner.platform.clone();
 	permit.run(&owner.platform, async move {
 		if let Some(Ok(mut reply)) = platform.within(READ_START_MS, receive).await
 			&& let Some(owner) = weak.upgrade()
 		{
-			let result = recover(owner, source, route, grant, &mut entropy).await;
-			let _ = deferred::settle(&mut reply, result.map_err(|error| deferred::line(&error)));
+			let result = recover(owner.clone(), source, route, grant, &mut entropy).await;
+			if let Err(error) = deferred::settle(&mut reply, result.map_err(|error| deferred::line(&error))) {
+				owner.writer.report("answer a direct recovery reader", &error);
+			}
 		}
 		read.borrow_mut().take();
-		if let Some(owner) = weak.upgrade()
-			&& !owner.closing.get()
-			&& let Err(error) = stock(&owner)
-		{
-			owner
-				.writer
-				.report("direct recovery readers", &crate::Error::from(error));
-		}
+		restock(&weak);
 	});
 	Ok(Argument::Reference(disclosed))
 }

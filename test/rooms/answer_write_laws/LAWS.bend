@@ -45,6 +45,7 @@ def stall(+ticks: Nat, +state: Write) -> Write:
 type Head is Data:
   Waiting{}
   Answer{}
+  Unconfirmed{}
   LaterEvent{}
   Empty{}
 
@@ -98,3 +99,34 @@ law blocked_untracked_front_releases_queued_answers:
   for +queued_receipts: Nat
   {retire_untracked(stall(1n+remaining, Pending{1n+remaining}), queued_receipts) ==
     ClosedTail{queued_receipts} : Tail}
+
+# An adapter may still hold a response when its receipt expires. Its owner
+# must fence that process before releasing the answer slot. A receipt that
+# explicitly confirms or rejects the write needs no such fence.
+type AdapterReceipt is Data:
+  Confirmed{}
+  Rejected{}
+  Missing{}
+
+def adapter_head(receipt: AdapterReceipt, fenced: Bool) -> Head:
+  match receipt:
+    case Confirmed{}: Answer{}
+    case Rejected{}: Unconfirmed{}
+    case Missing{}:
+      match fenced:
+        case False{}: Waiting{}
+        case True{}: Unconfirmed{}
+
+law a_missing_adapter_receipt_holds_its_slot_until_fenced:
+  {adapter_head(Missing{}, False{}) == Waiting{} : Head}
+
+law a_fenced_missing_receipt_reports_the_unconfirmed_answer:
+  {adapter_head(Missing{}, True{}) == Unconfirmed{} : Head}
+
+law an_exact_positive_receipt_needs_no_fence:
+  for +fenced: Bool
+  {adapter_head(Confirmed{}, fenced) == Answer{} : Head}
+
+law an_exact_negative_receipt_needs_no_fence:
+  for +fenced: Bool
+  {adapter_head(Rejected{}, fenced) == Unconfirmed{} : Head}

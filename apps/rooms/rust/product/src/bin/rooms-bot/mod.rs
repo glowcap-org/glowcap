@@ -93,7 +93,7 @@ impl From<Error> for Exit {
 pub async fn run(args: Vec<String>) -> Result<(), Exit> {
 	let body = match args.as_slice() {
 		[verb, body] if verb == "control" => body,
-		[verb, rest @ ..] if verb == "adapter" => return adapter::run(rest).map_err(Exit::from),
+		[verb, rest @ ..] if verb == "adapter" => return adapter::run(rest).await.map_err(Exit::from),
 		// A process test fills the stand-in's receipt window as another access
 		// would, through the window's own reservation.
 		#[cfg(feature = "test-support")]

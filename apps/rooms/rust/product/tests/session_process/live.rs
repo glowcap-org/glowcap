@@ -7,7 +7,9 @@ use super::session_rig::{Fixture, attach, host, run_within};
 use super::*;
 use glowcap::{Argument, CaptpVersion, ConnectOptions, PendingWork};
 use rooms_application::{
+	agents::thread,
 	content::session::{Preset, Terms},
+	failure::FailureCode,
 	live::{
 		Control, Controls, Depth, Detail, Held, Share,
 		followed::{Reading, Took},
@@ -56,6 +58,15 @@ fn a_process_on_another_host_hosts_a_terminal_until_its_connection_ends() {
 			Ok(Argument::Void)
 		});
 		let hosting = view.live_hosting(&inbox.unwrap()).await.unwrap();
+		let thread = thread::Thread::new("test harness".into(), None).unwrap();
+		let archived = hosting.open(&thread, None).await.unwrap();
+		let close = thread::Change::End(thread::Status::Closed);
+		hosting.change::<thread::Thread>(archived, &close).await.unwrap();
+		hosting.change::<thread::Thread>(archived, &close).await.unwrap();
+		hosting.withdraw(archived).await.unwrap();
+		let gone = hosting.withdraw(archived).await.unwrap_err();
+		assert_eq!(gone.failure_code(), Some(FailureCode::LiveObjectGone));
+
 		let second = host().await;
 		let again = attach(&second, &issued.link).await;
 		let elsewhere = second.host().spawn(|_, _| Ok(Argument::Void)).unwrap();

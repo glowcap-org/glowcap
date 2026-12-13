@@ -1,15 +1,24 @@
 //! When a feed's turn is called off and when its feed closes, without a
 //! session.
-use super::*;
+use super::{
+	answers::{Answers, NOT_OFFERED, REPLIES, REPLY_QUEUE_FULL, SETTLED},
+	*,
+};
+use crate::bot::runner::{AnswerDelivery, RequestedAnswer};
 use crate::bot::{config::Config, engine::Step as Next, error::Error, harness::Asking, record::Places};
 use rooms_application::live::Controls;
 use rooms_application::live::hosting::ObjectId;
+use rooms_application::live::transcript::Reply;
 use rooms_testing::scratch::Scratch;
+use tokio::sync::{mpsc, oneshot};
 
 /// A stop whose commands are asked to stop.
 fn stops(_: TurnId) -> Result<(), &'static str> {
 	Ok(())
 }
+
+#[cfg(feature = "test-support")]
+mod finalization;
 
 pub(super) fn feeding(root: &Scratch) -> Feed {
 	let places = Places {
@@ -39,13 +48,10 @@ pub(super) fn feeding(root: &Scratch) -> Feed {
 		news: Notify::new(),
 		over: Cell::new(false),
 		called_off: watch::channel(false).0,
-		answering: Cell::new(Answering {
-			questions: true,
-			approvals: false,
-		}),
-		replied: RefCell::new(None),
+		answers: Answers::new(true),
 		direct: RefCell::default(),
 		thread_write: Default::default(),
+		publication: Default::default(),
 	}
 }
 
@@ -85,7 +91,7 @@ fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
 	assert!(answering.questions && !answering.approvals);
 	assert_eq!(feed.answer(control, Reply::Answer(pick(2))).err(), Some(NOT_OFFERED));
 	{
-		let queue = feed.replied.borrow();
+		let queue = feed.answers.replied.borrow();
 		let sender = queue.as_ref().unwrap();
 		for _ in 0..REPLIES {
 			sender
@@ -123,18 +129,110 @@ fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
 	assert_eq!(feed.answer(control, Reply::Decline).err(), Some(SETTLED));
 }
 
-/// Approvals wait for a reader only once the operator's reference lists the
-/// turn. Until then, and when the listing fails, questions follow whether
-/// the askers can answer them.
 #[test]
-fn approvals_are_answerable_only_once_the_operators_reference_lists_the_turn() {
+fn a_stopped_feed_closes_its_answer_route_after_draining_accepted_answers() {
+	let root = Scratch::create("bot-feed-answer-route");
+	let feed = feeding(&root);
+	let (_, mut replied) = feed.answers();
+	let (accepted, _receipt) = oneshot::channel();
+	feed.answers
+		.replied
+		.borrow()
+		.as_ref()
+		.unwrap()
+		.try_send(RequestedAnswer {
+			reply: ("accepted".into(), None),
+			accepted,
+		})
+		.ok()
+		.unwrap();
+
+	feed.stop("the host stopped taking transcript changes");
+	assert_eq!(replied.try_recv().unwrap().reply.0, "accepted");
+	assert!(matches!(
+		replied.try_recv(),
+		Err(mpsc::error::TryRecvError::Disconnected)
+	));
+	let (_, mut reopened) = feed.answers();
+	assert!(matches!(
+		reopened.try_recv(),
+		Err(mpsc::error::TryRecvError::Disconnected)
+	));
+}
+
+#[test]
+fn operator_listing_never_adds_approval_authority_to_members() {
+	use crate::bot::runner::OperatorListing;
 	let root = Scratch::create("bot-feed-listed");
 	let feed = feeding(&root);
 	let (unlisted, _) = feed.answers();
 	assert!(unlisted.questions && !unlisted.approvals, "{unlisted:?}");
+	assert_eq!(feed.listing(), OperatorListing::Pending);
 	feed.listed();
 	let (listed, _) = feed.answers();
-	assert!(listed.questions && listed.approvals, "{listed:?}");
+	assert_eq!(listed, unlisted);
+	assert_eq!(feed.listing(), OperatorListing::Listed { restored: false });
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_failed_operator_mutation_restores_the_earlier_turn_after_withdrawal() {
+	use crate::bot::{
+		config::SessionScope,
+		engine::{fixture, operator, shown_threads},
+		runner::OperatorListing,
+	};
+	use futures_util::FutureExt as _;
+	let mut parts = fixture::parts("bot-operator-restore");
+	parts.config.session_scope = SessionScope::Bot;
+	std::fs::write(parts.scratch.join("session/hosting"), "").unwrap();
+	let env = parts.env();
+	let mut first = feeding(&parts.scratch);
+	let first_record = first.inner.borrow().record.transcript().clone();
+	first.handle = env.rooms.open(&first_record, None).await.unwrap();
+	let first = Rc::new(first);
+	let mut other = feeding(&parts.scratch);
+	other.id = TurnId(2);
+	other.handle = env.rooms.open(&first_record, None).await.unwrap();
+	env.feeds.borrow_mut().insert(first.id, Slot::Feed(first.clone()));
+	assert!(operator::list(&env, first.id, &first).await);
+	let original_link = std::fs::read(parts.store.root().join(operator::LINK)).unwrap();
+
+	let change_faults = parts.scratch.join("session/bot-change-faults");
+	std::fs::write(&change_faults, "unreachable\n").unwrap();
+	std::fs::write(parts.scratch.join("session/withdraw-faults"), "unreachable\n").unwrap();
+	assert!(!operator::list(&env, other.id, &other).await);
+	assert_eq!(first.listing(), OperatorListing::Restoring);
+
+	let mut listing = first.operator_listing();
+	let (finished, ending) = oneshot::channel();
+	let mut publishing = std::pin::pin!(operator::run(&env, async { ending.await.unwrap() }));
+	env.operator.changed();
+	assert!(publishing.as_mut().now_or_never().is_none());
+	assert_eq!(first.listing(), OperatorListing::Restoring);
+	tokio::time::timeout(Duration::from_secs(2), async {
+		tokio::join!(
+			publishing,
+			shown_threads::run(&env, async {
+				listing
+					.wait_for(|state| matches!(state, OperatorListing::Listed { restored: true }))
+					.await
+					.unwrap();
+				finished.send(()).unwrap();
+			}),
+		);
+	})
+	.await
+	.unwrap();
+	assert_eq!(
+		std::fs::read(parts.store.root().join(operator::LINK)).unwrap(),
+		original_link
+	);
+
+	assert!(operator::list(&env, other.id, &other).await);
+	std::fs::write(change_faults, "unreachable\n").unwrap();
+	operator::done(&env, other.id).await;
+	assert_eq!(first.listing(), OperatorListing::Unavailable);
 }
 
 #[test]

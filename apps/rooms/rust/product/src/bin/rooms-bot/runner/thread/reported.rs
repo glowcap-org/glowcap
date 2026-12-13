@@ -6,16 +6,16 @@
 //! setting change waits for the harness's answer under its request id.
 use super::{Command, Live};
 use crate::bot::harness::{Signal, Thread};
-use rooms_application::agents::thread::{Change, Command as Offered, Context, Set, Setting};
+use rooms_application::agents::thread::{Change, Command as Offered, Context, Set, Setting, Thread as Shown};
 use std::collections::BTreeMap;
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// What the harness last reported of its thread.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reported {
-	pub settings: Vec<Setting>,
-	pub commands: Vec<Offered>,
-	pub context: Option<Context>,
+	settings: Option<Vec<Setting>>,
+	commands: Option<Vec<Offered>>,
+	pub(super) context: Option<Context>,
 }
 
 impl Reported {
@@ -23,11 +23,33 @@ impl Reported {
 	/// no end, and no thread word, which are the bot's to decide.
 	pub(super) fn take(&mut self, change: Change) {
 		match change {
-			Change::Settings(settings) => self.settings = settings,
-			Change::Commands(commands) => self.commands = commands,
+			Change::Settings(settings) => self.settings = Some(settings),
+			Change::Commands(commands) => self.commands = Some(commands),
 			Change::Context(context) => self.context = Some(context),
 			Change::Control(_) | Change::Turn(_) | Change::Word(_) | Change::End(_) => {}
 		}
+	}
+
+	/// Project fields the provider has reported against what a view already
+	/// holds. A replacement worker can report an empty list explicitly.
+	pub fn changes(&self, shown: &Shown) -> Vec<Change> {
+		let mut changes = Vec::new();
+		if let Some(settings) = &self.settings
+			&& settings.as_slice() != shown.settings()
+		{
+			changes.push(Change::Settings(settings.clone()));
+		}
+		if let Some(commands) = &self.commands
+			&& commands.as_slice() != shown.commands()
+		{
+			changes.push(Change::Commands(commands.clone()));
+		}
+		if let Some(context) = self.context
+			&& Some(context) != shown.context()
+		{
+			changes.push(Change::Context(context));
+		}
+		changes
 	}
 }
 
@@ -141,6 +163,31 @@ pub struct Watch {
 }
 
 impl Watch {
+	#[cfg(all(test, feature = "test-support"))]
+	pub(crate) fn reporting_for_test(change: Change) -> (Self, watch::Sender<Reported>) {
+		let mut initial = Reported::default();
+		initial.take(change);
+		Self::test_watch(initial)
+	}
+
+	#[cfg(all(test, feature = "test-support"))]
+	pub(crate) fn closed_for_test() -> Self {
+		Self::test_watch(Reported::default()).0
+	}
+
+	#[cfg(all(test, feature = "test-support"))]
+	fn test_watch(initial: Reported) -> (Self, watch::Sender<Reported>) {
+		let (report, reported) = watch::channel(initial);
+		let (commands, _) = mpsc::unbounded_channel();
+		(
+			Self {
+				reported,
+				commands: commands.downgrade(),
+			},
+			report,
+		)
+	}
+
 	/// Ask the harness to change a setting, and wait for its answer. A made
 	/// change shows in what it reports before the answer comes back.
 	pub async fn set(&self, set: Set) -> Result<(), Unset> {
@@ -168,7 +215,39 @@ impl Live {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use rooms_application::agents::thread::SetValue;
+	use rooms_application::agents::thread::{SetValue, Value};
+	use rooms_application::live::Live as _;
+
+	#[test]
+	fn a_rebound_view_keeps_unreported_fields_and_applies_reported_empty_lists() {
+		let mut shown = Shown::new("agent".into(), None).unwrap();
+		shown
+			.apply(Change::Settings(vec![Setting {
+				id: "used".into(),
+				name: "Used".into(),
+				value: Value::Toggle(true),
+			}]))
+			.unwrap();
+		shown
+			.apply(Change::Commands(vec![Offered {
+				name: "review".into(),
+				description: "Review the workspace".into(),
+				hint: None,
+			}]))
+			.unwrap();
+
+		let mut rebound = Reported::default();
+		assert!(rebound.changes(&shown).is_empty());
+		let cleared = [Change::Settings(Vec::new()), Change::Commands(Vec::new())];
+		for change in cleared.clone() {
+			rebound.take(change);
+		}
+		assert_eq!(rebound.changes(&shown), cleared);
+		for change in cleared {
+			shown.apply(change).unwrap();
+		}
+		assert!(rebound.changes(&shown).is_empty());
+	}
 
 	#[test]
 	fn a_dropped_waiter_lapses() {

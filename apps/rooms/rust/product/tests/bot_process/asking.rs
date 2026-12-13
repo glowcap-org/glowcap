@@ -17,18 +17,18 @@ fn answers(rig: &Rig, conversation: &str) -> Vec<String> {
 }
 
 /// What the stand-in session logged of each call a reader made.
-fn settled(rig: &Rig) -> Vec<String> {
+pub(super) fn settled(rig: &Rig) -> Vec<String> {
 	let settled = calls(rig).into_iter().filter(|call| call["call"] == "settle");
 	settled.map(|call| call["text"].as_str().unwrap().to_owned()).collect()
 }
 
 /// The object hosting the transcript of the `nth` turn, from 1.
-fn transcript(rig: &Rig, nth: usize) -> u64 {
+pub(super) fn transcript(rig: &Rig, nth: usize) -> u64 {
 	eventually("the transcript", || transcripts(rig).get(nth - 1).copied())
 }
 
 /// The request entry the transcript of the `nth` turn holds, once it is there.
-fn request(rig: &Rig, nth: usize) -> Value {
+pub(super) fn request(rig: &Rig, nth: usize) -> Value {
 	eventually("the request entry", || {
 		let object = transcripts(rig).get(nth - 1).copied()?;
 		let path = rig.rooms.join(format!("hosted-{object}.json"));
@@ -41,13 +41,13 @@ fn request(rig: &Rig, nth: usize) -> Value {
 	})
 }
 
-fn control(entry: &Value) -> u64 {
+pub(super) fn control(entry: &Value) -> u64 {
 	entry["content"]["body"]["request"]["control"]["reference"]
 		.as_u64()
 		.unwrap()
 }
 
-fn call(rig: &Rig, line: &str) {
+pub(super) fn call(rig: &Rig, line: &str) {
 	std::fs::write(rig.rooms.join("control-calls"), format!("{line}\n")).unwrap();
 }
 

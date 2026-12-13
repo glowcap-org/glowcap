@@ -78,6 +78,12 @@ pub enum Out {
 	Under { number: Held, change: Change },
 }
 
+impl Out {
+	pub fn settles(&self, id: EntryId) -> bool {
+		matches!(self, Self::Own(Change::Settle { id: settled, .. }) if *settled == id)
+	}
+}
+
 /// The head a record opens with: at work, and holding the control that stops
 /// the turn.
 fn opening(title: &str, producer: &str) -> Result<Head, Refusal> {
@@ -257,6 +263,9 @@ impl Record {
 			Act::AnswerUnconfirmed { key } => self.answer_unconfirmed(&key, at),
 			Act::QuestionStatus(status) => self.notice(
 				match status {
+					crate::bot::harness::QuestionStatus::UnscopedInteractionCancelled => {
+						"Rooms cancelled an agent request because it did not identify its turn."
+					}
 					crate::bot::harness::QuestionStatus::WaitingForAsker => "Waiting for the asker to reconnect.",
 					crate::bot::harness::QuestionStatus::AskerPresenceUnavailable => {
 						"The asker’s connection status is unavailable. The question remains open."
@@ -265,8 +274,8 @@ impl Record {
 					crate::bot::harness::QuestionStatus::AskerDidNotReturn => {
 						"The asker did not reconnect before the question expired."
 					}
-					crate::bot::harness::QuestionStatus::UnscopedInteractionCancelled => {
-						"Rooms cancelled an agent request because it did not identify its turn."
+					crate::bot::harness::QuestionStatus::Expired => {
+						"The question expired. Send a new message to continue."
 					}
 				},
 				at,
@@ -380,6 +389,7 @@ impl Record {
 		self.end_run(at);
 		self.abandon(at);
 		self.decline_waiting(at);
+		self.mark_waiting();
 		self.notice(&text::retrying(reason), at);
 	}
 

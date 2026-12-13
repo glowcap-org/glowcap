@@ -1,7 +1,7 @@
 //! Work introduced on a generic shared ACP connection needs an authenticated
 //! audience. The same process continues across each turn.
 use super::{
-	super::work::{MAX_PRIOR_BYTES, MAX_PRIOR_UPDATES},
+	super::work::{MAX_CURRENT_TEXT_BYTES, MAX_PRIOR_BYTES, MAX_PRIOR_UPDATES, MAX_WORK_BYTES},
 	*,
 };
 
@@ -17,8 +17,12 @@ fn opening() -> Run {
 }
 
 fn first_turn() -> Run {
+	first_turn_with_steering(false)
+}
+
+fn first_turn_with_steering(steers: bool) -> Run {
 	let mut run = opening();
-	let mut result = initialized(false);
+	let mut result = initialized(steers);
 	result["_meta"][ORIGINS] = json!(true);
 	let (_, lines) = run.respond(0, result);
 	assert_eq!(lines[0]["method"], "session/new");
@@ -86,6 +90,204 @@ fn fresh_late_work_cannot_appear_after_the_new_audience_has_joined() {
 		run.ended("end_turn").0,
 		[Signal::Final("Current prose. Current patch.".into())]
 	);
+}
+
+#[test]
+fn shared_reasoning_and_prose_spend_one_text_budget_across_frames() {
+	let mut run = first_turn();
+	let text = "é".repeat(8 * 1024);
+	let frames = MAX_CURRENT_TEXT_BYTES / text.len();
+	for n in 0..frames - 1 {
+		let (kind, id, act) = if n % 2 == 0 {
+			("agent_thought_chunk", "t", Act::Reasoning(text.clone()))
+		} else {
+			("agent_message_chunk", "m", Act::Prose(text.clone()))
+		};
+		let message = current(
+			json!({"sessionUpdate": kind, "messageId": id, "content": {"type": "text", "text": text}}),
+			"u1",
+		);
+		assert_eq!(run.update(message).0, [Signal::Step(Step::of(act))]);
+	}
+	// One thought ID and two copies of the message ID occupy the remaining
+	// budget. Accept the Unicode text at the last complete character.
+	let last = text.get(..text.floor_char_boundary(text.len() - 3)).unwrap();
+	assert_eq!(run.chunk("m", last), [prose(last)]);
+	assert!(matches!(
+		&run.chunk("m", "é")[..],
+		[Signal::Failure(FailureKind::Crash, why)] if why.contains("text or message ID limit")
+	));
+	assert!(run.client.settled());
+	assert!(!run.client.ready());
+}
+
+#[test]
+fn empty_shared_message_frames_still_spend_ids() {
+	let mut run = first_turn();
+	let mut empty = current(
+		json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ""}}),
+		"u1",
+	);
+	for n in 0..MAX_PRIOR_UPDATES {
+		empty["messageId"] = json!(n.to_string());
+		let (signals, lines) = run.update(empty.clone());
+		assert!(lines.is_empty());
+		assert!(!signals.iter().any(|signal| matches!(signal, Signal::Failure(..))));
+	}
+	empty["messageId"] = json!("one-too-many");
+	assert!(matches!(
+		&run.update(empty).0[..],
+		[Signal::Failure(FailureKind::Crash, why)] if why.contains("text or message ID limit")
+	));
+}
+
+#[test]
+fn shared_tool_updates_bound_retained_fields_and_release_replaced_work() {
+	let mut run = first_turn();
+	let size = crate::bot::runner::MAX_LINE_BYTES / 2;
+	let patch = |id: &str, raw: Value, status: &str| {
+		current(
+			json!({"sessionUpdate":"tool_call_update", "toolCallId":id,
+				"kind":"execute", "status":status, "_meta":{"raw":raw}}),
+			"u1",
+		)
+	};
+	let raw = json!("x".repeat(size));
+	assert!(
+		!run.update(patch("replaceable", raw.clone(), "in_progress"))
+			.0
+			.is_empty()
+	);
+	for _ in 0..MAX_WORK_BYTES / size {
+		assert!(
+			run.update(patch("replaceable", raw.clone(), "in_progress"))
+				.0
+				.is_empty()
+		);
+	}
+	run.update(patch("replaceable", Value::Null, "completed"));
+	for id in 0..MAX_WORK_BYTES / size - 1 {
+		assert!(
+			!run.update(patch(&id.to_string(), raw.clone(), "in_progress"))
+				.0
+				.is_empty()
+		);
+	}
+	let (signals, _) = run.update(patch("over", raw, "in_progress"));
+	assert!(matches!(
+		&signals[..],
+		[Signal::Failure(FailureKind::Crash, why)] if why.contains("active tool or subagent work limit")
+	));
+	assert!(run.client.settled());
+}
+
+#[test]
+fn shared_tool_updates_bound_completed_calls_before_the_audience_changes() {
+	let mut run = first_turn();
+	let completed = |id: usize| {
+		current(
+			json!({"sessionUpdate":"tool_call_update", "toolCallId":id.to_string(),
+				"kind":"execute", "status":"completed"}),
+			"u1",
+		)
+	};
+	for id in 0..MAX_PRIOR_UPDATES {
+		assert_eq!(run.update(completed(id)).0.len(), 2);
+	}
+	assert!(matches!(
+		&run.update(completed(MAX_PRIOR_UPDATES)).0[..],
+		[Signal::Failure(FailureKind::Crash, why)] if why.contains("active tool or subagent work limit")
+	));
+}
+
+#[test]
+fn an_echo_first_steer_keeps_its_dialog_and_output_after_insertion() {
+	let mut run = first_turn_with_steering(true);
+	let steer = run.say("and this");
+	assert_eq!(steer[0]["params"]["delivery"], "steer");
+	let message = |id: &str, text: &str, origin: &str| {
+		current(
+			json!({"sessionUpdate": "agent_message_chunk", "messageId": id,
+			"content": {"type": "text", "text": text}}),
+			origin,
+		)
+	};
+	assert_eq!(
+		run.update(message("first", "Before the echo.", "u1")).0,
+		[prose("Before the echo.")],
+	);
+	run.echo("user_message", "u2");
+	let (signals, lines) = run.update(message("steer", "After the echo.", "u2"));
+	assert!(signals.is_empty() && lines.is_empty());
+	let (signals, lines) = run.read(question("steer-question", Some("u2"), None));
+	assert!(signals.is_empty() && lines.is_empty());
+
+	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
+	assert!(lines.is_empty());
+	assert!(matches!(&signals[..], [words, Signal::Step(ask)]
+		if *words == prose("After the echo.") && matches!(ask.act, Act::Ask { .. })));
+	assert_eq!(
+		run.chunk("steer", " After confirmation."),
+		[prose(" After confirmation.")]
+	);
+	assert_eq!(
+		run.ended("end_turn").0.first(),
+		Some(&Signal::Final(
+			"Before the echo.\n\nAfter the echo. After confirmation.".into()
+		)),
+	);
+}
+
+#[test]
+fn a_shared_steer_waits_for_the_preceding_insertion_reply() {
+	let mut run = first_turn_with_steering(true);
+	assert_eq!(run.say("second")[0]["id"], 3);
+	assert!(run.say("third").is_empty());
+	run.echo("user_message", "unrelated");
+	let current_output = current(
+		json!({"sessionUpdate": "agent_message_chunk", "messageId": "first",
+			"content": {"type": "text", "text": "Still the first prompt."}}),
+		"u1",
+	);
+	assert!(run.update(current_output).0.is_empty());
+	run.echo("user_message", "u2");
+	let (signals, lines) = run.respond(3, json!({"messageId": "u2"}));
+	assert_eq!(signals, [prose("Still the first prompt.")]);
+	assert_eq!(lines[0]["id"], 4);
+	assert_eq!(lines[0]["params"]["delivery"], "steer");
+	run.inserted(4, "u3");
+	assert_eq!(
+		run.ended("end_turn").0,
+		[Signal::Final("Still the first prompt.".into())]
+	);
+	assert!(run.client.settled());
+}
+
+#[test]
+fn stopping_a_shared_turn_cancels_its_buffered_dialog_and_discards_queued_steers() {
+	let mut run = first_turn_with_steering(true);
+	assert_eq!(run.say("second")[0]["id"], 3);
+	assert!(run.say("third").is_empty());
+	run.echo("user_message", "u2");
+	assert_eq!(
+		run.read(question("stopped-question", Some("u2"), None)),
+		(Vec::new(), Vec::new())
+	);
+
+	let stopped = run.client.cancel().unwrap();
+	assert!(stopped.signals.is_empty());
+	let replies: Vec<Value> = stopped
+		.lines
+		.iter()
+		.map(|line| serde_json::from_str(line).unwrap())
+		.collect();
+	assert_eq!(replies.len(), 2);
+	assert_eq!(replies[0]["method"], "session/cancel");
+	assert_eq!(replies[1]["id"], "stopped-question");
+	assert_eq!(replies[1]["result"]["action"], "cancel");
+	assert_eq!(run.respond(3, json!({"messageId": "u2"})), (Vec::new(), Vec::new()));
+	assert_eq!(run.ended("cancelled"), (Vec::new(), Vec::new()));
+	assert!(run.client.settled());
 }
 
 #[test]

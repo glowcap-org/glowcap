@@ -150,15 +150,32 @@ impl Client {
 		let opened = match outcome {
 			Ok(opened) => opened,
 			Err(refusal) => {
+				if refusal.code == rpc::RESOURCE_NOT_FOUND
+					&& let Some(session) = self.setup.resume.clone()
+				{
+					out.signals.push(Signal::ResumeMissing {
+						session,
+						detail: refusal.message,
+					});
+					self.held.clear();
+					self.stage = Stage::Done;
+					return;
+				}
 				let (kind, detail) = self.setup.not_opened(refusal, out);
 				return self.fail(kind, detail, out);
 			}
 		};
-		let id = match self.setup.session_id(&opened) {
-			Ok(id) => id,
-			Err((kind, detail)) => return self.fail(kind, detail, out),
+		let Some(id) = self.setup.session_id(&opened) else {
+			return self.fail(
+				FailureKind::Crash,
+				"the adapter opened a session with no id".into(),
+				out,
+			);
 		};
 		out.signals.push(Signal::Session(id.clone()));
+		if self.setup.resume.as_ref().is_some_and(|asked| asked != &id) {
+			return self.fail(FailureKind::Crash, "the adapter opened a different session".into(), out);
+		}
 		out.signals.extend(reported::settings(&opened).map(Signal::Thread));
 		let session = Session { id, offers };
 		let Some(model) = self.setup.model.clone() else {
@@ -195,9 +212,11 @@ impl Client {
 			return;
 		};
 		while let Some(text) = self.held.front() {
-			// A new Rooms audience starts its own work after the provider goes
-			// idle. Steering can still add prompts to work this turn owns.
-			if self.work.separate_audiences && open.foreground_is_unrelated() {
+			// Shared work starts after unrelated foreground goes idle. Keep one
+			// insertion awaiting its reply so candidate echoes have one owner.
+			if self.work.separate_audiences
+				&& (open.foreground_is_unrelated() || !open.inserting.is_empty() || open.has_deferred())
+			{
 				return;
 			}
 			let quiet = open.quiet();
@@ -241,7 +260,9 @@ impl Client {
 						Some((kind, detail)) => return self.turn_failed(kind, detail, out),
 					}
 				}
-				self.send(out);
+				if !self.work.separate_audiences {
+					self.send(out);
+				}
 			}
 			state => open.busy = busy_after(state, open.busy),
 		}
@@ -305,34 +326,6 @@ impl Client {
 			Stage::Choosing { session, .. } => Some(&session.id),
 			Stage::Open(open) => Some(&open.session.id),
 			Stage::Starting(_) | Stage::Closing(_) | Stage::Done => None,
-		}
-	}
-
-	/// An edit that waits for its diff begins before anything else the
-	/// adapter wrote after it.
-	fn read_now(&mut self, line: &str, parsed: Option<Value>) -> Exchanged {
-		let before = parsed
-			.as_ref()
-			.map(|message| self.work.before(message))
-			.unwrap_or_default();
-		let mut out = run::read(self, line, parsed);
-		out.signals.splice(0..0, before);
-		out
-	}
-
-	fn replay(&mut self, deferred: Vec<String>, out: &mut Exchanged) {
-		let mut attributed = false;
-		for line in deferred {
-			let read = if attributed {
-				// Another prompt can join after this work ends. Let its
-				// unconfirmed echo wait for its own insertion response.
-				self.read(&line)
-			} else {
-				self.read_now(&line, lines::parse(&line))
-			};
-			attributed |= matches!(&self.stage, Stage::Open(open) if open.joined_work());
-			out.lines.extend(read.lines);
-			out.signals.extend(read.signals);
 		}
 	}
 }
@@ -400,6 +393,11 @@ impl Thread for Client {
 			let deferred = open.deferred();
 			self.replay(deferred, &mut out);
 		}
+		// Shared state and insertion replies can release another prompt after
+		// all deferred frames have been applied in the provider's order.
+		if self.work.separate_audiences {
+			self.send(&mut out);
+		}
 		out
 	}
 
@@ -456,9 +454,8 @@ impl Thread for Client {
 		(self.asked.reported_answer(key, answer, receipt), receipt)
 	}
 
-	fn answer_written(&self, line: &str) -> Option<Option<(u64, bool)>> {
-		// Only negotiated private records are intercepted in the runner.
-		self.answer_receipts.then(|| answer_delivery::read(line)).flatten()
+	fn provider_answer_receipts(&self) -> bool {
+		self.setup.answer_receipts
 	}
 
 	fn close(&mut self) -> Vec<String> {
@@ -534,7 +531,8 @@ impl Client {
 				}
 				self.stage = Stage::Open(open);
 				match inserted {
-					Ok(Some(_)) => self.send(out),
+					Ok(Some(_)) if !self.work.separate_audiences => self.send(out),
+					Ok(Some(_)) => {}
 					Ok(None) => {
 						let detail = "the adapter inserted a prompt with no message id".to_owned();
 						self.fail(FailureKind::Crash, detail, out);
@@ -572,8 +570,8 @@ impl Client {
 		let state = match kind {
 			Some("state_update") => {
 				let resumed = matches!(self.stage, Stage::Opening { .. } | Stage::Choosing { .. });
-				if self.work.listed(update, resumed).is_err() {
-					return self.prior_work_exhausted(out);
+				if let Err(limit) = self.work.listed(update, resumed) {
+					return self.audience_exhausted(limit, out);
 				}
 				lines::str_at(update, "/state")
 			}
@@ -584,8 +582,10 @@ impl Client {
 				*busy = busy_after(state, *busy);
 			}
 			(Stage::Opening { .. } | Stage::Choosing { .. }, None) => {
-				if self.work.separate_audiences && self.work.quarantine(update).is_err() {
-					self.prior_work_exhausted(out);
+				if self.work.separate_audiences
+					&& let Err(limit) = self.work.quarantine(update)
+				{
+					self.audience_exhausted(limit, out);
 				}
 			}
 			(Stage::Open(_), Some(state)) => self.reported(state, update, out),
@@ -593,7 +593,7 @@ impl Client {
 				// The ACP insertion response and echo agree by message ID.
 				// An optional work-origin tag cannot replace that handshake.
 				let echo = matches!(kind, Some("user_message" | "user_message_chunk"));
-				let allow_unanswered = !self.work.separate_audiences || open.joined_work();
+				let allow_unanswered = !self.work.separate_audiences;
 				if let (true, Some(message)) = (echo, lines::str_at(update, "/messageId"))
 					&& open.note_echo(message, allow_unanswered)
 				{
@@ -601,19 +601,15 @@ impl Client {
 				}
 				match audience::project(open, &mut self.work, params, update, self.setup.foreground_only) {
 					Ok(signals) => out.signals.extend(signals),
-					Err(_) => self.prior_work_exhausted(out),
+					Err(limit) => self.audience_exhausted(limit, out),
 				}
 			}
 			_ => {}
 		}
 	}
 
-	fn prior_work_exhausted(&mut self, out: &mut Exchanged) {
-		self.fail(
-			FailureKind::Crash,
-			"too many prior ACP work IDs to keep the audience isolated".into(),
-			out,
-		);
+	fn audience_exhausted(&mut self, limit: work::AudienceLimit, out: &mut Exchanged) {
+		self.fail(FailureKind::Crash, limit.detail().into(), out);
 	}
 
 	/// The thread ends with `kind`, which answers whatever is held or still
@@ -626,8 +622,17 @@ impl Client {
 	}
 
 	/// Apply the permission subject as the tool update the protocol defines.
-	pub(super) fn permission_tool(&mut self, tool: &Value) -> Vec<Signal> {
-		self.work.call(tool)
+	pub(super) fn permission_tool(&mut self, tool: &Value, out: &mut Exchanged) -> bool {
+		match self.work.call(tool) {
+			Ok(signals) => {
+				out.signals.extend(signals);
+				true
+			}
+			Err(limit) => {
+				self.audience_exhausted(limit, out);
+				false
+			}
+		}
 	}
 
 	/// The requests the adapter made that wait for an answer.

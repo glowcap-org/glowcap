@@ -9,6 +9,7 @@
 // keyboard can reach it, so the control a reader chose with keys keeps focus.
 // A copy outside the conversation, or of an ended session, shows the same
 // words as plain text. The session's view is the one place a setting changes.
+import { useId } from "react";
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
 import {
@@ -16,6 +17,7 @@ import {
 	liveSettingNamed,
 	liveSettingOff,
 	liveSettingOn,
+	liveSharedSettings,
 } from "../../../../lib/text/live_opened.ts";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../../Menu.tsx";
 import { ControlProgress, useProgress } from "../../presentation.ts";
@@ -46,31 +48,45 @@ export function holdsSetting(settings: readonly ThreadSetting[], body: string): 
 /** The harness, then the session's settings, in one row. A chosen value
  * is named by its setting for a screen reader and for a pointer over it, and
  * a toggle's words already hold its name. */
-export function ThreadSettings({ value, call }: LiveDrawn<Thread>) {
+export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 	// The operator's copy holds the session's own control. Every other member
 	// in the conversation changes a setting by a set act the thread reads.
-	const control = useControl(call, value.control, THREAD_SET_VERB);
+	const control = useControl(readOnly ? null : call, value.control, THREAD_SET_VERB);
 	const act = useAct(
 		"set",
-		value.status === "open" && control == null,
+		!readOnly && value.status === "open" && control == null,
 		undefined,
 		(body) => holdsSetting(value.settings, body),
 	);
 	const press = control ?? act;
 	const pending = useProgress(press?.busy === true);
+	const scopeId = useId();
+	const shared = value.shared_settings === true && press != null && value.settings.length > 0;
 	return (
 		<>
 			<div className="live-meta live-thread-settings">
 				<span>{value.harness}</span>
-				{value.settings.map((setting) => <Setting key={setting.id} setting={setting} press={press} />)}
+				{value.settings.map((setting) => (
+					<Setting
+						key={setting.id}
+						setting={setting}
+						press={press}
+						description={shared ? scopeId : undefined}
+					/>
+				))}
 				<ControlProgress active={pending} label={liveSettingChange} />
 			</div>
+			{shared && <p className="live-meta guidance" id={scopeId} data-arrival="rise">{liveSharedSettings}</p>}
 			<ControlRefused press={press} />
 		</>
 	);
 }
 
-export function Setting({ setting, press }: { setting: ThreadSetting; press: ControlPress | null }) {
+export function Setting({ setting, press, description }: {
+	setting: ThreadSetting;
+	press: ControlPress | null;
+	description?: string;
+}) {
 	const { value } = setting;
 	if (press == null) {
 		return (
@@ -89,6 +105,7 @@ export function Setting({ setting, press }: { setting: ThreadSetting; press: Con
 					className="live-setting"
 					aria-checked={value.toggle}
 					aria-label={setting.name}
+					aria-describedby={description}
 					aria-disabled={press.busy || undefined}
 					onClick={() => {
 						if (!press.busy) void press.run(setBody(setting.id, !value.toggle));
@@ -99,16 +116,17 @@ export function Setting({ setting, press }: { setting: ThreadSetting; press: Con
 			</span>
 		);
 	}
-	return <ChoiceMenu setting={setting} choice={value.choice} press={press} />;
+	return <ChoiceMenu setting={setting} choice={value.choice} press={press} description={description} />;
 }
 
 /** A setting that offers values, as a menu of them with the one it holds
  * marked. Choices the agent groups are listed under their group's name. */
 function ChoiceMenu(
-	{ setting, choice, press }: {
+	{ setting, choice, press, description }: {
 		setting: ThreadSetting;
 		choice: Extract<ThreadSetting["value"], { choice: unknown }>["choice"];
 		press: ControlPress;
+		description?: string;
 	},
 ) {
 	const { open, setOpen, holder, trigger, layer } = useMenu();
@@ -128,6 +146,7 @@ function ChoiceMenu(
 				title={setting.name}
 				aria-haspopup="menu"
 				aria-expanded={open}
+				aria-describedby={description}
 				aria-disabled={press.busy || undefined}
 				onClick={() => {
 					if (!press.busy) setOpen((was) => !was);

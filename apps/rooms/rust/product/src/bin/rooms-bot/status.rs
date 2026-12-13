@@ -218,19 +218,20 @@ pub fn report(dir: &Path, availability: bool) -> Result<Value, Error> {
 		Default::default()
 	};
 	let agent = config.map(|config| {
+		let work_root = store::work_root(&directory);
 		let mut agent = json!({
 			"harness": config.harness,
 			"model": config.model,
 			"permission": config.permission,
 			"extensions": config.extensions,
 			"watch_detail": config.watch_detail,
-			"conversation_work_root": store::work_root(&directory),
+			"conversation_work_root": work_root,
 		});
 		if config.shared_session() {
 			agent["session_scope"] = json!(config.session_scope);
 		}
-		if let Some(workdir) = config.workdir {
-			agent["workdir"] = json!(workdir);
+		if config.workdir.is_some() || config.shared_session() {
+			agent["workdir"] = json!(config.agent_directory(&directory, &work_root));
 		}
 		agent
 	});

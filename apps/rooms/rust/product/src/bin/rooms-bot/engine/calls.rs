@@ -27,29 +27,30 @@ use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::live::transcript;
 use rooms_platform::storage::StorageError;
 use std::convert::Infallible;
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, SemaphorePermit, oneshot};
 
 /// Refuses a call that is not one the object's control takes.
 const NO_SUCH_CALL: &str = "This work takes no such call.";
 /// Refuses a stop whose commands could not be asked to stop, so nothing
 /// was stopped.
 const NOT_STOPPED: &str = "The work could not be stopped. Try again.";
+const SETTING_BUSY: &str = "The agent is already handling a setting change. Try again when it finishes.";
 
 /// What a call does at once, or the change it asks of a thread.
-enum Taken {
+enum Taken<'a> {
 	Now(Result<(), &'static str>),
-	Later(Pending),
+	Later(Pending<'a>),
 }
 
-enum Pending {
-	Setting(Box<Asked>),
+enum Pending<'a> {
+	Setting(Box<Asked>, Option<SemaphorePermit<'a>>),
 	Answer(oneshot::Receiver<AnswerDelivery>),
 }
 
-impl Pending {
+impl Pending<'_> {
 	async fn settle<R: Rooms>(self, env: &Env<'_, R>) -> Result<(), &'static str> {
 		match self {
-			Self::Setting(change) => change.settle(env).await,
+			Self::Setting(change, _slot) => change.settle(env).await,
 			Self::Answer(receipt) => match receipt.await {
 				Ok(AnswerDelivery::Sent) => Ok(()),
 				Ok(AnswerDelivery::Settled) => Err(SETTLED),
@@ -60,15 +61,24 @@ impl Pending {
 }
 
 /// What `called` does to the turn, the command, or the thread it names.
-fn take<R: Rooms>(env: &Env<'_, R>, called: &Called) -> Taken {
+fn take<'a, R: Rooms>(env: &Env<'_, R>, called: &Called, shared_setting: &'a Semaphore) -> Taken<'a> {
 	if let Some(taken) = env.background.take(called, NO_SUCH_CALL) {
 		return Taken::Now(taken);
 	}
 	if let Some(asked) = env.shown_threads.take(called, NO_SUCH_CALL) {
-		return asked.map_or_else(
-			|refused| Taken::Now(Err(refused)),
-			|change| Taken::Later(Pending::Setting(Box::new(change))),
-		);
+		let change = match asked {
+			Ok(change) => change,
+			Err(refused) => return Taken::Now(Err(refused)),
+		};
+		let slot = if env.config.shared_session() {
+			let Ok(slot) = shared_setting.try_acquire() else {
+				return Taken::Now(Err(SETTING_BUSY));
+			};
+			Some(slot)
+		} else {
+			None
+		};
+		return Taken::Later(Pending::Setting(Box::new(change), slot));
 	}
 	match take_turn(env, called) {
 		Ok(Some(receipt)) => Taken::Later(Pending::Answer(receipt)),
@@ -139,6 +149,9 @@ fn take_turn<R: Rooms>(
 /// dropped. An act is a call of the same objects, so it is taken as one is,
 /// and nobody is told its outcome but the log.
 pub async fn answer<R: Rooms>(env: &Env<'_, R>) -> Infallible {
+	// Room acts bypass the host's call budget. Admit one setting change
+	// for the shared worker, including any wait to reopen it.
+	let shared_setting = Semaphore::new(1);
 	let mut asked = FuturesUnordered::new();
 	loop {
 		let (called, outcome, by_act) = tokio::select! {
@@ -154,7 +167,7 @@ pub async fn answer<R: Rooms>(env: &Env<'_, R>) -> Infallible {
 		};
 		let (called, outcome, by_act) = match (outcome, by_act) {
 			(Some(outcome), by_act) => (called, outcome, by_act),
-			(None, by_act) => match take(env, &called) {
+			(None, by_act) => match take(env, &called, &shared_setting) {
 				Taken::Now(outcome) => (called, outcome, by_act),
 				Taken::Later(pending) => {
 					asked.push(async move {

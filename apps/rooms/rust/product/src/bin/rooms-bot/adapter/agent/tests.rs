@@ -236,7 +236,12 @@ fn a_resumed_session_is_idle_before_its_answer() {
 			options: json!([]),
 		}],
 	);
-	assert_eq!(answered[0]["error"]["code"], rpc::RESOURCE_NOT_FOUND);
+	assert_eq!(
+		answered.as_slice(),
+		[json!({"jsonrpc": "2.0", "id": 1, "error": {
+			"code": rpc::INTERNAL_ERROR, "message": "the harness opened a different session"
+		}})]
+	);
 }
 
 #[test]
