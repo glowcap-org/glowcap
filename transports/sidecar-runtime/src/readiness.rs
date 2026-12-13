@@ -15,7 +15,10 @@ use std::sync::{Arc, Mutex};
 /// `E` is the sidecar's own `#[repr(C)]` record, built from `(subject, events)`
 /// only as `drain` writes it out, so each C ABI keeps its own layout type over
 /// one shared queue.
-pub struct Readiness<E> {
+///
+/// `SUBJECT_MASK` selects event bits that identify independent subject spaces.
+/// A sidecar with just one space can coalesce on the number alone.
+pub struct Readiness<E, const SUBJECT_MASK: u32 = 0> {
 	/// The read half, the only half that crosses the sidecar boundary.
 	pub reader: UnixStream,
 	writer: Mutex<UnixStream>,
@@ -25,9 +28,15 @@ pub struct Readiness<E> {
 	event: PhantomData<fn() -> E>,
 }
 
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct ReadyKey {
+	subject: usize,
+	namespace: u32,
+}
+
 struct ReadyQueue {
-	order: VecDeque<usize>,
-	events: HashMap<usize, u32>,
+	order: VecDeque<ReadyKey>,
+	events: HashMap<ReadyKey, u32>,
 }
 
 impl ReadyQueue {
@@ -46,24 +55,24 @@ impl ReadyQueue {
 		self.order.is_empty()
 	}
 
-	fn push_or_coalesce(&mut self, subject: usize, events: u32) {
-		if let Some(existing) = self.events.get_mut(&subject) {
+	fn push_or_coalesce(&mut self, key: ReadyKey, events: u32) {
+		if let Some(existing) = self.events.get_mut(&key) {
 			*existing |= events;
 			return;
 		}
-		self.order.push_back(subject);
-		self.events.insert(subject, events);
+		self.order.push_back(key);
+		self.events.insert(key, events);
 	}
 
 	fn pop_front(&mut self) -> Option<(usize, u32)> {
-		let subject = self.order.pop_front()?;
-		let events = self.events.remove(&subject)?;
-		Some((subject, events))
+		let key = self.order.pop_front()?;
+		let events = self.events.remove(&key)?;
+		Some((key.subject, events))
 	}
 }
 
-impl<E: From<(usize, u32)>> Readiness<E> {
-	pub fn new() -> Option<Arc<Readiness<E>>> {
+impl<E: From<(usize, u32)>, const SUBJECT_MASK: u32> Readiness<E, SUBJECT_MASK> {
+	pub fn new() -> Option<Arc<Self>> {
 		let (reader, writer) = UnixStream::pair().ok()?;
 		reader.set_nonblocking(true).ok()?;
 		writer.set_nonblocking(true).ok()?;
@@ -99,7 +108,11 @@ impl<E: From<(usize, u32)>> Readiness<E> {
 	pub fn signal(&self, subject: usize, events: u32) {
 		{
 			let mut queue = self.queue.lock().unwrap();
-			queue.push_or_coalesce(subject, events);
+			let key = ReadyKey {
+				subject,
+				namespace: events & SUBJECT_MASK,
+			};
+			queue.push_or_coalesce(key, events);
 		}
 		self.nudge();
 	}
