@@ -53,6 +53,7 @@ current pull request validation. Phase evidence is named by attempt.
 | The changelog, the maintainer guide, or the build step pages | Source and infrastructure |
 | Rooms bot guide, bot process tests, or session process tests | Source and `rooms-peers-test` with the Rooms Rust lint |
 | Site content under `site/content/` | Source, site rendering, and site tabs |
+| Bend models under `test/` | Source, infrastructure inventory, all Bend proofs and the Loam comparison |
 | Loam | Development baseline plus browser |
 | Python or Racket bindings | Development baseline plus bindings, interoperability, and transports |
 | Conformance fixtures | Development baseline plus interoperability and transports |
@@ -124,7 +125,8 @@ clone that fails waits and tries twice more.
 
 The Bend proofs run when their sources, build steps, devcontainer or CI
 wiring change, and on nightly and requested checks. The test guide gives the
-command. [Bend proofs](../test/README.md#bend-proofs)
+[local command](../test/README.md#bend-proofs). [The proof inventory](bend_books.py)
+lists each entry point and the implementation changes that select it.
 
 ## Replaying browser priority
 

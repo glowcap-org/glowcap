@@ -216,6 +216,17 @@ class PlanTest(unittest.TestCase):
         self.assertNotIn("browser", {group["name"] for group in groups})
         self.assertEqual(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, ["ci/README.md"])[1], PLAN.SOURCE)
 
+    def test_every_bend_model_selects_verification_and_inventory(self):
+        expected = {"source", "infrastructure", "bend-proofs"}
+        for model in [*ROOT.glob("test/**/*.bend"), ROOT / "test/new/another.bend"]:
+            path = model.relative_to(ROOT).as_posix()
+            groups, scope = PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, [path])
+            self.assertEqual(scope, PLAN.FOCUSED, path)
+            self.assertEqual([g["name"] for g in groups], ["source"], path)
+            self.assertCountEqual(groups[0]["phases"], expected, path)
+        mixed = ["test/rooms/answer_write_laws/LAWS.bend", "src/ocapn/session.zig"]
+        self.assertTrue(expected | {"core", "runtime"} <= self.planned_phases(mixed))
+
     def test_a_change_plans_a_nightly_phase_only_for_its_owners(self):
         ordinary = ["src/ocapn/session.zig"]
 
