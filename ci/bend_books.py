@@ -34,6 +34,7 @@ PROOFS = (
     "test/net/channel_laws/PROOF.bend",
     "test/ocapnviz/row_order_laws/PROOF.bend",
     "test/ocapnviz/temporal_bound_laws/PROOF.bend",
+    "test/rooms/admin_laws/PROOF.bend",
     "test/rooms/answer_write_laws/PROOF.bend",
     "test/rooms/asker_grace_laws/PROOF.bend",
     "test/rooms/bot_workspace_laws/PROOF.bend",
@@ -111,6 +112,8 @@ INPUTS = (
     "ci/gates.py",
     "ci/groups.py",
     "cli/app/rooms/bot_commands.zig",
+    "cli/app/rooms/deployment/admin.zig",
+    "cli/app/rooms/deployment/admin_policy.zig",
     "conformance/ocapn-conformance/handshake_abort_probe.py",
     "conformance/ocapn-conformance/next_cases.py",
     "conformance/ocapn-spec/upstream",
@@ -234,5 +237,6 @@ INPUTS = (
     "test/session/slot_test.zig",
     "tools/build/execution.zig",
     "tools/build/loam.zig",
+    "tools/check/deployment/members.py",
     "tools/run-with-timeout.py",
 )

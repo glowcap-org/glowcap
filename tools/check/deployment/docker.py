@@ -16,6 +16,48 @@ with open(os.environ['DOCKER_LOG'], 'a') as f:
     f.write(json.dumps(a) + '\\n')
 if a[:1] == ['compose'] and a[1:2] != ['version'] and 'EXPECT_SESSION_ENV_FILE' in os.environ:
     assert os.environ.get('GLOWCAP_ROOMS_SESSION_ENV_FILE') == os.environ['EXPECT_SESSION_ENV_FILE']
+if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
+    scenario = pathlib.Path(os.environ['ADMIN_SCENARIO'])
+    case = json.loads(scenario.read_text())
+    member = pathlib.Path(a[a.index('--project-directory') + 1]).name
+    if a[-3:] == ['ps', '-q', 'bot']:
+        if case.get('running'): print('active')
+        sys.exit(0)
+    if a[-3:] == ['bot', 'status', '--dir=/bot-state']:
+        busy = int(case['inbox'][0]['id'] in case['busy_before'])
+        print(json.dumps(dict(running=True, status=dict(open_turns=busy, sending=0, queued=0))))
+        sys.exit(0)
+    if ('up' in a and a[-1] == 'bot') or 'down' in a:
+        case['running'] = 'up' in a
+    if 'exec' in a and 'session' in a:
+        verb = a[a.index('rooms') + 2]
+        if verb == 'join' and member == 'iris' and case.pop('fail_first_join', False):
+            scenario.write_text(json.dumps(case))
+            sys.exit(1)
+        if verb == 'status':
+            side = 'admin' if 'member-session' in a else 'owner'
+            print(json.dumps(case[side]))
+            sys.exit(0)
+        if verb == 'tick':
+            assert member == 'bot-admin'
+            row = case['inbox'][0]
+            notice = row['event']['notice']
+            if notice['text'] == 'confirm':
+                notice['text'] += ' ' + case['code']
+            print(json.dumps(dict(ok=True, gap=None, pending=[row])))
+            sys.exit(0)
+        if verb == 'dismiss':
+            row = case['inbox'].pop(0)
+            assert '--id=' + str(row['id']) in a
+            scenario.write_text(json.dumps(case))
+            print(json.dumps(dict(ok=True, acknowledged=int(row['id'] not in case['dismissed']))))
+            sys.exit(0)
+        if verb == 'reply':
+            assert member == 'bot-admin' and '--conversation=remote' in a
+            text = next(x[7:] for x in a if x.startswith('--text='))
+            if 'Send confirm ' in text:
+                case['code'] = text.split('Send confirm ')[1].split()[0]
+    scenario.write_text(json.dumps(case))
 if os.environ.get('MEMBER_WAIT') and a[-2:] == ['120', 'member-session']:
     marker = pathlib.Path(os.environ['MEMBER_WAIT'])
     marker.touch()

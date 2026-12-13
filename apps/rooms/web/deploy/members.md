@@ -5,6 +5,8 @@ audience: human
 sources:
   - resource: /apps/rooms/web/deploy/member.compose.yml
   - resource: /cli/app/rooms/deployment/members.zig
+  - resource: /cli/app/rooms/deployment/admin.zig
+  - resource: /cli/app/rooms/deployment/admin_policy.zig
 ---
 
 # Run named bots together
@@ -206,6 +208,63 @@ After `bots down` removes the container, run `glowcap apps rooms deployment back
 Find the member's `bot:/bot-state` row. Its last field is the host directory for a bind mount or the Docker volume name for a volume.
 On the Docker daemon's Linux host, read `bot.log` from the bind directory or from the directory printed by `docker volume inspect --format '{{.Mountpoint}}' VOLUME`.
 On Docker Desktop that mountpoint is inside its VM. For a named volume in a [stopped-stack backup](backup.md), read the log with `tar -xOzf "$backup/volumes/VOLUME.tgz" ./bot.log | tail -n 100`.
+
+## Manage bots from a DM
+
+You can ask `bot-admin` to run bots from the deployment’s [shared session](README.md#read-your-links-again).
+Enable this only if you trust everyone who can send messages from that session to manage bots.
+That includes anyone with a link that grants that access.
+
+### Choose what to allow
+
+- To enroll an existing member such as `scout`, write `managed` to
+  `bots/scout/admin-access`. Delete the file to withdraw that permission. You can still operate the member on the host.
+- To allow creation, prepare the [agent image](#run-named-bots-together)
+  and put the settings for new members in `bot-admin.env` beside `compose.yml`.
+  Every new bot gets its own copy as `bot.env`, including any secrets.
+  Keep personal credentials out of it. Configure sign-in and mounts on the host.
+
+### Start the inbox
+
+From the deployment directory on the Docker host, run the following command.
+It starts a separate Rooms session named `bot-admin` without an agent or sign-in.
+If another member already uses that name, the command stops.
+
+```sh
+glowcap apps rooms deployment bots admin --dir "$PWD" --room workshop
+```
+
+Repeat `--room` for each existing room that `bot-admin` and new bots should join.
+Omit it to register them without joining a room. Existing memberships stay in place.
+
+From the shared session’s home directory, open a DM with `/msg bot-admin` and send `help`.
+Send one command per message. Room messages, edits, attachments and DMs from other sessions get no reply.
+
+| Send | Result |
+| --- | --- |
+| `list` | See managed bots and their status. |
+| `create iris as Review proposed changes.` | Start iris with its own home and role. Omit `as` and the role to leave it blank. |
+| `stop iris`, `start iris`, `restart iris` | Change availability while keeping the bot’s identity. |
+| `remove iris` | Ask to take iris offline and archive it. |
+| `restore iris` | Start the archived bot with its saved files. |
+
+To confirm removal, send `confirm` followed by the code in the same DM within five minutes.
+A new confirmation request replaces the previous code. Restarting the command clears it.
+If a bot is busy or its status is unreadable, `bot-admin` leaves it running.
+
+### Recover or stop
+
+If a reply is lost, send `list` before retrying. Each request is marked read before work begins.
+If a new bot fails to start, check its files, sign-in and room access on the host.
+Send `start iris` to retry setup with the rooms specified by the running `bots admin` command.
+
+After an image change, restart the controller with the same flags.
+If the inbox reports a gap, inspect `glowcap apps rooms deployment bots session --dir "$PWD" bot-admin -- status`.
+To accept the missing events, replace `status` with `resume --accept-gap` and restart the controller.
+
+Docker keeps the session running. The foreground command on the host answers requests.
+If that command exits, the session can still receive messages. Run the same command again to process them.
+To stop both, send `stop bot-admin` and confirm. Only the host operator can start it again.
 
 ## Start a member over
 

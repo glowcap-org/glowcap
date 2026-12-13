@@ -196,7 +196,12 @@ else:
     assert (
         "volume\twaiting\tmember-session:/session-state" in deploy.call("backup-plan", "--unstarted", "waiting").stdout
     )
+    inbox = waiting / "admin-inbox"
+    inbox.touch()
+    assert "volume\twaiting\tmember-session:/session-state" in deploy.call("backup-plan").stdout
     session_volume.rmdir()
+    assert "MissingDeploymentVolume" in deploy.call("backup-plan", ok=False).stderr
+    inbox.unlink()
     assert "MissingDeploymentVolume" in deploy.call("backup-plan", "--unstarted", "waiting", ok=False).stderr
     (waiting / "bot-link").write_text("issued")
     assert "MemberAlreadyStarted" in deploy.call("backup-plan", "--files-only", "waiting", ok=False).stderr
