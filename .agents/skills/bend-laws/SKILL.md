@@ -20,6 +20,14 @@ Bend checks proof models under `test/`. Keep it in the proof toolchain.
    Follow the [release laws](../../../test/engine/held_resolution_laws/LAWS.bend)
    and their [proof bodies](../../../test/engine/held_resolution_laws/PROOF.bend).
 
+   Start from the observation that must survive a whole class of changes.
+   Prefer a property of every schedule, partition, route, or reachable state
+   over one theorem per example. Use an independent description of the
+   expected outcome. A function equal to its own definition can miss the same
+   defect twice. Pair safety with progress when refusal or dropping all work
+   would otherwise satisfy the law. Exhibit a reachable accepting case for
+   conditional guarantees.
+
    Quantify over relevant inputs and histories. State how the model treats
    limits such as integer overflow and missing state. Prove allowed and
    refused cases where the rule has both. Share lemmas through the owning
@@ -38,9 +46,9 @@ Bend checks proof models under `test/`. Keep it in the proof toolchain.
    to violate each new guarantee. Confirm the verifier reports the false
    law, then run the original book and the focused Zig witnesses. When a
    proof needs a fix, check the law against its spec before changing it.
-5. **Wire the book.** Register its entry point with `bend_proof()` in
-   [ci/groups.py](../../../ci/groups.py) and add the law, witness, and owning
-   implementation paths to the `bend-proofs` triggers. Link the book from
+5. **Wire the book.** Register the entry point in
+   [ci/bend_books.py](../../../ci/bend_books.py). Each book covers its own
+   directory. Add the witness and implementation paths to its inputs. Link the book from
    [test/README.md](../../../test/README.md). Run the shared phase before
    handing off.
 

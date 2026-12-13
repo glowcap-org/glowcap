@@ -24,12 +24,11 @@ def replay(history: List<&2, Nat>, +bound: Bound) -> Bound:
     case Nil{}: bound
     case value <> rest: replay(rest, write(bound, value))
 
-law a_missing_value_seeds_zero_and_inherits:
-  {seed(Default{}) == Bound{0n, False{}} : Bound}
-
-law a_supplied_implicit_value_is_kept_for_future_edits:
+law missing_and_supplied_bounds_inherit_until_the_first_edit:
   for +value: Nat
-  {seed(Supplied{value}) == Bound{value, False{}} : Bound}
+  for +later: List<&2, Nat>
+  {[seed(Default{}),seed(Supplied{value}),replay(value <> later,seed(Default{}))] ==
+    [Bound{0n,False{}},Bound{value,False{}},replay(later,Bound{value,True{}})] : List<&2, Bound>}
 
 law the_last_edit_replaces_the_value_and_makes_it_explicit:
   for +earlier: List<&2, Nat>

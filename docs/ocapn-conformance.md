@@ -3,6 +3,10 @@ type: living
 description: Reviewed draft sections and upstream test sources with adoption states and evidence for each claimed profile.
 sources:
   - resource: /conformance/ocapn-spec/upstream/draft-specifications/CapTP Specification.md
+  - resource: /conformance/ocapn-spec/upstream/draft-specifications/Model.md
+  - resource: /conformance/ocapn-spec/upstream/draft-specifications/Notation.md
+  - resource: /conformance/ocapn-spec/upstream/draft-specifications/Locators.md
+  - resource: /conformance/ocapn-spec/upstream/draft-specifications/Netlayers.md
   - resource: /conformance/ocapn-conformance/upstream/
   - resource: /tools/check/source_check/docs/ocapn_conformance.zig
 ---
@@ -49,6 +53,85 @@ appear in `docs/build-steps.md`.
 4. Run the evidence for adopted behavior and the baseline Goblins checks.
    Record an incompatible test as a deferral with its reason, never by
    dropping it.
+
+## Bend law coverage
+
+The [Bend proof index](../test/README.md#bend-proofs) links each model to its
+implementation witnesses. The inventory below follows the substantive
+sections of the pinned drafts. A law proves the stated model rule. A Zig or
+wire witness exercises the corresponding implementation boundary. The last
+column identifies where the evidence stops.
+
+These are contracts over abstract inputs. The [draft handshake](../test/engine/opening_laws/LAWS.bend)
+models the conflicting sender and receiver crypto names independently.
+Its session transcript orders the two serialized identifier ranks before
+hashing. The [crossed hello laws](../test/driver/crossed_hellos_laws/LAWS.bend)
+cover the winner and the implementation tie rule. Actual hashes, key
+generation, signed bytes and per-connection freshness require executable evidence.
+
+The [handoff book](../test/engine/handoff_laws/LAWS.bend) follows bootstrap
+fetch, deposit and withdrawal through both envelopes. It models both
+session bindings, signer checks and replay history. The draft accepts an
+unused lower count after a higher one. The implemented high-water rule
+refuses it. Signature validity is an input to the model. The [transition
+plan](planning/ocapn-crypto-version-handshake.md) owns the profile difference.
+
+### CapTP operations
+
+The [draft review](#draft-review) below is the adoption record for all CapTP
+sections. This table tracks operation proof coverage and remaining work.
+
+| Operation | Evidence | Remaining boundary |
+| --- | --- | --- |
+| Start session | [Negotiation laws](../test/engine/negotiation_laws/PROOF.bend) and handshake fixtures | The pinned draft handshake, crypto representations, and crossed-hello tie breaker follow the [transition plan](planning/ocapn-crypto-version-handshake.md). |
+| Deliver only and deliver | [Descriptor roles](../test/session/descriptor_laws/LAWS.bend), [delivery results](../test/session/delivery_laws/LAWS.bend), [answer lifetime](../test/session/answer_laws/LAWS.bend), and [next wire cases](../conformance/ocapn-conformance/next_cases.py) | [Forwarding](../test/session/forward_laws/LAWS.bend) assumes admitted events for the owning resolver. Cycles, publication and actual route changes require live checks. |
+| Abort | [Abort laws](../test/engine/peer/abort_laws/LAWS.bend), [caller fault checks](../test/driver/session_fault_test.zig), and [wire probe](../conformance/ocapn-conformance/handshake_abort_probe.py) | The laws start at a decoded abort. Resource cleanup and transport closure remain implementation checks. |
+| Listen | [Listener laws](../test/engine/listen_laws/LAWS.bend), [sender claim checks](../test/session/resolver_test.zig), and [next wire cases](../conformance/ocapn-conformance/next_cases.py) | The sender model permits one live settling claim and allows a later claim after it ends. It does not establish a lifetime cap on settling subscriptions. |
+| GC exports | [Export release vectors](../test/session/gc_export_laws/LAWS.bend), [per-position arithmetic](../test/support/bounded_arithmetic/LAWS.bend), and [GC checks](../test/session/gc_test.zig) | The vectors model positions as opaque. Bootstrap handling, fixed-width overflow, and table authority have Zig witnesses. |
+| GC answers | [Answer lifetime](../test/session/answer_laws/LAWS.bend) and [answer notification checks](../test/session/answer_notification_test.zig) | Incarnation and detached settlement have laws. [Batch release](../test/session/answer_batch_laws/LAWS.bend) projects each position separately. Zig checks table mutation and detached rows. |
+
+### Model
+
+| Section | Evidence | Remaining boundary |
+| --- | --- | --- |
+| Value, Atom, Container | [Equality checks](../test/model/equality_test.zig), [Syrup value views](../test/codec/syrup/view_test.zig) | These exercise implemented kinds. The draft has a wider value domain. |
+| Undefined and Null | [Syrup value views](../test/codec/syrup/view_test.zig), [value model decision](decisions/adr/ADR-0005-passable-value-model.md) | Undefined has a wire arm. A distinct Null is unsupported. |
+| Boolean and Integer | [Equality checks](../test/model/equality_test.zig), [Syrup values](../test/codec/syrup/argument_test.zig) | [Passage](../test/model/passage_laws/LAWS.bend) preserves distinct constructors and arithmetic rank. Zig owns the fixed-width representation. |
+| Float64 | [Float64 laws](../test/model/float64_laws/LAWS.bend), [Syrup values](../test/codec/syrup/argument_test.zig) | Bit extraction, hashing, and concrete wire round trips remain implementation witnesses. |
+| String, Symbol, ByteArray | [Leaf laws](../test/codec/syrup/leaf_laws/LAWS.bend), [decoder checks](../test/codec/syrup/decode_test.zig) | The laws assume a parsed kind and length. Text validity and actual byte representation remain implementation checks. |
+| List, Struct, Tagged | [Equality checks](../test/model/equality_test.zig), [struct ordering checks](../test/codec/syrup/struct_order_test.zig) | Recursive observation and field permutation laws assume valid values. Zig owns concrete tag and key admission. |
+| Reference, Target, Promise | [Descriptor roles](../test/session/descriptor_laws/LAWS.bend), [answer lifetime](../test/session/answer_laws/LAWS.bend), [local promise pipelines](../test/engine/peer/pipeline_local_promise_test.zig) | Passage assumes stable home identities. The forwarding model accounts for occurrences across finite chains. |
+| Error | [Abort laws](../test/engine/peer/abort_laws/LAWS.bend) and [caller fault checks](../test/driver/session_fault_test.zig) | The draft requires an error to round-trip as an error. Its contents and equality are unsettled. |
+| Pass Invariant, Pass Type Invariant, Pass Invariant Equality | [Equality checks](../test/model/equality_test.zig) and [oracle cases](../test/oracle/README.md) | [Recursive observations](../test/model/passage_laws/LAWS.bend) cover arbitrary finite routes. The codec and live identity mapping need separate checks. |
+| JSON Invariants | [Float64 laws](../test/model/float64_laws/LAWS.bend) address one scalar rule | The draft projection includes Null. A full implementation round trip still needs distinct Null. |
+
+### Notation
+
+The abstract spelling serves human readers. The evidence here concerns the
+concrete notation used on the wire.
+
+| Section | Evidence | Remaining boundary |
+| --- | --- | --- |
+| Notation of the Notation | The grammar conventions describe how to read the draft. | The draft also allows ASCII SP, HT, CR, and LF between tokens. [Notation laws](../test/codec/syrup/notation_laws/LAWS.bend) classify token gaps. Actual parser acceptance needs separate checks. |
+| Value, Boolean, Integer, Float64 | [Syrup encoding checks](../test/codec/syrup/encode_test.zig), [decoder checks](../test/codec/syrup/decode_test.zig) | The checks exercise concrete markers, widths, and bytes. Abstract decimal syntax and ties-to-even conversion have separate requirements. |
+| String, Symbol, ByteArray | [Leaf laws](../test/codec/syrup/leaf_laws/LAWS.bend), [decoder checks](../test/codec/syrup/decode_test.zig) | Header parsing, UTF-8, and the markers that select a kind remain implementation witnesses. |
+| Struct, List, Record | [Syrup values](../test/codec/syrup/argument_test.zig), [record checks](../test/codec/syrup/decode_records_test.zig) | The typed OCapN decoder restricts Struct keys and Record labels. The full generic notation admits a wider domain. |
+
+### Locators
+
+| Section | Evidence | Remaining boundary |
+| --- | --- | --- |
+| Peer locator and sturdyref identity | [Locator identity laws](../test/model/locator_laws/LAWS.bend) and [equality checks](../test/model/equality_test.zig) | The laws compare identities independently of transport and encoding behavior. |
+| Peer and sturdyref Syrup serialization, hints | [Syrup encoding checks](../test/codec/syrup/encode_test.zig), [hint decoding checks](../test/codec/syrup/decode_hints_test.zig) | Raw record and hint parsing remain implementation witnesses. The draft specifies a String Swiss number in the record. The decoder reads bytes. |
+| Peer and sturdyref URI serialization | [Peer URI laws](../test/model/locator_uri_laws/LAWS.bend), [URI checks](../test/model/uri_test.zig) | The [record round trip](../test/model/locator_laws/LAWS.bend) starts with validated URI components. The authority split has separate laws. Escapes, query components, and profile-specific Swiss encodings have Zig witnesses. |
+
+### Netlayers
+
+| Section | Evidence | Remaining boundary |
+| --- | --- | --- |
+| Introduction and Properties of a netlayer | [Stream framing](../test/foundation/stream_framing_laws/LAWS.bend), [netlayer checks](../test/net/netlayer_test.zig), and [Noise TCP checks](../test/net/noise_tcp_test.zig) | [Channel traces](../test/net/channel_laws/LAWS.bend) prove FIFO prefixes and participant-only insertion given authenticated sources. Progress assumes enough delivery opportunities. Each provider must establish these premises. |
+| Information a netlayer must provide | [Locator identity laws](../test/model/locator_laws/LAWS.bend) and [transport matrix](boundaries.md#transports-and-peer-identity) | Providers own the interpretation and validation of their designators and hints. |
+| Tor Onion Netlayer and Implementing the netlayer | [Tor control](../test/net/onion_control_test.zig), [SOCKS](../test/net/onion_socks5_test.zig), and the baseline onion conformance lane | Tor security properties require live evidence. Next-profile onion conformance remains deferred. |
 
 ## Draft review
 

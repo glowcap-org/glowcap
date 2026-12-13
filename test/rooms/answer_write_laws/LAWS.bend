@@ -117,16 +117,18 @@ def adapter_head(receipt: AdapterReceipt, fenced: Bool) -> Head:
         case False{}: Waiting{}
         case True{}: Unconfirmed{}
 
-law a_missing_adapter_receipt_holds_its_slot_until_fenced:
-  {adapter_head(Missing{}, False{}) == Waiting{} : Head}
+def before_fence(receipt: AdapterReceipt) -> Head:
+  match receipt:
+    case Missing{}: Waiting{}
+    case Confirmed{}: Answer{}
+    case Rejected{}: Unconfirmed{}
 
-law a_fenced_missing_receipt_reports_the_unconfirmed_answer:
-  {adapter_head(Missing{}, True{}) == Unconfirmed{} : Head}
+def final_head(receipt: AdapterReceipt) -> Head:
+  match receipt:
+    case Confirmed{}: Answer{}
+    case _: Unconfirmed{}
 
-law an_exact_positive_receipt_needs_no_fence:
-  for +fenced: Bool
-  {adapter_head(Confirmed{}, fenced) == Answer{} : Head}
-
-law an_exact_negative_receipt_needs_no_fence:
-  for +fenced: Bool
-  {adapter_head(Rejected{}, fenced) == Unconfirmed{} : Head}
+law fencing_settles_only_missing_receipts_and_never_manufactures_success:
+  for +receipt: AdapterReceipt
+  {[adapter_head(receipt,False{}),adapter_head(receipt,True{})] ==
+    [before_fence(receipt),final_head(receipt)] : List<&2, Head>}

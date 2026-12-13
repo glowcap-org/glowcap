@@ -17,11 +17,10 @@ def L.target_and_listener_roles_are_disjoint(perspective, descriptor):
     case _ L.Answer{}: {==}
     case _ L.Other{}: {==}
 
-def L.sender_targets_the_partners_export():
-  {==}
-
-def L.sender_names_its_own_export_as_listener():
-  {==}
+def L.the_partner_export_is_the_target_and_the_reverse_is_the_listener(perspective):
+  match perspective:
+    case L.Sent{}: {==}
+    case L.Received{}: {==}
 
 def L.unsupported_descriptors_have_no_role(perspective):
   match perspective:

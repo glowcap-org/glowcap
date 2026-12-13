@@ -1,9 +1,7 @@
 import Base
 import ./LAWS.bend as L
 
-def L.a_missing_value_seeds_zero_and_inherits(): {==}
-
-def L.a_supplied_implicit_value_is_kept_for_future_edits(value): {==}
+def L.missing_and_supplied_bounds_inherit_until_the_first_edit(value,later): {==}
 
 def L.the_last_edit_replaces_the_value_and_makes_it_explicit(earlier, original, value):
   match earlier:
