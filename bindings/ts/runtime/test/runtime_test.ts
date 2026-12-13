@@ -13,6 +13,7 @@ import {
 	routeFailureFromCause,
 } from "@glowcap/abi";
 import { Connector } from "../transport.ts";
+import { Kw, Sym, Tagged } from "../value.ts";
 import { Host } from "../host.ts";
 import { type CloseOptions, encodeCloseOptions, lifecycleClosed } from "../lifecycle.ts";
 import { Runtime } from "../runtime.ts";
@@ -121,6 +122,59 @@ Deno.test("locator inputs refuse invalid or lossy conversions as typed argument 
 		assert(refusal instanceof GlowcapError, `${name} did not return a typed refusal`);
 		assert(refusal.code === INVALID_ARGUMENT, `${name} returned the wrong error code`);
 	}
+});
+
+Deno.test("Host preserves distinct selectors, publication names and nested text through the ABI", async () => {
+	await using host = new Host();
+	const seen: (string | null)[] = [];
+	const echo = host.spawn((verb, args) => {
+		seen.push(verb);
+		return args[0];
+	});
+	const names = ["", "pay", "\uFEFFpay", "\uFEFF", "\uFFFD", "🌱"];
+	for (const name of names) {
+		const reply = await host.send(echo, name, [new Tagged(name, [name, new Sym(name), new Kw(name)])]);
+		assert(seen.pop() === name);
+		assert(reply instanceof Tagged && reply.tag === name);
+		const [text, sym, kw] = reply.value;
+		assert(text === name && sym instanceof Sym && sym.value === name && kw instanceof Kw && kw.value === name);
+	}
+	await host.send(echo, null, [null]);
+	assert(seen.pop() === null);
+	for (const name of names.slice(1)) host.publish(name, () => null);
+	for (const name of names.slice(1)) assert(host.unpublish(name));
+});
+
+Deno.test("malformed names cannot call, replace or remove a valid Host publication", async () => {
+	await using host = new Host();
+	let calls = 0;
+	const target = host.spawn(() => {
+		calls++;
+	});
+	host.publish("\uFFFD", () => null);
+	const original = host.publicationCtx("\uFFFD");
+	for (const name of ["\uD800", "\uDC00"]) {
+		for (
+			const attempt of [
+				() => host.unpublish(name),
+				() => host.publish(name, () => null),
+				() => host.send(target, name),
+				() => host.send(target, "ok", [new Sym(name)]),
+				() => host.send(target, "ok", [new Kw(name)]),
+				() => host.send(target, "ok", [new Tagged(name, [])]),
+			]
+		) {
+			let refused = false;
+			try {
+				await attempt();
+			} catch (error) {
+				refused = error instanceof GlowcapError && error.code === INVALID_ARGUMENT;
+			}
+			assert(refused);
+		}
+	}
+	assert(calls === 0 && original !== undefined && host.publicationCtx("\uFFFD") === original);
+	assert(host.unpublish("\uFFFD"));
 });
 
 Deno.test("Host profiles use the generated coherent wire pairs", async () => {

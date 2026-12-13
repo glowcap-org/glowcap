@@ -1,3 +1,4 @@
+import { decodeWireText, encodeWireText } from "../internal/wire_text.ts";
 import { INTERNAL } from "@glowcap/abi";
 import { checkHost, GlowcapError } from "../errors.ts";
 import { hostS } from "../internal/ffi/host.ts";
@@ -7,9 +8,6 @@ import { ab, outPointer, outU32, outUsize, readBytes } from "../internal/seam.ts
 import { type Locator, withOwnedLocator } from "../locator.ts";
 import { type SessionProfile, sessionProfileFromAbi } from "../value.ts";
 import { type PartnerIdentity, provenanceFromAbi } from "./identity.ts";
-
-const utf8Decoder = new TextDecoder();
-const utf8Encoder = new TextEncoder();
 
 /** Project the negotiated wire profile from the FFI session boundary. */
 export function readSessionProfile(ptr: Ptr): SessionProfile {
@@ -32,7 +30,7 @@ export function readSessionTransportName(ptr: Ptr): string {
 	checkHost(hostS.glowcap_host_session_transport_name(ptr, ab(name), ab(len)));
 	const bytes = readBytes(outPointer(name), outUsize(len));
 	try {
-		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+		return decodeWireText(bytes);
 	} catch (error) {
 		throw new GlowcapError(
 			INTERNAL,
@@ -55,7 +53,7 @@ export function readPartnerIdentity(ptr: Ptr): PartnerIdentity {
 			L.PARTNER_IDENTITY_SESSION_KEY_OFF,
 			L.PARTNER_IDENTITY_SESSION_KEY_LEN_OFF,
 		),
-		designator: utf8Decoder.decode(view(
+		designator: decodeWireText(view(
 			L.PARTNER_IDENTITY_DESIGNATOR_OFF,
 			L.PARTNER_IDENTITY_DESIGNATOR_LEN_OFF,
 		)),
@@ -83,6 +81,6 @@ export function writeExporterLocator(ptr: Ptr, locator: Locator | null): void {
 
 /** Testify the channel key the embedder's own transport proved. */
 export function bindChannelKey(ptr: Ptr, designator: string): void {
-	const bytes = utf8Encoder.encode(designator);
+	const bytes = encodeWireText(designator);
 	checkHost(hostS.glowcap_host_session_bind_verified_channel_key(ptr, ab(bytes), BigInt(bytes.length)));
 }

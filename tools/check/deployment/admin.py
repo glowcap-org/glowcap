@@ -43,7 +43,7 @@ def admin_inbox(deploy):
             route("impostor", "owner", "26d49131-8668-48ed-b0af-eaff14104cdd", True),
         ),
         "fail_first_join": True,
-        "dismissed": [14],
+        "dismissed": [15],
         "busy": [6],
         "inbox": [
             line(1, "create public", kind="room"),
@@ -55,13 +55,14 @@ def admin_inbox(deploy):
             line(7, "list"),
             line(8, "stop iris"),
             line(9, "start iris"),
-            line(10, "remove iris"),
-            line(11, "confirm"),
+            line(10, "tear it down"),
+            line(11, "yes"),
             line(12, "list"),
-            line(13, "restore iris"),
-            line(14, "stop iris"),  # The host dismisses it between tick and acknowledgment.
-            line(15, "stop bot-admin"),
-            line(16, "confirm"),
+            line(13, "tear it down"),
+            line(14, "restore iris"),
+            line(15, "stop iris"),  # The host dismisses it between tick and acknowledgment.
+            line(16, "stop bot-admin"),
+            line(17, "confirm"),
         ],
     }
     template = "GLOWCAP_ROOMS_BOT_HARNESS=pi\n"
@@ -74,11 +75,14 @@ def admin_inbox(deploy):
     assert (root / "iris/admin-access").read_text().strip() == "managed"
     assert not (root / "bot-admin/bot-link").exists()
     assert not (root / "bot-admin/confirmation").exists()
-    assert not replies[1] and not replies[2] and not replies[14]
+    assert not replies[1] and not replies[2] and not replies[15]
     assert "outside my management" in replies[3], replies
     assert "This bot is busy" in replies[6], replies
+    # A retry after a failed join keeps the new target until archival.
+    assert "remove iris" in replies[10] and "Archived iris" in replies[11], replies
     assert "iris · idle" in replies[7] and "iris · archived" in replies[12], replies
-    assert "cannot bring myself back" in replies[15] and "Stopping" in replies[16], replies
+    assert "Which bot" in replies[13], replies
+    assert "cannot bring myself back" in replies[16] and "Stopping" in replies[17], replies
     iris = str(root / "iris")
     # A retry after a partial registration must still join the requested room.
     joins = [args for args in calls if "join" in args and iris in args]
@@ -88,9 +92,13 @@ def admin_inbox(deploy):
         (8, "iris", "down"),
         (9, "iris", "up"),
         (11, "iris", "down"),
-        (13, "iris", "up"),
-        (16, "bot-admin", "down"),
+        (14, "iris", "up"),
+        (17, "bot-admin", "down"),
     ], lifecycle
+    # An enrolled member with a damaged project identity cannot be
+    # operated, but it must not block the planner or hide healthy peers.
+    (root / "scout/admin-access").write_text("managed")
+    (root / "scout/project-id").write_text("broken")
     admin_plans(deploy, case, line)
     admin_recovery(deploy, case, line)
     missing_project(deploy, "bot-admin", "admin")
@@ -188,6 +196,7 @@ def admin_plans(deploy, case, line):
     requests = [json.loads(row) for row in planner.with_suffix(".jsonl").read_text().splitlines()]
     assert [request["message"] for request in requests] == list(responses)
     assert requests[0]["previous"] is None and "iris" in requests[0]["bots"]
+    assert "scout · unavailable" in requests[0]["bots"]
     assert requests[1]["previous"] == {"action": "create", "name": "quill", "role": "Draft notes."}
     assert requests[2]["previous"] is None
     assert "Private host note" not in json.dumps([requests, replies])
@@ -234,14 +243,17 @@ def admin_recovery(deploy, case, line):
             line(47, "remove wren"),
             line(48, "confirm"),
             line(49, "list"),
-            line(50, "stop bot-admin"),
-            line(51, "confirm"),
+            line(50, "start scout"),
+            line(51, "stop bot-admin"),
+            line(52, "confirm"),
         ],
     )
     replies, lifecycle, _ = run_admin(deploy, case)
     assert (43, "iris", "up") in lifecycle
     assert "couldn't confirm" in replies[43] and "· ready" in replies[44], replies
     assert (45, "iris", "down") in lifecycle
+    assert "scout · unavailable" in replies[49] and "iris · stopped" in replies[49], replies
+    assert "could not verify" in replies[50] and all(bot != "scout" for _, bot, _ in lifecycle), replies
     for name in ("finch", "wren"):
         assert not (deploy.workspace / "bots" / name / "admin-access").exists()
         assert name not in replies[49]

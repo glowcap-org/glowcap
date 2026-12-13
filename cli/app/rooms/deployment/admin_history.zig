@@ -31,6 +31,11 @@ pub const History = struct {
         @memcpy(self.created[0..name.len], name);
     }
 
+    pub fn archived(self: *History, name: []const u8) void {
+        const target = self.last() orelse return;
+        if (std.mem.eql(u8, target, name)) self.created_len = 0;
+    }
+
     pub fn last(self: *const History) ?[]const u8 {
         if (self.created_len == 0) return null;
         return self.created[0..self.created_len];

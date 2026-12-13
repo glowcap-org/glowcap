@@ -242,7 +242,11 @@
 /* A setting a reader may change is a small pill among the detail's words,
    so it reads as a control at a glance, and its menu hangs from its start.
    A value menu carries the chevron that says it opens one. */
+/* A wrapped pill needs its entire hit area on its own line. Otherwise
+   the next row's invisible margin intercepts taps on the previous pill. */
 .live-setting-holder {
+	min-height: var(--hit);
+	align-items: center;
 	min-width: 0;
 	max-width: 100%;
 	overflow-wrap: anywhere;
@@ -341,6 +345,9 @@
 	top: auto;
 	bottom: calc(100% + 6px);
 	max-height: calc(var(--anchor-bottom) - 100% - 18px);
+}
+.live-setting-menu .line-menu-row {
+	min-height: var(--hit);
 }
 .live-setting-menu .line-menu-row,
 .live-setting-menu .live-setting-group {
