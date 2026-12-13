@@ -46,7 +46,6 @@ pub const max_charge_depth: usize = limits.max_decode_nesting;
 /// so the budget covers every hint entry before the lazy projection escapes.
 pub fn chargeHintList(reader: Reader, hints: CompositeList) Error!void {
     for (0..hints.element_count) |i| {
-        try reader.spend(1);
         _ = try hintEntry(reader, hints.elem(i));
     }
 }
@@ -176,14 +175,12 @@ fn neutralArgsOf(
     const ctx = ctxFromComposite(reader, clist);
     if (slab) |s| if (s.claim(model.view.Argument, clist.element_count)) |views| {
         for (views, 0..) |*slot, index| {
-            try reader.spend(1);
             slot.* = try neutralArgument(reader, compositeElem(ctx, index), observe_hints, slab, depth);
         }
         return model.view.Args.fromViews(views);
     };
     if (comptime observe_hints != null) {
         for (0..clist.element_count) |index| {
-            try reader.spend(1);
             _ = try neutralArgument(reader, clist.elem(index), observe_hints, null, depth);
         }
     }
@@ -397,9 +394,8 @@ fn neutralPeerLocator(reader: Reader, loc: StructLoc, comptime observe_hints: ?H
     };
     if (clist.element_count > model.max_locator_hint_count)
         return Error.MalformedFrame;
-    // The eager pass supplies an observer that owns enumeration and budget
-    // spending. Ordinary borrowed projection supplies null, so the later lazy
-    // walk neither repeats the enumeration nor charges twice.
+    // The list already paid for its elements. Only the eager pass enumerates
+    // the hint fields here, charging the words and bytes it reads.
     if (observe_hints) |observe| try observe(reader, clist);
     // Cap'n Proto encodes hint entries on the PeerLocator; project them through
     // a lazy list so borrowed decode stays allocation-free and `toOwned`
@@ -556,7 +552,6 @@ fn neutralStructBacking(
         if (previous) |prior| if (std.mem.order(u8, prior, key) != .lt) return Error.MalformedFrame;
         previous = key;
         if (observe_hints != null or entries != null) {
-            try reader.spend(1);
             const value_loc = (try reader.followStruct(elem, 1)) orelse return Error.MalformedFrame;
             const value = try neutralArgument(reader, value_loc, observe_hints, if (entries != null) slab else null, depth);
             if (entries) |cached| cached[index] = .{ .key = key, .value = value };
