@@ -14,10 +14,55 @@ const busy = "This bot is busy. Wait for its work to finish and try again.";
 const unavailable = "I could not verify the bot is idle. Check list before retrying.";
 const Mode = enum { provisioning, managed, archived };
 const marker = "admin-access";
+const phase = "admin-state";
+const withdrawn = "The host changed this bot's management permissions. Send list to check.";
 
 fn mode(member: Config) !?Mode {
     const raw = try member.read(marker) orelse return null;
-    return std.meta.stringToEnum(Mode, std.mem.trim(u8, raw, " \t\r\n")) orelse error.InvalidAdminAccess;
+    // Older inboxes recorded the phase in the enrollment file. Never
+    // rewrite that file: the host can withdraw access even during a build.
+    const initial = statusValue(raw) orelse return invalid(member);
+    const stored = try member.read(phase) orelse return initial;
+    return statusValue(stored) orelse invalid(member);
+}
+
+fn statusValue(raw: []const u8) ?Mode {
+    return std.meta.stringToEnum(Mode, std.mem.trim(u8, raw, " \t\r\n"));
+}
+
+fn invalid(member: Config) ?Mode {
+    log.err(member.io, "check admin-access and admin-state in {s}. Skipping this enrollment", .{member.path});
+    return null;
+}
+
+fn setPhase(member: Config, value: Mode) !void {
+    try member.write(phase, @tagName(value), true);
+    try member.syncDirectory(".");
+}
+
+/// Publish only a fully prepared identity. A failed or interrupted write
+/// cannot reserve the requested name or claim a preexisting member.
+pub fn enroll(state: Config, name: []const u8, settings: ?[]const u8, role: []const u8) !void {
+    const root = try state.dir.createDirPathOpen(state.io, "bots", .{ .permissions = .fromMode(0o700) });
+    defer root.close(state.io);
+    var nonce: [12]u8 = undefined;
+    try state.io.randomSecure(&nonce);
+    const stage = try state.gpa.print(".prepare-{s}", .{std.fmt.bytesToHex(nonce, .lower)});
+    try root.createDir(state.io, stage, .fromMode(0o700));
+    errdefer root.deleteTree(state.io, stage) catch |err| log.err(state.io, "could not clear {s} ({s})", .{ stage, @errorName(err) });
+    const member = try child(state, stage);
+    defer member.dir.close(state.io);
+    try members.prepare(member);
+    if (settings) |template| {
+        try member.write("bot.env", template, true);
+        try assignments.Assignment.replace(role).save(member);
+        try member.write(phase, "provisioning", false);
+        try member.write(marker, "managed\n", false);
+    } else try member.write("admin-inbox", "", false);
+    try member.syncDirectory(".");
+    try root.renamePreserve(stage, root, name, state.io);
+    try state.syncDirectory("bots");
+    try state.syncDirectory(".");
 }
 
 const Health = enum { stopped, busy, idle, unavailable };
@@ -100,7 +145,7 @@ fn describe(state: Config, docker: Docker, member: Config, name: []const u8, acc
         else => "I couldn't check room memberships.",
     } else "";
     const saved = try assignments.load(member);
-    const text = if (saved) |assignment| assignment.visible else "";
+    const text = if (saved) |assignment| assignment.visible else "Ask the host operator to check the assignment file and its permissions.";
     // Leave space for the room names and heading within a Rooms line.
     var end = @min(text.len, 6000);
     while (end < text.len and text[end] & 0xc0 == 0x80) end -= 1;
@@ -148,6 +193,7 @@ fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config,
     if (!eql(u8, latest.instructions, old.instructions)) return changed;
     // Only the agent restarts. Keep the member session, image and grants.
     if (restart) try docker.run(try compose.args(&.{ "stop", "bot" }), 120);
+    if (try mode(member) != access) return withdrawn;
     next.save(member) catch |err| {
         if (err == error.Canceled) return err;
         log.err(state.io, "could not save {s}'s assignment ({s})", .{ name, @errorName(err) });
@@ -183,14 +229,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
         const template = try state.read("bot-admin.env") orelse return "Creation is disabled. Ask the host operator to install bot-admin.env.";
         if (template.len == 0) return "The host operator must configure bot-admin.env before creating bots.";
         try members.agentDockerfile(state);
-        try members.handle(state, docker, name, .init, &.{}, null, &.{});
-        const created = try child(state, name);
-        defer created.dir.close(state.io);
-        try created.write("bot.env", template, true);
-        try assignments.Assignment.replace(cmd.role).save(created);
-        // A failed build or partial room admission can be retried with
-        // start without silently leaving a new member in DM-only mode.
-        try created.write(marker, "provisioning\n", false);
+        try enroll(state, name, template, cmd.role);
     } else if (!exists) return "Unknown bot. Send list to see managed names.";
     const member = try child(state, name);
     defer member.dir.close(state.io);
@@ -220,7 +259,7 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     }
     // Recheck after the potentially long image build. The host can
     // withdraw access, or the bot can take a turn, while we wait.
-    if (try mode(member) != access) return "The host changed this bot's management permissions. Send list to check.";
+    if (try mode(member) != access) return withdrawn;
     switch (try health(state, docker, member, name)) {
         .busy => return busy,
         .unavailable => return unavailable,
@@ -230,18 +269,23 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     if (cmd.action == .stop or cmd.action == .remove or cmd.action == .restart) {
         try members.handle(state, docker, name, .down, &.{}, null, &.{});
         if (cmd.action == .remove) {
-            try member.write(marker, "archived\n", true);
+            try setPhase(member, .archived);
             return state.gpa.print("Archived {s}. Use restore {s} to recover it.", .{ name, name });
         }
         if (cmd.action == .stop) return state.gpa.print("Stopped {s}.", .{name});
     }
+    if (try mode(member) != access) return withdrawn;
+    // Once restoration starts, a lost Compose receipt may mean a running
+    // agent. Let status, stop and start observe and recover the actual state.
+    if (access == .archived) try setPhase(member, .managed);
     members.handle(state, docker, name, .up, if (access == .provisioning) rooms else &.{}, null, &.{}) catch |err| switch (err) {
         error.DockerTimedOut, error.DockerCommandFailed, error.MemberSessionCommandFailed => {
-            const retry: []const u8 = if (access == .archived) "restore" else "start";
-            return state.gpa.print("I couldn't confirm that {s} started. Send status {s} to check. If it’s stopped, retry with {s} {s}.", .{ name, name, retry, name });
+            return state.gpa.print("I couldn't confirm that {s} started. Send status {s} to check. If it’s stopped, retry with start {s}.", .{ name, name, name });
         },
         else => return err,
     };
-    if (access != .managed) try member.write(marker, "managed\n", true);
+    if (try mode(member) == null) return withdrawn;
+    if (access == .provisioning) try setPhase(member, .managed);
+    if (cmd.action == .create) inbox.history.focus(name);
     return receipt(state, docker, member, name, "");
 }

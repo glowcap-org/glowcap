@@ -36,6 +36,11 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
         sys.exit(0)
     if ('up' in a and a[-1] == 'bot') or a[-2:] == ['stop', 'bot'] or 'down' in a:
         running[member] = 'up' in a
+        if current in case.get('revoke', []):
+            (project / 'admin-access').unlink()
+        if current in case.get('started_without_receipt', []) and running[member]:
+            scenario.write_text(json.dumps(case))
+            sys.exit(1)
     if 'exec' in a and 'session' in a:
         verb = a[a.index('rooms') + 2]
         if verb == 'join' and member == 'iris' and case.pop('fail_first_join', False):

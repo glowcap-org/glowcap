@@ -54,8 +54,7 @@ fn setup(state: Config, docker: Docker, rooms: []const []const u8) !void {
     defer guard.deinit();
     if (!try state.exists("bots/" ++ admin)) {
         try members.agentDockerfile(state);
-        try members.handle(state, docker, admin, .init, &.{}, null, &.{});
-        try state.write("bots/" ++ admin ++ "/admin-inbox", "", false);
+        try operations.enroll(state, admin, null, "");
     }
     if (!try state.exists("bots/" ++ admin ++ "/admin-inbox")) {
         log.err(state.io, "bot-admin already belongs to another member. Choose a deployment with a free bot-admin name", .{});
@@ -87,6 +86,7 @@ pub const Inbox = struct {
     state: Config,
     docker: Docker,
     member: Config,
+    history: *@import("admin_history.zig").History,
 
     fn session(self: Inbox, args: []const []const u8) ![]const u8 {
         const project = try members.projectName(self.state, admin);
@@ -114,7 +114,7 @@ pub const Inbox = struct {
 fn poll(state: Config, docker: Docker, rooms: []const []const u8, challenge: *Challenge) !bool {
     const member = try child(state, admin);
     defer member.dir.close(state.io);
-    const inbox: Inbox = .{ .state = state, .docker = docker, .member = member };
+    const inbox: Inbox = .{ .state = state, .docker = docker, .member = member, .history = &challenge.history };
     const json = try inbox.session(&.{ "tick", "--dir=/session-state", "--wait=10" });
     const next = policy.next(state.gpa, json) catch |err| {
         if (err == error.AdminInboxGap) log.err(state.io, "Some events were not retained. Inspect deployment bots session bot-admin -- status. To accept that loss, run deployment bots session bot-admin -- resume --accept-gap and restart the controller", .{});

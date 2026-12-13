@@ -33,7 +33,7 @@ over arbitrary histories with the proposals the owner approved. A later reply in
 the same opening can release the exact action, name and role once. Queued approvals
 cannot release a new proposal. Cancellation, replacement, expiry and restart invalidate it.
 
-Both health checks must rule out active work before a destructive action. The [host scenario](../tools/check/deployment/members.py)
+Both health checks must rule out active work before a destructive action. The [host scenario](../tools/check/deployment/admin.py)
 checks session evidence, journal dismissal and which Compose projects change.
 
 ### Rooms bot answer writes

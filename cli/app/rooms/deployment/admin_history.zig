@@ -8,6 +8,8 @@ pub const History = struct {
     size: usize = 0,
     rows: [6]Row = undefined,
     count: usize = 0,
+    created: [32]u8 = undefined,
+    created_len: usize = 0,
     const Row = struct {
         action: policy.Action,
         name: [32]u8,
@@ -21,11 +23,17 @@ pub const History = struct {
         @memcpy(self.opening[0..opening.len], opening);
         self.size = opening.len;
         self.count = 0;
+        self.created_len = 0;
+    }
+
+    pub fn focus(self: *History, name: []const u8) void {
+        self.created_len = name.len;
+        @memcpy(self.created[0..name.len], name);
     }
 
     pub fn last(self: *const History) ?[]const u8 {
-        if (self.count == 0) return null;
-        return self.rows[0].name[0..self.rows[0].size];
+        if (self.created_len == 0) return null;
+        return self.created[0..self.created_len];
     }
 
     pub fn remember(self: *History, cmd: policy.Command, message: []const u8) void {

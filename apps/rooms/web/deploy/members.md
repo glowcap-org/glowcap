@@ -223,6 +223,14 @@ That includes anyone with a link that grants that access.
   and put the settings for new members in `bot-admin.env` beside `compose.yml`.
   Every new bot gets its own copy as `bot.env`, including any secrets.
   Keep personal credentials out of it. Configure sign-in and mounts on the host.
+- New members start immediately. Check that the container user can read its role and write to its agent home.
+  If the users require separate ACLs, prepare and enroll members on the host instead.
+  Edit roles with custom permissions on the host. DM edits replace a private `0600` role file.
+
+The host owns `admin-access`. The controller records provisioning and archival separately in
+`admin-state` and saves the assignment supplied by DM in `admin-assignment`.
+Withdrawing permission prevents later management even if a Docker command is finishing.
+Check the bot on the host after withdrawing access during an operation.
 
 ### Start the inbox
 
@@ -254,7 +262,7 @@ The controller creates the bot, checks its readiness and tells you how to open a
 When you finish, say `tear it down` and check the name before approving removal.
 
 Pi runs once per request with tools, extensions, project context and session storage disabled.
-Your configured provider receives the message, managed names and status, the last target and any pending creation proposal.
+Your configured provider receives the message, managed names and status, the last bot created here and any pending creation proposal.
 Keep secrets out of requests. Turn this on only if you trust that provider with those details.
 
 You can also set `GLOWCAP_ROOMS_ADMIN_PLANNER` to the absolute path of a trusted executable.

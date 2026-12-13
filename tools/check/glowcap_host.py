@@ -21,6 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from deployment.admin import admin_inbox
 from deployment.backup import backup
 from deployment.checkout import checkout_deployment
 from deployment.confirmation import reset_prompt
@@ -495,6 +496,7 @@ def main():
         "--installation",
         "--deployment",
         "--deployment-members",
+        "--deployment-admin",
         "--deployment-backup",
         "--deployment-builds",
         "--deployment-reset",
@@ -530,6 +532,8 @@ def main():
             print("glowcap-host-test: installed Docker command lifecycle and live output passed")
         elif mode == "--deployment-backup":
             backup(Deployment(root / "bin/glowcap", scratch), scratch)
+        elif mode == "--deployment-admin":
+            admin_inbox(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-members":
             named_members(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-builds":
