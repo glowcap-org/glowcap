@@ -21,6 +21,8 @@ import { GlowcapError } from "../errors.ts";
 import {
 	bareLocator,
 	designatorHostPort,
+	encodePeerLocator,
+	formatLocatorUri,
 	formatPeerUri,
 	formatSturdyRef,
 	parseLocator,
@@ -79,8 +81,17 @@ Deno.test("locator text and integer hints survive the native boundary exactly", 
 	}
 });
 
+Deno.test("empty hints normalize for URI export and stay distinct in signed locator records", () => {
+	const empty = parseLocator("ocapn://demo.tcp?");
+	const absent = parseLocator(formatLocatorUri(empty));
+	assert(empty.hintWireForm === "map" && absent.hintWireForm === "boolean-false");
+	assert(encodePeerLocator(empty).toString() !== encodePeerLocator(absent).toString());
+});
+
 Deno.test("locator inputs refuse invalid or lossy conversions as typed argument errors", () => {
 	const peer = bareLocator("tcp", "host");
+	const unknown = { ...peer, hintWireForm: "typo" } as unknown as typeof peer;
+	const nonText = new Map([["n", 42n]]) as unknown as Map<string, string>;
 	const integer = (value: bigint) =>
 		withOwnedLocator({ ...peer, hintWireForm: "map", hints: new Map([["n", value]]) }, (owner) => owner.value());
 	for (
@@ -91,14 +102,12 @@ Deno.test("locator inputs refuse invalid or lossy conversions as typed argument 
 			["hint text", () => parseLocator("ocapn://host.tcp?hint=%FF")],
 			["designator surrogate", () => formatPeerUri("tcp", "\uD800")],
 			["Swiss surrogate", () => formatSturdyRef(peer, "\uDC00", "next")],
-			[
-				"wire form",
-				() =>
-					withOwnedLocator(
-						{ ...peer, hintWireForm: "typo" } as unknown as typeof peer,
-						(owner) => owner.value(),
-					),
-			],
+			["Swiss length", () => formatSturdyRef(peer, 1 as unknown as Uint8Array, "next")],
+			["non-text URI hint", () => formatPeerUri("tcp", "host", nonText)],
+			["wire form", () => encodePeerLocator(unknown)],
+			["peer wire form", () => formatLocatorUri(unknown)],
+			["sturdyref wire form", () => formatSturdyRef(unknown, "s", "next")],
+			["false with hints", () => formatLocatorUri({ ...peer, hints: new Map([["k", "v"]]) })],
 			["low integer", () => integer(-(1n << 63n) - 1n)],
 			["high integer", () => integer(1n << 63n)],
 		] as const
