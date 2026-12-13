@@ -12,6 +12,7 @@
 // `pump.ts`; the dial executor lives in `dial.ts`. `session.ts` owns the
 // `Session` they act on. `mod.ts` re-exports the public `Host`.
 
+import { encodeWireText } from "../internal/wire_text.ts";
 import {
 	HOST_DURABLE_ENTROPY_LEN,
 	HOST_DURABLE_SWISS_LEN,
@@ -43,8 +44,6 @@ import { settled } from "../settled.ts";
 import { type Argument, type Behavior, type CaptpVersion, captpVersionId, Ref } from "../value.ts";
 import { HostLifecycle } from "./lifecycle.ts";
 
-// One encoder/decoder pair for the whole module: both are stateless here.
-const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
 /** Selective overrides copied into sessions minted after the call. Omitted or
@@ -96,7 +95,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	 * session and checks the peer. */
 	async enliven(sturdyref: string, captpVersion?: CaptpVersion): Promise<Ref> {
 		const raw = this.raw;
-		const swiss = utf8Encoder.encode(sturdyref);
+		const swiss = encodeWireText(sturdyref);
 		const out = new Uint8Array(8);
 		checkHost(
 			captpVersion === undefined
@@ -117,7 +116,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	 * profile owns CapTP version, codec, and private route admission. */
 	async fetchAt(locator: Locator, name: string): Promise<Ref> {
 		const raw = this.raw;
-		const encodedName = utf8Encoder.encode(name);
+		const encodedName = encodeWireText(name);
 		const out = new Uint8Array(8);
 		withOwnedLocator(locator, (owned) =>
 			checkHost(
@@ -154,7 +153,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 
 	/** Remove this Host's retained locator for `transport`. */
 	removeAdvertisedLocator(transport: string): void {
-		const bytes = utf8Encoder.encode(transport);
+		const bytes = encodeWireText(transport);
 		checkHost(hostS.glowcap_host_remove_advertised_locator(
 			this._raw,
 			ab(bytes),
@@ -236,8 +235,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		// A Host publication is bound to no single session: its forwards always go
 		// through the host, and a turn it runs belongs to whichever session
 		// the deliver arrived on.
+		const bytes = encodeWireText(name);
 		const ctx = this.registerHostedBehavior({ run: behavior, resolveLocal: null }, true);
-		const bytes = utf8Encoder.encode(name);
 		try {
 			checkHost(hostS.glowcap_host_publish(
 				this._raw,
@@ -459,7 +458,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	 * misses from now on, while issued `Ref`s and deposited gifts keep the
 	 * exact actor. Returns false when no such durable name exists. */
 	removeDurable(swiss: string): boolean {
-		const bytes = utf8Encoder.encode(swiss);
+		const bytes = encodeWireText(swiss);
 		const rc = hostS.glowcap_host_remove_durable(this._raw, ab(bytes), BigInt(bytes.length));
 		if (rc === NOT_FOUND) return false;
 		checkHost(rc);
@@ -473,7 +472,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	 * actor. Its JS behavior is released with that actor's final FFI root.
 	 * Returns false when no such alias exists. */
 	unpublish(name: string): boolean {
-		const bytes = utf8Encoder.encode(name);
+		const bytes = encodeWireText(name);
 		const rc = hostS.glowcap_host_unpublish(this._raw, ab(bytes), BigInt(bytes.length));
 		if (rc === NOT_FOUND) return false;
 		checkHost(rc);

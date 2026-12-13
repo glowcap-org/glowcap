@@ -9,6 +9,7 @@
 // `refStruct`); the barrel exposes none of it. `encodeArg`, `readReference`,
 // and `writeReference` are module-private, used only by their exported wrappers.
 
+import { decodeWireText, encodeWireText } from "./internal/wire_text.ts";
 import { ffi, NULL, type Ptr } from "./internal/ffi/runtime.ts";
 import { L } from "./internal/layout.ts";
 import { readBytes } from "./internal/seam.ts";
@@ -36,8 +37,6 @@ import { GlowcapError } from "./errors.ts";
 import { type Argument, isReference, Kw, liveRefId, PSet, PStruct, Ref, refFromId, Sym, Tagged } from "./value.ts";
 
 const EMPTY_ARGS = new Uint8Array(0);
-const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder();
 
 function writeReference(dv: DataView, off: number, ref: Ref): void {
 	dv.setBigUint64(off + L.REF_ID_OFF, liveRefId(ref), true);
@@ -87,7 +86,7 @@ function encodeArg(
 			const negative = arg < 0n;
 			setBytes(
 				ARG_BIG_INTEGER,
-				TEXT_ENCODER.encode((negative ? -arg : arg).toString()),
+				encodeWireText((negative ? -arg : arg).toString()),
 			);
 			dv.setUint32(off + L.ARG_BOOLEAN_OFF, negative ? 1 : 0, true);
 		} else {
@@ -106,15 +105,15 @@ function encodeArg(
 	} else if (arg instanceof Uint8Array) {
 		setBytes(ARG_BYTES, arg);
 	} else if (arg instanceof Sym) {
-		setBytes(ARG_SYMBOL, TEXT_ENCODER.encode(arg.value));
+		setBytes(ARG_SYMBOL, encodeWireText(arg.value));
 	} else if (arg instanceof Kw) {
-		setBytes(ARG_KEYWORD, TEXT_ENCODER.encode(arg.value));
+		setBytes(ARG_KEYWORD, encodeWireText(arg.value));
 	} else if (typeof arg === "string") {
-		setBytes(ARG_STRING, TEXT_ENCODER.encode(arg));
+		setBytes(ARG_STRING, encodeWireText(arg));
 	} else if (arg instanceof Error) {
 		// Returning an Error fulfills with an OCapN Error value. Throwing it is
 		// the separate operation that breaks a reply.
-		setBytes(ARG_ERROR, TEXT_ENCODER.encode(arg.message));
+		setBytes(ARG_ERROR, encodeWireText(arg.message));
 	} else if (arg === null) {
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_VOID, true);
 	} else if (isReference(arg)) {
@@ -131,7 +130,7 @@ function encodeArg(
 	} else if (arg instanceof PSet) {
 		writeItems(ARG_SET, arg.items);
 	} else if (arg instanceof Tagged) {
-		setBytes(ARG_TAGGED, TEXT_ENCODER.encode(arg.tag));
+		setBytes(ARG_TAGGED, encodeWireText(arg.tag));
 		writeItems(ARG_TAGGED, arg.value);
 	} else if (arg instanceof PStruct) {
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_STRUCT, true);
@@ -184,7 +183,7 @@ export function readArg(view: DataView, off: number): Argument {
 			L.getPtr(view, off + L.ARG_BYTES_OFF),
 			L.getUsize(view, off + L.ARG_BYTES_LEN_OFF),
 		);
-	const argString = () => TEXT_DECODER.decode(argBytes());
+	const argString = () => decodeWireText(argBytes());
 	const argItems = () =>
 		readArgArray(
 			L.getPtr(view, off + L.ARG_ITEMS_OFF),

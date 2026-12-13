@@ -19,6 +19,7 @@
 // composes in process, a far target defers the answer onto the forwarded
 // send's vow.
 
+import { checkWireText, encodeWireText } from "./internal/wire_text.ts";
 import { readSelector, selectorBuffer, selectorLength } from "./internal/selector.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { ffi, NULL, type Ptr } from "./internal/ffi/runtime.ts";
@@ -245,6 +246,7 @@ export function dispatchSend(
 	if (target instanceof Ref) {
 		const ctx = hosted.get(liveRefId(target));
 		if (ctx !== undefined) {
+			if (verb !== null) checkWireText(verb);
 			return sendLocal(ctx, verb, args, recurse);
 		}
 	}
@@ -265,6 +267,7 @@ export async function dispatchTell(
 	if (target instanceof Ref) {
 		const ctx = hosted.get(liveRefId(target));
 		if (ctx !== undefined) {
+			if (verb !== null) checkWireText(verb);
 			await tellLocal(ctx, verb, args, recurse, recordFailure);
 			return;
 		}
@@ -554,8 +557,8 @@ export function publishHosted(
 	behavior: Behavior,
 ): Ref {
 	h.guardOpen();
+	const swiss = encodeWireText(name);
 	const ctx = registerActor(h, behavior);
-	const swiss = utf8Encoder.encode(name);
 	const out = new Uint8Array(8);
 	// free = NULL: the host never owns the row, so a refused publish must
 	// unregister it here or it pins the behavior for the process's life.

@@ -4,6 +4,7 @@
 // entry points (`establishDialedLocator`, `establishAccepted`). The host owns
 // routing, redemption, gift origination, and far vows.
 
+import { encodeWireText } from "./internal/wire_text.ts";
 import { HANDSHAKE_TIMEOUT_MS, NOT_FOUND } from "@glowcap/abi";
 import { type AbortDetail, checkHost, GlowcapError, type PartnerAbort, retainCleanupFailures } from "./errors.ts";
 import { Host } from "./host.ts";
@@ -32,7 +33,6 @@ import { type Argument, type Behavior, Ref, refFromId, type SessionProfile } fro
 import { awaitMinted, fetchLike, listenFar, RemotePromise } from "./promise.ts";
 import { type PartnerIdentity } from "./session/identity.ts";
 
-// Encoder for establish/fetch swiss bytes.
 const utf8Encoder = new TextEncoder();
 
 export {
@@ -328,7 +328,7 @@ export class Session {
 	 * local send. */
 	publishedRef(name: string): Ref | null {
 		this.#state.guardOpen();
-		const bytes = utf8Encoder.encode(name);
+		const bytes = encodeWireText(name);
 		const out = new Uint8Array(8);
 		const code = hostS.glowcap_host_session_published_ref(
 			this.#state.ptr,
@@ -381,7 +381,7 @@ export class Session {
 	 * `VowBroken` when the partner breaks the fetch, and with `FetchFailed`
 	 * when it fulfills with something that is not a live capability. */
 	async fetch(name: string): Promise<Ref> {
-		const swiss = utf8Encoder.encode(name);
+		const swiss = encodeWireText(name);
 		const ref = await fetchLike(
 			this.#state,
 			swiss,
@@ -408,7 +408,7 @@ export class Session {
 		// session's GC opt-in applies independently to every occurrence.
 		return await fetchLike(
 			this.#state,
-			utf8Encoder.encode(sturdyref),
+			encodeWireText(sturdyref),
 			sturdyref,
 			hostS.glowcap_host_session_enliven,
 			true,
