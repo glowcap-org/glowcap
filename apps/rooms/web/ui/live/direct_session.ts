@@ -1,6 +1,6 @@
 // A direct session watch is read from the currently installed reciprocal
 // inbox. Keep one read in flight for the displayed route.
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
@@ -14,7 +14,12 @@ import type { ManagedRoomsSession } from "../session/managed/session.ts";
 import type { Wanted } from "../session/managed/following.ts";
 import { later } from "../session/managed/following.ts";
 import { pollDirectThread } from "./direct_poll.ts";
-import { directRecovery, type DirectRecoveryPhase, type DirectRecoveryRead } from "./direct_recovery.ts";
+import {
+	directRecovery,
+	type DirectRecoveryRead,
+	type DirectRecoveryView,
+	rebindDirectRecovery,
+} from "./direct_recovery.ts";
 import { useFollowing } from "./session_thread.ts";
 
 const noSubscribe = () => () => {};
@@ -51,10 +56,8 @@ export function useDirectSession(conversation: string | undefined): {
 	const [read, setRead] = useState<
 		{ conversation: string; route: string; generation: number; link: string | null }
 	>();
-	const [continued, setContinued] = useState<
-		{ route: string; generation: number; watches: readonly string[]; phase: DirectRecoveryPhase; retry: () => void }
-	>();
-	useEffect(() => {
+	const [continued, setContinued] = useState<DirectRecoveryView>();
+	useLayoutEffect(() => {
 		if (
 			!visible || managed == null || route == null || conversation == null ||
 			!managed.permits("interactWorkspace")
@@ -81,6 +84,9 @@ export function useDirectSession(conversation: string | undefined): {
 			later,
 			(phase, result) =>
 				setContinued((prior) => {
+					if (phase === "starting") {
+						return rebindDirectRecovery(prior, route, generation, recovery.retry);
+					}
 					const previous = prior?.route === route && prior.generation === generation ? prior : null;
 					const priorWatches = previous?.watches ?? [];
 					// A fresh visibility check can keep a Retry control already on screen.

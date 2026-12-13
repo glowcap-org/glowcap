@@ -2,8 +2,10 @@
 import { AGAIN_MOST_MS, AGAIN_MS, pollDirectThread } from "../../web/ui/live/direct_poll.ts";
 import {
 	directRecovery,
-	type DirectRecoveryPhase,
+	type DirectRecoveryEvent,
 	type DirectRecoveryRead,
+	type DirectRecoveryView,
+	rebindDirectRecovery,
 } from "../../web/ui/live/direct_recovery.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { PRESENTATION } from "../../web/ui/presentation.ts";
@@ -107,7 +109,7 @@ Deno.test("a fast empty recovery stays quiet and an abandoned read cannot report
 	for (const leave of [false, true]) {
 		const clock = manual();
 		const result = Promise.withResolvers<DirectRecoveryRead>();
-		const phases: DirectRecoveryPhase[] = [];
+		const phases: DirectRecoveryEvent[] = [];
 		const recovery = directRecovery(
 			() => result.promise,
 			() => true,
@@ -123,13 +125,13 @@ Deno.test("a fast empty recovery stays quiet and an abandoned read cannot report
 		result.resolve({ watches: [], retry: false });
 		await settle();
 		await clock.fire();
-		assert(phases.join() === (leave ? "" : "quiet"), phases.join());
+		assert(phases.join() === (leave ? "starting" : "starting,quiet"), phases.join());
 	}
 });
 
 Deno.test("retry holds direct continuation until its whole sequence settles", async () => {
 	const clock = manual();
-	const phases: DirectRecoveryPhase[] = [];
+	const phases: DirectRecoveryEvent[] = [];
 	const pending: PromiseWithResolvers<DirectRecoveryRead>[] = [];
 	const recovery = directRecovery(
 		() => {
@@ -143,7 +145,7 @@ Deno.test("retry holds direct continuation until its whole sequence settles", as
 		() => {},
 	);
 	recovery.start();
-	assert(phases.length === 0, "opening an ordinary DM starts without a recovery notice");
+	assert(phases.join() === "starting", "the new worker can take ownership before the presentation delay");
 	assert(clock.waits.join() === String(PRESENTATION.connection), "initial feedback uses the connection delay");
 	await clock.fire();
 	assert(phases.at(-1) === "checking", "a slow initial read explains the wait");
@@ -152,7 +154,7 @@ Deno.test("retry holds direct continuation until its whole sequence settles", as
 		await settle();
 		await clock.fire();
 	}
-	assert(phases.join() === "checking,pending,pending,pending,retry", phases.join());
+	assert(phases.join() === "starting,checking,pending,pending,pending,retry", phases.join());
 
 	recovery.retry();
 	recovery.retry();
@@ -170,7 +172,7 @@ Deno.test("retry holds direct continuation until its whole sequence settles", as
 
 Deno.test("direct continuation ignores an old route's result and retry", async () => {
 	const clock = manual();
-	const phases: DirectRecoveryPhase[] = [];
+	const phases: DirectRecoveryEvent[] = [];
 	const initial = Promise.withResolvers<DirectRecoveryRead>();
 	const retried = Promise.withResolvers<DirectRecoveryRead>();
 	let selected = true;
@@ -191,6 +193,51 @@ Deno.test("direct continuation ignores an old route's result and retry", async (
 	await settle();
 	await clock.fire();
 	recovery.retry();
-	assert(phases.join() === "retry,pending", phases.join());
+	assert(phases.join() === "starting,retry,pending", phases.join());
 	assert(attempts === 2, "an obsolete route started another recovery");
+});
+
+Deno.test("a replacement recovery claims the existing Retry before its read settles", async () => {
+	const clock = manual();
+	const phases: DirectRecoveryEvent[] = [];
+	const held = Promise.withResolvers<DirectRecoveryRead>();
+	let reads = 0;
+	const worker = () =>
+		directRecovery(
+			() => ++reads === 1 ? Promise.reject(new Error("disconnected")) : held.promise,
+			() => true,
+			clock.later,
+			(phase) => phases.push(phase),
+			() => {},
+		);
+	const prior = worker();
+	prior.start();
+	await settle();
+	assert(phases.at(-1) === "retry", "the first worker leaves a Retry on screen");
+	prior.stop();
+
+	const current = worker();
+	current.start();
+	assert(phases.at(-1) === "starting", "the replacement publishes before the delayed notice");
+	const view: DirectRecoveryView = {
+		route: "direct route",
+		generation: 1,
+		watches: ["current route"],
+		phase: "retry",
+		retry: prior.retry,
+	};
+	const resumed = rebindDirectRecovery(view, view.route, view.generation, current.retry);
+	assert(resumed?.phase === "pending" && resumed.retry === current.retry, "visible Retry belongs to the new read");
+	assert(resumed.watches === view.watches, "the recovered watches remain available");
+	assert(
+		rebindDirectRecovery(undefined, view.route, view.generation, current.retry) === undefined,
+		"a first read stays quiet",
+	);
+	assert(rebindDirectRecovery(view, view.route, 2, current.retry) === view, "another generation keeps its owner");
+	prior.retry();
+	current.retry();
+	assert(reads === 2, "neither the retired nor the already-reading worker starts an extra read");
+	held.resolve({ watches: ["current route"], retry: false });
+	await settle();
+	assert(phases.at(-1) === "quiet", "the replacement settles the automatic read");
 });

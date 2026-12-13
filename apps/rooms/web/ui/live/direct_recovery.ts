@@ -8,12 +8,34 @@ export interface DirectRecoveryRead {
 }
 
 export type DirectRecoveryPhase = "quiet" | "checking" | "pending" | "retry" | "completed";
+export type DirectRecoveryEvent = DirectRecoveryPhase | "starting";
+
+export interface DirectRecoveryView {
+	route: string;
+	generation: number;
+	watches: readonly string[];
+	phase: DirectRecoveryPhase;
+	retry: () => void;
+}
+
+/** A Retry still on screen follows the worker now reading its route. */
+export function rebindDirectRecovery(
+	prior: DirectRecoveryView | undefined,
+	route: string,
+	generation: number,
+	retry: () => void,
+): DirectRecoveryView | undefined {
+	return prior?.route === route && prior.generation === generation &&
+			(prior.phase === "retry" || prior.phase === "pending")
+		? { ...prior, phase: "pending", retry }
+		: prior;
+}
 
 export function directRecovery(
 	read: () => Promise<DirectRecoveryRead>,
 	selected: () => boolean,
 	later: LaterScheduler,
-	publish: (phase: DirectRecoveryPhase, result?: DirectRecoveryRead) => void,
+	publish: (event: DirectRecoveryEvent, result?: DirectRecoveryRead) => void,
 	report: (error: unknown) => void,
 ) {
 	let phase: "new" | "running" | "done" | "retry" | "stopped" = "new";
@@ -50,6 +72,7 @@ export function directRecovery(
 		start() {
 			if (phase !== "new" || !selected()) return;
 			phase = "running";
+			publish("starting");
 			cancelWait = later(() => {
 				if (active()) publish("checking");
 			}, PRESENTATION.connection);
