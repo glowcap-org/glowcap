@@ -458,6 +458,9 @@ fn a_shared_settings_reopen_clears_only_a_confirmed_missing_session() {
 	assert_eq!(read(saved).trim(), "null");
 	assert!(read(workdir.join("set.log")).is_empty());
 
+	// Only the lost session is missing. The replacement must be able to
+	// resume even if its worker parks before the next setting arrives.
+	std::fs::remove_file(refusal).unwrap();
 	rig.room(5, "r1", "reply:room two", true);
 	rig.wait_for_cursor(5);
 	assert!(read(workdir.join("opened.txt")).starts_with("new"));
@@ -477,6 +480,9 @@ fn a_shared_settings_reopen_clears_only_a_confirmed_missing_session() {
 			.then_some(())
 	});
 	assert!(read(workdir.join("set.log")).is_empty());
+	eventually("the replacement worker to park before the setting", || {
+		(!group.exists()).then_some(())
+	});
 	act(
 		&rig,
 		7,
