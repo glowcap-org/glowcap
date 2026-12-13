@@ -6,7 +6,9 @@
 //! setting change waits for the harness's answer under its request id.
 use super::{Command, Live};
 use crate::bot::harness::{Signal, Thread};
-use rooms_application::agents::thread::{Change, Command as Offered, Context, Set, Setting, Thread as Shown};
+use rooms_application::agents::thread::{
+	Change, Command as Offered, Context, Set, Setting, Thread as Shown, check_commands,
+};
 use std::collections::BTreeMap;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -28,6 +30,17 @@ impl Reported {
 			Change::Context(context) => self.context = Some(context),
 			Change::Control(_) | Change::Turn(_) | Change::Word(_) | Change::End(_) => {}
 		}
+	}
+
+	/// Route against the provider even while the host is publishing an older
+	/// snapshot. Missing or refused lists leave the standing commands intact.
+	pub fn offers(&self, shown: &Shown, name: &str) -> bool {
+		self.commands
+			.as_deref()
+			.filter(|commands| check_commands(commands).is_ok())
+			.unwrap_or_else(|| shown.commands())
+			.iter()
+			.any(|command| command.name == name)
 	}
 
 	/// Project fields the provider has reported against what a view already

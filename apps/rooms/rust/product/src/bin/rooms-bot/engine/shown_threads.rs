@@ -183,9 +183,7 @@ impl Shown {
 	/// offers the command `name`, as it last reported.
 	pub fn offers(&self, stem: &str, origin: &Origin, name: &str) -> bool {
 		self.held.borrow().iter().any(|one| {
-			one.stem == stem
-				&& one.origin == *origin
-				&& one.thread.commands().iter().any(|command| command.name == name)
+			one.stem == stem && one.origin == *origin && one.watch.reported.borrow().offers(&one.thread, name)
 		})
 	}
 
