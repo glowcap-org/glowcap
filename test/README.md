@@ -10,6 +10,22 @@ fixtures, and the crash and fault suites at this level. The
 From the repository root, run
 `.agents/skills/work/bin/glowcap-dev python3 ci/gates.py run bend-proofs`.
 
+### OCapN across a route
+
+The [conformance manifest](../docs/ocapn-conformance.md#bend-law-coverage)
+distinguishes the pinned drafts, the properties of these models and the
+behavior exercised on each wire profile.
+
+| Boundary | Quantified contract | Implementation witness |
+| --- | --- | --- |
+| [Opening](engine/opening_laws/LAWS.bend) | Reversing the peers preserves the session transcript. Both hello orders gate bootstrap. | [Abort probe](../conformance/ocapn-conformance/handshake_abort_probe.py) and [draft review](../docs/ocapn-conformance.md#draft-review) |
+| [Channel](net/channel_laws/LAWS.bend) | Every finite delivered prefix has participant provenance and FIFO order. Eventual delivery assumes continued service. | [Netlayer](net/netlayer_test.zig) and [onion](net/onion_control_test.zig) |
+| [Value passage](model/passage_laws/LAWS.bend) | Recursive observations survive routes and field permutations. JSON projection preserves representable data. | [Equality](model/equality_test.zig) and [struct order](codec/syrup/struct_order_test.zig) |
+| [Notation](codec/syrup/notation_laws/LAWS.bend) | Framing composes across continuations. Lexical rules distinguish boundaries and forbidden gaps. | [Syrup decoding](codec/syrup/decode_test.zig) |
+| [Handoff](engine/handoff_laws/LAWS.bend) | Both authorizations, session binding and freshness govern a gift. Deposit and claim can arrive in either order. | [Handoff](session/handoff_test.zig) and [gift order](driver/core_host/gift_order_test.zig) |
+| [Pipelining](session/forward_laws/LAWS.bend) | Queue transfers conserve every occurrence across arbitrary chains. A terminal outcome owns later work. | [Remote forwarding](engine/peer/pipeline_remote_forward_test.zig) and [failure](engine/peer/pipeline_undeliverable_test.zig) |
+| [Answer batches](session/answer_batch_laws/LAWS.bend) | For any observed slot, duplicates reject the batch and invalid entries preserve its incarnation. | [Prepared GC](session/gc_prepared_test.zig) |
+
 ### Rooms bot answer writes
 
 A blocked stdin batch expires independently of the ordered stdout publication
@@ -162,6 +178,75 @@ Within one owner’s row, a freed generation stays stale through any number
 of reuses. Bend checks advancement and retirement. The Zig test exercises
 ordinary reuse and the final two generations.
 [Generation law](foundation/handle_generation_laws/LAWS.bend)
+
+### CapTP session abort
+
+A partner abort breaks a pending promise with its cause and preserves an
+outcome the caller already observed. The closed session stays closed across
+later settlements and refuses delivery. The driver fault test witnesses
+the caller outcome, and the wire probe exercises abort during setup.
+[Abort laws](engine/peer/abort_laws/LAWS.bend)
+
+### CapTP listener claims and notifications
+
+A next-profile listener follows a same-peer promise without notifying its
+resolver. A remote shortening or terminal outcome concludes the listen and
+notifies only modes that requested it. The pipeline tests witness same-peer
+chains and mode selection. The listener tests exercise publication and
+release of the resolver reference.
+On the sending side, the first listen claims shortening, later claims may
+fill the unused settling slot, and duplicate live claims are refused. The
+session resolver tests witness mode admission and return of a settling claim.
+[Listener laws](engine/listen_laws/LAWS.bend)
+
+### CapTP delivery results
+
+A one-way delivery creates no result slot. A resolver-only delivery keeps a
+private result, while a pipelined delivery uses the requested wire position.
+Even when the numeric values coincide, a wire answer descriptor cannot name
+the private result. The next wire suite exercises resolver-only callbacks
+and the Zig allocation tests exercise refusal before publication.
+[Delivery laws](session/delivery_laws/LAWS.bend)
+
+### OCapN locator identity
+
+Peer identity depends on the transport and designator. A sturdyref also
+identifies an object by its Swiss number. Changing hints alone preserves
+identity. Rendering a record as validated URI components and parsing it
+back preserves the object path and routing data. The Zig equality checks
+exercise the byte comparisons.
+[Locator laws](model/locator_laws/LAWS.bend)
+
+### OCapN peer URI authority
+
+Under the [peer URI draft](../conformance/ocapn-spec/upstream/draft-specifications/Locators.md#uri-serialization),
+the final literal dot separates the designator from the transport. The model
+keeps percent escapes opaque until after the split and refuses empty
+components. The Zig URI tests exercise escape decoding and raw syntax.
+[Peer URI laws](model/locator_uri_laws/LAWS.bend)
+
+### OCapN Float64 equality
+
+The [Model draft](../conformance/ocapn-spec/upstream/draft-specifications/Model.md#float64)
+gives every NaN one equality class. Finite values retain their IEEE fields,
+including the sign of zero. Infinities retain their signs. The Zig equality,
+hash, and codec checks exercise the concrete representation.
+[Float64 laws](model/float64_laws/LAWS.bend)
+
+### CapTP export release vectors
+
+`op:gc-exports` pairs each position with one positive wire delta. The laws
+refuse unmatched entries and zero deltas after any valid prefix. The Zig GC
+tests exercise vector validation, table authority, and arithmetic overflow.
+[Export release laws](session/gc_export_laws/LAWS.bend)
+
+### Syrup leaf byte boundaries
+
+The [Notation draft](../conformance/ocapn-spec/upstream/draft-specifications/Notation.md#string)
+counts bytes for String, Symbol, and ByteArray. Once the header is read, a
+successful read preserves the chosen kind and leaves the exact suffix.
+A short body is refused. The Zig codec checks exercise header parsing and
+UTF-8 validity. [Leaf laws](codec/syrup/leaf_laws/LAWS.bend)
 
 ### CapTP descriptor roles
 

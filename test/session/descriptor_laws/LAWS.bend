@@ -44,11 +44,15 @@ law target_and_listener_roles_are_disjoint:
   for +descriptor: Descriptor
   {overlaps(roles(perspective, descriptor)) == False{} : Bool}
 
-law sender_targets_the_partners_export:
-  {roles(Sent{}, Far{}) == Roles{True{}, False{}} : Roles}
+def partner(perspective: Perspective) -> Descriptor:
+  match perspective:
+    case Sent{}: Far{}
+    case Received{}: Near{}
 
-law sender_names_its_own_export_as_listener:
-  {roles(Sent{}, Near{}) == Roles{False{}, True{}} : Roles}
+law the_partner_export_is_the_target_and_the_reverse_is_the_listener:
+  for +perspective: Perspective
+  {[roles(perspective,partner(perspective)), roles(perspective,flip(partner(perspective)))] ==
+    [Roles{True{},False{}}, Roles{False{},True{}}] : List<&2, Roles>}
 
 law unsupported_descriptors_have_no_role:
   for +perspective: Perspective
