@@ -9,7 +9,7 @@
 // keyboard can reach it, so the control a reader chose with keys keeps focus.
 // A copy outside the conversation, or of an ended session, shows the same
 // words as plain text. The session's view is the one place a setting changes.
-import { useId } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
 import {
@@ -59,9 +59,17 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 		(body) => holdsSetting(value.settings, body),
 	);
 	const press = control ?? act;
+	const hasControl = press != null;
+	const [held, setHeld] = useState(hasControl);
+	const open = value.status === "open";
+	useLayoutEffect(() => {
+		if (hasControl) setHeld(true);
+		else if (!open) setHeld(false);
+	}, [open, hasControl]);
+	const controls = hasControl || (open && held);
 	const pending = useProgress(press?.busy === true);
 	const scopeId = useId();
-	const shared = value.shared_settings === true && press != null && value.settings.length > 0;
+	const shared = value.shared_settings === true;
 	return (
 		<>
 			<div className="live-meta live-thread-settings">
@@ -71,6 +79,7 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 						key={setting.id}
 						setting={setting}
 						press={press}
+						keepControl={controls}
 						description={shared ? scopeId : undefined}
 					/>
 				))}
@@ -82,13 +91,16 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 	);
 }
 
-export function Setting({ setting, press, description }: {
+export function Setting({ setting, press, keepControl = false, description }: {
 	setting: ThreadSetting;
 	press: ControlPress | null;
+	keepControl?: boolean;
 	description?: string;
 }) {
 	const { value } = setting;
-	if (press == null) {
+	// A retained copy can lose its live control while the follow opens
+	// again. Keep the trigger and its menu in place until it answers.
+	if (press == null && !keepControl) {
 		return (
 			<span title={setting.name}>
 				{"choice" in value && <span className="unseen">{liveSettingNamed(setting.name)}</span>}
@@ -96,6 +108,7 @@ export function Setting({ setting, press, description }: {
 			</span>
 		);
 	}
+	const unavailable = press == null || press.busy;
 	if ("toggle" in value) {
 		return (
 			<span>
@@ -106,9 +119,10 @@ export function Setting({ setting, press, description }: {
 					aria-checked={value.toggle}
 					aria-label={setting.name}
 					aria-describedby={description}
-					aria-disabled={press.busy || undefined}
+					aria-disabled={unavailable || undefined}
+					data-setting-pending={press?.busy || undefined}
 					onClick={() => {
-						if (!press.busy) void press.run(setBody(setting.id, !value.toggle));
+						if (press != null && !press.busy) void press.run(setBody(setting.id, !value.toggle));
 					}}
 				>
 					{settingText(setting)}
@@ -125,13 +139,15 @@ function ChoiceMenu(
 	{ setting, choice, press, description }: {
 		setting: ThreadSetting;
 		choice: Extract<ThreadSetting["value"], { choice: unknown }>["choice"];
-		press: ControlPress;
+		press: ControlPress | null;
 		description?: string;
 	},
 ) {
 	const { open, setOpen, holder, trigger, layer } = useMenu();
 	const held = choice.choices.some((offered) => offered.value === choice.current);
+	const unavailable = press == null || press.busy;
 	const pick = (value: string) => {
+		if (press == null || press.busy) return;
 		setOpen(false);
 		// The row goes with the menu, so the keyboard stays on the setting.
 		trigger.current?.focus();
@@ -147,16 +163,17 @@ function ChoiceMenu(
 				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-describedby={description}
-				aria-disabled={press.busy || undefined}
+				aria-disabled={unavailable || undefined}
+				data-setting-pending={press?.busy || undefined}
 				onClick={() => {
-					if (!press.busy) setOpen((was) => !was);
+					if (!unavailable) setOpen((was) => !was);
 				}}
 			>
 				<span className="unseen">{liveSettingNamed(setting.name)}</span>
 				{settingText(setting)}
 				<span className="clamp-chevron" aria-hidden="true" />
 			</button>
-			{open && !press.busy && (
+			{open && (
 				<MenuLayer holder={holder} layer={layer}>
 					<MenuList className="line-menu live-setting-menu" label={setting.name}>
 						{choice.choices.map((offered, at) => (
@@ -168,6 +185,7 @@ function ChoiceMenu(
 									className="line-menu-row"
 									marked={offered.value === choice.current}
 									first={offered.value === choice.current || (!held && at === 0)}
+									ariaDisabled={unavailable}
 									onPick={() =>
 										pick(offered.value)}
 								>

@@ -33,6 +33,7 @@ import { proveProxySignIn } from "../page/proxy_sign_in.ts";
 import { proveFocusKeepsMobileViewport } from "../page/mobile_controls.ts";
 import * as firstRail from "../page/first_rail.ts";
 import * as details from "../page/details.ts";
+import { installDraftSpeech, proveDraftSpeech } from "../page/draft_speech.ts";
 import * as rails from "../page/rails.ts";
 import * as completion from "../page/completion.ts";
 import * as fieldOffers from "../page/field_offers.ts";
@@ -169,6 +170,7 @@ try {
 	const activeBrowser = await chromium.launch({ args: ["--no-sandbox"] });
 	browser = activeBrowser;
 	const tab = await activeBrowser.newPage();
+	await installDraftSpeech(tab);
 	await recordNotices(tab);
 	const invalidMarkup: string[] = [];
 	// Mirror the page's own console and crashes into this proof's output: a
@@ -189,6 +191,7 @@ try {
 	// next one expects to find it, which is why they are calls in a list rather
 	// than tests that could be run on their own.
 	await phase("opening", () => opening.run(tab, httpPort, activeBrowser));
+	await phase("draft speech", () => proveDraftSpeech(tab));
 	await phase("mobile focus", () => proveFocusKeepsMobileViewport(activeBrowser, httpPort));
 	await phase("first rail", () => firstRail.run(tab));
 	await phase("details", () => details.run(tab));

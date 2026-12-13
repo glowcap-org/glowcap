@@ -2,7 +2,13 @@
 // to a real Rooms session. Only the agent adapter is scripted.
 import { type Browser, chromium, errors, type Page, type Route } from "playwright";
 import { Buffer } from "node:buffer";
-import { liveOpenedFallback, liveSessionsLabel, liveThreadStatusWords } from "../../lib/text/live.ts";
+import {
+	liveOpenedFallback,
+	liveProgressWords,
+	liveSessionsLabel,
+	liveThreadStatusWords,
+} from "../../lib/text/live.ts";
+import { liveSharedSettings } from "../../lib/text/live_opened.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import { liveLoading, liveOpenedLoadFailed } from "../../lib/text/live_parts.ts";
 import { partTryAgain } from "../../lib/text/page.ts";
@@ -105,7 +111,7 @@ async function proveBotExit(
 	await markKept(reader);
 	bot.kill("SIGKILL");
 	if ((await bot.status).signal !== "SIGKILL") throw new Error("the bot did not exit by SIGKILL");
-	await dialog.getByText(liveThreadStatusWords.lost).waitFor();
+	await dialog.locator(".live-session-status").getByText(liveThreadStatusWords.lost, { exact: true }).waitFor();
 	await dialog.getByRole("button", { name: /starting from the room.*opens the full record/i }).waitFor();
 	await dialog.getByRole("combobox").waitFor({ state: "hidden" });
 	await checkSeat();
@@ -120,7 +126,7 @@ async function proveBotExit(
 		if (!(error instanceof errors.TimeoutError)) throw error;
 		failures.push("The room still offers an agent session after its bot exited.");
 	}
-	await dialog.getByText(liveThreadStatusWords.lost).waitFor();
+	await dialog.locator(".live-session-status").getByText(liveThreadStatusWords.lost, { exact: true }).waitFor();
 	await reader.keyboard.press("Escape");
 	await dialog.waitFor({ state: "hidden" });
 	if (!(await reader.locator("#line").evaluate((field) => document.activeElement === field))) {
@@ -226,6 +232,8 @@ async function proveLocalDirectReload(reader: Page) {
 	await reader.keyboard.press("Escape");
 	await reader.locator("#log").getByText("accept red", { exact: true }).waitFor();
 
+	// The delivered answer and the withdrawn question arrive on independent feeds.
+	await pending.waitFor({ state: "detached" });
 	await ask();
 	await reconnect();
 	await pending.click();
@@ -326,6 +334,43 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await proveBotExit(reader, bot, browser, port, state, linkPath, session);
 			return;
 		}
+		if (hosted) {
+			const reply = "settings stayed in place";
+			await composer.fill("steps-then-wait:" + reply);
+			await composer.press("Enter");
+			await sessionDialog.locator(".live-session-status").getByText(liveProgressWords.working, { exact: true })
+				.waitFor();
+
+			const model = sessionDialog.getByRole("button", { name: /^Model:/ });
+			await model.press("Enter");
+			const menu = reader.getByRole("menu", { name: "Model", exact: true });
+			const selectedModel = menu.getByRole("menuitemradio", { checked: true });
+			await selectedModel.and(reader.locator(":focus")).waitFor();
+			const trigger = await model.elementHandle();
+			const popover = await menu.elementHandle();
+			const workRoot = state + "/bot/work";
+			const folders: string[] = [];
+			for await (const entry of Deno.readDir(workRoot)) if (entry.isDirectory) folders.push(entry.name);
+			if (folders.length !== 1) throw new Error("expected one room workspace for the fixture bot");
+			const release = workRoot + "/" + folders[0] + "/release";
+			await Deno.writeTextFile(release, "");
+			try {
+				await sessionDialog.getByText(reply, { exact: true }).waitFor();
+				if (!(await model.evaluate((node, previous) => node === previous, trigger))) {
+					throw new Error("streaming replaced the model menu trigger");
+				}
+				if (!(await menu.evaluate((node, previous) => node === previous, popover))) {
+					throw new Error("streaming replaced the open model menu");
+				}
+				await selectedModel.and(reader.locator(":focus")).waitFor();
+			} finally {
+				await Deno.remove(release);
+				await trigger.dispose();
+				await popover.dispose();
+			}
+			await reader.keyboard.press("Escape");
+			await model.and(reader.locator(":focus")).waitFor();
+		}
 		await composer.fill("ask-color:");
 		await composer.press("Enter");
 		await sessionDialog.getByRole("button", { name: /ask-color:.*opens the full record/i }).click();
@@ -422,9 +467,77 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 				);
 			}
 			const desktop = cold.viewportSize();
-			await cold.setViewportSize({ width: 390, height: 844 });
+			await cold.setViewportSize({ width: 320, height: 740 });
 			await coldChip.press("Enter");
 			const coldDialog = cold.getByRole("dialog", { name: /^scout in /i });
+			await coldDialog.getByRole("combobox").waitFor();
+			const head = await coldDialog.locator(".modal-head").evaluate((node, hint) => {
+				const actions = node.querySelector(".modal-head-actions")!;
+				for (const part of actions.querySelectorAll(".live-thread-settings > *")) {
+					if (getComputedStyle(part, "::after").content === '"·"') {
+						throw new Error("a setting pill carried an extra separator");
+					}
+				}
+				const close = actions.querySelector("button.modal-head-close")!;
+				// The fixture agent doesn't share settings. Add the shared
+				// guidance row to the real head before reading its narrow layout.
+				const guidance = document.createElement("p");
+				guidance.className = "live-meta guidance";
+				guidance.textContent = hint;
+				try {
+					actions.insertBefore(guidance, close);
+					const title = node.querySelector("h2")!.getBoundingClientRect();
+					const dismiss = close.getBoundingClientRect();
+					const note = guidance.getBoundingClientRect();
+					return {
+						together: title.top < dismiss.bottom && title.bottom > dismiss.top,
+						trailing: title.right <= dismiss.left,
+						guidanceBelow: note.top >= dismiss.bottom,
+					};
+				} finally {
+					guidance.remove();
+				}
+			}, liveSharedSettings);
+			if (!head.together || !head.trailing || !head.guidanceBelow) {
+				throw new Error(`the mobile agent session header displaced its Close button: ${JSON.stringify(head)}`);
+			}
+			await coldDialog.getByRole("button", { name: /^Model:/ }).press("Enter");
+			const choices = cold.getByRole("menu", { name: "Model", exact: true });
+			await choices.getByRole("menuitemradio", { checked: true }).and(cold.locator(":focus")).waitFor();
+			const fits = await choices.evaluate((menu) => {
+				const row = menu.querySelector("button")!;
+				// Long provider names and many models must still fit a phone.
+				for (let i = 0; i < 24; i++) {
+					const extra = row.cloneNode(true) as HTMLButtonElement;
+					extra.lastElementChild!.textContent = "long-provider-name-".repeat(4);
+					menu.append(extra);
+				}
+				const last = menu.lastElementChild as HTMLButtonElement;
+				const reachable = () => {
+					last.focus();
+					const box = menu.getBoundingClientRect();
+					const end = last.getBoundingClientRect();
+					return menu.scrollWidth <= menu.clientWidth && box.left >= 0 &&
+						box.right <= globalThis.innerWidth &&
+						box.top >= 0 && box.bottom <= globalThis.innerHeight && end.bottom <= box.bottom &&
+						end.top >= box.top;
+				};
+				if (!reachable()) return false;
+				// Force the other placement with only a few pixels below the trigger.
+				const anchor = document.querySelector<HTMLElement>(".live-setting-holder:has([aria-expanded=true])")!;
+				const offset = globalThis.innerHeight - anchor.getBoundingClientRect().bottom - 4;
+				anchor.style.translate = `0 ${offset}px`;
+				try {
+					globalThis.dispatchEvent(new Event("resize"));
+					row.focus();
+					return reachable();
+				} finally {
+					anchor.style.removeProperty("translate");
+					globalThis.dispatchEvent(new Event("resize"));
+				}
+			});
+			if (!fits) throw new Error("the last model cannot be reached on a phone");
+			await cold.keyboard.press("Escape");
 			const prior = coldDialog.getByRole("button", { name: /turn.*ask-color:/i });
 			await prior.press("Enter");
 			await cold.getByRole("dialog").last().getByText("accept blue", { exact: true }).waitFor();

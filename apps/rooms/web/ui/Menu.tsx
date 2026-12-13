@@ -178,6 +178,9 @@ export function MenuLayer(
 			layer.style.left = `${at.left}px`;
 			layer.style.width = `${at.width}px`;
 			layer.style.height = `${at.height}px`;
+			layer.style.setProperty("--anchor-left", `${at.left}px`);
+			layer.style.setProperty("--anchor-bottom", `${at.bottom}px`);
+			layer.toggleAttribute("data-room-above", at.top > globalThis.innerHeight - at.bottom);
 		};
 		place();
 		layer.showPopover();
@@ -255,7 +258,7 @@ export function MenuList(
  * a menu holding a field re-renders on every keystroke. So focusing from one
  * took the keyboard back off the reader mid-word, once per character. */
 export function MenuRow(
-	{ icon, className, first, marked, disabled, label, onPick, children }: {
+	{ icon, className, first, marked, disabled, ariaDisabled, label, onPick, children }: {
 		icon?: IconName;
 		className: string;
 		first?: boolean;
@@ -266,14 +269,17 @@ export function MenuRow(
 		marked?: boolean;
 		/** The row's act is already running. */
 		disabled?: boolean;
+		/** Unavailable while the row still owns menu focus. */
+		ariaDisabled?: boolean;
 		onPick: () => void;
 		children: ReactNode;
 	},
 ) {
 	const row = useRef<HTMLButtonElement>(null);
+	const focusOnOpen = useRef(first);
 	useEffect(() => {
-		if (first === true) row.current?.focus();
-	}, [first]);
+		if (focusOnOpen.current) row.current?.focus();
+	}, []);
 	return (
 		<button
 			type="button"
@@ -283,7 +289,8 @@ export function MenuRow(
 			className={className}
 			ref={row}
 			disabled={disabled}
-			onClick={onPick}
+			aria-disabled={ariaDisabled || undefined}
+			onClick={ariaDisabled ? undefined : onPick}
 		>
 			{icon !== undefined && <Icon name={icon} size={15} />}
 			{

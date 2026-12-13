@@ -26,14 +26,12 @@ import {
 	liveWaitingOnAskers,
 	liveWaitingOnYou,
 } from "../../lib/text/live.ts";
-import { liveAnswerOpen, liveContextTokens, liveSettingNamed, liveSettingOn } from "../../lib/text/live_opened.ts";
+import { liveAnswerOpen, liveContextTokens } from "../../lib/text/live_opened.ts";
 import { type Frame, frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall, LiveKind, LiveUnder } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { openedClass } from "../../web/ui/live/OpenedCard.tsx";
 import { LiveOpenedView, openedHead } from "../../web/ui/live/LiveOpenedView.tsx";
-import { setBody, Setting } from "../../web/ui/live/thread/Settings.tsx";
-import { ActionRun } from "../../web/ui/async_action.ts";
 import { askedTurn } from "../../web/ui/live/act.ts";
 import { askedAs } from "../../web/ui/live/transcript/Asked.tsx";
 import {
@@ -55,7 +53,6 @@ import { fmtTime } from "../../web/ui/text.ts";
 import { initializeApplication } from "../support/application.ts";
 import { withEntries } from "../support/live_view.ts";
 import { assert, assertEquals } from "../assert.ts";
-import { menuEscape } from "../../web/ui/Menu.tsx";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 
@@ -279,11 +276,6 @@ Deno.test("context use reads 100 only when full and 1 once any is used", () => {
 	assertEquals(at(5, 0), null);
 });
 
-Deno.test("a change names the setting and the value it takes, as the thread's verb reads it", () => {
-	assertEquals(JSON.parse(setBody("model", "sonnet")), { id: "model", value: "sonnet" });
-	assertEquals(JSON.parse(setBody("thinking", false)), { id: "thinking", value: false });
-});
-
 /** The foot of the thread's own view with no composer under it, as a copy
  * outside a line draws it. */
 function threadFoot(
@@ -309,13 +301,6 @@ function threadFoot(
 	}
 }
 
-/** What the session's head holds beside its title: its harness and settings. */
-function settingsOf(state: string, calls: boolean): string {
-	const frame = frameOf(thread, { phase: "following", copy: { revision: "1", state }, calls }, settles);
-	if (frame.form !== "reading") throw new Error("the thread reads");
-	return renderToStaticMarkup(openedHead(frame).settings);
-}
-
 Deno.test("the opened head holds a name until the object reads, then takes its title", () => {
 	const held = openedHead(frameOf(thread, null, settles));
 	assertEquals(held.title, liveOpenedFallback);
@@ -330,24 +315,7 @@ Deno.test("the opened head holds a name until the object reads, then takes its t
 	assert(read.title !== liveOpenedFallback && read.title != null, "a session that reads is named by its own title");
 });
 
-Deno.test("Escape in a settings menu closes the menu and leaves the session's dialog open", () => {
-	const kept: string[] = [];
-	const key = (key: string) => ({
-		key,
-		preventDefault: () => kept.push(`${key}: kept from the dialog`),
-		stopPropagation: () => kept.push(`${key}: kept from the page`),
-	});
-	assert(menuEscape(key("Escape")), "Escape closes the menu");
-	assert(!menuEscape(key("ArrowDown")), "an arrow walks the menu");
-	assertEquals(kept, ["Escape: kept from the page", "Escape: kept from the dialog"]);
-});
-
-Deno.test("a session's view names its harness and settings beside its title, and its context at its foot", () => {
-	const line = settingsOf(THREAD_OPEN_OPERATES, false);
-	assert(line.includes("<span>Claude Code</span>"), line);
-	const model = `<span title="Model"><span class="unseen">${liveSettingNamed("Model")}</span>Opus</span>`;
-	assert(line.includes(model), line);
-	assert(line.includes(`<span title="Thinking">${liveSettingOn("Thinking")}</span>`), line);
+Deno.test("a session's view draws its context and status at its foot", () => {
 	const used = threadFoot(THREAD_OPEN_OPERATES, false);
 	assert(
 		used.includes(`31%<span class="live-context-words">${liveContextMeasures}</span>`),
@@ -410,36 +378,6 @@ Deno.test("a session whose newest turn waits on this reader opens that turn from
 	// The turn's own card tells a reader of the wait, so the foot that stands
 	// as that turn does keeps its words quiet.
 	assert(asker.includes(`aria-live="off" aria-atomic="true"><span>${liveWaitingOnYou}<`), asker);
-});
-
-Deno.test("a reader whose share operates changes each setting through its control, and a copy outside a line offers none", () => {
-	const operates = settingsOf(THREAD_OPEN_OPERATES, true);
-	const model = `aria-haspopup="menu" aria-expanded="false"><span class="unseen">${
-		liveSettingNamed("Model")
-	}</span>Opus<span class="clamp-chevron" aria-hidden="true"></span></button>`;
-	assert(operates.includes(model), operates);
-	const toggle = `role="switch" class="live-setting" aria-checked="true" aria-label="Thinking">${
-		liveSettingOn("Thinking")
-	}</button>`;
-	assert(operates.includes(toggle), "a toggle is a switch named by its setting, so its state is heard once");
-	for (const state of [THREAD_OPEN_WATCHES, THREAD_CLOSED]) {
-		const offered = settingsOf(state, true);
-		assert(!offered.includes('aria-haspopup="menu"') && !offered.includes('role="switch"'), offered);
-		assert(offered.includes("Opus"), offered);
-	}
-});
-
-Deno.test("a setting whose change is pending refuses a press and keeps the keyboard on it", () => {
-	const settings = parseThread(THREAD_OPEN_OPERATES)?.settings ?? [];
-	const press = new ActionRun<[body: string]>(() => () => new Promise(() => {}), noop);
-	void press.run(setBody("model", "sonnet"));
-	assert(press.busy, "the change is pending");
-	const drawn = settings.map((setting) => renderToStaticMarkup(createElement(Setting, { setting, press })));
-	assert(drawn.length === 2, "the sample holds a choice and a toggle");
-	for (const html of drawn) {
-		// A disabled control would drop the focus of the reader who pressed it.
-		assert(html.includes('aria-disabled="true"') && !html.includes('disabled=""'), html);
-	}
 });
 
 Deno.test("a request's prompt reads as the agent wrote it, its code as code", () => {

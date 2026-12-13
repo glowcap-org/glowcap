@@ -71,6 +71,9 @@ export const composerJoin = "Join";
 export const composerRetryJoining = "Retry joining";
 export const composerTakeBack = "Take this message back";
 export const composerSend = "Send";
+export const composerReadDraft = "Read draft aloud";
+export const composerStopReadingDraft = "Stop reading draft";
+export const composerReadDraftFailed = "Couldn’t read this draft aloud.";
 export const commandKeyApple = "⌘";
 export const commandKeyControl = "Ctrl";
 
