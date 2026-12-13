@@ -90,7 +90,7 @@
 						</a>
 					</div>
 				</details>
-				<button type="button" id="themeToggle" class="theme-toggle" title="Switch between light and dark" aria-label="Switch between light and dark themes">
+				<button type="button" id="themeToggle" class="theme-toggle" title="Switch to light mode" aria-label="Switch to light mode">
 					<svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2z"/></svg>
 					<svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.1M12 19.3v2.1M4.3 4.3l1.5 1.5M18.2 18.2l1.5 1.5M2.6 12h2.1M19.3 12h2.1M4.3 19.7l1.5-1.5M18.2 5.8l1.5-1.5"/></svg>
 				</button>
@@ -264,33 +264,26 @@
 			}
 		</script>
 		<script>
-			// The theme switch. The stylesheet answers for anyone who never
-			// presses it; this records a deliberate choice and applies it now.
-			// An unstamped page is syrup, so an unstamped page's first press
-			// goes to light. The browser's own chrome colour follows, read back
-			// off the token the page paints with rather than named a second
-			// time, so a palette that moves takes the address bar with it.
-			const paintChrome = () => {
-				const tint = document.querySelector('meta[name="theme-color"]');
-				if (tint === null) return;
-				const paper = getComputedStyle(document.documentElement)
-					.getPropertyValue("--paper").trim();
-				if (paper !== "") tint.setAttribute("content", paper);
-			};
-			// Once on arrival, because a reader who chose light last time was
-			// stamped in the head and the meta still names the default ground.
-			paintChrome();
+			// Keep the action and browser chrome in sync with the saved theme.
 			const themeBtn = document.getElementById("themeToggle");
-			if (themeBtn) {
-				themeBtn.addEventListener("click", () => {
-					const root = document.documentElement;
-					root.dataset.theme = root.dataset.theme !== "light" ? "light" : "dark";
-					paintChrome();
-					try {
-						localStorage.setItem("glowcap-theme", root.dataset.theme);
-					} catch (_) { /* private mode: the choice lasts this page only */ }
-				});
-			}
+			const root = document.documentElement;
+			const syncTheme = () => {
+				if (themeBtn) {
+					themeBtn.title = root.dataset.theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+					themeBtn.setAttribute("aria-label", themeBtn.title);
+				}
+				const tint = document.querySelector('meta[name="theme-color"]');
+				const paper = getComputedStyle(root).getPropertyValue("--paper").trim();
+				if (tint && paper) tint.setAttribute("content", paper);
+			};
+			syncTheme();
+			themeBtn?.addEventListener("click", () => {
+				root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+				syncTheme();
+				try {
+					localStorage.setItem("glowcap-theme", root.dataset.theme);
+				} catch (_) { /* private mode: the choice lasts this page only */ }
+			});
 		</script>
 		<script>
 			// Progressive enhancement for `code-tabs` blocks: label/fence pairs
@@ -313,6 +306,7 @@
 				// plainly are.
 				const tabs = [];
 				let current = 0;
+				const copy = copyButton(() => pairs[current][1]);
 				let resizing;
 				const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 				const select = (active) => {
@@ -320,6 +314,7 @@
 					const morph = changed && !reduced.matches && !document.hidden;
 					const before = morph ? pairs[current][1].offsetHeight : 0;
 					if (changed) {
+						copy.reset();
 						box.dataset.tabSwitched = "";
 						resizing?.cancel();
 					}
@@ -352,18 +347,15 @@
 				});
 				box.prepend(bar);
 				select(0);
-				// The copy button joins the tab strip and follows the selection,
-				// so it always copies the tab you are looking at.
-				bar.append(copyButton(() => pairs[current][1].innerText));
+				bar.append(copy.button);
 			}
 
-			// One copy button, wired to whatever text `read` returns at click time.
-			// It reports success in its own label rather than through an alert, and
-			// returns to "Copy" a moment later.
-			function copyButton(read) {
+			// A tab change invalidates both the feedback and any outstanding write.
+			function copyButton(listing) {
 				const btn = document.createElement("button");
 				btn.type = "button";
 				btn.className = "copy-btn";
+				btn.setAttribute("aria-live", "polite");
 				btn.textContent = "Copy";
 				const show = (text, copied = false) => {
 					btn.classList.toggle("is-done", copied);
@@ -374,19 +366,29 @@
 					btn.replaceChildren(label);
 				};
 				let restore;
+				let request = 0;
+				const reset = () => {
+					request++;
+					clearTimeout(restore);
+					show("Copy");
+				};
 				btn.addEventListener("click", async () => {
+					const pre = listing();
+					const id = ++request;
+					clearTimeout(restore);
 					try {
-						await navigator.clipboard.writeText(read());
+						await navigator.clipboard.writeText(pre.innerText);
+						if (id !== request) return;
 						show("Copied", true);
 					} catch (_) {
-						// Clipboard access can be refused (no permission, or an
-						// insecure origin). Say so instead of claiming success.
-						show("Press Ctrl+C");
+						if (id !== request) return;
+						// With no clipboard permission, leave the code ready to copy.
+						window.getSelection()?.selectAllChildren(pre);
+						show("Copy manually");
 					}
-					clearTimeout(restore);
-					restore = setTimeout(() => show("Copy"), 1600);
+					restore = setTimeout(reset, 1600);
 				});
-				return btn;
+				return { button: btn, reset };
 			}
 
 			// Every standalone listing gets a copy button. Blocks inside a
@@ -401,7 +403,7 @@
 				wrap.className = "code-block";
 				pre.parentNode.insertBefore(wrap, pre);
 				wrap.append(pre);
-				wrap.append(copyButton(() => pre.innerText));
+				wrap.append(copyButton(() => pre).button);
 			}
 
 		</script>

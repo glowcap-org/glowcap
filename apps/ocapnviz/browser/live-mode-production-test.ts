@@ -317,7 +317,7 @@ function openRecord(session: string, partner: string): string {
 async function startRecording(page: Page): Promise<void> {
 	await page.getByRole("button", { name: "Start recording" }).click();
 	await page
-		.getByRole("alertdialog", { name: "Discard the loaded document?" })
+		.getByRole("alertdialog", { name: "Replace this document when recording stops?" })
 		.getByRole("button", { name: "Record", exact: true })
 		.click();
 	await page.getByRole("button", { name: "Stop recording" }).waitFor({
@@ -459,6 +459,11 @@ try {
 	await liveFeedSessionOpen(page).waitFor({
 		state: "visible",
 	});
+	// Abandoning an edit must leave this feed available for both captures.
+	const link = page.getByRole("textbox", { name: "Trace capability" });
+	await link.fill("");
+	await link.press("Escape");
+	if (await link.inputValue() !== sturdyref) fail("Escape replaced the active trace link");
 	const emptyCanvas = await canvas.screenshot();
 
 	// Establish the producer's first session through a live capture, then throw
