@@ -231,19 +231,25 @@ export function MenuList(
 			role="menu"
 			aria-label={label}
 			onKeyDown={(event) => {
-				if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-				event.preventDefault();
+				const { key } = event;
+				if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
+				// The away-reason field owns its editing keys.
+				if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
 				// Both row roles: a menu that performs actions and a menu that
 				// chooses between states are walked the same way, and asking for
 				// only the first left the arrows dead in the second.
 				const rows = [
 					...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-						"[role=menuitem], [role=menuitemradio]",
+						":is([role=menuitem], [role=menuitemradio]):enabled",
 					),
 				];
+				if (rows.length === 0) return;
+				event.preventDefault();
 				const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-				const step = event.key === "ArrowDown" ? 1 : rows.length - 1;
-				rows[(Math.max(at, 0) + step) % rows.length]?.focus();
+				if (key === "Home") rows[0].focus();
+				else if (key === "End") rows[rows.length - 1].focus();
+				else if (key === "ArrowDown") rows[(at + 1) % rows.length].focus();
+				else rows[at > 0 ? at - 1 : rows.length - 1].focus();
 			}}
 		>
 			{children}

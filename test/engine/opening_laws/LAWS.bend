@@ -25,7 +25,8 @@ def send(+state: State) -> State:
 
 def valid(hello: Hello) -> Bool:
   match hello:
-    case Hello{True{}, Ed25519{}, 32n, 64n, True{}}: True{}
+    case Hello{True{}, Ed25519{}, key, signature, True{}}:
+      Bool.and(Nat.is_eq(key, 32n), Nat.is_eq(signature, 64n))
     case _: False{}
 
 def step(state: State, another_active: Bool, accepted: Bool) -> State:
@@ -50,23 +51,41 @@ type Transcript is Data:
 def session(+a: Nat, +b: Nat) -> Transcript:
   HashTwiceProt0Pair{Nat.min(a, b), Nat.max(a, b)}
 
+# A symmetric transcript alone could discard one or both identifiers.
+# The gap includes zero, so this also fixes the equal-identifier case.
+law the_transcript_contains_both_identifiers_in_octet_order:
+  for +low: Nat
+  for +gap: Nat
+  {session(low, Nat.add(low, gap)) == HashTwiceProt0Pair{low, Nat.add(low, gap)} : Transcript}
+
 law session_id_preimage_is_independent_of_the_initiator:
   for +a: Nat
   for +b: Nat
-  {session(a,b) == session(b,a) : Transcript}
+  {session(a, b) == session(b, a) : Transcript}
 
-law the_draft_sender_tag_is_refused_regardless_of_signature_or_key_shape:
+# The sender specifies Ed25519_SHA256. The receiving rule accepts only
+# Ed25519, so the literal draft sender cannot satisfy it.
+def receiver_tag(tag: Crypto) -> Bool:
+  match tag:
+    case Ed25519{}: True{}
+    case _: False{}
+
+law the_receiver_requires_version_one_its_tag_both_widths_and_the_location_signature:
+  for +version: Bool
+  for +tag: Crypto
   for +key: Nat
   for +signature: Nat
   for +signed: Bool
-  {receive(Sent{},False{},Hello{True{},Ed25519Sha256{},key,signature,signed}) == Aborted{} : State}
+  {valid(Hello{version, tag, key, signature, signed}) ==
+    Bool.and(version, Bool.and(receiver_tag(tag),
+      Bool.and(signed, Bool.and(Nat.is_eq(key, 32n), Nat.is_eq(signature, 64n))))) : Bool}
 
 law either_arrival_order_installs_the_bootstrap_only_after_both_hellos:
   for +h: Hello
   for accepted: {valid(h) == True{} : Bool}
-  {[bootstrap(send(Fresh{})), bootstrap(receive(Fresh{},False{},h)),
-    bootstrap(send(receive(Fresh{},False{},h))), bootstrap(receive(send(Fresh{}),False{},h))] ==
-    [False{},False{},True{},True{}] : List<&2, Bool>}
+  {[bootstrap(send(Fresh{})), bootstrap(receive(Fresh{}, False{}, h)),
+    bootstrap(send(receive(Fresh{}, False{}, h))), bootstrap(receive(send(Fresh{}), False{}, h))] ==
+    [False{}, False{}, True{}, True{}] : List<&2, Bool>}
 
 law another_connection_cannot_take_an_active_session:
   for +state: State
@@ -75,20 +94,15 @@ law another_connection_cannot_take_an_active_session:
 
 law duplicate_or_post_abort_hello_is_terminal:
   for +h: Hello
-  {[receive(Heard{},False{},h), receive(Active{},False{},h), receive(Aborted{},False{},h)] ==
-    [Aborted{},Aborted{},Aborted{}] : List<&2, State>}
+  {[receive(Heard{}, False{}, h), receive(Active{}, False{}, h),
+    receive(Aborted{}, False{}, h), send(Aborted{})] ==
+    [Aborted{}, Aborted{}, Aborted{}, Aborted{}] : List<&2, State>}
 
-law a_bad_location_signature_is_always_refused:
+law neither_initial_nor_aborted_sessions_expose_the_bootstrap:
+  {[bootstrap(Fresh{}), bootstrap(Aborted{})] == [False{}, False{}] : List<&2, Bool>}
+
+law any_refused_hello_aborts_in_every_state:
   for +state: State
-  {receive(state,False{},Hello{True{},Ed25519{},32n,64n,False{}}) == Aborted{} : State}
-
-law reject_the_wrong_protocol:
-  for +tag: Crypto
-  {valid(Hello{False{},tag,32n,64n,True{}}) == False{} : Bool}
-
-law valid_hello_enables_both_roles_and_replay_aborts:
-  for +another: Hello
-  {[receive(Sent{},False{},Hello{True{},Ed25519{},32n,64n,True{}}),
-    send(receive(Fresh{},False{},Hello{True{},Ed25519{},32n,64n,True{}})),
-    receive(receive(Sent{},False{},Hello{True{},Ed25519{},32n,64n,True{}}),False{},another)] ==
-   [Active{}, Active{}, Aborted{}] : List<&2, State>}
+  for +h: Hello
+  for refused: {valid(h) == False{} : Bool}
+  {receive(state, False{}, h) == Aborted{} : State}

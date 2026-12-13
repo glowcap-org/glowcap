@@ -69,11 +69,11 @@ export async function openLiveRecording(
 	// The recording starts at once on a bare Live tab, so wait for whichever
 	// comes first, the dialog or the Stop button.
 	await page.getByRole("button", { name: "Start recording" }).click();
-	const discard = page.getByRole("alertdialog", { name: "Discard the loaded document?" });
+	const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Record", exact: true });
 	const stop = page.getByRole("button", { name: "Stop recording" });
-	await discard.or(stop).first().waitFor();
-	if (await discard.isVisible()) {
-		await discard.getByRole("button", { name: "Record", exact: true }).click();
+	await confirm.or(stop).first().waitFor();
+	if (await confirm.isVisible()) {
+		await confirm.click();
 		await stop.waitFor();
 	}
 	return page;

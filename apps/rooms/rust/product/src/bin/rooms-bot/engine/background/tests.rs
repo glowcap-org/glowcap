@@ -1,7 +1,6 @@
 //! Which calls a command's terminal takes, and the line a command is shown
 //! on.
 use super::*;
-use crate::bot::rooms::Spot;
 use rooms_application::live::hosting::{Call, CallId, ObjectId, ShareId};
 
 fn called(object: u64, control: u32, verb: &str, body: &[u8]) -> Called {
@@ -81,7 +80,7 @@ async fn a_line_the_session_refuses_before_dispatch_refuses_its_command() {
 		text: "",
 		does: &Does::Say {
 			links: links(),
-			place: Spot::default(),
+			place: crate::bot::rooms::Spot::default(),
 		},
 	};
 	assert_eq!(

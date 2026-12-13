@@ -14,7 +14,7 @@ import type { LiveConnectionState } from "../engine/live/status.ts";
  * has no document to describe, `DocumentFields` owns those rows.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { c, FONT, PANEL } from "./tokens.ts";
 import { stateChipBase } from "./EntityChips.tsx";
 import { Field } from "./inspector/fields.tsx";
@@ -184,25 +184,8 @@ const panel = {
 	...kv,
 } satisfies React.CSSProperties;
 
-/** Where the live feed dials.
- *
- *  What the reader types and what the socket dials are two different
- *  things, and this field is the seam between them. The text lives here
- *  while it is being typed and is handed up only when the reader says
- *  they are done, Enter, or leaving the field. Escape puts the field
- *  back to the sturdyref in force.
- *
- *  It reads as an ordinary text box, so the reason for the seam is worth
- *  stating: subscribing is destructive. Every sturdyref the field hands up
- *  closes the current CapTP session and opens the newly authorized trace. A
- *  half-typed sturdyref authorizes nothing. Handing drafts up a character at
- *  a time repeatedly tore down the current observation session and threw away
- *  any capture running on it.
- *
- *  While a capture is running the field does not take edits at all,
- *  because there is no phrasing of "dial somewhere else" that keeps the
- *  recording, and losing one to a stray click in a text box is not a
- *  trade worth offering. */
+/** Editing a link must leave the current feed connected until commit.
+ * A recording locks the link because switching feeds would lose the capture. */
 function LiveSturdyrefField(
 	{ sturdyref, recording, onCommit }: {
 		sturdyref: string;
@@ -210,39 +193,29 @@ function LiveSturdyrefField(
 		onCommit: (sturdyref: string) => void;
 	},
 ) {
-	const [draft, setDraft] = useState(sturdyref);
-	// The sturdyref in force can change under the field (a preset, a reset), and
-	// the draft follows it whenever the field is not being typed in.
-	const [editing, setEditing] = useState(false);
-	const shown = editing ? draft : sturdyref;
-	const commit = () => {
-		setEditing(false);
-		if (draft !== sturdyref) onCommit(draft);
-	};
+	const [draft, setDraft] = useState<string | null>(null);
+	// blur() runs before React renders a state update. Tell it synchronously
+	// when Escape discarded this draft, so it never dials a cancelled link.
+	const cancelled = useRef(false);
 	return (
 		<input
 			type="text"
-			value={shown}
+			aria-label="Trace capability"
+			autoComplete="off"
+			autoCapitalize="none"
+			value={draft ?? sturdyref}
 			readOnly={recording}
-			title={recording
-				? "Stop the recording before changing where the feed dials. " +
-					"Re-dialing starts a new capture."
-				: undefined}
-			onFocus={() => {
-				setDraft(sturdyref);
-				setEditing(true);
-			}}
+			title={recording ? "Stop recording to change the trace link." : undefined}
 			onChange={(e) => setDraft(e.target.value)}
-			onBlur={commit}
+			onBlur={() => {
+				if (!cancelled.current && !recording && draft !== null && draft !== sturdyref) onCommit(draft);
+				cancelled.current = false;
+				setDraft(null);
+			}}
 			onKeyDown={(e) => {
-				if (e.key === "Enter") {
-					commit();
-					e.currentTarget.blur();
-				} else if (e.key === "Escape") {
-					setDraft(sturdyref);
-					setEditing(false);
-					e.currentTarget.blur();
-				}
+				if (e.nativeEvent.isComposing || (e.key !== "Escape" && e.key !== "Enter")) return;
+				cancelled.current = e.key === "Escape";
+				e.currentTarget.blur();
 			}}
 			className="ocv-input"
 			style={sourceTextInput}
@@ -278,7 +251,7 @@ function ConnectionBadge({
 	const status = liveFeedStatus({ sturdyref, connection, observed });
 	const copy = badgeCopy[status];
 	return (
-		<span style={badgeStyle[status]} title={copy.title}>
+		<span role="status" style={badgeStyle[status]} title={copy.title}>
 			{copy.label}
 		</span>
 	);

@@ -58,13 +58,16 @@ DOMAINS = (
     InputDomain(SITE_CONTENT, phases=(SITE_CONTENT,), directories=("site/content/",), suffix=".smd"),
     InputDomain(
         SOURCE,
-        paths=("AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "ci/README.md"),
+        paths=("AGENTS.md", "CONTRIBUTING.md", "ci/README.md"),
         directories=(".agents/", "bench/", "docs/"),
         suffix=".md",
     ),
     # The development baseline keeps infrastructure tests that consume product
     # and binding guides. Broader groups are reached by product code inputs.
     InputDomain("product-docs", directories=("apps/", "bindings/", "conformance/", "test/"), suffix=".md"),
+    # Bend models are consumed by the verification kernel and the Loam
+    # comparison. Infrastructure verifies reachability, including new books.
+    InputDomain("proof-models", phases=("infrastructure", "bend-proofs"), directories=("test/",), suffix=".bend"),
     InputDomain("loam", ("browser",), directories=("src/loam/", "test/loam/")),
     InputDomain(
         "bindings", ("bindings", "interop", "transports"), directories=("bindings/python/", "bindings/racket/")

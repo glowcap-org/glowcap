@@ -166,14 +166,11 @@ pub struct Outgoing<'a> {
 	pub does: &'a Does,
 }
 
-/// What an ordinary line does, which every [`Outgoing::say`] borrows.
-#[cfg(any(test, feature = "test-support"))]
-static PLAIN: std::sync::LazyLock<Does> = std::sync::LazyLock::new(Does::plain);
-
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(feature = "test-support")]
 impl<'a> Outgoing<'a> {
 	/// An ordinary line saying `text`.
 	pub fn say(conversation: &'a ConversationId, operation: &'a str, text: &'a str) -> Self {
+		static PLAIN: std::sync::LazyLock<Does> = std::sync::LazyLock::new(Does::plain);
 		Self {
 			conversation,
 			operation,

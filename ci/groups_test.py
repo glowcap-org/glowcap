@@ -225,8 +225,9 @@ def audit(steps, roots, local):
 class BendProofs(unittest.TestCase):
     def bend_sources(self, roots: list[Path]) -> set[Path]:
         reached: set[Path] = set()
-        while roots:
-            path = roots.pop().resolve()
+        pending = roots.copy()
+        while pending:
+            path = pending.pop().resolve()
             if path in reached:
                 continue
             self.assertTrue(path.is_relative_to(ROOT), path)
@@ -235,7 +236,7 @@ class BendProofs(unittest.TestCase):
             for line in path.read_text().splitlines():
                 words = line.split()
                 if len(words) >= 2 and words[0] == "import" and words[1].startswith(".") and words[1].endswith(".bend"):
-                    roots.append(path.parent / words[1])
+                    pending.append(path.parent / words[1])
         return reached
 
     def test_every_proof_book_reaches_ci_and_its_change_trigger(self):
@@ -256,13 +257,15 @@ class BendProofs(unittest.TestCase):
         self.assertEqual(len(set(proofs)), len(proofs), "duplicate Bend proof entry point")
 
         verified = self.bend_sources(proofs)
-        books = set(ROOT.glob("test/**/PROOF.bend")) | set(ROOT.glob("test/**/LAWS.bend"))
+        # Secondary entry points and helper modules need the same coverage,
+        # even when their names differ from the primary LAWS and PROOF pair.
+        books = set(ROOT.glob("test/**/*.bend"))
         self.assertTrue(books, "no Bend proof books found")
-        orphans = sorted(path.relative_to(ROOT).as_posix() for path in books - verified)
+        reached = verified | self.bend_sources(comparisons)
+        orphans = sorted(path.relative_to(ROOT).as_posix() for path in books - verified - set(comparisons))
         self.assertEqual(orphans, [], "register each proof book or import its files from a registered book")
 
         owners = GROUPS.NIGHTLY[phase]
-        reached = verified | self.bend_sources(comparisons)
         sources = (path.relative_to(ROOT).as_posix() for path in reached)
         unwatched = sorted(path for path in sources if not path.startswith(owners))
         self.assertEqual(unwatched, [], "add the Bend sources to the phase's changed-path triggers")
