@@ -437,26 +437,31 @@ test "an aliasing composite DAG exhausts the traversal budget instead of amplify
     try std.testing.expectError(error.MalformedFrame, capnp.decodeBodyInto(.v1_0, frame.view(), &slab, &refused));
 }
 
-test "an aliasing hint list is charged against the traversal budget" {
+test "hint count and traversal budget independently bound an aliasing list" {
     const allocator = std.testing.allocator;
+    const limit = model.max_locator_hint_count;
+    const blob_words = 512;
+    const short = blob_words / 4;
+    var control = try aliasedHints(allocator, limit, blob_words, short);
+    defer control.deinit();
+    _ = try capnp.decodeBody(control.view());
+    const message = try capnp.decodeOwned(allocator, control.view());
+    defer model.freeMessage(allocator, message);
 
-    // The hint list was once the one composite list the metered walk never
-    // enumerated. The locator projector in `decode/values.zig` packs a lazy
-    // view, so without the parent decoder's hint-list observer N entries cost
-    // O(1) to charge; the later materializer then builds its own unmetered
-    // reader and dupes a name and a value per entry. Every entry here aliases
-    // one blob, which Cap'n Proto pointers permit and every individual read
-    // bounds-checks cleanly, so nothing but a budget can refuse it.
-    //
-    // Every other field is valid and small, so the frame reaches
-    // hint materialization rather than being turned away for an unrelated
-    // reason, and so the hints are the only pressure on the budget.
-    //
-    // It rides an `op:start-session`, which is the worst placement: the
-    // handshake materializes the locator hints to rebuild the signing domain,
-    // so this runs before the partner signature is verified.
-    const entry_count: usize = 1024;
-    const blob_words: usize = 512; // 4 KiB, aliased by every entry, twice
+    // Change only the spans read from the same size blob, then only the
+    // count. Each refusal must stand without help from the other limit.
+    for ([_]struct { count: usize, span: usize }{
+        .{ .count = limit, .span = blob_words },
+        .{ .count = limit + 1, .span = short },
+    }) |case| {
+        var frame = try aliasedHints(allocator, case.count, blob_words, case.span);
+        defer frame.deinit();
+        try std.testing.expectError(error.MalformedFrame, capnp.decodeBody(frame.view()));
+        try std.testing.expectError(error.MalformedFrame, capnp.decodeOwned(allocator, frame.view()));
+    }
+}
+
+fn aliasedHints(allocator: std.mem.Allocator, entry_count: usize, blob_words: usize, span: usize) !glowcap.foundation.Frame {
     const data_words: u16 = 2;
     const ptr_words: u16 = 2;
     const stride: usize = data_words + ptr_words;
@@ -496,18 +501,12 @@ test "an aliasing hint list is charged against the traversal budget" {
         const e = block + i * stride;
         b.set(e, @backingInt(capnp.layout.HintValueKind.string));
         b.set(e + 1, 0);
-        // Name and value both point at the one shared blob: the aliasing edge.
-        b.set(e + 2, wire.encodeListPointer(wire.Builder.offsetTo(e + 2, blob), .byte, @intCast(blob_words * 8)));
-        b.set(e + 3, wire.encodeListPointer(wire.Builder.offsetTo(e + 3, blob), .byte, @intCast(blob_words * 8)));
+        // Distinct name lengths keep the keys unique.
+        b.set(e + 2, wire.encodeListPointer(wire.Builder.offsetTo(e + 2, blob), .byte, @intCast(span * 8 - i)));
+        b.set(e + 3, wire.encodeListPointer(wire.Builder.offsetTo(e + 3, blob), .byte, @intCast(span * 8)));
     }
 
-    var frame = try b.finishOwned(allocator);
-    defer frame.deinit();
-
-    // Materializing this unbudgeted dupes entry_count * 2 * 4 KiB from a frame
-    // a fraction of that size. The budget refuses it instead.
-    try std.testing.expectError(error.MalformedFrame, capnp.decodeBody(frame.view()));
-    try std.testing.expectError(error.MalformedFrame, capnp.decodeOwned(allocator, frame.view()));
+    return b.finishOwned(allocator);
 }
 
 test "a decoded frame must be exactly the length its header declares" {
