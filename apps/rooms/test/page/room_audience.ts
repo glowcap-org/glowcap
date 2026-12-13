@@ -33,8 +33,7 @@ export async function proveRoomAudience(browser: Browser, port: number, sender: 
 			const wide = sender.viewportSize();
 			await sender.setViewportSize({ width: 390, height: 720 });
 			const reply = sender.locator(".row.them .bubble").filter({ hasText: "The citation is ready." });
-			await reply.hover();
-			await reply.getByRole("button", { name: /^More/ }).click();
+			await openLineMenu(reply);
 			await sender.getByRole("menuitem", { name: "About researcher" }).click();
 			await sender.locator(".member-introduction").getByText("Checks citations", { exact: true }).waitFor();
 			await sender.keyboard.press("Escape");
