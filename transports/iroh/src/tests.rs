@@ -305,6 +305,30 @@ fn drain_owns_wake_bytes_and_the_exported_half_is_read_only() {
 	assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
 }
 
+/// A caller's dial id can equal a connection id the endpoint already issued.
+/// The driver requires a standalone connect record, even across short drains.
+#[test]
+fn dial_and_connection_with_the_same_number_keep_separate_readiness() {
+	let io = EV_READABLE | EV_WRITABLE;
+	for ([first, second], expected) in [
+		([EV_CONNECT, EV_READABLE], [EV_CONNECT, io]),
+		([EV_READABLE, EV_CONNECT], [io, EV_CONNECT]),
+	] {
+		let readiness = Readiness::new().unwrap();
+		readiness.signal(1, first);
+		readiness.signal(1, second);
+		readiness.signal(1, EV_WRITABLE);
+
+		for mask in expected {
+			let events = drain_records(&readiness, 1);
+			assert_eq!(events.len(), 1);
+			assert_eq!(events[0].subject, 1);
+			assert_eq!(events[0].events, mask);
+		}
+		assert_eq!(readiness.pending_len(), 0);
+	}
+}
+
 #[test]
 fn readiness_queue_coalesces_without_losing_distinct_subjects() {
 	let readiness = Readiness::new().unwrap();

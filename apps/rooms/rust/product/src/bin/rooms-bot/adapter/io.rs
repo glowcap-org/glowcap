@@ -66,12 +66,17 @@ struct Harness {
 	tail: String,
 }
 
+fn start_thread(context: &'static str, run: impl FnOnce() + Send + 'static) -> Result<(), Error> {
+	std::thread::Builder::new().spawn(run).map_err(Error::io(context))?;
+	Ok(())
+}
+
 pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 	// Backpressure provider output independently of client input, including
 	// answers the client must send before it can read more of that output.
 	let (send, mut provider) = lanes::channel(1);
 	let (client, mut requests) = lanes::channel(1);
-	std::thread::spawn(move || {
+	start_thread("starting the ACP client reader", move || {
 		forward(
 			std::io::stdin().lock(),
 			&client,
@@ -80,9 +85,9 @@ pub async fn serve<P: Plug>(mut agent: Agent<P>) -> Result<(), Error> {
 			"reading the ACP client",
 			Overlong::EndsAdapter,
 		)
-	});
+	})?;
 	let mut harness: Option<Harness> = None;
-	let (writes, written) = output::writer();
+	let (writes, written) = output::writer()?;
 	let mut pending = output::Pending::default();
 	let mut client_open = true;
 	// Once the client closes its input, the harness has until this deadline
@@ -230,10 +235,19 @@ fn apply<P: Plug>(
 			.stderr(Stdio::piped())
 			.spawn();
 		match spawned {
-			Ok(mut child) => {
+			Ok(child) => {
+				// Give the loop ownership before starting any worker so a
+				// partial startup failure also kills and reaps the child.
+				let running = harness.insert(Harness {
+					child,
+					input: None,
+					open: 2,
+					tail: String::new(),
+				});
+				let child = &mut running.child;
 				if let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) {
 					let (outs, errs) = (send.clone(), send.clone());
-					std::thread::spawn(move || {
+					start_thread("starting the harness stdout reader", move || {
 						forward(
 							BufReader::new(out),
 							&outs,
@@ -242,8 +256,8 @@ fn apply<P: Plug>(
 							"reading harness stdout",
 							Overlong::Scanned,
 						)
-					});
-					std::thread::spawn(move || {
+					})?;
+					start_thread("starting the harness stderr reader", move || {
 						forward(
 							BufReader::new(err),
 							&errs,
@@ -252,15 +266,14 @@ fn apply<P: Plug>(
 							"reading harness stderr",
 							Overlong::Skipped,
 						)
-					});
+					})?;
 				}
 				lines.splice(0..0, start.lines);
-				*harness = Some(Harness {
-					input: child.stdin.take().map(|input| writer(input, send.clone())),
-					child,
-					open: 2,
-					tail: String::new(),
-				});
+				running.input = child
+					.stdin
+					.take()
+					.map(|input| writer(input, send.clone()))
+					.transpose()?;
 			}
 			Err(error) => {
 				let program = start.program.to_string_lossy();
@@ -343,7 +356,7 @@ fn scan_rest(from: &mut impl BufRead, scanner: &mut Scanner) -> io::Result<()> {
 /// Keep draining the output, and allow client EOF to start the shutdown clock
 /// while this writer waits. Eight bounded frames hold the startup commands
 /// and a second exchange. A full queue fails the run at its owning loop.
-fn writer(input: ChildStdin, events: lanes::Sender<Input>) -> SyncSender<WriteLine> {
+fn writer(input: ChildStdin, events: lanes::Sender<Input>) -> Result<SyncSender<WriteLine>, Error> {
 	writer_with_receipts(input, events, answer_delivery::report)
 }
 
@@ -351,9 +364,9 @@ fn writer_with_receipts(
 	mut input: ChildStdin,
 	events: lanes::Sender<Input>,
 	report_receipt: impl Fn(u64, bool) + Send + 'static,
-) -> SyncSender<WriteLine> {
+) -> Result<SyncSender<WriteLine>, Error> {
 	let (send, lines) = mpsc::sync_channel::<WriteLine>(8);
-	std::thread::spawn(move || {
+	start_thread("starting the harness stdin writer", move || {
 		for WriteLine { line, answer_receipt } in lines {
 			let written = input.write_all(line.as_bytes()).and_then(|()| input.flush());
 			if let Some(receipt) = answer_receipt {
@@ -367,8 +380,8 @@ fn writer_with_receipts(
 				return;
 			}
 		}
-	});
-	send
+	})?;
+	Ok(send)
 }
 
 #[cfg(test)]
@@ -388,7 +401,8 @@ fn the_provider_writer_reports_a_closed_pipe_for_the_exact_answer() {
 	let (settle, received) = mpsc::sync_channel(1);
 	let input = writer_with_receipts(child.stdin.take().unwrap(), events, move |receipt, written| {
 		settle.send((receipt, written)).unwrap();
-	});
+	})
+	.unwrap();
 	let queued = write_provider(Some(&input), vec!["response\n".to_owned()], Some(27));
 	let written = received.recv_timeout(Duration::from_secs(2));
 	child.kill().unwrap();

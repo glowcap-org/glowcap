@@ -60,8 +60,9 @@ use glowcap_sidecar_runtime::{RuntimeOwner, TaskBarrier};
 mod ffi_handles;
 use ffi_handles::{borrowed, caller_out, caller_slice, reclaimed};
 
-/// The shared readiness channel, drained into this sidecar's own record layout.
-type Readiness = glowcap_sidecar_runtime::Readiness<GlowcapIrohReadyEvent>;
+/// The caller assigns dial ids independently of the endpoint's connection
+/// ids. Keep a dial completion separate from I/O on a same-numbered connection.
+type Readiness = glowcap_sidecar_runtime::Readiness<GlowcapIrohReadyEvent, EV_CONNECT>;
 
 /// The ALPN both glowcap peers negotiate (ADR-0021).
 const ALPN: &[u8] = b"ocapn/glowcap/1";

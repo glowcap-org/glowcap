@@ -43,10 +43,12 @@ impl Pending {
 	}
 }
 
-pub(super) fn writer() -> (mpsc::Sender<Vec<String>>, oneshot::Receiver<()>) {
+type Writer = (mpsc::Sender<Vec<String>>, oneshot::Receiver<()>);
+
+pub(super) fn writer() -> Result<Writer, Error> {
 	let (send, mut writes) = mpsc::channel::<Vec<String>>(1);
 	let (done, written) = oneshot::channel();
-	std::thread::spawn(move || {
+	super::start_thread("starting the ACP client writer", move || {
 		let mut stdout = io::stdout().lock();
 		while let Some(lines) = writes.blocking_recv() {
 			if write_client(&mut stdout, lines).is_err() {
@@ -54,8 +56,8 @@ pub(super) fn writer() -> (mpsc::Sender<Vec<String>>, oneshot::Receiver<()>) {
 			}
 		}
 		let _ = done.send(());
-	});
-	(send, written)
+	})?;
+	Ok((send, written))
 }
 
 fn write_client(stdout: &mut impl Write, lines: Vec<String>) -> io::Result<()> {

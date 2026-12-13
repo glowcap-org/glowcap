@@ -83,8 +83,8 @@ pub(crate) unsafe fn caller_out<'a, T>(ptr: *mut T, len: usize) -> Option<&'a mu
 /// Drain up to `cap` readiness records into fresh uninitialized slots and return
 /// the initialized ones.
 #[cfg(test)]
-pub(crate) fn drain_records<E: From<(usize, u32)> + Copy>(
-	readiness: &glowcap_sidecar_runtime::Readiness<E>,
+pub(crate) fn drain_records<E: From<(usize, u32)> + Copy, const SUBJECT_MASK: u32>(
+	readiness: &glowcap_sidecar_runtime::Readiness<E, SUBJECT_MASK>,
 	cap: usize,
 ) -> Vec<E> {
 	let mut slots = vec![MaybeUninit::uninit(); cap];
