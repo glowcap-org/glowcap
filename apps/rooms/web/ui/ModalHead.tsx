@@ -47,6 +47,7 @@ export function ModalHead(
 						<IconButton
 							id={closeId}
 							ref={closeRef}
+							className="modal-head-close"
 							icon="close"
 							label={modalClose}
 							title={modalClose}

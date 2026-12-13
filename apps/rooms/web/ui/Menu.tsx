@@ -255,7 +255,7 @@ export function MenuList(
  * a menu holding a field re-renders on every keystroke. So focusing from one
  * took the keyboard back off the reader mid-word, once per character. */
 export function MenuRow(
-	{ icon, className, first, marked, disabled, label, onPick, children }: {
+	{ icon, className, first, marked, disabled, ariaDisabled, label, onPick, children }: {
 		icon?: IconName;
 		className: string;
 		first?: boolean;
@@ -266,6 +266,8 @@ export function MenuRow(
 		marked?: boolean;
 		/** The row's act is already running. */
 		disabled?: boolean;
+		/** Unavailable while the row still owns menu focus. */
+		ariaDisabled?: boolean;
 		onPick: () => void;
 		children: ReactNode;
 	},
@@ -283,7 +285,8 @@ export function MenuRow(
 			className={className}
 			ref={row}
 			disabled={disabled}
-			onClick={onPick}
+			aria-disabled={ariaDisabled || undefined}
+			onClick={ariaDisabled ? undefined : onPick}
 		>
 			{icon !== undefined && <Icon name={icon} size={15} />}
 			{

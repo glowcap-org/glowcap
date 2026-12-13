@@ -187,13 +187,9 @@
 	   The strip on the right is the left of that conversation, the part that
 	   sits next to the rail, not a window onto its far edge. Tapping the
 	   cover there puts the list away. */
-	/* Do not fight the keyboard, and make the whole document the scroll region (like
-	   a native chat) instead of an inner panel. The app column grows with the
-	   messages and the log flows in the document rather than scrolling on its own,
-	   so the page scrolls and iOS pushes it up for the keyboard. The column keeps a
-	   100dvh minimum and the log flex-grows, and the shared margin-top: auto rule
-	   pins a short conversation's messages and the composer to the bottom. No locked
-	   body, no fixed positioning, no per-frame repositioning. */
+	/* Keep the document as the scroll region, so the browser can move the page
+	   for its keyboard. The column's minimum height and the log's auto margin
+	   keep a short conversation above the composer. */
 	.app {
 		display: block;
 		height: auto;
@@ -245,17 +241,17 @@
 		flex-direction: column;
 		flex: 1 0 auto;
 	}
-	/* The page scrolls, not this region, so the composer rides at the end of
-	   the page below the lines. */
+	/* The log flows in the document. Its composer keeps its place in that flow
+	   and sticks at the lower edge while earlier messages pass behind it. */
 	.log-scroll {
 		position: static;
 		overflow: visible;
 		flex: 1 0 auto;
 	}
-	/* The way back is fixed over the window's fade, so the foot keeps no
-	   stacking of its own to hold it under that fade. */
-	.scroll-foot {
-		isolation: auto;
+	.log-scroll:has(> #log:not([hidden])) + .scroll-foot {
+		position: sticky;
+		inset-block-end: 0;
+		z-index: 3;
 	}
 	#log {
 		/* A row that is moving to its place is cut off at this box's end, so a
@@ -263,38 +259,12 @@
 		   or past the end of the page. */
 		overflow-y: clip;
 	}
-	/* The way back is anchored to the viewport, as the fade that keeps it
-	   legible is. */
-	#jump {
-		position: fixed;
-		left: 50%;
-		bottom: calc(30px + env(safe-area-inset-bottom));
-	}
 	.composer {
-		--composer-side: 12px;
-		padding-bottom: calc(18px + env(safe-area-inset-bottom));
+		--composer-side: var(--gap-group);
 	}
-	/* Nothing passes behind the field, so there is nothing to fade. */
-	.log-scroll + .scroll-foot > .composer::before {
+	/* Keep the join view free of the chat composer's fade. */
+	.log-scroll:has(> #log[hidden]) + .scroll-foot > .composer::before {
 		display: none;
-	}
-	.composer-status {
-		bottom: calc(env(safe-area-inset-bottom) + 1px);
-	}
-	.stream::after {
-		content: "";
-		display: none;
-		position: fixed;
-		left: 0;
-		right: 0;
-		bottom: 0;
-		height: 150px;
-		z-index: 2;
-		pointer-events: none;
-		background: linear-gradient(to top, var(--paper) 0%, transparent 100%);
-	}
-	.stream:has(#jump.show)::after {
-		display: block;
 	}
 	.sidebar {
 		--rooms-rail-fade: var(--motion-press);

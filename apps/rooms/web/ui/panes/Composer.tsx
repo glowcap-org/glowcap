@@ -46,6 +46,7 @@ import { DraftSync, useDraftFailure } from "../composer/DraftSync.tsx";
 import { markerFor, wrapSelection } from "../composer/keys.ts";
 import { useOpenModal } from "../modal.ts";
 import { ComposerTools } from "../composer/ComposerTools.tsx";
+import { DraftSpeechButton } from "../composer/DraftSpeechButton.tsx";
 import { useComposerFit } from "../composer/fit.tsx";
 import { DraftLinkPreviews } from "./LinkPreviews.tsx";
 import { useComposerReconnect } from "./ComposerReconnect.tsx";
@@ -438,6 +439,8 @@ export function Composer(
 								settle.current.start(() => keepLatestInView(true));
 							}}
 							onKeyDown={(e) => {
+								// Let native text entry finish before a shortcut, completion, or send.
+								if (e.nativeEvent.isComposing) return;
 								// Bold, italic, code, and struck out by chord, on whatever is
 								// selected. Ahead of everything else because the browser has its
 								// own ideas about these chords, and the field is where a reader
@@ -501,8 +504,7 @@ export function Composer(
 								// line submitted here, including a command that never appeared in
 								// the log. Down restores empty while that recall is still intact.
 								if (
-									!e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey &&
-									!e.nativeEvent.isComposing
+									!e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey
 								) {
 									if (
 										e.key === "ArrowUp" && changing === undefined &&
@@ -529,10 +531,8 @@ export function Composer(
 										return;
 									}
 								}
-								// isComposing guards against sending mid-IME-composition.
 								if (
-									e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing &&
-									!coarse
+									e.key === "Enter" && !e.shiftKey && !coarse
 								) {
 									e.preventDefault();
 									// A native key event can follow the input event before React has
@@ -569,7 +569,11 @@ export function Composer(
 							onFormatting={conv?.type === "directory"
 								? undefined
 								: (event) => openModalFrom(event.currentTarget, () => browser.openHelp("writing"))}
-						/>
+						>
+							{draftSlot != null && conv?.type !== "directory" && (
+								<DraftSpeechButton key={draftSlot} text={draft} mobile={mobile} />
+							)}
+						</ComposerTools>
 						<div className="composer-sessions" ref={setSessions} />
 						{join ?? (
 							<DirectReconnect

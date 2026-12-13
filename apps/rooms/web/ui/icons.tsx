@@ -93,6 +93,13 @@ const paths = {
 		</>
 	),
 	play: <path d="M8.2 5.2l10 6.8-10 6.8z" />,
+	stop: <rect x="6.3" y="6.3" width="11.4" height="11.4" rx="1.6" />,
+	speaker: (
+		<>
+			<path d="M4 9h4l4-3.5v13L8 15H4z" />
+			<path d="M15.2 9.2a4 4 0 0 1 0 5.6m2.6-8.1a7.5 7.5 0 0 1 0 10.6" />
+		</>
+	),
 	retry: (
 		<>
 			<path d="M19.2 8.2V3.8l-3 3" />

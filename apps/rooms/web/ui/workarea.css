@@ -537,8 +537,7 @@
 	padding: 7px 16px;
 	border-radius: var(--radius-pill);
 	box-shadow: var(--shadow);
-	/* Above the .stream::after dim scrim (z-index 2), so the button reads on top of
-	   the fade rather than behind it. */
+	/* Keep the button above the fade painted by the composer. */
 	z-index: 3;
 }
 .jump.show {

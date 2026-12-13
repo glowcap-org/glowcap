@@ -1,4 +1,4 @@
-import { type MouseEventHandler, useContext } from "react";
+import { type MouseEventHandler, type ReactNode, useContext } from "react";
 import { composerAttach, composerEmoji } from "../../../lib/text/controls.ts";
 import { composerHintFormatting } from "../../../lib/text/writing.ts";
 import { IconButton } from "../IconButton.tsx";
@@ -6,13 +6,14 @@ import { ComposerScope } from "./pops.tsx";
 
 /** The compose controls beside the send action. The conversation says which
  * tools are available, and this row presents them as they take their place. */
-export function ComposerTools({ enabled, mobile, emojiOpen, onAttach, onToggleEmoji, onFormatting }: {
+export function ComposerTools({ enabled, mobile, emojiOpen, onAttach, onToggleEmoji, onFormatting, children }: {
 	enabled: boolean;
 	mobile: boolean;
 	emojiOpen: boolean;
 	onAttach: (() => void) | undefined;
 	onToggleEmoji: () => void;
 	onFormatting: MouseEventHandler<HTMLButtonElement> | undefined;
+	children?: ReactNode;
 }) {
 	const scope = useContext(ComposerScope);
 	const id = (name: string) => name + scope;
@@ -68,6 +69,7 @@ export function ComposerTools({ enabled, mobile, emojiOpen, onAttach, onToggleEm
 					onClick={onFormatting}
 				/>
 			)}
+			{children}
 		</div>
 	);
 }

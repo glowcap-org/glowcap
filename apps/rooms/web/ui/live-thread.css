@@ -286,6 +286,8 @@
 }
 .live-setting[aria-disabled="true"] {
 	cursor: progress;
+}
+.live-setting[data-setting-pending] {
 	opacity: .6;
 }
 /* A switch leads with a dot that is full while it is on, so it reads as one

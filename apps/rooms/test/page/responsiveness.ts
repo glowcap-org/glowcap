@@ -67,6 +67,38 @@ async function watch(page: Page, who: string): Promise<void> {
 	}, who);
 }
 
+async function proveMobileComposer(page: Page): Promise<void> {
+	await page.locator("#line").blur();
+	await page.setViewportSize({ width: 390, height: 844 });
+	const composer = page.locator(".log-scroll + .scroll-foot > .composer");
+	const measure = () =>
+		composer.evaluate((band) => ({
+			bottom: band.getBoundingClientRect().bottom,
+			viewport: window.innerHeight,
+			scroll: window.scrollY,
+		}));
+	await page.evaluate(() => {
+		const scroll = document.scrollingElement!;
+		scroll.scrollTop = scroll.scrollHeight;
+	});
+	const latest = await measure();
+	if (latest.scroll < 100) fail("mobile composer proof needs overflowing history");
+	await page.evaluate(() => {
+		document.scrollingElement!.scrollTop = 0;
+	});
+	const earlier = await measure();
+	// A shorter viewport exercises the layout resize that browsers with
+	// interactive-widget=resizes-content deliver when a keyboard opens.
+	await page.setViewportSize({ width: 390, height: 480 });
+	const resized = await measure();
+	for (const result of [latest, earlier, resized]) {
+		if (Math.abs(result.bottom - result.viewport) > 1) {
+			fail(`the mobile composer left the lower edge: ${JSON.stringify(result)}`);
+		}
+	}
+	if (earlier.scroll !== 0 || resized.scroll !== 0) fail("docking the composer scrolled away from earlier messages");
+}
+
 export async function run(browser: Browser, port: number, transport: "TCP" | "iroh" = "TCP"): Promise<void> {
 	const context = await browser.newContext({ reducedMotion: "reduce", viewport: { width: 1280, height: 800 } });
 	const alice = await context.newPage();
@@ -373,6 +405,7 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 			fail(`responsiveness budgets exceeded: ${JSON.stringify(result)}`);
 		}
 		if (result.focus !== "line") fail("a background arrival moved composer focus");
+		await proveMobileComposer(alice);
 		console.log(
 			`RESPONSIVENESS ${
 				JSON.stringify({
