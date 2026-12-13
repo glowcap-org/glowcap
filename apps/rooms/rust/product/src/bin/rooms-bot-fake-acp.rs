@@ -54,6 +54,8 @@
 //! appended to `set.log` as the setting's id and its value as JSON, and
 //! answered with the settings it leaves, or refused for a value not offered.
 //! A `lose-set-answer` file makes it exit after taking a setting change.
+//! A `current-model-only` file withdraws the other model from the menu
+//! when `steps-then-wait:` resumes.
 //!
 //! It offers a system prompt and prompt delivery's `steer`. It echoes each
 //! prompt as a `user_message`, reports a resumed session's state before
@@ -480,6 +482,13 @@ impl Agent {
 		match self.waiting.take() {
 			Some(Release::Say(text)) => self.answer(&text),
 			Some(Release::Step(text)) => {
+				if self.dir.join("current-model-only").exists() {
+					let mut options = self.options();
+					if let Some(choices) = options[0]["options"].as_array_mut() {
+						choices.retain(|choice| choice["value"] == self.model);
+					}
+					self.update(json!({"sessionUpdate": "config_option_update", "configOptions": options}));
+				}
 				self.step("looking again");
 				self.answer(&text);
 			}

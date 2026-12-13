@@ -130,3 +130,46 @@ async fn room_setting_acts_have_one_pending_slot_for_a_shared_worker() {
 	assert_eq!(completed.matches(busy).count(), 4);
 	assert_eq!(completed.matches(unavailable).count(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn command_routing_does_not_wait_for_view_publication() {
+	use rooms_application::agents::thread::Command;
+
+	let parts = fixture::parts("command-routing");
+	fs::write(parts.scratch.join("session/hosting"), "").unwrap();
+	let env = parts.env();
+	let origin = shown_threads::Origin {
+		conversation: ConversationId::new("room"),
+		kind: Kind::Room,
+		direct_scope: None,
+	};
+	let review = Command {
+		name: "review".into(),
+		description: "Review changes".into(),
+		hint: None,
+	};
+	let offered = vec![review.clone()];
+	let invalid = vec![review.clone(), review];
+	for published in [false, true] {
+		for commands in [vec![], offered.clone(), invalid.clone()] {
+			let expected = if commands == invalid {
+				published
+			} else {
+				!commands.is_empty()
+			};
+			let (watch, _reports) = Watch::reporting_for_test(Change::Commands(commands));
+			shown_threads::show(&env, Some(watch), origin.clone(), "room", 0)
+				.await
+				.unwrap();
+			let shown = &env.shown_threads;
+			if published {
+				shown.held.borrow_mut()[0]
+					.thread
+					.apply(Change::Commands(offered.clone()))
+					.unwrap();
+			}
+			assert_eq!(shown.offers("room", &origin, "review"), expected);
+			assert!(!shown.offers("room", &origin, "other"));
+		}
+	}
+}

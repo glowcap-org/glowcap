@@ -346,13 +346,21 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			const menu = reader.getByRole("menu", { name: "Model", exact: true });
 			const selectedModel = menu.getByRole("menuitemradio", { checked: true });
 			await selectedModel.and(reader.locator(":focus")).waitFor();
+			// A provider refresh withdraws the row under the keyboard.
+			// Focus should return to the current choice in the same menu.
+			await reader.keyboard.press("ArrowDown");
+			const alternative = menu.getByRole("menuitemradio", { checked: false });
+			await alternative.and(reader.locator(":focus")).waitFor();
 			const trigger = await model.elementHandle();
 			const popover = await menu.elementHandle();
 			const workRoot = state + "/bot/work";
 			const folders: string[] = [];
 			for await (const entry of Deno.readDir(workRoot)) if (entry.isDirectory) folders.push(entry.name);
 			if (folders.length !== 1) throw new Error("expected one room workspace for the fixture bot");
-			const release = workRoot + "/" + folders[0] + "/release";
+			const work = workRoot + "/" + folders[0];
+			const release = work + "/release";
+			const refresh = work + "/current-model-only";
+			await Deno.writeTextFile(refresh, "");
 			await Deno.writeTextFile(release, "");
 			try {
 				await sessionDialog.getByText(reply, { exact: true }).waitFor();
@@ -362,8 +370,10 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 				if (!(await menu.evaluate((node, previous) => node === previous, popover))) {
 					throw new Error("streaming replaced the open model menu");
 				}
+				await alternative.waitFor({ state: "detached" });
 				await selectedModel.and(reader.locator(":focus")).waitFor();
 			} finally {
+				await Deno.remove(refresh);
 				await Deno.remove(release);
 				await trigger.dispose();
 				await popover.dispose();

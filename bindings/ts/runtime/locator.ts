@@ -63,6 +63,9 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function encodeLocatorText(text: string): Uint8Array<ArrayBuffer> {
+	if (typeof text !== "string") {
+		throw new GlowcapError(INVALID_ARGUMENT, "locator text must be a string");
+	}
 	if (/\p{Surrogate}/u.test(text)) {
 		throw new GlowcapError(INVALID_ARGUMENT, "locator text contains an unpaired surrogate");
 	}
@@ -92,6 +95,17 @@ export interface Locator {
 	hintWireForm: HintWireForm;
 }
 
+function checkedWireForm(locator: Locator): HintWireForm {
+	const form = locator.hintWireForm;
+	if (form !== "map" && form !== "boolean-false") {
+		throw new GlowcapError(INVALID_ARGUMENT, "unknown locator hint wire form");
+	}
+	if (form === "boolean-false" && locator.hints.size !== 0) {
+		throw new GlowcapError(INVALID_ARGUMENT, "boolean-false cannot carry locator hints");
+	}
+	return form;
+}
+
 /** A peer locator paired with its opaque authority-bearing swissnum. */
 export interface SturdyRef {
 	locator: Locator;
@@ -111,10 +125,7 @@ export class OwnedLocator {
 	}
 
 	static create(locator: Locator): OwnedLocator {
-		const wireForm = locator.hintWireForm;
-		if (wireForm !== "map" && wireForm !== "boolean-false") {
-			throw new GlowcapError(INVALID_ARGUMENT, "unknown locator hint wire form");
-		}
+		const wireForm = checkedWireForm(locator);
 		const transport = encodeLocatorText(locator.transport);
 		const designator = encodeLocatorText(locator.designator);
 		const out = new Uint8Array(L.ptrSize);
@@ -304,20 +315,11 @@ export function stringHint(locator: Locator, name: string): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
-/** Render a typed peer locator only when every hint has a lossless URI
- * spelling. URI syntax cannot represent bytes, booleans, or integers. */
+/** Render a peer locator with text hints. Both empty forms canonicalize to
+ * no query. Use encodePeerLocator to preserve the signed wire form. */
 export function formatLocatorUri(locator: Locator): string {
-	const hints = new Map<string, string>();
-	for (const [name, value] of locator.hints) {
-		if (typeof value !== "string") {
-			throw new GlowcapError(
-				INVALID_ARGUMENT,
-				`locator hint ${JSON.stringify(name)} has no lossless URI spelling`,
-			);
-		}
-		hints.set(name, value);
-	}
-	return formatPeerUri(locator.transport, locator.designator, hints);
+	checkedWireForm(locator);
+	return formatUri(locator.transport, locator.designator, null, locator.hints);
 }
 
 // Read a (pointer, length) view pair the locator accessors fill, decoding the
@@ -425,31 +427,16 @@ export function formatSturdyRef(
 	swissnum: string | Uint8Array,
 	captpVersion: CaptpVersion,
 ): string {
-	const hints = new Map<string, string>();
-	for (const [name, value] of locator.hints) {
-		if (typeof value !== "string") {
-			throw new GlowcapError(
-				INVALID_ARGUMENT,
-				`formatSturdyRef: hint "${name}" is not string-valued`,
-			);
-		}
-		hints.set(name, value);
-	}
-	const bytes = typeof swissnum === "string" ? encodeLocatorText(swissnum) : new Uint8Array(swissnum);
-	return formatUri(
-		locator.transport,
-		locator.designator,
-		bytes,
-		hints,
-		captpVersion,
-	);
+	checkedWireForm(locator);
+	const bytes = swissnum instanceof Uint8Array ? new Uint8Array(swissnum) : encodeLocatorText(swissnum);
+	return formatUri(locator.transport, locator.designator, bytes, locator.hints, captpVersion);
 }
 
 function formatUri(
 	transport: string,
 	designator: string,
 	swissnum: Uint8Array<ArrayBuffer> | null,
-	hints: Map<string, string>,
+	hints: ReadonlyMap<string, HintValue>,
 	captpVersion: CaptpVersion | null = null,
 ): string {
 	const t = encodeLocatorText(transport), d = encodeLocatorText(designator);
@@ -457,6 +444,12 @@ function formatUri(
 		vals: Uint8Array<ArrayBuffer>[] = [];
 	for (const [k, v] of hints) {
 		keys.push(encodeLocatorText(k));
+		if (typeof v !== "string") {
+			throw new GlowcapError(
+				INVALID_ARGUMENT,
+				`locator hint ${JSON.stringify(k)} has no lossless URI spelling`,
+			);
+		}
 		vals.push(encodeLocatorText(v));
 	}
 	function callFormat(

@@ -128,7 +128,7 @@ test "planAccept tcp: an absent accepted address signs the unreachable-client pl
 }
 
 test "planAccept key scheme publishes the caller's complete address hint" {
-    for ([_][]const u8{ "127.0.0.1:7000,[::1]:7001", "" }) |hint| {
+    for ([_][]const u8{ "", "127.0.0.1:7000", "127.0.0.1:7000,[::1]:7001" }) |hint| {
         const plan = planAccept(.key, key_designator, hint);
         try std.testing.expectEqualStrings(key_designator, plan.designator);
         try std.testing.expectEqualStrings(hint, plan.direct_addresses_hint);
@@ -141,14 +141,18 @@ test "planDial signaling and rendezvous use the built-in profile and require a k
         .{ .symbol = transport.keyed_relay, .shape = .rendezvous },
         .{ .symbol = transport.noise_relay, .shape = .rendezvous },
     };
+    const postures = [_]driver.core.DialPosture{ .redeem, .{ .explicit = 3 }, .explicit_none };
     for (routes) |route| {
-        const hint = "1.2.3.4:5";
-        const plan = try planDial(route.symbol, key_designator, hint, .explicit_none);
-        try std.testing.expectEqual(route.shape, std.meta.activeTag(plan));
-        try std.testing.expectError(
-            error.DesignatorNotPeerKey,
-            planDial(route.symbol, "not-a-key", hint, .explicit_none),
-        );
+        for ([_][]const u8{ "", "1.2.3.4:5" }) |hint| {
+            for (postures) |posture| {
+                const plan = try planDial(route.symbol, key_designator, hint, posture);
+                try std.testing.expectEqual(route.shape, std.meta.activeTag(plan));
+                try std.testing.expectError(
+                    error.DesignatorNotPeerKey,
+                    planDial(route.symbol, "not-a-key", hint, posture),
+                );
+            }
+        }
     }
 }
 

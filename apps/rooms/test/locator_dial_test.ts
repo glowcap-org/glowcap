@@ -12,6 +12,7 @@ const RELAY = "wss://relay.example/relay";
 
 Deno.test("A directory's full TCP locator keeps its hints when dialed", async () => {
 	const expected = roomsLocator("127.0.0.1:9099");
+	expected.hintWireForm = "map";
 	expected.hints.set("glowcap/features", "pipelining,sturdyref");
 	const dialed: Locator[] = [];
 	await dial(formatLocatorUri(expected), runtime((locator) => dialed.push(locator)));

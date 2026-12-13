@@ -46,6 +46,7 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 	const operatorSwiss = await capability("operator");
 	const tracePort = (await (await fetch(new URL("/trace", tab.url()))).text()).trim();
 	const traceLocator = roomsLocator(`127.0.0.1:${tracePort}`);
+	traceLocator.hintWireForm = "map";
 	traceLocator.hints.set("trace-publish", `ws://127.0.0.1:${tracePort}/publish`);
 	traceLocator.hints.set("captp-websocket", `ws://127.0.0.1:${tracePort}/captp`);
 	const traceSwiss = formatRoomsSturdyref(traceLocator, (await Deno.readTextFile(`${statePath}/trace`)).trim());
