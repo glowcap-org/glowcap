@@ -175,7 +175,7 @@ function ChoiceMenu(
 				<span className="clamp-chevron" aria-hidden="true" />
 			</button>
 			{open && (
-				<MenuLayer holder={holder} layer={layer}>
+				<MenuLayer holder={holder} layer={layer} watchRow>
 					<MenuList className="line-menu live-setting-menu" label={setting.name}>
 						{choice.choices.map((offered, at) => (
 							<div key={offered.value} role="none" className="live-setting-choice">

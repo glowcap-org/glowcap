@@ -124,7 +124,7 @@ export function useMenu({ dismissOnDragOut = false }: { dismissOnDragOut?: boole
  * entrance animation is a transform, and a menu opened while one runs would be
  * the case nobody could reproduce afterwards. */
 export function MenuLayer(
-	{ holder, anchor, layer: box, owner, className, children }: {
+	{ holder, anchor, layer: box, owner, className, watchRow = false, children }: {
 		holder: { current: HTMLElement | null };
 		/** The box the layer stands over, when that is not the holder. A menu
 		 * usually hangs off the control that opened it, so the holder is both
@@ -136,6 +136,8 @@ export function MenuLayer(
 		 * `left: 0; right: 0` resolved against the words, and every question
 		 * in it was cut to the width of "Your rooms". */
 		anchor?: { current: HTMLElement | null };
+		/** Peer controls can move the trigger without resizing it. */
+		watchRow?: boolean;
 		layer: { current: HTMLDivElement | null };
 		/** What this menu is, for the rules that place it. Drawn in the top
 		 * layer, a menu sits inside none of the things that opened it (a message
@@ -190,12 +192,16 @@ export function MenuLayer(
 		globalThis.addEventListener("resize", place);
 		const watching = new ResizeObserver(place);
 		watching.observe(host);
+		if (watchRow && host.parentElement != null) {
+			watching.observe(host.parentElement);
+			for (const sibling of host.parentElement.children) watching.observe(sibling);
+		}
 		return () => {
 			globalThis.removeEventListener("scroll", place, true);
 			globalThis.removeEventListener("resize", place);
 			watching.disconnect();
 		};
-	}, [holder, anchor, box, host, hiddenBy]);
+	}, [holder, anchor, box, host, hiddenBy, watchRow]);
 	// Rendered outside where it was written. The top layer settles what is drawn
 	// over what, but not what a scroll reaches: a menu left inside the log is
 	// still a row of that log to anything asking the page to bring it into view,
@@ -225,11 +231,33 @@ export function MenuLayer(
 export function MenuList(
 	{ className, label, children }: { className: string; label?: string; children: ReactNode },
 ) {
+	// A provider may change the choices while a reader walks them. Focus
+	// belongs to the open menu. A newly mounted selection must not take it
+	// from another row or from the away-reason field.
+	const menu = useRef<HTMLDivElement>(null);
+	const focused = useRef<HTMLElement | null>(undefined);
+	useEffect(() => {
+		const prior = focused.current;
+		if (prior !== undefined && (prior == null || prior.isConnected || document.activeElement !== document.body)) {
+			return;
+		}
+		const first = menu.current?.querySelector<HTMLButtonElement>("[data-menu-first]:enabled");
+		first?.focus();
+	});
 	return (
 		<div
 			className={className}
+			ref={menu}
 			role="menu"
 			aria-label={label}
+			onFocus={(event) => {
+				focused.current = event.target;
+			}}
+			onBlur={(event) => {
+				if (event.relatedTarget != null && !event.currentTarget.contains(event.relatedTarget)) {
+					focused.current = null;
+				}
+			}}
 			onKeyDown={(event) => {
 				const { key } = event;
 				if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
@@ -259,10 +287,7 @@ export function MenuList(
 
 /** One row. `first` takes the keyboard as the menu opens, so the arrows have
  * somewhere to start. Exactly one row in a menu should ask for it.
- *
- * As the menu opens, and never again. A ref callback runs on every render, and
- * a menu holding a field re-renders on every keystroke. So focusing from one
- * took the keyboard back off the reader mid-word, once per character. */
+ */
 export function MenuRow(
 	{ icon, className, first, marked, disabled, ariaDisabled, label, onPick, children }: {
 		icon?: IconName;
@@ -281,11 +306,6 @@ export function MenuRow(
 		children: ReactNode;
 	},
 ) {
-	const row = useRef<HTMLButtonElement>(null);
-	const focusOnOpen = useRef(first);
-	useEffect(() => {
-		if (focusOnOpen.current) row.current?.focus();
-	}, []);
 	return (
 		<button
 			type="button"
@@ -293,7 +313,7 @@ export function MenuRow(
 			aria-checked={marked}
 			aria-label={label}
 			className={className}
-			ref={row}
+			data-menu-first={first || undefined}
 			disabled={disabled}
 			aria-disabled={ariaDisabled || undefined}
 			onClick={ariaDisabled ? undefined : onPick}
