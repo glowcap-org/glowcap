@@ -111,7 +111,7 @@ export function Setting({ setting, press, keepControl = false, description }: {
 	const unavailable = press == null || press.busy;
 	if ("toggle" in value) {
 		return (
-			<span>
+			<span className="live-setting-holder">
 				<button
 					type="button"
 					role="switch"
@@ -143,7 +143,7 @@ function ChoiceMenu(
 		description?: string;
 	},
 ) {
-	const { open, setOpen, holder, trigger, layer } = useMenu();
+	const { open, setOpen, holder, trigger, layer } = useMenu({ tabFromTrigger: true });
 	const selected = choice.choices.find((offered) => offered.value === choice.current);
 	const label = selected?.name ?? choice.current;
 	const unavailable = press == null || press.busy;

@@ -8,7 +8,8 @@ import {
 	liveSessionsLabel,
 	liveThreadStatusWords,
 } from "../../lib/text/live.ts";
-import { liveSharedSettings } from "../../lib/text/live_opened.ts";
+import { composerSend } from "../../lib/text/controls.ts";
+import { proveAgentHeader } from "../page/agent_header.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import { liveLoading, liveOpenedLoadFailed } from "../../lib/text/live_parts.ts";
 import { partTryAgain } from "../../lib/text/page.ts";
@@ -467,7 +468,8 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await reader.getByRole("dialog").last().getByRole("button", { name: /^Stop:/ }).click();
 			await reader.getByRole("dialog").last().getByText("Stopped", { exact: true }).waitFor();
 
-			const cold = await joinAs(browser, port, "late-reader", { room });
+			const context = await browser.newContext({ hasTouch: true });
+			const cold = await joinAs(browser, port, "late-reader", { room, context });
 			cold.setDefaultTimeout(15_000);
 			const coldChip = cold.getByRole("button", { name: /scout.*opens the session/i });
 			await coldChip.waitFor();
@@ -481,95 +483,7 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await coldChip.press("Enter");
 			const coldDialog = cold.getByRole("dialog", { name: /^scout in /i });
 			await coldDialog.getByRole("combobox").waitFor();
-			for (const width of [1100, 320]) {
-				await cold.setViewportSize({ width, height: 740 });
-				await coldDialog.locator(".modal-head").evaluate((node, hint) => {
-					const actions = node.querySelector(".modal-head-actions")!;
-					const settings = actions.querySelector(".live-thread-settings")!;
-					const close = actions.querySelector("button.modal-head-close")!;
-					// Exercise a shared session in the live head, including a
-					// hyphenated name that can break when the controls get squeezed.
-					const note = document.createElement("p");
-					note.className = "live-meta guidance";
-					note.textContent = hint;
-					const model = settings.querySelector(".live-setting-value")!;
-					const current = model.textContent;
-					try {
-						model.textContent = "review-model";
-						actions.insertBefore(note, close);
-						const title = node.querySelector("h2")!.getBoundingClientRect();
-						const dismiss = close.getBoundingClientRect();
-						const controls = settings.getBoundingClientRect();
-						const guidance = note.getBoundingClientRect();
-						if (title.right > dismiss.left || title.bottom <= dismiss.top || title.top >= dismiss.bottom) {
-							throw new Error("The close control moved off the title row");
-						}
-						if (
-							guidance.top < Math.max(dismiss.bottom, controls.bottom) ||
-							node.scrollWidth > node.clientWidth
-						) {
-							throw new Error("Shared settings must have a separate, contained disclosure");
-						}
-						if (
-							model.scrollWidth > model.clientWidth ||
-							model.clientHeight > parseFloat(getComputedStyle(model).lineHeight) + 1
-						) {
-							throw new Error("A short model name was clipped or split");
-						}
-						if (
-							globalThis.innerWidth > 820 &&
-							(controls.top >= title.bottom || controls.right > dismiss.left)
-						) {
-							throw new Error("Desktop settings must fit between the title and close button");
-						}
-						for (const part of settings.children) {
-							if (getComputedStyle(part, "::after").content === '"·"') {
-								throw new Error("Extra pill separator");
-							}
-						}
-					} finally {
-						model.textContent = current;
-						note.remove();
-					}
-				}, liveSharedSettings);
-			}
-			await coldDialog.getByRole("button", { name: /^Model:/ }).press("Enter");
-			const choices = cold.getByRole("menu", { name: "Model", exact: true });
-			await choices.getByRole("menuitemradio", { checked: true }).and(cold.locator(":focus")).waitFor();
-			const fits = await choices.evaluate((menu) => {
-				const row = menu.querySelector("button")!;
-				// Long provider names and many models must still fit a phone.
-				for (let i = 0; i < 24; i++) {
-					const extra = row.cloneNode(true) as HTMLButtonElement;
-					extra.lastElementChild!.textContent = "long-provider-name-".repeat(4);
-					menu.append(extra);
-				}
-				const last = menu.lastElementChild as HTMLButtonElement;
-				const reachable = () => {
-					last.focus();
-					const box = menu.getBoundingClientRect();
-					const end = last.getBoundingClientRect();
-					return menu.scrollWidth <= menu.clientWidth && box.left >= 0 &&
-						box.right <= globalThis.innerWidth &&
-						box.top >= 0 && box.bottom <= globalThis.innerHeight && end.bottom <= box.bottom &&
-						end.top >= box.top;
-				};
-				if (!reachable()) return false;
-				// Force the other placement with only a few pixels below the trigger.
-				const anchor = document.querySelector<HTMLElement>(".live-setting-holder:has([aria-expanded=true])")!;
-				const offset = globalThis.innerHeight - anchor.getBoundingClientRect().bottom - 4;
-				anchor.style.translate = `0 ${offset}px`;
-				try {
-					globalThis.dispatchEvent(new Event("resize"));
-					row.focus();
-					return reachable();
-				} finally {
-					anchor.style.removeProperty("translate");
-					globalThis.dispatchEvent(new Event("resize"));
-				}
-			});
-			if (!fits) throw new Error("the last model cannot be reached on a phone");
-			await cold.keyboard.press("Escape");
+			await proveAgentHeader(cold, coldDialog);
 			const prior = coldDialog.getByRole("button", { name: /turn.*ask-color:/i });
 			await prior.press("Enter");
 			await cold.getByRole("dialog").last().getByText("accept blue", { exact: true }).waitFor();
@@ -578,7 +492,7 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			if (desktop != null) await cold.setViewportSize(desktop);
 			const coldComposer = coldDialog.getByRole("combobox");
 			await coldComposer.fill("wait-file:must not finish");
-			await coldComposer.press("Enter");
+			await coldDialog.getByRole("button", { name: composerSend, exact: true }).tap();
 			await coldDialog.getByRole("button", { name: /^Stop:/ }).click();
 			await coldDialog.getByText("Stopped", { exact: true }).waitFor();
 

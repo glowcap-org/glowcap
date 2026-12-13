@@ -44,7 +44,11 @@ export function menuEscape(event: Pick<KeyboardEvent, "key" | "preventDefault" |
  * drawn somewhere else in the document, so "inside" is two places rather than
  * one and a press on a row would otherwise read as a press elsewhere and take
  * the row away before it could be pressed. */
-export function useMenu({ dismissOnDragOut = false }: { dismissOnDragOut?: boolean } = {}): {
+export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
+	dismissOnDragOut?: boolean;
+	/** Tab past a list of choices as one control. Menus with fields keep their own tab stops. */
+	tabFromTrigger?: boolean;
+} = {}): {
 	open: boolean;
 	setOpen: (open: boolean | ((was: boolean) => boolean)) => void;
 	holder: { current: HTMLDivElement | null };
@@ -75,7 +79,10 @@ export function useMenu({ dismissOnDragOut = false }: { dismissOnDragOut?: boole
 			setOpen(false);
 		};
 		const key = (event: KeyboardEvent) => {
-			if (!menuEscape(event)) return;
+			// The portal is at the end of the dialog. Start native Tab or
+			// Shift+Tab at the trigger so the adjacent control receives focus.
+			const leaving = tabFromTrigger && event.key === "Tab" && layer.current?.contains(event.target as Node);
+			if (!leaving && !menuEscape(event)) return;
 			setOpen(false);
 			trigger.current?.focus();
 		};
@@ -87,7 +94,7 @@ export function useMenu({ dismissOnDragOut = false }: { dismissOnDragOut?: boole
 			if (dismissOnDragOut) document.removeEventListener("pointerup", release, true);
 			document.removeEventListener("keydown", key);
 		};
-	}, [open, dismissOnDragOut]);
+	}, [open, dismissOnDragOut, tabFromTrigger]);
 	return { open, setOpen, holder, trigger, layer };
 }
 
