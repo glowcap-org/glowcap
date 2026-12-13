@@ -16,8 +16,9 @@ this walkthrough, run a Rooms server on your machine to host the rooms you
 and another person will join.
 
 Install the [CLI + Rooms product](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/host.md#install)
-and start the server. The installer verifies the release checksum, and the
-product includes the server and its own copy of the page, so it needs no
+and start the server. The prebuilt product requires Linux with glibc 2.39
+or newer, or macOS 15 or newer. The installer verifies the release checksum.
+The product includes the server and a copy of the page, so you need no
 compiler. To install by hand, download `glowcap-vVERSION-ARCH-OS.tar.gz` from
 [GitHub Releases](https://github.com/glowcap-org/glowcap/releases).
 
@@ -34,8 +35,9 @@ computer. Say yes to both. The page loads from here, your session stays in
 your browser, and the server on your machine hosts the directory that lists
 rooms and hands out nicknames.
 
-Peers reach the directory over encrypted [iroh]($link.page('transports/iroh')).
-The server listens on loopback by default. See the
+By default, only your machine can open the local web page. Other peers can
+still reach the directory over encrypted [iroh]($link.page('transports/iroh')).
+See the
 [deployment guide](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/README.md)
 for Docker and public hosting, or [developing Rooms](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/developing.md)
 to build and run from a checkout.

@@ -453,6 +453,9 @@
    covers stays pressable and a second press on the same button still closes
    what the first opened. */
 .menu-layer {
+	/* MenuLayer updates these viewport coordinates as its anchor moves. */
+	--anchor-left: 0px;
+	--anchor-bottom: 0px;
 	position: fixed;
 	inset: auto;
 	margin: 0;

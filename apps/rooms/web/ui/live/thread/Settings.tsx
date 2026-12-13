@@ -69,7 +69,7 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 	const controls = hasControl || (open && held);
 	const pending = useProgress(press?.busy === true);
 	const scopeId = useId();
-	const shared = value.shared_settings === true && controls && value.settings.length > 0;
+	const shared = value.shared_settings === true;
 	return (
 		<>
 			<div className="live-meta live-thread-settings">

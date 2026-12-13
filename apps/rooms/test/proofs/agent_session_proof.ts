@@ -111,7 +111,7 @@ async function proveBotExit(
 	await markKept(reader);
 	bot.kill("SIGKILL");
 	if ((await bot.status).signal !== "SIGKILL") throw new Error("the bot did not exit by SIGKILL");
-	await dialog.getByText(liveThreadStatusWords.lost).waitFor();
+	await dialog.locator(".live-session-status").getByText(liveThreadStatusWords.lost, { exact: true }).waitFor();
 	await dialog.getByRole("button", { name: /starting from the room.*opens the full record/i }).waitFor();
 	await dialog.getByRole("combobox").waitFor({ state: "hidden" });
 	await checkSeat();
@@ -126,7 +126,7 @@ async function proveBotExit(
 		if (!(error instanceof errors.TimeoutError)) throw error;
 		failures.push("The room still offers an agent session after its bot exited.");
 	}
-	await dialog.getByText(liveThreadStatusWords.lost).waitFor();
+	await dialog.locator(".live-session-status").getByText(liveThreadStatusWords.lost, { exact: true }).waitFor();
 	await reader.keyboard.press("Escape");
 	await dialog.waitFor({ state: "hidden" });
 	if (!(await reader.locator("#line").evaluate((field) => document.activeElement === field))) {
@@ -232,6 +232,8 @@ async function proveLocalDirectReload(reader: Page) {
 	await reader.keyboard.press("Escape");
 	await reader.locator("#log").getByText("accept red", { exact: true }).waitFor();
 
+	// The delivered answer and the withdrawn question arrive on independent feeds.
+	await pending.waitFor({ state: "detached" });
 	await ask();
 	await reconnect();
 	await pending.click();
@@ -471,6 +473,11 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await coldDialog.getByRole("combobox").waitFor();
 			const head = await coldDialog.locator(".modal-head").evaluate((node, hint) => {
 				const actions = node.querySelector(".modal-head-actions")!;
+				for (const part of actions.querySelectorAll(".live-thread-settings > *")) {
+					if (getComputedStyle(part, "::after").content === '"·"') {
+						throw new Error("a setting pill carried an extra separator");
+					}
+				}
 				const close = actions.querySelector("button.modal-head-close")!;
 				// The fixture agent doesn't share settings. Add the shared
 				// guidance row to the real head before reading its narrow layout.
@@ -494,6 +501,43 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			if (!head.together || !head.trailing || !head.guidanceBelow) {
 				throw new Error(`the mobile agent session header displaced its Close button: ${JSON.stringify(head)}`);
 			}
+			await coldDialog.getByRole("button", { name: /^Model:/ }).press("Enter");
+			const choices = cold.getByRole("menu", { name: "Model", exact: true });
+			await choices.getByRole("menuitemradio", { checked: true }).and(cold.locator(":focus")).waitFor();
+			const fits = await choices.evaluate((menu) => {
+				const row = menu.querySelector("button")!;
+				// Long provider names and many models must still fit a phone.
+				for (let i = 0; i < 24; i++) {
+					const extra = row.cloneNode(true) as HTMLButtonElement;
+					extra.lastElementChild!.textContent = "long-provider-name-".repeat(4);
+					menu.append(extra);
+				}
+				const last = menu.lastElementChild as HTMLButtonElement;
+				const reachable = () => {
+					last.focus();
+					const box = menu.getBoundingClientRect();
+					const end = last.getBoundingClientRect();
+					return menu.scrollWidth <= menu.clientWidth && box.left >= 0 &&
+						box.right <= globalThis.innerWidth &&
+						box.top >= 0 && box.bottom <= globalThis.innerHeight && end.bottom <= box.bottom &&
+						end.top >= box.top;
+				};
+				if (!reachable()) return false;
+				// Force the other placement with only a few pixels below the trigger.
+				const anchor = document.querySelector<HTMLElement>(".live-setting-holder:has([aria-expanded=true])")!;
+				const offset = globalThis.innerHeight - anchor.getBoundingClientRect().bottom - 4;
+				anchor.style.translate = `0 ${offset}px`;
+				try {
+					globalThis.dispatchEvent(new Event("resize"));
+					row.focus();
+					return reachable();
+				} finally {
+					anchor.style.removeProperty("translate");
+					globalThis.dispatchEvent(new Event("resize"));
+				}
+			});
+			if (!fits) throw new Error("the last model cannot be reached on a phone");
+			await cold.keyboard.press("Escape");
 			const prior = coldDialog.getByRole("button", { name: /turn.*ask-color:/i });
 			await prior.press("Enter");
 			await cold.getByRole("dialog").last().getByText("accept blue", { exact: true }).waitFor();

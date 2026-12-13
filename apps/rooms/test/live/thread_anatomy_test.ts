@@ -154,14 +154,14 @@ function settingsMarkup(state: string, calls: boolean) {
 	return renderToStaticMarkup(openedHead(threadFrame(state, calls)).settings);
 }
 
-Deno.test("editable shared settings disclose their scope by the controls", () => {
+Deno.test("shared sessions disclose memory scope even without editable controls", () => {
 	const state = JSON.stringify({ ...JSON.parse(THREAD_OPEN_OPERATES), shared_settings: true });
 	const controls = settingsMarkup(state, true);
 	const note = controls.match(/<p class="live-meta guidance" id="([^"]+)"/);
 	assert(note != null, controls);
 	assert(controls.includes(liveSharedSettings), controls);
 	assertEquals(controls.split(`aria-describedby="${note[1]}"`).length - 1, 2);
-	assert(!settingsMarkup(state, false).includes(liveSharedSettings), "read-only settings cannot be changed");
+	assert(settingsMarkup(state, false).includes(liveSharedSettings), "read-only viewers need the same warning");
 	assert(!settingsMarkup(THREAD_OPEN_OPERATES, true).includes(liveSharedSettings), "old views keep local settings");
 });
 

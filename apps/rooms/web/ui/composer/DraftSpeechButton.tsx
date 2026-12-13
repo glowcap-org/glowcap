@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composerReadDraft, composerReadDraftFailed, composerStopReadingDraft } from "../../../lib/text/controls.ts";
 import { IconButton } from "../IconButton.tsx";
-import { useRoomsProjection } from "../hooks.ts";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useTopModalLayer } from "../modal.ts";
 import { toast } from "../store.ts";
 
 type StopSpeech = (update?: boolean) => void;
@@ -24,6 +25,8 @@ export function DraftSpeechButton({ text, mobile }: { text: string; mobile: bool
 	const [voice, setVoice] = useState<SpeechSynthesisVoice>();
 	const [reading, setReading] = useState(false);
 	const own = useRef<StopSpeech>(undefined);
+	const modal = useTopModalLayer();
+	const covered = useRoomsState((state) => mobile && (state.listScreen || state.rosterSheet));
 	const blank = text.trim() === "";
 
 	useEffect(() => {
@@ -36,6 +39,18 @@ export function DraftSpeechButton({ text, mobile }: { text: string; mobile: bool
 		return () => speech.removeEventListener("voiceschanged", findVoice);
 	}, []);
 	useLayoutEffect(() => () => own.current?.(false), []);
+	// Do not keep reading a private draft when Stop becomes inaccessible.
+	useLayoutEffect(() => {
+		own.current?.();
+	}, [modal, covered]);
+	useEffect(() => {
+		if (!reading) return;
+		const hide = () => {
+			if (document.hidden) own.current?.();
+		};
+		document.addEventListener("visibilitychange", hide);
+		return () => document.removeEventListener("visibilitychange", hide);
+	}, [reading]);
 	useLayoutEffect(() => {
 		if (blank) own.current?.();
 	}, [blank]);

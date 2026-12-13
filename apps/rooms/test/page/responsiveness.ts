@@ -74,8 +74,8 @@ async function proveMobileComposer(page: Page): Promise<void> {
 	const measure = () =>
 		composer.evaluate((band) => ({
 			bottom: band.getBoundingClientRect().bottom,
-			viewport: window.innerHeight,
-			scroll: window.scrollY,
+			viewport: globalThis.innerHeight,
+			scroll: globalThis.scrollY,
 		}));
 	await page.evaluate(() => {
 		const scroll = document.scrollingElement!;

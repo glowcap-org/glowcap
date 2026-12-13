@@ -41,11 +41,9 @@ export const conversationJoiningRoom = "Joining this room. Its access policy and
 export const conversationRoomDirectoryAway =
 	"This room's directory isn't connected. Rooms keeps trying, and the room opens here once it answers.";
 
-/** A direct conversation. "Not through the server" is false for the relay
- * setting, which carries the bytes through it encrypted. Both settings keep
- * the server from reading them, so that is what this says. */
+/** A relay carries ciphertext. A server hosting a session is an endpoint. */
 export const conversationLiveDirect =
-	"The server never reads these. They go to the other person directly, or through the server encrypted. The conversation follows the person, not the name.";
+	"Messages travel between your sessions directly or through an encrypted relay. A server hosting either session can read them. This conversation follows the person, not the name.";
 
 export const conversationPendingDirect =
 	"Not open yet. Your first message asks the server to introduce you. If the name changed hands since, it won't go through.";

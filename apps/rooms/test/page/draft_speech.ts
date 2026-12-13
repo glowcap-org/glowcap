@@ -95,4 +95,14 @@ export async function proveDraftSpeech(tab: Page): Promise<void> {
 	await field.fill("");
 	await stop.waitFor({ state: "detached" });
 	if ((await probe()).cancelled !== 2) fail("clearing the draft left its speech playing");
+
+	await field.fill(draft);
+	await read.click();
+	await stop.waitFor();
+	await tab.click("#settingsBtn");
+	await tab.locator("#settingsTitle").waitFor();
+	if ((await probe()).cancelled !== 3) fail("a modal left the draft playing behind it");
+	await tab.keyboard.press("Escape");
+	await read.waitFor();
+	await field.fill("");
 }

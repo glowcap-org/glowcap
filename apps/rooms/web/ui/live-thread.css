@@ -243,6 +243,8 @@
    so it reads as a control at a glance, and its menu hangs from its start.
    A value menu carries the chevron that says it opens one. */
 .live-setting-holder {
+	max-width: 100%;
+	overflow-wrap: anywhere;
 	display: inline-flex;
 	position: relative;
 }
@@ -318,8 +320,26 @@
 	font-family: var(--font-sans);
 }
 .line-menu.live-setting-menu {
+	--menu-width: min(18rem, 100vw - 24px);
+	box-sizing: border-box;
+	width: var(--menu-width);
+	min-width: 0;
 	right: auto;
-	left: 0;
+	left: clamp(12px - var(--anchor-left), 0px, 100vw - var(--anchor-left) - var(--menu-width) - 12px);
+	max-height: calc(100dvh - var(--anchor-bottom) - 18px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.menu-layer[data-room-above] .live-setting-menu {
+	top: auto;
+	bottom: calc(100% + 6px);
+	max-height: calc(var(--anchor-bottom) - 100% - 18px);
+}
+.live-setting-menu .line-menu-row,
+.live-setting-menu .live-setting-group {
+	flex: none;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 .live-setting-choice {
 	display: contents;

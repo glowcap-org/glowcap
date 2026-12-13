@@ -178,6 +178,9 @@ export function MenuLayer(
 			layer.style.left = `${at.left}px`;
 			layer.style.width = `${at.width}px`;
 			layer.style.height = `${at.height}px`;
+			layer.style.setProperty("--anchor-left", `${at.left}px`);
+			layer.style.setProperty("--anchor-bottom", `${at.bottom}px`);
+			layer.toggleAttribute("data-room-above", at.top > globalThis.innerHeight - at.bottom);
 		};
 		place();
 		layer.showPopover();
@@ -273,9 +276,10 @@ export function MenuRow(
 	},
 ) {
 	const row = useRef<HTMLButtonElement>(null);
+	const focusOnOpen = useRef(first);
 	useEffect(() => {
-		if (first === true) row.current?.focus();
-	}, [first]);
+		if (focusOnOpen.current) row.current?.focus();
+	}, []);
 	return (
 		<button
 			type="button"

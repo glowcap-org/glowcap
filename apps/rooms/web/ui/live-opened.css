@@ -307,7 +307,7 @@
 }
 /* The dot closes the part before it, so a line that wraps ends on a dot
    instead of opening on one. */
-.live-meta > :not(.modal-head-close, .unseen)::after {
+.live-meta > :where(:not(.unseen):has(~ :not(.unseen)))::after {
 	content: "·";
 	margin-inline: 6px;
 	opacity: .7;
