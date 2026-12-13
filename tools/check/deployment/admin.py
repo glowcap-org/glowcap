@@ -56,7 +56,7 @@ def admin_inbox(deploy):
             line(8, "stop iris"),
             line(9, "start iris"),
             line(10, "tear it down"),
-            line(11, "yes"),
+            line(11, "Yes, go ahead."),
             line(12, "list"),
             line(13, "tear it down"),
             line(14, "restore iris"),
@@ -145,12 +145,16 @@ def admin_plans(deploy, case, line):
     root = deploy.workspace / "bots"
     (root / "iris/instructions/role.md").write_text("Private host note")
     planner = deploy.scratch / "proposal fixture"
+    # Escaping this valid message leaves room for only part of the context.
+    follow_up = "What if I change my mind? " + '"' * 1900
     responses = {
         "Can you make me a writer?": "PLAN create quill as Draft notes.",
         "Actually, just summarize.": "PLAN create quill as Summarize notes.",
         "Try two changes.": "PLAN create stray as Take notes.\nPLAN stop iris",
-        "What can you do?": "SAY I can help with assignments.",
+        "What can you do?": "CHECK iris",
         "I need someone to check the docs.": "PLAN create wren as Review the docs.",
+        "Yes, go ahead. I don't need the files.": "PLAN remove wren",
+        follow_up: "SAY You can restore wren later.",
     }
     planner.write_text(
         f"#!{sys.executable}\n"
@@ -158,6 +162,10 @@ def admin_plans(deploy, case, line):
         "request = json.load(sys.stdin)\n"
         "with pathlib.Path(__file__).with_suffix('.jsonl').open('a') as log:\n"
         "    print(json.dumps(request), file=log)\n"
+        "if request['observation'] is not None:\n"
+        "    assert 'iris' in request['observation'] and '#workshop' in request['observation']\n"
+        "    print('SAY I can help with assignments.')\n"
+        "    sys.exit(0)\n"
         f"print({responses!r}[request['message']])\n"
     )
     planner.chmod(0o700)
@@ -187,14 +195,17 @@ def admin_plans(deploy, case, line):
             line(35, "status iris"),
             line(36, "history"),
             line(37, "tear it down"),
-            line(38, "cancel"),
-            line(39, "stop bot-admin"),
-            line(40, "confirm"),
+            line(38, "Yes, go ahead. I don't need the files."),
+            line(39, follow_up),
+            line(40, "cancel"),
+            line(41, "stop bot-admin"),
+            line(42, "confirm"),
         ],
     )
     replies, lifecycle, calls = run_admin(deploy, case, planner)
     requests = [json.loads(row) for row in planner.with_suffix(".jsonl").read_text().splitlines()]
-    assert [request["message"] for request in requests] == list(responses)
+    assert [request["message"] for request in requests if request["observation"] is None] == list(responses)
+    assert len(requests) == len(responses) + 1
     assert requests[0]["previous"] is None and "iris" in requests[0]["bots"]
     assert "scout · unavailable" in requests[0]["bots"]
     assert requests[1]["previous"] == {"action": "create", "name": "quill", "role": "Draft notes."}
@@ -213,7 +224,13 @@ def admin_plans(deploy, case, line):
     assert not replies[33] and not replies[34] and "iris" in replies[35]
     assert all(word in replies[36] for word in ("create wren", "role wren", "give wren")), replies
     assert "Review the docs." not in replies[36] and "Include next steps." not in replies[36]
-    assert "remove wren" in replies[37] and "Cancelled" in replies[38]
+    assert "give wren" in requests[-2]["recent"] and "Include next steps" not in requests[-2]["recent"]
+    assert requests[-1]["recent"] == ""
+    for request in requests[-2:]:
+        assert request["previous"] == {"action": "remove", "name": "wren", "role": ""}
+    assert "remove wren" in replies[37] and "permanently" in replies[38]
+    assert "restore wren later" in replies[39] and "archive wren" in replies[39]
+    assert "Cancelled" in replies[40]
     assert not (root / "quill").exists() and not (root / "stray").exists()
     assert (root / "wren/instructions/role.md").read_text() == "Explain the findings.\n\nInclude next steps."
     assert (root / "wren/admin-access").read_text().strip() == "managed"
@@ -224,7 +241,7 @@ def admin_plans(deploy, case, line):
         (29, "wren", "up"),
         (31, "wren", "stop"),
         (31, "wren", "up"),
-        (40, "bot-admin", "down"),
+        (42, "bot-admin", "down"),
     ], lifecycle
 
 

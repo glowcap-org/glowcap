@@ -149,7 +149,7 @@ fn poll(state: Config, docker: Docker, rooms: []const []const u8, challenge: *Ch
 
 fn affirmative(text: []const u8) bool {
     const answer = std.mem.trim(u8, text, " .!");
-    for ([_][]const u8{ "yes", "yes please", "yes, please", "go ahead", "ok do it", "ok, do it", "okay do it", "do it" }) |word| {
+    for ([_][]const u8{ "yes", "yes please", "yes, please", "yes, go ahead", "yes go ahead", "go ahead", "ok do it", "ok, do it", "okay do it", "do it" }) |word| {
         if (std.ascii.eqlIgnoreCase(answer, word)) return true;
     }
     return false;
@@ -160,7 +160,7 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     const gpa = state.gpa;
     const self_stop = eql(u8, cmd.name, admin) and (cmd.action == .stop or cmd.action == .remove);
     const note: []const u8 = if (self_stop) "I cannot bring myself back after stopping. " ++ recovery else switch (cmd.action) {
-        .remove => "Removal keeps the identity and files offline.",
+        .remove => "I’ll archive the bot so you can restore its identity and files. I can’t permanently erase them.",
         .role => "This replaces the current instructions and restarts a running bot.",
         .give => "This adds to the current instructions and restarts a running bot.",
         else => "",
@@ -172,14 +172,22 @@ fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []
     } else null;
     try challenge.issue(opening, cmd, std.Io.Clock.boot.now(state.io).nanoseconds, req.id, code);
     errdefer challenge.pending = null;
-    const question: []const u8 = if (code) |value| try gpa.print("Send confirm {s} within five minutes, or reply yes or cancel.", .{value}) else "Should I go ahead? Reply yes or cancel within five minutes.";
+    const question: []const u8 = if (code) |value| try gpa.print("Send confirm {s} within five minutes, or reply yes or cancel.", .{value}) else "Should I go ahead? Reply with just yes or cancel within five minutes.";
     const title: []const u8 = switch (cmd.action) {
         .role => "I can replace the instructions for",
         .give => "I can add instructions for",
         else => try gpa.print("I can {s}", .{@tagName(cmd.action)}),
     };
     const role = if (cmd.role.len != 0) try gpa.print("\n\n{s}", .{cmd.role}) else "";
-    try inbox.reply(req.dm, try gpa.print("{s} {s}.{s}{s}{s}\n\n{s}", .{ title, cmd.name, if (note.len > 0) @as([]const u8, " ") else "", note, role, question }));
+    try deliver(inbox, req, challenge, try gpa.print("{s} {s}.{s}{s}{s}\n\n{s}", .{ title, cmd.name, if (note.len > 0) @as([]const u8, " ") else "", note, role, question }));
+}
+
+// A clarification is a fresh delivery of the same offer. Keep the original
+// expiry and require the owner's next answer to follow this message.
+fn deliver(inbox: Inbox, req: policy.Request, challenge: *Challenge, message: []const u8) !void {
+    errdefer challenge.pending = null;
+    try inbox.reply(req.dm, message);
+    const gpa = inbox.state.gpa;
     const page = try inbox.session(&.{ "tick", "--dir=/session-state", "--wait=0" });
     const Page = struct { ok: bool, gap: ?std.json.Value = null, pending: []const struct { id: u64 }, more: bool };
     const seen = try std.json.parseFromSliceLeaky(Page, gpa, page, .{ .ignore_unknown_fields = true });
@@ -216,12 +224,37 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
             return true;
         }
         const prior = if (previous) |saved| saved.command else null;
-        const creation = if (prior != null and prior.?.action == .create) prior else null;
-        const plan = planner.ask(inbox, req.text, creation, target) catch |err| {
+        const plan = planner.ask(inbox, req.text, prior, target) catch |err| {
             if (err == error.Canceled) return err;
             try inbox.reply(req.dm, "I couldn’t make a plan. Nothing changed. Send help for direct commands.");
             return true;
         };
+        if (previous) |saved| {
+            const pending = saved.command;
+            const explanation = if (plan) |result| switch (result) {
+                .say => |answer| answer,
+                .proposal => |proposal| blk: {
+                    if (proposal.action != pending.action or !eql(u8, proposal.name, pending.name) or !eql(u8, proposal.role, pending.role)) {
+                        try propose(inbox, req, challenge, opening, proposal, false);
+                        return true;
+                    }
+                    break :blk null;
+                },
+            } else null;
+            if (std.Io.Clock.boot.now(state.io).nanoseconds >= saved.expires) {
+                try inbox.reply(req.dm, "That proposal expired. Nothing changed. Ask me again to start over.");
+                return true;
+            }
+            const why = explanation orelse if (pending.action == .remove)
+                "I can archive a bot for later restoration, but I can’t permanently erase its identity or files."
+            else
+                "I haven’t made a change. Send any new instructions separately from your approval.";
+            const verb = if (pending.action == .remove) "archive" else @tagName(pending.action);
+            const message = try state.gpa.print("{s}\n\nStill pending: {s} {s}. Reply with just yes to proceed or cancel to leave it as it is.", .{ why, verb, pending.name });
+            challenge.pending = saved;
+            try deliver(inbox, req, challenge, message);
+            return true;
+        }
         if (plan) |result| {
             switch (result) {
                 .say => |answer| try inbox.reply(req.dm, answer),

@@ -100,7 +100,7 @@ def owner_yes(+opening: Nat, +challenge: L.Challenge) ->
         case L.WithCode{_}: {==}
     case 1n+prev: owner_yes(prev, challenge)
 
-def L.a_later_owner_yes_executes_the_delivered_proposal_once(command, opening, barrier, gap, left, challenge, rest):
+def L.a_later_owner_yes_executes_the_delivered_proposal_once(prior, command, opening, barrier, gap, left, challenge, rest):
   +p: L.Proposal = L.Proposal{command,opening,barrier,challenge}
   +after = Nat.is_lt(barrier, Nat.add(barrier, 1n+gap))
   +ok = L.authorize(p,opening,1n+left,L.Yes{})

@@ -54,11 +54,13 @@ pub const Client = struct {
         return self.collect(try self.args(operands), private, seconds, null);
     }
 
+    pub const plan_limit = 4096;
+
     /// A trusted host program receives only the selected request on stdin.
     /// Reuse the deployment deadline and child reaping for a stalled planner.
     pub fn plan(self: Client, argv: []const []const u8, input: []const u8) ![]const u8 {
         // Fit in an empty pipe even if the child never reads it.
-        if (input.len > 4096) return error.PlannerRequestTooLarge;
+        if (input.len > plan_limit) return error.PlannerRequestTooLarge;
         const result = try self.collect(argv, true, 60, input);
         if (!result.term.success()) return error.PlannerFailed;
         return result.stdout;
