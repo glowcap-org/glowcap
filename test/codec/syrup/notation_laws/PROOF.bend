@@ -1,4 +1,5 @@
 import Base
+import ./order.bend as Order
 import ../leaf_laws/LAWS.bend as Leaf
 import ../leaf_laws/PROOF.bend as LeafProof
 import ./LAWS.bend as L
@@ -21,6 +22,9 @@ def L.each_empty_group_contributes_one_value(state, g):
     case L.Malformed{} L.Braces{}: {==}
     case L.Malformed{} L.Angles{}: {==}
     case L.Malformed{} L.Brackets{}: {==}
+    case L.Finished{} L.Brackets{}: {==}
+    case L.Finished{} L.Braces{}: {==}
+    case L.Finished{} L.Angles{}: {==}
     case L.Outside{} L.Brackets{}: {==}
     case L.Outside{} L.Braces{}: {==}
     case L.Outside{} L.Angles{}: {==}
@@ -63,20 +67,6 @@ def L.arbitrary_between_token_whitespace_preserves_the_scan(tokens, state):
     case L.Opener{g} <> rest: L.arbitrary_between_token_whitespace_preserves_the_scan(rest, L.begin(state, g))
     case L.Closer{g} <> rest: L.arbitrary_between_token_whitespace_preserves_the_scan(rest, L.end(g, state))
 
-def L.four_ascii_gaps(): {==}
-
-def L.delimiter_assignments(): {==}
-
-def L.only_four_ascii_bytes_are_ignored(byte, s, t, c, l):
-  %Equal.sym(Bool, Nat.is_eq(byte, 32n), False{}, s) : {L.classify(_, Nat.is_eq(byte, 9n), Nat.is_eq(byte, 13n), Nat.is_eq(byte, 10n), byte) ==
-    L.Significant{byte} : L.Boundary}
-  %Equal.sym(Bool, Nat.is_eq(byte, 9n), False{}, t) : {L.classify(False{}, _, Nat.is_eq(byte, 13n), Nat.is_eq(byte, 10n), byte) ==
-    L.Significant{byte} : L.Boundary}
-  %Equal.sym(Bool, Nat.is_eq(byte, 13n), False{}, c) : {L.classify(False{}, False{}, _, Nat.is_eq(byte, 10n), byte) ==
-    L.Significant{byte} : L.Boundary}
-  %Equal.sym(Bool, Nat.is_eq(byte, 10n), False{}, l) : {L.classify(False{}, False{}, False{}, _, byte) == L.Significant{byte} : L.Boundary}
-  {==}
-
 def L.a_malformed_prefix_cannot_be_repaired(suffix):
   match suffix:
     case Nil{}: {==}
@@ -92,6 +82,60 @@ def L.a_malformed_prefix_cannot_be_repaired(suffix):
         case L.Brackets{}: L.a_malformed_prefix_cannot_be_repaired(rest)
         case L.Angles{}: L.a_malformed_prefix_cannot_be_repaired(rest)
         case L.Braces{}: L.a_malformed_prefix_cannot_be_repaired(rest)
+
+def L.an_atom_completes_one_document(suffix):
+  match suffix:
+    case Nil{}: {==}
+    case L.Between{_} <> rest: L.an_atom_completes_one_document(rest)
+    case L.Atomic{} <> rest: L.a_malformed_prefix_cannot_be_repaired(rest)
+    case L.Opener{group} <> rest:
+      match group:
+        case L.Braces{}: L.a_malformed_prefix_cannot_be_repaired(rest)
+        case L.Brackets{}: L.a_malformed_prefix_cannot_be_repaired(rest)
+        case L.Angles{}: L.a_malformed_prefix_cannot_be_repaired(rest)
+    case L.Closer{group} <> rest:
+      match group:
+        case L.Braces{}: L.a_malformed_prefix_cannot_be_repaired(rest)
+        case L.Brackets{}: L.a_malformed_prefix_cannot_be_repaired(rest)
+        case L.Angles{}: L.a_malformed_prefix_cannot_be_repaired(rest)
+
+law resume_scan:
+  for +prefix: List<&2, L.Token>
+  for +suffix: List<&2, L.Token>
+  for +state: L.State
+  {L.scan(List.append(&2, L.Token, prefix, suffix), state) == L.scan(suffix, L.scan(prefix, state)) : L.State}
+
+def resume_scan(prefix, suffix, state):
+  match prefix:
+    case Nil{}: {==}
+    case L.Atomic{} <> rest: resume_scan(rest, suffix, L.complete(state))
+    case L.Between{_} <> rest: resume_scan(rest, suffix, state)
+    case L.Opener{group} <> rest: resume_scan(rest, suffix, L.begin(state, group))
+    case L.Closer{group} <> rest: resume_scan(rest, suffix, L.end(group, state))
+
+def L.only_gaps_can_follow_any_finished_value(prefix, suffix, accepted):
+  Equal.trans(L.State, L.scan(List.append(&2, L.Token, prefix, suffix), L.Outside{}),
+    L.scan(suffix, L.scan(prefix, L.Outside{})), L.finish(L.compact(suffix)),
+    resume_scan(prefix, suffix, L.Outside{}),
+    Equal.trans(L.State, L.scan(suffix, L.scan(prefix, L.Outside{})),
+      L.scan(suffix, L.Finished{}), L.finish(L.compact(suffix)),
+      Equal.cong(L.State, L.State, state => L.scan(suffix, state),
+        L.scan(prefix, L.Outside{}), L.Finished{}, accepted),
+      L.an_atom_completes_one_document(suffix)))
+
+def L.four_ascii_gaps(): {==}
+
+def L.delimiter_assignments(): {==}
+
+def L.only_four_ascii_bytes_are_ignored(byte, s, t, c, l):
+  %Equal.sym(Bool, Nat.is_eq(byte, 32n), False{}, s) : {L.classify(_, Nat.is_eq(byte, 9n), Nat.is_eq(byte, 13n), Nat.is_eq(byte, 10n), byte) ==
+    L.Significant{byte} : L.Boundary}
+  %Equal.sym(Bool, Nat.is_eq(byte, 9n), False{}, t) : {L.classify(False{}, _, Nat.is_eq(byte, 13n), Nat.is_eq(byte, 10n), byte) ==
+    L.Significant{byte} : L.Boundary}
+  %Equal.sym(Bool, Nat.is_eq(byte, 13n), False{}, c) : {L.classify(False{}, False{}, _, Nat.is_eq(byte, 10n), byte) ==
+    L.Significant{byte} : L.Boundary}
+  %Equal.sym(Bool, Nat.is_eq(byte, 10n), False{}, l) : {L.classify(False{}, False{}, False{}, _, byte) == L.Significant{byte} : L.Boundary}
+  {==}
 
 def L.empty_and_zero_prefixed_headers_are_refused(ascii, digit, tail): {==}
 

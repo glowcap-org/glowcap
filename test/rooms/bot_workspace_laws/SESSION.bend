@@ -1,4 +1,5 @@
 import Base
+import ./ADMISSION.bend as A
 
 # Route identities include the audience, grant and opening. Invocation
 # tokens are fresh for each run, including retries after a restart. This
@@ -212,28 +213,30 @@ law a_current_turn_can_publish_to_its_own_view:
   for +owner: Nat
   {publishes(Active{id, held, owner}, owner, held) == True{} : Bool}
 
-type Queued is Data:
-  Waiting{route: Nat, token: Nat}
-  Withdrawn{}
-
-def withdraw(entry: Queued) -> Queued:
-  Withdrawn{}
-
-def offer(agent: Agent, entry: Queued) -> Agent:
-  match entry:
-    case Waiting{route, token}: admit(agent, route, token)
-    case Withdrawn{}: agent
+# Only a granted lease can transfer turn authority. Withdrawing the
+# waiter cannot interrupt a worker already running on another route.
+def offer(agent: Agent, decision: A.Admission, route: Nat, token: Nat) -> Agent:
+  match decision:
+    case A.Granted{}: admit(agent,route,token)
+    case _: agent
 
 law withdrawing_a_queued_turn_leaves_the_current_agent_alone:
   for +agent: Agent
-  for +entry: Queued
-  {offer(agent, withdraw(entry)) == agent : Agent}
+  for +route: Nat
+  for +token: Nat
+  for +left: Nat
+  for +free: Bool
+  for +tail: List<&2, A.Check>
+  {offer(agent,A.decide(A.Seen{False{},True{},left,free} <> tail,A.Checking{True{}}),route,token) ==
+    agent : Agent}
 
 law a_waiting_turn_can_start_when_the_provider_is_idle:
   for +id: Nat
   for +route: Nat
   for +token: Nat
-  {offer(Idle{id}, Waiting{route, token}) == Active{id, route, token} : Agent}
+  for +left: Nat
+  {offer(Idle{id},A.check(True{},A.Seen{False{},False{},1n+left,True{}}),route,token) ==
+    Active{id,route,token} : Agent}
 
 # A new threaded provider opens before it receives the first prompt.
 # The turn releases that prompt only after accepting and saving its ID.

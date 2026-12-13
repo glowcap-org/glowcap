@@ -291,10 +291,6 @@ def L.a_present_key_cannot_be_inserted_twice_even_after_reordering(steps, name, 
       Equal.cong(Bool, L.Lookup, hit => L.choose(hit, value, L.lookup(name, fields)),
         Nat.is_eq(name, name), True{}, reflexive(name))))
 
-def L.distinct_adjacent_fields_really_exchange_positions(a, b, x, y, rest, different):
-  Equal.cong(Bool, L.Value, same => L.exchange(same, a, x, b, y, rest),
-    Nat.is_eq(a, b), False{}, different)
-
 def L.passage_and_reordering_preserve_every_observed_member(path, steps, key, fields):
   Equal.trans(L.Lookup, L.lookup(key, L.reorder(steps, L.observe(L.travel(path, fields)))),
     L.lookup(key, L.observe(L.travel(path, fields))), L.lookup(key, L.observe(fields)),
@@ -328,3 +324,72 @@ def L.both_sides_of_the_signed_range_switch_at_the_same_rank(limit, sign):
   extremes(limit, L.integer(sign, limit))
 
 def L.the_two_integer_signs_preserve_their_respective_ranks(rank): {==}
+
+law send_choice:
+  for +hit: Bool
+  for +item: L.Value
+  for +fallback: L.Lookup
+  for +peer: Nat
+  {L.choose(hit, L.send(item, peer), L.send_member(fallback, peer)) ==
+   L.send_member(L.choose(hit, item, fallback), peer) : L.Lookup}
+
+def send_choice(hit, item, fallback, peer):
+  match hit:
+    case True{}: {==}
+    case False{}: {==}
+
+law send_preserves_lookup:
+  for +fields: L.Value
+  for +name: Nat
+  for +peer: Nat
+  {L.lookup(name, L.send(fields, peer)) == L.send_member(L.lookup(name, fields), peer) : L.Lookup}
+
+def send_preserves_lookup(fields, name, peer):
+  match fields:
+    case L.Field{key, item, rest}:
+      +hit = Nat.is_eq(name, key)
+      +fallback = L.lookup(name, rest)
+      Equal.trans(L.Lookup, L.choose(hit, L.send(item, peer), L.lookup(name, L.send(rest, peer))),
+        L.choose(hit, L.send(item, peer), L.send_member(fallback, peer)),
+        L.send_member(L.choose(hit, item, fallback), peer),
+        Equal.cong(L.Lookup, L.Lookup, row => L.choose(hit, L.send(item, peer), row),
+          L.lookup(name, L.send(rest, peer)), L.send_member(fallback, peer),
+          send_preserves_lookup(rest, name, peer)),
+        send_choice(hit, item, fallback, peer))
+    case L.Scalar{_}: {==}
+    case L.Tagged{_, _}: {==}
+    case L.Target{_, _}: {==}
+    case L.Promise{_, _}: {==}
+    case L.Failure{_}: {==}
+    case L.End{}: {==}
+    case L.More{_, _}: {==}
+    case L.Empty{}: {==}
+    case L.Pending{}: {==}
+    case L.Fulfilled{_}: {==}
+    case L.Rejected{_}: {==}
+
+def L.every_hop_may_reorder_fields_without_changing_any_routed_member(hops, name, fields):
+  match hops:
+    case Nil{}: {==}
+    case L.Hop{peer, steps} <> rest:
+      +sent = L.send(fields, peer)
+      +next = L.reorder(steps, sent)
+      +one = L.send_member(L.lookup(name, fields), peer)
+      Equal.trans(L.Lookup, L.lookup(name, L.forward(rest, next)),
+        L.carry(rest, L.lookup(name, next)), L.carry(rest, one),
+        L.every_hop_may_reorder_fields_without_changing_any_routed_member(rest, name, next),
+        Equal.cong(L.Lookup, L.Lookup, member => L.carry(rest, member), L.lookup(name, next), one,
+          Equal.trans(L.Lookup, L.lookup(name, next), L.lookup(name, sent), one,
+            L.every_permutation_preserves_every_field(steps, name, sent),
+            send_preserves_lookup(fields, name, peer))))
+
+def L.an_exchange_reaches_the_requested_position(prefix, a, b, x, y, rest, different):
+  match prefix:
+    case Nil{}:
+      Equal.cong(Bool, L.Value, same => L.exchange(same, a, x, b, y, rest),
+        Nat.is_eq(a, b), False{}, different)
+    case L.Binding{name, item} <> tail:
+      Equal.cong(L.Value, L.Value, suffix => L.Field{name, item, suffix},
+        L.transpose(L.offset(tail), L.prepend(tail, L.Field{a, x, L.Field{b, y, rest}})),
+        L.prepend(tail, L.Field{b, y, L.Field{a, x, rest}}),
+        L.an_exchange_reaches_the_requested_position(tail, a, b, x, y, rest, different))

@@ -153,6 +153,9 @@ test "same-peer local promise chain preserves late calls after backing settlemen
             .reference = .{ .near = model.NearRef.object(9) },
         } });
         try pump(&peer);
+        // The sole redirect consumes the budget. Reading its stored
+        // terminal answer must still deliver the call.
+        peer.session_state.limits.max_resolution_chain = 1;
         try queuedCall(&peer);
         try pump(&peer);
         var event = peer.pollEvent() orelse return error.MissingLateQueuedCall;

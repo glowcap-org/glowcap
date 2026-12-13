@@ -336,6 +336,7 @@ pub fn build(b: *std.Build) void {
     const test_filter = gates.test_filter;
     const wasm_driver_install_step = gates.wasm_install;
     const profiles = profile_build.register(b, gates.check_step);
+    @import("tools/build/bend.zig").register(b, host_mods[layerIndex("model")], host_mods[layerIndex("session")]);
     const loam_engines = @import("tools/build/loam.zig").register(b, target, optimize, host_mods[layerIndex("loam_core")], gates, profiles);
     const loam_abi = @import("tools/build/loam_abi.zig").register(b, target, optimize, abi_version, host_mods, host_abi_mod, loam_engines.lmdb, loam_engines.sqlite, gates);
 

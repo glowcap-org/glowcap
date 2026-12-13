@@ -303,6 +303,13 @@ mod tests {
 			assert_eq!(lanes.next(), Some((b.clone(), TurnId(5))));
 			lanes.started(&b);
 			assert!(lanes.next().is_none());
+			if !restored {
+				// A halt parks the same turn ahead of work admitted while
+				// it was running. Only actual settlement exposes turn 4.
+				lanes.halted(&a, TurnId(3));
+				assert_eq!(lanes.next(), Some((a.clone(), TurnId(3))));
+				lanes.started(&a);
+			}
 			lanes.release(&a);
 			assert_eq!(lanes.next(), Some((a.clone(), TurnId(4))));
 			lanes.release(&b);

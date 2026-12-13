@@ -247,15 +247,6 @@ law a_present_key_cannot_be_inserted_twice_even_after_reordering:
   for +fields: Value
   {insert(name, new, reorder(steps, Field{name, value, fields})) == Duplicate{} : Insert}
 
-law distinct_adjacent_fields_really_exchange_positions:
-  for +a: Nat
-  for +b: Nat
-  for +x: Value
-  for +y: Value
-  for +rest: Value
-  for different: {Nat.is_eq(a, b) == False{} : Bool}
-  {transpose(0n, Field{a, x, Field{b, y, rest}}) == Field{b, y, Field{a, x, rest}} : Value}
-
 law passage_and_reordering_preserve_every_observed_member:
   for +path: List<&2, Nat>
   for +steps: List<&2, Nat>
@@ -324,3 +315,57 @@ law the_two_integer_signs_preserve_their_respective_ranks:
   for +rank: Nat
   {[integer(False{}, rank), integer(True{}, rank)] ==
    [Nonnegative{rank}, Negative{rank}] : List<&2, Atom>}
+
+# Each hop may choose its own field order, including after a peer already
+# reordered a struct. Looking up one member before the trip and sending
+# only that member must give exactly the same result as looking it up at
+# the destination. This checks the actual routed value, not just observe.
+type Hop is Data:
+  Hop{peer: Nat, exchanges: List<&2, Nat>}
+
+def forward(hops: List<&2, Hop>, fields: Value) -> Value:
+  match hops:
+    case Nil{}: fields
+    case Hop{peer, steps} <> rest: forward(rest, reorder(steps, send(fields, peer)))
+
+def send_member(member: Lookup, peer: Nat) -> Lookup:
+  match member:
+    case Missing{}: Missing{}
+    case Present{item}: Present{send(item, peer)}
+
+def carry(hops: List<&2, Hop>, member: Lookup) -> Lookup:
+  match hops:
+    case Nil{}: member
+    case Hop{peer, _} <> rest: carry(rest, send_member(member, peer))
+
+law every_hop_may_reorder_fields_without_changing_any_routed_member:
+  for +hops: List<&2, Hop>
+  for +name: Nat
+  for +fields: Value
+  {lookup(name, forward(hops, fields)) == carry(hops, lookup(name, fields)) : Lookup}
+
+# Progress must reach exchanges at every depth. Even a no-op permutation
+# implementation would preserve all lookups.
+type Binding is Data:
+  Binding{name: Nat, item: Value}
+
+def prepend(prefix: List<&2, Binding>, fields: Value) -> Value:
+  match prefix:
+    case Nil{}: fields
+    case Binding{name, item} <> rest: Field{name, item, prepend(rest, fields)}
+
+def offset(prefix: List<&2, Binding>) -> Nat:
+  match prefix:
+    case Nil{}: 0n
+    case _ <> rest: 1n+offset(rest)
+
+law an_exchange_reaches_the_requested_position:
+  for +prefix: List<&2, Binding>
+  for +a: Nat
+  for +b: Nat
+  for +x: Value
+  for +y: Value
+  for +rest: Value
+  for different: {Nat.is_eq(a, b) == False{} : Bool}
+  {reorder([offset(prefix)], prepend(prefix, Field{a, x, Field{b, y, rest}})) ==
+    prepend(prefix, Field{b, y, Field{a, x, rest}}) : Value}
