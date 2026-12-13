@@ -264,7 +264,8 @@ def admin_inbox(deploy):
     assert "This bot is busy" in "".join(replies), replies
     assert "iris · idle" in "".join(replies) and "iris · archived" in "".join(replies), replies
     assert "cannot bring myself back" in replies[-2] and "Stopping" in replies[-1], replies
-    assert "confirm " not in output.stdout + output.stderr
+    codes = [reply.split("Send confirm ")[1].split()[0] for reply in replies if "Send confirm " in reply]
+    assert len(codes) == 2 and all(code not in output.stdout + output.stderr for code in codes)
     # Each mutation follows the durable dismissal. Removal and self-stop
     # require the confirmation message, never just the original request.
     lifecycle = []
