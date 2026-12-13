@@ -171,9 +171,8 @@ impl Lanes {
 	pub fn release(&mut self, conversation: &ConversationId) {
 		if let Some(lane) = self.0.get_mut(conversation) {
 			lane.busy = false;
+			self.forget_idle(conversation);
 		}
-		self.0
-			.retain(|_, lane| lane.busy || !lane.turns.is_empty() || !lane.waiting.is_empty());
 	}
 
 	/// Where a restart must read from to see the oldest trigger no turn holds,
@@ -305,7 +304,12 @@ mod tests {
 			lanes.started(&b);
 			assert!(lanes.next().is_none());
 			lanes.release(&a);
-			assert_eq!(lanes.next(), Some((a, TurnId(4))));
+			assert_eq!(lanes.next(), Some((a.clone(), TurnId(4))));
+			lanes.release(&b);
+			assert!(!lanes.0.contains_key(&b));
+			lanes.started(&a);
+			lanes.release(&a);
+			assert!(lanes.0.is_empty());
 		}
 	}
 }
