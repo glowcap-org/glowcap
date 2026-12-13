@@ -20,6 +20,7 @@ import shlex
 import unittest
 from pathlib import Path
 
+import bend_books
 import groups as GROUPS
 from workflows import ROOT, workflow
 
@@ -249,11 +250,12 @@ class BendProofs(unittest.TestCase):
                 book = argv[-2]
                 self.assertEqual((kind, command), GROUPS.bend_proof(book))
                 proofs.append(ROOT / book)
-            if any("loam-policy-proof" in steps for steps in commands(command)):
-                # The build step checks the book and separately runs its table for Zig.
-                policy = ROOT / "test/loam/access/policy_laws"
-                proofs.append(policy / "PROOF.bend")
-                comparisons.append(policy / "bounds/table.bend")
+            for steps in commands(command):
+                for step in steps:
+                    if step in bend_books.COMPARISONS:
+                        book, table = bend_books.COMPARISONS[step]
+                        proofs.append(ROOT / book / "PROOF.bend")
+                        comparisons.append(ROOT / book / table)
         self.assertEqual(len(set(proofs)), len(proofs), "duplicate Bend proof entry point")
 
         verified = self.bend_sources(proofs)

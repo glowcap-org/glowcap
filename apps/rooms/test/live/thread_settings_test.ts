@@ -57,7 +57,7 @@ Deno.test("a reader whose share operates changes each setting through its contro
 	const operates = settingsOf(THREAD_OPEN_OPERATES, true);
 	const model = `aria-haspopup="menu" aria-expanded="false"><span class="unseen">${
 		liveSettingNamed("Model")
-	}</span>Opus<span class="clamp-chevron" aria-hidden="true"></span></button>`;
+	}</span><span class="live-setting-value">Opus</span><span class="clamp-chevron" aria-hidden="true"></span></button>`;
 	assert(operates.includes(model), operates);
 	const toggle = `role="switch" class="live-setting" aria-checked="true" aria-label="Thinking">${
 		liveSettingOn("Thinking")

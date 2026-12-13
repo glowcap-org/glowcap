@@ -86,7 +86,7 @@ law finished_listeners_stay_finished:
 
 # Sending rules for one live, admitted next-profile promise incarnation.
 # Once shortening is sent, only the settling claim may end. Retirement
-# disposes the entire row. Retracting unsent shortening and target validation
+# disposes the entire row. Target validation and incarnation selection
 # happen before this model's wire boundary.
 type ListenClaims is Data:
   NoShortening{}
@@ -178,3 +178,22 @@ law sent_shortening_survives_all_later_requests:
   for +history: List<&2, SendRequest>
   for +settling: Bool
   {has_shortening(change_claims(history, ShorteningSent{settling})) == True{} : Bool}
+
+# The most recent reservation is still queued. Only a successful
+# reservation is retractable. An earlier sent claim stays live.
+def retract(+state: ListenClaims, +mode: Mode) -> ListenClaims:
+  match state mode:
+    case ShorteningSent{_} SettlingOnly{}: ShorteningSent{False{}}
+    case _ _: NoShortening{}
+
+def cancel(+decision: ClaimDecision, prior: ListenClaims, mode: Mode) -> ListenClaims:
+  match decision:
+    case RefuseClaim{}: prior
+    case TakeClaim{reserved}: retract(reserved, mode)
+
+law cancelling_a_prepared_listen_is_invisible_to_every_continuation:
+  for +prior: ListenClaims
+  for +mode: Mode
+  for +later: List<&2, SendRequest>
+  {change_claims(later, cancel(decide_claim(prior, mode), prior, mode)) ==
+   change_claims(later, prior) : ListenClaims}

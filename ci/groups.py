@@ -84,7 +84,10 @@ GROUPS = (
             ],
             "bend-proofs": [
                 *(bend_proof(path) for path in bend_books.PROOFS),
-                gate("bash .devcontainer/bin/tools.sh exec bend -- zig build loam-policy-proof --test-timeout 30s"),
+                *(
+                    gate(f"bash .devcontainer/bin/tools.sh exec bend -- zig build {step} --test-timeout 30s")
+                    for step in bend_books.COMPARISONS
+                ),
             ],
         },
     ),

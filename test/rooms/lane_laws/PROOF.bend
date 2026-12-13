@@ -22,3 +22,20 @@ def L.holding_zero_keeps_the_queue(triggers):
 
 def L.holding_one_consumes_the_first_trigger(trigger, rest):
   L.holding_zero_keeps_the_queue(rest)
+
+def L.dispatch_cannot_take_another_turn_from_a_busy_lane(waiting,history):
+  match history:
+    case Nil{}: {==}
+    case _ <> rest: L.dispatch_cannot_take_another_turn_from_a_busy_lane(waiting,rest)
+
+def L.only_settlements_advance_the_queue_across_any_retry_history(waiting,history):
+  match waiting history:
+    case _ Nil{}:
+      Equal.cong(List<&2,Nat>,L.Lane,xs => L.Idle{xs},waiting,L.hold(waiting,0n),
+        Equal.sym(List<&2,Nat>,L.hold(waiting,0n),waiting,L.holding_zero_keeps_the_queue(waiting)))
+    case Nil{} L.Park{} <> rest: L.only_settlements_advance_the_queue_across_any_retry_history([],rest)
+    case Nil{} L.Settle{} <> rest: L.only_settlements_advance_the_queue_across_any_retry_history([],rest)
+    case head <> tail L.Park{} <> rest:
+      L.only_settlements_advance_the_queue_across_any_retry_history(head <> tail,rest)
+    case _ <> tail L.Settle{} <> rest:
+      L.only_settlements_advance_the_queue_across_any_retry_history(tail,rest)

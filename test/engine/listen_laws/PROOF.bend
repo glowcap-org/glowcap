@@ -48,3 +48,13 @@ def L.sent_shortening_survives_all_later_requests(history, settling):
         case L.SettlingOnly{} True{}: L.sent_shortening_survives_all_later_requests(rest, True{})
         case L.ShorteningOnly{} True{}: L.sent_shortening_survives_all_later_requests(rest, True{})
         case L.Either{} True{}: L.sent_shortening_survives_all_later_requests(rest, True{})
+
+def L.cancelling_a_prepared_listen_is_invisible_to_every_continuation(prior, mode, later):
+  match prior mode:
+    case L.NoShortening{} L.ShorteningOnly{}: {==}
+    case L.NoShortening{} L.SettlingOnly{}: {==}
+    case L.NoShortening{} L.Either{}: {==}
+    case L.ShorteningSent{False{}} L.SettlingOnly{}: {==}
+    case L.ShorteningSent{True{}} L.SettlingOnly{}: {==}
+    case L.ShorteningSent{_} L.ShorteningOnly{}: {==}
+    case L.ShorteningSent{_} L.Either{}: {==}

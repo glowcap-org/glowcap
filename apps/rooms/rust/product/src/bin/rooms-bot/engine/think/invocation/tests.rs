@@ -6,14 +6,8 @@ use crate::bot::{
 };
 use futures_util::FutureExt;
 
-/// A stalled inbox neither occupies the shared provider nor starts its own
-/// run when the attachment preparation deadline passes.
-#[tokio::test(start_paused = true)]
-async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
-	let mut parts = super::super::super::fixture::parts("bot-invocation-unclear");
-	parts.config.session_scope = SessionScope::Bot;
-	let env = parts.env();
-	let asked = Asked {
+fn request() -> Asked {
+	Asked {
 		conversation: ConversationId::new("c1"),
 		kind: Kind::Room,
 		triggers: vec![Trigger {
@@ -36,7 +30,17 @@ async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
 				height: 0,
 			}],
 		}],
-	};
+	}
+}
+
+/// A stalled inbox neither occupies the shared provider nor starts its own
+/// run when the attachment preparation deadline passes.
+#[tokio::test(start_paused = true)]
+async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
+	let mut parts = super::super::super::fixture::parts("bot-invocation-unclear");
+	parts.config.session_scope = SessionScope::Bot;
+	let env = parts.env();
+	let asked = request();
 	let id = env.ledger.borrow_mut().begin(&parts.store, asked.clone()).unwrap();
 	env.ledger.borrow_mut().start_run(&parts.store, id, 0).unwrap();
 	let lock = parts.store.inbox(id);
@@ -66,4 +70,45 @@ async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
 		cause.room,
 		"the bot could not prepare the attachment inbox in time. Send the message again"
 	);
+}
+
+/// The provider becomes available on the same poll that a refusal is
+/// visible. In particular a durable Stop must work even without a live
+/// feed to signal the waiting task.
+#[tokio::test(start_paused = true)]
+async fn a_waiting_turn_rechecks_admission_at_unlock() {
+	let mut parts = super::super::super::fixture::parts("bot-shared-admission");
+	parts.config.session_scope = SessionScope::Bot;
+	let env = parts.env();
+	let asked = request();
+	let origin = shown_threads::Origin {
+		conversation: asked.conversation.clone(),
+		kind: asked.kind,
+		direct_scope: None,
+	};
+	let id = env.ledger.borrow_mut().begin(&parts.store, asked).unwrap();
+	let (stop, mut shutdown) = watch::channel(false);
+	for expire in [true, false] {
+		let held = env.shared_agent.lock().await;
+		let ends = Instant::now() + Duration::from_secs(1);
+		let mut waiting = std::pin::pin!(session::acquire(&env, id, (&origin, "room"), ends, &mut shutdown));
+		assert!(waiting.as_mut().now_or_never().is_none());
+		if expire {
+			tokio::time::advance(Duration::from_secs(1)).await;
+		} else {
+			assert!(env.ledger.borrow_mut().call_off(&parts.store, id).unwrap());
+		}
+		drop(held);
+		match (expire, waiting.await) {
+			(true, Err(Run::GiveUp(cause))) => assert!(cause.room.contains("still busy"), "{}", cause.room),
+			(false, Err(Run::CalledOff)) => {}
+			_ => panic!("a queued refusal was lost at unlock"),
+		}
+		assert!(env.shared_agent.try_lock().is_ok());
+	}
+	stop.send(true).unwrap();
+	assert!(matches!(
+		session::acquire(&env, id, (&origin, "room"), Instant::now(), &mut shutdown).await,
+		Err(Run::NotStarted)
+	));
 }

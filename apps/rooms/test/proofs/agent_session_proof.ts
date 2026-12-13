@@ -471,35 +471,57 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await coldChip.press("Enter");
 			const coldDialog = cold.getByRole("dialog", { name: /^scout in /i });
 			await coldDialog.getByRole("combobox").waitFor();
-			const head = await coldDialog.locator(".modal-head").evaluate((node, hint) => {
-				const actions = node.querySelector(".modal-head-actions")!;
-				for (const part of actions.querySelectorAll(".live-thread-settings > *")) {
-					if (getComputedStyle(part, "::after").content === '"·"') {
-						throw new Error("a setting pill carried an extra separator");
+			for (const width of [1100, 320]) {
+				await cold.setViewportSize({ width, height: 740 });
+				await coldDialog.locator(".modal-head").evaluate((node, hint) => {
+					const actions = node.querySelector(".modal-head-actions")!;
+					const settings = actions.querySelector(".live-thread-settings")!;
+					const close = actions.querySelector("button.modal-head-close")!;
+					// Exercise a shared session in the live head, including a
+					// hyphenated name that can break when the controls get squeezed.
+					const note = document.createElement("p");
+					note.className = "live-meta guidance";
+					note.textContent = hint;
+					const model = settings.querySelector(".live-setting-value")!;
+					const current = model.textContent;
+					try {
+						model.textContent = "review-model";
+						actions.insertBefore(note, close);
+						const title = node.querySelector("h2")!.getBoundingClientRect();
+						const dismiss = close.getBoundingClientRect();
+						const controls = settings.getBoundingClientRect();
+						const guidance = note.getBoundingClientRect();
+						if (title.right > dismiss.left || title.bottom <= dismiss.top || title.top >= dismiss.bottom) {
+							throw new Error("The close control moved off the title row");
+						}
+						if (
+							guidance.top < Math.max(dismiss.bottom, controls.bottom) ||
+							node.scrollWidth > node.clientWidth
+						) {
+							throw new Error("Shared settings must have a separate, contained disclosure");
+						}
+						if (
+							model.scrollWidth > model.clientWidth ||
+							model.clientHeight > parseFloat(getComputedStyle(model).lineHeight) + 1
+						) {
+							throw new Error("A short model name was clipped or split");
+						}
+						if (
+							globalThis.innerWidth > 820 &&
+							(controls.top >= title.bottom || controls.right > dismiss.left)
+						) {
+							throw new Error("Desktop settings must fit between the title and close button");
+						}
+						for (const part of settings.children) {
+							if (getComputedStyle(part, "::after").content === '"·"') {
+								throw new Error("Extra pill separator");
+							}
+						}
+					} finally {
+						model.textContent = current;
+						note.remove();
 					}
-				}
-				const close = actions.querySelector("button.modal-head-close")!;
-				// The fixture agent doesn't share settings. Add the shared
-				// guidance row to the real head before reading its narrow layout.
-				const guidance = document.createElement("p");
-				guidance.className = "live-meta guidance";
-				guidance.textContent = hint;
-				try {
-					actions.insertBefore(guidance, close);
-					const title = node.querySelector("h2")!.getBoundingClientRect();
-					const dismiss = close.getBoundingClientRect();
-					const note = guidance.getBoundingClientRect();
-					return {
-						together: title.top < dismiss.bottom && title.bottom > dismiss.top,
-						trailing: title.right <= dismiss.left,
-						guidanceBelow: note.top >= dismiss.bottom,
-					};
-				} finally {
-					guidance.remove();
-				}
-			}, liveSharedSettings);
-			if (!head.together || !head.trailing || !head.guidanceBelow) {
-				throw new Error(`the mobile agent session header displaced its Close button: ${JSON.stringify(head)}`);
+				}, liveSharedSettings);
 			}
 			await coldDialog.getByRole("button", { name: /^Model:/ }).press("Enter");
 			const choices = cold.getByRole("menu", { name: "Model", exact: true });

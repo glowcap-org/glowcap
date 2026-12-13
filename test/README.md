@@ -21,7 +21,7 @@ behavior exercised on each wire profile.
 | [Opening](engine/opening_laws/LAWS.bend) | Reversing the peers preserves the session transcript. Both hello orders gate bootstrap. | [Abort probe](../conformance/ocapn-conformance/handshake_abort_probe.py) and [draft review](../docs/ocapn-conformance.md#draft-review) |
 | [Channel](net/channel_laws/LAWS.bend) | Every finite delivered prefix has participant provenance and FIFO order. Eventual delivery assumes continued service. | [Netlayer](net/netlayer_test.zig) and [onion](net/onion_control_test.zig) |
 | [Value passage](model/passage_laws/LAWS.bend) | Recursive observations survive routes and field permutations. JSON projection preserves representable data. | [Equality](model/equality_test.zig) and [struct order](codec/syrup/struct_order_test.zig) |
-| [Notation](codec/syrup/notation_laws/LAWS.bend) | Framing composes across continuations. Lexical rules distinguish boundaries and forbidden gaps. | [Syrup decoding](codec/syrup/decode_test.zig) |
+| [Notation](codec/syrup/notation_laws/LAWS.bend) | Framing composes across continuations. The [canonical ordering model](codec/syrup/notation_laws/order.bend) compares adjacent and all-pairs checks on encoded spans. | [Syrup decoding](codec/syrup/decode_test.zig) |
 | [Handoff](engine/handoff_laws/LAWS.bend) | Both authorizations, session binding and freshness govern a gift. Deposit and claim can arrive in either order. | [Handoff](session/handoff_test.zig) and [gift order](driver/core_host/gift_order_test.zig) |
 | [Pipelining](session/forward_laws/LAWS.bend) | Queue transfers conserve every occurrence across arbitrary chains. A terminal outcome owns later work. | [Remote forwarding](engine/peer/pipeline_remote_forward_test.zig) and [failure](engine/peer/pipeline_undeliverable_test.zig) |
 | [Answer batches](session/answer_batch_laws/LAWS.bend) | For any observed slot, duplicates reject the batch and invalid entries preserve its incarnation. | [Prepared GC](session/gc_prepared_test.zig) |
@@ -30,8 +30,9 @@ behavior exercised on each wire profile.
 
 The [confirmation laws](rooms/admin_laws/LAWS.bend) follow one challenge
 through arbitrary attempts. Only its first valid confirmation can release
-the command. Expiry, replacement and restart invalidate it. The model takes
-the classification of each attempt as input. The [host scenario](../tools/check/deployment/members.py)
+the command. Expiry, replacement and restart invalidate it. Given verified session
+evidence, the model checks the opening, code and remaining lifetime.
+Both health checks must rule out active work before a destructive action. The [host scenario](../tools/check/deployment/members.py)
 checks session evidence, journal dismissal and which Compose projects change.
 
 ### Rooms bot answer writes
@@ -73,7 +74,8 @@ and callback delivery through the actual scheduler interface.
 A started or restored delivery blocks its lane until release. Holding
 triggers in several batches leaves the same unheld suffix as holding them
 together. Rust exercises both admission paths, the exact cursor, and
-selection across busy and idle conversations.
+selection across busy and idle conversations. A halted turn keeps its place
+ahead of newer work until it completes.
 [Lane laws](rooms/lane_laws/LAWS.bend)
 
 ### OCapN Viz timeline bounds and row order
@@ -103,7 +105,10 @@ authority and Rooms view belong to its own route. A newly opened provider
 thread needs a saved session ID before Rooms can send its first prompt.
 The live witnesses check process reuse across a room and DM, resume after
 restart, stale action refusal, and refusal to send a prompt after a failed
-session save. [Session laws](rooms/bot_workspace_laws/SESSION.bend)
+session save. [Admission](rooms/bot_workspace_laws/ADMISSION.bend) checks
+the result after any number of busy observations, including shutdown,
+durable cancellation and expiry as the lease becomes available.
+[Session laws](rooms/bot_workspace_laws/SESSION.bend)
 
 ### Binding secondary failures
 
@@ -162,7 +167,11 @@ combination of absent bounds, using zero and the largest `u64` as witnesses.
 The first fulfillment or break fixes a promise's outcome. Reusing a wire
 position starts a fresh answer. An accepted notification can outlive the
 position and still settle its own answer. Bend checks arbitrary sequences of
-settlement attempts and gaps between stamps. Zig exercises both profiles and
+settlement attempts and gaps between stamps.
+
+A route must reach the right
+incarnation within the hop budget. A stale intermediate link cannot deliver
+to a reused slot. Zig exercises both profiles and
 a detached settlement after position reuse.
 [Answer laws](session/answer_laws/LAWS.bend)
 
@@ -202,9 +211,14 @@ resolver. A remote shortening or terminal outcome concludes the listen and
 notifies only modes that requested it. The pipeline tests witness same-peer
 chains and mode selection. The listener tests exercise publication and
 release of the resolver reference.
+
 On the sending side, the first listen claims shortening, later claims may
 fill the unused settling slot, and duplicate live claims are refused. The
-session resolver tests witness mode admission and return of a settling claim.
+[Zig comparison](engine/listen_laws/table_test.zig) calls `Session.recordSend`
+for every reachable claim set and mode on a live imported promise. Each row
+compares admission and both the reserved and retracted claims with Bend.
+The resolver scenarios cover answer positions, listener reference counts
+and position reuse.
 [Listener laws](engine/listen_laws/LAWS.bend)
 
 ### CapTP delivery results

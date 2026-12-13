@@ -243,6 +243,7 @@
    so it reads as a control at a glance, and its menu hangs from its start.
    A value menu carries the chevron that says it opens one. */
 .live-setting-holder {
+	min-width: 0;
 	max-width: 100%;
 	overflow-wrap: anywhere;
 	display: inline-flex;
@@ -250,6 +251,7 @@
 }
 .live-setting {
 	all: unset;
+	min-width: 0;
 	/* Holds the margin that takes a press out to --hit (controls.css). */
 	position: relative;
 	display: inline-flex;
@@ -262,6 +264,11 @@
 	color: var(--ink);
 	cursor: pointer;
 	transition: border-color var(--motion-state) ease, background-color var(--motion-state) ease;
+}
+.live-setting-value {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .live-setting > .clamp-chevron {
 	width: 4px;

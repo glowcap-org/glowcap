@@ -1,6 +1,6 @@
 """Bend entry points and the sources whose changes require their proofs.
 
-The Loam policy comparison has its own build step. The other books use
+Each Zig comparison has its own build step. The other books use
 the same verification kernel and deadline through the source group.
 """
 
@@ -15,7 +15,6 @@ PROOFS = (
     "test/engine/export_range_laws/PROOF.bend",
     "test/engine/handoff_laws/PROOF.bend",
     "test/engine/held_resolution_laws/PROOF.bend",
-    "test/engine/listen_laws/PROOF.bend",
     "test/engine/negotiation_laws/PROOF.bend",
     "test/engine/opening_laws/PROOF.bend",
     "test/engine/peer/abort_laws/PROOF.bend",
@@ -52,7 +51,15 @@ PROOFS = (
     "test/support/bounded_arithmetic/PROOF.bend",
 )
 
+# Each step verifies the book's PROOF.bend alongside the comparison of the evaluated
+# model with the Zig operation. Keep these out of the standalone list.
+COMPARISONS = {
+    "loam-policy-proof": ("test/loam/access/policy_laws", "bounds/table.bend"),
+    "ocapn-listen-proof": ("test/engine/listen_laws", "table.bend"),
+}
+
 INPUTS = (
+    *(book + "/" for book, _ in COMPARISONS.values()),
     *sorted({path.rsplit("/", 1)[0] + "/" for path in PROOFS}),
     ".devcontainer/",
     ".github/workflows/check-group.yml",
@@ -207,7 +214,6 @@ INPUTS = (
     "test/foundation/spill_test.zig",
     "test/foundation/stream_framing_test.zig",
     "test/loam/access/grants_test.zig",
-    "test/loam/access/policy_laws/",
     "test/loam/access/policy_test.zig",
     "test/loam/access/retry_window_test.zig",
     "test/loam/access/scope_test.zig",
@@ -231,6 +237,7 @@ INPUTS = (
     "test/session/handoff_test.zig",
     "test/session/resolver_test.zig",
     "test/session/slot_test.zig",
+    "tools/build/bend.zig",
     "tools/build/execution.zig",
     "tools/build/loam.zig",
     "tools/check/deployment/members.py",

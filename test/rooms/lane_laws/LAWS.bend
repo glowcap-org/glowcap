@@ -65,3 +65,46 @@ law holding_one_consumes_the_first_trigger:
   for +trigger: Nat
   for +rest: List<&2, Nat>
   {hold(trigger <> rest, 1n) == rest : List<&2, Nat>}
+
+# One scheduler visit runs the oldest admitted turn until it either
+# settles or is parked for another attempt (engine.rs ended / halted).
+# Harness retries and outstanding delivery still hold the busy lane.
+# A retry gets the same turn ID. No new arrivals in this projection.
+type Outcome is Data:
+  Park{}
+  Settle{}
+
+def halted(turn: Nat, lane: Lane) -> Lane:
+  match lane:
+    case Busy{waiting}: Idle{turn <> waiting}
+    case Idle{waiting}: Idle{waiting}
+
+def visit(+lane: Lane, outcome: Outcome) -> Lane:
+  match lane:
+    case Idle{turn <> rest}:
+      match outcome:
+        case Park{}: halted(turn,started(turn,rest))
+        case Settle{}: release(started(turn,rest))
+    case Idle{Nil{}}: Idle{Nil{}}
+    case Busy{waiting}: Busy{waiting}
+
+def schedule(history: List<&2, Outcome>, +lane: Lane) -> Lane:
+  match history:
+    case Nil{}: lane
+    case outcome <> rest: schedule(rest,visit(lane,outcome))
+
+def settlements(history: List<&2, Outcome>) -> Nat:
+  match history:
+    case Nil{}: 0n
+    case Park{} <> rest: settlements(rest)
+    case Settle{} <> rest: 1n+settlements(rest)
+
+law dispatch_cannot_take_another_turn_from_a_busy_lane:
+  for +waiting: List<&2, Nat>
+  for +history: List<&2, Outcome>
+  {schedule(history,Busy{waiting}) == Busy{waiting} : Lane}
+
+law only_settlements_advance_the_queue_across_any_retry_history:
+  for +waiting: List<&2, Nat>
+  for +history: List<&2, Outcome>
+  {schedule(history,Idle{waiting}) == Idle{hold(waiting,settlements(history))} : Lane}

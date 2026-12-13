@@ -124,24 +124,29 @@ test "answer lifetime keeps a detached notification separate from position reuse
 
     try s.registerExport(.from(1));
     const answer = model.AnswerName.fromWire(.from(99));
-    try s.recordRecv(.{ .deliver = .{
+    const call: model.Message = .{ .deliver = .{
         .target = .{ .near = model.NearRef.object(1) },
         .args = &.{},
         .answer = answer.wire,
-    } });
+    } };
+    const release: model.Message = .{ .gc_answer = .{ .positions = &.{99} } };
+    try s.recordRecv(call);
+    const expired = s.answerTargetNamed(answer).?;
+    try s.recordRecv(release);
+
+    try s.recordRecv(call);
     const old_target = s.answerTargetNamed(answer).?;
     const old_settlement = try s.beginAnswerSettlement(old_target);
     defer s.releaseAnswerPayload(old_settlement.payload);
 
-    try s.recordRecv(.{ .gc_answer = .{ .positions = &.{99} } });
-    try s.recordRecv(.{ .deliver = .{
-        .target = .{ .near = model.NearRef.object(1) },
-        .args = &.{},
-        .answer = answer.wire,
-    } });
+    try s.recordRecv(release);
+    try s.recordRecv(call);
     try s.installInboundResolver(answer, .from(3));
     try std.testing.expect(old_target.row_id != s.answerTargetNamed(answer).?.row_id);
 
+    // Only the middle incarnation retained a notification when it was
+    // released. The expired target must leave both remaining answers alone.
+    try std.testing.expectError(error.InvalidReference, s.beginAnswerSettlement(expired));
     const old_again = try s.beginAnswerSettlement(old_target);
     defer s.releaseAnswerPayload(old_again.payload);
     try std.testing.expectEqual(old_settlement.payload, old_again.payload);

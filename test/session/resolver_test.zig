@@ -549,16 +549,11 @@ test "next sender subscriptions enforce disjoint modes for each promise incarnat
     var listen = model.Message{ .listen = .{
         .target = .{ .far = model.FarRef.promise(7) },
         .listener = .{ .near = model.NearRef.object(9) },
-        .mode = .settling_only,
+        .mode = .shortening_only,
     } };
-    const before = s.exportRefcount(.from(9));
-    try std.testing.expectError(error.UnexpectedMessage, s.recordSend(listen));
-    try std.testing.expectEqual(before, s.exportRefcount(.from(9)));
-    listen.listen.mode = .shortening_only;
+    // The Bend comparison covers each admission and rollback. Here the
+    // claims accumulate across sends before the import position is reused.
     try s.recordSend(listen);
-    try std.testing.expectError(error.UnexpectedMessage, s.recordSend(listen));
-    listen.listen.mode = .shortening_or_settling;
-    try std.testing.expectError(error.UnexpectedMessage, s.recordSend(listen));
     listen.listen.mode = .settling_only;
     try s.recordSend(listen);
     try std.testing.expectError(error.UnexpectedMessage, s.recordSend(listen));

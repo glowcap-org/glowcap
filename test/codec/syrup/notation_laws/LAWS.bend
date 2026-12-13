@@ -25,6 +25,7 @@ type Token is Data:
 # The generic grammar permits any value as a key or record head.
 type State is Data:
   Outside{}
+  Finished{}
   Items{outer: State}
   Fields{outer: State}
   WantKey{outer: State}
@@ -33,6 +34,8 @@ type State is Data:
 
 def complete(+state: State) -> State:
   match state:
+    case Outside{}: Finished{}
+    case Finished{}: Malformed{}
     case WantKey{outer}: WantValue{outer}
     case WantValue{outer}: WantKey{outer}
     case _: state
@@ -40,6 +43,7 @@ def complete(+state: State) -> State:
 def begin(+state: State, group: Group) -> State:
   match state group:
     case Malformed{} _: Malformed{}
+    case Finished{} _: Malformed{}
     case _ Brackets{}: Items{state}
     case _ Braces{}: WantKey{state}
     case _ Angles{}: Fields{state}
@@ -125,6 +129,24 @@ law arbitrary_between_token_whitespace_preserves_the_scan:
   for +tokens: List<&2, Token>
   for +state: State
   {scan(compact(tokens), state) == scan(tokens, state) : State}
+
+# The framed input contains exactly one concrete value. A finished value
+# and an empty document are distinct, even with arbitrary gaps. A second
+# root cannot become part of the first by adding any number of groups.
+def finish(suffix: List<&2, Token>) -> State:
+  match suffix:
+    case Nil{}: Finished{}
+    case _ <> _: Malformed{}
+
+law an_atom_completes_one_document:
+  for +suffix: List<&2, Token>
+  {scan(Atomic{} <> suffix, Outside{}) == finish(compact(suffix)) : State}
+
+law only_gaps_can_follow_any_finished_value:
+  for +prefix: List<&2, Token>
+  for +suffix: List<&2, Token>
+  for accepted: {scan(prefix, Outside{}) == Finished{} : State}
+  {scan(List.append(&2, Token, prefix, suffix), Outside{}) == finish(compact(suffix)) : State}
 
 # Concrete ASCII punctuation. None of these tests applies inside an atom.
 type Delimiter is Data:
