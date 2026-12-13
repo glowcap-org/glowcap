@@ -221,3 +221,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Asked<P> {
 		}
 	}
 }
+
+impl<P: Tasks + Deadline + Clone + 'static> Drop for Asked<P> {
+	fn drop(&mut self) {
+		// A disconnected page can lose its last reference without a Release.
+		// The Host frees this actor inside a callback. Use the ordinary leave
+		// task so Unfollow and replenishing the spare actor run after it returns.
+		self.let_go();
+	}
+}

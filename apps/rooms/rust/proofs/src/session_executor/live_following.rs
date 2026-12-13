@@ -341,6 +341,14 @@ pub(super) async fn run() {
 					passing.release().await.unwrap();
 				}
 
+				// A page can also disappear without sending Release. Losing its
+				// last reference must return the reader slot outside the Host callback.
+				let vanished = page.live_following(&later).await.unwrap();
+				reads(&vanished, |read| read.copy.is_some()).await;
+				drop(vanished);
+				environment::yield_turn().await;
+				assert_eq!(*trouble.borrow(), ["retire a followed live object's copy"]);
+
 				// The process's paused access refuses a new follow. After the
 				// resume, the next view to want the object asks again for every
 				// view that holds it.
