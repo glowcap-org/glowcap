@@ -3,7 +3,7 @@ import { composerReadDraft, composerStopReadingDraft } from "../../lib/text/cont
 import { fail } from "../support/fail.ts";
 
 interface SpeechProbe {
-	spoken: { text: string; local: boolean }[];
+	spoken: { text: string; local: boolean; preferred: boolean }[];
 	cancelled: number;
 	voicesReady(): void;
 	finish(index: number): void;
@@ -12,7 +12,7 @@ interface SpeechProbe {
 export async function installDraftSpeech(tab: Page): Promise<void> {
 	await tab.addInitScript(() => {
 		class Utterance {
-			voice?: { localService: boolean };
+			voice?: { localService: boolean; lang: string };
 			onend?: () => void;
 			constructor(readonly text: string) {}
 		}
@@ -33,13 +33,18 @@ export async function installDraftSpeech(tab: Page): Promise<void> {
 			getVoices: () =>
 				ready
 					? [
-						{ lang: "en-US", localService: false, default: true },
-						{ lang: "en-US", localService: true, default: false },
+						{ lang: navigator.language, localService: false, default: true },
+						{ lang: "en-GB", localService: true, default: true },
+						{ lang: navigator.language, localService: true, default: false },
 					]
 					: [],
 			speak: (utterance: Utterance) => {
 				utterances.push(utterance);
-				record.spoken.push({ text: utterance.text, local: utterance.voice?.localService === true });
+				record.spoken.push({
+					text: utterance.text,
+					local: utterance.voice?.localService === true,
+					preferred: utterance.voice?.lang === navigator.language,
+				});
 			},
 			cancel: () => record.cancelled++,
 		});
@@ -81,7 +86,10 @@ export async function proveDraftSpeech(tab: Page): Promise<void> {
 	await read.click();
 	await stop.waitFor();
 	const first = await probe();
-	if (first.spoken.length !== 1 || first.spoken[0].text !== draft || !first.spoken[0].local) {
+	if (
+		first.spoken.length !== 1 || first.spoken[0].text !== draft || !first.spoken[0].local ||
+		!first.spoken[0].preferred
+	) {
 		fail("draft playback did not give the draft to the device voice");
 	}
 	await stop.click();

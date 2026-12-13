@@ -32,8 +32,7 @@ export function DraftSpeechButton({ text, mobile }: { text: string; mobile: bool
 	useEffect(() => {
 		const speech = globalThis.speechSynthesis;
 		if (speech == null || typeof SpeechSynthesisUtterance !== "function") return;
-		const language = document.documentElement.lang || navigator.language;
-		const findVoice = () => setVoice(localVoice(speech, language));
+		const findVoice = () => setVoice(localVoice(speech, navigator.language));
 		findVoice();
 		speech.addEventListener("voiceschanged", findVoice);
 		return () => speech.removeEventListener("voiceschanged", findVoice);
