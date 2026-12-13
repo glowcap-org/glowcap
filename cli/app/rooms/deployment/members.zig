@@ -17,6 +17,7 @@ pub const agent_image = "glowcap-rooms-member-bot";
 const agent_context = "bot-image";
 
 pub const Verb = enum {
+    admin,
     init,
     up,
     status,
@@ -34,6 +35,7 @@ pub const Verb = enum {
 };
 
 pub fn perform(state: Config, docker: Docker, parsed: *Parsed, verb: Verb) !void {
+    if (verb == .admin) return @import("admin.zig").serve(state, docker, if (parsed.repeated.get("room")) |values| values.items else &.{});
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     const names = if (parsed.positionals.len == 0 and verb == .status) try inventory(state, false) else if (verb == .session) parsed.positionals[0..1] else parsed.positionals;
     for (names) |nick| {
@@ -64,7 +66,7 @@ pub fn perform(state: Config, docker: Docker, parsed: *Parsed, verb: Verb) !void
 /// The operator's copy of the agents' Dockerfile, made once from the installed
 /// example and never rewritten, as the override is. Its build arguments choose
 /// the agent, so the operator edits them here.
-fn agentDockerfile(state: Config) !void {
+pub fn agentDockerfile(state: Config) !void {
     const dockerfile = agent_context ++ "/Dockerfile";
     if (try state.exists(dockerfile)) return;
     const context = try state.dir.createDirPathOpen(state.io, agent_context, .{});
@@ -78,7 +80,7 @@ fn agentDockerfile(state: Config) !void {
 
 /// One build per `bots up`, before any member starts. Docker's layer cache
 /// makes an unchanged Dockerfile on an unchanged selection a few seconds.
-fn buildAgent(state: Config, docker: Docker) !void {
+pub fn buildAgent(state: Config, docker: Docker) !void {
     try operations.tagSelected(docker);
     const context = try std.Io.Dir.path.join(state.gpa, &.{ state.path, agent_context });
     docker.run(&.{ "build", "--tag", agent_image, context }, 1800) catch |err| {
@@ -117,14 +119,14 @@ pub fn inventory(state: Config, require_id: bool) ![]const []const u8 {
     return names.items;
 }
 
-fn validName(nick: []const u8) bool {
+pub fn validName(nick: []const u8) bool {
     if (nick.len == 0 or nick.len > 32 or nick[0] == '-') return false;
     for (nick) |c| if (!std.ascii.isLower(c) and !std.ascii.isDigit(c) and c != '-') return false;
     for ([_][]const u8{ "room", "here", "all", "everyone", "channel" }) |name| if (std.mem.eql(u8, name, nick)) return false;
     return true;
 }
 
-fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms: []const []const u8, locator: ?[]const u8, command: []const []const u8) !void {
+pub fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms: []const []const u8, locator: ?[]const u8, command: []const []const u8) !void {
     const path = try std.Io.Dir.path.join(state.gpa, &.{ state.path, "bots", nick });
     const dir = if (verb == .init or verb == .up)
         try std.Io.Dir.cwd().createDirPathOpen(state.io, path, .{ .permissions = .fromMode(0o700) })
@@ -138,6 +140,7 @@ fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms: []
     var lock: ?state_lock.Guard = if (verb.mutating()) try state_lock.tryAcquire(member.io, member.path) else null;
     defer if (lock) |*guard| guard.deinit();
     if (verb == .init or verb == .up) {
+        if (verb == .up and try member.exists("admin-inbox")) return error.ReservedAdminInbox;
         try prepare(member);
         // Docker will key volumes and a session grant to this project ID.
         // Commit its path through the configured deployment, including on a
@@ -147,7 +150,7 @@ fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms: []
         try state.syncDirectory(".");
     }
     const project = try projectName(state, nick);
-    if (verb == .init and rooms.len == 0 and locator == null) {
+    if (verb == .init and rooms.len == 0 and locator == null and !try member.exists("admin-inbox")) {
         try stdout(state.io, try state.gpa.print("{s}: configure {s}/bot.env and {s}/agent-home\n", .{ nick, path, path }));
         return;
     }
@@ -158,7 +161,7 @@ fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms: []
             try provision(member, compose, nick, rooms, locator);
             if (verb == .up) try compose.run(&.{ "up", "-d", "--wait", "--wait-timeout", "120", "bot" }, 150);
         },
-        .status => unreachable,
+        .status, .admin => unreachable,
         .session => {
             // Keep a nested command's positional arguments after its own --.
             // Session ready reads a file and takes no workspace flag.
@@ -240,11 +243,11 @@ fn isHex(bytes: []const u8) bool {
     return true;
 }
 
-/// A saved link belongs to the project that issued it, so a member holding a
-/// link without its project id is refused before any member or image is touched.
+/// A session-only inbox has no link. Its marker still binds it to the
+/// saved project, so never silently replace its identity during recovery.
 fn checkProject(member: Config) !void {
-    if (!try member.exists("project-id") and try member.exists("bot-link")) {
-        log.err(member.io, "restore the member's saved project-id before starting its session. The bot link belongs to the original project", .{});
+    if (!try member.exists("project-id") and (try member.exists("bot-link") or try member.exists("admin-inbox"))) {
+        log.err(member.io, "restore the member's saved project-id before starting its session. The session belongs to the original project", .{});
         return error.BotProjectMissing;
     }
 }
@@ -292,7 +295,7 @@ const Compose = struct {
         return std.mem.concat(self.docker.gpa, []const u8, &.{ self.base, prefix, extra });
     }
 
-    fn session(self: Compose, extra: []const []const u8, seconds: i64) ![]const u8 {
+    pub fn session(self: Compose, extra: []const []const u8, seconds: i64) ![]const u8 {
         return self.docker.sessionResult(try self.sessionArgs(extra), seconds);
     }
 };
@@ -328,7 +331,8 @@ fn provision(member: Config, compose: Compose, nick: []const u8, rooms: []const 
             try stdout(member.io, try member.gpa.print("{s}: confirmed room {d} of {d}\n", .{ nick, index + 1, rooms.len }));
         }
     }
-    if (!has_link) {
+    // The host reads the inbox directly. No agent needs a collaborator grant.
+    if (!has_link and !try member.exists("admin-inbox")) {
         const link = compose.session(&.{ "access", "issue", "--dir=/session-state", "--label=bot", "--id=deployment-bot", "--rights=collaborator", "--allow=readFile" }, 55) catch |err| {
             log.err(member.io, "inspect the saved grant with deployment bots session {s} -- access list. See Recover a missing member link in the deployment guide", .{nick});
             return err;

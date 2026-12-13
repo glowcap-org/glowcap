@@ -26,6 +26,14 @@ behavior exercised on each wire profile.
 | [Pipelining](session/forward_laws/LAWS.bend) | Queue transfers conserve every occurrence across arbitrary chains. A terminal outcome owns later work. | [Remote forwarding](engine/peer/pipeline_remote_forward_test.zig) and [failure](engine/peer/pipeline_undeliverable_test.zig) |
 | [Answer batches](session/answer_batch_laws/LAWS.bend) | For any observed slot, duplicates reject the batch and invalid entries preserve its incarnation. | [Prepared GC](session/gc_prepared_test.zig) |
 
+### Rooms bot management
+
+The [confirmation laws](rooms/admin_laws/LAWS.bend) follow one challenge
+through arbitrary attempts. Only its first valid confirmation can release
+the command. Expiry, replacement and restart invalidate it. The model takes
+the classification of each attempt as input. The [host scenario](../tools/check/deployment/members.py)
+checks session evidence, journal dismissal and which Compose projects change.
+
 ### Rooms bot answer writes
 
 A blocked stdin batch expires independently of the ordered stdout publication
