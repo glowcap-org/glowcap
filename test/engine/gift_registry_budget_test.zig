@@ -77,7 +77,9 @@ test "gift byte admission charges a replacement once and retains the other rows"
         errdefer model.freeReference(allocator, initial);
         try registry.depositOwned(allocator, .{}, null, "gift", initial);
     }
-    for ([_][]const u8{ "large message replacement", "Large message replacement", "small" }) |message| {
+    // The accounting law covers arbitrary replacement charges. Exercise
+    // the owned-value replacement at equal cost, then with growth and shrinkage.
+    for ([_][]const u8{ "OLD", "large message replacement", "small" }) |message| {
         const before = registry.retainedBytes();
         const exact = before - prior.len + message.len;
         const incoming = try ownedBroken(allocator, message);

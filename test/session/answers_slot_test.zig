@@ -9,12 +9,6 @@ const model = glowcap.ocapn.model;
 const answers = glowcap.ocapn.session;
 const slot = glowcap.ocapn.session.slot;
 
-test "pending inbound answer is Slot.remote_unresolved" {
-    const s = answers.pendingInboundSlot(.from(11));
-    try std.testing.expect(slot.toReference(s).? == .promise);
-    try std.testing.expectEqual(@as(slot.Position, 11), slot.position(s));
-}
-
 test "answerSlot maps AnswerStatus onto remote-mint Slot arms" {
     try std.testing.expectEqual(slot.Slot{ .remote_unresolved = 11 }, answers.answerSlot(.from(11), .pending));
     try std.testing.expectEqual(slot.Slot{ .remote_value = 11 }, answers.answerSlot(.from(11), .fulfilled));
@@ -32,7 +26,9 @@ test "answerSlot maps AnswerStatus onto remote-mint Slot arms" {
 test "pending inbound answer through real syrup codec matches answer oracle fixture" {
     const allocator = std.testing.allocator;
     const fixture = protocol_oracle.fixtureByName("op_resolve_fulfill_promise.bin").?;
-    const reference = slot.toReference(answers.pendingInboundSlot(.from(11))).?;
+    const pending = answers.pendingInboundSlot(.from(11));
+    try std.testing.expectEqual(@as(slot.Position, 11), slot.position(pending));
+    const reference = slot.toReference(pending).?;
     const encoded = try session_harness.encodeFulfillRef(allocator, reference);
     defer allocator.free(encoded);
     try std.testing.expectEqualStrings(fixture.bytes(), encoded);

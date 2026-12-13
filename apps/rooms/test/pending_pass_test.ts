@@ -23,33 +23,18 @@ function manual() {
 	};
 }
 
-Deno.test("a pending pass that is cancelled never runs", () => {
-	const clock = manual();
-	const pass = new PendingPass(clock.arm);
-	let ran = 0;
-	pass.start(() => ran += 1);
-	pass.cancel();
-	clock.fire();
-	assert(ran === 0, "a cancelled pass still ran");
-});
-
-Deno.test("a pending pass that is not cancelled runs once", () => {
-	const clock = manual();
-	const pass = new PendingPass(clock.arm);
-	let ran = 0;
-	pass.start(() => ran += 1);
-	clock.fire();
-	clock.fire();
-	pass.cancel();
-	assert(ran === 1, `the pass ran ${ran} times`);
-});
-
-Deno.test("starting a pass replaces the one pending", () => {
+Deno.test("the pending pass lifecycle uses the scheduler's cancellation", () => {
 	const clock = manual();
 	const pass = new PendingPass(clock.arm);
 	const ran: string[] = [];
 	pass.start(() => ran.push("first"));
 	pass.start(() => ran.push("second"));
+	clock.fire();
+	assert(ran.join() === "second", `ran ${ran.join()}`);
+	clock.fire();
+	pass.cancel();
+	pass.start(() => ran.push("cancelled"));
+	pass.cancel();
 	clock.fire();
 	assert(ran.join() === "second", `ran ${ran.join()}`);
 });

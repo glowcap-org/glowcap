@@ -1,4 +1,5 @@
 import {
+	BINDING_SECONDARY_FAILURE_CAP,
 	BreakCause,
 	BreakContext,
 	BreakOrigin,
@@ -38,34 +39,29 @@ Deno.test("dial reports accept only fresh local route causes", () => {
 	);
 });
 
-Deno.test("secondary failures retain the exact primary, including when frozen", () => {
+Deno.test("a frozen primary keeps the ordered bounded failures and their full count", () => {
 	const primary = Object.freeze(new Error("primary"));
-	const cleanup = new Error("cleanup");
-	assert(retainSecondaryFailure(primary, cleanup) === primary, "the primary error identity changed");
-	assert(secondaryFailures(primary).length === 1, "the cleanup failure was not retained");
-	assert(secondaryFailures(primary)[0] === cleanup, "the exact cleanup error identity changed");
-});
-
-Deno.test("secondary failure retention is bounded and reports the full count", () => {
-	const primary = new Error("primary");
-	for (let index = 0; index < 65; index++) {
-		retainSecondaryFailure(primary, new Error(`cleanup ${index}`));
+	const capacity = BINDING_SECONDARY_FAILURE_CAP;
+	const repeated = new Error("repeated cleanup");
+	const failures = Array.from(
+		{ length: capacity + 1 },
+		(_, index) => index === 0 || index === 2 ? repeated : new Error(`cleanup ${index}`),
+	);
+	assert(retainSecondaryFailure(primary, primary, 99) === primary);
+	assert(secondaryFailureCount(primary) === 0);
+	for (let index = 0; index < failures.length; index++) {
+		const count = index === 0 ? 3 : index === 1 ? 0 : undefined;
+		assert(retainSecondaryFailure(primary, failures[index], count) === primary);
 	}
-	assert(secondaryFailures(primary).length === 64, "secondary retention exceeded its bound");
-	assert(secondaryFailureCount(primary) === 65, "secondary loss was not reported");
-	assert((secondaryFailures(primary)[0] as Error).message === "cleanup 0", "the first consequence moved");
-});
+	assert(retainSecondaryFailure(primary, primary, 99) === primary);
+	assert(secondaryFailureCount(primary) === failures.length + 2);
+	assert(secondaryFailures(primary).length === capacity);
+	assert(secondaryFailures(primary).every((failure, index) => failure === failures[index]));
 
-Deno.test("repeated cleanup failures remain ordered without duplicating the primary", () => {
-	const primary = new Error("primary");
-	const first = new Error("first cleanup");
-	const second = new Error("second cleanup");
-	retainSecondaryFailure(primary, primary);
-	retainSecondaryFailure(primary, first);
-	retainSecondaryFailure(primary, second);
-	assert(secondaryFailures(primary).length === 2, "the retained cleanup count is wrong");
-	assert(secondaryFailures(primary)[0] === first, "the first cleanup failure moved");
-	assert(secondaryFailures(primary)[1] === second, "the second cleanup failure moved");
+	retainSecondaryFailure(primary, new Error("late report"), Number.MAX_SAFE_INTEGER);
+	assert(secondaryFailureCount(primary) === Number.MAX_SAFE_INTEGER);
+	assert(secondaryFailures(primary).length === capacity);
+	assert(secondaryFailures(primary).every((failure, index) => failure === failures[index]));
 });
 
 Deno.test("rollback runs every cleanup and preserves construction as primary", async () => {

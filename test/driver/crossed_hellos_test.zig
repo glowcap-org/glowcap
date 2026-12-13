@@ -39,52 +39,37 @@ fn pid(first: u8) foundation.PeerId {
     return foundation.PeerId.fromBytes(bytes);
 }
 
-test "crossed hellos: the higher-keyed seat aborts its inbound, keeps its outbound" {
+test "crossed hellos settle on the higher identifier's outbound and abort inbound on a tie" {
     const allocator = std.testing.allocator;
-    const designator = "ocapn://partner.example";
+    const destination = target("tcp", "ocapn://partner.example");
+    // A common prefix drives the comparison all the way to the final byte.
+    var bytes: [32]u8 = @splat(3);
+    const lower = foundation.PeerId.fromBytes(bytes);
+    bytes[bytes.len - 1] = 9;
+    const higher = foundation.PeerId.fromBytes(bytes);
 
-    var registry = CrossedHellos{};
-    defer registry.deinit(allocator);
+    var first = CrossedHellos{};
+    defer first.deinit(allocator);
+    try first.reserveOutbound(allocator);
+    first.registerOutbound(destination, lower, .from(1));
 
-    // Our pid (9) is higher than the inbound partner's (1).
-    try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(9), .from(9));
+    var second = CrossedHellos{};
+    defer second.deinit(allocator);
+    try second.reserveOutbound(allocator);
+    second.registerOutbound(destination, higher, .from(2));
 
-    const verdict = registry.checkInbound(target("tcp", designator), pid(1)) orelse
-        return error.ExpectedCollision;
-    try std.testing.expect(verdict.abort_inbound);
-}
+    const first_verdict = first.checkInbound(destination, higher) orelse return error.ExpectedCollision;
+    try std.testing.expect(!first_verdict.abort_inbound);
+    const second_verdict = second.checkInbound(destination, lower) orelse return error.ExpectedCollision;
+    try std.testing.expect(second_verdict.abort_inbound);
+    const tie = second.checkInbound(destination, higher) orelse return error.ExpectedCollision;
+    try std.testing.expect(tie.abort_inbound);
 
-test "crossed hellos: the lower-keyed seat keeps its inbound, aborts its outbound" {
-    const allocator = std.testing.allocator;
-    const designator = "ocapn://partner.example";
-
-    var registry = CrossedHellos{};
-    defer registry.deinit(allocator);
-
-    // Our pid (1) is lower than the inbound partner's (9): the verdict keeps
-    // the inbound, and the host condemns its own outbound dial instead.
-    try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(1), .from(1));
-
-    const verdict = registry.checkInbound(target("tcp", designator), pid(9)) orelse
-        return error.ExpectedCollision;
-    try std.testing.expect(!verdict.abort_inbound);
-}
-
-test "crossed hellos: equal identifiers abort inbound (no live session opens to self)" {
-    const allocator = std.testing.allocator;
-    const designator = "ocapn://partner.example";
-
-    var registry = CrossedHellos{};
-    defer registry.deinit(allocator);
-
-    try registry.reserveOutbound(allocator);
-    registry.registerOutbound(target("tcp", designator), pid(5), .from(5));
-
-    const verdict = registry.checkInbound(target("tcp", designator), pid(5)) orelse
-        return error.ExpectedCollision;
-    try std.testing.expect(verdict.abort_inbound);
+    // An earlier byte outweighs the opposing final byte.
+    bytes[0] = 4;
+    bytes[bytes.len - 1] = 0;
+    const earlier = second.checkInbound(destination, foundation.PeerId.fromBytes(bytes)) orelse return error.ExpectedCollision;
+    try std.testing.expect(!earlier.abort_inbound);
 }
 
 test "crossed hellos: an inbound from an un-dialed partner is no collision" {

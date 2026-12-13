@@ -37,6 +37,32 @@ recovery never dispatches the post again. The managed process checks exercise
 text and file settlement after Close.
 [Direct settlement laws](rooms/direct_settlement_laws/LAWS.bend)
 
+### Rooms pending layout passes
+
+Replacing or cancelling a pending pass withdraws its earlier callback.
+Firing leaves the pending slot empty. The Deno witness exercises cancellation
+and callback delivery through the actual scheduler interface.
+[Pending pass laws](rooms/pending_pass_laws/LAWS.bend)
+
+### Rooms conversation lanes
+
+A started or restored delivery blocks its lane until release. Holding
+triggers in several batches leaves the same unheld suffix as holding them
+together. Rust exercises both admission paths, the exact cursor, and
+selection across busy and idle conversations.
+[Lane laws](rooms/lane_laws/LAWS.bend)
+
+### OCapN Viz timeline bounds and row order
+
+A bound starts with an inherited value until explicitly edited. The most
+recent edit determines the value and sets the explicit flag for any edit
+history. TypeScript exercises construction and successive edits.
+[Temporal bound laws](ocapnviz/temporal_bound_laws/LAWS.bend)
+
+Matching rows follow the override. Unknown and repeated IDs add no rows,
+and unlisted rows keep their insertion order. TypeScript checks the real
+array and override boundaries. [Row order laws](ocapnviz/row_order_laws/LAWS.bend)
+
 ### Rooms bot workspace
 
 The saved directory reaches every room and DM across restarts. Clearing that
@@ -55,6 +81,15 @@ The live witnesses check process reuse across a room and DM, resume after
 restart, stale action refusal, and refusal to send a prompt after a failed
 session save. [Session laws](rooms/bot_workspace_laws/SESSION.bend)
 
+### Binding secondary failures
+
+Cleanup preserves the primary error and retains the earliest eligible
+secondary failures in order. Its reported count includes failures beyond
+the retention limit and saturates at `Number.MAX_SAFE_INTEGER`.
+TypeScript exercises
+the real error object, identity, limits, and asynchronous cleanup.
+[Secondary failure laws](bindings/secondary_failure_laws/LAWS.bend)
+
 ### Spill growth
 
 During an append-only run of non-saturating growth, the sum of old capacities
@@ -66,14 +101,16 @@ events. [Growth laws](foundation/spill_laws/LAWS.bend)
 
 The last stored-resolution hold releases the parked retains. Bend checks
 that releasing the application retain before or after that drop pays the same
-total. The Zig test runs every bounded schedule across both profiles and codecs.
+total. Zig exercises a single hold and repeated mentions with release before,
+between, and after owner settlement across both profiles and codecs.
 [Release laws](engine/held_resolution_laws/LAWS.bend)
 
 ### Loam recovery
 
 When a commit advances the revision, its stamp identifies one ticket by
-store, incarnation, revision, and sequence. Bend proves uniqueness. The Zig
-fixture checks competing tickets and exhaustion at the revision limit.
+store, incarnation, revision, and sequence. Bend proves uniqueness and the
+classification of matching, unchanged, stale, and exhausted tickets. Zig
+exercises the concrete metadata and revision boundaries.
 [Recovery law](loam/core/recovery_laws/LAWS.bend)
 
 ### Loam resource scope
@@ -135,11 +172,22 @@ exercises both receive representations and verifies refusal before an
 answer is installed or an import is introduced.
 [Descriptor laws](session/descriptor_laws/LAWS.bend)
 
+### CapTP slot settlement
+
+Fulfillment and break preserve the mint and position. A terminal binding
+refuses a second settlement. The wire projections follow the mint and binding.
+Zig exercises the transition paths and checks the encoded projections
+against the protocol corpus.
+[Slot laws](session/slot_laws/LAWS.bend)
+
 ### Negotiation laws
 
-Swapping peers preserves candidate order at every rank. The Zig test
-checks the selector on the built-in offers, and the pairing tests
-exercise the handshake. [Rank proof](engine/negotiation_laws/PROOF.bend)
+Swapping peers preserves candidate order at every rank. The selector chooses
+the lowest combined rank for each eligible version and codec. Wire IDs
+break ties. Peers intersect their offered features before applying profile
+restrictions. Zig checks packed values and built-in offers in both orders.
+The pairing tests exercise the handshake.
+[Negotiation proof](engine/negotiation_laws/PROOF.bend)
 
 ### Peer outbound waterline
 
@@ -163,7 +211,7 @@ operation removes the old charge.
 ### Stream framing
 
 Once the body length is known, Bend proves that splitting the input into
-chunks consumes the same number of body bytes. The Zig test checks split
+chunks preserves consumption and whether the body is incomplete. Zig checks split
 prefixes, the body, where the next frame begins, and which buffer lends
 the result. [Body boundary law](foundation/stream_framing_laws/LAWS.bend)
 
@@ -177,6 +225,22 @@ For a fixed queue, splitting a turn budget leaves the same work pending.
 Retrying an exhausted epoch leaves that work queued. The Zig tests exercise
 both drive paths and observe the turns that actually commit.
 [Turn budget laws](driver/turn_budget_laws/LAWS.bend)
+
+### Driver dial plans
+
+Signaling and rendezvous require a key and follow the selected transport
+profile for every address hint and posture. A key locator publishes the
+signing key and the complete caller-supplied address hint. Zig checks key
+parsing, built-in profile dispatch, and publication with and without hints.
+[Dial plan laws](driver/dial_plan_laws/LAWS.bend)
+
+### Crossed hellos
+
+For distinct Public Identifiers, each peer keeps the connection opened by
+the higher-ranked peer. A tie aborts the inbound connection at each seat.
+Zig checks the matching and lifetime of dial registrations and exercises the
+comparison on identifiers that differ at the first and last bytes.
+[Crossed hellos laws](driver/crossed_hellos_laws/LAWS.bend)
 
 ### Loam receipt windows
 

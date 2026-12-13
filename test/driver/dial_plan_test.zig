@@ -127,85 +127,29 @@ test "planAccept tcp: an absent accepted address signs the unreachable-client pl
     try std.testing.expectEqualStrings("", plan.direct_addresses_hint);
 }
 
-test "planAccept keyed-tcp: signs the server key, the accepted address is the hint" {
-    const plan = planAccept(.key, key_designator, "127.0.0.1:6000");
-    try std.testing.expectEqualStrings(key_designator, plan.designator);
-    try std.testing.expectEqualStrings("127.0.0.1:6000", plan.direct_addresses_hint);
+test "planAccept key scheme publishes the caller's complete address hint" {
+    for ([_][]const u8{ "127.0.0.1:7000,[::1]:7001", "" }) |hint| {
+        const plan = planAccept(.key, key_designator, hint);
+        try std.testing.expectEqualStrings(key_designator, plan.designator);
+        try std.testing.expectEqualStrings(hint, plan.direct_addresses_hint);
+    }
 }
 
-test "planAccept iroh: signs the node id and publishes the endpoint's direct addresses" {
-    // A key designator says who this peer is, not where. A third party handed
-    // this locator in a handoff has never spoken to the peer and still has to
-    // dial it, so an accept publishes the addresses it knows. This is the arm
-    // that must not drop them, which would leave a give nobody could dial
-    // without a relay.
-    const plan = planAccept(.key, key_designator, "127.0.0.1:7000,[::1]:7001");
-    try std.testing.expectEqualStrings(key_designator, plan.designator);
-    try std.testing.expectEqualStrings("127.0.0.1:7000,[::1]:7001", plan.direct_addresses_hint);
-}
-
-test "planAccept iroh: an endpoint with no addresses yet publishes none" {
-    // Not a refusal: iroh is peer-id addressed, so an
-    // empty hint is a dial that falls back to discovery rather than one that
-    // cannot happen.
-    const plan = planAccept(.key, key_designator, "");
-    try std.testing.expectEqualStrings(key_designator, plan.designator);
-    try std.testing.expectEqualStrings("", plan.direct_addresses_hint);
-}
-
-test "planDial webrtc: a key designator produces a signaling plan" {
-    const plan = try planDial(transport.webrtc, key_designator, "", .redeem);
-    try std.testing.expectEqual(Shape.signaling, std.meta.activeTag(plan));
-}
-
-test "planDial webrtc: ignores the direct-addresses hint" {
-    const plan = try planDial(transport.webrtc, key_designator, "1.2.3.4:5", .redeem);
-    try std.testing.expectEqual(Shape.signaling, std.meta.activeTag(plan));
-}
-
-test "planDial webrtc: ignores posture (webrtc has no reachability knob)" {
-    const plan = try planDial(transport.webrtc, key_designator, "", .{ .explicit = 3 });
-    try std.testing.expectEqual(Shape.signaling, std.meta.activeTag(plan));
-}
-
-test "planDial webrtc: a non-key designator is DesignatorNotPeerKey" {
-    try std.testing.expectError(error.DesignatorNotPeerKey, planDial(transport.webrtc, "not-a-key", "", .redeem));
-}
-
-test "planDial keyed-relay: a key designator produces a rendezvous plan" {
-    const plan = try planDial(transport.keyed_relay, key_designator, "", .redeem);
-    try std.testing.expectEqual(Shape.rendezvous, std.meta.activeTag(plan));
-}
-
-test "planDial keyed-relay: ignores posture and hint (the relay mapping is host state)" {
-    const plan = try planDial(transport.keyed_relay, key_designator, "1.2.3.4:5", .{ .explicit = 3 });
-    try std.testing.expectEqual(Shape.rendezvous, std.meta.activeTag(plan));
-}
-
-test "planDial noise-relay: shares rendezvous shape and validates the responder key" {
-    const plan = try planDial(transport.noise_relay, key_designator, "", .redeem);
-    try std.testing.expect(plan == .rendezvous);
-    try std.testing.expectError(
-        error.DesignatorNotPeerKey,
-        planDial(transport.noise_relay, "not-a-key", "", .redeem),
-    );
-}
-
-test "planDial keyed-relay: a non-key designator is DesignatorNotPeerKey" {
-    try std.testing.expectError(error.DesignatorNotPeerKey, planDial(transport.keyed_relay, "not-a-key", "", .redeem));
-}
-
-test "planAccept webrtc: signs the server key, and its netlayer offers no address to publish" {
-    // Empty because a `webrtc` peer is reached through a signaling exchange and
-    // has no dialable address to give (ADR-0035), and its resident reports
-    // exactly that. The planner does not filter by transport: it publishes whatever
-    // the netlayer, or, on the byte-fed path, the embedder that owns the
-    // transport, said this side is reachable at. Which hints a locator carries
-    // is the netlayer's business, so a second table here could only drift from
-    // the vtable that produces the value.
-    const plan = planAccept(.key, key_designator, "");
-    try std.testing.expectEqualStrings(key_designator, plan.designator);
-    try std.testing.expectEqualStrings("", plan.direct_addresses_hint);
+test "planDial signaling and rendezvous use the built-in profile and require a key" {
+    const routes = [_]struct { symbol: []const u8, shape: Shape }{
+        .{ .symbol = transport.webrtc, .shape = .signaling },
+        .{ .symbol = transport.keyed_relay, .shape = .rendezvous },
+        .{ .symbol = transport.noise_relay, .shape = .rendezvous },
+    };
+    for (routes) |route| {
+        const hint = "1.2.3.4:5";
+        const plan = try planDial(route.symbol, key_designator, hint, .explicit_none);
+        try std.testing.expectEqual(route.shape, std.meta.activeTag(plan));
+        try std.testing.expectError(
+            error.DesignatorNotPeerKey,
+            planDial(route.symbol, "not-a-key", hint, .explicit_none),
+        );
+    }
 }
 
 test "admitDial: a route bundle has no single channel to open" {

@@ -16,15 +16,21 @@ test "loam receipt window keeps exact outcomes and never reopens expired sequenc
         try std.testing.expectEqual(@as(u64, sequence + 1), window.next);
         const kept = @min(sequence, Window.capacity);
         try std.testing.expectEqual(kept, @as(usize, window.count));
-        const first = sequence + 1 - kept;
-        for (1..sequence + 1) |prior| {
-            if (prior < first) {
-                try std.testing.expectError(error.ReceiptExpired, window.lookup(prior));
-            } else {
+        // The retry laws cover every shift. Check the real layout at fill,
+        // first eviction, and after a full rotation of the retained window.
+        if (sequence == 1 or sequence == Window.capacity or
+            sequence == Window.capacity + 1 or sequence == 3 * Window.capacity)
+        {
+            const first = sequence + 1 - kept;
+            if (first > 1) {
+                try std.testing.expectError(error.ReceiptExpired, window.lookup(1));
+                try std.testing.expectError(error.ReceiptExpired, window.lookup(first - 1));
+            }
+            for (first..sequence + 1) |prior| {
                 try std.testing.expectEqualDeep(receipt(prior), (try window.lookup(prior)).?);
             }
+            try std.testing.expectError(error.OperationOutOfOrder, window.lookup(window.next + 1));
         }
-        try std.testing.expectError(error.OperationOutOfOrder, window.lookup(window.next + 1));
     }
 
     var exhausted: Window = .{ .next = std.math.maxInt(i64) };

@@ -102,34 +102,28 @@ test "access policy validates runtime schemas values and requirements" {
     try std.testing.expectError(error.NonCanonicalSchema, Policy.init(bad));
 }
 
-test "an effect passes the intersection exactly when it passes both parent policies" {
+test "policy intersection applies the proved rule to effect requirements" {
     const policy = try Policy.init(descriptor);
     const facts = [_]Policy.Bound{ .{ .key = history, .value = 50 }, .{ .key = upload, .value = 100 } };
-    // One bit each for read, the floor, and the ceiling.
-    var parents: [8]Policy.Value = undefined;
-    for (&parents, 0..) |*parent, mask| {
-        parent.* = try policy.value(if (mask & 1 != 0) &.{read} else &.{}, &.{
-            .{ .key = history, .value = if (mask & 2 != 0) 50 else 51 },
-            .{ .key = upload, .value = if (mask & 4 != 0) 100 else 99 },
-        });
-    }
-    for (parents, 0..) |left, a| for (parents, 0..) |right, b| {
-        const common = try policy.intersect(left, right);
-        for (0..parents.len) |requested| {
-            const effect: Policy.Requirement = .{
-                .permissions = if (requested & 1 != 0) &.{read} else &.{},
-                .facts = switch (requested & 6) {
-                    2 => facts[0..1],
-                    4 => facts[1..2],
-                    6 => &facts,
-                    else => &.{},
-                },
-            };
-            try std.testing.expectEqual(requested & ~a == 0, try policy.allows(left, effect));
-            try std.testing.expectEqual(requested & ~b == 0, try policy.allows(right, effect));
-            try std.testing.expectEqual(requested & ~(a & b) == 0, try policy.allows(common, effect));
-        }
+    const accepted = try policy.value(&.{read}, &facts);
+    const effect: Policy.Requirement = .{ .permissions = &.{read}, .facts = &facts };
+    try std.testing.expect(try policy.allows(try policy.intersect(accepted, accepted), effect));
+
+    // Bend covers combinations. Observe each distinct kind of denial in Zig.
+    const refusals = [_]Policy.Value{
+        try policy.value(&.{}, &facts),
+        try policy.value(&.{read}, &.{ .{ .key = history, .value = 51 }, facts[1] }),
+        try policy.value(&.{read}, &.{ facts[0], .{ .key = upload, .value = 99 } }),
     };
+    for (refusals) |refused| {
+        try std.testing.expect(!try policy.allows(refused, effect));
+        try std.testing.expect(!try policy.allows(try policy.intersect(accepted, refused), effect));
+        try std.testing.expect(!try policy.allows(try policy.intersect(refused, accepted), effect));
+    }
+    const rejected_bounds = try policy.intersect(refusals[1], refusals[2]);
+    try std.testing.expect(try policy.allows(rejected_bounds, .{ .permissions = &.{read}, .facts = &.{} }));
+    try std.testing.expect(!try policy.allows(rejected_bounds, .{ .permissions = &.{}, .facts = facts[0..1] }));
+    try std.testing.expect(!try policy.allows(rejected_bounds, .{ .permissions = &.{}, .facts = facts[1..2] }));
 }
 
 test "access policy copies descriptors and handles full width limits" {

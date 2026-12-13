@@ -33,7 +33,9 @@ test "session validates gc export positions and deltas align" {
 test "bulk GC debits only the releasable references in each direction" {
     const allocator = std.testing.allocator;
     for ([_]model.CaptpVersion{ .v1_0, .next }) |profile| {
-        for ([_][]const u64{ &.{1}, &.{2}, &.{ 1, 1 } }) |deltas| {
+        // Bend accounts for arbitrary partitions. Keep the real single-delta
+        // and repeated-position dispatches, both spending the same total.
+        for ([_][]const u64{ &.{2}, &.{ 1, 1 } }) |deltas| {
             var s = session.Session.initWith(allocator, .{ .captp_version = profile });
             defer s.deinit();
             const imported: model.ImportPosition = .from(3);
@@ -42,11 +44,7 @@ test "bulk GC debits only the releasable references in each direction" {
             try s.reserveExport(exported);
             const baseline = s.exportRefcount(exported);
             try std.testing.expectEqual(@as(u64, 1), baseline);
-            const mentions = blk: {
-                var total: u64 = 0;
-                for (deltas) |delta| total += delta;
-                break :blk total;
-            };
+            const mentions = 2;
             const mention = model.Deliver{
                 .target = .{ .far = .{ .import_position = imported } },
                 .args = &.{.{ .reference = .{ .near = .{ .export_position = exported } } }},

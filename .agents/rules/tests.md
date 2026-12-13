@@ -35,11 +35,11 @@ implementation as the authority in prose.
 
 ## Discipline
 
-- Prefer a [Bend law](../skills/bend-laws/SKILL.md) for deterministic
-  behavior. When changing a covered rule, consolidate repeated cases into
-  its law when the model can express their guarantees. Keep focused
-  implementation witnesses for the distinct paths, effects, and regressions
-  the law cannot exercise.
+- Give deterministic contracts a [Bend law](../skills/bend-laws/SKILL.md)
+  across the project, including contracts now covered by unit tests.
+  Consolidate examples in the owning law when it can express their guarantees.
+  Keep focused witnesses for each distinct implementation path and for
+  effects and regressions that require executable evidence.
 - A proof that reads rendered prose does so through the catalog or a marker
   the catalog owns. Rewording user-visible text means sweeping the test page
   helpers for the replaced wording in the same change, or the mismatch reads as
@@ -83,6 +83,8 @@ implementation as the authority in prose.
 - `test/net`: framing, pump, TCP, and the completion loop.
 - `test/driver`: driver loopback and application verbs over real sockets.
 - `test/rooms`: Bend laws for Rooms product and runtime behavior.
+- `test/ocapnviz`: Bend laws for OCapN Viz state and interactions.
+- `test/bindings`: Bend laws for binding contracts.
 - `test/cli`: hermetic CLI goldens via `zig build cli-test`, using
   `cli/test_api.zig` in-process, outside `all_test`.
 - `test/c_abi`: C ABI layout and ownership vocabulary.
