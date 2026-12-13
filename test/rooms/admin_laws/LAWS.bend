@@ -157,9 +157,12 @@ law the_delivery_barrier_separates_queued_from_later_replies:
     later_than_offer(Proposal{command,opening,rank,challenge}, Nat.add(rank,1n+gap))] ==
    [False{}, True{}] : List<&2, Bool>}
 
-# A later affirmative releases the exact proposal once. All subsequent
-# history, including another affirmative, starts with an empty slot.
+# Delivery supersedes any earlier slot. This covers a revised plan and
+# a clarification that repeats the original command with a later barrier.
+# The lifetime at reply time still comes from the original expiry.
+# A later affirmative releases the exact command once.
 law a_later_owner_yes_executes_the_delivered_proposal_once:
+  for prior: Pending
   for +command: Command
   for +opening: Nat
   for +barrier: Nat
@@ -168,7 +171,7 @@ law a_later_owner_yes_executes_the_delivered_proposal_once:
   for +challenge: Challenge
   for +rest: List<&2, InboxRow>
   {run(Presented{True{}, Proposal{command,opening,barrier,challenge}} <>
-       Reply{opening,Nat.add(barrier,1n+gap),1n+left,Yes{}} <> rest, Empty{}) ==
+       Reply{opening,Nat.add(barrier,1n+gap),1n+left,Yes{}} <> rest, prior) ==
    command <> run(rest, Empty{}) : List<&2, Command>}
 
 law only_an_issued_matching_code_can_substitute_for_yes:

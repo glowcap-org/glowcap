@@ -261,17 +261,27 @@ Check the name and assignment in the proposal. Ask for a change or reply `ok do 
 The controller creates the bot, checks its readiness and tells you how to open a DM.
 When you finish, say `tear it down` and check the name before approving removal.
 
-Pi runs once per request with tools, extensions, project context and session storage disabled.
-Your configured provider receives the message, managed names and status, the last bot created here and any pending creation proposal.
+Pi runs with shell access, extensions, project context and session storage disabled. It can ask the controller to check one bot before answering.
+
+Your configured provider receives the message, managed names and status, recent management results from this DM,
+the last bot created here and any pending proposal. A bot lookup also shares readiness, joined rooms and the assignment
+recorded in this inbox. Pending instruction edits omit the text you gave the bot.
 Keep secrets out of requests. Turn this on only if you trust that provider with those details.
 
 You can also set `GLOWCAP_ROOMS_ADMIN_PLANNER` to the absolute path of a trusted executable.
-It runs as the host operator with the operator’s environment. It reads a JSON object on standard input with
-`message`, `bots`, `last_target` and `previous`. The last two fields can be null.
-A previous proposal contains `action`, `name` and `role`. Write one line to standard output within 60 seconds.
+It runs as the host operator with the operator’s environment.
+
+It reads a JSON object on standard input with
+`message`, `bots`, `recent`, `last_target`, `previous` and `observation`. The last three fields can be null.
+A previous proposal contains `action`, `name` and `role`. Optional text can be empty to keep the request within 4 KiB.
+Write one line to standard output within 60 seconds.
 
 - `SAY text` answers a question.
+- `CHECK iris` asks for a status lookup. The controller runs the planner once more with the result in `observation`.
 - `PLAN create iris as Review SQL migrations.` proposes a change. Other changes use the same commands as the table below.
+
+You can ask “Can I get its files back?” without starting over. The original five-minute deadline still applies. Reply with just `yes` or `cancel`.
+If you add a condition to your reply, the controller waits for a separate approval.
 
 The controller parses the proposal and asks you for approval. A planner cannot approve its own output.
 If planning fails, use the direct commands below.

@@ -210,6 +210,17 @@ fn edit(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, member: Config,
     return receipt(state, docker, member, name, message);
 }
 
+/// Both a direct status request and a planner lookup see the same public
+/// assignment. Local instructions and private conversations stay on the host.
+pub fn inspect(state: Config, docker: Docker, name: []const u8) ![]const u8 {
+    if (!members.validName(name)) return error.InvalidAdminAction;
+    if (!try state.exists(try state.gpa.print("bots/{s}", .{name}))) return "Unknown bot. Send list to see managed names.";
+    const member = try child(state, name);
+    defer member.dir.close(state.io);
+    const access = try mode(member) orelse return "This member is outside my management permissions.";
+    return describe(state, docker, member, name, access);
+}
+
 pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: []const []const u8) ![]const u8 {
     const state = inbox.state;
     const docker = inbox.docker;
@@ -217,7 +228,8 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     switch (cmd.action) {
         .list => return list(state, docker),
         .help, .history, .confirm, .cancel => return error.InvalidAdminAction,
-        .status, .create, .start, .stop, .restart, .remove, .restore, .role, .give => {},
+        .status => return inspect(state, docker, name),
+        .create, .start, .stop, .restart, .remove, .restore, .role, .give => {},
     }
     const path = try state.gpa.print("bots/{s}", .{name});
     const exists = try state.exists(path);
@@ -239,7 +251,6 @@ pub fn operate(inbox: admin.Inbox, dm: []const u8, cmd: policy.Command, rooms: [
     const member = try child(state, name);
     defer member.dir.close(state.io);
     const access = try mode(member) orelse return "This member is outside my management permissions.";
-    if (cmd.action == .status) return describe(state, docker, member, name, access);
     if (access == .archived and cmd.action != .restore) return state.gpa.print("{s} is archived. Send restore {s} to bring it back.", .{ name, name });
     if (access != .archived and cmd.action == .restore) return "Use start for a stopped bot.";
     const current = try health(state, docker, member, name);
