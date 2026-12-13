@@ -137,3 +137,14 @@ test "truncate drops the bytes absorbed after a mark and keeps the buffer" {
     try std.testing.expectEqualStrings("12:ab", spill.bytes());
     try std.testing.expectEqual(capacity, spill.buf.len);
 }
+
+test "a drained spill releases burst storage even when shrinking is refused" {
+    var spill: Spill = .{};
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 1, .resize_fail_index = 0 });
+    const allocator = failing.allocator();
+    defer spill.deinit(allocator);
+    try spill.absorbBytes(allocator, &@as([8192]u8, @splat(0)));
+    spill.consume(allocator, spill.len, 256);
+    try std.testing.expect(!spill.isActive());
+    try std.testing.expect(spill.buf.len <= 256);
+}

@@ -142,9 +142,8 @@ pub const SealedChannel = struct {
     /// `plain_used`.
     pending_plain_len: u32 = 0,
     /// Bytes at the front of `plain` a record has written since the last wipe.
-    /// The wipe before the next open and before the scratch moves covers
-    /// exactly these, so a small record never pays for the whole scratch and
-    /// freed scratch never holds plaintext.
+    /// Acknowledgement or failure wipes exactly this span, even when the
+    /// connection stays idle and the scratch is never reused.
     plain_used: u32 = 0,
 
     const Phase = union(enum) {
@@ -283,11 +282,12 @@ pub const SealedChannel = struct {
         return self.plain[0 .. self.pending_plain_len - 1];
     }
 
-    /// Acknowledge the current plaintext borrow. The bytes remain allocated but
-    /// become invalid to the owner. The next record wipe occurs before reuse.
+    /// End the current borrow and erase its plaintext. Until this call,
+    /// retrying upper-layer admission can still read the same record.
     pub fn releasePlaintext(self: *SealedChannel) void {
         std.debug.assert(self.pending_plain_len != 0);
         self.pending_plain_len = 0;
+        self.wipePlain();
     }
 
     /// Whether a handshake message awaits `takeWire`.
@@ -316,7 +316,8 @@ pub const SealedChannel = struct {
             if (self.staged.len < header_need) {
                 const header_remaining = header_need - self.staged.len;
                 if (bytes.len < header_remaining) {
-                    try self.staged.absorbBytesPrecise(gpa, bytes);
+                    try self.staged.ensureUnusedCapacityBounded(gpa, bytes.len, header_need);
+                    self.staged.absorbBytesAssumeCapacity(bytes);
                     return .{ .consumed = bytes.len, .event = .need_input };
                 }
             }
@@ -343,7 +344,7 @@ pub const SealedChannel = struct {
             // but none from this one. Reserve every allocation the completed
             // unit can need before committing this call's suffix, so OOM keeps
             // the exact caller slice retryable.
-            try self.staged.ensureUnusedCapacityPrecise(gpa, take);
+            try self.staged.ensureUnusedCapacityBounded(gpa, take, unit_len);
             if (self.staged.len + take >= unit_len) {
                 try self.ensurePlainCapacityForUnitLen(gpa, unit_len);
             }
@@ -454,11 +455,8 @@ pub const SealedChannel = struct {
                 const plain_len = body_len -| noise.tag_bytes;
                 // Reserve the plaintext scratch before touching cipher state,
                 // so an allocation failure leaves the record staged and
-                // retryable. No borrow is live here, the previous record's
-                // plaintext expired when this call began, so it is wiped
-                // before the scratch moves, and a burst-grown scratch may
-                // also shrink back to steady for a small record.
-                self.wipePlain();
+                // retryable. The previous borrow ended before ingest.
+                std.debug.assert(self.plain_used == 0);
                 if (plain_len > self.plain.len) {
                     self.plain = try gpa.realloc(self.plain, plain_len);
                 } else if (self.plain.len > steady_plain_bytes and plain_len <= steady_plain_bytes) {
@@ -483,14 +481,13 @@ pub const SealedChannel = struct {
         const body_len = unit_len - noise.record_header_bytes;
         const plain_len = body_len -| noise.tag_bytes;
         if (plain_len > self.plain.len) {
-            self.wipePlain();
+            std.debug.assert(self.plain_used == 0);
             self.plain = try gpa.realloc(self.plain, plain_len);
         }
     }
 
     /// Zero the plaintext a record wrote into the scratch and nothing past
-    /// it. It runs before the next record opens and before the scratch is
-    /// moved, since a move copies the scratch and frees the old block as is.
+    /// it. A refused open may have written bytes without issuing a borrow.
     fn wipePlain(self: *SealedChannel) void {
         std.crypto.secureZero(u8, self.plain[0..self.plain_used]);
         self.plain_used = 0;
@@ -579,6 +576,7 @@ pub const SealedChannel = struct {
         }
         self.phase = .failed;
         self.pending_plain_len = 0;
+        self.wipePlain();
         std.crypto.secureZero(u8, self.pending[0..]);
         self.pending_len = 0;
     }

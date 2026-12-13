@@ -26,6 +26,37 @@ test "list pointer round-trips offset, element size, and count" {
     try std.testing.expectEqual(@as(u29, 42), decoded.count);
 }
 
+test "a metered composite list pays for its tag and elements before returning a view" {
+    const args = [_]model.Argument{ .{ .symbol = "call" }, .{ .boolean = true }, .{ .integer = 5 } };
+    var frame = try capnp.encodeMessage(std.testing.allocator, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(7) },
+        .args = &args,
+    } });
+    defer frame.deinit();
+
+    const message = try capnp.decodeMessageView(frame.view());
+    const list = try capnp.layout.followList(message.reader, message.body, 1);
+    // The fixed charge counts elements, even when each spans several words.
+    // The bounded arithmetic laws cover preflight and the remaining budget.
+    try std.testing.expect(list.count > args.len);
+    const charge = 1 + args.len;
+    var budget: usize = charge - 1;
+    const reader = message.reader.withBudget(&budget);
+    try std.testing.expectError(error.MalformedFrame, capnp.layout.compositeListAt(reader, list));
+    try std.testing.expectEqual(@as(usize, 0), budget);
+    budget = charge;
+    const held = (try capnp.layout.compositeListAt(reader, list)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(args.len, held.element_count);
+    try std.testing.expectEqual(@as(usize, 0), budget);
+    try std.testing.expectError(error.MalformedFrame, reader.word(held.elem(0).data_idx));
+
+    // The span check precedes the element debit even under pressure.
+    var short = reader;
+    short.seg_words = list.data_idx + list.count;
+    budget = 1;
+    try std.testing.expectError(error.Truncated, capnp.layout.compositeListAt(short, list));
+}
+
 test "op:gc-answers round-trips through the Cap'n Proto codec" {
     const allocator = std.testing.allocator;
 

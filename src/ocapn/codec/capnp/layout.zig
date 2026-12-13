@@ -177,7 +177,7 @@ pub const Reader = struct {
     /// Optional per-frame traversal budget, shared by every copy of this reader
     /// (it is a pointer). Null means unmetered: the header-locate reads and the
     /// lazy re-walks run without a counter, because the eager `decode` pass has
-    /// already proven the whole tree fits the budget. `word`/`byteSlice` spend
+    /// already proven the whole tree fits the budget. Word, byte and element reads spend
     /// it when it is set, so the metered eager walk that follows aliasing edges
     /// burns one shared counter and refuses a DAG in bounded time.
     budget: ?*usize = null,
@@ -343,6 +343,10 @@ pub fn compositeListAt(reader: Reader, list: ListLoc) Error!?CompositeList {
     if (body != list.count) return Error.MalformedFrame;
     const end = std.math.add(usize, list.data_idx + 1, list.count) catch return Error.Truncated;
     if (end > reader.seg_words) return Error.Truncated;
+    // Every eager walk visits each element. Debit that fixed work once,
+    // after validating the span and before lending a slab or walking any
+    // children. Their word and byte reads still spend the same counter.
+    try reader.spend(tag.element_count);
     return .{
         .tag_idx = list.data_idx,
         .element_count = tag.element_count,

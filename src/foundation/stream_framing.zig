@@ -167,14 +167,10 @@ pub fn completeFirstFrame(
                 return .{ .frame = .{ .body = chunk[used..][0..lacking], .used = used + lacking } };
             }
             const take = @min(lacking, room);
-            // The final size is known once the frame completes, so that growth
-            // is exact. A frame still arriving doubles, so one spread over many
-            // chunks does not reallocate on each.
-            if (take == lacking) {
-                try spill.absorbBytesPrecise(allocator, chunk[used..][0..take]);
-            } else {
-                try spill.absorbBytes(allocator, chunk[used..][0..take]);
-            }
+            // Only the declared frame can use this reservation. Grow in
+            // proportion to received bytes even for a very large declaration.
+            try spill.ensureUnusedCapacityBounded(allocator, take, c.body_start +| c.length);
+            spill.absorbBytesAssumeCapacity(chunk[used..][0..take]);
             used += take;
             if (take < lacking) return .waiting;
             return .{ .frame = .{ .body = spill.bytes()[c.body_start..], .used = used } };
