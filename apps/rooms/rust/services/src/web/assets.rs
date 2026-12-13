@@ -417,7 +417,10 @@ impl Generation {
 			} else {
 				"text/javascript; charset=utf-8"
 			};
-			self.insert(route, Asset::new(body.into(), mime)?)?;
+			let mut asset = Asset::new(body.into(), mime)?;
+			let room = MAX_GENERATION - self.bytes - asset.body.len();
+			self.bytes += asset.compress(room, None)?;
+			self.insert(route, asset)?;
 		}
 		Ok(())
 	}

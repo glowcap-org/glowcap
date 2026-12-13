@@ -230,6 +230,9 @@ export default defineConfig(({ command }) => {
 			minify: "oxc",
 			modulePreload: { polyfill: false },
 			rolldownOptions: {
+				// The document versions these URLs. A lazy chunk importing an
+				// unversioned entry would instantiate a second application.
+				preserveEntrySignatures: "strict",
 				input: { page: entry, ground: groundEntry },
 				output: {
 					format: "es",
