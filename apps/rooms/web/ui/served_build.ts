@@ -13,7 +13,7 @@ export interface PageBuild {
 	/** The build the server serves now, or null without an answer. */
 	served(): Promise<string | null>;
 	/** Whether navigation started. A refused reload keeps watching later builds. */
-	reload(build: string): boolean;
+	reload(build: string, navigate?: () => void): boolean;
 }
 
 /** Whether to reload for `build`. A tab does not retry its last reload target,
@@ -78,9 +78,9 @@ export function servedPageBuild(document: Document): PageBuild | null {
 				return null;
 			}
 		},
-		reload(build) {
+		reload(build, navigate = reloadPage) {
 			if (!mayReloadFor(build, sessionArea)) return false;
-			reloadPage();
+			navigate();
 			return true;
 		},
 	};

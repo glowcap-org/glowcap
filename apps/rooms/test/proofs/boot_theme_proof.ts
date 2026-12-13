@@ -54,7 +54,7 @@ try {
 		await page.evaluate((value) => localStorage.setItem("glowcap-theme", value), theme);
 
 		const cold = await context.newPage();
-		await cold.route("**/page.js", (route) => route.abort());
+		await cold.route("**/page.js*", (route) => route.abort());
 		await cold.goto(`http://127.0.0.1:${httpPort}/`);
 		await cold.waitForSelector("#boot", { state: "attached", timeout: 30_000 });
 		const seen = await cold.evaluate(() => {
@@ -90,7 +90,7 @@ try {
 	// a reader's system setting with one this browser has never been told.
 	const fresh = await browser.newContext();
 	const first = await fresh.newPage();
-	await first.route("**/page.js", (route) => route.abort());
+	await first.route("**/page.js*", (route) => route.abort());
 	await first.goto(`http://127.0.0.1:${httpPort}/`);
 	await first.waitForSelector("#boot", { state: "attached", timeout: 30_000 });
 	const unstamped = await first.evaluate(() => document.documentElement.dataset.theme ?? null);

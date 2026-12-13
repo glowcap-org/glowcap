@@ -9,7 +9,6 @@
 // it is also how this module reports that the bundle arrived at all.
 
 import { invariant } from "../../lib/invariant.ts";
-import { errorMessage } from "../../lib/error_message.ts";
 import { bootCodeMissing } from "../../lib/text/boot.ts";
 import { managedSessionText as managedText } from "../../lib/text/managed_session.ts";
 import { type ReactNode, StrictMode, useLayoutEffect } from "react";
@@ -245,7 +244,7 @@ async function awaitRuntime(boot: () => Promise<unknown>, reload: () => void): P
 				ready = true;
 			} catch (err) {
 				console.error("rooms: the runtime did not come up, retrying:", err);
-				reason = bootCodeMissing(errorMessage(err));
+				reason = bootCodeMissing;
 				if (slow) noteBootDelay(reason, reload);
 				await new Promise((settle) => setTimeout(settle, backoff));
 				backoff = Math.min(backoff * 2, RUNTIME_RETRY_CEILING_MS);
@@ -270,17 +269,28 @@ async function start(): Promise<void> {
 	if (rest != null) globalThis.history.replaceState(globalThis.history.state, "", rest);
 	startOpeningMark();
 	noteBootPhase("peer");
-	await awaitRuntime(async () => {
-		const path = document.documentElement.dataset.roomsWasm;
-		invariant(path != null, "the Rooms page has no application module");
-		await application.loadApplication(fetch(path));
-	}, () => {
+	// Preserve a private session offer across both automatic and manual
+	// recovery. The normal build watcher cannot restore this startup state.
+	const reloadOpening = () => {
 		if (attach != null) {
 			const offered = withSessionOffer(new URL(location.href), attach.capability);
 			globalThis.history.replaceState(globalThis.history.state, "", offered);
 		}
 		reloadPage();
-	});
+	};
+	await awaitRuntime(async () => {
+		const path = document.documentElement.dataset.roomsWasm;
+		invariant(path != null, "the Rooms page has no application module");
+		// Keep the generated bindings and module download concurrent.
+		const module = fetch(path).then(async (response) => {
+			if ((response.status === 404 || response.status === 410) && build != null) {
+				const target = await build.served();
+				if (target != null && target !== build.current) build.reload(target, reloadOpening);
+			}
+			return response;
+		});
+		await application.loadApplication(module);
+	}, reloadOpening);
 	// Finish a previously requested deletion before opening workspace storage.
 	const deleted = await finishBrowserDataDeletion();
 	const resetProblem = syncWorkspaceReset();

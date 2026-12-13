@@ -36,6 +36,14 @@ async fn web_prepares_and_serves_without_a_source_tree_or_compiler() {
 			.kill_on_drop(true).output().await.unwrap();
 		assert!(!refused.status.success());
 		assert_eq!(std::fs::read_link(&current).unwrap(), generation);
+		// Only older chunks survive a deployment. Entry points belong to the current build.
+		use sha2::{Digest, Sha256};
+		let prior = rooms_application::fields::lower_hex(&Sha256::digest(b"old module"));
+		let old = current.join("previous");
+		std::fs::create_dir(&old).unwrap();
+		std::fs::write(old.join("page.js"), "old entry").unwrap();
+		std::fs::write(old.join("chunk-old.js"), "old chunk").unwrap();
+		std::fs::write(old.join(format!("rooms-{prior}.wasm")), "old module").unwrap();
 		let mut options = Web::options(0);
 		options.insert("assets", current.display().to_string());
 		let mut command = Web::command_with(options);
@@ -45,12 +53,19 @@ async fn web_prepares_and_serves_without_a_source_tree_or_compiler() {
 		web.ready().await;
 		assert_eq!(web.status("check-ready").await, "rooms: ready");
 		let application = std::fs::read(current.join("rooms_browser_bg.wasm")).unwrap();
-		use sha2::{Digest, Sha256};
 		let name = format!("rooms-{}.wasm", rooms_application::fields::lower_hex(&Sha256::digest(&application)));
 		let module = web.request("HEAD", &format!("/{name}"), "").await;
 		assert!(module.starts_with("HTTP/1.1 200"));
 		assert!(module.to_lowercase().contains("content-type: application/wasm"));
-		let entry = web.request("GET", "/page.js", "").await;
+		assert!(web.request("GET", &format!("/rooms-{prior}.wasm"), "").await.ends_with("old module"));
+		assert!(web.request("GET", "/chunk-old.js", "").await.ends_with("old chunk"));
+		let revision = std::fs::read_to_string(current.join("revision")).unwrap();
+		let page = web.request("GET", "/", "").await;
+		assert!(page.contains("cache-control: no-store"));
+		for file in ["page.js", "ground.js", "tokens.css"] {
+			assert!(page.contains(&format!("{file}?v={}", revision.trim())));
+		}
+		let entry = web.request("GET", &format!("/page.js?v={}", revision.trim()), "").await;
 		assert!(entry.contains(&format!("\"{name}\"")), "the page must name its own immutable module, relative to its base");
 		assert!(web.request("HEAD", "/fonts/ibm-plex-sans-latin-wght-normal.woff2", "").await.starts_with("HTTP/1.1 200"));
 		assert!(!fixture.0.join("compiler-called").exists(), "prepared serving needs no compiler");

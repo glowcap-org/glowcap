@@ -5,6 +5,32 @@ import { sessionDidNotOpen } from "../../lib/text/session.ts";
 import { withSessionOffer } from "../../web/ui/session_offer.ts";
 
 export async function proveUnavailablePage(browser: Browser, httpPort: number): Promise<void> {
+	// A tab that held an old script across a deployment can lose its
+	// module. Only a changed build justifies a new document.
+	{
+		const context = await browser.newContext();
+		const stale = await context.newPage();
+		let scripts = 0;
+		let misses = 0;
+		const retired = `rooms-${"0".repeat(64)}.wasm`;
+		await stale.route("**/page.js*", async (route) => {
+			if (++scripts !== 1) return await route.continue();
+			const response = await route.fetch();
+			const body = (await response.text())
+				.replace(/dataset.uiBuild="[^"]+"/, 'dataset.uiBuild="source-000000000000"')
+				.replace(/rooms-[a-f0-9]{64}\.wasm/, retired);
+			await route.fulfill({ response, body });
+		});
+		await stale.route(`**/${retired}`, async (route) => {
+			misses++;
+			await route.fulfill({ status: 404 });
+		});
+		await stale.goto(`http://127.0.0.1:${httpPort}/`, { waitUntil: "commit" });
+		await stale.waitForSelector("#sessionSetup", { timeout: 30_000 });
+		if (misses !== 1 || scripts !== 2) fail("a retired module did not recover with exactly one page reload");
+		await context.close();
+	}
+
 	// Disabled scripting and a missing bundle each leave their own explanation.
 	{
 		const off = await browser.newContext({ javaScriptEnabled: false });
@@ -20,7 +46,7 @@ export async function proveUnavailablePage(browser: Browser, httpPort: number): 
 
 		const dark = await browser.newContext();
 		const blind = await dark.newPage();
-		await blind.route("**/page.js", (route) => route.fulfill({ status: 503, body: "" }));
+		await blind.route("**/page.js*", (route) => route.fulfill({ status: 503, body: "" }));
 		await blind.goto(`http://127.0.0.1:${httpPort}/`);
 		if (!await blind.locator(".boot-lost").isVisible()) {
 			fail("a page whose bundle did not load shows a reader nothing at all");
@@ -30,7 +56,7 @@ export async function proveUnavailablePage(browser: Browser, httpPort: number): 
 		}
 		// Reload asks for the bundle again, which is the one act that can help.
 		let asked = false;
-		await blind.unroute("**/page.js");
+		await blind.unroute("**/page.js*");
 		blind.on("request", (request) => {
 			if (new URL(request.url()).pathname === "/page.js") asked = true;
 		});

@@ -122,6 +122,7 @@ impl Assets {
 		if *stop.borrow() {
 			return Ok(None);
 		}
+		let prepared = graph.is_none();
 		let directory = if graph.is_some() {
 			root.join("../../../zig-out/rooms-web/current")
 		} else {
@@ -147,11 +148,20 @@ impl Assets {
 		let result = tokio::task::spawn_blocking(move || {
 			let mut generation = Generation::load_configured(&directory, &browser_admission)?;
 			generation.compress(&earlier)?;
-			Ok(generation)
+			// Current files and their compressed forms have first claim on
+			// the generation budget. A stale tab only needs missing chunks.
+			let overlap = prepared.then(|| generation.retain_chunks(&directory.join("previous")));
+			Ok((generation, overlap))
 		})
 		.await
 		.map_err(|e| e.to_string())
-		.and_then(|r| r);
+		.and_then(|r| r)
+		.map(|(generation, overlap)| {
+			if let Some(Err(error)) = overlap {
+				report(Notice::AssetUnavailable(format!("previous browser chunks: {error}")));
+			}
+			generation
+		});
 		if let Some(owner) = temporary {
 			let cleanup = owner.close().await;
 			match result {
@@ -305,10 +315,7 @@ impl Generation {
 		};
 		let application = read(&bundle.join("rooms_browser_bg.wasm"), MAX_ASSET)?;
 		// Named by its content, and named to the page relative to its base.
-		let application_name = format!(
-			"rooms-{}.wasm",
-			rooms_application::fields::lower_hex(&Sha256::digest(&application))
-		);
+		let application_name = application_name(&application);
 		generation.insert(
 			format!("/{application_name}"),
 			Asset::new(application.into(), "application/wasm")?,
@@ -341,7 +348,12 @@ impl Generation {
 				return Err(format!("browser bundle has no {entry}"));
 			}
 		}
-		let page = text(&bundle.join("page.html"), MAX_ASSET)?;
+		// Stamp entry URLs before hashing inline scripts for the CSP. The
+		// revision is validated above. Imported chunks already carry hashes.
+		let page = text(&bundle.join("page.html"), MAX_ASSET)?
+			.replace("page.js\"", &format!("page.js?v={revision}\""))
+			.replace("ground.js\"", &format!("ground.js?v={revision}\""))
+			.replace("tokens.css\"", &format!("tokens.css?v={revision}\""));
 		let mut html = Asset::new(page.as_bytes().to_vec().into(), "text/html; charset=utf-8")?;
 		html.headers = security(&page)?;
 		generation.insert("/".into(), html)?;
@@ -369,6 +381,46 @@ impl Generation {
 		}
 		Ok(generation)
 	}
+	/// A prepared deployment can retain older chunks across a process
+	/// restart. Never shadow current files or import an old entry point.
+	fn retain_chunks(&mut self, directory: &Path) -> Result<(), String> {
+		let entries = match std::fs::read_dir(directory) {
+			Ok(entries) => entries,
+			Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+			Err(error) => return Err(error.to_string()),
+		};
+		for entry in entries {
+			let entry = entry.map_err(|e| e.to_string())?;
+			let Ok(name) = entry.file_name().into_string() else {
+				continue;
+			};
+			if !leaf(&name)
+				|| ENTRIES.contains(&name.as_str())
+				|| !entry.file_type().map_err(|e| e.to_string())?.is_file()
+			{
+				continue;
+			}
+			let route = format!("/{name}");
+			if self.files.contains_key(&route) {
+				continue;
+			}
+			let wasm = name.starts_with("rooms-") && name.ends_with(".wasm");
+			if !wasm && !name.ends_with(".js") {
+				continue;
+			}
+			let body = read(&entry.path(), MAX_ASSET.min(MAX_GENERATION - self.bytes))?;
+			if wasm && name != application_name(&body) {
+				return Err("retained Wasm does not match its digest".into());
+			}
+			let mime = if wasm {
+				"application/wasm"
+			} else {
+				"text/javascript; charset=utf-8"
+			};
+			self.insert(route, Asset::new(body.into(), mime)?)?;
+		}
+		Ok(())
+	}
 	fn insert(&mut self, path: String, asset: Asset) -> Result<(), String> {
 		if asset.body.len() > MAX_GENERATION - self.bytes {
 			return Err("browser generation exceeds its byte budget".into());
@@ -390,6 +442,12 @@ impl Generation {
 		}
 		Ok(())
 	}
+}
+fn application_name(bytes: &[u8]) -> String {
+	format!(
+		"rooms-{}.wasm",
+		rooms_application::fields::lower_hex(&Sha256::digest(bytes))
+	)
 }
 pub(super) fn read(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
 	let mut bytes = Vec::new();
