@@ -28,10 +28,11 @@ behavior exercised on each wire profile.
 
 ### Rooms bot management
 
-The [confirmation laws](rooms/admin_laws/LAWS.bend) follow one challenge
-through arbitrary attempts. Only its first valid confirmation can release
-the command. Expiry, replacement and restart invalidate it. Given verified session
-evidence, the model checks the opening, code and remaining lifetime.
+The [confirmation laws](rooms/admin_laws/LAWS.bend) compare the commands released
+over arbitrary histories with the proposals the owner approved. A later reply in
+the same opening can release the exact action, name and role once. Queued approvals
+cannot release a new proposal. Cancellation, replacement, expiry and restart invalidate it.
+
 Both health checks must rule out active work before a destructive action. The [host scenario](../tools/check/deployment/members.py)
 checks session evidence, journal dismissal and which Compose projects change.
 

@@ -1,8 +1,10 @@
 """Exercise named member provisioning and isolation through the installed CLI."""
 
 import json
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 
 def named_members(deploy):
@@ -215,7 +217,6 @@ def admin_inbox(deploy):
 
     # A room and a second peer using the same nickname both ask for a bot.
     # Only the DM reached through the deployment session can grant that request.
-    scenario = deploy.scratch / "admin.json"
     case = {
         "owner": status("owner", route("local", "bot-admin", opening, False)),
         "admin": status(
@@ -225,7 +226,7 @@ def admin_inbox(deploy):
         ),
         "fail_first_join": True,
         "dismissed": [14],
-        "busy_before": [7],
+        "busy": [6],
         "inbox": [
             line(1, "create public", kind="room"),
             line(2, "create stranger", target="impostor"),
@@ -245,12 +246,9 @@ def admin_inbox(deploy):
             line(16, "confirm"),
         ],
     }
-    scenario.write_text(json.dumps(case))
     template = "GLOWCAP_ROOMS_BOT_HARNESS=pi\n"
     (deploy.workspace / "bot-admin.env").write_text(template)
-    before = len(deploy.log.read_text())
-    output = deploy.call("bots", "admin", "--room", "workshop", env={"ADMIN_SCENARIO": str(scenario)})
-    assert not json.loads(scenario.read_text())["inbox"]
+    replies, lifecycle, calls = run_admin(deploy, case)
     root = deploy.workspace / "bots"
     assert not (root / "public").exists() and not (root / "stranger").exists()
     assert (root / "iris/bot.env").read_text() == template
@@ -258,32 +256,144 @@ def admin_inbox(deploy):
     assert (root / "iris/admin-access").read_text().strip() == "managed"
     assert not (root / "bot-admin/bot-link").exists()
     assert not (root / "bot-admin/confirmation").exists()
-    calls = [json.loads(line) for line in deploy.log.read_text()[before:].splitlines()]
-    replies = [arg[7:] for args in calls if "reply" in args for arg in args if arg.startswith("--text=")]
-    assert "outside my management" in replies[0], replies
-    assert "This bot is busy" in "".join(replies), replies
-    assert "iris · idle" in "".join(replies) and "iris · archived" in "".join(replies), replies
-    assert "cannot bring myself back" in replies[-2] and "Stopping" in replies[-1], replies
-    codes = [reply.split("Send confirm ")[1].split()[0] for reply in replies if "Send confirm " in reply]
-    assert len(codes) == 2 and all(code not in output.stdout + output.stderr for code in codes)
-    # Each mutation follows the durable dismissal. Removal and self-stop
-    # require the confirmation message, never just the original request.
-    lifecycle = []
-    current = None
-    for args in calls:
-        if "dismiss" in args:
-            current = next(arg for arg in args if arg.startswith("--id="))
-        if "down" in args or ("up" in args and args[-1] == "bot"):
-            lifecycle.append((current, args[args.index("--project-directory") + 1], "down" in args))
+    assert not replies[1] and not replies[2] and not replies[14]
+    assert "outside my management" in replies[3], replies
+    assert "This bot is busy" in replies[6], replies
+    assert "iris · idle" in replies[7] and "iris · archived" in replies[12], replies
+    assert "cannot bring myself back" in replies[15] and "Stopping" in replies[16], replies
     iris = str(root / "iris")
     # A retry after a partial registration must still join the requested room.
     joins = [args for args in calls if "join" in args and iris in args]
     assert ["--room=workshop" in args for args in joins] == [True, True, False, False], joins
     assert lifecycle == [
-        ("--id=5", iris, False),
-        ("--id=8", iris, True),
-        ("--id=9", iris, False),
-        ("--id=11", iris, True),
-        ("--id=13", iris, False),
-        ("--id=16", str(root / "bot-admin"), True),
+        (5, "iris", "up"),
+        (8, "iris", "down"),
+        (9, "iris", "up"),
+        (11, "iris", "down"),
+        (13, "iris", "up"),
+        (16, "bot-admin", "down"),
+    ], lifecycle
+    admin_plans(deploy, case, line)
+
+
+def run_admin(deploy, case, planner=None):
+    """Attribute each private response and lifecycle change to the dismissed request."""
+    scenario = deploy.scratch / "admin.json"
+    scenario.write_text(json.dumps(case))
+    env = {"ADMIN_SCENARIO": str(scenario)}
+    if planner:
+        env["GLOWCAP_ROOMS_ADMIN_PLANNER"] = str(planner)
+    before = len(deploy.log.read_text())
+    output = deploy.call("bots", "admin", "--room", "workshop", env=env)
+    final = json.loads(scenario.read_text())
+    assert not final["inbox"]
+    calls = [json.loads(line) for line in deploy.log.read_text()[before:].splitlines()]
+    replies = {row["id"]: "" for row in case["inbox"]}
+    lifecycle = []
+    codes = set()
+    current = None
+    for args in calls:
+        if "dismiss" in args:
+            current = next(int(arg[5:]) for arg in args if arg.startswith("--id="))
+        if "reply" in args:
+            text = next(arg[7:] for arg in args if arg.startswith("--text="))
+            if "Send confirm " in text:
+                code = text.split("Send confirm ")[1].split()[0]
+                assert code not in output.stdout + output.stderr
+                codes.add(code)
+            replies[current] += text + "\n"
+        if "down" in args or (args[-1] == "bot" and ("up" in args or "stop" in args)):
+            project = args[args.index("--project-directory") + 1]
+            member = Path(project).relative_to(deploy.workspace / "bots")
+            verb = next(arg for arg in args if arg in ("up", "down", "stop"))
+            lifecycle.append((current, str(member), verb))
+    assert len(codes) == sum(row["event"]["notice"]["text"] == "confirm" for row in case["inbox"])
+    case["running"] = final["running"]
+    return replies, lifecycle, calls
+
+
+def admin_plans(deploy, case, line):
+    """A planner proposes a single action. Only a later owner reply may authorize it."""
+    root = deploy.workspace / "bots"
+    (root / "iris/instructions/role.md").write_text("Private host note")
+    planner = deploy.scratch / "proposal fixture"
+    responses = {
+        "Can you make me a writer?": "PLAN create quill as Draft notes.",
+        "Actually, just summarize.": "PLAN create quill as Summarize notes.",
+        "Try two changes.": "PLAN create stray as Take notes.\nPLAN stop iris",
+        "What can you do?": "SAY I can help with assignments.",
+        "I need someone to check the docs.": "PLAN create wren as Review the docs.",
+    }
+    planner.write_text(
+        f"#!{sys.executable}\n"
+        "import json, pathlib, sys\n"
+        "request = json.load(sys.stdin)\n"
+        "with pathlib.Path(__file__).with_suffix('.jsonl').open('a') as log:\n"
+        "    print(json.dumps(request), file=log)\n"
+        f"print({responses!r}[request['message']])\n"
+    )
+    planner.chmod(0o700)
+    case.update(
+        queued=[25],
+        unready=[31],
+        before_approval={26: ("wren", None), 29: ("wren", "Review the docs."), 31: ("wren", "Explain the findings.")},
+        inbox=[
+            line(17, "Can you make me a writer?"),
+            line(18, "Actually, just summarize."),
+            line(19, "cancel"),
+            line(20, "yes"),
+            line(21, "Try two changes."),
+            line(22, "yes"),
+            line(23, "What can you do?"),
+            line(24, "I need someone to check the docs."),
+            line(25, "yes"),  # Already waiting in the inbox when bot-admin asks.
+            line(26, "ok do it"),
+            line(27, "status wren"),
+            line(28, "role wren as Explain the findings."),
+            line(29, "yes"),
+            line(30, "give wren Include next steps."),
+            line(31, "yes"),
+            line(32, "status wren"),
+            line(33, "Can you make me a writer?", kind="room"),
+            line(34, "Can you make me a writer?", target="impostor"),
+            line(35, "status iris"),
+            line(36, "history"),
+            line(37, "tear it down"),
+            line(38, "cancel"),
+            line(39, "stop bot-admin"),
+            line(40, "confirm"),
+        ],
+    )
+    replies, lifecycle, calls = run_admin(deploy, case, planner)
+    requests = [json.loads(row) for row in planner.with_suffix(".jsonl").read_text().splitlines()]
+    assert [request["message"] for request in requests] == list(responses)
+    assert requests[0]["previous"] is None and "iris" in requests[0]["bots"]
+    assert requests[1]["previous"] == {"action": "create", "name": "quill", "role": "Draft notes."}
+    assert requests[2]["previous"] is None
+    assert "Private host note" not in json.dumps([requests, replies])
+    assert "Summarize notes." in replies[18] and "Cancelled" in replies[19], replies
+    assert "Nothing changed" in replies[21] and "I can help with assignments." in replies[23], replies
+    assert all("No matching confirmation" in replies[i] for i in (20, 22, 25)), replies
+    assert "Review the docs." in replies[24] and "Should I go ahead?" in replies[24], replies
+    assert "wren is ready. Open /msg wren" in replies[26], replies
+    assert all(word in replies[27] for word in ("Review the docs.", "#workshop", "· ready")), replies
+    assert "private-peer" not in replies[27] and "departed" not in replies[27]
+    assert "Explain the findings." in replies[28] and "Include next steps." in replies[30], replies
+    assert "couldn't confirm that wren is ready" in replies[31], replies
+    assert all(word in replies[32] for word in ("Explain the findings.", "Include next steps.", "· ready")), replies
+    assert not replies[33] and not replies[34] and "iris" in replies[35]
+    assert all(word in replies[36] for word in ("create wren", "role wren", "give wren")), replies
+    assert "Review the docs." not in replies[36] and "Include next steps." not in replies[36]
+    assert "remove wren" in replies[37] and "Cancelled" in replies[38]
+    assert not (root / "quill").exists() and not (root / "stray").exists()
+    assert (root / "wren/instructions/role.md").read_text() == "Explain the findings.\n\nInclude next steps."
+    assert (root / "wren/admin-access").read_text().strip() == "managed"
+    assert any("join" in args and "--nick=wren" in args and "--room=workshop" in args for args in calls)
+    assert lifecycle == [
+        (26, "wren", "up"),
+        (29, "wren", "stop"),
+        (29, "wren", "up"),
+        (31, "wren", "stop"),
+        (31, "wren", "up"),
+        (40, "bot-admin", "down"),
     ], lifecycle

@@ -51,15 +51,34 @@ pub const Client = struct {
     }
 
     fn readOutput(self: Client, operands: []const []const u8, private: bool, seconds: i64) !Output {
+        return self.collect(try self.args(operands), private, seconds, null);
+    }
+
+    /// A trusted host program receives only the selected request on stdin.
+    /// Reuse the deployment deadline and child reaping for a stalled planner.
+    pub fn plan(self: Client, argv: []const []const u8, input: []const u8) ![]const u8 {
+        // Fit in an empty pipe even if the child never reads it.
+        if (input.len > 4096) return error.PlannerRequestTooLarge;
+        const result = try self.collect(argv, true, 60, input);
+        if (!result.term.success()) return error.PlannerFailed;
+        return result.stdout;
+    }
+
+    fn collect(self: Client, argv: []const []const u8, private: bool, seconds: i64, input: ?[]const u8) !Output {
         const expires = Io.Clock.awake.now(self.io).addDuration(.fromSeconds(seconds));
         var child = try std.process.spawn(self.io, .{
-            .argv = try self.args(operands),
+            .argv = argv,
             .environ_map = self.environ,
-            .stdin = .ignore,
+            .stdin = if (input != null) .pipe else .ignore,
             .stdout = .pipe,
             .stderr = if (private) .ignore else .inherit,
         });
         defer retire(self.io, &child);
+        if (input) |request| {
+            try child.stdin.?.writeStreamingAll(self.io, request);
+            child.stdin.?.close(self.io);
+            child.stdin = null;
+        }
         var buffers: Io.File.MultiReader.Buffer(1) = undefined;
         var reader: Io.File.MultiReader = undefined;
         reader.init(self.gpa, self.io, buffers.toStreams(), &.{child.stdout.?});
@@ -68,6 +87,7 @@ pub const Client = struct {
         // product stdout, and preserve it even when the child times out.
         errdefer if (!private) log.writeMsg(self.io, reader.reader(0).buffered());
         while (reader.fill(256, .{ .deadline = expires.withClock(.awake) })) |_| {
+            if (input != null and reader.reader(0).buffered().len > 4096) return error.PlannerOutputTooLarge;
             if (reader.reader(0).buffered().len > 1024 * 1024) return error.DockerOutputTooLarge;
         } else |err| switch (err) {
             error.EndOfStream => {},

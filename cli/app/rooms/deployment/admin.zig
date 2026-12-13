@@ -10,35 +10,35 @@ const log = @import("../../../operability/log.zig");
 const eql = std.mem.eql;
 const admin = "bot-admin";
 const recovery = "Run glowcap apps rooms deployment bots admin on the host with the same --dir and --room flags.";
-const busy = "This bot is busy. Wait for its work to finish and try again.";
-const unavailable = "I could not verify the bot is idle. Check list before retrying.";
-const help = "Send list, create NAME [as ROLE], start NAME, stop NAME, restart NAME, remove NAME or restore NAME. Removal archives the identity and files. Only members enrolled by the host or created here are available.";
+const operations = @import("admin_operations.zig");
+const planner = @import("admin_planner.zig");
+const help = "I manage this deployment’s bots. Send list to see them, status NAME to check one or history for recent results. I can create NAME as ROLE, give NAME NOTE, replace a role with role NAME as ROLE, start, stop, restart, remove or restore a bot. Removal keeps its files and identity.";
 // Confirmation belongs to one opening and expires with the process.
 // Keep at most one challenge, independent of the per-poll arena.
 const Challenge = struct {
+    history: @import("admin_history.zig").History = .{},
     storage: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
-    pending: ?struct { opening: []const u8, command: policy.Command, code: [16]u8, expires: i96 } = null,
+    pending: ?struct { opening: []const u8, command: policy.Command, code: ?[16]u8, expires: i96, through: u64 } = null,
 
-    fn issue(self: *Challenge, io: std.Io, opening: []const u8, cmd: policy.Command, now: i96) ![16]u8 {
-        var nonce: [8]u8 = undefined;
-        try io.randomSecure(&nonce);
+    fn issue(self: *Challenge, opening: []const u8, cmd: policy.Command, now: i96, through: u64, code: ?[16]u8) !void {
         self.pending = null;
         _ = self.storage.reset(.retain_capacity);
         const gpa = self.storage.allocator();
-        const code = std.fmt.bytesToHex(nonce, .lower);
-        self.pending = .{ .opening = try gpa.dupe(u8, opening), .command = .{ .action = cmd.action, .name = try gpa.dupe(u8, cmd.name) }, .code = code, .expires = now + 300 * std.time.ns_per_s };
-        return code;
+        self.pending = .{ .opening = try gpa.dupe(u8, opening), .command = .{ .action = cmd.action, .name = try gpa.dupe(u8, cmd.name), .role = try gpa.dupe(u8, cmd.role) }, .through = through, .code = code, .expires = now + 300 * std.time.ns_per_s };
     }
 
-    fn consume(self: *Challenge, opening: []const u8, code: []const u8, now: i96) ?policy.Command {
+    // Only a later turn in the same opening can answer. A pre-existing
+    // queued reply cannot answer a question the owner has not seen yet.
+    fn take(self: *Challenge, opening: []const u8, id: u64, now: i96) @TypeOf(self.pending) {
         const saved = self.pending orelse return null;
-        if (now >= saved.expires or !eql(u8, saved.opening, opening) or !eql(u8, &saved.code, code)) return null;
+        if (id <= saved.through) return null;
         self.pending = null;
-        return saved.command;
+        if (now >= saved.expires or !eql(u8, saved.opening, opening)) return null;
+        return saved;
     }
 };
 
-fn child(state: Config, name: []const u8) !Config {
+pub fn child(state: Config, name: []const u8) !Config {
     const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", name });
     return .{
         .dir = try state.dir.openDir(state.io, path, .{ .follow_symlinks = false }),
@@ -83,7 +83,7 @@ pub fn serve(state: Config, docker: Docker, rooms: []const []const u8) !void {
     }
 }
 
-const Inbox = struct {
+pub const Inbox = struct {
     state: Config,
     docker: Docker,
     member: Config,
@@ -94,7 +94,7 @@ const Inbox = struct {
         return compose.session(args, 30);
     }
 
-    fn reply(self: Inbox, dm: []const u8, text: []const u8) !void {
+    pub fn reply(self: Inbox, dm: []const u8, text: []const u8) !void {
         const gpa = self.state.gpa;
         _ = self.session(&.{ "reply", "--dir=/session-state", try gpa.print("--conversation={s}", .{dm}), try gpa.print("--text={s}", .{text}) }) catch |err| {
             if (err == error.Canceled) return err;
@@ -147,20 +147,90 @@ fn poll(state: Config, docker: Docker, rooms: []const []const u8, challenge: *Ch
     };
 }
 
-fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challenge: *Challenge, opening: []const u8) !bool {
+fn affirmative(text: []const u8) bool {
+    const answer = std.mem.trim(u8, text, " .!");
+    for ([_][]const u8{ "yes", "yes please", "yes, please", "go ahead", "ok do it", "ok, do it", "okay do it", "do it" }) |word| {
+        if (std.ascii.eqlIgnoreCase(answer, word)) return true;
+    }
+    return false;
+}
+
+fn propose(inbox: Inbox, req: policy.Request, challenge: *Challenge, opening: []const u8, cmd: policy.Command, coded: bool) !void {
     const state = inbox.state;
     const gpa = state.gpa;
-    var cmd = policy.parse(req.text) orelse policy.Command{ .action = .help };
-    const now = std.Io.Clock.boot.now(state.io).nanoseconds;
-    if (cmd.action == .confirm) {
-        cmd = challenge.consume(opening, cmd.name, now) orelse {
+    const self_stop = eql(u8, cmd.name, admin) and (cmd.action == .stop or cmd.action == .remove);
+    const note: []const u8 = if (self_stop) "I cannot bring myself back after stopping. " ++ recovery else switch (cmd.action) {
+        .remove => "Removal keeps the identity and files offline.",
+        .role => "This replaces the current instructions and restarts a running bot.",
+        .give => "This adds to the current instructions and restarts a running bot.",
+        else => "",
+    };
+    const code = if (coded) blk: {
+        var nonce: [8]u8 = undefined;
+        try state.io.randomSecure(&nonce);
+        break :blk std.fmt.bytesToHex(nonce, .lower);
+    } else null;
+    try challenge.issue(opening, cmd, std.Io.Clock.boot.now(state.io).nanoseconds, req.id, code);
+    errdefer challenge.pending = null;
+    const question: []const u8 = if (code) |value| try gpa.print("Send confirm {s} within five minutes, or reply yes or cancel.", .{value}) else "Should I go ahead? Reply yes or cancel within five minutes.";
+    const title: []const u8 = switch (cmd.action) {
+        .role => "I can replace the instructions for",
+        .give => "I can add instructions for",
+        else => try gpa.print("I can {s}", .{@tagName(cmd.action)}),
+    };
+    const role = if (cmd.role.len != 0) try gpa.print("\n\n{s}", .{cmd.role}) else "";
+    try inbox.reply(req.dm, try gpa.print("{s} {s}.{s}{s}{s}\n\n{s}", .{ title, cmd.name, if (note.len > 0) @as([]const u8, " ") else "", note, role, question }));
+    const page = try inbox.session(&.{ "tick", "--dir=/session-state", "--wait=0" });
+    const Page = struct { ok: bool, gap: ?std.json.Value = null, pending: []const struct { id: u64 }, more: bool };
+    const seen = try std.json.parseFromSliceLeaky(Page, gpa, page, .{ .ignore_unknown_fields = true });
+    if (!seen.ok or seen.more or seen.gap != null) return error.AdminInboxGap;
+    for (seen.pending) |row| challenge.pending.?.through = @max(challenge.pending.?.through, row.id);
+}
+
+fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challenge: *Challenge, opening: []const u8) !bool {
+    const state = inbox.state;
+    challenge.history.select(opening);
+    const parsed = policy.parse(req.text);
+    var cmd = parsed orelse policy.Command{ .action = .help };
+    const approving = cmd.action == .confirm or affirmative(req.text);
+    const previous = challenge.take(opening, req.id, std.Io.Clock.boot.now(state.io).nanoseconds);
+    if (!approving) challenge.pending = null;
+    if (approving) {
+        if (previous == null or (cmd.action == .confirm and (previous.?.code == null or !eql(u8, &previous.?.code.?, cmd.name)))) {
             try inbox.reply(req.dm, "No matching confirmation. Repeat the original request.");
             return true;
+        }
+        cmd = previous.?.command;
+    } else if (cmd.action == .cancel or std.ascii.eqlIgnoreCase(req.text, "no")) {
+        try inbox.reply(req.dm, if (previous != null) "Cancelled. Nothing changed." else "There’s no pending change.");
+        return true;
+    } else if (cmd.action == .history) {
+        try inbox.reply(req.dm, try challenge.history.report(state.gpa));
+        return true;
+    } else if (parsed == null) {
+        const target = challenge.history.last();
+        if (std.ascii.eqlIgnoreCase(req.text, "tear it down") or std.ascii.eqlIgnoreCase(req.text, "take it down")) {
+            if (target) |name| {
+                try propose(inbox, req, challenge, opening, .{ .action = .remove, .name = name }, false);
+            } else try inbox.reply(req.dm, "Which bot should I remove?");
+            return true;
+        }
+        const prior = if (previous) |saved| saved.command else null;
+        const creation = if (prior != null and prior.?.action == .create) prior else null;
+        const plan = planner.ask(inbox, req.text, creation, target) catch |err| {
+            if (err == error.Canceled) return err;
+            try inbox.reply(req.dm, "I couldn’t make a plan. Nothing changed. Send help for direct commands.");
+            return true;
         };
-    } else if (cmd.action == .remove or (cmd.action == .stop and eql(u8, cmd.name, admin))) {
-        const code = try challenge.issue(state.io, opening, cmd, now);
-        const warning = if (eql(u8, cmd.name, admin)) "I cannot bring myself back after stopping. " ++ recovery else "Removal keeps the identity and files offline.";
-        try inbox.reply(req.dm, try gpa.print("{s} {s}? {s} Send confirm {s} within five minutes.", .{ @tagName(cmd.action), cmd.name, warning, code }));
+        if (plan) |result| {
+            switch (result) {
+                .say => |answer| try inbox.reply(req.dm, answer),
+                .proposal => |proposal| try propose(inbox, req, challenge, opening, proposal, false),
+            }
+            return true;
+        }
+    } else if (cmd.action == .remove or (cmd.action == .stop and eql(u8, cmd.name, admin)) or cmd.action == .role or cmd.action == .give) {
+        try propose(inbox, req, challenge, opening, cmd, cmd.action == .remove or cmd.action == .stop);
         return true;
     }
     if (cmd.action == .help) {
@@ -188,121 +258,29 @@ fn execute(inbox: Inbox, req: policy.Request, rooms: []const []const u8, challen
         };
         return false;
     }
-    const message = try operate(inbox, req.dm, cmd, rooms);
+    const message = try operations.operate(inbox, req.dm, cmd, rooms);
+    if (cmd.action != .list and cmd.action != .status) challenge.history.remember(cmd, message);
     try inbox.reply(req.dm, message);
     return true;
 }
 
-const Mode = enum { provisioning, managed, archived };
-const marker = "admin-access";
-
-fn mode(member: Config) !?Mode {
-    const raw = try member.read(marker) orelse return null;
-    return std.meta.stringToEnum(Mode, std.mem.trim(u8, raw, " \t\r\n")) orelse error.InvalidAdminAccess;
-}
-
-const Health = enum { stopped, busy, idle, unavailable };
-
-fn health(state: Config, docker: Docker, member: Config, name: []const u8) !Health {
-    const project = try members.projectName(state, name);
-    const compose = try members.composeFor(state, member, docker, project);
-    const id = try docker.query(try compose.args(&.{ "ps", "-q", "bot" }));
-    if (id.len == 0) return .stopped;
-    // tolerant: an unreadable status denies a destructive operation.
-    const data = docker.privateQuery(try compose.args(&.{ "exec", "-T", "bot", "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" })) catch return .unavailable;
-    const Report = struct { running: bool, status: struct { open_turns: u64, sending: u64, queued: u64 } };
-    // tolerant: a different status schema cannot establish that the bot is idle.
-    const report = std.json.parseFromSliceLeaky(Report, state.gpa, data, .{ .ignore_unknown_fields = true }) catch return .unavailable;
-    if (!report.running) return .unavailable;
-    const s = report.status;
-    return if (s.open_turns != 0 or s.sending != 0 or s.queued != 0) .busy else .idle;
-}
-
-fn list(state: Config, docker: Docker) ![]const u8 {
-    var out: std.Io.Writer.Allocating = .init(state.gpa);
-    for (try members.inventory(state, false)) |name| {
-        const member = try child(state, name);
-        defer member.dir.close(state.io);
-        const access = try mode(member) orelse continue;
-        const status = if (access == .archived) "archived" else @tagName(try health(state, docker, member, name));
-        try out.writer.print("{s} · {s}\n", .{ name, status });
-    }
-    if (out.written().len == 0) return "No managed bots. Send create NAME [as ROLE] to add one.";
-    return out.written();
-}
-
-fn operate(inbox: Inbox, dm: []const u8, cmd: policy.Command, rooms: []const []const u8) ![]const u8 {
-    const state = inbox.state;
-    const docker = inbox.docker;
-    const name = cmd.name;
-    if (cmd.action == .list) return list(state, docker);
-    const path = try state.gpa.print("bots/{s}", .{name});
-    const exists = try state.exists(path);
-    if (cmd.action == .create) {
-        if (exists) return "That name is already reserved. Send list to check your bots.";
-        // Only an operator can supply a harness, model or permission. Never
-        // copy an existing member's secrets, home or Compose override.
-        const template = try state.read("bot-admin.env") orelse return "Creation is disabled. Ask the host operator to install bot-admin.env.";
-        if (template.len == 0) return "The host operator must configure bot-admin.env before creating bots.";
-        try members.agentDockerfile(state);
-        try members.handle(state, docker, name, .init, &.{}, null, &.{});
-        const created = try child(state, name);
-        defer created.dir.close(state.io);
-        try created.write("bot.env", template, true);
-        try created.write("instructions/role.md", cmd.role, true);
-        // A failed build or partial room admission can be retried with
-        // start without silently leaving a new member in DM-only mode.
-        try created.write(marker, "provisioning\n", false);
-    } else if (!exists) return "Unknown bot. Send list to see managed names.";
-    const member = try child(state, name);
-    defer member.dir.close(state.io);
-    const access = try mode(member) orelse return "This member is outside my management permissions.";
-    if (access == .archived and cmd.action != .restore) return "This bot is archived. Use restore NAME.";
-    if (access != .archived and cmd.action == .restore) return "Use start for a stopped bot.";
-    const current = try health(state, docker, member, name);
-    if (current == .unavailable) return unavailable;
-    if (cmd.action == .start and current != .stopped) return "This bot is already running. Send list to check its status.";
-    if (current == .busy) return busy;
-    try inbox.reply(dm, try state.gpa.print("Working on {s} for {s}.", .{ @tagName(cmd.action), name }));
-    const starting = cmd.action != .stop and cmd.action != .remove;
-    if (starting) {
-        try members.agentDockerfile(state);
-        try members.buildAgent(state, docker);
-    }
-    if (cmd.action == .stop or cmd.action == .remove or cmd.action == .restart) {
-        // A build can take minutes. Recheck even if no bot was running
-        // when the request arrived.
-        switch (try health(state, docker, member, name)) {
-            .busy => return busy,
-            .unavailable => return unavailable,
-            .idle, .stopped => {},
-        }
-        try members.handle(state, docker, name, .down, &.{}, null, &.{});
-        if (cmd.action == .remove) {
-            try member.write(marker, "archived\n", true);
-            return state.gpa.print("Archived {s}. Use restore {s} to recover it.", .{ name, name });
-        }
-        if (cmd.action == .stop) return state.gpa.print("Stopped {s}.", .{name});
-    }
-    try members.handle(state, docker, name, .up, if (access == .provisioning) rooms else &.{}, null, &.{});
-    if (access != .managed) try member.write(marker, "managed\n", true);
-    return state.gpa.print("{s} is running.", .{name});
-}
-
-test "a confirmation belongs to one opening and expires at five minutes" {
+test "the proposal owns its role and only a later request in the same opening can consume it" {
     var challenge: Challenge = .{};
     defer challenge.storage.deinit();
-    const cmd = policy.Command{ .action = .stop, .name = admin };
+    var role = "Review code".*;
+    const cmd = policy.Command{ .action = .create, .name = "iris", .role = &role };
     const expiry = 300 * std.time.ns_per_s;
-    const code = try challenge.issue(std.testing.io, "first", cmd, 0);
-    var wrong = code;
-    wrong[0] = if (code[0] == '0') '1' else '0';
-    try std.testing.expect(challenge.consume("other", &code, 0) == null);
-    try std.testing.expect(challenge.consume("first", &wrong, 0) == null);
-    const confirmed = challenge.consume("first", &code, expiry - 1).?;
-    try std.testing.expectEqual(cmd.action, confirmed.action);
-    try std.testing.expectEqualStrings(admin, confirmed.name);
-    try std.testing.expect(challenge.consume("first", &code, expiry - 1) == null);
-    const second = try challenge.issue(std.testing.io, "second", cmd, 0);
-    try std.testing.expect(challenge.consume("second", &second, expiry) == null);
+    for ([_]u64{ 1, 2, 100 }) |through| {
+        role = "Review code".*;
+        try challenge.issue("first", cmd, 0, through, null);
+        role[0] = 'X';
+        try std.testing.expect(challenge.take("first", through, 0) == null);
+        const agreed = challenge.take("first", through + 1, expiry - 1).?;
+        try std.testing.expectEqualStrings("Review code", agreed.command.role);
+        try std.testing.expect(challenge.take("first", through + 2, expiry - 1) == null);
+        try challenge.issue("first", cmd, 0, through, null);
+        try std.testing.expect(challenge.take("other", through + 1, 1) == null);
+        try challenge.issue("first", cmd, 0, through, null);
+        try std.testing.expect(challenge.take("first", through + 1, expiry) == null);
+    }
 }

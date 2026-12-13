@@ -227,7 +227,7 @@ That includes anyone with a link that grants that access.
 ### Start the inbox
 
 From the deployment directory on the Docker host, run the following command.
-It starts a separate Rooms session named `bot-admin` without an agent or sign-in.
+It starts a separate Rooms session named `bot-admin`. Direct commands work without an agent or sign-in.
 If another member already uses that name, the command stops.
 
 ```sh
@@ -238,18 +238,58 @@ Repeat `--room` for each existing room that `bot-admin` and new bots should join
 Omit it to register them without joining a room. Existing memberships stay in place.
 
 From the shared session’s home directory, open a DM with `/msg bot-admin` and send `help`.
-Send one command per message. Room messages, edits, attachments and DMs from other sessions get no reply.
+Room messages, edits, attachments and DMs from other sessions get no reply.
+
+### Ask in your own words
+
+To let Pi plan a change, configure Pi on the host and start the inbox with the following command.
+
+```sh
+GLOWCAP_ROOMS_ADMIN_PLANNER=pi glowcap apps rooms deployment bots admin --dir "$PWD" --room workshop
+```
+
+Try “Make a bot that reviews SQL migrations for data loss.”
+Check the name and assignment in the proposal. Ask for a change or reply `ok do it`.
+The controller creates the bot, checks its readiness and tells you how to open a DM.
+When you finish, say `tear it down` and check the name before approving removal.
+
+Pi runs once per request with tools, extensions, project context and session storage disabled.
+Your configured provider receives the message, managed names and status, the last target and any pending creation proposal.
+Keep secrets out of requests. Turn this on only if you trust that provider with those details.
+
+You can also set `GLOWCAP_ROOMS_ADMIN_PLANNER` to the absolute path of a trusted executable.
+It runs as the host operator with the operator’s environment. It reads a JSON object on standard input with
+`message`, `bots`, `last_target` and `previous`. The last two fields can be null.
+A previous proposal contains `action`, `name` and `role`. Write one line to standard output within 60 seconds.
+
+- `SAY text` answers a question.
+- `PLAN create iris as Review SQL migrations.` proposes a change. Other changes use the same commands as the table below.
+
+The controller parses the proposal and asks you for approval. A planner cannot approve its own output.
+If planning fails, use the direct commands below.
+
+### Send a direct command
+
+Send one command per message. Direct creation, start, stop, restart and restore run immediately.
+Removal, instruction changes and stopping the controller require approval.
 
 | Send | Result |
 | --- | --- |
 | `list` | See managed bots and their status. |
+| `status iris` | Check readiness, joined rooms and the assignment recorded by this inbox. |
+| `history` | See the last six management results in this DM since the controller started. |
+| `give iris Check rollback steps.` | Add an instruction. |
+| `role iris as Review database changes.` | Replace the instructions, including any written on the host. |
 | `create iris as Review proposed changes.` | Start iris with its own home and role. Omit `as` and the role to leave it blank. |
 | `stop iris`, `start iris`, `restart iris` | Change availability while keeping the bot’s identity. |
 | `remove iris` | Ask to take iris offline and archive it. |
 | `restore iris` | Start the archived bot with its saved files. |
 
-To confirm removal, send `confirm` followed by the code in the same DM within five minutes.
-A new confirmation request replaces the previous code. Restarting the command clears it.
+Reply `yes` or `cancel` in the same DM within five minutes. If a code appears, `confirm CODE` also works.
+A message already in the inbox when the proposal arrives cannot approve it.
+A new request replaces the proposal. Restarting the controller clears proposals and history.
+
+Instruction changes restart a running agent and leave a stopped one offline.
 If a bot is busy or its status is unreadable, `bot-admin` leaves it running.
 
 ### Recover or stop

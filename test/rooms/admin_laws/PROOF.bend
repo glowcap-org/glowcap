@@ -1,59 +1,6 @@
 import Base
 import ./LAWS.bend as L
 
-def L.an_empty_slot_cannot_authorize_any_history(events):
-  match events:
-    case Nil{}: {==}
-    case L.Attempt{_} <> rest: L.an_empty_slot_cannot_authorize_any_history(rest)
-    case L.Confirm{} <> rest: L.an_empty_slot_cannot_authorize_any_history(rest)
-    case L.Invalidate{} <> rest: L.an_empty_slot_cannot_authorize_any_history(rest)
-
-def L.unrelated_attempts_cannot_steal_or_consume_a_confirmation(noise,tail,state):
-  match noise:
-    case Nil{}: {==}
-    case _ <> rest: L.unrelated_attempts_cannot_steal_or_consume_a_confirmation(rest,tail,state)
-
-def L.a_live_confirmation_releases_exactly_its_command_once(command,noise,tail):
-  match noise:
-    case Nil{}:
-      Equal.cong(List<&2, Nat>,List<&2, Nat>,xs => command <> xs,
-        L.run(tail,L.Empty{}),Nil{},L.an_empty_slot_cannot_authorize_any_history(tail))
-    case _ <> rest: L.a_live_confirmation_releases_exactly_its_command_once(command,rest,tail)
-
-def L.invalidation_prevents_every_later_replay(command,noise,tail):
-  match noise:
-    case Nil{}: L.an_empty_slot_cannot_authorize_any_history(tail)
-    case _ <> rest: L.invalidation_prevents_every_later_replay(command,rest,tail)
-
-def L.unverified_evidence_never_reaches_the_challenge(left,opening,code,source,supplied): {==}
-
-def L.expiry_wins_even_when_the_code_is_correct(opening,code,source,supplied): {==}
-
-def L.any_other_opening_is_unrelated(left,opening,code,source,supplied,distinct):
-  Equal.cong(Bool,L.ChallengeEvent,same => L.compare(same,Nat.is_eq(code,supplied)),
-    Nat.is_eq(opening,source),False{},distinct)
-
-law matching_opening:
-  for +opening: Nat
-  for +code_matches: Bool
-  {L.compare(Nat.is_eq(opening,opening),code_matches) == L.compare(True{},code_matches) : L.ChallengeEvent}
-
-def matching_opening(opening,code_matches):
-  match opening:
-    case 0n: {==}
-    case 1n+rest: matching_opening(rest,code_matches)
-
-def L.an_old_code_does_not_consume_its_replacement(left,opening,code,old,distinct):
-  Equal.trans(L.ChallengeEvent,L.classify(True{},1n+left,opening,code,opening,old),
-    L.compare(True{},Nat.is_eq(code,old)),L.Attempt{L.WrongCode{}},
-    matching_opening(opening,Nat.is_eq(code,old)),
-    Equal.cong(Bool,L.ChallengeEvent,same => L.compare(True{},same),Nat.is_eq(code,old),False{},distinct))
-
-def L.a_correct_response_confirms_while_time_remains(left,opening,code):
-  match code:
-    case 0n: matching_opening(opening,True{})
-    case 1n+rest: L.a_correct_response_confirms_while_time_remains(left,opening,rest)
-
 law only_an_absent_or_verifiably_idle_bot_permits_down:
   for +snapshot: L.Snapshot
   {L.permits(L.health(snapshot)) == L.quiet(snapshot) : Bool}
@@ -76,3 +23,96 @@ def L.both_observations_must_establish_no_work(first,last):
       only_an_absent_or_verifiably_idle_bot_permits_down(first)),
     Equal.cong(Bool,Bool,safe => Bool.and(L.quiet(first),safe),late,L.quiet(last),
       only_an_absent_or_verifiably_idle_bot_permits_down(last)))
+
+# A reply either spends the proposal now or leaves it for the rest of
+# the history. Compare the resulting suffix with the per-offer account.
+def reply_step(+later: Bool, +vote: Bool, +offer: L.Proposal, +rest: List<&2, L.InboxRow>,
+    empty: {L.run(rest, L.Empty{}) == L.ledger(rest) : List<&2, L.Command>},
+    waiting: {L.run(rest, L.Waiting{offer}) == L.credit(L.Waiting{offer}, rest, L.ledger(rest)) : List<&2, L.Command>}) ->
+    {L.release(Bool.and(later, vote), offer, L.run(rest, L.after_reply(later, offer))) ==
+     L.release(L.consider(later, vote, L.consent(rest, offer)), offer, L.ledger(rest)) : List<&2, L.Command>}:
+  match later:
+    case False{}: waiting
+    case True{}:
+      Equal.cong(List<&2,L.Command>, List<&2,L.Command>, xs => L.release(vote,offer,xs),
+        L.run(rest,L.Empty{}), L.ledger(rest), empty)
+
+def L.each_delivery_contributes_only_its_next_authorized_command(history, pending):
+  match history pending:
+    case Nil{} L.Empty{}: {==}
+    case Nil{} L.Waiting{_}: {==}
+    case L.Unverified{} <> rest L.Empty{}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Empty{})
+    case L.Unverified{} <> rest L.Waiting{p}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Waiting{p})
+    case L.Presented{True{}, p} <> rest L.Empty{}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Waiting{p})
+    case L.Presented{True{}, p} <> rest L.Waiting{_}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Waiting{p})
+    case L.Reply{source, sent, left, answer} <> rest L.Waiting{p}:
+      reply_step(L.later_than_offer(p, sent), L.authorize(p, source, left, answer), p, rest,
+        L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Empty{}),
+        L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Waiting{p}))
+    case L.Presented{False{}, _} <> rest L.Empty{}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Empty{})
+    case L.Presented{False{}, _} <> rest L.Waiting{_}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Empty{})
+    case L.Invalidate{_} <> rest L.Empty{}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Empty{})
+    case L.Invalidate{_} <> rest L.Waiting{_}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Empty{})
+    case L.Reply{_,_,_,_} <> rest L.Empty{}:
+      L.each_delivery_contributes_only_its_next_authorized_command(rest, L.Empty{})
+
+def L.consent_releases_exactly_the_offered_command_or_nothing(action, name, role, opening, barrier, challenge, tail):
+  {==}
+
+def L.expiry_wins_even_when_the_answer_is_correct(proposal, source, answer):
+  match proposal:
+    case L.Proposal{_,_,_,_}: {==}
+
+def L.no_other_opening_can_approve(command, opening, barrier, challenge, source, left, answer, distinct):
+  match left:
+    case 0n: {==}
+    case 1n+_:
+      +rest = L.matches(challenge,answer)
+      Equal.cong(Bool, Bool, same => Bool.and(same,rest), Nat.is_eq(opening,source), False{}, distinct)
+
+def L.the_delivery_barrier_separates_queued_from_later_replies(command, opening, rank, gap, challenge):
+  match rank:
+    case 0n:
+      match gap:
+        case 0n: {==}
+        case 1n+_: {==}
+    case 1n+prior: L.the_delivery_barrier_separates_queued_from_later_replies(command, opening, prior, gap, challenge)
+
+def later(+barrier: Nat, +gap: Nat) -> {Nat.is_lt(barrier, Nat.add(barrier, 1n+gap)) == True{} : Bool}:
+  match barrier:
+    case 0n: {==}
+    case 1n+prev: later(prev, gap)
+
+def owner_yes(+opening: Nat, +challenge: L.Challenge) ->
+    {Bool.and(Nat.is_eq(opening,opening), L.matches(challenge,L.Yes{})) == True{} : Bool}:
+  match opening:
+    case 0n:
+      match challenge:
+        case L.Plain{}: {==}
+        case L.WithCode{_}: {==}
+    case 1n+prev: owner_yes(prev, challenge)
+
+def L.a_later_owner_yes_executes_the_delivered_proposal_once(command, opening, barrier, gap, left, challenge, rest):
+  +p: L.Proposal = L.Proposal{command,opening,barrier,challenge}
+  +after = Nat.is_lt(barrier, Nat.add(barrier, 1n+gap))
+  +ok = L.authorize(p,opening,1n+left,L.Yes{})
+  %later(barrier, gap) : {
+    L.release(Bool.and(after,ok),p,L.run(rest,L.after_reply(after,p))) ==
+    L.release(Bool.and(_,True{}),p,L.run(rest,L.after_reply(_,p))) : List<&2,L.Command>}
+  %owner_yes(opening, challenge) : {
+    L.release(Bool.and(after,ok),p,L.run(rest,L.after_reply(after,p))) ==
+    L.release(Bool.and(after,_),p,L.run(rest,L.after_reply(after,p))) : List<&2,L.Command>}
+  {==}
+
+def L.only_an_issued_matching_code_can_substitute_for_yes(command, opening, barrier, left, issued, given):
+  match opening:
+    case 0n: {==}
+    case 1n+prior: L.only_an_issued_matching_code_can_substitute_for_yes(command, prior, barrier, left, issued, given)

@@ -1,117 +1,186 @@
 import Base
 
-# Follow one issued challenge across dismissed journal rows. Classification
-# below takes the host’s verification result as input. Restart, expiry and
-# replacement invalidate the challenge. The command itself is opaque.
-type Unrelated is Data:
-  OtherOpening{}
-  WrongCode{}
-  Unverified{}
+# The host alone classifies dismissed journal rows. Verified rows require
+# reciprocal owner and bot evidence. An opening identifies one DM lifetime.
+# Model output may supply one validated command for presentation. It cannot
+# supply owner evidence, a delivery receipt, or a confirmation. Direct owner
+# commands bypass this proposal ledger but invalidate outstanding offers.
+type Command is Data:
+  Command{action: Nat, name: Nat, role: Nat}
 
-type ChallengeEvent is Data:
-  Attempt{reason: Unrelated}
-  Invalidate{}
-  Confirm{}
+type Challenge is Data:
+  Plain{}
+  WithCode{code: Nat}
+
+type Proposal is Data:
+  Proposal{command: Command, opening: Nat, barrier: Nat, challenge: Challenge}
+
+# Yes stands for an accepted affirmative phrase. Bare confirm, malformed
+# instructions and other verified requests are not affirmatives. The host
+# supplies the remaining monotonic lifetime, saturated at zero. The barrier
+# is the latest journal ID observed just after delivery. A higher reply ID
+# establishes journal order. Reading the message is outside this model.
+type Answer is Data:
+  Yes{}
+  Code{value: Nat}
+
+type Reason is Data:
+  Cancel{}
+  OtherRequest{}
+  Restart{}
+
+type InboxRow is Data:
+  Unverified{}
+  Presented{delivered: Bool, proposal: Proposal}
+  Reply{source: Nat, sent: Nat, left: Nat, answer: Answer}
+  Invalidate{reason: Reason}
 
 type Pending is Data:
-  Waiting{command: Nat}
+  Waiting{proposal: Proposal}
   Empty{}
 
-def remaining(+event: ChallengeEvent, state: Pending) -> Pending:
-  match event:
-    case Attempt{_}: state
-    case _: Empty{}
+def matches(challenge: Challenge, answer: Answer) -> Bool:
+  match challenge answer:
+    case _ Yes{}: True{}
+    case WithCode{code} Code{given}: Nat.is_eq(code, given)
+    case Plain{} Code{_}: False{}
 
-def execute(+event: ChallengeEvent, +state: Pending, later: List<&2, Nat>) -> List<&2, Nat>:
+def later_than_offer(proposal: Proposal, sent: Nat) -> Bool:
+  match proposal:
+    case Proposal{_, _, barrier, _}: Nat.is_lt(barrier, sent)
+
+def authorize(proposal: Proposal, source: Nat, left: Nat, answer: Answer) -> Bool:
+  match proposal left:
+    case _ 0n: False{}
+    case Proposal{_, opening, _, challenge} 1n+_:
+      Bool.and(Nat.is_eq(opening, source), matches(challenge, answer))
+
+# A pre-existing affirmative or code cannot answer an unseen proposal.
+# Any subsequent verified answer spends the slot, including a wrong code.
+# Cancellation and intervening requests always revoke the previous slot.
+def after_reply(later: Bool, proposal: Proposal) -> Pending:
+  match later:
+    case False{}: Waiting{proposal}
+    case True{}: Empty{}
+
+def remaining(event: InboxRow, state: Pending) -> Pending:
   match event state:
-    case Confirm{} Waiting{command}: command <> later
+    case Unverified{} prior: prior
+    case Presented{True{}, proposal} _: Waiting{proposal}
+    case Reply{_, sent, _, _} Waiting{+proposal}: after_reply(later_than_offer(proposal, sent), proposal)
+    case _ _: Empty{}
+
+def release(approved: Bool, proposal: Proposal, tail: List<&2, Command>) -> List<&2, Command>:
+  match approved proposal:
+    case True{} Proposal{command, _, _, _}: command <> tail
+    case False{} _: tail
+
+def execute(event: InboxRow, state: Pending, later: List<&2, Command>) -> List<&2, Command>:
+  match event state:
+    case Reply{source, sent, left, answer} Waiting{+proposal}:
+      release(Bool.and(later_than_offer(proposal, sent), authorize(proposal, source, left, answer)), proposal, later)
     case _ _: later
 
-def run(history: List<&2, ChallengeEvent>, +state: Pending) -> List<&2, Nat>:
+def run(history: List<&2, InboxRow>, +state: Pending) -> List<&2, Command>:
   match history:
     case Nil{}: Nil{}
-    case +event <> rest: execute(event,state,run(rest,remaining(event,state)))
+    case +event <> rest: execute(event, state, run(rest, remaining(event, state)))
 
-def insert(noise: List<&2, Unrelated>, +tail: List<&2, ChallengeEvent>) -> List<&2, ChallengeEvent>:
-  match noise:
-    case Nil{}: tail
-    case reason <> rest: Attempt{reason} <> insert(rest,tail)
+# Independent account by looking forward from each delivered proposal.
+# Only the first verified follow-up can authorize it. No mutable slot is
+# consulted and no subsequent proposal can change what was offered.
+def consider(later: Bool, vote: Bool, rest: Bool) -> Bool:
+  match later:
+    case False{}: rest
+    case True{}: vote
 
-law an_empty_slot_cannot_authorize_any_history:
-  for +events: List<&2, ChallengeEvent>
-  {run(events,Empty{}) == Nil{} : List<&2, Nat>}
+def consent(history: List<&2, InboxRow>, +proposal: Proposal) -> Bool:
+  match history:
+    case Unverified{} <> rest: consent(rest, proposal)
+    case Reply{source, sent, left, answer} <> rest:
+      consider(later_than_offer(proposal, sent), authorize(proposal, source, left, answer), consent(rest, proposal))
+    case _: False{}
 
-law unrelated_attempts_cannot_steal_or_consume_a_confirmation:
-  for +noise: List<&2, Unrelated>
-  for +tail: List<&2, ChallengeEvent>
-  for +state: Pending
-  {run(insert(noise,tail),state) == run(tail,state) : List<&2, Nat>}
+def credit(pending: Pending, history: List<&2, InboxRow>, later: List<&2, Command>) -> List<&2, Command>:
+  match pending:
+    case Empty{}: later
+    case Waiting{+proposal}: release(consent(history, proposal), proposal, later)
 
-law a_live_confirmation_releases_exactly_its_command_once:
-  for +command: Nat
-  for +noise: List<&2, Unrelated>
-  for +tail: List<&2, ChallengeEvent>
-  {run(insert(noise,Confirm{} <> tail),Waiting{command}) == [command] : List<&2, Nat>}
+def ledger(history: List<&2, InboxRow>) -> List<&2, Command>:
+  match history:
+    case Nil{}: Nil{}
+    case Presented{True{}, proposal} <> +rest: credit(Waiting{proposal}, rest, ledger(rest))
+    case _ <> rest: ledger(rest)
 
-law invalidation_prevents_every_later_replay:
-  for +command: Nat
-  for +noise: List<&2, Unrelated>
-  for +tail: List<&2, ChallengeEvent>
-  {run(insert(noise,Invalidate{} <> tail),Waiting{command}) == Nil{} : List<&2, Nat>}
+law each_delivery_contributes_only_its_next_authorized_command:
+  for +history: List<&2, InboxRow>
+  for +pending: Pending
+  {run(history, pending) == credit(pending, history, ledger(history)) : List<&2, Command>}
 
-# At the consume boundary, opening and code are independent identities.
-# "verified" means the host accepted both session snapshots. The monotonic
-# remaining lifetime saturates at zero. A new code must differ from its
-# predecessor for the old response to count as a wrong code.
-def compare(same_opening: Bool, same_code: Bool) -> ChallengeEvent:
-  match same_opening same_code:
-    case False{} _: Attempt{OtherOpening{}}
-    case True{} False{}: Attempt{WrongCode{}}
-    case True{} True{}: Confirm{}
-
-def classify(verified: Bool, left: Nat, opening: Nat, code: Nat, source: Nat, supplied: Nat) -> ChallengeEvent:
-  match verified left:
-    case False{} _: Attempt{Unverified{}}
-    case True{} 0n: Invalidate{}
-    case True{} 1n+_: compare(Nat.is_eq(opening,source),Nat.is_eq(code,supplied))
-
-law unverified_evidence_never_reaches_the_challenge:
-  for left: Nat
-  for opening: Nat
-  for code: Nat
-  for source: Nat
-  for supplied: Nat
-  {classify(False{},left,opening,code,source,supplied) == Attempt{Unverified{}} : ChallengeEvent}
-
-law expiry_wins_even_when_the_code_is_correct:
-  for opening: Nat
-  for code: Nat
-  for source: Nat
-  for supplied: Nat
-  {classify(True{},0n,opening,code,source,supplied) == Invalidate{} : ChallengeEvent}
-
-law any_other_opening_is_unrelated:
-  for +left: Nat
+# Fix the contents and multiplicity of each authorization independently.
+law consent_releases_exactly_the_offered_command_or_nothing:
+  for +action: Nat
+  for +name: Nat
+  for +role: Nat
   for +opening: Nat
-  for +code: Nat
+  for +barrier: Nat
+  for +challenge: Challenge
+  for +tail: List<&2, Command>
+  {[release(True{}, Proposal{Command{action,name,role},opening,barrier,challenge}, tail),
+    release(False{}, Proposal{Command{action,name,role},opening,barrier,challenge}, tail)] ==
+   [Command{action,name,role} <> tail, tail] : List<&2, List<&2, Command>>}
+
+law expiry_wins_even_when_the_answer_is_correct:
+  for +proposal: Proposal
   for +source: Nat
-  for +supplied: Nat
-  for distinct: {Nat.is_eq(opening,source) == False{} : Bool}
-  {classify(True{},1n+left,opening,code,source,supplied) == Attempt{OtherOpening{}} : ChallengeEvent}
+  for +answer: Answer
+  {authorize(proposal, source, 0n, answer) == False{} : Bool}
 
-law an_old_code_does_not_consume_its_replacement:
-  for +left: Nat
+law no_other_opening_can_approve:
+  for +command: Command
   for +opening: Nat
-  for +code: Nat
-  for +old: Nat
-  for distinct: {Nat.is_eq(code,old) == False{} : Bool}
-  {classify(True{},1n+left,opening,code,opening,old) == Attempt{WrongCode{}} : ChallengeEvent}
+  for +barrier: Nat
+  for +challenge: Challenge
+  for +source: Nat
+  for +left: Nat
+  for +answer: Answer
+  for distinct: {Nat.is_eq(opening, source) == False{} : Bool}
+  {authorize(Proposal{command,opening,barrier,challenge}, source, left, answer) == False{} : Bool}
 
-law a_correct_response_confirms_while_time_remains:
-  for +left: Nat
+law the_delivery_barrier_separates_queued_from_later_replies:
+  for +command: Command
   for +opening: Nat
-  for +code: Nat
-  {classify(True{},1n+left,opening,code,opening,code) == Confirm{} : ChallengeEvent}
+  for +rank: Nat
+  for +gap: Nat
+  for +challenge: Challenge
+  {[later_than_offer(Proposal{command,opening,Nat.add(rank,gap),challenge}, rank),
+    later_than_offer(Proposal{command,opening,rank,challenge}, Nat.add(rank,1n+gap))] ==
+   [False{}, True{}] : List<&2, Bool>}
+
+# A later affirmative releases the exact proposal once. All subsequent
+# history, including another affirmative, starts with an empty slot.
+law a_later_owner_yes_executes_the_delivered_proposal_once:
+  for +command: Command
+  for +opening: Nat
+  for +barrier: Nat
+  for +gap: Nat
+  for +left: Nat
+  for +challenge: Challenge
+  for +rest: List<&2, InboxRow>
+  {run(Presented{True{}, Proposal{command,opening,barrier,challenge}} <>
+       Reply{opening,Nat.add(barrier,1n+gap),1n+left,Yes{}} <> rest, Empty{}) ==
+   command <> run(rest, Empty{}) : List<&2, Command>}
+
+law only_an_issued_matching_code_can_substitute_for_yes:
+  for +command: Command
+  for +opening: Nat
+  for +barrier: Nat
+  for +left: Nat
+  for +issued: Nat
+  for +given: Nat
+  {[authorize(Proposal{command,opening,barrier,Plain{}}, opening, 1n+left, Code{given}),
+    authorize(Proposal{command,opening,barrier,WithCode{issued}}, opening, 1n+left, Code{given})] ==
+   [False{}, Nat.is_eq(issued,given)] : List<&2, Bool>}
 
 # Stop, remove and restart require two observations, one on entry and
 # one immediately before down. These checks do not lock the remote bot.
