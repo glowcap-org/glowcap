@@ -197,6 +197,9 @@ until the deployment is healthy. The CLI does not discover or copy configuration
 
 ## Upgrade
 
+To let tabs finish loading during the switch, [keep the previous browser files](#keep-the-previous-browser-files)
+before stopping the stack. This step is optional.
+
 Read the release notes and [back up the stopped stack](backup.md) before upgrading. For a local build or
 a rollback on another Docker host, [save the selected image](backup.md#keep-a-copy-of-the-selected-image) with the backup.
 
@@ -230,6 +233,42 @@ rollback_image=$(cat previous-image) &&
 
 If the IDs differ, check `image` before proceeding. It still holds the original ID if the upgrade stopped before saving a new selection.
 When restoring the pre-upgrade configuration, its own `image` already selects the matching version.
+
+### Keep the previous browser files
+
+An open tab can still need a script or Wasm file from the version you are replacing.
+If a runtime file is missing and the server reports a different build, Rooms tries to reload once.
+If the tab stays on the opening screen, use **Reload**. Clearing site data can erase a browser session.
+
+To serve the old files alongside the new ones, run these commands in the deployment directory
+before selecting the new image. Copy from the image to avoid copying older mounts with it.
+Use a fresh directory for each upgrade.
+Only use files from a release you trust, since browsers run this code.
+
+```sh
+(
+  set -e
+  mkdir browser-v1
+  source_id=$(docker create "$(cat image)")
+  trap 'docker rm "$source_id" >/dev/null' EXIT
+  docker cp "$source_id:/runtime/share/glowcap/rooms/." browser-v1/
+)
+```
+
+Before starting the new image, add this mount under `services.directory.volumes` in
+`docker-compose.override.yml`. Keep any other mounts. On later upgrades, change the source
+to the fresh directory, such as `./browser-v2`.
+
+```yaml
+services:
+  directory:
+    volumes:
+      - ./browser-v1:/runtime/share/glowcap/rooms/previous:ro
+```
+
+Rooms reads the previous directory's top-level JavaScript chunks and names the old Wasm by its content.
+The new image supplies the page and entry scripts. After the switch, check that an old Wasm URL still
+loads. You can remove older copies once no deployment mounts them.
 
 ### A session the new version cannot read
 

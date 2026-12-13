@@ -20,6 +20,9 @@ export function bundleGraph(sources: Map<string, string>): Map<string, string[]>
 				throw new Error(`${name} retained a non-bundle import ${specifier}`);
 			}
 			const target = specifier.slice(2);
+			if (target === "page.js" || target === "ground.js") {
+				throw new Error(`${name} imports ${target} without the document’s build version`);
+			}
 			if (!sources.has(target)) throw new Error(`${name} imports missing chunk ${target}`);
 			if (imported.d === -1) dependencies.push(target);
 		}

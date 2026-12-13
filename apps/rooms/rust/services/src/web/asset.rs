@@ -82,7 +82,12 @@ impl Asset {
 				.headers_mut()
 				.insert("content-encoding", HeaderValue::from_static("gzip"));
 		}
-		if request.uri().path() != "/ui-version" {
+		if self.content_type == "application/wasm" {
+			response.headers_mut().insert(
+				"cache-control",
+				HeaderValue::from_static("private, max-age=31536000, immutable"),
+			);
+		} else if request.uri().path() != "/ui-version" && !self.content_type.starts_with("text/html") {
 			response
 				.headers_mut()
 				.insert("cache-control", HeaderValue::from_static("no-cache"));

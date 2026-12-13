@@ -16,12 +16,9 @@ export const bootNote: Readonly<Record<BootPhase, string>> = {
 
 /** The note line once the wait has a reason. The caller shows the reason
  * under this line. */
-export const bootStillOpening = "Still opening. The server may still be building this page…";
+export const bootStillOpening = "Still opening Rooms…";
 /** The same line on a page a static host serves: nothing is building, so the
  * one thing that changes it is a reload. */
 export const bootStillOpeningStatic = "Still opening. Reloading is worth a try.";
-/** Why the screen is still up while this page's own code has not arrived.
- * The browser's words for it follow in parentheses. */
-export function bootCodeMissing(cause: string): string {
-	return `Part of this page hasn't arrived yet (${cause}).`;
-}
+/** Technical details stay in the console, including the module URL. */
+export const bootCodeMissing = "Part of the app didn’t load. We’ll keep trying, or you can reload now.";

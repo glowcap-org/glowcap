@@ -5,6 +5,40 @@ import { sessionDidNotOpen } from "../../lib/text/session.ts";
 import { withSessionOffer } from "../../web/ui/session_offer.ts";
 
 export async function proveUnavailablePage(browser: Browser, httpPort: number): Promise<void> {
+	const invite = "ocapn://127.0.0.1%3A1111.tcp/s/d29ya3NwYWNl";
+	const address = withSessionOffer(new URL(`http://127.0.0.1:${httpPort}/`), invite);
+	// A deployment can retire either half of the runtime independently.
+	for (const retired of ["**/rooms-*.wasm", "**/rooms_browser-*.js"]) {
+		const context = await browser.newContext();
+		try {
+			const stale = await context.newPage();
+			let scripts = 0;
+			let misses = 0;
+			await stale.route("**/page.js*", async (route) => {
+				if (++scripts !== 1) return await route.continue();
+				const response = await route.fetch();
+				const body = (await response.text()).replace(
+					/dataset.uiBuild="[^"]+"/,
+					'dataset.uiBuild="source-000000000000"',
+				);
+				await route.fulfill({ response, body });
+			});
+			await stale.route(retired, async (route) => {
+				if (scripts > 1) return await route.continue();
+				misses++;
+				await route.fulfill({ status: 404 });
+			});
+			await stale.goto(address.href, { waitUntil: "commit" });
+			const offered = await stale.locator("#sessionSetupCapability").inputValue();
+			if (misses !== 1 || scripts !== 2) fail(`${retired} did not recover with exactly one page reload`);
+			if (offered !== invite || new URL(stale.url()).hash.includes("attach=")) {
+				fail("a build change lost or exposed a shared-session invitation");
+			}
+		} finally {
+			await context.close();
+		}
+	}
+
 	// Disabled scripting and a missing bundle each leave their own explanation.
 	{
 		const off = await browser.newContext({ javaScriptEnabled: false });
@@ -20,7 +54,7 @@ export async function proveUnavailablePage(browser: Browser, httpPort: number): 
 
 		const dark = await browser.newContext();
 		const blind = await dark.newPage();
-		await blind.route("**/page.js", (route) => route.fulfill({ status: 503, body: "" }));
+		await blind.route("**/page.js*", (route) => route.fulfill({ status: 503, body: "" }));
 		await blind.goto(`http://127.0.0.1:${httpPort}/`);
 		if (!await blind.locator(".boot-lost").isVisible()) {
 			fail("a page whose bundle did not load shows a reader nothing at all");
@@ -30,7 +64,7 @@ export async function proveUnavailablePage(browser: Browser, httpPort: number): 
 		}
 		// Reload asks for the bundle again, which is the one act that can help.
 		let asked = false;
-		await blind.unroute("**/page.js");
+		await blind.unroute("**/page.js*");
 		blind.on("request", (request) => {
 			if (new URL(request.url()).pathname === "/page.js") asked = true;
 		});
@@ -42,13 +76,11 @@ export async function proveUnavailablePage(browser: Browser, httpPort: number): 
 	{
 		const delayed = await browser.newContext();
 		try {
-			const invite = "ocapn://127.0.0.1%3A1111.tcp/s/d29ya3NwYWNl";
 			const relay = await delayed.newPage();
 			let stalled = true;
 			await relay.route(/\.wasm(?:\?|$)/, async (route) => {
 				if (!stalled) await route.continue();
 			});
-			const address = withSessionOffer(new URL(`http://127.0.0.1:${httpPort}/`), invite);
 			const recovering = await delayed.newPage();
 			const wasm = Promise.withResolvers<void>();
 			await recovering.route(/\.wasm(?:\?|$)/, async (route) => {
