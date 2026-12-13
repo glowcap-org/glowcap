@@ -171,7 +171,7 @@ fn authorized(gpa: Allocator, owner_json: []const u8, admin_json: []const u8, dm
     return try authorizedOpening(gpa, owner_json, admin_json, dm) != null;
 }
 
-pub const Action = enum { help, list, create, start, stop, restart, remove, restore, confirm };
+pub const Action = enum { help, list, history, status, create, role, give, start, stop, restart, remove, restore, confirm, cancel };
 
 pub const Command = struct {
     action: Action,
@@ -185,14 +185,16 @@ pub fn parse(text: []const u8) ?Command {
     for (text) |c| if (std.ascii.isControl(c)) return null;
     var words = std.mem.tokenizeScalar(u8, text, ' ');
     const action = std.meta.stringToEnum(Action, words.next() orelse return null) orelse return null;
-    if (action == .help or action == .list) return if (words.next() == null) .{ .action = action } else null;
+    if (action == .help or action == .list or action == .history or action == .cancel) return if (words.next() == null) .{ .action = action } else null;
     const name = words.next() orelse return null;
     if (action == .confirm) {
         if (name.len != 16) return null;
         for (name) |c| if (!std.ascii.isHex(c)) return null;
     } else if (!members.validName(name)) return null;
-    const extra = words.next() orelse return .{ .action = action, .name = name };
-    if (action != .create or !std.mem.eql(u8, extra, "as")) return null;
+    if (action != .give) {
+        const extra = words.next() orelse return if (action == .role) null else .{ .action = action, .name = name };
+        if ((action != .create and action != .role) or !std.mem.eql(u8, extra, "as")) return null;
+    }
     const role = std.mem.trim(u8, words.rest(), " ");
     if (role.len == 0 or role.len > 1024) return null;
     return .{ .action = action, .name = name, .role = role };

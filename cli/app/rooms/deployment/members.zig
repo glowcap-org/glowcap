@@ -262,7 +262,7 @@ fn checkSaved(state: Config, nick: []const u8) !void {
     try checkProject(.{ .io = state.io, .gpa = state.gpa, .dir = dir, .path = path, .templates = state.templates });
 }
 
-fn prepare(member: Config) !void {
+pub fn prepare(member: Config) !void {
     try checkProject(member);
     const has_project = try member.exists("project-id");
     const home = try member.dir.createDirPathOpen(member.io, "agent-home", .{ .permissions = .fromMode(0o700) });

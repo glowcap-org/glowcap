@@ -139,14 +139,16 @@ def named_members(deploy):
     call("bots", "session", "scout", "--", "access", "list")
     multiple_rooms(deploy)
     independent_member_changes(deploy)
-    admin_inbox(deploy)
-    for name, args in (("editor", ("up", "editor")), ("bot-admin", ("admin",))):
-        identity = root / name / "project-id"
-        identity.unlink()
-        before = deploy.log.read_text()
-        recovery = call("bots", *args, ok=False)
-        assert "restore" in recovery.stderr and "project-id" in recovery.stderr
-        assert deploy.log.read_text() == before and not identity.exists()
+    missing_project(deploy, "editor", "up", "editor")
+
+
+def missing_project(deploy, name, *args):
+    identity = deploy.workspace / "bots" / name / "project-id"
+    identity.unlink()
+    before = deploy.log.read_text()
+    recovery = deploy.call("bots", *args, ok=False)
+    assert "restore" in recovery.stderr and "project-id" in recovery.stderr
+    assert deploy.log.read_text() == before and not identity.exists()
 
 
 def independent_member_changes(deploy):
@@ -187,103 +189,3 @@ def multiple_rooms(deploy):
     assert all("--locator=http://custom/locator" in parts and "--exact-nick" in parts for parts in joins)
     assert "confirmed room 5 of 5" in finished.stdout and "issue" in calls[-1]
     assert (deploy.workspace / "bots/planner/bot-link").is_file()
-
-
-def admin_inbox(deploy):
-    """Drive the foreground operator through the same CLI that runs a real deployment."""
-    opening = "1ff942b2-8291-4baa-973b-528b9e546cdc"
-
-    def route(dm, peer, token, received):
-        return dict(
-            kind="direct",
-            id=dm,
-            peer=peer,
-            directory="home",
-            closed=False,
-            introduction={"opening": token},
-            openings=[token] if received else [],
-        )
-
-    def status(nick, *rows):
-        home = dict(id="home", home=True, assignedNick=nick)
-        return dict(ok=True, workspace=dict(directories=[home], conversations=rows))
-
-    def line(number, text, target="remote", kind="direct"):
-        notice = dict(kind="line", author="peer", marker=dict(id=number, change="said"), text=text)
-        event = dict(target=dict(kind=kind, id=target), notice=notice)
-        return dict(id=number, event=event, files=[])
-
-    # A room and a second peer using the same nickname both ask for a bot.
-    # Only the DM reached through the deployment session can grant that request.
-    scenario = deploy.scratch / "admin.json"
-    case = {
-        "owner": status("owner", route("local", "bot-admin", opening, False)),
-        "admin": status(
-            "bot-admin",
-            route("remote", "owner", opening, True),
-            route("impostor", "owner", "26d49131-8668-48ed-b0af-eaff14104cdd", True),
-        ),
-        "fail_first_join": True,
-        "dismissed": [14],
-        "busy_before": [7],
-        "inbox": [
-            line(1, "create public", kind="room"),
-            line(2, "create stranger", target="impostor"),
-            line(3, "stop scout"),
-            line(4, "create iris as Review the implementation."),
-            line(5, "start iris"),
-            line(6, "stop iris"),
-            line(7, "list"),
-            line(8, "stop iris"),
-            line(9, "start iris"),
-            line(10, "remove iris"),
-            line(11, "confirm"),
-            line(12, "list"),
-            line(13, "restore iris"),
-            line(14, "stop iris"),  # The host dismisses it between tick and acknowledgment.
-            line(15, "stop bot-admin"),
-            line(16, "confirm"),
-        ],
-    }
-    scenario.write_text(json.dumps(case))
-    template = "GLOWCAP_ROOMS_BOT_HARNESS=pi\n"
-    (deploy.workspace / "bot-admin.env").write_text(template)
-    before = len(deploy.log.read_text())
-    output = deploy.call("bots", "admin", "--room", "workshop", env={"ADMIN_SCENARIO": str(scenario)})
-    assert not json.loads(scenario.read_text())["inbox"]
-    root = deploy.workspace / "bots"
-    assert not (root / "public").exists() and not (root / "stranger").exists()
-    assert (root / "iris/bot.env").read_text() == template
-    assert (root / "iris/instructions/role.md").read_text() == "Review the implementation."
-    assert (root / "iris/admin-access").read_text().strip() == "managed"
-    assert not (root / "bot-admin/bot-link").exists()
-    assert not (root / "bot-admin/confirmation").exists()
-    calls = [json.loads(line) for line in deploy.log.read_text()[before:].splitlines()]
-    replies = [arg[7:] for args in calls if "reply" in args for arg in args if arg.startswith("--text=")]
-    assert "outside my management" in replies[0], replies
-    assert "This bot is busy" in "".join(replies), replies
-    assert "iris · idle" in "".join(replies) and "iris · archived" in "".join(replies), replies
-    assert "cannot bring myself back" in replies[-2] and "Stopping" in replies[-1], replies
-    codes = [reply.split("Send confirm ")[1].split()[0] for reply in replies if "Send confirm " in reply]
-    assert len(codes) == 2 and all(code not in output.stdout + output.stderr for code in codes)
-    # Each mutation follows the durable dismissal. Removal and self-stop
-    # require the confirmation message, never just the original request.
-    lifecycle = []
-    current = None
-    for args in calls:
-        if "dismiss" in args:
-            current = next(arg for arg in args if arg.startswith("--id="))
-        if "down" in args or ("up" in args and args[-1] == "bot"):
-            lifecycle.append((current, args[args.index("--project-directory") + 1], "down" in args))
-    iris = str(root / "iris")
-    # A retry after a partial registration must still join the requested room.
-    joins = [args for args in calls if "join" in args and iris in args]
-    assert ["--room=workshop" in args for args in joins] == [True, True, False, False], joins
-    assert lifecycle == [
-        ("--id=5", iris, False),
-        ("--id=8", iris, True),
-        ("--id=9", iris, False),
-        ("--id=11", iris, True),
-        ("--id=13", iris, False),
-        ("--id=16", str(root / "bot-admin"), True),
-    ], lifecycle

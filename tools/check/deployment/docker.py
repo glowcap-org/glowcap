@@ -19,28 +19,51 @@ if a[:1] == ['compose'] and a[1:2] != ['version'] and 'EXPECT_SESSION_ENV_FILE' 
 if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
     scenario = pathlib.Path(os.environ['ADMIN_SCENARIO'])
     case = json.loads(scenario.read_text())
-    member = pathlib.Path(a[a.index('--project-directory') + 1]).name
+    project = pathlib.Path(a[a.index('--project-directory') + 1])
+    member = project.name
+    running = case.setdefault('running', {})
+    current = case.get('current')
     if a[-3:] == ['ps', '-q', 'bot']:
-        if case.get('running'): print('active')
+        if running.get(member): print('active')
         sys.exit(0)
+    if a[-3:] == ['bot', 'ready', '--dir=/bot-state']:
+        assert running[member]
+        sys.exit(int(current in case.get('unready', [])))
     if a[-3:] == ['bot', 'status', '--dir=/bot-state']:
-        busy = int(case['inbox'][0]['id'] in case['busy_before'])
+        assert running[member]
+        busy = int(current in case['busy'])
         print(json.dumps(dict(running=True, status=dict(open_turns=busy, sending=0, queued=0))))
         sys.exit(0)
-    if ('up' in a and a[-1] == 'bot') or 'down' in a:
-        case['running'] = 'up' in a
+    if ('up' in a and a[-1] == 'bot') or a[-2:] == ['stop', 'bot'] or 'down' in a:
+        running[member] = 'up' in a
+        if current in case.get('revoke', []):
+            (project / 'admin-access').unlink()
+        if current in case.get('started_without_receipt', []) and running[member]:
+            scenario.write_text(json.dumps(case))
+            sys.exit(1)
     if 'exec' in a and 'session' in a:
         verb = a[a.index('rooms') + 2]
         if verb == 'join' and member == 'iris' and case.pop('fail_first_join', False):
             scenario.write_text(json.dumps(case))
             sys.exit(1)
         if verb == 'status':
-            side = 'admin' if 'member-session' in a else 'owner'
-            print(json.dumps(case[side]))
+            if 'member-session' not in a:
+                print(json.dumps(case['owner']))
+            elif member == 'bot-admin':
+                print(json.dumps(case['admin']))
+            else:
+                rooms = [dict(kind='room', name='workshop', seat='seat-token'),
+                         dict(kind='room', name='departed', seat=None),
+                         dict(kind='direct', peer='private-peer')]
+                print(json.dumps(dict(ok=True, workspace=dict(conversations=rooms))))
             sys.exit(0)
         if verb == 'tick':
             assert member == 'bot-admin'
             row = case['inbox'][0]
+            if '--wait=0' in a:
+                pending = [row] if row['id'] in case.get('queued', []) else []
+                print(json.dumps(dict(ok=True, gap=None, pending=pending, more=False)))
+                sys.exit(0)
             notice = row['event']['notice']
             if notice['text'] == 'confirm':
                 notice['text'] += ' ' + case['code']
@@ -49,6 +72,12 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
         if verb == 'dismiss':
             row = case['inbox'].pop(0)
             assert '--id=' + str(row['id']) in a
+            case['current'] = row['id']
+            check = case.get('before_approval', {}).get(str(row['id']))
+            if check:
+                name, expected = check
+                role = project.parent / name / 'instructions/role.md'
+                assert (role.read_text() if role.exists() else None) == expected
             scenario.write_text(json.dumps(case))
             print(json.dumps(dict(ok=True, acknowledged=int(row['id'] not in case['dismissed']))))
             sys.exit(0)

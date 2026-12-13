@@ -1,0 +1,247 @@
+"""Exercise the installed operator inbox with a recording Docker client."""
+
+import json
+import sys
+from pathlib import Path
+
+from .members import missing_project
+
+
+def admin_inbox(deploy):
+    """Drive the foreground operator through the same CLI that runs a real deployment."""
+    deploy.call("up", "--image", "fixture:rooms")
+    deploy.call("bots", "init", "scout")
+    opening = "1ff942b2-8291-4baa-973b-528b9e546cdc"
+
+    def route(dm, peer, token, received):
+        return dict(
+            kind="direct",
+            id=dm,
+            peer=peer,
+            directory="home",
+            closed=False,
+            introduction={"opening": token},
+            openings=[token] if received else [],
+        )
+
+    def status(nick, *rows):
+        home = dict(id="home", home=True, assignedNick=nick)
+        return dict(ok=True, workspace=dict(directories=[home], conversations=rows))
+
+    def line(number, text, target="remote", kind="direct"):
+        notice = dict(kind="line", author="peer", marker=dict(id=number, change="said"), text=text)
+        event = dict(target=dict(kind=kind, id=target), notice=notice)
+        return dict(id=number, event=event, files=[])
+
+    # A room and a second peer using the same nickname both ask for a bot.
+    # Only the DM reached through the deployment session can grant that request.
+    case = {
+        "owner": status("owner", route("local", "bot-admin", opening, False)),
+        "admin": status(
+            "bot-admin",
+            route("remote", "owner", opening, True),
+            route("impostor", "owner", "26d49131-8668-48ed-b0af-eaff14104cdd", True),
+        ),
+        "fail_first_join": True,
+        "dismissed": [14],
+        "busy": [6],
+        "inbox": [
+            line(1, "create public", kind="room"),
+            line(2, "create stranger", target="impostor"),
+            line(3, "stop scout"),
+            line(4, "create iris as Review the implementation."),
+            line(5, "start iris"),
+            line(6, "stop iris"),
+            line(7, "list"),
+            line(8, "stop iris"),
+            line(9, "start iris"),
+            line(10, "remove iris"),
+            line(11, "confirm"),
+            line(12, "list"),
+            line(13, "restore iris"),
+            line(14, "stop iris"),  # The host dismisses it between tick and acknowledgment.
+            line(15, "stop bot-admin"),
+            line(16, "confirm"),
+        ],
+    }
+    template = "GLOWCAP_ROOMS_BOT_HARNESS=pi\n"
+    (deploy.workspace / "bot-admin.env").write_text(template)
+    replies, lifecycle, calls = run_admin(deploy, case)
+    root = deploy.workspace / "bots"
+    assert not (root / "public").exists() and not (root / "stranger").exists()
+    assert (root / "iris/bot.env").read_text() == template
+    assert (root / "iris/instructions/role.md").read_text() == "Review the implementation."
+    assert (root / "iris/admin-access").read_text().strip() == "managed"
+    assert not (root / "bot-admin/bot-link").exists()
+    assert not (root / "bot-admin/confirmation").exists()
+    assert not replies[1] and not replies[2] and not replies[14]
+    assert "outside my management" in replies[3], replies
+    assert "This bot is busy" in replies[6], replies
+    assert "iris · idle" in replies[7] and "iris · archived" in replies[12], replies
+    assert "cannot bring myself back" in replies[15] and "Stopping" in replies[16], replies
+    iris = str(root / "iris")
+    # A retry after a partial registration must still join the requested room.
+    joins = [args for args in calls if "join" in args and iris in args]
+    assert ["--room=workshop" in args for args in joins] == [True, True, False, False], joins
+    assert lifecycle == [
+        (5, "iris", "up"),
+        (8, "iris", "down"),
+        (9, "iris", "up"),
+        (11, "iris", "down"),
+        (13, "iris", "up"),
+        (16, "bot-admin", "down"),
+    ], lifecycle
+    admin_plans(deploy, case, line)
+    admin_recovery(deploy, case, line)
+    missing_project(deploy, "bot-admin", "admin")
+
+
+def run_admin(deploy, case, planner=None):
+    """Attribute each private response and lifecycle change to the dismissed request."""
+    scenario = deploy.scratch / "admin.json"
+    scenario.write_text(json.dumps(case))
+    env = {"ADMIN_SCENARIO": str(scenario)}
+    if planner:
+        env["GLOWCAP_ROOMS_ADMIN_PLANNER"] = str(planner)
+    before = len(deploy.log.read_text())
+    output = deploy.call("bots", "admin", "--room", "workshop", env=env)
+    final = json.loads(scenario.read_text())
+    assert not final["inbox"]
+    calls = [json.loads(line) for line in deploy.log.read_text()[before:].splitlines()]
+    replies = {row["id"]: "" for row in case["inbox"]}
+    lifecycle = []
+    codes = set()
+    current = None
+    for args in calls:
+        if "dismiss" in args:
+            current = next(int(arg[5:]) for arg in args if arg.startswith("--id="))
+        if "reply" in args:
+            text = next(arg[7:] for arg in args if arg.startswith("--text="))
+            if "Send confirm " in text:
+                code = text.split("Send confirm ")[1].split()[0]
+                assert code not in output.stdout + output.stderr
+                codes.add(code)
+            replies[current] += text + "\n"
+        if "down" in args or (args[-1] == "bot" and ("up" in args or "stop" in args)):
+            project = args[args.index("--project-directory") + 1]
+            member = Path(project).relative_to(deploy.workspace / "bots")
+            verb = next(arg for arg in args if arg in ("up", "down", "stop"))
+            lifecycle.append((current, str(member), verb))
+    assert len(codes) == sum(row["event"]["notice"]["text"] == "confirm" for row in case["inbox"])
+    case["running"] = final["running"]
+    return replies, lifecycle, calls
+
+
+def admin_plans(deploy, case, line):
+    """A planner proposes a single action. Only a later owner reply may authorize it."""
+    root = deploy.workspace / "bots"
+    (root / "iris/instructions/role.md").write_text("Private host note")
+    planner = deploy.scratch / "proposal fixture"
+    responses = {
+        "Can you make me a writer?": "PLAN create quill as Draft notes.",
+        "Actually, just summarize.": "PLAN create quill as Summarize notes.",
+        "Try two changes.": "PLAN create stray as Take notes.\nPLAN stop iris",
+        "What can you do?": "SAY I can help with assignments.",
+        "I need someone to check the docs.": "PLAN create wren as Review the docs.",
+    }
+    planner.write_text(
+        f"#!{sys.executable}\n"
+        "import json, pathlib, sys\n"
+        "request = json.load(sys.stdin)\n"
+        "with pathlib.Path(__file__).with_suffix('.jsonl').open('a') as log:\n"
+        "    print(json.dumps(request), file=log)\n"
+        f"print({responses!r}[request['message']])\n"
+    )
+    planner.chmod(0o700)
+    case.update(
+        queued=[25],
+        unready=[31],
+        before_approval={26: ("wren", None), 29: ("wren", "Review the docs."), 31: ("wren", "Explain the findings.")},
+        inbox=[
+            line(17, "Can you make me a writer?"),
+            line(18, "Actually, just summarize."),
+            line(19, "cancel"),
+            line(20, "yes"),
+            line(21, "Try two changes."),
+            line(22, "yes"),
+            line(23, "What can you do?"),
+            line(24, "I need someone to check the docs."),
+            line(25, "yes"),  # Already waiting in the inbox when bot-admin asks.
+            line(26, "ok do it"),
+            line(27, "status wren"),
+            line(28, "role wren as Explain the findings."),
+            line(29, "yes"),
+            line(30, "give wren Include next steps."),
+            line(31, "yes"),
+            line(32, "status wren"),
+            line(33, "Can you make me a writer?", kind="room"),
+            line(34, "Can you make me a writer?", target="impostor"),
+            line(35, "status iris"),
+            line(36, "history"),
+            line(37, "tear it down"),
+            line(38, "cancel"),
+            line(39, "stop bot-admin"),
+            line(40, "confirm"),
+        ],
+    )
+    replies, lifecycle, calls = run_admin(deploy, case, planner)
+    requests = [json.loads(row) for row in planner.with_suffix(".jsonl").read_text().splitlines()]
+    assert [request["message"] for request in requests] == list(responses)
+    assert requests[0]["previous"] is None and "iris" in requests[0]["bots"]
+    assert requests[1]["previous"] == {"action": "create", "name": "quill", "role": "Draft notes."}
+    assert requests[2]["previous"] is None
+    assert "Private host note" not in json.dumps([requests, replies])
+    assert "Summarize notes." in replies[18] and "Cancelled" in replies[19], replies
+    assert "Nothing changed" in replies[21] and "I can help with assignments." in replies[23], replies
+    assert all("No matching confirmation" in replies[i] for i in (20, 22, 25)), replies
+    assert "Review the docs." in replies[24] and "Should I go ahead?" in replies[24], replies
+    assert "wren is ready. Open /msg wren" in replies[26], replies
+    assert all(word in replies[27] for word in ("Review the docs.", "#workshop", "· ready")), replies
+    assert "private-peer" not in replies[27] and "departed" not in replies[27]
+    assert "Explain the findings." in replies[28] and "Include next steps." in replies[30], replies
+    assert "couldn't confirm that wren is ready" in replies[31], replies
+    assert all(word in replies[32] for word in ("Explain the findings.", "Include next steps.", "· ready")), replies
+    assert not replies[33] and not replies[34] and "iris" in replies[35]
+    assert all(word in replies[36] for word in ("create wren", "role wren", "give wren")), replies
+    assert "Review the docs." not in replies[36] and "Include next steps." not in replies[36]
+    assert "remove wren" in replies[37] and "Cancelled" in replies[38]
+    assert not (root / "quill").exists() and not (root / "stray").exists()
+    assert (root / "wren/instructions/role.md").read_text() == "Explain the findings.\n\nInclude next steps."
+    assert (root / "wren/admin-access").read_text().strip() == "managed"
+    assert any("join" in args and "--nick=wren" in args and "--room=workshop" in args for args in calls)
+    assert lifecycle == [
+        (26, "wren", "up"),
+        (29, "wren", "stop"),
+        (29, "wren", "up"),
+        (31, "wren", "stop"),
+        (31, "wren", "up"),
+        (40, "bot-admin", "down"),
+    ], lifecycle
+
+
+def admin_recovery(deploy, case, line):
+    case.update(
+        started_without_receipt=[43],
+        fail_first_join=False,
+        revoke=[46, 48],
+        inbox=[
+            line(41, "remove iris"),
+            line(42, "confirm"),
+            line(43, "restore iris"),
+            line(44, "status iris"),
+            line(45, "stop iris"),
+            line(46, "create finch as Index changes."),
+            line(47, "remove wren"),
+            line(48, "confirm"),
+            line(49, "list"),
+            line(50, "stop bot-admin"),
+            line(51, "confirm"),
+        ],
+    )
+    replies, lifecycle, _ = run_admin(deploy, case)
+    assert (43, "iris", "up") in lifecycle
+    assert "couldn't confirm" in replies[43] and "· ready" in replies[44], replies
+    assert (45, "iris", "down") in lifecycle
+    for name in ("finch", "wren"):
+        assert not (deploy.workspace / "bots" / name / "admin-access").exists()
+        assert name not in replies[49]
