@@ -507,7 +507,8 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 							throw new Error("A short model name was clipped or split");
 						}
 						if (
-							window.innerWidth > 820 && (controls.top >= title.bottom || controls.right > dismiss.left)
+							globalThis.innerWidth > 820 &&
+							(controls.top >= title.bottom || controls.right > dismiss.left)
 						) {
 							throw new Error("Desktop settings must fit between the title and close button");
 						}
