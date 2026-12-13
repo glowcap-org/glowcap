@@ -546,3 +546,40 @@ test "sealed channel: allocation failure after a split record header consumes no
     }
     pair.b.sealed.?.releasePlaintext();
 }
+
+test "sealed host retains plaintext only while stream admission can retry" {
+    const allocator = std.testing.allocator;
+    const seed_a = @as([32]u8, @splat(0x71));
+    const seed_b = @as([32]u8, @splat(0x72));
+    var a = sealedHost(allocator, seed_a, 0xa6);
+    defer a.deinit();
+    const FailingOnce = @import("../support/failing_once.zig").FailingOnce;
+    var failing = FailingOnce.init(allocator, std.math.maxInt(usize));
+    var b = sealedHost(failing.allocator(), seed_b, 0xb6);
+    defer b.deinit();
+    const pair = try openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+    var wire: std.ArrayList(u8) = .empty;
+    defer wire.deinit(allocator);
+    // Refuse the copy into the stream tail after opening a record. The
+    // embedder can retry admission without replaying its wire bytes.
+    const channel = pair.b.sealed.?;
+    try pair.a.sealed.?.sealBytes(allocator, &wire, "4");
+    try std.testing.expect(!pair.b.feed_tail.isActive());
+    pair.b.feed_tail.consume(failing.allocator(), 0, 0);
+    failing.fail_index = failing.alloc_index;
+    try b.feedBytes(pair.b, wire.items);
+    try std.testing.expect(failing.induced);
+    try std.testing.expectEqualStrings("4", channel.pendingPlaintext().?);
+    try b.feedBytes(pair.b, &.{});
+    try std.testing.expectEqualStrings("4", pair.b.feed_tail.bytes());
+    try std.testing.expect(channel.pendingPlaintext() == null);
+    try std.testing.expectEqual(@as(u8, 0), channel.plain[0]);
+
+    // A permanently refused prefix leaves no borrow for a later retry.
+    wire.clearRetainingCapacity();
+    const invalid = "x invalid stream prefix";
+    try pair.a.sealed.?.sealBytes(allocator, &wire, invalid);
+    try std.testing.expectError(error.MalformedFrame, b.feedBytes(pair.b, wire.items));
+    try std.testing.expect(channel.pendingPlaintext() == null);
+    for (channel.plain[0..invalid.len]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+}

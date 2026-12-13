@@ -164,7 +164,12 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *foundation.seal
             while (true) {
                 if (s.channel.pendingPlaintext()) |plain| {
                     stream_feed.feedStreamChunk(gpa, s.c, plain, s.was_open) catch |err| {
-                        if (!stream_feed.retryablePressure(s.c, err)) return err;
+                        if (!stream_feed.retryablePressure(s.c, err)) {
+                            // No retry can consume this borrow. End it even
+                            // when the embedder keeps the failed session.
+                            s.channel.releasePlaintext();
+                            return err;
+                        }
                         // The Noise record is already authoritative. Keep
                         // its plaintext borrow and own the unread wire
                         // suffix before reporting or retrying upper-layer
