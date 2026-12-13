@@ -176,7 +176,7 @@ fn a_harness_that_cannot_enforce_safe_is_refused_by_name_before_any_turn() {
 }
 
 #[test]
-fn shared_pi_uses_the_core_foreground_stream_without_installed_extensions() {
+fn pi_carries_one_session_with_or_without_what_its_operator_installed() {
 	let (_dir, path) = glowcap();
 	let config = Config {
 		harness: "pi".into(),
@@ -188,9 +188,7 @@ fn shared_pi_uses_the_core_foreground_stream_without_installed_extensions() {
 		extensions: Extensions::Installed,
 		..config
 	};
-	assert!(matches!(Config::resolve(Some(installed.clone()), &shared),
-		Err(Error::Config(reason)) if reason.contains("--extensions none")));
-	assert!(Config::resolve(Some(installed), &request("{}")).is_ok());
+	assert!(Config::resolve(Some(installed), &shared).unwrap().shared_session());
 }
 
 #[test]

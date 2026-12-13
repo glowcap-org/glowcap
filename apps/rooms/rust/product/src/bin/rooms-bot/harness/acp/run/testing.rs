@@ -18,7 +18,6 @@ pub(in crate::bot::harness::acp) fn setup() -> Setup {
 		model: None,
 		permission: crate::bot::harness::Permission::Full,
 		steers_busy: false,
-		foreground_only: true,
 		answer_receipts: false,
 	}
 }
@@ -91,10 +90,28 @@ impl Run {
 			"params": {"sessionId": session, "update": update}}))
 	}
 
+	/// What the client does with a chunk of the answer that names the prompt
+	/// `origin` it came from.
+	pub(in crate::bot::harness::acp) fn chunk_from(&mut self, origin: &str, message: &str, text: &str) -> Vec<Signal> {
+		self.update(from(
+			origin,
+			json!({"sessionUpdate": "agent_message_chunk", "messageId": message,
+			"content": {"type": "text", "text": text}}),
+		))
+		.0
+	}
+
 	/// The lines the client writes when told `text`.
 	pub(in crate::bot::harness::acp) fn say(&mut self, text: &str) -> Vec<Value> {
 		self.client.say("m2", text).iter().map(|line| parsed(line)).collect()
 	}
+}
+
+/// A work update or a request's params naming the prompt `origin` it came
+/// from, as the built-in adapter sends each one of work a prompt joined.
+pub(in crate::bot::harness::acp) fn from(origin: &str, mut work: Value) -> Value {
+	super::super::work_origins::name(&mut work, origin);
+	work
 }
 
 /// One line the client wrote, which ends its line.

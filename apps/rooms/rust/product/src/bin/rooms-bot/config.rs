@@ -255,11 +255,6 @@ impl Config {
 			Some("bot") => SessionScope::Bot,
 			Some(_) => return Err(Error::Usage("--session-scope must be conversation or bot".into())),
 		};
-		if session_scope == SessionScope::Bot && harness == "pi" && extensions == Extensions::Installed {
-			return Err(Error::Config(
-				"Pi cannot attribute work from installed extensions to a shared Rooms turn. Use --extensions none or --session-scope conversation.".into(),
-			));
-		}
 		Ok(Self {
 			harness,
 			model: request

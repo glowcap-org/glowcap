@@ -141,7 +141,6 @@ fn pi_starts_in_the_session_directory_and_continues_the_session_named() {
 	]
 	.map(str::to_owned)
 	.into();
-	expected.extend(ALWAYS.map(str::to_owned));
 	let installed = pi(Extensions::Installed).start(&open(None)).unwrap();
 	assert_eq!(words(&installed), expected);
 	expected.extend(NOTHING_INSTALLED.map(str::to_owned));

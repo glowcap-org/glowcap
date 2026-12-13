@@ -1,31 +1,19 @@
 //! Which work a Rooms turn can show or ask someone to answer when several
 //! conversations use one ACP session.
-use super::{Client, Open, Stage, Work, work::AudienceLimit};
+use super::{Client, Open, Stage, Work, work::AudienceLimit, work_origins};
 use crate::bot::harness::{Act, Exchanged, QuestionStatus, Signal, Step, Thread, lines};
 use serde_json::Value;
-
-/// A provider can scope requests and work updates by supplying the
-/// originating prompt's ACP messageId in this _meta field.
-/// The provider must carry this from the work's origin, even if it runs late.
-pub(super) const ORIGIN_PROMPT: &str = "/_meta/rooms.glowcap.dev:userMessageId";
-const OFFERS_ORIGINS: &str = "/_meta/rooms.glowcap.dev:workOrigins";
-pub(super) const NEEDS_ORIGINS: &str = "the ACP adapter did not declare Rooms work origins";
-
-pub(super) fn offers_origins(initialized: &Value) -> bool {
-	initialized.pointer(OFFERS_ORIGINS).and_then(Value::as_bool) == Some(true)
-}
 
 pub(super) fn project(
 	open: &Open,
 	work: &mut Work,
 	params: &Value,
 	update: &Value,
-	foreground_only: bool,
 ) -> Result<Vec<Signal>, AudienceLimit> {
 	if !work.separate_audiences {
 		return work.read(params);
 	}
-	let origin = update.pointer(ORIGIN_PROMPT);
+	let origin = work_origins::of(update);
 	let confirmed = origin.is_some_and(|id| confirmed_origin(open, id));
 	if open.dropped || !open.joined_work() || origin.is_some() && !confirmed {
 		work.quarantine(update)?;
@@ -34,7 +22,7 @@ pub(super) fn project(
 	if confirmed && matches!(lines::str_at(update, "/sessionUpdate"), Some("plan_update" | "notice")) {
 		return Ok(super::super::updates::signals(params));
 	}
-	if confirmed || work.known_update(update) || foreground_only && open.busy {
+	if confirmed || work.known_update(update) {
 		return work.read(params);
 	}
 	Ok(Vec::new())
@@ -72,7 +60,7 @@ impl Client {
 		let Stage::Open(open) = &mut self.stage else {
 			return false;
 		};
-		let origin = params.pointer(ORIGIN_PROMPT);
+		let origin = work_origins::of(params);
 		// A shared root request needs either its original prompt's confirmed
 		// message ID or a tool call announced in the current audience.
 		let attributed = match origin {

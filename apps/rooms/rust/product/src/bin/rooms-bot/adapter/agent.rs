@@ -2,7 +2,8 @@
 //! speaks, which is version 2 with the proposals the bot adopts. A client
 //! gives each session its system prompt, a prompt steers work under way by
 //! prompt delivery's `steer`, and an error names its class by the error
-//! classification proposal. The agent holds one session, keeps the
+//! classification proposal. Work names the prompt it came from, as a shared
+//! session asks (`work_origins`). The agent holds one session, keeps the
 //! protocol's state for it, and hands each request to its plug. It does no
 //! I/O: it answers each line with the lines to write and the harness to
 //! start.
@@ -12,6 +13,7 @@ use crate::bot::harness::{
 	acp::{
 		answer_delivery,
 		rpc::{self, Message, Refusal},
+		work_origins,
 	},
 	lines::{self, str_at},
 };
@@ -35,6 +37,11 @@ pub struct Agent<P> {
 	/// The plug's key for each request the agent asked the client, by the
 	/// request's id.
 	asks: BTreeMap<u64, String>,
+	/// The message of the prompt the harness last drew into the work under
+	/// way, which every work update and question carries as its origin. The
+	/// harness runs one piece of work at a time, so work that begins with no
+	/// prompt names no origin until a prompt joins it.
+	origin: Option<String>,
 	answer_receipts: bool,
 }
 
@@ -94,6 +101,7 @@ impl<P: Plug> Agent<P> {
 			prompts: BTreeMap::new(),
 			sets: BTreeMap::new(),
 			asks: BTreeMap::new(),
+			origin: None,
 			answer_receipts: false,
 		}
 	}
@@ -276,6 +284,7 @@ impl<P: Plug> Agent<P> {
 			"info": {"name": format!("rooms-bot adapter {}", self.name), "version": env!("CARGO_PKG_VERSION")},
 			"capabilities": {"session": {"systemPrompt": {}, "prompt": {"delivery": {"steer": {}}}}},
 		});
+		work_origins::offer(&mut result);
 		self.answer_receipts = answer_delivery::offered(params);
 		if self.answer_receipts {
 			answer_delivery::offer(&mut result);
@@ -465,7 +474,12 @@ impl<P: Plug> Agent<P> {
 					turned,
 				);
 			}
-			Event::Update(update) => self.update(update, turned),
+			Event::Update(mut update) => {
+				if let Some(origin) = &self.origin {
+					work_origins::name(&mut update, origin);
+				}
+				self.update(update, turned);
+			}
 			Event::Taken(token) => {
 				let Some(prompt) = self.prompts.remove(&token) else {
 					return;
@@ -476,6 +490,7 @@ impl<P: Plug> Agent<P> {
 				turned
 					.client
 					.push(rpc::result(&prompt.id, json!({"messageId": message})));
+				self.origin = Some(message);
 				self.working(turned);
 			}
 			Event::Refused(token, refusal) => {
@@ -553,6 +568,7 @@ impl<P: Plug> Agent<P> {
 			return;
 		};
 		*working = false;
+		self.origin = None;
 		let mut update = json!({"sessionUpdate": "state_update", "state": "idle"});
 		match stop {
 			Stop::EndTurn => update["stopReason"] = json!("end_turn"),
@@ -576,6 +592,9 @@ impl<P: Plug> Agent<P> {
 			return self.absorb(out, turned);
 		};
 		params["sessionId"] = Value::String(session.clone());
+		if let Some(origin) = &self.origin {
+			work_origins::name(&mut params, origin);
+		}
 		let id = self.give();
 		self.asks.insert(id, key);
 		turned.client.push(rpc::request(id, method, params));

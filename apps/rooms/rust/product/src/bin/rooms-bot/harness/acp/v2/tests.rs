@@ -3,7 +3,7 @@
 use super::*;
 use crate::bot::harness::{
 	Act, Edit, Step, Tool,
-	acp::run::testing::{self, OLD, Run, SESSION, setup},
+	acp::run::testing::{self, OLD, Run, SESSION, from, setup},
 };
 
 impl Run {

@@ -140,12 +140,11 @@ that matches a candidate echo. A child needs its announcement confirmed
 first. Rooms cancels requests it cannot place and declines requests from
 work the turn has stopped.
 
-The built-in Pi bridge with `--extensions none` uses its core foreground
-stream through `agent_settled`. It can project message and tool updates
-without an origin tag once Rooms confirms the prompt. Its extension dialogs
-lack an originating prompt or tool call, and installed extensions can start
-work of their own. Use conversation session scope to run Pi with installed
-extensions.
+The built-in Pi bridge declares work origins. Pi runs one piece of work at a
+time, so the bridge gives each work update and extension dialog the
+`messageId` of the prompt Pi last drew into the work under way. Work an
+installed extension starts while no prompt is in it carries no origin, and
+no turn shows it.
 
 ## Proposals
 

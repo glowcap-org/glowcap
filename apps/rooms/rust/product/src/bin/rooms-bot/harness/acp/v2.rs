@@ -20,6 +20,7 @@ use super::{
 	reported,
 	rpc::{self, Refusal},
 	run::{self, Requests, Setup},
+	work_origins,
 };
 use crate::bot::harness::{Exchanged, FailureKind, Signal, Skipped, Thread, lines};
 use open::Open;
@@ -117,12 +118,8 @@ impl Client {
 		{
 			return self.fail(FailureKind::Declined, "the adapter offers no sessions".into(), out);
 		}
-		if self.shared_audiences() && !self.setup.foreground_only && !audience::offers_origins(&initialized) {
-			return self.fail(
-				FailureKind::UnsupportedSessionScope,
-				audience::NEEDS_ORIGINS.into(),
-				out,
-			);
+		if self.shared_audiences() && !work_origins::offered(&initialized) {
+			return self.fail(FailureKind::UnsupportedSessionScope, work_origins::NEEDED.into(), out);
 		}
 		let offers = Offers::of(&initialized);
 		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);
@@ -599,7 +596,7 @@ impl Client {
 				{
 					self.work.restart();
 				}
-				match audience::project(open, &mut self.work, params, update, self.setup.foreground_only) {
+				match audience::project(open, &mut self.work, params, update) {
 					Ok(signals) => out.signals.extend(signals),
 					Err(limit) => self.audience_exhausted(limit, out),
 				}

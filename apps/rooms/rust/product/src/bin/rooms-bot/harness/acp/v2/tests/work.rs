@@ -209,7 +209,7 @@ fn a_late_subagent_update_cannot_bring_its_question_to_the_next_audience() {
 		);
 	}
 
-	run.update(announce("current-child"));
+	run.update(from("u2", announce("current-child")));
 	let (signals, lines) = run.read(ask("current-child"));
 	assert!(matches!(&signals[..], [Signal::Step(step)] if matches!(step.act, Act::Ask { .. })));
 	assert!(lines.is_empty(), "{lines:?}");
