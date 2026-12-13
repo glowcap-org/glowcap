@@ -36,6 +36,9 @@ import {
 import { GlowcapError } from "./errors.ts";
 import { type Argument, isReference, Kw, liveRefId, PSet, PStruct, Ref, refFromId, Sym, Tagged } from "./value.ts";
 
+// Scalar text follows the interface bounds contract. TextEncoder replaces
+// unpaired surrogates with U+FFFD. Names still require exact identity.
+const TEXT_ENCODER = new TextEncoder();
 const EMPTY_ARGS = new Uint8Array(0);
 
 function writeReference(dv: DataView, off: number, ref: Ref): void {
@@ -86,7 +89,7 @@ function encodeArg(
 			const negative = arg < 0n;
 			setBytes(
 				ARG_BIG_INTEGER,
-				encodeWireText((negative ? -arg : arg).toString()),
+				TEXT_ENCODER.encode((negative ? -arg : arg).toString()),
 			);
 			dv.setUint32(off + L.ARG_BOOLEAN_OFF, negative ? 1 : 0, true);
 		} else {
@@ -109,11 +112,11 @@ function encodeArg(
 	} else if (arg instanceof Kw) {
 		setBytes(ARG_KEYWORD, encodeWireText(arg.value));
 	} else if (typeof arg === "string") {
-		setBytes(ARG_STRING, encodeWireText(arg));
+		setBytes(ARG_STRING, TEXT_ENCODER.encode(arg));
 	} else if (arg instanceof Error) {
 		// Returning an Error fulfills with an OCapN Error value. Throwing it is
 		// the separate operation that breaks a reply.
-		setBytes(ARG_ERROR, encodeWireText(arg.message));
+		setBytes(ARG_ERROR, TEXT_ENCODER.encode(arg.message));
 	} else if (arg === null) {
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_VOID, true);
 	} else if (isReference(arg)) {

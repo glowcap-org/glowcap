@@ -159,7 +159,9 @@ Deno.test("malformed names cannot call, replace or remove a valid Host publicati
 				() => host.unpublish(name),
 				() => host.publish(name, () => null),
 				() => host.send(target, name),
-				() => host.send(target, "ok", [name]),
+				() => host.send(target, "ok", [new Sym(name)]),
+				() => host.send(target, "ok", [new Kw(name)]),
+				() => host.send(target, "ok", [new Tagged(name, [])]),
 			]
 		) {
 			let refused = false;
