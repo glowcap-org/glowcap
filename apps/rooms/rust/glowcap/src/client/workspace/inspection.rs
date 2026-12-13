@@ -137,6 +137,32 @@ impl<D: Deadline + Clone> Workspace<D> {
 		Ok(())
 	}
 
+	/// Ask the attached workspace to recover pending turns for this exact use.
+	pub async fn resume_direct_turns(
+		&self,
+		route: Route,
+	) -> Result<super::super::direct::continuation::RecoveredTurns, Error> {
+		use super::super::direct::continuation::{RECOVER, RECOVERY_READER, RecoveredTurns};
+		let access = custody::Coordinate::new(custody::Role::DirectAccess, route.access);
+		let inbox = custody::Coordinate::new(custody::Role::DirectInbox, route.inbox);
+		let reader = self
+			.reader(
+				RECOVERY_READER,
+				&[coordinate_text(access)?.into(), coordinate_text(inbox)?.into()],
+			)
+			.await?;
+		let result = self
+			.caller
+			.call(
+				&reader,
+				RECOVER,
+				&[],
+				"the workspace did not finish recovering its direct turns",
+			)
+			.await?;
+		RecoveredTurns::decode(&result).ok_or_else(|| loam::refusal("invalid workspace direct recovery result").into())
+	}
+
 	/// Invoke one staged operation through the exact selected reciprocal route.
 	pub async fn redeem_direct_continuation(
 		&self,

@@ -85,7 +85,7 @@ impl RoomsManagedWorkspace {
 		)
 	}
 
-	/// Restore pending turns for this exact local workspace and reciprocal DM.
+	/// Restore pending turns for this workspace use and exact reciprocal DM.
 	#[wasm_bindgen(js_name = resumeDirectTurns)]
 	pub fn resume_direct_turns(&self, access: js_sys::JsString, inbox: js_sys::JsString) -> js_sys::Promise {
 		use rooms_application::content::session::records::continuation::Route;
@@ -110,25 +110,15 @@ impl RoomsManagedWorkspace {
 		let workspace = self.workspace.clone();
 		let local = matches!(self.home, PublicationHome::LocalOwner);
 		self.driver.submit(512, move |environment| async move {
-			if !local {
-				return json(r#"{"watches":[],"retry":false}"#);
-			}
-			let session = owner(&environment)?.opened.lock().await.session().clone();
-			let mut entropy = environment.platform.clone();
-			let recovered = session.recover_local_direct(&workspace, route, &mut entropy).await?;
-			let mut retry = false;
-			let watches = recovered
-				.iter()
-				.filter_map(|value| match value {
-					Recovery::Current(Some(watch)) | Recovery::Recovered(watch) => Some(watch.link()),
-					Recovery::Deferred(_) => {
-						retry = true;
-						None
-					}
-					Recovery::Current(None) | Recovery::Retired => None,
-				})
-				.collect::<Vec<_>>();
-			json(&serde_json::json!({ "watches": watches, "retry": retry }).to_string())
+			let result = if local {
+				let session = owner(&environment)?.opened.lock().await.session().clone();
+				let mut entropy = environment.platform.clone();
+				Recovery::project(session.recover_local_direct(&workspace, route, &mut entropy).await?)
+			} else {
+				workspace.resume_direct_turns(route).await.map_err(RuntimeError::from)?
+			};
+			let watches: Vec<_> = result.watches.iter().map(|watch| watch.link()).collect();
+			json(&serde_json::json!({ "watches": watches, "retry": result.retry }).to_string())
 		})
 	}
 	#[wasm_bindgen(js_name = roomAuthor)]

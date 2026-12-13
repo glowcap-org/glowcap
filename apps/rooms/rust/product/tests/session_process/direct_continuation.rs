@@ -3,7 +3,11 @@ use super::attached::{first_directory, said, until};
 use super::session_rig::{Fixture, attach, free_port, host, run_within, wait_for_return_route, wait_for_room_seat};
 use glowcap::PendingWork;
 use rooms_application::{
-	content::session::{records::continuation::Secret, workspace::Conversation},
+	content::session::{
+		custody::FieldKey,
+		records::continuation::{Route, Secret},
+		workspace::Conversation,
+	},
 	room::{message::LineId, place::Place},
 };
 use rooms_glowcap::client::direct::continuation::Offer;
@@ -118,7 +122,10 @@ fn prove_offer(
 			.iter()
 			.find_map(|row| match row {
 				Conversation::Direct(dm) if dm.id.text().as_str() == Some(received.conversation.id.as_str()) => {
-					dm.installed_access()
+					Some(Route {
+						access: dm.installed_access()?,
+						inbox: dm.inbox?,
+					})
 				}
 				_ => None,
 			})
@@ -134,20 +141,62 @@ fn prove_offer(
 			secret: offer.secret.clone(),
 		};
 		if file.is_none() {
-			assert!(answering.offer_direct_continuation(route, &absent).await.is_err());
+			assert!(
+				answering
+					.offer_direct_continuation(route.access, &absent)
+					.await
+					.is_err()
+			);
 			answering
-				.offer_direct_continuation(route, &offer)
+				.offer_direct_continuation(route.access, &offer)
 				.await
 				.expect("the author retained the exact offer");
 			answering
-				.offer_direct_continuation(route, &offer)
+				.offer_direct_continuation(route.access, &offer)
 				.await
 				.expect("an exact offer replay is acknowledged");
 			let changed = Offer {
 				secret: Secret::new([6; 32]).unwrap(),
 				..offer
 			};
-			assert!(answering.offer_direct_continuation(route, &changed).await.is_err());
+			assert!(
+				answering
+					.offer_direct_continuation(route.access, &changed)
+					.await
+					.is_err()
+			);
+			if status == EffectStatus::Committed {
+				// A fresh reader can ask the live workspace owner to recover
+				// this offer. The unchanged route needs no transferred watch.
+				let reader = host().await;
+				let workspace = super::receipts_late::second_client(&reader, &one.link).await;
+				let route = asking
+					.posting_snapshot()
+					.await
+					.unwrap()
+					.intent
+					.conversations
+					.as_slice()
+					.iter()
+					.find_map(|row| match row {
+						Conversation::Direct(dm) if dm.id.text().as_str() == Some(&conversation) => Some(Route {
+							access: dm.installed_access()?,
+							inbox: dm.inbox?,
+						}),
+						_ => None,
+					})
+					.expect("the asking workspace retains the original route");
+				let fabricated = Route {
+					inbox: FieldKey::from_entropy([11; 16]).unwrap(),
+					..route
+				};
+				assert!(workspace.resume_direct_turns(fabricated).await.is_err());
+				let recovery = workspace.resume_direct_turns(route).await.unwrap();
+				assert!(recovery.watches.is_empty());
+				assert!(!recovery.retry);
+				drop(workspace);
+				reader.close(PendingWork::Cancel).await.unwrap();
+			}
 		}
 		if close_before_settlement {
 			let revision = asking.revision().await.unwrap();

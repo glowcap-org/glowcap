@@ -38,6 +38,7 @@ mod opening;
 mod profile;
 pub mod realization;
 mod recovery_access;
+mod recovery_reader;
 mod retained;
 pub use retained::Custody;
 mod revoked_receipts;
@@ -97,6 +98,7 @@ struct State<P: Tasks + Deadline + Clone + 'static> {
 	changes: changes::Owner<P>,
 	lines: Rc<supervision::Budget<P>>,
 	line_bytes: Rc<Cell<usize>>,
+	recovery: recovery_reader::Owner<P>,
 	next_line: Cell<u64>,
 	activity: Rc<Activity<P>>,
 	effect_reader: RefCell<Option<Ref>>,
@@ -197,6 +199,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 				changes: changes::Owner::default(),
 				lines: Rc::new(supervision::Budget::default()),
 				line_bytes: Rc::new(Cell::new(0)),
+				recovery: recovery_reader::Owner::new(),
 				next_line: Cell::new(1),
 				refusals: refusals::Refusals::default(),
 			}),
@@ -339,6 +342,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 	/// storage.
 	pub async fn close(&self) -> core::result::Result<(), crate::Error> {
 		self.state.closing.set(true);
+		self.state.recovery.close();
 		// Closing blocks a new subscription, so no sweep owner starts after this.
 		self.state.changes.close_receipts().await?;
 		let drained = async {

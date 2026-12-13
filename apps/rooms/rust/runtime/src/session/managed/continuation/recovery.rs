@@ -6,7 +6,7 @@ use rooms_application::content::session::records::continuation::{
 };
 use rooms_glowcap::client::{
 	Deadline, Tasks,
-	direct::continuation::{ContinuationReply, Redemption, Settlement, Verb},
+	direct::continuation::{ContinuationReply, RecoveredTurns, Redemption, Settlement, Verb},
 	workspace::Workspace,
 };
 use std::num::NonZeroU64;
@@ -25,6 +25,23 @@ pub enum Recovery {
 	/// No recovery result could be confirmed. Any unsettled attempt remains in
 	/// private custody for a later observation of an admitted route.
 	Deferred(Error),
+}
+
+impl Recovery {
+	pub fn project(recovered: Vec<Self>) -> RecoveredTurns {
+		let mut result = RecoveredTurns {
+			watches: Vec::new(),
+			retry: false,
+		};
+		for current in recovered {
+			match current {
+				Self::Current(Some(watch)) | Self::Recovered(watch) => result.watches.push(watch),
+				Self::Deferred(_) => result.retry = true,
+				Self::Current(None) | Self::Retired => {}
+			}
+		}
+		result
+	}
 }
 
 impl<P: Tasks + Deadline + Clone + 'static> Session<P> {

@@ -49,6 +49,7 @@ pub(super) fn invocation_class(verb: &str) -> Option<Class> {
 		| "retire-host-registrations"
 		| "retire-room-authority"
 		| "record-inbox"
+		| super::recovery_access::GRANT
 		| "observe-direct-connection"
 		| "observe-archive-connection" => None,
 		"continue-workspace" => None,

@@ -391,6 +391,7 @@ async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Resu
 			Ok(state) => standing.report(&state.failures, &activity_report),
 		},
 	)?;
+	opened.session().enable_direct_recovery(rooms_platform::OsEntropy)?;
 	let link = opened.publish(&locator).await?;
 	let management_link = opened.publish_management(&locator).await?;
 	if let Some(readiness) = owners.management_readiness.as_ref() {

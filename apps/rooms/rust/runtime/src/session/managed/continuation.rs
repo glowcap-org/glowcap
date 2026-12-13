@@ -239,11 +239,11 @@ pub(super) fn invoke(
 	let mut record = records::decode(input)?;
 	let result = match work {
 		Work::Keys(grant, route) => {
-			let (peer, _) = installed(&record, route)?;
+			let (peer, _) = installed(&record.intent, route)?;
 			Done::Keys(record.continuations.keys_for_peer(&grant, &peer, now()?))
 		}
 		Work::Read(key, route) => {
-			let (peer, _) = installed(&record, route)?;
+			let (peer, _) = installed(&record.intent, route)?;
 			match record.continuations.retry(&key, &peer, route, now()?) {
 				Ok(retry) => Done::Read(Box::new(retry)),
 				Err(Refusal::Absent) => Done::Missing,
@@ -294,9 +294,8 @@ pub(super) fn take_peer_update(writer: &Writer, number: i64, actual: &Ref) -> Re
 	Ok(received)
 }
 
-fn installed(record: &records::Record, route: Route) -> Result<(Peer, &workspace::Id)> {
-	record
-		.intent
+pub(super) fn installed(intent: &workspace::Intent, route: Route) -> Result<(Peer, &workspace::Id)> {
+	intent
 		.conversations
 		.as_slice()
 		.iter()
@@ -314,7 +313,7 @@ fn installed(record: &records::Record, route: Route) -> Result<(Peer, &workspace
 fn change(work: Work, record: &mut records::Record) -> core::result::Result<(), Refusal> {
 	match work {
 		Work::Stage(key, generation, attempt) => {
-			let (peer, conversation) = installed(record, attempt.route).map_err(|_| Refusal::Conflict)?;
+			let (peer, conversation) = installed(&record.intent, attempt.route).map_err(|_| Refusal::Conflict)?;
 			let conversation = conversation.clone();
 			record
 				.continuations
