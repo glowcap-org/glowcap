@@ -144,7 +144,8 @@ function ChoiceMenu(
 	},
 ) {
 	const { open, setOpen, holder, trigger, layer } = useMenu();
-	const held = choice.choices.some((offered) => offered.value === choice.current);
+	const selected = choice.choices.find((offered) => offered.value === choice.current);
+	const label = selected?.name ?? choice.current;
 	const unavailable = press == null || press.busy;
 	const pick = (value: string) => {
 		if (press == null || press.busy) return;
@@ -159,7 +160,7 @@ function ChoiceMenu(
 				type="button"
 				ref={trigger}
 				className="live-setting"
-				title={setting.name}
+				title={liveSettingNamed(setting.name) + label}
 				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-describedby={description}
@@ -170,7 +171,7 @@ function ChoiceMenu(
 				}}
 			>
 				<span className="unseen">{liveSettingNamed(setting.name)}</span>
-				{settingText(setting)}
+				<span className="live-setting-value">{label}</span>
 				<span className="clamp-chevron" aria-hidden="true" />
 			</button>
 			{open && (
@@ -184,7 +185,7 @@ function ChoiceMenu(
 								<MenuRow
 									className="line-menu-row"
 									marked={offered.value === choice.current}
-									first={offered.value === choice.current || (!held && at === 0)}
+									first={offered.value === choice.current || (selected == null && at === 0)}
 									ariaDisabled={unavailable}
 									onPick={() =>
 										pick(offered.value)}

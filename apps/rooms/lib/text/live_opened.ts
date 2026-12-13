@@ -11,8 +11,7 @@ export const liveSettingNamed = (name: string) => `${name}: `;
 export const liveSettingOn = (name: string) => `${name} on`;
 export const liveSettingOff = (name: string) => `${name} off`;
 export const liveSettingChange = "Agent setting";
-export const liveSharedSettings =
-	"This bot shares memory and settings across rooms and DMs. It may recall a DM when replying in a room.";
+export const liveSharedSettings = "This bot shares memory and settings across chats. It may mention DMs in a room.";
 export const liveSettingUnconfirmed =
 	"The bot hasn’t confirmed this change. Check the current setting before trying again.";
 export const liveThreadReset = (inRoom: boolean) =>

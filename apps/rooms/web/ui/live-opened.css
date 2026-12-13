@@ -66,6 +66,9 @@
 /* Its head is the conversation's header: the name at the header's size and
    weight, what a reader sets on the session beside it, and a rule under. */
 .modal-card.live-opened-conversation .modal-head {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) fit-content(60%) max-content;
+	gap: var(--gap-line) var(--gap-row);
 	align-items: center;
 	min-height: var(--header-h);
 	padding-block: calc(max(var(--card-cap), env(safe-area-inset-top)) + var(--gap-group)) var(--gap-group);
@@ -93,6 +96,26 @@
 	min-width: 0;
 	max-width: 50%;
 }
+/* Keep the session controls beside the title. The memory disclosure and
+   any failed change belong below the whole row, aligned to the name. */
+.modal-card.live-opened-conversation .modal-head-actions {
+	display: contents;
+}
+.modal-card.live-opened-conversation .modal-head > h2 {
+	grid-area: 1 / 1;
+}
+.modal-card.live-opened-conversation .modal-head-close {
+	grid-area: 1 / -2;
+}
+.modal-card.live-opened-conversation .live-thread-settings {
+	grid-area: 1 / 2;
+	justify-content: flex-end;
+}
+.modal-card.live-opened-conversation .modal-head > .clamp-rest,
+.modal-card.live-opened-conversation .modal-head-actions > :is(.guidance, .live-refused) {
+	grid-column: 1 / -1;
+	padding-inline-start: var(--opened-voice);
+}
 /* A phone's head has no width for the title and those on one line, so they
    take a line of their own under the title, on its column, and the dismiss
    stays on the title's line. */
@@ -111,25 +134,15 @@
 		margin: 0;
 		padding-inline-start: calc(var(--opened-act) + var(--mark-gap));
 	}
-	/* Settings and their guidance get their own rows. The last action is the
-	   dismiss, which has a column reserved beside the clamped session title. */
 	.modal-card.live-opened-conversation .modal-head {
-		display: grid;
 		grid-template-columns: minmax(0, 1fr) max-content;
 	}
-	.modal-card.live-opened-conversation .modal-head > h2 {
-		grid-area: 1 / 1;
+	.modal-card.live-opened-conversation .live-thread-settings {
+		grid-area: auto / 1 / auto / -1;
+		justify-content: flex-start;
 	}
-	.modal-card.live-opened-conversation .modal-head-actions > .modal-head-close {
-		grid-area: 1 / 2;
-	}
-	.modal-card.live-opened-conversation .modal-head > .clamp-rest,
-	.modal-card.live-opened-conversation .modal-head-actions > :not(.modal-head-close, .unseen) {
-		grid-column: 1 / -1;
+	.modal-card.live-opened-conversation .modal-head-actions > .guidance {
 		order: 1;
-	}
-	.modal-card.live-opened-conversation .modal-head-actions > :not(.modal-head-close, .unseen) {
-		padding-inline-start: calc(var(--opened-act) + var(--mark-gap));
 	}
 	/* Match the main mobile composer while the card is narrower than desktop. */
 	.modal-card.live-opened-conversation .live-compose {
